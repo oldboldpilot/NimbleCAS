@@ -125,15 +125,17 @@ auto dalembert_solution(const Expr& displacement, const Expr& velocity, const Ex
         return unsupported<Expr>();
     }
     const Expr half = Expr::power(Expr::integer(2), Expr::integer(-1));
-    const auto u = simplify(sum(product(half, sum(substitute(displacement, x, right), substitute(displacement, x, left))),
-                                over(product(half, sum(substitute(*speed, x, right), negative(substitute(*speed, x, left)))), c)));
+    const std::array waves{product(half, substitute(displacement, x, right)), product(half, substitute(displacement, x, left)),
+                           over(product(half, substitute(*speed, x, right)), c), negative(over(product(half, substitute(*speed, x, left)), c))};
+    const auto u = simplify(Expr::sum({waves.begin(), waves.end()}));
     const auto pde = make_pde(sum(Expr::symbol("u_tt"), negative(product(Expr::power(c, Expr::integer(2)), Expr::symbol("u_xx")))), {"x", "t"});
     if (!u || !pde) {
         return make_error<Expr>(u ? pde.error() : u.error());
     }
     const auto at_start = [&](const Expr& e) { return substitute(e, t, Expr::integer(0)); };
     const auto rate = differentiate(*u, "t");
-    const bool good = rate && verify_solution(*pde, *u) == Proof::yes && proved(sum(at_start(*u), negative(displacement))) &&
+    // The equation is linear: each wave alone is a solution, which is far cheaper to prove than for their sum.
+    const bool good = rate && std::ranges::all_of(waves, [&](const Expr& wave) { return verify_solution(*pde, wave) == Proof::yes; }) && proved(sum(at_start(*u), negative(displacement))) &&
                       proved(sum(at_start(*rate), negative(velocity)));
     return good ? u : unsupported<Expr>();
 }

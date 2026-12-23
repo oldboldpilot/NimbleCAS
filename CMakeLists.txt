@@ -3850,6 +3850,117 @@ add_test(NAME pde_analysis_tests COMMAND pde_analysis_tests)
 nimblecas_add_fuzz(pde_analysis nimblecas_fuzz_exact nimblecas_operator_theory nimblecas_tensor_algebra nimblecas_bigmatrix
                    nimblecas_bigrational nimblecas_ratpoly nimblecas_symbolic nimblecas_reader nimblecas_evalnum)
 
+# ---- nimblecas.pde_symmetry : Lie point symmetries, conservation laws, Noether (BL-025f) ----
+add_library(nimblecas_pde_symmetry ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_pde_symmetry PUBLIC
+  FILE_SET CXX_MODULES FILES src/pde_symmetry/pde_symmetry.cppm)
+target_sources(nimblecas_pde_symmetry PRIVATE src/pde_symmetry/pde_symmetry.cpp)
+target_link_libraries(nimblecas_pde_symmetry
+  PUBLIC nimblecas_pde_analysis nimblecas_tensor_algebra nimblecas_ratpoly nimblecas_symbolic nimblecas_core std_module
+  PRIVATE nimblecas_mvpoly nimblecas_bigrational nimblecas_bigint nimblecas_diff nimblecas_simplify)
+add_executable(pde_symmetry_tests tests/pde_symmetry_tests.cpp)
+target_link_libraries(pde_symmetry_tests
+  PRIVATE nimblecas_pde_symmetry nimblecas_pde_analysis nimblecas_tensor_algebra nimblecas_ratpoly nimblecas_symbolic
+          nimblecas_reader nimblecas_testing nimblecas_core std_module)
+add_test(NAME pde_symmetry_tests COMMAND pde_symmetry_tests)
+nimblecas_add_fuzz(pde_symmetry nimblecas_fuzz_exact nimblecas_pde_analysis nimblecas_tensor_algebra nimblecas_ratpoly
+                   nimblecas_symbolic nimblecas_reader)
+
+# ---- nimblecas.pde_separation : separation of variables, Sturm-Liouville, eigenfunction series (BL-025f) ----
+add_library(nimblecas_pde_separation ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_pde_separation PUBLIC
+  FILE_SET CXX_MODULES FILES src/pde_separation/pde_separation.cppm)
+target_sources(nimblecas_pde_separation PRIVATE src/pde_separation/pde_separation.cpp)
+target_link_libraries(nimblecas_pde_separation
+  PUBLIC nimblecas_pde_analysis nimblecas_collocation nimblecas_tensor_algebra nimblecas_symbolic nimblecas_core std_module
+  PRIVATE nimblecas_quadrature nimblecas_eigensolve nimblecas_special nimblecas_evalnum nimblecas_expand nimblecas_diff)
+add_executable(pde_separation_tests tests/pde_separation_tests.cpp)
+target_link_libraries(pde_separation_tests
+  PRIVATE nimblecas_pde_separation nimblecas_pde_analysis nimblecas_collocation nimblecas_tensor_algebra nimblecas_symbolic
+          nimblecas_reader nimblecas_testing nimblecas_core std_module)
+add_test(NAME pde_separation_tests COMMAND pde_separation_tests)
+nimblecas_add_fuzz(pde_separation nimblecas_fuzz_exact nimblecas_pde_analysis nimblecas_collocation nimblecas_tensor_algebra
+                   nimblecas_special nimblecas_evalnum nimblecas_symbolic nimblecas_reader)
+
+# ---- nimblecas.sparse_solvers : sparse assembly, direct solution, preconditioned Krylov, multigrid (BL-025f) ----
+add_library(nimblecas_sparse_solvers ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_sparse_solvers PUBLIC
+  FILE_SET CXX_MODULES FILES src/sparse_solvers/sparse_solvers.cppm)
+target_sources(nimblecas_sparse_solvers PRIVATE src/sparse_solvers/sparse_solvers.cpp)
+target_link_libraries(nimblecas_sparse_solvers PUBLIC nimblecas_stationary nimblecas_krylov nimblecas_core std_module)
+add_executable(sparse_solvers_tests tests/sparse_solvers_tests.cpp)
+target_link_libraries(sparse_solvers_tests
+  PRIVATE nimblecas_sparse_solvers nimblecas_stationary nimblecas_krylov nimblecas_testing nimblecas_core std_module)
+add_test(NAME sparse_solvers_tests COMMAND sparse_solvers_tests)
+nimblecas_add_fuzz(sparse_solvers nimblecas_stationary nimblecas_krylov)
+
+# ---- nimblecas.finite_elements : P1 and P2 elements in 2-D and 3-D (BL-025f) ----
+add_library(nimblecas_finite_elements ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_finite_elements PUBLIC
+  FILE_SET CXX_MODULES FILES src/finite_elements/finite_elements.cppm)
+target_sources(nimblecas_finite_elements PRIVATE
+  src/finite_elements/mesh.cpp src/finite_elements/problems.cpp)
+target_link_libraries(nimblecas_finite_elements
+  PUBLIC nimblecas_sparse_solvers nimblecas_stationary nimblecas_core std_module
+  PRIVATE nimblecas_quadrature nimblecas_krylov)
+add_executable(finite_elements_tests tests/finite_elements_tests.cpp)
+target_link_libraries(finite_elements_tests
+  PRIVATE nimblecas_finite_elements nimblecas_sparse_solvers nimblecas_stationary nimblecas_testing nimblecas_core std_module)
+add_test(NAME finite_elements_tests COMMAND finite_elements_tests)
+nimblecas_add_fuzz(finite_elements nimblecas_sparse_solvers nimblecas_stationary)
+
+# ---- nimblecas.finite_volumes : hyperbolic conservation laws (BL-025f) ----
+add_library(nimblecas_finite_volumes ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_finite_volumes PUBLIC
+  FILE_SET CXX_MODULES FILES src/finite_volumes/finite_volumes.cppm)
+target_sources(nimblecas_finite_volumes PRIVATE src/finite_volumes/finite_volumes.cpp)
+target_link_libraries(nimblecas_finite_volumes PUBLIC nimblecas_core std_module)
+add_executable(finite_volumes_tests tests/finite_volumes_tests.cpp)
+target_link_libraries(finite_volumes_tests
+  PRIVATE nimblecas_finite_volumes nimblecas_testing nimblecas_core std_module)
+add_test(NAME finite_volumes_tests COMMAND finite_volumes_tests)
+nimblecas_add_fuzz(finite_volumes)
+
+# ---- nimblecas.finite_differences : stencils, analysis of schemes, rectangles (BL-025f) ----
+add_library(nimblecas_finite_differences ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_finite_differences PUBLIC
+  FILE_SET CXX_MODULES FILES src/finite_differences/finite_differences.cppm)
+target_sources(nimblecas_finite_differences PRIVATE
+  src/finite_differences/schemes.cpp src/finite_differences/grids.cpp)
+target_link_libraries(nimblecas_finite_differences
+  PUBLIC nimblecas_bigrational nimblecas_core std_module
+  PRIVATE nimblecas_bigratpoly nimblecas_roots nimblecas_stationary nimblecas_krylov nimblecas_sparse_solvers)
+add_executable(finite_differences_tests tests/finite_differences_tests.cpp)
+target_link_libraries(finite_differences_tests
+  PRIVATE nimblecas_finite_differences nimblecas_bigrational nimblecas_testing nimblecas_core std_module)
+add_test(NAME finite_differences_tests COMMAND finite_differences_tests)
+nimblecas_add_fuzz(finite_differences nimblecas_bigrational)
+
+# ---- nimblecas.scalar_root : zero of a function between two points (BL-025c) ----
+add_library(nimblecas_scalar_root ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_scalar_root PUBLIC
+  FILE_SET CXX_MODULES FILES src/scalar_root/scalar_root.cppm)
+target_sources(nimblecas_scalar_root PRIVATE src/scalar_root/scalar_root.cpp)
+target_link_libraries(nimblecas_scalar_root PUBLIC nimblecas_core std_module)
+add_executable(scalar_root_tests tests/scalar_root_tests.cpp)
+target_link_libraries(scalar_root_tests PRIVATE nimblecas_scalar_root nimblecas_testing nimblecas_core std_module)
+add_test(NAME scalar_root_tests COMMAND scalar_root_tests)
+nimblecas_add_fuzz(scalar_root)
+
+# ---- nimblecas.thermodynamics : relations, equations of state, saturation (BL-025c) ----
+add_library(nimblecas_thermodynamics ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_thermodynamics PUBLIC
+  FILE_SET CXX_MODULES FILES src/thermodynamics/thermodynamics.cppm)
+target_sources(nimblecas_thermodynamics PRIVATE src/thermodynamics/relations.cpp src/thermodynamics/fluids.cpp)
+target_link_libraries(nimblecas_thermodynamics
+  PUBLIC nimblecas_symbolic nimblecas_core std_module
+  PRIVATE nimblecas_scalar_root nimblecas_tensor_algebra nimblecas_diff nimblecas_simplify)
+add_executable(thermodynamics_tests tests/thermodynamics_tests.cpp)
+target_link_libraries(thermodynamics_tests
+  PRIVATE nimblecas_thermodynamics nimblecas_tensor_algebra nimblecas_symbolic nimblecas_reader nimblecas_testing nimblecas_core std_module)
+add_test(NAME thermodynamics_tests COMMAND thermodynamics_tests)
+nimblecas_add_fuzz(thermodynamics nimblecas_symbolic nimblecas_reader nimblecas_evalnum)
+
 # ---- nimblecas.statistical_mechanics : ensembles, quantum gases, spin models ----
 add_library(nimblecas_statistical_mechanics ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_statistical_mechanics PUBLIC
