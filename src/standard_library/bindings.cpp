@@ -170,6 +170,7 @@ auto bind_polyhedra(Library& library) -> void;
 auto bind_portable_math(Library& library) -> void;
 auto bind_portfolio(Library& library) -> void;
 auto bind_pricing(Library& library) -> void;
+auto bind_probabilistic_bounds(Library& library) -> void;
 auto bind_probdist(Library& library) -> void;
 auto bind_probmethod(Library& library) -> void;
 auto bind_processes(Library& library) -> void;
@@ -411,6 +412,7 @@ auto bind_all(Library& library) -> void {
     bind_portable_math(library);
     bind_portfolio(library);
     bind_pricing(library);
+    bind_probabilistic_bounds(library);
     bind_probdist(library);
     bind_probmethod(library);
     bind_processes(library);

@@ -5298,6 +5298,20 @@ target_link_libraries(decomposition_methods_tests
 add_test(NAME decomposition_methods_tests COMMAND decomposition_methods_tests)
 nimblecas_add_fuzz(decomposition_methods nimblecas_bigint nimblecas_bigrational nimblecas_bigratpoly nimblecas_symbolic nimblecas_evalnum nimblecas_expr_operators)
 
+# ---- nimblecas.probabilistic_bounds : alteration, Janson, Suen, entropy and martingale bounds ----
+add_library(nimblecas_probabilistic_bounds ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_probabilistic_bounds PUBLIC
+  FILE_SET CXX_MODULES FILES src/probabilistic_bounds/probabilistic_bounds.cppm)
+target_sources(nimblecas_probabilistic_bounds PRIVATE src/probabilistic_bounds/probabilistic_bounds.cpp)
+target_link_libraries(nimblecas_probabilistic_bounds
+  PUBLIC nimblecas_core nimblecas_bigint nimblecas_bigrational std_module
+  PRIVATE nimblecas_bigcombinatorics nimblecas_integers)
+add_executable(probabilistic_bounds_tests tests/probabilistic_bounds_tests.cpp)
+target_link_libraries(probabilistic_bounds_tests
+  PRIVATE nimblecas_probabilistic_bounds nimblecas_bigint nimblecas_bigrational nimblecas_core nimblecas_testing std_module)
+add_test(NAME probabilistic_bounds_tests COMMAND probabilistic_bounds_tests)
+nimblecas_add_fuzz(probabilistic_bounds nimblecas_bigint nimblecas_bigrational nimblecas_graph nimblecas_graph_algorithms)
+
 # ---- nimblecas.mcp : Model Context Protocol server, and its program ----
 add_library(nimblecas_mcp_server ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_mcp_server PUBLIC
