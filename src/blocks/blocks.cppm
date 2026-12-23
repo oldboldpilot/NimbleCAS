@@ -64,8 +64,8 @@ struct FixedFormat {
 // A discrete single-input single-output system (system.dt > 0, no delay) run at offset + k dt,
 // input u, output y, from a zero state: y = C x + D u held, then x becomes A x + B u. A transfer
 // function or a controller in z comes here through lti::to_state_space. Without feedthrough
-// (D = 0) the output is ready before other parts sample at the same instant; with it, another
-// part that samples y at that instant sees the value before, and so does a loop back to u.
+// (D = 0) the output is ready before other parts sample at the same instant; with it, a part
+// that samples y at that instant acts after it, and a loop back to u is a domain_error.
 // domain_error for another system or an offset that is negative or not finite.
 [[nodiscard]] auto discrete_block(std::string name, const lti::StateSpace& system,
                                   double offset = 0.0) -> Result<Component>;
