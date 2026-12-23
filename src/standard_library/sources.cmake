@@ -65,6 +65,9 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_filter.cpp
   src/standard_library/bind_filters.cpp
   src/standard_library/bind_finance.cpp
+  src/standard_library/bind_finite_differences.cpp
+  src/standard_library/bind_finite_elements.cpp
+  src/standard_library/bind_finite_volumes.cpp
   src/standard_library/bind_fixedincome.cpp
   src/standard_library/bind_floquet.cpp
   src/standard_library/bind_fractals.cpp
@@ -78,6 +81,9 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_game_search.cpp
   src/standard_library/bind_graph.cpp
   src/standard_library/bind_graph_algorithms.cpp
+  src/standard_library/bind_heat_conduction.cpp
+  src/standard_library/bind_heat_convection.cpp
+  src/standard_library/bind_heat_radiation.cpp
   src/standard_library/bind_homotopy.cpp
   src/standard_library/bind_hypergeometric_functions.cpp
   src/standard_library/bind_hyptest.cpp
@@ -110,6 +116,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_mcmc.cpp
   src/standard_library/bind_mechanics.cpp
   src/standard_library/bind_metaheuristics.cpp
+  src/standard_library/bind_mixtures.cpp
   src/standard_library/bind_mmstrat.cpp
   src/standard_library/bind_modular_functions.cpp
   src/standard_library/bind_montecarlo.cpp
@@ -194,6 +201,8 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_symint.cpp
   src/standard_library/bind_tableaux.cpp
   src/standard_library/bind_tensor_algebra.cpp
+  src/standard_library/bind_thermal_cycles.cpp
+  src/standard_library/bind_thermodynamics.cpp
   src/standard_library/bind_thermofluid.cpp
   src/standard_library/bind_theta_functions.cpp
   src/standard_library/bind_three_body.cpp
@@ -278,6 +287,9 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_filter
   nimblecas_filters
   nimblecas_finance
+  nimblecas_finite_differences
+  nimblecas_finite_elements
+  nimblecas_finite_volumes
   nimblecas_fixedincome
   nimblecas_floquet
   nimblecas_fractals
@@ -291,6 +303,9 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_game_search
   nimblecas_graph
   nimblecas_graph_algorithms
+  nimblecas_heat_conduction
+  nimblecas_heat_convection
+  nimblecas_heat_radiation
   nimblecas_homotopy
   nimblecas_hypergeometric_functions
   nimblecas_hyptest
@@ -323,6 +338,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_mcmc
   nimblecas_mechanics
   nimblecas_metaheuristics
+  nimblecas_mixtures
   nimblecas_mmstrat
   nimblecas_modular_functions
   nimblecas_montecarlo
@@ -410,6 +426,8 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_symint
   nimblecas_tableaux
   nimblecas_tensor_algebra
+  nimblecas_thermal_cycles
+  nimblecas_thermodynamics
   nimblecas_thermofluid
   nimblecas_theta_functions
   nimblecas_three_body

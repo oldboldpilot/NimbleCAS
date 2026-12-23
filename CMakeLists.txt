@@ -4040,6 +4040,136 @@ target_link_libraries(sparse_solvers_tests
 add_test(NAME sparse_solvers_tests COMMAND sparse_solvers_tests)
 nimblecas_add_fuzz(sparse_solvers nimblecas_stationary nimblecas_krylov)
 
+# ---- nimblecas.finite_elements : P1 and P2 elements in 2-D and 3-D (BL-025f) ----
+add_library(nimblecas_finite_elements ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_finite_elements PUBLIC
+  FILE_SET CXX_MODULES FILES src/finite_elements/finite_elements.cppm)
+target_sources(nimblecas_finite_elements PRIVATE
+  src/finite_elements/mesh.cpp src/finite_elements/problems.cpp)
+target_link_libraries(nimblecas_finite_elements
+  PUBLIC nimblecas_sparse_solvers nimblecas_stationary nimblecas_core std_module
+  PRIVATE nimblecas_quadrature nimblecas_krylov)
+add_executable(finite_elements_tests tests/finite_elements_tests.cpp)
+target_link_libraries(finite_elements_tests
+  PRIVATE nimblecas_finite_elements nimblecas_sparse_solvers nimblecas_stationary nimblecas_testing nimblecas_core std_module)
+add_test(NAME finite_elements_tests COMMAND finite_elements_tests)
+nimblecas_add_fuzz(finite_elements nimblecas_sparse_solvers nimblecas_stationary)
+
+# ---- nimblecas.finite_volumes : hyperbolic conservation laws (BL-025f) ----
+add_library(nimblecas_finite_volumes ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_finite_volumes PUBLIC
+  FILE_SET CXX_MODULES FILES src/finite_volumes/finite_volumes.cppm)
+target_sources(nimblecas_finite_volumes PRIVATE src/finite_volumes/finite_volumes.cpp)
+target_link_libraries(nimblecas_finite_volumes PUBLIC nimblecas_core std_module)
+add_executable(finite_volumes_tests tests/finite_volumes_tests.cpp)
+target_link_libraries(finite_volumes_tests
+  PRIVATE nimblecas_finite_volumes nimblecas_testing nimblecas_core std_module)
+add_test(NAME finite_volumes_tests COMMAND finite_volumes_tests)
+nimblecas_add_fuzz(finite_volumes)
+
+# ---- nimblecas.finite_differences : stencils, analysis of schemes, rectangles (BL-025f) ----
+add_library(nimblecas_finite_differences ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_finite_differences PUBLIC
+  FILE_SET CXX_MODULES FILES src/finite_differences/finite_differences.cppm)
+target_sources(nimblecas_finite_differences PRIVATE
+  src/finite_differences/schemes.cpp src/finite_differences/grids.cpp)
+target_link_libraries(nimblecas_finite_differences
+  PUBLIC nimblecas_bigrational nimblecas_core std_module
+  PRIVATE nimblecas_bigratpoly nimblecas_roots nimblecas_stationary nimblecas_krylov nimblecas_sparse_solvers)
+add_executable(finite_differences_tests tests/finite_differences_tests.cpp)
+target_link_libraries(finite_differences_tests
+  PRIVATE nimblecas_finite_differences nimblecas_bigrational nimblecas_testing nimblecas_core std_module)
+add_test(NAME finite_differences_tests COMMAND finite_differences_tests)
+nimblecas_add_fuzz(finite_differences nimblecas_bigrational)
+
+# ---- nimblecas.scalar_root : zero of a function between two points (BL-025c) ----
+add_library(nimblecas_scalar_root ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_scalar_root PUBLIC
+  FILE_SET CXX_MODULES FILES src/scalar_root/scalar_root.cppm)
+target_sources(nimblecas_scalar_root PRIVATE src/scalar_root/scalar_root.cpp)
+target_link_libraries(nimblecas_scalar_root PUBLIC nimblecas_core std_module)
+add_executable(scalar_root_tests tests/scalar_root_tests.cpp)
+target_link_libraries(scalar_root_tests PRIVATE nimblecas_scalar_root nimblecas_testing nimblecas_core std_module)
+add_test(NAME scalar_root_tests COMMAND scalar_root_tests)
+nimblecas_add_fuzz(scalar_root)
+
+# ---- nimblecas.thermodynamics : relations, equations of state, saturation (BL-025c) ----
+add_library(nimblecas_thermodynamics ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_thermodynamics PUBLIC
+  FILE_SET CXX_MODULES FILES src/thermodynamics/thermodynamics.cppm)
+target_sources(nimblecas_thermodynamics PRIVATE src/thermodynamics/relations.cpp src/thermodynamics/fluids.cpp)
+target_link_libraries(nimblecas_thermodynamics
+  PUBLIC nimblecas_symbolic nimblecas_core std_module
+  PRIVATE nimblecas_scalar_root nimblecas_tensor_algebra nimblecas_diff nimblecas_simplify)
+add_executable(thermodynamics_tests tests/thermodynamics_tests.cpp)
+target_link_libraries(thermodynamics_tests
+  PRIVATE nimblecas_thermodynamics nimblecas_tensor_algebra nimblecas_symbolic nimblecas_reader nimblecas_testing nimblecas_core std_module)
+add_test(NAME thermodynamics_tests COMMAND thermodynamics_tests)
+nimblecas_add_fuzz(thermodynamics nimblecas_symbolic nimblecas_reader nimblecas_evalnum)
+
+# ---- nimblecas.mixtures : activity models, vapour-liquid and chemical equilibrium (BL-025c) ----
+add_library(nimblecas_mixtures ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_mixtures PUBLIC
+  FILE_SET CXX_MODULES FILES src/mixtures/mixtures.cppm)
+target_sources(nimblecas_mixtures PRIVATE src/mixtures/mixtures.cpp)
+target_link_libraries(nimblecas_mixtures
+  PUBLIC nimblecas_thermodynamics nimblecas_core std_module
+  PRIVATE nimblecas_scalar_root nimblecas_eigensolve)
+add_executable(mixtures_tests tests/mixtures_tests.cpp)
+target_link_libraries(mixtures_tests
+  PRIVATE nimblecas_mixtures nimblecas_thermodynamics nimblecas_testing nimblecas_core std_module)
+add_test(NAME mixtures_tests COMMAND mixtures_tests)
+nimblecas_add_fuzz(mixtures nimblecas_thermodynamics)
+
+# ---- nimblecas.thermal_cycles : engines and refrigerators (BL-025c) ----
+add_library(nimblecas_thermal_cycles ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_thermal_cycles PUBLIC
+  FILE_SET CXX_MODULES FILES src/thermal_cycles/thermal_cycles.cppm)
+target_sources(nimblecas_thermal_cycles PRIVATE src/thermal_cycles/thermal_cycles.cpp)
+target_link_libraries(nimblecas_thermal_cycles
+  PUBLIC nimblecas_thermodynamics nimblecas_core std_module
+  PRIVATE nimblecas_scalar_root)
+add_executable(thermal_cycles_tests tests/thermal_cycles_tests.cpp)
+target_link_libraries(thermal_cycles_tests
+  PRIVATE nimblecas_thermal_cycles nimblecas_thermodynamics nimblecas_testing nimblecas_core std_module)
+add_test(NAME thermal_cycles_tests COMMAND thermal_cycles_tests)
+nimblecas_add_fuzz(thermal_cycles nimblecas_thermodynamics)
+
+# ---- nimblecas.heat_conduction : resistances, fins, transients (BL-025c) ----
+add_library(nimblecas_heat_conduction ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_heat_conduction PUBLIC
+  FILE_SET CXX_MODULES FILES src/heat_conduction/heat_conduction.cppm)
+target_sources(nimblecas_heat_conduction PRIVATE src/heat_conduction/heat_conduction.cpp)
+target_link_libraries(nimblecas_heat_conduction
+  PUBLIC nimblecas_core std_module
+  PRIVATE nimblecas_scalar_root nimblecas_special nimblecas_pde_separation)
+add_executable(heat_conduction_tests tests/heat_conduction_tests.cpp)
+target_link_libraries(heat_conduction_tests PRIVATE nimblecas_heat_conduction nimblecas_testing nimblecas_core std_module)
+add_test(NAME heat_conduction_tests COMMAND heat_conduction_tests)
+nimblecas_add_fuzz(heat_conduction)
+
+# ---- nimblecas.heat_convection : correlations and heat exchangers (BL-025c) ----
+add_library(nimblecas_heat_convection ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_heat_convection PUBLIC
+  FILE_SET CXX_MODULES FILES src/heat_convection/heat_convection.cppm)
+target_sources(nimblecas_heat_convection PRIVATE src/heat_convection/heat_convection.cpp)
+target_link_libraries(nimblecas_heat_convection PUBLIC nimblecas_core std_module PRIVATE nimblecas_scalar_root)
+add_executable(heat_convection_tests tests/heat_convection_tests.cpp)
+target_link_libraries(heat_convection_tests PRIVATE nimblecas_heat_convection nimblecas_testing nimblecas_core std_module)
+add_test(NAME heat_convection_tests COMMAND heat_convection_tests)
+nimblecas_add_fuzz(heat_convection)
+
+# ---- nimblecas.heat_radiation : blackbodies, view factors and enclosures (BL-025c) ----
+add_library(nimblecas_heat_radiation ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_heat_radiation PUBLIC
+  FILE_SET CXX_MODULES FILES src/heat_radiation/heat_radiation.cppm)
+target_sources(nimblecas_heat_radiation PRIVATE src/heat_radiation/heat_radiation.cpp)
+target_link_libraries(nimblecas_heat_radiation PUBLIC nimblecas_core std_module PRIVATE nimblecas_special nimblecas_eigensolve)
+add_executable(heat_radiation_tests tests/heat_radiation_tests.cpp)
+target_link_libraries(heat_radiation_tests PRIVATE nimblecas_heat_radiation nimblecas_testing nimblecas_core std_module)
+add_test(NAME heat_radiation_tests COMMAND heat_radiation_tests)
+nimblecas_add_fuzz(heat_radiation)
+
 # ---- nimblecas.statistical_mechanics : ensembles, quantum gases, spin models ----
 add_library(nimblecas_statistical_mechanics ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_statistical_mechanics PUBLIC
