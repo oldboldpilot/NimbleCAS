@@ -265,13 +265,21 @@ auto show_string(std::string_view v) -> std::string {
     return out + '"';
 }
 
+// One case may run this long. Code without optimization and with checked iterators is several times
+// slower, and the tests run side by side.
+#ifdef NDEBUG
+constexpr std::chrono::seconds kTimeLimit{20};
+#else
+constexpr std::chrono::seconds kTimeLimit{60};
+#endif
+
 auto Settings::from_environment(std::size_t default_iterations) -> Settings {
     return {.seed = environment("NIMBLECAS_FUZZ_SEED").value_or(kDefaultSeed),
             .iterations = static_cast<std::size_t>(
                 environment("NIMBLECAS_FUZZ_ITERATIONS").value_or(default_iterations)),
             .trace = environment("NIMBLECAS_FUZZ_TRACE").value_or(0) != 0,
             .only = environment_text("NIMBLECAS_FUZZ_ONLY"),
-            .time_limit = std::chrono::seconds{20}};
+            .time_limit = kTimeLimit};
 }
 
 Watchdog::Watchdog(std::chrono::seconds limit)
