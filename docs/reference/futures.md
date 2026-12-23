@@ -55,11 +55,11 @@ Each `with_*` method returns a modified copy and leaves the original unchanged.
 
 | Function | Signature | Behavior |
 | :--- | :--- | :--- |
-| `forward_price` / `futures_price` | `auto forward_price(const FuturesSpec&) -> Result<double>` | `F = S·e^{b·T}`. `futures_price` is identical under deterministic rates. `S <= 0` or `T < 0` → `domain_error`. |
-| `forward_price_discrete_income` | `auto forward_price_discrete_income(double spot, double pv_income, double rate, double time) -> Result<double>` | `(S − pv_income)·e^{rT}` for a known-income underlying. `S − pv_income <= 0` or `T < 0` → `domain_error`. |
+| `forward_price` / `futures_price` | `auto forward_price(const FuturesSpec&) -> Result<double>` | `F = S·e^{b·T}`. `futures_price` is identical under deterministic rates. `S <= 0`, `T < 0` or a non-finite input → `domain_error`; an infinite result → `overflow`. |
+| `forward_price_discrete_income` | `auto forward_price_discrete_income(double spot, double pv_income, double rate, double time) -> Result<double>` | `(S − pv_income)·e^{rT}` for a known-income underlying. `S − pv_income <= 0`, `T < 0` or a non-finite input → `domain_error`. |
 | `basis` | `auto basis(double spot, double futures) noexcept -> double` | Cash basis `spot − futures` (positive = backwardation). Total. |
 | `market_state` | `auto market_state(double spot, double futures) noexcept -> MarketState` | `F>S` contango, `F<S` backwardation, else flat. |
-| `implied_cost_of_carry` | `auto implied_cost_of_carry(double spot, double futures, double time) -> Result<double>` | `ln(F/S)/T` (the implied repo rate when `q=u=y=0`). Non-positive `S`/`F`/`T` → `domain_error`. |
+| `implied_cost_of_carry` | `auto implied_cost_of_carry(double spot, double futures, double time) -> Result<double>` | `ln(F/S)/T` (the implied repo rate when `q=u=y=0`). Non-positive or non-finite `S`/`F`/`T` → `domain_error`. |
 | `implied_convenience_yield` | `auto implied_convenience_yield(const FuturesSpec&, double market_futures) -> Result<double>` | `y = r − q + u − ln(F/S)/T` from a market price. |
 | `forward_contract_value` | `auto forward_contract_value(const FuturesSpec&, double delivery_price) -> Result<double>` | Value of a **long** forward with delivery `K`: `(F − K)·e^{−rT}` (short is the negation). |
 | `mark_to_market_pnl` | `auto mark_to_market_pnl(double entry, double current, double contract_size, double quantity) noexcept -> double` | `quantity·contract_size·(current − entry)`; `quantity` signed. Total. |
@@ -77,7 +77,7 @@ builder. P&L is the linear combination of the legs.
 | `pnl_at` | `auto pnl_at(std::span<const double> settlement_prices) const -> Result<double>` | Total P&L at per-leg settlement prices (parallel to `legs()`). Length mismatch → `domain_error` (never a silent partial sum). |
 | `pnl_at_uniform` | `auto pnl_at_uniform(double p) const noexcept -> double` | Total P&L when every leg settles at the same price (single-instrument / convergence case). |
 | `net_quantity` / `notional` | accessors | Signed net exposure `Σ q·mult`; summed leg notionals. |
-| `profile` | `auto profile() const -> StrategyProfile` | Risk profile under the single-price interpretation: non-zero net exposure → unbounded both ways with `breakeven = −intercept/net`; zero net exposure (matched spread) → constant P&L in `locked_pnl` (the captured convergence spread), split into `max_profit` (≥ 0) and `max_loss` (≤ 0). |
+| `profile` | `auto profile() const -> StrategyProfile` | Risk profile under the single-price interpretation: non-zero net exposure → unbounded both ways with `breakeven = −intercept/net`; zero net exposure (matched spread; a net quantity within rounding of the gross counts as zero) → constant P&L in `locked_pnl` (the captured convergence spread), split into `max_profit` (≥ 0) and `max_loss` (≤ 0). |
 
 ### Named builders
 
@@ -94,6 +94,7 @@ builder. P&L is the linear combination of the legs.
 | Condition | Error |
 | :--- | :--- |
 | `forward_price` with `S <= 0` or `T < 0`; `forward_price_discrete_income` with `S − I <= 0` or `T < 0`; `implied_cost_of_carry` / `implied_convenience_yield` with non-positive `S`/`F`/`T` | `MathError::domain_error` |
+| A non-finite input to a price or carry function | `MathError::domain_error` |
 | `FuturesStrategy::pnl_at` with a price-vector length ≠ leg count | `MathError::domain_error` |
 
 `basis`, `market_state`, `mark_to_market_pnl`, `notional_value`, `tick_value`,

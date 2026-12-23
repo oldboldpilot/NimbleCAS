@@ -96,6 +96,8 @@ t.expect(square.boundary_facets == 14, "boundary edges");
 near(t, square.measure, 2, 1e-14, "area");
 ```
 
+The test passes when the 2 by 1 rectangle, cut into 4 by 3 cells, has 14 boundary edges and an area of 2.
+
 ## Verification
 
 `tests/finite_elements_tests.cpp` checks known answers. Its header says that the solutions are chosen first, the

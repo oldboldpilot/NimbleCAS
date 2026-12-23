@@ -45,12 +45,11 @@ exact. For an exact answer on a small problem, use [`nimblecas.lp`](lp.md)
 instead.
 
 Non-convergence is reported honestly (Rule 32): if the iteration cap is reached
-without meeting all three criteria and the iterate is not diverging, `solve_ipm`
-returns `MathError::not_implemented` — the closest honest variant, since
-`MathError` has no dedicated `no_convergence` code — rather than a fabricated
-"optimal". Infeasibility and unboundedness are **best-effort** classifications of
-a diverging iterate (see below); when they cannot be distinguished honestly the
-same `not_implemented` is returned.
+without meeting all three criteria or a certificate, `solve_ipm` returns
+`MathError::not_implemented` — the closest honest variant, since `MathError` has
+no dedicated `no_convergence` code — rather than a fabricated "optimal".
+Infeasibility and unboundedness are reported only with a certificate (see below),
+never because an iterate is large.
 
 ## The method
 
@@ -65,9 +64,11 @@ same `not_implemented` is returned.
   so no external `double` Cholesky is assumed. A tiny `1e-12` diagonal
   regularization keeps the factorization robust as `D` stretches toward the
   boundary. Because that jitter nudges an ordinarily rank-deficient (PSD) `A D Aᵀ`
-  strictly positive-definite, mild rank loss is *absorbed* rather than rejected;
-  the Cholesky-breakdown path fires on a genuine non-positive/non-finite pivot
-  (a degenerate or non-finite scaling), surfacing as `MathError::not_implemented`.
+  strictly positive-definite, mild rank loss is *absorbed* rather than rejected.
+  Only a NaN pivot is a breakdown (`not_implemented`). A pivot that is rounding
+  noise (at most `1e-15` times its diagonal entry) is replaced by `1e64`, which
+  leaves that multiplier unmoved; the stopping test uses only `A`, `b` and `c`, so
+  the answer is still checked.
 - **Mehrotra predictor–corrector.** An affine (predictor) step with
   complementarity target `0` yields step lengths `α_aff`; from them the centering
   parameter `σ = (mu_aff / mu)³`. The corrector step retargets complementarity to
@@ -88,7 +89,8 @@ same `not_implemented` is returned.
 | `tolerance` | `1e-9` | threshold on scaled primal residual, dual residual, and `mu` |
 | max iterations | `200` | Newton-iteration cap before an honest `not_implemented` |
 | `γ` (fraction-to-boundary) | `0.99` | keeps `x, s > 0` strictly |
-| divergence norm | `1e13` | inf-norm above which the iterate is deemed diverging |
+| certificate tolerance | `1e-9` | relative tolerance of an infeasibility or unboundedness certificate |
+| work limit | `m · m · n ≤ 200 000 000` | larger problems are refused with `not_implemented` |
 | regularization | `1e-12` | diagonal nudge keeping `A D Aᵀ` factorable |
 
 ## API
@@ -121,14 +123,17 @@ On success:
 - **`IpmStatus::optimal`** — the gap-certified optimum: `objective` is `c · x`,
   `x` the primal solution, and `y` the dual solution / shadow prices, each
   accurate to about `tolerance`.
-- **`IpmStatus::unbounded`** — the primal iterate diverges (the objective
-  decreases without bound along a feasible ray). `objective` is `0` and `x`, `y`
-  are empty and not meaningful.
-- **`IpmStatus::infeasible`** — the dual iterate diverges (the feasible set is
-  empty). `objective` is `0` and `x`, `y` are empty and not meaningful.
+- **`IpmStatus::unbounded`** — certified by a feasible point and a cost-decreasing
+  ray: `x ≥ 0` with `c · x < 0` and `A x ≈ 0`, both checked to a relative `1e-9`.
+  A feasible point is found by solving the same problem with `c = 0`. `objective`
+  is `0` and `x`, `y` are empty and not meaningful.
+- **`IpmStatus::infeasible`** — certified by a Farkas vector: `y` with `Aᵀ y ≤ 0`
+  and `b · y > 0`, checked to a relative `1e-9`. The feasible set is then empty.
+  `objective` is `0` and `x`, `y` are empty and not meaningful.
 
-Infeasible/unbounded detection is a divergence heuristic on the iterate's
-inf-norm and is best-effort; it is exercised by the tests but is not a proof.
+Infeasibility and unboundedness are returned only when their certificate checks
+out. The size of an iterate decides nothing, since a legitimate solution may be
+large. A problem that is neither solved nor certified is `not_implemented`.
 
 ## Error model
 
@@ -138,8 +143,9 @@ inf-norm and is best-effort; it is exercised by the tests but is not a proof.
 | `b.size()` disagrees with the number of constraints `m` | `MathError::domain_error` |
 | A ragged `A` — some row's width `!= n` | `MathError::domain_error` |
 | A non-finite (`NaN`/`Inf`) entry in `A`, `b`, or `c` | `MathError::domain_error` |
-| Cholesky breakdown of `A D Aᵀ` — a non-positive/non-finite pivot (degenerate scaling; mild rank loss is absorbed by the `1e-12` regularization, not rejected) | `MathError::not_implemented` |
-| Iteration cap reached without convergence or a divergence verdict | `MathError::not_implemented` |
+| Cholesky breakdown of `A D Aᵀ` — a NaN pivot (rounding-noise pivots are replaced, not refused) | `MathError::not_implemented` |
+| `m · m · n` above `kMaxIpmWork` (200 000 000) | `MathError::not_implemented` |
+| Iteration cap reached without convergence or a certificate | `MathError::not_implemented` |
 | Numerical blow-up to non-finite iterates | `MathError::not_implemented` |
 
 `not_implemented` is used for the "did not converge" cases because `MathError`

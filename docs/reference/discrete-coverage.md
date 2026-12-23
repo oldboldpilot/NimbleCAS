@@ -13,7 +13,7 @@ Knuth's books see [taocp-coverage.md](taocp-coverage.md).
 | :--- | :--- | :--- |
 | **1 Foundations** | | |
 | Propositional logic | `sat`: `cdcl`, `dpll`; `boolean_functions`: `algebraic_normal_form`, `prime_implicants` | |
-| Logic programs | `logic`: `solve`, `consult`, `sld_search` | |
+| Logic programs | `logic`: `solve`, `consult` | |
 | Relations | `graph_algorithms`: `transitive_closure`, `transitive_reduction` | |
 | **2 Counting** | | |
 | Permutations, combinations, partitions, compositions | `combinatorial_generation`: `permutations_of`, `combinations_of`, `partitions`, `compositions`, `set_partitions`; `bigcombinatorics`: `binomial`, `multinomial`, `partition_count` | |
@@ -23,9 +23,9 @@ Knuth's books see [taocp-coverage.md](taocp-coverage.md).
 | Young tableaux | `tableaux`: `count_standard`, `correspondence`, `kostka_number` | |
 | **3 Sequences** | | |
 | Recurrences | `rsolve`: `solve_linear_recurrence`, `master_theorem`; `recurrence`: `closed_form` | |
-| Generating functions | `recurrence`: `generating_function`; `umbral`: `series_reversion` | Labelled and unlabelled classes given by their construction |
+| Generating functions | `recurrence`: `generating_function`; `umbral`: `series_reversion`; `combinatorial_classes`: `count_objects` | |
 | Finite differences and sums | `umbral`: `forward_delta`, `umbral_sum`; `rsolve`: `gosper` | |
-| Growth of coefficients | | Asymptotics from the singularities of a generating function |
+| Growth of coefficients | `combinatorial_classes`: `sequence_growth`, `tree_growth` | Other kinds of singularities |
 | **4 Number theory** | | |
 | Congruences, primes, factors | `integers`: `factor`, `primality`, `roots_mod`, `square_roots_mod`, `primitive_root`; `numbertheory`: `crt` | |
 | Diophantine equations | `diophantine`: `solve_linear`, `pell_general`, `sum_of_two_squares` | |
@@ -55,7 +55,7 @@ Knuth's books see [taocp-coverage.md](taocp-coverage.md).
 | **14 Coding theory** | | |
 | Compression | `classic_algorithms`: `huffman_code`; `string_search`: `burrows_wheeler` | |
 | Error-correcting codes | `coding_theory`: `LinearCode`, `BchCode`, `SyndromeDecoder`, `ConvolutionalCode`, `hamming_bound` | |
-| **15 Cryptography** | `numbertheory`: `rsa_generate`, `random_prime`; `algebraic_geometry`: `FiniteEllipticCurve`; `integers`: `discrete_log`; `cryptographic_protocols`: `shared_key`, `share_secret`, `commit`, `prove_knowledge` | Ciphers and hash functions for real use are not the task of this library |
+| **15 Cryptography** | `numbertheory`: `rsa_generate`; `algebraic_geometry`: `FiniteEllipticCurve`; `integers`: `discrete_log`; `cryptographic_protocols`: `shared_key`, `share_secret`, `commit`, `prove_knowledge` | Ciphers and hash functions for real use are not the task of this library |
 | **16 Discrete optimization** | | |
 | Linear programs | `lp`: `maximize`; `ipm` | |
 | Integer programs | `search`: `knapsack_01`; `backtracking`: `branch_and_bound_best_first`, `minimum_set_cover`; `integer_programming`: `maximize_integer`, `pack_bins` | |
@@ -64,8 +64,8 @@ Knuth's books see [taocp-coverage.md](taocp-coverage.md).
 | Automata, languages, grammars | `automata`: `Dfa`, `regular_expression`, `Grammar`, `TuringMachine`; `string_search`: `SuffixAutomaton` | |
 | Complexity | `rsolve`: `master_theorem` | Classes of problems are not something to compute |
 | **18 Information structures** | `search_structures`: `AvlTree`; `sorting`: `quick_sort`; `spatial_index` | |
-| **19 Data mining** | `multivariate`: `k_means`, `dbscan`, `hierarchical_clustering` | Association rules |
-| **20 Bioinformatics** | `search`: `edit_distance`, `longest_common_subsequence`; `string_search`: `suffix_array`; `sequence_alignment`: `align`, `align_many`; `hmm` | Trees of descent |
+| **19 Data mining** | `multivariate`: `k_means`, `dbscan`, `hierarchical_clustering`; `association_rules`: `frequent_sets`, `association_rules` | |
+| **20 Bioinformatics** | `search`: `edit_distance`, `longest_common_subsequence`; `string_search`: `suffix_array`; `sequence_alignment`: `align`, `align_many`; `evolutionary_trees`: `neighbour_joining`, `fewest_changes`; `hmm` | |
 
 ## DLMF 24, 26 and 27
 

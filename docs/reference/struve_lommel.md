@@ -42,11 +42,10 @@ Where the function cannot reach the bits it needs, it refuses rather than give a
 
 From `tests/struve_lommel_tests.cpp`: `struve_k(0.5, 2.0)` equals sqrt(1 / pi). The test checks it to a relative error of 4e-16. The same file checks that `lommel_second(1.0, 0.0, 3.0)` is exactly 1.
 
-```cpp
-import nimblecas.core;
-import nimblecas.struve_lommel;
+The line from `special_values` in `tests/struve_lommel_tests.cpp`, which checks the value above:
 
-auto k = nimblecas::struve_k(0.5, 2.0);  // Result<std::complex<double>>
+```cpp
+    near(t, struve_k(0.5, 2.0), std::sqrt(1.0 / std::numbers::pi), "K_(1/2)");
 ```
 
 ## Tests

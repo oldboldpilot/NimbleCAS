@@ -120,7 +120,7 @@ struct TransientResponse {
     double temperature = 0.0;  // (T - T_fluid) / (T_0 - T_fluid) at the position
     double heat = 0.0;         // the part of the heat that has been exchanged of all that will be
 };
-// Heisler's charts, by as many terms of the series as count, with an error of about 1e-10. The position is from 0, the middle,
+// Heisler's charts, by sqrt(35 / Fo) / pi + 2 terms of the series (there is no count parameter). The position is from 0, the middle,
 // to 1. not_implemented for Fourier numbers below 1e-4, where the half space is the better model. A product of plates, or of a
 // plate and a cylinder, gives the temperatures of bars and short cylinders.
 [[nodiscard]] auto transient_response(BodyShape shape, double biot, double fourier, double position) -> Result<TransientResponse>;

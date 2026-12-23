@@ -82,14 +82,14 @@ struct NumericReduction {
 };
 
 // The same in double precision. A real or imaginary part, or a resonance denominator, within 1e-6
-// (relative to the size of the linear part) of zero counts as zero. Terms of degree 0 are not
+// (relative to the size of the linear part, the variables scaled to balance it) of zero counts as zero. Terms of degree 0 are not
 // allowed.
 [[nodiscard]] auto numeric_reduction(std::span<const TaylorTerm> field, std::size_t dimension,
                                      const ReductionOptions& options = {})
     -> Result<NumericReduction>;
 
 // For a reduction with two coordinates and eigenvalues +-i omega: c1, c2, ... of
-// z' = i omega z + c1 z |z|^2 + c2 z |z|^4 + ..., up to the order computed. The signs of the first
+// z' = i omega z + c1 z |z|^2 + c2 z |z|^4 + ..., up to the order computed. The sign of the first
 // nonzero real part is the sign of that Lyapunov coefficient; its size depends on the scaling of z.
 [[nodiscard]] auto hopf_coefficients(const ExactReduction& reduction)
     -> Result<std::vector<GaussianRational>>;

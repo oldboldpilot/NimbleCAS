@@ -153,10 +153,28 @@ struct Svd {
     std::vector<double> values;  // descending
     DenseMatrix v;               // n x r
 };
-// One-sided Jacobi. The relative error of each singular value, however small, is about 1e-16 times
-// the condition number of A with its columns (its rows if m < n) scaled to length 1. A singular value
-// below 1e-290 of the largest has no such accuracy. overflow if |A| exceeds 1e150.
-[[nodiscard]] auto jacobi_svd(const DenseMatrix& a) -> Result<Svd>;
+// When to stop the Jacobi sweeps: when no two columns have a cosine above `tolerance` (never
+// below 4 epsilon, which rounding leaves), or with not_converged after max_sweeps sweeps.
+struct JacobiLimits {
+    double tolerance = 0.0;
+    std::size_t max_sweeps = 80;
+};
+// One-sided Jacobi: the one SVD kernel of the library, behind nimblecas::svd, lti::thin_svd and
+// complex_svd too. The relative error of each singular value, however small, is about 1e-16 times
+// the condition number of A with its columns (its rows if m < n) scaled to length 1. A singular
+// value below 1e-290 of the largest has no such accuracy. overflow if |A| exceeds 1e150.
+[[nodiscard]] auto jacobi_svd(const DenseMatrix& a, JacobiLimits limits = {}) -> Result<Svd>;
+
+// The same for a real matrix in real arithmetic, of any size and any finite magnitude.
+struct RealSvd {
+    std::vector<double> u;       // rows x r row-major, r = min(rows, cols)
+    std::vector<double> values;  // descending
+    std::vector<double> v;       // cols x r row-major
+};
+// `a` is rows x cols row-major. domain_error for a wrong length, an empty matrix or an entry that
+// is not finite; overflow if a singular value does not fit a double.
+[[nodiscard]] auto real_jacobi_svd(std::size_t rows, std::size_t cols, std::span<const double> a,
+                                   JacobiLimits limits = {}) -> Result<RealSvd>;
 
 // --- Real symmetric tridiagonal matrices --------------------------------------
 // `diagonal` has n entries and `off` n - 1.

@@ -128,6 +128,19 @@ auto connections(TestContext& t) -> void {
         t.expect(std::abs(std::hypot(a.v[0] - b.v[0], a.v[1] - b.v[1]) - join->delta_v) <= 1e-12, "impulse");
         const auto ca = jacobi_constant(a, kMu);
         t.expect(ca && std::abs(*ca - first->jacobi) <= 1e-5, "on the manifold's constant");
+        // The phase it reports: from the orbit begun there, one of the two sides arrives at the same point.
+        const auto there = cr3bp_transition(first->state, join->departure.phase, kMu);
+        PeriodicOrbit moved = *first;
+        moved.state = there->state;
+        moved.monodromy = cr3bp_transition(moved.state, moved.period, kMu)->transition;
+        double nearest = 1.0;
+        for (const double offset : {-1e-4, 1e-4}) {
+            const auto met = manifold_section(moved, kMu, Manifold::unstable, offset, 1, SectionAxis::x, 1.0 - kMu);
+            for (const SectionPoint& p : met.value_or(std::vector<SectionPoint>{})) {
+                nearest = std::min(nearest, std::hypot(p.state.r[1] - a.r[1], p.state.v[0] - a.v[0], p.state.v[1] - a.v[1]));
+            }
+        }
+        t.expect(nearest < 1e-6, std::format("the phase of departure: {}", nearest));
     }
 }
 

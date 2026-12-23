@@ -28,7 +28,11 @@ there is not seen as an edge.
 - `chart_block`: at most 8 regions, and in each region at most 64 states and 256 transitions.
   See [Charts](#charts).
 - `parse_model`: the text is refused above 1,000,000 characters.
-- `optimize_parameters`: at most 30 times (parameters + 1) steps of the search.
+- `discrete_block`: a system with `dt` positive and finite, one input and one output, and no delay; the offset is finite and not negative.
+- `rate_limiter`: the two rates and the time are positive and finite, and `y0` is finite.
+- `backlash`: `width` is not negative, `period` is positive, and all are finite.
+- `limited_integrator`: `low` < `y0` < `high`, all finite.
+- `optimize_parameters`: each search takes at most 30 (parameters + 1) steps. After a settled point, at most three further searches start from a lower one; see [Optimisation](#optimisation).
 
 ## Types
 
@@ -60,6 +64,10 @@ there is not seen as an edge.
 | `quantize(v, format)` | The value that the format holds for `v`. |
 | `quantized(u, format)` | The same as an expression in `u`. The caller keeps |u 2^fraction| below 2^52 when wrapping. |
 | `quantizer(name, format, period)` | A component with input `u` and output `y`: u is quantised at every period. |
+| `discrete_block(name, system, offset = 0)` | A component with input `u` and output `y`: a discrete single-input single-output `lti::StateSpace` (`dt` positive, no delay), run at offset + k dt from a zero state. Without feedthrough the output is ready before other parts sample at the same instant; with it, a part that samples `y` at that instant sees the value before, and so does a loop back to `u`. A transfer function or a controller in z comes here through `lti::to_state_space`. |
+| `rate_limiter(name, rising, falling, time, y0 = 0)` | A component with input `u` and output `y`: `y` follows `u` at the rate (u - y) / time, but no faster than `rising` upward and `falling` downward. The corners, where a limit is met or left, are located as events. |
+| `backlash(name, width, period, y0 = 0)` | A component with input `u` and output `y`: a play of the given width, looked at every `period`. `y` stays until u - width/2 or u + width/2 reaches it. Exact at the looks for an input that is monotone between them. |
+| `limited_integrator(name, low, high, y0)` | A component with input `u` and output `y`: y' = u between the limits. At a limit `y` is held until `u` turns back; the limits are located by events. |
 | `chart_block(name, chart, period, offset = 0)` | A component with the input pins of `chart`. Its regions run every `period` from `offset`. Each region's output pin is the number of its active state, and each memory name is an output pin. See [Charts](#charts). |
 | `state_machine(name, machine)` | A component whose output `y` is the current state. Each transition fires when the machine is in `from` and its guard crosses zero upward. A guard already positive on entering `from` does not fire. Actions set memory values, computed before any is stored. If two transitions fire at one instant, both act, in their order. Guards that can coincide should therefore exclude each other. |
 | `enabled_subsystem(name, system)` | A component with an input pin `enable`. Its states move only while `enable` is high. Its outputs follow the states and inputs throughout. |
@@ -67,7 +75,7 @@ there is not seen as an edge.
 | `parse_model(text)` | A `Checked<Model>` read from text, one item per line. `#` starts a comment. |
 | `with_parameter(model, parameter, value)` | The model with the parameter `component.name` set. |
 | `sweep(model, parameter, values, end, variable)` | The value of `variable` at time `end` for each value of the parameter. |
-| `optimize_parameters(model, parameters, start, end, cost)` | The best parameter values found by the Nelder-Mead method, from `start`, under the cost of the trajectory at time `end`. |
+| `optimize_parameters(model, parameters, start, end, cost)` | The best parameter values found by the Nelder-Mead method, from `start`, under the cost of the trajectory at time `end`. A settled point is probed on both sides of each parameter, and the search goes on from a lower one (see [Optimisation](#optimisation)). |
 
 ### Charts
 
@@ -128,16 +136,20 @@ the line.
 
 ### Optimisation
 
-`optimize_parameters` searches a local minimum, not a global one. It takes at most 30 (parameters + 1)
-steps. `Optimum::converged` says whether the costs had settled by then; it is false, for example, when
-the least cost is zero. A parameter value at which the simulation fails counts as infinitely costly.
-The start must work, so a mistake is reported and not searched around.
+`optimize_parameters` searches a local minimum, not a global one. Each search takes at most 30
+(parameters + 1) steps. A simplex whose corners cost the same, one on each side of a minimum, has no
+spread and stops there, so a point that a search calls settled is probed: each parameter is moved up
+and then down by 1e-3 of its value (by 1e-3 where it is zero), and where one of these costs less, by
+more than 1e-9 of the cost, a fresh search goes on from it. This repeats at most three times.
+`Optimum::converged` is true only when the last search settled and no lower point was found; it is
+false, for example, when the least cost is zero. A parameter value at which the simulation fails
+counts as infinitely costly. The start must work, so a mistake is reported and not searched around.
 
 ## Errors
 
 | Error | When |
 | :--- | :--- |
-| `domain_error` | `lookup` with fewer than 2 or more than 1000 points, or points not increasing; `lookup_2d` with a bad axis, or more than 10000 values; a bad `FixedFormat`; a non-finite value; a state out of range; a repeated or unusable name; an action on a name that is not memory; a chart that breaks its limits (see [Charts](#charts)); a triggered subsystem with states; a parameter that does not exist; a start list that does not match the parameters; the optimiser's own domain error, reported with the message `the search failed` |
+| `domain_error` | `lookup` with fewer than 2 or more than 1000 points, or points not increasing; `lookup_2d` with a bad axis, or more than 10000 values; a bad `FixedFormat`; a `discrete_block` that is not discrete, single-input single-output without delay, or has a bad offset; a bad rate, time, width, period or limit for `rate_limiter`, `backlash` or `limited_integrator`; a non-finite value; a state out of range; a repeated or unusable name; an action on a name that is not memory; a chart that breaks its limits (see [Charts](#charts)); a triggered subsystem with states; a parameter that does not exist; a start list that does not match the parameters; the optimiser's own domain error, reported with the message `the search failed` |
 | `overflow` | wrapping with |v 2^fraction| at or above 2^52 |
 | `not_converged` | from the simulation within the model, which `sweep` and `optimize_parameters` pass on |
 

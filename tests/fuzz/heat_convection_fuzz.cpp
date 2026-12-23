@@ -120,7 +120,7 @@ auto ratings(std::uint64_t seed) -> fuzz::Verdict {
 }
 auto means(double a, double b) -> fuzz::Verdict {
     const double m = log_mean_difference(a, b).value();
-    return holds(m <= (a + b) / 2 * (1 + 1e-14) && m >= std::sqrt(a * b) * (1 - 1e-14) && near(m, log_mean_difference(b, a).value(), 1e-10) && near(log_mean_difference(a, a * (1 + 1e-5)).value(), a * (1 + 0.5e-5), 1e-10), "a mean");
+    return holds(m <= (a + b) / 2 * (1 + 1e-14) && m >= std::sqrt(a * b) * (1 - 1e-14) && near(m, log_mean_difference(b, a).value(), 1e-13) && near(log_mean_difference(a, a * (1 + 1e-5)).value(), a * (1 + 0.5e-5), 2e-11), "a mean");
 }
 auto hostile(double a, double b, double c, std::int64_t i) -> fuzz::Verdict {
     const auto fine = [](const Result<double>& r) { return !r || std::isfinite(*r); };

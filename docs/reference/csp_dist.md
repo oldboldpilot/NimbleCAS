@@ -119,9 +119,9 @@ in two's-complement representation, ensuring exact round-tripping of all values 
 | Function | Role |
 | :--- | :--- |
 | `encode_csp` | Serialises a `WireCsp` problem with magic header `0x4e43535f43535031ULL` (`NCS_CSP1`). Validates the problem structure before encoding. |
-| `decode_csp` | Deserialises a `WireCsp` problem. Validates magic header, bounds checks lengths against payload size, and validates problem integrity. Truncated or corrupt inputs return `MathError::syntax_error`. |
+| `decode_csp` | Deserialises a `WireCsp` problem. Validates magic header, bounds checks lengths against payload size, and validates problem integrity. Truncated or corrupt inputs, and bytes after the last field, return `MathError::syntax_error`. |
 | `encode_solution` | Serialises an optional assignment (`std::nullopt` or concrete values) with magic header `0x4e43535f434f4c31ULL` (`NCS_COL1`). |
-| `decode_solution` | Deserialises an optional assignment. Rejects malformed or truncated payloads with `MathError::syntax_error`. |
+| `decode_solution` | Deserialises an optional assignment. Rejects malformed, truncated or over-long payloads with `MathError::syntax_error`. |
 | `register_ops` | Registers both `solve_op_id` and `count_op_id` task handlers into a `TaskRegistry`. Must be invoked on both the coordinator and every remote worker node. |
 
 ## Task graph construction

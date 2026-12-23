@@ -164,6 +164,45 @@ auto continuation(TestContext& t) -> void {
              "Lorenz Hopf, subcritical");
 }
 
+auto units(TestContext& t) -> void {
+    // The type of a bifurcation does not depend on the units of the state, the parameter or the time.
+    const auto at = [](const SymbolicSystem& f, const Vec& state, double par, SystemKind kind = SystemKind::flow) {
+        return analyze_bifurcation(f, state, Vec{par}, 0, kind);
+    };
+    const auto r = [](double v) { return Expr::real(v); };
+    // Harvesting at the rate p from a population of capacity K: the fold is at K / 2, p = K / 4.
+    for (const double capacity : {10.0, 1e6, 1e8}) {
+        const auto fold = at(scalar(add({x(), mul({r(-1.0 / capacity), pw(x(), 2)}), neg(p())})), {capacity / 2}, capacity / 4);
+        t.expect(fold && fold->type == Type::fold && near(fold->a * capacity, -1.0, 1e-9), "the fold of a large population");
+        const auto flip = at(scalar(mul({p(), x(), add({n(1), mul({r(-1.0 / capacity), x()})})})), {capacity * 2 / 3}, 3.0,
+                             SystemKind::map);
+        t.expect(flip && flip->type == Type::flip && flip->criticality == -1, "the flip of a large population");
+    }
+    const auto weak = at(scalar(add({mul({r(1e-6), p()}), neg(pw(x(), 2))})), {0}, 0);
+    t.expect(weak && weak->type == Type::fold, "a fold in a parameter of small effect");
+    const auto wide = at(scalar(add({mul({p(), x()}), mul({r(-1e-10), pw(x(), 3)})})), {0}, 0);
+    t.expect(wide && wide->type == Type::pitchfork && wide->criticality == -1, "a wide pitchfork");
+    const Expr r2 = mul({r(-1e-10), add({pw(x(), 2), pw(y(), 2)})});
+    const auto hopf = at({{add({mul({p(), x()}), neg(y()), mul({x(), r2})}), add({x(), mul({p(), y()}), mul({y(), r2})})},
+                          {"x", "y"},
+                          {"p"}},
+                         {0, 0}, 0);
+    t.expect(hopf && hopf->type == Type::hopf && hopf->criticality == -1, "a wide Hopf point");
+    // Eigenvalues -1e-6 and -2e-6 are slow, not critical.
+    t.expect(at({{mul({r(-1e-6), x()}), mul({r(-2e-6), y()})}, {"x", "y"}, {"p"}}, {0, 0}, 0) ==
+                 std::unexpected(MathError::domain_error),
+             "a slow node");
+}
+
+auto singular_midpoint(TestContext& t) -> void {
+    // The steps -0.1, 0.1: the first bisection falls on the branch point itself, where the derivative is singular.
+    const auto branch = continue_equilibria(scalar(add({mul({p(), x()}), neg(pw(x(), 3))})), Vec{0}, Vec{-0.1}, 0,
+                                            {.step = 0.2, .max_step = 0.2, .max_points = 3});
+    t.expect(branch && branch->bifurcations.size() == 1 && branch->bifurcations[0].form.type == Type::pitchfork &&
+                 std::abs(branch->bifurcations[0].parameter) < 1e-12,
+             "located at 0");
+}
+
 auto codimension_two(TestContext& t) -> void {
     // x' = y, y' = a + b y + x^2 - x y.
     const SymbolicSystem bt{{y(), add({s("a"), mul({s("b"), y()}), pw(x(), 2), neg(mul({x(), y()}))})},
@@ -354,6 +393,8 @@ auto main() -> int {
         .test("normal forms", normal_forms)
         .test("maps", maps)
         .test("continuation and switching", continuation)
+        .test("units", units)
+        .test("singular midpoint", singular_midpoint)
         .test("codimension two", codimension_two)
         .test("periodic orbits", periodic)
         .test("higher order", higher_order)

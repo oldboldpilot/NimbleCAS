@@ -73,6 +73,8 @@ const auto shifted = march_scheme(advection_scheme(upwind, q("1")).value(), {1, 
 t.expect(shifted == std::vector<double>{2, 3, 4, 1}, "a shift");
 ```
 
+The check passes when the output is `{2, 3, 4, 1}`: the four periodic values moved three nodes along the grid.
+
 ## Verification
 
 `tests/finite_differences_tests.cpp` checks known answers. Its header names the classical stencils of Fornberg,

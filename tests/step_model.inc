@@ -53,10 +53,18 @@ inline auto event_model() -> nimblecas::sim::Model {
                                      {.from = 1, .to = 0,
                                       .guard = s("t").add(num(-2))}}}}};
     const auto controller = chart_block("ctl", chart, 0.07, 0.01);
+    // A held value of time passes 0.5 by a jump, at t = 0.6: an event acts at the jump.
+    const Machine watch{.states = 2,
+                        .inputs = {"level"},
+                        .transitions = {{.from = 0, .to = 1,
+                                         .guard = s("level").add(num(-0.5)), .actions = {}}}};
     return {.components = {ball, room, controller.value_or(Component{}),
                            sampled_block("copy", Expr::symbol("u"), 0.11),
-                           unit_delay("late", 0.11, -1)},
+                           unit_delay("late", 0.11, -1), source("clock", time_symbol()),
+                           sampled_block("held", Expr::symbol("u"), 0.3),
+                           state_machine("m", watch).value_or(Component{})},
             .connections = {{"room.temp", "ctl.t"}, {"ctl.heater", "room.on"},
-                            {"room.temp", "copy.u"}, {"room.temp", "late.u"}},
+                            {"room.temp", "copy.u"}, {"room.temp", "late.u"},
+                            {"clock.y", "held.u"}, {"held.y", "m.level"}},
             .open = {}};
 }

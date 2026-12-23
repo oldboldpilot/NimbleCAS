@@ -5,7 +5,9 @@
 Source: `src/heat_convection/heat_convection.cppm`
 
 Convective heat transfer: correlations for the Nusselt number with their ranges, tube friction, and heat exchangers.
-Correlations are fits to measurements with errors of 10 to 25 percent, whatever the digits of the result. Each is
+Correlations are fits to measurements with errors of 10 to 25 percent, whatever the digits of the result.
+
+The coefficients and ranges of the correlations have not yet been checked against published sources. Do not use them for a design without checking them. Each is
 refused outside a range, which is the published one where the source gives it.
 
 References: Incropera, DeWitt, Bergman and Lavine, Fundamentals of Heat and Mass Transfer (6th edition), chapters 6 to
@@ -80,12 +82,9 @@ Errors are returned as a `MathError` in a `Result`.
 
 The tests use the helper `near`, defined in the anonymous namespace of `tests/heat_convection_tests.cpp`. `near`
 checks that the relative error of `got` against `want` is within `relative`. The lines below are copied from the
-tests:
+`exchangers` test:
 
 ```cpp
-auto near(TestContext& t, double got, double want, double relative, std::string_view what) -> void {
-    t.expect(std::abs(got - want) <= relative * std::abs(want), std::format("{}: {}, not {}", what, got, want));
-}
     using enum ExchangerKind;
     // Example 11.1: oil cooled by water in counter flow: 8524 W, differences 43.2 K, U = 37.8 over pi 0.025 L with L = 66.5 m.
     const FluidStream oil{.capacity_rate = 0.1 * 2131, .inlet = 100};
@@ -93,6 +92,9 @@ auto near(TestContext& t, double got, double want, double relative, std::string_
     near(t, log_mean_difference(100 - 40.2, 60 - 30).value(), 43.2, 1e-3, "example 11.1");
     near(t, required_conductance(counter_flow, 8524, oil, water).value(), 37.8 * std::numbers::pi * 0.025 * 66.5, 5e-3, "its size");
 ```
+
+The checks pass: the log mean difference of Example 11.1 is 43.2 K, and the conductance for 8524 W is the size
+that example gives, to within 5e-3.
 
 ## Verification
 

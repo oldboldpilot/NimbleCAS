@@ -2,7 +2,8 @@
 
 Exact number theory of key exchange, encryption, commitments, proofs and secret sharing,
 in `nimblecas::protocols`. Use it to study these protocols and to check other programs.
-Do not use it to protect data: time depends on the secret numbers, and messages have no padding.
+It is for study. It is not hardened against side channels: it uses general big-integer arithmetic, so the time depends on the secret numbers.
+Do not use it to protect data, and note that messages have no padding.
 
 ### The group
 
@@ -50,6 +51,47 @@ Do not use it to protect data: time depends on the secret numbers, and messages 
 | `Proof` | `commitment`, `challenge` and `response` (nonce + challenge * secret, mod q). |
 | `Share` | `x` and `y`, both `BigInt`. |
 
+## Signatures
+
+The declarations from `src/cryptographic_protocols/cryptographic_protocols.cppm`, in the namespace `nimblecas::protocols`. The types are in the tables above.
+
+```cpp
+class PrimeGroup {
+public:
+    [[nodiscard]] static auto make(BigInt p, BigInt q, BigInt g) -> Result<PrimeGroup>;
+    [[nodiscard]] auto modulus() const -> const BigInt& { return p_; }
+    [[nodiscard]] auto order() const -> const BigInt& { return q_; }
+    [[nodiscard]] auto generator() const -> const BigInt& { return g_; }
+    [[nodiscard]] auto contains(const BigInt& x) const -> bool;
+    [[nodiscard]] auto power(const BigInt& x, const BigInt& exponent) const -> Result<BigInt>;
+    [[nodiscard]] auto multiply(const BigInt& x, const BigInt& y) const -> Result<BigInt>;
+    [[nodiscard]] auto public_key(const BigInt& secret) const -> BigInt;
+    [[nodiscard]] auto operator==(const PrimeGroup&) const -> bool = default;
+};
+
+class PaillierKey {
+public:
+    [[nodiscard]] static auto make(const BigInt& p, const BigInt& q) -> Result<PaillierKey>;
+    [[nodiscard]] auto modulus() const -> const BigInt& { return n_; }  // the public part
+    [[nodiscard]] auto decrypt(const BigInt& cipher) const -> Result<BigInt>;
+};
+
+[[nodiscard]] auto shared_key(const PrimeGroup& group, const BigInt& secret, const BigInt& other_public) -> Result<BigInt>;
+[[nodiscard]] auto elgamal_encrypt(const PrimeGroup& group, const BigInt& public_key, const BigInt& message, const BigInt& random) -> Result<ElGamalCipher>;
+[[nodiscard]] auto elgamal_decrypt(const PrimeGroup& group, const BigInt& secret, const ElGamalCipher& cipher) -> Result<BigInt>;
+[[nodiscard]] auto paillier_encrypt(const BigInt& n, const BigInt& message, const BigInt& random) -> Result<BigInt>;
+[[nodiscard]] auto paillier_add(const BigInt& n, const BigInt& cipher, const BigInt& other) -> Result<BigInt>;
+[[nodiscard]] auto commit(const PrimeGroup& group, const BigInt& h, const BigInt& value, const BigInt& random) -> Result<BigInt>;
+[[nodiscard]] auto prove_knowledge(const PrimeGroup& group, const BigInt& secret, const BigInt& nonce, const BigInt& challenge) -> Proof;
+[[nodiscard]] auto verify_knowledge(const PrimeGroup& group, const BigInt& public_key, const Proof& proof) -> bool;
+[[nodiscard]] auto simulate_proof(const PrimeGroup& group, const BigInt& public_key, const BigInt& challenge, const BigInt& response) -> Result<Proof>;
+[[nodiscard]] auto secret_of_proofs(const PrimeGroup& group, const Proof& a, const Proof& b) -> Result<BigInt>;
+[[nodiscard]] auto share_secret(const BigInt& secret, std::span<const BigInt> coefficients, std::size_t count, const BigInt& q) -> Result<std::vector<Share>>;
+[[nodiscard]] auto recover_secret(std::span<const Share> shares, const BigInt& q) -> Result<BigInt>;
+[[nodiscard]] auto share_commitments(const PrimeGroup& group, const BigInt& secret, std::span<const BigInt> coefficients) -> std::vector<BigInt>;
+[[nodiscard]] auto verify_share(const PrimeGroup& group, std::span<const BigInt> commitments, const Share& share) -> bool;
+```
+
 ## Limits
 
 - Group primes p and q: at most 2048 bits. Paillier primes: at most 1024 bits; n at most 2048.
@@ -87,18 +129,26 @@ return `false` for invalid input instead of an error.
 
 ## Example
 
+These lines from `keys and messages` and `shared secrets` in `tests/cryptographic_protocols_tests.cpp` use the group of 11 elements modulo 23, with 2 as generator. They check that the shared key of 3 and 13 is 12, and that the Paillier cipher of 42 with n = 77 and random 23 is 3840.
+
 ```cpp
-import nimblecas.bigint;
-import nimblecas.cryptographic_protocols;
-using namespace nimblecas;
-using namespace nimblecas::protocols;
-auto b = [](std::int64_t x) { return BigInt::from_i64(x); };
-auto group = PrimeGroup::make(b(23), b(11), b(2)).value();  // 2 has order 11 modulo 23
-auto shared = shared_key(group, b(3), b(13)).value();       // 12
-auto sealed = paillier_encrypt(b(77), b(42), b(23)).value();  // 3840
-std::vector<BigInt> coefficients{b(166), b(94)};
-auto s = share_secret(b(1234), coefficients, 6, b(1613)).value();  // s[0].y is 1494
-auto k = recover_secret(std::vector{s[1], s[3], s[4]}, b(1613)).value();  // 1234
+                  const auto g = small();
+                  // 2^3 = 8 and 2^7 = 13; 2^21 = 2^10 = 12.
+                  t.expect(shared_key(g, big(3), big(13)) == big(12) && shared_key(g, big(7), big(8)) == big(12), "one key");
+```
+
+```cpp
+                  const auto key = PaillierKey::make(big(7), big(11)).value();
+                  const auto a = paillier_encrypt(key.modulus(), big(42), big(23)).value();
+```
+
+The next lines from `shared secrets` check that the share at 1 is 1494, and that three shares give back the secret 1234.
+
+```cpp
+                  const std::vector<BigInt> coefficients{big(166), big(94)};
+                  const auto shares = share_secret(big(1234), coefficients, 6, big(1613)).value();
+                  t.expect(shares[0].y == big(1494) && shares[1].y == big(329) && shares[2].y == big(965) && shares[3].y == big(176) && shares[4].y == big(1188) && shares[5].y == big(775), "six shares");
+                  t.expect(recover_secret(std::vector{shares[1], shares[3], shares[4]}, big(1613)) == big(1234) && recover_secret(std::vector{shares[1], shares[3]}, big(1613)) != big(1234) && !recover_secret(std::vector{shares[1], shares[1]}, big(1613)) && !recover_secret({}, big(1613)) && !share_secret(big(1), {}, 7, big(7)), "three are enough");
 ```
 
 ## See also

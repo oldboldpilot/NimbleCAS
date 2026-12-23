@@ -23,7 +23,7 @@ NUMERICAL / STATISTICAL. Every figure is a sample estimate; failure rides the
 `Result<T>`/`MathError` railway. The regularizer is **explicit** — `ridge_lambda` is an
 argument, never a hidden fudge — and `analyze()` propagates the first primitive failure
 rather than filling a partial report. `lu_solve_ridge` returns `nullopt` only when the
-regularized matrix is still numerically singular (`λ == 0` on a singular `Σ`).
+regularized matrix is still numerically singular (`λ == 0` on a singular `Σ`). It also returns `nullopt` for more than 1000 assets, a non-finite `ridge_lambda`, or a non-finite solution.
 
 ## Integrated risk report
 
@@ -48,8 +48,10 @@ regularized matrix is still numerically singular (`λ == 0` on a singular `Σ`).
 
 | Error | When |
 |---|---|
-| `domain_error` | non-square/empty covariance, dimension mismatch, `confidence ∉ (0,1)`, a still-singular regularized system, a degenerate (D≈0) frontier, or a propagated primitive failure. |
-| `division_by_zero` | zero weight-normaliser, or a zero-volatility/zero-beta ratio denominator inside `analyze`. |
+| `domain_error` | non-square, empty or non-symmetric covariance, or one that is not positive definite once `ridge_lambda` is added; dimension mismatch; `confidence ∉ (0,1)`; a non-positive normaliser (`tangency_weights` with `risk_free` at or above the minimum-variance return); a degenerate (D≈0) frontier; a non-finite `ridge_lambda`, `risk_free` or `target_return`; or a propagated primitive failure. |
+| `not_implemented` | more than 1000 assets, or more than 10 000 frontier points in `efficient_frontier`. |
+| `overflow` | a frontier point whose variance or weights are not finite. |
+| `division_by_zero` | a weight normaliser that is zero to rounding, or a zero-volatility/zero-beta ratio denominator inside `analyze`. |
 
 ## Worked example
 

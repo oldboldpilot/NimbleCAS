@@ -91,12 +91,12 @@ auto rhs(double mu) -> OdeRhs {
     };
 }
 
-auto options() -> OdeOptions {
+auto options(std::size_t max_steps = 20'000) -> OdeOptions {
     OdeOptions o;
     o.method = OdeMethod::dop853;
     o.relative = 1e-13;
     o.absolute = 1e-13;
-    o.max_steps = 20'000;
+    o.max_steps = max_steps;
     o.continuous = false;  // only ends of flights are read
     return o;
 }
@@ -131,9 +131,9 @@ auto derivative(const State& s, double mu) -> Result<std::array<double, 6>> {
 }
 
 // The state at time t of a six-component system.
-auto advance(const OdeRhs& f, const State& state, double t) -> Result<State> {
+auto advance(const OdeRhs& f, const State& state, double t, std::size_t max_steps = 20'000) -> Result<State> {
     const std::array<double, 6> y{state.r[0], state.r[1], state.r[2], state.v[0], state.v[1], state.v[2]};
-    return solve_ivp(f, 0.0, y, t, options()).and_then([](const OdeSolution& run) -> Result<State> {
+    return solve_ivp(f, 0.0, y, t, options(max_steps)).and_then([](const OdeSolution& run) -> Result<State> {
         const State out = state_of(run.final_state());
         if (!finite_state(out)) {
             return make_error<State>(MathError::overflow);
@@ -272,17 +272,17 @@ auto jacobi_constant(const State& state, double mu) -> Result<double> {
     return out;
 }
 
-auto cr3bp_propagate(const State& state, double t, double mu) -> Result<State> {
+auto cr3bp_propagate(const State& state, double t, double mu, std::size_t max_steps) -> Result<State> {
     if (!valid_mu(mu) || !finite_state(state) || !finite(t)) {
         return make_error<State>(MathError::domain_error);
     }
     if (t == 0.0) {
         return state;
     }
-    return advance(rhs(mu), state, t);
+    return advance(rhs(mu), state, t, max_steps);
 }
 
-auto cr3bp_transition(const State& state, double t, double mu) -> Result<Propagation> {
+auto cr3bp_transition(const State& state, double t, double mu, std::size_t max_steps) -> Result<Propagation> {
     if (!valid_mu(mu) || !finite_state(state) || !finite(t)) {
         return make_error<Propagation>(MathError::domain_error);
     }
@@ -290,7 +290,7 @@ auto cr3bp_transition(const State& state, double t, double mu) -> Result<Propaga
     if (t == 0.0) {
         return Propagation{state, matrix_of(y0)};
     }
-    return solve_ivp(rhs(mu), 0.0, y0, t, options()).and_then([](const OdeSolution& run) -> Result<Propagation> {
+    return solve_ivp(rhs(mu), 0.0, y0, t, options(max_steps)).and_then([](const OdeSolution& run) -> Result<Propagation> {
         const auto y = run.final_state();
         if (!std::ranges::all_of(y, [](double v) { return std::isfinite(v); })) {
             return make_error<Propagation>(MathError::overflow);
@@ -694,6 +694,9 @@ auto manifold_states(const PeriodicOrbit& orbit, double mu, Manifold which, doub
             const std::size_t rate = 3 + i;
             s.r.at(i) += offset / length * carried.at(i);
             s.v.at(i) += offset / length * carried.at(rate);
+        }
+        if (!finite_state(s)) {
+            return make_error<State>(MathError::overflow);
         }
         return s;
     };

@@ -29,7 +29,8 @@ struct LyapunovSpectrum {
     double drift;
 };
 
-// Of a map, per iteration, after `transient` iterations. Derivatives are central differences.
+// Of a map, per iteration, after `transient` iterations. Derivatives are central differences. not_converged if one
+// direction contracts 10^10 times more than another in a step: the differences do not have that many digits.
 // At most 8 states and 10^6 iterations.
 [[nodiscard]] auto map_lyapunov_spectrum(const DiscreteMap& f, std::span<const double> x0,
                                          std::size_t iterations, std::size_t transient = 100)
@@ -38,7 +39,7 @@ struct LyapunovSpectrum {
 struct FlowLyapunovOptions {
     double step = 0.01;        // of the classical Runge-Kutta method, fixed
     double transient = 10.0;   // time discarded first
-    std::size_t renormalise = 10;  // steps between QR factorisations
+    std::size_t renormalise = 10;  // steps between QR factorisations; fewer if that is not_converged
 };
 
 // Of a flow, per unit time, over `time` after the transient. At most 10^7 steps.
