@@ -979,15 +979,17 @@ target_link_libraries(nimblecas_blocks
 # The generated step of one model, compiled into the test.
 add_executable(step_generator tests/step_generator.cpp)
 target_link_libraries(step_generator
-  PRIVATE nimblecas_simulation nimblecas_symbolic nimblecas_core std_module)
+  PRIVATE nimblecas_blocks nimblecas_simulation nimblecas_symbolic nimblecas_core std_module)
 add_custom_command(
   OUTPUT ${CMAKE_BINARY_DIR}/generated/plant_step.inc
+         ${CMAKE_BINARY_DIR}/generated/plant_hybrid.inc
   COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/generated
   COMMAND step_generator
   WORKING_DIRECTORY ${CMAKE_BINARY_DIR}/generated
   DEPENDS step_generator
   VERBATIM)
-add_executable(blocks_tests tests/blocks_tests.cpp ${CMAKE_BINARY_DIR}/generated/plant_step.inc)
+add_executable(blocks_tests tests/blocks_tests.cpp ${CMAKE_BINARY_DIR}/generated/plant_step.inc
+                            ${CMAKE_BINARY_DIR}/generated/plant_hybrid.inc)
 target_include_directories(blocks_tests PRIVATE ${CMAKE_BINARY_DIR}/generated tests)
 target_link_libraries(blocks_tests
   PRIVATE nimblecas_blocks nimblecas_simulation nimblecas_linear_systems nimblecas_symbolic
@@ -3792,7 +3794,7 @@ nimblecas_add_fuzz(simulation nimblecas_linear_systems nimblecas_symbolic)
 nimblecas_add_fuzz(tape nimblecas_symbolic nimblecas_evalnum nimblecas_diff)
 nimblecas_add_fuzz(thermofluid nimblecas_thermofluid nimblecas_simulation)
 nimblecas_add_fuzz(multibody nimblecas_multibody nimblecas_simulation nimblecas_quaternion)
-nimblecas_add_fuzz(blocks nimblecas_simulation nimblecas_linear_systems nimblecas_symbolic nimblecas_evalnum)
+nimblecas_add_fuzz(blocks nimblecas_simulation nimblecas_linear_systems nimblecas_symbolic nimblecas_evalnum nimblecas_tape)
 nimblecas_add_fuzz(fields nimblecas_simulation nimblecas_linear_systems nimblecas_symbolic)
 nimblecas_add_fuzz(multiphysics nimblecas_simulation nimblecas_symbolic)
 

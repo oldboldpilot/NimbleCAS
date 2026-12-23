@@ -20,6 +20,7 @@ namespace nimblecas {
 namespace nimblecas::sim {
 static auto bind_blocks_0(nimblecas::Library& library) -> void {
     library.add("blocks", "lookup", [](const std::vector<double>& a0, const std::vector<double>& a1, const Expr& a2) { return lookup(a0, a1, a2); });
+    library.add("blocks", "lookup_2d", [](const std::vector<double>& a0, const std::vector<double>& a1, const std::vector<std::vector<double>>& a2, const Expr& a3, const Expr& a4) { return lookup_2d(a0, a1, a2, a3, a4); });
 }
 }  // namespace nimblecas::sim
 namespace nimblecas {

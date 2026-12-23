@@ -23,6 +23,18 @@ that an equation gives by assignment alone, such as a coefficient fixed by param
 rather than solved for. An assignment also removes an alias. Newton's method, with step halving,
 runs over the tearing variables only.
 
+## Events and samplers
+
+An `Event` has a `when` expression, a `direction` (+1 upward, -1 downward, 0 both) and
+assignments. When `when` crosses zero in that direction, the assignments are made at once, each
+value computed before any is stored. A target is a discrete variable or a state.
+
+A `Sampler` has a `period`, an `offset`, assignments to discrete variables, a `stage` (default 1)
+and `sequential` (default false). At offset + k period the assignments are made, and the
+discrete variables hold between. At one instant the samplers act in stages 0, 1 and 2; those of
+one stage all see the same values. A sequential sampler acts after the others of its stage and
+makes its assignments one after another, each seeing those before.
+
 ## Honesty boundary
 
 - Simulation is double precision; the tolerances bound an estimate of the error of each step.
@@ -51,6 +63,14 @@ runs over the tearing variables only.
   compiled in. In the test build, `tests/step_generator.cpp` writes `plant_step.inc` from one model
   in `tests/step_model.inc`, and `tests/blocks_tests.cpp` compares 20000 generated steps over 2
   time units with `simulate` to within 1e-6.
+- `model_source` writes C++ for a model with events and samplers (see below). Its limits are those
+  of its contract: events are found by halving the step, so two changes within one step are
+  missed; `advance` returns false after 1000 events in one call or when a value is not finite.
+  The test "generated code with events and samplers against the simulation" in
+  `tests/blocks_tests.cpp` runs the generated code on the model in `tests/step_model.inc`
+  (`event_model`: a bouncing ball, a thermostat chart from `nimblecas.blocks`, a sampled copy and a
+  unit delay) for 3 time units with 4 samples, and compares each named value with `simulate` to
+  within 2e-5.
 - `operating_point` stops when every rate is within 1e-9 of zero. Which rest point it finds depends
   on the initial values.
 
@@ -67,6 +87,15 @@ states there with the linear model about it.
 caller. The states are in `<name>_states` and their start values in `<name>_start`. The source
 needs `<algorithm>`, `<array>`, `<cmath>`, `<numbers>`, `<span>` and `<string_view>`, or `import std`.
 
+`model_source(model, name)` returns C++23 source for a model with events and samplers, for a name
+that is an identifier (the test also refuses `"a b"`). It holds `struct <name>_model` with the
+time and every variable, `<name>_names` for the variables, `<name>_model <name>_init()` and
+`bool <name>_advance(<name>_model&, double dt)`. Each call to `advance` moves the states by
+classical Runge-Kutta steps no longer than `dt` that end on the sampling instants. An event is
+found by halving the step in which its condition changes sign, so two changes within one step are
+missed, and `dt` has to be short against that. `advance` returns false after 1000 events in one
+call, or when a value is not finite. The source needs what `step_source` needs, and `<cstdint>`.
+
 ## API
 
 | Group | Functions |
@@ -79,7 +108,8 @@ needs `<algorithm>`, `<array>`, `<cmath>`, `<numbers>`, `<span>` and `<string_vi
 | Fluid | `tank`, `pipe`, `pump`, `reservoir` |
 | Blocks | `source`, `gain`, `sum_block`, `product_block`, `integrator`, `function_block`, `sampled_block`, `unit_delay`, `linear_block` |
 | Use | `flatten`, `analyze`, `simulate`, `series` |
-| Linearisation and code | `linearize`, `linearize_at`, `operating_point`, `step_source` |
+| Linearisation and code | `linearize`, `linearize_at`, `operating_point`, `step_source`, `model_source` |
+| Events and samplers | `Event`, `Sampler` (fields `stage`, `sequential`) |
 
 ## Errors
 
@@ -96,6 +126,7 @@ the component or pin.
 | `domain_error` (`operating_point`) | the Jacobian at the rest point is singular: no isolated rest point |
 | `domain_error` (`step_source`) | a name that is not an identifier |
 | `not_implemented` (`step_source`) | events, samplers, or equations solved by iteration |
+| `not_implemented` (`model_source`) | equations solved by iteration |
 
 ## See also
 
