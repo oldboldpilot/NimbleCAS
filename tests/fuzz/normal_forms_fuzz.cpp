@@ -413,8 +413,7 @@ auto rank_equivalence(const Ints& v) -> fuzz::Verdict {
 }
 
 // A pencil from Kronecker blocks and random entries, hidden by an equivalence.
-auto pencils(const Ints& v) -> fuzz::Verdict {
-    Reader r(v);
+auto draw_pencil(Reader& r) -> std::pair<BigMatrix, BigMatrix> {
     const std::size_t m = 1 + r.below(4);
     const std::size_t n = 1 + r.below(4);
     BigMatrix a = general(r, m, n);
@@ -432,6 +431,15 @@ auto pencils(const Ints& v) -> fuzz::Verdict {
         a = make(std::move(x));
         b = make(std::move(y));
     }
+    return {std::move(a), std::move(b)};
+}
+
+// Two laws, not one: an exact 4 x 4 pencil takes about half a second a call.
+auto pencils(const Ints& v) -> fuzz::Verdict {
+    Reader r(v);
+    const auto [a, b] = draw_pencil(r);
+    const std::size_t m = a.rows();
+    const std::size_t n = a.cols();
     const auto k = kronecker_form(a, b);
     if (!k) {
         return std::format("refused: {}", to_string_view(k.error()));
@@ -440,15 +448,20 @@ auto pencils(const Ints& v) -> fuzz::Verdict {
         !(mul(mul(k->left, b), k->right) == k->b)) {
         return "certificate";
     }
-    const BigMatrix p = invertible(r, m);
-    const BigMatrix s = invertible(r, n);
-    const auto other = kronecker_form(mul(mul(p, a), s), mul(mul(p, b), s));
-    if (!other || !(other->a == k->a) || !(other->b == k->b)) {
-        return "not invariant under strict equivalence";
-    }
     const auto w = weierstrass_form(a, b);
     const bool is_regular = m == n && k->right_indices.empty() && k->left_indices.empty();
     return holds(w.has_value() == is_regular, "weierstrass_form domain");
+}
+
+auto pencil_invariance(const Ints& v) -> fuzz::Verdict {
+    Reader r(v);
+    const auto [a, b] = draw_pencil(r);
+    const auto k = kronecker_form(a, b);
+    const BigMatrix p = invertible(r, a.rows());
+    const BigMatrix s = invertible(r, a.cols());
+    const auto other = kronecker_form(mul(mul(p, a), s), mul(mul(p, b), s));
+    return holds(k && other && other->a == k->a && other->b == k->b,
+                 "not invariant under strict equivalence");
 }
 
 auto symmetric(Reader& r, std::size_t n, std::int64_t sign) -> BigMatrix {
@@ -682,6 +695,7 @@ auto main() -> int {
     suite.law("weyr", weyr, lists);
     suite.law("rank_equivalence", rank_equivalence, lists);
     suite.law("pencils", pencils, lists);
+    suite.law("pencil_invariance", pencil_invariance, lists);
     suite.law("congruence", congruence, lists);
     suite.law("skew", skew, lists);
     suite.law("nonnegative", nonnegative, lists);
