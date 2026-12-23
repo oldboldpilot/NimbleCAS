@@ -514,8 +514,9 @@ auto embed_element(const CliffordEmbedding& e, const Element& a) -> Result<Eleme
         return zip_results(Element::scalar(to, whole(1)), Element::scalar(to, {})).and_then([&](const auto& start) {
             std::vector<Element> blades{std::get<0>(start)};
             return try_fold(std::views::iota(std::size_t{0}, a.coefficients().size()), std::get<1>(start), [&](const Element& sum, std::size_t m) {
-                const auto last = static_cast<std::size_t>(std::bit_width(m));
-                const auto image = m == 0 ? Result<Element>{blades.front()} : blades[m ^ generator_mask(last)].multiply(e.images[last - 1]);
+                // The blade without its last generator, times that.
+                const auto last = m == 0 ? 0 : static_cast<std::size_t>(std::bit_width(m)) - 1;
+                const auto image = m == 0 ? Result<Element>{blades.front()} : blades[m ^ (std::size_t{1} << last)].multiply(e.images[last]);
                 return image.and_then([&](const Element& b) {
                     if (m != 0) {
                         blades.push_back(b);

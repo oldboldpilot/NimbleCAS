@@ -413,7 +413,8 @@ auto main() -> int {
             if (place < 1 || place > c.algebra().generators()) {
                 return holds(!e.has_value(), "a generator that is not there");
             }
-            const BigRational& square = c.algebra().form()[place - 1][place - 1];
+            const std::size_t index = place - 1;
+            const BigRational& square = c.algebra().form()[index][index];
             return holds(times(e, e) == scalar(c.algebra(), square) && c.algebra().is_diagonal() == std::ranges::all_of(std::views::iota(0UZ, c.algebra().generators()), [&](std::size_t i) {
                 return std::ranges::all_of(std::views::iota(0UZ, c.algebra().generators()), [&](std::size_t j) { return i == j || c.algebra().form()[i][j].is_zero(); });
             }), "e_k^2 or is_diagonal");

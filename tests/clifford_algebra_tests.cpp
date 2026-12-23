@@ -158,7 +158,7 @@ auto main() -> int {
               })
         .test("symbols",
               [](TestContext& t) {
-                  const auto s = [](const char* name) { return Expr::symbol(name); };
+                  const auto s = [](std::string_view name) { return Expr::symbol(std::string{name}); };
                   t.expect_that(X::vector(cl(2), {s("a"), s("b")}).and_then([](const X& v) { return v.multiply(v); }), [&](const X& v) {
                       return X::scalar(cl(2), s("a").pow(Expr::integer(2)).add(s("b").pow(Expr::integer(2)))) == v;
                   }, "v^2 = a^2 + b^2");
