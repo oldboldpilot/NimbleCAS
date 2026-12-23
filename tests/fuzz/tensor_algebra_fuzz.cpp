@@ -617,12 +617,54 @@ auto identities_are_proved(const Expr& a, const Expr& b) -> fuzz::Verdict {
     const Expr trig = plus({mul({a, pow(fn("sin", b), 2)}), mul({a, pow(fn("cos", b), 2)}), neg(a)});
     for (const Expr& zero : {plus({square, neg(expanded)}), trig}) {
         const auto p = prove_zero(zero);
-        if (p && *p == Proof::no) {
-            return std::format("an identity was refuted: {}", zero.to_string());
+        if (p && *p != Proof::yes) {
+            return std::format("an identity was not proved: {}", zero.to_string());
         }
     }
     const auto shifted = prove_zero(plus({a, neg(a), num(1)}));
     return shifted && *shifted == Proof::yes ? fuzz::Verdict{"1 proved zero"} : fuzz::pass();
+}
+
+// c1 p^2 + c2 q^2 + c3 for a pair tied by one relation is 0 exactly for one ratio of the
+// coefficients, so both a missed proof and a false one show.
+auto relations_are_exact(std::uint64_t pair, std::int64_t c1, std::int64_t c2, std::int64_t c3,
+                         const Expr& a) -> fuzz::Verdict {
+    const Expr x = sym("x");
+    const Expr arg = plus({x, mul({num(2), sym("y")})});
+    Expr e = num(0);
+    bool zero = false;
+    switch (pair % 4) {
+        case 0:
+            e = plus({mul({num(c1), pow(fn("sin", arg), 2)}), mul({num(c2), pow(fn("cos", arg), 2)}),
+                      num(c3)});
+            zero = c1 == c2 && c3 == -c1;
+            break;
+        case 1:
+            e = plus({mul({num(c1), pow(fn("cosh", arg), 2)}),
+                      mul({num(c2), pow(fn("sinh", arg), 2)}), num(c3)});
+            zero = c2 == -c1 && c3 == -c1;
+            break;
+        case 2:
+            e = plus({mul({num(c1), pow(fn("sqrt", plus({pow(x, 2), num(1)})), 2)}),
+                      mul({num(c2), pow(x, 2)}), num(c3)});
+            zero = c2 == -c1 && c3 == -c1;
+            break;
+        default:
+            e = plus({mul({num(c1), pow(fn("abs", arg), 2)}), mul({num(c2), pow(arg, 2)}), num(c3)});
+            zero = c2 == -c1 && c3 == 0;
+    }
+    const auto p = prove_zero(mul({e, plus({a, num(7)})}));
+    if (!p) {
+        return fuzz::skip();
+    }
+    // The factor a + 7 may itself be 0.
+    const auto factor = prove_zero(plus({a, num(7)}));
+    if (factor && *factor == Proof::yes) {
+        return fuzz::skip();
+    }
+    return *p == (zero ? Proof::yes : Proof::no)
+               ? fuzz::pass()
+               : fuzz::Verdict{std::format("{} answered {}", e.to_string(), to_string_view(*p))};
 }
 
 // Any index list and any indices: a value or an error, never a wrong component.
@@ -815,6 +857,10 @@ auto main() -> int {
                          .law("proofs and tidying are sound", proofs_and_tidying_are_sound, expr, point,
                               point)
                          .law("identities are proved", identities_are_proved, expr, expr)
+                         .law("relations are exact", relations_are_exact,
+                              fuzz::mapped(fuzz::integers(0, 3),
+                                           [](std::int64_t v) { return static_cast<std::uint64_t>(v); }),
+                              fuzz::integers(-1, 1), fuzz::integers(-1, 1), fuzz::integers(-1, 1), expr)
                          .run();
     return contracts + curvature + zero == 0 ? 0 : 1;
 }

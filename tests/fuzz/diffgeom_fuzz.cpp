@@ -282,7 +282,7 @@ auto frenet_equations(const CurveCase& c) -> fuzz::Verdict {
                      near(inner(tn, nn), 0.0, "T.N"), near(triple, 1.0, "right handed")});
 }
 
-// The centre is at distance 1/k, the circle is tangent to the curve, and the evolute moves
+// The centre is 1/k along the principal normal, the circle is tangent to the curve, and the evolute moves
 // along the normal.
 auto osculating_circles(const CurveCase& c) -> fuzz::Verdict {
     const auto curve = c.curve();
@@ -299,6 +299,11 @@ auto osculating_circles(const CurveCase& c) -> fuzz::Verdict {
     auto tangent = p->tangent;
     tangent.resize(3, 0.0);
     const double radius = value(circle->radius, at);
+    const auto normal = principal_normal(curve);
+    if (!normal) {
+        return "no normal";
+    }
+    const auto towards = numbers(normal, at);
     fuzz::Verdict moves = fuzz::pass();
     if (curve.components.size() == 2) {
         const auto e = evolute(curve);
@@ -314,6 +319,7 @@ auto osculating_circles(const CurveCase& c) -> fuzz::Verdict {
         moves = near(inner(rate, tangent), 0.0, "evolute", std::sqrt(inner(rate, rate)));
     }
     return first_of({near(std::sqrt(inner(arm, arm)), radius, "radius", radius),
+                     near(inner(arm, towards), radius, "side of the centre", radius),
                      near(radius * p->curvature, 1.0, "1/kappa"),
                      near(inner(arm, tangent), 0.0, "tangency", radius), moves});
 }
