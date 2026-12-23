@@ -2231,6 +2231,7 @@ octal_grundy_values	auto octal_grundy_values(std::span<const std::uint8_t> digit
 R"text(gpu	docs/reference/gpu.md	Optional CUDA GPU acceleration (opt-in `-DNIMBLECAS_CUDA=ON`): batch polynomial evaluation, batched matmul/FFT/Black-Scholes, and **`cg_csr`** (a conjugate-gradient solver over CSR sparse matrices — the GPU mirror of the CPU `krylov::cg`), plus portable Triton kernels.
 device_count	auto device_count() -> int	Number of CUDA-capable devices detected (0 when no GPU / CUDA runtime is present).
 available	auto available() -> bool	Whether at least one GPU is available for computation.
+cuda_available	auto cuda_available() -> bool	Whether the kernels that exist for CUDA only can run. Without them their functions do what they do without a device (compute on the CPU, or return gpu_error where there is no such path), also on a machine with a ROCm or Metal device.
 multi_gpu_available	auto multi_gpu_available() -> bool	Whether multiple GPUs are available for device-sharded execution.
 DeviceShard	struct DeviceShard	
 partition_across_devices	auto partition_across_devices(std::size_t total_items, int max_devices = 0) -> Result<std::vector<DeviceShard>>	Partition `total_items` contiguously across available GPU devices (or 1 host shard if device_count() == 0, bounded by `max_devices` when > 0).

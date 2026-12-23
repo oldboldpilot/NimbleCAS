@@ -1137,6 +1137,7 @@ auto main() -> int {
         .function("is_power_of_two", is_power_of_two)
         .excluded("device_count", "no arguments: a property of the machine")
         .excluded("available", "no arguments: a property of the machine")
+        .excluded("cuda_available", "no arguments: a property of the machine")
         .excluded("multi_gpu_available", "no arguments: a property of the machine")
         .run();
 }
