@@ -788,6 +788,55 @@ auto repeated_law(std::int64_t seed) -> Verdict {
     return fuzz::pass();
 }
 
+// A Gaussian pulse of any width and time into a first-order lag leaves all of itself behind,
+// and a fast sine on an event is counted to the last rising.
+auto short_input_law(std::int64_t seed) -> Verdict {
+    std::mt19937_64 engine(static_cast<std::uint64_t>(seed));
+    const double width = 0.01 + 0.005 * static_cast<double>(engine() % 20);
+    const double centre = 1.0 + 0.1 * static_cast<double>(engine() % 30);
+    const double end = centre + 1.0;
+    const double rate = 50.0 + static_cast<double>(engine() % 250);
+    const double level = -0.9 + 0.1 * static_cast<double>(engine() % 19);
+    const auto time = Expr::symbol("time");
+    const auto bell =
+        Expr::real(1.0 / (width * std::sqrt(2 * std::numbers::pi)))
+            .mul(Expr::apply("exp", {Expr::real(-0.5 / (width * width))
+                                         .mul(Expr::power(time.add(Expr::real(-centre)),
+                                                          Expr::integer(2)))}));
+    Component lag{.name = "l"};
+    lag.variables = {"x"};
+    lag.discrete = {{"count", 0.0}};
+    lag.equations = {der(Expr::symbol("x"))
+                         .add(Expr::symbol("x"))
+                         .add(Expr::integer(-1).mul(bell))};
+    lag.initial = {{"x", 0.0}};
+    lag.events = {{.when = Expr::apply("sin", {Expr::real(rate).mul(time)})
+                               .add(Expr::real(-level)),
+                   .direction = 1,
+                   .assign = {{"count", Expr::symbol("count").add(Expr::integer(1))}}}};
+    const auto run =
+        simulate(Model{.components = {lag}}, end, {.samples = 2, .max_events = 100000});
+    if (!run) {
+        return run.error().message;
+    }
+    const auto x = series(*run, "l.x");
+    const auto n = series(*run, "l.count");
+    const double want = std::exp(-1.0 + width * width / 2);
+    if (!x || !(std::abs(x->back() - want) <= 1e-5)) {
+        return std::format("x {} not {}: width {} centre {}", x ? x->back() : 0.0, want, width,
+                           centre);
+    }
+    // sin(rate t) rises through level at (asin(level) + 2 pi k) / rate.
+    const double first = std::asin(level) > 1e-12 ? std::asin(level)  // a start on the level is none
+                                                : std::asin(level) + 2 * std::numbers::pi;
+    const double risings = std::floor((rate * end - first) / (2 * std::numbers::pi)) + 1;
+    if (!n || n->back() != risings) {
+        return std::format("{} events not {}: rate {} level {} end {}", n ? n->back() : 0.0,
+                           risings, rate, level, end);
+    }
+    return fuzz::pass();
+}
+
 // x' = -k x(t - tau) with x = 1 up to t = 0 is, by the method of steps, the sum over n up to
 // floor(t / tau) + 1 of (-k)^n (t - (n - 1) tau)^n / n!.
 auto delay_law(std::int64_t seed) -> Verdict {
@@ -895,6 +944,7 @@ auto main() -> int {
         .function("model_source", event_source_law, seed)
         .function("linearize", linearize_law, seed)
         .function("transport_delay", delay_law, seed)
+        .function("simulate", short_input_law, seed)
         .function("repeated_simulation", repeated_law, seed)
         .function("matrix_gain", matrix_law, seed)
         .function("bus", matrix_law, seed)
