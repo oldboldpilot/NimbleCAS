@@ -151,8 +151,8 @@ auto main() -> int {
             }
             const std::size_t w = probe_row_words(ck.size());
             const auto row_a = decode_candidates({out.data(), w}, ck.size());
-            const auto row_b = decode_candidates({out.data() + w, w}, ck.size());
-            const auto row_var = decode_candidates({out.data() + 2 * w, w}, ck.size());
+            const auto row_b = decode_candidates(std::span(out).subspan(w, w), ck.size());
+            const auto row_var = decode_candidates(std::span(out).subspan(2 * w, w), ck.size());
             t.expect(row_a == std::vector<std::size_t>({0, 1, 3}),
                      "a goal keyed on a admits the two a-clauses and the wildcard, in order");
             t.expect(row_b == std::vector<std::size_t>({1, 2}),
