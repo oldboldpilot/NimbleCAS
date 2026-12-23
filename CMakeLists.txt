@@ -3459,6 +3459,19 @@ target_link_libraries(random_sampling_tests
 add_test(NAME random_sampling_tests COMMAND random_sampling_tests)
 nimblecas_add_fuzz(random_sampling nimblecas_rng)
 
+# ---- nimblecas.spatial_index : k-d trees, range trees, interval trees, grid files, inverted files ----
+add_library(nimblecas_spatial_index ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_spatial_index PUBLIC
+  FILE_SET CXX_MODULES FILES src/spatial_index/spatial_index.cppm)
+target_sources(nimblecas_spatial_index PRIVATE src/spatial_index/spatial_index.cpp)
+target_link_libraries(nimblecas_spatial_index
+  PUBLIC nimblecas_core std_module)
+add_executable(spatial_index_tests tests/spatial_index_tests.cpp)
+target_link_libraries(spatial_index_tests
+  PRIVATE nimblecas_spatial_index nimblecas_core nimblecas_testing std_module)
+add_test(NAME spatial_index_tests COMMAND spatial_index_tests)
+nimblecas_add_fuzz(spatial_index)
+
 # ---- nimblecas.matrix_functions : exp(tA) and f(A), exact over Q and numeric over C (BL-035a) ----
 add_library(nimblecas_matrix_functions ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_matrix_functions PUBLIC
