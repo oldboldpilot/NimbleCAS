@@ -75,6 +75,7 @@ auto bind_fxstrat(Library& library) -> void;
 auto bind_galois(Library& library) -> void;
 auto bind_game_search(Library& library) -> void;
 auto bind_graph(Library& library) -> void;
+auto bind_graph_realization(Library& library) -> void;
 auto bind_homotopy(Library& library) -> void;
 auto bind_hyptest(Library& library) -> void;
 auto bind_implicit(Library& library) -> void;
@@ -254,6 +255,7 @@ auto bind_all(Library& library) -> void {
     bind_galois(library);
     bind_game_search(library);
     bind_graph(library);
+    bind_graph_realization(library);
     bind_homotopy(library);
     bind_hyptest(library);
     bind_implicit(library);

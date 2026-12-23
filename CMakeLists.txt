@@ -3567,6 +3567,19 @@ target_link_libraries(integer_programming_tests
 add_test(NAME integer_programming_tests COMMAND integer_programming_tests)
 nimblecas_add_fuzz(integer_programming nimblecas_bigint nimblecas_bigrational)
 
+# ---- nimblecas.graph_realization : graphs with given degrees, codes of trees, colours for edges ----
+add_library(nimblecas_graph_realization ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_graph_realization PUBLIC
+  FILE_SET CXX_MODULES FILES src/graph_realization/graph_realization.cppm)
+target_sources(nimblecas_graph_realization PRIVATE src/graph_realization/graph_realization.cpp)
+target_link_libraries(nimblecas_graph_realization
+  PUBLIC nimblecas_bigint nimblecas_graph nimblecas_core std_module)
+add_executable(graph_realization_tests tests/graph_realization_tests.cpp)
+target_link_libraries(graph_realization_tests
+  PRIVATE nimblecas_graph_realization nimblecas_bigint nimblecas_graph nimblecas_core nimblecas_testing std_module)
+add_test(NAME graph_realization_tests COMMAND graph_realization_tests)
+nimblecas_add_fuzz(graph_realization nimblecas_bigint nimblecas_graph)
+
 # ---- nimblecas.matrix_functions : exp(tA) and f(A), exact over Q and numeric over C (BL-035a) ----
 add_library(nimblecas_matrix_functions ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_matrix_functions PUBLIC
