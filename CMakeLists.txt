@@ -953,7 +953,7 @@ target_sources(nimblecas_catalog PUBLIC
   FILE_SET CXX_MODULES FILES src/catalog/catalog.cppm)
 target_sources(nimblecas_catalog PRIVATE
   src/catalog/catalog.cpp src/catalog/search.cpp src/catalog/registry.cpp
-  src/catalog/data.cpp src/catalog/index.cpp)
+  src/catalog/data.cpp)
 target_link_libraries(nimblecas_catalog PUBLIC std_module)
 
 # ---- nimblecas.umbral : Sheffer sequences, delta operators, Riordan arrays ----
