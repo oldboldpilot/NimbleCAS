@@ -4760,13 +4760,13 @@ nimblecas_add_fuzz(fixed_integer nimblecas_bigint)
 add_library(nimblecas_elliptic_integrals ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_elliptic_integrals PUBLIC
   FILE_SET CXX_MODULES FILES src/elliptic_integrals/elliptic_integrals.cppm)
-target_sources(nimblecas_elliptic_integrals PRIVATE src/elliptic_integrals/elliptic_integrals.cpp)
+target_sources(nimblecas_elliptic_integrals PRIVATE src/elliptic_integrals/elliptic_integrals.cpp src/elliptic_integrals/inverse_jacobi.cpp)
 target_link_libraries(nimblecas_elliptic_integrals
-  PUBLIC nimblecas_core std_module PRIVATE nimblecas_widefloat)
+  PUBLIC nimblecas_core nimblecas_widefloat std_module)
 add_executable(elliptic_integrals_tests tests/elliptic_integrals_tests.cpp)
 target_link_libraries(elliptic_integrals_tests PRIVATE nimblecas_elliptic_integrals nimblecas_special nimblecas_testing std_module)
 add_test(NAME elliptic_integrals_tests COMMAND elliptic_integrals_tests)
-nimblecas_add_fuzz(elliptic_integrals nimblecas_special nimblecas_quadrature)
+nimblecas_add_fuzz(elliptic_integrals nimblecas_special nimblecas_quadrature nimblecas_elliptic_functions)
 
 # ---- nimblecas.theta_functions : theta functions of a complex argument (DLMF 20) ----
 add_library(nimblecas_theta_functions ${NIMBLECAS_MODULE_LINK_TYPE})
