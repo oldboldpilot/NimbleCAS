@@ -24,6 +24,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_daenl.cpp
   src/standard_library/bind_diff.cpp
   src/standard_library/bind_diffgeom.cpp
+  src/standard_library/bind_diophantine.cpp
   src/standard_library/bind_doubledouble.cpp
   src/standard_library/bind_dsp.cpp
   src/standard_library/bind_dynamics.cpp
@@ -43,6 +44,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_graph.cpp
   src/standard_library/bind_homotopy.cpp
   src/standard_library/bind_hyptest.cpp
+  src/standard_library/bind_integers.cpp
   src/standard_library/bind_integrate.cpp
   src/standard_library/bind_inteq.cpp
   src/standard_library/bind_interpolation.cpp
@@ -71,6 +73,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_numeric.cpp
   src/standard_library/bind_odesolve.cpp
   src/standard_library/bind_orthopoly.cpp
+  src/standard_library/bind_padic.cpp
   src/standard_library/bind_pde.cpp
   src/standard_library/bind_pdeham.cpp
   src/standard_library/bind_pdenum.cpp
@@ -151,6 +154,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_daenl
   nimblecas_diff
   nimblecas_diffgeom
+  nimblecas_diophantine
   nimblecas_doubledouble
   nimblecas_dsp
   nimblecas_dynamics
@@ -170,6 +174,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_graph
   nimblecas_homotopy
   nimblecas_hyptest
+  nimblecas_integers
   nimblecas_integrate
   nimblecas_inteq
   nimblecas_interpolation
@@ -198,6 +203,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_numeric
   nimblecas_odesolve
   nimblecas_orthopoly
+  nimblecas_padic
   nimblecas_pde
   nimblecas_pdeham
   nimblecas_pdenum

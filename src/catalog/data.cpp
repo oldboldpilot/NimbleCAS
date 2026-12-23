@@ -10,6 +10,52 @@ namespace nimblecas {
 // A module per element: its name, page and summary, then a line for each declaration.
 auto catalog_records() -> std::span<const std::string_view> {
     static constexpr auto records = std::to_array<std::string_view>({
+R"text(algebraic_geometry	docs/reference/algebraic_geometry.md	Plane curves (singularities, intersection multiplicity, genus, conics) and elliptic curves over Q and F_p.
+PlanePoint	struct PlanePoint	
+ProjectivePoint	struct ProjectivePoint	(x : y : z), scaled so that the last nonzero coordinate is 1.
+homogenize	auto homogenize(const MvPoly& f, const std::string& z) -> Result<MvPoly>	f made homogeneous of its total degree with the new variable z. z must not occur in f.
+dehomogenize	auto dehomogenize(const MvPoly& f, const std::string& z) -> MvPoly	F at z = 1.
+Point	template <class Point> struct SingularPoints	The singular points of a curve: the common zeros of F and its partial derivatives.
+singular_points	auto singular_points(const MvPoly& f, const std::string& x, const std::string& y, Limits limits =	The affine singular points of f(x, y) = 0. The zero polynomial is domain_error.
+projective_singular_points	auto projective_singular_points(const MvPoly& f, const std::string& x, const std::string& y, const std::string& z, Limits limits =	The singular points of the projective curve F(x, y, z) = 0. F must be homogeneous and not zero.
+LocalCurveData	struct LocalCurveData	
+local_data	auto local_data(const MvPoly& f, const std::string& x, const std::string& y, const PlanePoint& at) -> Result<LocalCurveData>	Multiplicity and tangent cone of f = 0 at a rational point. The zero polynomial is domain_error.
+tangent_line	auto tangent_line(const MvPoly& f, const std::string& x, const std::string& y, const PlanePoint& at) -> Result<MvPoly>	The tangent line at a smooth point of the curve; domain_error off the curve or at a singular point.
+intersection_multiplicity	auto intersection_multiplicity(const MvPoly& f, const MvPoly& g, const std::string& x, const std::string& y, const PlanePoint& at, Limits limits =	The intersection multiplicity of f = 0 and g = 0 at a rational point (Fulton's algorithm), 0 when the point is not on both. A common component through the point makes it infinite: undefined_value. A spent step budget is not_converged.
+bezout_number	auto bezout_number(const MvPoly& f, const MvPoly& g, const std::string& x, const std::string& y) -> Result<std::size_t>	Bezout's theorem: the number of intersections of the projective closures, counted with multiplicity over the algebraic closure, deg f * deg g. A zero polynomial or a common component is domain_error.
+Intersection	struct Intersection	
+Intersections	struct Intersections	
+rational_intersections	auto rational_intersections(const MvPoly& f, const MvPoly& g, const std::string& x, const std::string& y, Limits limits =	Errors as bezout_number.
+genus_of_smooth_curve	auto genus_of_smooth_curve(const MvPoly& f, const std::string& x, const std::string& y, Limits limits =	The genus (d - 1)(d - 2) / 2 of a curve of degree d >= 1 whose projective closure is smooth over the algebraic closure. Singular curves are not_implemented: their genus needs a resolution of the singularities. Constants are domain_error.
+ConicParametrization	struct ConicParametrization	x = x_numerator(t) / denominator(t), y = y_numerator(t) / denominator(t).
+parametrize_conic	auto parametrize_conic(const MvPoly& f, const std::string& x, const std::string& y, const PlanePoint& through, const std::string& t) -> Result<ConicParametrization>	A rational parametrization of a non-degenerate conic by the lines of slope t through one of its rational points. The values of t cover every point but finitely many. A degree other than 2, a degenerate conic (a pair of lines) or a point off the curve is domain_error.
+EllipticPoint	struct EllipticPoint	
+EllipticPoint::at	static auto at(BigRational x, BigRational y) -> EllipticPoint	
+EllipticCurve	class EllipticCurve	y^2 + a1 x y + a3 y = x^3 + a2 x^2 + a4 x + a6, non-singular. The group operations take points of the curve and are domain_error otherwise.
+EllipticCurve::make	static auto make(BigRational a1, BigRational a2, BigRational a3, BigRational a4, BigRational a6) -> Result<EllipticCurve>	A zero discriminant is domain_error.
+EllipticCurve::short_weierstrass	static auto short_weierstrass(BigRational a, BigRational b) -> Result<EllipticCurve>	y^2 = x^3 + a x + b.
+EllipticCurve::coefficients	auto coefficients() const -> std::vector<BigRational>	a1, a2, a3, a4, a6.
+EllipticCurve::discriminant	auto discriminant() const -> BigRational	
+EllipticCurve::j_invariant	auto j_invariant() const -> Result<BigRational>	
+EllipticCurve::contains	auto contains(const EllipticPoint& p) const -> bool	
+EllipticCurve::negate	auto negate(const EllipticPoint& p) const -> Result<EllipticPoint>	
+EllipticCurve::add	auto add(const EllipticPoint& p, const EllipticPoint& q) const -> Result<EllipticPoint>	
+EllipticCurve::multiply	auto multiply(const EllipticPoint& p, std::int64_t n) const -> Result<EllipticPoint>	n p. The coordinates of a point of infinite order grow with n squared: for such a point |n| > 128 is overflow.
+EllipticCurve::torsion_order	auto torsion_order(const EllipticPoint& p) const -> Result<std::optional<int>>	The order of a torsion point, or no value for infinite order. By Mazur's theorem an order over Q is at most 12.
+EllipticCurve::to_short_form	auto to_short_form() const -> Result<EllipticCurve>	The isomorphic curve y^2 = x^3 - (c4 / 48) x - c6 / 864, with the same discriminant, and the change of coordinates x' = x + b2 / 12, y' = y + (a1 x + a3) / 2 and its inverse.
+EllipticCurve::to_short_point	auto to_short_point(const EllipticPoint& p) const -> Result<EllipticPoint>	
+EllipticCurve::from_short_point	auto from_short_point(const EllipticPoint& p) const -> Result<EllipticPoint>	
+FpPoint	struct FpPoint	
+FpPoint::at	static auto at(std::uint64_t x, std::uint64_t y) -> FpPoint	
+FiniteEllipticCurve	class FiniteEllipticCurve	The general Weierstrass curve over F_p, p a prime up to 1000000, so p = 2 and 3 included.
+FiniteEllipticCurve::make	static auto make(std::int64_t p, std::int64_t a1, std::int64_t a2, std::int64_t a3, std::int64_t a4, std::int64_t a6) -> Result<FiniteEllipticCurve>	The coefficients are reduced modulo p. p composite or below 2, or a curve singular modulo p, is domain_error; p above max_prime is not_implemented.
+FiniteEllipticCurve::prime	auto prime() const noexcept -> std::uint64_t	
+FiniteEllipticCurve::contains	auto contains(const FpPoint& point) const -> bool	Coordinates must be reduced: below p.
+FiniteEllipticCurve::negate	auto negate(const FpPoint& point) const -> Result<FpPoint>	
+FiniteEllipticCurve::add	auto add(const FpPoint& first, const FpPoint& second) const -> Result<FpPoint>	
+FiniteEllipticCurve::multiply	auto multiply(const FpPoint& point, std::int64_t n) const -> Result<FpPoint>	
+FiniteEllipticCurve::count	auto count() const -> std::uint64_t	The number of points, the one at infinity included.
+FiniteEllipticCurve::points	auto points() const -> Result<std::vector<FpPoint>>	All the points, infinity first. p above max_listed_prime is not_implemented.)text",
 R"text(algnum	docs/reference/algnum.md	Exact arithmetic in a simple algebraic extension field `Q(α) = Q[x]/(m)` for monic irreducible `m` (§7.1): represents irrational/complex algebraic numbers (√2, i, ∛2) exactly; extended-Euclid inverse, `norm`/`trace` via the multiplication map, irreducibility enforced at construction. The substrate for Jordan form over an extension field.
 NumberField	class NumberField	NumberField — a simple algebraic extension Q(alpha) = Q[x]/(m(x)). Constructed from a monic irreducible minimal polynomial m of degree d >= 1 (a non-monic m is normalised to monic; a reducible, constant, or zero m is rejected). The field acts as the factory for its elements and carries the modulus that their arithmetic reduces by. The modulus is held behind a CowPtr so copying a field (and thus every element that embeds it) is an O(1) refcount bump (Rule 22).
 NumberField::create	static auto create(const RationalPoly& minimal) -> Result<NumberField>	Build Q[x]/(m). The minimal polynomial is normalised to monic (dividing by its leading coefficient — same ideal, same field). Fails with: * domain_error — m is the zero polynomial, a nonzero constant (degree 0), or REDUCIBLE over Q (verified via factor_over_Q: m must be a single irreducible factor of multiplicity 1); * overflow / not_implemented — propagated from the exact arithmetic or the bounded irreducibility search inside factor_over_Q.
@@ -816,6 +862,50 @@ geodesic_curvature	auto geodesic_curvature(const ParametricSurface& s, const Sur
 surface_of_revolution	auto surface_of_revolution(const Expr& radius, const Expr& height, std::string profile_parameter, std::string angle_parameter) -> Result<ParametricSurface>	(radius(u) cos v, radius(u) sin v, height(u)). domain_error when the names coincide or the profile depends on the angle.
 SurfacePoint	struct SurfacePoint	
 surface_at	auto surface_at(const ParametricSurface& s, double u, double v, const Bindings& parameters =	domain_error outside the domain or where r_u x r_v cannot be told from 0 within rounding.)text",
+R"text(diophantine	docs/reference/diophantine.md	Hermite form, linear systems, Pell and binary quadratic equations, sums of squares, coins, Dirichlet characters and Gauss sums, LLL.
+HermiteForm	struct HermiteForm	H = U A with U unimodular and H the row Hermite normal form: echelon, pivots positive, the entries above a pivot in [0, pivot), zero rows last. The form is unique.
+hermite_normal_form	auto hermite_normal_form(const IntegerMatrix& a) -> Result<HermiteForm>	
+LinearSolution	struct LinearSolution	All integer solutions of A x = b: particular + the Z-span of the kernel basis.
+solve_linear	auto solve_linear(const IntegerMatrix& a, const std::vector<BigInt>& b) -> Result<std::optional<LinearSolution>>	
+IntegerPoint	struct IntegerPoint	
+pell_fundamental	auto pell_fundamental(const BigInt& d) -> Result<IntegerPoint>	The least x, y > 0 with x^2 - D y^2 = 1.
+pell_negative	auto pell_negative(const BigInt& d) -> Result<std::optional<IntegerPoint>>	The least x, y > 0 with x^2 - D y^2 = -1; nullopt when there is none.
+PellSolutions	struct PellSolutions	x^2 - D y^2 = N. Every solution is +-(x_i + y_i sqrt D)(unit)^n for exactly one seed (x_i, y_i) and one n in Z. No seeds: no solutions. N = 0 has the single solution (0, 0), given as a seed.
+pell_general	auto pell_general(const BigInt& d, const BigInt& n) -> Result<PellSolutions>	
+ParametricFamily	struct ParametricFamily	x = x0 + x1 t + x2 t^2 and y likewise, for every integer t.
+ParametricFamily::at	auto at(const BigInt& t) const -> IntegerPoint	
+HyperbolicFamilies	struct HyperbolicFamilies	Solutions given through (X + Y sqrt D)(unit)^n, n in Z, for each seed (X, Y): y = (X - shift) / D and x = (Y - d - b y) / (2 a), after x and y were exchanged if `swapped`.
+HyperbolicFamilies::at	auto at(std::size_t seed, std::int64_t n) const -> Result<IntegerPoint>	The solution of seed `seed` and power n. domain_error for a bad index, overflow for |n| > 1000.
+QuadraticSolutions	struct QuadraticSolutions	The solution set is the union of the points, the families and the hyperbolic families; every pair of integers when every_pair is set. All empty: there is no solution.
+solve_binary_quadratic	auto solve_binary_quadratic(const BigInt& a, const BigInt& b, const BigInt& c, const BigInt& d, const BigInt& e, const BigInt& f) -> Result<QuadraticSolutions>	
+sum_of_two_squares	auto sum_of_two_squares(const BigInt& n) -> Result<std::optional<std::array<BigInt, 2>>>	
+sum_of_three_squares	auto sum_of_three_squares(const BigInt& n) -> Result<std::optional<std::array<BigInt, 3>>>	
+sum_of_four_squares	auto sum_of_four_squares(const BigInt& n) -> Result<std::array<BigInt, 4>>	
+two_squares_count	auto two_squares_count(const BigInt& n) -> Result<BigInt>	r_2(n) and r_4(n): the number of ordered representations with signs, n >= 1.
+four_squares_count	auto four_squares_count(const BigInt& n) -> Result<BigInt>	
+PythagoreanTriple	struct PythagoreanTriple	
+PythagoreanParameters	struct PythagoreanParameters	
+primitive_pythagorean_triples	auto primitive_pythagorean_triples(std::uint64_t limit) -> Result<std::vector<PythagoreanTriple>>	The primitive triples with a odd, b even and c <= limit <= 10^6, in order of (c, a).
+pythagorean_parameters	auto pythagorean_parameters(const BigInt& a, const BigInt& b, const BigInt& c) -> Result<std::optional<PythagoreanParameters>>	m > n >= 0 coprime and of opposite parity and k >= 1, for a triple of positive integers; nullopt when (a, b, c) is not one.
+frobenius_number	auto frobenius_number(const std::vector<std::uint64_t>& coins) -> Result<std::int64_t>	The largest integer that is not a non-negative combination; -1 when 1 is a coin.
+frobenius_gaps	auto frobenius_gaps(const std::vector<std::uint64_t>& coins) -> Result<BigInt>	The number of non-negative integers that are not combinations.
+coin_representation	auto coin_representation(const std::vector<std::uint64_t>& coins, std::uint64_t n) -> Result<std::optional<std::vector<std::uint64_t>>>	Multiplicities x_i >= 0 with sum x_i coins_i = n, or nullopt. Any gcd.
+cyclotomic_polynomial	auto cyclotomic_polynomial(std::uint64_t n) -> Result<std::vector<BigInt>>	The coefficients of Phi_n from degree 0, 1 <= n <= 5000.
+CyclotomicInteger	struct CyclotomicInteger	An element of Z[zeta_m]: phi(m) coefficients on 1, zeta, ..., zeta^(phi(m)-1); m <= 5000.
+cyclotomic_reduce	auto cyclotomic_reduce(std::uint64_t order, const std::vector<BigInt>& values) -> Result<CyclotomicInteger>	The sum of value[k] zeta_m^k over all k.
+cyclotomic_add	auto cyclotomic_add(const CyclotomicInteger& a, const CyclotomicInteger& b) -> Result<CyclotomicInteger>	
+cyclotomic_multiply	auto cyclotomic_multiply(const CyclotomicInteger& a, const CyclotomicInteger& b) -> Result<CyclotomicInteger>	
+cyclotomic_conjugate	auto cyclotomic_conjugate(const CyclotomicInteger& a) -> Result<CyclotomicInteger>	
+DirichletCharacter	struct DirichletCharacter	A character modulo q <= 5000: chi(a) = zeta_L^(exponent[a]) with L = root_order, the exponent of the unit group, and nullopt where chi(a) = 0.
+dirichlet_character	auto dirichlet_character(std::uint64_t q, std::uint64_t index) -> Result<DirichletCharacter>	The index-th of the phi(q) characters; index 0 is the principal one.
+character_value	auto character_value(const DirichletCharacter& chi, const BigInt& n) -> Result<std::optional<std::uint64_t>>	The exponent of chi(n), nullopt where chi(n) = 0. domain_error for a malformed character.
+character_order	auto character_order(const DirichletCharacter& chi) -> Result<std::uint64_t>	
+character_conductor	auto character_conductor(const DirichletCharacter& chi) -> Result<std::uint64_t>	The least modulus that chi comes from.
+gauss_sum	auto gauss_sum(const DirichletCharacter& chi, const BigInt& n) -> Result<CyclotomicInteger>	sum over a mod q of chi(a) zeta_q^(a n), in Z[zeta_lcm(L, q)]; overflow above order 5000.
+lll_reduce	auto lll_reduce(const IntegerMatrix& basis, const BigRational& delta) -> Result<IntegerMatrix>	LLL reduction with exact rationals, 1/4 < delta <= 1.
+lll_reduce	auto lll_reduce(const IntegerMatrix& basis) -> Result<IntegerMatrix>	
+is_lll_reduced	auto is_lll_reduced(const IntegerMatrix& basis, const BigRational& delta) -> Result<bool>	Size reduced and satisfying the Lovasz condition.
+shortest_vector	auto shortest_vector(const IntegerMatrix& basis) -> Result<std::vector<BigInt>>	A shortest non-zero vector, by enumeration; rank at most 10, not_converged after 10^6 nodes.)text",
 R"text(doubledouble	docs/reference/doubledouble.md	~106-bit extended-precision float via error-free transforms; SIMD-batched `dd_sum`/`dd_dot`/`dd_poly` with bit-identical scalar == SIMD.
 DoubleDouble	struct DoubleDouble	DoubleDouble — a real number as the unevaluated sum hi + lo (~106-bit). Kept an aggregate (no user-declared constructors, public members) so it can be brace-initialised as {hi, lo} and lives happily in std::array / SIMD spill buffers. The invariant |lo| <= 0.5*ulp(hi) is maintained by every operation below, which makes (hi, lo) a canonical, order-preserving pair: numeric ordering equals lexicographic ordering on (hi, lo), so the defaulted <=> / == are the correct numeric comparisons.
 DoubleDouble::from_double	static constexpr auto from_double(double d) noexcept -> DoubleDouble	The double d as the exact double-double d + 0.
@@ -1297,6 +1387,35 @@ maximum_clique	auto maximum_clique(const Graph& g, std::uint64_t node_budget = k
 spanning_tree_count	auto spanning_tree_count(const Graph& g) -> Result<BigInt>	Kirchhoff's theorem, exact. Undirected only; parallel edges give different trees; weights are ignored. domain_error without vertices; not_implemented above 128 vertices.
 chromatic_polynomial	auto chromatic_polynomial(const Graph& g) -> Result<std::vector<std::int64_t>>	Coefficients of the chromatic polynomial, constant term first, n + 1 of them (all zero for a graph with a self-loop). Undirected only; not_implemented above 10 vertices.
 find_isomorphism	auto find_isomorphism(const Graph& g, const Graph& h, std::uint64_t node_budget = kDefaultNodeBudget) -> Result<std::optional<std::vector<Vertex>>>	A bijection m with as many edges u -> v in g as m[u] -> m[v] in h, or nullopt if there is none. Weights are ignored; graphs of different directedness are a domain_error. not_implemented above 64 vertices; not_converged when the node budget is spent.)text",
+R"text(groebner	docs/reference/groebner.md	Groebner bases over Q: membership with certificates, elimination, operations on ideals, dimension, zero-dimensional systems, implicitization.
+MonomialOrder	struct MonomialOrder	A monomial order on Q[variables]; variables.front() is the largest. The elimination order compares the first `block` variables by grevlex and breaks ties by grevlex on the rest, so a monomial containing one of the first `block` variables exceeds every monomial without them.
+MonomialOrder::lex	static auto lex(std::vector<std::string> variables) -> MonomialOrder	
+MonomialOrder::grlex	static auto grlex(std::vector<std::string> variables) -> MonomialOrder	
+MonomialOrder::grevlex	static auto grevlex(std::vector<std::string> variables) -> MonomialOrder	
+MonomialOrder::elimination	static auto elimination(std::vector<std::string> eliminated, const std::vector<std::string>& kept) -> MonomialOrder	Ring variables: `eliminated` followed by `kept`.
+Limits	struct Limits	
+Division	struct Division	f = sum quotients[i] * divisors[i] + remainder, where no term of the remainder is divisible by a leading monomial of a divisor.
+leading_term	auto leading_term(const MvPoly& f, const MonomialOrder& order) -> Result<MvTerm>	The leading term of f. Zero is domain_error.
+divide	auto divide(const MvPoly& f, const std::vector<MvPoly>& divisors, const MonomialOrder& order, Limits limits =	Multivariate division; the divisors are tried in the order given. A zero divisor is division_by_zero.
+s_polynomial	auto s_polynomial(const MvPoly& f, const MvPoly& g, const MonomialOrder& order) -> Result<MvPoly>	(L / LT(f)) f - (L / LT(g)) g with L the least common multiple of the leading monomials. Zero f or g is domain_error.
+groebner_basis	auto groebner_basis(const std::vector<MvPoly>& generators, const MonomialOrder& order, Limits limits =	The reduced Groebner basis: monic, no term divisible by another element's leading monomial, sorted by decreasing leading monomial. It is unique for the ideal and the order.
+ideal_member	auto ideal_member(const MvPoly& f, const std::vector<MvPoly>& generators, const MonomialOrder& order, Limits limits =	
+membership_certificate	auto membership_certificate(const MvPoly& f, const std::vector<MvPoly>& generators, const MonomialOrder& order, Limits limits =	Cofactors h with f = sum h[i] * generators[i], one for each generator, or no value when f is not in the ideal.
+ideal_equal	auto ideal_equal(const std::vector<MvPoly>& a, const std::vector<MvPoly>& b, const MonomialOrder& order, Limits limits =	
+eliminate	auto eliminate(const std::vector<MvPoly>& generators, const std::vector<std::string>& eliminated, const std::vector<std::string>& kept, Limits limits =	Generators of I intersected with Q[kept], as the reduced grevlex basis in `kept`. The ring is `eliminated` together with `kept`.
+ideal_sum	auto ideal_sum(const std::vector<MvPoly>& a, const std::vector<MvPoly>& b, const MonomialOrder& order, Limits limits =	
+ideal_product	auto ideal_product(const std::vector<MvPoly>& a, const std::vector<MvPoly>& b, const MonomialOrder& order, Limits limits =	
+ideal_intersection	auto ideal_intersection(const std::vector<MvPoly>& a, const std::vector<MvPoly>& b, const MonomialOrder& order, Limits limits =	
+ideal_quotient	auto ideal_quotient(const std::vector<MvPoly>& a, const std::vector<MvPoly>& b, const MonomialOrder& order, Limits limits =	a : b, the f with f b inside a. The quotient by the zero ideal is the whole ring.
+saturation	auto saturation(const std::vector<MvPoly>& a, const std::vector<MvPoly>& b, const MonomialOrder& order, Limits limits =	a : b^infinity, the f with f b^k inside a for some k.
+radical_member	auto radical_member(const MvPoly& f, const std::vector<MvPoly>& generators, const std::vector<std::string>& ring, Limits limits =	Whether some power of f is in the ideal (Rabinowitsch).
+ideal_dimension	auto ideal_dimension(const std::vector<MvPoly>& generators, const std::vector<std::string>& ring, Limits limits =	Krull dimension of Q[ring] / I; -1 for the whole ring. More than 20 variables is not_implemented.
+quotient_basis	auto quotient_basis(const std::vector<MvPoly>& generators, const std::vector<std::string>& ring, Limits limits =	The standard monomials of a grevlex basis: a basis of Q[ring] / I as a vector space, in increasing order. Its size is the number of solutions over the algebraic closure, counted with multiplicity. Positive dimension is domain_error.
+multiplication_matrix	auto multiplication_matrix(const std::string& variable, const std::vector<MvPoly>& generators, const std::vector<std::string>& ring, Limits limits =	The matrix of multiplication by `variable` on Q[ring] / I in the basis of quotient_basis: column j holds the coordinates of variable * basis[j]. Positive dimension is domain_error.
+ZeroDimensionalSolutions	struct ZeroDimensionalSolutions	The solutions of a zero-dimensional system over the algebraic closure of Q.
+ZeroDimensionalSolutions::all_rational	auto all_rational() const -> bool	False when some solutions are irrational; they are then described only by the eliminants.
+solve_system	auto solve_system(const std::vector<MvPoly>& generators, const std::vector<std::string>& ring, Limits limits =	Positive dimension (infinitely many solutions) is domain_error.
+implicitize	auto implicitize(const std::vector<MvPoly>& numerators, const std::vector<MvPoly>& denominators, const std::vector<std::string>& parameters, const std::vector<std::string>& coordinates, Limits limits =	The smallest variety containing the image of coordinates[i] = numerators[i] / denominators[i] (polynomials in `parameters`), as the reduced grevlex basis of its ideal in Q[coordinates]. Sizes that differ, or a parameter that is also a coordinate, are domain_error; a zero denominator is division_by_zero.)text",
 R"text(hmm	docs/reference/hmm.md	Discrete hidden Markov models exact over `Q`: Forward/Backward, posteriors (smoothing), Viterbi, Baum–Welch; `forward_scaled` numerical alternative; honest `overflow` at the int64 ceiling.
 HiddenMarkovModel	class HiddenMarkovModel	HiddenMarkovModel — N hidden states, M observation symbols, all exact over Q. Constructed only through make(), which performs the validity check (dimensions + row-stochasticity over Q). The stored pi/A/B are therefore always a valid model.
 HiddenMarkovModel::make	static auto make(std::vector<Rational> initial, Matrix transition, Matrix emission) -> Result<HiddenMarkovModel>	Build and VALIDATE a model. `initial` is pi (length N >= 1), `transition` is A (N x N), `emission` is B (N x M, M >= 1). Fails with domain_error on a dimension mismatch, a non-probability pi (an entry < 0 or a sum != 1), or a non-row-stochastic A or B. Propagates overflow from the exact row sums.
@@ -1563,6 +1682,44 @@ Rational128::divide	auto divide(const Rational128& o) const -> Result<Rational12
 Rational128::negate	auto negate() const -> Result<Rational128>	
 Rational128::reciprocal	auto reciprocal() const -> Result<Rational128>	Multiplicative inverse den/num; fails with division_by_zero when *this == 0.
 Rational128::to_string	auto to_string() const -> std::string	)text",
+R"text(integers	docs/reference/integers.md	Primality with certificates, factoring, arithmetic functions, roots and logarithms modulo m.
+Budget	struct Budget	
+primality	auto primality(const BigInt& n, const Budget& budget =	Deterministic Miller-Rabin with the first 13 primes below 3317044064679887385961981 (Sorenson and Webster, Math. Comp. 86 (2017)), Baillie-PSW above, followed by an attempt at a Pocklington proof within the budget.
+passes_baillie_psw	auto passes_baillie_psw(const BigInt& n) -> Result<bool>	The Baillie-PSW test alone: a base 2 strong test and a strong Lucas test (Selfridge).
+PocklingtonWitness	struct PocklingtonWitness	
+PocklingtonStep	struct PocklingtonStep	
+PrimalityCertificate	struct PrimalityCertificate	One step for each number above the Miller-Rabin bound, the certified number first.
+certify_prime	auto certify_prime(const BigInt& n, const Budget& budget =	nullopt: n is not prime. An empty certificate: n is below the Miller-Rabin bound. not_converged: n is probably prime but n - 1 did not factor far enough.
+verify_certificate	auto verify_certificate(const BigInt& n, const PrimalityCertificate& certificate) -> Result<bool>	Checks a certificate from scratch: true only if it proves that n is prime.
+PrimePower	struct PrimePower	
+Factorization	struct Factorization	|n| is the product of the prime powers and the unfactored composites.
+Factorization::complete	auto complete() const -> bool	
+factor	auto factor(const BigInt& n, const Budget& budget =	domain_error for 0.
+pollard_rho	auto pollard_rho(const BigInt& n, std::uint64_t iterations) -> Result<std::optional<BigInt>>	A proper factor of n, or nullopt when the method found none within its limit (undecided, never a claim that n is prime). n >= 4.
+pollard_p_minus_1	auto pollard_p_minus_1(const BigInt& n, std::uint64_t bound) -> Result<std::optional<BigInt>>	
+elliptic_curve_factor	auto elliptic_curve_factor(const BigInt& n, std::uint64_t bound, std::uint64_t curves, std::uint64_t seed) -> Result<std::optional<BigInt>>	
+IntegerRoot	struct IntegerRoot	floor(n^(1/k)), rounding toward zero for negative n and odd k. exact: the root is exact.
+integer_root	auto integer_root(const BigInt& n, std::uint32_t k) -> Result<IntegerRoot>	
+moebius	auto moebius(const BigInt& n, const Budget& budget =	
+totient	auto totient(const BigInt& n, const Budget& budget =	
+carmichael_lambda	auto carmichael_lambda(const BigInt& n, const Budget& budget =	
+liouville	auto liouville(const BigInt& n, const Budget& budget =	
+radical	auto radical(const BigInt& n, const Budget& budget =	
+divisor_sigma	auto divisor_sigma(const BigInt& n, std::uint32_t k, const Budget& budget =	sigma_k(n), the sum of d^k over the divisors d of n; k <= 64.
+all_divisors	auto all_divisors(const BigInt& n, const Budget& budget =	The positive divisors in ascending order; overflow above 100000 of them.
+ramanujan_sum	auto ramanujan_sum(const BigInt& q, const BigInt& n, const Budget& budget =	c_q(n), the sum of the n-th powers of the primitive q-th roots of unity.
+dirichlet_convolution	auto dirichlet_convolution(const std::vector<BigInt>& f, const std::vector<BigInt>& g) -> Result<std::vector<BigInt>>	Sequences hold f(1), f(2), ...; the result has the length of the shorter argument. At most 100000 terms.
+dirichlet_inverse	auto dirichlet_inverse(const std::vector<BigInt>& f) -> Result<std::vector<BigInt>>	The g with f * g = (1, 0, 0, ...). domain_error when f(1) = 0 or f is empty, inexact when the inverse is not integral (f(1) other than 1 or -1).
+primes_up_to	auto primes_up_to(std::uint64_t limit) -> Result<std::vector<std::uint64_t>>	The primes up to limit <= 10^7.
+prime_count	auto prime_count(std::uint64_t x) -> Result<std::uint64_t>	pi(x) by the Lucy_Hedgehog method, x <= 10^11.
+nth_prime	auto nth_prime(std::uint64_t n) -> Result<std::uint64_t>	p_1 = 2; n from 1 to 10^9.
+kronecker_symbol	auto kronecker_symbol(const BigInt& a, const BigInt& n) -> Result<int>	The Kronecker symbol (a/n) for every integer n.
+multiplicative_order	auto multiplicative_order(const BigInt& a, const BigInt& m, const Budget& budget =	The least k >= 1 with a^k = 1 (mod m). domain_error when gcd(a, m) != 1.
+is_primitive_root	auto is_primitive_root(const BigInt& g, const BigInt& m, const Budget& budget =	g generates the units modulo m.
+primitive_root	auto primitive_root(const BigInt& m, const Budget& budget =	The least primitive root in [0, m); nullopt unless m is 1, 2, 4, p^k or 2 p^k for odd p.
+discrete_log	auto discrete_log(const BigInt& g, const BigInt& h, const BigInt& m, const Budget& budget =	The least x >= 0 with g^x = h (mod m), 0^0 = 1. Pohlig-Hellman with baby-step giant-step; not_converged when a prime divisor of the order of g exceeds 10^12.
+roots_mod	auto roots_mod(const BigInt& a, std::uint64_t k, const BigInt& m, const Budget& budget =	Every x in [0, m) with x^k = a (mod m), ascending; empty when there is none. 1 <= k <= 10^12. overflow above 100000 roots, not_converged when m does not factor or a prime divisor of k and of the group order is too large.
+square_roots_mod	auto square_roots_mod(const BigInt& a, const BigInt& m, const Budget& budget =	roots_mod with k = 2.)text",
 R"text(integrate	docs/reference/integrate.md	Rational-function integration capstone over `Q(x)`: Hermite reduction then Rothstein–Trager, assembling `int A/B dx = rational part + sum of residue-weighted logarithms` (`integrate_rational`, rational residues only) or the same with algebraic residues included exactly (`integrate_rational_extended`, mirroring `log_part_extended`).
 RationalIntegral	struct RationalIntegral	The complete integral: int numerator/denominator dx == rational_num/rational_den + sum over log_terms of coefficient * log(argument).
 integrate_rational	auto integrate_rational(const RationalPoly& numerator, const RationalPoly& denominator) -> Result<RationalIntegral>	Integrate numerator/denominator over Q(x). Fails with division_by_zero (a zero denominator), not_implemented (a non-rational residue in the logarithmic part), or overflow (an int64 coefficient limit).
@@ -2242,7 +2399,7 @@ R"text(numbertheory	docs/reference/numbertheory.md	Extended GCD, `mod_inverse`, 
 ExtGcd	struct ExtGcd	Extended Euclidean algorithm. The Bezout triple for a pair of integers: g == gcd(|a|, |b|) (normalised to g >= 0) and coefficients x, y with the exact identity a*x + b*y == g. Handles negative and zero inputs (extended_gcd(0, 0) yields g == 0, x == 1, y == 0).
 extended_gcd	auto extended_gcd(const BigInt& a, const BigInt& b) -> ExtGcd	Iterative extended Euclid. Returns the Bezout triple {g, x, y} with a*x + b*y == g and g >= 0. Never fails: it is total over all integer pairs.
 mod_inverse	auto mod_inverse(const BigInt& a, const BigInt& m) -> Result<BigInt>	Modular inverse. The multiplicative inverse of a modulo m, normalised to the canonical range [0, m): the unique t in [0, m) with (a * t) mod m == 1. Returns MathError::domain_error when m <= 0 (a modulus must be positive) or when gcd(a, m) != 1 (a is not invertible mod m).
-is_probable_prime	auto is_probable_prime(const BigInt& n, std::uint64_t seed) -> Result<bool>	Primality (Miller-Rabin). Miller-Rabin primality test. Handles the small cases directly (n < 2 -> false, n in {2, 3} -> true, any other even n -> false), then writes n-1 = 2^s * d with d odd and screens n against the deterministic base set {2,3,5,7,11,13,17,19,23,29,31,37}. EXACTNESS: for every n < 3.317e24 that base set is a proven-correct primality test, so the result is DETERMINISTIC (exact). For n at or above that bound the routine ALSO runs a fixed number of random-base rounds drawn from Rng::seeded(seed); the answer is then probabilistic, with a composite escaping detection with probability at most 4^-rounds. "composite" is always certain; only "prime" carries that vanishing error above the bound.
+is_probable_prime	auto is_probable_prime(const BigInt& n, std::uint64_t seed) -> Result<bool>	Primality (Miller-Rabin). Miller-Rabin primality test. Handles the small cases directly (n < 2 -> false, n in {2, 3} -> true, any other even n -> false), then writes n-1 = 2^s * d with d odd and screens n against the deterministic base set {2,3,5,7,11,13,17,19,23,29,31,37,41}. EXACTNESS: for every n < 3.317e24 that base set is a proven-correct primality test, so the result is DETERMINISTIC (exact). For n at or above that bound the routine ALSO runs a fixed number of random-base rounds drawn from Rng::seeded(seed); the answer is then probabilistic, with a composite escaping detection with probability at most 4^-rounds. "composite" is always certain; only "prime" carries that vanishing error above the bound.
 next_prime	auto next_prime(const BigInt& n, std::uint64_t seed) -> Result<BigInt>	The smallest (probable) prime strictly greater than n, found by scanning candidates with is_probable_prime (stepping by 2 once past the first odd candidate). `seed` seeds the Miller-Rabin witnesses used above the deterministic bound. n < 2 yields 2.
 crt	auto crt(const std::vector<BigInt>& residues, const std::vector<BigInt>& moduli) -> Result<BigInt>	Chinese Remainder Theorem. The unique x in [0, prod(moduli)) with x ≡ residues[i] (mod moduli[i]) for every i. Requires equal, non-empty lengths, every modulus >= 1, and the moduli PAIRWISE COPRIME; any violation yields MathError::domain_error.
 jacobi_symbol	auto jacobi_symbol(const BigInt& a, const BigInt& n) -> Result<int>	Jacobi symbol. The Jacobi symbol (a / n) in {-1, 0, 1}, a generalisation of the Legendre symbol to any odd n > 1 (and (a/1) == 1). Requires n odd and positive, else MathError::domain_error. When n is an odd prime this equals the Legendre symbol; (a/n) == 0 iff gcd(a, n) > 1.
@@ -2377,6 +2534,46 @@ hermite_phys	auto hermite_phys(std::int64_t n) -> Result<RationalPoly>	Physicist
 hermite_prob	auto hermite_prob(std::int64_t n) -> Result<RationalPoly>	Probabilists' Hermite polynomials: He_0 = 1, He_1 = x, He_{k+1} = x He_k - k He_{k-1}.)text",
 R"text(pade	docs/reference/pade.md	Padé `[m/n]` rational approximant of a power series (exact-rational Toeplitz solve).
 pade	auto pade(const PowerSeries& s, std::size_t m, std::size_t n) -> Result<std::pair<RationalPoly, RationalPoly>>	Compute the [m/n] Pade approximant of the truncated power series `s`, returning the pair (P, Q) of numerator and denominator as RationalPoly in ascending-degree coefficient order, with Q normalised to constant term 1 (Q(0) = 1). Requirements and failure modes (all MathError::domain_error): * `s.order() >= m + n + 1` — the coefficients c_0..c_{m+n} must all be present; a shorter series cannot pin down an [m/n] approximant. * The n x n Toeplitz system for q_1..q_n must be nonsingular; a singular system (the approximant of this order is degenerate / does not exist) propagates the domain_error raised by Matrix::solve. The n = 0 case is handled directly: Q = 1 and P is simply the degree-m truncation of the series (p_k = c_k for k = 0..m), with no linear system to solve.)text",
+R"text(padic	docs/reference/padic.md	p-adic numbers with precision tracking, Hensel lifting, roots, exp and log, Hilbert symbols, Hasse-Minkowski.
+Padic	class Padic	
+Padic::from_integer	static auto from_integer(std::uint64_t p, const BigInt& n, std::uint64_t precision) -> Result<Padic>	n + O(p^(v(n) + precision)), or O(p^precision) for n = 0. p prime, 1 <= precision <= 2000.
+Padic::from_rational	static auto from_rational(std::uint64_t p, const BigInt& num, const BigInt& den, std::uint64_t precision) -> Result<Padic>	num / den with the same precision; den = 0 is division_by_zero.
+Padic::from_parts	static auto from_parts(std::uint64_t p, std::int64_t valuation, const BigInt& unit, std::uint64_t precision) -> Result<Padic>	p^valuation * unit + O(p^(valuation + precision)) for any integer `unit`, which is reduced modulo p^precision; factors of p in it move to the valuation and cost digits of precision, and nothing left is zero to the absolute precision valuation + precision.
+Padic::zero	static auto zero(std::uint64_t p, std::int64_t absolute_precision) -> Result<Padic>	O(p^absolute_precision): zero, known up to that power.
+Padic::prime	auto prime() const noexcept -> std::uint64_t	
+Padic::valuation	auto valuation() const noexcept -> std::optional<std::int64_t>	nullopt for zero.
+Padic::relative_precision	auto relative_precision() const noexcept -> std::uint64_t	Digits of the unit known; 0 for zero.
+Padic::absolute_precision	auto absolute_precision() const noexcept -> std::int64_t	The power of p that the error is divisible by: v + n, and k for O(p^k).
+Padic::is_zero	auto is_zero() const noexcept -> bool	
+Padic::unit	auto unit() const -> const BigInt&	The unit part in [0, p^n): 0 for zero.
+Padic::digits	auto digits() const -> std::vector<std::uint64_t>	The base p digits of the unit, least significant first, `relative_precision()` of them.
+Padic::add	auto add(const Padic& o) const -> Result<Padic>	
+Padic::subtract	auto subtract(const Padic& o) const -> Result<Padic>	
+Padic::multiply	auto multiply(const Padic& o) const -> Result<Padic>	
+Padic::divide	auto divide(const Padic& o) const -> Result<Padic>	division_by_zero if the divisor is zero to its precision.
+Padic::negate	auto negate() const -> Padic	
+Padic::inverse	auto inverse() const -> Result<Padic>	
+Padic::pow	auto pow(std::int64_t exponent) const -> Result<Padic>	|exponent| <= 10^9; a negative exponent needs a non-zero base.
+Padic::congruent	auto congruent(const Padic& o) const -> Result<bool>	Whether the two agree to the smaller of their absolute precisions.
+Padic::to_string	auto to_string() const -> std::string	p^v (d_0 + d_1 p + ...) + O(p^k), with the digits written out in base p.
+rational_valuation	auto rational_valuation(const BigRational& x, std::uint64_t p) -> Result<std::int64_t>	v_p of a non-zero rational; domain_error for zero or a bad prime.
+hensel_lift	auto hensel_lift(const std::vector<BigInt>& f, std::uint64_t p, const BigInt& r0, std::uint64_t precision) -> Result<Padic>	The root of f that is r0 modulo p, to `precision` digits; needs f(r0) = 0 and f'(r0) != 0 modulo p (domain_error otherwise).
+padic_roots	auto padic_roots(const std::vector<BigInt>& f, std::uint64_t p, std::uint64_t precision) -> Result<std::vector<Padic>>	The distinct roots of f in Q_p, each with at least `precision` digits (a root equal to zero is O(p^precision)). Multiple roots are listed once. p <= 10^6, deg f <= 100, coefficients below 2^2048. not_converged if two branches cannot be told apart at this precision.
+square_root	auto square_root(const Padic& x) -> Result<std::optional<Padic>>	A square root of x, nullopt when x is proved not to be a square. For p = 2 the unit must be known to 3 digits (not_converged otherwise); x = O(p^k) has the root O(p^ceil(k/2)).
+teichmuller	auto teichmuller(const Padic& x) -> Result<Padic>	The Teichmueller representative of a unit: the root of unity of order p - 1 congruent to it.
+exp	auto exp(const Padic& x) -> Result<Padic>	exp(x) = sum x^k / k! for v(x) >= 1 (p odd) or >= 2 (p = 2), the whole disc of convergence; outside it domain_error. The absolute precision of the result is that of x.
+log	auto log(const Padic& x) -> Result<Padic>	log(x) = sum (-1)^(k+1) (x - 1)^k / k for v(x - 1) >= 1, and for any other unit log(x) = log(x^(p-1)) / (p - 1) (Iwasawa; log p = 0 is not offered). Non-units are a domain_error. The absolute precision of the result is that of x (one digit less for p = 2, where log is not an isometry).
+hilbert_symbol	auto hilbert_symbol(const BigRational& a, const BigRational& b, std::uint64_t p) -> Result<int>	(a, b)_p in {1, -1}.
+hilbert_symbol_real	auto hilbert_symbol_real(const BigRational& a, const BigRational& b) -> Result<int>	(a, b)_infinity: -1 iff both are negative.
+is_square_in_qp	auto is_square_in_qp(const BigRational& x, std::uint64_t p) -> Result<bool>	Whether x is a square in Q_p.
+form_discriminant	auto form_discriminant(const std::vector<BigRational>& a) -> Result<BigRational>	
+form_signature	auto form_signature(const std::vector<BigRational>& a) -> Result<std::pair<std::size_t, std::size_t>>	(positive, negative) entries.
+hasse_invariant	auto hasse_invariant(const std::vector<BigRational>& a, std::uint64_t p) -> Result<int>	The Hasse invariant: the product of (a_i, a_j)_p over i < j.
+isotropic_over_qp	auto isotropic_over_qp(const std::vector<BigRational>& a, std::uint64_t p) -> Result<bool>	Whether the form has a non-trivial zero in Q_p, by the criteria of Serre, A Course in Arithmetic, IV.2.
+isotropic_over_r	auto isotropic_over_r(const std::vector<BigRational>& a) -> Result<bool>	
+isotropic_over_q	auto isotropic_over_q(const std::vector<BigRational>& a) -> Result<bool>	Hasse-Minkowski: isotropic over Q iff over R and over every Q_p, and only 2 and the primes dividing a numerator or denominator need a look. Those primes need a complete factorization: not_converged when it is not found.
+equivalent_over_qp	auto equivalent_over_qp(const std::vector<BigRational>& a, const std::vector<BigRational>& b, std::uint64_t p) -> Result<bool>	Equivalence over Q_p: same dimension, discriminant modulo squares and Hasse invariant.
+equivalent_over_q	auto equivalent_over_q(const std::vector<BigRational>& a, const std::vector<BigRational>& b) -> Result<bool>	Equivalence over Q: also the same signature, and the local conditions at the primes of both.)text",
 R"text(parallel	docs/reference/parallel.md	Deterministic fork–join over TBB/PPL/serial; order-preserving tree combinators.
 for_ranges	auto for_ranges(std::size_t n, std::size_t grain, const std::function<void(std::size_t, std::size_t)>& body) -> void	Runs `body` over a partition of disjoint sub-ranges [begin, end) covering [0, n), in parallel (work-stealing) when n >= grain, else serially. Per-index work must be independent; the union of the ranges is exactly [0, n).
 invoke2	auto invoke2(const std::function<void()>& f, const std::function<void()>& g) -> void	Runs two independent tasks, possibly concurrently (fork-join).
