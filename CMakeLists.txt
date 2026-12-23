@@ -4265,6 +4265,18 @@ target_link_libraries(heat_radiation_tests PRIVATE nimblecas_heat_radiation nimb
 add_test(NAME heat_radiation_tests COMMAND heat_radiation_tests)
 nimblecas_add_fuzz(heat_radiation)
 
+# ---- nimblecas.physical_units : units and dimensional analysis (BL-025c) ----
+add_library(nimblecas_physical_units ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_physical_units PUBLIC
+  FILE_SET CXX_MODULES FILES src/physical_units/physical_units.cppm)
+target_sources(nimblecas_physical_units PRIVATE src/physical_units/physical_units.cpp)
+target_link_libraries(nimblecas_physical_units PUBLIC nimblecas_core nimblecas_symbolic nimblecas_ratpoly nimblecas_bigint nimblecas_bigrational std_module
+  PRIVATE nimblecas_simplify nimblecas_pde_analysis)
+add_executable(physical_units_tests tests/physical_units_tests.cpp)
+target_link_libraries(physical_units_tests PRIVATE nimblecas_physical_units nimblecas_reader nimblecas_testing nimblecas_symbolic nimblecas_ratpoly nimblecas_bigint nimblecas_bigrational nimblecas_core std_module)
+add_test(NAME physical_units_tests COMMAND physical_units_tests)
+nimblecas_add_fuzz(physical_units nimblecas_fuzz_exact nimblecas_symbolic nimblecas_ratpoly nimblecas_bigint nimblecas_bigrational)
+
 # ---- nimblecas.statistical_mechanics : ensembles, quantum gases, spin models ----
 add_library(nimblecas_statistical_mechanics ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_statistical_mechanics PUBLIC
