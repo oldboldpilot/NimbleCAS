@@ -87,6 +87,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_qrschur.cpp
   src/standard_library/bind_quadrature.cpp
   src/standard_library/bind_quantum.cpp
+  src/standard_library/bind_quantum_states.cpp
   src/standard_library/bind_ratint.cpp
   src/standard_library/bind_reader.cpp
   src/standard_library/bind_recurrence.cpp
@@ -220,6 +221,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_qrschur
   nimblecas_quadrature
   nimblecas_quantum
+  nimblecas_quantum_states
   nimblecas_ratint
   nimblecas_reader
   nimblecas_recurrence
