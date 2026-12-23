@@ -620,7 +620,13 @@ auto pack_bins(std::span<const i64> sizes, i64 capacity, std::uint64_t steps) ->
         // does not go further to the left, and of bins with the same room the first one is enough.
         std::vector<std::size_t> now(n);
         std::vector<std::size_t> next(n);
-        const auto leftmost = [&](std::size_t k) { return k > 0 && sizes[order[k]] == sizes[order.at(k - 1)] ? now.at(k - 1) : 0; };
+        const auto leftmost = [&](std::size_t k) -> std::size_t {
+            if (k == 0) {
+                return 0;
+            }
+            const std::size_t before = order.at(k - 1);
+            return sizes[order[k]] == sizes[before] ? now.at(k - 1) : 0;
+        };
         room.clear();
         std::size_t k = 0;
         bool tired = false;

@@ -98,7 +98,7 @@ auto hull(const Numbers& raw, i64 wide) -> fuzz::Verdict {
     const Points p = points_of(raw, wide);
     const auto h = convex_hull(p);
     const Points different = distinct(p);
-    const auto point = [&](std::size_t i) { return p[h->at(i % h->size())]; };
+    const auto point = [&](std::size_t i) { return p.at(h->at(i % h->size())); };
     if (h->size() < 3) {
         const bool line = std::ranges::all_of(p, [&](Point x) { return turn(point(0), point(1), x) == 0 && std::min(point(0), point(1)) <= x && x <= std::max(point(0), point(1)); });
         return holds(h->size() == std::min<std::size_t>(different.size(), 2) && line, "line");
@@ -225,7 +225,7 @@ auto voronoi(const Numbers& raw, i64 wide) -> fuzz::Verdict {
 
 auto simple(const Points& p) -> bool {
     const std::size_t n = p.size();
-    const auto at = [&](std::size_t i) { return p[i % n]; };
+    const auto at = [&](std::size_t i) { return p.at(i % n); };
     for (std::size_t i = 0; i < n; ++i) {
         if (turn(at(i), at(i + 1), at(i + 2)) == 0) {
             return false;
@@ -245,7 +245,7 @@ auto check_polygon(const Points& p) -> fuzz::Verdict {
     const bool good = simple(p);
     BigInt area = big(0);
     for (std::size_t i = 0; i < p.size(); ++i) {
-        const Point b = p[(i + 1) % p.size()];
+        const Point b = p.at((i + 1) % p.size());
         area = area + big(p[i].x) * big(b.y) - big(p[i].y) * big(b.x);
     }
     if (is_simple_polygon(p) != good || big(*twice_area(p)) != area) {
@@ -274,7 +274,7 @@ auto check_polygon(const Points& p) -> fuzz::Verdict {
             const Point c{x, y};
             bool side = false;
             for (std::size_t i = 0; i < p.size(); ++i) {
-                side = side || *segments_meet(p[i], p[(i + 1) % p.size()], c, c);
+                side = side || *segments_meet(p[i], p.at((i + 1) % p.size()), c, c);
             }
             const bool in = std::ranges::any_of(*triangles, [&](const Triangle& t) { return turn(p[t[0]], p[t[1]], c) >= 0 && turn(p[t[1]], p[t[2]], c) >= 0 && turn(p[t[2]], p[t[0]], c) >= 0; });
             count.boundary += side ? 1 : 0;
@@ -311,7 +311,7 @@ auto winding(const Numbers& raw, i64 x, i64 y) -> fuzz::Verdict {
     bool inside = false;
     for (std::size_t i = 0; i < p.size(); ++i) {
         Point a = p[i];
-        Point b = p[(i + 1) % p.size()];
+        Point b = p.at((i + 1) % p.size());
         side = side || *segments_meet(a, b, c, c);
         if (a.y > b.y) {
             std::swap(a, b);
@@ -340,7 +340,7 @@ auto many(const Numbers& raw, i64 factor, i64 rows) -> fuzz::Verdict {
     const auto h = convex_hull(p);
     const auto triangles = delaunay_triangulation(p);
     const auto border = static_cast<std::size_t>(std::ranges::count_if(p, [&](Point x) {
-        return std::ranges::any_of(std::views::iota(std::size_t{0}, h->size()), [&](std::size_t i) { return *segments_meet(p[h->at(i)], p[h->at((i + 1) % h->size())], x, x); });
+        return std::ranges::any_of(std::views::iota(std::size_t{0}, h->size()), [&](std::size_t i) { return *segments_meet(p[h->at(i)], p.at(h->at((i + 1) % h->size())), x, x); });
     }));
     return holds(closest_pair(p)->squared_distance == least && farthest_pair(p)->squared_distance == most && (h->size() < 3 || triangles->size() == 2 * p.size() - 2 - border), "many points");
 }

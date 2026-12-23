@@ -266,7 +266,8 @@ auto paint_by_fan(Palette& p, std::size_t e, Vertex u, Vertex v, std::span<const
     }
     Numbers next;
     for (std::size_t i = 0; i < last; ++i) {
-        next.push_back(p.colours()[fan.at(i + 1)]);
+        const std::size_t after = fan.at(i + 1);
+        next.push_back(p.colours()[after]);
     }
     next.push_back(there);
     for (std::size_t i = 0; i <= last; ++i) {

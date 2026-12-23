@@ -85,7 +85,7 @@ auto convex_hull(std::span<const Point> points) -> Result<std::vector<std::size_
     const auto side = [&](auto&& way) {
         const std::size_t start = hull.size();
         for (const std::size_t i : way) {
-            while (hull.size() >= start + 2 && turn(points[hull.at(hull.size() - 2)], points[hull.back()], points[i]) <= 0) {
+            while (hull.size() >= start + 2 && turn(points[*std::prev(hull.end(), 2)], points[hull.back()], points[i]) <= 0) {
                 hull.pop_back();
             }
             hull.push_back(i);
@@ -138,7 +138,7 @@ auto farthest_pair(std::span<const Point> points) -> Result<PointPair> {
             return pair_of(points, 0, 1);  // all are equal
         }
         PointPair best = pair_of(points, hull[0], hull[1]);
-        const auto corner = [&](std::size_t i) { return points[hull.at(i % n)]; };
+        const auto corner = [&](std::size_t i) { const std::size_t name = hull.at(i % n); return points[name]; };
         // For each side the corner that is farthest from its line goes round with it.
         std::size_t far = 1;
         for (std::size_t i = 0; n > 2 && i < n; ++i) {
