@@ -29,7 +29,7 @@ constexpr std::string_view kInstructions =
     "NimbleCAS cannot give a correct value, so do not guess one.";
 
 constexpr std::string_view kTools = R"json([
-{"name":"search_functions","description":"Search every exported function of NimbleCAS. Returns the functions whose name, module, signature or description contains all the words, best first. 'callable' says whether evaluate can call it.","inputSchema":{"type":"object","properties":{"query":{"type":"string","description":"One or more words, such as: matrix determinant"},"limit":{"type":"integer","minimum":1,"maximum":100,"description":"Default 15"}},"required":["query"]}},
+{"name":"search_functions","description":"Search every exported function of NimbleCAS. Ask in words, such as 'convex hull' or 'solve a stiff differential equation': synonyms, abbreviations and typing errors are understood. Returns the nearest functions, best first; those that answer only a part of the question come last. 'callable' says whether evaluate can call it.","inputSchema":{"type":"object","properties":{"query":{"type":"string","description":"One or more words, such as: matrix determinant"},"limit":{"type":"integer","minimum":1,"maximum":100,"description":"Default 15"}},"required":["query"]}},
 {"name":"describe_function","description":"The full signature, description, argument kinds and reference page of a function, and of all functions with that name. For a module name, everything the module exports.","inputSchema":{"type":"object","properties":{"name":{"type":"string","description":"function, module.function, Class::member or module"}},"required":["name"]}},
 {"name":"evaluate","description":"Evaluate an expression or call functions. Examples: 'bigcombinatorics.binomial(100, 50)', 'diff.differentiate(x^3, x)', 'stats.mean([1, 2, 4])', '(x + 1)^2 + x'. Lists are [a, b], a matrix is a list of rows, a polynomial is the list of its coefficients with the constant term first, text is in double quotes. A plot or diagram, such as 'draw.plot(sin(x), x, 0, 10)', comes back as a PNG image.","inputSchema":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}},
 {"name":"run_document","description":"Execute a Markdown document whose code cells are fenced as ```nimblecas and return it as HTML with the results. A cell can call every function evaluate can, bind the results to names, and draw plots and diagrams (module draw), which are embedded as SVG.","inputSchema":{"type":"object","properties":{"markdown":{"type":"string"}},"required":["markdown"]}}
@@ -246,7 +246,7 @@ auto McpServer::search(std::string_view query, std::size_t limit) const -> Outco
         texts.push_back(entry_text(entry, callable));
         objects.push_back(entry_json(entry, callable));
     }
-    return {.text = texts.empty() ? "Nothing contains all of these words. Try fewer or other words."
+    return {.text = texts.empty() ? "No word of this question is known here. Try other words."
                                   : joined(texts, "\n"),
             .structured = std::format(R"({{"functions":[{}]}})", joined(objects, ",")),
             .failed = false};
