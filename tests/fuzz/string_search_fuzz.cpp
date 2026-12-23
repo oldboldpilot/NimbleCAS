@@ -277,6 +277,24 @@ auto mismatches(const std::string& text, const std::string& pattern, i64 most) -
     return holds(mismatch_search(text, pattern, static_cast<std::size_t>(most)) == want, "not the windows");
 }
 
+// Arrays that belong to no text, and patterns of any length.
+auto any_size(const std::string& text, const std::string& pattern, const std::vector<std::uint64_t>& raw, i64 length) -> fuzz::Verdict {
+    Positions wild;
+    for (const std::uint64_t x : raw) {
+        wild.push_back(static_cast<std::size_t>(x % 2 == 0 ? x : x % 7));
+    }
+    static_cast<void>(common_prefixes(text, wild));
+    static_cast<void>(suffix_array_search(text, wild, pattern));
+    wild.resize(text.size());
+    static_cast<void>(common_prefixes(text, wild));
+    const auto found = suffix_array_search(text, wild, pattern);
+    if (found.has_value() != std::ranges::all_of(wild, [&](std::size_t s) { return s < text.size(); })) {
+        return "suffix_array_search";
+    }
+    const std::string p = pattern + std::string(static_cast<std::size_t>(length % 130), 'a');
+    return holds(shift_and(text, p).has_value() == (p.size() <= 64) && (p.size() > 64 || shift_and(text, p) == knuth_morris_pratt(text, p)), "shift_and");
+}
+
 auto text_of(std::vector<char> letters, std::size_t most) -> fuzz::Domain<std::string> {
     const auto chars = fuzz::vectors_of(fuzz::one_of(std::move(letters)), 0, most);
     return {.draw = [=](fuzz::Source& s) {
@@ -295,6 +313,7 @@ auto main() -> int {
     const auto pattern = fuzz::mixed(text_of({'a', 'b'}, 6), text_of({'a', 'b', '\0', '\xff', '\x80'}, 6), 0.4);
     const auto brief = text_of({'a', 'b', '\xff'}, 12);
     const auto cut = fuzz::integers(0, 1000);
+    const auto most = fuzz::mixed(fuzz::integers(0, 6), fuzz::integers(0, std::numeric_limits<i64>::max()), 0.2);
     return fuzz::Suite("fuzz: nimblecas.string_search", 1500)
         .function("knuth_morris_pratt", finds([](const auto& t, const auto& p, i64) { return knuth_morris_pratt(t, p); }), text, pattern, cut)
         .function("z_search", finds([](const auto& t, const auto& p, i64) { return z_search(t, p); }), text, pattern, cut)
@@ -311,15 +330,16 @@ auto main() -> int {
         .function("longest_repeated", suffixes, text)
         .function("suffix_array_search", array_search, text, pattern, cut)
         .function("burrows_wheeler", transform, text)
-        .function("inverse_burrows_wheeler", any_transform, pattern, fuzz::integers(0, 6))
+        .function("inverse_burrows_wheeler", any_transform, pattern, most)
         .law("SuffixAutomaton", automaton, text, brief, cut)
         .function("palindromes", palindromic, text)
         .function("longest_palindrome", palindromic, text)
         .function("lyndon_factors", lyndon, text)
         .function("least_rotation", rotation, text)
         .function("common_subsequence", subsequence, text, text)
-        .function("approximate_search", approximate, brief, brief, fuzz::integers(0, 6))
+        .function("approximate_search", approximate, brief, brief, most)
         .law("long_patterns", long_patterns, brief, fuzz::integers(0, 64))
-        .function("mismatch_search", mismatches, text, pattern, fuzz::integers(0, 3))
+        .function("mismatch_search", mismatches, text, pattern, most)
+        .law("any_size", any_size, text, pattern, fuzz::vectors_of(fuzz::Arbitrary<std::uint64_t>::make(), 0, 5), most)
         .run();
 }

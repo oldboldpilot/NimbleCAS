@@ -34,6 +34,14 @@ using Indices = std::vector<std::size_t>;
 
 auto main() -> int {
     return TestSuite("nimblecas.bitset")
+        .test("a_wild_capacity_is_cut_to_the_limit",
+              [](nimblecas::testing::TestContext& t) {
+                  const nimblecas::Bitset bits{std::numeric_limits<std::size_t>::max()};
+                  t.expect(bits.capacity() == nimblecas::kMaxBitsetCapacity &&
+                               bits.word_count() == nimblecas::kMaxBitsetCapacity / 64 &&
+                               bits.none(),
+                           "built at the limit");
+              })
         .test("set_test_reset_single_bits",
               [](TestContext& t) {
                   Bitset b(10);

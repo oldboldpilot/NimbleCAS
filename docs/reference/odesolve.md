@@ -32,6 +32,7 @@ Hamiltonian systems, of two-point boundary value problems, and forward sensitivi
   such as `y'' + pi^2 y = 1`, `y(0) = y(1) = 0`, which has no solution.
 - `solve_sensitivities` differentiates `f` by differences whose step shrinks until halving it changes
   nothing. Their error is about 1e-10 of the derivative, plus the rounding error of `f` over the step.
+  At a parameter that is exactly 0, a feature much narrower than 6e-9 that is flat beyond is not seen.
 
 ## API
 

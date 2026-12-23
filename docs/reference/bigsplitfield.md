@@ -44,10 +44,11 @@ Depends on [`core`](core.md), [`bigratpoly`](bigratpoly.md),
   construction itself). So `adjoin_root` here additionally verifies the
   candidate primitive element's minimal polynomial is **Q-irreducible** via
   [`bigfactor::factor_over_Q`](bigfactor.md) — a single irreducible factor of
-  multiplicity 1 and degree exactly `n = [L:Q]*deg(g)`. A nontrivial
-  factorization means the candidate was **not** primitive (the bounded search
-  continues over the next candidate); exhausting the search (bound 64) is
-  `MathError::not_implemented`. This preserves the exact honesty invariant
+  multiplicity 1 and degree exactly `n = [L:Q]*deg(g)`. A candidate whose
+  minimal polynomial has degree below `n` is skipped and the bounded search
+  continues. A reducible minimal polynomial of degree `n` means `g` is not
+  irreducible over `L`, so the search stops at once with `MathError::not_implemented`.
+  Exhausting the search (bound 64) is also `MathError::not_implemented`. This preserves the exact honesty invariant
   (Rule 32) that the `int64` tier gets for free from `NumberField::create`.
 - **The driver (`splitting_field`) uses incremental root-division.** Rather
   than re-factor each *full* input polynomial over every enlarged field, it
@@ -72,6 +73,15 @@ Depends on [`core`](core.md), [`bigratpoly`](bigratpoly.md),
   entry in `splitting_field`'s input; or any post-construction
   embedding-verification / completeness-guard failure (unreachable for
   correct exact arithmetic — an honesty tripwire, not an expected path).
+
+## The work budget
+
+`kMaxNormDegree = 12` and `kMaxFieldWork = 4000` bound the work of
+`factor_over_field` (for a polynomial of degree at least 2), `adjoin_root`, and
+every step of `splitting_field`. With `n = [L:Q] * deg(f)` and `b` the total size in
+bits of the nonzero coefficients of `f` and of the modulus of `L`, an `n` above
+`kMaxNormDegree` or an `n * n * b` above `kMaxFieldWork` is
+`MathError::not_implemented`, before any work is done.
 
 ## API summary
 
@@ -138,10 +148,10 @@ struct BigSplittingField {
 | Condition | Error |
 | :--- | :--- |
 | `factor_over_field`: `f` does not live in `l`, or `f` is the zero polynomial | `MathError::domain_error` |
-| `factor_over_field`: Trager's shift search exhausted (no squarefree norm), or `factor_over_Q(N)` exceeds its own budget | `MathError::not_implemented` |
+| `factor_over_field`: the work budget is exceeded (`[L:Q] * deg(f) > kMaxNormDegree`, or `n * n * b > kMaxFieldWork`), Trager's shift search exhausted (no squarefree norm), or `factor_over_Q(N)` exceeds its own budget | `MathError::not_implemented` |
 | `factor_over_field`: the reconstructed product `lc(f) * prod(factors)` fails to equal `f` | `MathError::domain_error` (unreachable for correct arithmetic) |
 | `adjoin_root`: `g` does not live in `l`, or `deg(g) < 2` | `MathError::domain_error` |
-| `adjoin_root`: primitive-element search exhausted (bound 64), or `factor_over_Q` exceeds its own budget | `MathError::not_implemented` |
+| `adjoin_root`: the work budget is exceeded, primitive-element search exhausted (bound 64), a reducible minimal polynomial of degree `n` (so `g` is not irreducible over `L`), or `factor_over_Q` exceeds its own budget | `MathError::not_implemented` |
 | `adjoin_root`: post-construction verification (`g(root) == 0`, `L.modulus()(old_generator) == 0`) fails | `MathError::domain_error` (unreachable for correct arithmetic) |
 | `splitting_field`: a non-positive-degree input polynomial | `MathError::domain_error` |
 | `splitting_field`: the field degree would exceed `max_degree` at any point (initial field or a subsequent adjunction) | `MathError::not_implemented` |

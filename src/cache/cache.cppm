@@ -10,7 +10,6 @@
 // concurrent lookups on distinct keys from contending.
 
 module;
-#include <cassert>
 
 export module nimblecas.cache;
 
@@ -20,8 +19,12 @@ import nimblecas.symbolic;
 
 export namespace nimblecas {
 
+// The most shards an ExprMemo uses.
+inline constexpr std::size_t kMaxExprMemoShards = 4096;
+
 class ExprMemo {
 public:
+    // A shard count of 0 is raised to 1, and one above kMaxExprMemoShards cut to it.
     explicit ExprMemo(std::size_t shard_count = 64);
 
     // Returns the memoised result for `key`, computing it via `compute` on first
@@ -34,8 +37,8 @@ public:
         -> Result<Expr>;
 
     // Variant for total (non-failing) transforms such as raw differentiation.
-    // A memo instance should be used with a single transform, so its cached values
-    // are uniformly value-carrying and this unwrap never hits an error branch.
+    // A memo instance should be used with a single transform. Where the key holds an error
+    // from another one, `compute` is called again and its value returned uncached.
     [[nodiscard]] auto get_or_compute_value(const Expr& key,
                                             const std::function<Expr()>& compute) -> Expr;
 
@@ -63,7 +66,8 @@ private:
 namespace nimblecas {
 
 ExprMemo::ExprMemo(std::size_t shard_count) {
-    assert(shard_count > 0 && "ExprMemo needs at least one shard");
+    // No shards would divide by zero; a wild count would fail to allocate.
+    shard_count = std::clamp(shard_count, std::size_t{1}, kMaxExprMemoShards);
     shards_.reserve(shard_count);
     for (std::size_t i = 0; i < shard_count; ++i) {
         shards_.push_back(std::make_unique<Shard>());
@@ -108,8 +112,8 @@ auto ExprMemo::get_or_compute(const Expr& key, const std::function<Result<Expr>(
 auto ExprMemo::get_or_compute_value(const Expr& key, const std::function<Expr()>& compute)
     -> Expr {
     auto result = get_or_compute(key, [&] -> Result<Expr> { return compute(); });
-    assert(result.has_value() && "value-only memo unexpectedly holds an error");
-    return std::move(result).value();
+    // A memo shared with a failing transform may hold an error for this key.
+    return result ? *std::move(result) : compute();
 }
 
 auto ExprMemo::size() const -> std::size_t {

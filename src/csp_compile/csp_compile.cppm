@@ -780,15 +780,19 @@ namespace {
         out += emit_host_domains(w, p);
         out += '\n';
         out += std::format(
-            "// Host launcher. Returns true and fills `out` with the lexicographically-first\n"
-            "// solution; false is a PROOF of unsatisfiability, the scan being exhaustive.\n"
-            "inline bool {}(nc_span<long long> out) {{\n"
+            "// Host launcher. `found` fills `out` with the lexicographically-first solution.\n"
+            "// `exhausted` is a PROOF of unsatisfiability: the whole space was scanned. `failed`\n"
+            "// is a CUDA error and says nothing about the problem.\n"
+            "[[nodiscard]] inline auto {}(nc_span<long long> out) -> nc_outcome {{\n"
             "    const unsigned long long space = {}ULL;\n"
             "    unsigned long long host_best[1] = {{~0ULL}};\n"
             "    const nc_device_buffer<unsigned long long> best(1);\n"
-            "    if (!best || !best.upload(host_best)) {{ return false; }}\n"
+            "    if (out.size() < {}ULL || !best || !best.upload(host_best)) {{\n"
+            "        return nc_outcome::failed;\n"
+            "    }}\n"
             "    {}_kernel<<<256, 256>>>(space, best.view());\n"
-            "    if (!best.download(host_best) || host_best[0] == ~0ULL) {{ return false; }}\n"
+            "    if (!nc_kernels_ran() || !best.download(host_best)) {{ return nc_outcome::failed; }}\n"
+            "    if (host_best[0] == ~0ULL) {{ return nc_outcome::exhausted; }}\n"
             "    long long a[{}];\n"
             "    unsigned long long rest = host_best[0];\n"
             "    for (long long i = {}; i >= 0; --i) {{\n"
@@ -797,9 +801,9 @@ namespace {
             "        rest /= sz;\n"
             "    }}\n"
             "    for (unsigned long long v = 0; v < {}ULL; ++v) {{ out[v] = a[v]; }}\n"
-            "    return true;\n"
+            "    return nc_outcome::found;\n"
             "}}\n",
-            entry_point_name(opts), search_space(w).value_or(0), p, n,
+            entry_point_name(opts), search_space(w).value_or(0), n, p, n,
             static_cast<std::int64_t>(n) - 1, p, p, p, n);
     } else {
         out += std::format(
@@ -857,31 +861,36 @@ namespace {
         // nowhere to be enforced -- the kernel alone leaves every successful walker equally
         // eligible.
         out += std::format(
-            "// Host launcher. Returns true and fills `out` on success. FALSE MEANS UNKNOWN:\n"
-            "// local search cannot prove that no solution exists.\n"
+            "// Host launcher. `found` fills `out`. `exhausted` means that every walker used up\n"
+            "// its steps, which is UNKNOWN: local search cannot prove that no solution exists.\n"
+            "// `failed` is a CUDA error.\n"
             "// The answer is the LOWEST-INDEXED walker that succeeded, chosen here on the\n"
             "// host, so it does not depend on which thread finished first.\n"
-            "inline bool {}(nc_span<long long> out) {{\n"
+            "[[nodiscard]] inline auto {}(nc_span<long long> out) -> nc_outcome {{\n"
             "    const unsigned long long walkers = {}ULL;\n"
             "    const unsigned long long nvars = {}ULL;\n"
             "    std::vector<int> ok(walkers, 0);\n"
             "    std::vector<long long> res(walkers * nvars, 0);\n"
             "    const nc_device_buffer<int> d_ok(ok.size());\n"
             "    const nc_device_buffer<long long> d_res(res.size());\n"
-            "    if (!d_ok || !d_res || !d_ok.upload(ok)) {{ return false; }}\n"
+            "    if (out.size() < nvars || !d_ok || !d_res || !d_ok.upload(ok)) {{\n"
+            "        return nc_outcome::failed;\n"
+            "    }}\n"
             "    const unsigned long long block = 128ULL;\n"
             "    const unsigned long long grid = (walkers + block - 1ULL) / block;\n"
             "    {}_kernel<<<(unsigned)grid, (unsigned)block>>>(d_ok.view(), d_res.view());\n"
-            "    if (!d_ok.download(ok) || !d_res.download(res)) {{ return false; }}\n"
+            "    if (!nc_kernels_ran() || !d_ok.download(ok) || !d_res.download(res)) {{\n"
+            "        return nc_outcome::failed;\n"
+            "    }}\n"
             "    for (unsigned long long wi = 0; wi < walkers; ++wi) {{\n"
             "        if (ok[wi] != 0) {{\n"
             "            for (unsigned long long v = 0; v < nvars; ++v) {{\n"
             "                out[v] = res[wi * nvars + v];\n"
             "            }}\n"
-            "            return true;\n"
+            "            return nc_outcome::found;\n"
             "        }}\n"
             "    }}\n"
-            "    return false;\n"
+            "    return nc_outcome::exhausted;\n"
             "}}\n",
             entry_point_name(opts), opts.walkers, n, entry_point_name(opts));
     }

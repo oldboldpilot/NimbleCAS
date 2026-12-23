@@ -1,0 +1,66 @@
+#!/usr/bin/env python3
+"""Check that every library links the modules its sources import.
+
+@author Olumuyiwa Oluwasanmi
+
+    python scripts/module_links.py    # the gate, run by ctest
+
+A source may import a module only when its library links the library of that module, directly or
+through PUBLIC links. A missing link can go unnoticed on one platform, because the compiler finds
+the module file by chance, and fails on another. The reading of CMakeLists.txt is textual.
+"""
+
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def reachable(library, public, seen):
+    for other in public.get(library, ()):
+        if other not in seen:
+            seen.add(other)
+            reachable(other, public, seen)
+    return seen
+
+
+def main():
+    text = re.sub(r"(?m)#.*$", "", (ROOT / "CMakeLists.txt").read_text("latin-1"))
+    sources, public, links = {}, {}, {}
+    for name, body in re.findall(r"(?:target_sources|add_library)\((nimblecas_\w+)([^)]*)\)", text):
+        sources.setdefault(name, []).extend(re.findall(r"[\w/.]+\.cppm?\b", body))
+    for name, body in re.findall(r"target_link_libraries\((nimblecas_\w+)([^)]*)\)", text):
+        mode = "PUBLIC"
+        for word in body.split():
+            if word in ("PUBLIC", "PRIVATE", "INTERFACE"):
+                mode = word
+            elif word.startswith("nimblecas_"):
+                links.setdefault(name, set()).add(word)
+                if mode != "PRIVATE":
+                    public.setdefault(name, set()).add(word)
+    owner, contents = {}, {}
+    for name, files in sources.items():
+        for file in files:
+            path = ROOT / file
+            if path.is_file():
+                contents[file] = path.read_text("utf-8")
+                for module in re.findall(r"^export module ([\w.]+);", contents[file], re.M):
+                    owner[module] = name
+    missing = {}
+    for name, files in sources.items():
+        seen = {name} | links.get(name, set())
+        for other in links.get(name, ()):
+            reachable(other, public, seen)
+        for file in files:
+            for module in re.findall(r"^(?:export )?import ([\w.]+);", contents.get(file, ""), re.M):
+                if module in owner and owner[module] not in seen:
+                    missing.setdefault((name, owner[module]), file)
+    for (name, other), file in sorted(missing.items()):
+        print(f"{name} must link {other}: {file} imports it")
+    print(f"{len(owner)} modules, {len(missing)} missing links")
+    return 1 if missing else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

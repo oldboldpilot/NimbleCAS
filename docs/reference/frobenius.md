@@ -20,7 +20,8 @@ and `C(f)` is the companion matrix of `f`.
 import nimblecas.frobenius;
 ```
 
-Depends on [`core`](core.md), [`matrix`](matrix.md) and [`ratpoly`](ratpoly.md).
+Depends on [`core`](core.md), [`matrix`](matrix.md), [`ratpoly`](ratpoly.md) and
+[`bigfrobenius`](bigfrobenius.md).
 
 ## Honesty boundary — exact over `Q`, and why that matters
 
@@ -34,9 +35,10 @@ the companion matrix `[[0,-1],[1,0]]` with the single invariant factor
 reason this module exists.
 
 Every result is either **exact over `Q`** or an honest `MathError` (Rule 32).
-A non-square matrix is a `domain_error`; any `int64` numerator/denominator
-overflow surfaced by the underlying `Rational` / `RationalPoly` arithmetic is
-propagated as `overflow`.
+A non-square matrix is a `domain_error`. The computation runs over the unbounded
+rationals in [`nimblecas.bigfrobenius`](bigfrobenius.md), so intermediate values
+never overflow. `overflow` is reported only when a computed factor or entry does
+not fit an `int64` rational.
 
 **The transforming matrix `P` is NOT returned.** The RCF satisfies
 `RCF(A) = P^{-1} A P` for some change-of-basis `P`, but computing `P` exactly is
@@ -58,6 +60,13 @@ monic. Because SNF preserves the determinant up to a unit and each `d_i` is
 normalised monic, the product of the `d_i` equals the monic characteristic
 polynomial exactly. The non-constant `d_i` are the invariant factors; the unit
 entries `d_i = 1` are the trivial factors and are dropped.
+
+## The work budget
+
+`invariant_factors`, `minimal_polynomial` and `rational_canonical_form` inherit the
+budget of `bigfrobenius`: a matrix of order above `kMaxInvariantSize` (`12`), or
+whose nonzero entries take more than `kMaxInvariantBits` (`2000`) bits in total,
+is `MathError::not_implemented`.
 
 ## Companion-matrix convention
 
@@ -93,7 +102,8 @@ For example `C(x^2 + 1) = [[0,-1],[1,0]]` and `C(x^2 - 5x + 6) = [[0,-6],[1,5]]`
 | :--- | :--- |
 | Non-square input to `invariant_factors` / `minimal_polynomial` / `rational_canonical_form` | `MathError::domain_error` |
 | Zero or constant polynomial passed to `companion_matrix` | `MathError::domain_error` |
-| An `int64` numerator or denominator computation wraps in the underlying `Rational` / `RationalPoly` arithmetic | `MathError::overflow` |
+| Matrix order above `kMaxInvariantSize` (`12`), or entry bits above `kMaxInvariantBits` (`2000`) | `MathError::not_implemented` |
+| A computed factor or entry does not fit an `int64` rational | `MathError::overflow` |
 
 ## Examples
 

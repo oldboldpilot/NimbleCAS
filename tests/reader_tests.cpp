@@ -98,6 +98,19 @@ auto main() -> int {
                   // division of non-literals: x * 2^(-1)
                   parses_to(t, "x/2", Expr::product({x, Expr::power(i2, Expr::integer(-1))}));
               })
+        .test("very_long_texts_do_not_build_deep_trees",
+              [&](TestContext& t) {
+                  // 100000 terms overflowed the stack when the tree was as deep as the text.
+                  std::string sum = "x";
+                  std::string tower = "x";
+                  for (int i = 0; i < 100'000; ++i) {
+                      sum += "+x";
+                      tower += "^x";
+                  }
+                  const auto flat = nimblecas::parse(sum);
+                  t.expect(flat.has_value() && !flat->to_string().empty(), "a flat sum");
+                  t.expect(!nimblecas::parse(tower), "a tower of powers is nesting");
+              })
         .test("grouping",
               [&](TestContext& t) {
                   parses_to(t, "(1+2)*3",

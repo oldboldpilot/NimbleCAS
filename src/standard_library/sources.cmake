@@ -5,6 +5,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_analysis.cpp
   src/standard_library/bind_analytics.cpp
   src/standard_library/bind_angular_momentum.cpp
+  src/standard_library/bind_arithmetic_algorithms.cpp
   src/standard_library/bind_astro_time.cpp
   src/standard_library/bind_astrodynamics.cpp
   src/standard_library/bind_backtracking.cpp
@@ -20,8 +21,11 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_bitcsp.cpp
   src/standard_library/bind_blocks.cpp
   src/standard_library/bind_bondstrat.cpp
+  src/standard_library/bind_boolean_functions.cpp
   src/standard_library/bind_calcvar.cpp
   src/standard_library/bind_celestial.cpp
+  src/standard_library/bind_chaos.cpp
+  src/standard_library/bind_classic_algorithms.cpp
   src/standard_library/bind_collocation.cpp
   src/standard_library/bind_combinatorial_generation.cpp
   src/standard_library/bind_combinatorics.cpp
@@ -36,6 +40,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_diff.cpp
   src/standard_library/bind_diffgeom.cpp
   src/standard_library/bind_diophantine.cpp
+  src/standard_library/bind_discrete_maps.cpp
   src/standard_library/bind_distributions.cpp
   src/standard_library/bind_doubledouble.cpp
   src/standard_library/bind_draw.cpp
@@ -55,12 +60,14 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_finance.cpp
   src/standard_library/bind_fixedincome.cpp
   src/standard_library/bind_floquet.cpp
+  src/standard_library/bind_fractals.cpp
   src/standard_library/bind_frobenius.cpp
   src/standard_library/bind_futures.cpp
   src/standard_library/bind_fxstrat.cpp
   src/standard_library/bind_galois.cpp
   src/standard_library/bind_game_search.cpp
   src/standard_library/bind_graph.cpp
+  src/standard_library/bind_graph_algorithms.cpp
   src/standard_library/bind_homotopy.cpp
   src/standard_library/bind_hyptest.cpp
   src/standard_library/bind_implicit.cpp
@@ -90,7 +97,6 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_metaheuristics.cpp
   src/standard_library/bind_mmstrat.cpp
   src/standard_library/bind_montecarlo.cpp
-  src/standard_library/bind_mvpoly.cpp
   src/standard_library/bind_nonparametric.cpp
   src/standard_library/bind_normal_forms.cpp
   src/standard_library/bind_nuclear.cpp
@@ -113,11 +119,14 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_pricing.cpp
   src/standard_library/bind_probdist.cpp
   src/standard_library/bind_probmethod.cpp
+  src/standard_library/bind_processes.cpp
   src/standard_library/bind_qmc.cpp
   src/standard_library/bind_qrschur.cpp
   src/standard_library/bind_quadrature.cpp
   src/standard_library/bind_quantum.cpp
   src/standard_library/bind_quantum_states.cpp
+  src/standard_library/bind_random_tests.cpp
+  src/standard_library/bind_random_variables.cpp
   src/standard_library/bind_ratint.cpp
   src/standard_library/bind_reader.cpp
   src/standard_library/bind_recurrence.cpp
@@ -180,6 +189,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_analysis
   nimblecas_analytics
   nimblecas_angular_momentum
+  nimblecas_arithmetic_algorithms
   nimblecas_astro_time
   nimblecas_astrodynamics
   nimblecas_backtracking
@@ -197,8 +207,11 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_bitcsp
   nimblecas_blocks
   nimblecas_bondstrat
+  nimblecas_boolean_functions
   nimblecas_calcvar
   nimblecas_celestial
+  nimblecas_chaos
+  nimblecas_classic_algorithms
   nimblecas_collocation
   nimblecas_combinatorial_generation
   nimblecas_combinatorics
@@ -213,6 +226,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_diff
   nimblecas_diffgeom
   nimblecas_diophantine
+  nimblecas_discrete_maps
   nimblecas_distributions
   nimblecas_doubledouble
   nimblecas_draw
@@ -232,12 +246,14 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_finance
   nimblecas_fixedincome
   nimblecas_floquet
+  nimblecas_fractals
   nimblecas_frobenius
   nimblecas_futures
   nimblecas_fxstrat
   nimblecas_galois
   nimblecas_game_search
   nimblecas_graph
+  nimblecas_graph_algorithms
   nimblecas_homotopy
   nimblecas_hyptest
   nimblecas_implicit
@@ -267,7 +283,6 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_metaheuristics
   nimblecas_mmstrat
   nimblecas_montecarlo
-  nimblecas_mvpoly
   nimblecas_nonparametric
   nimblecas_normal_forms
   nimblecas_nuclear
@@ -292,11 +307,14 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_pricing
   nimblecas_probdist
   nimblecas_probmethod
+  nimblecas_processes
   nimblecas_qmc
   nimblecas_qrschur
   nimblecas_quadrature
   nimblecas_quantum
   nimblecas_quantum_states
+  nimblecas_random_tests
+  nimblecas_random_variables
   nimblecas_ratint
   nimblecas_reader
   nimblecas_recurrence

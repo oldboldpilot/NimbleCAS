@@ -31,6 +31,13 @@ does not.) Any error raised by the underlying [`differentiate`](diff.md),
 [`simplify`](simplify.md), or rational construction (`Expr::rational`) propagates
 unchanged along the `Result` railway.
 
+Two further budgets are stated in the interface. An `order` above
+`kMaxTaylorOrder` (`10000`) is refused with `MathError::not_implemented`, and so is
+any step where the current derivative exceeds `kMaxDerivativeSize` (`1500`)
+expression nodes. Once a derivative simplifies to `0`, the remaining coefficients are
+`0` and the expansion stops, so a low-degree polynomial does not reach the `k!`
+ceiling even for a large `order`.
+
 ## API
 
 ```cpp
@@ -68,6 +75,7 @@ structurally identical to the expanded form).
 | :--- | :--- |
 | `order < 0` | `MathError::domain_error` |
 | `order` large enough that `k!` overflows `int64` | `MathError::overflow` |
+| `order` above `kMaxTaylorOrder` (`10000`), or a derivative above `kMaxDerivativeSize` (`1500`) nodes | `MathError::not_implemented` |
 | An error from `differentiate` / `simplify` / `Expr::rational` | propagated unchanged |
 
 `taylor_polynomial` calls `taylor_coefficients` first, so it propagates every one

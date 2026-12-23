@@ -29,6 +29,16 @@ namespace {
 
 auto main() -> int {
     return TestSuite("nimblecas.lp")
+        .test("an_intermediate_overflow_is_not_the_answer",
+              [](nimblecas::testing::TestContext& t) {
+                  // The ratios a/(a-1) and (a-1)/(a-2) are compared by numbers past 64 bits.
+                  constexpr std::int64_t a = 4'000'000'000;
+                  const auto r = [](std::int64_t v) { return nimblecas::Rational::from_int(v); };
+                  const auto got = nimblecas::maximize({{r(a - 1)}, {r(a - 2)}},
+                                                       {r(a), r(a - 1)}, {r(1)});
+                  t.expect(got && got->value == nimblecas::Rational::make(a, a - 1).value(),
+                           "x = a/(a-1)");
+              })
         .test("box_optimum",
               [](TestContext& t) {
                   // max x + y  s.t.  x <= 4, y <= 3  =>  optimum 7 at (4, 3).

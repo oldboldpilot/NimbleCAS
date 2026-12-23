@@ -25,9 +25,11 @@ honest **solvability boundary** is twofold: the series must carry enough terms
 (`s.order() >= m + n + 1`), and the Toeplitz system must be nonsingular. A
 degenerate (singular) system means the requested approximant does not exist and
 surfaces as `MathError::domain_error`, propagated from `Matrix::solve` (Rule 32
-railway). Because the whole pipeline runs through `Rational`'s checked
-arithmetic, an `int64` numerator or denominator that would wrap surfaces as
-`MathError::overflow` rather than silently overflowing.
+railway). The system is assembled and solved over the unbounded `BigRational`, so
+intermediate values cannot overflow. Only the returned `P` and `Q` are narrowed to
+`int64` rationals, and a coefficient that does not fit is `MathError::overflow`.
+The degrees are capped: `n` above `kMaxPadeDenominator` (`48`) or `m` above
+`kMaxPadeNumerator` (`4096`) is `MathError::not_implemented`.
 
 ```cpp
 import nimblecas.pade;
@@ -74,7 +76,8 @@ infallible apart from the order check.
 | :--- | :--- |
 | Series too short: `s.order() < m + n + 1` (the coefficients `c_0..c_{m+n}` are not all present) | `MathError::domain_error` |
 | The `n × n` Toeplitz system for `q_1..q_n` is singular (the `[m/n]` approximant is degenerate / does not exist) | `MathError::domain_error` (propagated from `Matrix::solve`) |
-| An `int64` numerator or denominator computation wraps during the exact rational arithmetic (assembly, solve, or the `P` accumulation) | `MathError::overflow` |
+| `n > kMaxPadeDenominator` (`48`) or `m > kMaxPadeNumerator` (`4096`) | `MathError::not_implemented` |
+| A coefficient of the returned `P` or `Q` does not fit an `int64` rational | `MathError::overflow` |
 
 The order bound is written as `m > max_index || n > max_index - m` with
 `max_index = s.order() - 1`, so the sum `m + n + 1` cannot itself wrap a

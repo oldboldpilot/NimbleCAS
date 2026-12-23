@@ -589,20 +589,27 @@ constexpr std::string_view device_buffer_text =
         e);
 
     out += std::format(
-        "// Host wrapper: launches over the whole assignment space and returns the smallest\n"
-        "// satisfying assignment, or nc_{}_none. Returns the sentinel on any CUDA error rather\n"
-        "// than a value that would read as an answer.\n"
-        "inline unsigned long long {}_solve_cuda(int grid = 1024, int block = 256) {{\n"
-        "    unsigned long long best[1] = {{nc_{}_none}};\n"
+        "// Host wrapper: launches over the whole assignment space. `found` stores the smallest\n"
+        "// satisfying assignment in `answer`. `exhausted` is a PROOF of unsatisfiability: every\n"
+        "// assignment was tried. `failed` is a CUDA error and says nothing about the formula.\n"
+        "[[nodiscard]] inline auto {0}_solve_cuda(unsigned long long& answer, int grid = 1024,\n"
+        "                                         int block = 256) -> nc_outcome {{\n"
+        "    unsigned long long best[1] = {{nc_{0}_none}};\n"
         "    const nc_device_buffer<unsigned long long> out(1);\n"
         "    if (!out || !out.upload(best)) {{\n"
-        "        return nc_{}_none;\n"
+        "        return nc_outcome::failed;\n"
         "    }}\n"
-        "    {}_kernel<<<grid, block>>>(0ULL, nc_{}_blocks, out.view());\n"
-        "    const bool ok = cudaDeviceSynchronize() == cudaSuccess && out.download(best);\n"
-        "    return ok ? best[0] : nc_{}_none;\n"
+        "    {0}_kernel<<<grid, block>>>(0ULL, nc_{0}_blocks, out.view());\n"
+        "    if (!nc_kernels_ran() || !out.download(best)) {{\n"
+        "        return nc_outcome::failed;\n"
+        "    }}\n"
+        "    if (best[0] == nc_{0}_none) {{\n"
+        "        return nc_outcome::exhausted;\n"
+        "    }}\n"
+        "    answer = best[0];\n"
+        "    return nc_outcome::found;\n"
         "}}\n",
-        e, e, e, e, e, e, e);
+        e);
     return out;
 }
 
@@ -1536,9 +1543,9 @@ template <typename T>
         e, cnf.num_vars, cnf.clauses.size());
 
     out += std::format(
-        "// Host wrapper. Returns the winning walker index, or 0xFFFFFFFF when no walk succeeded\n"
-        "// or CUDA failed -- never a model that was not actually found. `host_model` holds nvars\n"
-        "// bytes, or none when only the index is wanted.\n"
+        "// Host wrapper. `found` stores the winning walker's index in `winner`. `exhausted` means\n"
+        "// that no walk succeeded, which is UNKNOWN and never unsatisfiable. `failed` is a CUDA\n"
+        "// error. `host_model` holds nvars bytes, or none when only the index is wanted.\n"
         "//\n"
         "// A NOTE ON THE MODEL WRITE-BACK. The winner is decided by atomicMin, but a lower walker\n"
         "// can finish after a higher one has already written its model, so the model in\n"
@@ -1546,27 +1553,37 @@ template <typename T>
         "// formula, and the caller is expected to verify whichever it gets; if the exact\n"
         "// lowest-walker model is required, re-run that single walker on the host, whose seed is\n"
         "// a pure function of (base_seed, walker).\n"
-        "inline unsigned {0}_solve_cuda(unsigned walkers, unsigned long long max_flips,\n"
-        "                               unsigned noise_percent, unsigned long long base_seed,\n"
-        "                               nc_span<unsigned char> host_model, int block = 128) {{\n"
+        "[[nodiscard]] inline auto {0}_solve_cuda(unsigned walkers, unsigned long long max_flips,\n"
+        "                                         unsigned noise_percent,\n"
+        "                                         unsigned long long base_seed,\n"
+        "                                         nc_span<unsigned char> host_model,\n"
+        "                                         unsigned& winner, int block = 128)\n"
+        "    -> nc_outcome {{\n"
         "    constexpr unsigned none = 0xFFFFFFFFu;\n"
         "    const nc_device_buffer<unsigned> scratch(walkers * {0}_scratch_words());\n"
         "    const nc_device_buffer<unsigned> walker(1);\n"
-        "    const nc_device_buffer<unsigned char> model(nc_{0}_nvars);\n"
-        "    unsigned winner[1] = {{none}};\n"
-        "    if (!scratch || !walker || !model || !walker.upload(winner)) {{\n"
-        "        return none;\n"
+        "    // The managed tables cannot be read here: without a device they have no address.\n"
+        "    const nc_device_buffer<unsigned char> model({1}ULL);\n"
+        "    unsigned lowest[1] = {{none}};\n"
+        "    if (!scratch || !walker || !model || !walker.upload(lowest)) {{\n"
+        "        return nc_outcome::failed;\n"
         "    }}\n"
         "    const int grid = static_cast<int>((walkers + block - 1) / block);\n"
         "    {0}_kernel<<<grid, block>>>(walkers, max_flips, noise_percent, base_seed,\n"
         "                                scratch.view(), walker.view(), model.view());\n"
-        "    if (cudaDeviceSynchronize() != cudaSuccess || !walker.download(winner)) {{\n"
-        "        return none;\n"
+        "    if (!nc_kernels_ran() || !walker.download(lowest)) {{\n"
+        "        return nc_outcome::failed;\n"
         "    }}\n"
-        "    const bool wanted = winner[0] != none && !host_model.empty();\n"
-        "    return !wanted || model.download(host_model) ? winner[0] : none;\n"
+        "    if (lowest[0] == none) {{\n"
+        "        return nc_outcome::exhausted;\n"
+        "    }}\n"
+        "    if (!host_model.empty() && !model.download(host_model)) {{\n"
+        "        return nc_outcome::failed;\n"
+        "    }}\n"
+        "    winner = lowest[0];\n"
+        "    return nc_outcome::found;\n"
         "}}\n",
-        e);
+        e, cnf.num_vars);
     return out;
 }
 

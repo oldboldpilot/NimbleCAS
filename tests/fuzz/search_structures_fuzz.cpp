@@ -305,7 +305,7 @@ auto costs(double load) -> fuzz::Verdict {
 
 auto disjoint(i64 n, const Program& program) -> fuzz::Verdict {
     const auto size = static_cast<std::size_t>(n);
-    DisjointSets sets(size);
+    auto sets = DisjointSets::make(size).value();
     std::vector<std::size_t> colour(size);
     std::iota(colour.begin(), colour.end(), std::size_t{0});
     for (const i64 step : program) {
@@ -515,6 +515,87 @@ auto fibonacci_degrees(const std::vector<i64>& order) -> fuzz::Verdict {
     return fuzz::pass();
 }
 
+// ---- Arguments of any size -----------------------------------------------------------------------
+
+auto any_size(std::uint64_t a, std::uint64_t b, i64 change) -> fuzz::Verdict {
+    const auto n = static_cast<std::size_t>(a);
+    const auto k = static_cast<std::size_t>(b);
+    const auto quick = [](std::size_t elements) { return elements > 1000 ? elements | kMostElements << 1 : elements; };
+    auto sets = DisjointSets::make(quick(n));
+    auto sums = FenwickTree::make(quick(n));
+    if (sets.has_value() != (n <= 1000) || sums.has_value() != (n <= 1000)) {
+        return "elements";
+    }
+    if (sets && (sets->representative(k).has_value() != (k < n) || sets->unite(0, k).has_value() != (k < n) || sets->together(k, 0).has_value() != (k < n) || sets->set_size(k).has_value() != (k < n))) {
+        return "DisjointSets";
+    }
+    if (sums && (sums->add(k, change).has_value() != (k < n) || sums->prefix_sum(k).has_value() != (k <= n) || sums->range_sum(k, n).has_value() != (k <= n) ||
+                 sums->count_reaching(change) > n + 1)) {
+        return "FenwickTree";
+    }
+    const BloomPlan plan{.bits = n > 100000 ? n | std::size_t{1} << 40 : n, .hashes = k > 100 ? k | std::size_t{1} << 20 : k};
+    if (BloomFilter<i64>::make(plan).has_value() != (n > 0 && n <= 100000 && k > 0 && k <= 100)) {
+        return "BloomFilter";
+    }
+    static_cast<void>(bloom_plan(n, 0.01));
+    static_cast<void>(bloom_error_rate({.bits = n, .hashes = k}, n));
+    if (n > 1000 || k > 1000) {
+        static_cast<void>(bloom_error_rate_exact({.bits = n | 1 << 14, .hashes = k | 1 << 14}, 1000));
+    }
+    if (auto tree = BTree<i64>::make(n)) {
+        for (i64 x = 0; x < 50; ++x) {
+            tree->insert(x * 7 % 50);
+        }
+        for (i64 x = 0; x < 50; x += 2) {
+            tree->erase(x);
+        }
+        if (!tree->valid() || tree->size() != 25) {
+            return "BTree";
+        }
+    }
+    AvlTree<i64> tree;
+    tree.insert(change);
+    SegmentTree<i64> products(Keys{1, 2, 3});
+    PairingHeap<i64> pairing;
+    FibonacciHeap<i64> fibonacci;
+    pairing.push(change);
+    fibonacci.push(change);
+    const QueueHandle nobody{.node = n, .stamp = b | 2};
+    return holds(tree.select(n).has_value() == (n == 0) && products.set(n, 1).has_value() == (n < 3) && products.product(n, k).has_value() == (n <= k && k <= 3) &&
+                     !pairing.decrease(nobody, change) && !fibonacci.decrease(nobody, change), "positions");
+}
+// Neighbours that a double cannot tell apart, and differences that do not fit in 64 bits.
+auto close_neighbours(i64 start, const Program& steps, std::uint64_t pick) -> fuzz::Verdict {
+    Keys v{std::numeric_limits<i64>::min()};
+    i64 at = start;
+    for (const i64 step : steps) {
+        v.push_back(at);
+        at = static_cast<i64>(static_cast<std::uint64_t>(at) + static_cast<std::uint64_t>(step));
+    }
+    std::ranges::sort(v);
+    const i64 value = v.at(pick % v.size());
+    const auto found = interpolation_search(std::span(v).subspan(pick % 2), value);
+    return holds(found.position ? v.at(*found.position + pick % 2) == value : pick % v.size() == 0, "not found");
+}
+// Keys as long as the text, so that one node follows the other.
+auto long_keys(i64 length, const std::string& tail) -> fuzz::Verdict {
+    const std::string key = std::string(static_cast<std::size_t>(length), 'q') + tail;
+    TernarySearchTree tree;
+    const std::set<std::string> want{key, tail, key + "r", key.substr(key.size() / 2)};
+    for (const std::string& k : want) {
+        tree.insert(k);
+    }
+    if (!tree.valid() || !std::ranges::equal(tree.elements(), want, [](const auto& x, const auto& y) { return x == y; }) || !std::ranges::contains(tree.matching(std::string(key.size(), '?')), key)) {
+        return "keys";
+    }
+    for (const std::string& k : want) {
+        if (!tree.erase(k) || tree.erase(k) || !tree.valid()) {
+            return "erase";
+        }
+    }
+    return holds(tree.size() == 0 && tree.elements().empty(), "not empty");
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -529,6 +610,7 @@ auto main() -> int {
                                    [](const std::vector<char>& c) { return std::string(c.begin(), c.end()); });
     const auto texts = fuzz::vectors_of(text, 0, 24);
     const auto lg = [](std::size_t width) { return width; };
+    const auto size = fuzz::mixed(fuzz::Arbitrary<std::uint64_t>::make(), fuzz::mapped(fuzz::integers(0, 60), [](i64 v) { return static_cast<std::uint64_t>(v); }), 0.6);
     return fuzz::Suite("fuzz: nimblecas.search_structures", 250)
         .function("bisection_search", searches([](const Keys& v, i64 x) { return bisection_search(v, x); }, lg), keys, wanted)
         .function("uniform_search", searches([](const Keys& v, i64 x) { return uniform_search(v, x); }, [](std::size_t w) { return w + 1; }), keys, wanted)
@@ -572,5 +654,8 @@ auto main() -> int {
         .law("fibonacci_degrees", fibonacci_degrees, fuzz::vectors_of(fuzz::integers(1, 64), 0, 90))
         .law("PairingHeap_decrease", decreases<PairingHeap>, steps)
         .law("FibonacciHeap_decrease", decreases<FibonacciHeap>, steps)
+        .law("any_size", any_size, size, size, wanted)
+        .law("close_neighbours", close_neighbours, wanted, fuzz::vectors_of(fuzz::integers(0, 3), 1, 40), size)
+        .law("long_keys", long_keys, fuzz::integers(0, 20000), text)
         .run();
 }

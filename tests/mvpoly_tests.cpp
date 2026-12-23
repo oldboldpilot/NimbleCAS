@@ -18,6 +18,21 @@ using nimblecas::testing::TestSuite;
 
 auto main() -> int {
     return TestSuite("nimblecas.mvpoly")
+        .test("checked_forms_refuse_a_huge_power",
+              [](TestContext& c) {
+                  const auto x = MvPoly::variable("x");
+                  const auto y = MvPoly::variable("y");
+                  const auto huge = std::numeric_limits<std::size_t>::max();
+                  const auto refused = nimblecas::checked_pow(x + y, huge);
+                  c.expect(!refused, "too many terms");
+                  c.expect(!nimblecas::checked_pow(
+                               MvPoly::constant(nimblecas::BigRational::from_int(3)), huge),
+                           "too many bits");
+                  const auto one_term = nimblecas::checked_pow(x, huge);
+                  c.expect(one_term && *one_term == MvPoly::variable("x", huge), "a monomial");
+                  const auto square = nimblecas::checked_multiply(x + y, x + y);
+                  c.expect(square && *square == (x + y).pow(2), "(x+y)^2");
+              })
         .test("monomials_given_in_any_form_are_made_canonical",
               [](TestContext& t) {
                   // y^0 x y x is x^2 y; found by fuzzing from_terms.

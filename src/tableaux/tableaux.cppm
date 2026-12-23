@@ -118,7 +118,8 @@ struct SkewTableau {
 // that cell is a corner of the inner shape and the tableau is semistandard.
 [[nodiscard]] auto slide(SkewTableau tableau, std::size_t row) -> Result<SkewTableau>;
 // Slides until no inner cell is left. The result does not depend on the order of the slides, and is
-// the insertion tableau of the rows read from the bottom to the top.
+// the insertion tableau of the rows read from the bottom to the top. overflow for more than
+// kMaxCells inner cells.
 [[nodiscard]] auto rectify(SkewTableau tableau) -> Result<Tableau>;
 // Schuetzenberger's involution for entries 1 .. largest: the insertion tableau of the reading word
 // reversed, with x replaced by largest + 1 - x. domain_error for a tableau that is not

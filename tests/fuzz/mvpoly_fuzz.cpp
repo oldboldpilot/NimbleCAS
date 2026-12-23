@@ -193,7 +193,8 @@ auto huge(std::size_t e, std::size_t f) -> fuzz::Verdict {
     const MvPoly x = MvPoly::variable("x", e);
     const MvPoly y = MvPoly::variable("x", f);
     const MvPoly product = x * y;
-    const std::size_t want = add_saturating(e, f);
+    constexpr std::size_t top = std::numeric_limits<std::size_t>::max();
+    const std::size_t want = f > top - e ? top : e + f;  // saturating
     if (product.total_degree() != want || product.degree_in("x") != want) {
         return "the degree wrapped round";
     }
@@ -231,6 +232,22 @@ auto valued(const Codes& codes, std::int64_t x) -> Result<std::string> {
         .transform([](const BigRational& v) { return v.to_string(); });
 }
 
+// The checked forms agree with the operators, and a power with repeated multiplication.
+auto checked(const Codes& a, const Codes& b, std::int64_t n) -> fuzz::Verdict {
+    const MvPoly p = polynomial(a);
+    const MvPoly q = polynomial(b);
+    const auto product = checked_multiply(p, q);
+    if (!product || !(*product == p * q)) {
+        return "checked_multiply";
+    }
+    MvPoly want = MvPoly::one();
+    for (std::int64_t i = 0; i < n; ++i) {
+        want = want * p;
+    }
+    const auto power = checked_pow(p, static_cast<std::size_t>(n));
+    return !power || *power == want ? fuzz::pass() : fuzz::Verdict{"checked_pow"};
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -242,9 +259,9 @@ auto main() -> int {
                                           return static_cast<std::size_t>(v);
                                       }),
                                       fuzz::Arbitrary<std::size_t>::make(), 0.3);
+    const auto polys = fuzz::mapped(small, polynomial);
     const auto name = fuzz::one_of(std::vector<std::string>{"x", "y", "z", "w", ""});
     return fuzz::Suite("fuzz: nimblecas.mvpoly", 150)
-        .function("add_saturating", add_saturating, exponent, exponent)
         .function("exact_divide",
                   [](const Codes& a, const Codes& b) {
                       return exact_divide(polynomial(a), polynomial(b))
@@ -265,6 +282,23 @@ auto main() -> int {
         .function("evaluate", valued, codes, point)
         .function("inspect", inspect, codes, name)
         .function("made", made, point, name, exponent)
+        .function("checked_multiply",
+                  [](const MvPoly& a, const MvPoly& b) {
+                      return checked_multiply(a, b).transform(
+                          [](const MvPoly& p) { return p.terms().size(); });
+                  },
+                  polys, polys)
+        .function("checked_pow",
+                  [](const MvPoly& a, std::size_t n) {
+                      return checked_pow(a, n).transform(
+                          [](const MvPoly& p) { return p.terms().size(); });
+                  },
+                  polys, fuzz::mixed(fuzz::mapped(fuzz::integers(0, 6),
+                                                 [](std::int64_t v) {
+                                                     return static_cast<std::size_t>(v);
+                                                 }),
+                                    fuzz::Arbitrary<std::size_t>::make(), 0.3))
+        .law("checked", checked, small, small, fuzz::integers(0, 4))
         .law("ring", ring, codes, codes, point, point, point,
              fuzz::mapped(fuzz::integers(0, 4),
                           [](std::int64_t v) { return static_cast<std::size_t>(v); }))

@@ -91,6 +91,24 @@ auto main() -> int {
                   t.expect(close(d.log_determinant, std::log(64.0)), "corners");
                   t.expect(d.runs == std::vector<std::size_t>{0, 2, 6, 8}, "which runs");
               })
+        .test("noncentral_t_accuracy",
+              [](TestContext& t) {
+                  // mpmath quadrature, 30 digits.
+                  for (const auto& [x, df, nc, expected] :
+                       {std::array{2.0, 1.2, 0.3, 0.81389463229859329},
+                           std::array{-2.0, 1.5, 1.0, 0.021143862859543301},
+                           std::array{1.0, 2.5, 0.0, 0.79796948636086327},
+                           std::array{-40.0, 200.0, 0.0, 1.1243698267601665e-97},
+                           std::array{-1000.0, 1.5, 2.0, 1.8435434664107622e-7},
+                           std::array{2.0, 100000000.0, 1.0, 0.84134474243898211}}) {
+                      const auto p = noncentral_t_cdf(x, df, nc);
+                      t.expect(p && std::abs(*p / expected - 1.0) < 1e-11,
+                               std::format("nct({}, {}, {})", x, df, nc));
+                  }
+                  // Without an effect the power is the level.
+                  const auto a = power_anova(0.0, 3, 20, 1e-12);
+                  t.expect(a && std::abs(*a / 1e-12 - 1.0) < 1e-9, "power of ANOVA at a tiny level");
+              })
         .test("noncentral_distributions",
               [](TestContext& t) {
                   const auto nct = [&](double x, double df, double nc, double expected) {

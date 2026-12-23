@@ -43,6 +43,65 @@ auto exact_divide(const MvPoly& a, const MvPoly& b) -> Result<MvPoly> {
     return MvPoly::from_terms(std::move(quot_terms));
 }
 
+namespace {
+
+// At least the bits of the largest numerator plus denominator, from the decimal length.
+[[nodiscard]] auto coefficient_bits(const MvPoly& p) -> std::size_t {
+    std::size_t most = 0;
+    for (const MvTerm& t : p.terms()) {
+        const std::size_t digits = t.coeff.numerator().to_string().size() +
+                                   t.coeff.denominator().to_string().size();
+        most = std::max(most, digits * 10 / 3);
+    }
+    return most;
+}
+
+// One product, taking its pairs of terms out of `left`.
+[[nodiscard]] auto product_within(const MvPoly& a, const MvPoly& b, std::size_t& left)
+    -> Result<MvPoly> {
+    const std::size_t terms = a.terms().size();
+    if (terms != 0 && b.terms().size() > left / terms) {
+        return make_error<MvPoly>(MathError::not_implemented);
+    }
+    if (coefficient_bits(a) > kMaxMvCoefficientBits ||
+        coefficient_bits(b) > kMaxMvCoefficientBits) {
+        return make_error<MvPoly>(MathError::not_implemented);
+    }
+    left -= terms * b.terms().size();
+    return a * b;
+}
+
+}  // namespace
+
+auto checked_multiply(const MvPoly& a, const MvPoly& b) -> Result<MvPoly> {
+    std::size_t left = kMaxMvProductWork;
+    return product_within(a, b, left);
+}
+
+auto checked_pow(const MvPoly& base, std::size_t n) -> Result<MvPoly> {
+    std::size_t left = kMaxMvProductWork;
+    MvPoly result = MvPoly::one();
+    MvPoly square = base;
+    while (n > 0) {
+        if ((n & 1U) != 0U) {
+            auto next = product_within(result, square, left);
+            if (!next) {
+                return next;
+            }
+            result = *std::move(next);
+        }
+        n >>= 1U;
+        if (n > 0) {
+            auto next = product_within(square, square, left);
+            if (!next) {
+                return next;
+            }
+            square = *std::move(next);
+        }
+    }
+    return result;
+}
+
 auto divides(const MvPoly& a, const MvPoly& b) -> bool {
     return exact_divide(a, b).has_value();
 }

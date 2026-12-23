@@ -61,7 +61,8 @@ Planets, heliocentric, against JPL DE200, as stated in ERFA `plan94.c`: RMS posi
 | Neptune | 158000 | 11 |
 
 Dates from the years 1000 to 3000 are accepted; the figures above are for the intervals named.
-`sun_position` is minus the barycentre, so up to 4700 km (6.5 arcsec) more in error.
+`sun_position` is minus the Earth-Moon barycentre. The Earth lies up to 4700 km (6.5 arcsec) from
+that point, so the Sun is in error by that much more.
 
 `moon_position` (1950 to 2100), against ELP/MPP02 as stated in ERFA `moon98.c`: RMS 2.9 arcsec and
 6.1 km, at worst 18.3 arcsec and 31.7 km.

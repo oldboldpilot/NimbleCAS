@@ -449,17 +449,10 @@ auto student_t_two_sided(double t, double df) -> Result<double> {
     if (std::isinf(t)) {
         return 0.0;
     }
-    // Near t = 0 the argument of the second form rounds to 1. The first form is a complement, and
-    // is used only where the result is not small.
-    const double square = t * t;
-    if (square < std::min(df, 1.0)) {
-        const auto inner = betainc(0.5, 0.5 * df, square / (df + square));
-        if (!inner) {
-            return inner;
-        }
-        return 1.0 - *inner;
-    }
-    return betainc(0.5 * df, 0.5, df / (df + square));
+    const double root = std::abs(t) / std::sqrt(df);
+    return betainc_ratio_tails(0.5 * df, 0.5, root * root,
+                               2.0 * std::log(std::abs(t)) - std::log(df))
+        .transform([](const TailPair& p) { return p.lower; });
 }
 
 auto chi_square_sf(double x, double df) -> Result<double> {
@@ -483,11 +476,12 @@ auto f_sf(double x, double df1, double df2) -> Result<double> {
     if (x <= 0.0) {
         return 1.0;
     }
-    const double scaled = df1 * x;
-    if (std::isinf(scaled)) {
+    if (std::isinf(x)) {
         return 0.0;
     }
-    return betainc(0.5 * df2, 0.5 * df1, df2 / (df2 + scaled));
+    return betainc_ratio_tails(0.5 * df2, 0.5 * df1, x * (df1 / df2),
+                               std::log(x) + std::log(df1) - std::log(df2))
+        .transform([](const TailPair& p) { return p.lower; });
 }
 
 }  // namespace nimblecas

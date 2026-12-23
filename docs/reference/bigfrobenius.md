@@ -63,11 +63,19 @@ and [`bigmatrix`](bigmatrix.md).
 [[nodiscard]] auto minimal_polynomial(const BigMatrix& a) -> Result<BigRationalPoly>;
 ```
 
+## The work budget
+
+The entry coefficients of the elimination grow quickly with the order. A matrix of
+order above `kMaxInvariantSize` (`12`), or whose nonzero entries take more than
+`kMaxInvariantBits` (`2000`) bits in total, is `MathError::not_implemented`, both
+for `invariant_factors` and for `minimal_polynomial`.
+
 ## Error model
 
 | Condition | Error |
 | :--- | :--- |
 | `invariant_factors` / `minimal_polynomial` of a non-square matrix | `MathError::domain_error` |
+| Order above `kMaxInvariantSize` (`12`), or entry bits above `kMaxInvariantBits` (`2000`) | `MathError::not_implemented` |
 
 There is **no `overflow` row**: `BigRational` / `BigRationalPoly` arithmetic
 cannot wrap, so the `overflow` the `int64` [`frobenius`](frobenius.md) can

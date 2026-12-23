@@ -474,10 +474,21 @@ auto dbscan(const RealMatrix& data, double eps, std::size_t min_points)
     if (!usable(data) || n > 20000 || !(eps > 0.0 && std::isfinite(eps)) || min_points == 0) {
         return make_error<Out>(MathError::domain_error);
     }
+    // In units of a power of 2 near eps no square under- or overflows where it matters.
+    const int unit = -std::ilogb(eps);
+    const double reach = std::ldexp(eps, unit);
+    const auto near = [&](std::size_t i, std::size_t j) {
+        double total = 0.0;
+        for (const auto& [a, b] : std::views::zip(data.row(i), data.row(j))) {
+            const double d = std::ldexp(a - b, unit);
+            total += d * d;
+        }
+        return total <= reach * reach;
+    };
     const auto neighbours = [&](std::size_t i) {
         std::vector<std::size_t> out;
         for (std::size_t j = 0; j < n; ++j) {
-            if (squared_distance(data.row(i), data.row(j)) <= eps * eps) {
+            if (near(i, j)) {
                 out.push_back(j);
             }
         }
@@ -485,6 +496,7 @@ auto dbscan(const RealMatrix& data, double eps, std::size_t min_points)
     };
     constexpr int unvisited = -2;
     Out labels(n, unvisited);
+    std::vector<bool> queued(n, false);
     int cluster = 0;
     for (std::size_t i = 0; i < n; ++i) {
         if (labels[i] != unvisited) {
@@ -496,6 +508,9 @@ auto dbscan(const RealMatrix& data, double eps, std::size_t min_points)
             continue;
         }
         labels[i] = cluster;
+        for (const std::size_t j : queue) {
+            queued.at(j) = true;
+        }
         for (std::size_t head = 0; head < queue.size(); ++head) {
             const std::size_t j = queue[head];
             if (labels[j] == -1) {
@@ -507,7 +522,12 @@ auto dbscan(const RealMatrix& data, double eps, std::size_t min_points)
             labels[j] = cluster;
             const auto more = neighbours(j);
             if (more.size() >= min_points) {
-                queue.insert(queue.end(), more.begin(), more.end());
+                for (const std::size_t next : more) {
+                    if (!queued.at(next)) {
+                        queued.at(next) = true;
+                        queue.push_back(next);
+                    }
+                }
             }
         }
         ++cluster;

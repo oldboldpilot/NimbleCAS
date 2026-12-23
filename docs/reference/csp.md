@@ -103,6 +103,11 @@ constraint on the same ordered pair. Excluding every arc coming from `to`
 (rather than just the same-constraint reverse) would let `ac3` return
 non-arc-consistent domains when two binary constraints share a variable pair.
 
+A binary constraint whose two endpoints are the same variable (`x == y`) has no
+separate reverse arc, so nothing is excluded for it: when its variable loses a
+value, both of its arcs are re-queued. `ac3` accepts such a constraint, and its
+domain is pruned to arc consistency under that constraint.
+
 `ac3` is a propagation step. It **cannot** by itself decide satisfiability: an
 arc-consistent CSP can still have no solution.
 

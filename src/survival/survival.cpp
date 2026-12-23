@@ -111,12 +111,12 @@ struct Partial {
     const std::size_t p = x.cols();
     Partial out{0.0, Values(p, 0.0), RealMatrix(p, p), {}, {}};
     Values eta(x.rows());
-    double top = 0.0;
     for (std::size_t i = 0; i < x.rows(); ++i) {
         const auto row = x.row(i);
         eta[i] = std::inner_product(row.begin(), row.end(), beta.begin(), 0.0);
-        top = std::max(top, eta[i]);
     }
+    // The sums over the risk set hold exp(eta - top), with top the largest eta in it.
+    double top = -std::numeric_limits<double>::infinity();
     double s0 = 0.0;
     Values s1(p, 0.0);
     RealMatrix s2(p, p);
@@ -132,12 +132,24 @@ struct Partial {
         d2 = RealMatrix(p, p);
         std::size_t died = 0;
         std::size_t first = end;
-        while (first > 0) {
+        double raised = top;
+        for (; first > 0; --first) {
             const std::size_t i = order.subspan(first - 1, 1).front();
             if (times[i] != time) {
                 break;
             }
-            --first;
+            raised = std::max(raised, eta[i]);
+        }
+        const double shrink = std::exp(top - raised);
+        top = raised;
+        s0 *= shrink;
+        for (std::size_t a = 0; a < p; ++a) {
+            s1[a] *= shrink;
+            for (double& v : s2.row(a)) {
+                v *= shrink;
+            }
+        }
+        for (const std::size_t i : order.subspan(first, end - first)) {
             const double weight = std::exp(eta[i] - top);
             const bool event = events[i] == 1;
             s0 += weight;

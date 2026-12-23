@@ -515,19 +515,11 @@ auto permutation_test(std::span<const double> x, std::span<const double> y,
     if (!std::isfinite(observed)) {
         return make_error<Out>(MathError::undefined_value);
     }
-    const double slack = 1e-12 * std::max(1.0, std::abs(observed));
-    std::size_t count = 0;
-    std::size_t total = 0;
+    Values seen;
     bool defined = true;
     const auto visit = [&](std::span<const double> first, std::span<const double> second) {
-        const double v = statistic(first, second);
-        defined = defined && std::isfinite(v);
-        const bool extreme = alternative == Alternative::two_sided
-                                 ? std::abs(v) >= std::abs(observed) - slack
-                             : alternative == Alternative::greater ? v >= observed - slack
-                                                                   : v <= observed + slack;
-        count += extreme ? 1 : 0;
-        ++total;
+        seen.push_back(statistic(first, second));
+        defined = defined && std::isfinite(seen.back());
     };
     double relabellings = 1.0;
     for (std::size_t i = 1; i <= k; ++i) {
@@ -567,6 +559,15 @@ auto permutation_test(std::span<const double> x, std::span<const double> y,
     if (!defined) {
         return make_error<Out>(MathError::undefined_value);
     }
+    // Equal statistics differ by rounding, which has the scale of the largest ones.
+    const double largest = std::ranges::max(seen, {}, [](double v) { return std::abs(v); });
+    const double slack = 1e-12 * std::max(std::abs(largest), std::abs(observed));
+    const auto count = std::ranges::count_if(seen, [&](double v) {
+        return alternative == Alternative::two_sided ? std::abs(v) >= std::abs(observed) - slack
+               : alternative == Alternative::greater ? v >= observed - slack
+                                                     : v <= observed + slack;
+    });
+    const std::size_t total = seen.size();
     const double p = exact ? static_cast<double>(count) / static_cast<double>(total)
                            : static_cast<double>(count + 1) / static_cast<double>(total + 1);
     return Out{observed, p, exact, total};
