@@ -149,9 +149,7 @@ leading-return-type 1 src/qrschur/qrschur.cppm
 leading-return-type 1 src/rng/rng.cppm
 leading-return-type 4 src/taskdag_sgee/taskdag_sgee.cppm
 leading-return-type 1 tests/plugin_sample_shared.cpp
-new-delete 1 src/bindings/bindings.cpp
 new-delete 1 src/memo_postgres/memo_postgres.cppm
-raw-pointer 1 src/bindings/bindings.cpp
 raw-pointer 1 src/gpu/gpu_metal.mm
 raw-pointer 13 src/gpu/gpu_metal_kernels.metal
 raw-pointer 6 src/memo_postgres/memo_postgres.cppm
