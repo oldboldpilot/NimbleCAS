@@ -3586,6 +3586,20 @@ target_link_libraries(mixtures_tests
 add_test(NAME mixtures_tests COMMAND mixtures_tests)
 nimblecas_add_fuzz(mixtures nimblecas_thermodynamics)
 
+# ---- nimblecas.thermal_cycles : engines and refrigerators (BL-025c) ----
+add_library(nimblecas_thermal_cycles ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_thermal_cycles PUBLIC
+  FILE_SET CXX_MODULES FILES src/thermal_cycles/thermal_cycles.cppm)
+target_sources(nimblecas_thermal_cycles PRIVATE src/thermal_cycles/thermal_cycles.cpp)
+target_link_libraries(nimblecas_thermal_cycles
+  PUBLIC nimblecas_thermodynamics nimblecas_core std_module
+  PRIVATE nimblecas_scalar_root)
+add_executable(thermal_cycles_tests tests/thermal_cycles_tests.cpp)
+target_link_libraries(thermal_cycles_tests
+  PRIVATE nimblecas_thermal_cycles nimblecas_thermodynamics nimblecas_testing nimblecas_core std_module)
+add_test(NAME thermal_cycles_tests COMMAND thermal_cycles_tests)
+nimblecas_add_fuzz(thermal_cycles nimblecas_thermodynamics)
+
 # ---- nimblecas.statistical_mechanics : ensembles, quantum gases, spin models ----
 add_library(nimblecas_statistical_mechanics ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_statistical_mechanics PUBLIC
