@@ -118,6 +118,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_padic.cpp
   src/standard_library/bind_pde.cpp
   src/standard_library/bind_pde_analysis.cpp
+  src/standard_library/bind_pde_separation.cpp
   src/standard_library/bind_pdeham.cpp
   src/standard_library/bind_pdenum.cpp
   src/standard_library/bind_pfd.cpp
@@ -315,6 +316,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_padic
   nimblecas_pde
   nimblecas_pde_analysis
+  nimblecas_pde_separation
   nimblecas_pdeham
   nimblecas_pdenum
   nimblecas_pfd

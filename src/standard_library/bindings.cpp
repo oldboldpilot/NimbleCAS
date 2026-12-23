@@ -125,6 +125,7 @@ auto bind_orthopoly(Library& library) -> void;
 auto bind_padic(Library& library) -> void;
 auto bind_pde(Library& library) -> void;
 auto bind_pde_analysis(Library& library) -> void;
+auto bind_pde_separation(Library& library) -> void;
 auto bind_pdeham(Library& library) -> void;
 auto bind_pdenum(Library& library) -> void;
 auto bind_pfd(Library& library) -> void;
@@ -316,6 +317,7 @@ auto bind_all(Library& library) -> void {
     bind_padic(library);
     bind_pde(library);
     bind_pde_analysis(library);
+    bind_pde_separation(library);
     bind_pdeham(library);
     bind_pdenum(library);
     bind_pfd(library);
