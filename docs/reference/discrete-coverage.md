@@ -65,7 +65,7 @@ Knuth's books see [taocp-coverage.md](taocp-coverage.md).
 | Complexity | `rsolve`: `master_theorem` | Classes of problems are not something to compute |
 | **18 Information structures** | `search_structures`: `AvlTree`; `sorting`: `quick_sort`; `spatial_index` | |
 | **19 Data mining** | `multivariate`: `k_means`, `dbscan`, `hierarchical_clustering` | Association rules |
-| **20 Bioinformatics** | `search`: `edit_distance`, `longest_common_subsequence`; `string_search`: `suffix_array`; `hmm` | Alignments with scores |
+| **20 Bioinformatics** | `search`: `edit_distance`, `longest_common_subsequence`; `string_search`: `suffix_array`; `sequence_alignment`: `align`, `align_many`; `hmm` | Trees of descent |
 
 ## DLMF 24, 26 and 27
 

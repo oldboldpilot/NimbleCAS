@@ -144,6 +144,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_search.cpp
   src/standard_library/bind_search_structures.cpp
   src/standard_library/bind_semigroup.cpp
+  src/standard_library/bind_sequence_alignment.cpp
   src/standard_library/bind_series.cpp
   src/standard_library/bind_simd.cpp
   src/standard_library/bind_simplify.cpp
@@ -334,6 +335,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_search
   nimblecas_search_structures
   nimblecas_semigroup
+  nimblecas_sequence_alignment
   nimblecas_series
   nimblecas_simd
   nimblecas_simplify

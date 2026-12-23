@@ -151,6 +151,7 @@ auto bind_sde(Library& library) -> void;
 auto bind_search(Library& library) -> void;
 auto bind_search_structures(Library& library) -> void;
 auto bind_semigroup(Library& library) -> void;
+auto bind_sequence_alignment(Library& library) -> void;
 auto bind_series(Library& library) -> void;
 auto bind_simd(Library& library) -> void;
 auto bind_simplify(Library& library) -> void;
@@ -333,6 +334,7 @@ auto bind_all(Library& library) -> void {
     bind_search(library);
     bind_search_structures(library);
     bind_semigroup(library);
+    bind_sequence_alignment(library);
     bind_series(library);
     bind_simd(library);
     bind_simplify(library);

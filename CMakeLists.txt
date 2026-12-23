@@ -3621,6 +3621,19 @@ target_link_libraries(cryptographic_protocols_tests
 add_test(NAME cryptographic_protocols_tests COMMAND cryptographic_protocols_tests)
 nimblecas_add_fuzz(cryptographic_protocols nimblecas_bigint)
 
+# ---- nimblecas.sequence_alignment : alignments with scores, of two texts and of many ----
+add_library(nimblecas_sequence_alignment ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_sequence_alignment PUBLIC
+  FILE_SET CXX_MODULES FILES src/sequence_alignment/sequence_alignment.cppm)
+target_sources(nimblecas_sequence_alignment PRIVATE src/sequence_alignment/sequence_alignment.cpp)
+target_link_libraries(nimblecas_sequence_alignment
+  PUBLIC nimblecas_core std_module)
+add_executable(sequence_alignment_tests tests/sequence_alignment_tests.cpp)
+target_link_libraries(sequence_alignment_tests
+  PRIVATE nimblecas_sequence_alignment nimblecas_core nimblecas_testing std_module)
+add_test(NAME sequence_alignment_tests COMMAND sequence_alignment_tests)
+nimblecas_add_fuzz(sequence_alignment)
+
 # ---- nimblecas.matrix_functions : exp(tA) and f(A), exact over Q and numeric over C (BL-035a) ----
 add_library(nimblecas_matrix_functions ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_matrix_functions PUBLIC
