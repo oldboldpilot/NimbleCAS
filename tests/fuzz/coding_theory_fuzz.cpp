@@ -355,7 +355,7 @@ auto convolution(const Numbers& generators, const Numbers& raw, const Numbers& h
     Word got = *sent;
     for (const i64 h : hits) {
         if (!got.empty()) {
-            got[size(h) % got.size()] ^= 1;
+            got.at(size(h) % got.size()) ^= 1;
         }
     }
     const auto back = code->decode(got);

@@ -100,7 +100,7 @@ auto TableField::exponential(std::int64_t e) const -> std::uint32_t {
     return powers_.at(static_cast<std::size_t>((e % period + period) % period));
 }
 auto TableField::logarithm(std::uint32_t a) const -> Result<std::uint32_t> {
-    return a % q_ == 0 ? make_error<std::uint32_t>(MathError::domain_error) : Result<std::uint32_t>{logarithms_[a % q_]};
+    return a % q_ == 0 ? make_error<std::uint32_t>(MathError::domain_error) : Result<std::uint32_t>{logarithms_.at(a % q_)};
 }
 
 auto TableField::embedding_of(const TableField& smaller) const -> Result<std::vector<std::uint32_t>> {
