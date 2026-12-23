@@ -40,7 +40,8 @@ struct ComplexParts {
 [[nodiscard]] auto complex_parts(const Expr& e) -> Result<ComplexParts>;
 
 // re + i im, for an expression whose symbols are all real: one form for every way to write a constant
-// like 1/(1 + i) or exp(i pi/4).
+// like 1/(1 + i) or exp(i pi/4). The form is exact, but its value in double precision can lose all digits
+// where the value of e does not: asin(w) for |w| above about 1e4 becomes the logarithm of a small difference.
 [[nodiscard]] auto cartesian_form(const Expr& e) -> Result<Expr>;
 
 // An equal form of an expression that is real for real values of its symbols: radicals of rational
