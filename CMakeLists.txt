@@ -3461,6 +3461,22 @@ add_test(NAME pde_analysis_tests COMMAND pde_analysis_tests)
 nimblecas_add_fuzz(pde_analysis nimblecas_fuzz_exact nimblecas_operator_theory nimblecas_tensor_algebra nimblecas_bigmatrix
                    nimblecas_bigrational nimblecas_ratpoly nimblecas_symbolic nimblecas_reader nimblecas_evalnum)
 
+# ---- nimblecas.pde_symmetry : Lie point symmetries, conservation laws, Noether (BL-025f) ----
+add_library(nimblecas_pde_symmetry ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_pde_symmetry PUBLIC
+  FILE_SET CXX_MODULES FILES src/pde_symmetry/pde_symmetry.cppm)
+target_sources(nimblecas_pde_symmetry PRIVATE src/pde_symmetry/pde_symmetry.cpp)
+target_link_libraries(nimblecas_pde_symmetry
+  PUBLIC nimblecas_pde_analysis nimblecas_tensor_algebra nimblecas_ratpoly nimblecas_symbolic nimblecas_core std_module
+  PRIVATE nimblecas_mvpoly nimblecas_bigrational nimblecas_bigint nimblecas_diff nimblecas_simplify)
+add_executable(pde_symmetry_tests tests/pde_symmetry_tests.cpp)
+target_link_libraries(pde_symmetry_tests
+  PRIVATE nimblecas_pde_symmetry nimblecas_pde_analysis nimblecas_tensor_algebra nimblecas_ratpoly nimblecas_symbolic
+          nimblecas_reader nimblecas_testing nimblecas_core std_module)
+add_test(NAME pde_symmetry_tests COMMAND pde_symmetry_tests)
+nimblecas_add_fuzz(pde_symmetry nimblecas_fuzz_exact nimblecas_pde_analysis nimblecas_tensor_algebra nimblecas_ratpoly
+                   nimblecas_symbolic nimblecas_reader)
+
 # ---- nimblecas.statistical_mechanics : ensembles, quantum gases, spin models ----
 add_library(nimblecas_statistical_mechanics ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_statistical_mechanics PUBLIC
