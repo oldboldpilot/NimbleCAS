@@ -43,6 +43,24 @@ For the radial equation the variable is ln r, in which 1/r and the centrifugal t
 | `BoundState` | `energy` and `error` (an estimate). Returned by the bound-state solver. |
 | `WaveFunction` | `x` and `psi`: the grid points and the wave function on them. Returned by `wave_function`. |
 
+## Example
+
+Copied from `tests/wave_mechanics_tests.cpp`, test `levels`, with the helpers `near` and `harmonic`:
+
+```cpp
+auto near(TestContext& t, double got, double want, double absolute, std::string_view what) -> void {
+    t.expect(std::abs(got - want) <= absolute, std::format("{}: {}, not {}", what, got, want));
+}
+auto harmonic(double x) -> double { return x * x / 2; }
+
+const auto well = bound_states(harmonic, -10, 10, 6).value();
+for (const auto& [n, s] : std::views::zip(std::views::iota(0), well)) {
+    near(t, s.energy, n + 0.5, 2e-9, "oscillator");
+}
+```
+
+The test checks the oscillator's first six levels against the exact values n + 1/2, each within 2e-9. The same test also checks a quartic well, a box, a finite well and a doublet.
+
 ## Errors
 
 | Error | When |

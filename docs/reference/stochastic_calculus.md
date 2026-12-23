@@ -75,3 +75,20 @@ other function gives the same answer for either form.
 
 From `tests/stochastic_calculus_tests.cpp`: for dX = m X dt + s X dW, `ito_formula` of ln(x) has the drift
 m - s^2/2 and the noise s. With alpha = 1/2 the drift is m.
+
+Copied from `tests/stochastic_calculus_tests.cpp`, test `ito`, with the helpers it uses:
+
+```cpp
+auto e(std::string_view text) -> Expr { return parse(text).value(); }
+auto half() -> Rational { return Rational::make(1, 2).value(); }
+auto geometric(Rational alpha = {}) -> Sde {
+    return {.variables = {"x"}, .drift = {e("m*x")}, .noise = {{e("s*x")}}, .alpha = alpha};
+}
+
+const auto log = ito_formula(geometric(), e("ln(x)")).value();
+// log.drift equals m - s^2/2 and log.noise.front() equals s
+const auto chain = ito_formula(geometric(half()), e("ln(x)")).value();
+// chain.drift equals m
+```
+
+The test checks each result at four sets of numeric values, so it does not compare expression text. The output: the Itô drift of ln X is m - s^2/2 and its noise is s; with alpha = 1/2 (the Stratonovich case) the drift is the ordinary chain rule's m.
