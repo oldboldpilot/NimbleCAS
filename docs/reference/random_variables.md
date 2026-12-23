@@ -73,6 +73,10 @@ gives the expected value of a polynomial whose coefficients may be symbols too.
 
 - The combination functions have an error of about 1e-10 relative to 1 for a probability, and to the
   largest value for a density. A far tail usually keeps relative accuracy, but that is not promised.
+- `conditional_probability` and `conditional_expectation` work with logarithms where the probabilities
+  underflow, so a condition such as `X >= 1000` on an exponential variable is no problem.
+- `JointDensity` keeps relative accuracy for a density or a mean under an improbable condition. Its
+  expected values have an error of about 1e-10 sqrt(E[g^2]).
 - `JointDensity` integrates over a rectangle. It checks that the total is 1, so a narrow peak that it
   cannot see is refused: give a breakpoint near it.
 - The product and the ratio of two discrete variables compare with z in doubles. That is exact for
