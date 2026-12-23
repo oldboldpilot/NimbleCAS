@@ -340,10 +340,9 @@ private:
 
 // --- Lyapunov stability, state-space side (EXACT over Q) --------------------
 
-// EXACT positive-definiteness test via Sylvester's criterion: a symmetric matrix P is
-// positive definite iff every leading principal minor is strictly positive (computed with
-// exact rational determinants). Requires a square matrix; the 0 x 0 matrix is vacuously
-// positive definite.
+// Whether a symmetric matrix P is positive definite, exact for entries of any size; the 0 x 0
+// matrix is. domain_error for a matrix that is not symmetric. This is is_positive_definite of
+// nimblecas.analysis.
 [[nodiscard]] auto is_spd(const Matrix& p) -> Result<bool>;
 
 // The unique solution P of the continuous Lyapunov equation Aᵀ P + P A = -I, obtained
@@ -351,13 +350,15 @@ private:
 // and solving it with exact rational elimination. Requires a square A; fails with
 // domain_error when the Kronecker-sum operator is singular (some eigenvalue pair
 // λ_i + λ_j = 0, e.g. a purely imaginary spectrum — which already means A is not
-// asymptotically stable).
+// asymptotically stable). This is lyapunov_solve(A, I) of nimblecas.analysis, with its limit:
+// not_implemented above kMaxLyapunovSize rows.
 [[nodiscard]] auto lyapunov_solve(const Matrix& a) -> Result<Matrix>;
 
 // Lyapunov's theorem: A is asymptotically stable iff Aᵀ P + P A = -I has a positive-
 // definite solution P. EXACT over Q; agrees with is_asymptotically_stable /
 // is_stable_continuous (the tests cross-check this). A singular Kronecker-sum operator
-// (no unique P) means A is not asymptotically stable, reported as false.
+// (no unique P) means A is not asymptotically stable, reported as false. This is
+// is_stable_lyapunov of nimblecas.analysis, except that a 0 x 0 matrix is stable.
 [[nodiscard]] auto is_lyapunov_stable(const Matrix& a) -> Result<bool>;
 
 // --- Nyquist stability criterion (P exact; N and the trace NUMERICAL) -------
@@ -1385,121 +1386,6 @@ auto is_robustly_stable(std::span<const Rational> lower, std::span<const Rationa
 }
 
 // --- Lyapunov stability ------------------------------------------------------
-
-auto is_spd(const Matrix& p) -> Result<bool> {
-    if (!p.is_square()) {
-        return make_error<bool>(MathError::domain_error);
-    }
-    const std::size_t n = p.rows();
-    // Sylvester's leading-principal-minor criterion certifies positive-definiteness only for a
-    // SYMMETRIC matrix (for a non-symmetric P the minors say nothing about x^T P x, whose sign
-    // is governed by the symmetric part). Enforce the documented precondition rather than
-    // returning a wrong verdict for non-symmetric input (internal Lyapunov callers pass P=P^T).
-    for (std::size_t i = 0; i < n; ++i) {
-        for (std::size_t j = i + 1; j < n; ++j) {
-            if (!(p.at(i, j) == p.at(j, i))) {
-                return make_error<bool>(MathError::domain_error);
-            }
-        }
-    }
-    std::vector<std::vector<Rational>> rows(n, std::vector<Rational>(n));
-    for (std::size_t i = 0; i < n; ++i) {
-        for (std::size_t j = 0; j < n; ++j) {
-            rows[i][j] = p.at(i, j);
-        }
-    }
-    for (std::size_t k = 1; k <= n; ++k) {  // Sylvester's criterion
-        auto delta = leading_minor(rows, k);
-        if (!delta) {
-            return make_error<bool>(delta.error());
-        }
-        if (rsign_of(*delta) <= 0) {
-            return false;
-        }
-    }
-    return true;  // 0 x 0 is vacuously positive definite
-}
-
-auto lyapunov_solve(const Matrix& a) -> Result<Matrix> {
-    if (!a.is_square()) {
-        return make_error<Matrix>(MathError::domain_error);
-    }
-    const std::size_t n = a.rows();
-    if (n == 0) {
-        return Matrix::zero(0, 0);
-    }
-    const std::size_t nn = n * n;
-
-    // Assemble the Kronecker-sum operator M = (I ⊗ Aᵀ + Aᵀ ⊗ I) row by row: the (r, c)
-    // equation of Aᵀ P + P A = -I reads
-    //   Σ_k A[k][r] P[k][c] + Σ_k P[r][k] A[k][c] = -δ_{rc},
-    // with the unknown P[u][v] carried at index u*n + v (row-major vec). Overflow-checked.
-    std::vector<std::vector<Rational>> m(nn, std::vector<Rational>(nn, Rational::from_int(0)));
-    std::vector<std::vector<Rational>> rhs(nn, std::vector<Rational>(1, Rational::from_int(0)));
-    for (std::size_t r = 0; r < n; ++r) {
-        for (std::size_t col = 0; col < n; ++col) {
-            const std::size_t eq = r * n + col;
-            for (std::size_t k = 0; k < n; ++k) {
-                // term Σ_k A[k][r] P[k][col] -> unknown (k, col)
-                auto acc1 = m[eq][k * n + col].add(a.at(k, r));
-                if (!acc1) {
-                    return make_error<Matrix>(acc1.error());
-                }
-                m[eq][k * n + col] = *acc1;
-                // term Σ_k P[r][k] A[k][col] -> unknown (r, k)
-                auto acc2 = m[eq][r * n + k].add(a.at(k, col));
-                if (!acc2) {
-                    return make_error<Matrix>(acc2.error());
-                }
-                m[eq][r * n + k] = *acc2;
-            }
-            if (r == col) {
-                rhs[eq][0] = Rational::from_int(-1);
-            }
-        }
-    }
-
-    auto m_mat = Matrix::from_rows(std::move(m));
-    if (!m_mat) {
-        return make_error<Matrix>(m_mat.error());
-    }
-    auto rhs_mat = Matrix::from_rows(std::move(rhs));
-    if (!rhs_mat) {
-        return make_error<Matrix>(rhs_mat.error());
-    }
-    auto x = m_mat->solve(*rhs_mat);  // domain_error if the Kronecker sum is singular
-    if (!x) {
-        return make_error<Matrix>(x.error());
-    }
-
-    // Reshape vec(P) back into the n x n matrix P[u][v] = x[u*n + v].
-    std::vector<std::vector<Rational>> p(n, std::vector<Rational>(n));
-    for (std::size_t u = 0; u < n; ++u) {
-        for (std::size_t v = 0; v < n; ++v) {
-            p[u][v] = x->at(u * n + v, 0);
-        }
-    }
-    return Matrix::from_rows(std::move(p));
-}
-
-auto is_lyapunov_stable(const Matrix& a) -> Result<bool> {
-    if (!a.is_square()) {
-        return make_error<bool>(MathError::domain_error);
-    }
-    if (a.rows() == 0) {
-        return true;  // vacuously stable
-    }
-    auto p = lyapunov_solve(a);
-    if (!p) {
-        // A singular Kronecker sum (no unique P) means some λ_i + λ_j = 0 — the system is
-        // not asymptotically stable. Any other error (e.g. overflow) is propagated.
-        if (p.error() == MathError::domain_error) {
-            return false;
-        }
-        return make_error<bool>(p.error());
-    }
-    return is_spd(*p);
-}
 
 // --- Nyquist stability criterion --------------------------------------------
 

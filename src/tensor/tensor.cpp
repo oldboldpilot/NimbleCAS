@@ -180,9 +180,11 @@ inline constexpr std::size_t max_cofactor_dim = 5;
     return Expr::sum({a, Expr::product({Expr::integer(-1), b})});
 }
 
-// The rational literals 1/2 and -1/2 are always well-formed (non-zero denominator).
-[[nodiscard]] auto one_half() -> Expr { return Expr::rational(1, 2).value(); }
-[[nodiscard]] auto neg_one_half() -> Expr { return Expr::rational(-1, 2).value(); }
+// n / d as one number. For d = 0, which no caller asks for, it stays the quotient n * d^-1.
+[[nodiscard]] auto fraction(std::int64_t n, std::int64_t d) -> Expr {
+    auto q = Expr::rational(n, d);
+    return q ? *std::move(q) : Expr::product({Expr::integer(n), Expr::power(Expr::integer(d), Expr::integer(-1))});
+}
 
 // A single partial derivative d(expr)/d(coords[k]); differentiate() already simplifies.
 [[nodiscard]] auto partial(const Expr& expr, std::string_view var) -> Result<Expr> {
@@ -292,8 +294,6 @@ struct CommonDenominator {
     }
     return Expr::product({c, numerator, Expr::power(det, Expr::integer(-power))});
 }
-
-[[nodiscard]] auto reciprocal(std::int64_t q) -> Expr { return Expr::rational(1, q).value(); }
 
 // Empty when the determinant is a single term, which cancels term by term as it stands.
 [[nodiscard]] auto common_denominator(const Metric& m)
@@ -540,7 +540,7 @@ auto christoffel(const Metric& m) -> Result<ExprRank3> {
         for (ExprMatrix& plane : out) {
             for (std::vector<Expr>& row : plane) {
                 for (Expr& entry : row) {
-                    entry = over(entry, (*shared)->det, 1, reciprocal(2));
+                    entry = over(entry, (*shared)->det, 1, fraction(1, 2));
                 }
             }
         }
@@ -583,7 +583,7 @@ auto christoffel(const Metric& m) -> Result<ExprRank3> {
                     contraction.push_back(Expr::product({(*ginv)[k][l], bracket}));
                 }
                 auto value = simp_to_fixed_point(
-                    Expr::product({one_half(), Expr::sum(std::move(contraction))}));
+                    Expr::product({fraction(1, 2), Expr::sum(std::move(contraction))}));
                 if (!value) {
                     return make_error<ExprRank3>(value.error());
                 }
@@ -643,7 +643,7 @@ auto riemann_tensor(const Metric& m) -> Result<ExprRank4> {
                 for (ExprMatrix& plane : block) {
                     for (std::vector<Expr>& row : plane) {
                         for (Expr& entry : row) {
-                            entry = over(entry, (*shared)->det, 2, reciprocal(4));
+                            entry = over(entry, (*shared)->det, 2, fraction(1, 4));
                         }
                     }
                 }
@@ -719,7 +719,7 @@ auto ricci_tensor(const Metric& m) -> Result<ExprMatrix> {
         if (out) {
             for (std::vector<Expr>& row : *out) {
                 for (Expr& entry : row) {
-                    entry = over(entry, (*shared)->det, 2, reciprocal(4));
+                    entry = over(entry, (*shared)->det, 2, fraction(1, 4));
                 }
             }
         }
@@ -761,7 +761,7 @@ auto scalar_curvature(const Metric& m) -> Result<Expr> {
     if (*shared) {
         return ricci_numerators(m, **shared)
             .and_then([&](const ExprMatrix& ricci) { return scalar_numerator(**shared, ricci); })
-            .transform([&](const Expr& s) { return over(s, (*shared)->det, 3, reciprocal(4)); });
+            .transform([&](const Expr& s) { return over(s, (*shared)->det, 3, fraction(1, 4)); });
     }
     if (!dimensions_ok(m)) {
         return make_error<Expr>(MathError::domain_error);
@@ -811,7 +811,7 @@ auto einstein_tensor(const Metric& m) -> Result<ExprMatrix> {
                 if (!value) {
                     return make_error<ExprMatrix>(value.error());
                 }
-                entry = over(*value, c.det, 3, reciprocal(8));
+                entry = over(*value, c.det, 3, fraction(1, 8));
             }
         }
         return ricci;
@@ -844,7 +844,7 @@ auto einstein_tensor(const Metric& m) -> Result<ExprMatrix> {
     for (std::size_t mu = 0; mu < n; ++mu) {
         for (std::size_t nu = 0; nu < n; ++nu) {
             const Expr correction =
-                Expr::product({neg_one_half(), *scalar, m.g[mu][nu]});
+                Expr::product({fraction(-1, 2), *scalar, m.g[mu][nu]});
             auto value = simp_to_fixed_point(Expr::sum({(*ricci)[mu][nu], correction}));
             if (!value) {
                 return make_error<ExprMatrix>(value.error());
@@ -915,8 +915,8 @@ auto covariant_divergence(const Metric& m, const ExprVector& field) -> Result<Ex
     if (is_exact_zero(*det)) {
         return make_error<Expr>(MathError::domain_error);  // sqrt(g) / (1/sqrt(g)) undefined
     }
-    const Expr sqrt_g = Expr::power(*det, one_half());
-    const Expr inv_sqrt_g = Expr::power(*det, neg_one_half());
+    const Expr sqrt_g = Expr::power(*det, fraction(1, 2));
+    const Expr inv_sqrt_g = Expr::power(*det, fraction(-1, 2));
 
     // div v = (1/sqrt(g)) sum_i d_i(sqrt(g) v^i).
     std::vector<Expr> derivative_terms;

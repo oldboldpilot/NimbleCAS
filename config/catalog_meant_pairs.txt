@@ -3,7 +3,8 @@
 #     module.name module.name reason
 #
 # A `*` stands for any text. The reason says why both are needed. A pair that is not meant is not
-# entered here: one of the two goes.
+# entered here: one of the two goes, or becomes a call of the other. A comment that says so, with the name of
+# the function and nimblecas.<module>, is enough: the pair needs no entry then.
 
 gpu.* * the CUDA version, for batches
 *_dist.* * the distributed version, over an executor
@@ -17,3 +18,6 @@ zeta_functions.complex_hurwitz_zeta special.hurwitz_zeta complex arguments
 zeta_functions.polylog_of_order special.*polylog complex order; the others take an integer order and are faster
 named_graphs.generalized_petersen_graph graph.petersen_graph the family; the other is its member with 5 and 2
 graph_polynomials.chromatic_polynomial graph.chromatic_polynomial exact, for graphs of small width; the other has 64 bits and at most 10 vertices
+zeta_functions.complex_lerch_phi special.lerch_phi complex arguments
+elliptic_integrals.complex_* special.elliptic_* complex arguments
+clifford_structure.QuaternionMatrix::* * entries that do not commute, so no other matrix type can hold them

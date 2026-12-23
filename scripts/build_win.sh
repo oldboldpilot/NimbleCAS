@@ -61,4 +61,5 @@ BUILD_DIR="${REPO_ROOT}/build-win"
 
 "${CMAKE}" --build "${BUILD_DIR}"
 
-"${CTEST}" --test-dir "${BUILD_DIR}" --output-on-failure
+# Windows opens a box for a program that cannot start or crashes; the tests run without it.
+pwsh -NoProfile -File "${REPO_ROOT}/scripts/quiet_run.ps1" "$(cygpath -w "${CTEST}")" --test-dir "${BUILD_DIR}" --output-on-failure

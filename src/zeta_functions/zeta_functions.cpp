@@ -22,6 +22,8 @@ using diophantine::DirichletCharacter;
 constexpr std::int64_t kRound = 500;  // a product or sum of 512 bits is right to 2^-kRound
 constexpr double kMostOrder = 1000.0;
 constexpr double kMostShift = 1000.0;
+constexpr double kMostHead = 3000.0;  // terms of the series of Lerch's function
+constexpr double kQuarter = std::numbers::pi / 4.0;
 constexpr double kMostTerms = 40'000.0;
 constexpr double kMostInverted = 300.0;
 constexpr int kLargeOrder = 18;  // Re s from which Li_s is summed directly on |z| <= 1
@@ -72,6 +74,7 @@ public:
         worst_ = std::max({worst_, term.error(), term.exponent() - kRound, value_.exponent() - kRound});
         ++count_;
     }
+    [[nodiscard]] auto sum() const -> const WideComplex& { return value_; }
     [[nodiscard]] auto ball() const -> WideBall {
         return failure_ ? WideBall{*failure_} : WideBall{value_, worst_ == WideBall::kExact ? worst_ : worst_ + static_cast<std::int64_t>(std::bit_width(count_))};
     }
@@ -351,6 +354,161 @@ auto dirichlet_l(std::complex<double> s, const DirichletCharacter& chi) -> Resul
         sum = sum + root * zeta.widened(std::max(zeta.error(), zeta.exponent() - kRound) + 14 + std::max<std::int64_t>(order.exponent(), 0));
     }
     return (inverse_power(real(f), order) * sum).rounded();
+}
+
+// --- Lerch's transcendent -------------------------------------------------------
+
+namespace {
+
+// sum over n < count of z^n (a + n)^(-s), and z^count.
+struct Head {
+    WideBall sum;
+    WideBall power;
+};
+auto head_of(const WideComplex& z, const WideComplex& s, const WideComplex& a, double count) -> Head {
+    Sum all;
+    WideComplex power = real(1.0);
+    for (double n = 0.0; n < count; n += 1.0) {
+        all.add(WideBall{power, power.exponent() - 490} * inverse_power(a + real(n), s));
+        power = power * z;
+    }
+    return {all.ball(), WideBall{power, power.exponent() - 490}};
+}
+
+// The series for |z| <= 1/2.
+auto lerch_series(const WideComplex& z, const WideComplex& s, const WideComplex& a) -> WideBall {
+    Sum all;
+    WideComplex power = real(1.0);
+    const double shift = std::abs(Complex{a.re.to_double(), a.im.to_double()});
+    const double order = std::max(-s.re.to_double(), 0.0);
+    for (double n = 0.0; n < kMostHead; n += 1.0) {
+        const WideBall term = WideBall{power, power.exponent() - 490} * inverse_power(a + real(n), s);
+        all.add(term);
+        // The ratio of the next terms is at most |z| (1 + 1 / (n - |a|))^order.
+        const double from = n - shift;
+        if (term.failure() || power.is_zero() || (from > 1.0 && std::pow(1.0 + 1.0 / from, order) < 1.5 && term.exponent() < all.sum().exponent() - 200)) {
+            const WideBall sum = all.ball();
+            return sum.failure() || power.is_zero() ? sum : sum.widened(std::max(sum.error(), term.exponent() + 3));
+        }
+        power = power * z;
+    }
+    return WideBall{MathError::not_implemented};
+}
+
+// The direction of a ray that has the poles x = log z + 2 pi i k on the same side as the positive axis has them, as far from
+// them as possible. For a pole on the axis, z > 1, the ray is above it: that is the limit from below in z.
+auto direction(Complex log) -> double {
+    double low = -std::numbers::pi / 2.0;
+    double high = std::numbers::pi / 2.0;
+    for (const double k : {-1.0, 0.0, 1.0}) {
+        const Complex pole = log + Complex{0.0, 2.0 * std::numbers::pi * k};
+        if (pole.real() > 0.0) {
+            const double angle = std::arg(pole);
+            if (angle > 0.0) {
+                high = std::min(high, angle);
+            } else {
+                low = std::max(low, angle);
+            }
+        }
+    }
+    return std::clamp((low + high) / 2.0, -kQuarter, kQuarter);
+}
+
+// 25.14.5 for Re a > 0, integrated by parts k times so that Re s + k >= 4:
+//     Phi = 1 / Gamma(s + k) int x^(s+k-1) e^(-ax) P(u) dx with u = 1 / (1 - z e^(-x)),
+// where P_0 = u and P_(j+1) = a P_j + u (u - 1) P_j'. The trapezoidal rule in log x converges exponentially, as the
+// integrand is analytic in a sector around the ray. The result has `bits` bits.
+auto lerch_integral(const WideComplex& z, const WideComplex& s, const WideComplex& a, std::int64_t bits) -> WideBall {
+    const WideComplex log = wide_log(z);
+    const double angle = direction({log.re.to_double(), log.im.to_double()});
+    const WideSinCos turn = wide_sincos(WideReal{angle});
+    const WideComplex ray{turn.cos, turn.sin};
+    const double parts = std::max(0.0, std::ceil(4.0 - s.re.to_double()));
+    const WideComplex order = s + real(parts);
+    std::vector<WideComplex> p{WideComplex{}, real(1.0)};
+    for (double j = 0.0; j < parts; j += 1.0) {
+        std::vector<WideComplex> next(p.size() + 1);
+        for (const auto& [degree, c] : p | std::views::enumerate) {
+            const WideComplex slope = c * real(static_cast<double>(degree));
+            auto at = next.begin() + degree;
+            *at += a * c - slope;
+            *std::next(at) += slope;
+        }
+        p = std::move(next);
+    }
+    // The integrand times x.
+    const auto term = [&](const WideReal& t) {
+        const WideComplex x = ray * wide_exp(WideComplex{t});
+        const WideComplex u = real(1.0) / (real(1.0) - wide_exp(log - x));
+        WideComplex value;
+        for (const WideComplex& c : p | std::views::reverse) {
+            value = value * u + c;
+        }
+        return value * wide_exp(order * WideComplex{t, WideReal{angle}} - a * x);
+    };
+    Sum all;
+    std::int64_t largest = WideBall::kExact;
+    // Outwards from t = first in steps, until the terms are negligible. The integral is smaller than its terms by
+    // Gamma(s + k) / |Gamma(Re s + k)|, about e^(-pi |Im s| / 2).
+    const std::int64_t depth = bits + 40 + static_cast<std::int64_t>(2.3 * std::abs(s.im.to_double()));
+    if (depth > 420) {
+        return WideBall{MathError::not_implemented};
+    }
+    const auto along = [&](double first, double step) {
+        int small = 0;
+        for (double t = first; small < 6 && std::abs(t) < 200.0; t += step) {
+            const WideComplex v = term(WideReal{t});
+            all.add(WideBall{v, v.exponent() - 440});
+            largest = std::max(largest, v.exponent());
+            small = v.is_zero() || v.exponent() < largest - depth ? small + 1 : 0;
+        }
+        return small == 6;
+    };
+    double step = 0.125;
+    bool ends = along(0.0, step) && along(-step, -step);
+    WideComplex before = all.sum() * real(step);
+    for (int level = 0; level < 6 && ends; ++level) {
+        ends = along(0.5 * step, step) && along(-0.5 * step, -step);
+        step *= 0.5;
+        const WideComplex now = all.sum() * real(step);
+        const WideComplex change = now - before;
+        // The error falls to about its square with each halving.
+        if (change.is_zero() || change.exponent() < now.exponent() - bits) {
+            const WideBall value = all.ball() * WideBall{step};
+            return value.widened(std::max(value.error(), change.is_zero() ? WideBall::kExact : change.exponent())) * ball_reciprocal_gamma(order);
+        }
+        before = now;
+    }
+    return WideBall{MathError::not_implemented};
+}
+
+}  // namespace
+
+auto complex_lerch_phi(Complex z, Complex s, Complex a) -> Result<Complex> {
+    if (!finite(z) || !finite(s) || !finite(a) || (a.imag() == 0.0 && a.real() <= 0.0 && a.real() == std::round(a.real()))) {
+        return make_error<Complex>(MathError::domain_error);
+    }
+    if (z == Complex{1.0}) {
+        return s.real() > 1.0 ? complex_hurwitz_zeta(s, a) : make_error<Complex>(MathError::domain_error);
+    }
+    const double wanted = std::ceil(std::max(0.0, 2.0 + 2.0 * std::abs(a.imag()) - a.real()));
+    if (std::abs(s) > 200.0 || std::abs(a.imag()) > 1000.0 || !(wanted < kMostHead)) {
+        return make_error<Complex>(MathError::not_implemented);
+    }
+    const WideComplex argument{z};
+    const WideComplex order{s};
+    const WideComplex shift{a};
+    if (std::abs(z) <= 0.5) {
+        return lerch_series(argument, order, shift).rounded();
+    }
+    // 25.14.4, to have Re a large against |Im a|.
+    const Head head = head_of(argument, order, shift, wanted);
+    // The head and the rest cancel for large |z|, where Phi is about 1 / z.
+    const std::int64_t cancelled = static_cast<std::int64_t>(std::ceil(wanted * std::max(0.0, std::log2(std::abs(z)))));
+    const WideBall rest = lerch_integral(argument, order, shift + real(wanted), 90 + cancelled);
+    const WideBall value = wanted == 0.0 ? rest : head.sum + head.power * rest;
+    const bool real = z.imag() == 0.0 && z.real() < 1.0 && s.imag() == 0.0 && a.imag() == 0.0 && a.real() > 0.0;
+    return (real ? ball_real(value) : value).rounded();
 }
 
 }  // namespace nimblecas

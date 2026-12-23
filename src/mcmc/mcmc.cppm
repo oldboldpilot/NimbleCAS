@@ -77,13 +77,12 @@ struct McmcResult {
                                        std::uint64_t burn_in, std::uint64_t seed,
                                        std::uint64_t chains) -> Result<std::vector<McmcResult>>;
 
-// Arithmetic mean of a chain. Self-contained (no montecarlo dependency). Returns
-// domain_error on an empty span or a value that is not finite, overflow if the sum leaves the
-// range of a double.
+// Arithmetic mean of a chain: real_mean of nimblecas.statbase. domain_error on an empty span or a value
+// that is not finite.
 [[nodiscard]] auto chain_mean(std::span<const double> chain) -> Result<double>;
 
-// Population variance of a chain (sum of squared deviations divided by n, not n − 1).
-// Self-contained. Returns domain_error on an empty span.
+// Population variance of a chain (sum of squared deviations divided by n, not n − 1): real_variance of
+// nimblecas.statbase with ddof 0. As chain_mean; overflow for a result out of range.
 [[nodiscard]] auto chain_variance(std::span<const double> chain) -> Result<double>;
 
 }  // namespace nimblecas
@@ -187,52 +186,11 @@ auto run_parallel_chains(const std::function<double(double)>& log_density, doubl
         return make_error<std::vector<McmcResult>>(MathError::not_implemented);
     }
 
-    std::vector<McmcResult> results;
-    results.reserve(static_cast<std::size_t>(chains));
-
-    for (std::uint64_t c = 0; c < chains; ++c) {
+    return try_transform(std::views::iota(std::uint64_t{0}, chains), [&](std::uint64_t c) {
         // Per-chain-index seed: bijective mixing of (seed, c) gives independent, reproducible
         // streams that do not depend on the chain count or scheduling order.
         const std::uint64_t chain_seed = splitmix64(seed ^ c);
-        auto run = metropolis_hastings(log_density, x0, step, samples_per_chain, burn_in,
-                                       chain_seed);
-        if (!run) {
-            // Propagate the per-chain domain_error (invalid step or samples_per_chain).
-            return make_error<std::vector<McmcResult>>(run.error());
-        }
-        results.push_back(std::move(run.value()));
-    }
-
-    return results;
-}
-
-auto chain_mean(std::span<const double> chain) -> Result<double> {
-    if (chain.empty() || !finite_values(chain)) {
-        return make_error<double>(MathError::domain_error);
-    }
-    double sum = 0.0;
-    for (const double v : chain) {
-        sum += v;
-    }
-    if (!std::isfinite(sum)) {
-        return make_error<double>(MathError::overflow);
-    }
-    return sum / static_cast<double>(chain.size());
-}
-
-auto chain_variance(std::span<const double> chain) -> Result<double> {
-    // Two-pass: mean first, then the sum of squared deviations (more stable than E[x^2] -
-    // E[x]^2). Population variance divides by n, so a single point is allowed (variance 0).
-    return chain_mean(chain).and_then([&](double mean) -> Result<double> {
-        double sq = 0.0;
-        for (const double v : chain) {
-            const double d = v - mean;
-            sq += d * d;
-        }
-        if (!std::isfinite(sq)) {
-            return make_error<double>(MathError::overflow);
-        }
-        return sq / static_cast<double>(chain.size());
+        return metropolis_hastings(log_density, x0, step, samples_per_chain, burn_in, chain_seed);
     });
 }
 

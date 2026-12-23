@@ -143,7 +143,7 @@ template <typename T>
     if (!result.has_value()) {
         throw nb::value_error(nimblecas::to_string_view(result.error()).data());
     }
-    return std::move(result).value();
+    return *std::move(result);
 }
 
 // A stable 64-bit hash mixer (boost::hash_combine style), so value types with a
