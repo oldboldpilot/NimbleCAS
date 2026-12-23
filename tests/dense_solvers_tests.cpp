@@ -4,6 +4,7 @@
 import std;
 import nimblecas.core;
 import nimblecas.dense_solvers;
+import nimblecas.port.linear_solver;
 import nimblecas.statbase;
 import nimblecas.testing;
 
@@ -81,6 +82,24 @@ auto square_systems(TestContext& t) -> void {
     const auto scaled = RealLu::factorize(matrix({{1e13, 1e30}, {1.0, 1.0}}))->solve(std::vector{1e30, 2.0});
     same(t, scaled, {1.0, 1.0}, "an equation of another scale");
     t.expect(!RealLu::factorize(matrix({{-3.0}}))->solve(std::vector{-std::numeric_limits<double>::max()}), "a residual beyond the doubles");
+}
+auto elimination(TestContext& t) -> void {
+    using ports::LinearSolution;
+    // The first pivot is 0; x = (1, 2, 3).
+    const std::vector<double> a{0.0, 2.0, 1.0, 1.0, 1.0, 1.0, 4.0, 0.0, -1.0};
+    const auto solution = solve_by_elimination(a, std::vector{7.0, 6.0, 1.0});
+    t.expect_that(solution, [](const LinearSolution& s) { return distance(s.x, {1.0, 2.0, 3.0}) < 1e-15 && s.smallest_pivot > 0.1; }, "three equations");
+    t.expect(solution.and_then(&LinearSolution::unless_singular).has_value(), "a regular matrix");
+    // Three times the first row, up to the rounding of the decimals.
+    const auto dependent = solve_by_elimination(std::vector{0.1, 0.7, 0.3, 2.1}, std::vector{1.0, 1.0});
+    t.expect_error(dependent.and_then(&LinearSolution::unless_singular), MathError::domain_error, "singular up to rounding");
+    t.expect_error(solve_by_elimination(std::vector{1.0, 2.0, 2.0, 4.0}, std::vector{1.0, 1.0}), MathError::domain_error, "a pivot of 0");
+    // The size of the numbers does not matter.
+    const auto tiny = solve_by_elimination(std::vector{2e-200, 1e-200, 1e-200, 1e-200}, std::vector{3e-200, 2e-200});
+    t.expect_that(tiny.and_then(&LinearSolution::unless_singular), [](const std::vector<double>& x) { return distance(x, {1.0, 1.0}) < 1e-15; }, "tiny");
+    t.expect_error(solve_by_elimination(std::vector{1e-300}, std::vector{1e10}), MathError::overflow, "too large");
+    t.expect_error(solve_by_elimination(a, std::vector{1.0, 2.0}), MathError::domain_error, "sizes");
+    t.expect_error(solve_by_elimination({}, {}), MathError::domain_error, "nothing");
 }
 auto indefinite(TestContext& t) -> void {
     // The distances of four points on a line.
@@ -166,6 +185,7 @@ auto refusals(TestContext& t) -> void {
 auto main() -> int {
     return TestSuite("nimblecas.dense_solvers")
         .test("square systems", square_systems)
+        .test("elimination", elimination)
         .test("indefinite", indefinite)
         .test("updates", updates)
         .test("least squares", least_squares)
