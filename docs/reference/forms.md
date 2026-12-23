@@ -40,7 +40,8 @@ Free functions:
   `hodge_star(w, metric) -> Result<DifferentialForm>` (see scope below).
 - `interior_product(w, field) -> Result<DifferentialForm>` — contraction `ι_V`,
   `p → p-1`.
-- `is_closed(w) -> Result<bool>` (sound and total) and
+- `is_closed(w) -> Result<bool>` (sound; refused where a coefficient of `d w`
+  cannot be decided, see below) and
   `is_exact(w) -> Result<bool>` (sound-but-partial, see below).
 
 ## Hodge star scope
@@ -61,10 +62,15 @@ faked.
 - `is_exact` is **sound-but-partial**: `Ok(true)` only for the identically-zero
   form (trivially exact); `not_implemented` for any nonzero form (general
   exactness is de Rham cohomology, not decided here). `is_closed` (the necessary
-  condition, `d w = 0`) is sound and total.
+  condition, `d w = 0`) is sound. It decides `d w = 0` for coefficients that are
+  rational functions with polynomial denominators after expansion. Where a
+  coefficient of `d w` is not decided (for example a function or a root), it
+  returns the error from that zero test, which the file header names as
+  `not_implemented`.
 - Bounds: mismatched coordinate lists, index `≥ n`, or a wrong-length tuple →
-  `domain_error`; degree `> n` is the zero form (not an error); a `Rational`
-  overflow propagates from the `diff`/`simplify` railway.
+  `domain_error`; a coordinate list with a repeated name → `domain_error`; degree
+  `> n` is the zero form (not an error); a `Rational` overflow propagates from the
+  `diff`/`simplify` railway.
 
 ## Identities verified in the tests
 

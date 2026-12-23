@@ -53,14 +53,19 @@ overflow-checked (Rule 32).
 
 ## The overflow contract
 
-Following the rest of the engine, every stage is **exact** and
-**overflow-checked** (Rule 32): all arithmetic runs through the underlying `Q[x]`
-operations, so an `int64` numerator or denominator that would overflow surfaces as
-`MathError::overflow` rather than silently wrapping. A zero denominator is
-`MathError::division_by_zero`. Because `Q` is a field, every polynomial division
-taken along the way (the Bézout cofactors, the exact `S = (M - T*V')/V` quotient,
-the fraction reductions) is exact and the failure modes are exactly those two — the
-same contract as [`ratpoly`](ratpoly.md) and [`pfd`](pfd.md).
+Every stage is **exact** and **overflow-checked** (Rule 32). The reduction itself
+runs over the unbounded rationals (`BigRationalPoly`), so intermediate coefficients
+never overflow. `MathError::overflow` is reported only when a coefficient of the
+square-free decomposition or of the result does not fit an `int64` rational. A zero
+denominator is `MathError::division_by_zero`. Because `Q` is a field, every
+polynomial division taken along the way (the Bézout cofactors, the exact
+`S = (M - T*V')/V` quotient, the fraction reductions) is exact.
+
+## The work budget
+
+`hermite_reduce` passes the input to [`pfd`](pfd.md)'s square-free decomposition,
+and a degree above that module's budget is refused with
+`MathError::not_implemented`.
 
 ## Consuming the square-free towers
 
@@ -113,7 +118,8 @@ Error model:
 | Condition | Error |
 | :--- | :--- |
 | `denominator` is the zero polynomial | `MathError::division_by_zero` |
-| an `int64` coefficient computation wraps | `MathError::overflow` |
+| a degree above `pfd`'s budget | `MathError::not_implemented` |
+| a coefficient of the result does not fit an `int64` rational | `MathError::overflow` |
 
 ## Examples
 

@@ -32,8 +32,9 @@ Depends on [`core`](core.md), [`ratpoly`](ratpoly.md) (`Rational`),
 
 Everything rides the `Result` railway (Rule 32): dimension violations and a
 basis that is **not closed** under the bracket surface as
-`MathError::domain_error`, and any `Rational` `int64` overflow is propagated,
-never silently wrapped. Within that railway the module draws a sharp honesty
+`MathError::domain_error`. The arithmetic runs over big rationals, so the only
+overflow is a result entry that does not fit `int64`, which is reported as
+`MathError::overflow` and never silently wrapped. Within that railway the module draws a sharp honesty
 line:
 
 - **Exact over `Q` (no approximation).** `lie_bracket`, `structure_constants`,
@@ -62,12 +63,12 @@ All symbols are in namespace `nimblecas`. Every function is `[[nodiscard]]`.
 
 | Function | Signature | Behavior |
 | :--- | :--- | :--- |
-| `lie_bracket` | `auto lie_bracket(const Matrix& a, const Matrix& b) -> Result<Matrix>` | The Lie bracket `[A,B] = AB − BA`, exact over `Q`. Also the adjoint action `ad_A(B) = [A,B]`. `A` and `B` must be square and of equal order, else `domain_error`; entry overflow is propagated. |
-| `structure_constants` | `auto structure_constants(const std::vector<Matrix>& basis) -> Result<StructureConstants>` | The tensor `c^k_ij` with `[X_i,X_j] = Σ_k c^k_ij X_k` for a basis `{X_0..X_{n-1}}` of square matrices. The basis must be linearly independent (else the solve is singular → `domain_error`) and **closed** under the bracket (else `domain_error`). Overflow is propagated. |
-| `adjoint_matrix` | `auto adjoint_matrix(const Matrix& x, const std::vector<Matrix>& basis) -> Result<Matrix>` | `ad_X` as an exact `n × n` rational matrix in `basis`: entry `(k,j)` is the coefficient of `X_k` in `[X, X_j]`, so `(ad_X)(coords of Z) = coords of [X,Z]`. Requires a linearly independent basis closed under bracketing with `X`, and `X` sharing the basis order; else `domain_error`. Overflow propagated. |
+| `lie_bracket` | `auto lie_bracket(const Matrix& a, const Matrix& b) -> Result<Matrix>` | The Lie bracket `[A,B] = AB − BA`, exact over `Q`. Also the adjoint action `ad_A(B) = [A,B]`. `A` and `B` must be square and of equal order, else `domain_error`; a result entry that does not fit 64 bits is `overflow`. |
+| `structure_constants` | `auto structure_constants(const std::vector<Matrix>& basis) -> Result<StructureConstants>` | The tensor `c^k_ij` with `[X_i,X_j] = Σ_k c^k_ij X_k` for a basis `{X_0..X_{n-1}}` of square matrices. The basis must be linearly independent (else the solve is singular → `domain_error`) and **closed** under the bracket (else `domain_error`). A basis of more than `kMaxLieBasis` (`64`) elements is `not_implemented`. |
+| `adjoint_matrix` | `auto adjoint_matrix(const Matrix& x, const std::vector<Matrix>& basis) -> Result<Matrix>` | `ad_X` as an exact `n × n` rational matrix in `basis`: entry `(k,j)` is the coefficient of `X_k` in `[X, X_j]`, so `(ad_X)(coords of Z) = coords of [X,Z]`. Requires a linearly independent basis closed under bracketing with `X`, and `X` sharing the basis order; else `domain_error`. A basis of more than `kMaxLieBasis` (`64`) elements is `not_implemented`. |
 | `killing_form` | `auto killing_form(const Matrix& x, const Matrix& y, const std::vector<Matrix>& basis) -> Result<Rational>` | The Killing form `K(X,Y) = trace(ad_X ad_Y)`, an exact `Rational` from the adjoint matrices. Same `domain_error` / overflow conditions as `adjoint_matrix`. |
 | `exponential_map` | `auto exponential_map(const Matrix& a, std::int64_t terms) -> Result<Matrix>` | `exp(A)` as the truncated Taylor polynomial `Σ_{k=0}^{terms-1} A^k/k!`, forwarded to [`matexp`](matexp.md). **Exact** `e^A` iff `A` is nilpotent and `terms ≥ A`'s nilpotency index; otherwise an exact rational **approximation** of the generally transcendental `e^A`. Requires `A` square and `terms ≥ 1`, else `domain_error`. |
-| `lie_series` | `auto lie_series(const Matrix& l, const Matrix& f, const Rational& t, std::int64_t order) -> Result<Matrix>` | The truncated Lie series `exp(t·ad_L) f = Σ_{k=0}^{order} (t^k/k!) ad_L^k(f)`, where `ad_L^k(f)` is the `k`-fold nested bracket `[L,[L,…[L,f]…]]`. Each term is exact; the sum is truncated at `order` (see the honesty boundary above). `L` and `f` must be square and of equal order, and `order ≥ 0`, else `domain_error`. Overflow propagated. |
+| `lie_series` | `auto lie_series(const Matrix& l, const Matrix& f, const Rational& t, std::int64_t order) -> Result<Matrix>` | The truncated Lie series `exp(t·ad_L) f = Σ_{k=0}^{order} (t^k/k!) ad_L^k(f)`, where `ad_L^k(f)` is the `k`-fold nested bracket `[L,[L,…[L,f]…]]`. Each term is exact; the sum is truncated at `order` (see the honesty boundary above). `L` and `f` must be square and of equal order, and `order ≥ 0`, else `domain_error`. The series stops early once a bracket or a coefficient is zero. If it is still running past `kMaxLieTerms` (`64`) terms, the result is `not_implemented`. |
 | `adjoint_action_series` | `auto adjoint_action_series(const Matrix& l, const Matrix& f, std::int64_t order) -> Result<Matrix>` | The adjoint action `Ad_{exp(L)} f = exp(L) f exp(−L)` approximated by its Lie series at `t = 1`: `Σ_{k=0}^{order} ad_L^k(f)/k!`. A convenience wrapper over `lie_series(l, f, 1, order)` with the identical truncation honesty. |
 
 ## `StructureConstants` — the tensor `c^k_ij` of a basis
@@ -92,9 +93,12 @@ of the bracket. The constants are stored as a flat `n³` vector at index
 | `lie_series` `order < 0` | `MathError::domain_error` |
 | `exponential_map` with non-square `A` or `terms < 1` | `MathError::domain_error` |
 | Basis not linearly independent (singular Gram) in `structure_constants` / `adjoint_matrix` / `killing_form` | `MathError::domain_error` |
+| Basis with more than `order²` elements, for matrices of order `order` (always dependent) | `MathError::domain_error` |
 | Basis **not closed** under the bracket (a bracket leaves the span) | `MathError::domain_error` |
 | `adjoint_matrix` / `killing_form` with `X` (or `Y`) not sharing the basis order | `MathError::domain_error` |
-| An `int64` numerator or denominator computation wraps | `MathError::overflow` |
+| Basis of more than `kMaxLieBasis` (`64`) elements in `structure_constants` / `adjoint_matrix` / `killing_form` | `MathError::not_implemented` |
+| `lie_series` / `adjoint_action_series` still running past `kMaxLieTerms` (`64`) terms, with the bracket and coefficient not yet zero | `MathError::not_implemented` |
+| A result entry that does not fit 64 bits | `MathError::overflow` |
 
 `StructureConstants::dimension()` is a total accessor and never errors;
 `StructureConstants::at` asserts its indices in-range rather than returning an

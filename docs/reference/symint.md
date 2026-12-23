@@ -110,9 +110,20 @@ constant of integration**, automatically simplified. Returns
 
 Computes `F(b) - F(a)` where `F = integrate(f, var)`, by substituting the bounds
 into the antiderivative and simplifying. It propagates `not_implemented` from the
-indefinite step. It assumes `f` is continuous on `[a, b]` — it does **not** detect
-a pole strictly between the bounds, so the caller is responsible for the integrand
-being integrable across the interval.
+indefinite step.
+
+Before substituting, the integrand must be shown finite and integrable over the
+interval, exactly; otherwise the result is `not_implemented`. An infinite bound is
+`not_implemented`. The check is:
+
+- Any integrand that has no negative or fractional power of `var` passes, for any bounds.
+- A negative integer power, or a negative or fractional power of a base that is a
+  polynomial in `var` of degree at most `64`, is accepted only over rational bounds.
+  The base must have no root strictly inside the interval and must keep the sign that
+  the power needs: nonzero for a negative integer power, positive for a power at or below
+  `-1`, nonnegative for a power above `-1`.
+- Rational bounds are taken in ascending order. If either bound is not rational, only an
+  integrand that passes the first rule is accepted.
 
 ## Error model
 
@@ -120,6 +131,7 @@ being integrable across the interval.
 | :--- | :--- |
 | Integrand outside the supported class (e.g. `exp(x^2)`, a non-linear substitution, a non-elementary function) | `MathError::not_implemented` |
 | Rational integrand with an irrational/complex residue in its log part | `MathError::not_implemented` (from [`integrate`](integrate.md)) |
+| `integrate_definite` with an infinite bound, or an integrand that is not shown finite and integrable over the bounds (e.g. `1/x` on `[-1, 1]`) | `MathError::not_implemented` |
 | An `int64` coefficient computation wraps during simplification/rational arithmetic | `MathError::overflow` |
 
 The module **never** throws and **never** returns a wrong antiderivative (Rule 32).
