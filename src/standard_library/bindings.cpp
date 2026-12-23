@@ -41,6 +41,7 @@ auto bind_compsense(Library& library) -> void;
 auto bind_contfrac(Library& library) -> void;
 auto bind_control(Library& library) -> void;
 auto bind_control_design(Library& library) -> void;
+auto bind_cryptographic_protocols(Library& library) -> void;
 auto bind_csp(Library& library) -> void;
 auto bind_currency(Library& library) -> void;
 auto bind_dae(Library& library) -> void;
@@ -222,6 +223,7 @@ auto bind_all(Library& library) -> void {
     bind_contfrac(library);
     bind_control(library);
     bind_control_design(library);
+    bind_cryptographic_protocols(library);
     bind_csp(library);
     bind_currency(library);
     bind_dae(library);

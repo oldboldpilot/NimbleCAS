@@ -34,6 +34,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_contfrac.cpp
   src/standard_library/bind_control.cpp
   src/standard_library/bind_control_design.cpp
+  src/standard_library/bind_cryptographic_protocols.cpp
   src/standard_library/bind_csp.cpp
   src/standard_library/bind_currency.cpp
   src/standard_library/bind_dae.cpp
@@ -221,6 +222,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_contfrac
   nimblecas_control
   nimblecas_control_design
+  nimblecas_cryptographic_protocols
   nimblecas_csp
   nimblecas_currency
   nimblecas_dae

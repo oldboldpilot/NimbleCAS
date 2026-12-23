@@ -55,7 +55,7 @@ Knuth's books see [taocp-coverage.md](taocp-coverage.md).
 | **14 Coding theory** | | |
 | Compression | `classic_algorithms`: `huffman_code`; `string_search`: `burrows_wheeler` | |
 | Error-correcting codes | `coding_theory`: `LinearCode`, `BchCode`, `SyndromeDecoder`, `ConvolutionalCode`, `hamming_bound` | |
-| **15 Cryptography** | `numbertheory`: `rsa_generate`, `random_prime`; `algebraic_geometry`: `FiniteEllipticCurve`; `integers`: `discrete_log` | Sharing of secrets, exchange of keys, commitments, zero-knowledge proofs |
+| **15 Cryptography** | `numbertheory`: `rsa_generate`, `random_prime`; `algebraic_geometry`: `FiniteEllipticCurve`; `integers`: `discrete_log`; `cryptographic_protocols`: `shared_key`, `share_secret`, `commit`, `prove_knowledge` | Ciphers and hash functions for real use are not the task of this library |
 | **16 Discrete optimization** | | |
 | Linear programs | `lp`: `maximize`; `ipm` | |
 | Integer programs | `search`: `knapsack_01`; `backtracking`: `branch_and_bound_best_first`, `minimum_set_cover`; `integer_programming`: `maximize_integer`, `pack_bins` | |

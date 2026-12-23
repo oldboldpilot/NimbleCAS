@@ -3607,6 +3607,20 @@ target_link_libraries(computational_geometry_tests
 add_test(NAME computational_geometry_tests COMMAND computational_geometry_tests)
 nimblecas_add_fuzz(computational_geometry nimblecas_bigint nimblecas_bigrational)
 
+# ---- nimblecas.cryptographic_protocols : exchange of keys, commitments, proofs of knowledge, shared secrets ----
+add_library(nimblecas_cryptographic_protocols ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_cryptographic_protocols PUBLIC
+  FILE_SET CXX_MODULES FILES src/cryptographic_protocols/cryptographic_protocols.cppm)
+target_sources(nimblecas_cryptographic_protocols PRIVATE src/cryptographic_protocols/cryptographic_protocols.cpp)
+target_link_libraries(nimblecas_cryptographic_protocols
+  PUBLIC nimblecas_bigint nimblecas_core std_module
+  PRIVATE nimblecas_integers nimblecas_numbertheory)
+add_executable(cryptographic_protocols_tests tests/cryptographic_protocols_tests.cpp)
+target_link_libraries(cryptographic_protocols_tests
+  PRIVATE nimblecas_cryptographic_protocols nimblecas_bigint nimblecas_core nimblecas_testing std_module)
+add_test(NAME cryptographic_protocols_tests COMMAND cryptographic_protocols_tests)
+nimblecas_add_fuzz(cryptographic_protocols nimblecas_bigint)
+
 # ---- nimblecas.matrix_functions : exp(tA) and f(A), exact over Q and numeric over C (BL-035a) ----
 add_library(nimblecas_matrix_functions ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_matrix_functions PUBLIC
