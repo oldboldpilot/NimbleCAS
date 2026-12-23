@@ -3653,6 +3653,7 @@ nimblecas_add_fuzz(bandsolve nimblecas_fuzz_exact nimblecas_matrix nimblecas_big
 nimblecas_add_fuzz(bitset)
 nimblecas_add_fuzz(cache nimblecas_fuzz_exact nimblecas_symbolic)
 nimblecas_add_fuzz(bitcsp nimblecas_bitset)
+nimblecas_add_fuzz(csp nimblecas_bigint)
 nimblecas_add_fuzz(memo_dist nimblecas_taskdag nimblecas_parallel)
 nimblecas_add_fuzz(vectorcalc nimblecas_fuzz_exact nimblecas_symbolic nimblecas_bigrational)
 nimblecas_add_fuzz(lie nimblecas_fuzz_exact nimblecas_matrix nimblecas_bigrational nimblecas_bigratpoly)

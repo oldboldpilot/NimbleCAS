@@ -532,8 +532,9 @@ auto ac3(const Csp& csp) -> Result<std::optional<std::vector<std::vector<std::in
             // every arc coming from `arc.to` — otherwise AC-3 can return non-arc-consistent
             // domains when two binary constraints share a variable pair.
             for (std::size_t k = 0; k < arcs.size(); ++k) {
+                // A constraint of a variable with itself has no reverse arc to spare.
                 const bool same_constraint_reverse =
-                    arcs[k].ci == arc.ci && arcs[k].from == arc.to;
+                    arc.from != arc.to && arcs[k].ci == arc.ci && arcs[k].from == arc.to;
                 if (arcs[k].to == arc.from && !same_constraint_reverse && queued[k] == 0) {
                     work.push_back(k);
                     queued[k] = 1;

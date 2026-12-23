@@ -124,6 +124,17 @@ namespace {
 
 auto main() -> int {
     return TestSuite("nimblecas.csp")
+        .test("ac3_reaches_the_fixpoint_of_a_self_constraint",
+              [](TestContext& t) {
+                  // v needs some w with w = v - 1: 0 goes, then 1, then every value.
+                  const Csp csp{{{0, 1, 2}},
+                                {BinaryConstraint{0, 0, [](std::int64_t u, std::int64_t v) {
+                                                      return v == u - 1;
+                                                  }}},
+                                {}};
+                  const auto got = ac3(csp);
+                  t.expect(got && !got->has_value(), "no value is left");
+              })
         .test("four_queens_solution_count",
               [](TestContext& t) {
                   const auto n = solution_count(queens(4), 0);
