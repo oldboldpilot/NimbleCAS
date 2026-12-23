@@ -1088,7 +1088,7 @@ dense_problem	auto dense_problem(DenseMatrix a) -> Result<EigenProblem>	A proble
 dense_problem	auto dense_problem(DenseMatrix a, DenseMatrix b) -> Result<EigenProblem>	
 solve_linear	auto solve_linear(const DenseMatrix& a, std::span<const ComplexDouble> b) -> Result<ComplexVector>	The solution of A x = b by LU with partial pivoting. division_by_zero if a pivot is zero.
 ConditionedSolution	struct ConditionedSolution	
-solve_conditioned	auto solve_conditioned(const DenseMatrix& a, std::span<const ComplexDouble> b) -> Result<ConditionedSolution>	The same solution with an estimate of its condition, from four further solves with random signs. An elimination seldom meets a pivot that is exactly zero, so this is how to recognize a singular matrix.
+solve_conditioned	auto solve_conditioned(const DenseMatrix& a, std::span<const ComplexDouble> b) -> Result<ConditionedSolution>	The same solution with an estimate of its condition, from eight further solves with random right sides. An elimination seldom meets a pivot that is exactly zero, so this is how to recognize a singular matrix.
 jacobi_eigen	auto jacobi_eigen(const DenseMatrix& a) -> Result<EigenSpectrum>	All eigenpairs of a Hermitian matrix by cyclic Jacobi rotations, ascending, the eigenvectors orthonormal. domain_error if A is not Hermitian to rounding.
 Schur	struct Schur	A = Q T Q^*, Q unitary and T upper triangular (Hessenberg reduction and shifted QR).
 schur_decomposition	auto schur_decomposition(const DenseMatrix& a) -> Result<Schur>	
