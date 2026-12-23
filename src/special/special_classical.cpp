@@ -884,10 +884,42 @@ namespace {
     if (!std::isfinite(sum.hi) || !std::isfinite(largest)) {
         return fail(MathError::overflow);
     }
-    if (largest * (degree + 1.0) * dd::kDdUnit > 1e-13 * std::abs(sum.hi)) {
+    if (sum.hi != 0.0 && largest * (degree + 1.0) * dd::kDdUnit > 1e-13 * std::abs(sum.hi)) {
         return fail(MathError::not_implemented);
     }
     return sum.hi;
+}
+
+[[nodiscard]] auto leading(double v) -> double { return v; }
+[[nodiscard]] auto leading(Dd v) -> double { return v.hi; }
+
+// The recurrence in the degree, for n >= 1.
+template <typename T>
+[[nodiscard]] auto jacobi_recurrence(int n, T alpha, T beta_p, T x) -> T {
+    const auto number = [](double v) {
+        if constexpr (std::is_same_v<T, double>) {
+            return v;
+        } else {
+            return Dd{v, 0.0};
+        }
+    };
+    const T ab = alpha + beta_p;
+    const T one = number(1.0);
+    const T two = number(2.0);
+    T p0 = one;
+    T p1 = number(0.5) * (alpha - beta_p + (ab + two) * x);
+    for (int k = 1; k < n && std::isfinite(leading(p1)); ++k) {
+        const T kd = number(static_cast<double>(k));
+        const T twice = two * kd + ab;
+        const T c1 = two * (kd + one) * (kd + ab + one) * twice;
+        const T c2 = (twice + one) * (alpha - beta_p) * ab;
+        const T c3 = twice * (twice + one) * (twice + two);
+        const T c4 = two * (kd + alpha) * (kd + beta_p) * (twice + two);
+        const T p2 = ((c2 + c3 * x) * p1 - c4 * p0) / c1;
+        p0 = p1;
+        p1 = p2;
+    }
+    return p1;
 }
 
 }  // namespace
@@ -898,26 +930,28 @@ auto jacobi_poly(int n, double alpha, double beta_p, double x) -> Result<double>
     }
     if (n == 0) return 1.0;
     const double ab = alpha + beta_p;
-    // The recurrence divides by k + ab + 1 and 2k + ab, which vanish or nearly vanish here.
-    if (ab < -1.0) {
+    if (n == 1) {
+        // (alpha + 1) + (alpha + beta + 2)(x - 1)/2 = ((alpha - beta) + (alpha + beta + 2) x)/2.
+        return finish(0.5 * std::fma(ab + 2.0, x, alpha - beta_p));
+    }
+    // With a parameter below -1, or both close to it, the recurrence divides by numbers close to 0 and
+    // its terms cancel. In double-double it is still good to 13 digits, unless it differs from the one
+    // in double by more than the value itself: that has lost 16 digits. Then the explicit sum is left.
+    if (ab < -1.0 || std::min(alpha, beta_p) < -1.0) {
+        if (n > kMaxDegree) {
+            return fail(MathError::not_implemented);
+        }
+        const auto rough = jacobi_recurrence(n, alpha, beta_p, x);
+        const Dd fine = jacobi_recurrence(n, Dd{alpha, 0.0}, Dd{beta_p, 0.0}, Dd{x, 0.0});
+        if (std::isfinite(rough) && std::isfinite(fine.hi) && std::abs(rough - fine.hi) < std::abs(fine.hi)) {
+            return finish(fine.hi);
+        }
         return n <= 2000 ? jacobi_sum(n, alpha, beta_p, x) : fail(MathError::not_implemented);
     }
     if (n > kMaxDegree) {
         return fail(MathError::not_implemented);
     }
-    double p0 = 1.0;
-    double p1 = 0.5 * (alpha - beta_p + (ab + 2.0) * x);
-    for (int k = 1; k < n && std::isfinite(p1); ++k) {
-        const double kd = static_cast<double>(k);
-        const double c1 = 2.0 * (kd + 1.0) * (kd + ab + 1.0) * (2.0 * kd + ab);
-        const double c2 = (2.0 * kd + ab + 1.0) * (alpha - beta_p) * ab;
-        const double c3 = (2.0 * kd + ab) * (2.0 * kd + ab + 1.0) * (2.0 * kd + ab + 2.0);
-        const double c4 = 2.0 * (kd + alpha) * (kd + beta_p) * (2.0 * kd + ab + 2.0);
-        const double p2 = ((c2 + c3 * x) * p1 - c4 * p0) / c1;
-        p0 = p1;
-        p1 = p2;
-    }
-    return finish(p1);
+    return finish(jacobi_recurrence(n, alpha, beta_p, x));
 }
 
 }  // namespace nimblecas

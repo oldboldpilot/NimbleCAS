@@ -13,7 +13,6 @@ cheigen
 compsense
 constants
 control
-core
 csp
 csp_compile
 csp_dist
@@ -24,7 +23,6 @@ doubledouble
 dsp
 dynamics
 evalnum
-execdoc
 exotics
 extrapolation
 fft
@@ -34,7 +32,6 @@ fixedincome
 forms
 futures
 fxstrat
-gpu
 hmm
 hyptest
 integrate

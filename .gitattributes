@@ -5,3 +5,5 @@
 *.cmake   text
 *.md      text
 CMakeLists.txt text
+# Golden files are compared byte by byte.
+tests/golden/** -text

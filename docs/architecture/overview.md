@@ -210,9 +210,9 @@ An **optional GPU acceleration layer** ([`nimblecas.gpu`](../reference/gpu.md),
 ROADMAP §5) extends the numeric path onto CUDA devices — today, batch polynomial
 evaluation on the device. It is opt-in via `-DNIMBLECAS_CUDA=ON`: the `.cu`
 kernels are compiled by `nvcc` independently into a static archive and reached
-over a plain C ABI (`src/gpu/gpu_bridge.h`), so the clang/libc++ canonical flags
-never touch `nvcc` and only POD crosses the boundary. The module itself holds no
-CUDA types, mapping CUDA failures onto `MathError` like every other layer. A
+through the typed functions of `src/gpu/gpu_bridge.h`, so the clang/libc++ canonical flags
+never touch `nvcc`; only views (`cuda::std::span`) and plain structs cross the boundary. The
+module maps CUDA failures onto `MathError` like every other layer. A
 portable Triton kernel under `python/triton` JIT-compiles the same computation
 across GPU architectures without a rebuild.
 

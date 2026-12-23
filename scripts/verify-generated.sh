@@ -354,24 +354,20 @@ int main() {
     unsigned char h_ok[N];
     for (int i = 0; i < N; ++i) { h_in[i] = static_cast<nc_int>(i); }
 
-    nc_int* d_in = nullptr;
-    nc_int* d_out = nullptr;
-    unsigned char* d_ok = nullptr;
-    if (cudaMalloc(&d_in, sizeof(h_in)) != cudaSuccess ||
-        cudaMalloc(&d_out, sizeof(h_out)) != cudaSuccess ||
-        cudaMalloc(&d_ok, sizeof(h_ok)) != cudaSuccess ||
-        cudaMemcpy(d_in, h_in, sizeof(h_in), cudaMemcpyHostToDevice) != cudaSuccess) {
+    const nc_device_buffer<nc_int> d_in(N);
+    const nc_device_buffer<nc_int> d_out(N);
+    const nc_device_buffer<unsigned char> d_ok(N);
+    if (!d_in || !d_out || !d_ok || !d_in.upload(h_in)) {
         std::fprintf(stderr, "device allocation failed\n");
         return 1;
     }
-    p_fib_2_batch<<<1, N>>>(N, d_ok, d_in, d_out);
+    p_fib_2_batch<<<1, N>>>(d_ok.view(), d_in.view(), d_out.view());
     if (cudaDeviceSynchronize() != cudaSuccess) {
         std::fprintf(stderr, "the batch kernel failed: %s\n",
                      cudaGetErrorString(cudaGetLastError()));
         return 1;
     }
-    if (cudaMemcpy(h_out, d_out, sizeof(h_out), cudaMemcpyDeviceToHost) != cudaSuccess ||
-        cudaMemcpy(h_ok, d_ok, sizeof(h_ok), cudaMemcpyDeviceToHost) != cudaSuccess) {
+    if (!d_out.download(h_out) || !d_ok.download(h_ok)) {
         std::fprintf(stderr, "reading the results back failed\n");
         return 1;
     }
@@ -752,6 +748,48 @@ EOF
     compile_and_run_cpp "logic_compile cpp/64 cps" "${gen}" "${WORK}/between_driver.cpp"
 fi
 
+# The batch functions: every lane as the scalar predicate, the parallel form as the serial one, and
+# spans of different lengths refused.
+gen="${WORK}/fib_batch.hpp"
+if ! "${BUILD}/prolog_compile" "${REPO}/examples/fib.pl" fib io cpp 64 det batch > "${gen}" 2>/dev/null; then
+    fail "logic_compile cpp/64 batch: emission refused"
+else
+    cp "${REPO}/src/logic_compile/runtime/simd_batch.inc" "${WORK}/"
+    cat > "${WORK}/batch_driver.cpp" <<'EOF'
+#include "fib_batch.hpp"
+
+auto main() -> int {
+    std::vector<nc_int> in;
+    for (std::int64_t i = 0; i < 5000; ++i) {
+        in.push_back(nc_lit(i % 25 - 1));
+    }
+    std::vector<nc_int> out(in.size(), nc_lit(0));
+    std::vector<nc_int> threaded(in.size(), nc_lit(0));
+    std::vector<unsigned char> ok(in.size(), 7);
+    std::vector<unsigned char> threaded_ok(in.size(), 7);
+    if (!p_fib_2_batch(in, out, ok) || !p_fib_2_batch_parallel(in, threaded, threaded_ok, 4)) {
+        std::println(std::cerr, "a batch of equal lengths was refused");
+        return 1;
+    }
+    for (const auto& [n, value, flag, other, other_flag] : std::views::zip(in, out, ok, threaded, threaded_ok)) {
+        nc_int one = nc_lit(0);
+        const bool good = p_fib_2(n, one);
+        if (flag != (good ? 1 : 0) || other_flag != flag || (good && (value != one || other != one))) {
+            std::println(std::cerr, "a lane differs from the scalar predicate");
+            return 1;
+        }
+    }
+    std::vector<nc_int> small(3, nc_lit(0));
+    if (p_fib_2_batch(in, small, ok) || p_fib_2_batch_parallel(in, small, ok)) {
+        std::println(std::cerr, "spans of different lengths were accepted");
+        return 1;
+    }
+    return 0;
+}
+EOF
+    compile_and_run_cpp "logic_compile cpp/64 batch" "${gen}" "${WORK}/batch_driver.cpp"
+fi
+
 # A clause that CHAINS CALLS, which mode inference could not read until now: a variable bound
 # by one call is bound for the next, and a call whose arguments are all inputs is a test rather
 # than a producer. Compiling it is half the check -- it also has to fail where the test fails.
@@ -897,36 +935,35 @@ if "${BUILD}/prolog_compile" "${REPO}/examples/money.pl" settle iiio cuda dec \
 
 // The same transaction on the device, and it must give the same minor units. A width that
 // disagrees between host and device is worse than one that is missing.
-__global__ void settle_kernel(unsigned char* ok, nc_int* out) {
+__global__ void settle_kernel(nc_span<unsigned char> ok, nc_span<nc_int> out) {
     nc_int each = nc_lit(0);
-    *ok = p_settle_4(nc_lit(10000), nc_lit(10), nc_lit(400), each) ? 1 : 0;
-    *out = each;
+    ok.front() = p_settle_4(nc_lit(10000), nc_lit(10), nc_lit(400), each) ? 1 : 0;
+    out.front() = each;
 }
 
 int main() {
-    unsigned char* d_ok = nullptr;
-    nc_int* d_out = nullptr;
-    if (cudaMalloc(&d_ok, 1) != cudaSuccess || cudaMalloc(&d_out, sizeof(nc_int)) != cudaSuccess) {
+    const nc_device_buffer<unsigned char> d_ok(1);
+    const nc_device_buffer<nc_int> d_out(1);
+    if (!d_ok || !d_out) {
         std::fprintf(stderr, "device allocation failed\n");
         return 1;
     }
-    settle_kernel<<<1, 1>>>(d_ok, d_out);
+    settle_kernel<<<1, 1>>>(d_ok.view(), d_out.view());
     if (cudaDeviceSynchronize() != cudaSuccess) {
         std::fprintf(stderr, "the kernel failed: %s\n", cudaGetErrorString(cudaGetLastError()));
         return 1;
     }
-    unsigned char ok = 0;
-    nc_int got = 0;
-    if (cudaMemcpy(&ok, d_ok, 1, cudaMemcpyDeviceToHost) != cudaSuccess ||
-        cudaMemcpy(&got, d_out, sizeof(got), cudaMemcpyDeviceToHost) != cudaSuccess) {
+    unsigned char ok[1] = {0};
+    nc_int got[1] = {0};
+    if (!d_ok.download(ok) || !d_out.download(got)) {
         std::fprintf(stderr, "reading the result back failed\n");
         return 1;
     }
-    if (ok != 1) {
+    if (ok[0] != 1) {
         std::fprintf(stderr, "settle/4 failed on the device\n");
         return 1;
     }
-    if (got != static_cast<nc_int>(2750)) {
+    if (got[0] != static_cast<nc_int>(2750)) {
         std::fprintf(stderr, "the device disagreed with the host on the minor units\n");
         return 1;
     }
@@ -1097,7 +1134,7 @@ int main() {
 
     std::vector<unsigned char> model(nc_formula_nvars, 0);
     const unsigned winner = formula_solve_cuda(64U, 100000ULL, 50U, 0x9E3779B97F4A7C15ULL,
-                                               model.data());
+                                               model);
     if (winner == 0xFFFFFFFFu) {
         std::fprintf(stderr, "no walker succeeded on a satisfiable formula\n");
         return 1;

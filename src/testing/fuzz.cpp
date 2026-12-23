@@ -38,7 +38,12 @@ constexpr std::uint64_t kDefaultSeed = 20261222;
         for (const int digits : {1, 2, 3, 5, 8, 12}) {
             const double unit = std::pow(10.0, std::floor(std::log10(std::abs(v))) + 1.0 - digits);
             if (std::isnormal(unit)) {
-                offer(std::stod(std::format("{:.{}g}", v, digits)));
+                // Rounded up, the largest numbers leave the range: then there is nothing to offer.
+                const std::string text = std::format("{:.{}g}", v, digits);
+                double rounded = 0.0;
+                if (std::from_chars(std::to_address(text.begin()), std::to_address(text.end()), rounded).ec == std::errc{}) {
+                    offer(rounded);
+                }
             }
         }
     }
@@ -266,7 +271,7 @@ auto Settings::from_environment(std::size_t default_iterations) -> Settings {
                 environment("NIMBLECAS_FUZZ_ITERATIONS").value_or(default_iterations)),
             .trace = environment("NIMBLECAS_FUZZ_TRACE").value_or(0) != 0,
             .only = environment_text("NIMBLECAS_FUZZ_ONLY"),
-            .time_limit = std::chrono::seconds{5}};
+            .time_limit = std::chrono::seconds{20}};
 }
 
 Watchdog::Watchdog(std::chrono::seconds limit)

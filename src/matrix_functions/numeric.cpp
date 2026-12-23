@@ -1,0 +1,1036 @@
+// The double-precision layer of nimblecas.matrix_functions.
+// @author Olumuyiwa Oluwasanmi
+
+module nimblecas.matrix_functions;
+
+import std;
+import nimblecas.core;
+
+namespace nimblecas {
+namespace {
+
+using Complex64 = std::complex<double>;
+
+constexpr double kEps = std::numeric_limits<double>::epsilon();
+
+[[nodiscard]] auto finite_or_overflow(ZMatrix m) -> Result<ZMatrix> {
+    if (!m.is_finite()) {
+        return make_error<ZMatrix>(MathError::overflow);
+    }
+    return m;
+}
+
+[[nodiscard]] auto square_input(const ZMatrix& a) -> bool {
+    return a.rows == a.cols && a.rows > 0 && a.rows <= kMaxDenseDimension &&
+           a.data.size() == a.rows * a.cols && a.is_finite();
+}
+
+// A rotation G = [[c, s], [-conj(s), c]] with G (x, y)^T = (r, 0)^T.
+struct Givens {
+    double c{1.0};
+    Complex64 s{};
+
+    [[nodiscard]] static auto to_zero(Complex64 x, Complex64 y) -> Givens {
+        const double ay = std::abs(y);
+        if (ay == 0.0) {
+            return {};
+        }
+        const double ax = std::abs(x);
+        if (ax == 0.0) {
+            return {.c = 0.0, .s = std::conj(y) / ay};
+        }
+        const double r = std::hypot(ax, ay);
+        return {.c = ax / r, .s = (x / ax) * std::conj(y) / r};
+    }
+
+    // Rows i and k of m become G applied to them.
+    auto from_left(ZMatrix& m, std::size_t i, std::size_t k) const -> void {
+        for (std::size_t j = 0; j < m.cols; ++j) {
+            const Complex64 a = m(i, j);
+            const Complex64 b = m(k, j);
+            m(i, j) = c * a + s * b;
+            m(k, j) = -std::conj(s) * a + c * b;
+        }
+    }
+
+    // Columns i and k of m become themselves times G^H.
+    auto from_right(ZMatrix& m, std::size_t i, std::size_t k) const -> void {
+        for (std::size_t r = 0; r < m.rows; ++r) {
+            const Complex64 a = m(r, i);
+            const Complex64 b = m(r, k);
+            m(r, i) = c * a + std::conj(s) * b;
+            m(r, k) = -s * a + c * b;
+        }
+    }
+};
+
+auto to_hessenberg(ZMatrix& h, ZMatrix& q) -> void {
+    const std::size_t n = h.rows;
+    for (std::size_t k = 0; k + 2 < n; ++k) {
+        for (std::size_t i = n - 1; i > k + 1; --i) {
+            const Givens g = Givens::to_zero(h(i - 1, k), h(i, k));
+            g.from_left(h, i - 1, i);
+            g.from_right(h, i - 1, i);
+            g.from_right(q, i - 1, i);
+            h(i, k) = 0.0;
+        }
+    }
+}
+
+// Whether an eigenvalue, or a defective cluster's mean, lies on the set at distance(z) = 0.
+[[nodiscard]] auto touches(const ZMatrix& t, const std::function<double(Complex64)>& distance)
+    -> bool {
+    const std::size_t n = t.rows;
+    std::vector<Complex64> eig;
+    for (std::size_t i = 0; i < n; ++i) {
+        eig.push_back(t(i, i));
+    }
+    const double norm = t.norm1();
+    const double floor = 4.0 * static_cast<double>(n) * kEps * norm;
+    for (const Complex64 lambda : eig) {
+        if (distance(lambda) <= std::max(floor, 16.0 * kEps * std::abs(lambda))) {
+            return true;
+        }
+        std::vector<Complex64> near = eig;
+        std::ranges::sort(near, {}, [&](Complex64 z) { return std::abs(z - lambda); });
+        Complex64 sum = near.front();
+        for (std::size_t k = 2; k <= n; ++k) {
+            sum += near.at(k - 1);
+            const Complex64 mean = sum / static_cast<double>(k);
+            double spread = 0.0;
+            for (const Complex64 z : std::span(near).first(k)) {
+                spread = std::max(spread, std::abs(z - mean));
+            }
+            const double reach = 4.0 * norm * std::pow(kEps, 1.0 / static_cast<double>(k));
+            if (spread <= reach && distance(mean) <= 1e-9 * norm) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+[[nodiscard]] auto cut_distance(Complex64 z) -> double {
+    return z.real() <= 0.0 ? std::abs(z.imag()) : std::abs(z);
+}
+
+// The principal square root of an upper triangular matrix with no eigenvalue on the cut.
+[[nodiscard]] auto triangular_sqrt(const ZMatrix& t) -> ZMatrix {
+    const std::size_t n = t.rows;
+    ZMatrix r = ZMatrix::zero(n, n);
+    for (std::size_t j = 0; j < n; ++j) {
+        r(j, j) = std::sqrt(t(j, j));
+        for (std::size_t i = j; i-- > 0;) {
+            Complex64 acc = t(i, j);
+            for (std::size_t k = i + 1; k < j; ++k) {
+                acc -= r(i, k) * r(k, j);
+            }
+            r(i, j) = acc / (r(i, i) + r(j, j));
+        }
+    }
+    return r;
+}
+
+struct Node {
+    double x;
+    double w;
+};
+
+// Gauss-Legendre quadrature on [0, 1].
+[[nodiscard]] auto gauss_legendre(int m) -> std::vector<Node> {
+    std::vector<Node> out;
+    for (int i = 1; i <= m; ++i) {
+        double x = std::cos(std::numbers::pi * (i - 0.25) / (m + 0.5));
+        double slope = 1.0;
+        for (int step = 0; step < 60; ++step) {
+            double previous = 1.0;
+            double value = x;
+            for (int k = 2; k <= m; ++k) {
+                const double next = ((2 * k - 1) * x * value - (k - 1) * previous) / k;
+                previous = value;
+                value = next;
+            }
+            slope = m * (x * value - previous) / (x * x - 1.0);
+            const double delta = value / slope;
+            x -= delta;
+            if (std::abs(delta) <= kEps) {
+                break;
+            }
+        }
+        out.push_back({.x = 0.5 * (x + 1.0), .w = 1.0 / ((1.0 - x * x) * slope * slope)});
+    }
+    return out;
+}
+
+[[nodiscard]] auto back_transform(const ComplexSchur& s, const ZMatrix& f) -> Result<ZMatrix> {
+    return finite_or_overflow(s.q.times(f).times(s.q.adjoint()));
+}
+
+[[nodiscard]] auto schur_off_cut(const ZMatrix& a) -> Result<ComplexSchur> {
+    auto s = complex_schur(a);
+    if (!s) {
+        return s;
+    }
+    if (touches(s->t, cut_distance)) {
+        return make_error<ComplexSchur>(MathError::domain_error);
+    }
+    return s;
+}
+
+[[nodiscard]] auto commutator(const ZMatrix& a, const ZMatrix& b) -> ZMatrix {
+    return a.times(b).minus(b.times(a));
+}
+
+[[nodiscard]] auto block_of(const ZMatrix& m, std::size_t r, std::size_t c, std::size_t rows,
+                            std::size_t cols) -> ZMatrix {
+    ZMatrix out = ZMatrix::zero(rows, cols);
+    for (std::size_t i = 0; i < rows; ++i) {
+        for (std::size_t j = 0; j < cols; ++j) {
+            out(i, j) = m(r + i, c + j);
+        }
+    }
+    return out;
+}
+
+auto put_block(ZMatrix& m, std::size_t r, std::size_t c, const ZMatrix& b) -> void {
+    for (std::size_t i = 0; i < b.rows; ++i) {
+        for (std::size_t j = 0; j < b.cols; ++j) {
+            m(r + i, c + j) = b(i, j);
+        }
+    }
+}
+
+}  // namespace
+
+// --- ZMatrix -------------------------------------------------------------------
+
+auto ZMatrix::zero(std::size_t rows, std::size_t cols) -> ZMatrix {
+    return {.rows = rows, .cols = cols, .data = std::vector<Complex64>(rows * cols)};
+}
+
+auto ZMatrix::identity(std::size_t n) -> ZMatrix {
+    ZMatrix m = zero(n, n);
+    for (std::size_t i = 0; i < n; ++i) {
+        m(i, i) = 1.0;
+    }
+    return m;
+}
+
+auto ZMatrix::from_real(std::size_t rows, std::size_t cols, std::span<const double> entries)
+    -> Result<ZMatrix> {
+    return from_complex(rows, cols, std::vector<Complex64>(entries.begin(), entries.end()));
+}
+
+auto ZMatrix::from_complex(std::size_t rows, std::size_t cols, std::vector<Complex64> entries)
+    -> Result<ZMatrix> {
+    if (rows > kMaxDenseDimension * 4 || cols > kMaxDenseDimension * 4 ||
+        entries.size() != rows * cols) {
+        return make_error<ZMatrix>(MathError::domain_error);
+    }
+    ZMatrix m{.rows = rows, .cols = cols, .data = std::move(entries)};
+    if (!m.is_finite()) {
+        return make_error<ZMatrix>(MathError::domain_error);
+    }
+    return m;
+}
+
+auto ZMatrix::times(const ZMatrix& o) const -> ZMatrix {
+    ZMatrix out = zero(rows, o.cols);
+    for (std::size_t i = 0; i < rows; ++i) {
+        for (std::size_t k = 0; k < cols; ++k) {
+            const Complex64 x = data.at(i * cols + k);
+            if (x == Complex64{}) {
+                continue;
+            }
+            for (std::size_t j = 0; j < o.cols; ++j) {
+                out(i, j) += x * o(k, j);
+            }
+        }
+    }
+    return out;
+}
+
+auto ZMatrix::plus(const ZMatrix& o) const -> ZMatrix {
+    ZMatrix out = *this;
+    std::ranges::transform(data, o.data, out.data.begin(), std::plus<>{});
+    return out;
+}
+
+auto ZMatrix::minus(const ZMatrix& o) const -> ZMatrix {
+    ZMatrix out = *this;
+    std::ranges::transform(data, o.data, out.data.begin(), std::minus<>{});
+    return out;
+}
+
+auto ZMatrix::scaled(Complex64 s) const -> ZMatrix {
+    ZMatrix out = *this;
+    for (Complex64& z : out.data) {
+        z *= s;
+    }
+    return out;
+}
+
+auto ZMatrix::transposed() const -> ZMatrix {
+    ZMatrix out = zero(cols, rows);
+    for (std::size_t i = 0; i < rows; ++i) {
+        for (std::size_t j = 0; j < cols; ++j) {
+            out(j, i) = data.at(i * cols + j);
+        }
+    }
+    return out;
+}
+
+auto ZMatrix::conjugate() const -> ZMatrix {
+    ZMatrix out = *this;
+    for (Complex64& z : out.data) {
+        z = std::conj(z);
+    }
+    return out;
+}
+
+auto ZMatrix::adjoint() const -> ZMatrix { return transposed().conjugate(); }
+
+auto ZMatrix::norm1() const -> double {
+    double best = 0.0;
+    for (std::size_t j = 0; j < cols; ++j) {
+        double sum = 0.0;
+        for (std::size_t i = 0; i < rows; ++i) {
+            sum += std::abs(data.at(i * cols + j));
+        }
+        best = std::isnan(sum) ? sum : std::max(best, sum);
+    }
+    return best;
+}
+
+auto ZMatrix::frobenius() const -> double {
+    double scale = 0.0;
+    for (const Complex64 z : data) {
+        scale = std::max(scale, std::abs(z));
+    }
+    if (scale == 0.0 || !std::isfinite(scale)) {
+        return scale;
+    }
+    double sum = 0.0;
+    for (const Complex64 z : data) {
+        sum += std::norm(z / scale);
+    }
+    return scale * std::sqrt(sum);
+}
+
+auto ZMatrix::is_finite() const -> bool {
+    return std::ranges::all_of(data, [](Complex64 z) {
+        return std::isfinite(z.real()) && std::isfinite(z.imag());
+    });
+}
+
+auto ZMatrix::to_real(double tolerance) const -> Result<std::vector<double>> {
+    using Out = std::vector<double>;
+    const double limit = tolerance * std::max(1.0, norm1());
+    Out out;
+    for (const Complex64 z : data) {
+        if (!(std::abs(z.imag()) <= limit)) {
+            return make_error<Out>(MathError::domain_error);
+        }
+        out.push_back(z.real());
+    }
+    return out;
+}
+
+auto dense_solve(const ZMatrix& a, const ZMatrix& b) -> Result<ZMatrix> {
+    if (!square_input(a) || b.rows != a.rows || !b.is_finite()) {
+        return make_error<ZMatrix>(MathError::domain_error);
+    }
+    const std::size_t n = a.rows;
+    ZMatrix m = a;
+    ZMatrix x = b;
+    for (std::size_t k = 0; k < n; ++k) {
+        std::size_t pivot = k;
+        for (std::size_t i = k + 1; i < n; ++i) {
+            if (std::abs(m(i, k)) > std::abs(m(pivot, k))) {
+                pivot = i;
+            }
+        }
+        if (m(pivot, k) == Complex64{}) {
+            return make_error<ZMatrix>(MathError::domain_error);
+        }
+        for (std::size_t j = 0; j < n; ++j) {
+            std::swap(m(k, j), m(pivot, j));
+        }
+        for (std::size_t j = 0; j < x.cols; ++j) {
+            std::swap(x(k, j), x(pivot, j));
+        }
+        for (std::size_t i = k + 1; i < n; ++i) {
+            const Complex64 f = m(i, k) / m(k, k);
+            for (std::size_t j = k; j < n; ++j) {
+                m(i, j) -= f * m(k, j);
+            }
+            for (std::size_t j = 0; j < x.cols; ++j) {
+                x(i, j) -= f * x(k, j);
+            }
+        }
+    }
+    for (std::size_t i = n; i-- > 0;) {
+        for (std::size_t j = 0; j < x.cols; ++j) {
+            Complex64 acc = x(i, j);
+            for (std::size_t k = i + 1; k < n; ++k) {
+                acc -= m(i, k) * x(k, j);
+            }
+            x(i, j) = acc / m(i, i);
+        }
+    }
+    return finite_or_overflow(std::move(x));
+}
+
+// --- Schur and Hermitian eigen -------------------------------------------------------
+
+auto complex_schur(const ZMatrix& a) -> Result<ComplexSchur> {
+    if (!square_input(a)) {
+        return make_error<ComplexSchur>(MathError::domain_error);
+    }
+    const std::size_t n = a.rows;
+    ZMatrix h = a;
+    ZMatrix q = ZMatrix::identity(n);
+    to_hessenberg(h, q);
+    const double tiny = kEps * h.frobenius();
+    std::size_t end = n;  // the active block ends before `end`
+    std::size_t stall = 0;
+    std::size_t budget = 60 * n;
+    while (end > 1) {
+        std::size_t start = end - 1;
+        while (start > 0) {
+            const double local = std::abs(h(start, start)) + std::abs(h(start - 1, start - 1));
+            if (std::abs(h(start, start - 1)) <= (local == 0.0 ? tiny : kEps * local)) {
+                h(start, start - 1) = 0.0;
+                break;
+            }
+            --start;
+        }
+        if (start == end - 1) {
+            --end;
+            stall = 0;
+            continue;
+        }
+        if (budget-- == 0) {
+            return make_error<ComplexSchur>(MathError::not_converged);
+        }
+        // Wilkinson's shift: the eigenvalue of the trailing 2x2 nearest its last entry.
+        const Complex64 d = h(end - 1, end - 1);
+        const Complex64 p = 0.5 * (h(end - 2, end - 2) - d);
+        const Complex64 bc = h(end - 2, end - 1) * h(end - 1, end - 2);
+        Complex64 root = std::sqrt(p * p + bc);
+        if (std::real(std::conj(p) * root) < 0.0) {
+            root = -root;
+        }
+        Complex64 shift = (p + root) == Complex64{} ? d : d - bc / (p + root);
+        if (++stall % 12 == 0) {
+            shift = d + Complex64{std::abs(h(end - 1, end - 2)), 0.3 * std::abs(h(end - 1, end - 2))};
+        }
+        Complex64 x = h(start, start) - shift;
+        Complex64 y = h(start + 1, start);
+        for (std::size_t k = start; k + 1 < end; ++k) {
+            const Givens g = Givens::to_zero(x, y);
+            g.from_left(h, k, k + 1);
+            g.from_right(h, k, k + 1);
+            g.from_right(q, k, k + 1);
+            if (k > start) {
+                h(k + 1, k - 1) = 0.0;
+            }
+            if (k + 2 < end) {
+                x = h(k + 1, k);
+                y = h(k + 2, k);
+            }
+        }
+    }
+    for (std::size_t i = 1; i < n; ++i) {
+        for (std::size_t j = 0; j < i; ++j) {
+            h(i, j) = 0.0;
+        }
+    }
+    if (!h.is_finite() || !q.is_finite()) {
+        return make_error<ComplexSchur>(MathError::overflow);
+    }
+    return ComplexSchur{.q = std::move(q), .t = std::move(h)};
+}
+
+auto reorder_schur(const ComplexSchur& s, const std::vector<bool>& select) -> Result<ComplexSchur> {
+    const std::size_t n = s.t.rows;
+    if (!square_input(s.t) || s.q.rows != n || s.q.cols != n || select.size() != n) {
+        return make_error<ComplexSchur>(MathError::domain_error);
+    }
+    ComplexSchur out = s;
+    std::vector<bool> flags = select;
+    for (bool moved = true; moved;) {
+        moved = false;
+        for (std::size_t k = 0; k + 1 < n; ++k) {
+            if (flags.at(k) || !flags.at(k + 1)) {
+                continue;
+            }
+            const Complex64 upper = out.t(k, k);
+            const Complex64 lower = out.t(k + 1, k + 1);
+            // (t12, t22 - t11) is the eigenvector of the lower eigenvalue in the 2x2 block.
+            const Givens g = Givens::to_zero(out.t(k, k + 1), lower - upper);
+            if (out.t(k, k + 1) != Complex64{} || lower != upper) {
+                g.from_left(out.t, k, k + 1);
+                g.from_right(out.t, k, k + 1);
+                g.from_right(out.q, k, k + 1);
+                out.t(k + 1, k) = 0.0;
+                out.t(k, k) = lower;
+                out.t(k + 1, k + 1) = upper;
+            }
+            flags.at(k) = true;
+            flags.at(k + 1) = false;
+            moved = true;
+        }
+    }
+    return out;
+}
+
+auto hermitian_eigen(const ZMatrix& a) -> Result<HermitianEigen> {
+    if (!square_input(a) ||
+        a.minus(a.adjoint()).frobenius() > 64.0 * kEps * static_cast<double>(a.rows) *
+                                               a.frobenius()) {
+        return make_error<HermitianEigen>(MathError::domain_error);
+    }
+    const std::size_t n = a.rows;
+    ZMatrix m = a.plus(a.adjoint()).scaled(0.5);
+    ZMatrix v = ZMatrix::identity(n);
+    const double total = m.frobenius();
+    bool done = false;
+    for (int sweep = 0; sweep < 80 && !done; ++sweep) {
+        done = true;
+        for (std::size_t p = 0; p < n; ++p) {
+            for (std::size_t q = p + 1; q < n; ++q) {
+                const double r = std::abs(m(p, q));
+                if (r <= kEps * 0.5 * (std::abs(m(p, p)) + std::abs(m(q, q))) ||
+                    r <= kEps * kEps * total) {
+                    continue;
+                }
+                done = false;
+                // A phase makes the entry real, then the real symmetric rotation zeroes it.
+                const Complex64 phase = m(p, q) / r;
+                const double theta = (m(q, q).real() - m(p, p).real()) / (2.0 * r);
+                const double t =
+                    std::copysign(1.0, theta) / (std::abs(theta) + std::hypot(theta, 1.0));
+                const double c = 1.0 / std::hypot(t, 1.0);
+                const Givens g{.c = c, .s = -t * c * phase};
+                g.from_left(m, p, q);
+                g.from_right(m, p, q);
+                g.from_right(v, p, q);
+                m(p, q) = 0.0;
+                m(q, p) = 0.0;
+            }
+        }
+    }
+    if (!done) {
+        return make_error<HermitianEigen>(MathError::not_converged);
+    }
+    std::vector<std::size_t> order(n);
+    std::ranges::iota(order, std::size_t{0});
+    std::ranges::sort(order, {}, [&](std::size_t i) { return m(i, i).real(); });
+    HermitianEigen out{.values = {}, .vectors = ZMatrix::zero(n, n)};
+    for (std::size_t j = 0; j < n; ++j) {
+        out.values.push_back(m(order.at(j), order.at(j)).real());
+        for (std::size_t i = 0; i < n; ++i) {
+            out.vectors(i, j) = v(i, order.at(j));
+        }
+    }
+    return out;
+}
+
+// --- Exponential ----------------------------------------------------------------
+
+auto expm_pade13(const ZMatrix& a) -> Result<Expm> {
+    if (!square_input(a)) {
+        return make_error<Expm>(MathError::domain_error);
+    }
+    constexpr std::array<double, 14> b{
+        64764752532480000.0, 32382376266240000.0, 7771770303897600.0, 1187353796428800.0,
+        129060195264000.0,   10559470521600.0,    670442572800.0,     33522128640.0,
+        1323241920.0,        40840800.0,          960960.0,           16380.0,
+        182.0,               1.0};
+    constexpr double theta13 = 5.371920351148152;
+    const double norm = a.norm1();
+    if (!std::isfinite(norm)) {
+        return make_error<Expm>(MathError::overflow);
+    }
+    int s = 0;
+    if (norm > theta13) {
+        s = static_cast<int>(std::ceil(std::log2(norm / theta13)));
+    }
+    const ZMatrix x = a.scaled(std::ldexp(1.0, -s));
+    const ZMatrix id = ZMatrix::identity(a.rows);
+    const ZMatrix x2 = x.times(x);
+    const ZMatrix x4 = x2.times(x2);
+    const ZMatrix x6 = x4.times(x2);
+    const auto mix = [&](double c6, double c4, double c2) {
+        return x6.scaled(c6).plus(x4.scaled(c4)).plus(x2.scaled(c2));
+    };
+    const ZMatrix u = x.times(x6.times(mix(b[13], b[11], b[9]))
+                                  .plus(mix(b[7], b[5], b[3]))
+                                  .plus(id.scaled(b[1])));
+    const ZMatrix v =
+        x6.times(mix(b[12], b[10], b[8])).plus(mix(b[6], b[4], b[2])).plus(id.scaled(b[0]));
+    auto r = dense_solve(v.minus(u), v.plus(u));
+    if (!r) {
+        return make_error<Expm>(r.error());
+    }
+    for (int i = 0; i < s; ++i) {
+        *r = r->times(*r);
+        if (!r->is_finite()) {
+            return make_error<Expm>(MathError::overflow);
+        }
+    }
+    return Expm{.value = std::move(*r), .squarings = s};
+}
+
+auto expm_action(const ZMatrix& a, const ZMatrix& v, double t) -> Result<ZMatrix> {
+    if (!square_input(a) || v.rows != a.rows || v.cols == 0 || !v.is_finite() ||
+        !std::isfinite(t)) {
+        return make_error<ZMatrix>(MathError::domain_error);
+    }
+    const std::size_t n = a.rows;
+    Complex64 shift{};
+    for (std::size_t i = 0; i < n; ++i) {
+        shift += a(i, i) / static_cast<double>(n);
+    }
+    const ZMatrix b = a.minus(ZMatrix::identity(n).scaled(shift)).scaled(t);
+    const double norm = b.norm1();
+    if (!(norm <= 1e5)) {
+        return make_error<ZMatrix>(MathError::not_converged);
+    }
+    const double steps = std::max(1.0, std::ceil(norm));
+    const ZMatrix step = b.scaled(1.0 / steps);
+    const Complex64 growth = std::exp(shift * t / steps);
+    ZMatrix f = v;
+    for (std::size_t s = 0; s < static_cast<std::size_t>(steps); ++s) {
+        ZMatrix term = f;
+        ZMatrix sum = f;
+        double previous = term.norm1();
+        for (int k = 1; k <= 60; ++k) {
+            term = step.times(term).scaled(1.0 / k);
+            sum = sum.plus(term);
+            const double current = term.norm1();
+            if (previous + current <= kEps * sum.norm1()) {
+                break;
+            }
+            previous = current;
+        }
+        f = sum.scaled(growth);
+        if (!f.is_finite()) {
+            return make_error<ZMatrix>(MathError::overflow);
+        }
+    }
+    return f;
+}
+
+auto exp_frechet(const ZMatrix& a, const ZMatrix& e) -> Result<ZMatrix> {
+    if (!square_input(a) || e.rows != a.rows || e.cols != a.cols || !e.is_finite() ||
+        2 * a.rows > kMaxDenseDimension) {
+        return make_error<ZMatrix>(MathError::domain_error);
+    }
+    const std::size_t n = a.rows;
+    const double size = e.norm1();
+    if (size == 0.0) {
+        return ZMatrix::zero(n, n);
+    }
+    // L is linear in E: a unit E keeps the block matrix's scaling that of A.
+    ZMatrix block = ZMatrix::zero(2 * n, 2 * n);
+    put_block(block, 0, 0, a);
+    put_block(block, n, n, a);
+    put_block(block, 0, n, e.scaled(1.0 / size));
+    auto x = expm_pade13(block);
+    if (!x) {
+        return make_error<ZMatrix>(x.error());
+    }
+    return finite_or_overflow(block_of(x->value, 0, n, n, n).scaled(size));
+}
+
+auto exp_condition(const ZMatrix& a) -> Result<double> {
+    if (!square_input(a)) {
+        return make_error<double>(MathError::domain_error);
+    }
+    const std::size_t n = a.rows;
+    if (n > 12) {
+        return make_error<double>(MathError::not_implemented);
+    }
+    auto value = expm_pade13(a);
+    if (!value) {
+        return make_error<double>(value.error());
+    }
+    ZMatrix k = ZMatrix::zero(n * n, n * n);
+    std::size_t column = 0;
+    for (std::size_t i = 0; i < n; ++i) {
+        for (std::size_t j = 0; j < n; ++j, ++column) {
+            ZMatrix e = ZMatrix::zero(n, n);
+            e(i, j) = 1.0;
+            auto l = exp_frechet(a, e);
+            if (!l) {
+                return make_error<double>(l.error());
+            }
+            for (std::size_t r = 0; r < n * n; ++r) {
+                k(r, column) = l->data.at(r);
+            }
+        }
+    }
+    const double scale = k.frobenius();
+    const double f = value->value.frobenius();
+    if (scale == 0.0 || f == 0.0 || !std::isfinite(scale)) {
+        return make_error<double>(MathError::overflow);
+    }
+    const ZMatrix unit = k.scaled(1.0 / scale);
+    auto eig = hermitian_eigen(unit.adjoint().times(unit));
+    if (!eig) {
+        return make_error<double>(eig.error());
+    }
+    const double result =
+        std::sqrt(std::max(0.0, eig->values.back())) * scale * (a.frobenius() / f);
+    if (!std::isfinite(result)) {
+        return make_error<double>(MathError::overflow);
+    }
+    return result;
+}
+
+auto phi_functions(const ZMatrix& a, std::size_t p) -> Result<std::vector<ZMatrix>> {
+    using Out = std::vector<ZMatrix>;
+    if (!square_input(a) || p > 10 || a.rows * (p + 1) > kMaxDenseDimension) {
+        return make_error<Out>(MathError::domain_error);
+    }
+    const std::size_t n = a.rows;
+    ZMatrix block = ZMatrix::zero(n * (p + 1), n * (p + 1));
+    put_block(block, 0, 0, a);
+    for (std::size_t k = 1; k <= p; ++k) {
+        put_block(block, (k - 1) * n, k * n, ZMatrix::identity(n));
+    }
+    auto x = expm_pade13(block);
+    if (!x) {
+        return make_error<Out>(x.error());
+    }
+    Out out;
+    for (std::size_t k = 0; k <= p; ++k) {
+        out.push_back(block_of(x->value, 0, k * n, n, n));
+    }
+    return out;
+}
+
+// --- Roots, logarithm, sign, trigonometric -------------------------------------------
+
+auto principal_sqrt(const ZMatrix& a) -> Result<ZMatrix> {
+    return schur_off_cut(a).and_then(
+        [](const ComplexSchur& s) { return back_transform(s, triangular_sqrt(s.t)); });
+}
+
+auto principal_log(const ZMatrix& a) -> Result<ZMatrix> {
+    auto s = schur_off_cut(a);
+    if (!s) {
+        return make_error<ZMatrix>(s.error());
+    }
+    const std::size_t n = a.rows;
+    const ZMatrix id = ZMatrix::identity(n);
+    ZMatrix t = s->t;
+    int roots = 0;
+    while (t.minus(id).norm1() > 0.25) {
+        if (++roots > 100) {
+            return make_error<ZMatrix>(MathError::not_converged);
+        }
+        t = triangular_sqrt(t);
+    }
+    const ZMatrix x = t.minus(id);
+    ZMatrix sum = ZMatrix::zero(n, n);
+    for (const Node& node : gauss_legendre(8)) {
+        auto term = dense_solve(id.plus(x.scaled(node.x)), x);
+        if (!term) {
+            return term;
+        }
+        sum = sum.plus(term->scaled(node.w));
+    }
+    sum = sum.scaled(std::ldexp(1.0, roots));
+    // The diagonal is known without the square roots.
+    for (std::size_t i = 0; i < n; ++i) {
+        sum(i, i) = std::log(s->t(i, i));
+    }
+    return back_transform(*s, sum);
+}
+
+auto principal_root(const ZMatrix& a, std::size_t p) -> Result<ZMatrix> {
+    if (p == 0 || !square_input(a)) {
+        return make_error<ZMatrix>(MathError::domain_error);
+    }
+    if (p == 1) {
+        return a;
+    }
+    if (p == 2) {
+        return principal_sqrt(a);
+    }
+    return principal_log(a)
+        .and_then([&](const ZMatrix& l) { return expm_pade13(l.scaled(1.0 / static_cast<double>(p))); })
+        .transform([](const Expm& e) { return e.value; });
+}
+
+auto matrix_sign(const ZMatrix& a) -> Result<ZMatrix> {
+    auto s = complex_schur(a);
+    if (!s) {
+        return make_error<ZMatrix>(s.error());
+    }
+    if (touches(s->t, [](Complex64 z) { return std::abs(z.real()); })) {
+        return make_error<ZMatrix>(MathError::domain_error);
+    }
+    const ZMatrix id = ZMatrix::identity(a.rows);
+    ZMatrix x = a;
+    bool scaling = true;
+    double previous = std::numeric_limits<double>::infinity();
+    for (int step = 0; step < 100; ++step) {
+        auto inverse = dense_solve(x, id);
+        if (!inverse) {
+            return inverse;
+        }
+        double mu = 1.0;
+        if (scaling) {
+            mu = std::sqrt(inverse->frobenius() / x.frobenius());
+        }
+        const ZMatrix next = x.scaled(0.5 * mu).plus(inverse->scaled(0.5 / mu));
+        const double change = next.minus(x).frobenius() / next.frobenius();
+        x = next;
+        if (!x.is_finite()) {
+            return make_error<ZMatrix>(MathError::overflow);
+        }
+        if (change < 1e-2) {
+            scaling = false;
+        }
+        // Quadratic convergence until rounding stops it.
+        if (change <= 16.0 * kEps || (change < 1e-8 && change >= previous)) {
+            return x;
+        }
+        previous = change;
+    }
+    return make_error<ZMatrix>(MathError::not_converged);
+}
+
+auto matrix_cos(const ZMatrix& a) -> Result<ZMatrix> {
+    auto plus = expm_pade13(a.scaled({0.0, 1.0}));
+    auto minus = expm_pade13(a.scaled({0.0, -1.0}));
+    if (!plus || !minus) {
+        return make_error<ZMatrix>(!plus ? plus.error() : minus.error());
+    }
+    return finite_or_overflow(plus->value.plus(minus->value).scaled(0.5));
+}
+
+auto matrix_sin(const ZMatrix& a) -> Result<ZMatrix> {
+    auto plus = expm_pade13(a.scaled({0.0, 1.0}));
+    auto minus = expm_pade13(a.scaled({0.0, -1.0}));
+    if (!plus || !minus) {
+        return make_error<ZMatrix>(!plus ? plus.error() : minus.error());
+    }
+    return finite_or_overflow(plus->value.minus(minus->value).scaled({0.0, -0.5}));
+}
+
+auto schur_parlett(const ZMatrix& a, const ComplexDerivatives& f) -> Result<ZMatrix> {
+    if (!f) {
+        return make_error<ZMatrix>(MathError::domain_error);
+    }
+    auto s = complex_schur(a);
+    if (!s) {
+        return make_error<ZMatrix>(s.error());
+    }
+    const std::size_t n = a.rows;
+    // Clusters: the connected components of "closer than 0.1".
+    std::vector<std::size_t> cluster(n);
+    std::ranges::iota(cluster, std::size_t{0});
+    for (std::size_t i = 0; i < n; ++i) {
+        for (std::size_t j = 0; j < i; ++j) {
+            if (std::abs(s->t(i, i) - s->t(j, j)) <= 0.1) {
+                const std::size_t from = cluster.at(i);
+                const std::size_t to = cluster.at(j);
+                std::ranges::replace(cluster, from, to);
+            }
+        }
+    }
+    // Bring the clusters together, one at a time.
+    ComplexSchur ordered = *s;
+    std::vector<std::size_t> labels = cluster;
+    std::vector<std::size_t> starts;
+    std::size_t placed = 0;
+    while (placed < n) {
+        const std::size_t label = labels.at(placed);
+        std::vector<bool> select(n, false);
+        for (std::size_t i = 0; i < n; ++i) {
+            select.at(i) = i < placed || labels.at(i) == label;
+        }
+        auto next = reorder_schur(ordered, select);
+        if (!next) {
+            return make_error<ZMatrix>(next.error());
+        }
+        ordered = std::move(*next);
+        std::vector<std::size_t> moved;
+        for (const bool wanted : {true, false}) {
+            for (std::size_t i = 0; i < n; ++i) {
+                if (select.at(i) == wanted) {
+                    moved.push_back(labels.at(i));
+                }
+            }
+        }
+        labels = std::move(moved);
+        starts.push_back(placed);
+        placed += static_cast<std::size_t>(std::ranges::count(labels, label));
+    }
+    starts.push_back(n);
+    const ZMatrix& t = ordered.t;
+    ZMatrix out = ZMatrix::zero(n, n);
+    const std::size_t blocks = starts.size() - 1;
+    for (std::size_t b = 0; b < blocks; ++b) {
+        const std::size_t lo = starts.at(b);
+        const std::size_t m = starts.at(b + 1) - lo;
+        const ZMatrix diagonal = block_of(t, lo, lo, m, m);
+        Complex64 mean{};
+        for (std::size_t i = 0; i < m; ++i) {
+            mean += diagonal(i, i) / static_cast<double>(m);
+        }
+        const ZMatrix shifted = diagonal.minus(ZMatrix::identity(m).scaled(mean));
+        ZMatrix power = ZMatrix::identity(m);
+        ZMatrix sum = ZMatrix::zero(m, m);
+        double factorial = 1.0;
+        int quiet = 0;
+        // A single eigenvalue needs no series.
+        for (std::size_t k = 0; k < (m == 1 ? 1 : 80) && quiet < 3; ++k) {
+            auto derivative = f(mean, k);
+            if (!derivative) {
+                return make_error<ZMatrix>(derivative.error());
+            }
+            if (k > 0) {
+                power = power.times(shifted);
+                factorial *= static_cast<double>(k);
+            }
+            const ZMatrix term = power.scaled(*derivative / factorial);
+            sum = sum.plus(term);
+            // Three negligible terms in a row once the nilpotent part has had its turn.
+            quiet = k >= m && term.frobenius() <= kEps * sum.frobenius() ? quiet + 1 : 0;
+        }
+        if (m > 1 && quiet < 3) {
+            return make_error<ZMatrix>(MathError::not_converged);
+        }
+        put_block(out, lo, lo, sum);
+    }
+    // F T = T F, one superdiagonal of blocks at a time: T_ii X - X T_jj = F_ii T_ij - T_ij F_jj
+    // plus the terms through the blocks between.
+    for (std::size_t distance = 1; distance < blocks; ++distance) {
+        for (std::size_t i = 0; i + distance < blocks; ++i) {
+            const std::size_t j = i + distance;
+            const std::size_t ri = starts.at(i);
+            const std::size_t rj = starts.at(j);
+            const std::size_t mi = starts.at(i + 1) - ri;
+            const std::size_t mj = starts.at(j + 1) - rj;
+            const ZMatrix tij = block_of(t, ri, rj, mi, mj);
+            ZMatrix rhs = block_of(out, ri, ri, mi, mi)
+                              .times(tij)
+                              .minus(tij.times(block_of(out, rj, rj, mj, mj)));
+            for (std::size_t k = i + 1; k < j; ++k) {
+                const std::size_t rk = starts.at(k);
+                const std::size_t mk = starts.at(k + 1) - rk;
+                rhs = rhs.plus(block_of(out, ri, rk, mi, mk).times(block_of(t, rk, rj, mk, mj)))
+                          .minus(block_of(t, ri, rk, mi, mk).times(block_of(out, rk, rj, mk, mj)));
+            }
+            ZMatrix x = ZMatrix::zero(mi, mj);
+            for (std::size_t c = 0; c < mj; ++c) {
+                for (std::size_t r = mi; r-- > 0;) {
+                    Complex64 acc = rhs(r, c);
+                    for (std::size_t k = r + 1; k < mi; ++k) {
+                        acc -= t(ri + r, ri + k) * x(k, c);
+                    }
+                    for (std::size_t k = 0; k < c; ++k) {
+                        acc += x(r, k) * t(rj + k, rj + c);
+                    }
+                    x(r, c) = acc / (t(ri + r, ri + r) - t(rj + c, rj + c));
+                }
+            }
+            put_block(out, ri, rj, x);
+        }
+    }
+    return back_transform(ordered, out);
+}
+
+// --- Magnus ---------------------------------------------------------------------------
+
+namespace {
+
+[[nodiscard]] auto sample(const MatrixOfTime& a, double t) -> Result<ZMatrix> {
+    auto m = a(t);
+    if (m && !square_input(*m)) {
+        return make_error<ZMatrix>(MathError::domain_error);
+    }
+    return m;
+}
+
+[[nodiscard]] auto exponential_of(const ZMatrix& omega) -> Result<ZMatrix> {
+    return expm_pade13(omega).transform([](const Expm& e) { return e.value; });
+}
+
+}  // namespace
+
+auto magnus_step4(const MatrixOfTime& a, double t, double h) -> Result<ZMatrix> {
+    if (!a || !std::isfinite(t) || !std::isfinite(h)) {
+        return make_error<ZMatrix>(MathError::domain_error);
+    }
+    const double offset = std::sqrt(3.0) / 6.0;
+    auto a1 = sample(a, t + (0.5 - offset) * h);
+    auto a2 = sample(a, t + (0.5 + offset) * h);
+    if (!a1 || !a2) {
+        return make_error<ZMatrix>(!a1 ? a1.error() : a2.error());
+    }
+    if (a1->rows != a2->rows) {
+        return make_error<ZMatrix>(MathError::domain_error);
+    }
+    const ZMatrix omega = a1->plus(*a2).scaled(0.5 * h).plus(
+        commutator(*a2, *a1).scaled(std::sqrt(3.0) * h * h / 12.0));
+    return exponential_of(omega);
+}
+
+auto magnus_step6(const MatrixOfTime& a, double t, double h) -> Result<ZMatrix> {
+    if (!a || !std::isfinite(t) || !std::isfinite(h)) {
+        return make_error<ZMatrix>(MathError::domain_error);
+    }
+    const double offset = std::sqrt(15.0) / 10.0;
+    auto a1 = sample(a, t + (0.5 - offset) * h);
+    auto a2 = sample(a, t + 0.5 * h);
+    auto a3 = sample(a, t + (0.5 + offset) * h);
+    if (!a1 || !a2 || !a3) {
+        return make_error<ZMatrix>(!a1 ? a1.error() : (!a2 ? a2.error() : a3.error()));
+    }
+    if (a1->rows != a2->rows || a2->rows != a3->rows) {
+        return make_error<ZMatrix>(MathError::domain_error);
+    }
+    const ZMatrix b1 = a2->scaled(h);
+    const ZMatrix b2 = a3->minus(*a1).scaled(std::sqrt(15.0) * h / 3.0);
+    const ZMatrix b3 = a3->minus(a2->scaled(2.0)).plus(*a1).scaled(10.0 * h / 3.0);
+    const ZMatrix c1 = commutator(b1, b2);
+    const ZMatrix c2 = commutator(b1, b3.scaled(2.0).plus(c1)).scaled(-1.0 / 60.0);
+    const ZMatrix omega =
+        b1.plus(b3.scaled(1.0 / 12.0))
+            .plus(commutator(c1.minus(b1.scaled(20.0)).minus(b3), b2.plus(c2)).scaled(1.0 / 240.0));
+    return exponential_of(omega);
+}
+
+auto magnus_propagator(const MatrixOfTime& a, double t0, double t1, std::size_t steps, int order)
+    -> Result<ZMatrix> {
+    if (!a || !std::isfinite(t0) || !std::isfinite(t1) || steps == 0 || steps > 1'000'000 ||
+        (order != 4 && order != 6)) {
+        return make_error<ZMatrix>(MathError::domain_error);
+    }
+    const double h = (t1 - t0) / static_cast<double>(steps);
+    ZMatrix y;
+    for (std::size_t i = 0; i < steps; ++i) {
+        const double t = t0 + static_cast<double>(i) * h;
+        auto step = order == 4 ? magnus_step4(a, t, h) : magnus_step6(a, t, h);
+        if (!step) {
+            return step;
+        }
+        if (i > 0 && step->rows != y.rows) {
+            return make_error<ZMatrix>(MathError::domain_error);
+        }
+        y = i == 0 ? std::move(*step) : step->times(y);
+        if (!y.is_finite()) {
+            return make_error<ZMatrix>(MathError::overflow);
+        }
+    }
+    return y;
+}
+
+}  // namespace nimblecas

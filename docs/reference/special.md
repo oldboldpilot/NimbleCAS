@@ -97,8 +97,9 @@ parameters. The regression tests keep a fixed subset.
 ## Limits on the degree
 
 The recurrences in a degree or an order stop at 10,000,000 steps: a larger degree is
-`not_implemented`. `jacobi_poly` with alpha + beta < -1 uses an explicit sum instead of the
-recurrence, whose divisors vanish there, and accepts degrees up to 2000. `spherical_harmonic` is
+`not_implemented`. With a parameter below -1, or alpha + beta < -1, `jacobi_poly` runs its recurrence in
+double-double arithmetic, and takes the explicit sum where the recurrence divides by 0 or loses all digits. Where the
+sum keeps fewer than 13 digits too, the result is `not_implemented`. `spherical_harmonic` is
 computed in scaled arithmetic and does not overflow when `assoc_legendre_p` does.
 
 ## See also
