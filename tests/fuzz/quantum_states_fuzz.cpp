@@ -103,6 +103,29 @@ auto spectrum(std::uint64_t seed, std::int64_t size) -> fuzz::Verdict {
                      same(multiply(*u, u->adjoint()).value(), StateMatrix::identity(n), 1e-12),
                  "V D V+ = A");
 }
+// The rows of the matrix that from_rows made are the rows given to it, and a write through a row is seen by the entry.
+auto rows_of(std::uint64_t seed, std::int64_t size) -> fuzz::Verdict {
+    std::mt19937_64 engine(seed);
+    std::uniform_real_distribution<double> entry(-1.0, 1.0);
+    const auto n = static_cast<std::size_t>(size);
+    std::vector<std::vector<cd>> rows(n, std::vector<cd>(n));
+    for (cd& x : rows | std::views::join) {
+        x = cd{entry(engine), entry(engine)};
+    }
+    auto m = StateMatrix::from_rows(rows);
+    if (!m) {
+        return holds(false, "from_rows refused a square matrix");
+    }
+    for (const auto& [i, given] : std::views::zip(std::views::iota(std::size_t{0}), rows)) {
+        if (!std::ranges::equal(std::as_const(*m).row(i), given)) {
+            return holds(false, std::format("row {}", i));
+        }
+    }
+    m->row(n - 1).back() = cd{2.0, 3.0};
+    return holds(std::as_const(*m).row(n - 1).back() == cd{2.0, 3.0} &&
+                     std::ranges::equal(std::as_const(*m).row(0) | std::views::take(n - 1), rows.front() | std::views::take(n - 1)),
+                 "a write through a row");
+}
 auto measures(std::uint64_t seed, std::int64_t size) -> fuzz::Verdict {
     Draw draw(seed);
     const auto n = static_cast<std::size_t>(size);
@@ -364,6 +387,7 @@ auto main() -> int {
     using fuzz::reals;
     const auto seed = fuzz::Arbitrary<std::uint64_t>::make();
     return fuzz::Suite("fuzz: nimblecas.quantum_states", 60)
+        .function("StateMatrix::row", rows_of, seed, integers(1, 6))
         .function("add", algebra, seed, integers(1, 5))
         .function("multiply", algebra, seed, integers(1, 5))
         .function("tensor_product", algebra, seed, integers(1, 5))
