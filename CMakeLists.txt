@@ -166,6 +166,24 @@ target_sources(nimblecas_krylov PUBLIC
 target_link_libraries(nimblecas_krylov
   PUBLIC nimblecas_matrix nimblecas_ratpoly nimblecas_core std_module)
 
+# ---- nimblecas.eigensolve : eigenvalues, singular values and pseudospectra in double precision ----
+add_library(nimblecas_eigensolve ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_eigensolve PUBLIC
+  FILE_SET CXX_MODULES FILES src/eigensolve/eigensolve.cppm)
+target_sources(nimblecas_eigensolve PRIVATE
+  src/eigensolve/dense.cpp src/eigensolve/iterative.cpp src/eigensolve/nonlinear.cpp)
+target_link_libraries(nimblecas_eigensolve PUBLIC nimblecas_core std_module)
+
+# ---- nimblecas.collocation : collocation, coefficient and element spectral methods ----
+add_library(nimblecas_collocation ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_collocation PUBLIC
+  FILE_SET CXX_MODULES FILES src/collocation/collocation.cppm)
+target_sources(nimblecas_collocation PRIVATE
+  src/collocation/collocation.cpp src/collocation/bases.cpp)
+target_link_libraries(nimblecas_collocation
+  PUBLIC nimblecas_eigensolve nimblecas_quadrature nimblecas_core std_module
+  PRIVATE nimblecas_fft)
+
 # ---- nimblecas.stats : descriptive statistics & covariance matrix (§7.7) ----
 add_library(nimblecas_stats ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_stats PUBLIC
@@ -2345,6 +2363,16 @@ add_executable(stationary_tests tests/stationary_tests.cpp)
 target_link_libraries(stationary_tests
   PRIVATE nimblecas_stationary nimblecas_core nimblecas_testing std_module)
 add_test(NAME stationary_tests COMMAND stationary_tests)
+add_executable(eigensolve_tests tests/eigensolve_tests.cpp)
+target_link_libraries(eigensolve_tests
+  PRIVATE nimblecas_eigensolve nimblecas_core nimblecas_testing std_module)
+add_test(NAME eigensolve_tests COMMAND eigensolve_tests)
+
+add_executable(collocation_tests tests/collocation_tests.cpp)
+target_link_libraries(collocation_tests
+  PRIVATE nimblecas_collocation nimblecas_eigensolve nimblecas_quadrature nimblecas_core nimblecas_testing std_module)
+add_test(NAME collocation_tests COMMAND collocation_tests)
+
 add_executable(quadrature_tests tests/quadrature_tests.cpp)
 target_link_libraries(quadrature_tests
   PRIVATE nimblecas_quadrature nimblecas_core nimblecas_testing std_module)
@@ -2680,6 +2708,8 @@ nimblecas_add_fuzz(bigint nimblecas_fuzz_exact)
 nimblecas_add_fuzz(ratpoly nimblecas_fuzz_exact)
 nimblecas_add_fuzz(sat)
 nimblecas_add_fuzz(maxsat)
+nimblecas_add_fuzz(eigensolve)
+nimblecas_add_fuzz(collocation nimblecas_eigensolve nimblecas_quadrature)
 nimblecas_add_fuzz(quadrature)
 nimblecas_add_fuzz(odesolve)
 nimblecas_add_fuzz(stationary)

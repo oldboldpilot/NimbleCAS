@@ -14,6 +14,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_bondstrat.cpp
   src/standard_library/bind_calcvar.cpp
   src/standard_library/bind_celestial.cpp
+  src/standard_library/bind_collocation.cpp
   src/standard_library/bind_combinatorics.cpp
   src/standard_library/bind_compsense.cpp
   src/standard_library/bind_contfrac.cpp
@@ -29,6 +30,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_dsp.cpp
   src/standard_library/bind_dynamics.cpp
   src/standard_library/bind_eigen.cpp
+  src/standard_library/bind_eigensolve.cpp
   src/standard_library/bind_evalnum.cpp
   src/standard_library/bind_exotics.cpp
   src/standard_library/bind_expand.cpp
@@ -145,6 +147,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_bondstrat
   nimblecas_calcvar
   nimblecas_celestial
+  nimblecas_collocation
   nimblecas_combinatorics
   nimblecas_compsense
   nimblecas_contfrac
@@ -160,6 +163,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_dsp
   nimblecas_dynamics
   nimblecas_eigen
+  nimblecas_eigensolve
   nimblecas_evalnum
   nimblecas_exotics
   nimblecas_expand
