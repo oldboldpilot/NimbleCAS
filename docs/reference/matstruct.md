@@ -122,6 +122,21 @@ error — a bad shape or partition maps to `false`.
 
 ```cpp
 import nimblecas.matstruct;
+
+const Matrix a = mat({{4, 2}, {2, 5}});
+auto g = cholesky_exact(a);
+t.expect(g.has_value(), "exact Cholesky exists (perfect-square pivots)");
+t.expect(g->at(0, 0) == ri(2) && g->at(0, 1).is_zero() &&
+             g->at(1, 0) == ri(1) && g->at(1, 1) == ri(2),
+         "G == [[2,0],[1,2]]");
+```
+
+These lines build the exact Cholesky factor of `[[4,2],[2,5]]` and check that it is `[[2,0],[1,2]]`.
+
+The block below checks the other builders, the LDL^T factor, positive-definiteness and the Hessenberg form. Each comment gives the expected value.
+
+```cpp
+import nimblecas.matstruct;
 import nimblecas.matrix;
 import nimblecas.ratpoly;
 using namespace nimblecas;
@@ -222,4 +237,3 @@ const auto h = hessenberg_form(mat({{ri(4), ri(1), ri(2), ri(3)},
 - [`nimblecas.ratpoly`](ratpoly.md) — the exact `Rational` field the entries
   live in.
 - [Documentation hub](../Index.md)
-```

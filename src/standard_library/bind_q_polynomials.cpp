@@ -25,6 +25,7 @@ static auto bind_q_polynomials_0(nimblecas::Library& library) -> void {
     library.add("q_polynomials", "exact_basic_hypergeometric", [](const std::int64_t& a0, const std::span<const BigRational>& a1, const std::span<const BigRational>& a2, const BigRational& a3, const BigRational& a4) { return exact_basic_hypergeometric(a0, a1, a2, a3, a4); });
     library.add("q_polynomials", "q_stirling", [](const std::int64_t& a0, const std::int64_t& a1, const BigRational& a2) { return q_stirling(a0, a1, a2); });
     library.add("q_polynomials", "q_euler_number", [](const std::int64_t& a0, const std::int64_t& a1, const BigRational& a2) { return q_euler_number(a0, a1, a2); });
+    library.add("q_polynomials", "q_bernoulli_polynomial", [](const std::int64_t& a0, const BigRational& a1) { return q_bernoulli_polynomial(a0, a1); });
     library.add("q_polynomials", "q_derivative", [](const BigRationalPoly& a0, const BigRational& a1) { return q_derivative(a0, a1); });
     library.add("q_polynomials", "q_antiderivative", [](const BigRationalPoly& a0, const BigRational& a1) { return q_antiderivative(a0, a1); });
     library.add("q_polynomials", "q_hahn", [](const std::int64_t& a0, const BigRational& a1, const BigRational& a2, const std::int64_t& a3, const BigRational& a4) { return q_hahn(a0, a1, a2, a3, a4); });

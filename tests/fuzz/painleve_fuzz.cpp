@@ -88,12 +88,21 @@ auto stopped(const Equation& e, const Point& start, double z) -> fuzz::Verdict {
 auto composed(const Equation& e, const Point& start, double z) -> fuzz::Verdict {
     return std::fmod(start.value * 64.0, 2.0) == 0.0 ? way_back(e, start, z) : stopped(e, start, z);
 }
+// One law of several, by the last bits of the slope: a solution can take a second, and every law needs several.
+template <class... Laws>
+auto one_of(double slope, const Laws&... laws) -> fuzz::Verdict {
+    const auto wanted = static_cast<std::size_t>(std::fmod(std::abs(slope) * 64.0, static_cast<double>(sizeof...(Laws))));
+    fuzz::Verdict out = fuzz::skip();
+    std::size_t k = 0;
+    ((k++ == wanted ? void(out = laws()) : void()), ...);
+    return out;
+}
 auto first(double z0, double w, double slope, double z) -> fuzz::Verdict { return composed({1, 0.0, 0.0, 0.0, 0.0}, {z0, w, slope}, z); }
 // 32.7(ii).
 auto second(double alpha, double z0, double w, double slope, double z) -> fuzz::Verdict {
     const Equation e{2, alpha, 0.0, 0.0, 0.0};
     const Point p{z0, w, slope};
-    const auto minus = same(e, p, z, {2, -alpha, 0.0, 0.0, 0.0}, negated(p), z, negated, "-alpha");
+    const auto minus = [&] { return same(e, p, z, {2, -alpha, 0.0, 0.0, 0.0}, negated(p), z, negated, "-alpha"); };
     // T^- of the solution for alpha + 1 is the solution for alpha.
     const auto up = [](double a, const Point& q) {
         const double d = 2.0 * q.value * q.value + 2.0 * q.derivative + q.z;
@@ -108,26 +117,26 @@ auto second(double alpha, double z0, double w, double slope, double z) -> fuzz::
         const double c = 2.0 * a - 1.0;
         return Point{q.z, -q.value - c / d, -q.derivative + c * (4.0 * q.value * q.derivative - 2.0 * second_derivative + 1.0) / (d * d)};
     };
-    const auto shifted = same(e, p, z, {2, alpha + 1.0, 0.0, 0.0, 0.0}, up(alpha, p), z, down, "alpha + 1");
-    return both(composed(e, p, z), both(minus, shifted));
+    const auto shifted = [&] { return same(e, p, z, {2, alpha + 1.0, 0.0, 0.0, 0.0}, up(alpha, p), z, down, "alpha + 1"); };
+    return one_of(slope, [&] { return composed(e, p, z); }, minus, shifted);
 }
 // 32.7(iii): -w and 1 / w.
 auto third(double alpha, double beta, double gamma, double delta, double z0, double w, double slope, double z) -> fuzz::Verdict {
     const Equation e{3, alpha, beta, gamma, delta};
     const Point p{z0, w, slope};
-    return both(composed(e, p, z), both(same(e, p, z, {3, -alpha, -beta, gamma, delta}, negated(p), z, negated, "-w"), same(e, p, z, {3, -beta, -alpha, -delta, -gamma}, inverted(p), z, inverted, "1 / w")));
+    return one_of(slope, [&] { return composed(e, p, z); }, [&] { return same(e, p, z, {3, -alpha, -beta, gamma, delta}, negated(p), z, negated, "-w"); }, [&] { return same(e, p, z, {3, -beta, -alpha, -delta, -gamma}, inverted(p), z, inverted, "1 / w"); });
 }
 auto fourth(double alpha, double beta, double z0, double w, double slope, double z) -> fuzz::Verdict {
     const Equation e{4, alpha, beta, 0.0, 0.0};
     const Point p{z0, w, slope};
-    return both(composed(e, p, z), same(e, p, z, e, mirrored(p), -z, mirrored, "-w(-z)"));
+    return one_of(slope, [&] { return composed(e, p, z); }, [&] { return same(e, p, z, e, mirrored(p), -z, mirrored, "-w(-z)"); });
 }
 // 32.7(v): w(-z) and 1 / w.
 auto fifth(double alpha, double beta, double gamma, double delta, double z0, double w, double slope, double z) -> fuzz::Verdict {
     const Equation e{5, alpha, beta, gamma, delta};
     const Point p{z0, w, slope};
     const auto turned = [](const Point& q) { return Point{-q.z, q.value, -q.derivative}; };
-    return both(composed(e, p, z), both(same(e, p, z, {5, alpha, beta, -gamma, delta}, turned(p), -z, turned, "w(-z)"), same(e, p, z, {5, -beta, -alpha, -gamma, delta}, inverted(p), z, inverted, "1 / w")));
+    return one_of(slope, [&] { return composed(e, p, z); }, [&] { return same(e, p, z, {5, alpha, beta, -gamma, delta}, turned(p), -z, turned, "w(-z)"); }, [&] { return same(e, p, z, {5, -beta, -alpha, -gamma, delta}, inverted(p), z, inverted, "1 / w"); });
 }
 // 32.7(vii): 1 - w(1 - z), and 1 / w at 1 / z.
 auto sixth(double alpha, double beta, double gamma, double delta, double z0, double w, double slope, double z) -> fuzz::Verdict {
@@ -135,7 +144,7 @@ auto sixth(double alpha, double beta, double gamma, double delta, double z0, dou
     const Point p{z0, w, slope};
     const auto other = [](const Point& q) { return Point{1.0 - q.z, 1.0 - q.value, q.derivative}; };
     const auto over = [](const Point& q) { return Point{1.0 / q.z, 1.0 / q.value, q.derivative * q.z * q.z / (q.value * q.value)}; };
-    return both(composed(e, p, z), both(same(e, p, z, {6, alpha, -gamma, -beta, delta}, other(p), 1.0 - z, other, "1 - w(1 - z)"), same(e, p, z, {6, -beta, -alpha, gamma, delta}, over(p), 1.0 / z, over, "1 / w(1 / z)")));
+    return one_of(slope, [&] { return composed(e, p, z); }, [&] { return same(e, p, z, {6, alpha, -gamma, -beta, delta}, other(p), 1.0 - z, other, "1 - w(1 - z)"); }, [&] { return same(e, p, z, {6, -beta, -alpha, gamma, delta}, over(p), 1.0 / z, over, "1 / w(1 / z)"); });
 }
 
 }  // namespace
@@ -159,7 +168,7 @@ auto main() -> int {
         return PainleveEquation{number, number == 1 ? 0.0 : v.at(1), number <= 2 ? 0.0 : v.at(2), four ? v.at(3) : 0.0, four ? v.at(4) : v.back() > 1.9 ? 1.0 : 0.0};
     });
     const auto points = fuzz::mapped(fuzz::vectors_of(wild, 3, 3), [](const std::vector<double>& v) { return PainlevePoint{v.front(), v.at(1), v.back()}; });
-    return fuzz::Suite("fuzz: nimblecas.painleve", 8)
+    return fuzz::Suite("fuzz: nimblecas.painleve", 20)
         .function("painleve", first, z, w, w, z)
         .function("painleve", second, parameter, z, w, w, z)
         .function("painleve", third, parameter, parameter, parameter, parameter, positive, w, w, positive)

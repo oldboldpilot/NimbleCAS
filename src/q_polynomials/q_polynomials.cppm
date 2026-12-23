@@ -37,6 +37,10 @@ constexpr std::int64_t kMaxQOrder = 200;
 [[nodiscard]] auto q_stirling(std::int64_t m, std::int64_t s, const BigRational& q) -> Result<BigRational>;
 [[nodiscard]] auto q_euler_number(std::int64_t m, std::int64_t s, const BigRational& q) -> Result<BigRational>;
 
+// The polynomial P with beta_n(x, q) = P(q^x) for the q-Bernoulli polynomials beta_n of 17.3.7. domain_error for
+// q = 0 and for q^k = 1 with 1 <= k <= n + 1.
+[[nodiscard]] auto q_bernoulli_polynomial(std::int64_t n, const BigRational& q) -> Result<BigRationalPoly>;
+
 // (f(x) - f(qx)) / ((1 - q) x), the derivative for q = 1, and its inverse without a constant term (the q-integral from 0 to x).
 [[nodiscard]] auto q_derivative(const BigRationalPoly& f, const BigRational& q) -> Result<BigRationalPoly>;
 [[nodiscard]] auto q_antiderivative(const BigRationalPoly& f, const BigRational& q) -> Result<BigRationalPoly>;

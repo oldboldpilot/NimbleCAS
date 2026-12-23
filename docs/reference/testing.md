@@ -25,6 +25,9 @@ Accumulates the outcome of the expectations made inside a single test case.
 | `expect` | `auto expect(bool condition, std::string_view what) -> TestContext&` | Records a check; on failure stores `what`. Chainable. |
 | `expect_eq` | `template<class A, class B> auto expect_eq(const A&, const B&, std::string_view) -> TestContext&` | `expect(actual == expected, what)`. |
 | `expect_ne` | `template<class A, class B> auto expect_ne(const A&, const B&, std::string_view) -> TestContext&` | `expect(!(lhs == rhs), what)`. |
+| `with` | `template<class Expected, class Use> auto with(const Expected&, std::string_view, const Use&) -> TestContext&` | If result has a value, calls `use` on it; otherwise fails with `what`. Chainable. |
+| `expect_that` | `template<class Expected, class Predicate> auto expect_that(const Expected&, const Predicate&, std::string_view) -> TestContext&` | If result holds a value that `holds` accepts, passes; otherwise fails with `what`. Chainable. |
+| `expect_error` | `template<class Expected, class Error> auto expect_error(const Expected&, const Error&, std::string_view) -> TestContext&` | If result holds `error`, passes; otherwise fails with `what`. Chainable. |
 | `ok` | `auto ok() const noexcept -> bool` | `true` if no expectation failed. |
 | `checks` | `auto checks() const noexcept -> std::size_t` | Number of expectations recorded. |
 | `failures` | `auto failures() const noexcept -> std::span<const std::string>` | The messages of failed expectations. |
@@ -77,6 +80,18 @@ auto main() -> int {
         });
     return suite.run();   // 0 = all passed
 }
+```
+
+A test uses `with`, `expect_that`, and `expect_error` instead of `value()`, `*result`, or `error()`, so that it never reads something that is not there.
+
+```cpp
+const std::expected<int, int> ok = 42;
+ctx.with(ok, "has value", [](int v) {
+        // used only if ok holds a value
+    })
+    .expect_that(ok, [](int v) { return v == 42; }, "equals 42");
+const std::expected<int, int> err = std::unexpected(-1);
+ctx.expect_error(err, -1, "has error -1");
 ```
 
 ## See also

@@ -6,15 +6,10 @@ compsense
 control
 dae
 exotics
-extrapolation
 filter
-hmm
 hyptest
 inteq
-interpolation
-jit
 mechanics
-modgcd_dist
 montecarlo
 optimize
 parallel
@@ -36,7 +31,6 @@ qmc
 quantum
 riskextra
 rng
-sat_compile
 sat_dist
 sde
 search
@@ -47,11 +41,9 @@ smc
 spectral
 splines
 statinfer
-stats
 stochastic
 symconst
 taskdag
-taskdag_sched
 taskdag_sgee
 wavelets
 webexport

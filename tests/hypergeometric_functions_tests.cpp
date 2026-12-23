@@ -66,6 +66,32 @@ auto general(TestContext& t) -> void {
     near(t, complex_hypergeom_pfq(std::vector<Complex>{{-3.0, 0.0}, {1.0, 0.0}, {1.0, 0.0}, {2.0, 0.0}}, std::vector<Complex>{{0.5, 0.0}}, {7.0, 0.0}), -153433.4, "complex_hypergeom_pfq");
 }
 
+// Outside of the disk of convergence of 3F2 and 4F3.
+auto continuation(TestContext& t) -> void {
+    const std::vector<Complex> ones{1.0, 1.0, 1.0};
+    const std::vector<Complex> twos{2.0, 2.0};
+    // Li_2(z) / z
+    near(t, complex_hypergeom_pfq(ones, twos, -1.5), 0.7649204402503805027, "Li_2(-1.5)");
+    near(t, complex_hypergeom_pfq(ones, twos, 2.0), {1.233700550136169827, -1.088793045151801065}, "Li_2 on the cut, from below");
+    near(t, complex_hypergeom_pfq(ones, twos, {2.0, 1e-300}), {1.233700550136169827, 1.088793045151801065}, "Li_2 above the cut");
+    near(t, complex_hypergeom_pfq(ones, twos, 1.0), 1.644934066848226436, "zeta(2)");
+    // (2 K / pi)^2 by Clausen's formula
+    const std::vector<Complex> halves{0.5, 0.5, 0.5};
+    const std::vector<Complex> pair{1.0, 1.0};
+    near(t, complex_hypergeom_pfq(halves, pair, 1.0), 1.393203929685676859, "Clausen at 1");
+    near(t, complex_hypergeom_pfq(halves, pair, 0.99999), 1.391194961424258115, "Clausen next to 1");
+    near(t, complex_hypergeom_pfq(halves, pair, 1.0000001), {1.393203887583050459, -0.0002013168384108775482}, "Clausen beyond 1");
+    const std::vector<Complex> upper{0.5, 1.25, 0.75};
+    const std::vector<Complex> lower{1.5, 2.25};
+    near(t, complex_hypergeom_pfq(upper, lower, -3.99), 0.7400641449731012815, "3F2 by its equation");
+    near(t, complex_hypergeom_pfq(upper, lower, -4.01), 0.7393637485913302934, "3F2 by 16.8.8");
+    near(t, complex_hypergeom_pfq(std::vector<Complex>{0.5, 0.5, 0.5, 0.5}, std::vector<Complex>{1.0, 1.0, 1.0}, -30.0), 0.6728973644642852599, "four equal parameters");
+    const std::vector<Complex> complex_upper{{0.5, 1.0}, {1.25, -0.5}, {0.75, 0.0}};
+    const std::vector<Complex> complex_lower{{1.5, 0.25}, {2.0, 0.0}};
+    near(t, complex_hypergeom_pfq(complex_upper, complex_lower, {1.5, 2.0}), {0.5002811800318585505, 0.3995645572983623628}, "complex parameters");
+    near(t, complex_hypergeom_pfq(complex_upper, complex_lower, {-1.5, -1.0}), {0.7034861684875729364, -0.2929008602840115535}, "complex parameters");
+}
+
 auto elementary(TestContext& t) -> void {
     // 13.6.1, 13.6.2, 15.4.1, 15.4.20 and sums that end.
     t.expect(olver_m(2.0, 2.0, 1.0) == Complex{std::numbers::e} && olver_m(0.0, -3.0, 5.0) == Complex{} && olver_m(0.0, 3.0, 5.0) == Complex{0.5}, "M");
@@ -107,7 +133,8 @@ auto refusals(TestContext& t) -> void {
     t.expect(tricomi_u(0.5, 1.0, 0.0) == domain && olver_f(1.0, 1.0, 1.0, 1.0) == domain, "singularities");
     t.expect(olver_m(1e5, 1.5, -1e5) == open && olver_m(0.5, 1e9, 1e9) == open, "large arguments");
     t.expect(complex_hypergeom_pfq(pair, none, 0.1) == domain && complex_hypergeom_pfq(pair, std::vector<Complex>{-2.0}, 0.1) == domain, "no series");
-    t.expect(complex_hypergeom_pfq(pair, std::vector<Complex>{1.0}, 1.5) == open && complex_hypergeom_pfq(none, none, nan) == domain, "outside the disk");
+    t.expect(complex_hypergeom_pfq(std::vector<Complex>{0.5, 0.5, 1.0}, std::vector<Complex>{1.0, 1.0}, 1.0) == domain && complex_hypergeom_pfq(none, none, nan) == domain, "no limit at 1");
+    t.expect(complex_hypergeom_pfq(std::vector<Complex>(13, 0.5), std::vector<Complex>(12, 1.0), 2.0) == open && complex_hypergeom_pfq(std::vector<Complex>{0.5, 0.5, 0.5}, std::vector<Complex>{1.0, 1.0}, {1.0, 1e-100}) == open, "outside the disk");
 }
 
 }  // namespace
@@ -118,6 +145,7 @@ auto main() -> int {
         .test("Tricomi", tricomi)
         .test("Gauss", gauss)
         .test("pFq", general)
+        .test("continuation of pFq", continuation)
         .test("elementary cases", elementary)
         .test("error bounds", bounds)
         .test("refusals", refusals)

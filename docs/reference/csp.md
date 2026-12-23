@@ -163,8 +163,9 @@ result, decided by the solver, not an error.
 | A search over more than `kMaxCspVariables` variables | `MathError::not_implemented` |
 | A returned complete assignment fails re-verification (internal bug) | `MathError::undefined_value` |
 
-There is **no `overflow`**: values are caller-supplied `std::int64_t`s the
-solvers never do arithmetic on, only pass to caller predicates. `ac3` emitting a
+The functional solvers have no `overflow` path: values are caller-supplied `std::int64_t`s
+they never do arithmetic on, only pass to caller predicates. The declarative layer does
+report `overflow` (see its table below). `ac3` emitting a
 disengaged optional (a domain emptied), a search returning `std::nullopt`, and
 `solution_count` returning `0` are all **successful** results describing an
 unsatisfiable CSP, never errors.
@@ -203,9 +204,9 @@ auto queens = [&](std::int64_t n) {
 };
 
 // Exact solution counts (limit 0 = enumerate the whole tree).
-solution_count(queens(4), 0).value();   // 2
 solution_count(queens(8), 0).value();   // 92
 solution_count(queens(8), 10).value();  // 10  (capped early by the limit)
+solution_count(queens(4), 0).value();   // 2
 
 // The lexicographically-first 4-queens placement (rows by column).
 backtracking_search(queens(4)).value().value();  // {1, 3, 0, 2}
@@ -316,6 +317,19 @@ pairwise not-equals — which is exactly what it means — because AC-3 propagat
 **binary** constraints only; leaving it in `general` would be identical in meaning and
 strictly weaker in pruning. And any constraint of arity two becomes a `BinaryConstraint`
 for the same reason.
+
+The declarative-layer functions and their results and errors:
+
+| Function | Result and errors |
+| :--- | :--- |
+| `WireCsp::num_vars()` | `std::size_t`, the number of variables (`domains.size()`). Never fails. |
+| `fixed_arity(kind)` | `std::optional<std::size_t>`: `2` for `not_equal`, `equal`, `less_equal` and `abs_diff_ne`; `std::nullopt` for `all_different`, `linear_eq`, `linear_le` and `table_allowed`. Never fails. |
+| `validate(w)` | `Result<void>`. `domain_error` for: no variables; an empty or non-increasing domain; a scope of fewer than 2 variables; a fixed arity that does not match; a scope index out of range or repeated; a wrong parameter count for the kind; a ragged `table_allowed` table. `overflow` for: `less_equal` or `abs_diff_ne` where `k = INT64_MIN` or the difference of the two domains cannot be represented; a linear kind whose weighted sum can overflow `int64`. |
+| `holds(c, values)` | `bool`. Tests one constraint on `values`, given in scope order. Requires `values.size() == c.scope.size()` and a constraint that has passed `validate`. |
+| `as_csp(w)` | `Result<Csp>`. Runs `validate` first and passes its errors on. Arity-2 constraints become binary; `all_different` becomes pairwise `not_equal`; other kinds stay general. |
+| `prefix_count(w, fixed_vars)` | `Result<std::uint64_t>`: the product of the first `fixed_vars` domain sizes. `domain_error` if `fixed_vars` exceeds the variable count; `overflow` if the product exceeds `uint64`; `validate` errors pass through. |
+| `prefix_assignment(w, fixed_vars, index)` | `Result<std::vector<std::int64_t>>`: the `index`-th prefix in ascending lexicographic order. `domain_error` if `index >= prefix_count`; `prefix_count` errors pass through. |
+| `restrict_prefix(w, assignment)` | `Result<WireCsp>`: the problem with the first `assignment.size()` variables fixed to single values. `domain_error` if the assignment is longer than the variable count or a value is not in its domain; `validate` errors pass through. |
 
 ### Overflow is refused once, not checked forever
 

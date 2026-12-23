@@ -1,0 +1,206 @@
+# Questions a user asks, and the functions that answer them: the known-answer test of catalog_search
+# and of scripts/catalog.py. A question succeeds when one of its functions is among the first five
+# results. A member of a class is written module.Class::member.
+#
+# The questions come from the Wolfram Language, DLMF and TAOCP coverage pages and from everyday
+# phrases, not from the names in the code. A function named here must exist.
+
+# Equations
+find root = scalar_root.bracketed_zero, nlsolve.newton, numeric.newton, solve.solve_poly, certified_roots.enclose_roots, numeric.bisection
+zero of a function on an interval = scalar_root.bracketed_zero, certified_roots.enclose_roots, numeric.bisection
+roots of a polynomial = solve.solve_poly, numeric.durand_kerner, certified_roots.polynomial_root_discs, numeigen.companion_eigenvalues, roots.isolate_real_roots, roots.rational_roots
+solve quadratic equation = solve.solve_poly
+how many real roots does a polynomial have = roots.count_real_roots
+system of nonlinear equations = nlsolve.newton, nlsolve.broyden, nlsolve.newton_krylov, certified_roots.enclose_solutions
+system of polynomial equations = groebner.solve_system, groebner.groebner_basis
+solve linear system = matrix.Matrix::solve, bigmatrix.BigMatrix::solve, matrix_functions.dense_solve, sparse_solvers.solve_sparse, eigensolve.solve_linear, linear_systems.solve, dense_solvers.RealLu::solve
+solve Ax=b with a sparse matrix = sparse_solvers.solve_sparse, sparse_solvers.SparseLu, krylov.gmres, krylov.conjugate_gradient
+chinese remainder theorem = numbertheory.crt
+solve a recurrence relation = rsolve.solve_linear_recurrence, recurrence.closed_form, rsolve.solve_first_order
+
+# Linear algebra
+matrix inverse = matrix.Matrix::inverse, dense_solvers.RealLu::inverse
+invert a matrix = matrix.Matrix::inverse, dense_solvers.RealLu::inverse
+determinant = matrix.Matrix::determinant, bigmatrix.BigMatrix::determinant
+det of a matrix = matrix.Matrix::determinant, bigmatrix.BigMatrix::determinant
+rank of a matrix = matrix.Matrix::rank, bigmatrix.BigMatrix::rank, linear_systems.rank_of
+eigenvalues of a symmetric matrix = statbase.symmetric_eigen, matrix_functions.hermitian_eigen, eigensolve.lobpcg, eigensolve.jacobi_eigen, eigensolve.tridiagonal_eigenpairs
+spectrum of a matrix = eigensolve.general_eigen, eigen.rational_eigenvalues, matrix_functions.hermitian_eigen, statbase.symmetric_eigen, linear_systems.eigenvalues, eigensolve.spectrum_slice
+eigen values of a large sparse matrix = eigensolve.lobpcg, eigensolve.krylov_schur, eigensolve.lanczos
+svd = svd.svd, numeric_forms.complex_svd, eigensolve.golub_kahan_svd, linear_systems.thin_svd, eigensolve.jacobi_svd, eigensolve.real_jacobi_svd
+singular value decomposition = svd.svd, numeric_forms.complex_svd, eigensolve.golub_kahan_svd, linear_systems.thin_svd, eigensolve.jacobi_svd, eigensolve.real_jacobi_svd
+lu factorization = matdecomp.lu_decompose, sparse_solvers.SparseLu
+qr decomposition = numeric_forms.householder_qr, qrschur.numeric_qr, qrschur.exact_orthogonal_qr
+cholesky = matstruct.cholesky_exact, statbase.spd_cholesky
+exponential of a matrix = matexp.matrix_exp, matrix_functions.expm_pade13
+logarithm of a matrix = matrix_functions.principal_log
+jordan normal form = jordan.jordan_form, jordan.rational_jordan_form
+smith normal form = homology.smith_normal_form, normal_forms.polynomial_smith_form
+characteristic polynomial = eigen.characteristic_polynomial, bigeigen.characteristic_polynomial
+is a matrix positive definite = matstruct.is_symmetric_positive_definite, analysis.is_positive_definite
+kronecker product = kronprod.kronecker_product
+tensor product = kronprod.kronecker_product, tensor_algebra.outer
+least squares = statinfer.ols, statbase.householder_least_squares, statinfer.weighted_ols, nlsolve.levenberg_marquardt, dense_solvers.minimum_norm_least_squares, dense_solvers.bounded_least_squares
+lattice reduction = diophantine.lll_reduce
+
+# Calculus and series
+derivative = diff.differentiate
+differentiate an expression = diff.differentiate
+partial derivatives of a vector function = vectorcalc.jacobian
+antiderivative = symint.integrate, integrate.integrate_rational, integrate.integrate_rational_extended
+definite integral = symint.integrate_definite, quadrature.integrate_adaptive
+numerical integration = quadrature.integrate_adaptive, quadrature.gauss_legendre, quadrature.integrate_box, quadrature.integrate_endpoint_singular
+integral of an oscillating function = oscillatory.integrate_oscillatory, oscillatory.integrate_fourier
+limit of a function = limits.limit, limits.limit_at_infinity
+taylor expansion = series.taylor_polynomial, series.taylor_coefficients
+pade approximation = pade.pade
+sum of an infinite series = numerical_limits.infinite_sum, extrapolation.levin_u, extrapolation.wynn_epsilon
+speed up convergence of a series = extrapolation.levin_u, extrapolation.wynn_epsilon, extrapolation.euler_transform, extrapolation.aitken, extrapolation.levin_t, extrapolation.levin_v, extrapolation.richardson_step, numerical_limits.infinite_sum
+inverse of a power series = umbral.series_reversion, bigpowerseries.BigPowerSeries::inverse, powerseries.PowerSeries::inverse
+continued fraction of a number = contfrac.from_rational, contfrac.convergents, contfrac.quadratic_irrational_cf
+gradient = vectorcalc.gradient
+curvature of a surface = diffgeom.gaussian_curvature, diffgeom.mean_curvature, diffgeom.principal_curvatures
+length of a curve = diffgeom.arc_length
+partial fraction decomposition = pfd.partial_fractions, pfd.square_free_partial_fractions
+simplify an expression = simplify.simplify
+
+# Transforms and signals
+fft = fft.fft, transforms.dft, fft.fft_real
+fast fourier transform = fft.fft, fft.fft_real, transforms.dft
+laplace transform = laplace.laplace_transform
+inverse laplace transform = laplace.inverse_laplace
+z transform = ztransform.z_transform
+wavelet transform = wavelets.dwt, wavelets.dwt_multi, wavelets.haar_dwt, wavelets.dwt_2d
+discrete cosine transform = transforms.dct
+convolution of two signals = fft.convolve, transforms.circular_convolution
+low pass filter design = filters.design_iir, filters.fir_from_window, filters.to_lowpass, dsp.fir_lowpass
+remove noise from a signal = wavelet_design.denoise, filters.savitzky_golay
+power spectrum estimate = spectra.welch, spectra.periodogram, spectra.multitaper, stochastic.power_spectral_density
+
+# Differential equations and dynamics
+ode solver = odesolve.solve_ivp, odesolve.solve_separable, ode.solve_higher_order, operator_method.solve_linear_ode
+runge kutta = odesolve.solve_ivp, odesolve.butcher_tableau, odesolve.ButcherTableau, odesolve.rodas4_tableau
+stiff differential equation = odesolve.solve_ivp, collocation.integrate_stiff, odesolve.rodas4_tableau
+boundary value problem = odesolve.solve_bvp_collocation, odesolve.solve_bvp_shooting, collocation.BoundaryValueProblem, collocation.solve_collocation
+heat equation = pde_separation.separate_variables, finite_elements.solve_parabolic, finite_differences.solve_heat_grid, pdenum.crank_nicolson_step, pdenum.mol_heat_operator
+stochastic differential equation = sde.euler_maruyama, sde.milstein, sde.simulate_terminal
+lyapunov exponent = chaos.map_lyapunov_spectrum, chaos.flow_lyapunov_spectrum
+kalman filter = kalman.kalman_update, kalman.kalman_predict, kalman.ekf_update
+pid controller tuning = control_design.tune_step, control_design.tune_ultimate, control_design.design_pid
+nyquist plot = linear_systems.nyquist
+
+# Optimization
+minimize a function = optimize.bfgs, optimize.nelder_mead, optimize.brent_minimize, optimize.l_bfgs, optimize.newton_method, optimize.gradient_descent
+linear programming = lp.maximize, ipm.solve_ipm, integer_programming.maximize_integer
+simplex method = lp.maximize, optimize.nelder_mead
+integer programming = integer_programming.maximize_integer
+quadratic program = control_design.solve_qp
+knapsack problem = integer_programming.bounded_knapsack, integer_programming.unbounded_knapsack
+travelling salesman = backtracking.travelling_salesman_held_karp, backtracking.travelling_salesman_branch_and_bound, metaheuristics.two_opt
+simulated annealing = metaheuristics.simulated_annealing
+genetic algorithm = metaheuristics.genetic_algorithm, metaheuristics.differential_evolution
+fit a curve to data = nlsolve.levenberg_marquardt, statinfer.ols, collocation.fit_chebyshev
+
+# Graphs
+minimum spanning tree = graph.minimum_spanning_forest
+mst = graph.minimum_spanning_forest
+shortest path = search.dijkstra, graph_algorithms.shortest_route, graph.bellman_ford, search.a_star, graph.floyd_warshall
+all pairs shortest paths = graph.floyd_warshall, graph_algorithms.johnson_all_pairs
+maximum flow = graph.max_flow
+graph coloring = graph.optimal_colouring
+are two graphs isomorphic = graph.find_isomorphism
+importance of web pages by links = graph_algorithms.page_rank, graph_algorithms.hubs_and_authorities
+topological sort = graph.topological_order, combinatorial_generation.topological_orders
+is a graph planar = graph_algorithms.planarity
+strongly connected components = graph.strongly_connected_components
+community detection = graph_algorithms.louvain_communities, graph_algorithms.label_propagation
+matching in a bipartite graph = graph.bipartite_matching, graph.assignment
+hamiltonian cycle = backtracking.hamiltonian_cycle
+
+# Geometry
+convex hull = computational_geometry.convex_hull, polyhedra.convex_polyhedron, convex_gauge.hull_facets
+hull of points in space = polyhedra.convex_polyhedron, computational_geometry.convex_hull, convex_gauge.hull_facets
+area of a polygon = polygon_geometry.polygon_area, computational_geometry.twice_area
+is a point inside a polygon = computational_geometry.locate, polygon_geometry.winding_counts
+voronoi diagram = computational_geometry.voronoi_edges
+triangulation of points = computational_geometry.delaunay_triangulation, computational_geometry.triangulate_polygon
+nearest neighbour search = spatial_index.KdTree::nearest, spatial_index.KdTree
+rotation in 3d = quaternion.Quaternion::rotate, quaternion.Quaternion::to_rotation_matrix, quaternion.Quaternion::from_euler, quaternion.Quaternion::from_axis_angle
+intersection of a line and a plane = space_geometry.line_meets_plane
+volume of a tetrahedron = space_geometry.tetrahedron_measures, polyhedra.polyhedron_volume
+
+# Number theory and combinatorics
+gcd = bigint.BigInt::gcd, arithmetic_algorithms.binary_gcd, numbertheory.extended_gcd, arithmetic_algorithms.lehmer_gcd
+greatest common divisor of polynomials = bigratpoly.BigRationalPoly::gcd, polyexpr.polynomial_gcd, mvpoly.mvgcd, modgcd.modular_gcd, ratpoly.RationalPoly::gcd
+numbers coprime to n = integers.totient, integers.moebius
+prime test = integers.primality, integers.certify_prime, numbertheory.is_probable_prime, integers.passes_baillie_psw
+prime factors = integers.factor, integers.elliptic_curve_factor, integers.pollard_rho
+number of primes below x = integers.prime_count
+modular inverse = numbertheory.mod_inverse
+euler totient function = integers.totient
+discrete logarithm = integers.discrete_log
+number of combinations n choose k = bigcombinatorics.binomial, combinatorics.binomial
+all permutations of a list = combinatorial_generation.permutations_of, combinatorial_generation.plain_changes, combinatorial_generation.heap_permutations
+integer partitions = combinatorial_generation.partitions, combinatorial_generation.partitions_into, bigcombinatorics.partition_count
+rsa encryption = numbertheory.rsa_encrypt
+factor a polynomial = bigfactor.factor_over_Q, factor.factor_over_Q, bigsplitfield.factor_over_field
+cyclotomic = diophantine.cyclotomic_polynomial
+fibonacci numbers = bigcombinatorics.fibonacci
+
+# Special functions
+gamma function = special.complex_gamma, hypergeometric_functions.ball_gamma
+bessel function of the first kind = special.bessel_j, special.complex_bessel_j, bessel_complex_order.bessel_j_of_order
+error function = special.complex_erf, special.erfi, special.complex_erfc, special.erfcx
+zeta function = special.riemann_zeta, special.hurwitz_zeta, special.complex_zeta
+elliptic integral = elliptic_integrals.complex_elliptic_k, elliptic_integrals.complex_elliptic_e, elliptic_integrals.complex_elliptic_f, special.elliptic_f, special.elliptic_e, elliptic_integrals.complex_elliptic_pi
+product log = special.lambert_w
+spherical harmonics = special.spherical_harmonic
+confluent hypergeometric = hypergeometric_functions.tricomi_u, special.hypergeom_1f1, special.hypergeom_u, hypergeometric_functions.olver_m
+legendre polynomials = orthopoly.legendre, special.assoc_legendre_p, special.legendre_p_gen
+
+# Probability and statistics
+standard deviation = analytics.stddev, stats.variance, statbase.real_variance
+normal distribution = distributions.normal_distribution
+bell curve = distributions.normal_distribution
+student t test = hyptest.one_sample_t_squared, hyptest.two_sample_t_squared, hyptest.paired_t_squared, statbase.student_t_two_sided
+linear regression = statinfer.ols, statinfer.weighted_ols
+logistic regression = regression.fit_glm
+principal component analysis = multivariate.principal_components
+clustering = multivariate.k_means, multivariate.dbscan, multivariate.hierarchical_clustering, multivariate.gaussian_mixture
+random numbers = rng.Rng, random_sampling.uniform_below, rng.uniform_int, rng.uniform_double, rng.uniform_unit, rng.Rng::next_double
+shuffle a list = random_sampling.shuffle_in_place, random_sampling.random_permutation
+markov chain stationary distribution = stochastic.stationary_distribution, stochastic.ctmc_stationary_distribution
+hidden markov model = hmm.viterbi, hmm.baum_welch, hmm.forward, hmm.HiddenMarkovModel, hmm.HiddenMarkovModel::make
+arima forecast = timeseries.arima_forecast, timeseries.fit_arima
+kolmogorov smirnov = nonparametric.ks_one_sample, nonparametric.ks_two_sample
+correlation of two samples = analytics.correlation, stats.pearson_correlation_squared, nonparametric.spearman, stats.covariance
+
+# Strings, sorting, searching
+lcs = search.longest_common_subsequence, sequence_alignment.align, string_search.common_subsequence
+levenshtein distance = search.edit_distance
+search for a pattern in a text = string_search.knuth_morris_pratt, string_search.boyer_moore, string_search.PatternSet, string_search.z_search, string_search.horspool, string_search.rabin_karp
+quicksort = sorting.quick_sort
+median in linear time = sorting.median_of_medians_select, sorting.quick_select
+balanced binary search tree = search_structures.AvlTree, search_structures.RedBlackTree, search_structures.Treap
+huffman coding = classic_algorithms.huffman_code
+satisfiability of a boolean formula = sat.cdcl, sat.dpll, boolean_functions.Bdd, sat.solve_portfolio, sat.IncrementalSat
+binary decision diagram = boolean_functions.Bdd
+set membership with false positives = search_structures.BloomFilter, filter.BinaryFuseFilter
+sudoku = backtracking.exact_cover, csp.backtracking_search, backtracking.sudoku
+
+# Finance and physics
+black scholes = pricing.black_scholes_price
+price of an american option = pricing.longstaff_schwartz_american, pricing.trinomial_price
+bond yield = finance.bond_yield
+internal rate of return = finance.irr
+clebsch gordan coefficients = angular_momentum.clebsch_gordan
+orbit of two bodies = astrodynamics.propagate, astrodynamics.state_from_classical, astrodynamics.propagate_with_transition
+convert units = physical_units.convert_unit, physical_units.conversion_factor
+
+# Typing errors and odd forms
+eigenvalus of a matrix = eigensolve.general_eigen, eigen.rational_eigenvalues, statbase.symmetric_eigen, matrix_functions.hermitian_eigen, eigensolve.jacobi_eigen, linear_systems.eigenvalues
+determinent = matrix.Matrix::determinant, bigmatrix.BigMatrix::determinant
+fourrier transform = fft.fft, fft.fft_real, transforms.dft
+minimal spaning tree = graph.minimum_spanning_forest
+hypergeometrc function = special.hypergeom_2f1, special.hypergeom_1f1, special.hypergeom_pfq, hypergeometric_functions.complex_hypergeom_pfq, hypergeometric_functions.olver_f
+interpolate data with splines = splines.CubicSpline, splines.HermiteSpline, splines.BSpline

@@ -571,7 +571,7 @@ auto ball_pfq(std::span<const WideComplex> a, std::span<const WideComplex> b, co
         return WideBall{MathError::domain_error};
     }
     if (!end && a.size() == b.size() + 1 && !inside(z, 0.9501)) {
-        return WideBall{MathError::not_implemented};
+        return pfq_continued(a, b, z);
     }
     return series({{a.begin(), a.end()}, {b.begin(), b.end()}, z}, WideBall{1.0});
 }

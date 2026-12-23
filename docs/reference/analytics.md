@@ -51,7 +51,8 @@ Everything lives in namespace `nimblecas::analytics`.
 `struct Annualisation { double periods_per_year{1.0}; }` — a ratio's numerator is
 multiplied by `periods_per_year` and its denominator by `√periods_per_year` (the
 standard √-of-time scaling). `periods_per_year == 1` (the default) leaves the
-ratio per-period.
+ratio per-period. A `periods_per_year` that is not positive or not finite is
+`domain_error` in `sharpe_ratio` and `sortino_ratio`.
 
 ## Return series
 
@@ -69,7 +70,7 @@ ratio per-period.
 | `stddev` | `auto stddev(std::span<const double> x, bool sample = true) -> Result<double>` | `√variance`. |
 | `covariance` | `auto covariance(std::span<const double> x, std::span<const double> y, bool sample = true) -> Result<double>` | Sample/population covariance. Length mismatch or too-short → `domain_error`. |
 | `correlation` | `auto correlation(std::span<const double> x, std::span<const double> y) -> Result<double>` | Pearson correlation. A zero standard deviation → `division_by_zero`. |
-| `covariance_matrix` | `auto covariance_matrix(std::span<const std::vector<double>> series, bool sample = true) -> Result<std::vector<std::vector<double>>>` | Symmetric covariance matrix of a set of series (assets in rows, observations in columns). Ragged/empty → `domain_error`. |
+| `covariance_matrix` | `auto covariance_matrix(std::span<const std::vector<double>> series, bool sample = true) -> Result<std::vector<std::vector<double>>>` | Symmetric covariance matrix of a set of series (assets in rows, observations in columns). Ragged/empty, or more than 4096 series → `domain_error`. |
 
 ## Performance ratios
 
@@ -103,7 +104,7 @@ optimizers accept at most `kMaxAssets` (4096) assets; more is `not_implemented`.
 | `portfolio_return` | `auto portfolio_return(std::span<const double> weights, std::span<const double> mean_returns) -> Result<double>` | `Σ wᵢ·μᵢ`. Length mismatch / empty → `domain_error`. |
 | `portfolio_variance` | `auto portfolio_variance(std::span<const double> weights, std::span<const std::vector<double>> cov) -> Result<double>` | `wᵀ Σ w`. Non-square or mismatched → `domain_error`. |
 | `min_variance_weights` | `auto min_variance_weights(std::span<const std::vector<double>> cov) -> Result<std::vector<double>>` | Global minimum-variance weights `Σ⁻¹1 / (1ᵀΣ⁻¹1)`, fully invested, long/short allowed. Non-PD `cov` → `domain_error`; zero denominator → `division_by_zero`. |
-| `tangency_weights` | `auto tangency_weights(std::span<const std::vector<double>> cov, std::span<const double> mean_returns, double risk_free) -> Result<std::vector<double>>` | Max-Sharpe weights `Σ⁻¹(μ − rf)` normalised to sum 1. When that sum is not positive (`risk_free` at or above the minimum-variance return) no portfolio attains the largest Sharpe ratio, so the result is `domain_error`. |
+| `tangency_weights` | `auto tangency_weights(std::span<const std::vector<double>> cov, std::span<const double> mean_returns, double risk_free) -> Result<std::vector<double>>` | Max-Sharpe weights `Σ⁻¹(μ − rf)` normalised to sum 1. When that sum is not positive, or is no larger than `1e-12` times the total absolute weight (`risk_free` at or above the minimum-variance return), no portfolio attains the largest Sharpe ratio, so the result is `domain_error`. |
 | `efficient_portfolio` | `auto efficient_portfolio(std::span<const std::vector<double>> cov, std::span<const double> mean_returns, double target_return) -> Result<FrontierPoint>` | The minimum-variance portfolio achieving `target_return`, via the two-fund closed form. A degenerate frontier (e.g. equal means → determinant `D ≈ 0`) is **honestly reported** as `domain_error`, not guessed. |
 | `efficient_frontier` | `auto efficient_frontier(std::span<const std::vector<double>> cov, std::span<const double> mean_returns, int points) -> Result<std::vector<FrontierPoint>>` | A frontier sampled at `points` targets, evenly spaced from the min-variance return to the max single-asset mean. `points < 2` or empty means → `domain_error`; more than `kMaxFrontierPoints` (100000) points → `not_implemented`. |
 
@@ -125,6 +126,8 @@ optimizers accept at most `kMaxAssets` (4096) assets; more is `not_implemented`.
 No result is ever claimed exact — all outputs are sample estimates over `double`.
 
 ## Worked examples
+
+Plain calls for the returns, summary statistics, ratios, drawdown, value-at-risk and the optimizers.
 
 ```cpp
 import nimblecas.core;
