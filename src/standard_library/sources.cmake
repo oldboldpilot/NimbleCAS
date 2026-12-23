@@ -52,6 +52,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_eigensolve.cpp
   src/standard_library/bind_elliptic_functions.cpp
   src/standard_library/bind_elliptic_integrals.cpp
+  src/standard_library/bind_error_integrals.cpp
   src/standard_library/bind_evalnum.cpp
   src/standard_library/bind_exotics.cpp
   src/standard_library/bind_expand.cpp
@@ -80,6 +81,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_hypergeometric_functions.cpp
   src/standard_library/bind_hyptest.cpp
   src/standard_library/bind_implicit.cpp
+  src/standard_library/bind_incomplete_gamma.cpp
   src/standard_library/bind_integers.cpp
   src/standard_library/bind_integrate.cpp
   src/standard_library/bind_inteq.cpp
@@ -135,6 +137,8 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_probdist.cpp
   src/standard_library/bind_probmethod.cpp
   src/standard_library/bind_processes.cpp
+  src/standard_library/bind_q_functions.cpp
+  src/standard_library/bind_q_polynomials.cpp
   src/standard_library/bind_qmc.cpp
   src/standard_library/bind_qrschur.cpp
   src/standard_library/bind_quadrature.cpp
@@ -256,6 +260,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_eigensolve
   nimblecas_elliptic_functions
   nimblecas_elliptic_integrals
+  nimblecas_error_integrals
   nimblecas_evalnum
   nimblecas_exotics
   nimblecas_expand
@@ -284,6 +289,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_hypergeometric_functions
   nimblecas_hyptest
   nimblecas_implicit
+  nimblecas_incomplete_gamma
   nimblecas_integers
   nimblecas_integrate
   nimblecas_inteq
@@ -341,6 +347,8 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_probdist
   nimblecas_probmethod
   nimblecas_processes
+  nimblecas_q_functions
+  nimblecas_q_polynomials
   nimblecas_qmc
   nimblecas_qrschur
   nimblecas_quadrature

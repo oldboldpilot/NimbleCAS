@@ -89,6 +89,12 @@ private:
 [[nodiscard]] auto ball_tricomi_u(const WideComplex& a, const WideComplex& b, const WideComplex& z) -> WideBall;
 [[nodiscard]] auto ball_olver_f(const WideComplex& a, const WideComplex& b, const WideComplex& c, const WideComplex& z) -> WideBall;
 [[nodiscard]] auto ball_pfq(std::span<const WideComplex> a, std::span<const WideComplex> b, const WideComplex& z) -> WideBall;
+// sum (a_1)_n .. z^n / ((b_1)_n .. Gamma(c + n) n!): the series with one lower parameter in Olver's form.
+// domain_error when a b_j is 0, -1, ..
+[[nodiscard]] auto ball_regularized_pfq(std::span<const WideComplex> a, std::span<const WideComplex> b, const WideComplex& c, const WideComplex& z) -> WideBall;
+// The formal series sum (a_1)_n .. x^n / n! up to its smallest term or to 2^-300. The error is 2^40 times the
+// first term left out: the caller has to know that the function differs from the series by less.
+[[nodiscard]] auto ball_asymptotic(std::span<const WideComplex> a, const WideComplex& x) -> WideBall;
 
 // The mean of f(d) and f(-d) for d = 2^-150: the limit at d = 0 of an f that is analytic there but whose
 // formula is 0 / 0. The error is that of f and of the second derivative, estimated from the difference.

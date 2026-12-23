@@ -115,6 +115,25 @@ auto general(std::vector<Complex> upper, std::vector<Complex> lower, Complex z0)
     const auto& c = b.front();
     return b.size() == 1 ? cancels({ball_reciprocal_gamma(c) * with(0, 0), -ball_olver_f(a.front(), a.back(), c, z)}, "2F1") : fuzz::pass();
 }
+auto regularized(Complex a0, Complex b0, Complex c0, Complex z0) -> fuzz::Verdict {
+    const std::array a{wide(a0)};
+    const std::array b{wide(b0)};
+    const WideComplex c = wide(c0);
+    const WideComplex z = wide(z0);
+    const auto f = [&](const WideComplex& shift, const WideComplex& first) { return ball_regularized_pfq(std::array{first}, b, c + shift, z); };
+    // Each term with 1 / Gamma(c - 1 + n) has the factor c - 1 + n = (a + n) + (c - 1 - a).
+    if (auto v = cancels({f(-kOne, a.front()), -(WideBall{a.front()} * f({}, a.front() + kOne)), -(WideBall{c - kOne - a.front()} * f({}, a.front()))}, "c - 1, a + 1"); v && !v->empty()) {
+        return v;
+    }
+    return cancels({f({}, a.front()), -(ball_reciprocal_gamma(c) * ball_pfq(a, std::array{b.front(), c}, z))}, "1 / Gamma(c)");
+}
+// exp(x) E_1(x) x for the integral of exp(-t) / (1 + t / x), whose alternating series brackets it.
+auto asymptotic(double x) -> fuzz::Verdict {
+    const std::array a{kOne, kOne};
+    const WideComplex z{x};
+    const WideBall want = WideBall{z} * ball_tricomi_u(kOne, kOne, z);
+    return cancels({ball_asymptotic(a, -(kOne / z)), -want}, "the asymptotic series of E_1");
+}
 
 auto exponential(Complex x, Complex y) -> fuzz::Verdict {
     return cancels({ball_exp(wide(x) + wide(y)), -(ball_exp(wide(x)) * ball_exp(wide(y)))}, "exp(x + y)");
@@ -179,6 +198,8 @@ auto main() -> int {
         .function("ball_tricomi_u", tricomi, parameter, parameter, z)
         .function("ball_olver_f", gauss, parameter, parameter, parameter, fuzz::mixed(near, z, 0.2))
         .function("ball_pfq", general, fuzz::vectors_of(parameter, 2, 2), fuzz::vectors_of(parameter, 1, 3), disk)
+        .function("ball_regularized_pfq", regularized, parameter, parameter, parameter, fuzz::mixed(near, middle, 0.5))
+        .function("ball_asymptotic", asymptotic, fuzz::reals(45.0, 900.0))
         .function("olver_m", olver_m, loose, loose, loose)
         .function("tricomi_u", tricomi_u, loose, loose, loose)
         .function("olver_f", olver_f, loose, loose, loose, fuzz::mixed(near, any, 0.3))
