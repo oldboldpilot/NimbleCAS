@@ -2055,9 +2055,9 @@ DoubleDouble::negate	constexpr auto negate() const noexcept -> DoubleDouble	The 
 DoubleDouble::add	auto add(const DoubleDouble& o) const noexcept -> DoubleDouble	Field operations. Add/subtract/multiply cannot fail (no domain, no zero divisor), so they are plain values; divide/sqrt are railway-typed (Rule 32).
 DoubleDouble::subtract	auto subtract(const DoubleDouble& o) const noexcept -> DoubleDouble	
 DoubleDouble::multiply	auto multiply(const DoubleDouble& o) const noexcept -> DoubleDouble	
-DoubleDouble::divide	auto divide(const DoubleDouble& o) const -> Result<DoubleDouble>	Fails with division_by_zero when o is exactly zero.
-DoubleDouble::sqrt	auto sqrt() const -> Result<DoubleDouble>	Fails with domain_error for a negative operand (zero maps to zero).
-DoubleDouble::to_string	auto to_string(int precision = 31) const -> std::string	Decimal string with enough significant digits to expose the extra precision, e.g. to_string() of the double-double 1/3 shows ~31 threes, not double's ~16.
+DoubleDouble::divide	auto divide(const DoubleDouble& o) const -> Result<DoubleDouble>	Fails with division_by_zero when o is exactly zero, domain_error for a NaN or infinite operand, and overflow when the quotient or a step towards it leaves the range of a double.
+DoubleDouble::sqrt	auto sqrt() const -> Result<DoubleDouble>	Fails with domain_error for a negative, NaN or infinite operand (zero maps to zero).
+DoubleDouble::to_string	auto to_string(int precision = 31) const -> std::string	Decimal string with enough significant digits to expose the extra precision, e.g. to_string() of the double-double 1/3 shows ~31 threes, not double's ~16. `precision`, the number of digits, is brought into [1, 100].
 two_sum	auto two_sum(double a, double b) noexcept -> DoubleDouble	Knuth's TwoSum (TAOCP vol. 2, Thm. B): a + b == s + e exactly, for any finite a, b.
 quick_two_sum	auto quick_two_sum(double a, double b) noexcept -> DoubleDouble	Dekker's quick-TwoSum (1971): a + b == s + e exactly, but ONLY valid when |a| >= |b| (or a == 0). Cheaper than two_sum (3 flops vs 6); used internally after a renormalising add where the magnitude order is already known.
 two_prod	auto two_prod(double a, double b) noexcept -> DoubleDouble	TwoProduct: a * b == p + e exactly. Uses a single fused multiply-add to capture the product error (std::fma when hardware FMA is present) and falls back to Dekker's splitting TwoProduct when it is not — both yield the identical exact e.
