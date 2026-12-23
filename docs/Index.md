@@ -25,6 +25,23 @@ in the repository.
 | :--- | :--- |
 | [Quickstart](QUICKSTART.md) | Prerequisites, build & test on Linux/macOS and Windows, the uv Python environment. |
 
+## Task guides
+
+Each guide names the module for a kind of problem, gives a table of problem, module and function,
+and lists the limits of each module. The examples are copied from the tests.
+
+| Guide | Problems |
+| :--- | :--- |
+| [Solve an equation](guides/solve-an-equation.md) | Polynomial roots, exact and numerical; systems of equations. |
+| [Integrate and differentiate](guides/integrate-and-differentiate.md) | Symbolic and numerical integrals, derivatives, Taylor polynomials, limits. |
+| [Linear algebra](guides/linear-algebra.md) | Determinants, solves, eigenvalues, decompositions, iterative solvers. |
+| [Differential equations](guides/differential-equations.md) | ODEs, DAEs, PDEs, delay and stochastic equations. |
+| [Number theory](guides/number-theory.md) | Primes, factoring, modular arithmetic, Diophantine equations, p-adic numbers. |
+| [Statistics and simulation](guides/statistics-and-simulation.md) | Descriptive statistics, regression, tests, random numbers, Monte Carlo methods. |
+| [Graphs and optimization](guides/graphs-and-optimization.md) | Graph algorithms, search, SAT and MaxSAT, constraints, linear programs. |
+| [Geometry and topology](guides/geometry-and-topology.md) | Gröbner bases, algebraic curves, tensors, homology, persistence, knots, surfaces, homotopy. |
+| [Physics](guides/physics.md) | Angular momentum, mechanics, quantum operators, orbits, nuclear, wave and statistical mechanics. |
+
 ## Architecture
 
 | Document | What it covers |
@@ -312,7 +329,7 @@ Tooling, front-end & integration:
 | `nimblecas.testing` | [testing.md](reference/testing.md) | Internal, dependency-free test framework (`TestSuite`/`TestContext`) wired to ctest. |
 | `nimblecas.webexport` | [webexport.md](reference/webexport.md) | JSON export bridge — serializes plot data + documents to the contract the `web/` front-end renders (the JSON analogue of `svgplot`). |
 | `nimblecas.execdoc` | [execdoc.md](reference/execdoc.md) | Executable document engine (§7.13): runs ` ```nimblecas ` cells over `reader`+`simplify`+`diff`, incremental cache, HTML/MathJax render — a data bridge, honest exact results with captured cell errors. |
-| `nimblecas.webkernel` | [webkernel.md](reference/webkernel.md) | Freestanding `wasm32` compute kernel (clang, no Emscripten) the browser front-end loads for live in-page sampling. See also [WASM build](architecture/wasm-build.md). |
+| `src/webkernel/kernel.cpp` (not a module) | [webkernel.md](reference/webkernel.md) | Freestanding `wasm32` compute kernel (clang, no Emscripten) the browser front-end loads for live in-page sampling. See also [WASM build](architecture/wasm-build.md). |
 | `nimblecas_ext` (Python) | [python-bindings.md](reference/python-bindings.md) | nanobind bindings: the `Expr` API, module functions, and `MathError`→exception translation — including the research-grade surface `svd`/`polar`, `daenl` (numerical DAE), `splitfield`, and `evalnum`. |
 
 ## Worked examples
