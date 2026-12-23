@@ -314,6 +314,18 @@ struct Trajectory {
 [[nodiscard]] auto series(const Trajectory& trajectory, std::string_view name)
     -> Result<std::vector<double>>;
 
+// The same model simulated again and again with other values of some of its parameters
+// ("component.name", in the order in which each call gives the values): flattened, analyzed and
+// compiled once, here. A call gives what simulate would give for the model with those values,
+// except that the choices of which unknowns to solve for are those made for the model's own
+// values: where one of them vanishes for other values, a call fails that simulate would not.
+// domain_error for a parameter that the model does not have, and in a call for another number
+// of values or one that is not finite.
+using Repeated = std::function<Checked<Trajectory>(std::span<const double>)>;
+[[nodiscard]] auto repeated_simulation(const Model& model,
+                                       std::span<const std::string> parameters, double end,
+                                       const SimulationOptions& options = {}) -> Checked<Repeated>;
+
 // x' = A x + B u, y = C x + D u about the initial point: x the states, u the named parameters,
 // y the named variables.
 [[nodiscard]] auto linearize(const Model& model, std::span<const std::string> inputs,

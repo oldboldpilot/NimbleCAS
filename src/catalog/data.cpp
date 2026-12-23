@@ -7477,6 +7477,7 @@ EventRecord	struct EventRecord
 Trajectory	struct Trajectory	
 simulate	auto simulate(const Model& model, double end, const SimulationOptions& options =	From time 0 to end. Chattering (more than max_events events, or events that pile up at one time) is not_converged and names the component.
 series	auto series(const Trajectory& trajectory, std::string_view name) -> Result<std::vector<double>>	The values of one variable.
+repeated_simulation	auto repeated_simulation(const Model& model, std::span<const std::string> parameters, double end, const SimulationOptions& options =	
 linearize	auto linearize(const Model& model, std::span<const std::string> inputs, std::span<const std::string> outputs) -> Checked<lti::StateSpace>	x' = A x + B u, y = C x + D u about the initial point: x the states, u the named parameters, y the named variables.
 linearize_at	auto linearize_at(const Model& model, std::span<const std::pair<std::string, double>> point, std::span<const std::string> inputs, std::span<const std::string> outputs) -> Checked<lti::StateSpace>	The same with the named states at the given values, time 0.
 OperatingPoint	struct OperatingPoint	
