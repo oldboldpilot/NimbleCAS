@@ -1342,7 +1342,7 @@ PolynomialRing::monic	auto monic(const FieldPoly& f) const -> Result<FieldPoly>	
 PolynomialRing::derivative	auto derivative(const FieldPoly& f) const -> Result<FieldPoly>	
 PolynomialRing::evaluate	auto evaluate(const FieldPoly& f, const Element& x) const -> Result<Element>	
 PolynomialRing::power_mod	auto power_mod(const FieldPoly& f, const BigInt& e, const FieldPoly& g) const -> Result<FieldPoly>	f^e mod g for e >= 0 (domain_error otherwise), g != 0.
-PolynomialRing::is_irreducible	auto is_irreducible(const FieldPoly& f) const -> Result<bool>	Rabin's test. A constant is not irreducible.
+PolynomialRing::is_irreducible	auto is_irreducible(const FieldPoly& f) const -> Result<bool>	Ben-Or's test. A constant is not irreducible.
 PolynomialRing::squarefree	auto squarefree(const FieldPoly& f) const -> Result<std::vector<PolyFactor>>	Monic pairwise coprime squarefree g_i with multiplicity i, whose product of g_i^i is monic(f). domain_error for 0.
 PolynomialRing::distinct_degree	auto distinct_degree(const FieldPoly& f) const -> Result<std::vector<DegreePart>>	f monic squarefree (domain_error otherwise), split by the degree of the irreducible factors.
 PolynomialRing::equal_degree	auto equal_degree(const FieldPoly& f, std::size_t d) const -> Result<std::vector<FieldPoly>>	f monic squarefree, all of whose irreducible factors have degree d (domain_error otherwise). Cantor-Zassenhaus with a fixed seed.
