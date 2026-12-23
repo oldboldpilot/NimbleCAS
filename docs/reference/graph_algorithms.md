@@ -4,7 +4,8 @@
 
 Further algorithms on the `Graph` of [`nimblecas.graph`](graph.md): ranked and longest routes,
 schedules, cycles, cuts, reachability, directed and Steiner trees,
-centrality and communities, planarity and other structure, vertex sets, and walks. Library:
+centrality and communities, planarity and other structure, vertex sets, walks, generators,
+random models, and routes that are kept up to date. Library:
 `nimblecas_graph_algorithms`.
 
 Single-source and all-pairs shortest paths, spanning forests, flows, matchings, colouring and a
@@ -72,6 +73,22 @@ spans them) is `nullopt` or empty, not an error.
 The four vertex sets are exponential searches under a node budget. `VertexSubset::bound` is proved
 in any case, and `is_optimal()` says whether it meets the size of the set.
 
+### Making graphs
+
+| Name | Result |
+| :--- | :--- |
+| `complement_graph`, `line_graph`, `graph_product` | Graphs from graphs; the product is cartesian, tensor, strong or lexicographic. |
+| `hypercube_graph`, `kneser_graph`, `circulant_graph` | Families. |
+| `tree_from_pruefer_code`, `pruefer_code` | Labelled trees and their codes, one to one. |
+| `erdos_renyi_graph`, `barabasi_albert_graph`, `watts_strogatz_graph`, `configuration_model`, `random_regular_graph` | Random models, the same for a seed on every platform. |
+
+### Routes that change, and grids
+
+| Name | Result |
+| :--- | :--- |
+| `RoutePlanner` | D* Lite: a shortest route that is repaired as weights change and the start moves. |
+| `jump_point_search` | A shortest route on a grid with steps in eight directions. |
+
 ## Limits
 
 | Function | Limit |
@@ -83,6 +100,11 @@ in any case, and `is_optimal()` says whether it meets the size of the set.
 | `maximum_independent_set`, `minimum_vertex_cover` | 1024 vertices |
 | `minimum_dominating_set` | 4096 vertices |
 | `maximum_weight_matching` | 20 vertices in a component |
+| `complement_graph` | 4096 vertices |
+| `hypercube_graph` | dimension 16 |
+| `kneser_graph` | 4096 subsets |
+| `erdos_renyi_graph` | 8192 vertices |
+| `jump_point_search` | 2^24 cells |
 | `chinese_postman` | 20 vertices of odd degree, if undirected |
 
 ## Errors

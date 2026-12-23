@@ -23,8 +23,9 @@ standard library.
 
 ## Limits
 
-The error bounds are measured against mpmath and the C library, not proved. The bits were compared
-on one platform only: identity elsewhere rests on the construction.
+The error bounds are measured against mpmath and the C library, not proved. The
+continuous methods of `nimblecas.metaheuristics`, which rest on these functions, gave the same bits
+on Windows and on Linux, both x86-64; identity elsewhere rests on the construction.
 
 ## Errors
 

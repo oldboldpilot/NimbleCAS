@@ -65,6 +65,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_galois.cpp
   src/standard_library/bind_game_search.cpp
   src/standard_library/bind_graph.cpp
+  src/standard_library/bind_graph_algorithms.cpp
   src/standard_library/bind_homotopy.cpp
   src/standard_library/bind_hyptest.cpp
   src/standard_library/bind_implicit.cpp
@@ -246,6 +247,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_galois
   nimblecas_game_search
   nimblecas_graph
+  nimblecas_graph_algorithms
   nimblecas_homotopy
   nimblecas_hyptest
   nimblecas_implicit
