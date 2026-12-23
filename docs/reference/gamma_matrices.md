@@ -72,6 +72,13 @@ Majorana: ψ* = B ψ, which has solutions where B* B = 1. Symplectic Majorana: �
 | `to_matrix(a)` const | `Result<ComplexMatrix>` for a `CliffordElement<BigRational>` of Cl(p, q); `domain_error` for another algebra, `overflow` where numerator or denominator exceeds 64 bits |
 | `from_matrix(m)` const | `Result<std::pair<CliffordElement<BigRational>, CliffordElement<BigRational>>>` for (R, S) with m = R + i S; `domain_error` for odd n, where they are not unique, and for another size |
 
+### The matrices of space-time
+
+| Name | Type and meaning |
+| :--- | :--- |
+| `SpinorBasis` | `dirac`, `weyl` or `majorana`: the bases of the books for the metric (+, −, −, −) |
+| `space_time_gammas(basis)` | `Result<std::array<ComplexMatrix, 5>>`: γ^0, γ^1, γ^2, γ^3 and γ^5 = i γ^0 γ^1 γ^2 γ^3. `quantum_states::dirac_gamma` gives the Dirac ones in double precision |
+
 ### SpinorKinds
 
 | Field | Type and meaning |
@@ -101,7 +108,7 @@ Majorana: ψ* = B ψ, which has solutions where B* B = 1. Symplectic Majorana: �
 | :--- | :--- |
 | `sign` | `int` in SignedPairing; sign of this pairing |
 | `pairs` | `std::vector<std::pair<std::size_t, std::size_t>>` in SignedPairing; factor pairs, numbered from 0 |
-| `trace_pairings(k)` | `Result<std::vector<SignedPairing>>` for all pairings of 2k factors; count is 1·3·5…(2k−1); `not_implemented` for k > 6 |
+| `signed_pairings(k)` | `Result<std::vector<SignedPairing>>` for all pairings of 2k factors; count is 1·3·5…(2k−1); `not_implemented` for k > 6 |
 | `contraction_number(n, r, s)` | `Result<std::int64_t>` for the coefficient c with Σ\|A\|=r Γ_A Γ_B Γ_A^−1 = c Γ_B for all \|B\| = s; `domain_error` for r or s > n, or n > 60 |
 | `fierz_matrix(n)` | `Result<std::vector<std::vector<BigRational>>>` for the matrix F where entries are exact rationals; F F = 1; `domain_error` for n = 0 or n > 12 |
 
@@ -110,7 +117,7 @@ Majorana: ψ* = B ψ, which has solutions where B* B = 1. Symplectic Majorana: �
 | Error | When |
 | :--- | :--- |
 | `domain_error` | A null generator, dimension 0 or n > 12; an index out of range; chirality or chiral_gamma_trace for odd n; an η other than 1 and −1, or the one that odd n does not have; from_matrix for odd n or another size; slashed_trace without factors or for an odd number of generators; contraction_number for r or s > n or n > 60; fierz_matrix for n = 0 or n > 12 |
-| `not_implemented` | trace_pairings for k > 6 |
+| `not_implemented` | signed_pairings for k > 6 |
 | `overflow` | to_matrix where a rational numerator or denominator exceeds 64 bits |
 
 ## Example

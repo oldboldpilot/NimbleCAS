@@ -342,6 +342,10 @@ erfc, complementary error, complementary error function
 free energy, helmholtz
 point inside, inside polygon, locate, winding count
 wave function, wavefunction
+sedenion, trigintaduonion, sexagintaquatronion, centumduodetrigintanion, ducentiquinquagintasexion, hypercomplex number, cayley dickson algebra
+octonion, cayley number, octave
+clifford algebra, geometric algebra
+gamma matrix, dirac matrix
 
 # The areas of the registry of features, each with words that tell of it. A module belongs to the area
 # whose words weigh most in its name, summary and reference page.
@@ -389,6 +393,15 @@ algebraic_geometry: Algebra
 polynomial: Algebra
 complex: Algebra
 hypercomplex: Algebra
+hypercomplex_products: Algebra
+hypercomplex_integers: Algebra
+cayley_dickson: Algebra
+cayley_dickson_laws: Algebra
+octonion_symmetry: Algebra
+clifford_algebra: Algebra
+clifford_structure: Algebra
+gamma_matrices: Quantum and nuclear physics
+rational_null_space: Linear algebra
 matroids: Combinatorics
 designs: Combinatorics
 probmethod: Combinatorics

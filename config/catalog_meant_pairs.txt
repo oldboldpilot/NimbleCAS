@@ -19,3 +19,4 @@ zeta_functions.polylog_of_order special.*polylog complex order; the others take 
 zeta_functions.complex_lerch_phi special.lerch_phi complex arguments
 elliptic_integrals.complex_* special.elliptic_* complex arguments
 clifford_structure.QuaternionMatrix::* * entries that do not commute, so no other matrix type can hold them
+clifford_structure.QuaternionMatrix::* * entries are quaternions, which do not commute; the other matrices hold numbers

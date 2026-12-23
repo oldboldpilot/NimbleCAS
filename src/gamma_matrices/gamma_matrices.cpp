@@ -11,6 +11,7 @@ import nimblecas.clifford_algebra;
 import nimblecas.cmatrix;
 import nimblecas.complex;
 import nimblecas.hypercomplex;
+import nimblecas.hypercomplex_products;
 import nimblecas.ratpoly;
 import nimblecas.symbolic;
 
@@ -178,7 +179,7 @@ auto reduced(Signature s, std::span<const std::size_t> indices) -> Result<Reduce
         }
         const std::size_t bit = std::size_t{1} << (a - 1);
         // gamma_a passes the ones above it, and meets itself with its square.
-        r.negative ^= std::popcount(r.mask & ~(2 * bit - 1)) % 2 == 1;
+        r.negative ^= odd_blade_order(static_cast<std::uint32_t>(r.mask), static_cast<std::uint32_t>(bit));
         r.negative ^= (r.mask & bit) != 0 && a > s.p;
         r.mask ^= bit;
         return r;
@@ -271,6 +272,26 @@ auto GammaMatrices::from_matrix(const ComplexMatrix& m) const -> Result<std::pai
     });
 }
 
+// --- The four matrices of space-time -----------------------------------------------------------------------
+
+auto space_time_gammas(SpinorBasis basis) -> Result<std::array<ComplexMatrix, 5>> {
+    // i^power times s_a x s_b, with s_0 = 1.
+    const auto block = [](int power, int a, int b) { return turned(kronecker(pauli(a), pauli(b)), power); };
+    std::vector<PhaseMatrix> g;
+    switch (basis) {
+        case SpinorBasis::dirac: g = {block(0, 3, 0), block(1, 2, 1), block(1, 2, 2), block(1, 2, 3)}; break;
+        case SpinorBasis::weyl: g = {block(0, 1, 0), block(1, 2, 1), block(1, 2, 2), block(1, 2, 3)}; break;
+        case SpinorBasis::majorana: g = {block(0, 1, 2), block(1, 0, 3), block(3, 2, 2), block(3, 0, 1)}; break;
+        default: return make_error<std::array<ComplexMatrix, 5>>(MathError::domain_error);
+    }
+    g.push_back(turned(std::ranges::fold_left(g, identity(4), times), 1));
+    return try_transform(g, dense).transform([](std::vector<ComplexMatrix> m) {
+        std::array<ComplexMatrix, 5> out;
+        std::ranges::move(m, out.begin());
+        return out;
+    });
+}
+
 // --- Spinors ---------------------------------------------------------------------------------------------
 
 auto spinor_kinds(Signature signature) -> Result<SpinorKinds> {
@@ -357,7 +378,7 @@ auto collect_pairings(std::vector<std::size_t> places, SignedPairing done, std::
 
 }  // namespace
 
-auto trace_pairings(std::size_t k) -> Result<std::vector<SignedPairing>> {
+auto signed_pairings(std::size_t k) -> Result<std::vector<SignedPairing>> {
     if (k > 6) {
         return make_error<std::vector<SignedPairing>>(MathError::not_implemented);
     }

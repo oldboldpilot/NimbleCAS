@@ -10,6 +10,7 @@ import nimblecas.bigmatrix;
 import nimblecas.bigrational;
 import nimblecas.dense_solvers;
 import nimblecas.expand;
+import nimblecas.hypercomplex_products;
 import nimblecas.quaternion;
 import nimblecas.statbase;
 import nimblecas.symbolic;
@@ -20,341 +21,9 @@ namespace {
 using Exact = CayleyDickson<BigRational>;
 using Numeric = CayleyDickson<double>;
 using Algebra = CayleyDicksonAlgebra;
-
-auto whole(std::int64_t v) -> BigRational { return BigRational::from_int(v); }
-
-// --- The table ------------------------------------------------------------------------------
-
-// Whether e_i e_j has a minus sign when every gamma is +1. From the highest unit down, the doubling
-// formula takes the lower parts of i and j to conj(j) i, to j i or to i conj(j), and a conjugate changes
-// the sign of every unit but e_0.
-constexpr auto negative_product(std::size_t i, std::size_t j) -> bool {
-    bool negative = false;
-    for (std::size_t bit = std::bit_floor(i | j); bit != 0; bit >>= 1) {
-        const bool first = (i & bit) != 0;
-        const bool second = (j & bit) != 0;
-        i &= ~bit;
-        j &= ~bit;
-        negative ^= first && j != 0;
-        if (second) {
-            std::swap(i, j);
-        }
-    }
-    return negative;
-}
-
-constexpr std::size_t kLeaf = 16;
-constexpr auto kLeafSigns = [] {
-    std::array<std::array<bool, kLeaf>, kLeaf> signs{};
-    for (std::size_t i = 0; i < kLeaf; ++i) {
-        for (std::size_t j = 0; j < kLeaf; ++j) {
-            signs[i][j] = negative_product(i, j);
-        }
-    }
-    return signs;
-}();
-
-// The products of factor(k) over the bits k of each index below 2^n.
-template <class T, class Times>
-auto subset_products(const std::vector<T>& factors, T one, const Times& times_of) -> std::vector<T> {
-    std::vector<T> out{std::move(one)};
-    out.reserve(std::size_t{1} << factors.size());
-    for (const T& f : factors) {
-        const std::size_t half = out.size();
-        for (std::size_t i = 0; i < half; ++i) {
-            out.push_back(times_of(out[i], f));
-        }
-    }
-    return out;
-}
-
-// --- Numbers of the products ------------------------------------------------------------------
-
-struct GaussInt {
-    BigInt re;
-    BigInt im;
-};
 using Cx = std::complex<double>;
 
-auto plus(double a, double b) -> double { return a + b; }
-auto plus(const Cx& a, const Cx& b) -> Cx { return a + b; }
-auto plus(const BigInt& a, const BigInt& b) -> BigInt { return a.add(b); }
-auto plus(const GaussInt& a, const GaussInt& b) -> GaussInt { return {a.re.add(b.re), a.im.add(b.im)}; }
-auto minus(double a, double b) -> double { return a - b; }
-auto minus(const Cx& a, const Cx& b) -> Cx { return a - b; }
-auto minus(const BigInt& a, const BigInt& b) -> BigInt { return a.subtract(b); }
-auto minus(const GaussInt& a, const GaussInt& b) -> GaussInt { return {a.re.subtract(b.re), a.im.subtract(b.im)}; }
-auto times(double a, double b) -> double { return a * b; }
-// Not a * b, which repairs infinities by a library call; an infinite result is found at the end.
-auto times(const Cx& a, const Cx& b) -> Cx {
-    return {a.real() * b.real() - a.imag() * b.imag(), a.real() * b.imag() + a.imag() * b.real()};
-}
-auto times(const BigInt& a, const BigInt& b) -> BigInt { return a.multiply(b); }
-auto times(const GaussInt& a, const GaussInt& b) -> GaussInt {
-    const BigInt re = a.re.multiply(b.re);
-    const BigInt im = a.im.multiply(b.im);
-    return {re.subtract(im), a.re.add(a.im).multiply(b.re.add(b.im)).subtract(re).subtract(im)};
-}
-auto halved(double a) -> double { return a * 0.5; }
-auto halved(const Cx& a) -> Cx { return a * 0.5; }
-// For even numbers only.
-auto halved(const BigInt& a) -> BigInt { return a.divide(BigInt::from_i64(2)).value_or(BigInt{}); }
-auto halved(const GaussInt& a) -> GaussInt { return {halved(a.re), halved(a.im)}; }
-auto times_i(const Cx& a) -> Cx { return {-a.imag(), a.real()}; }
-auto times_i(const GaussInt& a) -> GaussInt { return {a.im.negate(), a.re}; }
-
-template <class T>
-struct Complexified;
-template <>
-struct Complexified<double> {
-    using type = Cx;
-    static auto join(double re, double im) -> Cx { return {re, im}; }
-    static auto re(const Cx& z) -> double { return z.real(); }
-    static auto im(const Cx& z) -> double { return z.imag(); }
-};
-template <>
-struct Complexified<BigInt> {
-    using type = GaussInt;
-    static auto join(const BigInt& re, const BigInt& im) -> GaussInt { return {re, im}; }
-    static auto re(const GaussInt& z) -> BigInt { return z.re; }
-    static auto im(const GaussInt& z) -> BigInt { return z.im; }
-};
-template <class T>
-constexpr bool kReal = std::same_as<T, double> || std::same_as<T, BigInt>;
-
-// The gammas as T, with the square of each unit and the products of gammas in a small table.
-template <class T>
-struct Scale {
-    std::vector<T> gammas;
-    std::vector<int> units;    // 1 or -1 for such a gamma, else 0
-    std::vector<T> squares;    // e_k^2, e_0^2 = 1
-    std::vector<T> leaf;       // the product of the gammas of a set of units, for the leaves
-    std::vector<int> leaf_units;
-};
-
-template <class T>
-auto make_scale(std::vector<T> gammas, std::vector<int> units, T one) -> Scale<T> {
-    const auto product = [](const T& a, const T& b) { return times(a, b); };
-    Scale<T> s;
-    const std::vector<T> low(gammas.begin(), gammas.begin() + std::min<std::ptrdiff_t>(std::ssize(gammas), std::countr_zero(kLeaf)));
-    const std::vector<int> low_units(units.begin(), units.begin() + std::ssize(low));
-    s.leaf = subset_products<T>(low, one, product);
-    s.leaf_units = subset_products<int>(low_units, 1, [](int a, int b) { return a * b; });
-    // e_i^2 = -(-1)^(number of units) times the product of the gammas, for i > 0.
-    s.squares = subset_products<T>(gammas, one, product);
-    for (std::size_t i = 1; i < s.squares.size(); ++i) {
-        if (std::popcount(i) % 2 == 0) {
-            s.squares[i] = minus(T{}, s.squares[i]);
-        }
-    }
-    s.gammas = std::move(gammas);
-    s.units = std::move(units);
-    return s;
-}
-
-template <class T>
-auto complexified(const Scale<T>& s) -> Scale<typename Complexified<T>::type> {
-    using C = Complexified<T>;
-    const auto lift = [](const std::vector<T>& v) {
-        std::vector<typename C::type> out;
-        out.reserve(v.size());
-        std::ranges::transform(v, std::back_inserter(out), [](const T& a) { return C::join(a, T{}); });
-        return out;
-    };
-    return {lift(s.gammas), s.units, lift(s.squares), lift(s.leaf), s.leaf_units};
-}
-
-// The part of x y without e_0, for x and y without e_0, by the table.
-template <class T>
-auto cross_by_table(std::span<const T> x, std::span<const T> y, const Scale<T>& s) -> std::vector<T> {
-    std::vector<T> out(x.size());
-    for (std::size_t i = 1; i < x.size(); ++i) {
-        for (std::size_t j = i + 1; j < x.size(); ++j) {
-            // e_j e_i = -e_i e_j.
-            T value = minus(times(x[i], y[j]), times(x[j], y[i]));
-            const std::size_t common = i & j;
-            const int unit = s.leaf_units[common];
-            if (unit == 0) {
-                value = times(value, s.leaf[common]);
-            }
-            T& to = out[i ^ j];
-            to = kLeafSigns[i][j] == (unit < 0) ? plus(to, value) : minus(to, value);
-        }
-    }
-    return out;
-}
-
-template <class T>
-auto combined(std::span<const T> a, std::span<const T> b, const auto& of) -> std::vector<T> {
-    std::vector<T> out;
-    out.reserve(a.size());
-    std::ranges::transform(a, b, std::back_inserter(out), of);
-    return out;
-}
-
-// The same for any dimension. Write C(X, Y) for the result and take X = (A, b0 + B), Y = (C, d0 + D) with
-// A, B, C, D without e_0. Since Y X = -X Y but for the part of e_0, the doubling formula becomes
-//   first  = C(A, C) + g C(B, D) + g (d0 B - b0 D)
-//   second = -(C(A, D) + C(B, C)) + d0 A - b0 C + e_0 part of (D A - B C),
-// so the four products are those of (A + B t)(C + D t) with t^2 = g: two products C where g = 1 (t = 1 and
-// -1) or where g = -1 and there is an i, one complex one for real numbers and g = -1, and three by Karatsuba
-// for another g.
-template <class T>
-auto cross(std::span<const T> x, std::span<const T> y, const Scale<T>& s) -> std::vector<T> {
-    const std::size_t n = x.size();
-    if (n <= kLeaf) {
-        return cross_by_table(x, y, s);
-    }
-    const std::size_t h = n / 2;
-    const std::size_t step = static_cast<std::size_t>(std::countr_zero(h));
-    const T gamma = s.gammas[step];
-    const int unit = s.units[step];
-    const auto a = x.first(h);
-    const auto c = y.first(h);
-    std::vector<T> b(x.begin() + static_cast<std::ptrdiff_t>(h), x.end());
-    std::vector<T> d(y.begin() + static_cast<std::ptrdiff_t>(h), y.end());
-    const T b0 = std::exchange(b.front(), T{});
-    const T d0 = std::exchange(d.front(), T{});
-    const std::span<const T> bs{b};
-    const std::span<const T> ds{d};
-    const auto add = [](const T& p, const T& q) { return plus(p, q); };
-    const auto sub = [](const T& p, const T& q) { return minus(p, q); };
-
-    std::vector<T> even;  // C(A, C) + g C(B, D)
-    std::vector<T> odd;   // C(A, D) + C(B, C)
-    if (unit == 1) {
-        const auto p = cross<T>(combined(a, bs, add), combined(c, ds, add), s);
-        const auto q = cross<T>(combined(a, bs, sub), combined(c, ds, sub), s);
-        even = combined(std::span{p}, std::span{q}, [](const T& u, const T& v) { return halved(plus(u, v)); });
-        odd = combined(std::span{p}, std::span{q}, [](const T& u, const T& v) { return halved(minus(u, v)); });
-    } else if (unit == -1) {
-        if constexpr (kReal<T>) {
-            using C = Complexified<T>;
-            using Z = typename C::type;
-            std::vector<Z> u;
-            std::vector<Z> v;
-            std::ranges::transform(a, bs, std::back_inserter(u), C::join);
-            std::ranges::transform(c, ds, std::back_inserter(v), C::join);
-            const auto p = cross<Z>(u, v, complexified(s));
-            std::ranges::transform(p, std::back_inserter(even), C::re);
-            std::ranges::transform(p, std::back_inserter(odd), C::im);
-        } else {
-            const auto up = [](const T& p, const T& q) { return plus(p, times_i(q)); };
-            const auto down = [](const T& p, const T& q) { return minus(p, times_i(q)); };
-            const auto p = cross<T>(combined(a, bs, up), combined(c, ds, up), s);
-            const auto q = cross<T>(combined(a, bs, down), combined(c, ds, down), s);
-            even = combined(std::span{p}, std::span{q}, [](const T& u, const T& v) { return halved(plus(u, v)); });
-            odd = combined(std::span{p}, std::span{q}, [](const T& u, const T& v) { return halved(times_i(minus(v, u))); });
-        }
-    } else {
-        const auto low = cross<T>(a, c, s);
-        const auto high = cross<T>(bs, ds, s);
-        const auto both = cross<T>(combined(a, bs, add), combined(c, ds, add), s);
-        for (std::size_t k = 0; k < h; ++k) {
-            even.push_back(plus(low[k], times(gamma, high[k])));
-            odd.push_back(minus(minus(both[k], low[k]), high[k]));
-        }
-    }
-
-    std::vector<T> out;
-    out.reserve(n);
-    for (std::size_t k = 0; k < h; ++k) {
-        out.push_back(plus(even[k], times(gamma, minus(times(d0, b[k]), times(b0, d[k])))));
-    }
-    T front{};
-    for (std::size_t k = 1; k < h; ++k) {
-        front = plus(front, times(s.squares[k], minus(times(d[k], a[k]), times(b[k], c[k]))));
-    }
-    out.push_back(front);
-    for (std::size_t k = 1; k < h; ++k) {
-        out.push_back(minus(minus(times(d0, a[k]), times(b0, c[k])), odd[k]));
-    }
-    return out;
-}
-
-template <class T>
-auto product(std::vector<T> x, std::vector<T> y, const Scale<T>& s) -> std::vector<T> {
-    const T x0 = std::exchange(x.front(), T{});
-    const T y0 = std::exchange(y.front(), T{});
-    T real = times(x0, y0);
-    for (std::size_t k = 1; k < x.size(); ++k) {
-        real = plus(real, times(s.squares[k], times(x[k], y[k])));
-    }
-    std::vector<T> out = cross<T>(x, y, s);
-    out.front() = real;
-    for (std::size_t k = 1; k < x.size(); ++k) {
-        out[k] = plus(out[k], plus(times(x0, y[k]), times(x[k], y0)));
-    }
-    return out;
-}
-
-auto unit_of(const BigRational& gamma) -> int { return gamma == whole(1) ? 1 : (gamma == whole(-1) ? -1 : 0); }
-
-auto units_of(const Algebra& algebra) -> std::vector<int> {
-    std::vector<int> out;
-    std::ranges::transform(algebra.gammas(), std::back_inserter(out), unit_of);
-    return out;
-}
-
-// The gammas as doubles; overflow for one that has no normal double.
-auto real_gammas(const Algebra& algebra) -> Result<std::vector<double>> {
-    return try_transform(algebra.gammas(), [](const BigRational& g) -> Result<double> {
-        const double v = g.to_double();
-        return std::isnormal(v) ? Result<double>{v} : make_error<double>(MathError::overflow);
-    });
-}
-
-auto real_scale(const Algebra& algebra) -> Result<Scale<double>> {
-    return real_gammas(algebra).transform(
-        [&](std::vector<double> g) { return make_scale<double>(std::move(g), units_of(algebra), 1.0); });
-}
-
-auto least_common_multiple(const BigInt& a, const BigInt& b) -> BigInt {
-    return a.divide(BigInt::gcd(a, b)).value_or(a).multiply(b);
-}
-
-auto integer_scaled(const BigRational& a, const BigInt& factor) -> BigInt {  // a * factor, which is whole
-    return factor.divide(a.denominator()).value_or(BigInt{}).multiply(a.numerator());
-}
-
-// x y in whole numbers. With gamma = p / q, the units times q have the whole square p q, so that
-// x_i e_i = (x_i / Q_i) (Q_i e_i), Q_i the product of the q of its units; then the denominators are cleared.
-auto exact_product(const Algebra& algebra, const std::vector<BigRational>& x, const std::vector<BigRational>& y)
-    -> std::vector<BigRational> {
-    std::vector<BigInt> gammas;
-    std::vector<BigInt> denominators;
-    std::vector<int> units;
-    for (const BigRational& g : algebra.gammas()) {
-        gammas.push_back(g.numerator().multiply(g.denominator()));
-        denominators.push_back(g.denominator());
-        units.push_back(unit_of(g));
-    }
-    const BigInt one = BigInt::from_i64(1);
-    const auto widths =
-        subset_products<BigInt>(denominators, one, [](const BigInt& a, const BigInt& b) { return a.multiply(b); });
-    const auto whole_numbers = [&](const std::vector<BigRational>& v) {
-        std::vector<BigRational> reduced;
-        std::ranges::transform(v, widths, std::back_inserter(reduced), [](const BigRational& a, const BigInt& w) {
-            return a.divide(BigRational::from_bigint(w)).value_or(BigRational{});
-        });
-        const BigInt common = std::ranges::fold_left(reduced, BigInt::from_i64(1), [](const BigInt& m, const BigRational& a) {
-            return least_common_multiple(m, a.denominator());
-        });
-        std::vector<BigInt> out;
-        std::ranges::transform(reduced, std::back_inserter(out), [&](const BigRational& a) { return integer_scaled(a, common); });
-        return std::pair{std::move(out), common};
-    };
-    auto [xs, dx] = whole_numbers(x);
-    auto [ys, dy] = whole_numbers(y);
-    const auto z = product<BigInt>(std::move(xs), std::move(ys), make_scale<BigInt>(std::move(gammas), std::move(units), one));
-    const BigInt denominator = dx.multiply(dy);
-    std::vector<BigRational> out;
-    out.reserve(z.size());
-    std::ranges::transform(z, widths, std::back_inserter(out), [&](const BigInt& a, const BigInt& w) {
-        return BigRational::make(a.multiply(w), denominator).value_or(BigRational{});  // the denominator is above 0
-    });
-    return out;
-}
+auto whole(std::int64_t v) -> BigRational { return BigRational::from_int(v); }
 
 // --- Coefficients of the three kinds ---------------------------------------------------------
 
@@ -635,7 +304,7 @@ auto CayleyDicksonAlgebra::basis_product(std::size_t i, std::size_t j) const -> 
     if (i >= dimension() || j >= dimension()) {
         return make_error<BasisProduct>(MathError::domain_error);
     }
-    BigRational factor = whole(negative_product(i, j) ? -1 : 1);
+    BigRational factor = whole(negative_doubling_product(i, j) ? -1 : 1);
     for (const auto& [k, g] : gammas_ | std::views::enumerate) {
         if (((i & j) >> static_cast<std::size_t>(k) & 1) != 0) {
             factor = factor.multiply(g);
@@ -825,10 +494,10 @@ auto CayleyDickson<S>::multiply(const CayleyDickson& o) const -> Result<CayleyDi
         return make_error<CayleyDickson>(MathError::domain_error);
     }
     if constexpr (std::same_as<S, BigRational>) {
-        return CayleyDickson{algebra_, exact_product(algebra_, c_, o.c_)};
+        return doubling_product(algebra_.gammas(), c_, o.c_).transform([&](std::vector<S> c) { return CayleyDickson{algebra_, std::move(c)}; });
     } else if constexpr (std::same_as<S, double>) {
-        return real_scale(algebra_)
-            .and_then([&](const Scale<double>& s) { return finished(algebra_, product<double>(c_, o.c_, s)); })
+        return doubling_product(algebra_.gammas(), c_, o.c_)
+            .transform([&](std::vector<S> c) { return CayleyDickson{algebra_, std::move(c)}; })
             // The sums of the fast product can leave the range where the result does not.
             .or_else([&](MathError) { return multiply_by_table(o); });
     } else {
@@ -856,7 +525,7 @@ auto CayleyDickson<S>::multiply_by_table(const CayleyDickson& o) const -> Result
                 for (std::size_t j = 0; j < c_.size(); ++j) {
                     if (!vanishes(o.c_[j])) {
                         S term = product_of(product_of(c_[i], o.c_[j]), gamma_products[i & j]);
-                        c[i ^ j] = sum_of(c[i ^ j], negative_product(i, j) ? opposite(term) : std::move(term));
+                        c[i ^ j] = sum_of(c[i ^ j], negative_doubling_product(i, j) ? opposite(term) : std::move(term));
                     }
                 }
             }

@@ -14,16 +14,29 @@ import nimblecas.matrix;
 import nimblecas.bigmatrix;
 import nimblecas.library;
 import nimblecas.gamma_matrices;
+import nimblecas.cmatrix;
 
 namespace nimblecas {
+template <>
+struct Conversion<nimblecas::ComplexMatrix> {
+    static inline auto to(const nimblecas::ComplexMatrix& x) -> Value { return Value{x.to_string()}; }
+};
 template <>
 struct Conversion<nimblecas::SignedPairing> {
     static inline auto to(const nimblecas::SignedPairing& x) -> Value { return Value{Record{Field{"sign", Conversion<std::remove_cvref_t<decltype(x.sign)>>::to(x.sign)}, Field{"pairs", Conversion<std::remove_cvref_t<decltype(x.pairs)>>::to(x.pairs)}}}; }
 };
+template <>
+struct Conversion<nimblecas::SpinorBasis> {
+    static constexpr std::string_view name = "one of dirac, weyl, majorana, as text";
+    static constexpr auto table = std::to_array<std::pair<std::string_view, nimblecas::SpinorBasis>>({{"dirac", nimblecas::SpinorBasis::dirac}, {"weyl", nimblecas::SpinorBasis::weyl}, {"majorana", nimblecas::SpinorBasis::majorana}});
+    static inline auto from(const Value& v) -> std::optional<nimblecas::SpinorBasis> { return enumerator_from(v, table); }
+    static inline auto to(nimblecas::SpinorBasis x) -> Value { return enumerator_to(x, table); }
+};
 }  // namespace nimblecas
 namespace nimblecas {
 static auto bind_gamma_matrices_0(nimblecas::Library& library) -> void {
-    library.add("gamma_matrices", "trace_pairings", [](const std::size_t& a0) { return trace_pairings(a0); });
+    library.add("gamma_matrices", "space_time_gammas", [](const SpinorBasis& a0) { return space_time_gammas(a0); });
+    library.add("gamma_matrices", "signed_pairings", [](const std::size_t& a0) { return signed_pairings(a0); });
     library.add("gamma_matrices", "contraction_number", [](const std::size_t& a0, const std::size_t& a1, const std::size_t& a2) { return contraction_number(a0, a1, a2); });
     library.add("gamma_matrices", "fierz_matrix", [](const std::size_t& a0) { return fierz_matrix(a0); });
 }

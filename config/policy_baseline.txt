@@ -342,7 +342,7 @@ error-by-hand 1 src/quadrature/quadrature.cpp
 error-by-hand 1 src/quadrics/quadrics.cpp
 error-by-hand 8 src/quantum/quantum.cppm
 error-by-hand 3 src/quantum_stochastic/quantum_stochastic.cpp
-error-by-hand 3 src/quaternion/quaternion.cpp
+error-by-hand 2 src/quaternion/quaternion.cpp
 error-by-hand 10 src/ratint/ratint.cpp
 error-by-hand 11 src/ratpoly/ratpoly.cppm
 error-by-hand 1 src/reader/reader.cppm
