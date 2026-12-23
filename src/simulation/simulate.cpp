@@ -1366,6 +1366,46 @@ auto simulate(const Model& model, double end, const SimulationOptions& options)
         [&](System s) { return Run(std::move(s), end, options).go(); });
 }
 
+auto repeated_simulation(const Model& model, std::span<const std::string> parameters, double end,
+                         const SimulationOptions& options) -> Checked<Repeated> {
+    if (!(end > 0.0) || !std::isfinite(end) || options.samples < 2 || options.samples > 1'000'000 ||
+        !(options.relative > 0.0) || !(options.absolute > 0.0)) {
+        return fail(MathError::domain_error, "bad end time or options");
+    }
+    return flatten(model)
+        .and_then([](FlatModel flat) {
+            return analyze(flat).and_then(
+                [&](Structure structure) { return build(std::move(flat), std::move(structure)); });
+        })
+        .and_then([&](System built) -> Checked<Repeated> {
+            std::vector<std::size_t> places;
+            for (const std::string& name : parameters) {
+                const auto found = std::ranges::find(built.flat.parameters, name,
+                                                     [](const auto& p) { return p.first; });
+                if (found == built.flat.parameters.end()) {
+                    return fail(MathError::domain_error, "no parameter " + name);
+                }
+                places.push_back(
+                    static_cast<std::size_t>(found - built.flat.parameters.begin()));
+            }
+            return Repeated{[built = std::move(built), places = std::move(places), end, options](
+                                std::span<const double> values) -> Checked<Trajectory> {
+                if (values.size() != places.size() ||
+                    !std::ranges::all_of(values, [](double v) { return std::isfinite(v); })) {
+                    return fail(MathError::domain_error, "one finite value for each parameter");
+                }
+                System system = built;
+                auto value = values.begin();
+                for (const std::size_t place : places) {
+                    system.flat.parameters.at(place).second = *value++;
+                }
+                return initialise(std::move(system)).and_then([&](System s) {
+                    return Run(std::move(s), end, options).go();
+                });
+            }};
+        });
+}
+
 auto series(const Trajectory& trajectory, std::string_view name) -> Result<std::vector<double>> {
     const auto found = std::ranges::find(trajectory.names, name);
     if (found == trajectory.names.end()) {

@@ -87,6 +87,39 @@ auto message(const Model& m) -> std::string {
 
 auto main() -> int {
     return TestSuite("nimblecas.simulation")
+        .test("a model prepared once and simulated with other values",
+              [](TestContext& t) {
+                  auto supply = voltage_source("s", Expr::symbol("level"));
+                  supply.parameters.emplace_back("level", 2.0);
+                  const Model rc{.components = {supply, resistor("r", 1000),
+                                                capacitor("c", 1e-3), ground("g")},
+                                 .connections = {{"s.p", "r.p"}, {"r.n", "c.p"}, {"c.n", "s.n"},
+                                                 {"g.p", "s.n"}},
+                                 .open = {}};
+                  const std::vector<std::string> which{"r.R", "s.level"};
+                  const auto again = repeated_simulation(rc, which, 1.0, {.samples = 2});
+                  t.expect(again.has_value(), again ? "" : again.error().message);
+                  if (!again) {
+                      return;
+                  }
+                  for (const std::array<double, 2>& x :
+                       {std::array<double, 2>{500, 3}, std::array<double, 2>{2000, -1}}) {
+                      const auto run = again.value()(x);
+                      t.expect(run.has_value(), run ? "" : run.error().message);
+                      if (!run) {
+                          return;
+                      }
+                      const auto v = series(*run, "c.v");
+                      const double want = x[1] * -std::expm1(-1.0 / (x[0] * 1e-3));
+                      t.expect(v && std::abs(v->back() - want) < 1e-6,
+                               v ? std::format("{} {}", v->back(), want) : "none");
+                  }
+                  const std::array<double, 1> few{1.0};
+                  const std::vector<std::string> unknown{"r.none"};
+                  t.expect(!again.value()(few).has_value() &&
+                               !repeated_simulation(rc, unknown, 1.0).has_value(),
+                           "refusals");
+              })
         .test("exact transport delay",
               [](TestContext& t) {
                   // x' = -x(t - 1) with x = 1 before: the method of steps gives polynomials.

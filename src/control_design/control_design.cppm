@@ -206,8 +206,10 @@ struct QpSolution {
     double objective = 0.0;
     double kkt_residual = 0.0;  // largest violation of the optimality conditions, scaled
 };
-// Primal-dual interior point. A solution is returned only if the optimality conditions hold to
-// 1e-7; infeasible and unbounded programs are not_converged.
+// Primal-dual interior point in units in which the data are of size one, then the constraints
+// found active held with equality. A solution is returned only if the optimality conditions hold
+// to 1e-7, each row and component against the size of its own terms; infeasible and unbounded
+// programs are not_converged, and so is a program that rounding keeps from that accuracy.
 [[nodiscard]] auto solve_qp(const QuadraticProgram& program) -> Result<QpSolution>;
 
 struct Limits {

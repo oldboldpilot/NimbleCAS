@@ -1718,7 +1718,7 @@ SmithPredictor	struct SmithPredictor	Smith predictor for a plant model g exp(-de
 smith_predictor	auto smith_predictor(const TransferFunction& plant, const TransferFunction& c, std::size_t pade_order = 6) -> Result<SmithPredictor>	
 QuadraticProgram	struct QuadraticProgram	minimize x'hx/2 + f'x subject to g x <= bound and e x = value. h symmetric positive semidefinite. Empty matrices mean no constraints.
 QpSolution	struct QpSolution	
-solve_qp	auto solve_qp(const QuadraticProgram& program) -> Result<QpSolution>	Primal-dual interior point. A solution is returned only if the optimality conditions hold to 1e-7; infeasible and unbounded programs are not_converged.
+solve_qp	auto solve_qp(const QuadraticProgram& program) -> Result<QpSolution>	Primal-dual interior point in units in which the data are of size one, then the constraints found active held with equality. A solution is returned only if the optimality conditions hold to 1e-7, each row and component against the size of its own terms; infeasible and unbounded programs are not_converged, and so is a program that rounding keeps from that accuracy.
 Limits	struct Limits	
 MpcProblem	struct MpcProblem	
 MpcStep	struct MpcStep	
@@ -4291,7 +4291,7 @@ balance	auto balance(const StateSpace& system) -> Result<Balanced>
 poles	auto poles(const StateSpace& system) -> Result<std::vector<Complex>>	
 poles	auto poles(const TransferFunction& g) -> Result<std::vector<Complex>>	
 zeros	auto zeros(const TransferFunction& g) -> Result<std::vector<Complex>>	
-zeros	auto zeros(const StateSpace& system, double tolerance = 1e-9) -> Result<std::vector<Complex>>	Invariant zeros, by the reduction of Emami-Naeini and Van Dooren.
+zeros	auto zeros(const StateSpace& system, double tolerance = 1e-12) -> Result<std::vector<Complex>>	Invariant zeros, by the reduction of Emami-Naeini and Van Dooren after balancing the states. An entry below `tolerance` times the size of the matrix it came from counts as zero, block by block. The eigenvalues that end the reduction are refined by Newton's method on the pencil; a multiple zero keeps fewer digits.
 evaluate	auto evaluate(const TransferFunction& g, Complex s) -> Result<Complex>	g at the point s (z in discrete time), delay included.
 frequency_response	auto frequency_response(const StateSpace& system, double omega) -> Result<std::vector<Complex>>	C (sI - A)^-1 B + D with s = i omega, or z = exp(i omega dt), delays included.
 BodePoint	struct BodePoint	
@@ -7506,6 +7506,7 @@ EventRecord	struct EventRecord
 Trajectory	struct Trajectory	
 simulate	auto simulate(const Model& model, double end, const SimulationOptions& options =	From time 0 to end. Chattering (more than max_events events, or events that pile up at one time) is not_converged and names the component.
 series	auto series(const Trajectory& trajectory, std::string_view name) -> Result<std::vector<double>>	The values of one variable.
+repeated_simulation	auto repeated_simulation(const Model& model, std::span<const std::string> parameters, double end, const SimulationOptions& options =	
 linearize	auto linearize(const Model& model, std::span<const std::string> inputs, std::span<const std::string> outputs) -> Checked<lti::StateSpace>	x' = A x + B u, y = C x + D u about the initial point: x the states, u the named parameters, y the named variables.
 linearize_at	auto linearize_at(const Model& model, std::span<const std::pair<std::string, double>> point, std::span<const std::string> inputs, std::span<const std::string> outputs) -> Checked<lti::StateSpace>	The same with the named states at the given values, time 0.
 OperatingPoint	struct OperatingPoint	

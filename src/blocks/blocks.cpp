@@ -977,8 +977,13 @@ auto optimize_parameters(const Model& model, const std::vector<std::string>& par
     };
     // The start must work, so that a mistake is reported and not searched around.
     return run(start).and_then([&](const Trajectory&) -> Checked<Optimum> {
+        // The model is prepared once; where that preparation fails for other values, anew.
+        const auto prepared = repeated_simulation(model, parameters, end);
         const optimize::Objective objective = [&](std::span<const double> x) {
-            const auto t = run(x);
+            auto t = prepared ? prepared.value()(x) : run(x);
+            if (!t && prepared) {
+                t = run(x);
+            }
             const double c = t ? cost(*t) : std::numeric_limits<double>::infinity();
             return std::isnan(c) ? std::numeric_limits<double>::infinity() : c;
         };

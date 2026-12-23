@@ -757,6 +757,37 @@ auto matrix_law(std::int64_t seed) -> Verdict {
     return fuzz::pass();
 }
 
+// A model prepared once gives for any resistance and capacitance what the circuit does.
+auto repeated_law(std::int64_t seed) -> Verdict {
+    std::mt19937_64 engine(static_cast<std::uint64_t>(seed));
+    const auto some = [&engine] { return 0.2 + 0.1 * static_cast<double>(engine() % 40); };
+    const double level = some();
+    const Model rc{.components = {voltage_source("s", Expr::real(level)), resistor("r", 1.0),
+                                  capacitor("c", 1.0), ground("g")},
+                   .connections = {{"s.p", "r.p"}, {"r.n", "c.p"}, {"c.n", "s.n"}, {"g.p", "s.n"}},
+                   .open = {}};
+    const std::vector<std::string> which{"r.R", "c.C"};
+    const auto again = repeated_simulation(rc, which, 1.0, {.samples = 2});
+    if (!again) {
+        return again.error().message;
+    }
+    for (int i = 0; i < 3; ++i) {
+        const double resistance = some();
+        const double capacitance = some();
+        const std::array<double, 2> x{resistance, capacitance};
+        const auto run = again.value()(x);
+        if (!run) {
+            return run.error().message;
+        }
+        const auto v = series(*run, "c.v");
+        const double want = level * -std::expm1(-1.0 / (resistance * capacitance));
+        if (!v || !(std::abs(v->back() - want) <= 1e-6 * level)) {
+            return std::format("R {} C {}: not {}", resistance, capacitance, want);
+        }
+    }
+    return fuzz::pass();
+}
+
 // x' = -k x(t - tau) with x = 1 up to t = 0 is, by the method of steps, the sum over n up to
 // floor(t / tau) + 1 of (-k)^n (t - (n - 1) tau)^n / n!.
 auto delay_law(std::int64_t seed) -> Verdict {
@@ -864,6 +895,7 @@ auto main() -> int {
         .function("model_source", event_source_law, seed)
         .function("linearize", linearize_law, seed)
         .function("transport_delay", delay_law, seed)
+        .function("repeated_simulation", repeated_law, seed)
         .function("matrix_gain", matrix_law, seed)
         .function("bus", matrix_law, seed)
         .run();
