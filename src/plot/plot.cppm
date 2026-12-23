@@ -1,8 +1,8 @@
 // Charts and function plots as scenes of nimblecas.graphics.
 // @author Olumuyiwa Oluwasanmi
 //
-// A Plot collects layers over one pair of axes and renders them to a Scene. Pie, polar, surface and
-// isosurface plots have functions of their own. Every label of a rendered plot lies inside the page:
+// A Plot collects layers over one pair of axes and renders them to a Scene. Pie and polar plots have
+// functions of their own; plots in space are in nimblecas.space_plot. Every label of a rendered plot lies inside the page:
 // one that is too long is cut and ended with "...", and tick labels that would run into each other
 // are thinned. The same input gives the same scene on every platform.
 //
@@ -17,8 +17,6 @@
 //    implicit curve drops a sign change at which the function is larger than at both grid points,
 //    which is how a pole looks. Heuristic.
 //  * The automatic y range of a function plot leaves out extreme values near poles. Heuristic.
-//  * Surfaces are drawn back to front. For a height field on a grid this order is exact in the
-//    orthographic view used; within one cube of an isosurface it is a heuristic.
 //  * Domain colouring uses the hue circle, which is not perceptually uniform.
 //
 // Errors: domain_error for data of mismatched or empty length, a value of magnitude above 1e300, a
@@ -35,7 +33,6 @@ export namespace nimblecas::plot {
 
 inline constexpr std::size_t kMaxData = 200'000;    // points of one series
 inline constexpr std::size_t kMaxGrid = 401;        // grid points along a side
-inline constexpr std::size_t kMaxSurfaceGrid = 121;  // of a 3-dimensional plot
 inline constexpr std::size_t kMaxLayers = 64;
 // Pieces of one curve. A function that sampling breaks into more oscillates faster than it can be
 // resolved, and its picture would be noise: the plot is refused with not_implemented.
@@ -293,44 +290,45 @@ private:
 [[nodiscard]] auto polar_plot(const Function& r, double t0, double t1, const Options& options = {})
     -> Result<graphics::Scene>;
 
-// The direction of view in degrees: azimuth about the vertical axis, elevation above the floor.
-struct View {
-    double azimuth{-60.0};
-    double elevation{30.0};
-};
-
-// The height field of a grid as a mesh coloured by height, or with `wireframe` the mesh alone with
-// hidden lines removed. Points that are not finite are holes.
-[[nodiscard]] auto surface_plot(const Grid& grid, const View& view = {}, const Options& options = {},
-                                bool wireframe = false) -> Result<graphics::Scene>;
-
-struct Box3 {
-    double x0{-1.0}, x1{1.0}, y0{-1.0}, y1{1.0}, z0{-1.0}, z1{1.0};
-};
-// The surface f(x, y, z) = level by marching tetrahedra on `cells` cubes a side (2 to 64).
-[[nodiscard]] auto isosurface_plot(const std::function<double(double, double, double)>& f, const Box3& box,
-                                   double level = 0.0, std::size_t cells = 24, const View& view = {},
-                                   const Options& options = {}) -> Result<graphics::Scene>;
-
 // The scenes in rows of `columns`, each cell as large as the largest scene.
 [[nodiscard]] auto plot_grid(std::span<const graphics::Scene> scenes, std::size_t columns)
     -> Result<graphics::Scene>;
 
-}  // namespace nimblecas::plot
+// --- Parts of a page, for the modules that draw other plots ------------------------------------------
 
-namespace nimblecas::plot {
-
-// Shared by the implementation units.
 struct Theme {
     graphics::Color background;
     graphics::Color ink;
     graphics::Color faint;
 };
 [[nodiscard]] auto theme(bool dark) -> Theme;
-[[nodiscard]] auto usable(double v) -> bool;  // finite and at most 1e300 in magnitude
 // Adds a label, cut to the room of the page and moved so that all of it is on the page.
 auto put_label(graphics::Scene& scene, graphics::Text text) -> void;
-// A number for a label, with at most `digits` significant digits.
+// A number for a label, with 1 to 17 significant digits.
 [[nodiscard]] auto short_number(double v, int digits = 4) -> std::string;
+
+struct LegendEntry {
+    std::string label;
+    graphics::Color color;
+    [[nodiscard]] auto operator==(const LegendEntry&) const -> bool = default;
+};
+// The width that a legend takes on a page of the given width: 0 without entries.
+[[nodiscard]] auto legend_width(const std::vector<LegendEntry>& entries, double page) -> double;
+// A column of names with their colours, as many as there is room for.
+auto draw_legend(graphics::Scene& scene, const std::vector<LegendEntry>& entries, const graphics::Rect& room,
+                 graphics::Color ink) -> void;
+// The ticks of a colour bar from lo < hi for a height in pixels, and the width that the bar takes with
+// them; then the bar itself, 12 pixels wide at the left of its room.
+[[nodiscard]] auto color_bar_ticks(double lo, double hi, double height) -> std::vector<Tick>;
+[[nodiscard]] auto color_bar_width(const std::vector<Tick>& ticks, double page) -> double;
+auto draw_color_bar(graphics::Scene& scene, std::string_view map, double lo, double hi, const std::vector<Tick>& ticks,
+                    graphics::Point corner, double height, graphics::Color ink) -> void;
+
+}  // namespace nimblecas::plot
+
+namespace nimblecas::plot {
+
+// Shared by the implementation units.
+[[nodiscard]] auto usable(double v) -> bool;  // finite and at most 1e300 in magnitude
 
 }  // namespace nimblecas::plot

@@ -31,8 +31,11 @@ if [[ ! -f "${BUILD_DIR}/compile_commands.json" ]]; then
   exit 1
 fi
 
-if ! command -v python3 >/dev/null 2>&1; then
-  echo "python3 not found on PATH; it is needed to read the compile database." >&2
+# On Windows `python3` is the name of the Store's Python installer, which opens a download.
+PYTHON=python3
+case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) PYTHON=python ;; esac
+if ! command -v "${PYTHON}" >/dev/null 2>&1; then
+  echo "${PYTHON} not found on PATH; it is needed to read the compile database." >&2
   exit 1
 fi
 
@@ -43,7 +46,7 @@ if ! command -v "${NIMBLECAS_CLANG_TIDY}" >/dev/null 2>&1; then
 fi
 
 mapfile -t FILES < <(
-  python3 - "${BUILD_DIR}/compile_commands.json" "${REPO_ROOT}" "${FILTER}" <<'PY'
+  "${PYTHON}" - "${BUILD_DIR}/compile_commands.json" "${REPO_ROOT}" "${FILTER}" <<'PY'
 import json, os, sys
 db = json.load(open(sys.argv[1]))
 root = os.path.realpath(sys.argv[2]) + os.sep

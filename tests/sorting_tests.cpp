@@ -289,5 +289,62 @@ auto main() -> int {
                   });
                   t.expect(by_inversions == by_index && by_inversions[7] == 101, "720 permutations");
               })
+        .test("sorts by name",
+              [](TestContext& t) {
+                  // The sixteen keys of Knuth's examples in 5.2; bubble sort makes 9 passes and 41 exchanges on them.
+                  const std::vector<int> keys{503, 87, 512, 61, 908, 170, 897, 275, 653, 426, 154, 509, 612, 677, 765, 703};
+                  const std::vector<int> want{61, 87, 154, 170, 275, 426, 503, 509, 512, 612, 653, 677, 703, 765, 897, 908};
+                  const auto bubble = sorting::measure(keys, [](auto& r, auto less) { sorting::bubble_sort(r, less); });
+                  t.expect(bubble.values == want && bubble.work.comparisons == 75, "bubble sort");
+                  t.expect(sorting::measure(want, [](auto& r, auto less) { sorting::bubble_sort(r, less); }).work.comparisons == 15, "one pass over sorted keys");
+                  const auto check = [&](std::string_view name, auto sort, bool stable) {
+                      auto v = keys;
+                      sort(v);
+                      std::vector<int> none;
+                      sort(none);
+                      bool all = v == want && none.empty();
+                      every_permutation(6, [&](std::vector<int> p) {
+                          sort(p);
+                          all = all && std::ranges::is_sorted(p);
+                      });
+                      std::vector<std::pair<int, int>> marked;
+                      for (int i = 0; i < 100; ++i) {
+                          marked.emplace_back(i * 37 % 5, i);
+                      }
+                      sort(marked, std::ranges::greater{}, &std::pair<int, int>::first);
+                      all = all && std::ranges::is_sorted(marked, std::ranges::greater{}, &std::pair<int, int>::first);
+                      const auto in_place = [](const auto& a, const auto& b) { return a.first != b.first || a.second < b.second; };
+                      t.expect(all && (!stable || std::ranges::adjacent_find(marked, std::not_fn(in_place)) == marked.end()), name);
+                  };
+                  check("bubble sort, stable", [](auto& r, auto... order) { sorting::bubble_sort(r, order...); }, true);
+                  check("binary insertion, stable", [](auto& r, auto... order) { sorting::binary_insertion_sort(r, order...); }, true);
+                  check("bottom-up heapsort", [](auto& r, auto... order) { sorting::bottom_up_heap_sort(r, order...); }, false);
+                  check("merging in place, stable", [](auto& r, auto... order) { sorting::in_place_merge_sort(r, order...); }, true);
+                  // A001855: 11 comparisons at most for 6 elements, and some order needs them.
+                  std::uint64_t most = 0;
+                  every_permutation(6, [&](const std::vector<int>& p) { most = std::max<std::uint64_t>(most, sorting::measure(p, [](auto& r, auto less) { sorting::binary_insertion_sort(r, less); }).work.comparisons); });
+                  t.expect(most == 11, "binary insertion of 6");
+                  // Wegener: the holes that go down to a leaf save nearly half of the 2 n lg n comparisons.
+                  std::vector<int> many(4096);
+                  std::ranges::generate(many, [x = 1U]() mutable { return static_cast<int>((x = x * 69069 + 1) >> 8); });
+                  const auto plain = sorting::measure(many, [](auto& r, auto less) { sorting::heap_sort(r, less); }).work.comparisons;
+                  const auto lower = sorting::measure(many, [](auto& r, auto less) { sorting::bottom_up_heap_sort(r, less); }).work.comparisons;
+                  t.expect(lower < 4096 * 13 && plain > 4096 * 20, "comparisons of the two heapsorts");
+              })
+        .test("an order and a network applied",
+              [](TestContext& t) {
+                  std::vector<char> letters{'a', 'b', 'c', 'd'};
+                  t.expect(sorting::rearrange(letters, Indices{2, 0, 3, 1}).has_value() && letters == std::vector<char>{'c', 'a', 'd', 'b'}, "one cycle");
+                  const auto refused = std::unexpected(MathError::domain_error);
+                  t.expect(sorting::rearrange(letters, Indices{0, 1, 2, 2}) == refused && sorting::rearrange(letters, Indices{0, 1, 2}) == refused && sorting::rearrange(letters, Indices{0, 1, 2, 4}) == refused && letters == std::vector<char>{'c', 'a', 'd', 'b'}, "no permutation, no change");
+                  // The best network for four lines (5.3.4), and its first four comparators.
+                  sorting::Network network{.lines = 4, .comparators = {{0, 1}, {2, 3}, {0, 2}, {1, 3}}};
+                  std::vector<int> v{4, 1, 3, 2};
+                  t.expect(sorting::run_network(network, v).has_value() && v == std::vector<int>{1, 3, 2, 4}, "the middle is still open");
+                  network.comparators.push_back({1, 2});
+                  t.expect(sorting::run_network(network, v).has_value() && v == std::vector<int>{1, 2, 3, 4} && sorting::run_network(network, v, std::ranges::greater{}).has_value() && v == std::vector<int>{4, 3, 2, 1}, "sorted, both ways");
+                  std::vector<int> three{3, 2, 1};
+                  t.expect(sorting::run_network(network, three) == refused && three == std::vector<int>{3, 2, 1}, "another number of lines");
+              })
         .run();
 }

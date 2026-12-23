@@ -15,7 +15,7 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 
 | Area | Covered | Partly | Missing | Outside | All |
 | :-- | --: | --: | --: | --: | --: |
-| Numerical analysis | 42 | 11 | 30 | 62 | 145 |
+| Numerical analysis | 43 | 11 | 29 | 62 | 145 |
 | Calculus | 56 | 51 | 59 | 11 | 177 |
 | Differential equations | 51 | 27 | 6 | 3 | 87 |
 | Integral and discrete transforms | 56 | 5 | 35 | 12 | 108 |
@@ -33,9 +33,9 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 | Control | 42 | 7 | 11 | 11 | 71 |
 | Logic | 9 | 3 | 2 | 12 | 26 |
 | Finance | 10 | 0 | 4 | 8 | 22 |
-| Units | 6 | 2 | 10 | 8 | 26 |
+| Units | 16 | 2 | 2 | 6 | 26 |
 | Visualization | 36 | 1 | 54 | 50 | 141 |
-| **All** | **1090** | **250** | **615** | **501** | **2456** |
+| **All** | **1101** | **250** | **606** | **499** | **2456** |
 
 ## Numerical analysis
 
@@ -68,6 +68,7 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 | DiscreteWaveletTransform | [wavelets](wavelets.md): `dwt_multi`, `dwt_2d` |  |
 | WaveletThreshold | [wavelet_design](wavelet_design.md): `denoise`, `apply_threshold` |  |
 | ListConvolve, ListCorrelate | [fft](fft.md): `convolve`; [transforms](transforms.md): `circular_convolution`, `correlation` |  |
+| Quantity | [units](units.md): `Quantity`, `UnitTable::parse_quantity`; [quantities](quantities.md): `sum_of`, `product_of`, `evaluate_quantities` | See Units |
 
 | Partly | By | Missing |
 | :-- | :-- | :-- |
@@ -87,7 +88,6 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 - Piecewise (no expression with conditions, so `diff`, `symint` and `limits` refuse such functions)
 - SawtoothWave, SquareWave, TriangleWave, UnitBox, UnitTriangle, DiscreteIndicator (no symbols for these functions)
 - Around, VectorAround, AroundReplace, MeanAround, ComputeUncertainty (no numbers with an uncertainty)
-- Quantity (see Units)
 - FindFormula (no search for a formula (symbolic regression))
 - EstimatedBackground, FindPeaks (no peak detection)
 - MovingMedian, MovingMap, MedianFilter, GaussianFilter, LaplacianFilter, ArrayFilter, WienerFilter (`adaptive.wiener_fir` designs a filter, but none of these acts on data; savitzky_golay does smooth)
@@ -339,7 +339,7 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 | CholeskyDecomposition, LDLDecomposition, LUDecomposition | [matstruct](matstruct.md): `cholesky_exact`, `ldlt_decompose`; [matdecomp](matdecomp.md): `lu_decompose`; [statbase](statbase.md): `spd_cholesky`; [dense_solvers](dense_solvers.md): `RealLu`, `SymmetricFactors`; [sparse_solvers](sparse_solvers.md): `SparseLu` |  |
 | HermiteDecomposition, HermiteReduce, SmithDecomposition, SmithReduce, LatticeReduce | [diophantine](diophantine.md): `hermite_normal_form`, `lll_reduce`; [homology](homology.md): `smith_normal_form` |  |
 | PolynomialHermiteDecomposition, PolynomialHermiteReduce, PolynomialSmithDecomposition, PolynomialSmithReduce, PopovDecomposition | [normal_forms](normal_forms.md): `polynomial_hermite_form`, `polynomial_smith_form`, `popov_form` |  |
-| FrobeniusDecomposition, FrobeniusReduce, JordanDecomposition, JordanReduce, CompanionMatrix | [frobenius](frobenius.md): `rational_canonical_form`, `companion_matrix`; [normal_forms](normal_forms.md): `similarity_transform`; [jordan](jordan.md): `jordan_form`, `rational_jordan_form` |  |
+| FrobeniusDecomposition, FrobeniusReduce, JordanDecomposition, JordanReduce, CompanionMatrix | [frobenius](frobenius.md): `rational_canonical_form_int64`, `companion_matrix`; [normal_forms](normal_forms.md): `similarity_transform`; [jordan](jordan.md): `jordan_form`, `rational_jordan_form` |  |
 | HessenbergDecomposition, SchurDecomposition, OrderedSchurDecomposition, PolarDecomposition | [matstruct](matstruct.md): `hessenberg_form`; [qrschur](qrschur.md): `real_schur`; [numeric_forms](numeric_forms.md): `generalized_schur`, `complex_polar`; [matrix_functions](matrix_functions.md): `reorder_schur`; [svd](svd.md): `polar` |  |
 | Eigenvalues, Eigenvectors, Eigensystem, EigenvalueDecomposition | [eigensolve](eigensolve.md): `general_eigen`, `krylov_schur`, `lobpcg`; [statbase](statbase.md): `symmetric_eigen`; [bigeigen](bigeigen.md): `rational_eigenvalues`; [eigen](eigen.md): `eigenvectors_for`; [matrix_functions](matrix_functions.md): `hermitian_eigen` |  |
 | SingularValueList | [svd](svd.md): `svd`, `exact_singular_value_squares`; [eigensolve](eigensolve.md): `golub_kahan_svd` |  |
@@ -824,22 +824,25 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 
 | Covered | By | Remark |
 | :-- | :-- | :-- |
-| UnitConvert, UnitDimensions, CompatibleUnitQ, KnownUnitQ | [physical_units](physical_units.md): `convert_unit`, `parse_unit`, `dimension_name`, `conversion_factor` | The last two by the error returned |
-| QuantityVariableDimensions, DimensionalCombinations | [physical_units](physical_units.md): `dimension_of`, `dimensionless_groups`, `product_formula` |  |
+| UnitConvert, UnitDimensions, CompatibleUnitQ, KnownUnitQ | [units](units.md): `convert_value`, `convert_exactly`, `Unit`, `are_compatible`, `UnitTable::parse`; [physical_units](physical_units.md): `convert_unit`, `dimension_name` | The last one by the error returned |
+| QuantityMagnitude, QuantityUnit, QuantityQ, CommonUnits, QuantityForm | [quantities](quantities.md): `value_in`, `convert_quantity`, `quantity_text`, `rounded_text`; [units](units.md): `Quantity`; [level_units](level_units.md): `level_of` for decibels, pH and magnitudes |  |
+| MixedUnit, MixedMagnitude | [quantities](quantities.md): `split_quantity`, `mixed_text`; [units](units.md): `UnitTable::parse_quantity` |  |
+| UnitSimplify | [quantities](quantities.md): `simplify_unit`, `express_in`, `convert_with` |  |
+| IndependentUnit, IndependentUnitDimension | [units](units.md): `UnitTable::define_base`, `UnitTable::define` | In a table of the user |
+| QuantityVariableDimensions, DimensionalCombinations | [physical_units](physical_units.md): `dimension_of`; [units](units.md): `independent_groups`, `product_exponents`; [quantities](quantities.md): `pi_groups` |  |
 
 | Partly | By | Missing |
 | :-- | :-- | :-- |
-| UnitSimplify | [physical_units](physical_units.md): `parse_unit`, `dimension_name` | Only to the base units |
-| NondimensionalizationTransform | [physical_units](physical_units.md): `dimensionless_groups` | The groups only: no equation is rewritten |
+| QuantityVariable | [physical_units](physical_units.md): `dimension_of`; [quantities](quantities.md): `evaluate_quantities` | Symbols get a dimension from the caller, not from the name of a physical quantity |
+| NondimensionalizationTransform | [quantities](quantities.md): `pi_groups`; [physical_units](physical_units.md): `dimensionless_groups` | The groups only: no equation is rewritten |
 
 **Missing**
 
-- QuantityMagnitude, QuantityUnit, QuantityQ, QuantityVariable, CommonUnits, MixedUnit, QuantityDistribution (no type for a number with its unit)
-- IndependentUnit, IndependentUnitDimension, IndependentPhysicalQuantity (the units are fixed)
+- IndependentPhysicalQuantity (no names of physical quantities), QuantityDistribution (distributions take pure numbers)
 
 **Outside the scope**
 
-- DatedUnit, FormulaData, MixedMagnitude, QuantityForm, TargetUnits, QuantityVariableCanonicalUnit, QuantityVariableIdentifier, QuantityVariablePhysicalQuantity: knowledge base and options
+- DatedUnit, FormulaData, TargetUnits, QuantityVariableCanonicalUnit, QuantityVariableIdentifier, QuantityVariablePhysicalQuantity: knowledge base and options
 
 ## Visualization
 

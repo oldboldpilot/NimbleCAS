@@ -16,7 +16,9 @@ Depends on [`core`](core.md), [`symbolic`](symbolic.md) and [`tensor_algebra`](t
 ## Conventions
 
 In an expression `i` is the imaginary unit, and `pi` and `e` are the constants. Multivalued
-functions take their principal value, with the argument in (-pi, pi]. `conj`, `re`, `im`, `arg`
+functions take their principal value, with the argument in (-pi, pi]. On their cuts, `asin`, `acos`
+and `atanh` have the limit from above, and `atan` and `asinh` the limit from the right: `asin(2)` is
+`pi/2 + i ln(2 + sqrt(3))`, where other programs give the opposite sign. `conj`, `re`, `im`, `arg`
 and `abs` are understood besides the elementary functions.
 
 ## Values and parts
@@ -57,6 +59,7 @@ and `u_y + v_x`. A `Proof` is `yes`, `no` or `undecided`.
 - `domain_error`: a symbol with no value, an unknown function, a pole, or a value that is not
   finite. In `complex_parts`, `z` empty or `i`, or `x` or `y`. In `harmonic_conjugate`, a `u` that
   is not harmonic.
+- `division_by_zero`: a pole in `complex_parts`, `cartesian_form` and what is built on them.
 - `not_implemented`: `sqrt(a)`, `ln(a)` or `asin(a)` for a real symbol `a`; a non-elementary
   function of a complex argument; an expression above about 2500 nodes; an undecided harmonicity
   test; an integral that is not found.
@@ -90,10 +93,12 @@ harmonic_conjugate(read("x^2 - y^2"), "x", "y");     // 2*x*y
 
 `tests/complex_expressions_tests.cpp` compares the values of 22 functions at `z = 0.3 + 0.7i` with
 mpmath at 30 digits. The parts are checked for 21 of them, since `gamma` has none. It also checks
-complex powers, the cut of `ln`, constants in Cartesian form, the Cauchy-Riemann cases, and
+complex powers, small, large and thin arguments of the inverse functions, `tan` and `tanh` near
+their poles, the cuts, constants in Cartesian form, the Cauchy-Riemann cases, and
 harmonic conjugates derived by hand (Ahlfors, Complex Analysis, section 2.1).
 
 `tests/fuzz/complex_expressions_fuzz.cpp` builds random expressions in `z` and `i`, and checks
-`eval_complex` and `complex_parts` against the standard library on every principal branch. It
-also checks constant forms, the Cauchy-Riemann test and harmonic conjugates on polynomials, and
+`eval_complex` and `complex_parts` against the standard library on every principal branch. The
+inverse functions are checked through `sin`, `cos`, `sinh` and `cosh` for arguments from `1e-9` to
+`1e9`, and `tan` and `tanh` as quotients at any distance from their poles. It also checks constant forms, the Cauchy-Riemann test and harmonic conjugates on polynomials, and
 `real_form` on powers of rationals.

@@ -2,7 +2,7 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/planning_dist/planning_dist.cppm`
+Source: `src/planning_dist/planning_dist.cppm`, `src/planning_dist/planning_dist.cpp`
 
 Distributed classical automated planning formulated over [`nimblecas.taskdag`](taskdag.md)
 task graphs. While [`nimblecas.planning`](planning.md) executes heuristic search in a single
@@ -77,10 +77,10 @@ The module is governed by a strict **honesty boundary** (Code Policy Rule 32):
 import nimblecas.planning_dist;
 ```
 
-Depends on [`core`](core.md) (`Result`, `MathError`, `Payload`, `OpId`), [`planning`](planning.md)
-(`Task`, `State`, `Plan`, `PlanResult`, `SearchStats`, `Operator`, `Condition`, `FactPair`,
-`validate_plan`, `h_max`, `h_add`, `h_ff`), and [`taskdag`](taskdag.md) (`TaskGraph`,
-`TaskRegistry`, `Executor`).
+Depends on [`core`](core.md) (`Result`, `MathError`, `Payload`, `OpId`), [`byte_stream`](byte_stream.md),
+[`planning`](planning.md) (`Task`, `State`, `Plan`, `PlanResult`, `SearchStats`, `Operator`,
+`Condition`, `FactPair`, `validate_plan`, `h_max`, `h_add`, `h_ff`), [`task_batches`](task_batches.md),
+and [`taskdag`](taskdag.md) (`TaskGraph`, `TaskRegistry`, `Executor`).
 
 ## Wire format and registered operations
 
@@ -211,6 +211,8 @@ returned plan.
 
 All fallible operations return `Result<T>` containing either the result or a `MathError`.
 
+**Worker answer validation:** Each worker answer must fit its task and batch. A returned successor state must have the correct number of variables matching the task's variable count and domain bounds. The parent and operator indices must be valid positions within the batch and operator set, respectively. A variable value that does not fit in 32 bits is refused. These mismatches result in `MathError::syntax_error`.
+
 | Function | Condition | Error |
 | :--- | :--- | :--- |
 | Any | Task fails structural validation (`validate`) | `MathError::domain_error` |
@@ -218,7 +220,7 @@ All fallible operations return `Result<T>` containing either the result or a `Ma
 | `build_round_graph`, `distributed_evaluate` | `states.empty()` | `MathError::domain_error` |
 | `distributed_gbfs_plan` | `beam == 0` | `MathError::domain_error` |
 | `build_round_graph`, `distributed_astar_plan` | Layer or batch size exceeds `max_layer_states` | `MathError::overflow` |
-| `decode_task`, `decode_successors` | Malformed header magic, truncated payload, or inconsistent count | `MathError::syntax_error` |
+| `decode_task`, `decode_successors` | Malformed header magic, truncated payload, inconsistent count, or worker answer does not fit the task | `MathError::syntax_error` |
 | `distributed_astar_plan`, `distributed_gbfs_plan` | Expansion count reaches `max_expansions` | `MathError::not_converged` |
 | `distributed_astar_plan`, `distributed_gbfs_plan` | Open list exhausted without finding a goal, or initial state has $h = \infty$ | `MathError::undefined_value` |
 | `distributed_astar_plan`, `distributed_gbfs_plan` | Generated plan fails validation during `validate_plan` replay | `MathError::domain_error` or `MathError::undefined_value` |

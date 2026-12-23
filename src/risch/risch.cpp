@@ -1,0 +1,421 @@
+// The implementation of nimblecas.risch.
+// @author Olumuyiwa Oluwasanmi
+
+module nimblecas.risch;
+
+import std;
+import nimblecas.core;
+import nimblecas.symbolic;
+import nimblecas.simplify;
+import nimblecas.diff;
+import nimblecas.expr_operators;
+import nimblecas.symint;
+import nimblecas.rewrite;
+import nimblecas.bigint;
+import nimblecas.bigrational;
+import nimblecas.bigratpoly;
+
+namespace nimblecas {
+namespace {
+
+using Poly = BigRationalPoly;
+
+[[nodiscard]] auto big(std::int64_t v) -> BigRational { return BigRational::from_int(v); }
+
+// A rational constant, if e is one (a double is not).
+[[nodiscard]] auto rational_value(const Expr& e) -> std::optional<BigRational> {
+    const auto c = get_ref<ConstantNode>(e.node().value);
+    if (!c) {
+        return std::nullopt;
+    }
+    if (const auto v = get_ref<std::int64_t>(c->get().value)) {
+        return big(v->get());
+    }
+    if (const auto r = get_ref<std::pair<std::int64_t, std::int64_t>>(c->get().value)) {
+        return BigRational::make(BigInt::from_i64(r->get().first), BigInt::from_i64(r->get().second)).value_or(BigRational{});
+    }
+    return std::nullopt;
+}
+
+// e as a polynomial in var over Q, or not_implemented when it is not written as one.
+[[nodiscard]] auto poly_in(const Expr& e, std::string_view var) -> Result<Poly> {
+    return coefficient_list(e, var).and_then([](const std::vector<Expr>& coeffs) -> Result<Poly> {
+        std::vector<BigRational> out;
+        out.reserve(coeffs.size());
+        for (const Expr& c : coeffs) {
+            const auto value = rational_value(c);
+            if (!value) {
+                return make_error<Poly>(MathError::not_implemented);  // a non-numeric coefficient
+            }
+            out.push_back(*value);
+        }
+        return Poly::from_coeffs(std::move(out));
+    });
+}
+
+// A rational constant as an Expr (integer or reduced fraction); overflow if it does not fit.
+[[nodiscard]] auto number(const BigRational& r) -> Result<Expr> { return exact_expr(r); }
+
+// A polynomial over Q rebuilt as an Expr in var.
+[[nodiscard]] auto poly_expr(const Poly& p, std::string_view var) -> Result<Expr> {
+    if (p.is_zero()) {
+        return Expr::integer(0);
+    }
+    const Expr x = Expr::symbol(std::string{var});
+    std::vector<Expr> terms;
+    const auto coeffs = p.coefficients();
+    for (std::size_t i = 0; i < coeffs.size(); ++i) {
+        if (coeffs[i].is_zero()) {
+            continue;
+        }
+        auto c = number(coeffs[i]);
+        if (!c) {
+            return c;
+        }
+        if (i == 0) {
+            terms.push_back(*c);
+        } else {
+            const Expr monomial = i == 1 ? x : Expr::power(x, Expr::integer(static_cast<std::int64_t>(i)));
+            terms.push_back(*c == Expr::integer(1) ? monomial : Expr::product({*c, monomial}));
+        }
+    }
+    return terms.size() == 1 ? terms.front() : Expr::sum(std::move(terms));
+}
+
+// The antiderivative of p with constant term 0 (always a polynomial over Q).
+[[nodiscard]] auto antiderivative(const Poly& p) -> Poly {
+    std::vector<BigRational> out{BigRational{}};
+    std::int64_t power = 0;
+    for (const BigRational& c : p.coefficients()) {
+        out.push_back(c.divide(big(++power)).value_or(BigRational{}));  // the divisor is a positive integer
+    }
+    return Poly::from_coeffs(std::move(out));
+}
+
+// The polynomial y with y' + c*y = p, or nothing. For c == 0 this is the antiderivative of p.
+[[nodiscard]] auto rde_poly(const Poly& c, const Poly& p) -> std::optional<Poly> {
+    if (c.is_zero()) {
+        return antiderivative(p);
+    }
+    const std::int64_t m = c.degree();
+    const std::int64_t n = p.degree() - m;  // the degree y must have
+    if (n < 0) {
+        return p.is_zero() ? std::optional<Poly>{Poly::zero()} : std::nullopt;
+    }
+    const auto inverse_lead = c.leading_coefficient().reciprocal();
+    if (!inverse_lead) {
+        return std::nullopt;
+    }
+    Poly y;
+    Poly work = p;
+    for (std::int64_t k = n; k >= 0; --k) {
+        const BigRational yk = work.coefficient(static_cast<std::size_t>(k + m)).multiply(*inverse_lead);
+        if (yk.is_zero()) {
+            continue;
+        }
+        const Poly term = Poly::monomial(yk, static_cast<std::size_t>(k));  // y_k x^k
+        // Its contribution to y' + c*y is (y_k x^k)' + c * y_k x^k.
+        work = work.subtract(term.derivative().add(c.multiply(term)));
+        y = y.add(term);
+    }
+    return work.is_zero() ? std::optional<Poly>{y} : std::nullopt;
+}
+
+// --- verification ----------------------------------------------------------
+
+// F is an antiderivative of f with respect to var iff differentiate(F) - f vanishes identically.
+[[nodiscard]] auto verified(const Expr& candidate, const Expr& f, std::string_view var) -> std::optional<Expr> {
+    const auto slope = differentiate(candidate, var);
+    if (!slope) {
+        return std::nullopt;
+    }
+    return vanishes(Expr::sum({*slope, Expr::product({Expr::integer(-1), f})})) ? std::optional{candidate} : std::nullopt;
+}
+
+// --- the exponential case --------------------------------------------------
+
+// f split as rest * exp(q), with q the sum of the arguments of the exp factors that depend on var,
+// and rest the product of the rest. Nothing when there is no such exp factor.
+struct ExpSplit {
+    Expr rest;
+    Expr argument;  // q
+};
+[[nodiscard]] auto split_exponential(const Expr& f, std::string_view var) -> std::optional<ExpSplit> {
+    const Expr x = Expr::symbol(std::string{var});
+    const auto factors = [&] {
+        const auto mul = get_ref<MulNode>(f.node().value);
+        return mul ? mul->get().factors : std::vector<Expr>{f};
+    }();
+    std::vector<Expr> arguments;
+    std::vector<Expr> rest;
+    for (const Expr& factor : factors) {
+        const auto call = get_ref<FunctionNode>(factor.node().value);
+        if (call && call->get().name == "exp" && call->get().args.size() == 1 && !free_of(call->get().args.front(), x)) {
+            arguments.push_back(call->get().args.front());
+        } else {
+            rest.push_back(factor);
+        }
+    }
+    if (arguments.empty()) {
+        return std::nullopt;
+    }
+    const Expr rest_expr = rest.empty() ? Expr::integer(1) : rest.size() == 1 ? rest.front() : Expr::product(std::move(rest));
+    const Expr argument = arguments.size() == 1 ? arguments.front() : Expr::sum(std::move(arguments));
+    return ExpSplit{.rest = rest_expr, .argument = argument};
+}
+
+// e^{argument} as an Expr.
+[[nodiscard]] auto exponential(const Expr& argument) -> Expr { return Expr::apply("exp", {argument}); }
+
+// int e^{A s^2} ds for the completed square, as c * f(w * s): erf for A < 0, erfi for A > 0, with
+// w = sqrt(|A|) and c = (1/2) sqrt(pi / |A|). Returns the whole int e^{q} dx including the e^{kappa}
+// factor and the shift s = x + h.
+[[nodiscard]] auto gaussian_integral(const BigRational& a, const BigRational& b, const BigRational& cc,
+                                     std::string_view var) -> Result<Expr> {
+    const Expr x = Expr::symbol(std::string{var});
+    const BigRational magnitude = a.sign() < 0 ? a.negate() : a;      // |A|
+    return zip_results(number(b.divide(a.multiply(big(2))).value_or(BigRational{})),  // h = B/(2A)
+                       number(cc.subtract(b.multiply(b).divide(a.multiply(big(4))).value_or(BigRational{}))),  // kappa
+                       number(magnitude))
+        .transform([&](const auto& parts) {
+            const auto& [h, kappa, mag] = parts;
+            const Expr shift = Expr::sum({x, h});       // s = x + h
+            const Expr w = Expr::apply("sqrt", {mag});  // w = sqrt(|A|); the SAME atom appears in the argument
+            // int e^{A s^2} ds = (sqrt(pi) / (2 w)) * named(w s): the derivative of named(w s) carries the
+            // factors (2/sqrt(pi)) and w, so writing the scale with the SAME sqrt(pi) and w atoms lets the
+            // zero test cancel them when it verifies the result, for any rational A (not only perfect squares).
+            const Expr scale = Expr::product({Expr::apply("sqrt", {Expr::symbol("pi")}),
+                                              Expr::power(Expr::product({Expr::integer(2), w}), Expr::integer(-1)),
+                                              exponential(kappa)});  // sqrt(pi) / (2 w) * e^kappa
+            const Expr inner = Expr::product({w, shift});  // sqrt(|A|) s
+            const Expr named = Expr::apply(a.sign() < 0 ? "erf" : "erfi", {inner});
+            return Expr::product({scale, named});
+        });
+}
+
+// int p(x) e^{q(x)} dx for p a polynomial and q a polynomial, or nothing with the integral's class.
+[[nodiscard]] auto integrate_exponential(const Poly& p, const Poly& q, const Expr& q_expr, std::string_view var)
+    -> std::pair<Result<Expr>, IntegralKind> {
+    const auto refuse = [](IntegralKind kind) { return std::pair<Result<Expr>, IntegralKind>{make_error<Expr>(MathError::not_implemented), kind}; };
+    const Poly qd = q.derivative();
+    // Elementary when y' + q' y = p has a polynomial solution: int p e^q = y e^q.
+    if (const auto y = rde_poly(qd, p)) {
+        auto value = poly_expr(*y, var).transform([&](const Expr& yx) { return Expr::product({yx, exponential(q_expr)}); });
+        return {std::move(value), IntegralKind::elementary};
+    }
+    if (q.degree() == 2) {
+        // int p e^q = y e^q + lambda int e^q, y of degree deg p - 1, lambda a constant; the error function.
+        const std::int64_t n = p.degree();
+        Poly y;
+        Poly work = p;
+        const auto inverse_lead = qd.leading_coefficient().reciprocal();  // 2A != 0
+        for (std::int64_t k = n - 1; k >= 0 && inverse_lead; --k) {
+            const BigRational yk = work.coefficient(static_cast<std::size_t>(k + 1)).multiply(*inverse_lead);
+            if (yk.is_zero()) {
+                continue;
+            }
+            const Poly term = Poly::monomial(yk, static_cast<std::size_t>(k));
+            work = work.subtract(term.derivative().add(qd.multiply(term)));
+            y = y.add(term);
+        }
+        if (!inverse_lead || work.degree() > 0) {
+            return refuse(IntegralKind::unknown);
+        }
+        const BigRational lambda = work.coefficient(0);  // p - (y' + q' y) is this constant
+        auto value = zip_results(poly_expr(y, var), gaussian_integral(q.coefficient(2), q.coefficient(1), q.coefficient(0), var))
+                         .transform([&](const auto& parts) {
+                             return Expr::sum({Expr::product({std::get<0>(parts), exponential(q_expr)}),
+                                               Expr::product({number(lambda).value_or(Expr::integer(0)), std::get<1>(parts)})});
+                         });
+        return {std::move(value), IntegralKind::special_function};
+    }
+    // A polynomial q of degree >= 2 with no polynomial RDE solution has no elementary antiderivative,
+    // and no antiderivative among the special functions here either.
+    return refuse(q.degree() >= 2 ? IntegralKind::nonelementary : IntegralKind::unknown);
+}
+
+// --- named special-function antiderivatives --------------------------------
+
+// If g is (a*var + b) with a, b rational and a != 0, return (a, b).
+[[nodiscard]] auto affine(const Expr& g, std::string_view var) -> std::optional<std::pair<BigRational, BigRational>> {
+    const auto p = poly_in(g, var);
+    if (!p || p->degree() != 1) {
+        return std::nullopt;
+    }
+    return std::pair{p->coefficient(1), p->coefficient(0)};
+}
+
+// Candidates from the named-special-function table, each to be verified by the caller. The forms:
+//   int e^{a x + b}/(x - r) dx = e^{a r + b} Ei(a (x - r)),
+//   int 1/ln(a x + b) dx       = li(a x + b)/a,
+//   int sin(a x)/x dx = Si(a x), cos/x = Ci, sinh/x = Shi, cosh/x = Chi,
+//   int -ln(1 - a x)/x dx = dilog(a x).
+// Each returns at most one candidate; verification decides whether it is right.
+[[nodiscard]] auto special_candidates(const Expr& f, std::string_view var) -> std::vector<Expr> {
+    const Expr x = Expr::symbol(std::string{var});
+    std::vector<Expr> out;
+    const auto add = [&](Result<Expr> candidate) { std::ignore = candidate.transform([&](const Expr& e) { out.push_back(e); return 0; }); };
+
+    // Gather the numerator and denominator once.
+    const auto num = numerator(f);
+    const auto den = denominator(f);
+    if (!num || !den) {
+        return out;
+    }
+    // A single unary call anywhere in the numerator, as (name, argument).
+    const auto call_of = [](const Expr& e) -> std::optional<std::pair<std::string, Expr>> {
+        const auto c = get_ref<FunctionNode>(e.node().value);
+        return c && c->get().args.size() == 1 ? std::optional{std::pair{c->get().name, c->get().args.front()}} : std::nullopt;
+    };
+
+    // sin/cos/sinh/cosh of (a x) over x: the integral integrals Si/Ci/Shi/Chi(a x).
+    for (const auto& [trig, integral] : {std::pair{"sin", "Si"}, {"cos", "Ci"}, {"sinh", "Shi"}, {"cosh", "Chi"}}) {
+        add(poly_in(*den, var).and_then([&](const Poly& d) -> Result<Expr> {
+            if (!(d.degree() == 1 && d.coefficient(0).is_zero() && d.coefficient(1) == big(1))) {
+                return make_error<Expr>(MathError::not_implemented);  // denominator must be exactly x
+            }
+            const auto c = call_of(*num);
+            if (!c || c->first != trig || !affine(c->second, var) || !affine(c->second, var)->second.is_zero()) {
+                return make_error<Expr>(MathError::not_implemented);
+            }
+            return Expr::apply(integral, {c->second});
+        }));
+    }
+    // 1/ln(a x + b): li(a x + b)/a.
+    add([&]() -> Result<Expr> {
+        if (!(num->is_equivalent_to(Expr::integer(1)))) {
+            return make_error<Expr>(MathError::not_implemented);
+        }
+        const auto c = call_of(*den);
+        if (!c || (c->first != "ln" && c->first != "log")) {
+            return make_error<Expr>(MathError::not_implemented);
+        }
+        const auto ab = affine(c->second, var);
+        if (!ab) {
+            return make_error<Expr>(MathError::not_implemented);
+        }
+        return number(ab->first.reciprocal().value_or(BigRational{})).transform([&](const Expr& inv) {
+            return Expr::product({inv, Expr::apply("li", {c->second})});
+        });
+    }());
+    // e^{a x + b}/(x - r): e^{a r + b} Ei(a (x - r)).
+    add([&]() -> Result<Expr> {
+        const auto split = split_exponential(*num, var);
+        if (!split || !split->rest.is_equivalent_to(Expr::integer(1))) {
+            return make_error<Expr>(MathError::not_implemented);  // numerator is a bare exp
+        }
+        const auto ab = affine(split->argument, var);       // exp(a x + b)
+        const auto dr = poly_in(*den, var);
+        if (!ab || !dr || dr->degree() != 1) {
+            return make_error<Expr>(MathError::not_implemented);
+        }
+        const BigRational a = ab->first;
+        const BigRational root = dr->coefficient(0).negate().divide(dr->coefficient(1)).value_or(BigRational{});  // r with (x - r): x + d0/d1 = x - r
+        // (x - r) scaled: denominator is d1 (x - r), so divide by d1.
+        return zip_results(number(a), number(root), number(dr->coefficient(1)), number(ab->second))
+            .and_then([&](const auto& parts) -> Result<Expr> {
+                const auto& [ae, re, d1, be] = parts;
+                const Expr arg = Expr::product({ae, Expr::sum({Expr::symbol(std::string{var}), Expr::product({Expr::integer(-1), re})})});  // a (x - r)
+                const Expr prefactor = Expr::product({exponential(Expr::sum({Expr::product({ae, re}), be})), Expr::power(d1, Expr::integer(-1))});  // e^{a r + b}/d1
+                return Expr::product({prefactor, Expr::apply("Ei", {arg})});
+            });
+    }());
+    // -ln(1 - a x)/x = dilog(a x): the numerator is c * ln(1 - a x), the denominator x.
+    add([&]() -> Result<Expr> {
+        if (!(poly_in(*den, var).transform([](const Poly& d) { return d.degree() == 1 && d.coefficient(0).is_zero(); }).value_or(false))) {
+            return make_error<Expr>(MathError::not_implemented);
+        }
+        // numerator = coeff * ln(1 - a x); peel a constant coefficient.
+        Expr body = *num;
+        Expr coeff = Expr::integer(1);
+        if (const auto mul = get_ref<MulNode>(num->node().value); mul && mul->get().factors.size() == 2) {
+            const Expr& first = mul->get().factors.front();
+            const Expr& second = mul->get().factors.back();
+            if (rational_value(first)) {
+                coeff = first;
+                body = second;
+            } else if (rational_value(second)) {
+                coeff = second;
+                body = first;
+            }
+        }
+        const auto c = call_of(body);
+        if (!c || (c->first != "ln" && c->first != "log")) {
+            return make_error<Expr>(MathError::not_implemented);
+        }
+        const auto ab = affine(c->second, var);  // 1 - a x
+        if (!ab || !(ab->second == big(1))) {
+            return make_error<Expr>(MathError::not_implemented);
+        }
+        // dilog(a x) with a from ln(1 - a x): the slope of the argument is -a, and the denominator is d1 x.
+        const BigRational a = ab->first.negate();
+        return zip_results(number(a), poly_in(*den, var).transform([](const Poly& d) { return d.coefficient(1); }).and_then(number))
+            .transform([&](const auto& parts) {
+                const Expr arg = Expr::product({std::get<0>(parts), Expr::symbol(std::string{var})});  // a x
+                // int log(1 - a x)/x dx = -dilog(a x), so the whole int coeff*log(1 - a x)/(d1 x) is
+                // -coeff/d1 * dilog(a x).
+                return Expr::product({Expr::integer(-1), coeff, Expr::power(std::get<1>(parts), Expr::integer(-1)), Expr::apply("dilog", {arg})});
+            });
+    }());
+    return out;
+}
+
+// The antiderivative and its class, trying each strategy and verifying every candidate.
+[[nodiscard]] auto integrate_classified(const Expr& f, std::string_view var) -> std::pair<Result<Expr>, IntegralKind> {
+    // Elementary first (the class of nimblecas.symint, itself verified by construction).
+    if (const auto elementary = integrate(f, var)) {
+        if (const auto ok = verified(*elementary, f, var)) {
+            return {*ok, IntegralKind::elementary};
+        }
+    }
+    // The exponential case.
+    if (const auto split = split_exponential(f, var)) {
+        auto p = poly_in(split->rest, var);
+        auto q = poly_in(split->argument, var);
+        if (p && q) {
+            auto [value, kind] = integrate_exponential(*p, *q, split->argument, var);
+            if (value) {
+                if (const auto ok = verified(*value, f, var)) {
+                    return {*ok, kind};
+                }
+                return {make_error<Expr>(MathError::not_implemented), IntegralKind::unknown};
+            }
+            return {std::move(value), kind};  // nonelementary / unknown, nothing to verify
+        }
+    }
+    // The named special functions.
+    for (const Expr& candidate : special_candidates(f, var)) {
+        if (const auto ok = verified(candidate, f, var)) {
+            return {*ok, IntegralKind::special_function};
+        }
+    }
+    return {make_error<Expr>(MathError::not_implemented), IntegralKind::unknown};
+}
+
+}  // namespace
+
+auto solve_rde(const Expr& coefficient, const Expr& rhs, std::string_view var) -> Result<Expr> {
+    if (var.empty()) {
+        return make_error<Expr>(MathError::domain_error);
+    }
+    return zip_results(poly_in(coefficient, var), poly_in(rhs, var)).and_then([&](const auto& parts) -> Result<Expr> {
+        const auto y = rde_poly(std::get<0>(parts), std::get<1>(parts));
+        return y ? poly_expr(*y, var) : make_error<Expr>(MathError::not_implemented);
+    });
+}
+
+auto risch_integrate(const Expr& f, std::string_view var) -> Result<Expr> {
+    if (var.empty()) {
+        return make_error<Expr>(MathError::domain_error);
+    }
+    return simplify(f).and_then([&](const Expr& g) { return integrate_classified(g, var).first; });
+}
+
+auto integral_class(const Expr& f, std::string_view var) -> Result<IntegralKind> {
+    if (var.empty()) {
+        return make_error<IntegralKind>(MathError::domain_error);
+    }
+    return simplify(f).transform([&](const Expr& g) { return integrate_classified(g, var).second; });
+}
+
+}  // namespace nimblecas

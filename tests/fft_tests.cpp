@@ -190,5 +190,25 @@ auto main() -> int {
                                std::unexpected(nimblecas::MathError::overflow),
                            "the sum of two largest doubles");
               })
+        // The transform of a unit impulse at 1 is the list of the roots of unity themselves. Roots from a chain
+        // of products were wrong by 1e-12 at this length.
+        .test("each root of unity to the last digits, for long signals",
+              [](TestContext& t) {
+                  for (const std::size_t n : {std::size_t{65536}, std::size_t{10000}, std::size_t{10007}, std::size_t{19683}, std::size_t{74}}) {
+                      std::vector<cd> impulse(n);
+                      impulse.at(1) = 1.0;
+                      const double worst = nimblecas::fft(impulse)
+                                               .transform([n](const std::vector<cd>& spectrum) {
+                                                   double apart = 0.0;
+                                                   for (std::size_t k = 0; k < n; ++k) {
+                                                       const double turn = 2.0 * static_cast<double>(k) / static_cast<double>(n);
+                                                       apart = std::max(apart, std::abs(spectrum.at(k) - std::polar(1.0, -std::numbers::pi * turn)));
+                                                   }
+                                                   return apart;
+                                               })
+                                               .value_or(1.0);
+                      t.expect(worst < 4e-15, std::format("length {}: {}", n, worst));
+                  }
+              })
         .run();
 }

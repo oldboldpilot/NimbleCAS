@@ -23,9 +23,9 @@ singular Jacobian is **not** an error: it returns a valid `SolveResult` carrying
 import nimblecas.nlsolve;   // namespace nimblecas::nlsolve
 ```
 
-Depends on [`core`](core.md) only. The module is self-contained: it implements
-its own dense Gaussian-elimination linear solver and a compact restarted
-GMRES(m), so no external linear-algebra dependency is pulled in.
+Depends on [`core`](core.md) and [`parallel`](parallel.md). Dense linear steps go to the service of
+`nimblecas.port.linear_solver` ([`plugin`](plugin.md)). Every function that needs it returns `not_implemented`
+when there is none. The restarted GMRES(m) of `newton_krylov` is part of this module.
 
 ## The exact-vs-numerical boundary
 

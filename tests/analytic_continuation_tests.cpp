@@ -6,6 +6,7 @@ import std;
 import nimblecas.core;
 import nimblecas.symbolic;
 import nimblecas.reader;
+import nimblecas.complex_expressions;
 import nimblecas.contour_integrals;
 import nimblecas.analytic_continuation;
 import nimblecas.testing;
@@ -41,6 +42,15 @@ auto paths(TestContext& t) -> void {
     t.expect(asin && near(asin->end, pi), "asin round 1 is pi - asin");
     const auto power = continue_along(f("z^i"), "z", turn(0.0, 1.0));
     t.expect(power && near(power->end, std::exp(-2 * pi)), "z^i");
+    // Large arguments and points on the cuts start with the value of eval_complex (from mpmath, 40 digits).
+    const auto start = [&](std::string_view text, C from) {
+        return Contour::line(from, from + C{1.0, 1.0}).and_then([&](const Contour& c) { return continue_along(f(text), "z", c); }).transform([](const Continuation& c) { return c.start; }).value_or(C{std::nan(""), 0.0});
+    };
+    t.expect(near(start("asin(z)", {1.0, 1e9}), {1e-9, 21.416413017506358}) && near(start("acos(z)", {-1e9, 1.0}), {pi - 1e-9, -21.416413017506358}) &&
+                 near(start("asinh(z)", {-1e6, 2.0}), {-14.508657738526469, 2e-6}) && near(start("acosh(z)", {-1e9, 1.0}), {21.416413017506358, pi - 1e-9}), "large arguments");
+    for (const auto& [name, from] : std::vector<std::pair<std::string, C>>{{"asin(z)", 2.0}, {"asin(z)", -2.0}, {"acos(z)", 2.0}, {"atanh(z)", 2.0}, {"atanh(z)", -2.0}, {"acosh(z)", -2.0}, {"atan(z)", {0.0, 2.0}}, {"atan(z)", {0.0, -2.0}}, {"asinh(z)", {0.0, 2.0}}, {"asinh(z)", {0.0, -2.0}}}) {
+        t.expect(near(start(name, from), eval_complex(f(name), {{"z", from}}).value_or(0.0)), std::format("{} from the cut at {} {}", name, from.real(), from.imag()));
+    }
     // 1/ln z has a pole at 1 on the first sheet only.
     t.expect(continue_along(f("1/ln(z)"), "z", turn(0.0, 1.0, pi / 2, -0.5)) == std::unexpected(MathError::domain_error), "a pole on the path");
     const auto second = continue_along(f("1/ln(z)"), "z", turn(0.0, 1.0, 0.1, 1.5));  // passes 1 with ln = 2 pi i
@@ -55,6 +65,12 @@ auto cuts(TestContext& t) -> void {
     t.expect(ln && ln->size() == 1 && near(ln->front().point, -1.0) && near(ln->front().jump, C{0.0, -2 * pi}), "ln");
     const auto root = cut_crossings(f("sqrt(z^2 - 1)"), "z", turn(0.0, 2.0, 0.1));  // the cut [-1, 1] and the imaginary axis
     t.expect(root && root->size() == 2 && near(root->front().point, C{0.0, 2.0}) && near(root->front().jump, C{0.0, -2 * std::sqrt(5.0)}), "sqrt(z^2 - 1)");
+    // The inner logarithm jumps at -1/2 and the outer one, whose argument is then negative, at 1/2.
+    const auto nested = cut_crossings(f("ln(ln(z))"), "z", turn(0.0, 0.5, 0.1));
+    t.expect(nested && nested->size() == 2 && near(nested->front().point, -0.5) && near(nested->back().point, 0.5) && near(nested->back().jump, C{0.0, 2 * pi}), "ln(ln(z))");
+    // z^3 is real on six rays, which this line crosses near 0.
+    const auto rays = Contour::line({0.01, -1.0}, {0.01, 1.0}).and_then([](const Contour& c) { return cut_crossings(f("ln(z^3 - 1)"), "z", c); });
+    t.expect(rays && rays->size() == 3 && near(rays->at(1).point, 0.01) && near(rays->front().point, C{0.01, -0.01 * std::sqrt(3.0)}), "three crossings close together");
     const auto none = cut_crossings(f("sqrt(z)^2 + exp(z)"), "z", turn(0.0, 1.0));
     t.expect(none && none->empty(), "a jump that cancels");
     const auto two = cut_crossings(f("ln(z) + ln(z - 1/2)"), "z", turn(0.0, 1.0));

@@ -8,6 +8,7 @@ export module nimblecas.dense_solvers;
 
 import std;
 import nimblecas.core;
+import nimblecas.port.linear_solver;
 import nimblecas.statbase;
 
 export namespace nimblecas {
@@ -21,6 +22,10 @@ struct DenseSolution {
     // (Skeel). With data known to 6 digits and a condition of 1000, three digits of x mean something.
     double condition = 0.0;
 };
+
+// x with a x = b by one elimination with partial pivoting, without the refinement and the estimates of RealLu: for
+// small systems that are solved very often. Conditions, errors and result as for ports::ILinearSolver::solve.
+[[nodiscard]] auto solve_by_elimination(std::span<const double> a, std::span<const double> b) -> Result<ports::LinearSolution>;
 
 // P a = L U with partial pivoting.
 class RealLu {

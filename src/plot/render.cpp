@@ -254,10 +254,7 @@ auto kernel_density(std::span<const double> values) -> std::optional<Density> {
 
 // --- Layout --------------------------------------------------------------------
 
-struct Entry {
-    std::string label;
-    Color color;
-};
+using Entry = LegendEntry;
 
 struct ColorBar {
     double lo;
@@ -1102,36 +1099,6 @@ auto new_page(const Options& o) -> Scene {
     return out;
 }
 
-auto legend_width(const std::vector<Entry>& entries, double page) -> double {
-    double out = 0.0;
-    for (const Entry& e : entries) {
-        out = std::max(out, graphics::text_width(e.label, kSize) + 30.0);
-    }
-    return std::min(out, page * 0.32);
-}
-
-// A column of names with their colours, as many as there is room for.
-auto draw_legend(Scene& scene, const std::vector<Entry>& entries, double left, double top, double width, double height,
-                 Color ink) -> void {
-    const auto room = static_cast<std::size_t>(std::max(0.0, std::floor(height / 16.0)));
-    std::size_t row = 0;
-    for (const Entry& e : entries) {
-        if (row >= room) {
-            break;
-        }
-        const double y = top + 16.0 * static_cast<double>(row);
-        if (row + 1 == room && entries.size() > room) {
-            label(scene, left + 8.0, y + 12.0, "...", kSize, ink, Anchor::start);
-            break;
-        }
-        scene.add(Polygon{.points = {{left + 8, y + 4}, {left + 20, y + 4}, {left + 20, y + 12}, {left + 8, y + 12}},
-                          .style = Style::filled(e.color)});
-        label(scene, left + 24.0, y + 12.0, graphics::fit_text(e.label, kSize, width - 26.0), kSize, ink,
-              Anchor::start);
-        ++row;
-    }
-}
-
 }  // namespace
 
 // --- Shared --------------------------------------------------------------------
@@ -1154,6 +1121,65 @@ auto put_label(Scene& scene, Text text) -> void {
     text.at.x += shift(box.x, box.width, scene.width);
     text.at.y += shift(box.y, box.height, scene.height);
     scene.add(std::move(text));
+}
+
+auto legend_width(const std::vector<LegendEntry>& entries, double page) -> double {
+    double out = 0.0;
+    for (const LegendEntry& e : entries) {
+        out = std::max(out, graphics::text_width(e.label, kSize) + 30.0);
+    }
+    return std::min(out, page * 0.32);
+}
+
+auto draw_legend(Scene& scene, const std::vector<LegendEntry>& entries, const Rect& area, Color ink) -> void {
+    const double left = area.x;
+    const auto room = static_cast<std::size_t>(std::max(0.0, std::floor(area.height / 16.0)));
+    std::size_t row = 0;
+    for (const LegendEntry& e : entries) {
+        if (row >= room) {
+            break;
+        }
+        const double y = area.y + 16.0 * static_cast<double>(row);
+        if (row + 1 == room && entries.size() > room) {
+            label(scene, left + 8.0, y + 12.0, "...", kSize, ink, Anchor::start);
+            break;
+        }
+        scene.add(Polygon{.points = {{left + 8, y + 4}, {left + 20, y + 4}, {left + 20, y + 12}, {left + 8, y + 12}},
+                          .style = Style::filled(e.color)});
+        label(scene, left + 24.0, y + 12.0, graphics::fit_text(e.label, kSize, area.width - 26.0), kSize, ink,
+              Anchor::start);
+        ++row;
+    }
+}
+
+auto color_bar_ticks(double lo, double hi, double height) -> std::vector<Tick> {
+    const auto target = static_cast<std::size_t>(std::isfinite(height) ? std::clamp(height / 45.0, 2.0, 10.0) : 2.0);
+    return linear_ticks(lo, hi, target).value_or(std::vector<Tick>{});
+}
+
+auto color_bar_width(const std::vector<Tick>& ticks, double page) -> double {
+    return 28.0 + std::min(widest(ticks), page * 0.2);
+}
+
+auto draw_color_bar(Scene& scene, std::string_view map, double lo, double hi, const std::vector<Tick>& ticks,
+                    Point corner, double height, Color ink) -> void {
+    const double bottom = corner.y + height;
+    graphics::Image strip{{corner.x, corner.y, 12.0, height}, 1, 128, {}};
+    for (int i = 0; i < 128; ++i) {
+        strip.pixels.push_back(colormap(map, 1.0 - (i + 0.5) / 128.0).value_or(Color{}));
+    }
+    scene.add(std::move(strip));
+    double previous = 1e9;
+    for (const Tick& t : ticks) {
+        const double part = (t.value - lo) / (hi - lo);
+        const double y = bottom - part * height;
+        if (part >= -1e-6 && part <= 1.0 + 1e-6 && y < previous - 13.0) {
+            scene.add(Line{{corner.x + 12, y}, {corner.x + 15, y}, Style::stroked(ink, 1.0)});
+            label(scene, corner.x + 17.0, y + 4.0, graphics::fit_text(t.label, kSize, scene.width * 0.2), kSize, ink,
+                  Anchor::start);
+            previous = y;
+        }
+    }
 }
 
 // --- Plot ------------------------------------------------------------------------
@@ -1310,8 +1336,8 @@ auto Plot::render() const -> Result<Scene> {
     std::vector<Tick> z_ticks;
     double bar_width = 0.0;
     if (bar) {
-        z_ticks = ticks_of({ScaleKind::linear, bar->lo, bar->hi, 0, 1}, y_target);
-        bar_width = 28.0 + std::min(widest(z_ticks), o.width * 0.2);
+        z_ticks = color_bar_ticks(bar->lo, bar->hi, bottom - top);
+        bar_width = color_bar_width(z_ticks, o.width);
     }
     const double side = legend_width(plan.legend, o.width);
     const double right = o.width - kPad - side - bar_width - (side + bar_width > 0.0 ? 0.0 : 8.0);
@@ -1415,26 +1441,10 @@ auto Plot::render() const -> Result<Scene> {
               graphics::fit_text(o.y_label, 12.0, bottom - top + 2.0 * kPad), 12.0, colors.ink, Anchor::middle, 90.0);
     }
     if (bar) {
-        const double x = right + 10.0;
-        graphics::Image strip{{x, top, 12.0, bottom - top}, 1, 128, {}};
-        for (int i = 0; i < 128; ++i) {
-            strip.pixels.push_back(colormap(o.colormap, 1.0 - (i + 0.5) / 128.0).value_or(Color{}));
-        }
-        scene.add(std::move(strip));
-        double previous = 1e9;
-        for (const Tick& t : z_ticks) {
-            const double part = (t.value - bar->lo) / (bar->hi - bar->lo);
-            const double y = bottom - part * (bottom - top);
-            if (part >= -1e-6 && part <= 1.0 + 1e-6 && y < previous - 13.0) {
-                scene.add(Line{{x + 12, y}, {x + 15, y}, Style::stroked(colors.ink, 1.0)});
-                label(scene, x + 17.0, y + 4.0, graphics::fit_text(t.label, kSize, o.width * 0.2), kSize, colors.ink,
-                      Anchor::start);
-                previous = y;
-            }
-        }
+        draw_color_bar(scene, o.colormap, bar->lo, bar->hi, z_ticks, {right + 10.0, top}, bottom - top, colors.ink);
     }
     if (side > 0.0) {
-        draw_legend(scene, plan.legend, right + bar_width, top, side, bottom - top, colors.ink);
+        draw_legend(scene, plan.legend, {right + bar_width, top, side, bottom - top}, colors.ink);
     }
     return std::move(canvas.scene);
 }
@@ -1501,7 +1511,7 @@ auto pie_chart(std::span<const double> values, std::span<const std::string> name
     for (Text& t : percents) {
         put_label(scene, std::move(t));
     }
-    draw_legend(scene, entries, o.width - kPad - side, top, side, o.height - top - kPad, colors.ink);
+    draw_legend(scene, entries, {o.width - kPad - side, top, side, o.height - top - kPad}, colors.ink);
     return scene;
 }
 

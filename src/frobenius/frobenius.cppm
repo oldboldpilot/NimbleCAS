@@ -61,6 +61,8 @@ export namespace nimblecas {
 // over Q. The 0x0 matrix maps to itself. Requires a square matrix (domain_error
 // otherwise); overflow is propagated. NOTE: this returns the canonical form only -- the
 // transforming matrix P with RCF(A) = P^{-1} A P is NOT computed (see the module header).
-[[nodiscard]] auto rational_canonical_form(const Matrix& a) -> Result<Matrix>;
+// Without a limit on the numbers: rational_canonical of nimblecas.abelian_group, and with P
+// invariant_rational_form of nimblecas.normal_forms.
+[[nodiscard]] auto rational_canonical_form_int64(const Matrix& a) -> Result<Matrix>;
 
 }  // namespace nimblecas

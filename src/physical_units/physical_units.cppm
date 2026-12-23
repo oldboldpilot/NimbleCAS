@@ -4,13 +4,15 @@
 // References: The International System of Units (9th edition, 2019); NIST Special Publication 811; Buckingham, Phys. Rev. 4
 // (1914) 345.
 //
-// The factors are exact rational numbers, so units with an irrational or a measured factor (degree, dalton) are not known.
+// The units are those of nimblecas.units, which has quantities with a power of pi or a measured constant in their size, and tables for
+// units of the user.
 //
 // Errors:
 //   syntax_error     text that is not a unit, or a unit that is not known
 //   domain_error     dimensions that do not agree, or a temperature scale with an offset inside of a product
 //   overflow         powers or parentheses above the limits, or a number above the range of double
-//   not_implemented  dimension_of: a power that is not a rational constant
+//   not_implemented  dimension_of: a power that is not a rational constant; parse_unit, conversion_factor: a factor that is not
+//                    rational, as that of deg and Da; parse_unit: a base unit that is not one of the SI, as bit and USD
 
 export module nimblecas.physical_units;
 
@@ -31,14 +33,7 @@ struct PhysicalUnit {
     BigRational offset;                             // of degC and degF: the value in K is factor times the number, plus this
 };
 
-// A product such as "kg m^2/s^2", "kJ/(mol K)" or "1/s": symbols with integer powers from -100 to 100, spaces or `*`, `/` and
-// parentheses. A product after a division needs parentheses: "J/mol K" is a syntax_error. overflow for more than 200
-// symbols, counted with their powers, or 50 nested parentheses. "1" is the unit of pure numbers.
-//
-// Known are the units of the SI and those used with it: m g s A K mol cd, Hz N Pa J W C V F ohm S Wb T H lm lx Bq Gy Sv kat, rad sr,
-// L l t bar eV with all prefixes from q (1e-30) to Q (1e30), where u is micro; and without prefixes min h d au atm torr mmHg cal
-// (4.184 J) in ft yd mi lb oz lbf psi BTU (of the International Table) hp (550 ft lbf/s) degC degF degR. A name in this list is
-// read as such before a prefix is tried, so "min" is a minute.
+// A product such as "kg m^2/s^2", "kJ/(mol K)" or "1/s", as units::UnitTable::parse reads it with the standard table.
 [[nodiscard]] auto parse_unit(std::string_view text) -> Result<PhysicalUnit>;
 // "kg m^2 s^-2", "m^(1/2)", or "1" for no dimension.
 [[nodiscard]] auto dimension_name(const UnitPowers& powers) -> std::string;

@@ -7,6 +7,7 @@ import std;
 import nimblecas.core;
 import nimblecas.quadrature;
 import nimblecas.eigensolve;
+import nimblecas.spectral;
 
 namespace nimblecas {
 namespace {
@@ -511,7 +512,11 @@ auto interpolate(std::span<const double> nodes, std::span<const double> values, 
     if (!std::isfinite(result) || !std::isfinite(terms)) {
         return make_error<double>(MathError::overflow);
     }
-    const bool lost = std::numeric_limits<double>::epsilon() * terms > 1e-3 * std::max(std::abs(result), size);
+    // The basis values are exponentials of sums of logarithms, whose rounding is relative to the logarithms.
+    const double largest_log = std::ranges::max(nodes | std::views::transform([x](double v) { return std::abs(std::log(std::abs(x - v))); }));
+    const double depth = largest_log + std::ranges::max(w->logs | std::views::transform([](double v) { return std::abs(v); }));
+    const double rounding = std::numeric_limits<double>::epsilon() * (1.0 + depth);
+    const bool lost = rounding * terms > 1e-3 * std::max(std::abs(result), size);
     return lost ? make_error<double>(MathError::inexact) : Result<double>{result};
 }
 
@@ -553,6 +558,15 @@ auto integration_matrix(std::span<const double> nodes, double lower) -> Result<D
 auto fourier_derivative_matrix(std::size_t n, std::size_t order) -> Result<DenseMatrix> {
     if (n == 0 || n > kMaxCollocationPoints || order > 16) {
         return make_error<DenseMatrix>(MathError::domain_error);
+    }
+    if (order == 1 && n % 2 == 0) {
+        return fourier_differentiation_matrix(n).transform([n](const std::vector<std::vector<double>>& rows) {
+            DenseMatrix d(n, n);
+            for (std::size_t i = 0; i < n; ++i) {
+                std::ranges::copy(rows[i], d.row(i).begin());
+            }
+            return d;
+        });
     }
     // Sum over the modes; the Nyquist mode of an even n is a cosine, whose odd derivatives vanish
     // at the nodes.

@@ -185,7 +185,7 @@ balanced binary search tree = search_structures.AvlTree, search_structures.RedBl
 huffman coding = classic_algorithms.huffman_code
 satisfiability of a boolean formula = sat.cdcl, sat.dpll, boolean_functions.Bdd, sat.solve_portfolio, sat.IncrementalSat
 binary decision diagram = boolean_functions.Bdd
-set membership with false positives = search_structures.BloomFilter, filter.BinaryFuseFilter
+set membership with false positives = search_structures.BloomFilter, filter.ThreeWiseFilter, filter.CuckooFilter
 sudoku = backtracking.exact_cover, csp.backtracking_search, backtracking.sudoku
 
 # Finance and physics

@@ -67,9 +67,11 @@ The symbolic chain (`core → symbolic → {simplify, cache} → diff → vector
 | `nimblecas.port.kalman` | [plugin.md](reference/plugin.md) | Thin DI port interface (`IKalmanPlugin`) decoupling consumers from `nimblecas.kalman`. |
 | `nimblecas.port.mvpoly` | [plugin.md](reference/plugin.md) | Thin DI port interface (`IMvPolyPlugin`) decoupling consumers from `nimblecas.mvpoly`. |
 | `nimblecas.port.sched` | [plugin.md](reference/plugin.md) | Thin DI port interface (`ISchedulerPlugin`) decoupling consumers from `nimblecas.taskdag_sched`. |
+| `nimblecas.port.linear_solver` | [plugin.md](reference/plugin.md) | Thin DI port interface (`ILinearSolver`) for dense linear systems, decoupling consumers from `nimblecas.dense_solvers`. |
 | `nimblecas.jit` | [jit.md](reference/jit.md) | Flat Polish Notation bytecode compiler & evaluator (`FlatPolishProgram`, ROADMAP §5). |
 | `nimblecas.symbolic` | [symbolic.md](reference/symbolic.md) | Immutable `Expr` trees, node kinds, structural equality/hashing, `free_of`, `substitute`. |
 | `nimblecas.expr_operators` | [expr_operators.md](reference/expr_operators.md) | Arithmetic operators for expressions and common questions about them. |
+| `nimblecas.rewrite` | [rewrite.md](reference/rewrite.md) | Rewriting of expressions: rational normal form (`together`, `cancel`, `apart`), collection and coefficient lists, selected expansion (powers, logs, trig, complex parts), factoring, completing the square, simplification under assumptions, and comparison of simplified size. |
 | `nimblecas.simplify` | [simplify.md](reference/simplify.md) | Cohen automatic simplification (ASAE): folding, identities, canonical order, like-term combination. |
 | `nimblecas.expand` | [expand.md](reference/expand.md) | Algebraic expansion (§7.20): distribute products over sums and expand integer powers of sums via the multinomial theorem (capped), then simplify — the distributing companion `simplify` deliberately omits. |
 | `nimblecas.cache` | [cache.md](reference/cache.md) | `ExprMemo` sharded concurrent hash-consing / memoization. |
@@ -106,6 +108,7 @@ The symbolic chain (`core → symbolic → {simplify, cache} → diff → vector
 | `nimblecas.wide_linear_ode` | [wide_linear_ode.md](reference/wide_linear_ode.md) | Continuation of solutions of second-order linear equations with polynomial coefficients, in 512 bits. |
 | `nimblecas.wide_tridiagonal` | [wide_tridiagonal.md](reference/wide_tridiagonal.md) | Eigenvalues and eigenvectors of real tridiagonal matrices, in 512 bits. |
 | `nimblecas.modular_functions` | [modular_functions.md](reference/modular_functions.md) | The elliptic modular function, Klein's invariant and Dedekind's eta function (DLMF 23.15). |
+| `nimblecas.eta_quotients` | [eta_quotients.md](reference/eta_quotients.md) | Eta quotients: weight, level, character, orders at the cusps, expansions. |
 | `nimblecas.hypergeometric_functions` | [hypergeometric_functions.md](reference/hypergeometric_functions.md) | Kummer, Tricomi and Gauss hypergeometric functions and convergent pFq with complex parameters, in 512 bits with error bounds (DLMF 13, 15, 16). |
 | `nimblecas.appell_functions` | [appell_functions.md](reference/appell_functions.md) | Appell's hypergeometric functions F1 to F4 of two variables, with complex parameters. |
 | `nimblecas.meijer_g` | [meijer_g.md](reference/meijer_g.md) | Meijer's G-function for complex parameters and argument. |
@@ -115,11 +118,13 @@ The symbolic chain (`core → symbolic → {simplify, cache} → diff → vector
 | `nimblecas.error_integrals` | [error_integrals.md](reference/error_integrals.md) | Repeated integrals of erfc, Fresnel and Voigt functions, the Goodwin-Staton integral (DLMF 7). |
 | `nimblecas.q_functions` | [q_functions.md](reference/q_functions.md) | q-functions of complex arguments: q-gamma, q-exponential, basic hypergeometric series (DLMF 5.18, 17). |
 | `nimblecas.q_polynomials` | [q_polynomials.md](reference/q_polynomials.md) | Exact q-analysis over Q and the orthogonal polynomials of the q-Hahn and Askey-Wilson classes (DLMF 17, 18.27, 18.28). |
+| `nimblecas.q_products` | [q_products.md](reference/q_products.md) | Products in q-series as exact power series: Jacobi, quintuple and Rogers-Ramanujan identities. |
 | `nimblecas.askey_scheme` | [askey_scheme.md](reference/askey_scheme.md) | Exact orthogonal polynomials over the rationals: the Askey scheme and the classical and shifted families. |
 | `nimblecas.bernoulli_polynomials` | [bernoulli_polynomials.md](reference/bernoulli_polynomials.md) | Exact polynomials and numbers of Bernoulli and Euler, the generalized ones included. |
 | `nimblecas.partition_functions` | [partition_functions.md](reference/partition_functions.md) | Exact counts of combinatorial analysis: restricted partitions, plane partitions and more. |
 | `nimblecas.arithmetic_functions` | [arithmetic_functions.md](reference/arithmetic_functions.md) | Functions of number theory of DLMF 27 beyond those of `nimblecas.integers`. |
 | `nimblecas.zeta_functions` | [zeta_functions.md](reference/zeta_functions.md) | The Hurwitz zeta function and its relatives for complex arguments. |
+| `nimblecas.multiple_gamma` | [multiple_gamma.md](reference/multiple_gamma.md) | The Barnes G function and its relatives: hyperfactorial, double sine, double zeta, the constant of Glaisher and Kinkelin. |
 | — | [dlmf-coverage.md](reference/dlmf-coverage.md) | Function-by-function coverage of the NIST DLMF (Version 1.2.9, 2026-12-15), the authority for the special-function catalogue: covered, in progress, missing. |
 | — | [mathematica-coverage.md](reference/mathematica-coverage.md) | The 2456 functions of the Wolfram Language by area, and the GAMS classes: covered, partly, missing, outside the scope. |
 | — | [discrete-coverage.md](reference/discrete-coverage.md) | Coverage of discrete mathematics by topic. |
@@ -132,6 +137,7 @@ The runtime and numeric chain (`core → simd → polynomial → {polyexpr, ratp
 | `nimblecas.parallel` | [parallel.md](reference/parallel.md) | Deterministic fork–join over TBB/PPL/serial; order-preserving tree combinators. |
 | `nimblecas.byte_stream` | [byte_stream.md](reference/byte_stream.md) | Numbers and lists as bytes and back, with every length and index of the input checked. |
 | `nimblecas.taskdag` | [taskdag.md](reference/taskdag.md) | Deterministic single-node task-DAG scheduler over `parallel`: an acyclic-by-construction `TaskGraph`, wavefront `serial_executor`/`local_parallel_executor` (bit-identical outputs), `TaskRegistry` and `add_named_task` for named ops, and deterministic error poisoning — a documented backend seam. |
+| `nimblecas.task_batches` | [task_batches.md](reference/task_batches.md) | A problem cut into tasks for an executor, with every payload checked. |
 | `nimblecas.taskdag_sched` | [taskdag_sched.md](reference/taskdag_sched.md) | Cost-aware, deterministic wavefront task scheduling over `taskdag`: three-tier cost resolution (`CostHint` → frozen `CostTable` → unknown), sanitized LPT ordering with variance risk margin (tie-break on ascending `TaskId`), and `cost_ordered_local_executor` (outputs bit-identical to `serial_executor`). |
 | `nimblecas.taskdag_sgee` | [taskdag_sgee.md](reference/taskdag_sgee.md) | SGEE-backed distributed `Executor` backend (`SgeeDistributedExecutor`): coordinator-side level scheduling over SGEE's task broker queue, out-of-band result channel, binary codec ("NCDT"/"NCRT"), worker pump, and deterministic `FakeBrokerPort` (bit-identical outputs to `serial_executor`). Cross-process over gRPC, and against a 3-node Raft quorum with opt-in mTLS and leader failover. Payload-filtered leases plus a routing trailer close **affinity** routing end to end, without moving the memo key. |
 | `nimblecas.simd` | [simd.md](reference/simd.md) | Runtime-dispatched elementwise SIMD kernels (AVX-512 → AVX2 → scalar): `float32` add/mul/axpy/Horner plus deterministic, bit-identical-across-ISAs **double** `exp_into` / `log_into` (≈1 ulp) backing the Monte-Carlo transcendentals. |
@@ -150,7 +156,9 @@ The runtime and numeric chain (`core → simd → polynomial → {polyexpr, ratp
 | `nimblecas.rothstein` | [rothstein.md](reference/rothstein.md) | Rothstein–Trager logarithmic integration over `Q(x)`: the residue resultant `R(t) = res_x(D, A − t·D')`; `log_part` gives rational-residue logarithms of a square-free-denominator integrand, and `log_part_extended` (over `algnum`/`algpoly`) additionally expresses irrational/complex residues exactly as conjugate-sum `AlgebraicLogTerm` blocks over the extension field each irreducible resultant factor generates, with a mandatory completeness check. |
 | `nimblecas.integrate` | [integrate.md](reference/integrate.md) | Rational-function integration capstone over `Q(x)`: Hermite reduction then Rothstein–Trager, assembling `int A/B dx = rational part + sum of residue-weighted logarithms` (`integrate_rational`, rational residues only) or the same with algebraic residues included exactly (`integrate_rational_extended`, mirroring `log_part_extended`). |
 | `nimblecas.symint` | [symint.md](reference/symint.md) | Expr-level symbolic integration (§7.19): linearity, power rule, an elementary table (exp/sin/cos/atan/asin/…) with linear substitution, and a bridge to the exact rational integrator; every antiderivative differentiates back to the integrand, else `not_implemented`. |
+| `nimblecas.risch` | [risch.md](reference/risch.md) | Risch integration: the transcendental exponential case through the polynomial Risch differential equation `solve_rde`, the error function for a quadratic exponent, and the named special-function antiderivatives (`Ei`, `li`, `Si`, `Ci`, `Shi`, `Chi`, `dilog`); every result is checked by differentiation, and `integral_class` reports elementary, special-function or non-elementary. |
 | `nimblecas.matrix` | [matrix.md](reference/matrix.md) | Dense matrices over exact `Rational`: add/multiply/transpose/trace, exact determinant, `A x = b` solve, inverse, and rank via Gaussian / Gauss-Jordan elimination over `Q`. |
+| `nimblecas.rational_tools` | [rational_tools.md](reference/rational_tools.md) | Small exact computations with rational numbers that several modules need. |
 | `nimblecas.kronprod` | [kronprod.md](reference/kronprod.md) | Structured matrix products over exact `Rational` (§7.2): Kronecker product / sum, direct sum, Hadamard product, and column-major `vec`/`unvec` — all exact, with the mixed-product and `vec(AXB)=(Bᵀ⊗A)vec(X)` identities. |
 | `nimblecas.qrschur` | [qrschur.md](reference/qrschur.md) | QR decomposition and real Schur form (§7.2): exact Gram–Schmidt orthogonal factorization over `Q` (QᵀQ diagonal, unit-diagonal R), plus numeric Householder QR and Francis real-Schur (orthes+hqr2) tagged numeric; residual-checkable, non-convergence → honest error. |
 | `nimblecas.cheigen` | [cheigen.md](reference/cheigen.md) | Eigenvalues of complex matrices (§7.2) via the real 2n embedding: Hermitian → exact-real spectrum, skew-Hermitian → exact purely-imaginary via the `iM`-Hermitian reduction, general non-conjugate-closed → numeric; a conjugate-closed spectrum (unrecoverable from the embedding) → honest `not_implemented`. |
@@ -223,6 +231,7 @@ The wide-arithmetic tower — lifting the `int64` overflow ceiling (`int64 Ratio
 | `nimblecas.bigfactor` | [bigfactor.md](reference/bigfactor.md) | `factor_over_Q` over `BigRationalPoly` (Yun → Kronecker) — the overflow-free mirror of `factor`, `not_implemented` past its search budget. |
 | `nimblecas.bigratpoly` | [bigratpoly.md](reference/bigratpoly.md) | Univariate polynomials with unbounded rational coefficients: arithmetic, division, gcd, evaluation, exact over Q. |
 | `nimblecas.splitfield` | [splitfield.md](reference/splitfield.md) | Splitting-field construction over Q on `int64` rationals; `bigsplitfield` is its unbounded mirror. |
+| `nimblecas.field_tower` | [field_tower.md](reference/field_tower.md) | Trager's factorization and the adjunction of roots, for 64-bit and exact number fields. |
 | `nimblecas.bigsplitfield` | [bigsplitfield.md](reference/bigsplitfield.md) | Trager splitting-field construction over Q on `BigRational` — builds e.g. the degree-6 splitting field of `x^3−2` that the int64 `splitfield` overflows on. |
 
 Reasoning & algorithmics (search / logic / constraints on the `parallel` runtime; regular workloads GPU-offloadable, irregular ones CPU/distributed):
@@ -273,6 +282,12 @@ Reasoning & algorithmics (search / logic / constraints on the `parallel` runtime
 | `nimblecas.clifford_algebra` | [clifford_algebra.md](reference/clifford_algebra.md) | Clifford algebras of any quadratic form with exact, double and symbolic coefficients: products, duals, inverses, outermorphisms, exponential. |
 | `nimblecas.clifford_structure` | [clifford_structure.md](reference/clifford_structure.md) | Clifford algebras as matrix algebras over R, C and H, idempotents and spinor modules, the even subalgebra, Bott periodicity. |
 | `nimblecas.gamma_matrices` | [gamma_matrices.md](reference/gamma_matrices.md) | Gamma matrices of any dimension up to 12 and signature, charge conjugation, Weyl and Majorana spinors, traces, Fierz identities. |
+| `nimblecas.clifford_blades` | [clifford_blades.md](reference/clifford_blades.md) | Blades as subspaces, exact: factors, join, meet, projection, rejection, reflection. |
+| `nimblecas.clifford_versors` | [clifford_versors.md](reference/clifford_versors.md) | The groups Pin and Spin, reflections, rotors, quaternions, logarithms of rotors and interpolation of motions. |
+| `nimblecas.projective_algebra` | [projective_algebra.md](reference/projective_algebra.md) | Projective geometric algebra of space: planes, lines, points, distances, screws, motors, dual quaternions. |
+| `nimblecas.conformal_algebra` | [conformal_algebra.md](reference/conformal_algebra.md) | Conformal geometric algebra of space: spheres, circles, point pairs, intersections, dilations, inversions. |
+| `nimblecas.clifford_calculus` | [clifford_calculus.md](reference/clifford_calculus.md) | The vector derivative, monogenic functions, forms with a constant metric, Berezin integrals. |
+| `nimblecas.weyl_algebra` | [weyl_algebra.md](reference/weyl_algebra.md) | Differential operators with polynomial coefficients in normal form: products, powers, adjoint, Fourier automorphism. |
 | `nimblecas.mcp` | [mcp.md](reference/mcp.md) | Model Context Protocol server: agents search the functions, read their conditions and compute. Program `nimblecas_mcp`. |
 | `nimblecas.stochastic_calculus` | [stochastic_calculus.md](reference/stochastic_calculus.md) | Symbolic stochastic calculus: Ito, Stratonovich and other integrals, generator, Fokker-Planck, Feynman-Kac, Girsanov, Lamperti, closed forms. |
 | `nimblecas.moment_equations` | [moment_equations.md](reference/moment_equations.md) | Equations of the moments of a stochastic differential equation, exact or with a stated closure. |
@@ -314,6 +329,9 @@ Reasoning & algorithmics (search / logic / constraints on the `parallel` runtime
 | `nimblecas.heat_convection` | [heat_convection.md](reference/heat_convection.md) | Nusselt correlations with their ranges, tube friction, heat exchangers. |
 | `nimblecas.heat_radiation` | [heat_radiation.md](reference/heat_radiation.md) | Blackbodies, view factors, exchange between diffuse gray surfaces. |
 | `nimblecas.physical_units` | [physical_units.md](reference/physical_units.md) | Exact conversion of units, dimensions of expressions, the theorem of Buckingham. |
+| `nimblecas.units` | [units.md](reference/units.md) | 401 units with exact sizes, prefixes, units of the user, reading and printing, mixed units, Buckingham's theorem. |
+| `nimblecas.quantities` | [quantities.md](reference/quantities.md) | Exact numbers with units: arithmetic, functions of quantities, systems of units, simplification, dimensionless groups. |
+| `nimblecas.level_units` | [level_units.md](reference/level_units.md) | Decibels with their references, neper, pH, magnitudes, musical intervals, sums of sources. |
 | `nimblecas.homology` | [homology.md](reference/homology.md) | Exact Smith normal form; chain, simplicial and cubical complexes; homology and cohomology over Z, Q and Z/p; cup product. |
 | `nimblecas.persistence` | [persistence.md](reference/persistence.md) | Filtrations, persistent homology and barcodes, diagram distances, discrete Morse theory, simplicial maps and degrees. |
 | `nimblecas.knots` | [knots.md](reference/knots.md) | Planar diagrams and braids; Jones, Alexander and HOMFLY-PT polynomials, signature, Seifert matrix, knot group. |
@@ -455,6 +473,7 @@ Additional linear algebra, numerics & simulation:
 | `nimblecas.montecarlo` | [montecarlo.md](reference/montecarlo.md) | Monte Carlo integration / estimation + sample statistics — numerical. |
 | `nimblecas.graphics` | [graphics.md](reference/graphics.md) | Scenes of primitives (paths, text, images, groups, clips) written as SVG, PNG, PDF and TikZ without a library; the same bytes on every platform. |
 | `nimblecas.plot` | [plot.md](reference/plot.md) | Charts and function plots: scales and ticks, statistical charts, contour, field, complex, polar and 3-D surface plots; poles and jumps are breaks. |
+| `nimblecas.space_plot` | [space_plot.md](reference/space_plot.md) | Plots and charts in space with hidden surfaces: surfaces, curves, level sets, fields, solids, bars. |
 | `nimblecas.diagram` | [diagram.md](reference/diagram.md) | Graph drawing under five layouts, expression trees, state machines, commutative, block, Feynman and circuit diagrams, Venn, Gantt, tree map and Sankey; DOT and Mermaid export. |
 | `nimblecas.draw` | [draw.md](reference/draw.md) | Plots and diagrams with plain arguments, such as plot(sin(x), x, 0, 10), callable from text, documents and the MCP server. |
 | `nimblecas.svgplot` | [svgplot.md](reference/svgplot.md) | In-core standalone SVG-string plotter (line/scatter/function; exact data → pixel mapping). |

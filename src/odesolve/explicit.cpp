@@ -495,12 +495,11 @@ private:
     // y + h sum of the first `count` stages weighted by the row of a.
     auto argument(std::size_t stage, std::size_t count, double h, Vector& out) const -> void {
         out = y_;
-        for (std::size_t j = 0; j < count; ++j) {
-            const double weight = h * a_[stage, j];
-            if (weight == 0.0) {
-                continue;
+        for (const auto& [a, k] : std::views::zip(a_.row(stage).first(count), k_.by_rows())) {
+            const double weight = h * a;
+            if (weight != 0.0) {
+                add_scaled(out, weight, k);
             }
-            add_scaled(out, weight, k_.row(j));
         }
     }
 
@@ -538,19 +537,19 @@ private:
     }
 
     [[nodiscard]] auto estimate(double h, const Vector& y1) const -> double {
-        Vector high(system_.n, 0.0);
-        Vector low(system_.n, 0.0);
-        for (std::size_t j = 0; j <= method_.main; ++j) {
-            const auto k = k_.row(j);
-            add_scaled(high, h * e_[j], k);
-            add_scaled(low, h * e_low_[j], k);
-        }
-        const double five = system_.error_norm(high, y_, y1);
+        const auto norm_of = [&](const Vector& weights) {
+            Vector error(system_.n, 0.0);
+            for (const auto& [e, k] : std::views::zip(weights, k_.by_rows())) {
+                add_scaled(error, h * e, k);
+            }
+            return system_.error_norm(error, y_, y1);
+        };
+        const double five = norm_of(e_);
         if (method_.tableau.b_embedded_low.empty()) {
             return five;
         }
         // dop853: the fifth order estimate, damped by the third order one.
-        const double three = system_.error_norm(low, y_, y1);
+        const double three = norm_of(e_low_);
         if (five == 0.0) {
             return 0.0;
         }
@@ -561,14 +560,13 @@ private:
         const std::size_t degree = method_.tableau.degree;
         Dense<double> p(degree + 1, system_.n);
         std::ranges::copy(y_, p.row(0).begin());
-        for (std::size_t j = 0; j < method_.tableau.stages; ++j) {
-            const auto k = k_.row(j);
-            for (std::size_t m = 0; m < degree; ++m) {
-                const double weight = h * dense_[j, m];
-                if (weight == 0.0) {
-                    continue;
+        for (const auto& [weights, k] : std::views::zip(dense_.by_rows(), k_.by_rows())) {
+            for (std::size_t power = 1; const double w : weights) {
+                const double weight = h * w;
+                if (weight != 0.0) {
+                    add_scaled(p.row(power), weight, k);
                 }
-                add_scaled(p.row(m + 1), weight, k);
+                ++power;
             }
         }
         return p;
@@ -583,9 +581,9 @@ private:
         double bottom = 0.0;
         const auto last = k_.row(method_.main);
         const auto before = k_.row(method_.main - 1);
-        for (std::size_t i = 0; i < system_.n; ++i) {
-            top = std::hypot(top, last[i] - before[i]);
-            bottom = std::hypot(bottom, y1[i] - z[i]);
+        for (const auto& [f1, f0, x1, x0] : std::views::zip(last, before, y1, z)) {
+            top = std::hypot(top, f1 - f0);
+            bottom = std::hypot(bottom, x1 - x0);
         }
         stiffness_->step_times_eigenvalue = bottom > 0.0 ? std::abs(h) * top / bottom : 0.0;
     }

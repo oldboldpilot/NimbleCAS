@@ -56,7 +56,7 @@ import nimblecas.bigmatrix;
 export namespace nimblecas {
 
 // The work budget: a matrix of order above kMaxBigEigenSize, or whose entries take more than
-// kMaxBigEigenBits bits in total, is MathError::not_implemented in every function here.
+// kMaxBigEigenBits bits in total, is MathError::not_implemented, but not in determinant and inverse.
 inline constexpr std::size_t kMaxBigEigenSize = 24;
 inline constexpr std::size_t kMaxBigEigenBits = 4000;
 
@@ -68,16 +68,11 @@ inline constexpr std::size_t kMaxBigEigenBits = 4000;
 [[nodiscard]] auto characteristic_polynomial(const BigMatrix& a)
     -> Result<std::vector<BigRational>>;
 
-// The exact determinant as the Faddeev-LeVerrier byproduct det(A) = (-1)^n * p(0), where
-// p(0) is the constant term of the characteristic polynomial. Agrees with
-// BigMatrix::determinant (which uses fraction-free Bareiss); both are exact. Non-square
-// input yields domain_error; the 0x0 determinant is the empty product 1.
+// BigMatrix::determinant of nimblecas.bigmatrix, without the limits of this module.
 [[nodiscard]] auto determinant(const BigMatrix& a) -> Result<BigRational>;
 
-// The exact inverse as the Faddeev-LeVerrier byproduct A^{-1} = -M_n / c_n, where M_n is
-// the final Faddeev matrix and c_n = p(0) is the constant term. A SINGULAR matrix (c_n == 0,
-// equivalently det(A) == 0) has no inverse and yields MathError::domain_error; a non-square
-// matrix likewise yields domain_error. The 0x0 matrix inverts to the 0x0 matrix.
+// The exact inverse, from BigMatrix::solve of nimblecas.bigmatrix with the identity, without the limits of
+// this module. domain_error for a matrix that is singular or not square.
 [[nodiscard]] auto inverse(const BigMatrix& a) -> Result<BigMatrix>;
 
 // The RATIONAL eigenvalues of A, each paired with its multiplicity (>= 1), sorted ascending

@@ -5,6 +5,8 @@ module nimblecas.spectral;
 
 import std;
 import nimblecas.core;
+import nimblecas.plugin;
+import nimblecas.port.linear_solver;
 import nimblecas.ratpoly;
 import nimblecas.orthopoly;
 import nimblecas.matrix;
@@ -65,61 +67,6 @@ namespace {
 }
 
 // --- numeric (double) helpers ----------------------------------------------
-
-// Dense Gaussian elimination with partial pivoting: solve A x = b (A is n x n row-major as
-// a vector of rows). Fails with domain_error on a (near-)singular pivot. NUMERICAL.
-[[nodiscard]] auto solve_dense(std::vector<std::vector<double>> a, std::vector<double> b)
-    -> Result<std::vector<double>> {
-    const std::size_t n = a.size();
-    for (const auto& row : a) {
-        if (row.size() != n) {
-            return make_error<std::vector<double>>(MathError::domain_error);
-        }
-    }
-    if (b.size() != n) {
-        return make_error<std::vector<double>>(MathError::domain_error);
-    }
-    for (std::size_t col = 0; col < n; ++col) {
-        // Partial pivot: largest magnitude at or below the diagonal.
-        std::size_t pivot = col;
-        double best = std::abs(a[col][col]);
-        for (std::size_t r = col + 1; r < n; ++r) {
-            const double v = std::abs(a[r][col]);
-            if (v > best) {
-                best = v;
-                pivot = r;
-            }
-        }
-        if (best < 1e-14) {
-            return make_error<std::vector<double>>(MathError::domain_error);  // singular
-        }
-        if (pivot != col) {
-            std::swap(a[col], a[pivot]);
-            std::swap(b[col], b[pivot]);
-        }
-        const double diag = a[col][col];
-        for (std::size_t r = col + 1; r < n; ++r) {
-            const double factor = a[r][col] / diag;
-            if (factor == 0.0) {
-                continue;
-            }
-            for (std::size_t j = col; j < n; ++j) {
-                a[r][j] = std::fma(-factor, a[col][j], a[r][j]);
-            }
-            b[r] = std::fma(-factor, b[col], b[r]);
-        }
-    }
-    // Back substitution.
-    std::vector<double> x(n, 0.0);
-    for (std::size_t i = n; i-- > 0;) {
-        double acc = b[i];
-        for (std::size_t j = i + 1; j < n; ++j) {
-            acc = std::fma(-a[i][j], x[j], acc);
-        }
-        x[i] = acc / a[i][i];
-    }
-    return x;
-}
 
 // C = A * B for two dense row-major matrices. Assumes conforming dimensions (caller-checked).
 [[nodiscard]] auto matmul(const std::vector<std::vector<double>>& lhs,
@@ -355,15 +302,17 @@ auto chebyshev_collocation_poisson(const std::function<double(double)>& f, std::
     const auto interior_solution = [&](const std::vector<double>& nodes, const std::vector<std::vector<double>>& dmat) {
         const auto d2 = matmul(dmat, dmat);  // second-derivative operator
         // Reduce to the interior nodes 1..n-1 and impose -u'' = f there (u = 0 at boundaries).
-        std::vector<std::vector<double>> a(inner, std::vector<double>(inner, 0.0));
+        std::vector<double> a;
         std::vector<double> rhs(inner, 0.0);
         for (std::size_t i = 0; i < inner; ++i) {
             for (std::size_t j = 0; j < inner; ++j) {
-                a[i][j] = -d2[i + 1][j + 1];
+                a.push_back(-d2[i + 1][j + 1]);
             }
             rhs[i] = f(nodes[i + 1]);
         }
-        return solve_dense(std::move(a), std::move(rhs));
+        return service<ports::ILinearSolver>()
+            .and_then([&](const std::shared_ptr<ports::ILinearSolver>& linear) { return linear->solve(a, rhs); })
+            .and_then(&ports::LinearSolution::unless_singular);
     };
     return zip_results(chebyshev_gauss_lobatto_nodes(n), chebyshev_differentiation_matrix(n))
         .and_then(unpacked(interior_solution))
@@ -392,20 +341,24 @@ auto fourier_differentiation_matrix(std::size_t n) -> Result<std::vector<std::ve
     if (n < 2 || n % 2 != 0) {
         return make_error<std::vector<std::vector<double>>>(MathError::domain_error);
     }
-    std::vector<std::vector<double>> d(n, std::vector<double>(n, 0.0));
-    for (std::size_t j = 0; j < n; ++j) {
-        for (std::size_t k = 0; k < n; ++k) {
-            if (j == k) {
-                continue;  // D_jj = 0
-            }
-            const long long diff = static_cast<long long>(j) - static_cast<long long>(k);
-            const double sign = (diff % 2 == 0) ? 1.0 : -1.0;
-            const double theta = std::numbers::pi * static_cast<double>(diff) /
-                                 static_cast<double>(n);
-            d[j][k] = 0.5 * sign * (std::cos(theta) / std::sin(theta));  // 0.5 (-1)^(j-k) cot
-        }
+    if (n > 8192) {
+        return make_error<std::vector<std::vector<double>>>(MathError::not_implemented);
     }
-    return d;
+    // An entry depends on j - k modulo n alone, so each row is the first one, turned. The angle stays below
+    // pi/2, where the cotangent is accurate, and the other half has the opposite sign.
+    std::vector<double> first(n, 0.0);
+    for (std::size_t k = 1; 2 * k < n; ++k) {
+        const double value = (k % 2 == 0 ? -0.5 : 0.5) / std::tan(std::numbers::pi * static_cast<double>(k) / static_cast<double>(n));
+        first.at(k) = value;
+        first.at(n - k) = -value;
+    }
+    std::vector<std::vector<double>> rows;
+    rows.reserve(n);
+    for (std::size_t j = 0; j < n; ++j) {
+        rows.push_back(first);
+        std::ranges::rotate(first, std::ranges::prev(first.end()));
+    }
+    return rows;
 }
 
 auto fourier_spectral_derivative(std::span<const double> samples) -> Result<std::vector<double>> {
