@@ -3472,6 +3472,34 @@ target_link_libraries(spatial_index_tests
 add_test(NAME spatial_index_tests COMMAND spatial_index_tests)
 nimblecas_add_fuzz(spatial_index)
 
+# ---- nimblecas.table_field : small finite fields with tables ----
+add_library(nimblecas_table_field ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_table_field PUBLIC
+  FILE_SET CXX_MODULES FILES src/table_field/table_field.cppm)
+target_sources(nimblecas_table_field PRIVATE src/table_field/table_field.cpp)
+target_link_libraries(nimblecas_table_field
+  PUBLIC nimblecas_core std_module
+  PRIVATE nimblecas_bigint nimblecas_finite_field)
+add_executable(table_field_tests tests/table_field_tests.cpp)
+target_link_libraries(table_field_tests
+  PRIVATE nimblecas_table_field nimblecas_core nimblecas_testing std_module)
+add_test(NAME table_field_tests COMMAND table_field_tests)
+nimblecas_add_fuzz(table_field nimblecas_bigint nimblecas_finite_field)
+
+# ---- nimblecas.coding_theory : error-correcting codes over small fields ----
+add_library(nimblecas_coding_theory ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_coding_theory PUBLIC
+  FILE_SET CXX_MODULES FILES src/coding_theory/coding_theory.cppm)
+target_sources(nimblecas_coding_theory PRIVATE src/coding_theory/coding_theory.cpp)
+target_link_libraries(nimblecas_coding_theory
+  PUBLIC nimblecas_bigint nimblecas_table_field nimblecas_core std_module
+  PRIVATE nimblecas_bigcombinatorics)
+add_executable(coding_theory_tests tests/coding_theory_tests.cpp)
+target_link_libraries(coding_theory_tests
+  PRIVATE nimblecas_coding_theory nimblecas_bigint nimblecas_table_field nimblecas_core nimblecas_testing std_module)
+add_test(NAME coding_theory_tests COMMAND coding_theory_tests)
+nimblecas_add_fuzz(coding_theory nimblecas_bigint nimblecas_table_field)
+
 # ---- nimblecas.matrix_functions : exp(tA) and f(A), exact over Q and numeric over C (BL-035a) ----
 add_library(nimblecas_matrix_functions ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_matrix_functions PUBLIC

@@ -32,7 +32,7 @@ Knuth's books see [taocp-coverage.md](taocp-coverage.md).
 | Continued fractions | `contfrac`: `convergents`, `quadratic_irrational_cf` | |
 | **5 Algebraic structures** | | |
 | Groups | `permutation_group`: `conjugacy_classes`, `composition_series`, `character_table`; `abelian_group`: `AbelianGroup` | |
-| Polynomials and finite fields | `finite_field`: `Field`, `PolynomialRing` | |
+| Polynomials and finite fields | `finite_field`: `Field`, `PolynomialRing`; `table_field`: `TableField` | |
 | Lattices and Boolean algebras | `boolean_functions`: `minimal_cover` | Lattices as ordered sets |
 | **6 Linear algebra** | `matdecomp`, `bigmatrix`, `normal_forms`, `matstruct` | |
 | **7 Discrete probability** | | |
@@ -54,7 +54,7 @@ Knuth's books see [taocp-coverage.md](taocp-coverage.md).
 | Computational geometry | `spatial_index`: `KdTree`, `RangeTree` | Convex hulls, closest pairs, triangulations, Voronoi diagrams |
 | **14 Coding theory** | | |
 | Compression | `classic_algorithms`: `huffman_code`; `string_search`: `burrows_wheeler` | |
-| Error-correcting codes | | Linear, cyclic, BCH, Reed-Solomon and Golay codes, bounds, decoding |
+| Error-correcting codes | `coding_theory`: `LinearCode`, `BchCode`, `SyndromeDecoder`, `ConvolutionalCode`, `hamming_bound` | |
 | **15 Cryptography** | `numbertheory`: `rsa_generate`, `random_prime`; `algebraic_geometry`: `FiniteEllipticCurve`; `integers`: `discrete_log` | Sharing of secrets, exchange of keys, commitments, zero-knowledge proofs |
 | **16 Discrete optimization** | | |
 | Linear programs | `lp`: `maximize`; `ipm` | |
