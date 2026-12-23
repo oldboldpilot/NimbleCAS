@@ -81,6 +81,8 @@ public:
                 groups.push_back(line);
             } else if (section == "[common]") {
                 common.append_range(fields_of(line));
+            } else if (section == "[conventional]") {
+                conventional_.insert_range(fields_of(line));
             } else if (const auto parts = fields_of(line); section == "[forms]" && parts.size() == 2) {
                 forms_.emplace(parts.front(), parts.back());
             } else if (section == "[suffixes]" && parts.size() == 3) {
@@ -98,8 +100,15 @@ public:
             common_.insert(stem(std::string{word}));
         }
         for (const auto line : groups) {
-            const auto group = pieces(line, ',') | std::views::transform([this](std::string_view p) { return stems(p); }) |
+            const auto group = pieces(line.substr(line.starts_with('=') ? 1 : 0), ',') | std::views::transform([this](std::string_view p) { return stems(p); }) |
                                std::ranges::to<std::vector>();
+            if (line.starts_with('=')) {
+                for (const auto& phrase : group) {
+                    for (const auto& word : phrase) {
+                        meaning_.insert_or_assign(word, group.front().front());
+                    }
+                }
+            }
             for (const auto& phrase : group) {
                 auto& others = synonyms_[phrase];
                 for (const auto& other : group) {
@@ -163,6 +172,11 @@ public:
     }
 
     [[nodiscard]] auto is_common(const std::string& stem) const -> bool { return common_.contains(stem); }
+    [[nodiscard]] auto is_conventional(std::string_view name) const -> bool { return conventional_.contains(name); }
+    [[nodiscard]] auto meaning(const std::string& stem) const -> std::string {
+        const auto found = meaning_.find(stem);
+        return found == meaning_.end() ? stem : found->second;
+    }
     [[nodiscard]] auto longest_phrase() const -> std::size_t { return longest_; }
     // The phrases that mean the same; nullopt for one that the table does not have.
     [[nodiscard]] auto synonyms(const Phrase& phrase) const -> std::optional<std::span<const Phrase>> {
@@ -174,6 +188,8 @@ private:
     std::unordered_map<std::string_view, std::string_view> forms_;
     std::vector<Suffix> suffixes_;
     std::set<std::string, std::less<>> common_;
+    std::set<std::string_view> conventional_;
+    std::map<std::string, std::string> meaning_;
     std::map<Phrase, std::vector<Phrase>> synonyms_;
     std::size_t longest_{1};
 };
@@ -657,6 +673,11 @@ auto index() -> const Index& {
 }
 
 }  // namespace
+
+auto catalog_stems(std::string_view text) -> std::vector<std::string> { return words().stems(text); }
+auto catalog_is_common(const std::string& stem) -> bool { return words().is_common(stem); }
+auto catalog_meaning(const std::string& stem) -> std::string { return words().meaning(stem); }
+auto catalog_is_conventional(std::string_view name) -> bool { return words().is_conventional(name); }
 
 auto catalog_search(std::string_view query, std::size_t limit) -> std::vector<CatalogMatch> {
     return index().search(query, limit);

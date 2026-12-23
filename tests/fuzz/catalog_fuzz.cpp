@@ -109,6 +109,66 @@ auto misspelt(std::int64_t position, std::uint64_t seed) -> fuzz::Verdict {
     return holds(!catalog_search(word, 5).empty(), "nothing for " + word);
 }
 
+// Each declaration belongs to one feature, of its own module, and each module to one area.
+auto registered(std::int64_t position) -> fuzz::Verdict {
+    const auto entry = pick(position);
+    const auto feature = catalog_feature_of(entry);
+    if (!feature || feature->module_name != entry.module_name) {
+        return "a declaration without a feature";
+    }
+    const auto all = catalog_entries();
+    std::vector<std::size_t> covered;
+    for (const auto& f : catalog_features_of(entry.module_name)) {
+        covered.append_range(f.declarations);
+    }
+    std::ranges::sort(covered);
+    const auto own = catalog_of(entry.module_name);
+    const bool once = covered.size() == own.size() && std::ranges::equal(covered, own, {}, [all](std::size_t at) {
+                          return at < all.size() ? all.subspan(at).front() : CatalogEntry{};
+                      });
+    const auto areas = catalog_areas();
+    const auto homes = std::ranges::count_if(areas, [&](const CatalogArea& a) { return std::ranges::contains(a.modules, entry.module_name); });
+    const bool listed = std::ranges::contains(catalog_features(), feature->title, &CatalogFeature::title) &&
+                        std::ranges::contains(catalog_features_of(feature->area), entry.module_name, &CatalogFeature::module_name);
+    return holds(once && homes == 1 && listed, "a declaration in no feature or two, or a module in no area or two");
+}
+auto provided(const std::string& text, std::int64_t position, std::int64_t limit) -> fuzz::Verdict {
+    for (const auto& question : {text, std::string{pick(position).name}}) {
+        const auto found = catalog_providers(question, static_cast<std::size_t>(limit));
+        if (found.size() > static_cast<std::size_t>(limit) || std::ranges::any_of(found, [](const CatalogProvider& p) {
+                return p.declarations.empty() || p.score <= 0;
+            })) {
+            return "a provider of nothing, or too many";
+        }
+    }
+    return fuzz::pass();
+}
+// Any text; and a copy of a function under its own name is found first and is near enough for the gate.
+auto alike(const std::string& text, std::int64_t position) -> fuzz::Verdict {
+    const auto check = [](std::span<const CatalogLikeness> found) {
+        return std::ranges::is_sorted(found, std::ranges::greater{}, &CatalogLikeness::likeness) &&
+               std::ranges::all_of(found, [](const CatalogLikeness& c) { return c.likeness >= 0.45 && c.likeness <= 1.0; });
+    };
+    if (!check(catalog_similar(text)) || !check(catalog_similar("auto f(" + text)) || !check(catalog_similar("auto " + text + "(int) -> int"))) {
+        return "a likeness out of range or out of order";
+    }
+    const auto entry = pick(position);
+    if (entry.name.contains("::") || !entry.signature.starts_with("auto ") || entry.name.starts_with("to_string") ||
+        entry.name == "validate" || entry.name == "make" || entry.name == "register_ops" || entry.name == "backend") {
+        return fuzz::pass();
+    }
+    const auto found = catalog_similar(std::format("// {}\n{}", entry.description, entry.signature), 40);
+    if (!check(found)) {
+        return "a likeness out of range or out of order for " + std::string{entry.signature};
+    }
+    // Of overloads the first is compared, which may have another shape.
+    const auto self = std::ranges::find_if(found, [&entry](const CatalogLikeness& c) {
+        return c.entry.name == entry.name && c.entry.module_name == entry.module_name;
+    });
+    const bool overloaded = std::ranges::count_if(catalog_of(entry.module_name), [&](const CatalogEntry& e) { return e.name == entry.name; }) > 1;
+    return holds(self != found.end() && (overloaded || self->likeness >= kCatalogNear), "a copy is not near: " + std::string{entry.signature});
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -120,6 +180,12 @@ auto main() -> int {
         .function("catalog_entries", tables, positions)
         .function("catalog_modules", tables, positions)
         .function("catalog_module", tables, positions)
+        .function("catalog_areas", registered, positions)
+        .function("catalog_features", registered, positions)
+        .function("catalog_features_of", registered, positions)
+        .function("catalog_feature_of", registered, positions)
+        .function("catalog_providers", provided, fuzz::Arbitrary<std::string>::make(), positions, integers(0, 40))
+        .function("catalog_similar", alike, fuzz::Arbitrary<std::string>::make(), positions)
         .function("catalog_search", noise, fuzz::Arbitrary<std::string>::make(), integers(0, 100))
         .law("catalog_search: forms of a question", forms, positions, positions, integers(0, 100))
         .law("catalog_search: typing errors", misspelt, positions, fuzz::Arbitrary<std::uint64_t>::make())

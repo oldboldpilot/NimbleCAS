@@ -77,6 +77,59 @@ auto overloads(TestContext& t) -> void {
              "one place for all overloads");
 }
 
+auto features(TestContext& t) -> void {
+    const auto graphs = catalog_features_of("graphs");
+    t.expect(std::ranges::any_of(graphs, [](const auto& f) { return f.module_name == "graph" && f.area == "Graphs"; }),
+             "the features of an area, in any case");
+    const auto structures = catalog_features_of("search_structures");
+    const auto bloom = std::ranges::find(structures, "Bloom filter", &CatalogFeature::title);
+    t.expect(bloom != structures.end() && bloom->area == "Algorithms and data structures" &&
+                 bloom->reference == "docs/reference/search_structures.md" && bloom->anchor == "#bloom-filter" &&
+                 bloom->limits.contains("2^33 bits") &&
+                 bloom->tests == "tests/search_structures_tests.cpp tests/fuzz/search_structures_fuzz.cpp",
+             "a feature: area, page, limits and tests");
+    t.expect(bloom != structures.end() && std::ranges::any_of(bloom->declarations, [](std::size_t at) {
+                 return catalog_entries().subspan(at).front().name == "BloomFilter::insert";
+             }),
+             "a class and its members belong to one feature");
+    t.expect(catalog_features_of("").empty() && catalog_features_of("no such area").empty(), "an unknown area");
+    const auto owner = catalog_feature_of(catalog_lookup("max_flow").front());
+    t.expect(owner && owner->module_name == "graph", "the feature of a declaration");
+    t.expect(!catalog_feature_of(CatalogEntry{.module_name = "graph", .name = "no", .signature = "", .description = ""}),
+             "of one that does not exist");
+    const auto providers = catalog_providers("minimum spanning tree", 3);
+    t.expect(providers.size() == 3 && providers.front().feature.module_name == "graph" &&
+                 providers.front().declarations.front().name == "minimum_spanning_forest",
+             "who provides it");
+}
+auto likeness(TestContext& t) -> void {
+    const auto first = [](std::string_view text) {
+        const auto found = catalog_similar(text);
+        return found.empty() ? std::string{} : std::format("{}.{}", found.front().entry.module_name, found.front().entry.name);
+    };
+    const auto near = [](std::string_view text) {
+        const auto found = catalog_similar(text);
+        return !found.empty() && found.front().likeness >= kCatalogNear;
+    };
+    // Two exact determinants that exist: the gate knows the pair.
+    t.expect(first("bigeigen.determinant") == "homology.determinant" && near("bigeigen.determinant"), "an existing function");
+    t.expect(near("auto det(const Matrix& m) -> Result<Rational>;"), "a synonym and another class of matrices");
+    t.expect(first("// The Levenshtein distance of two strings.\n[[nodiscard]] auto edit_steps(std::string_view a,\n"
+                   "    std::string_view b) -> std::size_t;") == "search.edit_distance",
+             "a comment above the declaration");
+    t.expect(first("quick_sort_parallel") == "sorting.quick_sort", "a name");
+    t.expect(!near("auto wash_dishes(int plates) -> bool"), "something new");
+    const auto best = [](std::string_view text) {
+        const auto found = catalog_similar(text, 1, 0.0);
+        return found.empty() ? 0.0 : found.front().likeness;
+    };
+    t.expect(best("auto determinant(const Matrix& a) -> Result<Rational>") > best("auto determinant(std::string_view a, bool b) -> void"),
+             "the kinds of the parameters and of the result count");
+    t.expect(catalog_similar("").empty() && catalog_similar("some words").empty() && catalog_similar("auto (").empty() &&
+                 catalog_similar("diff.differentiate", 0).empty(),
+             "nothing to compare, and the limit");
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -86,5 +139,7 @@ auto main() -> int {
         .test("search", search)
         .test("meaning", meaning)
         .test("overloads", overloads)
+        .test("features", features)
+        .test("likeness", likeness)
         .run();
 }

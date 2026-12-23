@@ -9,6 +9,10 @@ does i we my me can could should there have has any all some given using use use
 calculate calculation find get give make need want function functions method algorithm routine
 value values return returns result number numbers whether many much two one between
 
+# Names that mean the same for every type or module, and so are no sign of a duplicate.
+[conventional]
+to_string to_string_view validate make register_ops backend
+
 # word form: the word is replaced by the form, which is then not shortened. A word that is its own
 # form is protected from the rules below, because its short form would be that of another word.
 [forms]
@@ -125,17 +129,19 @@ y - 5
 
 # Groups of words and phrases that mean nearly the same to someone who searches, separated by commas.
 # A phrase in the question that stands here is also looked for in the other forms, with less weight.
+# A group that begins with = has words that mean the same in the name of a function too: two names that
+# differ only in them are taken for one name when duplicates are looked for.
 [synonyms]
-root, zero
+= root, zero
 root finding, find root, zero of a function, bracketed zero, enclose root
-invert, inverse, reciprocal
-determinant, det
-eigenvalue, spectrum, eigen
+= invert, inverse, reciprocal
+= determinant, det
+= eigenvalue, spectrum, eigen
 eigenvalue, latent root
 svd, singular value decomposition
 lu decomposition, lu factorization
 qr decomposition, qr factorization
-decomposition, factorization
+= decomposition, factorization
 fft, fast fourier transform, discrete fourier transform, dft, fourier transform
 dct, discrete cosine transform
 dst, discrete sine transform
@@ -162,13 +168,16 @@ lp, linear program
 qp, quadratic program
 ip, integer program
 kkt, karush kuhn tucker
-derivative, differentiate, differential
+= derivative, differentiate, differential
 antiderivative, integrate, integral, primitive function
+= integrate, integral, antiderivative
 definite integral, integrate definite
 taylor expansion, taylor polynomial, taylor series
 numerical integration, quadrature, integrate adaptive
 minimize, optimize, minimum, minimization
 maximize, optimize, maximum
+= minimize, minimum
+= maximize, maximum
 least squares, ols, linear regression, regression
 fit, regression, least squares
 curve fitting, fit a curve, levenberg marquardt, nonlinear least squares
@@ -187,7 +196,7 @@ pdf, density
 mgf, moment generating function
 standard deviation, stddev, variance
 normal distribution, gaussian distribution, bell curve
-gaussian, normal
+= gaussian, normal
 t test, student t
 correlation, covariance
 confidence interval, interval estimate
@@ -211,8 +220,8 @@ mergesort, merge sort
 heapsort, heap sort
 color, colouring, coloring, chromatic
 topological sort, topological order
-planar, planarity
-isomorphic, isomorphism
+= planar, planarity
+= isomorphic, isomorphism
 community, louvain
 page rank, importance of web pages, pagerank
 shortest path, shortest route, dijkstra
@@ -226,16 +235,16 @@ triangulation, delaunay
 point in polygon, point inside a polygon, locate
 area of a polygon, polygon area
 rotation in 3d, rotation, quaternion, rotation matrix
-intersect, meet
-sphere, ball
+= intersect, meet
+= sphere, ball
 tetrahedron, simplex
 mesh, grid
 prime test, primality, is prime
 prime factor, integer factorization, factor integer
 totient, euler phi
 discrete logarithm, discrete log
-logarithm, log
-exponential, exp
+= logarithm, log
+= exponential, exp
 square root, sqrt
 number of combinations, binomial, binomial coefficient, n choose k
 integer partition, partition
@@ -255,7 +264,7 @@ gamma function, gamma, factorial function
 zeta function, zeta
 beta function, beta
 bessel, cylinder function
-hypergeometric, hypergeom
+= hypergeometric, hypergeom
 confluent hypergeometric, kummer, hypergeom 1f1
 gauss hypergeometric, hypergeom 2f1
 hypergeometric function, hypergeom 2f1, hypergeom pfq
@@ -272,8 +281,8 @@ partial derivatives of a vector function, jacobian
 partial fraction, pfd
 polynomial system, system of polynomial equations, groebner
 symbolic, exact
-approximate, approximation
-oscillating, oscillatory
+= approximate, approximation
+= oscillating, oscillatory
 stiff, implicit method, rosenbrock
 heat equation, diffusion, parabolic
 wave equation, hyperbolic
@@ -295,7 +304,7 @@ fir, finite impulse response
 iir, infinite impulse response, butterworth
 noise removal, remove noise, denoise, smoothing
 power spectrum, power spectral density, periodogram
-convolution, convolve
+= convolution, convolve
 cumulative sum, prefix sum
 annealing, metropolis
 genetic algorithm, evolutionary, differential evolution, evolution strategy
@@ -315,8 +324,8 @@ rref, row echelon form, reduced row echelon form, hermite normal form
 diagonalize, eigendecomposition, spectral decomposition
 sudoku, exact cover
 polynomial equation, quadratic equation, cubic equation, quartic equation, algebraic equation, quadratic formula, solve poly
-polynomial, poly
-equation, eq
+= polynomial, poly
+= equation, eq
 double integral, multiple integral, triple integral, cubature, integrate box
 nonlinear equation, nonlinear system, nlsolve
 nonlinear solve, nlsolve
@@ -333,3 +342,130 @@ erfc, complementary error, complementary error function
 free energy, helmholtz
 point inside, inside polygon, locate, winding count
 wave function, wavefunction
+
+# The areas of the registry of features, each with words that tell of it. A module belongs to the area
+# whose words weigh most in its name, summary and reference page.
+[areas]
+Expressions: expression, symbolic, parse, simplify, expand, latex, evaluate, substitute, operators, elementary form, text
+Exact and wide arithmetic: bigint, bignum, rational arithmetic, exact integer, decimal, floating point, precision, limbs, double double, square root
+Algebra: polynomial, factor, field, group, resultant, groebner, galois, ring, ideal, algebraic number, irreducible, extension, quaternion
+Number theory: prime, modular, congruence, integers, divisor, diophantine, residue, padic, totient, cryptography, continued fraction
+Linear algebra: matrix, eigenvalue, determinant, eigenvector, decomposition, linear system, singular value, canonical form, krylov, matrix function, kronecker
+Calculus: derivative, integral, antiderivative, differentiate, integrate, integrand, limit, taylor, power series, laurent, recurrence, gradient, calculus
+Complex analysis: complex plane, contour, singularity, residue, conformal, analytic continuation, branch, pole
+Numerical analysis: quadrature, interpolation, root, extrapolation, approximation, tolerance, spline, newton, nodes, enclosure
+Optimization: optimization, minimize, linear program, simplex, constraint, objective, annealing, maximize
+Differential equations: differential equation, ode, pde, boundary, initial value, mesh, finite element, step size, heat equation, power series solution
+Dynamical systems: bifurcation, orbit, lyapunov, chaos, equilibrium, periodic, manifold, attractor, map, stability
+Stochastic calculus: stochastic, ito, brownian, sde, martingale, levy, wiener, semigroup, noise, rough path
+Probability and statistics: distribution, probability, statistics, sample, regression, test, variance, random variable, hypothesis, bayesian, estimator
+Special functions: dlmf, bessel, gamma, elliptic, hypergeometric, theta, legendre, special function, argument, airy
+Combinatorics: combinatorial, permutation, partition, count, binomial, enumerate, design, code, tableau, poset, matroid
+Graphs: graph, vertex, edge, shortest path, spanning tree, flow, colouring, matching
+Algorithms and data structures: algorithm, sort, search, string, hash, tree, knuth, heap, pattern, automaton, backtracking, bitset
+Logic and constraints: logic, sat, clause, boolean, constraint satisfaction, formula, prolog, unification, csp, satisfiability
+Geometry: geometry, point, triangle, polygon, circle, plane, convex, polyhedron, angle, distance
+Topology and tensors: homology, simplicial, homotopy, knot, tensor, curvature, metric, manifold, surface, differential form
+Signals and transforms: signal, filter, transform, fourier, wavelet, spectrum, frequency, sampling, convolution, z transform
+Control: control, controller, transfer function, state space, feedback, riccati, stability, kalman, gain
+Simulation: simulation, component, circuit, block, mechanical, network, modelica, multibody, pin
+Mechanics and orbits: orbit, satellite, mechanics, lagrangian, hamiltonian, celestial, spacecraft, kepler, perturbation, body
+Quantum and nuclear physics: quantum, wave function, spin, nuclear, density matrix, scattering, commutator, energy level, angular momentum
+Heat and thermodynamics: heat, temperature, thermodynamic, pressure, enthalpy, gas, conduction, convection, radiation, cycle
+Finance: finance, option, bond, price, interest, portfolio, currency, volatility, strategy, market, hedge
+Graphics and documents: plot, svg, png, draw, figure, chart, document, diagram, html
+Parallel and distributed computing: parallel, distributed, gpu, thread, executor, simd, cuda, task, cache, plugin
+Agents and discovery: catalogue, agent, mcp, library, call by name, search, protocol
+
+# module: the area it belongs to, where the words above say something else.
+[corrections]
+arithmetic_algorithms: Algorithms and data structures
+classic_algorithms: Algorithms and data structures
+sorting: Algorithms and data structures
+bitset: Algorithms and data structures
+planning_dist: Algorithms and data structures
+search_dist: Algorithms and data structures
+algebraic_geometry: Algebra
+polynomial: Algebra
+complex: Algebra
+hypercomplex: Algebra
+matroids: Combinatorics
+designs: Combinatorics
+probmethod: Combinatorics
+extremal_combinatorics: Combinatorics
+umbral: Combinatorics
+evolutionary_trees: Graphs
+bigmatrix: Linear algebra
+abelian_group: Algebra
+bandsolve: Linear algebra
+cmatrix: Linear algebra
+matexp: Linear algebra
+matrix_functions: Linear algebra
+jordan: Linear algebra
+diff: Calculus
+series: Calculus
+limits: Calculus
+laplace: Calculus
+analysis: Calculus
+rothstein: Calculus
+conformal_maps: Complex analysis
+complex_expressions: Complex analysis
+infinite_products: Complex analysis
+error_integrals: Special functions
+quadrature: Numerical analysis
+qmc: Numerical analysis
+extrapolation: Numerical analysis
+interval_arithmetic: Numerical analysis
+numerical_limits: Numerical analysis
+roots: Numerical analysis
+portable_math: Numerical analysis
+widefloat: Exact and wide arithmetic
+square_roots: Exact and wide arithmetic
+ode: Differential equations
+dde: Differential equations
+daenl: Differential equations
+pdeham: Differential equations
+perturbation: Differential equations
+singpert: Differential equations
+operator_method: Differential equations
+pde_separation: Differential equations
+finite_differences: Differential equations
+finite_volumes: Differential equations
+semigroup: Differential equations
+hamiltonian_systems: Dynamical systems
+conley_morse: Dynamical systems
+three_body: Mechanics and orbits
+orbit_families: Mechanics and orbits
+low_thrust: Mechanics and orbits
+astro_time: Mechanics and orbits
+wave_mechanics: Quantum and nuclear physics
+moment_equations: Stochastic calculus
+rough_paths: Stochastic calculus
+g_expectation: Stochastic calculus
+probdist: Probability and statistics
+free_probability: Probability and statistics
+rng: Probability and statistics
+association_rules: Probability and statistics
+riskextra: Finance
+compsense: Signals and transforms
+ztransform: Signals and transforms
+fields: Simulation
+multiphysics: Simulation
+thermofluid: Simulation
+forms: Topology and tensors
+csp_compile: Logic and constraints
+csp_dist: Logic and constraints
+bitcsp: Logic and constraints
+logic_index: Logic and constraints
+modgcd_dist: Algebra
+library: Agents and discovery
+standard_library: Agents and discovery
+execdoc: Graphics and documents
+bernoulli_polynomials: Special functions
+decomposition_methods: Differential equations
+delay_stability: Differential equations
+delay_systems: Differential equations
+diffraction_integrals: Special functions
+fixed_integer: Exact and wide arithmetic
+probabilistic_bounds: Combinatorics
+region_quadrature: Numerical analysis

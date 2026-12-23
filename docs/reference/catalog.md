@@ -17,6 +17,11 @@ import nimblecas.catalog;
 | `catalog_modules()`, `catalog_module(name)` | modules, with the summary and the page from `docs/Index.md` |
 | `catalog_entries()`, `catalog_of(module)` | declarations: name, signature, description |
 | `catalog_lookup(name)` | the declarations with exactly this name; a member is `Class::member` |
+| `catalog_areas()` | the areas of the library, each with its modules |
+| `catalog_features()`, `catalog_features_of(area_or_module)` | the features: groups of declarations with limits, page and tests |
+| `catalog_feature_of(entry)` | the feature that a declaration belongs to |
+| `catalog_providers(question, limit)` | the features that provide what a question asks for |
+| `catalog_similar(text, limit, least)` | declarations that may do the same as a name or a C++ declaration |
 | `catalog_search(query, limit)` | declarations that answer a question in words, best first; of overloads, one |
 
 ```cpp
@@ -31,6 +36,10 @@ for (const auto& [entry, score] : catalog_search("smith normal form", 5)) {
 | :--- | :--- |
 | `CatalogModule` | `name` (as in `import nimblecas.<name>;`), `reference` (the path of its page; empty when it has none) and `summary`. |
 | `CatalogEntry` | `module_name`, `name` (for a member, `Class::member`), `signature` (the declaration on one line) and `description` (the comment above it; empty when there is none). |
+| `CatalogArea` | `name` and `modules`. |
+| `CatalogFeature` | `area`, `module_name`, `title` (empty for the module as a whole), `summary`, `reference` and `anchor` (page and section), `limits` (shortened text of the page), `tests` (paths) and `declarations` (places in `catalog_entries()`). |
+| `CatalogProvider` | A `feature`, the `score` of its best answer and the `declarations` that answer. |
+| `CatalogLikeness` | An `entry` and its `likeness`, from 0 to 1. From `kCatalogNear` on, the gate below refuses a new declaration. |
 | `CatalogMatch` | An `entry` and its `score`. Larger is better; scores compare only within one search. Returned by `catalog_search`. |
 
 ## How it stays correct
@@ -46,7 +55,19 @@ have one of the listed functions among the first five. Word forms, synonyms and 
 `config/catalog_words.txt`; add a line there when a question finds nothing, then run
 `python scripts/catalog.py write`.
 
+## Before a function is written
+
+`python scripts/catalog.py similar "<declaration, name or description>"` lists what the library has
+already. The test `catalog_duplicates` runs `python scripts/catalog.py duplicates`, which fails when a
+declaration is near one of another module and the pair is neither in `config/catalog_known_pairs.txt`
+(pairs from before the gate; the list only gets shorter) nor, with a reason, in
+`config/catalog_meant_pairs.txt`.
+
 ## Limits
+
+- The likeness compares names, comments and the kinds of parameters and results. It does not see what a
+  function does: one that has another name and no common word in the comment is not found. A `struct` is
+  not compared, and members of classes are compared only with free functions.
 
 - The parser is textual. It reads functions declared with `auto name(...)`, which is the only form the
   code policy allows; it does not list operators, enumerations, constants or public data members.

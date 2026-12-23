@@ -4,6 +4,7 @@
 //     catalog_search < questions        one question to a line; the five best names on a line each,
 //                                       separated by tabs
 //
+// After "similar:" the line is what catalog_similar is asked, and each name has its likeness.
 // After a first line "--time", it reports the time to start and the time of a search instead.
 // scripts/catalog.py questions compares this output with its own search.
 
@@ -15,7 +16,14 @@ using namespace nimblecas;
 namespace {
 
 auto answers(const std::string& question) -> std::string {
+    constexpr std::string_view similar = "similar:";
     std::string line;
+    if (question.starts_with(similar)) {
+        for (const auto& [entry, likeness] : catalog_similar(std::string_view{question}.substr(similar.size()), 5)) {
+            line += std::format("{}{}.{} {:.3f}", line.empty() ? "" : "\t", entry.module_name, entry.name, likeness);
+        }
+        return line;
+    }
     for (const auto& [entry, score] : catalog_search(question, 5)) {
         line += std::format("{}{}.{}", line.empty() ? "" : "\t", entry.module_name, entry.name);
     }

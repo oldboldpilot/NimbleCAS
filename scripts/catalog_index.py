@@ -102,7 +102,7 @@ def synonyms():
     """Phrase (a tuple of stems) -> the phrases that mean the same."""
     out = defaultdict(dict)
     for line in sections()["synonyms"]:
-        group = [stems(phrase) for phrase in line.split(",")]
+        group = [stems(phrase) for phrase in line.removeprefix("=").split(",")]
         for phrase in group:
             out[phrase].update(dict.fromkeys(other for other in group if other != phrase))
     return {phrase: tuple(others) for phrase, others in out.items()}
