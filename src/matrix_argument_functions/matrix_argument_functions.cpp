@@ -240,6 +240,7 @@ private:
 
 constexpr std::size_t kMostPairs = 1'000'000;
 constexpr int kMostDegreeOfTwo = 900;
+constexpr int kMostDegreeOfTwoNearOne = 500;  // for p = q + 1, whose terms fall like max |t|^degree
 
 // a (a + 1) .. (a + k - 1) for k = 0, 1, .., computed on demand.
 class Rising {
@@ -365,13 +366,28 @@ auto summed(const Reals& a, const Reals& b, std::size_t parts, int most, Polynom
     return WideBall{WideComplex{sum}, bound + 12};
 }
 
+// Whether the terms still grow at the degree `last`, so that the sum cannot end before it.
+auto grows_at(const Reals& a, const Reals& b, const Reals& t, double last) -> bool {
+    const auto size = [](const WideReal& v) { return std::abs(v.to_double()); };
+    double ratio = std::ranges::max(t | std::views::transform(size)) / last;
+    std::ranges::for_each(a, [&](const WideReal& v) { ratio *= std::max(last - size(v), 0.0); });
+    std::ranges::for_each(b, [&](const WideReal& v) { ratio /= last + size(v); });
+    return ratio > 1.0;
+}
+
 // A zero among the eigenvalues does not change the sum.
 auto series(const Reals& a, const Reals& b, Reals t) -> WideBall {
     std::erase_if(t, [](const WideReal& v) { return v.is_zero(); });
     const std::size_t parts = t.size();
-    return parts == 0   ? WideBall{1.0}
-           : parts == 2 ? summed(a, b, parts, kMostDegreeOfTwo, JackOfTwo{t})
-                        : summed(a, b, parts, 4000, Jack{std::move(t)});
+    if (parts == 0) {
+        return WideBall{1.0};
+    }
+    // Three variables and more have over a million pairs of partitions long before the degree 300.
+    const int last = parts > 2 ? 300 : a.size() > b.size() ? kMostDegreeOfTwoNearOne : kMostDegreeOfTwo;
+    if (parts > 1 && grows_at(a, b, t, last)) {
+        return WideBall{MathError::not_implemented};
+    }
+    return parts == 2 ? summed(a, b, parts, last, JackOfTwo{t}) : summed(a, b, parts, 4000, Jack{std::move(t)});
 }
 
 auto trace(const Reals& t) -> WideReal {

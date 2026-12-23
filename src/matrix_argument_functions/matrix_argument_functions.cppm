@@ -5,7 +5,7 @@
 // Accuracy: within 4 units of the last place of the modulus of the result, near the zeros too, except for
 // matrix_bessel_b and matrix_tricomi_psi with m = 2, which have a relative error up to 1e-12 from an integral over
 // the positive definite matrices. not_implemented when the sum over partitions needs more than a million pairs of
-// partitions or, for m = 2, a degree above 900, and for those two functions with m > 2. 1F1 was found to
+// partitions or, for m = 2, a degree above 900 (500 for p = q + 1), and for those two functions with m > 2. 1F1 was found to
 // reach max |t_j| = 200 for m = 2, 9 for m = 3, 2 for m = 4 and 1 for m = 5, and 2F1 0.9, 0.6 and 0.4 for m = 2, 3 and 4.
 // The largest take a few seconds. 0F0 and 1F0 have closed forms without a limit.
 //
