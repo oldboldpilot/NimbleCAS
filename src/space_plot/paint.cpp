@@ -119,14 +119,12 @@ auto shade(Color color, Vec3 normal, const Light& light) -> Color {
     return {part(color.r), part(color.g), part(color.b), color.a};
 }
 
-auto paint_sorted(Picture picture) -> Result<graphics::Scene> {
-    auto order = arrange(std::move(picture.pieces), picture.under.width, picture.under.height);
-    if (!order) {
-        return make_error<graphics::Scene>(order.error());
-    }
+namespace {
+
+auto paint_in_order(Picture picture, const std::vector<Piece>& order) -> graphics::Scene {
     graphics::Scene out = std::move(picture.under);
     Pen pen(out);
-    for (const Piece& p : *order) {
+    for (const Piece& p : order) {
         const Paint& paint = picture.paints.at(p.paint);
         double value = 0.0;
         Vec3 normal;
@@ -159,6 +157,13 @@ auto paint_sorted(Picture picture) -> Result<graphics::Scene> {
         out.elements.push_back(std::move(e));
     }
     return out;
+}
+
+}  // namespace
+
+auto paint_sorted(Picture picture) -> Result<graphics::Scene> {
+    return arrange(std::exchange(picture.pieces, {}), picture.under.width, picture.under.height)
+        .transform([&](const std::vector<Piece>& order) { return paint_in_order(std::move(picture), order); });
 }
 
 // --- The depth buffer --------------------------------------------------------------------------------

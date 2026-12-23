@@ -25,13 +25,10 @@ struct Blocks {
     auto add(Vec3 lo, Vec3 hi, std::optional<double> value, std::optional<Color> color) -> void {
         const Vec3 a{std::min(lo.x, hi.x), std::min(lo.y, hi.y), std::min(lo.z, hi.z)};
         const Vec3 b{std::max(lo.x, hi.x), std::max(lo.y, hi.y), std::max(lo.z, hi.z)};
-        const auto mesh = cuboid_mesh(a, b);
-        if (!mesh) {  // a block without a height is not seen
-            return;
-        }
+        const Mesh mesh = cuboid_mesh(a, b).value_or(Mesh{});  // a block without a height is not seen
         const std::size_t first = body.vertices.size();
-        body.vertices.insert(body.vertices.end(), mesh->vertices.begin(), mesh->vertices.end());
-        for (std::vector<std::size_t> face : mesh->faces) {
+        body.vertices.insert(body.vertices.end(), mesh.vertices.begin(), mesh.vertices.end());
+        for (std::vector<std::size_t> face : mesh.faces) {
             std::ranges::for_each(face, [first](std::size_t& v) { v += first; });
             body.facets.push_back({.corners = std::move(face), .sides = {}, .value = value, .color = color});
         }
@@ -155,31 +152,30 @@ auto Plot3::histogram(const std::vector<double>& xs, const std::vector<double>& 
         fail(stage_, bad.value_or(x_bins < 1 || y_bins < 1 ? MathError::domain_error : MathError::not_implemented));
         return *this;
     }
-    const auto across = plot::histogram_bins(xs, plot::BinRule::count, x_bins);
-    const auto along = plot::histogram_bins(ys, plot::BinRule::count, y_bins);
-    if (!across || !along) {
-        fail(stage_, !across ? across.error() : along.error());
-        return *this;
-    }
     // Each bin holds its lower edge, the last one both.
     const auto bin = [](const std::vector<double>& edges, double v) {
         const auto after = std::ranges::upper_bound(edges, v);
         const auto n = std::clamp<std::ptrdiff_t>(after - edges.begin() - 1, 0, std::ssize(edges) - 2);
         return static_cast<std::size_t>(n);
     };
-    std::map<std::pair<std::size_t, std::size_t>, std::size_t> counts;
-    for (const auto& [x, y] : std::views::zip(xs, ys)) {
-        ++counts[{bin(across->edges, x), bin(along->edges, y)}];
-    }
-    Blocks blocks{{.vertices = {}, .facets = {}, .values = {}, .look = look, .color = look.color}};
-    for (const auto& [place, count] : counts) {
-        const auto& [i, j] = place;
-        const auto h = static_cast<double>(count);
-        blocks.add({across->edges.at(i), along->edges.at(j), 0.0}, {across->edges.at(i + 1), along->edges.at(j + 1), h},
-                   look.color ? std::nullopt : std::optional{h}, {});
-    }
-    name_layer(stage_, look, look.color);
-    stage_.layers.emplace_back(std::move(blocks.body));
+    const auto count = [&](const plot::Bins& across, const plot::Bins& along) {
+        std::map<std::pair<std::size_t, std::size_t>, std::size_t> counts;
+        for (const auto& [x, y] : std::views::zip(xs, ys)) {
+            ++counts[{bin(across.edges, x), bin(along.edges, y)}];
+        }
+        Blocks blocks{{.vertices = {}, .facets = {}, .values = {}, .look = look, .color = look.color}};
+        for (const auto& [place, number] : counts) {
+            const auto& [i, j] = place;
+            const auto h = static_cast<double>(number);
+            blocks.add({across.edges.at(i), along.edges.at(j), 0.0}, {across.edges.at(i + 1), along.edges.at(j + 1), h},
+                       look.color ? std::nullopt : std::optional{h}, {});
+        }
+        name_layer(stage_, look, look.color);
+        stage_.layers.emplace_back(std::move(blocks.body));
+    };
+    settle(stage_, zip_results(plot::histogram_bins(xs, plot::BinRule::count, x_bins),
+                               plot::histogram_bins(ys, plot::BinRule::count, y_bins))
+                       .transform(unpacked(count)));
     return *this;
 }
 
@@ -298,12 +294,9 @@ auto Plot3::ring(const std::vector<Vec3>& slices, const std::vector<std::string>
         sum += s.x / largest;
         const double to = 2.0 * std::numbers::pi * std::min(sum / total, 1.0);
         if (to - from > 1e-6) {
-            const auto slice = sector_mesh({}, inner * s.y, s.y, from, to, s.z);
-            if (!slice) {
-                fail(stage_, slice.error());
-                return *this;
-            }
-            add_mesh(stage_, *slice, {.label = {}, .color_by = {}}, color, 1);
+            settle(stage_, sector_mesh({}, inner * s.y, s.y, from, to, s.z).transform([&](const Mesh& slice) {
+                       add_mesh(stage_, slice, {.label = {}, .color_by = {}}, color, 1);
+                   }));
         }
         from = to;
         stage_.legend.push_back({std::format("{} ({}%)", name_at(names, i), plot::short_number(100.0 * (s.x / largest) / total, 3)),
@@ -339,40 +332,35 @@ auto Plot3::render() const -> Result<graphics::Scene> {
     if (stage_.options.hidden == HiddenSurfaces::sorted) {
         return make_picture(stage_, false).and_then([](Picture p) { return paint_sorted(std::move(p)); });
     }
-    const auto picture = make_picture(stage_, true);
-    if (!picture) {
-        return make_error<graphics::Scene>(picture.error());
-    }
-    auto pixels = paint_buffered(*picture, stage_.options.resolution);
-    if (!pixels) {
-        return make_error<graphics::Scene>(pixels.error());
-    }
-    graphics::Scene out = picture->under;
-    out.add(graphics::Image{{0.0, 0.0, out.width, out.height}, pixels->width, pixels->height, std::move(pixels->pixels)});
-    out.elements.insert(out.elements.end(), picture->over.elements.begin(), picture->over.elements.end());
-    return out;
+    return make_picture(stage_, true).and_then([this](Picture picture) {
+        return paint_buffered(picture, stage_.options.resolution).transform([&](graphics::Bitmap pixels) {
+            graphics::Scene out = std::move(picture.under);
+            out.add(graphics::Image{{0.0, 0.0, out.width, out.height}, pixels.width, pixels.height, std::move(pixels.pixels)});
+            out.elements.insert(out.elements.end(), picture.over.elements.begin(), picture.over.elements.end());
+            return out;
+        });
+    });
 }
 
 auto Plot3::to_bitmap(double scale) const -> Result<graphics::Bitmap> {
     if (!(scale >= 0.1 && scale <= 8.0)) {
         return make_error<graphics::Bitmap>(MathError::domain_error);
     }
-    const auto picture = make_picture(stage_, true);
-    if (!picture) {
-        return make_error<graphics::Bitmap>(picture.error());
-    }
-    auto out = graphics::rasterize(picture->under, scale);
-    const auto middle = out ? paint_buffered(*picture, scale) : out;
-    const auto over = middle ? graphics::rasterize(picture->over, scale) : middle;
-    if (!over) {
-        return over;
-    }
-    if (middle->pixels.size() != out->pixels.size()) {
-        return make_error<graphics::Bitmap>(MathError::not_implemented);
-    }
-    lay_over(*out, *middle);
-    lay_over(*out, *over);
-    return out;
+    const auto above = [](graphics::Bitmap below, const graphics::Bitmap& b) -> Result<graphics::Bitmap> {
+        if (below.pixels.size() != b.pixels.size()) {
+            return make_error<graphics::Bitmap>(MathError::not_implemented);
+        }
+        lay_over(below, b);
+        return below;
+    };
+    return make_picture(stage_, true).and_then([&](const Picture& picture) {
+        return zip_results(graphics::rasterize(picture.under, scale), paint_buffered(picture, scale))
+            .and_then(unpacked(above))
+            .and_then([&](graphics::Bitmap below) {
+                return zip_results(Result<graphics::Bitmap>{std::move(below)}, graphics::rasterize(picture.over, scale))
+                    .and_then(unpacked(above));
+            });
+    });
 }
 
 auto Plot3::project(Vec3 p) const -> Result<Projected> { return locate(stage_, p); }

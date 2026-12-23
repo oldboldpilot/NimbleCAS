@@ -935,13 +935,10 @@ private:
 
 }  // namespace
 
-auto make_picture(const Stage3& stage, bool buffered) -> Result<Picture> {
-    const auto frame = make_frame(stage);
-    if (!frame) {
-        return make_error<Picture>(frame.error());
-    }
+namespace {
+
+auto picture_in(const Frame3& f, const Stage3& stage, bool buffered) -> Result<Picture> {
     const Options3& o = stage.options;
-    const Frame3& f = *frame;
     Picture out;
     out.under = {.width = o.width, .height = o.height, .background = f.theme.background, .title = o.title,
                  .elements = {}};
@@ -975,6 +972,12 @@ auto make_picture(const Stage3& stage, bool buffered) -> Result<Picture> {
                           f.theme.ink);
     }
     return out;
+}
+
+}  // namespace
+
+auto make_picture(const Stage3& stage, bool buffered) -> Result<Picture> {
+    return make_frame(stage).and_then([&](const Frame3& f) { return picture_in(f, stage, buffered); });
 }
 
 auto locate(const Stage3& stage, Vec3 p) -> Result<Projected> {

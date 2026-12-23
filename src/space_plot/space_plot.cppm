@@ -474,6 +474,7 @@ struct Marked {
 
 // The first problem of a plot counts.
 auto fail(Stage3& s, MathError e) -> void;
+auto settle(Stage3& s, const Result<void>& done) -> void;  // notes the error at the end of a chain
 auto next_color(Stage3& s, const Look& look) -> graphics::Color;
 auto name_layer(Stage3& s, const Look& look, const std::optional<graphics::Color>& color) -> void;
 // With the sides that `lines` says, as Look::mesh does for a mesh.

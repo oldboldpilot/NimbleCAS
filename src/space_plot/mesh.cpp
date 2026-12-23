@@ -739,21 +739,18 @@ auto sector_mesh(Vec3 centre, double inner, double outer, double from, double to
 }
 
 auto polyhedron_mesh(const geometry::Polyhedron& solid) -> Result<Mesh> {
-    Mesh out;
-    for (const auto& c : solid.corners) {
-        const auto x = c.x.approximate();
-        const auto y = c.y.approximate();
-        const auto z = c.z.approximate();
-        if (!x || !y || !z) {
-            return refused(!x ? x.error() : !y ? y.error() : z.error());
-        }
-        out.vertices.push_back({*x, *y, *z});
-    }
-    out.faces = solid.faces;
-    if (const auto bad = mesh_problem(out)) {
-        return refused(*bad);
-    }
-    return out;
+    return try_transform(solid.corners,
+                         [](const auto& c) {
+                             return zip_results(c.x.approximate(), c.y.approximate(), c.z.approximate())
+                                 .transform(unpacked([](double x, double y, double z) { return Vec3{x, y, z}; }));
+                         })
+        .and_then([&](std::vector<Vec3> corners) -> Result<Mesh> {
+            Mesh out{std::move(corners), solid.faces, {}, {}};
+            if (const auto bad = mesh_problem(out)) {
+                return refused(*bad);
+            }
+            return out;
+        });
 }
 
 auto triangulated_mesh(std::span<const Vec3> points) -> Result<Mesh> {
@@ -780,17 +777,15 @@ auto triangulated_mesh(std::span<const Vec3> points) -> Result<Mesh> {
             out.vertices.push_back(p);
         }
     }
-    const auto triangles = geometry::delaunay_triangulation(places);
-    if (!triangles) {
-        return refused(triangles.error());
-    }
-    if (triangles->empty()) {
-        return refused();
-    }
-    for (const auto& t : *triangles) {
-        out.faces.push_back({t.begin(), t.end()});
-    }
-    return out;
+    return geometry::delaunay_triangulation(places).and_then([&](const auto& triangles) -> Result<Mesh> {
+        if (triangles.empty()) {
+            return refused();
+        }
+        for (const auto& t : triangles) {
+            out.faces.push_back({t.begin(), t.end()});
+        }
+        return std::move(out);
+    });
 }
 
 // --- Slices -----------------------------------------------------------------------------------------

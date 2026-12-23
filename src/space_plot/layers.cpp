@@ -251,6 +251,13 @@ auto add_arrows(Stage3& s, const std::vector<Vec3>& places, const VectorField3& 
 
 auto fail(Stage3& s, MathError e) -> void { s.problem = s.problem ? s.problem : std::optional{e}; }
 
+auto settle(Stage3& s, const Result<void>& done) -> void {
+    std::ignore = done.transform_error([&s](MathError e) {
+        fail(s, e);
+        return e;
+    });
+}
+
 auto next_color(Stage3& s, const Look& look) -> Color {
     const Color out = look.color.value_or(plot::series_color(s.series));
     ++s.series;
@@ -361,12 +368,8 @@ auto Plot3::mesh(const Mesh& mesh, const Look& look) -> Plot3& {
 }
 
 auto Plot3::plane(Vec3 normal, double offset, const Box3& box, const Look& look) -> Plot3& {
-    const auto made = slice_mesh(PlaneSlice{normal, offset}, box, 2);
-    if (!made) {
-        fail(stage_, made.error());
-        return *this;
-    }
-    return mesh(*made, look);
+    settle(stage_, slice_mesh(PlaneSlice{normal, offset}, box, 2).transform([&](const Mesh& m) { mesh(m, look); }));
+    return *this;
 }
 
 auto Plot3::complex_surface(const plot::ComplexFunction& f, double re0, double re1, double im0, double im1,
@@ -410,28 +413,21 @@ auto Plot3::isosurface(const Volume& volume, std::span<const double> levels, con
         color = next_color(stage_, look);
     }
     name_layer(stage_, look, color);
-    for (const double level : levels) {
-        auto made = isosurface_mesh(volume, level);
-        if (!made) {
-            fail(stage_, made.error());
-            return *this;
-        }
-        if (!color && !look.color_by) {
-            made->face_values.assign(made->faces.size(), level);
-        }
-        add_mesh(stage_, *made, look, color, look.mesh.value_or(0));
-    }
+    settle(stage_, try_for_each(levels, [&](double level) {
+               return isosurface_mesh(volume, level).transform([&](Mesh made) {
+                   if (!color && !look.color_by) {
+                       made.face_values.assign(made.faces.size(), level);
+                   }
+                   add_mesh(stage_, made, look, color, look.mesh.value_or(0));
+               });
+           }));
     return *this;
 }
 
 auto Plot3::isosurface(const Scalar3& f, const Box3& box, double level, const Look& look, std::size_t cells) -> Plot3& {
     const std::size_t n = std::min(cells, kMaxVolumePoints) + 1;
-    const auto volume = sample_volume(f, box, n, n, n);
-    if (!volume) {
-        fail(stage_, volume.error());
-        return *this;
-    }
-    return isosurface(*volume, std::array{level}, look);
+    settle(stage_, sample_volume(f, box, n, n, n).transform([&](const Volume& v) { isosurface(v, std::array{level}, look); }));
+    return *this;
 }
 
 auto Plot3::region(const std::function<bool(Vec3)>& inside, const Box3& box, const Look& look, std::size_t cells)
@@ -445,23 +441,30 @@ auto Plot3::region(const std::function<bool(Vec3)>& inside, const Box3& box, con
     return *this;
 }
 
+namespace {
+
+auto valued_slice(const Scalar3& f, const Slice& slice, const Box3& box, std::size_t n) -> Result<Mesh> {
+    return slice_mesh(slice, box, n).transform([&](Mesh net) {
+        for (const Vec3& p : net.vertices) {
+            net.values.push_back(usable(p) ? f(p) : std::numeric_limits<double>::quiet_NaN());
+        }
+        return net;
+    });
+}
+
+}  // namespace
+
 auto Plot3::slice_density(const Scalar3& f, const Box3& box, const std::vector<Slice>& slices, const Look& look)
     -> Plot3& {
     if (!f || slices.empty()) {
         fail(stage_, MathError::domain_error);
         return *this;
     }
-    for (const Slice& slice : slices) {
-        auto net = slice_mesh(slice, box);
-        if (!net) {
-            fail(stage_, net.error());
-            return *this;
-        }
-        for (const Vec3& p : net->vertices) {
-            net->values.push_back(usable(p) ? f(p) : std::numeric_limits<double>::quiet_NaN());
-        }
-        add_mesh(stage_, *net, look, look.color, look.mesh.value_or(0));
-    }
+    settle(stage_, try_for_each(slices, [&](const Slice& slice) {
+               return valued_slice(f, slice, box, 40).transform([&](const Mesh& net) {
+                   add_mesh(stage_, net, look, look.color, look.mesh.value_or(0));
+               });
+           }));
     return *this;
 }
 
@@ -475,32 +478,25 @@ auto Plot3::slice_contour(const Scalar3& f, const Box3& box, const std::vector<S
         fail(stage_, *bad);
         return *this;
     }
-    std::vector<Mesh> nets;
+    const auto cut = try_transform(slices, [&](const Slice& slice) { return valued_slice(f, slice, box, 33); });
+    settle(stage_, cut.transform([](const auto&) {}));
+    const std::vector<Mesh> nets = cut.value_or(std::vector<Mesh>{});
+    if (nets.empty()) {
+        return *this;
+    }
     std::vector<double> values;
-    for (const Slice& slice : slices) {
-        auto net = slice_mesh(slice, box, 33);
-        if (!net) {
-            fail(stage_, net.error());
-            return *this;
-        }
-        for (const Vec3& p : net->vertices) {
-            net->values.push_back(usable(p) ? f(p) : std::numeric_limits<double>::quiet_NaN());
-        }
-        values.insert(values.end(), net->values.begin(), net->values.end());
-        nets.push_back(std::move(*net));
+    for (const Mesh& net : nets) {
+        values.insert(values.end(), net.values.begin(), net.values.end());
     }
     levels = levels_for(std::move(levels), values);
     if (levels.empty()) {  // one value everywhere
         return slice_density(f, box, slices, look);
     }
-    for (const Mesh& net : nets) {
-        const auto bands = level_bands(net, levels);
-        if (!bands) {
-            fail(stage_, bands.error());
-            return *this;
-        }
-        add_mesh(stage_, *bands, look, look.color, look.mesh.value_or(0));
-    }
+    settle(stage_, try_for_each(nets, [&](const Mesh& net) {
+               return level_bands(net, levels).transform([&](const Mesh& bands) {
+                   add_mesh(stage_, bands, look, look.color, look.mesh.value_or(0));
+               });
+           }));
     Strands lines{.lines = {}, .values = {}, .look = {.width = 0.8, .label = {}, .color_by = {}}, .color = kThin};
     for (const Mesh& net : nets) {
         for (const double level : levels) {
@@ -730,21 +726,14 @@ auto Plot3::slice_vectors(const VectorField3& f, const Box3& box, const std::vec
         return *this;
     }
     std::vector<Vec3> places;
-    for (const Slice& slice : slices) {
-        const auto net = slice_mesh(slice, box, n);
-        if (!net) {
-            fail(stage_, net.error());
-            return *this;
-        }
-        std::set<std::size_t> used;
-        for (const auto& face : net->faces) {
-            for (const std::size_t v : face) {
-                if (used.insert(v).second) {
-                    places.push_back(net->vertices.at(v));
-                }
-            }
-        }
-    }
+    settle(stage_, try_for_each(slices, [&](const Slice& slice) {
+               return slice_mesh(slice, box, n).transform([&](const Mesh& net) {
+                   const std::set<std::size_t> used{std::from_range, net.faces | std::views::join};
+                   for (const std::size_t v : used) {
+                       places.push_back(net.vertices.at(v));
+                   }
+               });
+           }));
     const auto steps = static_cast<double>(n - 1);
     add_arrows(stage_, places, f, (box.hi - box.lo) * (1.0 / steps), look);
     return *this;
@@ -1019,13 +1008,10 @@ auto Plot3::label(Vec3 at, std::string text) -> Plot3& {
 }
 
 auto Plot3::triangulated(const std::vector<Vec3>& points, const Look& look) -> Plot3& {
-    const auto made = triangulated_mesh(points);
-    if (!made) {
-        fail(stage_, made.error());
-        return *this;
-    }
-    name_layer(stage_, look, look.color);
-    add_mesh(stage_, *made, look, look.color, look.mesh.value_or(2));
+    settle(stage_, triangulated_mesh(points).transform([&](const Mesh& made) {
+               name_layer(stage_, look, look.color);
+               add_mesh(stage_, made, look, look.color, look.mesh.value_or(2));
+           }));
     return *this;
 }
 
@@ -1067,18 +1053,17 @@ auto Plot3::fitted(const std::vector<Vec3>& points, std::size_t degree, const Lo
         rows.push_back(basis(p.x, p.y));
         heights.push_back(p.z);
     }
-    const auto solved = RealMatrix::from_rows(rows).and_then(
-        [&](const RealMatrix& a) { return minimum_norm_least_squares(a, heights, 0.0); });
-    if (!solved) {
-        fail(stage_, solved.error());
-        return *this;
-    }
-    return surface(
-        [&](double x, double y) {
-            const std::vector<double> row = basis(x, y);
-            return std::inner_product(row.begin(), row.end(), solved->x.begin(), 0.0);
-        },
-        x0, x1, y0, y1, look, 25);
+    settle(stage_, RealMatrix::from_rows(rows)
+                       .and_then([&](const RealMatrix& a) { return minimum_norm_least_squares(a, heights, 0.0); })
+                       .transform([&, lx = x0, hx = x1, ly = y0, hy = y1](const auto& solved) {
+                           surface(
+                               [&](double x, double y) {
+                                   const std::vector<double> row = basis(x, y);
+                                   return std::inner_product(row.begin(), row.end(), solved.x.begin(), 0.0);
+                               },
+                               lx, hx, ly, hy, look, 25);
+                       }));
+    return *this;
 }
 
 }  // namespace nimblecas::space_plot
