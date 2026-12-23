@@ -50,6 +50,8 @@ auto values(TestContext& t) -> void {
     t.expect(near(infinite_product(of([](double n) { return 1 + 1 / (n * n); }), 1), std::sinh(pi) / pi), "sinh(pi)/pi");
     t.expect(near(infinite_product(of([](double n) { return 1 + std::pow(0.5, n); }), 0), 4.768462058062743, 1e-12), "a fast one: (-1; 1/2)");
     t.expect(near(infinite_product(of([](double n) { return (1 + 1 / n) * std::exp(-1 / n); }), 1), std::exp(-std::numbers::egamma)), "Euler's constant");
+    const double want = std::exp(std::numbers::egamma - 1.0);
+    t.expect(infinite_product(of([](double n) { return std::exp(1 / n) * (1 - 1 / n); }), 2).transform([&](const ProductValue& p) { return std::abs(p.value - want) <= p.error; }) == true, "an error that covers the rounding of the factors");
     t.expect(near(infinite_product(of([](double n) { return n - 5; }), 1), 0.0), "a factor 0");
     t.expect(infinite_product(of([](double n) { return 1 + 1 / n; }), 1).error_or(MathError::overflow) == MathError::not_converged &&
                  infinite_product(of([](double n) { return 1 / (n - 3); }), 1).error_or(MathError::overflow) == MathError::domain_error, "refused");
