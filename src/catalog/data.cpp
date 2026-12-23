@@ -5935,6 +5935,26 @@ second_moments	auto second_moments(std::span<const PlanePoint> polygon, const Pl
 PlaneBounds	struct PlaneBounds	
 plane_bounds	auto plane_bounds(std::span<const PlanePoint> points) -> Result<PlaneBounds>	The least rectangle with sides along the axes.
 smallest_circle	auto smallest_circle(std::span<const PlanePoint> points) -> Result<PlaneCircle>	The least circle; of radius 0 for one point.)text",
+R"text(polyhedra	docs/reference/polyhedra.md	Exact polyhedra: hulls, uniform solids, duals, volumes and moments.
+Polyhedron	struct Polyhedron	
+convex_polyhedron	auto convex_polyhedron(std::span<const SpacePoint> points) -> Result<Polyhedron>	The hull of 4 to 1000 points: only its corners, in the order given, and whole faces, also where more than three corners are on a plane. domain_error for points on a plane, overflow for too many.
+uniform_solid	auto uniform_solid(UniformSolid solid) -> Result<Polyhedron>	With the usual coordinates: all edges of a solid are equal, but not those of two solids.
+prism_over	auto prism_over(std::span<const PlanePoint> base, const RootSum& height) -> Result<Polyhedron>	Over a simple polygon in the plane z = 0. domain_error for another one, for the height 0 and for an apex in this plane.
+pyramid_over	auto pyramid_over(std::span<const PlanePoint> base, const SpacePoint& apex) -> Result<Polyhedron>	
+parallelepiped	auto parallelepiped(const SpacePoint& origin, const SpacePoint& u, const SpacePoint& v, const SpacePoint& w) -> Result<Polyhedron>	The corners origin + a u + b v + c w for a, b, c from 0 and 1; domain_error for vectors on a plane.
+dual_polyhedron	auto dual_polyhedron(const Polyhedron& p, const SpacePoint& centre) -> Result<Polyhedron>	Of a convex polyhedron with the centre inside, in the unit sphere round the centre: corner i is the pole of face i and face i belongs to corner i. domain_error for another one.
+truncated_polyhedron	auto truncated_polyhedron(const Polyhedron& p, const RootSum& t) -> Result<Polyhedron>	The hull of the points that divide each edge of a convex polyhedron in the ratio t to 1 - t from either end, 0 < t <= 1/2: its corners cut off, by one plane each where three edges meet. 1/2 leaves the middles of the edges.
+PolyhedronEdge	struct PolyhedronEdge	
+polyhedron_edges	auto polyhedron_edges(const Polyhedron& p) -> Result<std::vector<PolyhedronEdge>>	By their corners.
+is_convex_polyhedron	auto is_convex_polyhedron(const Polyhedron& p) -> Result<bool>	Whether it is the boundary of the hull of its corners, with whole faces.
+place_in_polyhedron	auto place_in_polyhedron(const Polyhedron& p, const SpacePoint& at) -> Result<Place>	inside where the surface goes round the point (in any sense), boundary on a face.
+edge_angle	auto edge_angle(const Polyhedron& p, std::size_t from, std::size_t to) -> Result<PlaneAngle>	The angle inside between the two faces of an edge between two corners, from 0 to a whole turn; domain_error if there is no such edge. For faces that turn the other way angles are those outside.
+corner_angle	auto corner_angle(const Polyhedron& p, std::size_t corner) -> Result<double>	The solid angle inside at a corner, from 0 to 4 pi: a double with an error of a few units in the last place for each face there. domain_error if the faces there do not make one ring.
+polyhedron_volume	auto polyhedron_volume(const Polyhedron& p) -> Result<RootSum>	Negative if the faces turn to the left as seen from inside.
+polyhedron_surface	auto polyhedron_surface(const Polyhedron& p) -> Result<RootSum>	The sum of the areas of the faces.
+polyhedron_centroid	auto polyhedron_centroid(const Polyhedron& p) -> Result<SpacePoint>	domain_error for the volume 0, here and below.
+polyhedron_moment	auto polyhedron_moment(const Polyhedron& p, std::size_t i, std::size_t j, std::size_t k) -> Result<RootSum>	The integral of x^i y^j z^k, with the sign of the volume turned to positive. overflow for a degree i + j + k above 12.
+polyhedron_inertia	auto polyhedron_inertia(const Polyhedron& p, const SpacePoint& about) -> Result<std::array<SpacePoint, 3>>	The tensor of inertia about a point for density 1: the integral of |r|^2 I - r r^T.)text",
 R"text(polynomial	docs/reference/polynomial.md	Dense univariate `int64` polynomials: ring ops, gcd, square-free factorization, SIMD batch eval.
 Polynomial	class Polynomial	
 Polynomial::constant	static auto constant(std::int64_t c) -> Polynomial	c (degree 0), or coeff * x^degree.
@@ -7521,6 +7541,44 @@ T	template <class T> class Tracked	An element that counts its moves and copies.
 T::value	auto value() const -> const T&	
 T	template <class T> struct Measured	
 measure	template <class T, class Sorter, class Less = std::ranges::less> auto measure(const std::vector<T>& values, Sorter sorter, Less less =	Runs sorter(elements, less) on a copy of the values and counts its work: measure(v, [](auto& r, auto less) { sorting::heap_sort(r, less); }).work.comparisons)text",
+R"text(space_geometry	docs/reference/space_geometry.md	Exact geometry of space: planes, lines, spheres, tetrahedra, angles.
+SpacePoint	struct SpacePoint	
+SpacePlane	struct SpacePlane	The points with normal . p + d = 0.
+SpaceLine	struct SpaceLine	The points origin + t direction.
+SpaceSphere	struct SpaceSphere	
+SpaceCircle	struct SpaceCircle	
+space_point	auto space_point(const BigRational& x, const BigRational& y, const BigRational& z) -> SpacePoint	
+space_dot	auto space_dot(const SpacePoint& u, const SpacePoint& v) -> RootSum	
+space_cross	auto space_cross(const SpacePoint& u, const SpacePoint& v) -> SpacePoint	
+space_point_between	auto space_point_between(const SpacePoint& p, const SpacePoint& q, const RootSum& t) -> SpacePoint	p + t (q - p)
+squared_space_distance	auto squared_space_distance(const SpacePoint& p, const SpacePoint& q) -> RootSum	
+six_volumes	auto six_volumes(const SpacePoint& a, const SpacePoint& b, const SpacePoint& c, const SpacePoint& d) -> RootSum	The determinant of b - a, c - a and d - a: 6 times the volume of the tetrahedron, above 0 if a, b, c turn to the left as seen from d.
+side_of_sphere	auto side_of_sphere(const SpacePoint& a, const SpacePoint& b, const SpacePoint& c, const SpacePoint& d, const SpacePoint& e) -> Result<int>	1 if e is inside of the sphere through a, b, c and d, -1 outside, 0 on it. domain_error for four points on a plane.
+on_one_space_line	auto on_one_space_line(std::span<const SpacePoint> points) -> bool	
+on_one_plane	auto on_one_plane(std::span<const SpacePoint> points) -> bool	
+plane_through	auto plane_through(const SpacePoint& a, const SpacePoint& b, const SpacePoint& c) -> Result<SpacePlane>	domain_error for points on a line. d is on the side 1 if six_volumes(a, b, c, d) > 0.
+plane_across	auto plane_across(const SpacePoint& normal, const SpacePoint& p) -> Result<SpacePlane>	The plane through p at right angles to a vector; domain_error for the vector 0.
+space_line_through	auto space_line_through(const SpacePoint& p, const SpacePoint& q) -> Result<SpaceLine>	domain_error for equal points.
+side_of_plane	auto side_of_plane(const SpacePlane& e, const SpacePoint& p) -> Result<int>	The sign of normal . p + d.
+foot_on_plane	auto foot_on_plane(const SpacePlane& e, const SpacePoint& p) -> Result<SpacePoint>	
+mirror_in_plane	auto mirror_in_plane(const SpacePlane& e, const SpacePoint& p) -> Result<SpacePoint>	
+foot_on_space_line	auto foot_on_space_line(const SpaceLine& l, const SpacePoint& p) -> Result<SpacePoint>	
+plane_meets_plane	auto plane_meets_plane(const SpacePlane& e, const SpacePlane& f) -> Result<std::optional<SpaceLine>>	Nothing for parallel planes; domain_error if they are the same.
+line_meets_plane	auto line_meets_plane(const SpaceLine& l, const SpacePlane& e) -> Result<std::optional<SpacePoint>>	Nothing for a line beside the plane; domain_error for a line in it.
+space_line_meets_line	auto space_line_meets_line(const SpaceLine& l, const SpaceLine& m) -> Result<std::optional<SpacePoint>>	Nothing for parallel and for skew lines; domain_error if they are the same.
+nearest_points_of_lines	auto nearest_points_of_lines(const SpaceLine& l, const SpaceLine& m) -> Result<std::array<SpacePoint, 2>>	The points of l and of m that are nearest to each other. For parallel lines the first is the origin of l, one of many.
+cosine_between	auto cosine_between(const SpacePoint& u, const SpacePoint& v) -> Result<RootSum>	domain_error for the vector 0.
+dihedral_cosine	auto dihedral_cosine(const SpacePoint& a, const SpacePoint& b, const SpacePoint& c, const SpacePoint& d) -> Result<RootSum>	Of the angle at the edge ab between the half planes to c and to d; domain_error if c or d is on the line ab, or a is b.
+solid_angle_at	auto solid_angle_at(const SpacePoint& o, const SpacePoint& a, const SpacePoint& b, const SpacePoint& c) -> Result<double>	The part of the unit sphere round o, from 0 to 2 pi, that the triangle abc covers: a double with an error of a few units in the last place. domain_error if o, a, b, c are on a plane; overflow for lengths whose product is beyond the range of double.
+sphere_through	auto sphere_through(const SpacePoint& a, const SpacePoint& b, const SpacePoint& c, const SpacePoint& d) -> Result<SpaceSphere>	domain_error for points on a plane.
+line_meets_sphere	auto line_meets_sphere(const SpaceLine& l, const SpaceSphere& s) -> Result<std::vector<SpacePoint>>	None, one or two points, in the direction of the line.
+plane_meets_sphere	auto plane_meets_sphere(const SpacePlane& e, const SpaceSphere& s) -> Result<std::optional<SpaceCircle>>	Nothing if they have no common point; radius 0 if they touch.
+sphere_meets_sphere	auto sphere_meets_sphere(const SpaceSphere& s, const SpaceSphere& t) -> Result<std::optional<SpaceCircle>>	The same; domain_error for equal spheres.
+polar_plane	auto polar_plane(const SpaceSphere& s, const SpacePoint& p) -> Result<SpacePlane>	The plane of the points of contact of the tangents from p, or the tangent plane if p is on the sphere. domain_error for the centre and for the radius 0.
+TetrahedronMeasures	struct TetrahedronMeasures	
+tetrahedron_measures	auto tetrahedron_measures(const SpaceTetrahedron& t) -> Result<TetrahedronMeasures>	
+tetrahedron_insphere	auto tetrahedron_insphere(const SpaceTetrahedron& t) -> Result<SpaceSphere>	
+squared_volume_from_edges	auto squared_volume_from_edges(const std::array<RootSum, 6>& squares) -> RootSum	The square of the volume from the squares of the edges ab, ac, ad, bc, bd, cd (Cayley and Menger). Without a tetrahedron with these edges the value can have any sign.)text",
 R"text(sparse_solvers	docs/reference/sparse_solvers.md	Sparse linear systems of discretized differential equations: direct factorization, preconditioned Krylov methods, multigrid.
 MatrixEntry	struct MatrixEntry	
 assemble_rows	auto assemble_rows(std::size_t rows, std::size_t columns, std::span<const MatrixEntry> entries) -> Result<SparseRows>	Entries at the same place are added.

@@ -378,6 +378,8 @@ Additional linear algebra, numerics & simulation:
 | `nimblecas.plane_geometry` | [plane_geometry.md](reference/plane_geometry.md) | Exact points, lines, segments, circles and angles with coordinates in Q and roots. |
 | `nimblecas.triangle_geometry` | [triangle_geometry.md](reference/triangle_geometry.md) | Exact triangles: from sides and angles, measures, 17 centres, circles, barycentric coordinates, conjugates. |
 | `nimblecas.polygon_geometry` | [polygon_geometry.md](reference/polygon_geometry.md) | Exact areas, moments, winding numbers and enclosing circles of polygons. |
+| `nimblecas.space_geometry` | [space_geometry.md](reference/space_geometry.md) | Exact geometry of space: planes, lines, spheres, tetrahedra, angles. |
+| `nimblecas.polyhedra` | [polyhedra.md](reference/polyhedra.md) | Exact polyhedra: hulls, uniform solids, duals, volumes and moments. |
 | `nimblecas.combinatorial_classes` | [combinatorial_classes.md](reference/combinatorial_classes.md) | How many objects of each size there are, from the way they are built. |
 | `nimblecas.sequence_alignment` | [sequence_alignment.md](reference/sequence_alignment.md) | Alignments with scores: global, local, affine gaps, several sequences. |
 | `nimblecas.association_rules` | [association_rules.md](reference/association_rules.md) | Frequent, closed and maximal item sets, and rules with confidence and lift. |
