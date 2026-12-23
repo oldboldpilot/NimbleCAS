@@ -70,6 +70,7 @@ auto exchangers(TestContext& t) -> void {
     near(t, exchanger_effectiveness(cross_max_mixed, std::numbers::ln2, 0.5).value(), 2 * (1 - std::exp(-0.25)), 1e-15, "max mixed");
     near(t, exchanger_effectiveness(cross_min_mixed, 2 * std::numbers::ln2, 0.5).value(), 1 - std::exp(-1), 1e-15, "min mixed");
     near(t, log_mean_correction(counter_flow, 2, 0.4).value(), 1, 1e-13, "no correction");
+    near(t, log_mean_correction(counter_flow, 3, 0.999999999031).value(), 1, 1e-13, "no correction near equal rates");
     const auto r = rate_exchanger(counter_flow, 100, {100, 90}, {100, 10}).value();
     t.expect(std::abs(r.heat - 4000) < 1e-9 && std::abs(r.hot_outlet - 50) < 1e-11 && std::abs(r.cold_outlet - 50) < 1e-11, "equal rates");
     t.expect(exchanger_ntu(parallel_flow, 0.6, 1) == std::unexpected(MathError::domain_error) && !rate_exchanger(counter_flow, 1, {1, 0}, {1, 10}), "not possible");

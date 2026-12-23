@@ -236,7 +236,7 @@ auto log_mean_correction(ExchangerKind kind, double ntu, double ratio, int shell
     return exchanger_effectiveness(kind, ntu, ratio, shells).and_then([&](double e) {
         // The NTU of a counter flow exchanger: log((1 - ratio e) / (1 - e)) / (1 - ratio).
         const double gap = 1 - ratio;
-        const double ideal = gap < 1e-9 ? e / (1 - e) : std::log1p(gap * e / (1 - e)) / gap;
+        const double ideal = gap == 0 ? e / (1 - e) : std::log1p(gap * e / (1 - e)) / gap;
         return checked(e < 1, ideal / ntu);
     });
 }

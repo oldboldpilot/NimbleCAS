@@ -57,8 +57,7 @@ struct PhysicalUnit {
 // is not 0 is positive. For 1 to 100 variables.
 [[nodiscard]] auto dimensionless_groups(std::span<const UnitPowers> variables) -> Result<std::vector<std::vector<BigInt>>>;
 // For 1 to 100 variables, the exponents a with the dimension of the target = that of the product of the v_i^a_i. domain_error when
-// no exponents do that, and
-// undefined_value when they are not unique.
+// no exponents do that, and undefined_value when they are not unique.
 [[nodiscard]] auto product_formula(const UnitPowers& target, std::span<const UnitPowers> variables) -> Result<std::vector<BigRational>>;
 
 }  // namespace nimblecas
