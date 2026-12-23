@@ -225,9 +225,9 @@ auto log_mean_difference(double d1, double d2) -> Result<double> {
     if (!positive({d1, d2})) {
         return domain();
     }
+    // The difference of the logarithms would cancel for near values.
     const double x = (d1 - d2) / d2;
-    // x / log(1 + x) = 1 + x/2 - x^2/12 + .. for small x.
-    return checked(true, std::abs(x) < 1e-5 ? d2 * (1 + x / 2 - x * x / 12) : (d1 - d2) / (std::log(d1) - std::log(d2)));
+    return checked(true, x == 0 ? d1 : (d1 - d2) / (std::abs(x) < 0.5 ? std::log1p(x) : std::log(d1) - std::log(d2)));
 }
 auto log_mean_correction(ExchangerKind kind, double ntu, double ratio, int shells) -> Result<double> {
     if (!(ntu > 0)) {
@@ -236,7 +236,7 @@ auto log_mean_correction(ExchangerKind kind, double ntu, double ratio, int shell
     return exchanger_effectiveness(kind, ntu, ratio, shells).and_then([&](double e) {
         // The NTU of a counter flow exchanger: log((1 - ratio e) / (1 - e)) / (1 - ratio).
         const double gap = 1 - ratio;
-        const double ideal = gap < 1e-9 ? e / (1 - e) : std::log1p(gap * e / (1 - e)) / gap;
+        const double ideal = gap == 0 ? e / (1 - e) : std::log1p(gap * e / (1 - e)) / gap;
         return checked(e < 1, ideal / ntu);
     });
 }

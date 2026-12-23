@@ -3760,6 +3760,19 @@ target_link_libraries(sequence_alignment_tests
 add_test(NAME sequence_alignment_tests COMMAND sequence_alignment_tests)
 nimblecas_add_fuzz(sequence_alignment)
 
+# ---- nimblecas.combinatorial_classes : numbers of objects of each size, from how they are built ----
+add_library(nimblecas_combinatorial_classes ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_combinatorial_classes PUBLIC
+  FILE_SET CXX_MODULES FILES src/combinatorial_classes/combinatorial_classes.cppm)
+target_sources(nimblecas_combinatorial_classes PRIVATE src/combinatorial_classes/combinatorial_classes.cpp)
+target_link_libraries(nimblecas_combinatorial_classes
+  PUBLIC nimblecas_bigint nimblecas_core std_module)
+add_executable(combinatorial_classes_tests tests/combinatorial_classes_tests.cpp)
+target_link_libraries(combinatorial_classes_tests
+  PRIVATE nimblecas_combinatorial_classes nimblecas_bigint nimblecas_core nimblecas_testing std_module)
+add_test(NAME combinatorial_classes_tests COMMAND combinatorial_classes_tests)
+nimblecas_add_fuzz(combinatorial_classes nimblecas_bigint)
+
 # ---- nimblecas.matrix_functions : exp(tA) and f(A), exact over Q and numeric over C (BL-035a) ----
 add_library(nimblecas_matrix_functions ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_matrix_functions PUBLIC
@@ -4265,6 +4278,18 @@ add_executable(heat_radiation_tests tests/heat_radiation_tests.cpp)
 target_link_libraries(heat_radiation_tests PRIVATE nimblecas_heat_radiation nimblecas_testing nimblecas_core std_module)
 add_test(NAME heat_radiation_tests COMMAND heat_radiation_tests)
 nimblecas_add_fuzz(heat_radiation)
+
+# ---- nimblecas.physical_units : units and dimensional analysis (BL-025c) ----
+add_library(nimblecas_physical_units ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_physical_units PUBLIC
+  FILE_SET CXX_MODULES FILES src/physical_units/physical_units.cppm)
+target_sources(nimblecas_physical_units PRIVATE src/physical_units/physical_units.cpp)
+target_link_libraries(nimblecas_physical_units PUBLIC nimblecas_core nimblecas_symbolic nimblecas_ratpoly nimblecas_bigint nimblecas_bigrational std_module
+  PRIVATE nimblecas_simplify nimblecas_pde_analysis)
+add_executable(physical_units_tests tests/physical_units_tests.cpp)
+target_link_libraries(physical_units_tests PRIVATE nimblecas_physical_units nimblecas_reader nimblecas_testing nimblecas_symbolic nimblecas_ratpoly nimblecas_bigint nimblecas_bigrational nimblecas_core std_module)
+add_test(NAME physical_units_tests COMMAND physical_units_tests)
+nimblecas_add_fuzz(physical_units nimblecas_fuzz_exact nimblecas_symbolic nimblecas_ratpoly nimblecas_bigint nimblecas_bigrational)
 
 # ---- nimblecas.statistical_mechanics : ensembles, quantum gases, spin models ----
 add_library(nimblecas_statistical_mechanics ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -4790,6 +4815,16 @@ nimblecas_add_fuzz(numeigen nimblecas_ratpoly)
 nimblecas_add_fuzz(krylov nimblecas_matrix nimblecas_ratpoly nimblecas_fuzz_exact)
 nimblecas_add_fuzz(cheigen nimblecas_cmatrix nimblecas_complex nimblecas_ratpoly)
 nimblecas_add_fuzz(matstruct nimblecas_matrix nimblecas_ratpoly nimblecas_fuzz_exact)
+nimblecas_add_fuzz(finance nimblecas_bigdecimal nimblecas_bigrational nimblecas_bigint)
+nimblecas_add_fuzz(portfolio nimblecas_analytics)
+nimblecas_add_fuzz(bondstrat)
+nimblecas_add_fuzz(mmstrat)
+nimblecas_add_fuzz(futures)
+nimblecas_add_fuzz(fxstrat nimblecas_pricing)
+nimblecas_add_fuzz(optstrat nimblecas_pricing)
+nimblecas_add_fuzz(svgplot)
+nimblecas_add_fuzz(pricing nimblecas_svgplot)
+nimblecas_add_fuzz(marketdata)
 nimblecas_add_fuzz(lp nimblecas_fuzz_exact nimblecas_bigrational nimblecas_bigratpoly)
 nimblecas_add_fuzz(memo_dist nimblecas_taskdag nimblecas_parallel)
 nimblecas_add_fuzz(vectorcalc nimblecas_fuzz_exact nimblecas_symbolic nimblecas_bigrational)

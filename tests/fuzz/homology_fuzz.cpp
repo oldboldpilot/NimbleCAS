@@ -543,12 +543,16 @@ auto wedged(const Masks& first, const Masks& second) -> fuzz::Verdict {
         return "refused";
     }
     for (const std::uint32_t p : {0U, 2U}) {
+        const auto of_a = betti(chains(a), p);
+        const auto of_b = betti(chains(b), p);
+        const auto of_w = betti(chains(*w), p);
+        const auto of_u = betti(chains(*u), p);
         for (int d = 0; d <= 3; ++d) {
-            const std::size_t sum = at(reduced_betti(a, p), d) + at(reduced_betti(b, p), d);
-            if (at(reduced_betti(*w, p), d) != sum) {
+            const std::size_t sum = at(of_a, d) + at(of_b, d);
+            if (at(of_w, d) != sum - (d == 0 ? 1 : 0)) {  // one component fewer
                 return "wedge";
             }
-            if (at(betti(chains(*u), p), d) != at(betti(chains(a), p), d) + at(betti(chains(b), p), d)) {
+            if (at(of_u, d) != sum) {
                 return "disjoint union";
             }
         }

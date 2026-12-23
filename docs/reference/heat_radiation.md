@@ -55,18 +55,19 @@ Errors are returned as a `MathError` in a `Result`.
 ## Example
 
 The tests use the helper `near`, defined in the anonymous namespace of `tests/heat_radiation_tests.cpp`. `near` checks
-that the relative error of `got` against `want` is within `relative`. The lines below are copied from the tests:
+that the relative error of `got` against `want` is within `relative`. The lines below are copied from the
+`exchange` test:
 
 ```cpp
-auto near(TestContext& t, double got, double want, double relative, std::string_view what) -> void {
-    t.expect(std::abs(got - want) <= relative * std::abs(want), std::format("{}: {}, not {}", what, got, want));
-}
 const RadiatingSurface hot{.area = 2, .emissivity = 0.8, .temperature = 1000};
 const RadiatingSurface cold{.area = 2, .emissivity = 0.5, .temperature = 500};
 const double net = 53159.76017985402;  // sigma (1000^4 - 500^4)
 // Parallel plates: 1 / (1 / e1 + 1 / e2 - 1) = 4 / 9.
 near(t, two_surface_exchange(hot, cold, 1).value(), 2 * net * 4 / 9, 1e-14, "plates");
 ```
+
+The check passes when the heat from the hot plate to the cold one is 2 * net * 4 / 9 W, the value for parallel
+plates, to a relative error of 1e-14.
 
 ## Verification
 

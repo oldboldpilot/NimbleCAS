@@ -49,7 +49,8 @@ struct EdgeColouring {
 // overflow if (D + 2) * vertices is above 2^24.
 [[nodiscard]] auto edge_colouring(const Graph& g) -> Result<EdgeColouring>;
 // The same, and then a search for D colours if that is not settled. is_optimal is false if the steps, one for
-// each colour that is tried, were used up, or above 1000 edges. overflow also above 2^32 steps.
+// each colour that is tried, were used up. Above 1000 edges no search is made, and is_optimal is the one edge_colouring
+// gives. Graph::make refuses more than 2^20 edges (not_implemented). overflow also above 2^32 steps.
 [[nodiscard]] auto fewest_edge_colours(const Graph& g, std::uint64_t steps = 100000) -> Result<EdgeColouring>;
 
 }  // namespace nimblecas::graph_realization

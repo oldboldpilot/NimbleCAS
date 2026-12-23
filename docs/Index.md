@@ -252,6 +252,7 @@ Reasoning & algorithmics (search / logic / constraints on the `parallel` runtime
 | `nimblecas.heat_conduction` | [heat_conduction.md](reference/heat_conduction.md) | Heat conduction in solids: resistances, sources, fins, transients. |
 | `nimblecas.heat_convection` | [heat_convection.md](reference/heat_convection.md) | Nusselt correlations with their ranges, tube friction, heat exchangers. |
 | `nimblecas.heat_radiation` | [heat_radiation.md](reference/heat_radiation.md) | Blackbodies, view factors, exchange between diffuse gray surfaces. |
+| `nimblecas.physical_units` | [physical_units.md](reference/physical_units.md) | Exact conversion of units, dimensions of expressions, the theorem of Buckingham. |
 | `nimblecas.homology` | [homology.md](reference/homology.md) | Exact Smith normal form; chain, simplicial and cubical complexes; homology and cohomology over Z, Q and Z/p; cup product. |
 | `nimblecas.persistence` | [persistence.md](reference/persistence.md) | Filtrations, persistent homology and barcodes, diagram distances, discrete Morse theory, simplicial maps and degrees. |
 | `nimblecas.knots` | [knots.md](reference/knots.md) | Planar diagrams and braids; Jones, Alexander and HOMFLY-PT polynomials, signature, Seifert matrix, knot group. |
@@ -348,6 +349,7 @@ Additional linear algebra, numerics & simulation:
 | `nimblecas.extremal_combinatorics` | [extremal_combinatorics.md](reference/extremal_combinatorics.md) | Extremal combinatorics: Turan and Ramsey numbers, Kruskal-Katona, sunflowers. |
 | `nimblecas.graph_realization` | [graph_realization.md](reference/graph_realization.md) | Graphs with given degrees, codes of labelled trees, edge colouring. |
 | `nimblecas.computational_geometry` | [computational_geometry.md](reference/computational_geometry.md) | Plane geometry with integer points: hulls, closest pairs, triangulations, Voronoi diagrams. |
+| `nimblecas.combinatorial_classes` | [combinatorial_classes.md](reference/combinatorial_classes.md) | How many objects of each size there are, from the way they are built. |
 | `nimblecas.sequence_alignment` | [sequence_alignment.md](reference/sequence_alignment.md) | Alignments with scores: global, local, affine gaps, several sequences. |
 | `nimblecas.cryptographic_protocols` | [cryptographic_protocols.md](reference/cryptographic_protocols.md) | Key exchange, commitments, proofs of knowledge, shared secrets. |
 | `nimblecas.permutation_group` | [permutation_group.md](reference/permutation_group.md) | Permutation groups: Schreier-Sims, order and membership, classes, Sylow subgroups, series, character tables, cycle index and Polya counting. |

@@ -13,7 +13,7 @@ Knuth's books see [taocp-coverage.md](taocp-coverage.md).
 | :--- | :--- | :--- |
 | **1 Foundations** | | |
 | Propositional logic | `sat`: `cdcl`, `dpll`; `boolean_functions`: `algebraic_normal_form`, `prime_implicants` | |
-| Logic programs | `logic`: `solve`, `consult`, `sld_search` | |
+| Logic programs | `logic`: `solve`, `consult` | |
 | Relations | `graph_algorithms`: `transitive_closure`, `transitive_reduction` | |
 | **2 Counting** | | |
 | Permutations, combinations, partitions, compositions | `combinatorial_generation`: `permutations_of`, `combinations_of`, `partitions`, `compositions`, `set_partitions`; `bigcombinatorics`: `binomial`, `multinomial`, `partition_count` | |
@@ -55,7 +55,7 @@ Knuth's books see [taocp-coverage.md](taocp-coverage.md).
 | **14 Coding theory** | | |
 | Compression | `classic_algorithms`: `huffman_code`; `string_search`: `burrows_wheeler` | |
 | Error-correcting codes | `coding_theory`: `LinearCode`, `BchCode`, `SyndromeDecoder`, `ConvolutionalCode`, `hamming_bound` | |
-| **15 Cryptography** | `numbertheory`: `rsa_generate`, `random_prime`; `algebraic_geometry`: `FiniteEllipticCurve`; `integers`: `discrete_log`; `cryptographic_protocols`: `shared_key`, `share_secret`, `commit`, `prove_knowledge` | Ciphers and hash functions for real use are not the task of this library |
+| **15 Cryptography** | `numbertheory`: `rsa_generate`; `algebraic_geometry`: `FiniteEllipticCurve`; `integers`: `discrete_log`; `cryptographic_protocols`: `shared_key`, `share_secret`, `commit`, `prove_knowledge` | Ciphers and hash functions for real use are not the task of this library |
 | **16 Discrete optimization** | | |
 | Linear programs | `lp`: `maximize`; `ipm` | |
 | Integer programs | `search`: `knapsack_01`; `backtracking`: `branch_and_bound_best_first`, `minimum_set_cover`; `integer_programming`: `maximize_integer`, `pack_bins` | |

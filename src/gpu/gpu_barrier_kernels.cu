@@ -15,7 +15,7 @@ struct BarrierPath {
         -> double {
         const bool below_spot = barrier < o.spot;
         double s = o.spot;
-        bool hit = false;
+        bool hit = barrier == o.spot;  // touched before the first step
         const std::uint64_t first = p * static_cast<std::uint64_t>(steps);
         for (int t = 0; t < steps; ++t) {
             const double z = normal_draw(key, first + static_cast<std::uint64_t>(t));

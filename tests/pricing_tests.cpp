@@ -233,5 +233,40 @@ auto main() -> int {
                   const auto curve = price_vs_spot_svg(atm(), 50.0, 150.0, 64, opt);
                   t.expect(curve.has_value(), "price-vs-spot curve renders");
               })
+        .test("sensitivities_of_a_certain_payoff",
+              [](TestContext& t) {
+                  // No volatility left and in the money: S e^{-qT} - K e^{-rT}, differentiated.
+                  const auto spec = nimblecas::pricing::OptionSpec{}
+                                        .with_spot(120.0)
+                                        .with_strike(100.0)
+                                        .with_rate(0.05)
+                                        .with_volatility(0.0)
+                                        .with_expiry(2.0);
+                  const auto g = nimblecas::pricing::black_scholes_greeks(spec);
+                  const double cash = 100.0 * std::exp(-0.1);
+                  t.expect(g && std::abs(g->rho - 2.0 * cash) < 1e-12 &&
+                               std::abs(g->theta + 0.05 * cash) < 1e-12,
+                           "rho and theta are not zero");
+                  const auto kink =
+                      nimblecas::pricing::black_scholes_greeks(spec.with_rate(0.0).with_spot(100.0));
+                  t.expect(kink == std::unexpected(nimblecas::MathError::domain_error),
+                           "no derivative at the kink");
+                  const auto nothing = nimblecas::pricing::black_scholes_price(
+                      spec.with_rate(0.0).with_spot(100.0));
+                  t.expect(nothing && *nothing == 0.0, "but a price");
+              })
+        .test("a_price_that_names_no_volatility",
+              [](TestContext& t) {
+                  const auto deep = nimblecas::pricing::OptionSpec{}.with_strike(1.0);
+                  const auto v = nimblecas::pricing::implied_volatility(deep, 99.0);
+                  t.expect(v == std::unexpected(nimblecas::MathError::not_converged),
+                           "every small volatility gives 99");
+              })
+        .test("a_barrier_at_the_spot_is_already_touched",
+              [](TestContext& t) {
+                  const auto r = nimblecas::pricing::barrier_option_mc(
+                      nimblecas::pricing::OptionSpec{}, 100.0, false, 100, 4, 1);
+                  t.expect(r && r->price == 0.0, "knocked out at once");
+              })
         .run();
 }

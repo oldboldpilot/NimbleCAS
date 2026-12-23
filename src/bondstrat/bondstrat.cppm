@@ -70,6 +70,20 @@ export namespace nimblecas::bondstrat {
 // ===========================================================================
 namespace nimblecas::bondstrat {
 
+namespace {
+// A value that is not a number comes from inputs outside the formula; an infinite one from a
+// result too large for a double.
+[[nodiscard]] auto finite_result(double value) -> Result<double> {
+    if (std::isnan(value)) { return make_error<double>(MathError::domain_error); }
+    if (std::isinf(value)) { return make_error<double>(MathError::overflow); }
+    return value;
+}
+
+[[nodiscard]] auto all_finite(std::initializer_list<double> values) -> bool {
+    return std::ranges::all_of(values, [](double v) { return std::isfinite(v); });
+}
+}  // namespace
+
 auto weighted_average(std::span<const double> weights, std::span<const double> values)
     -> Result<double> {
     if (weights.empty() || weights.size() != values.size()) {
@@ -77,7 +91,7 @@ auto weighted_average(std::span<const double> weights, std::span<const double> v
     }
     double acc = 0.0;
     for (std::size_t i = 0; i < weights.size(); ++i) { acc += weights[i] * values[i]; }
-    return acc;
+    return finite_result(acc);
 }
 
 auto barbell_weights(double target_duration, double dur_short, double dur_long)
@@ -85,6 +99,9 @@ auto barbell_weights(double target_duration, double dur_short, double dur_long)
     const double denom = dur_long - dur_short;
     if (denom == 0.0) { return make_error<std::array<double, 2>>(MathError::division_by_zero); }
     const double w_long = (target_duration - dur_short) / denom;
+    if (!all_finite({w_long, 1.0 - w_long, denom})) {
+        return make_error<std::array<double, 2>>(MathError::domain_error);
+    }
     return std::array<double, 2>{1.0 - w_long, w_long};
 }
 
@@ -92,7 +109,8 @@ auto duration_hedge_ratio(double dur_a, double price_a, double dur_b, double pri
     -> Result<double> {
     const double denom = dur_b * price_b;
     if (denom == 0.0) { return make_error<double>(MathError::division_by_zero); }
-    return (dur_a * price_a) / denom;
+    if (!all_finite({dur_a, price_a, denom})) { return make_error<double>(MathError::domain_error); }
+    return finite_result((dur_a * price_a) / denom);
 }
 
 auto butterfly_weights(double dur_lo, double dur_body, double dur_hi)
@@ -102,13 +120,18 @@ auto butterfly_weights(double dur_lo, double dur_body, double dur_hi)
     const double denom = dur_hi - dur_lo;
     if (denom == 0.0) { return make_error<std::array<double, 2>>(MathError::division_by_zero); }
     const double w_hi = (dur_body - dur_lo) / denom;
+    if (!all_finite({w_hi, 1.0 - w_hi, denom})) {
+        return make_error<std::array<double, 2>>(MathError::domain_error);
+    }
     return std::array<double, 2>{1.0 - w_hi, w_hi};
 }
 
 auto carry_roll_return(double price_now, double price_rolled, double coupon_income)
     -> Result<double> {
-    if (price_now <= 0.0) { return make_error<double>(MathError::domain_error); }
-    return (price_rolled - price_now + coupon_income) / price_now;
+    if (!(price_now > 0.0) || !all_finite({price_now, price_rolled, coupon_income})) {
+        return make_error<double>(MathError::domain_error);
+    }
+    return finite_result((price_rolled - price_now + coupon_income) / price_now);
 }
 
 auto duration_convexity_pnl(double modified_duration, double convexity, double dy) noexcept

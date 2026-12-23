@@ -31,9 +31,15 @@ __device__ auto bs_greeks(double S, double K, double r, double q, double v, doub
 
     if (T == 0.0 || v == 0.0) {
         const double fwd = S * exp((r - q) * T);
-        const double intrinsic = call ? fmax(fwd - K, 0.0) : fmax(K - fwd, 0.0);
-        g.price = exp(-r * T) * intrinsic;
-        g.delta = call ? (fwd > K ? exp(-q * T) : 0.0) : (fwd < K ? -exp(-q * T) : 0.0);
+        if (call ? fwd > K : fwd < K) {
+            const double asset = S * exp(-q * T);
+            const double cash = K * exp(-r * T);
+            const double sign = call ? 1.0 : -1.0;
+            g.price = sign * (asset - cash);
+            g.delta = sign * exp(-q * T);
+            g.rho = sign * T * cash;
+            g.theta = sign * (q * asset - r * cash);
+        }
         return;
     }
 
