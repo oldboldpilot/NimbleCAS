@@ -63,22 +63,22 @@ Errors are returned as a `MathError` in a `Result`.
 
 | Error | Where it is returned |
 |---|---|
-| `domain_error` | An argument outside the range that is stated, or a formula used where it is not valid. Examples: `lumped_response` with a Biot number above 0.1; `heisler_response` with a Fourier number below 0.2; `shape_factor` for `buried_cylinder` with c below 10 a |
+| `domain_error` | An argument outside the range that is stated, or a formula used where it is not valid. Examples: `lumped_response` with a Biot number above 0.1; `fin_performance` with a Biot number above 0.1; `heisler_response` with a Fourier number below 0.2; `shape_factor` for `buried_cylinder` with c below 10 a |
 | `not_implemented` | `transient_response` for a Fourier number below 1e-4, where the half space is the better model. `fin_performance` for a ring where sqrt(2 h / (k t)) r is above 600 at the rim and not at the base |
 
 ## Example
 
 The tests use the helper `near`, defined at the top of the anonymous namespace in `tests/heat_conduction_tests.cpp`.
 `near` checks that the relative error of `got` against `want` is within `relative`. The lines below are copied from
-the tests:
+the `steady` test:
 
 ```cpp
-auto near(TestContext& t, double got, double want, double relative, std::string_view what) -> void {
-    t.expect(std::abs(got - want) <= relative * std::abs(want), std::format("{}: {}, not {}", what, got, want));
-}
 // Example 3.5: k = 0.055, h = 5 give 11 mm.
 near(t, critical_insulation_radius(BodyShape::cylinder, 0.055, 5).value(), 0.011, 1e-14, "insulation");
 ```
+
+The check passes when the critical radius of insulation of a cylinder, for k = 0.055 and h = 5, is 0.011 m, to a
+relative error of 1e-14.
 
 ## Verification
 
