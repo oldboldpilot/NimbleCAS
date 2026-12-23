@@ -7,12 +7,10 @@ control
 dae
 exotics
 filter
-hmm
 hyptest
 inteq
 jit
 mechanics
-modgcd_dist
 montecarlo
 optimize
 parallel
