@@ -670,9 +670,9 @@ namespace {
     if (mesh.size() < 2) {
         return make_error<std::size_t>(MathError::domain_error);
     }
-    return try_for_each(mesh | std::views::adjacent<2>, [](const auto& pair) {
-        const auto& [lo, hi] = pair;
-        return hi.subtract(lo).and_then([](const Rational& h) {
+    // Not views::adjacent: clang 23 crashes on Windows when it compiles an importer of this interface.
+    return try_for_each(std::views::iota(1UZ, mesh.size()), [&](std::size_t e) {
+        return mesh[e].subtract(mesh.first(e).back()).and_then([](const Rational& h) {
             // The denominator is always positive in canonical form; not strictly increasing is an error.
             return h.numerator() > 0 ? Result<void>{} : make_error<void>(MathError::domain_error);
         });
