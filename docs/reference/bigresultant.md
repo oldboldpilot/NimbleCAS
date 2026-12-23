@@ -37,6 +37,9 @@ import nimblecas.bigresultant;
 Depends on [`core`](core.md), `bigint`, `bigrational`, and
 [`bigratpoly`](bigratpoly.md).
 
+The versions with results in 64 bits are in [`resultant`](resultant.md), with the suffix `_int64`. They had the same names
+as the functions here until 2026-12-23.
+
 ## The honesty boundary
 
 - **Exact over an unbounded rational tier — `MathError::overflow` can never

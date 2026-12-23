@@ -45,6 +45,15 @@ auto sines(std::int64_t p, std::int64_t q, bool plus) -> Verdict {
     const double want = plus ? std::sinh(x) / x : std::sin(x) / x;
     return v && std::abs(*v - want) <= 1e-9 * (1 + std::abs(want)) ? fuzz::pass() : Verdict{r ? r->to_string() : std::string{"refused"}};
 }
+// The product of (1 + a/n) exp(-a/n) is exp(-gamma a)/gamma(1 + a), up to a few times the estimated error.
+auto error_holds(double a) -> bool {
+    const double want = std::exp(-std::numbers::egamma * a) / std::tgamma(1.0 + a);
+    const auto p = infinite_product([&](std::int64_t n) { const double x = a / static_cast<double>(n); return C{(1.0 + x) * std::exp(-x), 0.0}; }, 1);
+    return p.transform([&](const ProductValue& v) { return std::abs(v.value - want) <= 4.0 * v.error; }) == true;
+}
+auto errors(double a) -> Verdict {
+    return error_holds(a) && error_holds(0.1 * a) && error_holds(0.01 * a) ? fuzz::pass() : Verdict{"the error"};
+}
 auto elementary(C z, std::int64_t which) -> Verdict {
     static const std::array<std::pair<std::string, std::function<C(C)>>, 4> table{{{"sin", [](C a) { return std::sin(a); }}, {"cos", [](C a) { return std::cos(a); }}, {"sinh", [](C a) { return std::sinh(a); }}, {"cosh", [](C a) { return std::cosh(a); }}}};
     const auto& [name, f] = table.at(static_cast<std::size_t>(which));
@@ -92,6 +101,7 @@ auto main() -> int {
     return fuzz::Suite("infinite_products", 12)
         .function("rational_product, infinite_product", closed_form, fuzz::vectors_of(fuzz::integers(-4, 6), 5, 5), fuzz::integers(1, 6))
         .law("rational_product with a parameter", sines, fuzz::integers(1, 12), fuzz::integers(1, 6), fuzz::one_of(std::vector<bool>{false, true}))
+        .law("the error of infinite_product", errors, fuzz::reals(-0.9, 5.0))
         .function("elementary_product", elementary, plane, fuzz::integers(0, 3))
         .function("weierstrass_factor, canonical_product", canonical, plane, fuzz::integers(0, 6))
         .function("blaschke_product", blaschke, fuzz::vectors_of(disc, 0, 5), disc, fuzz::reals(0.0, 6.3))

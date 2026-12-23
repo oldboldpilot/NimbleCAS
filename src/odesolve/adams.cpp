@@ -7,6 +7,7 @@ module nimblecas.odesolve;
 
 import std;
 import nimblecas.core;
+import :steppers;
 
 namespace nimblecas {
 

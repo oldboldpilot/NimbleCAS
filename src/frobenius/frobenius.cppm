@@ -42,12 +42,12 @@ export namespace nimblecas {
 // over the unbounded rationals. The 0x0 matrix has no invariant factors (an empty list).
 // Requires a square matrix (domain_error otherwise). overflow when a factor does not fit an
 // int64 rational; not_implemented beyond bigfrobenius's work budget.
-[[nodiscard]] auto invariant_factors(const Matrix& a) -> Result<std::vector<RationalPoly>>;
+[[nodiscard]] auto invariant_factors_int64(const Matrix& a) -> Result<std::vector<RationalPoly>>;
 
 // The minimal polynomial of A: the monic generator of the ideal of polynomials that
 // annihilate A, equal to the last (largest) invariant factor. For the 0x0 matrix the
 // empty-product convention gives the constant polynomial 1. Requires a square matrix.
-[[nodiscard]] auto minimal_polynomial(const Matrix& a) -> Result<RationalPoly>;
+[[nodiscard]] auto minimal_polynomial_int64(const Matrix& a) -> Result<RationalPoly>;
 
 // The companion matrix C(p) of a polynomial p of degree n >= 1, in the right-column form:
 // ones on the sub-diagonal and the negated coefficients of the monic form of p down the
@@ -61,6 +61,8 @@ export namespace nimblecas {
 // over Q. The 0x0 matrix maps to itself. Requires a square matrix (domain_error
 // otherwise); overflow is propagated. NOTE: this returns the canonical form only -- the
 // transforming matrix P with RCF(A) = P^{-1} A P is NOT computed (see the module header).
-[[nodiscard]] auto rational_canonical_form(const Matrix& a) -> Result<Matrix>;
+// Without a limit on the numbers: rational_canonical of nimblecas.abelian_group, and with P
+// invariant_rational_form of nimblecas.normal_forms.
+[[nodiscard]] auto rational_canonical_form_int64(const Matrix& a) -> Result<Matrix>;
 
 }  // namespace nimblecas

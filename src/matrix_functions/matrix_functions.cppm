@@ -193,7 +193,7 @@ struct HermitianEigen {
     std::vector<double> values;
     ZMatrix vectors;
 };
-// Cyclic Jacobi. domain_error unless A is Hermitian to rounding.
+// The jacobi_eigen of nimblecas.eigensolve. domain_error unless A is Hermitian to rounding.
 [[nodiscard]] auto hermitian_eigen(const ZMatrix& a) -> Result<HermitianEigen>;
 
 // --- Exponential ---------------------------------------------------------------

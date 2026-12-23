@@ -4,7 +4,6 @@
 # config/catalog_meant_pairs.txt.
 # Listed are pairs from a likeness of 0.60 on, the gate stops new ones from 0.66 on: scores move a little with the rest.
 
-abelian_group.rational_canonical frobenius.rational_canonical_form
 algnum.AlgebraicNumber bigalgnum.BigAlgebraicNumber
 algnum.NumberField bigalgnum.BigNumberField
 algnum.NumberField finite_field.Field
@@ -47,7 +46,6 @@ askey_scheme.hahn_polynomial q_polynomials.q_hahn
 askey_scheme.racah_polynomial q_polynomials.q_racah
 askey_scheme.shifted_chebyshev_t orthopoly.chebyshev_t
 askey_scheme.shifted_legendre orthopoly.legendre
-backtracking.subset_sum integer_programming.subset_with_sum
 bernoulli_polynomials.generalized_bernoulli_polynomial q_polynomials.q_bernoulli_polynomial
 bessel_complex_order.bessel_i_of_order special.bessel_i
 bessel_complex_order.bessel_i_of_order special.complex_bessel_i
@@ -77,26 +75,12 @@ bessel_complex_order.kelvin_kei_of_order special.kelvin_kei
 bessel_complex_order.kelvin_ker_of_order special.kelvin_ker
 bigalgnum.BigNumberField finite_field.Field
 bigalgnum.BigNumberField numberfield.Field
-bigcombinatorics.binomial combinatorics.binomial
 bigcombinatorics.binomial q_polynomials.q_binomial
-bigcombinatorics.catalan combinatorics.catalan
-bigcombinatorics.catalan constants.catalan
-bigcombinatorics.factorial combinatorics.factorial
-bigcombinatorics.fibonacci combinatorics.fibonacci
-bigcombinatorics.stirling_first_unsigned combinatorics.stirling_first
-bigcombinatorics.stirling_second combinatorics.stirling_second
-bigeigen.characteristic_polynomial eigen.characteristic_polynomial
 bigeigen.characteristic_polynomial normal_forms.PolyMatrix::characteristic
 bigeigen.characteristic_polynomial posets.characteristic_polynomial
-bigeigen.determinant bigmatrix.BigMatrix::determinant
 bigeigen.determinant homology.determinant
-bigeigen.determinant knots.determinant
 bigeigen.determinant matrix.Matrix::determinant
 bigeigen.inverse matrix.Matrix::inverse
-bigeigen.rational_eigenvalues eigen.rational_eigenvalues
-bigfactor.factor_over_Q factor.factor_over_Q
-bigfrobenius.invariant_factors frobenius.invariant_factors
-bigfrobenius.minimal_polynomial frobenius.minimal_polynomial
 bigmatrix.BigMatrix cmatrix.ComplexMatrix
 bigmatrix.BigMatrix matrix.Matrix
 bigmatrix.BigMatrix statbase.RealMatrix
@@ -104,12 +88,6 @@ bigpowerseries.BigPowerSeries powerseries.PowerSeries
 bigrational.BigRational ratpoly.Rational
 bigratpoly.BigRationalPoly ratpoly.RationalPoly
 bigresultant.discriminant galois.discriminant
-bigresultant.discriminant resultant.discriminant
-bigresultant.resultant resultant.resultant
-bigsplitfield.adjoin_root splitfield.adjoin_root
-bigsplitfield.factor_over_field splitfield.factor_over_field
-bigsplitfield.roots_in_field splitfield.roots_in_field
-bigsplitfield.splitting_field splitfield.splitting_field
 blocks.quantize bigdecimal.BigDecimal::quantize
 boolean_functions.is_symmetric matdecomp.is_symmetric
 boolean_functions.scattered wave_mechanics.scatter
@@ -122,22 +100,17 @@ cmatrix.ComplexMatrix matrix.Matrix
 cmatrix.ComplexMatrix statbase.RealMatrix
 collocation.barycentric_weights interpolation.barycentric_weights
 collocation.evaluate_series dde.evaluate_series
-collocation.fourier_derivative_matrix spectral.fourier_differentiation_matrix
 collocation.interpolate filters.interpolate
 collocation.jacobi_rule quadrature.gauss_jacobi
 collocation.to_coefficients bigratpoly.BigRationalPoly::coefficients
 collocation.to_coefficients polynomial.Polynomial::coefficients
 collocation.to_coefficients ratpoly.RationalPoly::coefficients
 combinatorial_generation.permutations_of combinatorics.permutations
-combinatorics.binomial q_polynomials.q_binomial
-combinatorics.catalan constants.catalan
 complex_expressions.eval_complex numeric.eval
 complex_expressions.prove_complex_zero tensor_algebra.prove_all_zero
 complex_expressions.prove_complex_zero tensor_algebra.prove_zero
 constants.e elliptic_integrals.complex_elliptic_e
 constants.e special.elliptic_e
-control.bode linear_systems.bode
-control.bode_shard linear_systems.bode
 control.evaluate_exact bigratpoly.BigRationalPoly::evaluate
 control.evaluate_exact dde.evaluate
 control.evaluate_exact linear_systems.evaluate
@@ -146,7 +119,6 @@ control.evaluate_exact pde.evaluate
 control.evaluate_exact polynomial.Polynomial::evaluate
 control.evaluate_exact roots.evaluate
 control.nyquist linear_systems.nyquist
-control.parallel_bode linear_systems.bode
 control.parallel_nyquist linear_systems.nyquist
 control_design.place diagram.place
 csp.holds planning.holds
@@ -169,8 +141,6 @@ draw.line_plot svgplot.plot_line
 draw.plot svgplot.plot_function
 draw.scatter_plot svgplot.plot_scatter
 dsp.fir_window filters.fir_from_window
-eigen.characteristic_polynomial normal_forms.PolyMatrix::characteristic
-eigen.characteristic_polynomial recurrence.characteristic_polynomial
 eigensolve.general_eigen linear_systems.eigenvalues
 eigensolve.general_eigen semigroup.spectrum
 eigensolve.multiply bigmatrix.BigMatrix::multiply
@@ -204,13 +174,9 @@ floquet.mathieu_exponent special.mathieu_a
 forms.is_exact homotopy.is_exact
 fractional_brownian.fractional_geometric_motion stochastic_calculus.geometric_brownian_motion
 galois.discriminant padic.form_discriminant
-galois.discriminant resultant.discriminant
 galois.is_irreducible stochastic.is_irreducible
 graph.maximum_clique graph_algorithms.maximal_cliques
-graph_algorithms.tree_from_pruefer_code graph_realization.tree_from_code
 heat_convection.exchanger_effectiveness thermofluid.heat_exchanger_effectiveness
-homology.determinant bigmatrix.BigMatrix::determinant
-homology.determinant knots.determinant
 homology.determinant matrix.Matrix::determinant
 homology.multiply bigmatrix.BigMatrix::multiply
 homology.multiply cmatrix.ComplexMatrix::multiply
@@ -223,8 +189,6 @@ integers.moebius posets.moebius_from
 inteq.ham_solve perturbation.ham_solve
 inteq.hpm_solve perturbation.hpm_solve
 jump_calculus.levy_feynman_kac_residual stochastic_calculus.feynman_kac_residual
-knots.determinant bigmatrix.BigMatrix::determinant
-knots.determinant matrix.Matrix::determinant
 kronprod.direct_sum surfaces.direct_sum
 krylov.cg sparse_solvers.preconditioned_cg
 legendre_general.legendre_p_general special.assoc_legendre_p
@@ -413,7 +377,6 @@ special.matrix_norm_1 svd.matrix_norm_2
 special.matrix_norm_inf svd.matrix_norm_2
 special.student_t_cdf statbase.student_t_two_sided
 spectra.autocorrelation stochastic.autocorrelation
-spectra.levinson_durbin timeseries.levinson_durbin
 statbase.real_mean stats.mean
 statbase.real_transpose bigmatrix.BigMatrix::transpose
 statbase.real_transpose cmatrix.ComplexMatrix::transpose

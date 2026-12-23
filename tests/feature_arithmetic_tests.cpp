@@ -42,10 +42,7 @@ using nimblecas::Matrix;
 using nimblecas::Rational;
 using nimblecas::Rational128;
 
-// bigcombinatorics (BigInt-valued integer sequences). NOTE: `catalan` is deliberately NOT
-// imported by name here — nimblecas.bigcombinatorics and nimblecas.constants both export a
-// `catalan(std::int64_t)`, so an unqualified call would be ambiguous. The Catalan NUMBER is
-// obtained below via binomial(2n,n)/(n+1) instead, keeping both modules importable.
+// bigcombinatorics (BigInt-valued integer sequences).
 using nimblecas::bell;
 using nimblecas::binomial;
 using nimblecas::double_factorial;
@@ -452,13 +449,13 @@ auto main() -> int {
                                "char poly vanishes at each diagonal eigenvalue");
                   }
 
-                  // Two independent exact determinants agree: Bareiss (BigMatrix) and
-                  // Faddeev-LeVerrier (bigeigen).
+                  // Two independent exact determinants agree: Bareiss (BigMatrix) and the constant term
+                  // from Faddeev-LeVerrier (bigeigen).
                   const auto det_bareiss = A.determinant().value();
-                  const auto det_faddeev = determinant(A).value();
+                  const auto det_faddeev = cp.front().negate();
                   t.expect(det_bareiss == bri(30) && det_faddeev == bri(30),
                            "det == 30 by both Bareiss and Faddeev-LeVerrier");
-                  t.expect(det_bareiss == det_faddeev, "Bareiss det == Faddeev-LeVerrier det");
+                  t.expect(determinant(A) == nimblecas::Result<BigRational>{det_faddeev}, "Bareiss det == Faddeev-LeVerrier det");
 
                   // Fully rational spectrum: sum == trace, product == det.
                   const auto eig = rational_eigenvalues(A).value();
@@ -479,9 +476,9 @@ auto main() -> int {
                   t.expect(spec_sum == bri(10), "sum of eigenvalues == trace == 10");
                   t.expect(spec_prod == det_bareiss, "product of eigenvalues == det == 30");
 
-                  // Faddeev-LeVerrier inverse is a genuine two-sided inverse.
+                  // The inverse is one.
                   t.expect(A.multiply(inverse(A).value()).value() == BigMatrix::identity(3),
-                           "A * A^-1 == I (Faddeev-LeVerrier inverse)");
+                           "A * A^-1 == I ");
               })
         .test("bigmatrix_determinant_exact_where_int64_matrix_overflows",
               [](TestContext& t) {

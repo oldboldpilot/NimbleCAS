@@ -61,7 +61,7 @@ auto single(std::int64_t n, std::int64_t point) -> fuzz::Verdict {
     const auto e = holds(at(euler_polynomial(n), x) == at(generalized_euler_polynomial(n, 1), x) && same_as(euler_sequence(static_cast<std::size_t>(n) + 2), euler_polynomial(n), n), "E_n");
     // E_n = 2^n E_n(1/2), and B_n(0).
     const Q number = at(euler_polynomial(n), twelfth(6)).multiply(power(num(2), n));
-    return both(both(b, e), holds(exact_bernoulli_number(n) == at(bernoulli_polynomial(n), Q{}) && Q::from_bigint(euler_number(n).value_or(BigInt::from_i64(7))) == number, "the numbers"));
+    return both(both(b, e), holds(bernoulli_number(n) == at(bernoulli_polynomial(n), Q{}) && Q::from_bigint(euler_number(n).value_or(BigInt::from_i64(7))) == number, "the numbers"));
 }
 auto periodic(std::int64_t n, std::int64_t point, std::int64_t whole) -> fuzz::Verdict {
     const Q x = twelfth(point);
@@ -92,7 +92,7 @@ auto power_sum(std::int64_t n, std::int64_t m) -> fuzz::Verdict {
 auto character(std::int64_t n, std::int64_t which, std::int64_t modulus, std::int64_t index) -> fuzz::Verdict {
     const std::int64_t p = std::array{2, 3, 5, 7, 11}.at(static_cast<std::size_t>(which));
     const auto principal = diophantine::dirichlet_character(static_cast<std::uint64_t>(p), 0).and_then([&](const auto& chi) { return character_bernoulli_number(n, chi); });
-    const Q b = exact_bernoulli_number(n).transform([&](const Q& v) { return n == 1 ? v.negate() : v; }).value_or(Q{});
+    const Q b = bernoulli_number(n).transform([&](const Q& v) { return n == 1 ? v.negate() : v; }).value_or(Q{});
     const Q want = b.multiply(num(1).subtract(n == 0 ? Q::make(BigInt::from_i64(1), BigInt::from_i64(p)).value_or(Q{}) : power(num(p), n - 1)));
     const auto first = principal.transform([&](const CyclotomicRational& v) { return Q::make(v.numerator.coefficients.front(), v.denominator).value_or(Q{}) == want; });
     const auto chi = diophantine::dirichlet_character(static_cast<std::uint64_t>(modulus), static_cast<std::uint64_t>(index));
@@ -116,7 +116,7 @@ auto main() -> int {
         .function("generalized_euler_polynomial", steps, degree, fuzz::integers(-6, 6), point)
         .function("bernoulli_polynomial", single, fuzz::integers(0, 9), point)
         .function("euler_polynomial", single, fuzz::integers(0, 9), point)
-        .function("exact_bernoulli_number", single, fuzz::integers(0, 9), point)
+        .function("bernoulli_number", single, fuzz::integers(0, 9), point)
         .function("periodic_bernoulli", periodic, degree, point, fuzz::integers(-9, 9))
         .function("periodic_euler", periodic, degree, point, fuzz::integers(-9, 9))
         .function("genocchi_number", numbers, fuzz::integers(0, 30))

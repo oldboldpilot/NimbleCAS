@@ -19,8 +19,8 @@ namespace nimblecas {
 }  // namespace nimblecas
 namespace nimblecas {
 static auto bind_resultant_0(nimblecas::Library& library) -> void {
-    library.add("resultant", "resultant", [](const RationalPoly& a0, const RationalPoly& a1) { return resultant(a0, a1); });
-    library.add("resultant", "discriminant", [](const RationalPoly& a0) { return discriminant(a0); });
+    library.add("resultant", "resultant_int64", [](const RationalPoly& a0, const RationalPoly& a1) { return resultant_int64(a0, a1); });
+    library.add("resultant", "discriminant_int64", [](const RationalPoly& a0) { return discriminant_int64(a0); });
 }
 }  // namespace nimblecas
 namespace nimblecas {

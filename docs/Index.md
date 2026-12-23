@@ -70,6 +70,7 @@ The symbolic chain (`core → symbolic → {simplify, cache} → diff → vector
 | `nimblecas.jit` | [jit.md](reference/jit.md) | Flat Polish Notation bytecode compiler & evaluator (`FlatPolishProgram`, ROADMAP §5). |
 | `nimblecas.symbolic` | [symbolic.md](reference/symbolic.md) | Immutable `Expr` trees, node kinds, structural equality/hashing, `free_of`, `substitute`. |
 | `nimblecas.expr_operators` | [expr_operators.md](reference/expr_operators.md) | Arithmetic operators for expressions and common questions about them. |
+| `nimblecas.rewrite` | [rewrite.md](reference/rewrite.md) | Rewriting of expressions: rational normal form (`together`, `cancel`, `apart`), collection and coefficient lists, selected expansion (powers, logs, trig, complex parts), factoring, completing the square, simplification under assumptions, and comparison of simplified size. |
 | `nimblecas.simplify` | [simplify.md](reference/simplify.md) | Cohen automatic simplification (ASAE): folding, identities, canonical order, like-term combination. |
 | `nimblecas.expand` | [expand.md](reference/expand.md) | Algebraic expansion (§7.20): distribute products over sums and expand integer powers of sums via the multinomial theorem (capped), then simplify — the distributing companion `simplify` deliberately omits. |
 | `nimblecas.cache` | [cache.md](reference/cache.md) | `ExprMemo` sharded concurrent hash-consing / memoization. |
@@ -99,7 +100,10 @@ The symbolic chain (`core → symbolic → {simplify, cache} → diff → vector
 | `nimblecas.lame_functions` | [lame_functions.md](reference/lame_functions.md) | Lame functions (DLMF 29). |
 | `nimblecas.spheroidal_functions` | [spheroidal_functions.md](reference/spheroidal_functions.md) | Spheroidal wave functions (DLMF 30). |
 | `nimblecas.heun_functions` | [heun_functions.md](reference/heun_functions.md) | Heun functions (DLMF 31). |
+| `nimblecas.confluent_heun` | [confluent_heun.md](reference/confluent_heun.md) | The four confluent forms of Heun's equation: solutions with given initial values and the one analytic at 0. |
 | `nimblecas.painleve` | [painleve.md](reference/painleve.md) | Painleve transcendents (DLMF 32). |
+| `nimblecas.painleve_transformations` | [painleve_transformations.md](reference/painleve_transformations.md) | Symmetries and Baecklund transformations of the Painleve equations II to VI. |
+| `nimblecas.painleve_rational` | [painleve_rational.md](reference/painleve_rational.md) | Exact rational solutions of Painleve II and IV and their polynomials. |
 | `nimblecas.wide_linear_ode` | [wide_linear_ode.md](reference/wide_linear_ode.md) | Continuation of solutions of second-order linear equations with polynomial coefficients, in 512 bits. |
 | `nimblecas.wide_tridiagonal` | [wide_tridiagonal.md](reference/wide_tridiagonal.md) | Eigenvalues and eigenvectors of real tridiagonal matrices, in 512 bits. |
 | `nimblecas.modular_functions` | [modular_functions.md](reference/modular_functions.md) | The elliptic modular function, Klein's invariant and Dedekind's eta function (DLMF 23.15). |
@@ -127,6 +131,7 @@ The runtime and numeric chain (`core → simd → polynomial → {polyexpr, ratp
 | Module | Reference | Summary |
 | :--- | :--- | :--- |
 | `nimblecas.parallel` | [parallel.md](reference/parallel.md) | Deterministic fork–join over TBB/PPL/serial; order-preserving tree combinators. |
+| `nimblecas.byte_stream` | [byte_stream.md](reference/byte_stream.md) | Numbers and lists as bytes and back, with every length and index of the input checked. |
 | `nimblecas.taskdag` | [taskdag.md](reference/taskdag.md) | Deterministic single-node task-DAG scheduler over `parallel`: an acyclic-by-construction `TaskGraph`, wavefront `serial_executor`/`local_parallel_executor` (bit-identical outputs), `TaskRegistry` and `add_named_task` for named ops, and deterministic error poisoning — a documented backend seam. |
 | `nimblecas.taskdag_sched` | [taskdag_sched.md](reference/taskdag_sched.md) | Cost-aware, deterministic wavefront task scheduling over `taskdag`: three-tier cost resolution (`CostHint` → frozen `CostTable` → unknown), sanitized LPT ordering with variance risk margin (tie-break on ascending `TaskId`), and `cost_ordered_local_executor` (outputs bit-identical to `serial_executor`). |
 | `nimblecas.taskdag_sgee` | [taskdag_sgee.md](reference/taskdag_sgee.md) | SGEE-backed distributed `Executor` backend (`SgeeDistributedExecutor`): coordinator-side level scheduling over SGEE's task broker queue, out-of-band result channel, binary codec ("NCDT"/"NCRT"), worker pump, and deterministic `FakeBrokerPort` (bit-identical outputs to `serial_executor`). Cross-process over gRPC, and against a 3-node Raft quorum with opt-in mTLS and leader failover. Payload-filtered leases plus a routing trailer close **affinity** routing end to end, without moving the memo key. |
@@ -235,6 +240,12 @@ Reasoning & algorithmics (search / logic / constraints on the `parallel` runtime
 | `nimblecas.graph_polynomials` | [graph_polynomials.md](reference/graph_polynomials.md) | Tutte, chromatic, flow, reliability, matching and independence polynomials of graphs. |
 | `nimblecas.graph_spectra` | [graph_spectra.md](reference/graph_spectra.md) | Spectra and characteristic polynomials of graphs, resistances, strong and distance regularity. |
 | `nimblecas.graph_widths` | [graph_widths.md](reference/graph_widths.md) | Treewidth and pathwidth of graphs with proved bounds and decompositions. |
+| `nimblecas.graph_connectivity` | [graph_connectivity.md](reference/graph_connectivity.md) | Disjoint routes, separators, blocks, edge-connected components, ears and strong orientations of graphs. |
+| `nimblecas.graph_covers` | [graph_covers.md](reference/graph_covers.md) | Covers of graphs by edges, routes and cliques, feedback edges, greatest cuts. |
+| `nimblecas.graph_measures` | [graph_measures.md](reference/graph_measures.md) | Measures of networks: distances, centralities, mixing, similarity of vertices, communities and cohesive groups. |
+| `nimblecas.graph_enumeration` | [graph_enumeration.md](reference/graph_enumeration.md) | Lists of the routes, cycles and spanning trees of a graph; numbers of Euler circuits and arborescences. |
+| `nimblecas.hypergraphs` | [hypergraphs.md](reference/hypergraphs.md) | Hypergraphs: duals, traces, transversals, packings, acyclicity, colourings, canonical forms. |
+| `nimblecas.graph_classes` | [graph_classes.md](reference/graph_classes.md) | Recognition of classes of graphs, each with a certificate, and problems that are easy in them. |
 | `nimblecas.search` | [search.md](reference/search.md) | Graph/tree search (BFS, DFS, IDDFS, Dijkstra, A*, IDA*, weighted A*, greedy, beam, bidirectional, tabu) + dynamic programming (edit-distance/LCS/knapsack) in recursive, iterative, and parallel forms. |
 | `nimblecas.backtracking` | [backtracking.md](reference/backtracking.md) | Exhaustive search with pruning and budgets, branch and bound, exact cover, and the classical problems they solve. |
 | `nimblecas.metaheuristics` | [metaheuristics.md](reference/metaheuristics.md) | Randomized and local search: annealing, evolution, swarms, CMA-ES, tours by 2-opt, Or-opt and ants. |
@@ -263,6 +274,12 @@ Reasoning & algorithmics (search / logic / constraints on the `parallel` runtime
 | `nimblecas.clifford_algebra` | [clifford_algebra.md](reference/clifford_algebra.md) | Clifford algebras of any quadratic form with exact, double and symbolic coefficients: products, duals, inverses, outermorphisms, exponential. |
 | `nimblecas.clifford_structure` | [clifford_structure.md](reference/clifford_structure.md) | Clifford algebras as matrix algebras over R, C and H, idempotents and spinor modules, the even subalgebra, Bott periodicity. |
 | `nimblecas.gamma_matrices` | [gamma_matrices.md](reference/gamma_matrices.md) | Gamma matrices of any dimension up to 12 and signature, charge conjugation, Weyl and Majorana spinors, traces, Fierz identities. |
+| `nimblecas.clifford_blades` | [clifford_blades.md](reference/clifford_blades.md) | Blades as subspaces, exact: factors, join, meet, projection, rejection, reflection. |
+| `nimblecas.clifford_versors` | [clifford_versors.md](reference/clifford_versors.md) | The groups Pin and Spin, reflections, rotors, quaternions, logarithms of rotors and interpolation of motions. |
+| `nimblecas.projective_algebra` | [projective_algebra.md](reference/projective_algebra.md) | Projective geometric algebra of space: planes, lines, points, distances, screws, motors, dual quaternions. |
+| `nimblecas.conformal_algebra` | [conformal_algebra.md](reference/conformal_algebra.md) | Conformal geometric algebra of space: spheres, circles, point pairs, intersections, dilations, inversions. |
+| `nimblecas.clifford_calculus` | [clifford_calculus.md](reference/clifford_calculus.md) | The vector derivative, monogenic functions, forms with a constant metric, Berezin integrals. |
+| `nimblecas.weyl_algebra` | [weyl_algebra.md](reference/weyl_algebra.md) | Differential operators with polynomial coefficients in normal form: products, powers, adjoint, Fourier automorphism. |
 | `nimblecas.mcp` | [mcp.md](reference/mcp.md) | Model Context Protocol server: agents search the functions, read their conditions and compute. Program `nimblecas_mcp`. |
 | `nimblecas.stochastic_calculus` | [stochastic_calculus.md](reference/stochastic_calculus.md) | Symbolic stochastic calculus: Ito, Stratonovich and other integrals, generator, Fokker-Planck, Feynman-Kac, Girsanov, Lamperti, closed forms. |
 | `nimblecas.moment_equations` | [moment_equations.md](reference/moment_equations.md) | Equations of the moments of a stochastic differential equation, exact or with a stated closure. |

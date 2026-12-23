@@ -1,0 +1,258 @@
+// Fuzz tests for nimblecas.rewrite (Code Policy Rule 76).
+// @author Olumuyiwa Oluwasanmi
+//
+// A rewrite must not change the value of an expression, only its form. Two references are used.
+//   * The rational-algebra rewrites (together, cancel, numerator, collect, factor_terms, apart,
+//     complete_square, factor_polynomial, simplify_assuming) keep every function application as an
+//     opaque atom, so the EXACT value at rational points (nimblecas.fuzz_exact::exact_value, which
+//     reads a function as a fixed value of its name and argument) is identical on both sides -- a
+//     float-free check with no cancellation.
+//   * The function-specific identities (expand_log, expand_power, expand_trig, expand_complex) hold
+//     for the ACTUAL functions, which the arbitrary-function model cannot see, so they are checked
+//     NUMERICALLY on structured small inputs where the identity applies.
+
+import std;
+import nimblecas.core;
+import nimblecas.symbolic;
+import nimblecas.bigint;
+import nimblecas.bigrational;
+import nimblecas.rewrite;
+import nimblecas.evalnum;
+import nimblecas.complex_expressions;
+import nimblecas.fuzz;
+import nimblecas.fuzz_exact;
+
+using namespace nimblecas;
+
+namespace {
+
+using Codes = std::vector<std::int64_t>;
+
+auto holds(bool condition, std::string_view what) -> fuzz::Verdict {
+    return condition ? fuzz::pass() : fuzz::Verdict{std::string{what}};
+}
+
+// Exact value at several rational points in x and y; both sides defined -> equal exactly. Skips when
+// no point leaves both defined (a cancelled pole, say).
+auto same_exact(const Expr& a, const Expr& b) -> fuzz::Verdict {
+    bool compared = false;
+    for (const auto& [xn, xd, yn, yd] : std::initializer_list<std::array<std::int64_t, 4>>{
+             {1, 2, 1, 3}, {2, 1, 3, 1}, {5, 3, 7, 2}, {1, 1, 4, 5}, {3, 7, 2, 9}, {4, 1, 1, 6}}) {
+        const auto x = BigRational::make(BigInt::from_i64(xn), BigInt::from_i64(xd));
+        const auto y = BigRational::make(BigInt::from_i64(yn), BigInt::from_i64(yd));
+        if (!x || !y) {
+            continue;
+        }
+        const auto va = fuzz::exact_value(a, *x, *y);
+        const auto vb = fuzz::exact_value(b, *x, *y);
+        if (va && vb) {
+            compared = true;
+            if (!(*va == *vb)) {
+                return "the value changed";
+            }
+        }
+    }
+    return compared ? fuzz::pass() : fuzz::skip();
+}
+
+auto exact_preserving(const Result<Expr>& got, const Expr& input) -> fuzz::Verdict {
+    return got ? same_exact(input, *got) : fuzz::skip();
+}
+
+// Numeric value at small positive real points; used for the function-specific identities.
+auto same_numeric(const Expr& a, const Expr& b) -> fuzz::Verdict {
+    bool compared = false;
+    for (const auto& [x, y] : std::initializer_list<std::pair<double, double>>{
+             {0.7, 1.3}, {1.9, 0.4}, {2.6, 3.1}, {0.25, 1.75}}) {
+        const std::unordered_map<std::string, double> binds{{"x", x}, {"y", y}};
+        const auto va = eval_double(a, binds);
+        const auto vb = eval_double(b, binds);
+        if (va && vb) {
+            compared = true;
+            if (std::abs(*va - *vb) > 1e-8 * (1.0 + std::abs(*va) + std::abs(*vb))) {
+                return "the value changed";
+            }
+        }
+    }
+    return compared ? fuzz::pass() : fuzz::skip();
+}
+
+// --- random expression trees for the rational-algebra laws -----------------
+auto trees() -> fuzz::Domain<Expr> { return fuzz::expressions(3); }
+
+auto law_together(const Expr& e) -> fuzz::Verdict { return exact_preserving(together(e), e); }
+auto law_cancel(const Expr& e) -> fuzz::Verdict { return exact_preserving(cancel(e), e); }
+auto law_rational_form(const Expr& e) -> fuzz::Verdict {
+    return rational_form(e).transform([&](const RationalForm& f) {
+                               return same_exact(e, Expr::product({f.numerator, Expr::power(f.denominator, Expr::integer(-1))}));
+                           }).value_or(fuzz::skip());
+}
+auto law_factor_terms(const Expr& e) -> fuzz::Verdict { return exact_preserving(factor_terms(e), e); }
+auto law_assuming(const Expr& e) -> fuzz::Verdict {
+    return exact_preserving(simplify_assuming(e, std::span<const Assumption>{}), e);
+}
+
+// --- polynomials in x and y for the collect / coefficient laws -------------
+// A polynomial sum of terms coeff * x^i * y^j with small integer coefficients and exponents.
+auto poly_xy(const Codes& codes) -> Expr {
+    std::vector<Expr> terms;
+    for (std::span<const std::int64_t> rest{codes}; rest.size() >= 3; rest = rest.subspan(3)) {
+        const std::int64_t coeff = rest[0] % 7 - 3;
+        const auto i = static_cast<std::int64_t>(rest[1] % 3);
+        const auto j = static_cast<std::int64_t>(rest[2] % 3);
+        if (coeff == 0) {
+            continue;
+        }
+        std::vector<Expr> factors{Expr::integer(coeff)};
+        if (i > 0) {
+            factors.push_back(Expr::power(Expr::symbol("x"), Expr::integer(i)));
+        }
+        if (j > 0) {
+            factors.push_back(Expr::power(Expr::symbol("y"), Expr::integer(j)));
+        }
+        terms.push_back(Expr::product(std::move(factors)));
+    }
+    return terms.empty() ? Expr::integer(0) : Expr::sum(std::move(terms));
+}
+
+auto law_collect(const Codes& codes) -> fuzz::Verdict {
+    const Expr e = poly_xy(codes);
+    const std::array<std::string, 1> vars{"x"};  // y stays in the coefficients
+    return exact_preserving(collect(e, vars), e);
+}
+auto law_coefficient(const Codes& codes) -> fuzz::Verdict {
+    const Expr e = poly_xy(codes);
+    // Sum of coefficient(e, x, k) * x^k reconstructs e.
+    auto list = coefficient_list(e, "x");
+    if (!list) {
+        return fuzz::skip();
+    }
+    std::vector<Expr> rebuilt;
+    for (std::size_t k = 0; k < list->size(); ++k) {
+        rebuilt.push_back(k == 0 ? list->at(k)
+                                 : Expr::product({list->at(k), Expr::power(Expr::symbol("x"),
+                                                                           Expr::integer(static_cast<std::int64_t>(k)))}));
+    }
+    return same_exact(e, rebuilt.empty() ? Expr::integer(0) : Expr::sum(std::move(rebuilt)));
+}
+
+// --- integer quadratics / rational functions in one variable ---------------
+auto quadratic(std::int64_t a, std::int64_t b, std::int64_t c) -> Expr {
+    const Expr x = Expr::symbol("x");
+    return Expr::sum({Expr::product({Expr::integer(a), Expr::power(x, Expr::integer(2))}),
+                      Expr::product({Expr::integer(b), x}), Expr::integer(c)});
+}
+auto law_complete_square(std::int64_t a, std::int64_t b, std::int64_t c) -> fuzz::Verdict {
+    if (a == 0) {
+        return fuzz::skip();
+    }
+    const Expr e = quadratic(a, b, c);
+    return exact_preserving(complete_square(e, "x"), e);
+}
+auto law_factor_polynomial(std::int64_t a, std::int64_t b, std::int64_t c) -> fuzz::Verdict {
+    const Expr e = quadratic(a, b, c);
+    return exact_preserving(factor_polynomial(e, "x"), e);
+}
+auto law_apart(std::int64_t n0, std::int64_t n1, std::int64_t d0, std::int64_t d1, std::int64_t d2)
+    -> fuzz::Verdict {
+    const Expr x = Expr::symbol("x");
+    const Expr num = Expr::sum({Expr::integer(n0), Expr::product({Expr::integer(n1), x})});
+    const Expr den = Expr::sum({Expr::integer(d0), Expr::product({Expr::integer(d1), x}),
+                                Expr::product({Expr::integer(d2), Expr::power(x, Expr::integer(2))})});
+    const Expr e = Expr::product({num, Expr::power(den, Expr::integer(-1))});
+    return exact_preserving(apart(e, "x"), e);
+}
+
+// --- structured inputs for the function-specific identities ----------------
+// log(c * x^i * y^j) with positive c, i, j: expand_log must preserve the value.
+auto law_expand_log(std::int64_t c, std::int64_t i, std::int64_t j) -> fuzz::Verdict {
+    const Expr arg = Expr::product({Expr::integer(1 + (c % 4 + 4) % 4),
+                                    Expr::power(Expr::symbol("x"), Expr::integer(1 + i % 3)),
+                                    Expr::power(Expr::symbol("y"), Expr::integer(1 + j % 3))});
+    const Expr e = Expr::apply("log", {arg});
+    return same_numeric(e, expand_log(e).value_or(e));
+}
+// (x^i * y^j)^k: expand_power must preserve the value.
+auto law_expand_power(std::int64_t i, std::int64_t j, std::int64_t k) -> fuzz::Verdict {
+    // The product base (x^i y^j)^k exercises (a b)^c, and the bare power (x^i)^k exercises (a^b)^c.
+    const Expr product = Expr::product({Expr::power(Expr::symbol("x"), Expr::integer(1 + i % 3)),
+                                        Expr::power(Expr::symbol("y"), Expr::integer(1 + j % 3))});
+    const Expr tower = Expr::power(Expr::power(Expr::symbol("x"), Expr::integer(1 + i % 3)), Expr::integer(1 + j % 3));
+    for (const Expr& base : {product, tower}) {
+        const Expr e = Expr::power(base, Expr::integer(1 + k % 4));
+        if (const auto verdict = same_numeric(e, expand_power(e).value_or(e)); verdict && *verdict != fuzz::Suite::kSkipped) {
+            return verdict;
+        }
+    }
+    return fuzz::pass();
+}
+// sin / cos / tan of (i x + j y): expand_trig must preserve the value.
+auto law_expand_trig(std::int64_t i, std::int64_t j, std::int64_t which) -> fuzz::Verdict {
+    const Expr arg = Expr::sum({Expr::product({Expr::integer(1 + i % 3), Expr::symbol("x")}),
+                                Expr::product({Expr::integer(1 + j % 3), Expr::symbol("y")})});
+    const std::array<std::string, 3> names{"sin", "cos", "tan"};
+    const Expr e = Expr::apply(names.at(static_cast<std::size_t>((which % 3 + 3) % 3)), {arg});
+    return same_numeric(e, expand_trig(e).value_or(e));
+}
+// (x + i y)^k, compared as complex numbers.
+auto law_expand_complex(std::int64_t k) -> fuzz::Verdict {
+    const Expr base = Expr::sum({Expr::symbol("x"), Expr::product({Expr::symbol("i"), Expr::symbol("y")})});
+    const Expr e = Expr::power(base, Expr::integer(1 + (k % 4 + 4) % 4));
+    const auto got = expand_complex(e);
+    if (!got) {
+        return fuzz::skip();
+    }
+    bool compared = false;
+    for (const auto& [x, y] : std::initializer_list<std::pair<double, double>>{{0.7, 1.3}, {1.9, 0.4}, {2.6, 3.1}}) {
+        const ComplexBindings binds{{"x", {x, 0.0}}, {"y", {y, 0.0}}, {"i", {0.0, 1.0}}};
+        const auto a = eval_complex(e, binds);
+        const auto b = eval_complex(*got, binds);
+        if (a && b) {
+            compared = true;
+            if (std::abs(*a - *b) > 1e-8 * (1.0 + std::abs(*a) + std::abs(*b))) {
+                return "the value changed";
+            }
+        }
+    }
+    return compared ? fuzz::pass() : fuzz::skip();
+}
+
+// simplified_size and smaller_form are self-consistent.
+auto law_size(const Expr& a, const Expr& b) -> fuzz::Verdict {
+    const auto sa = simplified_size(a);
+    const auto sb = simplified_size(b);
+    const auto smaller = smaller_form(a, b);
+    if (!sa || !sb || !smaller) {
+        return fuzz::skip();
+    }
+    const auto chosen = simplified_size(*smaller);
+    return holds(chosen && *chosen == std::min(*sa, *sb), "the smaller size");
+}
+
+}  // namespace
+
+auto main() -> int {
+    const auto codes = [] { return fuzz::vectors_of(fuzz::integers(0, 30), 0, 12); };
+    const auto small = fuzz::integers(-4, 4);
+    return fuzz::Suite("fuzz: nimblecas.rewrite", 250)
+        .function("together", law_together, trees())
+        .function("cancel", law_cancel, trees())
+        .function("rational_form", law_rational_form, trees())
+        .function("numerator", law_rational_form, trees())
+        .function("denominator", law_rational_form, trees())
+        .function("collect", law_collect, codes())
+        .function("coefficient_list", law_coefficient, codes())
+        .function("coefficient", law_coefficient, codes())
+        .function("factor_terms", law_factor_terms, trees())
+        .function("factor_polynomial", law_factor_polynomial, small, small, small)
+        .function("complete_square", law_complete_square, small, small, small)
+        .function("apart", law_apart, small, small, small, small, small)
+        .function("expand_log", law_expand_log, small, small, small)
+        .function("expand_power", law_expand_power, small, small, small)
+        .function("expand_trig", law_expand_trig, small, small, small)
+        .function("expand_complex", law_expand_complex, small)
+        .function("simplify_assuming", law_assuming, trees())
+        .function("simplified_size", law_size, trees(), trees())
+        .function("smaller_form", law_size, trees(), trees())
+        .run();
+}

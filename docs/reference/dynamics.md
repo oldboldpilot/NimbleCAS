@@ -29,10 +29,10 @@ capabilities are cleanly separated:
   Routh–Hurwitz verdict and never claims a `"center"`/`"focus"`, because
   rational eigenvalues cannot detect complex conjugate pairs.
 
-Every fallible step is threaded on the [`Result`](core.md) railway. Overflow in
-the exact arithmetic surfaces as `MathError::overflow` (an `int64`
-numerator/denominator wrap inside a Routh entry), and every shape or
-dimension violation surfaces as `MathError::domain_error`.
+Every fallible step is threaded on the [`Result`](core.md) railway. `is_asymptotically_stable`,
+`classify_equilibrium` and the Routh count in `classify_linear_stability` work with exact numbers of any size.
+Elsewhere an `int64` numerator or denominator that does not fit is `MathError::overflow`. Every shape or
+dimension violation is `MathError::domain_error`.
 
 ```cpp
 import nimblecas.dynamics;
@@ -237,7 +237,7 @@ torque-free rigid body. `degenerate` is never upgraded to `stable`.
 | `classify_equilibrium`: `a` not square | `MathError::domain_error` |
 | `classify_phase_portrait`: `a` not `2×2` (non-square or `n ≠ 2`) | `MathError::domain_error` |
 | `classify_linear_stability`: `a` not square, or `a.rows() < 1` | `MathError::domain_error` |
-| An `int64` numerator/denominator computation wraps in a Routh entry, the characteristic polynomial, or the eigenvalue/solve substrate | `MathError::overflow` |
+| An `int64` numerator or denominator does not fit, in `classify_hamiltonian_linearisation` or a solve | `MathError::overflow` |
 
 The two boundary cases of `is_asymptotically_stable` — a zero first-column entry
 and a fully-zero row — are **results, not errors**: they return `false`. A
@@ -360,7 +360,7 @@ bd.rhp_count;                                // −1 (unknown at the boundary)
 
 - [`nimblecas.matrix`](matrix.md) — the exact `Rational` matrices, the solve
   behind `fixed_point_affine`, and the substrate for the spectrum.
-- [`nimblecas.eigen`](eigen.md) — `characteristic_polynomial` and
+- [`nimblecas.eigen`](eigen.md) — `characteristic_polynomial_int64` and
   `rational_eigenvalues`, the exact spectral inputs this module consumes.
 - [`nimblecas.ratpoly`](ratpoly.md) — the exact `Rational` field every entry,
   coefficient, and Routh-array value lives in.

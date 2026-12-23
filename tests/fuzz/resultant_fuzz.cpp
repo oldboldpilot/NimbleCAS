@@ -100,7 +100,7 @@ auto is_small(const Poly& p) -> bool {
 }
 
 auto resultants(const Poly& a, const Poly& b) -> fuzz::Verdict {
-    return is(resultant(a, b), sylvester(descending(a), descending(b)),
+    return is(resultant_int64(a, b), sylvester(descending(a), descending(b)),
               is_small(a) && is_small(b));
 }
 
@@ -114,11 +114,11 @@ auto shared(const Poly& a, const Poly& b, const Poly& c) -> fuzz::Verdict {
     if (!x || !y) {
         return fuzz::skip();
     }
-    return is(resultant(*x, *y), BigRational{}, is_small(a) && is_small(b) && is_small(c));
+    return is(resultant_int64(*x, *y), BigRational{}, is_small(a) && is_small(b) && is_small(c));
 }
 
 auto discriminants(const Poly& a) -> fuzz::Verdict {
-    const auto r = discriminant(a);
+    const auto r = discriminant_int64(a);
     const auto p = descending(a);
     if (a.degree() <= 1) {
         return is(r, BigRational::from_int(1), true);
@@ -144,9 +144,9 @@ auto main() -> int {
     const auto p = fuzz::mixed(fuzz::rational_polys(4, fuzz::small_rationals(4)),
                                fuzz::rational_polys(5, fuzz::rationals()), 0.25);
     return fuzz::Suite("fuzz: nimblecas.resultant", 1500)
-        .function("resultant",
-                  [](const RationalPoly& x, const RationalPoly& y) { return resultant(x, y); }, p, p)
-        .function("discriminant", [](const RationalPoly& x) { return discriminant(x); }, p)
+        .function("resultant_int64",
+                  [](const RationalPoly& x, const RationalPoly& y) { return resultant_int64(x, y); }, p, p)
+        .function("discriminant_int64", [](const RationalPoly& x) { return discriminant_int64(x); }, p)
         .law("resultants", resultants, p, p)
         .law("shared", shared, p, p, p)
         .law("discriminants", discriminants, p)

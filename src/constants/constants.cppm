@@ -64,7 +64,7 @@ export namespace nimblecas {
 [[nodiscard]] auto ln10(std::int64_t prec) -> Result<BigFloat>;
 [[nodiscard]] auto sqrt2(std::int64_t prec) -> Result<BigFloat>;
 [[nodiscard]] auto golden_ratio(std::int64_t prec) -> Result<BigFloat>;
-[[nodiscard]] auto catalan(std::int64_t prec) -> Result<BigFloat>;
+[[nodiscard]] auto catalan_constant(std::int64_t prec) -> Result<BigFloat>;
 [[nodiscard]] auto euler_mascheroni(std::int64_t prec) -> Result<BigFloat>;
 
 }  // namespace nimblecas
@@ -779,7 +779,7 @@ auto golden_ratio(std::int64_t prec) -> Result<BigFloat> {
     return phi->with_precision(prec);
 }
 
-auto catalan(std::int64_t prec) -> Result<BigFloat> {
+auto catalan_constant(std::int64_t prec) -> Result<BigFloat> {
     if (prec <= 0) {
         return make_error<BigFloat>(MathError::domain_error);
     }

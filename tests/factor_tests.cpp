@@ -9,7 +9,7 @@ import nimblecas.ratpoly;
 import nimblecas.factor;
 import nimblecas.testing;
 
-using nimblecas::factor_over_Q;
+using nimblecas::factor_over_Q_int64;
 using nimblecas::MathError;
 using nimblecas::Polynomial;
 using nimblecas::Rational;
@@ -64,7 +64,7 @@ auto main() -> int {
         .test("difference_of_squares_two_linear",
               [](TestContext& t) {
                   // x^2 - 1 = (x - 1)(x + 1)
-                  const auto f = factor_over_Q(ipoly({-1, 0, 1})).value();
+                  const auto f = factor_over_Q_int64(ipoly({-1, 0, 1})).value();
                   t.expect(f.size() == 2, "two irreducible factors");
                   t.expect(has_factor(f, ipoly({-1, 1}), 1), "(x - 1) with multiplicity 1");
                   t.expect(has_factor(f, ipoly({1, 1}), 1), "(x + 1) with multiplicity 1");
@@ -73,7 +73,7 @@ auto main() -> int {
         .test("irreducible_quadratic",
               [](TestContext& t) {
                   // x^2 - 2: no rational roots, irreducible over Q
-                  const auto f = factor_over_Q(ipoly({-2, 0, 1})).value();
+                  const auto f = factor_over_Q_int64(ipoly({-2, 0, 1})).value();
                   t.expect(f.size() == 1, "a single irreducible factor");
                   t.expect(has_factor(f, ipoly({-2, 0, 1}), 1), "{x^2 - 2} itself");
                   t.expect(product_of(f).is_equal(primitive({-2, 0, 1})), "product == input");
@@ -82,7 +82,7 @@ auto main() -> int {
               [](TestContext& t) {
                   // (x^2 - 2)(x^3 - 2) = x^5 - 2x^3 - 2x^2 + 4  (the headline case):
                   // no rational roots, yet splits into a quadratic and a cubic.
-                  const auto f = factor_over_Q(ipoly({4, 0, -2, -2, 0, 1})).value();
+                  const auto f = factor_over_Q_int64(ipoly({4, 0, -2, -2, 0, 1})).value();
                   t.expect(f.size() == 2, "two irreducible factors");
                   t.expect(count_degree(f, 2) == 1, "one degree-2 factor");
                   t.expect(count_degree(f, 3) == 1, "one degree-3 factor");
@@ -94,7 +94,7 @@ auto main() -> int {
         .test("repeated_linear_multiplicity",
               [](TestContext& t) {
                   // (x - 1)^2 (x + 2) = x^3 - 3x + 2
-                  const auto f = factor_over_Q(ipoly({2, -3, 0, 1})).value();
+                  const auto f = factor_over_Q_int64(ipoly({2, -3, 0, 1})).value();
                   t.expect(f.size() == 2, "two distinct irreducible factors");
                   t.expect(has_factor(f, ipoly({-1, 1}), 2), "(x - 1) with multiplicity 2");
                   t.expect(has_factor(f, ipoly({2, 1}), 1), "(x + 2) with multiplicity 1");
@@ -103,7 +103,7 @@ auto main() -> int {
         .test("irreducible_quartic",
               [](TestContext& t) {
                   // x^4 + 1: irreducible over Q
-                  const auto f = factor_over_Q(ipoly({1, 0, 0, 0, 1})).value();
+                  const auto f = factor_over_Q_int64(ipoly({1, 0, 0, 0, 1})).value();
                   t.expect(f.size() == 1, "a single irreducible factor");
                   t.expect(has_factor(f, ipoly({1, 0, 0, 0, 1}), 1), "{x^4 + 1} itself");
                   t.expect(product_of(f).is_equal(primitive({1, 0, 0, 0, 1})), "product == input");
@@ -111,7 +111,7 @@ auto main() -> int {
         .test("quartic_three_irreducibles",
               [](TestContext& t) {
                   // x^4 - 1 = (x - 1)(x + 1)(x^2 + 1)
-                  const auto f = factor_over_Q(ipoly({-1, 0, 0, 0, 1})).value();
+                  const auto f = factor_over_Q_int64(ipoly({-1, 0, 0, 0, 1})).value();
                   t.expect(f.size() == 3, "three irreducible factors");
                   t.expect(count_degree(f, 1) == 2, "two linear factors");
                   t.expect(count_degree(f, 2) == 1, "one quadratic factor");
@@ -124,7 +124,7 @@ auto main() -> int {
               [](TestContext& t) {
                   // (x^2 + 1)(x^2 + x + 1)(x^2 - 2)
                   //   = x^6 + x^5 - x^3 - 3x^2 - 2x - 2
-                  const auto f = factor_over_Q(ipoly({-2, -2, -3, -1, 0, 1, 1})).value();
+                  const auto f = factor_over_Q_int64(ipoly({-2, -2, -3, -1, 0, 1, 1})).value();
                   t.expect(f.size() == 3, "three irreducible factors");
                   t.expect(count_degree(f, 2) == 3, "all three factors are degree 2");
                   t.expect(has_factor(f, ipoly({1, 0, 1}), 1), "(x^2 + 1)");
@@ -136,10 +136,10 @@ auto main() -> int {
         .test("degenerate_inputs",
               [](TestContext& t) {
                   // zero polynomial: every value is a root -> domain_error
-                  t.expect(factor_over_Q(RationalPoly{}) == std::unexpected(MathError::domain_error),
+                  t.expect(factor_over_Q_int64(RationalPoly{}) == std::unexpected(MathError::domain_error),
                            "zero polynomial is a domain error");
                   // nonzero constant: no non-unit factors -> empty list
-                  const auto f = factor_over_Q(ipoly({5})).value();
+                  const auto f = factor_over_Q_int64(ipoly({5})).value();
                   t.expect(f.empty(), "nonzero constant factors into an empty list");
               })
         // Shrunk from the fuzz test: the divisor search ran for minutes on large coefficients.
@@ -152,12 +152,12 @@ auto main() -> int {
                       {r(2, 3), r(-5, 1), r(-9223372036854775807, 11), r(-9, 1), r(0, 1),
                        r(-5, 3), r(1, 4)});
                   // Its primitive integer form has coefficients above 2^63.
-                  const auto wide = nimblecas::factor_over_Q(p);
+                  const auto wide = nimblecas::factor_over_Q_int64(p);
                   t.expect(!wide && wide == std::unexpected(MathError::overflow), "answered at once");
                   // x^2 + 9223372036854775783: irreducible, needed 3e9 trial divisions.
                   const auto q = nimblecas::RationalPoly::from_coeffs(
                       {r(9223372036854775783, 1), r(0, 1), r(1, 1)});
-                  const auto f = nimblecas::factor_over_Q(q);
+                  const auto f = nimblecas::factor_over_Q_int64(q);
                   t.expect(f.has_value() && f->size() == 1 && f->front().first.is_equal(q),
                            "irreducible");
               })

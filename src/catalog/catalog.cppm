@@ -106,11 +106,21 @@ inline constexpr double kCatalogNear = 0.66;
 
 namespace nimblecas {
 
-// Defined in the generated data.cpp and index.cpp.
+// Defined in the generated data.cpp, which explains the form of the records.
 auto catalog_records() -> std::span<const std::string_view>;
-auto catalog_index_records() -> std::span<const std::string_view>;    // see search.cpp
-auto catalog_feature_records() -> std::span<const std::string_view>;  // see registry.cpp
-auto catalog_words() -> std::string_view;                             // config/catalog_words.txt
+auto catalog_words() -> std::string_view;  // config/catalog_words.txt
+
+// The records in tables, defined in catalog.cpp: modules by name, declarations by module and place.
+struct CatalogTables {
+    std::vector<CatalogModule> modules;
+    std::vector<CatalogEntry> entries;
+    std::vector<std::size_t> starts;           // the first declaration of each module, and the end
+    std::vector<std::string_view> page_words;  // for each module, words of its page after their weight: "7hull 3convex"
+    std::vector<std::string_view> line_words;  // the same for each declaration; after a plus when a guide names it
+    std::vector<CatalogFeature> features;
+    std::vector<std::size_t> feature_of;  // for each declaration
+};
+auto catalog_tables() -> const CatalogTables&;
 
 // What config/catalog_words.txt says about words, defined in search.cpp.
 auto catalog_stems(std::string_view text) -> std::vector<std::string>;

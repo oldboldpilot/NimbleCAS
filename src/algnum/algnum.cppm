@@ -26,7 +26,7 @@
 //
 // HONESTY (Rule 32). Every fallible operation returns Result<T>; nothing throws and nothing
 // returns a plausible-but-wrong value. Field construction VERIFIES irreducibility with
-// factor_over_Q: a reducible or constant/zero m is MathError::domain_error, so a NumberField
+// factor_over_Q_int64: a reducible or constant/zero m is MathError::domain_error, so a NumberField
 // that exists is always an honest field. Inverting or dividing by the zero element is
 // MathError::division_by_zero; combining elements of different fields is domain_error; a
 // negative power is domain_error. All exact int64 rational arithmetic is overflow-checked and
@@ -60,10 +60,10 @@ public:
     // Build Q[x]/(m). The minimal polynomial is normalised to monic (dividing by its
     // leading coefficient — same ideal, same field). Fails with:
     //   * domain_error — m is the zero polynomial, a nonzero constant (degree 0), or
-    //     REDUCIBLE over Q (verified via factor_over_Q: m must be a single irreducible
+    //     REDUCIBLE over Q (verified via factor_over_Q_int64: m must be a single irreducible
     //     factor of multiplicity 1);
     //   * overflow / not_implemented — propagated from the exact arithmetic or the bounded
-    //     irreducibility search inside factor_over_Q.
+    //     irreducibility search inside factor_over_Q_int64.
     [[nodiscard]] static auto create(const RationalPoly& minimal) -> Result<NumberField>;
 
     // The degree d = deg m of the extension ([Q(alpha):Q]).
@@ -229,7 +229,7 @@ auto NumberField::create(const RationalPoly& minimal) -> Result<NumberField> {
     // Verify irreducibility over Q: the factorization of the primitive part must be a
     // single irreducible factor of multiplicity 1. A reducible m (e.g. x^2 - 1) yields
     // two factors and is rejected here, keeping the field honest.
-    auto factors = factor_over_Q(*monic);
+    auto factors = factor_over_Q_int64(*monic);
     if (!factors) {
         return make_error<NumberField>(factors.error());
     }

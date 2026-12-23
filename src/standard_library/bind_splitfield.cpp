@@ -32,7 +32,7 @@ struct Conversion<nimblecas::SplittingField> {
 }  // namespace nimblecas
 namespace nimblecas {
 static auto bind_splitfield_0(nimblecas::Library& library) -> void {
-    library.add("splitfield", "splitting_field", [](const std::span<const RationalPoly>& a0, const std::int64_t& a1) { return splitting_field(a0, a1); });
+    library.add("splitfield", "splitting_field_int64", [](const std::span<const RationalPoly>& a0, const std::int64_t& a1) { return splitting_field_int64(a0, a1); });
 }
 }  // namespace nimblecas
 namespace nimblecas {

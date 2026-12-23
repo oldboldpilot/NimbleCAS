@@ -18,7 +18,7 @@ The module adheres strictly to the **honesty boundary** (Code Policy Rule 32):
   fallible operation returns `Result<T> = std::expected<T, MathError>`. If an exact result cannot be computed within the
   configured degree bound or arithmetic limits, the function returns an honest `MathError` rather than guessing or
   silently truncating.
-- **Trager's norm algorithm (`factor_over_field`):** Given an algebraic number field $L = \mathbb{Q}(\gamma) =
+- **Trager's norm algorithm (`factor_over_field_int64`):** Given an algebraic number field $L = \mathbb{Q}(\gamma) =
   \mathbb{Q}[t]/(h(t))$ and a squarefree polynomial $f \in L[x]$, the algorithm selects an integer shift $s$ from the
   deterministic sequence $0, 1, -1, 2, -2, \dots$ and defines the shifted polynomial $g(x) = f(x - s\gamma)$. The field
   norm $N(x) = \operatorname{Norm}_{L/\mathbb{Q}}(g)$ is a polynomial in $\mathbb{Q}[x]$ of degree $[L:\mathbb{Q}] \cdot
@@ -31,11 +31,11 @@ The module adheres strictly to the **honesty boundary** (Code Policy Rule 32):
   irreducible components $N_i$ via `factor_over_Q(N)`. The corresponding $L$-factors of $g$ are computed via
   $\gcd_L(g, \operatorname{embed}_L(N_i))$, shifted back via $x \mapsto x + s\gamma$, and normalised to monic to yield
   the irreducible factors of $f$.
-- **Factorisation reconstruction tripwire:** Before returning from `factor_over_field`, the recovered monic factors are
+- **Factorisation reconstruction tripwire:** Before returning from `factor_over_field_int64`, the recovered monic factors are
   multiplied together and scaled by $f$'s leading coefficient, verifying that $f == \operatorname{lc}(f) \prod f_i$
   identically in $L[x]$. A discrepancy indicates an internal representation or embedding bug, not a mathematical
   possibility, and is reported as `MathError::domain_error` rather than presented as fact.
-- **Primitive-element search and irreducibility enforcement (`adjoin_root`):** Given a polynomial $g \in L[y]$
+- **Primitive-element search and irreducibility enforcement (`adjoin_root_int64`):** Given a polynomial $g \in L[y]$
   irreducible over $L$ with degree $e \ge 2$, the extension algebra $M_0 = L[y]/(g(y))$ has dimension $n = [L:\mathbb{Q}]
   \cdot e$ over $\mathbb{Q}$ with basis $\{ \alpha^i \beta^j : 0 \le i < [L:\mathbb{Q}], 0 \le j < e \}$ (where $\alpha$
   is $L$'s generator and $\beta$ is the residue class of $y$). The algorithm searches for a primitive element $\gamma' =
@@ -48,17 +48,17 @@ The module adheres strictly to the **honesty boundary** (Code Policy Rule 32):
   `factor_over_Q` and honestly rejects reducible polynomials with `MathError::domain_error`. The images of $\alpha$ and
   $\beta$ in $M = \mathbb{Q}[z]/(h')$ are recovered by solving the invertible linear system expressing powers $\gamma'^0,
   \dots, \gamma'^{n-1}$ against the target coordinates.
-- **Mandatory post-construction vanishing checks:** Before returning an `AdjoinedRoot`, `adjoin_root` explicitly
+- **Mandatory post-construction vanishing checks:** Before returning an `AdjoinedRoot`, `adjoin_root_int64` explicitly
   evaluates two algebraic relations in the newly constructed field $M$: $g(\operatorname{root}) == 0$ and
   $L.\operatorname{modulus}()(\operatorname{old\_generator}) == 0$. If either check fails to evaluate to zero, the
   function fails with `MathError::domain_error`.
-- **Deterministic iterated splitting and root completeness guard (`splitting_field`):** Input irreducible factors are
+- **Deterministic iterated splitting and root completeness guard (`splitting_field_int64`):** Input irreducible factors are
   sorted into a canonical order (degree ascending, then coefficient-lexicographic) solely to make the field-growth
   sequence deterministic; roots are reported in the caller's original input factor order. The starting field is
   $\mathbb{Q}[x]/(f_0)$ where $f_0$ is the first non-linear factor in canonical order (or the trivial degree-1 field
   $\mathbb{Q}[t]/(t)$ if all inputs are already linear). In each outer pass, every input polynomial is re-embedded and
-  re-factored over the current field via `factor_over_field`, and the first non-linear factor encountered is adjoined via
-  `adjoin_root`. The loop terminates when every input factor splits into linear pieces. Before returning, the function
+  re-factored over the current field via `factor_over_field_int64`, and the first non-linear factor encountered is adjoined via
+  `adjoin_root_int64`. The loop terminates when every input factor splits into linear pieces. Before returning, the function
   verifies that each input factor contributes exactly $\deg(f_i)$ pairwise-distinct roots. A failure of this guard
   surfaces as `MathError::domain_error`.
 - **Degree capping and practical envelope:** If $[L:\mathbb{Q}]$ would exceed `max_degree` at the initial field or at any
@@ -76,6 +76,8 @@ import nimblecas.splitfield;
 ```
 
 Depends on [`core`](core.md), [`ratpoly`](ratpoly.md), [`matrix`](matrix.md), [`algnum`](algnum.md), [`algpoly`](algpoly.md), [`factor`](factor.md), [`resultant`](resultant.md), and [`frobenius`](frobenius.md).
+
+The suffix `_int64` marks a result that has to fit into 64 bits. Earlier the names had no suffix: `factor_over_field`, `roots_in_field`, `adjoin_root`, `splitting_field`. These names are now the functions without a limit in [`bigsplitfield`](bigsplitfield.md).
 
 ## Data structures
 
@@ -103,17 +105,17 @@ struct SplittingField {
 ## Polynomial factorisation and roots over a number field
 
 ```cpp
-[[nodiscard]] auto factor_over_field(const NumberField& l, const AlgebraicPoly& f)
+[[nodiscard]] auto factor_over_field_int64(const NumberField& l, const AlgebraicPoly& f)
     -> Result<std::vector<AlgebraicPoly>>;
 
-[[nodiscard]] auto roots_in_field(const NumberField& l, const AlgebraicPoly& f)
+[[nodiscard]] auto roots_in_field_int64(const NumberField& l, const AlgebraicPoly& f)
     -> Result<std::vector<AlgebraicNumber>>;
 ```
 
 | Function | Behaviour |
 | :--- | :--- |
-| `factor_over_field` | Factors a squarefree polynomial $f \in L[x]$ into its monic $L$-irreducible factors using Trager's norm algorithm. A nonzero constant polynomial returns an empty vector (no non-unit factors); a linear polynomial returns itself normalised to monic. Requires $f$ to live in `l` and $f \ne 0$. Returns `MathError::not_implemented` if no integer shift in $|s| \le 2[L:\mathbb{Q}]\deg(f)$ yields a squarefree norm or if `factor_over_Q` exceeds its budget; `MathError::overflow` if an `int64` rational boundary is crossed; `MathError::domain_error` if the product reconstruction fails. |
-| `roots_in_field` | Extracts all roots of $f$ that lie in $L$, read off the degree-1 factors of `factor_over_field(l, f)` as $\lambda = -c_0 / c_1$. Order matches `factor_over_field`'s deterministic factor order. Errors propagate directly from `factor_over_field`. |
+| `factor_over_field_int64` | Factors a squarefree polynomial $f \in L[x]$ into its monic $L$-irreducible factors using Trager's norm algorithm. A nonzero constant polynomial returns an empty vector (no non-unit factors); a linear polynomial returns itself normalised to monic. Requires $f$ to live in `l` and $f \ne 0$. Returns `MathError::not_implemented` if no integer shift in $|s| \le 2[L:\mathbb{Q}]\deg(f)$ yields a squarefree norm or if `factor_over_Q` exceeds its budget; `MathError::overflow` if an `int64` rational boundary is crossed; `MathError::domain_error` if the product reconstruction fails. |
+| `roots_in_field_int64` | Extracts all roots of $f$ that lie in $L$, read off the degree-1 factors of `factor_over_field_int64(l, f)` as $\lambda = -c_0 / c_1$. Order matches `factor_over_field_int64`'s deterministic factor order. Errors propagate directly from `factor_over_field_int64`. |
 
 ### Trager's norm algorithm mechanics
 
@@ -137,13 +139,13 @@ $L$ into factorisation over $\mathbb{Q}$:
 ## Extension fields and root adjunction
 
 ```cpp
-[[nodiscard]] auto adjoin_root(const NumberField& l, const AlgebraicPoly& g)
+[[nodiscard]] auto adjoin_root_int64(const NumberField& l, const AlgebraicPoly& g)
     -> Result<AdjoinedRoot>;
 ```
 
 | Function | Behaviour |
 | :--- | :--- |
-| `adjoin_root` | Adjoins a root of an irreducible polynomial $g \in L[y]$ ($\deg(g) = e \ge 2$) to $L$, constructing the simple extension $M = \mathbb{Q}(\gamma') \cong L[y]/(g(y))$. Searches candidate primitive elements $\gamma' = \beta + c\alpha$ over $c \in \{1, -1, 2, -2, \dots\}$ up to 64 candidates. Returns `MathError::domain_error` if $g$ does not live in `l`, $\deg(g) < 2$, $g$ is reducible over $L$ (detected when $h'$ is reducible over $\mathbb{Q}$), or post-construction vanishing verification fails; `MathError::not_implemented` if candidate search is exhausted; `MathError::overflow` if an `int64` rational boundary is crossed. |
+| `adjoin_root_int64` | Adjoins a root of an irreducible polynomial $g \in L[y]$ ($\deg(g) = e \ge 2$) to $L$, constructing the simple extension $M = \mathbb{Q}(\gamma') \cong L[y]/(g(y))$. Searches candidate primitive elements $\gamma' = \beta + c\alpha$ over $c \in \{1, -1, 2, -2, \dots\}$ up to 64 candidates. Returns `MathError::domain_error` if $g$ does not live in `l`, $\deg(g) < 2$, $g$ is reducible over $L$ (detected when $h'$ is reducible over $\mathbb{Q}$), or post-construction vanishing verification fails; `MathError::not_implemented` if candidate search is exhausted; `MathError::overflow` if an `int64` rational boundary is crossed. |
 
 ### Primitive-element search and coordinate recovery
 
@@ -169,13 +171,13 @@ To represent $L[y]/(g(y))$ as a simple number field $M = \mathbb{Q}[z]/(h'(z))$:
 ## Splitting field construction
 
 ```cpp
-[[nodiscard]] auto splitting_field(std::span<const RationalPoly> irreducibles,
+[[nodiscard]] auto splitting_field_int64(std::span<const RationalPoly> irreducibles,
                                     std::int64_t max_degree) -> Result<SplittingField>;
 ```
 
 | Function | Behaviour |
 | :--- | :--- |
-| `splitting_field` | Constructs the splitting field for a batch of $\mathbb{Q}$-irreducible polynomials, returning the field and each polynomial's full set of roots in that field. Inputs are sorted into canonical order to ensure deterministic field growth; roots are returned in the caller's original sequence. Returns `MathError::domain_error` if an input polynomial has degree $< 1$ or if the post-construction completeness/distinctness check fails; `MathError::not_implemented` if field degree exceeds `max_degree` at any point, outer loop iteration cap is reached, or primitive search / factorisation limits are hit; `MathError::overflow` on arithmetic overflow. |
+| `splitting_field_int64` | Constructs the splitting field for a batch of $\mathbb{Q}$-irreducible polynomials, returning the field and each polynomial's full set of roots in that field. Inputs are sorted into canonical order to ensure deterministic field growth; roots are returned in the caller's original sequence. Returns `MathError::domain_error` if an input polynomial has degree $< 1$ or if the post-construction completeness/distinctness check fails; `MathError::not_implemented` if field degree exceeds `max_degree` at any point, outer loop iteration cap is reached, or primitive search / factorisation limits are hit; `MathError::overflow` on arithmetic overflow. |
 
 ### Iterated adjunction and verification guard
 
@@ -187,9 +189,9 @@ To represent $L[y]/(g(y))$ as a simple number field $M = \mathbb{Q}[z]/(h'(z))$:
    canonical order. If its degree exceeds `max_degree`, execution halts immediately with `MathError::not_implemented`.
 3. **Iterated factorisation loop:** An outer loop bounded by an iteration cap ($\max(\text{max\_degree}, 1) + m + 8$, where
    $m$ is the number of input polynomials) re-embeds and re-factors all input polynomials over the current field using
-   `factor_over_field`. If any factor of degree $\ge 2$ remains, the first such factor is selected. If adjoining it would
+   `factor_over_field_int64`. If any factor of degree $\ge 2$ remains, the first such factor is selected. If adjoining it would
    cause $[L:\mathbb{Q}] \cdot \deg(\text{piece})$ to exceed `max_degree`, the function returns `MathError::not_implemented`.
-   Otherwise, `adjoin_root` extends the field, and the loop repeats.
+   Otherwise, `adjoin_root_int64` extends the field, and the loop repeats.
 4. **Completeness and distinctness guard:** Once all factors split into linear pieces, the roots are extracted as $-c_0$ from
    each monic linear piece $x + c_0$. The function verifies two invariants for each input polynomial:
    - Exactly $\deg(f_i)$ roots are obtained.
@@ -200,18 +202,18 @@ To represent $L[y]/(g(y))$ as a simple number field $M = \mathbb{Q}[z]/(h'(z))$:
 
 | Condition | Error |
 | :--- | :--- |
-| `factor_over_field`: `f` does not live in `l`, or `f` is the zero polynomial | `MathError::domain_error` |
-| `factor_over_field`: Trager's shift bound $|s| \le 2[L:\mathbb{Q}]\deg(f)$ exhausted without finding a squarefree norm | `MathError::not_implemented` |
-| `factor_over_field`: `factor_over_Q(N)` exceeds internal Kronecker budget | `MathError::not_implemented` |
-| `factor_over_field`: norm degree mismatch or reconstructed product fails to equal $f$ | `MathError::domain_error` |
-| `adjoin_root`: `g` does not live in `l`, or $\deg(g) < 2$ | `MathError::domain_error` |
-| `adjoin_root`: primitive-element search exhausted (64 candidate shifts tested without degree-$n$ minimal polynomial) | `MathError::not_implemented` |
-| `adjoin_root`: minimal polynomial $h'$ is reducible over $\mathbb{Q}$ (signalling $g$ was reducible over $L$) | `MathError::domain_error` |
-| `adjoin_root`: post-construction vanishing check fails ($g(\operatorname{root}) \ne 0$ or $h(\operatorname{old\_generator}) \ne 0$) | `MathError::domain_error` |
-| `splitting_field`: an input polynomial has non-positive degree ($\deg(p) < 1$) | `MathError::domain_error` |
-| `splitting_field`: extension field degree exceeds `max_degree` (at initial field or any subsequent adjunction) | `MathError::not_implemented` |
-| `splitting_field`: outer adjunction loop exceeds iteration cap | `MathError::not_implemented` |
-| `splitting_field`: completeness guard fails (factor does not yield exactly $\deg(f_i)$ pairwise-distinct roots) | `MathError::domain_error` |
+| `factor_over_field_int64`: `f` does not live in `l`, or `f` is the zero polynomial | `MathError::domain_error` |
+| `factor_over_field_int64`: Trager's shift bound $|s| \le 2[L:\mathbb{Q}]\deg(f)$ exhausted without finding a squarefree norm | `MathError::not_implemented` |
+| `factor_over_field_int64`: `factor_over_Q(N)` exceeds internal Kronecker budget | `MathError::not_implemented` |
+| `factor_over_field_int64`: norm degree mismatch or reconstructed product fails to equal $f$ | `MathError::domain_error` |
+| `adjoin_root_int64`: `g` does not live in `l`, or $\deg(g) < 2$ | `MathError::domain_error` |
+| `adjoin_root_int64`: primitive-element search exhausted (64 candidate shifts tested without degree-$n$ minimal polynomial) | `MathError::not_implemented` |
+| `adjoin_root_int64`: minimal polynomial $h'$ is reducible over $\mathbb{Q}$ (signalling $g$ was reducible over $L$) | `MathError::domain_error` |
+| `adjoin_root_int64`: post-construction vanishing check fails ($g(\operatorname{root}) \ne 0$ or $h(\operatorname{old\_generator}) \ne 0$) | `MathError::domain_error` |
+| `splitting_field_int64`: an input polynomial has non-positive degree ($\deg(p) < 1$) | `MathError::domain_error` |
+| `splitting_field_int64`: extension field degree exceeds `max_degree` (at initial field or any subsequent adjunction) | `MathError::not_implemented` |
+| `splitting_field_int64`: outer adjunction loop exceeds iteration cap | `MathError::not_implemented` |
+| `splitting_field_int64`: completeness guard fails (factor does not yield exactly $\deg(f_i)$ pairwise-distinct roots) | `MathError::domain_error` |
 | Any arithmetic operation exceeds `int64` rational boundaries (degree multiplication, resultant, interpolation, matrix solve) | `MathError::overflow` |
 
 ## Worked examples
@@ -229,14 +231,14 @@ import nimblecas.splitfield;
 
 using nimblecas::AlgebraicNumber;
 using nimblecas::AlgebraicPoly;
-using nimblecas::adjoin_root;
-using nimblecas::factor_over_field;
+using nimblecas::adjoin_root_int64;
+using nimblecas::factor_over_field_int64;
 using nimblecas::MathError;
 using nimblecas::NumberField;
 using nimblecas::Rational;
 using nimblecas::RationalPoly;
-using nimblecas::roots_in_field;
-using nimblecas::splitting_field;
+using nimblecas::roots_in_field_int64;
+using nimblecas::splitting_field_int64;
 
 // Helper to construct a RationalPoly from ascending integer coefficients.
 auto rpoly = [](std::vector<std::int64_t> asc) -> RationalPoly {
@@ -254,11 +256,11 @@ const RationalPoly minpoly_q2 = rpoly({-2, 0, 1});  // t^2 - 2
 auto q2 = NumberField::create(minpoly_q2).value();
 const AlgebraicPoly f = AlgebraicPoly::embed(q2, minpoly_q2);
 
-auto facs = factor_over_field(q2, f).value();
+auto facs = factor_over_field_int64(q2, f).value();
 facs.size() == 2;
 facs[0].degree() == 1 && facs[1].degree() == 1;
 
-auto rts = roots_in_field(q2, f).value();
+auto rts = roots_in_field_int64(q2, f).value();
 rts.size() == 2;
 auto sq = rts[0].multiply(rts[0]).value();
 sq.is_equal(q2.from_rational(Rational::from_int(2)));  // root^2 == 2
@@ -266,7 +268,7 @@ sq.is_equal(q2.from_rational(Rational::from_int(2)));  // root^2 == 2
 // 2. Simple extension via primitive-element search:
 // Adjoining a root of x^2 - 3 to Q(sqrt2) constructs Q(sqrt2, sqrt3) of degree 4.
 const AlgebraicPoly g = AlgebraicPoly::embed(q2, rpoly({-3, 0, 1}));  // x^2 - 3
-auto adj = adjoin_root(q2, g).value();
+auto adj = adjoin_root_int64(q2, g).value();
 adj.field.degree() == 4;
 
 // The image of the old generator squares to 2, and the adjoined root squares to 3:
@@ -279,7 +281,7 @@ rt2.is_equal(adj.field.from_rational(Rational::from_int(3)));  // root^2 == 3
 // 3. Splitting field of the cyclic cubic x^3 - 3x - 1:
 // The Galois group is A3 (cyclic of order 3), so all three roots lie in the degree-3 field.
 std::vector<RationalPoly> cyclic_cubic{rpoly({-1, -3, 0, 1})};
-auto sf_cyclic = splitting_field(cyclic_cubic, /*max_degree=*/12).value();
+auto sf_cyclic = splitting_field_int64(cyclic_cubic, /*max_degree=*/12).value();
 sf_cyclic.field.degree() == 3;
 const auto& cyclic_roots = sf_cyclic.roots[0].second;
 cyclic_roots.size() == 3;
@@ -292,13 +294,13 @@ cyclic_roots.size() == 3;
 // 4. Honest refusal when degree bound is exceeded:
 // x^3 - 2 has splitting field of degree 6; max_degree = 2 refuses honestly.
 std::vector<RationalPoly> x3_minus_2{rpoly({-2, 0, 0, 1})};
-auto sf_capped = splitting_field(x3_minus_2, /*max_degree=*/2);
+auto sf_capped = splitting_field_int64(x3_minus_2, /*max_degree=*/2);
 sf_capped.error() == MathError::not_implemented;
 
 // 5. The int64 arithmetic ceiling:
 // Splitting x^3 - 2 completely requires degree-9 and degree-18 Trager norms. Under int64
 // Rational arithmetic, this boundary may encounter overflow:
-auto sf_cubic = splitting_field(x3_minus_2, /*max_degree=*/12);
+auto sf_cubic = splitting_field_int64(x3_minus_2, /*max_degree=*/12);
 if (!sf_cubic) {
     // Returns MathError::not_implemented or MathError::overflow honestly when int64 saturates.
     bool honest_failure = (sf_cubic.error() == MathError::not_implemented ||
@@ -315,6 +317,6 @@ if (!sf_cubic) {
 - [`nimblecas.ratpoly`](ratpoly.md) — rational arithmetic and univariate polynomials over $\mathbb{Q}$.
 - [`nimblecas.factor`](factor.md) — exact polynomial factorisation over $\mathbb{Q}$ (`factor_over_Q`).
 - [`nimblecas.resultant`](resultant.md) — polynomial resultant used to evaluate field norms without normalisation.
-- [`nimblecas.frobenius`](frobenius.md) — minimal polynomial calculation via Frobenius form in `adjoin_root`.
+- [`nimblecas.frobenius`](frobenius.md) — minimal polynomial calculation via Frobenius form in `adjoin_root_int64`.
 - [`nimblecas.jordan`](jordan.md) — exact Jordan canonical form computation over splitting fields.
 - [Documentation hub](../Index.md)

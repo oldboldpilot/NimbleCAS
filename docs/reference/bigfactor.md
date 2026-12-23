@@ -48,6 +48,9 @@ import nimblecas.bigfactor;
 Depends on [`core`](core.md), `bigint`, `bigrational`, and
 [`bigratpoly`](bigratpoly.md).
 
+The versions with results in 64 bits are in [`factor`](factor.md), with the suffix `_int64`. They had the same names
+as the functions here until 2026-12-23.
+
 ## The honesty boundary
 
 - **`MathError::overflow` is never produced.** Every arithmetic step is exact

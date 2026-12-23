@@ -15,7 +15,6 @@ using CVector = std::vector<Complex>;
 using RVector = std::vector<double>;
 
 constexpr std::size_t kMaxLength = std::size_t{1} << 24U;
-constexpr std::size_t kMaxRadix = 31;
 constexpr std::size_t kMaxFractional = 256;
 constexpr double kTau = 2.0 * std::numbers::pi;
 constexpr double kEps = std::numeric_limits<double>::epsilon();
@@ -55,75 +54,15 @@ template <class T>
     return std::polar(1.0, -kTau * static_cast<double>(num % den) / static_cast<double>(den));
 }
 
-[[nodiscard]] auto smallest_factor(std::size_t n) -> std::size_t {
-    for (std::size_t p : {std::size_t{4}, std::size_t{2}}) {
-        if (n % p == 0) {
-            return p;
-        }
-    }
-    for (std::size_t p = 3; p * p <= n; p += 2) {
-        if (n % p == 0) {
-            return p;
-        }
-    }
-    return n;
-}
-
-// Forward transform of any length: decimation in time over the factors of n. `roots` holds the
-// n-th roots of unity of the outermost length, which every inner length divides.
-[[nodiscard]] auto mixed_radix(const CVector& x, const CVector& roots) -> Result<CVector> {
-    const std::size_t n = x.size();
-    if (n == 1) {
-        return x;
-    }
-    const std::size_t p = smallest_factor(n);
-    if (p > kMaxRadix && p == n) {
-        return fft(x);
-    }
-    const std::size_t m = n / p;
-    const std::size_t step = roots.size() / n;
-    std::vector<CVector> parts;
-    parts.reserve(p);
-    for (std::size_t r = 0; r < p; ++r) {
-        CVector part(m);
-        for (std::size_t j = 0; j < m; ++j) {
-            part[j] = x.at(j * p + r);
-        }
-        auto done = mixed_radix(part, roots);
-        if (!done) {
-            return done;
-        }
-        parts.push_back(std::move(*done));
-    }
-    CVector out(n);
-    for (std::size_t k = 0; k < n; ++k) {
-        const std::size_t low = k % m;
-        Complex sum{};
-        std::size_t turn = 0;
-        for (const CVector& part : parts) {
-            sum += part.at(low) * roots.at(turn * step);
-            turn = (turn + k) % n;
-        }
-        out[k] = sum;
-    }
-    return out;
-}
-
 // sign -1 is the forward transform, +1 the unnormalized inverse.
 [[nodiscard]] auto transform(CVector x, int sign) -> Result<CVector> {
-    const std::size_t n = x.size();
-    if (sign > 0) {
-        std::ranges::for_each(x, [](Complex& v) { v = std::conj(v); });
-    }
-    CVector roots(n);
-    for (std::size_t k = 0; k < n; ++k) {
-        roots[k] = root(k, n);
-    }
-    auto out = mixed_radix(x, roots);
-    if (out && sign > 0) {
-        std::ranges::for_each(*out, [](Complex& v) { v = std::conj(v); });
-    }
-    return out;
+    const auto conjugated = [sign](CVector v) {
+        if (sign > 0) {
+            std::ranges::for_each(v, [](Complex& z) { z = std::conj(z); });
+        }
+        return v;
+    };
+    return fft(conjugated(std::move(x))).transform(conjugated);
 }
 
 [[nodiscard]] auto scaled(Result<CVector> v, double factor) -> Result<CVector> {
