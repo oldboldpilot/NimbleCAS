@@ -22,12 +22,15 @@ Depends on [`statbase`](statbase.md). Exact rational least squares is in
 - GLM standard errors come from the expected information (Fisher scoring). The dispersion of the
   gaussian and gamma families is Pearson chi-square over residual degrees of freedom; AIC and BIC
   count the coefficients only. The gamma log likelihood uses that dispersion.
+- With the log link, a gamma model with responses that span more than about 6 magnitudes is sometimes
+  refused with `not_converged`.
 - Separation is tested for binomial, poisson and negative binomial models with a non-identity link
   by a linear feasibility problem in floating point. Data separated by less than about 1e-8 of
   their scale are not distinguished from separated data.
 - `robust_regression` with the bisquare loss returns the local solution reached from the Huber fit.
 - The studentized range and Dunnett probabilities are integrated numerically. They are checked
-  against SciPy to about 1e-9 relative (1e-5 near 1e-8). `dunnett` returns `not_implemented` when a
+  against SciPy to about 1e-9 relative (1e-5 near 1e-8), and for two groups against Student's
+  distribution up to 1e18 degrees of freedom. `dunnett` returns `not_implemented` when a
   group is more than 625 times as large as the control.
 - At most 200 groups for the studentized range, 50 for `tukey_hsd` and `dunnett`, 500 cells for
   the two-way layout, 5000 points for `theil_sen`.

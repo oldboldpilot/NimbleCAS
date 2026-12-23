@@ -110,35 +110,69 @@ struct Mean {
     return 1.0;
 }
 
-// y log(y / mu), zero at y = 0.
-[[nodiscard]] auto entropy_term(double y, double mu) -> double {
-    return y > 0.0 ? y * std::log(y / mu) : 0.0;
-}
-
-[[nodiscard]] auto unit_deviance(const GlmSpec& spec, double y, const Mean& m) -> double {
-    double d = 0.0;
-    switch (spec.family) {
-        case GlmFamily::gaussian: d = (y - m.mu) * (y - m.mu); break;
-        case GlmFamily::binomial:
-            d = 2.0 * (entropy_term(y, m.mu) + entropy_term(1.0 - y, m.complement));
-            break;
-        case GlmFamily::poisson: d = 2.0 * (entropy_term(y, m.mu) - (y - m.mu)); break;
-        case GlmFamily::gamma: {
-            const double r = (y - m.mu) / m.mu;
-            d = 2.0 * (r - std::log1p(r));
-            break;
-        }
-        case GlmFamily::negative_binomial:
-            d = 2.0 * (entropy_term(y, m.mu) -
-                       (y + spec.shape) * std::log1p((y - m.mu) / (m.mu + spec.shape)));
-            break;
-    }
-    return std::max(d, 0.0);
-}
-
 // y - mu, from the complement where mu is close to 1.
 [[nodiscard]] auto residual(GlmFamily family, double y, const Mean& m) -> double {
     return family == GlmFamily::binomial && m.mu > 0.5 ? (y - 1.0) + m.complement : y - m.mu;
+}
+
+// y log(y / mu) - d with d = y - mu, which the caller knows best. Not negative, and tiny compared
+// with its parts when y is close to mu.
+[[nodiscard]] auto divergence(double y, double mu, double d) -> double {
+    if (y == 0.0) {
+        return mu;
+    }
+    if (std::abs(d) >= 0.1 * (y + mu)) {
+        return y * (std::log(y) - std::log(mu)) - d;
+    }
+    // With v = d / (y + mu), log(y / mu) = 2 (v + v^3 / 3 + v^5 / 5 + ...).
+    const double v = d / (y + mu);
+    double sum = d * v;
+    double power = 2.0 * y * v;
+    for (int j = 3; j < 40; j += 2) {
+        power *= v * v;
+        sum += power / j;
+    }
+    return sum;
+}
+
+// a log((a + d) / a) for a > 0 and d > -a.
+[[nodiscard]] auto scaled_log_ratio(double a, double d) -> double {
+    return a * (std::abs(d) < 0.5 * a ? std::log1p(d / a) : std::log(a + d) - std::log(a));
+}
+
+[[nodiscard]] auto unit_deviance(const GlmSpec& spec, double y, const Mean& m) -> double {
+    const double d = residual(spec.family, y, m);
+    double value = 0.0;
+    switch (spec.family) {
+        case GlmFamily::gaussian: value = d * d; break;
+        case GlmFamily::binomial:
+            value = 2.0 * (divergence(y, m.mu, d) + divergence(1.0 - y, m.complement, -d));
+            break;
+        case GlmFamily::poisson: value = 2.0 * divergence(y, m.mu, d); break;
+        case GlmFamily::gamma: value = 2.0 * divergence(m.mu, y, -d) / m.mu; break;
+        case GlmFamily::negative_binomial: {
+            const double k = spec.shape;
+            if (k > m.mu) {
+                value = 2.0 * (divergence(y, m.mu, d) - divergence(y + k, m.mu + k, d));
+            } else {
+                // y log(y (mu + k) / (mu (y + k))) - k log((y + k) / (mu + k)), each of order k
+                const double shift = d * (k / m.mu) / (y + k);
+                value = 2.0 * ((y > 0.0 ? y * std::log1p(shift) : 0.0) -
+                               k / (m.mu + k) * scaled_log_ratio(m.mu + k, d));
+            }
+            break;
+        }
+    }
+    return std::max(value, 0.0);
+}
+
+// log gamma(a) - [(a - 1/2) log a - a + log(2 pi) / 2], the error of Stirling's formula.
+[[nodiscard]] auto stirling_error(double a) -> double {
+    if (a < 15.0) {
+        return std::lgamma(a) - (a - 0.5) * std::log(a) + a - 0.5 * std::log(2.0 * std::numbers::pi);
+    }
+    const double r = 1.0 / (a * a);
+    return (1.0 / 12.0 - r * (1.0 / 360.0 - r * (1.0 / 1260.0 - r * (1.0 / 1680.0 - r / 1188.0)))) / a;
 }
 
 struct Problem {
@@ -203,6 +237,23 @@ struct State {
     return householder_least_squares(a, z);
 }
 
+// Newton's step for the gamma family with the log link, whose second derivative y / mu is
+// positive. Scoring takes 1 for it, and crawls where the responses span many magnitudes.
+[[nodiscard]] auto gamma_newton_step(const Problem& pr, const State& s) -> Result<LeastSquaresFit> {
+    RealMatrix a(pr.x.rows(), pr.x.cols());
+    Values z(pr.x.rows(), 0.0);
+    for (std::size_t i = 0; i < z.size(); ++i) {
+        const double ratio = pr.y[i] / s.means[i].mu;
+        if (pr.weights[i] == 0.0 || !(ratio > 0.0)) {
+            continue;
+        }
+        const double root = std::sqrt(pr.weights[i] * ratio);
+        std::ranges::transform(pr.x.row(i), a.row(i).begin(), [root](double e) { return e * root; });
+        z[i] = root - pr.weights[i] / root;
+    }
+    return householder_least_squares(a, z);
+}
+
 struct Solution {
     State state;
     RealMatrix unscaled;  // (X'WX)^-1 at the solution
@@ -263,16 +314,28 @@ struct Solution {
                 size = std::max(size, d / (std::sqrt(step->unscaled_covariance.at(j, j)) * noise));
             }
         }
-        std::optional<State> next;
-        double t = 1.0;
-        for (int halving = 0; halving < 60 && !next; ++halving, t *= 0.5) {
-            Values beta = current.beta;
-            for (std::size_t j = 0; j < p; ++j) {
-                beta[j] += t * step->coefficients[j];
+        const auto advance = [&](const Values& direction) {
+            std::optional<State> moved;
+            double t = 1.0;
+            for (int halving = 0; halving < 60 && !moved; ++halving, t *= 0.5) {
+                Values beta = current.beta;
+                for (std::size_t j = 0; j < p; ++j) {
+                    beta[j] += t * direction[j];
+                }
+                moved = evaluate(pr, spec, std::move(beta));
+                if (moved &&
+                    moved->deviance > current.deviance + 1e-12 * (current.deviance + 0.1)) {
+                    moved.reset();
+                }
             }
-            next = evaluate(pr, spec, std::move(beta));
-            if (next && next->deviance > current.deviance + 1e-12 * (current.deviance + 0.1)) {
-                next.reset();
+            return moved;
+        };
+        std::optional<State> next = advance(step->coefficients);
+        if (spec.family == GlmFamily::gamma && spec.link == GlmLink::log) {
+            const auto newton = gamma_newton_step(pr, current);
+            auto other = newton ? advance(newton->coefficients) : std::nullopt;
+            if (other && (!next || other->deviance < next->deviance)) {
+                next = std::move(other);
             }
         }
         const bool small = size <= 1e-10 || (!next && size <= 1e-6);
@@ -440,8 +503,22 @@ struct Solution {
     return !*overlap;
 }
 
+// The log probability of s successes in n trials (both real), with s - n mu = d.
+[[nodiscard]] auto log_binomial(double s, double n, const Mean& m, double d) -> double {
+    const double rest = n - s;
+    if (s == 0.0 || rest == 0.0) {
+        return s == 0.0 ? n * std::log(m.complement) : n * std::log(m.mu);
+    }
+    return stirling_error(n) - stirling_error(s) - stirling_error(rest) - divergence(s, n * m.mu, d) -
+           divergence(rest, n * m.complement, -d) +
+           0.5 * (std::log(n / rest) - std::log(s) - std::log(2.0 * std::numbers::pi));
+}
+
+// The probabilities are taken from Stirling's formula and the deviance (C. Loader, 2000): the
+// logarithms of the gamma functions of large arguments would cancel.
 [[nodiscard]] auto log_likelihood(const Problem& pr, const GlmSpec& spec, const State& s,
                                   double dispersion, double count) -> double {
+    const double log_two_pi = std::log(2.0 * std::numbers::pi);
     double sum = 0.0;
     for (std::size_t i = 0; i < pr.x.rows(); ++i) {
         const double w = pr.weights[i];
@@ -450,39 +527,36 @@ struct Solution {
         }
         const double y = pr.y[i];
         const Mean& m = s.means[i];
+        const double d = residual(spec.family, y, m);
         switch (spec.family) {
             case GlmFamily::gaussian: sum += 0.5 * std::log(w); break;
-            case GlmFamily::binomial: {
-                const double successes = w * y;
-                sum += std::lgamma(w + 1.0) - std::lgamma(successes + 1.0) -
-                       std::lgamma(w - successes + 1.0);
-                if (y > 0.0) {
-                    sum += successes * std::log(m.mu);
-                }
-                if (y < 1.0) {
-                    sum += (w - successes) * std::log(m.complement);
-                }
-                break;
-            }
+            case GlmFamily::binomial: sum += log_binomial(w * y, w, m, w * d); break;
             case GlmFamily::poisson:
-                sum += w * ((y > 0.0 ? y * std::log(m.mu) : 0.0) - m.mu - std::lgamma(y + 1.0));
+                sum += w * (y > 0.0 ? -divergence(y, m.mu, d) - stirling_error(y) -
+                                          0.5 * (log_two_pi + std::log(y))
+                                    : -m.mu);
                 break;
             case GlmFamily::gamma: {
                 const double a = w / dispersion;
-                sum += a * std::log(a * y / m.mu) - a * y / m.mu - std::log(y) - std::lgamma(a);
+                sum += -0.5 * a * unit_deviance(spec, y, m) + 0.5 * (std::log(a) - log_two_pi) -
+                       stirling_error(a) - std::log(y);
                 break;
             }
             case GlmFamily::negative_binomial: {
                 const double k = spec.shape;
-                sum += w * (std::lgamma(y + k) - std::lgamma(k) - std::lgamma(y + 1.0) -
-                            k * std::log1p(m.mu / k) +
-                            (y > 0.0 ? y * std::log(m.mu / (m.mu + k)) : 0.0));
+                if (y == 0.0) {
+                    sum -= w * k * std::log1p(m.mu / k);
+                    break;
+                }
+                // k / (k + y) times the probability of y in k + y trials
+                const Mean share{m.mu / (m.mu + k), k / (m.mu + k), 0.0};
+                sum += w * (log_binomial(y, y + k, share, k * d / (m.mu + k)) - std::log1p(y / k));
                 break;
             }
         }
     }
     if (spec.family == GlmFamily::gaussian) {
-        sum -= 0.5 * count * (std::log(2.0 * std::numbers::pi * s.deviance / count) + 1.0);
+        sum -= 0.5 * count * (log_two_pi + std::log(s.deviance / count) + 1.0);
     }
     return sum;
 }
