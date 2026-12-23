@@ -3613,6 +3613,17 @@ target_link_libraries(heat_conduction_tests PRIVATE nimblecas_heat_conduction ni
 add_test(NAME heat_conduction_tests COMMAND heat_conduction_tests)
 nimblecas_add_fuzz(heat_conduction)
 
+# ---- nimblecas.heat_convection : correlations and heat exchangers (BL-025c) ----
+add_library(nimblecas_heat_convection ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_heat_convection PUBLIC
+  FILE_SET CXX_MODULES FILES src/heat_convection/heat_convection.cppm)
+target_sources(nimblecas_heat_convection PRIVATE src/heat_convection/heat_convection.cpp)
+target_link_libraries(nimblecas_heat_convection PUBLIC nimblecas_core std_module PRIVATE nimblecas_scalar_root)
+add_executable(heat_convection_tests tests/heat_convection_tests.cpp)
+target_link_libraries(heat_convection_tests PRIVATE nimblecas_heat_convection nimblecas_testing nimblecas_core std_module)
+add_test(NAME heat_convection_tests COMMAND heat_convection_tests)
+nimblecas_add_fuzz(heat_convection)
+
 # ---- nimblecas.statistical_mechanics : ensembles, quantum gases, spin models ----
 add_library(nimblecas_statistical_mechanics ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_statistical_mechanics PUBLIC
