@@ -3279,7 +3279,7 @@ if(NIMBLECAS_PYTHON)
   find_package(Python 3.10 COMPONENTS Interpreter Development.Module REQUIRED)
   find_package(nanobind CONFIG REQUIRED)
 
-  nanobind_add_module(nimblecas_ext src/bindings/bindings.cpp)
+  nanobind_add_module(nimblecas_ext PROTECT_STACK src/bindings/bindings.cpp)
   target_link_libraries(nimblecas_ext
     PRIVATE nimblecas_pricing nimblecas_finance nimblecas_analytics nimblecas_currency
             nimblecas_bigdecimal nimblecas_bigrational nimblecas_bigint nimblecas_svgplot
