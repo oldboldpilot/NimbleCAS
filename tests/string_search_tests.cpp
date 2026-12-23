@@ -36,7 +36,7 @@ auto main() -> int {
                   t.expect(knuth_morris_pratt("aaaaa", "aa") == overlapping && boyer_moore("aaaaa", "aa") == overlapping &&
                                horspool("aaaaa", "aa") == overlapping && rabin_karp("aaaaa", "aa", 99) == overlapping, "overlaps");
                   t.expect(boyer_moore("ab", "") == Positions{0, 1, 2} && boyer_moore("ab", "abc").empty(), "empty and too long");
-                  t.expect(shift_and("a", std::string(65, 'a')).error() == MathError::not_implemented, "65 bytes");
+                  t.expect(shift_and("a", std::string(65, 'a')) == std::unexpected(MathError::not_implemented), "65 bytes");
               })
         .test("many patterns",
               [](TestContext& t) {

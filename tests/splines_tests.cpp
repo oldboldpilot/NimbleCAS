@@ -281,37 +281,37 @@ auto main() -> int {
                   // Unsorted knots for a cubic spline.
                   auto badx = rats({0, 2, 1});
                   auto goody = rats({0, 1, 2});
-                  t.expect(CubicSpline::natural(badx, goody).error() == MathError::domain_error,
+                  t.expect(CubicSpline::natural(badx, goody) == std::unexpected(MathError::domain_error),
                            "natural spline rejects unsorted knots");
                   // Size mismatch.
                   auto x3 = rats({0, 1, 2});
                   auto y2 = rats({0, 1});
-                  t.expect(CubicSpline::natural(x3, y2).error() == MathError::domain_error,
+                  t.expect(CubicSpline::natural(x3, y2) == std::unexpected(MathError::domain_error),
                            "natural spline rejects size mismatch");
                   // Periodic without y_0 == y_n.
                   auto px = rats({0, 1, 2, 3});
                   auto py = rats({0, 1, 2, 9});
-                  t.expect(CubicSpline::periodic(px, py).error() == MathError::domain_error,
+                  t.expect(CubicSpline::periodic(px, py) == std::unexpected(MathError::domain_error),
                            "periodic spline requires y_0 == y_n");
                   // Bezier t outside [0, 1].
                   const auto bez = BezierCurve::make(rats({1, 2, 3})).value();
-                  t.expect(bez.evaluate(ri(2)).error() == MathError::domain_error,
+                  t.expect(bez.evaluate(ri(2)) == std::unexpected(MathError::domain_error),
                            "Bezier rejects t > 1");
-                  t.expect(bez.evaluate(ri(-1)).error() == MathError::domain_error,
+                  t.expect(bez.evaluate(ri(-1)) == std::unexpected(MathError::domain_error),
                            "Bezier rejects t < 0");
                   // Empty Bezier.
-                  t.expect(BezierCurve::make({}).error() == MathError::domain_error,
+                  t.expect(BezierCurve::make({}) == std::unexpected(MathError::domain_error),
                            "Bezier rejects empty control set");
                   // B-spline knot/size-relation violation.
                   const auto knots = rats({0, 0, 1, 1});
                   const auto ctrl = rats({0, 1, 2});  // wrong count for degree 1 (needs 2)
-                  t.expect(BSpline::make(knots, ctrl, 1).error() == MathError::domain_error,
+                  t.expect(BSpline::make(knots, ctrl, 1) == std::unexpected(MathError::domain_error),
                            "B-spline rejects a bad size relation");
                   // NURBS weight/control mismatch.
                   const auto nk = rats({0, 0, 1, 1});
                   const auto nc = rats({0, 2});
                   const auto nw = rats({1});  // wrong weight count
-                  t.expect(NurbsCurve::make(nk, nc, nw, 1).error() == MathError::domain_error,
+                  t.expect(NurbsCurve::make(nk, nc, nw, 1) == std::unexpected(MathError::domain_error),
                            "NURBS rejects weight/control mismatch");
               })
         .run();

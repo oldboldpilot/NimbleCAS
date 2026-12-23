@@ -137,7 +137,7 @@ auto irreducible(std::int64_t degree, std::int64_t pick, std::int64_t k, std::in
 auto is(const Result<Number>& r, const V& expected, bool small, std::string_view name)
     -> fuzz::Verdict {
     if (!r) {
-        return !small && r.error() == MathError::overflow ? fuzz::skip()
+        return !small && r == std::unexpected(MathError::overflow) ? fuzz::skip()
                          : fuzz::Verdict{std::format("{}: refused: {}", name,
                                                      to_string_view(r.error()))};
     }
@@ -221,8 +221,8 @@ auto arithmetic(std::int64_t degree, std::int64_t pick, std::int64_t k, const Po
     const auto inverse = b->inverse();
     const auto quotient = a->divide(*b);
     if (b->is_zero()) {
-        return holds(!inverse && !quotient && inverse.error() == MathError::division_by_zero &&
-                         quotient.error() == MathError::division_by_zero,
+        return holds(!inverse && !quotient && inverse == std::unexpected(MathError::division_by_zero) &&
+                         quotient == std::unexpected(MathError::division_by_zero),
                      "divided by zero");
     }
     // The modulus is irreducible, so every other element has an inverse.
@@ -239,7 +239,7 @@ auto arithmetic(std::int64_t degree, std::int64_t pick, std::int64_t k, const Po
         return "an inverse was refused";
     }
     const auto negative = a->pow(-1 - e);
-    return holds(!negative && negative.error() == MathError::domain_error, "a negative power");
+    return holds(!negative && negative == std::unexpected(MathError::domain_error), "a negative power");
 }
 
 auto parts(std::int64_t degree, std::int64_t pick, std::int64_t k, const Poly& p,

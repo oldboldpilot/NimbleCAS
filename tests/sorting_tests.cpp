@@ -72,7 +72,7 @@ auto main() -> int {
                   a = v;
                   t.expect(sorting::counting_sort(a, 909).has_value() && a == want, "counting");
                   a = v;
-                  t.expect(sorting::counting_sort(a, 908).error() == MathError::domain_error &&
+                  t.expect(sorting::counting_sort(a, 908) == std::unexpected(MathError::domain_error) &&
                                a == v, "a key out of range changes nothing");
                   t.expect(!sorting::radix_sort(a, 0) && !sorting::radix_sort(a, 17), "digits");
                   std::vector<double> d{0.5, 0.0, 0.999, 0.25};
@@ -116,8 +116,8 @@ auto main() -> int {
                   }
                   // lg 1000! = 8529.398...
                   t.expect_eq(sorting::comparison_lower_bound(1000).value(), 8530U, "ceil(lg 1000!)");
-                  t.expect(sorting::minimum_comparisons(23).error() == MathError::not_implemented, "open");
-                  t.expect(sorting::comparison_lower_bound(5001).error() == MathError::overflow, "limit");
+                  t.expect(sorting::minimum_comparisons(23) == std::unexpected(MathError::not_implemented), "open");
+                  t.expect(sorting::comparison_lower_bound(5001) == std::unexpected(MathError::overflow), "limit");
               })
         .test("merge insertion attains its bound",
               [](TestContext& t) {
@@ -198,7 +198,7 @@ auto main() -> int {
                   // Three tapes: consecutive Fibonacci numbers, F(93) being the last below 2^64.
                   t.expect(sorting::polyphase_distribution(92, 3).value().front() == 12200160415121876738U,
                            "F(93)");
-                  t.expect(sorting::polyphase_distribution(93, 3).error() == MathError::overflow, "F(94)");
+                  t.expect(sorting::polyphase_distribution(93, 3) == std::unexpected(MathError::overflow), "F(94)");
                   t.expect(!sorting::polyphase_distribution(1, 2), "two tapes");
                   std::vector<std::vector<int>> runs;
                   for (int i = 33; i-- > 0;) {
@@ -229,7 +229,7 @@ auto main() -> int {
                       t.expect_eq(network.comparators.size(), least[n], "fewest");
                       t.expect(sorting::sorts_everything(network).value(), "the best networks sort");
                   }
-                  t.expect(sorting::optimal_network(11).error() == MathError::not_implemented, "11 lines");
+                  t.expect(sorting::optimal_network(11) == std::unexpected(MathError::not_implemented), "11 lines");
                   // Sixteen lines: ten steps, and 80 comparators for the bitonic sorter.
                   t.expect_eq(sorting::network_depth(sorting::merge_exchange_network(16).value()).value(), 10U, "depth");
                   t.expect_eq(sorting::bitonic_network(16)->comparators.size(), 80U, "bitonic size");
@@ -239,8 +239,8 @@ auto main() -> int {
                   t.expect(!sorting::sorts_everything(broken).value(), "18 comparators do not sort 8");
                   broken.comparators.push_back({3, 8});
                   t.expect(!sorting::network_depth(broken) && !sorting::sorts_everything(broken), "a line too many");
-                  t.expect(sorting::sorts_everything(sorting::merge_exchange_network(25).value()).error() ==
-                               MathError::not_implemented, "2^25 inputs");
+                  t.expect(sorting::sorts_everything(sorting::merge_exchange_network(25).value()) ==
+                               std::unexpected(MathError::not_implemented), "2^25 inputs");
                   t.expect(!sorting::merge_exchange_network(4097), "limit");
               })
         .test("inversions",

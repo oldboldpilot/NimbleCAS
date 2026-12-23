@@ -440,7 +440,7 @@ auto main() -> int {
                   auto rejected = solve_linear_dae(E, Amat, f, x0_bad, order,
                                                    ConsistencyPolicy::require);
                   t.expect(!rejected.has_value() &&
-                               rejected.error() == MathError::domain_error,
+                               rejected == std::unexpected(MathError::domain_error),
                            "ConsistencyPolicy::require rejects the inconsistent x0 (domain_error)");
 
                   auto proj_x0 = project_to_consistent(E, Amat, f, x0_bad, order);

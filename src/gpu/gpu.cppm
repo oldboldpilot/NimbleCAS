@@ -3,9 +3,9 @@
 // @author Olumuyiwa Oluwasanmi
 //
 // Optional — built only when configured with -DNIMBLECAS_CUDA=ON and an available nvcc
-// (see CMakeLists.txt). The kernels are reached through the plain C ABI of gpu_bridge.h,
-// so this module holds no CUDA types; it only marshals std::span/std::vector across the
-// boundary and maps CUDA failures onto MathError (Rule 32 — no exceptions).
+// (see CMakeLists.txt). The kernels are reached through the functions of gpu_bridge.h, which
+// take views of host memory; this module checks the arguments and maps a failure of the backend
+// onto MathError (Rule 32 — no exceptions).
 
 module;
 #include "gpu_bridge.h"
@@ -28,10 +28,15 @@ import nimblecas.sde;       // FAMILY K CPU fallback (SDE ensemble terminal inte
 export namespace nimblecas::gpu {
 
 // Number of CUDA-capable devices detected (0 when no GPU / CUDA runtime is present).
-[[nodiscard]] auto device_count() -> int { return nimblecas_gpu_device_count(); }
+[[nodiscard]] auto device_count() -> int { return gpu_bridge::device_count(); }
 
 // Whether at least one GPU is available for computation.
 [[nodiscard]] auto available() -> bool { return device_count() > 0; }
+
+// Whether the kernels that exist for CUDA only can run. Without them their functions do what they
+// do without a device (compute on the CPU, or return gpu_error where there is no such path), also
+// on a machine with a ROCm or Metal device.
+[[nodiscard]] auto cuda_available() -> bool { return gpu_bridge::kHasEveryKernel && available(); }
 
 // Whether multiple GPUs are available for device-sharded execution.
 [[nodiscard]] auto multi_gpu_available() -> bool { return device_count() > 1; }
@@ -86,7 +91,7 @@ inline constexpr int kGpuFftMaxLen = 2048;
 [[nodiscard]] auto index_probe_batch(std::span<const std::uint64_t> clause_keys,
                                      std::span<const std::uint64_t> goal_keys)
     -> Result<std::vector<std::uint64_t>> {
-    if (!available()) {
+    if (!cuda_available()) {
         return make_error<std::vector<std::uint64_t>>(MathError::gpu_error);
     }
     constexpr std::size_t int_cap = static_cast<std::size_t>(std::numeric_limits<int>::max());
@@ -98,9 +103,7 @@ inline constexpr int kGpuFftMaxLen = 2048;
     if (out.empty()) {
         return out;  // nothing to probe is not a failure
     }
-    const int rc = nimblecas_gpu_index_probe_batch(
-        clause_keys.data(), static_cast<int>(clause_keys.size()), goal_keys.data(),
-        static_cast<int>(goal_keys.size()), out.data());
+    const int rc = gpu_bridge::index_probe_batch(clause_keys, goal_keys, out);
     if (rc != 0) {
         return make_error<std::vector<std::uint64_t>>(MathError::gpu_error);
     }
@@ -111,7 +114,7 @@ inline constexpr int kGpuFftMaxLen = 2048;
 // or a CUDA call fails, and MathError::overflow when a size exceeds the int kernel bound.
 [[nodiscard]] auto poly_eval(std::span<const double> coeffs, std::span<const double> x)
     -> Result<std::vector<double>> {
-    if (!available()) {
+    if (!cuda_available()) {
         return make_error<std::vector<double>>(MathError::gpu_error);
     }
     constexpr auto int_max = static_cast<std::size_t>(std::numeric_limits<int>::max());
@@ -122,8 +125,7 @@ inline constexpr int kGpuFftMaxLen = 2048;
     if (x.empty()) {
         return out;  // nothing to evaluate
     }
-    const int rc = nimblecas_gpu_poly_eval(coeffs.data(), static_cast<int>(coeffs.size()),
-                                           x.data(), out.data(), static_cast<int>(x.size()));
+    const int rc = gpu_bridge::poly_eval(coeffs, x, out);
     if (rc != 0) {
         return make_error<std::vector<double>>(MathError::gpu_error);
     }
@@ -142,7 +144,7 @@ inline constexpr int kGpuFftMaxLen = 2048;
 [[nodiscard]] auto edit_distance_batch(std::span<const int> a_flat, std::span<const int> a_off,
                                        std::span<const int> b_flat, std::span<const int> b_off)
     -> Result<std::vector<int>> {
-    if (!available()) {
+    if (!cuda_available()) {
         return make_error<std::vector<int>>(MathError::gpu_error);
     }
     // Offsets must be non-empty and of equal length: they define the same pair count for a and b.
@@ -179,14 +181,25 @@ inline constexpr int kGpuFftMaxLen = 2048;
             return make_error<std::vector<int>>(MathError::overflow);
         }
     }
-    const int rc = nimblecas_gpu_edit_distance_batch(a_flat.data(), a_off.data(), b_flat.data(),
-                                                     b_off.data(), static_cast<int>(pairs),
-                                                     out.data());
+    const int rc = gpu_bridge::edit_distance_batch(a_flat, a_off, b_flat, b_off, out);
     if (rc != 0) {
         return make_error<std::vector<int>>(MathError::gpu_error);
     }
     return out;
 }
+
+namespace detail {
+// Whether every row lies inside `col_indices` and every column index is in [0, n): a kernel that
+// walks the rows then stays inside its arrays.
+[[nodiscard]] inline auto csr_in_bounds(std::span<const int> row_offsets,
+                                        std::span<const int> col_indices, std::size_t n) -> bool {
+    return row_offsets.front() >= 0 && std::ranges::is_sorted(row_offsets) &&
+           static_cast<std::size_t>(row_offsets.back()) <= col_indices.size() &&
+           std::ranges::all_of(col_indices, [n](int column) {
+               return column >= 0 && static_cast<std::size_t>(column) < n;
+           });
+}
+}  // namespace detail
 
 // Level-synchronous single-source BFS over a CSR graph. `row_offsets` has length
 // num_vertices+1 and `col_indices` holds the flattened adjacency. Returns the hop distance from
@@ -195,7 +208,7 @@ inline constexpr int kGpuFftMaxLen = 2048;
 // exceeds the int kernel bound.
 [[nodiscard]] auto bfs(std::span<const int> row_offsets, std::span<const int> col_indices,
                        int source) -> Result<std::vector<int>> {
-    if (!available()) {
+    if (!cuda_available()) {
         return make_error<std::vector<int>>(MathError::gpu_error);
     }
     if (row_offsets.empty()) {
@@ -210,9 +223,10 @@ inline constexpr int kGpuFftMaxLen = 2048;
     if (num_vertices == 0) {
         return dist;  // empty graph
     }
-    const int rc = nimblecas_gpu_bfs(row_offsets.data(), col_indices.data(),
-                                     static_cast<int>(num_vertices),
-                                     static_cast<int>(col_indices.size()), source, dist.data());
+    if (!detail::csr_in_bounds(row_offsets, col_indices, num_vertices)) {
+        return make_error<std::vector<int>>(MathError::gpu_error);
+    }
+    const int rc = gpu_bridge::bfs(row_offsets, col_indices, source, dist);
     if (rc != 0) {
         return make_error<std::vector<int>>(MathError::gpu_error);
     }
@@ -223,15 +237,15 @@ inline constexpr int kGpuFftMaxLen = 2048;
 // with MathError::gpu_error when no device is present, n exceeds the 31-wide bitmask bound, or a
 // CUDA call fails.
 [[nodiscard]] auto nqueens_count(int n) -> Result<std::uint64_t> {
-    if (!available()) {
+    if (!cuda_available()) {
         return make_error<std::uint64_t>(MathError::gpu_error);
     }
-    unsigned long long count = 0ull;
-    const int rc = nimblecas_gpu_nqueens_count(n, &count);
+    std::uint64_t count = 0;
+    const int rc = gpu_bridge::nqueens_count(n, count);
     if (rc != 0) {
         return make_error<std::uint64_t>(MathError::gpu_error);
     }
-    return static_cast<std::uint64_t>(count);
+    return count;
 }
 
 // QMC integration reduction on the device: the equal-weight average of the polynomial integrand
@@ -252,7 +266,7 @@ inline constexpr int kGpuFftMaxLen = 2048;
 // the int kernel bound.
 [[nodiscard]] auto qmc_poly_integrate(std::span<const double> coeffs, std::span<const double> points)
     -> Result<double> {
-    if (!available()) {
+    if (!cuda_available()) {
         return make_error<double>(MathError::gpu_error);
     }
     if (points.empty()) {
@@ -263,9 +277,7 @@ inline constexpr int kGpuFftMaxLen = 2048;
         return make_error<double>(MathError::overflow);
     }
     double mean = 0.0;
-    const int rc = nimblecas_gpu_qmc_poly_integrate(coeffs.data(), static_cast<int>(coeffs.size()),
-                                                    points.data(), static_cast<int>(points.size()),
-                                                    &mean);
+    const int rc = gpu_bridge::qmc_poly_integrate(coeffs, points, mean);
     if (rc != 0) {
         return make_error<double>(MathError::gpu_error);
     }
@@ -289,7 +301,7 @@ inline constexpr int kGpuFftMaxLen = 2048;
 // and MathError::overflow when the flat size exceeds the int kernel bound.
 [[nodiscard]] auto haar_dwt_batch(std::span<const double> data, int batch, int len)
     -> Result<std::vector<double>> {
-    if (!available()) {
+    if (!cuda_available()) {
         return make_error<std::vector<double>>(MathError::gpu_error);
     }
     if (batch <= 0 || len <= 0 || (len % 2) != 0) {
@@ -304,7 +316,7 @@ inline constexpr int kGpuFftMaxLen = 2048;
         return make_error<std::vector<double>>(MathError::overflow);
     }
     std::vector<double> out(expected);
-    const int rc = nimblecas_gpu_haar_dwt_batch(data.data(), batch, len, out.data());
+    const int rc = gpu_bridge::haar_dwt_batch(data, batch, out);
     if (rc != 0) {
         return make_error<std::vector<double>>(MathError::gpu_error);
     }
@@ -327,7 +339,7 @@ inline constexpr int kGpuFftMaxLen = 2048;
 // dimensions; and MathError::overflow when a flattened element count exceeds the int kernel bound.
 [[nodiscard]] auto batched_matmul(std::span<const double> a, std::span<const double> b, int batch,
                                   int m, int k, int n) -> Result<std::vector<double>> {
-    if (!available()) {
+    if (!cuda_available()) {
         return make_error<std::vector<double>>(MathError::gpu_error);
     }
     if (batch <= 0 || m <= 0 || k <= 0 || n <= 0) {
@@ -357,7 +369,7 @@ inline constexpr int kGpuFftMaxLen = 2048;
         return make_error<std::vector<double>>(MathError::domain_error);
     }
     std::vector<double> out(c_count);
-    const int rc = nimblecas_gpu_batched_matmul(a.data(), b.data(), out.data(), batch, m, k, n);
+    const int rc = gpu_bridge::batched_matmul(a, b, out, batch, m, k, n);
     if (rc != 0) {
         return make_error<std::vector<double>>(MathError::gpu_error);
     }
@@ -380,7 +392,7 @@ inline constexpr int kGpuFftMaxLen = 2048;
 // CUDA call fails; and MathError::overflow when the flat element count exceeds the int kernel bound.
 [[nodiscard]] auto fft_batch(std::span<const double> in, int batch, int n)
     -> Result<std::vector<double>> {
-    if (!available()) {
+    if (!cuda_available()) {
         return make_error<std::vector<double>>(MathError::gpu_error);
     }
     if (batch <= 0 || !is_power_of_two(n) || n > kGpuFftMaxLen) {
@@ -398,7 +410,7 @@ inline constexpr int kGpuFftMaxLen = 2048;
         return make_error<std::vector<double>>(MathError::domain_error);
     }
     std::vector<double> out(total);
-    const int rc = nimblecas_gpu_fft_batch(in.data(), out.data(), batch, n);
+    const int rc = gpu_bridge::fft_batch(in, out, batch, n);
     if (rc != 0) {
         return make_error<std::vector<double>>(MathError::gpu_error);
     }
@@ -424,16 +436,16 @@ namespace detail {
 // the ergonomic BsOption span into the POD bridge array. A non-physical option ->
 // domain_error; too many options -> overflow.
 [[nodiscard]] inline auto to_bridge(std::span<const BsOption> opts)
-    -> Result<std::vector<NimblecasBsOption>> {
+    -> Result<std::vector<gpu_bridge::BsOption>> {
     constexpr auto int_max = static_cast<std::size_t>(std::numeric_limits<int>::max());
-    if (opts.size() > int_max) { return make_error<std::vector<NimblecasBsOption>>(MathError::overflow); }
-    std::vector<NimblecasBsOption> pod;
+    if (opts.size() > int_max) { return make_error<std::vector<gpu_bridge::BsOption>>(MathError::overflow); }
+    std::vector<gpu_bridge::BsOption> pod;
     pod.reserve(opts.size());
     for (const auto& o : opts) {
         if (o.spot <= 0.0 || o.strike <= 0.0 || o.time < 0.0 || o.volatility < 0.0) {
-            return make_error<std::vector<NimblecasBsOption>>(MathError::domain_error);
+            return make_error<std::vector<gpu_bridge::BsOption>>(MathError::domain_error);
         }
-        pod.push_back(NimblecasBsOption{o.spot, o.strike, o.rate, o.dividend, o.volatility,
+        pod.push_back(gpu_bridge::BsOption{o.spot, o.strike, o.rate, o.dividend, o.volatility,
                                         o.time, o.is_call ? 1 : 0});
     }
     return pod;
@@ -445,13 +457,12 @@ namespace detail {
 // The result agrees with pricing::black_scholes_price to floating-point tolerance.
 [[nodiscard]] auto black_scholes_batch(std::span<const BsOption> opts)
     -> Result<std::vector<double>> {
-    if (!available()) { return make_error<std::vector<double>>(MathError::gpu_error); }
+    if (!cuda_available()) { return make_error<std::vector<double>>(MathError::gpu_error); }
     if (opts.empty()) { return std::vector<double>{}; }
     auto pod = detail::to_bridge(opts);
     if (!pod) { return make_error<std::vector<double>>(pod.error()); }
     std::vector<double> out(opts.size());
-    const int rc = nimblecas_gpu_black_scholes_batch(pod->data(), out.data(),
-                                                     static_cast<int>(pod->size()));
+    const int rc = gpu_bridge::black_scholes_batch(*pod, out);
     if (rc != 0) { return make_error<std::vector<double>>(MathError::gpu_error); }
     return out;
 }
@@ -461,13 +472,12 @@ namespace detail {
 // treated as 1. Same error model.
 [[nodiscard]] auto black_scholes_batch_graphed(std::span<const BsOption> opts, int iterations = 1)
     -> Result<std::vector<double>> {
-    if (!available()) { return make_error<std::vector<double>>(MathError::gpu_error); }
+    if (!cuda_available()) { return make_error<std::vector<double>>(MathError::gpu_error); }
     if (opts.empty()) { return std::vector<double>{}; }
     auto pod = detail::to_bridge(opts);
     if (!pod) { return make_error<std::vector<double>>(pod.error()); }
     std::vector<double> out(opts.size());
-    const int rc = nimblecas_gpu_black_scholes_batch_graphed(
-        pod->data(), out.data(), static_cast<int>(pod->size()), iterations);
+    const int rc = gpu_bridge::black_scholes_batch_graphed(*pod, out, iterations);
     if (rc != 0) { return make_error<std::vector<double>>(MathError::gpu_error); }
     return out;
 }
@@ -497,13 +507,13 @@ struct CgCsrResult {
 // valid numerical solution.
 //
 // Fails with MathError::gpu_error when no device is present or a CUDA call fails;
-// MathError::domain_error when b is empty (n must be > 0), row_offsets.size() != n+1, or
-// col_indices.size() != values.size(); and MathError::overflow when a size exceeds the int kernel
+// MathError::domain_error when b is empty (n must be > 0), row_offsets.size() != n+1,
+// col_indices.size() != values.size(), or the matrix reaches outside its arrays; and MathError::overflow when a size exceeds the int kernel
 // bound.
 [[nodiscard]] auto cg_csr(std::span<const int> row_offsets, std::span<const int> col_indices,
                           std::span<const double> values, std::span<const double> b,
                           int max_iters = 1000, double tol = 1e-10) -> Result<CgCsrResult> {
-    if (!available()) {
+    if (!cuda_available()) {
         return make_error<CgCsrResult>(MathError::gpu_error);
     }
     if (!(tol >= 0.0) || b.empty() || row_offsets.size() != b.size() + 1 ||
@@ -514,19 +524,17 @@ struct CgCsrResult {
     if (row_offsets.size() > int_max || values.size() > int_max) {
         return make_error<CgCsrResult>(MathError::overflow);
     }
-    const auto n = static_cast<int>(b.size());
-    const auto nnz = static_cast<int>(values.size());
+    if (!detail::csr_in_bounds(row_offsets, col_indices, b.size())) {
+        return make_error<CgCsrResult>(MathError::domain_error);
+    }
     std::vector<double> x(b.size(), 0.0);  // zero initial guess, as documented
-    int iterations = 0;
-    int converged = 0;
-    double residual = 0.0;
-    const int rc = nimblecas_gpu_cg_csr(row_offsets.data(), col_indices.data(), values.data(), n,
-                                        nnz, b.data(), x.data(), max_iters, tol, &iterations,
-                                        &converged, &residual);
+    gpu_bridge::SolveOutcome outcome{};
+    const int rc = gpu_bridge::cg_csr({row_offsets, col_indices, values}, b, x, max_iters, tol,
+                                      outcome);
     if (rc != 0) {
         return make_error<CgCsrResult>(MathError::gpu_error);
     }
-    return CgCsrResult{std::move(x), iterations, converged != 0, residual};
+    return CgCsrResult{std::move(x), outcome.iterations, outcome.converged != 0, outcome.residual};
 }
 
 // ---------------------------------------------------------------------------
@@ -568,22 +576,12 @@ using BicgstabCsrResult = CgCsrResult;
         return make_error<CgCsrResult>(MathError::overflow);
     }
     if (row_offsets.front() != 0 ||
-        static_cast<std::size_t>(row_offsets.back()) != values.size()) {
+        static_cast<std::size_t>(row_offsets.back()) != values.size() ||
+        !detail::csr_in_bounds(row_offsets, col_indices, b.size())) {
         return make_error<CgCsrResult>(MathError::domain_error);
     }
-    for (std::size_t i = 0; i + 1 < row_offsets.size(); ++i) {
-        if (row_offsets[i] < 0 || row_offsets[i + 1] < row_offsets[i]) {
-            return make_error<CgCsrResult>(MathError::domain_error);
-        }
-    }
-    const auto n = static_cast<int>(b.size());
-    for (const int c : col_indices) {
-        if (c < 0 || c >= n) {
-            return make_error<CgCsrResult>(MathError::domain_error);
-        }
-    }
 
-    if (!available()) {
+    if (!cuda_available()) {
         const auto A = nimblecas::csr_matvec(row_offsets, col_indices, values, b.size());
         auto res = nimblecas::bicgstab(A, b, tol, static_cast<std::size_t>(max_iters));
         if (!res) {
@@ -593,18 +591,14 @@ using BicgstabCsrResult = CgCsrResult;
                            res->residual};
     }
 
-    const auto nnz = static_cast<int>(values.size());
     std::vector<double> x(b.size(), 0.0);
-    int iterations = 0;
-    int converged = 0;
-    double residual = 0.0;
-    const int rc = nimblecas_gpu_bicgstab_csr(row_offsets.data(), col_indices.data(), values.data(), n,
-                                              nnz, b.data(), x.data(), max_iters, tol, &iterations,
-                                              &converged, &residual);
+    gpu_bridge::SolveOutcome outcome{};
+    const int rc = gpu_bridge::bicgstab_csr({row_offsets, col_indices, values}, b, x, max_iters,
+                                            tol, outcome);
     if (rc != 0) {
         return make_error<CgCsrResult>(MathError::gpu_error);
     }
-    return CgCsrResult{std::move(x), iterations, converged != 0, residual};
+    return CgCsrResult{std::move(x), outcome.iterations, outcome.converged != 0, outcome.residual};
 }
 
 // ---------------------------------------------------------------------------
@@ -648,22 +642,12 @@ using GmresCsrResult = CgCsrResult;
         return make_error<CgCsrResult>(MathError::overflow);
     }
     if (row_offsets.front() != 0 ||
-        static_cast<std::size_t>(row_offsets.back()) != values.size()) {
+        static_cast<std::size_t>(row_offsets.back()) != values.size() ||
+        !detail::csr_in_bounds(row_offsets, col_indices, b.size())) {
         return make_error<CgCsrResult>(MathError::domain_error);
     }
-    for (std::size_t i = 0; i + 1 < row_offsets.size(); ++i) {
-        if (row_offsets[i] < 0 || row_offsets[i + 1] < row_offsets[i]) {
-            return make_error<CgCsrResult>(MathError::domain_error);
-        }
-    }
-    const auto n = static_cast<int>(b.size());
-    for (const int c : col_indices) {
-        if (c < 0 || c >= n) {
-            return make_error<CgCsrResult>(MathError::domain_error);
-        }
-    }
 
-    if (!available()) {
+    if (!cuda_available()) {
         const auto A = nimblecas::csr_matvec(row_offsets, col_indices, values, b.size());
         auto res = nimblecas::gmres(A, b, tol, static_cast<std::size_t>(max_iters),
                                     static_cast<std::size_t>(restart));
@@ -674,18 +658,14 @@ using GmresCsrResult = CgCsrResult;
                            res->residual};
     }
 
-    const auto nnz = static_cast<int>(values.size());
     std::vector<double> x(b.size(), 0.0);
-    int iterations = 0;
-    int converged = 0;
-    double residual = 0.0;
-    const int rc = nimblecas_gpu_gmres_csr(row_offsets.data(), col_indices.data(), values.data(), n,
-                                           nnz, b.data(), x.data(), max_iters, tol, restart,
-                                           &iterations, &converged, &residual);
+    gpu_bridge::SolveOutcome outcome{};
+    const int rc = gpu_bridge::gmres_csr({row_offsets, col_indices, values}, b, x, max_iters, tol,
+                                         restart, outcome);
     if (rc != 0) {
         return make_error<CgCsrResult>(MathError::gpu_error);
     }
-    return CgCsrResult{std::move(x), iterations, converged != 0, residual};
+    return CgCsrResult{std::move(x), outcome.iterations, outcome.converged != 0, outcome.residual};
 }
 
 // One CSR system view for the batched solver; all spans must outlive the call.
@@ -744,19 +724,11 @@ struct CsrSystem {
             static_cast<std::size_t>(s.row_offsets.back()) != s.values.size()) {
             return make_error<std::vector<CgCsrResult>>(MathError::domain_error);
         }
-        for (std::size_t i = 0; i + 1 < s.row_offsets.size(); ++i) {
-            if (s.row_offsets[i] < 0 || s.row_offsets[i + 1] < s.row_offsets[i]) {
-                return make_error<std::vector<CgCsrResult>>(MathError::domain_error);
-            }
-        }
         if (s.b.size() > int_max || s.values.size() > int_max) {
             return make_error<std::vector<CgCsrResult>>(MathError::overflow);
         }
-        const auto n_i = static_cast<int>(s.b.size());
-        for (const int c : s.col_indices) {
-            if (c < 0 || c >= n_i) {
-                return make_error<std::vector<CgCsrResult>>(MathError::domain_error);
-            }
+        if (!detail::csr_in_bounds(s.row_offsets, s.col_indices, s.b.size())) {
+            return make_error<std::vector<CgCsrResult>>(MathError::domain_error);
         }
         total_n += s.b.size();
         total_nnz += s.values.size();
@@ -767,7 +739,7 @@ struct CsrSystem {
         return make_error<std::vector<CgCsrResult>>(MathError::overflow);
     }
 
-    if (!available()) {
+    if (!cuda_available()) {
         std::vector<CgCsrResult> out;
         out.reserve(systems.size());
         for (const auto& s : systems) {
@@ -805,14 +777,10 @@ struct CsrSystem {
         b_cat.insert(b_cat.end(), s.b.begin(), s.b.end());
     }
 
-    std::vector<int> out_iters(K, 0);
-    std::vector<int> out_converged(K, 0);
-    std::vector<double> out_resid(K, 0.0);
-
-    const int rc = nimblecas_gpu_batched_cg_csr(
-        row_offsets_cat.data(), col_indices_cat.data(), values_cat.data(), x_off.data(),
-        nz_off.data(), static_cast<int>(K), b_cat.data(), x_cat.data(), max_iters, tol,
-        out_iters.data(), out_converged.data(), out_resid.data());
+    std::vector<gpu_bridge::SolveOutcome> outcomes(K);
+    const int rc =
+        gpu_bridge::batched_cg_csr({row_offsets_cat, col_indices_cat, values_cat}, x_off, nz_off,
+                                   b_cat, x_cat, max_iters, tol, outcomes);
 
     if (rc != 0) {
         return make_error<std::vector<CgCsrResult>>(MathError::gpu_error);
@@ -825,8 +793,8 @@ struct CsrSystem {
         const std::size_t end = static_cast<std::size_t>(x_off[i + 1]);
         std::vector<double> xi(x_cat.begin() + static_cast<std::ptrdiff_t>(start),
                                x_cat.begin() + static_cast<std::ptrdiff_t>(end));
-        results.push_back(CgCsrResult{std::move(xi), out_iters[i], out_converged[i] != 0,
-                                      out_resid[i]});
+        results.push_back(CgCsrResult{std::move(xi), outcomes[i].iterations,
+                                      outcomes[i].converged != 0, outcomes[i].residual});
     }
     return results;
 }
@@ -846,7 +814,7 @@ struct CsrSystem {
 
 // Paths per Monte-Carlo segment: one device thread serially prices one segment's contiguous
 // counter sub-range in index order, making the partial a pure function of the segment index.
-// Must match kMcSegPaths in gpu_pricing_kernels.cu.
+// Must match kSegmentPaths in gpu_monte_carlo.cuh.
 inline constexpr std::uint64_t kGpuMcSegPaths = 4096;
 // Path-count cap, mirroring pricing::monte_carlo_european's kMaxPaths bound.
 inline constexpr std::uint64_t kGpuMcMaxPaths = 1'000'000'000;
@@ -890,7 +858,7 @@ inline constexpr std::uint64_t kGpuMcMaxPaths = 1'000'000'000;
         opts.size() > static_cast<std::size_t>(int_max / nseg)) {
         return make_error<std::vector<pricing::McResult>>(MathError::overflow);
     }
-    if (!available()) {
+    if (!cuda_available()) {
         // Honest CPU fallback: the authoritative reproducible CPU pricer, option by option.
         std::vector<pricing::McResult> out;
         out.reserve(opts.size());
@@ -907,9 +875,8 @@ inline constexpr std::uint64_t kGpuMcMaxPaths = 1'000'000'000;
         }
         return out;
     }
-    std::vector<NimblecasMcEstimate> est(opts.size());
-    const int rc = nimblecas_gpu_mc_european_batch(pod->data(), static_cast<int>(pod->size()),
-                                                   paths, seed, est.data());
+    std::vector<gpu_bridge::McEstimate> est(opts.size());
+    const int rc = gpu_bridge::mc_european_batch(*pod, paths, seed, est);
     if (rc != 0) { return make_error<std::vector<pricing::McResult>>(MathError::gpu_error); }
     std::vector<pricing::McResult> out;
     out.reserve(est.size());
@@ -933,7 +900,7 @@ inline constexpr std::uint64_t kGpuMcMaxPaths = 1'000'000'000;
     auto pod = detail::to_bridge(opts);
     if (!pod) { return make_error<std::vector<pricing::Greeks>>(pod.error()); }
     if (opts.empty()) { return std::vector<pricing::Greeks>{}; }
-    if (!available()) {
+    if (!cuda_available()) {
         std::vector<pricing::Greeks> out;
         out.reserve(opts.size());
         for (const auto& o : opts) {
@@ -949,9 +916,8 @@ inline constexpr std::uint64_t kGpuMcMaxPaths = 1'000'000'000;
         }
         return out;
     }
-    std::vector<NimblecasBsGreeks> pg(opts.size());
-    const int rc = nimblecas_gpu_bs_greeks_batch(pod->data(), pg.data(),
-                                                 static_cast<int>(pod->size()));
+    std::vector<gpu_bridge::BsGreeks> pg(opts.size());
+    const int rc = gpu_bridge::bs_greeks_batch(*pod, pg);
     if (rc != 0) { return make_error<std::vector<pricing::Greeks>>(MathError::gpu_error); }
     std::vector<pricing::Greeks> out;
     out.reserve(pg.size());
@@ -988,7 +954,7 @@ inline constexpr std::uint64_t kGpuMcMaxPaths = 1'000'000'000;
     auto pod = detail::to_bridge(opts);
     if (!pod) { return make_error<std::vector<pricing::ExtendedGreeks>>(pod.error()); }
     if (opts.empty()) { return std::vector<pricing::ExtendedGreeks>{}; }
-    if (!available()) {
+    if (!cuda_available()) {
         std::vector<pricing::ExtendedGreeks> out;
         out.reserve(opts.size());
         for (const auto& o : opts) {
@@ -1004,9 +970,8 @@ inline constexpr std::uint64_t kGpuMcMaxPaths = 1'000'000'000;
         }
         return out;
     }
-    std::vector<NimblecasBsExtGreeks> pg(opts.size());
-    const int rc = nimblecas_gpu_bs_extended_greeks_batch(pod->data(), pg.data(),
-                                                          static_cast<int>(pod->size()));
+    std::vector<gpu_bridge::BsExtGreeks> pg(opts.size());
+    const int rc = gpu_bridge::bs_extended_greeks_batch(*pod, pg);
     if (rc != 0) {
         return make_error<std::vector<pricing::ExtendedGreeks>>(MathError::gpu_error);
     }
@@ -1039,11 +1004,11 @@ inline constexpr std::uint64_t kGpuMcMaxPaths = 1'000'000'000;
 namespace detail {
 // Flatten optstrat legs into the POD bridge encoding (right: 0 call, 1 put, 2 underlying).
 [[nodiscard]] inline auto legs_to_bridge(std::span<const optstrat::StrategyLeg> legs)
-    -> std::vector<NimblecasSweepLeg> {
-    std::vector<NimblecasSweepLeg> pod;
+    -> std::vector<gpu_bridge::SweepLeg> {
+    std::vector<gpu_bridge::SweepLeg> pod;
     pod.reserve(legs.size());
     for (const auto& l : legs) {
-        pod.push_back(NimblecasSweepLeg{l.strike, l.quantity, l.premium,
+        pod.push_back(gpu_bridge::SweepLeg{l.strike, l.quantity, l.premium,
                                         static_cast<int>(l.kind)});
     }
     return pod;
@@ -1060,7 +1025,7 @@ namespace detail {
     }
     std::vector<double> out(grid.size());
     if (grid.empty()) { return out; }
-    if (!available()) {
+    if (!cuda_available()) {
         // Exact CPU fallback: rebuild the strategy and evaluate the authoritative
         // piecewise-linear payoff_at / pnl_at point by point (reuse, not re-derivation).
         auto strat = optstrat::OptionStrategy::create();
@@ -1071,9 +1036,7 @@ namespace detail {
         return out;
     }
     const auto pod = legs_to_bridge(legs);
-    const int rc = nimblecas_gpu_strategy_grid(pod.data(), static_cast<int>(pod.size()),
-                                               grid.data(), static_cast<int>(grid.size()),
-                                               net_of_premium ? 1 : 0, out.data());
+    const int rc = gpu_bridge::strategy_grid(pod, grid, net_of_premium, out);
     if (rc != 0) { return make_error<std::vector<double>>(MathError::gpu_error); }
     return out;
 }
@@ -1115,7 +1078,7 @@ namespace detail {
     }
     std::vector<double> out(grid.size());
     if (grid.empty()) { return out; }
-    if (!available()) {
+    if (!cuda_available()) {
         auto strat = futures::FuturesStrategy::create();
         for (const auto& l : legs) { std::ignore = strat.with_leg(l); }
         for (std::size_t i = 0; i < grid.size(); ++i) {
@@ -1123,15 +1086,13 @@ namespace detail {
         }
         return out;
     }
-    std::vector<NimblecasFuturesSweepLeg> pod;
+    std::vector<gpu_bridge::FuturesSweepLeg> pod;
     pod.reserve(legs.size());
     for (const auto& l : legs) {
         // q*cs on the host mirrors FuturesLeg::pnl_at's left-to-right association exactly.
-        pod.push_back(NimblecasFuturesSweepLeg{l.quantity * l.contract_size, l.entry_price});
+        pod.push_back(gpu_bridge::FuturesSweepLeg{l.quantity * l.contract_size, l.entry_price});
     }
-    const int rc = nimblecas_gpu_futures_grid(pod.data(), static_cast<int>(pod.size()),
-                                              grid.data(), static_cast<int>(grid.size()),
-                                              out.data());
+    const int rc = gpu_bridge::futures_grid(pod, grid, out);
     if (rc != 0) { return make_error<std::vector<double>>(MathError::gpu_error); }
     return out;
 }
@@ -1187,7 +1148,7 @@ inline constexpr std::uint64_t kGpuMcMaxPathSteps = 1'000'000'000;
         opts.size() > static_cast<std::size_t>(int_max / nseg)) {
         return make_error<std::vector<pricing::McResult>>(MathError::overflow);
     }
-    if (!available()) {
+    if (!cuda_available()) {
         std::vector<pricing::McResult> out;
         out.reserve(opts.size());
         for (const auto& o : opts) {
@@ -1203,9 +1164,8 @@ inline constexpr std::uint64_t kGpuMcMaxPathSteps = 1'000'000'000;
         }
         return out;
     }
-    std::vector<NimblecasMcEstimate> est(opts.size());
-    const int rc = nimblecas_gpu_mc_asian_batch(pod->data(), static_cast<int>(pod->size()),
-                                                steps, paths, seed, est.data());
+    std::vector<gpu_bridge::McEstimate> est(opts.size());
+    const int rc = gpu_bridge::mc_asian_batch(*pod, steps, paths, seed, est);
     if (rc != 0) { return make_error<std::vector<pricing::McResult>>(MathError::gpu_error); }
     std::vector<pricing::McResult> out;
     out.reserve(est.size());
@@ -1262,7 +1222,7 @@ inline constexpr std::uint64_t kGpuMcMaxPathSteps = 1'000'000'000;
         opts.size() > static_cast<std::size_t>(int_max / nseg)) {
         return make_error<std::vector<pricing::McResult>>(MathError::overflow);
     }
-    if (!available()) {
+    if (!cuda_available()) {
         std::vector<pricing::McResult> out;
         out.reserve(opts.size());
         for (const auto& o : opts) {
@@ -1278,10 +1238,8 @@ inline constexpr std::uint64_t kGpuMcMaxPathSteps = 1'000'000'000;
         }
         return out;
     }
-    std::vector<NimblecasMcEstimate> est(opts.size());
-    const int rc = nimblecas_gpu_mc_barrier_batch(pod->data(), static_cast<int>(pod->size()),
-                                                  barrier, knock_in ? 1 : 0, steps, paths, seed,
-                                                  est.data());
+    std::vector<gpu_bridge::McEstimate> est(opts.size());
+    const int rc = gpu_bridge::mc_barrier_batch(*pod, barrier, knock_in, steps, paths, seed, est);
     if (rc != 0) { return make_error<std::vector<pricing::McResult>>(MathError::gpu_error); }
     std::vector<pricing::McResult> out;
     out.reserve(est.size());
@@ -1338,7 +1296,7 @@ inline constexpr std::uint64_t kGpuMcMaxPathSteps = 1'000'000'000;
     if (opts.size() > int_max || nseg > int_max) {
         return make_error<std::vector<pricing::McResult>>(MathError::overflow);
     }
-    if (!available()) {
+    if (!cuda_available()) {
         std::vector<pricing::McResult> out;
         out.reserve(opts.size());
         for (const auto& o : opts) {
@@ -1354,9 +1312,8 @@ inline constexpr std::uint64_t kGpuMcMaxPathSteps = 1'000'000'000;
         }
         return out;
     }
-    std::vector<NimblecasMcEstimate> est(opts.size());
-    const int rc = nimblecas_gpu_lsm_american_batch(pod->data(), static_cast<int>(pod->size()),
-                                                     steps, paths, seed, est.data());
+    std::vector<gpu_bridge::McEstimate> est(opts.size());
+    const int rc = gpu_bridge::lsm_american_batch(*pod, steps, paths, seed, est);
     if (rc != 0) { return make_error<std::vector<pricing::McResult>>(MathError::gpu_error); }
     std::vector<pricing::McResult> out;
     out.reserve(est.size());
@@ -1389,7 +1346,7 @@ inline constexpr std::uint64_t kGpuMcMaxPathSteps = 1'000'000'000;
         return make_error<std::vector<nimblecas::BodePoint>>(MathError::overflow);
     }
     // Domain/overflow validated above (before this branch) so accept/reject never depends on device presence.
-    if (!available()) {
+    if (!cuda_available()) {
         return nimblecas::bode(tf, omegas);
     }
     std::vector<double> num_coeffs;
@@ -1406,11 +1363,7 @@ inline constexpr std::uint64_t kGpuMcMaxPathSteps = 1'000'000'000;
     }
     std::vector<double> mag_db(omegas.size());
     std::vector<double> phase_deg(omegas.size());
-    const int rc = nimblecas_gpu_bode_sweep(
-        num_coeffs.data(), static_cast<int>(num_coeffs.size()),
-        den_coeffs.data(), static_cast<int>(den_coeffs.size()),
-        omegas.data(), static_cast<int>(omegas.size()),
-        mag_db.data(), phase_deg.data());
+    const int rc = gpu_bridge::bode_sweep(num_coeffs, den_coeffs, omegas, mag_db, phase_deg);
     if (rc != 0) {
         return make_error<std::vector<nimblecas::BodePoint>>(MathError::gpu_error);
     }
@@ -1449,7 +1402,7 @@ inline constexpr std::uint64_t kGpuMcMaxPathSteps = 1'000'000'000;
         return make_error<std::vector<nimblecas::NyquistPoint>>(MathError::overflow);
     }
     // Domain/overflow validated above (before this branch) so accept/reject never depends on device presence.
-    if (!available()) {
+    if (!cuda_available()) {
         return nimblecas::nyquist(tf, omegas);
     }
     std::vector<double> num_coeffs;
@@ -1466,11 +1419,7 @@ inline constexpr std::uint64_t kGpuMcMaxPathSteps = 1'000'000'000;
     }
     std::vector<double> re(omegas.size());
     std::vector<double> im(omegas.size());
-    const int rc = nimblecas_gpu_nyquist_sweep(
-        num_coeffs.data(), static_cast<int>(num_coeffs.size()),
-        den_coeffs.data(), static_cast<int>(den_coeffs.size()),
-        omegas.data(), static_cast<int>(omegas.size()),
-        re.data(), im.data());
+    const int rc = gpu_bridge::nyquist_sweep(num_coeffs, den_coeffs, omegas, re, im);
     if (rc != 0) {
         return make_error<std::vector<nimblecas::NyquistPoint>>(MathError::gpu_error);
     }
@@ -1519,7 +1468,7 @@ inline constexpr std::uint64_t kGpuMcMaxPathSteps = 1'000'000'000;
         return make_error<std::vector<double>>(MathError::overflow);
     }
     const int flen = static_cast<int>(fb.analysis_lo.size());
-    if (!available()) {
+    if (!cuda_available()) {
         std::vector<double> out(expected);
         const std::size_t half = static_cast<std::size_t>(len / 2);
         for (int b = 0; b < batch; ++b) {
@@ -1537,8 +1486,7 @@ inline constexpr std::uint64_t kGpuMcMaxPathSteps = 1'000'000'000;
         return out;
     }
     std::vector<double> out(expected);
-    const int rc = nimblecas_gpu_dwt_batch(data.data(), batch, len, fb.analysis_lo.data(),
-                                           fb.analysis_hi.data(), flen, out.data());
+    const int rc = gpu_bridge::dwt_batch(data, batch, fb.analysis_lo, fb.analysis_hi, out);
     if (rc != 0) {
         return make_error<std::vector<double>>(MathError::gpu_error);
     }
@@ -1576,7 +1524,7 @@ inline constexpr std::uint64_t kGpuMcMaxPathSteps = 1'000'000'000;
         return make_error<std::vector<double>>(MathError::overflow);
     }
     const int flen = static_cast<int>(fb.analysis_lo.size());
-    if (!available()) {
+    if (!cuda_available()) {
         std::vector<double> out(expected_out);
         const std::size_t slen = static_cast<std::size_t>(len);
         for (int b = 0; b < batch; ++b) {
@@ -1593,8 +1541,7 @@ inline constexpr std::uint64_t kGpuMcMaxPathSteps = 1'000'000'000;
         return out;
     }
     std::vector<double> out(expected_out);
-    const int rc = nimblecas_gpu_swt_batch(data.data(), batch, len, fb.analysis_lo.data(),
-                                           fb.analysis_hi.data(), flen, out.data());
+    const int rc = gpu_bridge::swt_batch(data, batch, fb.analysis_lo, fb.analysis_hi, out);
     if (rc != 0) {
         return make_error<std::vector<double>>(MathError::gpu_error);
     }
@@ -1700,7 +1647,7 @@ inline constexpr std::array<GpuSobolSpec, 7> gpu_sobol_table{{
     if (N > int_max || dimension > int_max || N > int_max / dimension) {
         return make_error<double>(MathError::overflow);
     }
-    if (!available()) {
+    if (!cuda_available()) {
         return nimblecas::l2_star_discrepancy(points, dimension);
     }
     std::vector<double> flat;
@@ -1709,8 +1656,7 @@ inline constexpr std::array<GpuSobolSpec, 7> gpu_sobol_table{{
         flat.insert(flat.end(), p.begin(), p.end());
     }
     double out_disc = 0.0;
-    const int rc = nimblecas_gpu_l2_star_discrepancy(flat.data(), static_cast<int>(N),
-                                                     static_cast<int>(dimension), &out_disc);
+    const int rc = gpu_bridge::l2_star_discrepancy(flat, static_cast<int>(dimension), out_disc);
     if (rc != 0) {
         return make_error<double>(MathError::gpu_error);
     }
@@ -1741,7 +1687,7 @@ inline constexpr std::array<GpuSobolSpec, 7> gpu_sobol_table{{
     if (count > int_max || dimension > int_max || count > int_max / dimension) {
         return make_error<std::vector<double>>(MathError::overflow);
     }
-    if (!available()) {
+    if (!cuda_available()) {
         std::vector<double> out;
         out.reserve(count * dimension);
         for (std::uint64_t i = 0; i < count; ++i) {
@@ -1755,9 +1701,7 @@ inline constexpr std::array<GpuSobolSpec, 7> gpu_sobol_table{{
     }
     const auto dir_numbers = detail::build_sobol_directions_table(dimension);
     std::vector<double> out(count * dimension);
-    const int rc = nimblecas_gpu_sobol_batch(dir_numbers.data(), 32, n0,
-                                             static_cast<int>(count),
-                                             static_cast<int>(dimension), out.data());
+    const int rc = gpu_bridge::sobol_batch(dir_numbers, n0, static_cast<int>(dimension), out);
     if (rc != 0) {
         return make_error<std::vector<double>>(MathError::gpu_error);
     }
@@ -1784,7 +1728,7 @@ inline constexpr std::array<GpuSobolSpec, 7> gpu_sobol_table{{
     if (count > int_max || dimension > int_max || count > int_max / dimension) {
         return make_error<std::vector<double>>(MathError::overflow);
     }
-    if (!available()) {
+    if (!cuda_available()) {
         std::vector<double> out;
         out.reserve(count * dimension);
         for (std::uint64_t i = 0; i < count; ++i) {
@@ -1798,8 +1742,7 @@ inline constexpr std::array<GpuSobolSpec, 7> gpu_sobol_table{{
     }
     const auto primes = detail::first_primes_gpu(dimension);
     std::vector<double> out(count * dimension);
-    const int rc = nimblecas_gpu_halton_batch(primes.data(), n0, static_cast<int>(count),
-                                              static_cast<int>(dimension), out.data());
+    const int rc = gpu_bridge::halton_batch(primes, n0, out);
     if (rc != 0) {
         return make_error<std::vector<double>>(MathError::gpu_error);
     }
@@ -2069,7 +2012,7 @@ inline auto lm_model_eval(FitModel model, double t, std::span<const double> thet
 
         std::array<double, kGpuLmMaxParams> j_buf{};
         const std::span<double> j_span = opts.analytic_jacobian
-                                       ? std::span<double>{j_buf.data(), m_k}
+                                       ? std::span{j_buf}.first(m_k)
                                        : std::span<double>{};
         std::array<double, kGpuLmMaxParams> th_pert{};
         for (std::size_t i = 0; i < n_k; ++i) {
@@ -2101,7 +2044,7 @@ inline auto lm_model_eval(FitModel model, double t, std::span<const double> thet
                     th_pert[j] += h_j;
                     double f_pert = 0.0;
                     detail::lm_model_eval(p.model, p.t[i],
-                                          std::span<const double>{th_pert.data(), m_k}, f_pert,
+                                          std::span{th_pert}.first(m_k), f_pert,
                                           std::span<double>{});
                     const double fd = (f_pert - f_val) / h_j;
                     if (!std::isfinite(fd)) {
@@ -2123,7 +2066,7 @@ inline auto lm_model_eval(FitModel model, double t, std::span<const double> thet
         total_jac += jac_k;
     }
 
-    if (!available()) {
+    if (!cuda_available()) {
         std::vector<LmFitResult> out;
         out.reserve(problems.size());
         for (const auto& p : problems) {
@@ -2150,7 +2093,7 @@ inline auto lm_model_eval(FitModel model, double t, std::span<const double> thet
                     for (std::size_t i = 0; i < n; ++i) {
                         double f_val = 0.0;
                         detail::lm_model_eval(p.model, p.t[i], th, f_val,
-                                              std::span<double>{j_row.data(), m});
+                                              std::span{j_row}.first(m));
                         for (std::size_t j = 0; j < m; ++j) {
                             j_flat[i * m + j] = j_row[j];
                         }
@@ -2206,15 +2149,11 @@ inline auto lm_model_eval(FitModel model, double t, std::span<const double> thet
     jac_off[num_problems] = jac_off[num_problems - 1] +
         (pt_off[num_problems] - pt_off[num_problems - 1]) * (th_off[num_problems] - th_off[num_problems - 1]);
 
-    std::vector<int> out_iters(num_problems);
-    std::vector<int> out_converged(num_problems);
-    std::vector<double> out_resid(num_problems);
-
-    const int use_fd = opts.analytic_jacobian ? 0 : 1;
-    const int rc = nimblecas_gpu_batched_lm_curvefit(
-        model_cat.data(), t_cat.data(), y_cat.data(), pt_off.data(), theta_cat.data(),
-        th_off.data(), jac_off.data(), num_problems, opts.max_iter, opts.tol, opts.lambda0,
-        use_fd, opts.fd_step, out_iters.data(), out_converged.data(), out_resid.data());
+    std::vector<gpu_bridge::SolveOutcome> outcomes(problems.size());
+    const int rc = gpu_bridge::batched_lm_curvefit(
+        {model_cat, t_cat, y_cat, pt_off, th_off, jac_off},
+        {opts.max_iter, opts.tol, opts.lambda0, !opts.analytic_jacobian, opts.fd_step}, theta_cat,
+        outcomes);
 
     if (rc != 0) {
         return make_error<std::vector<LmFitResult>>(MathError::gpu_error);
@@ -2228,9 +2167,9 @@ inline auto lm_model_eval(FitModel model, double t, std::span<const double> thet
         std::vector<double> th_k(theta_cat.begin() + start_th, theta_cat.begin() + end_th);
         results.push_back(LmFitResult{
             .theta = std::move(th_k),
-            .residual_norm = out_resid[k],
-            .iterations = out_iters[k],
-            .converged = out_converged[k] != 0
+            .residual_norm = outcomes[k].residual,
+            .iterations = outcomes[k].iterations,
+            .converged = outcomes[k].converged != 0
         });
     }
     return results;
@@ -2262,7 +2201,7 @@ template <typename CpuFn, typename GpuFn>
     }
     if (available()) {
         std::vector<int> status(x.size(), 0);
-        const int rc = gpu_fn(x.data(), static_cast<int>(x.size()), out.data(), status.data());
+        const int rc = gpu_fn(x, out, status);
         if (rc != 0) {
             return make_error<std::vector<double>>(MathError::gpu_error);
         }
@@ -2285,22 +2224,34 @@ template <typename CpuFn, typename GpuFn>
 [[nodiscard]] inline auto lambert_w0_batch(std::span<const double> x)
     -> Result<std::vector<double>> {
     return detail::dispatch_special_batch(
-        x, [](double v) { return nimblecas::lambert_w0(v); }, nimblecas_gpu_lambert_w0_batch);
+        x, [](double v) { return nimblecas::lambert_w0(v); },
+        [](auto in, auto& out, auto& status) {
+            return gpu_bridge::lambert_w0_batch(in, out, status);
+        });
 }
 
 [[nodiscard]] inline auto dawson_batch(std::span<const double> x) -> Result<std::vector<double>> {
     return detail::dispatch_special_batch(
-        x, [](double v) { return nimblecas::dawson(v); }, nimblecas_gpu_dawson_batch);
+        x, [](double v) { return nimblecas::dawson(v); },
+        [](auto in, auto& out, auto& status) {
+            return gpu_bridge::dawson_batch(in, out, status);
+        });
 }
 
 [[nodiscard]] inline auto erfi_batch(std::span<const double> x) -> Result<std::vector<double>> {
     return detail::dispatch_special_batch(
-        x, [](double v) { return nimblecas::erfi(v); }, nimblecas_gpu_erfi_batch);
+        x, [](double v) { return nimblecas::erfi(v); },
+        [](auto in, auto& out, auto& status) {
+            return gpu_bridge::erfi_batch(in, out, status);
+        });
 }
 
 [[nodiscard]] inline auto dilog_batch(std::span<const double> x) -> Result<std::vector<double>> {
     return detail::dispatch_special_batch(
-        x, [](double v) { return nimblecas::dilog(v); }, nimblecas_gpu_dilog_batch);
+        x, [](double v) { return nimblecas::dilog(v); },
+        [](auto in, auto& out, auto& status) {
+            return gpu_bridge::dilog_batch(in, out, status);
+        });
 }
 
 // ---------------------------------------------------------------------------
@@ -2324,9 +2275,8 @@ enum class SdeGpuScheme : int {
     }
     if (available()) {
         std::vector<double> out(static_cast<std::size_t>(paths));
-        const int rc = nimblecas_gpu_sde_terminal_batch(
-            /*model=*/0, static_cast<int>(scheme), x0, mu, sigma, 0.0, T, steps, paths, seed,
-            out.data());
+        const int rc = gpu_bridge::sde_terminal_batch(
+            {/*model=*/0, static_cast<int>(scheme), x0, mu, sigma, 0.0, T, steps, seed}, out);
         if (rc != 0) {
             return make_error<std::vector<double>>(MathError::gpu_error);
         }
@@ -2363,9 +2313,8 @@ enum class SdeGpuScheme : int {
     }
     if (available()) {
         std::vector<double> out(static_cast<std::size_t>(paths));
-        const int rc = nimblecas_gpu_sde_terminal_batch(
-            /*model=*/1, static_cast<int>(scheme), x0, kappa, theta, sigma, T, steps, paths, seed,
-            out.data());
+        const int rc = gpu_bridge::sde_terminal_batch(
+            {/*model=*/1, static_cast<int>(scheme), x0, kappa, theta, sigma, T, steps, seed}, out);
         if (rc != 0) {
             return make_error<std::vector<double>>(MathError::gpu_error);
         }

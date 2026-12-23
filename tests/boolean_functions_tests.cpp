@@ -50,7 +50,7 @@ auto main() -> int {
                   t.expect(algebraic_normal_form(median).to_string() == "00010110", "xy + xz + yz");
                   t.expect(is_self_dual(median) && dual(TruthTable::parse("0111").value()).to_string() == "0001", "dual");
                   t.expect(!TruthTable::parse("001") && !TruthTable::parse("0x") && !TruthTable::parse(""), "parse");
-                  t.expect(TruthTable::make(21).error() == MathError::overflow && !TruthTable::variable(2, 2), "refused");
+                  t.expect(TruthTable::make(21) == std::unexpected(MathError::overflow) && !TruthTable::variable(2, 2), "refused");
               })
         .test("classes",
               [](TestContext& t) {
@@ -83,7 +83,7 @@ auto main() -> int {
                   t.expect(minimal_cover(function(2, 0b1000), function(2, 0b0110)).value() ==
                                std::vector<Cube>{{.care = 1, .value = 1}}, "free points");
                   t.expect(minimal_cover(function(2, 0b1111)).value() == std::vector<Cube>{{}} && minimal_cover(function(2, 0))->empty(), "constants");
-                  t.expect(minimal_cover(f, 2).error() == MathError::not_converged, "budget");
+                  t.expect(minimal_cover(f, 2) == std::unexpected(MathError::not_converged), "budget");
               })
         .test("optimum chains",
               [](TestContext& t) {
@@ -95,7 +95,7 @@ auto main() -> int {
                   }
                   t.expect(by_size == Counts{8, 30, 114, 80, 24}, "all functions of three variables");
                   t.expect_eq(optimum_chain(TruthTable::parse("00010111").value())->steps.size(), 4U, "median");
-                  t.expect(optimum_chain(TruthTable::symmetric(4, Counts{2}).value(), 10).error() == MathError::not_converged, "budget");
+                  t.expect(optimum_chain(TruthTable::symmetric(4, Counts{2}).value(), 10) == std::unexpected(MathError::not_converged), "budget");
               })
         .test("decision diagrams",
               [](TestContext& t) {
@@ -130,11 +130,13 @@ auto main() -> int {
                   t.expect(edges.joined(edges)->sets().value() == std::vector<ElementSet>{{0, 1}, {0, 1, 2}, {0, 2}, {1, 2}}, "join");
                   t.expect(edges.divided(Family::from_sets(3, std::vector<ElementSet>{{0}}).value())->sets().value() ==
                                std::vector<ElementSet>{{1}, {2}}, "quotient");
-                  t.expect(Family::all_subsets(70).count() == BigInt::from_i64(2).pow(70) && Family::all_subsets(70).sets().error() == MathError::overflow, "2^70");
+                  t.expect(Family::all_subsets(70).count() == BigInt::from_i64(2).pow(70) && Family::all_subsets(70).sets() == std::unexpected(MathError::overflow), "2^70");
                   t.expect(!edges.divided(Family::none(3)) && !edges.united(Family::none(4)) && !Family::from_sets(1, std::vector<ElementSet>{{1}}), "refused");
               })
         .test("words",
               [](TestContext& t) {
+                  t.expect(magic_mask(5) == 0xFFFFFFFFULL && magic_mask(6) == ~0ULL && magic_mask(7) == ~0ULL, "masks");
+                  t.expect(delta_swap(5, ~0ULL, 64) == 5 && delta_swap(5, ~0ULL, -1) == 5, "no such pair");
                   t.expect(ruler(96) == 5 && ruler(0) == 64 && sideways_sum(255) == 8 && reversed_bits(1) == 1ULL << 63, "basic");
                   t.expect(gathered(0b101100, 0b110101) == 0b1010 && scattered(0b1010, 0b110101) == 0b100100, "gather");
                   t.expect(zipped(0x00000001'00000001) == 3 && unzipped(3) == 0x00000001'00000001, "zip");

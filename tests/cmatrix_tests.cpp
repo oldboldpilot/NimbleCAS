@@ -159,10 +159,10 @@ auto main() -> int {
         .test("from_rows_errors",
               [](TestContext& t) {
                   auto ragged = ComplexMatrix::from_rows({{c(1, 0), c(2, 0)}, {c(3, 0)}});
-                  t.expect(!ragged.has_value() && ragged.error() == MathError::domain_error,
+                  t.expect(!ragged.has_value() && ragged == std::unexpected(MathError::domain_error),
                            "ragged rows => domain_error");
                   auto empty = ComplexMatrix::from_rows({});
-                  t.expect(!empty.has_value() && empty.error() == MathError::domain_error,
+                  t.expect(!empty.has_value() && empty == std::unexpected(MathError::domain_error),
                            "empty => domain_error");
               })
         .test("multiply_dimension_mismatch",
@@ -171,7 +171,7 @@ auto main() -> int {
                   const auto a = cm({{c(1, 0), c(0, 0)}, {c(0, 0), c(1, 0)}});
                   const auto b = cm({{c(1, 0), c(0, 0)}, {c(0, 0), c(1, 0)}, {c(1, 0), c(1, 0)}});
                   auto prod = a.multiply(b);
-                  t.expect(!prod.has_value() && prod.error() == MathError::domain_error,
+                  t.expect(!prod.has_value() && prod == std::unexpected(MathError::domain_error),
                            "inner-dimension mismatch => domain_error");
               })
         .test("predicates_require_square",
@@ -181,13 +181,13 @@ auto main() -> int {
                   auto skew = a.is_skew_hermitian();
                   auto uni = a.is_unitary();
                   auto norm = a.is_normal();
-                  t.expect(!herm.has_value() && herm.error() == MathError::domain_error,
+                  t.expect(!herm.has_value() && herm == std::unexpected(MathError::domain_error),
                            "is_hermitian on non-square => domain_error");
-                  t.expect(!skew.has_value() && skew.error() == MathError::domain_error,
+                  t.expect(!skew.has_value() && skew == std::unexpected(MathError::domain_error),
                            "is_skew_hermitian on non-square => domain_error");
-                  t.expect(!uni.has_value() && uni.error() == MathError::domain_error,
+                  t.expect(!uni.has_value() && uni == std::unexpected(MathError::domain_error),
                            "is_unitary on non-square => domain_error");
-                  t.expect(!norm.has_value() && norm.error() == MathError::domain_error,
+                  t.expect(!norm.has_value() && norm == std::unexpected(MathError::domain_error),
                            "is_normal on non-square => domain_error");
               })
         .run();

@@ -162,38 +162,38 @@ auto main() -> int {
               [](TestContext& t) {
                   Task empty;
                   auto a = validate(empty);
-                  t.expect(!a.has_value() && a.error() == MathError::domain_error,
+                  t.expect(!a.has_value() && a == std::unexpected(MathError::domain_error),
                            "a task with no variables is a domain_error");
 
                   Task bad_domain = corridor(4);
                   bad_domain.domain_size[0] = 0;
                   auto b = validate(bad_domain);
-                  t.expect(!b.has_value() && b.error() == MathError::domain_error,
+                  t.expect(!b.has_value() && b == std::unexpected(MathError::domain_error),
                            "an empty domain is a domain_error");
 
                   Task short_state = corridor(4);
                   short_state.initial.clear();
                   auto c = validate(short_state);
-                  t.expect(!c.has_value() && c.error() == MathError::domain_error,
+                  t.expect(!c.has_value() && c == std::unexpected(MathError::domain_error),
                            "an initial state missing a variable is a domain_error");
 
                   Task out_of_range = corridor(4);
                   out_of_range.initial[0] = 99;
                   auto d = validate(out_of_range);
-                  t.expect(!d.has_value() && d.error() == MathError::domain_error,
+                  t.expect(!d.has_value() && d == std::unexpected(MathError::domain_error),
                            "an initial value outside its domain is a domain_error");
 
                   Task negative_cost = corridor(4);
                   negative_cost.operators[0].cost = -1;
                   auto e = validate(negative_cost);
-                  t.expect(!e.has_value() && e.error() == MathError::domain_error,
+                  t.expect(!e.has_value() && e == std::unexpected(MathError::domain_error),
                            "a negative operator cost is a domain_error");
 
                   Task unsorted = corridor(4);
                   unsorted.operators[0].preconditions = {FactPair{.var = 0, .value = 0},
                                                          FactPair{.var = 0, .value = 1}};
                   auto f = validate(unsorted);
-                  t.expect(!f.has_value() && f.error() == MathError::domain_error,
+                  t.expect(!f.has_value() && f == std::unexpected(MathError::domain_error),
                            "a condition naming one variable twice is a domain_error -- no state "
                            "could satisfy it, and it would otherwise read as merely unreachable");
               })
@@ -211,7 +211,7 @@ auto main() -> int {
                   const State expected{1};
                   t.expect(*s1 == expected, "the truck is now in room 1");
                   auto bad = apply(task, s0, 1);
-                  t.expect(!bad.has_value() && bad.error() == MathError::domain_error,
+                  t.expect(!bad.has_value() && bad == std::unexpected(MathError::domain_error),
                            "applying an inapplicable operator is a domain_error, never a state "
                            "that quietly ignored a precondition");
                   t.expect(!applicable(task, s0, 999),
@@ -342,7 +342,7 @@ auto main() -> int {
                   t.expect(!h_add(task, task.initial).has_value(), "so does h_add");
                   t.expect(!h_ff(task, task.initial).value.has_value(), "and so does h_ff");
                   auto r = astar_plan(task, 100000);
-                  t.expect(!r.has_value() && r.error() == MathError::undefined_value,
+                  t.expect(!r.has_value() && r == std::unexpected(MathError::undefined_value),
                            "and A* reports undefined_value -- no plan exists, which is a "
                            "different answer from running out of budget");
               })
@@ -401,15 +401,15 @@ auto main() -> int {
                   const Task task = corridor(5);
                   const Plan too_short{.steps = {0, 2}, .cost = 2};
                   auto r = validate_plan(task, too_short);
-                  t.expect(!r.has_value() && r.error() == MathError::undefined_value,
+                  t.expect(!r.has_value() && r == std::unexpected(MathError::undefined_value),
                            "a plan that stops short is undefined_value");
                   const Plan inapplicable{.steps = {1}, .cost = 1};
                   auto s = validate_plan(task, inapplicable);
-                  t.expect(!s.has_value() && s.error() == MathError::domain_error,
+                  t.expect(!s.has_value() && s == std::unexpected(MathError::domain_error),
                            "a plan whose first step does not apply is a domain_error");
                   const Plan wrong_cost{.steps = {0, 2, 4, 6}, .cost = 99};
                   auto u = validate_plan(task, wrong_cost);
-                  t.expect(!u.has_value() && u.error() == MathError::domain_error,
+                  t.expect(!u.has_value() && u == std::unexpected(MathError::domain_error),
                            "a plan whose stated cost disagrees with its steps is a domain_error, "
                            "because a plan with a fictional cost is worse than none");
               })
@@ -420,7 +420,7 @@ auto main() -> int {
                   // confident wrong answer.
                   const Task task = logistics(4, 3);
                   auto starved = astar_plan(task, 1);
-                  t.expect(!starved.has_value() && starved.error() == MathError::not_converged,
+                  t.expect(!starved.has_value() && starved == std::unexpected(MathError::not_converged),
                            "a one-expansion budget is not_converged");
                   const auto ample = astar_plan(task, 500000);
                   t.expect(ample.has_value(),
@@ -567,7 +567,7 @@ auto main() -> int {
                       t.expect(*back == s, "and give back exactly the same state");
                   }
                   auto wrong = decode_state(bytes, s.size() + 1);
-                  t.expect(!wrong.has_value() && wrong.error() == MathError::syntax_error,
+                  t.expect(!wrong.has_value() && wrong == std::unexpected(MathError::syntax_error),
                            "a length that does not match the variable count is a syntax_error");
               })
         .test("state_hashing_is_stable_and_discriminating",

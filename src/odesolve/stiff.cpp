@@ -111,7 +111,7 @@ auto rank_of(Dense<double> a, Dense<double>& record, std::vector<std::size_t>& o
 
 }  // namespace
 
-auto odesolve_detail::initial_slope(System& system, double t, std::span<const double> y, double direction)
+auto odesolve_detail::initial_slope(System& system, double t, std::span<const double> y, double t_end)
     -> Result<Vector> {
     const std::size_t n = system.n;
     Vector f(n);
@@ -145,7 +145,10 @@ auto odesolve_detail::initial_slope(System& system, double t, std::span<const do
         if (!j) {
             return std::unexpected(j.error());
         }
-        const auto ft = system.time_derivative(t, y, f, direction);
+        // No step is known yet: a small part of the interval, or of t where that is less.
+        const double step = std::max(std::min(1e-5 * std::abs(t_end - t), std::sqrt(kRound) * std::max(std::abs(t), 1.0)),
+                                     4.0 * kRound * std::abs(t));
+        const auto ft = system.time_derivative(t, y, f, std::copysign(step, t_end - t));
         if (!ft) {
             return std::unexpected(ft.error());
         }
@@ -269,8 +272,7 @@ public:
         t_ = t;
         end_ = t_end;
         y_.assign(y.begin(), y.end());
-        const double direction = t_end >= t ? 1.0 : -1.0;
-        const auto slope = odesolve_detail::initial_slope(system_, t, y, direction);
+        const auto slope = odesolve_detail::initial_slope(system_, t, y, t_end);
         if (!slope) {
             return std::unexpected(slope.error());
         }
@@ -605,8 +607,7 @@ public:
         const std::size_t n = system_.n;
         t_ = t;
         end_ = t_end;
-        const double direction = t_end >= t ? 1.0 : -1.0;
-        const auto slope = odesolve_detail::initial_slope(system_, t, y, direction);
+        const auto slope = odesolve_detail::initial_slope(system_, t, y, t_end);
         if (!slope) {
             return std::unexpected(slope.error());
         }
@@ -617,7 +618,7 @@ public:
         h_ = *h;
         d_ = Dense<double>(kMaxOrder + 3, n);
         std::ranges::copy(y, d_.row(0).begin());
-        const double step = direction * h_;
+        const double step = std::copysign(h_, t_end - t);
         std::ranges::transform(*slope, d_.row(1).begin(), [step](double v) { return v * step; });
         order_ = 1;
         equal_ = 0;
@@ -914,8 +915,7 @@ public:
         t_ = t;
         end_ = t_end;
         y_.assign(y.begin(), y.end());
-        const double direction = t_end >= t ? 1.0 : -1.0;
-        const auto slope = odesolve_detail::initial_slope(system_, t, y, direction);
+        const auto slope = odesolve_detail::initial_slope(system_, t, y, t_end);
         if (!slope) {
             return std::unexpected(slope.error());
         }
@@ -929,7 +929,6 @@ public:
 
     [[nodiscard]] auto step() -> Result<Segment> override {
         const std::size_t n = system_.n;
-        const double direction = end_ >= t_ ? 1.0 : -1.0;
         Vector f0(n);
         if (auto ok = system_.rhs_at(t_, y_, f0); !ok) {
             return std::unexpected(ok.error());
@@ -938,10 +937,10 @@ public:
         if (!j) {
             return std::unexpected(j.error());
         }
-        const auto ft = system_.time_derivative(t_, y_, f0, direction);
-        if (!ft) {
-            return std::unexpected(ft.error());
-        }
+        // f may vary as fast as the step h, whatever the size of t. The derivative is taken over
+        // 1e-4 h, and again when h has shrunk to less than a tenth of what it was taken for.
+        Vector ft;
+        double taken_for = std::numeric_limits<double>::infinity();
         bool rejected = false;
         bool broken = false;
         while (true) {
@@ -953,6 +952,15 @@ public:
                 return std::unexpected(next.error());
             }
             const double h = next->t1 - t_;
+            if (std::abs(h) < 0.1 * taken_for) {
+                const double step = std::max(1e-4 * std::abs(h), 2.0 * kRound * std::abs(t_));
+                auto slope = system_.time_derivative(t_, y_, f0, std::copysign(step, h));
+                if (!slope) {
+                    return std::unexpected(slope.error());
+                }
+                ft = std::move(*slope);
+                taken_for = std::abs(h);
+            }
             const auto lu = Lu<double>::factor(mass_.pencil(1.0 / (h * kRodasGamma), *j));
             ++system_.statistics.factorizations;
             std::array<Vector, 6> k;
@@ -979,7 +987,7 @@ public:
                     finite = *ok;
                 }
                 const double d = h * kRodasD.at(i);
-                std::ranges::transform(value, *ft, value.begin(),
+                std::ranges::transform(value, ft, value.begin(),
                                        [d](double v, double slope) { return v + d * slope; });
                 mass_.apply<double>(coupled, 1.0, value);
                 if (finite) {

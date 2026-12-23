@@ -165,7 +165,7 @@ auto main() -> int {
                   // Twenty variables is 2^14 blocks; a budget of ten is not enough.
                   const Cnf big{.num_vars = 20, .clauses = {{1, 2}}};
                   auto r = reference_solve(big, 10);
-                  t.expect(!r.has_value() && r.error() == MathError::not_converged,
+                  t.expect(!r.has_value() && r == std::unexpected(MathError::not_converged),
                            "a budget too small is not_converged, never a premature verdict");
                   auto ok = reference_solve(big, plenty);
                   t.expect(ok.has_value() && ok->has_value(),
@@ -224,19 +224,19 @@ auto main() -> int {
               [](TestContext& t) {
                   const Cnf no_vars{.num_vars = 0, .clauses = {{1}}};
                   auto a = is_compilable(no_vars);
-                  t.expect(!a.has_value() && a.error() == MathError::domain_error,
+                  t.expect(!a.has_value() && a == std::unexpected(MathError::domain_error),
                            "zero variables is a domain_error");
                   const Cnf zero_lit{.num_vars = 2, .clauses = {{1, 0}}};
                   auto b = is_compilable(zero_lit);
-                  t.expect(!b.has_value() && b.error() == MathError::domain_error,
+                  t.expect(!b.has_value() && b == std::unexpected(MathError::domain_error),
                            "a literal of 0 is a domain_error");
                   const Cnf out_of_range{.num_vars = 2, .clauses = {{3}}};
                   auto c = is_compilable(out_of_range);
-                  t.expect(!c.has_value() && c.error() == MathError::domain_error,
+                  t.expect(!c.has_value() && c == std::unexpected(MathError::domain_error),
                            "a literal naming a variable outside the formula is a domain_error");
                   const Cnf too_many{.num_vars = max_variables + 1, .clauses = {{1}}};
                   auto d = is_compilable(too_many);
-                  t.expect(!d.has_value() && d.error() == MathError::domain_error,
+                  t.expect(!d.has_value() && d == std::unexpected(MathError::domain_error),
                            "more variables than an assignment number can hold is a domain_error");
               })
         .test("is_compilable_accepts_the_edge_shapes_that_are_legal",
@@ -331,6 +331,10 @@ auto main() -> int {
                            "independent of launch geometry");
                   t.expect(src->contains("board_solve_cuda"),
                            "a host wrapper is emitted");
+                  t.expect(src->contains("nc_outcome::exhausted") &&
+                               src->contains("nc_outcome::failed") &&
+                               src->contains("nc_kernels_ran()"),
+                           "which keeps a CUDA failure apart from a finished search");
                   t.expect(src->contains("__device__"),
                            "the block evaluator is a device function");
               })
@@ -473,16 +477,16 @@ auto main() -> int {
                   opts.target = Target::cpp;
                   opts.entry = "not a name";
                   auto a = compile(simple_sat(), opts);
-                  t.expect(!a.has_value() && a.error() == MathError::domain_error,
+                  t.expect(!a.has_value() && a == std::unexpected(MathError::domain_error),
                            "an entry name with a space is a domain_error, not emitted code that "
                            "cannot compile");
                   opts.entry = "";
                   auto b = compile(simple_sat(), opts);
-                  t.expect(!b.has_value() && b.error() == MathError::domain_error,
+                  t.expect(!b.has_value() && b == std::unexpected(MathError::domain_error),
                            "an empty entry name is a domain_error");
                   opts.entry = "9lives";
                   auto c = compile(simple_sat(), opts);
-                  t.expect(!c.has_value() && c.error() == MathError::domain_error,
+                  t.expect(!c.has_value() && c == std::unexpected(MathError::domain_error),
                            "an entry name starting with a digit is a domain_error");
               })
         .test("compile_rejects_a_formula_is_compilable_refuses",
@@ -492,7 +496,7 @@ auto main() -> int {
                       CompileOptions opts;
                       opts.target = target;
                       auto r = compile(bad, opts);
-                      t.expect(!r.has_value() && r.error() == MathError::domain_error,
+                      t.expect(!r.has_value() && r == std::unexpected(MathError::domain_error),
                                "every target refuses a malformed formula rather than emitting "
                                "code for it");
                   }
@@ -691,14 +695,14 @@ auto main() -> int {
               [](TestContext& t) {
                   const Cnf cnf = simple_sat();
                   auto a = reference_walksat(cnf, 0, 100, 50, 1);
-                  t.expect(!a.has_value() && a.error() == MathError::domain_error,
+                  t.expect(!a.has_value() && a == std::unexpected(MathError::domain_error),
                            "zero walkers is a domain_error");
                   auto b = reference_walksat(cnf, 4, 100, 101, 1);
-                  t.expect(!b.has_value() && b.error() == MathError::domain_error,
+                  t.expect(!b.has_value() && b == std::unexpected(MathError::domain_error),
                            "a noise percentage above 100 is a domain_error");
                   const Cnf malformed{.num_vars = 2, .clauses = {{5}}};
                   auto c = reference_walksat(malformed, 4, 100, 50, 1);
-                  t.expect(!c.has_value() && c.error() == MathError::domain_error,
+                  t.expect(!c.has_value() && c == std::unexpected(MathError::domain_error),
                            "a malformed formula is a domain_error");
               })
         .test("zero_flips_still_solves_a_formula_the_random_start_happens_to_satisfy",
@@ -722,7 +726,7 @@ auto main() -> int {
               [](TestContext& t) {
                   const Cnf big{.num_vars = max_variables + 50, .clauses = {{1, 2}}};
                   auto ex = is_compilable_for(big, Strategy::exhaustive);
-                  t.expect(!ex.has_value() && ex.error() == MathError::domain_error,
+                  t.expect(!ex.has_value() && ex == std::unexpected(MathError::domain_error),
                            "the enumerator refuses more variables than it can number");
                   const auto wk = is_compilable_for(big, Strategy::walksat);
                   t.expect(wk.has_value(),
@@ -870,12 +874,12 @@ auto main() -> int {
                   opts.strategy = Strategy::walksat;
                   opts.walkers = 0;
                   auto a = compile(simple_sat(), opts);
-                  t.expect(!a.has_value() && a.error() == MathError::domain_error,
+                  t.expect(!a.has_value() && a == std::unexpected(MathError::domain_error),
                            "zero walkers is a domain_error");
                   opts.walkers = 8;
                   opts.noise_percent = 101;
                   auto b = compile(simple_sat(), opts);
-                  t.expect(!b.has_value() && b.error() == MathError::domain_error,
+                  t.expect(!b.has_value() && b == std::unexpected(MathError::domain_error),
                            "a noise percentage above 100 is a domain_error");
               })
         .test("every_sls_variant_emits_its_own_choice_rule",
@@ -1020,12 +1024,12 @@ auto main() -> int {
                       opts.variant = v;
                       opts.walkers = 0;
                       auto a = compile(simple_sat(), opts);
-                      t.expect(!a.has_value() && a.error() == MathError::domain_error,
+                      t.expect(!a.has_value() && a == std::unexpected(MathError::domain_error),
                                "zero walkers is a domain_error whichever rule was asked for");
                       opts.walkers = 4;
                       const Cnf bad{.num_vars = 2, .clauses = {{7}}};
                       auto b = compile(bad, opts);
-                      t.expect(!b.has_value() && b.error() == MathError::domain_error,
+                      t.expect(!b.has_value() && b == std::unexpected(MathError::domain_error),
                                "and a malformed formula is refused before any code is emitted");
                   }
               })

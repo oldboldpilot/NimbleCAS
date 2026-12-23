@@ -200,7 +200,7 @@ auto main() -> int {
 
                   const std::vector<std::int64_t> wrong_size{0, 0};
                   auto bad = conflict_count(w, std::span<const std::int64_t>(wrong_size));
-                  t.expect(!bad.has_value() && bad.error() == MathError::domain_error,
+                  t.expect(!bad.has_value() && bad == std::unexpected(MathError::domain_error),
                            "an assignment of the wrong length is a domain_error, not a count");
               })
         .test("emission_succeeds_for_every_supported_target_and_strategy",
@@ -307,6 +307,16 @@ auto main() -> int {
                            "the local-search output says it is incomplete");
                   t.expect(b.has_value() && b->contains("UNKNOWN"),
                            "and that a false return means unknown, not unsatisfiable");
+
+                  // On a device a search can also fail to run, which is a third outcome.
+                  for (EmitOptions o : {ex, mc}) {
+                      o.target = Target::cuda;
+                      const auto device = emit(w, o);
+                      t.expect(device.has_value() && device->contains("nc_outcome::exhausted") &&
+                                   device->contains("nc_outcome::failed") &&
+                                   device->contains("nc_kernels_ran()"),
+                               "the CUDA launcher keeps a failure apart from a finished search");
+                  }
               })
         .test("the_emitted_text_is_well_formed_for_the_language_it_targets",
               [](TestContext& t) {
@@ -333,7 +343,8 @@ auto main() -> int {
                   auto cs = emit(w, cu);
                   t.expect(cs.has_value(), "the CUDA local search emits");
                   t.expect(cs.has_value() &&
-                               cs->contains("bool " + entry_point_name(cu) + "(long long* out)"),
+                               cs->contains("auto " + entry_point_name(cu) +
+                                            "(nc_span<long long> out) -> nc_outcome"),
                            "and defines a host launcher with exactly the promised name");
                   t.expect(cs.has_value() && cs->contains("cudaMemcpy"),
                            "which actually copies the results back");
@@ -393,7 +404,7 @@ auto main() -> int {
                   EmitOptions opts;
                   opts.strategy = Strategy::exhaustive;
                   auto r = emit(big, opts);
-                  t.expect(!r.has_value() && r.error() == MathError::overflow,
+                  t.expect(!r.has_value() && r == std::unexpected(MathError::overflow),
                            "a space past the cap is an honest overflow, not source");
 
                   // The same problem IS compilable with local search, which has no such ceiling.
@@ -411,7 +422,7 @@ auto main() -> int {
                       .kind = ConstraintKind::not_equal, .scope = {0, 9}, .params = {}});
                   EmitOptions opts;
                   auto r = emit(bad, opts);
-                  t.expect(!r.has_value() && r.error() == MathError::domain_error,
+                  t.expect(!r.has_value() && r == std::unexpected(MathError::domain_error),
                            "an out-of-range scope is refused");
 
                   const auto w = wire_queens(4);
@@ -460,7 +471,7 @@ auto main() -> int {
                   opts.target = Target::triton;
                   opts.strategy = Strategy::exhaustive;
                   auto r = is_compilable_for(w, opts);
-                  t.expect(!r.has_value() && r.error() == MathError::not_implemented,
+                  t.expect(!r.has_value() && r == std::unexpected(MathError::not_implemented),
                            "a strategy on the Triton target is not_implemented");
                   t.expect(entry_point_name(opts) ==
                                std::string("nc_csp_conflict_kernel"),

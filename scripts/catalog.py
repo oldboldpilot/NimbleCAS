@@ -110,12 +110,12 @@ def record(*fields):
 def modules():
     """Module name -> the lines of its record."""
     known = summaries()
+    if missing := [n for n in interfaces() if n not in EXEMPT and n not in known]:
+        raise SystemExit("no row in docs/Index.md: " + ", ".join(f"nimblecas.{n}" for n in missing))
     out = {}
     for name, path in interfaces().items():
         if name in EXEMPT:
             continue
-        if name not in known:
-            raise SystemExit(f"nimblecas.{name} has no row in docs/Index.md")
         page, summary = known[name]
         seen = dict.fromkeys(record(*entry) for entry in declarations(path))
         out[name] = [record(name, page, summary), *seen]
@@ -147,8 +147,9 @@ DUPLICATES = {"factorial", "binomial", "catalan", "fibonacci", "stirling_second"
 
 
 def duplicates():
-    """Functions of namespace nimblecas that two modules declare with the same parameters. A program
-    that imports or links both does not build."""
+    """Functions of namespace nimblecas that two modules declare with the same parameters, and types
+    that two modules define. A program that links both does not build, or its linker takes the
+    implicit members of one type for those of the other."""
     owners = {}
     for module, path in interfaces().items():
         text = strip(path.read_text("utf-8", errors="replace"))
@@ -161,9 +162,11 @@ def duplicates():
                 types = (re.sub(r"\s*=.*", "", " ".join(p.split())) for p in parameters.split(","))
                 key = name, ",".join(re.sub(r"(?<=[\w>&\]])\s+\w+$", "", t) for t in types)
                 owners.setdefault(key, set()).add(module)
+            for name in re.findall(r"^(?:struct|class|enum(?:\s+class)?)\s+(\w+)\b(?!\s*<)[^;{]*\{", body, re.M):
+                owners.setdefault((name, None), set()).add(module)
     return [
-        f"{name}({types}) is declared by {' and '.join(sorted(found))}"
-        for (name, types), found in sorted(owners.items())
+        f"{name}{'' if types is None else f'({types})'} is declared by {' and '.join(sorted(found))}"
+        for (name, types), found in sorted(owners.items(), key=str)
         if len(found) > 1 and name not in DUPLICATES
     ]
 

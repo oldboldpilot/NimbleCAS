@@ -306,10 +306,21 @@ auto main() -> int {
         .test("degenerate_inputs",
               [](TestContext& t) {
                   // zero polynomial: every value is a root -> domain_error.
-                  t.expect(solve_poly(RationalPoly{}).error() == MathError::domain_error,
+                  t.expect(solve_poly(RationalPoly{}) == std::unexpected(MathError::domain_error),
                            "zero polynomial is a domain error");
                   // nonzero constant: no roots.
                   t.expect(solve_poly(ipoly({5})).value().empty(), "nonzero constant has no roots");
+              })
+        // Shrunk from the fuzz test: a tolerance no step reaches, with an unbounded iteration cap.
+        .test("unreachable_tolerance_is_refused",
+              [](TestContext& t) {
+                  const auto p = nimblecas::RationalPoly::from_coeffs(
+                      {nimblecas::Rational::from_int(-1), nimblecas::Rational::from_int(-1),
+                       nimblecas::Rational::from_int(0), nimblecas::Rational::from_int(0),
+                       nimblecas::Rational::from_int(0), nimblecas::Rational::from_int(1)});
+                  const auto r = nimblecas::solve_poly(
+                      p, -1.0, std::numeric_limits<std::size_t>::max());
+                  t.expect(!r && r == std::unexpected(nimblecas::MathError::domain_error), "refused");
               })
         .run();
 }

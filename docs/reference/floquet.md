@@ -12,7 +12,8 @@ multipliers of periodic orbits of autonomous systems.
 - Dimension at most 32, and at most 8 with the symplectic integrator.
 - `find_periodic_orbit` is single shooting: it needs a good guess, fails for strongly repelling
   orbits (where the flow over a period blows up), and may return a multiple of the minimal period.
-- Mathieu regions: |q| <= 500 and tongues up to 40. The characteristic values are those of
+- Mathieu regions, exponents, tongues and charts: |q| <= 400 and tongues up to 40 (the
+  discriminant alone, found by integration, goes to |q| = 500). The characteristic values are those of
   `nimblecas.special`.
 - `floquet_factorisation` verifies exp(kTR) = M^k to 1e-6 relative and refuses otherwise.
 
@@ -26,6 +27,10 @@ multipliers of periodic orbits of autonomous systems.
 | `floquet_multipliers`, `floquet_exponents` | eigenvalues of M; log(mu)/T |
 | `floquet_stability(M, n, error)` | asymptotically_stable, unstable or undecided |
 | `floquet_factorisation` | Phi(t) = P(t) exp(Rt), R real, P of period T or 2T |
+| `complex_floquet_factorisation` | Phi(t) = P(t) exp(Bt), B complex, P of period T |
+| `principal_fundamental_matrix` | Phi(t, t0) |
+| `orbit_monodromy` | monodromy of the variational equation along a solution |
+| `hamiltonian_spectrum` | reciprocal pairs, Krein signatures, strong stability |
 | `hill_discriminant(q, T)` | trace of M for y'' + q(t) y = 0 |
 | `hill_determinant(a, theta)` | the same by Hill's infinite determinant, period pi |
 | `hill_characteristic_values(theta, count)` | tongue edges for a + 2 sum theta_k cos 2kx |

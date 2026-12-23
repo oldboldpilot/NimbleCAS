@@ -199,6 +199,14 @@ auto mathieu(TestContext& t) -> void {
                      "Hill determinant");
         }
     }
+    // Next to the poles (mpmath, 50 digits).
+    for (const auto& [a, exact] : {std::pair{4.0000015, 2.02131469182609}, std::pair{16.0000015, 1.99982704565866}}) {
+        const auto h = hill_determinant(a, std::vector<double>{1.0});
+        t.expect(h && std::abs(h->discriminant - exact) <= h->error_estimate + 2e-14 && h->error_estimate < 1e-8,
+                 "next to a pole");
+    }
+    t.expect(mathieu_region(800.0, 400.0).has_value(), "q = 400");
+    t.expect(mathieu_region(800.0, 500.0) == std::unexpected(MathError::domain_error), "past the range of q");
     t.expect(!hill_determinant(4.0, std::vector<double>{1.0}), "pole");
     const auto region = [](double a, double q) { return mathieu_region(a, q); };
     t.expect(region(-6.0, 5.0)->kind == MathieuKind::tongue && region(-6.0, 5.0)->index == 0, "below a0");
@@ -292,22 +300,88 @@ auto periodic_orbits(TestContext& t) -> void {
     t.expect(!rest, "an equilibrium is not an orbit");
 }
 
+auto fundamental_and_complex_form(TestContext& t) -> void {
+    // A = [[0, 1], [0, 0]] t-independent: Phi(t, t0) = [[1, t - t0], [0, 1]].
+    const auto shear = constant_system({0, 1, 0, 0});
+    const auto ahead = principal_fundamental_matrix(shear, 2, 1.0, 3.5);
+    const auto back = principal_fundamental_matrix(shear, 2, 1.0, -1.0);
+    t.expect(ahead && near(ahead->at(1), 2.5, 1e-10) && back && near(back->at(1), -2.0, 1e-10), "shear");
+    const auto same = principal_fundamental_matrix(shear, 2, 1.0, 1.0);
+    t.expect(same && same->at(0) == 1.0 && same->at(1) == 0.0, "identity at t0");
+
+    // Markus-Yamabe has negative multipliers: a complex B with P of period pi.
+    const auto m = monodromy(markus_yamabe, 2, pi);
+    const auto f = m ? complex_floquet_factorisation(*m) : make_error<ComplexFloquetFactorisation>(m.error());
+    t.expect(f && f->residual() < 1e-8, "complex form");
+    if (f) {
+        const auto b = f->exponent_matrix();
+        t.expect(near(std::real(b[0] + b[3]), -0.5, 1e-8), "trace of B");
+        const auto p = f->periodic_factor(0.4);
+        const auto again = f->periodic_factor(0.4 + pi);
+        t.expect(p && again, "P");
+        if (p && again) {
+            for (std::size_t i = 0; i < 4; ++i) {
+                t.expect(std::abs(p->at(i) - again->at(i)) < 1e-9, "period pi");
+            }
+        }
+    }
+}
+
+auto hamiltonian(TestContext& t) -> void {
+    // Two oscillators q_i' = w_i p_i, p_i' = -w_i q_i: rotations by w_i.
+    const auto pair = [](double a, double b) {
+        return std::vector<double>{std::cos(a), 0, std::sin(a), 0, 0, std::cos(b), 0, std::sin(b),
+                                   -std::sin(a), 0, std::cos(a), 0, 0, -std::sin(b), 0, std::cos(b)};
+    };
+    const auto stable = hamiltonian_spectrum(pair(1.0, 2.0), 4, 1e-12);
+    t.expect(stable && stable->stability == HamiltonianStability::strongly_stable &&
+                 stable->reciprocal_defect < 1e-12,
+             "strongly stable");
+    if (stable) {
+        for (const auto& mu : stable->multipliers) {
+            // e^{+i w} with 0 < w < pi has negative signature for positive frequency.
+            t.expect(mu.krein_signature == (mu.value.imag() > 0 ? -1 : 1), "signature");
+        }
+    }
+    // Frequencies of opposite sign that collide: exp(i) with both signatures.
+    const auto collision = hamiltonian_spectrum(pair(1.0, -1.0), 4, 1e-12);
+    t.expect(collision && collision->stability == HamiltonianStability::undecided, "Krein collision");
+    const auto same = hamiltonian_spectrum(pair(1.0, 1.0), 4, 1e-12);
+    t.expect(same && same->stability == HamiltonianStability::undecided, "repeated");
+    const auto hyperbolic = hamiltonian_spectrum(std::vector<double>{2, 0, 0, 0.5}, 2, 1e-12);
+    t.expect(hyperbolic && hyperbolic->stability == HamiltonianStability::unstable &&
+                 !hyperbolic->multipliers.at(0).on_circle,
+             "saddle");
+    t.expect(!hamiltonian_spectrum(std::vector<double>{2, 0, 0, 2}, 2, 1e-12), "not symplectic");
+}
+
+auto variational(TestContext& t) -> void {
+    const OdeRhs oscillator = [](double, std::span<const double> y, std::span<double> d) -> Result<void> {
+        d[0] = y[1];
+        d[1] = -y[0];
+        return {};
+    };
+    const auto m = orbit_monodromy(oscillator, std::vector<double>{1.0, 0.0}, 2 * pi);
+    t.expect(m && m->closing_defect < 1e-9 && near(m->matrix.at(0), 1.0, 1e-8) && near(m->matrix.at(1), 0.0, 1e-8),
+             "identity over a period");
+}
+
 auto errors(TestContext& t) -> void {
     const auto id = constant_system({0, 1, -1, 0});
-    t.expect(monodromy(id, 0, 1.0).error() == MathError::domain_error, "size 0");
-    t.expect(monodromy(id, 2, -1.0).error() == MathError::domain_error, "period");
-    t.expect(monodromy(id, 33, 1.0).error() == MathError::not_implemented, "too large");
+    t.expect(monodromy(id, 0, 1.0) == std::unexpected(MathError::domain_error), "size 0");
+    t.expect(monodromy(id, 2, -1.0) == std::unexpected(MathError::domain_error), "period");
+    t.expect(monodromy(id, 33, 1.0) == std::unexpected(MathError::not_implemented), "too large");
     const auto bad = monodromy(
         [](double, std::span<double> a) -> Result<void> {
             a[0] = std::numeric_limits<double>::quiet_NaN();
             return {};
         },
         1, 1.0);
-    t.expect(!bad && bad.error() == MathError::undefined_value, "NaN coefficient");
+    t.expect(!bad && bad == std::unexpected(MathError::undefined_value), "NaN coefficient");
     t.expect(!symplectic_defect(std::vector<double>{1.0}, 1), "odd");
     t.expect(!floquet_exponents(std::vector<Complex>{0.0}, 1.0), "zero multiplier");
-    t.expect(mathieu_region(1.0, 1e6).error() == MathError::domain_error, "q range");
-    t.expect(mathieu_region(1e6, 1.0).error() == MathError::not_implemented, "high tongue");
+    t.expect(mathieu_region(1.0, 1e6) == std::unexpected(MathError::domain_error), "q range");
+    t.expect(mathieu_region(1e6, 1.0) == std::unexpected(MathError::not_implemented), "high tongue");
 }
 
 }  // namespace
@@ -322,6 +396,9 @@ auto main() -> int {
         .test("Mathieu", mathieu)
         .test("characteristic values", characteristic_values)
         .test("periodic orbits", periodic_orbits)
+        .test("fundamental matrix and complex form", fundamental_and_complex_form)
+        .test("Hamiltonian spectrum", hamiltonian)
+        .test("variational equation", variational)
         .test("errors", errors)
         .run();
 }

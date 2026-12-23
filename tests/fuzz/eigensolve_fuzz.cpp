@@ -351,6 +351,48 @@ auto schur_is_a_decomposition(const Case& c) -> fuzz::Verdict {
 }
 
 // The determinant of A is the product of its eigenvalues: checked through A x = b.
+// A change of relative size 1e-9 in every entry moves the solution by no more than the
+// amplification says (eight random vectors may miss the worst direction by a factor), for matrices from
+// well conditioned to singular up to `distance`.
+auto amplification_bounds_the_change(const Case& c, double distance) -> fuzz::Verdict {
+    auto a = general(c);
+    const ComplexVector b(c.n, 1.0);
+    // The last row becomes the sum of the others, but for a part `distance`.
+    for (std::size_t j = 0; j < c.n; ++j) {
+        ComplexDouble sum = distance * a(c.n - 1, j);
+        for (std::size_t i = 0; i + 1 < c.n; ++i) {
+            sum += a(i, j);
+        }
+        a(c.n - 1, j) = sum;
+    }
+    const auto s = solve_conditioned(a, b);
+    if (!s) {
+        return fuzz::skip();
+    }
+    std::mt19937_64 random(c.n);
+    for (std::size_t i = 0; i < c.n; ++i) {
+        for (ComplexDouble& z : a.row(i)) {
+            z *= random() % 2 == 0 ? 1.0 + 1e-9 : 1.0 - 1e-9;
+        }
+    }
+    const auto moved = solve_linear(a, b);
+    if (!moved) {
+        return fuzz::skip();
+    }
+    double change = 0.0;
+    double size = 0.0;
+    for (const auto [before, after] : std::views::zip(s->x, *moved)) {
+        change = std::max(change, std::abs(after - before));
+        size = std::max(size, std::abs(before));
+    }
+    if (s->amplification > 1e8) {
+        return fuzz::pass();  // the change is not small: nothing is promised
+    }
+    return change <= 1e-9 * 200.0 * s->amplification * size
+               ? fuzz::pass()
+               : fuzz::Verdict{std::format("changed by {} of {}, amplification {}", change, size, s->amplification)};
+}
+
 auto solves_and_determinant(const Case& c) -> fuzz::Verdict {
     const auto a = general(c);
     ComplexVector b(c.n, 1.0);
@@ -394,6 +436,104 @@ auto svd_reconstructs(const Case& c) -> fuzz::Verdict {
         }
     }
     return std::ranges::is_sorted(f->values, std::greater{}) ? fuzz::pass() : fuzz::Verdict{"unsorted"};
+}
+
+// Direct sums of 2 x 2 integer blocks, each with its own power of 10, in a shuffled order. The other
+// SVD law measures the error against the norm of the matrix, which hides all small singular values.
+auto svd_is_accurate_at_every_scale(std::uint64_t seed, std::int64_t blocks) -> fuzz::Verdict {
+    std::mt19937_64 r(seed);
+    const auto below = [&r](std::uint64_t n) { return static_cast<std::size_t>(r() % n); };
+    const std::size_t n = 2 * static_cast<std::size_t>(blocks);
+    const auto shuffled = [&] {
+        std::vector<std::size_t> order(n);
+        std::iota(order.begin(), order.end(), std::size_t{0});
+        for (std::size_t i = n; i > 1; --i) {
+            std::swap(order.at(i - 1), order.at(below(i)));
+        }
+        return order;
+    };
+    const auto rows = shuffled();
+    const auto cols = shuffled();
+    DenseMatrix a(n, n);
+    std::vector<double> expected;
+    for (std::size_t k = 0; k < n; k += 2) {
+        const auto entry = [&] { return static_cast<double>(below(7)) - 3.0; };
+        const double p = entry();
+        const double q = entry();
+        const double s = entry();
+        const double u = entry();
+        const double det = std::abs(p * u - q * s);
+        if (det == 0.0) {
+            return fuzz::skip();
+        }
+        const double scale = std::pow(10.0, -static_cast<double>(below(220)));
+        a(rows.at(k), cols.at(k)) = p * scale;
+        a(rows.at(k), cols.at(k + 1)) = q * scale;
+        a(rows.at(k + 1), cols.at(k)) = s * scale;
+        a(rows.at(k + 1), cols.at(k + 1)) = u * scale;
+        const double large = 0.5 * (std::hypot(p + u, q - s) + std::hypot(p - u, q + s));
+        expected.push_back(large * scale);
+        expected.push_back(det / large * scale);
+    }
+    std::ranges::sort(expected, std::greater{});
+    const auto f = jacobi_svd(a);
+    if (!f) {
+        return "refused";
+    }
+    for (const auto [got, want] : std::views::zip(f->values, expected)) {
+        if (std::abs(got / want - 1.0) > 1e-13) {
+            return std::format("{} instead of {}", got, want);
+        }
+    }
+    return fuzz::pass();
+}
+
+// Blocks [a] and [a, b; b, a] with integers have integer eigenvalues, which are not below themselves.
+auto sturm_is_strict(std::uint64_t seed, std::int64_t blocks, std::int64_t x) -> fuzz::Verdict {
+    std::mt19937_64 r(seed);
+    const auto entry = [&r] { return static_cast<double>(r() % 9) - 4.0; };
+    std::vector<double> d;
+    std::vector<double> e;
+    std::vector<double> values;
+    for (std::int64_t k = 0; k < blocks; ++k) {
+        if (!d.empty()) {
+            e.push_back(0.0);
+        }
+        const double a = entry();
+        const double b = r() % 2 == 0 ? entry() : 0.0;
+        if (b == 0.0) {
+            d.push_back(a);
+            values.push_back(a);
+            continue;
+        }
+        d.insert(d.end(), {a, a});
+        e.push_back(b);
+        values.insert(values.end(), {a - b, a + b});
+    }
+    const auto at = static_cast<double>(x);
+    const auto expected = static_cast<std::size_t>(std::ranges::count_if(values, [at](double v) { return v < at; }));
+    const auto count = sturm_count(d, e, at);
+    return count == expected ? fuzz::pass() : fuzz::Verdict{std::format("{} below {}, not {}", *count, x, expected)};
+}
+
+// diag(z^p - a^p, z^q - b^q) on the unit circle. The linear problems of the other law turn too slowly
+// for any sampling to miss a turn.
+auto winding_of_powers(std::int64_t p, std::int64_t q, double a, double b) -> fuzz::Verdict {
+    if (std::abs(a - 1.0) < 0.05 || std::abs(b - 1.0) < 0.05) {
+        return fuzz::skip();  // roots on the circle
+    }
+    const MatrixFunction t = [=](ComplexDouble z) {
+        DenseMatrix m(2, 2);
+        m(0, 0) = std::pow(z, static_cast<double>(p)) - std::pow(a, static_cast<double>(p));
+        m(1, 1) = std::pow(z, static_cast<double>(q)) - std::pow(b, static_cast<double>(q));
+        return m;
+    };
+    const auto expected = static_cast<std::size_t>((a < 1.0 ? p : 0) + (b < 1.0 ? q : 0));
+    const auto count = winding_count(t, 0.0, 1.0);
+    if (!count) {
+        return p + q > 1000 ? fuzz::pass() : fuzz::Verdict{"refused"};
+    }
+    return *count == expected ? fuzz::pass() : fuzz::Verdict{std::format("{} roots, not {}", *count, expected)};
 }
 
 auto golub_kahan_recovers(const Case& c) -> fuzz::Verdict {
@@ -863,6 +1003,9 @@ auto main() -> int {
         }, raw)
         .function("dense_problem", [](const Raw& r) { return dense_problem(r.a).has_value(); }, raw)
         .function("solve_linear", [](const Raw& r) { return solve_linear(r.a, r.x); }, raw)
+        .function("solve_conditioned", [](const Raw& r) {
+            return solve_conditioned(r.a, r.x).transform([](const ConditionedSolution& s) { return s.x; });
+        }, raw)
         .function("jacobi_eigen", [](const Raw& r) { return jacobi_eigen(r.a); }, raw)
         .function("schur_decomposition", [](const Raw& r) { return schur_decomposition(r.a).has_value(); }, raw)
         .function("general_eigen", [](const Raw& r) { return general_eigen(r.a); }, raw)
@@ -928,8 +1071,15 @@ auto main() -> int {
         .law("jacobi_recovers_the_spectrum", jacobi_recovers, cases(1, 14))
         .law("tridiagonal_methods_agree", tridiagonal_methods_agree, cases(1, 45))
         .law("schur_is_a_decomposition", schur_is_a_decomposition, cases(1, 14))
+        .law("amplification_bounds_the_change", amplification_bounds_the_change, cases(2, 10), fuzz::magnitudes(-14.0, 0.0))
         .law("solve_linear_solves", solves_and_determinant, cases(1, 10))
         .law("svd_reconstructs", svd_reconstructs, cases(1, 10))
+        .law("svd_is_accurate_at_every_scale", svd_is_accurate_at_every_scale, fuzz::Arbitrary<std::uint64_t>::make(),
+             fuzz::integers(1, 4))
+        .law("sturm_is_strict", sturm_is_strict, fuzz::Arbitrary<std::uint64_t>::make(), fuzz::integers(1, 6),
+             fuzz::integers(-9, 9))
+        .law("winding_of_powers", winding_of_powers, fuzz::integers(1, 1200), fuzz::integers(1, 300),
+             fuzz::reals(0.2, 1.3), fuzz::reals(0.2, 1.3))
         .law("golub_kahan_recovers", golub_kahan_recovers, cases(1, 30))
         .law("krylov_schur_recovers_the_bottom",
              on_known([](const EigenProblem& p, std::size_t k, EigenTarget t) { return krylov_schur(p, k, t); }, false),

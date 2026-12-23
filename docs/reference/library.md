@@ -14,7 +14,8 @@ import nimblecas.library;
 ## Values
 
 A `Value` is nothing, true or false, an exact number, a floating-point number, a complex number, text,
-an expression, a `List` or a `Record` of named fields.
+an expression, a `List`, a `Record` of named fields or a `Graphic` (a shared
+[`graphics::Scene`](graphics.md), which is written as `graphic(640x480)` and does not read back).
 
 `parse_value` reads `12`, `-1.5`, `2e-3`, `7/3`, `true`, `"text"`, `[1, [2, x]]` and expressions such as
 `x^2 + 1`. Every number in text is exact and has no size limit. `Value::to_string` writes the same form.
@@ -27,6 +28,8 @@ A bare symbol is accepted where text is needed.
 | `add(module, name, callable)` | registers a function; the argument checks come from its signature |
 | `call(name, values)` | calls `name` or `module.name` |
 | `evaluate(text)` | reads text and replaces each call by its result |
+| `evaluate(text, names)` | the same, with names bound to values |
+| `revision()` | changes whenever a function is added |
 | `functions()`, `contains(name)` | what is registered |
 
 ```cpp
@@ -38,7 +41,8 @@ library.evaluate("gamma(\"five\")");   // gamma: argument 1 must be a real numbe
 
 A parameter or result type needs a `Conversion`. Those present: `bool`, the integer types, `double`,
 `std::complex<double>`, `std::string`, `BigInt`, `Rational`, `BigRational`, `Expr`, `RationalPoly`,
-`BigRationalPoly` (coefficients, constant term first), `Matrix`, `BigMatrix` (rows), `Value`, and
+`BigRationalPoly` (coefficients, constant term first), `Matrix`, `BigMatrix` (rows), `Value`,
+`graphics::Scene`, and
 `std::vector` or `std::span<const T>` of these; as results also `std::optional`, `std::pair`,
 `std::tuple`, `std::array` and `Result<T>`.
 

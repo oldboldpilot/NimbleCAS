@@ -18,7 +18,9 @@ auto network_shift(std::size_t stage) -> int { return stage <= 5 ? 32 >> stage :
 
 }  // namespace
 
-auto magic_mask(std::size_t k) -> std::uint64_t { return kMagic.at(k); }
+auto magic_mask(std::size_t k) -> std::uint64_t {
+    return k < kMagic.size() ? kMagic[k] : ~std::uint64_t{0};
+}
 
 auto ruler(std::uint64_t x) -> int {
     if (x == 0) {

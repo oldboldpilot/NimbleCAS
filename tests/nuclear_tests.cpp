@@ -67,7 +67,7 @@ auto shells(TestContext& t) -> void {
     t.expect(shell_model_ground_state(82, 125).value() == SpinParity{1, -1}, "Pb-207");
     t.expect(shell_model_ground_state(83, 126).value() == SpinParity{9, -1}, "Bi-209");
     t.expect(shell_model_ground_state(8, 8).value() == SpinParity{0, 1}, "O-16");
-    t.expect(shell_model_ground_state(7, 7).error() == MathError::not_implemented, "N-14");
+    t.expect(shell_model_ground_state(7, 7) == std::unexpected(MathError::not_implemented), "N-14");
 }
 auto reactions(TestContext& t) -> void {
     // Antiprotons: p + p -> 3p + anti-p has the threshold 6 m.

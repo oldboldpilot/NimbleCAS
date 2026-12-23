@@ -68,9 +68,13 @@ auto norm(const R& values) -> double {
 auto finite_values(std::span<const double> values) -> bool {
     return std::ranges::all_of(values, [](double x) { return std::isfinite(x); });
 }
+auto finite_values(std::span<const Complex> values) -> bool {
+    return std::ranges::all_of(values, [](Complex z) { return std::isfinite(z.real()) && std::isfinite(z.imag()); });
+}
 
-auto difference(std::span<const double> a, std::span<const double> b) -> std::vector<double> {
-    std::vector<double> r(a.size());
+template <class T>
+auto difference(const std::vector<T>& a, const std::vector<T>& b) -> std::vector<T> {
+    std::vector<T> r(a.size());
     std::ranges::transform(a, b, r.begin(), std::minus{});
     return r;
 }
@@ -311,21 +315,22 @@ auto verdict_of(const Real& m, double error) -> Result<FloquetVerdict> {
 
 // --- Exponential and logarithm -------------------------------------------------
 
-auto exponential(Real a) -> std::optional<Real> {
+template <class T>
+auto exponential(Square<T> a) -> std::optional<Square<T>> {
     const double size = norm(a.v);
     if (!std::isfinite(size) || size > 1e4) {
         return std::nullopt;
     }
     const int squarings = size > 0.5 ? static_cast<int>(std::ceil(std::log2(size / 0.5))) : 0;
-    for (double& x : a.v) {
-        x = std::ldexp(x, -squarings);
+    for (T& x : a.v) {
+        x *= std::ldexp(1.0, -squarings);
     }
-    Real sum = Real::identity(a.n);
-    Real term = sum;
+    Square<T> sum = Square<T>::identity(a.n);
+    Square<T> term = sum;
     for (int k = 1; k <= 18; ++k) {
         term = times(term, a);
-        for (double& x : term.v) {
-            x /= k;
+        for (T& x : term.v) {
+            x /= static_cast<double>(k);
         }
         std::ranges::transform(sum.v, term.v, sum.v.begin(), std::plus{});
     }
@@ -339,9 +344,10 @@ auto exponential(Real a) -> std::optional<Real> {
 }
 
 // The principal square root by the Denman-Beavers iteration with determinantal scaling.
-auto square_root(const Real& a) -> std::optional<Real> {
-    Real y = a;
-    Real z = Real::identity(a.n);
+template <class T>
+auto square_root(const Square<T>& a) -> std::optional<Square<T>> {
+    Square<T> y = a;
+    Square<T> z = Square<T>::identity(a.n);
     double previous = std::numeric_limits<double>::infinity();
     for (int k = 0; k < 100; ++k) {
         const auto yi = inverse(y);
@@ -353,12 +359,12 @@ auto square_root(const Real& a) -> std::optional<Real> {
         if (previous < 1e-2 || !std::isfinite(mu) || !(mu > 0.0)) {
             mu = 1.0;
         }
-        Real next_y = y;
-        Real next_z = z;
+        Square<T> next_y = y;
+        Square<T> next_z = z;
         std::ranges::transform(y.v, zi->x.v, next_y.v.begin(),
-                               [mu](double p, double q) { return 0.5 * (mu * p + q / mu); });
+                               [mu](T p, T q) { return 0.5 * (mu * p + q / mu); });
         std::ranges::transform(z.v, yi->x.v, next_z.v.begin(),
-                               [mu](double p, double q) { return 0.5 * (mu * p + q / mu); });
+                               [mu](T p, T q) { return 0.5 * (mu * p + q / mu); });
         const double change = norm(difference(next_y.v, y.v)) / norm(next_y.v);
         y = std::move(next_y);
         z = std::move(next_z);
@@ -375,8 +381,9 @@ auto square_root(const Real& a) -> std::optional<Real> {
 }
 
 // Inverse scaling and squaring.
-auto logarithm(Real a) -> std::optional<Real> {
-    const Real one = Real::identity(a.n);
+template <class T>
+auto logarithm(Square<T> a) -> std::optional<Square<T>> {
+    const Square<T> one = Square<T>::identity(a.n);
     int roots = 0;
     while (norm(difference(a.v, one.v)) > 0.25) {
         auto next = square_root(a);
@@ -385,18 +392,18 @@ auto logarithm(Real a) -> std::optional<Real> {
         }
         a = std::move(*next);
     }
-    Real e = a;
+    Square<T> e = a;
     std::ranges::transform(a.v, one.v, e.v.begin(), std::minus{});
-    Real power = e;
-    Real sum = e;
+    Square<T> power = e;
+    Square<T> sum = e;
     for (int k = 2; k <= 30; ++k) {
         power = times(power, e);
         const double factor = (k % 2 == 0 ? -1.0 : 1.0) / k;
         std::ranges::transform(sum.v, power.v, sum.v.begin(),
-                               [factor](double s, double p) { return s + factor * p; });
+                               [factor](T s, T p) { return s + factor * p; });
     }
-    for (double& x : sum.v) {
-        x = std::ldexp(x, roots);
+    for (T& x : sum.v) {
+        x *= std::ldexp(1.0, roots);
     }
     return sum;
 }
@@ -600,6 +607,8 @@ auto region_of(const Edges& edges, double a, double q) -> Result<MathieuRegion> 
 }
 
 auto valid_q(double q) -> bool { return std::isfinite(q) && std::abs(q) <= 500.0; }
+// The characteristic values come from nimblecas.special, which stops at |q| = 400.
+auto valid_region_q(double q) -> bool { return std::isfinite(q) && std::abs(q) <= 400.0; }
 
 auto grid_point(double low, double high, std::size_t k, std::size_t count) -> double {
     return std::lerp(low, high, static_cast<double>(k) / static_cast<double>(count - 1));
@@ -634,7 +643,7 @@ auto monodromy(const PeriodicCoefficient& a, std::size_t dimension, double perio
         return make_error<Out>(fine.error());
     }
     std::vector<double> matrix(fine->end.begin(), std::prev(fine->end.end()));
-    const auto other = std::span<const double>{coarse->end}.first(n * n);
+    const std::vector<double> other(coarse->end.begin(), std::prev(coarse->end.end()));
     double largest = 1.0;
     for (std::size_t node = 0; node < fine->solution.times().size(); ++node) {
         const auto state = fine->solution.state(node);
@@ -674,6 +683,31 @@ auto Monodromy::fundamental(double t) const -> Result<std::vector<double>> {
     }
     state->pop_back();
     return state;
+}
+
+auto principal_fundamental_matrix(const PeriodicCoefficient& a, std::size_t dimension, double t0,
+                                  double t, const MonodromyOptions& options)
+    -> Result<std::vector<double>> {
+    using Out = std::vector<double>;
+    if (dimension == 0 || !a || !std::isfinite(t0) || !std::isfinite(t)) {
+        return make_error<Out>(MathError::domain_error);
+    }
+    if (dimension > max_floquet_dimension) {
+        return make_error<Out>(MathError::not_implemented);
+    }
+    if (t == t0) {
+        return Real::identity(dimension).v;
+    }
+    // Psi(s) = Phi(t0 +- s, t0) solves Psi' = +-A(t0 +- s) Psi.
+    const double way = t > t0 ? 1.0 : -1.0;
+    const PeriodicCoefficient shifted = [&a, t0, way](double s, std::span<double> out) -> Result<void> {
+        return a(t0 + way * s, out).transform([&] {
+            std::ranges::for_each(out, [way](double& x) { x *= way; });
+        });
+    };
+    return monodromy(shifted, dimension, std::abs(t - t0), options).transform([](const Monodromy& m) {
+        return Out(m.matrix().begin(), m.matrix().end());
+    });
 }
 
 auto symplectic_defect(std::span<const double> m, std::size_t dimension) -> Result<double> {
@@ -855,6 +889,184 @@ auto FloquetFactorisation::periodic_factor(double t) const -> Result<std::vector
     return std::move(p.v);
 }
 
+auto complex_floquet_factorisation(const Monodromy& solution) -> Result<ComplexFloquetFactorisation> {
+    using Out = ComplexFloquetFactorisation;
+    const std::size_t n = solution.dimension();
+    const Real m(n, solution.matrix());
+    if (!inverse(m)) {
+        return make_error<Out>(MathError::domain_error);
+    }
+    return floquet_multipliers(m.v, n).and_then([&](const std::vector<Complex>& values) -> Result<Out> {
+        // The branch of the logarithm is cut through the widest gap between the arguments.
+        std::vector<double> angles;
+        std::ranges::transform(values, std::back_inserter(angles), [](Complex z) { return std::arg(z); });
+        std::ranges::sort(angles);
+        double gap = angles.front() + 2.0 * kPi - angles.back();
+        double cut = angles.back() + 0.5 * gap;
+        for (auto it = std::next(angles.begin()); it != angles.end(); ++it) {
+            const double width = *it - *std::prev(it);
+            if (width > gap) {
+                gap = width;
+                cut = *std::prev(it) + 0.5 * width;
+            }
+        }
+        const double turn = cut - kPi;
+        Square<Complex> rotated(n);
+        std::ranges::transform(m.v, rotated.v.begin(),
+                               [turn](double x) { return x * std::polar(1.0, -turn); });
+        auto log = logarithm(std::move(rotated));
+        if (!log) {
+            return make_error<Out>(MathError::not_converged);
+        }
+        Square<Complex> b = std::move(*log);
+        for (std::size_t i = 0; i < n; ++i) {
+            b.at(i, i) += Complex{0.0, turn};
+        }
+        Square<Complex> whole = b;
+        for (Complex& z : b.v) {
+            z /= solution.period();
+        }
+        const auto back = exponential(std::move(whole));
+        if (!back) {
+            return make_error<Out>(MathError::overflow);
+        }
+        std::vector<Complex> target(m.v.begin(), m.v.end());
+        const double residual = norm(difference(back->v, target)) / norm(target);
+        if (!(residual <= 1e-6)) {
+            return make_error<Out>(MathError::not_converged);
+        }
+        return Out{solution, std::move(b.v), residual};
+    });
+}
+
+auto ComplexFloquetFactorisation::periodic_factor(double t) const -> Result<std::vector<Complex>> {
+    using Out = std::vector<Complex>;
+    if (!std::isfinite(t)) {
+        return make_error<Out>(MathError::domain_error);
+    }
+    const double period = solution_.period();
+    const double tau = std::clamp(t - std::floor(t / period) * period, 0.0, period);
+    const std::size_t n = solution_.dimension();
+    return solution_.fundamental(tau).and_then([&](const std::vector<double>& phi) -> Result<Out> {
+        Square<Complex> back(n, std::span<const Complex>{exponent_});
+        for (Complex& z : back.v) {
+            z *= -tau;
+        }
+        const auto e = exponential(std::move(back));
+        if (!e) {
+            return make_error<Out>(MathError::overflow);
+        }
+        Square<Complex> p(n);
+        std::ranges::transform(phi, p.v.begin(), [](double x) { return Complex{x, 0.0}; });
+        p = times(p, *e);
+        if (!finite_values(p.v)) {
+            return make_error<Out>(MathError::overflow);
+        }
+        return std::move(p.v);
+    });
+}
+
+// --- Hamiltonian spectrum ----------------------------------------------------------
+
+namespace {
+
+// An eigenvector of unit length by inverse iteration.
+auto eigenvector(const Real& m, Complex value) -> std::optional<Square<Complex>> {
+    Square<Complex> shifted(m.n);
+    std::ranges::transform(m.v, shifted.v.begin(), [](double x) { return Complex{x, 0.0}; });
+    const Complex shift = value + Complex{1.0, 1.0} * (1e-11 * (1.0 + std::abs(value)));
+    for (std::size_t i = 0; i < m.n; ++i) {
+        shifted.at(i, i) -= shift;
+    }
+    Square<Complex> v(m.n);  // the vector is the first column
+    for (std::size_t i = 0; i < m.n; ++i) {
+        v.at(i, 0) = Complex{1.0, 0.1 * static_cast<double>(i)};
+    }
+    for (int sweep = 0; sweep < 3; ++sweep) {
+        auto solved = eliminate(shifted, v);
+        if (!solved) {
+            return std::nullopt;
+        }
+        v = std::move(solved->x);
+        const double length = norm(v.v);
+        if (!(length > 0.0) || !std::isfinite(length)) {
+            return std::nullopt;
+        }
+        for (Complex& z : v.v) {
+            z /= length;
+        }
+    }
+    return v;
+}
+
+}  // namespace
+
+auto hamiltonian_spectrum(std::span<const double> m, std::size_t dimension, double error)
+    -> Result<HamiltonianSpectrum> {
+    using Out = HamiltonianSpectrum;
+    if (!(error >= 0.0) || !std::isfinite(error)) {
+        return make_error<Out>(MathError::domain_error);
+    }
+    const auto check = [&](double defect) -> Result<std::vector<Complex>> {
+        const double size = norm(m);
+        if (!(defect <= 1e-8 * (1.0 + size * size) + 4.0 * error * (1.0 + size))) {
+            return make_error<std::vector<Complex>>(MathError::domain_error);
+        }
+        return floquet_multipliers(m, dimension);
+    };
+    const auto describe = [&](const std::vector<Complex>& values) -> Result<Out> {
+        const Real a(dimension, m);
+        const std::size_t half = dimension / 2;
+        const double used = error + 8.0 * kEps * static_cast<double>(dimension) * norm(a.v);
+        Out out{{}, 0.0, HamiltonianStability::undecided};
+        std::vector<double> slack;
+        for (const Complex& z : values) {
+            double best = std::numeric_limits<double>::infinity();
+            for (const Complex& w : values) {
+                best = std::min(best, std::abs(z * w - 1.0));
+            }
+            out.reciprocal_defect = std::max(out.reciprocal_defect, best);
+            const auto v = eigenvector(a, z);
+            double form = 0.0;  // i v^H J v
+            if (v) {
+                Complex sum{};
+                for (std::size_t i = 0; i < half; ++i) {
+                    sum += std::conj(v->at(i, 0)) * v->at(i + half, 0) - std::conj(v->at(i + half, 0)) * v->at(i, 0);
+                }
+                form = (Complex{0.0, 1.0} * sum).real();
+            }
+            // The condition of the multiplier of a symplectic matrix is 1 / |v^H J v|.
+            const double reach = std::abs(form) > 1e-6 ? 4.0 * used / std::abs(form) + 1e-9 : 0.0;
+            const bool on = reach > 0.0 && std::abs(std::abs(z) - 1.0) <= reach;
+            out.multipliers.push_back({z, on ? (form > 0.0 ? 1 : -1) : 0, on});
+            slack.push_back(reach);
+        }
+        if (!std::isfinite(out.reciprocal_defect)) {
+            return make_error<Out>(MathError::overflow);
+        }
+        bool strong = std::ranges::all_of(out.multipliers, &HamiltonianMultiplier::on_circle);
+        for (std::size_t i = 0; strong && i < values.size(); ++i) {
+            for (std::size_t j = i + 1; strong && j < values.size(); ++j) {
+                const double apart = std::abs(values.at(i) - values.at(j));
+                const bool opposite = out.multipliers.at(i).krein_signature != out.multipliers.at(j).krein_signature;
+                // A repeated multiplier has only one of its eigenvectors examined here.
+                strong = apart > (opposite ? 10.0 * (slack.at(i) + slack.at(j)) + 1e-6 : 1e-6);
+            }
+        }
+        if (strong) {
+            out.stability = HamiltonianStability::strongly_stable;
+            return out;
+        }
+        return verdict_of(a, error).transform([&](const FloquetVerdict& verdict) {
+            if (verdict.stability == FloquetStability::unstable) {
+                out.stability = HamiltonianStability::unstable;
+            }
+            return out;
+        });
+    };
+    return symplectic_defect(m, dimension).and_then(check).and_then(describe);
+}
+
 // --- Hill and Mathieu ------------------------------------------------------------
 
 auto hill_discriminant(const ScalarPeriodic& q, double period, const MonodromyOptions& options)
@@ -905,8 +1117,13 @@ auto hill_determinant(double a, std::span<const double> theta, std::size_t size)
             return make_error<Out>(MathError::domain_error);
         }
     }
-    const double s = a >= 0.0 ? 0.5 * (1.0 - std::cos(kPi * std::sqrt(a)))
-                              : 0.5 * (1.0 - std::cosh(kPi * std::sqrt(-a)));
+    // s = (1 - cos pi sqrt a) / 2 as a squared sine of the distance to the nearest even square
+    // root: the difference of 1 and the cosine loses every digit next to the poles a = k^2.
+    const double root = std::sqrt(std::abs(a));
+    const double even = 2.0 * std::round(0.5 * root);
+    const double offset = a > 0.0 ? (a - even * even) / (root + even) : root;
+    const double half = a >= 0.0 ? std::sin(0.5 * kPi * offset) : std::sinh(0.5 * kPi * offset);
+    const double s = a >= 0.0 ? half * half : -half * half;
     const auto truncated = [&](std::size_t reach) -> std::optional<double> {
         const auto top = static_cast<long>(reach);
         Real d = Real::identity(2 * reach + 1);
@@ -944,7 +1161,8 @@ auto hill_determinant(double a, std::span<const double> theta, std::size_t size)
     const double r2 = extrapolate(*d2, *d3, x3 / x2);
     const double trace = 2.0 - 4.0 * s * r2;
     const double error = 4.0 * std::abs(s) * (std::abs(r2 - r1) + 64.0 * kEps * std::abs(r2)) +
-                         8.0 * kEps * std::abs(trace);
+                         8.0 * kEps * std::abs(trace) +
+                         16.0 * kEps * std::abs(4.0 * s * r2);  // rounding in s and in the pivots
     if (!std::isfinite(trace) || !std::isfinite(error)) {
         return make_error<Out>(MathError::overflow);
     }
@@ -989,7 +1207,7 @@ auto mathieu_discriminant(double a, double q) -> Result<HillResult> {
 }
 
 auto mathieu_region(double a, double q) -> Result<MathieuRegion> {
-    if (!std::isfinite(a) || !valid_q(q)) {
+    if (!std::isfinite(a) || !valid_region_q(q)) {
         return make_error<MathieuRegion>(MathError::domain_error);
     }
     // Every characteristic value is within 2 |q| of a square.
@@ -1027,7 +1245,7 @@ auto mathieu_exponent(double a, double q) -> Result<Complex> {
 auto mathieu_stability_chart(double a_low, double a_high, std::size_t a_points, double q_low,
                              double q_high, std::size_t q_points) -> Result<StabilityChart> {
     using Out = StabilityChart;
-    if (!std::isfinite(a_low) || !std::isfinite(a_high) || !valid_q(q_low) || !valid_q(q_high) ||
+    if (!std::isfinite(a_low) || !std::isfinite(a_high) || !valid_region_q(q_low) || !valid_region_q(q_high) ||
         !(a_low < a_high) || !(q_low < q_high) || a_points < 2 || q_points < 2 ||
         a_points > 1'000'000 || q_points > 1'000'000 / a_points) {
         return make_error<Out>(MathError::domain_error);
@@ -1058,7 +1276,7 @@ auto mathieu_stability_chart(double a_low, double a_high, std::size_t a_points, 
 }
 
 auto mathieu_tongue(int n, double q) -> Result<ResonanceTongue> {
-    if (n < 1 || !valid_q(q)) {
+    if (n < 1 || !valid_region_q(q)) {
         return make_error<ResonanceTongue>(MathError::domain_error);
     }
     if (n > kTopTongue) {
@@ -1153,6 +1371,32 @@ auto flow(const OdeRhs& f, const OdeJacobian& jacobian, std::span<const double> 
 }
 
 }  // namespace
+
+auto orbit_monodromy(const OdeRhs& f, std::span<const double> point, double period,
+                     const PeriodicOrbitOptions& options) -> Result<OrbitMonodromy> {
+    using Out = OrbitMonodromy;
+    const std::size_t n = point.size();
+    const double tolerance = options.integration.tolerance;
+    if (!f || n == 0 || !finite_values(point) || !(period > 0.0) || !std::isfinite(period) ||
+        !(tolerance > 0.0) || !(tolerance < 1.0)) {
+        return make_error<Out>(MathError::domain_error);
+    }
+    if (n > max_floquet_dimension) {
+        return make_error<Out>(MathError::not_implemented);
+    }
+    const auto at = [&](double accuracy) {
+        return flow(f, options.jacobian, point, period, options.integration, accuracy);
+    };
+    return at(tolerance).and_then([&](Flow fine) {
+        return at(std::min(tolerance * 100.0, 1e-3)).transform([&](const Flow& loose) {
+            const double size = norm(fine.monodromy);
+            const double error = norm(difference(fine.monodromy, loose.monodromy)) +
+                                 (options.jacobian ? 0.0 : 1e-8 * size) + 64.0 * kEps * size;
+            const std::vector<double> start(point.begin(), point.end());
+            return Out{std::move(fine.monodromy), error, norm(difference(fine.end, start))};
+        });
+    });
+}
 
 auto find_periodic_orbit(const OdeRhs& f, std::span<const double> point_guess, double period_guess,
                          const PeriodicOrbitOptions& options) -> Result<PeriodicOrbit> {

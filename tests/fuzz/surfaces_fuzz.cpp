@@ -477,7 +477,7 @@ auto standard_forms(std::int64_t e8, std::int64_t h, std::int64_t sign, std::uin
         return holds(found == Result<std::string>{"0"}, "the empty form");
     }
     if (h == 0) {
-        return holds(!found && found.error() == MathError::not_implemented, "definite");
+        return holds(!found && found == std::unexpected(MathError::not_implemented), "definite");
     }
     std::string expected = e8 > 0 ? std::format("{} {} + ", e8, sign == 1 ? "-E8" : "E8") : "";
     expected += std::format("{} H", h);

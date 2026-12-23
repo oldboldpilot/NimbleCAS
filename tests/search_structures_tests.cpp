@@ -60,8 +60,8 @@ auto main() -> int {
                   t.expect(tree.nodes[4].left == 3U && tree.nodes[3].left == 2U, "4 below 5, 3 below 4");
                   t.expect(optimal_search_tree({}, Weights{9})->cost == 0 && !optimal_search_tree({}, Weights{9})->root, "no key");
                   t.expect(!optimal_search_tree(Weights{1}, Weights{1}), "one miss too few");
-                  t.expect(optimal_search_tree(Weights{std::numeric_limits<std::uint64_t>::max()}, Weights{1, 0}).error() ==
-                               MathError::overflow, "overflow");
+                  t.expect(optimal_search_tree(Weights{std::numeric_limits<std::uint64_t>::max()}, Weights{1, 0}) ==
+                               std::unexpected(MathError::overflow), "overflow");
               })
         .test("alphabetic trees",
               [](TestContext& t) {
@@ -88,7 +88,7 @@ auto main() -> int {
                   t.expect(ascending(SkipList<int>{7}, 1000).valid(), "skip list");
                   const auto b = ascending(BTree<int>::make(5).value(), 1000);
                   t.expect(b.valid() && b.height() <= 6 && b.height() >= 5, "order 5: log_3 500 + 1");
-                  t.expect(BTree<int>::make(2).error() == MathError::domain_error, "order 2");
+                  t.expect(BTree<int>::make(2) == std::unexpected(MathError::domain_error), "order 2");
               })
         .test("strings",
               [](TestContext& t) {
@@ -132,7 +132,7 @@ auto main() -> int {
                   t.expect(std::abs(probes - linear_probing_cost(load)->hit) < 0.25, "measured against the analysis");
                   CuckooSet<int, SameHash> cuckoo;
                   t.expect(cuckoo.insert(1) == true && cuckoo.insert(2) == true && cuckoo.insert(1) == false, "two of one hash");
-                  t.expect(cuckoo.insert(3).error() == MathError::not_converged && cuckoo.size() == 2 && cuckoo.valid(), "not three");
+                  t.expect(cuckoo.insert(3) == std::unexpected(MathError::not_converged) && cuckoo.size() == 2 && cuckoo.valid(), "not three");
               })
         .test("Bloom filter",
               [](TestContext& t) {
@@ -164,7 +164,7 @@ auto main() -> int {
                   t.expect(tree.add(4, -5).has_value() && tree.prefix_sum(5) == 9, "change");
                   t.expect(tree.count_reaching(9) == 4 && tree.count_reaching(27) == 9, "search by sum");
                   t.expect(!tree.add(8, 1) && !tree.prefix_sum(9) && !tree.range_sum(3, 2), "range");
-                  t.expect(tree.add(0, std::numeric_limits<std::int64_t>::max()).error() == MathError::overflow &&
+                  t.expect(tree.add(0, std::numeric_limits<std::int64_t>::max()) == std::unexpected(MathError::overflow) &&
                                tree.prefix_sum(8) == 26, "overflow changes nothing");
                   const auto join = [](const std::string& a, const std::string& b) { return a + b; };
                   SegmentTree<std::string, decltype(join)> text({"a", "b", "c", "d", "e"}, "", join);
@@ -193,7 +193,7 @@ auto main() -> int {
                   a.merge(b);
                   a.merge(a);
                   t.expect(a.size() == 3 && b.size() == 0 && a.pop() == 2 && a.pop() == 4 && a.pop() == 8 &&
-                               a.pop().error() == MathError::domain_error, "merge");
+                               a.pop() == std::unexpected(MathError::domain_error), "merge");
                   BinomialHeap<int> c;
                   for (const int i : {6, 3, 9, 1, 7}) {
                       c.push(i);

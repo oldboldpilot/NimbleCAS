@@ -97,8 +97,8 @@ auto main() -> int {
                   const auto k = kernel1(ipoly({0, 1}), ipoly({0, 1}));
                   auto sol = fredholm1_separable(ipoly({0, 2}), k, R(0), R(1)).value();
                   t.expect(sol.moments.size() == 1 && sol.moments[0] == R(2), "moment == 2");
-                  t.expect(fredholm1_separable(ipoly({0, 0, 1}), k, R(0), R(1)).error() ==
-                               MathError::domain_error,
+                  t.expect(fredholm1_separable(ipoly({0, 0, 1}), k, R(0), R(1)) ==
+                               std::unexpected(MathError::domain_error),
                            "f not in span{g_i} => no solution");
               })
         .test("volterra2_picard_exponential",
@@ -133,8 +133,8 @@ auto main() -> int {
                   t.expect(check.is_equivalent_to(F), "Phi*(1 - lambda k_hat) == F");
                   // A free term off the Laplace table is not_implemented (honest boundary).
                   const Expr tanx = Expr::apply("tan", {Expr::symbol("x")});
-                  t.expect(volterra_convolution_laplace(tanx, one, R(1), "x", "s").error() ==
-                               MathError::not_implemented,
+                  t.expect(volterra_convolution_laplace(tanx, one, R(1), "x", "s") ==
+                               std::unexpected(MathError::not_implemented),
                            "off-table free term => not_implemented");
               })
         .test("nonlinear_volterra_picard",
@@ -200,14 +200,14 @@ auto main() -> int {
               [](TestContext& t) {
                   // Ragged kernel (|g| != |h|) => domain_error.
                   const SeparableKernel ragged{.g = {ipoly({0, 1})}, .h = {}};
-                  t.expect(fredholm2_separable(ipoly({0, 1}), ragged, R(1), R(0), R(1)).error() ==
-                               MathError::domain_error,
+                  t.expect(fredholm2_separable(ipoly({0, 1}), ragged, R(1), R(0), R(1)) ==
+                               std::unexpected(MathError::domain_error),
                            "ragged kernel => domain_error");
                   // Singular system: with K = x t on [0,1], M = 1/3, so lambda = 3 makes
                   // (I - lambda M) = 0 singular => no unique solution.
                   const auto k = kernel1(ipoly({0, 1}), ipoly({0, 1}));
-                  t.expect(fredholm2_separable(ipoly({0, 1}), k, R(3), R(0), R(1)).error() ==
-                               MathError::domain_error,
+                  t.expect(fredholm2_separable(ipoly({0, 1}), k, R(3), R(0), R(1)) ==
+                               std::unexpected(MathError::domain_error),
                            "lambda an eigenvalue => singular => domain_error");
               })
         .test("integro_differential_fredholm_and_volterra_exact",

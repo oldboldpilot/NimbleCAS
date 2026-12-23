@@ -99,8 +99,8 @@ auto main() -> int {
                      f->diagonal.at(1).denominator.is_equal(poly({1})) &&
                      f->diagonal.at(1).numerator.is_equal(poly({1})),
                  "1/((x+1)(x+2)) and 1");
-        t.expect_eq(smith_mcmillan_form(1, 1, {{.numerator = poly({1}), .denominator = {}}}).error(),
-                    MathError::division_by_zero, "zero denominator");
+        t.expect_eq(smith_mcmillan_form(1, 1, {{.numerator = poly({1}), .denominator = {}}}),
+                    std::unexpected(MathError::division_by_zero), "zero denominator");
     });
 
     suite.test("rational canonical forms and similarity", [](TestContext& t) {
@@ -150,6 +150,10 @@ auto main() -> int {
                  "characteristic (2, 1)");
         t.expect(w && w->form == rows({{3, 0, 1}, {0, 3, 0}, {0, 0, 3}}), "form");
         t.expect(w && *a.multiply(w->transform) == *w->transform.multiply(w->form), "A P = P W");
+        // Found by fuzzing: the eigenvalue search did not return on this.
+        const auto huge = *Matrix::from_rows(
+            {{*Rational::make(3, std::numeric_limits<std::int64_t>::max())}});
+        t.expect_eq(weyr_form(huge), std::unexpected(MathError::not_implemented), "huge denominator");
     });
 
     suite.test("equivalence", [](TestContext& t) {
@@ -178,7 +182,7 @@ auto main() -> int {
         t.expect(k && k->right_indices == std::vector<std::size_t>{1} && k->left_indices.empty(),
                  "L_1");
         check(a, b, *k);
-        t.expect_eq(weierstrass_form(a, b).error(), MathError::domain_error, "singular pencil");
+        t.expect_eq(weierstrass_form(a, b), std::unexpected(MathError::domain_error), "singular pencil");
 
         const BigMatrix i = big({{1, 0}, {0, 1}});
         const BigMatrix n = big({{0, 1}, {0, 0}});
@@ -224,7 +228,7 @@ auto main() -> int {
                      product(product(transpose(s->transform), k), s->transform) == s->form,
                  "normal form");
         t.expect(*pfaffian(big({{0}})) == q(0), "odd order");
-        t.expect_eq(pfaffian(a).error(), MathError::domain_error, "not skew");
+        t.expect_eq(pfaffian(a), std::unexpected(MathError::domain_error), "not skew");
 
         const BigMatrix u = big({{2, 0}, {0, -3}});
         const BigMatrix v = big({{-27, 0}, {0, 8}});
@@ -234,8 +238,8 @@ auto main() -> int {
         const auto other = congruence_transform(big({{1, 0}, {0, 1}}), big({{1, 0}, {0, 2}}));
         t.expect(other && !*other, "determinant classes differ");
         // x^2 + y^2 represents 2, so these are congruent, but not term by term.
-        t.expect_eq(congruence_transform(big({{1, 0}, {0, 1}}), big({{2, 0}, {0, 2}})).error(),
-                    MathError::not_implemented, "undecided");
+        t.expect_eq(congruence_transform(big({{1, 0}, {0, 1}}), big({{2, 0}, {0, 2}})),
+                    std::unexpected(MathError::not_implemented), "undecided");
     });
 
     suite.test("nonnegative matrices", [](TestContext& t) {
@@ -248,8 +252,33 @@ auto main() -> int {
                      two->order == std::vector<std::size_t>({1, 2, 0}) &&
                      two->periods == std::vector<std::size_t>({2, 1}),
                  "reducible");
-        t.expect_eq(nonnegative_frobenius_form(big({{-1}})).error(), MathError::domain_error,
+        t.expect_eq(nonnegative_frobenius_form(big({{-1}})), std::unexpected(MathError::domain_error),
                     "negative entry");
+    });
+
+    suite.test("irreducible over Q but not modulo any prime", [](TestContext& t) {
+        // Found by fuzzing: det(A - x A^T) is palindromic, 15x^4+96x^3+562x^2+96x+15.
+        const std::vector<std::int64_t> v{0, -2, -2, 3, -2, 0, 1, 2, 2, -1, -2, -3, -3, -2, -2, 0};
+        std::vector<std::vector<BigRational>> g(4);
+        std::vector<std::vector<BigRational>> h(4);
+        for (std::size_t i = 0; i < v.size(); ++i) {
+            g.at(i / 4).push_back(BigRational::from_int(v.at(i)));
+            h.at(i % 4).push_back(BigRational::from_int(v.at(i)));
+        }
+        const auto k = kronecker_form(*BigMatrix::from_rows(g), *BigMatrix::from_rows(h));
+        t.expect(k && k->finite_divisors.size() == 1 && k->finite_divisors.at(0).degree() == 4,
+                 "one quartic divisor");
+    });
+
+    suite.test("reducible quartics still split", [](TestContext& t) {
+        // Companion matrix of (x^2 + 2)(x^2 + 3).
+        const std::vector<std::int64_t> v{0, 0, 0, -6, 1, 0, 0, 0, 0, 1, 0, -5, 0, 0, 1, 0};
+        std::vector<std::vector<BigRational>> g(4);
+        for (std::size_t i = 0; i < v.size(); ++i) {
+            g.at(i / 4).push_back(BigRational::from_int(v.at(i)));
+        }
+        const auto f = primary_rational_form(*BigMatrix::from_rows(g));
+        t.expect(f && f->blocks.size() == 2 && f->blocks.at(0).degree() == 2, "two quadratics");
     });
 
     return suite.run();

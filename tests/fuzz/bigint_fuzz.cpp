@@ -55,7 +55,7 @@ auto division(const BigInt& a, const BigInt& b) -> fuzz::Verdict {
     const auto q = a.divide(b);
     const auto r = a.mod(b);
     if (b.is_zero()) {
-        return holds(!both && !q && !r && both.error() == MathError::division_by_zero &&
+        return holds(!both && !q && !r && both == std::unexpected(MathError::division_by_zero) &&
                          q.error() == both.error() && r.error() == both.error(),
                      "division by zero is not refused");
     }
@@ -120,7 +120,7 @@ auto greatest_common_divisor(const BigInt& a, const BigInt& b, const BigInt& c) 
 auto modular_power(const BigInt& a, std::int64_t e, const BigInt& m) -> fuzz::Verdict {
     const auto r = a.modpow(big(e), m);
     if (e < 0 || m.sign() <= 0) {
-        return holds(!r && r.error() == MathError::domain_error, "accepted a bad argument");
+        return holds(!r && r == std::unexpected(MathError::domain_error), "accepted a bad argument");
     }
     if (!r) {
         return "refused";

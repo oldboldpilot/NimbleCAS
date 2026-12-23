@@ -56,7 +56,7 @@ auto main() -> int {
                   // Identity and missing-route honesty.
                   t.expect(table.cross_rate("USD", "USD").value() == BigRational::from_int(1),
                            "USD->USD == 1");
-                  t.expect(table.cross_rate("USD", "JPY").error() == MathError::not_implemented,
+                  t.expect(table.cross_rate("USD", "JPY") == std::unexpected(MathError::not_implemented),
                            "no route -> not_implemented");
               })
         .test("triangular arbitrage detection (exact)",
@@ -92,7 +92,7 @@ auto main() -> int {
               [](TestContext& t) {
                   const auto usd = Money::parse("10.00", "USD").value();
                   const auto eur = Money::parse("10.00", "EUR").value();
-                  t.expect(usd.add(eur).error() == MathError::domain_error,
+                  t.expect(usd.add(eur) == std::unexpected(MathError::domain_error),
                            "USD + EUR -> domain_error");
                   t.expect(usd.add(Money::parse("5.00", "USD").value()).value().amount() ==
                                BigDecimal::from_string("15.00").value(),

@@ -164,10 +164,10 @@ auto main() -> int {
                   t.expect(other.has_value(), "built Q(sqrt2) factor");
                   if (!other) return;
                   auto bad = pr->first.add(*other);  // different fields
-                  t.expect(!bad.has_value() && bad.error() == MathError::domain_error,
+                  t.expect(!bad.has_value() && bad == std::unexpected(MathError::domain_error),
                            "add across fields -> domain_error");
                   auto dz = pr->first.divide(AlgebraicPoly::zero(qi));
-                  t.expect(!dz.has_value() && dz.error() == MathError::division_by_zero,
+                  t.expect(!dz.has_value() && dz == std::unexpected(MathError::division_by_zero),
                            "divide by zero -> division_by_zero");
               })
         .run();

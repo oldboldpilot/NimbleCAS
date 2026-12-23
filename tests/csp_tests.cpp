@@ -310,11 +310,11 @@ auto main() -> int {
                   csp.domains = {{0, 1}, {0, 1}};
                   csp.binary.push_back(ne(0, 2));
                   auto b = backtracking_search(csp);
-                  t.expect(!b.has_value() && b.error() == MathError::domain_error,
+                  t.expect(!b.has_value() && b == std::unexpected(MathError::domain_error),
                            "out-of-range binary scope -> domain_error");
                   // Same fault surfaces through AC-3.
                   auto a = ac3(csp);
-                  t.expect(!a.has_value() && a.error() == MathError::domain_error,
+                  t.expect(!a.has_value() && a == std::unexpected(MathError::domain_error),
                            "AC-3 also rejects the out-of-range scope");
                   // And through a general constraint scope.
                   Csp csp2;
@@ -322,7 +322,7 @@ auto main() -> int {
                   csp2.general.push_back(Constraint{
                       {0, 5}, [](std::span<const std::int64_t> v) { return v[0] == v[1]; }});
                   auto g = solution_count(csp2, 0);
-                  t.expect(!g.has_value() && g.error() == MathError::domain_error,
+                  t.expect(!g.has_value() && g == std::unexpected(MathError::domain_error),
                            "out-of-range general scope -> domain_error");
               })
         .test("domain_error_empty_domain_and_empty_csp",
@@ -331,15 +331,15 @@ auto main() -> int {
                   Csp csp;
                   csp.domains = {{0, 1}, {}};
                   auto b = backtracking_search(csp);
-                  t.expect(!b.has_value() && b.error() == MathError::domain_error,
+                  t.expect(!b.has_value() && b == std::unexpected(MathError::domain_error),
                            "empty initial domain -> domain_error");
                   // An empty variable set is a shape fault.
                   Csp empty;
                   auto e = solution_count(empty, 0);
-                  t.expect(!e.has_value() && e.error() == MathError::domain_error,
+                  t.expect(!e.has_value() && e == std::unexpected(MathError::domain_error),
                            "empty variable set -> domain_error");
                   auto pe = parallel_search(empty);
-                  t.expect(!pe.has_value() && pe.error() == MathError::domain_error,
+                  t.expect(!pe.has_value() && pe == std::unexpected(MathError::domain_error),
                            "parallel_search rejects the empty CSP too");
               })
         .test("wire_queens_denotes_the_same_problem_as_the_functional_queens",
@@ -475,7 +475,7 @@ auto main() -> int {
                   wide.constraints.push_back(WireConstraint{
                       .kind = ConstraintKind::abs_diff_ne, .scope = {0, 1}, .params = {1}});
                   auto r = validate(wide);
-                  t.expect(!r.has_value() && r.error() == MathError::overflow,
+                  t.expect(!r.has_value() && r == std::unexpected(MathError::overflow),
                            "a difference that cannot fit in int64 is an honest overflow");
 
                   // A parameter of INT64_MIN cannot be negated, which less_equal must do.
@@ -484,7 +484,7 @@ auto main() -> int {
                   bad_param.constraints.push_back(WireConstraint{
                       .kind = ConstraintKind::less_equal, .scope = {0, 1}, .params = {lo}});
                   auto p = validate(bad_param);
-                  t.expect(!p.has_value() && p.error() == MathError::overflow,
+                  t.expect(!p.has_value() && p == std::unexpected(MathError::overflow),
                            "a parameter whose negation is unrepresentable is refused");
 
                   // The case the first version of this guard missed: a difference of exactly
@@ -496,7 +496,7 @@ auto main() -> int {
                   exact_min.constraints.push_back(WireConstraint{
                       .kind = ConstraintKind::abs_diff_ne, .scope = {0, 1}, .params = {1}});
                   auto m = validate(exact_min);
-                  t.expect(!m.has_value() && m.error() == MathError::overflow,
+                  t.expect(!m.has_value() && m == std::unexpected(MathError::overflow),
                            "a difference of exactly INT64_MIN is refused, having no negation");
 
                   // Ordinary domains are of course accepted, and evaluate correctly.
@@ -519,7 +519,7 @@ auto main() -> int {
                                                          .scope = {0, 1},
                                                          .params = {3, 3, 0}});
                   auto r = validate(w);
-                  t.expect(!r.has_value() && r.error() == MathError::overflow,
+                  t.expect(!r.has_value() && r == std::unexpected(MathError::overflow),
                            "a weighted sum that cannot fit in int64 is an honest overflow");
 
                   // A large right-hand side is NOT a reason to refuse. `holds` compares the
@@ -615,7 +615,7 @@ auto main() -> int {
                       {10, 5}, {10, 6}, {10, 7}, {20, 5}, {20, 6}, {20, 7}};
                   t.expect(seen == want, "the enumeration is exactly ascending lexicographic");
                   auto past = prefix_assignment(w, 2, 6);
-                  t.expect(!past.has_value() && past.error() == MathError::domain_error,
+                  t.expect(!past.has_value() && past == std::unexpected(MathError::domain_error),
                            "an index past the end is a domain_error, not a wrapped value");
               })
         .test("restrict_prefix_refuses_a_value_outside_the_domain",
@@ -624,7 +624,7 @@ auto main() -> int {
                   w.domains = {{1, 2, 3}, {4, 5}};
                   const std::vector<std::int64_t> not_in_domain{9};
                   auto r = restrict_prefix(w, std::span<const std::int64_t>(not_in_domain));
-                  t.expect(!r.has_value() && r.error() == MathError::domain_error,
+                  t.expect(!r.has_value() && r == std::unexpected(MathError::domain_error),
                            "fixing a variable to a value it cannot take is a domain_error");
                   const std::vector<std::int64_t> good{2};
                   auto ok = restrict_prefix(w, std::span<const std::int64_t>(good));

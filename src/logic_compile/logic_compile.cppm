@@ -489,6 +489,11 @@ struct GenericOps {
     };
 }
 
+// The device memory of every emitted CUDA file.
+constexpr std::string_view device_buffer_text =
+#include "../gpu/emitted_device_buffer.inc"
+    ;
+
 [[nodiscard]] auto bounds_constants(bool device, Width width) -> std::string {
     if (!device) {
         return "inline constexpr nc_int nc_max_v = std::numeric_limits<nc_int>::max();\n"
@@ -2295,6 +2300,7 @@ auto compile(const Program& program, const PredicateSignature& entry,
         // nvcc has no `import std`, so the CUDA output keeps headers. That is a property of
         // the compiler this file is for, not a style choice.
         out += "#include <cstdint>\n#include <limits>\n\n";
+        out += device_buffer_text;
     } else {
         // Rules 11 and 41 of config/cpp_details.txt: import std, never the headers. The
         // arbitrary-precision width above has always done this; the narrower ones used to
@@ -2403,7 +2409,7 @@ auto compile(const Program& program, const PredicateSignature& entry,
         std::string kparams;
         std::string kargs;
         for (std::size_t i = 0; i < esig.arity(); ++i) {
-            kparams += std::format(", {}nc_int* arg{}",
+            kparams += std::format(", nc_span<{}nc_int> arg{}",
                                    esig.modes[i] == ArgMode::input ? "const " : "", i);
         }
         for (std::size_t i = 0; i < esig.arity(); ++i) {
@@ -2411,19 +2417,21 @@ auto compile(const Program& program, const PredicateSignature& entry,
             kargs += std::format("arg{}[i]", i);
         }
         out += '\n';
-        out += "// Batch entry point: one thread per row. `ok[i]` records whether row i\n";
+        out += "// Batch entry point: one thread per row of `ok`, which every argument matches in\n";
+        out += "// size; nc_device_buffer owns such memory. `ok[i]` records whether row i\n";
         out += "// succeeded, so a failed or unrepresentable row is reported rather than left\n";
-        out += "// as a silent zero in the output.\n";
+        out += "// as a silent zero in the output. Read `ok` only after nc_kernels_ran() returned\n";
+        out += "// true: when the launch or the kernel failed, `ok` was never written.\n";
         out += "//\n";
         out += "// DEVICE STACK: a recursive predicate needs more than the 1 KB per thread that\n";
         out += "// CUDA gives by default, and running past it surfaces as `an illegal memory\n";
         out += "// access was encountered` from cudaDeviceSynchronize -- which reads like a bug\n";
         out += "// in this file and is not one. Raise the limit before launching:\n";
         out += "//     cudaDeviceSetLimit(cudaLimitStackSize, 64 * 1024);\n";
-        out += std::format("__global__ void {}_batch(int n, unsigned char* ok{})\n", efn, kparams);
+        out += std::format("__global__ void {}_batch(nc_span<unsigned char> ok{})\n", efn, kparams);
         out += "{\n";
-        out += "    const int i = blockIdx.x * blockDim.x + threadIdx.x;\n";
-        out += "    if (i >= n) { return; }\n";
+        out += "    const auto i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;\n";
+        out += "    if (i >= ok.size()) { return; }\n";
         out += std::format("    ok[i] = {}({}) ? 1 : 0;\n", efn, kargs);
         out += "}\n";
     }

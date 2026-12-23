@@ -290,14 +290,23 @@ auto to_coefficients(const Basis& basis, const GaussRule& rule, std::span<const 
 
 // --- Interpolation and differentiation --------------------------------------------
 
-auto barycentric_weights(std::span<const double> nodes) -> Result<std::vector<double>> {
-    using Out = std::vector<double>;
-    if (!distinct_nodes(nodes)) {
-        return make_error<Out>(MathError::domain_error);
+namespace {
+
+// The barycentric weights by sign and logarithm, so that a thousand factors neither overflow nor
+// vanish.
+struct LogWeights {
+    std::vector<double> logs;
+    std::vector<double> signs;
+    // w_j / w_i
+    [[nodiscard]] auto ratio(std::size_t j, std::size_t i) const -> double {
+        return signs[j] * signs[i] * std::exp(logs[j] - logs[i]);
     }
-    // Logarithms, so that a thousand factors neither overflow nor vanish.
-    Out logs;
-    Out signs;
+};
+auto log_weights(std::span<const double> nodes) -> std::optional<LogWeights> {
+    if (!distinct_nodes(nodes)) {
+        return std::nullopt;
+    }
+    LogWeights out;
     for (std::size_t j = 0; j < nodes.size(); ++j) {
         double sum = 0.0;
         double sign = 1.0;
@@ -308,19 +317,69 @@ auto barycentric_weights(std::span<const double> nodes) -> Result<std::vector<do
                 sign = d < 0.0 ? -sign : sign;
             }
         }
-        logs.push_back(sum);
-        signs.push_back(sign);
+        out.logs.push_back(sum);
+        out.signs.push_back(sign);
+    }
+    return out;
+}
+
+// The Lagrange polynomials of the nodes at x, which is not a node.
+auto lagrange_values(std::span<const double> nodes, const LogWeights& w, double x) -> std::vector<double> {
+    std::vector<double> logs;
+    for (std::size_t j = 0; j < nodes.size(); ++j) {
+        logs.push_back(w.logs[j] - std::log(std::abs(x - nodes[j])));
     }
     const double top = std::ranges::max(logs);
+    std::vector<double> out;
+    double sum = 0.0;
+    double size = 0.0;
     for (std::size_t j = 0; j < nodes.size(); ++j) {
-        signs[j] *= std::exp(logs[j] - top);
+        const double term = w.signs[j] * (x < nodes[j] ? -1.0 : 1.0) * std::exp(logs[j] - top);
+        out.push_back(term);
+        sum += term;
+        size += std::abs(term);
     }
-    return signs;
+    // Their sum is 1, which gives the common factor (the second barycentric form), unless the terms
+    // cancel. That happens for clustered nodes seen from afar. The factor is then the product of all
+    // x - x_k (the first form).
+    if (std::abs(sum) > 1e-3 * size) {
+        std::ranges::for_each(out, [sum](double& v) { v /= sum; });
+        return out;
+    }
+    double whole = 0.0;
+    double sign = 1.0;
+    for (const double node : nodes) {
+        whole += std::log(std::abs(x - node));
+        sign = x < node ? -sign : sign;
+    }
+    for (std::size_t j = 0; j < nodes.size(); ++j) {
+        out[j] = sign * w.signs[j] * (x < nodes[j] ? -1.0 : 1.0) * std::exp(logs[j] + whole);
+    }
+    return out;
+}
+
+}  // namespace
+
+auto barycentric_weights(std::span<const double> nodes) -> Result<std::vector<double>> {
+    using Out = std::vector<double>;
+    const auto w = log_weights(nodes);
+    if (!w) {
+        return make_error<Out>(MathError::domain_error);
+    }
+    const double top = std::ranges::max(w->logs);
+    Out out;
+    for (const auto [log, sign] : std::views::zip(w->logs, w->signs)) {
+        out.push_back(sign * std::exp(log - top));
+        if (std::abs(out.back()) < std::numeric_limits<double>::min()) {
+            return make_error<Out>(MathError::overflow);
+        }
+    }
+    return out;
 }
 
 auto differentiation_matrix(std::span<const double> nodes, std::size_t order, Weight weight)
     -> Result<DenseMatrix> {
-    const auto w = barycentric_weights(nodes);
+    const auto w = log_weights(nodes);
     const std::size_t n = nodes.size();
     if (!w || order > 16 || (weight == Weight::laguerre && std::ranges::any_of(nodes, [](double x) { return x < 0.0; }))) {
         return make_error<DenseMatrix>(MathError::domain_error);
@@ -390,7 +449,7 @@ auto differentiation_matrix(std::span<const double> nodes, std::size_t order, We
                     continue;
                 }
                 // (w_j / w_i) is the ratio of barycentric weights; the weight function divides in.
-                const double ratio = (alpha[i] / alpha[j]) * ((*w)[j] / (*w)[i]);
+                const double ratio = (alpha[i] / alpha[j]) * w->ratio(j, i);
                 const double value = static_cast<double>(l) / (nodes[i] - nodes[j]) *
                                      (ratio * last(i, i).real() - last(i, j).real());
                 next(i, j) = value;
@@ -411,7 +470,7 @@ auto differentiation_matrix(std::span<const double> nodes, std::size_t order, We
 
 auto interpolate(std::span<const double> nodes, std::span<const double> values, double x, std::size_t order)
     -> Result<double> {
-    const auto w = barycentric_weights(nodes);
+    const auto w = log_weights(nodes);
     if (!w || values.size() != nodes.size() || !all_finite(values) || !std::isfinite(x)) {
         return make_error<double>(MathError::domain_error);
     }
@@ -429,22 +488,35 @@ auto interpolate(std::span<const double> nodes, std::span<const double> values, 
             f[i] = sum;
         }
     }
-    double top = 0.0;
-    double bottom = 0.0;
-    for (std::size_t j = 0; j < nodes.size(); ++j) {
-        if (x == nodes[j]) {
-            return std::isfinite(f[j]) ? Result<double>{f[j]} : make_error<double>(MathError::overflow);
+    for (const auto [node, value] : std::views::zip(nodes, f)) {
+        if (x == node) {
+            return std::isfinite(value) ? Result<double>{value} : make_error<double>(MathError::overflow);
         }
-        const double t = (*w)[j] / (x - nodes[j]);
-        top += t * f[j];
-        bottom += t;
     }
-    const double result = top / bottom;
-    return std::isfinite(result) ? Result<double>{result} : make_error<double>(MathError::overflow);
+    // Relative to the value at the nearest node, so that a large basis does not disturb near-constant
+    // values. A difference of zero contributes nothing, even where its basis polynomial overflows.
+    const auto basis = lagrange_values(nodes, *w, x);
+    const auto nearest = std::ranges::min_element(nodes, {}, [x](double node) { return std::abs(x - node); });
+    const double base = f.at(static_cast<std::size_t>(nearest - nodes.begin()));
+    double result = base;
+    double terms = 0.0;
+    double size = 0.0;
+    for (const auto [b, value] : std::views::zip(basis, f)) {
+        size = std::max(size, std::abs(value));
+        if (value != base) {
+            result += b * (value - base);
+            terms += std::abs(b * (value - base));
+        }
+    }
+    if (!std::isfinite(result) || !std::isfinite(terms)) {
+        return make_error<double>(MathError::overflow);
+    }
+    const bool lost = std::numeric_limits<double>::epsilon() * terms > 1e-3 * std::max(std::abs(result), size);
+    return lost ? make_error<double>(MathError::inexact) : Result<double>{result};
 }
 
 auto integration_matrix(std::span<const double> nodes, double lower) -> Result<DenseMatrix> {
-    const auto w = barycentric_weights(nodes);
+    const auto w = log_weights(nodes);
     if (!w || !std::isfinite(lower)) {
         return make_error<DenseMatrix>(MathError::domain_error);
     }
@@ -458,20 +530,12 @@ auto integration_matrix(std::span<const double> nodes, double lower) -> Result<D
         const double half = 0.5 * (nodes[i] - lower);
         for (const auto [t, weight] : std::views::zip(rule->nodes, rule->weights)) {
             const double x = lower + half * (t + 1.0);
-            // The Lagrange basis at x, by the first barycentric form.
             const auto hit = std::ranges::find(nodes, x);
             std::vector<double> basis(n, 0.0);
             if (hit != nodes.end()) {
                 basis.at(static_cast<std::size_t>(hit - nodes.begin())) = 1.0;
             } else {
-                double bottom = 0.0;
-                for (std::size_t j = 0; j < n; ++j) {
-                    basis[j] = (*w)[j] / (x - nodes[j]);
-                    bottom += basis[j];
-                }
-                for (double& b : basis) {
-                    b /= bottom;
-                }
+                basis = lagrange_values(nodes, *w, x);
             }
             for (std::size_t j = 0; j < n; ++j) {
                 s(i, j) += half * weight * basis[j];
@@ -746,13 +810,13 @@ auto fit_chebyshev(const std::function<double(double)>& f, double a, double b, d
 
 namespace {
 
-auto problem_ok(const DifferentialOperator& op, std::span<const BoundaryCondition> conditions, double a,
+auto problem_ok(const DifferentialOperator& op, std::span<const LinearCondition> conditions, double a,
                 double b) -> bool {
     if (op.size() < 2 || op.size() > 9 || !op.back() || !interval_ok(a, b)) {
         return false;
     }
     const std::size_t m = op.size() - 1;
-    return conditions.size() == m && std::ranges::all_of(conditions, [&](const BoundaryCondition& c) {
+    return conditions.size() == m && std::ranges::all_of(conditions, [&](const LinearCondition& c) {
                return c.left.size() <= m && c.right.size() <= m && all_finite(c.left) && all_finite(c.right) &&
                       std::isfinite(c.value.real()) && std::isfinite(c.value.imag());
            });
@@ -785,7 +849,7 @@ auto operator_rows(const DifferentialOperator& op, std::span<const double> point
 }
 
 // One row per condition, over Chebyshev coefficients.
-auto condition_rows(std::span<const BoundaryCondition> conditions, std::size_t order, std::size_t n, double a,
+auto condition_rows(std::span<const LinearCondition> conditions, std::size_t order, std::size_t n, double a,
                     double b) -> DenseMatrix {
     DenseMatrix out(conditions.size(), n);
     const double slope = 2.0 / (b - a);
@@ -807,30 +871,35 @@ auto condition_rows(std::span<const BoundaryCondition> conditions, std::size_t o
     return out;
 }
 
-// Conditions above, equations below, each row scaled to unit size, then solved.
-auto solve_scaled(DenseMatrix a, ComplexVector rhs) -> Result<ComplexVector> {
+// Conditions above, equations below, each row scaled to unit size, then solved. division_by_zero where
+// the matrix is singular to rounding: its error could then exceed a hundredth of the solution.
+auto solve_scaled(DenseMatrix a, ComplexVector rhs) -> Result<ConditionedSolution> {
     for (std::size_t i = 0; i < a.rows(); ++i) {
         double size = 0.0;
         for (const ComplexDouble z : a.row(i)) {
             size = std::max(size, std::abs(z));
         }
         if (!(size > 0.0) || !std::isfinite(size)) {
-            return make_error<ComplexVector>(size == 0.0 ? MathError::division_by_zero : MathError::overflow);
+            return make_error<ConditionedSolution>(size == 0.0 ? MathError::division_by_zero : MathError::overflow);
         }
         for (ComplexDouble& z : a.row(i)) {
             z /= size;
         }
         rhs[i] /= size;
     }
-    return solve_linear(a, rhs);
+    return solve_conditioned(a, rhs).and_then([](ConditionedSolution s) {
+        const bool singular = !(std::numeric_limits<double>::epsilon() * s.amplification <= 1e-2);
+        return singular ? make_error<ConditionedSolution>(MathError::division_by_zero)
+                        : Result<ConditionedSolution>{std::move(s)};
+    });
 }
 
-auto solve_rectangular(const BoundaryValueProblem& p, std::size_t n) -> Result<ComplexVector> {
+auto solve_rectangular(const BoundaryValueProblem& p, std::size_t n) -> Result<ConditionedSolution> {
     const std::size_t m = p.op.size() - 1;
     const std::vector<double> points = first_kind_points(n - m);
     const auto rows = operator_rows(p.op, points, n, p.a, p.b);
     if (!rows) {
-        return make_error<ComplexVector>(rows.error());
+        return make_error<ConditionedSolution>(rows.error());
     }
     const DenseMatrix conditions = condition_rows(p.conditions, m, n, p.a, p.b);
     DenseMatrix system(n, n);
@@ -845,7 +914,7 @@ auto solve_rectangular(const BoundaryValueProblem& p, std::size_t n) -> Result<C
         rhs[i] = p.rhs ? p.rhs(x) : ComplexDouble{};
     }
     if (!all_finite(rhs)) {
-        return make_error<ComplexVector>(MathError::domain_error);
+        return make_error<ConditionedSolution>(MathError::domain_error);
     }
     return solve_scaled(std::move(system), std::move(rhs));
 }
@@ -856,7 +925,7 @@ auto size_ok(const BoundaryValueProblem& p, std::size_t n) -> bool {
 
 }  // namespace
 
-auto evaluate_solution(const BvpSolution& u, double x, std::size_t order) -> Result<ComplexDouble> {
+auto evaluate_solution(const SpectralSolution& u, double x, std::size_t order) -> Result<ComplexDouble> {
     if (!interval_ok(u.a, u.b) || u.coefficients.empty() || u.coefficients.size() > kMaxCollocationPoints ||
         !all_finite(u.coefficients) || order > 16 || !(x >= u.a && x <= u.b)) {
         return make_error<ComplexDouble>(MathError::domain_error);
@@ -868,32 +937,57 @@ auto evaluate_solution(const BvpSolution& u, double x, std::size_t order) -> Res
                                                              : make_error<ComplexDouble>(MathError::overflow);
 }
 
-auto solve_collocation(const BoundaryValueProblem& problem, std::size_t n) -> Result<BvpSolution> {
+auto solve_collocation(const BoundaryValueProblem& problem, std::size_t n) -> Result<SpectralSolution> {
     if (!size_ok(problem, n)) {
-        return make_error<BvpSolution>(MathError::domain_error);
+        return make_error<SpectralSolution>(MathError::domain_error);
     }
     auto c = solve_rectangular(problem, n);
     if (!c) {
-        return make_error<BvpSolution>(c.error());
+        return make_error<SpectralSolution>(c.error());
     }
-    return BvpSolution{problem.a, problem.b, std::move(*c)};
+    return SpectralSolution{problem.a, problem.b, std::move(c->x)};
 }
 
-auto solve_adaptive(const BoundaryValueProblem& problem, double tolerance) -> Result<BvpSolution> {
+auto solve_adaptive(const BoundaryValueProblem& problem, double tolerance) -> Result<SpectralSolution> {
     if (!size_ok(problem, 17) || !(tolerance > 0.0 && tolerance < 1.0)) {
-        return make_error<BvpSolution>(MathError::domain_error);
+        return make_error<SpectralSolution>(MathError::domain_error);
     }
+    std::optional<ComplexVector> doubtful;  // the last settled solution, not yet confirmed
     for (std::size_t n = 17; n <= 513; n = 2 * n - 1) {
-        auto c = solve_rectangular(problem, n);
-        if (!c) {
-            return make_error<BvpSolution>(c.error());
+        auto solved = solve_rectangular(problem, n);
+        if (!solved) {
+            return make_error<SpectralSolution>(solved.error());
         }
-        if (const auto length = settled_length(*c, tolerance)) {
-            c->resize(*length);
-            return BvpSolution{problem.a, problem.b, std::move(*c)};
+        ComplexVector& c = solved->x;
+        const auto length = settled_length(c, tolerance);
+        if (!length) {
+            doubtful.reset();
+            continue;
         }
+        c.resize(*length);
+        // What is cut off acts like a change of the equations of relative size `tolerance`. Where the
+        // problem would enlarge that to more than 1e-4, as near a problem with no solution, the next
+        // degree must give the same.
+        if (tolerance * solved->amplification > 1e-4) {
+            const auto agrees = [&c](ComplexVector before) {
+                before.resize(std::max(before.size(), c.size()));
+                double change = 0.0;
+                double size = 0.0;
+                for (std::size_t k = 0; k < before.size(); ++k) {
+                    const ComplexDouble now = k < c.size() ? c[k] : ComplexDouble{};
+                    change = std::max(change, std::abs(now - before[k]));
+                    size = std::max(size, std::abs(now));
+                }
+                return change <= 1e-3 * size;
+            };
+            if (!doubtful || !agrees(*doubtful)) {
+                doubtful = c;
+                continue;
+            }
+        }
+        return SpectralSolution{problem.a, problem.b, std::move(c)};
     }
-    return make_error<BvpSolution>(MathError::not_converged);
+    return make_error<SpectralSolution>(MathError::not_converged);
 }
 
 namespace {
@@ -973,9 +1067,9 @@ auto apply_matrix(const DenseMatrix& a, std::span<const ComplexDouble> x) -> Com
 }  // namespace
 
 auto solve_weighted_residual(const BoundaryValueProblem& problem, std::size_t n, Method method)
-    -> Result<BvpSolution> {
+    -> Result<SpectralSolution> {
     if (!size_ok(problem, n)) {
-        return make_error<BvpSolution>(MathError::domain_error);
+        return make_error<SpectralSolution>(MathError::domain_error);
     }
     const std::size_t m = problem.op.size() - 1;
     const std::size_t tests = n - m;
@@ -983,11 +1077,11 @@ auto solve_weighted_residual(const BoundaryValueProblem& problem, std::size_t n,
     const auto rule = method == Method::tau ? jacobi_rule(2 * n + 16 > kMaxCollocationPoints ? kMaxCollocationPoints : 2 * n + 16, -0.5, -0.5)
                                             : gauss_legendre(std::min(2 * n + 16, kMaxCollocationPoints));
     if (!rule) {
-        return make_error<BvpSolution>(rule.error());
+        return make_error<SpectralSolution>(rule.error());
     }
     const auto rows = operator_rows(problem.op, rule->nodes, n, problem.a, problem.b);
     if (!rows) {
-        return make_error<BvpSolution>(rows.error());
+        return make_error<SpectralSolution>(rows.error());
     }
     const DenseMatrix conditions = condition_rows(problem.conditions, m, n, problem.a, problem.b);
     ComplexVector f;
@@ -996,7 +1090,7 @@ auto solve_weighted_residual(const BoundaryValueProblem& problem, std::size_t n,
                                 : ComplexDouble{});
     }
     if (!all_finite(f)) {
-        return make_error<BvpSolution>(MathError::domain_error);
+        return make_error<SpectralSolution>(MathError::domain_error);
     }
     // The test functions at the quadrature points, times the weights.
     DenseMatrix test(tests, rule->nodes.size());
@@ -1004,7 +1098,7 @@ auto solve_weighted_residual(const BoundaryValueProblem& problem, std::size_t n,
     if (method != Method::tau) {
         trial = null_space(conditions);
         if (!trial) {
-            return make_error<BvpSolution>(MathError::division_by_zero);
+            return make_error<SpectralSolution>(MathError::division_by_zero);
         }
     }
     for (std::size_t q = 0; q < rule->nodes.size(); ++q) {
@@ -1036,13 +1130,13 @@ auto solve_weighted_residual(const BoundaryValueProblem& problem, std::size_t n,
     // The conditions determine the part outside the trial space, the equations the part inside.
     auto c = solve_scaled(std::move(system), std::move(rhs));
     if (!c) {
-        return make_error<BvpSolution>(c.error());
+        return make_error<SpectralSolution>(c.error());
     }
-    return BvpSolution{problem.a, problem.b, std::move(*c)};
+    return SpectralSolution{problem.a, problem.b, std::move(c->x)};
 }
 
 auto collocation_eigenvalues(const DifferentialOperator& l, const DifferentialOperator& mass,
-                             std::span<const BoundaryCondition> conditions, double a, double b, std::size_t n)
+                             std::span<const LinearCondition> conditions, double a, double b, std::size_t n)
     -> Result<std::vector<CollocationMode>> {
     using Out = std::vector<CollocationMode>;
     if (!problem_ok(l, conditions, a, b) || mass.empty() || mass.size() > l.size() || n < l.size() ||
@@ -1276,16 +1370,16 @@ auto ultraspherical_system(const BoundaryValueProblem& problem, std::size_t n) -
     return out;
 }
 
-auto solve_ultraspherical(const BoundaryValueProblem& problem, std::size_t n) -> Result<BvpSolution> {
+auto solve_ultraspherical(const BoundaryValueProblem& problem, std::size_t n) -> Result<SpectralSolution> {
     auto system = ultraspherical_system(problem, n);
     if (!system) {
-        return make_error<BvpSolution>(system.error());
+        return make_error<SpectralSolution>(system.error());
     }
     auto c = solve_scaled(std::move(system->matrix), std::move(system->rhs));
     if (!c) {
-        return make_error<BvpSolution>(c.error());
+        return make_error<SpectralSolution>(c.error());
     }
-    return BvpSolution{problem.a, problem.b, std::move(*c)};
+    return SpectralSolution{problem.a, problem.b, std::move(c->x)};
 }
 
 }  // namespace nimblecas

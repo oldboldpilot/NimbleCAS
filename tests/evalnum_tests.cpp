@@ -60,13 +60,13 @@ auto main() -> int {
                   // "y" is unbound when only "x" is provided -> domain_error, never 0.
                   auto unknown_symbol = eval_double(Expr::symbol("y"), "x", 1.0);
                   t.expect(!unknown_symbol.has_value(), "unbound symbol y fails");
-                  t.expect_eq(unknown_symbol.error(), MathError::domain_error,
+                  t.expect_eq(unknown_symbol, std::unexpected(MathError::domain_error),
                               "unbound symbol -> domain_error");
                   // An unrecognised function head -> domain_error.
                   auto unknown_fn =
                       eval_double(Expr::apply("lambertW", {Expr::integer(1)}), "x", 0.0);
                   t.expect(!unknown_fn.has_value(), "unknown function head fails");
-                  t.expect_eq(unknown_fn.error(), MathError::domain_error,
+                  t.expect_eq(unknown_fn, std::unexpected(MathError::domain_error),
                               "unknown function -> domain_error");
               })
         .test("map_overload_two_variables",
@@ -85,7 +85,7 @@ auto main() -> int {
                   auto result =
                       eval_double(Expr::apply("log", {Expr::integer(-1)}), "x", 0.0);
                   t.expect(!result.has_value(), "log(-1) fails");
-                  t.expect_eq(result.error(), MathError::domain_error,
+                  t.expect_eq(result, std::unexpected(MathError::domain_error),
                               "non-finite intermediate -> domain_error");
               })
         .test("elementary_and_special_completions",

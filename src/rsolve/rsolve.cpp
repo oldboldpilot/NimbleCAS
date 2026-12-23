@@ -25,7 +25,7 @@ constexpr std::int64_t max_factor_coefficient = 1'000'000'000'000;
 constexpr std::int64_t max_factor_degree = 24;
 constexpr std::int64_t max_candidates = 2'000'000;
 constexpr std::int64_t max_root_scan = 100000;
-constexpr std::int64_t prime = 1'000'000'007;
+constexpr std::int64_t first_prime = 1'000'000'007;
 constexpr double max_total_bits = 1.0e7;   // all the terms of an iteration
 
 [[nodiscard]] auto integer(std::int64_t v) -> BigRational { return BigRational::from_int(v); }
@@ -410,13 +410,13 @@ using Rows = std::vector<std::vector<BigRational>>;
 
 // ---- arithmetic modulo a prime, to rule out common factors cheaply -------------------------
 
-[[nodiscard]] auto residue(const BigInt& v) -> std::int64_t {
+[[nodiscard]] auto residue(const BigInt& v, std::int64_t prime) -> std::int64_t {
     const auto r = v.mod(BigInt::from_i64(prime)).value_or(BigInt{});
     const auto value = to_i64(r).value_or(0);
     return value < 0 ? value + prime : value;
 }
 
-[[nodiscard]] auto invert_mod(std::int64_t a) -> std::int64_t {
+[[nodiscard]] auto invert_mod(std::int64_t a, std::int64_t prime) -> std::int64_t {
     std::int64_t out = 1;
     for (auto e = prime - 2; e != 0; e /= 2) {
         if (e % 2 != 0) {
@@ -427,14 +427,50 @@ using Rows = std::vector<std::vector<BigRational>>;
     return out;
 }
 
+// The first prime after `from` (which is odd and near 10^9).
+[[nodiscard]] auto next_prime(std::int64_t from) -> std::int64_t {
+    const auto is_prime = [](std::int64_t n) {
+        for (std::int64_t d = 3; d * d <= n; d += 2) {
+            if (n % d == 0) {
+                return false;
+            }
+        }
+        return true;
+    };
+    do {
+        from += 2;
+    } while (!is_prime(from));
+    return from;
+}
+
+// The coefficients of den * p, low order first, where den clears the denominators of p.
+[[nodiscard]] auto integer_image(const BigRationalPoly& p) -> std::vector<BigInt> {
+    const auto den = common_denominator(p.coefficients());
+    std::vector<BigInt> out;
+    for (const auto& c : p.coefficients()) {
+        out.push_back(scaled(c, den));
+    }
+    return out;
+}
+
+// A prime that divides the leading coefficient of neither image, so that both keep their degree
+// modulo it. Without that a common factor over Q can become a constant and be missed. A
+// coefficient has finitely many prime factors, so the search ends.
+[[nodiscard]] auto good_prime(const std::vector<BigInt>& a, const std::vector<BigInt>& b)
+    -> std::int64_t {
+    auto prime = first_prime;
+    while (residue(a.back(), prime) == 0 || residue(b.back(), prime) == 0) {
+        prime = next_prime(prime);
+    }
+    return prime;
+}
+
 using ModPoly = std::vector<std::int64_t>;  // low order first, no leading zero
 
-// The image of den * p, where den clears the denominators of p.
-[[nodiscard]] auto reduce(const BigRationalPoly& p) -> ModPoly {
-    const auto den = common_denominator(p.coefficients());
+[[nodiscard]] auto reduce(const std::vector<BigInt>& image, std::int64_t prime) -> ModPoly {
     ModPoly out;
-    for (const auto& c : p.coefficients()) {
-        out.push_back(residue(scaled(c, den)));
+    for (const auto& c : image) {
+        out.push_back(residue(c, prime));
     }
     while (!out.empty() && out.back() == 0) {
         out.pop_back();
@@ -442,9 +478,9 @@ using ModPoly = std::vector<std::int64_t>;  // low order first, no leading zero
     return out;
 }
 
-[[nodiscard]] auto gcd_degree(ModPoly a, ModPoly b) -> std::ptrdiff_t {
+[[nodiscard]] auto gcd_degree(ModPoly a, ModPoly b, std::int64_t prime) -> std::ptrdiff_t {
     while (!b.empty()) {
-        const auto inverse = invert_mod(b.back());
+        const auto inverse = invert_mod(b.back(), prime);
         while (a.size() >= b.size()) {
             const auto factor = a.back() * inverse % prime;
             auto out = a.end() - static_cast<std::ptrdiff_t>(b.size());
@@ -461,7 +497,7 @@ using ModPoly = std::vector<std::int64_t>;  // low order first, no leading zero
     return static_cast<std::ptrdiff_t>(a.size()) - 1;
 }
 
-[[nodiscard]] auto shift_mod(const ModPoly& p, std::int64_t h) -> ModPoly {
+[[nodiscard]] auto shift_mod(const ModPoly& p, std::int64_t h, std::int64_t prime) -> ModPoly {
     ModPoly out;
     for (const auto c : p | std::views::reverse) {
         out.insert(out.begin(), 0);  // out * x ...
@@ -504,14 +540,17 @@ using ModPoly = std::vector<std::int64_t>;  // low order first, no leading zero
     if (!(limit <= static_cast<double>(max_root_scan))) {
         return make_error<Out>(MathError::not_implemented);
     }
-    const auto am = reduce(a);
-    const auto bm = reduce(b);
+    const auto a_image = integer_image(a);
+    const auto b_image = integer_image(b);
+    const auto prime = good_prime(a_image, b_image);
+    const auto am = reduce(a_image, prime);
+    const auto bm = reduce(b_image, prime);
     const auto work = static_cast<double>(a.degree()) * static_cast<double>(b.degree()) * limit;
     if (work > 3.0e7) {
         return make_error<Out>(MathError::not_implemented);
     }
     for (std::int64_t h = 0; h <= static_cast<std::int64_t>(limit); ++h) {
-        if (gcd_degree(am, shift_mod(bm, h)) > 0) {
+        if (gcd_degree(am, shift_mod(bm, h, prime), prime) > 0) {
             if (h > max_shift) {
                 return make_error<Out>(MathError::not_implemented);
             }
@@ -688,7 +727,9 @@ struct SmallFactor {
     if (!(bound <= static_cast<double>(max_root_scan))) {
         return make_error<bool>(MathError::not_implemented);
     }
-    const auto reduced = reduce(p);
+    // Any prime serves here: an integer root is a root modulo it, and each hit is checked exactly.
+    constexpr auto prime = first_prime;
+    const auto reduced = reduce(integer_image(p), prime);
     const auto last = static_cast<std::int64_t>(bound);
     for (auto n = std::max(start, -last); n <= last; ++n) {
         std::int64_t value = 0;

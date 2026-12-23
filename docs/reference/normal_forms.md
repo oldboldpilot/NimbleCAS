@@ -13,7 +13,7 @@ forms in [`jordan`](jordan.md), [`frobenius`](frobenius.md) and [`bigfrobenius`]
 | :--- | :--- |
 | Size | Dimensions at most 64. Coefficients are unbounded and can grow quickly, so cost does too. |
 | Factoring | Primary and Kronecker forms factor over Q. A budget overrun is `not_implemented`. |
-| `weyr_form` | All eigenvalues rational; int64 arithmetic (`overflow`). |
+| `weyr_form` | All eigenvalues rational; int64 arithmetic (`overflow`); characteristic coefficients above 10^9 are `not_implemented`. |
 | `congruence_transform` | Skew-symmetric pairs are decided completely. Symmetric pairs are refuted by rank, inertia or determinant class, confirmed when the two diagonalizations match up to squares, and otherwise `not_implemented`. |
 | Kronecker certificate | The transforms are solutions of a linear system, chosen pseudo-randomly with a fixed seed; they are not canonical, the form is. |
 

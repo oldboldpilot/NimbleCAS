@@ -242,13 +242,13 @@ auto main() -> int {
                   // order 0 rejected for the system solver.
                   auto bad_order = solve_first_order_system(f_harmonic(), {ri(0), ri(1)}, 0);
                   t.expect(!bad_order.has_value(), "system order 0 is rejected");
-                  t.expect(bad_order.error() == nimblecas::MathError::domain_error,
+                  t.expect(bad_order == std::unexpected(nimblecas::MathError::domain_error),
                            "system order 0 yields domain_error");
 
                   // Empty u0 rejected.
                   auto empty_u0 = solve_first_order_system(f_harmonic(), {}, 8);
                   t.expect(!empty_u0.has_value(), "empty u0 is rejected");
-                  t.expect(empty_u0.error() == nimblecas::MathError::domain_error,
+                  t.expect(empty_u0 == std::unexpected(nimblecas::MathError::domain_error),
                            "empty u0 yields domain_error");
 
                   // A vector field whose output length differs from n = |u0| is a mismatch.
@@ -260,18 +260,18 @@ auto main() -> int {
                   auto mismatch =
                       solve_first_order_system(wrong_size, {ri(0), ri(1)}, 8);
                   t.expect(!mismatch.has_value(), "f output-size mismatch is rejected");
-                  t.expect(mismatch.error() == nimblecas::MathError::domain_error,
+                  t.expect(mismatch == std::unexpected(nimblecas::MathError::domain_error),
                            "size mismatch yields domain_error");
 
                   // Higher-order solver: order 0 and empty initial (k must be >= 1).
                   auto bad_ho_order = solve_higher_order(f_second_pos(), {ri(1), ri(1)}, 0);
                   t.expect(!bad_ho_order.has_value(), "higher-order order 0 is rejected");
-                  t.expect(bad_ho_order.error() == nimblecas::MathError::domain_error,
+                  t.expect(bad_ho_order == std::unexpected(nimblecas::MathError::domain_error),
                            "higher-order order 0 yields domain_error");
 
                   auto empty_initial = solve_higher_order(f_second_pos(), {}, 8);
                   t.expect(!empty_initial.has_value(), "empty initial (k=0) is rejected");
-                  t.expect(empty_initial.error() == nimblecas::MathError::domain_error,
+                  t.expect(empty_initial == std::unexpected(nimblecas::MathError::domain_error),
                            "empty initial yields domain_error");
               })
         .run();

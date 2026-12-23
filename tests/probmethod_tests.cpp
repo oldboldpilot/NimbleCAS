@@ -61,8 +61,8 @@ auto main() -> int {
                                Existence::not_certified,
                            "E[X]=1 is the boundary => not_certified");
                   // A negative expectation is impossible for a non-negative counter.
-                  t.expect(nimblecas::first_moment_exists(rat(-1, 3)).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::first_moment_exists(rat(-1, 3)) ==
+                               std::unexpected(MathError::domain_error),
                            "negative E[X] => domain_error");
               })
         .test("union_bound_over_bad_events",
@@ -84,8 +84,8 @@ auto main() -> int {
                            "empty => total 0 => exists");
                   // An entry outside [0,1] is not a probability.
                   const std::vector<Rational> illegal{rat(3, 2)};
-                  t.expect(nimblecas::union_bound_exists(sp(illegal)).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::union_bound_exists(sp(illegal)) ==
+                               std::unexpected(MathError::domain_error),
                            "probability > 1 => domain_error");
               })
         .test("second_moment_chebyshev_bound",
@@ -99,11 +99,11 @@ auto main() -> int {
                   t.expect(r2.prob_zero_bound == ri(1), "Var=E^2 => bound = 1");
                   t.expect(r2.verdict == Existence::not_certified, "bound 1 => not_certified");
                   // E[X] = 0 is guarded (division), as is a negative variance.
-                  t.expect(nimblecas::second_moment_positive(ri(0), ri(5)).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::second_moment_positive(ri(0), ri(5)) ==
+                               std::unexpected(MathError::domain_error),
                            "E[X]=0 => domain_error");
-                  t.expect(nimblecas::second_moment_positive(ri(10), rat(-1, 2)).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::second_moment_positive(ri(10), rat(-1, 2)) ==
+                               std::unexpected(MathError::domain_error),
                            "negative variance => domain_error");
               })
         .test("lovasz_symmetric_e_enclosure_is_sound",
@@ -134,11 +134,11 @@ auto main() -> int {
                            "c in the e-enclosure gap => indeterminate (honest, not guessed)");
 
                   // Domain guards: p outside [0,1], negative d.
-                  t.expect(nimblecas::lovasz_symmetric(rat(3, 2), 1).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::lovasz_symmetric(rat(3, 2), 1) ==
+                               std::unexpected(MathError::domain_error),
                            "p > 1 => domain_error");
-                  t.expect(nimblecas::lovasz_symmetric(rat(1, 10), -1).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::lovasz_symmetric(rat(1, 10), -1) ==
+                               std::unexpected(MathError::domain_error),
                            "negative d => domain_error");
               })
         .test("lovasz_asymmetric_per_event_check",
@@ -163,13 +163,13 @@ auto main() -> int {
                   t.expect(r2.slack[0] == rat(-1, 16), "negative slack 3/16 - 1/4 = -1/16");
                   // A weight on the boundary (x = 1) is outside the required open interval.
                   const std::vector<Rational> x_bad{ri(1), rat(1, 4)};
-                  t.expect(nimblecas::lovasz_asymmetric(sp(p_ok), dep, sp(x_bad)).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::lovasz_asymmetric(sp(p_ok), dep, sp(x_bad)) ==
+                               std::unexpected(MathError::domain_error),
                            "x_i = 1 (not in (0,1)) => domain_error");
                   // An out-of-range neighbour index.
                   const std::vector<std::vector<int>> dep_bad{{5}, {0}};
-                  t.expect(nimblecas::lovasz_asymmetric(sp(p_ok), dep_bad, sp(x)).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::lovasz_asymmetric(sp(p_ok), dep_bad, sp(x)) ==
+                               std::unexpected(MathError::domain_error),
                            "neighbour index out of range => domain_error");
               })
         .test("ramsey_first_moment_lower_bounds",
@@ -192,9 +192,9 @@ auto main() -> int {
                   t.expect(!nimblecas::ramsey_certifies(7, 4).value(), "C(7,4)=35 not < 32");
 
                   // Domain guards: k < 2 has no C(k,2)-based threshold; n < 0 is undefined.
-                  t.expect(nimblecas::ramsey_lower_bound(1).error() == MathError::domain_error,
+                  t.expect(nimblecas::ramsey_lower_bound(1) == std::unexpected(MathError::domain_error),
                            "k < 2 => domain_error");
-                  t.expect(nimblecas::ramsey_certifies(-1, 3).error() == MathError::domain_error,
+                  t.expect(nimblecas::ramsey_certifies(-1, 3) == std::unexpected(MathError::domain_error),
                            "n < 0 => domain_error");
               })
         .run();

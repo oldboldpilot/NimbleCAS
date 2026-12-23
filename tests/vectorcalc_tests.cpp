@@ -69,7 +69,7 @@ auto main() -> int {
                   t.expect(c[0] == I(0) && c[1] == I(0), "first two components vanish");
                   t.expect(c[2] == I(2), "third component is 2");
                   // Wrong dimension is a domain error.
-                  t.expect(curl({x, y}, {"x", "y"}).error() == MathError::domain_error,
+                  t.expect(curl({x, y}, {"x", "y"}) == std::unexpected(MathError::domain_error),
                            "curl requires three dimensions");
               })
         .test("curl_of_gradient_is_zero",
@@ -123,8 +123,8 @@ auto main() -> int {
                   t.expect(td == S(Expr::sum({Expr::product({y, u}), Expr::product({x, v})})),
                            "df/dt = y*x' + x*y'");
                   // Size mismatch is a domain error.
-                  t.expect(total_derivative(f, "t", {"x", "y"}, {u}).error() ==
-                               MathError::domain_error,
+                  t.expect(total_derivative(f, "t", {"x", "y"}, {u}) ==
+                               std::unexpected(MathError::domain_error),
                            "mismatched dependent-variable counts fail");
               })
         .run();

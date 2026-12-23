@@ -331,6 +331,31 @@ auto interpolation(const Case& c) -> fuzz::Verdict {
     return fuzz::pass();
 }
 
+// x^power through `count` nodes 0, h, 2h, .. and the node 1. The other law keeps its nodes apart.
+auto clustered(std::int64_t count, double h, std::int64_t power, double x) -> fuzz::Verdict {
+    if (power > count || (power > 0 && std::pow(h, static_cast<double>(power)) < 1e-300)) {
+        return fuzz::skip();  // above the degree, or values that vanish
+    }
+    const auto f = [power](double v) { return std::pow(v, static_cast<double>(power)); };
+    std::vector<double> nodes;
+    for (std::int64_t j = 0; j < count; ++j) {
+        nodes.push_back(static_cast<double>(j) * h);
+    }
+    nodes.push_back(1.0);
+    std::vector<double> values;
+    std::ranges::transform(nodes, std::back_inserter(values), f);
+    // The basis polynomials of the cluster are of this size.
+    const double large = std::pow(h, 1.0 - static_cast<double>(count));
+    const auto got = interpolate(nodes, values, x);
+    if (!got) {
+        return large > 1e8 ? fuzz::pass() : refused("interpolate", got.error());
+    }
+    if (auto v = close(*got, f(x), large < 1e4 ? 1e-9 : 1e-2, "value")) {
+        return v;
+    }
+    return fuzz::pass();
+}
+
 auto fourier_and_sinc(const Case& c) -> fuzz::Verdict {
     std::mt19937_64 r(c.seed);
     const std::size_t order = static_cast<std::size_t>(c.kind) % 5;
@@ -514,6 +539,43 @@ auto boundary_methods(const Case& c) -> fuzz::Verdict {
     return fuzz::pass();
 }
 
+// u'' + s u = 1 with u = 0 at -1 and 1, at s = (k pi / 2)^2 + distance for k = 1, 3 or 5. There is no
+// solution at distance 0, and the other law stays below the first k.
+auto near_resonance(std::int64_t half, double distance, std::int64_t method) -> fuzz::Verdict {
+    const double k = static_cast<double>(2 * half + 1);
+    const double s = 0.25 * k * k * pi * pi + distance;
+    const BoundaryValueProblem p{.op = {[s](double) { return ComplexDouble{s}; }, {}, [](double) { return ComplexDouble{1.0}; }},
+                                 .rhs = [](double) { return ComplexDouble{1.0}; },
+                                 .conditions = {{.left = {1.0}, .right = {}}, {.left = {}, .right = {1.0}}}};
+    const auto solve = [&]() -> Result<SpectralSolution> {
+        switch (method) {
+            case 0: return solve_collocation(p, 36);
+            case 1: return solve_adaptive(p);
+            case 2: return solve_weighted_residual(p, 36, Method::tau);
+            case 3: return solve_weighted_residual(p, 36, Method::galerkin);
+            case 4: return solve_weighted_residual(p, 36, Method::petrov_galerkin);
+            default: return solve_ultraspherical(p, 36);
+        }
+    };
+    const auto u = solve();
+    if (!u) {
+        return std::abs(distance) < 1e-8 ? fuzz::pass() : refused("solution", u.error());
+    }
+    if (distance == 0.0) {
+        return "a problem without a solution was solved";
+    }
+    const double w = std::sqrt(s);
+    const double want = (1.0 - 1.0 / std::cos(w)) / s;
+    const auto got = evaluate_solution(*u, 0.0);
+    if (!got) {
+        return refused("evaluate_solution", got.error());
+    }
+    if (auto v = close(*got, want, 5e-2 * std::abs(want) + 1e-9, "middle")) {
+        return v;
+    }
+    return fuzz::pass();
+}
+
 // -u'' + d u = lambda u with Dirichlet or Neumann ends on an interval of length L:
 // lambda = d + (k pi / L)^2.
 auto eigenvalues(const Case& c) -> fuzz::Verdict {
@@ -522,8 +584,8 @@ auto eigenvalues(const Case& c) -> fuzz::Verdict {
     const double length = between(r, 0.5, 5.0);
     const double shift = between(r, -20.0, 20.0);
     const bool neumann = c.kind % 2 == 1;
-    BoundaryCondition left{.left = {1.0}, .right = {}};
-    BoundaryCondition right{.left = {}, .right = {1.0}};
+    LinearCondition left{.left = {1.0}, .right = {}};
+    LinearCondition right{.left = {}, .right = {1.0}};
     if (neumann) {
         left.left = {0.0, 1.0};
         right.right = {0.0, 1.0};
@@ -1029,6 +1091,10 @@ auto main() -> int {
         .law("rational_derivatives", rational, cases(7, 16))
         .law("series_converge", series, cases(1, 4))
         .law("boundary_value_methods_agree", boundary_methods, cases(1, 4))
+        .law("clustered_nodes", clustered, fuzz::integers(2, 5), fuzz::magnitudes(-250.0, -1.0), fuzz::integers(0, 5),
+             fuzz::reals(0.1, 0.9))
+        .law("boundary_values_near_resonance", near_resonance, fuzz::integers(0, 2),
+             fuzz::mixed(fuzz::magnitudes(-12.0, 0.0, true), fuzz::one_of(std::vector{0.0}), 0.2), fuzz::integers(0, 5))
         .law("eigenvalues_of_the_laplacian", eigenvalues, cases(16, 40))
         .law("dealiased_products", dealiasing, cases(1, 17))
         .law("phi_functions_match_the_integral", phi, cases(1, 4))

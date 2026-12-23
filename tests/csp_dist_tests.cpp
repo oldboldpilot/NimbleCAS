@@ -196,14 +196,14 @@ auto main() -> int {
                   auto truncated = *bytes;
                   truncated.resize(truncated.size() / 2);
                   auto bad = decode_csp(truncated);
-                  t.expect(!bad.has_value() && bad.error() == MathError::syntax_error,
+                  t.expect(!bad.has_value() && bad == std::unexpected(MathError::syntax_error),
                            "a truncated payload is refused");
 
                   // So is a wrong magic number.
                   auto wrong_magic = *bytes;
                   wrong_magic[0] = static_cast<std::byte>(0xFF);
                   auto bm = decode_csp(wrong_magic);
-                  t.expect(!bm.has_value() && bm.error() == MathError::syntax_error,
+                  t.expect(!bm.has_value() && bm == std::unexpected(MathError::syntax_error),
                            "so is a payload that is not one of ours");
 
                   // Solutions round-trip too, including the absence of one.
@@ -221,11 +221,11 @@ auto main() -> int {
                   auto exec = serial_executor();
                   const auto w = wire_queens(4);
                   auto zero = solve_distributed(w, 0, *exec);
-                  t.expect(!zero.has_value() && zero.error() == MathError::domain_error,
+                  t.expect(!zero.has_value() && zero == std::unexpected(MathError::domain_error),
                            "fixing zero variables is a domain_error, not a silent whole-problem "
                            "solve");
                   auto too_many = solve_distributed(w, 9, *exec);
-                  t.expect(!too_many.has_value() && too_many.error() == MathError::domain_error,
+                  t.expect(!too_many.has_value() && too_many == std::unexpected(MathError::domain_error),
                            "fixing more variables than exist is a domain_error");
 
                   WireCsp malformed;
@@ -249,7 +249,7 @@ auto main() -> int {
                       .kind = ConstraintKind::not_equal, .scope = {0, 1}, .params = {}});
                   auto exec = serial_executor();
                   auto r = solve_distributed(wide, 6, *exec);
-                  t.expect(!r.has_value() && r.error() == MathError::overflow,
+                  t.expect(!r.has_value() && r == std::unexpected(MathError::overflow),
                            "a prefix product past max_prefix_tasks is an honest overflow");
                   t.expect(max_prefix_tasks > 0, "the cap is a real published constant");
               })

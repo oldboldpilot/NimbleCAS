@@ -87,12 +87,12 @@ auto main() -> int {
 
                   // ragged rows are rejected
                   std::vector<std::vector<BigRational>> ragged{{bi(1), bi(2)}, {bi(3)}};
-                  t.expect(BigMatrix::from_rows(std::move(ragged)).error() ==
-                               MathError::domain_error,
+                  t.expect(BigMatrix::from_rows(std::move(ragged)) ==
+                               std::unexpected(MathError::domain_error),
                            "ragged rows -> domain_error");
 
                   // an empty row list is rejected (unlike the empty-tolerant int64 Matrix)
-                  t.expect(BigMatrix::from_rows({}).error() == MathError::domain_error,
+                  t.expect(BigMatrix::from_rows({}) == std::unexpected(MathError::domain_error),
                            "empty row list -> domain_error");
               })
         .test("identity_zero_equality",
@@ -123,9 +123,9 @@ auto main() -> int {
                   const auto half = a.scale(brat(1, 2)).value();
                   t.expect(half.at(0, 0) == brat(1, 2) && half.at(1, 1) == bi(2), "scale by 1/2");
 
-                  t.expect(a.add(bmat({{1, 2, 3}})).error() == MathError::domain_error,
+                  t.expect(a.add(bmat({{1, 2, 3}})) == std::unexpected(MathError::domain_error),
                            "add with mismatched shape -> domain_error");
-                  t.expect(a.subtract(bmat({{1, 2, 3}})).error() == MathError::domain_error,
+                  t.expect(a.subtract(bmat({{1, 2, 3}})) == std::unexpected(MathError::domain_error),
                            "subtract with mismatched shape -> domain_error");
               })
         .test("multiply_and_transpose",
@@ -140,7 +140,7 @@ auto main() -> int {
 
                   // dimension-mismatch multiply -> domain_error (2x3 * 2x2)
                   auto bad = bmat({{1, 2, 3}, {4, 5, 6}}).multiply(bmat({{1, 2}, {3, 4}}));
-                  t.expect(bad.error() == MathError::domain_error,
+                  t.expect(bad == std::unexpected(MathError::domain_error),
                            "inner-dim mismatch -> domain_error");
               })
         .test("determinant_small_and_edge_cases",
@@ -169,7 +169,7 @@ auto main() -> int {
                   t.expect(bmat({{7}}).determinant().value() == bi(7), "det 1x1 = entry");
 
                   // non-square determinant -> domain_error
-                  t.expect(bmat({{1, 2, 3}}).determinant().error() == MathError::domain_error,
+                  t.expect(bmat({{1, 2, 3}}).determinant() == std::unexpected(MathError::domain_error),
                            "non-square det -> domain_error");
               })
         .test("determinant_needs_row_swap",
@@ -209,7 +209,7 @@ auto main() -> int {
                   // The int64 tier really does overflow on the same matrix: even a 2x2
                   // diag(10^10, 10^10) has det 10^20 > int64 max, surfacing as overflow.
                   auto small = imat({{k, 0}, {0, k}});
-                  t.expect(small.determinant().error() == MathError::overflow,
+                  t.expect(small.determinant() == std::unexpected(MathError::overflow),
                            "int64 Matrix det overflows on diag(10^10, 10^10)");
                   // BigMatrix computes the same 2x2 exactly: 10^20.
                   t.expect(bmat({{k, 0}, {0, k}}).determinant().value() == pow10(20),
@@ -343,19 +343,19 @@ auto main() -> int {
                   // Singular A (rank-1) -> division_by_zero (no nonzero pivot in a column).
                   auto sing = bmat({{1, 2}, {2, 4}});
                   auto sb = bmat({{1}, {1}});
-                  t.expect(sing.solve(sb).error() == MathError::division_by_zero,
+                  t.expect(sing.solve(sb) == std::unexpected(MathError::division_by_zero),
                            "singular A -> division_by_zero");
 
                   // Non-square A -> domain_error.
                   auto wide = bmat({{1, 2, 3}, {4, 5, 6}});
                   auto wb = bmat({{1}, {2}});
-                  t.expect(wide.solve(wb).error() == MathError::domain_error,
+                  t.expect(wide.solve(wb) == std::unexpected(MathError::domain_error),
                            "non-square A -> domain_error");
 
                   // Row-count mismatch between A and B -> domain_error.
                   auto a = bmat({{2, 1}, {1, 3}});
                   auto mismatched = bmat({{1}, {2}, {3}});
-                  t.expect(a.solve(mismatched).error() == MathError::domain_error,
+                  t.expect(a.solve(mismatched) == std::unexpected(MathError::domain_error),
                            "B row-count mismatch -> domain_error");
               })
         .test("rank_over_bigrational",

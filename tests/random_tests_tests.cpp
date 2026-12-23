@@ -131,7 +131,7 @@ auto main() -> int {
                   t.expect(birthday_spacings_test(days, 1U << 20)->p_value < 1e-6, "squares");
                   std::vector<double> ramp(100);
                   std::iota(ramp.begin(), ramp.end(), 0.0);
-                  t.expect(serial_correlation(ramp)->coefficient > 0.9 && serial_correlation(std::vector<double>(9, 1.0)).error() == MathError::undefined_value, "ramp");
+                  t.expect(serial_correlation(ramp)->coefficient > 0.9 && serial_correlation(std::vector<double>(9, 1.0)) == std::unexpected(MathError::undefined_value), "ramp");
                   t.expect(!serial_correlation(ramp, 50) && !serial_correlation(ramp, 4 * ramp.size()) && !runs_test(std::vector<double>(100, 0.5)), "refused");
               })
         .run();

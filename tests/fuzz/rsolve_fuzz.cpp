@@ -261,7 +261,7 @@ auto first_order_law(const BigRationalPoly& p, const BigRationalPoly& d, const B
     const auto one = BigRationalPoly::constant(q(1));
     const auto s = solve_first_order({p, d, r, one, start, q(3)});
     if (!s) {
-        return s.error() == MathError::domain_error ? fuzz::skip() : fuzz::Verdict{"refused"};
+        return s == std::unexpected(MathError::domain_error) ? fuzz::skip() : fuzz::Verdict{"refused"};
     }
     const auto at = start + steps;
     const auto a = s->term(at);
@@ -319,7 +319,7 @@ auto master_law(std::int64_t a, std::int64_t b, std::int64_t c, std::int64_t k) 
     const double critical = std::log(static_cast<double>(a)) / std::log(static_cast<double>(b));
     const bool equal = std::abs(critical - static_cast<double>(c)) < 1e-9;
     if (!r) {
-        return holds(equal && k < 0 && r.error() == MathError::not_implemented, "refused");
+        return holds(equal && k < 0 && r == std::unexpected(MathError::not_implemented), "refused");
     }
     const double n = 1e6;
     const double log_n = std::log(n);
@@ -410,7 +410,7 @@ auto gosper_finds_any_y(const BigRationalPoly& y_num, const BigRationalPoly& y_d
     const auto den = next(y_num).multiply(y_den);
     const auto r = gosper(num, den);
     if (!r) {
-        return r.error() == MathError::not_implemented
+        return r == std::unexpected(MathError::not_implemented)
                    ? fuzz::skip()
                    : fuzz::Verdict{std::string{to_string_view(r.error())}};
     }
@@ -429,6 +429,26 @@ auto linear_products() -> fuzz::Domain<BigRationalPoly> {
             }
             return p;
         });
+}
+
+// Products of n + k + r/p for a large prime p. The other domains have small denominators only, so
+// no coefficient there vanishes modulo a prime that a modular step would pick.
+auto prime_denominator_products() -> fuzz::Domain<BigRationalPoly> {
+    return {[](fuzz::Source& s) {
+        constexpr std::array<std::int64_t, 6> primes{998244353,  999999937,  1000000007,
+                                                     1000000009, 1000000021, 2147483647};
+        const auto p = primes.at(static_cast<std::size_t>(s.below(primes.size())));
+        auto out = BigRationalPoly::constant(q(1));
+        const auto factors = 1 + s.below(2);
+        for (std::uint64_t i = 0; i < factors; ++i) {
+            const auto k = static_cast<std::int64_t>(s.below(7)) - 3;
+            const auto r = static_cast<std::int64_t>(s.below(3));
+            const auto fraction =
+                BigRational::make(BigInt::from_i64(r), BigInt::from_i64(p)).value_or(q(0));
+            out = out.multiply(BigRationalPoly::from_coeffs({q(k).add(fraction), q(1)}));
+        }
+        return out;
+    }};
 }
 
 }  // namespace
@@ -476,5 +496,7 @@ auto main() -> int {
         .law("gosper_sound_factored", gosper_is_sound, linear_products(), linear_products())
         .law("gosper_complete", gosper_is_complete, linear_products(), linear_products())
         .law("gosper_complete_from_y", gosper_finds_any_y, small_polys(4), small_polys(3))
+        .law("gosper_complete_prime_denominators", gosper_finds_any_y,
+             prime_denominator_products(), prime_denominator_products())
         .run();
 }

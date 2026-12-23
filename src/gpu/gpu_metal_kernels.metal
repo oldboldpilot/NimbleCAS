@@ -3,7 +3,7 @@
 #include <metal_stdlib>
 using namespace metal;
 
-inline uint64_t splitmix64_mtl(uint64_t x) {
+inline auto splitmix64_mtl(uint64_t x) -> uint64_t {
     x += 0x9E3779B97F4A7C15UL;
     uint64_t z = x;
     z = (z ^ (z >> 30U)) * 0xBF58476D1CE4E5B9UL;
@@ -11,12 +11,12 @@ inline uint64_t splitmix64_mtl(uint64_t x) {
     return z ^ (z >> 31U);
 }
 
-inline uint64_t rotl64_mtl(uint64_t x, uint r) {
+inline auto rotl64_mtl(uint64_t x, uint r) -> uint64_t {
     return (x << r) | (x >> (64U - r));
 }
 
-inline uint64_t counter_u64_mtl(uint64_t key, uint64_t counter) {
-    constant uint64_t parity = 0x1BD11BDAA9FC1A22UL;
+inline auto counter_u64_mtl(uint64_t key, uint64_t counter) -> uint64_t {
+    const uint64_t parity = 0x1BD11BDAA9FC1A22UL;
     uint64_t k0 = key;
     uint64_t k1 = splitmix64_mtl(key);
     uint64_t ks[3] = {k0, k1, parity ^ k0 ^ k1};
@@ -36,11 +36,11 @@ inline uint64_t counter_u64_mtl(uint64_t key, uint64_t counter) {
     return x0 ^ x1;
 }
 
-inline float uniform_unit_mtl(uint64_t bits) {
+inline auto uniform_unit_mtl(uint64_t bits) -> float {
     return float(bits >> 40U) * (1.0f / 16777216.0f);
 }
 
-inline float standard_normal_mtl(uint64_t key, uint64_t step) {
+inline auto standard_normal_mtl(uint64_t key, uint64_t step) -> float {
     float u1 = max(uniform_unit_mtl(counter_u64_mtl(key, 2UL * step)), 1e-30f);
     float u2 = uniform_unit_mtl(counter_u64_mtl(key, 2UL * step + 1UL));
     return sqrt(-2.0f * log(u1)) * cos(6.2831853071795864f * u2);
@@ -71,37 +71,47 @@ kernel void lambert_w0_kernel(device const float* x [[buffer(0)]],
     status[gid] = isfinite(w) ? 0 : 2;
 }
 
-kernel void dawson_kernel(device const float* x [[buffer(0)]],
-                          device float* out [[buffer(1)]],
-                          device int* status [[buffer(2)]],
-                          uint gid [[thread_position_in_grid]]) {
-    float xv = x[gid];
-    if (!isfinite(xv)) { out[gid] = 0.0f; status[gid] = 1; return; }
-    float ax = abs(xv);
+// Dawson's integral of a finite x.
+inline auto dawson_mtl(float x) -> float {
+    const float ax = abs(x);
     if (ax <= 0.2f) {
-        float x2 = xv * xv, sum = 1.0f, term = 1.0f;
+        const float x2 = x * x;
+        float sum = 1.0f, term = 1.0f;
         for (int k = 1; k <= 12; ++k) {
             term *= -2.0f * x2 / float(2 * k + 1);
             sum += term;
         }
-        out[gid] = xv * sum;
-        status[gid] = 0;
-        return;
+        return x * sum;
+    }
+    if (ax > 10.0f) {
+        // The asymptotic series, DLMF 7.12.1, as in nimblecas::dawson; its error here is below the
+        // rounding of a float. The sampling formula below counts its steps in an int, which a
+        // large x exceeds.
+        const float y = 0.5f / (ax * ax);
+        return 0.5f / x * (1.0f + y * (1.0f + 3.0f * y * (1.0f + 5.0f * y * (1.0f + 7.0f * y))));
     }
     const float h = 0.2f;
-    float sgn = (xv < 0.0f) ? -1.0f : 1.0f;
-    int n0 = 2 * int(round(0.5f * ax / h));
-    float xp = ax - float(n0) * h;
+    const float sign = (x < 0.0f) ? -1.0f : 1.0f;
+    const int n0 = 2 * int(round(0.5f * ax / h));
+    const float xp = ax - float(n0) * h;
     float e1v = exp(2.0f * xp * h);
-    float e2 = e1v * e1v;
+    const float e2 = e1v * e1v;
     float d1 = float(n0 + 1), d2 = d1 - 2.0f, sum = 0.0f;
     for (int i = 0; i < 14; ++i) {
-        float t = float(2 * i + 1) * h;
+        const float t = float(2 * i + 1) * h;
         sum += exp(-(t * t)) * (e1v / d1 + 1.0f / (d2 * e1v));
         d1 += 2.0f; d2 -= 2.0f; e1v *= e2;
     }
-    out[gid] = sgn * 0.5641895835f * exp(-xp * xp) * sum;
-    status[gid] = 0;
+    return sign * 0.5641895835f * exp(-xp * xp) * sum;
+}
+
+kernel void dawson_kernel(device const float* x [[buffer(0)]],
+                          device float* out [[buffer(1)]],
+                          device int* status [[buffer(2)]],
+                          uint gid [[thread_position_in_grid]]) {
+    const float xv = x[gid];
+    status[gid] = isfinite(xv) ? 0 : 1;
+    out[gid] = isfinite(xv) ? dawson_mtl(xv) : 0.0f;
 }
 
 kernel void erfi_kernel(device const float* x [[buffer(0)]],
@@ -110,18 +120,24 @@ kernel void erfi_kernel(device const float* x [[buffer(0)]],
                         uint gid [[thread_position_in_grid]]) {
     float xv = x[gid];
     if (!isfinite(xv)) { out[gid] = 0.0f; status[gid] = 1; return; }
-    float x2 = xv * xv, sum = xv, term = xv;
-    for (int k = 1; k <= 30; ++k) {
-        term *= x2 / float(k);
-        sum += term / float(2 * k + 1);
-        if (abs(term) <= 1e-7f * max(1.0f, abs(sum))) break;
+    float res;
+    if (abs(xv) <= 1.0f) {
+        float x2 = xv * xv, sum = xv, term = xv;
+        for (int k = 1; k <= 12; ++k) {
+            term *= x2 / float(k);
+            sum += term / float(2 * k + 1);
+        }
+        res = 1.1283791671f * sum;
+    } else {
+        // exp(x^2) without the rounding of x^2: the square of a multiple of 1/16 is exact.
+        const float near = round(xv * 16.0f) / 16.0f;
+        res = 1.1283791671f * exp(near * near) * exp((xv - near) * (xv + near)) * dawson_mtl(xv);
     }
-    float res = 1.1283791671f * sum;
     out[gid] = res;
     status[gid] = isfinite(res) ? 0 : 2;
 }
 
-inline float dilog_series_mtl(float t) {
+inline auto dilog_series_mtl(float t) -> float {
     float sum = 0.0f, tk = t;
     for (int k = 1; k <= 40; ++k) {
         sum += tk / float(k * k);

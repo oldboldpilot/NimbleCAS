@@ -1,0 +1,359 @@
+// Hierarchical simulation models: components with connectors that generate equations, causal
+// blocks with signal ports, flattening to a differential-algebraic system of nimblecas::Expr,
+// structural analysis, simulation with events and sampled parts, and linearization.
+// @author Olumuyiwa Oluwasanmi
+//
+// Simulation is double precision and approximate. Every failure says what is wrong and names the
+// component.
+
+export module nimblecas.simulation;
+
+import std;
+import nimblecas.core;
+import nimblecas.symbolic;
+import nimblecas.linear_systems;
+import nimblecas.tape;
+
+export namespace nimblecas::sim {
+
+struct ModelError {
+    MathError code = MathError::domain_error;
+    std::string message;
+};
+template <class T>
+using Checked = std::expected<T, ModelError>;
+
+// --- Components --------------------------------------------------------------------------
+
+// The derivative in time of a variable: the symbol with a prime appended. u must be a symbol.
+[[nodiscard]] auto der(const Expr& u) -> Expr;
+// The symbol "time".
+[[nodiscard]] auto time_symbol() -> Expr;
+
+enum class Domain : std::uint8_t {
+    electrical,     // across voltage, through current
+    translational,  // across position, through force
+    rotational,     // across angle, through torque
+    thermal,        // across temperature, through heat flow
+    fluid,          // across pressure, through volume flow
+    input,          // a signal read by the component
+    output,         // a signal the component sets
+    magnetic,       // across magnetomotive force, through rate of flux
+    pneumatic,      // across absolute pressure, through mass flow
+    chemical,       // across concentration, through molar flow
+};
+
+// across and through are names of variables of the component; through flows into it. A signal pin
+// has only across.
+struct Pin {
+    std::string name;
+    Domain domain = Domain::electrical;
+    std::string across;
+    std::string through;
+};
+
+// When `when` crosses zero in the direction (+1 upward, -1 downward, 0 both), the assignments are
+// made at once, each value computed before any is stored. A target is a discrete variable or a
+// state.
+struct Event {
+    Expr when;
+    int direction = 0;
+    std::vector<std::pair<std::string, Expr>> assign;
+};
+
+// At offset + k period the assignments are made to discrete variables, which hold between. At one
+// instant the samplers act in stages 0, 1 and 2; those of one stage all see the same values.
+struct Sampler {
+    double period = 0.0;
+    double offset = 0.0;
+    std::vector<std::pair<std::string, Expr>> assign;
+    std::uint8_t stage = 1;
+};
+
+// Equations are expressions that equal zero, in the component's own names, their derivatives
+// (der) and time.
+struct Component {
+    std::string name;  // unique in its model, without '.' and primes
+    std::vector<std::string> variables;
+    std::vector<std::pair<std::string, double>> parameters;
+    std::vector<std::pair<std::string, double>> discrete;  // with initial values
+    std::vector<Expr> equations;
+    std::vector<Pin> pins;
+    std::vector<std::pair<std::string, double>> initial;  // conditions that must hold at the start
+    std::vector<std::pair<std::string, double>> guesses;  // first guesses, nothing more
+    std::vector<Event> events;
+    std::vector<Sampler> samplers;
+    Expr stored = Expr::integer(0);  // energy held
+    Expr loss = Expr::integer(0);    // power that leaves the model here
+    Expr supply = Expr::integer(0);  // power that a source puts in
+};
+
+struct Model {
+    std::vector<Component> components;
+    std::vector<std::pair<std::string, std::string>> connections;  // "component.pin"
+    std::vector<std::string> open;  // pins left unconnected on purpose: nothing flows
+};
+
+// The model with the parts of `part` added under "prefix_": hierarchy by composition.
+[[nodiscard]] auto include(Model model, const Model& part, std::string_view prefix) -> Model;
+
+// --- Libraries -----------------------------------------------------------------------------
+
+// Two-pin electrical parts have pins p and n, v = v(p) - v(n), i into p.
+[[nodiscard]] auto resistor(std::string name, double resistance) -> Component;
+[[nodiscard]] auto capacitor(std::string name, double capacitance, double v0 = 0.0) -> Component;
+[[nodiscard]] auto inductor(std::string name, double inductance, double i0 = 0.0) -> Component;
+// The value may use time.
+[[nodiscard]] auto voltage_source(std::string name, const Expr& value) -> Component;
+[[nodiscard]] auto current_source(std::string name, const Expr& value) -> Component;  // p to n inside
+[[nodiscard]] auto signal_voltage_source(std::string name) -> Component;  // input pin u
+[[nodiscard]] auto voltage_sensor(std::string name) -> Component;         // output pin y
+[[nodiscard]] auto ground(std::string name) -> Component;                 // pin p
+// i = saturation (exp(v / thermal) - 1)
+[[nodiscard]] auto diode(std::string name, double saturation, double thermal) -> Component;
+// Ideal: a short while it conducts, open otherwise, switched by events.
+[[nodiscard]] auto ideal_diode(std::string name) -> Component;
+// Ideal: open before t = closes_at and a short after.
+[[nodiscard]] auto ideal_switch(std::string name, double closes_at) -> Component;
+// Pins p1 n1 p2 n2: v1 = ratio v2, ratio i1 + i2 = 0.
+[[nodiscard]] auto transformer(std::string name, double ratio) -> Component;
+// Ideal op-amp, pins plus, minus, out: v(plus) = v(minus), no input current.
+[[nodiscard]] auto op_amp(std::string name) -> Component;
+// Pins p, n and the rotational flange shaft: v = r i + l i' + k phi', torque on the load k i.
+[[nodiscard]] auto dc_motor(std::string name, double resistance, double inductance, double constant)
+    -> Component;
+
+// Translational parts: pins a and b, or one pin flange; positions along one axis.
+[[nodiscard]] auto mass(std::string name, double m, double s0 = 0.0, double v0 = 0.0) -> Component;
+// Force stiffness (s(b) - s(a) - length) pulls the ends together.
+[[nodiscard]] auto spring(std::string name, double stiffness, double length = 0.0) -> Component;
+[[nodiscard]] auto damper(std::string name, double coefficient) -> Component;
+[[nodiscard]] auto fixed_point(std::string name, double position = 0.0) -> Component;  // flange
+[[nodiscard]] auto force(std::string name, const Expr& value) -> Component;            // flange
+// Against the ground: viscous v + coulomb tanh(v / smoothing).
+[[nodiscard]] auto friction(std::string name, double viscous, double coulomb, double smoothing)
+    -> Component;
+
+[[nodiscard]] auto inertia(std::string name, double j, double phi0 = 0.0, double w0 = 0.0)
+    -> Component;
+[[nodiscard]] auto torsion_spring(std::string name, double stiffness, double angle = 0.0)
+    -> Component;
+[[nodiscard]] auto torsion_damper(std::string name, double coefficient) -> Component;
+[[nodiscard]] auto fixed_angle(std::string name, double angle = 0.0) -> Component;
+[[nodiscard]] auto torque(std::string name, const Expr& value) -> Component;
+// Pins a, b: phi(a) = ratio phi(b), no loss.
+[[nodiscard]] auto gear(std::string name, double ratio) -> Component;
+
+// Thermal parts. Temperatures are absolute where radiation is used.
+[[nodiscard]] auto heat_capacitor(std::string name, double capacity, double t0) -> Component;
+[[nodiscard]] auto thermal_conductor(std::string name, double conductance) -> Component;  // a, b
+[[nodiscard]] auto convection(std::string name, double coefficient, double area) -> Component;
+// emissivity sigma area (Ta^4 - Tb^4), sigma the Stefan-Boltzmann constant.
+[[nodiscard]] auto radiation(std::string name, double emissivity, double area) -> Component;
+[[nodiscard]] auto heat_source(std::string name, const Expr& value) -> Component;  // port
+[[nodiscard]] auto temperature_source(std::string name, const Expr& value) -> Component;  // port
+
+// Fluid parts, incompressible. A tank is open: its port pressure is density gravity level.
+[[nodiscard]] auto tank(std::string name, double area, double density, double gravity, double h0)
+    -> Component;
+[[nodiscard]] auto pipe(std::string name, double resistance) -> Component;  // a, b
+[[nodiscard]] auto pump(std::string name, const Expr& pressure_rise) -> Component;  // a to b
+[[nodiscard]] auto reservoir(std::string name, double pressure) -> Component;       // port
+
+// Causal blocks. Inputs u (u1, u2), output y.
+[[nodiscard]] auto source(std::string name, const Expr& value) -> Component;
+[[nodiscard]] auto gain(std::string name, double k) -> Component;
+[[nodiscard]] auto sum_block(std::string name, double k1, double k2) -> Component;
+[[nodiscard]] auto product_block(std::string name) -> Component;
+[[nodiscard]] auto integrator(std::string name, double y0 = 0.0) -> Component;
+[[nodiscard]] auto function_block(std::string name, const Expr& of_u) -> Component;  // in "u"
+// y holds of_u (an expression in u) sampled at offset + k period.
+[[nodiscard]] auto sampled_block(std::string name, const Expr& of_u, double period,
+                                 double offset = 0.0) -> Component;
+// y is the sample of u one period before.
+[[nodiscard]] auto unit_delay(std::string name, double period, double y0 = 0.0) -> Component;
+// A continuous single-input single-output model. domain_error unless it is proper, without delay.
+[[nodiscard]] auto linear_block(std::string name, const lti::StateSpace& system)
+    -> Result<Component>;
+
+// --- Flattening and analysis --------------------------------------------------------------
+
+struct Equation {
+    Expr residual;
+    std::string origin;  // the component, or the connection
+};
+
+struct FlatModel {
+    std::vector<std::string> variables;  // "component.variable"
+    std::vector<Equation> equations;
+    std::vector<std::pair<std::string, double>> parameters;
+    std::vector<std::pair<std::string, double>> discrete;
+    std::vector<std::pair<std::string, double>> initial;
+    std::vector<std::pair<std::string, double>> guesses;
+    std::vector<Event> events;
+    std::vector<std::string> event_origins;
+    std::vector<Sampler> samplers;
+    Expr stored = Expr::integer(0);
+    Expr loss = Expr::integer(0);
+    Expr supply = Expr::integer(0);
+};
+
+[[nodiscard]] auto flatten(const Model& model) -> Checked<FlatModel>;
+
+struct Block {
+    std::vector<std::size_t> equations;  // positions in Structure::system
+    std::vector<std::string> unknowns;
+    std::vector<std::string> tearing;  // a set that leaves the rest solvable one by one
+};
+
+// One level of the choice of dummy derivatives: of the candidates, as many as there are equations
+// are solved for instead of integrated.
+struct Choice {
+    std::vector<std::size_t> equations;  // positions in Structure::system
+    std::vector<std::string> candidates;
+    std::vector<std::string> chosen;
+};
+
+struct Structure {
+    std::vector<Choice> choices;
+    std::vector<std::size_t> differentiations;  // of each equation of the flat model
+    std::size_t index = 0;  // 1 + the largest of those, 0 for a pure differential system
+    std::vector<std::string> states;    // integrated
+    std::vector<std::string> unknowns;  // solved for at every instant
+    std::vector<Equation> system;       // the equations and their derivatives used
+    std::vector<Block> blocks;          // in the order of solution
+};
+
+// Matching, Pantelides index reduction, choice of dummy derivatives at the initial values, block
+// lower triangular form and tearing. Over- and underdetermined and structurally singular models
+// are refused. The dummy derivatives are those of the initial values; simulate chooses again
+// when their pivots become small.
+[[nodiscard]] auto analyze(const FlatModel& flat) -> Checked<Structure>;
+
+// --- Simulation ----------------------------------------------------------------------------
+
+struct SimulationOptions {
+    double relative = 1e-8;
+    double absolute = 1e-10;
+    std::size_t samples = 101;
+    std::size_t max_events = 1000;
+};
+
+struct EventRecord {
+    double time = 0.0;
+    std::string origin;
+};
+
+struct Trajectory {
+    std::vector<double> times;
+    std::vector<std::string> names;           // every variable and derivative, discrete ones too
+    std::vector<std::vector<double>> values;  // one row per time
+    std::vector<double> stored;               // energy held
+    std::vector<double> supplied;             // energy put in by sources so far
+    std::vector<double> lost;                 // energy lost so far
+    // Energy that left in jumps, at events and samples, so far: stored(t) - stored(0) =
+    // supplied - lost - jumped.
+    std::vector<double> jumped;
+    std::size_t reselections = 0;  // times the states were chosen again
+    std::vector<EventRecord> events;
+    Structure structure;
+};
+
+// From time 0 to end. Chattering (more than max_events events, or events that pile up at one
+// time) is not_converged and names the component.
+[[nodiscard]] auto simulate(const Model& model, double end, const SimulationOptions& options = {})
+    -> Checked<Trajectory>;
+// The values of one variable.
+[[nodiscard]] auto series(const Trajectory& trajectory, std::string_view name)
+    -> Result<std::vector<double>>;
+
+// x' = A x + B u, y = C x + D u about the initial point: x the states, u the named parameters,
+// y the named variables.
+[[nodiscard]] auto linearize(const Model& model, std::span<const std::string> inputs,
+                             std::span<const std::string> outputs) -> Checked<lti::StateSpace>;
+// The same with the named states at the given values, time 0.
+[[nodiscard]] auto linearize_at(const Model& model,
+                                std::span<const std::pair<std::string, double>> point,
+                                std::span<const std::string> inputs,
+                                std::span<const std::string> outputs) -> Checked<lti::StateSpace>;
+
+struct OperatingPoint {
+    std::vector<std::pair<std::string, double>> states;
+    lti::StateSpace linear;  // about that point
+};
+
+// A rest point, x' = 0 at time 0, by Newton's method from the initial values; which one depends on
+// them. not_converged when it is not found in 50 steps, and an error when the linearisation there
+// is singular.
+[[nodiscard]] auto operating_point(const Model& model, std::span<const std::string> inputs,
+                                   std::span<const std::string> outputs)
+    -> Checked<OperatingPoint>;
+
+// C++23 source of `void <name>_rates(double time, std::span<const double, S> x,
+// std::span<double, S> dx)` and `void <name>_step(double time, double dt,
+// std::span<double, S> x)`, one classical Runge-Kutta step, with the states in the order
+// <name>_states and their start in <name>_start. Parameters are compiled in. It needs <algorithm>,
+// <array>, <cmath>, <numbers>, <span> and <string_view>, or import std. not_implemented for a
+// model with events, samplers or equations solved by iteration.
+[[nodiscard]] auto step_source(const Model& model, std::string_view name) -> Checked<std::string>;
+
+}  // namespace nimblecas::sim
+
+// Internal, shared by the implementation units.
+namespace nimblecas::sim::detail {
+
+using Values = std::unordered_map<std::string, double>;
+
+auto fail(MathError code, std::string message) -> std::unexpected<ModelError>;
+// For transform_error: a numerical error with what it was about.
+inline auto about(std::string message) {
+    return [message = std::move(message)](MathError code) {
+        return ModelError{.code = code, .message = message};
+    };
+}
+// step on each item in turn, up to the first error.
+template <class Range, class Step>
+auto each(Range&& range, Step step) {
+    std::invoke_result_t<Step&, std::ranges::range_reference_t<Range>> out{};
+    for (auto&& item : range) {
+        out = std::move(out).and_then([&] { return step(item); });
+        if (!out) {
+            break;
+        }
+    }
+    return out;
+}
+auto symbols(const Expr& e, std::set<std::string>& into) -> void;
+auto rename(const Expr& e, const std::unordered_map<std::string, std::string>& names) -> Expr;
+
+// analyze, choosing the dummy derivatives by the largest pivots at the given values if any.
+auto analyze_at(const FlatModel& flat, const std::optional<Values>& current) -> Checked<Structure>;
+// First values of the variables: the parameters, initial conditions and guesses, and what follows
+// from them by equations with one unknown left that enters linearly, as connections do.
+auto first_values(const FlatModel& flat) -> Values;
+// The product of the pivots of elimination with full pivoting: how far from dependent rows are.
+auto volume(std::vector<std::vector<double>> rows) -> double;
+
+// A straight-line program over the slots. It assigns `assigned`; when `torn` is not empty it is
+// first solved for them by Newton's method.
+struct Stage {
+    tape::Tape program;  // the assigned values, then the residuals, then their Jacobian by rows
+    std::vector<std::size_t> assigned;
+    std::vector<std::size_t> torn;
+    std::string origins;
+};
+
+struct Solver {
+    std::vector<std::string> names;  // the slots: time, parameters, discrete, variables
+    std::unordered_map<std::string, std::size_t> slot;
+    std::vector<Stage> stages;
+};
+
+// The blocks as programs: what can be solved by assignment is, so that aliases cost nothing, and
+// Newton's method runs over tearing variables only.
+auto prepare(const FlatModel& flat, const Structure& s) -> Checked<Solver>;
+// Solves for the unknowns in `values`, one per slot.
+auto solve(const Solver& solver, std::vector<double>& values, std::vector<double>& work)
+    -> Checked<void>;
+
+}  // namespace nimblecas::sim::detail

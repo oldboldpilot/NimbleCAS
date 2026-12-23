@@ -216,12 +216,12 @@ auto main() -> int {
 
                   t.expect(res.outputs[a.value].has_value(), "A (no deps) succeeds");
                   t.expect(!res.outputs[b.value].has_value() &&
-                               res.outputs[b.value].error() == MathError::domain_error,
+                               res.outputs[b.value] == std::unexpected(MathError::domain_error),
                            "B ran and returned its own domain_error");
                   t.expect(res.outputs[c.value].has_value() && decode_i64(res.outputs[c.value].value()) == 2,
                            "C (independent of B) succeeds");
                   t.expect(!res.outputs[d.value].has_value() &&
-                               res.outputs[d.value].error() == MathError::domain_error,
+                               res.outputs[d.value] == std::unexpected(MathError::domain_error),
                            "D is poisoned: carries B's domain_error, never ran its own fn");
                   t.expect(res.outputs[e.value].has_value() && decode_i64(res.outputs[e.value].value()) == 5,
                            "E, in the independent branch, succeeds");
@@ -320,14 +320,14 @@ auto main() -> int {
                   // Error cases with literals:
                   const auto bad_op =
                       g.add_named_task(reg, "no.such/v1", std::vector<Payload>{encode_i64(1)});
-                  t.expect(!bad_op.has_value() && bad_op.error() == MathError::domain_error,
+                  t.expect(!bad_op.has_value() && bad_op == std::unexpected(MathError::domain_error),
                            "add_named_task with literals rejects unregistered op with domain_error");
 
                   const auto bad_dep =
                       g.add_named_task(reg, "test.add_literals/v1",
                                        std::vector<Payload>{encode_i64(1), encode_i64(2)},
                                        std::vector<TaskId>{TaskId{999}});
-                  t.expect(!bad_dep.has_value() && bad_dep.error() == MathError::domain_error,
+                  t.expect(!bad_dep.has_value() && bad_dep == std::unexpected(MathError::domain_error),
                            "add_named_task with literals rejects invalid dep with domain_error");
               })
         .test("bound_literals_serial_and_local_parallel_parity",

@@ -1,642 +1,464 @@
-// CUDA GPU kernels for batched Levenberg-Marquardt curve fitting (ROADMAP 5).
+// CUDA kernel for batched Levenberg-Marquardt curve fits.
 // @author Olumuyiwa Oluwasanmi
 //
-// One CUDA block per problem, the whole LM trust-region loop in-kernel.
+// Each block fits one problem at a time and runs the whole iteration in the kernel. A decision is
+// a function of shared values, so every thread of a block takes the same branch and reaches the
+// same barriers.
 
-#include "gpu_bridge.h"
-#include <cuda_runtime.h>
-#include <cmath>
-#include <cfloat>
+#include "gpu_device_buffer.cuh"
 
 namespace {
 
+using namespace nimblecas::gpu_bridge;
+using namespace nimblecas::gpu_dev;
+
 constexpr int kMaxParams = 8;
-constexpr int kMaxInner = 40;
+constexpr int kMaxDampingTries = 40;
+constexpr double kMaxLambda = 1e18;
 
-// In-block tree reduction helper for a single block of 256 threads.
-// Computes sum_{i=0..n-1} a[i] * b[i].
-// EVERY thread in the 256-thread block must execute block_dot and pass through all
-// internal __syncthreads() barriers, including threads where tid >= n.
-__device__ double block_dot(const double* __restrict__ a, const double* __restrict__ b, int n,
-                            double* __restrict__ sdata) {
-    const int tid = static_cast<int>(threadIdx.x);
-    double local_sum = 0.0;
-    for (int i = tid; i < n; i += 256) {
-        local_sum += a[i] * b[i];
+using Params = cuda::std::array<double, kMaxParams>;
+
+struct SmallMatrix {
+    Params rows[kMaxParams];
+    __device__ auto operator()(int row, int col) -> double& { return rows[row][col]; }
+};
+
+// The shared memory of one block. Unless stated otherwise only thread 0 writes, and a barrier
+// separates every write from the reads before and after it.
+struct Workspace {
+    double cells[kThreads];
+    SmallMatrix normal;  // J^T J
+    SmallMatrix factor;
+    Params gradient;
+    Params delta;
+    Params theta;
+    Params trial;
+    double lambda;
+    double residual2;  // the squared 2-norm of the residuals at theta
+    bool flag;
+};
+
+struct Fit {
+    DeviceView<const double> t;
+    DeviceView<const double> y;
+    DeviceView<double> residuals;
+    DeviceView<double> trial_residuals;
+    DeviceView<double> jacobian;  // one column of t.size() rows for each parameter
+    int model;
+    int params;
+    __device__ auto column(int j) const -> DeviceView<double> {
+        return jacobian.subspan(j * t.size(), t.size());
     }
-    sdata[tid] = local_sum;
-    __syncthreads();
+};
 
-    if (tid < 128) { sdata[tid] += sdata[tid + 128]; }
-    __syncthreads();
-    if (tid < 64) { sdata[tid] += sdata[tid + 64]; }
-    __syncthreads();
-    if (tid < 32) { sdata[tid] += sdata[tid + 32]; }
-    __syncthreads();
-    if (tid < 16) { sdata[tid] += sdata[tid + 16]; }
-    __syncthreads();
-    if (tid < 8) { sdata[tid] += sdata[tid + 8]; }
-    __syncthreads();
-    if (tid < 4) { sdata[tid] += sdata[tid + 4]; }
-    __syncthreads();
-    if (tid < 2) { sdata[tid] += sdata[tid + 2]; }
-    __syncthreads();
-    if (tid < 1) { sdata[tid] += sdata[tid + 1]; }
-    __syncthreads();
-
-    const double result = sdata[0];
-    __syncthreads();
-    return result;
-}
-
-// Device model evaluator: computes f(t; theta) and optionally the analytic Jacobian row [df/dtheta_0 ...].
-__device__ inline void device_eval_model(int model_type, double t, const double* __restrict__ theta,
-                                         int m, double* __restrict__ out_f,
-                                         double* __restrict__ out_jrow) {
-    switch (model_type) {
-        case 0: {  // polynomial: sum_{j<m} theta_j * t^j
+__device__ inline auto model_value(int model, double t, const Params& theta, int m) -> double {
+    switch (model) {
+        case 0: {  // sum of theta_j t^j
             double f = 0.0;
             double p = 1.0;
             for (int j = 0; j < m; ++j) {
                 f += theta[j] * p;
-                if (out_jrow) { out_jrow[j] = p; }
                 p *= t;
             }
-            if (out_f) { *out_f = f; }
-            break;
+            return f;
         }
-        case 1: {  // exponential: th0 * exp(th1 * t) + th2
-            double e = exp(theta[1] * t);
-            if (out_f) { *out_f = theta[0] * e + theta[2]; }
-            if (out_jrow) {
-                out_jrow[0] = e;
-                out_jrow[1] = theta[0] * t * e;
-                out_jrow[2] = 1.0;
+        case 1:
+            return theta[0] * exp(theta[1] * t) + theta[2];
+        case 2: {
+            const double u = (t - theta[1]) / theta[2];
+            return theta[0] * exp(-0.5 * u * u);
+        }
+        case 3:
+            return theta[0] * (1.0 / (1.0 + exp(-theta[1] * (t - theta[2]))));
+        case 4:
+            return theta[0] * sin(theta[1] * t + theta[2]) + theta[3];
+        case 5:
+            return theta[0] * pow(t, theta[1]);
+        default:
+            return 0.0;
+    }
+}
+
+// The derivatives of model_value with respect to the parameters.
+__device__ inline auto model_gradient(int model, double t, const Params& theta, int m) -> Params {
+    Params row{};
+    switch (model) {
+        case 0: {
+            double p = 1.0;
+            for (int j = 0; j < m; ++j) {
+                row[j] = p;
+                p *= t;
             }
             break;
         }
-        case 2: {  // gaussian: th0 * exp(-(t - th1)^2 / (2 th2^2))
-            double u = (t - theta[1]) / theta[2];
-            double e = exp(-0.5 * u * u);
-            if (out_f) { *out_f = theta[0] * e; }
-            if (out_jrow) {
-                out_jrow[0] = e;
-                out_jrow[1] = theta[0] * e * u / theta[2];
-                out_jrow[2] = theta[0] * e * u * u / theta[2];
-            }
+        case 1: {
+            const double e = exp(theta[1] * t);
+            row[0] = e;
+            row[1] = theta[0] * t * e;
+            row[2] = 1.0;
             break;
         }
-        case 3: {  // logistic: th0 / (1 + exp(-th1 * (t - th2)))
-            double s = 1.0 / (1.0 + exp(-theta[1] * (t - theta[2])));
-            if (out_f) { *out_f = theta[0] * s; }
-            if (out_jrow) {
-                out_jrow[0] = s;
-                out_jrow[1] = theta[0] * s * (1.0 - s) * (t - theta[2]);
-                out_jrow[2] = -theta[0] * s * (1.0 - s) * theta[1];
-            }
+        case 2: {
+            const double u = (t - theta[1]) / theta[2];
+            const double e = exp(-0.5 * u * u);
+            row[0] = e;
+            row[1] = theta[0] * e * u / theta[2];
+            row[2] = theta[0] * e * u * u / theta[2];
             break;
         }
-        case 4: {  // sinusoid: th0 * sin(th1 * t + th2) + th3
-            double arg = theta[1] * t + theta[2];
-            double s = sin(arg);
-            double c = cos(arg);
-            if (out_f) { *out_f = theta[0] * s + theta[3]; }
-            if (out_jrow) {
-                out_jrow[0] = s;
-                out_jrow[1] = theta[0] * t * c;
-                out_jrow[2] = theta[0] * c;
-                out_jrow[3] = 1.0;
-            }
+        case 3: {
+            const double s = 1.0 / (1.0 + exp(-theta[1] * (t - theta[2])));
+            row[0] = s;
+            row[1] = theta[0] * s * (1.0 - s) * (t - theta[2]);
+            row[2] = -theta[0] * s * (1.0 - s) * theta[1];
             break;
         }
-        case 5: {  // power_law: th0 * t^th1
-            double p = pow(t, theta[1]);
-            if (out_f) { *out_f = theta[0] * p; }
-            if (out_jrow) {
-                out_jrow[0] = p;
-                out_jrow[1] = theta[0] * p * log(t);
-            }
+        case 4: {
+            const double arg = theta[1] * t + theta[2];
+            const double c = cos(arg);
+            row[0] = sin(arg);
+            row[1] = theta[0] * t * c;
+            row[2] = theta[0] * c;
+            row[3] = 1.0;
+            break;
+        }
+        case 5: {
+            const double p = pow(t, theta[1]);
+            row[0] = p;
+            row[1] = theta[0] * p * log(t);
             break;
         }
         default:
             break;
     }
+    return row;
 }
 
-// Batched Levenberg-Marquardt megakernel: one CUDA block per problem, whole LM iteration in-kernel.
-__global__ void batched_lm_kernel(
-    const int* __restrict__ model_cat, const double* __restrict__ t_cat,
-    const double* __restrict__ y_cat, const int* __restrict__ pt_off,
-    double* __restrict__ theta_cat, const int* __restrict__ th_off,
-    const int* __restrict__ jac_off, int num_problems, double* __restrict__ scratch_r,
-    double* __restrict__ scratch_rt, double* __restrict__ scratch_J, int max_iter, double tol,
-    double lambda0, int use_fd, double fd_step, int* __restrict__ out_iters,
-    int* __restrict__ out_converged, double* __restrict__ out_resid) {
-    extern __shared__ double sdata[];
+// The functions below are called by every thread of the block.
+
+__device__ inline auto evaluate_residuals(const Fit& fit, const Params& theta,
+                                          DeviceView<double> out) -> void {
+    const int n = static_cast<int>(fit.t.size());
+    for (int i = static_cast<int>(threadIdx.x); i < n; i += kThreads) {
+        out[i] = model_value(fit.model, fit.t[i], theta, fit.params) - fit.y[i];
+    }
+    __syncthreads();
+}
+
+__device__ inline auto evaluate_jacobian(const Fit& fit, const Params& theta,
+                                         bool forward_differences, double fd_step) -> void {
     const int tid = static_cast<int>(threadIdx.x);
-
-    __shared__ double sh_A[kMaxParams * kMaxParams];
-    __shared__ double sh_M[kMaxParams * kMaxParams];
-    __shared__ double sh_g[kMaxParams];
-    __shared__ double sh_delta[kMaxParams];
-    __shared__ double sh_theta[kMaxParams];
-    __shared__ double sh_theta_try[kMaxParams];
-    __shared__ double sh_ctrl[4];  // [0]=lambda, [1]=fnorm2, [2]=status, [3]=fn_try2
-
-    for (int sys = static_cast<int>(blockIdx.x); sys < num_problems;
-         sys += static_cast<int>(gridDim.x)) {
-        const int n = pt_off[sys + 1] - pt_off[sys];
-        const int m = th_off[sys + 1] - th_off[sys];
-        const int model_type = model_cat[sys];
-        const double* t = t_cat + pt_off[sys];
-        const double* y = y_cat + pt_off[sys];
-        double* theta_out = theta_cat + th_off[sys];
-        double* r = scratch_r + pt_off[sys];
-        double* rt = scratch_rt + pt_off[sys];
-        double* J = scratch_J + jac_off[sys];
-
-        if (tid < m) {
-            sh_theta[tid] = theta_out[tid];
+    const int n = static_cast<int>(fit.t.size());
+    if (forward_differences) {
+        for (int j = 0; j < fit.params; ++j) {
+            const double h = fd_step * (1.0 + fabs(theta[j]));
+            Params moved = theta;
+            moved[j] += h;
+            const auto column = fit.column(j);
+            for (int i = tid; i < n; i += kThreads) {
+                const double f = model_value(fit.model, fit.t[i], moved, fit.params);
+                const double base = fit.residuals[i] + fit.y[i];
+                column[i] = (f - base) / h;
+            }
         }
-        if (tid == 0) {
-            sh_ctrl[0] = (lambda0 > 0.0) ? lambda0 : 1e-3;
+    } else {
+        for (int i = tid; i < n; i += kThreads) {
+            const Params row = model_gradient(fit.model, fit.t[i], theta, fit.params);
+            for (int j = 0; j < fit.params; ++j) {
+                fit.column(j)[i] = row[j];
+            }
         }
-        __syncthreads();
+    }
+    __syncthreads();
+}
 
-        for (int i = tid; i < n; i += 256) {
-            double f_val = 0.0;
-            device_eval_model(model_type, t[i], sh_theta, m, &f_val, nullptr);
-            r[i] = f_val - y[i];
+// Sets normal = J^T J and gradient = J^T r.
+__device__ inline auto form_normal_equations(const Fit& fit, Workspace& ws) -> void {
+    const bool leader = threadIdx.x == 0;
+    for (int j = 0; j < fit.params; ++j) {
+        const double g = block_dot(fit.column(j), fit.residuals, ws.cells);
+        if (leader) {
+            ws.gradient[j] = g;
         }
-        __syncthreads();
-
-        double fnorm2 = block_dot(r, r, n, sdata);
-        if (tid == 0) {
-            sh_ctrl[1] = fnorm2;
+        for (int l = j; l < fit.params; ++l) {
+            const double a = block_dot(fit.column(j), fit.column(l), ws.cells);
+            if (leader) {
+                ws.normal(j, l) = a;
+                ws.normal(l, j) = a;
+            }
         }
-        __syncthreads();
+    }
+    __syncthreads();
+}
 
-        for (int it = 0; it < max_iter; ++it) {
-            // Build Jacobian J (column-major order per problem)
-            if (use_fd == 0) {
-                for (int j = 0; j < m; ++j) {
-                    for (int i = tid; i < n; i += 256) {
-                        double f_val = 0.0;
-                        double j_row[kMaxParams];
-                        device_eval_model(model_type, t[i], sh_theta, m, &f_val, j_row);
-                        J[j * n + i] = j_row[j];
-                    }
-                }
+// A decision of thread 0 that all threads take. The second barrier retires the reads before the
+// flag is used again.
+template <typename Decide>
+__device__ inline auto agree(Workspace& ws, Decide decide) -> bool {
+    if (threadIdx.x == 0) {
+        ws.flag = decide();
+    }
+    __syncthreads();
+    const bool decision = ws.flag;
+    __syncthreads();
+    return decision;
+}
+
+// Solves (A + lambda diag(A)) delta = -g by Cholesky factorization. Thread 0 only.
+__device__ inline auto solve_damped(Workspace& ws, int m) -> bool {
+    SmallMatrix& l = ws.factor;
+    for (int i = 0; i < m; ++i) {
+        for (int j = 0; j < m; ++j) {
+            l(i, j) = ws.normal(i, j);
+        }
+        const double d = ws.normal(i, i);
+        l(i, i) += ws.lambda * (d > 0.0 ? d : 1.0);
+    }
+    for (int j = 0; j < m; ++j) {
+        for (int k = 0; k <= j; ++k) {
+            double sum = l(j, k);
+            for (int p = 0; p < k; ++p) {
+                sum -= l(j, p) * l(k, p);
+            }
+            if (j != k) {
+                l(j, k) = sum / l(k, k);
+            } else if (sum <= 0.0 || !isfinite(sum)) {
+                return false;
             } else {
-                for (int j = 0; j < m; ++j) {
-                    double hj = fd_step * (1.0 + fabs(sh_theta[j]));
-                    double th_pert[kMaxParams];
-                    for (int p = 0; p < m; ++p) {
-                        th_pert[p] = sh_theta[p];
-                    }
-                    th_pert[j] += hj;
-                    for (int i = tid; i < n; i += 256) {
-                        double f_pert = 0.0;
-                        device_eval_model(model_type, t[i], th_pert, m, &f_pert, nullptr);
-                        double f_base = r[i] + y[i];
-                        J[j * n + i] = (f_pert - f_base) / hj;
-                    }
-                }
+                l(j, j) = sqrt(sum);
             }
-            __syncthreads();
+        }
+    }
+    for (int i = 0; i < m; ++i) {
+        double sum = -ws.gradient[i];
+        for (int k = 0; k < i; ++k) {
+            sum -= l(i, k) * ws.delta[k];
+        }
+        ws.delta[i] = sum / l(i, i);
+    }
+    for (int i = m - 1; i >= 0; --i) {
+        double sum = ws.delta[i];
+        for (int k = i + 1; k < m; ++k) {
+            sum -= l(k, i) * ws.delta[k];
+        }
+        ws.delta[i] = sum / l(i, i);
+    }
+    for (int i = 0; i < m; ++i) {
+        if (!isfinite(ws.delta[i])) {
+            return false;
+        }
+    }
+    return true;
+}
 
-            // Build A = J^T J and g = J^T r using block_dot
+__device__ inline auto increase_damping(Workspace& ws) -> void {
+    if (threadIdx.x == 0) {
+        ws.lambda *= 4.0;
+    }
+    __syncthreads();
+}
+
+// The last two end the fit once the damping has reached its limit: without a finite step or
+// residual, or with a step that does not improve the fit.
+enum class Step { accepted, rejected, not_finite, no_progress };
+
+// One trial step from theta.
+__device__ inline auto try_step(const Fit& fit, Workspace& ws) -> Step {
+    const int tid = static_cast<int>(threadIdx.x);
+    const int m = fit.params;
+    if (!agree(ws, [&] { return solve_damped(ws, m); })) {
+        increase_damping(ws);
+        return ws.lambda > kMaxLambda ? Step::not_finite : Step::rejected;
+    }
+    if (tid < m) {
+        ws.trial[tid] = ws.theta[tid] + ws.delta[tid];
+    }
+    __syncthreads();
+    if (!agree(ws, [&] {
+            bool finite = true;
             for (int j = 0; j < m; ++j) {
-                double gj = block_dot(J + j * n, r, n, sdata);
-                if (tid == 0) {
-                    sh_g[j] = gj;
-                }
-                for (int l = j; l < m; ++l) {
-                    double Ajl = block_dot(J + j * n, J + l * n, n, sdata);
-                    if (tid == 0) {
-                        sh_A[j * m + l] = Ajl;
-                        sh_A[l * m + j] = Ajl;
-                    }
-                }
+                finite = finite && isfinite(ws.trial[j]);
             }
-            __syncthreads();
+            return finite;
+        })) {
+        increase_damping(ws);
+        return Step::rejected;
+    }
+    evaluate_residuals(fit, ws.trial, fit.trial_residuals);
+    const double trial2 = block_dot(fit.trial_residuals, fit.trial_residuals, ws.cells);
+    const bool better = isfinite(trial2) && sqrt(trial2) < sqrt(ws.residual2);
+    __syncthreads();  // every thread has read residual2
+    if (!better) {
+        increase_damping(ws);
+        if (ws.lambda > kMaxLambda) {
+            return isfinite(trial2) ? Step::no_progress : Step::not_finite;
+        }
+        return Step::rejected;
+    }
+    const int n = static_cast<int>(fit.t.size());
+    for (int i = tid; i < n; i += kThreads) {
+        fit.residuals[i] = fit.trial_residuals[i];
+    }
+    if (tid < m) {
+        ws.theta[tid] = ws.trial[tid];
+    }
+    if (tid == 0) {
+        ws.residual2 = trial2;
+        ws.lambda = fmax(ws.lambda / 3.0, 1e-12);
+    }
+    __syncthreads();
+    return Step::accepted;
+}
 
-            // Finiteness guard on A and g
-            if (tid == 0) {
-                bool ok = true;
+// Runs the iterations from ws.theta. The residual of the outcome is not set.
+__device__ inline auto iterate(const Fit& fit, const LmControl& control, Workspace& ws)
+    -> SolveOutcome {
+    const int m = fit.params;
+    evaluate_residuals(fit, ws.theta, fit.residuals);
+    const double initial = block_dot(fit.residuals, fit.residuals, ws.cells);
+    if (threadIdx.x == 0) {
+        ws.residual2 = initial;
+        ws.lambda = control.lambda0 > 0.0 ? control.lambda0 : 1e-3;
+    }
+    __syncthreads();
+
+    for (int it = 0; it < control.max_iter; ++it) {
+        evaluate_jacobian(fit, ws.theta, control.forward_differences, control.fd_step);
+        form_normal_equations(fit, ws);
+        if (!agree(ws, [&] {
+                bool finite = true;
                 for (int j = 0; j < m; ++j) {
-                    if (!isfinite(sh_g[j])) {
-                        ok = false;
-                        break;
-                    }
+                    finite = finite && isfinite(ws.gradient[j]);
                     for (int l = 0; l < m; ++l) {
-                        if (!isfinite(sh_A[j * m + l])) {
-                            ok = false;
-                            break;
-                        }
+                        finite = finite && isfinite(ws.normal(j, l));
                     }
                 }
-                sh_ctrl[2] = ok ? 1.0 : 0.0;
-            }
-            __syncthreads();
-
-            // Consume-then-barrier: every thread latches the finiteness flag into a
-            // private register and synchronises BEFORE thread 0 reuses sh_ctrl[2] for
-            // the convergence flag below (:sh_ctrl[2] = 2.0/0.0). Without this barrier a
-            // warp stalled after the publish above could read sh_ctrl[2] after thread 0
-            // overwrote it, flip its branch decision, and desync at a __syncthreads().
-            const double finite_ok = sh_ctrl[2];
-            __syncthreads();
-
-            if (finite_ok == 0.0) {
-                if (tid == 0) {
-                    out_iters[sys] = it;
-                    out_converged[sys] = 0;
-                }
-                goto write_exit;
-            }
-
-            // Convergence test at loop top
-            if (tid == 0) {
-                double gmax = 0.0;
+                return finite;
+            })) {
+            return {it, 0, 0.0};
+        }
+        if (agree(ws, [&] {
+                double steepest = 0.0;
                 for (int j = 0; j < m; ++j) {
-                    gmax = fmax(gmax, fabs(sh_g[j]));
+                    steepest = fmax(steepest, fabs(ws.gradient[j]));
                 }
-                double fnorm = sqrt(sh_ctrl[1]);
-                if (fnorm <= tol || gmax <= tol) {
-                    out_iters[sys] = it;
-                    out_converged[sys] = 1;
-                    sh_ctrl[2] = 2.0;  // flag for top-of-loop convergence
-                } else {
-                    sh_ctrl[2] = 0.0;
-                }
-            }
-            __syncthreads();
-
-            // Consume-then-barrier: latch the convergence flag before thread 0 reuses
-            // sh_ctrl[2] as the solve-ok flag inside the inner damping loop (:sh_ctrl[2]
-            // = solve_ok ? 1.0 : 0.0). Values written there (0.0/1.0) never equal the
-            // 2.0 decision value, so this is benign today, but the WAR read/overwrite of
-            // a shared slot is still a racecheck hazard; the barrier retires all reads
-            // first.
-            const double conv_flag = sh_ctrl[2];
-            __syncthreads();
-
-            if (conv_flag == 2.0) {
-                goto write_exit;
-            }
-
-            // Inner damping loop (up to 40 tries)
-            bool accepted = false;
-            for (int inner = 0; inner < kMaxInner; ++inner) {
-                if (tid == 0) {
-                    double lambda = sh_ctrl[0];
-                    for (int i = 0; i < m * m; ++i) {
-                        sh_M[i] = sh_A[i];
-                    }
-                    for (int j = 0; j < m; ++j) {
-                        double djj = sh_A[j * m + j];
-                        sh_M[j * m + j] += lambda * (djj > 0.0 ? djj : 1.0);
-                    }
-
-                    // In-block Cholesky factorisation L L^T = M
-                    bool solve_ok = true;
-                    for (int j = 0; j < m; ++j) {
-                        for (int k = 0; k <= j; ++k) {
-                            double sum = sh_M[j * m + k];
-                            for (int p = 0; p < k; ++p) {
-                                sum -= sh_M[j * m + p] * sh_M[k * m + p];
-                            }
-                            if (j == k) {
-                                if (sum <= 0.0 || !isfinite(sum)) {
-                                    solve_ok = false;
-                                    break;
-                                }
-                                sh_M[j * m + j] = sqrt(sum);
-                            } else {
-                                sh_M[j * m + k] = sum / sh_M[k * m + k];
-                            }
-                        }
-                        if (!solve_ok) break;
-                    }
-
-                    if (solve_ok) {
-                        // Forward sub: L y = -g
-                        for (int i = 0; i < m; ++i) {
-                            double sum = -sh_g[i];
-                            for (int k = 0; k < i; ++k) {
-                                sum -= sh_M[i * m + k] * sh_delta[k];
-                            }
-                            sh_delta[i] = sum / sh_M[i * m + i];
-                        }
-                        // Back sub: L^T delta = y
-                        for (int i = m - 1; i >= 0; --i) {
-                            double sum = sh_delta[i];
-                            for (int k = i + 1; k < m; ++k) {
-                                sum -= sh_M[k * m + i] * sh_delta[k];
-                            }
-                            sh_delta[i] = sum / sh_M[i * m + i];
-                        }
-                        for (int i = 0; i < m; ++i) {
-                            if (!isfinite(sh_delta[i])) {
-                                solve_ok = false;
-                                break;
-                            }
-                        }
-                    }
-                    sh_ctrl[2] = solve_ok ? 1.0 : 0.0;
-                }
-                __syncthreads();
-
-                if (sh_ctrl[2] == 0.0) {
-                    if (tid == 0) {
-                        sh_ctrl[0] *= 4.0;
-                    }
-                    __syncthreads();
-                    if (sh_ctrl[0] > 1e18) {
-                        if (tid == 0) {
-                            out_iters[sys] = it;
-                            out_converged[sys] = 0;
-                        }
-                        goto write_exit;
-                    }
-                    continue;
-                }
-
-                if (tid < m) {
-                    sh_theta_try[tid] = sh_theta[tid] + sh_delta[tid];
-                }
-                __syncthreads();
-
-                if (tid == 0) {
-                    bool ok = true;
-                    for (int j = 0; j < m; ++j) {
-                        if (!isfinite(sh_theta_try[j])) {
-                            ok = false;
-                            break;
-                        }
-                    }
-                    sh_ctrl[2] = ok ? 1.0 : 0.0;
-                }
-                __syncthreads();
-
-                if (sh_ctrl[2] == 0.0) {
-                    if (tid == 0) {
-                        sh_ctrl[0] *= 4.0;
-                    }
-                    __syncthreads();
-                    continue;
-                }
-
-                for (int i = tid; i < n; i += 256) {
-                    double f_val = 0.0;
-                    device_eval_model(model_type, t[i], sh_theta_try, m, &f_val, nullptr);
-                    rt[i] = f_val - y[i];
-                }
-                __syncthreads();
-
-                double fn_try2 = block_dot(rt, rt, n, sdata);
-                if (tid == 0) {
-                    sh_ctrl[3] = fn_try2;
-                }
-                __syncthreads();
-
-                if (!isfinite(sh_ctrl[3])) {
-                    if (tid == 0) {
-                        sh_ctrl[0] *= 4.0;
-                    }
-                    __syncthreads();
-                    if (sh_ctrl[0] > 1e18) {
-                        if (tid == 0) {
-                            out_iters[sys] = it;
-                            out_converged[sys] = 0;
-                        }
-                        goto write_exit;
-                    }
-                    continue;
-                }
-
-                double fn_try = sqrt(sh_ctrl[3]);
-                double fnorm = sqrt(sh_ctrl[1]);
-                // Consume-then-barrier: every thread must finish reading sh_ctrl[1]
-                // (current fnorm^2) into its private fnorm BEFORE thread 0 overwrites it
-                // with the accepted fn_try^2 (sh_ctrl[1] = sh_ctrl[3]) below. Without this
-                // barrier a stalled warp could read the just-written value, evaluate
-                // fn_try < fnorm as false, take the reject branch (parking at the wrong
-                // barrier) AND skip its strided share of the r[i] = rt[i] copy -> corrupt
-                // residual on the hot accept path.
-                __syncthreads();
-                if (fn_try < fnorm) {
-                    for (int i = tid; i < n; i += 256) {
-                        r[i] = rt[i];
-                    }
-                    if (tid < m) {
-                        sh_theta[tid] = sh_theta_try[tid];
-                    }
-                    if (tid == 0) {
-                        sh_ctrl[1] = sh_ctrl[3];
-                        sh_ctrl[0] = fmax(sh_ctrl[0] / 3.0, 1e-12);
-                    }
-                    __syncthreads();
-                    accepted = true;
-                    break;
-                } else {
-                    if (tid == 0) {
-                        sh_ctrl[0] *= 4.0;
-                    }
-                    __syncthreads();
-                    if (sh_ctrl[0] > 1e18) {
-                        if (tid == 0) {
-                            out_iters[sys] = it + 1;
-                            out_converged[sys] = 0;
-                        }
-                        goto write_exit;
-                    }
-                }
-            }
-
-            if (!accepted) {
-                if (tid == 0) {
-                    out_iters[sys] = it + 1;
-                    out_converged[sys] = 0;
-                }
-                goto write_exit;
-            }
+                return sqrt(ws.residual2) <= control.tol || steepest <= control.tol;
+            })) {
+            return {it, 1, 0.0};
         }
-
-        // Budget exhausted
-        if (tid == 0) {
-            out_iters[sys] = max_iter;
-            out_converged[sys] = (sqrt(sh_ctrl[1]) <= tol) ? 1 : 0;
+        Step step = Step::rejected;
+        for (int attempt = 0; attempt < kMaxDampingTries && step == Step::rejected; ++attempt) {
+            step = try_step(fit, ws);
         }
+        if (step != Step::accepted) {
+            return {step == Step::not_finite ? it : it + 1, 0, 0.0};
+        }
+    }
+    return {control.max_iter, sqrt(ws.residual2) <= control.tol ? 1 : 0, 0.0};
+}
 
-    write_exit:
-        for (int i = tid; i < n; i += 256) {
-            double f_val = 0.0;
-            device_eval_model(model_type, t[i], sh_theta, m, &f_val, nullptr);
-            r[i] = f_val - y[i];
+__global__ void batched_lm_kernel(DeviceView<const int> models, DeviceView<const double> t,
+                                  DeviceView<const double> y, DeviceView<const int> pt_offsets,
+                                  DeviceView<const int> th_offsets,
+                                  DeviceView<const int> jac_offsets, LmControl control,
+                                  DeviceView<double> residuals,
+                                  DeviceView<double> trial_residuals, DeviceView<double> jacobian,
+                                  DeviceView<double> theta, DeviceView<SolveOutcome> outcomes) {
+    __shared__ Workspace ws;
+    const int tid = static_cast<int>(threadIdx.x);
+    const int problems = static_cast<int>(models.size());
+    for (int k = static_cast<int>(blockIdx.x); k < problems; k += static_cast<int>(gridDim.x)) {
+        const int next = k + 1;
+        const int first = pt_offsets[k];
+        const int n = pt_offsets[next] - first;
+        const int m = th_offsets[next] - th_offsets[k];
+        const auto solution = theta.subspan(th_offsets[k], m);
+        const Fit fit{t.subspan(first, n),
+                      y.subspan(first, n),
+                      residuals.subspan(first, n),
+                      trial_residuals.subspan(first, n),
+                      jacobian.subspan(jac_offsets[k], static_cast<std::size_t>(n) * m),
+                      models[k],
+                      m};
+        if (tid < m) {
+            ws.theta[tid] = solution[tid];
         }
         __syncthreads();
 
-        double true_fn2 = block_dot(r, r, n, sdata);
-        double true_resid = sqrt(true_fn2);
+        SolveOutcome outcome = iterate(fit, control, ws);
 
+        evaluate_residuals(fit, ws.theta, fit.residuals);
+        outcome.residual = sqrt(block_dot(fit.residuals, fit.residuals, ws.cells));
         if (tid < m) {
-            theta_out[tid] = sh_theta[tid];
+            solution[tid] = ws.theta[tid];
         }
         if (tid == 0) {
-            out_resid[sys] = true_resid;
+            outcomes[k] = outcome;
         }
         __syncthreads();
     }
+}
+
+// A wrong offset would let the kernel write outside its buffers, so the driver checks them all.
+auto is_consistent(const LmProblems& p, HostView<const double> theta) -> bool {
+    const std::size_t count = p.models.size();
+    if (p.pt_offsets.size() != count + 1 || p.th_offsets.size() != count + 1 ||
+        p.jac_offsets.size() != count + 1 || p.pt_offsets.front() != 0 ||
+        p.th_offsets.front() != 0 || p.jac_offsets.front() != 0) {
+        return false;
+    }
+    for (std::size_t k = 0; k < count; ++k) {
+        const std::size_t next = k + 1;
+        const long long n = static_cast<long long>(p.pt_offsets[next]) - p.pt_offsets[k];
+        const long long m = static_cast<long long>(p.th_offsets[next]) - p.th_offsets[k];
+        const long long cells = static_cast<long long>(p.jac_offsets[next]) - p.jac_offsets[k];
+        if (n <= 0 || m <= 0 || m > kMaxParams || n < m || n * m != cells) {
+            return false;
+        }
+    }
+    const auto observations = static_cast<std::size_t>(p.pt_offsets.back());
+    return p.t.size() == observations && p.y.size() == observations &&
+           theta.size() == static_cast<std::size_t>(p.th_offsets.back());
 }
 
 }  // namespace
 
-extern "C" int nimblecas_gpu_batched_lm_curvefit(
-    const int* model, const double* t_cat, const double* y_cat, const int* pt_off,
-    double* theta_cat, const int* th_off, const int* jac_off, int num_problems, int max_iter,
-    double tol, double lambda0, int use_fd, double fd_step, int* out_iters, int* out_converged,
-    double* out_resid) {
-    if (num_problems <= 0) {
-        return (num_problems == 0) ? 0 : cudaErrorInvalidValue;
+namespace nimblecas::gpu_bridge {
+
+auto batched_lm_curvefit(const LmProblems& problems, const LmControl& control,
+                         HostView<double> theta, HostView<SolveOutcome> outcomes) -> int {
+    if (problems.models.empty()) {
+        return 0;
     }
-    if (!model || !t_cat || !y_cat || !pt_off || !theta_cat || !th_off || !jac_off || !out_iters ||
-        !out_converged || !out_resid) {
-        return cudaErrorInvalidValue;
+    if (!is_consistent(problems, theta) || outcomes.size() != problems.models.size()) {
+        return static_cast<int>(cudaErrorInvalidValue);
     }
-
-    const int total_n = pt_off[num_problems];
-    const int total_th = th_off[num_problems];
-    const int total_jac = jac_off[num_problems];
-    if (total_n < 0 || total_th < 0 || total_jac < 0) {
-        return cudaErrorInvalidValue;
-    }
-
-    // Base offsets must be zero. Per-problem diffs and totals can all stay positive
-    // while pt_off[0]/th_off[0]/jac_off[0] are negative, which would let the kernel
-    // index below the allocation (the pointers are base_ptr + off[sys]).
-    if (pt_off[0] != 0 || th_off[0] != 0 || jac_off[0] != 0) {
-        return cudaErrorInvalidValue;
-    }
-
-    for (int k = 0; k < num_problems; ++k) {
-        int nk = pt_off[k + 1] - pt_off[k];
-        int mk = th_off[k + 1] - th_off[k];
-        int jk = jac_off[k + 1] - jac_off[k];
-        // nk * mk in 64-bit: the int product can overflow (UB) for a hostile caller.
-        if (nk <= 0 || mk <= 0 || mk > kMaxParams || nk < mk ||
-            static_cast<long long>(nk) * static_cast<long long>(mk) !=
-                static_cast<long long>(jk)) {
-            return cudaErrorInvalidValue;
-        }
-    }
-
-    for (int k = 0; k < num_problems; ++k) {
-        out_iters[k] = 0;
-        out_converged[k] = 0;
-        out_resid[k] = 0.0;
-    }
-
-    const size_t model_bytes = static_cast<size_t>(num_problems) * sizeof(int);
-    const size_t n_bytes = static_cast<size_t>(total_n) * sizeof(double);
-    const size_t th_bytes = static_cast<size_t>(total_th) * sizeof(double);
-    const size_t off_bytes = static_cast<size_t>(num_problems + 1) * sizeof(int);
-    const size_t jac_bytes = static_cast<size_t>(total_jac) * sizeof(double);
-    const size_t out_int_bytes = static_cast<size_t>(num_problems) * sizeof(int);
-    const size_t out_dbl_bytes = static_cast<size_t>(num_problems) * sizeof(double);
-
-    int* d_model = nullptr;
-    double* d_t = nullptr;
-    double* d_y = nullptr;
-    int* d_pt_off = nullptr;
-    double* d_theta = nullptr;
-    int* d_th_off = nullptr;
-    int* d_jac_off = nullptr;
-    double* d_scratch_r = nullptr;
-    double* d_scratch_rt = nullptr;
-    double* d_scratch_J = nullptr;
-    int* d_out_iters = nullptr;
-    int* d_out_converged = nullptr;
-    double* d_out_resid = nullptr;
-
-    cudaError_t rc = cudaMalloc(&d_model, model_bytes != 0 ? model_bytes : sizeof(int));
-    if (rc == cudaSuccess) rc = cudaMalloc(&d_t, n_bytes != 0 ? n_bytes : sizeof(double));
-    if (rc == cudaSuccess) rc = cudaMalloc(&d_y, n_bytes != 0 ? n_bytes : sizeof(double));
-    if (rc == cudaSuccess) rc = cudaMalloc(&d_pt_off, off_bytes != 0 ? off_bytes : sizeof(int));
-    if (rc == cudaSuccess) rc = cudaMalloc(&d_theta, th_bytes != 0 ? th_bytes : sizeof(double));
-    if (rc == cudaSuccess) rc = cudaMalloc(&d_th_off, off_bytes != 0 ? off_bytes : sizeof(int));
-    if (rc == cudaSuccess) rc = cudaMalloc(&d_jac_off, off_bytes != 0 ? off_bytes : sizeof(int));
-    if (rc == cudaSuccess) rc = cudaMalloc(&d_scratch_r, n_bytes != 0 ? n_bytes : sizeof(double));
-    if (rc == cudaSuccess) rc = cudaMalloc(&d_scratch_rt, n_bytes != 0 ? n_bytes : sizeof(double));
-    if (rc == cudaSuccess) rc = cudaMalloc(&d_scratch_J, jac_bytes != 0 ? jac_bytes : sizeof(double));
-    if (rc == cudaSuccess) rc = cudaMalloc(&d_out_iters, out_int_bytes != 0 ? out_int_bytes : sizeof(int));
-    if (rc == cudaSuccess) rc = cudaMalloc(&d_out_converged, out_int_bytes != 0 ? out_int_bytes : sizeof(int));
-    if (rc == cudaSuccess) rc = cudaMalloc(&d_out_resid, out_dbl_bytes != 0 ? out_dbl_bytes : sizeof(double));
-
-    if (rc == cudaSuccess) {
-        // Fold the scratch zeroing into the rc ladder: the kernel reads scratch_r
-        // (f_base = r[i] + y[i]) before writing it in FD mode, so a failed memset must
-        // abort rather than run on garbage.
-        if (n_bytes > 0) rc = cudaMemset(d_scratch_r, 0, n_bytes);
-        if (rc == cudaSuccess && n_bytes > 0) rc = cudaMemset(d_scratch_rt, 0, n_bytes);
-        if (rc == cudaSuccess && jac_bytes > 0) rc = cudaMemset(d_scratch_J, 0, jac_bytes);
-
-        if (rc == cudaSuccess) rc = cudaMemcpy(d_model, model, model_bytes, cudaMemcpyHostToDevice);
-        if (rc == cudaSuccess) rc = cudaMemcpy(d_t, t_cat, n_bytes, cudaMemcpyHostToDevice);
-        if (rc == cudaSuccess) rc = cudaMemcpy(d_y, y_cat, n_bytes, cudaMemcpyHostToDevice);
-        if (rc == cudaSuccess) rc = cudaMemcpy(d_pt_off, pt_off, off_bytes, cudaMemcpyHostToDevice);
-        if (rc == cudaSuccess) rc = cudaMemcpy(d_theta, theta_cat, th_bytes, cudaMemcpyHostToDevice);
-        if (rc == cudaSuccess) rc = cudaMemcpy(d_th_off, th_off, off_bytes, cudaMemcpyHostToDevice);
-        if (rc == cudaSuccess) rc = cudaMemcpy(d_jac_off, jac_off, off_bytes, cudaMemcpyHostToDevice);
-
-        if (rc == cudaSuccess) {
-            int dev = 0;
-            cudaGetDevice(&dev);
-            int sm_count = 0;
-            cudaDeviceGetAttribute(&sm_count, cudaDevAttrMultiProcessorCount, dev);
-            int blocks = num_problems;
-            if (sm_count > 0 && blocks > sm_count * 32) {
-                blocks = sm_count * 32;
-            }
-            const size_t shmem = 256 * sizeof(double);
-            batched_lm_kernel<<<blocks, 256, shmem>>>(
-                d_model, d_t, d_y, d_pt_off, d_theta, d_th_off, d_jac_off, num_problems,
-                d_scratch_r, d_scratch_rt, d_scratch_J, max_iter, tol, lambda0, use_fd, fd_step,
-                d_out_iters, d_out_converged, d_out_resid);
-
-            rc = cudaGetLastError();
-            if (rc == cudaSuccess) {
-                rc = cudaDeviceSynchronize();
-            }
-            if (rc == cudaSuccess) {
-                rc = cudaMemcpy(theta_cat, d_theta, th_bytes, cudaMemcpyDeviceToHost);
-            }
-            if (rc == cudaSuccess) {
-                rc = cudaMemcpy(out_iters, d_out_iters, out_int_bytes, cudaMemcpyDeviceToHost);
-            }
-            if (rc == cudaSuccess) {
-                rc = cudaMemcpy(out_converged, d_out_converged, out_int_bytes, cudaMemcpyDeviceToHost);
-            }
-            if (rc == cudaSuccess) {
-                rc = cudaMemcpy(out_resid, d_out_resid, out_dbl_bytes, cudaMemcpyDeviceToHost);
-            }
-        }
-    }
-
-    if (d_model) cudaFree(d_model);
-    if (d_t) cudaFree(d_t);
-    if (d_y) cudaFree(d_y);
-    if (d_pt_off) cudaFree(d_pt_off);
-    if (d_theta) cudaFree(d_theta);
-    if (d_th_off) cudaFree(d_th_off);
-    if (d_jac_off) cudaFree(d_jac_off);
-    if (d_scratch_r) cudaFree(d_scratch_r);
-    if (d_scratch_rt) cudaFree(d_scratch_rt);
-    if (d_scratch_J) cudaFree(d_scratch_J);
-    if (d_out_iters) cudaFree(d_out_iters);
-    if (d_out_converged) cudaFree(d_out_converged);
-    if (d_out_resid) cudaFree(d_out_resid);
-
-    return static_cast<int>(rc);
+    const int count = static_cast<int>(problems.models.size());
+    const int limit = block_limit();
+    const int blocks = limit > 0 ? cuda::std::min(count, limit) : count;
+    DeviceRun run;
+    const auto dev_models = run.upload(problems.models);
+    const auto dev_t = run.upload(problems.t);
+    const auto dev_y = run.upload(problems.y);
+    const auto dev_pt = run.upload(problems.pt_offsets);
+    const auto dev_th = run.upload(problems.th_offsets);
+    const auto dev_jac = run.upload(problems.jac_offsets);
+    const auto dev_theta = run.upload(theta);
+    const auto residuals = run.allocate<double>(problems.t.size());
+    const auto trial_residuals = run.allocate<double>(problems.t.size());
+    const auto jacobian =
+        run.allocate<double>(static_cast<std::size_t>(problems.jac_offsets.back()));
+    const auto dev_outcomes = run.allocate<SolveOutcome>(outcomes.size());
+    run.launch([&] {
+        batched_lm_kernel<<<blocks, kThreads>>>(
+            dev_models.view(), dev_t.view(), dev_y.view(), dev_pt.view(), dev_th.view(),
+            dev_jac.view(), control, residuals.view(), trial_residuals.view(), jacobian.view(),
+            dev_theta.view(), dev_outcomes.view());
+    });
+    run.synchronize();
+    run.download(dev_theta, theta);
+    run.download(dev_outcomes, outcomes);
+    return run.status();
 }
+
+}  // namespace nimblecas::gpu_bridge

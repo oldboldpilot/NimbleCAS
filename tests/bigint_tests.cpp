@@ -93,7 +93,7 @@ auto main() -> int {
               [](TestContext& t) {
                   const auto is_syntax = [&](std::string_view s, std::string_view what) {
                       auto r = BigInt::from_string(s);
-                      t.expect(!r.has_value() && r.error() == MathError::syntax_error, what);
+                      t.expect(!r.has_value() && r == std::unexpected(MathError::syntax_error), what);
                   };
                   is_syntax("", "empty string is malformed");
                   is_syntax("+", "bare + is malformed");
@@ -260,11 +260,11 @@ auto main() -> int {
 
                   // Division by zero is reported, not undefined.
                   auto dz = bi("42").divmod(BigInt{});
-                  t.expect(!dz.has_value() && dz.error() == MathError::division_by_zero,
+                  t.expect(!dz.has_value() && dz == std::unexpected(MathError::division_by_zero),
                            "divide by zero fails");
-                  t.expect(bi("42").divide(BigInt{}).error() == MathError::division_by_zero,
+                  t.expect(bi("42").divide(BigInt{}) == std::unexpected(MathError::division_by_zero),
                            "divide() reports zero divisor");
-                  t.expect(bi("42").mod(BigInt{}).error() == MathError::division_by_zero,
+                  t.expect(bi("42").mod(BigInt{}) == std::unexpected(MathError::division_by_zero),
                            "mod() reports zero divisor");
               })
         .test("comparison_total_order",
@@ -359,15 +359,15 @@ auto main() -> int {
                   // Domain errors: negative exponent and non-positive modulus.
                   t.expect(BigInt::from_u64(2)
                                .modpow(bi("-1"), BigInt::from_u64(5))
-                               .error() == MathError::domain_error,
+                                == std::unexpected(MathError::domain_error),
                            "negative exponent is a domain error");
                   t.expect(BigInt::from_u64(2)
                                .modpow(BigInt::from_u64(3), BigInt{})
-                               .error() == MathError::domain_error,
+                                == std::unexpected(MathError::domain_error),
                            "zero modulus is a domain error");
                   t.expect(BigInt::from_u64(2)
                                .modpow(BigInt::from_u64(3), bi("-5"))
-                               .error() == MathError::domain_error,
+                                == std::unexpected(MathError::domain_error),
                            "negative modulus is a domain error");
 
                   // A larger, multi-limb modular exponentiation stays exact.

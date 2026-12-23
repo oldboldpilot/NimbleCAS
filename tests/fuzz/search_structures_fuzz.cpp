@@ -285,7 +285,7 @@ auto plans(i64 keys, double rate) -> fuzz::Verdict {
         return holds(!plan, "accepted a rate outside (0, 1)");
     }
     if (!plan) {
-        return holds(plan.error() == MathError::overflow, "error");
+        return holds(plan == std::unexpected(MathError::overflow), "error");
     }
     // Rounding the number of hash functions costs a little when it is 1 or 2.
     return holds(plan->hashes >= 1 && *bloom_error_rate(*plan, n) <= 1.3 * rate + 1e-12, "the plan misses its rate");
@@ -341,7 +341,7 @@ auto disjoint(i64 n, const Program& program) -> fuzz::Verdict {
 auto fenwick(const Keys& start, const Program& program) -> fuzz::Verdict {
     auto tree = FenwickTree::from(start);
     if (!tree) {
-        return holds(tree.error() == MathError::overflow, "error");
+        return holds(tree == std::unexpected(MathError::overflow), "error");
     }
     Keys values = start;
     const auto exact = [&](std::size_t first, std::size_t last) {

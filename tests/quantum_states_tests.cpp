@@ -80,6 +80,38 @@ auto dynamics(TestContext& t) -> void {
     near(t, same(lindblad_steady_state(z, jumps).value(), matrix({{1, 0}, {0, 0}})), 0, 1e-12, "the ground state");
     t.expect(!lindblad_steady_state(z, {}), "more than one steady state");
 }
+// H = a X + b Z with the rates up and down between the levels. The Bloch equations give
+// z = (up - down) / G (16 b^2 + G^2) / (16 b^2 + G^2 + 8 a^2) with G = up + down, x = -4 b y / G and
+// y = -4 a G z / (16 b^2 + G^2).
+auto weak_damping(TestContext& t) -> void {
+    const double a = 0.7;
+    const double b = 0.3;
+    for (const double rate : {1.0, 1e-3, 1e-6, 5e-7, 2e-7, 1e-7}) {
+        const std::array jumps{matrix({{0, std::sqrt(rate)}, {0, 0}}), matrix({{0, 0}, {std::sqrt(rate / 3), 0}})};
+        const double both = rate + rate / 3;
+        const double turn = 16 * b * b + both * both;
+        const double z = 0.5 * turn / (turn + 8 * a * a);
+        const double y = -4 * a * both * z / turn;
+        const double x = -4 * b * y / both;
+        const auto rho = lindblad_steady_state(matrix({{b, a}, {a, -b}}), jumps);
+        t.expect(rho.has_value(), std::format("rate {}: solved", rate));
+        if (rho) {
+            near(t, same(*rho, matrix({{(1 + z) / 2, cd{x, -y} / 2.0}, {cd{x, y} / 2.0, (1 - z) / 2}})), 0, 1e-7, std::format("rate {}", rate));
+        }
+    }
+    const std::array lost{matrix({{0, 1e-9}, {0, 0}})};
+    t.expect(lindblad_steady_state(matrix({{b, a}, {a, -b}}), lost) == std::unexpected(MathError::domain_error), "a rate of 1e-18 is not told from 0");
+}
+// The squares of these amplitudes are outside the range of double.
+auto extreme_amplitudes(TestContext& t) -> void {
+    const auto want = matrix({{0.2, 0.4}, {0.4, 0.8}});
+    for (const double scale : {1e-320, 1e-200, 1e-160, 1.0, 1e160, 8e307}) {
+        const auto rho = pure_state(std::array<cd, 2>{scale, 2 * scale});
+        const double tolerance = scale < 1e-300 ? 1e-3 : 1e-15;  // few digits are left in a subnormal
+        t.expect(rho && same(*rho, want) <= tolerance, std::format("amplitudes near {}", scale));
+    }
+    t.expect(!pure_state(std::array<cd, 2>{0, 0}) && !pure_state(std::array<cd, 2>{1, std::numeric_limits<double>::infinity()}), "refused");
+}
 auto particles(TestContext& t) -> void {
     const auto c0 = fermion_annihilation(2, 0).value();
     const auto c1 = fermion_annihilation(2, 1).value();
@@ -114,6 +146,8 @@ auto main() -> int {
         .test("entanglement", entanglement)
         .test("channels", channels)
         .test("dynamics", dynamics)
+        .test("weak_damping", weak_damping)
+        .test("extreme_amplitudes", extreme_amplitudes)
         .test("particles", particles)
         .run();
 }

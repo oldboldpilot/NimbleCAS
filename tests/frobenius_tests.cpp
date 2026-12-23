@@ -50,6 +50,32 @@ namespace {
 
 auto main() -> int {
     return TestSuite("nimblecas.frobenius")
+        .test("hidden_companion_matrix_with_large_entries",
+              [](TestContext& t) {
+                  // The companion matrix of x^4 + 3x^3 - 5x^2 + 7x + 11 after four changes
+                  // of basis with factor 97: its one invariant factor is that polynomial.
+                  const auto I = [](std::int64_t v) { return Rational::from_int(v); };
+                  const auto a = Matrix::from_rows({{I(0), I(0), I(95075913820), I(-980164059)},
+                                       {I(1), I(0), I(104178), I(-1171)},
+                                       {I(0), I(1), I(10104781), I(-104173)},
+                                       {I(0), I(0), I(980164049), I(-10104784)}});
+                  t.expect(a.has_value(), "the matrix");
+                  if (!a) {
+                      return;
+                  }
+                  const auto got = nimblecas::invariant_factors(*a);
+                  t.expect(got.has_value() && got->size() == 1, "one factor");
+                  if (got && got->size() == 1) {
+                      t.expect(got->front().is_equal(nimblecas::RationalPoly::from_coeffs(
+                                   {I(11), I(7), I(-5), I(3), I(1)})),
+                               "the planted polynomial");
+                  }
+              })
+        .test("order_above_the_budget_is_refused",
+              [](TestContext& t) {
+                  const auto got = nimblecas::invariant_factors(Matrix::identity(13));
+                  t.expect(!got && got == std::unexpected(MathError::not_implemented), "order 13");
+              })
         .test("companion_matrix_is_its_own_rcf",
               [](TestContext& t) {
                   // A = companion(x^2 - 5x + 6) = [[0,-6],[1,5]] (char poly x^2 - 5x + 6).
@@ -75,10 +101,10 @@ auto main() -> int {
                   const auto c2 = nimblecas::companion_matrix(poly({3, 0, 3})).value();
                   t.expect(c2.is_equal(c), "non-monic 3x^2+3 gives the same companion as x^2+1");
                   // A constant polynomial has no companion.
-                  t.expect(nimblecas::companion_matrix(poly({7})).error() == MathError::domain_error,
+                  t.expect(nimblecas::companion_matrix(poly({7})) == std::unexpected(MathError::domain_error),
                            "constant polynomial => domain_error");
-                  t.expect(nimblecas::companion_matrix(RationalPoly{}).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::companion_matrix(RationalPoly{}) ==
+                               std::unexpected(MathError::domain_error),
                            "zero polynomial => domain_error");
               })
         .test("diagonal_repeated_eigenvalue_invariant_factors",
@@ -241,12 +267,12 @@ auto main() -> int {
         .test("non_square_is_domain_error",
               [](TestContext& t) {
                   const auto rect = mat({{ri(1), ri(2), ri(3)}, {ri(4), ri(5), ri(6)}});
-                  t.expect(nimblecas::invariant_factors(rect).error() == MathError::domain_error,
+                  t.expect(nimblecas::invariant_factors(rect) == std::unexpected(MathError::domain_error),
                            "invariant_factors of a 2x3 => domain_error");
-                  t.expect(nimblecas::minimal_polynomial(rect).error() == MathError::domain_error,
+                  t.expect(nimblecas::minimal_polynomial(rect) == std::unexpected(MathError::domain_error),
                            "minimal_polynomial of a 2x3 => domain_error");
-                  t.expect(nimblecas::rational_canonical_form(rect).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::rational_canonical_form(rect) ==
+                               std::unexpected(MathError::domain_error),
                            "rational_canonical_form of a 2x3 => domain_error");
               })
         .run();

@@ -152,7 +152,7 @@ auto arithmetic(const BigMatrix& a, const BigMatrix& b, const BigRational& s) ->
     }
     const auto r = a.multiply(b);
     if (a.cols() != b.rows()) {
-        return holds(!r && r.error() == MathError::domain_error, "multiplied mismatched shapes");
+        return holds(!r && r == std::unexpected(MathError::domain_error), "multiplied mismatched shapes");
     }
     return holds(r && r->rows() == a.rows() && r->cols() == b.cols() &&
                      entries(*r) == product(entries(a), entries(b), b.cols()),
@@ -234,7 +234,7 @@ auto ragged(const std::vector<std::int64_t>& widths) -> fuzz::Verdict {
                           widths.end();
     const auto m = BigMatrix::from_rows(std::move(rows));
     return holds(even ? m && m->rows() == widths.size()
-                      : !m && m.error() == MathError::domain_error,
+                      : !m && m == std::unexpected(MathError::domain_error),
                  "accepted a bad list, or refused a good one");
 }
 
@@ -246,7 +246,7 @@ auto determinant_and_rank(const BigMatrix& a) -> fuzz::Verdict {
     }
     const auto det = a.determinant();
     if (!a.is_square()) {
-        return holds(!det && det.error() == MathError::domain_error, "not square");
+        return holds(!det && det == std::unexpected(MathError::domain_error), "not square");
     }
     return holds(det && *det == expansion(g, picked(a.cols(), (1U << a.cols()) - 1U)),
                  "determinant");
@@ -255,10 +255,10 @@ auto determinant_and_rank(const BigMatrix& a) -> fuzz::Verdict {
 auto solution(const BigMatrix& a, const BigMatrix& b) -> fuzz::Verdict {
     const auto x = a.solve(b);
     if (!a.is_square() || a.rows() != b.rows()) {
-        return holds(!x && x.error() == MathError::domain_error, "solved mismatched shapes");
+        return holds(!x && x == std::unexpected(MathError::domain_error), "solved mismatched shapes");
     }
     if (minor_rank(entries(a), a.cols()) < static_cast<std::int64_t>(a.rows())) {
-        return holds(!x && x.error() == MathError::division_by_zero, "solved a singular system");
+        return holds(!x && x == std::unexpected(MathError::division_by_zero), "solved a singular system");
     }
     return holds(x && x->rows() == a.cols() && x->cols() == b.cols() &&
                      product(entries(a), entries(*x), b.cols()) == entries(b),

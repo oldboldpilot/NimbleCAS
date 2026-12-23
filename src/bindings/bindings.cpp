@@ -1773,12 +1773,11 @@ NB_MODULE(nimblecas_ext, m) {
     // positionally matched (ders[j] is the symbol for d(vars[j])/dt).
     nb::class_<DaeSystem>(m, "DaeSystem")
         .def(
-            "__init__",
-            [](DaeSystem* self, std::vector<Expr> residuals, std::vector<std::string> vars,
-               std::vector<std::string> ders, std::string time) {
-                new (self) DaeSystem{std::move(residuals), std::move(vars), std::move(ders),
-                                     std::move(time)};
-            },
+            nb::new_([](std::vector<Expr> residuals, std::vector<std::string> vars,
+                        std::vector<std::string> ders, std::string time) {
+                return DaeSystem{std::move(residuals), std::move(vars), std::move(ders),
+                                 std::move(time)};
+            }),
             nb::arg("residuals"), nb::arg("vars"), nb::arg("ders"), nb::arg("time") = "t",
             "residuals[i] is an Expr over the state symbols vars and the derivative symbols "
             "ders (ders[j] stands for d(vars[j])/dt) plus the independent variable `time`; the "

@@ -121,21 +121,21 @@ auto main() -> int {
                   t.expect(near(nimblecas::evaluate_constant_double(Expr::symbol("pi")).value(), kPi),
                            "Expr::symbol(\"pi\") evaluates to 3.14159265");
                   // A free variable has no numeric value.
-                  t.expect(nimblecas::evaluate_constant(Expr::symbol("x"), 64).error() ==
-                               MathError::not_implemented,
+                  t.expect(nimblecas::evaluate_constant(Expr::symbol("x"), 64) ==
+                               std::unexpected(MathError::not_implemented),
                            "free variable -> not_implemented");
                   // A function application is out of scope for the constant bridge.
                   t.expect(nimblecas::evaluate_constant(Expr::apply("sin", {nimblecas::pi()}), 64)
-                                   .error() == MathError::not_implemented,
+                                    == std::unexpected(MathError::not_implemented),
                            "sin(pi) -> not_implemented");
                   // A non-integer (rational) exponent is not numerically tractable here.
                   t.expect(nimblecas::evaluate_constant(
                                    Expr::power(nimblecas::pi(), Expr::rational(1, 2).value()), 64)
-                                   .error() == MathError::not_implemented,
+                                    == std::unexpected(MathError::not_implemented),
                            "pi^(1/2) -> not_implemented");
                   // Non-positive precision is a domain error.
-                  t.expect(nimblecas::evaluate_constant(nimblecas::pi(), 0).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::evaluate_constant(nimblecas::pi(), 0) ==
+                               std::unexpected(MathError::domain_error),
                            "prec <= 0 -> domain_error");
               })
         .run();

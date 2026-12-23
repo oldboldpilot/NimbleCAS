@@ -538,6 +538,12 @@ auto swaps(std::uint64_t x, std::uint64_t mask, i64 k) -> fuzz::Verdict {
     const std::uint64_t kept = ~(m | m << shift);
     return holds(delta_swap(x, m, shift) == ((x & kept) | (x & m) << shift | (x >> shift & m)) && std::popcount(magic_mask(to_index(k))) == 32, "exchange");
 }
+auto outside_the_word(std::uint64_t x, std::uint64_t mask, i64 k) -> fuzz::Verdict {
+    const int shift = static_cast<int>(k);
+    return holds(magic_mask(to_index(k)) == ~std::uint64_t{0} && delta_swap(x, mask, shift) == x &&
+                     delta_swap(x, mask, -shift) == x,
+                 "a place or a shift outside the word");
+}
 auto network(std::uint64_t x, std::uint64_t seed, i64 repeat) -> fuzz::Verdict {
     Indices source = std::views::iota(std::size_t{0}, std::size_t{64}) | std::ranges::to<Indices>();
     std::ranges::shuffle(source, std::mt19937_64{seed});
@@ -591,6 +597,7 @@ auto main() -> int {
         .law("sums", sums, n, bits, fuzz::vectors_of(fuzz::integers(-20, 20), 0, 5))
         .law("Family", families, masks, masks)
         .function("magic_mask", swaps, word, word, fuzz::integers(0, 5))
+        .law("outside_the_word", outside_the_word, word, word, fuzz::integers(64, 100'000))
         .function("delta_swap", swaps, word, word, fuzz::integers(0, 5))
         .function("ruler", words, word, word)
         .function("sideways_sum", words, word, word)

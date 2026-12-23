@@ -190,7 +190,7 @@ auto main() -> int {
                   auto phi = quadratic_profile();
                   auto zero_order = solve_nonlinear_evolution_pde_hpm(heat_operator(R(1)), square_op(),
                                                                       phi, 0);
-                  t.expect(!zero_order.has_value() && zero_order.error() == MathError::domain_error,
+                  t.expect(!zero_order.has_value() && zero_order == std::unexpected(MathError::domain_error),
                            "order == 0 is domain_error");
                   const nimblecas::TimeSeriesOperator empty_n;
                   const auto no_n = solve_nonlinear_evolution_pde_hpm(heat_operator(R(1)), empty_n, phi, 2);

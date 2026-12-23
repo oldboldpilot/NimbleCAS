@@ -59,7 +59,7 @@ auto main() -> int {
         .test("de Bruijn",
               [](TestContext& t) {
                   t.expect(de_bruijn_sequence(2, 4).value() == Tuple{0, 0, 0, 0, 1, 0, 0, 1, 1, 0, 1, 0, 1, 1, 1, 1}, "16 bits");
-                  t.expect(de_bruijn_sequence(2, 40).error() == MathError::overflow && !de_bruijn_sequence(0, 1), "refused");
+                  t.expect(de_bruijn_sequence(2, 40) == std::unexpected(MathError::overflow) && !de_bruijn_sequence(0, 1), "refused");
               })
         .test("permutations",
               [](TestContext& t) {

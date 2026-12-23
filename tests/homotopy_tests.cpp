@@ -116,7 +116,7 @@ auto pairs(TestContext& t) -> void {
     t.expect(two && *two && (*two)->degree == 2 && (*two)->group == AbelianGroup{1, {}}, "pi_2 S^2");
     const auto point = hurewicz(disc);
     t.expect(point && !*point, "contractible");
-    t.expect(hurewicz(torus()).error() == MathError::domain_error, "not simply connected");
+    t.expect(hurewicz(torus()) == std::unexpected(MathError::domain_error), "not simply connected");
 }
 auto models(TestContext& t) -> void {
     const auto power = [](std::size_t g, std::size_t n) {

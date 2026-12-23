@@ -70,6 +70,13 @@ private:
 [[nodiscard]] auto monodromy(const PeriodicCoefficient& a, std::size_t dimension, double period,
                              const MonodromyOptions& options = {}) -> Result<Monodromy>;
 
+// The principal fundamental matrix Phi(t, t0), row by row: Phi' = A(t) Phi, Phi(t0, t0) = I. t may
+// lie before t0.
+[[nodiscard]] auto principal_fundamental_matrix(const PeriodicCoefficient& a, std::size_t dimension,
+                                                double t0, double t,
+                                                const MonodromyOptions& options = {})
+    -> Result<std::vector<double>>;
+
 // The Frobenius norm of M^T J M - J with J = [[0, I], [-I, 0]], the state being (q, p).
 // domain_error for an odd dimension.
 [[nodiscard]] auto symplectic_defect(std::span<const double> m, std::size_t dimension)
@@ -134,6 +141,55 @@ private:
 // singular; domain_error for a singular M.
 [[nodiscard]] auto floquet_factorisation(const Monodromy& solution) -> Result<FloquetFactorisation>;
 
+// Phi(t) = P(t) exp(B t) with P of period T and B complex, which exists for every monodromy matrix.
+class ComplexFloquetFactorisation {
+public:
+    ComplexFloquetFactorisation(Monodromy solution, std::vector<std::complex<double>> exponent,
+                                double residual)
+        : solution_(std::move(solution)), exponent_(std::move(exponent)), residual_(residual) {}
+    [[nodiscard]] auto exponent_matrix() const -> std::span<const std::complex<double>> {  // B
+        return exponent_;
+    }
+    [[nodiscard]] auto residual() const -> double { return residual_; }  // ||exp(TB) - M|| / ||M||
+    [[nodiscard]] auto periodic_factor(double t) const -> Result<std::vector<std::complex<double>>>;
+
+private:
+    Monodromy solution_;
+    std::vector<std::complex<double>> exponent_;
+    double residual_;
+};
+
+// The errors of floquet_factorisation.
+[[nodiscard]] auto complex_floquet_factorisation(const Monodromy& solution)
+    -> Result<ComplexFloquetFactorisation>;
+
+// --- Hamiltonian systems ------------------------------------------------------
+
+struct HamiltonianMultiplier {
+    std::complex<double> value;
+    // For a simple multiplier on the unit circle, the sign of i v^H J v for its eigenvector v, with
+    // J = [[0, I], [-I, 0]] (Krein signature); 0 off the circle or where the form vanishes.
+    int krein_signature;
+    bool on_circle;  // to within the error and the condition of the multiplier
+};
+
+enum class HamiltonianStability : std::uint8_t {
+    strongly_stable,  // bounded, and so is every nearby symplectic matrix (Krein)
+    unstable,         // a multiplier outside the circle
+    undecided,        // multipliers of opposite signature too close, or repeated
+};
+
+struct HamiltonianSpectrum {
+    std::vector<HamiltonianMultiplier> multipliers;
+    double reciprocal_defect;  // the largest distance from 1 of mu times its best partner
+    HamiltonianStability stability;
+};
+
+// For a matrix that is symplectic in exact arithmetic (domain_error if its symplectic_defect is
+// not explained by `error`, or for an odd dimension). A floating-point verdict, not a proof.
+[[nodiscard]] auto hamiltonian_spectrum(std::span<const double> m, std::size_t dimension,
+                                        double error) -> Result<HamiltonianSpectrum>;
+
 // --- Hill's equation y'' + q(t) y = 0 ----------------------------------------
 
 using ScalarPeriodic = std::function<Result<double>(double t)>;
@@ -190,7 +246,8 @@ struct MathieuRegion {
 };
 
 // Which region of the stability chart (a, q) lies in, from the characteristic values. domain_error
-// outside |q| <= 500 and not_implemented above tongue 40.
+// outside |q| <= 400 (mathieu_discriminant, by integration, goes to 500) and not_implemented above
+// tongue 40.
 [[nodiscard]] auto mathieu_region(double a, double q) -> Result<MathieuRegion>;
 
 // The characteristic exponent nu, y = exp(i nu x) p(x) with p of period pi: in a stable band n it
@@ -235,6 +292,17 @@ struct PeriodicOrbit {
     std::vector<std::complex<double>> multipliers;  // the other dimension - 1
     FloquetStability stability;  // orbital, from those
 };
+
+// The monodromy matrix of the variational equation v' = Df(x(t)) v along the solution from
+// `point`, over `period`: that of a periodic orbit when closing_defect vanishes.
+struct OrbitMonodromy {
+    std::vector<double> matrix;  // row by row
+    double error_estimate;
+    double closing_defect;  // |x(period) - point|
+};
+[[nodiscard]] auto orbit_monodromy(const OdeRhs& f, std::span<const double> point, double period,
+                                   const PeriodicOrbitOptions& options = {})
+    -> Result<OrbitMonodromy>;
 
 // Newton's method on (point, period) from a guess, the correction of the point orthogonal to the
 // flow. f must not depend on t. not_converged also when the iteration reaches an equilibrium.
