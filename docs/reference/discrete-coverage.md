@@ -48,7 +48,7 @@ Knuth's books see [taocp-coverage.md](taocp-coverage.md).
 | **11 Partially ordered sets** | `posets`: `chain_decomposition`, `realizer`, `zeta_polynomial`, `count_linear_extensions`; `combinatorial_generation`: `topological_orders` | |
 | **12 Combinatorial designs** | | |
 | Block designs, Latin squares | `experiment`: `balanced_incomplete_blocks`; `classic_algorithms`: `orthogonal_latin_squares`; `designs`: `projective_geometry`, `singer_difference_set`, `steiner_triple_system`, `hadamard_matrix` | |
-| Matroids | | All of it |
+| Matroids | `matroids`: `linear_matroid`, `graphic_matroid`, `tutte_polynomial`, `matroid_intersection` | |
 | **13 Geometry** | | |
 | Lattice points, reduction | `diophantine`: `lll_reduce`, `shortest_vector` | |
 | Computational geometry | `spatial_index`: `KdTree`, `RangeTree` | Convex hulls, closest pairs, triangulations, Voronoi diagrams |
@@ -61,7 +61,7 @@ Knuth's books see [taocp-coverage.md](taocp-coverage.md).
 | Integer programs | `search`: `knapsack_01`; `backtracking`: `branch_and_bound_best_first`, `minimum_set_cover` | Branch and cut |
 | Tours, matchings, games | `backtracking`: `travelling_salesman_held_karp`; `graph_algorithms`: `chinese_postman`, `maximum_weight_matching`; `game_search`: `minimax` | |
 | **17 Theoretical computer science** | | |
-| Automata, languages, grammars | `string_search`: `SuffixAutomaton` | Finite automata, regular expressions, context-free grammars, Turing machines |
+| Automata, languages, grammars | `automata`: `Dfa`, `regular_expression`, `Grammar`, `TuringMachine`; `string_search`: `SuffixAutomaton` | |
 | Complexity | `rsolve`: `master_theorem` | Classes of problems are not something to compute |
 | **18 Information structures** | `search_structures`: `AvlTree`; `sorting`: `quick_sort`; `spatial_index` | |
 | **19 Data mining** | `multivariate`: `k_means`, `dbscan`, `hierarchical_clustering` | Association rules |

@@ -347,6 +347,20 @@ auto two_orders(i64 n, const Numbers& keys) -> fuzz::Verdict {
     const auto found = realizer(*Poset::from_relations(size(n), pairs));
     return holds(found.has_value() && found->size() == (pairs.size() == size(n * (n - 1) / 2) ? 1U : 2U), "more orders than two");
 }
+// The same with three orders; some of these need all three, and a second try for some of the pairs.
+auto three_orders(i64 n, const Numbers& first, const Numbers& second) -> fuzz::Verdict {
+    std::vector<Pair> pairs;
+    const auto key = [&](const Numbers& keys, std::size_t x) { return std::pair{keys.at(x), x}; };
+    for (std::size_t a = 0; a < size(n); ++a) {
+        for (std::size_t b = a + 1; b < size(n); ++b) {
+            if (key(first, a) < key(first, b) && key(second, a) < key(second, b)) {
+                pairs.emplace_back(a, b);
+            }
+        }
+    }
+    const auto found = realizer(*Poset::from_relations(size(n), pairs));
+    return holds(found.has_value() && found->size() <= 3, "more orders than three");
+}
 auto standard(i64 n, i64 shift) -> fuzz::Verdict {
     // Dimension n for a_i < b_j whenever i != j, under any names.
     std::vector<Pair> pairs;
@@ -477,6 +491,7 @@ auto main() -> int {
         .function("ideal_lattice", ideals, fuzz::integers(0, 6), raw)
         .function("realizer", dimension, fuzz::integers(0, 5), few)
         .law("two_orders", two_orders, fuzz::integers(1, 10), fuzz::vectors_of(fuzz::integers(0, 99), 10, 10))
+        .law("three_orders", three_orders, fuzz::integers(5, 10), fuzz::vectors_of(fuzz::integers(0, 99), 10, 10), fuzz::vectors_of(fuzz::integers(0, 99), 10, 10))
         .law("standard_example", standard, fuzz::integers(1, 5), fuzz::integers(0, 9))
         .function("disjoint_sum", sums, fuzz::integers(0, 5), few, fuzz::integers(0, 4), few, fuzz::vectors_of(fuzz::integers(0, 6), 0, 4))
         .function("ordinal_sum", sums, fuzz::integers(0, 4), few, fuzz::integers(0, 5), few, fuzz::vectors_of(fuzz::integers(0, 3), 0, 3))
