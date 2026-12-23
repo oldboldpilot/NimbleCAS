@@ -3572,6 +3572,20 @@ target_link_libraries(thermodynamics_tests
 add_test(NAME thermodynamics_tests COMMAND thermodynamics_tests)
 nimblecas_add_fuzz(thermodynamics nimblecas_symbolic nimblecas_reader nimblecas_evalnum)
 
+# ---- nimblecas.mixtures : activity models, vapour-liquid and chemical equilibrium (BL-025c) ----
+add_library(nimblecas_mixtures ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_mixtures PUBLIC
+  FILE_SET CXX_MODULES FILES src/mixtures/mixtures.cppm)
+target_sources(nimblecas_mixtures PRIVATE src/mixtures/mixtures.cpp)
+target_link_libraries(nimblecas_mixtures
+  PUBLIC nimblecas_thermodynamics nimblecas_core std_module
+  PRIVATE nimblecas_scalar_root nimblecas_eigensolve)
+add_executable(mixtures_tests tests/mixtures_tests.cpp)
+target_link_libraries(mixtures_tests
+  PRIVATE nimblecas_mixtures nimblecas_thermodynamics nimblecas_testing nimblecas_core std_module)
+add_test(NAME mixtures_tests COMMAND mixtures_tests)
+nimblecas_add_fuzz(mixtures nimblecas_thermodynamics)
+
 # ---- nimblecas.statistical_mechanics : ensembles, quantum gases, spin models ----
 add_library(nimblecas_statistical_mechanics ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_statistical_mechanics PUBLIC
