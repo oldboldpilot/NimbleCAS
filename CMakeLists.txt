@@ -4894,7 +4894,7 @@ target_sources(nimblecas_physical_units PUBLIC
   FILE_SET CXX_MODULES FILES src/physical_units/physical_units.cppm)
 target_sources(nimblecas_physical_units PRIVATE src/physical_units/physical_units.cpp)
 target_link_libraries(nimblecas_physical_units PUBLIC nimblecas_core nimblecas_symbolic nimblecas_ratpoly nimblecas_bigint nimblecas_bigrational std_module
-  PRIVATE nimblecas_simplify nimblecas_rational_null_space)
+  PRIVATE nimblecas_units nimblecas_simplify)
 add_executable(physical_units_tests tests/physical_units_tests.cpp)
 target_link_libraries(physical_units_tests PRIVATE nimblecas_physical_units nimblecas_reader nimblecas_testing nimblecas_symbolic nimblecas_ratpoly nimblecas_bigint nimblecas_bigrational nimblecas_core std_module)
 add_test(NAME physical_units_tests COMMAND physical_units_tests)
@@ -5615,6 +5615,45 @@ target_link_libraries(graph_classes_tests
   PRIVATE nimblecas_graph_classes nimblecas_named_graphs nimblecas_graph_algorithms nimblecas_graph nimblecas_core nimblecas_testing std_module)
 add_test(NAME graph_classes_tests COMMAND graph_classes_tests)
 nimblecas_add_fuzz(graph_classes nimblecas_fuzz_graphs nimblecas_named_graphs nimblecas_graph_operations nimblecas_graph_algorithms nimblecas_graph)
+# ---- nimblecas.units : units of measurement: exact sizes, dimensions, tables that a user can extend ----
+add_library(nimblecas_units ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_units PUBLIC
+  FILE_SET CXX_MODULES FILES src/units/units.cppm)
+target_sources(nimblecas_units PRIVATE src/units/unit_scale.cpp src/units/unit_products.cpp src/units/unit_table.cpp src/units/unit_rows.cpp src/units/unit_groups.cpp)
+target_link_libraries(nimblecas_units
+  PUBLIC nimblecas_bigint nimblecas_bigrational nimblecas_ratpoly nimblecas_core std_module
+  PRIVATE nimblecas_bigfloat nimblecas_constants nimblecas_integers nimblecas_rational_null_space)
+add_executable(units_tests tests/units_tests.cpp)
+target_link_libraries(units_tests
+  PRIVATE nimblecas_units nimblecas_bigint nimblecas_bigrational nimblecas_ratpoly nimblecas_core nimblecas_testing std_module)
+add_test(NAME units_tests COMMAND units_tests)
+nimblecas_add_fuzz(units nimblecas_bigint nimblecas_bigrational nimblecas_ratpoly)
+# ---- nimblecas.quantities : numbers with units: arithmetic, functions, mixed units, systems of units ----
+add_library(nimblecas_quantities ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_quantities PUBLIC
+  FILE_SET CXX_MODULES FILES src/quantities/quantities.cppm)
+target_sources(nimblecas_quantities PRIVATE src/quantities/quantities.cpp src/quantities/quantity_text.cpp)
+target_link_libraries(nimblecas_quantities
+  PUBLIC nimblecas_units nimblecas_symbolic nimblecas_bigint nimblecas_bigrational nimblecas_ratpoly nimblecas_core std_module
+  PRIVATE nimblecas_evalnum nimblecas_physical_units)
+add_executable(quantities_tests tests/quantities_tests.cpp)
+target_link_libraries(quantities_tests
+  PRIVATE nimblecas_quantities nimblecas_units nimblecas_reader nimblecas_symbolic nimblecas_bigint nimblecas_bigrational nimblecas_ratpoly nimblecas_core nimblecas_testing std_module)
+add_test(NAME quantities_tests COMMAND quantities_tests)
+nimblecas_add_fuzz(quantities nimblecas_units nimblecas_symbolic nimblecas_bigint nimblecas_bigrational nimblecas_ratpoly)
+# ---- nimblecas.level_units : decibel, neper, pH, magnitudes, intervals, with their references ----
+add_library(nimblecas_level_units ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_level_units PUBLIC
+  FILE_SET CXX_MODULES FILES src/level_units/level_units.cppm)
+target_sources(nimblecas_level_units PRIVATE src/level_units/level_units.cpp)
+target_link_libraries(nimblecas_level_units
+  PUBLIC nimblecas_units nimblecas_core std_module
+  PRIVATE nimblecas_bigrational nimblecas_quantities)
+add_executable(level_units_tests tests/level_units_tests.cpp)
+target_link_libraries(level_units_tests
+  PRIVATE nimblecas_level_units nimblecas_bigrational nimblecas_quantities nimblecas_units nimblecas_core nimblecas_testing std_module)
+add_test(NAME level_units_tests COMMAND level_units_tests)
+nimblecas_add_fuzz(level_units nimblecas_bigrational nimblecas_quantities nimblecas_units)
 # ---- nimblecas.connecting_orbits : homoclinic and heteroclinic orbits ----
 add_library(nimblecas_connecting_orbits ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_connecting_orbits PUBLIC

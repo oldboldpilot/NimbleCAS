@@ -26,3 +26,4 @@ graph_polynomials.chromatic_polynomial graph.chromatic_polynomial exact, for gra
 graph_widths.decomposition_of integers.factor bags of vertices of a graph, not the primes of a number
 graph_measures.reciprocity bigrational.BigRational::reciprocal the share of edges both ways, not one over a number
 painleve_rational.generalized_hermite_polynomial interpolation.hermite_polynomial tau functions of the fourth Painleve equation; the other interpolates values and derivatives at nodes
+quantities.quantity_of blocks.quantizer a number with its unit, not a component that rounds a signal
