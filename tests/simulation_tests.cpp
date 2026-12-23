@@ -120,6 +120,60 @@ auto main() -> int {
                                !repeated_simulation(rc, unknown, 1.0).has_value(),
                            "refusals");
               })
+        .test("inputs that are fast or short are not stepped over",
+              [](TestContext& t) {
+                  // x' = -x beside an event on sin(1000 t): 1592 risings in (0, 10).
+                  const auto time = Expr::symbol("time");
+                  Component watch{.name = "w"};
+                  watch.variables = {"x"};
+                  watch.discrete = {{"count", 0.0}};
+                  watch.equations = {der(Expr::symbol("x")).add(Expr::symbol("x"))};
+                  watch.initial = {{"x", 1.0}};
+                  watch.events = {
+                      {.when = Expr::apply("sin", {Expr::integer(1000).mul(time)})
+                                   .add(Expr::real(-0.5)),
+                       .direction = 1,
+                       .assign = {{"count", Expr::symbol("count").add(Expr::integer(1))}}}};
+                  const auto counted = simulate(Model{.components = {watch}}, 10.0,
+                                                {.samples = 2, .max_events = 5000});
+                  t.expect(counted.has_value(), counted ? "" : counted.error().message);
+                  if (counted) {
+                      const auto n = series(*counted, "w.count");
+                      t.expect(n && n->back() == 1592.0,
+                               n ? std::format("{}", n->back()) : "none");
+                  }
+                  // A Gaussian pulse of area 1 and width 0.05 at t = 5 into x' = -x + u:
+                  // x(8) = exp(-3 + width^2 / 2). And a rectangle 1e-3 long, of area 1.
+                  const double width = 0.05;
+                  const auto bell = Expr::real(1.0 / (width * std::sqrt(2 * std::numbers::pi)))
+                                        .mul(Expr::apply(
+                                            "exp", {Expr::real(-0.5 / (width * width))
+                                                        .mul(Expr::power(
+                                                            time.add(Expr::integer(-5)),
+                                                            Expr::integer(2)))}));
+                  const auto after = [&](double from) {
+                      return Expr::apply("sign", {time.add(Expr::real(-from))});
+                  };
+                  const auto box = Expr::integer(500).mul(
+                      after(2.0).add(Expr::integer(-1).mul(after(2.001))));
+                  for (const auto& [input, want] :
+                       {std::pair{bell, std::exp(-3 + width * width / 2)},
+                        std::pair{box, 1000.0 * std::exp(-6.0) * std::expm1(0.001)}}) {
+                      Component lag{.name = "l"};
+                      lag.variables = {"x"};
+                      lag.equations = {der(Expr::symbol("x"))
+                                           .add(Expr::symbol("x"))
+                                           .add(Expr::integer(-1).mul(input))};
+                      lag.initial = {{"x", 0.0}};
+                      const auto r = simulate(Model{.components = {lag}}, 8.0, {.samples = 2});
+                      t.expect(r.has_value(), r ? "" : r.error().message);
+                      if (r) {
+                          const auto x = series(*r, "l.x");
+                          t.expect(x && std::abs(x->back() - want) < 1e-6,
+                                   x ? std::format("{} not {}", x->back(), want) : "none");
+                      }
+                  }
+              })
         .test("exact transport delay",
               [](TestContext& t) {
                   // x' = -x(t - 1) with x = 1 before: the method of steps gives polynomials.
