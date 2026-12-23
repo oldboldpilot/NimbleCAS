@@ -152,7 +152,6 @@ error-by-hand 1 src/bigresultant/bigresultant.cppm
 error-by-hand 56 src/bigsplitfield/bigsplitfield.cppm
 error-by-hand 1 src/blocks/blocks.cpp
 error-by-hand 19 src/calcvar/calcvar.cppm
-error-by-hand 86 src/celestial/celestial.cppm
 error-by-hand 4 src/centre_manifold/centre_manifold.cpp
 error-by-hand 2 src/certified_roots/certified_roots.cpp
 error-by-hand 10 src/chaos/chaos.cpp
@@ -478,7 +477,6 @@ raw-pointer 5 src/plugin/plugin.cppm
 unchecked-value 124 examples/finance_showcase.cpp
 unchecked-value 4 src/bigsplitfield/bigsplitfield.cppm
 unchecked-value 1 src/bindings/bindings.cpp
-unchecked-value 15 src/celestial/celestial.cppm
 unchecked-value 1 src/graph_algorithms/routes.cpp
 unchecked-value 5 src/hypergeometric_functions/hypergeometric_functions.cpp
 unchecked-value 4 src/hypergeometric_functions/pfq_continued.cpp
