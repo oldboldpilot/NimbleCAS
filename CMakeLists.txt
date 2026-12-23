@@ -1225,6 +1225,17 @@ target_link_libraries(nimblecas_nonparametric
   PUBLIC nimblecas_statbase nimblecas_core std_module
   PRIVATE nimblecas_special nimblecas_rng)
 
+# ---- nimblecas.multivariate : PCA, factor/canonical/discriminant analysis, MANOVA, clustering ----
+add_library(nimblecas_multivariate ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_multivariate PUBLIC
+  FILE_SET CXX_MODULES FILES src/multivariate/multivariate.cppm)
+target_sources(nimblecas_multivariate PRIVATE
+  src/multivariate/models.cpp
+  src/multivariate/cluster.cpp)
+target_link_libraries(nimblecas_multivariate
+  PUBLIC nimblecas_statbase nimblecas_core std_module
+  PRIVATE nimblecas_rng)
+
 # ---- nimblecas.symint : Expr-level symbolic integration (§7.19) ----
 add_library(nimblecas_symint ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_symint PUBLIC
@@ -2787,7 +2798,7 @@ target_link_libraries(statistical_mechanics_tests
 add_test(NAME statistical_mechanics_tests COMMAND statistical_mechanics_tests)
 nimblecas_add_fuzz(statistical_mechanics nimblecas_symbolic nimblecas_reader nimblecas_evalnum)
 
-foreach(module statbase regression nonparametric)
+foreach(module statbase regression nonparametric multivariate)
   add_executable(${module}_tests tests/${module}_tests.cpp)
   target_link_libraries(${module}_tests
     PRIVATE nimblecas_${module} nimblecas_statbase nimblecas_core nimblecas_testing std_module)
