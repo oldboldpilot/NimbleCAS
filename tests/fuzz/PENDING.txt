@@ -44,7 +44,6 @@ inteq
 interpolation
 ipm
 jit
-jordan
 kalman
 kronprod
 krylov
