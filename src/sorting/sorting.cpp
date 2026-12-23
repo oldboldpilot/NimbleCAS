@@ -263,6 +263,62 @@ auto polyphase_layout(std::size_t runs, std::size_t tapes) -> Result<PolyphaseLa
     return layout;
 }
 
+auto cascade_distribution(std::size_t level, std::size_t tapes) -> Result<std::vector<std::uint64_t>> {
+    using Runs = std::vector<std::uint64_t>;
+    if (tapes < 3) {
+        return make_error<Runs>(MathError::domain_error);
+    }
+    if (tapes > kMaxTapes) {
+        return make_error<Runs>(MathError::overflow);
+    }
+    Runs runs(tapes - 1);
+    runs.front() = 1;
+    for (std::size_t i = 0; i < level; ++i) {
+        // The sums of the first 1, 2, ..., tapes - 1 numbers, the last one first.
+        for (std::size_t k = 1; k < runs.size(); ++k) {
+            const std::uint64_t before = runs.at(k - 1);
+            if (before > std::numeric_limits<std::uint64_t>::max() - runs[k]) {
+                return make_error<Runs>(MathError::overflow);
+            }
+            runs[k] += before;
+        }
+        std::ranges::reverse(runs);
+    }
+    return runs;
+}
+
+auto cascade_layout(std::size_t runs, std::size_t tapes) -> Result<PolyphaseLayout> {
+    if (runs > std::size_t{1} << 24) {
+        return make_error<PolyphaseLayout>(MathError::overflow);
+    }
+    auto perfect = cascade_distribution(0, tapes);
+    for (std::size_t level = 1; perfect && std::ranges::fold_left(*perfect, std::uint64_t{0}, std::plus{}) < runs; ++level) {
+        perfect = cascade_distribution(level, tapes);
+    }
+    return perfect.transform([&](const std::vector<std::uint64_t>& room) {
+        PolyphaseLayout layout{.runs = std::vector<std::vector<std::size_t>>(room.size()), .dummies = {}};
+        if (runs == 0) {
+            layout.dummies.resize(room.size());
+            return layout;
+        }
+        // Each run takes the place of a dummy where most are left.
+        std::priority_queue<std::pair<std::uint64_t, std::size_t>> most;
+        for (std::size_t i = 0; i < room.size(); ++i) {
+            most.emplace(room[i], room.size() - i);
+        }
+        for (std::size_t r = 0; r < runs; ++r) {
+            const auto [left, tape] = most.top();
+            most.pop();
+            layout.runs.at(room.size() - tape).push_back(r);
+            most.emplace(left - 1, tape);
+        }
+        for (std::size_t i = 0; i < room.size(); ++i) {
+            layout.dummies.push_back(static_cast<std::size_t>(room[i]) - layout.runs[i].size());
+        }
+        return layout;
+    });
+}
+
 // ---- Networks --------------------------------------------------------------------------------
 
 auto merge_exchange_network(std::size_t lines) -> Result<Network> {

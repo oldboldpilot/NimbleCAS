@@ -44,6 +44,7 @@ count the method, and do no input or output.
 | `binary_merge`, `k_way_merge` | yes | Hwang and Lin (5.3.2); a tournament of losers (5.4.1). |
 | `replacement_selection` | | Sorted runs, about twice as long as the memory (5.4.1). |
 | `polyphase_distribution`, `polyphase_layout`, `polyphase_merge`, `external_sort` | no | Merging on simulated tapes (5.4.2). |
+| `cascade_distribution`, `cascade_layout`, `cascade_merge` | no | The cascade merge (5.4.3): passes that merge onto each tape in turn. |
 | `merge_exchange_network`, `bitonic_network`, `odd_even_transposition_network`, `optimal_network` | | Networks (5.3.4). |
 | `run_network`, `network_depth`, `sorts_everything` | | Use and check a network; the check uses the zero-one principle. |
 | `count_inversions`, `inversion_table`, `from_inversion_table`, `major_index` | | Inversions (5.1.1). |
