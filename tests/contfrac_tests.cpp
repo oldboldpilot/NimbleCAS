@@ -39,6 +39,14 @@ namespace {
 
 auto main() -> int {
     return TestSuite("nimblecas.contfrac")
+        .test("convergent_of_the_smallest_integer",
+              [](TestContext& t) {
+                  const std::vector<std::int64_t> a{std::numeric_limits<std::int64_t>::min()};
+                  const auto got = nimblecas::convergents(a);
+                  t.expect(got.has_value() && got->front().numerator() == a.front() &&
+                               got->front().denominator() == 1,
+                           "-2^63 is its own convergent");
+              })
         .test("from_rational_355_over_113_round_trips",
               [](TestContext& t) {
                   // 355/113 = [3; 7, 16] (Euclid: 355=3*113+16, 113=7*16+1, 16=16*1).
