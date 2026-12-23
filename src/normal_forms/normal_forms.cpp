@@ -13,6 +13,7 @@ import nimblecas.bigrational;
 import nimblecas.bigratpoly;
 import nimblecas.bigfactor;
 import nimblecas.jordan;
+import nimblecas.eigen;
 
 namespace nimblecas {
 namespace {
@@ -670,6 +671,25 @@ auto congruent_swap(Rows& m, Rows& p, std::size_t i, std::size_t k) -> void {
     return *Q::make(*n, *d);
 }
 
+// The eigenvalue search behind rational_jordan_form tries the divisors of the characteristic
+// polynomial's coefficients, so their size bounds its time.
+[[nodiscard]] auto searchable(const RationalPoly& chi) -> bool {
+    constexpr std::int64_t kLimit = 1'000'000'000;
+    std::int64_t common = 1;
+    for (const Rational& c : chi.coefficients()) {
+        if (__builtin_mul_overflow(common / std::gcd(common, c.denominator()), c.denominator(),
+                                   &common) ||
+            common > kLimit) {
+            return false;
+        }
+    }
+    return std::ranges::all_of(chi.coefficients(), [&](const Rational& c) {
+        std::int64_t scaled = 0;
+        return !__builtin_mul_overflow(c.numerator(), common / c.denominator(), &scaled) &&
+               scaled <= kLimit && scaled >= -kLimit;
+    });
+}
+
 }  // namespace
 
 // --- PolyMatrix -----------------------------------------------------------------
@@ -967,7 +987,10 @@ auto weyr_form(const Matrix& a) -> Result<WeyrForm> {
     if (!a.is_square() || a.rows() == 0 || a.rows() > kMaxFormDimension) {
         return make_error<WeyrForm>(MathError::domain_error);
     }
-    auto jordan = rational_jordan_form(a);
+    auto jordan = characteristic_polynomial(a).and_then([&](const RationalPoly& chi) {
+        return searchable(chi) ? rational_jordan_form(a)
+                               : make_error<RationalJordan>(MathError::not_implemented);
+    });
     if (!jordan) {
         return make_error<WeyrForm>(jordan.error());
     }

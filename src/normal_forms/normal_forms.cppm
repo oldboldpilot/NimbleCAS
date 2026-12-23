@@ -109,6 +109,8 @@ struct SimilarityForm {
 // The Weyr form of a rational matrix whose eigenvalues are all rational (domain of
 // rational_jordan_form): eigenvalue blocks in the Jordan form's order, each with lambda I_w(k) on
 // the diagonal and [I; 0] above it, w the Weyr characteristic. A transform = transform form.
+// not_implemented if the characteristic polynomial's coefficients, cleared of denominators, pass
+// 10^9 (the eigenvalue search would not end in reasonable time).
 struct WeyrForm {
     Matrix form;
     Matrix transform;

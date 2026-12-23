@@ -150,6 +150,10 @@ auto main() -> int {
                  "characteristic (2, 1)");
         t.expect(w && w->form == rows({{3, 0, 1}, {0, 3, 0}, {0, 0, 3}}), "form");
         t.expect(w && *a.multiply(w->transform) == *w->transform.multiply(w->form), "A P = P W");
+        // Found by fuzzing: the eigenvalue search did not return on this.
+        const auto huge = *Matrix::from_rows(
+            {{*Rational::make(3, std::numeric_limits<std::int64_t>::max())}});
+        t.expect_eq(weyr_form(huge).error(), MathError::not_implemented, "huge denominator");
     });
 
     suite.test("equivalence", [](TestContext& t) {
