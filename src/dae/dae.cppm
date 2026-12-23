@@ -257,16 +257,7 @@ using SeriesVec = std::vector<PowerSeries>;
 
 // Retruncate every component of a series vector to `order`.
 [[nodiscard]] auto retruncate_vec(const SeriesVec& v, std::size_t order) -> Result<SeriesVec> {
-    SeriesVec out;
-    out.reserve(v.size());
-    for (const auto& s : v) {
-        auto r = retruncate(s, order);
-        if (!r) {
-            return make_error<SeriesVec>(r.error());
-        }
-        out.push_back(std::move(*r));
-    }
-    return out;
+    return try_transform(v, [order](const PowerSeries& s) { return retruncate(s, order); });
 }
 
 // Exact rational-matrix times series-vector: given m (rows x cols) and v (cols components,
@@ -278,28 +269,12 @@ using SeriesVec = std::vector<PowerSeries>;
     if (m.cols() != v.size()) {
         return make_error<SeriesVec>(MathError::domain_error);
     }
-    SeriesVec out;
-    out.reserve(m.rows());
-    for (std::size_t i = 0; i < m.rows(); ++i) {
-        auto seed = PowerSeries::zero(order);
-        if (!seed) {
-            return make_error<SeriesVec>(seed.error());
-        }
-        PowerSeries row = std::move(*seed);
-        for (std::size_t j = 0; j < m.cols(); ++j) {
-            auto term = v[j].scale(m.at(i, j));  // m(i,j) * v[j]
-            if (!term) {
-                return make_error<SeriesVec>(term.error());
-            }
-            auto sum = row.add(*term);
-            if (!sum) {
-                return make_error<SeriesVec>(sum.error());
-            }
-            row = std::move(*sum);
-        }
-        out.push_back(std::move(row));
-    }
-    return out;
+    return try_transform(std::views::iota(0UZ, m.rows()), [&](std::size_t i) {
+        return PowerSeries::zero(order).and_then([&](PowerSeries seed) {
+            return try_fold(std::views::iota(0UZ, m.cols()), std::move(seed),
+                            [&](const PowerSeries& row, std::size_t j) { return row + v[j].scale(m.at(i, j)); });
+        });
+    });
 }
 
 // Componentwise sum of two equal-length series vectors.
@@ -307,16 +282,7 @@ using SeriesVec = std::vector<PowerSeries>;
     if (a.size() != b.size()) {
         return make_error<SeriesVec>(MathError::domain_error);
     }
-    SeriesVec out;
-    out.reserve(a.size());
-    for (std::size_t i = 0; i < a.size(); ++i) {
-        auto s = a[i].add(b[i]);
-        if (!s) {
-            return make_error<SeriesVec>(s.error());
-        }
-        out.push_back(std::move(*s));
-    }
-    return out;
+    return try_transform(std::views::iota(0UZ, a.size()), [&](std::size_t i) { return a[i].add(b[i]); });
 }
 
 // Componentwise difference of two equal-length series vectors (a - b).
@@ -324,16 +290,7 @@ using SeriesVec = std::vector<PowerSeries>;
     if (a.size() != b.size()) {
         return make_error<SeriesVec>(MathError::domain_error);
     }
-    SeriesVec out;
-    out.reserve(a.size());
-    for (std::size_t i = 0; i < a.size(); ++i) {
-        auto d = a[i].subtract(b[i]);
-        if (!d) {
-            return make_error<SeriesVec>(d.error());
-        }
-        out.push_back(std::move(*d));
-    }
-    return out;
+    return try_transform(std::views::iota(0UZ, a.size()), [&](std::size_t i) { return a[i].subtract(b[i]); });
 }
 
 // ---------------------------------------------------------------------------
@@ -362,66 +319,49 @@ using RatRows = std::vector<std::vector<Rational>>;
     if (rows.empty()) {
         return 0;
     }
-    auto m = Matrix::from_rows(std::move(rows));
-    if (!m) {
-        return 0;  // ragged never happens on our uniform rows; be conservative
-    }
-    return m->rank();
+    // Ragged rows never happen on our uniform rows; be conservative.
+    return Matrix::from_rows(std::move(rows)).transform([](const Matrix& m) { return m.rank(); }).value_or(0);
+}
+
+// The sum of the products a_j b_j, exactly.
+[[nodiscard]] auto dot(std::span<const Rational> a, std::span<const Rational> b, const Rational& start) -> Result<Rational> {
+    return try_fold(std::views::zip(a, b), start, [](const Rational& sum, const auto& pair) {
+        const auto& [x, y] = pair;
+        return sum + x.multiply(y);
+    });
 }
 
 // Reduced row echelon form of `a` (a.size() rows, `cols` columns) in place over Q, with
 // partial pivoting on nonzero pivots. Returns the list of pivot columns in row order (so pivot
 // i sits in row i). Overflow in the exact rational arithmetic is propagated.
 [[nodiscard]] auto rref(RatRows& a, std::size_t cols) -> Result<std::vector<std::size_t>> {
-    const std::size_t rows = a.size();
     std::vector<std::size_t> pivots;
-    std::size_t prow = 0;
-    for (std::size_t col = 0; col < cols && prow < rows; ++col) {
-        std::size_t sel = prow;
-        bool found = false;
-        for (std::size_t r = prow; r < rows; ++r) {
-            if (!a[r][col].is_zero()) {
-                sel = r;
-                found = true;
-                break;
-            }
-        }
-        if (!found) {
-            continue;  // free column
-        }
-        std::swap(a[prow], a[sel]);
+    // Scales the pivot row to a pivot of 1 and clears the rest of its column.
+    const auto reduce = [&](std::size_t prow, std::size_t col) {
         const Rational pivot = a[prow][col];
-        for (std::size_t j = 0; j < cols; ++j) {
-            auto q = a[prow][j].divide(pivot);
-            if (!q) {
-                return make_error<std::vector<std::size_t>>(q.error());
-            }
-            a[prow][j] = *q;
-        }
-        for (std::size_t r = 0; r < rows; ++r) {
-            if (r == prow) {
-                continue;
-            }
-            const Rational factor = a[r][col];
+        const auto clear = [&](std::vector<Rational>& row) -> Result<void> {
+            const Rational factor = row[col];
             if (factor.is_zero()) {
-                continue;
+                return {};
             }
-            for (std::size_t j = 0; j < cols; ++j) {
-                auto prod = a[prow][j].multiply(factor);
-                if (!prod) {
-                    return make_error<std::vector<std::size_t>>(prod.error());
-                }
-                auto diff = a[r][j].subtract(*prod);
-                if (!diff) {
-                    return make_error<std::vector<std::size_t>>(diff.error());
-                }
-                a[r][j] = *diff;
-            }
+            return try_for_each(std::views::iota(0UZ, cols), [&](std::size_t j) {
+                return (row[j] - a[prow][j].multiply(factor)).transform(assign_to(row[j]));
+            });
+        };
+        return try_for_each(std::views::iota(0UZ, cols), [&](std::size_t j) { return a[prow][j].divide(pivot).transform(assign_to(a[prow][j])); })
+            .and_then([&] {
+                return try_for_each(std::views::iota(0UZ, a.size()), [&](std::size_t r) { return r == prow ? Result<void>{} : clear(a[r]); });
+            });
+    };
+    return try_for_each(std::views::iota(0UZ, cols), [&](std::size_t col) -> Result<void> {
+        const std::size_t prow = pivots.size();
+        const auto found = std::ranges::find_if(a | std::views::drop(prow), [&](const auto& row) { return !row[col].is_zero(); });
+        if (found == a.end()) {
+            return {};  // free column
         }
-        pivots.push_back(col);
-        ++prow;
-    }
-    return pivots;
+        std::swap(a[prow], *found);
+        return reduce(prow, col).transform([&] { pivots.push_back(col); });
+    }).transform([&] { return std::move(pivots); });
 }
 
 // Right null space of M (m x n): a basis of { v in Q^n : M v = 0 }, returned as rows (each a
@@ -430,41 +370,26 @@ using RatRows = std::vector<std::vector<Rational>>;
 [[nodiscard]] auto right_null_space_rows(const Matrix& m) -> Result<RatRows> {
     const std::size_t n = m.cols();
     RatRows a = mat_to_rows(m);
-    auto pivots = rref(a, n);
-    if (!pivots) {
-        return make_error<RatRows>(pivots.error());
-    }
-    std::vector<bool> is_pivot(n, false);
-    for (const auto c : *pivots) {
-        is_pivot[c] = true;
-    }
-    RatRows basis;
-    for (std::size_t fc = 0; fc < n; ++fc) {
-        if (is_pivot[fc]) {
-            continue;
+    return rref(a, n).and_then([&](const std::vector<std::size_t>& pivots) {
+        std::vector<bool> is_pivot(n, false);
+        for (const auto c : pivots) {
+            is_pivot[c] = true;
         }
-        std::vector<Rational> v(n, Rational::from_int(0));
-        v[fc] = Rational::from_int(1);
-        for (std::size_t i = 0; i < pivots->size(); ++i) {
-            auto neg = a[i][fc].negate();  // pivot var = -(free-column entry)
-            if (!neg) {
-                return make_error<RatRows>(neg.error());
-            }
-            v[(*pivots)[i]] = *neg;
-        }
-        basis.push_back(std::move(v));
-    }
-    return basis;
+        auto free_columns = std::views::iota(0UZ, n) | std::views::filter([&](std::size_t c) { return !is_pivot[c]; });
+        return try_transform(free_columns, [&](std::size_t fc) {
+            std::vector<Rational> v(n, Rational::from_int(0));
+            v[fc] = Rational::from_int(1);
+            return try_for_each(std::views::iota(0UZ, pivots.size()), [&](std::size_t i) {
+                return a[i][fc].negate().transform(assign_to(v[pivots[i]]));  // pivot var = -(free-column entry)
+            }).transform([&] { return std::move(v); });
+        });
+    });
 }
 
 // Left null space of a square E (n x n): rows w (length n) with w E = 0, i.e. the right null
 // space of E^T. Empty exactly when E is invertible.
 [[nodiscard]] auto left_null_space_rows(const Matrix& e) -> Result<RatRows> {
-    auto et = e.transpose();
-    if (!et) {
-        return make_error<RatRows>(et.error());
-    }
-    return right_null_space_rows(*et);
+    return e.transpose().and_then(right_null_space_rows);
 }
 
 // Given the null-space rows W (d x n, independent) select r = n - d unit rows e_i that
@@ -488,31 +413,12 @@ using RatRows = std::vector<std::vector<Rational>>;
 
 // Negate every component of a series vector.
 [[nodiscard]] auto neg_vec(const SeriesVec& v) -> Result<SeriesVec> {
-    SeriesVec out;
-    out.reserve(v.size());
-    const Rational minus_one = Rational::from_int(-1);
-    for (const auto& s : v) {
-        auto n = s.scale(minus_one);
-        if (!n) {
-            return make_error<SeriesVec>(n.error());
-        }
-        out.push_back(std::move(*n));
-    }
-    return out;
+    return try_transform(v, [](const PowerSeries& s) { return s.scale(Rational::from_int(-1)); });
 }
 
 // Differentiate every component of a series vector (d/dt in the truncated ring).
 [[nodiscard]] auto deriv_vec(const SeriesVec& v) -> Result<SeriesVec> {
-    SeriesVec out;
-    out.reserve(v.size());
-    for (const auto& s : v) {
-        auto d = s.derivative();
-        if (!d) {
-            return make_error<SeriesVec>(d.error());
-        }
-        out.push_back(std::move(*d));
-    }
-    return out;
+    return try_transform(v, [](const PowerSeries& s) { return s.derivative(); });
 }
 
 // The reduced (index-1 / ODE) form produced by the shuffle algorithm, plus the accumulated
@@ -530,49 +436,19 @@ struct Reduction {
 // Run the shuffle algorithm on E x' = A x + f (f already retruncated to `order`), reducing to
 // an invertible pencil and counting the differentiation index. Fails with domain_error if the
 // pencil is non-regular (still singular after n passes) and propagates every exact error.
-[[nodiscard]] auto shuffle_reduce(Matrix e, Matrix a, SeriesVec f, std::size_t order)
-    -> Result<Reduction> {
-    const std::size_t n = e.rows();
-    RatRows gc_mat;
-    SeriesVec gc_frc;
-    std::size_t index = 0;
-    while (true) {
-        auto w = left_null_space_rows(e);
-        if (!w) {
-            return make_error<Reduction>(w.error());
-        }
-        if (w->empty()) {
-            break;  // E invertible: reduction complete
-        }
-        if (index == n) {
-            return make_error<Reduction>(MathError::domain_error);  // non-regular pencil
-        }
-        auto wmat = Matrix::from_rows(*w);  // d x n (d >= 1 here)
-        if (!wmat) {
-            return make_error<Reduction>(wmat.error());
-        }
-        // Algebraic constraint block A2 x + (W f) = 0 with A2 = W A.
-        auto a2 = wmat->multiply(a);
-        if (!a2) {
-            return make_error<Reduction>(a2.error());
-        }
-        auto wf = mat_series_vec(*wmat, f, order);
-        if (!wf) {
-            return make_error<Reduction>(wf.error());
-        }
-        // Accumulate the (undifferentiated) hidden constraints on the trajectory. wf is COPIED
-        // (not moved) because it is differentiated again below to build the new forcing.
-        for (auto& row : mat_to_rows(*a2)) {
-            gc_mat.push_back(std::move(row));
-        }
-        for (const auto& s : *wf) {
-            gc_frc.push_back(s);
-        }
+// One pass of the shuffle algorithm: the constraints w E = 0 of the pencil are collected,
+// differentiated and put in the place of the rows of E that they make dependent.
+[[nodiscard]] auto shuffled(Reduction red, const RatRows& w, std::size_t order) -> Result<Reduction> {
+    const std::size_t n = red.n;
+    const auto next_pencil = [&](const Matrix& a2, const SeriesVec& wf) {
+        const RatRows a2_rows = mat_to_rows(a2);
+        // Accumulate the (undifferentiated) hidden constraints on the trajectory.
+        red.gc_mat.insert(red.gc_mat.end(), a2_rows.begin(), a2_rows.end());
+        red.gc_frc.insert(red.gc_frc.end(), wf.begin(), wf.end());
         // Differential rows to keep: r unit selections completing W to full rank.
-        const std::vector<std::size_t> keep = complete_with_units(*w, n);
-        const RatRows e_rows = mat_to_rows(e);
-        const RatRows a_rows = mat_to_rows(a);
-        const RatRows a2_rows = mat_to_rows(*a2);
+        const std::vector<std::size_t> keep = complete_with_units(w, n);
+        const RatRows e_rows = mat_to_rows(red.e);
+        const RatRows a_rows = mat_to_rows(red.a);
         // New pencil: E_new = [E rows kept ; A2],  A_new = [A rows kept ; 0].
         RatRows e_new;
         RatRows a_new;
@@ -583,39 +459,49 @@ struct Reduction {
         for (const std::size_t i : keep) {
             e_new.push_back(e_rows[i]);
             a_new.push_back(a_rows[i]);
-            f_new.push_back(f[i]);
+            f_new.push_back(red.f[i]);
         }
         for (const auto& row : a2_rows) {
             e_new.push_back(row);
             a_new.push_back(std::vector<Rational>(n, Rational::from_int(0)));  // no x-term
         }
         // Differentiated constraint forcing: -(W f)'.
-        auto wf_deriv = deriv_vec(*wf);
-        if (!wf_deriv) {
-            return make_error<Reduction>(wf_deriv.error());
-        }
-        auto neg_wf_deriv = neg_vec(*wf_deriv);
-        if (!neg_wf_deriv) {
-            return make_error<Reduction>(neg_wf_deriv.error());
-        }
-        for (auto& s : *neg_wf_deriv) {
-            f_new.push_back(std::move(s));
-        }
-        auto e_next = Matrix::from_rows(std::move(e_new));
-        if (!e_next) {
-            return make_error<Reduction>(e_next.error());
-        }
-        auto a_next = Matrix::from_rows(std::move(a_new));
-        if (!a_next) {
-            return make_error<Reduction>(a_next.error());
-        }
-        e = std::move(*e_next);
-        a = std::move(*a_next);
-        f = std::move(f_new);
-        ++index;
-    }
-    return Reduction{std::move(e), std::move(a), std::move(f), index,
-                     std::move(gc_mat), std::move(gc_frc), n};
+        return deriv_vec(wf).and_then(neg_vec).and_then([&](SeriesVec tail) {
+            std::ranges::move(tail, std::back_inserter(f_new));
+            return zip_results(Matrix::from_rows(std::move(e_new)), Matrix::from_rows(std::move(a_new)));
+        }).transform(unpacked([&](Matrix e_next, Matrix a_next) {
+            red.e = std::move(e_next);
+            red.a = std::move(a_next);
+            red.f = std::move(f_new);
+            ++red.index;
+            return std::move(red);
+        }));
+    };
+    // Algebraic constraint block A2 x + (W f) = 0 with A2 = W A; W is d x n (d >= 1 here).
+    return Matrix::from_rows(w)
+        .and_then([&](const Matrix& wmat) { return zip_results(wmat.multiply(red.a), mat_series_vec(wmat, red.f, order)); })
+        .and_then(unpacked(next_pencil));
+}
+
+[[nodiscard]] auto shuffle_reduce(Matrix e, Matrix a, SeriesVec f, std::size_t order)
+    -> Result<Reduction> {
+    const std::size_t n = e.rows();
+    struct Pass {
+        Reduction red;
+        bool invertible;
+    };
+    Reduction start{std::move(e), std::move(a), std::move(f), 0, {}, {}, n};
+    return try_while(Pass{std::move(start), false}, [](const Pass& p) { return !p.invertible; }, [&](Pass p) {
+        return left_null_space_rows(p.red.e).and_then([&](const RatRows& w) -> Result<Pass> {
+            if (w.empty()) {
+                return Pass{std::move(p.red), true};  // E invertible: reduction complete
+            }
+            if (p.red.index == n) {
+                return make_error<Pass>(MathError::domain_error);  // non-regular pencil
+            }
+            return shuffled(std::move(p.red), w, order).transform([](Reduction next) { return Pass{std::move(next), false}; });
+        });
+    }).transform([](Pass p) { return std::move(p.red); });
 }
 
 // Consistency residual of x0 against the accumulated constraints: entry k is
@@ -623,24 +509,9 @@ struct Reduction {
 [[nodiscard]] auto constraint_residual(const RatRows& gc_mat, const SeriesVec& gc_frc,
                                        const std::vector<Rational>& x0)
     -> Result<std::vector<Rational>> {
-    std::vector<Rational> res;
-    res.reserve(gc_mat.size());
-    for (std::size_t k = 0; k < gc_mat.size(); ++k) {
-        Rational acc = gc_frc[k].coefficient(0);  // forcing value at t = 0
-        for (std::size_t j = 0; j < x0.size(); ++j) {
-            auto term = gc_mat[k][j].multiply(x0[j]);
-            if (!term) {
-                return make_error<std::vector<Rational>>(term.error());
-            }
-            auto sum = acc.add(*term);
-            if (!sum) {
-                return make_error<std::vector<Rational>>(sum.error());
-            }
-            acc = *sum;
-        }
-        res.push_back(acc);
-    }
-    return res;
+    return try_transform(std::views::iota(0UZ, gc_mat.size()), [&](std::size_t k) {
+        return dot(gc_mat[k], x0, gc_frc[k].coefficient(0));  // forcing value at t = 0
+    });
 }
 
 [[nodiscard]] auto all_zero(const std::vector<Rational>& v) -> bool {
@@ -670,75 +541,38 @@ struct Reduction {
     if (keep.empty()) {
         return x0;  // all constraints trivial (zero rows)
     }
-    RatRows gr_rows;
-    gr_rows.reserve(keep.size());
-    std::vector<Rational> hr;  // h = -gc(0) restricted to kept rows
-    hr.reserve(keep.size());
-    for (const std::size_t i : keep) {
-        gr_rows.push_back(gc_mat[i]);
-        auto neg = gc_frc[i].coefficient(0).negate();
-        if (!neg) {
-            return make_error<std::vector<Rational>>(neg.error());
-        }
-        hr.push_back(*neg);
-    }
-    auto gr = Matrix::from_rows(std::move(gr_rows));  // k x n, full row rank
-    if (!gr) {
-        return make_error<std::vector<Rational>>(gr.error());
-    }
-    auto grt = gr->transpose();  // n x k
-    if (!grt) {
-        return make_error<std::vector<Rational>>(grt.error());
-    }
-    auto ggt = gr->multiply(*grt);  // k x k, invertible (Gr full row rank)
-    if (!ggt) {
-        return make_error<std::vector<Rational>>(ggt.error());
-    }
-    // residual = Gr x0 - hr, as a k x 1 matrix.
-    const std::size_t k = keep.size();
-    std::vector<std::vector<Rational>> res_rows;
-    res_rows.reserve(k);
-    for (std::size_t i = 0; i < k; ++i) {
-        Rational acc;  // 0/1
-        for (std::size_t j = 0; j < n; ++j) {
-            auto term = gr->at(i, j).multiply(x0[j]);
-            if (!term) {
-                return make_error<std::vector<Rational>>(term.error());
-            }
-            auto sum = acc.add(*term);
-            if (!sum) {
-                return make_error<std::vector<Rational>>(sum.error());
-            }
-            acc = *sum;
-        }
-        auto diff = acc.subtract(hr[i]);
-        if (!diff) {
-            return make_error<std::vector<Rational>>(diff.error());
-        }
-        res_rows.push_back({*diff});
-    }
-    auto res = Matrix::from_rows(std::move(res_rows));  // k x 1
-    if (!res) {
-        return make_error<std::vector<Rational>>(res.error());
-    }
-    auto lambda = ggt->solve(*res);  // (Gr Gr^T) lambda = residual, k x 1
-    if (!lambda) {
-        return make_error<std::vector<Rational>>(lambda.error());
-    }
-    auto corr = grt->multiply(*lambda);  // Gr^T lambda, n x 1
-    if (!corr) {
-        return make_error<std::vector<Rational>>(corr.error());
-    }
-    std::vector<Rational> out;
-    out.reserve(n);
-    for (std::size_t j = 0; j < n; ++j) {
-        auto d = x0[j].subtract(corr->at(j, 0));
-        if (!d) {
-            return make_error<std::vector<Rational>>(d.error());
-        }
-        out.push_back(*d);
-    }
-    return out;
+    // Gr x0 - hr, as a k x 1 matrix; `basis` holds the rows of Gr, and h = -gc(0) on the kept rows.
+    const auto residual = [&](const std::vector<Rational>& hr) {
+        return try_transform(std::views::iota(0UZ, keep.size()), [&](std::size_t i) {
+            return (dot(basis[i], x0, Rational{}) - hr[i]).transform([](const Rational& r) { return std::vector<Rational>{r}; });
+        }).and_then([](RatRows rows) { return Matrix::from_rows(std::move(rows)); });
+    };
+    const auto corrected = [&](const Matrix& corr) {
+        return try_transform(std::views::iota(0UZ, n), [&](std::size_t j) { return x0[j].subtract(corr.at(j, 0)); });
+    };
+    return zip_results(try_transform(keep, [&](std::size_t i) { return gc_frc[i].coefficient(0).negate(); }),
+                       Matrix::from_rows(basis))  // k x n, full row rank
+        .and_then(unpacked([&](const std::vector<Rational>& hr, const Matrix& gr) {
+            return gr.transpose().and_then([&](const Matrix& grt) {
+                return gr.multiply(grt)  // k x k, invertible (Gr full row rank)
+                    .and_then([&](const Matrix& ggt) {
+                        // (Gr Gr^T) lambda = residual, k x 1
+                        return residual(hr).and_then([&](const Matrix& res) { return ggt.solve(res); });
+                    })
+                    .and_then([&](const Matrix& lambda) { return grt.multiply(lambda); });  // Gr^T lambda, n x 1
+            });
+        }))
+        .and_then(corrected);
+}
+
+// x' = M x + r, x(0) = x0, exactly as truncated series. The vector field is autonomous in the
+// series ring: r is a fixed series vector.
+[[nodiscard]] auto solve_affine_system(Matrix m, SeriesVec r, const std::vector<Rational>& x0, std::size_t order)
+    -> Result<SeriesVec> {
+    const SystemOperator field = [m = std::move(m), r = std::move(r), order](const SeriesVec& u) {
+        return mat_series_vec(m, u, order).and_then([&](const SeriesVec& mx) { return vec_add(mx, r); });
+    };
+    return solve_first_order_system(field, x0, order);
 }
 
 // Validate the general-DAE shapes and retruncate the forcing to `order`. On success returns
@@ -778,82 +612,32 @@ auto solve_linear_index1_dae(const Matrix& A, const Matrix& B, const Matrix& C, 
         return make_error<DaeSolution>(MathError::domain_error);
     }
 
+    // The algebraic variables y = -D^{-1}(C x + q) = (-D^{-1}) (C x + q).
+    const auto algebraic = [&](const Matrix& Dinv, const SeriesVec& qr, const SeriesVec& x) {
+        return mat_series_vec(C, x, order)
+            .and_then([&](const SeriesVec& Cx) { return vec_add(Cx, qr); })
+            .and_then([&](const SeriesVec& Cxq) {
+                return Dinv.scale(Rational::from_int(-1)).and_then([&](const Matrix& negDinv) { return mat_series_vec(negDinv, Cxq, order); });
+            });
+    };
     // Index-1 pivot: D must be invertible. A singular D (higher index) fails here as
     // domain_error — this module does not perform index reduction.
-    auto Dinv = D.inverse();
-    if (!Dinv) {
-        return make_error<DaeSolution>(Dinv.error());
-    }
-
-    // Reduced coefficient matrix M = A - B D^{-1} C.
-    auto BDinv = B.multiply(*Dinv);  // nd x na
-    if (!BDinv) {
-        return make_error<DaeSolution>(BDinv.error());
-    }
-    auto BDinvC = BDinv->multiply(C);  // nd x nd
-    if (!BDinvC) {
-        return make_error<DaeSolution>(BDinvC.error());
-    }
-    auto M = A.subtract(*BDinvC);
-    if (!M) {
-        return make_error<DaeSolution>(M.error());
-    }
-
-    // Bring the forcings into the working ring Q[[x]]/(x^order).
-    auto pr = retruncate_vec(p, order);
-    if (!pr) {
-        return make_error<DaeSolution>(pr.error());
-    }
-    auto qr = retruncate_vec(q, order);
-    if (!qr) {
-        return make_error<DaeSolution>(qr.error());
-    }
-
-    // Reduced forcing r = p - B D^{-1} q.
-    auto BDinvq = mat_series_vec(*BDinv, *qr, order);
-    if (!BDinvq) {
-        return make_error<DaeSolution>(BDinvq.error());
-    }
-    auto r = vec_subtract(*pr, *BDinvq);
-    if (!r) {
-        return make_error<DaeSolution>(r.error());
-    }
-
-    // Solve the reduced linear ODE x' = M x + r, x(0) = x0, exactly as truncated series.
-    // The vector field is autonomous in the series ring: r is a fixed series vector.
-    const Matrix Mmat = std::move(*M);
-    const SeriesVec rvec = std::move(*r);
-    const SystemOperator field = [Mmat, rvec, order](const SeriesVec& u) -> Result<SeriesVec> {
-        auto mx = mat_series_vec(Mmat, u, order);
-        if (!mx) {
-            return make_error<SeriesVec>(mx.error());
-        }
-        return vec_add(*mx, rvec);
-    };
-    auto xsol = solve_first_order_system(field, x0, order);
-    if (!xsol) {
-        return make_error<DaeSolution>(xsol.error());
-    }
-
-    // Recover the algebraic variables y = -D^{-1}(C x + q) = (-D^{-1}) (C x + q).
-    auto Cx = mat_series_vec(C, *xsol, order);  // na components
-    if (!Cx) {
-        return make_error<DaeSolution>(Cx.error());
-    }
-    auto Cxq = vec_add(*Cx, *qr);
-    if (!Cxq) {
-        return make_error<DaeSolution>(Cxq.error());
-    }
-    auto negDinv = Dinv->scale(Rational::from_int(-1));
-    if (!negDinv) {
-        return make_error<DaeSolution>(negDinv.error());
-    }
-    auto ysol = mat_series_vec(*negDinv, *Cxq, order);
-    if (!ysol) {
-        return make_error<DaeSolution>(ysol.error());
-    }
-
-    return DaeSolution{std::move(*xsol), std::move(*ysol)};
+    return D.inverse().and_then([&](const Matrix& Dinv) {
+        return B.multiply(Dinv).and_then([&](const Matrix& BDinv) {
+            // Reduced coefficient matrix M = A - B D^{-1} C, and the forcings in the working ring
+            // Q[[x]]/(x^order).
+            return zip_results(A - BDinv.multiply(C), retruncate_vec(p, order), retruncate_vec(q, order))
+                .and_then(unpacked([&](Matrix M, const SeriesVec& pr, const SeriesVec& qr) {
+                    // Reduced forcing r = p - B D^{-1} q.
+                    return mat_series_vec(BDinv, qr, order)
+                        .and_then([&](const SeriesVec& BDinvq) { return vec_subtract(pr, BDinvq); })
+                        .and_then([&](SeriesVec r) { return solve_affine_system(std::move(M), std::move(r), x0, order); })
+                        .and_then([&](SeriesVec x) {
+                            return algebraic(Dinv, qr, x).transform([&](SeriesVec y) { return DaeSolution{std::move(x), std::move(y)}; });
+                        });
+                }));
+        });
+    });
 }
 
 // ===========================================================================
@@ -869,123 +653,56 @@ auto linear_dae_index(const Matrix& E, const Matrix& A) -> Result<std::size_t> {
         return make_error<std::size_t>(MathError::domain_error);
     }
     // The index is forcing-independent; reduce with a zero forcing (order 1 suffices).
-    SeriesVec f;
-    f.reserve(n);
-    for (std::size_t i = 0; i < n; ++i) {
-        auto z = PowerSeries::zero(1);
-        if (!z) {
-            return make_error<std::size_t>(z.error());
-        }
-        f.push_back(std::move(*z));
-    }
-    auto red = shuffle_reduce(E, A, std::move(f), 1);
-    if (!red) {
-        return make_error<std::size_t>(red.error());
-    }
-    return red->index;
+    return PowerSeries::zero(1)
+        .and_then([&](const PowerSeries& zero) { return shuffle_reduce(E, A, SeriesVec(n, zero), 1); })
+        .transform([](const Reduction& red) { return red.index; });
 }
 
 auto linear_dae_is_consistent(const Matrix& E, const Matrix& A, const SeriesVec& f,
                               const std::vector<Rational>& x0, std::size_t order) -> Result<bool> {
-    auto fr = prepare_general_dae(E, A, f, x0, order);
-    if (!fr) {
-        return make_error<bool>(fr.error());
-    }
-    auto red = shuffle_reduce(E, A, std::move(*fr), order);
-    if (!red) {
-        return make_error<bool>(red.error());
-    }
-    auto res = constraint_residual(red->gc_mat, red->gc_frc, x0);
-    if (!res) {
-        return make_error<bool>(res.error());
-    }
-    return all_zero(*res);
+    return prepare_general_dae(E, A, f, x0, order)
+        .and_then([&](SeriesVec fr) { return shuffle_reduce(E, A, std::move(fr), order); })
+        .and_then([&](const Reduction& red) { return constraint_residual(red.gc_mat, red.gc_frc, x0); })
+        .transform(all_zero);
 }
 
 auto project_to_consistent(const Matrix& E, const Matrix& A, const SeriesVec& f,
                            const std::vector<Rational>& x0, std::size_t order)
     -> Result<std::vector<Rational>> {
-    auto fr = prepare_general_dae(E, A, f, x0, order);
-    if (!fr) {
-        return make_error<std::vector<Rational>>(fr.error());
-    }
-    auto red = shuffle_reduce(E, A, std::move(*fr), order);
-    if (!red) {
-        return make_error<std::vector<Rational>>(red.error());
-    }
-    return project_onto_manifold(red->gc_mat, red->gc_frc, x0, red->n);
+    return prepare_general_dae(E, A, f, x0, order)
+        .and_then([&](SeriesVec fr) { return shuffle_reduce(E, A, std::move(fr), order); })
+        .and_then([&](const Reduction& red) { return project_onto_manifold(red.gc_mat, red.gc_frc, x0, red.n); });
 }
 
 auto solve_linear_dae(const Matrix& E, const Matrix& A, const SeriesVec& f,
                       const std::vector<Rational>& x0, std::size_t order, ConsistencyPolicy policy)
     -> Result<LinearDaeSolution> {
-    auto fr = prepare_general_dae(E, A, f, x0, order);
-    if (!fr) {
-        return make_error<LinearDaeSolution>(fr.error());
-    }
-    const std::size_t n = E.rows();
-
-    // Index reduction: shuffle to an invertible pencil, collecting hidden constraints.
-    auto red = shuffle_reduce(E, A, std::move(*fr), order);
-    if (!red) {
-        return make_error<LinearDaeSolution>(red.error());
-    }
-
-    // Consistency of the supplied x0 against the accumulated constraints at t = 0.
-    auto res = constraint_residual(red->gc_mat, red->gc_frc, x0);
-    if (!res) {
-        return make_error<LinearDaeSolution>(res.error());
-    }
-    const bool consistent = all_zero(*res);
-
-    // Resolve the initial vector according to policy.
-    std::vector<Rational> x0_used = x0;
-    if (!consistent) {
+    // The initial vector to use for an inconsistent x0, according to policy.
+    const auto resolved = [&](const Reduction& red) -> Result<std::vector<Rational>> {
         switch (policy) {
-            case ConsistencyPolicy::require:
-                return make_error<LinearDaeSolution>(MathError::domain_error);
-            case ConsistencyPolicy::project: {
-                auto proj = project_onto_manifold(red->gc_mat, red->gc_frc, x0, n);
-                if (!proj) {
-                    return make_error<LinearDaeSolution>(proj.error());
-                }
-                x0_used = std::move(*proj);
-                break;
-            }
-            case ConsistencyPolicy::underlying:
-                break;  // solve the underlying ODE from x0 as given
+            case ConsistencyPolicy::require: return make_error<std::vector<Rational>>(MathError::domain_error);
+            case ConsistencyPolicy::project: return project_onto_manifold(red.gc_mat, red.gc_frc, x0, red.n);
+            case ConsistencyPolicy::underlying: break;  // solve the underlying ODE from x0 as given
         }
-    }
-
-    // Reduce the invertible-pencil DAE onto the ODE: x' = E*^{-1} A* x + E*^{-1} f*.
-    auto einv = red->e.inverse();
-    if (!einv) {
-        return make_error<LinearDaeSolution>(einv.error());
-    }
-    auto M = einv->multiply(red->a);
-    if (!M) {
-        return make_error<LinearDaeSolution>(M.error());
-    }
-    auto rforce = mat_series_vec(*einv, red->f, order);
-    if (!rforce) {
-        return make_error<LinearDaeSolution>(rforce.error());
-    }
-
-    const Matrix Mmat = std::move(*M);
-    const SeriesVec rvec = std::move(*rforce);
-    const SystemOperator field = [Mmat, rvec, order](const SeriesVec& u) -> Result<SeriesVec> {
-        auto mx = mat_series_vec(Mmat, u, order);
-        if (!mx) {
-            return make_error<SeriesVec>(mx.error());
-        }
-        return vec_add(*mx, rvec);
+        return x0;
     };
-    auto xsol = solve_first_order_system(field, x0_used, order);
-    if (!xsol) {
-        return make_error<LinearDaeSolution>(xsol.error());
-    }
-
-    return LinearDaeSolution{std::move(*xsol), red->index, consistent};
+    // The invertible-pencil DAE as the ODE x' = E*^{-1} A* x + E*^{-1} f*.
+    const auto solve_reduced = [&](const Reduction& red, const std::vector<Rational>& start) {
+        return red.e.inverse().and_then([&](const Matrix& einv) {
+            return zip_results(einv.multiply(red.a), mat_series_vec(einv, red.f, order));
+        }).and_then(unpacked([&](Matrix m, SeriesVec r) { return solve_affine_system(std::move(m), std::move(r), start, order); }));
+    };
+    return prepare_general_dae(E, A, f, x0, order)
+        // Index reduction: shuffle to an invertible pencil, collecting hidden constraints.
+        .and_then([&](SeriesVec fr) { return shuffle_reduce(E, A, std::move(fr), order); })
+        .and_then([&](const Reduction& red) {
+            // Consistency of the supplied x0 against the accumulated constraints at t = 0.
+            return constraint_residual(red.gc_mat, red.gc_frc, x0).transform(all_zero).and_then([&](bool consistent) {
+                return (consistent ? Result<std::vector<Rational>>{x0} : resolved(red))
+                    .and_then([&](const std::vector<Rational>& start) { return solve_reduced(red, start); })
+                    .transform([&](SeriesVec x) { return LinearDaeSolution{std::move(x), red.index, consistent}; });
+            });
+        });
 }
 
 auto solve_semiexplicit_dae(const Matrix& A, const Matrix& B, const Matrix& C, const Matrix& D,
@@ -1012,10 +729,6 @@ auto solve_semiexplicit_dae(const Matrix& A, const Matrix& B, const Matrix& C, c
     for (std::size_t i = 0; i < nd; ++i) {
         e_rows[i][i] = one;
     }
-    auto E = Matrix::from_rows(std::move(e_rows));
-    if (!E) {
-        return make_error<SemiExplicitDaeSolution>(E.error());
-    }
     // M = [[A, B], [C, D]].
     RatRows m_rows(n, std::vector<Rational>(n, zero));
     for (std::size_t i = 0; i < nd; ++i) {
@@ -1034,10 +747,6 @@ auto solve_semiexplicit_dae(const Matrix& A, const Matrix& B, const Matrix& C, c
             m_rows[nd + i][nd + j] = D.at(i, j);
         }
     }
-    auto M = Matrix::from_rows(std::move(m_rows));
-    if (!M) {
-        return make_error<SemiExplicitDaeSolution>(M.error());
-    }
     // f = [p; q], z0 = [x0; y0].
     SeriesVec f;
     f.reserve(n);
@@ -1052,47 +761,31 @@ auto solve_semiexplicit_dae(const Matrix& A, const Matrix& B, const Matrix& C, c
     z0.insert(z0.end(), x0.begin(), x0.end());
     z0.insert(z0.end(), y0.begin(), y0.end());
 
-    auto sol = solve_linear_dae(*E, *M, f, z0, order, policy);
-    if (!sol) {
-        return make_error<SemiExplicitDaeSolution>(sol.error());
-    }
-    // Split z back into x (first nd) and y (last na).
-    SemiExplicitDaeSolution out;
-    out.index = sol->index;
-    out.consistent = sol->consistent;
-    out.x.reserve(nd);
-    out.y.reserve(na);
-    for (std::size_t i = 0; i < nd; ++i) {
-        out.x.push_back(std::move(sol->x[i]));
-    }
-    for (std::size_t i = 0; i < na; ++i) {
-        out.y.push_back(std::move(sol->x[nd + i]));
-    }
-    return out;
+    return zip_results(Matrix::from_rows(std::move(e_rows)), Matrix::from_rows(std::move(m_rows)))
+        .and_then(unpacked([&](const Matrix& E, const Matrix& M) { return solve_linear_dae(E, M, f, z0, order, policy); }))
+        .transform([nd](LinearDaeSolution sol) {
+            // Split z back into x (first nd) and y (last na).
+            const auto middle = sol.x.begin() + static_cast<std::ptrdiff_t>(nd);
+            SemiExplicitDaeSolution out;
+            out.index = sol.index;
+            out.consistent = sol.consistent;
+            out.y.assign(std::move_iterator(middle), std::move_iterator(sol.x.end()));
+            sol.x.erase(middle, sol.x.end());
+            out.x = std::move(sol.x);
+            return out;
+        });
 }
 
 namespace {
 
 auto validate_series_matrix(const SeriesMatrix& m, std::size_t rows, std::size_t cols,
-                            std::size_t order) -> Result<std::vector<std::vector<PowerSeries>>> {
+                            std::size_t order) -> Result<SeriesMatrix> {
     if (m.size() != rows) {
-        return make_error<std::vector<std::vector<PowerSeries>>>(MathError::domain_error);
+        return make_error<SeriesMatrix>(MathError::domain_error);
     }
-    std::vector<std::vector<PowerSeries>> out(rows);
-    for (std::size_t i = 0; i < rows; ++i) {
-        if (m[i].size() != cols) {
-            return make_error<std::vector<std::vector<PowerSeries>>>(MathError::domain_error);
-        }
-        out[i].reserve(cols);
-        for (std::size_t j = 0; j < cols; ++j) {
-            auto rt = retruncate(m[i][j], order);
-            if (!rt) {
-                return make_error<std::vector<std::vector<PowerSeries>>>(rt.error());
-            }
-            out[i].push_back(std::move(*rt));
-        }
-    }
-    return out;
+    return try_transform(m, [&](const SeriesVec& row) {
+        return row.size() == cols ? retruncate_vec(row, order) : make_error<SeriesVec>(MathError::domain_error);
+    });
 }
 
 auto eval_series_vec_at(const SeriesVec& v, std::size_t k) -> std::vector<Rational> {
@@ -1108,43 +801,117 @@ auto mat_vec_mul_rat(const Matrix& m, const std::vector<Rational>& v) -> Result<
     if (m.cols() != v.size()) {
         return make_error<std::vector<Rational>>(MathError::domain_error);
     }
-    std::vector<Rational> out(m.rows(), Rational::from_int(0));
-    for (std::size_t i = 0; i < m.rows(); ++i) {
-        Rational acc = Rational::from_int(0);
-        for (std::size_t j = 0; j < m.cols(); ++j) {
-            auto prod = m.at(i, j).multiply(v[j]);
-            if (!prod) {
-                return make_error<std::vector<Rational>>(prod.error());
-            }
-            auto sum = acc.add(*prod);
-            if (!sum) {
-                return make_error<std::vector<Rational>>(sum.error());
-            }
-            acc = *sum;
-        }
-        out[i] = acc;
-    }
-    return out;
+    return try_transform(std::views::iota(0UZ, m.rows()), [&](std::size_t i) {
+        return try_fold(std::views::iota(0UZ, m.cols()), Rational::from_int(0),
+                        [&](const Rational& acc, std::size_t j) { return acc + m.at(i, j).multiply(v[j]); });
+    });
 }
 
-auto build_series_vec(const std::vector<std::vector<Rational>>& coeffs, std::size_t n,
-                      std::size_t order) -> Result<SeriesVec> {
-    SeriesVec out;
-    out.reserve(n);
-    for (std::size_t i = 0; i < n; ++i) {
+// The coefficients of a vector of series, by the power of t: c[k][i] belongs to t^k of component i.
+using Coefficients = std::vector<std::vector<Rational>>;
+
+auto zero_coefficients(std::size_t order, std::size_t n) -> Coefficients {
+    return Coefficients(order, std::vector<Rational>(n, Rational::from_int(0)));
+}
+
+auto build_series_vec(const Coefficients& coeffs, std::size_t n, std::size_t order) -> Result<SeriesVec> {
+    return try_transform(std::views::iota(0UZ, n), [&](std::size_t i) {
         std::vector<Rational> c;
         c.reserve(order);
         for (std::size_t k = 0; k < order; ++k) {
             c.push_back(coeffs[k][i]);
         }
-        auto s = PowerSeries::from_coeffs(std::move(c), order);
-        if (!s) {
-            return make_error<SeriesVec>(s.error());
-        }
-        out.push_back(std::move(*s));
-    }
-    return out;
+        return PowerSeries::from_coeffs(std::move(c), order);
+    });
 }
+
+auto as_domain_error(MathError) -> MathError { return MathError::domain_error; }
+
+// The solution with the first `order` coefficients of x and y.
+auto solution_of(const Coefficients& x, std::size_t nd, const Coefficients& y, std::size_t na, std::size_t order) -> Result<DaeSolution> {
+    return zip_results(build_series_vec(x, nd, order), build_series_vec(y, na, order))
+        .transform(unpacked([](SeriesVec xs, SeriesVec ys) { return DaeSolution{std::move(xs), std::move(ys)}; }))
+        .transform_error(as_domain_error);
+}
+
+// v if it has n components, which an operator given by the caller must return.
+auto with_size(SeriesVec v, std::size_t n) -> Result<SeriesVec> {
+    return v.size() == n ? Result<SeriesVec>{std::move(v)} : make_error<SeriesVec>(MathError::domain_error);
+}
+
+// next[i] = (coefficient k of v[i]) * factor
+auto store_scaled(const SeriesVec& v, std::size_t k, const Rational& factor, std::vector<Rational>& next) -> Result<void> {
+    return try_for_each(std::views::iota(0UZ, next.size()), [&](std::size_t i) {
+        return v[i].coefficient(k).multiply(factor).transform(assign_to(next[i]));
+    });
+}
+
+// The march over the powers of t for a variable-coefficient index-1 DAE. The matrices and
+// forcings have the working order.
+class VariableMarch {
+public:
+    VariableMarch(std::array<SeriesMatrix, 4> matrices, SeriesVec p, SeriesVec q, Matrix d0_inverse,
+                  const std::vector<Rational>& x0, std::size_t order)
+        : m_(std::move(matrices)), p_(std::move(p)), q_(std::move(q)), d0_inverse_(std::move(d0_inverse)), order_(order),
+          x_(zero_coefficients(order, x0.size())), y_(zero_coefficients(order, q_.size())) {
+        x_[0] = x0;
+    }
+
+    auto run() -> Result<DaeSolution> {
+        return solve_y(0)
+            .and_then([&] {
+                return try_for_each(std::views::iota(0UZ, order_ - 1), [&](std::size_t k) {
+                    return solve_x(k).and_then([&] { return solve_y(k + 1); });
+                });
+            })
+            .and_then([&] { return solution_of(x_, p_.size(), y_, q_.size(), order_); });
+    }
+
+private:
+    // acc + the sum over j of (coefficient m of row[j]) v[j]
+    static auto add_row(const Rational& acc, const SeriesVec& row, std::size_t m, const std::vector<Rational>& v) -> Result<Rational> {
+        return try_fold(std::views::iota(0UZ, v.size()), acc,
+                        [&](const Rational& sum, std::size_t j) { return sum + row[j].coefficient(m).multiply(v[j]); });
+    }
+
+    // D(0) y_k = -(q_k + the terms with C, and with the higher coefficients of D)
+    auto solve_y(std::size_t k) -> Result<void> {
+        const auto& [A, B, C, D] = m_;
+        return try_transform(std::views::iota(0UZ, q_.size()), [&](std::size_t i) {
+            return -try_fold(std::views::iota(0UZ, k + 1), q_[i].coefficient(k),
+                             [&](const Rational& acc, std::size_t m) { return add_row(acc, C[i], m, x_[k - m]); })
+                        .and_then([&](const Rational& start) {
+                            return try_fold(std::views::iota(1UZ, k + 1), start,
+                                            [&](const Rational& acc, std::size_t m) { return add_row(acc, D[i], m, y_[k - m]); });
+                        });
+        })
+            .and_then([&](const std::vector<Rational>& rhs) { return mat_vec_mul_rat(d0_inverse_, rhs); })
+            .transform(assign_to(y_[k]));
+    }
+
+    // (k + 1) x_(k+1) = p_k + the terms with A and B
+    auto solve_x(std::size_t k) -> Result<void> {
+        const auto& [A, B, C, D] = m_;
+        const auto rate = [&](std::size_t i) {
+            return try_fold(std::views::iota(0UZ, k + 1), p_[i].coefficient(k), [&](const Rational& acc, std::size_t m) {
+                return add_row(acc, A[i], m, x_[k - m]).and_then([&](const Rational& sum) { return add_row(sum, B[i], m, y_[k - m]); });
+            });
+        };
+        return Rational::make(1, static_cast<std::int64_t>(k + 1)).and_then([&](const Rational& inv_kp1) {
+            return try_for_each(std::views::iota(0UZ, p_.size()), [&](std::size_t i) {
+                return (rate(i) * inv_kp1).transform(assign_to(x_[k + 1][i]));
+            });
+        });
+    }
+
+    std::array<SeriesMatrix, 4> m_;  // A, B, C, D
+    SeriesVec p_;
+    SeriesVec q_;
+    Matrix d0_inverse_;
+    std::size_t order_;
+    Coefficients x_;
+    Coefficients y_;
+};
 
 }  // namespace
 
@@ -1162,110 +929,29 @@ auto solve_variable_coeff_index1_dae(const SeriesMatrix& A, const SeriesMatrix& 
     if (p.size() != nd) {
         return make_error<DaeSolution>(MathError::domain_error);
     }
-    auto Ar = validate_series_matrix(A, nd, nd, order);
-    auto Br = validate_series_matrix(B, nd, na, order);
-    auto Cr = validate_series_matrix(C, na, nd, order);
-    auto Dr = validate_series_matrix(D, na, na, order);
-    auto pr = retruncate_vec(p, order);
-    auto qr = retruncate_vec(q, order);
-    if (!Ar || !Br || !Cr || !Dr || !pr || !qr) {
-        return make_error<DaeSolution>(MathError::domain_error);
-    }
-
     // D(0) must be invertible for index 1.
-    RatRows d0_rows(na, std::vector<Rational>(na, Rational::from_int(0)));
-    for (std::size_t i = 0; i < na; ++i) {
-        for (std::size_t j = 0; j < na; ++j) {
-            d0_rows[i][j] = (*Dr)[i][j].coefficient(0);
-        }
-    }
-    auto d0 = Matrix::from_rows(std::move(d0_rows));
-    if (!d0) {
-        return make_error<DaeSolution>(d0.error());
-    }
-    auto d0_inv = d0->inverse();
-    if (!d0_inv) {
-        return make_error<DaeSolution>(MathError::domain_error);
-    }
-
-    std::vector<std::vector<Rational>> x_coeffs(order,
-                                                std::vector<Rational>(nd, Rational::from_int(0)));
-    std::vector<std::vector<Rational>> y_coeffs(order,
-                                                std::vector<Rational>(na, Rational::from_int(0)));
-    x_coeffs[0] = x0;
-
-    auto solve_y_at = [&](std::size_t k) -> Result<void> {
-        std::vector<Rational> rhs(na, Rational::from_int(0));
+    const auto inverse_at_zero = [na](const SeriesMatrix& Dr) {
+        RatRows d0_rows(na, std::vector<Rational>(na, Rational::from_int(0)));
         for (std::size_t i = 0; i < na; ++i) {
-            Rational acc = (*qr)[i].coefficient(k);
-            for (std::size_t m = 0; m <= k; ++m) {
-                for (std::size_t j = 0; j < nd; ++j) {
-                    auto p_term = (*Cr)[i][j].coefficient(m).multiply(x_coeffs[k - m][j]);
-                    if (!p_term) return make_error<void>(p_term.error());
-                    auto s_term = acc.add(*p_term);
-                    if (!s_term) return make_error<void>(s_term.error());
-                    acc = *s_term;
-                }
+            for (std::size_t j = 0; j < na; ++j) {
+                d0_rows[i][j] = Dr[i][j].coefficient(0);
             }
-            for (std::size_t m = 1; m <= k; ++m) {
-                for (std::size_t j = 0; j < na; ++j) {
-                    auto p_term = (*Dr)[i][j].coefficient(m).multiply(y_coeffs[k - m][j]);
-                    if (!p_term) return make_error<void>(p_term.error());
-                    auto s_term = acc.add(*p_term);
-                    if (!s_term) return make_error<void>(s_term.error());
-                    acc = *s_term;
-                }
-            }
-            auto neg_acc = acc.negate();
-            if (!neg_acc) return make_error<void>(neg_acc.error());
-            rhs[i] = *neg_acc;
         }
-        auto yk = mat_vec_mul_rat(*d0_inv, rhs);
-        if (!yk) return make_error<void>(yk.error());
-        y_coeffs[k] = std::move(*yk);
-        return {};
+        return Matrix::from_rows(std::move(d0_rows)).and_then([](const Matrix& d0) {
+            return d0.inverse().transform_error(as_domain_error);
+        });
     };
-
-    if (auto ok = solve_y_at(0); !ok) {
-        return make_error<DaeSolution>(ok.error());
-    }
-
-    for (std::size_t k = 0; k + 1 < order; ++k) {
-        auto inv_kp1 = Rational::make(1, static_cast<std::int64_t>(k + 1));
-        if (!inv_kp1) return make_error<DaeSolution>(inv_kp1.error());
-        for (std::size_t i = 0; i < nd; ++i) {
-            Rational acc = (*pr)[i].coefficient(k);
-            for (std::size_t m = 0; m <= k; ++m) {
-                for (std::size_t j = 0; j < nd; ++j) {
-                    auto p_term = (*Ar)[i][j].coefficient(m).multiply(x_coeffs[k - m][j]);
-                    if (!p_term) return make_error<DaeSolution>(p_term.error());
-                    auto s_term = acc.add(*p_term);
-                    if (!s_term) return make_error<DaeSolution>(s_term.error());
-                    acc = *s_term;
-                }
-                for (std::size_t j = 0; j < na; ++j) {
-                    auto p_term = (*Br)[i][j].coefficient(m).multiply(y_coeffs[k - m][j]);
-                    if (!p_term) return make_error<DaeSolution>(p_term.error());
-                    auto s_term = acc.add(*p_term);
-                    if (!s_term) return make_error<DaeSolution>(s_term.error());
-                    acc = *s_term;
-                }
-            }
-            auto next = acc.multiply(*inv_kp1);
-            if (!next) return make_error<DaeSolution>(next.error());
-            x_coeffs[k + 1][i] = *next;
-        }
-        if (auto ok = solve_y_at(k + 1); !ok) {
-            return make_error<DaeSolution>(ok.error());
-        }
-    }
-
-    auto x_out = build_series_vec(x_coeffs, nd, order);
-    auto y_out = build_series_vec(y_coeffs, na, order);
-    if (!x_out || !y_out) {
-        return make_error<DaeSolution>(MathError::domain_error);
-    }
-    return DaeSolution{std::move(*x_out), std::move(*y_out)};
+    return zip_results(validate_series_matrix(A, nd, nd, order), validate_series_matrix(B, nd, na, order),
+                       validate_series_matrix(C, na, nd, order), validate_series_matrix(D, na, na, order),
+                       retruncate_vec(p, order), retruncate_vec(q, order))
+        .transform_error(as_domain_error)
+        .and_then(unpacked([&](SeriesMatrix Ar, SeriesMatrix Br, SeriesMatrix Cr, SeriesMatrix Dr, SeriesVec pr, SeriesVec qr) {
+            return inverse_at_zero(Dr).and_then([&](Matrix d0_inverse) {
+                return VariableMarch({std::move(Ar), std::move(Br), std::move(Cr), std::move(Dr)}, std::move(pr), std::move(qr),
+                                     std::move(d0_inverse), x0, order)
+                    .run();
+            });
+        }));
 }
 
 auto solve_nonlinear_index1_dae(const DaeOperator& f, const DaeOperator& g, const Matrix& dg_dy0,
@@ -1279,71 +965,50 @@ auto solve_nonlinear_index1_dae(const DaeOperator& f, const DaeOperator& g, cons
     if (dg_dy0.rows() != na || dg_dy0.cols() != na) {
         return make_error<DaeSolution>(MathError::domain_error);
     }
-    auto d_inv = dg_dy0.inverse();
-    if (!d_inv) {
-        return make_error<DaeSolution>(MathError::domain_error);
-    }
-
-    std::vector<std::vector<Rational>> x_coeffs(order,
-                                                std::vector<Rational>(nd, Rational::from_int(0)));
-    std::vector<std::vector<Rational>> y_coeffs(order,
-                                                std::vector<Rational>(na, Rational::from_int(0)));
+    Coefficients x_coeffs = zero_coefficients(order, nd);
+    Coefficients y_coeffs = zero_coefficients(order, na);
     x_coeffs[0] = x0;
     y_coeffs[0] = y0;
+    const auto series_of = [order](const Coefficients& c, std::size_t n) {
+        return build_series_vec(c, n, order).transform_error(as_domain_error);
+    };
 
-    // Verify g(x0, y0)(0) == 0.
-    {
-        auto x_ser = build_series_vec(x_coeffs, nd, order);
-        auto y_ser = build_series_vec(y_coeffs, na, order);
-        if (!x_ser || !y_ser) return make_error<DaeSolution>(MathError::domain_error);
-        auto g0 = g(*x_ser, *y_ser);
-        if (!g0) return make_error<DaeSolution>(g0.error());
-        if (g0->size() != na || !all_zero(eval_series_vec_at(*g0, 0))) {
-            return make_error<DaeSolution>(MathError::domain_error);
-        }
-    }
-
-    for (std::size_t k = 0; k + 1 < order; ++k) {
-        auto x_ser = build_series_vec(x_coeffs, nd, order);
-        auto y_ser = build_series_vec(y_coeffs, na, order);
-        if (!x_ser || !y_ser) return make_error<DaeSolution>(MathError::domain_error);
-
-        auto fv = f(*x_ser, *y_ser);
-        if (!fv) return make_error<DaeSolution>(fv.error());
-        if (fv->size() != nd) return make_error<DaeSolution>(MathError::domain_error);
-
-        auto inv_kp1 = Rational::make(1, static_cast<std::int64_t>(k + 1));
-        if (!inv_kp1) return make_error<DaeSolution>(inv_kp1.error());
-        for (std::size_t i = 0; i < nd; ++i) {
-            auto nxt = (*fv)[i].coefficient(k).multiply(*inv_kp1);
-            if (!nxt) return make_error<DaeSolution>(nxt.error());
-            x_coeffs[k + 1][i] = *nxt;
-        }
-
-        // Hensel lift y_{k+1} from coeff_{k+1}(g(x_{<=k+1}, y_{<=k})) + D * y_{k+1} = 0.
-        auto x_next = build_series_vec(x_coeffs, nd, order);
-        if (!x_next) return make_error<DaeSolution>(x_next.error());
-        auto gv = g(*x_next, *y_ser);
-        if (!gv) return make_error<DaeSolution>(gv.error());
-        if (gv->size() != na) return make_error<DaeSolution>(MathError::domain_error);
-
-        std::vector<Rational> neg_r(na, Rational::from_int(0));
-        for (std::size_t i = 0; i < na; ++i) {
-            auto nr = (*gv)[i].coefficient(k + 1).negate();
-            if (!nr) return make_error<DaeSolution>(nr.error());
-            neg_r[i] = *nr;
-        }
-        auto y_next = mat_vec_mul_rat(*d_inv, neg_r);
-        if (!y_next) return make_error<DaeSolution>(y_next.error());
-        y_coeffs[k + 1] = std::move(*y_next);
-    }
-
-    auto x_out = build_series_vec(x_coeffs, nd, order);
-    auto y_out = build_series_vec(y_coeffs, na, order);
-    if (!x_out || !y_out) {
-        return make_error<DaeSolution>(MathError::domain_error);
-    }
-    return DaeSolution{std::move(*x_out), std::move(*y_out)};
+    // g(x0, y0)(0) == 0.
+    const auto consistent = [&] {
+        return zip_results(series_of(x_coeffs, nd), series_of(y_coeffs, na))
+            .and_then(unpacked([&](const SeriesVec& x, const SeriesVec& y) { return g(x, y); }))
+            .and_then([&](const SeriesVec& g0) {
+                return g0.size() == na && all_zero(eval_series_vec_at(g0, 0)) ? Result<void>{} : make_error<void>(MathError::domain_error);
+            });
+    };
+    // Hensel lift y_{k+1} from coeff_{k+1}(g(x_{<=k+1}, y_{<=k})) + D * y_{k+1} = 0.
+    const auto lift = [&](const Matrix& d_inv, const SeriesVec& y, std::size_t k) {
+        return series_of(x_coeffs, nd)
+            .and_then([&](const SeriesVec& x_next) { return g(x_next, y); })
+            .and_then([&](SeriesVec gv) { return with_size(std::move(gv), na); })
+            .and_then([&](const SeriesVec& gv) {
+                return try_transform(gv, [&](const PowerSeries& s) { return s.coefficient(k + 1).negate(); });
+            })
+            .and_then([&](const std::vector<Rational>& neg_r) { return mat_vec_mul_rat(d_inv, neg_r); })
+            .transform(assign_to(y_coeffs[k + 1]));
+    };
+    const auto step = [&](const Matrix& d_inv, std::size_t k) {
+        return zip_results(series_of(x_coeffs, nd), series_of(y_coeffs, na)).and_then(unpacked([&](const SeriesVec& x, const SeriesVec& y) {
+            return f(x, y)
+                .and_then([&](SeriesVec fv) { return with_size(std::move(fv), nd); })
+                .and_then([&](const SeriesVec& fv) {
+                    return Rational::make(1, static_cast<std::int64_t>(k + 1)).and_then([&](const Rational& inv_kp1) {
+                        return store_scaled(fv, k, inv_kp1, x_coeffs[k + 1]);
+                    });
+                })
+                .and_then([&] { return lift(d_inv, y, k); });
+        }));
+    };
+    return dg_dy0.inverse().transform_error(as_domain_error).and_then([&](const Matrix& d_inv) {
+        return consistent()
+            .and_then([&] { return try_for_each(std::views::iota(0UZ, order - 1), [&](std::size_t k) { return step(d_inv, k); }); })
+            .and_then([&] { return solution_of(x_coeffs, nd, y_coeffs, na, order); });
+    });
 }
 
 auto solve_nonlinear_index2_dae(const DaeOperator& f, const DaeConstraintOperator& h,
@@ -1358,95 +1023,75 @@ auto solve_nonlinear_index2_dae(const DaeOperator& f, const DaeConstraintOperato
     if (dh_dx0_df_dy0.rows() != na || dh_dx0_df_dy0.cols() != na) {
         return make_error<DaeSolution>(MathError::domain_error);
     }
-    auto c_inv = dh_dx0_df_dy0.inverse();
-    if (!c_inv) {
-        return make_error<DaeSolution>(MathError::domain_error);
-    }
 
     // Internal series order needs one extra term (order + 1) to read coeff_{k+2}(h(x)) when
     // solving for y_{order-1} if order >= 2, though y_{order-1} only enters x_{order} if needed.
     const std::size_t work_order = order + 1;
-    std::vector<std::vector<Rational>> x_coeffs(work_order,
-                                                std::vector<Rational>(nd, Rational::from_int(0)));
-    std::vector<std::vector<Rational>> y_coeffs(work_order,
-                                                std::vector<Rational>(na, Rational::from_int(0)));
+    Coefficients x_coeffs = zero_coefficients(work_order, nd);
+    Coefficients y_coeffs = zero_coefficients(work_order, na);
     x_coeffs[0] = x0;
     y_coeffs[0] = y0;
 
-    // Verify h(x0) == 0 and first-derivative consistency coeff_1(h(x0 + f(x0, y0)*t)) == 0.
-    {
-        auto x_ser = build_series_vec(x_coeffs, nd, work_order);
-        auto y_ser = build_series_vec(y_coeffs, na, work_order);
-        if (!x_ser || !y_ser) return make_error<DaeSolution>(MathError::domain_error);
-        auto fv0 = f(*x_ser, *y_ser);
-        if (!fv0 || fv0->size() != nd) return make_error<DaeSolution>(MathError::domain_error);
-        for (std::size_t i = 0; i < nd; ++i) {
-            x_coeffs[1][i] = (*fv0)[i].coefficient(0);
-        }
-        auto x_chk = build_series_vec(x_coeffs, nd, work_order);
-        if (!x_chk) return make_error<DaeSolution>(MathError::domain_error);
-        auto hv0 = h(*x_chk);
-        if (!hv0 || hv0->size() != na) return make_error<DaeSolution>(MathError::domain_error);
-        if (!all_zero(eval_series_vec_at(*hv0, 0)) || !all_zero(eval_series_vec_at(*hv0, 1))) {
-            return make_error<DaeSolution>(MathError::domain_error);
-        }
-    }
+    // f and h at the present coefficients; whatever goes wrong there is a domain_error.
+    const auto rates = [&](const SeriesVec& y) {
+        return build_series_vec(x_coeffs, nd, work_order)
+            .and_then([&](const SeriesVec& x) { return f(x, y); })
+            .and_then([&](SeriesVec fv) { return with_size(std::move(fv), nd); })
+            .transform_error(as_domain_error);
+    };
+    const auto constraints = [&] {
+        return build_series_vec(x_coeffs, nd, work_order)
+            .and_then([&](const SeriesVec& x) { return h(x); })
+            .and_then([&](SeriesVec hv) { return with_size(std::move(hv), na); })
+            .transform_error(as_domain_error);
+    };
+    const auto algebraic = [&] { return build_series_vec(y_coeffs, na, work_order).transform_error(as_domain_error); };
 
-    for (std::size_t k = 0; k + 1 < order; ++k) {
-        auto x_ser = build_series_vec(x_coeffs, nd, work_order);
-        auto y_ser = build_series_vec(y_coeffs, na, work_order);
-        if (!x_ser || !y_ser) return make_error<DaeSolution>(MathError::domain_error);
-
-        // x_{k+1} = (1/(k+1)) * coeff_k(f(x_{<=k}, y_{<=k}))
-        auto fv = f(*x_ser, *y_ser);
-        if (!fv || fv->size() != nd) return make_error<DaeSolution>(MathError::domain_error);
-        auto inv_kp1 = Rational::make(1, static_cast<std::int64_t>(k + 1));
-        if (!inv_kp1) return make_error<DaeSolution>(inv_kp1.error());
-        for (std::size_t i = 0; i < nd; ++i) {
-            auto nxt = (*fv)[i].coefficient(k).multiply(*inv_kp1);
-            if (!nxt) return make_error<DaeSolution>(nxt.error());
-            x_coeffs[k + 1][i] = *nxt;
-        }
-
-        // Provisional x_{k+2}^{prov} = (1/(k+2)) * coeff_{k+1}(f(x_{<=k+1}, y_{<=k}))
-        auto x_prov_in = build_series_vec(x_coeffs, nd, work_order);
-        if (!x_prov_in) return make_error<DaeSolution>(x_prov_in.error());
-        auto fv_next = f(*x_prov_in, *y_ser);
-        if (!fv_next || fv_next->size() != nd) return make_error<DaeSolution>(MathError::domain_error);
-        const Rational neg_kp2 = Rational::from_int(-static_cast<std::int64_t>(k + 2));
-        auto inv_kp2 = Rational::make(1, static_cast<std::int64_t>(k + 2));
-        if (!inv_kp2) return make_error<DaeSolution>(inv_kp2.error());
-        for (std::size_t i = 0; i < nd; ++i) {
-            auto nxt2 = (*fv_next)[i].coefficient(k + 1).multiply(*inv_kp2);
-            if (!nxt2) return make_error<DaeSolution>(nxt2.error());
-            x_coeffs[k + 2][i] = *nxt2;
-        }
-
-        auto x_prov = build_series_vec(x_coeffs, nd, work_order);
-        if (!x_prov) return make_error<DaeSolution>(x_prov.error());
-        auto hv = h(*x_prov);
-        if (!hv || hv->size() != na) return make_error<DaeSolution>(MathError::domain_error);
-
-        // 0 = coeff_{k+2}(h(x_prov)) + (1/(k+2)) * (H_x * F_y) * y_{k+1}
-        std::vector<Rational> rhs(na, Rational::from_int(0));
-        for (std::size_t i = 0; i < na; ++i) {
-            auto scaled = (*hv)[i].coefficient(k + 2).multiply(neg_kp2);
-            if (!scaled) return make_error<DaeSolution>(scaled.error());
-            rhs[i] = *scaled;
-        }
-        auto y_next = mat_vec_mul_rat(*c_inv, rhs);
-        if (!y_next) return make_error<DaeSolution>(y_next.error());
-        y_coeffs[k + 1] = std::move(*y_next);
-        // Clear provisional x_{k+2} so the next iteration computes it with y_{k+1} included.
-        std::fill(x_coeffs[k + 2].begin(), x_coeffs[k + 2].end(), Rational::from_int(0));
-    }
-
-    auto x_out = build_series_vec(x_coeffs, nd, order);
-    auto y_out = build_series_vec(y_coeffs, na, order);
-    if (!x_out || !y_out) {
-        return make_error<DaeSolution>(MathError::domain_error);
-    }
-    return DaeSolution{std::move(*x_out), std::move(*y_out)};
+    // h(x0) == 0 and first-derivative consistency coeff_1(h(x0 + f(x0, y0)*t)) == 0.
+    const auto consistent = [&] {
+        return algebraic()
+            .and_then(rates)
+            .and_then([&](const SeriesVec& fv0) {
+                x_coeffs[1] = eval_series_vec_at(fv0, 0);
+                return constraints();
+            })
+            .and_then([](const SeriesVec& hv0) {
+                return all_zero(eval_series_vec_at(hv0, 0)) && all_zero(eval_series_vec_at(hv0, 1)) ? Result<void>{}
+                                                                                                   : make_error<void>(MathError::domain_error);
+            });
+    };
+    // x_n = (1/n) * coeff_{n-1}(f(x, y)) from the coefficients of x below n.
+    const auto advance = [&](const SeriesVec& y, std::size_t n) {
+        return rates(y).and_then([&](const SeriesVec& fv) {
+            return Rational::make(1, static_cast<std::int64_t>(n)).and_then([&](const Rational& inverse) {
+                return store_scaled(fv, n - 1, inverse, x_coeffs[n]);
+            });
+        });
+    };
+    const auto step = [&](const Matrix& c_inv, std::size_t k) {
+        return algebraic()
+            .and_then([&](const SeriesVec& y) {
+                // x_{k+1} from y_{<=k}, then a provisional x_{k+2} without y_{k+1}.
+                return advance(y, k + 1).and_then([&] { return advance(y, k + 2); });
+            })
+            .and_then(constraints)
+            .and_then([&](const SeriesVec& hv) {
+                // 0 = coeff_{k+2}(h(x_prov)) + (1/(k+2)) * (H_x * F_y) * y_{k+1}
+                const Rational neg_kp2 = Rational::from_int(-static_cast<std::int64_t>(k + 2));
+                return try_transform(hv, [&](const PowerSeries& s) { return s.coefficient(k + 2).multiply(neg_kp2); });
+            })
+            .and_then([&](const std::vector<Rational>& rhs) { return mat_vec_mul_rat(c_inv, rhs); })
+            .transform([&](std::vector<Rational> y_next) {
+                y_coeffs[k + 1] = std::move(y_next);
+                // Clear provisional x_{k+2} so the next iteration computes it with y_{k+1} included.
+                std::ranges::fill(x_coeffs[k + 2], Rational::from_int(0));
+            });
+    };
+    return dh_dx0_df_dy0.inverse().transform_error(as_domain_error).and_then([&](const Matrix& c_inv) {
+        return consistent()
+            .and_then([&] { return try_for_each(std::views::iota(0UZ, order - 1), [&](std::size_t k) { return step(c_inv, k); }); })
+            .and_then([&] { return solution_of(x_coeffs, nd, y_coeffs, na, order); });
+    });
 }
 
 }  // namespace nimblecas

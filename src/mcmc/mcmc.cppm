@@ -187,23 +187,12 @@ auto run_parallel_chains(const std::function<double(double)>& log_density, doubl
         return make_error<std::vector<McmcResult>>(MathError::not_implemented);
     }
 
-    std::vector<McmcResult> results;
-    results.reserve(static_cast<std::size_t>(chains));
-
-    for (std::uint64_t c = 0; c < chains; ++c) {
+    return try_transform(std::views::iota(std::uint64_t{0}, chains), [&](std::uint64_t c) {
         // Per-chain-index seed: bijective mixing of (seed, c) gives independent, reproducible
         // streams that do not depend on the chain count or scheduling order.
         const std::uint64_t chain_seed = splitmix64(seed ^ c);
-        auto run = metropolis_hastings(log_density, x0, step, samples_per_chain, burn_in,
-                                       chain_seed);
-        if (!run) {
-            // Propagate the per-chain domain_error (invalid step or samples_per_chain).
-            return make_error<std::vector<McmcResult>>(run.error());
-        }
-        results.push_back(std::move(run.value()));
-    }
-
-    return results;
+        return metropolis_hastings(log_density, x0, step, samples_per_chain, burn_in, chain_seed);
+    });
 }
 
 auto chain_mean(std::span<const double> chain) -> Result<double> {

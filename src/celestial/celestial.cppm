@@ -406,56 +406,41 @@ namespace {
 }
 
 [[nodiscard]] auto factorial(std::int64_t n) -> Result<Rational> {
-    Rational acc = Rational::from_int(1);
-    for (std::int64_t k = 2; k <= n; ++k) {
-        auto next = acc.multiply(Rational::from_int(k));
-        if (!next) {
-            return next;
-        }
-        acc = *next;
-    }
-    return acc;
+    return try_fold(std::views::iota(std::int64_t{2}, std::max<std::int64_t>(n, 1) + 1), Rational::from_int(1),
+                    [](const Rational& acc, std::int64_t k) { return acc.multiply(Rational::from_int(k)); });
 }
 
+// b^e, e >= 0.
 [[nodiscard]] auto rpow(const Rational& b, std::int64_t e) -> Result<Rational> {
-    Rational acc = Rational::from_int(1);
-    for (std::int64_t k = 0; k < e; ++k) {
-        auto next = acc.multiply(b);
-        if (!next) {
-            return next;
-        }
-        acc = *next;
-    }
-    return acc;
+    return try_fold(std::views::iota(std::int64_t{0}, e), Rational::from_int(1),
+                    [&](const Rational& acc, std::int64_t) { return acc.multiply(b); });
+}
+
+// n / d as one number. For d = 0, which no caller asks for, it stays the quotient n * d^-1.
+[[nodiscard]] auto Q(std::int64_t n, std::int64_t d) -> Expr {
+    auto q = Expr::rational(n, d);
+    return q ? *std::move(q) : Expr::product({Expr::integer(n), Expr::power(Expr::integer(d), Expr::integer(-1))});
 }
 
 [[nodiscard]] auto as_expr(const Rational& r) -> Expr {
-    if (r.denominator() == 1) {
-        return Expr::integer(r.numerator());
-    }
-    return Expr::rational(r.numerator(), r.denominator()).value();  // canonical, den != 0
+    return r.denominator() == 1 ? Expr::integer(r.numerator()) : Q(r.numerator(), r.denominator());
 }
 
 // Accumulates c into the (power, harmonic) slot.
 class TermTable {
 public:
-    auto add(std::size_t power, std::size_t harmonic, const Rational& c) -> Result<bool> {
+    auto add(std::size_t power, std::size_t harmonic, const Rational& c) -> Result<void> {
         if (c.is_zero()) {
-            return true;
+            return {};
         }
         const auto it = std::ranges::find_if(terms_, [&](const FourierTerm& t) {
             return t.power == power && t.harmonic == harmonic;
         });
         if (it == terms_.end()) {
             terms_.push_back({power, harmonic, c});
-            return true;
+            return {};
         }
-        auto sum = it->coefficient.add(c);
-        if (!sum) {
-            return make_error<bool>(sum.error());
-        }
-        it->coefficient = *sum;
-        return true;
+        return it->coefficient.add(c).transform(assign_to(it->coefficient));
     }
     [[nodiscard]] auto finish(Harmonic kind, std::size_t order) && -> EccentricitySeries {
         std::erase_if(terms_, [](const FourierTerm& t) { return t.coefficient.is_zero(); });
@@ -472,35 +457,37 @@ private:
 // β = (1 - sqrt(1 - e^2))/e through e^order, via sqrt(1 - e^2) = exp(log(1 - e^2)/2).
 [[nodiscard]] auto beta_series(std::size_t order) -> Result<PowerSeries> {
     const std::size_t n = order + 2;
-    std::vector<Rational> c(n, Rational::from_int(0));
+    // 1 - e^2; the second term falls away for order 0.
+    std::vector<Rational> c(std::max<std::size_t>(n, 3), Rational::from_int(0));
     c[0] = Rational::from_int(1);
     c[2] = Rational::from_int(-1);
-    auto one_minus = PowerSeries::from_coeffs(std::move(c), n);
-    if (!one_minus) {
-        return one_minus;
-    }
-    auto lg = one_minus->log();
-    if (!lg) {
-        return lg;
-    }
-    auto half = lg->scale(rat(1, 2).value());
-    if (!half) {
-        return half;
-    }
-    auto root = half->exp();
-    if (!root) {
-        return root;
-    }
     // (1 - root)/e: drop the constant (which is 1 - 1 = 0) and shift down by one power.
-    std::vector<Rational> b;
-    for (std::size_t k = 0; k <= order; ++k) {
-        auto v = root->coefficient(k + 1).negate();
-        if (!v) {
-            return make_error<PowerSeries>(v.error());
-        }
-        b.push_back(*v);
-    }
-    return PowerSeries::from_coeffs(std::move(b), order + 1);
+    const auto shifted = [order](const PowerSeries& root) {
+        return try_transform(std::views::iota(0UZ, order + 1), [&](std::size_t k) { return root.coefficient(k + 1).negate(); });
+    };
+    return PowerSeries::from_coeffs(std::move(c), n)
+        .and_then([](const PowerSeries& one_minus) { return one_minus.log(); })
+        .and_then([](const PowerSeries& lg) { return rat(1, 2).and_then([&](const Rational& half) { return lg.scale(half); }); })
+        .and_then([](const PowerSeries& half) { return half.exp(); })
+        .and_then(shifted)
+        .and_then([order](std::vector<Rational> b) { return PowerSeries::from_coeffs(std::move(b), order + 1); });
+}
+
+// The sum over the harmonics s = 1 .. order, each with the terms e^p of series(s), whose
+// coefficients are replaced by term(coefficient, s, p). `table` holds what was there before.
+template <typename Series, typename Term>
+[[nodiscard]] auto over_harmonics(TermTable table, Harmonic kind, std::size_t order, const Series& series,
+                                  const Term& term) -> Result<EccentricitySeries> {
+    return try_for_each(std::views::iota(1UZ, order + 1), [&](std::size_t s) {
+        const auto si = static_cast<std::int64_t>(s);
+        return series(si).and_then([&](const PowerSeries& J) {
+            return try_for_each(std::views::iota(0UZ, order + 1), [&](std::size_t p) {
+                return term(J.coefficient(p), si, static_cast<std::int64_t>(p)).and_then([&](const Rational& c) {
+                    return table.add(p, s, c);
+                });
+            });
+        });
+    }).transform([&] { return std::move(table).finish(kind, order); });
 }
 
 }  // namespace
@@ -540,8 +527,7 @@ auto EccentricitySeries::to_expr(std::string_view e, std::string_view M) const -
         return Expr::integer(0);
     }
     const Expr raw = Expr::sum(std::move(sum));
-    auto s = simplify(raw);
-    return s ? *s : raw;  // on a (theoretical) simplify failure keep the exact, unsimplified sum
+    return simplify(raw).value_or(raw);  // on a (theoretical) simplify failure keep the exact, unsimplified sum
 }
 
 auto EccentricitySeries::evaluate(double e, double M) const -> double {
@@ -562,167 +548,80 @@ auto EccentricitySeries::evaluate(double e, double M) const -> double {
 auto bessel_j_series(std::int64_t n, std::int64_t s, std::size_t order) -> Result<PowerSeries> {
     const bool odd_negative = n < 0 && (-n) % 2 == 1;
     const std::int64_t nn = n < 0 ? -n : n;
+    const auto last = static_cast<std::int64_t>(order);
+    const auto term = [&](const Rational& half_s, std::int64_t m) -> Result<Rational> {
+        const auto size = rpow(half_s, nn + 2 * m) / (factorial(m) * factorial(nn + m));
+        return (m % 2 == 1) != odd_negative ? -size : size;
+    };
     std::vector<Rational> c(order + 1, Rational::from_int(0));
-    auto half_s = rat(s, 2);
-    if (!half_s) {
-        return make_error<PowerSeries>(half_s.error());
-    }
-    for (std::int64_t m = 0; nn + 2 * m <= static_cast<std::int64_t>(order); ++m) {
-        auto num = rpow(*half_s, nn + 2 * m);
-        auto fm = factorial(m);
-        auto fnm = factorial(nn + m);
-        if (!num || !fm || !fnm) {
-            return make_error<PowerSeries>(!num ? num.error() : !fm ? fm.error() : fnm.error());
-        }
-        auto den = fm->multiply(*fnm);
-        if (!den) {
-            return make_error<PowerSeries>(den.error());
-        }
-        auto term = num->divide(*den);
-        if (!term) {
-            return make_error<PowerSeries>(term.error());
-        }
-        const bool negative = (m % 2 == 1) != odd_negative;
-        if (negative) {
-            auto t = term->negate();
-            if (!t) {
-                return make_error<PowerSeries>(t.error());
-            }
-            term = t;
-        }
-        c[static_cast<std::size_t>(nn + 2 * m)] = *term;
-    }
-    return PowerSeries::from_coeffs(std::move(c), order + 1);
+    return rat(s, 2)
+        .and_then([&](const Rational& half_s) {
+            return try_for_each(std::views::iota(std::int64_t{0}, nn > last ? 0 : (last - nn) / 2 + 1), [&](std::int64_t m) {
+                return term(half_s, m).transform(assign_to(c[static_cast<std::size_t>(nn + 2 * m)]));
+            });
+        })
+        .and_then([&] { return PowerSeries::from_coeffs(std::move(c), order + 1); });
 }
 
 auto eccentric_anomaly_series(std::size_t order) -> Result<EccentricitySeries> {
-    TermTable table;
-    for (std::size_t s = 1; s <= order; ++s) {
-        const auto si = static_cast<std::int64_t>(s);
-        auto J = bessel_j_series(si, si, order);
-        if (!J) {
-            return make_error<EccentricitySeries>(J.error());
-        }
-        for (std::size_t p = 0; p <= order; ++p) {
-            auto c = J->coefficient(p).multiply(rat(2, si).value());
-            if (!c) {
-                return make_error<EccentricitySeries>(c.error());
-            }
-            if (auto ok = table.add(p, s, *c); !ok) {
-                return make_error<EccentricitySeries>(ok.error());
-            }
-        }
-    }
-    return std::move(table).finish(Harmonic::sine, order);
+    return over_harmonics({}, Harmonic::sine, order, [order](std::int64_t s) { return bessel_j_series(s, s, order); },
+                          [](const Rational& c, std::int64_t s, std::int64_t) { return c * rat(2, s); });
 }
 
+namespace {
+
+// J_s(s e) + sum over p >= 1 of beta^p (J_(s-p)(s e) + J_(s+p)(s e)).
+[[nodiscard]] auto centre_harmonic(const PowerSeries& beta, std::int64_t s, std::size_t order) -> Result<PowerSeries> {
+    struct Partial {
+        PowerSeries sum;
+        PowerSeries power;  // of beta
+    };
+    const auto step = [&](const Partial& x, std::int64_t p) {
+        return x.power.multiply(beta).and_then([&](PowerSeries power) {
+            const auto pair = bessel_j_series(s - p, s, order) + bessel_j_series(s + p, s, order);
+            return (x.sum + power * pair).transform([&](PowerSeries sum) { return Partial{std::move(sum), std::move(power)}; });
+        });
+    };
+    return zip_results(bessel_j_series(s, s, order), PowerSeries::one(order + 1))
+        .and_then(unpacked([&](PowerSeries first, PowerSeries one) {
+            return try_fold(std::views::iota(std::int64_t{1}, static_cast<std::int64_t>(order) + 1),
+                            Partial{std::move(first), std::move(one)}, step);
+        }))
+        .transform([](Partial x) { return std::move(x.sum); });
+}
+
+}  // namespace
+
 auto equation_of_centre_series(std::size_t order) -> Result<EccentricitySeries> {
-    auto beta = beta_series(order);
-    if (!beta) {
-        return make_error<EccentricitySeries>(beta.error());
-    }
-    TermTable table;
-    for (std::size_t s = 1; s <= order; ++s) {
-        const auto si = static_cast<std::int64_t>(s);
-        auto acc = bessel_j_series(si, si, order);
-        if (!acc) {
-            return make_error<EccentricitySeries>(acc.error());
-        }
-        auto bp = PowerSeries::one(order + 1);
-        if (!bp) {
-            return make_error<EccentricitySeries>(bp.error());
-        }
-        for (std::size_t p = 1; p <= order; ++p) {
-            const auto pi = static_cast<std::int64_t>(p);
-            auto next = bp->multiply(*beta);
-            if (!next) {
-                return make_error<EccentricitySeries>(next.error());
-            }
-            bp = next;
-            auto lo = bessel_j_series(si - pi, si, order);
-            auto hi = bessel_j_series(si + pi, si, order);
-            if (!lo || !hi) {
-                return make_error<EccentricitySeries>(!lo ? lo.error() : hi.error());
-            }
-            auto inner = lo->add(*hi);
-            if (!inner) {
-                return make_error<EccentricitySeries>(inner.error());
-            }
-            auto term = bp->multiply(*inner);
-            if (!term) {
-                return make_error<EccentricitySeries>(term.error());
-            }
-            auto sum = acc->add(*term);
-            if (!sum) {
-                return make_error<EccentricitySeries>(sum.error());
-            }
-            acc = sum;
-        }
-        for (std::size_t p = 0; p <= order; ++p) {
-            auto c = acc->coefficient(p).multiply(rat(2, si).value());
-            if (!c) {
-                return make_error<EccentricitySeries>(c.error());
-            }
-            if (auto ok = table.add(p, s, *c); !ok) {
-                return make_error<EccentricitySeries>(ok.error());
-            }
-        }
-    }
-    return std::move(table).finish(Harmonic::sine, order);
+    return beta_series(order).and_then([&](const PowerSeries& beta) {
+        return over_harmonics({}, Harmonic::sine, order, [&](std::int64_t s) { return centre_harmonic(beta, s, order); },
+                              [](const Rational& c, std::int64_t s, std::int64_t) { return c * rat(2, s); });
+    });
 }
 
 auto radius_series(std::size_t order) -> Result<EccentricitySeries> {
     TermTable table;
-    (void)table.add(0, 0, Rational::from_int(1));
-    if (order >= 2) {
-        (void)table.add(2, 0, rat(1, 2).value());
-    }
-    for (std::size_t s = 1; s <= order; ++s) {
-        const auto si = static_cast<std::int64_t>(s);
-        auto J = bessel_j_series(si, si, order);
-        if (!J) {
-            return make_error<EccentricitySeries>(J.error());
-        }
-        // e d/de J_s(se) has coefficient p c_p at e^p; times -2/s^2.
-        auto scale = rat(-2, si * si);
-        if (!scale) {
-            return make_error<EccentricitySeries>(scale.error());
-        }
-        for (std::size_t p = 1; p <= order; ++p) {
-            auto c = J->coefficient(p)
-                         .multiply(Rational::from_int(static_cast<std::int64_t>(p)))
-                         .and_then([&](const Rational& v) { return v.multiply(*scale); });
-            if (!c) {
-                return make_error<EccentricitySeries>(c.error());
-            }
-            if (auto ok = table.add(p, s, *c); !ok) {
-                return make_error<EccentricitySeries>(ok.error());
-            }
-        }
-    }
-    return std::move(table).finish(Harmonic::cosine, order);
+    return table.add(0, 0, Rational::from_int(1))
+        .and_then([&] {
+            return order < 2 ? Result<void>{} : rat(1, 2).and_then([&](const Rational& half) { return table.add(2, 0, half); });
+        })
+        .and_then([&] {
+            // e d/de J_s(se) has coefficient p c_p at e^p; times -2/s^2.
+            return over_harmonics(std::move(table), Harmonic::cosine, order,
+                                  [order](std::int64_t s) { return bessel_j_series(s, s, order); },
+                                  [](const Rational& c, std::int64_t s, std::int64_t p) {
+                                      return c.multiply(Rational::from_int(p)) * rat(-2, s * s);
+                                  });
+        });
 }
 
 auto inverse_radius_series(std::size_t order) -> Result<EccentricitySeries> {
     TermTable table;
-    (void)table.add(0, 0, Rational::from_int(1));
-    for (std::size_t s = 1; s <= order; ++s) {
-        const auto si = static_cast<std::int64_t>(s);
-        auto J = bessel_j_series(si, si, order);
-        if (!J) {
-            return make_error<EccentricitySeries>(J.error());
-        }
-        for (std::size_t p = 0; p <= order; ++p) {
-            auto c = J->coefficient(p).multiply(Rational::from_int(2));
-            if (!c) {
-                return make_error<EccentricitySeries>(c.error());
-            }
-            if (auto ok = table.add(p, s, *c); !ok) {
-                return make_error<EccentricitySeries>(ok.error());
-            }
-        }
-    }
-    return std::move(table).finish(Harmonic::cosine, order);
+    return table.add(0, 0, Rational::from_int(1)).and_then([&] {
+        return over_harmonics(std::move(table), Harmonic::cosine, order,
+                              [order](std::int64_t s) { return bessel_j_series(s, s, order); },
+                              [](const Rational& c, std::int64_t, std::int64_t) { return c.multiply(Rational::from_int(2)); });
+    });
 }
 
 auto eccentric_anomaly_remainder_bound(std::size_t order, double e) -> Result<double> {
@@ -756,33 +655,24 @@ auto eccentric_anomaly_remainder_bound(std::size_t order, double e) -> Result<do
 // ---------------------------------------------------------------------------
 // f and g series; Stumpff functions
 // ---------------------------------------------------------------------------
-auto FGSeries::f(std::string_view t) const -> Result<Expr> {
-    std::vector<Expr> terms;
-    for (std::size_t n = 0; n < F.size(); ++n) {
-        auto fact = factorial(static_cast<std::int64_t>(n));
-        if (!fact) {
-            return make_error<Expr>(fact.error());
-        }
-        terms.push_back(Expr::product(
-            {F[n], Expr::power(Expr::symbol(std::string(t)), Expr::integer(static_cast<std::int64_t>(n))),
-             Expr::power(as_expr(*fact), Expr::integer(-1))}));
-    }
-    return expand(Expr::sum(std::move(terms)));
+namespace {
+
+// The sum of c_n t^n / n!, expanded.
+[[nodiscard]] auto exponential_sum(const std::vector<Expr>& c, std::string_view t) -> Result<Expr> {
+    return try_transform(std::views::iota(0UZ, c.size()), [&](std::size_t k) {
+        const auto n = static_cast<std::int64_t>(k);
+        return factorial(n).transform([&](const Rational& fact) {
+            return Expr::product({c[k], Expr::power(Expr::symbol(std::string(t)), Expr::integer(n)),
+                                  Expr::power(as_expr(fact), Expr::integer(-1))});
+        });
+    }).and_then([](std::vector<Expr> terms) { return expand(Expr::sum(std::move(terms))); });
 }
 
-auto FGSeries::g(std::string_view t) const -> Result<Expr> {
-    std::vector<Expr> terms;
-    for (std::size_t n = 0; n < G.size(); ++n) {
-        auto fact = factorial(static_cast<std::int64_t>(n));
-        if (!fact) {
-            return make_error<Expr>(fact.error());
-        }
-        terms.push_back(Expr::product(
-            {G[n], Expr::power(Expr::symbol(std::string(t)), Expr::integer(static_cast<std::int64_t>(n))),
-             Expr::power(as_expr(*fact), Expr::integer(-1))}));
-    }
-    return expand(Expr::sum(std::move(terms)));
-}
+}  // namespace
+
+auto FGSeries::f(std::string_view t) const -> Result<Expr> { return exponential_sum(F, t); }
+
+auto FGSeries::g(std::string_view t) const -> Result<Expr> { return exponential_sum(G, t); }
 
 auto fg_series(std::size_t order) -> Result<FGSeries> {
     const Expr u = Expr::symbol("u");
@@ -794,42 +684,30 @@ auto fg_series(std::size_t order) -> Result<FGSeries> {
         Expr::product({Expr::integer(-3), u, p}),
         Expr::sum({q, Expr::product({Expr::integer(-2), Expr::power(p, Expr::integer(2))})}),
         Expr::product({Expr::integer(-1), p, Expr::sum({u, Expr::product({Expr::integer(2), q})})})};
-    FGSeries out{.order = order, .F = {Expr::integer(1)}, .G = {Expr::integer(0)}};
-    for (std::size_t n = 0; n < order; ++n) {
-        auto dF = directional_derivative(out.F[n], vars, field);
-        auto dG = directional_derivative(out.G[n], vars, field);
-        if (!dF || !dG) {
-            return make_error<FGSeries>(!dF ? dF.error() : dG.error());
-        }
-        auto Fn = expand(Expr::sum({*dF, Expr::product({Expr::integer(-1), u, out.G[n]})}));
-        auto Gn = expand(Expr::sum({out.F[n], *dG}));
-        if (!Fn || !Gn) {
-            return make_error<FGSeries>(!Fn ? Fn.error() : Gn.error());
-        }
-        out.F.push_back(std::move(*Fn));
-        out.G.push_back(std::move(*Gn));
-    }
-    return out;
+    const auto rate = [&](const Expr& x) { return directional_derivative(x, vars, field); };
+    const FGSeries start{.order = order, .F = {Expr::integer(1)}, .G = {Expr::integer(0)}};
+    return try_fold(std::views::iota(0UZ, order), start, [&](FGSeries out, std::size_t n) {
+        return zip_results(rate(out.F[n]), rate(out.G[n]))
+            .and_then(unpacked([&](const Expr& dF, const Expr& dG) {
+                return zip_results(expand(Expr::sum({dF, Expr::product({Expr::integer(-1), u, out.G[n]})})),
+                                   expand(Expr::sum({out.F[n], dG})));
+            }))
+            .transform(unpacked([&](Expr Fn, Expr Gn) {
+                out.F.push_back(std::move(Fn));
+                out.G.push_back(std::move(Gn));
+                return std::move(out);
+            }));
+    });
 }
 
 auto stumpff_series(std::size_t k, std::size_t order) -> Result<PowerSeries> {
-    std::vector<Rational> c;
-    for (std::size_t j = 0; j <= order; ++j) {
-        auto f = factorial(static_cast<std::int64_t>(2 * j + k));
-        if (!f) {
-            return make_error<PowerSeries>(f.error());
-        }
-        auto v = Rational::from_int(j % 2 == 0 ? 1 : -1).divide(*f);
-        if (!v) {
-            return make_error<PowerSeries>(v.error());
-        }
-        c.push_back(*v);
-    }
-    return PowerSeries::from_coeffs(std::move(c), order + 1);
+    return try_transform(std::views::iota(0UZ, order + 1), [k](std::size_t j) {
+        return Rational::from_int(j % 2 == 0 ? 1 : -1) / factorial(static_cast<std::int64_t>(2 * j + k));
+    }).and_then([order](std::vector<Rational> c) { return PowerSeries::from_coeffs(std::move(c), order + 1); });
 }
 
 auto stumpff_c(const Expr& z, StumpffBranch branch) -> Expr {
-    const Expr half = Expr::rational(1, 2).value();
+    const Expr half = Q(1, 2);
     if (branch == StumpffBranch::elliptic) {
         // (1 - cos sqrt z) / z
         return Expr::product(
@@ -844,8 +722,8 @@ auto stumpff_c(const Expr& z, StumpffBranch branch) -> Expr {
 }
 
 auto stumpff_s(const Expr& z, StumpffBranch branch) -> Expr {
-    const Expr half = Expr::rational(1, 2).value();
-    const Expr m32 = Expr::rational(-3, 2).value();
+    const Expr half = Q(1, 2);
+    const Expr m32 = Q(-3, 2);
     if (branch == StumpffBranch::elliptic) {
         // (sqrt z - sin sqrt z) / z^(3/2)
         return Expr::product(
@@ -870,7 +748,6 @@ namespace nimblecas::celestial {
 namespace {
 
 [[nodiscard]] auto I(std::int64_t n) -> Expr { return Expr::integer(n); }
-[[nodiscard]] auto Q(std::int64_t n, std::int64_t d) -> Expr { return Expr::rational(n, d).value(); }
 [[nodiscard]] auto S(std::string n) -> Expr { return Expr::symbol(std::move(n)); }
 [[nodiscard]] auto neg(const Expr& a) -> Expr { return Expr::product({I(-1), a}); }
 [[nodiscard]] auto sub(const Expr& a, const Expr& b) -> Expr { return Expr::sum({a, neg(b)}); }
@@ -953,15 +830,16 @@ private:
 };
 
 // All of `items` vanish; the first failure (false or an error) is returned.
-[[nodiscard]] auto all_vanish(const Adjoined& adj, const std::vector<Expr>& items)
-    -> Result<bool> {
-    for (const Expr& u : items) {
-        auto ok = adj.vanishes(u);
-        if (!ok || !*ok) {
-            return ok;
-        }
-    }
-    return true;
+// Whether test(x), a Result<bool>, holds for every x; the first failure (false or an error) decides.
+template <typename Range, typename Test>
+[[nodiscard]] auto holds_for_all(const Range& items, const Test& test) -> Result<bool> {
+    return try_find_first(items, [&](const auto& x) {
+        return test(x).transform([](bool holds) { return holds ? std::nullopt : std::optional{false}; });
+    }).transform([](const std::optional<bool>& failed) { return !failed; });
+}
+
+[[nodiscard]] auto all_vanish(const Adjoined& adj, const std::vector<Expr>& items) -> Result<bool> {
+    return holds_for_all(items, [&](const Expr& u) { return adj.vanishes(u); });
 }
 
 // The exact rational value of a constant Expr (int64 or rational), else domain_error.
@@ -983,15 +861,11 @@ private:
         (*c)->value);
 }
 
-[[nodiscard]] auto rational_expr(const Rational& r) -> Expr {
-    return r.denominator() == 1 ? Expr::integer(r.numerator())
-                                : Expr::rational(r.numerator(), r.denominator()).value();
-}
-
+// A Rational is canonical, so its denominator is not zero and the quotient always exists.
 [[nodiscard]] auto big_of(const Rational& r) -> BigRational {
     return BigRational::from_int(r.numerator())
         .divide(BigRational::from_int(r.denominator()))
-        .value();  // a canonical Rational never has a zero denominator
+        .value_or(BigRational{});
 }
 
 // The CR3BP distances squared.
@@ -1046,36 +920,17 @@ auto elements_to_state(const OrbitalElements& el, const Expr& mu) -> Result<Stat
     const ExprVector r_pf{Expr::product({radius, cos_(el.nu)}), Expr::product({radius, sin_(el.nu)}), I(0)};
     const ExprVector v_pf{neg(Expr::product({speed, sin_(el.nu)})),
                           Expr::product({speed, Expr::sum({el.e, cos_(el.nu)})}), I(0)};
-    StateVector out;
-    for (const Expr& c : matvec(R, r_pf)) {
-        auto sc = simplify(c);
-        if (!sc) {
-            return make_error<StateVector>(sc.error());
-        }
-        out.r.push_back(std::move(*sc));
-    }
-    for (const Expr& c : matvec(R, v_pf)) {
-        auto sc = simplify(c);
-        if (!sc) {
-            return make_error<StateVector>(sc.error());
-        }
-        out.v.push_back(std::move(*sc));
-    }
-    return out;
+    return zip_results(try_transform(matvec(R, r_pf), simplify), try_transform(matvec(R, v_pf), simplify))
+        .transform(unpacked([](ExprVector r, ExprVector v) { return StateVector{.r = std::move(r), .v = std::move(v)}; }));
 }
 
 auto verify_elements_round_trip() -> Result<ElementsRoundTrip> {
     const Expr p = S("p"), e = S("e"), i = S("i"), raan = S("raan"), argp = S("argp"), nu = S("nu"),
                mu = S("mu");
-    auto st = elements_to_state({p, e, i, raan, argp, nu}, mu);
-    if (!st) {
-        return make_error<ElementsRoundTrip>(st.error());
-    }
     const ExprMatrix R = perifocal_to_inertial(raan, i, argp);
     Adjoined adj;
     adj.angle(raan, "raan").angle(i, "i").angle(argp, "argp").angle(nu, "nu");
     adj.radical(mu, "sqrt_mu").radical(p, "sqrt_p");
-    ElementsRoundTrip out{};
 
     // R^T R = I.
     std::vector<Expr> orth;
@@ -1084,46 +939,35 @@ auto verify_elements_round_trip() -> Result<ElementsRoundTrip> {
             orth.push_back(sub(dot3(column(R, a), column(R, b)), I(a == b ? 1 : 0)));
         }
     }
-    auto o = all_vanish(adj, orth);
-    if (!o) return make_error<ElementsRoundTrip>(o.error());
-    out.rotation_orthogonal = *o;
-
     const Expr one_plus = Expr::sum({I(1), Expr::product({e, cos_(nu)})});
     const Expr radius = Expr::product({p, inv(one_plus)});
-    auto rr = adj.vanishes(sub(dot3(st->r, st->r), sq(radius)));
-    if (!rr) return make_error<ElementsRoundTrip>(rr.error());
-    out.radius = *rr;
-
-    const ExprVector h = cross3(st->r, st->v);
     const Expr sqrt_mu_p = Expr::product({Expr::power(mu, Q(1, 2)), Expr::power(p, Q(1, 2))});
     const ExprVector w = column(R, 2);
-    std::vector<Expr> hk;
-    for (std::size_t k = 0; k < 3; ++k) {
-        hk.push_back(sub(h[k], Expr::product({sqrt_mu_p, w[k]})));
-    }
-    auto hv = all_vanish(adj, hk);
-    if (!hv) return make_error<ElementsRoundTrip>(hv.error());
-    out.angular_momentum = *hv;
-
-    const ExprVector vxh = cross3(st->v, h);
     const ExprVector P = column(R, 0);
-    std::vector<Expr> ek;
-    for (std::size_t k = 0; k < 3; ++k) {
-        ek.push_back(Expr::sum({Expr::product({vxh[k], inv(mu)}),
-                                neg(Expr::product({st->r[k], one_plus, inv(p)})),
-                                neg(Expr::product({e, P[k]}))}));
-    }
-    auto ev = all_vanish(adj, ek);
-    if (!ev) return make_error<ElementsRoundTrip>(ev.error());
-    out.eccentricity_vector = *ev;
-
-    const Expr energy = Expr::sum(
-        {Expr::product({Q(1, 2), dot3(st->v, st->v)}), neg(Expr::product({mu, one_plus, inv(p)})),
-         Expr::product({Q(1, 2), mu, sub(I(1), sq(e)), inv(p)})});
-    auto en = adj.vanishes(energy);
-    if (!en) return make_error<ElementsRoundTrip>(en.error());
-    out.energy = *en;
-    return out;
+    return elements_to_state({p, e, i, raan, argp, nu}, mu).and_then([&](const StateVector& st) {
+        const ExprVector h = cross3(st.r, st.v);
+        const ExprVector vxh = cross3(st.v, h);
+        std::vector<Expr> hk;
+        std::vector<Expr> ek;
+        for (std::size_t k = 0; k < 3; ++k) {
+            hk.push_back(sub(h[k], Expr::product({sqrt_mu_p, w[k]})));
+            ek.push_back(Expr::sum({Expr::product({vxh[k], inv(mu)}),
+                                    neg(Expr::product({st.r[k], one_plus, inv(p)})),
+                                    neg(Expr::product({e, P[k]}))}));
+        }
+        const Expr energy = Expr::sum(
+            {Expr::product({Q(1, 2), dot3(st.v, st.v)}), neg(Expr::product({mu, one_plus, inv(p)})),
+             Expr::product({Q(1, 2), mu, sub(I(1), sq(e)), inv(p)})});
+        return zip_results(all_vanish(adj, orth), adj.vanishes(sub(dot3(st.r, st.r), sq(radius))), all_vanish(adj, hk),
+                           all_vanish(adj, ek), adj.vanishes(energy))
+            .transform(unpacked([](bool rotation, bool distance, bool momentum, bool eccentricity, bool total) {
+                return ElementsRoundTrip{.rotation_orthogonal = rotation,
+                                         .radius = distance,
+                                         .angular_momentum = momentum,
+                                         .eccentricity_vector = eccentricity,
+                                         .energy = total};
+            }));
+    });
 }
 
 // ---------------------------------------------------------------------------
@@ -1141,93 +985,95 @@ auto cr3bp_jacobi(const Expr& mu) -> Expr {
 }
 
 auto cr3bp_vector_field(const Expr& mu) -> Result<ExprVector> {
-    auto grad = gradient(cr3bp_potential(mu), {"x", "y", "z"});
-    if (!grad) {
-        return make_error<ExprVector>(grad.error());
-    }
-    return ExprVector{S("xd"), S("yd"), S("zd"),
-                      Expr::sum({Expr::product({I(2), S("yd")}), (*grad)[0]}),
-                      Expr::sum({Expr::product({I(-2), S("xd")}), (*grad)[1]}), (*grad)[2]};
+    return gradient(cr3bp_potential(mu), {"x", "y", "z"}).transform([](const ExprVector& grad) {
+        return ExprVector{S("xd"), S("yd"), S("zd"),
+                          Expr::sum({Expr::product({I(2), S("yd")}), grad[0]}),
+                          Expr::sum({Expr::product({I(-2), S("xd")}), grad[1]}), grad[2]};
+    });
 }
 
 auto cr3bp_jacobi_conserved(const Expr& mu) -> Result<bool> {
-    auto field = cr3bp_vector_field(mu);
-    if (!field) {
-        return make_error<bool>(field.error());
-    }
-    auto dC = directional_derivative(cr3bp_jacobi(mu), {"x", "y", "z", "xd", "yd", "zd"}, *field);
-    if (!dC) {
-        return make_error<bool>(dC.error());
-    }
     Adjoined adj;
     adj.radical(r1_squared(mu), "r1").radical(r2_squared(mu), "r2");
-    return adj.vanishes(*dC);
+    return cr3bp_vector_field(mu)
+        .and_then([&](const ExprVector& field) {
+            return directional_derivative(cr3bp_jacobi(mu), {"x", "y", "z", "xd", "yd", "zd"}, field);
+        })
+        .and_then([&](const Expr& dC) { return adj.vanishes(dC); });
 }
 
 auto cr3bp_triangular_points(const Expr& mu) -> TriangularPoints {
     const Expr half_root3 = Expr::product({Q(1, 2), Expr::power(I(3), Q(1, 2))});
-    const auto canon = [](const Expr& u) {
-        auto s = simplify(u);
-        return s ? *s : u;  // rational folding of these few terms cannot overflow
-    };
+    const auto canon = [](const Expr& u) { return simplify(u).value_or(u); };
     return {.l4 = {canon(sub(Q(1, 2), mu)), canon(half_root3), I(0)},
             .l5 = {canon(sub(Q(1, 2), mu)), canon(neg(half_root3)), I(0)}};
 }
 
 auto cr3bp_verify_triangular(const Expr& mu) -> Result<bool> {
-    auto grad = gradient(cr3bp_potential(mu), {"x", "y", "z"});
-    if (!grad) {
-        return make_error<bool>(grad.error());
-    }
     const auto rel = sqrt3_relation();
-    for (const int sign : {1, -1}) {
-        const ExprVector pt = triangular_with_symbol(mu, sign);
-        for (const Expr& g : *grad) {
-            auto ok = is_zero_modulo(at_point(g, pt), rel);
-            if (!ok || !*ok) {
-                return ok;
-            }
-        }
-    }
-    return true;
+    return gradient(cr3bp_potential(mu), {"x", "y", "z"}).and_then([&](const ExprVector& grad) {
+        return holds_for_all(std::array{1, -1}, [&](int sign) {
+            const ExprVector pt = triangular_with_symbol(mu, sign);
+            return holds_for_all(grad, [&](const Expr& g) { return is_zero_modulo(at_point(g, pt), rel); });
+        });
+    });
 }
 
 auto cr3bp_collinear_polynomial(const Rational& mu, CollinearPoint which) -> Result<RationalPoly> {
     if (mu.numerator() <= 0 || mu.numerator() > mu.denominator() / 2) {
         return make_error<RationalPoly>(MathError::domain_error);  // need 0 < mu <= 1/2
     }
-    auto one_minus = Rational::from_int(1).subtract(mu);
-    auto mu_minus_one = mu.subtract(Rational::from_int(1));
-    if (!one_minus || !mu_minus_one) {
-        return make_error<RationalPoly>(MathError::overflow);
-    }
     const RationalPoly x = RationalPoly::monomial(Rational::from_int(1), 1);
-    const RationalPoly a = RationalPoly::from_coeffs({mu, Rational::from_int(1)});             // x + mu
-    const RationalPoly b = RationalPoly::from_coeffs({*mu_minus_one, Rational::from_int(1)});  // x - 1 + mu
     // Signs of (x + mu) and (x - 1 + mu) in the region.
     const int s1 = which == CollinearPoint::L3 ? -1 : 1;
     const int s2 = which == CollinearPoint::L1 ? -1 : which == CollinearPoint::L2 ? 1 : -1;
-    auto a2 = a.multiply(a);
-    auto b2 = b.multiply(b);
-    if (!a2 || !b2) {
-        return make_error<RationalPoly>(MathError::overflow);
-    }
-    // x a^2 b^2 - s1 (1 - mu) b^2 - s2 mu a^2.
-    auto t1 = x.multiply(*a2).and_then([&](const RationalPoly& v) { return v.multiply(*b2); });
-    auto t2 = b2->scale(Rational::from_int(-s1).multiply(*one_minus).value());
-    auto t3 = a2->scale(Rational::from_int(-s2).multiply(mu).value());
-    if (!t1 || !t2 || !t3) {
-        return make_error<RationalPoly>(MathError::overflow);
-    }
-    return t1->add(*t2).and_then([&](const RationalPoly& v) { return v.add(*t3); });
+    const auto scaled = [](const RationalPoly& p, const Result<Rational>& factor) {
+        return factor.and_then([&](const Rational& f) { return p.scale(f); });
+    };
+    return zip_results(Rational::from_int(1).subtract(mu), mu.subtract(Rational::from_int(1)))
+        .and_then(unpacked([&](const Rational& one_minus, const Rational& mu_minus_one) {
+            const RationalPoly a = RationalPoly::from_coeffs({mu, Rational::from_int(1)});            // x + mu
+            const RationalPoly b = RationalPoly::from_coeffs({mu_minus_one, Rational::from_int(1)});  // x - 1 + mu
+            return zip_results(a.multiply(a), b.multiply(b)).and_then(unpacked([&](const RationalPoly& a2, const RationalPoly& b2) {
+                // x a^2 b^2 - s1 (1 - mu) b^2 - s2 mu a^2.
+                return x.multiply(a2) * b2 + scaled(b2, Rational::from_int(-s1).multiply(one_minus)) +
+                       scaled(a2, Rational::from_int(-s2).multiply(mu));
+            }));
+        }))
+        .transform_error([](MathError) { return MathError::overflow; });
 }
+
+namespace {
+
+// The root of p in the region (a, b], which must be the only one there.
+[[nodiscard]] auto isolated_root(const RationalPoly& p, bool irreducible, const RootInterval& region,
+                                 const BigRational& width) -> Result<RealAlgebraic> {
+    const BigRationalPoly bp = BigRationalPoly::from_ratpoly(p);
+    return count_real_roots(bp, region.lo, region.hi)
+        .and_then([&](std::size_t count) {
+            return count == 1 ? refine_root(bp, region, width) : make_error<RootInterval>(MathError::domain_error);
+        })
+        .transform([&](RootInterval iv) {
+            return RealAlgebraic{.polynomial = p, .irreducible = irreducible, .interval = std::move(iv)};
+        });
+}
+
+// The irreducible factor of p with exactly one root in the region; empty when none was found.
+[[nodiscard]] auto factor_with_root(const RationalPoly& p, const RootInterval& region) -> std::optional<RationalPoly> {
+    return factor_over_Q(p).transform([&](const auto& factors) -> std::optional<RationalPoly> {
+        for (const auto& [f, mult] : factors) {
+            if (count_real_roots(BigRationalPoly::from_ratpoly(f), region.lo, region.hi) == std::size_t{1}) {
+                return f;
+            }
+        }
+        return std::nullopt;
+    }).value_or(std::nullopt);
+}
+
+}  // namespace
 
 auto cr3bp_collinear_point(const Rational& mu, CollinearPoint which, const BigRational& width)
     -> Result<RealAlgebraic> {
-    auto quintic = cr3bp_collinear_polynomial(mu, which);
-    if (!quintic) {
-        return make_error<RealAlgebraic>(quintic.error());
-    }
     const BigRational m = big_of(mu);
     const BigRational one = BigRational::from_int(1);
     const BigRational two = BigRational::from_int(2);
@@ -1238,143 +1084,71 @@ auto cr3bp_collinear_point(const Rational& mu, CollinearPoint which, const BigRa
         case CollinearPoint::L2: region = {one.subtract(m), two}; break;
         case CollinearPoint::L3: region = {two.negate(), m.negate()}; break;
     }
-    // Prefer the irreducible factor that carries the root (the minimal polynomial).
-    RationalPoly poly = *quintic;
-    bool irreducible = false;
-    if (auto factors = factor_over_Q(*quintic); factors) {
-        for (const auto& [f, mult] : *factors) {
-            auto c = count_real_roots(BigRationalPoly::from_ratpoly(f), region.lo, region.hi);
-            if (c && *c == 1) {
-                poly = f;
-                irreducible = NumberField::create(f).has_value();  // algnum proves it
-                break;
-            }
-        }
-    }
-    const BigRationalPoly bp = BigRationalPoly::from_ratpoly(poly);
-    auto count = count_real_roots(bp, region.lo, region.hi);
-    if (!count) {
-        return make_error<RealAlgebraic>(count.error());
-    }
-    if (*count != 1) {
-        return make_error<RealAlgebraic>(MathError::domain_error);
-    }
-    auto iv = refine_root(bp, region, width);
-    if (!iv) {
-        return make_error<RealAlgebraic>(iv.error());
-    }
-    return RealAlgebraic{.polynomial = poly, .irreducible = irreducible, .interval = *iv};
+    return cr3bp_collinear_polynomial(mu, which).and_then([&](const RationalPoly& quintic) {
+        // Prefer the irreducible factor that carries the root (the minimal polynomial).
+        const auto minimal = factor_with_root(quintic, region);
+        return minimal ? isolated_root(*minimal, NumberField::create(*minimal).has_value(), region, width)  // algnum proves it
+                       : isolated_root(quintic, false, region, width);
+    });
 }
 
 auto cr3bp_l4_linearisation(const Expr& mu) -> Result<ExprMatrix> {
-    auto H = hessian(cr3bp_potential(mu), {"x", "y"});
-    if (!H) {
-        return make_error<ExprMatrix>(H.error());
-    }
     const ExprVector pt = triangular_with_symbol(mu, 1);
     const auto rel = sqrt3_relation();
-    std::array<std::array<Expr, 2>, 2> h{{{I(0), I(0)}, {I(0), I(0)}}};
-    for (std::size_t a = 0; a < 2; ++a) {
-        for (std::size_t b = 0; b < 2; ++b) {
-            auto reduced = expand_modulo(at_point((*H)[a][b], pt), rel);
-            if (!reduced) {
-                return make_error<ExprMatrix>(reduced.error());
-            }
-            auto out = with_sqrt3(*reduced);
-            if (!out) {
-                return make_error<ExprMatrix>(out.error());
-            }
-            h[a][b] = *out;
-        }
-    }
-    return ExprMatrix{{I(0), I(0), I(1), I(0)},
-                      {I(0), I(0), I(0), I(1)},
-                      {h[0][0], h[0][1], I(0), I(2)},
-                      {h[1][0], h[1][1], I(-2), I(0)}};
+    const auto at_l4 = [&](const Expr& u) { return expand_modulo(at_point(u, pt), rel).and_then(with_sqrt3); };
+    return hessian(cr3bp_potential(mu), {"x", "y"})
+        .and_then([&](const ExprMatrix& H) { return zip_results(at_l4(H[0][0]), at_l4(H[0][1]), at_l4(H[1][0]), at_l4(H[1][1])); })
+        .transform(unpacked([](const Expr& xx, const Expr& xy, const Expr& yx, const Expr& yy) {
+            return ExprMatrix{{I(0), I(0), I(1), I(0)},
+                              {I(0), I(0), I(0), I(1)},
+                              {xx, xy, I(0), I(2)},
+                              {yx, yy, I(-2), I(0)}};
+        }));
 }
 
 auto cr3bp_l4_characteristic_polynomial(const Expr& mu, std::string_view lambda) -> Result<Expr> {
-    auto A = cr3bp_l4_linearisation(mu);
-    if (!A) {
-        return make_error<Expr>(A.error());
-    }
     const Expr lam = Expr::symbol(std::string(lambda));
-    ExprMatrix M = *A;
-    for (std::size_t r = 0; r < 4; ++r) {
-        for (std::size_t c = 0; c < 4; ++c) {
-            // sqrt(3) back to the adjoined symbol so the determinant reduces exactly.
-            const Expr a = substitute(M[r][c], Expr::power(I(3), Q(1, 2)), S("sqrt3"));
-            M[r][c] = r == c ? sub(lam, a) : neg(a);
-        }
-    }
-    auto det = expr_determinant(M);
-    if (!det) {
-        return det;
-    }
-    auto reduced = expand_modulo(*det, sqrt3_relation());
-    if (!reduced) {
-        return reduced;
-    }
-    if (!free_of(*reduced, S("sqrt3"))) {
-        return make_error<Expr>(MathError::not_implemented);  // must be rational in mu
-    }
-    return reduced;
+    return cr3bp_l4_linearisation(mu)
+        .and_then([&](ExprMatrix M) {
+            for (std::size_t r = 0; r < 4; ++r) {
+                for (std::size_t c = 0; c < 4; ++c) {
+                    // sqrt(3) back to the adjoined symbol so the determinant reduces exactly.
+                    const Expr a = substitute(M[r][c], Expr::power(I(3), Q(1, 2)), S("sqrt3"));
+                    M[r][c] = r == c ? sub(lam, a) : neg(a);
+                }
+            }
+            return expr_determinant(M);
+        })
+        .and_then([](const Expr& det) { return expand_modulo(det, sqrt3_relation()); })
+        .and_then([](Expr reduced) {
+            // It must be rational in mu.
+            return free_of(reduced, S("sqrt3")) ? Result<Expr>{std::move(reduced)} : make_error<Expr>(MathError::not_implemented);
+        });
 }
 
 auto cr3bp_routh_discriminant(const Expr& mu) -> Result<Expr> {
-    auto p = cr3bp_l4_characteristic_polynomial(mu, "lambda");
-    if (!p) {
-        return p;
-    }
-    auto c = taylor_coefficients(*p, "lambda", I(0), 4);
-    if (!c) {
-        return make_error<Expr>(c.error());
-    }
-    // lambda^4 + b lambda^2 + c0, monic: b = c[2], c0 = c[0]; disc = b^2 - 4 c0.
-    return expand(sub(sq((*c)[2]), Expr::product({I(4), (*c)[0]})));
+    return cr3bp_l4_characteristic_polynomial(mu, "lambda")
+        .and_then([](const Expr& p) { return taylor_coefficients(p, "lambda", I(0), 4); })
+        .and_then([](const std::vector<Expr>& c) {
+            // lambda^4 + b lambda^2 + c0, monic: b = c[2], c0 = c[0]; disc = b^2 - 4 c0.
+            return expand(sub(sq(c[2]), Expr::product({I(4), c[0]})));
+        });
 }
 
 auto routh_critical_mass_ratio(const BigRational& width) -> Result<RealAlgebraic> {
     const RationalPoly q = RationalPoly::from_coeffs(
         {Rational::from_int(1), Rational::from_int(-27), Rational::from_int(27)});
-    const BigRationalPoly bq = BigRationalPoly::from_ratpoly(q);
-    const RootInterval region{BigRational::from_int(0), BigRational::from_int(1).divide(BigRational::from_int(2)).value()};
-    auto count = count_real_roots(bq, region.lo, region.hi);
-    if (!count) {
-        return make_error<RealAlgebraic>(count.error());
-    }
-    if (*count != 1) {
-        return make_error<RealAlgebraic>(MathError::domain_error);
-    }
-    auto iv = refine_root(bq, region, width);
-    if (!iv) {
-        return make_error<RealAlgebraic>(iv.error());
-    }
-    return RealAlgebraic{.polynomial = q, .irreducible = NumberField::create(q).has_value(), .interval = *iv};
+    return BigRational::from_int(1).divide(BigRational::from_int(2)).and_then([&](const BigRational& half) {
+        return isolated_root(q, NumberField::create(q).has_value(), {BigRational::from_int(0), half}, width);
+    });
 }
 
 auto cr3bp_l4_stability(const Rational& mu) -> Result<EvenSpectrum> {
-    auto p = cr3bp_l4_characteristic_polynomial(S("mu"), "lambda");
-    if (!p) {
-        return make_error<EvenSpectrum>(p.error());
-    }
-    auto at = simplify(substitute(*p, S("mu"), rational_expr(mu)));
-    if (!at) {
-        return make_error<EvenSpectrum>(at.error());
-    }
-    auto c = taylor_coefficients(*at, "lambda", I(0), 4);
-    if (!c) {
-        return make_error<EvenSpectrum>(c.error());
-    }
-    std::vector<Rational> coeffs;
-    for (const Expr& e : *c) {
-        auto r = to_rational(e);
-        if (!r) {
-            return make_error<EvenSpectrum>(r.error());
-        }
-        coeffs.push_back(*r);
-    }
-    return classify_even_spectrum(RationalPoly::from_coeffs(std::move(coeffs)));
+    return cr3bp_l4_characteristic_polynomial(S("mu"), "lambda")
+        .and_then([&](const Expr& p) { return simplify(substitute(p, S("mu"), as_expr(mu))); })
+        .and_then([](const Expr& at) { return taylor_coefficients(at, "lambda", I(0), 4); })
+        .and_then([](const std::vector<Expr>& c) { return try_transform(c, to_rational); })
+        .and_then([](std::vector<Rational> coeffs) { return classify_even_spectrum(RationalPoly::from_coeffs(std::move(coeffs))); });
 }
 
 }  // namespace nimblecas::celestial
@@ -1419,33 +1193,20 @@ namespace {
 }
 
 [[nodiscard]] auto central_binomial_over_power(std::int64_t k) -> Result<Rational> {
-    // C(k, k/2) / 2^k for even k.
-    Rational acc = Rational::from_int(1);
-    for (std::int64_t j = 1; j <= k / 2; ++j) {
-        auto next = acc.multiply(Rational::make(k / 2 + j, j).value());
-        if (!next) {
-            return next;
-        }
-        acc = *next;
-    }
-    for (std::int64_t j = 0; j < k; ++j) {
-        auto next = acc.divide(Rational::from_int(2));
-        if (!next) {
-            return next;
-        }
-        acc = *next;
-    }
-    return acc;
+    // C(k, k/2) / 2^k for even k >= 0.
+    return try_fold(std::views::iota(std::int64_t{1}, k / 2 + 1), Rational::from_int(1),
+                    [k](const Rational& acc, std::int64_t j) { return acc * Rational::make(k / 2 + j, j); })
+        .and_then([k](const Rational& binomial) {
+            return try_fold(std::views::iota(std::int64_t{0}, k), binomial,
+                            [](const Rational& acc, std::int64_t) { return acc.divide(Rational::from_int(2)); });
+        });
 }
 
 [[nodiscard]] auto at_zero_trig(const Expr& u) -> Result<Expr> {
-    auto canon = simplify(u);  // sin(1*0) -> sin(0) before matching
-    if (!canon) {
-        return canon;
-    }
-    Expr w = substitute(*canon, Expr::apply("sin", {I(0)}), I(0));
-    w = substitute(w, Expr::apply("cos", {I(0)}), I(1));
-    return simplify(w);
+    return simplify(u).and_then([](const Expr& canon) {  // sin(1*0) -> sin(0) before matching
+        const Expr w = substitute(canon, Expr::apply("sin", {I(0)}), I(0));
+        return simplify(substitute(w, Expr::apply("cos", {I(0)}), I(1)));
+    });
 }
 
 [[nodiscard]] auto sqrt_(const Expr& a) -> Expr { return Expr::power(a, Q(1, 2)); }
@@ -1453,121 +1214,128 @@ namespace {
 
 // The radical-free polynomial in R of a condition built from sqrt(R), sqrt(1 + R), sqrt(2):
 // clear the monomial denominators, then multiply by every sign conjugate (u, q, s2 -> ±).
-[[nodiscard]] auto radical_norm(const Expr& cond) -> Result<RationalPoly> {
-    const Expr R = S("R");
-    Adjoined adj;
-    adj.radical(R, "u").radical(Expr::sum({I(1), R}), "q").radical(I(2), "s2");
-    auto expanded = expand(adj.atomise(cond));
-    if (!expanded) {
-        return make_error<RationalPoly>(expanded.error());
-    }
-    // Clear denominators u^-a q^-b R^-c (each nonzero for R > 0).
+// u times the powers of u, q and R that clear its denominators u^-a q^-b R^-c (each nonzero for R > 0).
+[[nodiscard]] auto without_denominators(const Expr& expanded) -> Result<Expr> {
     std::vector<std::pair<std::string, std::int64_t>> need{{"u", 0}, {"q", 0}, {"R", 0}};
-    for (const Expr& t : terms_of(*expanded)) {
+    for (const Expr& t : terms_of(expanded)) {
         for (const Expr& f : factors_of(t)) {
             for (auto& [name, k] : need) {
-                auto d = symbol_degree(f, name);
+                const auto d = symbol_degree(f, name);
                 if (!d) {
-                    return make_error<RationalPoly>(MathError::not_implemented);
+                    return make_error<Expr>(MathError::not_implemented);
                 }
                 k = std::max(k, -*d);
             }
         }
     }
-    std::vector<Expr> cleared;
-    for (const Expr& t : terms_of(*expanded)) {
+    return try_transform(terms_of(expanded), [&](const Expr& t) {
         std::vector<Expr> f{t};
         for (const auto& [name, k] : need) {
             f.push_back(Expr::power(S(name), I(k)));
         }
-        auto st = simplify(Expr::product(std::move(f)));
-        if (!st) {
-            return make_error<RationalPoly>(st.error());
-        }
-        cleared.push_back(*st);
-    }
-    auto P = expand_modulo(Expr::sum(std::move(cleared)), adj.relations());
-    if (!P) {
-        return make_error<RationalPoly>(P.error());
-    }
-    // Norm over the 2^3 sign conjugates.
-    Expr norm = I(1);
-    for (int mask = 0; mask < 8; ++mask) {
-        Expr c = *P;
-        if (mask & 1) c = substitute(c, S("u"), neg(S("u")));
-        if (mask & 2) c = substitute(c, S("q"), neg(S("q")));
-        if (mask & 4) c = substitute(c, S("s2"), neg(S("s2")));
-        auto prod = expand_modulo(Expr::product({norm, c}), adj.relations());
-        if (!prod) {
-            return make_error<RationalPoly>(prod.error());
-        }
-        norm = *prod;
-    }
-    if (!free_of(norm, S("u")) || !free_of(norm, S("q")) || !free_of(norm, S("s2"))) {
-        return make_error<RationalPoly>(MathError::not_implemented);
-    }
-    // Coefficients in R (a polynomial: read them off by Taylor at 0, generously bounded).
-    auto coeffs = taylor_coefficients(norm, "R", I(0), 48);
-    if (!coeffs) {
-        return make_error<RationalPoly>(coeffs.error());
-    }
-    std::vector<Rational> rc;
-    for (const Expr& c : *coeffs) {
-        auto r = to_rational(c);
-        if (!r) {
-            return make_error<RationalPoly>(r.error());
-        }
-        rc.push_back(*r);
-    }
-    auto poly = RationalPoly::from_coeffs(std::move(rc));
-    // The bound must have been enough: the norm minus its read-off polynomial is zero.
-    std::vector<Expr> back;
-    for (std::int64_t k = 0; k <= poly.degree(); ++k) {
-        back.push_back(Expr::product({rational_expr(poly.coefficient(static_cast<std::size_t>(k))),
-                                      Expr::power(R, I(k))}));
-    }
-    auto diff0 = expand(sub(norm, Expr::sum(std::move(back))));
-    if (!diff0 || !diff0->is_equivalent_to(I(0))) {
-        return make_error<RationalPoly>(MathError::not_implemented);
-    }
-    return poly;
+        return simplify(Expr::product(std::move(f)));
+    }).transform([](std::vector<Expr> cleared) { return Expr::sum(std::move(cleared)); });
+}
+
+// The polynomial in the symbol R that u is, read off by Taylor at 0, generously bounded.
+[[nodiscard]] auto polynomial_in_R(const Expr& u) -> Result<RationalPoly> {
+    return taylor_coefficients(u, "R", I(0), 48)
+        .and_then([](const std::vector<Expr>& coeffs) { return try_transform(coeffs, to_rational); })
+        .and_then([&](std::vector<Rational> rc) {
+            auto poly = RationalPoly::from_coeffs(std::move(rc));
+            // The bound must have been enough: u minus its read-off polynomial is zero.
+            std::vector<Expr> back;
+            for (std::int64_t k = 0; k <= poly.degree(); ++k) {
+                back.push_back(Expr::product({as_expr(poly.coefficient(static_cast<std::size_t>(k))), Expr::power(S("R"), I(k))}));
+            }
+            const bool complete = expand(sub(u, Expr::sum(std::move(back))))
+                                      .transform([](const Expr& rest) { return rest.is_equivalent_to(I(0)); })
+                                      .value_or(false);
+            return complete ? Result<RationalPoly>{std::move(poly)} : make_error<RationalPoly>(MathError::not_implemented);
+        });
+}
+
+[[nodiscard]] auto radical_norm(const Expr& cond) -> Result<RationalPoly> {
+    const Expr R = S("R");
+    Adjoined adj;
+    adj.radical(R, "u").radical(Expr::sum({I(1), R}), "q").radical(I(2), "s2");
+    const auto reduced = [&](const Expr& u) { return expand_modulo(u, adj.relations()); };
+    return expand(adj.atomise(cond))
+        .and_then(without_denominators)
+        .and_then(reduced)
+        .and_then([&](const Expr& P) {
+            // Norm over the 2^3 sign conjugates.
+            return try_fold(std::views::iota(0, 8), I(1), [&](const Expr& norm, int mask) {
+                Expr c = P;
+                if (mask & 1) c = substitute(c, S("u"), neg(S("u")));
+                if (mask & 2) c = substitute(c, S("q"), neg(S("q")));
+                if (mask & 4) c = substitute(c, S("s2"), neg(S("s2")));
+                return reduced(Expr::product({norm, c}));
+            });
+        })
+        .and_then([](const Expr& norm) {
+            return free_of(norm, S("u")) && free_of(norm, S("q")) && free_of(norm, S("s2"))
+                       ? polynomial_in_R(norm)
+                       : make_error<RationalPoly>(MathError::not_implemented);
+        });
 }
 
 [[nodiscard]] auto make_crossover(const Expr& condition, const RationalPoly& claimed,
                                   std::int64_t lo, std::int64_t hi,
                                   const std::function<double(double)>& numeric,
                                   const BigRational& width) -> Result<Crossover> {
-    auto norm = radical_norm(condition);
-    if (!norm) {
-        return make_error<Crossover>(norm.error());
-    }
-    auto dm = norm->divide(claimed);
-    if (!dm) {
-        return make_error<Crossover>(dm.error());
-    }
     const RootInterval region{BigRational::from_int(lo), BigRational::from_int(hi)};
-    const BigRationalPoly bc = BigRationalPoly::from_ratpoly(claimed);
-    auto cc = count_real_roots(bc, region.lo, region.hi);
-    auto cn = count_real_roots(BigRationalPoly::from_ratpoly(*norm), region.lo, region.hi);
-    if (!cc || !cn) {
-        return make_error<Crossover>(!cc ? cc.error() : cn.error());
+    const auto roots_of = [&](const RationalPoly& p) {
+        return count_real_roots(BigRationalPoly::from_ratpoly(p), region.lo, region.hi);
+    };
+    return radical_norm(condition).and_then([&](const RationalPoly& norm) {
+        return zip_results(norm.divide(claimed), roots_of(claimed), roots_of(norm))
+            .and_then(unpacked([&](const auto& division, std::size_t of_claimed, std::size_t of_norm) -> Result<Crossover> {
+                // The condition changes sign on the region (numeric, large margin), the norm has exactly
+                // one root there, and the claimed polynomial has it: so that root IS the crossover.
+                const double flo = numeric(static_cast<double>(lo));
+                const double fhi = numeric(static_cast<double>(hi));
+                if (of_claimed != 1 || of_norm != 1 || !((flo < 0.0) != (fhi < 0.0))) {
+                    return make_error<Crossover>(MathError::domain_error);
+                }
+                return isolated_root(claimed, NumberField::create(claimed).has_value(), region, width)
+                    .transform([&](RealAlgebraic root) {
+                        return Crossover{.value = std::move(root), .norm = norm, .divides_norm = division.remainder.is_zero()};
+                    });
+            }));
+    });
+}
+
+// The mean over an angle of one expanded term with the sine and the cosine as symbols; empty when it is 0.
+[[nodiscard]] auto mean_of_term(const Expr& term, const std::string& c_name, const std::string& s_name)
+    -> Result<std::optional<Expr>> {
+    std::int64_t kc = 0;
+    std::int64_t ks = 0;
+    std::vector<Expr> rest;
+    for (const Expr& f : factors_of(term)) {
+        const auto dc = symbol_degree(f, c_name);
+        const auto ds = symbol_degree(f, s_name);
+        if (!dc || !ds || *dc < 0 || *ds < 0) {
+            return make_error<std::optional<Expr>>(MathError::not_implemented);
+        }
+        if (*dc > 0) {
+            kc += *dc;
+        } else if (*ds > 0) {
+            ks += *ds;
+        } else {
+            if (!free_of(f, S(c_name)) || !free_of(f, S(s_name))) {
+                return make_error<std::optional<Expr>>(MathError::not_implemented);  // e.g. inside a sum
+            }
+            rest.push_back(f);
+        }
     }
-    // The condition changes sign on the region (numeric, large margin), the norm has exactly
-    // one root there, and the claimed polynomial has it: so that root IS the crossover.
-    const double flo = numeric(static_cast<double>(lo));
-    const double fhi = numeric(static_cast<double>(hi));
-    if (*cc != 1 || *cn != 1 || !((flo < 0.0) != (fhi < 0.0))) {
-        return make_error<Crossover>(MathError::domain_error);
+    if (ks % 2 == 1 || kc % 2 == 1) {
+        return std::nullopt;  // odd in sin (after reduction ks <= 1) or in cos
     }
-    auto iv = refine_root(bc, region, width);
-    if (!iv) {
-        return make_error<Crossover>(iv.error());
-    }
-    return Crossover{.value = {.polynomial = claimed,
-                               .irreducible = NumberField::create(claimed).has_value(),
-                               .interval = *iv},
-                     .norm = *norm,
-                     .divides_norm = dm->remainder.is_zero()};
+    return central_binomial_over_power(kc).transform([&](const Rational& weight) {
+        rest.push_back(as_expr(weight));
+        return std::optional{Expr::product(std::move(rest))};
+    });
 }
 
 }  // namespace
@@ -1582,48 +1350,19 @@ auto mean_over_angle(const Expr& u, const Expr& theta) -> Result<Expr> {
     if (!free_of(w, theta)) {
         return make_error<Expr>(MathError::not_implemented);  // theta outside sin/cos
     }
-    auto red = expand_modulo(w, adj.relations());
-    if (!red) {
-        return red;
-    }
-    const std::string c_name = "cos_mean_angle";
-    const std::string s_name = "sin_mean_angle";
-    std::vector<Expr> out;
-    for (const Expr& term : terms_of(*red)) {
-        std::int64_t kc = 0;
-        std::int64_t ks = 0;
-        std::vector<Expr> rest;
-        for (const Expr& f : factors_of(term)) {
-            auto dc = symbol_degree(f, c_name);
-            auto ds = symbol_degree(f, s_name);
-            if (!dc || !ds || *dc < 0 || *ds < 0) {
-                return make_error<Expr>(MathError::not_implemented);
-            }
-            if (*dc > 0) {
-                kc += *dc;
-            } else if (*ds > 0) {
-                ks += *ds;
-            } else {
-                if (!free_of(f, S(c_name)) || !free_of(f, S(s_name))) {
-                    return make_error<Expr>(MathError::not_implemented);  // e.g. inside a sum
+    return expand_modulo(w, adj.relations())
+        .and_then([](const Expr& red) {
+            return try_transform(terms_of(red), [](const Expr& term) { return mean_of_term(term, "cos_mean_angle", "sin_mean_angle"); });
+        })
+        .and_then([](const std::vector<std::optional<Expr>>& means) {
+            std::vector<Expr> out;
+            for (const auto& mean : means) {
+                if (mean) {
+                    out.push_back(*mean);
                 }
-                rest.push_back(f);
             }
-        }
-        if (ks % 2 == 1 || kc % 2 == 1) {
-            continue;  // odd in sin (after reduction ks <= 1) or in cos: mean zero
-        }
-        auto weight = central_binomial_over_power(kc);
-        if (!weight) {
-            return make_error<Expr>(weight.error());
-        }
-        rest.push_back(rational_expr(*weight));
-        out.push_back(Expr::product(std::move(rest)));
-    }
-    if (out.empty()) {
-        return I(0);
-    }
-    return expand(Expr::sum(std::move(out)));
+            return out.empty() ? Result<Expr>{I(0)} : expand(Expr::sum(std::move(out)));
+        });
 }
 
 auto j2_averaged_disturbing_function() -> Result<Expr> {
@@ -1639,62 +1378,41 @@ auto j2_averaged_disturbing_function() -> Result<Expr> {
         {sin_(i), Expr::sum({Expr::product({sin_(argp), cos_(nu)}), Expr::product({cos_(argp), sin_(nu)})})});
     const Expr R = Expr::product({mu, J2, sq(Re), r_m3,
                                   sub(Q(1, 2), Expr::product({Q(3, 2), sq(sin_phi)}))});
-    // dM = (r/a)^2 (1 - e^2)^(-1/2) dnu.
-    auto integrand = simplify(Expr::product({R, r_over_a_2, Expr::power(one_minus_e2, Q(-1, 2))}));
-    if (!integrand) {
-        return integrand;
-    }
-    auto mean = mean_over_angle(*integrand, nu);
-    if (!mean) {
-        return mean;
-    }
     // sin^2 argp + cos^2 argp = 1 removes argp.
     Adjoined adj;
     adj.angle(argp, "argp");
-    auto red = expand_modulo(adj.atomise(*mean), adj.relations());
-    if (!red) {
-        return red;
-    }
-    if (!free_of(*red, S("sin_argp")) || !free_of(*red, S("cos_argp"))) {
-        return make_error<Expr>(MathError::not_implemented);
-    }
-    return red;
+    // dM = (r/a)^2 (1 - e^2)^(-1/2) dnu.
+    return simplify(Expr::product({R, r_over_a_2, Expr::power(one_minus_e2, Q(-1, 2))}))
+        .and_then([&](const Expr& integrand) { return mean_over_angle(integrand, nu); })
+        .and_then([&](const Expr& mean) { return expand_modulo(adj.atomise(mean), adj.relations()); })
+        .and_then([](Expr red) {
+            return free_of(red, S("sin_argp")) && free_of(red, S("cos_argp")) ? Result<Expr>{std::move(red)}
+                                                                              : make_error<Expr>(MathError::not_implemented);
+        });
 }
 
 auto lagrange_planetary_equations(const Expr& R) -> Result<ElementRates> {
     const Expr a = S("a"), e = S("e"), i = S("i"), mu = S("mu");
     const Expr n = Expr::product({sqrt_(mu), Expr::power(a, Q(-3, 2))});
     const Expr eta = sqrt_(sub(I(1), sq(e)));
-    std::array<Expr, 6> d{I(0), I(0), I(0), I(0), I(0), I(0)};
     const std::array<std::string_view, 6> names{"a", "e", "i", "raan", "argp", "M"};
-    for (std::size_t k = 0; k < 6; ++k) {
-        auto dk = differentiate(R, names[k]);
-        if (!dk) {
-            return make_error<ElementRates>(dk.error());
-        }
-        d[k] = *dk;
-    }
     const Expr na = Expr::product({n, a});
     const Expr na2e = Expr::product({n, sq(a), e});
     const Expr na2eta_si = Expr::product({n, sq(a), eta, sin_(i)});
-    const std::array<Expr, 6> raw{
-        Expr::product({I(2), inv(na), d[5]}),
-        sub(Expr::product({sub(I(1), sq(e)), inv(na2e), d[5]}), Expr::product({eta, inv(na2e), d[4]})),
-        sub(Expr::product({cos_(i), inv(na2eta_si), d[4]}), Expr::product({inv(na2eta_si), d[3]})),
-        Expr::product({inv(na2eta_si), d[2]}),
-        sub(Expr::product({eta, inv(na2e), d[1]}), Expr::product({cos_(i), inv(na2eta_si), d[2]})),
-        Expr::sum({n, neg(Expr::product({sub(I(1), sq(e)), inv(na2e), d[1]})),
-                   neg(Expr::product({I(2), inv(na), d[0]}))}),
-    };
-    std::array<Expr, 6> out{I(0), I(0), I(0), I(0), I(0), I(0)};
-    for (std::size_t k = 0; k < 6; ++k) {
-        auto sk = simplify(raw[k]);
-        if (!sk) {
-            return make_error<ElementRates>(sk.error());
-        }
-        out[k] = *sk;
-    }
-    return ElementRates{out[0], out[1], out[2], out[3], out[4], out[5]};
+    return try_transform(names, [&](std::string_view name) { return differentiate(R, name); })
+        .and_then([&](const std::vector<Expr>& d) {
+            const std::array<Expr, 6> raw{
+                Expr::product({I(2), inv(na), d[5]}),
+                sub(Expr::product({sub(I(1), sq(e)), inv(na2e), d[5]}), Expr::product({eta, inv(na2e), d[4]})),
+                sub(Expr::product({cos_(i), inv(na2eta_si), d[4]}), Expr::product({inv(na2eta_si), d[3]})),
+                Expr::product({inv(na2eta_si), d[2]}),
+                sub(Expr::product({eta, inv(na2e), d[1]}), Expr::product({cos_(i), inv(na2eta_si), d[2]})),
+                Expr::sum({n, neg(Expr::product({sub(I(1), sq(e)), inv(na2e), d[1]})),
+                           neg(Expr::product({I(2), inv(na), d[0]}))}),
+            };
+            return try_transform(raw, simplify);
+        })
+        .transform([](const std::vector<Expr>& out) { return ElementRates{out[0], out[1], out[2], out[3], out[4], out[5]}; });
 }
 
 auto delaunay_actions() -> DelaunayActions {
@@ -1730,18 +1448,14 @@ auto clohessy_wiltshire_matrix(const Expr& n) -> ExprMatrix {
     A[5][2] = neg(sq(n));
     for (auto& row : A) {
         for (auto& x : row) {
-            auto sx = simplify(x);
-            if (sx) {
-                x = *sx;
-            }
+            x = simplify(x).value_or(x);
         }
     }
     return A;
 }
 
 auto clohessy_wiltshire_stm(const Expr& n, const Expr& t) -> ExprMatrix {
-    auto nt_s = simplify(Expr::product({n, t}));
-    const Expr nt = nt_s ? *nt_s : Expr::product({n, t});
+    const Expr nt = simplify(Expr::product({n, t})).value_or(Expr::product({n, t}));
     const Expr s = sin_(nt), c = cos_(nt), in = inv(n);
     ExprMatrix P(6, std::vector<Expr>(6, I(0)));
     // x
@@ -1769,14 +1483,79 @@ auto clohessy_wiltshire_stm(const Expr& n, const Expr& t) -> ExprMatrix {
     P[5][5] = c;
     for (auto& row : P) {
         for (auto& x : row) {
-            auto sx = simplify(x);
-            if (sx) {
-                x = *sx;
-            }
+            x = simplify(x).value_or(x);
         }
     }
     return P;
 }
+
+namespace {
+
+// Whether every entry of dP/dt - A P vanishes.
+[[nodiscard]] auto solves_ode(const Adjoined& adj, const ExprMatrix& A, const ExprMatrix& P) -> Result<bool> {
+    const auto residual = [&](std::size_t i, std::size_t j) {
+        return differentiate(P[i][j], "t").transform([&](const Expr& dP) {
+            std::vector<Expr> ap;
+            for (std::size_t k = 0; k < 6; ++k) {
+                ap.push_back(Expr::product({A[i][k], P[k][j]}));
+            }
+            return sub(dP, Expr::sum(std::move(ap)));
+        });
+    };
+    return try_transform(std::views::iota(0UZ, 36UZ), [&](std::size_t entry) { return residual(entry / 6, entry % 6); })
+        .and_then([&](const std::vector<Expr>& ode) { return all_vanish(adj, ode); });
+}
+
+[[nodiscard]] auto is_identity_at_zero(const ExprMatrix& P) -> Result<bool> {
+    return try_fold(std::views::iota(0UZ, 36UZ), true, [&](bool so_far, std::size_t entry) {
+        const std::size_t i = entry / 6;
+        const std::size_t j = entry % 6;
+        return at_zero_trig(substitute(P[i][j], S("t"), I(0))).transform([&](const Expr& z) {
+            return so_far && z.is_equivalent_to(I(i == j ? 1 : 0));
+        });
+    });
+}
+
+// The Taylor polynomial of u about t = 0 with `terms` terms, at t = tau.
+[[nodiscard]] auto taylor_value(const Expr& u, const Rational& tau, std::int64_t terms) -> Result<Rational> {
+    struct Partial {
+        Expr derivative;
+        Rational sum;
+        Rational power;  // tau^k
+    };
+    return try_fold(std::views::iota(std::int64_t{0}, terms), Partial{u, Rational::from_int(0), Rational::from_int(1)},
+                    [&](const Partial& x, std::int64_t k) {
+                        const auto term = at_zero_trig(substitute(x.derivative, S("t"), I(0))).and_then(to_rational) * x.power / factorial(k);
+                        return term.and_then([&](const Rational& t) {
+                            return zip_results(differentiate(x.derivative, "t"), x.sum.add(t), x.power.multiply(tau));
+                        }).transform(unpacked([](Expr derivative, const Rational& sum, const Rational& power) {
+                            return Partial{std::move(derivative), sum, power};
+                        }));
+                    })
+        .transform([](const Partial& x) { return x.sum; });
+}
+
+// The Taylor polynomial of P at tau against matrix_exp_taylor(A tau, terms), for n = n_value.
+[[nodiscard]] auto agrees_with_matexp(const ExprMatrix& A, const ExprMatrix& P, const Rational& n_value,
+                                      const Rational& tau, std::int64_t terms) -> Result<bool> {
+    const Expr nv = as_expr(n_value);
+    std::vector<std::vector<Rational>> rows(6, std::vector<Rational>(6, Rational::from_int(0)));
+    std::vector<std::vector<Rational>> arows(6, std::vector<Rational>(6, Rational::from_int(0)));
+    return try_for_each(std::views::iota(0UZ, 36UZ), [&](std::size_t entry) {
+        const std::size_t i = entry / 6;
+        const std::size_t j = entry % 6;
+        return (simplify(substitute(A[i][j], S("n"), nv)).and_then(to_rational) * tau)
+            .transform(assign_to(arows[i][j]))
+            .and_then([&] { return taylor_value(substitute(P[i][j], S("n"), nv), tau, terms); })
+            .transform(assign_to(rows[i][j]));
+    }).and_then([&] {
+        return zip_results(Matrix::from_rows(std::move(rows)), Matrix::from_rows(std::move(arows)));
+    }).and_then(unpacked([&](const Matrix& taylor, const Matrix& atau) {
+        return matrix_exp_taylor(atau, terms).transform([&](const Matrix& expm) { return expm.is_equal(taylor); });
+    }));
+}
+
+}  // namespace
 
 auto verify_clohessy_wiltshire(const Rational& n_value, const Rational& tau, std::int64_t terms)
     -> Result<CWVerification> {
@@ -1786,100 +1565,19 @@ auto verify_clohessy_wiltshire(const Rational& n_value, const Rational& tau, std
     const Expr n = S("n"), t = S("t");
     const ExprMatrix A = clohessy_wiltshire_matrix(n);
     const ExprMatrix P = clohessy_wiltshire_stm(n, t);
-    auto nt = simplify(Expr::product({n, t}));
-    if (!nt) {
-        return make_error<CWVerification>(nt.error());
-    }
-    Adjoined adj;
-    adj.angle(*nt, "nt");
     CWVerification out{};
-    std::vector<Expr> ode;
-    for (std::size_t i = 0; i < 6; ++i) {
-        for (std::size_t j = 0; j < 6; ++j) {
-            auto dP = differentiate(P[i][j], "t");
-            if (!dP) {
-                return make_error<CWVerification>(dP.error());
-            }
-            std::vector<Expr> ap;
-            for (std::size_t k = 0; k < 6; ++k) {
-                ap.push_back(Expr::product({A[i][k], P[k][j]}));
-            }
-            ode.push_back(sub(*dP, Expr::sum(std::move(ap))));
-        }
-    }
-    auto ok = all_vanish(adj, ode);
-    if (!ok) {
-        return make_error<CWVerification>(ok.error());
-    }
-    out.satisfies_ode = *ok;
-
-    bool ident = true;
-    for (std::size_t i = 0; i < 6; ++i) {
-        for (std::size_t j = 0; j < 6; ++j) {
-            auto z = at_zero_trig(substitute(P[i][j], t, I(0)));
-            if (!z) {
-                return make_error<CWVerification>(z.error());
-            }
-            ident = ident && z->is_equivalent_to(I(i == j ? 1 : 0));
-        }
-    }
-    out.identity_at_zero = ident;
-
-    // Exact Taylor polynomial of Φ at tau vs matrix_exp_taylor(A tau, terms).
-    const Expr nv = rational_expr(n_value);
-    std::vector<std::vector<Rational>> rows(6, std::vector<Rational>(6, Rational::from_int(0)));
-    std::vector<std::vector<Rational>> arows(6, std::vector<Rational>(6, Rational::from_int(0)));
-    for (std::size_t i = 0; i < 6; ++i) {
-        for (std::size_t j = 0; j < 6; ++j) {
-            auto aij = simplify(substitute(A[i][j], n, nv)).and_then(to_rational);
-            if (!aij) {
-                return make_error<CWVerification>(aij.error());
-            }
-            auto scaled = aij->multiply(tau);
-            if (!scaled) {
-                return make_error<CWVerification>(scaled.error());
-            }
-            arows[i][j] = *scaled;
-            Expr deriv = substitute(P[i][j], n, nv);
-            Rational acc = Rational::from_int(0);
-            Rational tpow = Rational::from_int(1);
-            for (std::int64_t k = 0; k < terms; ++k) {
-                auto v = at_zero_trig(substitute(deriv, t, I(0))).and_then(to_rational);
-                if (!v) {
-                    return make_error<CWVerification>(v.error());
-                }
-                auto f = factorial(k);
-                if (!f) {
-                    return make_error<CWVerification>(f.error());
-                }
-                auto term = v->multiply(tpow).and_then([&](const Rational& x) { return x.divide(*f); });
-                if (!term) {
-                    return make_error<CWVerification>(term.error());
-                }
-                auto sum = acc.add(*term);
-                auto nextp = tpow.multiply(tau);
-                auto nd = differentiate(deriv, "t");
-                if (!sum || !nextp || !nd) {
-                    return make_error<CWVerification>(!nd ? nd.error() : MathError::overflow);
-                }
-                acc = *sum;
-                tpow = *nextp;
-                deriv = *nd;
-            }
-            rows[i][j] = acc;
-        }
-    }
-    auto taylor = Matrix::from_rows(std::move(rows));
-    auto atau = Matrix::from_rows(std::move(arows));
-    if (!taylor || !atau) {
-        return make_error<CWVerification>(!taylor ? taylor.error() : atau.error());
-    }
-    auto expm = matrix_exp_taylor(*atau, terms);
-    if (!expm) {
-        return make_error<CWVerification>(expm.error());
-    }
-    out.matches_matexp = expm->is_equal(*taylor);
-    return out;
+    return simplify(Expr::product({n, t}))
+        .and_then([&](const Expr& nt) {
+            Adjoined adj;
+            adj.angle(nt, "nt");
+            return solves_ode(adj, A, P);
+        })
+        .transform(assign_to(out.satisfies_ode))
+        .and_then([&] { return is_identity_at_zero(P); })
+        .transform(assign_to(out.identity_at_zero))
+        .and_then([&] { return agrees_with_matexp(A, P, n_value, tau, terms); })
+        .transform(assign_to(out.matches_matexp))
+        .transform([&] { return out; });
 }
 
 auto cw_along_track_drift(const Expr& n) -> Result<Expr> {
@@ -1890,32 +1588,22 @@ auto cw_along_track_drift(const Expr& n) -> Result<Expr> {
     for (std::size_t j = 0; j < 6; ++j) {
         yt.push_back(Expr::product({P[1][j], S(init[j])}));
     }
-    auto nt = simplify(Expr::product({n, t}));
-    if (!nt) {
-        return nt;
-    }
-    Adjoined adj;
-    adj.angle(*nt, "nt");
-    auto y = expand(adj.atomise(Expr::sum(std::move(yt))));
-    if (!y) {
-        return y;
-    }
     // The periodic part must have t-free coefficients for "secular part" to be well defined.
-    for (const std::string_view atom : {"sin_nt", "cos_nt"}) {
-        auto coeff = differentiate(*y, atom);
-        if (!coeff) {
-            return coeff;
-        }
-        if (!free_of(*coeff, t)) {
-            return make_error<Expr>(MathError::not_implemented);
-        }
-    }
-    Expr secular = substitute(substitute(*y, S("sin_nt"), I(0)), S("cos_nt"), I(0));
-    auto rate = differentiate(secular, "t");
-    if (!rate) {
-        return rate;
-    }
-    return expand(*rate);
+    const auto steady = [&](const Expr& coefficient) {
+        return free_of(coefficient, t) ? Result<void>{} : make_error<void>(MathError::not_implemented);
+    };
+    return simplify(Expr::product({n, t}))
+        .and_then([&](const Expr& nt) {
+            Adjoined adj;
+            adj.angle(nt, "nt");
+            return expand(adj.atomise(Expr::sum(std::move(yt))));
+        })
+        .and_then([&](const Expr& y) {
+            return try_for_each(std::array<std::string_view, 2>{"sin_nt", "cos_nt"},
+                                [&](std::string_view atom) { return differentiate(y, atom).and_then(steady); })
+                .and_then([&] { return differentiate(substitute(substitute(y, S("sin_nt"), I(0)), S("cos_nt"), I(0)), "t"); });
+        })
+        .and_then(expand);
 }
 
 // ---------------------------------------------------------------------------
@@ -1963,11 +1651,6 @@ auto hohmann_biparabolic_crossover(const BigRational& width) -> Result<Crossover
 }
 
 auto hohmann_bielliptic_crossover(const BigRational& width) -> Result<Crossover> {
-    const Expr R = S("R");
-    auto d = differentiate(hohmann_delta_v(R), "R");
-    if (!d) {
-        return make_error<Crossover>(d.error());
-    }
     const auto cond = [](double r) {
         const auto f = [](double x) {
             return std::sqrt(2 * x / (1 + x)) - 1 + 1 / std::sqrt(x) - std::sqrt(2 / (x * (1 + x)));
@@ -1976,7 +1659,9 @@ auto hohmann_bielliptic_crossover(const BigRational& width) -> Result<Crossover>
     };
     const auto Z = [](std::int64_t v) { return Rational::from_int(v); };
     const RationalPoly cubic = RationalPoly::from_coeffs({Z(-1), Z(-9), Z(-15), Z(1)});
-    return make_crossover(*d, cubic, 15, 16, cond, width);
+    return differentiate(hohmann_delta_v(S("R")), "R").and_then([&](const Expr& slope) {
+        return make_crossover(slope, cubic, 15, 16, cond, width);
+    });
 }
 
 // ---------------------------------------------------------------------------
@@ -2005,17 +1690,9 @@ auto rigid_body_integrals_conserved() -> Result<bool> {
     const ExprVector rates = euler_rates(I1, I2, I3);
     const std::vector<std::string> vars{"w1", "w2", "w3"};
     const std::vector<SquareRelation> none{};
-    for (const Expr& f : {rigid_body_energy(I1, I2, I3), rigid_body_momentum_squared(I1, I2, I3)}) {
-        auto d = directional_derivative(f, vars, rates);
-        if (!d) {
-            return make_error<bool>(d.error());
-        }
-        auto z = is_zero_modulo(*d, none);
-        if (!z || !*z) {
-            return z;
-        }
-    }
-    return true;
+    return holds_for_all(std::array{rigid_body_energy(I1, I2, I3), rigid_body_momentum_squared(I1, I2, I3)}, [&](const Expr& f) {
+        return directional_derivative(f, vars, rates).and_then([&](const Expr& d) { return is_zero_modulo(d, none); });
+    });
 }
 
 auto spin_linearisation(std::size_t axis) -> Result<ExprMatrix> {
@@ -2023,13 +1700,7 @@ auto spin_linearisation(std::size_t axis) -> Result<ExprMatrix> {
         return make_error<ExprMatrix>(MathError::domain_error);
     }
     const ExprVector rates = euler_rates(S("I1"), S("I2"), S("I3"));
-    auto J = jacobian(rates, {"w1", "w2", "w3"});
-    if (!J) {
-        return J;
-    }
     const std::array<std::string, 3> w{"w1", "w2", "w3"};
-    const std::size_t j = (axis + 1) % 3;
-    const std::size_t l = (axis + 2) % 3;
     const auto at_spin = [&](const Expr& u) -> Result<Expr> {
         Expr v = u;
         for (std::size_t k = 0; k < 3; ++k) {
@@ -2037,64 +1708,43 @@ auto spin_linearisation(std::size_t axis) -> Result<ExprMatrix> {
         }
         return simplify(v);
     };
-    ExprMatrix out(2, std::vector<Expr>(2, I(0)));
-    const std::array<std::size_t, 2> idx{j, l};
-    for (std::size_t r = 0; r < 2; ++r) {
-        for (std::size_t c = 0; c < 2; ++c) {
-            auto v = at_spin((*J)[idx[r]][idx[c]]);
-            if (!v) {
-                return make_error<ExprMatrix>(v.error());
-            }
-            out[r][c] = *v;
-        }
-    }
-    return out;
+    const std::array<std::size_t, 2> idx{(axis + 1) % 3, (axis + 2) % 3};
+    return jacobian(rates, {"w1", "w2", "w3"}).and_then([&](const ExprMatrix& J) {
+        return try_transform(idx, [&](std::size_t r) {
+            return try_transform(idx, [&](std::size_t c) { return at_spin(J[r][c]); });
+        });
+    });
 }
 
 auto spin_characteristic_polynomial(std::size_t axis, std::string_view lambda) -> Result<Expr> {
-    auto M = spin_linearisation(axis);
-    if (!M) {
-        return make_error<Expr>(M.error());
-    }
     const Expr lam = Expr::symbol(std::string(lambda));
-    ExprMatrix L = *M;
-    for (std::size_t r = 0; r < 2; ++r) {
-        for (std::size_t c = 0; c < 2; ++c) {
-            L[r][c] = r == c ? sub(lam, (*M)[r][c]) : neg((*M)[r][c]);
-        }
-    }
-    auto det = expr_determinant(L);
-    if (!det) {
-        return det;
-    }
-    return expand(*det);
+    return spin_linearisation(axis)
+        .and_then([&](ExprMatrix L) {
+            for (std::size_t r = 0; r < 2; ++r) {
+                for (std::size_t c = 0; c < 2; ++c) {
+                    L[r][c] = r == c ? sub(lam, L[r][c]) : neg(L[r][c]);
+                }
+            }
+            return expr_determinant(L);
+        })
+        .and_then(expand);
 }
 
 auto spin_stability(std::size_t axis, const Rational& I1, const Rational& I2, const Rational& I3,
                     const Rational& omega) -> Result<EvenSpectrum> {
-    auto M = spin_linearisation(axis);
-    if (!M) {
-        return make_error<EvenSpectrum>(M.error());
-    }
-    std::vector<std::vector<Rational>> rows(2, std::vector<Rational>(2, Rational::from_int(0)));
-    for (std::size_t r = 0; r < 2; ++r) {
-        for (std::size_t c = 0; c < 2; ++c) {
-            Expr v = substitute((*M)[r][c], S("I1"), rational_expr(I1));
-            v = substitute(v, S("I2"), rational_expr(I2));
-            v = substitute(v, S("I3"), rational_expr(I3));
-            v = substitute(v, S("Omega"), rational_expr(omega));
-            auto q = simplify(v).and_then(to_rational);
-            if (!q) {
-                return make_error<EvenSpectrum>(q.error());
-            }
-            rows[r][c] = *q;
-        }
-    }
-    auto m = Matrix::from_rows(std::move(rows));
-    if (!m) {
-        return make_error<EvenSpectrum>(m.error());
-    }
-    return classify_hamiltonian_linearisation(*m);
+    const auto value = [&](const Expr& u) {
+        Expr v = substitute(u, S("I1"), as_expr(I1));
+        v = substitute(v, S("I2"), as_expr(I2));
+        v = substitute(v, S("I3"), as_expr(I3));
+        v = substitute(v, S("Omega"), as_expr(omega));
+        return simplify(v).and_then(to_rational);
+    };
+    return spin_linearisation(axis)
+        .and_then([&](const ExprMatrix& M) {
+            return try_transform(M, [&](const ExprVector& row) { return try_transform(row, value); });
+        })
+        .and_then([](std::vector<std::vector<Rational>> rows) { return Matrix::from_rows(std::move(rows)); })
+        .and_then([](const Matrix& m) { return classify_hamiltonian_linearisation(m); });
 }
 
 }  // namespace nimblecas::celestial
@@ -2117,45 +1767,36 @@ auto reference_formulas() -> Result<std::vector<NamedFormula>> {
         {"stumpff_s", {"z"}, stumpff_s(Expr::symbol("z"), StumpffBranch::elliptic), "exact; z > 0"},
         {"cr3bp_jacobi", {"mu", "x", "y", "z", "xd", "yd", "zd"}, cr3bp_jacobi(Expr::symbol("mu")), "exact"},
     };
-    auto avg = j2_averaged_disturbing_function();
-    if (!avg) {
-        return make_error<std::vector<NamedFormula>>(avg.error());
-    }
-    auto rates = lagrange_planetary_equations(*avg);
-    if (!rates) {
-        return make_error<std::vector<NamedFormula>>(rates.error());
-    }
-    const std::vector<std::string> j2p{"mu", "J2", "Re", "a", "e", "i"};
-    out.push_back({"j2_raan_rate", j2p, rates->raan, "exact secular rate, first order in J2"});
-    out.push_back({"j2_argp_rate", j2p, rates->argp, "exact secular rate, first order in J2"});
-    out.push_back({"j2_mean_anomaly_rate", j2p, rates->M, "exact secular rate, first order in J2"});
-    auto em = eccentric_anomaly_series(4);
-    auto nu = equation_of_centre_series(4);
-    if (!em || !nu) {
-        return make_error<std::vector<NamedFormula>>(!em ? em.error() : nu.error());
-    }
-    out.push_back({"eccentric_minus_mean_anomaly", {"e", "M"}, em->to_expr(),
-                   "exact coefficients, truncated through e^4"});
-    out.push_back({"equation_of_centre", {"e", "M"}, nu->to_expr(),
-                   "exact coefficients, truncated through e^4"});
-    return out;
+    return j2_averaged_disturbing_function()
+        .and_then(lagrange_planetary_equations)
+        .and_then([&](const ElementRates& rates) {
+            const std::vector<std::string> j2p{"mu", "J2", "Re", "a", "e", "i"};
+            out.push_back({"j2_raan_rate", j2p, rates.raan, "exact secular rate, first order in J2"});
+            out.push_back({"j2_argp_rate", j2p, rates.argp, "exact secular rate, first order in J2"});
+            out.push_back({"j2_mean_anomaly_rate", j2p, rates.M, "exact secular rate, first order in J2"});
+            return zip_results(eccentric_anomaly_series(4), equation_of_centre_series(4));
+        })
+        .transform(unpacked([&](const EccentricitySeries& em, const EccentricitySeries& nu) {
+            out.push_back({"eccentric_minus_mean_anomaly", {"e", "M"}, em.to_expr(),
+                           "exact coefficients, truncated through e^4"});
+            out.push_back({"equation_of_centre", {"e", "M"}, nu.to_expr(),
+                           "exact coefficients, truncated through e^4"});
+            return std::move(out);
+        }));
 }
 
 auto export_cpp(std::span<const NamedFormula> formulas) -> Result<std::string> {
-    std::string out;
-    for (const NamedFormula& f : formulas) {
-        auto body = to_cpp(f.value);
-        if (!body) {
-            return body;
-        }
+    return try_fold(formulas, std::string{}, [](std::string out, const NamedFormula& f) {
         std::string params;
         for (std::size_t k = 0; k < f.params.size(); ++k) {
             params += (k == 0 ? "double " : ", double ") + f.params[k];
         }
-        out += std::format("// {}: {}\ninline auto {}({}) -> double {{ return {}; }}\n", f.name, f.note,
-                           f.name, params, *body);
-    }
-    return out;
+        return to_cpp(f.value).transform([&](const std::string& body) {
+            out += std::format("// {}: {}\ninline auto {}({}) -> double {{ return {}; }}\n", f.name, f.note,
+                               f.name, params, body);
+            return std::move(out);
+        });
+    });
 }
 
 auto export_latex(std::span<const NamedFormula> formulas) -> std::string {

@@ -675,11 +675,9 @@ private:
         if (exact) {
             root.num = MvPoly::constant(*exact);
         } else {
-            auto inside = argument(radicand);
-            if (!inside) {
-                return std::unexpected{inside.error()};
-            }
-            auto w = atom(Expr::power(std::move(*inside), Expr::rational(1, 2).value()), radicand);
+            auto w = zip_results(argument(radicand), Expr::rational(1, 2)).and_then(unpacked([&](Expr inside, const Expr& half) {
+                return atom(Expr::power(std::move(inside), half), radicand);
+            }));
             if (!w) {
                 return w;
             }
