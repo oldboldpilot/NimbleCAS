@@ -3661,6 +3661,20 @@ target_link_libraries(association_rules_tests
 add_test(NAME association_rules_tests COMMAND association_rules_tests)
 nimblecas_add_fuzz(association_rules nimblecas_bigint nimblecas_bigrational)
 
+# ---- nimblecas.evolutionary_trees : trees from distances, fewest changes, splits ----
+add_library(nimblecas_evolutionary_trees ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_evolutionary_trees PUBLIC
+  FILE_SET CXX_MODULES FILES src/evolutionary_trees/evolutionary_trees.cppm)
+target_sources(nimblecas_evolutionary_trees PRIVATE src/evolutionary_trees/evolutionary_trees.cpp)
+target_link_libraries(nimblecas_evolutionary_trees
+  PUBLIC nimblecas_bigrational nimblecas_core std_module
+  PRIVATE nimblecas_bigint)
+add_executable(evolutionary_trees_tests tests/evolutionary_trees_tests.cpp)
+target_link_libraries(evolutionary_trees_tests
+  PRIVATE nimblecas_evolutionary_trees nimblecas_bigint nimblecas_bigrational nimblecas_core nimblecas_testing std_module)
+add_test(NAME evolutionary_trees_tests COMMAND evolutionary_trees_tests)
+nimblecas_add_fuzz(evolutionary_trees nimblecas_bigint nimblecas_bigrational)
+
 # ---- nimblecas.matrix_functions : exp(tA) and f(A), exact over Q and numeric over C (BL-035a) ----
 add_library(nimblecas_matrix_functions ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_matrix_functions PUBLIC
