@@ -31,11 +31,10 @@ library.
 The results agree with the mathematical DFT to about **`1e-10`** for reasonable
 sizes; the error grows slowly with `n`, as is inherent to floating-point
 transforms. In keeping with Rule 32, the engine **never returns a wrong value
-silently**: the only failure mode is a size guard —
-`MathError::overflow` — returned when the internal padded FFT length would exceed
-`std::size_t` (a length no real machine could allocate). There is no
-`domain_error` on ordinary inputs, because **every length is supported** (see the
-algorithm note). Empty input is not an error: it yields an empty vector.
+silently**: a NaN or infinite sample is `domain_error`; a result that leaves the range of a
+double is `overflow`, as is an internal padded FFT length beyond `std::size_t` (a length no real
+machine could allocate). **Every length is supported** (see the algorithm note). Empty input is
+not an error: it yields an empty vector.
 
 ## Algorithms
 
