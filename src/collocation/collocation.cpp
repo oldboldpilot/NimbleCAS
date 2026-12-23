@@ -746,13 +746,13 @@ auto fit_chebyshev(const std::function<double(double)>& f, double a, double b, d
 
 namespace {
 
-auto problem_ok(const DifferentialOperator& op, std::span<const BoundaryCondition> conditions, double a,
+auto problem_ok(const DifferentialOperator& op, std::span<const LinearCondition> conditions, double a,
                 double b) -> bool {
     if (op.size() < 2 || op.size() > 9 || !op.back() || !interval_ok(a, b)) {
         return false;
     }
     const std::size_t m = op.size() - 1;
-    return conditions.size() == m && std::ranges::all_of(conditions, [&](const BoundaryCondition& c) {
+    return conditions.size() == m && std::ranges::all_of(conditions, [&](const LinearCondition& c) {
                return c.left.size() <= m && c.right.size() <= m && all_finite(c.left) && all_finite(c.right) &&
                       std::isfinite(c.value.real()) && std::isfinite(c.value.imag());
            });
@@ -785,7 +785,7 @@ auto operator_rows(const DifferentialOperator& op, std::span<const double> point
 }
 
 // One row per condition, over Chebyshev coefficients.
-auto condition_rows(std::span<const BoundaryCondition> conditions, std::size_t order, std::size_t n, double a,
+auto condition_rows(std::span<const LinearCondition> conditions, std::size_t order, std::size_t n, double a,
                     double b) -> DenseMatrix {
     DenseMatrix out(conditions.size(), n);
     const double slope = 2.0 / (b - a);
@@ -856,7 +856,7 @@ auto size_ok(const BoundaryValueProblem& p, std::size_t n) -> bool {
 
 }  // namespace
 
-auto evaluate_solution(const BvpSolution& u, double x, std::size_t order) -> Result<ComplexDouble> {
+auto evaluate_solution(const SpectralSolution& u, double x, std::size_t order) -> Result<ComplexDouble> {
     if (!interval_ok(u.a, u.b) || u.coefficients.empty() || u.coefficients.size() > kMaxCollocationPoints ||
         !all_finite(u.coefficients) || order > 16 || !(x >= u.a && x <= u.b)) {
         return make_error<ComplexDouble>(MathError::domain_error);
@@ -868,32 +868,32 @@ auto evaluate_solution(const BvpSolution& u, double x, std::size_t order) -> Res
                                                              : make_error<ComplexDouble>(MathError::overflow);
 }
 
-auto solve_collocation(const BoundaryValueProblem& problem, std::size_t n) -> Result<BvpSolution> {
+auto solve_collocation(const BoundaryValueProblem& problem, std::size_t n) -> Result<SpectralSolution> {
     if (!size_ok(problem, n)) {
-        return make_error<BvpSolution>(MathError::domain_error);
+        return make_error<SpectralSolution>(MathError::domain_error);
     }
     auto c = solve_rectangular(problem, n);
     if (!c) {
-        return make_error<BvpSolution>(c.error());
+        return make_error<SpectralSolution>(c.error());
     }
-    return BvpSolution{problem.a, problem.b, std::move(*c)};
+    return SpectralSolution{problem.a, problem.b, std::move(*c)};
 }
 
-auto solve_adaptive(const BoundaryValueProblem& problem, double tolerance) -> Result<BvpSolution> {
+auto solve_adaptive(const BoundaryValueProblem& problem, double tolerance) -> Result<SpectralSolution> {
     if (!size_ok(problem, 17) || !(tolerance > 0.0 && tolerance < 1.0)) {
-        return make_error<BvpSolution>(MathError::domain_error);
+        return make_error<SpectralSolution>(MathError::domain_error);
     }
     for (std::size_t n = 17; n <= 513; n = 2 * n - 1) {
         auto c = solve_rectangular(problem, n);
         if (!c) {
-            return make_error<BvpSolution>(c.error());
+            return make_error<SpectralSolution>(c.error());
         }
         if (const auto length = settled_length(*c, tolerance)) {
             c->resize(*length);
-            return BvpSolution{problem.a, problem.b, std::move(*c)};
+            return SpectralSolution{problem.a, problem.b, std::move(*c)};
         }
     }
-    return make_error<BvpSolution>(MathError::not_converged);
+    return make_error<SpectralSolution>(MathError::not_converged);
 }
 
 namespace {
@@ -973,9 +973,9 @@ auto apply_matrix(const DenseMatrix& a, std::span<const ComplexDouble> x) -> Com
 }  // namespace
 
 auto solve_weighted_residual(const BoundaryValueProblem& problem, std::size_t n, Method method)
-    -> Result<BvpSolution> {
+    -> Result<SpectralSolution> {
     if (!size_ok(problem, n)) {
-        return make_error<BvpSolution>(MathError::domain_error);
+        return make_error<SpectralSolution>(MathError::domain_error);
     }
     const std::size_t m = problem.op.size() - 1;
     const std::size_t tests = n - m;
@@ -983,11 +983,11 @@ auto solve_weighted_residual(const BoundaryValueProblem& problem, std::size_t n,
     const auto rule = method == Method::tau ? jacobi_rule(2 * n + 16 > kMaxCollocationPoints ? kMaxCollocationPoints : 2 * n + 16, -0.5, -0.5)
                                             : gauss_legendre(std::min(2 * n + 16, kMaxCollocationPoints));
     if (!rule) {
-        return make_error<BvpSolution>(rule.error());
+        return make_error<SpectralSolution>(rule.error());
     }
     const auto rows = operator_rows(problem.op, rule->nodes, n, problem.a, problem.b);
     if (!rows) {
-        return make_error<BvpSolution>(rows.error());
+        return make_error<SpectralSolution>(rows.error());
     }
     const DenseMatrix conditions = condition_rows(problem.conditions, m, n, problem.a, problem.b);
     ComplexVector f;
@@ -996,7 +996,7 @@ auto solve_weighted_residual(const BoundaryValueProblem& problem, std::size_t n,
                                 : ComplexDouble{});
     }
     if (!all_finite(f)) {
-        return make_error<BvpSolution>(MathError::domain_error);
+        return make_error<SpectralSolution>(MathError::domain_error);
     }
     // The test functions at the quadrature points, times the weights.
     DenseMatrix test(tests, rule->nodes.size());
@@ -1004,7 +1004,7 @@ auto solve_weighted_residual(const BoundaryValueProblem& problem, std::size_t n,
     if (method != Method::tau) {
         trial = null_space(conditions);
         if (!trial) {
-            return make_error<BvpSolution>(MathError::division_by_zero);
+            return make_error<SpectralSolution>(MathError::division_by_zero);
         }
     }
     for (std::size_t q = 0; q < rule->nodes.size(); ++q) {
@@ -1036,13 +1036,13 @@ auto solve_weighted_residual(const BoundaryValueProblem& problem, std::size_t n,
     // The conditions determine the part outside the trial space, the equations the part inside.
     auto c = solve_scaled(std::move(system), std::move(rhs));
     if (!c) {
-        return make_error<BvpSolution>(c.error());
+        return make_error<SpectralSolution>(c.error());
     }
-    return BvpSolution{problem.a, problem.b, std::move(*c)};
+    return SpectralSolution{problem.a, problem.b, std::move(*c)};
 }
 
 auto collocation_eigenvalues(const DifferentialOperator& l, const DifferentialOperator& mass,
-                             std::span<const BoundaryCondition> conditions, double a, double b, std::size_t n)
+                             std::span<const LinearCondition> conditions, double a, double b, std::size_t n)
     -> Result<std::vector<CollocationMode>> {
     using Out = std::vector<CollocationMode>;
     if (!problem_ok(l, conditions, a, b) || mass.empty() || mass.size() > l.size() || n < l.size() ||
@@ -1276,16 +1276,16 @@ auto ultraspherical_system(const BoundaryValueProblem& problem, std::size_t n) -
     return out;
 }
 
-auto solve_ultraspherical(const BoundaryValueProblem& problem, std::size_t n) -> Result<BvpSolution> {
+auto solve_ultraspherical(const BoundaryValueProblem& problem, std::size_t n) -> Result<SpectralSolution> {
     auto system = ultraspherical_system(problem, n);
     if (!system) {
-        return make_error<BvpSolution>(system.error());
+        return make_error<SpectralSolution>(system.error());
     }
     auto c = solve_scaled(std::move(system->matrix), std::move(system->rhs));
     if (!c) {
-        return make_error<BvpSolution>(c.error());
+        return make_error<SpectralSolution>(c.error());
     }
-    return BvpSolution{problem.a, problem.b, std::move(*c)};
+    return SpectralSolution{problem.a, problem.b, std::move(*c)};
 }
 
 }  // namespace nimblecas

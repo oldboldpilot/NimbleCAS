@@ -23,13 +23,13 @@ auto near(TestContext& t, double got, double expected, double tolerance, std::st
 auto constant(ComplexDouble c) -> Coefficient {
     return [c](double) { return c; };
 }
-auto dirichlet(std::size_t end, ComplexDouble value = {}) -> BoundaryCondition {
-    BoundaryCondition c{.left = {}, .right = {}, .value = value};
+auto dirichlet(std::size_t end, ComplexDouble value = {}) -> LinearCondition {
+    LinearCondition c{.left = {}, .right = {}, .value = value};
     (end == 0 ? c.left : c.right) = {1.0};
     return c;
 }
-auto derivative_condition(std::size_t end) -> BoundaryCondition {
-    BoundaryCondition c{.left = {}, .right = {}};
+auto derivative_condition(std::size_t end) -> LinearCondition {
+    LinearCondition c{.left = {}, .right = {}};
     (end == 0 ? c.left : c.right) = {0.0, 1.0};
     return c;
 }

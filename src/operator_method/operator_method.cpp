@@ -592,25 +592,25 @@ struct Gauss {
 }
 
 [[nodiscard]] auto solve(const BigRationalPoly& p, const Expr& f, std::string_view variable,
-                         Reading reading) -> Result<OdeSolution> {
+                         Reading reading) -> Result<LinearOdeSolution> {
     const auto forcing = read_as(f, variable, reading);
     if (!forcing) {
-        return make_error<OdeSolution>(forcing.error());
+        return make_error<LinearOdeSolution>(forcing.error());
     }
     const Writer writer{Expr::symbol(std::string{variable}), reading};
     const auto basis = basis_of(p, writer);
     if (!basis) {
-        return make_error<OdeSolution>(basis.error());
+        return make_error<LinearOdeSolution>(basis.error());
     }
     const auto particular = particular_solution(p, *forcing);
     if (!particular) {
-        return make_error<OdeSolution>(particular.error());
+        return make_error<LinearOdeSolution>(particular.error());
     }
     const auto expression = writer.write(*particular);
     if (!expression) {
-        return make_error<OdeSolution>(expression.error());
+        return make_error<LinearOdeSolution>(expression.error());
     }
-    return OdeSolution{*expression, *basis};
+    return LinearOdeSolution{*expression, *basis};
 }
 
 }  // namespace
@@ -705,17 +705,17 @@ auto complementary_basis(const BigRationalPoly& p, std::string_view variable)
 }
 
 auto solve_linear_ode(const BigRationalPoly& p, const Expr& f, std::string_view variable)
-    -> Result<OdeSolution> {
+    -> Result<LinearOdeSolution> {
     return solve(p, f, variable, Reading::plain);
 }
 
 auto solve_cauchy_euler(std::span<const BigRational> coefficients, const Expr& f,
-                        std::string_view variable) -> Result<OdeSolution> {
+                        std::string_view variable) -> Result<LinearOdeSolution> {
     if (coefficients.empty() || coefficients.back().is_zero()) {
-        return make_error<OdeSolution>(MathError::domain_error);
+        return make_error<LinearOdeSolution>(MathError::domain_error);
     }
     if (coefficients.size() > static_cast<std::size_t>(max_order) + 1) {
-        return make_error<OdeSolution>(MathError::not_implemented);
+        return make_error<LinearOdeSolution>(MathError::not_implemented);
     }
     // x^k D^k = theta (theta - 1) ... (theta - k + 1) with theta = d/dt.
     BigRationalPoly p;

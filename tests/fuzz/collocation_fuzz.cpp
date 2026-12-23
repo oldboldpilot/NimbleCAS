@@ -522,8 +522,8 @@ auto eigenvalues(const Case& c) -> fuzz::Verdict {
     const double length = between(r, 0.5, 5.0);
     const double shift = between(r, -20.0, 20.0);
     const bool neumann = c.kind % 2 == 1;
-    BoundaryCondition left{.left = {1.0}, .right = {}};
-    BoundaryCondition right{.left = {}, .right = {1.0}};
+    LinearCondition left{.left = {1.0}, .right = {}};
+    LinearCondition right{.left = {}, .right = {1.0}};
     if (neumann) {
         left.left = {0.0, 1.0};
         right.right = {0.0, 1.0};

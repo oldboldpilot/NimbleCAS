@@ -58,7 +58,7 @@ using ExpPolynomial = std::vector<ExpPolyTerm>;
 [[nodiscard]] auto particular_solution(const BigRationalPoly& p, const ExpPolynomial& f)
     -> Result<ExpPolynomial>;
 
-struct OdeSolution {
+struct LinearOdeSolution {
     Expr particular;
     // The general solution is particular + any linear combination of these (as many as the
     // order of the equation).
@@ -72,12 +72,12 @@ struct OdeSolution {
     -> Result<std::vector<Expr>>;
 
 [[nodiscard]] auto solve_linear_ode(const BigRationalPoly& p, const Expr& f,
-                                    std::string_view variable = "x") -> Result<OdeSolution>;
+                                    std::string_view variable = "x") -> Result<LinearOdeSolution>;
 
 // Sum of coefficients[k] x^k y^(k) = f, on x > 0; the last coefficient is not zero
 // (domain_error). f is a sum of products of x^a (rational a), log(x), and cos or sin of
 // b*log(x). The substitution t = log x turns it into a constant-coefficient equation.
 [[nodiscard]] auto solve_cauchy_euler(std::span<const BigRational> coefficients, const Expr& f,
-                                      std::string_view variable = "x") -> Result<OdeSolution>;
+                                      std::string_view variable = "x") -> Result<LinearOdeSolution>;
 
 }  // namespace nimblecas
