@@ -113,6 +113,9 @@ auto check(const Component& c, const Names& renamed) -> Checked<void> {
     std::vector<Expr> all = c.equations;
     all.insert(all.end(), {c.stored, c.loss, c.supply});
     for (const auto& event : c.events) {
+        if (event.direction < -1 || event.direction > 1) {
+            return fail(MathError::domain_error, c.name + ": an event direction is -1, 0 or 1");
+        }
         all.push_back(event.when);
         for (const auto& [target, value] : event.assign) {
             all.push_back(value);
@@ -122,6 +125,9 @@ auto check(const Component& c, const Names& renamed) -> Checked<void> {
     const auto sampled = [&](const Sampler& s) -> Checked<void> {
         if (!(s.period > 0.0) || !(s.offset >= 0.0) || !std::isfinite(s.period + s.offset)) {
             return fail(MathError::domain_error, c.name + ": bad sampling times");
+        }
+        if (s.stage > 2) {
+            return fail(MathError::domain_error, c.name + ": a sampler stage is 0, 1 or 2");
         }
         return detail::each(s.assign, [&](const auto& item) -> Checked<void> {
             if (std::ranges::none_of(c.discrete,

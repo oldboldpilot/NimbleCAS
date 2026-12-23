@@ -338,12 +338,12 @@ auto prepare(const FlatModel& flat, const Structure& s) -> Checked<Solver> {
         .transform([&] { return std::move(a.out); });
 }
 
-auto solve(const Solver& solver, std::vector<double>& values, std::vector<double>& work)
+auto solve(const Solver& solver, std::vector<double>& values, std::vector<double>& work, int limit)
     -> Checked<void> {
     std::vector<double> out;
     return each(solver.stages, [&](const Stage& stage) -> Checked<void> {
         Checked<bool> done = stage.torn.empty();
-        for (int it = 0; it < 200 && done && !*done; ++it) {
+        for (int it = 0; it < limit && done && !*done; ++it) {
             done = newton(stage, values, work, out);
             if (stage.linear && done) {
                 done = true;
@@ -383,7 +383,7 @@ struct System {
     Program stored;
     std::vector<Program> events;    // the conditions
     std::vector<Program> actions;   // their assignments
-    std::vector<Program> samplers;  // theirs
+    std::vector<std::vector<Program>> samplers;  // theirs: one, or one per step of a sequence
     Program choices;                // the Jacobians behind the choice of states
     std::vector<std::size_t> state_slots;
     std::vector<double> values;     // one per slot
@@ -485,8 +485,19 @@ auto build(FlatModel flat, Structure structure) -> Checked<System> {
         })
         .and_then([&] {
             return each(out.flat.samplers, [&](const Sampler& sampler) {
-                return assignments(out.solver, sampler.assign).transform([&](Program a) {
-                    out.samplers.push_back(std::move(a));
+                std::vector<std::vector<std::pair<std::string, Expr>>> parts;
+                if (sampler.sequential) {
+                    for (const auto& one : sampler.assign) {
+                        parts.push_back({one});
+                    }
+                } else {
+                    parts.push_back(sampler.assign);
+                }
+                out.samplers.emplace_back();
+                return each(parts, [&](const std::vector<std::pair<std::string, Expr>>& part) {
+                    return assignments(out.solver, part).transform([&](Program a) {
+                        out.samplers.back().push_back(std::move(a));
+                    });
                 });
             });
         })
@@ -543,13 +554,13 @@ auto start(const Model& model) -> Checked<System> {
 }
 
 // Sets time and states, and solves for the rest.
-auto at(System& s, double t, std::span<const double> y) -> Checked<void> {
+auto at(System& s, double t, std::span<const double> y, int limit = 200) -> Checked<void> {
     s.values.front() = t;
     auto value = y.begin();
     for (const std::size_t slot : s.state_slots) {
         s.values[slot] = *value++;
     }
-    return detail::solve(s.solver, s.values, s.work);
+    return detail::solve(s.solver, s.values, s.work, limit);
 }
 
 auto run_program(System& s, const Program& p) -> Result<std::vector<double>> {
@@ -703,7 +714,7 @@ private:
     // several solutions, Newton's method started far away, or at whatever was solved last, can
     // land on another one, so it starts at the kept point nearest in time and takes the way from
     // there in steps that move the unknowns little.
-    auto follow(double t, std::span<const double> state) -> Checked<void> {
+    auto follow(double t, std::span<const double> state, bool trial = false) -> Checked<void> {
         const bool iterates = std::ranges::any_of(
             s_.solver.stages, [](const detail::Stage& stage) { return !stage.torn.empty(); });
         if (!iterates) {
@@ -714,6 +725,12 @@ private:
             anchors_, {}, [t](const Anchor& a) { return std::abs(a.time - t); });
         s_.values = from.values;
         constexpr double finest = 1.0 / 4096.0;
+        // A trial state of the solver can be very far from any it will accept, and walking there
+        // can cost any amount of work: that walk is given up after this many solves, and the
+        // solver shortens its step. A short piece of it that needs many Newton steps is better
+        // halved. A state that is kept is walked to however far it is.
+        int solves = 256;
+        constexpr int trial_limit = 50;
         double done = 0.0;
         double step = 1.0;
         auto& between = between_;
@@ -729,7 +746,12 @@ private:
                 ++wanted;
             }
             before = s_.values;
-            auto solved = at(s_, from.time + to * (t - from.time), between);
+            auto solved = at(s_, from.time + to * (t - from.time), between,
+                             !trial || step <= finest ? 200 : trial_limit);
+            if (trial && --solves == 0 && !(solved && to == 1.0)) {
+                return fail(MathError::not_converged,
+                            "the equations do not lead from the solved point to the state");
+            }
             if (solved && (step <= finest || near_to(before))) {
                 done = to;
                 step *= 2.0;
@@ -817,24 +839,90 @@ private:
                 due_now.push_back(i);
             }
         }
+        std::vector<double> held;  // the guards of the events before anything is sampled
         return here()
+            .and_then([&]() -> Checked<void> {
+                if (due_now.empty()) {
+                    return {};
+                }
+                return guards(held);
+            })
             .and_then([&] {
                 return each(std::views::iota(0, 3), [&](int stage) {
                     Assigned next;
+                    const auto of_stage = [&](std::size_t i, bool sequential) {
+                        const Sampler& sampler = s_.flat.samplers.at(i);
+                        return sampler.stage == stage && sampler.sequential == sequential;
+                    };
                     return each(due_now,
                                 [&](std::size_t i) -> Checked<void> {
-                                    if (s_.flat.samplers.at(i).stage != stage) {
+                                    if (!of_stage(i, false)) {
                                         return {};
                                     }
-                                    return pending(s_.samplers.at(i), next);
+                                    return pending(s_.samplers.at(i).front(), next);
                                 })
-                        .and_then([&] { return next.empty() ? Checked<void>{} : apply(next); });
+                        .and_then([&] { return next.empty() ? Checked<void>{} : apply(next); })
+                        .and_then([&] {
+                            return each(due_now, [&](std::size_t i) -> Checked<void> {
+                                if (!of_stage(i, true)) {
+                                    return {};
+                                }
+                                return each(s_.samplers.at(i), [&](const Program& p) {
+                                    Assigned one;
+                                    return pending(p, one).and_then([&] { return apply(one); });
+                                });
+                            });
+                        });
                 });
             })
+            .and_then([&] { return due_now.empty() ? Checked<void>{} : jumps(held); })
             .transform([&] {
                 for (const std::size_t i : due_now) {
                     ++ticks_.at(i);
                 }
+            });
+    }
+
+    auto guards(std::vector<double>& out) -> Checked<void> {
+        out.clear();
+        return each(s_.events, [&](const Program& p) -> Checked<void> {
+            return run_program(s_, p)
+                .transform_error(about("no value of an event's condition"))
+                .transform([&](const std::vector<double>& v) { out.push_back(v.front()); });
+        });
+    }
+
+    // A held value that jumps can carry the condition of an event over zero between two segments
+    // of integration, where the solver does not see it: those events act here, once. What their
+    // own assignments carry over zero does not.
+    auto jumps(const std::vector<double>& before) -> Checked<void> {
+        std::vector<double> after;
+        Assigned next;
+        std::vector<std::string> origins;
+        return guards(after)
+            .and_then([&] {
+                return each(std::views::iota(std::size_t{0}, after.size()),
+                            [&](std::size_t i) -> Checked<void> {
+                                const int direction = s_.flat.events.at(i).direction;
+                                const bool up = before.at(i) <= 0.0 && after.at(i) > 0.0;
+                                const bool down = before.at(i) >= 0.0 && after.at(i) < 0.0;
+                                if (!(direction >= 0 && up) && !(direction <= 0 && down)) {
+                                    return {};
+                                }
+                                origins.push_back(s_.flat.event_origins.at(i));
+                                out_.events.push_back({.time = now_, .origin = origins.back()});
+                                return pending(s_.actions.at(i), next);
+                            });
+            })
+            .and_then([&]() -> Checked<void> {
+                if (origins.empty()) {
+                    return {};
+                }
+                if (++events_ > options_.max_events) {
+                    return fail(MathError::not_converged,
+                                "too many events, the last of " + origins.back());
+                }
+                return apply(next);
             });
     }
 
@@ -898,12 +986,19 @@ private:
         const auto there = [this, &reported](double t, std::span<const double> state) {
             return follow(t, state).transform_error(reported);
         };
+        const auto tried = [this, &reported](double t, std::span<const double> state) {
+            return follow(t, state, true).transform_error(reported);
+        };
         const OdeRhs rhs = [&](double t, std::span<const double> state,
                                std::span<double> rate) -> Result<void> {
-            // Not defined there: the solver then tries a smaller step.
-            return there(t, state)
+            // Where the model is not defined the rates are not numbers: the solver then tries a
+            // smaller step. An error returned to it would end the integration.
+            return tried(t, state)
                 .and_then([&] { return s_.rates.tape.run(s_.values, s_.work, rate); })
-                .transform_error([](MathError) { return MathError::undefined_value; });
+                .or_else([rate](MathError) -> Result<void> {
+                    std::ranges::fill(rate, std::numeric_limits<double>::quiet_NaN());
+                    return {};
+                });
         };
         OdeOptions solver;
         solver.method = OdeMethod::automatic;

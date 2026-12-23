@@ -88,7 +88,17 @@ The symbolic chain (`core → symbolic → {simplify, cache} → diff → vector
 | `nimblecas.riemann_theta` | [riemann_theta.md](reference/riemann_theta.md) | Theta functions of several variables (DLMF 21). |
 | `nimblecas.elliptic_functions` | [elliptic_functions.md](reference/elliptic_functions.md) | Jacobi and Weierstrass elliptic functions of a complex argument (DLMF 22, 23). |
 | `nimblecas.elliptic_integrals` | [elliptic_integrals.md](reference/elliptic_integrals.md) | Elliptic integrals of complex arguments, Carlson and Bulirsch forms (DLMF 19). |
+| `nimblecas.bessel_complex_order` | [bessel_complex_order.md](reference/bessel_complex_order.md) | Bessel functions of complex order and argument, i_n^(2), Kelvin's functions of order nu (DLMF 10). |
+| `nimblecas.struve_lommel` | [struve_lommel.md](reference/struve_lommel.md) | Struve, Lommel and associated Anger-Weber functions of complex order and argument (DLMF 11). |
+| `nimblecas.scorer` | [scorer.md](reference/scorer.md) | The Scorer functions Gi and Hi and their derivatives for a complex argument (DLMF 9.12). |
+| `nimblecas.parabolic_cylinder_w` | [parabolic_cylinder_w.md](reference/parabolic_cylinder_w.md) | The real parabolic cylinder functions W(a, x) and U-bar(a, x) (DLMF 12). |
+| `nimblecas.legendre_general` | [legendre_general.md](reference/legendre_general.md) | Ferrers and associated Legendre functions of general degree and order, conical functions (DLMF 14). |
 | `nimblecas.modular_functions` | [modular_functions.md](reference/modular_functions.md) | The elliptic modular function, Klein's invariant and Dedekind's eta function (DLMF 23.15). |
+| `nimblecas.hypergeometric_functions` | [hypergeometric_functions.md](reference/hypergeometric_functions.md) | Kummer, Tricomi and Gauss hypergeometric functions and convergent pFq with complex parameters, in 512 bits with error bounds (DLMF 13, 15, 16). |
+| `nimblecas.incomplete_gamma` | [incomplete_gamma.md](reference/incomplete_gamma.md) | Incomplete gamma and beta functions, generalized exponential, sine and cosine integrals with complex parameters (DLMF 6, 8). |
+| `nimblecas.error_integrals` | [error_integrals.md](reference/error_integrals.md) | Repeated integrals of erfc, Fresnel and Voigt functions, the Goodwin-Staton integral (DLMF 7). |
+| `nimblecas.q_functions` | [q_functions.md](reference/q_functions.md) | q-functions of complex arguments: q-gamma, q-exponential, basic hypergeometric series (DLMF 5.18, 17). |
+| `nimblecas.q_polynomials` | [q_polynomials.md](reference/q_polynomials.md) | Exact q-analysis over Q and the orthogonal polynomials of the q-Hahn and Askey-Wilson classes (DLMF 17, 18.27, 18.28). |
 | — | [dlmf-coverage.md](reference/dlmf-coverage.md) | Function-by-function coverage of the NIST DLMF (Version 1.2.9, 2026-12-15), the authority for the special-function catalogue: covered, in progress, missing. |
 
 The runtime and numeric chain (`core → simd → polynomial → {polyexpr, ratpoly → {pfd → ratint, resultant → rothstein} → integrate}}`; `parallel`):
@@ -122,6 +132,7 @@ The runtime and numeric chain (`core → simd → polynomial → {polyexpr, ratp
 | `nimblecas.combinatorics` | [combinatorics.md](reference/combinatorics.md) | Overflow-checked `int64` counting — factorial, binomial, permutations, Catalan, Fibonacci, Stirling numbers — plus exact-`Rational` Bernoulli numbers (Akiyama–Tanigawa, `B_1 = -1/2`). |
 | `nimblecas.orthopoly` | [orthopoly.md](reference/orthopoly.md) | Classical orthogonal polynomials over `Q[x]` (Chebyshev T/U, Legendre, Laguerre, physicists'/probabilists' Hermite) via their three-term recurrences. |
 | `nimblecas.roots` | [roots.md](reference/roots.md) | Rational roots of a polynomial over `Q[x]` with multiplicity, via the rational root theorem plus deflation (the exact/closed-form layer beneath `solve`). |
+| `nimblecas.scalar_root` | [scalar_root.md](reference/scalar_root.md) | A zero of a continuous function between two points where its signs differ. |
 | `nimblecas.factor` | [factor.md](reference/factor.md) | Exact factorization of a polynomial over `Q` into irreducibles (§7.17): Yun square-free factorization then Kronecker's algorithm; feeds `solve` so reducible high-degree polynomials split into radical-solvable pieces. |
 | `nimblecas.solve` | [solve.md](reference/solve.md) | Analytical equation solving (§7.21): exact closed-form roots by radicals for degree ≤ 4 (linear/quadratic/Cardano/Ferrari) after rational-root peeling and `factor` factorization over `Q`; only genuinely irreducible degree ≥ 5 factors resolve to companion-matrix eigenvalues via `numeigen`, each root tagged exact vs numeric. |
 | `nimblecas.recurrence` | [recurrence.md](reference/recurrence.md) | Linear homogeneous constant-coefficient recurrences: characteristic polynomial over `Q[x]` and its rational roots via `roots` (rational-root case; irrational e.g. Fibonacci deferred). |
@@ -208,15 +219,26 @@ Reasoning & algorithmics (search / logic / constraints on the `parallel` runtime
 | `nimblecas.jump_calculus` | [jump_calculus.md](reference/jump_calculus.md) | Stochastic calculus with jumps: Levy triplets and exponents, equations with a compensated Poisson measure. |
 | `nimblecas.malliavin` | [malliavin.md](reference/malliavin.md) | Malliavin calculus and Wiener chaos for polynomials in Brownian increments, exact over Q. |
 | `nimblecas.rough_paths` | [rough_paths.md](reference/rough_paths.md) | Signatures and log-signatures of piecewise linear paths, exact over Q, and rough differential equations. |
+| `nimblecas.fractional_brownian` | [fractional_brownian.md](reference/fractional_brownian.md) | Fractional Brownian motion: covariance, exact simulation, the integrals of Young and Wick-Ito. |
+| `nimblecas.backward_sde` | [backward_sde.md](reference/backward_sde.md) | Backward stochastic differential equations in one dimension: closed forms, a grid scheme, least-squares Monte Carlo. |
+| `nimblecas.manifold_sde` | [manifold_sde.md](reference/manifold_sde.md) | Stochastic differential equations on spheres, matrix groups and level sets. |
+| `nimblecas.free_probability` | [free_probability.md](reference/free_probability.md) | Free probability: noncrossing partitions, free cumulants, R- and S-transforms, exact over Q. |
+| `nimblecas.quantum_stochastic` | [quantum_stochastic.md](reference/quantum_stochastic.md) | Quantum stochastic calculus of Hudson and Parthasarathy, exact over Q(i). |
+| `nimblecas.g_expectation` | [g_expectation.md](reference/g_expectation.md) | The G-expectation of Peng for a variance known only between two bounds. |
 | `nimblecas.odesolve` | [odesolve.md](reference/odesolve.md) | Numerical initial and boundary value problems: explicit, stiff, DAE and symplectic solvers with dense output, events and sensitivities. |
 | `nimblecas.linear_systems` | [linear_systems.md](reference/linear_systems.md) | Linear time-invariant systems: state-space, transfer and zero-pole-gain models, interconnection, poles and zeros, frequency and time responses, margins, norms, discretization and model reduction. |
 | `nimblecas.control_design` | [control_design.md](reference/control_design.md) | Controller design: Riccati equations, pole placement, LQG, H2 and H-infinity synthesis, PID, predictive, nonlinear and adaptive control, identification. |
 | `nimblecas.blocks` | [blocks.md](reference/blocks.md) | Block diagram parts: lookup tables, fixed point, state machines, enabled and triggered subsystems, models from text, sweeps and optimisation. |
 | `nimblecas.fields` | [fields.md](reference/fields.md) | One-dimensional spatial components (heat rod, electrothermal, thermoelastic, cantilever, reaction-diffusion, spectral rod, liquid line) coupled to lumped pins. |
+| `nimblecas.plate_fields` | [plate_fields.md](reference/plate_fields.md) | Two-dimensional conducting plates by linear triangles, coupled through pins: transient heat conduction, and steady port conductance matrices with an error estimate, as network parts. |
 | `nimblecas.multiphysics` | [multiphysics.md](reference/multiphysics.md) | Coupled-physics components: magnetics, electrothermal, thermoelectric, piezo and fluid couplings, isothermal gas, kinetics, planar and spatial bodies, unit check. |
 | `nimblecas.tape` | [tape.md](reference/tape.md) | Expressions compiled into one program with shared subexpressions, forward-mode derivatives on it, emission of C++. |
 | `nimblecas.simulation` | [simulation.md](reference/simulation.md) | Component and block models: flattening to differential-algebraic equations, index reduction, block ordering, simulation with events and sampled parts, linearization. |
+| `nimblecas.simulation` benchmarks | [simulation_benchmarks.md](reference/simulation_benchmarks.md) | Five published test problems (HIRES, OREGO, VDPOL, ROBER, transistor amplifier) run through `simulate`: correct digits and wall clock time at three tolerances; one run each, no comparison with other tools. |
+| `nimblecas.simulation` coverage | [simulation-coverage.md](reference/simulation-coverage.md) | The block library (sources, sinks, continuous, discrete, discontinuities, logic, math, routing, subsystems, attributes, lookup tables, user functions, state machines) and the physical-domain elements, each marked provided, written, by hand, approximate or missing. |
 | `nimblecas.multibody` | [multibody.md](reference/multibody.md) | Rigid bodies joined into mechanisms: Newton-Euler equations with spherical, revolute, universal, cylindrical, prismatic and fixed joints as constraints, unit-quaternion orientations, user-supplied loads; no contacts, friction or joint limits. |
+| `nimblecas.thermofluid` | [thermofluid.md](reference/thermofluid.md) | Thermofluid properties (ideal gases and mixtures, saturated water and steam, moist air, heat exchanger effectiveness) and lumped gas, water, tank and exchanger components on `nimblecas.simulation`; saturation only for water, no choking or condensation. |
+| `nimblecas.modelica` | [modelica.md](reference/modelica.md) | Import of a small stated subset of Modelica (connectors, models with parameters, variables, equations and `connect`) into `nimblecas.simulation` models; everything else is refused with its line. |
 | `nimblecas.tensor_algebra` | [tensor_algebra.md](reference/tensor_algebra.md) | Tensor fields of any rank: algebra, curvature, covariant and Lie derivatives, changes of coordinates, three-valued zero test. |
 | `nimblecas.diffgeom` | [diffgeom.md](reference/diffgeom.md) | Differential geometry of parametrized curves and surfaces. |
 | `nimblecas.angular_momentum` | [angular_momentum.md](reference/angular_momentum.md) | Exact Clebsch-Gordan, 3j, 6j and 9j coefficients, Gaunt integrals, rotation matrices, Lande factors. |
@@ -224,6 +246,13 @@ Reasoning & algorithmics (search / logic / constraints on the `parallel` runtime
 | `nimblecas.wave_mechanics` | [wave_mechanics.md](reference/wave_mechanics.md) | The Schroedinger equation: bound states, hydrogen, scattering and phase shifts, bands, WKB, perturbation series, time evolution. |
 | `nimblecas.nuclear` | [nuclear.md](reference/nuclear.md) | Nuclear masses, decay networks, shell model, reaction kinematics and cross sections. |
 | `nimblecas.statistical_mechanics` | [statistical_mechanics.md](reference/statistical_mechanics.md) | Ensembles, thermodynamics from a partition function, quantum gases, heat capacities, virial coefficients, Ising models. |
+| `nimblecas.thermodynamics` | [thermodynamics.md](reference/thermodynamics.md) | Thermodynamics of a pure substance: relations between state variables, equations of state, phase equilibrium. |
+| `nimblecas.thermal_cycles` | [thermal_cycles.md](reference/thermal_cycles.md) | Heat engines and refrigerators with their states, heats, work and efficiency. |
+| `nimblecas.mixtures` | [mixtures.md](reference/mixtures.md) | Activity coefficients, vapour-liquid equilibrium, fugacities, chemical equilibrium of gases. |
+| `nimblecas.heat_conduction` | [heat_conduction.md](reference/heat_conduction.md) | Heat conduction in solids: resistances, sources, fins, transients. |
+| `nimblecas.heat_convection` | [heat_convection.md](reference/heat_convection.md) | Nusselt correlations with their ranges, tube friction, heat exchangers. |
+| `nimblecas.heat_radiation` | [heat_radiation.md](reference/heat_radiation.md) | Blackbodies, view factors, exchange between diffuse gray surfaces. |
+| `nimblecas.physical_units` | [physical_units.md](reference/physical_units.md) | Exact conversion of units, dimensions of expressions, the theorem of Buckingham. |
 | `nimblecas.homology` | [homology.md](reference/homology.md) | Exact Smith normal form; chain, simplicial and cubical complexes; homology and cohomology over Z, Q and Z/p; cup product. |
 | `nimblecas.persistence` | [persistence.md](reference/persistence.md) | Filtrations, persistent homology and barcodes, diagram distances, discrete Morse theory, simplicial maps and degrees. |
 | `nimblecas.knots` | [knots.md](reference/knots.md) | Planar diagrams and braids; Jones, Alexander and HOMFLY-PT polynomials, signature, Seifert matrix, knot group. |
@@ -259,11 +288,17 @@ Differential equations (exact power-series over `Q`, except `sde` which is numer
 | :--- | :--- | :--- |
 | `nimblecas.ode` | [ode.md](reference/ode.md) | Exact power-series solution of first-order ODE **systems** + higher-order via companion-system reduction. |
 | `nimblecas.dde` | [dde.md](reference/dde.md) | Delay differential equations via the exact method of steps (piecewise polynomial per delay interval). |
-| `nimblecas.sde` | [sde.md](reference/sde.md) | Stochastic DEs (Euler–Maruyama, Milstein, Heun, SRK, tamed Euler) on the counter-based RNG — **numerical**, per-path seeded for determinism; plus Merton jump-diffusion (`jump_euler_maruyama`, `merton_jumps`), a drift-implicit theta scheme (`theta_euler`/`jump_theta_euler` via `nlsolve`, `not_converged` on Newton failure), and an `EnsembleEstimate` reduction whose multi-path ensemble fans out over `parallel` bit-identically to serial. |
+| `nimblecas.sde` | [sde.md](reference/sde.md) | Stochastic DEs (Euler–Maruyama, Milstein, Heun, SRK, weak order-2 Platen (`weak_platen_rk2`), tamed Euler) on the counter-based RNG — **numerical**, per-path seeded for determinism; plus Merton jump-diffusion (`jump_euler_maruyama`, `merton_jumps`), a drift-implicit theta scheme (`theta_euler`/`jump_theta_euler` via `nlsolve`, `not_converged` on Newton failure), and an `EnsembleEstimate` reduction whose multi-path ensemble fans out over `parallel` bit-identically to serial. |
 | `nimblecas.dae` | [dae.md](reference/dae.md) | Linear DAEs: index-1 semi-explicit + arbitrary-index via shuffle-algorithm index reduction, reduced onto `ode`. Exact over `Q`. |
 | `nimblecas.daenl` | [daenl.md](reference/daenl.md) | **Nonlinear / higher-index** DAEs, three honesty tiers: `solve_semiexplicit_nonlinear_series` (exact power series over `Q` when `dg/dy` is a constant matrix and `f`/`g` use `+ * ^ exp ln`), `analyze_structure` (Pantelides-style structural index via `diff` + bipartite matching), and numerical index-1 implicit-Euler/BDF-2 stepping (`solve_nonlinear_dae`/`consistent_initial_values` via `nlsolve`). Out-of-grammar / higher-index / non-convergent cases are honest `not_implemented`/`not_converged`. |
 | `nimblecas.pde` | [pde.md](reference/pde.md) | Linear (Cauchy–Kovalevskaya) + nonlinear (Adomian time-series) evolution PDEs + an exact 1-D Poisson/Dirichlet BVP. |
 | `nimblecas.pde_analysis` | [pde_analysis.md](reference/pde_analysis.md) | Partial differential equations symbolically: classification, characteristics, reductions, fundamental solutions, Green's functions. |
+| `nimblecas.pde_separation` | [pde_separation.md](reference/pde_separation.md) | Separation of variables, Sturm-Liouville problems, eigenfunction series on boxes, disks and balls. |
+| `nimblecas.pde_symmetry` | [pde_symmetry.md](reference/pde_symmetry.md) | Lie point symmetries, conservation laws and Noether's theorem for one partial differential equation. |
+| `nimblecas.sparse_solvers` | [sparse_solvers.md](reference/sparse_solvers.md) | Sparse linear systems of discretized differential equations: direct factorization, preconditioned Krylov methods, multigrid. |
+| `nimblecas.finite_differences` | [finite_differences.md](reference/finite_differences.md) | Exact stencils, exact analysis of one-step schemes, solvers on rectangles for Poisson, heat, wave and reaction-diffusion equations. |
+| `nimblecas.finite_elements` | [finite_elements.md](reference/finite_elements.md) | Finite elements on triangles and tetrahedra: meshes, elliptic, parabolic and wave equations, Stokes flow, elasticity, adaptive refinement. |
+| `nimblecas.finite_volumes` | [finite_volumes.md](reference/finite_volumes.md) | Finite volumes for hyperbolic systems in one and two dimensions: Riemann solvers, limited and WENO reconstructions. |
 | `nimblecas.operator_theory` | [operator_theory.md](reference/operator_theory.md) | Operator theory: generation of semigroups, spectra of standard operators, product formulae, fractional powers, Fredholm index. |
 | `nimblecas.perturbation` | [perturbation.md](reference/perturbation.md) | ADM / HPM / HAM perturbation methods, exact in `Q[[x]]/(xᴺ)` on the `powerseries` substrate. |
 | `nimblecas.pdeham` | [pdeham.md](reference/pdeham.md) | Homotopy Analysis Method with the ℏ convergence-control parameter for semilinear evolution PDEs `u_t = ν u_xx + c·u u_x + Σ a_p u^p` (§7): exact truncated `(Q[x])[[t]]` series; ℏ=−1 reduces to the ADM/HPM forward series, general ℏ selects a distinct exact deformation member. |
@@ -306,6 +341,17 @@ Additional linear algebra, numerics & simulation:
 | `nimblecas.finite_field` | [finite_field.md](reference/finite_field.md) | Finite fields GF(p^n): arithmetic, orders, logarithms, irreducible polynomials, factoring of polynomials over them. |
 | `nimblecas.table_field` | [table_field.md](reference/table_field.md) | Small finite fields with tables, whose elements are plain numbers. |
 | `nimblecas.coding_theory` | [coding_theory.md](reference/coding_theory.md) | Error-correcting codes: linear, cyclic and convolutional codes and their decoders. |
+| `nimblecas.designs` | [designs.md](reference/designs.md) | Block designs, finite geometries, difference sets and Hadamard matrices. |
+| `nimblecas.matroids` | [matroids.md](reference/matroids.md) | Matroids: independence in vectors, graphs and elsewhere, and the greedy algorithm. |
+| `nimblecas.posets` | [posets.md](reference/posets.md) | Finite partially ordered sets and lattices. |
+| `nimblecas.automata` | [automata.md](reference/automata.md) | Finite automata, regular expressions, context-free grammars and Turing machines. |
+| `nimblecas.integer_programming` | [integer_programming.md](reference/integer_programming.md) | Integer programming: branch and cut in exact arithmetic, knapsacks, bins, coins. |
+| `nimblecas.extremal_combinatorics` | [extremal_combinatorics.md](reference/extremal_combinatorics.md) | Extremal combinatorics: Turan and Ramsey numbers, Kruskal-Katona, sunflowers. |
+| `nimblecas.graph_realization` | [graph_realization.md](reference/graph_realization.md) | Graphs with given degrees, codes of labelled trees, edge colouring. |
+| `nimblecas.computational_geometry` | [computational_geometry.md](reference/computational_geometry.md) | Plane geometry with integer points: hulls, closest pairs, triangulations, Voronoi diagrams. |
+| `nimblecas.combinatorial_classes` | [combinatorial_classes.md](reference/combinatorial_classes.md) | How many objects of each size there are, from the way they are built. |
+| `nimblecas.sequence_alignment` | [sequence_alignment.md](reference/sequence_alignment.md) | Alignments with scores: global, local, affine gaps, several sequences. |
+| `nimblecas.cryptographic_protocols` | [cryptographic_protocols.md](reference/cryptographic_protocols.md) | Key exchange, commitments, proofs of knowledge, shared secrets. |
 | `nimblecas.permutation_group` | [permutation_group.md](reference/permutation_group.md) | Permutation groups: Schreier-Sims, order and membership, classes, Sylow subgroups, series, character tables, cycle index and Polya counting. |
 | `nimblecas.abelian_group` | [abelian_group.md](reference/abelian_group.md) | Finitely generated abelian groups and their homomorphisms, modules over Q[x]. |
 | `nimblecas.galois` | [galois.md](reference/galois.md) | Galois groups of irreducible polynomials over Q up to degree 5, solvability by radicals. |

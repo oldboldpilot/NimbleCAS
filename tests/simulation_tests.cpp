@@ -436,5 +436,59 @@ auto main() -> int {
                                          1e-12 * (std::exp(v->front() / 0.025) - 1)) < 1e-12,
                            "diode");
               })
+        .test("options out of range are refused, not adjusted",
+              [](TestContext& t) {
+                  const auto with = [](std::uint8_t stage, int direction) {
+                      Component c;
+                      c.name = "m";
+                      c.variables = {"y"};
+                      c.discrete = {{"d", 0.0}};
+                      c.equations = {der(Expr::symbol("y")).add(num(-1))};
+                      c.initial = {{"y", 0.0}};
+                      c.samplers.push_back(
+                          {.period = 1.0, .offset = 0.5, .assign = {{"d", num(7)}}, .stage = stage});
+                      c.events.push_back({.when = Expr::symbol("y").add(num(-10)),
+                                          .direction = direction,
+                                          .assign = {}});
+                      return Model{.components = {c}, .connections = {}, .open = {}};
+                  };
+                  const auto last = simulate(with(2, -1), 1);
+                  const auto d = last ? series(*last, "m.d") : make_error<std::vector<double>>(
+                                                                   MathError::domain_error);
+                  t.expect(d && d->back() == 7, "stage 2 acts");
+                  for (const auto& bad : {with(3, 0), with(255, 0), with(1, 2), with(1, -2)}) {
+                      const auto run = simulate(bad, 1);
+                      t.expect(!run && run.error().code == MathError::domain_error, "simulate");
+                      const auto source = model_source(bad, "m");
+                      t.expect(!source && source.error().code == MathError::domain_error,
+                               "model_source");
+                  }
+              })
+        .test("a trial step outside the domain",
+              [](TestContext& t) {
+                  // y' = -k (y - 1) goes from 0 to 1 and z' = sqrt(top - y) has a value all
+                  // along it for top > 1, but a long step of an explicit method tried on the
+                  // stiff part takes y beyond top. Such a step has to be shortened.
+                  const auto y = Expr::symbol("y");
+                  const auto z = Expr::symbol("z");
+                  for (const double k : {1e3, 1e5}) {
+                      for (const double top : {1.001, 1.02, 1.2, 2.0, 5.0}) {
+                          for (const double tol : {1e-2, 1e-3, 1e-6}) {
+                              Component c;
+                              c.name = "m";
+                              c.variables = {"y", "z"};
+                              c.equations = {
+                                  der(y).add(num(k).mul(y.add(num(-1)))),
+                                  der(z).add(num(-1).mul(Expr::apply("sqrt", {num(top).add(num(-1).mul(y))})))};
+                              c.initial = {{"y", 0.0}, {"z", 0.0}};
+                              const auto run = simulate(
+                                  {.components = {c}, .connections = {}, .open = {}}, 1,
+                                  {.relative = tol, .absolute = tol * 1e-3, .samples = 3});
+                              t.expect(run.has_value(), std::format("{} {} {} {}", k, top, tol,
+                                                                    run ? "" : run.error().message));
+                          }
+                      }
+                  }
+              })
         .run();
 }

@@ -34,6 +34,24 @@ radians. The frame is inertial and right-handed, its x-y plane the reference pla
 | `sub_point`, `shadow_fraction`, `line_of_sight`, `coverage_angle` | ground track, eclipse, visibility |
 | `j2_secular_rates`, `sun_synchronous_inclination`, `repeat_ground_track`, `walker` | orbit design |
 
+## Types
+
+| Name | Meaning |
+| :--- | :--- |
+| `State` | `r` (position) and `v` (velocity), as `Vec3`. |
+| `ClassicalElements` | The classical elements with the semi-latus rectum `p` in place of `a`, so that parabolas are included. For an equatorial orbit `raan` is 0 and `argp` is measured from the x axis. |
+| `EquinoctialElements` | Modified equinoctial elements: f = e cos(argp + raan), g = e sin(argp + raan), h = tan(i/2) cos raan, k = tan(i/2) sin raan, l = raan + argp + nu. Regular for circular and equatorial orbits. Domain error within 1e-7 rad of i = pi. |
+| `DelaunayElements` | The angles `l` (mean anomaly), `g` (argp) and `h` (raan), and the actions `L` = sqrt(mu a), `G` = L sqrt(1 - e^2) and `H` = G cos i. Open orbits are a domain error. |
+| `Propagation` | `state` and the 6 by 6 `transition` matrix, the derivative of the state at dt with respect to the state at 0. |
+| `LambertSolution` | `revolutions`, `branch` (0 for no complete revolution, otherwise 1 or 2 for the two solutions of each revolution count), and the velocities `v1` and `v2`. |
+| `Transfer` | `first`, `second` and `third` (the magnitudes of the impulses; `third` is 0 for two impulses), `total` and `time`. |
+| `PorkchopPoint` | `departure`, `arrival`, `solved` (false when the arrival is not after the departure or no orbit is found), `c3` (departure excess speed squared) and `v_infinity` (at arrival). |
+| `SubPoint` | `latitude` (geocentric), `longitude` (east, in (-pi, pi]) and `radius`. |
+| `SecularRates` | `raan`, `argp` and `mean_anomaly`: the first-order averaged J2 rates, with the two-body mean motion in the last. |
+| `WalkerSlot` | `plane`, `slot`, `raan` and `argument_of_latitude` of one satellite of a Walker pattern. |
+
+`Ephemeris` is a function from a time to a `State`, for the bodies of `porkchop`.
+
 ## Kepler's equation
 
 The "eccentric anomaly" is `E` for `e < 1`, the hyperbolic anomaly `F` for `e > 1` and

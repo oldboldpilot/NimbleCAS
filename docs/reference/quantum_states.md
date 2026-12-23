@@ -53,6 +53,38 @@ hbar = 1, and entropies are in bits. The symbolic algebra of operators is in `ni
   without the rest energy. The formula has no recoil term, so the nucleus is taken as fixed (infinite mass), and it
   has no radiative correction such as the Lamb shift.
 
+## Matrix helpers and the spectrum
+
+| Name | Meaning |
+|---|---|
+| `StateMatrix::identity(dimension)` | The identity matrix of that dimension. |
+| `StateMatrix::scaled(factor)` | The matrix multiplied by `factor`. |
+| `HermitianSpectrum` | `values` (the eigenvalues, as doubles) and `vectors` (the eigenvectors, as the columns of a `StateMatrix`). Returned by `hermitian_spectrum`. |
+
+## Example
+
+Copied from `tests/quantum_states_tests.cpp`, test `matrices`, with the helpers it uses:
+
+```cpp
+using cd = std::complex<double>;
+constexpr cd i_unit{0.0, 1.0};
+auto near(TestContext& t, double got, double want, double absolute, std::string_view what) -> void {
+    t.expect(std::abs(got - want) <= absolute, std::format("{}: {}, not {}", what, got, want));
+}
+auto matrix(const std::vector<std::vector<cd>>& rows) -> StateMatrix { return StateMatrix::from_rows(rows).value(); }
+auto same(const StateMatrix& a, const StateMatrix& b) -> double { return add(a, b.scaled(-1)).value().size(); }
+
+const auto y = matrix({{0, -i_unit}, {i_unit, 0}});
+const auto s = hermitian_spectrum(y).value();
+near(t, s.values.at(0), -1, 1e-15, "Pauli y");
+const double r = std::numbers::sqrt2 / 2;
+const auto half = hermitian_function(y, [](double e) { return std::polar(1.0, -e * std::numbers::pi / 4); }).value();
+near(t, same(half, matrix({{r, -r}, {r, r}})), 0, 1e-15, "a rotation by pi/2");
+t.expect(!hermitian_spectrum(matrix({{0, 1}, {0, 0}})), "not Hermitian");
+```
+
+The first eigenvalue of the Pauli y matrix (`values.at(0)`) is -1. The matrix function that multiplies each eigenvalue e by exp(-i e pi / 4) gives a rotation by pi/2. The non-Hermitian matrix is refused.
+
 ## Errors
 
 | Error | When |

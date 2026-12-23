@@ -596,6 +596,7 @@ auto to_section(const State& from, double mu, Manifold which, SectionAxis axis, 
     o.relative = 1e-12;
     o.absolute = 1e-12;
     o.max_steps = 4000;
+    o.continuous = false;
     o.events = {{.g = [c, value](double, std::span<const double> y) -> Result<double> { return y[c] - value; },
                  .terminal = true}};
     const auto run = solve_ivp(f, 0.0, flat(from), which == Manifold::unstable ? 20.0 : -20.0, o);
@@ -606,32 +607,98 @@ auto to_section(const State& from, double mu, Manifold which, SectionAxis axis, 
     return std::pair{state_at(end, 0), run->final_time()};
 }
 
-// The departure at a given time along the orbit: the departure at time zero (`base`) carried there
-// by the transition matrix and brought back to the length of the offset, as manifold_states does.
-auto departure(const PeriodicOrbit& orbit, double mu, const State& base, double offset, double phase)
-    -> Result<State> {
-    const double time = phase - orbit.period * std::floor(phase / orbit.period);
-    return cr3bp_transition(orbit.state, time, mu).and_then([&](const Propagation& there) -> Result<State> {
-        const auto from = flat(orbit.state);
-        const auto moved = flat(base);
-        std::array<double, 6> carried{};
+constexpr double kLargestOffset = 0.1;  // beyond it the linear approximation has no meaning
+
+// A point of a periodic orbit and the eigenvector of its manifold there, of unit length in position.
+struct Anchor {
+    double phase = 0.0;
+    State state;
+    std::array<double, 6> direction{};
+};
+
+// The anchor `time` later (or earlier).
+auto carried(const Anchor& from, double time, double mu) -> Result<Anchor> {
+    return cr3bp_transition(from.state, time, mu).and_then([&](const Propagation& there) -> Result<Anchor> {
+        Anchor out{.phase = from.phase + time, .state = there.state};
         for (std::size_t i = 0; i < 6; ++i) {
             for (std::size_t j = 0; j < 6; ++j) {
-                carried.at(i) += there.transition.at(i).at(j) * (moved.at(j) - from.at(j));
+                out.direction.at(i) += there.transition.at(i).at(j) * from.direction.at(j);
             }
         }
-        const double length = std::hypot(carried[0], carried[1], carried[2]);
+        const double length = std::hypot(out.direction[0], out.direction[1], out.direction[2]);
         if (!(length > 0.0) || !finite(length)) {
-            return make_error<State>(MathError::not_converged);
+            return make_error<Anchor>(MathError::not_converged);
         }
-        State s = there.state;
-        for (std::size_t i = 0; i < 3; ++i) {
-            const std::size_t rate = 3 + i;
-            s.r.at(i) += std::abs(offset) / length * carried.at(i);
-            s.v.at(i) += std::abs(offset) / length * carried.at(rate);
+        for (double& v : out.direction) {
+            v /= length;
         }
-        return s;
+        return out;
     });
+}
+
+auto displaced(const Anchor& a, double offset) -> State {
+    State s = a.state;
+    for (std::size_t i = 0; i < 3; ++i) {
+        const std::size_t rate = 3 + i;
+        s.r.at(i) += offset * a.direction.at(i);
+        s.v.at(i) += offset * a.direction.at(rate);
+    }
+    return s;
+}
+
+// The departures from one manifold of an orbit, at `count` equal phases and at any other. Each is
+// integrated from the nearest of those phases, not from the start of the orbit.
+class Departures {
+public:
+    [[nodiscard]] static auto of(const PeriodicOrbit& orbit, double mu, Manifold which, std::size_t count)
+        -> Result<Departures> {
+        // The eigenvector itself, as a displacement of length one.
+        return manifold_states(orbit, mu, which, 1.0, 1).and_then([&](const std::vector<State>& first) {
+            Anchor start{.phase = 0.0, .state = orbit.state};
+            const auto from = flat(orbit.state);
+            std::ranges::transform(flat(first.front()), from, start.direction.begin(), std::minus{});
+            Result<Departures> out = Departures{orbit.period, mu, which, {start}};
+            while (out && out->anchors_.size() < count) {
+                out = carried(out->anchors_.back(), orbit.period / static_cast<double>(count), mu)
+                          .transform([&](const Anchor& next) {
+                              out->anchors_.push_back(next);
+                              return *std::move(out);
+                          });
+            }
+            return out;
+        });
+    }
+
+    [[nodiscard]] auto anchors() const -> const std::vector<Anchor>& { return anchors_; }
+    [[nodiscard]] auto manifold() const -> Manifold { return which_; }
+    [[nodiscard]] auto mass() const -> double { return mu_; }
+    [[nodiscard]] auto at(double phase) const -> Result<Anchor> {
+        const double time = phase - period_ * std::floor(phase / period_);
+        const auto nearest =
+            std::ranges::min_element(anchors_, {}, [time](const Anchor& a) { return std::abs(a.phase - time); });
+        return carried(*nearest, time - nearest->phase, mu_);
+    }
+
+private:
+    Departures(double period, double mu, Manifold which, std::vector<Anchor> anchors)
+        : period_(period), mu_(mu), which_(which), anchors_(std::move(anchors)) {}
+
+    double period_;
+    double mu_;
+    Manifold which_;
+    std::vector<Anchor> anchors_;
+};
+
+// Where the manifold on the side of `offset` meets the section, from every anchor that arrives.
+auto section_of(const Departures& departures, double offset, SectionAxis axis, double value)
+    -> std::vector<SectionPoint> {
+    std::vector<SectionPoint> out;
+    for (const Anchor& a : departures.anchors()) {
+        if (const auto end = to_section(displaced(a, offset), departures.mass(), departures.manifold(), axis, value)) {
+            out.push_back({end->first, a.phase, end->second});
+        }
+    }
+    return out;
 }
 
 auto distance(const Vec3& a, const Vec3& b) -> double {
@@ -643,75 +710,80 @@ auto distance(const Vec3& a, const Vec3& b) -> double {
 auto manifold_section(const PeriodicOrbit& orbit, double mu, Manifold which, double offset, std::size_t count,
                       SectionAxis axis, double value) -> Result<std::vector<SectionPoint>> {
     using Out = std::vector<SectionPoint>;
-    constexpr double kLargestOffset = 0.1;
     if (!finite(value) || count == 0 || count > 200 || !(std::abs(offset) <= kLargestOffset) || offset == 0.0) {
         return make_error<Out>(MathError::domain_error);
     }
-    return manifold_states(orbit, mu, which, offset, static_cast<int>(count))
-        .transform([&](const std::vector<State>& states) {
-            Out out;
-            for (std::size_t k = 0; k < states.size(); ++k) {
-                if (const auto end = to_section(states.at(k), mu, which, axis, value)) {
-                    const double phase = orbit.period * static_cast<double>(k) / static_cast<double>(count);
-                    out.push_back({end->first, phase, end->second});
-                }
-            }
-            return out;
-        });
+    return Departures::of(orbit, mu, which, count).transform([&](const Departures& departures) {
+        return section_of(departures, offset, axis, value);
+    });
 }
 
 namespace {
 
-auto connection_of_branches(const PeriodicOrbit& from, const PeriodicOrbit& to, double mu,
-                            std::array<double, 2> offsets, SectionAxis axis, double value, std::size_t count)
+// One side of a manifold: its departures, the signed offset and where they meet the section.
+struct Branch {
+    std::reference_wrapper<const Departures> departures;
+    double offset = 0.0;
+    std::vector<SectionPoint> points;
+};
+
+auto connection_of_branches(const Branch& out_branch, const Branch& in_branch, SectionAxis axis, double value)
     -> Result<ManifoldConnection> {
     using Out = ManifoldConnection;
-    const auto out_set = manifold_section(from, mu, Manifold::unstable, offsets[0], count, axis, value);
-    const auto in_set = manifold_section(to, mu, Manifold::stable, offsets[1], count, axis, value);
-    if (!out_set || !in_set) {
-        return std::unexpected(!out_set ? out_set.error() : in_set.error());
-    }
     struct Pair {
         double cost;
         std::size_t a;
         std::size_t b;
     };
     std::vector<Pair> pairs;
-    for (std::size_t a = 0; a < out_set->size(); ++a) {
-        for (std::size_t b = 0; b < in_set->size(); ++b) {
-            const State& s = out_set->at(a).state;
-            const State& e = in_set->at(b).state;
+    for (std::size_t a = 0; a < out_branch.points.size(); ++a) {
+        for (std::size_t b = 0; b < in_branch.points.size(); ++b) {
+            const State& s = out_branch.points.at(a).state;
+            const State& e = in_branch.points.at(b).state;
             pairs.push_back({distance(s.r, e.r) * 4.0 + distance(s.v, e.v), a, b});
         }
     }
     std::ranges::sort(pairs, {}, &Pair::cost);
     const std::size_t other = axis == SectionAxis::x ? 1 : 0;
-    const auto first_out = manifold_states(from, mu, Manifold::unstable, offsets[0], 1);
-    const auto first_in = manifold_states(to, mu, Manifold::stable, offsets[1], 1);
-    if (!first_out || !first_in) {
-        return std::unexpected(!first_out ? first_out.error() : first_in.error());
-    }
-    const auto land = [&](const PeriodicOrbit& orbit, Manifold which, double phase) -> Result<SectionPoint> {
-        const double offset = offsets[which == Manifold::unstable ? 0 : 1];
-        const State& base = which == Manifold::unstable ? first_out->front() : first_in->front();
-        return departure(orbit, mu, base, offset, phase).and_then([&](const State& s) -> Result<SectionPoint> {
-            const auto end = to_section(s, mu, which, axis, value);
+    const auto land = [&](const Branch& branch, double phase) -> Result<SectionPoint> {
+        const Departures& departures = branch.departures;
+        return departures.at(phase).and_then([&](const Anchor& a) -> Result<SectionPoint> {
+            const auto end =
+                to_section(displaced(a, branch.offset), departures.mass(), departures.manifold(), axis, value);
             if (!end) {
                 return make_error<SectionPoint>(MathError::not_converged);
             }
             return SectionPoint{end->first, phase, end->second};
         });
     };
+    // How the place in the section moves with the phase at `here`: the secant to the last point, or
+    // where that is no use a difference, which costs an integration.
+    const auto slope = [&](const Branch& branch, const SectionPoint& here,
+                           const std::optional<SectionPoint>& last) -> Result<std::array<double, 2>> {
+        const auto between = [&](const SectionPoint& there) {
+            const double step = there.phase - here.phase;
+            return std::array{(there.state.r.at(other) - here.state.r.at(other)) / step,
+                              (there.state.r[2] - here.state.r[2]) / step};
+        };
+        constexpr double h = 1e-6;
+        const double step = last ? std::abs(last->phase - here.phase) : 0.0;
+        if (step >= h && step <= 1e-3) {
+            return between(*last);
+        }
+        return land(branch, here.phase + h).transform(between);
+    };
     std::optional<Out> best;
     for (std::size_t pick = 0; pick < std::min<std::size_t>(pairs.size(), 6); ++pick) {
-        std::array<double, 2> phase{out_set->at(pairs.at(pick).a).phase, in_set->at(pairs.at(pick).b).phase};
+        std::array<double, 2> phase{out_branch.points.at(pairs.at(pick).a).phase, in_branch.points.at(pairs.at(pick).b).phase};
         // Newton on the two positions within the section, with the least change of the phases.
-        // A pair whose gap has stopped closing is given up: every step costs four integrations.
+        // A pair whose gap has stopped closing is given up: every step costs two to four integrations.
         double previous = std::numeric_limits<double>::infinity();
         int stalled = 0;
+        std::optional<SectionPoint> last_a;
+        std::optional<SectionPoint> last_b;
         for (int iteration = 0; iteration < 15; ++iteration) {
-            const auto a = land(from, Manifold::unstable, phase[0]);
-            const auto b = land(to, Manifold::stable, phase[1]);
+            const auto a = land(out_branch, phase[0]);
+            const auto b = land(in_branch, phase[1]);
             if (!a || !b) {
                 break;
             }
@@ -730,16 +802,15 @@ auto connection_of_branches(const PeriodicOrbit& from, const PeriodicOrbit& to, 
                 }
                 break;
             }
-            constexpr double h = 1e-6;
-            const auto da = land(from, Manifold::unstable, phase[0] + h);
-            const auto db = land(to, Manifold::stable, phase[1] + h);
-            if (!da || !db) {
+            const auto from_a = slope(out_branch, *a, last_a);
+            const auto from_b = slope(in_branch, *b, last_b);
+            if (!from_a || !from_b) {
                 break;
             }
-            const std::array<double, 2> first{(da->state.r.at(other) - a->state.r.at(other)) / h,
-                                              (da->state.r[2] - a->state.r[2]) / h};
-            const std::array<double, 2> second{(b->state.r.at(other) - db->state.r.at(other)) / h,
-                                               (b->state.r[2] - db->state.r[2]) / h};
+            last_a = *a;
+            last_b = *b;
+            const std::array<double, 2>& first = *from_a;
+            const std::array<double, 2> second{-from_b->at(0), -from_b->at(1)};
             const double det = first[0] * second[1] - second[0] * first[1];
             std::array<double, 2> move{};
             // In the plane z is zero throughout and only one equation remains.
@@ -769,19 +840,33 @@ auto connection_of_branches(const PeriodicOrbit& from, const PeriodicOrbit& to, 
 
 auto manifold_connection(const PeriodicOrbit& from, const PeriodicOrbit& to, double mu, double offset,
                          SectionAxis axis, double value, std::size_t count) -> Result<ManifoldConnection> {
-    // The sign of an eigenvector is arbitrary, so both branches of each manifold are tried.
-    Result<ManifoldConnection> best = make_error<ManifoldConnection>(MathError::not_converged);
-    for (const double first : {offset, -offset}) {
-        for (const double second : {offset, -offset}) {
-            const auto join = connection_of_branches(from, to, mu, {first, second}, axis, value, count);
-            if (join && (!best || join->delta_v < best->delta_v)) {
-                best = join;
-            } else if (!join && !best) {
-                best = join;
-            }
-        }
+    using Out = ManifoldConnection;
+    if (!finite(value) || count == 0 || count > 200 || !(std::abs(offset) <= kLargestOffset) || offset == 0.0) {
+        return make_error<Out>(MathError::domain_error);
     }
-    return best;
+    return Departures::of(from, mu, Manifold::unstable, count).and_then([&](const Departures& leaving) {
+        return Departures::of(to, mu, Manifold::stable, count).and_then([&](const Departures& arriving) {
+            // The sign of an eigenvector is arbitrary, so both branches of each manifold are tried.
+            const auto branches = [&](const Departures& departures) {
+                const auto branch = [&](double side) {
+                    return Branch{std::cref(departures), side, section_of(departures, side, axis, value)};
+                };
+                return std::array{branch(offset), branch(-offset)};
+            };
+            const auto out = branches(leaving);
+            const auto in = branches(arriving);
+            Result<Out> best = make_error<Out>(MathError::not_converged);
+            for (const Branch& first : out) {
+                for (const Branch& second : in) {
+                    const auto join = connection_of_branches(first, second, axis, value);
+                    if (join && (!best || join->delta_v < best->delta_v)) {
+                        best = join;
+                    }
+                }
+            }
+            return best;
+        });
+    });
 }
 
 }  // namespace nimblecas::astro

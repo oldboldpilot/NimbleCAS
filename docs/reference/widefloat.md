@@ -12,17 +12,19 @@ A `WideReal` is a value of fixed size with ordinary operators; it does not alloc
 | Name | Result |
 |---|---|
 | `WideReal` | real number; constructed from a double (exact), `ratio(n, d)`, or `parse(text)` |
-| `WideComplex` | pair of `WideReal` parts `re` and `im`; `norm()`, `conj()`, `scaled(n)`, `rounded()` |
+| `WideComplex` | pair of `WideReal` parts `re` and `im`; `norm()`, `conj()`, `scaled(n)`, `rounded()`, `defined()`, `is_zero()`, `exponent()` (the larger exponent of the parts) |
 | `WideReal::defined()`, `is_zero()`, `negative()`, `exponent()` | state and binary exponent |
 | `WideReal::to_double()`, `rounded()` | nearest double; `rounded()` returns a `Result<double>` |
 | `WideReal::abs()`, `scaled(n)`, `nearest_integer()` | |
 | `wide_pi()`, `wide_ln2()`, `wide_euler_gamma()` | the constants |
 | `wide_sqrt`, `wide_exp`, `wide_log`, `wide_pow` | real, and complex for `WideComplex` where overloaded |
 | `wide_sinh`, `wide_cosh` | hyperbolic functions, real |
-| `wide_sincos(x)`, `wide_sincos_pi(x)` | `WideSinCos` with `sin` and `cos`; the second takes sin(pi x), cos(pi x) |
+| `WideSinCos` | struct with the fields `sin` and `cos` |
+| `wide_sincos(x)`, `wide_sincos_pi(x)` | `WideSinCos`; the second takes sin(pi x), cos(pi x) |
 | `wide_atan2(y, x)` | angle in (-pi, pi] |
 | `wide_abs`, `wide_sin`, `wide_cos`, `wide_sin_pi` | complex: modulus, sine, cosine, sin(pi z) |
 | `wide_power(z, n)` | z^n by squaring, for an integer n |
+| `wide_pow(x, y)` with x <= 0 | An undefined value (`defined()` is false). No error is reported. |
 | `wide_reciprocal_gamma`, `wide_gamma`, `wide_digamma` | 1 / Gamma(z), Gamma(z), psi(z) for a `WideComplex` |
 
 The operators are `+ - * /`, their compound forms, unary minus, and `<=>` and `==`. An undefined
@@ -57,8 +59,16 @@ the number is undefined.
 
 ## Example
 
-From `tests/widefloat_tests.cpp`: `wide_gamma(WideReal::ratio(1, 3))` is
-2.6789385347077476336556929409746776441286... (the test checks it to 2^-480).
+From `tests/widefloat_tests.cpp`, in `gamma_functions`. The `third` constant and the `near` helper are in the same file:
+
+```cpp
+const WideReal third = WideReal::ratio(1, 3);
+near(t, wide_gamma(third),
+     "2.67893853470774763365569294097467764412868937795730110095042832759041761016774381954098288904118878941915904920007226333571908456950447225997771336771",
+     "0.0");
+```
+
+The value that comes out is Gamma(1/3), to the digits in the string, and the test passes when the difference is below 2^-480 relative to the value.
 
 ## Tests
 
@@ -67,7 +77,7 @@ functions, Gamma, and edges. The reference values are from mpmath 1.3 at 170 dig
 are checked by hand. A value is accepted when its difference from the reference is zero or below 2^-480
 relative to the reference modulus; the references carry 497 bits.
 
-`tests/fuzz/widefloat_fuzz.cpp` runs eight laws, 200 cases each. The arithmetic is compared with
+`tests/fuzz/widefloat_fuzz.cpp` runs four laws and twenty single-function checks, 100 cases each. The arithmetic is compared with
 `nimblecas.bigfloat` at 700 bits. The exponential, the trigonometric and the power functions are checked
 against their addition theorems and against each other (for example exp and log, sinh and cosh, and
 sqrt as a power). The Gamma law checks the recurrence of the reciprocal Gamma and of psi, and the

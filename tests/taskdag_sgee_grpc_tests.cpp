@@ -19,11 +19,13 @@ import nimblecas.process_checks;
 
 #include "taskdag_sgee_diamond_ops.h"
 
+using nimblecas::GrpcBrokerPort;
 using nimblecas::MathError;
 using nimblecas::Payload;
 using nimblecas::Result;
 using nimblecas::SgeeExecutorConfig;
 using nimblecas::SgeeGrpcExecutorOptions;
+using nimblecas::SgeePlacement;
 using nimblecas::TaskGraph;
 using nimblecas::TaskId;
 using nimblecas::TaskRegistry;
@@ -179,6 +181,23 @@ auto main() -> int {
                   for (auto& w : cluster.workers) {
                       t.expect(w.stop() == 0,
                                "worker exited cleanly (status 0)");
+                  }
+
+                  // With the workers gone, this process does the work: the node names it.
+                  auto port = GrpcBrokerPort::connect(cluster.endpoint(0), "", 5'000);
+                  t.expect(port.has_value(), "a port of our own connects");
+                  if (port.has_value()) {
+                      const auto qid = (*port)->enqueue(ops::encode_i64(5), SgeePlacement::cpu, 3);
+                      const auto lease = (*port)->lease(777, 10'000);
+                      t.expect(qid.has_value() && lease.has_value() && lease->has_value() &&
+                                   (*lease)->qid == *qid,
+                               "worker 777 leases the task that was enqueued");
+                      if (qid.has_value() && lease.has_value() && lease->has_value()) {
+                          t.expect((*port)->completed_by(*qid) == 0U, "nobody has completed it yet");
+                          t.expect((*port)->complete(*qid, (*lease)->token).has_value(), "complete");
+                          t.expect((*port)->completed_by(*qid) == 777U, "completed_by names worker 777");
+                          t.expect((*port)->completed_by(*qid + 1'000) == 0U, "no such task, no worker");
+                      }
                   }
                   t.expect(node.process.stop() == 0,
                            "sgee_queue_node exited cleanly (status 0)");

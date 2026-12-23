@@ -39,6 +39,8 @@ import nimblecas.logic_compile;
 Depends on [`core`](core.md) (`Result`, `MathError`) and [`logic`](logic.md)
 (`Program`, `Clause`, `Term`).
 
+`to_string_view` gives the name of a `Target` or of a `Width` as text, such as `cpp` or `triton`.
+
 ## Compilation targets, widths, and styles
 
 ```cpp

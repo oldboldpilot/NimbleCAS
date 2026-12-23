@@ -47,20 +47,7 @@ constexpr double max_total_bits = 1.0e7;   // all the terms of an iteration
     return v.numerator().multiply(scale.divide(v.denominator()).value_or(BigInt{}));
 }
 
-[[nodiscard]] auto to_i64(const BigInt& v) -> std::optional<std::int64_t> {
-    static const auto low = BigInt::from_i64(std::numeric_limits<std::int64_t>::min());
-    static const auto high = BigInt::from_i64(std::numeric_limits<std::int64_t>::max());
-    if (v < low || high < v) {
-        return std::nullopt;
-    }
-    std::uint64_t magnitude = 0;
-    for (const char digit : v.to_string()) {
-        if (digit != '-') {
-            magnitude = magnitude * 10U + static_cast<std::uint64_t>(digit - '0');
-        }
-    }
-    return static_cast<std::int64_t>(v.is_negative() ? 0U - magnitude : magnitude);
-}
+[[nodiscard]] auto to_i64(const BigInt& v) -> std::optional<std::int64_t> { return v.to_i64(); }
 
 [[nodiscard]] auto to_exponent(const BigRational& v, std::int64_t bound)
     -> std::optional<std::int64_t> {

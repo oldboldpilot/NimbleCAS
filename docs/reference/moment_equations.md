@@ -17,10 +17,10 @@ formal: that the moments exist is not checked.
 
 | Function | Result |
 |---|---|
-| `moment_equations` | the equations of all moments of total order 1 to `order`, as a `MomentSystem` |
+| `moment_equations` | the equations of all moments of total order 1 to `order`, as a `MomentSystem`, with the `MomentClosure` given (default `none`) |
 | `linear_moments` | the matrix A and vector b of m' = A m + b, for a system linear in the moments |
 | `cumulant_from_moments` | the cumulant with these powers as a polynomial in the moments |
-| `moment_from_cumulants` | the moment with these powers as a polynomial in the cumulants |
+| `moment_from_cumulants` | the moment with these powers as a polynomial in the cumulants, whose symbols are named such as `k_2_0` |
 | `moment_name` | the symbol of a moment, such as `m_2_0` for the powers 2 and 0 |
 
 `MomentSystem` holds the moments, their symbols in `names`, the derivative of each in `derivatives`, and
@@ -34,6 +34,13 @@ formal: that the moments exist is not checked.
 | `zero_moments` | 0 |
 | `zero_cumulants` | the value for which all cumulants above the order are 0; order 2 is the Gaussian closure, and order 1 replaces E[f(x)] by f(E[x]) |
 | `lognormal` | the moment of the lognormal law with the same moments of order 1 and 2; order 2 only |
+
+## Types
+
+| Name | Meaning |
+| :--- | :--- |
+| `MomentIndex` | The powers p, one for each variable. A moment is named by them, as in `moment_name`. |
+| `LinearMoments` | `matrix` (one `ExprRow` for each row of A) and `constant` (b), for m' = A m + b. Returned by `linear_moments`. |
 
 ## Limits
 
@@ -57,7 +64,17 @@ formal: that the moments exist is not checked.
 
 ## Example
 
-From `tests/moment_equations_tests.cpp`: for dX = k(q - X) dt + s X^(1/2) dW, the noise is not a
-polynomial but its square is. `moment_equations` with order 2 is exact, with `names` equal to `m_1` and
-`m_2`. The derivative of the mean is `k*(q - m_1)`, and that of the second moment is
-`2*k*q*m_1 - 2*k*m_2 + s^2*m_1`.
+The example is from the `exact` test in `tests/moment_equations_tests.cpp`. The helper `e` parses text into an `Expr`.
+The process is dX = k(q - X) dt + s X^(1/2) dW. Its noise is not a polynomial, but its square is.
+
+```cpp
+const Sde root{.variables = {"x"}, .drift = {e("k*(q - x)")}, .noise = {{e("s*x^(1/2)")}}};
+const auto m = moment_equations(root, 2).value();
+t.expect(m.closed && m.names == std::vector<std::string>{"m_1", "m_2"}, "two moments, exact");
+expect_values(t, m.derivatives.front(), "k*(q - m_1)", "mean");
+expect_values(t, m.derivatives.back(), "2*k*q*m_1 - 2*k*m_2 + s^2*m_1", "second moment");
+```
+
+The two moment equations close exactly. The mean has derivative k(q - m_1), and the second moment has derivative
+2kq m_1 - 2k m_2 + s^2 m_1.
+

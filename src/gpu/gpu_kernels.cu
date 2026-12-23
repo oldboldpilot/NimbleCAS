@@ -259,8 +259,9 @@ __global__ void black_scholes_kernel(DeviceView<const BsOption> options,
         double price = 0.0;
         if (T == 0.0 || v == 0.0) {
             const double fwd = S * exp((r - q) * T);
-            const double intrinsic = call ? fmax(fwd - K, 0.0) : fmax(K - fwd, 0.0);
-            price = exp(-r * T) * intrinsic;
+            if (call ? fwd > K : fwd < K) {
+                price = (call ? 1.0 : -1.0) * (S * exp(-q * T) - K * exp(-r * T));
+            }
         } else {
             const double sq = sqrt(T);
             const double d1 = (log(S / K) + (r - q + 0.5 * v * v) * T) / (v * sq);

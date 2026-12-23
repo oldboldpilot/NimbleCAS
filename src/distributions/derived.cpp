@@ -5,7 +5,6 @@ module nimblecas.distributions;
 
 import std;
 import nimblecas.core;
-import nimblecas.quadrature;
 import nimblecas.rng;
 import :law;
 
@@ -76,17 +75,14 @@ public:
         if (discrete()) {
             return Law::expectation(g);
         }
-        if (base_->costly_tails()) {
+        if (base_->costly_tails() || log_mass_ < -600.0) {
             return density_expectation(*this, g);
-        }
-        if (log_mass_ < -600.0) {
-            return by_density(g);
         }
         return tails_at(*base_, range_.lower).and_then([&](const Tails& low) {
             return tails_at(*base_, range_.upper).and_then([&](const Tails& high) -> Result<double> {
                 const double mass = std::exp(log_mass_);
                 if (mass < 1e-4 * std::min(high.lower, low.upper)) {
-                    return by_density(g);  // too narrow for differences of probabilities
+                    return density_expectation(*this, g);  // too narrow for differences of probabilities
                 }
                 const auto side = [&](bool upper, double from, double to) {
                     if (from < to && to - from < 1e-12 * mass) {
@@ -126,23 +122,6 @@ public:
     }
 
 private:
-    [[nodiscard]] auto by_density(const RealFunction& g) const -> Result<double> {
-        QuadratureOptions options;
-        for (const double p : {0.1, 0.5, 0.9, 0.999}) {
-            // Only a hint where to look, so a missing one does no harm.
-            const double x = quantile_at(*this, {.p = p}).value_or(range_.lower);
-            if (x > range_.lower && x < range_.upper && (options.breakpoints.empty() || x > options.breakpoints.back())) {
-                options.breakpoints.push_back(x);
-            }
-        }
-        const auto weighted = [&](double x) {
-            return log_density_at(*this, x)
-                .transform([&](double v) { return g(x) * std::exp(v); })
-                .value_or(std::numeric_limits<double>::quiet_NaN());
-        };
-        return integrate_adaptive(weighted, range_.lower, range_.upper, options)
-            .transform([](const QuadratureResult& r) { return r.value; });
-    }
     [[nodiscard]] auto parts(double last, double next) const -> Result<Tails> {
         return log_interval(*base_, range_.lower, last).and_then([&](double below) {
             return log_interval(*base_, next, range_.upper).transform([&](double above) {

@@ -68,7 +68,7 @@ of intervals. Its arguments are the numbers of the n intervals, counted from 0; 
 | `ornstein_uhlenbeck_inverse` | the inverse of L on F - E F |
 | `ornstein_uhlenbeck_semigroup` | exp(t L) with r = exp(-t); it is r^n on chaos n, for any rational r |
 | `stein_discrepancy` | Var of <DF, -D L^-1 F> |
-| `clark_ocone_integrand` | the integrand of F = E F + integral of E[D_t F | F_t] dW_t |
+| `clark_ocone_integrand` | the integrand of F = E F + integral of E[D_t F \| F_t] dW_t |
 | `running_ito_integral` | the Ito integral of a step process |
 
 ### White noise
@@ -107,11 +107,16 @@ W_t - W_s and t - s, the increment and the time since the start of the interval.
 
 ## Example
 
-From `tests/malliavin_tests.cpp`: the helper `polynomial` builds a functional from the coefficients of the monomials.
+From the `expansion` test in `tests/malliavin_tests.cpp`. The helper `polynomial` builds a functional from the coefficients
+of the monomials.
 
 ```cpp
-const auto fourth = polynomial({"2"}, {{{4}, "1"}});  // W^4 on an interval of length 2
+const auto fourth = polynomial({"2"}, {{{4}, "1"}});
 t.expect(is(fourth.chaos(), {{{0}, "12"}, {{2}, "12"}, {{4}, "1"}}), "W^4 = H_4 + 6 T H_2 + 3 T^2 for T = 2");
+t.expect(is(fourth.monomials().value(), {{{4}, "1"}}), "and back");
+const auto second = polynomial({"2"}, {{{2}, "1"}});
+t.expect(second.multiply(second) == fourth, "the product of W^2 with itself");
 t.expect(fourth.mean() == q("12") && fourth.variance() == q("1536"), "E W^4 = 3 T^2, E W^8 = 105 T^4");
-// fourth.chaos() is  12 H_0 + 12 H_2 + H_4,  fourth.mean() is 12,  fourth.variance() is 1536
 ```
+
+For W^4 on an interval of length 2, the chaos terms are 12 H_0 + 12 H_2 + H_4. The mean is 12 and the variance is 1536.

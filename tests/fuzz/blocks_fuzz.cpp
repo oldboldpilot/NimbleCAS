@@ -7,6 +7,7 @@ import nimblecas.symbolic;
 import nimblecas.evalnum;
 import nimblecas.simulation;
 import nimblecas.blocks;
+import nimblecas.tape;
 import nimblecas.fuzz;
 
 using namespace nimblecas;
@@ -115,6 +116,230 @@ auto lookup_law(std::int64_t seed) -> Verdict {
                   .connections = {{"s.y", "f.u"}},
                   .open = {}};
     return agrees(final_of(m, 1, "f.y"), t.at(v), 1e-9);
+}
+
+// The two-dimensional table against the interpolation written out for one cell.
+auto lookup_2d_law(std::int64_t seed) -> Verdict {
+    Random r(seed);
+    const auto a = table(r);
+    const auto b = table(r);
+    std::vector<std::vector<double>> values;
+    for (std::size_t i = 0; i < a.x.size(); ++i) {
+        values.emplace_back();
+        for (std::size_t j = 0; j < b.x.size(); ++j) {
+            values.back().push_back(r.between(-20, 20));
+        }
+    }
+    const double u1 = r.between(-200, 300);
+    const double u2 = r.between(-200, 300);
+    // Along the second variable in every row, then along the first.
+    Table along{.x = a.x, .y = {}};
+    for (const auto& row : values) {
+        along.y.push_back(Table{.x = b.x, .y = row}.at(u2));
+    }
+    const auto block = lookup_2d_block("f", a.x, b.x, values);
+    const auto expr = lookup_2d(a.x, b.x, values, num(u1), num(u2));
+    if (!block || !expr) {
+        return "refused";
+    }
+    const Model m{.components = {source("s", num(u1)), source("t", num(u2)), *block},
+                  .connections = {{"s.y", "f.u1"}, {"t.y", "f.u2"}},
+                  .open = {}};
+    return agrees(final_of(m, 1, "f.y"), along.at(u1), 1e-8);
+}
+
+// A chart drawn at random, run by the component's assignments and by an interpreter written out
+// from the rules.
+auto random_region(Random& r, const std::string& name) -> Region {
+    Region out{.name = name, .states = {}, .initial = 0, .transitions = {}};
+    const std::size_t n = r.count(2, 7);
+    std::vector<std::size_t> depth;
+    for (std::size_t k = 0; k < n; ++k) {
+        ChartState state{.name = "s" + std::to_string(k)};
+        // The first state has no parent; a child makes its parent composite.
+        if (k > 0 && r.count(0, 1) == 0) {
+            state.parent = r.count(0, k - 1);
+            if (out.states.at(state.parent).initial == no_state) {
+                out.states.at(state.parent).initial = k;
+            }
+        }
+        out.states.push_back(state);
+    }
+    const auto log = Expr::symbol("log");
+    const auto action = [&] {
+        std::vector<Action> list;
+        if (r.count(0, 1) == 0) {
+            list.emplace_back("log", num(0.5).mul(log).add(num(r.between(1, 9))));
+        }
+        return list;
+    };
+    for (ChartState& s : out.states) {
+        s.entry = action();
+        s.during = action();
+        s.exit = action();
+    }
+    const std::size_t t = r.count(1, 6);
+    for (std::size_t k = 0; k < t; ++k) {
+        const std::size_t from = r.count(0, n - 1);
+        const std::size_t to = r.count(0, n - 1);
+        const double threshold = r.between(-1, 1);
+        out.transitions.push_back({.from = from, .to = to,
+                                   .guard = Expr::symbol("u").add(num(-threshold)),
+                                   .actions = action()});
+    }
+    return out;
+}
+
+struct Interpreter {
+    const Region& r;
+    std::size_t leaf = 0;
+
+    [[nodiscard]] auto composite(std::size_t k) const -> bool {
+        return std::ranges::any_of(r.states, [k](const ChartState& s) { return s.parent == k; });
+    }
+    [[nodiscard]] auto down(std::size_t k) const -> std::size_t {
+        while (composite(k)) {
+            k = r.states.at(k).initial;
+        }
+        return k;
+    }
+    // Innermost first.
+    [[nodiscard]] auto chain(std::size_t k) const -> std::vector<std::size_t> {
+        std::vector<std::size_t> out;
+        for (; k != no_state; k = r.states.at(k).parent) {
+            out.push_back(k);
+        }
+        return out;
+    }
+    static auto act(const std::vector<Action>& actions, double& log) -> void {
+        for (const auto& [target, value] : actions) {
+            // value = 0.5 log + c
+            log = eval_double(value, "log", log).value_or(std::nan(""));
+        }
+    }
+    auto enter(double& log) -> void {
+        leaf = down(r.initial);
+        auto path = chain(leaf);
+        for (const std::size_t k : path | std::views::reverse) {
+            act(r.states.at(k).entry, log);
+        }
+    }
+    auto step(double u, double& log, const std::vector<double>& thresholds) -> void {
+        const auto active = chain(leaf);
+        std::optional<ChartTransition> taken;
+        for (const std::size_t source : active | std::views::reverse) {
+            auto threshold = thresholds.begin();
+            for (const ChartTransition& t : r.transitions) {
+                const double limit = *threshold++;
+                if (!taken && t.from == source && u > limit) {
+                    taken = t;
+                }
+            }
+        }
+        if (!taken) {
+            for (const std::size_t k : active | std::views::reverse) {
+                act(r.states.at(k).during, log);
+            }
+            return;
+        }
+        // The nearest state containing both ends and being neither.
+        const auto to = chain(taken->to);
+        std::size_t common = no_state;
+        for (const std::size_t k : chain(r.states.at(taken->from).parent)) {
+            if (k != taken->to && std::ranges::contains(to, k)) {
+                common = k;
+                break;
+            }
+        }
+        for (const std::size_t k : active) {
+            if (k == common) {
+                break;
+            }
+            act(r.states.at(k).exit, log);
+        }
+        act(taken->actions, log);
+        leaf = down(taken->to);
+        std::vector<std::size_t> entered;
+        for (const std::size_t k : chain(leaf)) {
+            if (k == common) {
+                break;
+            }
+            entered.push_back(k);
+        }
+        for (const std::size_t k : entered | std::views::reverse) {
+            act(r.states.at(k).entry, log);
+        }
+    }
+};
+
+auto chart_law(std::int64_t seed) -> Verdict {
+    Random r(seed);
+    const std::vector<Region> regions{random_region(r, "a"), random_region(r, "b")};
+    const Chart chart{.inputs = {"u"}, .memory = {{"log", 0}}, .regions = regions};
+    const auto block = chart_block("m", chart, 1.0);
+    if (!block) {
+        return "refused: " + std::to_string(static_cast<int>(block.error()));
+    }
+    // The assignments, run in order.
+    std::vector<std::string> names{"u", "time"};
+    std::vector<double> values{0, 0};
+    for (const auto& [n, v] : block->discrete) {
+        names.push_back(n);
+        values.push_back(v);
+    }
+    std::vector<std::pair<std::size_t, tape::Tape>> program;
+    for (const auto& [target, value] : block->samplers.front().assign) {
+        const auto compiled = tape::Tape::compile(std::span(&value, 1), names);
+        const auto at = std::ranges::find(names, target);
+        if (!compiled || at == names.end()) {
+            return "cannot compile " + target;
+        }
+        program.emplace_back(static_cast<std::size_t>(at - names.begin()), *compiled);
+    }
+    const auto read = [&](const std::string& n) {
+        return values.at(static_cast<std::size_t>(std::ranges::find(names, n) - names.begin()));
+    };
+    std::vector<Interpreter> reference;
+    std::vector<std::vector<double>> thresholds;
+    for (const Region& region : regions) {
+        reference.push_back({.r = region});
+        thresholds.emplace_back();
+        for (const ChartTransition& t : region.transitions) {
+            // The guard is u - c.
+            thresholds.back().push_back(
+                -eval_double(t.guard, "u", 0.0).value_or(std::nan("")));
+        }
+    }
+    double log = 0.0;
+    std::vector<double> work;
+    for (int tick = 0; tick < 12; ++tick) {
+        const double u = r.between(-1.2, 1.2);
+        values.front() = u;
+        for (const auto& [slot, tape] : program) {
+            std::array<double, 1> out{};
+            if (!tape.run(values, work, out)) {
+                return "no value";
+            }
+            values.at(slot) = out[0];
+        }
+        auto bounds = thresholds.begin();
+        for (Interpreter& one : reference) {
+            if (tick == 0) {
+                one.enter(log);
+            } else {
+                one.step(u, log, *bounds);
+            }
+            ++bounds;
+        }
+        if (read("a") != static_cast<double>(reference.front().leaf) ||
+            read("b") != static_cast<double>(reference.back().leaf) ||
+            std::abs(read("log") - log) > 1e-9) {
+            return std::format("tick {}: {} {} {} instead of {} {} {}", tick, read("a"),
+                               read("b"), read("log"), reference.front().leaf,
+                               reference.back().leaf, log);
+        }
+    }
+    return fuzz::pass();
 }
 
 auto format(Random& r) -> FixedFormat {
@@ -331,6 +556,9 @@ auto main() -> int {
     return fuzz::Suite("fuzz: nimblecas.blocks", 15)
         .function("lookup", lookup_law, seed)
         .function("lookup_block", lookup_law, seed)
+        .function("lookup_2d", lookup_2d_law, seed)
+        .function("lookup_2d_block", lookup_2d_law, seed)
+        .function("chart_block", chart_law, seed)
         .function("quantize", quantize_law, seed)
         .function("quantized", quantizer_law, seed)
         .function("quantizer", quantizer_law, seed)

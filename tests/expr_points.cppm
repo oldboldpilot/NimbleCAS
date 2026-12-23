@@ -50,8 +50,8 @@ inline auto symbols_of(const Expr& e, std::set<std::string>& out) -> void {
     }
     return true;
 }
-[[nodiscard]] inline auto same_values(const Result<Expr>& a, const Expr& b, double spread = 1.0) -> bool {
-    return a && same_values(*a, b, spread);
+[[nodiscard]] inline auto same_values(const Result<Expr>& a, const Expr& b, double spread = 1.0, double tolerance = 1e-8) -> bool {
+    return a && same_values(*a, b, spread, tolerance);
 }
 
 // The result, compared with an expression in the syntax of the reader.

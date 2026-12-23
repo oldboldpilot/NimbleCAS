@@ -46,6 +46,9 @@ export namespace nimblecas::fuzz {
 // is not an integer of small size, or the numbers grow past 10^400.
 [[nodiscard]] auto exact_value(const Expr& e, const BigRational& x, const BigRational& y)
     -> std::optional<BigRational>;
+// The same for symbols of any names: value_of gives each its value, or nothing.
+[[nodiscard]] auto exact_value(const Expr& e, const std::function<std::optional<BigRational>(const std::string&)>& value_of)
+    -> std::optional<BigRational>;
 
 template <>
 struct Arbitrary<BigInt> {

@@ -99,6 +99,14 @@ Depends on [`core`](core.md), `bigint`, `bigrational`, and
 [[nodiscard]] auto trace() const -> Result<BigRational>;
 ```
 
+## Printing and comparison
+
+| Name | Meaning |
+| :--- | :--- |
+| `BigNumberField::to_string(var)` | The field as text, `Q[a]/(m(a))` for the minimal polynomial m, with the variable name `var` (default `a`). |
+| `BigAlgebraicNumber::to_string(var)` | The element as text, in the variable `var` (default `a`). |
+| `BigAlgebraicNumber::is_equal(other)` | Whether two elements are equal. Both must belong to the same field. |
+
 ## Error model
 
 | Condition | Error |

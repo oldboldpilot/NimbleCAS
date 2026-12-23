@@ -129,6 +129,53 @@ auto whole(const OdeSolution& s, double t0, double t1) -> fuzz::Verdict {
     return fuzz::pass();
 }
 
+// Without continuous output the nodes, states and events are the same, and only at() between the
+// nodes is refused.
+auto only_nodes(OdeMethod m, double a, double y0, double t, bool watched) -> fuzz::Verdict {
+    const OdeRhs f = [a](double at, State y, Slope d) -> Result<void> {
+        d[0] = y[1];
+        d[1] = -a * y[0] + std::sin(at);
+        return {};
+    };
+    OdeOptions o = options(m, 1e-6);
+    o.initial_step = 0.05;
+    if (watched) {
+        o.events.push_back({.g = [](double, State y) -> Result<double> { return y[0] - 0.3; }});
+    }
+    const auto run = [&](bool continuous) {
+        o.continuous = continuous;
+        return splits(m) ? solve_separable({.velocity = [](double, State v, Slope d) -> Result<void> {
+                                                d[0] = v[0];
+                                                return {};
+                                            },
+                                            .force = [a](double at, State q, Slope d) -> Result<void> {
+                                                d[0] = -a * q[0] + std::sin(at);
+                                                return {};
+                                            }},
+                                           0.0, Vector{y0}, Vector{0.5}, t, o)
+                         : solve_ivp(f, 0.0, Vector{y0, 0.5}, t, o);
+    };
+    const auto with = run(true);
+    const auto without = run(false);
+    if (!with || !without) {
+        return !with && !without && with.error() == without.error() ? fuzz::skip()
+                                                                    : fuzz::Verdict{"only one of them has a solution"};
+    }
+    if (!std::ranges::equal(with->times(), without->times()) || with->events().size() != without->events().size()) {
+        return "different nodes";
+    }
+    for (std::size_t i = 0; i < with->times().size(); ++i) {
+        const double node = with->times()[i];
+        if (with->state(i) != without->state(i) || without->at(node) != without->state(i)) {
+            return "different states";
+        }
+    }
+    const double inside = std::midpoint(with->times().front(), with->times()[1]);
+    return with->at(inside) && without->at(inside) == std::unexpected(MathError::domain_error)
+               ? fuzz::pass()
+               : fuzz::Verdict{"a value between the nodes"};
+}
+
 auto any_problem(OdeMethod m, double a, const Vector& y0, double t0, double t1, double relative, double step)
     -> fuzz::Verdict {
     const OdeRhs f = [a](double t, State y, Slope d) -> Result<void> {
@@ -756,6 +803,8 @@ auto main() -> int {
                   fuzz::reals(0.2, 3.0), entry, entry, fuzz::reals(0.1, 4.0))
         .function("butcher_tableau", tableau_rows, all_methods())
         .function("rodas4_tableau", rosenbrock_rows, fuzz::integers(0, 5))
+        .law("only nodes", only_nodes, all_methods(), fuzz::reals(-2.0, 9.0), fuzz::reals(-1.0, 1.0), fuzz::reals(0.1, 6.0),
+             fuzz::Arbitrary<bool>::make())
         .law("an extreme end time", extreme_end, all_methods(), fuzz::one_of(std::vector{-1.0, 1.0}),
              fuzz::reals(5.0, 308.25))
         .run();

@@ -100,5 +100,24 @@ auto main() -> int {
                   t.expect(r.is_equivalent_to(Expr::integer(7)),
                            "substituting the whole expression replaces it");
               })
+        .test("compare_printed_orders_as_the_texts",
+              [](TestContext& t) {
+                  const auto x = Expr::symbol("x");
+                  const auto y = Expr::symbol("y");
+                  const auto two = Expr::integer(2);
+                  const auto order = [&t](const Expr& a, const Expr& b, std::strong_ordering expected) {
+                      t.expect(compare_printed(a, b) == expected && compare_printed(b, a) == (0 <=> expected),
+                               std::format("{} against {}", a.to_string(), b.to_string()));
+                  };
+                  order(x, y, std::strong_ordering::less);
+                  order(x, Expr::symbol("x1"), std::strong_ordering::less);                // a prefix
+                  order(x.add(y), x.add(y), std::strong_ordering::equal);
+                  order(x.add(y), x.add(two), std::strong_ordering::greater);              // y after 2
+                  order(Expr::power(x.add(y), two), two, std::strong_ordering::less);      // ( before 2
+                  order(Expr::apply("f", {x}), Expr::symbol("f(x)"), std::strong_ordering::equal);
+                  order(Expr::apply("f", {}), Expr::apply("f", {x}), std::strong_ordering::less);
+                  order(Expr::integer(-3), Expr::integer(10), std::strong_ordering::less);  // as text
+                  order(Expr::symbol("\xC3\xA9"), Expr::symbol("z"), std::strong_ordering::greater);
+              })
         .run();
 }

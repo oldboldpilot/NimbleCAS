@@ -27,6 +27,8 @@ reaches a point where the transform or a coefficient is singular. In a transform
 dY = (drift_slope Y + drift_level) dt + (noise_slope Y + noise_level) dW. None of the four depends on
 the state. They may depend on time.
 
+`SdeReduction` holds `transform`, the Y = U(t, x) of a reduction, and `linear`, the `LinearSde` for Y.
+
 ## Limits
 
 - The equation must be one-dimensional, with one Brownian motion, without jumps, and with noise.
@@ -52,3 +54,14 @@ transform is `1/x`. The linear equation of Y has `drift_slope` equal to `s^2 - m
 `1`, and `noise_slope` equal to `-s`.
 
 For dX = m X dt + s X dW with X(0) = y, `closed_form_solution` gives `y*exp((m - s^2/2)*t + s*W)`.
+
+Copied from `tests/sde_reduction_tests.cpp`, test `solutions`, with the helpers `e` and `sde`:
+
+```cpp
+auto e(std::string_view text) -> Expr { return parse(text).value(); }
+auto sde(std::string_view a, std::string_view b) -> Sde { return {.variables = {"x"}, .drift = {e(a)}, .noise = {{e(b)}}}; }
+
+expect_values(t, closed_form_solution(sde("m*x", "s*x"), e("y")), "y*exp((m - s^2/2)*t + s*W)", "geometric motion");
+```
+
+The test checks that the geometric-motion solution is y exp((m - s^2/2) t + s W).

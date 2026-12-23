@@ -24,6 +24,14 @@ import nimblecas.orbit_determination;   // namespace nimblecas::astro
 | `batch_least_squares` | state at an epoch with its 6 by 6 covariance |
 | `orbit_estimate`, `orbit_predict`, `orbit_update` | extended or unscented filter of `nimblecas.kalman` |
 
+## Types
+
+| Name | Meaning |
+| :--- | :--- |
+| `Observation` | `time`, `kind` (a `Measurement`), `station` and `station_velocity` (used by range-rate), `value`, `value2` (zero except for directions), and `sigma` (for one component; for directions, in radians on the sky). Input to `predicted_observation`. |
+| `Sighting` | `time`, `station` (of the observer) and `direction` (towards the object, any length). |
+| `Fit` | `state` (at the epoch), `covariance` (for the sigmas given; not rescaled by the residuals), `rms` (of the weighted residuals) and `iterations`. Returned by the fit. |
+
 ## Limits
 
 - No perturbations, light time, aberration or refraction.

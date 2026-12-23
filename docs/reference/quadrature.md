@@ -28,11 +28,20 @@ Depends on [`core`](core.md).
 
 ## Options
 
+The options are a `QuadratureOptions`:
+
 | Field | Default | Meaning |
 |---|---|---|
 | `absolute`, `relative` | 1e-12, 1e-10 | Stop when the error is at most `max(absolute, relative * abs(value))`. |
 | `max_evaluations` | 1,000,000 | The budget. |
 | `breakpoints` | none | Interior points where the integrand is not smooth, or where it has a narrow peak. |
+
+## Results and Gauss rules
+
+| Name | Meaning |
+|---|---|
+| `QuadratureResult` | `value`, `error` (an estimate of the absolute error) and `evaluations` (the number of integrand evaluations). Returned by the integrators. |
+| `GaussRule` | `nodes` (ascending) and `weights`. Returned by `gauss_legendre(n)`, which is exact for polynomials of degree up to 2n - 1 on [-1, 1]. Domain error for n = 0 or n above 1000. Weights below 1e-300 are returned as 0. |
 
 ## Errors
 

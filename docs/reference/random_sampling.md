@@ -27,35 +27,62 @@ and Spirakis, and Walker and Vose.
 `Reservoir` has `make`, `offer`, `sample` and `offered`. `WeightedReservoir` has `make`, `offer`
 and `sample`. `AliasTable` has `make`, `draw`, `size` and `probability`.
 
+## Signatures
+
+Declarations as in `src/random_sampling/random_sampling.cppm`, without their comments. `R` is a sized random-access range.
+
+```cpp
+inline constexpr std::size_t kMostItems = std::size_t{1} << 27;
+using Indices = std::vector<std::size_t>;
+Result<std::uint64_t> uniform_below(Rng& rng, std::uint64_t bound);
+void shuffle_in_place(R&& range, Rng& rng);
+Result<Indices> random_permutation(Rng& rng, std::size_t n);
+Result<Indices> random_cycle(Rng& rng, std::size_t n);
+Result<Indices> random_derangement(Rng& rng, std::size_t n);
+Result<Indices> selection_sample(Rng& rng, std::size_t n, std::size_t k);
+Result<Indices> floyd_sample(Rng& rng, std::size_t n, std::size_t k);
+Reservoir<T>::make(std::size_t capacity, Rng rng) -> Result<Reservoir<T>>;
+void Reservoir<T>::offer(T item);
+const std::vector<T>& Reservoir<T>::sample() const;
+std::uint64_t Reservoir<T>::offered() const;
+WeightedReservoir<T>::make(std::size_t capacity, Rng rng) -> Result<WeightedReservoir<T>>;
+Result<void> WeightedReservoir<T>::offer(T item, double weight);
+std::vector<T> WeightedReservoir<T>::sample() const;
+Result<AliasTable> AliasTable::make(std::span<const double> weights);
+std::size_t AliasTable::draw(Rng& rng) const;
+std::size_t AliasTable::size() const;
+double AliasTable::probability(std::size_t i) const;
+```
+
 ## Limits
 
 - Results are at most `kMostItems` long. `selection_sample` also refuses n above 2^32.
 - "The same chance" is exact only for a generator whose 64-bit numbers are uniform.
 - The order of a reservoir sample means nothing.
 - `WeightedReservoir` never takes an element of weight 0.
-- `AliasTable::probability(i)` is weight / sum, except for rounding.
+- `AliasTable::probability(i)` is weight / sum, except for rounding. It is 0 for an i above the last index.
 
 ## Errors
 
 | Error | When |
 | :--- | :--- |
-| `domain_error` | `uniform_below` with bound 0. `random_derangement` with n = 1. `selection_sample` or `floyd_sample` with k > n. `Reservoir::make` or `WeightedReservoir::make` with capacity 0. `WeightedReservoir::offer` with a weight that is infinite, NaN or negative. `AliasTable::make` with a negative or NaN weight, or with a sum that is zero or not finite. |
+| `domain_error` | `uniform_below` with bound 0. `random_derangement` with n = 1. `selection_sample` or `floyd_sample` with k > n. `Reservoir::make` or `WeightedReservoir::make` with capacity 0. `WeightedReservoir::offer` with a weight that is infinite, NaN or negative. `AliasTable::make` with a weight that is negative, infinite or NaN, or with a sum that is zero or not finite. |
 | `overflow` | `random_permutation`, `random_cycle` or `random_derangement` with n above `kMostItems`. `selection_sample` with n above 2^32. `selection_sample` or `floyd_sample` with k above `kMostItems`. `Reservoir::make` or `WeightedReservoir::make` with capacity above `kMostItems`. `AliasTable::make` with more than `kMostItems` weights. |
 
 ## Example
 
+From `tests/random_sampling_tests.cpp`, in the `weights` test: the four weights 1, 0, 2, 5 are drawn 80000 times. (Indentation is removed.)
+
 ```cpp
-using namespace nimblecas::sampling;
-
-Rng rng = Rng::seeded(2);
-Indices three = selection_sample(rng, 6, 3).value();  // 3 numbers from 0 to 5, ascending
-
-std::vector<int> cards{1, 2, 3, 4, 5};
-shuffle_in_place(cards, rng);  // every order has the same chance
-
-auto table = AliasTable::make(std::vector<double>{1, 0, 2, 5}).value();
-std::size_t pick = table.draw(rng);  // 0, 2 or 3; never 1, whose weight is 0
+const auto table = AliasTable::make(std::vector<double>{1, 0, 2, 5}).value();
+Rng rng = Rng::seeded(3);
+std::array<double, 4> drawn{};
+for (int i = 0; i < 80000; ++i) {
+    drawn.at(table.draw(rng)) += 1.0 / 80000;
+}
 ```
+
+The shares come out near 0.125, 0, 0.25 and 0.625, and the test accepts each one within 0.007.
 
 ## See also
 

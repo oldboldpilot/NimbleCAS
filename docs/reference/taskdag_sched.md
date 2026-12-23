@@ -89,6 +89,20 @@ All entry points live in namespace `nimblecas`, `[[nodiscard]]`.
 | `to_placement` | `auto to_placement(Affinity a) noexcept -> std::uint8_t` | Maps `Affinity` to wire placement tag (`cpu_only` → 1, `gpu_only` → 2, `hybrid` → 1). |
 | `cost_ordered_local_executor` | `auto cost_ordered_local_executor(const CostTable* table = nullptr, ScheduleParams params = {}, std::size_t grain = 1) -> std::unique_ptr<Executor>` | Wavefront local executor applying cost-based ordering within each level. Produces outputs bit-identical to `serial_executor()`. |
 
+## Heterogeneous scheduling
+
+Places each task on the CPU, the GPU or a remote worker, whichever gives the earliest finish.
+
+| Name | Meaning |
+| :--- | :--- |
+| `HeteroDevice` | `cpu`, `gpu` or `remote`. |
+| `HeteroDeviceCost` | `cpu_us`, `gpu_us` and `remote_us`: the expected time of a task on each device, in microseconds (default 10 each). |
+| `HeteroCostTable` | A map from `OpId` to `HeteroDeviceCost`. |
+| `HeteroScheduleEntry` | `id` (the task), `device`, `start_us` and `finish_us`. |
+| `HeteroSchedulePlan` | `entries` and `makespan_us`, the time of the last finish. |
+| `select_hetero_device(cpu_finish, gpu_finish, remote_finish)` | The device with the earliest finish. Ties go to the CPU, then the GPU, then the remote worker. |
+| `schedule_heterogeneous(g, affinity_table, cost_table, remote_rtt_us)` | A plan for the graph `g`. `remote_rtt_us` is the round-trip time to the remote worker (default 500). Domain error when `remote_rtt_us` is negative. |
+
 ## Error model
 
 This module contains no throwing operations and generates no synthetic errors.

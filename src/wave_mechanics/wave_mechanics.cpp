@@ -136,6 +136,7 @@ struct Limit {
 template <class F>
 auto extrapolate(F f, std::int64_t pieces, double accuracy, bool absolute_only = false) -> Result<Limit> {
     std::vector<double> row;
+    double before = 0.0;  // the change that the previous refinement made
     for (std::int64_t n = 32; n * pieces <= max_steps; n *= 2) {
         const Result<double> first = f(n);
         if (!first) {
@@ -150,9 +151,13 @@ auto extrapolate(F f, std::int64_t pieces, double accuracy, bool absolute_only =
             next.push_back(next.back() + (next.back() - old) / (factor - 1));
             factor *= 4;
         }
-        if (row.size() >= 2) {
-            const double error = std::max(std::abs(next.back() - next.at(next.size() - 2)), std::abs(next.back() - row.back()));
-            if (!(error > accuracy * (absolute_only ? 1.0 : std::max(1.0, std::abs(next.back()))))) {
+        if (!row.empty()) {
+            // The error may cross 0 on the way, where two values agree by chance: one refinement gains less than this factor.
+            constexpr double kMostGain = 100.0;
+            const double change = std::max(std::abs(next.back() - next.at(next.size() - 2)), std::abs(next.back() - row.back()));
+            const double error = std::max(change, before / kMostGain);
+            before = change;
+            if (row.size() >= 2 && !(error > accuracy * (absolute_only ? 1.0 : std::max(1.0, std::abs(next.back()))))) {
                 return std::isfinite(next.back()) ? Result<Limit>{Limit{.value = next.back(), .error = error}}
                                                   : make_error<Limit>(MathError::overflow);
             }

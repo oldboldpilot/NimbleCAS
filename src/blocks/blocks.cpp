@@ -55,6 +55,177 @@ auto signal_out(Component& c, const std::string& pin, const std::string& variabl
     return s(variable);
 }
 
+// --- Charts ----------------------------------------------------------------------------------
+
+// The state and those that contain it, outermost first.
+auto path_to(const Region& r, std::size_t state) -> std::vector<std::size_t> {
+    std::vector<std::size_t> out;
+    for (std::size_t k = state; k != no_state; k = r.states.at(k).parent) {
+        out.push_back(k);
+    }
+    std::ranges::reverse(out);
+    return out;
+}
+
+auto has_children(const Region& r, std::size_t state) -> bool {
+    return std::ranges::any_of(r.states,
+                               [&](const ChartState& s) { return s.parent == state; });
+}
+
+// The state without children reached by entering `state`.
+auto leaf_of(const Region& r, std::size_t state) -> std::size_t {
+    while (has_children(r, state)) {
+        state = r.states.at(state).initial;
+    }
+    return state;
+}
+
+auto usable(const Region& r, const std::set<std::string>& memory) -> bool {
+    const std::size_t n = r.states.size();
+    if (n == 0 || n > 64 || r.transitions.size() > 256 || r.initial >= n ||
+        r.states.at(r.initial).parent != no_state) {
+        return false;
+    }
+    const auto known = [&](const std::vector<Action>& actions) {
+        return std::ranges::all_of(actions,
+                                   [&](const Action& a) { return memory.contains(a.first); });
+    };
+    std::size_t k = 0;
+    for (const ChartState& state : r.states) {
+        if (state.parent != no_state && state.parent >= k) {
+            return false;
+        }
+        if (has_children(r, k) &&
+            (state.initial >= n || r.states.at(state.initial).parent != k)) {
+            return false;
+        }
+        if (!known(state.entry) || !known(state.during) || !known(state.exit)) {
+            return false;
+        }
+        ++k;
+    }
+    return std::ranges::all_of(r.transitions, [&](const ChartTransition& t) {
+        return t.from < n && t.to < n && known(t.actions);
+    });
+}
+
+// The assignments of one run of a region, on flags that are exactly 0 or 1.
+auto run_region(Component& c, Sampler& sampler, const Region& r, std::size_t number) -> void {
+    const Expr leaf = s(r.name);
+    const Expr started = s("started");
+    const std::size_t n = r.states.size();
+    const auto one_less = [](const Expr& e) { return minus(num(1.0), e); };
+    const auto held = [&](const std::string& name, const Expr& value) {
+        c.discrete.emplace_back(name, 0.0);
+        sampler.assign.emplace_back(name, value);
+        return s(name);
+    };
+    const auto act = [&](const std::vector<Action>& actions, const Expr& when) {
+        for (const auto& [target, value] : actions) {
+            sampler.assign.emplace_back(target,
+                                        when.mul(value).add(one_less(when).mul(s(target))));
+        }
+    };
+    const std::string prefix = "chart_r" + std::to_string(number) + "_";
+    // active(k): the sum over the leaves inside k of "the leaf is it".
+    std::vector<Expr> active;
+    for (std::size_t k = 0; k < n; ++k) {
+        Expr sum = num(0.0);
+        for (std::size_t at = 0; at < n; ++at) {
+            const auto path = path_to(r, at);
+            if (!has_children(r, at) && std::ranges::contains(path, k)) {
+                const auto away = call("abs", minus(leaf, num(static_cast<double>(at))));
+                sum = sum.add(call("max", num(0.0), one_less(away)));
+            }
+        }
+        active.push_back(sum);
+    }
+    // Outer sources first.
+    std::vector<std::size_t> order(r.transitions.size());
+    std::ranges::iota(order, std::size_t{0});
+    std::ranges::stable_sort(order, {}, [&](std::size_t i) {
+        return path_to(r, r.transitions.at(i).from).size();
+    });
+    const Expr done = held(prefix + "done", num(0.0));
+    sampler.assign.emplace_back(prefix + "done", num(0.0));
+    std::vector<Expr> flags;
+    std::vector<std::size_t> over;  // per flag, the state that contains both ends, or none
+    for (const std::size_t i : order) {
+        const ChartTransition& t = r.transitions.at(i);
+        const auto positive = call("max", num(0.0), call("sign", t.guard));
+        const Expr flag = held(prefix + "t" + std::to_string(i),
+                               started.mul(active.at(t.from)).mul(positive).mul(one_less(done)));
+        sampler.assign.emplace_back(prefix + "done", done.add(flag));
+        flags.push_back(flag);
+        const auto from = path_to(r, t.from);
+        const auto to = path_to(r, t.to);
+        std::size_t common = no_state;
+        auto a = from.begin();
+        auto b = to.begin();
+        while (a != from.end() && b != to.end() && *a == *b && *a != t.from && *a != t.to) {
+            common = *a;
+            ++a;
+            ++b;
+        }
+        over.push_back(common);
+    }
+    // States by depth.
+    std::vector<std::size_t> by_depth(n);
+    std::ranges::iota(by_depth, std::size_t{0});
+    std::ranges::stable_sort(by_depth, {},
+                             [&](std::size_t k) { return path_to(r, k).size(); });
+    const auto inside = [&](std::size_t state, std::size_t container) {
+        const auto path = path_to(r, state);
+        return container == no_state || (state != container && std::ranges::contains(path, container));
+    };
+    for (const std::size_t k : by_depth | std::views::reverse) {
+        if (r.states.at(k).exit.empty()) {
+            continue;
+        }
+        Expr leaving = num(0.0);
+        auto common = over.begin();
+        for (const Expr& flag : flags) {
+            if (inside(k, *common++)) {
+                leaving = leaving.add(flag);
+            }
+        }
+        act(r.states.at(k).exit, held(prefix + "x" + std::to_string(k), leaving.mul(active.at(k))));
+    }
+    std::size_t f = 0;
+    for (const std::size_t i : order) {
+        act(r.transitions.at(i).actions, flags.at(f++));
+    }
+    const auto first_path = path_to(r, leaf_of(r, r.initial));
+    for (const std::size_t k : by_depth) {
+        if (r.states.at(k).entry.empty()) {
+            continue;
+        }
+        Expr entering = std::ranges::contains(first_path, k) ? one_less(started) : num(0.0);
+        for (std::size_t at = 0; at < order.size(); ++at) {
+            const ChartTransition& t = r.transitions.at(order.at(at));
+            const auto path = path_to(r, leaf_of(r, t.to));
+            if (inside(k, over.at(at)) && std::ranges::contains(path, k)) {
+                entering = entering.add(flags.at(at));
+            }
+        }
+        act(r.states.at(k).entry, held(prefix + "e" + std::to_string(k), entering));
+    }
+    for (const std::size_t k : by_depth) {
+        if (!r.states.at(k).during.empty()) {
+            act(r.states.at(k).during,
+                held(prefix + "d" + std::to_string(k),
+                     started.mul(one_less(done)).mul(active.at(k))));
+        }
+    }
+    Expr next = one_less(done).mul(leaf);
+    std::size_t at = 0;
+    for (const std::size_t i : order) {
+        const auto target = leaf_of(r, r.transitions.at(i).to);
+        next = next.add(flags.at(at++).mul(num(static_cast<double>(target))));
+    }
+    sampler.assign.emplace_back(r.name, next);
+}
+
 auto usable(const FixedFormat& f) -> bool {
     return f.bits >= 1 && f.bits <= 52 && f.fraction >= -52 && f.fraction <= 52;
 }
@@ -149,6 +320,96 @@ auto quantizer(std::string name, const FixedFormat& format, double period) -> Re
     }
     return quantized(s("u"), format).transform([&](const Expr& of_u) {
         return sampled_block(std::move(name), of_u, period);
+    });
+}
+
+auto chart_block(std::string name, const Chart& chart, double period, double offset)
+    -> Result<Component> {
+    std::vector<std::string> names = chart.inputs;
+    std::set<std::string> memory;
+    for (const auto& [n, v] : chart.memory) {
+        names.push_back(n);
+        names.push_back(n + "_out");
+        memory.insert(n);
+    }
+    for (const Region& r : chart.regions) {
+        names.push_back(r.name);
+        names.push_back(r.name + "_out");
+    }
+    names.emplace_back("started");
+    if (chart.regions.empty() || chart.regions.size() > 8 || !(period > 0.0) ||
+        !std::isfinite(period) || !(offset >= 0.0) || !std::isfinite(offset) || !distinct(names) ||
+        std::ranges::any_of(names,
+                            [](const std::string& n) { return n.starts_with("chart_"); }) ||
+        !std::ranges::all_of(chart.regions, [&](const Region& r) { return usable(r, memory); })) {
+        return make_error<Component>(MathError::domain_error);
+    }
+    Component c;
+    c.name = std::move(name);
+    for (const auto& input : chart.inputs) {
+        signal_in(c, input);
+    }
+    c.discrete.emplace_back("started", 0.0);
+    for (const auto& [n, v] : chart.memory) {
+        c.discrete.emplace_back(n, v);
+        c.equations.push_back(minus(signal_out(c, n, n + "_out"), s(n)));
+    }
+    Sampler sampler{.period = period, .offset = offset, .assign = {}, .sequential = true};
+    std::size_t number = 0;
+    for (const Region& region : chart.regions) {
+        c.discrete.emplace_back(region.name,
+                                static_cast<double>(leaf_of(region, region.initial)));
+        c.equations.push_back(
+            minus(signal_out(c, region.name, region.name + "_out"), s(region.name)));
+        run_region(c, sampler, region, number++);
+    }
+    sampler.assign.emplace_back("started", num(1.0));
+    c.samplers.push_back(std::move(sampler));
+    return c;
+}
+
+auto lookup_2d(const std::vector<double>& x_points, const std::vector<double>& y_points,
+               const std::vector<std::vector<double>>& values, const Expr& x, const Expr& y)
+    -> Result<Expr> {
+    if (values.size() != x_points.size() || x_points.size() > 10000 || y_points.size() > 10000 ||
+        x_points.size() * y_points.size() > 10000) {
+        return make_error<Expr>(MathError::domain_error);
+    }
+    // Along y for each row, then along x through those.
+    std::vector<Expr> rows;
+    for (const auto& row : values) {
+        const auto along = lookup(y_points, row, y);
+        if (!along) {
+            return along;
+        }
+        rows.push_back(*along);
+    }
+    return lookup(x_points, std::vector<double>(x_points.size(), 0.0), x).transform([&](const Expr&) {
+        std::vector<Expr> terms{rows.front()};
+        auto point = x_points.begin();
+        auto row = rows.begin();
+        for (std::size_t k = 1; k < rows.size(); ++k) {
+            const double left = *point++;
+            const double right = *point;
+            const Expr below = *row++;
+            const auto inside = call("min", call("max", x, num(left)), num(right));
+            const auto part = num(1.0 / (right - left)).mul(minus(inside, num(left)));
+            terms.push_back(part.mul(minus(*row, below)));
+        }
+        return Expr::sum(std::move(terms));
+    });
+}
+
+auto lookup_2d_block(std::string name, const std::vector<double>& x_points,
+                     const std::vector<double>& y_points,
+                     const std::vector<std::vector<double>>& values) -> Result<Component> {
+    return lookup_2d(x_points, y_points, values, s("u1"), s("u2")).transform([&](const Expr& of) {
+        Component c;
+        c.name = std::move(name);
+        signal_in(c, "u1");
+        signal_in(c, "u2");
+        c.equations.push_back(minus(signal_out(c, "y", "y"), of));
+        return c;
     });
 }
 
@@ -491,7 +752,7 @@ auto optimize_parameters(const Model& model, const std::vector<std::string>& par
         // Each step costs a simulation, and a search whose least cost is zero never settles by
         // the relative spread of the costs.
         const auto found = optimize::nelder_mead(
-            objective, start, {.max_iterations = 60 * (start.size() + 1)});
+            objective, start, {.max_iterations = 30 * (start.size() + 1)});
         if (!found) {
             return std::unexpected(ModelError{.code = found.error(),
                                               .message = "the search failed"});

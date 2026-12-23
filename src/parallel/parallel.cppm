@@ -43,12 +43,17 @@ inline constexpr std::size_t default_grain = 256;
 
 // Runs `body` over a partition of disjoint sub-ranges [begin, end) covering [0, n),
 // in parallel (work-stealing) when n >= grain, else serially. Per-index work must be
-// independent; the union of the ranges is exactly [0, n).
+// independent; the union of the ranges is exactly [0, n). A task must not throw: where the
+// backend is built with another C++ runtime an exception that leaves a task ends the program.
 auto for_ranges(std::size_t n, std::size_t grain,
                 const std::function<void(std::size_t, std::size_t)>& body) -> void;
 
 // Runs two independent tasks, possibly concurrently (fork-join).
 auto invoke2(const std::function<void()>& f, const std::function<void()>& g) -> void;
+
+// True on a thread that is running a task of for_ranges, of transform_index or of the maps built
+// on them.
+[[nodiscard]] auto inside_task() noexcept -> bool;
 
 // Worker threads available to the runtime (informational; >= 1).
 [[nodiscard]] auto max_concurrency() noexcept -> unsigned;
@@ -60,7 +65,8 @@ auto invoke2(const std::function<void()>& f, const std::function<void()>& g) -> 
 // Deterministic (result depends only on fn, not on scheduling). Serial below grain.
 // PRECONDITION: fn must be safe to invoke concurrently for distinct indices — i.e.
 // stateless or synchronising internally. In NimbleCAS this holds because the tree is
-// immutable (CowPtr), so fn only reads shared subexpressions and produces new ones.
+// immutable (CowPtr), so fn only reads shared subexpressions and produces new ones. fn must not
+// throw, as said at for_ranges.
 template <typename Fn>
 [[nodiscard]] auto transform_index(std::size_t n, Fn fn, std::size_t grain = default_grain)
     -> std::vector<std::invoke_result_t<Fn&, std::size_t>> {
@@ -68,10 +74,8 @@ template <typename Fn>
     // optional slots so R need not be default-constructible (Expr is not); each index
     // writes its own disjoint slot, so concurrent fills never race.
     std::vector<std::optional<R>> slots(n);
-    // for_ranges is BLOCKING and its ranges cover exactly [0, n): once it returns
-    // normally every slot is filled. If any fn(i) throws, the backend rethrows and
-    // this frame unwinds (slots destroyed via RAII) before the move-out loop below —
-    // so a partially-filled slots vector is never observed here.
+    // for_ranges is BLOCKING and its ranges cover exactly [0, n): once it returns every slot is
+    // filled.
     for_ranges(n, grain, [&](std::size_t begin, std::size_t end) {
         for (std::size_t i = begin; i < end; ++i) {
             slots[i].emplace(fn(i));
@@ -98,9 +102,16 @@ template <typename T, typename Fn>
 // parallel is worthwhile. Below it, the serial path is faster. Tunable via perf.
 inline constexpr std::size_t parallel_cost_threshold = 512;
 
+// Whether a recursion should fork the children of a subtree of this many nodes: it is large
+// enough, and no loop above has forked yet. Loops that nest at every level of a tree are never
+// faster than the outermost one alone, and on deep trees many times slower than the serial walk.
+// False in builds with the MSVC debug heap, which serves one thread at a time: there a forked
+// walk, which allocates in every step, takes about five times as long as a serial one.
+[[nodiscard]] auto forks_subtree(std::size_t node_count) noexcept -> bool;
+
 // Cost-gated order-preserving map: when `parallel` is true, each index becomes an
-// independent task (grain 1; the backend auto-chunks) so BOTH wide and deep trees
-// fan out; when false, it runs serially. Deterministic either way.
+// independent task (grain 1; the backend auto-chunks); when false, it runs serially.
+// Deterministic either way.
 template <typename Fn>
 [[nodiscard]] auto transform_index_if(bool parallel, std::size_t n, Fn fn)
     -> std::vector<std::invoke_result_t<Fn&, std::size_t>> {
@@ -115,6 +126,34 @@ template <typename Fn>
 // Implementation (TBB/PPL confined here, where the global-fragment headers are visible).
 // ===========================================================================
 namespace nimblecas::parallel {
+namespace {
+
+thread_local bool task_running = false;
+
+// Marks the thread for the time of one task; a task may run inside another.
+class TaskScope {
+public:
+    TaskScope() : outer_(std::exchange(task_running, true)) {}
+    ~TaskScope() { task_running = outer_; }
+    TaskScope(const TaskScope&) = delete;
+    auto operator=(const TaskScope&) -> TaskScope& = delete;
+
+private:
+    bool outer_;
+};
+
+}  // namespace
+
+auto inside_task() noexcept -> bool { return task_running; }
+
+auto forks_subtree(std::size_t node_count) noexcept -> bool {
+#if defined(_WIN32) && defined(_DEBUG)
+    constexpr bool heap_is_concurrent = false;
+#else
+    constexpr bool heap_is_concurrent = true;
+#endif
+    return heap_is_concurrent && node_count >= parallel_cost_threshold && !task_running;
+}
 
 auto for_ranges(std::size_t n, std::size_t grain,
                 const std::function<void(std::size_t, std::size_t)>& body) -> void {
@@ -128,12 +167,16 @@ auto for_ranges(std::size_t n, std::size_t grain,
 #if defined(NIMBLECAS_PARALLEL_BACKEND_PPL)
     const std::size_t block_count = (n + grain - 1) / grain;
     concurrency::parallel_for(std::size_t{0}, block_count, [&](std::size_t block) {
+        const TaskScope scope;
         const std::size_t begin = block * grain;
         body(begin, std::min(n, begin + grain));
     });
 #elif defined(NIMBLECAS_PARALLEL_BACKEND_TBB)
     tbb::parallel_for(tbb::blocked_range<std::size_t>(0, n, grain),
-                      [&](const tbb::blocked_range<std::size_t>& r) { body(r.begin(), r.end()); });
+                      [&](const tbb::blocked_range<std::size_t>& r) {
+                          const TaskScope scope;
+                          body(r.begin(), r.end());
+                      });
 #else
     body(0, n);  // serial fallback
 #endif

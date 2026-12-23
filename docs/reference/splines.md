@@ -118,6 +118,31 @@ clamped curve interpolate its end control points and gives **partition of unity*
 - `evaluate(u)` — `C(u) = (Σ_i w_i N_{i,p}(u) P_i) / (Σ_i w_i N_{i,p}(u))`, exact
   over `Q` for rational weights. A zero weight-denominator at `u` is a `domain_error`.
 
+## Example
+
+Copied from `tests/splines_tests.cpp`, test `natural_spline_through_collinear_is_the_line`, with the helpers it uses:
+
+```cpp
+[[nodiscard]] auto ri(std::int64_t v) -> Rational { return Rational::from_int(v); }
+[[nodiscard]] auto rats(const std::vector<std::int64_t>& xs) -> std::vector<Rational> {
+    std::vector<Rational> r;
+    r.reserve(xs.size());
+    for (std::int64_t v : xs) {
+        r.push_back(Rational::from_int(v));
+    }
+    return r;
+}
+
+auto xs = rats({0, 1, 2, 3});
+auto ys = rats({-1, 2, 5, 8});
+const auto sp = CubicSpline::natural(xs, ys).value();
+// every moment sp.moments() equals ri(0)
+// sp.evaluate(x).value() == 3x - 1 at the probes 0, 1/2, 3/2, 5/2 and 3
+// sp.piece(i).is_equal(RationalPoly::from_coeffs({ri(-1), ri(3)})) for each piece
+```
+
+The points lie on the line y = 3x - 1, so the natural cubic spline is that line exactly: its second derivative is zero, and every piece equals 3x - 1.
+
 ## Error model
 
 | `MathError` | Cause |

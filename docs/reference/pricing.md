@@ -67,6 +67,7 @@ Depends on [`core`](core.md), [`rng`](rng.md) (`splitmix64`, `counter_u64`,
 | `ExtendedGreeks` | `vanna`, `charm`, `vomma` (= volga), `veta`, `speed`, `zomma`, `color`, `lambda` (elasticity), `dual_delta`, `dual_gamma`, `epsilon` (= psi, ∂price/∂dividend), `vera` (∂rho/∂vol), `ultima` (∂vomma/∂vol). |
 | `McResult` | A Monte Carlo estimate: `price`, `std_error`, `paths`; `confidence_half_width()` returns `1.96 · std_error`. |
 | `Position` | A signed `quantity` of an `OptionSpec`. |
+| `OptionSpec::with_dividend(q)` | A copy with the dividend yield `dividend_yield` set to `q`. The other `with_*` builders work the same way. |
 | `Portfolio` | A composable bag of positions valued and risk-aggregated as a unit. |
 
 ## Standard-normal helpers

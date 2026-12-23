@@ -129,7 +129,8 @@ struct ProbabilityInterval {
 // An event is a union of intervals, which may overlap. domain_error for a NaN or lower > upper.
 [[nodiscard]] auto event_probability(const Distribution& x, std::span<const ProbabilityInterval> event)
     -> Result<double>;
-// P(event | condition); domain_error if the condition has probability 0.
+// P(event | condition); domain_error if the condition has probability 0. A condition with a probability below the
+// smallest double works too, as long as the distribution knows the logarithm of it.
 [[nodiscard]] auto conditional_probability(const Distribution& x, std::span<const ProbabilityInterval> event,
                                            std::span<const ProbabilityInterval> condition) -> Result<double>;
 // E[g(X) | condition].
@@ -155,7 +156,9 @@ struct DensityRange {
 };
 
 // Two continuous variables with a joint density on a rectangle, by repeated adaptive quadrature.
-// Errors of every member: domain_error for a density value that is not finite, and not_converged.
+// Errors of every member: domain_error for a density value that is not finite, and not_converged. An
+// expected value is accurate to about 1e-10 sqrt(E[g^2]), and a density, a probability or a value
+// under a condition to about a relative 1e-10, however improbable the condition is.
 class JointDensity {
 public:
     // domain_error for a bad range, or if the density does not integrate to 1 within 1e-8.
@@ -175,9 +178,19 @@ public:
 
 private:
     JointDensity() = default;
+    struct Centre {
+        double mean;       // accurate relative to the deviation
+        double deviation;  // to 2 digits
+    };
+    [[nodiscard]] auto centre(const std::function<double(double, double)>& g) const -> Result<Centre>;
+    // The square root of E[g^2] to 3 digits, or 1 if there is none; and E[g] to an absolute 1e-11 size.
+    [[nodiscard]] auto size_of(const std::function<double(double, double)>& g) const -> double;
+    [[nodiscard]] auto scaled_expectation(const std::function<double(double, double)>& g, double size) const
+        -> Result<double>;
     std::function<double(double, double)> density_;
     DensityRange x_;
     DensityRange y_;
+    double peak_{};  // about the largest value of marginal_x
 };
 
 // --- Functions and combinations of variables --------------------------------------------------

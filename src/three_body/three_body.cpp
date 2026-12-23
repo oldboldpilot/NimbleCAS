@@ -97,6 +97,7 @@ auto options() -> OdeOptions {
     o.relative = 1e-13;
     o.absolute = 1e-13;
     o.max_steps = 20'000;
+    o.continuous = false;  // only ends of flights are read
     return o;
 }
 
@@ -154,7 +155,9 @@ auto half_orbit(const State& start, double mu) -> Result<Crossing> {
     const int direction = start.v[1] > 0.0 ? -1 : 1;
     o.events.push_back({.g = [](double, Values y) -> Result<double> { return y[1]; },
                         .direction = direction,
-                        .terminal = true});
+                        .terminal = true,
+                        .samples = 2,
+                        .dips = false});  // a step is a small part of a half orbit
     return solve_ivp(rhs(mu), 0.0, augmented(start), 20.0, o).and_then([](const OdeSolution& run) -> Result<Crossing> {
         if (run.stop_reason() != OdeStop::terminal_event || !(run.final_time() > 1e-3)) {
             return make_error<Crossing>(MathError::not_converged);
@@ -681,18 +684,12 @@ auto manifold_states(const PeriodicOrbit& orbit, double mu, Manifold which, doub
             v /= size;
         }
     }
-    const auto displaced = [&](const Propagation& there) -> Result<State> {
-        std::array<double, 6> carried{};
-        for (std::size_t i = 0; i < 6; ++i) {
-            for (std::size_t j = 0; j < 6; ++j) {
-                carried.at(i) += there.transition.at(i).at(j) * vector.at(j);
-            }
-        }
+    const auto displaced = [offset](const State& there, const std::array<double, 6>& carried) -> Result<State> {
         const double length = std::hypot(carried[0], carried[1], carried[2]);
         if (!(length > 0.0) || !finite(length)) {
             return make_error<State>(MathError::not_converged);
         }
-        State s = there.state;
+        State s = there;
         for (std::size_t i = 0; i < 3; ++i) {
             const std::size_t rate = 3 + i;
             s.r.at(i) += offset / length * carried.at(i);
@@ -700,16 +697,27 @@ auto manifold_states(const PeriodicOrbit& orbit, double mu, Manifold which, doub
         }
         return s;
     };
+    // From one phase to the next, so that the work grows with the count and not with its square.
     Result<Out> out = Out{};
+    State there = orbit.state;
     for (int k = 0; k < count && out; ++k) {
-        out = std::move(out).and_then([&](Out states) {
-            return cr3bp_transition(orbit.state, orbit.period * k / count, mu)
-                .and_then(displaced)
-                .transform([&](const State& s) {
-                    states.push_back(s);
-                    return std::move(states);
-                });
-        });
+        out = displaced(there, vector)
+                  .and_then([&](const State& s) -> Result<Propagation> {
+                      out->push_back(s);
+                      return k + 1 < count ? cr3bp_transition(there, orbit.period / count, mu)
+                                           : Result<Propagation>{Propagation{}};
+                  })
+                  .transform([&](const Propagation& leg) {
+                      std::array<double, 6> carried{};
+                      for (std::size_t i = 0; i < 6; ++i) {
+                          for (std::size_t j = 0; j < 6; ++j) {
+                              carried.at(i) += leg.transition.at(i).at(j) * vector.at(j);
+                          }
+                      }
+                      vector = carried;
+                      there = leg.state;
+                      return *std::move(out);
+                  });
     }
     return out;
 }
