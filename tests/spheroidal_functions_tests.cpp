@@ -41,9 +41,9 @@ auto angular(TestContext& t) -> void {
 }
 auto second_kind(TestContext& t) -> void {
     near(t, spheroidal_qs(0, 0, 1.0, 0.5), 0.4115717168443300927, "spheroidal_qs");
-    near(t, spheroidal_qs(3, 1, 4.0, -0.75), -0.4213672132452202659, "spheroidal_qs");
-    near(t, spheroidal_qs(5, 2, -30.0, 0.125), 8.728753713331793636, "spheroidal_qs");
-    near(t, spheroidal_qs(2, 2, -0.001, 0.999), 1002.524063671916161, "spheroidal_qs");
+    near(t, spheroidal_qs(3, 1, 4.0, -0.75), -0.4343695507045446491, "spheroidal_qs");
+    near(t, spheroidal_qs(5, 2, -30.0, 0.125), 16.7274960410019837, "spheroidal_qs");
+    near(t, spheroidal_qs(2, 2, -0.001, 0.999), 1002.390391164411897, "spheroidal_qs");
     near(t, spheroidal_qs(1, 0, 0.0, 0.25), -0.9361467970292511646, "spheroidal_qs");
 }
 auto radial(TestContext& t) -> void {
@@ -71,6 +71,26 @@ auto special_values(TestContext& t) -> void {
     near(t, spheroidal_radial(3, 2, 1, 3.0, 1.5), sum, "30.11.6", 1e-15);
 }
 
+// 30.6: Ps by its series of Legendre functions, and Qs by a Taylor integration from the cut.
+auto complex_argument(TestContext& t) -> void {
+    near(t, complex_spheroidal_ps(2, 1, 4.0, {1.5, 0.5}), {3.844128911869826834, 1.373940970314620223}, "complex_spheroidal_ps");
+    near(t, complex_spheroidal_qs(2, 1, 4.0, {1.5, 0.5}), {-0.4137265004348492651, 0.5087929309685205605}, "complex_spheroidal_qs");
+    near(t, complex_spheroidal_ps(3, 2, -9.0, {-2.0, -1.0}), {611.3342444251843972, 37.9627673753399494}, "complex_spheroidal_ps");
+    near(t, complex_spheroidal_qs(3, 2, -9.0, {-2.0, -1.0}), {45.17675462825688828, 2.810700926022434939}, "complex_spheroidal_qs");
+    near(t, complex_spheroidal_ps(4, 0, 16.0, {0.25, 2.0}), {715.4909083316437896, -1076.613467521098671}, "complex_spheroidal_ps");
+    near(t, complex_spheroidal_qs(4, 0, 16.0, {0.25, 2.0}), {-14.92916344488778389, -9.921572981491640807}, "complex_spheroidal_qs");
+    near(t, complex_spheroidal_ps(1, 1, -2.5, {2.0, 0.0}), {4.155312550070764956, 0.0}, "complex_spheroidal_ps");
+    near(t, complex_spheroidal_qs(1, 1, -2.5, {2.0, 0.0}), {2.017866767428363777, 0.0}, "complex_spheroidal_qs");
+    // Q_2^1(2) and Q_3^2 of DLMF 14.3.7.
+    near(t, complex_spheroidal_qs(2, 1, 0.0, 2.0), {-0.06494578651818185, 0.0}, "gamma = 0", 1e-15);
+    near(t, complex_spheroidal_qs(3, 2, 0.0, {0.5, 1.5}), {0.062359003521822717, 0.10614104610608018}, "gamma = 0", 1e-15);
+    // Qs is real beyond 1, which fixes the coefficient of Ps in its values on the cut (30.6.5).
+    t.expect_that(complex_spheroidal_qs(5, 3, 40.0, {1.5, 1e-300}), [](Complex v) { return std::abs(v.imag()) < 1e-100 * std::abs(v); }, "real on (1, inf)");
+    const auto domain = std::unexpected(MathError::domain_error);
+    t.expect(complex_spheroidal_ps(2, 1, 4.0, 1.0) == domain && complex_spheroidal_qs(2, 1, 4.0, -3.0) == domain && complex_spheroidal_qs(1, 2, 4.0, {0.0, 1.0}) == domain, "the cut");
+    t.expect(complex_spheroidal_qs(40, 0, 4.0, {10.0, 3.0}) == std::unexpected(MathError::not_implemented), "Qs far from the cut");
+}
+
 auto refusals(TestContext& t) -> void {
     const auto domain = std::unexpected(MathError::domain_error);
     const auto missing = std::unexpected(MathError::not_implemented);
@@ -91,6 +111,7 @@ auto main() -> int {
         .test("second kind", second_kind)
         .test("radial", radial)
         .test("special values", special_values)
+        .test("complex argument", complex_argument)
         .test("refusals", refusals)
         .run();
 }
