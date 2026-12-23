@@ -57,6 +57,8 @@ import nimblecas.factor;
 
 export namespace nimblecas {
 
+inline constexpr std::size_t kMaxSolveIterations = 20'000;
+
 // One root of a polynomial.
 //   value        the root as a symbolic Expr (a rational, a radical, or a numeric leaf).
 //   exact        true  -> value is an EXACT algebraic root (rational or a radical closed form);
@@ -75,7 +77,8 @@ struct Root {
 // symbolic radicals. A remaining factor of degree >= 5 that is not solvable in radicals has
 // its roots returned NUMERICALLY as companion-matrix eigenvalues (via nimblecas.numeigen),
 // each tagged exact = false. `tol` classifies an eigenvalue as real (|imag| < tol) vs a
-// complex conjugate and bounds the iteration; `max_iter` caps it. The zero polynomial is
+// complex conjugate and bounds the iteration; `max_iter` caps it, and is itself capped at
+// kMaxSolveIterations. A tol that is not a positive finite number, or the zero polynomial, is
 // MathError::domain_error; a nonzero constant has no roots (empty vector).
 [[nodiscard]] auto solve_poly(const RationalPoly& p, double tol = 1e-12,
                               std::size_t max_iter = 1000) -> Result<std::vector<Root>>;
@@ -412,9 +415,11 @@ struct Consts {
 auto solve_poly(const RationalPoly& p, double tol, std::size_t max_iter)
     -> Result<std::vector<Root>> {
     using RetType = std::vector<Root>;
-    if (p.is_zero()) {
-        return make_error<std::vector<Root>>(MathError::domain_error);  // every value is a root
+    // Every value is a root of zero; no iteration converges to a tolerance that is not positive.
+    if (p.is_zero() || !(tol > 0.0) || !std::isfinite(tol)) {
+        return make_error<std::vector<Root>>(MathError::domain_error);
     }
+    max_iter = std::min(max_iter, kMaxSolveIterations);
     std::vector<Root> roots;
     if (p.degree() == 0) {
         return roots;  // nonzero constant: no roots

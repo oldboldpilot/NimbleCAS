@@ -175,5 +175,16 @@ auto main() -> int {
                                MathError::domain_error,
                            "viskovatov([]) => domain_error");
               })
+        // Shrunk from the fuzz tests.
+        .test("limits_of_int64_and_long_periods",
+              [](TestContext& t) {
+                  constexpr auto low = std::numeric_limits<std::int64_t>::min();
+                  const std::vector<std::int64_t> a{low};
+                  t.expect(nimblecas::reconstruct(a).value() == nimblecas::Rational::from_int(low),
+                           "[-2^63] is -2^63");
+                  t.expect(nimblecas::quadratic_irrational_cf(999'999'999'999'999'937).error() ==
+                               nimblecas::MathError::not_implemented,
+                           "a period of hundreds of millions of terms is refused");
+              })
         .run();
 }

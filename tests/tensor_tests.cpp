@@ -106,6 +106,22 @@ auto main() -> int {
 
                   t.expect(scalar_curvature(m).value() == I(0), "scalar curvature is zero");
               })
+        .test("non_diagonal_flat_metric_is_exactly_flat",
+              [&](TestContext& t) {
+                  // The plane pulled back along (x + y^2, y + x^2): det = (1 - 4xy)^2, a sum.
+                  const Expr x = Expr::symbol("x");
+                  const Expr y = Expr::symbol("y");
+                  const Expr p = Expr::product({I(2), y});
+                  const Expr q = Expr::product({I(2), x});
+                  const Expr cross = Expr::sum({p, q});
+                  const auto m = make_metric({"x", "y"},
+                                             {{Expr::sum({I(1), Expr::product({q, q})}), cross},
+                                              {cross, Expr::sum({I(1), Expr::product({p, p})})}})
+                                     .value();
+                  const auto riemann = riemann_tensor(m).value();
+                  t.expect(riemann[0][1][0][1] == I(0), "R^x_{yxy} is zero");
+                  t.expect(scalar_curvature(m).value() == I(0), "scalar curvature is zero");
+              })
         .test("sphere_christoffel_symbols",
               [&](TestContext& t) {
                   // Round 2-sphere of radius a: coords (theta, phi),

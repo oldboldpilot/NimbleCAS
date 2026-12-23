@@ -32,8 +32,6 @@ computed-subscript 5 src/analytics/analytics.cppm
 computed-subscript 16 src/bandsolve/bandsolve.cppm
 computed-subscript 4 src/bigalgpoly/bigalgpoly.cppm
 computed-subscript 11 src/bigcombinatorics/bigcombinatorics.cppm
-computed-subscript 3 src/bigeigen/bigeigen.cppm
-computed-subscript 2 src/bigfactor/bigfactor.cppm
 computed-subscript 20 src/bigint/bigint.cppm
 computed-subscript 39 src/bigmatrix/bigmatrix.cppm
 computed-subscript 6 src/bigpowerseries/bigpowerseries.cppm
@@ -54,13 +52,11 @@ computed-subscript 7 src/daenl/daenl.cppm
 computed-subscript 1 src/doubledouble/doubledouble.cppm
 computed-subscript 2 src/dsp/dsp.cppm
 computed-subscript 12 src/dynamics/dynamics.cppm
-computed-subscript 2 src/eigen/eigen.cppm
 computed-subscript 16 src/exotics/exotics.cppm
 computed-subscript 96 src/extrapolation/extrapolation.cppm
 computed-subscript 5 src/fft/fft.cppm
 computed-subscript 1 src/finance/finance.cppm
 computed-subscript 6 src/fixedincome/fixedincome.cppm
-computed-subscript 4 src/frobenius/frobenius.cppm
 computed-subscript 22 src/gpu/gpu.cppm
 computed-subscript 7 src/gpu/gpu_asian_kernels.cu
 computed-subscript 7 src/gpu/gpu_barrier_kernels.cu
@@ -88,7 +84,6 @@ computed-subscript 3 src/logic_index/logic_index.cppm
 computed-subscript 25 src/logic_parser/logic_parser.cppm
 computed-subscript 1 src/lp/lp.cppm
 computed-subscript 1 src/marketdata/marketdata.cppm
-computed-subscript 13 src/matdecomp/matdecomp.cppm
 computed-subscript 36 src/matrix/matrix.cppm
 computed-subscript 28 src/matstruct/matstruct.cppm
 computed-subscript 3 src/memo_dist/memo_dist.cppm
@@ -99,11 +94,9 @@ computed-subscript 2 src/numeric/numeric.cppm
 computed-subscript 1 src/ode/ode.cppm
 computed-subscript 31 src/optimize/optimize.cppm
 computed-subscript 2 src/optstrat/optstrat.cppm
-computed-subscript 1 src/pade/pade.cppm
 computed-subscript 4 src/pde/pde.cppm
 computed-subscript 3 src/pdeham/pdeham.cppm
 computed-subscript 38 src/pdenum/pdenum.cppm
-computed-subscript 5 src/pfd/pfd.cppm
 computed-subscript 2 src/planning/planning.cppm
 computed-subscript 1 src/planning_dist/planning_dist.cppm
 computed-subscript 3 src/polynomial/polynomial.cppm
@@ -112,13 +105,11 @@ computed-subscript 7 src/pricing/pricing.cppm
 computed-subscript 5 src/qmc/qmc.cppm
 computed-subscript 33 src/qrschur/qrschur.cppm
 computed-subscript 3 src/quantum/quantum.cppm
-computed-subscript 1 src/ratint/ratint.cppm
 computed-subscript 3 src/ratpoly/ratpoly.cppm
 computed-subscript 2 src/reader/reader.cppm
 computed-subscript 4 src/recurrence/recurrence.cppm
 computed-subscript 7 src/riskextra/riskextra.cppm
 computed-subscript 6 src/rng/rng.cppm
-computed-subscript 1 src/roots/roots.cppm
 computed-subscript 9 src/sat/sat.cppm
 computed-subscript 5 src/sat_compile/sat_compile.cppm
 computed-subscript 1 src/sat_dist/sat_dist.cppm
