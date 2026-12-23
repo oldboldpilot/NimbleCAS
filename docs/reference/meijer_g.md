@@ -20,7 +20,6 @@ The computation returns `not_implemented` where 512 bits do not reach. The inter
 
 - large abs(z) with p < q, and small abs(z) with p > q;
 - more than three of b_1, ..., b_m that have integer differences (of a_1, ..., a_n for p > q, and for p = q with abs(z) > 1);
-- p = q >= 3 for abs(z) near 1;
 - p + q > 40.
 
 ## Errors

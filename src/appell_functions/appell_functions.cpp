@@ -17,7 +17,7 @@ using Parameters = std::vector<WideComplex>;
 constexpr double kMostRatio = 0.9;
 
 auto number(double v) -> WideComplex { return WideComplex{v}; }
-auto distance(const WideComplex& z) -> double { return std::abs(Complex{z.re.to_double(), z.im.to_double()}); }
+auto size_of(const WideComplex& z) -> double { return std::abs(Complex{z.re.to_double(), z.im.to_double()}); }
 
 // (upper_1)_k .. / ((lower_1)_k ..) x^k, and also / k! when `factorial`.
 struct Factor {
@@ -53,10 +53,10 @@ auto double_series(const Factor& s, const Factor& p, const Factor& q, double rat
     double settled = 4.0;
     for (const Factor& f : {s, p, q}) {
         for (const WideComplex& v : f.upper) {
-            settled = std::max(settled, 2.0 * distance(v));
+            settled = std::max(settled, 2.0 * size_of(v));
         }
         for (const WideComplex& v : f.lower) {
-            settled = std::max(settled, 2.0 * distance(v));
+            settled = std::max(settled, 2.0 * size_of(v));
         }
     }
     if (!(ratio <= kMostRatio) || settled > 600.0) {
@@ -116,7 +116,7 @@ auto best(const std::vector<Candidate>& candidates) -> WideBall {
 }
 // Whether (a)_k is 0 from some k on.
 auto ends(const WideComplex& a) -> bool { return a.im.is_zero() && !(WideReal{} < a.re) && (a.re - a.re.nearest_integer()).is_zero(); }
-auto larger(const WideComplex& x, const WideComplex& y) -> double { return std::max(distance(x), distance(y)); }
+auto larger(const WideComplex& x, const WideComplex& y) -> double { return std::max(size_of(x), size_of(y)); }
 
 auto f1(const WideComplex& a, const WideComplex& b, const WideComplex& b2, const WideComplex& c, const WideComplex& x, const WideComplex& y) -> WideBall {
     const WideComplex one{1.0};
@@ -170,13 +170,13 @@ auto f2(const WideComplex& a, const WideComplex& b, const WideComplex& b2, const
     if (ends(a) || (ends(b) && ends(b2))) {
         return double_series({{a}, {}, one, false}, {{b}, {c}, x, true}, {{b2}, {c2}, y, true}, 0.0);
     }
-    const double size = distance(x) + distance(y);
+    const double size = size_of(x) + size_of(y);
     std::vector<Candidate> all;
     const auto add = [&](const WideComplex& divisor, bool first, bool second) {
         if (divisor.is_zero()) {
             return;
         }
-        const double ratio = size / distance(divisor);
+        const double ratio = size / size_of(divisor);
         const WideComplex u = first ? -(x / divisor) : x / divisor;
         const WideComplex v = second ? -(y / divisor) : y / divisor;
         const WideComplex p = first ? c - b : b;
@@ -217,8 +217,8 @@ auto f4(const WideComplex& a, const WideComplex& b, const WideComplex& c, const 
     if (ends(a) || ends(b)) {
         return f4_series(a, b, c, c2, x, y, 0.0);
     }
-    const double p = std::sqrt(distance(x));
-    const double q = std::sqrt(distance(y));
+    const double p = std::sqrt(size_of(x));
+    const double q = std::sqrt(size_of(y));
     const auto square = [](double v) { return v * v; };
     std::vector<Candidate> all{{square(p + q), [&] { return f4_series(a, b, c, c2, x, y, square(p + q)); }}};
     const auto positive = [](const WideComplex& z) { return z.im.is_zero() && !z.re.negative(); };
