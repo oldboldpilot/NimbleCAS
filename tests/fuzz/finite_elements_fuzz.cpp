@@ -75,7 +75,8 @@ auto refinement(std::uint64_t seed) -> fuzz::Verdict {
         return "a bisected mesh";
     }
     const auto linear = random_polynomial(s, d, 1);
-    for (const auto& finer : {refine_mesh(mesh), bisect_cells(mesh, std::array{s.below(mesh.cells.size())})}) {
+    const std::size_t marked = s.below(mesh.cells.size());
+    for (const auto& finer : {refine_mesh(mesh), bisect_cells(mesh, std::array{marked})}) {
         const auto after = finer.and_then([](const RefinedMesh& r) { return check_mesh(r.mesh); });
         if (!after || !close(after->measure, measure, 1e-12)) {
             return "a refined mesh";
