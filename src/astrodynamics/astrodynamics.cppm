@@ -198,6 +198,32 @@ using Ephemeris = std::function<Result<State>(double time)>;
                             std::span<const double> departures, std::span<const double> arrivals,
                             double mu) -> Result<std::vector<PorkchopPoint>>;
 
+// A flyby with one tangential impulse at periapsis, between the excess velocities `v_in` and `v_out`
+// relative to the body: the periapsis radius at which the two hyperbolas turn the one into the
+// other, and the impulse there (zero for equal speeds). domain_error for a zero velocity and for
+// parallel ones, where no finite radius gives no turn.
+struct PoweredFlyby {
+    double periapsis = 0.0;
+    double delta_v = 0.0;
+    double turn = 0.0;  // the angle between the velocities
+};
+[[nodiscard]] auto powered_flyby(const Vec3& v_in, const Vec3& v_out, double mu) -> Result<PoweredFlyby>;
+
+// A tour by patched conics: single-revolution prograde Lambert legs between the bodies met at the
+// given times (2 to 100, increasing), a powered flyby at each body between the first and the last.
+// The periapsis radii are not checked against the bodies' sizes; compare them yourself.
+struct Encounter {
+    Ephemeris ephemeris;
+    double time = 0.0;
+    double mu = 0.0;  // of the body; not used for the first and the last
+};
+struct Tour {
+    double departure_v_infinity = 0.0;
+    double arrival_v_infinity = 0.0;
+    std::vector<PoweredFlyby> flybys;  // one for each intermediate body
+};
+[[nodiscard]] auto gravity_assist_tour(std::span<const Encounter> encounters, double central_mu) -> Result<Tour>;
+
 // --- Relative motion -----------------------------------------------------------------------------
 //
 // The frame turns with the chief: x radial, y along the track in the sense of motion, z along the
