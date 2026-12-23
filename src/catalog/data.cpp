@@ -3335,6 +3335,73 @@ log_one	auto log_one(double x) noexcept -> double	log(x) for a single DOUBLE —
 log_into	auto log_into(std::span<const double> x, std::span<double> out) noexcept -> void	out[i] = log(x[i]) in DOUBLE precision, dynamically dispatched (AVX-512 -> scalar). Every ISA path is bit-identical to log_one applied per element, so results are reproducible across hosts. Same positive-normal domain as log_one. The hot path for the Monte-Carlo inverse-normal tail (the ~5 % of draws that need a log) and any batch logarithm.)text",
 R"text(simplify	docs/reference/simplify.md	Cohen automatic simplification (ASAE): folding, identities, canonical order, like-term combination.
 simplify	auto simplify(const Expr& u) -> Result<Expr>	)text",
+R"text(simulation	docs/reference/simulation.md	Component and block models: flattening to differential-algebraic equations, index reduction, block ordering, simulation with events and sampled parts, linearization.
+ModelError	struct ModelError	
+der	auto der(const Expr& u) -> Expr	The derivative in time of a variable: the symbol with a prime appended. u must be a symbol.
+time_symbol	auto time_symbol() -> Expr	The symbol "time".
+Pin	struct Pin	across and through are names of variables of the component; through flows into it. A signal pin has only across.
+Event	struct Event	When `when` crosses zero in the direction (+1 upward, -1 downward, 0 both), the assignments are made at once, each value computed before any is stored. A target is a discrete variable or a state.
+Sampler	struct Sampler	At offset + k period the assignments are made to discrete variables, which hold between. At one instant the samplers act in stages 0, 1 and 2; those of one stage all see the same values.
+Component	struct Component	Equations are expressions that equal zero, in the component's own names, their derivatives (der) and time.
+Model	struct Model	
+include	auto include(Model model, const Model& part, std::string_view prefix) -> Model	The model with the parts of `part` added under "prefix_": hierarchy by composition.
+resistor	auto resistor(std::string name, double resistance) -> Component	Two-pin electrical parts have pins p and n, v = v(p) - v(n), i into p.
+capacitor	auto capacitor(std::string name, double capacitance, double v0 = 0.0) -> Component	
+inductor	auto inductor(std::string name, double inductance, double i0 = 0.0) -> Component	
+voltage_source	auto voltage_source(std::string name, const Expr& value) -> Component	The value may use time.
+current_source	auto current_source(std::string name, const Expr& value) -> Component	
+signal_voltage_source	auto signal_voltage_source(std::string name) -> Component	
+voltage_sensor	auto voltage_sensor(std::string name) -> Component	
+ground	auto ground(std::string name) -> Component	
+diode	auto diode(std::string name, double saturation, double thermal) -> Component	i = saturation (exp(v / thermal) - 1)
+ideal_diode	auto ideal_diode(std::string name) -> Component	Ideal: a short while it conducts, open otherwise, switched by events.
+ideal_switch	auto ideal_switch(std::string name, double closes_at) -> Component	Ideal: open before t = closes_at and a short after.
+transformer	auto transformer(std::string name, double ratio) -> Component	Pins p1 n1 p2 n2: v1 = ratio v2, ratio i1 + i2 = 0.
+op_amp	auto op_amp(std::string name) -> Component	Ideal op-amp, pins plus, minus, out: v(plus) = v(minus), no input current.
+dc_motor	auto dc_motor(std::string name, double resistance, double inductance, double constant) -> Component	Pins p, n and the rotational flange shaft: v = r i + l i' + k phi', torque on the load k i.
+mass	auto mass(std::string name, double m, double s0 = 0.0, double v0 = 0.0) -> Component	Translational parts: pins a and b, or one pin flange; positions along one axis.
+spring	auto spring(std::string name, double stiffness, double length = 0.0) -> Component	Force stiffness (s(b) - s(a) - length) pulls the ends together.
+damper	auto damper(std::string name, double coefficient) -> Component	
+fixed_point	auto fixed_point(std::string name, double position = 0.0) -> Component	
+force	auto force(std::string name, const Expr& value) -> Component	
+friction	auto friction(std::string name, double viscous, double coulomb, double smoothing) -> Component	Against the ground: viscous v + coulomb tanh(v / smoothing).
+inertia	auto inertia(std::string name, double j, double phi0 = 0.0, double w0 = 0.0) -> Component	
+torsion_spring	auto torsion_spring(std::string name, double stiffness, double angle = 0.0) -> Component	
+torsion_damper	auto torsion_damper(std::string name, double coefficient) -> Component	
+fixed_angle	auto fixed_angle(std::string name, double angle = 0.0) -> Component	
+torque	auto torque(std::string name, const Expr& value) -> Component	
+gear	auto gear(std::string name, double ratio) -> Component	Pins a, b: phi(a) = ratio phi(b), no loss.
+heat_capacitor	auto heat_capacitor(std::string name, double capacity, double t0) -> Component	Thermal parts. Temperatures are absolute where radiation is used.
+thermal_conductor	auto thermal_conductor(std::string name, double conductance) -> Component	
+convection	auto convection(std::string name, double coefficient, double area) -> Component	
+radiation	auto radiation(std::string name, double emissivity, double area) -> Component	emissivity sigma area (Ta^4 - Tb^4), sigma the Stefan-Boltzmann constant.
+heat_source	auto heat_source(std::string name, const Expr& value) -> Component	
+temperature_source	auto temperature_source(std::string name, const Expr& value) -> Component	
+tank	auto tank(std::string name, double area, double density, double gravity, double h0) -> Component	Fluid parts, incompressible. A tank is open: its port pressure is density gravity level.
+pipe	auto pipe(std::string name, double resistance) -> Component	
+pump	auto pump(std::string name, const Expr& pressure_rise) -> Component	
+reservoir	auto reservoir(std::string name, double pressure) -> Component	
+source	auto source(std::string name, const Expr& value) -> Component	Causal blocks. Inputs u (u1, u2), output y.
+gain	auto gain(std::string name, double k) -> Component	
+sum_block	auto sum_block(std::string name, double k1, double k2) -> Component	
+product_block	auto product_block(std::string name) -> Component	
+integrator	auto integrator(std::string name, double y0 = 0.0) -> Component	
+function_block	auto function_block(std::string name, const Expr& of_u) -> Component	
+sampled_block	auto sampled_block(std::string name, const Expr& of_u, double period, double offset = 0.0) -> Component	y holds of_u (an expression in u) sampled at offset + k period.
+unit_delay	auto unit_delay(std::string name, double period, double y0 = 0.0) -> Component	y is the sample of u one period before.
+linear_block	auto linear_block(std::string name, const lti::StateSpace& system) -> Result<Component>	A continuous single-input single-output model. domain_error unless it is proper, without delay.
+Equation	struct Equation	
+FlatModel	struct FlatModel	
+flatten	auto flatten(const Model& model) -> Checked<FlatModel>	
+Block	struct Block	
+Structure	struct Structure	
+analyze	auto analyze(const FlatModel& flat) -> Checked<Structure>	Matching, Pantelides index reduction, choice of dummy derivatives at the initial values, block lower triangular form and tearing. Over- and underdetermined and structurally singular models are refused. The dummy derivatives are chosen once, at the start.
+SimulationOptions	struct SimulationOptions	
+EventRecord	struct EventRecord	
+Trajectory	struct Trajectory	
+simulate	auto simulate(const Model& model, double end, const SimulationOptions& options =	From time 0 to end. Chattering (more than max_events events, or events that pile up at one time) is not_converged and names the component.
+series	auto series(const Trajectory& trajectory, std::string_view name) -> Result<std::vector<double>>	The values of one variable.
+linearize	auto linearize(const Model& model, std::span<const std::string> inputs, std::span<const std::string> outputs) -> Checked<lti::StateSpace>	x' = A x + B u, y = C x + D u about the initial point: x the states, u the named parameters, y the named variables.)text",
 R"text(singpert	docs/reference/singpert.md	Singular perturbation (§7.4): leading-order matched asymptotic expansion (outer/inner/uniform composite) for the constant-coefficient boundary-layer problem `ε y'' + a y' + b y = 0`, `a > 0`.
 MatchedExpansion	struct MatchedExpansion	The three pieces of the leading-order matched asymptotic expansion, as symbolic Expr in x = symbol("x") and ε = symbol("epsilon"). Exponentials are exp(·) FunctionNodes.
 matched_asymptotic	auto matched_asymptotic(Rational a, Rational b, Rational alpha, Rational beta) -> Result<MatchedExpansion>	Leading-order matched asymptotic expansion of ε y'' + a y' + b y = 0, y(0)=α, y(1)=β, for a > 0 (left boundary layer). See the module header for the derivation and the explicit honesty boundary: this is a small-ε ASYMPTOTIC approximation, not an exact solution, and only the constant-coefficient a > 0 left-layer leading-order case is in scope. a ≤ 0 is rejected with MathError::domain_error; any exact-arithmetic overflow in the Rational/Expr coefficient construction is propagated verbatim.)text",

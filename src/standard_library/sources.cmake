@@ -100,6 +100,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_series.cpp
   src/standard_library/bind_simd.cpp
   src/standard_library/bind_simplify.cpp
+  src/standard_library/bind_simulation.cpp
   src/standard_library/bind_singpert.cpp
   src/standard_library/bind_smc.cpp
   src/standard_library/bind_solve.cpp
@@ -231,6 +232,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_series
   nimblecas_simd
   nimblecas_simplify
+  nimblecas_simulation
   nimblecas_singpert
   nimblecas_smc
   nimblecas_solve

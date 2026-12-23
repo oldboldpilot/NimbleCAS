@@ -107,6 +107,7 @@ auto bind_semigroup(Library& library) -> void;
 auto bind_series(Library& library) -> void;
 auto bind_simd(Library& library) -> void;
 auto bind_simplify(Library& library) -> void;
+auto bind_simulation(Library& library) -> void;
 auto bind_singpert(Library& library) -> void;
 auto bind_smc(Library& library) -> void;
 auto bind_solve(Library& library) -> void;
@@ -229,6 +230,7 @@ auto bind_all(Library& library) -> void {
     bind_series(library);
     bind_simd(library);
     bind_simplify(library);
+    bind_simulation(library);
     bind_singpert(library);
     bind_smc(library);
     bind_solve(library);
