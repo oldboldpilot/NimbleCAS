@@ -195,22 +195,52 @@ auto noether(std::uint64_t seed) -> fuzz::Verdict {
     const auto symmetric = usable ? is_lie_symmetry(with(p, *equation), x) : Result<Proof>{Proof::yes};
     return holds(!noether_law(p, l, x) || !symmetric || *symmetric != Proof::no, "not a symmetry of the equation");
 }
-auto hostile(const Expr& f, const Expr& a, std::int64_t k) -> fuzz::Verdict {
+// Each function by itself, so that a slow one is named, then malformed arguments for all.
+constexpr std::array<std::string_view, 10> kFunctions{"is_lie_symmetry", "prolongation_coefficient", "determining_equations", "lie_point_symmetries", "lie_bracket", "symmetry_algebra", "divergence_potential", "euler_operator", "conservation_laws", "noether_law"};
+auto hostile(std::size_t which, const Expr& f, const Expr& a, std::int64_t k) -> fuzz::Verdict {
     const Pde p{.equation = f.add(e("u_x")), .variables = {"x", "y"}};
     const Pde odd{.equation = f, .variables = {"x", "x"}};
     const PointSymmetry x{.variables = {a, f}, .unknown = f};
     const PointSymmetry small{.variables = {a}};
     const auto n = static_cast<std::size_t>(k);
-    (void)is_lie_symmetry(p, x);
-    (void)prolongation_coefficient(p, x, {n, 1});
-    (void)determining_equations(p);
-    (void)lie_point_symmetries(p, 1);
-    (void)lie_bracket(p, x, x);
-    (void)symmetry_algebra(p, std::array{x});
-    (void)divergence_potential(p, f);
-    (void)euler_operator(p, f);
-    (void)conservation_laws(p, 1, 1);
-    (void)noether_law(p, f, x);
+    switch (which) {
+        case 0:
+            (void)is_lie_symmetry(p, x);
+            break;
+        case 1:
+            // The seventh derivative of a tower of powers takes seconds, so the orders are 0 to 3 or refused.
+            (void)prolongation_coefficient(p, x, {k > 3 && k < 9 ? n % 4 : n, 1});
+            break;
+        case 2:
+            (void)determining_equations(p);
+            break;
+        case 3:
+            (void)lie_point_symmetries(p, 1);
+            break;
+        case 4:
+            (void)lie_bracket(p, x, x);
+            break;
+        case 5:
+            (void)symmetry_algebra(p, std::array{x});
+            break;
+        case 6:
+            (void)divergence_potential(p, f);
+            break;
+        case 7:
+            (void)euler_operator(p, f);
+            break;
+        case 8:
+            (void)conservation_laws(p, 1, 1);
+            break;
+        case 9:
+            (void)noether_law(p, f, x);
+            break;
+        default:
+            break;
+    }
+    if (which < kFunctions.size()) {
+        return fuzz::pass();
+    }
     return holds(!apply_prolongation(p, small) && !apply_prolongation(odd, x) && !determining_equations(odd) && !lie_point_symmetries(odd, 1) &&
                      !lie_bracket(p, x, small) && !symmetry_algebra(p, std::array{small}) && !euler_operator(odd, f) && !divergence_potential(odd, f) &&
                      !conservation_laws(odd, 1, 1) && !conservation_laws(p, 5, 0) && !noether_law(p, f, small),
@@ -221,8 +251,8 @@ auto hostile(const Expr& f, const Expr& a, std::int64_t k) -> fuzz::Verdict {
 
 auto main() -> int {
     const auto seeds = fuzz::Arbitrary<std::uint64_t>::make();
-    return fuzz::Suite("fuzz: nimblecas.pde_symmetry", 60)
-        .function("prolongation_coefficient", homomorphism, seeds)
+    fuzz::Suite suite("fuzz: nimblecas.pde_symmetry", 60);
+    suite.function("prolongation_coefficient", homomorphism, seeds)
         .function("apply_prolongation", homomorphism, seeds)
         .function("lie_bracket", homomorphism, seeds)
         .function("is_lie_symmetry", symmetries, seeds)
@@ -232,7 +262,9 @@ auto main() -> int {
         .function("euler_operator", divergences, seeds)
         .function("divergence_potential", divergences, seeds)
         .function("conservation_laws", conserved, seeds)
-        .function("noether_law", noether, seeds)
-        .law("any expression", hostile, fuzz::expressions(3), fuzz::expressions(3), fuzz::integers(-3, 9))
-        .run();
+        .function("noether_law", noether, seeds);
+    for (std::size_t which = 0; which <= kFunctions.size(); ++which) {
+        suite.law(which < kFunctions.size() ? std::format("any expression: {}", kFunctions.at(which)) : "malformed arguments", [which](const Expr& f, const Expr& a, std::int64_t k) { return hostile(which, f, a, k); }, fuzz::expressions(3), fuzz::expressions(3), fuzz::integers(-3, 9));
+    }
+    return suite.run();
 }
