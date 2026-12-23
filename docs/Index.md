@@ -228,6 +228,8 @@ Reasoning & algorithmics (search / logic / constraints on the `parallel` runtime
 | `nimblecas.graph` | [graph.md](reference/graph.md) | Exact algorithms on explicit graphs: components, cuts, shortest paths, flows, matchings, colouring and clique with stated bounds, spanning tree counts, chromatic polynomial, isomorphism; answers carry certificates where they have one. |
 | `nimblecas.graph_algorithms` | [graph_algorithms.md](reference/graph_algorithms.md) | Further graph algorithms: ranked and longest routes, schedules, cycles, cuts, dominators, closure, arborescences, Steiner trees. |
 | `nimblecas.planar_graphs` | [planar_graphs.md](reference/planar_graphs.md) | Planar graphs: faces, duals, straight-line and convex drawings, triangulation, surfaces of higher genus. |
+| `nimblecas.graph_operations` | [graph_operations.md](reference/graph_operations.md) | Operations on graphs: parts, unions, products, contractions, powers and matrices. |
+| `nimblecas.graph_symmetry` | [graph_symmetry.md](reference/graph_symmetry.md) | Canonical forms, isomorphisms and automorphism groups of graphs, transitivity, Cayley graphs. |
 | `nimblecas.search` | [search.md](reference/search.md) | Graph/tree search (BFS, DFS, IDDFS, Dijkstra, A*, IDA*, weighted A*, greedy, beam, bidirectional, tabu) + dynamic programming (edit-distance/LCS/knapsack) in recursive, iterative, and parallel forms. |
 | `nimblecas.backtracking` | [backtracking.md](reference/backtracking.md) | Exhaustive search with pruning and budgets, branch and bound, exact cover, and the classical problems they solve. |
 | `nimblecas.metaheuristics` | [metaheuristics.md](reference/metaheuristics.md) | Randomized and local search: annealing, evolution, swarms, CMA-ES, tours by 2-opt, Or-opt and ants. |

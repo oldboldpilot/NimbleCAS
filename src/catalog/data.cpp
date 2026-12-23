@@ -1151,6 +1151,19 @@ as_cayley_dickson	auto as_cayley_dickson(const Octonion& x) -> Result<CayleyDick
 as_quaternion	auto as_quaternion(const CayleyDickson<BigRational>& x) -> Result<Quaternion<BigRational>>	domain_error unless the algebra is that of the quaternions, or of the octonions, with every gamma = -1.
 as_quaternion	auto as_quaternion(const CayleyDickson<double>& x) -> Result<Quaternion<double>>	
 as_octonion	auto as_octonion(const CayleyDickson<BigRational>& x) -> Result<Octonion>	)text",
+R"text(cayley_dickson_laws	docs/reference/cayley_dickson_laws.md	Which laws a Cayley-Dickson algebra obeys, with counterexamples; zero divisors, annihilators, centre, nucleus, derivations.
+LawReport	struct LawReport	
+algebra_law	auto algebra_law(const CayleyDicksonAlgebra& algebra, AlgebraLaw law, CoefficientField field = CoefficientField::rational) -> Result<LawReport>	not_converged when the decision over the rationals needs a factorization that was not found.
+algebra_laws	auto algebra_laws(const CayleyDicksonAlgebra& algebra, CoefficientField field = CoefficientField::rational) -> Result<std::vector<LawReport>>	All of them, in the order of AlgebraLaw.
+ZeroProduct	struct ZeroProduct	
+basis_zero_products	auto basis_zero_products(const CayleyDicksonAlgebra& algebra) -> Result<std::vector<ZeroProduct>>	All x = e_a + r e_b, y = e_c + s e_d with a < b, c < d, rational r and s other than 0, and x y = 0, by a, b, c, r. For sedenions 336: 84 elements x, r = 1 or -1 on 42 pairs of units, with 4 partners y each. The 84 quadruples of the literature are those with r = 1 up to exchange of x and y.
+left_annihilator	auto left_annihilator(const CayleyDickson<BigRational>& x) -> Result<std::vector<CayleyDickson<BigRational>>>	A basis of the y with x y = 0, and of the y with y x = 0; empty when x is no zero divisor. For real algebras with all gammas -1 and x without e_0 the dimension is a multiple of 4 (Moreno).
+right_annihilator	auto right_annihilator(const CayleyDickson<BigRational>& x) -> Result<std::vector<CayleyDickson<BigRational>>>	
+nucleus_units	auto nucleus_units(const CayleyDicksonAlgebra& algebra) -> Result<std::vector<std::size_t>>	The i for which e_i associates with all elements in every place, and those for which it also commutes with all: these e_i span the nucleus and the centre.
+centre_units	auto centre_units(const CayleyDicksonAlgebra& algebra) -> Result<std::vector<std::size_t>>	
+derivations	auto derivations(const CayleyDicksonAlgebra& algebra) -> Result<std::vector<BigMatrix>>	A basis of the derivations, the linear maps D with D(x y) = D(x) y + x D(y), as matrices on columns of coefficients. They form a Lie algebra under the commutator, of dimension 0, 0, 3 for numbers, complex numbers and quaternions, and 14 from the octonions on: G2 or its split form.
+is_derivation	auto is_derivation(const CayleyDicksonAlgebra& algebra, const BigMatrix& map) -> Result<bool>	domain_error for a matrix of another size.
+is_automorphism	auto is_automorphism(const CayleyDicksonAlgebra& algebra, const BigMatrix& map) -> Result<bool>	Whether the map is invertible and f(x y) = f(x) f(y).)text",
 R"text(celestial	docs/reference/celestial.md	Celestial mechanics / astrodynamics, composed from the engine: Kepler e-series (Bessel), equation of the centre, f and g, Stumpff, elements↔state, CR3BP (Jacobi, exact L4/L5, algebraic L1–L3, Routh), J2 averaging + Lagrange/Delaunay, Clohessy–Wiltshire STM, Δv crossovers as algebraic numbers, rigid-body spin stability, C++/LaTeX export.
 FourierTerm	struct FourierTerm	One term c * e^power * trig(harmonic * M), c an exact rational.
 EccentricitySeries	class EccentricitySeries	A finite eccentricity-Fourier series Σ c_{p,k} e^p trig(k M), truncated after e^order: every retained coefficient is EXACT, and the omitted tail is O(e^(order+1)). The full e-power series converges uniformly in M exactly for e below the Laplace limit 0.6627434193... (the root of x exp(sqrt(1+x^2)) = 1 + sqrt(1+x^2)).
@@ -1320,6 +1333,87 @@ orthogonal_latin_squares	auto orthogonal_latin_squares(std::size_t q) -> Result<
 orthogonal_mate	auto orthogonal_mate(const Square& square, std::size_t budget = 10000000) -> Result<std::optional<Square>>	A square orthogonal to this one, from disjoint transversals (Parker), or none if none exists. not_converged after `budget` steps of the search; quick up to order 7. domain_error if the square is not Latin, overflow above order 64.
 floyd_cycle	template <std::equality_comparable T, class F> auto floyd_cycle(const T& x, F f, std::uint64_t budget) -> Result<Cycle>	
 brent_cycle	template <std::equality_comparable T, class F> auto brent_cycle(const T& x, F f, std::uint64_t budget) -> Result<Cycle>	)text",
+R"text(clifford_algebra	docs/reference/clifford_algebra.md	Clifford algebras of any quadratic form with exact, double and symbolic coefficients: products, duals, inverses, outermorphisms, exponential.
+CliffordAlgebra	class CliffordAlgebra	
+CliffordAlgebra::make	static auto make(Signature signature) -> Result<CliffordAlgebra>	e_i^2 = 1 for the first p, -1 for the next q and 0 for the last r. domain_error for more than kMaxGenerators.
+CliffordAlgebra::from_form	static auto from_form(std::vector<std::vector<BigRational>> g) -> Result<CliffordAlgebra>	g by rows. domain_error unless it is square, symmetric and of order at most kMaxGenerators.
+CliffordAlgebra::generators	auto generators() const -> std::size_t	
+CliffordAlgebra::dimension	auto dimension() const -> std::size_t	
+CliffordAlgebra::form	auto form() const -> const std::vector<std::vector<BigRational>>&	
+CliffordAlgebra::is_diagonal	auto is_diagonal() const -> bool	
+CliffordAlgebra::signature	auto signature() const -> Signature	The numbers of positive, negative and zero squares of an orthogonal basis (Sylvester).
+CliffordAlgebra::determinant	auto determinant() const -> BigRational	det g.
+CliffordElement	template <CliffordScalar S> class CliffordElement	
+CliffordElement::make	static auto make(CliffordAlgebra algebra, std::vector<S> coefficients) -> Result<CliffordElement>	One coefficient for each of the 2^n blades.
+CliffordElement::from_terms	static auto from_terms(CliffordAlgebra algebra, const std::map<std::uint32_t, S>& terms) -> Result<CliffordElement>	
+CliffordElement::scalar	static auto scalar(CliffordAlgebra algebra, S value) -> Result<CliffordElement>	
+CliffordElement::generator	static auto generator(CliffordAlgebra algebra, std::size_t k) -> Result<CliffordElement>	e_k, 1 <= k <= n.
+CliffordElement::vector	static auto vector(CliffordAlgebra algebra, const std::vector<S>& components) -> Result<CliffordElement>	The sum of components[k-1] e_k.
+CliffordElement::pseudoscalar	static auto pseudoscalar(CliffordAlgebra algebra) -> Result<CliffordElement>	I = e_1 ^ ... ^ e_n.
+CliffordElement::algebra	auto algebra() const -> const CliffordAlgebra&	
+CliffordElement::coefficients	auto coefficients() const -> const std::vector<S>&	
+CliffordElement::coefficient	auto coefficient(std::uint32_t mask) const -> Result<S>	domain_error for a mask with a bit beyond n.
+CliffordElement::is_zero	auto is_zero() const -> bool	
+CliffordElement::to_string	auto to_string() const -> std::string	"3 - e1 + 2 e12"; beyond nine generators a blade is written e(1,10).
+CliffordElement::add	auto add(const CliffordElement& o) const -> Result<CliffordElement>	
+CliffordElement::subtract	auto subtract(const CliffordElement& o) const -> Result<CliffordElement>	
+CliffordElement::scale	auto scale(const S& s) const -> Result<CliffordElement>	
+CliffordElement::negate	auto negate() const -> Result<CliffordElement>	
+CliffordElement::multiply	auto multiply(const CliffordElement& o) const -> Result<CliffordElement>	The product of the algebra.
+CliffordElement::outer	auto outer(const CliffordElement& o) const -> Result<CliffordElement>	
+CliffordElement::left_contraction	auto left_contraction(const CliffordElement& o) const -> Result<CliffordElement>	<A_r B_s> of grade s - r, 0 for r > s, and of grade r - s, 0 for r < s.
+CliffordElement::right_contraction	auto right_contraction(const CliffordElement& o) const -> Result<CliffordElement>	
+CliffordElement::scalar_product	auto scalar_product(const CliffordElement& o) const -> Result<S>	The grade 0 part of the product.
+CliffordElement::commutator_product	auto commutator_product(const CliffordElement& o) const -> Result<CliffordElement>	(A B - B A) / 2. For a bivector A it keeps the grade of B.
+CliffordElement::regressive	auto regressive(const CliffordElement& o) const -> Result<CliffordElement>	The outer product of complements: complement(A v B) = complement(A) ^ complement(B). For blades that span the space together it is their intersection. Defined for every form.
+CliffordElement::reverse	auto reverse() const -> Result<CliffordElement>	
+CliffordElement::grade_involution	auto grade_involution() const -> Result<CliffordElement>	
+CliffordElement::clifford_conjugate	auto clifford_conjugate() const -> Result<CliffordElement>	
+CliffordElement::grade	auto grade(std::size_t k) const -> Result<CliffordElement>	
+CliffordElement::even_part	auto even_part() const -> Result<CliffordElement>	
+CliffordElement::grades	auto grades() const -> std::vector<std::size_t>	The grades with a coefficient that is not 0.
+CliffordElement::complement	auto complement() const -> Result<CliffordElement>	blade ^ complement(blade) = I, and left_complement(blade) ^ blade = I.
+CliffordElement::left_complement	auto left_complement() const -> Result<CliffordElement>	
+CliffordElement::dual	auto dual() const -> Result<CliffordElement>	The left contraction on I^-1. domain_error where det g = 0: I has no inverse then.
+CliffordElement::characteristic_polynomial	auto characteristic_polynomial() const -> Result<std::vector<S>>	The coefficients c_0 .. c_N, c_N = 1, of the characteristic polynomial of x -> A x on a module of dimension N = 2^ceil(n/2), by the algorithm of Faddeev and LeVerrier inside of the algebra (Shirokov, arXiv:2005.04015, theorem 4). A is a root of it. For n > 0 c_0 is the determinant of A, which is multiplicative. not_implemented for n > kMaxInverseGenerators.
+CliffordElement::inverse	auto inverse() const -> Result<CliffordElement>	The inverse on both sides, for any form. division_by_zero where there is none (for double: none to working precision); for Expr the determinant is taken not to be 0 unless it is 0 for all values. not_implemented for n > kMaxInverseGenerators unless A times its reverse or Clifford conjugate is a number.
+CliffordElement::pow	auto pow(std::int64_t exponent) const -> Result<CliffordElement>	|exponent| above 1024 is not_implemented.
+CliffordElement::outermorphism	auto outermorphism(const std::vector<CliffordElement>& images) const -> Result<CliffordElement>	The linear map of the vectors with e_k -> images[k-1], vectors of the algebra of the images, extended to outer products. Where it keeps the form, g(f(v), f(w)) = g(v, w), it is also a map of the products. domain_error for another number of images, for images of different algebras, or that are not vectors.
+CliffordElement::exp	auto exp() const -> Result<CliffordElement> requires std::same_as<S, double>	The sum of A^k / k!, with an error of a few units in the last place of the exponential of the sum of the absolute values of the coefficients. not_implemented where that sum, times the size of the form, is above 500.
+as_clifford_element	auto as_clifford_element(const Multivector& a) -> Result<CliffordElement<BigRational>>	To and from the class of nimblecas.hypercomplex. domain_error for more than 12 generators, and unless g is diagonal with ones, then minus ones, then zeros.
+as_multivector	auto as_multivector(const CliffordElement<BigRational>& a) -> Result<Multivector>	)text",
+R"text(clifford_structure	docs/reference/clifford_structure.md	Clifford algebras as matrix algebras over R, C and H, idempotents and spinor modules, the even subalgebra, Bott periodicity.
+MatrixAlgebraType	struct MatrixAlgebraType	The product of `copies` (1 or 2) algebras of square matrices of order `size` over the ring.
+MatrixAlgebraType::dimension	auto dimension() const -> std::size_t	The dimension over R.
+MatrixAlgebraType::to_string	auto to_string() const -> std::string	"M(4, R)", "M(2, H) + M(2, H)".
+clifford_type	auto clifford_type(Signature signature) -> Result<MatrixAlgebraType>	The type of Cl(p, q), which depends on p - q modulo 8. For r > 0 that of the quotient by the ideal of the null generators, the largest nilpotent one. domain_error for more than 60 generators.
+complex_clifford_type	auto complex_clifford_type(std::size_t generators) -> Result<MatrixAlgebraType>	Of the complex algebra with n generators: M(2^(n/2), C), or two copies of M(2^((n-1)/2), C) for odd n.
+even_clifford_type	auto even_clifford_type(Signature signature) -> Result<MatrixAlgebraType>	Of the products of an even number of vectors; domain_error for no generators with a square other than 0.
+QuaternionMatrix	template <QuaternionScalar S> class QuaternionMatrix	A matrix over R, C or H, with complex numbers a + b i as quaternions.
+QuaternionMatrix::from_rows	static auto from_rows(std::vector<std::vector<Quaternion<S>>> rows) -> Result<QuaternionMatrix>	domain_error for rows of different lengths.
+QuaternionMatrix::rows	auto rows() const -> std::size_t	
+QuaternionMatrix::cols	auto cols() const -> std::size_t	
+QuaternionMatrix::entry	auto entry(std::size_t i, std::size_t j) const -> Result<Quaternion<S>>	domain_error for an index out of range.
+QuaternionMatrix::row_list	auto row_list() const -> const std::vector<std::vector<Quaternion<S>>>&	
+QuaternionMatrix::add	auto add(const QuaternionMatrix& o) const -> Result<QuaternionMatrix>	domain_error for sizes that do not match.
+QuaternionMatrix::multiply	auto multiply(const QuaternionMatrix& o) const -> Result<QuaternionMatrix>	
+QuaternionMatrix::conjugate_transpose	auto conjugate_transpose() const -> QuaternionMatrix	The transpose with conjugate entries: (A B)* = B* A*.
+QuaternionMatrix::is_over	auto is_over(DivisionRing ring) const -> bool	Whether every entry lies in the ring.
+SpinorModule	struct SpinorModule	The minimal left ideal S = Cl(p, q) f of a primitive idempotent f = (1 + T_1)/2 ... (1 + T_k)/2, where the T_i are blades that commute and have the square 1, none of them a product of others, as many as possible: k = q - r(q - p) with the numbers r of Radon and Hurwitz. S is a right vector space over the ring f Cl f, with the basis b_1 f, ..., b_m f of blades b_j.
+spinor_module	auto spinor_module(Signature signature) -> Result<SpinorModule>	domain_error for r > 0 and for more than 12 generators.
+primitive_idempotents	auto primitive_idempotents(Signature signature) -> Result<std::vector<CliffordElement<BigRational>>>	The 2^k primitive idempotents (1 +- T_1)/2 ... (1 +- T_k)/2: the product of two of them is 0, and their sum is 1.
+CliffordRepresentation	class CliffordRepresentation	Cl(p, q) as matrices: column j of the matrix of A holds the coordinates of A b_j f. For two copies the second matrix is that of the grade involution of A. Every blade goes to a matrix with one entry 1, -1, +-i, +-j or +-k in each row and column.
+CliffordRepresentation::make	static auto make(Signature signature) -> Result<CliffordRepresentation>	domain_error for r > 0 and for more than 12 generators.
+CliffordRepresentation::signature	auto signature() const -> Signature	
+CliffordRepresentation::type	auto type() const -> const MatrixAlgebraType&	
+CliffordRepresentation::to_matrices	template <QuaternionScalar S> auto to_matrices(const CliffordElement<S>& a) const -> Result<std::vector<QuaternionMatrix<S>>>	The matrices of A, one for each copy: sums go to sums and products to products. domain_error for an element of another algebra.
+CliffordRepresentation::from_matrices	template <QuaternionScalar S> auto from_matrices(const std::vector<QuaternionMatrix<S>>& matrices) const -> Result<CliffordElement<S>>	The inverse map. domain_error for matrices of another number, size or ring.
+CliffordRepresentation::to_real_matrices	template <QuaternionScalar S> auto to_real_matrices(const CliffordElement<S>& a) const -> Result<std::vector<std::vector<std::vector<S>>>>	The same with real matrices, of order size times 1, 2 or 4: x -> A x on the ideal as a real space.
+CliffordEmbedding	struct CliffordEmbedding	Generators of an algebra Cl(source) inside of another one: images[k-1] is that of e_k. Products and sums of the images are the images of products and sums.
+even_subalgebra	auto even_subalgebra(Signature signature) -> Result<CliffordEmbedding>	The even subalgebra of Cl(p, q, r) as Cl(p, q-1, r) with e_i -> e_i e_m, e_m the last generator with the square -1; for q = 0 as Cl(0, p-1, r) with e_m the last one with the square 1. domain_error for p = q = 0 and more than 12 generators.
+nondegenerate_extension	auto nondegenerate_extension(Signature signature) -> Result<CliffordEmbedding>	Cl(p, q, r) inside of Cl(p+r, q+r): a null generator is the sum of a generator with the square 1 and one with -1, divided by 2. So every Clifford algebra has a faithful representation by matrices. domain_error for more than 12 generators.
+bott_factors	auto bott_factors(Signature signature) -> Result<std::pair<CliffordEmbedding, CliffordEmbedding>>	Bott: Cl(p+8, q) = Cl(p, q) (x) M(16, R). The first embedding is that of Cl(p, q), the second that of Cl(8, 0); each image of one commutes with each of the other, and together they generate Cl(p+8, q). domain_error for p + q > 4.
+embed_element	auto embed_element(const CliffordEmbedding& embedding, const CliffordElement<BigRational>& a) -> Result<CliffordElement<BigRational>>	The image of an element of Cl(source); domain_error for an element of another algebra.)text",
 R"text(cmatrix	docs/reference/cmatrix.md	Dense matrices over the exact Gaussian rationals (`Complex` entries).
 ComplexMatrix	class ComplexMatrix	ComplexMatrix — a dense rows_ x cols_ grid of exact Complex entries. The default-constructed matrix is the empty 0x0 matrix (a valid, if degenerate, value). Every fallible operation returns Result; the only infallible observers are the accessors below. The API deliberately tracks the real Matrix so the two feel uniform.
 ComplexMatrix::from_rows	static auto from_rows(std::vector<std::vector<Complex>> rows) -> Result<ComplexMatrix>	Build from a list of rows. Every row must have the same length, otherwise the matrix is ragged and construction fails with domain_error. An empty list is also rejected with domain_error (a complex matrix always has at least one entry here).
@@ -3309,6 +3403,30 @@ grundy_value	auto grundy_value(const ImpartialMoves& moves, const GamePosition& 
 NimMove	struct NimMove	
 nim_winning_move	auto nim_winning_move(std::span<const std::uint64_t> heaps) -> std::optional<NimMove>	A winning move in Nim, or nullopt if every move loses.
 octal_grundy_values	auto octal_grundy_values(std::span<const std::uint8_t> digits, std::size_t count) -> Result<std::vector<std::uint64_t>>	The Grundy values of heaps 0 .. count - 1 in the octal game 0.d1 d2 d3 ...: k counters may be taken from a heap if d_k has bit 1 and nothing is left, bit 2 and one heap is left, bit 4 and two heaps are left. domain_error for a digit above 7; not_implemented for count above 20000.)text",
+R"text(gamma_matrices	docs/reference/gamma_matrices.md	Gamma matrices of any dimension up to 12 and signature, charge conjugation, Weyl and Majorana spinors, traces, Fierz identities.
+ChargeConjugation	struct ChargeConjugation	C' = -epsilon C, gamma_a' = -eta C gamma_a C^-1 (' is the transpose), with C unitary.
+GammaMatrices	class GammaMatrices	
+GammaMatrices::make	static auto make(Signature signature) -> Result<GammaMatrices>	domain_error for r > 0, for no generators and for more than kMaxGammaDimension.
+GammaMatrices::signature	auto signature() const -> Signature	
+GammaMatrices::dimension	auto dimension() const -> std::size_t	
+GammaMatrices::order	auto order() const -> std::size_t	
+GammaMatrices::gamma	auto gamma(std::size_t a) const -> Result<ComplexMatrix>	gamma_a for a = 1 .. n; domain_error for another a.
+GammaMatrices::product	auto product(std::span<const std::size_t> indices) const -> Result<ComplexMatrix>	gamma_a gamma_b ... for these indices, 1 for none.
+GammaMatrices::chirality	auto chirality() const -> Result<ComplexMatrix>	(-i)^(n/2+q) gamma_1 .. gamma_n: hermitian, with the square 1, and anticommuting with each gamma_a. Here it is s3 x s3 x ... domain_error for odd n.
+GammaMatrices::adjoint_matrix	auto adjoint_matrix() const -> Result<ComplexMatrix>	A = the product of the gamma_a with the square -1: gamma_a^+ = (-1)^q A gamma_a A^-1. The conjugate of a spinor is psi^+ A.
+GammaMatrices::charge_conjugation	auto charge_conjugation(int eta) const -> Result<ChargeConjugation>	For eta = 1 or -1. Both exist for even n; for odd n one of them, and domain_error for the other one.
+GammaMatrices::conjugation_matrix	auto conjugation_matrix(int eta) const -> Result<ComplexMatrix>	The unitary B with gamma_a* = -eta (-1)^q B gamma_a B^-1 (* is the complex conjugate), B' = C A^-1.
+GammaMatrices::to_matrix	auto to_matrix(const CliffordElement<BigRational>& a) const -> Result<ComplexMatrix>	The matrix of an element of Cl(p, q); overflow where a number does not fit 64 bits.
+GammaMatrices::from_matrix	auto from_matrix(const ComplexMatrix& m) const -> Result<std::pair<CliffordElement<BigRational>, CliffordElement<BigRational>>>	The elements R and S with M = R + i S, for even n, where they are unique. domain_error for odd n and another size.
+SpinorKinds	struct SpinorKinds	Which conditions on a spinor of N complex numbers keep their form under Spin(p, q).
+spinor_kinds	auto spinor_kinds(Signature signature) -> Result<SpinorKinds>	
+gamma_trace	auto gamma_trace(Signature signature, std::span<const std::size_t> indices) -> Result<Complex>	tr gamma_a gamma_b ... for these indices. For odd n products that hold each gamma_a an odd number of times have a trace too.
+chiral_gamma_trace	auto chiral_gamma_trace(Signature signature, std::span<const std::size_t> indices) -> Result<Complex>	tr chirality gamma_a gamma_b ...; domain_error for odd n.
+slashed_trace	template <CliffordScalar S> auto slashed_trace(const std::vector<CliffordElement<S>>& factors) -> Result<S>	tr (v_1 v_2 ... v_k) for elements v_i, for vectors "slashed" ones: N times the grade 0 part of the product. The form may be any one, and the coefficients symbols. domain_error for an odd number of generators and for no factors.
+SignedPairing	struct SignedPairing	tr gamma_1 .. gamma_2k = N times the sum over these pairings of sign times the product of the g_ab of the pairs; the factors are numbered from 0. There are 1 3 5 .. (2k-1); not_implemented for k > 6.
+trace_pairings	auto trace_pairings(std::size_t k) -> Result<std::vector<SignedPairing>>	
+contraction_number	auto contraction_number(std::size_t n, std::size_t r, std::size_t s) -> Result<std::int64_t>	Gamma_A stands for the product of the gamma_a of a set A in increasing order. The number c with: the sum over |A| = r of Gamma_A Gamma_B Gamma_A^-1 is c Gamma_B, for |B| = s. domain_error for r or s above n, or n > 60.
+fierz_matrix	auto fierz_matrix(std::size_t n) -> Result<std::vector<std::vector<BigRational>>>	The matrix F of the identities sum over |A| = r of (Gamma_A)_ab (Gamma_A^-1)_cd = sum over s of F_rs times the sum over |B| = s of (Gamma_B)_ad (Gamma_B^-1)_cb for r, s = 0 .. n (even n) or 0 .. (n-1)/2 (odd n). F F = 1. For n = 4 these are the classes S, V, T, A, P. Spinors that anticommute give each coefficient another minus sign. domain_error for n = 0 and n > kMaxGammaDimension.)text",
 R"text(gauge_scales	docs/reference/gauge_scales.md	Gauge functions of a small parameter: exact order, expansions in them, order comparison, dominant balance.
 ExponentialRate	struct ExponentialRate	
 Gauge	struct Gauge	
@@ -3508,6 +3626,46 @@ RoutePlanner::expansions	auto expansions() const noexcept -> std::uint64_t	How m
 GridCell	struct GridCell	
 GridRoute	struct GridRoute	
 jump_point_search	auto jump_point_search(std::span<const std::vector<std::uint8_t>> blocked, GridCell from, GridCell to) -> Result<std::optional<GridRoute>>	A shortest route over the cells that are 0, with steps in eight directions, diagonal ones also between blocked corners, by jump point search (Harabor and Grastien). nullopt if there is none. domain_error for rows of different length or an end that is blocked or outside; not_implemented above 2^24 cells.)text",
+R"text(graph_operations	docs/reference/graph_operations.md	Operations on graphs: parts, unions, products, contractions, powers and matrices.
+GraphPart	struct GraphPart	
+induced_subgraph	auto induced_subgraph(const Graph& g, std::span<const Vertex> vertices) -> Result<GraphPart>	The vertices, in the order given, with all edges between them.
+edge_subgraph	auto edge_subgraph(const Graph& g, std::span<const EdgeId> edges) -> Result<GraphPart>	The edges, in the order given, with their ends.
+without_vertices	auto without_vertices(const Graph& g, std::span<const Vertex> vertices) -> Result<GraphPart>	
+without_edges	auto without_edges(const Graph& g, std::span<const EdgeId> edges) -> Result<GraphPart>	All vertices stay.
+neighbourhood_graph	auto neighbourhood_graph(const Graph& g, Vertex centre, std::size_t radius = 1) -> Result<GraphPart>	The vertices that can be reached from the centre over at most `radius` edges, ascending, with all edges between them; along the directions of a directed graph.
+extended_graph	auto extended_graph(const Graph& g, std::size_t vertices, std::span<const Edge> edges) -> Result<Graph>	More vertices and edges after those that are there.
+renamed_graph	auto renamed_graph(const Graph& g, std::span<const Vertex> name) -> Result<Graph>	Vertex v becomes name[v]. domain_error unless the names are 0, ..., n-1 in some order.
+reversed_graph	auto reversed_graph(const Graph& g) -> Result<Graph>	Every edge turned around; an undirected graph stays as it is.
+undirected_graph	auto undirected_graph(const Graph& g) -> Result<Graph>	
+directed_graph	auto directed_graph(const Graph& g) -> Result<Graph>	An undirected edge becomes two, one after the other, a loop only one. A directed graph stays as it is.
+oriented_graph	auto oriented_graph(const Graph& g, std::span<const Vertex> order) -> Result<Graph>	Each edge from the end that is earlier in the order to the later one: no cycle. The order must have every vertex once. domain_error for a loop or a directed graph.
+simple_graph	auto simple_graph(const Graph& g, MergedWeight weight = MergedWeight::first) -> Result<Graph>	The simple graph. overflow if a sum does not fit.
+graph_union	auto graph_union(const Graph& g, const Graph& h) -> Result<Graph>	
+graph_intersection	auto graph_intersection(const Graph& g, const Graph& h) -> Result<Graph>	
+graph_difference	auto graph_difference(const Graph& g, const Graph& h) -> Result<Graph>	
+graph_symmetric_difference	auto graph_symmetric_difference(const Graph& g, const Graph& h) -> Result<Graph>	
+disjoint_union	auto disjoint_union(std::span<const Graph> graphs) -> Result<Graph>	Everything stays, loops and parallel edges too. Undirected and empty for no graphs.
+graph_join	auto graph_join(const Graph& g, const Graph& h) -> Result<Graph>	The disjoint union with an edge of weight 1 between every vertex of g and every one of h; both ways if directed.
+corona_product	auto corona_product(const Graph& g, const Graph& h) -> Result<Graph>	One copy of h for each vertex of g, joined to all of the copy: vertex x of the copy for v is n + v m + x. Edges to a copy have weight 1, and go to it if directed.
+rooted_product	auto rooted_product(const Graph& g, const Graph& h, Vertex root) -> Result<Graph>	One copy of h for each vertex of g, with the vertices `root` joined as in g: vertex x of copy v is v m + x.
+further_product	auto further_product(const Graph& g, const Graph& h, FurtherProduct kind) -> Result<Graph>	
+Contraction	struct Contraction	
+quotient_graph	auto quotient_graph(const Graph& g, std::span<const std::size_t> part, bool loops = false) -> Result<Contraction>	Every part becomes one vertex; part[v] names that of v by any numbers, and the vertices are numbered by the least members of the parts. Edges between different parts stay, parallel ones too; edges inside a part become loops if `loops`. domain_error for a wrong number of parts.
+contracted_graph	auto contracted_graph(const Graph& g, std::span<const EdgeId> edges) -> Result<Contraction>	The edges are contracted and disappear; others stay, those between vertices that have come together as loops, as the rule T(g) = T(g - e) + T(g / e) needs it.
+subdivided_graph	auto subdivided_graph(const Graph& g, std::span<const std::size_t> times) -> Result<Graph>	Edge e becomes a path with times[e] new vertices, numbered after the old ones. Each piece has the weight and the direction of the edge. domain_error for a wrong number of entries.
+subdivided_graph	auto subdivided_graph(const Graph& g, std::size_t times = 1) -> Result<Graph>	
+graph_power	auto graph_power(const Graph& g, std::size_t k) -> Result<Graph>	Joined if the distance is at most k edges, or from 1 to k along the directions. domain_error for k = 0.
+mycielskian	auto mycielskian(const Graph& g, std::size_t levels = 1) -> Result<Graph>	Undirected, with vertices, `levels` layers of n shadows and one more vertex: the shadow of v in layer 1 is joined to the neighbours of v, in layer i to the shadows of these in layer i - 1, and the last layer to the additional vertex. With one layer, the chromatic number grows by 1 and no triangle appears. domain_error for no layers or a directed graph.
+total_graph	auto total_graph(const Graph& g) -> Result<Graph>	The vertices are those of g and then its edges, joined if they touch. For simple undirected graphs: domain_error for others.
+clique_graph	auto clique_graph(const Graph& g) -> Result<Graph>	The maximal cliques, in the order of maximal_cliques, joined if they have a common vertex. domain_error for a directed graph; not_converged above 4096 cliques.
+relation_graph	auto relation_graph(std::size_t n, const std::function<bool(Vertex, Vertex)>& related, Directedness directedness = Directedness::undirected) -> Result<Graph>	Vertices u != v are joined if the relation says so for (u, v) or, undirected, for u < v. not_implemented above 4096 vertices; domain_error without a relation. The relation must not throw.
+intersection_graph	auto intersection_graph(std::span<const std::vector<std::size_t>> sets) -> Result<Graph>	The sets joined if they have a common element.
+switched_graph	auto switched_graph(const Graph& g, std::span<const Vertex> vertices) -> Result<Graph>	Edges and missing edges exchanged between the vertices given and the others (Seidel). Undirected; not_implemented above 4096 vertices, as for the next one.
+locally_complemented_graph	auto locally_complemented_graph(const Graph& g, Vertex v) -> Result<Graph>	Edges and missing edges exchanged between the neighbours of v. Undirected.
+adjacency_matrix	auto adjacency_matrix(const Graph& g, EdgeValue value = EdgeValue::count) -> Result<IntegerRows>	Entry (u, v) is the sum over the edges from u to v; a loop counts once. overflow if a sum does not fit.
+laplacian_matrix	auto laplacian_matrix(const Graph& g, EdgeValue value = EdgeValue::count, bool signless = false) -> Result<IntegerRows>	Degrees minus the adjacency matrix (Kirchhoff), or plus it if `signless`; without loops. In a directed graph the degree is that of the edges that leave.
+incidence_matrix	auto incidence_matrix(const Graph& g) -> Result<IntegerRows>	A row for each vertex and a column for each edge: 1 at both ends, 2 for a loop; directed -1 where the edge begins and 1 where it ends, 0 for a loop.
+graph_from_adjacency	auto graph_from_adjacency(std::span<const std::vector<std::int64_t>> rows, Directedness directedness = Directedness::undirected) -> Result<Graph>	An edge with that weight for each entry other than 0, by rows. domain_error unless the matrix is square, and symmetric for an undirected graph.)text",
 R"text(graph_realization	docs/reference/graph_realization.md	Graphs with given degrees, codes of labelled trees, edge colouring.
 is_degree_sequence	auto is_degree_sequence(std::span<const std::size_t> degrees) -> Result<bool>	Whether a graph without loops and parallel edges has these degrees (Erdos and Gallai).
 graph_with_degrees	auto graph_with_degrees(std::span<const std::size_t> degrees) -> Result<Graph>	Such a graph: the vertex with the most to do is joined with those that have the most to do after it (Havel and Hakimi). domain_error if there is none. Edges ascend.
@@ -3518,6 +3676,18 @@ count_trees_with_degrees	auto count_trees_with_degrees(std::span<const std::size
 EdgeColouring	struct EdgeColouring	Edges with a vertex in common have different colours 0, 1, ...; colours[i] is that of edge i.
 edge_colouring	auto edge_colouring(const Graph& g) -> Result<EdgeColouring>	With the greatest degree D: a bipartite graph gets D colours (Koenig), parallel edges allowed; any other D or D + 1 (Vizing, by the method of Misra and Gries). is_optimal is set if D were enough or there are too many edges for D. domain_error for loops, or for parallel edges if not bipartite; overflow if (D + 2) * vertices is above 2^24.
 fewest_edge_colours	auto fewest_edge_colours(const Graph& g, std::uint64_t steps = 100000) -> Result<EdgeColouring>	The same, and then a search for D colours if that is not settled. is_optimal is false if the steps, one for each colour that is tried, were used up. Above 1000 edges no search is made, and is_optimal is the one edge_colouring gives. Graph::make refuses more than 2^20 edges (not_implemented). overflow also above 2^32 steps.)text",
+R"text(graph_symmetry	docs/reference/graph_symmetry.md	Canonical forms, isomorphisms and automorphism groups of graphs, transitivity, Cayley graphs.
+SymmetryOptions	struct SymmetryOptions	
+CanonicalForm	struct CanonicalForm	Two graphs are isomorphic, with the colours and the weights if they count, exactly if `graph` and `colours` are equal.
+canonical_form	auto canonical_form(const Graph& g, const SymmetryOptions& options = {}) -> Result<CanonicalForm>	
+isomorphism	auto isomorphism(const Graph& g, const Graph& h, const SymmetryOptions& options = {}, std::span<const std::size_t> colours_of_h = {}) -> Result<std::optional<std::vector<Vertex>>>	The image in h of each vertex of g, or nullopt if they are not isomorphic. The colours of h are in `colours_of_h`. domain_error for one directed and one undirected graph, or colours for only one.
+Symmetries	struct Symmetries	
+automorphisms	auto automorphisms(const Graph& g, const SymmetryOptions& options = {}) -> Result<Symmetries>	All permutations of the vertices that keep the number of edges, or their weights, from each vertex to each. Permutations of parallel edges alone are not counted.
+automorphism_group	auto automorphism_group(const Graph& g, const SymmetryOptions& options = {}) -> Result<permgroup::Group>	The same as a group, for questions about its structure. overflow above permgroup::kMaxGroupPoints vertices.
+edge_orbits	auto edge_orbits(const Graph& g, const SymmetryOptions& options = {}) -> Result<std::vector<EdgeId>>	For each edge the least edge that it can be taken to, in either direction if undirected.
+Transitivity	struct Transitivity	What the group can do. True if there is nothing to move.
+transitivity	auto transitivity(const Graph& g, const SymmetryOptions& options = {}) -> Result<Transitivity>	not_implemented also above 512 vertices.
+cayley_graph	auto cayley_graph(const permgroup::Group& group, std::span<const permgroup::Permutation> steps) -> Result<Graph>	The elements of the group in the order of elements(), with an edge from g to g s for each s of `steps`; undirected if the set of steps has all their inverses, then with one edge for each pair. The weight tells which step it is, from 1 on, for a directed graph, and is 1 for an undirected one. domain_error for a step that is not in the group, is the identity or comes twice; the errors of elements().)text",
 R"text(graphics	docs/reference/graphics.md	Scenes of primitives (paths, text, images, groups, clips) written as SVG, PNG, PDF and TikZ without a library; the same bytes on every platform.
 Color	struct Color	
 Point	struct Point	
@@ -3897,6 +4067,21 @@ Multivector::complement	auto complement() const -> Multivector	The right complem
 Multivector::dual	auto dual() const -> Result<Multivector>	A inner I^-1. domain_error when r > 0: the pseudoscalar then has no inverse.
 Multivector::inverse	auto inverse() const -> Result<Multivector>	With X the reverse, then the Clifford conjugate: X / (A X) when A X is a nonzero scalar (every invertible versor); division_by_zero for zero and when A X = 0, which means no inverse exists; otherwise not_implemented.
 Multivector::to_string	auto to_string() const -> std::string	"3 - e1 + 2 e12"; beyond nine generators a blade is written e(1,10).)text",
+R"text(hypercomplex_integers	docs/reference/hypercomplex_integers.md	Gaussian, Lipschitz, Hurwitz, Gravesian and octavian integers: division, common divisors, factors; formulas for products of sums of squares.
+is_integral	auto is_integral(IntegerRing ring, const CayleyDickson<BigRational>& x) -> Result<bool>	
+integral_basis	auto integral_basis(IntegerRing ring) -> Result<std::vector<CayleyDickson<BigRational>>>	Integers of the ring such that each of its integers is a sum of them with whole factors, in one way.
+integers_of_norm	auto integers_of_norm(IntegerRing ring, std::int64_t n) -> Result<std::vector<CayleyDickson<BigRational>>>	The integers x with norm_squared n: 4, 8, 24, 16 and 240 units for n = 1. not_implemented for n above 10000, 200 and 5 in dimension 2, 4 and 8.
+nearest_integer	auto nearest_integer(IntegerRing ring, const CayleyDickson<BigRational>& x) -> Result<CayleyDickson<BigRational>>	An integer of the ring at the least distance from x. |x - q|^2 is at most 1/2 for gaussian, hurwitz and octavian integers, 1 for lipschitz and 2 for gravesian ones.
+IntegerDivision	struct IntegerDivision	
+divide_integers	auto divide_integers(IntegerRing ring, const CayleyDickson<BigRational>& a, const CayleyDickson<BigRational>& b, DivisorSide side) -> Result<IntegerDivision>	a = q b + r for a divisor on the right, a = b q + r for one on the left, with the least norm of r: at most half of that of b for gaussian, hurwitz and octavian integers. domain_error where no q gives a smaller norm than that of b, which happens for lipschitz and gravesian integers, and for a or b outside of the ring; division_by_zero for b = 0.
+greatest_common_divisor	auto greatest_common_divisor(IntegerRing ring, const CayleyDickson<BigRational>& a, const CayleyDickson<BigRational>& b, DivisorSide side) -> Result<CayleyDickson<BigRational>>	A common divisor on that side that all others divide on that side; it is unique up to a unit on the other side. Gaussian and hurwitz integers only: not_implemented for the other rings, where such a divisor need not exist or the algorithm of Euclid does not find it. 0 for a = b = 0.
+HurwitzFactors	struct HurwitzFactors	x = f_1 f_2 ... f_k u with hurwitz integers f_i whose norms are the primes of N(x) in increasing order, and a unit u.
+factor_hurwitz	auto factor_hurwitz(const CayleyDickson<BigRational>& x) -> Result<HurwitzFactors>	domain_error for 0 and for an x that is no hurwitz integer; not_converged where N(x) could not be factored.
+is_square_formula	auto is_square_formula(const std::vector<BigMatrix>& matrices) -> bool	A formula (x_1^2 + ... + x_r^2)(y_1^2 + ... + y_n^2) = z_1^2 + ... + z_n^2 with z = (x_1 A_1 + ... + x_r A_r) y is given by its n by n matrices A_i. It is one for all numbers x and y exactly when A_i' A_j + A_j' A_i = 2 delta_ij.
+hurwitz_radon_number	auto hurwitz_radon_number(std::int64_t n) -> Result<std::int64_t>	The largest r for n squares, the number of Hurwitz and Radon: 8 d + 2^c for n = 2^(4 d + c) odd, c = 0 .. 3. domain_error for n < 1.
+has_square_identity	auto has_square_identity(std::int64_t n) -> Result<bool>	Hurwitz's theorem: a product of two sums of n squares is one again by such a formula only for n = 1, 2, 4, 8.
+square_formula	auto square_formula(std::int64_t n) -> Result<std::vector<BigMatrix>>	A formula with r = hurwitz_radon_number(n), by matrices with entries 0, 1 and -1; A_1 is the identity. For n = 1, 2, 4, 8 it is the product of numbers, complex numbers (Diophantus), quaternions (Euler) and octonions (Degen). not_implemented for n above 128.
+apply_square_formula	auto apply_square_formula(const std::vector<BigMatrix>& matrices, const std::vector<BigRational>& x, const std::vector<BigRational>& y) -> Result<std::vector<BigRational>>	z for these x and y. domain_error for sizes that do not match.)text",
 R"text(hypergeometric_functions	docs/reference/hypergeometric_functions.md	Kummer, Tricomi and Gauss hypergeometric functions and convergent pFq with complex parameters, in 512 bits with error bounds (DLMF 13, 15, 16).
 olver_m	auto olver_m(std::complex<double> a, std::complex<double> b, std::complex<double> z) -> Result<std::complex<double>>	
 tricomi_u	auto tricomi_u(std::complex<double> a, std::complex<double> b, std::complex<double> z) -> Result<std::complex<double>>	U(a, b, z), principal branch: the cut is (-inf, 0], and its values are those from above.
@@ -5436,6 +5621,30 @@ infinite_product	auto infinite_product(const TermFunction& factor, std::uint64_t
 sequence_limit	auto sequence_limit(const TermFunction& element, const LimitOptions& options = {}) -> Result<LimitEstimate>	The limit of element(n) for n to infinity, from elements with 11 <= n <= 1703936. Changes that fall slower than any power of n, such as 1 / log(n), are refused.
 function_limit	auto function_limit(const LimitFunction& f, double point, LimitSide side = LimitSide::both, const LimitOptions& options = {}) -> Result<LimitEstimate>	The limit of f(x) for x to `point`, which may be infinite (`side` is then ignored). f is never evaluated at the point. With `both`, two limits that differ are undefined_value.
 numerical_derivative	auto numerical_derivative(const LimitFunction& f, double point, const LimitOptions& options = {}) -> Result<LimitEstimate>	f'(point), from central differences at distances scale / 2^k extrapolated to 0. f must be smooth around the point: a kink at the point itself is not seen, since central differences have a limit there. The rounding of f is in the error, so the default tolerances suit values of moderate size only.)text",
+R"text(octonion_symmetry	docs/reference/octonion_symmetry.md	The 30 Fano planes, the 480 octonion tables and their conversions, automorphisms of the octonions (G2), all zero divisors of the sedenions.
+SignedUnit	struct SignedUnit	The unit sign e_index.
+OctonionTable	class OctonionTable	
+OctonionTable::cyclic	static auto cyclic() -> OctonionTable	The table of Baez: e1 e2 = e4 and, with every index raised by 1 from 7 to 1, 235, 346, 457, 561, 672, 713.
+OctonionTable::make	static auto make(const std::array<FanoLine, 7>& lines) -> Result<OctonionTable>	domain_error unless each pair of 1 .. 7 lies on exactly one line and the algebra is alternative, as it is for 16 of the 128 ways to direct the seven lines.
+OctonionTable::lines	auto lines() const -> const std::array<FanoLine, 7>&	Each line from its least index on, in increasing order: equal tables have equal lines.
+OctonionTable::product	auto product(std::size_t i, std::size_t j) const -> Result<SignedUnit>	e_i e_j; domain_error for an index above 7.
+OctonionTable::multiply	auto multiply(const std::array<BigRational, 8>& x, const std::array<BigRational, 8>& y) const -> std::array<BigRational, 8>	x y by this table, on coefficients of e_0 .. e_7.
+fano_planes	auto fano_planes() -> std::vector<std::array<FanoLine, 7>>	The 30 ways to put 1 .. 7 on the Fano plane, each as its lines without directions, in increasing order.
+octonion_tables	auto octonion_tables() -> std::vector<OctonionTable>	All tables with e_0 = 1 in which a product of units is a unit with a sign: 480, 16 for each plane, in increasing order.
+table_conversions	auto table_conversions(const OctonionTable& from, const OctonionTable& to) -> std::vector<UnitMap>	The unit maps f with f(x y) = f(x) f(y), x y by `from` and f(x) f(y) by `to`: always 1344. For from = to they are a group, an extension of the 168 collineations of the plane by 8 changes of sign.
+table_conversion	auto table_conversion(const OctonionTable& from, const OctonionTable& to) -> UnitMap	The one of these with the fewest minus signs, and the least map among those.
+convert_units	auto convert_units(const std::array<BigRational, 8>& x, const UnitMap& map) -> Result<std::array<BigRational, 8>>	
+OctonionTriple	struct OctonionTriple	Three octonions without e_0, orthogonal to each other, and c also to a b. A basic triple when their norms are 1.
+is_orthogonal_triple	auto is_orthogonal_triple(const OctonionTriple& t) -> Result<bool>	
+is_basic_triple	auto is_basic_triple(const OctonionTriple& t) -> Result<bool>	
+automorphism_from_triple	auto automorphism_from_triple(const OctonionTriple& t) -> Result<BigMatrix>	The automorphism with e1 -> a, e2 -> b, e4 -> c, as a matrix on columns of coefficients. Every automorphism comes from exactly one basic triple. domain_error for a triple that is not basic.
+triple_of_automorphism	auto triple_of_automorphism(const BigMatrix& map) -> Result<OctonionTriple>	
+conjugation_automorphism	auto conjugation_automorphism(const CayleyDickson<BigRational>& u) -> Result<BigMatrix>	x -> u x u^-1, which is an automorphism exactly when u or u^3 is a number: u = t + v with N(v) = 3 t^2 or v = 0. domain_error for another u and for 0.
+map_element	auto map_element(const BigMatrix& map, const CayleyDickson<BigRational>& x) -> Result<CayleyDickson<BigRational>>	
+octonion_cross_product	auto octonion_cross_product(const CayleyDickson<BigRational>& u, const CayleyDickson<BigRational>& v) -> Result<CayleyDickson<BigRational>>	The product of two octonions without e_0, without its e_0 part: the cross product of 7 dimensions, orthogonal to both.
+associative_form	auto associative_form(const CayleyDickson<BigRational>& a, const CayleyDickson<BigRational>& b, const CayleyDickson<BigRational>& c) -> Result<BigRational>	<a, b x c>, the alternating form of degree 3 that G2 keeps.
+zero_product_from_triple	auto zero_product_from_triple(const OctonionTriple& t) -> Result<ZeroProduct>	The sedenions x = (a, b) and y = (c, d) with d = (b c) a^-1, for which x y = 0. The triple has to be orthogonal with N(a) = N(b), and no element 0; domain_error else. All pairs with product 0 arise so, each once (Moreno, Corollaries 2.12 and 2.14: up to positive factors the pairs are the elements of G2).
+triple_of_zero_product	auto triple_of_zero_product(const ZeroProduct& p) -> Result<OctonionTriple>	The triple of a pair of sedenions with x y = 0, neither of them 0; domain_error for other pairs.)text",
 R"text(ode	docs/reference/ode.md	Exact power-series solution of first-order ODE **systems** + higher-order via companion-system reduction.
 solve_first_order_system	auto solve_first_order_system(const SystemOperator& f, const std::vector<Rational>& u0, std::size_t order) -> Result<std::vector<PowerSeries>>	Solve the autonomous first-order system u_i'(x) = f_i(u_1, ..., u_n), u_i(0) = u0[i], as exact truncated power series with `order` coefficients (terms x^0 .. x^{order-1}). n is the length of u0. Returns the n solution series in the same order as u0. Method: the graded Picard/Taylor recursion u <- u0 + integrate(f(u)) started from the constant vector u0 and run `order` passes; each pass fixes one further Taylor coefficient of every component, so the result is the exact Taylor polynomial of the solution to the requested order. The passes cost about order^3 coefficient operations for each component, so an order above 512 or n * order above 4096 is not_implemented. Failure modes (MathError::domain_error): order == 0, empty u0, an empty operator, an f whose output length differs from n, or an f whose output series do not have order `order` (f must preserve the order). Any error raised by f or by the powerseries engine is propagated.
 solve_higher_order	auto solve_higher_order(const HigherOrderOperator& f, const std::vector<Rational>& initial, std::size_t order) -> Result<PowerSeries>	Solve the scalar k-th order IVP u^{(k)} = f(u, u', ..., u^{(k-1)}) with initial data initial = [u(0), u'(0), ..., u^{(k-1)}(0)] (so k = initial.size()), as an exact truncated power series with `order` coefficients. Reduces to the first-order system y_j' = y_{j+1} (j < k-1), y_{k-1}' = f(y) via solve_first_order_system and returns the component y_0 = u. Failure modes (MathError::domain_error): order == 0, empty `initial` (k must be >= 1), or an empty operator. Errors from f or the engine are propagated.
