@@ -35,6 +35,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_contfrac.cpp
   src/standard_library/bind_control.cpp
   src/standard_library/bind_control_design.cpp
+  src/standard_library/bind_cryptographic_protocols.cpp
   src/standard_library/bind_csp.cpp
   src/standard_library/bind_currency.cpp
   src/standard_library/bind_dae.cpp
@@ -60,6 +61,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_experiment.cpp
   src/standard_library/bind_expr_operators.cpp
   src/standard_library/bind_extrapolation.cpp
+  src/standard_library/bind_extremal_combinatorics.cpp
   src/standard_library/bind_factor.cpp
   src/standard_library/bind_fft.cpp
   src/standard_library/bind_filter.cpp
@@ -81,6 +83,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_game_search.cpp
   src/standard_library/bind_graph.cpp
   src/standard_library/bind_graph_algorithms.cpp
+  src/standard_library/bind_graph_realization.cpp
   src/standard_library/bind_heat_conduction.cpp
   src/standard_library/bind_heat_convection.cpp
   src/standard_library/bind_heat_radiation.cpp
@@ -89,6 +92,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_hyptest.cpp
   src/standard_library/bind_implicit.cpp
   src/standard_library/bind_incomplete_gamma.cpp
+  src/standard_library/bind_integer_programming.cpp
   src/standard_library/bind_integers.cpp
   src/standard_library/bind_integrate.cpp
   src/standard_library/bind_inteq.cpp
@@ -173,6 +177,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_search.cpp
   src/standard_library/bind_search_structures.cpp
   src/standard_library/bind_semigroup.cpp
+  src/standard_library/bind_sequence_alignment.cpp
   src/standard_library/bind_series.cpp
   src/standard_library/bind_simd.cpp
   src/standard_library/bind_simplify.cpp
@@ -257,6 +262,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_contfrac
   nimblecas_control
   nimblecas_control_design
+  nimblecas_cryptographic_protocols
   nimblecas_csp
   nimblecas_currency
   nimblecas_dae
@@ -282,6 +288,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_experiment
   nimblecas_expr_operators
   nimblecas_extrapolation
+  nimblecas_extremal_combinatorics
   nimblecas_factor
   nimblecas_fft
   nimblecas_filter
@@ -303,6 +310,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_game_search
   nimblecas_graph
   nimblecas_graph_algorithms
+  nimblecas_graph_realization
   nimblecas_heat_conduction
   nimblecas_heat_convection
   nimblecas_heat_radiation
@@ -311,6 +319,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_hyptest
   nimblecas_implicit
   nimblecas_incomplete_gamma
+  nimblecas_integer_programming
   nimblecas_integers
   nimblecas_integrate
   nimblecas_inteq
@@ -397,6 +406,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_search
   nimblecas_search_structures
   nimblecas_semigroup
+  nimblecas_sequence_alignment
   nimblecas_series
   nimblecas_simd
   nimblecas_simplify
