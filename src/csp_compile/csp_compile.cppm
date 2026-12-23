@@ -330,6 +330,11 @@ auto decode_index(const WireCsp& w, std::uint64_t index, std::vector<std::int64_
     return "(0)";
 }
 
+// The device memory of every emitted CUDA file.
+constexpr std::string_view device_buffer_text =
+#include "../gpu/emitted_device_buffer.inc"
+    ;
+
 // The domain table, emitted once and shared by every entry point.
 [[nodiscard]] auto emit_domains(const WireCsp& w, std::string_view p, bool device)
     -> std::string {
@@ -405,10 +410,10 @@ auto decode_index(const WireCsp& w, std::uint64_t index, std::vector<std::int64_
 
 [[nodiscard]] auto emit_check_fn(const WireCsp& w, std::string_view p, bool device)
     -> std::string {
-    // Device code has neither std::span nor std::array, so the two targets genuinely differ in
-    // how an assignment is passed. Everything between the signatures is identical.
+    // Device code has cuda::std::span in place of std::span, so the two targets differ in how an
+    // assignment is passed. Everything between the signatures is identical.
     const std::string_view assignment =
-        device ? "const long long* a" : "std::span<const std::int64_t> a";
+        device ? "nc_span<const long long> a" : "std::span<const std::int64_t> a";
     const std::string_view count_t = device ? "unsigned long long" : "std::size_t";
 
     std::string out;
@@ -447,8 +452,8 @@ auto decode_index(const WireCsp& w, std::uint64_t index, std::vector<std::int64_
     out += "// The variables taking part in at least one violated constraint, written into\n";
     out += "// `out`; returns how many. Re-valuing anything else cannot repair the assignment.\n";
     if (device) {
-        out += std::format("__device__ inline unsigned long long {}_conflicted({}, unsigned long "
-                           "long* out) {{\n", p, assignment);
+        out += std::format("__device__ inline unsigned long long {}_conflicted({}, "
+                           "nc_span<unsigned long long> out) {{\n", p, assignment);
         out += std::format("    bool m[{}];\n", w.domains.size());
         out += std::format("    for (unsigned long long i = 0; i < {}ULL; ++i) {{ m[i] = false; }}\n",
                            w.domains.size());
@@ -484,7 +489,8 @@ auto decode_index(const WireCsp& w, std::uint64_t index, std::vector<std::int64_
     out += "// Decodes an assignment index into values, the LAST variable varying fastest, so\n";
     out += "// ascending index walks the assignments in ascending lexicographic order.\n";
     if (device) {
-        out += std::format("__device__ inline void {}_decode(unsigned long long index, long long* out) {{\n",
+        out += std::format("__device__ inline void {}_decode(unsigned long long index, "
+                           "nc_span<long long> out) {{\n",
                            p);
         out += "    unsigned long long rest = index;\n";
         out += std::format("    for (long long i = {}; i >= 0; --i) {{\n",
@@ -742,6 +748,7 @@ namespace {
     out += "// A CUDA kernel plus a host launcher. Nothing here has been compiled or run by the\n";
     out += "// emitter, which produces text only.\n";
     out += "#include <cstdint>\n#include <vector>\n\n";
+    out += device_buffer_text;
     out += emit_domains(w, p, /*device=*/true);
     out += '\n';
     out += emit_check_fn(w, p, /*device=*/true);
@@ -751,7 +758,7 @@ namespace {
         out += std::format(
             "// One thread per index chunk. The winner is the SMALLEST satisfying index, reduced\n"
             "// with atomicMin, so the result does not depend on which thread finished first.\n"
-            "__global__ void {}_kernel(unsigned long long space, unsigned long long* best) {{\n"
+            "__global__ void {}_kernel(unsigned long long space, nc_span<unsigned long long> best) {{\n"
             "    const unsigned long long tid =\n"
             "        blockIdx.x * (unsigned long long)blockDim.x + threadIdx.x;\n"
             "    const unsigned long long stride =\n"
@@ -760,7 +767,7 @@ namespace {
             "    for (unsigned long long i = tid; i < space; i += stride) {{\n"
             "        {}_decode(i, a);\n"
             "        if ({}_satisfies(a)) {{\n"
-            "            atomicMin((unsigned long long*)best, i);\n"
+            "            atomicMin(&best.front(), i);\n"
             "            return;\n"
             "        }}\n"
             "    }}\n"
@@ -775,19 +782,15 @@ namespace {
         out += std::format(
             "// Host launcher. Returns true and fills `out` with the lexicographically-first\n"
             "// solution; false is a PROOF of unsatisfiability, the scan being exhaustive.\n"
-            "inline bool {}(long long* out) {{\n"
+            "inline bool {}(nc_span<long long> out) {{\n"
             "    const unsigned long long space = {}ULL;\n"
-            "    unsigned long long* d_best = nullptr;\n"
-            "    unsigned long long host_best = ~0ULL;\n"
-            "    if (cudaMalloc(&d_best, sizeof(unsigned long long)) != cudaSuccess) "
-            "{{ return false; }}\n"
-            "    cudaMemcpy(d_best, &host_best, sizeof(host_best), cudaMemcpyHostToDevice);\n"
-            "    {}_kernel<<<256, 256>>>(space, d_best);\n"
-            "    cudaMemcpy(&host_best, d_best, sizeof(host_best), cudaMemcpyDeviceToHost);\n"
-            "    cudaFree(d_best);\n"
-            "    if (host_best == ~0ULL) {{ return false; }}\n"
+            "    unsigned long long host_best[1] = {{~0ULL}};\n"
+            "    const nc_device_buffer<unsigned long long> best(1);\n"
+            "    if (!best || !best.upload(host_best)) {{ return false; }}\n"
+            "    {}_kernel<<<256, 256>>>(space, best.view());\n"
+            "    if (!best.download(host_best) || host_best[0] == ~0ULL) {{ return false; }}\n"
             "    long long a[{}];\n"
-            "    unsigned long long rest = host_best;\n"
+            "    unsigned long long rest = host_best[0];\n"
             "    for (long long i = {}; i >= 0; --i) {{\n"
             "        const unsigned long long sz = {}_domain_size_host[i];\n"
             "        a[i] = {}_domain_values_host[{}_domain_offset_host[i] + (rest % sz)];\n"
@@ -810,11 +813,11 @@ namespace {
         out += std::format(
             "// One walker per thread. INCOMPLETE: a thread that exhausts its steps has shown\n"
             "// nothing about satisfiability.\n"
-            "__global__ void {}_kernel(int* ok, long long* results) {{\n"
+            "__global__ void {}_kernel(nc_span<int> ok, nc_span<long long> results) {{\n"
             "    const unsigned long long wi =\n"
             "        blockIdx.x * (unsigned long long)blockDim.x + threadIdx.x;\n"
             "    if (wi >= {}ULL) {{ return; }}\n"
-            "    long long* a = results + wi * {}ULL;\n"
+            "    const nc_span<long long> a = results.subspan(wi * {}ULL, {}ULL);\n"
             "    for (unsigned long long v = 0; v < {}ULL; ++v) {{\n"
             "        const unsigned long long r = {}_mix({}ULL + wi * 0x1000193ULL + v);\n"
             "        a[v] = {}_domain_values[{}_domain_offset[v] + (r % {}_domain_size[v])];\n"
@@ -847,7 +850,7 @@ namespace {
             // The format string already appends `_kernel`. Appending it here as well named
             // the kernel `<entry>_kernel_kernel`, while the launcher below called `<entry>_kernel`
             // -- so this target had never compiled, and no text assertion could have said so.
-            entry_point_name(opts), opts.walkers, n, n, p, opts.seed, p,
+            entry_point_name(opts), opts.walkers, n, n, n, p, opts.seed, p,
             p, p, opts.max_steps, p, p, n, p, p, p, opts.noise_per_1024, p, p, p, p);
         // The host launcher. Without it `entry_point_name` would name a symbol that does not
         // exist, and the LOWEST-INDEXED-walker determinism the header promises would have
@@ -858,27 +861,18 @@ namespace {
             "// local search cannot prove that no solution exists.\n"
             "// The answer is the LOWEST-INDEXED walker that succeeded, chosen here on the\n"
             "// host, so it does not depend on which thread finished first.\n"
-            "inline bool {}(long long* out) {{\n"
+            "inline bool {}(nc_span<long long> out) {{\n"
             "    const unsigned long long walkers = {}ULL;\n"
             "    const unsigned long long nvars = {}ULL;\n"
-            "    int* d_ok = nullptr;\n"
-            "    long long* d_res = nullptr;\n"
-            "    if (cudaMalloc(&d_ok, walkers * sizeof(int)) != cudaSuccess) {{ return false; }}\n"
-            "    if (cudaMalloc(&d_res, walkers * nvars * sizeof(long long)) != cudaSuccess) {{\n"
-            "        cudaFree(d_ok);\n"
-            "        return false;\n"
-            "    }}\n"
-            "    cudaMemset(d_ok, 0, walkers * sizeof(int));\n"
-            "    const unsigned long long block = 128ULL;\n"
-            "    const unsigned long long grid = (walkers + block - 1ULL) / block;\n"
-            "    {}_kernel<<<(unsigned)grid, (unsigned)block>>>(d_ok, d_res);\n"
             "    std::vector<int> ok(walkers, 0);\n"
             "    std::vector<long long> res(walkers * nvars, 0);\n"
-            "    cudaMemcpy(ok.data(), d_ok, walkers * sizeof(int), cudaMemcpyDeviceToHost);\n"
-            "    cudaMemcpy(res.data(), d_res, walkers * nvars * sizeof(long long),\n"
-            "               cudaMemcpyDeviceToHost);\n"
-            "    cudaFree(d_ok);\n"
-            "    cudaFree(d_res);\n"
+            "    const nc_device_buffer<int> d_ok(ok.size());\n"
+            "    const nc_device_buffer<long long> d_res(res.size());\n"
+            "    if (!d_ok || !d_res || !d_ok.upload(ok)) {{ return false; }}\n"
+            "    const unsigned long long block = 128ULL;\n"
+            "    const unsigned long long grid = (walkers + block - 1ULL) / block;\n"
+            "    {}_kernel<<<(unsigned)grid, (unsigned)block>>>(d_ok.view(), d_res.view());\n"
+            "    if (!d_ok.download(ok) || !d_res.download(res)) {{ return false; }}\n"
             "    for (unsigned long long wi = 0; wi < walkers; ++wi) {{\n"
             "        if (ok[wi] != 0) {{\n"
             "            for (unsigned long long v = 0; v < nvars; ++v) {{\n"
