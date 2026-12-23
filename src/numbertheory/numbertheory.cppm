@@ -290,6 +290,14 @@ auto is_probable_prime(const BigInt& n, std::uint64_t seed) -> Result<bool> {
         return false;  // any even n > 2 is composite
     }
 
+    // Most composites have a small factor, which one division shows: 3 * 5 * 7 * ... * 53 fits a word.
+    constexpr std::uint64_t kSmallPrimes = 16'294'579'238'595'022'365U;
+    if (const auto rest = n.divmod(bi_u64(kSmallPrimes)); rest && n > bi_u64(53)) {
+        if (std::gcd(rest->second.to_u64().value_or(1), kSmallPrimes) != 1) {
+            return false;
+        }
+    }
+
     // Decompose n - 1 = 2^s * d with d odd.
     const BigInt n_minus_1 = n.subtract(bi_u64(1));
     BigInt d = n_minus_1;

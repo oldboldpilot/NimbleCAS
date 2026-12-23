@@ -480,18 +480,28 @@ auto genz_malik(const FieldIntegrand& f, Box& box) -> Result<Estimate> {
 // weight. The nodes are the eigenvalues of the tridiagonal matrix, found by counting signs.
 auto gauss_rule(const std::vector<double>& diagonal, const std::vector<double>& off_squared, double mass)
     -> GaussRule {
-    // How many eigenvalues are below x.
-    const auto below = [&](double x) {
+    // How many eigenvalues are below x, and p(x) / p'(x) for the characteristic polynomial p, the product
+    // of the pivots.
+    struct Count {
+        std::size_t below;
+        double newton;
+    };
+    const auto at = [&](double x) -> Count {
         std::size_t count = 0;
         double pivot = 1.0;
-        for (const auto [a, b2] : std::views::zip(diagonal, off_squared)) {
-            pivot = a - x - b2 / pivot;
+        double slope = 0.0;  // of the pivot
+        double sum = 0.0;    // of slope / pivot: p' / p
+        for (std::size_t i = 0; i < diagonal.size(); ++i) {
+            const double part = off_squared[i] / pivot;
+            slope = part * slope / pivot - 1.0;
+            pivot = diagonal[i] - x - part;
             if (pivot == 0.0) {
                 pivot = -kEpsilon * kEpsilon;
             }
+            sum += slope / pivot;
             count += pivot < 0.0 ? 1 : 0;
         }
-        return count;
+        return {count, 1.0 / sum};
     };
     double radius = 0.0;
     double before = 0.0;
@@ -504,21 +514,56 @@ auto gauss_rule(const std::vector<double>& diagonal, const std::vector<double>& 
     for (std::size_t k = 0; k < diagonal.size(); ++k) {
         double low = rule.nodes.empty() ? -radius : rule.nodes.back();
         double high = radius;
+        const double finest = 1e-3 * kEpsilon * radius;
+        // Bisection; and once node k is alone between low and high, up to 12 steps of Newton, the last of
+        // which is enclosed as closely as rounding lets it be.
+        bool low_is_next = false;   // k eigenvalues are below low
+        bool high_is_next = false;  // k + 1 are below high
+        const auto split = [&](double x) {
+            const Count c = at(x);
+            if (c.below > k) {
+                high = x;
+                high_is_next = c.below == k + 1;
+            } else {
+                low = x;
+                low_is_next = c.below == k;
+            }
+            return c.newton;
+        };
+        const auto inside = [&](double x) { return x > low && x < high; };
+        int newton_steps = 0;
+        double next = std::numeric_limits<double>::quiet_NaN();
         while (true) {
             const double middle = 0.5 * low + 0.5 * high;
-            if (middle <= low || middle >= high || high - low < 1e-3 * kEpsilon * radius) {
+            if (middle <= low || middle >= high || high - low < finest) {
                 break;
             }
-            (below(middle) > k ? high : low) = middle;
+            const double x = inside(next) ? next : middle;
+            const double step = split(x);
+            next = std::numeric_limits<double>::quiet_NaN();
+            if (low_is_next && high_is_next && newton_steps < 12) {
+                ++newton_steps;
+                next = x - step;
+                if (std::abs(step) < 1e-8 * radius) {
+                    newton_steps = 12;
+                    const double margin = 4.0 * (kEpsilon * std::abs(next) + finest);
+                    for (const double side : {next - margin, next + margin}) {
+                        if (inside(side)) {
+                            split(side);
+                        }
+                    }
+                }
+            }
         }
         const double x = 0.5 * low + 0.5 * high;
         // The weight is mass / sum of p_j(x)^2 with p_0 = 1.
         double previous = 0.0;
         double current = 1.0;
         double squares = 1.0;
-        for (const auto [a, b2, next] :
-             std::views::zip(diagonal, off_squared, off_squared | std::views::drop(1))) {
-            previous = std::exchange(current, ((x - a) * current - std::sqrt(b2) * previous) / std::sqrt(next));
+        for (std::size_t i = 1; i < diagonal.size(); ++i) {
+            const auto before_it = i - 1;
+            previous = std::exchange(current, ((x - diagonal[before_it]) * current - std::sqrt(off_squared[before_it]) * previous) /
+                                                  std::sqrt(off_squared[i]));
             squares += current * current;
             if (squares > 1e300) {
                 break;
