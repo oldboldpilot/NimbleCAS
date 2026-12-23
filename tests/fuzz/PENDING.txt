@@ -45,7 +45,6 @@ statinfer
 stochastic
 symconst
 taskdag
-taskdag_sched
 taskdag_sgee
 wavelets
 webexport
