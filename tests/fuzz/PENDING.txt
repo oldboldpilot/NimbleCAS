@@ -47,7 +47,6 @@ dsp
 dynamics
 eigen
 evalnum
-execdoc
 exotics
 expand
 extrapolation

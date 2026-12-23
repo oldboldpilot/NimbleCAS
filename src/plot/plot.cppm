@@ -37,6 +37,9 @@ inline constexpr std::size_t kMaxData = 200'000;    // points of one series
 inline constexpr std::size_t kMaxGrid = 401;        // grid points along a side
 inline constexpr std::size_t kMaxSurfaceGrid = 121;  // of a 3-dimensional plot
 inline constexpr std::size_t kMaxLayers = 64;
+// Pieces of one curve. A function that sampling breaks into more oscillates faster than it can be
+// resolved, and its picture would be noise: the plot is refused with not_implemented.
+inline constexpr std::size_t kMaxPieces = 2000;
 
 using Function = std::function<double(double)>;
 using Field = std::function<double(double, double)>;

@@ -28,8 +28,8 @@ For a client with a configuration file:
 |---|---|---|
 | `search_functions` | `query`, `limit` | functions that contain every word, best first, and whether text can call them |
 | `describe_function` | `name` | signature, conditions, kinds of arguments, reference page; for a module, everything in it |
-| `evaluate` | `text` | the value of an expression or call, and whether it is exact |
-| `run_document` | `markdown` | the document executed by [`execdoc`](execdoc.md), as HTML |
+| `evaluate` | `text` | the value of an expression or call, and whether it is exact; a plot or diagram also as a PNG image |
+| `run_document` | `markdown` | the document executed by [`execdoc`](execdoc.md) with the library, as HTML with inline SVG |
 
 The resources `nimblecas://module/<name>` give the description of each module.
 
@@ -53,7 +53,8 @@ interfaces, so a new function appears here without further work.
 
 ## Limits
 
-- `McpOptions` sets the limits: 20 seconds for a call, 4 MB for a request, 400 KB for a result.
+- `McpOptions` sets the limits: 20 seconds for a call, 4 MB for a request, 400 KB for a result, and
+  4 MB for a picture or a rendered document.
 - A call past its time limit is abandoned, not stopped: it keeps a processor and its memory until it
   ends. After three such calls the server refuses to compute until one ends or it is restarted.
 - Memory is not limited.

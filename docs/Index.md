@@ -211,6 +211,7 @@ Additional linear algebra, numerics & simulation:
 | `nimblecas.graphics` | [graphics.md](reference/graphics.md) | Scenes of primitives (paths, text, images, groups, clips) written as SVG, PNG, PDF and TikZ without a library; the same bytes on every platform. |
 | `nimblecas.plot` | [plot.md](reference/plot.md) | Charts and function plots: scales and ticks, statistical charts, contour, field, complex, polar and 3-D surface plots; poles and jumps are breaks. |
 | `nimblecas.diagram` | [diagram.md](reference/diagram.md) | Graph drawing under five layouts, expression trees, state machines, commutative, block, Feynman and circuit diagrams, Venn, Gantt, tree map and Sankey; DOT and Mermaid export. |
+| `nimblecas.draw` | [draw.md](reference/draw.md) | Plots and diagrams with plain arguments, such as plot(sin(x), x, 0, 10), callable from text, documents and the MCP server. |
 | `nimblecas.svgplot` | [svgplot.md](reference/svgplot.md) | In-core standalone SVG-string plotter (line/scatter/function; exact data → pixel mapping). |
 | `nimblecas.quantum` | [quantum.md](reference/quantum.md) | Exact non-commutative operator algebra (ROADMAP §7.15): operators, commutators/Jacobi, Dirac bra/ket, dagger adjoint, `normal_form` canonicalizer. |
 

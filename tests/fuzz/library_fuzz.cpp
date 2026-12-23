@@ -135,6 +135,30 @@ auto call(const BigInt& a, const BigRational& b, const std::string& c, std::int6
     return holds(extra == 3 || library.call("echo", arguments).error().unfit, "accepted a wrong number of arguments");
 }
 
+// A bound name stands for its value wherever it is used, and a list stays outside expressions.
+auto bound_names(std::int64_t n, const std::string& text) -> fuzz::Verdict {
+    Library library;
+    const auto empty = library.revision();
+    library.add("t", "count", [](const std::vector<Value>& v) { return v.size(); });
+    const auto one = library.revision();
+    library.add("t", "same", [](const Value& v) { return v; });
+    if (empty != 0 || one == empty || library.revision() == one || Library{library}.revision() != library.revision()) {
+        return "the revision does not follow the functions";
+    }
+    Library::Names names;
+    names.emplace("n", Conversion<std::int64_t>::to(n));
+    names.emplace("v", Value{List{Value{text}, Value{text}}});
+    const auto value = [&](std::string_view source) {
+        const auto out = library.evaluate(source, names);
+        return out ? out->to_string() : "error: " + out.error().message;
+    };
+    if (value("n") != std::to_string(n) || value("same(n)") != std::to_string(n) || value("n + 1") != std::to_string(n + 1) ||
+        value("count(v)") != "2" || value("1 + count(v)") != "3" || value("same(v)") != names.at("v").to_string()) {
+        return "a name is not its value: " + value("n + 1") + " " + value("1 + count(v)");
+    }
+    return value("v + 1").starts_with("error: ") ? fuzz::pass() : fuzz::Verdict{"a list became a number"};
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -146,6 +170,7 @@ auto main() -> int {
     return fuzz::Suite("fuzz: nimblecas.library", 400)
         .function("parse_value", round_trip, seeds)
         .law("Library::evaluate: any text", any_text, strings)
+        .law("Library::evaluate: bound names, Library::revision", bound_names, fuzz::integers(-1000, 1000), strings)
         .law("Library::evaluate: brackets, quotes and signs", dense_text, seeds)
         .function("to_value", numbers, exact, Arbitrary<std::int64_t>::make(), seeds, Arbitrary<double>::make())
         .function("exact_number", numbers, exact, integers(-200, 200), seeds, Arbitrary<double>::make())

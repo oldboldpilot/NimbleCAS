@@ -43,7 +43,7 @@ lower edge, the last also its upper.
 | Error | When |
 | :--- | :--- |
 | `domain_error` | Data of mismatched or empty length, a magnitude above 1e300, a datum that is not positive on a logarithmic axis, an empty range, an unknown colour map, a page too small for its labels. |
-| `not_implemented` | More than `kMaxData` points, `kMaxLayers` layers, a grid over `kMaxGrid` (201 for filled contours, `kMaxSurfaceGrid` for surfaces), over 64 cubes a side. |
+| `not_implemented` | More than `kMaxData` points, `kMaxLayers` layers, a grid over `kMaxGrid` (201 for filled contours, `kMaxSurfaceGrid` for surfaces), over 64 cubes a side, or a curve that sampling breaks into more than `kMaxPieces` pieces (it oscillates too fast to be drawn). |
 
 ## Example
 

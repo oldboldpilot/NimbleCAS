@@ -178,7 +178,7 @@ def writable(kind, types, used, inner=False):
         return writable(result[1], types, used, True)
     if kind == "void":
         return False
-    if kind in SCALARS or kind == "std::string_view":
+    if kind in SCALARS or kind in {"std::string_view", "Scene", "graphics::Scene"}:
         return True
     one = wrapped(kind, "vector|optional")
     if one:

@@ -812,6 +812,30 @@ dd_dot_scalar	auto dd_dot_scalar(std::span<const double> a, std::span<const doub
 dd_poly_eval	auto dd_poly_eval(std::span<const double> coeffs, double x) noexcept -> DoubleDouble	Compensated polynomial evaluation P(x) = sum_i coeffs[i] * x^i (coeffs[i] is the coefficient of x^i). Uses a 4-way interleaved Horner scheme: four strided sub-Horners run in parallel over y = x^4, then are recombined — accurate and vectorisable, unlike a single sequential Horner. (To evaluate one polynomial at MANY points at once, see nimblecas.simd::horner_step.)
 dd_poly_eval_scalar	auto dd_poly_eval_scalar(std::span<const double> coeffs, double x) noexcept -> DoubleDouble	
 batched_backend	auto batched_backend() noexcept -> std::string_view	Which path the dispatched batched kernels are using on this host ("scalar" or a description of the SIMD backend), for diagnostics/tests.)text",
+R"text(draw	docs/reference/draw.md	Plots and diagrams with plain arguments, such as plot(sin(x), x, 0, 10), callable from text, documents and the MCP server.
+plot	auto plot(const Expr& f, std::string_view x, double a, double b) -> Result<Scene>	y = f(x) for x in [a, b].
+plot	auto plot(const std::vector<Expr>& fs, std::string_view x, double a, double b) -> Result<Scene>	Several functions on the same axes, at most 16, each named in the legend.
+log_log_plot	auto log_log_plot(const Expr& f, std::string_view x, double a, double b) -> Result<Scene>	The same on logarithmic axes; a > 0, and only positive values show.
+parametric_plot	auto parametric_plot(const Expr& fx, const Expr& fy, std::string_view t, double a, double b) -> Result<Scene>	The curve (fx(t), fy(t)).
+polar_curve_plot	auto polar_curve_plot(const Expr& r, std::string_view t, double a, double b) -> Result<Scene>	The curve r(t) in polar coordinates.
+contour_plot	auto contour_plot(const Expr& f, std::string_view x, double x0, double x1, std::string_view y, double y0, double y1) -> Result<Scene>	Plots of f(x, y) over [x0, x1] x [y0, y1].
+filled_contour_plot	auto filled_contour_plot(const Expr& f, std::string_view x, double x0, double x1, std::string_view y, double y0, double y1) -> Result<Scene>	
+density_plot	auto density_plot(const Expr& f, std::string_view x, double x0, double x1, std::string_view y, double y0, double y1) -> Result<Scene>	
+implicit_plot	auto implicit_plot(const Expr& f, std::string_view x, double x0, double x1, std::string_view y, double y0, double y1) -> Result<Scene>	The curve f = 0.
+surface_graph	auto surface_graph(const Expr& f, std::string_view x, double x0, double x1, std::string_view y, double y0, double y1) -> Result<Scene>	
+vector_field_plot	auto vector_field_plot(const Expr& u, const Expr& v, std::string_view x, double x0, double x1, std::string_view y, double y0, double y1) -> Result<Scene>	The field (u, v) as arrows, and as streamlines: the phase portrait of x' = u, y' = v.
+phase_portrait	auto phase_portrait(const Expr& u, const Expr& v, std::string_view x, double x0, double x1, std::string_view y, double y0, double y1) -> Result<Scene>	
+domain_plot	auto domain_plot(const Expr& f, std::string_view z, double re0, double re1, double im0, double im1) -> Result<Scene>	Domain colouring of a function of the complex variable z over a rectangle: hue is the argument, the bands are doublings of the modulus. The symbol i is the imaginary unit, pi and e the constants; sin cos tan sinh cosh tanh exp log sqrt abs are understood, others are not_implemented.
+line_plot	auto line_plot(const std::vector<double>& xs, const std::vector<double>& ys) -> Result<Scene>	Data.
+scatter_plot	auto scatter_plot(const std::vector<double>& xs, const std::vector<double>& ys) -> Result<Scene>	
+bar_chart	auto bar_chart(const std::vector<double>& values) -> Result<Scene>	
+bar_chart	auto bar_chart(const std::vector<double>& values, const std::vector<std::string>& names) -> Result<Scene>	
+histogram_plot	auto histogram_plot(const std::vector<double>& values) -> Result<Scene>	Bins by Sturges' rule.
+box_plot	auto box_plot(const std::vector<std::vector<double>>& groups) -> Result<Scene>	
+pie_plot	auto pie_plot(const std::vector<double>& values, const std::vector<std::string>& names) -> Result<Scene>	
+treemap_plot	auto treemap_plot(const std::vector<double>& values, const std::vector<std::string>& names) -> Result<Scene>	
+graph_plot	auto graph_plot(const Matrix& adjacency) -> Result<Scene>	The graph with an edge i-j for every non-zero entry: undirected when the matrix is symmetric, with the entry as its label when it is not 1. Square, at most 200 rows.
+tree_plot	auto tree_plot(const Expr& e) -> Result<Scene>	The tree of an expression.)text",
 R"text(dsp	docs/reference/dsp.md	DSP filter design & filtering (numerical): windowed FIR, bilinear Butterworth/Chebyshev-I IIR biquads, Direct Form II filtering, `freqz`.
 BiquadSection	struct BiquadSection	
 fir_window	auto fir_window(std::size_t length, WindowType type) -> Result<std::vector<double>>	
@@ -848,26 +872,31 @@ R"text(evalnum	docs/reference/evalnum.md	**Numerical** (IEEE-754 double) samplin
 eval_double	auto eval_double(const Expr& e, std::string_view var, double x) -> Result<double>	Evaluate expression `e` to a double, substituting `x` for every occurrence of the symbol named `var`. Delegates to the map overload with a single binding so the evaluation logic exists in exactly one place.
 eval_double	auto eval_double(const Expr& e, const std::unordered_map<std::string, double>& bindings) -> Result<double>	Evaluate expression `e` to a double using `bindings` to resolve symbols. Symbols "pi" and "e" resolve to std::numbers::pi / std::numbers::e when not shadowed by an explicit binding of the same name. Any other unbound symbol, or a function whose name is not in the elementary-function whitelist (sin, cos, tan, cot, sec, csc, sinh, cosh, tanh, exp, log, sqrt, abs), yields MathError::domain_error. Any non-finite intermediate result also yields MathError::domain_error.)text",
 R"text(execdoc	docs/reference/execdoc.md	Executable document engine (§7.13): runs ` ```nimblecas ` cells over `reader`+`simplify`+`diff`, incremental cache, HTML/MathJax render — a data bridge, honest exact results with captured cell errors.
-CellResult	struct CellResult	Result of executing one code cell. `value`/`latex` are the last statement's exact value and its LaTeX rendering when the cell succeeded; `error` holds the captured MathError when it did not (in which case `value` is empty and `latex` is empty). `from_cache` is set by the document driver when the result was reused from a DocumentCache.
+CellResult	struct CellResult	Result of executing one code cell. `value`/`latex` are the last statement's exact value and its LaTeX rendering when the cell succeeded and the value is a number or an expression; `output` is the value of any kind; `error` holds the captured MathError when it did not succeed (in which case `value`, `latex` and `output` are empty), and `message` what the library said of it, if anything. `from_cache` is set by the document driver when the result was reused from a DocumentCache.
 CachedCell	struct CachedCell	A cached, previously-executed cell (public because it appears in DocumentCache's interface). `read_bindings` is the verified read-set snapshot (sorted by name); `delta` is the set of bindings the cell produced, replayed on a cache hit.
-CachedCell::matches	auto matches(std::string_view src, const std::vector<std::pair<std::string, Expr>>& snap) const -> bool	Exact-match guard against structural_hash collisions: same source text and the same read-set (names equal, values structurally equivalent). Both vectors are sorted by name so a positional comparison is valid.
+CachedCell::matches	auto matches(std::string_view src, const Bindings& snap, std::uint64_t revision = 0) const -> bool	Exact-match guard against hash collisions: same source text, library and read-set (names and values equal). Both vectors are sorted by name, so compare them by position.
 Session	class Session	A running notebook session: an ordered list of name -> Expr bindings and the cell evaluator that reads and extends them.
 Session::execute_cell	auto execute_cell(std::string_view src) -> Result<CellResult>	Execute one cell's source, mutating the session bindings. The outer Result is always a value: a cell error is captured inside CellResult.error (honesty rule), never returned as the error branch.
-Session::execute_cell_tracked	auto execute_cell_tracked(std::string_view src) -> std::pair<CellResult, std::vector<std::pair<std::string, Expr>>>	Execute one cell and also report the bindings it created/updated (for the document cache to replay on a later hit).
-Session::referenced_bindings	auto referenced_bindings(std::string_view src) const -> std::vector<std::pair<std::string, Expr>>	The currently-bound names the given cell source references (sorted by name) — the read-set used to key the incremental cache.
-Session::apply_bindings	auto apply_bindings(const std::vector<std::pair<std::string, Expr>>& delta) -> void	Replay a set of bindings (used on a cache hit instead of re-executing).
-Session::binding	auto binding(std::string_view name) const -> std::optional<Expr>	
-Session::bindings	auto bindings() const -> std::span<const std::pair<std::string, Expr>>	
+Session::execute_cell_tracked	auto execute_cell_tracked(std::string_view src) -> std::pair<CellResult, Bindings>	Execute one cell and also report the bindings it created/updated (for the document cache to replay on a later hit).
+Session::referenced_bindings	auto referenced_bindings(std::string_view src) const -> Bindings	The currently-bound names the given cell source references (sorted by name) — the read-set used to key the incremental cache.
+Session::apply_bindings	auto apply_bindings(const Bindings& delta) -> void	Replay a set of bindings (used on a cache hit instead of re-executing).
+Session::binding	auto binding(std::string_view name) const -> std::optional<Expr>	The value of a name as an expression, and as it is.
+Session::value	auto value(std::string_view name) const -> std::optional<Value>	
+Session::bindings	auto bindings() const -> std::span<const std::pair<std::string, Value>>	
 Session::clear	auto clear() -> void	
 DocumentCache	class DocumentCache	Incremental cache across whole-document runs. Keyed by the cell key (source hash + read-set value hashes); a hit is only accepted after CachedCell::matches verifies.
-DocumentCache::lookup	auto lookup(std::size_t key, std::string_view src, const std::vector<std::pair<std::string, Expr>>& snap) const -> std::optional<CachedCell>	Return the cached cell for `key` iff it exactly matches `src` + `snap`; a mere hash collision (matches() == false) reports a miss so the driver re-executes.
+DocumentCache::lookup	auto lookup(std::size_t key, std::string_view src, const Bindings& snap, std::uint64_t revision = 0) const -> std::optional<CachedCell>	Return the cached cell for `key` iff it exactly matches `src` + `snap`; a mere hash collision (matches() == false) reports a miss so the driver re-executes.
 DocumentCache::store	auto store(std::size_t key, CachedCell entry) -> void	
 DocumentCache::size	auto size() const noexcept -> std::size_t	
 DocumentCache::clear	auto clear() -> void	
 run_cells	auto run_cells(std::string_view markdown) -> Result<std::vector<CellResult>>	Execute the cells of `markdown` in order, returning each cell's result. The no-cache overload always re-executes; the cached overload consults/updates `cache`.
 run_cells	auto run_cells(std::string_view markdown, DocumentCache& cache) -> Result<std::vector<CellResult>>	
 run_document	auto run_document(std::string_view markdown) -> Result<std::string>	Execute `markdown` and render it to a single HTML string (prose passed through escaped, each cell as its input <pre> plus its LaTeX output in `\( ... \)` or an inline error box). MathJax/KaTeX is the host page's responsibility.
-run_document	auto run_document(std::string_view markdown, DocumentCache& cache) -> Result<std::string>	)text",
+run_document	auto run_document(std::string_view markdown, DocumentCache& cache) -> Result<std::string>	
+run_cells	auto run_cells(std::string_view markdown, const Library& library) -> Result<std::vector<CellResult>>	The same with a library.
+run_cells	auto run_cells(std::string_view markdown, DocumentCache& cache, const Library& library) -> Result<std::vector<CellResult>>	
+run_document	auto run_document(std::string_view markdown, const Library& library) -> Result<std::string>	
+run_document	auto run_document(std::string_view markdown, DocumentCache& cache, const Library& library) -> Result<std::string>	)text",
 R"text(exotics	docs/reference/exotics.md	Exotic-option pricing over [`pricing`](reference/pricing.md): Cox-Ross-Rubinstein binomial (European/American + escrowed discrete dividends), Reiner-Rubinstein analytic single barriers (8 types + rebate), Goldman-Sosin-Gatto lookback, a Crank-Nicolson/Rannacher finite-difference PDE (Thomas/PSOR), and Margrabe/Kirk/Geske/chooser/basket via a Drezner bivariate-normal CDF — reusing the counter-based RNG and Black-Scholes core, never NaN/inf.
 crr_binomial	auto crr_binomial(const OptionSpec& spec, int steps, Exercise exercise) -> Result<double>	CRR binomial price with `steps` time steps. u = e^{sigma sqrt(dt)}, d = 1/u, and the risk-neutral up-probability p = (e^{(r-q)dt} - d)/(u - d). American exercise takes max(continuation, intrinsic) at every node. Converges to Black-Scholes as steps grow (O(1/steps), with the classic even/odd oscillation). `steps` is capped: > 100000 (or < 1) -> domain_error; parameters with p outside [0,1] (far too few steps) -> not_converged rather than a silently-negative "probability".
 CashDividend	struct CashDividend	A discrete cash dividend: `amount` paid at time `time` (years from valuation).
@@ -1648,10 +1677,11 @@ Laurent::multiply	auto multiply(const Laurent& o) const -> Result<Laurent>	Cauch
 Laurent::inverse	auto inverse() const -> Result<Laurent>	Multiplicative inverse. Factors out the valuation v (Laurent = x^v * unit, unit a power series with nonzero constant term) and inverts the unit via the PowerSeries recurrence; the result has valuation -v. domain_error when the tracked part is entirely zero (no invertible leading term).
 Laurent::divide	auto divide(const Laurent& o) const -> Result<Laurent>	Division: this * o.inverse() (o's tracked part must have a nonzero leading term).)text",
 R"text(library	docs/reference/library.md	Functions called by name with run-time values: text to values, checked arguments, evaluation of calls within expressions.
+Graphic	struct Graphic	A plot or a diagram. The scene is shared, never changed.
 Value	class Value	
 Value::storage	auto storage() const noexcept -> const Storage&	
 Value::get	template <class T> auto get() const -> std::optional<T>	
-Value::to_string	auto to_string() const -> std::string	Text that parse_value reads back to the same value, with these exceptions: a binary floating-point number reads back as the exact decimal it is printed as; nothing, a complex number, a record and an infinite or undefined number do not read back.
+Value::to_string	auto to_string() const -> std::string	Text that parse_value reads back to the same value, with these exceptions: a binary floating-point number reads back as the exact decimal it is printed as; nothing, a complex number, a record, a graphic and an infinite or undefined number do not read back.
 Value::kind	auto kind() const -> std::string_view	"number", "list", ...
 Field	struct Field	
 CallError	struct CallError	What went wrong, for a reader: the message names the function and the argument.
@@ -1701,6 +1731,9 @@ T	template <class T> struct Conversion<std::optional<T>>
 Conversion	template <class... T> struct Conversion<std::tuple<T...>>	
 Conversion::to	static auto to(const std::tuple<T...>& x) -> Value	
 A	template <class A, class B> struct Conversion<std::pair<A, B>>	
+Conversion	template <> struct Conversion<graphics::Scene>	
+Conversion::from	static auto from(const Value& v) -> std::optional<graphics::Scene>	
+Conversion::to	static auto to(graphics::Scene x) -> Value	
 Conversion	template <> struct Conversion<RationalPoly>	A polynomial is the list of its coefficients, constant term first; a matrix is the list of its rows.
 Conversion::from	static auto from(const Value& v) -> std::optional<RationalPoly>	
 Conversion::to	static auto to(const RationalPoly& x) -> Value	
@@ -1720,6 +1753,8 @@ Library::functions	auto functions() const noexcept -> std::span<const LibraryFun
 Library::contains	auto contains(std::string_view name) const -> bool	Whether call finds this name.
 Library::call	auto call(std::string_view name, std::span<const Value> arguments) const -> CallResult<Value>	Calls "name" or "module.name". domain_error with a message when there is no such function, when several modules have it, or when the arguments fit none of its forms; otherwise what the function returns.
 Library::evaluate	auto evaluate(std::string_view text) const -> CallResult<Value>	Evaluates text such as "gamma(5) / 2" or "[det([[1, 2], [3, 4]]), 7]": a value, in which each call of a function of this library is replaced by its result. A call whose arguments do not fit, such as gamma(x), stays as it is when it is part of an expression.
+Library::evaluate	auto evaluate(std::string_view text, const Names& names) const -> CallResult<Value>	
+Library::revision	auto revision() const noexcept -> std::uint64_t	Changes whenever a function is added; two libraries never share a value, except copies. Zero for a library with no functions.
 R	template <class R> struct ResultConversion	
 T	template <class T> struct ResultConversion<Result<T>>	)text",
 R"text(lie	docs/reference/lie.md	Matrix Lie algebras: bracket, structure constants, Killing form, exponential map, truncated Lie transforms/series.

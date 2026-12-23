@@ -30,6 +30,7 @@ auto bind_dae(Library& library) -> void;
 auto bind_daenl(Library& library) -> void;
 auto bind_diff(Library& library) -> void;
 auto bind_doubledouble(Library& library) -> void;
+auto bind_draw(Library& library) -> void;
 auto bind_dsp(Library& library) -> void;
 auto bind_dynamics(Library& library) -> void;
 auto bind_eigen(Library& library) -> void;
@@ -143,6 +144,7 @@ auto bind_all(Library& library) -> void {
     bind_daenl(library);
     bind_diff(library);
     bind_doubledouble(library);
+    bind_draw(library);
     bind_dsp(library);
     bind_dynamics(library);
     bind_eigen(library);

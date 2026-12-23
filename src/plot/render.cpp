@@ -581,6 +581,8 @@ public:
     Painter(Canvas& canvas, const Options& options, ColorBar bar)
         : canvas_(canvas), options_(options), bar_(bar) {}
 
+    bool unresolved{false};  // a curve fell into more than kMaxPieces pieces
+
     auto next_color() -> Color { return series_color(series_++); }
 
     [[nodiscard]] auto map_color(double z) const -> Color {
@@ -722,6 +724,10 @@ public:
             sampling.exclusions.push_back(across.unit(x));
         }
         if (const auto pieces = sample_function(seen, 0.0, 1.0, sampling)) {
+            if (pieces->size() > kMaxPieces) {
+                unresolved = true;
+                return;
+            }
             for (const Points& piece : *pieces) {
                 std::vector<Point> out;
                 for (const Point& p : piece) {
@@ -741,6 +747,10 @@ public:
         };
         CurveSampler sampler(at, 0.05 * (canvas_.area.width + canvas_.area.height));
         sampler.run(l.t0, l.t1);
+        if (sampler.pieces.size() > kMaxPieces) {
+            unresolved = true;
+            return;
+        }
         for (auto& piece : sampler.pieces) {
             canvas_.polyline(std::move(piece), Style::stroked(color, 1.8));
         }
@@ -1380,6 +1390,9 @@ auto Plot::render() const -> Result<Scene> {
     for (const Layer& layer : layers_) {
         std::visit(painter, layer);
     }
+    if (painter.unresolved) {
+        return make_error<Scene>(MathError::not_implemented);
+    }
     scene.add(std::move(canvas.data));
     scene.add(Polygon{.points = {{left, top}, {right, top}, {right, bottom}, {left, bottom}},
                       .style = Style::stroked(colors.ink, 1.0)});
@@ -1553,6 +1566,9 @@ auto polar_plot(const Function& r, double t0, double t1, const Options& o) -> Re
     };
     CurveSampler sampler(at, 0.1 * radius);
     sampler.run(t0, t1);
+    if (sampler.pieces.size() > kMaxPieces) {
+        return make_error<Scene>(MathError::not_implemented);
+    }
     Group data;
     data.clip = Rect{centre.x - radius - 2, centre.y - radius - 2, 2 * radius + 4, 2 * radius + 4};
     for (auto& piece : sampler.pieces) {
