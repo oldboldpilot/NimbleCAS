@@ -5418,6 +5418,57 @@ target_link_libraries(graph_symmetry_tests
   PRIVATE nimblecas_graph_symmetry nimblecas_permutation_group nimblecas_graph_operations nimblecas_graph_algorithms nimblecas_graph nimblecas_bigint nimblecas_core nimblecas_testing std_module)
 add_test(NAME graph_symmetry_tests COMMAND graph_symmetry_tests)
 nimblecas_add_fuzz(graph_symmetry nimblecas_fuzz_graphs nimblecas_permutation_group nimblecas_graph_operations nimblecas_graph_algorithms nimblecas_graph nimblecas_bigint)
+# ---- nimblecas.named_graphs : families of graphs and graphs with a name ----
+add_library(nimblecas_named_graphs ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_named_graphs PUBLIC
+  FILE_SET CXX_MODULES FILES src/named_graphs/named_graphs.cppm)
+target_sources(nimblecas_named_graphs PRIVATE src/named_graphs/families.cpp src/named_graphs/named.cpp)
+target_link_libraries(nimblecas_named_graphs
+  PUBLIC nimblecas_graph nimblecas_core std_module
+  PRIVATE nimblecas_graph_algorithms nimblecas_table_field nimblecas_coding_theory)
+add_executable(named_graphs_tests tests/named_graphs_tests.cpp)
+target_link_libraries(named_graphs_tests
+  PRIVATE nimblecas_named_graphs nimblecas_subgraphs nimblecas_graph_symmetry nimblecas_graph_operations nimblecas_planar_graphs nimblecas_graph_algorithms nimblecas_graph nimblecas_core nimblecas_testing std_module)
+add_test(NAME named_graphs_tests COMMAND named_graphs_tests)
+nimblecas_add_fuzz(named_graphs nimblecas_fuzz_graphs nimblecas_graph_symmetry nimblecas_graph_operations nimblecas_graph_algorithms nimblecas_graph)
+# ---- nimblecas.subgraphs : subgraph isomorphism, homomorphisms, cores and minors ----
+add_library(nimblecas_subgraphs ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_subgraphs PUBLIC
+  FILE_SET CXX_MODULES FILES src/subgraphs/subgraphs.cppm)
+target_sources(nimblecas_subgraphs PRIVATE src/subgraphs/subgraphs.cpp)
+target_link_libraries(nimblecas_subgraphs
+  PUBLIC nimblecas_bigint nimblecas_graph nimblecas_core std_module
+  PRIVATE nimblecas_bitset nimblecas_graph_operations nimblecas_graph_symmetry)
+add_executable(subgraphs_tests tests/subgraphs_tests.cpp)
+target_link_libraries(subgraphs_tests
+  PRIVATE nimblecas_subgraphs nimblecas_named_graphs nimblecas_graph_algorithms nimblecas_graph nimblecas_bigint nimblecas_core nimblecas_testing std_module)
+add_test(NAME subgraphs_tests COMMAND subgraphs_tests)
+nimblecas_add_fuzz(subgraphs nimblecas_fuzz_graphs nimblecas_graph_algorithms nimblecas_graph nimblecas_bigint)
+# ---- nimblecas.graph_polynomials : Tutte, chromatic, flow, reliability, matching and independence polynomials ----
+add_library(nimblecas_graph_polynomials ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_graph_polynomials PUBLIC
+  FILE_SET CXX_MODULES FILES src/graph_polynomials/graph_polynomials.cppm)
+target_sources(nimblecas_graph_polynomials PRIVATE src/graph_polynomials/graph_polynomials.cpp)
+target_link_libraries(nimblecas_graph_polynomials
+  PUBLIC nimblecas_bigint nimblecas_graph nimblecas_core std_module)
+add_executable(graph_polynomials_tests tests/graph_polynomials_tests.cpp)
+target_link_libraries(graph_polynomials_tests
+  PRIVATE nimblecas_graph_polynomials nimblecas_graph nimblecas_bigint nimblecas_core nimblecas_testing std_module)
+add_test(NAME graph_polynomials_tests COMMAND graph_polynomials_tests)
+nimblecas_add_fuzz(graph_polynomials nimblecas_fuzz_graphs nimblecas_planar_graphs nimblecas_matroids nimblecas_graph_algorithms nimblecas_graph nimblecas_bigint)
+# ---- nimblecas.graph_spectra : eigenvalues, characteristic polynomials, resistances, regularity ----
+add_library(nimblecas_graph_spectra ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_graph_spectra PUBLIC
+  FILE_SET CXX_MODULES FILES src/graph_spectra/graph_spectra.cppm)
+target_sources(nimblecas_graph_spectra PRIVATE src/graph_spectra/graph_spectra.cpp)
+target_link_libraries(nimblecas_graph_spectra
+  PUBLIC nimblecas_bigint nimblecas_bigrational nimblecas_graph_operations nimblecas_graph nimblecas_core std_module
+  PRIVATE nimblecas_bigeigen nimblecas_bigmatrix nimblecas_statbase)
+add_executable(graph_spectra_tests tests/graph_spectra_tests.cpp)
+target_link_libraries(graph_spectra_tests
+  PRIVATE nimblecas_graph_spectra nimblecas_named_graphs nimblecas_graph_operations nimblecas_graph nimblecas_bigint nimblecas_bigrational nimblecas_core nimblecas_testing std_module)
+add_test(NAME graph_spectra_tests COMMAND graph_spectra_tests)
+nimblecas_add_fuzz(graph_spectra nimblecas_fuzz_graphs nimblecas_graph_operations nimblecas_graph_algorithms nimblecas_graph nimblecas_bigint nimblecas_bigrational)
 # ---- nimblecas.connecting_orbits : homoclinic and heteroclinic orbits ----
 add_library(nimblecas_connecting_orbits ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_connecting_orbits PUBLIC
