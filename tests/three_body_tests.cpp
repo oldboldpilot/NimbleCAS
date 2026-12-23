@@ -126,6 +126,23 @@ auto many_bodies(TestContext& t) -> void {
     t.expect(!nbody_invariants(pair, 1.0) && !nbody_integrate(pair, 1.0, 1.0, 10), "coincident");
 }
 
+// Falls towards a primary with hardly any angular momentum in the inertial frame.
+auto close_passages(TestContext& t) -> void {
+    const State first{{-0.1672968710712276, 0.033442513044591095, -0.11001128871394736},
+                      {0.03344251668004775, -0.13270313876881024, 9.480847772455918e-09}};
+    const State second{{-0.40770038760326294, 0.1075716800892296, -0.02613748706282483},
+                       {0.10765912966720098, -0.09233143284744037, -1.862312895152337e-05}};
+    for (const auto& [s, time, mu] : {std::tuple{first, 0.2032079263810164, 0.3}, std::tuple{second, 0.5535407306994173, 0.5}}) {
+        const auto before = jacobi_constant(s, mu);
+        const auto end = cr3bp_propagate(s, time, mu);
+        const auto after = end.and_then([mu](const State& x) { return jacobi_constant(x, mu); });
+        t.expect(!end || std::abs(*after - *before) < 1e-6, "the Jacobi constant or a refusal");
+        const auto both = cr3bp_transition(s, time, mu);
+        const auto other = both.and_then([mu](const Propagation& x) { return jacobi_constant(x.state, mu); });
+        t.expect(!both || std::abs(*other - *before) < 1e-6, "with the transition matrix");
+    }
+}
+
 auto hill_and_low_thrust(TestContext& t) -> void {
     const State start{{0.4, 0.1, 0.05}, {0.1, 1.4, 0.1}};
     const auto later = hill_propagate(start, 3.0);
@@ -169,6 +186,7 @@ auto main() -> int {
         .test("periodic orbits", periodic_orbits)
         .test("rates and periods", rates_and_periods)
         .test("N bodies", many_bodies)
+        .test("close passages", close_passages)
         .test("Hill and low thrust", hill_and_low_thrust)
         .run();
 }
