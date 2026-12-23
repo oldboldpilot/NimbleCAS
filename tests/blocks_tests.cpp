@@ -298,6 +298,36 @@ auto main() -> int {
                   t.expect(std::abs(last(r, "rh.v") - 3) < 1e-12, "ccvs");
                   t.expect(std::abs(last(r, "rf.v") + 25) < 1e-12, "cccs");
               })
+        .test("direct feedthrough takes no time",
+              [](TestContext& t) {
+                  // time sampled every 0.5, then tripled by a second sampled part, then one more
+                  // added by a discrete gain: all at the same instant. Listed against the order.
+                  const auto plus = discrete_block(
+                      "g", {.a = {1, 1, {0}}, .b = {1, 1, {0}}, .c = {1, 1, {0}},
+                            .d = {1, 1, {1}}, .dt = 0.5});
+                  t.expect(plus.has_value(), "builds");
+                  if (!plus) {
+                      return;
+                  }
+                  const Model m{.components = {*plus,
+                                               sampled_block("three", num(3).mul(u()), 0.5),
+                                               sampled_block("held", u(), 0.5),
+                                               source("clock", Expr::symbol("time"))},
+                                .connections = {{"clock.y", "held.u"}, {"held.y", "three.u"},
+                                                {"three.y", "g.u"}},
+                                .open = {}};
+                  const auto r = run(t, m, 1.2, 2);
+                  t.expect(std::abs(last(r, "g.y") - 3.0) < 1e-12,
+                           std::format("through {}", last(r, "g.y")));
+                  // Two parts that each need the other's value now.
+                  const Model loop{.components = {sampled_block("a", u().add(num(1)), 0.5),
+                                                  sampled_block("b", u(), 0.5)},
+                                   .connections = {{"a.y", "b.u"}, {"b.y", "a.u"}},
+                                   .open = {}};
+                  const auto refused = simulate(loop, 1.0);
+                  t.expect(!refused && refused.error().message.contains("a, b"),
+                           refused ? "accepted" : refused.error().message);
+              })
         .test("a simplex astride a minimum",
               [](TestContext& t) {
                   // v(0.5) of an RC circuit charged from the level: the least cost, zero, is at
@@ -503,7 +533,8 @@ auto main() -> int {
                   for (const double time : reference.times) {
                       t.expect(time == 0 || hybrid_advance(m, time - m.time), "advance");
                       for (const std::string name : {"ball.h", "ball.w", "room.temp", "ctl.heater",
-                                                     "ctl.switches", "copy.held", "late.out", "m.state"}) {
+                                                     "ctl.switches", "copy.held", "late.out", "m.state",
+                                                     "twice.held"}) {
                           const auto values = column(reference, name);
                           const double want = row < values.size() ? values.at(row) : 0;
                           t.expect(std::abs(at(name) - want) < 2e-5,
@@ -513,6 +544,7 @@ auto main() -> int {
                   }
                   t.expect(at("ctl.switches") >= 2, "switched");
                   t.expect(at("m.state") == 1.0, "the event at a jump");
+                  t.expect(at("twice.held") == 2 * at("copy.held"), "in the order of dependence");
                   t.expect(!model_source(event_model(), "a b").has_value(), "name");
               })
         .test("generated step against the simulation",

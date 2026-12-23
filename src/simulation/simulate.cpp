@@ -635,7 +635,15 @@ public:
     }
 
     auto go() -> Checked<Trajectory> {
-        auto more = targets_exist().transform([] { return true; });
+        auto more = targets_exist()
+                        .and_then([&] { return detail::sample_order(s_.flat, s_.structure); })
+                        .transform([&](std::vector<std::size_t> order) {
+                            order_ = std::move(order);
+                            for (const std::size_t level : order_) {
+                                levels_ = std::max(levels_, level + 1);
+                            }
+                            return true;
+                        });
         while (more && *more) {
             more = step();
         }
@@ -849,10 +857,13 @@ private:
             })
             .and_then([&] {
                 return each(std::views::iota(0, 3), [&](int stage) {
+                    return each(std::views::iota(std::size_t{0}, levels_), [&, stage](
+                                                                     std::size_t level) {
                     Assigned next;
                     const auto of_stage = [&](std::size_t i, bool sequential) {
                         const Sampler& sampler = s_.flat.samplers.at(i);
-                        return sampler.stage == stage && sampler.sequential == sequential;
+                        return sampler.stage == stage && sampler.sequential == sequential &&
+                               order_.at(i) == level;
                     };
                     return each(due_now,
                                 [&](std::size_t i) -> Checked<void> {
@@ -873,6 +884,7 @@ private:
                                 });
                             });
                         });
+                    });
                 });
             })
             .and_then([&] { return due_now.empty() ? Checked<void>{} : jumps(held); })
@@ -1144,6 +1156,8 @@ private:
     double end_;
     SimulationOptions options_;
     std::vector<std::size_t> ticks_;
+    std::vector<std::size_t> order_;  // of each sampler, within its stage
+    std::size_t levels_ = 0;
     Trajectory out_;
     std::vector<double> y_;
     double now_ = 0.0;
