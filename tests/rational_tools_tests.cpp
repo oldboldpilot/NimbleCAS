@@ -24,6 +24,7 @@ auto numbers(TestContext& t) -> void {
     t.expect(rational_sum(v) == r(7) && rational_sum(Values{}) == r(0), "the sum");
     t.expect(rational_dot(v, v) == r(21), "1 + 4 + 16");
     t.expect(rational_dot(v, v | std::views::drop(1)) == r(10), "1*2 + 2*4: the shorter range ends the sum");
+    t.expect(squared_distance(v, v | std::views::reverse) == r(18) && squared_distance(v, std::views::repeat(r(2))) == r(5), "9 + 0 + 9, and 1 + 0 + 4 about 2");
     t.expect(Rational::make(1, 3).and_then([](const Rational& x) { return rational_power(x, 4); }) == Rational::make(1, 81), "(1/3)^4");
     t.expect(rational_power(r(0), 0) == r(1) && rational_power(r(2), 62) == r(std::int64_t{1} << 62), "0^0 = 1 and 2^62");
     t.expect_error(rational_power(r(2), 63), MathError::overflow, "2^63 is too large");

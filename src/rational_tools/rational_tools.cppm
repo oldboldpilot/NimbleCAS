@@ -26,6 +26,15 @@ template <std::ranges::input_range A, std::ranges::input_range B>
     return try_fold(std::views::zip(a, b), Rational{}, [](const Rational& sum, const auto& pair) { return sum + std::get<0>(pair).multiply(std::get<1>(pair)); });
 }
 
+// The sum of the squares of the differences of two ranges of Rational, as far as the shorter one goes. With
+// std::views::repeat(c) as the second one it is the sum of the squares about c.
+template <std::ranges::input_range A, std::ranges::input_range B>
+[[nodiscard]] auto squared_distance(A&& a, B&& b) -> Result<Rational> {
+    return try_fold(std::views::zip(a, b), Rational{}, [](const Rational& sum, const auto& pair) {
+        return sum + std::get<0>(pair).subtract(std::get<1>(pair)).and_then([](const Rational& d) { return d.multiply(d); });
+    });
+}
+
 // base^e by repeated squaring, for a T with a member multiply that returns a Result<T>; unit is base^0.
 template <typename T>
 [[nodiscard]] auto exact_power(const T& base, const T& unit, std::size_t e) -> Result<T> {

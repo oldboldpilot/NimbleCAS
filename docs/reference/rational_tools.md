@@ -17,6 +17,7 @@ import nimblecas.rational_tools;
 | `evaluate_at(p, x)` | Evaluate the polynomial `p` at the rational point `x` |
 | `rational_sum(values)` | The sum of a range of `Rational` |
 | `rational_dot(a, b)` | The sum of the products of two ranges of `Rational`, as far as the shorter one goes |
+| `squared_distance(a, b)` | The sum of the squares of the differences of two ranges, as far as the shorter one goes. With `std::views::repeat(c)` as the second it is the sum of the squares about `c` |
 | `exact_power(base, unit, e)` | `base^e` by repeated squaring, for a type `T` with a member `multiply` that returns `Result<T>`; `unit` is `base^0` |
 | `rational_power(base, e)` | `base^e` for a `Rational` and exponent `std::size_t` |
 | `matrix_of(rows, cols, f)` | The matrix with entries `f(i, j)`, which is a `Rational` or `Result<Rational>` |
