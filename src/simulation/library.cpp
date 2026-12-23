@@ -247,6 +247,8 @@ auto two_port(std::string name, double k, const Expr& control, const Expr& outpu
     c.equations.erase(c.equations.end() - 2, c.equations.end());
     c.equations.push_back(control);
     c.equations.push_back(output);
+    // The control takes no power, so what comes out of the second port is put in by the source.
+    c.supply = times(Expr::integer(-1), times(s("v2"), s("i2")));
     return c;
 }
 
