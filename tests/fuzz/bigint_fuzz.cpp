@@ -167,6 +167,22 @@ auto modular_power(const BigInt& a, std::int64_t e, const BigInt& m) -> fuzz::Ve
     return holds(!r->is_negative() && *r < m && plain && plain->is_zero(), "a^e mod m");
 }
 
+// Long exponents and every width of modulus, against products with a division for every step.
+auto long_modular_power(const BigInt& a, const BigInt& exponent, const BigInt& m, std::int64_t digits) -> fuzz::Verdict {
+    const BigInt modulus = m.abs().mod(big(10).pow(static_cast<std::uint64_t>(digits))).value_or(BigInt{});
+    if (modulus.is_zero()) {
+        return fuzz::skip();
+    }
+    const BigInt base = a.abs();
+    BigInt expected = big(1).mod(modulus).value_or(BigInt{});
+    std::ranges::for_each(exponent.abs().to_string(), [&](char digit) {
+        // Horner: x^(10 q + d) = (x^q)^10 x^d.
+        const BigInt next = expected.pow(10).multiply(base.pow(static_cast<std::uint64_t>(digit - '0')));
+        expected = next.mod(modulus).value_or(BigInt{});
+    });
+    return holds(base.modpow(exponent.abs(), modulus) == expected, "a long power mod m");
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -191,5 +207,6 @@ auto main() -> int {
         .law("gcd_step_by_step", gcd_step_by_step, fuzz::big_integers(150), fuzz::big_integers(150), any, words)
         .law("words_agree_with_limbs", words_agree_with_limbs, words, words)
         .law("modular_power", modular_power, any, fuzz::integers(-2, 30), any)
+        .law("long_modular_power", long_modular_power, any, fuzz::big_integers(40), wide, fuzz::integers(1, 400))
         .run();
 }
