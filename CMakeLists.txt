@@ -467,6 +467,15 @@ target_sources(nimblecas_numbertheory PUBLIC
 target_link_libraries(nimblecas_numbertheory
   PUBLIC nimblecas_bigint nimblecas_rng nimblecas_core std_module)
 
+# ---- nimblecas.integers : primality proofs, factoring, arithmetic functions, roots and logarithms mod m ----
+add_library(nimblecas_integers ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_integers PUBLIC
+  FILE_SET CXX_MODULES FILES src/integers/integers.cppm)
+target_sources(nimblecas_integers PRIVATE src/integers/integers.cpp)
+target_link_libraries(nimblecas_integers
+  PUBLIC nimblecas_bigint nimblecas_core std_module
+  PRIVATE nimblecas_numbertheory)
+
 # ---- nimblecas.constants : arbitrary-precision math constants (pi, e, gamma, ...) on BigFloat ----
 add_library(nimblecas_constants ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_constants PUBLIC
@@ -2105,6 +2114,11 @@ target_link_libraries(numbertheory_tests
           nimblecas_testing std_module)
 add_test(NAME numbertheory_tests COMMAND numbertheory_tests)
 
+add_executable(integers_tests tests/integers_tests.cpp)
+target_link_libraries(integers_tests
+  PRIVATE nimblecas_integers nimblecas_bigint nimblecas_core nimblecas_testing std_module)
+add_test(NAME integers_tests COMMAND integers_tests)
+
 add_executable(bigfloat_tests tests/bigfloat_tests.cpp)
 target_link_libraries(bigfloat_tests
   PRIVATE nimblecas_bigfloat nimblecas_bigint nimblecas_core nimblecas_testing std_module)
@@ -2468,6 +2482,7 @@ nimblecas_add_fuzz(catalog)
 nimblecas_add_fuzz(umbral nimblecas_fuzz_exact)
 nimblecas_add_fuzz(fractional nimblecas_fuzz_exact)
 nimblecas_add_fuzz(graph nimblecas_bigint)
+nimblecas_add_fuzz(integers nimblecas_fuzz_exact)
 
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
