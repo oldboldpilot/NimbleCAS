@@ -16,6 +16,9 @@ switching, and the codimension-two points cusp and Bogdanov-Takens.
 - Continuation of periodic orbits is by single shooting, which is unsuitable for very unstable orbits.
   There is no branch switching onto a doubled orbit.
 - Codimension two covers only cusp and Bogdanov-Takens; there is no Bautin point.
+- Orbits are integrated with a bounded number of steps and every state must stay below 1e6 in size;
+  very long, stiff or large orbits end in `not_converged` or `overflow`.
+- `periodic_orbit_from_hopf` returns `domain_error` if the predicted amplitude exceeds 1 + |x|.
 - Not provided: homoclinic and heteroclinic bifurcations, centre manifold reduction, and normal forms
   beyond the coefficients listed under `NormalForm`.
 
