@@ -41,6 +41,8 @@ export namespace nimblecas {
 // F(s) = L{f(t)}. The transform variable is `t` (the argument name in f) and the
 // image variable is `s`. Elementary forms are recognised by structure; unmatched
 // input returns MathError::not_implemented.
+// delta(t + c) and u(t + c) with a number c > 0 transform to 0 and 1/s; a symbolic shift is read
+// as a delay.
 [[nodiscard]] auto laplace_transform(const Expr& f, std::string_view t, std::string_view s)
     -> Result<Expr>;
 
@@ -53,6 +55,7 @@ export namespace nimblecas {
 // of degree > 2, repeated complex poles, or an irrational real pole all yield
 // MathError::not_implemented. A non-rational F (an unmatched symbol, an inexact real
 // coefficient, or a transcendental subexpression) is likewise not_implemented.
+// A power or product is expanded up to degree 1000; beyond that the answer is not_implemented.
 [[nodiscard]] auto inverse_laplace(const Expr& F, std::string_view s, std::string_view t)
     -> Result<Expr>;
 
@@ -169,6 +172,23 @@ namespace {
     return std::nullopt;
 }
 
+[[nodiscard]] auto positive_constant(const Expr& e) -> bool {
+    const auto c = as<ConstantNode>(e.node().value);
+    if (!c) {
+        return false;
+    }
+    if (const auto i = as<std::int64_t>((*c)->value)) {
+        return **i > 0;
+    }
+    if (const auto pair = as<std::pair<std::int64_t, std::int64_t>>((*c)->value)) {
+        return (*pair)->first > 0;
+    }
+    if (const auto d = as<double>((*c)->value)) {
+        return **d > 0.0;
+    }
+    return false;
+}
+
 // Table entries for exp / sin / cos, each requiring an argument of the form a*t, plus
 // the shifted Dirac delta and Heaviside step, each requiring an argument of the form
 // t - a (a free of t). The full second-shift theorem L{u(t-a) f(t-a)} = e^(-a s) F(s)
@@ -186,6 +206,12 @@ namespace {
         auto c = time_shift(fn.args.front(), t);
         if (!c) {
             return make_error<Expr>(MathError::not_implemented);
+        }
+        // A step or impulse before t = 0: the integral starts at 0, so it sees a step that is
+        // already on, and no impulse.
+        const auto reduced = simplify(*c);
+        if (reduced && positive_constant(*reduced)) {
+            return fn.name == "dirac" ? Expr::integer(0) : Expr::power(s, Expr::integer(-1));
         }
         const Expr shift = c->is_equivalent_to(Expr::integer(0))
                                ? Expr::integer(1)
@@ -336,6 +362,9 @@ namespace {
     return *r;
 }
 
+// The highest degree a ratio is expanded to.
+constexpr std::int64_t kMaxDegree = 1000;
+
 // b(x)^n via repeated multiplication (n >= 0); overflow surfaces from RationalPoly.
 [[nodiscard]] auto poly_pow(const RationalPoly& b, std::int64_t n) -> Result<RationalPoly> {
     RationalPoly acc = RationalPoly::constant(Rational::from_int(1));
@@ -411,6 +440,9 @@ struct Ratio {
             }
             acc.num = std::move(*sum);
             acc.den = std::move(*den);
+            if (std::max(acc.num.degree(), acc.den.degree()) > kMaxDegree) {
+                return make_error<Ratio>(MathError::not_implemented);
+            }
         }
         return acc;
     }
@@ -432,6 +464,9 @@ struct Ratio {
             }
             acc.num = std::move(*num);
             acc.den = std::move(*den);
+            if (std::max(acc.num.degree(), acc.den.degree()) > kMaxDegree) {
+                return make_error<Ratio>(MathError::not_implemented);
+            }
         }
         return acc;
     }
@@ -445,6 +480,11 @@ struct Ratio {
         if (!base) {
             return base;
         }
+        const std::int64_t degree =
+            std::max({base->num.degree(), base->den.degree(), std::int64_t{1}});
+        if (*k > kMaxDegree / degree || *k < -(kMaxDegree / degree)) {
+            return make_error<Ratio>(MathError::not_implemented);
+        }
         if (*k >= 0) {
             auto num = poly_pow(base->num, *k);
             if (!num) {
@@ -455,9 +495,6 @@ struct Ratio {
                 return make_error<Ratio>(den.error());
             }
             return Ratio{.num = std::move(*num), .den = std::move(*den)};
-        }
-        if (*k == std::numeric_limits<std::int64_t>::min()) {
-            return make_error<Ratio>(MathError::overflow);  // -k would overflow
         }
         const std::int64_t m = -*k;
         if (base->num.is_zero()) {

@@ -243,6 +243,28 @@ auto three_formulations(const State& start, double span) -> fuzz::Verdict {
                : fuzz::Verdict{"energy or momentum drifts"};
 }
 
+// A fall with little angular momentum passes the centre closely: the right answer or a refusal.
+auto close_passages(const Vec3& r, const Vec3& v, double speed, double span) -> fuzz::Verdict {
+    const double distance = length(r);
+    if (!(distance > 1e-3) || !(distance < 1e3) || !(length(v) > 1e-3) || !(length(v) < 1e3)) {
+        return fuzz::skip();
+    }
+    const double a = 1.0 / distance;
+    const double b = speed / length(v);
+    const State start{{a * r[0], a * r[1], a * r[2]}, {b * v[0], b * v[1], b * v[2]}};
+    const auto exact = propagate(start, span, 1.0);
+    if (!exact || length(exact->r) < 0.1) {
+        return fuzz::skip();
+    }
+    const Acceleration none = [](double, const State&) -> Result<Vec3> { return Vec3{}; };
+    for (const auto& end : {cowell(start, 0.0, span, 1.0, none, {}), gauss_variation(start, 0.0, span, 1.0, none, {})}) {
+        if (end && gap(end->r, exact->r) > 1e-5) {
+            return std::format("off by {}", gap(end->r, exact->r));
+        }
+    }
+    return fuzz::pass();
+}
+
 // Far from the disturbing body its pull is the tide mu (3 (r.n) n - r) / d^3.
 auto third_body_is_a_tide(const Vec3& r, const Vec3& direction) -> fuzz::Verdict {
     const double n = length(direction);
@@ -437,6 +459,8 @@ auto main() -> int {
     suite.law("gradient_of_potential", gradient_of_potential, fields(), vectors(), height)
         .law("rotation_about_axis", rotation_about_axis, vectors(), fuzz::reals(-7.0, 7.0))
         .law("three_formulations", three_formulations, orbits(), fuzz::reals(-6000.0, 6000.0))
+        .law("close_passages", close_passages, vectors(), vectors(), fuzz::magnitudes(-9.0, -1.0),
+             fuzz::reals(-9.0, 9.0))
         .law("third_body_is_a_tide", third_body_is_a_tide, vectors(), vectors())
         .law("third_body_is_the_difference", third_body_is_the_difference, vectors(), vectors(),
              fuzz::reals(0.1, 10.0))

@@ -289,6 +289,65 @@ auto trim(std::vector<std::uint32_t>& v) -> void {
     return divmod_knuth(u, v);
 }
 
+// --- Powers modulo an odd number (Montgomery, 1985) ---
+
+// Integers of a fixed width, whose arithmetic the compiler writes out in line.
+template <int Bits>
+using Wide = unsigned _BitInt(Bits);
+
+template <int Bits>
+[[nodiscard]] auto to_wide(const std::vector<std::uint32_t>& m) -> Wide<Bits> {
+    return std::ranges::fold_right(m, Wide<Bits>{0}, [](std::uint32_t limb, Wide<Bits> high) {
+        return static_cast<Wide<Bits>>(high << 32) | limb;
+    });
+}
+template <int Bits>
+[[nodiscard]] auto to_limbs(Wide<Bits> v) -> std::vector<std::uint32_t> {
+    std::vector<std::uint32_t> out;
+    for (; v != 0; v >>= 32) {
+        out.push_back(static_cast<std::uint32_t>(v));
+    }
+    return out;
+}
+
+// base^exp mod n for an odd n < 2^Bits and exp > 0. A residue x stands as x R mod n with R = 2^Bits, so
+// that no product needs a division by n.
+template <int Bits>
+[[nodiscard]] auto montgomery_power(const std::vector<std::uint32_t>& base, const std::vector<std::uint32_t>& exp,
+                                    const std::vector<std::uint32_t>& modulus) -> std::vector<std::uint32_t> {
+    using Single = Wide<Bits>;
+    using Double = Wide<2 * Bits>;
+    const auto n = to_wide<Bits>(modulus);
+    // 1 / n mod R by Newton: n itself is right to 3 bits, and every step doubles that.
+    Single inverse = n;
+    for (int right = 3; right < Bits; right *= 2) {
+        inverse *= 2 - n * inverse;
+    }
+    const auto reduced = [&](Double t) -> Single {
+        // t - q n is a multiple of R, and t / R and q n / R are below n.
+        const Single q = static_cast<Single>(t) * inverse;
+        const auto down = static_cast<Single>((static_cast<Double>(q) * n) >> Bits);
+        const auto high = static_cast<Single>(t >> Bits);
+        return high >= down ? high - down : high - down + n;
+    };
+    const auto times = [&](Single x, Single y) { return reduced(static_cast<Double>(x) * y); };
+    std::vector<std::uint32_t> shifted(Bits / 32, 0);
+    shifted.append_range(base);
+    const auto factor = to_wide<Bits>(mag_divmod(shifted, modulus).second);
+    Single power = factor;
+    // The highest bit of all is the factor that power begins with.
+    int highest = 30 - std::countl_zero(exp.back());
+    for (const std::uint32_t limb : exp | std::views::reverse) {
+        for (int bit = std::exchange(highest, 31); bit >= 0; --bit) {
+            power = times(power, power);
+            if (((limb >> static_cast<unsigned>(bit)) & 1U) != 0) {
+                power = times(power, factor);
+            }
+        }
+    }
+    return to_limbs<Bits>(reduced(power));
+}
+
 // Build the little-endian limb magnitude of an unsigned 64-bit value (trimmed).
 [[nodiscard]] auto limbs_from_u64(std::uint64_t v) -> std::vector<std::uint32_t> {
     const auto lo = static_cast<std::uint32_t>(v & limb_mask);
@@ -638,6 +697,14 @@ auto BigInt::modpow(const BigInt& exp, const BigInt& modulus) const -> Result<Bi
         return result;  // exponent 0: result is 1 mod modulus
     }
     const Limbs em = exp.limbs();
+    if (const Limbs n = modulus.limbs(); (n.front() & 1U) != 0 && n.size() <= 32 && !base.is_zero()) {
+        const auto power = n.size() <= 2    ? montgomery_power<64>
+                           : n.size() <= 4  ? montgomery_power<128>
+                           : n.size() <= 8  ? montgomery_power<256>
+                           : n.size() <= 16 ? montgomery_power<512>
+                                            : montgomery_power<1024>;
+        return BigInt{power(base.limbs(), em, n), false};
+    }
     const int top_bits = 32 - std::countl_zero(em.back());
     for (std::size_t li = em.size(); li-- > 0;) {
         const int start = (li == em.size() - 1) ? top_bits - 1 : 31;

@@ -23,7 +23,7 @@ auto dot(const Vec3& a, const Vec3& b) -> double { return a[0] * b[0] + a[1] * b
 using Values = std::span<const double>;
 
 auto state_of(Values y) -> State { return {{y[0], y[1], y[2]}, {y[3], y[4], y[5]}}; }
-auto flat(const State& s) -> std::array<double, 6> { return {s.r[0], s.r[1], s.r[2], s.v[0], s.v[1], s.v[2]}; }
+auto flat(const State& s) -> std::array<double, 7> { return {s.r[0], s.r[1], s.r[2], s.v[0], s.v[1], s.v[2], 0.0}; }
 
 auto valid(const State& s, double t0, double t1, double mu, const Acceleration& a, const Integration& how)
     -> bool {
@@ -47,9 +47,29 @@ auto options(const Integration& how, std::vector<double> scales) -> OdeOptions {
 auto state_scales(const State& s, double mu) -> std::vector<double> {
     const double r = length(s.r);
     const double v = std::max(length(s.v), std::sqrt(mu / r));
-    return {r, r, r, v, v, v};
+    return {r, r, r, v, v, v, v * v};
 }
 
+// Kinetic and potential energy.
+auto energies(const State& s, double mu) -> std::array<double, 2> { return {0.5 * dot(s.v, s.v), mu / length(s.r)}; }
+
+// The end of a run, unless a passage close to the centre lost the energy and with it the orbit.
+auto kept(const State& start, const Result<State>& end, double work, const OdeSolution& run, double mu,
+          const Integration& how) -> Result<State> {
+    return end.and_then([&](const State& s) -> Result<State> {
+        const auto [kinetic, potential] = energies(start, mu);
+        const auto [kinetic_after, potential_after] = energies(s, mu);
+        const double lost = (kinetic_after - potential_after) - (kinetic - potential) - work;
+        const double size = std::max(kinetic + potential, kinetic_after + potential_after);
+        const double allowed = std::max(1e-8, 100.0 * how.tolerance * static_cast<double>(run.statistics().steps));
+        if (!(std::abs(lost) <= allowed * size)) {
+            return make_error<State>(MathError::inexact);
+        }
+        return s;
+    });
+}
+
+// y = r, v and the work of the disturbing acceleration.
 auto cowell_rhs(double mu, const Acceleration& disturbing) -> OdeRhs {
     return [mu, &disturbing](double t, Values y, std::span<double> out) -> Result<void> {
         const State s = state_of(y);
@@ -65,6 +85,7 @@ auto cowell_rhs(double mu, const Acceleration& disturbing) -> OdeRhs {
         out[3] = k * s.r[0] + (*extra)[0];
         out[4] = k * s.r[1] + (*extra)[1];
         out[5] = k * s.r[2] + (*extra)[2];
+        out[6] = dot(s.v, *extra);
         return {};
     };
 }
@@ -93,7 +114,8 @@ auto cowell(const State& state, double t0, double t1, double mu, const Accelerat
     if (!run) {
         return make_error<State>(run.error());
     }
-    return wrapped(state_of(run->final_state()));
+    const auto y = run->final_state();
+    return kept(state, wrapped(state_of(y)), y[6], *run, mu, how);
 }
 
 auto encke(const State& state, double t0, double t1, double mu, const Acceleration& disturbing,
@@ -134,6 +156,7 @@ auto encke(const State& state, double t0, double t1, double mu, const Accelerati
             return {};
         };
         auto scales = state_scales(base, mu);
+        scales.pop_back();
         OdeOptions o = options(how, scales);
         o.max_steps = how.max_steps - spent;
         o.events.push_back({.g = [&](double time, Values y) -> Result<double> {
@@ -231,18 +254,19 @@ auto gauss_variation(const State& state, double t0, double t1, double mu, const 
         if (!d) {
             return std::unexpected(d.error());
         }
-        std::ranges::copy(std::array{d->p, d->f, d->g, d->h, d->k, d->l}, out.begin());
+        std::ranges::copy(std::array{d->p, d->f, d->g, d->h, d->k, d->l, dot(s->v, *extra)}, out.begin());
         return {};
     };
-    const std::array<double, 6> y0{start->p, start->f, start->g, start->h, start->k, start->l};
+    const std::array<double, 7> y0{start->p, start->f, start->g, start->h, start->k, start->l, 0.0};
     // l grows with the revolutions; an absolute tolerance holds its error.
-    OdeOptions o = options(how, {start->p, 1.0, 1.0, 1.0, 1.0, 1.0});
+    OdeOptions o = options(how, {start->p, 1.0, 1.0, 1.0, 1.0, 1.0, mu / start->p});
     o.relative = 1e-15;
     const auto run = solve_ivp(rhs, t0, y0, t1, o);
     if (!run) {
         return make_error<State>(run.error());
     }
-    return state_from_equinoctial(equinoctial_of(run->final_state()), mu);
+    const auto y = run->final_state();
+    return kept(state, state_from_equinoctial(equinoctial_of(y), mu), y[6], *run, mu, how);
 }
 
 auto lagrange_rates(const KeplerElements& el, const KeplerElements& gradient, double mu)

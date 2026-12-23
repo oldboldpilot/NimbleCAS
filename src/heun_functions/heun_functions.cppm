@@ -4,7 +4,7 @@
 // with epsilon = alpha + beta + 1 - gamma - delta.
 //
 // Accuracy: within 4 units of the last place of the modulus of the result, near the zeros too; not_implemented
-// where 512 bits do not reach.
+// where 512 bits do not reach, for Hl also when |z| is above about 1e30 or when 1 or a is very close to the line from 0 to z.
 //
 // Errors: domain_error for an argument that is not finite, for a = 0, and for gamma = 0, -1, ..; for the others
 // see the functions. overflow above the range of double.

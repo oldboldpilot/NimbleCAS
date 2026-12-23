@@ -960,6 +960,15 @@ target_sources(nimblecas_dense_solvers PRIVATE src/dense_solvers/dense_solvers.c
 target_link_libraries(nimblecas_dense_solvers
   PUBLIC nimblecas_statbase nimblecas_core std_module)
 
+# ---- nimblecas.scattered_interpolation : radial functions through scattered data, with smoothing and cross-validation ----
+add_library(nimblecas_scattered_interpolation ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_scattered_interpolation PUBLIC
+  FILE_SET CXX_MODULES FILES src/scattered_interpolation/scattered_interpolation.cppm)
+target_sources(nimblecas_scattered_interpolation PRIVATE src/scattered_interpolation/scattered_interpolation.cpp)
+target_link_libraries(nimblecas_scattered_interpolation
+  PUBLIC nimblecas_dense_solvers nimblecas_spatial_index nimblecas_core std_module
+  PRIVATE nimblecas_statbase)
+
 # ---- nimblecas.odesolve : numerical initial and boundary value problems ----
 add_library(nimblecas_odesolve ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_odesolve PUBLIC
@@ -1103,7 +1112,7 @@ add_library(nimblecas_plate_fields ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_plate_fields PUBLIC FILE_SET CXX_MODULES FILES src/plate_fields/plate_fields.cppm)
 target_sources(nimblecas_plate_fields PRIVATE src/plate_fields/plate_fields.cpp)
 target_link_libraries(nimblecas_plate_fields
-  PUBLIC nimblecas_simulation nimblecas_finite_elements nimblecas_core std_module
+  PUBLIC nimblecas_simulation nimblecas_finite_elements nimblecas_eigensolve nimblecas_core std_module
   PRIVATE nimblecas_symbolic nimblecas_sparse_solvers nimblecas_stationary)
 add_executable(plate_fields_tests tests/plate_fields_tests.cpp)
 target_link_libraries(plate_fields_tests
@@ -3123,6 +3132,11 @@ target_link_libraries(quadrature_tests
   PRIVATE nimblecas_quadrature nimblecas_core nimblecas_testing std_module)
 add_test(NAME quadrature_tests COMMAND quadrature_tests)
 
+add_executable(scattered_interpolation_tests tests/scattered_interpolation_tests.cpp)
+target_link_libraries(scattered_interpolation_tests
+  PRIVATE nimblecas_scattered_interpolation nimblecas_core nimblecas_testing std_module)
+add_test(NAME scattered_interpolation_tests COMMAND scattered_interpolation_tests)
+
 add_executable(dense_solvers_tests tests/dense_solvers_tests.cpp)
 target_link_libraries(dense_solvers_tests
   PRIVATE nimblecas_dense_solvers nimblecas_statbase nimblecas_core nimblecas_testing std_module)
@@ -3490,6 +3504,16 @@ function(nimblecas_add_fuzz module)
   set_tests_properties(${module}_fuzz PROPERTIES LABELS fuzz TIMEOUT 300)
 endfunction()
 nimblecas_add_fuzz(core)
+nimblecas_add_fuzz(laplace nimblecas_symbolic nimblecas_fuzz_exact)
+nimblecas_add_fuzz(ztransform nimblecas_symbolic nimblecas_fuzz_exact)
+nimblecas_add_fuzz(fft)
+nimblecas_add_fuzz(evalnum nimblecas_symbolic nimblecas_fuzz_exact)
+nimblecas_add_fuzz(singpert nimblecas_evalnum nimblecas_symbolic nimblecas_ratpoly)
+nimblecas_add_fuzz(integrate nimblecas_ratpoly nimblecas_rothstein)
+nimblecas_add_fuzz(dynamics nimblecas_matrix nimblecas_ratpoly nimblecas_fuzz_exact)
+nimblecas_add_fuzz(dsp)
+nimblecas_add_fuzz(doubledouble nimblecas_bigfloat)
+nimblecas_add_fuzz(constants nimblecas_bigfloat)
 nimblecas_add_fuzz(dde nimblecas_ratpoly nimblecas_powerseries)
 nimblecas_add_fuzz(special)
 
@@ -3514,6 +3538,7 @@ nimblecas_add_fuzz(maxsat)
 nimblecas_add_fuzz(eigensolve)
 nimblecas_add_fuzz(collocation nimblecas_eigensolve nimblecas_quadrature)
 nimblecas_add_fuzz(quadrature)
+nimblecas_add_fuzz(scattered_interpolation)
 nimblecas_add_fuzz(dense_solvers nimblecas_statbase)
 nimblecas_add_fuzz(grid_interpolation)
 nimblecas_add_fuzz(numerical_limits)
@@ -3886,6 +3911,48 @@ target_link_libraries(polygon_geometry_tests
   PRIVATE nimblecas_polygon_geometry nimblecas_bigint nimblecas_bigrational nimblecas_plane_geometry nimblecas_root_sums nimblecas_core nimblecas_testing std_module)
 add_test(NAME polygon_geometry_tests COMMAND polygon_geometry_tests)
 nimblecas_add_fuzz(polygon_geometry nimblecas_bigint nimblecas_bigrational nimblecas_computational_geometry nimblecas_plane_geometry nimblecas_root_sums)
+
+# ---- nimblecas.space_geometry : exact points, planes, lines, spheres and tetrahedra ----
+add_library(nimblecas_space_geometry ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_space_geometry PUBLIC
+  FILE_SET CXX_MODULES FILES src/space_geometry/space_geometry.cppm)
+target_sources(nimblecas_space_geometry PRIVATE src/space_geometry/space_geometry.cpp)
+target_link_libraries(nimblecas_space_geometry
+  PUBLIC nimblecas_bigrational nimblecas_root_sums nimblecas_core std_module
+  PRIVATE nimblecas_bigint)
+add_executable(space_geometry_tests tests/space_geometry_tests.cpp)
+target_link_libraries(space_geometry_tests
+  PRIVATE nimblecas_space_geometry nimblecas_bigint nimblecas_bigrational nimblecas_root_sums nimblecas_core nimblecas_testing std_module)
+add_test(NAME space_geometry_tests COMMAND space_geometry_tests)
+nimblecas_add_fuzz(space_geometry nimblecas_bigint nimblecas_bigrational nimblecas_root_sums)
+
+# ---- nimblecas.polyhedra : exact polyhedra: hulls, uniform solids, duals, volumes, moments ----
+add_library(nimblecas_polyhedra ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_polyhedra PUBLIC
+  FILE_SET CXX_MODULES FILES src/polyhedra/polyhedra.cppm)
+target_sources(nimblecas_polyhedra PRIVATE src/polyhedra/polyhedra.cpp)
+target_link_libraries(nimblecas_polyhedra
+  PUBLIC nimblecas_computational_geometry nimblecas_plane_geometry nimblecas_root_sums nimblecas_space_geometry nimblecas_core std_module
+  PRIVATE nimblecas_bigint nimblecas_bigrational nimblecas_polygon_geometry)
+add_executable(polyhedra_tests tests/polyhedra_tests.cpp)
+target_link_libraries(polyhedra_tests
+  PRIVATE nimblecas_polyhedra nimblecas_bigint nimblecas_bigrational nimblecas_computational_geometry nimblecas_plane_geometry nimblecas_root_sums nimblecas_space_geometry nimblecas_core nimblecas_testing std_module)
+add_test(NAME polyhedra_tests COMMAND polyhedra_tests)
+nimblecas_add_fuzz(polyhedra nimblecas_bigint nimblecas_bigrational nimblecas_computational_geometry nimblecas_plane_geometry nimblecas_polygon_geometry nimblecas_root_sums nimblecas_space_geometry)
+
+# ---- nimblecas.conics : exact conics: kinds, axes, foci, tangents, intersections ----
+add_library(nimblecas_conics ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_conics PUBLIC
+  FILE_SET CXX_MODULES FILES src/conics/conics.cppm)
+target_sources(nimblecas_conics PRIVATE src/conics/conics.cpp)
+target_link_libraries(nimblecas_conics
+  PUBLIC nimblecas_plane_geometry nimblecas_root_sums nimblecas_core std_module
+  PRIVATE nimblecas_bigfactor nimblecas_bigint nimblecas_bigrational nimblecas_bigratpoly)
+add_executable(conics_tests tests/conics_tests.cpp)
+target_link_libraries(conics_tests
+  PRIVATE nimblecas_conics nimblecas_bigint nimblecas_bigrational nimblecas_plane_geometry nimblecas_root_sums nimblecas_core nimblecas_testing std_module)
+add_test(NAME conics_tests COMMAND conics_tests)
+nimblecas_add_fuzz(conics nimblecas_bigint nimblecas_bigrational nimblecas_plane_geometry nimblecas_root_sums)
 
 # ---- nimblecas.cryptographic_protocols : exchange of keys, commitments, proofs of knowledge, shared secrets ----
 add_library(nimblecas_cryptographic_protocols ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -5125,6 +5192,34 @@ target_link_libraries(infinite_products_tests
   PRIVATE nimblecas_infinite_products nimblecas_symbolic nimblecas_reader nimblecas_complex_expressions nimblecas_core nimblecas_testing std_module)
 add_test(NAME infinite_products_tests COMMAND infinite_products_tests)
 nimblecas_add_fuzz(infinite_products nimblecas_symbolic nimblecas_complex_expressions)
+
+# ---- nimblecas.gauge_scales : gauge functions, expansions in them and dominant balance ----
+add_library(nimblecas_gauge_scales ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_gauge_scales PUBLIC
+  FILE_SET CXX_MODULES FILES src/gauge_scales/gauge_scales.cppm)
+target_sources(nimblecas_gauge_scales PRIVATE src/gauge_scales/gauge_scales.cpp)
+target_link_libraries(nimblecas_gauge_scales
+  PUBLIC nimblecas_core nimblecas_bigrational nimblecas_symbolic std_module
+  PRIVATE nimblecas_bigint nimblecas_simplify nimblecas_expr_operators nimblecas_tensor_algebra nimblecas_complex_expressions)
+add_executable(gauge_scales_tests tests/gauge_scales_tests.cpp)
+target_link_libraries(gauge_scales_tests
+  PRIVATE nimblecas_gauge_scales nimblecas_bigint nimblecas_bigrational nimblecas_symbolic nimblecas_reader nimblecas_complex_expressions nimblecas_core nimblecas_testing std_module)
+add_test(NAME gauge_scales_tests COMMAND gauge_scales_tests)
+nimblecas_add_fuzz(gauge_scales nimblecas_bigint nimblecas_bigrational nimblecas_symbolic nimblecas_complex_expressions nimblecas_fuzz_exact)
+
+# ---- nimblecas.convex_gauge : the Minkowski gauge, support function and polar set of a convex body ----
+add_library(nimblecas_convex_gauge ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_convex_gauge PUBLIC
+  FILE_SET CXX_MODULES FILES src/convex_gauge/convex_gauge.cppm)
+target_sources(nimblecas_convex_gauge PRIVATE src/convex_gauge/convex_gauge.cpp)
+target_link_libraries(nimblecas_convex_gauge
+  PUBLIC nimblecas_core nimblecas_symbolic nimblecas_ratpoly nimblecas_matrix std_module
+  PRIVATE nimblecas_bigint nimblecas_bigrational nimblecas_lp nimblecas_expr_operators nimblecas_complex_expressions)
+add_executable(convex_gauge_tests tests/convex_gauge_tests.cpp)
+target_link_libraries(convex_gauge_tests
+  PRIVATE nimblecas_convex_gauge nimblecas_symbolic nimblecas_ratpoly nimblecas_matrix nimblecas_reader nimblecas_complex_expressions nimblecas_core nimblecas_testing std_module)
+add_test(NAME convex_gauge_tests COMMAND convex_gauge_tests)
+nimblecas_add_fuzz(convex_gauge nimblecas_symbolic nimblecas_ratpoly nimblecas_matrix nimblecas_complex_expressions)
 
 # ---- nimblecas.mcp : Model Context Protocol server, and its program ----
 add_library(nimblecas_mcp_server ${NIMBLECAS_MODULE_LINK_TYPE})

@@ -458,6 +458,24 @@ auto earth_zonals() -> GravityField {
     return *zonal_field(kMu, kRadius, std::array{1.08262668e-3, -2.53265649e-6, -1.61962159e-6});
 }
 
+// Falls with hardly any angular momentum; the end from the universal-variable solution in 40 digits.
+auto close_passage(TestContext& t) -> void {
+    const Acceleration none = [](double, const State&) -> Result<Vec3> { return Vec3{}; };
+    const State first{{-0.13865532509133732, 0.03300010398406011, -1.4253489608701877},
+                      {3.795613844127046e-05, -7.427614525556885e-05, 9.835857908052491e-05}};
+    const Vec3 first_end{-0.0380529335146877, 0.008986034151191447, -0.39149232524157257};
+    const State second{{-0.31982625774322104, -0.9503996651679186, 0.006514985869748843},
+                       {-1.2950454224498254e-08, -1.2593561541952587e-08, 1.6788757267688813e-08}};
+    const Vec3 second_end{-0.3179325815655042, -0.9447723907843083, 0.006476412746328051};
+    for (const auto& [name, r, end] :
+         {std::tuple{"Cowell", cowell(first, 0.0, 5.584938337913384, 1.0, none, {}), first_end},
+          std::tuple{"Gauss", gauss_variation(first, 0.0, 5.584938337913384, 1.0, none, {}), first_end},
+          std::tuple{"Cowell, short", cowell(second, 0.0, 0.10916860552871377, 1.0, none, {}), second_end},
+          std::tuple{"Gauss, short", gauss_variation(second, 0.0, 0.10916860552871377, 1.0, none, {}), second_end}}) {
+        t.expect(!r || gap(r->r, end) < 1e-6, name);
+    }
+}
+
 auto formulations(TestContext& t) -> void {
     const GravityField field = earth_zonals();
     const Acceleration extra = [&](double, const State& s) { return harmonic_acceleration(field, s.r); };
@@ -590,6 +608,7 @@ auto main() -> int {
         .test("SGP4 refusals", sgp4_refusals)
         .test("harmonics", harmonics)
         .test("Cowell, Encke, Gauss", formulations)
+        .test("close passage", close_passage)
         .test("Lagrange", lagrange)
         .test("forces", forces)
         .test("lifetime", lifetime)

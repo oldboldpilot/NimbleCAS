@@ -410,7 +410,7 @@ auto step_source(const Model& model, std::string_view name) -> Checked<std::stri
         return fail(MathError::domain_error, "not an identifier: " + std::string(name));
     }
     return flatten(model).and_then([&](const FlatModel& flat) -> Checked<std::string> {
-        if (!flat.events.empty() || !flat.samplers.empty()) {
+        if (!flat.events.empty() || !flat.samplers.empty() || !flat.delays.empty()) {
             return fail(MathError::not_implemented, "events and samplers are not generated");
         }
         return analyze(flat).and_then([&](const Structure& structure) {
@@ -442,6 +442,9 @@ auto model_source(const Model& model, std::string_view name) -> Checked<std::str
         return fail(MathError::domain_error, "not an identifier: " + std::string(name));
     }
     return flatten(model).and_then([&](const FlatModel& flat) -> Checked<std::string> {
+        if (!flat.delays.empty()) {
+            return fail(MathError::not_implemented, "a transport delay is not generated");
+        }
         return analyze(flat).and_then([&](const Structure& structure) {
             return detail::prepare(flat, structure)
                 .and_then([&](detail::Solver solver) -> Checked<std::string> {

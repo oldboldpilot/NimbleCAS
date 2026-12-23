@@ -25,7 +25,7 @@ The functions are the local solution Hl at z = 0 (31.3.1) and its derivative, th
 
 The results are within 4 units of the last place of the modulus of the result, and this holds near the zeros too.
 
-The computation refuses where 512 bits do not reach.
+The computation refuses where 512 bits do not reach. For Hl it also refuses when abs(z) is above about 1e30, or when 1 or a is very close to the line from 0 to z.
 
 For Hf, the functions are for real a > 1 and alpha, beta, gamma, delta > 0. The computation refuses for m > 300, and where m + 460 / log2(a) + 20 is above 1024 rows, which is for a below about 1.37 at m = 0.
 

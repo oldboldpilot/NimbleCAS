@@ -57,6 +57,7 @@ export namespace nimblecas {
 // Each computes the named constant to ~`prec` significant bits as a correctly-rounded
 // BigFloat. prec must be > 0 (else domain_error). See the module header for the algorithm
 // and stopping rule behind each one.
+// not_implemented above 65536 bits: the series take time quadratic in prec.
 [[nodiscard]] auto e(std::int64_t prec) -> Result<BigFloat>;
 [[nodiscard]] auto pi(std::int64_t prec) -> Result<BigFloat>;
 [[nodiscard]] auto ln2(std::int64_t prec) -> Result<BigFloat>;
@@ -78,6 +79,9 @@ namespace {
 [[nodiscard]] auto magnitude(const BigFloat& x) -> BigFloat {
     return x.sign() < 0 ? x.negate() : x;
 }
+
+// The largest precision asked for that is worked to.
+constexpr std::int64_t kMaxConstantBits = std::int64_t{1} << 16;
 
 // Elevated working precision: prec + 32 fixed guard bits (for the single final rounding)
 // + a slack that grows like 4*log2(prec) to cover the round-off accumulated across the
@@ -669,6 +673,9 @@ auto e(std::int64_t prec) -> Result<BigFloat> {
     if (prec <= 0) {
         return make_error<BigFloat>(MathError::domain_error);
     }
+    if (prec > kMaxConstantBits) {
+        return make_error<BigFloat>(MathError::not_implemented);
+    }
     auto v = e_series(working_precision(prec));
     if (!v) {
         return v;
@@ -679,6 +686,9 @@ auto e(std::int64_t prec) -> Result<BigFloat> {
 auto pi(std::int64_t prec) -> Result<BigFloat> {
     if (prec <= 0) {
         return make_error<BigFloat>(MathError::domain_error);
+    }
+    if (prec > kMaxConstantBits) {
+        return make_error<BigFloat>(MathError::not_implemented);
     }
     auto v = pi_machin(working_precision(prec));
     if (!v) {
@@ -691,6 +701,9 @@ auto ln2(std::int64_t prec) -> Result<BigFloat> {
     if (prec <= 0) {
         return make_error<BigFloat>(MathError::domain_error);
     }
+    if (prec > kMaxConstantBits) {
+        return make_error<BigFloat>(MathError::not_implemented);
+    }
     auto v = ln2_val(working_precision(prec));
     if (!v) {
         return v;
@@ -702,6 +715,9 @@ auto ln10(std::int64_t prec) -> Result<BigFloat> {
     if (prec <= 0) {
         return make_error<BigFloat>(MathError::domain_error);
     }
+    if (prec > kMaxConstantBits) {
+        return make_error<BigFloat>(MathError::not_implemented);
+    }
     auto v = ln10_val(working_precision(prec));
     if (!v) {
         return v;
@@ -712,6 +728,9 @@ auto ln10(std::int64_t prec) -> Result<BigFloat> {
 auto sqrt2(std::int64_t prec) -> Result<BigFloat> {
     if (prec <= 0) {
         return make_error<BigFloat>(MathError::domain_error);
+    }
+    if (prec > kMaxConstantBits) {
+        return make_error<BigFloat>(MathError::not_implemented);
     }
     const std::int64_t work = working_precision(prec);
     auto two = BigFloat::from_i64(2, work);
@@ -728,6 +747,9 @@ auto sqrt2(std::int64_t prec) -> Result<BigFloat> {
 auto golden_ratio(std::int64_t prec) -> Result<BigFloat> {
     if (prec <= 0) {
         return make_error<BigFloat>(MathError::domain_error);
+    }
+    if (prec > kMaxConstantBits) {
+        return make_error<BigFloat>(MathError::not_implemented);
     }
     const std::int64_t work = working_precision(prec);
     auto five = BigFloat::from_i64(5, work);
@@ -761,6 +783,9 @@ auto catalan(std::int64_t prec) -> Result<BigFloat> {
     if (prec <= 0) {
         return make_error<BigFloat>(MathError::domain_error);
     }
+    if (prec > kMaxConstantBits) {
+        return make_error<BigFloat>(MathError::not_implemented);
+    }
     auto v = catalan_val(working_precision(prec));
     if (!v) {
         return v;
@@ -771,6 +796,9 @@ auto catalan(std::int64_t prec) -> Result<BigFloat> {
 auto euler_mascheroni(std::int64_t prec) -> Result<BigFloat> {
     if (prec <= 0) {
         return make_error<BigFloat>(MathError::domain_error);
+    }
+    if (prec > kMaxConstantBits) {
+        return make_error<BigFloat>(MathError::not_implemented);
     }
     auto v = gamma_val(working_precision(prec));
     if (!v) {

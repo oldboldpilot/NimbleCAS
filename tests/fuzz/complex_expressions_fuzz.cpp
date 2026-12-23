@@ -110,6 +110,14 @@ auto constant_form(const Codes& c, std::int64_t re, std::int64_t im) -> Verdict 
         return fuzz::skip();  // cosh(1054) is out of range where the tanh is not
     }
     if (!close(*w, *v)) {
+        // asin(sinh(11 + 7 i)) as a logarithm loses every digit in double precision: the bounds on the
+        // rounding error tell that from a wrong form.
+        const auto p = complex_parts(*form);
+        const auto a = p ? enclose(p->re, {}) : make_error<Enclosure>(MathError::undefined_value);
+        const auto b = p ? enclose(p->im, {}) : make_error<Enclosure>(MathError::undefined_value);
+        if (!a || !b || a->radius + b->radius > 1e-8 * (1.0 + std::abs(*v))) {
+            return fuzz::skip();
+        }
         return e.to_string() + " gives " + form->to_string();
     }
     return prove_complex_zero(e - *form) == Proof::no ? Verdict{"the difference is called nonzero"} : fuzz::pass();

@@ -60,6 +60,7 @@ auto refusals(TestContext& t) -> void {
     const BallJet one = exact(number(1.0), number(0.0));
     t.expect(code(ode_continued(power, number(1.0), one, number(-1.0), 1.0)) == MathError::domain_error, "through a singular point");
     t.expect(code(ode_continued(power, number(1.0), one, number(0.0), 1.0)) == MathError::domain_error, "to a singular point");
+    t.expect(code(ode_continued(power, number(1.0), one, number(1e100), 1.0)) == MathError::not_implemented, "far away");
     t.expect(code(ode_continued({}, number(1.0), one, number(2.0), 1.0)) == MathError::domain_error && code(ode_continued(power, number(1.0), one, number(2.0), 0.0)) == MathError::domain_error, "no equation, no step");
     t.expect(code(ode_continued(power, number(1.0), {WideBall{MathError::overflow}, WideBall{1.0}}, number(2.0), 1.0)) == MathError::overflow, "a failed start");
 }
