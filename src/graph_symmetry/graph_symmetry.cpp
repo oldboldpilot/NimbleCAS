@@ -690,17 +690,14 @@ auto automorphisms(const Graph& g, const SymmetryOptions& options) -> Result<Sym
 }
 
 auto automorphism_group(const Graph& g, const SymmetryOptions& options) -> Result<permgroup::Group> {
-    return require(g.vertex_count() <= permgroup::kMaxGroupPoints, MathError::overflow).and_then([&] { return automorphisms(g, options); }).and_then([&](const Symmetries& s) -> Result<permgroup::Group> {
-        std::vector<permgroup::Permutation> generators;
-        for (const auto& map : s.generators) {
-            auto p = permgroup::Permutation::make({std::from_range, map | std::views::transform([](Vertex v) { return static_cast<permgroup::Point>(v); })});
-            if (!p) {
-                return std::unexpected(p.error());
-            }
-            generators.push_back(*std::move(p));
-        }
-        return permgroup::Group::make(g.vertex_count(), std::move(generators));
-    });
+    return require(g.vertex_count() <= permgroup::kMaxGroupPoints, MathError::overflow)
+        .and_then([&] { return automorphisms(g, options); })
+        .and_then([](const Symmetries& s) {
+            return try_transform(s.generators, [](const std::vector<Vertex>& map) {
+                return permgroup::Permutation::make({std::from_range, map | std::views::transform([](Vertex v) { return static_cast<permgroup::Point>(v); })});
+            });
+        })
+        .and_then([&](std::vector<permgroup::Permutation> generators) { return permgroup::Group::make(g.vertex_count(), std::move(generators)); });
 }
 
 auto edge_orbits(const Graph& g, const SymmetryOptions& options) -> Result<std::vector<EdgeId>> {
@@ -795,26 +792,24 @@ auto cayley_graph(const permgroup::Group& group, std::span<const permgroup::Perm
     const std::set<permgroup::Permutation> different(std::from_range, steps);
     const bool fine = different.size() == steps.size() && std::ranges::all_of(steps, [&](const auto& s) { return group.contains(s) && !s.is_identity(); });
     const bool both = std::ranges::all_of(steps, [&](const auto& s) { return different.contains(s.inverse()); });
-    return require(fine).and_then([&] { return group.elements(); }).and_then([&](const std::vector<permgroup::Permutation>& all) -> Result<Graph> {
+    return require(fine).and_then([&] { return group.elements(); }).and_then([&](const std::vector<permgroup::Permutation>& all) {
         std::vector<Edge> edges;
-        for (std::size_t i = 0; i < all.size(); ++i) {
-            for (std::size_t k = 0; k < steps.size(); ++k) {
-                const auto product = all[i].then(steps[k]);
-                if (!product) {
-                    return std::unexpected(product.error());
-                }
-                const auto j = static_cast<std::size_t>(std::ranges::distance(all.begin(), std::ranges::lower_bound(all, *product)));
-                if (!both) {
-                    edges.push_back({i, j, static_cast<std::int64_t>(k + 1)});
-                } else if (i < j) {
-                    edges.push_back({i, j});
-                }
-            }
-            if (edges.size() > Graph::kMaxEdges) {
-                return std::unexpected(MathError::not_implemented);
-            }
-        }
-        return Graph::make(all.size(), std::move(edges), both ? Directedness::undirected : Directedness::directed);
+        const auto add_steps_from = [&](std::size_t i) {
+            return try_for_each(std::views::iota(std::size_t{0}, steps.size()), [&](std::size_t k) {
+                       return all[i].then(steps[k]).transform([&](const permgroup::Permutation& product) {
+                           const auto j = static_cast<std::size_t>(std::ranges::distance(all.begin(), std::ranges::lower_bound(all, product)));
+                           if (!both) {
+                               edges.push_back({i, j, static_cast<std::int64_t>(k + 1)});
+                           } else if (i < j) {
+                               edges.push_back({i, j});
+                           }
+                       });
+                   })
+                .and_then([&] { return require(edges.size() <= Graph::kMaxEdges, MathError::not_implemented); });
+        };
+        return try_for_each(std::views::iota(std::size_t{0}, all.size()), add_steps_from).and_then([&] {
+            return Graph::make(all.size(), std::move(edges), both ? Directedness::undirected : Directedness::directed);
+        });
     });
 }
 

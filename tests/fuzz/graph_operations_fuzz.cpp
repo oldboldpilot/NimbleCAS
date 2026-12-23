@@ -16,6 +16,8 @@ import nimblecas.graph_operations;
 using namespace nimblecas;
 using namespace nimblecas::graph_operations;
 using fuzz::GraphShape;
+using fuzz::built;
+using fuzz::checked;
 using fuzz::verdict;
 
 namespace {
@@ -41,22 +43,30 @@ auto table(const Graph& g) -> Table {
     }
     return at;
 }
-auto is_simple(const Graph& g) -> bool { return simple_graph(g)->edge_count() == g.edge_count(); }
+auto simple(const Result<Graph>& g) -> Result<Graph> {
+    return g.and_then([](const Graph& h) { return simple_graph(h); });
+}
+auto edges_in(const Result<Graph>& g) -> Result<std::size_t> {
+    return g.transform([](const Graph& h) { return h.edge_count(); });
+}
+auto is_simple(const Graph& g) -> bool { return edges_in(simple_graph(g)) == g.edge_count(); }
 
 template <class F>
-auto follows(const Result<Graph>& g, std::size_t n, F joined, std::string_view what) -> fuzz::Verdict {
-    if (!g || g->vertex_count() != n || !is_simple(*g)) {
-        return std::format("{}: no simple graph of that size", what);
-    }
-    const auto at = table(*g);
-    for (Vertex u = 0; u < n; ++u) {
-        for (Vertex v = 0; v < n; ++v) {
-            if ((at[u][v] != 0) != (u != v && joined(u, v))) {
-                return std::format("{}: wrong for {} and {}", what, u, v);
+auto follows(const Result<Graph>& result, std::size_t n, F joined, std::string_view what) -> fuzz::Verdict {
+    return checked([&](const Graph& g) -> fuzz::Verdict {
+        if (g.vertex_count() != n || !is_simple(g)) {
+            return std::format("{}: no simple graph of that size", what);
+        }
+        const auto at = table(g);
+        for (Vertex u = 0; u < n; ++u) {
+            for (Vertex v = 0; v < n; ++v) {
+                if ((at[u][v] != 0) != (u != v && joined(u, v))) {
+                    return std::format("{}: wrong for {} and {}", what, u, v);
+                }
             }
         }
-    }
-    return fuzz::pass();
+        return fuzz::pass();
+    }, result);
 }
 auto first_of(std::initializer_list<fuzz::Verdict> all) -> fuzz::Verdict {
     const auto bad = std::ranges::find_if(all, [](const fuzz::Verdict& v) { return v.has_value(); });
@@ -71,11 +81,6 @@ auto taken(const Graph& g, const std::vector<std::int64_t>& picks) -> fuzz::Verd
             some.push_back(v);
         }
     }
-    const auto part = induced_subgraph(g, some);
-    const auto rest = without_vertices(g, some);
-    if (!part || !rest || part->vertices != some || rest->vertices.size() + some.size() != g.vertex_count()) {
-        return "vertices";
-    }
     const auto genuine = [&](const GraphPart& p) {
         for (EdgeId i = 0; i < p.graph.edge_count(); ++i) {
             const Edge& e = p.graph.edges()[i];
@@ -86,17 +91,21 @@ auto taken(const Graph& g, const std::vector<std::int64_t>& picks) -> fuzz::Verd
         return p.graph.edge_count() == p.edges.size() && p.graph.is_directed() == g.is_directed();
     };
     const auto inside = std::ranges::count_if(g.edges(), [&](const Edge& e) { return std::ranges::contains(some, e.from) && std::ranges::contains(some, e.to); });
-    if (!genuine(*part) || !genuine(*rest) || std::cmp_not_equal(part->edges.size(), inside)) {
-        return "edges between the vertices";
-    }
-    const auto less = without_edges(g, part->edges);
-    const auto only = edge_subgraph(g, part->edges);
-    if (!less || !only || !genuine(*less) || !genuine(*only) || less->edges.size() + part->edges.size() != g.edge_count() || only->edges != part->edges) {
-        return "edges taken away";
-    }
-    // Together they are the graph again.
-    const auto whole = without_edges(g, {})->graph;
-    return verdict(whole == g && extended_graph(less->graph, 0, part->edges | std::views::transform([&](EdgeId e) { return g.edges()[e]; }) | std::ranges::to<std::vector<Edge>>())->edge_count() == g.edge_count(), "not the whole");
+    return checked([&](const GraphPart& part, const GraphPart& rest, const GraphPart& whole) -> fuzz::Verdict {
+        if (part.vertices != some || rest.vertices.size() + some.size() != g.vertex_count()) {
+            return "vertices";
+        }
+        if (!genuine(part) || !genuine(rest) || std::cmp_not_equal(part.edges.size(), inside)) {
+            return "edges between the vertices";
+        }
+        return checked([&](const GraphPart& less, const GraphPart& only) -> fuzz::Verdict {
+            if (!genuine(less) || !genuine(only) || less.edges.size() + part.edges.size() != g.edge_count() || only.edges != part.edges) {
+                return "edges taken away";
+            }
+            const auto back = part.edges | std::views::transform([&](EdgeId e) { return g.edges()[e]; }) | std::ranges::to<std::vector<Edge>>();
+            return verdict(whole.graph == g && edges_in(extended_graph(less.graph, 0, back)) == g.edge_count(), "not the whole");
+        }, without_edges(g, part.edges), edge_subgraph(g, part.edges));
+    }, induced_subgraph(g, some), without_vertices(g, some), without_edges(g, {}));
 }
 
 auto sets(const Graph& g, const Graph& h) -> fuzz::Verdict {
@@ -104,8 +113,8 @@ auto sets(const Graph& g, const Graph& h) -> fuzz::Verdict {
         return verdict(!graph_union(g, h) && !graph_intersection(g, h) && !graph_difference(g, h) && !graph_symmetric_difference(g, h) && !graph_join(g, h), "directed with undirected");
     }
     const std::size_t n = std::max(g.vertex_count(), h.vertex_count());
-    auto a = table(extended_graph(g, n - g.vertex_count(), {}).value());
-    auto b = table(extended_graph(h, n - h.vertex_count(), {}).value());
+    auto a = table(built(extended_graph(g, n - g.vertex_count(), {})));
+    auto b = table(built(extended_graph(h, n - h.vertex_count(), {})));
     const auto of = [](const Table& t, Vertex u, Vertex v) { return t[u][v] != 0; };
     return first_of({
         follows(graph_union(g, h), n, [&](Vertex u, Vertex v) { return of(a, u, v) || of(b, u, v); }, "union"),
@@ -128,7 +137,7 @@ auto products(const Graph& g, const Graph& h) -> fuzz::Verdict {
     };
     const std::vector<Graph> both{g, h};
     const auto joined = graph_join(g, h);
-    if (joined->edge_count() != g.edge_count() + h.edge_count() + n * m * (g.is_directed() ? 2 : 1)) {
+    if (edges_in(joined) != g.edge_count() + h.edge_count() + n * m * (g.is_directed() ? 2 : 1)) {
         return "the number of edges of a join";
     }
     const auto side = [&](Vertex v) { return v < n; };
@@ -138,11 +147,11 @@ auto products(const Graph& g, const Graph& h) -> fuzz::Verdict {
         return b[x][y] != 0;
     };
     return first_of({
-        follows(simple_graph(joined.value()), n + m, [&](Vertex u, Vertex v) { return side(u) != side(v) || (side(u) ? a[u][v] != 0 : in_second(u, v)); }, "join"),
-        follows(simple_graph(disjoint_union(both).value()), n + m, [&](Vertex u, Vertex v) { return side(u) == side(v) && (side(u) ? a[u][v] != 0 : in_second(u, v)); }, "disjoint union"),
+        follows(simple(joined), n + m, [&](Vertex u, Vertex v) { return side(u) != side(v) || (side(u) ? a[u][v] != 0 : in_second(u, v)); }, "join"),
+        follows(simple(disjoint_union(both)), n + m, [&](Vertex u, Vertex v) { return side(u) == side(v) && (side(u) ? a[u][v] != 0 : in_second(u, v)); }, "disjoint union"),
         follows(further_product(g, h, FurtherProduct::disjunctive), n * m, split([&](Vertex u, Vertex x, Vertex v, Vertex y) { return a[u][v] != 0 || b[x][y] != 0; }), "disjunctive product"),
         follows(further_product(g, h, FurtherProduct::modular), n * m, split([&](Vertex u, Vertex x, Vertex v, Vertex y) { return u != v && x != y && a[u][v] == b[x][y]; }), "modular product"),
-        follows(simple_graph(rooted_product(g, h, m - 1).value()), n * m, split([&](Vertex u, Vertex x, Vertex v, Vertex y) { return u == v ? b[x][y] != 0 : a[u][v] != 0 && x == m - 1 && y == m - 1; }), "rooted product"),
+        follows(simple(rooted_product(g, h, m - 1)), n * m, split([&](Vertex u, Vertex x, Vertex v, Vertex y) { return u == v ? b[x][y] != 0 : a[u][v] != 0 && x == m - 1 && y == m - 1; }), "rooted product"),
     });
 }
 
@@ -155,73 +164,82 @@ auto power(const BigInt& base, std::size_t k) -> BigInt {
 }
 auto number(std::size_t v) -> BigInt { return BigInt::from_i64(static_cast<std::int64_t>(v)); }
 
+auto tree_count(const Result<Graph>& g) -> Result<BigInt> { return g.and_then(spanning_tree_count); }
+
 // T(g) = T(g - e) + T(g / e) spanning trees; a loop is in none of them.
-auto trees(const Graph& g, const Graph& h, std::int64_t times) -> fuzz::Verdict {
-    const BigInt all = spanning_tree_count(g).value();
-    for (EdgeId e = 0; e < g.edge_count(); ++e) {
-        const std::vector<EdgeId> one{e};
-        const auto less = without_edges(g, one);
-        const auto tied = contracted_graph(g, one);
-        if (!less || !tied || tied->graph.edge_count() + 1 != g.edge_count()) {
+auto without_or_through(const Graph& g, EdgeId e, const BigInt& all) -> fuzz::Verdict {
+    const std::vector<EdgeId> one{e};
+    return checked([&](const GraphPart& less, const Contraction& tied) -> fuzz::Verdict {
+        if (tied.graph.edge_count() + 1 != g.edge_count()) {
             return "sizes";
         }
-        const bool loop = g.edges()[e].from == g.edges()[e].to;
-        const BigInt without = spanning_tree_count(less->graph).value();
-        if (all != (loop ? without : without.add(spanning_tree_count(tied->graph).value()))) {
-            return "not the sum of deletion and contraction";
-        }
-        for (EdgeId i = 0; i < tied->graph.edge_count(); ++i) {
-            const Edge& old = g.edges()[tied->edges.at(i)];
-            if (tied->graph.edges()[i] != Edge{tied->image.at(old.from), tied->image.at(old.to), old.weight}) {
+        for (EdgeId i = 0; i < tied.graph.edge_count(); ++i) {
+            const Edge& old = g.edges()[tied.edges.at(i)];
+            if (tied.graph.edges()[i] != Edge{tied.image.at(old.from), tied.image.at(old.to), old.weight}) {
                 return "an edge is somewhere else";
             }
         }
-    }
-    // Pieces of an edge: all but one of the edges outside of a tree lose one of k pieces.
+        return checked([&](const BigInt& without, const BigInt& through) {
+            const bool loop = g.edges()[e].from == g.edges()[e].to;
+            return verdict(all == (loop ? without : without.add(through)), "not the sum of deletion and contraction");
+        }, spanning_tree_count(less.graph), spanning_tree_count(tied.graph));
+    }, without_edges(g, one), contracted_graph(g, one));
+}
+
+auto trees(const Graph& g, const Graph& h, std::int64_t times) -> fuzz::Verdict {
     const std::size_t k = index(times) + 1;
+    const std::size_t n = g.vertex_count();
     const auto fine = subdivided_graph(g, index(times));
-    if (!fine || fine->edge_count() != k * g.edge_count()) {
-        return "pieces";
-    }
-    if (connected_components(g)->count == 1 && spanning_tree_count(*fine) != all.multiply(power(number(k), g.edge_count() + 1 - g.vertex_count()))) {
-        return "trees of a subdivision";
-    }
-    const auto cone = graph_join(Graph::make(1, {}).value(), h).value();
-    if (spanning_tree_count(corona_product(g, h).value()) != all.multiply(power(spanning_tree_count(cone).value(), g.vertex_count()))) {
-        return "trees of a corona";
-    }
-    return verdict(spanning_tree_count(rooted_product(g, h, 0).value()) == all.multiply(power(spanning_tree_count(h).value(), g.vertex_count())), "trees of a rooted product");
+    const auto cone = graph_join(built(Graph::make(1, {})), h);
+    return checked([&](const BigInt& all, const BigInt& of_h, const BigInt& of_cone, const BigInt& of_fine, const BigInt& corona, const BigInt& rooted, const Components& parts) -> fuzz::Verdict {
+        for (EdgeId e = 0; e < g.edge_count(); ++e) {
+            if (const auto wrong = without_or_through(g, e, all)) {
+                return wrong;
+            }
+        }
+        // Pieces of an edge: all but one of the edges outside of a tree lose one of k pieces.
+        if (edges_in(fine) != k * g.edge_count()) {
+            return "pieces";
+        }
+        if (parts.count == 1 && of_fine != all.multiply(power(number(k), g.edge_count() + 1 - n))) {
+            return "trees of a subdivision";
+        }
+        if (corona != all.multiply(power(of_cone, n))) {
+            return "trees of a corona";
+        }
+        return verdict(rooted == all.multiply(power(of_h, n)), "trees of a rooted product");
+    }, spanning_tree_count(g), spanning_tree_count(h), tree_count(cone), tree_count(fine), tree_count(corona_product(g, h)), tree_count(rooted_product(g, h, 0)), connected_components(g));
 }
 
 auto merged(const Graph& g, const std::vector<std::int64_t>& labels) -> fuzz::Verdict {
     const std::vector<std::size_t> part(std::from_range, indices(labels) | std::views::take(g.vertex_count()));
-    const auto q = quotient_graph(g, part, true);
+    const auto with_loops = quotient_graph(g, part, true);
     if (part.size() != g.vertex_count()) {
-        return verdict(q == std::unexpected(MathError::domain_error), "too few labels");
+        return verdict(with_loops == std::unexpected(MathError::domain_error), "too few labels");
     }
     // The entries of the matrix are summed over the blocks. An undirected edge inside a block is there
     // twice, and once as a loop.
-    const auto whole = adjacency_matrix(directed_graph(g).value()).value();
-    const auto small = adjacency_matrix(directed_graph(q->graph).value()).value();
-    IntegerRows sums(small.size(), std::vector<std::int64_t>(small.size(), 0));
-    for (Vertex u = 0; u < g.vertex_count(); ++u) {
-        for (Vertex v = 0; v < g.vertex_count(); ++v) {
-            if (part[u] == part[v] != (q->image[u] == q->image[v])) {
-                return "other parts";
-            }
-            sums[q->image[u]][q->image[v]] += whole[u][v];
-        }
-    }
-    for (std::size_t i = 0; i < small.size(); ++i) {
-        for (std::size_t j = 0; j < small.size(); ++j) {
-            if (i != j && sums[i][j] != small[i][j]) {
-                return "another number of edges";
+    const auto both_ways = [](const Graph& h) { return directed_graph(h).and_then([](const Graph& d) { return adjacency_matrix(d); }); };
+    return checked([&](const Contraction& q, const Contraction& plain, const IntegerRows& whole, const IntegerRows& small) -> fuzz::Verdict {
+        IntegerRows sums(small.size(), std::vector<std::int64_t>(small.size(), 0));
+        for (Vertex u = 0; u < g.vertex_count(); ++u) {
+            for (Vertex v = 0; v < g.vertex_count(); ++v) {
+                if ((part[u] == part[v]) != (q.image[u] == q.image[v])) {
+                    return "other parts";
+                }
+                sums[q.image[u]][q.image[v]] += whole[u][v];
             }
         }
-    }
-    const auto loops = std::ranges::count_if(q->graph.edges(), [](const Edge& e) { return e.from == e.to; });
-    const auto plain = quotient_graph(g, part);
-    return verdict(q->graph.edge_count() == g.edge_count() && plain->image == q->image && std::cmp_equal(plain->graph.edge_count() + index(loops), g.edge_count()), "loops");
+        for (std::size_t i = 0; i < small.size(); ++i) {
+            for (std::size_t j = 0; j < small.size(); ++j) {
+                if (i != j && sums[i][j] != small[i][j]) {
+                    return "another number of edges";
+                }
+            }
+        }
+        const auto loops = std::ranges::count_if(q.graph.edges(), [](const Edge& e) { return e.from == e.to; });
+        return verdict(q.graph.edge_count() == g.edge_count() && plain.image == q.image && plain.graph.edge_count() + index(loops) == g.edge_count(), "loops");
+    }, with_loops, quotient_graph(g, part), both_ways(g), with_loops.and_then([&](const Contraction& q) { return both_ways(q.graph); }));
 }
 
 auto distances(const Graph& g, std::int64_t k) -> fuzz::Verdict {
@@ -246,56 +264,62 @@ auto distances(const Graph& g, std::int64_t k) -> fuzz::Verdict {
     }
     const auto within = [&](Vertex u, Vertex v) { return all[u][v] != 0; };
     for (Vertex v = 0; v < n; ++v) {
-        const auto ball = neighbourhood_graph(g, v, index(k));
-        if (!ball || std::ranges::any_of(std::views::iota(Vertex{0}, n), [&](Vertex w) { return std::ranges::contains(ball->vertices, w) != within(v, w); })) {
-            return "neighbourhood";
+        const auto wrong = checked([&](const GraphPart& ball) {
+            return verdict(std::ranges::all_of(std::views::iota(Vertex{0}, n), [&](Vertex w) { return std::ranges::contains(ball.vertices, w) == within(v, w); }), "neighbourhood");
+        }, neighbourhood_graph(g, v, index(k)));
+        if (wrong) {
+            return wrong;
         }
     }
     return follows(graph_power(g, index(k)), n, within, "power");
 }
 
 auto coloured(const Graph& g, std::int64_t levels) -> fuzz::Verdict {
-    const auto m = mycielskian(g, index(levels));
-    if (!m || m->vertex_count() != g.vertex_count() * (index(levels) + 1) + 1 || !is_simple(*m)) {
-        return "size";
-    }
-    const std::size_t edges = simple_graph(g)->edge_count();
-    if (m->edge_count() != edges * (2 * index(levels) + 1) + g.vertex_count()) {
-        return "the number of edges";
-    }
-    const auto before = optimal_colouring(simple_graph(g).value())->chromatic_number().value();
-    const auto after = optimal_colouring(*m)->chromatic_number().value();
-    const auto clique = maximum_clique(g)->vertices.size();
-    if (maximum_clique(*m)->vertices.size() != std::max<std::size_t>(clique, 2)) {
-        return "a new clique";
-    }
-    return verdict(levels == 1 ? after == before + 1 : after == before || after == before + 1, "the number of colours");
+    const auto layered = mycielskian(g, index(levels));
+    return checked([&](const Graph& m, const Graph& plain, const Colouring& before, const Colouring& after, const Clique& old_clique, const Clique& new_clique) -> fuzz::Verdict {
+        if (m.vertex_count() != g.vertex_count() * (index(levels) + 1) + 1 || !is_simple(m)) {
+            return "size";
+        }
+        if (m.edge_count() != plain.edge_count() * (2 * index(levels) + 1) + g.vertex_count()) {
+            return "the number of edges";
+        }
+        if (new_clique.vertices.size() != std::max<std::size_t>(old_clique.vertices.size(), 2)) {
+            return "a new clique";
+        }
+        // The searches are small enough to be finished.
+        if (!before.chromatic_number() || !after.chromatic_number()) {
+            return "no number of colours";
+        }
+        return verdict(after.colours == before.colours + 1 || (levels > 1 && after.colours == before.colours), "the number of colours");
+    }, layered, simple_graph(g), simple(g).and_then([](const Graph& h) { return optimal_colouring(h); }), layered.and_then([](const Graph& h) { return optimal_colouring(h); }), maximum_clique(g),
+       layered.and_then([](const Graph& h) { return maximum_clique(h); }));
 }
 
 auto matrices(const Graph& g) -> fuzz::Verdict {
-    const auto b = incidence_matrix(g).value();
-    const auto l = laplacian_matrix(undirected_graph(g).value(), EdgeValue::count, !g.is_directed()).value();
-    const auto a = adjacency_matrix(g, EdgeValue::weight).value();
-    for (Vertex u = 0; u < g.vertex_count(); ++u) {
-        for (Vertex v = 0; v < g.vertex_count(); ++v) {
-            std::int64_t sum = 0;
-            std::int64_t weight = 0;
-            for (EdgeId e = 0; e < g.edge_count(); ++e) {
-                const Edge& edge = g.edges()[e];
-                const bool loop = edge.from == edge.to;
-                sum += loop ? 0 : b[u][e] * b[v][e];
-                weight += (edge.from == u && edge.to == v) || (!g.is_directed() && edge.from == v && edge.to == u) ? edge.weight : 0;
-            }
-            if (sum != l[u][v]) {
-                return "B B^T is not the Laplacian";
-            }
-            if (weight != a[u][v]) {
-                return "weights";
+    const auto plain_laplacian = undirected_graph(g).and_then([&](const Graph& h) { return laplacian_matrix(h, EdgeValue::count, !g.is_directed()); });
+    const auto weights = adjacency_matrix(g, EdgeValue::weight);
+    const auto again = weights.and_then([&](const IntegerRows& rows) { return graph_from_adjacency(rows, fuzz::direction_of(g)); }).and_then([](const Graph& h) { return adjacency_matrix(h, EdgeValue::weight); });
+    return checked([&](const IntegerRows& b, const IntegerRows& l, const IntegerRows& a, const IntegerRows& back) -> fuzz::Verdict {
+        for (Vertex u = 0; u < g.vertex_count(); ++u) {
+            for (Vertex v = 0; v < g.vertex_count(); ++v) {
+                std::int64_t sum = 0;
+                std::int64_t weight = 0;
+                for (EdgeId e = 0; e < g.edge_count(); ++e) {
+                    const Edge& edge = g.edges()[e];
+                    const bool loop = edge.from == edge.to;
+                    sum += loop ? 0 : b[u][e] * b[v][e];
+                    weight += (edge.from == u && edge.to == v) || (!g.is_directed() && edge.from == v && edge.to == u) ? edge.weight : 0;
+                }
+                if (sum != l[u][v]) {
+                    return "B B^T is not the Laplacian";
+                }
+                if (weight != a[u][v]) {
+                    return "weights";
+                }
             }
         }
-    }
-    const auto back = graph_from_adjacency(a, fuzz::direction_of(g));
-    return verdict(back && adjacency_matrix(*back, EdgeValue::weight) == a, "not the same matrix again");
+        return verdict(back == a, "not the same matrix again");
+    }, incidence_matrix(g), plain_laplacian, weights, again);
 }
 
 auto exchanged(const Graph& g, std::int64_t mask) -> fuzz::Verdict {
@@ -335,8 +359,7 @@ auto touching(const Graph& g) -> fuzz::Verdict {
         const Edge& e = g.edges().subspan(x - n).front();
         return std::set{e.from, e.to};
     };
-    const auto cliques = maximal_cliques(g).value();
-    return first_of({
+    return checked([&](const std::vector<Vertices>& cliques) { return first_of({
         follows(total_graph(g), n + g.edge_count(), [&](std::size_t x, std::size_t y) {
             if (x < n && y < n) {
                 return a[x][y] != 0;
@@ -344,7 +367,7 @@ auto touching(const Graph& g) -> fuzz::Verdict {
             return std::ranges::any_of(ends(x), [&](Vertex v) { return ends(y).contains(v); });
         }, "total graph"),
         follows(clique_graph(g), cliques.size(), [&](std::size_t x, std::size_t y) { return std::ranges::any_of(cliques[x], [&](Vertex v) { return std::ranges::contains(cliques[y], v); }); }, "clique graph"),
-    });
+    }); }, maximal_cliques(g));
 }
 
 auto forms(const Graph& g, std::int64_t seed) -> fuzz::Verdict {
@@ -357,11 +380,11 @@ auto forms(const Graph& g, std::int64_t seed) -> fuzz::Verdict {
         return "not the graph again";
     }
     const auto a = table(g);
-    const auto oriented = simple_graph(undirected_graph(g).value()).and_then([&](const Graph& s) { return oriented_graph(s, name); });
+    const auto oriented = simple(undirected_graph(g)).and_then([&](const Graph& s) { return oriented_graph(s, name); });
     return first_of({
-        follows(simple_graph(reversed_graph(g).value()), a.size(), [&](Vertex u, Vertex v) { return a[v][u] != 0; }, "reversed"),
-        follows(simple_graph(undirected_graph(g).value()), a.size(), [&](Vertex u, Vertex v) { return a[u][v] != 0 || a[v][u] != 0; }, "undirected"),
-        follows(simple_graph(directed_graph(g).value()), a.size(), [&](Vertex u, Vertex v) { return a[u][v] != 0; }, "directed"),
+        follows(simple(reversed_graph(g)), a.size(), [&](Vertex u, Vertex v) { return a[v][u] != 0; }, "reversed"),
+        follows(simple(undirected_graph(g)), a.size(), [&](Vertex u, Vertex v) { return a[u][v] != 0 || a[v][u] != 0; }, "undirected"),
+        follows(simple(directed_graph(g)), a.size(), [&](Vertex u, Vertex v) { return a[u][v] != 0; }, "directed"),
         follows(oriented, a.size(), [&](Vertex u, Vertex v) { return (a[u][v] != 0 || a[v][u] != 0) && back[u] < back[v]; }, "oriented"),
     });
 }

@@ -18,6 +18,8 @@ import nimblecas.permutation_group;
 using namespace nimblecas;
 using namespace nimblecas::graph_symmetry;
 using fuzz::GraphShape;
+using fuzz::built;
+using fuzz::checked;
 using fuzz::verdict;
 
 namespace {
@@ -25,6 +27,10 @@ namespace {
 using Vertices = std::vector<Vertex>;
 
 auto index(std::int64_t v) -> std::size_t { return static_cast<std::size_t>(v); }
+
+auto group_order(const Graph& g, const SymmetryOptions& options) -> Result<BigInt> {
+    return automorphism_group(g, options).transform([](const permgroup::Group& group) { return group.order(); });
+}
 
 // The edges as a sorted list, under a renaming; without weights they are 1.
 auto listed(const Graph& g, const Vertices& name, bool weights) -> std::vector<std::tuple<Vertex, Vertex, std::int64_t>> {
@@ -57,33 +63,31 @@ auto keeps(const std::vector<std::size_t>& a, const std::vector<std::size_t>& b,
 auto counted(const Graph& g, bool weights, std::int64_t bits) -> fuzz::Verdict {
     const std::size_t n = g.vertex_count();
     const SymmetryOptions options{.weights = weights, .colours = colours_from(n, bits)};
-    const auto s = automorphisms(g, options);
-    if (!s) {
-        return "failed";
-    }
-    const auto target = listed(g, identity(n), weights);
-    const auto is_symmetry = [&](const Vertices& map) { return keeps(options.colours, options.colours, map) && listed(g, map, weights) == target; };
-    if (!std::ranges::all_of(s->generators, is_symmetry)) {
-        return "a generator is no automorphism";
-    }
-    std::int64_t count = 0;
-    std::vector<Vertex> least = identity(n);
-    Vertices map = identity(n);
-    do {
-        if (is_symmetry(map)) {
-            ++count;
-            for (Vertex v = 0; v < n; ++v) {
-                least[v] = std::min(least[v], map[v]);
-            }
+    return checked([&](const Symmetries& s, const BigInt& order) -> fuzz::Verdict {
+        const auto target = listed(g, identity(n), weights);
+        const auto is_symmetry = [&](const Vertices& map) { return keeps(options.colours, options.colours, map) && listed(g, map, weights) == target; };
+        if (!std::ranges::all_of(s.generators, is_symmetry)) {
+            return "a generator is no automorphism";
         }
-    } while (std::ranges::next_permutation(map).found);
-    if (s->order != BigInt::from_i64(count)) {
-        return std::format("{} automorphisms and not {}", count, s->order.to_string());
-    }
-    if (automorphism_group(g, options)->order() != s->order) {
-        return "the generators give another group";
-    }
-    return verdict(least == s->orbit, "orbits");
+        std::int64_t count = 0;
+        std::vector<Vertex> least = identity(n);
+        Vertices map = identity(n);
+        do {
+            if (is_symmetry(map)) {
+                ++count;
+                for (Vertex v = 0; v < n; ++v) {
+                    least[v] = std::min(least[v], map[v]);
+                }
+            }
+        } while (std::ranges::next_permutation(map).found);
+        if (s.order != BigInt::from_i64(count)) {
+            return std::format("{} automorphisms and not {}", count, s.order.to_string());
+        }
+        if (order != s.order) {
+            return "the generators give another group";
+        }
+        return verdict(least == s.orbit, "orbits");
+    }, automorphisms(g, options), group_order(g, options));
 }
 
 auto compared(const Graph& g, const Graph& h, bool weights, std::int64_t bits) -> fuzz::Verdict {
@@ -93,25 +97,23 @@ auto compared(const Graph& g, const Graph& h, bool weights, std::int64_t bits) -
     const std::size_t n = g.vertex_count();
     const SymmetryOptions options{.weights = weights, .colours = colours_from(n, bits)};
     const auto of_h = colours_from(h.vertex_count(), bits == 0 ? 0 : bits % 5 + 1);
-    const auto found = isomorphism(g, h, options, of_h);
-    if (!found) {
-        return "failed";
-    }
     const auto target = listed(h, identity(h.vertex_count()), weights);
     const auto fits = [&](const Vertices& map) { return keeps(options.colours, of_h, map) && listed(g, map, weights) == target; };
-    if (*found) {
-        return verdict((*found)->size() == n && fits(**found), "no isomorphism");
-    }
-    if (h.vertex_count() != n) {
-        return fuzz::pass();
-    }
-    Vertices map = identity(n);
-    do {
-        if (fits(map)) {
-            return "there is an isomorphism";
+    return checked([&](const std::optional<Vertices>& found) -> fuzz::Verdict {
+        if (found) {
+            return verdict(found->size() == n && fits(*found), "no isomorphism");
         }
-    } while (std::ranges::next_permutation(map).found);
-    return fuzz::pass();
+        if (h.vertex_count() != n) {
+            return fuzz::pass();
+        }
+        Vertices map = identity(n);
+        do {
+            if (fits(map)) {
+                return "there is an isomorphism";
+            }
+        } while (std::ranges::next_permutation(map).found);
+        return fuzz::pass();
+    }, isomorphism(g, h, options, of_h));
 }
 
 // Graphs with symmetries and with refinements that say little.
@@ -122,30 +124,31 @@ auto symmetric_graphs() -> fuzz::Domain<Graph> {
                     const std::size_t n = 3 + s.below(12);
                     std::vector<std::size_t> offsets{1 + s.below(n - 1)};
                     offsets.push_back(1 + s.below(n - 1));
-                    const Graph ring = circulant_graph(n, offsets).value();
+                    const Graph ring = built(circulant_graph(n, offsets));
                     const Graph a = small.draw(s);
                     const Graph b = small.draw(s);
                     switch (s.below(8)) {
                         case 0: return ring;
-                        case 1: return graph_product(a, b, GraphProduct::cartesian).value();
-                        case 2: return graph_product(a, b, GraphProduct::tensor).value();
-                        case 3: return graph_operations::disjoint_union(std::vector<Graph>{a, b, a}).value();
-                        case 4: return random_regular_graph(2 * (n / 2) + 2, 3, s.bits()).value();
+                        case 1: return built(graph_product(a, b, GraphProduct::cartesian));
+                        case 2: return built(graph_product(a, b, GraphProduct::tensor));
+                        case 3: return built(graph_operations::disjoint_union(std::vector<Graph>{a, b, a}));
+                        case 4: return built(random_regular_graph(2 * (n / 2) + 2, 3, s.bits()));
                         case 5: {
                             // Cubic graphs side by side: refinement says nothing about them.
                             std::vector<Graph> parts;
                             for (std::size_t i = 0; i < 3; ++i) {
-                                parts.push_back(random_regular_graph(6 + 2 * s.below(2), 3, s.bits()).value());
+                                const std::size_t size = 6 + 2 * s.below(2);
+                                parts.push_back(built(random_regular_graph(size, 3, s.bits())));
                             }
-                            return graph_operations::disjoint_union(parts).value();
+                            return built(graph_operations::disjoint_union(parts));
                         }
                         case 6: {
-                            const Graph k4 = complete_graph(4).value();
-                            const Graph rook = graph_product(k4, k4, GraphProduct::cartesian).value();
+                            const Graph k4 = built(complete_graph(4));
+                            const Graph rook = built(graph_product(k4, k4, GraphProduct::cartesian));
                             const std::vector<Vertex> some{s.below(16), 16 - n};
-                            return graph_operations::switched_graph(rook, std::span(some).first(1 + (some.front() != some.back() ? 1 : 0))).value();
+                            return built(graph_operations::switched_graph(rook, std::span(some).first(some.front() != some.back() ? 2 : 1)));
                         }
-                        default: return graph_operations::switched_graph(ring, std::vector<Vertex>{0, 1}).value();
+                        default: return built(graph_operations::switched_graph(ring, std::vector<Vertex>{0, 1}));
                     }
                 },
             .simpler = fuzz::simpler_graphs};
@@ -160,82 +163,85 @@ auto renamed(const Graph& g, bool weights, std::int64_t bits, std::int64_t seed)
     for (Vertex v = 0; v < options.colours.size(); ++v) {
         moved.colours[name[v]] = options.colours[v];
     }
-    const auto a = canonical_form(g, options);
-    const auto b = canonical_form(h, moved);
-    if (!a || !b) {
-        return "failed";
-    }
-    if (a->graph != b->graph || a->colours != b->colours) {
-        return "two forms of one graph";
-    }
-    if (listed(g, a->name, weights) != listed(a->graph, identity(n), weights)) {
-        return "the form is another graph";
-    }
-    const auto s = automorphisms(g, options).value();
-    if (automorphisms(h, moved)->order != s.order || automorphism_group(g, options)->order() != s.order) {
-        return "the order of the group";
-    }
-    const auto target = listed(g, identity(n), weights);
-    return verdict(std::ranges::all_of(s.generators, [&](const Vertices& map) { return keeps(options.colours, options.colours, map) && listed(g, map, weights) == target; }), "a generator is no automorphism");
+    return checked([&](const CanonicalForm& a, const CanonicalForm& b, const Symmetries& s, const Symmetries& s_of_h, const BigInt& order) -> fuzz::Verdict {
+        if (a.graph != b.graph || a.colours != b.colours) {
+            return "two forms of one graph";
+        }
+        if (listed(g, a.name, weights) != listed(a.graph, identity(n), weights)) {
+            return "the form is another graph";
+        }
+        if (s_of_h.order != s.order || order != s.order) {
+            return "the order of the group";
+        }
+        const auto target = listed(g, identity(n), weights);
+        return verdict(std::ranges::all_of(s.generators, [&](const Vertices& map) { return keeps(options.colours, options.colours, map) && listed(g, map, weights) == target; }), "a generator is no automorphism");
+    }, canonical_form(g, options), canonical_form(h, moved), automorphisms(g, options), automorphisms(h, moved), group_order(g, options));
 }
 
 auto moved_about(const Graph& g) -> fuzz::Verdict {
     const std::size_t n = g.vertex_count();
-    const auto t = transitivity(g).value();
-    const auto target = listed(g, identity(n), false);
+    using Ends = std::pair<Vertex, Vertex>;
+    const auto sorted = [](Vertex u, Vertex v) { return Ends{std::min(u, v), std::max(u, v)}; };
     // All images of the first vertex, edge and arc.
     std::set<Vertex> vertices;
-    std::set<std::pair<Vertex, Vertex>> arcs;
-    std::set<std::pair<Vertex, Vertex>> targets;
-    std::set<std::pair<Vertex, Vertex>> plain;
+    std::set<Ends> arcs;
+    std::set<Ends> edges;
+    std::set<Ends> targets;
     for (const Edge& e : g.edges()) {
         targets.emplace(e.from, e.to);
-        plain.emplace(std::min(e.from, e.to), std::max(e.from, e.to));
         if (!g.is_directed()) {
             targets.emplace(e.to, e.from);
         }
     }
-    std::set<std::pair<Vertex, Vertex>> edges;
+    const auto target = listed(g, identity(n), false);
     Vertices map = identity(n);
-    const auto orbits = edge_orbits(g).value();
     do {
         if (listed(g, map, false) == target) {
             vertices.insert(map[0]);
             if (g.edge_count() > 0) {
                 const Edge& e = g.edges().front();
                 arcs.emplace(map[e.from], map[e.to]);
-                edges.emplace(std::min(map[e.from], map[e.to]), std::max(map[e.from], map[e.to]));
+                edges.insert(sorted(map[e.from], map[e.to]));
             }
         }
     } while (std::ranges::next_permutation(map).found);
-    if (t.vertices != (vertices.size() == n) || t.arcs != (arcs.size() == targets.size())) {
-        return "vertices or arcs";
-    }
-    for (EdgeId id = 0; id < g.edge_count(); ++id) {
-        const Edge& e = g.edges()[id];
-        const bool reached = g.is_directed() ? arcs.contains({e.from, e.to}) : edges.contains({std::min(e.from, e.to), std::max(e.from, e.to)});
-        if (reached != (orbits[id] == 0)) {
-            return "the orbit of the first edge";
+    return checked([&](const Transitivity& t, const std::vector<EdgeId>& orbits) -> fuzz::Verdict {
+        if (t.vertices != (vertices.size() == n) || t.arcs != (arcs.size() == targets.size())) {
+            return "vertices or arcs";
         }
-    }
-    return verdict(t.edges == std::ranges::all_of(orbits, [](EdgeId id) { return id == 0; }) && (!t.distances || t.vertices), "edges");
+        for (EdgeId id = 0; id < g.edge_count(); ++id) {
+            const Edge& e = g.edges()[id];
+            const bool reached = g.is_directed() ? arcs.contains({e.from, e.to}) : edges.contains(sorted(e.from, e.to));
+            if (reached != (orbits[id] == 0)) {
+                return "the orbit of the first edge";
+            }
+        }
+        return verdict(t.edges == std::ranges::all_of(orbits, [](EdgeId id) { return id == 0; }) && (!t.distances || t.vertices), "edges");
+    }, transitivity(g), edge_orbits(g));
 }
 
 // Multiplication from the left keeps a Cayley graph as it is.
 auto regular(std::int64_t kind, std::int64_t seed) -> fuzz::Verdict {
-    const auto group = (kind == 0 ? permgroup::symmetric_group(3) : kind == 1 ? permgroup::dihedral_group(5) : kind == 2 ? permgroup::alternating_group(4) : permgroup::quaternion_group()).value();
-    const auto step = group.random_element(index(seed));
-    const auto second = group.random_element(index(seed) + 1);
-    if (step.is_identity() || second.is_identity() || step == second) {
-        return fuzz::skip();
-    }
-    const auto g = cayley_graph(group, std::vector{step, second});
-    if (!g || g->vertex_count() != group.elements()->size()) {
-        return "size";
-    }
-    const auto degrees = vertex_degrees(*g);
-    const std::size_t degree = degrees.out.front();
-    return verdict(transitivity(*g)->vertices && std::ranges::all_of(degrees.out, [&](std::size_t d) { return d == degree; }) && degree == 2, "not regular");
+    const auto of_kind = [kind]() -> Result<permgroup::Group> {
+        switch (kind) {
+            case 0: return permgroup::symmetric_group(3);
+            case 1: return permgroup::dihedral_group(5);
+            case 2: return permgroup::alternating_group(4);
+            default: return permgroup::quaternion_group();
+        }
+    };
+    return checked([&](const permgroup::Group& group) -> fuzz::Verdict {
+        const auto step = group.random_element(index(seed));
+        const auto second = group.random_element(index(seed) + 1);
+        if (step.is_identity() || second.is_identity() || step == second) {
+            return fuzz::skip();
+        }
+        const auto graph = cayley_graph(group, std::vector{step, second});
+        return checked([&](const Graph& g, const std::vector<permgroup::Permutation>& elements, const Transitivity& t) {
+            const auto degrees = vertex_degrees(g);
+            return verdict(g.vertex_count() == elements.size() && t.vertices && std::ranges::all_of(degrees.out, [](std::size_t d) { return d == 2; }), "not regular");
+        }, graph, group.elements(), graph.and_then([](const Graph& g) { return transitivity(g); }));
+    }, of_kind());
 }
 
 }  // namespace

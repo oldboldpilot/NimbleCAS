@@ -630,7 +630,6 @@ unchecked-value 6 tests/fuzz/game_search_fuzz.cpp
 unchecked-value 1 tests/fuzz/gauge_scales_fuzz.cpp
 unchecked-value 32 tests/fuzz/graph_algorithms_fuzz.cpp
 unchecked-value 8 tests/fuzz/graph_fuzz.cpp
-unchecked-value 3 tests/fuzz/graphs.cpp
 unchecked-value 30 tests/fuzz/heat_conduction_fuzz.cpp
 unchecked-value 21 tests/fuzz/heat_convection_fuzz.cpp
 unchecked-value 28 tests/fuzz/heat_radiation_fuzz.cpp

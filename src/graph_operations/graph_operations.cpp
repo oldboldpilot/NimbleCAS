@@ -280,27 +280,25 @@ auto oriented_graph(const Graph& g, std::span<const Vertex> order) -> Result<Gra
 auto simple_graph(const Graph& g, MergedWeight weight) -> Result<Graph> {
     std::map<Pair, std::size_t> number;
     std::vector<Edge> edges;
-    for (const Edge& e : g.edges()) {
-        if (e.from == e.to) {
-            continue;
-        }
-        const auto [at, fresh] = number.try_emplace(pair_of(g, e.from, e.to), edges.size());
-        if (fresh) {
-            edges.push_back(e);
-            continue;
-        }
-        std::int64_t& kept = edges[at->second].weight;
-        if (weight == MergedWeight::least) {
-            kept = std::min(kept, e.weight);
-        } else if (weight == MergedWeight::greatest) {
-            kept = std::max(kept, e.weight);
-        } else if (weight == MergedWeight::sum) {
-            if (const auto done = add_to(kept, e.weight); !done) {
-                return std::unexpected(done.error());
-            }
-        }
-    }
-    return Graph::make(g.vertex_count(), std::move(edges), way_of(g));
+    return try_for_each(g.edges(), [&](const Edge& e) -> Result<void> {
+               if (e.from == e.to) {
+                   return {};
+               }
+               const auto [at, fresh] = number.try_emplace(pair_of(g, e.from, e.to), edges.size());
+               if (fresh) {
+                   edges.push_back(e);
+                   return {};
+               }
+               std::int64_t& kept = edges[at->second].weight;
+               switch (weight) {
+                   case MergedWeight::first: return {};
+                   case MergedWeight::sum: return add_to(kept, e.weight);
+                   case MergedWeight::least: kept = std::min(kept, e.weight); return {};
+                   case MergedWeight::greatest: kept = std::max(kept, e.weight); return {};
+               }
+               return std::unexpected(MathError::domain_error);
+           })
+        .and_then([&] { return Graph::make(g.vertex_count(), std::move(edges), way_of(g)); });
 }
 
 auto graph_union(const Graph& g, const Graph& h) -> Result<Graph> {
@@ -350,17 +348,15 @@ auto disjoint_union(std::span<const Graph> graphs) -> Result<Graph> {
     }
     std::size_t n = 0;
     std::vector<Edge> edges;
-    for (const Graph& g : graphs) {
-        if (g.is_directed() != graphs.front().is_directed()) {
-            return std::unexpected(MathError::domain_error);
-        }
-        if (const auto ok = fits(n + g.vertex_count(), edges.size() + g.edge_count()); !ok) {
-            return std::unexpected(ok.error());
-        }
-        copy_edges(g, n, edges);
-        n += g.vertex_count();
-    }
-    return Graph::make(n, std::move(edges), way_of(graphs.front()));
+    return try_for_each(graphs, [&](const Graph& g) {
+               return same_kind(g, graphs.front())
+                   .and_then([&] { return fits(n + g.vertex_count(), edges.size() + g.edge_count()); })
+                   .transform([&] {
+                       copy_edges(g, n, edges);
+                       n += g.vertex_count();
+                   });
+           })
+        .and_then([&] { return Graph::make(n, std::move(edges), way_of(graphs.front())); });
 }
 
 auto graph_join(const Graph& g, const Graph& h) -> Result<Graph> {
@@ -630,33 +626,30 @@ auto adjacency_matrix(const Graph& g, EdgeValue value) -> Result<IntegerRows> {
         return std::unexpected(MathError::not_implemented);
     }
     IntegerRows rows(n, std::vector<std::int64_t>(n, 0));
-    for (const Edge& e : g.edges()) {
-        const std::int64_t x = value == EdgeValue::count ? 1 : e.weight;
-        const auto done = add_to(rows[e.from][e.to], x).and_then([&] {
-            return g.is_directed() || e.from == e.to ? Result<void>{} : add_to(rows[e.to][e.from], x);
-        });
-        if (!done) {
-            return std::unexpected(done.error());
-        }
-    }
-    return rows;
+    return try_for_each(g.edges(), [&](const Edge& e) {
+               const std::int64_t x = value == EdgeValue::count ? 1 : e.weight;
+               return add_to(rows[e.from][e.to], x).and_then([&] {
+                   return g.is_directed() || e.from == e.to ? Result<void>{} : add_to(rows[e.to][e.from], x);
+               });
+           })
+        .transform([&] { return std::move(rows); });
 }
 
 auto laplacian_matrix(const Graph& g, EdgeValue value, bool signless) -> Result<IntegerRows> {
-    return adjacency_matrix(g, value).and_then([&](IntegerRows rows) -> Result<IntegerRows> {
-        for (std::size_t v = 0; v < rows.size(); ++v) {
-            std::int64_t degree = 0;
-            rows[v][v] = 0;
-            for (std::int64_t& entry : rows[v]) {
-                const auto done = add_to(degree, entry).and_then([&] { return require(entry != std::numeric_limits<std::int64_t>::min(), MathError::overflow); });
-                if (!done) {
-                    return std::unexpected(done.error());
-                }
-                entry = signless ? entry : -entry;
-            }
-            rows[v][v] = degree;
-        }
-        return rows;
+    return adjacency_matrix(g, value).and_then([&](IntegerRows rows) {
+        return try_for_each(std::views::iota(std::size_t{0}, rows.size()), [&](std::size_t v) {
+                   rows[v][v] = 0;
+                   return try_fold(rows[v], std::int64_t{0}, sum).and_then([&](std::int64_t degree) {
+                       // The least number has no negative.
+                       return require(!std::ranges::contains(rows[v], std::numeric_limits<std::int64_t>::min()), MathError::overflow).transform([&] {
+                           if (!signless) {
+                               std::ranges::transform(rows[v], rows[v].begin(), std::negate{});
+                           }
+                           rows[v][v] = degree;
+                       });
+                   });
+               })
+            .transform([&] { return std::move(rows); });
     });
 }
 

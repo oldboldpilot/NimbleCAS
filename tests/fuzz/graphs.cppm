@@ -36,4 +36,13 @@ struct GraphSpace {
 
 [[nodiscard]] auto verdict(bool condition, std::string_view what) -> Verdict;
 
+// For graphs that a law builds: an absent one becomes the empty graph, which fails the law.
+[[nodiscard]] auto built(const Result<Graph>& g) -> Graph;
+
+// The verdict of a law on the values of these results; a result that holds an error is a failure.
+template <class F, class... Ts>
+[[nodiscard]] auto checked(F law, const Result<Ts>&... results) -> Verdict {
+    return zip_results(results...).transform(unpacked(std::move(law))).value_or(Verdict{"an error where a value was due"});
+}
+
 }  // namespace nimblecas::fuzz
