@@ -20,6 +20,11 @@ import nimblecas.simplify;
 
 export namespace nimblecas {
 
+// The highest order expanded, and the largest derivative (in expression nodes) differentiated
+// again: beyond either, MathError::not_implemented.
+inline constexpr std::int64_t kMaxTaylorOrder = 10'000;
+inline constexpr std::size_t kMaxDerivativeSize = 4'000;
+
 // Taylor coefficients c_0..c_order about `point` (c_k = f^{(k)}(point)/k!), each
 // automatically simplified. A negative order is a domain_error; an order large enough
 // to overflow int64 k! is an overflow error. Any error from differentiate/simplify/
@@ -45,8 +50,10 @@ auto taylor_coefficients(const Expr& f, std::string_view var, const Expr& point,
     }
 
     const Expr x = Expr::symbol(std::string(var));
+    if (order > kMaxTaylorOrder) {
+        return make_error<std::vector<Expr>>(MathError::not_implemented);
+    }
     std::vector<Expr> coefficients;
-    coefficients.reserve(static_cast<std::size_t>(order) + 1);
 
     Expr derivative = f;              // g_k, starts at g_0 = f
     std::int64_t factorial = 1;       // k! ; 0! = 1
@@ -67,6 +74,9 @@ auto taylor_coefficients(const Expr& f, std::string_view var, const Expr& point,
         // Advance to g_{k+1} = d/dvar g_k and update the running factorial to (k+1)!.
         // Skipped after the final coefficient (nothing more to compute).
         if (k < order) {
+            if (derivative.size() > kMaxDerivativeSize) {
+                return make_error<std::vector<Expr>>(MathError::not_implemented);
+            }
             auto next_derivative = differentiate(derivative, var);
             if (!next_derivative) {
                 return make_error<std::vector<Expr>>(next_derivative.error());

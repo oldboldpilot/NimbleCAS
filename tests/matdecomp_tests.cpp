@@ -68,6 +68,12 @@ namespace {
 
 auto main() -> int {
     return TestSuite("nimblecas.matdecomp")
+        .test("is_banded_with_an_unlimited_band",
+              [](TestContext& t) {
+                  const auto a = nimblecas::Matrix::identity(2);
+                  t.expect(nimblecas::is_banded(a, 3, std::numeric_limits<std::size_t>::max()),
+                           "the identity lies in every band");
+              })
         .test("lu_standard_example",
               [](TestContext& t) {
                   // A = [[2,1,1],[4,3,3],[8,7,9]]. First-nonzero pivoting needs no swaps, so

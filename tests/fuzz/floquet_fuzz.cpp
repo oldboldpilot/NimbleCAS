@@ -226,6 +226,141 @@ auto rotating_frame(const Values& drawn, double period, double t) -> Verdict {
     return fuzz::pass();
 }
 
+// Phi(t1, t0) = Phi(t1, s) Phi(s, t0), and the complex normal form reproduces Phi.
+auto fundamental_composes(const Values& c, const Values& s, double t0, double mid, double t1) -> Verdict {
+    const auto a = periodic(c, s, Values(9, 0.0), 2.0);
+    const auto whole = principal_fundamental_matrix(a, kN, t0, t1);
+    const auto first = principal_fundamental_matrix(a, kN, t0, mid);
+    const auto second = principal_fundamental_matrix(a, kN, mid, t1);
+    if (!whole || !first || !second) {
+        return fuzz::skip();
+    }
+    double size = 1.0;
+    for (const double x : *first) {
+        size += std::abs(x);
+    }
+    double other = 1.0;
+    for (const double x : *second) {
+        other += std::abs(x);
+    }
+    if (frobenius_gap(times(*second, *first), *whole) > 1e-8 * size * other) {
+        return "does not compose";
+    }
+    return fuzz::pass();
+}
+
+auto complex_form(const Values& c, const Values& s, double period, double t) -> Verdict {
+    const auto a = periodic(c, s, Values(9, 0.0), period);
+    const auto m = monodromy(a, kN, period);
+    if (!m) {
+        return std::string{to_string_view(m.error())};
+    }
+    const auto f = complex_floquet_factorisation(*m);
+    if (!f) {
+        return fuzz::skip();
+    }
+    const auto p = f->periodic_factor(t * period);
+    const auto q = f->periodic_factor((t + 1) * period);
+    const auto phi = m->fundamental(t * period);
+    if (!p || !q || !phi || f->residual() > 1e-6) {
+        return "P or residual";
+    }
+    // exp(B t) by its series.
+    std::vector<Complex> sum(9, 0.0);
+    sum[0] = sum[4] = sum[8] = 1.0;
+    auto term = sum;
+    const auto multiply = [](const std::vector<Complex>& x, const std::vector<Complex>& y) {
+        std::vector<Complex> r(9, 0.0);
+        for (std::size_t i = 0; i < 3; ++i) {
+            for (std::size_t j = 0; j < 3; ++j) {
+                for (std::size_t k = 0; k < 3; ++k) {
+                    r.at(i * 3 + j) += x.at(i * 3 + k) * y.at(k * 3 + j);
+                }
+            }
+        }
+        return r;
+    };
+    std::vector<Complex> scaled(f->exponent_matrix().begin(), f->exponent_matrix().end());
+    for (Complex& z : scaled) {
+        z *= t * period / 64.0;
+    }
+    for (int k = 1; k < 30; ++k) {
+        term = multiply(term, scaled);
+        for (std::size_t i = 0; i < 9; ++i) {
+            term[i] /= static_cast<double>(k);
+            sum[i] += term[i];
+        }
+    }
+    for (int k = 0; k < 6; ++k) {
+        sum = multiply(sum, sum);
+    }
+    const auto back = multiply(*p, sum);
+    double scale = 1.0;
+    double off = 0.0;
+    double drift = 0.0;
+    for (std::size_t i = 0; i < 9; ++i) {
+        scale = std::max(scale, std::abs((*p)[i]));
+        off = std::max(off, std::abs(back[i] - (*phi)[i]));
+        drift = std::max(drift, std::abs((*p)[i] - (*q)[i]));
+    }
+    if (off > 1e-5 * scale * scale || drift > 1e-6 * scale) {
+        return std::format("off {} drift {}", off, drift);
+    }
+    return fuzz::pass();
+}
+
+// Uncoupled oscillators in symplectically sheared coordinates: the multipliers are e^{+-i a} and
+// e^{+-i b}, and the signatures come from the signs of a and b.
+auto krein(double a, double b, double shear) -> Verdict {
+    const auto rotation = [](double x, double y) {
+        return Values{std::cos(x), 0, std::sin(x), 0, 0, std::cos(y), 0, std::sin(y),
+                      -std::sin(x), 0, std::cos(x), 0, 0, -std::sin(y), 0, std::cos(y)};
+    };
+    const auto multiply = [](const Values& x, const Values& y) {
+        Values r(16, 0.0);
+        for (std::size_t i = 0; i < 4; ++i) {
+            for (std::size_t j = 0; j < 4; ++j) {
+                for (std::size_t k = 0; k < 4; ++k) {
+                    r.at(i * 4 + j) += x.at(i * 4 + k) * y.at(k * 4 + j);
+                }
+            }
+        }
+        return r;
+    };
+    // q' = S q, p' = S^-T p is symplectic.
+    const Values s{1, shear, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, -shear, 1};
+    const Values inverse{1, -shear, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, shear, 1};
+    const auto spectrum = hamiltonian_spectrum(multiply(multiply(s, rotation(a, b)), inverse), 4, 1e-12);
+    if (!spectrum) {
+        return std::string{to_string_view(spectrum.error())};
+    }
+    const double apart = std::min({std::abs(std::sin(a)), std::abs(std::sin(b)),
+                                   std::abs(std::cos(a) - std::cos(b))});
+    if (spectrum->reciprocal_defect > 1e-6) {
+        return "not reciprocal";
+    }
+    if (spectrum->stability == HamiltonianStability::unstable) {
+        return "called unstable";
+    }
+    if (apart > 0.05) {
+        if (spectrum->stability != HamiltonianStability::strongly_stable) {
+            return "undecided although apart";
+        }
+        int total = 0;
+        for (const auto& mu : spectrum->multipliers) {
+            const bool first = std::abs(mu.value.real() - std::cos(a)) < std::abs(mu.value.real() - std::cos(b));
+            const double angle = first ? a : b;
+            const int wanted = (mu.value.imag() > 0) == (std::sin(angle) > 0) ? -1 : 1;
+            total += mu.krein_signature == wanted ? 1 : 0;
+        }
+        // e^{i a} belongs to the first oscillator with the sign of sin a.
+        if (total != 4) {
+            return std::format("{} signatures right", total);
+        }
+    }
+    return fuzz::pass();
+}
+
 // S diag(values) S^-1: the verdict may be undecided, never wrong.
 auto verdict_is_never_wrong(const Values& s, const Values& lambda, double noise) -> Verdict {
     Values basis = identity();
@@ -544,6 +679,60 @@ auto main() -> int {
                   },
                   fuzz::mixed(fuzz::reals(-3, 3), fuzz::any_real(), 0.1), fuzz::reals(-3, 3),
                   fuzz::mixed(fuzz::reals(0.5, 9), fuzz::any_real(), 0.1))
+        .function("principal_fundamental_matrix",
+                  [](double a, double t0, double t) {
+                      return principal_fundamental_matrix(
+                          [a](double, std::span<double> out) -> Result<void> {
+                              out[0] = a;
+                              return {};
+                          },
+                          1, t0, t, {.max_steps = 2000});
+                  },
+                  fuzz::any_real(), fuzz::any_real(), fuzz::any_real())
+        .function("hamiltonian_spectrum",
+                  [](const Values& m, double e) -> Result<double> {
+                      const auto r = hamiltonian_spectrum(m, 2, e);
+                      if (!r) {
+                          return make_error<double>(r.error());
+                      }
+                      return r->reciprocal_defect;
+                  },
+                  fuzz::vectors_of(fuzz::mixed(fuzz::one_of(std::vector<double>{1, 0, -1, 2, 0.5}), fuzz::any_real(), 0.05), 4, 4),
+                  fuzz::mixed(fuzz::magnitudes(-14, 1), fuzz::any_real(), 0.2))
+        .function("complex_floquet_factorisation",
+                  [](const Values& a) -> Result<std::vector<Complex>> {
+                      const auto m = monodromy(periodic(a, Values(9, 0.0), Values(9, 0.0), 1.0), kN, 1.0);
+                      if (!m) {
+                          return make_error<std::vector<Complex>>(m.error());
+                      }
+                      const auto f = complex_floquet_factorisation(*m);
+                      if (!f) {
+                          return make_error<std::vector<Complex>>(f.error());
+                      }
+                      return f->periodic_factor(0.5);
+                  },
+                  matrices(4))
+        .function("orbit_monodromy",
+                  [](double x, double t) -> Result<double> {
+                      const OdeRhs f = [](double, std::span<const double> y, std::span<double> d) -> Result<void> {
+                          d[0] = y[1];
+                          d[1] = -y[0];
+                          return {};
+                      };
+                      const auto r = orbit_monodromy(f, Values{x, 0.0}, t, {.integration = {.max_steps = 3000}});
+                      if (!r) {
+                          return make_error<double>(r.error());
+                      }
+                      return r->matrix[0] + r->error_estimate + r->closing_defect;
+                  },
+                  fuzz::any_real(), fuzz::any_real())
+        // ComplexFloquetFactorisation::exponent_matrix, ComplexFloquetFactorisation::residual,
+        // ComplexFloquetFactorisation::periodic_factor
+        .law("the fundamental matrices compose", fundamental_composes, matrices(1.5), matrices(1.5),
+             fuzz::reals(-2, 2), fuzz::reals(-2, 2), fuzz::reals(-2, 2))
+        .law("complex normal form", complex_form, matrices(2), matrices(1.5), periods(), fuzz::reals(0, 1))
+        .law("Krein signatures of sheared oscillators", krein, fuzz::reals(-3, 3), fuzz::reals(-3, 3),
+             fuzz::reals(-2, 2))
         // Monodromy::dimension, Monodromy::period, Monodromy::matrix, Monodromy::error_estimate
         .law("constant A gives exp(AT)", constant_is_exponential, matrices(3), periods())
         // Monodromy::trace_integral, Monodromy::liouville_defect, Monodromy::fundamental,

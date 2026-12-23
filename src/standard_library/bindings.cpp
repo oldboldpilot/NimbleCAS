@@ -7,6 +7,7 @@ import std;
 import nimblecas.library;
 
 namespace nimblecas {
+auto bind_abelian_group(Library& library) -> void;
 auto bind_adaptive(Library& library) -> void;
 auto bind_analysis(Library& library) -> void;
 auto bind_analytics(Library& library) -> void;
@@ -59,6 +60,7 @@ auto bind_floquet(Library& library) -> void;
 auto bind_frobenius(Library& library) -> void;
 auto bind_futures(Library& library) -> void;
 auto bind_fxstrat(Library& library) -> void;
+auto bind_galois(Library& library) -> void;
 auto bind_graph(Library& library) -> void;
 auto bind_homotopy(Library& library) -> void;
 auto bind_hyptest(Library& library) -> void;
@@ -103,6 +105,7 @@ auto bind_pde(Library& library) -> void;
 auto bind_pdeham(Library& library) -> void;
 auto bind_pdenum(Library& library) -> void;
 auto bind_pfd(Library& library) -> void;
+auto bind_planar_systems(Library& library) -> void;
 auto bind_polyexpr(Library& library) -> void;
 auto bind_portfolio(Library& library) -> void;
 auto bind_pricing(Library& library) -> void;
@@ -160,6 +163,7 @@ auto bind_wavelets(Library& library) -> void;
 auto bind_yieldcurve(Library& library) -> void;
 auto bind_ztransform(Library& library) -> void;
 auto bind_all(Library& library) -> void {
+    bind_abelian_group(library);
     bind_adaptive(library);
     bind_analysis(library);
     bind_analytics(library);
@@ -212,6 +216,7 @@ auto bind_all(Library& library) -> void {
     bind_frobenius(library);
     bind_futures(library);
     bind_fxstrat(library);
+    bind_galois(library);
     bind_graph(library);
     bind_homotopy(library);
     bind_hyptest(library);
@@ -256,6 +261,7 @@ auto bind_all(Library& library) -> void {
     bind_pdeham(library);
     bind_pdenum(library);
     bind_pfd(library);
+    bind_planar_systems(library);
     bind_polyexpr(library);
     bind_portfolio(library);
     bind_pricing(library);
