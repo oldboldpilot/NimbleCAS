@@ -48,6 +48,9 @@ the `f ≡ 1` step (and the bare/shifted delta) are recognised structurally. A p
 `u(t − a) · g(t)` is **not** guessed at — it returns `not_implemented` rather than a
 wrong transform.
 
+A shift `t + c` with a number `c > 0` puts the step or impulse before `t = 0`: the step
+transforms to `1/s` and the impulse to `0`. A symbolic shift is read as a delay.
+
 ## Inverse transform
 
 ```cpp
@@ -115,6 +118,7 @@ transform is simplified before it is returned.
 | A product of two or more `t`-dependent factors (e.g. `t · sin(t)`) | `MathError::not_implemented` |
 | An `exp`/`sin`/`cos` argument that is not linear in `t` | `MathError::not_implemented` |
 | A `dirac`/`heaviside` argument that is not a shift `t − a` | `MathError::not_implemented` |
+| A power or product that expands beyond degree 1000 | `MathError::not_implemented` |
 | The factorial `n!` in `L{t^n}` (or `(k−1)!` in the inverse) overflows `int64` | `MathError::overflow` |
 | Inverse: `F(s)` is not a rational function of `s` | `MathError::not_implemented` |
 | Inverse: a denominator factor the table does not cover (degree > 2, repeated complex poles, irrational real poles) | `MathError::not_implemented` |

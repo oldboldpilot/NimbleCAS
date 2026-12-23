@@ -1196,14 +1196,139 @@ auto strike(const Built& built, double t, const std::vector<Barrier>& near,
     return {};
 }
 
+// The friction of points at rest, x with two components for each point. The accelerations along
+// their planes and the normal forces are affine in x:
+//     pull = pull0 + w x,  normal = normal0 + z x.
+// Each force has to be the nearest point of its disc, of radius friction times normal, to the
+// force less step times the pull: x_i = P_i(x_i - step pull_i).
+struct RestingFriction {
+    std::vector<std::vector<double>> w;  // 2 points rows
+    std::vector<std::vector<double>> z;  // points rows
+    std::vector<double> pull0;
+    std::vector<double> normal0;
+    std::vector<double> friction;
+    double step = 1.0;
+};
+
+auto plus_product(double from, const std::vector<double>& row, const std::vector<double>& x)
+    -> double {
+    return std::inner_product(row.begin(), row.end(), x.begin(), from);
+}
+
+// x_i - P_i(x_i - step pull_i), with the matrix of its derivatives.
+auto friction_misses(const RestingFriction& q, const std::vector<double>& x,
+                     std::vector<std::vector<double>>& derivative) -> std::vector<double> {
+    const std::size_t n = x.size();
+    std::vector<double> out(n, 0.0);
+    for (std::size_t i = 0; i < q.friction.size(); ++i) {
+        const std::size_t one = 2 * i;
+        const std::size_t two = one + 1;
+        const double p1 = plus_product(q.pull0.at(one), q.w.at(one), x);
+        const double p2 = plus_product(q.pull0.at(two), q.w.at(two), x);
+        const double normal = plus_product(q.normal0.at(i), q.z.at(i), x);
+        const double most = q.friction.at(i) * std::max(normal, 0.0);
+        const double g1 = x.at(one) - q.step * p1;
+        const double g2 = x.at(two) - q.step * p2;
+        const double size = std::hypot(g1, g2);
+        const bool inside = size <= most;
+        const double u1 = size > 0.0 ? g1 / size : 0.0;
+        const double u2 = size > 0.0 ? g2 / size : 0.0;
+        out.at(one) = inside ? q.step * p1 : x.at(one) - most * u1;
+        out.at(two) = inside ? q.step * p2 : x.at(two) - most * u2;
+        for (std::size_t k = 0; k < n; ++k) {
+            const double w1 = q.step * q.w.at(one).at(k);
+            const double w2 = q.step * q.w.at(two).at(k);
+            if (inside) {
+                derivative.at(one).at(k) = w1;
+                derivative.at(two).at(k) = w2;
+                continue;
+            }
+            const double e1 = k == one ? 1.0 : 0.0;
+            const double e2 = k == two ? 1.0 : 0.0;
+            const double radius = normal > 0.0 ? q.friction.at(i) * q.z.at(i).at(k) : 0.0;
+            const double d1 = e1 - w1;
+            const double d2 = e2 - w2;
+            const double along = u1 * d1 + u2 * d2;
+            const double turn = most / size;
+            derivative.at(one).at(k) = e1 - u1 * radius - turn * (d1 - u1 * along);
+            derivative.at(two).at(k) = e2 - u2 * radius - turn * (d2 - u2 * along);
+        }
+    }
+    return out;
+}
+
+// Newton's method on the misses with the damping of Levenberg and Marquardt, which keeps its
+// quadratic rate where points that repeat one another leave the forces undetermined. It starts
+// from a few projected steps and takes more of them where no Newton step helps. It ends after at
+// most 60 Newton steps.
+auto solve_resting(const RestingFriction& q, double scale) -> std::optional<std::vector<double>> {
+    const std::size_t n = q.pull0.size();
+    std::vector<double> x(n, 0.0);
+    const auto size_of = [](const std::vector<double>& v) {
+        return std::sqrt(std::inner_product(v.begin(), v.end(), v.begin(), 0.0));
+    };
+    std::vector<std::vector<double>> j(n, std::vector<double>(n, 0.0));
+    auto spare = j;
+    const auto project = [&] {
+        const auto miss = friction_misses(q, x, spare);
+        std::ranges::transform(x, miss, x.begin(), std::minus<>{});
+    };
+    for (int i = 0; i < 20; ++i) {
+        project();
+    }
+    for (int it = 0; it < 60; ++it) {
+        const auto miss = friction_misses(q, x, j);
+        const double size = size_of(miss);
+        if (size <= 1e-13 * scale) {
+            return x;
+        }
+        std::vector<std::vector<double>> normal(n, std::vector<double>(n, 0.0));
+        std::vector<double> right(n, 0.0);
+        auto m = miss.begin();
+        for (const auto& row : j) {
+            for (std::size_t a = 0; a < n; ++a) {
+                right.at(a) -= row.at(a) * *m;
+                for (std::size_t b = 0; b < n; ++b) {
+                    normal.at(a).at(b) += row.at(a) * row.at(b);
+                }
+            }
+            ++m;
+        }
+        const double damping = std::min(1e-3, (size / scale) * (size / scale));
+        for (std::size_t a = 0; a < n; ++a) {
+            normal.at(a).at(a) += damping;
+        }
+        const auto move = solve_semidefinite(std::move(normal), right).first;
+        double part = 1.0;
+        bool better = false;
+        std::vector<double> to = x;
+        for (int halving = 0; halving < 20 && !better; ++halving, part *= 0.5) {
+            std::ranges::transform(x, move, to.begin(),
+                                   [part](double a, double d) { return a + part * d; });
+            better = size_of(friction_misses(q, to, spare)) < (1.0 - 1e-4 * part) * size;
+        }
+        if (better) {
+            x = std::move(to);
+        } else {
+            for (int i = 0; i < 100; ++i) {
+                project();
+            }
+        }
+    }
+    if (size_of(friction_misses(q, x, spare)) <= 1e-11 * scale) {
+        return x;
+    }
+    return std::nullopt;
+}
+
 // The friction of the points that are at rest on their planes, all together: each force in the
 // disc that its normal force allows, against the acceleration where the point starts to slide.
-// Found by projected steps, which converge for given normal forces; those inside the disc hold,
-// those on its rim slide against the force.
+// Those inside the disc hold, those on its rim slide against the force.
 auto at_rest_friction(const Built& built, double t, const std::vector<BodyState>& states,
                       const std::vector<Frame>& frames, Modes& modes, double scale)
     -> Checked<void> {
     std::vector<std::size_t> resting_points;
+    RestingFriction q;
     double reach = 0.0;  // a bound on how much the accelerations answer to the forces
     for (std::size_t i = 0; i < modes.holds.size(); ++i) {
         Hold& h = modes.holds.at(i);
@@ -1215,6 +1340,7 @@ auto at_rest_friction(const Built& built, double t, const std::vector<BodyState>
             continue;
         }
         resting_points.push_back(i);
+        q.friction.push_back(friction_of(built, h.what));
         const Body& body = built.bodies.at(c.body);
         double turning = 0.0;
         for (const auto& row : body.inverse) {
@@ -1227,43 +1353,90 @@ auto at_rest_friction(const Built& built, double t, const std::vector<BodyState>
     if (resting_points.empty()) {
         return {};
     }
-    const double step = 1.0 / reach;
-    bool settled = false;
-    for (int it = 0; it < 4000 && !settled; ++it) {
+    q.step = 1.0 / reach;
+    // The pulls and the normal forces at the resting points for the forces now set.
+    const auto probe = [&](std::vector<double>& pull, std::vector<double>& normal)
+        -> Checked<void> {
         const auto found = accelerate(built, t, states, modes);
         if (!found) {
             return failed(found.error(), "no accelerations for points at rest");
         }
-        double moved = 0.0;
+        pull.clear();
+        normal.clear();
         for (const std::size_t i : resting_points) {
-            Hold& h = modes.holds.at(i);
-            const Contact& c = built.mechanism.contacts.at(h.what.index);
+            const Contact& c = built.mechanism.contacts.at(modes.holds.at(i).what.index);
             const Frame& f = frames.at(c.body);
             const auto [a, b] = two_across(c.normal);
-            const Vector3 pull = second(along(c, f, a), found->of) * a +
-                                 second(along(c, f, b), found->of) * b;
-            const double most = friction_of(built, h.what) * std::max(found->normal.at(i), 0.0);
-            Vector3 next = *h.given - step * pull;
-            if (length(next) > most) {
-                next = (most / length(next)) * next;
-            }
-            moved = std::max(moved, length(next - *h.given));
-            h.given = next;
+            pull.push_back(second(along(c, f, a), found->of));
+            pull.push_back(second(along(c, f, b), found->of));
+            normal.push_back(found->normal.at(i));
         }
-        settled = moved <= 1e-13 * scale;
+        return {};
+    };
+    if (const auto done = probe(q.pull0, q.normal0); !done) {
+        return std::unexpected(done.error());
     }
-    if (!settled) {
+    const std::size_t n = q.pull0.size();
+    q.w.assign(n, std::vector<double>(n, 0.0));
+    q.z.assign(resting_points.size(), std::vector<double>(n, 0.0));
+    std::vector<double> pull;
+    std::vector<double> normal;
+    std::size_t column = 0;
+    for (const std::size_t i : resting_points) {
+        Hold& h = modes.holds.at(i);
+        const auto [a, b] = two_across(built.mechanism.contacts.at(h.what.index).normal);
+        for (const Vector3& way : {a, b}) {
+            h.given = way;
+            if (const auto done = probe(pull, normal); !done) {
+                return std::unexpected(done.error());
+            }
+            for (std::size_t r = 0; r < n; ++r) {
+                q.w.at(r).at(column) = pull.at(r) - q.pull0.at(r);
+            }
+            for (std::size_t r = 0; r < resting_points.size(); ++r) {
+                q.z.at(r).at(column) = normal.at(r) - q.normal0.at(r);
+            }
+            ++column;
+        }
+        h.given = Vector3{};
+    }
+    const auto solved = solve_resting(q, scale);
+    if (!solved) {
         return failed(MathError::not_implemented,
                       "no friction forces were found for the points at rest");
     }
-    const auto found = accelerate(built, t, states, modes);
-    if (!found) {
-        return failed(found.error(), "no accelerations for points at rest");
-    }
+    auto value = solved->begin();
     for (const std::size_t i : resting_points) {
         Hold& h = modes.holds.at(i);
-        const double most = friction_of(built, h.what) * std::max(found->normal.at(i), 0.0);
-        const double size = length(*h.given);
+        const auto [a, b] = two_across(built.mechanism.contacts.at(h.what.index).normal);
+        const double first = *value++;
+        h.given = first * a + *value++ * b;
+    }
+    // The check, on the accelerations themselves and not on their affine form.
+    if (const auto done = probe(pull, normal); !done) {
+        return std::unexpected(done.error());
+    }
+    auto value_at_point = solved->begin();
+    auto pulled = pull.begin();
+    std::size_t k = 0;
+    for (const std::size_t i : resting_points) {
+        Hold& h = modes.holds.at(i);
+        const double first = *value_at_point++;
+        const double other = *value_at_point++;
+        const double most = q.friction.at(k) * std::max(normal.at(k), 0.0);
+        ++k;
+        double g1 = first - q.step * *pulled++;
+        double g2 = other - q.step * *pulled++;
+        const double reached = std::hypot(g1, g2);
+        if (reached > most) {
+            g1 *= most / reached;
+            g2 *= most / reached;
+        }
+        if (std::hypot(g1 - first, g2 - other) > 1e-9 * scale) {
+            return failed(MathError::not_implemented,
+                          "the friction forces found for the points at rest do not check");
+        }
+        const double size = std::hypot(first, other);
         h.stick = !(size > 0.0 && size >= most - 1e-9 * scale);
         if (!h.stick) {
             h.way = (-1.0 / size) * *h.given;

@@ -52,6 +52,24 @@ auto shooting(TestContext& t) -> void {
     }
     t.expect(!correct_orbit({{(*l4)[0][0], 0.0, 0.0}, {}}, 2.0, kMu) && !correct_orbit(guess, 0.0, kMu),
              "an equilibrium is no orbit");
+    // A guess that keeps passing close to the Moon is given up after a bounded amount of work. The
+    // unit of time is what a long flight takes, so that the build does not matter.
+    const auto seconds = [](const auto& run) {
+        const auto begin = std::chrono::steady_clock::now();
+        run();
+        return std::chrono::duration<double>(std::chrono::steady_clock::now() - begin).count();
+    };
+    const double unit = seconds([&] {
+        for (int i = 0; i < 200; ++i) {
+            t.expect(cr3bp_propagate(halo->state, 5.0 * halo->period, kMu).has_value(), "flight");
+        }
+    });
+    const double spent = seconds([&] {
+        t.expect(correct_orbit({{1.0 - kMu + 0.1, 0.01, 0.02}, {0.0, 0.0, 0.1}}, 20.0, kMu, 4) ==
+                     std::unexpected(MathError::not_converged),
+                 "a hopeless guess");
+    });
+    t.expect(spent < 5.0 * unit, "in bounded time");
 }
 
 auto families(TestContext& t) -> void {

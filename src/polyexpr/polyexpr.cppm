@@ -15,6 +15,7 @@ import nimblecas.polynomial;
 
 export namespace nimblecas {
 
+// A power that expands beyond degree 10000 is not_implemented.
 [[nodiscard]] auto to_polynomial(const Expr& u, std::string_view var) -> Result<Polynomial>;
 [[nodiscard]] auto from_polynomial(const Polynomial& p, std::string_view var) -> Expr;
 
@@ -47,15 +48,27 @@ inline constexpr bool always_false = false;
     return std::nullopt;
 }
 
-[[nodiscard]] auto power_via_repeated_multiply(const Polynomial& base, std::int64_t exp)
-    -> Result<Polynomial> {
-    Polynomial acc = Polynomial::constant(1);
-    for (std::int64_t k = 0; k < exp; ++k) {
-        auto next = acc.multiply(base);
-        if (!next) {
-            return next;
+// The highest degree a power is expanded to.
+constexpr std::int64_t max_degree = 10000;
+
+// By squaring, so a huge power of a constant costs 63 steps at most before it overflows or ends.
+[[nodiscard]] auto power_by_squaring(Polynomial base, std::int64_t exp) -> Result<Polynomial> {
+    if (base.degree() > 0 && exp > max_degree / base.degree()) {
+        return make_error<Polynomial>(MathError::not_implemented);
+    }
+    Result<Polynomial> acc = Polynomial::constant(1);
+    while (acc && exp > 0) {
+        if (exp % 2 != 0) {
+            acc = acc->multiply(base);
         }
-        acc = *next;
+        exp /= 2;
+        if (acc && exp > 0) {
+            auto square = base.multiply(base);
+            if (!square) {
+                return square;
+            }
+            base = std::move(*square);
+        }
     }
     return acc;
 }
@@ -112,7 +125,7 @@ auto to_polynomial(const Expr& u, std::string_view var) -> Result<Polynomial> {
                 if (!base) {
                     return base;
                 }
-                return power_via_repeated_multiply(*base, *exp);
+                return power_by_squaring(std::move(*base), *exp);
             } else if constexpr (std::is_same_v<T, FunctionNode>) {
                 return make_error<Polynomial>(MathError::not_implemented);  // not a polynomial
             } else {

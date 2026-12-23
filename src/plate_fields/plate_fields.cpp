@@ -9,6 +9,7 @@ import nimblecas.simulation;
 import nimblecas.sparse_solvers;
 import nimblecas.stationary;
 import nimblecas.finite_elements;
+import nimblecas.eigensolve;
 
 namespace nimblecas::sim {
 namespace {
@@ -118,6 +119,192 @@ auto conductances(const SimplexMesh& mesh, double sheet, std::span<const PlatePo
         }
         return out;
     });
+}
+
+using Reals = std::vector<double>;
+
+auto dot(const Reals& a, const Reals& b) -> double {
+    return std::inner_product(a.begin(), a.end(), b.begin(), 0.0);
+}
+
+// The modes that the start v excites in x' = -A x, A symmetric, by the Lanczos process with full
+// reorthogonalization: e^(-At) v = sum of shapes[k] exp(-rates[k] t).
+struct Decay {
+    Reals rates;
+    std::vector<Reals> shapes;
+};
+
+auto decay(const std::function<Reals(const Reals&)>& times_a, Reals v, std::size_t steps)
+    -> Result<Decay> {
+    const double size = std::sqrt(dot(v, v));
+    if (!(size > 0.0) || steps == 0) {
+        return Decay{};
+    }
+    std::ranges::for_each(v, [size](double& x) { x /= size; });
+    std::vector<Reals> basis{std::move(v)};
+    Reals diagonal;
+    Reals off;
+    double scale = 0.0;
+    while (true) {
+        Reals w = times_a(basis.back());
+        diagonal.push_back(dot(w, basis.back()));
+        scale = std::max(scale, std::sqrt(dot(w, w)));
+        for (int pass = 0; pass < 2; ++pass) {
+            for (const Reals& q : basis) {
+                const double along = dot(w, q);
+                std::ranges::transform(w, q, w.begin(),
+                                       [along](double x, double y) { return x - along * y; });
+            }
+        }
+        const double rest = std::sqrt(dot(w, w));
+        if (basis.size() >= steps || !(rest > 1e-12 * scale)) {
+            break;
+        }
+        off.push_back(rest);
+        std::ranges::for_each(w, [rest](double& x) { x /= rest; });
+        basis.push_back(std::move(w));
+    }
+    return divide_and_conquer(diagonal, off).transform([&](const EigenSpectrum& spectrum) {
+        Decay out;
+        for (const EigenPair& pair : spectrum.pairs) {
+            out.rates.push_back(pair.value.real());
+            const double weight = size * pair.vector.front().real();
+            Reals shape(basis.front().size(), 0.0);
+            auto part = pair.vector.begin();
+            for (const Reals& q : basis) {
+                const double amount = weight * (part++)->real();
+                std::ranges::transform(shape, q, shape.begin(), [amount](double x, double y) {
+                    return x + amount * y;
+                });
+            }
+            out.shapes.push_back(std::move(shape));
+        }
+        return out;
+    });
+}
+
+// The step responses of a mesh, with at most `steps` Lanczos vectors for each port.
+auto modes_of(const SimplexMesh& mesh, const PlateMaterial& material,
+              std::span<const PlatePort> ports, std::size_t steps) -> Result<PlateModes> {
+    const double sheet = material.conductivity * material.thickness;
+    const double storage = material.capacity * material.thickness;
+    return make_space(mesh, 1).and_then([&](const FeSpace& space) -> Result<PlateModes> {
+        const auto owner = owners(space, ports);
+        const auto matrix = conduction(space, sheet);
+        const auto mass = assemble_mass(space, [storage](const FePoint&) { return storage; });
+        if (!owner || !matrix || !mass) {
+            return std::unexpected(!owner ? owner.error()
+                                          : (!matrix ? matrix.error() : mass.error()));
+        }
+        const auto steady = conductances(mesh, sheet, ports);
+        if (!steady) {
+            return std::unexpected(steady.error());
+        }
+        // The vertices that no port holds, and 1 / sqrt of their heat capacity.
+        std::vector<std::size_t> inner;
+        std::vector<std::optional<std::size_t>> at(space.nodes.size());
+        Reals root;
+        auto k = owner->begin();
+        std::size_t node = 0;
+        for (const auto& row : mass->rows) {
+            if (!*k) {
+                double capacity = 0.0;
+                for (const auto& entry : row) {
+                    capacity += entry.value;
+                }
+                at.at(node) = inner.size();
+                inner.push_back(node);
+                root.push_back(1.0 / std::sqrt(capacity));
+            }
+            ++k;
+            ++node;
+        }
+        const auto times_a = [&](const Reals& x) {
+            Reals out;
+            auto scale = root.begin();
+            for (const std::size_t p : inner) {
+                double sum = 0.0;
+                for (const auto& entry : matrix->rows.at(p)) {
+                    if (const auto& q = at.at(entry.column)) {
+                        sum += entry.value * root.at(*q) * x.at(*q);
+                    }
+                }
+                out.push_back(sum * *scale++);
+            }
+            return out;
+        };
+        // w[i]: how the scaled inner values flow into port i.
+        std::vector<Reals> w(ports.size(), Reals(inner.size(), 0.0));
+        auto held = owner->begin();
+        for (const auto& row : matrix->rows) {
+            if (*held) {
+                for (const auto& entry : row) {
+                    if (const auto& q = at.at(entry.column)) {
+                        w.at(**held).at(*q) += entry.value * root.at(*q);
+                    }
+                }
+            }
+            ++held;
+        }
+        PlateModes out;
+        out.conductance = *steady;
+        for (std::size_t j = 0; j < ports.size(); ++j) {
+            out.ports.push_back(ports.subspan(j).front().name);
+            // The start less the steady state: minus the steady values, which solve
+            // K inner = -(the couplings to port j).
+            const EllipticProblem problem{
+                .diffusion = [sheet](const FePoint&) { return sheet; },
+                .velocity = {},
+                .reaction = {},
+                .source = {},
+                .dirichlet = [&ports, j](const FePoint& x) -> std::optional<double> {
+                    std::size_t n = 0;
+                    for (const auto& port : ports) {
+                        if (port.holds(x)) {
+                            return n == j ? 1.0 : 0.0;
+                        }
+                        ++n;
+                    }
+                    return std::nullopt;
+                },
+                .robin = {},
+                .flux = {},
+            };
+            const auto u = solve_elliptic(space, problem);
+            if (!u) {
+                return std::unexpected(u.error());
+            }
+            Reals v;
+            auto scale = root.begin();
+            for (const std::size_t p : inner) {
+                v.push_back(-u->at(p) / *scale++);
+            }
+            const auto modes = decay(times_a, std::move(v), std::min(steps, inner.size()));
+            if (!modes) {
+                return std::unexpected(modes.error());
+            }
+            out.rates.push_back(modes->rates);
+            auto& of_port = out.residues.emplace_back();
+            for (const Reals& into : w) {
+                auto& residues = of_port.emplace_back();
+                for (const Reals& shape : modes->shapes) {
+                    residues.push_back(dot(into, shape));
+                }
+            }
+        }
+        return out;
+    });
+}
+
+auto fits(const SimplexMesh& mesh, const PlateMaterial& material) -> Result<void> {
+    if (mesh.dimension != 2 || !positive(material.conductivity) || !positive(material.capacity) ||
+        !positive(material.thickness)) {
+        return refuse<void>();
+    }
+    if (mesh.vertices.size() > max_plate_nodes) {
+        return refuse<void>(MathError::not_implemented);
+    }
+    return {};
 }
 
 }  // namespace
@@ -275,6 +462,93 @@ auto plate_network(std::string name, const PlateConductance& plate, Domain domai
         c.loss = Expr::sum(std::move(power));
     }
     return c;
+}
+
+auto plate_modes(const SimplexMesh& mesh, const PlateMaterial& material,
+                 std::span<const PlatePort> ports) -> Result<PlateModes> {
+    return fits(mesh, material).and_then(
+        [&] { return modes_of(mesh, material, ports, max_plate_nodes); });
+}
+
+auto plate_step_flow(const PlateModes& modes, std::size_t i, std::size_t j, double t)
+    -> Result<double> {
+    if (j >= modes.rates.size() || j >= modes.residues.size() || j >= modes.ports.size() ||
+        i >= modes.residues.at(j).size() || i >= modes.conductance.size() ||
+        j >= modes.conductance.at(i).size() ||
+        modes.residues.at(j).at(i).size() != modes.rates.at(j).size() || !positive(t)) {
+        return refuse<double>();
+    }
+    double out = modes.conductance.at(i).at(j);
+    auto residue = modes.residues.at(j).at(i).begin();
+    for (const double rate : modes.rates.at(j)) {
+        out += *residue++ * std::exp(-rate * t);
+    }
+    return out;
+}
+
+auto plate_step_error(const SimplexMesh& mesh, const PlateMaterial& material,
+                      std::span<const PlatePort> ports, std::span<const double> times)
+    -> Result<PlateStepError> {
+    if (times.empty() || !std::ranges::all_of(times, positive)) {
+        return refuse<PlateStepError>();
+    }
+    const auto coarse = plate_modes(mesh, material, ports);
+    if (!coarse) {
+        return std::unexpected(coarse.error());
+    }
+    const auto finer = refine_mesh(mesh);
+    if (!finer) {
+        return std::unexpected(finer.error());
+    }
+    constexpr std::size_t steps = 200;
+    const auto fine = modes_of(finer->mesh, material, ports, steps);
+    // Where the process was cut short, a shorter one has to give the same.
+    std::size_t held = 0;
+    for (const auto& vertex : finer->mesh.vertices) {
+        held += std::ranges::any_of(ports, [&](const PlatePort& p) { return p.holds(vertex); })
+                    ? 1U
+                    : 0U;
+    }
+    const bool cut = finer->mesh.vertices.size() > steps + held;
+    const auto check = cut ? modes_of(finer->mesh, material, ports, steps - 30) : fine;
+    if (!fine || !check) {
+        return std::unexpected(!fine ? fine.error() : check.error());
+    }
+    PlateStepError out{.ports = fine->ports,
+                       .times = {times.begin(), times.end()},
+                       .flow = {},
+                       .change = {},
+                       .vertices = finer->mesh.vertices.size()};
+    double scale = 0.0;
+    for (const auto& row : fine->conductance) {
+        for (const double g : row) {
+            scale = std::max(scale, std::abs(g));
+        }
+    }
+    bool settled = true;
+    for (const double t : times) {
+        auto& flow = out.flow.emplace_back();
+        auto& change = out.change.emplace_back();
+        for (std::size_t i = 0; i < ports.size(); ++i) {
+            auto& values = flow.emplace_back();
+            auto& moved = change.emplace_back();
+            for (std::size_t j = 0; j < ports.size(); ++j) {
+                const auto f = plate_step_flow(*fine, i, j, t);
+                const auto g = plate_step_flow(*check, i, j, t);
+                const auto c = plate_step_flow(*coarse, i, j, t);
+                if (!f || !g || !c) {
+                    return refuse<PlateStepError>();
+                }
+                settled = settled && std::abs(*f - *g) <= 1e-6 * (scale + std::abs(*f));
+                values.push_back(*f);
+                moved.push_back(std::abs(*f - *c));
+            }
+        }
+    }
+    if (!settled) {
+        return refuse<PlateStepError>(MathError::not_implemented);
+    }
+    return out;
 }
 
 }  // namespace nimblecas::sim

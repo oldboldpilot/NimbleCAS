@@ -2,7 +2,7 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/svd/svd.cppm`. The Jacobi kernel it calls is `real_jacobi_svd` in `src/eigensolve/eigensolve.cppm` (`dense.cpp`).
+Source: `src/svd/svd.cppm`.
 
 Numeric thin **singular value decomposition** (one-sided Jacobi) and **polar
 decomposition**, plus an exact-over-`Q` slice of the singular spectrum. Like
@@ -19,14 +19,15 @@ import nimblecas.svd;
 
 Depends on [`core`](core.md), [`eigensolve`](eigensolve.md) (`real_jacobi_svd`, the library's one Jacobi SVD kernel), [`ratpoly`](ratpoly.md) (`Rational`),
 [`matrix`](matrix.md) (the exact rational `Matrix`, and `gram_matrix`'s
-`transpose`/`multiply`), and [`eigen`](eigen.md) (`rational_eigenvalues`, the
-source of `exact_singular_value_squares`).
+`transpose`/`multiply`), [`eigen`](eigen.md) (`rational_eigenvalues`, the
+source of `exact_singular_value_squares`), and [`eigensolve`](eigensolve.md)
+(`real_jacobi_svd`, the SVD kernel that `svd` runs).
 
 ## Honesty boundary
 
 | Product | Regime | What it returns |
 | :--- | :--- | :--- |
-| `svd` | **NUMERIC** (double) | Thin SVD `A = U·diag(sigma)·Vᵀ` by **one-sided Jacobi rotation directly on `A`** (never by forming `AᵀA` and eigendecomposing it, which would square `A`'s condition number and roughly halve attainable accuracy). Accurate to `~tol` relative. |
+| `svd` | **NUMERIC** (double) | Thin SVD `A = U·diag(sigma)·Vᵀ` by **one-sided Jacobi rotation directly on `A`** (never by forming `AᵀA` and eigendecomposing it, which would square `A`'s condition number and roughly halve attainable accuracy). `svd` calls `real_jacobi_svd` in [`eigensolve`](eigensolve.md), the real-arithmetic form of that one-sided Jacobi kernel. Accurate to `~tol` relative. |
 | `polar` | **NUMERIC** (double) | Polar decomposition `A = U·P` (`U` orthogonal, `P` symmetric PSD), built from the thin SVD. |
 | `gram_matrix` | **EXACT over `Q`** | The Gram matrix `AᵀA`, overflow-checked `Rational`. |
 | `exact_singular_value_squares` | **EXACT over `Q`, a SLICE** | The **rational** eigenvalues of `AᵀA` — i.e. the rational `sigma^2` values, with multiplicity, descending. An irrational `sigma^2` is honestly **absent** from the result, never approximated and dressed up as exact. **No function in this module ever returns an exact irrational singular value** — `sigma` itself is never claimed exact even when `sigma^2` is rational. |
@@ -41,14 +42,14 @@ Three honest consequences enforced in code:
   Rather than leaving a degenerate column at `0` (or `NaN`), it is completed
   by deterministic Gram-Schmidt against the standard basis, so `U` is always
   a real orthonormal set — verifiable via `orthonormality_defect`
-  ([`qrschur`](qrschur.md)). A singular value that underflows (below `1e-290` once
-  the data are scaled so their largest entry is near 1) counts as zero.
+  ([`qrschur`](qrschur.md)). A singular value at or below `1e-290` times the largest
+  singular value counts as zero.
 - **Determinism.** The shared kernel uses a fixed ascending pair order each
   sweep and a stable descending sort of `sigma`, with `U`/`V` columns carried
-  under the same permutation. This module adds a fixed sign convention (each column's largest-magnitude
-  entry, lowest index on ties, is forced non-negative — negating the paired
-  `U` **and** `V` column together) eliminate the usual sign/order
-  nondeterminism of Jacobi-family SVD.
+  under the same permutation. This module adds a fixed sign convention: each
+  column's largest-magnitude entry (lowest index on ties) is made non-negative,
+  negating the paired `U` and `V` columns together. Together these remove the
+  usual sign and order nondeterminism of Jacobi-family SVD.
 
 `exact_singular_value_squares` is a genuine **slice**: for a typical matrix
 most or all of `sigma^2` are irrational and simply do not appear in the
@@ -75,7 +76,7 @@ All entry points are free functions in namespace `nimblecas`, `[[nodiscard]]`.
 
 | Function | Signature | Behavior |
 | :--- | :--- | :--- |
-| `svd` (span) | `auto svd(std::span<const double> a, std::size_t rows, std::size_t cols, double tol = 1e-12, std::size_t max_sweeps = 60) -> Result<NumericSvd>` | Thin SVD of the `rows x cols` row-major `a` by one-sided Jacobi. `k = min(rows, cols)`. `tol` is the largest cosine left between two columns; the kernel never uses less than `4ε`. |
+| `svd` (span) | `auto svd(std::span<const double> a, std::size_t rows, std::size_t cols, double tol = 1e-12, std::size_t max_sweeps = 60) -> Result<NumericSvd>` | Thin SVD of the `rows x cols` row-major `a` by one-sided Jacobi. `k = min(rows, cols)`. `tol` is the largest cosine left between two columns, and never less than `4ε`. |
 | `svd` (Matrix) | `auto svd(const Matrix& a, double tol = 1e-12, std::size_t max_sweeps = 60) -> Result<NumericSvd>` | Converts every exact `Rational` entry to `double` first — **lossy**; leaves the exact regime entirely. Use `gram_matrix`/`exact_singular_value_squares` to stay exact. |
 | `svd_residual` | `auto svd_residual(const NumericSvd& d, std::span<const double> a) -> Result<double>` | Frobenius residual `‖U·diag(sigma)·Vᵀ − A‖_F`. |
 
@@ -165,17 +166,17 @@ sq[1].first == ri(5)  && sq[1].second == 1;   // sigma^2 = 5  (mult 1) — secon
 
 // NUMERIC polar decomposition of the same A: U orthogonal, P symmetric PSD, P^2 == A^T*A.
 const auto pd = polar(ad, 2).value();
-polar_residual(pd, ad).value();   // ~ 1e-13 (‖U*P - A‖_F)
+polar_residual(pd, ad).value();   // ~1e-13 (||U*P - A||_F) (measurement conditions not stated)
 
 // A zero singular value still yields a genuine orthonormal U: diag(3,-2,0), sigma=(3,2,0).
 const std::vector<double> z{3, 0, 0, 0, -2, 0, 0, 0, 0};
 const auto dz = svd(z, 3, 3).value();
 dz.singular_values;  // {3, 2, 0} — descending, non-negative
-orthonormality_defect(dz.u, dz.rows, 3).value();  // ~ 0 (even the sigma=0 column)
+orthonormality_defect(dz.u, dz.rows, 3).value();   // ~0, even for the sigma=0 column (measurement conditions not stated)
 
 // Error cases.
 svd(std::vector<double>{1, 2, 3}, 2, 2).error();   // MathError::domain_error (size mismatch)
-polar(std::vector<double>{1, 2, 3, 4, 5, 6}, 2).error();  // domain_error (non-square)
+polar(std::vector<double>{1, 2, 3, 4, 5, 6}, 2).error();  // domain_error (size mismatch)
 ```
 
 ## See also

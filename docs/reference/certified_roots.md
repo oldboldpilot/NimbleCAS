@@ -32,9 +32,19 @@ The options are a `RootSearchOptions`, used by `enclose_roots` and `enclose_solu
 | Field | Default | Meaning |
 |---|---|---|
 | `width` | 1e-10 | Stop dividing a box when every side is at most this times `max(1, abs(x))`. Between 1e-15 and 1. |
-| `max_boxes` | 200000 | The number of boxes to examine. |
+| `max_boxes` | 200000 | The number of boxes to examine. Above 0. |
 
 `polynomial_root_discs` takes no options.
+
+## Signatures
+
+The declarations from `src/certified_roots/certified_roots.cppm`, in the namespace `nimblecas`. Comments are left out. The prose above covers them.
+
+```cpp
+[[nodiscard]] auto enclose_roots(const EnclosedFunction& f, const RealEnclosure& range, const RootSearchOptions& options = {}) -> Result<EnclosedRoots>;
+[[nodiscard]] auto enclose_solutions(const EnclosedSystem& system, const RootBox& box, const RootSearchOptions& options = {}) -> Result<EnclosedRoots>;
+[[nodiscard]] auto polynomial_root_discs(std::span<const std::complex<double>> coefficients) -> Result<std::vector<RootDisc>>;
+```
 
 ## Results and types
 
@@ -47,13 +57,13 @@ The options are a `RootSearchOptions`, used by `enclose_roots` and `enclose_solu
 | `RootDisc` | `centre`, `radius` and `count`: a disc that holds exactly `count` zeros, with their multiplicity. |
 
 `polynomial_root_discs` returns disjoint discs that hold all the zeros of the polynomial. The
-coefficients are taken as exact. Discs of zeros too close to separate are united.
+coefficients are taken as exact. Discs of zeros too close to separate are united. Leading coefficients that are 0 are ignored.
 
 ## Errors
 
 | Error | When |
 |---|---|
-| `domain_error` | An infinite range or bad options in `enclose_roots`. A system that does not return n functions with n derivatives each, or a box with no variables, in `enclose_solutions`. The zero polynomial, a coefficient that is not finite, or a degree above 200, in `polynomial_root_discs`. |
+| `domain_error` | `enclose_roots`: an infinite range, bad options, or an empty function. `enclose_solutions`: bad options, a box with no variables, more than 20 variables or a side that is not finite, no system, or a system that does not return n functions with n derivatives each. `polynomial_root_discs`: the zero polynomial, a coefficient that is not finite, or a degree above 200. |
 | `not_converged` | `enclose_roots` and `enclose_solutions` when `max_boxes` is exceeded. |
 | `overflow` | `polynomial_root_discs` when the discs cannot be computed in double precision. |
 
@@ -64,8 +74,9 @@ coefficients are taken as exact. Discs of zeros too close to separate are united
 - A proved interval around a zero at an end of the range can reach over that end by the width.
 - The number of boxes grows exponentially with the number of variables.
 - The proof is as certain as the elementary functions of `interval_arithmetic`.
-- A double zero of a polynomial gives a disc with radius of about 1e-8 or more. Rounding of 1e-16
-  moves the zero by that much.
+- A double zero of a polynomial, away from 0, gives a disc with radius of about 1e-8 or more
+  (measurement conditions not stated). Rounding of 1e-16 moves the zero by that much. A double zero
+  at 0 gives a disc of radius 0.
 - For exact isolation of the real zeros of a rational polynomial, use `isolate_real_roots` of
   [`roots`](roots.md).
 

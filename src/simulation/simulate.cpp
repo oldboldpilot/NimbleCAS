@@ -381,6 +381,7 @@ struct System {
     detail::Solver solver;
     Program rates;  // the derivatives of the states, the supply and the loss
     Program stored;
+    Program delayed;  // the inputs of the delays
     std::vector<Program> events;    // the conditions
     std::vector<Program> actions;   // their assignments
     std::vector<std::vector<Program>> samplers;  // theirs: one, or one per step of a sequence
@@ -454,7 +455,7 @@ auto choice_program(const detail::Solver& solver, const Structure& s) -> Checked
 // Everything that follows from a structure.
 auto build(FlatModel flat, Structure structure) -> Checked<System> {
     System out{.flat = std::move(flat), .structure = std::move(structure), .solver = {},
-               .rates = {}, .stored = {}, .events = {}, .actions = {}, .samplers = {},
+               .rates = {}, .stored = {}, .delayed = {}, .events = {}, .actions = {}, .samplers = {},
                .choices = {}, .state_slots = {}, .values = {}, .work = {}};
     return detail::prepare(out.flat, out.structure)
         .and_then([&](detail::Solver solver) {
@@ -470,6 +471,16 @@ auto build(FlatModel flat, Structure structure) -> Checked<System> {
         .and_then([&](Program p) {
             out.rates = std::move(p);
             return program(out.solver, std::span(&out.flat.stored, 1), "the stored energy");
+        })
+        .and_then([&](Program p) -> Checked<Program> {
+            std::vector<Expr> inputs;
+            for (const Delay& delay : out.flat.delays) {
+                inputs.push_back(delay.input);
+            }
+            return program(out.solver, inputs, "the delayed inputs").transform([&](Program d) {
+                out.delayed = std::move(d);
+                return std::move(p);
+            });
         })
         .and_then([&](Program p) {
             out.stored = std::move(p);
@@ -625,6 +636,11 @@ class Run {
 public:
     Run(System system, double end, const SimulationOptions& options)
         : s_(std::move(system)), end_(end), options_(options), ticks_(s_.flat.samplers.size(), 0) {
+        for (const Delay& delay : s_.flat.delays) {
+            shortest_ = std::min(shortest_, delay.tau);
+            longest_ = std::max(longest_, delay.tau);
+        }
+        note(0.0, 0);
         out_.structure = s_.structure;
         out_.names = s_.structure.states;
         out_.names.append_range(s_.structure.unknowns);
@@ -704,7 +720,158 @@ private:
         });
     }
 
-    auto here() -> Checked<void> { return at(s_, now_, std::span(y_).first(states())); }
+    auto here() -> Checked<void> { return solve_at(now_, std::span(y_).first(states())); }
+
+    // The delayed variables at time t, then the equations.
+    auto solve_at(double t, std::span<const double> state, int limit = 200) -> Checked<void> {
+        std::size_t k = 0;
+        for (const Delay& delay : s_.flat.delays) {
+            set(s_, delay.variable, past(k++, delay, t));
+        }
+        return at(s_, t, state, limit);
+    }
+
+    // The input of delay k at t - tau. At a joint of two pieces the side is that of the middle
+    // of the segment being integrated, so that a jump is met from within it.
+    auto past(std::size_t k, const Delay& delay, double t) const -> double {
+        const double slack = 1e-11 * end_;
+        const double when = t - delay.tau + (t <= middle_ ? slack : -slack);
+        if (when < 0.0 || history_.empty()) {
+            return delay.history;
+        }
+        auto found = std::ranges::lower_bound(history_, when, {}, &Piece::to);
+        if (found == history_.end()) {
+            --found;
+        }
+        return interpolate(*found, k, std::min(t - delay.tau, found->to + slack));
+    }
+
+    // A piece of the delayed inputs: their values at the Chebyshev points of [from, to].
+    static constexpr std::size_t nodes = 9;
+    struct Piece {
+        double from = 0.0;
+        double to = 0.0;
+        std::array<std::vector<double>, nodes> values;  // by node, then by delay
+    };
+    static auto node(std::size_t i) -> double {
+        return std::cos(std::numbers::pi * (2.0 * static_cast<double>(i) + 1.0) /
+                        (2.0 * static_cast<double>(nodes)));
+    }
+    static auto interpolate(const Piece& piece, std::size_t k, double t) -> double {
+        const double x = (2.0 * t - piece.from - piece.to) / (piece.to - piece.from);
+        double above = 0.0;
+        double below = 0.0;
+        std::size_t i = 0;
+        for (const std::vector<double>& values : piece.values) {
+            const double gap = x - node(i);
+            if (gap == 0.0) {
+                return values.at(k);
+            }
+            const double weight =
+                (i % 2 == 0 ? 1.0 : -1.0) *
+                std::sin(std::numbers::pi * (2.0 * static_cast<double>(i) + 1.0) /
+                         (2.0 * static_cast<double>(nodes))) /
+                gap;
+            above += weight * values.at(k);
+            below += weight;
+            ++i;
+        }
+        return above / below;
+    }
+
+    // Keeps the delayed inputs over the segment just integrated, halving where nine points do not
+    // follow them.
+    auto remember(const OdeSolution& solved) -> Checked<void> {
+        if (s_.flat.delays.empty() || !(solved.final_time() > now_)) {
+            return {};
+        }
+        const auto inputs = [&](double t) -> Checked<std::vector<double>> {
+            return solved.at(t)
+                .transform_error(about("no dense output"))
+                .and_then([&](std::vector<double> state) {
+                    return follow(t, state).and_then([&] {
+                        return run_program(s_, s_.delayed)
+                            .transform_error(about("no value of a delayed input"));
+                    });
+                });
+        };
+        const std::function<Checked<void>(double, double, int)> fit =
+            [&](double from, double to, int depth) -> Checked<void> {
+            Piece piece{.from = from, .to = to, .values = {}};
+            const auto time = [&](double x) { return 0.5 * (from + to) + 0.5 * (to - from) * x; };
+            std::size_t i = 0;
+            for (auto& values : piece.values) {
+                auto found = inputs(time(node(i++)));
+                if (!found) {
+                    return std::unexpected(found.error());
+                }
+                values = std::move(*found);
+            }
+            for (const double x : {-0.9, -0.5, 0.1, 0.7, 0.95}) {
+                const auto exact = inputs(time(x));
+                if (!exact) {
+                    return std::unexpected(exact.error());
+                }
+                std::size_t k = 0;
+                for (const double v : *exact) {
+                    const double miss = std::abs(interpolate(piece, k++, time(x)) - v);
+                    if (miss > 10.0 * (options_.relative * std::abs(v) + options_.absolute) &&
+                        depth < 24) {
+                        const double middle = 0.5 * (from + to);
+                        return fit(from, middle, depth + 1).and_then([&] {
+                            return fit(middle, to, depth + 1);
+                        });
+                    }
+                }
+            }
+            history_.push_back(std::move(piece));
+            if (history_.size() > 200'000) {
+                return fail(MathError::not_converged, "the delayed inputs take too many pieces");
+            }
+            return {};
+        };
+        const auto kept = y_;
+        return fit(now_, solved.final_time(), 0).transform([&] {
+            y_ = kept;
+            while (!history_.empty() && history_.front().to < solved.final_time() - longest_ -
+                                                                  1e-9 * end_) {
+                history_.pop_front();
+            }
+        });
+    }
+
+    // What can jump or bend at t does so again in each delayed variable, tau later.
+    auto note(double t, int depth) -> void {
+        for (const Delay& delay : s_.flat.delays) {
+            const double when = t + delay.tau;
+            const auto near = breaks_.lower_bound({when - 1e-9 * end_, 0});
+            if (when < end_ && depth < 8 && breaks_.size() < 100'000 &&
+                (near == breaks_.end() || near->first > when + 1e-9 * end_)) {
+                breaks_.emplace(when, depth + 1);
+            }
+        }
+    }
+
+    // At the start of a step: the breaking points reached, and the delayed variables taken from
+    // after them, which can carry the condition of an event over zero.
+    auto arrive() -> Checked<void> {
+        if (s_.flat.delays.empty()) {
+            return {};
+        }
+        std::vector<double> held;
+        return here().and_then([&] { return guards(held); }).and_then([&]() -> Checked<void> {
+            while (!breaks_.empty() && breaks_.begin()->first <= now_ + close()) {
+                const int depth = breaks_.begin()->second;
+                breaks_.erase(breaks_.begin());
+                note(now_, depth);
+            }
+            middle_ = now_ + 0.5 * std::min(shortest_, end_);
+            return here().and_then([&] {
+                set_anchor();
+                return jumps(held);
+            });
+        });
+    }
 
     auto close() const -> double { return 1e-12 * end_; }
 
@@ -726,7 +893,7 @@ private:
         const bool iterates = std::ranges::any_of(
             s_.solver.stages, [](const detail::Stage& stage) { return !stage.torn.empty(); });
         if (!iterates) {
-            return at(s_, t, state.first(states()));
+            return solve_at(t, state.first(states()));
         }
         // A reference: nothing below changes the kept points until the way is done.
         const Anchor& from = *std::ranges::min_element(
@@ -754,8 +921,8 @@ private:
                 ++wanted;
             }
             before = s_.values;
-            auto solved = at(s_, from.time + to * (t - from.time), between,
-                             !trial || step <= finest ? 200 : trial_limit);
+            auto solved = solve_at(from.time + to * (t - from.time), between,
+                                   !trial || step <= finest ? 200 : trial_limit);
             if (trial && --solves == 0 && !(solved && to == 1.0)) {
                 return fail(MathError::not_converged,
                             "the equations do not lead from the solved point to the state");
@@ -846,6 +1013,9 @@ private:
             if (tick_time(i) <= now_ + close()) {
                 due_now.push_back(i);
             }
+        }
+        if (!due_now.empty()) {
+            note(now_, 0);
         }
         std::vector<double> held;  // the guards of the events before anything is sampled
         return here()
@@ -989,6 +1159,13 @@ private:
         for (std::size_t i = 0; i < ticks_.size(); ++i) {
             stop = std::min(stop, tick_time(i));
         }
+        if (!s_.flat.delays.empty()) {
+            stop = std::min(stop, now_ + shortest_);
+            if (!breaks_.empty()) {
+                stop = std::min(stop, std::max(breaks_.begin()->first, now_ + close()));
+            }
+            middle_ = 0.5 * (now_ + stop);
+        }
         // The solver takes numerical errors; the message of the model goes round it.
         std::optional<ModelError> problem;
         const auto reported = [&problem](ModelError e) {
@@ -1106,6 +1283,7 @@ private:
                 if (origins.empty()) {
                     return {};
                 }
+                note(reached, 0);
                 piled_ = reached - before <= 1e-9 * end_ ? piled_ + 1 : 0;
                 if (++events_ > options_.max_events || piled_ > 20) {
                     return fail(MathError::not_converged, "chattering: events of " +
@@ -1127,14 +1305,18 @@ private:
 
     // false when the end is reached.
     auto step() -> Checked<bool> {
-        return sampled().and_then([&] { return due(); }).and_then([&]() -> Checked<bool> {
+        return arrive().and_then([&] { return sampled(); }).and_then([&] {
+            return due();
+        }).and_then([&]() -> Checked<bool> {
             if (now_ >= end_ - close()) {
                 return false;
             }
             return reselect()
                 .and_then([&] { return integrate(); })
                 .and_then([&](const OdeSolution& solved) {
-                    return dense(solved).and_then([&] { return fire(solved); });
+                    return remember(solved)
+                        .and_then([&] { return dense(solved); })
+                        .and_then([&] { return fire(solved); });
                 })
                 .transform([] { return true; });
         });
@@ -1157,6 +1339,11 @@ private:
     SimulationOptions options_;
     std::vector<std::size_t> ticks_;
     std::vector<std::size_t> order_;  // of each sampler, within its stage
+    std::deque<Piece> history_;
+    std::set<std::pair<double, int>> breaks_;  // instants to come, and how smooth they are
+    double shortest_ = std::numeric_limits<double>::infinity();
+    double longest_ = 0.0;
+    double middle_ = 0.0;
     std::size_t levels_ = 0;
     Trajectory out_;
     std::vector<double> y_;
@@ -1179,6 +1366,46 @@ auto simulate(const Model& model, double end, const SimulationOptions& options)
         [&](System s) { return Run(std::move(s), end, options).go(); });
 }
 
+auto repeated_simulation(const Model& model, std::span<const std::string> parameters, double end,
+                         const SimulationOptions& options) -> Checked<Repeated> {
+    if (!(end > 0.0) || !std::isfinite(end) || options.samples < 2 || options.samples > 1'000'000 ||
+        !(options.relative > 0.0) || !(options.absolute > 0.0)) {
+        return fail(MathError::domain_error, "bad end time or options");
+    }
+    return flatten(model)
+        .and_then([](FlatModel flat) {
+            return analyze(flat).and_then(
+                [&](Structure structure) { return build(std::move(flat), std::move(structure)); });
+        })
+        .and_then([&](System built) -> Checked<Repeated> {
+            std::vector<std::size_t> places;
+            for (const std::string& name : parameters) {
+                const auto found = std::ranges::find(built.flat.parameters, name,
+                                                     [](const auto& p) { return p.first; });
+                if (found == built.flat.parameters.end()) {
+                    return fail(MathError::domain_error, "no parameter " + name);
+                }
+                places.push_back(
+                    static_cast<std::size_t>(found - built.flat.parameters.begin()));
+            }
+            return Repeated{[built = std::move(built), places = std::move(places), end, options](
+                                std::span<const double> values) -> Checked<Trajectory> {
+                if (values.size() != places.size() ||
+                    !std::ranges::all_of(values, [](double v) { return std::isfinite(v); })) {
+                    return fail(MathError::domain_error, "one finite value for each parameter");
+                }
+                System system = built;
+                auto value = values.begin();
+                for (const std::size_t place : places) {
+                    system.flat.parameters.at(place).second = *value++;
+                }
+                return initialise(std::move(system)).and_then([&](System s) {
+                    return Run(std::move(s), end, options).go();
+                });
+            }};
+        });
+}
+
 auto series(const Trajectory& trajectory, std::string_view name) -> Result<std::vector<double>> {
     const auto found = std::ranges::find(trajectory.names, name);
     if (found == trajectory.names.end()) {
@@ -1196,6 +1423,9 @@ namespace {
 
 auto linear_about(System& s, std::span<const std::string> inputs,
                   std::span<const std::string> outputs) -> Checked<lti::StateSpace> {
+    if (!s.flat.delays.empty()) {
+        return fail(MathError::not_implemented, "a model with a transport delay is not linearized");
+    }
     for (const auto& u : inputs) {
         if (std::ranges::none_of(s.flat.parameters, [&](const auto& p) { return p.first == u; })) {
             return fail(MathError::domain_error, "not a parameter: " + u);
@@ -1372,6 +1602,9 @@ auto rest_step(System& s, std::vector<double>& y) -> Checked<bool> {
 auto operating_point(const Model& model, std::span<const std::string> inputs,
                      std::span<const std::string> outputs) -> Checked<OperatingPoint> {
     return start(model).and_then([&](System s) -> Checked<OperatingPoint> {
+        if (!s.flat.delays.empty()) {
+            return fail(MathError::not_implemented, "no rest point with a transport delay");
+        }
         std::vector<double> y;
         for (const auto& name : s.structure.states) {
             y.push_back(value_at(s, name));

@@ -22,20 +22,21 @@ Row i of the product with x is `below_i x_(i-1) + diagonal_i x_i + above_i x_(i+
 
 The products `above_i below_(i+1)` must not be negative for `tridiagonal_count_below` and `tridiagonal_eigenpair`. Such a matrix has only real eigenvalues. `tridiagonal_refined` accepts products of any sign.
 
-`tridiagonal_limit` doubles the size until the last components of the eigenvector are below 2^-420 of the largest. The size never exceeds `kMostRows`. A vector that does not decay gives no limit, and the function reports `not_implemented`.
+`tridiagonal_limit` doubles the size until the last two components of the eigenvector are below 2^-420 of the largest. An error from `find` is returned unchanged. The size never exceeds `kMostRows`. A vector that does not decay gives no limit, and the function reports `not_implemented`.
 
 ## Errors
 
 | Error | When |
 |---|---|
 | `domain_error` | the vectors of a matrix have different or zero length; a number is undefined; the index is not below the size; for `tridiagonal_count_below` and `tridiagonal_eigenpair`, a product `above_i below_(i+1)` is negative |
-| `not_implemented` | an eigenvalue cannot be separated from its neighbours in 512 bits; a series needs more than `kMostRows` rows |
+| `not_implemented` | an eigenvalue cannot be separated from its neighbours in 512 bits; a series needs more than `kMostRows` rows; `tridiagonal_refined` does not converge within 40 Newton steps |
 
 ## Example
 
 From `tests/wide_tridiagonal_tests.cpp`: the eigenvalue a_0(1) of Mathieu's equation is -0.45513860410741354823263318752888586691651984219667. The test takes the limit of an infinite matrix with the rows of the test, and compares the result with that value to 150 bits.
 
 ```cpp
+import std;
 import nimblecas.core;
 import nimblecas.widefloat;
 import nimblecas.wide_tridiagonal;
@@ -58,6 +59,5 @@ auto a0 = nimblecas::tridiagonal_limit(make, find, 8);  // Result<WideEigenpair>
 
 ## Tests
 
-`tests/wide_tridiagonal_tests.cpp` checks matrices whose eigenvalues and eigenvectors are known in closed form, including a matrix that is not symmetrizable. It checks the limits of infinite matrices against a characteristic value of Mathieu's equation, computed by mpmath with 50 digits, and it checks that a matrix whose vector does not decay has no limit. It checks eigenvalue counts, including a triangular matrix, and it checks the refusals.
-
-The fuzz harness `tests/fuzz/wide_tridiagonal_fuzz.cpp` checks, on random matrices, the residual of each eigenpair, the count of eigenvalues on either side of each eigenvalue, the trace, the monotonicity of the count with a variational bound, the residual of refined eigenpairs, and the independence of the limit from the starting size. Each residual is compared with the size of the largest entry of the matrix.
+- `tests/wide_tridiagonal_tests.cpp`: matrices with known eigenvalues and eigenvectors, including a matrix that is not symmetrizable; Mathieu limits, with reference values from mpmath at 50 digits; a vector that does not decay, which has no limit; eigenvalue counts, including a matrix with zero couplings that the test calls triangular; and the refusals.
+- `tests/fuzz/wide_tridiagonal_fuzz.cpp`: on random matrices, the eigenpair residuals, the counts, the trace, the variational bounds, the refined residuals, and the independence from the starting size. Each residual is compared with the size of the largest entry of the matrix.

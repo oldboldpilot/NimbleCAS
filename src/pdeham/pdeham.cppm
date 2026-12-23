@@ -100,6 +100,8 @@ struct HamPde {
 //
 // Errors: order == 0, or `xvar == tvar`, is domain_error. A HamPde outside the handled
 // class cannot be constructed (the struct IS the class), so the only not_implemented path
+// The work grows steeply with both, so an order above 16 or a reaction with more than 9
+// coefficients (a degree above 8) is not_implemented too.
 // is a degenerate/empty description with no diffusion, convection, or reaction (nothing to
 // solve). Any symbolic Result error (overflow while folding a coefficient, an undefined
 // form) is propagated verbatim.
@@ -480,10 +482,10 @@ auto ham_pde_solve(const HamPde& pde, const Expr& u0, Rational hbar, std::size_t
     if (order == 0 || tvar == xvar) {
         return make_error<Expr>(MathError::domain_error);
     }
-    // Every step index (k, k+1, m) is cast to int64 for exact Rational scalings; guard the
-    // physically unreachable order beyond INT64_MAX so no cast can ever wrap.
-    if (order > static_cast<std::size_t>(std::numeric_limits<std::int64_t>::max())) {
-        return make_error<Expr>(MathError::overflow);
+    constexpr std::size_t max_order = 16;
+    constexpr std::size_t max_coefficients = 9;
+    if (order > max_order || pde.reaction_coeffs.size() > max_coefficients) {
+        return make_error<Expr>(MathError::not_implemented);
     }
     // A description with no diffusion, convection, and no reaction is not a solvable PDE in
     // this class (F ≡ 0 has nothing to deform against) — reject honestly.

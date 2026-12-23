@@ -3,7 +3,7 @@
 // Every step has the Taylor coefficients of the solution in 512 bits and a Pade approximant, which is accurate on
 // the other side of a pole too. Two computations with approximants of different orders and different steps must
 // agree to 58 bits in the value and the derivative and in the list of the poles; otherwise the answer is
-// not_implemented. That happens when the interval needs more than 400 steps, and for solutions that amplify an
+// not_implemented. That happens when the interval needs more than 100 steps, and for solutions that amplify an
 // error by more than about 2^40. The initial values are taken as exact. Where a small change of them changes the
 // solution much, the result is right for the doubles that were given and not for numbers that were rounded to them.
 // @author Olumuyiwa Oluwasanmi

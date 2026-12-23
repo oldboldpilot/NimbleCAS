@@ -43,8 +43,9 @@ position is refused.
 - The integrator uses relative and absolute tolerances of `1e-13` (DOP853, from
   [`odesolve`](odesolve.md)). The step budget is `max_steps`, 20 000 by default. Running out of
   steps before the time is reached is `not_converged`.
-- Sundman steps follow the distance from the centre, but the singularity remains. Its exponent
-  must lie in `[0, 2]`.
+- Sundman steps follow the distance from the centre, but the singularity remains: when a close
+  passage lost more than `1e-8` of the energy the answer is `inexact`. The exponent must lie in `[0, 2]`.
+- Any units of length and time: the equations are integrated in units of the start.
 - `RegularisedResult::fictitious_time` is the value of `s` at the end. It is not a physical time.
 
 ## API
@@ -72,7 +73,8 @@ position is refused.
 | :--- | :--- |
 | `domain_error` | non-finite input, `mu <= 0`, a zero position where one is needed, a Sundman exponent outside `[0, 2]`, a Levi-Civita state off the x-y plane, a path through the centre in Sundman variables, an end at the centre |
 | `not_converged` | the step budget ran out before the time was reached |
-| `overflow` | a result is not finite |
+| `inexact` | in Sundman variables, a close passage lost the energy |
+| `overflow` | a result, or `mu` in units of the start, is not finite |
 
 An error returned by the caller's `disturbing` acceleration is passed on unchanged.
 

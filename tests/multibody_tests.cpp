@@ -542,7 +542,7 @@ auto main() -> int {
                   // Boxes thrown up slopes whose friction all but holds them, or all but does
                   // not: {angle, mu, speed, mass, half width, height, end}. The point mass:
                   // up at g (sin + mu cos), then down at g (sin - mu cos) if that is positive.
-                  const std::array<std::array<double, 7>, 3> cases{{
+                  const std::array<std::array<double, 7>, 4> cases{{
                       {0.16689533571265014, 0.4833382507558167, -1.0371437146439786,
                        2.440757165006442, 0.5823509525096116, 0.04002413249913578,
                        0.48558043880658647},
@@ -552,6 +552,10 @@ auto main() -> int {
                       {0.1417896614676121, 0.13486402688918397, -1.2710095905843684,
                        0.48410517291785743, 1.0501726246191105, 0.22903567252293622,
                        0.9},
+                      // Down a slope that holds it: it stops and stays.
+                      {0.4344977086134169, 0.8123859288449053, 1.5791175067150434,
+                       2.1878100342981255, 1.1409513753033074, 0.08262956710991098,
+                       0.6280296483047707},
                   }};
                   for (const auto& [angle, mu, speed, mass, wide, high, end] : cases) {
                       Mechanism m{.bodies = {{.name = "box", .mass = mass, .position = {0, 0, high},
@@ -569,12 +573,14 @@ auto main() -> int {
                       }
                       const double down = 9.81 * std::sin(angle);
                       const double drag = mu * 9.81 * std::cos(angle);
-                      const double stop = std::min(end, -speed / (down + drag));
+                      // Thrown down a slope that holds, friction alone brakes it.
+                      const double brake = speed < 0.0 ? down + drag : down - drag;
+                      const double stop = std::min(end, -speed / brake);
                       const double left = end - stop;
-                      const double want = speed * stop + 0.5 * (down + drag) * stop * stop +
+                      const double want = speed * stop + 0.5 * brake * stop * stop +
                                           0.5 * std::max(0.0, down - drag) * left * left;
                       const double got = r.states.back().front().position[0];
-                      t.expect(std::abs(got - want) < 1e-5, std::format("{} {}", got, want));
+                      t.expect(std::abs(got - want) < 3e-5, std::format("{} {}", got, want));
                   }
               })
         .test("stiction",

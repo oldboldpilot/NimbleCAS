@@ -183,3 +183,10 @@ num::durand_kerner(dbl, 1e-12, 200).error();             // MathError::not_imple
 - [`nimblecas.polynomial`](polynomial.md) — dense integer `Z[x]` with SIMD-batch
   evaluation.
 - [Documentation hub](../Index.md)
+
+## Limits
+
+A coefficient, starting point or bracket end that is not finite, or a tolerance that is not a
+finite number >= 0, is `domain_error`. `max_iter` above a million, a `durand_kerner` degree
+above 1024, or `max_iter * degree^2` above 2^30 is `not_implemented`. `bisection` stops when
+the bracket ends are neighbouring doubles, so `tol = 0` terminates.

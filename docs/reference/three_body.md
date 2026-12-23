@@ -65,6 +65,7 @@ stability indices.
 | :--- | :--- |
 | `domain_error` | bad input, a point on a primary, coincident bodies, no unstable direction |
 | `not_converged` | a correction or an integration did not finish |
+| `inexact` | `cr3bp_propagate`, `cr3bp_transition`, `hill_propagate`: a passage so close to a primary that the Jacobi constant was lost |
 | `overflow` | a result is not finite |
 | `not_implemented` | a Lyapunov amplitude beyond half the distance to the nearer primary |
 

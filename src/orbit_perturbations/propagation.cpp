@@ -60,9 +60,10 @@ auto kept(const State& start, const Result<State>& end, double work, const OdeSo
         const auto [kinetic, potential] = energies(start, mu);
         const auto [kinetic_after, potential_after] = energies(s, mu);
         const double lost = (kinetic_after - potential_after) - (kinetic - potential) - work;
-        const double size = std::max(kinetic + potential, kinetic_after + potential_after);
+        // An end near the centre has large energies that would hide the loss.
+        const auto [smaller, larger] = std::minmax({kinetic + potential, kinetic_after + potential_after});
         const double allowed = std::max(1e-8, 100.0 * how.tolerance * static_cast<double>(run.statistics().steps));
-        if (!(std::abs(lost) <= allowed * size)) {
+        if (!(std::abs(lost) <= allowed * smaller + how.tolerance * larger)) {
             return make_error<State>(MathError::inexact);
         }
         return s;

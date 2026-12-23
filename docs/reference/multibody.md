@@ -3,8 +3,9 @@
 Rigid bodies in space, joined into mechanisms, simulated by the Newton-Euler equations with the
 joints as constraints. Orientations are unit quaternions. Namespace `nimblecas::sim`. The module
 imports `nimblecas.core`, `nimblecas.quaternion` and [`nimblecas.simulation`](simulation.md).
-Between bodies it also has springs and dampers, joint limits, joint friction and impacts with
-fixed planes and joint limits.
+Between bodies it also has springs and dampers, joint limits, joint friction, and impacts and
+resting contact with fixed planes and joint limits, with sticking friction in joints and at
+contacts.
 
 ## Purpose
 
@@ -38,23 +39,32 @@ the angular momentum of the bodies about the origin of the world for one set of 
   Its damping power is counted in `work` as negative; the spring's own power is not in `work`.
 - **Joint limits.** A `Limit` restricts a revolute joint's angle (within [-3, 3] radians, 0 at the
   start) or a prismatic joint's distance along the axis. Reaching an end is an impact with the
-  limit, answered with `restitution`.
+  limit, answered with `restitution`. A limit is also rested on, in the way described under
+  Contacts.
 - **Joint friction.** A `JointFriction` acts against the motion of a revolute (a torque) or
   prismatic (a force) joint: `coulomb * tanh(rate / slip) + viscous * rate`, with the sign opposing
-  the motion. `coulomb` is given, not found from the joint's load, and there is no sticking: a
-  joint under a smaller load creeps at a speed below `slip`. Its power is counted in `work` as
-  negative.
+  the motion. `coulomb` is given, not found from the joint's load. With `slip` above 0 there is no
+  sticking: a joint under a smaller load creeps at a speed below `slip`. With `slip` = 0 the
+  friction is exact: the joint holds while that needs at most `coulomb`, and else slides against
+  `coulomb`. Its power is counted in `work` as negative.
 - **Contacts.** A `Contact` holds a point of a body against the fixed half space
   `normal . x < offset`. Reaching the plane is an impact: the speed along the normal becomes
   `restitution` times itself, away from the plane. The impulse along the plane stops the sliding
   unless that needs more than `friction` times the normal impulse; then that limit acts, in the
   direction that sticking would have taken.
+- **Resting.** A point that would leave an impact no faster than `rest_speed`, or that starts on
+  the plane that slowly, rests on it. The plane holds it with a force that only pushes, and the
+  friction holds the point still within `friction` times that force; past that, the friction
+  opposes its sliding. The point leaves the plane when the force would have to pull. A limit is
+  rested on in the same way. What is held is chosen by these conditions at every change. Where
+  bodies are carried by more points than they need, the forces of least size are taken. A sliding
+  speed below 1e-5 turns the friction towards the way in which the sliding began.
 - **Impacts.** Each impact is recorded in `Motion::impacts` with its time, its impulse and its
-  friction impulse. An impact that leaves a speed below `rest_speed` is taken for coming to rest,
-  and that case is refused. More than `max_impacts` impacts is refused.
-- **Not modelled.** Resting or sliding contact (a motion that comes to rest on a plane or a limit
-  is refused), contact between bodies, shapes, friction that depends on the force a joint carries,
-  sticking in a joint, and flexible bodies.
+  friction impulse. An impact that would leave a speed below `rest_speed` ends in rest instead
+  (see Resting). More than `max_impacts` impacts is refused, and so are more than 20 times
+  `max_impacts` changes of what is held.
+- **Not modelled.** Contact between bodies, shapes, friction that depends on the force a joint
+  carries (`coulomb` is given), and flexible bodies.
 - **Energy.** `energy` holds the kinetic energy, the energy of gravity and the stored energy of the
   bushings. `work` holds the work done so far by the loads, the dampers, the joint frictions and,
   as negative numbers, the impacts. The known answers below check that the first equals the second
@@ -73,11 +83,11 @@ the angular momentum of the bodies about the origin of the world for one set of 
 | `Load` | struct | `body` (0); `wrench`, a `std::function<Wrench(double, std::span<const BodyState>)>` of time and the states of all bodies |
 | `Bushing` | struct | `a` (`world_body`); `b` (0); `point_a`, `point_b` (zero, in the body frames); `stiffness` (0; force per distance of the points); `damping` (0; force per speed); `torsional_stiffness` (0; torque per angle, from the orientations at the start); `torsional_damping` (0; torque per angular speed) |
 | `Limit` | struct | `joint` (0; index into `joints`); `lower` (-1.0); `upper` (1.0); `restitution` (1.0; `0 < restitution <= 1`) |
-| `JointFriction` | struct | `joint` (0; index into `joints`); `coulomb` (0.0); `viscous` (0.0); `slip` (1e-3; the speed below which the Coulomb part falls off, `> 0`) |
+| `JointFriction` | struct | `joint` (0; index into `joints`); `coulomb` (0.0); `viscous` (0.0); `slip` (1e-3; the speed below which the Coulomb part falls off, `>= 0`; 0 makes the friction exact, with sticking) |
 | `Contact` | struct | `body` (0); `point` (zero, in the body frame); `normal` (`{0, 0, 1}`, unit length); `offset` (0.0); `restitution` (1.0; `0 < restitution <= 1`); `friction` (0.0) |
 | `Impact` | struct | `time` (0.0); `at_limit` (`false`: a contact); `index` (0; into `limits` or `contacts`); `impulse` (0.0; along the normal, or about the axis; positive); `friction` (0.0; size of the impulse along the plane) |
 | `Mechanism` | struct | `bodies` (vector of `RigidBody`); `joints` (vector of `Joint`); `loads` (vector of `Load`); `gravity` (`{0, 0, -9.81}`); `bushings` (vector of `Bushing`); `limits` (vector of `Limit`); `frictions` (vector of `JointFriction`); `contacts` (vector of `Contact`) |
-| `MotionOptions` | struct | `relative` (1e-9); `absolute` (1e-11); `samples` (101); `stabilisation` (5.0; the rate at which a constraint error dies out, 0 to leave it); `rest_speed` (1e-6; an impact that leaves a smaller speed is taken for coming to rest); `max_impacts` (1000) |
+| `MotionOptions` | struct | `relative` (1e-9); `absolute` (1e-11); `samples` (101); `stabilisation` (5.0; the rate at which a constraint error dies out, 0 to leave it); `rest_speed` (1e-6; an impact that would leave a smaller speed ends in rest instead); `max_impacts` (1000) |
 | `Motion` | struct | `times` (vector of double); `states` (per time, then per body, `BodyState`); `energy` (kinetic, of gravity and of the bushings, per time); `work` (done so far by the loads, dampers and joint frictions, and by the impacts (negative), per time); `impacts` (vector of `Impact`); `drift` (0.0; largest constraint error at the samples); `redundant` (0; constraint equations that repeat others, at the start) |
 | `simulate_mechanism(mechanism, end, options)` | function, `[[nodiscard]]` | From time 0 to `end`, with `MotionOptions` defaulting to `{}`. Returns `Checked<Motion>`. |
 | `angular_momentum(mechanism, states)` | function, `[[nodiscard]]` | The angular momentum of the bodies about the origin of the world, for one set of `BodyState`s. Returns `Result<Vector3>`. |
@@ -113,13 +123,13 @@ mass, or in the world for `world_body`; axes likewise. `axis_b` must start paral
 | `simulate_mechanism` | `domain_error` | A body has no orientation. |
 | `simulate_mechanism` | `domain_error` | A bushing has a body out of range, is between a body and itself, has a point that is not finite, or has a constant that is negative or not finite. |
 | `simulate_mechanism` | `domain_error` | A limit is not on a revolute or prismatic joint; its range is empty or not finite; its range of an angle is outside [-3, 3]; or its restitution is not in `(0, 1]`. |
-| `simulate_mechanism` | `domain_error` | A joint friction is not on a revolute or prismatic joint, has a constant that is negative, or has a `slip` that is not positive. |
+| `simulate_mechanism` | `domain_error` | A joint friction is not on a revolute or prismatic joint, or has a constant or a `slip` that is negative or not finite. |
 | `simulate_mechanism` | `domain_error` | A contact has a body out of range, a point or offset that is not finite, a normal that is not of unit length (within 1e-9), a restitution not in `(0, 1]`, or a negative friction. |
 | `simulate_mechanism` | `domain_error` | The start does not satisfy the joints (error above 1e-8 or rate above 1e-7), or the velocities do not. |
 | `simulate_mechanism` | `domain_error` | The start is at or beyond a contact's plane, or at or beyond a limit's end. |
-| `simulate_mechanism` | `not_converged` | The integration fails, the friction of an impact does not settle, or there are more than `max_impacts` impacts. |
-| `simulate_mechanism` | `not_implemented` | The motion comes to rest on a plane or a limit, which is not modelled. |
+| `simulate_mechanism` | `not_converged` | The integration fails, the friction of an impact does not settle, there are more than `max_impacts` impacts, or more than 20 times `max_impacts` changes of what is held. |
 | `simulate_mechanism` | `not_implemented` | The impact law would give the bodies energy: friction or several contacts make Newton's restitution inconsistent. |
+| `simulate_mechanism` | `not_implemented` | No consistent choice of holding, sliding and leaving is found. |
 | `angular_momentum` | `domain_error` | The number of states is not the number of bodies. |
 | `angular_momentum` | (the quaternion's error) | A body's orientation cannot be converted to a rotation. |
 | `angular_momentum` | `overflow` | The result is not finite. |
@@ -129,8 +139,7 @@ the start, a limit on a body with no joint, a contact whose plane is below the s
 restitution 0 (`domain_error`); a ball that comes to rest on a plane (`not_implemented`); and two
 impacts allowed with `max_impacts = 2` (`not_converged`). A tilted rod with friction is refused in
 some throws (`not_implemented`), and no throw that is accepted gains energy beyond a relative 1e-7.
-The others are stated by
-the interface and the implementation only.
+The others are stated by the interface and the implementation only.
 
 ## Example
 
@@ -186,6 +195,17 @@ The tests check the following. Each closed form is stated beside its test in the
 
   The test also checks that the z component is 0, and that the energy balance for the prismatic
   case holds to 1e-8.
+- **Resting and sticking.** A ball dropped from height 1 with `restitution` 1/2 and a contact at
+  its centre lies at height 0 with zero velocity at t = 3, to 1e-8, with the energy balance to
+  1e-6. Lying on the plane, lifted by an upward force `2 t` against a weight of 9.81, it leaves at
+  `T = 9.81 / 2` and is at `(t - T)³ / 3` at t = 7, to 1e-6. A slider on a prismatic joint with a
+  lower limit at `-0.5` and `restitution` 0.2 falls under gravity to that end, z = 0.5, and stays
+  there at t = 3, to 1e-8. A prismatic joint with `slip` 0 and `coulomb` 1, pushed by a force `t`, breaks away at
+  t = 1 and is at `(t - 1)³ / 6` after; at t = 3 that is 4/3. Thrown at speed 2 with no load, it
+  stops at z = 2 at t = 5, to 1e-6, and stays. A box of mass 1 on four corners with friction 1/2
+  holds on a slope at angle 0.4 (x = 0 at t = 2, to 1e-9), and on a slope at angle 0.6 it moves
+  `2 g (sin 0.6 - cos 0.6 / 2)` at t = 2, to 1e-6. Thrown at speed 3 on level ground it stops at
+  `9 / g`, to 1e-6, and stays.
 - **Forces in the body frame.** A body with angular velocity `(0, 0, 1)`, mass 1, a force `(1, 0, 0)`
   in the body frame at the origin, no gravity and no joints, to t = 2. The velocity is
   `(sin 2, 1 - cos 2)` to 1e-8. The test also checks that a body of mass 0 is refused, and that a
@@ -213,8 +233,7 @@ The tests check the following. Each closed form is stated beside its test in the
   `stiffness` 4, to t = 2: `x = cos 4`, to 1e-8. With `torsional_stiffness` 9 and spin 0.3 about z:
   the angle is `0.1 sin 6`, to 1e-8, and the energy balance holds to 1e-8. Two free bodies joined by a
   bushing with damping keep their angular momentum to 1e-7 and their energy balance to 1e-7.
-- **Refusals.** A ball that comes to rest on a plane is `not_implemented`; `max_impacts = 2` is
-  `not_converged`; a plane below the start, a contact with restitution 0 and a limit on a body with
+- **Refusals.** `max_impacts = 2` is `not_converged`; a plane below the start, a contact with restitution 0 and a limit on a body with
   no joint are `domain_error`. A tilted rod with friction is refused in some throws, and no accepted
   throw ends with more energy than it began, to 1e-7.
 

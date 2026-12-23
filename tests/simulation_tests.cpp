@@ -87,6 +87,132 @@ auto message(const Model& m) -> std::string {
 
 auto main() -> int {
     return TestSuite("nimblecas.simulation")
+        .test("a model prepared once and simulated with other values",
+              [](TestContext& t) {
+                  auto supply = voltage_source("s", Expr::symbol("level"));
+                  supply.parameters.emplace_back("level", 2.0);
+                  const Model rc{.components = {supply, resistor("r", 1000),
+                                                capacitor("c", 1e-3), ground("g")},
+                                 .connections = {{"s.p", "r.p"}, {"r.n", "c.p"}, {"c.n", "s.n"},
+                                                 {"g.p", "s.n"}},
+                                 .open = {}};
+                  const std::vector<std::string> which{"r.R", "s.level"};
+                  const auto again = repeated_simulation(rc, which, 1.0, {.samples = 2});
+                  t.expect(again.has_value(), again ? "" : again.error().message);
+                  if (!again) {
+                      return;
+                  }
+                  for (const std::array<double, 2>& x :
+                       {std::array<double, 2>{500, 3}, std::array<double, 2>{2000, -1}}) {
+                      const auto run = again.value()(x);
+                      t.expect(run.has_value(), run ? "" : run.error().message);
+                      if (!run) {
+                          return;
+                      }
+                      const auto v = series(*run, "c.v");
+                      const double want = x[1] * -std::expm1(-1.0 / (x[0] * 1e-3));
+                      t.expect(v && std::abs(v->back() - want) < 1e-6,
+                               v ? std::format("{} {}", v->back(), want) : "none");
+                  }
+                  const std::array<double, 1> few{1.0};
+                  const std::vector<std::string> unknown{"r.none"};
+                  t.expect(!again.value()(few).has_value() &&
+                               !repeated_simulation(rc, unknown, 1.0).has_value(),
+                           "refusals");
+              })
+        .test("exact transport delay",
+              [](TestContext& t) {
+                  // x' = -x(t - 1) with x = 1 before: the method of steps gives polynomials.
+                  auto plant = integrator("x", 1.0);
+                  const Model loop{.components = {plant, transport_delay("late", 1.0, 1.0),
+                                                  gain("minus", -1.0)},
+                                   .connections = {{"x.y", "late.u"}, {"late.y", "minus.u"},
+                                                   {"minus.y", "x.u"}},
+                                   .open = {}};
+                  const auto r = simulate(loop, 3.0, {.relative = 1e-10, .absolute = 1e-12,
+                                                      .samples = 7});
+                  t.expect(r.has_value(), r ? "" : r.error().message);
+                  if (!r) {
+                      return;
+                  }
+                  const auto x = series(*r, "x.y");
+                  t.expect(x.has_value(), "series");
+                  if (!x) {
+                      return;
+                  }
+                  const auto exact = [](double at) {
+                      double v = 1.0 - at;
+                      if (at > 1.0) {
+                          v += (at - 1) * (at - 1) / 2;
+                      }
+                      if (at > 2.0) {
+                          v -= (at - 2) * (at - 2) * (at - 2) / 6;
+                      }
+                      return v;
+                  };
+                  auto time = r->times.begin();
+                  for (const double v : *x) {
+                      const double at = *time++;
+                      t.expect(std::abs(v - exact(at)) < 1e-8,
+                               std::format("{}: {} {}", at, v, exact(at)));
+                  }
+                  // A wave through two delays comes out shifted, and a jump arrives on time.
+                  const Model line{
+                      .components = {source("s", Expr::apply("sin", {Expr::symbol("time")})),
+                                     transport_delay("a", 0.3), transport_delay("b", 0.45),
+                                     integrator("i")},
+                      .connections = {{"s.y", "a.u"}, {"a.y", "b.u"}, {"b.y", "i.u"}},
+                      .open = {}};
+                  const auto w = simulate(line, 4.0, {.relative = 1e-10, .absolute = 1e-12,
+                                                      .samples = 5});
+                  t.expect(w.has_value(), w ? "" : w.error().message);
+                  if (!w) {
+                      return;
+                  }
+                  const auto out = series(*w, "b.y");
+                  const auto sum = series(*w, "i.y");
+                  t.expect(out && sum &&
+                               std::abs(out->back() - std::sin(4.0 - 0.75)) < 1e-8 &&
+                               std::abs(sum->back() - (1 - std::cos(4.0 - 0.75))) < 1e-8,
+                           out && sum ? std::format("{} {}", out->back(), sum->back()) : "none");
+                  // A held staircase, late: the integral, and an event at the delayed step.
+                  Component counter{.name = "n"};
+                  counter.variables = {"u", "y"};
+                  counter.discrete = {{"seen", 0.0}};
+                  counter.equations = {Expr::symbol("y").add(
+                      Expr::integer(-1).mul(Expr::symbol("seen")))};
+                  counter.events = {{.when = Expr::symbol("u").add(Expr::real(-0.75)),
+                                     .direction = 1,
+                                     .assign = {{"seen", Expr::symbol("time")}}}};
+                  counter.pins = {{"u", Domain::input, "u", ""}};
+                  const Model stairs{
+                      .components = {source("s", Expr::symbol("time")),
+                                     sampled_block("z", Expr::symbol("u"), 0.5),
+                                     transport_delay("d", 0.25), integrator("i"), counter},
+                      .connections = {{"s.y", "z.u"}, {"z.y", "d.u"}, {"d.y", "i.u", },
+                                      {"d.y", "n.u"}},
+                      .open = {}};
+                  const auto q = simulate(stairs, 2.0, {.samples = 3});
+                  t.expect(q.has_value(), q ? "" : q.error().message);
+                  if (!q) {
+                      return;
+                  }
+                  const auto area = series(*q, "i.y");
+                  const auto seen = series(*q, "n.y");
+                  t.expect(area && seen && std::abs(area->back() - 1.125) < 1e-9 &&
+                               std::abs(seen->back() - 1.25) < 1e-9,
+                           area && seen ? std::format("{} {}", area->back(), seen->back())
+                                        : "none");
+                  t.expect(!linearize(loop, {}, {}).has_value() &&
+                               !model_source(loop, "m").has_value() &&
+                               !simulate(Model{.components = {transport_delay("d", 0.0),
+                                                              source("s", Expr::real(1))},
+                                               .connections = {{"s.y", "d.u"}},
+                                               .open = {}},
+                                         1.0)
+                                    .has_value(),
+                           "refusals");
+              })
         .test("RC and RLC circuits, energy and linearization",
               [](TestContext& t) {
                   const auto a = run(t, rc(), 3);

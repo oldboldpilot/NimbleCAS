@@ -127,15 +127,16 @@ auto tles() -> fuzz::Domain<Tle> {
         return t;
     }};
 }
-auto printable() -> fuzz::Domain<std::string> {
-    return {.draw = [](fuzz::Source& s) {
+// The first or second line of a set, mostly the one asked for, often damaged.
+auto printable(bool second) -> fuzz::Domain<std::string> {
+    return {.draw = [second](fuzz::Source& s) {
         constexpr std::string_view base1 = "1 00005U 58002B   00179.78495062  .00000023  00000-0  28098-4 0  4753";
         std::string out{base1};
-        if (s.chance(0.5)) {
+        if (second != s.chance(0.1)) {
             out = "2 00005  34.2682 348.7242 1859667 331.7664  19.3264 10.82419157413667";
         }
         constexpr std::string_view alphabet = " .+-0123456789AXz";
-        for (std::uint64_t k = s.below(4); k > 0; --k) {
+        for (std::uint64_t k = s.chance(0.5) ? 0 : s.below(4); k > 0; --k) {
             out.at(s.below(out.size())) = alphabet.at(s.below(alphabet.size()));
         }
         if (s.chance(0.1)) {
@@ -386,7 +387,8 @@ auto main() -> int {
         .function("drag", drag, states_, scalars(-1e-6, 1e-4), airs())
         .function("solar_pressure",
                   [](const Vec3& r, const Vec3& sun, double c, double p) {
-                      return solar_pressure(r, sun, c, {p, 1.5e8, kRadius, 695700.0});
+                      // The sun beyond its own radius.
+                      return solar_pressure(r, {1e4 * sun[0], 1e4 * sun[1], 1e4 * sun[2]}, c, {p, 1.5e8, kRadius, 695700.0});
                   },
                   vectors(), vectors(), scalars(-0.1, 1.0), scalars(-1e-6, 1e-5))
         .function("relativity", relativity, states_, scalars(-1.0, 1e6), scalars(-1.0, 3e5))
@@ -440,7 +442,7 @@ auto main() -> int {
                   [](const std::string& a, const std::string& b) {
                       return parse_tle(a, b).transform([](const Tle& t) { return flat(t); });
                   },
-                  printable(), printable())
+                  printable(false), printable(true))
         .function("sgp4_initialize",
                   [](const Tle& t) {
                       return sgp4_initialize(t, Sgp4Gravity::wgs84, Sgp4Mode::improved)

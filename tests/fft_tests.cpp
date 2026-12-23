@@ -178,5 +178,17 @@ auto main() -> int {
                   t.expect(X.size() == 1 && approx(X[0], cd{3.5, -1.25}),
                            "fft of a single sample is that sample");
               })
+        .test("non_finite_samples_and_results_are_refused",
+              [](TestContext& t) {
+                  constexpr double most = std::numeric_limits<double>::max();
+                  const std::vector<double> bad{1.0, std::numeric_limits<double>::quiet_NaN()};
+                  const std::vector<double> huge{most, most};
+                  t.expect(nimblecas::fft_real(bad) ==
+                               std::unexpected(nimblecas::MathError::domain_error),
+                           "NaN sample");
+                  t.expect(nimblecas::fft_real(huge) ==
+                               std::unexpected(nimblecas::MathError::overflow),
+                           "the sum of two largest doubles");
+              })
         .run();
 }
