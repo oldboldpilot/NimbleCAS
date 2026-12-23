@@ -1,12 +1,7 @@
 # Violations of config/cpp_details.txt that predate scripts/policy_check.py.
 # The counts may only shrink: fix a file, then run policy_check.py --shrink.
-c-header 1 src/doubledouble/doubledouble.cppm
-c-header 1 src/logic_index/logic_index.cppm
 c-header 1 src/parallel/parallel.cppm
 c-header 2 src/plugin/plugin.cppm
-c-header 1 src/pricing/pricing.cppm
-c-header 1 src/rng/rng.cppm
-c-header 1 src/simd/simd.cppm
 computed-subscript 4 src/algpoly/algpoly.cppm
 computed-subscript 3 src/analysis/analysis.cppm
 computed-subscript 4 src/analytics/analytics.cppm
