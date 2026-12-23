@@ -75,8 +75,8 @@ struct CompileOptions {
   for compilation with `nvcc`.
 - `Target::triton`: emits a `@triton.jit` kernel operating elementwise over `int64`
   tensors. Triton kernels are flat block-level operations without a call stack;
-  consequently, **recursion and predicate calls are refused** with
-  `MathError::not_implemented`.
+  consequently, **recursion is refused** with `MathError::not_implemented`.
+  A call that is not recursive is inlined, up to 256 call sites.
 
 ### Integer widths
 
@@ -292,80 +292,81 @@ did not test.
 
 ## Worked examples
 
-### Compiling a recursive factorial predicate
+### Compiling a tail-recursive predicate
+
+Exact lines from the test `tail_call_optimisation_rewrites_self_tail_recursion_into_a_while_loop` in `tests/logic_compile_tests.cpp`:
 
 ```cpp
-import nimblecas.logic_compile;
-import nimblecas.logic_parser;
-import nimblecas.logic;
-import nimblecas.core;
+                  const Program p = fact_acc_program();
+                  const PredicateSignature sig{
+                      .name = "fact_acc",
+                      .modes = {ArgMode::input, ArgMode::input, ArgMode::output},
+                  };
+                  CompileOptions opts;
+                  opts.target = Target::cpp;
+                  opts.tail_call_optimise = true;
 
-using namespace nimblecas;
-using namespace nimblecas::logic_compile;
+                  auto src = compile(p, sig, opts);
+                  t.expect(src.has_value(), "tail-recursive compilation succeeds");
+                  if (!src.has_value()) {
+                      return;
+                  }
 
-// 1. Parse a tail-recursive factorial program
-const std::string pl_source = R"(
-    fact_acc(0, Acc, Acc).
-    fact_acc(N, Acc, Result) :-
-        N > 0,
-        N1 is N - 1,
-        Acc1 is Acc * N,
-        fact_acc(N1, Acc1, Result).
-
-    fact(N, Result) :- fact_acc(N, 1, Result).
-)";
-
-auto program = logic_parser::parse_program(pl_source).value();
-
-// 2. Define predicate signature: fact(+N, -Result)
-PredicateSignature entry{
-    .name = "fact",
-    .modes = {ArgMode::input, ArgMode::output}
-};
-
-// 3. Verify compilability before generating code
-auto check = is_compilable(program, entry, Target::cpp);
-if (check.has_value()) {
-    // 4. Compile to C++23 with tail-call optimisation
-    CompileOptions opts{
-        .target = Target::cpp,
-        .width = Width::bits64,
-        .style = Style::deterministic,
-        .tail_call_optimise = true,
-        .emit_batch = false
-    };
-
-    std::string cpp_source = compile(program, entry, opts).value();
-    // cpp_source contains generated C++ functions with while-loop tail recursion
-}
+                  t.expect(src->contains("for (;;) {"),
+                           "tail-call optimised code wraps clauses in an unbounded for loop");
+                  t.expect(src->contains("bool nc_again = false;"),
+                           "loop iteration re-entry flag nc_again is declared");
+                  t.expect(src->contains("nc_again = true;\n"),
+                           "self tail call sets nc_again to true");
+                  t.expect(src->contains("if (nc_again) { continue; }"),
+                           "nc_again triggers loop continuation rather than call stack recursion");
+                  t.expect(src->contains("compiled to a LOOP"),
+                           "explanatory comment documents loop transform");
+                  t.expect(src->contains("const nc_int n"),
 ```
+
+The test passes when the emitted C++ for `fact_acc` wraps its clauses in a `for (;;)` loop, sets the `nc_again` flag on the self tail call, and says it was compiled to a loop.
 
 ### Compiling to a CUDA batch kernel
 
-```cpp
-// Target CUDA for parallel execution across a batch
-CompileOptions cuda_opts{
-    .target = Target::cuda,
-    .width = Width::bits64,
-    .style = Style::deterministic,
-    .tail_call_optimise = true
-};
-
-std::string cuda_source = compile(program, entry, cuda_opts).value();
-// cuda_source contains a __device__ function and a __global__ batch kernel
-```
-
 The kernel takes one `nc_span` (`cuda::std::span`) for the success flags and one for each argument.
-The file also defines `nc_device_buffer<T>`, which owns such memory on the device. Read `ok` only once the launch is known to have run: when the launch or the kernel failed, `ok` was never written.
+
+Exact lines from the test `cuda_64bit_emission_emits_device_functions_and_global_batch_kernel` in `tests/logic_compile_tests.cpp`:
 
 ```cpp
-const nc_device_buffer<nc_int> in(rows);
-const nc_device_buffer<nc_int> out(rows);
-const nc_device_buffer<unsigned char> ok(rows);
-if (in && out && ok && in.upload(host_in)) {
-    p_fib_2_batch<<<blocks, threads>>>(ok.view(), in.view(), out.view());
-}
+                  const Program p = eval_poly_program();
+                  const PredicateSignature sig{
+                      .name = "eval_poly",
+                      .modes = {ArgMode::input, ArgMode::output},
+                  };
+                  CompileOptions opts;
+                  opts.target = Target::cuda;
+                  opts.width = Width::bits64;
+
+                  auto src = compile(p, sig, opts);
+                  t.expect(src.has_value(), "compilation to 64-bit CUDA succeeds");
+                  if (!src.has_value()) {
+                      return;
+                  }
+
+                  t.expect(src->contains("__device__ [[nodiscard]] inline auto nc_add("),
+                           "preamble helpers are __device__, inline, and nodiscard -- a "
+                           "dropped nc_add result is a dropped overflow check");
+                  t.expect(src->contains("__device__ inline auto p_eval_poly_2("),
+                           "predicate function is decorated with __device__ inline");
+                  t.expect(src->contains("__global__ void p_eval_poly_2_batch(nc_span<unsigned char> ok, nc_span<const nc_int> arg0, nc_span<nc_int> arg1)"),
+                           "global batch kernel is emitted with exact parameter qualifiers");
+                  t.expect(src->contains("const auto i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x"),
+                           "batch kernel computes flat lane index from block and thread dimensions");
+                  t.expect(src->contains("if (i >= ok.size()) { return; }"),
+                           "batch kernel guards against thread indices exceeding batch length");
+                  t.expect(src->contains("ok[i] = p_eval_poly_2(arg0[i], arg1[i]) ? 1 : 0;"),
+                           "batch kernel invokes device predicate and records success in ok mask");
 ```
+
+The test passes when the emitted CUDA source has `__device__` helpers and predicate, and a `__global__` batch kernel that writes `ok[i]` for each lane.
+
+The emitted file also defines `nc_device_buffer<T>`, which owns device memory and converts to `false` when the allocation fails. Read `ok` only after `nc_kernels_ran()` returns true: when the launch or the kernel failed, `ok` was never written.
 
 ## See also
 

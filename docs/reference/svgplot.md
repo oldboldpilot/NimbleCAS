@@ -71,7 +71,7 @@ return `Result<std::string>` (the complete `<svg>…</svg>` document on success)
 | :--- | :--- | :--- |
 | `plot_line` | `auto plot_line(std::span<const double> xs, std::span<const double> ys, const PlotOptions& opt) -> Result<std::string>` | Render a single `<polyline>` through the mapped `(xs[i], ys[i])`. Range auto-scaled and degenerate-padded. |
 | `plot_scatter` | `auto plot_scatter(std::span<const double> xs, std::span<const double> ys, const PlotOptions& opt) -> Result<std::string>` | Render one `<circle r="3.000">` per point at its mapped pixel centre. Same auto-scale, padding, and error conditions as `plot_line`. |
-| `plot_function` | `auto plot_function(std::function<double(double)> f, double xmin, double xmax, int samples, const PlotOptions& opt) -> Result<std::string>` | Sample `f` at `samples` evenly spaced `x` in `[xmin, xmax]` (both ends inclusive; the final sample is anchored exactly at `xmax` to avoid step drift), **drop** any `x` whose `f(x)` is non-finite (NaN/±inf, e.g. `1/x` at `x = 0`), then delegate to `plot_line` on the survivors. |
+| `plot_function` | `auto plot_function(const std::function<double(double)>& f, double xmin, double xmax, int samples, const PlotOptions& opt) -> Result<std::string>` | Sample `f` at `samples` evenly spaced `x` in `[xmin, xmax]` (both ends inclusive; the final sample is anchored exactly at `xmax` to avoid step drift), **drop** any `x` whose `f(x)` is non-finite (NaN/±inf, e.g. `1/x` at `x = 0`), then delegate to `plot_line` on the survivors. |
 
 ### Emitted document shape
 
@@ -109,56 +109,30 @@ arithmetic, not the overflow-checked `int64`/`Rational` exact core.
 
 ## Worked examples
 
+The block below is copied from the `line_coordinate_mapping_is_exact` test in `tests/svgplot_tests.cpp`. The test expects the polyline `points` attribute to be `10.000,90.000 50.000,10.000 90.000,90.000`.
+
 ```cpp
-import nimblecas.svgplot;
-import nimblecas.core;
-using namespace nimblecas;
+[[nodiscard]] auto tiny() -> PlotOptions {
+    PlotOptions o;
+    o.width = 100;
+    o.height = 100;
+    o.margin = 10;
+    return o;
+}
 
-// A tiny 100x100 canvas with a 10px margin: x in [0,2], y in [0,1] land on
-// integer pixel gridlines, so the mapping is exact and assertable.
-PlotOptions o;
-o.width = 100;
-o.height = 100;
-o.margin = 10;
-
-// Line plot: xs={0,1,2}, ys={0,1,0}. x=0->px=10, x=1->px=50, x=2->px=90;
-// y=0->py=90 (bottom, flipped), y=1->py=10 (top).
-std::vector<double> xs{0.0, 1.0, 2.0};
-std::vector<double> ys{0.0, 1.0, 0.0};
-const std::string svg = plot_line(xs, ys, o).value();
-// svg contains: points="10.000,90.000 50.000,10.000 90.000,90.000"
-// svg starts_with "<svg", ends_with "</svg>", carries viewBox="0 0 100 100".
-
-// Flat series: all ys equal -> degenerate guard pads symmetrically, so every
-// point lands at mid-height (py=50), never dividing by zero.
-std::vector<double> flat{5.0, 5.0, 5.0};
-plot_line(xs, flat, o).value();  // points="10.000,50.000 50.000,50.000 90.000,50.000"
-
-// Scatter: one <circle> per point, same mapping as the line.
-plot_scatter(xs, ys, o).value();  // 3x <circle>, first cx="10.000" cy="90.000"
-
-// Function plot: f(x)=x on [0,4] with 5 samples -> 5 vertices.
-plot_function([](double x) { return x; }, 0.0, 4.0, 5, o).value();
-
-// Non-finite samples are dropped: 1/x at x=0 yields inf and is skipped,
-// leaving 4 finite vertices; no "inf"/"nan" leaks into the SVG.
-plot_function([](double x) { return 1.0 / x; }, -2.0, 2.0, 5, o).value();
-
-// Titles are XML-escaped and never leak raw markup.
-PlotOptions titled = o;
-titled.title = "a & b < c > \"d\"";
-plot_line(xs, ys, titled).value();  // contains &amp; &lt; &gt; &quot; and <title>
-
-// Error paths (all domain_error).
-std::vector<double> shortY{0.0, 1.0};
-plot_line(xs, shortY, o).error();               // length mismatch
-plot_line({}, {}, o).error();                    // empty data
-PlotOptions bad = o; bad.margin = 60;
-plot_line(xs, ys, bad).error();                  // 2*margin >= width -> no plot area
-PlotOptions neg = o; neg.margin = -5;
-plot_line(xs, ys, neg).error();                  // negative margin
-plot_function([](double x) { return x; }, 0.0, 1.0, 1, o).error();  // samples < 2
-plot_function([](double x) { return x; }, 1.0, 1.0, 5, o).error();  // xmin >= xmax
+        .test("line_coordinate_mapping_is_exact",
+              [](TestContext& t) {
+                  // xs={0,1,2}, ys={0,1,0}: xmin=0,xmax=2,ymin=0,ymax=1.
+                  //   x=0 -> px=10, x=1 -> px=50, x=2 -> px=90.
+                  //   y=0 -> py=90 (bottom, flipped), y=1 -> py=10 (top).
+                  std::vector<double> xs{0.0, 1.0, 2.0};
+                  std::vector<double> ys{0.0, 1.0, 0.0};
+                  auto r = plot_line(xs, ys, tiny());
+                  t.expect(r.has_value(), "plot_line succeeds on valid tiny series");
+                  const std::string& s = r.value();
+                  t.expect(has(s, "points=\"10.000,90.000 50.000,10.000 90.000,90.000\""),
+                           "polyline points carry the exact hand-computed pixels");
+              })
 ```
 
 ## See also
@@ -167,6 +141,6 @@ plot_function([](double x) { return x; }, 1.0, 1.0, 5, o).error();  // xmin >= x
   module reports through.
 - [`nimblecas.latex`](latex.md) — the sibling static exporter (ROADMAP §7.12):
   AST → LaTeX, as this is data → SVG.
-- [`nimblecas.gpu`](gpu.md) — the hardware-accelerated rendering path the future
-  interactive front-end of §7.11 would layer over this static substrate.
+- [`nimblecas.gpu`](gpu.md) — the batch numeric offload module. It has no rendering path,
+  so the §7.11 interactive front-end would not get one from it.
 - [Documentation hub](../Index.md)
