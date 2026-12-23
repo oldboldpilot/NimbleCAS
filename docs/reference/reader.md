@@ -54,6 +54,9 @@ Verified: `-x^2 → -(x^2)`, `2^3^2 → 2^(3^2)`, `a-b-c → (a-b)-c`, `1+2*3 �
   unbalanced parens, trailing garbage, a missing operand, an unterminated call.
 - Recursion is depth-bounded (512): pathological nesting (`((((…` or `----…`)
   returns `syntax_error` rather than overflowing the native stack.
+- Left-nested operators of one level are built as a left-nested tree up to 1000 such
+  levels in one text (`kMaxLeftNesting`). Past that, the rest of a chain of the same
+  operator becomes one flat sum or product with the same value, not an error.
 
 ## Round-trip
 

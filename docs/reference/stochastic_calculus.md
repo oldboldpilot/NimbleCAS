@@ -43,6 +43,16 @@ other function gives the same answer for either form.
 | `geometric_brownian_motion` | its solution |
 | `iterated_ito_integral` | the iterated integral of 1, a Hermite polynomial in W and t |
 
+## Types
+
+| Name | Meaning |
+| :--- | :--- |
+| `JumpTerm` | One Poisson jump: `size` (c_ik, one entry for each variable) and `intensity` (lambda_k). |
+| `Differential` | `drift`, `noise` (one entry for each Brownian motion) and `jumps` (f(t, X- + c_k) - f(t, X-), one entry for each Poisson process). Returned by `ito_formula`. |
+| `GirsanovResult` | `sde` (the equation of X under Q), `log_density` (log dQ/dP, as a `Differential`, under P) and `novikov` (the integrand of Novikov's condition; Q is a probability if its exponential integral is finite, which is not checked). Returned by `girsanov`. |
+| `LampertiResult` | `transform` (the function with unit noise) and `drift`. Returned by `lamperti_transform`. |
+| `Moments` | `mean` and `variance`. Returned by `linear_sde_moments`. |
+
 ## Limits
 
 - The results are formal. Existence of a solution, integrability, and that a local martingale is a
@@ -51,8 +61,10 @@ other function gives the same answer for either form.
 - `lamperti_transform` and `stationary_density` need an integral that `symint` can find. Otherwise they
   return `not_implemented`.
 - `martingale_test` proves `local` symbolically. `no` rests on a floating-point value that is clearly not 0.
-- Fractional noise, Levy processes with infinite activity, backward equations, Malliavin and rough path
-  calculus are not here.
+- Other parts of the subject have their own modules: `nimblecas.jump_calculus` (Levy processes and jumps),
+  `nimblecas.moment_equations`, `nimblecas.sde_reduction`, `nimblecas.malliavin`, `nimblecas.rough_paths`,
+  `nimblecas.fractional_brownian`, `nimblecas.backward_sde`, `nimblecas.manifold_sde`, `nimblecas.g_expectation`,
+  `nimblecas.free_probability` and `nimblecas.quantum_stochastic`.
 
 ## Errors
 
@@ -65,3 +77,20 @@ other function gives the same answer for either form.
 
 From `tests/stochastic_calculus_tests.cpp`: for dX = m X dt + s X dW, `ito_formula` of ln(x) has the drift
 m - s^2/2 and the noise s. With alpha = 1/2 the drift is m.
+
+Copied from `tests/stochastic_calculus_tests.cpp`, test `ito`, with the helpers it uses:
+
+```cpp
+auto e(std::string_view text) -> Expr { return parse(text).value(); }
+auto half() -> Rational { return Rational::make(1, 2).value(); }
+auto geometric(Rational alpha = {}) -> Sde {
+    return {.variables = {"x"}, .drift = {e("m*x")}, .noise = {{e("s*x")}}, .alpha = alpha};
+}
+
+const auto log = ito_formula(geometric(), e("ln(x)")).value();
+// log.drift equals m - s^2/2 and log.noise.front() equals s
+const auto chain = ito_formula(geometric(half()), e("ln(x)")).value();
+// chain.drift equals m
+```
+
+The test checks each result at four sets of numeric values, so it does not compare expression text. The output: the Itô drift of ln X is m - s^2/2 and its noise is s; with alpha = 1/2 (the Stratonovich case) the drift is the ordinary chain rule's m.

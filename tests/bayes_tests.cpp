@@ -98,6 +98,34 @@ auto main() -> int {
                                close(n.upper, 6.151658607097801),
                            "normal interval");
               })
+        .test("large_parameters",
+              [](TestContext& t) {
+                  // mpmath, 60 digits.
+                  const auto is = [&](const Result<double>& v, double expected, std::string_view what) {
+                      t.expect(v && close(*v, expected, 1e-13), what);
+                  };
+                  is(beta_binomial_log_marginal({9e7, 9e7}, 5, 10), -1.402042745865807, "beta binomial");
+                  is(gamma_poisson_predictive({9e7, 9e7}, 3), 0.06131324053586949, "Poisson");
+                  is(gamma_exponential_log_marginal({9e7, 9e7}, std::vector<double>{1, 2}),
+                     -3.0000000055555556, "exponential");
+                  is(dirichlet_multinomial_log_marginal(std::vector<double>{3e7, 3e7, 3e7},
+                                                        std::vector<std::int64_t>{1, 2, 3}),
+                     -2.497329203119891, "Dirichlet");
+                  is(normal_inverse_gamma_log_marginal({0, 99999990.0, 1e7, 1e7},
+                                                       std::vector<double>{1, 2}),
+                     -4.33787696890937, "normal inverse gamma");
+                  // A vague prior far away leaves the mean of the data.
+                  const auto m = normal_mean_posterior({1e20, 1e60}, 1.0, std::vector<double>{5.0});
+                  t.expect(m && m->mean == 5.0 && m->variance == 1.0, "vague normal prior");
+                  const auto g = normal_inverse_gamma_posterior({1e18, 1e-30, 2, 3},
+                                                                std::vector<double>{5, 7});
+                  t.expect(g && close(g->mean, 6.0000000000005, 1e-14), "vague joint prior");
+                  const auto p = normal_mean_posterior({1.0, 1e-200}, 1e200, std::vector<double>{5.0});
+                  t.expect(p && p->mean == 1.0 && p->variance == 1e-200, "certain prior");
+                  // SciPy isf(5e-13).
+                  const auto c = gamma_credible_interval({2, 3}, 1.0 - 1e-12);
+                  t.expect(c && close(c->upper, 10.605026179929096, 1e-9), "far upper end");
+              })
         .test("dirichlet_multinomial",
               [](TestContext& t) {
                   const std::vector<double> prior{1, 2, 0.5};

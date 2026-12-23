@@ -393,6 +393,41 @@ auto range_laws(double q, std::int64_t k, double df) -> fuzz::Verdict {
     return holds(*further <= *sf * (1 + 1e-9) && *wider >= *sf * (1 - 1e-9), "not monotone");
 }
 
+// The range of two values is sqrt(2) |T|.
+auto range_of_two(double q, double df) -> fuzz::Verdict {
+    return fuzz::agree(studentized_range_sf(q, 2, df),
+                       student_t_two_sided(q / std::numbers::sqrt2, df), 1e-9);
+}
+// The gamma family with the log link has a concave likelihood: responses of any size have a fit.
+auto gamma_always_fits(const Points& p) -> fuzz::Verdict {
+    const auto fit = fit_glm(p.design(), p.y, {.family = GlmFamily::gamma, .link = GlmLink::log});
+    if (!fit) {
+        return fit == std::unexpected(MathError::not_converged) ? fuzz::Verdict{"did not converge"}
+                                                                : fuzz::skip();
+    }
+    double score = 0.0;
+    double size = 0.0;
+    for (std::size_t i = 0; i < p.y.size(); ++i) {
+        score += p.y[i] / fit->fitted[i] - 1.0;
+        size += p.y[i] / fit->fitted[i] + 1.0;
+    }
+    return holds(std::abs(score) <= 1e-7 * size, "the score does not vanish");
+}
+// A negative binomial with a large shape is a Poisson: the difference is of order y^2 / shape.
+auto large_shape_is_poisson(const Points& p, double shape) -> fuzz::Verdict {
+    const auto a = fit_glm(p.design(), p.y, {.family = GlmFamily::negative_binomial,
+                                             .link = GlmLink::log, .shape = shape});
+    const auto b = fit_glm(p.design(), p.y, {.family = GlmFamily::poisson, .link = GlmLink::log});
+    if (!a || !b) {
+        return fuzz::skip();
+    }
+    const double tolerance = 1e4 / shape + 1e-10;
+    if (auto v = fuzz::agree(a->log_likelihood, b->log_likelihood, tolerance, 1.0)) {
+        return v;
+    }
+    return fuzz::agree(a->deviance, b->deviance, tolerance, 1.0);
+}
+
 auto range_quantile_inverts(double p, std::int64_t k, double df) -> fuzz::Verdict {
     const auto n = static_cast<std::size_t>(k);
     const auto q = studentized_range_quantile(p, n, df);
@@ -481,6 +516,10 @@ auto main() -> int {
              fuzz::integers(3, 4))
         .law("score_vanishes_binary", score_vanishes, points(fuzz::reals(-3, 3), binary(), 5, 14),
              fuzz::integers(0, 2))
+        .law("gamma_always_fits", gamma_always_fits,
+             points(fuzz::reals(-3, 3), fuzz::magnitudes(-6, 2), 4, 10))
+        .law("large_shape_is_poisson", large_shape_is_poisson,
+             points(small_grid(), counts(), 4, 10), fuzz::magnitudes(6, 18))
         .law("score_vanishes_positive", score_vanishes, real_points, fuzz::integers(5, 6))
         .function("glm_separated", [](const Points& p, std::int64_t f) {
             return glm_separated(p.design(), p.y, static_cast<GlmFamily>(f));
@@ -534,6 +573,7 @@ auto main() -> int {
         .function("studentized_range_sf", [](double q, std::int64_t k, double df) {
             return studentized_range_sf(q, static_cast<std::size_t>(k), df);
         }, fuzz::any_real(), fuzz::integers(0, 12), fuzz::any_real())
+        .law("range_of_two", range_of_two, fuzz::reals(0.05, 40), fuzz::magnitudes(0, 20))
         .law("range_laws", range_laws, fuzz::reals(0.05, 12), ranges, freedom)
         .function("studentized_range_quantile", [](double p, std::int64_t k, double df) {
             return studentized_range_quantile(p, static_cast<std::size_t>(k), df);

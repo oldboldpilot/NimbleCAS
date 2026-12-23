@@ -986,6 +986,38 @@ struct Jacobi {
            a;
 }
 
+}  // namespace
+
+auto log_gamma_correction(double a) -> double {
+    if (!(a > 0.0)) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+    if (a < 15.0) {
+        return std::lgamma(a) - (a - 0.5) * std::log(a) + a - 0.5 * std::log(2.0 * std::numbers::pi);
+    }
+    return stirling_error(a);
+}
+
+auto deviance_term(double y, double mu, double d) -> double {
+    if (y == 0.0) {
+        return mu;
+    }
+    if (std::abs(d) >= 0.1 * (y + mu)) {
+        return y * (std::log(y) - std::log(mu)) - d;
+    }
+    // With v = d / (y + mu), log(y / mu) = 2 (v + v^3 / 3 + v^5 / 5 + ...).
+    const double v = d / (y + mu);
+    double sum = d * v;
+    double power = 2.0 * y * v;
+    for (int j = 3; j < 40; j += 2) {
+        power *= v * v;
+        sum += power / j;
+    }
+    return sum;
+}
+
+namespace {
+
 // log1p(d) - d
 [[nodiscard]] auto log1pmx(double d) -> double {
     if (std::abs(d) > 0.4) {
@@ -1015,13 +1047,65 @@ struct Jacobi {
     return std::exp(expo - stirling_error(a)) / std::sqrt(2.0 * kPiR * a);
 }
 
-struct Tails {
-    double lower;
-    double upper;
-};
+using Tails = TailPair;
+
+// ln Gamma(1 + a) relative to a, where 1 + a has lost digits of a.
+[[nodiscard]] auto lgamma_one_plus(double a) -> double {
+    if (a > 0.03) {
+        return std::lgamma(1.0 + a);
+    }
+    // -gamma a + sum zeta(k) (-a)^k / k
+    constexpr std::array<double, 10> zeta{1.6449340668482264365, 1.2020569031595942854,
+                                          1.0823232337111381915, 1.0369277551433699263,
+                                          1.0173430619844491397, 1.0083492773819228268,
+                                          1.0040773561979443394, 1.0020083928260822144,
+                                          1.0009945751278180853, 1.0004941886041194646};
+    double sum = -std::numbers::egamma * a;
+    double power = -a;
+    double k = 1.0;
+    for (const double z : zeta) {
+        k += 1.0;
+        power *= -a;
+        sum += z * power / k;
+    }
+    return sum;
+}
+
+// N. M. Temme's uniform expansion, DLMF 8.12.3 and 8.12.4, for a large a and x within a few
+// percent of it, where the series and the fraction need sqrt(a) terms.
+[[nodiscard]] auto gamma_tails_near_mean(double a, double x) -> Tails {
+    constexpr std::array<double, 9> c0{
+        -0.33333333333333333333, 0.083333333333333333333, -0.014814814814814814815,
+        0.0011574074074074074074, 0.00035273368606701940035, -0.0001787551440329218107,
+        0.000039192631785224377817, -2.1854485106799921615e-6, -1.8540622107151599607e-6};
+    constexpr std::array<double, 5> c1{-0.0018518518518518518519, -0.0034722222222222222222,
+                                       0.0026455026455026455026, -0.00099022633744855967078,
+                                       0.00020576131687242798354};
+    constexpr double c2 = 0.0041335978835978835979;
+    const double mu = (x - a) / a;
+    const double half_square = -log1pmx(mu);  // eta^2 / 2
+    const double eta = std::copysign(std::sqrt(2.0 * half_square), mu);
+    const auto polynomial = [eta](std::span<const double> c) {
+        double sum = 0.0;
+        for (const double v : std::views::reverse(c)) {
+            sum = sum * eta + v;
+        }
+        return sum;
+    };
+    const double rest = std::exp(-a * half_square) / std::sqrt(2.0 * kPiR * a) *
+                        (polynomial(c0) + (polynomial(c1) + c2 / a) / a);
+    const double z = std::copysign(std::sqrt(a * half_square), mu);
+    return {0.5 * std::erfc(-z) - rest, 0.5 * std::erfc(z) + rest};
+}
 
 [[nodiscard]] auto gamma_tails(double a, double x) -> Result<Tails> {
     constexpr int kBudget = 2'000'000;
+    if (x == 0.0) {
+        return Tails{0.0, 1.0};
+    }
+    if (a > 1e5 && std::abs(x - a) < 0.02 * a) {
+        return gamma_tails_near_mean(a, x);
+    }
     const double pref = gamma_prefactor(a, x);
     if (x < a + 1.0) {
         double ap = a;
@@ -1042,7 +1126,7 @@ struct Tails {
                         fact *= -x / n;
                         alt += fact / (a + n);
                     }
-                    const double lead = a * std::log(x) - std::lgamma(a + 1.0);
+                    const double lead = a * std::log(x) - lgamma_one_plus(a);
                     q = -std::expm1(lead) - std::pow(x, a) / std::tgamma(a) * alt;
                 }
                 return Tails{p, q};
@@ -1091,8 +1175,9 @@ struct Tails {
     const double small = std::min(a, b);
     const double large = std::max(a, b);
     if (large < 10.0) {
-        return std::pow(x, a) * std::pow(y, b) * std::tgamma(s) /
-               (std::tgamma(a) * std::tgamma(b));
+        // gamma(v) = gamma(v + 1) / v, which is finite for the smallest v.
+        return std::pow(x, a) * std::pow(y, b) * (a / s) * b * std::tgamma(s + 1.0) /
+               (std::tgamma(a + 1.0) * std::tgamma(b + 1.0));
     }
     // ln Gamma(large + small) - ln Gamma(large) without cancellation.
     const double ratio = small * std::log(s) + (large - 0.5) * std::log1p(small / large) - small +
@@ -1110,7 +1195,7 @@ struct Tails {
     double c = 1.0;
     double d = 1.0 / guard(1.0 - s * x / (a + 1.0));
     double h = d;
-    for (int m = 1; m < 1'000'000; ++m) {
+    for (int m = 1; m < 10'000'000; ++m) {
         const double m2 = 2.0 * m;
         double num = m * (b - m) * x / ((a - 1.0 + m2) * (a + m2));
         d = 1.0 / guard(1.0 + num * d);
@@ -1121,6 +1206,9 @@ struct Tails {
         c = guard(1.0 + num / c);
         const double del = d * c;
         h *= del;
+        if (!std::isfinite(h)) {
+            break;  // products of parameters above 1e100
+        }
         if (std::abs(del - 1.0) <= 4e-16) {
             return h;
         }
@@ -1128,9 +1216,85 @@ struct Tails {
     return fail(MathError::not_converged);
 }
 
+// I_x(a, b) for an a far above b, away from x = 1: there the fraction is lost in 1 - x. With
+// x = e^-xi, and T = a + (b - 1) / 2,
+//     B(a, b) I_x(a, b) = int_xi^inf e^(-T t) t^(b-1) (sinh(t/2) / (t/2))^(b-1) dt,
+// and the power series of the last factor gives incomplete gamma functions. Empty when the terms
+// do not fall fast enough.
+[[nodiscard]] auto beta_lower_large_a(double a, double b, double x, double y)
+    -> std::optional<double> {
+    constexpr std::size_t kTerms = 80;
+    const double xi = y < 0.5 ? -std::log1p(-y) : -std::log(x);
+    const double centre = a + 0.5 * (b - 1.0);
+    const double u = centre * xi;
+    const auto base = gamma_tails(b, u);
+    if (!base) {
+        return std::nullopt;
+    }
+    // Gamma(a + b) / (Gamma(a) T^b)
+    const double shift = 0.5 * (b + 1.0);  // a + b - T
+    const double front = std::exp(a * log1pmx(b / a) - 0.5 * std::log1p(b / a) +
+                                  b * std::log1p(shift / centre) + stirling_error(a + b) -
+                                  stirling_error(a));
+    // The coefficients of (sinh(t/2) / (t/2))^(b-1) in t^2, by Miller's recurrence.
+    std::array<double, kTerms> g{1.0};
+    std::array<double, kTerms> h{1.0};
+    double tail = base->upper;                // Gamma(b + 2n, u) / (Gamma(b) T^2n)
+    double edge = gamma_prefactor(b, u) * b;  // u^(b+2n) e^-u / (Gamma(b) T^2n)
+    double sum = tail;
+    bool settled = false;
+    double coefficient = 1.0;
+    for (std::size_t n = 1; n < kTerms; ++n) {
+        const double dn = static_cast<double>(n);
+        coefficient /= 8.0 * dn * (2.0 * dn + 1.0);
+        g[n] = coefficient;
+        double c = 0.0;
+        for (std::size_t k = 1; k <= n; ++k) {
+            const double dk = static_cast<double>(k);
+            const std::size_t left = n - k;
+            c += ((b - 1.0) * dk - static_cast<double>(left)) * g[k] * h[left];
+        }
+        h[n] = c / dn;
+        const double order = b + 2.0 * dn - 2.0;
+        tail = ((order + 1.0) * (order * tail + edge) + edge * u) / (centre * centre);
+        edge *= u / centre * (u / centre);
+        const double term = h[n] * tail;
+        sum += term;
+        // One coefficient can be 0, as the second is for b = 1.4.
+        const bool negligible = std::abs(term) <= 1e-17 * sum;
+        const bool done = negligible && settled;
+        settled = negligible;
+        if (done) {
+            const double value = front * sum;
+            return std::isfinite(value) ? std::optional{value} : std::nullopt;
+        }
+    }
+    return std::nullopt;
+}
+
 // (I_x(a,b), 1 - I_x(a,b)) with y = 1 - x.
 [[nodiscard]] auto beta_tails(double a, double b, double x, double y) -> Result<Tails> {
+    if (x == 0.0 || y == 0.0) {
+        return x == 0.0 ? Tails{0.0, 1.0} : Tails{1.0, 0.0};
+    }
+    // Down to one deviation below the mean, so that the tail computed directly is not the large one.
+    const auto far_enough = [s = a + b](double v, double mean) {
+        return v * s >= std::max(mean - std::sqrt(mean), 2.0);
+    };
+    if (a > 20.0 * std::max(b, 1.0) && far_enough(y, b)) {
+        if (const auto lower = beta_lower_large_a(a, b, x, y); lower) {
+            return Tails{*lower, 1.0 - *lower};
+        }
+    }
+    if (b > 20.0 * std::max(a, 1.0) && far_enough(x, a)) {
+        if (const auto upper = beta_lower_large_a(b, a, y, x); upper) {
+            return Tails{1.0 - *upper, *upper};
+        }
+    }
     const double pref = beta_prefactor(a, b, x, y);
+    if (!std::isfinite(pref)) {
+        return make_error<Tails>(MathError::not_converged);
+    }
     // With one parameter much larger than the other, keep the fraction on the side of the tiny
     // argument a little past the usual switch: forming 1 - x there would cost b * eps.
     bool direct = x <= (a + 1.0) / (a + b + 2.0);
@@ -2254,8 +2418,71 @@ auto jacobi_elliptic_ratio(JacobiRatio which, double u, double m) -> Result<doub
 }
 
 // ===========================================================================
-// Quantile functions
+// Incomplete gamma and beta functions, and the quantile functions
 // ===========================================================================
+
+auto log_beta_function(double a, double b) -> Result<double> {
+    if (!std::isfinite(a) || !std::isfinite(b) || a <= 0.0 || b <= 0.0) {
+        return fail(MathError::domain_error);
+    }
+    const double small = std::min(a, b);
+    const double large = std::max(a, b);
+    const double s = a + b;
+    if (large < 10.0) {
+        return finish(std::lgamma(small) + std::lgamma(large) - std::lgamma(s));
+    }
+    // ln Gamma(s) - ln Gamma(large), by Stirling's series.
+    const double part = (large - 0.5) * std::log1p(small / large);
+    const double error = stirling_error(large) - stirling_error(s);
+    if (small < 10.0) {
+        return finish(std::lgamma(small) - (small * std::log(s) - small + part) + error);
+    }
+    // small ln(s / small) as one logarithm: the two parts are far larger than their difference.
+    return finish(0.5 * std::log(2.0 * kPiR / small) - small * std::log1p(large / small) - part +
+                  error + stirling_error(small));
+}
+
+auto gammainc_tails(double a, double x) -> Result<TailPair> {
+    if (!std::isfinite(a) || !std::isfinite(x) || a <= 0.0 || x < 0.0) {
+        return make_error<TailPair>(MathError::domain_error);
+    }
+    return gamma_tails(a, x);
+}
+
+auto gammainc_p(double a, double x) -> Result<double> {
+    return gammainc_tails(a, x).transform([](const TailPair& t) { return t.lower; });
+}
+
+auto gammainc_q(double a, double x) -> Result<double> {
+    return gammainc_tails(a, x).transform([](const TailPair& t) { return t.upper; });
+}
+
+auto betainc_tails(double a, double b, double x, double y) -> Result<TailPair> {
+    if (!std::isfinite(a) || !std::isfinite(b) || a <= 0.0 || b <= 0.0 ||
+        !(x >= 0.0 && y >= 0.0) || !(std::abs(x + y - 1.0) <= 1e-15)) {
+        return make_error<TailPair>(MathError::domain_error);
+    }
+    return beta_tails(a, b, x, y);
+}
+
+auto betainc_ratio_tails(double a, double b, double r, double log_r) -> Result<TailPair> {
+    constexpr double far = 1e290;
+    if (!(r >= 0.0) || std::isnan(log_r)) {
+        return make_error<TailPair>(MathError::domain_error);
+    }
+    if (r <= far) {
+        return betainc_tails(a, b, 1.0 / (1.0 + r), r / (1.0 + r));
+    }
+    // For such an r the function is a multiple of r^-a.
+    return betainc_tails(a, b, 1.0 / far, 1.0).transform([=](const TailPair& t) {
+        const double lower = t.lower * std::exp(-a * (log_r - std::log(far)));
+        return TailPair{lower, 1.0 - lower};
+    });
+}
+
+auto betainc(double a, double b, double x) -> Result<double> {
+    return betainc_tails(a, b, x, 1.0 - x).transform([](const TailPair& t) { return t.lower; });
+}
 
 auto gammainc_p_inverse(double a, double p) -> Result<double> {
     if (!std::isfinite(a) || a <= 0.0 || bad_probability(p) || p == 1.0) {

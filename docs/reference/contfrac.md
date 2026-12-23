@@ -71,6 +71,8 @@ starting from `(m0, d0, a0) = (0, 1, floor(sqrt D))`. The acyclic `prefix` is th
 single term `[a0]`; the `period` is the repeating block `a1 … a_p`, which closes
 exactly when `a_k` first reaches `2 a0` (its canonical last element). Every
 quantity stays a bounded exact integer, and each product is overflow-checked.
+A period longer than `kMaxPeriodLength` (`1'000'000`) terms is
+`MathError::not_implemented`.
 
 ## Viskovatov: series → corresponding continued fraction
 
@@ -109,7 +111,8 @@ C-fraction reproduces `f` as a rational function (e.g. `{1,1,1,1}` →
 `(1; 1, -1)`, and `1 + x/(1-x) = 1/(1-x)`). If a required pivot is zero while the
 numerator is not identically zero, the regular C-fraction of this form **does not
 exist** (e.g. `1 + x^2`, whose first non-constant term is `x^2`): this is reported
-honestly as `MathError::not_implemented`, never a wrong expansion.
+honestly as `MathError::not_implemented`, never a wrong expansion. More than
+`kMaxViskovatovTerms` (`128`) coefficients are also `MathError::not_implemented`.
 
 ## Error model
 
@@ -118,7 +121,9 @@ honestly as `MathError::not_implemented`, never a wrong expansion.
 | `convergents` / `reconstruct` of an empty coefficient list | `MathError::domain_error` |
 | `reconstruct` hits a zero intermediate denominator (only from a non-canonical, hand-built list) | `MathError::division_by_zero` |
 | `quadratic_irrational_cf(D)` with `D <= 0` or `D` a perfect square | `MathError::domain_error` |
+| `quadratic_irrational_cf(D)` with a period longer than `kMaxPeriodLength` | `MathError::not_implemented` |
 | `viskovatov` of an empty coefficient list | `MathError::domain_error` |
+| `viskovatov` with more than `kMaxViskovatovTerms` (`128`) coefficients | `MathError::not_implemented` |
 | `viskovatov` pivot is zero with a non-vanishing numerator (C-fraction does not exist) | `MathError::not_implemented` |
 | Any `int64` numerator/denominator computation wraps during the exact arithmetic | `MathError::overflow` |
 

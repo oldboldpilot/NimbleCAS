@@ -53,13 +53,24 @@ auto flush(Assembly& a, std::vector<std::size_t> torn, const std::vector<tape::N
     }
     auto outputs = a.values;
     outputs.append_range(extra);
+    // Linear when no entry of the Jacobian, which follows the residuals, depends on a torn unknown.
+    const bool linear =
+        !torn.empty() &&
+        std::ranges::all_of(std::views::drop(extra, static_cast<std::ptrdiff_t>(torn.size())),
+                            [&](tape::Node entry) {
+                                const auto support = a.builder.support(entry);
+                                return std::ranges::none_of(torn, [&](std::size_t slot) {
+                                    return std::ranges::binary_search(support, slot);
+                                });
+                            });
     return a.builder.finish(outputs)
         .transform_error(about("the equations of " + origin_list(a.origins) + " cannot be compiled"))
-        .transform([&](tape::Tape program) {
+        .transform([&, linear](tape::Tape program) {
             a.out.stages.push_back({.program = std::move(program),
                                     .assigned = std::move(a.assigned),
                                     .torn = std::move(torn),
-                                    .origins = origin_list(a.origins)});
+                                    .origins = origin_list(a.origins),
+                                    .linear = linear});
             a.builder = tape::Builder(a.out.names);
             a.assigned.clear();
             a.values.clear();
@@ -334,6 +345,9 @@ auto solve(const Solver& solver, std::vector<double>& values, std::vector<double
         Checked<bool> done = stage.torn.empty();
         for (int it = 0; it < 200 && done && !*done; ++it) {
             done = newton(stage, values, work, out);
+            if (stage.linear && done) {
+                done = true;
+            }
         }
         return std::move(done).and_then([&](bool ok) -> Checked<void> {
             if (!ok) {
@@ -369,8 +383,9 @@ struct System {
     Program stored;
     std::vector<Program> events;    // the conditions
     std::vector<Program> actions;   // their assignments
-    std::vector<Program> samplers;  // theirs
+    std::vector<std::vector<Program>> samplers;  // theirs: one, or one per step of a sequence
     Program choices;                // the Jacobians behind the choice of states
+    std::vector<std::size_t> state_slots;
     std::vector<double> values;     // one per slot
     std::vector<double> work;
 };
@@ -440,7 +455,7 @@ auto choice_program(const detail::Solver& solver, const Structure& s) -> Checked
 auto build(FlatModel flat, Structure structure) -> Checked<System> {
     System out{.flat = std::move(flat), .structure = std::move(structure), .solver = {},
                .rates = {}, .stored = {}, .events = {}, .actions = {}, .samplers = {},
-               .choices = {}, .values = {}, .work = {}};
+               .choices = {}, .state_slots = {}, .values = {}, .work = {}};
     return detail::prepare(out.flat, out.structure)
         .and_then([&](detail::Solver solver) {
             out.solver = std::move(solver);
@@ -470,8 +485,19 @@ auto build(FlatModel flat, Structure structure) -> Checked<System> {
         })
         .and_then([&] {
             return each(out.flat.samplers, [&](const Sampler& sampler) {
-                return assignments(out.solver, sampler.assign).transform([&](Program a) {
-                    out.samplers.push_back(std::move(a));
+                std::vector<std::vector<std::pair<std::string, Expr>>> parts;
+                if (sampler.sequential) {
+                    for (const auto& one : sampler.assign) {
+                        parts.push_back({one});
+                    }
+                } else {
+                    parts.push_back(sampler.assign);
+                }
+                out.samplers.emplace_back();
+                return each(parts, [&](const std::vector<std::pair<std::string, Expr>>& part) {
+                    return assignments(out.solver, part).transform([&](Program a) {
+                        out.samplers.back().push_back(std::move(a));
+                    });
                 });
             });
         })
@@ -479,6 +505,9 @@ auto build(FlatModel flat, Structure structure) -> Checked<System> {
         .transform([&](Program p) {
             out.choices = std::move(p);
             out.values.assign(out.solver.names.size(), 0.0);
+            for (const auto& name : out.structure.states) {
+                out.state_slots.push_back(out.solver.slot.at(name));
+            }
             return std::move(out);
         });
 }
@@ -528,8 +557,8 @@ auto start(const Model& model) -> Checked<System> {
 auto at(System& s, double t, std::span<const double> y) -> Checked<void> {
     s.values.front() = t;
     auto value = y.begin();
-    for (const auto& name : s.structure.states) {
-        set(s, name, *value++);
+    for (const std::size_t slot : s.state_slots) {
+        s.values[slot] = *value++;
     }
     return detail::solve(s.solver, s.values, s.work);
 }
@@ -546,6 +575,22 @@ auto quality(System& s) -> Result<double> {
         auto entry = jacobian.begin();
         for (const auto& c : s.structure.choices) {
             if (c.candidates.size() <= c.chosen.size()) {
+                continue;
+            }
+            if (c.equations.size() == 1) {
+                // One pivot: its size against the largest there is.
+                double best = 0.0;
+                double mine = 0.0;
+                for (const auto& name : c.candidates) {
+                    const double v = std::abs(*entry++);
+                    best = std::max(best, v);
+                    if (std::ranges::find(c.chosen, name) != c.chosen.end()) {
+                        mine = v;
+                    }
+                }
+                if (best > 0.0) {
+                    worst = std::min(worst, mine / best);
+                }
                 continue;
             }
             std::vector<std::vector<double>> all(c.equations.size());
@@ -675,14 +720,16 @@ private:
         if (!iterates) {
             return at(s_, t, state.first(states()));
         }
-        const Anchor from = *std::ranges::min_element(
+        // A reference: nothing below changes the kept points until the way is done.
+        const Anchor& from = *std::ranges::min_element(
             anchors_, {}, [t](const Anchor& a) { return std::abs(a.time - t); });
         s_.values = from.values;
         constexpr double finest = 1.0 / 4096.0;
         double done = 0.0;
         double step = 1.0;
-        std::vector<double> between(states());
-        std::vector<double> before;
+        auto& between = between_;
+        auto& before = before_;
+        between.resize(states());
         while (done < 1.0) {
             const double to = std::min(1.0, done + step);
             auto held = from.state.begin();
@@ -785,14 +832,29 @@ private:
             .and_then([&] {
                 return each(std::views::iota(0, 3), [&](int stage) {
                     Assigned next;
+                    const auto of_stage = [&](std::size_t i, bool sequential) {
+                        const Sampler& sampler = s_.flat.samplers.at(i);
+                        return sampler.stage == stage && sampler.sequential == sequential;
+                    };
                     return each(due_now,
                                 [&](std::size_t i) -> Checked<void> {
-                                    if (s_.flat.samplers.at(i).stage != stage) {
+                                    if (!of_stage(i, false)) {
                                         return {};
                                     }
-                                    return pending(s_.samplers.at(i), next);
+                                    return pending(s_.samplers.at(i).front(), next);
                                 })
-                        .and_then([&] { return next.empty() ? Checked<void>{} : apply(next); });
+                        .and_then([&] { return next.empty() ? Checked<void>{} : apply(next); })
+                        .and_then([&] {
+                            return each(due_now, [&](std::size_t i) -> Checked<void> {
+                                if (!of_stage(i, true)) {
+                                    return {};
+                                }
+                                return each(s_.samplers.at(i), [&](const Program& p) {
+                                    Assigned one;
+                                    return pending(p, one).and_then([&] { return apply(one); });
+                                });
+                            });
+                        });
                 });
             })
             .transform([&] {
@@ -864,10 +926,14 @@ private:
         };
         const OdeRhs rhs = [&](double t, std::span<const double> state,
                                std::span<double> rate) -> Result<void> {
-            // Not defined there: the solver then tries a smaller step.
+            // Where the model is not defined the rates are not numbers: the solver then tries a
+            // smaller step. An error returned to it would end the integration.
             return there(t, state)
                 .and_then([&] { return s_.rates.tape.run(s_.values, s_.work, rate); })
-                .transform_error([](MathError) { return MathError::undefined_value; });
+                .or_else([rate](MathError) -> Result<void> {
+                    std::ranges::fill(rate, std::numeric_limits<double>::quiet_NaN());
+                    return {};
+                });
         };
         OdeOptions solver;
         solver.method = OdeMethod::automatic;
@@ -893,7 +959,10 @@ private:
                         .transform([](double q) { return q - poor_choice; });
                 },
                 .direction = -1,
-                .terminal = true});
+                .terminal = true,
+                // The quality moves slowly, and is judged again where the segment starts.
+                .samples = 2,
+                .dips = false});
         }
         return solve_ivp(rhs, now_, y_, stop, solver).transform_error([&](MathError code) {
             return problem.value_or(ModelError{
@@ -975,6 +1044,8 @@ private:
 
     System s_;
     std::vector<Anchor> anchors_;
+    std::vector<double> between_;  // scratch of follow
+    std::vector<double> before_;
     std::size_t oldest_ = 0;
     double end_;
     SimulationOptions options_;

@@ -436,5 +436,31 @@ auto main() -> int {
                                          1e-12 * (std::exp(v->front() / 0.025) - 1)) < 1e-12,
                            "diode");
               })
+        .test("a trial step outside the domain",
+              [](TestContext& t) {
+                  // y' = -k (y - 1) goes from 0 to 1 and z' = sqrt(top - y) has a value all
+                  // along it for top > 1, but a long step of an explicit method tried on the
+                  // stiff part takes y beyond top. Such a step has to be shortened.
+                  const auto y = Expr::symbol("y");
+                  const auto z = Expr::symbol("z");
+                  for (const double k : {1e3, 1e5}) {
+                      for (const double top : {1.001, 1.02, 1.2, 2.0, 5.0}) {
+                          for (const double tol : {1e-2, 1e-3, 1e-6}) {
+                              Component c;
+                              c.name = "m";
+                              c.variables = {"y", "z"};
+                              c.equations = {
+                                  der(y).add(num(k).mul(y.add(num(-1)))),
+                                  der(z).add(num(-1).mul(Expr::apply("sqrt", {num(top).add(num(-1).mul(y))})))};
+                              c.initial = {{"y", 0.0}, {"z", 0.0}};
+                              const auto run = simulate(
+                                  {.components = {c}, .connections = {}, .open = {}}, 1,
+                                  {.relative = tol, .absolute = tol * 1e-3, .samples = 3});
+                              t.expect(run.has_value(), std::format("{} {} {} {}", k, top, tol,
+                                                                    run ? "" : run.error().message));
+                          }
+                      }
+                  }
+              })
         .run();
 }

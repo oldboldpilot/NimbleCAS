@@ -18,6 +18,25 @@ Depends on [`distributions`](distributions.md), [`bigrational`](bigrational.md),
 [`symbolic`](symbolic.md), [`expand`](expand.md), [`simplify`](simplify.md) and
 [`quadrature`](quadrature.md).
 
+## Types
+
+| Name | Meaning |
+|---|---|
+| `RationalMap`, `RationalMap2` | A function of one or two rationals, returning a rational. |
+| `RationalEvent`, `RationalEvent2` | A test of one or two rationals. |
+| `ExactVariable` | A finite variable with rational values and rational probabilities. |
+| `ExactJoint` | Two finite variables with a table of joint probabilities. |
+| `MomentFamily` | The families for `symbolic_moment`: bernoulli, binomial, poisson, geometric, exponential, normal, gamma, discrete_uniform, negative_binomial, hypergeometric, continuous_uniform, chi_squared, beta, weibull, lognormal, student_t and pareto. |
+| `ProbabilityInterval` | A closed interval `lower` to `upper`; either end may be infinite. |
+| `MeanAndVariance` | `mean` and `variance`. |
+| `DensityRange` | An interval `lower` to `upper`, and `breakpoints`: points where the density is not smooth, which the quadrature does not find by itself. |
+| `JointDensity` | A density of two continuous variables on a rectangle. |
+| `MonotoneMap` | `forward`, `inverse` and `inverse_derivative` of a strictly monotone map. The caller ensures that the three belong together. |
+| `Combination` | `sum`, `difference`, `product`, `ratio`, `maximum` or `minimum`. |
+| `CharacteristicFunction` | A function from a real t to a complex number. |
+| `BoundedApproximation` | `value`, and an `error_bound` for which \|value - truth\| is at most this. |
+| `RealFunction`, `Distribution`, `DistributionSupport` | From `nimblecas.distributions`, which this module re-exports. |
+
 ## Exact finite variables
 
 | Name | Meaning |
@@ -47,7 +66,7 @@ gives the expected value of a polynomial whose coefficients may be symbols too.
 | `event_probability(x, event)` | the probability of a union of closed intervals |
 | `conditional_probability(x, event, condition)`, `conditional_expectation(x, g, condition)` | |
 | `total_mean_and_variance(y, mean, variance)` | mean and variance of X from those of X given Y |
-| `JointDensity` | a density of two variables on a rectangle: probabilities, expected values, marginal and conditional densities, correlation, mutual information |
+| `JointDensity` | a density of two variables on a rectangle: `probability`, `expectation`, `marginal_x`, `marginal_y`, `conditional_y(y, x)` (the density of Y given X = x, domain error where X has density 0), `conditional_expectation_y(g, x)`, `covariance`, correlation, mutual information |
 | `image_density`, `image_cdf`, `image_quantile` | the law of a strictly monotone function of X, given as a `MonotoneMap` |
 | `closed_combination(op, x, y)` | the family of X op Y, if it closes |
 | `combination_cdf`, `combination_survival`, `combination_density` | the law of X op Y for any two independent variables |
@@ -71,31 +90,34 @@ gives the expected value of a polynomial whose coefficients may be symbols too.
 
 ## Limits
 
-- The combination functions have an error of about 1e-10 relative to 1 for a probability, and to the
-  largest value for a density. A far tail usually keeps relative accuracy, but that is not promised.
+- The tests check the CDF and the survival function of a combination to 1e-9 absolute. No accuracy is
+  promised for the density.
 - `JointDensity` integrates over a rectangle. It checks that the total is 1, so a narrow peak that it
   cannot see is refused: give a breakpoint near it.
-- The product and the ratio of two discrete variables compare with z in doubles. That is exact for
-  integers.
-- The density of a product at 0 is not computed.
-- The density or CDF of a variable whose characteristic function decays like a power, for example an
-  exponential variable, is `not_converged`.
-- `cramer_rate` covers bounded variables and the normal, exponential, gamma, chi-squared, noncentral
-  chi-squared, inverse Gaussian, Laplace, logistic, Gumbel, Poisson, Skellam, geometric and negative
-  binomial families.
+- A product or a ratio with an atom at 0 times a continuous variable is `not_implemented`. A ratio by a variable with an atom at 0 is `domain_error`.
+- `density_from_characteristic` requires the characteristic function to fall below 1e-17 in size before |t| = 1e9. A slower decay is `not_converged`.
+- The rate of `cramer_rate` is `undefined_value` outside the support of the variable.
 
 ## Example
 
+From the test `combinations` in `tests/random_variables_tests.cpp`: the product of two independent
+uniform(0, 1) variables has density -log z.
+
 ```cpp
-const auto unit = uniform_distribution(0.0, 1.0);
-combination_density(Combination::product, *unit, *unit, 0.25);  // log 4
-const auto coin = bernoulli_distribution(0.5);
-cramer_rate(*coin, 1.0);                                        // log 2
+const auto unit = uniform_distribution(0.0, 1.0).value();
+combination_density(Combination::product, unit, unit, 0.25).value();  // log 4
+```
+
+From the test `limits`: the rate of a Poisson(2) mean at a = 5 is 5 log(5 / 2) - 3.
+
+```cpp
+const auto poisson = poisson_distribution(2.0).value();
+cramer_rate(poisson, 5.0).value();  // 5 log 2.5 - 3
 ```
 
 ## Tests
 
-`tests/random_variables_tests.cpp` uses values worked out by hand and integrals computed by mpmath.
+`tests/random_variables_tests.cpp` checks values worked out by hand and against numerical integration.
 `tests/fuzz/random_variables_fuzz.cpp` checks the laws of total expectation and variance, Bayes'
 theorem, closed families against quadrature, exact against numeric results, inversion, and that the
 Chernoff and Berry-Esseen bounds hold.

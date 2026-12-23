@@ -4,10 +4,9 @@
 
 Source: `src/execdoc/execdoc.cppm` · namespace `nimblecas::execdoc`
 
-The **Executable Document Engine** (ROADMAP §7.13 / PRD §2.17 "Live Notebooks") —
-turns a Markdown document with embedded CAS code cells into an executed, rendered
-document. It was long blocked for want of a text→`Expr` eval surface; the
-[`reader`](reader.md) parser unblocks it.
+The **executable document engine** turns a Markdown document with embedded CAS code cells into an
+executed, rendered document. Each cell is read with the [`reader`](reader.md) parser, which turns
+text into an `Expr`.
 
 ## What it is (and is not)
 
@@ -48,13 +47,14 @@ depend on any particular one. Then a cell can call its functions, names stand fo
 kind, and a plot or diagram (see [`draw`](draw.md)) is put in the HTML as inline SVG. Other values
 that are not numbers or expressions are shown as text. The message of a `CallError` is shown.
 
-````markdown
-```nimblecas
-data = [1, 2, 6]
-stats.mean(data)
-bar_chart(data)
+This example is the test `a_library_runs_calls_and_binds_every_kind_of_value` in
+`tests/execdoc_tests.cpp`. The cell is run with `standard_library()`:
+
+```cpp
+Session s{nimblecas::standard_library()};
+const auto r = s.execute_cell("data = [1, 2, 6]\nm = stats.mean(data)\nm * 2");
+// r->value is 6. data stays a list. "data + 1" is an error: a list is not a number.
 ```
-````
 
 `diff` and `simplify` keep their meaning at the root of a statement; inside another call they are
 not builtins, so give the derivative a name first. A value that is no expression, such as a list,
@@ -62,15 +62,38 @@ used inside one is a `domain_error`. Without a library everything is as describe
 
 ## Public API (namespace `nimblecas::execdoc`)
 
-- `struct CellResult { source, value, latex, error, from_cache, output, message }`: `value` and
-  `latex` for numbers and expressions, `output` for a value of any kind.
-- `class Session` — `Session()` or `Session(library)`, `execute_cell(src) -> Result<CellResult>`,
-  `binding` (as an expression), `value`; bindings are an ordered `vector<pair<string, Value>>`.
-- `class DocumentCache` — incremental-execution cache.
-- `run_cells(md)` / `run_cells(md, cache) -> Result<vector<CellResult>>` — per-cell
-  introspection (exposes `from_cache` / `value` / `error`).
-- `run_document(md)` / `run_document(md, cache) -> Result<std::string>` — the HTML.
-- Both also take a library as their last argument.
+- `struct CellResult { source, value, latex, error, from_cache, output, message }`: `source` is the
+  cell text. `value` (an `Expr`) and `latex` are set for a number or an expression. `output` is the
+  value of any kind. `error` is the captured `MathError` when the cell failed; then `value`,
+  `latex` and `output` are empty. `message` is the text the library gave for the error, if any.
+  `from_cache` is set when the result was reused from a cache.
+- `using Bindings = std::vector<std::pair<std::string, Value>>` — bound names and their values, in
+  binding order.
+- `struct CachedCell { source, read_bindings, delta, result, library_revision }` — a stored cell.
+  `read_bindings` is the snapshot of the names the cell reads, sorted by name. `delta` is the
+  bindings the cell made, replayed on a cache hit. `library_revision` is 0 without a library.
+  `matches(src, snap, revision)` is true only when the source, the revision and the read-set
+  values are all equal, so a hash collision is caught.
+- `class Session` — the bindings and the evaluator. `Session()` runs without a library;
+  `Session(library)` takes a `const Library&` that must outlive the session.
+  - `execute_cell(src) -> Result<CellResult>`: runs the cell. A cell error is inside the result, not
+    the error branch, so the outer result is always a value.
+  - `execute_cell_tracked(src)`: the same, and also returns the bindings the cell made.
+  - `referenced_bindings(src)`: the bound names that the cell's text uses, sorted by name.
+  - `apply_bindings(delta)`: puts bindings back without running the cell.
+  - `binding(name)`: the bound value as an `Expr`, or nothing.
+  - `value(name)`: the bound value as a `Value`, or nothing.
+  - `bindings()`: all the bindings, in order.
+  - `clear()`: removes all the bindings.
+- `class DocumentCache` — stores executed cells for a later run.
+  - `lookup(key, src, snap, revision)`: the stored cell when it matches exactly, otherwise nothing.
+  - `store(key, entry)`: keeps a cell under its key.
+  - `size()`, `clear()`.
+- `run_cells(md)` / `run_cells(md, cache)` -> `Result<vector<CellResult>>`: each cell's result, in
+  order. Exposes `from_cache`, `value` and `error` for each cell.
+- `run_document(md)` / `run_document(md, cache)` -> `Result<std::string>`: the HTML of the document.
+- `run_cells` and `run_document` also have overloads that take a `const Library&` as their last
+  argument.
 
 ## Incremental caching — soundness first
 

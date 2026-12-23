@@ -139,10 +139,29 @@ auto hill_and_low_thrust(TestContext& t) -> void {
 
 }  // namespace
 
+// The rate at a libration point vanishes; an orbit found by correction is accepted as periodic
+// with the same indices, and a wrong period is not.
+auto rates_and_periods(TestContext& t) -> void {
+    const auto points = libration_points(kMu);
+    t.expect(points.has_value(), "points");
+    if (points) {
+        const auto rate = cr3bp_rate({(*points)[3], {}}, kMu);
+        t.expect(rate && std::hypot((*rate)[3], (*rate)[4], (*rate)[5]) <= 1e-14, "at rest at L4");
+    }
+    const auto found = lyapunov_orbit(kMu, 1, 0.01);
+    t.expect(found.has_value(), "orbit");
+    if (found) {
+        const auto same = periodic_orbit(found->state, found->period, kMu);
+        t.expect(same && std::abs(same->stability[0] / found->stability[0] - 1.0) <= 1e-6, "indices");
+        t.expect(!periodic_orbit(found->state, 0.9 * found->period, kMu), "not its period");
+    }
+}
+
 auto main() -> int {
     return TestSuite("nimblecas.three_body")
         .test("points and integrals", points_and_integrals)
         .test("periodic orbits", periodic_orbits)
+        .test("rates and periods", rates_and_periods)
         .test("N bodies", many_bodies)
         .test("Hill and low thrust", hill_and_low_thrust)
         .run();

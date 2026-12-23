@@ -1,0 +1,86 @@
+# `nimblecas.widefloat` — Reference
+
+**Author:** Olumuyiwa Oluwasanmi
+
+Source: `src/widefloat/widefloat.cppm`, `src/widefloat/widefloat.cpp`
+
+Real and complex numbers of 512 bits, with the elementary functions, the constants pi, ln 2 and the
+Euler gamma, and Gamma, its reciprocal and digamma. It is the working precision of the special function
+modules, where a series or a difference of connection terms can lose 400 bits to cancellation.
+A `WideReal` is a value of fixed size with ordinary operators; it does not allocate.
+
+| Name | Result |
+|---|---|
+| `WideReal` | real number; constructed from a double (exact), `ratio(n, d)`, or `parse(text)` |
+| `WideComplex` | pair of `WideReal` parts `re` and `im`; `norm()`, `conj()`, `scaled(n)`, `rounded()` |
+| `WideReal::defined()`, `is_zero()`, `negative()`, `exponent()` | state and binary exponent |
+| `WideReal::to_double()`, `rounded()` | nearest double; `rounded()` returns a `Result<double>` |
+| `WideReal::abs()`, `scaled(n)`, `nearest_integer()` | |
+| `wide_pi()`, `wide_ln2()`, `wide_euler_gamma()` | the constants |
+| `wide_sqrt`, `wide_exp`, `wide_log`, `wide_pow` | real, and complex for `WideComplex` where overloaded |
+| `wide_sinh`, `wide_cosh` | hyperbolic functions, real |
+| `wide_sincos(x)`, `wide_sincos_pi(x)` | `WideSinCos` with `sin` and `cos`; the second takes sin(pi x), cos(pi x) |
+| `wide_atan2(y, x)` | angle in (-pi, pi] |
+| `wide_abs`, `wide_sin`, `wide_cos`, `wide_sin_pi` | complex: modulus, sine, cosine, sin(pi z) |
+| `wide_power(z, n)` | z^n by squaring, for an integer n |
+| `wide_reciprocal_gamma`, `wide_gamma`, `wide_digamma` | 1 / Gamma(z), Gamma(z), psi(z) for a `WideComplex` |
+
+The operators are `+ - * /`, their compound forms, unary minus, and `<=>` and `==`. An undefined
+number is unordered and equal to nothing.
+
+## Limits and accuracy
+
+The numbers have 512 bits (`kBits`). The operations are not correctly rounded. `+ - * /` and `sqrt`
+have a relative error below 2^-508; the functions have a relative error below 2^-480, except where the
+interface says otherwise. An exact cancellation gives 0. `parse` rounds within 4 units of 2^-512.
+
+`wide_sincos` has an absolute error below 2^-500 max(1, |x|) and is undefined for |x| >= 2^128.
+`wide_sincos_pi` and `wide_sin_pi` are exactly 0 at their zeros. `wide_digamma` is relative to
+max(1, |psi|). `wide_reciprocal_gamma` is entire and exactly 0 at the poles of Gamma.
+
+A number is undefined when it comes from a non-finite double, a division by zero, a function outside
+its domain, or a binary exponent beyond +-2^40. A magnitude below 2^-(2^40) becomes 0. Every operation
+on an undefined number is undefined.
+
+Other modules: `nimblecas.bigfloat` has any precision and correct rounding, but it allocates
+and has no transcendental functions.
+
+## Errors
+
+| Error | When |
+|---|---|
+| `domain_error` | `rounded()` of an undefined number, including a division by 0, a log of 0 or of a negative real, Gamma at a pole |
+| `overflow` | `rounded()` of a number above the range of double |
+
+`to_double()` does not fail: it gives 0 below the range of double, an infinity above it, and NaN when
+the number is undefined.
+
+## Example
+
+From `tests/widefloat_tests.cpp`: `wide_gamma(WideReal::ratio(1, 3))` is
+2.6789385347077476336556929409746776441286... (the test checks it to 2^-480).
+
+Copied from `tests/widefloat_tests.cpp`, test `gamma_functions`. The `near` helper is in the same file:
+
+```cpp
+const WideReal third = WideReal::ratio(1, 3);
+near(t, wide_gamma(third),
+     "2.67893853470774763365569294097467764412868937795730110095042832759041761016774381954098288904118878941915904920007226333571908456950447225997771336771",
+     "0.0");
+```
+
+The output is the value of Gamma(1/3) written out to the digits in the string, and the test passes when the difference is below 2^-480 of the value.
+
+## Tests
+
+`tests/widefloat_tests.cpp` has six suites: arithmetic, rounding, constants and real functions, complex
+functions, Gamma, and edges. The reference values are from mpmath 1.3 at 170 digits, and the exact cases
+are checked by hand. A value is accepted when its difference from the reference is zero or below 2^-480
+relative to the reference modulus; the references carry 497 bits.
+
+`tests/fuzz/widefloat_fuzz.cpp` runs eight laws, 200 cases each. The arithmetic is compared with
+`nimblecas.bigfloat` at 700 bits. The exponential, the trigonometric and the power functions are checked
+against their addition theorems and against each other (for example exp and log, sinh and cosh, and
+sqrt as a power). The Gamma law checks the recurrence of the reciprocal Gamma and of psi, and the
+duplication formula for the reciprocal Gamma. Arguments include NaN and infinities, which must give
+either an undefined number or a value that rounds without surprise.

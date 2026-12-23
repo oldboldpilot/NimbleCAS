@@ -28,6 +28,14 @@ The basic sequences of the delta operators are the powers, the falling, rising a
 factorials, the Touchard polynomials (whose coefficients are Stirling numbers), and the Abel
 polynomials.
 
+## Riordan array members
+
+| Name | Meaning |
+| :--- | :--- |
+| `RiordanArray::make(d, h)` | Makes the array from d and h. Domain error unless d(0) is nonzero, h(0) = 0, h'(0) is nonzero, and both have the same order, from 2 to `kMaxUmbralOrder`. |
+| `RiordanArray::order()` | The order of d. |
+| `RiordanArray::d()`, `RiordanArray::h()` | The two generating series. |
+
 ## Limits and errors
 
 - Series are truncated. An object of order N knows the polynomials 0 to N - 1. N is 2 to 128.

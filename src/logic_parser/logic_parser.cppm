@@ -1062,7 +1062,7 @@ struct PToken {
         // Two symbolic atoms cannot be written bare even though every character is a symbol
         // character: a lone `.` becomes the clause terminator once layout follows it, and
         // anything starting `/*` opens a block comment. Both re-read as something else.
-        if (name == "." || name.starts_with("/*")) {
+        if (name == "." || name.contains("/*")) {
             return true;
         }
         return false;
@@ -1129,7 +1129,7 @@ struct PToken {
         if (is_cons(t) || (comp.functor == "{}" && comp.args.size() == 1)) {
             return 0;
         }
-        if (comp.args.size() == 2) {
+        if (comp.args.size() == 2 && comp.functor != "|") {
             auto op = lookup_infix(ops, comp.functor);
             if (op.has_value()) {
                 return op->priority;
@@ -1302,7 +1302,8 @@ struct PToken {
         }
 
         // Rule 6: Infix operator of arity 2.
-        if (comp.args.size() == 2) {
+        // An infix bar is read as `;`, so the compound '|'(A,B) has only its canonical form.
+        if (comp.args.size() == 2 && comp.functor != "|") {
             auto op_opt = lookup_infix(ops, comp.functor);
             if (op_opt.has_value()) {
                 const auto& op_def = *op_opt;
@@ -1385,7 +1386,17 @@ struct PToken {
                     (comp.functor == "-" || comp.functor == "+") && is_int(comp.args[0]);
 
 
-                if (sign_folds) {
+                // After a prefix operator, a term that opens with an infix or postfix operator's
+                // name would be read as that operator applied to the prefix one.
+                const Term& arg = comp.args[0];
+                const std::string head = is_atom(arg)       ? atom_of(arg).name
+                                         : is_compound(arg) ? compound_of(arg).functor
+                                                            : std::string{};
+                const bool reads_as_infix =
+                    !head.empty() && !arg_str.empty() && arg_str.front() != '(' &&
+                    (lookup_infix(ops, head).has_value() || lookup_postfix(ops, head).has_value());
+
+                if (sign_folds || reads_as_infix) {
 
 
                     arg_str = "(" + arg_str + ")";
@@ -1733,20 +1744,20 @@ struct ParsedTerm {
             return ParsedTerm{std::move(t), 0};
         }
 
+        // A sign before an integer literal is part of the number, whatever the operator table holds.
+        if ((tok.text == "-" || tok.text == "+") && pos + 1 < toks.size() &&
+            toks[pos + 1].kind == TokKind::integer) {
+            const bool is_minus = (tok.text == "-");
+            auto folded = par_fold_sign_integer(is_minus, toks[pos + 1]);
+            if (!folded) {
+                return make_error<ParsedTerm>(folded.error());
+            }
+            pos += 2;
+            return ParsedTerm{make_int(*folded), 0};
+        }
+
         const auto prefix_op = lookup_prefix(ops, tok.text);
         if (prefix_op.has_value()) {
-            // Unary sign folding directly folds + and - with immediate integer literals.
-            if ((tok.text == "-" || tok.text == "+") && pos + 1 < toks.size() &&
-                toks[pos + 1].kind == TokKind::integer) {
-                const bool is_minus = (tok.text == "-");
-                auto folded = par_fold_sign_integer(is_minus, toks[pos + 1]);
-                if (!folded) {
-                    return make_error<ParsedTerm>(folded.error());
-                }
-                pos += 2;
-                return ParsedTerm{make_int(*folded), 0};
-            }
-
             // An atom followed by a token that cannot start a term must be treated as a plain atom.
             const bool next_cannot_start =
                 (pos + 1 >= toks.size()) || par_cannot_start_term(toks[pos + 1], ops);
@@ -2228,13 +2239,21 @@ auto to_source(const Term& t, const OperatorTable& ops) -> std::string {
 auto to_source(const Term& t) -> std::string { return to_source(t, OperatorTable::standard()); }
 
 auto to_source(const Clause& c, const OperatorTable& ops) -> std::string {
-    std::string out = to_source(c.head, ops);
+    // The head stays below `:-` and each goal below `,`; an operator standing alone is bracketed.
+    const auto part = [&ops](const Term& t, std::uint32_t priority) {
+        return wr_to_source_internal(t, ops, true, 0, 5000, priority, true);
+    };
+    std::string out = part(c.head, 1199);
     if (!c.body.empty()) {
         out += " :-";
         for (std::size_t i = 0; i < c.body.size(); ++i) {
             out += i == 0 ? " " : ", ";
-            out += to_source(c.body[i], ops);
+            out += part(c.body[i], 999);
         }
+    }
+    // `+.` would be one symbolic atom.
+    if (!out.empty() && wr_is_symbol_char(out.back())) {
+        out += ' ';
     }
     out += '.';
     return out;

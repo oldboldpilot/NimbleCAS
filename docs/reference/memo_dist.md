@@ -81,7 +81,7 @@ module is what makes it dangerous.
 | `to_hex(const ContentKey&) -> std::string` | 32 lowercase hex chars, `hi` then `lo` |
 | `struct MemoStats` | `hits`, `misses`, `publishes`, `key_mismatches`, `rejected` |
 | `class DistributedMemo` | Abstract: `name()`, `lookup()`, `publish()`, `stats()` |
-| `class InProcessMemo` | Sharded, mutex-guarded, bounded, no eviction |
+| `class InProcessMemo` | Sharded, mutex-guarded, bounded, no eviction. The shard count is clamped to `1` … `kMaxMemoShards` (`4096`); zero becomes `1` and a larger request is cut to `4096` |
 | `class FileMemo` | Append-only log on disk plus an in-memory index; survives the process |
 | `is_memoizable_status(int) -> bool` | True for `0` and `1` only |
 
@@ -254,6 +254,10 @@ and overwrite each other's records. A reader rejects the wreckage rather than se
 this cannot produce a wrong *answer* — but it can destroy a store. **One process, one `FileMemo`
 per path.** Many threads through a single `FileMemo` are fine; it is internally locked.
 
+`create(path, max_value_bytes)` takes the value bound, which defaults to 16 MiB. A record whose
+value is over that bound stays in the log and is not served. A non-empty file that does not begin
+with the record magic is refused with `domain_error`, and it is left unchanged.
+
 Unlike `InProcessMemo` there is **no `max_entries` analogue and no eviction**: the log grows
 until the disk refuses it, after which publishes are refused and the store keeps serving what it
 holds. `InProcessMemo`'s entry bound exists to keep behaviour reproducible; here the bound is the
@@ -264,6 +268,7 @@ filesystem.
 | Situation | Result |
 | :--- | :--- |
 | `create` on a bad path, unwritable file, or **I/O error mid-log** | `MathError::domain_error` |
+| `create` on a non-empty file that does not begin as a record (the file is left as it was) | `MathError::domain_error` |
 | `create` on a log with a damaged tail | **succeeds**, tail truncated, `log_was_damaged()` true |
 | `lookup` of a damaged or absent record | **ok**, `nullopt` — a miss |
 | `publish` of an oversize value | **ok**, `rejected++` |
@@ -300,6 +305,13 @@ repeated after the coordinator restarts dispatches **nothing** and returns outpu
 to a plain run — asserted in `tests/taskdag_sgee_memo_tests.cpp`. The harness there is the
 in-process `FakeBrokerPort`, and the "restart" is destroying and recreating the memo over the
 same file; no test drives a `FileMemo` through the gRPC/Raft path.
+
+## `FileMemo` members
+
+| Name | Meaning |
+| :--- | :--- |
+| `FileMemo::size()` | The number of records indexed from the log. |
+| `FileMemo::good_prefix_bytes()` | The length in bytes of the log's verified prefix, which is also where the next record is appended. After opening, this is the whole file, because a damaged tail is truncated. |
 
 ## Measured
 

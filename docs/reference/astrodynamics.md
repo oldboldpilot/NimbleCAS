@@ -28,10 +28,29 @@ radians. The frame is inertial and right-handed, its x-y plane the reference pla
 | `lambert` | every transfer with up to `max_revolutions` turns, both branches |
 | `hohmann`, `bielliptic`, `combined_maneuver`, `plane_change`, `phasing` | impulsive transfers |
 | `sphere_of_influence`, `hyperbolic_impulse`, `turn_angle`, `flyby` | patched conics, gravity assist |
+| `powered_flyby`, `gravity_assist_tour` | a flyby with a periapsis impulse; a tour of Lambert legs with a flyby at each body between |
 | `synodic_period`, `hohmann_phase_angle`, `porkchop` | launch windows; C3 and arrival excess speed |
 | `clohessy_wiltshire`, `relative_transition` | relative motion about circular and Keplerian chiefs |
 | `sub_point`, `shadow_fraction`, `line_of_sight`, `coverage_angle` | ground track, eclipse, visibility |
 | `j2_secular_rates`, `sun_synchronous_inclination`, `repeat_ground_track`, `walker` | orbit design |
+
+## Types
+
+| Name | Meaning |
+| :--- | :--- |
+| `State` | `r` (position) and `v` (velocity), as `Vec3`. |
+| `ClassicalElements` | The classical elements with the semi-latus rectum `p` in place of `a`, so that parabolas are included. For an equatorial orbit `raan` is 0 and `argp` is measured from the x axis. |
+| `EquinoctialElements` | Modified equinoctial elements: f = e cos(argp + raan), g = e sin(argp + raan), h = tan(i/2) cos raan, k = tan(i/2) sin raan, l = raan + argp + nu. Regular for circular and equatorial orbits. Domain error within 1e-7 rad of i = pi. |
+| `DelaunayElements` | The angles `l` (mean anomaly), `g` (argp) and `h` (raan), and the actions `L` = sqrt(mu a), `G` = L sqrt(1 - e^2) and `H` = G cos i. Open orbits are a domain error. |
+| `Propagation` | `state` and the 6 by 6 `transition` matrix, the derivative of the state at dt with respect to the state at 0. |
+| `LambertSolution` | `revolutions`, `branch` (0 for no complete revolution, otherwise 1 or 2 for the two solutions of each revolution count), and the velocities `v1` and `v2`. |
+| `Transfer` | `first`, `second` and `third` (the magnitudes of the impulses; `third` is 0 for two impulses), `total` and `time`. |
+| `PorkchopPoint` | `departure`, `arrival`, `solved` (false when the arrival is not after the departure or no orbit is found), `c3` (departure excess speed squared) and `v_infinity` (at arrival). |
+| `SubPoint` | `latitude` (geocentric), `longitude` (east, in (-pi, pi]) and `radius`. |
+| `SecularRates` | `raan`, `argp` and `mean_anomaly`: the first-order averaged J2 rates, with the two-body mean motion in the last. |
+| `WalkerSlot` | `plane`, `slot`, `raan` and `argument_of_latitude` of one satellite of a Walker pattern. |
+
+`Ephemeris` is a function from a time to a `State`, for the bodies of `porkchop`.
 
 ## Kepler's equation
 
@@ -49,6 +68,22 @@ Newton's method kept inside a bracket.
 - Delaunay variables recover `e` and `i` from ratios of actions, so near-circular and
   near-equatorial orbits keep only about half the digits.
 
+## Powered flybys and tours
+
+`powered_flyby(v_in, v_out, mu)` finds the periapsis radius at which two hyperbolas, with excess
+velocities `v_in` and `v_out` relative to the body, turn one into the other. It returns that
+radius, the tangential impulse there (zero for equal speeds) and the angle between the velocities.
+Velocities within 1e-9 rad of parallel are `domain_error`: no finite radius turns them.
+
+`gravity_assist_tour(encounters, central_mu)` joins the bodies met at the given times by
+single-revolution prograde Lambert legs, with a `powered_flyby` at each body between the first and
+the last. An `Encounter` holds an `Ephemeris`, its time, and the body's `mu`, which is not used for
+the first and last. The `Tour` gives the departure and arrival excess speeds and one `PoweredFlyby`
+for each intermediate body.
+
+- Between 2 and 100 encounters, with strictly increasing times.
+- The periapsis radii are not checked against the bodies' sizes. Compare them yourself.
+
 ## Limits
 
 - `propagate` reduces elliptic orbits by whole periods; the phase error grows with their number,
@@ -56,8 +91,8 @@ Newton's method kept inside a bracket.
 - The transition matrix is obtained by differentiating the universal-variable solution. For a long
   hyperbolic arc that passes through periapsis it loses digits to cancellation.
 - `lambert` uses Izzo's variables with bisection. Positions within 1e-8 rad of parallel or opposite
-  are refused: the transfer plane is not determined. A solution that does not satisfy the time of
-  flight to 1e-8 is `not_converged`.
+  are refused: the transfer plane is not determined. A solution whose time of flight is not met to
+  a relative 1e-8 is `not_converged`.
 - `shadow_fraction` treats the two bodies as spheres and their discs as plane circles.
 - `j2_secular_rates`, `sun_synchronous_inclination` and `repeat_ground_track` are first order in J2.
 - `porkchop` takes at most 250000 pairs, `lambert` 1000 revolutions, `walker` 100000 satellites.
@@ -78,6 +113,11 @@ From `tests/astrodynamics_tests.cpp`:
 const auto h = hohmann(7000.0, 42164.0, 398600.4418);   // h->total == 3.77072723330...
 const auto later = propagate(state, 3000.0, 398600.4418);
 const auto found = lambert(r1, r2, tof, mu, /*max_revolutions=*/0, /*retrograde=*/false);
+
+const Vec3 in{3.0, 0.0, 0.0};
+const Vec3 out{3.0 * std::cos(0.8), 3.0 * std::sin(0.8), 0.0};
+const auto turned = powered_flyby(in, out, 2.0);         // equal speeds: turn == 0.8, delta_v == 0
+const auto tour = gravity_assist_tour(met, 1.0);         // met: three Encounter, one flyby
 ```
 
 ## How it is tested

@@ -298,6 +298,124 @@ struct WeightedMatching {
 // vertices of odd degree in an undirected graph; overflow if the length exceeds int64.
 [[nodiscard]] auto chinese_postman(const Graph& g) -> Result<GraphRoute>;
 
+// --- Making graphs ----------------------------------------------------------------------------
+// Every weight is 1. not_implemented if the result would exceed the limits of Graph.
+
+// The pairs of different vertices that are not joined; loops and parallel edges are ignored.
+// not_implemented above 4096 vertices.
+[[nodiscard]] auto complement_graph(const Graph& g) -> Result<Graph>;
+// The vertices are the edges of g, joined if they share an end; if g is directed, from each edge
+// to those that start where it ends.
+[[nodiscard]] auto line_graph(const Graph& g) -> Result<Graph>;
+
+// (u, x) has id u * |H| + x. With "joined or equal" in both factors but not equal in both:
+// cartesian: equal in one factor; tensor: equal in neither; strong: either of these;
+// lexicographic: joined in the first factor, or equal there and joined in the second.
+enum class GraphProduct : std::uint8_t { cartesian, tensor, strong, lexicographic };
+// Loops and parallel edges are ignored. domain_error if one graph is directed and one is not.
+[[nodiscard]] auto graph_product(const Graph& g, const Graph& h, GraphProduct kind) -> Result<Graph>;
+
+// Numbers below 2^dimension, joined if they differ in one bit. dimension <= 16.
+[[nodiscard]] auto hypercube_graph(std::size_t dimension) -> Result<Graph>;
+// The k-subsets of n things, in the order of their bit masks, joined if they are disjoint.
+// domain_error unless 1 <= k <= n; not_implemented above 4096 subsets.
+[[nodiscard]] auto kneser_graph(std::size_t n, std::size_t k) -> Result<Graph>;
+// v is joined to v + d mod n for each offset d. domain_error for an offset that is a multiple of n.
+[[nodiscard]] auto circulant_graph(std::size_t n, std::span<const std::size_t> offsets) -> Result<Graph>;
+
+// The tree on code.size() + 2 vertices with that Pruefer code: every labelled tree has exactly
+// one. domain_error for an entry that is not a vertex.
+[[nodiscard]] auto tree_from_pruefer_code(std::span<const Vertex> code) -> Result<Graph>;
+// domain_error unless g is an undirected tree of at least two vertices.
+[[nodiscard]] auto pruefer_code(const Graph& g) -> Result<std::vector<Vertex>>;
+
+// Random graphs, the same for a seed on every platform.
+
+// Each pair is joined with probability p. not_implemented above 8192 vertices.
+[[nodiscard]] auto erdos_renyi_graph(std::size_t n, double p, std::uint64_t seed) -> Result<Graph>;
+// Starts from a star of m + 1 vertices; each new vertex is joined to m different old ones, chosen
+// in proportion to their degree. domain_error unless 1 <= m < n.
+[[nodiscard]] auto barabasi_albert_graph(std::size_t n, std::size_t m, std::uint64_t seed)
+    -> Result<Graph>;
+// A ring in which each vertex is joined to its k nearest, with the far end of each edge moved to a
+// random vertex with probability p. Stays simple. domain_error unless k is even and k < n.
+[[nodiscard]] auto watts_strogatz_graph(std::size_t n, std::size_t k, double p, std::uint64_t seed)
+    -> Result<Graph>;
+// A uniform pairing of the edge ends that gives each vertex its degree; loops, which count
+// twice, and parallel edges happen. domain_error for an odd sum.
+[[nodiscard]] auto configuration_model(std::span<const std::size_t> degrees, std::uint64_t seed)
+    -> Result<Graph>;
+// A simple graph with every degree d: a circulant graph after 20 random exchanges for each edge,
+// which is close to uniform but not exactly so. domain_error unless d < n and n d is even.
+[[nodiscard]] auto random_regular_graph(std::size_t n, std::size_t d, std::uint64_t seed)
+    -> Result<Graph>;
+
+// --- Routes that change, and grids -----------------------------------------------------------------
+// D* Lite (Koenig and Likhachev): keeps a shortest route to a fixed goal while the weights change
+// and the start moves on, repairing only what a change affects.
+class RoutePlanner {
+public:
+    // A lower bound for the distance between two vertices that satisfies the triangle inequality
+    // and stays valid under all later changes; none is as good as 0.
+    using Bound = std::function<std::int64_t(Vertex, Vertex)>;
+
+    // domain_error for a vertex that does not exist or a weight that is not positive.
+    [[nodiscard]] static auto make(const Graph& g, Vertex from, Vertex to, Bound bound = {})
+        -> Result<RoutePlanner>;
+
+    // nullopt if there is no way.
+    [[nodiscard]] auto route() -> std::optional<GraphRoute>;
+    // The errors of make, or without a weight, closes the edge.
+    [[nodiscard]] auto set_weight(EdgeId edge, std::optional<std::int64_t> weight) -> Result<void>;
+    [[nodiscard]] auto move_to(Vertex from) -> Result<void>;
+    // How many vertices have been expanded so far, to compare with planning afresh.
+    [[nodiscard]] auto expansions() const noexcept -> std::uint64_t { return expansions_; }
+
+private:
+    using Key = std::pair<std::int64_t, std::int64_t>;
+    RoutePlanner() = default;
+    [[nodiscard]] auto key(Vertex v) const -> Key;
+    [[nodiscard]] auto bound(Vertex a, Vertex b) const -> std::int64_t;
+    [[nodiscard]] auto step(EdgeId edge, Vertex next) const -> std::int64_t;
+    auto look_ahead(Vertex v) -> void;
+    auto requeue(Vertex v) -> void;
+    auto settle() -> void;
+
+    std::vector<std::vector<std::pair<Vertex, EdgeId>>> onward_;
+    std::vector<std::vector<std::pair<Vertex, EdgeId>>> inward_;
+    std::vector<std::optional<std::int64_t>> weight_;
+    std::vector<std::vector<Vertex>> tails_;  // where each edge can be entered
+    std::int64_t total_{};
+    Vertex from_{};
+    Vertex to_{};
+    Bound bound_;
+    std::int64_t offset_{};  // what the bound may have lost as the start moved
+    std::vector<std::int64_t> cost_;   // the distance to the goal, as last settled
+    std::vector<std::int64_t> ahead_;  // the same as the neighbours say
+    std::vector<std::optional<Key>> queued_;
+    std::set<std::pair<Key, Vertex>> open_;
+    std::uint64_t expansions_{};
+};
+
+struct GridCell {
+    std::int64_t row{};
+    std::int64_t column{};
+
+    [[nodiscard]] auto operator<=>(const GridCell&) const = default;
+};
+struct GridRoute {
+    std::vector<GridCell> cells;  // each next to the one before, both ends included
+    std::int64_t length{};        // 10 for a straight step and 14 for a diagonal one
+
+    [[nodiscard]] auto operator==(const GridRoute&) const -> bool = default;
+};
+// A shortest route over the cells that are 0, with steps in eight directions, diagonal ones also
+// between blocked corners, by jump point search (Harabor and Grastien). nullopt if there is none.
+// domain_error for rows of different length or an end that is blocked or outside; not_implemented
+// above 2^24 cells.
+[[nodiscard]] auto jump_point_search(std::span<const std::vector<std::uint8_t>> blocked, GridCell from,
+                                     GridCell to) -> Result<std::optional<GridRoute>>;
+
 }  // namespace nimblecas
 
 // Shared by the implementation units; not exported.

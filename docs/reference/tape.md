@@ -24,6 +24,14 @@ output, get one slot. A name can be bound to a node already built, so that a lat
 reads it and a chain of assignments stays one program. The `Builder` can also build the
 derivative of a node and replace a node inside another.
 
+## Instruction
+
+| Name | Meaning |
+| :--- | :--- |
+| `Node` | A `std::uint32_t` index of a value on the tape. |
+| `Op` | The operation: `constant`, `input`, the arithmetic operations (`add`, `mul`, `divide`, `power`, `atan2`), and the elementary functions (`sin`, `exp`, `log`, `sqrt`, and others). |
+| `Instruction` | `op`, the operands `a` and `b` (a `Node`; for `input`, `a` is the position among the inputs) and `value` (the constant, for `constant`). |
+
 ## Limits
 
 - Double precision throughout.

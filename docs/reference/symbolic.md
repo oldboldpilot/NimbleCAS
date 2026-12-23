@@ -110,6 +110,7 @@ updating the visitor.
 [[nodiscard]] auto free_of(const Expr& u, const Expr& t) -> bool;
 [[nodiscard]] auto substitute(const Expr& u, const Expr& t, const Expr& r) -> Expr;
 [[nodiscard]] auto hash_value(const Expr& u) -> std::size_t;
+[[nodiscard]] auto compare_printed(const Expr& a, const Expr& b) -> std::strong_ordering;
 ```
 
 - **`free_of(u, t)`** — `true` iff `u` does not contain the sub-expression `t`.
@@ -121,6 +122,9 @@ updating the visitor.
   sum / product / function application are substituted **in parallel** via
   `parallel::transform_index_if`; the result is deterministic regardless of
   scheduling.
+- **`compare_printed(a, b)`** — the order of `a.to_string()` and
+  `b.to_string()`, found without building either text: it stops at the first
+  difference and steps over equal operands. `simplify` sorts operands with it.
 - **`hash_value(u)`** — O(1); returns the memoized `structural_hash()`. Used for
   the Python `__hash__` and for hash-consing / memoization keys.
 

@@ -35,7 +35,7 @@ struct RankTest {
 
 // Mann-Whitney U of the first sample (the number of pairs with x > y, ties counting half).
 // Exact: the permutation distribution of the midranks, so ties are allowed; needs
-// |x| |y| <= 2500. Asymptotic: normal with tie and continuity corrections. A two-sided p is
+// |x| |y| <= 2500 and |x| + |y| <= 600. Asymptotic: normal with tie and continuity corrections. A two-sided p is
 // twice the smaller tail, at most 1.
 [[nodiscard]] auto mann_whitney(std::span<const double> x, std::span<const double> y,
                                 Alternative alternative = Alternative::two_sided,
@@ -144,7 +144,8 @@ struct PermutationResult {
 };
 // Two-sample permutation test. All C(n, |x|) relabellings if there are at most `resamples`,
 // else `resamples` random ones with p = (1 + count) / (1 + resamples). Two-sided counts
-// |statistic| >= |observed|, so the statistic should be centred on zero.
+// |statistic| >= |observed|, so the statistic should be centred on zero. Values within 1e-12 of the
+// largest statistic count as equal.
 [[nodiscard]] auto permutation_test(std::span<const double> x, std::span<const double> y,
                                     const TwoSampleStatistic& statistic,
                                     Alternative alternative = Alternative::two_sided,

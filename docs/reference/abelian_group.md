@@ -1,62 +1,123 @@
-# nimblecas.abelian_group
+# `nimblecas.abelian_group` — Reference
+
+**Author:** Olumuyiwa Oluwasanmi
+
+Source: `src/abelian_group/abelian_group.cppm` and the `.cpp` files in `src/abelian_group`
 
 Finitely generated abelian groups given by generators and relations, their homomorphisms, and
-finitely generated modules over Q[x]. Namespace `nimblecas::abelian`. Everything is exact.
+finitely generated modules over Q[x]. The namespace is `nimblecas::abelian`. Everything is exact.
 
-The Smith normal form over Z, with its transforming matrices, is
-`topology::smith_normal_form` of [`nimblecas.homology`](homology.md); this module builds on it.
-Hermite forms and integer linear systems are in [`nimblecas.diophantine`](diophantine.md).
+```cpp
+import nimblecas.abelian_group;
+```
+
+The reduction uses the Smith normal form over Z of [`homology`](homology.md) (`topology::smith_normal_form`).
+Integer Hermite forms and integer linear systems are in [`diophantine`](diophantine.md). The
+elementary divisors of a module use [`bigfactor`](bigfactor.md).
 
 ## Conventions
 
-A group is Z^n modulo the span of its relations; an element is a vector of n integers.
-`coordinates` gives one residue for each invariant factor d_1 | d_2 | ..., then the free part.
+- A group is Z^n modulo the span of its relations. An element is a vector of n `BigInt` values, one coefficient for each generator.
+- The invariant factors are d_1 | d_2 | ..., each above 1. The group is isomorphic to Z/d_1 + ... + Z/d_k + Z^rank.
+- `coordinates` gives, for each invariant factor, a residue in [0, d_i), then `rank()` integers for the free part. Equal elements have equal coordinates.
+- A module over Q[x] is Q[x]^n modulo the submodule spanned by its relations. Its invariant factors are monic and not constant, and divide one another in order.
 
 ## Limits
 
-500 generators and 1000 relations for groups; 24 generators and relations, with entries of degree
-at most 32, for Q[x]-modules. Above them the answer is `not_implemented`. Coefficients can grow
-large in the elimination, so matrices near the limits may be slow. `elementary_divisors` of a module
-factors with `bigfactor` (Kronecker's method), which already takes seconds on a quartic with
-coefficients near 100.
+- Groups: at most 500 generators and 1000 relations. Above that the result is `not_implemented`.
+- Modules: at most 24 generators and 24 relations, with entries of degree at most 32. Above that the result is `not_implemented`.
+- Coefficients can grow large during elimination, so matrices near the limits can be slow.
+- `order`, `exponent`, and `elementary_divisors` need a finite group. Otherwise they are `domain_error`.
+- `elementary_divisors` (of a group) is `not_converged` when an invariant factor does not factor into primes that are proved prime.
 
 ## API
 
-| Name | Purpose |
-| :--- | :--- |
-| `AbelianGroup::from_relations`, `from_orders`, `direct_sum` | Construction. |
-| `invariant_factors`, `rank`, `elementary_divisors`, `order`, `exponent`, `is_finite`, `is_trivial`, `is_isomorphic_to`, `to_string` | The structure. |
-| `coordinates`, `element`, `is_zero`, `equal`, `element_order`, `quotient`, `subgroup` | Elements and subgroups. |
-| `Homomorphism` | `make` (checked well defined), `apply`, `preimage`, `kernel_generators`, `kernel`, `image`, `cokernel`, `is_injective`, `is_surjective`, `is_isomorphism`. |
-| `PolynomialModule` | `from_relations`, `from_matrix`, `invariant_factors`, `rank`, `dimension`, `annihilator`, `elementary_divisors`, `is_isomorphic_to`. |
-| `rational_canonical`, `are_similar` | Rational canonical form and similarity over Q, for `BigMatrix`. |
+### Groups (`AbelianGroup`)
 
-`frobenius` and `bigfrobenius` compute invariant factors of a matrix; `PolynomialModule` also takes
-a general presentation, with free summands.
+| Name | Parameters and result |
+| :--- | :--- |
+| `AbelianGroup()` | The trivial group on no generators. |
+| `from_relations(generators, relations)` | The group on `generators` generators, modulo the span of `relations`. Each relation has `generators` entries; otherwise `domain_error`. |
+| `from_orders(orders, rank)` | The group Z/d_1 + ... + Z/d_k + Z^rank, on k + rank generators. Every d_i is at least 1; otherwise `domain_error`. `rank` defaults to 0. |
+| `generators()` | The number of generators. |
+| `relations()` | The list of relations. |
+| `invariant_factors()` | The invariant factors d_1 | d_2 | ..., each above 1. |
+| `rank()` | The number of Z summands (0 for a finite group). |
+| `is_finite()` | True when `rank()` is 0. |
+| `is_trivial()` | True when the group has no summands. |
+| `order()` | The order of the group, as a `BigInt`. `domain_error` for an infinite group. |
+| `exponent()` | The least common multiple of the orders of the elements. `domain_error` for an infinite group. |
+| `elementary_divisors()` | The prime powers of the torsion part, in ascending order. |
+| `is_isomorphic_to(other)` | True when the two groups are isomorphic. |
+| `to_string()` | A text form such as "0", "Z/2 + Z/12 + Z^2" or "Z". |
+| `coordinates(x)` | The coordinates of the element `x` (see Conventions). |
+| `element(coordinates)` | The element with the given coordinates. |
+| `is_zero(x)` | True when `x` is the identity. |
+| `equal(x, y)` | True when `x` and `y` are the same element. |
+| `element_order(x)` | The order of `x`, or nothing when `x` has infinite order. |
+| `quotient(elements)` | The group modulo the subgroup generated by `elements`, on the same generators. |
+| `subgroup(elements)` | The subgroup generated by `elements`, as a group with one generator for each of them. |
+| `direct_sum(g, h)` | The direct sum of two groups. Free function. |
+
+Every function that takes an element first checks the length of the vector. A wrong length is `domain_error`.
+
+### Homomorphisms (`Homomorphism`)
+
+| Name | Parameters and result |
+| :--- | :--- |
+| `make(source, target, images)` | The homomorphism that sends generator i of `source` to `images[i]` in `target`. `domain_error` when the shapes are wrong, or a relation of the source does not map to 0. |
+| `source()`, `target()` | The two groups. |
+| `apply(x)` | The image of the element `x`. |
+| `preimage(y)` | An element `x` with apply(x) equal to `y`, or nothing when `y` is not in the image. |
+| `kernel_generators()` | Elements of the source that generate the kernel. |
+| `kernel()` | The kernel, as a group on `kernel_generators()`. |
+| `image()` | The image, as a group on the images. |
+| `cokernel()` | The target modulo the image, on the target's generators. |
+| `is_injective()` | True when the kernel is trivial. |
+| `is_surjective()` | True when the image is the whole target. |
+| `is_isomorphism()` | True when the map is both injective and surjective. |
+
+### Modules over Q[x]
+
+| Name | Parameters and result |
+| :--- | :--- |
+| `ElementaryDivisor` | `prime` (monic irreducible) and `exponent`. `is_equal(other)` compares both fields. |
+| `PolynomialModule::from_relations(generators, relations)` | The module Q[x]^generators modulo the span of `relations`. Each relation is a list of `BigRationalPoly`, one per generator. |
+| `PolynomialModule::from_matrix(a)` | The module Q^n with x acting as the square matrix `a`, given by the presentation x I - a. |
+| `invariant_factors()` | The invariant factors f_1 | f_2 | ..., each monic and not constant. |
+| `rank()` | The number of Q[x] summands. |
+| `dimension()` | The dimension over Q. `domain_error` when `rank()` is above 0. |
+| `annihilator()` | The monic generator of the annihilator: 0 when `rank()` is above 0, and 1 for the zero module. |
+| `elementary_divisors()` | The elementary divisors of the module (`ElementaryDivisor` list). |
+| `is_isomorphic_to(other)` | True when the two modules are isomorphic. |
+| `rational_canonical(a)` | The block diagonal matrix of companion matrices of the invariant factors of the square matrix `a`. |
+| `are_similar(a, b)` | True when `a` and `b` are similar over Q. |
 
 ## Errors
 
 | Error | When |
 | :--- | :--- |
-| `domain_error` | Wrong lengths; an order below 1; a map that is not well defined; the order or exponent of an infinite group; a matrix that is not square. |
+| `domain_error` | Wrong lengths; a factor below 1; a map that is not well defined; `order`, `exponent` or `dimension` where it is infinite; a matrix that is not square; an element of the wrong length. |
 | `not_implemented` | Above the size limits. |
-| `not_converged` | An invariant factor that does not factor into proved primes. |
+| `not_converged` | An invariant factor that does not factor into primes proved prime. |
 
-`elementary_divisors` of a module can also pass on `not_implemented` from `bigfactor`.
+Errors from `bigfactor` can also reach `elementary_divisors` of a module.
 
 ## Example
 
-```cpp
-const auto g = abelian::AbelianGroup::from_relations(3, {{n(2), n(4), n(4)},
-                                                         {n(-6), n(6), n(12)},
-                                                         {n(10), n(4), n(16)}}).value();
-g.to_string();   // "Z/2 + Z/2 + Z/156"
-```
+This is the test `decomposition` in `tests/abelian_group_tests.cpp`. The relations are
+(2, 4, 4), (-6, 6, 12) and (10, 4, 16) on three generators.
 
-(`n` makes a `BigInt`.)
+```cpp
+using abelian::AbelianGroup;
+const auto g = AbelianGroup::from_relations(
+    3, {{BigInt::from_i64(2), BigInt::from_i64(4), BigInt::from_i64(4)},
+        {BigInt::from_i64(-6), BigInt::from_i64(6), BigInt::from_i64(12)},
+        {BigInt::from_i64(10), BigInt::from_i64(4), BigInt::from_i64(16)}}).value();
+// g.invariant_factors() is {2, 2, 156}, g.order() is 624, and g.to_string() is "Z/2 + Z/2 + Z/156".
+```
 
 ## See also
 
-- [`nimblecas.homology`](homology.md)
-- [`nimblecas.bigfrobenius`](bigfrobenius.md)
+- [`homology`](homology.md), [`diophantine`](diophantine.md), [`bigfactor`](bigfactor.md), [`bigint`](bigint.md)
 - [Documentation hub](../Index.md)

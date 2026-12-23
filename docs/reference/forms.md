@@ -40,7 +40,8 @@ Free functions:
   `hodge_star(w, metric) -> Result<DifferentialForm>` (see scope below).
 - `interior_product(w, field) -> Result<DifferentialForm>` — contraction `ι_V`,
   `p → p-1`.
-- `is_closed(w) -> Result<bool>` (sound and total) and
+- `is_closed(w) -> Result<bool>` (sound; refused where a coefficient of `d w`
+  cannot be decided, see below) and
   `is_exact(w) -> Result<bool>` (sound-but-partial, see below).
 
 ## Hodge star scope
@@ -53,6 +54,29 @@ general metric needs `√det g`, which is not soundly representable in the curre
 exact simplifier domain. This is stated in the module header and enforced, not
 faked.
 
+## Example
+
+Copied from `tests/forms_tests.cpp`, test `exterior_derivative_of_scalar_is_gradient`. The helpers `S`, `I`, `sym` and `coords` are defined in the test file as follows:
+
+```cpp
+const Coords coords{"x", "y", "z"};
+const Expr x = sym("x");
+const Expr y = sym("y");
+const Expr z = sym("z");
+[[nodiscard]] auto S(const Expr& e) -> Expr { return simplify(e).value(); }
+
+// f = x^2 y + z  ->  df = 2xy dx + x^2 dy + 1 dz.
+const Expr f = Expr::sum({Expr::product({Expr::power(x, I(2)), y}), z});
+const auto f0 = DifferentialForm::scalar(coords, f).value();
+const auto df = exterior_derivative(f0).value();
+// df.degree() == 1
+// df.component({0}).value() == S(Expr::product({I(2), x, y}))
+// df.component({1}).value() == S(Expr::power(x, I(2)))
+// df.component({2}).value() == I(1)
+```
+
+The test checks that the exterior derivative of f = x^2 y + z is the 1-form 2xy dx + x^2 dy + dz.
+
 ## Honesty boundary
 
 - Everything exact symbolic via `diff`+`simplify`; the only failure channel is the
@@ -61,10 +85,15 @@ faked.
 - `is_exact` is **sound-but-partial**: `Ok(true)` only for the identically-zero
   form (trivially exact); `not_implemented` for any nonzero form (general
   exactness is de Rham cohomology, not decided here). `is_closed` (the necessary
-  condition, `d w = 0`) is sound and total.
+  condition, `d w = 0`) is sound. It decides `d w = 0` for coefficients that are
+  rational functions with polynomial denominators after expansion. Where a
+  coefficient of `d w` is not decided (for example a function or a root), it
+  returns the error from that zero test, which the file header names as
+  `not_implemented`.
 - Bounds: mismatched coordinate lists, index `≥ n`, or a wrong-length tuple →
-  `domain_error`; degree `> n` is the zero form (not an error); a `Rational`
-  overflow propagates from the `diff`/`simplify` railway.
+  `domain_error`; a coordinate list with a repeated name → `domain_error`; degree
+  `> n` is the zero form (not an error); a `Rational` overflow propagates from the
+  `diff`/`simplify` railway.
 
 ## Identities verified in the tests
 

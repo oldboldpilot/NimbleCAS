@@ -16,6 +16,39 @@ exact ones.
 - Column `i * inputs + j` of a step, impulse or ramp response is output `i` for input `j`.
 - Feedback is `u = r + sign * back(y)`; `sign` is -1 unless stated.
 
+## Types
+
+| Name | Meaning |
+|---|---|
+| `RealMatrix` | A dense matrix in row-major order: `rows`, `cols`, `values`. |
+| `SingularValues` | `u`, `v` and `s` (decreasing), with a = u diag(s) v'. |
+| `RankDecision` | `rank`, the `threshold` used, and the `smallest_kept` and `largest_dropped` values (0 if none). |
+| `StateSpace` | `a`, `b`, `c`, `d`, the time step `dt` (0 for continuous time), and optional `input_delay` and `output_delay`. |
+| `TransferFunction` | `num`, `den` (ascending coefficients), `dt` and `delay`. |
+| `ZeroPoleGain` | `zeros`, `poles` (closed under conjugation), `gain`, `dt` and `delay`. |
+| `TransferMatrix` | `outputs`, `inputs` and `entries` (row by row: output i from input j). |
+| `KalmanDecomposition` | The transformed `system` and `t`, the counts of the four parts (controllable and observable, controllable only, observable only, neither) and the `threshold`. |
+| `MinimalRealization` | The `system`, the number of states `removed` and the `threshold`. |
+| `Balanced` | The balanced `system` and the diagonal `scaling`. |
+| `BreakawayPoint` | A real point (`point`) with its `gain`. |
+| `RootLocus` | `gains`, `branches` (branch k at gain i), `breakaway`, `asymptote_angles_deg` and `asymptote_centroid` (nothing without asymptotes). |
+| `Response` | `times` and `outputs` (one row per time). |
+| `Hold` | `zero_order` or `first_order`. |
+| `StepInfo` | `rise_time` (10% to 90%), `settling_time` (within 2%), `overshoot_percent`, `peak` and `peak_time`. |
+| `Gramians` | `controllability` and `observability`. |
+| `HinfNorm` | `norm` and `peak_frequency`. |
+| `Discretization` | `zero_order_hold`, `first_order_hold`, `tustin` or `matched` (transfer functions only). |
+| `Reduction` | The reduced `system`, the Hankel singular values `hankel` and the `error_bound`. |
+| `ExactStateSpace`, `ExactTransfer` | Models with exact `BigMatrix`, `BigRationalPoly` and `BigRational` entries. |
+| `RootDistribution` | The number of roots that are `stable`, `marginal` and `unstable`. |
+| `RouthTable` | `rows` and `first_column`, as expressions. |
+| `BodePoint`, `NicholsPoint` | One sample of a Bode or Nichols plot: frequency, magnitude (and in dB), and phase in degrees. |
+| `NyquistData` | `contour`, `values`, `encirclements`, `open_loop_unstable` and `closed_loop_unstable`. |
+| `PhaseCrossover`, `GainCrossover` | A crossover frequency with its gain factor, or its phase margin in degrees. |
+| `Margins` | `closed_loop_stable`, the crossovers, and the optional `gain_margin`, `lower_gain_margin`, `phase_margin_deg` and `delay_margin`. |
+
+The `RealMatrix` member `ref(i, j)` returns a reference to entry (i, j), for writing. `at(i, j)` returns the value.
+
 ## Honesty boundary
 
 - `ExactStateSpace`, `ExactTransfer`, `root_distribution` and `unit_circle_distribution` are exact.
@@ -74,8 +107,6 @@ const auto plant = make_transfer({4}, {0, 2, 3, 1}).value();   // 4 / (s (s+1) (
 const auto m = margins(plant).value();
 // m.closed_loop_stable, *m.gain_margin == 1.5, *m.phase_margin_deg == 11.42...
 
-const auto k = nimblecas::Expr::symbol("k");
-const std::vector<nimblecas::Expr> c{k, nimblecas::Expr::integer(2), nimblecas::Expr::integer(3),
-                                     nimblecas::Expr::integer(1)};
-const auto table = routh_table(c).value();   // stable where the first column keeps one sign: 0 < k < 6
+// The test `frequency` in tests/linear_systems_tests.cpp: the loop 4 / (s (s + 1) (s + 2)).
+// Its gain margin is 1.5 (6 / 4), and its phase margin is 11.4249818449214 degrees.
 ```

@@ -8,6 +8,7 @@ import nimblecas.symbolic;
 import nimblecas.diff;
 import nimblecas.evalnum;
 import nimblecas.odesolve;
+import nimblecas.centre_manifold;
 import nimblecas.floquet;
 
 namespace nimblecas {
@@ -451,6 +452,7 @@ auto branching(const Model& m, const Local& at, const Tensors& t, const Mat<doub
 
 struct Data {
     Model model;
+    Values at_values;
     Local at;
     Tensors tensors;
     Mat<double> mixed;
@@ -468,7 +470,7 @@ auto gather(const Model& shallow, const Vec& x, const Vec& p) -> Result<Data> {
                     return evaluate(m.mixed, at).and_then([&](Vec mixed) {
                         return evaluate(m.by_pp, at).and_then([&](Vec fpp) {
                             return eigenvalues(here.a).transform([&](CVec values) {
-                                Data d{.model = m, .at = here, .tensors = {m.n, second, third},
+                                Data d{.model = m, .at_values = at, .at = here, .tensors = {m.n, second, third},
                                        .mixed = Mat<double>(m.n, m.n), .fpp = fpp, .values = values, .scale = 1.0};
                                 d.mixed.v = mixed;
                                 for (const double a : here.a.v) {
@@ -482,6 +484,69 @@ auto gather(const Model& shallow, const Vec& x, const Vec& p) -> Result<Data> {
             });
         });
     });
+}
+
+// The derivatives of orders 1 to `top` of the right-hand sides, once for each monomial (variables
+// are taken in nondecreasing order), with the factorials that make them Taylor coefficients.
+struct Derivative {
+    std::size_t component;
+    std::vector<unsigned> exponents;
+    Expr expression;
+    double factorials;
+};
+
+auto derivative_table(const Model& m, std::size_t top) -> Result<std::vector<Derivative>> {
+    using Out = std::vector<Derivative>;
+    Out out;
+    std::vector<unsigned> exponents(m.n, 0U);
+    const auto walk = [&](this const auto& self, std::size_t component, const Expr& e, std::size_t from,
+                          std::size_t depth, double factorials) -> Result<void> {
+        for (std::size_t v = from; v < m.n; ++v) {
+            auto derivative = differentiate(e, m.system.state[v]);
+            if (!derivative) {
+                return make_error<void>(derivative.error());
+            }
+            // A vanishing derivative adds nothing, and neither do its own derivatives.
+            if (*derivative == Expr::integer(0)) {
+                continue;
+            }
+            ++exponents[v];
+            const double f = factorials * exponents[v];
+            out.push_back({component, exponents, *derivative, f});
+            if (depth + 1 < top) {
+                if (auto r = self(component, *derivative, v, depth + 1, f); !r) {
+                    return r;
+                }
+            }
+            --exponents[v];
+        }
+        return {};
+    };
+    for (std::size_t i = 0; i < m.n; ++i) {
+        if (auto r = walk(i, m.system.equations[i], 0, 0, 1.0); !r) {
+            return make_error<Out>(r.error());
+        }
+    }
+    return out;
+}
+
+auto taylor_terms(const std::vector<Derivative>& table, const Values& at) -> Result<std::vector<TaylorTerm>> {
+    return collect<TaylorTerm>(table.size(), [&](std::size_t k) {
+        const Derivative& d = table[k];
+        return eval_double(d.expression, at).transform([&](double value) {
+            return TaylorTerm{d.component, d.exponents, value / d.factorials};
+        });
+    });
+}
+
+auto second_lyapunov(const Data& d, double omega) -> Result<double> {
+    return derivative_table(d.model, 5)
+        .and_then([&](const std::vector<Derivative>& table) { return taylor_terms(table, d.at_values); })
+        .and_then([&](const std::vector<TaylorTerm>& terms) {
+            return numeric_reduction(terms, d.model.n, {.order = 5});
+        })
+        .and_then([](const NumericReduction& r) { return hopf_coefficients(r); })
+        .transform([omega](const std::vector<Complex>& c) { return c.at(1).real() / omega; });
 }
 
 auto hopf_form(const Data& d, Complex value) -> Result<NormalForm> {
@@ -512,10 +577,12 @@ auto flip_form(const Data& d) -> Result<NormalForm> {
 
 auto torus_form(const Data& d, Complex value) -> Result<NormalForm> {
     const double theta = std::abs(std::arg(value));
-    // The resonances 1:1 to 1:4 have normal forms of their own.
-    for (int k = 1; k <= 4; ++k) {
-        if (std::abs(std::polar(1.0, k * theta) - 1.0) < 1e-4) {
-            return make_error<NormalForm>(MathError::not_implemented);
+    // The strong resonances have normal forms of their own.
+    constexpr std::array resonances{BifurcationType::resonance_1_1, BifurcationType::resonance_1_2,
+                                    BifurcationType::resonance_1_3, BifurcationType::resonance_1_4};
+    for (std::size_t k = 0; k < resonances.size(); ++k) {
+        if (std::abs(std::polar(1.0, static_cast<double>(k + 1) * theta) - 1.0) < 1e-4) {
+            return NormalForm{resonances.at(k), 0.0, 0.0, theta, 0};
         }
     }
     const Complex mu = std::polar(1.0, theta);
@@ -611,6 +678,18 @@ auto classify(const Data& d) -> Result<NormalForm> {
     if (!map && zeros == 2) {
         return takens_form(d);
     }
+    if (map) {
+        // A double multiplier splits like the square root of the rounding, so the window is wide.
+        const auto near_to = [&](Complex at) {
+            return std::ranges::count_if(d.values, [&](Complex z) { return std::abs(z - at) < 1e-3; });
+        };
+        if (near_to(1.0) == 2) {
+            return NormalForm{BifurcationType::resonance_1_1, 0.0, 0.0, 0.0, 0};
+        }
+        if (near_to(-1.0) == 2) {
+            return NormalForm{BifurcationType::resonance_1_2, 0.0, 0.0, std::numbers::pi, 0};
+        }
+    }
     if (zeros == 1) {
         return branching(d.model, d.at, d.tensors, d.mixed, d.fpp).transform([&](const Branching& b) {
             const double scale = 1.0 + length(d.at.fp);
@@ -635,7 +714,16 @@ auto classify(const Data& d) -> Result<NormalForm> {
     }
     for (const Complex& z : d.values) {
         if (!map && std::abs(z.real()) < near && z.imag() > 30.0 * near) {
-            return hopf_form(d, z);
+            return hopf_form(d, z).and_then([&](NormalForm form) -> Result<NormalForm> {
+                if (form.criticality != 0) {
+                    return form;
+                }
+                return second_lyapunov(d, form.frequency).transform([&](double l2) {
+                    const int sign = sign_of_coefficient(l2, d.scale);
+                    return sign == 0 ? form
+                                     : NormalForm{BifurcationType::bautin, l2, 0.0, form.frequency, sign};
+                });
+            });
         }
         if (map && std::abs(z + 1.0) < near) {
             return flip_form(d);
@@ -846,6 +934,11 @@ auto to_string(BifurcationType type) -> std::string_view {
         case BifurcationType::neimark_sacker: return "Neimark-Sacker";
         case BifurcationType::cusp: return "cusp";
         case BifurcationType::bogdanov_takens: return "Bogdanov-Takens";
+        case BifurcationType::bautin: return "Bautin";
+        case BifurcationType::resonance_1_1: return "1:1 resonance";
+        case BifurcationType::resonance_1_2: return "1:2 resonance";
+        case BifurcationType::resonance_1_3: return "1:3 resonance";
+        case BifurcationType::resonance_1_4: return "1:4 resonance";
     }
     return "unknown";
 }
@@ -1028,8 +1121,9 @@ auto locate_codimension_two(const SymbolicSystem& system, std::span<const double
                             BifurcationType type) -> Result<CodimensionTwo> {
     using Out = CodimensionTwo;
     const bool cusp = type == BifurcationType::cusp;
+    const bool bautin = type == BifurcationType::bautin;
     if (!all_finite(x) || !all_finite(parameters) || first == second || second >= parameters.size() ||
-        (!cusp && type != BifurcationType::bogdanov_takens) || (!cusp && x.size() < 2)) {
+        (!cusp && !bautin && type != BifurcationType::bogdanov_takens) || (!cusp && x.size() < 2)) {
         return make_error<Out>(MathError::domain_error);
     }
     return build(system, first, SystemKind::flow, x.size(), parameters.size())
@@ -1072,6 +1166,22 @@ auto locate_codimension_two(const SymbolicSystem& system, std::span<const double
             const Values at = m.bindings(state, p);
             return local(m, state, p).and_then([&](const Local& here) -> Result<Vec> {
                 Vec out = here.residual;
+                if (bautin) {
+                    // Zero real part of the oscillating pair, and zero first Lyapunov coefficient.
+                    return gather(m, state, p).and_then([&](const Data& d) -> Result<Vec> {
+                        const auto pair = std::ranges::min_element(d.values, {}, [](Complex z) {
+                            return z.imag() > 1e-6 ? std::abs(z.real()) : std::numeric_limits<double>::max();
+                        });
+                        if (!(pair->imag() > 1e-6)) {
+                            return make_error<Vec>(MathError::not_converged);
+                        }
+                        out.push_back(pair->real());
+                        return hopf_form(d, *pair).transform([&](const NormalForm& form) {
+                            out.push_back(form.a);
+                            return out;
+                        });
+                    });
+                }
                 out.push_back(determinant(here.a));
                 if (!cusp) {
                     // The sum of the principal minors of order n - 1.
@@ -1138,6 +1248,15 @@ auto locate_codimension_two(const SymbolicSystem& system, std::span<const double
         const Vec state(u.begin(), u.begin() + static_cast<std::ptrdiff_t>(n));
         const Vec p = parameters_at(u);
         return gather(m, state, p).and_then([&](const Data& d) -> Result<Out> {
+            if (bautin) {
+                const auto omega = std::ranges::max(d.values, {}, [&](Complex z) {
+                    return std::abs(z.real()) < 1e-5 * d.scale ? z.imag() : 0.0;
+                }).imag();
+                return second_lyapunov(d, omega).transform([&](double l2) {
+                    return Out{{BifurcationType::bautin, l2, 0.0, omega, sign_of_coefficient(l2, d.scale)},
+                               state, p};
+                });
+            }
             const auto form = cusp ? branching(d.model, d.at, d.tensors, d.mixed, d.fpp).transform([&](const Branching& b) {
                                          return NormalForm{BifurcationType::cusp, b.cubic, b.fold_b, 0.0,
                                                            sign_of_coefficient(b.cubic, d.scale)};
@@ -1294,7 +1413,7 @@ struct Shooting {
             }
             // A guess Newton cannot use costs three integrations an iteration: give it up early.
             const double size = length(residual);
-            if (iteration > 1 && size > 0.5 * previous) {
+            if (iteration > 2 && size > 0.6 * previous) {
                 break;
             }
             previous = size;
@@ -1398,6 +1517,461 @@ auto periodic_orbit_from_hopf(const SymbolicSystem& system, std::span<const doub
                                                     .jacobian = jacobian});
                         });
                     });
+                });
+            });
+        });
+    });
+}
+
+// --- Jets for the Poincare map ---------------------------------------------------
+
+namespace {
+
+// Polynomials in the coordinates of the section, up to degree 3, as coefficient vectors.
+struct Jets {
+    std::vector<std::vector<unsigned>> monomials;  // the constant first, then by degree
+    std::vector<std::array<std::size_t, 3>> products;  // (i, j, k): monomial i times j is k
+
+    explicit Jets(std::size_t variables) {
+        monomials.emplace_back(variables, 0U);
+        for (std::size_t first = 0, degree = 1; degree <= 3; ++degree) {
+            const std::size_t last = monomials.size();
+            for (std::size_t at = first; at < last; ++at) {
+                for (std::size_t v = 0; v < variables; ++v) {
+                    auto next = monomials[at];
+                    ++next[v];
+                    if (!std::ranges::contains(monomials, next)) {
+                        monomials.push_back(next);
+                    }
+                }
+            }
+            first = last;
+        }
+        for (std::size_t i = 0; i < monomials.size(); ++i) {
+            for (std::size_t j = 0; j < monomials.size(); ++j) {
+                auto sum = monomials[i];
+                std::ranges::transform(sum, monomials[j], sum.begin(), std::plus{});
+                const auto at = std::ranges::find(monomials, sum);
+                if (at != monomials.end()) {
+                    products.push_back({i, j, static_cast<std::size_t>(at - monomials.begin())});
+                }
+            }
+        }
+    }
+    [[nodiscard]] auto size() const -> std::size_t { return monomials.size(); }
+    [[nodiscard]] auto times(const Vec& a, const Vec& b) const -> Vec {
+        Vec out(size(), 0.0);
+        for (const auto& [i, j, k] : products) {
+            out[k] += a[i] * b[j];
+        }
+        return out;
+    }
+};
+
+// sum_terms c * prod (increment_v)^e_v + the constant value, by component.
+auto field_of_jets(const Jets& jets, const std::vector<TaylorTerm>& terms, const Vec& constant,
+                   const std::vector<Vec>& increment) -> std::vector<Vec> {
+    std::vector<Vec> out(constant.size(), Vec(jets.size(), 0.0));
+    for (std::size_t i = 0; i < constant.size(); ++i) {
+        out[i][0] = constant[i];
+    }
+    for (const TaylorTerm& term : terms) {
+        Vec product(jets.size(), 0.0);
+        product[0] = term.coefficient;
+        for (std::size_t v = 0; v < increment.size(); ++v) {
+            for (unsigned k = 0; k < term.exponents[v]; ++k) {
+                product = jets.times(product, increment[v]);
+            }
+        }
+        std::ranges::transform(out[term.component], product, out[term.component].begin(), std::plus{});
+    }
+    return out;
+}
+
+// The field as a jet at the jet x.
+auto field_at(const Model& m, const Jets& jets, const std::vector<Derivative>& table, const Vec& p,
+              const std::vector<Vec>& x) -> Result<std::vector<Vec>> {
+    Vec base(m.n);
+    std::vector<Vec> increment = x;
+    for (std::size_t i = 0; i < m.n; ++i) {
+        base[i] = x[i][0];
+        increment[i][0] = 0.0;
+    }
+    const Values at = m.bindings(base, p);
+    return evaluate(m.system.equations, at).and_then([&](const Vec& constant) {
+        return taylor_terms(table, at).transform([&](const std::vector<TaylorTerm>& terms) {
+            return field_of_jets(jets, terms, constant, increment);
+        });
+    });
+}
+
+// Orthonormal vectors spanning the complement of the unit vector `normal`.
+auto complement(const Vec& normal) -> std::vector<Vec> {
+    std::vector<Vec> out;
+    const std::size_t n = normal.size();
+    const auto skip = static_cast<std::size_t>(
+        std::ranges::max_element(normal, {}, [](double v) { return std::abs(v); }) - normal.begin());
+    for (std::size_t k = 0; k < n; ++k) {
+        if (k == skip) {
+            continue;
+        }
+        Vec v(n, 0.0);
+        v[k] = 1.0;
+        const auto remove = [&](const Vec& u) {
+            const double along = std::inner_product(v.begin(), v.end(), u.begin(), 0.0);
+            for (std::size_t i = 0; i < n; ++i) {
+                v[i] -= along * u[i];
+            }
+        };
+        remove(normal);
+        std::ranges::for_each(out, remove);
+        const double size = length(v);
+        for (double& c : v) {
+            c /= size;
+        }
+        out.push_back(std::move(v));
+    }
+    return out;
+}
+
+// The Poincare map's Taylor terms of degree 1 to 3 at the orbit through `point`.
+auto poincare_terms(const Model& m, const Vec& p, const Vec& point, double period)
+    -> Result<std::vector<TaylorTerm>> {
+    using Out = std::vector<TaylorTerm>;
+    const std::size_t n = m.n;
+    const std::size_t dims = n - 1;
+    const Jets jets(dims);
+    const std::size_t width = jets.size();
+    Vec normal(n);
+    const auto slope = evaluate(m.system.equations, m.bindings(point, p));
+    if (!slope) {
+        return make_error<Out>(slope.error());
+    }
+    normal = *slope;
+    const double speed = length(normal);
+    if (!(speed > 0.0)) {
+        return make_error<Out>(MathError::domain_error);
+    }
+    for (double& v : normal) {
+        v /= speed;
+    }
+    const std::vector<Vec> section = complement(normal);
+    const auto made = derivative_table(m, 3);
+    if (!made) {
+        return make_error<Out>(made.error());
+    }
+    const std::vector<Derivative>& table = *made;
+    Vec y0(n * width, 0.0);
+    for (std::size_t i = 0; i < n; ++i) {
+        const std::size_t first = i * width;
+        y0.at(first) = point[i];
+        for (std::size_t v = 0; v < dims; ++v) {
+            const std::size_t linear = first + 1 + v;
+            y0.at(linear) = section[v][i];
+        }
+    }
+    const auto unpack = [n, width](std::span<const double> y) {
+        std::vector<Vec> x(n);
+        for (std::size_t i = 0; i < n; ++i) {
+            const auto part = y.subspan(i * width, width);
+            x[i].assign(part.begin(), part.end());
+        }
+        return x;
+    };
+    const OdeRhs rhs = [&](double, std::span<const double> y, std::span<double> d) -> Result<void> {
+        return field_at(m, jets, table, p, unpack(y)).transform([&](const std::vector<Vec>& f) {
+            for (std::size_t i = 0; i < n; ++i) {
+                std::ranges::copy(f[i], d.subspan(i * width, width).begin());
+            }
+        });
+    };
+    const OdeOptions options{.method = OdeMethod::dop853, .relative = 1e-11, .absolute = 1e-12,
+                             .max_steps = kOrbitSteps};
+    const auto run = solve_ivp(rhs, 0.0, y0, period, options);
+    if (!run) {
+        return make_error<Out>(run.error());
+    }
+    const std::vector<Vec> x = unpack(run->final_state());
+    // The time to the section, tau(delta): x(T + tau) = x + y1 tau + y2 tau^2 + y3 tau^3.
+    return field_at(m, jets, table, p, x).and_then([&](const std::vector<Vec>& y1) -> Result<Out> {
+        // y2 = Df y1 / 2 and y3 = (Df y2 + D2f(y1, y1) / 2) / 3 at x, both read off the field along
+        // x + s y1 + s^2 y2 by differences in s.
+        const auto along = [&](const std::vector<Vec>& second, double h) {
+            std::vector<Vec> moved = x;
+            for (std::size_t i = 0; i < n; ++i) {
+                for (std::size_t k = 0; k < width; ++k) {
+                    moved[i][k] += h * y1[i][k] + h * h * second[i][k];
+                }
+            }
+            return field_at(m, jets, table, p, moved);
+        };
+        const double h = 1e-4;
+        const std::vector<Vec> none(n, Vec(width, 0.0));
+        return along(none, h).and_then([&](const std::vector<Vec>& up) {
+            return along(none, -h).and_then([&](const std::vector<Vec>& down) {
+                std::vector<Vec> y2 = none;
+                for (std::size_t i = 0; i < n; ++i) {
+                    for (std::size_t k = 0; k < width; ++k) {
+                        y2[i][k] = (up[i][k] - down[i][k]) / (4.0 * h);
+                    }
+                }
+                return along(y2, h).and_then([&](const std::vector<Vec>& high) {
+                    return along(y2, -h).transform([&](const std::vector<Vec>& low) {
+                        std::vector<Vec> y3 = none;
+                        for (std::size_t i = 0; i < n; ++i) {
+                            for (std::size_t k = 0; k < width; ++k) {
+                                // f(x + s y1 + s^2 y2) = y1 + 2 y2 s + 3 y3 s^2 + ...
+                                y3[i][k] = (high[i][k] - 2.0 * y1[i][k] + low[i][k]) / (6.0 * h * h);
+                            }
+                        }
+                        const auto height = [&](const std::vector<Vec>& v, bool offset) {
+                            Vec out(width, 0.0);
+                            for (std::size_t i = 0; i < n; ++i) {
+                                for (std::size_t k = 0; k < width; ++k) {
+                                    out[k] += normal[i] * v[i][k];
+                                }
+                                out[0] -= offset ? normal[i] * point[i] : 0.0;
+                            }
+                            return out;
+                        };
+                        const Vec g0 = height(x, true);
+                        const Vec g1 = height(y1, false);
+                        const Vec g2 = height(y2, false);
+                        const Vec g3 = height(y3, false);
+                        Vec tau(width, 0.0);
+                        for (int iteration = 0; iteration < 8; ++iteration) {
+                            const Vec squared = jets.times(tau, tau);
+                            Vec value = g0;
+                            const Vec a = jets.times(g1, tau);
+                            const Vec b = jets.times(g2, squared);
+                            const Vec c = jets.times(g3, jets.times(squared, tau));
+                            for (std::size_t k = 0; k < width; ++k) {
+                                value[k] += a[k] + b[k] + c[k];
+                                tau[k] -= value[k] / g1[0];
+                            }
+                        }
+                        const Vec squared = jets.times(tau, tau);
+                        const Vec cubed = jets.times(squared, tau);
+                        Out out;
+                        std::vector<Vec> landed = x;
+                        for (std::size_t i = 0; i < n; ++i) {
+                            const Vec a = jets.times(y1[i], tau);
+                            const Vec b = jets.times(y2[i], squared);
+                            const Vec c = jets.times(y3[i], cubed);
+                            for (std::size_t k = 0; k < width; ++k) {
+                                landed[i][k] += a[k] + b[k] + c[k];
+                            }
+                            landed[i][0] -= point[i];
+                        }
+                        for (std::size_t v = 0; v < dims; ++v) {
+                            for (std::size_t k = 1; k < width; ++k) {
+                                double value = 0.0;
+                                for (std::size_t i = 0; i < n; ++i) {
+                                    value += section[v][i] * landed[i][k];
+                                }
+                                out.push_back({v, jets.monomials[k], value});
+                            }
+                        }
+                        return out;
+                    });
+                });
+            });
+        });
+    });
+}
+
+// A map given by its Taylor terms, as the data the normal forms of maps are computed from.
+auto map_data(std::size_t n, const std::vector<TaylorTerm>& terms) -> Result<Data> {
+    Local at{Vec(n, 0.0), Mat<double>(n, n), Mat<double>(n, n), Vec(n, 0.0)};
+    Tensors tensors{n, Vec(n * n * n, 0.0), Vec(n * n * n * n, 0.0)};
+    for (const TaylorTerm& term : terms) {
+        std::vector<std::size_t> indices;
+        double factorials = 1.0;
+        for (std::size_t v = 0; v < n; ++v) {
+            for (unsigned k = 1; k <= term.exponents[v]; ++k) {
+                indices.push_back(v);
+                factorials *= k;
+            }
+        }
+        const double derivative = term.coefficient * factorials;
+        do {
+            std::size_t flat = term.component;
+            for (const std::size_t i : indices) {
+                flat = flat * n + i;
+            }
+            if (indices.size() == 1) {
+                at.a.at(term.component, indices.front()) = derivative;
+            } else if (indices.size() == 2) {
+                tensors.second.at(flat) = derivative;
+            } else {
+                tensors.third.at(flat) = derivative;
+            }
+        } while (std::ranges::next_permutation(indices).found);
+    }
+    at.g = at.a;
+    for (std::size_t i = 0; i < n; ++i) {
+        at.g.at(i, i) -= 1.0;
+    }
+    return eigenvalues(at.a).transform([&](CVec values) {
+        double scale = 1.0;
+        for (const double a : at.a.v) {
+            scale = std::max(scale, std::abs(a));
+        }
+        Model model;
+        model.n = n;
+        model.kind = SystemKind::map;
+        return Data{.model = model, .at_values = {}, .at = at, .tensors = tensors,
+                    .mixed = Mat<double>(n, n), .fpp = Vec(n, 0.0), .values = values, .scale = scale};
+    });
+}
+
+}  // namespace
+
+auto orbit_normal_form(const SymbolicSystem& system, std::span<const double> point, double period,
+                       std::span<const double> parameters, std::size_t which, BifurcationType type)
+    -> Result<NormalForm> {
+    using Out = NormalForm;
+    const bool fold = type == BifurcationType::fold;
+    const bool flip = type == BifurcationType::flip;
+    if (!all_finite(point) || !all_finite(parameters) || !(period > 0.0) || !std::isfinite(period) ||
+        point.size() < 2 || (!fold && !flip && type != BifurcationType::neimark_sacker)) {
+        return make_error<Out>(MathError::domain_error);
+    }
+    if (point.size() > 6) {
+        return make_error<Out>(MathError::not_implemented);
+    }
+    return build(system, which, SystemKind::flow, point.size(), parameters.size()).and_then([&](const Model& m) {
+        const Vec start(point.begin(), point.end());
+        const Vec p(parameters.begin(), parameters.end());
+        // The expansion is costly: first see, cheaply, that this is a periodic orbit.
+        return flow_of(m, p, start, period)
+            .and_then([&](const Flowed& once) -> Result<std::vector<TaylorTerm>> {
+                Vec gap = once.end;
+                std::ranges::transform(gap, start, gap.begin(), std::minus{});
+                if (!(length(gap) <= 1e-3 * (1.0 + length(start)))) {
+                    return make_error<std::vector<TaylorTerm>>(MathError::domain_error);
+                }
+                // The multipliers of the flow are those of the Poincare map and one more equal
+                // to 1, so the critical one can be looked for before the costly expansion.
+                return eigenvalues(once.monodromy).and_then([&](const CVec& values) -> Result<std::vector<TaylorTerm>> {
+                    const auto near = [&](Complex z) {
+                        if (fold) {
+                            return std::abs(z - 1.0) < 2e-2;
+                        }
+                        return flip ? std::abs(z + 1.0) < 2e-2
+                                    : z.imag() > 1e-6 && std::abs(std::abs(z) - 1.0) < 2e-2;
+                    };
+                    if (std::ranges::count_if(values, near) < (fold ? 2 : 1)) {
+                        return make_error<std::vector<TaylorTerm>>(MathError::domain_error);
+                    }
+                    if (std::ranges::any_of(values, [](Complex z) { return std::abs(z) > 1e6; })) {
+                        return make_error<std::vector<TaylorTerm>>(MathError::not_implemented);
+                    }
+                    return poincare_terms(m, p, start, period);
+                });
+            })
+            .and_then([&](const std::vector<TaylorTerm>& terms) { return map_data(m.n - 1, terms); })
+            .and_then([&](const Data& d) -> Result<Out> {
+                const Complex wanted = fold ? Complex{1.0, 0.0} : Complex{-1.0, 0.0};
+                const auto nearest = std::ranges::min_element(d.values, {}, [&](Complex z) {
+                    if (fold || flip) {
+                        return std::abs(z - wanted);
+                    }
+                    return z.imag() > 1e-6 ? std::abs(std::abs(z) - 1.0) : std::numeric_limits<double>::max();
+                });
+                const Complex value = *nearest;
+                const double off = fold || flip ? std::abs(value - wanted) : std::abs(std::abs(value) - 1.0);
+                if (!(off < 1e-2) || (!fold && !flip && !(value.imag() > 1e-6))) {
+                    return make_error<Out>(MathError::domain_error);
+                }
+                if (flip) {
+                    return flip_form(d);
+                }
+                if (!fold) {
+                    return torus_form(d, value);
+                }
+                return critical_pair(d.at.a, value, true).transform([&](const NullPair& null) {
+                    const double a = 0.5 * dot(null.p, d.tensors.b(null.q, null.q)).real();
+                    return NormalForm{BifurcationType::fold, a, 0.0, 0.0, 0};
+                });
+            });
+    });
+}
+
+auto switch_to_doubled_orbit(const SymbolicSystem& system, std::span<const double> point, double period,
+                             std::span<const double> parameters, std::size_t which, double amplitude)
+    -> Result<DoubledOrbit> {
+    using Out = DoubledOrbit;
+    if (!all_finite(point) || !all_finite(parameters) || !(period > 0.0) || !std::isfinite(period) ||
+        !std::isfinite(amplitude) || amplitude == 0.0 || point.size() < 2) {
+        return make_error<Out>(MathError::domain_error);
+    }
+    return build(system, which, SystemKind::flow, point.size(), parameters.size()).and_then([&](const Model& m) {
+        const std::size_t n = m.n;
+        const Vec base(parameters.begin(), parameters.end());
+        const Vec x(point.begin(), point.end());
+        // A far guess is not a small branch next to this orbit, and shooting from it is costly.
+        if (std::abs(amplitude) > 1.0 + length(x)) {
+            return make_error<Out>(MathError::domain_error);
+        }
+        return flow_of(m, base, x, period).and_then([&](const Flowed& once) {
+            return eigenvalues(once.monodromy).and_then([&](const CVec& values) -> Result<Out> {
+                const auto critical = std::ranges::min_element(values, {}, [](Complex z) { return std::abs(z + 1.0); });
+                if (!(std::abs(*critical + 1.0) < 1e-2)) {
+                    return make_error<Out>(MathError::domain_error);
+                }
+                return eigenvector(once.monodromy, *critical).and_then([&](CVec q) {
+                    q = realified(std::move(q));
+                    const Shooting shooting{m, base};
+                    // The orbit at distance `size` along q, by Newton from `guess`.
+                    const auto solve = [&](double size, const Vec& guess) -> Result<OrbitSample> {
+                        Vec anchor = x;
+                        Vec normal(n + 2, 0.0);
+                        for (std::size_t i = 0; i < n; ++i) {
+                            anchor[i] += size * q[i].real();
+                            normal[i] = q[i].real();
+                        }
+                        Vec phase(n);
+                        return compiled(m, base).first(0.0, anchor, phase).and_then([&] {
+                            // Keep the guess's distance along q at `size`.
+                            Vec from = guess;
+                            double along = 0.0;
+                            for (std::size_t i = 0; i < n; ++i) {
+                                along += normal[i] * (from[i] - anchor[i]);
+                            }
+                            for (std::size_t i = 0; i < n; ++i) {
+                                from[i] -= along * normal[i];
+                            }
+                            return shooting.correct(from, normal, anchor, phase, normal);
+                        });
+                    };
+                    const auto plain = [&](double size) {
+                        Vec guess = x;
+                        for (std::size_t i = 0; i < n; ++i) {
+                            guess[i] += size * q[i].real();
+                        }
+                        guess.push_back(2.0 * period);
+                        guess.push_back(base[which]);
+                        return guess;
+                    };
+                    // A large step can leave the reach of Newton's method (a subcritical orbit seen
+                    // from the parameter of the doubling even blows up): predict from half the
+                    // amplitude, the offset growing with it and the parameter with its square.
+                    return solve(amplitude, plain(amplitude))
+                        .or_else([&](MathError) {
+                            return solve(0.5 * amplitude, plain(0.5 * amplitude)).and_then([&](const OrbitSample& half) {
+                                Vec guess = half.u;
+                                for (std::size_t i = 0; i < n; ++i) {
+                                    guess[i] = x[i] + 2.0 * (half.u[i] - x[i]);
+                                }
+                                guess.back() = base[which] + 4.0 * (half.u.back() - base[which]);
+                                return solve(amplitude, guess);
+                            });
+                        })
+                        .transform([&](const OrbitSample& s) {
+                            return DoubledOrbit{Vec(s.u.begin(), s.u.begin() + static_cast<std::ptrdiff_t>(n)), s.u[n],
+                                                s.u.back()};
+                        });
                 });
             });
         });

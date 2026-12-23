@@ -10,7 +10,6 @@
 // concurrent lookups on distinct keys from contending.
 
 module;
-#include <cassert>
 
 export module nimblecas.cache;
 
@@ -20,8 +19,12 @@ import nimblecas.symbolic;
 
 export namespace nimblecas {
 
+// The most shards an ExprMemo uses.
+inline constexpr std::size_t kMaxExprMemoShards = 4096;
+
 class ExprMemo {
 public:
+    // A shard count of 0 is raised to 1, and one above kMaxExprMemoShards cut to it.
     explicit ExprMemo(std::size_t shard_count = 64);
 
     // Returns the memoised result for `key`, computing it via `compute` on first
@@ -34,8 +37,8 @@ public:
         -> Result<Expr>;
 
     // Variant for total (non-failing) transforms such as raw differentiation.
-    // A memo instance should be used with a single transform, so its cached values
-    // are uniformly value-carrying and this unwrap never hits an error branch.
+    // A memo instance should be used with a single transform. Where the key holds an error
+    // from another one, `compute` is called again and its value returned uncached.
     [[nodiscard]] auto get_or_compute_value(const Expr& key,
                                             const std::function<Expr()>& compute) -> Expr;
 
@@ -54,73 +57,5 @@ private:
         return *shards_[hash % shards_.size()];
     }
 };
-
-}  // namespace nimblecas
-
-// ===========================================================================
-// Implementation.
-// ===========================================================================
-namespace nimblecas {
-
-ExprMemo::ExprMemo(std::size_t shard_count) {
-    assert(shard_count > 0 && "ExprMemo needs at least one shard");
-    shards_.reserve(shard_count);
-    for (std::size_t i = 0; i < shard_count; ++i) {
-        shards_.push_back(std::make_unique<Shard>());
-    }
-}
-
-auto ExprMemo::get_or_compute(const Expr& key, const std::function<Result<Expr>()>& compute)
-    -> Result<Expr> {
-    const std::size_t h = key.structural_hash();
-    Shard& shard = shard_for(h);
-
-    // 1. Fast path: look up under the shard lock.
-    {
-        const std::lock_guard<std::mutex> lock(shard.mtx);
-        if (const auto it = shard.buckets.find(h); it != shard.buckets.end()) {
-            for (const auto& [cached_key, cached_value] : it->second) {
-                if (cached_key.is_equivalent_to(key)) {
-                    return cached_value;
-                }
-            }
-        }
-    }
-
-    // 2. Compute WITHOUT the lock — `compute` may recurse into get_or_compute on
-    //    other keys (other shards); holding this shard's lock would risk deadlock.
-    Result<Expr> result = compute();
-
-    // 3. Insert, double-checking in case another thread computed the same key.
-    {
-        const std::lock_guard<std::mutex> lock(shard.mtx);
-        auto& bucket = shard.buckets[h];
-        for (const auto& [cached_key, cached_value] : bucket) {
-            if (cached_key.is_equivalent_to(key)) {
-                return cached_value;
-            }
-        }
-        bucket.emplace_back(key, result);
-    }
-    return result;
-}
-
-auto ExprMemo::get_or_compute_value(const Expr& key, const std::function<Expr()>& compute)
-    -> Expr {
-    auto result = get_or_compute(key, [&] -> Result<Expr> { return compute(); });
-    assert(result.has_value() && "value-only memo unexpectedly holds an error");
-    return std::move(result).value();
-}
-
-auto ExprMemo::size() const -> std::size_t {
-    std::size_t total = 0;
-    for (const auto& shard : shards_) {
-        const std::lock_guard<std::mutex> lock(shard->mtx);
-        for (const auto& [hash, bucket] : shard->buckets) {
-            total += bucket.size();
-        }
-    }
-    return total;
-}
 
 }  // namespace nimblecas

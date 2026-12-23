@@ -62,12 +62,15 @@ struct Event {
 };
 
 // At offset + k period the assignments are made to discrete variables, which hold between. At one
-// instant the samplers act in stages 0, 1 and 2; those of one stage all see the same values.
+// instant the samplers act in stages 0, 1 and 2; those of one stage all see the same values. A
+// sequential sampler acts after the others of its stage and makes its assignments one after
+// another, each seeing those before.
 struct Sampler {
     double period = 0.0;
     double offset = 0.0;
     std::vector<std::pair<std::string, Expr>> assign;
     std::uint8_t stage = 1;
+    bool sequential = false;
 };
 
 // Equations are expressions that equal zero, in the component's own names, their derivatives
@@ -299,6 +302,16 @@ struct OperatingPoint {
 // model with events, samplers or equations solved by iteration.
 [[nodiscard]] auto step_source(const Model& model, std::string_view name) -> Checked<std::string>;
 
+// C++23 source of a model with events and samplers: `struct <name>_model` holding the time and
+// every variable, `<name>_names` for them, `<name>_model <name>_init()`, and
+// `bool <name>_advance(<name>_model&, double dt)`. States are advanced by classical Runge-Kutta
+// steps no longer than dt that end on the sampling instants; an event is found by halving the step
+// in which its condition changes sign, so two changes within one step are missed, and dt has to
+// be short against that. advance returns false after 1000 events in one call, or when a value is
+// not finite. It needs what step_source needs, and <cstdint>. not_implemented for equations
+// solved by iteration.
+[[nodiscard]] auto model_source(const Model& model, std::string_view name) -> Checked<std::string>;
+
 }  // namespace nimblecas::sim
 
 // Internal, shared by the implementation units.
@@ -343,6 +356,7 @@ struct Stage {
     std::vector<std::size_t> assigned;
     std::vector<std::size_t> torn;
     std::string origins;
+    bool linear = false;  // in the torn unknowns: one Newton step solves it
 };
 
 struct Solver {

@@ -31,15 +31,13 @@ using Time = std::function<double(double)>;
 
 // The variable follows the function and, if asked, the energy balances.
 auto follows(const Model& m, double end, const std::vector<std::pair<std::string, Time>>& want,
-             bool balance, double tolerance = 1e-5) -> Verdict {
+             bool balance, double tolerance = 1e-5, double absolute = 1e-10) -> Verdict {
     if (const auto units = check_units(m); !units) {
         return units.error().message;
     }
     SimulationOptions options;
     options.samples = 9;
-    // The flux of a small core is near 1e-8, so the default absolute tolerance of 1e-10 would
-    // allow more error than the check below does.
-    options.absolute = 1e-15;
+    options.absolute = absolute;
     const auto run = simulate(m, end, options);
     if (!run) {
         return run.error().message;
@@ -92,7 +90,10 @@ auto coil_law(std::int64_t seed) -> Verdict {
                   .connections = {{"s.p", "r.p"}, {"r.n", "w.p"}, {"w.n", "s.n"}, {"g.p", "s.n"},
                                   {"w.a", "core.a"}, {"w.b", "core.b"}, {"h.port", "core.b"}}};
     return follows(m, 3 * l / r,
-                   {{"r.i", [=](double t) { return v / r * (1 - std::exp(-t * r / l)); }}}, true);
+                   {{"r.i", [=](double t) { return v / r * (1 - std::exp(-t * r / l)); }}}, true,
+                   // The flux of a small core is near 1e-8: the default absolute tolerance of
+                   // 1e-10 would allow more error than the check does.
+                   1e-5, 1e-15);
 }
 
 auto saturation_law(std::int64_t seed) -> Verdict {
@@ -371,6 +372,72 @@ auto conical_law(std::int64_t seed) -> Verdict {
                    1e-4);
 }
 
+// Under gravity and nothing else a mass flies on a parabola.
+auto flight_law(std::int64_t seed) -> Verdict {
+    Random x(seed);
+    const double m_value = x.between(0.5, 3);
+    const double x0 = x.between(-2, 2);
+    const double y0 = x.between(-2, 2);
+    const double vx = x.between(-3, 3);
+    const double vy = x.between(-3, 3);
+    const Model m{.components = {point_mass_2d("m", m_value, x0, y0, vx, vy, 9.81)},
+                  .open = {"m.x", "m.y"}};
+    return follows(m, 1,
+                   {{"m.x_x", [=](double t) { return x0 + vx * t; }},
+                    {"m.y_x", [=](double t) { return y0 + vy * t - 4.905 * t * t; }}},
+                   true);
+}
+
+auto flight_in_space_law(std::int64_t seed) -> Verdict {
+    Random x(seed);
+    const double m_value = x.between(0.5, 3);
+    const std::array<double, 3> from{x.between(-2, 2), x.between(-2, 2), x.between(-2, 2)};
+    const std::array<double, 3> speed{x.between(-3, 3), x.between(-3, 3), x.between(-3, 3)};
+    const Model m{.components = {point_mass_3d("m", m_value, from, speed, 9.81)},
+                  .open = {"m.x", "m.y", "m.z"}};
+    return follows(m, 1,
+                   {{"m.x_x", [=](double t) { return from[0] + speed[0] * t; }},
+                    {"m.y_x", [=](double t) { return from[1] + speed[1] * t; }},
+                    {"m.z_x", [=](double t) { return from[2] + speed[2] * t - 4.905 * t * t; }}},
+                   true);
+}
+
+// A mass on a spring below a fixed point, moving along the vertical.
+auto hanging_spring_law(std::int64_t seed) -> Verdict {
+    Random x(seed);
+    const double ax = x.between(-2, 2);
+    const double ay = x.between(-2, 2);
+    const double k = x.between(20, 60);
+    const double m_value = x.between(0.5, 2);
+    const double stretch = x.between(-0.2, 0.2);
+    const double rest = ay - 1 - m_value * 9.81 / k;
+    const Model m{.components = {point_mass_2d("m", m_value, ax, rest + stretch, 0, 0, 9.81),
+                                 spring_2d("k", k, 1), anchor_2d("o", ax, ay)},
+                  .connections = {{"o.x", "k.ax"}, {"o.y", "k.ay"}, {"k.bx", "m.x"},
+                                  {"k.by", "m.y"}}};
+    const double w = std::sqrt(k / m_value);
+    return follows(m, 3 / w,
+                   {{"m.y_x", [=](double t) { return rest + stretch * std::cos(w * t); }}}, true);
+}
+
+// A mass at rest on a rod below a fixed point: the rod pulls with its weight.
+auto hanging_rod_law(std::int64_t seed) -> Verdict {
+    Random x(seed);
+    const std::array<double, 3> at{x.between(-2, 2), x.between(-2, 2), x.between(-2, 2)};
+    const double l = x.between(0.5, 2);
+    const double m_value = x.between(0.5, 3);
+    const Model m{.components = {point_mass_3d("m", m_value, {at[0], at[1], at[2] - l},
+                                               {0, 0, 0}, 9.81),
+                                 rod_3d("l", l), anchor_3d("o", at)},
+                  .connections = {{"o.x", "l.ax"}, {"o.y", "l.ay"}, {"o.z", "l.az"},
+                                  {"l.bx", "m.x"}, {"l.by", "m.y"}, {"l.bz", "m.z"}}};
+    // tension is the force per length along the rod.
+    return follows(m, 1,
+                   {{"m.z_x", [=](double) { return at[2] - l; }},
+                    {"l.tension", [=](double) { return m_value * 9.81 / l; }}},
+                   true);
+}
+
 // A volt set equal to an ampere is refused whatever surrounds it.
 auto units_law(std::int64_t seed) -> Verdict {
     Random x(seed);
@@ -412,13 +479,13 @@ auto main() -> int {
         .function("species", kinetics_law, seed)
         .function("reaction", conservation_law, seed)
         .function("arrhenius_reaction", arrhenius_law, seed)
-        .function("point_mass_2d", swing_law, seed)
-        .function("anchor_2d", swing_law, seed)
+        .function("point_mass_2d", flight_law, seed)
+        .function("anchor_2d", hanging_spring_law, seed)
         .function("rod_2d", swing_law, seed)
         .function("rigid_body_2d", body_law, seed)
         .function("spring_2d", orbit_law, seed)
-        .function("point_mass_3d", conical_law, seed)
-        .function("anchor_3d", conical_law, seed)
+        .function("point_mass_3d", flight_in_space_law, seed)
+        .function("anchor_3d", hanging_rod_law, seed)
         .function("rod_3d", conical_law, seed)
         .function("check_units", units_law, seed)
         .run();

@@ -141,12 +141,19 @@ entirely rational (and is `< n` otherwise). The **`0×0`** matrix yields an empt
 list; a non-square matrix yields `domain_error`. A matrix with no rational
 eigenvalues at all is **not** an error — it returns an empty vector.
 
+## The work budget
+
+A matrix of order above `kMaxBigEigenSize` (`24`), or whose entries take more than
+`kMaxBigEigenBits` (`4000`) bits in total, is `MathError::not_implemented` in every
+function of this module.
+
 ## Error model
 
 | Condition | Error |
 | :--- | :--- |
 | `characteristic_polynomial` / `determinant` / `inverse` / `rational_eigenvalues` on a non-square matrix | `MathError::domain_error` |
 | `inverse` of a singular matrix (`det(A) == 0`) | `MathError::domain_error` |
+| Order above `kMaxBigEigenSize` (`24`), or entry bits above `kMaxBigEigenBits` (`4000`) | `MathError::not_implemented` |
 
 There is **no `overflow` row**: `BigRational` arithmetic cannot wrap, so the
 `overflow` that the `int64` [`eigen`](eigen.md) can raise is unreachable here.

@@ -60,7 +60,7 @@ auto closed_characteristic(const FamilyName& f, double t) -> std::optional<Compl
     }
     if (f.is("logistic")) {
         const double u = kPi * b * t;
-        return std::exp(kI * (a * t)) * (u == 0.0 ? 1.0 : 2.0 * u / (std::exp(std::abs(u)) - std::exp(-std::abs(u))) * (u < 0.0 ? -1.0 : 1.0));
+        return std::exp(kI * (a * t)) * (u == 0.0 ? 1.0 : u / std::sinh(u));
     }
     if (f.is("levy")) {
         return std::exp(kI * (a * t) - std::sqrt(-2.0 * kI * b * t));
@@ -228,6 +228,25 @@ auto log_uniform_generating(double a, double b, double s) -> double {
     return s * end + (u < 1e-9 ? -0.5 * u : std::log(-std::expm1(-u) / u));
 }
 
+// log E[exp(-u X)] of a beta variable for large u, by the expansion of the confluent function
+// (Abramowitz and Stegun 13.5.1). Empty where its terms do not become negligible.
+auto log_beta_generating(double a, double b, double u) -> std::optional<double> {
+    double sum = 1.0;
+    double term = 1.0;
+    for (double n = 0.0; n < 60.0; n += 1.0) {
+        const double next = term * (a + n) * (1.0 - b + n) / ((n + 1.0) * u);
+        if (!(std::abs(next) <= 0.5 * std::abs(term))) {
+            return std::nullopt;
+        }
+        term = next;
+        sum += term;
+        if (std::abs(term) < 1e-17 * std::abs(sum)) {
+            return std::lgamma(a + b) - std::lgamma(b) - a * std::log(u) + std::log(sum);
+        }
+    }
+    return std::nullopt;
+}
+
 // Empty for a family without a closed form here.
 auto closed_cumulant(const FamilyName& f, double s) -> std::optional<Result<double>> {
     if (f.p.empty()) {
@@ -262,6 +281,12 @@ auto closed_cumulant(const FamilyName& f, double s) -> std::optional<Result<doub
     }
     if (f.is("laplace")) {
         return when(std::abs(b * s) < 1.0, a * s - std::log1p(-b * b * s * s));
+    }
+    if (f.is("beta") && std::abs(s) > 50.0) {
+        // 1 - X is beta with the parameters exchanged.
+        return (s < 0.0 ? log_beta_generating(a, b, -s) : log_beta_generating(b, a, s)).transform([&](double v) {
+            return when(true, s < 0.0 ? v : s + v);
+        });
     }
     if (f.is("logistic")) {
         const double u = kPi * b * s;
@@ -339,9 +364,17 @@ auto cramer_rate(const Distribution& x, double a) -> Result<double> {
                 return k ? direction * s * a - *k : -kInf;
             };
             double inner = 0.0;
-            double middle = 1e-6 * std::min(1.0, std::abs(a - mean) / sd) / sd;
+            // Near an end of the support the best s is about 1 / (distance to it).
+            const double room = a > mean ? high.value_or(kInf) - a : a - low.value_or(-kInf);
+            double middle = std::max(1.0 / room, 1e-6 * std::min(1.0, std::abs(a - mean) / sd) / sd);
             double outer = 2.0 * middle;
             double best = gain(middle);
+            for (double next = gain(0.5 * middle); next > best && middle > 1e-300; next = gain(0.5 * middle)) {
+                outer = middle;
+                middle *= 0.5;
+                best = next;
+            }
+            inner = 0.5 * middle;
             for (double next = gain(outer); next > best; next = gain(outer)) {
                 inner = middle;
                 middle = outer;
@@ -365,7 +398,7 @@ auto cramer_rate(const Distribution& x, double a) -> Result<double> {
                     (right ? outer : inner) = s;
                 }
             }
-            return failure ? make_error<double>(*failure) : Result<double>{std::max(best, 0.0)};
+            return failure ? make_error<double>(*failure) : finite_or(std::max(best, 0.0), MathError::overflow);
         });
     });
 }

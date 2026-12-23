@@ -34,7 +34,7 @@ are confined to the non-template functions `for_ranges` / `invoke2`):
 | Name | Value | Purpose |
 | :--- | :--- | :--- |
 | `default_grain` | `256` | Work below this many items runs serially (forking would cost more than it saves). |
-| `parallel_cost_threshold` | `512` | Subtree node count at/above which recursing into a node's children in parallel is worthwhile. The symbolic layers gate on `Expr::size()` against this. |
+| `parallel_cost_threshold` | `512` | Subtree node count at/above which recursing into a node's children in parallel is worthwhile. The symbolic layers gate on `Expr::size()` against this, through `forks_subtree`. |
 
 Both are tunable constants, intended to be profiled with `perf` on
 representative large expressions (Rule 43/58).
@@ -45,6 +45,8 @@ representative large expressions (Rule 43/58).
 auto for_ranges(std::size_t n, std::size_t grain,
                 const std::function<void(std::size_t, std::size_t)>& body) -> void;
 auto invoke2(const std::function<void()>& f, const std::function<void()>& g) -> void;
+[[nodiscard]] auto inside_task() noexcept -> bool;
+[[nodiscard]] auto forks_subtree(std::size_t node_count) noexcept -> bool;
 [[nodiscard]] auto max_concurrency() noexcept -> unsigned;
 [[nodiscard]] auto backend() noexcept -> std::string_view;
 ```
@@ -54,6 +56,11 @@ auto invoke2(const std::function<void()>& f, const std::function<void()>& g) -> 
   when `n >= grain`, else serially. Per-index work must be independent. Blocking:
   once it returns, all ranges have run.
 - **`invoke2(f, g)`** — runs two independent tasks, possibly concurrently.
+- **`inside_task()`** — true on a thread that is running a task of `for_ranges`
+  or of a combinator built on it.
+- **`forks_subtree(node_count)`** — whether a recursion should fork here: the
+  subtree has at least `parallel_cost_threshold` nodes and no loop above has
+  forked. Always false in builds with the MSVC debug heap.
 - **`max_concurrency()`** — worker threads available (informational; `>= 1`).
 - **`backend()`** — `"ppl"`, `"tbb"`, or `"serial"`.
 
@@ -85,8 +92,9 @@ template <typename Fn>
   `result[i] = fn(in[i])`.
 - **`transform_index_if(parallel, n, fn)`** — the **cost-gated** entry point the
   symbolic layers use. When `parallel` is `true`, each index becomes an
-  independent task (grain 1; the backend auto-chunks) so both wide and deep
-  trees fan out; when `false`, it runs fully serially. Deterministic either way.
+  independent task (grain 1; the backend auto-chunks); when `false`, it runs
+  fully serially. Deterministic either way. Tree recursions pass
+  `forks_subtree(size)`, so that only the outermost loop forks.
 
 **Precondition.** `fn` must be safe to invoke concurrently for distinct indices
 (stateless or internally synchronising). In NimbleCAS this holds because the

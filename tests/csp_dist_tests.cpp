@@ -133,6 +133,16 @@ auto main() -> int {
                   t.expect(n.has_value() && n->count == 0 && n->exact,
                            "the distributed count agrees: exactly zero solutions, exactly");
               })
+        .test("a_payload_with_bytes_to_spare_is_refused",
+              [](TestContext& t) {
+                  const auto bytes = encode_csp(WireCsp{{{0, 1}}, {}});
+                  t.expect(bytes.has_value(), "encodes");
+                  if (bytes) {
+                      Payload longer = *bytes;
+                      longer.push_back(std::byte{0});
+                      t.expect(!decode_csp(longer).has_value(), "one byte too many");
+                  }
+              })
         .test("the_prefix_counts_sum_to_the_whole_problems_count",
               [](TestContext& t) {
                   // Distributed model counting is only meaningful if the partition is exact.

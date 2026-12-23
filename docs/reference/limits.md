@@ -41,7 +41,11 @@ enum class LimitDirection : std::uint8_t { both, left, right };
   | `deg(num) = deg(den)` | exact ratio of leading coefficients over `Q` |
   | `deg(num) > deg(den)` | a signed infinity (see convention) |
 
-  Dense polynomial-in-`var` extraction is bounded by `kPolyPowCap = 256`.
+  The degree of a polynomial in `var` on this path may not exceed
+  `kPolyDegreeCap = 4096`; a higher degree is `not_implemented`. The leading
+  degree and coefficient are read from the structure of the expression. The sum is
+  expanded coefficient by coefficient only when its leading terms cancel, and only
+  up to `kExpandDegreeCap = 64`; beyond that the answer is `not_implemented`.
 
 ## Infinity convention
 
@@ -68,6 +72,7 @@ ever arises if the input already carried one. The following all return a
 | Genuine pole at a finite point (`num(point) ≠ 0`, `den(point) = 0`) | `domain_error` |
 | Non-rational behaviour at `∞` not L'Hôpital-reducible here | `not_implemented` |
 | Multivariate / symbolic-coefficient forms whose value or sign can't be pinned to a constant | `not_implemented` |
+| A polynomial in `var` of degree above `4096` at infinity, or an expansion above degree `64` | `not_implemented` |
 | `int64` overflow in exact rational arithmetic | `overflow` |
 
 **Direction.** `LimitDirection` is accepted for API completeness. For the

@@ -172,7 +172,7 @@ auto main() -> int {
               [&](TestContext& t) {
                   // int_-1^1 x^-2 dx diverges; F(1) - F(-1) = -2 was returned.
                   const auto across = integrate_definite(x.pow(i(-2)), "x", i(-1), i(1));
-                  t.expect(!across && across == std::unexpected(MathError::not_implemented), "a pole");
+                  t.expect(across == std::unexpected(MathError::not_implemented), "a pole");
                   const auto root = integrate_definite(x.pow(rat(1, 2)), "x", i(0), i(4));
                   t.expect(root.has_value(), "a root that is zero at an end is integrable");
                   const auto symbolic = integrate_definite(x.pow(i(-1)), "x", i(1),

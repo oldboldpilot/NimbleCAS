@@ -18,7 +18,7 @@ import nimblecas.solve;
 ```
 
 Depends on [`core`](core.md), [`ratpoly`](ratpoly.md), [`roots`](roots.md),
-[`symbolic`](symbolic.md), and [`numeigen`](numeigen.md).
+[`factor`](factor.md), [`symbolic`](symbolic.md), and [`numeigen`](numeigen.md).
 
 ## What is returned
 
@@ -71,7 +71,7 @@ as exact.**
   distinguished from the exact algebraic roots on the same result.
 - **Factorisation before the numeric fallback.** After rational-root peeling the
   remainder is **factored into irreducibles over ℚ** ([`factor`](factor.md): Yun
-  square-free + Kronecker). Each irreducible factor of degree ≤ 4 is solved
+  square-free + Zassenhaus). Each irreducible factor of degree ≤ 4 is solved
   **exactly by radicals**, so a *reducible* high-degree polynomial that splits
   into small pieces (e.g. `(x²−2)(x³−2)`, which has no rational roots yet exact
   radicals `±√2`, `∛2·ωᵏ`) is returned **exactly**. Only a **genuinely
@@ -93,7 +93,8 @@ as exact.**
 All roots of `p`.
 
 1. Reject the zero polynomial (`MathError::domain_error` — every value is a
-   root); a nonzero constant yields an **empty** vector.
+   root), and reject a `tol` that is not a positive finite number
+   (`MathError::domain_error`). A nonzero constant yields an **empty** vector.
 2. Peel rational roots with [`rational_roots`](roots.md); each becomes an
    `exact` `Root` carrying its multiplicity, and `(x - r)` is deflated out.
 3. On the remaining factor of degree `d`:
@@ -105,7 +106,8 @@ All roots of `p`.
      when `|im| < tol`, else `re + im · power(-1, 1/2)` — tagged `exact = false`.
 
 `tol` sets both the real-vs-complex classification threshold and the iteration
-tolerance; `max_iter` caps the eigenvalue iteration.
+tolerance; `max_iter` caps the eigenvalue iteration. The cap is the smaller of
+`max_iter` and `kMaxSolveIterations` (`20000`).
 
 ### The Ferrari resolvent (quartic)
 
@@ -127,7 +129,10 @@ clean fourth roots `⁴√(−r) · {1, i, −1, −i}`.
 | Condition | Error |
 | :--- | :--- |
 | `p` is the zero polynomial (every value is a root) | `MathError::domain_error` |
+| `tol` is not a positive finite number | `MathError::domain_error` |
 | An `int64` rational computation (depression coefficients, deflation) overflows | `MathError::overflow` |
+| Any error from [`rational_roots`](roots.md), and any factorization error other than `not_implemented` | propagated from [`roots`](roots.md) / [`factor`](factor.md) |
+| Factorization returns `not_implemented` | no error: the whole remainder is dispatched by degree instead |
 | An `Expr::rational` leaf hits an `int64` boundary (e.g. `INT64_MIN`) | `MathError::overflow` |
 | The numeric eigenvalue routine fails to converge / build the companion | propagated from [`numeigen`](numeigen.md) |
 

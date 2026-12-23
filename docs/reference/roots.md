@@ -6,20 +6,18 @@ Source: `src/roots/roots.cppm`
 
 A first slice of **analytical equation solving** (ROADMAP §7.21). Given a
 polynomial `p` over the rationals `Q[x]`, `rational_roots` returns every
-**rational** root of `p` together with its multiplicity, using the **rational
-root theorem**. The polynomial is scaled to an integer polynomial
-`a_n x^n + … + a_0` by clearing denominators; any rational root written `p/q` in
-lowest terms must then have `p` dividing the lowest nonzero coefficient and `q`
-dividing the leading coefficient `a_n`. Each candidate `±(divisor of a_0)/(divisor
-of a_n)` is tested by exact evaluation ([`evaluate`](#evaluate), Horner), and a
-confirmed root `r` is **deflated** out by dividing `(x - r)` repeatedly over
+**rational** root of `p` together with its multiplicity. The rational roots are the
+linear factors of the factorization of `p` over `Q` (see [`bigfactor`](bigfactor.md)),
+so no divisors are enumerated and no intermediate value is held in a fixed-width
+integer. A confirmed root `r` is **deflated** out by dividing `(x - r)` repeatedly over
 [`RationalPoly`](ratpoly.md) to recover its multiplicity.
 
 ```cpp
 import nimblecas.roots;
 ```
 
-Depends on [`core`](core.md) and [`ratpoly`](ratpoly.md).
+Depends on [`core`](core.md), [`ratpoly`](ratpoly.md), [`bigfactor`](bigfactor.md),
+and the big-integer, big-rational and big-polynomial modules it builds on.
 
 ## Scope
 
@@ -32,11 +30,11 @@ roots) therefore reports **no roots** — an empty vector, not an error.
 ## The overflow contract
 
 Following the rest of the engine, arithmetic is **exact** and
-**overflow-checked** (Rule 32): clearing denominators and forming candidate
-magnitudes use checked `int64` multiplication and reject an `int64` boundary —
-such as `INT64_MIN`, whose magnitude is unrepresentable — with
-`MathError::overflow` rather than wrapping. This mirrors the checked-`gcd` guard
-in [`ratpoly`](ratpoly.md).
+**overflow-checked** (Rule 32). `evaluate` uses checked `int64` rational arithmetic
+and returns `MathError::overflow` when a value does not fit, rather than wrapping.
+This mirrors the checked-`gcd` guard in [`ratpoly`](ratpoly.md). `rational_roots`
+works in unbounded `BigRational` arithmetic, so intermediate values cannot overflow;
+only a root itself that does not fit an `int64` rational is `MathError::overflow`.
 
 ## API
 
@@ -58,25 +56,21 @@ wraps.
 ### `rational_roots`
 
 All **distinct** rational roots of `p`, each paired with its multiplicity
-(`>= 1`). Roots are returned in **no particular order**. Only rational roots are
+(`>= 1`). Roots are returned in **ascending order**. Only rational roots are
 found (see [Scope](#scope)).
 
 The algorithm:
 
 1. Reject the zero polynomial (`MathError::domain_error`); a nonzero constant has
    no roots and yields an empty vector.
-2. **Clear denominators** to integer coefficients `a_0 … a_n` (the LCM of the
-   denominators times each coefficient), overflow-checked.
-3. Find the **lowest nonzero coefficient** `a_low`. If `a_low` is not `a_0`
-   (i.e. `a_0 = 0`), then `0` is a root of `x^k · (…)`, added as an explicit
-   candidate; the numerator divisors are taken from `|a_low|`.
-4. Enumerate candidates `±p/q` for every positive divisor `p` of `|a_low|` and
-   `q` of `|a_n|` (the rational root theorem set).
-5. For each candidate, test with `evaluate`; on a zero, **deflate** `(x - r)`
-   out of the working polynomial repeatedly, counting the divisions as the
-   multiplicity. Testing against the deflated polynomial makes non-reduced
-   duplicate candidates (e.g. `2/2` and `1/1`) evaluate nonzero the second time,
-   so no root is double-counted.
+2. Refuse a polynomial whose degree exceeds `kMaxRootDegree` (`64`) with
+   `MathError::not_implemented`.
+3. Factor `p` over `Q` with `factor_over_Q` ([`bigfactor`](bigfactor.md)). Any
+   factorization error is returned unchanged.
+4. Each irreducible factor of degree 1 gives one root; its multiplicity is the
+   multiplicity of that factor. Factors of degree greater than 1 contribute no roots.
+5. Sort the roots ascending and narrow each to an `int64` rational; a root that
+   does not fit is `MathError::overflow`.
 
 ## Real-root isolation (Sturm)
 
@@ -106,6 +100,12 @@ for arithmetic in `Q(alpha)`.
   in increasing order.
 - `refine_root` bisects an isolating interval to width `<= width`; if a bisection
   point is itself a root the interval collapses to that exact rational point.
+- Budgets: `sturm_sequence`, and so `count_real_roots`, `isolate_real_roots` and
+  `refine_root`, returns `MathError::not_implemented` when `p` has degree above
+  `kMaxRootDegree` (`64`) or its coefficients together exceed `kMaxRootBits`
+  (`20000`) bits. The bit count is an estimate from the decimal length of each
+  numerator and denominator. `refine_root` returns `not_implemented` when reaching
+  the requested width would take more than `kMaxRefineSteps` (`4096`) bisections.
 
 **Honesty boundary.** Everything is exact over the unbounded rationals
 (`BigRational` cannot overflow) and no floating point decides anything; a root is
@@ -117,8 +117,13 @@ step) — fine for the tens of digits a reference value needs.
 | Condition | Error |
 | :--- | :--- |
 | `p` is the zero polynomial (every value is a root) | `MathError::domain_error` |
-| Clearing denominators or a candidate magnitude exceeds `int64` (e.g. an `INT64_MIN` boundary) | `MathError::overflow` |
-| An `int64` rational computation in `evaluate` / deflation wraps | `MathError::overflow` |
+| `p` has degree above `kMaxRootDegree` (`64`) in `rational_roots` | `MathError::not_implemented` |
+| Degree or bit budget exceeded in the Sturm functions, or `refine_root` step budget exceeded | `MathError::not_implemented` |
+| A root returned by `rational_roots`, or a value returned by `evaluate`, does not fit an `int64` rational | `MathError::overflow` |
+| `evaluate` on a polynomial of degree above `4096` whose `int64` Horner recursion overflows | `MathError::not_implemented` |
+
+`rational_roots` also returns any error from the factorization it runs over `Q`
+([`bigfactor`](bigfactor.md)).
 
 A nonzero constant, and any polynomial with no rational roots, return an **empty
 vector** — not an error.
@@ -135,11 +140,11 @@ using namespace nimblecas;
 
 // (x-1)(x-2)(x+3) = x^3 - 7x + 6      coeffs {6, -7, 0, 1}
 rational_roots(/* x^3 - 7x + 6 */).value();
-//   -> { (1, 1), (2, 1), (-3, 1) }   three simple roots
+//   -> { (-3, 1), (1, 1), (2, 1) }   three simple roots, ascending
 
 // (x-1)^2 (x+2) = x^3 - 3x + 2        coeffs {2, -3, 0, 1}
 rational_roots(/* x^3 - 3x + 2 */).value();
-//   -> { (1, 2), (-2, 1) }           root 1 has multiplicity 2
+//   -> { (-2, 1), (1, 2) }           root 1 has multiplicity 2
 
 // x^2 + 1                             coeffs {1, 0, 1}
 rational_roots(/* x^2 + 1 */).value();
@@ -147,7 +152,7 @@ rational_roots(/* x^2 + 1 */).value();
 
 // 2x^2 - 2 = 2(x-1)(x+1)             coeffs {-2, 0, 2}
 rational_roots(/* 2x^2 - 2 */).value();
-//   -> { (1, 1), (-1, 1) }           common factor 2 cleared first
+//   -> { (-1, 1), (1, 1) }           common factor 2 cleared first
 
 // 2x - 1                              coeffs {-1, 2}
 rational_roots(/* 2x - 1 */).value();

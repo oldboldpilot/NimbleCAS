@@ -44,6 +44,18 @@ at 54 dates from 1996 to 2050. UT1 - UTC and the pole coordinates are the caller
 | `spherical_from_vector`, `vector_from_spherical`, `ecliptic_from_equatorial`, `equatorial_from_ecliptic`, `galactic_from_icrs`, `icrs_from_galactic` | celestial coordinates |
 | `planet_state`, `sun_position`, `moon_position` | au and au/day on the J2000 equator |
 
+## Types
+
+| Name | Meaning |
+| :--- | :--- |
+| `JulianDate` | Two parts: `day` and `fraction`, the fraction of the day since the day's start. |
+| `CalendarTime` | `year`, `month`, `day`, `hour`, `minute` and `second`. The second is below 60, or below 61 in a UTC leap second. |
+| `CalendarKind` | `gregorian` or `julian`: the calendar of `julian_date` and `calendar_from_julian`. |
+| `Ellipsoid` | `radius` (equatorial) and `flattening` (0 <= f < 0.5). `wgs84()` and `grs80()` give the standard ones, in metres. |
+| `Geodetic` | `latitude`, `longitude` (east) and `height` above the ellipsoid, in the unit of its radius. |
+| `Horizontal` | `azimuth` (from north through east, in [0, 2 pi)), `elevation` and `range`. Returned by `look_angles`. |
+| `Spherical` | `longitude` (in [0, 2 pi)), `latitude` and `radius`. Used by `spherical_from_vector` and `vector_from_spherical`. |
+
 ## Accuracy of the ephemerides
 
 Planets, heliocentric, against JPL DE200, as stated in ERFA `plan94.c`: RMS position error over
@@ -61,7 +73,8 @@ Planets, heliocentric, against JPL DE200, as stated in ERFA `plan94.c`: RMS posi
 | Neptune | 158000 | 11 |
 
 Dates from the years 1000 to 3000 are accepted; the figures above are for the intervals named.
-`sun_position` is minus the barycentre, so up to 4700 km (6.5 arcsec) more in error.
+`sun_position` is minus the Earth-Moon barycentre. The Earth lies up to 4700 km (6.5 arcsec) from
+that point, so the Sun is in error by that much more.
 
 `moon_position` (1950 to 2100), against ELP/MPP02 as stated in ERFA `moon98.c`: RMS 2.9 arcsec and
 6.1 km, at worst 18.3 arcsec and 31.7 km.

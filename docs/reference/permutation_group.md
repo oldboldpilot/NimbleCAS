@@ -1,65 +1,177 @@
-# nimblecas.permutation_group
+# `nimblecas.permutation_group` — Reference
 
-Permutations and permutation groups: Schreier-Sims, subgroups and series, conjugacy classes,
-character tables, and Polya counting. Namespace `nimblecas::permgroup`. Everything is exact;
-`approximate` is the one floating-point function.
+**Author:** Olumuyiwa Oluwasanmi
+
+Source: `src/permutation_group/permutation_group.cppm` and `permutation_group.cpp`
+
+Permutations and permutation groups, computed exactly. A group is given by generators. The module
+gives its order and membership (by a stabilizer chain, the Schreier-Sims method), subgroups and series,
+conjugacy classes, character tables, and Polya counting of colourings. The namespace is
+`nimblecas::permgroup`. Everything is exact except `approximate`, which returns a complex number.
+
+```cpp
+import nimblecas.permutation_group;
+```
+
+Depends on [`finite_field`](finite_field.md) and [`integers`](integers.md), and on `bigint` for the orders.
 
 ## Conventions
 
-Points are 0 to n-1. Products read from left to right: `a.then(b)` applies a first. `word` returns
-k + 1 for generator k. A character value is a `Cyclotomic`: the coefficients of 1, z, ...,
-z^(phi(e)-1) with z = exp(2 pi i / e) and e the exponent of the group, a unique form.
+- Points are numbered 0 to n-1.
+- A product reads from left to right: `a.then(b)` applies `a` first, so i^(ab) = (i^a)^b.
+- `word(g)` returns k + 1 for generator k, so the entries index `generators()` plus one.
+- A character value is a `Cyclotomic`: the coefficients of 1, z, ..., z^(phi(e)-1), where z = exp(2 pi i / e) and e is the exponent of the group. The form is unique.
 
 ## Limits
 
-| Limit | Value |
-| :--- | :--- |
-| Degree of a permutation | 4096 |
-| Degree of a group | 128 |
-| Order, for functions that list elements | 100000 |
-| Conjugacy classes, for character tables | 100 |
+| Limit | Value | Constant |
+| :--- | :--- | :--- |
+| Degree of a permutation | 4096 | `kMaxPoints` |
+| Degree of a group | 128 | `kMaxGroupPoints` |
+| Order, for functions that list elements | 100000 | `kMaxElements` |
+| Conjugacy classes, for character tables | 100 | `kMaxClasses` |
+| Colours in `count_colourings` | at most 1000000 | |
+| Colours in `count_colourings_with_content` | at most 64 | |
+| Content states in `count_colourings_with_content` | at most 1000000 | |
 
-Order, membership, orbits, stabilizers, derived and lower central series, solvability, nilpotency
-and composition series of solvable groups work at any order. `word`, `elements`, `centralizer`,
-`normalizer`, `center`, `conjugacy_classes`, `character_table`, `cycle_index`, the colouring counts,
-`sylow_subgroup` (when p divides the order), and `is_simple` and `composition_series` for
-non-solvable groups list elements and answer `not_implemented` above the limit. The stabilizer chain
-costs up to the fifth power of the degree, so degrees near 128 take noticeably longer.
+Order, membership, orbits, stabilizers, derived and lower central series, solvability, nilpotency,
+and composition series of solvable groups work at any order.
+The functions that list elements need the order at most `kMaxElements`. These are `word`,
+`elements`, `centralizer`, `normalizer`, `center`, `conjugacy_classes`, `character_table` and
+`cycle_index`. `sylow_subgroup`, `is_simple` and `composition_series` need it for non-solvable groups.
+Above the limit they return `not_implemented`.
+
+## Types
+
+| Name | Meaning |
+| :--- | :--- |
+| `Point` | A point, as a 32-bit unsigned integer. |
+| `Permutation` | A permutation of 0 to degree-1, stored as the list of images of the points. |
+| `ConjugacyClass` | `representative` (the least element), `size` and `element_order`. |
+| `Cyclotomic` | A value in Z[z] as described under Conventions. |
+| `CharacterTable` | `classes` (by element order, size, then representative), `exponent` (the least common multiple of the element orders), and `characters` (one row per irreducible character, one value per class; the trivial character first, then by degree and coefficients). |
+| `CycleTerm` | A cycle type, as a map from cycle length to count, with `count`, the number of group elements of that type. |
+| `CompositionFactor` | `order` and `abelian`. `abelian` is true when the factor is cyclic of prime order. A non-abelian factor is reported by its order only. |
+| `Group` | A group, held with its generators. |
 
 ## API
 
-| Name | Purpose |
+### Permutations
+
+| Function | Parameters and result |
 | :--- | :--- |
-| `Permutation` | `make`, `identity`, `from_cycles`, `then`, `inverse`, `power`, `conjugate_by`, `cycles`, `cycle_type`, `order`, `sign`, `image`, `images`, `degree`, `is_identity`, `to_string`. |
-| `Group::make`, `order`, `contains`, `base`, `strong_generators`, `word` | The group and membership. `word` is a shortest word in the generators. |
-| `orbit`, `orbits`, `is_transitive`, `stabilizer`, `random_element`, `elements` | The action. |
-| `is_subgroup`, `is_normal`, `normal_closure`, `commutator_subgroup`, `derived_subgroup`, `derived_series`, `lower_central_series`, `is_abelian`, `is_solvable`, `is_nilpotent`, `is_simple` | Structure. |
-| `composition_series`, `composition_factors`, `sylow_subgroup`, `centralizer`, `normalizer`, `center`, `conjugacy_classes` | Subgroups. A composition factor that is not abelian is reported by its order only; it is not named. |
-| `character_table` | Burnside-Dixon over a prime field, lifted to exact cyclotomic values. |
-| `cycle_index`, `count_colourings`, `count_colourings_with_content` | Polya counting of colourings of the points up to the group. |
-| `symmetric_group`, `alternating_group`, `cyclic_group`, `dihedral_group`, `quaternion_group`, `mathieu_group`, `direct_product` | Named groups. `dihedral_group(n)` has order 2n. |
+| `Permutation::make(images)` | The permutation with `images[i]` as the image of i. `domain_error` unless the list is a bijection. `overflow` above 4096 points. |
+| `Permutation::identity(n)` | The identity on `n` points. |
+| `Permutation::from_cycles(n, cycles)` | The product of disjoint cycles on `n` points. (a b c) sends a to b. `domain_error` when a point repeats or is not below `n`. |
+| `degree()` | The number of points. |
+| `images()` | The list of images. |
+| `image(i)` | The image of point `i`. `domain_error` unless `i` is below the degree. |
+| `is_identity()` | True when every point is fixed. |
+| `then(next)` | The product: this permutation, then `next`. `domain_error` when the degrees differ. |
+| `inverse()` | The inverse permutation. |
+| `power(k)` | The permutation to the power `k`, for a signed integer `k`. |
+| `conjugate_by(h)` | h^-1 g h, where g is this permutation. `domain_error` when the degrees differ. |
+| `cycles()` | The cycles of length at least 2, each starting at its least point, sorted by that point. |
+| `cycle_type()` | The number of cycles of each length, fixed points included, as a map from length to count. |
+| `order()` | The order of the permutation, as a `BigInt`. |
+| `sign()` | +1 for an even permutation, -1 for an odd one. |
+| `to_string()` | The cycle notation. The identity is "()". |
+
+### Groups: construction and membership
+
+| Function | Parameters and result |
+| :--- | :--- |
+| `Group::make(degree, generators)` | The group generated by `generators`. `domain_error` when a generator has another degree. `overflow` above 128 points. |
+| `degree()` | The degree of the group. |
+| `generators()` | The generators it was made from. |
+| `order()` | The order, as a `BigInt`. |
+| `contains(g)` | True when `g` is in the group. |
+| `base()` | The base of the stabilizer chain: the points moved by each level. |
+| `strong_generators()` | The generators of the levels of the stabilizer chain. |
+| `word(g)` | A shortest word in the generators for `g`, as indices k + 1 (see Conventions). `domain_error` when `g` is not in the group. Above `kMaxElements` it is `not_implemented`. |
+
+### Action on the points
+
+| Function | Parameters and result |
+| :--- | :--- |
+| `orbit(p)` | The orbit of point `p`, in ascending order. |
+| `orbits()` | All orbits, each sorted, in order of their least points. |
+| `is_transitive()` | True when there is one orbit. |
+| `stabilizer(points)` | The subgroup that fixes every point in `points`. |
+| `random_element(seed)` | A uniformly distributed element. The same seed always gives the same element. |
+| `elements()` | Every element, in ascending order. Above `kMaxElements` it is `not_implemented`. |
+
+### Subgroups and structure
+
+| Function | Parameters and result |
+| :--- | :--- |
+| `is_subgroup(h)` | True when `h` lies in this group. |
+| `is_normal(h)` | True when `h` is normal in this group. `domain_error` when `h` is not a subgroup. |
+| `normal_closure(elements)` | The smallest normal subgroup of this group that contains the given elements. `domain_error` when one of them is outside the group. |
+| `commutator_subgroup(h, k)` | The subgroup generated by the commutators of an element of `h` and an element of `k`. Both are subgroups of this group. |
+| `derived_subgroup()` | The derived subgroup [G, G]. |
+| `derived_series()` | G, G', G'', ..., down to the point where it stops changing. |
+| `lower_central_series()` | G, [G, G], [[G, G], G], ..., down to the point where it stops changing. |
+| `is_abelian()`, `is_solvable()`, `is_nilpotent()` | The corresponding property. |
+| `is_simple()` | True when the group is simple. The trivial group is not simple. |
+| `composition_series()` | A chain 1 = N_0 < N_1 < ... < N_r = G, each normal in the next, with a simple quotient. Solvable groups of any order; other groups only up to `kMaxElements`. |
+| `composition_factors()` | The `CompositionFactor` of each step of the composition series. |
+| `sylow_subgroup(p)` | A Sylow p-subgroup, for a prime `p`. The trivial group when `p` does not divide the order. `domain_error` when `p` is not prime. |
+| `centralizer(h)` | The elements that commute with every element of `h`. |
+| `normalizer(h)` | The elements g with g^-1 h g = h. |
+| `center()` | The elements that commute with every element of the group. |
+| `conjugacy_classes()` | The `ConjugacyClass` list. |
+| `character_table()` | The `CharacterTable`, by the Burnside-Dixon method. `not_implemented` above `kMaxClasses` classes. |
+
+### Counting
+
+| Function | Parameters and result |
+| :--- | :--- |
+| `cycle_index()` | The cycle index: (1/\|G\|) times the sum over the elements of the product of x_length^number. Returned as a list of `CycleTerm`. |
+| `count_colourings(k)` | The number of orbits of colourings of the points with `k` colours (Polya counting). `k` is at most 1000000. |
+| `count_colourings_with_content(content)` | The number of orbits of colourings in which colour i is used exactly `content[i]` times. The counts must add up to the degree, else `domain_error`. At most 64 colours, and at most 1000000 content states. |
+
+### Named groups
+
+| Function | Parameters and result |
+| :--- | :--- |
+| `symmetric_group(n)` | The symmetric group on `n` points, `n` at least 1. |
+| `alternating_group(n)` | The alternating group on `n` points, `n` at least 1. |
+| `cyclic_group(n)` | The cyclic group of order `n` on `n` points, `n` at least 1. |
+| `dihedral_group(n)` | The dihedral group of order 2n. For n at least 3 it acts on n points; D_1 acts on 2 points and D_2 on 4. |
+| `quaternion_group()` | The quaternion group of order 8, acting regularly on 8 points. |
+| `mathieu_group(n)` | The Mathieu group M_11, M_12, M_22, M_23 or M_24. `domain_error` for any other `n`. |
+| `direct_product(g, h)` | The direct product of two groups. `g` acts on the first points and `h` on the following ones. |
+
+### Other
+
+| Function | Parameters and result |
+| :--- | :--- |
+| `approximate(value, exponent)` | The complex number of a `Cyclotomic` value for the given exponent. `domain_error` when the exponent is 0 or the length of the value is not phi(exponent). This is the only floating-point function. |
 
 ## Errors
 
 | Error | When |
 | :--- | :--- |
-| `domain_error` | Not a bijection; degrees that differ; a point or element outside; p not prime; a content that does not add up to the degree. |
-| `overflow` | A size above the limits of degree, colours (1000000) or content states. |
-| `not_implemented` | The group is too large for a function that lists elements, or has too many classes. |
+| `domain_error` | Not a bijection; degrees that differ; a point or element outside the degree or group; p not prime; a content that does not add up to the degree; a zero exponent in `approximate`. |
+| `overflow` | A degree above 4096 (permutation) or 128 (group); a colour count above 1000000; more than 64 colours in `count_colourings_with_content`; more than 1000000 content states. |
+| `not_implemented` | A group too large for a function that lists its elements; more than 100 conjugacy classes in `character_table`. |
 
 ## Example
 
+These values are from `tests/permutation_group_tests.cpp`.
+
 ```cpp
 const auto m11 = permgroup::mathieu_group(11).value();
-m11.order();                 // 7920
-m11.is_simple();             // true
-m11.character_table();       // degrees 1 10 10 10 11 16 16 44 45 55
+m11.order();                                  // 7920
+m11.is_simple();                              // true
+// m11.character_table() has 10 irreducible characters, of degrees 1 10 10 10 11 16 16 44 45 55.
 
-permgroup::cyclic_group(6).value().count_colourings(2);    // 14 necklaces
-permgroup::dihedral_group(6).value().count_colourings(2);  // 13 bracelets
+permgroup::cyclic_group(6).value().count_colourings(2).value();   // 14 necklaces
+permgroup::dihedral_group(6).value().count_colourings(2).value(); // 13 bracelets
 ```
 
 ## See also
 
-- [`nimblecas.finite_field`](finite_field.md)
+- [`finite_field`](finite_field.md), [`integers`](integers.md)
 - [Documentation hub](../Index.md)

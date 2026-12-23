@@ -132,6 +132,53 @@ auto near(const Expr& u, std::int64_t i, std::int64_t j) -> fuzz::Verdict {
                  std::format("{} became {}", u.to_string(), s->to_string()));
 }
 
+// Sums and products of so many operands that the groups are found by a table. Operand i is the
+// symbol v mod 30 with the weight v / 30, and the weights of each symbol are added here.
+auto many_operands_combine(const std::vector<std::int64_t>& drawn) -> fuzz::Verdict {
+    std::map<std::int64_t, std::int64_t> weights;
+    std::vector<Expr> terms;
+    std::vector<Expr> factors;
+    const auto symbol = [](std::int64_t which) { return Expr::symbol(std::format("s{}", which)); };
+    for (const std::int64_t v : drawn) {
+        const std::int64_t weight = v / 30 - 3;
+        const std::int64_t which = v % 30;
+        weights[which] += weight;
+        terms.push_back(Expr::product({Expr::integer(weight), symbol(which)}));
+        factors.push_back(Expr::power(symbol(which), Expr::integer(weight)));
+    }
+    std::vector<Expr> sum;
+    std::vector<Expr> product;
+    for (const auto& [which, weight] : weights) {
+        if (weight != 0) {
+            const Expr w = Expr::integer(weight);
+            sum.push_back(weight == 1 ? symbol(which) : Expr::product({w, symbol(which)}));
+            product.push_back(weight == 1 ? symbol(which) : Expr::power(symbol(which), w));
+        }
+    }
+    const auto same = [](const Expr& input, const std::vector<Expr>& expected, bool adds) {
+        std::vector<std::string> texts;
+        const auto found = simplify(input);
+        if (!found) {
+            return false;
+        }
+        if (expected.size() < 2) {
+            return *found == (expected.empty() ? Expr::integer(adds ? 0 : 1) : expected.front());
+        }
+        for (const Expr& e : expected) {
+            texts.push_back(e.to_string());
+        }
+        std::ranges::sort(texts);
+        std::string joined;
+        for (const std::string& t : texts) {
+            joined += (joined.empty() ? "(" : adds ? " + " : " * ") + t;
+        }
+        return found->to_string() == joined + ")";
+    };
+    return same(Expr::sum(terms), sum, true) && same(Expr::product(factors), product, false)
+               ? fuzz::pass()
+               : fuzz::Verdict{"operands did not combine"};
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -161,5 +208,6 @@ auto main() -> int {
         .law("preserves_value_near", near, fractional, positive, positive)
         .law("idempotent", idempotent, any)
         .law("order_independent", order_independent, any)
+        .law("many_operands_combine", many_operands_combine, fuzz::vectors_of(fuzz::integers(0, 209), 0, 90))
         .run();
 }

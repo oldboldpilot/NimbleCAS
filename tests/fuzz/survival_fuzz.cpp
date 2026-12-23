@@ -173,6 +173,26 @@ auto ties_rules_agree_without_ties(const Values& v, double beta) -> fuzz::Verdic
     return holds(p && q && near(*p, *q), "differ");
 }
 
+// Adding a constant to a covariate changes nothing, however large the predictors become.
+auto cox_ignores_a_shift(const std::vector<std::int64_t>& codes, const Values& v, double beta,
+                         std::int64_t shift, bool efron) -> fuzz::Verdict {
+    const Data d = data_of(codes);
+    const auto x = covariate_matrix(v, d.times.size(), 1);
+    RealMatrix moved = x;
+    for (std::size_t i = 0; i < moved.rows(); ++i) {
+        moved.set(i, 0, moved.at(i, 0) + static_cast<double>(shift));
+    }
+    const auto ties = efron ? CoxTies::efron : CoxTies::breslow;
+    const std::vector<double> b{beta};
+    const auto p = cox_log_likelihood(d.times, d.events, x, b, ties);
+    const auto q = cox_log_likelihood(d.times, d.events, moved, b, ties);
+    if (!p) {
+        return fuzz::skip();
+    }
+    const double size = 1.0 + std::abs(*p) + std::abs(beta * static_cast<double>(shift));
+    return fuzz::agree(p, q, 1e-12, size * static_cast<double>(d.times.size()));
+}
+
 auto weibull_is_a_maximum(const std::vector<std::int64_t>& codes, double scale)
     -> fuzz::Verdict {
     const Data d = data_of(codes);
@@ -271,6 +291,8 @@ auto main() -> int {
         .law("ranks_only", ranks_only, codes, values, flags)
         .law("log_rank_ignores_names", log_rank_ignores_names, codes)
         .law("cox_is_a_maximum", cox_is_a_maximum, codes, values, fuzz::integers(1, 2), flags)
+        .law("cox_ignores_a_shift", cox_ignores_a_shift, codes, values, fuzz::reals(-3, 3),
+             fuzz::integers(-3000, 3000), flags)
         .law("ties_rules_agree_without_ties", ties_rules_agree_without_ties, values,
              fuzz::reals(-2, 2))
         .law("weibull_is_a_maximum", weibull_is_a_maximum, codes, fuzz::reals(0.01, 100))

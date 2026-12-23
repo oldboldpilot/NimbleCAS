@@ -35,6 +35,13 @@ answer `Proof` from [`nimblecas.tensor_algebra`](tensor_algebra.md).
 | `surface_of_revolution` | (f cos v, f sin v, h) |
 | `surface_at` | `SurfacePoint` |
 
+## Parametric inputs
+
+| Name | Meaning |
+| :--- | :--- |
+| `ParametricCurve` | `parameter` (the name of the variable, such as `t`) and `components` (one `Expr` per coordinate). The input to the curve functions. |
+| `ParametricSurface` | `u` and `v` (the names of the two parameters) and `components` (one `Expr` per coordinate). Input to the surface functions, such as `unit_normal`. |
+
 ## Errors
 
 | Error | When |

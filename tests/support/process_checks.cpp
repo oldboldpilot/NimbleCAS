@@ -74,7 +74,8 @@ auto read_file(const std::filesystem::path& path) -> std::string {
 
 auto unique_directory(std::string_view prefix) -> std::filesystem::path {
     std::random_device device;
-    return std::filesystem::temp_directory_path() /
+    std::error_code error;  // with no temporary directory the path is a relative one
+    return std::filesystem::temp_directory_path(error) /
            std::format("{}-{:08x}{:08x}", prefix, device(), device());
 }
 
@@ -96,21 +97,27 @@ auto free_ports(std::size_t count) -> std::vector<int> {
 
 auto http_get(int port, std::string_view path) -> std::string {
     const auto answer = unique_directory("nc-http");
-    const std::string request = std::format(
-        R"(exec 3<>/dev/tcp/::1/{} && printf 'GET %s HTTP/1.0\r\nHost: localhost\r\nConnection: close\r\n\r\n' {} >&3 && cat <&3)",
-        port, shell_word(path));
-    (void)shell(std::format("timeout 5 bash -c {} >{} 2>/dev/null", shell_word(request),
+    const std::filesystem::path question = answer.string() + ".request";
+    std::ofstream(question, std::ios::binary)
+        << std::format("GET {} HTTP/1.0\r\nHost: localhost\r\nConnection: close\r\n\r\n", path);
+    // cat sends the request in one write. The node reads once and closes: of a request that
+    // comes line by line, as from printf, the rest resets the connection and loses the answer.
+    const std::string exchange = std::format(
+        "exec 3<>/dev/tcp/::1/{} && cat {} >&3 && cat <&3", port, shell_word(question.string()));
+    (void)shell(std::format("timeout 5 bash -c {} >{} 2>/dev/null", shell_word(exchange),
                             shell_word(answer.string())));
     std::string text = read_file(answer);
     std::error_code ignored;
     std::filesystem::remove(answer, ignored);
+    std::filesystem::remove(question, ignored);
     return text;
 }
 
 auto Process::start(const std::string& program, const std::vector<std::string>& arguments,
                     const std::vector<std::string>& variables, const std::filesystem::path& log)
     -> Result<Process> {
-    if (!std::filesystem::exists(program)) {
+    std::error_code unreadable;
+    if (!std::filesystem::exists(program, unreadable)) {
         return make_error<Process>(MathError::domain_error);
     }
     const std::string id_file = log.string() + ".pid";
@@ -274,7 +281,8 @@ auto generate_test_certs(const std::filesystem::path& directory, const std::stri
                 .client_key = (directory / "client.key").string()};
     for (const auto& file :
          {certs.ca_crt, certs.node_crt, certs.node_key, certs.client_crt, certs.client_key}) {
-        if (!std::filesystem::exists(file)) {
+        std::error_code unreadable;
+        if (!std::filesystem::exists(file, unreadable)) {
             return std::nullopt;
         }
     }

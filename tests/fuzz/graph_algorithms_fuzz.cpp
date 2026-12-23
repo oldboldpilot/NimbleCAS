@@ -1289,6 +1289,306 @@ auto postman(const Graph& g) -> fuzz::Verdict {
     return "no walk was found by exhaustive search";
 }
 
+// --- Laws: making graphs ---------------------------------------------------------------------
+
+auto is_simple(const Graph& g) -> bool {
+    std::set<std::pair<Vertex, Vertex>> pairs;
+    for (const Edge& e : g.edges()) {
+        const auto pair = g.is_directed() ? std::pair{e.from, e.to} : std::pair{std::min(e.from, e.to), std::max(e.from, e.to)};
+        if (e.from == e.to || e.weight != 1 || !pairs.insert(pair).second) {
+            return false;
+        }
+    }
+    return true;
+}
+// Simple, with u and v joined exactly if the predicate says so.
+template <class Joined>
+auto is_graph_of(const Result<Graph>& g, std::size_t n, bool directed, Joined joined) -> bool {
+    if (!g || g->vertex_count() != n || g->is_directed() != directed || !is_simple(*g)) {
+        return false;
+    }
+    const auto at = near_of(*g);
+    for (Vertex u = 0; u < n; ++u) {
+        for (Vertex v = 0; v < n; ++v) {
+            if (u != v && at[u].contains(v) != joined(u, v)) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+auto derived(const Graph& g, const Graph& other) -> fuzz::Verdict {
+    const auto at = near_of(g);
+    const std::size_t n = g.vertex_count();
+    if (!is_graph_of(complement_graph(g), n, g.is_directed(), [&](Vertex u, Vertex v) { return !at[u].contains(v); })) {
+        return "not the complement";
+    }
+    if (!is_graph_of(line_graph(g), g.edge_count(), g.is_directed(), [&](EdgeId a, EdgeId b) {
+            const Edge& e = g.edges()[a];
+            const Edge& f = g.edges()[b];
+            return e.to == f.from ||
+                   (!g.is_directed() && (e.to == f.to || e.from == f.from || e.from == f.to));
+        })) {
+        return "not the line graph";
+    }
+    const Graph h = Graph::make(other.vertex_count(), std::vector<Edge>(other.edges().begin(), other.edges().end()),
+                                direction(g)).value();
+    const auto by = near_of(h);
+    const std::size_t m = h.vertex_count();
+    using enum GraphProduct;
+    for (const GraphProduct kind : {cartesian, tensor, strong, lexicographic}) {
+        const auto joined = [&](Vertex a, Vertex b) {
+            const Vertex u = a / m;
+            const Vertex v = b / m;
+            const Vertex x = a % m;
+            const Vertex y = b % m;
+            const bool one = (u == v && by[x].contains(y)) || (x == y && at[u].contains(v));
+            const bool both = at[u].contains(v) && by[x].contains(y);
+            return kind == cartesian ? one
+                   : kind == tensor  ? both
+                   : kind == strong  ? one || both
+                                     : at[u].contains(v) || (u == v && by[x].contains(y));
+        };
+        if (!is_graph_of(graph_product(g, h, kind), n * m, g.is_directed(), joined)) {
+            return "not the product";
+        }
+    }
+    return fuzz::pass();
+}
+auto families(std::int64_t size, const Longs& steps_of_ring) -> fuzz::Verdict {
+    const std::size_t d = index(size) % 6;
+    if (!is_graph_of(hypercube_graph(d), std::size_t{1} << d, false,
+                     [](Vertex u, Vertex v) { return std::has_single_bit(u ^ v); })) {
+        return "not a hypercube";
+    }
+    const std::size_t n = index(size) % 8 + 1;
+    for (std::size_t k = 1; k <= n; ++k) {
+        const auto sets = subsets(n, [&](std::uint64_t s) { return std::popcount(s) == static_cast<int>(k); });
+        if (!is_graph_of(kneser_graph(n, k), sets.size(), false,
+                         [&](Vertex u, Vertex v) { return (sets[u] & sets[v]) == 0; })) {
+            return "not a Kneser graph";
+        }
+    }
+    const std::size_t ring = index(size) + 1;
+    std::vector<std::size_t> offsets;
+    for (const std::int64_t s : steps_of_ring) {
+        offsets.push_back(index(s));
+    }
+    const auto circulant = circulant_graph(ring, offsets);
+    if (std::ranges::any_of(offsets, [&](std::size_t s) { return s % ring == 0; })) {
+        return holds(!circulant && circulant == std::unexpected(MathError::domain_error), "a loop was accepted");
+    }
+    return holds(is_graph_of(circulant, ring, false,
+                             [&](Vertex u, Vertex v) {
+                                 return std::ranges::any_of(offsets, [&](std::size_t s) {
+                                     return (u + s) % ring == v || (v + s) % ring == u;
+                                 });
+                             }),
+                 "not a circulant graph");
+}
+auto coded(const Longs& entries) -> fuzz::Verdict {
+    Vertices code;
+    for (const std::int64_t e : entries) {
+        code.push_back(index(e) % (entries.size() + 2));
+    }
+    const auto tree = tree_from_pruefer_code(code);
+    if (!tree || tree->edge_count() + 1 != tree->vertex_count() || connected_components(*tree)->count != 1) {
+        return "not a tree";
+    }
+    const auto degree = vertex_degrees(*tree).out;
+    for (Vertex v = 0; v < degree.size(); ++v) {
+        if (degree[v] != static_cast<std::size_t>(std::ranges::count(code, v)) + 1) {
+            return "a wrong degree";
+        }
+    }
+    return holds(pruefer_code(*tree) == Result<Vertices>{code}, "another code");
+}
+auto models(std::int64_t size, std::int64_t k, double p, std::int64_t s) -> fuzz::Verdict {
+    const std::size_t n = index(size);
+    const std::size_t d = index(k);
+    const auto seed = static_cast<std::uint64_t>(s);
+    const auto er = erdos_renyi_graph(n, p, seed);
+    if (!er || !is_simple(*er) || erdos_renyi_graph(n, 0.0, seed)->edge_count() != 0 ||
+        erdos_renyi_graph(n, 1.0, seed)->edge_count() != n * (n - 1) / 2) {
+        return "Erdos-Renyi";
+    }
+    const auto ba = barabasi_albert_graph(n, d, seed);
+    if (ba.has_value() != (d >= 1 && d < n)) {
+        return "Barabasi-Albert: wrong domain";
+    }
+    if (ba) {
+        std::vector<std::size_t> older(n, 0);
+        for (const Edge& e : ba->edges()) {
+            ++older[std::max(e.from, e.to)];
+        }
+        bool right = is_simple(*ba);
+        for (Vertex v = 1; v < n; ++v) {
+            right = right && older[v] == (v <= d ? 1 : d);
+        }
+        if (!right) {
+            return "Barabasi-Albert";
+        }
+    }
+    const auto ws = watts_strogatz_graph(n, d, p, seed);
+    if (ws.has_value() != (d % 2 == 0 && d < n)) {
+        return "Watts-Strogatz: wrong domain";
+    }
+    if (ws) {
+        std::vector<std::size_t> offsets(d / 2);
+        std::iota(offsets.begin(), offsets.end(), std::size_t{1});
+        const auto lattice = near_of(circulant_graph(n, offsets).value());
+        // Each vertex keeps one end of the d / 2 edges that it started.
+        if (!is_simple(*ws) || ws->edge_count() != n * d / 2 ||
+            near_of(watts_strogatz_graph(n, d, 0.0, seed).value()) != lattice ||
+            std::ranges::any_of(vertex_degrees(*ws).out, [&](std::size_t x) { return x < d / 2; })) {
+            return "Watts-Strogatz";
+        }
+    }
+    const auto regular = random_regular_graph(n, d, seed);
+    if (regular.has_value() != (d < n && n * d % 2 == 0)) {
+        return "regular: wrong domain";
+    }
+    return holds(!regular || (is_simple(*regular) && std::ranges::all_of(vertex_degrees(*regular).out,
+                                                                         [&](std::size_t x) { return x == d; })),
+                 "regular");
+}
+auto paired(const Longs& wanted, std::int64_t seed) -> fuzz::Verdict {
+    std::vector<std::size_t> degrees;
+    for (const std::int64_t d : wanted) {
+        degrees.push_back(index(d));
+    }
+    const std::size_t sum = std::ranges::fold_left(degrees, std::size_t{0}, std::plus<>{});
+    const auto g = configuration_model(degrees, static_cast<std::uint64_t>(seed));
+    return holds(sum % 2 == 1 ? !g && g == std::unexpected(MathError::domain_error) : g && vertex_degrees(*g).out == degrees, "other degrees");
+}
+
+// --- Laws: routes that change, and grids --------------------------------------------------------------
+
+// Closes, reopens and reweights edges and moves the start; after each step the route must be as
+// short as one planned afresh.
+auto replanned(const Graph& g, bool grid, std::int64_t seed) -> fuzz::Verdict {
+    const std::size_t n = g.vertex_count();
+    std::uint64_t state = static_cast<std::uint64_t>(seed);
+    const auto draw = [&](std::size_t below) {
+        state = state * 6364136223846793005ULL + 1442695040888963407ULL;
+        return static_cast<std::size_t>((state >> 33U) % below);
+    };
+    RoutePlanner::Bound bound;
+    if (grid) {  // rows of four
+        bound = [](Vertex a, Vertex b) {
+            const auto apart = [](Vertex x, Vertex y) { return static_cast<std::int64_t>(std::max(x, y) - std::min(x, y)); };
+            return apart(a / 4, b / 4) + apart(a % 4, b % 4);
+        };
+    }
+    Vertex from = draw(n);
+    const Vertex to = draw(n);
+    auto planner = RoutePlanner::make(g, from, to, bound);
+    if (!planner) {
+        return "failed";
+    }
+    std::vector<std::optional<std::int64_t>> weights;
+    for (const Edge& e : g.edges()) {
+        weights.emplace_back(e.weight);
+    }
+    for (int round = 0; round < 12; ++round) {
+        std::vector<Edge> open;
+        for (EdgeId e = 0; e < g.edge_count(); ++e) {
+            if (weights[e]) {
+                open.push_back({g.edges()[e].from, g.edges()[e].to, *weights[e]});
+            }
+        }
+        const auto fresh = shortest_route(Graph::make(n, open, direction(g)).value(), from, to).value();
+        const auto kept = planner->route();
+        const std::uint64_t work = planner->expansions();
+        if (planner->route() != kept || planner->expansions() != work) {
+            return "asking again without a change was work";
+        }
+        if (kept.has_value() != fresh.has_value()) {
+            return "found where there is none, or missed";
+        }
+        if (kept) {
+            std::int64_t sum = 0;
+            for (const EdgeId e : kept->edges) {
+                sum += weights[e].value_or(kMaxTotalWeight / 100);
+            }
+            GraphRoute plain = *kept;
+            plain.length = weight(g, plain.edges);
+            if (sum != kept->length || kept->length != fresh->length || !is_route(g, plain) ||
+                kept->vertices.front() != from || kept->vertices.back() != to) {
+                return "not a shortest route after the changes";
+            }
+        }
+        for (std::size_t changes = draw(4); changes > 0 && g.edge_count() > 0; --changes) {
+            const EdgeId e = draw(g.edge_count());
+            weights[e] = draw(4) == 0 ? std::nullopt : std::optional{static_cast<std::int64_t>(draw(9)) + 1};
+            if (!planner->set_weight(e, weights[e])) {
+                return "a change was refused";
+            }
+        }
+        if (draw(2) == 0) {
+            from = kept && kept->vertices.size() > 1 && draw(3) != 0 ? kept->vertices.at(1) : draw(n);
+            if (!planner->move_to(from)) {
+                return "a move was refused";
+            }
+        }
+    }
+    return fuzz::pass();
+}
+
+auto jumped(std::int64_t rows, const Longs& cells, std::int64_t a, std::int64_t b) -> fuzz::Verdict {
+    const auto columns = static_cast<std::int64_t>(cells.size()) / rows;
+    std::vector<std::vector<std::uint8_t>> blocked(index(rows));
+    auto next = cells.begin();
+    for (auto& row : blocked) {
+        for (std::int64_t c = 0; c < columns; ++c) {
+            row.push_back(*next++ < 3 ? 1 : 0);
+        }
+    }
+    const auto cell = [&](std::int64_t i) { return GridCell{i / columns, i % columns}; };
+    const auto open = [&](GridCell c) {
+        return c.row >= 0 && c.column >= 0 && c.row < rows && c.column < columns &&
+               blocked[index(c.row)][index(c.column)] == 0;
+    };
+    const GridCell from = cell(a % (rows * columns));
+    const GridCell to = cell(b % (rows * columns));
+    const auto route = jump_point_search(blocked, from, to);
+    if (!open(from) || !open(to)) {
+        return holds(!route && route == std::unexpected(MathError::domain_error), "a blocked end was accepted");
+    }
+    std::vector<Edge> edges;
+    for (std::int64_t i = 0; i < rows * columns; ++i) {
+        for (const auto& [dr, dc] : {std::pair{0, 1}, std::pair{1, 0}, std::pair{1, 1}, std::pair{1, -1}}) {
+            const GridCell c = cell(i);
+            const GridCell d{c.row + dr, c.column + dc};
+            if (open(c) && open(d)) {
+                edges.push_back({index(i), index(d.row * columns + d.column), dr != 0 && dc != 0 ? 14 : 10});
+            }
+        }
+    }
+    const Graph g = Graph::make(index(rows * columns), edges).value();
+    const auto expected = shortest_route(g, index(from.row * columns + from.column),
+                                         index(to.row * columns + to.column)).value();
+    if (!route || route->has_value() != expected.has_value()) {
+        return "found where there is none, or missed";
+    }
+    if (!expected) {
+        return fuzz::pass();
+    }
+    const auto& way = (*route)->cells;
+    std::int64_t length = 0;
+    for (const auto& [c, d] : way | std::views::adjacent<2>) {
+        const std::int64_t dr = std::abs(static_cast<int>(c.row - d.row));
+        const std::int64_t dc = std::abs(static_cast<int>(c.column - d.column));
+        if (!open(d) || std::max(dr, dc) != 1) {
+            return "not a step";
+        }
+        length += dr + dc == 2 ? 14 : 10;
+    }
+    return holds(way.front() == from && way.back() == to && length == (*route)->length &&
+                     length == expected->length,
+                 "not a shortest route");
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -1304,6 +1604,8 @@ auto main() -> int {
     const auto vertex = integers(0, 7);
     const auto picks = vectors_of(integers(0, 6), 0, 4);
     const auto to_vertices = [](const Longs& v) { return Vertices(std::from_range, v | std::views::transform(index)); };
+    const auto wild = fuzz::Arbitrary<std::int64_t>::make();
+    const auto degree = integers(-1, 14);
     const PowerOptions brief{.tolerance = 1e-9, .iterations = 200};
     const auto parameter = fuzz::mixed(fuzz::reals(0.0, 1.0), fuzz::any_real(), 0.2);
     return fuzz::Suite("graph_algorithms_fuzz", 400)
@@ -1362,6 +1664,47 @@ auto main() -> int {
         .function("minimum_feedback_vertex_set", [](const Graph& g) { return minimum_feedback_vertex_set(g); }, any)
         .function("maximum_weight_matching", maximum_weight_matching, any, fuzz::one_of(std::vector<bool>{false, true}))
         .function("chinese_postman", chinese_postman, any)
+        .function("complement_graph", complement_graph, any)
+        .function("line_graph", line_graph, any)
+        .function("graph_product", [](const Graph& g, const Graph& h) { return graph_product(g, h, GraphProduct::strong); },
+                  any, any)
+        .function("hypercube_graph", [](std::int64_t d) { return hypercube_graph(index(d) % 20 == 16 ? 17 : index(d) % 20 % 12); },
+                  integers(0, 40))
+        .function("kneser_graph", [](std::int64_t n, std::int64_t k) { return kneser_graph(index(n), index(k)); },
+                  integers(-1, 12), integers(-1, 12))
+        .function("circulant_graph",
+                  [=](std::int64_t n, const Longs& offsets) { return circulant_graph(index(n), to_vertices(offsets)); },
+                  fuzz::mixed(integers(0, 40), wild, 0.2), vectors_of(wild, 0, 4))
+        .function("tree_from_pruefer_code", [=](const Longs& c) { return tree_from_pruefer_code(to_vertices(c)); },
+                  vectors_of(integers(-1, 8), 0, 7))
+        .function("pruefer_code", pruefer_code, any)
+        .function("erdos_renyi_graph",
+                  [](std::int64_t n, double p) { return erdos_renyi_graph(index(n), p, 1); },
+                  fuzz::mixed(integers(0, 30), integers(-3, -1), 0.2), parameter)
+        .function("barabasi_albert_graph",
+                  [](std::int64_t n, std::int64_t m) { return barabasi_albert_graph(index(n), index(m), 1); }, degree, degree)
+        .function("watts_strogatz_graph",
+                  [](std::int64_t n, std::int64_t k, double p) { return watts_strogatz_graph(index(n), index(k), p, 1); },
+                  degree, degree, parameter)
+        .function("configuration_model",
+                  [=](const Longs& d) { return configuration_model(to_vertices(d), 1); }, vectors_of(degree, 0, 5))
+        .function("random_regular_graph",
+                  [](std::int64_t n, std::int64_t d) { return random_regular_graph(index(n), index(d), 1); }, degree, degree)
+        .function("RoutePlanner",
+                  [](const Graph& g, std::int64_t a, std::int64_t b, std::int64_t w) {
+                      return RoutePlanner::make(g, index(a), index(b)).and_then([&](RoutePlanner p) {
+                          return p.set_weight(index(b), w)
+                              .and_then([&] { return p.move_to(index(b)); })
+                              .transform([&] { return p.route(); });
+                      });
+                  },
+                  fuzz::mixed(any, graphs(6, 9, Shape::either, integers(1, 9)), 0.8), vertex, vertex, wild_weights())
+        .function("jump_point_search",
+                  [](const Longs& row, std::int64_t r, std::int64_t c) {
+                      const std::vector<std::vector<std::uint8_t>> cells(2, std::vector<std::uint8_t>(row.begin(), row.end()));
+                      return jump_point_search(cells, {.row = 0, .column = 0}, {.row = r, .column = c});
+                  },
+                  vectors_of(integers(0, 1), 0, 4), integers(-1, 2), fuzz::mixed(integers(-1, 4), wild, 0.2))
         .law("shortest", shortest, plain, vertex, vertex)
         .law("all_pairs", all_pairs, signs)
         .law("ranked", ranked, plain, vertex, vertex, integers(0, 12))
@@ -1396,5 +1739,15 @@ auto main() -> int {
         .law("weighted_matching", weighted_matching, graphs(7, 9, Shape::undirected, integers(-3, 9)))
         .law("postman", postman, graphs(5, 8, Shape::either))
         .law("postman_streets", postman, graphs(4, 9, Shape::undirected, integers(0, 9), 4))
+        .law("derived", derived, graphs(6, 10, Shape::either), graphs(5, 7, Shape::undirected))
+        .law("families", families, integers(0, 23), vectors_of(integers(0, 40), 0, 4))
+        .law("coded", coded, vectors_of(integers(0, 99), 0, 12))
+        .law("models", models, integers(1, 14), integers(0, 14), fuzz::reals(0.0, 1.0), integers(0, 999))
+        .law("paired", paired, vectors_of(integers(0, 5), 0, 7), integers(0, 999))
+        .law("replanned", replanned, graphs(8, 16, Shape::either, integers(1, 9)), fuzz::one_of(std::vector<bool>{false}),
+             integers(0, 999'999))
+        .law("replanned_grid", replanned, fuzz::one_of(std::vector<Graph>{grid_graph(4, 4).value()}),
+             fuzz::one_of(std::vector<bool>{true}), integers(0, 999'999))
+        .law("jumped", jumped, integers(1, 7), vectors_of(integers(0, 9), 7, 63), integers(0, 999), integers(0, 999))
         .run();
 }

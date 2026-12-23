@@ -49,11 +49,12 @@ auto tidy(Monomial m) -> Monomial {
 // Terms from a list of codes: a coefficient, then up to two factors of the monomial.
 auto terms_of(const Codes& codes) -> std::vector<MvTerm> {
     std::vector<MvTerm> out;
-    for (std::span<const std::int64_t> rest{codes}; !rest.empty();) {
+    // libc++ has no views::chunk.
+    for (std::span<const Codes::value_type> rest{codes}; !rest.empty();) {
         const auto part = rest.first(std::min<std::size_t>(3, rest.size()));
+        const auto factors = part.subspan(1);
+        out.push_back({.mon = monomial(Codes(factors.begin(), factors.end())), .coeff = q(part.front() % 5)});
         rest = rest.subspan(part.size());
-        out.push_back({.mon = monomial(Codes(std::next(part.begin()), part.end())),
-                       .coeff = q(part.front() % 5)});
     }
     return out;
 }
@@ -231,6 +232,22 @@ auto valued(const Codes& codes, std::int64_t x) -> Result<std::string> {
         .transform([](const BigRational& v) { return v.to_string(); });
 }
 
+// The checked forms agree with the operators, and a power with repeated multiplication.
+auto checked(const Codes& a, const Codes& b, std::int64_t n) -> fuzz::Verdict {
+    const MvPoly p = polynomial(a);
+    const MvPoly q = polynomial(b);
+    const auto product = checked_multiply(p, q);
+    if (!product || !(*product == p * q)) {
+        return "checked_multiply";
+    }
+    MvPoly want = MvPoly::one();
+    for (std::int64_t i = 0; i < n; ++i) {
+        want = want * p;
+    }
+    const auto power = checked_pow(p, static_cast<std::size_t>(n));
+    return !power || *power == want ? fuzz::pass() : fuzz::Verdict{"checked_pow"};
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -242,6 +259,7 @@ auto main() -> int {
                                           return static_cast<std::size_t>(v);
                                       }),
                                       fuzz::Arbitrary<std::size_t>::make(), 0.3);
+    const auto polys = fuzz::mapped(small, polynomial);
     const auto name = fuzz::one_of(std::vector<std::string>{"x", "y", "z", "w", ""});
     return fuzz::Suite("fuzz: nimblecas.mvpoly", 150)
         .function("exact_divide",
@@ -264,6 +282,23 @@ auto main() -> int {
         .function("evaluate", valued, codes, point)
         .function("inspect", inspect, codes, name)
         .function("made", made, point, name, exponent)
+        .function("checked_multiply",
+                  [](const MvPoly& a, const MvPoly& b) {
+                      return checked_multiply(a, b).transform(
+                          [](const MvPoly& p) { return p.terms().size(); });
+                  },
+                  polys, polys)
+        .function("checked_pow",
+                  [](const MvPoly& a, std::size_t n) {
+                      return checked_pow(a, n).transform(
+                          [](const MvPoly& p) { return p.terms().size(); });
+                  },
+                  polys, fuzz::mixed(fuzz::mapped(fuzz::integers(0, 6),
+                                                 [](std::int64_t v) {
+                                                     return static_cast<std::size_t>(v);
+                                                 }),
+                                    fuzz::Arbitrary<std::size_t>::make(), 0.3))
+        .law("checked", checked, small, small, fuzz::integers(0, 4))
         .law("ring", ring, codes, codes, point, point, point,
              fuzz::mapped(fuzz::integers(0, 4),
                           [](std::int64_t v) { return static_cast<std::size_t>(v); }))

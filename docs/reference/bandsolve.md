@@ -79,6 +79,7 @@ The subdiagonal/superdiagonal orientation is load-bearing: swapping `sub` and
 `lower_bw` and `upper_bw` are the sub- and super-diagonal bandwidths: entries of
 `a` with `|i − j|` beyond the respective bandwidth are **assumed zero and never
 touched**, so the elimination stays inside the band and no fill-in escapes it.
+A bandwidth larger than `n` is treated as `n`, which is the whole matrix.
 Like Thomas this is pivoting-free and assumes nonzero pivots; a zero pivot
 (original or produced by elimination) yields `domain_error`. Bandwidth-1 band-LU
 reproduces the Thomas result exactly.
@@ -96,8 +97,9 @@ are then solved independently and in parallel via
 [`parallel::transform_index`](parallel.md) (grain 1: one task per column, the
 backend auto-chunks, index order preserved). Each column is a pure function of
 the shared factorisation and its own data, so the result is identical regardless
-of thread count. The first per-column failure (e.g. overflow) is surfaced on the
-railway.
+of thread count. If any column overflows the 64-bit run, the whole batch is solved
+again over big rationals (see the overflow section). Otherwise the first
+per-column failure is surfaced on the railway.
 
 ## Error model
 
@@ -110,12 +112,29 @@ railway.
 | `solve_banded`: `a` not square, or `b` not `n × 1` | `MathError::domain_error` |
 | Zero leading diagonal `A(0,0) == 0` (no row to swap in) | `MathError::domain_error` |
 | Zero pivot produced by elimination (singular, or needs a permutation we do not perform) | `MathError::domain_error` |
-| Any `int64` `Rational`-op numerator/denominator computation wraps | `MathError::overflow` |
+| A solution entry that does not fit an `int64` `Rational` after the second run | `MathError::overflow` |
+| Second run: a pivot, a right-hand-side entry, or a back-substitution quotient longer than `kMaxBandBits` (`20000`) bits | `MathError::not_implemented` |
 
-Overflow is checked at every `Rational` multiply/divide/subtract inside the
-sweeps and back-substitutions, so an exact intermediate that would exceed `int64`
-surfaces as `MathError::overflow` rather than silently wrapping. In the batch
-path this check is per column; the first failing column's error is returned.
+## Overflow and the second run
+
+Each solver first runs in 64-bit `Rational` arithmetic. If any `Rational`
+operation in that run overflows, the call is repeated from the original input over
+big rationals (the "second run"); the first run's overflow is not returned. For
+`solve_tridiagonal` and `solve_banded` this is one repeat of the whole solve. For
+`solve_tridiagonal_batch` the factorisation is repeated over big rationals when it
+overflows, and if any column overflows the whole batch is solved again over big
+rationals.
+
+In the second run, every pivot and right-hand-side entry is checked before it is
+used, and every back-substitution quotient after it is computed. Any of these that
+is longer than `kMaxBandBits` (`20000`) bits is `MathError::not_implemented`. The
+length is estimated from the decimal lengths of the numerator and denominator, so
+it is at least the true bit count. A zero pivot is still `domain_error` in the
+second run.
+
+`MathError::overflow` therefore means that an entry of the returned solution does
+not fit an `int64` `Rational`. The intermediate values of the second run can be
+larger than 64 bits without causing an error.
 
 ## Worked examples
 

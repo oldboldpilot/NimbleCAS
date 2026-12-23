@@ -54,6 +54,19 @@ elliptic curves (stage 1 only), in that order.
 The Jacobi symbol, the Chinese remainder theorem and modular inverses are in
 [`nimblecas.numbertheory`](numbertheory.md).
 
+## Types
+
+| Name | Meaning |
+| :--- | :--- |
+| `PocklingtonWitness` | `prime` (q, a prime divisor of n - 1) and `base` (a, with a^(n-1) = 1 and gcd(a^((n-1)/q) - 1, n) = 1). |
+| `PocklingtonStep` | `n` and its `witnesses`. One step is recorded for each number above the Miller-Rabin bound, the certified number first. |
+| `PrimalityCertificate` | `steps`. Returned by `certify_prime`; checked by `verify_certificate`. |
+| `PrimePower` | `prime`, `exponent`, and `proved` (false when the prime is only a Baillie-PSW probable prime). |
+| `Factorization` | `primes` (the prime powers, ascending), `unfactored` (composites left when the budget ran out) and `complete()`, which is true when `unfactored` is empty. |
+| `IntegerRoot` | `root` (the integer k-th root) and `exact` (whether root^k equals the argument). Returned by `integer_root`. |
+
+`certify_prime(n)` gives an empty certificate when n is below the Miller-Rabin bound, `nullopt` when n is not prime, and `not_converged` when n is probably prime but n - 1 did not factor far enough.
+
 ## Errors
 
 | Error | Meaning |

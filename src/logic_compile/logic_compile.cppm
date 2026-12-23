@@ -224,9 +224,12 @@ using nimblecas::var_of;
 // `a+b` compile to the same symbol.
 [[nodiscard]] auto mangle(std::string_view name, std::size_t arity) -> std::string {
     std::string out = "p_";
-    for (const char c : name) {
+    for (std::size_t i = 0; i < name.size(); ++i) {
+        const char c = name.at(i);
+        // `_x` in a name is escaped too, or `a_x2d` would share a symbol with `a-`.
+        const bool escape_like = c == '_' && name.substr(i + 1).starts_with("x");
         const bool plain = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-                           (c >= '0' && c <= '9') || c == '_';
+                           (c >= '0' && c <= '9') || (c == '_' && !escape_like);
         if (plain) {
             out.push_back(c);
         } else {

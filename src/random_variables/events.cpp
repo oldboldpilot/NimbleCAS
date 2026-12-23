@@ -48,7 +48,9 @@ auto piecewise_expectation(const Distribution& x, const RealFunction& h, std::ve
         return x.expectation(h);
     }
     std::ranges::sort(cuts);
-    cuts.erase(std::ranges::unique(cuts).begin(), cuts.end());
+    // Two images of one point may differ by rounding, and no law fits in between.
+    const auto close = [](double a, double b) { return b - a <= 1e-13 * std::max(std::abs(a), std::abs(b)); };
+    cuts.erase(std::ranges::unique(cuts, close).begin(), cuts.end());
     // Some size of h. A piece where h is negligible against it need not converge to its own scale.
     double size = 0.0;
     for (const auto& [a, b] : std::views::zip(cuts, cuts | std::views::drop(1))) {

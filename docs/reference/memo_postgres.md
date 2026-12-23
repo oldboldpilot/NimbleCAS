@@ -43,8 +43,9 @@ The module is governed by a strict **honesty boundary** (Code Policy Rule 32):
   parameterised table identifiers, the table name must be interpolated into schema statements
   (`CREATE TABLE`, `CREATE INDEX`). To ensure absolute safety, the table name is strictly validated
   via `is_plain_identifier` (1 to 63 ASCII alphanumeric characters or underscores, not beginning with
-  a digit). Any name failing this check is rejected with `MathError::domain_error` rather than quoted
-  or escaped. In contrast, all data values in DML operations (`INSERT`, `SELECT`) are bound binary
+  a digit). `create` also refuses a table name over `kMaxMemoTableName` (54) bytes, because the
+  index names built from the table name would otherwise be cut to one name. Any name failing these
+  checks is rejected with `MathError::domain_error` rather than quoted or escaped. In contrast, all data values in DML operations (`INSERT`, `SELECT`) are bound binary
   parameters transmitted via `PQexecParams` and are never interpolated.
 - **Thread safety via connection pooling:** `DistributedMemo` implementations must be thread-safe
   under concurrent evaluation. Because a `libpq` connection handle (`PGconn`) encapsulates mutable
@@ -124,10 +125,10 @@ class PostgresMemo final : public DistributedMemo {
 
 | Method / Member | Role | Contract and Invariants |
 | :--- | :--- | :--- |
-| `create` | Factory function connecting to PostgreSQL, initialising the connection pool, and creating the schema. | Returns `MathError::domain_error` on empty `conninfo`, zero `pool_size`, zero `max_value_bytes`, or invalid `table`. Returns `MathError::distributed_error` if connection or DDL execution fails. |
+| `create` | Factory function connecting to PostgreSQL, initialising the connection pool, and creating the schema. | Returns `MathError::domain_error` on empty `conninfo`, zero `pool_size`, zero `max_value_bytes`, `pool_size` above `kMaxPostgresPool` (1024), a `table` over `kMaxMemoTableName` (54) bytes, or invalid `table`. Returns `MathError::distributed_error` if connection or DDL execution fails. |
 | `name` | Identifies the memo implementation. | Always returns `"postgres_memo"`. |
 | `lookup` | Retrieves a cached value for a task key. | Returns `std::optional<Payload>` containing the value on hit, `std::nullopt` on miss or fingerprint collision. Returns `MathError::distributed_error` on any database failure. |
-| `publish` | Persists a task output payload under its content key and full key bytes. | Idempotent via `ON CONFLICT DO NOTHING`. Returns `MathError::domain_error` and increments `stats.rejected` if `value.size() > max_value_bytes`. |
+| `publish` | Persists a task output payload under its content key and full key bytes. | Idempotent via `ON CONFLICT DO NOTHING`. Returns `MathError::domain_error` and increments `stats.rejected` if `value.size() > max_value_bytes`, or if the value or `full_key` is too large to bind as a parameter (more than `std::numeric_limits<int>::max()` bytes). |
 | `stats` | Returns a snapshot of operational telemetry counters. | Returns a `MemoStats` struct containing `hits`, `misses`, `publishes`, `key_mismatches`, and `rejected`. |
 | `row_count` | Queries `SELECT count(*) FROM {table}` to determine current table size. | Returns total row count as `std::uint64_t`, or `MathError::distributed_error` on database query failure. |
 | `clear` | Reclaims space by issuing `DELETE FROM {table}`. | Clears all rows in the memo table; returns `MathError::distributed_error` on failure. |
@@ -154,6 +155,13 @@ Because PostgreSQL lacks an unsigned 64-bit integer type, the 64-bit components 
 (`hi` and `lo`) are mapped to `BIGINT` using their signed two's-complement bit patterns. This
 transformation is bidirectional, lossless, and preserves indexing capabilities.
 
+## Connection handle
+
+| Name | Meaning |
+| :--- | :--- |
+| `PgConnectionCloser` | The deleter for a libpq connection: it calls `PQfinish`. |
+| `PgConnection` | `std::unique_ptr<PGconn, PgConnectionCloser>`: the owning handle, closed when it goes out of scope. |
+
 ## Error model
 
 All operations report status through `Result<T>`. Network and database faults are classified
@@ -162,6 +170,7 @@ strictly under the transport error category.
 | Operation | Trigger Condition | Outcome |
 | :--- | :--- | :--- |
 | `create` | `conninfo.empty()`, `pool_size == 0`, or `max_value_bytes == 0` | `MathError::domain_error` |
+| `create` | `pool_size > kMaxPostgresPool` (1024), or `table` over `kMaxMemoTableName` (54) bytes | `MathError::domain_error` |
 | `create` | `table` fails `is_plain_identifier` | `MathError::domain_error` |
 | `create` | `PQconnectdb` fails or returns `CONNECTION_BAD` | `MathError::distributed_error` |
 | `create` | Schema DDL execution (`PQexec`) fails | `MathError::distributed_error` |
@@ -169,7 +178,7 @@ strictly under the transport error category.
 | `lookup` | Key not present in table | Success with `std::nullopt` (`misses++`) |
 | `lookup` | Fingerprint found but `full_key` byte comparison fails | Success with `std::nullopt` (`misses++`, `key_mismatches++`) |
 | `lookup` | Fingerprint and `full_key` match | Success with `Payload` (`hits++`) |
-| `publish` | `value.size() > max_value_bytes` | `MathError::domain_error` (`rejected++`) |
+| `publish` | `value.size() > max_value_bytes`, or `value` or `full_key` over `std::numeric_limits<int>::max()` bytes | `MathError::domain_error` (`rejected++`) |
 | `publish` | Database unreachable or `INSERT` query fails | `MathError::distributed_error` |
 | `publish` | Successful insertion or idempotent conflict ignore | Success with `void` (`publishes++`) |
 | `row_count` | Query failure or non-integer count response | `MathError::distributed_error` |

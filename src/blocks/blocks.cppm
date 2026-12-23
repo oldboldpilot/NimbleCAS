@@ -25,6 +25,19 @@ export namespace nimblecas::sim {
 [[nodiscard]] auto lookup_block(std::string name, const std::vector<double>& points,
                                 const std::vector<double>& values) -> Result<Component>;
 
+// Bilinear through the points (x[i], y[j]) with values[i][j], held at the edges outside.
+// domain_error unless both point lists are as for lookup and values has a finite entry for each
+// pair, at most 10000.
+[[nodiscard]] auto lookup_2d(const std::vector<double>& x_points,
+                             const std::vector<double>& y_points,
+                             const std::vector<std::vector<double>>& values, const Expr& x,
+                             const Expr& y) -> Result<Expr>;
+// Inputs u1, u2, output y = lookup_2d of them.
+[[nodiscard]] auto lookup_2d_block(std::string name, const std::vector<double>& x_points,
+                                   const std::vector<double>& y_points,
+                                   const std::vector<std::vector<double>>& values)
+    -> Result<Component>;
+
 enum class Rounding : std::uint8_t { down, nearest };  // nearest: halves go up
 enum class Overflow : std::uint8_t { saturate, wrap };
 
@@ -46,6 +59,58 @@ struct FixedFormat {
     -> Result<Component>;
 
 // --- State machines and subsystems ---------------------------------------------------------
+
+constexpr std::size_t no_state = std::numeric_limits<std::size_t>::max();
+
+// A memory name and the value it is given, in the input, memory and region names and time.
+using Action = std::pair<std::string, Expr>;
+
+struct ChartState {
+    std::string name;
+    std::size_t parent = no_state;   // an earlier state, or none
+    std::size_t initial = no_state;  // of a state with children: the child entered by default
+    std::vector<Action> entry = {};
+    std::vector<Action> during = {};
+    std::vector<Action> exit = {};
+};
+
+// From a state (which may have children) to a state, when the guard is positive.
+struct ChartTransition {
+    std::size_t from = 0;
+    std::size_t to = 0;
+    Expr guard;
+    std::vector<Action> actions = {};
+};
+
+struct Region {
+    std::string name;  // its output pin: the number of the active state without children
+    std::vector<ChartState> states;
+    std::size_t initial = 0;  // a state without parent
+    std::vector<ChartTransition> transitions;
+};
+
+// Regions act side by side.
+struct Chart {
+    std::vector<std::string> inputs;                     // input pins
+    std::vector<std::pair<std::string, double>> memory;  // held values, output pins
+    std::vector<Region> regions;                         // in the order they act
+};
+
+// A hierarchical and parallel state machine run every `period` from `offset`. The first run
+// enters the initial states. At each later run the regions act one after another, each seeing
+// what the earlier ones did. A region takes at most one transition: transitions from outer states
+// come first, then those from states further in, and among equals the order listed; the first
+// whose guard is positive is taken. Then the states left run their exit actions, innermost first,
+// the transition its actions, and the states entered their entry actions, outermost first. A
+// transition leaves every state up to the nearest state that contains both `from` and `to` and is
+// neither, so a transition of a state to itself leaves it and enters it again. With no
+// transition, the active states run their during actions, outermost first. Actions run one after
+// another in the order written. No history states, no events other than the guards.
+// domain_error for unusable or repeated names (those starting with chart_ are reserved), a parent that is not earlier, a state with
+// children and no child as initial, an action on a name that is not memory, and more than 64
+// states or 256 transitions in a region or 8 regions.
+[[nodiscard]] auto chart_block(std::string name, const Chart& chart, double period,
+                               double offset = 0.0) -> Result<Component>;
 
 // Taken when the machine is in `from` and `guard`, in the input names and time, crosses zero
 // upward. A guard already positive on entering `from` does not fire. Actions set memory names,
@@ -121,7 +186,8 @@ struct Optimum {
 };
 
 // Nelder-Mead over the parameters from `start`: a local minimum of the cost of the trajectory,
-// not a global one. Parameter values at which the simulation fails count as infinitely costly.
+// not a global one, after at most 30 (parameters + 1) steps: converged says whether the costs
+// had settled. Parameter values at which the simulation fails count as infinitely costly.
 [[nodiscard]] auto optimize_parameters(const Model& model,
                                        const std::vector<std::string>& parameters,
                                        const std::vector<double>& start, double end,

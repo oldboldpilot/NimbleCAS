@@ -14,7 +14,8 @@ catalogue and vector/matrix norms (ROADMAP §7.1):
 - **DLMF 4.13**: `lambert_w(k, z)` for all integer branches $k \in \mathbb{Z}$ (complex),
   real `lambert_w0(x)` and `lambert_wm1(x)`, and `wright_omega(z)` / `wright_omega(x)`.
 - **A&S 5**: `e1`, `ei`, `en`, `li`, `si`, `ci`, `shi`, `chi`.
-- **A&S 6**: `digamma`, `polygamma`, `beta`, `gammainc_p`, `gammainc_q`, `betainc`, `pochhammer`, `barnes_g`.
+- **A&S 6**: `digamma`, `polygamma`, `beta`, `log_beta_function`, `gammainc_p`,
+  `gammainc_q`, `gammainc_tails`, `betainc`, `betainc_tails`, `betainc_ratio_tails`, `pochhammer`, `barnes_g`.
 - **A&S 7**: `erfi`, `erfcx`, `dawson`, `fresnel_c`, `fresnel_s`, `faddeeva_w(z)`, `voigt_profile`.
 - **A&S 8 / DLMF 14**: `assoc_legendre_p`, `legendre_p_gen`, `spherical_harmonic`.
 - **A&S 9–11 / DLMF 10**: `bessel_j`, `bessel_y`, `bessel_i`, `bessel_k`, `hankel_1`, `hankel_2`,
@@ -40,14 +41,16 @@ catalogue and vector/matrix norms (ROADMAP §7.1):
   ratios), `lerch_phi`, `fermi_dirac`, `bose_einstein`.
 - **DLMF 23, 28, 30, 33**: `weierstrass_p`, `weierstrass_p_prime`, `weierstrass_zeta`,
   `weierstrass_sigma`; `mathieu_a`, `mathieu_b`, `mathieu_ce`, `mathieu_se`, `mathieu_mc1`,
-  `mathieu_ms1`; `prolate_*` and `oblate_*` (`cv`, `angular`, `radial1`, `radial2`);
-  `coulomb_wave`.
+  `mathieu_ms1`; `prolate_cv`, `oblate_cv`, `prolate_angular`, `oblate_angular`,
+  `prolate_radial1`, `prolate_radial2`, `oblate_radial1`, `oblate_radial2`; `coulomb_wave`.
 - **A&S 26–27 (more)**: `gammainc_p_inverse`, `betainc_inverse`, `chi2_quantile`,
   `student_t_quantile`, `f_dist_quantile`; `einstein`, `sievert`, `abramowitz_f`.
 - **Complex argument**: `complex_gamma`, `complex_log_gamma`, `complex_digamma`, `complex_zeta`,
-  `complex_polylog`, `complex_erf`, `complex_erfc`, `complex_bessel_j` / `_y` / `_i` / `_k`,
-  `complex_hankel_1` / `_2`, `complex_airy_ai` / `_bi`, `complex_hypergeom_1f1` / `_2f1`, and
-  `complex_acot` / `_asec` / `_acsc` / `_acoth` / `_asech` / `_acsch`.
+  `complex_polylog`, `complex_erf`, `complex_erfc`, `complex_bessel_j`, `complex_bessel_y`,
+  `complex_bessel_i`, `complex_bessel_k`,
+  `complex_hankel_1`, `complex_hankel_2`, `complex_airy_ai`, `complex_airy_bi`,
+  `complex_hypergeom_1f1`, `complex_hypergeom_2f1`, and `complex_acot`, `complex_asec`,
+  `complex_acsc`, `complex_acoth`, `complex_asech`, `complex_acsch`.
 - **Norms**: `vector_norm_p` ($1 \le p \le \infty$), `complex_vector_norm_p`,
   `matrix_frobenius_norm`, `matrix_norm_1`, `matrix_norm_inf`.
 
@@ -69,7 +72,7 @@ where the evaluation cancelled too far to certify. It says nothing about whether
 defined there. A few regions worth knowing:
 
 - `oblate_angular` with `m = n = 0` is refused from about `c = 10`.
-- The complex Bessel functions need `|nu| <= 50`; `complex_zeta` needs `|Im s| <= 200`.
+- The complex Bessel functions need `|nu| <= 50` and `|z| <= 1e8`, else `not_implemented`. `complex_zeta` needs `|Im s| <= 200` and `Re s >= -200`, else `not_implemented`.
 - Next to a zero of a function the result is accurate relative to the function's local size, not
   to the tiny value itself.
 
@@ -79,6 +82,24 @@ DLMF 14.3.1. `spherical_harmonic` applies its own phase.
 The accuracy was measured, not proved: each function was compared with mpmath (or another
 independent reference) at random generic, integer, half-integer, near-integer and boundary
 parameters. The regression tests keep a fixed subset.
+
+## Structures and families with parameters
+
+| Name | Meaning |
+| :--- | :--- |
+| `TailPair` | Both tails of a function at once (`lower`, `upper`). The smaller one is computed directly, so it keeps its relative accuracy. |
+| `JacobiElliptic` | `sn`, `cn` and `dn` at one point. |
+| `CoulombWave` | `f`, `fp`, `g` and `gp`: F_L(eta, rho), G_L(eta, rho) and their derivatives in rho. |
+| `WeierstrassInvariants` | `g2` and `g3`, with (wp')^2 = 4 wp^3 - g2 wp - g3. The discriminant g2^3 - 27 g3^2 must not be zero. |
+| `SpheroidalIndex` | `m` and `n`, with 0 <= m <= n. |
+| `jacobi_elliptic(u, m)` | The `JacobiElliptic` at u with parameter m. |
+| `coulomb_wave(ell, eta, rho)` | The `CoulombWave` for an integer `ell` >= 0 and rho > 0. |
+| `weierstrass_p(z, inv)`, `weierstrass_p_prime(z, inv)`, `weierstrass_zeta(z, inv)`, `weierstrass_sigma(z, inv)` | The Weierstrass functions for real invariants. A lattice point (a pole of wp, and zeta) is a domain error. |
+| `prolate_cv(idx, c)`, `oblate_cv(idx, c)` | The characteristic values of the spheroidal equations. |
+| `prolate_angular(idx, c, eta)`, `oblate_angular(idx, c, eta)` | The angular functions S_mn(c, eta), for -1 < eta < 1. |
+| `prolate_radial1(idx, c, xi)`, `prolate_radial2(idx, c, xi)` | The radial functions R_mn^(1) and R_mn^(2) for prolate spheroidal coordinates, xi > 1. |
+| `oblate_radial1(idx, c, xi)`, `oblate_radial2(idx, c, xi)` | The same for oblate spheroidal coordinates, xi >= 0. |
+| `complex_acot(z)`, `complex_asec(z)`, `complex_acsc(z)`, `complex_acoth(z)`, `complex_asech(z)`, `complex_acsch(z)` | The principal branches of the reciprocal inverse functions. z = 0 is a singularity (domain error), except that acot(0) = pi/2. |
 
 ## Error model
 
@@ -93,6 +114,24 @@ parameters. The regression tests keep a fixed subset.
 | `riemann_zeta(1.0)`, `dilog(x > 1.0)` | `MathError::domain_error` |
 | `vector_norm_p` with `p < 1` or `NaN`; matrix norms with `rows == 0`, `cols == 0`, or size mismatch | `MathError::domain_error` |
 | Intermediate or final IEEE-754 `±Inf` (e.g. `ei(800)`) | `MathError::overflow` |
+
+## Incomplete gamma and beta functions
+
+`gammainc_tails(a, x)` and `betainc_tails(a, b, x, y)` return both tails, with the smaller one computed
+directly. `gammainc_p`, `gammainc_q` and `betainc` are parts of them. For a parameter up to about 1e6
+the relative error is about 1e-12. For larger ones it grows with the conditioning of the tail in `x`:
+near the mean a relative change e of `x` changes the tail by about sqrt(a) e.
+
+`betainc_tails` takes `y = 1 - x` apart, and `betainc_ratio_tails(a, b, r, log_r)` takes
+`x = 1 / (1 + r)`. They keep the digits that `x` cannot hold when it is close to 1. This is the
+case for the t and F distributions with many degrees of freedom.
+
+`log_gamma_correction(a)` is what Stirling's formula leaves out of log gamma, and
+`deviance_term(y, mu, d)` is `y log(y / mu) - d`. A ratio of gamma functions of large arguments
+written with them does not cancel. They return NaN outside their domain, not an error.
+
+When both parameters of the beta function are above about 1e13 and `x` is near the mean, the
+result is `not_converged`.
 
 ## Limits on the degree
 

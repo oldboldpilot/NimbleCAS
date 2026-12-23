@@ -52,10 +52,14 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_dynamics.cpp
   src/standard_library/bind_eigen.cpp
   src/standard_library/bind_eigensolve.cpp
+  src/standard_library/bind_elliptic_functions.cpp
+  src/standard_library/bind_elliptic_integrals.cpp
+  src/standard_library/bind_error_integrals.cpp
   src/standard_library/bind_evalnum.cpp
   src/standard_library/bind_exotics.cpp
   src/standard_library/bind_expand.cpp
   src/standard_library/bind_experiment.cpp
+  src/standard_library/bind_expr_operators.cpp
   src/standard_library/bind_extrapolation.cpp
   src/standard_library/bind_extremal_combinatorics.cpp
   src/standard_library/bind_factor.cpp
@@ -65,16 +69,23 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_finance.cpp
   src/standard_library/bind_fixedincome.cpp
   src/standard_library/bind_floquet.cpp
+  src/standard_library/bind_fractals.cpp
+  src/standard_library/bind_fractional_brownian.cpp
+  src/standard_library/bind_free_probability.cpp
   src/standard_library/bind_frobenius.cpp
   src/standard_library/bind_futures.cpp
   src/standard_library/bind_fxstrat.cpp
+  src/standard_library/bind_g_expectation.cpp
   src/standard_library/bind_galois.cpp
   src/standard_library/bind_game_search.cpp
   src/standard_library/bind_graph.cpp
+  src/standard_library/bind_graph_algorithms.cpp
   src/standard_library/bind_graph_realization.cpp
   src/standard_library/bind_homotopy.cpp
+  src/standard_library/bind_hypergeometric_functions.cpp
   src/standard_library/bind_hyptest.cpp
   src/standard_library/bind_implicit.cpp
+  src/standard_library/bind_incomplete_gamma.cpp
   src/standard_library/bind_integer_programming.cpp
   src/standard_library/bind_integers.cpp
   src/standard_library/bind_integrate.cpp
@@ -82,6 +93,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_interpolation.cpp
   src/standard_library/bind_ipm.cpp
   src/standard_library/bind_jordan.cpp
+  src/standard_library/bind_jump_calculus.cpp
   src/standard_library/bind_kronprod.cpp
   src/standard_library/bind_krylov.cpp
   src/standard_library/bind_laplace.cpp
@@ -92,6 +104,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_logic.cpp
   src/standard_library/bind_logic_parser.cpp
   src/standard_library/bind_lp.cpp
+  src/standard_library/bind_manifold_sde.cpp
   src/standard_library/bind_matdecomp.cpp
   src/standard_library/bind_matexp.cpp
   src/standard_library/bind_matrix_functions.cpp
@@ -101,6 +114,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_mechanics.cpp
   src/standard_library/bind_metaheuristics.cpp
   src/standard_library/bind_mmstrat.cpp
+  src/standard_library/bind_modular_functions.cpp
   src/standard_library/bind_montecarlo.cpp
   src/standard_library/bind_nonparametric.cpp
   src/standard_library/bind_normal_forms.cpp
@@ -110,10 +124,13 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_numeric.cpp
   src/standard_library/bind_odesolve.cpp
   src/standard_library/bind_operator_method.cpp
+  src/standard_library/bind_operator_theory.cpp
   src/standard_library/bind_orbit_perturbations.cpp
   src/standard_library/bind_orthopoly.cpp
   src/standard_library/bind_padic.cpp
   src/standard_library/bind_pde.cpp
+  src/standard_library/bind_pde_analysis.cpp
+  src/standard_library/bind_pde_separation.cpp
   src/standard_library/bind_pdeham.cpp
   src/standard_library/bind_pdenum.cpp
   src/standard_library/bind_pfd.cpp
@@ -124,6 +141,9 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_pricing.cpp
   src/standard_library/bind_probdist.cpp
   src/standard_library/bind_probmethod.cpp
+  src/standard_library/bind_processes.cpp
+  src/standard_library/bind_q_functions.cpp
+  src/standard_library/bind_q_polynomials.cpp
   src/standard_library/bind_qmc.cpp
   src/standard_library/bind_qrschur.cpp
   src/standard_library/bind_quadrature.cpp
@@ -136,12 +156,14 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_recurrence.cpp
   src/standard_library/bind_regression.cpp
   src/standard_library/bind_resultant.cpp
+  src/standard_library/bind_riemann_theta.cpp
   src/standard_library/bind_riskextra.cpp
   src/standard_library/bind_rng.cpp
   src/standard_library/bind_roots.cpp
   src/standard_library/bind_rothstein.cpp
   src/standard_library/bind_rsolve.cpp
   src/standard_library/bind_sde.cpp
+  src/standard_library/bind_sde_reduction.cpp
   src/standard_library/bind_search.cpp
   src/standard_library/bind_search_structures.cpp
   src/standard_library/bind_semigroup.cpp
@@ -173,6 +195,8 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_symint.cpp
   src/standard_library/bind_tableaux.cpp
   src/standard_library/bind_tensor_algebra.cpp
+  src/standard_library/bind_thermofluid.cpp
+  src/standard_library/bind_theta_functions.cpp
   src/standard_library/bind_three_body.cpp
   src/standard_library/bind_timeseries.cpp
   src/standard_library/bind_transforms.cpp
@@ -242,10 +266,14 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_dynamics
   nimblecas_eigen
   nimblecas_eigensolve
+  nimblecas_elliptic_functions
+  nimblecas_elliptic_integrals
+  nimblecas_error_integrals
   nimblecas_evalnum
   nimblecas_exotics
   nimblecas_expand
   nimblecas_experiment
+  nimblecas_expr_operators
   nimblecas_extrapolation
   nimblecas_extremal_combinatorics
   nimblecas_factor
@@ -255,16 +283,23 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_finance
   nimblecas_fixedincome
   nimblecas_floquet
+  nimblecas_fractals
+  nimblecas_fractional_brownian
+  nimblecas_free_probability
   nimblecas_frobenius
   nimblecas_futures
   nimblecas_fxstrat
+  nimblecas_g_expectation
   nimblecas_galois
   nimblecas_game_search
   nimblecas_graph
+  nimblecas_graph_algorithms
   nimblecas_graph_realization
   nimblecas_homotopy
+  nimblecas_hypergeometric_functions
   nimblecas_hyptest
   nimblecas_implicit
+  nimblecas_incomplete_gamma
   nimblecas_integer_programming
   nimblecas_integers
   nimblecas_integrate
@@ -272,6 +307,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_interpolation
   nimblecas_ipm
   nimblecas_jordan
+  nimblecas_jump_calculus
   nimblecas_kronprod
   nimblecas_krylov
   nimblecas_laplace
@@ -282,6 +318,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_logic
   nimblecas_logic_parser
   nimblecas_lp
+  nimblecas_manifold_sde
   nimblecas_matdecomp
   nimblecas_matexp
   nimblecas_matrix_functions
@@ -291,6 +328,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_mechanics
   nimblecas_metaheuristics
   nimblecas_mmstrat
+  nimblecas_modular_functions
   nimblecas_montecarlo
   nimblecas_nonparametric
   nimblecas_normal_forms
@@ -300,10 +338,13 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_numeric
   nimblecas_odesolve
   nimblecas_operator_method
+  nimblecas_operator_theory
   nimblecas_orbit_perturbations
   nimblecas_orthopoly
   nimblecas_padic
   nimblecas_pde
+  nimblecas_pde_analysis
+  nimblecas_pde_separation
   nimblecas_pdeham
   nimblecas_pdenum
   nimblecas_pfd
@@ -316,6 +357,9 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_pricing
   nimblecas_probdist
   nimblecas_probmethod
+  nimblecas_processes
+  nimblecas_q_functions
+  nimblecas_q_polynomials
   nimblecas_qmc
   nimblecas_qrschur
   nimblecas_quadrature
@@ -328,12 +372,14 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_recurrence
   nimblecas_regression
   nimblecas_resultant
+  nimblecas_riemann_theta
   nimblecas_riskextra
   nimblecas_rng
   nimblecas_roots
   nimblecas_rothstein
   nimblecas_rsolve
   nimblecas_sde
+  nimblecas_sde_reduction
   nimblecas_search
   nimblecas_search_structures
   nimblecas_semigroup
@@ -366,6 +412,8 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_symint
   nimblecas_tableaux
   nimblecas_tensor_algebra
+  nimblecas_thermofluid
+  nimblecas_theta_functions
   nimblecas_three_body
   nimblecas_timeseries
   nimblecas_transforms
