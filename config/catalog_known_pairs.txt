@@ -4,7 +4,6 @@
 # config/catalog_meant_pairs.txt.
 # Listed are pairs from a likeness of 0.60 on, the gate stops new ones from 0.66 on: scores move a little with the rest.
 
-abelian_group.rational_canonical frobenius.rational_canonical_form
 algnum.AlgebraicNumber bigalgnum.BigAlgebraicNumber
 algnum.NumberField bigalgnum.BigNumberField
 algnum.NumberField finite_field.Field
@@ -47,7 +46,6 @@ askey_scheme.hahn_polynomial q_polynomials.q_hahn
 askey_scheme.racah_polynomial q_polynomials.q_racah
 askey_scheme.shifted_chebyshev_t orthopoly.chebyshev_t
 askey_scheme.shifted_legendre orthopoly.legendre
-backtracking.subset_sum integer_programming.subset_with_sum
 bernoulli_polynomials.generalized_bernoulli_polynomial q_polynomials.q_bernoulli_polynomial
 bessel_complex_order.bessel_i_of_order special.bessel_i
 bessel_complex_order.bessel_i_of_order special.complex_bessel_i
@@ -114,7 +112,6 @@ complex_expressions.prove_complex_zero tensor_algebra.prove_all_zero
 complex_expressions.prove_complex_zero tensor_algebra.prove_zero
 constants.e elliptic_integrals.complex_elliptic_e
 constants.e special.elliptic_e
-control.bode linear_systems.bode
 control.bode_shard linear_systems.bode
 control.evaluate_exact bigratpoly.BigRationalPoly::evaluate
 control.evaluate_exact dde.evaluate
@@ -183,7 +180,6 @@ galois.discriminant padic.form_discriminant
 galois.is_irreducible stochastic.is_irreducible
 graph.maximum_clique graph_algorithms.maximal_cliques
 heat_convection.exchanger_effectiveness thermofluid.heat_exchanger_effectiveness
-homology.determinant bigmatrix.BigMatrix::determinant
 homology.determinant knots.determinant
 homology.determinant matrix.Matrix::determinant
 homology.multiply bigmatrix.BigMatrix::multiply

@@ -151,7 +151,8 @@ private:
 };
 
 // The block diagonal matrix of the companion matrices (ones below the diagonal) of the invariant
-// factors of a square matrix.
+// factors of a square matrix. For the transformation too: invariant_rational_form of
+// nimblecas.normal_forms, which takes ten times as long.
 [[nodiscard]] auto rational_canonical(const BigMatrix& a) -> Result<BigMatrix>;
 [[nodiscard]] auto are_similar(const BigMatrix& a, const BigMatrix& b) -> Result<bool>;
 

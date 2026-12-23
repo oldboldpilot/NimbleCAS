@@ -395,18 +395,19 @@ auto fourier_differentiation_matrix(std::size_t n) -> Result<std::vector<std::ve
     if (n > 8192) {
         return make_error<std::vector<std::vector<double>>>(MathError::not_implemented);
     }
-    // An entry depends on j - k modulo n alone. The angle stays below pi/2, where the cotangent is accurate.
-    std::vector<double> column(n, 0.0);
-    for (std::size_t d = 1; 2 * d < n; ++d) {
-        const double theta = std::numbers::pi * static_cast<double>(d) / static_cast<double>(n);
-        column[d] = (d % 2 == 0 ? 0.5 : -0.5) / std::tan(theta);
-        column[n - d] = -column[d];
+    // An entry depends on j - k modulo n alone, so each row is the first one, turned. The angle stays below
+    // pi/2, where the cotangent is accurate, and the other half has the opposite sign.
+    std::vector<double> first(n, 0.0);
+    for (std::size_t k = 1; 2 * k < n; ++k) {
+        const double value = (k % 2 == 0 ? -0.5 : 0.5) / std::tan(std::numbers::pi * static_cast<double>(k) / static_cast<double>(n));
+        first.at(k) = value;
+        first.at(n - k) = -value;
     }
-    std::vector<std::vector<double>> rows(n, std::vector<double>(n));
+    std::vector<std::vector<double>> rows;
+    rows.reserve(n);
     for (std::size_t j = 0; j < n; ++j) {
-        for (std::size_t k = 0; k < n; ++k) {
-            rows[j][k] = column[(j + n - k) % n];
-        }
+        rows.push_back(first);
+        std::ranges::rotate(first, std::ranges::prev(first.end()));
     }
     return rows;
 }

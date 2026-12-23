@@ -1178,7 +1178,7 @@ NB_MODULE(nimblecas_ext, m) {
           "The companion Matrix C(p) of a degree>=1 polynomial (normalised monic first); its "
           "characteristic polynomial is the monic form of p. Raises on a zero/constant p.");
     m.def("rational_canonical_form",
-          [](const Matrix& a) { return unwrap(nimblecas::rational_canonical_form(a)); },
+          [](const Matrix& a) { return unwrap(nimblecas::rational_canonical_form_int64(a)); },
           nb::arg("a"),
           "The rational canonical (Frobenius) form diag(C(f_1), ..., C(f_k)) of A, exact over Q. "
           "The transforming P with RCF(A) = P^{-1} A P is NOT computed. Raises on a non-square A.");

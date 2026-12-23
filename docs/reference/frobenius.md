@@ -65,7 +65,7 @@ entries `d_i = 1` are the trivial factors and are dropped.
 
 ## The work budget
 
-`invariant_factors_int64`, `minimal_polynomial_int64` and `rational_canonical_form` inherit the
+`invariant_factors_int64`, `minimal_polynomial_int64` and `rational_canonical_form_int64` inherit the
 budget of `bigfrobenius`: a matrix of order above `kMaxInvariantSize` (`12`), or
 whose nonzero entries take more than `kMaxInvariantBits` (`2000`) bits in total,
 is `MathError::not_implemented`.
@@ -77,7 +77,7 @@ polynomial `x^n + c_{n-1} x^{n-1} + ... + c_0`: ones on the sub-diagonal and the
 negated coefficients `-c_0, ..., -c_{n-1}` down the last column. Its
 characteristic polynomial is exactly that monic polynomial, so a companion
 (cyclic) matrix is already in rational canonical form and is returned unchanged
-by `rational_canonical_form`.
+by `rational_canonical_form_int64`.
 
 ```
              [ 0  0  ...  0  -c_0     ]
@@ -96,13 +96,13 @@ For example `C(x^2 + 1) = [[0,-1],[1,0]]` and `C(x^2 - 5x + 6) = [[0,-6],[1,5]]`
 | `invariant_factors_int64` | `auto invariant_factors_int64(const Matrix& a) -> Result<std::vector<RationalPoly>>` | The invariant factors `f_1 \| f_2 \| ... \| f_k` in ascending order (`f_1` smallest degree, `f_k` the minimal polynomial), each monic. Their product is the characteristic polynomial, so their degrees sum to `n`. The 0×0 matrix yields an empty list. Non-square ⇒ `domain_error`. |
 | `minimal_polynomial_int64` | `auto minimal_polynomial_int64(const Matrix& a) -> Result<RationalPoly>` | The minimal polynomial of `A` — the monic annihilating generator, equal to the last (largest) invariant factor. The 0×0 matrix yields the constant `1`. Non-square ⇒ `domain_error`. |
 | `companion_matrix` | `auto companion_matrix(const RationalPoly& p) -> Result<Matrix>` | The right-column companion matrix of the monic form of `p` (degree `≥ 1`). A non-monic `p` is normalised to monic first; the zero or a constant (degree 0) polynomial ⇒ `domain_error`. |
-| `rational_canonical_form` | `auto rational_canonical_form(const Matrix& a) -> Result<Matrix>` | The block-diagonal RCF `diag(C(f_1), ..., C(f_k))` over the invariant factors. Exact over `Q`. The 0×0 matrix maps to itself. Non-square ⇒ `domain_error`. Does **not** return the transforming matrix `P`. |
+| `rational_canonical_form_int64` | `auto rational_canonical_form_int64(const Matrix& a) -> Result<Matrix>` | The block-diagonal RCF `diag(C(f_1), ..., C(f_k))` over the invariant factors. Exact over `Q`. The 0×0 matrix maps to itself. Non-square ⇒ `domain_error`. Does **not** return the transforming matrix `P`. |
 
 ## Error model
 
 | Condition | Error |
 | :--- | :--- |
-| Non-square input to `invariant_factors_int64` / `minimal_polynomial_int64` / `rational_canonical_form` | `MathError::domain_error` |
+| Non-square input to `invariant_factors_int64` / `minimal_polynomial_int64` / `rational_canonical_form_int64` | `MathError::domain_error` |
 | Zero or constant polynomial passed to `companion_matrix` | `MathError::domain_error` |
 | Matrix order above `kMaxInvariantSize` (`12`), or entry bits above `kMaxInvariantBits` (`2000`) | `MathError::not_implemented` |
 | A computed factor or entry does not fit an `int64` rational | `MathError::overflow` |
@@ -126,11 +126,11 @@ auto A = mat({{ri(2), ri(0), ri(0)},
               {ri(0), ri(0), ri(3)}});
 auto fs = invariant_factors_int64(A).value();          // [ x-2, x^2-5x+6 ]
 auto mp = minimal_polynomial_int64(A).value();         // x^2 - 5x + 6
-auto rc = rational_canonical_form(A).value();    // [[2,0,0],[0,0,-6],[0,1,5]]
+auto rc = rational_canonical_form_int64(A).value();    // [[2,0,0],[0,0,-6],[0,1,5]]
 
 // x^2 + 1 has no rational (indeed no real) eigenvalues, yet the RCF is exact:
 auto R = mat({{ri(0), ri(-1)}, {ri(1), ri(0)}});
-auto rcf = rational_canonical_form(R).value();   // == R itself (companion of x^2+1)
+auto rcf = rational_canonical_form_int64(R).value();   // == R itself (companion of x^2+1)
 ```
 
 ## See also

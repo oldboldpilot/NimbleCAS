@@ -57,7 +57,7 @@ auto minimal_polynomial_int64(const Matrix& a) -> Result<RationalPoly> {
         .and_then([](const BigRationalPoly& p) { return p.to_ratpoly(); });
 }
 
-auto rational_canonical_form(const Matrix& a) -> Result<Matrix> {
+auto rational_canonical_form_int64(const Matrix& a) -> Result<Matrix> {
     auto factors = invariant_factors_int64(a);
     if (!factors) {
         return make_error<Matrix>(factors.error());
