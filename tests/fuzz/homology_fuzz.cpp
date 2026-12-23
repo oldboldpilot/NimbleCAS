@@ -634,7 +634,7 @@ auto planted_product(std::uint64_t first, std::uint64_t second) -> fuzz::Verdict
     }
     const auto t = tensor_product(*a.complex, *b.complex);
     if (!t) {
-        return t.error() == MathError::not_implemented ? fuzz::skip() : fuzz::Verdict{"the product is refused"};
+        return t == std::unexpected(MathError::not_implemented) ? fuzz::skip() : fuzz::Verdict{"the product is refused"};
     }
     for (const std::uint32_t p : {2U, 3U}) {
         const auto z = betti(*t, p);
