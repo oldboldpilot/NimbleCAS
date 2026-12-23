@@ -5000,6 +5000,20 @@ target_link_libraries(infinite_products_tests
 add_test(NAME infinite_products_tests COMMAND infinite_products_tests)
 nimblecas_add_fuzz(infinite_products nimblecas_symbolic nimblecas_complex_expressions)
 
+# ---- nimblecas.gauge_scales : gauge functions, expansions in them and dominant balance ----
+add_library(nimblecas_gauge_scales ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_gauge_scales PUBLIC
+  FILE_SET CXX_MODULES FILES src/gauge_scales/gauge_scales.cppm)
+target_sources(nimblecas_gauge_scales PRIVATE src/gauge_scales/gauge_scales.cpp)
+target_link_libraries(nimblecas_gauge_scales
+  PUBLIC nimblecas_core nimblecas_bigrational nimblecas_symbolic std_module
+  PRIVATE nimblecas_bigint nimblecas_simplify nimblecas_expr_operators nimblecas_tensor_algebra nimblecas_complex_expressions)
+add_executable(gauge_scales_tests tests/gauge_scales_tests.cpp)
+target_link_libraries(gauge_scales_tests
+  PRIVATE nimblecas_gauge_scales nimblecas_bigint nimblecas_bigrational nimblecas_symbolic nimblecas_reader nimblecas_complex_expressions nimblecas_core nimblecas_testing std_module)
+add_test(NAME gauge_scales_tests COMMAND gauge_scales_tests)
+nimblecas_add_fuzz(gauge_scales nimblecas_bigint nimblecas_bigrational nimblecas_symbolic nimblecas_complex_expressions nimblecas_fuzz_exact)
+
 # ---- nimblecas.mcp : Model Context Protocol server, and its program ----
 add_library(nimblecas_mcp_server ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_mcp_server PUBLIC
