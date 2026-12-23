@@ -280,6 +280,9 @@ auto brownian(TestContext& t) -> void {
         const auto path = bridge->path(std::array{1.0, 3.0, 4.0}, rng).value_or(std::vector{kNan, kNan, kNan});
         return path.back() == 3.0 ? path.at(1) : kNan;
     });
+    simulated(t, 20'000, 0.1875, 2.0 * 0.1875 * 0.1875, "its variance at 3", [&] {
+        return std::pow(bridge->path(std::array{1.0, 3.0}, rng).value_or(std::vector{kNan, kNan}).back() - 2.5, 2);
+    });
 }
 
 auto diffusions(TestContext& t) -> void {
@@ -312,6 +315,10 @@ auto diffusions(TestContext& t) -> void {
     close(t, x->mean_passage_time(0.0, 1.0), 4.03141868141870513, 1e-12, "passage upwards");
     close(t, x->mean_passage_time(1.0, 0.2), 2.49974163643892125, 1e-12, "passage downwards");
     simulated(t, 20'000, 0.5 + 1.5 * std::exp(-0.8), 0.225, "the process at 1", [&] { return last(x->path(2.0, std::array{0.3, 1.0}, rng)); });
+    const double v = 0.225 * -std::expm1(-1.6);
+    simulated(t, 20'000, v, 2.0 * v * v, "its variance at 1", [&] {
+        return std::pow(last(x->path(2.0, std::array{0.3, 1.0}, rng)) - 0.5 - 1.5 * std::exp(-0.8), 2);
+    });
 }
 
 auto gaussian(TestContext& t) -> void {
@@ -433,6 +440,10 @@ auto levy(TestContext& t) -> void {
     refused(t, LevyProcess::normal_inverse_gaussian(1.0, 1.0, 1.0), MathError::domain_error, "|b| = a");
     Rng rng = Rng::seeded(9);
     simulated(t, 20'000, 0.4, 1.66, "variance gamma at 2", [&] { return last(vg->path(std::array{0.4, 2.0}, rng)); });
+    // The fourth central moment of variance gamma is 3 v^2 + 3 t c (s^4 + 4 s^2 d^2 c + 2 d^4 c^2) for
+    // drift d, volatility s, rate c and variance v.
+    const double fourth = 3.0 * 1.66 * 1.66 + 3.0 * (0.6561 + 4.0 * 0.81 * 0.04 * 0.5 + 2.0 * 0.0016 * 0.25);
+    simulated(t, 20'000, 1.66, fourth - 1.66 * 1.66, "its variance at 2", [&] { return std::pow(last(vg->path(std::array{0.4, 2.0}, rng)) - 0.4, 2); });
     simulated(t, 20'000, *nig->mean(2.0), *nig->variance(2.0), "normal inverse Gaussian at 2", [&] { return last(nig->path(std::array{2.0}, rng)); });
     simulated(t, 10'000, 3.6, 5.88, "Brownian motion with jumps", [&] { return last(all.path(std::array{1.0, 2.0}, rng)); });
     simulated(t, 20'000, 2.0, 1.0, "gamma at 2", [&] { return last(gamma->path(std::array{2.0}, rng)); });
