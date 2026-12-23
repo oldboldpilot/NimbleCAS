@@ -32,7 +32,7 @@ Gases and Liquids (5th edition).
 | Equations of state | `cubic_virial` | B and C in P v / (R T) = 1 + B / v + C / v^2 + .., as an array of two |
 | Equations of state | `cubic_volumes` | The volumes greater than b at a pressure, in increasing order. There is one, or three below the critical temperature, where the middle one is not stable |
 | Equations of state | `FluidPhase` | `liquid` is the phase with the smallest volume, `vapour` the largest, and `stable` the one with the smaller Gibbs energy |
-| Equations of state | `ResidualProperties` | The differences to the ideal gas at the same temperature and pressure: `volume` (v itself), `compressibility` (Z = P v / (R T)), `log_fugacity` (of the fugacity coefficient), `enthalpy` and `entropy` |
+| Equations of state | `ResidualProperties` | Residual properties at the same temperature and pressure: `volume` (v itself), `compressibility` (Z = P v / (R T), not a difference), `log_fugacity` (of the fugacity coefficient), `enthalpy` and `entropy` (differences from the ideal gas) |
 | Equations of state | `residual_properties` | The `ResidualProperties` of a `CubicFluid` in a phase. The phase is `stable` by default |
 | Equations of state | `residual_properties` | The same for a `CubicParameters`, for any equation of the form above, such as that of a mixture |
 | Equations of state | `virial_factor` | Z = 1 + sum of coefficients_k / v^(k+1), at a volume |

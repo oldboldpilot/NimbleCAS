@@ -47,7 +47,7 @@ auto fewest_edge_colours(const Graph& g, std::uint64_t steps = 100000) -> Result
 - Degree lists have at most 4096 entries.
 - `tree_from_code` makes at most 2^20 vertices.
 - `edge_colouring` needs (D + 2) times the vertex count to be at most 2^24.
-- `fewest_edge_colours` takes at most 2^32 steps. The search runs only for at most 1000 edges.
+- `fewest_edge_colours` takes at most 2^32 steps. The search runs only for at most 1000 edges; above that, `is_optimal` is the one `edge_colouring` gives.
 - `count_trees_with_degrees` gives 0 when no tree has the degrees.
 
 ## Errors

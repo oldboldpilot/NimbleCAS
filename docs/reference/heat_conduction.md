@@ -35,7 +35,7 @@ References: Incropera, DeWitt, Bergman and Lavine, Fundamentals of Heat and Mass
 | Transients | `lumped_response` | (T - T_fluid) / (T_0 - T_fluid) = exp(-Bi Fo), with L = volume / surface, for a body without inner differences |
 | Transients | `transient_roots` | The first `count` roots, at most 1000, of z tan z = Bi for a `plate`, z J1(z) = Bi J0(z) for a `cylinder`, or 1 - z cot z = Bi for a `sphere` |
 | Transients | `TransientResponse` | `temperature`, (T - T_fluid) / (T_0 - T_fluid) at the position, and `heat`, the part of the heat that has been exchanged of all that will be |
-| Transients | `transient_response` | Heisler's charts, by as many terms of the series as an error of about 1e-10 needs, at the position from 0, the middle, to 1. A product of plates, or of a plate and a cylinder, gives the temperatures of bars and short cylinders |
+| Transients | `transient_response` | Heisler's charts, by sqrt(35 / Fo) / pi + 2 terms of the series (no count parameter), at the position from 0, the middle, to 1. A product of plates, or of a plate and a cylinder, gives the temperatures of bars and short cylinders |
 | Transients | `heisler_response` | The first term of the series alone, Heisler's approximation |
 | Half spaces | `HalfSpace` | A half space with `conductivity` (1 by default) and `diffusivity` (1 by default), first at the uniform temperature T_0 |
 | Half spaces | `half_space_jump` | (T - T_0) / (T_surface - T_0) at depth `x` and `time`, for a surface temperature that jumps |

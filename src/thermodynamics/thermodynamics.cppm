@@ -41,7 +41,7 @@ struct ThermodynamicPotential {
     std::vector<Expr> slopes;            // d(potential) = sum slopes_i d(natural_i)
 };
 // The Legendre transform of U in the pairs with the indices `exchanged`. domain_error
-// when the names are not distinct or one is U, and for an index that is not there or comes twice. The same holds below.
+// when the names are not distinct or one is U, and for an index that is not there or comes twice. maxwell_relations has the same domain_error conditions.
 [[nodiscard]] auto legendre_potential(std::span<const ConjugatePair> pairs, std::span<const std::size_t> exchanged) -> Result<ThermodynamicPotential>;
 // (d first / d second) = sign (d third / d fourth), where the derivatives keep the other natural variables constant.
 struct MaxwellRelation {
@@ -51,7 +51,8 @@ struct MaxwellRelation {
     std::string third;
     std::string fourth;
 };
-// From the equality of the mixed derivatives of the potential: one for each two pairs.
+// From the equality of the mixed derivatives of the potential: one for each two pairs. domain_error under the same
+// conditions as legendre_potential: no pairs, a name that is empty, repeated or U, or an index that is not there or comes twice.
 [[nodiscard]] auto maxwell_relations(std::span<const ConjugatePair> pairs, std::span<const std::size_t> exchanged) -> Result<std::vector<MaxwellRelation>>;
 
 // Everything that follows from F(T, V).
@@ -105,7 +106,8 @@ enum class FluidPhase : std::uint8_t {
     vapour,  // the largest volume
     stable,  // that with the smaller Gibbs energy
 };
-// The differences to the ideal gas at the same temperature and pressure.
+// Residual properties at the same temperature and pressure. Enthalpy, entropy and log_fugacity are differences from the
+// ideal gas; volume is v itself and compressibility is Z = P v / (R T), not a difference.
 struct ResidualProperties {
     double volume = 0.0;           // v itself
     double compressibility = 1.0;  // Z = P v / (R T)

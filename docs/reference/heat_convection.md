@@ -5,7 +5,9 @@
 Source: `src/heat_convection/heat_convection.cppm`
 
 Convective heat transfer: correlations for the Nusselt number with their ranges, tube friction, and heat exchangers.
-Correlations are fits to measurements with errors of 10 to 25 percent, whatever the digits of the result. Each is
+Correlations are fits to measurements with errors of 10 to 25 percent, whatever the digits of the result.
+
+The coefficients and ranges of the correlations have not yet been checked against published sources. Do not use them for a design without checking them. Each is
 refused outside a range, which is the published one where the source gives it.
 
 References: Incropera, DeWitt, Bergman and Lavine, Fundamentals of Heat and Mass Transfer (6th edition), chapters 6 to
