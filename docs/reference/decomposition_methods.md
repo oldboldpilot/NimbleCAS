@@ -35,9 +35,11 @@ combination of the derivatives at that point is set to a rational value.
 - `PointCondition` holds `terms` (a vector of `PointTerm`) and `value`. It states that the
   sum over `terms` of coefficient * u^(derivative)(point) equals `value`.
 - `DecomposedEquation` holds `names` (the symbols of u, u', .., up to the highest derivative
-  of u that any equation uses, below `order`), `order` (the order of the leading derivative), `rhs` (the right
+  of u that any equation uses, below `order`), `order` (the order of
+  the leading derivative), `rhs` (the right
   side, an expression in the variable and all unknown symbols), and `conditions` (a vector
-  of `PointCondition` on this unknown alone: `order` of them, one fewer when singular > 0, since only the solution regular at 0
+  of `PointCondition` on this unknown alone: `order` of them, one fewer when singular > 0,
+  since only the solution regular at 0
   is sought). The field `singular` is >= 0; with singular > 0, the equation has the form
   u^(order) + (singular / x) u^(order - 1) = rhs. The field `guess` is an optional initial
   approximation meeting the conditions; without it the polynomial of lowest degree matching
@@ -159,7 +161,8 @@ cosine, the Lane and Emden problem for n = 5, an isothermal sphere, a system of 
 order equations (sine and cosine), and the tangent equation with the first derivative named.
 
 The `boundary values` group checks Bratu's equation, a fourth-order beam problem, conditions of the
-third kind for which the series does not converge, and conditions on the slope only, which are refused.
+third kind for which the series does not converge, and conditions on the
+slope only, which are refused.
 
 The `homotopies` group checks the three decomposition methods and their differences in the
 first terms. It verifies that homotopy analysis with hbar = -1 gives the same terms as
