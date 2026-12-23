@@ -1702,6 +1702,8 @@ target_link_libraries(nimblecas_memo_dist
 option(NIMBLECAS_SGEE "Enable the SGEE distributed taskdag backend" OFF)
 option(NIMBLECAS_SGEE_GRPC "Enable the cross-process gRPC SGEE distributed backend" OFF)
 set(NIMBLECAS_SGEE_ROOT "" CACHE PATH "Root of a built StochasticGraphExecutionEngine")
+set(NIMBLECAS_SGEE_PREFIX "${NIMBLECAS_SGEE_ROOT}/install" CACHE PATH
+  "Where that StochasticGraphExecutionEngine is installed")
 
 add_library(nimblecas_taskdag_sgee ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_taskdag_sgee PUBLIC
@@ -1710,10 +1712,15 @@ target_link_libraries(nimblecas_taskdag_sgee
   PUBLIC nimblecas_taskdag_sched nimblecas_memo_dist nimblecas_taskdag nimblecas_core std_module)
 
 if(NIMBLECAS_SGEE OR NIMBLECAS_SGEE_GRPC)
-  find_package(Sgee CONFIG
-    HINTS "${NIMBLECAS_SGEE_ROOT}/build" "${NIMBLECAS_SGEE_ROOT}/build-grpc"
-          "${NIMBLECAS_SGEE_ROOT}/lib/cmake/Sgee" REQUIRED)
-  target_link_libraries(nimblecas_taskdag_sgee PUBLIC Sgee::sgee)
+  # The package that `cmake --install` of SGEE writes; its build tree has none.
+  find_package(SGEE CONFIG HINTS "${NIMBLECAS_SGEE_PREFIX}" REQUIRED)
+  # Its interfaces are compiled again here, so they need this build's std module and
+  # library flags: a precompiled module with other flags cannot be imported.
+  set_property(TARGET SGEE::sgee APPEND PROPERTY
+    IMPORTED_CXX_MODULES_COMPILE_OPTIONS -fexperimental-library)
+  set_property(TARGET SGEE::sgee APPEND PROPERTY
+    IMPORTED_CXX_MODULES_LINK_LIBRARIES std_module)
+  target_link_libraries(nimblecas_taskdag_sgee PUBLIC SGEE::sgee)
 endif()
 
 if(NIMBLECAS_SGEE)
