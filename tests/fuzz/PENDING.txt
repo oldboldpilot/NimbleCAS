@@ -88,7 +88,6 @@ probmethod
 qmc
 qrschur
 quantum
-reader
 riskextra
 rng
 sat_compile

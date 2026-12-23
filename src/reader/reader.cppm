@@ -37,7 +37,8 @@
 //   Atoms (literals, symbols, calls, parenthesised groups) bind tighter than any
 //   operator. `-x^2` parses as `-(x^2)` because unary minus (level 3) is looser than
 //   `^` (level 4). `2^3^2` parses as `2^(3^2)` (right associative). `a-b-c` parses as
-//   `(a-b)-c` (left associative).
+//   `(a-b)-c` (left associative). Past 1000 such levels in one text, a further chain of
+//   operators of one level becomes a single flat sum or product of the same value.
 //
 // DIVISION: `a / b` becomes `a * b^(-1)`, EXCEPT when both operands are integer
 //   literals, in which case it becomes an exact `Expr::rational(a, b)` (NOT a division
@@ -293,14 +294,10 @@ struct Token {
     return Expr::product({Expr::integer(-1), e});
 }
 
-// Lower `a / b`. Two integer literals form an exact rational (a zero denominator is
-// an honest division_by_zero); otherwise division is `a * b^(-1)`.
-[[nodiscard]] auto make_division(const Expr& lhs, const Expr& rhs) -> Result<Expr> {
-    // A literal-zero denominator in ANY numeric form (integer, decimal, or exact rational) is
-    // an honest division_by_zero, matching parse("3/0"). Without this check, "3/0.0" (rhs stored
-    // as the pair 0/1, not an int literal) would silently lower to the undefined `3 * 0^(-1)`.
-    if (auto held = as<ConstantNode>(rhs.node().value); held.has_value()) {
-        const bool zero_denom = std::visit(
+// A literal zero in any numeric form: integer, decimal or exact rational.
+[[nodiscard]] auto is_zero_literal(const Expr& e) -> bool {
+    if (auto held = as<ConstantNode>(e.node().value); held.has_value()) {
+        return std::visit(
             [](const auto& v) -> bool {
                 using V = std::decay_t<decltype(v)>;
                 if constexpr (std::is_same_v<V, std::int64_t>) {
@@ -312,37 +309,25 @@ struct Token {
                 }
             },
             (**held).value);
-        if (zero_denom) {
-            return make_error<Expr>(MathError::division_by_zero);
-        }
     }
-    const auto ln = as_integer_literal(lhs);
-    const auto rn = as_integer_literal(rhs);
-    if (ln.has_value() && rn.has_value()) {
-        return Expr::rational(*ln, *rn);  // reports division_by_zero on rn == 0
-    }
-    return Expr::product({lhs, Expr::power(rhs, Expr::integer(-1))});
+    return false;
 }
 
-// Combine two sub-expressions under a binary operator, applying the documented
-// lowering (`-` -> `+ (-1)*`, `/` -> rational or `* ^(-1)`).
-[[nodiscard]] auto apply_binop(TokKind op, const Expr& lhs, const Expr& rhs) -> Result<Expr> {
+// The term or factor that `op rhs` adds to a sum or product: `- b` is the term (-1)*b and
+// `/ b` the factor b^(-1). Division by a literal zero is division_by_zero rather than the
+// undefined 0^(-1).
+[[nodiscard]] auto as_operand(TokKind op, const Expr& rhs) -> Result<Expr> {
     switch (op) {
         case TokKind::Plus:
-            return Expr::sum({lhs, rhs});
-        case TokKind::Minus: {
-            auto neg = negate(rhs);
-            if (!neg.has_value()) {
-                return neg;
-            }
-            return Expr::sum({lhs, *neg});
-        }
         case TokKind::Star:
-            return Expr::product({lhs, rhs});
+            return rhs;
+        case TokKind::Minus:
+            return negate(rhs);
         case TokKind::Slash:
-            return make_division(lhs, rhs);
-        case TokKind::Caret:
-            return Expr::power(lhs, rhs);
+            if (is_zero_literal(rhs)) {
+                return make_error<Expr>(MathError::division_by_zero);
+            }
+            return Expr::power(rhs, Expr::integer(-1));
         default:
             return make_error<Expr>(MathError::syntax_error);
     }
@@ -380,12 +365,36 @@ public:
     }
 
     // precedence-climbing: parse a sub-expression whose operators bind at least min_bp.
+    // Operators of one level written one after another nest to the left, until the text has
+    // made kMaxLeftNesting such levels; after that a chain becomes ONE sum or product. A tree
+    // as deep as the text is long would overflow the stack of whatever later walks it.
     [[nodiscard]] auto parse_expr(int min_bp) -> Result<Expr> {
+        // Every recursion passes through here, so this one bound covers nesting of every kind.
+        const DepthGuard guard(depth_);
+        if (depth_ > max_depth) {
+            return make_error<Expr>(MathError::syntax_error);
+        }
         auto first = parse_primary();
         if (!first.has_value()) {
             return first;
         }
-        Expr lhs = std::move(*first);
+        std::vector<Expr> chain{std::move(*first)};
+        int level = 0;  // binding power of the operators that built the chain; 0 = none yet
+        const auto closed = [&]() -> Expr {
+            if (chain.size() == 1) {
+                return chain.front();
+            }
+            const bool additive = level == left_bp(TokKind::Plus);
+            if (chain.size() - 1 > kMaxLeftNesting - nested_) {
+                return additive ? Expr::sum(std::move(chain)) : Expr::product(std::move(chain));
+            }
+            nested_ += chain.size() - 1;  // (a op b) op c ..., left associative
+            Expr all = chain.front();
+            for (const Expr& next : chain | std::views::drop(1)) {
+                all = additive ? Expr::sum({all, next}) : Expr::product({all, next});
+            }
+            return all;
+        };
         for (;;) {
             const TokKind kind = peek().kind;
             const int lbp = left_bp(kind);
@@ -400,22 +409,49 @@ public:
             if (!rhs.has_value()) {
                 return rhs;
             }
-            auto combined = apply_binop(kind, lhs, *rhs);
-            if (!combined.has_value()) {
-                return combined;
+            if (kind == TokKind::Caret) {
+                Expr raised = Expr::power(closed(), std::move(*rhs));
+                chain = {std::move(raised)};
+                level = 0;
+                continue;
             }
-            lhs = std::move(*combined);
+            // `3 / 4` is the rational, but only as the first thing in a product: in `x*3/4`
+            // the 4 divides the product so far.
+            if (kind == TokKind::Slash && chain.size() == 1) {
+                const auto ln = as_integer_literal(chain.front());
+                const auto rn = as_integer_literal(*rhs);
+                if (ln.has_value() && rn.has_value()) {
+                    auto ratio = Expr::rational(*ln, *rn);  // division_by_zero on rn == 0
+                    if (!ratio.has_value()) {
+                        return ratio;
+                    }
+                    chain = {std::move(*ratio)};
+                    level = 0;
+                    continue;
+                }
+            }
+            auto operand = as_operand(kind, *rhs);
+            if (!operand.has_value()) {
+                return operand;
+            }
+            if (lbp != level) {
+                Expr so_far = closed();
+                chain = {std::move(so_far)};
+                level = lbp;
+            }
+            chain.push_back(std::move(*operand));
         }
-        return lhs;
+        return closed();
     }
 
 private:
     // RAII bound on recursion depth: parse_primary <-> parse_expr recurse through nested
-    // parentheses, unary minus, and nested calls, so pathological nesting ("((((..." or
-    // "----...") would overflow the native stack. Guarding the single common node (parse_primary)
-    // bounds the whole mutual recursion; beyond the cap we return an honest syntax_error rather
+    // parentheses, unary minus, nested calls and `^`, so pathological nesting ("((((...",
+    // "----..." or "x^x^x...") would overflow the native stack. Guarding parse_expr, which
+    // every one of them passes through, bounds the whole mutual recursion; beyond the cap we return an honest syntax_error rather
     // than crash. 512 is far past any real expression yet safe on a small (~1 MB) stack.
     static constexpr int max_depth = 512;
+    static constexpr std::size_t kMaxLeftNesting = 1000;
     struct DepthGuard {
         int& d;
         explicit DepthGuard(int& depth) noexcept : d(depth) { ++d; }
@@ -426,10 +462,6 @@ private:
 
     // primary := NUMBER | IDENT call? | '(' expr ')' | '-' expr
     [[nodiscard]] auto parse_primary() -> Result<Expr> {
-        const DepthGuard guard(depth_);
-        if (depth_ > max_depth) {
-            return make_error<Expr>(MathError::syntax_error);  // nesting too deep
-        }
         const Token tok = peek();
         switch (tok.kind) {
             case TokKind::Number: {
@@ -500,6 +532,7 @@ private:
     std::span<const Token> tokens_;
     std::size_t index_{0};
     int depth_{0};
+    std::size_t nested_{0};
 };
 
 }  // namespace
