@@ -311,7 +311,7 @@ auto log_returns(std::span<const double> prices) -> Result<std::vector<double>> 
         }
         const double ratio = prices[i] / prices[i - 1];
         r.push_back(std::isnormal(ratio) ? std::log(ratio)
-                                         : std::log(prices[i]) - std::log(prices[i - 1]));
+                                         : std::log(prices[i]) - std::log(prices.at(i - 1)));
     }
     return r;
 }
@@ -510,7 +510,7 @@ auto value_at_risk_historical(std::span<const double> returns, double conf) -> R
     // CVaR tail below); report the loss as a positive number.
     const std::size_t n = sorted.size();
     const std::size_t cutoff = tail_count(conf, n);
-    return -sorted[cutoff - 1];
+    return -sorted.at(cutoff - 1);
 }
 
 auto conditional_var_historical(std::span<const double> returns, double conf) -> Result<double> {

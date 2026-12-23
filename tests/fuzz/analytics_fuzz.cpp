@@ -456,6 +456,9 @@ auto main() -> int {
         .law("ratios", ratios, values, fuzz::integers(-5, 5))
         .law("prices", prices, levels)
         .law("tail", tail, some, fuzz::integers(1, 99))
+        // Twenty returns, where percent n / 100 is often a whole number.
+        .law("tail_whole", tail, fuzz::vectors_of(fuzz::integers(-9, 9), 20, 20),
+             fuzz::one_of(std::vector<std::int64_t>{5, 10, 15, 20, 35, 70}))
         .law("gaussian", gaussian, fuzz::integers(-9, 9), fuzz::integers(0, 9),
              fuzz::integers(1, 999))
         .law("portfolios", portfolios, nine, three, fuzz::integers(-9, 9))
