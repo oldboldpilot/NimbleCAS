@@ -3622,9 +3622,13 @@ target_sources(nimblecas_graph_algorithms PUBLIC
   FILE_SET CXX_MODULES FILES src/graph_algorithms/graph_algorithms.cppm)
 target_sources(nimblecas_graph_algorithms PRIVATE
   src/graph_algorithms/routes.cpp
-  src/graph_algorithms/cuts_and_trees.cpp)
+  src/graph_algorithms/cuts_and_trees.cpp
+  src/graph_algorithms/structure.cpp
+  src/graph_algorithms/planarity.cpp
+  src/graph_algorithms/networks.cpp)
 target_link_libraries(nimblecas_graph_algorithms
-  PUBLIC nimblecas_graph nimblecas_core std_module PRIVATE nimblecas_search)
+  PUBLIC nimblecas_graph nimblecas_core std_module
+  PRIVATE nimblecas_backtracking nimblecas_search nimblecas_rng)
 add_executable(graph_algorithms_tests tests/graph_algorithms_tests.cpp)
 target_link_libraries(graph_algorithms_tests
   PRIVATE nimblecas_graph_algorithms nimblecas_graph nimblecas_core nimblecas_testing std_module)

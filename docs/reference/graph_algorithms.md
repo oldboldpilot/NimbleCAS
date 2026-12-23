@@ -3,7 +3,8 @@
 **Author:** Olumuyiwa Oluwasanmi
 
 Further algorithms on the `Graph` of [`nimblecas.graph`](graph.md): ranked and longest routes,
-schedules, cycles, cuts, reachability, and directed and Steiner trees. Library:
+schedules, cycles, cuts, reachability, directed and Steiner trees,
+centrality and communities, planarity and other structure, vertex sets, and walks. Library:
 `nimblecas_graph_algorithms`.
 
 Single-source and all-pairs shortest paths, spanning forests, flows, matchings, colouring and a
@@ -37,8 +38,39 @@ maximum clique are in [`nimblecas.graph`](graph.md); Dijkstra's algorithm and A*
 | `steiner_tree` | The lightest tree that joins given vertices (Dreyfus and Wagner). |
 | `approximate_steiner_tree` | One of at most twice that weight, for any number of vertices. |
 
-Weights are exact `int64`. What does not exist (a route between separate components, a tree that
+### Networks
+
+| Name | Result |
+| :--- | :--- |
+| `vertex_degrees` | Edges out of and into each vertex. |
+| `closeness_centrality`, `betweenness_centrality` | How near a vertex is to the others; how many shortest routes pass it (Brandes). By hops or by weights. |
+| `eigenvector_centrality`, `katz_centrality` | Scores that a vertex gets from those that point to it. |
+| `page_rank`, `hubs_and_authorities` | The random surfer of Brin and Page; Kleinberg's HITS. |
+| `core_numbers` | The k-core that each vertex is in. |
+| `triangle_counts`, `clustering` | Triangles at each vertex, and the clustering coefficients. |
+| `modularity` | Newman's quality of a partition. |
+| `louvain_communities`, `label_propagation` | Partitions by two heuristics; no best partition is promised. |
+
+These scores are `double`. The iterations stop when a step changes no more than
+`PowerOptions::tolerance` in all, which is not a bound on the error when they converge slowly.
+
+Elsewhere weights are exact `int64`. What does not exist (a route between separate components, a tree that
 spans them) is `nullopt` or empty, not an error.
+
+### Structure
+
+| Name | Result |
+| :--- | :--- |
+| `planarity` | A drawing without crossings, as the order of the edges around each vertex, or a subdivision of K5 or K3,3. |
+| `chordality` | A perfect elimination order, or a cycle without a chord. |
+| `maximal_cliques` | All maximal cliques (Bron and Kerbosch). |
+| `maximum_independent_set`, `minimum_vertex_cover` | The most vertices without an edge between them; the fewest that touch every edge. |
+| `minimum_dominating_set`, `minimum_feedback_vertex_set` | The fewest vertices next to all others; the fewest that every cycle passes. |
+| `maximum_weight_matching` | A heaviest matching, or the heaviest of the largest. |
+| `chinese_postman` | A shortest closed walk over every edge. |
+
+The four vertex sets are exponential searches under a node budget. `VertexSubset::bound` is proved
+in any case, and `is_optimal()` says whether it meets the size of the set.
 
 ## Limits
 
@@ -48,13 +80,18 @@ spans them) is `nullopt` or empty, not an error.
 | `steiner_tree` | 12 different terminals |
 | `global_minimum_cut` | 2048 vertices |
 | `transitive_closure`, `transitive_reduction` | 8192 vertices |
+| `maximum_independent_set`, `minimum_vertex_cover` | 1024 vertices |
+| `minimum_dominating_set` | 4096 vertices |
+| `maximum_weight_matching` | 20 vertices in a component |
+| `chinese_postman` | 20 vertices of odd degree, if undirected |
 
 ## Errors
 
 | Error | When |
 | :--- | :--- |
-| `domain_error` | A graph of the wrong directedness; a vertex that does not exist; a negative weight where the interface forbids it; a cycle where an acyclic graph is needed; no terminals. |
+| `domain_error` | A graph of the wrong directedness; a vertex that does not exist; a negative weight where the interface forbids it; a cycle where an acyclic graph is needed; no terminals; a parameter out of range; scores of a graph without edges. |
 | `overflow` | The magnitudes of all weights together exceed `kMaxTotalWeight` = 2^61. |
+| `not_converged` | An iteration ran out of rounds, as Katz centrality does for too large an `alpha`; more maximal cliques than the limit. |
 | `not_implemented` | Beyond a limit above. |
 
 ## Example

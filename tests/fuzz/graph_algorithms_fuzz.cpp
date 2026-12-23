@@ -579,6 +579,716 @@ auto steiner(const Graph& g, const Longs& picks) -> fuzz::Verdict {
                  "not the lightest, or above the bound");
 }
 
+// --- Laws: networks ---------------------------------------------------------------------------
+
+using Scores = std::vector<double>;
+auto near(double a, double b) -> bool { return std::abs(a - b) <= 1e-9 * (1.0 + std::abs(a) + std::abs(b)); }
+auto near(const Scores& a, const Scores& b) -> bool {
+    return std::ranges::equal(a, b, [](double x, double y) { return near(x, y); });
+}
+auto total(const Scores& x) -> double { return std::ranges::fold_left(x, 0.0, std::plus<>{}); }
+
+// entry[u][v]: the weight of the arcs from u to v.
+auto adjacency(const Graph& g) -> std::vector<Scores> {
+    std::vector<Scores> a(g.vertex_count(), Scores(g.vertex_count(), 0.0));
+    for (const Edge& e : g.edges()) {
+        a[e.from][e.to] += static_cast<double>(e.weight);
+        if (!g.is_directed() && e.from != e.to) {
+            a[e.to][e.from] += static_cast<double>(e.weight);
+        }
+    }
+    return a;
+}
+auto onto(const std::vector<Scores>& a, const Scores& x) -> Scores {  // A^T x
+    Scores y(x.size(), 0.0);
+    for (std::size_t u = 0; u < x.size(); ++u) {
+        for (std::size_t v = 0; v < x.size(); ++v) {
+            y[v] += a[u][v] * x[u];
+        }
+    }
+    return y;
+}
+auto back(const std::vector<Scores>& a, const Scores& x) -> Scores {  // A x
+    Scores y(x.size(), 0.0);
+    for (std::size_t u = 0; u < x.size(); ++u) {
+        for (std::size_t v = 0; v < x.size(); ++v) {
+            y[u] += a[u][v] * x[v];
+        }
+    }
+    return y;
+}
+
+auto degrees(const Graph& g) -> fuzz::Verdict {
+    const VertexDegrees d = vertex_degrees(g);
+    for (Vertex v = 0; v < g.vertex_count(); ++v) {
+        std::size_t out = 0;
+        std::size_t in = 0;
+        for (const Edge& e : g.edges()) {
+            out += static_cast<std::size_t>(e.from == v) + static_cast<std::size_t>(!g.is_directed() && e.to == v);
+            in += static_cast<std::size_t>(e.to == v) + static_cast<std::size_t>(!g.is_directed() && e.from == v);
+        }
+        if (d.out[v] != out || d.in[v] != in) {
+            return "a wrong degree";
+        }
+    }
+    return fuzz::pass();
+}
+auto between(const Graph& g, bool weighted) -> fuzz::Verdict {
+    std::vector<Edge> edges(g.edges().begin(), g.edges().end());
+    for (Edge& e : edges) {
+        e.weight = weighted ? e.weight : 1;
+    }
+    const Graph h = Graph::make(g.vertex_count(), edges, direction(g)).value();
+    const RouteLength by = weighted ? RouteLength::weights : RouteLength::hops;
+    const std::size_t n = g.vertex_count();
+    Scores expected(n, 0.0);
+    Scores sum(n, 0.0);
+    Scores reaching(n, 0.0);
+    for (Vertex s = 0; s < n; ++s) {
+        const auto routes = simple_routes(h, s);
+        for (Vertex t = 0; t < n; ++t) {
+            std::int64_t least = kMax;
+            for (const GraphRoute& r : routes) {
+                least = r.vertices.back() == t ? std::min(least, r.length) : least;
+            }
+            if (s == t || least == kMax) {
+                continue;
+            }
+            sum[t] += static_cast<double>(least);
+            reaching[t] += 1.0;
+            Scores through(n, 0.0);
+            double count = 0.0;
+            for (const GraphRoute& r : routes) {
+                if (r.vertices.back() == t && r.length == least) {
+                    count += 1.0;
+                    for (const Vertex v : r.vertices) {
+                        through[v] += v == s || v == t ? 0.0 : 1.0;
+                    }
+                }
+            }
+            for (Vertex v = 0; v < n; ++v) {
+                expected[v] += through[v] / count / (g.is_directed() ? 1.0 : 2.0);
+            }
+        }
+    }
+    const auto found = betweenness_centrality(g, by);
+    if (!found || !near(*found, expected)) {
+        return "betweenness differs from the count of routes";
+    }
+    for (Vertex v = 0; v < n; ++v) {
+        const double k = reaching[v];
+        sum[v] = k == 0.0 ? 0.0 : k / sum[v] * k / (static_cast<double>(n) - 1.0);
+    }
+    const auto close = closeness_centrality(g, by);
+    return holds(close && near(*close, sum), "closeness differs from its definition");
+}
+auto dominant(const Graph& g) -> fuzz::Verdict {
+    const auto a = adjacency(g);
+    const auto x = eigenvector_centrality(g, {.iterations = 5000});
+    const std::size_t n = g.vertex_count();
+    if (!x) {
+        const bool empty = std::ranges::all_of(g.edges(), [](const Edge& e) { return e.weight == 0; });
+        return empty && x == std::unexpected(MathError::domain_error) ? fuzz::pass()
+               : !empty && x == std::unexpected(MathError::not_converged)  // two eigenvalues are too close
+                   ? fuzz::skip()
+                   : fuzz::Verdict{"failed"};
+    }
+    const Scores y = onto(a, *x);
+    const double value = total(y);
+    for (Vertex v = 0; v < n; ++v) {
+        if ((*x)[v] < 0.0 || std::abs(y[v] - value * (*x)[v]) > 1e-8 * (1.0 + value)) {
+            return "not an eigenvector";
+        }
+    }
+    // The trace of A^12 is the sum of the 12th powers of all eigenvalues.
+    double trace = 0.0;
+    for (Vertex v = 0; v < n && !g.is_directed(); ++v) {
+        Scores unit(n, 0.0);
+        unit[v] = 1.0;
+        for (int i = 0; i < 12; ++i) {
+            unit = onto(a, unit);
+        }
+        trace += unit[v];
+    }
+    return holds(near(total(*x), 1.0) && trace <= static_cast<double>(n) * std::pow(value, 12) * (1.0 + 1e-6),
+                 "a larger eigenvalue exists");
+}
+auto katz(const Graph& g, double fraction, double beta) -> fuzz::Verdict {
+    const auto a = adjacency(g);
+    const Scores into = onto(a, Scores(g.vertex_count(), 1.0));
+    const double most = std::ranges::max(into);
+    const double alpha = most == 0.0 ? fraction : fraction / most;
+    const auto x = katz_centrality(g, alpha, beta);
+    if (!x) {
+        return "it must converge for so small an alpha";
+    }
+    Scores y = onto(a, *x);
+    for (double& v : y) {
+        v = alpha * v + beta;
+    }
+    return holds(near(*x, y), "not a solution");
+}
+auto ranks(const Graph& g, double damping) -> fuzz::Verdict {
+    const auto x = page_rank(g, damping);
+    if (!x) {
+        return "failed";
+    }
+    const auto a = adjacency(g);
+    const double n = static_cast<double>(g.vertex_count());
+    Scores y(g.vertex_count(), (1.0 - damping) / n);
+    for (Vertex u = 0; u < g.vertex_count(); ++u) {
+        const double leaving = total(a[u]);
+        for (Vertex v = 0; v < g.vertex_count(); ++v) {
+            y[v] += damping * (*x)[u] * (leaving == 0.0 ? 1.0 / n : a[u][v] / leaving);
+        }
+    }
+    return holds(near(*x, y) && near(total(*x), 1.0), "not stationary");
+}
+auto hits(const Graph& g) -> fuzz::Verdict {
+    const auto x = hubs_and_authorities(g, {.iterations = 5000});
+    if (!x && x == std::unexpected(MathError::not_converged)) {
+        return fuzz::skip();  // two singular values are too close
+    }
+    const auto a = adjacency(g);
+    if (!x) {
+        return holds(std::ranges::all_of(g.edges(), [](const Edge& e) { return e.weight == 0; }), "failed");
+    }
+    Scores authority = onto(a, x->hub);
+    Scores hub = back(a, x->authority);
+    const double s = total(authority);
+    const double t = total(hub);
+    for (Vertex v = 0; v < g.vertex_count(); ++v) {
+        authority[v] /= s;
+        hub[v] /= t;
+    }
+    return holds(near(x->authority, authority) && near(x->hub, hub), "hubs and authorities do not agree");
+}
+auto cores(const Graph& g) -> fuzz::Verdict {
+    const auto core = core_numbers(g);
+    if (!core) {
+        return "failed";
+    }
+    const auto a = adjacency(g);
+    std::vector<std::size_t> expected(g.vertex_count(), 0);
+    for (std::size_t k = 1; k < g.vertex_count(); ++k) {
+        std::vector<bool> in(g.vertex_count(), true);
+        for (bool changed = true; changed;) {
+            changed = false;
+            for (Vertex v = 0; v < g.vertex_count(); ++v) {
+                std::size_t degree = 0;
+                for (Vertex w = 0; w < g.vertex_count(); ++w) {
+                    degree += in[w] && w != v && a[v][w] > 0.0 ? 1 : 0;
+                }
+                if (in[v] && degree < k) {
+                    in[v] = false;
+                    changed = true;
+                }
+            }
+        }
+        for (Vertex v = 0; v < g.vertex_count(); ++v) {
+            expected[v] = in[v] ? k : expected[v];
+        }
+    }
+    return holds(*core == expected, "not what is left after deleting vertices of small degree");
+}
+auto closed_triples(const Graph& g) -> fuzz::Verdict {
+    const std::size_t n = g.vertex_count();
+    const auto a = adjacency(g);
+    const auto count = triangle_counts(g);
+    const auto c = clustering(g);
+    if (!count || !c) {
+        return "failed";
+    }
+    double closed = 0.0;
+    double open = 0.0;
+    double sum = 0.0;
+    for (Vertex v = 0; v < n; ++v) {
+        double triangles = 0.0;
+        double pairs = 0.0;
+        for (Vertex x = 0; x < n; ++x) {
+            for (Vertex y = x + 1; y < n; ++y) {
+                if (x != v && y != v && a[v][x] > 0.0 && a[v][y] > 0.0) {
+                    pairs += 1.0;
+                    triangles += a[x][y] > 0.0 ? 1.0 : 0.0;
+                }
+            }
+        }
+        const double local = pairs == 0.0 ? 0.0 : triangles / pairs;
+        if (static_cast<double>((*count)[v]) != triangles || !near(c->local[v], local)) {
+            return "a wrong count at a vertex";
+        }
+        closed += triangles;
+        open += pairs;
+        sum += local;
+    }
+    return holds(near(c->average, sum / static_cast<double>(n)) && near(c->global, open == 0.0 ? 0.0 : closed / open),
+                 "a wrong summary");
+}
+auto quality(const Graph& g, const std::vector<std::size_t>& label) -> double {
+    // (1 / 2m) times the sum over all pairs of A - k k' / 2m; a loop counts twice.
+    auto a = adjacency(g);
+    double twice = 0.0;
+    Scores degree;
+    for (Vertex v = 0; v < g.vertex_count(); ++v) {
+        a[v][v] *= 2.0;
+        degree.push_back(total(a[v]));
+        twice += degree.back();
+    }
+    double q = 0.0;
+    for (Vertex u = 0; u < g.vertex_count(); ++u) {
+        for (Vertex v = 0; v < g.vertex_count(); ++v) {
+            q += label[u] == label[v] ? (a[u][v] - degree[u] * degree[v] / twice) / twice : 0.0;
+        }
+    }
+    return q;
+}
+auto partitioned(const Graph& g, const Longs& labels, std::int64_t seed) -> fuzz::Verdict {
+    std::vector<std::size_t> label;
+    for (Vertex v = 0; v < g.vertex_count(); ++v) {
+        label.push_back(index(labels[v]));
+    }
+    const bool empty = std::ranges::all_of(g.edges(), [](const Edge& e) { return e.weight == 0; });
+    const auto q = modularity(g, label);
+    if (q.has_value() == empty || (q && !near(*q, quality(g, label)))) {
+        return "modularity differs from its definition";
+    }
+    const auto found = louvain_communities(g, static_cast<std::uint64_t>(seed));
+    if (!found || found->label.size() != g.vertex_count()) {
+        return "failed";
+    }
+    if (empty) {
+        return holds(found->count == g.vertex_count(), "joined without an edge");
+    }
+    const double best = quality(g, found->label);
+    std::vector<std::size_t> alone(g.vertex_count());
+    std::iota(alone.begin(), alone.end(), std::size_t{0});
+    if (best < quality(g, alone) - 1e-9) {
+        return "worse than where it began";
+    }
+    for (std::size_t c = 0; c < found->count; ++c) {
+        for (std::size_t d = c + 1; d < found->count; ++d) {
+            auto joined = found->label;
+            std::ranges::replace(joined, d, c);
+            if (quality(g, joined) > best + 1e-9) {
+                return "joining two communities gains";
+            }
+        }
+    }
+    return fuzz::pass();
+}
+auto settled(const Graph& g, std::int64_t seed) -> fuzz::Verdict {
+    const auto found = label_propagation(g, static_cast<std::uint64_t>(seed));
+    if (!found) {
+        return "failed";
+    }
+    const auto a = adjacency(g);
+    for (Vertex v = 0; v < g.vertex_count(); ++v) {
+        Scores votes(found->count, 0.0);
+        for (Vertex w = 0; w < g.vertex_count(); ++w) {
+            votes[found->label[w]] += w == v ? 0.0 : a[v][w];
+        }
+        if (votes[found->label[v]] < std::ranges::max(votes)) {
+            return "another label is more frequent";
+        }
+    }
+    const auto parts = connected_components(g).value().label;
+    for (Vertex v = 0; v < g.vertex_count(); ++v) {
+        for (Vertex w = 0; w < g.vertex_count(); ++w) {
+            if (found->label[v] == found->label[w] && parts[v] != parts[w]) {
+                return "a label crossed between components";
+            }
+        }
+    }
+    return fuzz::pass();
+}
+
+// --- Laws: structure ------------------------------------------------------------------------
+
+// The faces that the rotations give: from each side of each edge, always on to the next edge.
+auto faces(const Graph& g, const std::vector<EdgeIds>& rotation) -> std::size_t {
+    // A side is an edge and the place where it is left: position i in the rotation of v.
+    using Side = std::pair<Vertex, std::size_t>;
+    std::map<EdgeId, std::vector<Side>> sides;
+    for (Vertex v = 0; v < rotation.size(); ++v) {
+        for (std::size_t i = 0; i < rotation[v].size(); ++i) {
+            sides[rotation[v][i]].emplace_back(v, i);
+        }
+    }
+    std::set<Side> seen;
+    std::size_t count = 0;
+    for (const auto& ends : sides | std::views::values) {
+        for (const Side& start : ends) {
+            if (seen.contains(start)) {
+                continue;
+            }
+            ++count;
+            for (Side at = start; seen.insert(at).second;) {
+                const auto& pair = sides.at(rotation[at.first][at.second]);
+                const Side other = pair.front() == at ? pair.back() : pair.front();
+                const std::size_t next = other.second + 1;
+                at = {other.first, next == rotation[other.first].size() ? 0 : next};
+            }
+        }
+    }
+    (void)g;
+    return count;
+}
+auto is_planar_drawing(const Graph& g, const std::vector<EdgeIds>& rotation) -> bool {
+    std::vector<EdgeIds> expected(g.vertex_count());
+    for (EdgeId e = 0; e < g.edge_count(); ++e) {
+        expected[g.edges()[e].from].push_back(e);
+        expected[g.edges()[e].to].push_back(e);
+    }
+    std::size_t isolated = 0;
+    for (Vertex v = 0; v < g.vertex_count(); ++v) {
+        if (rotation.size() != g.vertex_count() || !std::ranges::is_permutation(rotation[v], expected[v])) {
+            return false;
+        }
+        isolated += expected[v].empty() ? 1 : 0;
+    }
+    const std::size_t parts = connected_components(g).value().count;
+    return faces(g, rotation) + g.vertex_count() + isolated == 2 * parts + g.edge_count();
+}
+// Contracting the vertices of degree 2 must leave K5 or K3,3.
+auto is_kuratowski(const Graph& g, const EdgeIds& edges) -> bool {
+    std::vector<std::vector<Vertex>> at(g.vertex_count());
+    for (const EdgeId e : edges) {
+        at[g.edges()[e].from].push_back(g.edges()[e].to);
+        at[g.edges()[e].to].push_back(g.edges()[e].from);
+    }
+    for (Vertex v = 0; v < at.size(); ++v) {
+        if (at[v].size() == 2) {
+            const Vertex a = at[v].front();
+            const Vertex b = at[v].back();
+            if (a == b || std::ranges::contains(at[a], b)) {
+                return false;
+            }
+            std::ranges::replace(at[a], v, b);
+            std::ranges::replace(at[b], v, a);
+            at[v].clear();
+        }
+    }
+    std::size_t three = 0;
+    std::size_t four = 0;
+    std::vector<Edge> left;
+    std::map<Vertex, Vertex> number;
+    for (Vertex v = 0; v < at.size(); ++v) {
+        if (!at[v].empty()) {
+            number.emplace(v, number.size());
+            three += at[v].size() == 3 ? 1 : 0;
+            four += at[v].size() == 4 ? 1 : 0;
+        }
+    }
+    for (Vertex v = 0; v < at.size(); ++v) {
+        for (const Vertex w : at[v]) {
+            if (v < w) {
+                left.push_back({number.at(v), number.at(w)});
+            }
+        }
+    }
+    const Graph core = Graph::make(number.size(), left).value();
+    const auto simple = [&] {
+        std::set<std::pair<Vertex, Vertex>> pairs;
+        for (const Edge& e : left) {
+            pairs.emplace(e.from, e.to);
+        }
+        return pairs.size() == left.size();
+    };
+    return simple() && ((four == 5 && number.size() == 5) ||
+                        (three == 6 && number.size() == 6 && !bipartition(core)->side.empty()));
+}
+auto drawn(const Graph& g) -> fuzz::Verdict {
+    const auto p = planarity(g);
+    if (!p) {
+        return "failed";
+    }
+    if (p->planar) {
+        return holds(p->kuratowski.empty() && is_planar_drawing(g, p->rotation), "the drawing has crossings");
+    }
+    return holds(p->rotation.empty() && is_kuratowski(g, p->kuratowski), "not a Kuratowski subgraph");
+}
+
+// Vertices put into the faces of a triangle, one after the other, and some edges taken away.
+auto planar_graphs(std::size_t max_n) -> fuzz::Domain<Graph> {
+    return {.draw =
+                [=](fuzz::Source& s) {
+                    const std::size_t n = 3 + s.below(max_n - 2);
+                    Vertices name(n);
+                    std::iota(name.begin(), name.end(), Vertex{0});
+                    for (std::size_t i = n; i > 1; --i) {
+                        std::swap(name.at(i - 1), name.at(s.below(i)));
+                    }
+                    std::vector<std::array<Vertex, 3>> open{{0, 1, 2}, {0, 1, 2}};
+                    std::vector<Edge> edges{{0, 1}, {1, 2}, {0, 2}};
+                    for (Vertex v = 3; v < n; ++v) {
+                        const std::size_t f = s.below(open.size());
+                        const auto [a, b, c] = open[f];
+                        open[f] = {a, b, v};
+                        open.push_back({b, c, v});
+                        open.push_back({a, c, v});
+                        edges.append_range(std::array<Edge, 3>{{{a, v}, {b, v}, {c, v}}});
+                    }
+                    const double kept = 0.5 + 0.1 * static_cast<double>(s.below(6));
+                    std::erase_if(edges, [&](const Edge&) { return !s.chance(kept); });
+                    for (std::size_t i = edges.size(); i > 1; --i) {
+                        std::swap(edges.at(i - 1), edges.at(s.below(i)));
+                    }
+                    for (Edge& e : edges) {
+                        e = {name[e.from], name[e.to]};
+                    }
+                    return Graph::make(n, std::move(edges)).value();
+                },
+            .simpler = smaller};
+}
+auto drawable(const Graph& g) -> fuzz::Verdict {
+    const auto p = planarity(g);
+    return holds(p && p->planar && is_planar_drawing(g, p->rotation), "planar by construction, but not drawn");
+}
+
+auto near_of(const Graph& g) -> std::vector<std::set<Vertex>> {
+    std::vector<std::set<Vertex>> at(g.vertex_count());
+    for (const Edge& e : g.edges()) {
+        if (e.from != e.to) {
+            at[e.from].insert(e.to);
+            if (!g.is_directed()) {
+                at[e.to].insert(e.from);
+            }
+        }
+    }
+    return at;
+}
+auto chordal(const Graph& g) -> fuzz::Verdict {
+    const auto c = chordality(g);
+    if (!c) {
+        return "failed";
+    }
+    const auto at = near_of(g);
+    if (!c->hole.empty()) {
+        const std::size_t k = c->hole.size();
+        const std::set<Vertex> distinct(c->hole.begin(), c->hole.end());
+        for (std::size_t i = 0; i < k; ++i) {
+            for (std::size_t j = i + 1; j < k; ++j) {
+                const bool next = j == i + 1 || (i == 0 && j + 1 == k);
+                if (at[c->hole[i]].contains(c->hole[j]) != next) {
+                    return "not a cycle without chords";
+                }
+            }
+        }
+        return holds(k >= 4 && distinct.size() == k && c->elimination.empty(), "too short");
+    }
+    Vertices sorted = c->elimination;
+    std::ranges::sort(sorted);
+    if (!std::ranges::equal(sorted, std::views::iota(Vertex{0}, g.vertex_count()))) {
+        return "not an order of the vertices";
+    }
+    for (auto v = c->elimination.begin(); v != c->elimination.end(); ++v) {
+        for (auto a = std::next(v); a != c->elimination.end(); ++a) {
+            for (auto b = std::next(a); b != c->elimination.end(); ++b) {
+                if (at[*v].contains(*a) && at[*v].contains(*b) && !at[*a].contains(*b)) {
+                    return "the later neighbours are not joined";
+                }
+            }
+        }
+    }
+    return fuzz::pass();
+}
+
+// All sets of vertices that `good` accepts, as bit masks.
+template <class Good>
+auto subsets(std::size_t n, Good good) -> std::vector<std::uint64_t> {
+    std::vector<std::uint64_t> out;
+    for (std::uint64_t set = 0; set < std::uint64_t{1} << n; ++set) {
+        if (good(set)) {
+            out.push_back(set);
+        }
+    }
+    return out;
+}
+auto in(std::uint64_t set, Vertex v) -> bool { return (set >> v & 1U) != 0; }
+auto mask(const Vertices& vertices) -> std::uint64_t {
+    std::uint64_t set = 0;
+    for (const Vertex v : vertices) {
+        set |= std::uint64_t{1} << v;
+    }
+    return set;
+}
+auto cliques(const Graph& g) -> fuzz::Verdict {
+    const auto at = near_of(g);
+    const std::size_t n = g.vertex_count();
+    const auto is_clique = [&](std::uint64_t set) {
+        for (Vertex u = 0; u < n; ++u) {
+            for (Vertex v = u + 1; v < n; ++v) {
+                if (in(set, u) && in(set, v) && !at[u].contains(v)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    };
+    auto expected = subsets(n, [&](std::uint64_t set) {
+        if (!is_clique(set)) {
+            return false;
+        }
+        for (Vertex v = 0; v < n; ++v) {
+            if (!in(set, v) && is_clique(set | std::uint64_t{1} << v)) {
+                return false;
+            }
+        }
+        return true;
+    });
+    const auto found = maximal_cliques(g);
+    if (!found || !std::ranges::is_sorted(*found)) {
+        return "failed";
+    }
+    std::vector<std::uint64_t> masks;
+    for (const Vertices& c : *found) {
+        masks.push_back(mask(c));
+    }
+    std::ranges::sort(masks);
+    const auto fewer = maximal_cliques(g, expected.size() - 1);
+    return holds(masks == expected && !fewer && fewer == std::unexpected(MathError::not_converged),
+                 "not the maximal cliques");
+}
+auto vertex_sets(const Graph& g, std::int64_t budget) -> fuzz::Verdict {
+    const std::size_t n = g.vertex_count();
+    const auto at = near_of(g);
+    const auto independent = [&](std::uint64_t set) {
+        return std::ranges::none_of(g.edges(), [&](const Edge& e) { return in(set, e.from) && in(set, e.to); });
+    };
+    const auto covers = [&](std::uint64_t set) {
+        return std::ranges::all_of(g.edges(), [&](const Edge& e) { return in(set, e.from) || in(set, e.to); });
+    };
+    const auto dominates = [&](std::uint64_t set) {
+        std::uint64_t reached = set;
+        for (Vertex v = 0; v < n; ++v) {
+            for (const Vertex w : at[v]) {
+                reached |= in(set, v) ? std::uint64_t{1} << w : 0;
+            }
+        }
+        return reached + 1 == std::uint64_t{1} << n;
+    };
+    const auto acyclic = [&](std::uint64_t set) {
+        std::vector<Edge> rest;
+        for (const Edge& e : g.edges()) {
+            if (!in(set, e.from) && !in(set, e.to)) {
+                rest.push_back(e);
+            }
+        }
+        const Graph h = Graph::make(n, rest, direction(g)).value();
+        return g.is_directed() ? topological_order(h)->cycle.empty()
+                               : connected_components(h)->count + rest.size() == n;
+    };
+    const auto fits = [&](const Result<VertexSubset>& s, auto good, bool most, bool limited) {
+        const auto all = subsets(n, good);
+        const auto sizes = all | std::views::transform([](std::uint64_t x) { return std::popcount(x); });
+        const auto best = static_cast<std::size_t>(most ? std::ranges::max(sizes) : std::ranges::min(sizes));
+        if (!s || !std::ranges::is_sorted(s->vertices) || !std::ranges::contains(all, mask(s->vertices)) ||
+            std::popcount(mask(s->vertices)) != std::ssize(s->vertices)) {
+            return false;
+        }
+        const std::size_t size = s->vertices.size();
+        const bool bounded = most ? size <= best && best <= s->bound : s->bound <= best && best <= size;
+        return bounded && (limited || s->is_optimal());
+    };
+    for (const bool limited : {false, true}) {
+        const std::uint64_t nodes = limited ? static_cast<std::uint64_t>(budget) : kDefaultNodeBudget;
+        if (!g.is_directed()) {
+            if (!fits(maximum_independent_set(g, nodes), independent, true, limited)) {
+                return "not a largest independent set";
+            }
+            if (!fits(minimum_vertex_cover(g, nodes), covers, false, limited)) {
+                return "not a smallest vertex cover";
+            }
+        }
+        if (!fits(minimum_dominating_set(g, nodes), dominates, false, limited)) {
+            return "not a smallest dominating set";
+        }
+        if (!fits(minimum_feedback_vertex_set(g, nodes), acyclic, false, limited)) {
+            return "not a smallest feedback vertex set";
+        }
+    }
+    return fuzz::pass();
+}
+auto weighted_matching(const Graph& g) -> fuzz::Verdict {
+    const auto matches = [&](const EdgeIds& edges) {
+        std::set<Vertex> ends;
+        for (const EdgeId e : edges) {
+            ends.insert(g.edges()[e].from);
+            ends.insert(g.edges()[e].to);
+        }
+        return ends.size() == 2 * edges.size();
+    };
+    std::int64_t heaviest = 0;
+    std::pair<std::size_t, std::int64_t> most{0, 0};
+    for (std::uint64_t set = 0; set < std::uint64_t{1} << g.edge_count(); ++set) {
+        EdgeIds chosen;
+        for (EdgeId e = 0; e < g.edge_count(); ++e) {
+            if (in(set, e)) {
+                chosen.push_back(e);
+            }
+        }
+        if (matches(chosen)) {
+            heaviest = std::max(heaviest, weight(g, chosen));
+            most = std::max(most, std::pair{chosen.size(), weight(g, chosen)});
+        }
+    }
+    const auto any = maximum_weight_matching(g);
+    const auto largest = maximum_weight_matching(g, true);
+    if (!any || !largest || !matches(any->edges) || !matches(largest->edges) ||
+        weight(g, any->edges) != any->weight || weight(g, largest->edges) != largest->weight) {
+        return "not a matching of that weight";
+    }
+    if (std::pair{largest->edges.size(), largest->weight} != most ||
+        most.first != maximum_matching(g)->edges.size()) {
+        return "not the heaviest of the largest";
+    }
+    return holds(any->weight == heaviest, "not the heaviest");
+}
+auto postman(const Graph& g) -> fuzz::Verdict {
+    const auto walk = chinese_postman(g);
+    const auto labels = g.is_directed() ? strongly_connected_components(g)->label : connected_components(g)->label;
+    const bool possible = std::ranges::all_of(g.edges(), [&](const Edge& e) {
+        return labels[e.from] == labels[g.edges().front().from] && labels[e.to] == labels[e.from];
+    });
+    if (walk.has_value() != possible) {
+        return "found where there is none, or missed";
+    }
+    if (!possible || g.edge_count() == 0) {
+        return fuzz::pass();
+    }
+    const std::set<EdgeId> used(walk->edges.begin(), walk->edges.end());
+    if (!is_route(g, *walk) || walk->vertices.front() != walk->vertices.back() || used.size() != g.edge_count()) {
+        return "not a closed walk over all edges";
+    }
+    // Shortest routes over pairs of the place and the set of edges used.
+    using State = std::pair<Vertex, std::uint64_t>;
+    const State start{g.edges().front().from, 0};
+    std::map<State, std::int64_t> distance{{start, 0}};
+    std::set<std::pair<std::int64_t, State>> open{{0, start}};
+    while (!open.empty()) {
+        const auto [d, state] = *open.begin();
+        open.erase(open.begin());
+        const auto [v, set] = state;
+        if (v == start.first && set + 1 == std::uint64_t{1} << g.edge_count()) {
+            return holds(d == walk->length, "a shorter walk exists");
+        }
+        for (const Step& s : steps(g, v)) {
+            const State next{s.to, set | std::uint64_t{1} << s.edge};
+            const std::int64_t through = d + g.edges()[s.edge].weight;
+            const auto [at, fresh] = distance.try_emplace(next, through);
+            if (!fresh && at->second <= through) {
+                continue;
+            }
+            if (!fresh) {
+                open.erase({at->second, next});
+                at->second = through;
+            }
+            open.emplace(through, next);
+        }
+    }
+    return "no walk was found by exhaustive search";
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -594,6 +1304,8 @@ auto main() -> int {
     const auto vertex = integers(0, 7);
     const auto picks = vectors_of(integers(0, 6), 0, 4);
     const auto to_vertices = [](const Longs& v) { return Vertices(std::from_range, v | std::views::transform(index)); };
+    const PowerOptions brief{.tolerance = 1e-9, .iterations = 200};
+    const auto parameter = fuzz::mixed(fuzz::reals(0.0, 1.0), fuzz::any_real(), 0.2);
     return fuzz::Suite("graph_algorithms_fuzz", 400)
         .function("shortest_route",
                   [](const Graph& g, std::int64_t a, std::int64_t b) { return shortest_route(g, index(a), index(b)); },
@@ -623,6 +1335,33 @@ auto main() -> int {
         .function("approximate_steiner_tree",
                   [=](const Graph& g, const Longs& t) { return approximate_steiner_tree(g, to_vertices(t)); }, any,
                   picks)
+        .function("vertex_degrees", [](const Graph& g) { return vertex_degrees(g).out; }, any)
+        .function("closeness_centrality", [](const Graph& g) { return closeness_centrality(g, RouteLength::weights); }, any)
+        .function("betweenness_centrality", [](const Graph& g) { return betweenness_centrality(g, RouteLength::weights); }, any)
+        .function("eigenvector_centrality", [=](const Graph& g) { return eigenvector_centrality(g, brief); }, any)
+        .function("katz_centrality",
+                  [=](const Graph& g, double alpha, double beta) { return katz_centrality(g, alpha, beta, brief); }, any,
+                  parameter, parameter)
+        .function("page_rank", [=](const Graph& g, double damping) { return page_rank(g, damping, brief); }, any, parameter)
+        .function("hubs_and_authorities",
+                  [=](const Graph& g) { return hubs_and_authorities(g, brief).transform([](const HubScores& h) { return h.hub; }); }, any)
+        .function("core_numbers", core_numbers, any)
+        .function("triangle_counts", triangle_counts, any)
+        .function("clustering", [](const Graph& g) { return clustering(g).transform([](const Clustering& c) { return c.local; }); }, any)
+        .function("modularity",
+                  [=](const Graph& g, const Longs& c) { return modularity(g, to_vertices(c)); }, any,
+                  vectors_of(integers(0, 3), 0, 7))
+        .function("louvain_communities", [](const Graph& g) { return louvain_communities(g); }, any)
+        .function("label_propagation", [](const Graph& g) { return label_propagation(g); }, any)
+        .function("planarity", planarity, any)
+        .function("chordality", chordality, any)
+        .function("maximal_cliques", [](const Graph& g) { return maximal_cliques(g, 6); }, any)
+        .function("maximum_independent_set", [](const Graph& g) { return maximum_independent_set(g); }, any)
+        .function("minimum_vertex_cover", [](const Graph& g) { return minimum_vertex_cover(g); }, any)
+        .function("minimum_dominating_set", [](const Graph& g) { return minimum_dominating_set(g); }, any)
+        .function("minimum_feedback_vertex_set", [](const Graph& g) { return minimum_feedback_vertex_set(g); }, any)
+        .function("maximum_weight_matching", maximum_weight_matching, any, fuzz::one_of(std::vector<bool>{false, true}))
+        .function("chinese_postman", chinese_postman, any)
         .law("shortest", shortest, plain, vertex, vertex)
         .law("all_pairs", all_pairs, signs)
         .law("ranked", ranked, plain, vertex, vertex, integers(0, 12))
@@ -638,5 +1377,24 @@ auto main() -> int {
         .law("reduced", reduced, acyclic)
         .law("arborescence", arborescence, graphs(5, 10, Shape::directed, integers(-9, 9)), vertex)
         .law("steiner", steiner, graphs(8, 10, Shape::undirected, integers(0, 4)), vectors_of(integers(0, 7), 1, 6))
+        .law("degrees", degrees, plain)
+        .law("between", between, graphs(6, 10, Shape::either, integers(1, 3)), fuzz::one_of(std::vector<bool>{false, true}))
+        .law("dominant", dominant, graphs(7, 12, Shape::either, integers(0, 4)))
+        .law("katz", katz, plain, fuzz::reals(0.0, 0.9), fuzz::reals(-2.0, 2.0))
+        .law("ranks", ranks, plain, fuzz::reals(0.0, 0.95))
+        .law("hits", hits, plain)
+        .law("cores", cores, graphs(8, 20, Shape::undirected, integers(1, 1)))
+        .law("closed_triples", closed_triples, graphs(8, 18, Shape::undirected, integers(1, 1)))
+        .law("partitioned", partitioned, graphs(8, 14, Shape::undirected), vectors_of(integers(0, 3), 8, 8), integers(0, 999))
+        .law("settled", settled, graphs(9, 16, Shape::undirected), integers(0, 999))
+        .law("drawn", drawn, graphs(9, 22, Shape::undirected))
+        .law("drawn_sparse", drawn, graphs(14, 22, Shape::undirected))
+        .law("drawable", drawable, planar_graphs(40))
+        .law("chordal", chordal, graphs(8, 24, Shape::undirected))
+        .law("cliques", cliques, graphs(7, 20, Shape::undirected))
+        .law("vertex_sets", vertex_sets, graphs(7, 13, Shape::either), integers(0, 6))
+        .law("weighted_matching", weighted_matching, graphs(7, 9, Shape::undirected, integers(-3, 9)))
+        .law("postman", postman, graphs(5, 8, Shape::either))
+        .law("postman_streets", postman, graphs(4, 9, Shape::undirected, integers(0, 9), 4))
         .run();
 }
