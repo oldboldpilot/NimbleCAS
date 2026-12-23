@@ -3520,6 +3520,18 @@ target_link_libraries(finite_elements_tests
 add_test(NAME finite_elements_tests COMMAND finite_elements_tests)
 nimblecas_add_fuzz(finite_elements nimblecas_sparse_solvers nimblecas_stationary)
 
+# ---- nimblecas.finite_volumes : hyperbolic conservation laws (BL-025f) ----
+add_library(nimblecas_finite_volumes ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_finite_volumes PUBLIC
+  FILE_SET CXX_MODULES FILES src/finite_volumes/finite_volumes.cppm)
+target_sources(nimblecas_finite_volumes PRIVATE src/finite_volumes/finite_volumes.cpp)
+target_link_libraries(nimblecas_finite_volumes PUBLIC nimblecas_core std_module)
+add_executable(finite_volumes_tests tests/finite_volumes_tests.cpp)
+target_link_libraries(finite_volumes_tests
+  PRIVATE nimblecas_finite_volumes nimblecas_testing nimblecas_core std_module)
+add_test(NAME finite_volumes_tests COMMAND finite_volumes_tests)
+nimblecas_add_fuzz(finite_volumes)
+
 # ---- nimblecas.statistical_mechanics : ensembles, quantum gases, spin models ----
 add_library(nimblecas_statistical_mechanics ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_statistical_mechanics PUBLIC
