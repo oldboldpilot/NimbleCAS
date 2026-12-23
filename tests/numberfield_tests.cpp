@@ -1,8 +1,7 @@
 // Known answers for nimblecas.numberfield. Discriminants, indices and the (f, e) of the primes
 // were computed by sympy 1.14 (round_two, prime_decomp). Class numbers and fundamental units of
 // quadratic fields were computed by Dirichlet's analytic class number formula and by a search for
-// the least solution of t^2 - D u^2 = +-4; they agree with the published tables (OEIS A006641,
-// A003636). x^3 + x^2 - 2x + 8 is Dedekind's example of an index divisor.
+// the least solution of t^2 - D u^2 = +-4. x^3 + x^2 - 2x + 8 is Dedekind's example of an index divisor.
 // @author Olumuyiwa Oluwasanmi
 
 import std;

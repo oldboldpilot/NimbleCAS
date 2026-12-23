@@ -241,6 +241,7 @@ Additional linear algebra, numerics & simulation:
 | `nimblecas.matexp` | [matexp.md](reference/matexp.md) | Matrix exponential via Taylor / Padé / scaling-and-squaring. |
 | `nimblecas.matrix_functions` | [matrix_functions.md](reference/matrix_functions.md) | Exact exp(tA) and f(A) over Q in closed form; numerical exponential, logarithm, roots, sign, trigonometric and phi functions, Frechet derivative, Magnus and Baker-Campbell-Hausdorff series. |
 | `nimblecas.normal_forms` | [normal_forms.md](reference/normal_forms.md) | Canonical forms with transforming matrices: Smith and Hermite forms over Q[x], Smith-McMillan, Kronecker and Weyr forms, congruence. |
+| `nimblecas.numeric_forms` | [numeric_forms.md](reference/numeric_forms.md) | Canonical forms in double precision: generalized Schur, CS and generalized singular value decompositions, Takagi, Williamson, structured reductions. |
 | `nimblecas.eigen` | [eigen.md](reference/eigen.md) | Characteristic polynomial + rational eigenvalues/eigenvectors over `Q` (the `int64` tier `bigeigen` big-backs). |
 | `nimblecas.svd` | [svd.md](reference/svd.md) | Singular value decomposition + polar decomposition over `matrix`/`eigen`/`qrschur`: **numeric** thin SVD via one-sided Jacobi and polar decomposition, plus an **exact-over-`Q`** slice — `gram_matrix` (`AᵀA`) and `exact_singular_value_squares` (rational `σ²` with multiplicity; irrational `σ²` honestly absent; no exact irrational `σ` is ever returned). |
 | `nimblecas.frobenius` | [frobenius.md](reference/frobenius.md) | Rational (Frobenius) canonical form over `Q` (§7.2): invariant factors and minimal polynomial via the Smith normal form of `xI − A` over `Q[x]`, and the block-companion RCF — EXACT (needs no eigenvalues, unlike Jordan form); the transforming `P` is deliberately not returned. |
@@ -248,6 +249,7 @@ Additional linear algebra, numerics & simulation:
 | `nimblecas.numeigen` | [numeigen.md](reference/numeigen.md) | Numeric all-eigenvalue solver for real matrices: structure-aware dispatch (diagonal/triangular direct, Jacobi for symmetric, Francis double-shift real-Schur QR for general); `companion_eigenvalues` is the numeric polynomial root path under `solve`. |
 | `nimblecas.dynamics` | [dynamics.md](reference/dynamics.md) | Equilibria, exact Routh–Hurwitz asymptotic stability, and rational equilibrium classification. |
 | `nimblecas.floquet` | [floquet.md](reference/floquet.md) | Floquet theory: monodromy matrix, multipliers and exponents, the Floquet-Lyapunov factor, Hill and Mathieu equations, multipliers of periodic orbits. |
+| `nimblecas.planar_systems` | [planar_systems.md](reference/planar_systems.md) | Planar systems: equilibria and their indices, the criteria of Bendixson, Dulac, Poincare-Bendixson and Lienard with proofs in exact arithmetic, behaviour at infinity, first integrals. |
 | `nimblecas.powerseries` | [powerseries.md](reference/powerseries.md) | `Q[[x]]/(xᴺ)` truncated power series over `int64` `Rational`. |
 | `nimblecas.laurent` | [laurent.md](reference/laurent.md) | Truncated Laurent series over `Q` (§7): a finite principal part plus a truncated Taylor tail with order-tracked arithmetic; exact `valuation`/`residue`, series inversion, and rational-function expansion about a pole. |
 | `nimblecas.pade` | [pade.md](reference/pade.md) | Padé `[m/n]` rational approximant of a power series (exact-rational Toeplitz solve). |
@@ -257,6 +259,9 @@ Additional linear algebra, numerics & simulation:
 | `nimblecas.numbertheory` | [numbertheory.md](reference/numbertheory.md) | Extended GCD, `mod_inverse`, Miller–Rabin, `next_prime`, CRT, Jacobi — crypto number-theory over `BigInt`. |
 | `nimblecas.finite_field` | [finite_field.md](reference/finite_field.md) | Finite fields GF(p^n): arithmetic, orders, logarithms, irreducible polynomials, factoring of polynomials over them. |
 | `nimblecas.permutation_group` | [permutation_group.md](reference/permutation_group.md) | Permutation groups: Schreier-Sims, order and membership, classes, Sylow subgroups, series, character tables, cycle index and Polya counting. |
+| `nimblecas.abelian_group` | [abelian_group.md](reference/abelian_group.md) | Finitely generated abelian groups and their homomorphisms, modules over Q[x]. |
+| `nimblecas.galois` | [galois.md](reference/galois.md) | Galois groups of irreducible polynomials over Q up to degree 5, solvability by radicals. |
+| `nimblecas.numberfield` | [numberfield.md](reference/numberfield.md) | Rings of integers of number fields, ideals, factorization of primes, class groups and units of quadratic fields. |
 | `nimblecas.integers` | [integers.md](reference/integers.md) | Primality with certificates, factoring, arithmetic functions, roots and logarithms modulo m. |
 | `nimblecas.diophantine` | [diophantine.md](reference/diophantine.md) | Hermite form, linear systems, Pell and binary quadratic equations, sums of squares, coins, Dirichlet characters and Gauss sums, LLL. |
 | `nimblecas.padic` | [padic.md](reference/padic.md) | p-adic numbers with precision tracking, Hensel lifting, roots, exp and log, Hilbert symbols, Hasse-Minkowski. |
