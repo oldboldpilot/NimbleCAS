@@ -165,7 +165,8 @@ enum class Shuffle : std::uint8_t { out, in };  // whether the top card stays on
 // an odd number of cards, overflow above kMostCards.
 inline constexpr std::size_t kMostCards = std::size_t{1} << 26;
 [[nodiscard]] auto perfect_shuffle(std::size_t cards, Shuffle kind) -> Result<Indices>;
-// The number of shuffles that restore the deck, in time O(cards).
+// The number of shuffles that restore the deck, in time O(cards). domain_error for an odd number of
+// cards; overflow above kMostCards.
 [[nodiscard]] auto shuffle_order(std::size_t cards, Shuffle kind) -> Result<std::uint64_t>;
 // The shuffles that bring the top card to a place (Elmsley). domain_error unless place < cards.
 [[nodiscard]] auto shuffles_to_place(std::size_t cards, std::size_t place) -> Result<std::vector<Shuffle>>;

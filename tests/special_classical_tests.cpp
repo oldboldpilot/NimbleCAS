@@ -213,6 +213,7 @@ auto refusals(TestContext& t) -> void {
     refused(kelvin_ber(inf), MathError::domain_error, "ber(inf)");
     refused(elliptic_f(2.0, 1.0), MathError::domain_error, "F(2|1) diverges");
     refused(elliptic_pi_inc(1.5, 2.0, 0.3), MathError::domain_error, "Pi across its pole");
+    refused(carlson_rj(1.0, 2.0, 3.0, -1.0), MathError::not_implemented, "R_J as a principal value");
     refused(riemann_zeta(1.0), MathError::domain_error, "zeta(1) is a pole");
     refused(riemann_zeta(-501.5), MathError::overflow, "zeta(-501.5) overflows");
     refused(dirichlet_beta(-189.5), MathError::overflow, "beta(-189.5) overflows");

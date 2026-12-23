@@ -1,0 +1,293 @@
+// Tests for nimblecas.multibody. Each expected value is a closed form, stated beside it.
+// @author Olumuyiwa Oluwasanmi
+
+import std;
+import nimblecas.core;
+import nimblecas.quaternion;
+import nimblecas.special;
+import nimblecas.simulation;
+import nimblecas.multibody;
+import nimblecas.testing;
+
+using namespace nimblecas;
+using namespace nimblecas::sim;
+using testing::TestContext;
+using testing::TestSuite;
+
+namespace {
+
+auto run(TestContext& t, const Mechanism& m, double end, std::size_t samples = 101) -> Motion {
+    const auto r = simulate_mechanism(m, end, {.samples = samples});
+    t.expect(r.has_value(), r ? "" : r.error().message);
+    return r ? *r : Motion{};
+}
+
+auto diagonal(double a, double b, double c) -> RotationMatrix {
+    return {{{a, 0, 0}, {0, b, 0}, {0, 0, c}}};
+}
+
+auto spread(const std::vector<double>& energy, const std::vector<double>& work) -> double {
+    double out = 0.0;
+    auto w = work.begin();
+    for (const double e : energy) {
+        out = std::max(out, std::abs(e - energy.front() - *w++));
+    }
+    return out;
+}
+
+// The quaternion of a turn by `angle` about the y axis.
+auto about_y(double angle) -> std::array<double, 4> {
+    return {std::cos(angle / 2), 0, std::sin(angle / 2), 0};
+}
+
+}  // namespace
+
+auto main() -> int {
+    return TestSuite("nimblecas.multibody")
+        .test("torque-free symmetric top",
+              [](TestContext& t) {
+                  // I = diag(2, 2, 3): w3 stays, (w1, w2) turns at (I3 - I1) / I1 w3 = w3 / 2.
+                  const Mechanism m{.bodies = {{.name = "top", .inertia = diagonal(2, 2, 3),
+                                                .angular_velocity = {0.4, 0, 5}}},
+                                    .joints = {}, .loads = {}, .gravity = {0, 0, 0}};
+                  const auto r = run(t, m, 4, 9);
+                  if (r.states.empty()) {
+                      return;
+                  }
+                  const auto& last = r.states.back().front();
+                  t.expect(std::abs(last.angular_velocity[0] - 0.4 * std::cos(2.5 * 4)) < 1e-8 &&
+                               std::abs(last.angular_velocity[1] - 0.4 * std::sin(2.5 * 4)) < 1e-8 &&
+                               std::abs(last.angular_velocity[2] - 5) < 1e-9,
+                           "precession");
+                  // The angular momentum keeps its direction in the world.
+                  const auto first = angular_momentum(m, r.states.front());
+                  const auto end = angular_momentum(m, r.states.back());
+                  t.expect(first && end && std::abs((*first)[0] - (*end)[0]) < 1e-8 &&
+                               std::abs((*first)[1] - (*end)[1]) < 1e-8 &&
+                               std::abs((*first)[2] - (*end)[2]) < 1e-8,
+                           "momentum");
+                  t.expect(spread(r.energy, r.work) < 1e-9, "energy");
+              })
+        .test("the intermediate axis",
+              [](TestContext& t) {
+                  // I = diag(1, 2, 3). Near a spin w about the second axis the small components
+                  // grow as exp(s t), s = w sqrt((I2 - I1) (I3 - I2) / (I1 I3)) = w / sqrt 3;
+                  // about the first or third they stay small.
+                  const auto spin = [&](Vector3 w, double end) {
+                      const Mechanism m{.bodies = {{.name = "b", .inertia = diagonal(1, 2, 3),
+                                                    .angular_velocity = w}},
+                                        .joints = {}, .loads = {}, .gravity = {0, 0, 0}};
+                      return run(t, m, end, 201);
+                  };
+                  const double e = 1e-7;
+                  const auto middle = spin({e, 3, 0}, 6);
+                  if (middle.states.empty()) {
+                      return;
+                  }
+                  const double s = 3 / std::sqrt(3.0);
+                  const double w1 = middle.states.back().front().angular_velocity[0];
+                  // w1 = e cosh(s t) while small.
+                  t.expect(std::abs(w1 / (e * std::cosh(s * 6)) - 1) < 1e-3,
+                           std::format("growth {}", w1 / (e * std::cosh(s * 6))));
+                  for (const Vector3& w : {Vector3{3, 0.001, 0}, Vector3{0, 0.001, 3}}) {
+                      const auto stable = spin(w, 20);
+                      t.expect(std::ranges::all_of(stable.states,
+                                                   [](const std::vector<BodyState>& at) {
+                                                       return std::abs(
+                                                                  at.front().angular_velocity[1]) <
+                                                              0.0025;
+                                                   }),
+                               "stable");
+                  }
+              })
+        .test("heavy symmetric top",
+              [](TestContext& t) {
+                  // A top on a fixed point, the axis the body z: with u = cos of the tilt,
+                  // u'^2 = (a - b u) (1 - u^2) - (p - q u)^2, b = 2 m g l / I, q = I3 w3 / I,
+                  // p the vertical momentum / I. Released with no precession at tilt t0:
+                  // u(t) = u1 + (u2 - u1) sn^2(k t + K, m), the roots u1 < u2 = cos t0 < u3.
+                  const double mass = 1;
+                  const double l = 0.5;
+                  const double across = 0.02;  // about the centre, across the axis
+                  const double axial = 0.01;
+                  const double spin = 60;
+                  const double tilt = 0.6;
+                  const double gravity = 9.81;
+                  const std::array<double, 4> q = about_y(tilt);
+                  const Vector3 centre{l * std::sin(tilt), 0, l * std::cos(tilt)};
+                  // At rest but for the spin, which leaves the centre still.
+                  const Mechanism m{
+                      .bodies = {{.name = "top", .mass = mass,
+                                  .inertia = diagonal(across, across, axial), .position = centre,
+                                  .orientation = q, .angular_velocity = {0, 0, spin}}},
+                      .joints = {{.type = JointType::spherical, .a = world_body, .b = 0,
+                                  .point_a = {0, 0, 0}, .point_b = {0, 0, -l}}},
+                      .loads = {}, .gravity = {0, 0, -gravity}};
+                  const double i1 = across + mass * l * l;
+                  const double b = 2 * mass * gravity * l / i1;
+                  const double qq = axial * spin / i1;
+                  const double u0 = std::cos(tilt);
+                  // Here a = b u0 and p = q u0, so the right side is
+                  // (u0 - u) (b (1 - u^2) - q^2 (u0 - u)).
+                  const double half = qq * qq / (2 * b);
+                  const double u1 = half - std::sqrt(half * half - 2 * half * u0 + 1);
+                  const double u3 = half + std::sqrt(half * half - 2 * half * u0 + 1);
+                  const double m2 = (u0 - u1) / (u3 - u1);
+                  const double rate = std::sqrt(b * (u3 - u1)) / 2;
+                  const auto quarter = elliptic_k(m2);
+                  t.expect(quarter.has_value(), "modulus");
+                  if (!quarter) {
+                      return;
+                  }
+                  const auto r = run(t, m, 1, 21);
+                  if (r.states.empty()) {
+                      return;
+                  }
+                  double worst = 0.0;
+                  auto at = r.times.begin();
+                  for (const auto& states : r.states) {
+                      const auto sn = jacobi_elliptic(rate * *at++ + *quarter, m2);
+                      const auto& s = states.front();
+                      const double u = s.position[2] / l;
+                      const double want = u1 + (u0 - u1) * (sn ? sn->sn * sn->sn : 0.0);
+                      worst = std::max(worst, std::abs(u - want));
+                  }
+                  t.expect(worst < 1e-7, std::format("nutation off by {}", worst));
+                  t.expect(spread(r.energy, r.work) < 1e-7 && r.drift < 1e-8 && r.redundant == 0,
+                           "energy and joint");
+              })
+        .test("four-bar linkage",
+              [](TestContext& t) {
+                  // Ground pivots at (0, 0) and (d, 0) in the x-z plane, crank a, coupler b,
+                  // follower c. Four revolute joints in space repeat three equations.
+                  const double a = 0.4;
+                  const double b = 1.0;
+                  const double c = 0.8;
+                  const double d = 1.0;
+                  const double crank = 1.2;
+                  // The end of the crank, and the joint of coupler and follower above the line.
+                  const std::array<double, 2> p{a * std::cos(crank), a * std::sin(crank)};
+                  const auto joint_of = [&](double x, double z) {
+                      const double ex = d - x;
+                      const double ez = -z;
+                      const double f = std::hypot(ex, ez);
+                      const double along = (b * b - c * c + f * f) / (2 * f);
+                      const double up = std::sqrt(b * b - along * along);
+                      return std::array<double, 2>{x + (along * ex - up * ez) / f,
+                                                   z + (along * ez + up * ex) / f};
+                  };
+                  const auto j = joint_of(p[0], p[1]);
+                  // A rod along its body x axis from (x0, z0) to (x1, z1).
+                  const auto rod = [&](std::string name, double x0, double z0, double x1,
+                                       double z1) {
+                      const double len = std::hypot(x1 - x0, z1 - z0);
+                      const double angle = std::atan2(z1 - z0, x1 - x0);
+                      const double thin = len * len / 12;
+                      return RigidBody{.name = std::move(name), .mass = len,
+                                       .inertia = diagonal(0.001 * len, len * thin, len * thin),
+                                       .position = {(x0 + x1) / 2, 0, (z0 + z1) / 2},
+                                       .orientation = about_y(-angle)};
+                  };
+                  const auto revolute = [](std::size_t one, std::size_t two, Vector3 at_one,
+                                           Vector3 at_two) {
+                      return Joint{.type = JointType::revolute, .a = one, .b = two,
+                                   .point_a = at_one, .point_b = at_two, .axis_a = {0, 1, 0},
+                                   .axis_b = {0, 1, 0}};
+                  };
+                  const Mechanism m{
+                      .bodies = {rod("crank", 0, 0, p[0], p[1]),
+                                 rod("coupler", p[0], p[1], j[0], j[1]),
+                                 rod("follower", d, 0, j[0], j[1])},
+                      .joints = {revolute(world_body, 0, {0, 0, 0}, {-a / 2, 0, 0}),
+                                 revolute(0, 1, {a / 2, 0, 0}, {-b / 2, 0, 0}),
+                                 revolute(1, 2, {b / 2, 0, 0}, {c / 2, 0, 0}),
+                                 revolute(world_body, 2, {d, 0, 0}, {-c / 2, 0, 0})},
+                      .loads = {}, .gravity = {0, 0, -9.81}};
+                  const auto r = run(t, m, 2, 41);
+                  if (r.states.empty()) {
+                      return;
+                  }
+                  // 4 x 5 equations, 18 coordinates, 1 freedom.
+                  t.expect(r.redundant == 3, std::format("redundant {}", r.redundant));
+                  double worst = 0.0;
+                  double moved = 0.0;
+                  for (const auto& states : r.states) {
+                      // The follower's centre is where the positions of the crank put it.
+                      const double x = 2 * states.at(0).position[0];
+                      const double z = 2 * states.at(0).position[2];
+                      const auto want = joint_of(x, z);
+                      const auto& f = states.at(2).position;
+                      worst = std::max({worst, std::abs(f[0] - (d + want[0]) / 2),
+                                        std::abs(f[2] - want[1] / 2), std::abs(f[1])});
+                      moved = std::max(moved, std::abs(x - p[0]));
+                  }
+                  t.expect(worst < 1e-7, std::format("closure off by {}", worst));
+                  t.expect(moved > 0.1, "it moves");
+                  t.expect(spread(r.energy, r.work) < 1e-7, "energy");
+              })
+        .test("each joint keeps its freedom",
+              [](TestContext& t) {
+                  // A block at rest under gravity and a force and torque: from each joint only the
+                  // motion it allows. The axis is x, gravity is -z, the pull (3, 0, 0), the
+                  // torque (2, 0, 0), mass 2, inertia 1: along the axis x = 3 t^2 / 4, about it
+                  // the angle is t^2.
+                  const auto with = [&](JointType type, Vector3 axis_b) {
+                      const Mechanism m{
+                          .bodies = {{.name = "b", .mass = 2}},
+                          .joints = {{.type = type, .a = world_body, .b = 0, .point_a = {0, 0, 0},
+                                      .point_b = {0, 0, 0}, .axis_a = {1, 0, 0},
+                                      .axis_b = axis_b}},
+                          .loads = {{.body = 0,
+                                     .wrench = [](double, std::span<const BodyState>) {
+                                         return Wrench{.force = {3, 0, 0}, .torque = {2, 0, 0}};
+                                     }}},
+                          .gravity = {0, 0, -9.81}};
+                      return run(t, m, 1, 3);
+                  };
+                  const auto moved = [](const Motion& r, double along, double angle) {
+                      if (r.states.empty()) {
+                          return false;
+                      }
+                      const auto& s = r.states.back().front();
+                      return std::abs(s.position[0] - along) < 1e-8 &&
+                             std::abs(s.position[2]) < 1e-8 &&
+                             std::abs(s.orientation[0] - std::cos(angle / 2)) < 1e-8 &&
+                             std::abs(s.orientation[1] - std::sin(angle / 2)) < 1e-8;
+                  };
+                  t.expect(moved(with(JointType::revolute, {1, 0, 0}), 0, 1), "revolute");
+                  t.expect(moved(with(JointType::prismatic, {1, 0, 0}), 0.75, 0), "prismatic");
+                  t.expect(moved(with(JointType::cylindrical, {1, 0, 0}), 0.75, 1), "cylindrical");
+                  t.expect(moved(with(JointType::fixed, {1, 0, 0}), 0, 0), "fixed");
+                  // The universal joint of x and y lets the turn about x happen.
+                  t.expect(moved(with(JointType::universal, {0, 1, 0}), 0, 1), "universal");
+                  t.expect(moved(with(JointType::spherical, {1, 0, 0}), 0, 1), "spherical");
+                  const auto loaded = with(JointType::prismatic, {1, 0, 0});
+                  t.expect(spread(loaded.energy, loaded.work) < 1e-8, "work of the loads");
+              })
+        .test("forces in the body frame and refusals",
+              [](TestContext& t) {
+                  // A thrust along the body x of a body turning at 1 rad/s about z:
+                  // v = (sin t, 1 - cos t).
+                  const Mechanism m{
+                      .bodies = {{.name = "r", .angular_velocity = {0, 0, 1}}},
+                      .joints = {},
+                      .loads = {{.body = 0,
+                                 .wrench = [](double, std::span<const BodyState>) {
+                                     return Wrench{.force = {1, 0, 0}, .body_frame = true};
+                                 }}},
+                      .gravity = {0, 0, 0}};
+                  const auto r = run(t, m, 2, 3);
+                  t.expect(!r.states.empty() &&
+                               std::abs(r.states.back()[0].velocity[0] - std::sin(2.0)) < 1e-8 &&
+                               std::abs(r.states.back()[0].velocity[1] - (1 - std::cos(2.0))) < 1e-8,
+                           "thrust");
+                  auto bad = m;
+                  bad.bodies[0].mass = 0;
+                  t.expect(!simulate_mechanism(bad, 1).has_value(), "mass");
+                  auto apart = m;
+                  apart.joints = {{.type = JointType::spherical, .a = world_body, .b = 0,
+                                   .point_a = {1, 0, 0}}};
+                  t.expect(!simulate_mechanism(apart, 1).has_value(), "apart");
+              })
+        .run();
+}

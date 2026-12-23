@@ -1,89 +1,72 @@
 # nimblecas.fields
 
-Spatially distributed components for [`nimblecas.simulation`](simulation.md). Each one is
-discretised in space and coupled to lumped parts through pins: one-dimensional finite elements
-(heat rod, cantilever, liquid line), finite differences (reaction-diffusion) and Chebyshev
-collocation (spectral rod). Each function returns a `Component` whose variables are the nodal
-values, so it joins a `Model` like any lumped component. Namespace `nimblecas::sim`.
+**Author:** Olumuyiwa Oluwasanmi
 
-Each pin `p` of a component has two variables: `p_x` (across) and `p_f` (through). For a thermal
-pin, `p_x` is the temperature and `p_f` the heat flow.
+Source: `src/fields/fields.cppm`
 
-## Honesty boundary
+Components with a distribution in space, for use in [`simulation`](simulation.md). Each one is
+discretised in space and joins lumped parts through its pins. The module uses one-dimensional
+finite elements (heat rod, cantilever, liquid line), finite differences (reaction-diffusion) and
+Chebyshev collocation (spectral rod). Namespace `nimblecas::sim`.
 
-- One space dimension. The element, finite-difference and reaction-diffusion meshes are uniform.
-  `spectral_rod` uses Chebyshev points, which are not uniform.
-- The discretisation is fixed. There is no error estimate and no adaptivity: the number of
-  elements, or the degree, is the caller's choice.
-- A nodal value that a source holds must start at the source's value. Otherwise the simulation
-  reports inconsistent initial values.
-- `thermoelastic_bar` is quasi-static and one way. The strain does not change the temperature, and
-  the work of expansion is booked as supplied energy.
-- `spectral_rod` has no energy account. It sets no stored energy, loss or supply.
-- `cantilever` is clamped at one end and free at the other, with a point load at the tip only. It
-  is Euler-Bernoulli with small deflection.
-- `fluid_line` is linear acoustics. Its resistance is linear in the volume flow, as in laminar
-  flow, and it has no convective terms.
-- No plates, no two- or three-dimensional parts, and no free surfaces.
-- Fluid-structure coupling is only through the pins of a line, `a` and `b`.
+```cpp
+import nimblecas.fields;
+```
+
+Each function returns a `Component` (or a `Result<Component>`), whose variables are the nodal
+values. A nodal value that a source holds must start at the source's value. Otherwise the
+simulation reports inconsistent initial values.
+
+## Limits
+
+- Uniform meshes, except the Chebyshev points of `spectral_rod`.
+- `heat_rod`, `electrothermal_rod`, `thermoelastic_bar`, `reaction_diffusion` and `fluid_line`: 1 to `max_elements` (200) elements or sections.
+- `cantilever`: 1 to 20 elements.
+- `spectral_rod`: degree from 2 to 40, which is 3 to 41 collocation points.
+- Length, area, and every material constant must be positive.
+
+## Types
+
+| Name | Meaning |
+| :--- | :--- |
+| `Rod` | `elements` (10), `length` (1), `area` (1), `conductivity` (1), `capacity` (heat capacity per volume, 1), and `temperature` (uniform at the start, 0). |
+| `Beam` | `elements` (4, at most 20), `length` (1), `rigidity` (the product E I, 1), and `line_density` (mass per length, 1). |
+| `Line` | `sections` (10), `length` (1), `area` (1), `density` (1000), `bulk_modulus` (2.2e9), `resistance` (pressure drop per volume flow and per length, 0), and `pressure` (uniform at the start, 0). |
+| `max_elements` | The constant 200. |
 
 ## API
 
-`Rod` has the fields `elements` (10), `length` (1), `area` (1), `conductivity` (1), `capacity` (1,
-heat capacity per volume) and `temperature` (0, uniform at the start). `Beam` has `elements` (4,
-at most 20), `length` (1), `rigidity` (1, E I) and `line_density` (1). `Line` has `sections` (10),
-`length` (1), `area` (1), `density` (1000), `bulk_modulus` (2.2e9), `resistance` (0, pressure drop
-per volume flow and per length) and `pressure` (0, uniform at the start). The constant
-`max_elements` is 200.
-
-| Function | Pins | Variables and parameters |
-|---|---|---|
-| `heat_rod(name, rod)` | thermal `a` (x = 0), `b` | `T0` ... `Tn`; parameters `k`, `m` |
-| `electrothermal_rod(name, rod, resistivity, coefficient, reference)` | thermal `a`, `b`; electrical `p`, `n` | `T0` ... `Tn`; parameters `k`, `m`, `r`, `alpha`, `reference` |
-| `thermoelastic_bar(name, rod, expansion, young)` | thermal `a`, `b`; translational `left`, `right` | `T0` ... `Tn`, `growth`; parameters `k`, `m`, `expansion`, `compliance`, `start` |
-| `cantilever(name, beam)` | translational `tip` | `w1` ... `wn` (deflection), `s1` ... `sn` (slope), `dw1` ... `dwn`, `ds1` ... `dsn` (speeds) |
-| `reaction_diffusion(name, elements, length, area, diffusivity, reaction, initial)` | chemical `a`, `b` | `u0` ... `un`; parameters `k`, `volume` |
-| `spectral_rod(name, degree, length, diffusivity, conductance, initial)` | thermal `a`, `b` | `u0` ... `uN`, N = degree; parameters `d`, `g` |
-| `fluid_line(name, line)` | fluid `a`, `b` | `p0` ... `pn`, `q0` ... `q(n-1)`; parameters `inertance`, `compliance`, `r` |
-
-`initial` is a function of position `x` in `[0, length]`. `reaction_diffusion` calls it at the
-nodes, and `spectral_rod` at the Chebyshev points. The `reaction` argument is an expression in the
-symbol `u`.
+| Function | Takes and returns |
+| :--- | :--- |
+| `heat_rod(name, rod)` | Linear elements with the consistent mass matrix. Thermal pins `a` (at x = 0) and `b`; the temperatures T0 to Tn are the variables. An open end is insulated. `stored` is the heat held, linear in the temperatures. |
+| `electrothermal_rod(name, rod, resistivity, coefficient, reference)` | A heat rod that carries a current from pin `p` to pin `n`. The resistivity at a node is `resistivity (1 + coefficient (T - reference))`. Half of each element's Joule heat goes to each of its nodes. |
+| `thermoelastic_bar(name, rod, expansion, young)` | A heat rod that lengthens with its temperature, with translational pins `left` and `right`. Quasi-static and one way: the strain does not change the temperature, so the work of expansion is booked as supplied. |
+| `cantilever(name, beam)` | An Euler-Bernoulli cantilever clamped at x = 0, with cubic Hermite elements and consistent mass. The translational pin `tip` gives its deflection and the force there. The variables are w1 to wn (deflections), s1 to sn (slopes), and their speeds. |
+| `reaction_diffusion(name, elements, length, area, diffusivity, reaction, initial)` | u_t = diffusivity u_xx + reaction(u) on (0, length). The nodes u0 to un are lumped; `reaction` is an expression in `u`; `initial` gives the start value at each position. The chemical pins `a` and `b` at the ends carry no flux when open. |
+| `spectral_rod(name, degree, length, diffusivity, conductance, initial)` | u_t = diffusivity u_xx on (0, length), by collocation at degree + 1 Chebyshev points. The thermal pins `a` and `b` hold the end values, which must be driven. Their through variables are the heat flows `conductance du/dx` at the ends. It has no energy account. |
+| `fluid_line(name, line)` | Waves in a compressible liquid: a ladder of inertances and compliances, with half a compliance at each end. Fluid pins `a` and `b`. |
 
 ## Errors
 
-Every function returns `Result<Component>`. The only error these functions produce is
-`MathError::domain_error`, for a value outside the range below. Errors from simulating or
-linearizing a model with these components are those described in
-[simulation.md](simulation.md).
-
-| Function | Requires |
-|---|---|
-| `heat_rod` | 1 to 200 elements; `length`, `area`, `conductivity`, `capacity` positive and finite; `temperature` finite |
-| `electrothermal_rod` | as `heat_rod`; `resistivity` positive; `coefficient + reference` finite |
-| `thermoelastic_bar` | as `heat_rod`; `young` positive; `expansion` finite |
-| `cantilever` | 1 to 20 elements; `length`, `rigidity`, `line_density` positive |
-| `reaction_diffusion` | 1 to 200 elements; `length`, `area`, `diffusivity` positive; `initial` not null |
-| `spectral_rod` | degree 2 to 40; `length`, `diffusivity`, `conductance` positive; `initial` not null |
-| `fluid_line` | 1 to 200 sections; `length`, `area`, `density`, `bulk_modulus` positive; `resistance` not negative; `resistance + pressure` finite |
+Each function returns `domain_error` for a size outside its limit, or for a length, area or material
+constant that is not positive. A `null` initial function in `spectral_rod` is also a `domain_error`.
 
 ## Example
 
-From the heat conduction test: a rod with its ends held at 300 and 400, the right end following a
-ramp.
+From the test `heat conduction` in `tests/fields_tests.cpp`. Four elements of length 2 and area 0.5,
+with conductivity 8. The ends are held at 300 and 400 (the second with a ramp). The steady profile is
+linear, and the flow is k A dT / L = 200.
 
 ```cpp
-using namespace nimblecas;
 using namespace nimblecas::sim;
-auto num = [](double v) { return Expr::real(v); };
 const auto rod = heat_rod("r", {.elements = 4, .length = 2, .area = 0.5,
                                 .conductivity = 8, .capacity = 1, .temperature = 300});
-const auto ramp = num(400).add(num(-100).mul(Expr::apply("exp", {num(-20).mul(time_symbol())})));
-const Model m{.components = {temperature_source("a", num(300)), *rod,
-                             temperature_source("b", ramp)},
-              .connections = {{"a.port", "r.a"}, {"r.b", "b.port"}}};
-const auto run = simulate(m, 10);
-const auto t1 = series(*run, "r.T1");  // at t = 10, T1 is 325: the profile is linear
+// Simulated to time 10: r.T1 is 325 and r.b_f (the flow at b) is 200.
 ```
 
-Author: Olumuyiwa Oluwasanmi
+## See also
+
+- [`simulation`](simulation.md): the model and simulator these components join.
+- [`multiphysics`](multiphysics.md): lumped couplings.
+- [`blocks`](blocks.md): lookup tables, quantisers and state machines.
+- [Documentation hub](../Index.md)
