@@ -259,6 +259,26 @@ auto elasticity(TestContext& t) -> void {
     t.expect(solve_elasticity(bar, {}).error_or(MathError::overflow) == MathError::domain_error, "nothing held");
 }
 auto adaptivity(TestContext& t) -> void {
+    // Elements of degree 2 with a = 1 + x y and u = sin(2 x) exp(y): the estimate falls with h^2, as the error does.
+    const EllipticProblem smooth{.diffusion = [](const FePoint& p) { return 1 + p.front() * p.at(1); },
+                                 .source = [](const FePoint& p) {
+                                     const double x = p.front();
+                                     const double y = p.at(1);
+                                     return std::exp(y) * ((3 * (1 + x * y) - x) * std::sin(2 * x) - 2 * y * std::cos(2 * x));
+                                 },
+                                 .dirichlet = [](const FePoint& p) { return std::optional{std::sin(2 * p.front()) * std::exp(p.at(1))}; }};
+    const auto size_of = [&](std::size_t n) {
+        return rectangle_mesh(1, 1, n, n).and_then([](const SimplexMesh& m) { return make_space(m, 2); }).and_then([&](const FeSpace& space) {
+            return solve_elliptic(space, smooth).and_then([&](const std::vector<double>& u) { return estimate_error(space, smooth, u); });
+        }).transform([](const std::vector<double>& e) { return std::sqrt(std::transform_reduce(e.begin(), e.end(), e.begin(), 0.0)); });
+    };
+    const auto order = zip_results(size_of(8), size_of(16)).transform([](const auto& e) { return std::log2(std::get<0>(e) / std::get<1>(e)); });
+    t.expect_that(order, [](double v) { return v > 1.8 && v < 2.2; }, "the estimate for degree 2");
+    // The squares of these indicators overflow, and the estimate does not.
+    const auto great = rectangle_mesh(1, 1, 2, 2).and_then([](const SimplexMesh& m) {
+        return solve_adaptively(m, {.source = [](const FePoint&) { return 2e154; }, .dirichlet = [](const FePoint&) { return std::optional{0.0}; }}, {.max_nodes = 5});
+    });
+    t.expect_that(great, [](const AdaptiveSolution& s) { return std::isfinite(s.history.back().second) && s.history.back().second > 1e153; }, "a great source");
     // The corner singularity r^(2/3) sin(2 phi / 3) on the L-shaped domain.
     const auto ell = select_cells(rectangle_mesh(2, 2, 4, 4).value(), [](const FePoint& p) { return p.front() < 1 || p.at(1) > 1; }).value();
     const auto exact = [](const FePoint& p) {

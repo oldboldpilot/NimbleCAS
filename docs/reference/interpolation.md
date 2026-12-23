@@ -52,16 +52,7 @@ the node count.
 
 ## Free functions
 
-### Exact evaluation
-
-```cpp
-[[nodiscard]] auto poly_evaluate(const RationalPoly& p, const Rational& x)
-    -> Result<Rational>;
-```
-
-| Function | Behavior |
-| :--- | :--- |
-| `poly_evaluate` | `p(x)` evaluated exactly at a rational point via Horner. Handy for checking that an interpolant passes through its nodes; fails only on `overflow`. |
+To evaluate an interpolant at a rational point, use `evaluate` of [`nimblecas.roots`](roots.md).
 
 ### Lagrange
 
@@ -234,7 +225,7 @@ auto ys = rats({1, 3, 7, 13});
 auto lag  = lagrange_polynomial(xs, ys).value();
 auto bary = BarycentricInterpolant::make(xs, ys).value();
 const Rational probe = rat(7, 3);                       // an off-node point
-auto pv = poly_evaluate(lag, probe).value();
+auto pv = evaluate(lag, probe).value();
 bary.evaluate(probe).value() == pv;                     // true
 neville_evaluate(xs, ys, probe).value() == pv;          // true
 
@@ -255,7 +246,7 @@ inc.with_point(ri(1), ri(99)).error();                  // domain_error (duplica
 std::vector<Rational> fn{rat(1, 2), rat(3, 2)};
 std::vector<Rational> fv{rat(1, 3), ri(5)};
 auto fl = lagrange_polynomial(fn, fv).value();
-poly_evaluate(fl, rat(1, 1)).value() == rat(8, 3);      // true
+evaluate(fl, rat(1, 1)).value() == rat(8, 3);      // true
 
 // --- Hermite: match value AND first derivative ---
 // (0, 0, slope 1), (1, 1, slope 2).
@@ -264,8 +255,8 @@ std::vector<Rational> hv{ri(0), ri(1)};
 std::vector<Rational> hd{ri(1), ri(2)};
 auto h  = hermite_polynomial(hn, hv, hd).value();
 auto hp = h.derivative().value();
-poly_evaluate(h,  ri(0)).value() == ri(0);              // value matched
-poly_evaluate(hp, ri(1)).value() == ri(2);              // slope matched
+evaluate(h,  ri(0)).value() == ri(0);              // value matched
+evaluate(hp, ri(1)).value() == ri(2);              // slope matched
 h.degree() <= 3;                                        // degree <= 2n-1 = 3
 
 // One-point Hermite (a=2, v=5, slope=3) is the exact line 3x - 1.

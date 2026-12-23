@@ -21,6 +21,8 @@ import nimblecas.resultant;
 
 Depends on [`core`](core.md) and [`ratpoly`](ratpoly.md).
 
+The suffix `_int64` marks a result that has to fit into 64 bits. Earlier the names had no suffix: `resultant`, `discriminant`. These names are now the functions without a limit in [`bigresultant`](bigresultant.md).
+
 ## The overflow contract
 
 Following the rest of the engine, every stage is **exact** and
@@ -72,19 +74,19 @@ well-defined because `deg a >= 2` there.
 ## Public API
 
 ```cpp
-[[nodiscard]] auto resultant(const RationalPoly& a, const RationalPoly& b)
+[[nodiscard]] auto resultant_int64(const RationalPoly& a, const RationalPoly& b)
     -> Result<Rational>;
 
-[[nodiscard]] auto discriminant(const RationalPoly& a) -> Result<Rational>;
+[[nodiscard]] auto discriminant_int64(const RationalPoly& a) -> Result<Rational>;
 ```
 
-### `resultant(a, b)`
+### `resultant_int64(a, b)`
 
 The resultant `res(a, b)` in `Q`. Returns `0` when `a` and `b` share a factor,
 or when either operand is the zero polynomial; `res(constant, constant)` is the
 empty product `1`. Fails `MathError::overflow` on an `int64` coefficient limit.
 
-### `discriminant(a)`
+### `discriminant_int64(a)`
 
 The discriminant `disc(a) = (-1)^{n(n-1)/2} / lc(a) * res(a, a')`, `n = deg a`.
 Returns `0` exactly when `a` has a repeated root; a constant or linear `a` has
@@ -107,30 +109,30 @@ auto ipoly = [](std::vector<std::int64_t> c) {
 };
 
 // Linear pairs: res(x - 2, x - 5) = -3 (the Sylvester determinant).
-auto r1 = resultant(ipoly({-2, 1}), ipoly({-5, 1})).value();   // -3
+auto r1 = resultant_int64(ipoly({-2, 1}), ipoly({-5, 1})).value();   // -3
 
 // Hand-checked small cases.
-auto r2 = resultant(ipoly({-1, 0, 1}), ipoly({-2, 1})).value(); // res(x^2 - 1, x - 2) = 3
-auto r3 = resultant(ipoly({1, 0, 1}), ipoly({0, 2})).value();   // res(x^2 + 1, 2x) = 4
+auto r2 = resultant_int64(ipoly({-1, 0, 1}), ipoly({-2, 1})).value(); // res(x^2 - 1, x - 2) = 3
+auto r3 = resultant_int64(ipoly({1, 0, 1}), ipoly({0, 2})).value();   // res(x^2 + 1, 2x) = 4
 
 // A shared root makes the resultant vanish:
 // x^2 - 1 and x - 1 share the root 1.
-auto r4 = resultant(ipoly({-1, 0, 1}), ipoly({-1, 1})).value(); // 0 (common factor)
+auto r4 = resultant_int64(ipoly({-1, 0, 1}), ipoly({-1, 1})).value(); // 0 (common factor)
 
 // Multiplicativity in the second argument: res(A, B*C) = res(A, B) * res(A, C).
 auto a  = ipoly({1, 0, 1});                 // x^2 + 1
 auto b  = ipoly({-1, 1});                   // x - 1
 auto c  = ipoly({-2, 1});                   // x - 2
 auto bc = b.multiply(c).value();
-auto lhs = resultant(a, bc).value();
-auto rhs = resultant(a, b).value().multiply(resultant(a, c).value()).value();
+auto lhs = resultant_int64(a, bc).value();
+auto rhs = resultant_int64(a, b).value().multiply(resultant_int64(a, c).value()).value();
 // lhs == rhs == 10.
 
 // Discriminants: repeated roots vanish, complex roots go negative.
-auto d1 = discriminant(ipoly({-1, 0, 1})).value();     // disc(x^2 - 1) = 4
-auto d2 = discriminant(ipoly({1, 0, 1})).value();      // disc(x^2 + 1) = -4
-auto d3 = discriminant(ipoly({1, -2, 1})).value();     // disc((x - 1)^2) = 0
-auto d4 = discriminant(ipoly({0, -1, 0, 1})).value();  // disc(x^3 - x) = 4
+auto d1 = discriminant_int64(ipoly({-1, 0, 1})).value();     // disc(x^2 - 1) = 4
+auto d2 = discriminant_int64(ipoly({1, 0, 1})).value();      // disc(x^2 + 1) = -4
+auto d3 = discriminant_int64(ipoly({1, -2, 1})).value();     // disc((x - 1)^2) = 0
+auto d4 = discriminant_int64(ipoly({0, -1, 0, 1})).value();  // disc(x^3 - x) = 4
 ```
 
 ## Relationship to integration

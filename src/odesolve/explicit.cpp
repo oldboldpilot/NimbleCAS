@@ -5,6 +5,7 @@ module nimblecas.odesolve;
 
 import std;
 import nimblecas.core;
+import :steppers;
 
 namespace nimblecas {
 
@@ -17,6 +18,7 @@ using odesolve_detail::Segment;
 using odesolve_detail::Stepper;
 using odesolve_detail::Stiffness;
 using odesolve_detail::System;
+using odesolve_detail::Trial;
 using odesolve_detail::Vector;
 
 struct Sparse {
@@ -399,130 +401,105 @@ public:
         end_ = t_end;
         y_.assign(y.begin(), y.end());
         error_before_ = 1e-4;
-        if (auto ok = system_.rhs_at(t, y_, k_.row(0)); !ok) {
-            return ok;
-        }
-        if (method_.control_order == 0) {
-            const auto grid = Grid::over(t, t_end, system_.options.initial_step);
-            if (!grid) {
-                return std::unexpected(grid.error());
+        return system_.rhs_at(t, y_, k_.row(0)).and_then([&]() -> Result<void> {
+            if (fixed()) {
+                return Grid::over(t, t_end, system_.options.initial_step).transform(assign_to(grid_));
             }
-            grid_ = *grid;
-            return {};
-        }
-        if (next_ && *next_ > 0.0) {
-            h_ = *next_;
-            return {};
-        }
-        const Vector f0(k_.row(0).begin(), k_.row(0).end());
-        const auto h = system_.first_step(t, y_, f0, static_cast<int>(method_.control_order), t_end);
-        if (!h) {
-            return std::unexpected(h.error());
-        }
-        h_ = *h;
-        return {};
+            if (next_ && *next_ > 0.0) {
+                h_ = *next_;
+                return {};
+            }
+            const Vector f0(k_.row(0).begin(), k_.row(0).end());
+            return system_.first_step(t, y_, f0, static_cast<int>(method_.control_order), t_end).transform(assign_to(h_));
+        });
     }
 
     [[nodiscard]] auto step() -> Result<Segment> override {
-        const bool fixed = method_.control_order == 0;
-        const double direction = end_ >= t_ ? 1.0 : -1.0;
-        bool rejected = false;
-        bool broken = false;  // the last rejection was a value that was not finite
-        while (true) {
-            if (auto ok = system_.attempt(); !ok) {
-                return std::unexpected(ok.error());
-            }
-            double t1 = 0.0;
-            if (fixed) {
-                t1 = grid_.node(grid_.taken + 1);
-            } else {
-                const double size = system_.limit(h_);
-                const bool last = size * 1.01 >= std::abs(end_ - t_);
-                t1 = last ? end_ : t_ + direction * size;
-                if (!last) {
-                    if (auto ok = system_.resolve(t_, size); !ok) {
-                        return std::unexpected(broken ? MathError::undefined_value : ok.error());
-                    }
-                }
-            }
-            const double h = t1 - t_;
-            Segment segment{.t0 = t_, .t1 = t1, .y1 = Vector(system_.n), .polynomial = {}};
-            const auto finite = stages(t_, h, segment.y1);
-            if (!finite) {
-                return std::unexpected(finite.error());
-            }
-            double error = 0.0;
-            if (*finite && !fixed) {
-                error = estimate(h, segment.y1);
-            }
-            if (!*finite || !std::isfinite(error)) {
-                if (fixed) {
-                    return make_error<Segment>(MathError::undefined_value);
-                }
-                ++system_.statistics.rejected;
-                h_ = 0.25 * std::abs(h);
-                rejected = broken = true;
-                continue;
-            }
-            const double q = static_cast<double>(method_.control_order);
-            if (error > 1.0) {
-                ++system_.statistics.rejected;
-                h_ = std::abs(h) * std::max(0.2, 0.9 * std::pow(error, -1.0 / q));
-                rejected = true;
-                broken = false;
-                continue;
-            }
-            // The stages that only the continuous output uses.
-            const auto extra = system_.continuous() ? more_stages(t_, h) : Result<bool>{true};
-            if (!extra) {
-                return std::unexpected(extra.error());
-            }
-            if (!*extra) {
-                if (fixed) {
-                    return make_error<Segment>(MathError::undefined_value);
-                }
-                ++system_.statistics.rejected;
-                h_ = 0.25 * std::abs(h);
-                rejected = broken = true;
-                continue;
-            }
-            if (!fixed) {
-                const double beta = 0.2 / q;
-                double factor = error == 0.0 ? 10.0
-                                             : 0.9 * std::pow(error, 0.75 * beta - 1.0 / q) *
-                                                   std::pow(error_before_, beta);
-                factor = std::clamp(factor, 0.2, rejected ? 1.0 : 10.0);
-                h_ = std::abs(h) * factor;
-                error_before_ = std::max(error, 1e-4);
-                if (next_) {
-                    *next_ = h_;
-                }
-            }
-            if (system_.continuous()) {
-                segment.polynomial = output(h);
-            }
-            if (stiffness_) {
-                probe(h, segment.y1);
-            }
-            ++system_.statistics.steps;
-            ++grid_.taken;
-            t_ = t1;
-            y_ = segment.y1;
-            std::ranges::copy(k_.row(method_.main), k_.row(0).begin());
-            return segment;
-        }
+        Trial trial;
+        return odesolve_detail::until_found<Segment>([&] {
+            return system_.attempt().and_then([&] { return end_of_step(trial.broken); }).and_then([&](double t1) { return try_step(t1, trial); });
+        });
     }
 
 private:
+    [[nodiscard]] auto fixed() const -> bool { return method_.control_order == 0; }
+
+    [[nodiscard]] auto end_of_step(bool broken) const -> Result<double> {
+        if (fixed()) {
+            return grid_.node(grid_.taken + 1);
+        }
+        return odesolve_detail::target(system_, t_, end_, h_, broken).transform([](const odesolve_detail::Target& next) { return next.t1; });
+    }
+
+    // The step to t1, or nothing when it is rejected; h_ is then the length to try next.
+    [[nodiscard]] auto try_step(double t1, Trial& trial) -> Result<std::optional<Segment>> {
+        const double h = t1 - t_;
+        Segment segment{.t0 = t_, .t1 = t1, .y1 = Vector(system_.n), .polynomial = {}};
+        return stages(t_, h, segment.y1).and_then([&](bool finite) -> Result<std::optional<Segment>> {
+            const double error = finite && !fixed() ? estimate(h, segment.y1) : 0.0;
+            if (!finite || !std::isfinite(error)) {
+                return not_finite(h, trial);
+            }
+            if (error > 1.0) {
+                ++system_.statistics.rejected;
+                h_ = std::abs(h) * std::max(0.2, 0.9 * std::pow(error, -1.0 / static_cast<double>(method_.control_order)));
+                trial.rejected = true;
+                trial.broken = false;
+                return std::nullopt;
+            }
+            // The stages that only the continuous output uses.
+            return (system_.continuous() ? more_stages(t_, h) : Result<bool>{true}).and_then([&](bool extra) {
+                return extra ? accept(std::move(segment), h, error, trial.rejected) : not_finite(h, trial);
+            });
+        });
+    }
+
+    [[nodiscard]] auto not_finite(double h, Trial& trial) -> Result<std::optional<Segment>> {
+        if (fixed()) {
+            return make_error<std::optional<Segment>>(MathError::undefined_value);
+        }
+        ++system_.statistics.rejected;
+        h_ = 0.25 * std::abs(h);
+        trial.rejected = trial.broken = true;
+        return std::nullopt;
+    }
+
+    [[nodiscard]] auto accept(Segment segment, double h, double error, bool rejected) -> Result<std::optional<Segment>> {
+        if (!fixed()) {
+            const double q = static_cast<double>(method_.control_order);
+            const double beta = 0.2 / q;
+            double factor = error == 0.0 ? 10.0
+                                         : 0.9 * std::pow(error, 0.75 * beta - 1.0 / q) *
+                                               std::pow(error_before_, beta);
+            factor = std::clamp(factor, 0.2, rejected ? 1.0 : 10.0);
+            h_ = std::abs(h) * factor;
+            error_before_ = std::max(error, 1e-4);
+            if (next_) {
+                *next_ = h_;
+            }
+        }
+        if (system_.continuous()) {
+            segment.polynomial = output(h);
+        }
+        if (stiffness_) {
+            probe(h, segment.y1);
+        }
+        ++system_.statistics.steps;
+        ++grid_.taken;
+        t_ = segment.t1;
+        y_ = segment.y1;
+        std::ranges::copy(k_.row(method_.main), k_.row(0).begin());
+        return segment;
+    }
+
     // y + h sum of the first `count` stages weighted by the row of a.
     auto argument(std::size_t stage, std::size_t count, double h, Vector& out) const -> void {
         out = y_;
-        for (std::size_t j = 0; j < count; ++j) {
-            const double weight = h * a_[stage, j];
-            if (weight == 0.0) {
-                continue;
+        for (const auto& [a, k] : std::views::zip(a_.row(stage).first(count), k_.by_rows())) {
+            const double weight = h * a;
+            if (weight != 0.0) {
+                add_scaled(out, weight, k);
             }
-            add_scaled(out, weight, k_.row(j));
         }
     }
 
@@ -560,19 +537,19 @@ private:
     }
 
     [[nodiscard]] auto estimate(double h, const Vector& y1) const -> double {
-        Vector high(system_.n, 0.0);
-        Vector low(system_.n, 0.0);
-        for (std::size_t j = 0; j <= method_.main; ++j) {
-            const auto k = k_.row(j);
-            add_scaled(high, h * e_[j], k);
-            add_scaled(low, h * e_low_[j], k);
-        }
-        const double five = system_.error_norm(high, y_, y1);
+        const auto norm_of = [&](const Vector& weights) {
+            Vector error(system_.n, 0.0);
+            for (const auto& [e, k] : std::views::zip(weights, k_.by_rows())) {
+                add_scaled(error, h * e, k);
+            }
+            return system_.error_norm(error, y_, y1);
+        };
+        const double five = norm_of(e_);
         if (method_.tableau.b_embedded_low.empty()) {
             return five;
         }
         // dop853: the fifth order estimate, damped by the third order one.
-        const double three = system_.error_norm(low, y_, y1);
+        const double three = norm_of(e_low_);
         if (five == 0.0) {
             return 0.0;
         }
@@ -583,14 +560,13 @@ private:
         const std::size_t degree = method_.tableau.degree;
         Dense<double> p(degree + 1, system_.n);
         std::ranges::copy(y_, p.row(0).begin());
-        for (std::size_t j = 0; j < method_.tableau.stages; ++j) {
-            const auto k = k_.row(j);
-            for (std::size_t m = 0; m < degree; ++m) {
-                const double weight = h * dense_[j, m];
-                if (weight == 0.0) {
-                    continue;
+        for (const auto& [weights, k] : std::views::zip(dense_.by_rows(), k_.by_rows())) {
+            for (std::size_t power = 1; const double w : weights) {
+                const double weight = h * w;
+                if (weight != 0.0) {
+                    add_scaled(p.row(power), weight, k);
                 }
-                add_scaled(p.row(m + 1), weight, k);
+                ++power;
             }
         }
         return p;
@@ -605,9 +581,9 @@ private:
         double bottom = 0.0;
         const auto last = k_.row(method_.main);
         const auto before = k_.row(method_.main - 1);
-        for (std::size_t i = 0; i < system_.n; ++i) {
-            top = std::hypot(top, last[i] - before[i]);
-            bottom = std::hypot(bottom, y1[i] - z[i]);
+        for (const auto& [f1, f0, x1, x0] : std::views::zip(last, before, y1, z)) {
+            top = std::hypot(top, f1 - f0);
+            bottom = std::hypot(bottom, x1 - x0);
         }
         stiffness_->step_times_eigenvalue = bottom > 0.0 ? std::abs(h) * top / bottom : 0.0;
     }

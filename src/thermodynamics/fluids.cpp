@@ -70,18 +70,15 @@ auto isotherm_of(const CubicParameters& c, double temperature) -> Result<Isother
         return out.q * (s + t) * (y / s) * (y / s) / t / t - 1;
     };
     const auto critical = bracketed_zero([&](double y) -> Result<double> { return 1 / (2 + 2 * y + epsilon + sigma) + 1 / y - 1 / (1 + y + epsilon) - 1 / (1 + y + sigma); }, 1e-6, 1e6);
-    if (!critical) {
-        return make_error<Isotherm>(critical.error());
-    }
-    if (rise(*critical).value_or(0) > 0) {
-        const auto first = bracketed_zero(rise, 0, *critical);
-        const auto second = bracketed_zero(rise, *critical, 4 * out.q + 4);
-        if (!first || !second) {
-            return make_error<Isotherm>(first ? second.error() : first.error());
+    return critical.and_then([&](double top) -> Result<Isotherm> {
+        if (!(rise(top).value_or(0) > 0)) {
+            return out;
         }
-        out.turns = std::array{*first, *second};
-    }
-    return out;
+        return zip_results(bracketed_zero(rise, 0, top), bracketed_zero(rise, top, 4 * out.q + 4)).transform(unpacked([&](double first, double second) {
+            out.turns = std::array{first, second};
+            return out;
+        }));
+    });
 }
 auto isotherm_of(const CubicFluid& fluid, double temperature) -> Result<Isotherm> {
     return cubic_parameters(fluid, temperature).and_then([&](const CubicParameters& c) { return isotherm_of(c, temperature); });
@@ -165,14 +162,7 @@ auto cubic_volumes(const CubicFluid& fluid, double temperature, double pressure)
                 found.push_back(line.vapour(p));
             }
         }
-        Out out;
-        for (const auto& y : found) {
-            if (!y) {
-                return make_error<Out>(y.error());
-            }
-            out.push_back(line.fluid.b * (1 + *y));
-        }
-        return out;
+        return try_transform(found, [&](const Result<double>& y) { return y.transform([&](double v) { return line.fluid.b * (1 + v); }); });
     });
 }
 
@@ -189,13 +179,10 @@ auto residual_properties(const CubicParameters& fluid, double temperature, doubl
             return domain<Out>();
         }
         // Above the critical temperature there is one phase, and all names mean it.
-        const auto liquid = dense ? line.liquid(p) : line.vapour(p);
-        const auto vapour = dilute ? line.vapour(p) : line.liquid(p);
-        if (!liquid || !vapour) {
-            return make_error<Out>(liquid ? vapour.error() : liquid.error());
-        }
-        const bool first = phase == FluidPhase::liquid || (phase == FluidPhase::stable && line.log_fugacity(*liquid, p) <= line.log_fugacity(*vapour, p));
-        return residual_at(line, first ? *liquid : *vapour, p);
+        return zip_results(dense ? line.liquid(p) : line.vapour(p), dilute ? line.vapour(p) : line.liquid(p)).transform(unpacked([&](double liquid, double vapour) {
+            const bool first = phase == FluidPhase::liquid || (phase == FluidPhase::stable && line.log_fugacity(liquid, p) <= line.log_fugacity(vapour, p));
+            return residual_at(line, first ? liquid : vapour, p);
+        }));
     });
 }
 
@@ -231,14 +218,10 @@ auto saturation_at(const CubicFluid& fluid, double temperature) -> Result<Satura
         }
         // log fugacity of the liquid less that of the vapour, which falls as the pressure rises. At the lower turn the
         // liquid is about to boil, at the upper one the vapour is about to condense.
+        const auto both = [&](double p) { return zip_results(line.liquid(p), line.vapour(p)).transform_error([](MathError) { return MathError::domain_error; }); };
         const auto excess = [&](double log_p) -> Result<double> {
             const double p = std::exp(log_p);
-            const auto liquid = line.liquid(p);
-            const auto vapour = line.vapour(p);
-            if (!liquid || !vapour) {
-                return domain<double>();
-            }
-            return line.log_fugacity(*liquid, p) - line.log_fugacity(*vapour, p);
+            return both(p).transform(unpacked([&](double liquid, double vapour) { return line.log_fugacity(liquid, p) - line.log_fugacity(vapour, p); }));
         };
         const double high = std::log(line.pressure(line.turns->back())) - 1e-12;
         const double turn = line.pressure(line.turns->front());
@@ -246,16 +229,13 @@ auto saturation_at(const CubicFluid& fluid, double temperature) -> Result<Satura
         while (!(turn > 0) && low > -600 && excess(low).value_or(1) < 0) {
             low = high - 2 * (high - low);
         }
-        return bracketed_zero(excess, low, high).and_then([&](double log_p) -> Result<Saturation> {
+        return bracketed_zero(excess, low, high).and_then([&](double log_p) {
             const double p = std::exp(log_p);
-            const auto liquid = line.liquid(p);
-            const auto vapour = line.vapour(p);
-            if (!liquid || !vapour) {
-                return domain<Saturation>();
-            }
-            const ResidualProperties l = residual_at(line, *liquid, p);
-            const ResidualProperties v = residual_at(line, *vapour, p);
-            return Saturation{.temperature = temperature, .pressure = p * line.scale(), .liquid_volume = l.volume, .vapour_volume = v.volume, .latent_heat = temperature * (v.entropy - l.entropy)};
+            return both(p).transform(unpacked([&](double liquid, double vapour) {
+                const ResidualProperties l = residual_at(line, liquid, p);
+                const ResidualProperties v = residual_at(line, vapour, p);
+                return Saturation{.temperature = temperature, .pressure = p * line.scale(), .liquid_volume = l.volume, .vapour_volume = v.volume, .latent_heat = temperature * (v.entropy - l.entropy)};
+            }));
         });
     });
 }

@@ -59,6 +59,79 @@ auto fold_law(const std::vector<std::int64_t>& xs, std::int64_t start) -> fuzz::
     }
     return holds(joined && *joined == expected, "a left fold");
 }
+// Checked arithmetic, to compare the operators with a chain of the member functions.
+struct Checked {
+    std::int64_t v{0};
+    [[nodiscard]] static auto make(std::int64_t x) -> Result<Checked> {
+        return x > 40 || x < -40 ? make_error<Checked>(MathError::overflow) : Result<Checked>{Checked{x}};
+    }
+    [[nodiscard]] auto add(const Checked& o) const -> Result<Checked> { return make(v + o.v); }
+    [[nodiscard]] auto subtract(const Checked& o) const -> Result<Checked> { return make(v - o.v); }
+    [[nodiscard]] auto multiply(const Checked& o) const -> Result<Checked> { return make(v * o.v); }
+    [[nodiscard]] auto divide(const Checked& o) const -> Result<Checked> {
+        return o.v == 0 ? make_error<Checked>(MathError::division_by_zero) : make(v / o.v);
+    }
+    [[nodiscard]] auto negate() const -> Result<Checked> { return v == 40 ? make_error<Checked>(MathError::inexact) : make(-v); }
+    auto operator==(const Checked&) const -> bool = default;
+};
+
+auto for_each_law(const std::vector<std::int64_t>& xs) -> fuzz::Verdict {
+    std::vector<std::int64_t> seen;
+    const auto done = try_for_each(xs, [&](std::int64_t x) { return step(x).transform([&](std::int64_t half) { seen.push_back(half); }); });
+    const auto each = try_transform(xs, step);
+    const auto before = std::ranges::find_if(xs, [](std::int64_t x) { return x % 5 == 0; }) - xs.begin();
+    return holds(done == each.transform([](const auto&) {}) && std::ranges::equal(seen, xs | std::views::take(before), {}, {}, [](std::int64_t x) { return x / 2; }),
+                 "try_transform without the values");
+}
+auto find_law(const std::vector<std::int64_t>& xs, std::int64_t bound) -> fuzz::Verdict {
+    std::size_t calls = 0;
+    const auto found = try_find_first(xs, [&](std::int64_t x) {
+        ++calls;
+        return step(x).transform([&](std::int64_t half) { return half > bound ? std::optional{half} : std::nullopt; });
+    });
+    const auto decides = std::ranges::find_if(xs, [&](std::int64_t x) { return x % 5 == 0 || x / 2 > bound; });
+    if (decides == xs.end()) {
+        return holds(found == Result<std::optional<std::int64_t>>{std::nullopt} && calls == xs.size(), "nothing found");
+    }
+    const auto expected = step(*decides).transform([](std::int64_t half) { return std::optional{half}; });
+    return holds(found == expected && std::cmp_equal(calls, decides - xs.begin() + 1), "the element that decides");
+}
+auto while_law(std::int64_t start, std::int64_t most) -> fuzz::Verdict {
+    using State = std::pair<std::int64_t, std::int64_t>;
+    const auto end = try_while(State{start, 0}, [&](const State& s) { return s.second < most; }, [](State s) {
+        return step(s.first).transform([&](std::int64_t half) { return State{half, s.second + 1}; });
+    });
+    const auto folded = try_fold(std::views::iota(std::int64_t{0}, most), start, [](std::int64_t x, std::int64_t) { return step(x); });
+    return holds(end.transform([](const State& s) { return s.first; }) == folded, "the fold over the steps");
+}
+auto tuple_law(std::int64_t a, std::int64_t b) -> fuzz::Verdict {
+    const auto combine = [](std::int64_t x, std::int64_t y) { return step(x / 2 - 2 * (y / 4)); };
+    const auto joined = zip_results(step(a), step(b)).and_then(unpacked(combine));
+    const auto chained = step(a).and_then([&](std::int64_t x) { return step(b).and_then([&](std::int64_t y) { return combine(x, y); }); });
+    std::int64_t kept = 7;
+    const auto stored = joined.transform(assign_to(kept));
+    return holds(joined == chained && stored.has_value() == joined.has_value() && kept == joined.value_or(7), "the nested chain");
+}
+auto arithmetic_law(std::int64_t a, std::int64_t b, std::int64_t c, std::int64_t d) -> fuzz::Verdict {
+    const Checked p{a};
+    const Checked q{b};
+    const Checked r{c};
+    const Checked s{d};
+    // Each operator with a result on both sides, on the left and on the right.
+    const auto same = [&](const auto& combine, const auto& member) {
+        const auto left = p.add(q);
+        const auto right = r.multiply(s);
+        const auto on = [&](const Checked& x) { return [&, x](const Checked& y) { return member(x, y); }; };
+        return combine(left, right) == left.and_then([&](const Checked& x) { return right.and_then(on(x)); }) &&
+               combine(left, s) == left.and_then([&](const Checked& x) { return member(x, s); }) && combine(p, right) == right.and_then(on(p));
+    };
+    return holds(same(std::plus{}, [](const Checked& x, const Checked& y) { return x.add(y); }) &&
+                     same(std::minus{}, [](const Checked& x, const Checked& y) { return x.subtract(y); }) &&
+                     same(std::multiplies{}, [](const Checked& x, const Checked& y) { return x.multiply(y); }) &&
+                     same(std::divides{}, [](const Checked& x, const Checked& y) { return x.divide(y); }) &&
+                     -p.add(q) == p.add(q).and_then([](const Checked& x) { return x.negate(); }),
+                 "the chain of member functions");
+}
 auto zip_law(std::int64_t a, std::int64_t b, std::int64_t c) -> fuzz::Verdict {
     const auto zipped = zip_results(step(a), step(b).transform([](std::int64_t x) { return std::to_string(x); }), step(c));
     const auto chained = step(a).and_then([&](std::int64_t x) {
@@ -119,6 +192,12 @@ auto main() -> int {
         .function("try_transform", transform_law, list)
         .function("try_fold", fold_law, list, any)
         .function("zip_results", zip_law, any, any, any)
+        .function("try_for_each", for_each_law, list)
+        .function("try_find_first", find_law, list, integers(-30, 40))
+        .function("try_while", while_law, any, integers(0, 9))
+        .function("unpacked", tuple_law, any, any)
+        .function("assign_to", tuple_law, any, any)
+        .function("arithmetic on the railway", arithmetic_law, integers(-9, 9), integers(-40, 40), integers(-9, 9), integers(-9, 9))
         .function("as", variants, any, fuzz::Arbitrary<bool>::make())
         .function("get_ref", variants, any, fuzz::Arbitrary<bool>::make())
         .function("CowPtr::make", cow, list, any)

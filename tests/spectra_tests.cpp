@@ -109,6 +109,13 @@ auto models(TestContext& t) -> void {
     const auto l = levinson_durbin(RV{1.0, 0.5, 0.25});
     t.expect(l && close(l->coefficients, RV{1.0, -0.5, 0.0}) && std::abs(l->variance - 0.75) < 1e-12,
              "Levinson");
+    // By hand: k1 = -0.5, then k2 = -(0.1 - 0.5 * 0.5) / 0.75 = 0.2 and the variance 0.75 * 0.96.
+    t.expect(levinson_durbin(RV{1.0, 0.5, 0.1})
+                 .transform([](const ArModel& m) {
+                     return close(m.coefficients, RV{1.0, -0.6, 0.2}) && close(m.reflection, RV{-0.5, 0.2}) && std::abs(m.variance - 0.72) < 1e-12;
+                 })
+                 .value_or(false),
+             "the signs of Levinson's reflection coefficients");
     t.expect(fails(levinson_durbin(RV{1.0, 2.0}), MathError::domain_error), "not positive");
     // k1 = -2 (2*1 + 3*2) / (4 + 1 + 9 + 4) = -8/9.
     const auto b = burg(RV{1, 2, 3}, 1);

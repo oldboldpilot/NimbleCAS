@@ -24,6 +24,9 @@ import nimblecas.bigcombinatorics;
 
 Depends on [`core`](core.md) and `nimblecas.bigint`.
 
+The versions with results in 64 bits are in [`combinatorics`](combinatorics.md), with the suffix `_int64`. They had the same names
+as the functions here until 2026-12-23.
+
 ## The exactness contract
 
 Exactness is preserved exactly as in the `int64` module: the multiplicative

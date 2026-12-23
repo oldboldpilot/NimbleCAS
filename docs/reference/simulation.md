@@ -23,6 +23,16 @@ that an equation gives by assignment alone, such as a coefficient fixed by param
 rather than solved for. An assignment also removes an alias. Newton's method, with step halving,
 runs over the tearing variables only.
 
+`repeated_simulation(model, parameters, end, options)` flattens, analyzes and compiles the model
+once and returns a `Repeated` (a callable from a span of values to a `Checked<Trajectory>`) that
+simulates again with other values of the named parameters ("component.name", in the order the
+call gives the values). A call gives what `simulate` would give for the model with those values,
+except that the choice of which unknowns to solve for is the one made at the model's own
+parameter values: where a quantity that choice depends on vanishes for other values, a call can
+fail (for example with `not_converged`) where `simulate` on the full model would not. `domain_error`
+for a parameter the model does not have, and in a call for a number of values that does not match
+or one that is not finite.
+
 ## Events and samplers
 
 An `Event` has a `when` expression, a `direction` (+1 upward, -1 downward, 0 both) and
@@ -104,6 +114,16 @@ by `flatten`. The delay is not linearized, and no code is generated for it.
   crossings between samples is found. A pair that leaves no trace in the samples is still missed.
   Ideal diodes and switches change mode at events; a combination of modes with no consistent
   solution is an error. There is no search over mode combinations.
+- `SimulationOptions::max_step` bounds the longest step; 0, its default, does not mean no limit.
+  A step is also kept from passing over a quarter period of `sin`, `cos` or `tan` of a linear
+  function of time, half a unit of the argument of `floor`, the width of a Gaussian (`exp` of a
+  negative quadratic in time, for 7 widths either side of its peak), and a zero crossing of the
+  linear argument of `sign` or `abs`, or of a difference inside `min` or `max` — recognised by
+  scanning the equations, events and samplers once at the start, and carried through further
+  delays up to the third. A value given above 0 is a hard limit besides. An event or a short
+  input that is not one of these forms — a chirp, a Lorentzian, a function of the states — can
+  still be stepped over; give `max_step` for those. A pair of crossings that still leaves no
+  trace in the 8 samples of a step can still be missed.
 - The energy account has `Trajectory::stored`, `supplied`, `lost` and `jumped`. `jumped` is the
   energy that left in jumps made by events and samples, such as a bounce, so far. Then
   `stored(t) - stored(0) = supplied - lost - jumped`.
@@ -161,7 +181,7 @@ occur in one call, or when a value is not finite. The source needs what `step_so
 | `Equation` | A `residual` (an expression that equals zero) and its `origin`. |
 | `FlatModel` | The flattened model: `variables`, `equations`, and the parameters, discrete values, initial values, guesses, events, samplers and energy terms. |
 | `Block`, `Choice`, `Structure` | The analysis: blocks of equations with their unknowns and tearing variables, the choices of dummy derivatives, the differentiation counts, the `index`, the `states`, `unknowns` and the sorted `system`. |
-| `SimulationOptions` | `relative` (1e-8), `absolute` (1e-10), `samples` (101) and `max_events` (1000). |
+| `SimulationOptions` | `relative` (1e-8), `absolute` (1e-10), `samples` (101), `max_events` (1000) and `max_step` (0, meaning the scale the inputs ask for, not unbounded). |
 | `EventRecord` | The `time` and `origin` of an event. |
 | `Trajectory` | `times`, `names`, `values` (one row per time), the energy accounts `stored`, `supplied`, `lost` and `jumped`, the `reselections` count, the `events` and the `structure`. |
 | `OperatingPoint` | The `states` at the rest point and the linear model `linear` about it. |
@@ -178,7 +198,7 @@ occur in one call, or when a value is not finite. The source needs what `step_so
 | Fluid | `tank`, `pipe`, `pump`, `reservoir` |
 | Blocks | `source`, `gain`, `sum_block`, `product_block`, `integrator`, `function_block`, `sampled_block`, `unit_delay`, `transport_delay`, `linear_block`, `matrix_gain` |
 | Vector signals | `bus` |
-| Use | `flatten`, `analyze`, `simulate`, `series` |
+| Use | `flatten`, `analyze`, `simulate`, `series`, `repeated_simulation` |
 | Linearisation and code | `linearize`, `linearize_at`, `operating_point`, `step_source`, `model_source` |
 
 ## Errors
@@ -200,6 +220,7 @@ the component or pin.
 | `not_implemented` (`model_source`) | equations solved by iteration |
 | `domain_error` (`linear_block`) | a model with a delay or `dt` not zero, or without 1 to 64 inputs and outputs |
 | `domain_error` (`matrix_gain`) | an empty matrix, an entry that is not finite, or more than 64 rows or columns |
+| `domain_error` (`repeated_simulation`) | a named parameter the model does not have; in a call, a number of values that does not match the parameters given or a value that is not finite |
 
 ## See also
 

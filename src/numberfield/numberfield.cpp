@@ -31,11 +31,13 @@ using Modp = std::vector<u64>;
 auto big(i64 v) -> BigInt { return BigInt::from_i64(v); }
 auto rat(const BigInt& v) -> BigRational { return BigRational::from_bigint(v); }
 
-// The divisors passed to these two are positive moduli, contents, pivots or denominators, so the
-// value() holds. quotient: a / b where b divides a; residue: in [0, |m|).
-auto quotient(const BigInt& a, const BigInt& b) -> BigInt { return a.divide(b).value(); }
+// The divisors passed to these three are positive moduli, contents, pivots or denominators. They
+// are total: a = q b + r holds for b = 0 too, with the quotient 0 and the remainder a.
+// quotient: a / b where b divides a; residue: in [0, |m|).
+auto quotient(const BigInt& a, const BigInt& b) -> BigInt { return a.divide(b).value_or(BigInt{}); }
+auto fraction(const BigInt& a, const BigInt& b) -> BigRational { return BigRational::make(a, b).value_or(BigRational{}); }
 auto residue(const BigInt& a, const BigInt& m) -> BigInt {
-    const BigInt r = a.mod(m).value();
+    const BigInt r = a.mod(m).value_or(a);
     return r.is_negative() ? r.add(m.abs()) : r;
 }
 auto residue_u64(const BigInt& a, u64 p) -> u64 {
@@ -154,7 +156,7 @@ auto rational_rows(const Ideal& a) -> std::vector<Rats> {
         Rats r;
         for (const BigInt& x : row) {
             // A denominator of an ideal is positive.
-            r.push_back(BigRational::make(x, a.denominator).value());
+            r.push_back(fraction(x, a.denominator));
         }
         out.push_back(std::move(r));
     }
@@ -439,7 +441,7 @@ auto enlarge(const Order& o, const BigInt& p, const Row& f) -> Result<std::optio
                     return std::optional<Order>{};
                 }
                 std::vector<Rats> generators = o.basis;
-                const BigRational inverse_p = BigRational::make(big(1), p).value();
+                const BigRational inverse_p = fraction(big(1), p);
                 for (const Modp& x : multipliers) {
                     Rats element(n, rat(big(0)));
                     for (auto&& [c, w] : std::views::zip(x, o.basis)) {
@@ -996,8 +998,7 @@ auto Field::characteristic_polynomial(const Element& a) const -> Result<std::vec
                     const std::size_t other = m - j;
                     total = total.add(e[j].multiply(sums[other]));
                 }
-                e.push_back(total.negate().multiply(
-                    BigRational::make(big(1), BigInt::from_u64(m)).value()));  // m >= 1
+                e.push_back(total.negate().multiply(fraction(big(1), BigInt::from_u64(m))));
                 power = reduce_product(power, a, f_);
             });
         });
@@ -1591,8 +1592,8 @@ auto Field::fundamental_unit() const -> Result<RealQuadraticUnit> {
         if (norm.abs() == big(1)) {
             // unit = p - q (delta - sqrt D) / 2 = (t + q sqrt D) / 2 and sqrt D = (2 t_K + b) / i.
             const BigInt t = p0.add(p0).subtract(big(delta).multiply(q0));
-            const BigRational half = BigRational::make(big(1), big(2)).value();
-            const BigRational root_scale = BigRational::make(big(1), index_).value();
+            const BigRational half = fraction(big(1), big(2));
+            const BigRational root_scale = fraction(big(1), index_);
             const Element unit{
                 rat(t).add(rat(q0.multiply(f_[1])).multiply(root_scale)).multiply(half),
                 rat(q0).multiply(root_scale)};

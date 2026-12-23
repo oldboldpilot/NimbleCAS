@@ -116,13 +116,13 @@ in two's-complement representation, ensuring exact round-tripping of all values 
 [[nodiscard]] auto register_ops(TaskRegistry& reg) -> Result<void>;
 ```
 
-| Function | Role |
-| :--- | :--- |
-| `encode_csp` | Serialises a `WireCsp` problem with magic header `0x4e43535f43535031ULL` (`NCS_CSP1`). Validates the problem structure before encoding. |
-| `decode_csp` | Deserialises a `WireCsp` problem. Validates magic header, bounds checks lengths against payload size, and validates problem integrity. Truncated or corrupt inputs, and bytes after the last field, return `MathError::syntax_error`. |
-| `encode_solution` | Serialises an optional assignment (`std::nullopt` or concrete values) with magic header `0x4e43535f434f4c31ULL` (`NCS_COL1`). |
-| `decode_solution` | Deserialises an optional assignment. Rejects malformed, truncated or over-long payloads with `MathError::syntax_error`. |
-| `register_ops` | Registers both `solve_op_id` and `count_op_id` task handlers into a `TaskRegistry`. Must be invoked on both the coordinator and every remote worker node. |
+| Function | Role | Error conditions |
+| :--- | :--- | :--- |
+| `encode_csp` | Serialises a `WireCsp` problem with magic header `0x4e43535f43535031ULL` (`NCS_CSP1`). Validates the problem structure before encoding. | `domain_error` or `overflow` from `validate(w)`. |
+| `decode_csp` | Deserialises a `WireCsp` problem. Validates magic header, bounds checks lengths against payload size, and validates problem integrity. | `MathError::syntax_error` for a bad magic header, truncated or corrupt input, bytes after the last field, or a decoded problem that fails `validate`. |
+| `encode_solution` | Serialises an optional assignment (`std::nullopt` or concrete values) with magic header `0x4e43535f434f4c31ULL` (`NCS_COL1`). | Never fails. |
+| `decode_solution` | Deserialises an optional assignment. Rejects malformed, truncated or over-long payloads. | `MathError::syntax_error`. |
+| `register_ops` | Registers both `solve_op_id` and `count_op_id` task handlers into a `TaskRegistry`. Must be invoked on both the coordinator and every remote worker node. | The error of `TaskRegistry::register_op`: `domain_error` for an invalid or already registered op id. |
 
 ## Task graph construction
 
@@ -164,11 +164,11 @@ sub-problem payload and executes independently with no inter-task dependencies.
 | Condition | Error |
 | :--- | :--- |
 | `fixed_vars == 0` or `fixed_vars > w.domains.size()` (`build_*_graph`, `solve_distributed`, `count_distributed`) | `MathError::domain_error` |
-| Malformed `WireCsp` (empty variable set, empty initial domain, out-of-range scope, duplicate scope variable, arity mismatch, ragged table) | `MathError::domain_error` |
+| Malformed `WireCsp` (empty variable set, empty initial domain, out-of-range scope, duplicate scope variable, arity mismatch, ragged table) in the solve and count entry points | `MathError::domain_error` (`decode_csp` returns `syntax_error` instead) |
 | Linear constraint weighted sum or right-hand side comparison could overflow `std::int64_t` (from `validate(w)`) | `MathError::overflow` |
 | Prefix sub-problem count exceeds `max_prefix_tasks` ($65{,}536$) or `std::uint64_t` | `MathError::overflow` |
 | Summed solution count across shards exceeds `std::numeric_limits<std::uint64_t>::max()` (`count_distributed`) | `MathError::overflow` |
-| Payload magic mismatch, truncated buffer, or corrupt length framing (`decode_csp`, `decode_solution`) | `MathError::syntax_error` |
+| Payload magic mismatch, truncated buffer, corrupt length framing, or a decoded problem that fails `validate` (`decode_csp`, `decode_solution`) | `MathError::syntax_error` |
 | Returned assignment violates domain bounds or constraints of original `WireCsp` (`solve_distributed`) | `MathError::undefined_value` |
 
 An unsatisfiable problem is **not an error**:
@@ -180,8 +180,8 @@ An unsatisfiable problem is **not an error**:
 ### Complete UNSAT proof via prefix partition (Pigeonhole principle)
 
 Three pigeons cannot fit into two pigeonholes without sharing a hole. Expressed as a declarative CSP with three
-variables over a domain of two values subject to an `all_different` constraint, the problem is arc-consistent yet
-provably unsatisfiable. Splitting across two fixed variables partitions the search space into $2^2 = 4$ sub-problems.
+variables over a domain of two values subject to an `all_different` constraint, the problem is
+provably unsatisfiable. Arc consistency is not run here: AC-3 applies only to binary constraints. Splitting across two fixed variables partitions the search space into $2^2 = 4$ sub-problems.
 Running across a serial or parallel executor confirms unsatisfiability completely:
 
 ```cpp
@@ -296,7 +296,7 @@ TaskRegistry reg;
 auto ok = register_ops(reg);
 
 SgeeExecutorConfig cfg;
-cfg.registry = &reg;
+cfg.registry = reg;
 cfg.num_workers = 4;
 cfg.poll_interval_ms = 1;
 
@@ -306,8 +306,7 @@ InMemoryResultChannel results;
 SgeeDistributedExecutor sgee{cfg, port, results};
 
 // Queens instance solved across the SGEE executor
-WireCsp queens_6;
-// ... initialise queens_6 ...
+// queens_6: the 6-queens WireCsp, built as wire_queens(6) in tests/csp_dist_tests.cpp.
 auto sol = solve_distributed(queens_6, /*fixed_vars=*/2, sgee);
 if (sol && sol->has_value()) {
     // The returned assignment is identical to backtracking_search(as_csp(queens_6))

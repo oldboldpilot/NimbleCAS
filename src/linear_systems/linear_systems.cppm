@@ -195,8 +195,11 @@ struct Balanced {
 [[nodiscard]] auto poles(const StateSpace& system) -> Result<std::vector<Complex>>;
 [[nodiscard]] auto poles(const TransferFunction& g) -> Result<std::vector<Complex>>;
 [[nodiscard]] auto zeros(const TransferFunction& g) -> Result<std::vector<Complex>>;
-// Invariant zeros, by the reduction of Emami-Naeini and Van Dooren.
-[[nodiscard]] auto zeros(const StateSpace& system, double tolerance = 1e-9)
+// Invariant zeros, by the reduction of Emami-Naeini and Van Dooren after balancing the states.
+// An entry below `tolerance` times the size of the matrix it came from counts as zero, block by
+// block. The eigenvalues that end the reduction are refined by Newton's method on the pencil; a
+// multiple zero keeps fewer digits.
+[[nodiscard]] auto zeros(const StateSpace& system, double tolerance = 1e-12)
     -> Result<std::vector<Complex>>;
 
 // --- Frequency domain ----------------------------------------------------------

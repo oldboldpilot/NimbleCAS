@@ -2,34 +2,19 @@
 // docs/architecture/parallel-tree-computation.md).
 // @author Olumuyiwa Oluwasanmi
 //
-// A thin, deterministic fork-join layer over Intel oneTBB (Linux/macOS) and Microsoft
-// PPL (Windows), with a serial fallback below a grain-size cutoff. Because NimbleCAS
+// A thin, deterministic fork-join layer over Intel oneTBB (Linux/macOS) and the
+// parallel algorithms of the standard library (Windows), with a serial fallback below a grain-size cutoff. Because NimbleCAS
 // expressions are immutable (CowPtr), independent subtrees can be transformed
 // concurrently with no locking; these combinators express that safely.
 //
-// Module note: the TBB/PPL headers live in the global module fragment and are NOT
+// Module note: the TBB headers live in the global module fragment and are NOT
 // visible to importers, so all runtime calls are confined to the concrete, non-template
 // functions (for_ranges / invoke2). The exported generic combinators are thin templates
 // that call those — they reference only `std` and the concrete functions, both visible
 // across the module boundary.
 
 module;
-#include <cassert>  // assert (unavailable via `import std`)
-// Backend selection (Code Policy: PPL on Windows, TBB elsewhere):
-//   Windows      -> Microsoft PPL (Concurrency Runtime, part of the MSVC STL runtime)
-//   Linux/macOS  -> Intel oneTBB   (when its headers are available)
-//   otherwise    -> serial fallback (identical results, no parallelism)
-#if defined(_WIN32)
-#  include <ppl.h>
-#  define NIMBLECAS_PARALLEL_BACKEND_PPL 1
-#elif __has_include(<tbb/parallel_for.h>)
-#  include <tbb/blocked_range.h>
-#  include <tbb/parallel_for.h>
-#  include <tbb/parallel_invoke.h>
-#  define NIMBLECAS_PARALLEL_BACKEND_TBB 1
-#else
-#  define NIMBLECAS_PARALLEL_BACKEND_SERIAL 1
-#endif
+#include <cassert>  // assert is a macro, which import std does not have
 
 export module nimblecas.parallel;
 
@@ -58,7 +43,7 @@ auto invoke2(const std::function<void()>& f, const std::function<void()>& g) -> 
 // Worker threads available to the runtime (informational; >= 1).
 [[nodiscard]] auto max_concurrency() noexcept -> unsigned;
 
-// Name of the active backend: "ppl" (Windows), "tbb" (Linux/macOS), or "serial".
+// Name of the active backend: "std" (Windows), "tbb" (Linux/macOS), or "serial".
 [[nodiscard]] auto backend() noexcept -> std::string_view;
 
 // Order-preserving parallel map by index: result[i] = fn(i) for i in [0, n).
@@ -118,94 +103,6 @@ template <typename Fn>
     return transform_index(n, std::move(fn),
                            parallel ? std::size_t{1}
                                     : std::numeric_limits<std::size_t>::max());
-}
-
-}  // namespace nimblecas::parallel
-
-// ===========================================================================
-// Implementation (TBB/PPL confined here, where the global-fragment headers are visible).
-// ===========================================================================
-namespace nimblecas::parallel {
-namespace {
-
-thread_local bool task_running = false;
-
-// Marks the thread for the time of one task; a task may run inside another.
-class TaskScope {
-public:
-    TaskScope() : outer_(std::exchange(task_running, true)) {}
-    ~TaskScope() { task_running = outer_; }
-    TaskScope(const TaskScope&) = delete;
-    auto operator=(const TaskScope&) -> TaskScope& = delete;
-
-private:
-    bool outer_;
-};
-
-}  // namespace
-
-auto inside_task() noexcept -> bool { return task_running; }
-
-auto forks_subtree(std::size_t node_count) noexcept -> bool {
-#if defined(_WIN32) && defined(_DEBUG)
-    constexpr bool heap_is_concurrent = false;
-#else
-    constexpr bool heap_is_concurrent = true;
-#endif
-    return heap_is_concurrent && node_count >= parallel_cost_threshold && !task_running;
-}
-
-auto for_ranges(std::size_t n, std::size_t grain,
-                const std::function<void(std::size_t, std::size_t)>& body) -> void {
-    if (n == 0) {
-        return;
-    }
-    if (n < grain) {
-        body(0, n);
-        return;
-    }
-#if defined(NIMBLECAS_PARALLEL_BACKEND_PPL)
-    const std::size_t block_count = (n + grain - 1) / grain;
-    concurrency::parallel_for(std::size_t{0}, block_count, [&](std::size_t block) {
-        const TaskScope scope;
-        const std::size_t begin = block * grain;
-        body(begin, std::min(n, begin + grain));
-    });
-#elif defined(NIMBLECAS_PARALLEL_BACKEND_TBB)
-    tbb::parallel_for(tbb::blocked_range<std::size_t>(0, n, grain),
-                      [&](const tbb::blocked_range<std::size_t>& r) {
-                          const TaskScope scope;
-                          body(r.begin(), r.end());
-                      });
-#else
-    body(0, n);  // serial fallback
-#endif
-}
-
-auto invoke2(const std::function<void()>& f, const std::function<void()>& g) -> void {
-#if defined(NIMBLECAS_PARALLEL_BACKEND_PPL)
-    concurrency::parallel_invoke(f, g);
-#elif defined(NIMBLECAS_PARALLEL_BACKEND_TBB)
-    tbb::parallel_invoke(f, g);
-#else
-    f();
-    g();
-#endif
-}
-
-auto backend() noexcept -> std::string_view {
-#if defined(NIMBLECAS_PARALLEL_BACKEND_PPL)
-    return "ppl";
-#elif defined(NIMBLECAS_PARALLEL_BACKEND_TBB)
-    return "tbb";
-#else
-    return "serial";
-#endif
-}
-
-auto max_concurrency() noexcept -> unsigned {
-    const unsigned hw = std::thread::hardware_concurrency();
-    return hw == 0 ? 1U : hw;
 }
 
 }  // namespace nimblecas::parallel

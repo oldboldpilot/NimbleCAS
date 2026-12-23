@@ -168,6 +168,42 @@ auto main() -> int {
                     std::unexpected(MathError::domain_error), "no common rank");
     });
 
+    suite.test("matrices of very different sizes keep their digits", [](TestContext& t) {
+        const ZMatrix a = dense(3, kA);
+        const ZMatrix b = dense(3, kB);
+        const auto relative = [](const ZMatrix& got, const ZMatrix& want) {
+            const double unit = 1.0 / std::abs(want(0, 0));
+            return close(got.scaled(unit), want.scaled(unit), 1e-13);
+        };
+        // A large A of rank two: B alone decides one direction.
+        const ZMatrix flat = dense(3, {1e10, 2e10, 3e10, 2e10, 3e10, 5e10, 4e10, 1e10, 5e10});
+        const auto low = generalized_svd(flat, b);
+        t.expect(low && relative(low->v.times(diag(low->s)).times(low->x), b) &&
+                     relative(low->u.times(diag(low->c)).times(low->x), flat),
+                 "generalized SVD of a large matrix of low rank");
+        for (const double size : {1e10, 1e-300, 1e-150, 1e-10, 1e150, 1e300}) {
+            const ZMatrix big = a.scaled(size);
+            const auto g = generalized_svd(big, b);
+            t.expect(g && unitary(g->u) && unitary(g->v) &&
+                         relative(g->u.times(diag(g->c)).times(g->x), big) &&
+                         relative(g->v.times(diag(g->s)).times(g->x), b),
+                     std::format("generalized SVD at {}", size));
+            t.expect(g && std::abs(g->c.at(1) / size / g->s.at(1) - 1.041188923081683) < 1e-12,
+                     std::format("generalized singular value at {}", size));
+            const auto s = generalized_schur(big, b);
+            t.expect(s && unitary(s->q) && unitary(s->z) &&
+                         relative(s->q.times(s->s).times(s->z.adjoint()), big) &&
+                         relative(s->q.times(s->t).times(s->z.adjoint()), b),
+                     std::format("generalized Schur at {}", size));
+            const auto d = bidiagonal_form(big);
+            t.expect(d && relative(d->u.times(d->b).times(d->v.adjoint()), big),
+                     std::format("bidiagonal at {}", size));
+        }
+        const ZMatrix tiny = dense(1, {-3e-323});  // subnormal: exact all the same
+        const auto d = bidiagonal_form(tiny);
+        t.expect(d && d->b(0, 0) == C{3e-323}, "subnormal");
+    });
+
     suite.test("Takagi, skew Schur, Williamson", [](TestContext& t) {
         // [[0, 1], [1, 0]] has a repeated singular value; [[1, i], [i, -1]] has rank one.
         for (const ZMatrix& a :

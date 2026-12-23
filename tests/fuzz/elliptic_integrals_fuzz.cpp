@@ -8,6 +8,7 @@ import nimblecas.core;
 import nimblecas.special;
 import nimblecas.quadrature;
 import nimblecas.elliptic_integrals;
+import nimblecas.elliptic_functions;
 import nimblecas.fuzz;
 
 using namespace nimblecas;
@@ -195,6 +196,95 @@ auto incomplete(double re, double im, Complex m) -> fuzz::Verdict {
                ? fuzz::pass()
                : fuzz::Verdict{"D"};
 }
+// R_J(x, y, z, z) = R_D(x, y, z) in the whole cut plane, and the reflection.
+auto third_from_second(Complex x, Complex y, Complex z) -> fuzz::Verdict {
+    return zip_results(complex_carlson_rj(x, y, z, z), complex_carlson_rd(x, y, z), complex_carlson_rj(std::conj(x), std::conj(y), std::conj(z), std::conj(z)))
+        .transform([](const auto& v) {
+            const auto& [j, d, reflected] = v;
+            return !close(j, d, 1e-14) ? fails(j, d, "R_J(x, y, z, z)") : close(reflected, std::conj(j), 1e-15) ? fuzz::pass() : fuzz::Verdict{"the reflection"};
+        })
+        .value_or(fuzz::skip());
+}
+// The reflection of the principal value, whose path passes the pole on one side only, and homogeneity.
+auto reflected_principal(Complex x, Complex y, Complex z, double q) -> fuzz::Verdict {
+    return zip_results(complex_carlson_rj(x, y, z, -q), complex_carlson_rj(std::conj(x), std::conj(y), std::conj(z), -q), complex_carlson_rj(4.0 * x, 4.0 * y, 4.0 * z, -4.0 * q))
+        .transform([](const auto& v) {
+            const auto& [j, reflected, scaled] = v;
+            return !close(reflected, std::conj(j), 1e-14) ? fails(reflected, std::conj(j), "the reflection") : close(8.0 * scaled, j, 1e-14) ? fuzz::pass() : fuzz::Verdict{"homogeneity"};
+        })
+        .value_or(fuzz::skip());
+}
+// The derivatives of D and Pi in phi are their integrands: Simpson's rule for a small step.
+auto rates(Complex phi, Complex n, Complex m) -> fuzz::Verdict {
+    const double h = 0x1p-10;
+    const auto integrand = [&](double t, bool third) {
+        const Complex s = std::sin(phi + t);
+        const Complex root = std::sqrt(1.0 - m * s * s);
+        return third ? 1.0 / ((1.0 - n * s * s) * root) : s * s / root;
+    };
+    // Away from the cuts and from the singular points.
+    const Complex s = std::sin(phi);
+    for (const Complex v : {1.0 - m * s * s, 1.0 - n * s * s, std::cos(phi)}) {
+        if (std::abs(v) < 0.3 || (v.real() < 0.0 && std::abs(v.imag()) < 0.1)) {
+            return fuzz::skip();
+        }
+    }
+    const auto change = [&](bool third) {
+        const auto f = [&](double t) { return third ? complex_elliptic_pi_inc(phi + t, n, m) : complex_elliptic_d_inc(phi + t, m); };
+        return zip_results(f(h), f(-h)).transform([](const auto& v) { return std::get<0>(v) - std::get<1>(v); });
+    };
+    const auto simpson = [&](bool third) { return (integrand(h, third) + 4.0 * integrand(0.0, third) + integrand(-h, third)) * (h / 3.0); };
+    const double size = 1.0 + std::norm(s) * 10.0;
+    return zip_results(change(false), change(true))
+        .transform([&](const auto& v) {
+            const auto& [d, pi] = v;
+            const double error = 1e-9 * h * size * size;
+            return std::abs(d - simpson(false)) > error * (1.0 + std::abs(simpson(false)) / h) ? fails(d, simpson(false), "the derivative of D")
+                   : std::abs(pi - simpson(true)) > error * (1.0 + std::abs(simpson(true)) / h) ? fails(pi, simpson(true), "the derivative of Pi")
+                                                                                                 : fuzz::pass();
+        })
+        .value_or(fuzz::skip());
+}
+// m D = K - E and m D(phi) = F - E, Pi(phi, 0) = F, and a whole period of Pi.
+auto second_kinds(Complex phi, Complex n, Complex m) -> fuzz::Verdict {
+    const auto same = [](const Result<Complex>& a, const Result<Complex>& b, const Result<Complex>& c, Complex factor) {
+        return zip_results(a, b, c).transform([&](const auto& v) { return close(factor * std::get<0>(v), std::get<1>(v) - std::get<2>(v), 1e-14, std::abs(std::get<1>(v)) + std::abs(std::get<2>(v))); }).value_or(true);
+    };
+    const bool complete = same(complex_elliptic_d(m), complex_elliptic_k(m), complex_elliptic_e(m), m);
+    const bool partial = same(complex_elliptic_d_inc(phi, m), complex_elliptic_f(phi, m), complex_elliptic_e_inc(phi, m), m);
+    const bool first = complex_elliptic_pi_inc(phi, 0.0, m) == complex_elliptic_f(phi, m);
+    const bool period = zip_results(complex_elliptic_pi_inc(kPi, n, m), complex_elliptic_pi(n, m)).transform([](const auto& v) { return close(std::get<0>(v), 2.0 * std::get<1>(v), 1e-13, 1.0); }).value_or(true);
+    return !complete || !partial ? fuzz::Verdict{"m D"} : !first ? fuzz::Verdict{"Pi(phi, 0)"} : period ? fuzz::pass() : fuzz::Verdict{"a period of Pi"};
+}
+// pq(u) = x, with the functions from theta series.
+auto round_trip(std::int64_t index, Complex x, Complex m) -> fuzz::Verdict {
+    const auto which = static_cast<JacobiInverse>(index);
+    return complex_inverse_jacobi(which, x, m)
+        .and_then([&](Complex u) { return complex_jacobi_elliptic(u, m).transform([u](const ComplexJacobi& f) { return std::pair{u, f}; }); })
+        .transform([&](const auto& v) {
+            const auto& [u, f] = v;
+            // The numerator and the denominator, in the order of JacobiInverse.
+            const Complex top = std::array<Complex, 12>{f.sn, f.cn, f.dn, 1.0, 1.0, 1.0, f.sn, f.sn, f.cn, f.cn, f.dn, f.dn}.at(static_cast<std::size_t>(index));
+            const Complex bottom = std::array<Complex, 12>{1.0, 1.0, 1.0, f.sn, f.cn, f.dn, f.cn, f.dn, f.dn, f.sn, f.sn, f.cn}.at(static_cast<std::size_t>(index));
+            const double size = (1.0 + std::abs(x)) * (1.0 + std::abs(m)) * (1.0 + std::abs(u)) * (1.0 + std::norm(f.sn) + std::norm(f.cn) + std::norm(f.dn));
+            return close(top, x * bottom, 1e-14, size) ? fuzz::pass() : fails(top, x * bottom, "the round trip");
+        })
+        .value_or(fuzz::skip());
+}
+// The range of 22.15, and the agreement with the complex function.
+auto real_range(std::int64_t index, double x, double m) -> fuzz::Verdict {
+    const auto which = static_cast<JacobiInverse>(index);
+    const bool twice = which == JacobiInverse::cn || which == JacobiInverse::cd || which == JacobiInverse::nc || which == JacobiInverse::dc || which == JacobiInverse::cs;
+    const bool positive = twice || which == JacobiInverse::dn || which == JacobiInverse::nd;
+    return zip_results(inverse_jacobi(which, x, m), complex_inverse_jacobi(which, x, m), complex_elliptic_k(m))
+        .transform([&](const auto& v) {
+            const auto& [u, w, k] = v;
+            const double edge = k.real() * (1.0 + 1e-15);
+            const bool inside = u >= (positive ? 0.0 : -edge) && u <= (twice ? 2.0 * edge : edge);
+            return !inside ? fuzz::Verdict{"the range"} : w == Complex{u} ? fuzz::pass() : fails(w, u, "the complex function");
+        })
+        .value_or(fuzz::skip());
+}
 auto bulirsch(double x, double kc, double p, double a, double b) -> fuzz::Verdict {
     const auto g = [&](double t) { return 1.0 / std::sqrt(std::pow(std::cos(t), 2) + kc * kc * std::pow(std::sin(t), 2)); };
     const auto weight = [&](double t) { return a * std::pow(std::cos(t), 2) + b * std::pow(std::sin(t), 2); };
@@ -226,6 +316,7 @@ auto main() -> int {
     const auto part = fuzz::mixed(fuzz::reals(-3.0, 3.0), fuzz::magnitudes(-5.0, 5.0, true), 0.3);
     const auto plane = fuzz::complex_of(part, part);
     const auto near_unit = fuzz::complex_of(fuzz::reals(-2.0, 2.0), fuzz::reals(-2.0, 2.0));
+    const auto near_axis = fuzz::complex_of(fuzz::reals(-3.0, 3.0), fuzz::reals(-0.3, 0.3));
     const auto positive = fuzz::magnitudes(-2.0, 2.0);
     const auto any = fuzz::any_real();
     const auto any_plane = fuzz::complex_of(any, any);
@@ -236,6 +327,16 @@ auto main() -> int {
         .law("complex_elliptic_k complex_elliptic_e complex_elliptic_pi", legendre, near_unit, near_unit)
         .law("complex_elliptic_f complex_elliptic_e_inc elliptic_d_inc elliptic_d", incomplete, fuzz::reals(-4.0, 4.0),
              fuzz::mixed(fuzz::reals(-1.5, 1.5), fuzz::reals(0.0, 0.0), 0.3), fuzz::complex_of(fuzz::reals(-3.0, 1.5), fuzz::mixed(fuzz::reals(-2.0, 2.0), fuzz::reals(0.0, 0.0), 0.5)))
+        .function("complex_carlson_rj", third_from_second, near_unit, near_unit, near_unit)
+        .function("complex_carlson_rj", reflected_principal, near_axis, near_axis, near_unit, fuzz::reals(0.1, 3.0))
+        .function("complex_elliptic_pi_inc", rates, fuzz::complex_of(fuzz::reals(-1.5, 1.5), fuzz::reals(-1.5, 1.5)), near_unit, near_unit)
+        .function("complex_elliptic_d_inc", rates, fuzz::complex_of(fuzz::reals(-1.5, 1.5), fuzz::reals(-1.5, 1.5)), near_unit, near_unit)
+        .function("complex_elliptic_d", second_kinds, near_unit, near_unit, near_unit)
+        .function("complex_elliptic_pi_inc", complex_elliptic_pi_inc, any_plane, any_plane, any_plane)
+        .function("complex_inverse_jacobi", round_trip, fuzz::integers(0, 11), near_unit, near_unit)
+        .function("inverse_jacobi", real_range, fuzz::integers(0, 11), fuzz::reals(-3.0, 3.0), fuzz::reals(0.0, 1.0))
+        .function("inverse_jacobi", [](std::int64_t which, double x, double m) { return inverse_jacobi(static_cast<JacobiInverse>(which), x, m); }, fuzz::integers(-2, 14), any, any)
+        .function("complex_inverse_jacobi", [](std::int64_t which, Complex x, Complex m) { return complex_inverse_jacobi(static_cast<JacobiInverse>(which), x, m); }, fuzz::integers(-2, 14), any_plane, any_plane)
         .law("bulirsch_cel bulirsch_el1 bulirsch_el2 bulirsch_el3", bulirsch, fuzz::magnitudes(-2.0, 2.0, true), fuzz::magnitudes(-1.0, 1.0, true),
              fuzz::magnitudes(-1.0, 1.0), fuzz::reals(-3.0, 3.0), fuzz::reals(-3.0, 3.0))
         .function("complex_carlson_rf", complex_carlson_rf, any_plane, any_plane, any_plane)

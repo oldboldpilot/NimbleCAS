@@ -48,9 +48,14 @@ inline constexpr std::size_t memo_threshold = 32;
 [[nodiscard]] auto recip(const Expr& a) -> Expr {
     return Expr::power(a, Expr::integer(-1));
 }
+// n / d as one number. For d = 0, which no caller asks for, it stays the quotient n * d^-1.
+[[nodiscard]] auto fraction(std::int64_t n, std::int64_t d) -> Expr {
+    auto q = Expr::rational(n, d);
+    return q ? *std::move(q) : Expr::product({Expr::integer(n), Expr::power(Expr::integer(d), Expr::integer(-1))});
+}
 // (a)^(-1/2) — inverse square root.
 [[nodiscard]] auto inv_sqrt(const Expr& a) -> Expr {
-    return Expr::power(a, Expr::rational(-1, 2).value());
+    return Expr::power(a, fraction(-1, 2));
 }
 [[nodiscard]] auto one_plus(const Expr& a) -> Expr {
     return Expr::sum({Expr::integer(1), a});
@@ -77,7 +82,7 @@ inline constexpr std::size_t memo_threshold = 32;
         return recip(Expr::product({u, call("ln", Expr::integer(2))}));
     }
     if (name == "sqrt") {
-        return Expr::product({Expr::rational(1, 2).value(), inv_sqrt(u)});  // (1/2) u^(-1/2)
+        return Expr::product({fraction(1, 2), inv_sqrt(u)});  // (1/2) u^(-1/2)
     }
 
     // --- trigonometric ---
@@ -185,12 +190,12 @@ inline constexpr std::size_t memo_threshold = 32;
     }
     if (name == "fresnelC") {
         // cos(pi * u^2 / 2)
-        return call("cos", Expr::product({Expr::rational(1, 2).value(), Expr::symbol("pi"),
+        return call("cos", Expr::product({fraction(1, 2), Expr::symbol("pi"),
                                           square(u)}));
     }
     if (name == "fresnelS") {
         // sin(pi * u^2 / 2)
-        return call("sin", Expr::product({Expr::rational(1, 2).value(), Expr::symbol("pi"),
+        return call("sin", Expr::product({fraction(1, 2), Expr::symbol("pi"),
                                           square(u)}));
     }
     if (name == "gamma") {
@@ -211,6 +216,10 @@ inline constexpr std::size_t memo_threshold = 32;
     }
     if (name == "li") {
         return recip(call("ln", u));
+    }
+    if (name == "dilog") {
+        // the dilogarithm Li_2: d/du Li_2(u) = -ln(1 - u)/u
+        return neg(Expr::product({call("ln", one_minus(u)), recip(u)}));
     }
     if (name == "Si") {
         return Expr::product({call("sin", u), recip(u)});
@@ -276,7 +285,7 @@ inline constexpr std::size_t memo_threshold = 32;
         // ∂/∂u polygamma(n, u) = polygamma(n + 1, u)
         return Expr::apply("polygamma", {one_plus(p), u});
     }
-    const Expr half = Expr::rational(1, 2).value();
+    const Expr half = fraction(1, 2);
     const Expr pm1 = Expr::sum({p, Expr::integer(-1)});
     const Expr pp1 = one_plus(p);
     if (name == "besselJ") {

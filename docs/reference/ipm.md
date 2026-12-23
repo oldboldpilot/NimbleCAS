@@ -157,6 +157,7 @@ genuine solver failure and is documented as such rather than masked by a wrong
 
 From `tests/ipm_tests.cpp`. Inequality LPs are converted to standard form by
 adding slack variables and negating the objective to turn a `max` into a `min`.
+Usage, one call per case:
 
 ```cpp
 import nimblecas.ipm;
@@ -168,7 +169,7 @@ using namespace nimblecas;
 //    x + 2y      + s2 = 5,     all vars >= 0.
 // Known optimum: x = 3, y = 1, s1 = s2 = 0,  max = 9  (min objective = -9).
 solve_ipm({{1, 1, 1, 0}, {1, 2, 0, 1}}, {4, 5}, {-2, -3, 0, 0}).value();
-//   status = optimal,  objective ≈ -9,  x ≈ [3, 1, 0, 0]   (to ~1e-9)
+//   status = optimal,  objective ≈ -9,  x ≈ [3, 1, 0, 0]   (to ~1e-9; measurement conditions not stated)
 
 // A native standard-form LP:  min x1 + 2 x2  s.t.  x1 + x2 = 1,  x >= 0.
 // Known optimum: x1 = 1, x2 = 0, objective = 1, shadow price y1 = 1.
@@ -183,6 +184,32 @@ solve_ipm({{1, -1}}, {0}, {-1, 0}).value();
 solve_ipm({{1, 1, 0}, {0, 0, 1}}, {-1, 1}, {1, 1, 1}).value();
 //   status = infeasible  (never reported optimal)
 ```
+
+Exact lines from the test `classic_max_2x_3y`:
+
+```cpp
+                  // max 2x + 3y  s.t.  x + y <= 4, x + 2y <= 5, x,y >= 0.
+                  // Convert to standard form by adding slacks s1, s2 and negating the
+                  // objective (max -> min):  min -2x - 3y  s.t.
+                  //   x +  y + s1      = 4
+                  //   x + 2y      + s2 = 5,   all vars >= 0.
+                  // Known optimum: x = 3, y = 1, s1 = s2 = 0, max = 9  (min = -9).
+                  const std::vector<std::vector<double>> A{{1, 1, 1, 0}, {1, 2, 0, 1}};
+                  const std::vector<double> b{4, 5};
+                  const std::vector<double> c{-2, -3, 0, 0};
+                  auto r = solve_ipm(A, b, c);
+                  t.expect(r.has_value(), "solve returned a value");
+                  if (r.has_value()) {
+                      t.expect(r->status == IpmStatus::optimal, "status is optimal");
+                      t.expect(approx(r->objective, -9.0, kTol), "objective is -9 (max 9)");
+                      t.expect(approx(r->x[0], 3.0, kTol), "x = 3");
+                      t.expect(approx(r->x[1], 1.0, kTol), "y = 1");
+                      t.expect(approx(r->x[2], 0.0, kTol), "slack s1 = 0 (binding)");
+                      t.expect(approx(r->x[3], 0.0, kTol), "slack s2 = 0 (binding)");
+                  }
+```
+
+The test passes when the status is `optimal`, the objective is within `1e-6` of `-9`, and `x` is within `1e-6` of `[3, 1, 0, 0]`.
 
 Because the solve is numerical, the tests assert `|got − expected| < 1e-6`
 against the known exact optima rather than exact equality — the honest reflection
@@ -199,4 +226,3 @@ of a tolerance-converged, gap-certified result.
 - [`nimblecas.core`](core.md) — the `Result` / `MathError` error model this
   module reports through.
 - [Documentation hub](../Index.md)
-```

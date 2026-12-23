@@ -484,5 +484,17 @@ auto main() -> int {
                   t.expect(le.has_value() && std::fabs(*le - std::log(0.5)) < 1e-9,
                            "contracting map exponent ~ log(1/2)");
               })
+        .test("positive_definite_large_entries",
+              [](TestContext& t) {
+                  // The minors of 10^9 (I + J) are above 2^63; before, that was an overflow.
+                  const std::int64_t big = 1'000'000'000;
+                  const auto definite = Matrix::from_rows(
+                      std::vector(4, std::vector(4, Rational::from_int(big)))).and_then([&](const Matrix& ones) {
+                          return Matrix::identity(4).scale(Rational::from_int(big)).and_then(
+                              [&](const Matrix& diagonal) { return ones.add(diagonal); });
+                      });
+                  t.expect_that(definite.and_then([](const Matrix& p) { return nimblecas::is_positive_definite(p); }),
+                                [](bool yes) { return yes; }, "10^9 (I + J) is positive definite");
+              })
         .run();
 }

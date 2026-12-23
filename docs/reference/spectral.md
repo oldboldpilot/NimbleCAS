@@ -43,16 +43,6 @@ The numerical (double) paths do not overflow-check — they carry the usual
 floating-point rounding, and their `domain_error` returns guard the *shape* of
 the input (grid size, matrix conformance, mesh validity), not conditioning.
 
-## Exact utility
-
-```cpp
-[[nodiscard]] auto evaluate_poly(const RationalPoly& p, const Rational& x) -> Result<Rational>;
-```
-
-| Function | Behavior |
-| :--- | :--- |
-| `evaluate_poly` | Evaluate a `RationalPoly` at a rational point by Horner's scheme; exact over `Q`. The zero polynomial evaluates to `0`. Fails only on `Rational` overflow. |
-
 ## Exact spectral-Galerkin over `Q`
 
 All coefficient vectors are low-degree/low-mode first (`c[k]` multiplies `P_k` or
@@ -167,6 +157,7 @@ DG *time marching* (see below).
 | `apply_dense_matrix` on a ragged matrix or column/length mismatch | `MathError::domain_error` |
 | `fourier_grid` with `n < 1` | `MathError::domain_error` |
 | `fourier_differentiation_matrix` with `n` odd or `n < 2` | `MathError::domain_error` |
+| `fourier_differentiation_matrix` with `n > 8192` | `MathError::not_implemented` |
 | `fourier_spectral_derivative` / `fourier_periodic_solve` with `n < 2` | `MathError::domain_error` |
 | Mesh with `< 2` nodes, or not strictly increasing (spectral-element / DG) | `MathError::domain_error` |
 | `spectral_element_reconstruct` with `elem_coeffs.size() + 1 != mesh.size()` | `MathError::domain_error` |

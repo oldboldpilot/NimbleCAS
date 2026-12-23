@@ -32,11 +32,6 @@
 // the one outcome Rule 32 forbids. A false POSITIVE merely costs a unification attempt that
 // fails, so when in doubt the answer is "candidate".
 
-module;
-#if defined(__x86_64__) || defined(__i386__)
-#include <immintrin.h>
-#endif
-
 export module nimblecas.logic_index;
 
 import std;
@@ -154,35 +149,43 @@ auto probe_row_scalar(std::span<const std::uint64_t> clause_keys, std::uint64_t 
 
 #if defined(__x86_64__) || defined(__i386__)
 
-// Four keys as one vector. A bit_cast of their values compiles to the unaligned load.
+using Keys4 = std::uint64_t __attribute__((vector_size(32)));
+using Doubles4 = double __attribute__((vector_size(32)));  // the operand type of the sign mask
+using Keys8 = std::uint64_t __attribute__((vector_size(64)));
+using Bits8 = bool __attribute__((ext_vector_type(8)));
+
+// Keys as one vector. A bit_cast of their values compiles to the unaligned load. They go by iterator,
+// which is not checked: with a check in every step a probe takes 1.4 times as long. The loops stop
+// while a whole vector is left.
 [[gnu::target("avx2"), gnu::always_inline]] inline auto load_keys4(
-    std::span<const std::uint64_t> keys, std::size_t first) noexcept -> __m256i {
+    std::span<const std::uint64_t> keys, std::size_t first) noexcept -> Keys4 {
     std::array<std::uint64_t, 4> lanes;
-    std::ranges::copy(keys.subspan(first).first<4>(), lanes.begin());
-    return std::bit_cast<__m256i>(lanes);
+    std::copy_n(keys.begin() + static_cast<std::ptrdiff_t>(first), 4, lanes.begin());
+    return __builtin_bit_cast(Keys4, lanes);
+}
+[[gnu::target("avx512f"), gnu::always_inline]] inline auto load_keys8(
+    std::span<const std::uint64_t> keys, std::size_t first) noexcept -> Keys8 {
+    std::array<std::uint64_t, 8> lanes;
+    std::copy_n(keys.begin() + static_cast<std::ptrdiff_t>(first), 8, lanes.begin());
+    return __builtin_bit_cast(Keys8, lanes);
 }
 
-// AVX2 compares four 64-bit keys at a time. `_mm256_cmpeq_epi64` yields an all-ones lane per
-// equal pair, and moving the sign bits out of the corresponding double lanes turns four lanes
-// into four bits — which is exactly the bit layout the scalar path produces.
+// AVX2 compares four 64-bit keys at a time. A comparison yields an all-ones lane per equal pair,
+// and its sign bits are the four bits of the scalar path's layout.
 [[gnu::target("avx2")]] auto probe_row_avx2(std::span<const std::uint64_t> clause_keys,
                                             std::uint64_t goal_key,
                                             std::span<std::uint64_t> row) noexcept -> void {
     const std::size_t nc = clause_keys.size();
-    const __m256i vgoal = _mm256_set1_epi64x(static_cast<long long>(goal_key));
-    const __m256i vzero = _mm256_setzero_si256();
     for (std::size_t w = 0; w < row.size(); ++w) {
         std::uint64_t bits = 0;
         const std::size_t base = w * 64U;
         const std::size_t lanes = std::min<std::size_t>(64U, nc - base);
         std::size_t i = 0;
         for (; i + 4U <= lanes; i += 4U) {
-            const __m256i vc = load_keys4(clause_keys, base + i);
-            const __m256i eq = _mm256_cmpeq_epi64(vc, vgoal);
-            const __m256i wild = _mm256_cmpeq_epi64(vc, vzero);
-            const __m256i any = _mm256_or_si256(eq, wild);
-            const auto m = static_cast<std::uint64_t>(
-                _mm256_movemask_pd(_mm256_castsi256_pd(any)));
+            const Keys4 vc = load_keys4(clause_keys, base + i);
+            const auto any = (vc == goal_key) | (vc == 0U);
+            const auto m =
+                static_cast<std::uint64_t>(__builtin_ia32_movmskpd256(__builtin_bit_cast(Doubles4, any)));
             bits |= m << i;
         }
         for (; i < lanes; ++i) {
@@ -205,18 +208,16 @@ auto probe_row_scalar(std::span<const std::uint64_t> clause_keys, std::uint64_t 
     std::span<const std::uint64_t> clause_keys, std::uint64_t goal_key,
     std::span<std::uint64_t> row) noexcept -> void {
     const std::size_t nc = clause_keys.size();
-    const __m512i vgoal = _mm512_set1_epi64(static_cast<long long>(goal_key));
-    const __m512i vzero = _mm512_setzero_si512();
     for (std::size_t w = 0; w < row.size(); ++w) {
         std::uint64_t bits = 0;
         const std::size_t base = w * 64U;
         const std::size_t lanes = std::min<std::size_t>(64U, nc - base);
         std::size_t i = 0;
         for (; i + 8U <= lanes; i += 8U) {
-            const __m512i vc = _mm512_loadu_si512(clause_keys.subspan(base + i).data());
-            const __mmask8 eq = _mm512_cmpeq_epi64_mask(vc, vgoal);
-            const __mmask8 wild = _mm512_cmpeq_epi64_mask(vc, vzero);
-            bits |= static_cast<std::uint64_t>(static_cast<std::uint8_t>(eq | wild)) << i;
+            const Keys8 vc = load_keys8(clause_keys, base + i);
+            const auto m = static_cast<std::uint64_t>(
+                __builtin_bit_cast(std::uint8_t, __builtin_convertvector((vc == goal_key) | (vc == 0U), Bits8)));
+            bits |= m << i;
         }
         for (; i < lanes; ++i) {
             const std::uint64_t ck = clause_keys[base + i];

@@ -185,14 +185,15 @@ auto weierstrass(Complex x, Complex y, Complex omega, Complex tau) -> fuzz::Verd
 }
 // 23.10.17 - 23.10.22.
 auto homogeneous(Complex x, Complex omega, Complex tau, double power) -> fuzz::Verdict {
-    if (x == Complex{std::round(x.real()), std::round(x.imag())}) {
-        return fuzz::skip();  // possibly a pole
-    }
+    // u = 2 a omega_1 + 2 b omega_3; a pole for whole a and b.
+    const double b_of_u = x.imag() / tau.imag();
+    const double a_of_u = x.real() - b_of_u * tau.real();
+    const bool pole = std::abs(a_of_u - std::round(a_of_u)) < 1e-12 && std::abs(b_of_u - std::round(b_of_u)) < 1e-12;
     const double c = std::exp2(std::round(power));
     const auto a = lattice(omega, tau);
     const WeierstrassLattice b{a.omega1 * c, a.omega3 * c};
     const Complex u = 2.0 * omega * x;
-    const auto same = [](const Result<Complex>& p, const Result<Complex>& q, double factor) { return p && q && close(*p * factor, *q, 1e-15); };
+    const auto same = [pole](const Result<Complex>& p, const Result<Complex>& q, double factor) { return zip_results(p, q).transform([&](const auto& v) { return close(std::get<0>(v) * factor, std::get<1>(v), 1e-15); }).value_or(pole && p == q); };
     return verdict(same(complex_weierstrass_p(u, a), complex_weierstrass_p(u * c, b), 1.0 / (c * c)) &&
                        same(complex_weierstrass_p_prime(u, a), complex_weierstrass_p_prime(u * c, b), 1.0 / (c * c * c)) &&
                        same(complex_weierstrass_zeta(u, a), complex_weierstrass_zeta(u * c, b), 1.0 / c) &&

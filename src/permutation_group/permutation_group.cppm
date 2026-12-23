@@ -24,6 +24,11 @@ inline constexpr std::size_t kMaxGroupPoints = 128;  // degree of a group
 inline constexpr std::size_t kMaxElements = 100000;  // order, for the enumerating functions
 inline constexpr std::size_t kMaxClasses = 100;      // conjugacy classes, for character tables
 
+namespace detail {
+struct Chain;
+struct Trusted;
+}
+
 class Permutation {
 public:
     Permutation() = default;  // of degree 0
@@ -61,6 +66,7 @@ public:
     auto operator<=>(const Permutation&) const = default;
 
 private:
+    friend struct detail::Trusted;
     explicit Permutation(std::vector<Point> images) : images_(std::move(images)) {}
     std::vector<Point> images_;
 };
@@ -96,10 +102,6 @@ struct CompositionFactor {
     bool abelian{};  // true: the factor is cyclic of prime order
     auto operator==(const CompositionFactor&) const -> bool = default;
 };
-
-namespace detail {
-struct Chain;
-}
 
 class Group {
 public:
@@ -171,6 +173,7 @@ public:
         -> Result<BigInt>;
 
 private:
+    friend struct detail::Trusted;
     Group(std::size_t degree, std::vector<Permutation> generators,
           std::shared_ptr<const detail::Chain> chain)
         : degree_(degree), generators_(std::move(generators)), chain_(std::move(chain)) {}

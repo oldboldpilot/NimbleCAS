@@ -19,7 +19,6 @@ namespace nimblecas {
 }  // namespace nimblecas
 namespace nimblecas {
 static auto bind_interpolation_0(nimblecas::Library& library) -> void {
-    library.add("interpolation", "poly_evaluate", [](const RationalPoly& a0, const Rational& a1) { return poly_evaluate(a0, a1); });
     library.add("interpolation", "lagrange_basis", [](const std::span<const Rational>& a0, const std::size_t& a1) { return lagrange_basis(a0, a1); });
     library.add("interpolation", "lagrange_basis_polynomials", [](const std::span<const Rational>& a0) { return lagrange_basis_polynomials(a0); });
     library.add("interpolation", "lagrange_polynomial", [](const std::span<const Rational>& a0, const std::span<const Rational>& a1) { return lagrange_polynomial(a0, a1); });

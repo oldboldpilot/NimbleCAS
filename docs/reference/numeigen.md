@@ -2,7 +2,7 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/numeigen/numeigen.cppm`. Its Francis iteration is `detail::hessenberg_qr` in `src/qrschur/qrschur.cppm`, which [`qrschur`](qrschur.md) uses too.
+Source: `src/numeigen/numeigen.cppm`.
 
 The **numeric** companion to the exact [`eigen`](eigen.md) module. Where
 [`eigen`](eigen.md) returns only the *rational slice* of a spectrum exactly, and
@@ -73,10 +73,10 @@ Notes on the branches:
   conjugate pairs (plus one `0` when n is odd). They are routed through the
   general real-Schur QR, whose 2×2 blocks already yield those imaginary pairs
   correctly; no separate skew solver is used.
-- **General / companion** — the classic EISPACK path: reduce to upper Hessenberg
-  by Gaussian elimination with pivoting (`elmhes`), then run the Francis
-  double-shift QR with deflation, `detail::hessenberg_qr` of [`qrschur`](qrschur.md).
-  That is the same iteration `real_schur` uses, here without accumulating vectors. A trailing 1×1 block gives a real
+- **General / companion** — reduce to upper Hessenberg
+  by Gaussian elimination with pivoting (`elmhes`, in this module), then run the Francis
+  double-shift QR with deflation, `detail::hessenberg_qr` of [`qrschur`](qrschur.md), the same
+  iteration `real_schur` uses but without accumulating vectors. A trailing 1×1 block gives a real
   eigenvalue; a trailing 2×2 block is solved by the quadratic formula (a real
   pair when the discriminant is ≥ 0, else a complex-conjugate pair). Small
   subdiagonal entries are deflated when `|aₗ,ₗ₋₁| ≤ tol · (|aₗ₋₁,ₗ₋₁| + |aₗ,ₗ|)`,
@@ -105,8 +105,7 @@ the monic-normalized `p`, so its eigenvalues are the roots of `p`.
 ### Defaults
 
 `tol = 1e-12`, `max_iter = 1000`. `max_iter = 1000` is far above the ~30 sweeps a
-well-behaved block needs, leaving generous headroom before the honest
-non-convergence error is returned.
+well-behaved block needs (measurement conditions not stated), leaving generous headroom before the honest non-convergence error is returned.
 
 ## Error model
 
@@ -128,13 +127,7 @@ empty spectrum.
 ## Worked example
 
 ```cpp
-import std;
-import nimblecas.core;
-import nimblecas.ratpoly;
-import nimblecas.numeigen;
-using namespace nimblecas;
-
-// A general real matrix, row-major. [[0,-1],[1,0]] is a rotation: eigenvalues ± i.
+// A general real matrix, row-major. [[0,-1],[1,0]] is a rotation: eigenvalues +i and -i.
 const std::vector<double> rot = {0, -1, 1, 0};
 const auto ev = eigenvalues_qr(rot, 2).value();
 // ev is {+i, -i} in some order (complex-conjugate pair from the 2x2 block).
@@ -148,7 +141,7 @@ const auto se = eigenvalues_qr(sym, 2).value();       // {1, 3}, imaginary part 
 auto r = [](std::int64_t v) { return Rational::from_int(v); };
 const auto p = RationalPoly::from_coeffs({r(-2), r(0), r(0), r(1)});
 const auto roots = companion_eigenvalues(p).value();  // cbrt(2) and a complex pair
-// roots.size() == 3; one root ≈ 1.259921 with ~0 imaginary part, verified by |p(root)| ≈ 0.
+// roots.size() == 3; one root ~1.259921 with ~0 imaginary part, verified by |p(root)| ~0 (measurement conditions not stated).
 
 // The zero polynomial has an undefined root set.
 companion_eigenvalues(RationalPoly{}).error();        // MathError::domain_error

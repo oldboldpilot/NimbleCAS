@@ -15,7 +15,7 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 
 | Area | Covered | Partly | Missing | Outside | All |
 | :-- | --: | --: | --: | --: | --: |
-| Numerical analysis | 36 | 17 | 30 | 62 | 145 |
+| Numerical analysis | 43 | 11 | 29 | 62 | 145 |
 | Calculus | 56 | 51 | 59 | 11 | 177 |
 | Differential equations | 51 | 27 | 6 | 3 | 87 |
 | Integral and discrete transforms | 56 | 5 | 35 | 12 | 108 |
@@ -26,21 +26,22 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 | Number theory | 62 | 7 | 19 | 31 | 119 |
 | Special functions | 149 | 24 | 52 | 18 | 243 |
 | Discrete mathematics | 54 | 0 | 29 | 34 | 117 |
-| Graphs | 80 | 3 | 51 | 56 | 190 |
-| Geometry | 63 | 47 | 86 | 37 | 233 |
+| Graphs | 125 | 2 | 7 | 56 | 190 |
+| Geometry | 76 | 50 | 70 | 37 | 233 |
 | Probability and statistics | 126 | 16 | 145 | 42 | 329 |
 | Signal processing | 24 | 5 | 5 | 19 | 53 |
 | Control | 42 | 7 | 11 | 11 | 71 |
 | Logic | 9 | 3 | 2 | 12 | 26 |
 | Finance | 10 | 0 | 4 | 8 | 22 |
-| Units | 6 | 2 | 10 | 8 | 26 |
+| Units | 16 | 2 | 2 | 6 | 26 |
 | Visualization | 36 | 1 | 54 | 50 | 141 |
-| **All** | **1022** | **250** | **683** | **501** | **2456** |
+| **All** | **1101** | **250** | **606** | **499** | **2456** |
 
 ## Numerical analysis
 
 | Covered | By | Remark |
 | :-- | :-- | :-- |
+| NIntegrate | [quadrature](quadrature.md): `integrate_adaptive`, `integrate_endpoint_singular`, `integrate_principal_value`, `integrate_box`; [qmc](qmc.md): `adaptive_qmc`; [montecarlo](montecarlo.md): `integrate`; [oscillatory](oscillatory.md): `integrate_oscillatory`, `integrate_fourier`; [region_quadrature](region_quadrature.md): `integrate_simplices`, `integrate_ball`, `integrate_unbounded_box` |  |
 | NDSolve | [odesolve](odesolve.md): `solve_ivp`, `solve_bvp_collocation`; [finite_elements](finite_elements.md): `solve_elliptic`, `solve_parabolic`; [finite_volumes](finite_volumes.md): `solve_finite_volumes`; [daenl](daenl.md): `solve_nonlinear_dae` |  |
 | NSolve | [solve](solve.md): `solve_poly`; [groebner](groebner.md): `solve_system`; [certified_roots](certified_roots.md): `enclose_roots`, `enclose_solutions` | Transcendental equations and systems on a finite range, given as code |
 | NSum | [numerical_limits](numerical_limits.md): `infinite_sum`; [extrapolation](extrapolation.md): `levin_u`, `wynn_epsilon`, `euler_transform` |  |
@@ -58,17 +59,19 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 | Mean, StandardDeviation, Covariance | [stats](stats.md): `mean`, `covariance`; [statbase](statbase.md): `real_variance`; [analytics](analytics.md): `stddev` |  |
 | NormalDistribution | [distributions](distributions.md): `normal_distribution` |  |
 | BezierFunction, BSplineFunction | [splines](splines.md): `BezierCurve`, `BSpline`, `NurbsCurve` | Curves only |
+| Interpolation, ListInterpolation, InterpolatingFunction | [splines](splines.md): `CubicSpline`, `HermiteSpline`; [interpolation](interpolation.md): `BarycentricInterpolant`; [grid_interpolation](grid_interpolation.md): `GridInterpolant`; [scattered_interpolation](scattered_interpolation.md): `RadialInterpolant` | The splines of the first module are exact |
 | InterpolatingPolynomial | [interpolation](interpolation.md): `lagrange_polynomial`, `newton_polynomial`, `hermite_polynomial` |  |
 | FunctionInterpolation | [collocation](collocation.md): `fit_chebyshev` |  |
+| Fit, LeastSquares | [statinfer](statinfer.md): `ols`, `weighted_ols`; [dense_solvers](dense_solvers.md): `minimum_norm_least_squares`, `equality_least_squares`, `bounded_least_squares` |  |
 | ExponentialMovingAverage | [timeseries](timeseries.md): `exponential_smoothing`; [riskextra](riskextra.md): `ew_mean` |  |
 | Fourier, InverseFourier | [transforms](transforms.md): `dft`, `inverse_dft`, `dft_nd`; [fft](fft.md): `fft_real` |  |
 | DiscreteWaveletTransform | [wavelets](wavelets.md): `dwt_multi`, `dwt_2d` |  |
 | WaveletThreshold | [wavelet_design](wavelet_design.md): `denoise`, `apply_threshold` |  |
 | ListConvolve, ListCorrelate | [fft](fft.md): `convolve`; [transforms](transforms.md): `circular_convolution`, `correlation` |  |
+| Quantity | [units](units.md): `Quantity`, `UnitTable::parse_quantity`; [quantities](quantities.md): `sum_of`, `product_of`, `evaluate_quantities` | See Units |
 
 | Partly | By | Missing |
 | :-- | :-- | :-- |
-| NIntegrate | [quadrature](quadrature.md): `integrate_adaptive`, `integrate_endpoint_singular`, `integrate_principal_value`, `integrate_box`; [qmc](qmc.md): `adaptive_qmc`; [montecarlo](montecarlo.md): `integrate`; [oscillatory](oscillatory.md): `integrate_oscillatory`, `integrate_fourier` | No infinite ranges in several dimensions, no rules for simplices, balls and spheres |
 | NMinimize | [metaheuristics](metaheuristics.md): `differential_evolution`, `simulated_annealing`; [optimize](optimize.md): `nelder_mead`, `multistart` | No nonlinear constraints |
 | MovingAverage | [dsp](dsp.md): `fir_filter`; [filters](filters.md): `savitzky_golay` | With a kernel of the caller |
 | N | [evalnum](evalnum.md): `eval_double`; [symconst](symconst.md): `evaluate_constant` | Arbitrary precision only for constants and their combinations, not for special functions |
@@ -78,8 +81,6 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 | CenteredInterval | [hypergeometric_functions](hypergeometric_functions.md): `WideBall`; [tensor_algebra](tensor_algebra.md): `Enclosure` | Types for one purpose each: no complex interval |
 | Region, RegionMember | [finite_elements](finite_elements.md): `SimplexMesh`; [computational_geometry](computational_geometry.md): `locate` | No region algebra; see Geometry |
 | TransformedDistribution | [random_variables](random_variables.md): `image_density`, `MonotoneMap`, `closed_combination`; [distributions](distributions.md): `affine_distribution` | Monotone maps and sums; not a general function of several variables |
-| Interpolation, ListInterpolation, InterpolatingFunction | [splines](splines.md): `CubicSpline`, `HermiteSpline`; [interpolation](interpolation.md): `BarycentricInterpolant`; [collocation](collocation.md): `interpolate` | One variable, and exact rational data; no data on a grid in several variables, no scattered data |
-| Fit, LeastSquares | [statinfer](statinfer.md): `ols`, `weighted_ols`; [statbase](statbase.md): `householder_least_squares` | Independent columns only: no solution of minimum norm for deficient rank |
 | FindFit | [nlsolve](nlsolve.md): `levenberg_marquardt` | Parameters only: no standard errors, no prediction bands |
 
 **Missing**
@@ -87,7 +88,6 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 - Piecewise (no expression with conditions, so `diff`, `symint` and `limits` refuse such functions)
 - SawtoothWave, SquareWave, TriangleWave, UnitBox, UnitTriangle, DiscreteIndicator (no symbols for these functions)
 - Around, VectorAround, AroundReplace, MeanAround, ComputeUncertainty (no numbers with an uncertainty)
-- Quantity (see Units)
 - FindFormula (no search for a formula (symbolic regression))
 - EstimatedBackground, FindPeaks (no peak detection)
 - MovingMedian, MovingMap, MedianFilter, GaussianFilter, LaplacianFilter, ArrayFilter, WienerFilter (`adaptive.wiener_fir` designs a filter, but none of these acts on data; savitzky_golay does smooth)
@@ -126,7 +126,7 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 | ArcCurvature, FrenetSerretSystem | [diffgeom](diffgeom.md): `curvature`, `torsion`, `unit_tangent`, `principal_normal`, `binormal` |  |
 | CoordinateTransform, TransformedField | [tensor_algebra](tensor_algebra.md): `change_coordinates`, `CoordinateMap` |  |
 | ToSphericalCoordinates, FromSphericalCoordinates | [astro_time](astro_time.md): `spherical_from_vector`, `vector_from_spherical` |  |
-| BernoulliB, EulerE | [combinatorics](combinatorics.md): `bernoulli`; [bigcombinatorics](bigcombinatorics.md): `euler_number` | Numbers; polynomials are in `umbral` |
+| BernoulliB, EulerE | [bernoulli_polynomials](bernoulli_polynomials.md): `bernoulli_number`; [bigcombinatorics](bigcombinatorics.md): `euler_number` | Numbers; polynomials are in `umbral` |
 | HarmonicNumber | [combinatorics](combinatorics.md): `harmonic`, `generalized_harmonic` |  |
 | StirlingS1, StirlingS2, Binomial, Factorial, Factorial2, FactorialPower, Fibonacci, LucasL, CatalanNumber, BellB | [bigcombinatorics](bigcombinatorics.md): `stirling_first_unsigned`, `stirling_second`, `binomial`, `factorial`, `double_factorial`, `falling_factorial`, `fibonacci`, `lucas`, `catalan`, `bell` |  |
 | MatrixPower | [matrix_functions](matrix_functions.md): `primary_matrix_function` |  |
@@ -204,7 +204,7 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 | :-- | :-- | :-- |
 | DSolveValue | [operator_method](operator_method.md): `solve_linear_ode` | As DSolve |
 | NDEigensystem, NDEigenvalues | [collocation](collocation.md): `collocation_eigenvalues`; [pde_separation](pde_separation.md): `sturm_liouville_modes`, `expand_in_modes` | One variable, and boxes and disks by separation; no finite element eigenproblem |
-| ParametricNDSolve, ParametricNDSolveValue, ParametricFunction | [odesolve](odesolve.md): `solve_sensitivities` | First derivatives with respect to the parameters; no function object |
+| ParametricNDSolve, ParametricNDSolveValue, ParametricFunction | [odesolve](odesolve.md): `solve_sensitivities`; [parametric_bvp](parametric_bvp.md): `solve_parametric_bvp` | First derivatives with respect to the parameters, and parameters found from conditions; no function object |
 | GreenFunction | [pde_analysis](pde_analysis.md): `laplace_green_function`, `fundamental_solution` | The Laplacian on standard domains; none for an ordinary differential equation |
 | DEigensystem, DEigenvalues | [pde_separation](pde_separation.md): `sturm_liouville_modes` | Numeric; boxes and disks by separation |
 | PeriodicBoundaryCondition | [finite_differences](finite_differences.md): `march_scheme`; [spectral](spectral.md): `fourier_periodic_solve`; [finite_volumes](finite_volumes.md): `FvOptions` | Not in the finite elements |
@@ -272,7 +272,7 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 | :-- | :-- | :-- |
 | NSolveValues, NRoots | [numeric](numeric.md): `durand_kerner`; [numeigen](numeigen.md): `companion_eigenvalues`; [certified_roots](certified_roots.md): `polynomial_root_discs` | The discs are error bounds |
 | CountRoots, IsolatingInterval | [roots](roots.md): `count_real_roots`, `isolate_real_roots`, `refine_root`; [certified_roots](certified_roots.md): `polynomial_root_discs` | Intervals for real roots, discs for complex ones |
-| LinearSolve | [matrix](matrix.md): `Matrix::solve`; [bigmatrix](bigmatrix.md): `BigMatrix::solve`; [sparse_solvers](sparse_solvers.md): `solve_sparse`; [matrix_functions](matrix_functions.md): `dense_solve`; [bandsolve](bandsolve.md): `solve_banded` |  |
+| LinearSolve | [matrix](matrix.md): `Matrix::solve`; [bigmatrix](bigmatrix.md): `BigMatrix::solve`; [sparse_solvers](sparse_solvers.md): `solve_sparse`; [dense_solvers](dense_solvers.md): `RealLu`; [matrix_functions](matrix_functions.md): `dense_solve`; [bandsolve](bandsolve.md): `solve_banded` |  |
 | LyapunovSolve, DiscreteLyapunovSolve, RiccatiSolve, DiscreteRiccatiSolve | [linear_systems](linear_systems.md): `lyapunov`, `sylvester`, `discrete_lyapunov`; [control_design](control_design.md): `care`, `dare` |  |
 | ContourPlot, RegionPlot, ContourPlot3D | [plot](plot.md): `ContourLayer`, `ImplicitLayer`, `RegionLayer`, `isosurface_plot` |  |
 | FindMinimum | [optimize](optimize.md): `bfgs`, `brent_minimize`, `newton_method` |  |
@@ -287,7 +287,7 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 | FrobeniusSolve | [diophantine](diophantine.md): `coin_representation` | One solution, not all |
 | Solve, SolveValues, Roots | [solve](solve.md): `solve_poly`; [groebner](groebner.md): `solve_system`; [matrix](matrix.md): `Matrix::solve` | Polynomials to degree 4 and rational roots, systems with finitely many rational solutions, linear systems; no transcendental equations by inversion |
 | FindRoot | [scalar_root](scalar_root.md): `bracketed_zero`; [nlsolve](nlsolve.md): `newton`, `broyden`, `newton_krylov` | Real unknowns, no complex start |
-| Root, ToRadicals, Cubics, Quartics | [solve](solve.md): `solve_poly`; [bigalgnum](bigalgnum.md): `BigAlgebraicNumber`; [splitfield](splitfield.md): `splitting_field` | Degree 4 at most in radicals; roots of higher degree are elements of a field, not ordered real or complex numbers |
+| Root, ToRadicals, Cubics, Quartics | [solve](solve.md): `solve_poly`; [bigalgnum](bigalgnum.md): `BigAlgebraicNumber`; [bigsplitfield](bigsplitfield.md): `splitting_field` | Degree 4 at most in radicals; roots of higher degree are elements of a field, not ordered real or complex numbers |
 | Simplify | [simplify](simplify.md): `simplify`; [expand](expand.md): `expand`; [expr_operators](expr_operators.md): `elementary_form` | Listed limits: no assumptions, few identities of trigonometric and special functions |
 
 **Missing**
@@ -317,7 +317,7 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 | NMaximize, NMaxValue, NMinValue, NArgMax, NArgMin | [metaheuristics](metaheuristics.md): `differential_evolution`, `cma_es`, `particle_swarm` | Bounds only: no nonlinear equality or inequality constraints |
 | EstimatedProcess | [timeseries](timeseries.md): `fit_arima`, `fit_garch`; [hmm](hmm.md): `baum_welch` | Time series and hidden Markov models |
 | NonlinearModelFit | [nlsolve](nlsolve.md): `levenberg_marquardt` | No statistics of the fit |
-| PseudoInverse | [linear_systems](linear_systems.md): `thin_svd` | The factors only, no function for the inverse |
+| PseudoInverse | [linear_systems](linear_systems.md): `thin_svd`; [dense_solvers](dense_solvers.md): `minimum_norm_least_squares` | Its product with a vector and the factors, no function for the matrix itself |
 
 **Missing**
 
@@ -336,20 +336,20 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 | :-- | :-- | :-- |
 | Det, Inverse, MatrixRank, Transpose, Tr, Dot | [matrix](matrix.md): `Matrix::determinant`, `Matrix::inverse`, `Matrix::rank`, `Matrix::transpose`, `Matrix::trace`, `Matrix::multiply`; [bigmatrix](bigmatrix.md): `BigMatrix::determinant` |  |
 | ConjugateTranspose, HermitianMatrixQ, NormalMatrixQ, UnitaryMatrixQ | [cmatrix](cmatrix.md): `ComplexMatrix::adjoint`, `ComplexMatrix::is_hermitian`, `ComplexMatrix::is_normal`, `ComplexMatrix::is_unitary` |  |
-| CholeskyDecomposition, LDLDecomposition, LUDecomposition | [matstruct](matstruct.md): `cholesky_exact`, `ldlt_decompose`; [matdecomp](matdecomp.md): `lu_decompose`; [statbase](statbase.md): `spd_cholesky`; [sparse_solvers](sparse_solvers.md): `SparseLu` |  |
+| CholeskyDecomposition, LDLDecomposition, LUDecomposition | [matstruct](matstruct.md): `cholesky_exact`, `ldlt_decompose`; [matdecomp](matdecomp.md): `lu_decompose`; [statbase](statbase.md): `spd_cholesky`; [dense_solvers](dense_solvers.md): `RealLu`, `SymmetricFactors`; [sparse_solvers](sparse_solvers.md): `SparseLu` |  |
 | HermiteDecomposition, HermiteReduce, SmithDecomposition, SmithReduce, LatticeReduce | [diophantine](diophantine.md): `hermite_normal_form`, `lll_reduce`; [homology](homology.md): `smith_normal_form` |  |
 | PolynomialHermiteDecomposition, PolynomialHermiteReduce, PolynomialSmithDecomposition, PolynomialSmithReduce, PopovDecomposition | [normal_forms](normal_forms.md): `polynomial_hermite_form`, `polynomial_smith_form`, `popov_form` |  |
-| FrobeniusDecomposition, FrobeniusReduce, JordanDecomposition, JordanReduce, CompanionMatrix | [frobenius](frobenius.md): `rational_canonical_form`, `companion_matrix`; [normal_forms](normal_forms.md): `similarity_transform`; [jordan](jordan.md): `jordan_form`, `rational_jordan_form` |  |
+| FrobeniusDecomposition, FrobeniusReduce, JordanDecomposition, JordanReduce, CompanionMatrix | [frobenius](frobenius.md): `rational_canonical_form_int64`, `companion_matrix`; [normal_forms](normal_forms.md): `similarity_transform`; [jordan](jordan.md): `jordan_form`, `rational_jordan_form` |  |
 | HessenbergDecomposition, SchurDecomposition, OrderedSchurDecomposition, PolarDecomposition | [matstruct](matstruct.md): `hessenberg_form`; [qrschur](qrschur.md): `real_schur`; [numeric_forms](numeric_forms.md): `generalized_schur`, `complex_polar`; [matrix_functions](matrix_functions.md): `reorder_schur`; [svd](svd.md): `polar` |  |
-| Eigenvalues, Eigenvectors, Eigensystem, EigenvalueDecomposition | [eigensolve](eigensolve.md): `general_eigen`, `krylov_schur`, `lobpcg`; [statbase](statbase.md): `symmetric_eigen`; [eigen](eigen.md): `rational_eigenvalues`, `eigenvectors_for`; [matrix_functions](matrix_functions.md): `hermitian_eigen` |  |
+| Eigenvalues, Eigenvectors, Eigensystem, EigenvalueDecomposition | [eigensolve](eigensolve.md): `general_eigen`, `krylov_schur`, `lobpcg`; [statbase](statbase.md): `symmetric_eigen`; [bigeigen](bigeigen.md): `rational_eigenvalues`; [eigen](eigen.md): `eigenvectors_for`; [matrix_functions](matrix_functions.md): `hermitian_eigen` |  |
 | SingularValueList | [svd](svd.md): `svd`, `exact_singular_value_squares`; [eigensolve](eigensolve.md): `golub_kahan_svd` |  |
-| CharacteristicPolynomial, MatrixMinimalPolynomial | [eigen](eigen.md): `characteristic_polynomial`; [frobenius](frobenius.md): `minimal_polynomial` |  |
+| CharacteristicPolynomial, MatrixMinimalPolynomial | [bigeigen](bigeigen.md): `characteristic_polynomial`; [bigfrobenius](bigfrobenius.md): `minimal_polynomial` |  |
 | MatrixExp, MatrixLog, MatrixFunction | [matrix_functions](matrix_functions.md): `expm_pade13`, `principal_log`, `schur_parlett`, `primary_matrix_function`; [matexp](matexp.md): `matrix_exp` |  |
 | KroneckerProduct | [kronprod](kronprod.md): `kronecker_product` |  |
 | PfaffianDet | [normal_forms](normal_forms.md): `pfaffian` |  |
 | IdentityMatrix, DiagonalMatrix, BlockDiagonalMatrix, BlockUpperTriangularMatrix, JordanMatrix | [matrix](matrix.md): `Matrix::identity`; [matstruct](matstruct.md): `diagonal`, `block_diagonal`, `block_upper_triangular` |  |
 | SparseArray, ArrayRules, Band | [sparse_solvers](sparse_solvers.md): `assemble_rows`, `MatrixEntry` |  |
-| LinearSolveFunction | [sparse_solvers](sparse_solvers.md): `SparseLu` | For sparse matrices |
+| LinearSolveFunction | [sparse_solvers](sparse_solvers.md): `SparseLu`; [dense_solvers](dense_solvers.md): `RealLu` |  |
 | DiagonalMatrixQ, SymmetricMatrixQ, AntisymmetricMatrixQ, UpperTriangularMatrixQ, LowerTriangularMatrixQ, SquareMatrixQ | [matdecomp](matdecomp.md): `is_diagonal`, `is_symmetric`, `is_skew_symmetric`, `is_upper_triangular`, `is_lower_triangular`; [matrix](matrix.md): `Matrix::is_square` |  |
 | PositiveDefiniteMatrixQ | [matstruct](matstruct.md): `is_symmetric_positive_definite`; [analysis](analysis.md): `is_positive_definite` |  |
 | IndefiniteMatrixQ, NegativeDefiniteMatrixQ, PositiveSemidefiniteMatrixQ, NegativeSemidefiniteMatrixQ | [homology](homology.md): `inertia`; [eigensolve](eigensolve.md): `inertia_below` | From the inertia |
@@ -364,7 +364,7 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 
 | Partly | By | Missing |
 | :-- | :-- | :-- |
-| RowReduce, NullSpace, RangeSpace | [diophantine](diophantine.md): `hermite_normal_form`; [eigen](eigen.md): `eigenvectors_for`; [pde_analysis](pde_analysis.md): `rational_null_space` | Null spaces are exported only for particular matrices; no reduced row echelon form |
+| RowReduce, NullSpace, RangeSpace | [diophantine](diophantine.md): `hermite_normal_form`; [eigen](eigen.md): `eigenvectors_for`; [rational_null_space](rational_null_space.md): `rational_null_space` | No reduced row echelon form |
 | CoreNilpotentDecomposition, DrazinInverse | [jordan](jordan.md): `rational_jordan_form` | No function of their own |
 | RankDecomposition | [linear_systems](linear_systems.md): `rank_of` | The rank only |
 | Projection, Normalized, ScalingMatrix, ShearingMatrix, ReflectionMatrix | [graphics](graphics.md): `Affine` | Plane maps for figures only |
@@ -584,17 +584,25 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 | EdgeConnectivity | [graph_algorithms](graph_algorithms.md): `global_minimum_cut` |  |
 | FindIndependentEdgeSet, FindEdgeCover, FindVertexCover, FindPostmanTour | [graph](graph.md): `maximum_matching`; [graph_algorithms](graph_algorithms.md): `maximum_weight_matching`, `minimum_vertex_cover`, `chinese_postman` | The edge cover follows from the matching |
 | KCoreComponents | [graph_algorithms](graph_algorithms.md): `core_numbers` |  |
+| FlowPolynomial | [graph_polynomials](graph_polynomials.md): `flow_polynomial` |  |
+| BuckyballGraph, ButterflyGraph, CompleteKaryTree, DeBruijnGraph, HararyGraph, KnightTourGraph, StarGraph, WheelGraph | [named_graphs](named_graphs.md): `named_graph`, `butterfly_graph`, `complete_tree`, `de_bruijn_graph`, `harary_graph`, `chess_graph`, `star_graph`, `wheel_graph` |  |
+| GraphUnion, Subgraph, NeighborhoodGraph, VertexAdd, VertexDelete, EdgeAdd, RelationGraph | [graph_operations](graph_operations.md): `graph_union`, `induced_subgraph`, `edge_subgraph`, `neighbourhood_graph`, `extended_graph`, `without_vertices`, `relation_graph` |  |
+| IncidenceMatrix, WeightedAdjacencyMatrix | [graph_operations](graph_operations.md): `incidence_matrix`, `adjacency_matrix` |  |
+| EdgeBetweennessCentrality, EccentricityCentrality, LinkRankCentrality, RadialityCentrality, StatusCentrality | [graph_measures](graph_measures.md): `edge_betweenness`, `distance_summary`, `link_rank`, `radiality_centrality` | The eccentricity and the sum of the distances, not their reciprocals |
+| GraphAssortativity, GraphReciprocity, MeanDegreeConnectivity, MeanNeighborDegree | [graph_measures](graph_measures.md): `assortativity`, `degree_assortativity`, `reciprocity`, `degree_connectivity`, `mean_neighbour_degrees` |  |
+| VertexCorrelationSimilarity, VertexCosineSimilarity, VertexDiceSimilarity, VertexJaccardSimilarity | [graph_measures](graph_measures.md): `vertex_similarity` |  |
+| FindKClan, FindKClique, FindKClub, FindKPlex, LuccioSamiComponents, LambdaComponents | [graph_measures](graph_measures.md): `cohesive_groups`, `closed_groups`; [graph_connectivity](graph_connectivity.md): `edge_connected_components` |  |
+| VertexConnectivity | [graph_connectivity](graph_connectivity.md): `vertex_connectivity` |  |
+| FindSubgraphIsomorphism, FindIsomorphicSubgraph, IsomorphicSubgraphQ | [subgraphs](subgraphs.md): `find_embedding`, `embeddings`, `copy_count` |  |
+| GraphAutomorphismGroup, CanonicalGraph, EdgeTransitiveGraphQ, VertexTransitiveGraphQ | [graph_symmetry](graph_symmetry.md): `automorphism_group`, `canonical_form`, `transitivity` |  |
 
 | Partly | By | Missing |
 | :-- | :-- | :-- |
-| FlowPolynomial | [matroids](matroids.md): `tutte_polynomial` | As an evaluation by the caller |
 | NExpectation, NProbability | [distributions](distributions.md): `Distribution::expectation`, `Distribution::cdf`; [random_variables](random_variables.md): `event_probability` | One variable |
 
 **Missing**
 
-- BuckyballGraph, ButterflyGraph, CompleteKaryTree, DeBruijnGraph, HararyGraph, KnightTourGraph, StarGraph, WheelGraph (other named graphs)
-- GraphUnion, Subgraph, NeighborhoodGraph, VertexAdd, VertexDelete, EdgeAdd, RelationGraph, NearestNeighborGraph (no operations on graphs besides complement, line graph and products)
-- IncidenceMatrix, WeightedAdjacencyMatrix, EdgeBetweennessCentrality, EccentricityCentrality, LinkRankCentrality, RadialityCentrality, StatusCentrality, GraphAssortativity, GraphReciprocity, GraphLinkEfficiency, GraphHub, MeanDegreeConnectivity, MeanNeighborDegree, VertexCapacity, FindSubgraphIsomorphism, FindIsomorphicSubgraph, IsomorphicSubgraphQ, GraphAutomorphismGroup, CanonicalGraph, EdgeTransitiveGraphQ, VertexTransitiveGraphQ, GraphPropertyDistribution, GraphPlot3D, LayeredGraphPlot3D, VertexConnectivity, LambdaComponents, LuccioSamiComponents, FindKClan, FindKClique, FindKClub, FindKPlex, VertexCorrelationSimilarity, VertexCosineSimilarity, VertexDiceSimilarity, VertexJaccardSimilarity
+- NearestNeighborGraph, GraphLinkEfficiency, GraphHub, VertexCapacity, GraphPropertyDistribution, GraphPlot3D, LayeredGraphPlot3D
 
 **Outside the scope**
 
@@ -621,13 +629,15 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 | Cube, Dodecahedron, Hexahedron, Icosahedron, Octahedron, Tetrahedron, Parallelepiped, Prism, Pyramid, Polyhedron | [polyhedra](polyhedra.md): `uniform_solid`, `convex_polyhedron`, `parallelepiped`, `prism_over`, `pyramid_over`, `polyhedron_volume`, `polyhedron_surface`, `polyhedron_centroid`, `polyhedron_moment` | Exact |
 | ConvexPolyhedronQ, DualPolyhedron, PolyhedronAngle, TruncatedPolyhedron | [polyhedra](polyhedra.md): `is_convex_polyhedron`, `dual_polyhedron`, `corner_angle`, `edge_angle`, `truncated_polyhedron` | The dual and the truncation of convex polyhedra; solid angles as doubles |
 | ConvexHullMesh, ConvexHullRegion | [computational_geometry](computational_geometry.md): `convex_hull`; [polyhedra](polyhedra.md): `convex_polyhedron` | Exact, in the plane and in space |
+| AffineTransform, ReflectionTransform, ScalingTransform, ShearingTransform, TranslationTransform, TransformationFunction, TransformationMatrix, GeometricTransformation, Rotate, Scale, Translate | [plane_maps](plane_maps.md): `affine_plane_map`, `plane_stretch`, `plane_scaling`, `plane_shear`, `plane_translation`, `plane_rotation`; [space_maps](space_maps.md): `affine_space_map`, `space_stretch`, `space_scaling`, `space_translation`, `space_rotation`, `map_polyhedron` | Exact, in the plane and in space |
+| CrossingPolygon, WindingPolygon | [plane_regions](plane_regions.md): `PlaneRegion::make`, `FillRule` | Exact |
 
 | Partly | By | Missing |
 | :-- | :-- | :-- |
 | DelaunayMesh, VoronoiMesh | [computational_geometry](computational_geometry.md): `convex_hull`, `delaunay_triangulation`, `voronoi_edges` | In the plane and for integer coordinates only |
 | Polygon, Circle, Line, Rectangle, Point, Graphics | [graphics](graphics.md): `Polygon`, `Circle`, `Line`, `Rect`, `Scene` | As drawings, not as geometric objects |
 | DiscretizeRegion, MeshCells, MeshCoordinates, MeshCellCount, MeshCellMeasure, MeshCellQuality, MeshPrimitives, MaxCellMeasure, MeshRefinementFunction | [finite_elements](finite_elements.md): `box_mesh`, `disk_mesh`, `SimplexMesh`, `check_mesh`, `refine_mesh`, `bisect_cells`, `select_cells` | Simple shapes only |
-| AffineTransform, ReflectionTransform, ScalingTransform, ShearingTransform, TranslationTransform, TransformationFunction, TransformationMatrix, GeometricTransformation, Rotate, Scale, Translate, RescalingTransform | [graphics](graphics.md): `Affine` | Plane maps for figures |
+| RescalingTransform | [graphics](graphics.md): `Affine` | Plane maps for figures |
 | ShortestCurveDistance | [diffgeom](diffgeom.md): `geodesic_equations` | The equations only |
 | SurfaceArea | [diffgeom](diffgeom.md): `area_element` | The integrand |
 | Triangle, TriangleCenter, TriangleConstruct, TriangleMeasurement | [triangle_geometry](triangle_geometry.md): `triangle_centre`, `triangle_circle`, `triangle_measures`, `pedal_triangle`, `euler_line` | In the plane; 17 centres; no function for a single altitude, median or cevian |
@@ -635,12 +645,16 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 | Sphere, SolidAngle | [space_geometry](space_geometry.md): `SpaceSphere`, `sphere_meets_sphere`, `tetrahedron_measures`, `tetrahedron_insphere`, `solid_angle_at` | In space only; the solid angle of a corner with three edges |
 | UniformPolyhedron, Cuboid, Simplex, SimplePolyhedronQ | [polyhedra](polyhedra.md): `uniform_solid`, `parallelepiped`, `pyramid_over`, `polyhedron_edges` | No snub or star solids; no dimension above 3; the surface is checked to be closed, not to be free of crossings |
 | RegionCentroid, MomentOfInertia, RegionMoment | [polygon_geometry](polygon_geometry.md): `polygon_centroid`, `second_moments`, `polygon_moment`; [polyhedra](polyhedra.md): `polyhedron_centroid`, `polyhedron_inertia`, `polyhedron_moment` | Exact for polygons and polyhedra only |
+| LinearFractionalTransform | [plane_maps](plane_maps.md): `projective_plane_map`, `map_point`, `map_line`, `map_conic` | Exact, in the plane only |
+| Cylinder, Cone | [quadrics](quadrics.md): `round_cylinder`, `round_cone`, `quadric_kind`, `quadric_axes`, `quadric_section`, `lines_on_quadric` | The infinite surfaces, not the solids with a bottom and a top |
+| RegionUnion, RegionIntersection, RegionDifference, RegionSymmetricDifference, BooleanRegion, RegionWithin, RegionDisjoint, RegionEqual, RegionBoundary | [plane_regions](plane_regions.md): `plane_union`, `plane_intersection`, `plane_difference`, `plane_symmetric_difference`, `is_region_within`, `regions_meet`, `PlaneRegion::loops` | Exact, for regions of the plane with straight sides |
+| OuterPolygon, InnerPolygon | [plane_regions](plane_regions.md): `without_holes`, `holes_of_region` | As regions |
 
 **Missing**
 
-- HalfLine, HalfPlane, Parallelogram, InnerPolygon, OuterPolygon, CrossingPolygon, WindingPolygon, RandomPolygon, LinearFractionalTransform (exact plane and space geometry, BL-020d)
-- Cylinder, Cone, FilledTorus, Torus, Tube, InnerPolyhedron, OuterPolyhedron, AugmentedPolyhedron, BeveledPolyhedron, CanonicalizePolyhedron, PolyhedronDecomposition, RandomPolyhedron (solids, BL-020d)
-- CSGRegion, BooleanRegion, ParametricRegion, TransformedRegion, InverseTransformedRegion, RegionUnion, RegionIntersection, RegionDifference, RegionSymmetricDifference, RegionProduct, RegionResize, RegionBoundary, RegionConvert, RegionDilation, RegionErosion, RegionDisjoint, RegionWithin, RegionEqual, RegionCongruent, RegionSimilar, RegionDimension, RegionEmbeddingDimension, RegionNearest, RegionNearestFunction, RegionMemberFunction, RegionDistanceFunction, SignedRegionDistance, RegionFarthestDistance, RegionHausdorffDistance, RandomPoint, CanonicalizeRegion, ConstantRegionQ, BoundedRegionQ, ConvexRegionQ, SolidRegionQ, ShellRegion, SubdivisionRegion (regions as objects)
+- HalfLine, HalfPlane, Parallelogram, RandomPolygon (exact plane and space geometry, BL-020d)
+- FilledTorus, Torus, Tube, InnerPolyhedron, OuterPolyhedron, AugmentedPolyhedron, BeveledPolyhedron, CanonicalizePolyhedron, PolyhedronDecomposition, RandomPolyhedron (solids, BL-020d)
+- CSGRegion, ParametricRegion, TransformedRegion, InverseTransformedRegion, RegionProduct, RegionResize, RegionConvert, RegionDilation, RegionErosion, RegionCongruent, RegionSimilar, RegionDimension, RegionEmbeddingDimension, RegionNearest, RegionNearestFunction, RegionMemberFunction, RegionDistanceFunction, SignedRegionDistance, RegionFarthestDistance, RegionHausdorffDistance, RandomPoint, CanonicalizeRegion, ConstantRegionQ, BoundedRegionQ, ConvexRegionQ, SolidRegionQ, ShellRegion, SubdivisionRegion (regions as objects)
 - ArrayMesh, BoundaryDiscretizeRegion, BoundaryMesh, ConcaveHullMesh, ConnectedMeshComponents, DimensionalMeshComponents, FindMeshDefects, GradientFittedMesh, NearestMeshCells, ReconstructionMesh, Remesh, RepairMesh, SimplifyMesh, SmoothMesh (processing of meshes)
 - FindGeometricConjectures, GeometricAssertion, GeometricScene, GeometricStep, GeometricTest, GeometricSolveValues, RandomInstance (geometric theorem proving)
 - DensityPlot3D, SliceVectorPlot3D, SurfaceContourPlot3D, SurfaceDensityPlot3D, ListSurfacePlot3D, ListCurvePathPlot, FindCurvePath
@@ -810,22 +824,25 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 
 | Covered | By | Remark |
 | :-- | :-- | :-- |
-| UnitConvert, UnitDimensions, CompatibleUnitQ, KnownUnitQ | [physical_units](physical_units.md): `convert_unit`, `parse_unit`, `dimension_name`, `conversion_factor` | The last two by the error returned |
-| QuantityVariableDimensions, DimensionalCombinations | [physical_units](physical_units.md): `dimension_of`, `dimensionless_groups`, `product_formula` |  |
+| UnitConvert, UnitDimensions, CompatibleUnitQ, KnownUnitQ | [units](units.md): `convert_value`, `convert_exactly`, `Unit`, `are_compatible`, `UnitTable::parse`; [physical_units](physical_units.md): `convert_unit`, `dimension_name` | The last one by the error returned |
+| QuantityMagnitude, QuantityUnit, QuantityQ, CommonUnits, QuantityForm | [quantities](quantities.md): `value_in`, `convert_quantity`, `quantity_text`, `rounded_text`; [units](units.md): `Quantity`; [level_units](level_units.md): `level_of` for decibels, pH and magnitudes |  |
+| MixedUnit, MixedMagnitude | [quantities](quantities.md): `split_quantity`, `mixed_text`; [units](units.md): `UnitTable::parse_quantity` |  |
+| UnitSimplify | [quantities](quantities.md): `simplify_unit`, `express_in`, `convert_with` |  |
+| IndependentUnit, IndependentUnitDimension | [units](units.md): `UnitTable::define_base`, `UnitTable::define` | In a table of the user |
+| QuantityVariableDimensions, DimensionalCombinations | [physical_units](physical_units.md): `dimension_of`; [units](units.md): `independent_groups`, `product_exponents`; [quantities](quantities.md): `pi_groups` |  |
 
 | Partly | By | Missing |
 | :-- | :-- | :-- |
-| UnitSimplify | [physical_units](physical_units.md): `parse_unit`, `dimension_name` | Only to the base units |
-| NondimensionalizationTransform | [physical_units](physical_units.md): `dimensionless_groups` | The groups only: no equation is rewritten |
+| QuantityVariable | [physical_units](physical_units.md): `dimension_of`; [quantities](quantities.md): `evaluate_quantities` | Symbols get a dimension from the caller, not from the name of a physical quantity |
+| NondimensionalizationTransform | [quantities](quantities.md): `pi_groups`; [physical_units](physical_units.md): `dimensionless_groups` | The groups only: no equation is rewritten |
 
 **Missing**
 
-- QuantityMagnitude, QuantityUnit, QuantityQ, QuantityVariable, CommonUnits, MixedUnit, QuantityDistribution (no type for a number with its unit)
-- IndependentUnit, IndependentUnitDimension, IndependentPhysicalQuantity (the units are fixed)
+- IndependentPhysicalQuantity (no names of physical quantities), QuantityDistribution (distributions take pure numbers)
 
 **Outside the scope**
 
-- DatedUnit, FormulaData, MixedMagnitude, QuantityForm, TargetUnits, QuantityVariableCanonicalUnit, QuantityVariableIdentifier, QuantityVariablePhysicalQuantity: knowledge base and options
+- DatedUnit, FormulaData, TargetUnits, QuantityVariableCanonicalUnit, QuantityVariableIdentifier, QuantityVariablePhysicalQuantity: knowledge base and options
 
 ## Visualization
 
@@ -863,39 +880,39 @@ The classes are those of the NIST Guide to Available Mathematical Software (<htt
 | B Number theory | [integers](integers.md): `factor`, `primality`; [numbertheory](numbertheory.md): `crt`; [numberfield](numberfield.md): `Field` | The functions of BL-005d |
 | C Elementary and special functions | see [dlmf-coverage](dlmf-coverage.md) | See there |
 | D1 Vector and matrix operations | [linear_systems](linear_systems.md): `multiply`; [matrix_functions](matrix_functions.md): `ZMatrix`; [svd](svd.md): `matrix_norm_2`; [sparse_solvers](sparse_solvers.md): `apply_rows` | — |
-| D2 Linear systems | [matrix_functions](matrix_functions.md): `dense_solve`; [bandsolve](bandsolve.md): `solve_banded`, `solve_tridiagonal`; [statbase](statbase.md): `spd_solve`; [sparse_solvers](sparse_solvers.md): `SparseLu`, `preconditioned_gmres`; [krylov](krylov.md): `minres` | D2b1a: symmetric indefinite (Bunch-Kaufman); D2b2, D2c2, D2c4, D2d: banded positive definite, and complex banded, sparse and Hermitian systems |
-| D3 Determinants | [bigmatrix](bigmatrix.md): `BigMatrix::determinant`; [statbase](statbase.md): `spd_log_determinant` | Determinants of floating-point, banded and sparse matrices |
+| D2 Linear systems | [matrix_functions](matrix_functions.md): `dense_solve`; [bandsolve](bandsolve.md): `solve_banded`, `solve_tridiagonal`; [statbase](statbase.md): `spd_solve`; [sparse_solvers](sparse_solvers.md): `SparseLu`, `preconditioned_gmres`; [krylov](krylov.md): `minres`; [dense_solvers](dense_solvers.md): `RealLu`, `SymmetricFactors` | D2b2, D2c2, D2c4, D2d: banded positive definite, and complex banded, sparse and Hermitian systems |
+| D3 Determinants | [bigmatrix](bigmatrix.md): `BigMatrix::determinant`; [statbase](statbase.md): `spd_log_determinant`; [dense_solvers](dense_solvers.md): `RealLu` | Determinants of banded and sparse matrices |
 | D4 Eigenvalues | [statbase](statbase.md): `symmetric_eigen`; [eigensolve](eigensolve.md): `general_eigen`, `tridiagonal_eigenpairs`, `krylov_schur`, `lobpcg`; [matrix_functions](matrix_functions.md): `hermitian_eigen`; [numeric_forms](numeric_forms.md): `generalized_schur`; [jordan](jordan.md): `jordan_form` | D4a6, D4b5: a banded method of its own |
-| D5 D6 QR and singular values | [numeric_forms](numeric_forms.md): `householder_qr`, `complex_svd`, `generalized_svd`; [svd](svd.md): `svd`; [eigensolve](eigensolve.md): `golub_kahan_svd` | QR with column pivoting |
-| D7 Updates of decompositions | — | All: LU, Cholesky, QR and singular values after a change of rank one |
+| D5 D6 QR and singular values | [numeric_forms](numeric_forms.md): `householder_qr`, `complex_svd`, `generalized_svd`; [svd](svd.md): `svd`; [eigensolve](eigensolve.md): `golub_kahan_svd`; [dense_solvers](dense_solvers.md): `minimum_norm_least_squares` | — |
+| D7 Updates of decompositions | [dense_solvers](dense_solvers.md): `cholesky_update` | LU, QR and singular values after a change of rank one |
 | D8 Other matrix equations | [linear_systems](linear_systems.md): `sylvester`, `lyapunov`, `discrete_lyapunov`; [control_design](control_design.md): `care`, `dare` | — |
-| D9 Over- and underdetermined systems | [statbase](statbase.md): `householder_least_squares`; [regression](regression.md): `least_absolute_deviations` | D9a1 for deficient rank; D9a2: minimax; D9b: least squares under constraints; D9c: generalized inverses |
-| E1 Interpolation in one variable | [splines](splines.md): `CubicSpline`, `HermiteSpline`; [interpolation](interpolation.md): `BarycentricInterpolant`; [collocation](collocation.md): `interpolate` | Splines on floating-point data; rational and trigonometric interpolation; quadrature of splines |
-| E2 Interpolation in several variables | [blocks](blocks.md): `lookup_2d` | E2a: gridded data beyond a bilinear table; E2b: scattered data |
+| D9 Over- and underdetermined systems | [statbase](statbase.md): `householder_least_squares`; [regression](regression.md): `least_absolute_deviations`; [dense_solvers](dense_solvers.md): `minimum_norm_least_squares`, `equality_least_squares`, `bounded_least_squares` | D9a2: minimax; D9c: the generalized inverse as a matrix |
+| E1 Interpolation in one variable | [splines](splines.md): `CubicSpline`, `HermiteSpline`; [interpolation](interpolation.md): `BarycentricInterpolant`; [collocation](collocation.md): `interpolate`; [grid_interpolation](grid_interpolation.md): `GridInterpolant` | Rational and trigonometric interpolation |
+| E2 Interpolation in several variables | [blocks](blocks.md): `lookup_2d`; [grid_interpolation](grid_interpolation.md): `GridInterpolant`; [scattered_interpolation](scattered_interpolation.md): `RadialInterpolant` | — |
 | F1 One equation | [scalar_root](scalar_root.md): `bracketed_zero`; [roots](roots.md): `isolate_real_roots`, `refine_root`; [numeric](numeric.md): `durand_kerner`; [numeigen](numeigen.md): `companion_eigenvalues`; [certified_roots](certified_roots.md): `enclose_roots`, `polynomial_root_discs` | — |
-| F2 Systems of equations | [nlsolve](nlsolve.md): `newton`, `broyden`, `newton_krylov`, `anderson`, `parallel_multistart`; [certified_roots](certified_roots.md): `enclose_solutions` | Sparse and banded Jacobians |
+| F2 Systems of equations | [nlsolve](nlsolve.md): `newton`, `broyden`, `newton_krylov`, `anderson`, `parallel_multistart`; [certified_roots](certified_roots.md): `enclose_solutions`; [sparse_newton](sparse_newton.md): `solve_sparse_newton` | — |
 | F3 G4 Service routines | — | G4c: a check of derivatives supplied by the user |
 | G1 Unconstrained optimization | [optimize](optimize.md): `brent_minimize`, `bfgs`, `l_bfgs`, `newton_method`, `nelder_mead` | — |
 | G2a G2c G2d Linear, integer and network problems | [lp](lp.md): `maximize`; [ipm](ipm.md): `solve_ipm`; [integer_programming](integer_programming.md): `maximize_integer`, `pack_bins`; [graph](graph.md): `min_cost_flow`, `assignment`; [graph_algorithms](graph_algorithms.md): `shortest_route` | G2a2: sparse constraints |
 | G2e Quadratic programming | [control_design](control_design.md): `solve_qp` | G2e2: indefinite |
-| G2f G2h Geometric and general nonlinear programming | — | All: bounds, linear and nonlinear constraints |
+| G2f G2h Geometric and general nonlinear programming | [dense_solvers](dense_solvers.md): `bounded_least_squares` | General nonlinear functions with bounds, linear and nonlinear constraints |
 | G2i Global solution | [metaheuristics](metaheuristics.md): `differential_evolution`, `cma_es`; [optimize](optimize.md): `multistart` | With proof (branch and bound over intervals) |
 | G3 Optimal control | [control_design](control_design.md): `lqr`, `mpc`; [low_thrust](low_thrust.md): `minimum_energy_control` | General nonlinear optimal control |
 | H1 Numerical differentiation | [extrapolation](extrapolation.md): `richardson_derivative`; [finite_differences](finite_differences.md): `differentiate_samples`, `stencil_weights`; [hypercomplex](hypercomplex.md): `derivative`, `multicomplex_derivative`; [numerical_limits](numerical_limits.md): `numerical_derivative` | — |
 | H2a Quadrature in one dimension | [quadrature](quadrature.md): `integrate_adaptive`, `integrate_endpoint_singular`, `integrate_principal_value`, `gauss_jacobi`, `gauss_laguerre`, `gauss_hermite`; [oscillatory](oscillatory.md): `integrate_oscillatory`, `integrate_fourier` | H2a1b: data on a grid of unequal steps |
-| H2b Quadrature in several dimensions | [quadrature](quadrature.md): `integrate_box`; [qmc](qmc.md): `adaptive_qmc`; [montecarlo](montecarlo.md): `integrate` | H2b2: regions that are not boxes; infinite ranges |
-| I1a Initial value problems | [odesolve](odesolve.md): `solve_ivp`, `solve_separable`; [daenl](daenl.md): `solve_nonlinear_dae`; [dae](dae.md): `solve_nonlinear_index2_dae` | I1a1c: extrapolation methods; banded and sparse Jacobians |
-| I1b Boundary value problems | [odesolve](odesolve.md): `solve_bvp_collocation`, `solve_bvp_shooting`; [collocation](collocation.md): `solve_collocation`; [pde_separation](pde_separation.md): `sturm_liouville_modes` | Unknown parameters; conditions at interior points; singular ends |
+| H2b Quadrature in several dimensions | [quadrature](quadrature.md): `integrate_box`; [qmc](qmc.md): `adaptive_qmc`; [montecarlo](montecarlo.md): `integrate`; [region_quadrature](region_quadrature.md): `integrate_simplices`, `integrate_ball`, `integrate_sphere`, `integrate_unbounded_box` | — |
+| I1a Initial value problems | [odesolve](odesolve.md): `solve_ivp`, `solve_separable`; [daenl](daenl.md): `solve_nonlinear_dae`; [dae](dae.md): `solve_nonlinear_index2_dae`; [sparse_stiff](sparse_stiff.md): `solve_sparse_stiff` | I1a1c: extrapolation methods; a sparse mass matrix |
+| I1b Boundary value problems | [odesolve](odesolve.md): `solve_bvp_collocation`, `solve_bvp_shooting`; [collocation](collocation.md): `solve_collocation`; [pde_separation](pde_separation.md): `sturm_liouville_modes`; [parametric_bvp](parametric_bvp.md): `solve_parametric_bvp` | Singular ends |
 | I2 Partial differential equations | [finite_elements](finite_elements.md): `solve_parabolic`, `solve_elliptic`, `solve_wave`; [finite_volumes](finite_volumes.md): `solve_finite_volumes`; [finite_differences](finite_differences.md): `solve_poisson_grid`; [spectral](spectral.md): `dg_advection_step`; [sparse_solvers](sparse_solvers.md): `solve_multigrid` | I2b1c: biharmonic; I2b3: eigenvalues on general domains; I2b2: nonlinear elliptic; I2b4a: triangulation of general domains |
 | I3 Integral equations | [inteq](inteq.md): `fredholm2_separable`, `volterra2_picard`; [operator_theory](operator_theory.md): `integral_operator_eigenvalues`, `fredholm_determinant` | A general numerical solver (Nystrom, product integration) |
 | J1 J2 Trigonometric transforms, convolutions | [transforms](transforms.md): `dft`, `dft_nd`, `real_dft`, `dct`, `dst`, `nufft_type1`; [fft](fft.md): `convolve` | — |
 | J3 Laplace transforms | [laplace](laplace.md): `laplace_transform`, `inverse_laplace` | Numerical inversion |
 | J4 Hilbert transforms | [transforms](transforms.md): `hilbert_transform` | Of a function |
-| K1a Linear least squares | [statbase](statbase.md): `householder_least_squares`; [statinfer](statinfer.md): `weighted_ols`; [regression](regression.md): `elastic_net` | Splines, polynomials in an orthogonal basis, linear constraints |
+| K1a Linear least squares | [statbase](statbase.md): `householder_least_squares`; [statinfer](statinfer.md): `weighted_ols`; [regression](regression.md): `elastic_net`; [dense_solvers](dense_solvers.md): `equality_least_squares`, `bounded_least_squares` | Splines, polynomials in an orthogonal basis |
 | K1b Nonlinear least squares | [nlsolve](nlsolve.md): `levenberg_marquardt` | Covariance of the parameters; constraints |
 | K2 Minimax approximation | [filters](filters.md): `fir_minimax` | Polynomials and rational functions (Remez, AAA) |
 | K3 Least absolute value | [regression](regression.md): `least_absolute_deviations` | — |
-| K4 K5 Other approximation, smoothing | [pade](pade.md): `pade`; [series](series.md): `taylor_polynomial`; [collocation](collocation.md): `fit_chebyshev`; [filters](filters.md): `savitzky_golay` | Smoothing splines; local regression as a function |
+| K4 K5 Other approximation, smoothing | [pade](pade.md): `pade`; [series](series.md): `taylor_polynomial`; [collocation](collocation.md): `fit_chebyshev`; [filters](filters.md): `savitzky_golay`; [scattered_interpolation](scattered_interpolation.md): `RadialInterpolant` | Smoothing splines; local regression as a function |
 | L1 L2 Data summary and manipulation | [stats](stats.md): `mean`, `quantile`, `covariance_matrix` | Robust and trimmed statistics; missing values |
 | L3 Statistical graphics | [plot](plot.md): `HistogramLayer`, `SpreadLayer`, `BarLayer`, `pie_chart` | Probability and lag plots, bivariate histograms, scatter matrices |
 | L4 Data analysis | [nonparametric](nonparametric.md): `kernel_density`, `mann_whitney`, `anderson_darling`; [distributions](distributions.md): `fit_distribution`; [hyptest](hyptest.md): `chi_squared_independence` | Probability plots, tolerance limits, outlier tests |

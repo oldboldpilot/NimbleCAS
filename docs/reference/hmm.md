@@ -101,3 +101,7 @@ The model has pi = [1/2, 1/2], A = [[7/10, 3/10], [2/5, 3/5]] and B = [[9/10, 1/
 - [`stochastic.md`](stochastic.md) — observed Markov chains (stationary distribution, WSS, PSD).
 - [`smc.md`](smc.md) — numerical sequential Monte Carlo / particle filters for continuous state.
 - [`mcmc.md`](mcmc.md) — Metropolis–Hastings sampling.
+
+## Limits
+
+`baum_welch` with more than 10000 iterations is `not_implemented`.

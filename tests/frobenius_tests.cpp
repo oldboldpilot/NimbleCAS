@@ -63,7 +63,7 @@ auto main() -> int {
                   if (!a) {
                       return;
                   }
-                  const auto got = nimblecas::invariant_factors(*a);
+                  const auto got = nimblecas::invariant_factors_int64(*a);
                   t.expect(got.has_value() && got->size() == 1, "one factor");
                   if (got && got->size() == 1) {
                       t.expect(got->front().is_equal(nimblecas::RationalPoly::from_coeffs(
@@ -73,7 +73,7 @@ auto main() -> int {
               })
         .test("order_above_the_budget_is_refused",
               [](TestContext& t) {
-                  const auto got = nimblecas::invariant_factors(Matrix::identity(13));
+                  const auto got = nimblecas::invariant_factors_int64(Matrix::identity(13));
                   t.expect(!got && got == std::unexpected(MathError::not_implemented), "order 13");
               })
         .test("companion_matrix_is_its_own_rcf",
@@ -82,13 +82,13 @@ auto main() -> int {
                   // A cyclic (companion) matrix has a single invariant factor = its char
                   // poly, and is already in rational canonical form, so RCF(A) == A.
                   const auto A = mat({{ri(0), ri(-6)}, {ri(1), ri(5)}});
-                  auto factors = nimblecas::invariant_factors(A).value();
+                  auto factors = nimblecas::invariant_factors_int64(A).value();
                   t.expect(factors.size() == 1, "one invariant factor for a companion matrix");
                   t.expect(factors[0].is_equal(poly({6, -5, 1})),
                            "invariant factor = x^2 - 5x + 6");
-                  const auto rcf = nimblecas::rational_canonical_form(A).value();
+                  const auto rcf = nimblecas::rational_canonical_form_int64(A).value();
                   t.expect(rcf.is_equal(A), "RCF of a companion matrix is the matrix itself");
-                  t.expect(nimblecas::minimal_polynomial(A).value().is_equal(poly({6, -5, 1})),
+                  t.expect(nimblecas::minimal_polynomial_int64(A).value().is_equal(poly({6, -5, 1})),
                            "minimal polynomial = x^2 - 5x + 6");
               })
         .test("companion_matrix_builder_matches_convention",
@@ -115,14 +115,14 @@ auto main() -> int {
                   const auto A = mat({{ri(2), ri(0), ri(0)},
                                       {ri(0), ri(2), ri(0)},
                                       {ri(0), ri(0), ri(3)}});
-                  auto factors = nimblecas::invariant_factors(A).value();
+                  auto factors = nimblecas::invariant_factors_int64(A).value();
                   t.expect(factors.size() == 2, "two invariant factors for diag(2,2,3)");
                   t.expect(factors[0].is_equal(poly({-2, 1})), "f_1 = x - 2");
                   t.expect(factors[1].is_equal(poly({6, -5, 1})), "f_2 = (x-2)(x-3) = x^2-5x+6");
-                  t.expect(nimblecas::minimal_polynomial(A).value().is_equal(poly({6, -5, 1})),
+                  t.expect(nimblecas::minimal_polynomial_int64(A).value().is_equal(poly({6, -5, 1})),
                            "minimal polynomial = (x-2)(x-3)");
                   // RCF = diag( C(x-2), C(x^2-5x+6) ) = [[2,0,0],[0,0,-6],[0,1,5]].
-                  const auto rcf = nimblecas::rational_canonical_form(A).value();
+                  const auto rcf = nimblecas::rational_canonical_form_int64(A).value();
                   t.expect(rcf.is_equal(mat({{ri(2), ri(0), ri(0)},
                                              {ri(0), ri(0), ri(-6)},
                                              {ri(0), ri(1), ri(5)}})),
@@ -135,10 +135,10 @@ auto main() -> int {
                   // the form is the companion [[0,-1],[1,0]] = A itself. This is the key
                   // advantage over the Jordan form, which would need the eigenvalues.
                   const auto A = mat({{ri(0), ri(-1)}, {ri(1), ri(0)}});
-                  auto factors = nimblecas::invariant_factors(A).value();
+                  auto factors = nimblecas::invariant_factors_int64(A).value();
                   t.expect(factors.size() == 1, "single invariant factor");
                   t.expect(factors[0].is_equal(poly({1, 0, 1})), "invariant factor = x^2 + 1");
-                  t.expect(nimblecas::rational_canonical_form(A).value().is_equal(A),
+                  t.expect(nimblecas::rational_canonical_form_int64(A).value().is_equal(A),
                            "RCF([[0,-1],[1,0]]) = the matrix itself");
               })
         .test("identity_has_repeated_linear_invariant_factors",
@@ -146,13 +146,13 @@ auto main() -> int {
                   // The 2x2 identity is diagonalisable with a double eigenvalue 1: invariant
                   // factors (x-1), (x-1); minimal polynomial x-1 (not (x-1)^2). RCF == I.
                   const auto I = Matrix::identity(2);
-                  auto factors = nimblecas::invariant_factors(I).value();
+                  auto factors = nimblecas::invariant_factors_int64(I).value();
                   t.expect(factors.size() == 2, "two invariant factors for I_2");
                   t.expect(factors[0].is_equal(poly({-1, 1})), "f_1 = x - 1");
                   t.expect(factors[1].is_equal(poly({-1, 1})), "f_2 = x - 1");
-                  t.expect(nimblecas::minimal_polynomial(I).value().is_equal(poly({-1, 1})),
+                  t.expect(nimblecas::minimal_polynomial_int64(I).value().is_equal(poly({-1, 1})),
                            "minimal polynomial of I_2 = x - 1");
-                  t.expect(nimblecas::rational_canonical_form(I).value().is_equal(I),
+                  t.expect(nimblecas::rational_canonical_form_int64(I).value().is_equal(I),
                            "RCF(I_2) = I_2");
               })
         .test("product_of_invariant_factors_equals_characteristic_polynomial",
@@ -171,18 +171,18 @@ auto main() -> int {
                            {ri(0), ri(0), ri(3)}}),                     // diag(2,2,3)
                   };
                   for (std::size_t k = 0; k < mats.size(); ++k) {
-                      const auto factors = nimblecas::invariant_factors(mats[k]).value();
-                      const auto charpoly = nimblecas::characteristic_polynomial(mats[k]).value();
+                      const auto factors = nimblecas::invariant_factors_int64(mats[k]).value();
+                      const auto charpoly = nimblecas::characteristic_polynomial_int64(mats[k]).value();
                       t.expect(product(factors).is_equal(charpoly),
                                "prod(invariant factors) == characteristic polynomial");
                       // The minimal polynomial (last factor) always divides the char poly.
-                      const auto mp = nimblecas::minimal_polynomial(mats[k]).value();
+                      const auto mp = nimblecas::minimal_polynomial_int64(mats[k]).value();
                       t.expect(charpoly.divide(mp).value().remainder.is_zero(),
                                "minimal polynomial divides the characteristic polynomial");
                   }
                   // The Jordan block [[2,1],[0,2]] is non-derogatory: a single invariant
                   // factor (x-2)^2, so its minimal polynomial is the full char poly.
-                  auto jf = nimblecas::invariant_factors(mats[0]).value();
+                  auto jf = nimblecas::invariant_factors_int64(mats[0]).value();
                   t.expect(jf.size() == 1, "Jordan block has a single invariant factor");
                   t.expect(jf[0].is_equal(poly({4, -4, 1})), "invariant factor = (x-2)^2");
               })
@@ -195,20 +195,20 @@ auto main() -> int {
                   const auto A = mat({{ri(0), ri(1), ri(0)},
                                       {ri(0), ri(0), ri(0)},
                                       {ri(0), ri(0), ri(0)}});
-                  auto factors = nimblecas::invariant_factors(A).value();
+                  auto factors = nimblecas::invariant_factors_int64(A).value();
                   t.expect(factors.size() == 2, "two invariant factors for J2(0)+J1(0)");
                   t.expect(factors[0].is_equal(poly({0, 1})), "f_1 = x");
                   t.expect(factors[1].is_equal(poly({0, 0, 1})), "f_2 = x^2 (chain x | x^2)");
-                  t.expect(nimblecas::minimal_polynomial(A).value().is_equal(poly({0, 0, 1})),
+                  t.expect(nimblecas::minimal_polynomial_int64(A).value().is_equal(poly({0, 0, 1})),
                            "minimal polynomial = x^2");
                   // Product of invariant factors == characteristic polynomial x^3.
-                  const auto charpoly = nimblecas::characteristic_polynomial(A).value();
+                  const auto charpoly = nimblecas::characteristic_polynomial_int64(A).value();
                   t.expect(product(factors).is_equal(charpoly),
                            "x * x^2 = x^3 = characteristic polynomial");
                   t.expect(charpoly.is_equal(poly({0, 0, 0, 1})), "characteristic polynomial = x^3");
                   // RCF = diag( C(x), C(x^2) ). C(x) = [[0]] (1x1); C(x^2) = [[0,0],[1,0]].
                   // Block diagonal => [[0,0,0],[0,0,0],[0,1,0]].
-                  const auto rcf = nimblecas::rational_canonical_form(A).value();
+                  const auto rcf = nimblecas::rational_canonical_form_int64(A).value();
                   t.expect(rcf.is_equal(mat({{ri(0), ri(0), ri(0)},
                                              {ri(0), ri(0), ri(0)},
                                              {ri(0), ri(1), ri(0)}})),
@@ -218,12 +218,12 @@ auto main() -> int {
               [](TestContext& t) {
                   // A = [[5]]: a single 1x1 companion of x - 5.
                   const auto A = mat({{ri(5)}});
-                  auto factors = nimblecas::invariant_factors(A).value();
+                  auto factors = nimblecas::invariant_factors_int64(A).value();
                   t.expect(factors.size() == 1, "one invariant factor for a 1x1 matrix");
                   t.expect(factors[0].is_equal(poly({-5, 1})), "invariant factor = x - 5");
-                  t.expect(nimblecas::minimal_polynomial(A).value().is_equal(poly({-5, 1})),
+                  t.expect(nimblecas::minimal_polynomial_int64(A).value().is_equal(poly({-5, 1})),
                            "minimal polynomial = x - 5");
-                  t.expect(nimblecas::rational_canonical_form(A).value().is_equal(mat({{ri(5)}})),
+                  t.expect(nimblecas::rational_canonical_form_int64(A).value().is_equal(mat({{ri(5)}})),
                            "RCF([[5]]) = [[5]]");
               })
         .test("empty_matrix_conventions",
@@ -232,11 +232,11 @@ auto main() -> int {
                   // (empty product), and a 0x0 rational canonical form.
                   const Matrix empty{};
                   t.expect(empty.rows() == 0 && empty.cols() == 0, "empty matrix is 0x0");
-                  t.expect(nimblecas::invariant_factors(empty).value().empty(),
+                  t.expect(nimblecas::invariant_factors_int64(empty).value().empty(),
                            "0x0 has no invariant factors");
-                  t.expect(nimblecas::minimal_polynomial(empty).value().is_equal(poly({1})),
+                  t.expect(nimblecas::minimal_polynomial_int64(empty).value().is_equal(poly({1})),
                            "minimal polynomial of 0x0 = constant 1");
-                  const auto rcf = nimblecas::rational_canonical_form(empty).value();
+                  const auto rcf = nimblecas::rational_canonical_form_int64(empty).value();
                   t.expect(rcf.rows() == 0 && rcf.cols() == 0, "RCF of 0x0 is 0x0");
                   t.expect(rcf.is_equal(Matrix{}), "RCF(0x0) == the empty matrix");
               })
@@ -250,30 +250,30 @@ auto main() -> int {
                                       {ri(1), ri(0), ri(0), ri(0)},
                                       {ri(0), ri(0), ri(0), ri(-1)},
                                       {ri(0), ri(0), ri(1), ri(0)}});
-                  auto factors = nimblecas::invariant_factors(A).value();
+                  auto factors = nimblecas::invariant_factors_int64(A).value();
                   t.expect(factors.size() == 2, "two invariant factors for C(x^2+1)+C(x^2+1)");
                   t.expect(factors[0].is_equal(poly({1, 0, 1})), "f_1 = x^2 + 1");
                   t.expect(factors[1].is_equal(poly({1, 0, 1})), "f_2 = x^2 + 1");
-                  t.expect(nimblecas::minimal_polynomial(A).value().is_equal(poly({1, 0, 1})),
+                  t.expect(nimblecas::minimal_polynomial_int64(A).value().is_equal(poly({1, 0, 1})),
                            "minimal polynomial = x^2 + 1");
-                  const auto charpoly = nimblecas::characteristic_polynomial(A).value();
+                  const auto charpoly = nimblecas::characteristic_polynomial_int64(A).value();
                   t.expect(product(factors).is_equal(charpoly),
                            "(x^2+1)^2 = characteristic polynomial");
                   t.expect(charpoly.is_equal(poly({1, 0, 2, 0, 1})),
                            "characteristic polynomial = x^4 + 2x^2 + 1");
-                  t.expect(nimblecas::rational_canonical_form(A).value().is_equal(A),
+                  t.expect(nimblecas::rational_canonical_form_int64(A).value().is_equal(A),
                            "RCF(C(x^2+1)+C(x^2+1)) = A itself");
               })
         .test("non_square_is_domain_error",
               [](TestContext& t) {
                   const auto rect = mat({{ri(1), ri(2), ri(3)}, {ri(4), ri(5), ri(6)}});
-                  t.expect(nimblecas::invariant_factors(rect) == std::unexpected(MathError::domain_error),
-                           "invariant_factors of a 2x3 => domain_error");
-                  t.expect(nimblecas::minimal_polynomial(rect) == std::unexpected(MathError::domain_error),
-                           "minimal_polynomial of a 2x3 => domain_error");
-                  t.expect(nimblecas::rational_canonical_form(rect) ==
+                  t.expect(nimblecas::invariant_factors_int64(rect) == std::unexpected(MathError::domain_error),
+                           "invariant_factors_int64 of a 2x3 => domain_error");
+                  t.expect(nimblecas::minimal_polynomial_int64(rect) == std::unexpected(MathError::domain_error),
+                           "minimal_polynomial_int64 of a 2x3 => domain_error");
+                  t.expect(nimblecas::rational_canonical_form_int64(rect) ==
                                std::unexpected(MathError::domain_error),
-                           "rational_canonical_form of a 2x3 => domain_error");
+                           "rational_canonical_form_int64 of a 2x3 => domain_error");
               })
         .run();
 }

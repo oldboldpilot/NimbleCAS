@@ -12,7 +12,8 @@ may not exceed its count, a file without an entry must have none, and an entry t
 an error too, so the debt can only shrink. --shrink never raises a count: new code is fixed.
 
 The checks read text with the comments and the contents of literals removed. They do not see
-through macros, and they do not replace a review.
+through macros, and they do not replace a review. Where a module writes programs, the raw-pointer
+rule reads its literals as well.
 """
 
 import re
@@ -34,7 +35,14 @@ RULES = {
     "raw-pointer": (
         "3, 4",
         r"[\w>]\*+(?=\s*(?:const\b|[)>,;&{]|\w|$))(?!\s*=)|\(\s*\*\s*\w*\s*\)\s*\("
-        r"|\bnullptr\b|\breinterpret_cast\b|\bNULL\b",
+        r"|\bnullptr\b|\breinterpret_cast\b|\bNULL\b"
+        # The same under another name: a trait, a system handle, or `auto` for an address.
+        r"|\b(?:add|remove)_pointer(?:_t)?\b|\bto_address\b|\bu?intptr_t\b|::(?:const_)?pointer\b|\bdecltype\s*\(\s*&"
+        r"|\b(?:HMODULE|HINSTANCE|HANDLE|FARPROC|LPC?VOID|LPC?W?STR|PVOID)\b"
+        r"|\bauto\s*&{0,2}\s*\w+\s*(?:=|\{|\()\s*(?:&(?!\w+::)\s*\w|[^;{}]*\.(?:data|c_str|release)\(\)\s*[;})])"
+        r"|\bauto\s*\[[^\]]*\]\s*=\s*std::(?:from|to)_chars"
+        # A deleter that takes whatever it is given: the function itself serves, by reference.
+        r"|\boperator\(\)\s*\(\s*\w+\s+\w+\s*\)[^;{]*\{\s*(?:::)?\w*(?:[Ff]ree|[Dd]estroy|[Cc]lose|finish|clear)\w*\s*\(",
     ),
     "new-delete": ("3, 6", r"\bnew\s+[\w:<(]|\bdelete\s*(?:\[\s*\])?\s+?\w"),
     "printf": ("2", r"\b(?:std::)?(?:v?[sf]?n?printf|puts|fputs|putchar)\s*\("),
@@ -53,35 +61,116 @@ RULES = {
         r"\bviews::(?:as_const|cartesian_product|chunk|slide)\b|\bstd::(?:generator|move_only_function|stacktrace)\b"
         r"|\bstd::(?:cyl_\w+|sph_\w+|assoc_\w+|legendre|laguerre|expint|riemann_zeta|ellint_\w+|comp_ellint_\w+)\b",
     ),
-    # Reading the error of a result that holds a value opens a blocking dialog in the MSVC debug
-    # library; `r == std::unexpected(e)` asks the same and is false then.
+    # Reading the error of a result that holds a value is undefined; `r == std::unexpected(e)` asks
+    # the same and is false then.
     "error-comparison": ("32", r"\.error\(\)\s*==\s*(?:nimblecas::)?MathError::"),
+    # An error handed on by hand, where and_then, transform or or_else say it.
+    "error-by-hand": (
+        "32",
+        r"\breturn\s+(?:std::unexpected|make_error<[^;{}]*?>)\s*[({]\s*[\w.:>-]*?(?:\.|->)error\(\)\s*[)}]",
+    ),
+    # value() throws when there is none, so it has no place on the railway.
+    "unchecked-value": ("32", r"\.value\(\)"),
     "computed-subscript": ("73", r"(?<=[\w)\]])\[[^\[\]\n]*[\w)]\s*[-+*/%]\s*[\w(][^\[\]\n]*\]"),
 }
 
 
+# Members named value() that are no read of a result: the file, the type, the receivers and their number.
+# A call on another receiver is a violation, and when there are more calls than this, all of them count. An
+# entry with too large a number is an error. A new module names its accessor otherwise, or is entered here.
+ACCESSORS = {
+    "src/bigsplitfield/bigsplitfield.cppm": ("BigAlgebraicNumber", r"ci|cj|c|x", 4),
+    "src/bindings/bindings.cpp": ("AlgebraicNumber", r"a", 1),
+    "src/graph_algorithms/routes.cpp": ("the node of a std::set", r"next", 1),
+    "src/hypergeometric_functions/hypergeometric_functions.cpp": ("WideBall", r"b|z|first", 5),
+    "src/hypergeometric_functions/pfq_continued.cpp": ("WideBall", r"v|factor|log_of_minus\(-?\w+\)", 4),
+    "src/infinite_products/infinite_products.cpp": ("GammaQuotient, which makes a result", r"GammaQuotient\(above, below\)", 1),
+    "src/integer_programming/integer_programming.cpp": ("Dictionary", r"d", 4),
+    "src/mathieu_functions/mathieu_functions.cpp": ("WideBall", r"above|first|start\([01]\.0\)", 4),
+    "src/matrix_argument_functions/matrix_argument_functions.cpp": ("WideBall", r"ball_pi\(\)", 2),
+    "src/meijer_g/meijer_g.cpp": ("WideBall", r"x|factor", 2),
+    "src/odesolve/explicit.cpp": ("TableauEntry", r"t\.\w+\.at\([^()]+\)", 7),
+    "src/odesolve/geometric.cpp": ("TableauEntry", r"tableau\.\w+\.at\([^()]+\)", 4),
+    "src/oscillatory/oscillatory.cpp": ("Panel", r"p", 1),
+    "src/parabolic_cylinder_w/parabolic_cylinder_w.cpp": ("WideBall", r"v|quotient", 2),
+    "src/pricing/pricing.cppm": ("Portfolio, which makes a result", r"book", 1),
+    "src/q_functions/q_functions.cpp": ("Total, which makes a result", r"total", 7),
+    "src/quadrature/quadrature.cpp": ("Sum", r"value|error|sum", 3),
+    "src/riemann_theta/riemann_theta.cpp": ("Sum", r"sum", 1),
+    "src/sorting/sorting.cppm": ("Tracked", r"a|b|e", 3),
+    "src/spheroidal_functions/spheroidal_functions.cpp": ("WideBall", r"e\.at_zero|ball_pi\(\)|above|top", 4),
+    "src/splitfield/splitfield.cppm": ("AlgebraicNumber", r"ci|cj|x", 3),
+    "src/wide_linear_ode/wide_linear_ode.cpp": ("WideBall", r"start\.(?:value|derivative)", 4),
+    "src/zeta_functions/zeta_functions.cpp": ("WideBall", r"term", 2),
+}
+
+# Modules that write programs. Their literals are code too, so the raw-pointer rule reads them.
+EMITTERS = re.compile(r"src/(?:\w+_compile|jit|tape|gpu)/|tools/")
+
+
 def sources():
-    for folder in ("src", "tests", "examples"):
+    for folder in ("src", "tests", "examples", "tools"):
         for path in sorted((ROOT / folder).rglob("*")):
             if path.suffix in SUFFIXES and path.is_file():
                 yield path.relative_to(ROOT).as_posix(), path
 
 
-def occurrences(path, pattern):
+def without_comments(path):
     # Blank comments and literals line by line, so that line numbers stay right.
-    text = path.read_text("utf-8", errors="replace").replace("\r\n", "\n")
-    clean = strip(re.sub(r"/\*.*?\*/", lambda m: "\n" * m[0].count("\n"), text, flags=re.S))
+    text = path.read_text("utf-8", errors="replace").replace("\r\n", "\n").replace(MAIN, "", 1)
+    return strip(re.sub(r"/\*.*?\*/", lambda m: "\n" * m[0].count("\n"), text, flags=re.S))
+
+
+def occurrences(path, pattern):
+    clean = without_comments(path)
     # An include directive names a header, which strip() leaves alone.
     return [clean.count("\n", 0, m.start()) + 1 for m in re.finditer(pattern, clean, re.M)]
+
+
+# The language itself fixes the parameters of main; a program turns them into a vector at once.
+MAIN = "auto main(int argc, char** argv) -> int {"
+
+
+def emitted(path, pattern):
+    """The lines of the literals in which the pattern occurs."""
+    text = path.read_text("utf-8", errors="replace").replace("\r\n", "\n")
+    text = re.sub(r"^[ \t]*//[^\n]*", "", text, flags=re.M)
+    found = []
+    for m in re.finditer(r'R"(\w*)\(((?:.|\n)*?)\)\1"|"((?:\\.|[^"\\\n])*)"', text):
+        literal = m[2] if m[2] is not None else m[3].replace("\\n", "\n")
+        if re.fullmatch(r"\w+", literal):
+            continue  # a list of words, not code
+        code = re.sub(r"//[^\n]*", "", literal)
+        found += [text.count("\n", 0, m.start()) + 1 for _ in re.finditer(pattern, code, re.M)]
+    return found
+
+
+def accessor_calls(name, clean):
+    """The ends of the calls that ACCESSORS names."""
+    return {m.end() for m in re.finditer(rf"(?<![\w.>)\]])(?:{ACCESSORS[name][1]})\.value\(\)", clean)}
+
+
+def found_in(name, path, rule):
+    pattern = RULES[rule][1]
+    if rule == "unchecked-value" and name in ACCESSORS:
+        clean = without_comments(path)
+        known = accessor_calls(name, clean)
+        if len(known) > ACCESSORS[name][2]:
+            known = set()
+        return [clean.count("\n", 0, m.start()) + 1 for m in re.finditer(pattern, clean) if m.end() not in known]
+    found = occurrences(path, pattern)
+    if rule == "raw-pointer" and EMITTERS.match(name):
+        found += emitted(path, pattern)
+    return found
 
 
 def count_all():
     counts = Counter()
     for name, path in sources():
-        for rule, (_, pattern) in RULES.items():
+        for rule in RULES:
             if rule == "error-comparison" and not name.startswith("tests/"):
                 continue
-            if found := len(occurrences(path, pattern)):
+            if found := len(found_in(name, path, rule)):
                 counts[rule, name] = found
     return counts
 
@@ -129,7 +218,7 @@ def main(arguments):
         for name, path in sources():
             if len(arguments) == 2 or name.startswith(arguments[2]):
                 lines = path.read_text("utf-8", errors="replace").splitlines()
-                for number in occurrences(path, RULES[arguments[1]][1]):
+                for number in found_in(name, path, arguments[1]):
                     print(f"{name}:{number}: {lines[number - 1].strip()[:140]}")
         return 0
     counts = count_all()
@@ -144,6 +233,11 @@ def main(arguments):
         print(__doc__)
         return 2
     problems = authorship()
+    for name, (_, _, expected) in ACCESSORS.items():
+        path = ROOT / name
+        present = len(accessor_calls(name, without_comments(path))) if path.exists() else 0
+        if present < expected:
+            problems.append(f"{name}: {present} of the {expected} accessors that ACCESSORS lists")
     for key in sorted(set(counts) | set(baseline)):
         rule, name = key
         if counts[key] > baseline[key]:

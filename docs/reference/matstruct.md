@@ -122,6 +122,21 @@ error — a bad shape or partition maps to `false`.
 
 ```cpp
 import nimblecas.matstruct;
+
+const Matrix a = mat({{4, 2}, {2, 5}});
+auto g = cholesky_exact(a);
+t.expect(g.has_value(), "exact Cholesky exists (perfect-square pivots)");
+t.expect(g->at(0, 0) == ri(2) && g->at(0, 1).is_zero() &&
+             g->at(1, 0) == ri(1) && g->at(1, 1) == ri(2),
+         "G == [[2,0],[1,2]]");
+```
+
+These lines build the exact Cholesky factor of `[[4,2],[2,5]]` and check that it is `[[2,0],[1,2]]`.
+
+The block below checks the other builders, the LDL^T factor, positive-definiteness and the Hessenberg form. Each comment gives the expected value.
+
+```cpp
+import nimblecas.matstruct;
 import nimblecas.matrix;
 import nimblecas.ratpoly;
 using namespace nimblecas;
@@ -206,7 +221,7 @@ const auto h = hessenberg_form(mat({{ri(4), ri(1), ri(2), ri(3)},
                                     {ri(1), ri(3), ri(5), ri(1)},
                                     {ri(2), ri(5), ri(6), ri(2)},
                                     {ri(7), ri(1), ri(4), ri(5)}})).value();
-// is_upper_hessenberg(h) == true; characteristic_polynomial(h) == characteristic_polynomial(A).
+// is_upper_hessenberg(h) == true; characteristic_polynomial_int64(h) == characteristic_polynomial_int64(A).
 ```
 
 ## See also
@@ -215,11 +230,10 @@ const auto h = hessenberg_form(mat({{ri(4), ri(1), ri(2), ri(3)},
   module builds on (`determinant`, `multiply`, `transpose`, `inverse`).
 - [`nimblecas.matdecomp`](matdecomp.md) — exact LU plus the scalar-shape
   predicates (`is_symmetric`, `is_upper_hessenberg`, …) reused here.
-- [`nimblecas.eigen`](eigen.md) — `characteristic_polynomial`, the similarity
+- [`nimblecas.eigen`](eigen.md) — `characteristic_polynomial_int64`, the similarity
   invariant that certifies `hessenberg_form` preserves the spectrum.
 - [`nimblecas.bandsolve`](bandsolve.md) — fast solvers that *exploit* the
   structures this module recognises.
 - [`nimblecas.ratpoly`](ratpoly.md) — the exact `Rational` field the entries
   live in.
 - [Documentation hub](../Index.md)
-```

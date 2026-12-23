@@ -43,38 +43,22 @@ auto companion_matrix(const RationalPoly& p) -> Result<Matrix> {
     return Matrix::from_rows(std::move(rows));
 }
 
-auto invariant_factors(const Matrix& a) -> Result<std::vector<RationalPoly>> {
-    using Out = std::vector<RationalPoly>;
-    auto wide = BigMatrix::from_matrix(a);
-    if (!wide) {
-        return make_error<Out>(wide.error());
-    }
-    auto factors = invariant_factors(*wide);
-    if (!factors) {
-        return make_error<Out>(factors.error());
-    }
-    Out out;
-    for (const BigRationalPoly& f : *factors) {
-        auto narrow = f.to_ratpoly();
-        if (!narrow) {
-            return make_error<Out>(narrow.error());
-        }
-        out.push_back(*std::move(narrow));
-    }
-    return out;
+auto invariant_factors_int64(const Matrix& a) -> Result<std::vector<RationalPoly>> {
+    return BigMatrix::from_matrix(a)
+        .and_then([](const BigMatrix& wide) { return invariant_factors(wide); })
+        .and_then([](const std::vector<BigRationalPoly>& factors) {
+            return try_transform(factors, [](const BigRationalPoly& f) { return f.to_ratpoly(); });
+        });
 }
 
-auto minimal_polynomial(const Matrix& a) -> Result<RationalPoly> {
-    auto wide = BigMatrix::from_matrix(a);
-    if (!wide) {
-        return make_error<RationalPoly>(wide.error());
-    }
-    return minimal_polynomial(*wide).and_then(
-        [](const BigRationalPoly& p) { return p.to_ratpoly(); });
+auto minimal_polynomial_int64(const Matrix& a) -> Result<RationalPoly> {
+    return BigMatrix::from_matrix(a)
+        .and_then([](const BigMatrix& wide) { return minimal_polynomial(wide); })
+        .and_then([](const BigRationalPoly& p) { return p.to_ratpoly(); });
 }
 
-auto rational_canonical_form(const Matrix& a) -> Result<Matrix> {
-    auto factors = invariant_factors(a);
+auto rational_canonical_form_int64(const Matrix& a) -> Result<Matrix> {
+    auto factors = invariant_factors_int64(a);
     if (!factors) {
         return make_error<Matrix>(factors.error());
     }

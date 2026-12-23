@@ -5,8 +5,9 @@
 Source: `src/physical_units/physical_units.cppm`
 
 Units and dimensional analysis: exact conversion of units, the dimensions of expressions, and Buckingham's theorem.
-The factors are exact rational numbers, so units with an irrational or a measured factor, such as the degree or the
-dalton, are not known.
+The units are those of nimblecas.units (see [units.md](units.md)), which includes quantities with a power of pi or a measured constant in their size.
+The functions parse_unit and conversion_factor return not_implemented for a factor that is not rational, such as that of deg and Da, and parse_unit returns not_implemented for a base unit that is not one of the SI, as bit and USD.
+The function convert_unit converts all units, with the result rounded to double.
 
 References: The International System of Units (9th edition, 2019); NIST Special Publication 811;
 Buckingham, Phys. Rev. 4 (1914) 345.
@@ -25,81 +26,15 @@ Buckingham, Phys. Rev. 4 (1914) 345.
 
 ## Known units
 
-`parse_unit` knows the units below. The value is in the coherent SI units. A name in this list is read as such before
-a prefix is tried, so `min` is a minute.
-
-| Unit | Value in SI units | Takes a prefix |
-|---|---|---|
-| `m` | 1 m | yes |
-| `g` | 10^-3 kg | yes |
-| `s` | 1 s | yes |
-| `A` | 1 A | yes |
-| `K` | 1 K | yes |
-| `mol` | 1 mol | yes |
-| `cd` | 1 cd | yes |
-| `rad` | 1 | yes |
-| `sr` | 1 | yes |
-| `Hz` | 1 s^-1 | yes |
-| `N` | 1 kg m s^-2 | yes |
-| `Pa` | 1 kg m^-1 s^-2 | yes |
-| `J` | 1 kg m^2 s^-2 | yes |
-| `W` | 1 kg m^2 s^-3 | yes |
-| `C` | 1 A s | yes |
-| `V` | 1 kg m^2 s^-3 A^-1 | yes |
-| `F` | 1 kg^-1 m^-2 s^4 A^2 | yes |
-| `ohm` | 1 kg m^2 s^-3 A^-2 | yes |
-| `S` | 1 kg^-1 m^-2 s^3 A^2 | yes |
-| `Wb` | 1 kg m^2 s^-2 A^-1 | yes |
-| `T` | 1 kg s^-2 A^-1 | yes |
-| `H` | 1 kg m^2 s^-2 A^-2 | yes |
-| `lm` | 1 cd | yes |
-| `lx` | 1 cd m^-2 | yes |
-| `Bq` | 1 s^-1 | yes |
-| `Gy` | 1 m^2 s^-2 | yes |
-| `Sv` | 1 m^2 s^-2 | yes |
-| `kat` | 1 mol s^-1 | yes |
-| `L` | 10^-3 m^3 | yes |
-| `l` | 10^-3 m^3 | yes |
-| `t` | 10^3 kg | yes |
-| `bar` | 10^5 kg m^-1 s^-2 | yes |
-| `eV` | 1602176634 × 10^-28 kg m^2 s^-2 | yes |
-| `min` | 60 s | no |
-| `h` | 3600 s | no |
-| `d` | 86400 s | no |
-| `au` | 149597870700 m | no |
-| `atm` | 101325 kg m^-1 s^-2 | no |
-| `torr` | 101325/760 kg m^-1 s^-2 | no |
-| `mmHg` | 133.322387415 kg m^-1 s^-2 | no |
-| `cal` | 4.184 kg m^2 s^-2 | no |
-| `in` | 0.0254 m | no |
-| `ft` | 0.3048 m | no |
-| `yd` | 0.9144 m | no |
-| `mi` | 1609.344 m | no |
-| `lb` | 0.45359237 kg | no |
-| `oz` | 0.028349523125 kg | no |
-| `lbf` | 4.4482216152605 kg m s^-2 | no |
-| `psi` | 44482216152605/6451600000 kg m^-1 s^-2 | no |
-| `BTU` | 1055.05585262 kg m^2 s^-2 | no |
-| `hp` | 745.69987158227022 kg m^2 s^-3 | no |
-| `degC` | 1 K, with offset 273.15 K | no |
-| `degF` | 5/9 K, with offset 2298.35/9 K | no |
-| `degR` | 5/9 K | no |
-
-The prefixes, with their powers of ten, are: q 10^-30, r 10^-27, y 10^-24, z 10^-21, a 10^-18, f 10^-15, p 10^-12,
-n 10^-9, u 10^-6, m 10^-3, c 10^-2, da 10^1, d 10^-1, h 10^2, k 10^3, M 10^6, G 10^9, T 10^12, P 10^15, E 10^18,
-Z 10^21, Y 10^24, R 10^27 and Q 10^30. The prefix u is micro.
+The names and definitions of units are listed in [units.md](units.md). The units are read by the standard table, as `units::UnitTable::parse` reads them, and a name in that table is read as such before a prefix is tried, so `min` is a minute.
 
 ## Limits
 
-- The factors are exact rational numbers. Units with an irrational or a measured factor, such as the degree or the
-  dalton, are not known.
-- The symbols of a unit text take integer powers from -100 to 100.
-- A unit text has at most 200 symbols, counted with their powers, and 50 nested parentheses.
+- The limits on powers of a unit text, symbols, and parentheses are those of [units.md](units.md).
 - `dimensionless_groups` and `product_formula` take 1 to 100 variables.
 - In `dimension_of`, a power of a quantity with a dimension needs a rational constant as its exponent. An exponent
   of type `double` has to be a multiple of 1/1024. The constant 0 alone has no dimension.
 - A temperature scale with an offset, degC or degF, cannot be part of a product.
-- The prefixes run from q (10^-30) to Q (10^30).
 
 ## Errors
 
@@ -107,11 +42,11 @@ Errors are returned as a `MathError` in a `Result`.
 
 | Error | Where it is returned |
 |---|---|
-| `syntax_error` | `parse_unit`, and the conversions that read unit text. Examples: a unit that is not known, such as `furlong`, or a product after a division without parentheses, such as `J/mol K` |
-| `domain_error` | Dimensions that do not agree, in `convert_unit`, `conversion_factor` and `dimension_of`. Also a temperature scale with an offset inside a product, such as `J/degC`, and a symbol that is not in the table of `dimension_of` |
-| `overflow` | Powers or parentheses above the limits, such as `m^101`, or a converted number above the range of `double` |
-| `not_implemented` | `dimension_of`, for a power that is not a rational constant, such as `h^a` when `h` has a dimension |
-| `undefined_value` | `product_formula`, when the exponents are not unique |
+| `syntax_error` | Text that is not a unit, or a unit that is not known, such as `parsnip`. A product after a division without parentheses, such as `J/mol K` |
+| `domain_error` | Dimensions that do not agree, or a temperature scale with an offset inside of a product |
+| `overflow` | Powers or parentheses above the limits, or a number above the range of `double` |
+| `not_implemented` | `dimension_of`: a power that is not a rational constant. `parse_unit`, `conversion_factor`: a factor that is not rational, as that of deg and Da. `parse_unit`: a base unit that is not one of the SI, as bit and USD |
+| `undefined_value` | `product_formula`: the exponents are not unique |
 
 ## Example
 
@@ -128,37 +63,6 @@ const std::array pendulum{dimension("m"), dimension("m/s^2"), dimension("kg")};
 t.expect(product_formula(dimension("s"), pendulum).value() == std::vector{BigRational::from_string("1/2").value(), BigRational::from_string("-1/2").value(), BigRational{}}, "a pendulum");
 ```
 
-## Verification
+## See also
 
-`tests/physical_units_tests.cpp` checks known answers. Its header says that they come from the SI brochure (9th
-edition), NIST SP 811 (appendix B), and the textbook examples of dimensional analysis. The tests cover these cases:
-
-- Conversions: miles per hour, psi, horsepower, a film coefficient, atmospheres in mmHg, kilowatt hours,
-  electronvolts, and the Celsius, Fahrenheit and Rankine scales. Exact factors for `in` to `ft`, `yd^3` to `in^3`,
-  prefixes, `min`, `mmol`, `dam` and `dm`. Refused texts: a product after a division without parentheses, an unknown
-  unit, an exponent of 101, empty text, unbalanced parentheses, and `kmin`. A conversion between different dimensions
-  is `domain_error`.
-- Dimensions: energy of a mass at a height, roots, and trigonometric and exponential functions of dimensionless
-  values. Refused: a sum of different dimensions, `sin` of a length, a power of a length in an exponent, an unknown
-  symbol, a sum with a plain number, and a variable power of a quantity with a dimension, which is `not_implemented`.
-- Groups: the two groups of a drag problem, the formula of a pendulum period, and the formula of Taylor's blast wave.
-  Refused: a target that no product of the variables reaches, a target with more than one formula, and an empty list
-  of variables.
-
-`tests/fuzz/physical_units_fuzz.cpp` checks each function with the properties of its definition, on random inputs from
-a seed. The checks are these:
-
-- `parse_unit`, `dimension_name`: a random product of units, with powers and spaces, `*` or a final division, parses
-  to the stated powers and factor. The same product in parentheses after `m/` gives the inverse. A dimension name
-  reads back to the same powers.
-- `conversion_factor`, `convert_unit`: the factor is the product's factor, and its inverse is exact. A value converted
-  there and back returns within 1e-13 of its relative size. degC to degF is 1.8 times the value plus 32. The same
-  product times `m^50` is refused.
-- `dimension_of`: a product of symbols with rational powers has the stated dimension. A sum with a square root of the
-  same product keeps it. `sin` of a dimensionless ratio is dimensionless. A sum with a different dimension is
-  `domain_error`.
-- `dimensionless_groups`, `product_formula`: the number of groups is the number of variables less the rank. Each group
-  has no dimension, no common divisor, and a positive first nonzero exponent. The groups are independent. A formula
-  is found when there are no groups, and is `undefined_value` when there are.
-- Any argument: random text, values and expressions give finite results, and a parsed unit never has a factor of
-  zero. A list of 101 variables is refused.
+[units.md](units.md), [quantities.md](quantities.md), [level_units.md](level_units.md)

@@ -210,6 +210,17 @@ auto main() -> int {
                   t.expect(peval(power, tt) == bez.evaluate(tt).value(),
                            "power basis == de Casteljau");
               })
+        .test("bezier_from_power_basis_of_a_high_degree",
+              [](TestContext& t) {
+                  // 1 + 2 t as a curve of degree 100: C(100, 50) does not fit, but is not needed.
+                  const auto line = RationalPoly::from_coeffs(rats({1, 2}));
+                  t.with(BezierCurve::from_power_basis(line, 100), "a line", [&](const BezierCurve& c) {
+                      t.expect(c.degree() == 100 && c.control_points()[25] == rat(3, 2), "the control points are on the line");
+                  });
+                  for (const std::size_t degree : {nimblecas::kMaxBezierDegree + 1, std::numeric_limits<std::size_t>::max() - 1, std::numeric_limits<std::size_t>::max()}) {
+                      t.expect_error(BezierCurve::from_power_basis(line, degree), MathError::domain_error, "no memory holds this many control points");
+                  }
+              })
         .test("bezier2_two_dimensional",
               [](TestContext& t) {
                   const std::vector<Point2> cps{Point2{.x = ri(0), .y = ri(0)},
@@ -307,6 +318,9 @@ auto main() -> int {
                   const auto ctrl = rats({0, 1, 2});  // wrong count for degree 1 (needs 2)
                   t.expect(BSpline::make(knots, ctrl, 1) == std::unexpected(MathError::domain_error),
                            "B-spline rejects a bad size relation");
+                  // Control points + degree + 1 wraps around to the number of knots.
+                  t.expect_error(BSpline::make(rats({0, 0, 1, 1}), rats({0, 1, 2, 3}), std::numeric_limits<std::size_t>::max()),
+                                 MathError::domain_error, "B-spline rejects a degree above the number of knots");
                   // NURBS weight/control mismatch.
                   const auto nk = rats({0, 0, 1, 1});
                   const auto nc = rats({0, 2});

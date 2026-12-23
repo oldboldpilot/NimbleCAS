@@ -144,5 +144,18 @@ auto main() -> int {
                   t.expect(serial_correlation(ramp)->coefficient > 0.9 && serial_correlation(std::vector<double>(9, 1.0)) == std::unexpected(MathError::undefined_value), "ramp");
                   t.expect(!serial_correlation(ramp, 50) && !serial_correlation(ramp, 4 * ramp.size()) && !runs_test(std::vector<double>(100, 0.5)), "refused");
               })
+        .test("L'Ecuyer's combination",
+              [](TestContext& t) {
+                  // The two generators of Comm. ACM 31 (1988) 742, both from 1. The first difference is 40014 - 40692 modulo 2147483563; the 10000th value
+                  // from Python's integers.
+                  const auto pair = zip_results(LinearCongruential::make(2147483563, 40014, 0, 1), LinearCongruential::make(2147483399, 40692, 0, 1));
+                  t.with(pair, "generators", [&](const auto& both) {
+                      const auto& [a, b] = both;
+                      CombinedCongruential g(a, b);
+                      CombinedCongruential other(b, a);
+                      const auto values = take(g, 10000);
+                      t.expect(g.range() == 2147483563 && values.transform([](const auto& v) { return std::pair{v.front(), v.back()}; }) == std::pair{std::uint64_t{2147482885}, std::uint64_t{2060321753}} && take(other, 10000) == values, "in either order");
+                  });
+              })
         .run();
 }

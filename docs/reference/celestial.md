@@ -16,7 +16,7 @@ rather than reimplementing it:
 | symbolic determinants | [`tensor::expr_determinant`](tensor.md) |
 | Taylor coefficients | [`series`](series.md) |
 | exact real roots | [`roots`](roots.md#real-root-isolation-sturm) (Sturm over `BigRational`) |
-| irreducibility proofs | [`algnum::NumberField::create`](algnum.md) (via `factor_over_Q`) |
+| irreducibility proofs | [`algnum::NumberField::create`](algnum.md) (via `factor_over_Q_int64`) |
 | stability verdicts | [`dynamics::classify_even_spectrum`](dynamics.md#spectral-stability-of-conservative-linearisations) |
 | `exp(A t)` cross-check | [`matexp::matrix_exp_taylor`](matexp.md) |
 | C++ / LaTeX output | [`latex::to_cpp`, `latex::to_latex`](latex.md) |
@@ -151,7 +151,7 @@ Rotating frame, unit separation, primaries `1 − μ` at `(−μ, 0, 0)` and `μ
   `r₁ = r₂ = 1` reduced).
 - L1–L3: for **rational** `0 < μ ≤ 1/2` the collinear quintic
   `x(x+μ)²(x−1+μ)² − σ₁(1−μ)(x−1+μ)² − σ₂μ(x+μ)²` (signs fixed by the region) is exact; the
-  point is an **exact algebraic number** (factor through `factor_over_Q`, irreducibility by
+  point is an **exact algebraic number** (factor through `factor_over_Q_int64`, irreducibility by
   `algnum`, Sturm isolation in the region, refined to the requested width). Not provided:
   the Hill series in `μ^{1/3}` for symbolic μ.
 - The L4 characteristic polynomial is **derived** (`det(λI − A)` by `tensor`, reduced with

@@ -71,7 +71,7 @@ return `Result<std::string>` (the complete `<svg>…</svg>` document on success)
 | :--- | :--- | :--- |
 | `plot_line` | `auto plot_line(std::span<const double> xs, std::span<const double> ys, const PlotOptions& opt) -> Result<std::string>` | Render a single `<polyline>` through the mapped `(xs[i], ys[i])`. Range auto-scaled and degenerate-padded. |
 | `plot_scatter` | `auto plot_scatter(std::span<const double> xs, std::span<const double> ys, const PlotOptions& opt) -> Result<std::string>` | Render one `<circle r="3.000">` per point at its mapped pixel centre. Same auto-scale, padding, and error conditions as `plot_line`. |
-| `plot_function` | `auto plot_function(std::function<double(double)> f, double xmin, double xmax, int samples, const PlotOptions& opt) -> Result<std::string>` | Sample `f` at `samples` evenly spaced `x` in `[xmin, xmax]` (both ends inclusive; the final sample is anchored exactly at `xmax` to avoid step drift), **drop** any `x` whose `f(x)` is non-finite (NaN/±inf, e.g. `1/x` at `x = 0`), then delegate to `plot_line` on the survivors. |
+| `plot_function` | `auto plot_function(const std::function<double(double)>& f, double xmin, double xmax, int samples, const PlotOptions& opt) -> Result<std::string>` | Sample `f` at `samples` evenly spaced `x` in `[xmin, xmax]` (both ends inclusive; the final sample is anchored exactly at `xmax` to avoid step drift), **drop** any `x` whose `f(x)` is non-finite (NaN/±inf, e.g. `1/x` at `x = 0`), then delegate to `plot_line` on the survivors. |
 
 ### Emitted document shape
 
@@ -167,6 +167,6 @@ plot_function([](double x) { return x; }, 1.0, 1.0, 5, o).error();  // xmin >= x
   module reports through.
 - [`nimblecas.latex`](latex.md) — the sibling static exporter (ROADMAP §7.12):
   AST → LaTeX, as this is data → SVG.
-- [`nimblecas.gpu`](gpu.md) — the hardware-accelerated rendering path the future
-  interactive front-end of §7.11 would layer over this static substrate.
+- [`nimblecas.gpu`](gpu.md) — the batch numeric offload module. It has no rendering path,
+  so the §7.11 interactive front-end would not get one from it.
 - [Documentation hub](../Index.md)

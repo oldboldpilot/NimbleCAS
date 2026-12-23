@@ -7,6 +7,7 @@ import std;
 import nimblecas.core;
 import nimblecas.transforms;
 import nimblecas.filters;
+import nimblecas.timeseries;
 import nimblecas.numeigen;
 
 namespace nimblecas::spectra {
@@ -581,35 +582,13 @@ auto levinson_durbin(std::span<const double> r) -> Result<ArModel> {
     if (r.size() > 513) {
         return make_error<ArModel>(MathError::not_implemented);
     }
-    if (!(r.front() > 0.0)) {
-        return make_error<ArModel>(MathError::domain_error);
-    }
-    ArModel out{.coefficients = {1.0}, .variance = r.front(), .reflection = {}};
-    for (std::size_t m = 1; m < r.size(); ++m) {
-        double acc = r[m];
-        for (std::size_t i = 1; i < m; ++i) {
-            acc += out.coefficients[i] * r.subspan(m - i, 1).front();
-        }
-        const double k = -acc / out.variance;
-        if (!(std::abs(k) < 1.0)) {
-            return make_error<ArModel>(MathError::domain_error);
-        }
-        RVector next = out.coefficients;
-        next.push_back(0.0);
-        for (std::size_t i = 1; i <= m; ++i) {
-            next[i] += k * out.coefficients.at(m - i);
-        }
-        out.coefficients = std::move(next);
-        out.reflection.push_back(k);
-        out.variance *= (1.0 - k) * (1.0 + k);
-        if (!(out.variance > 0.0)) {
-            return make_error<ArModel>(MathError::domain_error);
-        }
-    }
-    if (!finite_model(out)) {
-        return make_error<ArModel>(MathError::overflow);
-    }
-    return out;
+    // There the model predicts x_t from the values before it; here all terms are on one side.
+    return nimblecas::levinson_durbin(r).and_then([](const LevinsonDurbin& found) {
+        ArModel out{.coefficients = {1.0}, .variance = found.error_variances.back(), .reflection = {}};
+        std::ranges::transform(found.coefficients, std::back_inserter(out.coefficients), std::negate{});
+        std::ranges::transform(found.reflection, std::back_inserter(out.reflection), std::negate{});
+        return out.variance > 0.0 ? Result<ArModel>{std::move(out)} : make_error<ArModel>(MathError::domain_error);
+    });
 }
 
 auto yule_walker(std::span<const double> x, std::size_t order) -> Result<ArModel> {

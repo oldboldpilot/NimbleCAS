@@ -177,7 +177,8 @@ auto main() -> int {
                   constexpr std::uint64_t n = 64 * montecarlo_block + 3;
                   const double a = 0.25;
                   const double width = 3.0;
-                  const std::uint64_t key = splitmix64(77);
+                  const auto blocks_of = [&](std::uint64_t seed) {
+                  const std::uint64_t key = splitmix64(seed);
                   std::vector<double> partials;
                   for (std::uint64_t begin = 0; begin < n; begin += montecarlo_block) {
                       const std::uint64_t end = std::min(n, begin + montecarlo_block);
@@ -187,26 +188,30 @@ auto main() -> int {
                       }
                       partials.push_back(block);
                   }
+                  return partials;
+                  };
                   const auto estimate = [&](double total) {
                       return width * (total / static_cast<double>(n));
                   };
-                  double forward = 0.0;
-                  for (const double p : partials) forward += p;
-                  double reversed = 0.0;
-                  for (auto it = partials.rbegin(); it != partials.rend(); ++it) reversed += *it;
-                  const double expected = estimate(forward);
-
-                  // Guard the guard: if this input were order-insensitive, the pin below could
-                  // not fail, and passing it would prove nothing.
-                  t.expect(std::bit_cast<std::uint64_t>(estimate(reversed)) !=
-                               std::bit_cast<std::uint64_t>(expected),
+                  // Guard the guard: if the input were order-insensitive, the pin below could not
+                  // fail, and passing it would prove nothing. Which seeds are sensitive depends on
+                  // whether the target has a fused multiply-add.
+                  std::uint64_t seed = 76;
+                  double expected = 0.0;
+                  double backwards = 0.0;
+                  while (backwards == expected && seed < 100) {
+                      const auto partials = blocks_of(++seed);
+                      expected = estimate(std::ranges::fold_left(partials, 0.0, std::plus{}));
+                      backwards = estimate(std::ranges::fold_left(partials | std::views::reverse, 0.0, std::plus{}));
+                  }
+                  t.expect(backwards != expected,
                            "this input is order-sensitive (block order changes the last bits)");
 
-                  auto r = integrate(f, a, a + width, n, 77);
+                  auto r = integrate(f, a, a + width, n, seed);
                   t.expect(r.has_value() && std::bit_cast<std::uint64_t>(*r) ==
                                                 std::bit_cast<std::uint64_t>(expected),
                            "integrate matches the hand-blocked sum bit-for-bit");
-                  auto rp = integrate_parallel(f, a, a + width, n, 77);
+                  auto rp = integrate_parallel(f, a, a + width, n, seed);
                   t.expect(rp.has_value() && std::bit_cast<std::uint64_t>(*rp) ==
                                                  std::bit_cast<std::uint64_t>(expected),
                            "integrate_parallel matches the hand-blocked sum bit-for-bit");
@@ -241,8 +246,10 @@ auto main() -> int {
                   t.expect(r.has_value() && *r == expected,
                            "estimate_pi matches a hand count over counters 2i, 2i+1");
                   auto over = estimate_pi_parallel((std::uint64_t{1} << 63U) + 1, 1);
-                  t.expect(!over.has_value() && over == std::unexpected(nimblecas::MathError::domain_error),
-                           "estimate_pi beyond 2^63 samples is a domain_error, not a wrapped replay");
+                  t.expect(!over.has_value() &&
+                               over == std::unexpected(nimblecas::MathError::not_implemented),
+                           "estimate_pi beyond the sample cap is not_implemented, not a wrapped "
+                           "replay");
               })
         .test("guards_reject_empty_functions_and_non_finite_input",
               [](TestContext& t) {

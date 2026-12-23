@@ -12,6 +12,7 @@
 // Errors:
 //   domain_error   malformed parameters or an argument outside its range
 //   not_converged  an iteration that failed: near a critical point, or for a very non-ideal liquid
+//   inexact        flash with a cubic equation: two phases are not the state of least energy
 
 export module nimblecas.mixtures;
 
@@ -59,6 +60,9 @@ struct PhaseSplit {
     double vapour_fraction = 0.0;  // in moles
     std::vector<double> liquid;    // with one phase, the composition of the other is that of its first drop or bubble
     std::vector<double> vapour;
+    // Only for a cubic equation: how far another phase is from being as stable, in Gibbs energy / (R T) for one mole. Near 0, below
+    // 1e-6 say, the number of phases is in doubt: the state is close to a critical point, a phase boundary or three phases.
+    double margin = std::numeric_limits<double>::infinity();
 };
 // The vapour is ideal: y_i P = x_i gamma_i P_i, with the vapour pressures P_i > 0. That the liquid does not split into two is
 // not checked. With gamma = 1 this is Raoult's law.
@@ -87,10 +91,12 @@ struct MixtureProperties {
     std::vector<double> log_fugacity;  // of the fugacity coefficients
 };
 [[nodiscard]] auto mixture_properties(const CubicMixture& mixture, std::span<const double> x, double temperature, double pressure, FluidPhase phase = FluidPhase::stable) -> Result<MixtureProperties>;
-// The feed is one phase when Michelsen's iteration finds no better one from a light and from a heavy trial, which is strong
-// evidence and not a proof. Then both compositions are z, and vapour_fraction is 1 for v > 3.5 b and otherwise 0, which above
-// the critical point is a mere convention. The fugacities of two
-// phases agree to about 1e-9 of their size.
+// The answer is tested by the plane that touches the Gibbs energy at its phases: Michelsen's iteration looks for a phase below it from
+// a light, a heavy and nearly pure phases, and from the lowest of many compositions. With one or two components these are dense; with
+// more this is strong evidence and not a proof. `inexact` when a phase with less energy was found and no split into two phases
+// has less: so for three phases, which are not looked for. For one phase both compositions are z, and vapour_fraction is 1 for
+// v > 3.5 b and otherwise 0, which above the critical point is a mere convention. The fugacities of two phases agree to about 1e-9
+// of their size.
 [[nodiscard]] auto flash(const CubicMixture& mixture, std::span<const double> z, double temperature, double pressure) -> Result<PhaseSplit>;
 
 // --- Chemical equilibrium of ideal gases ---------------------------------------------------------------

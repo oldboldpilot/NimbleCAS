@@ -155,7 +155,7 @@ auto c = expand(Expr::power(x.add(one), Expr::symbol("n")));  // (x + 1)^n
 - [`nimblecas.simplify`](simplify.md) — canonicalises the expanded tree; does
   **not** distribute (which is why `expand` exists).
 - [`nimblecas.symbolic`](symbolic.md) — the `Expr` model and node kinds.
-- [`nimblecas.combinatorics`](combinatorics.md) — the `binomial` coefficients.
+- [`nimblecas.combinatorics`](combinatorics.md) — the `binomial_int64` coefficients.
 - [Documentation hub](../Index.md)
 ```
 

@@ -59,6 +59,32 @@ auto values(TestContext& t) -> void {
     t.expect(near(value("ln(z)", {-1.0, -0.0}), {0.0, std::numbers::pi}), "the cut belongs to the upper side");
     t.expect(near(value("conj(z)*z + arg(i) + re(z) + im(z) + abs(3 + 4*i)", z), {0.58 + (std::numbers::pi / 2) + 1.0 + 5.0, 0.0}), "conj");
     t.expect(eval_complex(read("1/z"), {{"z", 0.0}}) == std::unexpected(MathError::domain_error), "a pole");
+    // Small, large and thin arguments; mpmath at 40 digits.
+    const std::vector<std::tuple<std::string, C, C>> sizes{
+        {"asinh", {-1e8, 0.0}, {-19.11382792451231, 0.0}},
+        {"asinh", {1e-12, 0.0}, {1e-12, 0.0}},
+        {"asin", {7e-17, 1.25e8}, {5.6e-25, 19.33697147582652}},
+        {"asin", {1e200, 1.0}, {1.5707963267948966, 461.2101657793691}},
+        {"acos", {-6.5e9, -3e-18}, {3.141592653589793, 23.288215194407947}},
+        {"acos", {1.0, 1e-12}, {9.999999999999167e-07, -1.0000000000000834e-06}},
+        {"acosh", {-8e7, -2e-18}, {18.890684373198102, -3.141592653589793}},
+        {"atanh", {1e-17, 2e-17}, {1e-17, 2e-17}},
+        {"atanh", {1.0, 1e-170}, {196.06630649477387, 0.7853981633974483}},
+        {"atanh", {-3.0, 1e160}, {0.0, 1.5707963267948966}},
+        {"atan", {1e9, 0.0}, {1.5707963257948967, 0.0}},
+        {"atan", {1e-9, -1e200}, {1.5707963267948966, 0.0}},
+        {"tan", {1.5707963268948966, 3.3333333333333335e-11}, {-9000003812.999168, 3000002859.7503233}},
+        {"cot", {1.5707963268948966, 3.3333333333333335e-11}, {-9.999994704169715e-11, -3.3333333333333335e-11}},
+        {"tanh", {1e-8, 1.57079633012823}, {90000000.04036883, -29999999.946174897}},
+        {"coth", {-1e-13, -1.5707963267949299}, {-1e-13, -3.324545839879733e-14}},
+        {"tanh", {-350.0, 1.0}, {-1.0, 0.0}}};
+    for (const auto& [name, at, want] : sizes) {
+        t.expect(std::abs(value(name + "(z)", at) - want) <= 1e-15 * std::abs(want), std::format("{} at {} {}", name, at.real(), at.imag()));
+    }
+    // On the cut below -i: from the right, whatever the sign of the zero, and like the exact form.
+    const C right{std::numbers::pi / 2, -0.54930614433405485};
+    t.expect(near(value("atan(-2*i)"), right) && near(value("atan(z)", {0.0, -2.0}), right) && near(value("atan(z)", {-0.0, -2.0}), right), "atan -2i");
+    t.expect(cartesian_form(read("asinh(-2*i)")).and_then([](const Expr& f) { return eval_complex(f, {}); }).transform([](C v) { return near(v, value("asinh(-2*i)")); }) == true, "asinh -2i");
     t.expect(eval_complex(read("w"), {}) == std::unexpected(MathError::domain_error), "an unknown symbol");
     t.expect(eval_complex(read("foo(1)"), {}) == std::unexpected(MathError::domain_error), "an unknown function");
 }
@@ -84,6 +110,9 @@ auto constants(TestContext& t) -> void {
              "atanh 2, from above");
     t.expect(form("sqrt(a)") == std::unexpected(MathError::not_implemented), "the sign of a is not known");
     t.expect(form("1/(i^2 + 1)") == std::unexpected(MathError::division_by_zero), "1/0");
+    for (const std::string_view pole : {"csch(0)", "coth(i - i)", "cot(pi)", "csc(2*pi)", "tan(pi/2)", "sec(3*pi/2)", "gamma(-1)"}) {
+        t.expect(form(pole) == std::unexpected(MathError::division_by_zero), std::string(pole));
+    }
     t.expect(form("(i^2 + 1)^0") == std::unexpected(MathError::undefined_value), "0^0");
     t.expect(prove_complex_zero(read("(1 + i)^4 + 4")) == Proof::yes, "(1 + i)^4 = -4");
     t.expect(prove_complex_zero(read("(a + i)^2 - a^2 - 2*i*a + 1")) == Proof::yes, "with a parameter");

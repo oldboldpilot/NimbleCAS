@@ -22,28 +22,38 @@ auto check(const VarianceRange& v) -> Result<void> {
 }
 auto generator_of(double a, const VarianceRange& v) -> double { return 0.5 * a * (a > 0.0 ? v.upper : v.lower); }
 
+// The factors of p of multiplicity 1, and p with each multiplicity less by one, but for constants.
+struct Peeled {
+    BigRationalPoly simple;
+    BigRationalPoly rest;
+};
+auto peeled(const BigRationalPoly& p) -> Result<Peeled> {
+    return p.gcd(p.derivative()).and_then([&](const BigRationalPoly& rest) {
+        return p.divide(rest).and_then([&](const BigRatPolyDivMod& each) {
+            return each.quotient.gcd(rest)
+                .and_then([&](const BigRationalPoly& repeated) { return each.quotient.divide(repeated); })
+                .transform([&](const BigRatPolyDivMod& once) { return Peeled{once.quotient, rest}; });
+        });
+    });
+}
 // The sign of p on the real line, for p not 0: 0 when it takes both. It changes exactly at the real roots of odd multiplicity.
 auto sign_everywhere(const BigRationalPoly& p) -> Result<int> {
-    BigRationalPoly rest = p;  // the factors of multiplicity above m, each to its own less m
-    for (std::size_t m = 0; rest.degree() > 0; ++m) {
-        const auto higher = rest.gcd(rest.derivative());
-        const auto simple = higher.and_then([&](const BigRationalPoly& h) {
-            return rest.divide(h).and_then([&](const BigRatPolyDivMod& each) {
-                return each.quotient.gcd(h).and_then([&](const BigRationalPoly& repeated) { return each.quotient.divide(repeated); });
+    struct State {
+        BigRationalPoly rest;  // the factors of multiplicity above m, each to its own less m
+        bool changes = false;
+    };
+    Result<State> state{State{p}};
+    const auto goes_on = [](const State& s) { return !s.changes && s.rest.degree() > 0; };
+    for (std::size_t m = 0; state.transform(goes_on).value_or(false); ++m) {
+        state = state.and_then([&](const State& s) {
+            return peeled(s.rest).and_then([&](const Peeled& factors) {
+                return m % 2 == 0 && factors.simple.degree() > 0
+                           ? isolate_real_roots(factors.simple).transform([&](const auto& roots) { return State{factors.rest, !roots.empty()}; })
+                           : Result<State>{State{factors.rest}};
             });
         });
-        if (!simple) {
-            return make_error<int>(simple.error());
-        }
-        if (m % 2 == 0 && simple->quotient.degree() > 0) {
-            const auto roots = isolate_real_roots(simple->quotient);
-            if (!roots || !roots->empty()) {
-                return roots.transform([](const auto&) { return 0; });
-            }
-        }
-        rest = *higher;
     }
-    return p.leading_coefficient().sign();
+    return state.transform([&](const State& s) { return s.changes ? 0 : p.leading_coefficient().sign(); });
 }
 
 // sup P(X > c): the solution of the G-heat equation from the step, convex below 0 and concave above.

@@ -23,6 +23,7 @@ static auto bind_q_functions_0(nimblecas::Library& library) -> void {
     library.add("q_functions", "q_pochhammer_infinite", [](const std::complex<double>& a0, const std::complex<double>& a1) { return q_pochhammer_infinite(a0, a1); });
     library.add("q_functions", "q_gamma", [](const std::complex<double>& a0, const double& a1) { return q_gamma(a0, a1); });
     library.add("q_functions", "q_beta", [](const std::complex<double>& a0, const std::complex<double>& a1, const double& a2) { return q_beta(a0, a1, a2); });
+    library.add("q_functions", "q_bernoulli", [](const std::int64_t& a0, const std::complex<double>& a1, const double& a2) { return q_bernoulli(a0, a1, a2); });
     library.add("q_functions", "small_q_exponential", [](const std::complex<double>& a0, const std::complex<double>& a1) { return small_q_exponential(a0, a1); });
     library.add("q_functions", "big_q_exponential", [](const std::complex<double>& a0, const std::complex<double>& a1) { return big_q_exponential(a0, a1); });
     library.add("q_functions", "small_q_sine", [](const std::complex<double>& a0, const std::complex<double>& a1) { return small_q_sine(a0, a1); });

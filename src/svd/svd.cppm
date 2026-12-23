@@ -20,7 +20,7 @@
 //   The exact companion API stays honestly inside Q: gram_matrix computes A^T*A exactly
 //   (overflow-checked Rational, via nimblecas.matrix), and exact_singular_value_squares
 //   returns the RATIONAL eigenvalues of A^T*A -- i.e. the rational sigma^2 values, with
-//   multiplicity, descending -- via nimblecas.eigen::rational_eigenvalues. This is a
+//   multiplicity, descending -- via nimblecas.eigen::rational_eigenvalues_int64. This is a
 //   SLICE of the spectrum: irrational sigma^2 are honestly ABSENT from the result, never
 //   approximated and dressed up as exact. No function in this module ever returns an
 //   exact irrational singular value.
@@ -127,7 +127,7 @@ struct NumericPolar {
 // The RATIONAL eigenvalues of A^T*A -- i.e. the exact rational squared singular values
 // sigma^2 -- each paired with its algebraic multiplicity, sorted DESCENDING. This is a
 // SLICE: an irrational sigma^2 (the common case) is honestly ABSENT, never approximated.
-// Propagates gram_matrix's errors and nimblecas.eigen::rational_eigenvalues' errors.
+// Propagates gram_matrix's errors and nimblecas.eigen::rational_eigenvalues_int64' errors.
 [[nodiscard]] auto exact_singular_value_squares(const Matrix& a)
     -> Result<std::vector<std::pair<Rational, std::int64_t>>>;
 
@@ -444,7 +444,7 @@ auto exact_singular_value_squares(const Matrix& a)
     -> Result<std::vector<std::pair<Rational, std::int64_t>>> {
     using RetType = std::vector<std::pair<Rational, std::int64_t>>;
     TRY(g, gram_matrix(a));
-    TRY_MUT(eigs, rational_eigenvalues(g));  // sorted in place below
+    TRY_MUT(eigs, rational_eigenvalues_int64(g));  // sorted in place below
     std::sort(eigs.begin(), eigs.end(), [](const auto& lhs, const auto& rhs) {
         return rational_less(rhs.first, lhs.first);  // descending
     });

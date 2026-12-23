@@ -136,7 +136,11 @@ auto main() -> int {
               })
         .test("Bloom filter",
               [](TestContext& t) {
-                  t.expect(bloom_plan(1000, 0.01).value() == BloomPlan{.bits = 9586, .hashes = 7}, "1 percent: 9.6 bits a key");
+                  t.expect(bloom_plan(1000, 0.01).value() == BloomPlan{.bits = 9594, .hashes = 7}, "1 percent: 9.6 bits a key");
+                  t.expect(bloom_plan(1000, 0.3).value() == BloomPlan{.bits = 2522, .hashes = 2}, "30 percent");
+                  // -100 ln 0.9 / ln^2 2 = 21.9 bits would give a rate of 0.99.
+                  t.expect(bloom_plan(100, 0.9).value() == BloomPlan{.bits = 44, .hashes = 1}, "a rate above one half");
+                  t.expect(bloom_plan(1, 0.5).value() == BloomPlan{.bits = 2, .hashes = 1}, "one key");
                   t.expect(std::abs(bloom_error_rate({.bits = 9586, .hashes = 7}, 1000).value() - 0.01) < 1e-4, "its rate");
                   // Two bits, two hash values, one key: one bit is set with probability 1/2, and
                   // then the rate is 1/4; otherwise 1. Together 5/8. The estimate says 9/16.
@@ -206,6 +210,8 @@ auto main() -> int {
               [](TestContext& t) {
                   constexpr std::size_t kHuge = std::numeric_limits<std::size_t>::max();
                   t.expect(!DisjointSets::make(kHuge) && !FenwickTree::make(kHuge) && FenwickTree::make(3)->prefix_sum(3) == 0, "elements");
+                  // 57.5e9 bits, more than 32 bits count.
+                  t.expect(bloom_plan(4'000'000'000, 0.001).has_value() == (sizeof(std::size_t) > 4), "plan");
                   t.expect(!BloomFilter<int>::make({.bits = kHuge, .hashes = 1}) && !BloomFilter<int>::make({.bits = 1, .hashes = kHuge}), "filter");
                   auto wide = BTree<int>::make(kHuge).value();
                   t.expect(wide.insert(1) && wide.insert(2) && wide.erase(1) && wide.valid(), "an order that no node reaches");
@@ -248,6 +254,49 @@ auto main() -> int {
                       c.push(i);
                   }
                   t.expect(c.valid() && c.pop() == 1 && c.pop() == 3 && c.valid() && c.size() == 3, "binomial");
+              })
+        .test("hash tables",
+              [](TestContext& t) {
+                  // All keys with one address: the k-th one is found after k looks.
+                  const auto same = [&](auto set, std::string_view name) {
+                      bool all = true;
+                      for (int i = 0; i < 5; ++i) {
+                          all = set.insert(i) && !set.insert(i) && all;
+                      }
+                      all = all && set.size() == 5 && set.valid() && !set.contains(9) && set.erase(1) && !set.erase(1) && !set.contains(1) && set.contains(4) && set.valid();
+                      auto rest = set.elements();
+                      std::ranges::sort(rest);
+                      t.expect(all && rest == std::vector<int>{0, 2, 3, 4}, name);
+                      return set;
+                  };
+                  const auto chained = same(ChainedHashSet<int, SameHash>{}, "chained");
+                  t.expect(chained.longest_chain() == 4, "one list");
+                  auto twice = same(DoubleHashingSet<int, SameHash>{}, "double hashing");
+                  t.expect(twice.probes(0) == 1 && twice.probes(4) == 5 && twice.insert(7) && twice.probes(7) == 2 && twice.valid(), "the mark of 1 takes the next key");
+                  auto robin = same(RobinHoodSet<int, SameHash>{}, "Robin Hood");
+                  std::vector<std::size_t> looks;
+                  for (const int i : {0, 2, 3, 4}) {
+                      looks.push_back(robin.probes(i));
+                  }
+                  std::ranges::sort(looks);
+                  t.expect(looks == std::vector<std::size_t>{1, 2, 3, 4}, "no gap after an erasure");
+                  // 8 slots hold 6 keys with double hashing and 7 with Robin Hood's rule.
+                  t.expect(ascending(DoubleHashingSet<int>{}, 6).capacity() == 8 && ascending(DoubleHashingSet<int>{}, 7).capacity() == 16 && ascending(RobinHoodSet<int>{}, 7).capacity() == 8 && ascending(RobinHoodSet<int>{}, 8).capacity() == 16, "growth");
+                  // 6.4: at a load of 3/4 a successful search looks -ln(1/4) / (3/4) = 1.848 times with double hashing and (1 + 4) / 2 = 2.5 times with
+                  // steps of one, in whatever order the keys stand there.
+                  const auto average = [](const auto& set, int n) {
+                      std::size_t sum = 0;
+                      for (int i = 0; i < n; ++i) {
+                          sum += set.probes(i);
+                      }
+                      return static_cast<double>(sum) / n;
+                  };
+                  const auto doubled = ascending(DoubleHashingSet<int>{}, 3 << 14);
+                  const auto linear = ascending(RobinHoodSet<int>{}, 3 << 14);
+                  t.expect(doubled.capacity() == 1U << 16 && std::abs(average(doubled, 3 << 14) - 1.848) < 0.03 && linear.capacity() == 1U << 16 && std::abs(average(linear, 3 << 14) - 2.5) < 0.1, "looks at a load of 3/4");
+                  // As many keys as lists: the longest list of 2^16 has about 8 or 9 keys.
+                  const auto lists = ascending(ChainedHashSet<int>{}, 1 << 16);
+                  t.expect(lists.size() == 1U << 16 && lists.valid() && lists.longest_chain() >= 6 && lists.longest_chain() <= 12, "lists");
               })
         .run();
 }

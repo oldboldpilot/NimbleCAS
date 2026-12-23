@@ -57,6 +57,7 @@ struct HermitianSpectrum {
     std::vector<double> values;
     StateMatrix vectors;
 };
+// The jacobi_eigen of nimblecas.eigensolve.
 [[nodiscard]] auto hermitian_spectrum(const StateMatrix& a) -> Result<HermitianSpectrum>;
 // f(A) for a Hermitian matrix. domain_error where f is not finite at an eigenvalue.
 [[nodiscard]] auto hermitian_function(const StateMatrix& a, const std::function<std::complex<double>(double)>& f)
@@ -141,7 +142,7 @@ using Channel = std::vector<StateMatrix>;
 
 // --- Dirac -------------------------------------------------------------------
 
-// The matrix gamma^mu for mu = 0 .. 3 in the representation of Dirac, and gamma^5 for mu = 5, with the
+// The matrix gamma^mu of nimblecas.gamma_matrices for mu = 0 .. 3 in the representation of Dirac, and gamma^5 for mu = 5, with the
 // metric (+ - - -).
 [[nodiscard]] auto dirac_gamma(std::int64_t mu) -> Result<StateMatrix>;
 // The spinor u(p, s) with (p-slash - m) u = 0 and u-bar u = 2m, m > 0, for spin up or down along z in the

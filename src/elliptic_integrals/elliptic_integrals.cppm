@@ -1,17 +1,19 @@
 // The elliptic integrals of DLMF chapter 19 that nimblecas.special does not have: complex arguments,
-// Carlson's R_G and R_{-a}, the Legendre integral D, and the integrals of Bulirsch.
+// Carlson's R_G and R_{-a}, the Legendre integral D, the integrals of Bulirsch, and the inverses of the functions
+// of Jacobi.
 // @author Olumuyiwa Oluwasanmi
 //
 // m is the parameter k^2, as in nimblecas.special. Values are computed with 512 bits by Carlson's
 // duplication and then rounded, so a result has a relative error of a few units of 2^-53 in each
 // part, except for carlson_r. domain_error: an argument that is not finite, or outside the domain
 // stated. overflow: the value is above the range of double. not_implemented: an argument where the
-// algorithm is not proved to give the principal value.
+// algorithm is not proved to give the principal value, or where too many digits cancel.
 
 export module nimblecas.elliptic_integrals;
 
 import std;
 import nimblecas.core;
+import nimblecas.widefloat;
 
 export namespace nimblecas {
 
@@ -25,8 +27,7 @@ export namespace nimblecas {
 // z != 0.
 [[nodiscard]] auto complex_carlson_rd(std::complex<double> x, std::complex<double> y, std::complex<double> z)
     -> Result<std::complex<double>>;
-// p != 0. not_implemented unless Re x, Re y, Re z >= 0 and Re p > 0, or x, y, z >= 0 are real and
-// p < 0: then the Cauchy principal value (19.20.14).
+// p != 0. A real p < 0 gives the Cauchy principal value (19.20.14).
 [[nodiscard]] auto complex_carlson_rj(std::complex<double> x, std::complex<double> y, std::complex<double> z,
                                       std::complex<double> p) -> Result<std::complex<double>>;
 // Any number of zeros.
@@ -49,16 +50,21 @@ export namespace nimblecas {
 [[nodiscard]] auto elliptic_d_inc(double phi, double m) -> Result<double>;
 
 // Principal values: the cuts are m in [1, inf), whose values are those from below (Im m -> 0-).
-// domain_error at m = 1 (K, Pi) and n = 1. Pi is not_implemented for Re n >= 1 or Re m > 1, but a
-// real n > 1 with a real m < 1 gives the Cauchy principal value.
+// domain_error at m = 1 (K, D, Pi) and n = 1. A real n > 1 gives the Cauchy principal value of Pi.
+// D(m) = (K(m) - E(m)) / m.
 [[nodiscard]] auto complex_elliptic_k(std::complex<double> m) -> Result<std::complex<double>>;
 [[nodiscard]] auto complex_elliptic_e(std::complex<double> m) -> Result<std::complex<double>>;
+[[nodiscard]] auto complex_elliptic_d(std::complex<double> m) -> Result<std::complex<double>>;
 [[nodiscard]] auto complex_elliptic_pi(std::complex<double> n, std::complex<double> m) -> Result<std::complex<double>>;
 // For |Re phi| <= pi/2 the integrals along the segment from 0 to phi, wherever that does not meet a
-// branch point; elsewhere F(phi + k pi) = F(phi) + 2 k K, and the same for E. not_implemented when
-// 1 - m sin^2 phi is negative or 0, |phi| > 1e6 or |Im phi| > 300.
+// branch point; elsewhere F(phi + k pi) = F(phi) + 2 k K, and the same for E, D and Pi. not_implemented
+// when 1 - m sin^2 phi is negative or 0, |phi| > 1e6 or |Im phi| > 300.
 [[nodiscard]] auto complex_elliptic_f(std::complex<double> phi, std::complex<double> m) -> Result<std::complex<double>>;
 [[nodiscard]] auto complex_elliptic_e_inc(std::complex<double> phi, std::complex<double> m) -> Result<std::complex<double>>;
+[[nodiscard]] auto complex_elliptic_d_inc(std::complex<double> phi, std::complex<double> m) -> Result<std::complex<double>>;
+// Pi(phi, n | m) by 19.25.14 with the principal R_J, so that the poles 1 = n sin^2 phi begin cuts where n sin^2 phi > 1.
+// There real arguments give the Cauchy principal value, and others are not_implemented. domain_error at a pole.
+[[nodiscard]] auto complex_elliptic_pi_inc(std::complex<double> phi, std::complex<double> n, std::complex<double> m) -> Result<std::complex<double>>;
 
 // --- Bulirsch's integrals (DLMF 19.2(iii)) -------------------------------------
 // All arguments are real, and kc != 0.
@@ -74,4 +80,21 @@ export namespace nimblecas {
 // Cauchy principal value when 1 + p x^2 < 0.
 [[nodiscard]] auto bulirsch_el3(double x, double kc, double p) -> Result<double>;
 
+// --- Inverse functions of Jacobi (DLMF 22.15) ------------------------------------
+
+enum class JacobiInverse { sn, cn, dn, ns, nc, nd, sc, sd, cd, cs, ds, dc };
+
+// The u with pq(u, k) = x for m = k^2, for the real x and m for which it is real. For 0 <= m <= 1 it has the range of
+// 22.15: arccn, arccd, arcnc, arcdc and arccs in [0, 2K], arcdn and arcnd in [0, K], and the others in [-K, K].
+// domain_error when there is no such u, when it is infinite, and where pq is 1 for every u (dn, nd at m = 0; cd, dc at m = 1).
+[[nodiscard]] auto inverse_jacobi(JacobiInverse which, double x, double m) -> Result<double>;
+// The continuation from the real case by 19.25.32 to 19.25.34 with the principal R_F for Re x >= 0, and for Re x < 0 by the
+// symmetry of pq: -u, 2K - u, or u + 2iK' for dn and nd. not_implemented where an argument of R_F is on its cut.
+[[nodiscard]] auto complex_inverse_jacobi(JacobiInverse which, std::complex<double> x, std::complex<double> m) -> Result<std::complex<double>>;
+
+}  // namespace nimblecas
+
+namespace nimblecas {
+// R_F for arguments that are not on the cut, at most one of them 0.
+auto wide_carlson_rf(const WideComplex& x, const WideComplex& y, const WideComplex& z) -> WideComplex;
 }  // namespace nimblecas

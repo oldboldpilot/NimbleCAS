@@ -5,6 +5,7 @@ module nimblecas.odesolve;
 
 import std;
 import nimblecas.core;
+import :steppers;
 
 namespace nimblecas {
 
@@ -27,13 +28,9 @@ auto largest(std::span<const double> v) -> double {
 auto boundary_values(const BoundaryResidual& boundary, std::span<const double> ya,
                      std::span<const double> yb) -> Result<Vector> {
     Vector r(ya.size(), 0.0);
-    if (auto ok = boundary(ya, yb, r); !ok) {
-        return std::unexpected(ok.error());
-    }
-    if (!odesolve_detail::all_finite(r)) {
-        return make_error<Vector>(MathError::undefined_value);
-    }
-    return r;
+    return boundary(ya, yb, r).and_then([&] {
+        return odesolve_detail::all_finite(r) ? Result<Vector>{std::move(r)} : make_error<Vector>(MathError::undefined_value);
+    });
 }
 
 // d boundary / d y(end) by forward differences; `first` picks the end.
@@ -41,7 +38,7 @@ auto boundary_jacobian(const BoundaryResidual& boundary, const Vector& ya, const
                        const Vector& r, bool first) -> Result<Dense<double>> {
     const std::size_t n = ya.size();
     Dense<double> j(n, n);
-    for (std::size_t c = 0; c < n; ++c) {
+    return try_for_each(std::views::iota(0UZ, n), [&](std::size_t c) {
         Vector a = ya;
         Vector b = yb;
         Vector& moved = first ? a : b;
@@ -49,15 +46,12 @@ auto boundary_jacobian(const BoundaryResidual& boundary, const Vector& ya, const
         const double before = moved[c];
         moved[c] += step;
         const double exact = moved[c] - before;
-        const auto value = boundary_values(boundary, a, b);
-        if (!value) {
-            return std::unexpected(value.error());
-        }
-        for (std::size_t i = 0; i < n; ++i) {
-            j[i, c] = ((*value)[i] - r[i]) / exact;
-        }
-    }
-    return j;
+        return boundary_values(boundary, a, b).transform([&](const Vector& value) {
+            for (std::size_t i = 0; i < n; ++i) {
+                j[i, c] = (value[i] - r[i]) / exact;
+            }
+        });
+    }).transform([&] { return std::move(j); });
 }
 
 // --- Collocation --------------------------------------------------------------
@@ -90,155 +84,64 @@ public:
         e.middle.assign(intervals, Vector(n));
         e.centre.assign(intervals, Vector(n));
         e.residual.assign(intervals, Vector(n));
-        for (std::size_t i = 0; i < mesh.t.size(); ++i) {
-            if (auto ok = system_.rhs_at(mesh.t[i], mesh.y[i], e.slope[i]); !ok) {
-                return std::unexpected(ok.error());
-            }
-        }
-        for (std::size_t i = 0; i < intervals; ++i) {
+        const auto slope = [&](std::size_t i) { return system_.rhs_at(mesh.t[i], mesh.y[i], e.slope[i]); };
+        const auto simpson = [&](std::size_t i) {
             const std::size_t next = i + 1;
             const double h = mesh.t[next] - mesh.t[i];
-            for (std::size_t r = 0; r < n; ++r) {
-                e.middle[i][r] = 0.5 * (mesh.y[i][r] + mesh.y[next][r]) +
-                                 0.125 * h * (e.slope[i][r] - e.slope[next][r]);
+            for (const auto& [middle, y0, y1, f0, f1] : std::views::zip(e.middle[i], mesh.y[i], mesh.y[next], e.slope[i], e.slope[next])) {
+                middle = 0.5 * (y0 + y1) + 0.125 * h * (f0 - f1);
             }
-            if (auto ok = system_.rhs_at(mesh.t[i] + 0.5 * h, e.middle[i], e.centre[i]); !ok) {
-                return std::unexpected(ok.error());
-            }
-            for (std::size_t r = 0; r < n; ++r) {
-                e.residual[i][r] = (mesh.y[next][r] - mesh.y[i][r]) / h -
-                                   (e.slope[i][r] + 4.0 * e.centre[i][r] + e.slope[next][r]) / 6.0;
-                e.size = std::max(e.size, std::abs(e.residual[i][r]) / (1.0 + std::abs(e.centre[i][r])));
-            }
-        }
-        auto boundary = boundary_values(boundary_, mesh.y.front(), mesh.y.back());
-        if (!boundary) {
-            return std::unexpected(boundary.error());
-        }
-        e.boundary = std::move(*boundary);
-        e.size = std::max(e.size, largest(e.boundary));
-        return e;
+            return system_.rhs_at(mesh.t[i] + 0.5 * h, e.middle[i], e.centre[i]).transform([&, i, next, h] {
+                for (const auto& [residual, y0, y1, f0, f, f1] :
+                     std::views::zip(e.residual[i], mesh.y[i], mesh.y[next], e.slope[i], e.centre[i], e.slope[next])) {
+                    residual = (y1 - y0) / h - (f0 + 4.0 * f + f1) / 6.0;
+                    e.size = std::max(e.size, std::abs(residual) / (1.0 + std::abs(f)));
+                }
+            });
+        };
+        return try_for_each(std::views::iota(0UZ, mesh.t.size()), slope)
+            .and_then([&] { return try_for_each(std::views::iota(0UZ, intervals), simpson); })
+            .and_then([&] { return boundary_values(boundary_, mesh.y.front(), mesh.y.back()); })
+            .transform([&](Vector boundary) {
+                e.boundary = std::move(boundary);
+                e.size = std::max(e.size, largest(e.boundary));
+                return std::move(e);
+            });
     }
 
     // The Newton correction. The matrix is block bidiagonal but for the rows of the boundary
     // conditions, which join the two ends; one unknown block is eliminated at a time, with row
     // pivoting among the rows that contain it, and the rows left over are carried on.
     [[nodiscard]] auto correction(const Mesh& mesh, const Equations& e) -> Result<std::vector<Vector>> {
-        const std::size_t n = system_.n;
         const std::size_t intervals = mesh.t.size() - 1;
-        const auto left = boundary_jacobian(boundary_, mesh.y.front(), mesh.y.back(), e.boundary, true);
-        const auto right = boundary_jacobian(boundary_, mesh.y.front(), mesh.y.back(), e.boundary, false);
-        if (!left || !right) {
-            return std::unexpected(left ? right.error() : left.error());
-        }
-        // Columns of the working rows: y_i, y_{i+1}, y_last, the right-hand side.
-        const std::size_t width = 3 * n + 1;
-        Dense<double> carried(n, width);
-        for (std::size_t r = 0; r < n; ++r) {
-            std::ranges::copy(left->row(r), carried.row(r).begin());
-            std::ranges::copy(right->row(r), carried.row(r).subspan(2 * n, n).begin());
-            carried.row(r).back() = -e.boundary[r];
-        }
+        const auto at_ends = [&](bool first) { return boundary_jacobian(boundary_, mesh.y.front(), mesh.y.back(), e.boundary, first); };
         std::vector<Dense<double>> pivots;  // the n rows that determine y_i
+        Dense<double> carried;
         std::optional<Dense<double>> here;  // J at the left end of the interval
-        for (std::size_t i = 0; i < intervals; ++i) {
+        const auto eliminate_interval = [&](std::size_t i) {
             const std::size_t next = i + 1;
             const double h = mesh.t[next] - mesh.t[i];
-            if (!here) {
-                auto j = system_.jacobian(mesh.t[i], mesh.y[i], e.slope[i]);
-                if (!j) {
-                    return std::unexpected(j.error());
-                }
-                here = std::move(*j);
-            }
-            auto there = system_.jacobian(mesh.t[next], mesh.y[next], e.slope[next]);
-            const auto mid = system_.jacobian(mesh.t[i] + 0.5 * h, e.middle[i], e.centre[i]);
-            if (!there || !mid) {
-                return std::unexpected(there ? mid.error() : there.error());
-            }
-            Dense<double> work(2 * n, width);
-            const bool final = next == intervals;
-            for (std::size_t r = 0; r < n; ++r) {
-                std::ranges::copy(carried.row(r), work.row(r).begin());
-                const std::size_t below = n + r;
-                auto row = work.row(below);
-                for (std::size_t c = 0; c < n; ++c) {
-                    double product_left = 0.0;
-                    double product_right = 0.0;
-                    for (std::size_t k = 0; k < n; ++k) {
-                        product_left += (*mid)[r, k] * (*here)[k, c];
-                        product_right += (*mid)[r, k] * (*there)[k, c];
-                    }
-                    const double unit = r == c ? 1.0 : 0.0;
-                    const double a = -unit / h - ((*here)[r, c] + 2.0 * (*mid)[r, c] + 0.5 * h * product_left) / 6.0;
-                    const double b = unit / h - ((*there)[r, c] + 2.0 * (*mid)[r, c] - 0.5 * h * product_right) / 6.0;
-                    row.subspan(0, n)[c] = a;
-                    row.subspan(n, n)[c] = b;
-                }
-                row.back() = -e.residual[i][r];
-            }
-            if (final) {
-                // y_{i+1} is y_last: the two columns are one.
-                for (std::size_t r = 0; r < 2 * n; ++r) {
-                    auto row = work.row(r);
-                    auto last = row.subspan(2 * n, n);
-                    std::ranges::transform(last, row.subspan(n, n), last.begin(), std::plus{});
-                    std::ranges::fill(row.subspan(n, n), 0.0);
-                }
-            }
-            if (!eliminate(work, n)) {
-                return make_error<std::vector<Vector>>(MathError::not_converged);
-            }
-            Dense<double> top(n, width);
-            carried = Dense<double>(n, width);
-            for (std::size_t r = 0; r < n; ++r) {
-                std::ranges::copy(work.row(r), top.row(r).begin());
-                const std::size_t below = n + r;
-                const auto from = work.row(below);
-                // The next block of columns moves into the place of the eliminated one.
-                std::ranges::copy(from.subspan(n, n), carried.row(r).begin());
-                std::ranges::copy(from.subspan(2 * n), carried.row(r).subspan(2 * n).begin());
-            }
-            pivots.push_back(std::move(top));
-            here = std::move(*there);
-        }
-        // What is left involves y_last alone.
-        Dense<double> closing(n, n);
-        Vector last(n);
-        for (std::size_t r = 0; r < n; ++r) {
-            std::ranges::copy(carried.row(r).subspan(2 * n, n), closing.row(r).begin());
-            last[r] = carried.row(r).back();
-        }
-        const auto lu = Lu<double>::factor(std::move(closing));
-        ++system_.statistics.factorizations;
-        if (!lu) {
-            return make_error<std::vector<Vector>>(MathError::not_converged);
-        }
-        lu->solve(last);
-        std::vector<Vector> delta(mesh.t.size(), Vector(n));
-        delta.back() = last;
-        for (std::size_t i = intervals; i-- > 0;) {
-            const Dense<double>& rows = pivots[i];
-            const std::size_t next = i + 1;
-            for (std::size_t r = n; r-- > 0;) {
-                const auto row = rows.row(r);
-                double value = row.back();
-                for (std::size_t c = 0; c < n; ++c) {
-                    if (next != intervals) {
-                        value -= row.subspan(n, n)[c] * delta[next][c];
-                    }
-                    value -= row.subspan(2 * n, n)[c] * last[c];
-                    if (c > r) {
-                        value -= row[c] * delta[i][c];
-                    }
-                }
-                delta[i][r] = value / row[r];
-            }
-            if (!odesolve_detail::all_finite(delta[i])) {
-                return make_error<std::vector<Vector>>(MathError::not_converged);
-            }
-        }
-        return delta;
+            return (here ? Result<void>{} : system_.jacobian(mesh.t[i], mesh.y[i], e.slope[i]).transform([&](Dense<double> j) { here = std::move(j); }))
+                .and_then([&] { return system_.jacobian(mesh.t[next], mesh.y[next], e.slope[next]); })
+                .and_then([&](Dense<double> there) {
+                    return system_.jacobian(mesh.t[i] + 0.5 * h, e.middle[i], e.centre[i])
+                        .and_then([&](const Dense<double>& mid) {
+                            return eliminated(interval_rows(carried, *here, there, mid, h, e.residual[i], next == intervals));
+                        })
+                        .transform([&](Dense<double> work) {
+                            split(work, pivots, carried);
+                            here = std::move(there);
+                        });
+                });
+        };
+        return at_ends(true)
+            .and_then([&](const Dense<double>& left) {
+                return at_ends(false).transform([&](const Dense<double>& right) { return boundary_rows(left, right, e.boundary); });
+            })
+            .transform(assign_to(carried))
+            .and_then([&] { return try_for_each(std::views::iota(0UZ, intervals), eliminate_interval); })
+            .and_then([&] { return last_unknown(carried); })
+            .and_then([&](const Vector& last) { return substitute_back(pivots, last); });
     }
 
     // Whether perturbing every equation by `level`, relative to the terms in it, can change some
@@ -263,76 +166,199 @@ public:
         }
         Equations moved = e;
         std::ranges::generate(moved.boundary, [&] { return level * draw(); });
-        for (int turn = 0; turn < 3; ++turn) {
-            for (std::size_t i = 0; i < intervals; ++i) {
-                for (std::size_t r = 0; r < n; ++r) {
-                    moved.residual[i][r] = level * (1.0 + std::abs(e.centre[i][r])) * pattern[i][r];
-                }
-            }
-            const auto change = correction(mesh, moved);
-            if (!change) {
-                return std::unexpected(change.error());
-            }
+        // Whether this change of the solution is large; if not, the next pattern follows it.
+        const auto large = [&](const std::vector<Vector>& change) {
             Vector most(n, 0.0);
-            for (const Vector& v : *change) {
+            for (const Vector& v : change) {
                 std::ranges::transform(most, v, most.begin(), [](double a, double b) { return std::max(a, std::abs(b)); });
             }
             for (const auto [a, b] : std::views::zip(most, size)) {
                 if (!(a <= 0.1 * b)) {
-                    return true;
+                    return std::optional{true};
                 }
             }
             for (std::size_t i = 0; i < intervals; ++i) {
-                std::ranges::transform((*change)[i], most, pattern[i].begin(),
+                std::ranges::transform(change[i], most, pattern[i].begin(),
                                        [](double v, double top) { return top > 0.0 ? v / top : 0.0; });
             }
-        }
-        return false;
+            return std::optional<bool>{};
+        };
+        return try_find_first(std::views::iota(0, 3), [&](int) {
+            for (std::size_t i = 0; i < intervals; ++i) {
+                std::ranges::transform(e.centre[i], pattern[i], moved.residual[i].begin(), [level](double f, double x) { return level * (1.0 + std::abs(f)) * x; });
+            }
+            return correction(mesh, moved).transform(large);
+        }).transform([](const std::optional<bool>& found) { return found.has_value(); });
     }
 
     // Damped Newton on one mesh.
     [[nodiscard]] auto solve(Mesh& mesh, double tolerance, std::size_t iterations) -> Result<Equations> {
-        auto e = equations(mesh);
-        if (!e) {
-            return e;
-        }
-        for (std::size_t k = 0; k < iterations; ++k) {
-            if (e->size <= 1e-2 * tolerance) {
-                return e;
-            }
-            const auto delta = correction(mesh, *e);
-            if (!delta) {
-                return std::unexpected(delta.error());
-            }
-            bool improved = false;
-            for (double damping = 1.0; damping > 1e-3; damping *= 0.5) {
-                Mesh trial = mesh;
-                for (std::size_t i = 0; i < trial.y.size(); ++i) {
-                    std::ranges::transform(trial.y[i], (*delta)[i], trial.y[i].begin(),
-                                           [damping](double y, double d) { return y + damping * d; });
-                }
-                auto value = equations(trial);
-                if (value && value->size < e->size) {
-                    mesh = std::move(trial);
-                    e = std::move(value);
-                    improved = true;
-                    break;
-                }
-                if (!value && value.error() != MathError::undefined_value) {
-                    return std::unexpected(value.error());
-                }
-            }
-            if (!improved) {
-                break;  // at the level of rounding, or stuck
-            }
-        }
-        if (e->size <= tolerance) {
-            return e;
-        }
-        return make_error<Equations>(MathError::not_converged);
+        struct Newton {
+            Equations e;
+            std::size_t count = 0;
+            bool stuck = false;  // or at the level of rounding
+        };
+        const auto open = [&](const Newton& x) { return !x.stuck && x.count < iterations && !(x.e.size <= 1e-2 * tolerance); };
+        const auto step = [&](Newton x) {
+            return correction(mesh, x.e)
+                .and_then([&](const std::vector<Vector>& delta) { return damped(mesh, x.e.size, delta); })
+                .transform([&](std::optional<Equations> better) {
+                    ++x.count;
+                    x.stuck = !better;
+                    if (better) {
+                        x.e = *std::move(better);
+                    }
+                    return std::move(x);
+                });
+        };
+        return equations(mesh)
+            .and_then([&](Equations e) { return try_while(Newton{.e = std::move(e)}, open, step); })
+            .and_then([&](Newton x) {
+                return x.e.size <= tolerance ? Result<Equations>{std::move(x.e)} : make_error<Equations>(MathError::not_converged);
+            });
     }
 
 private:
+    // Moves the mesh values along delta by the first of the lengths 1, 1/2, ... that brings the
+    // equations below `size`. Empty when none does. A value that is not finite counts as larger.
+    [[nodiscard]] auto damped(Mesh& mesh, double size, const std::vector<Vector>& delta) -> Result<std::optional<Equations>> {
+        using Better = std::optional<Equations>;
+        return try_find_first(std::views::iota(0, 10), [&](int halvings) {
+            const double damping = std::ldexp(1.0, -halvings);
+            Mesh trial = mesh;
+            for (std::size_t i = 0; i < trial.y.size(); ++i) {
+                std::ranges::transform(trial.y[i], delta[i], trial.y[i].begin(),
+                                       [damping](double y, double d) { return y + damping * d; });
+            }
+            return equations(trial)
+                .transform([&](Equations value) {
+                    if (!(value.size < size)) {
+                        return Better{};
+                    }
+                    mesh = std::move(trial);
+                    return Better{std::move(value)};
+                })
+                .or_else([](MathError why) { return why == MathError::undefined_value ? Result<Better>{Better{}} : make_error<Better>(why); });
+        });
+    }
+
+    // The rows of the boundary conditions. Columns of the working rows: y_i, y_{i+1}, y_last, the
+    // right-hand side.
+    [[nodiscard]] static auto boundary_rows(const Dense<double>& left, const Dense<double>& right, const Vector& boundary)
+        -> Dense<double> {
+        const std::size_t n = boundary.size();
+        Dense<double> rows(n, 3 * n + 1);
+        for (std::size_t r = 0; r < n; ++r) {
+            std::ranges::copy(left.row(r), rows.row(r).begin());
+            std::ranges::copy(right.row(r), rows.row(r).subspan(2 * n, n).begin());
+            rows.row(r).back() = -boundary[r];
+        }
+        return rows;
+    }
+
+    // The carried rows and, below them, the equations of an interval of length h with the Jacobians
+    // at its left end, its right end and its middle.
+    [[nodiscard]] static auto interval_rows(const Dense<double>& carried, const Dense<double>& here, const Dense<double>& there,
+                                            const Dense<double>& mid, double h, const Vector& residual, bool final) -> Dense<double> {
+        const std::size_t n = residual.size();
+        Dense<double> work(2 * n, carried.cols());
+        for (std::size_t r = 0; r < n; ++r) {
+            std::ranges::copy(carried.row(r), work.row(r).begin());
+            const std::size_t below = n + r;
+            auto row = work.row(below);
+            for (std::size_t c = 0; c < n; ++c) {
+                double product_left = 0.0;
+                double product_right = 0.0;
+                for (std::size_t k = 0; k < n; ++k) {
+                    product_left += mid[r, k] * here[k, c];
+                    product_right += mid[r, k] * there[k, c];
+                }
+                const double unit = r == c ? 1.0 : 0.0;
+                const double a = -unit / h - (here[r, c] + 2.0 * mid[r, c] + 0.5 * h * product_left) / 6.0;
+                const double b = unit / h - (there[r, c] + 2.0 * mid[r, c] - 0.5 * h * product_right) / 6.0;
+                row.subspan(0, n)[c] = a;
+                row.subspan(n, n)[c] = b;
+            }
+            row.back() = -residual[r];
+        }
+        if (final) {
+            // y_{i+1} is y_last: the two columns are one.
+            for (std::size_t r = 0; r < 2 * n; ++r) {
+                auto row = work.row(r);
+                auto last = row.subspan(2 * n, n);
+                std::ranges::transform(last, row.subspan(n, n), last.begin(), std::plus{});
+                std::ranges::fill(row.subspan(n, n), 0.0);
+            }
+        }
+        return work;
+    }
+
+    [[nodiscard]] auto eliminated(Dense<double> work) const -> Result<Dense<double>> {
+        return eliminate(work, system_.n) ? Result<Dense<double>>{std::move(work)} : make_error<Dense<double>>(MathError::not_converged);
+    }
+
+    // The upper half of the eliminated rows determines the first unknown, the lower half is carried on.
+    static auto split(const Dense<double>& work, std::vector<Dense<double>>& pivots, Dense<double>& carried) -> void {
+        const std::size_t n = carried.rows();
+        Dense<double> top(n, work.cols());
+        carried = Dense<double>(n, work.cols());
+        for (std::size_t r = 0; r < n; ++r) {
+            std::ranges::copy(work.row(r), top.row(r).begin());
+            const std::size_t below = n + r;
+            const auto from = work.row(below);
+            // The next block of columns moves into the place of the eliminated one.
+            std::ranges::copy(from.subspan(n, n), carried.row(r).begin());
+            std::ranges::copy(from.subspan(2 * n), carried.row(r).subspan(2 * n).begin());
+        }
+        pivots.push_back(std::move(top));
+    }
+
+    // What is left involves y_last alone.
+    [[nodiscard]] auto last_unknown(const Dense<double>& carried) -> Result<Vector> {
+        const std::size_t n = system_.n;
+        Dense<double> closing(n, n);
+        Vector last(n);
+        for (std::size_t r = 0; r < n; ++r) {
+            std::ranges::copy(carried.row(r).subspan(2 * n, n), closing.row(r).begin());
+            last[r] = carried.row(r).back();
+        }
+        ++system_.statistics.factorizations;
+        return Lu<double>::factor_or(std::move(closing), MathError::not_converged).transform([&](const Lu<double>& lu) {
+            lu.solve(last);
+            return std::move(last);
+        });
+    }
+
+    [[nodiscard]] auto substitute_back(const std::vector<Dense<double>>& pivots, const Vector& last) const -> Result<std::vector<Vector>> {
+        const std::size_t n = system_.n;
+        const std::size_t intervals = pivots.size();
+        std::vector<Vector> delta(intervals + 1, Vector(n));
+        delta.back() = last;
+        for (std::size_t i = intervals; i-- > 0;) {
+            const Dense<double>& rows = pivots[i];
+            const std::size_t next = i + 1;
+            for (std::size_t r = n; r-- > 0;) {
+                const auto row = rows.row(r);
+                double value = row.back();
+                for (std::size_t c = 0; const auto& [own, x, ahead, y, end, z] :
+                                        std::views::zip(row.first(n), delta[i], row.subspan(n, n), delta[next], row.subspan(2 * n, n), last)) {
+                    if (next != intervals) {
+                        value -= ahead * y;
+                    }
+                    value -= end * z;
+                    if (c++ > r) {
+                        value -= own * x;
+                    }
+                }
+                delta[i][r] = value / row[r];
+            }
+            if (!odesolve_detail::all_finite(delta[i])) {
+                return make_error<std::vector<Vector>>(MathError::not_converged);
+            }
+        }
+        return delta;
+    }
+
     // Gaussian elimination of the first n columns with pivoting among all the rows.
     [[nodiscard]] static auto eliminate(Dense<double>& work, std::size_t n) -> bool {
         for (std::size_t k = 0; k < n; ++k) {
@@ -350,8 +376,7 @@ private:
             for (std::size_t i = k + 1; i < work.rows(); ++i) {
                 const double factor = work[i, k] / work[k, k];
                 if (factor != 0.0) {
-                    std::ranges::transform(work.row(i), work.row(k), work.row(i).begin(),
-                                           [factor](double x, double u) { return x - factor * u; });
+                    odesolve_detail::update<double>(work.row(i), work.row(k), [factor](double x, double u) { return x - factor * u; });
                 }
             }
         }
@@ -367,12 +392,63 @@ auto cubic(double s, double h, std::span<const double> y0, std::span<const doubl
            std::span<const double> f0, std::span<const double> f1, Vector& y, Vector& slope) -> void {
     const double s2 = s * s;
     const double s3 = s2 * s;
-    for (std::size_t r = 0; r < y0.size(); ++r) {
-        y[r] = (1.0 - 3.0 * s2 + 2.0 * s3) * y0[r] + (3.0 * s2 - 2.0 * s3) * y1[r] +
-               h * ((s - 2.0 * s2 + s3) * f0[r] + (s3 - s2) * f1[r]);
-        slope[r] = 6.0 * (s - s2) * (y1[r] - y0[r]) / h + (1.0 - 4.0 * s + 3.0 * s2) * f0[r] +
-                   (3.0 * s2 - 2.0 * s) * f1[r];
+    for (const auto& [value, rate, a, b, fa, fb] : std::views::zip(y, slope, y0, y1, f0, f1)) {
+        value = (1.0 - 3.0 * s2 + 2.0 * s3) * a + (3.0 * s2 - 2.0 * s3) * b +
+                h * ((s - 2.0 * s2 + s3) * fa + (s3 - s2) * fb);
+        rate = 6.0 * (s - s2) * (b - a) / h + (1.0 - 4.0 * s + 3.0 * s2) * fa +
+               (3.0 * s2 - 2.0 * s) * fb;
     }
+}
+
+// For each interval the largest residual of the cubic at the two inner points of the 5-point
+// Lobatto rule.
+auto interval_errors(System& system, const Mesh& mesh, const Equations& e) -> Result<Vector> {
+    const std::size_t n = system.n;
+    return try_transform(std::views::iota(0UZ, mesh.t.size() - 1), [&](std::size_t i) {
+        const std::size_t next = i + 1;
+        const double h = mesh.t[next] - mesh.t[i];
+        return try_fold(std::array{-1.0, 1.0}, 0.0, [&](double here, double side) {
+            const double s = 0.5 + side * 0.5 * std::sqrt(3.0 / 7.0);
+            Vector y(n);
+            Vector slope(n);
+            Vector value(n);
+            cubic(s, h, mesh.y[i], mesh.y[next], e.slope[i], e.slope[next], y, slope);
+            return system.rhs_at(mesh.t[i] + s * h, y, value).transform([&] {
+                for (std::size_t r = 0; r < n; ++r) {
+                    here = std::max(here, std::abs(slope[r] - value[r]) / (1.0 + std::abs(value[r])));
+                }
+                return here;
+            });
+        });
+    });
+}
+
+// Divides the intervals whose error is above the tolerance.
+auto refine(Mesh& mesh, const Equations& e, const Vector& errors, const BvpOptions& options) -> Result<void> {
+    const std::size_t n = mesh.y.front().size();
+    Mesh finer;
+    for (std::size_t i = 0; i < errors.size(); ++i) {
+        const std::size_t next = i + 1;
+        const double h = mesh.t[next] - mesh.t[i];
+        const std::size_t parts = !(errors[i] > options.tolerance) ? 1 : errors[i] > 100.0 * options.tolerance ? 3 : 2;
+        finer.t.push_back(mesh.t[i]);
+        finer.y.push_back(mesh.y[i]);
+        for (std::size_t k = 1; k < parts; ++k) {
+            const double s = static_cast<double>(k) / static_cast<double>(parts);
+            Vector y(n);
+            Vector slope(n);
+            cubic(s, h, mesh.y[i], mesh.y[next], e.slope[i], e.slope[next], y, slope);
+            finer.t.push_back(mesh.t[i] + s * h);
+            finer.y.push_back(std::move(y));
+        }
+    }
+    finer.t.push_back(mesh.t.back());
+    finer.y.push_back(mesh.y.back());
+    if (finer.t.size() - 1 > options.max_intervals) {
+        return make_error<void>(MathError::not_converged);
+    }
+    mesh = std::move(finer);
+    return {};
 }
 
 auto valid_options(const BvpOptions& o) -> bool {
@@ -418,79 +494,25 @@ auto solve_bvp_collocation(const OdeRhs& f, const BoundaryResidual& boundary, do
             return make_error<BvpSolution>(MathError::domain_error);
         }
     }
-    const std::size_t n = mesh.y.front().size();
     const OdeOptions plain;
-    System system{.f = f, .options = plain, .n = n};
+    System system{.f = f, .options = plain, .n = mesh.y.front().size()};
     Collocator collocator(system, boundary);
-    while (true) {
-        const auto e = collocator.solve(mesh, options.tolerance, options.max_newton);
-        if (!e) {
-            return std::unexpected(e.error());
-        }
-        // The residual of the cubic at the two inner points of the 5-point Lobatto rule.
-        const std::size_t intervals = mesh.t.size() - 1;
-        std::vector<std::size_t> parts(intervals, 1);
-        double worst = 0.0;
-        for (std::size_t i = 0; i < intervals; ++i) {
-            const std::size_t next = i + 1;
-            const double h = mesh.t[next] - mesh.t[i];
-            double here = 0.0;
-            for (const double side : {-1.0, 1.0}) {
-                const double s = 0.5 + side * 0.5 * std::sqrt(3.0 / 7.0);
-                Vector y(n);
-                Vector slope(n);
-                Vector value(n);
-                cubic(s, h, mesh.y[i], mesh.y[next], e->slope[i], e->slope[next], y, slope);
-                if (auto ok = system.rhs_at(mesh.t[i] + s * h, y, value); !ok) {
-                    return std::unexpected(ok.error());
+    return odesolve_detail::until_found<BvpSolution>([&] {
+        return collocator.solve(mesh, options.tolerance, options.max_newton).and_then([&](const Equations& e) {
+            return interval_errors(system, mesh, e).and_then([&](const Vector& errors) -> Result<std::optional<BvpSolution>> {
+                const double worst = std::ranges::max(errors);
+                if (worst > options.tolerance) {
+                    return refine(mesh, e, errors, options).transform([] { return std::optional<BvpSolution>{}; });
                 }
-                for (std::size_t r = 0; r < n; ++r) {
-                    here = std::max(here, std::abs(slope[r] - value[r]) / (1.0 + std::abs(value[r])));
-                }
-            }
-            worst = std::max(worst, here);
-            if (here > options.tolerance) {
-                parts[i] = here > 100.0 * options.tolerance ? 3 : 2;
-            }
-        }
-        if (worst <= options.tolerance) {
-            const auto singular = collocator.is_singular(mesh, *e, std::max({worst, e->size, 1e-14}));
-            if (!singular) {
-                return std::unexpected(singular.error());
-            }
-            if (*singular) {
-                return make_error<BvpSolution>(MathError::not_converged);
-            }
-            Vector states;
-            Vector slopes;
-            for (std::size_t i = 0; i < mesh.t.size(); ++i) {
-                states.insert(states.end(), mesh.y[i].begin(), mesh.y[i].end());
-                slopes.insert(slopes.end(), e->slope[i].begin(), e->slope[i].end());
-            }
-            return BvpSolution{mesh.t, std::move(states), std::move(slopes), worst};
-        }
-        Mesh finer;
-        for (std::size_t i = 0; i < intervals; ++i) {
-            const std::size_t next = i + 1;
-            const double h = mesh.t[next] - mesh.t[i];
-            finer.t.push_back(mesh.t[i]);
-            finer.y.push_back(mesh.y[i]);
-            for (std::size_t k = 1; k < parts[i]; ++k) {
-                const double s = static_cast<double>(k) / static_cast<double>(parts[i]);
-                Vector y(n);
-                Vector slope(n);
-                cubic(s, h, mesh.y[i], mesh.y[next], e->slope[i], e->slope[next], y, slope);
-                finer.t.push_back(mesh.t[i] + s * h);
-                finer.y.push_back(std::move(y));
-            }
-        }
-        finer.t.push_back(mesh.t.back());
-        finer.y.push_back(mesh.y.back());
-        if (finer.t.size() - 1 > options.max_intervals) {
-            return make_error<BvpSolution>(MathError::not_converged);
-        }
-        mesh = std::move(finer);
-    }
+                return collocator.is_singular(mesh, e, std::max({worst, e.size, 1e-14})).and_then([&](bool singular) -> Result<std::optional<BvpSolution>> {
+                    if (singular) {
+                        return make_error<std::optional<BvpSolution>>(MathError::not_converged);
+                    }
+                    return BvpSolution{mesh.t, std::ranges::to<Vector>(mesh.y | std::views::join), std::ranges::to<Vector>(e.slope | std::views::join), worst};
+                });
+            });
+        });
+    });
 }
 
 auto solve_bvp_shooting(const OdeRhs& f, const BoundaryResidual& boundary, double a, double b,
@@ -507,50 +529,33 @@ auto solve_bvp_shooting(const OdeRhs& f, const BoundaryResidual& boundary, doubl
         Vector end;
         Vector residual;
     };
-    const auto shoot = [&](const Vector& from) -> Result<Shot> {
-        auto solution = solve_ivp(f, a, from, b, options.ode);
-        if (!solution) {
-            return std::unexpected(solution.error());
-        }
-        Vector end = solution->final_state();
-        auto residual = boundary_values(boundary, from, end);
-        if (!residual) {
-            return std::unexpected(residual.error());
-        }
-        return Shot{std::move(*solution), std::move(end), std::move(*residual)};
+    const auto shoot = [&](const Vector& from) {
+        return solve_ivp(f, a, from, b, options.ode).and_then([&](OdeSolution solution) {
+            Vector end = solution.final_state();
+            return boundary_values(boundary, from, end).transform([&](Vector residual) {
+                return Shot{std::move(solution), std::move(end), std::move(residual)};
+            });
+        });
     };
-    auto current = shoot(start);
-    if (!current) {
-        return std::unexpected(current.error());
-    }
-    for (std::size_t k = 0; k < options.max_newton; ++k) {
-        const double size = largest(current->residual);
-        if (size <= options.tolerance) {
-            return std::move(current->solution);
-        }
+    // The differences of the residual at the present start.
+    const auto jacobian = [&](const Shot& current) {
         Dense<double> j(n, n);
-        for (std::size_t c = 0; c < n; ++c) {
+        return try_for_each(std::views::iota(0UZ, n), [&](std::size_t c) {
             // A difference well above the noise of the initial value solver.
             const double step = std::sqrt(std::max(options.ode.relative, kRound)) * std::max(std::abs(start[c]), 1.0);
             Vector moved = start;
             moved[c] += step;
             const double exact = moved[c] - start[c];
-            const auto shot = shoot(moved);
-            if (!shot) {
-                return std::unexpected(shot.error());
-            }
-            for (std::size_t r = 0; r < n; ++r) {
-                j[r, c] = (shot->residual[r] - current->residual[r]) / exact;
-            }
-        }
-        const auto lu = Lu<double>::factor(std::move(j));
-        if (!lu) {
-            return make_error<OdeSolution>(MathError::not_converged);
-        }
-        Vector delta = current->residual;
-        lu->solve(delta);
-        bool improved = false;
-        for (double damping = 1.0; damping > 1e-4 && !improved; damping *= 0.5) {
+            return shoot(moved).transform([&](const Shot& shot) {
+                for (std::size_t r = 0; r < n; ++r) {
+                    j[r, c] = (shot.residual[r] - current.residual[r]) / exact;
+                }
+            });
+        }).transform([&] { return std::move(j); });
+    };
+    // The first of the damped steps that lowers the residual; a shot that fails does not.
+    const auto improved = [&](const Vector& delta, double size) -> std::optional<Shot> {
+        for (double damping = 1.0; damping > 1e-4; damping *= 0.5) {
             Vector trial = start;
             std::ranges::transform(trial, delta, trial.begin(),
                                    [damping](double y, double d) { return y - damping * d; });
@@ -560,18 +565,40 @@ auto solve_bvp_shooting(const OdeRhs& f, const BoundaryResidual& boundary, doubl
             auto shot = shoot(trial);
             if (shot && largest(shot->residual) < size) {
                 start = std::move(trial);
-                current = std::move(shot);
-                improved = true;
+                return *std::move(shot);
             }
         }
-        if (!improved) {
-            break;
-        }
-    }
-    if (largest(current->residual) <= options.tolerance) {
-        return std::move(current->solution);
-    }
-    return make_error<OdeSolution>(MathError::not_converged);
+        return std::nullopt;
+    };
+    struct Newton {
+        Shot shot;
+        std::size_t count = 0;
+        bool stuck = false;
+    };
+    const auto open = [&](const Newton& x) {
+        return !x.stuck && x.count < options.max_newton && !(largest(x.shot.residual) <= options.tolerance);
+    };
+    const auto correct = [&](Newton x) {
+        return jacobian(x.shot)
+            .and_then([](Dense<double> j) { return Lu<double>::factor_or(std::move(j), MathError::not_converged); })
+            .transform([&](const Lu<double>& lu) {
+                Vector delta = x.shot.residual;
+                lu.solve(delta);
+                auto better = improved(delta, largest(x.shot.residual));
+                ++x.count;
+                x.stuck = !better;
+                if (better) {
+                    x.shot = *std::move(better);
+                }
+                return std::move(x);
+            });
+    };
+    return shoot(start)
+        .and_then([&](Shot first) { return try_while(Newton{.shot = std::move(first)}, open, correct); })
+        .and_then([&](Newton x) {
+            return largest(x.shot.residual) <= options.tolerance ? Result<OdeSolution>{std::move(x.shot.solution)}
+                                                                 : make_error<OdeSolution>(MathError::not_converged);
+        });
 }
 
 // --- Forward sensitivities ---------------------------------------------------
@@ -589,98 +616,93 @@ auto solve_sensitivities(const ParametricRhs& f, double t0, std::span<const doub
     const OdeRhs augmented = [&f, &p, n, m](double t, std::span<const double> z, std::span<double> d)
         -> Result<void> {
         const auto y = z.first(n);
-        if (auto ok = f(t, y, p, d.first(n)); !ok) {
-            return ok;
-        }
-        const double size = largest(d.first(n));
-        const double height = std::max(largest(y), 1.0);
-        for (std::size_t j = 0; j < m; ++j) {
+        // The central difference of f along (column, e_j) with this step.
+        const auto difference = [&](std::span<const double> column, std::size_t j, double step) -> Result<Vector> {
+            Vector up(y.begin(), y.end());
+            Vector down = up;
+            Vector q = p;
+            std::ranges::transform(up, column, up.begin(), [step](double v, double s) { return v + step * s; });
+            std::ranges::transform(down, column, down.begin(), [step](double v, double s) { return v - step * s; });
+            q[j] = p[j] + step;
+            Vector plus(n, 0.0);
+            Vector minus(n, 0.0);
+            return f(t, up, q, plus)
+                .and_then([&] {
+                    q[j] = p[j] - step;
+                    return f(t, down, q, minus);
+                })
+                .transform([&] {
+                    const double above = p[j] + step;
+                    const double width = above - q[j];
+                    std::ranges::transform(plus, minus, plus.begin(), [width](double a, double b) { return (a - b) / width; });
+                    return std::move(plus);
+                });
+        };
+        const auto sensitivity = [&](std::size_t j) {
+            const double size = largest(d.first(n));
+            const double height = std::max(largest(y), 1.0);
             const std::size_t block = j + 1;
             const auto column = z.subspan(block * n, n);
-            // The central difference along (column, e_j) with this step.
-            const auto difference = [&](double step) -> Result<Vector> {
-                Vector up(y.begin(), y.end());
-                Vector down = up;
-                Vector q = p;
-                std::ranges::transform(up, column, up.begin(), [step](double v, double s) { return v + step * s; });
-                std::ranges::transform(down, column, down.begin(), [step](double v, double s) { return v - step * s; });
-                q[j] = p[j] + step;
-                Vector plus(n, 0.0);
-                if (auto ok = f(t, up, q, plus); !ok) {
-                    return std::unexpected(ok.error());
-                }
-                const double above = q[j];
-                q[j] = p[j] - step;
-                Vector minus(n, 0.0);
-                if (auto ok = f(t, down, q, minus); !ok) {
-                    return std::unexpected(ok.error());
-                }
-                const double width = above - q[j];
-                std::ranges::transform(plus, minus, plus.begin(), [width](double a, double b) { return (a - b) / width; });
-                return plus;
-            };
             // f can vary on a scale far below |p_j| or |y|, which only f itself shows: the step
             // shrinks until halving it changes nothing, or until rounding hides the difference.
             const double weight = std::max(std::abs(p[j]), 1e-3);
-            double step = std::cbrt(kRound) * weight / std::max(1.0, largest(column) * weight / height);
             auto out = d.subspan(block * n, n);
-            std::optional<double> best;  // the least relative change; above 1/2 it is only rounding
-            while (p[j] + 0.5 * step != p[j]) {
-                const auto coarse = difference(step);
-                const auto fine = difference(0.5 * step);
-                if (!coarse || !fine) {
-                    return std::unexpected(coarse ? fine.error() : coarse.error());
-                }
+            struct Search {
+                double step;
+                bool done = false;
+                std::optional<double> best = std::nullopt;  // the least relative change; above 1/2 it is only rounding
+            };
+            const auto open = [&](const Search& x) { return !x.done && p[j] + 0.5 * x.step != p[j]; };
+            const auto judge = [&](Search x, const Vector& coarse, const Vector& fine) {
                 double change = 0.0;
-                for (const auto [a, b] : std::views::zip(*coarse, *fine)) {
+                for (const auto [a, b] : std::views::zip(coarse, fine)) {
                     change = std::max(change, std::isfinite(a - b) ? std::abs(a - b) : std::numeric_limits<double>::infinity());
                 }
-                const double rounding = 8.0 * kRound * size / step;
-                const double most = largest(*fine);
+                const double rounding = 8.0 * kRound * size / x.step;
+                const double most = largest(fine);
                 const double relative = most > 0.0 ? (change + rounding) / most : std::numeric_limits<double>::infinity();
-                if (!best || (relative < *best && relative < 0.5)) {
-                    best = relative;
-                    std::ranges::transform(*coarse, *fine, out.begin(), [](double a, double b) { return b + (b - a) / 3.0; });
+                if (!x.best || (relative < *x.best && relative < 0.5)) {
+                    x.best = relative;
+                    std::ranges::transform(coarse, fine, out.begin(), [](double a, double b) { return b + (b - a) / 3.0; });
                 }
                 // Nothing seen that stands clear of rounding: a small p_j itself says how much finer to look.
-                const bool blind = most <= 100.0 * rounding && step > 1e-3 * std::abs(p[j]) && p[j] != 0.0;
-                if (!blind && change <= std::max(1e-7 * most, rounding)) {
-                    break;
-                }
-                step *= 0.125;
-            }
-        }
-        return {};
+                const bool blind = most <= 100.0 * rounding && x.step > 1e-3 * std::abs(p[j]) && p[j] != 0.0;
+                x.done = !blind && change <= std::max(1e-7 * most, rounding);
+                x.step *= 0.125;
+                return x;
+            };
+            return try_while(Search{.step = std::cbrt(kRound) * weight / std::max(1.0, largest(column) * weight / height)}, open, [&](const Search& x) {
+                return difference(column, j, x.step).and_then([&](const Vector& coarse) {
+                    return difference(column, j, 0.5 * x.step).transform([&](const Vector& fine) { return judge(x, coarse, fine); });
+                });
+            }).transform([](const Search&) {});
+        };
+        return f(t, y, p, d.first(n)).and_then([&] { return try_for_each(std::views::iota(0UZ, m), sensitivity); });
     };
     Vector z0(n * (m + 1), 0.0);
     std::ranges::copy(y0, z0.begin());
-    auto solution = solve_ivp(augmented, t0, z0, t1, options);
-    if (!solution) {
-        return std::unexpected(solution.error());
-    }
-    return SensitivitySolution{std::move(*solution), n, m};
+    return solve_ivp(augmented, t0, z0, t1, options).transform([&](OdeSolution solution) {
+        return SensitivitySolution{std::move(solution), n, m};
+    });
 }
 
 auto SensitivitySolution::state(double t) const -> Result<std::vector<double>> {
-    auto z = augmented_.at(t);
-    if (z) {
-        z->resize(dimension_);
-    }
-    return z;
+    return augmented_.at(t).transform([this](Vector z) {
+        z.resize(dimension_);
+        return z;
+    });
 }
 
 auto SensitivitySolution::sensitivity(double t) const -> Result<std::vector<double>> {
-    const auto z = augmented_.at(t);
-    if (!z) {
-        return std::unexpected(z.error());
-    }
-    Vector out(dimension_ * parameters_);
-    for (std::size_t i = 0; i < dimension_; ++i) {
-        for (std::size_t j = 0; j < parameters_; ++j) {
-            out.at(i * parameters_ + j) = z->at((j + 1) * dimension_ + i);
+    return augmented_.at(t).transform([this](const Vector& z) {
+        Vector out(dimension_ * parameters_);
+        for (std::size_t i = 0; i < dimension_; ++i) {
+            for (std::size_t j = 0; j < parameters_; ++j) {
+                out.at(i * parameters_ + j) = z.at((j + 1) * dimension_ + i);
+            }
         }
-    }
-    return out;
+        return out;
+    });
 }
 
 }  // namespace nimblecas

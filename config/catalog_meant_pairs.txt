@@ -1,0 +1,33 @@
+# Pairs of declarations that are near each other on purpose, for `python scripts/catalog.py duplicates`.
+#
+#     module.name module.name reason
+#
+# A `*` stands for any text. The reason says why both are needed. A pair that is not meant is not
+# entered here: one of the two goes, or becomes a call of the other. A comment that says so, with the name of
+# the function and nimblecas.<module>, is enough: the pair needs no entry then.
+
+gpu.* * the CUDA version, for batches
+*_dist.* * the distributed version, over an executor
+port.* * the interface of a plugin
+*.*_batch * the version for many arguments at a time
+*.*_int64 * the version with results in 64 bits; the plain name is the one without a limit
+distributions.*_distribution * a probability law, not the number or function of the same name
+askey_scheme.exact_laguerre orthopoly.laguerre the parameter alpha, and no 64-bit limit
+askey_scheme.shifted_chebyshev_u orthopoly.chebyshev_u on [0, 1], another polynomial
+zeta_functions.complex_hurwitz_zeta special.hurwitz_zeta complex arguments
+zeta_functions.polylog_of_order special.*polylog complex order; the others take an integer order and are faster
+bigcombinatorics.catalan constants.catalan_constant the Catalan numbers and Catalan's constant
+zeta_functions.complex_lerch_phi special.lerch_phi complex arguments
+elliptic_integrals.complex_* special.elliptic_* complex arguments
+clifford_structure.QuaternionMatrix::* * entries that do not commute, so no other matrix type can hold them
+clifford_structure.QuaternionMatrix::* * entries are quaternions, which do not commute; the other matrices hold numbers
+named_graphs.generalized_petersen_graph graph.petersen_graph the family; the other is its member with 5 and 2
+graph_polynomials.chromatic_polynomial graph.chromatic_polynomial exact, for graphs of small width; the other has 64 bits and at most 10 vertices
+graph_widths.decomposition_of integers.factor bags of vertices of a graph, not the primes of a number
+graph_measures.reciprocity bigrational.BigRational::reciprocal the share of edges both ways, not one over a number
+painleve_rational.generalized_hermite_polynomial interpolation.hermite_polynomial tau functions of the fourth Painleve equation; the other interpolates values and derivatives at nodes
+backtracking.subset_sum integer_programming.subset_with_sum all subsets, against one in time 2^(n/2)
+knots.determinant * the determinant of a knot, an invariant, not that of a matrix
+control.*bode* linear_systems.bode exact transfer functions at any frequencies, against numbers with delay, continuous phase and errors
+expand.expand rewrite.expand_complex one distributes products over sums; the other gives the real and imaginary parts
+quantities.quantity_of blocks.quantizer a number with its unit, not a component that rounds a signal
