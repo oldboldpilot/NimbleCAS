@@ -2262,7 +2262,7 @@ struct SubResult {
     const bool outer_truncated = ctx.truncated;
     ctx.truncated = false;
     SubResult r;
-    sld_search(db, cons_goal(goal, barrier, nullptr), sub, ctx, want,
+    sld_search(db, cons_goal(goal, barrier, GoalList{}), sub, ctx, want,
                depth, r.answers);
     r.truncated = ctx.truncated;
     ctx.truncated = outer_truncated || r.truncated;

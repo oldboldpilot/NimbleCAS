@@ -239,8 +239,6 @@ raw-pointer 4 src/gpu/gpu_special_sde_device.cuh
 raw-pointer 28 src/gpu/gpu_special_sde_kernels.cu
 raw-pointer 30 src/gpu/gpu_sweep_kernels.cu
 raw-pointer 53 src/gpu/gpu_wavelet_kernels.cu
-raw-pointer 1 src/logic/logic.cppm
-raw-pointer 21 src/logic_compile/logic_compile.cppm
 raw-pointer 243 src/logic_compile/runtime/simd_batch.inc
 raw-pointer 6 src/memo_postgres/memo_postgres.cppm
 raw-pointer 5 src/plugin/plugin.cppm
