@@ -369,12 +369,12 @@ auto by_deletion(const Matroid& m) -> Polynomial {
     Polynomial out;
     if (!loop) {
         for (const auto& [e, c] : by_deletion(*m.minor({}, Elements{0}))) {
-            out[{e.first + (bridge ? 1 : 0), e.second}] += c;
+            out[std::pair{e.first + (bridge ? 1 : 0), e.second}] += c;
         }
     }
     if (!bridge) {
         for (const auto& [e, c] : by_deletion(*m.minor(Elements{0}, {}))) {
-            out[{e.first, e.second + (loop ? 1 : 0)}] += c;
+            out[std::pair{e.first, e.second + (loop ? 1 : 0)}] += c;
         }
     }
     return out;

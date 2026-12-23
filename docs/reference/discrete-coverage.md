@@ -51,7 +51,7 @@ Knuth's books see [taocp-coverage.md](taocp-coverage.md).
 | Matroids | `matroids`: `linear_matroid`, `graphic_matroid`, `tutte_polynomial`, `matroid_intersection` | |
 | **13 Geometry** | | |
 | Lattice points, reduction | `diophantine`: `lll_reduce`, `shortest_vector` | |
-| Computational geometry | `spatial_index`: `KdTree`, `RangeTree` | Convex hulls, closest pairs, triangulations, Voronoi diagrams |
+| Computational geometry | `computational_geometry`: `convex_hull`, `delaunay_triangulation`, `voronoi_edges`, `triangulate_polygon`; `spatial_index`: `KdTree`, `RangeTree` | |
 | **14 Coding theory** | | |
 | Compression | `classic_algorithms`: `huffman_code`; `string_search`: `burrows_wheeler` | |
 | Error-correcting codes | `coding_theory`: `LinearCode`, `BchCode`, `SyndromeDecoder`, `ConvolutionalCode`, `hamming_bound` | |

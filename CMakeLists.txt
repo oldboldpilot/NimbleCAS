@@ -3593,6 +3593,20 @@ target_link_libraries(extremal_combinatorics_tests
 add_test(NAME extremal_combinatorics_tests COMMAND extremal_combinatorics_tests)
 nimblecas_add_fuzz(extremal_combinatorics nimblecas_bigint nimblecas_bigrational nimblecas_graph)
 
+# ---- nimblecas.computational_geometry : hulls, closest pairs, triangulations, Voronoi diagrams, polygons ----
+add_library(nimblecas_computational_geometry ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_computational_geometry PUBLIC
+  FILE_SET CXX_MODULES FILES src/computational_geometry/computational_geometry.cppm)
+target_sources(nimblecas_computational_geometry PRIVATE src/computational_geometry/computational_geometry.cpp)
+target_link_libraries(nimblecas_computational_geometry
+  PUBLIC nimblecas_bigint nimblecas_bigrational nimblecas_core std_module
+  PRIVATE nimblecas_int128)
+add_executable(computational_geometry_tests tests/computational_geometry_tests.cpp)
+target_link_libraries(computational_geometry_tests
+  PRIVATE nimblecas_computational_geometry nimblecas_bigint nimblecas_bigrational nimblecas_core nimblecas_testing std_module)
+add_test(NAME computational_geometry_tests COMMAND computational_geometry_tests)
+nimblecas_add_fuzz(computational_geometry nimblecas_bigint nimblecas_bigrational)
+
 # ---- nimblecas.matrix_functions : exp(tA) and f(A), exact over Q and numeric over C (BL-035a) ----
 add_library(nimblecas_matrix_functions ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_matrix_functions PUBLIC
