@@ -42,11 +42,11 @@ hbar = 1, and entropies are in bits. The symbolic algebra of operators is in `ni
 - The tests check `fidelity` at 1e-14 and `concurrence` at 1e-12 for the cases in `tests/quantum_states_tests.cpp`.
   The fuzz tests use 1e-6 and 1e-7 on random states. These are test tolerances, not a stated error bound.
 - `boson_annihilation` cuts the space off, so [a, a+] = 1 fails in the last state only.
-- `lindblad_steady_state` finds the kernel of the generator as the eigenvector of M+ M for its smallest eigenvalue.
-  If the second smallest eigenvalue of M+ M is at most 1e-14 times the largest, the call fails with `domain_error`,
-  since there is more than one steady state. Because M+ M squares the singular values, a second singular value below
-  about 1e-7 of the largest cannot be told from 0. The call fails with `not_converged` when the trace of that vector
-  is below 1e-9, or when the result is not a density matrix.
+- `lindblad_steady_state` adds a multiple of |1><1| to the matrix of the generator, where |1> is the unit matrix as
+  a vector. The sum is regular exactly when the steady state is unique, and one linear solve gives the state. The
+  error is about 2e-16 times the condition number of the sum. Where that exceeds 1e-7 the call fails with
+  `domain_error`: there is more than one steady state, or rounding cannot tell. The call fails with `not_converged`
+  when the result is not a density matrix.
 - `lindblad_evolve` takes ceil(b * t) steps, where b is a bound for the norm of the generator and t is the time. Each
   step sums 20 terms of the series. More than 10^6 steps fail with `not_converged`.
 - `dirac_hydrogen_level` gives the energy of a Dirac electron in the field of a point charge Z, in units of m c^2,
@@ -57,7 +57,7 @@ hbar = 1, and entropies are in bits. The symbolic algebra of operators is in `ni
 
 | Error | When |
 |---|---|
-| `domain_error` | a matrix that is not Hermitian, not a state, or not of the size asked for; operators that are not a channel (the sum of K+ K differs from 1 by more than 1e-9 in an entry); a probability outside [0, 1]; a temperature that is not positive; an infinite relative entropy; a Lindblad system with more than one steady state; a mass that is not positive; Z alpha >= k; a gamma index other than 0, 1, 2, 3 or 5 |
+| `domain_error` | a matrix that is not Hermitian, not a state, or not of the size asked for; operators that are not a channel (the sum of K+ K differs from 1 by more than 1e-9 in an entry); a probability outside [0, 1]; a temperature that is not positive; an infinite relative entropy; a Lindblad system with more than one steady state, or too close to that to tell; a mass that is not positive; Z alpha >= k; a gamma index other than 0, 1, 2, 3 or 5 |
 | `overflow` | a dimension above 512 in `from_rows`, `outer`, `tensor_product` or `boson_annihilation`; a channel whose dimension n has n * n above 512 in `choi_matrix`; more than 9 fermion modes; a steady state above dimension 16 |
 | `not_converged` | more than 10^6 steps in `lindblad_evolve`; more than 60 Jacobi sweeps in `hermitian_spectrum` or in the internal `singular_values`; a steady state whose kernel vector has trace below 1e-9, or that is not a density matrix |
 
