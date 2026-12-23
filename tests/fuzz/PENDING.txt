@@ -124,7 +124,6 @@ symint
 taskdag
 taskdag_sched
 taskdag_sgee
-tensor
 vectorcalc
 wavelets
 webexport
