@@ -13,7 +13,6 @@ computed-subscript 3 src/bigratpoly/bigratpoly.cppm
 computed-subscript 1 src/bigsplitfield/bigsplitfield.cppm
 computed-subscript 1 src/cache/cache.cppm
 computed-subscript 1 src/celestial/celestial.cppm
-computed-subscript 5 src/cheigen/cheigen.cppm
 computed-subscript 10 src/cmatrix/cmatrix.cppm
 computed-subscript 1 src/combinatorics/combinatorics.cppm
 computed-subscript 22 src/compsense/compsense.cppm
@@ -148,7 +147,7 @@ error-by-hand 19 src/calcvar/calcvar.cppm
 error-by-hand 4 src/centre_manifold/centre_manifold.cpp
 error-by-hand 2 src/certified_roots/certified_roots.cpp
 error-by-hand 10 src/chaos/chaos.cpp
-error-by-hand 9 src/cheigen/cheigen.cppm
+error-by-hand 6 src/cheigen/cheigen.cppm
 error-by-hand 15 src/cmatrix/cmatrix.cppm
 error-by-hand 10 src/collocation/bases.cpp
 error-by-hand 16 src/collocation/collocation.cpp

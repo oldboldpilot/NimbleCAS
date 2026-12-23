@@ -79,7 +79,6 @@ bigcombinatorics.binomial q_polynomials.q_binomial
 bigeigen.characteristic_polynomial normal_forms.PolyMatrix::characteristic
 bigeigen.characteristic_polynomial posets.characteristic_polynomial
 bigeigen.determinant homology.determinant
-bigeigen.determinant knots.determinant
 bigeigen.determinant matrix.Matrix::determinant
 bigeigen.inverse matrix.Matrix::inverse
 bigmatrix.BigMatrix cmatrix.ComplexMatrix
@@ -112,7 +111,6 @@ complex_expressions.prove_complex_zero tensor_algebra.prove_all_zero
 complex_expressions.prove_complex_zero tensor_algebra.prove_zero
 constants.e elliptic_integrals.complex_elliptic_e
 constants.e special.elliptic_e
-control.bode_shard linear_systems.bode
 control.evaluate_exact bigratpoly.BigRationalPoly::evaluate
 control.evaluate_exact dde.evaluate
 control.evaluate_exact linear_systems.evaluate
@@ -121,7 +119,6 @@ control.evaluate_exact pde.evaluate
 control.evaluate_exact polynomial.Polynomial::evaluate
 control.evaluate_exact roots.evaluate
 control.nyquist linear_systems.nyquist
-control.parallel_bode linear_systems.bode
 control.parallel_nyquist linear_systems.nyquist
 control_design.place diagram.place
 csp.holds planning.holds
@@ -180,7 +177,6 @@ galois.discriminant padic.form_discriminant
 galois.is_irreducible stochastic.is_irreducible
 graph.maximum_clique graph_algorithms.maximal_cliques
 heat_convection.exchanger_effectiveness thermofluid.heat_exchanger_effectiveness
-homology.determinant knots.determinant
 homology.determinant matrix.Matrix::determinant
 homology.multiply bigmatrix.BigMatrix::multiply
 homology.multiply cmatrix.ComplexMatrix::multiply
@@ -193,8 +189,6 @@ integers.moebius posets.moebius_from
 inteq.ham_solve perturbation.ham_solve
 inteq.hpm_solve perturbation.hpm_solve
 jump_calculus.levy_feynman_kac_residual stochastic_calculus.feynman_kac_residual
-knots.determinant bigmatrix.BigMatrix::determinant
-knots.determinant matrix.Matrix::determinant
 kronprod.direct_sum surfaces.direct_sum
 krylov.cg sparse_solvers.preconditioned_cg
 legendre_general.legendre_p_general special.assoc_legendre_p

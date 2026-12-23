@@ -2035,7 +2035,7 @@ add_library(nimblecas_cheigen ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_cheigen PUBLIC
   FILE_SET CXX_MODULES FILES src/cheigen/cheigen.cppm)
 target_link_libraries(nimblecas_cheigen
-  PUBLIC nimblecas_cmatrix nimblecas_complex nimblecas_numeigen nimblecas_ratpoly
+  PUBLIC nimblecas_cmatrix nimblecas_complex nimblecas_ratpoly
          nimblecas_core std_module
   PRIVATE nimblecas_eigensolve)
 
@@ -4353,7 +4353,7 @@ target_sources(nimblecas_matrix_functions PRIVATE
 target_link_libraries(nimblecas_matrix_functions
   PUBLIC nimblecas_matrix nimblecas_ratpoly nimblecas_symbolic nimblecas_bigrational
          nimblecas_core std_module
-  PRIVATE nimblecas_simplify nimblecas_eigen nimblecas_bigratpoly
+  PRIVATE nimblecas_eigensolve nimblecas_simplify nimblecas_eigen nimblecas_bigratpoly
           nimblecas_bigint)
 add_executable(matrix_functions_tests tests/matrix_functions_tests.cpp)
 target_link_libraries(matrix_functions_tests
@@ -5315,7 +5315,7 @@ target_sources(nimblecas_quantum_states PUBLIC
   FILE_SET CXX_MODULES FILES src/quantum_states/quantum_states.cppm)
 target_sources(nimblecas_quantum_states PRIVATE src/quantum_states/quantum_states.cpp)
 target_link_libraries(nimblecas_quantum_states PUBLIC nimblecas_core std_module
-  PRIVATE nimblecas_gamma_matrices nimblecas_cmatrix nimblecas_complex nimblecas_ratpoly)
+  PRIVATE nimblecas_eigensolve nimblecas_gamma_matrices nimblecas_cmatrix nimblecas_complex nimblecas_ratpoly)
 add_executable(quantum_states_tests tests/quantum_states_tests.cpp)
 target_link_libraries(quantum_states_tests PRIVATE nimblecas_quantum_states nimblecas_testing std_module)
 add_test(NAME quantum_states_tests COMMAND quantum_states_tests)
