@@ -569,7 +569,7 @@ auto check_eliminate(const Poly& tail, const Poly& other, std::int64_t degree) -
         };
         const auto a = in_x(f);
         const auto b = in_x(g);
-        const auto value = a && b ? resultant(*a, *b) : make_error<Rational>(MathError::overflow);
+        const auto value = a && b ? resultant_int64(*a, *b) : make_error<Rational>(MathError::overflow);
         if (!value) {
             return fuzz::skip();
         }

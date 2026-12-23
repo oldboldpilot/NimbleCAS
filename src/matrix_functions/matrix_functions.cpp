@@ -537,7 +537,7 @@ auto spectral_decomposition(const Matrix& a) -> Result<std::vector<SpectralCompo
     if (!a.is_square() || a.rows() == 0) {
         return make_error<Out>(MathError::domain_error);
     }
-    auto chi = characteristic_polynomial(a);
+    auto chi = characteristic_polynomial_int64(a);
     if (!chi) {
         return make_error<Out>(chi.error());
     }

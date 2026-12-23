@@ -1241,7 +1241,7 @@ auto cr3bp_collinear_point(const Rational& mu, CollinearPoint which, const BigRa
     // Prefer the irreducible factor that carries the root (the minimal polynomial).
     RationalPoly poly = *quintic;
     bool irreducible = false;
-    if (auto factors = factor_over_Q(*quintic); factors) {
+    if (auto factors = factor_over_Q_int64(*quintic); factors) {
         for (const auto& [f, mult] : *factors) {
             auto c = count_real_roots(BigRationalPoly::from_ratpoly(f), region.lo, region.hi);
             if (c && *c == 1) {

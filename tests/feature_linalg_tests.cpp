@@ -21,7 +21,7 @@ import nimblecas.lp;
 import nimblecas.stats;
 import nimblecas.testing;
 
-using nimblecas::characteristic_polynomial;
+using nimblecas::characteristic_polynomial_int64;
 using nimblecas::Complex;
 using nimblecas::ComplexMatrix;
 using nimblecas::covariance;
@@ -42,7 +42,7 @@ using nimblecas::maximize;
 using nimblecas::mean;
 using nimblecas::Rational;
 using nimblecas::RationalPoly;
-using nimblecas::rational_eigenvalues;
+using nimblecas::rational_eigenvalues_int64;
 using nimblecas::solve_banded;
 using nimblecas::solve_tridiagonal;
 using nimblecas::variance;
@@ -217,8 +217,8 @@ auto main() -> int {
               [](TestContext& t) {
                   // [[1,2],[2,1]] has characteristic polynomial (lambda-3)(lambda+1).
                   auto a = mat({{1, 2}, {2, 1}});
-                  const auto poly = characteristic_polynomial(a).value();
-                  const auto spectrum = rational_eigenvalues(a).value();
+                  const auto poly = characteristic_polynomial_int64(a).value();
+                  const auto spectrum = rational_eigenvalues_int64(a).value();
                   t.expect(spectrum.size() == 2, "two distinct rational eigenvalues");
                   for (const auto& [value, mult] : spectrum) {
                       t.expect(poly_eval(poly, value) == ri(0),
@@ -230,7 +230,7 @@ auto main() -> int {
               [](TestContext& t) {
                   // A non-triangular matrix whose whole spectrum is rational: {3, -1}.
                   auto a = mat({{1, 2}, {2, 1}});
-                  const auto spectrum = rational_eigenvalues(a).value();
+                  const auto spectrum = rational_eigenvalues_int64(a).value();
                   t.expect(eigenvalue_product(spectrum) == a.determinant().value(),
                            "prod(eigenvalues) == det(A) == -3");
                   t.expect(eigenvalue_product(spectrum) == ri(-3), "product is -3");
@@ -446,7 +446,7 @@ auto main() -> int {
               [](TestContext& t) {
                   auto a = mat({{1, 2}, {2, 1}});  // spectrum {3, -1}, det -3
                   const auto from_gauss = a.determinant().value();
-                  auto from_eigen = eigenvalue_product(rational_eigenvalues(a).value());
+                  auto from_eigen = eigenvalue_product(rational_eigenvalues_int64(a).value());
                   const auto lu = lu_decompose(a).value();
                   const auto from_lu = ri(lu.sign).multiply(diagonal_product(lu.u)).value();
                   t.expect(from_gauss == ri(-3), "Gauss determinant is -3");

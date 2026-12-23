@@ -24,6 +24,9 @@ import nimblecas.constants;
 
 Depends on [`core`](core.md), `nimblecas.bigint`, and `nimblecas.bigfloat`.
 
+`catalan_constant` was called `catalan` until 2026-12-23: that is the Catalan number, in
+[`bigcombinatorics`](bigcombinatorics.md).
+
 ## Precision discipline — what "`prec` bits" means
 
 Every entry point takes a single argument `prec`, the number of requested
@@ -56,7 +59,7 @@ against correctness — every series converges long before it.
 | `ln10` | `3·ln2 + 2·atanh(1/9)` = `ln8 + ln(5/4)` = `ln10` exactly. |
 | `sqrt2` | `BigFloat::sqrt(2)` (correctly-rounded integer-sqrt of the scaled mantissa). |
 | `golden_ratio` | `(1 + sqrt(5)) / 2` — algebraic, via `BigFloat::sqrt`. |
-| `catalan` | `G = (π/8)·ln(2+√3) + (3/8)·Σ 1/((2n+1)²·C(2n,n))`; the binomial series converges ~2 bits/term, and `ln(2+√3)` is evaluated as `(2/√3)·Σ 1/((2n+1)·3ⁿ)`. |
+| `catalan_constant` | `G = (π/8)·ln(2+√3) + (3/8)·Σ 1/((2n+1)²·C(2n,n))`; the binomial series converges ~2 bits/term, and `ln(2+√3)` is evaluated as `(2/√3)·Σ 1/((2n+1)·3ⁿ)`. |
 | `euler_mascheroni` | Brent–McMillan **B1**: with `N ~ ⌈work·ln2/4⌉`, `γ = S/I − ln(N)` where `t_k = (Nᵏ/k!)²`, `I = Σ t_k`, `S = Σ t_k·H_k`, `H_k` the harmonic numbers. |
 
 ## API — the eight constant functions
@@ -75,7 +78,7 @@ There are no overloads and no other exported symbols (the series kernels,
 | `ln10` | `[[nodiscard]] auto ln10(std::int64_t prec) -> Result<BigFloat>` | Natural log of 10. |
 | `sqrt2` | `[[nodiscard]] auto sqrt2(std::int64_t prec) -> Result<BigFloat>` | Square root of 2. |
 | `golden_ratio` | `[[nodiscard]] auto golden_ratio(std::int64_t prec) -> Result<BigFloat>` | The golden ratio φ = `(1+√5)/2`. |
-| `catalan` | `[[nodiscard]] auto catalan(std::int64_t prec) -> Result<BigFloat>` | Catalan's constant `G`. |
+| `catalan_constant` | `[[nodiscard]] auto catalan_constant(std::int64_t prec) -> Result<BigFloat>` | Catalan's constant `G`. |
 | `euler_mascheroni` | `[[nodiscard]] auto euler_mascheroni(std::int64_t prec) -> Result<BigFloat>` | The Euler–Mascheroni constant γ (Brent–McMillan B1). |
 
 Each computes at `working_precision(prec)`, then rounds once to `prec`. `prec`
@@ -117,7 +120,7 @@ ln2(256).value().to_string(45);   // "0.69314718055994530941723212145817656..."
 ln10(256).value().to_string(45);  // "2.30258509299404568401799145468436420..."
 sqrt2(256).value().to_string(45); // "1.41421356237309504880168872420969807..."
 golden_ratio(256).value().to_string(45); // "1.61803398874989484820458683436563811..."
-catalan(256).value().to_string(45);      // "0.91596559417721901505460351493238411..."
+catalan_constant(256).value().to_string(45);      // "0.91596559417721901505460351493238411..."
 
 // Raising the precision does not move the leading digits (stability).
 const auto pi128 = pi(128).value().to_string(40).substr(0, 32);
@@ -141,7 +144,7 @@ phiSq.with_precision(prec - 8).value() == phiP1.with_precision(prec - 8).value()
 pi(0).error();               // MathError::domain_error
 e(-5).error();               // MathError::domain_error
 euler_mascheroni(0).error(); // MathError::domain_error
-catalan(-1).error();         // MathError::domain_error
+catalan_constant(-1).error();         // MathError::domain_error
 ```
 
 ## See also

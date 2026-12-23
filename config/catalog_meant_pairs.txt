@@ -10,9 +10,10 @@ gpu.* * the CUDA version, for batches
 *_dist.* * the distributed version, over an executor
 port.* * the interface of a plugin
 *.*_batch * the version for many arguments at a time
+*.*_int64 * the version with results in 64 bits; the plain name is the one without a limit
 distributions.*_distribution * a probability law, not the number or function of the same name
-bernoulli_polynomials.exact_bernoulli_number combinatorics.bernoulli without the 64-bit limit of the other
 askey_scheme.exact_laguerre orthopoly.laguerre the parameter alpha, and no 64-bit limit
 askey_scheme.shifted_chebyshev_u orthopoly.chebyshev_u on [0, 1], another polynomial
 zeta_functions.complex_hurwitz_zeta special.hurwitz_zeta complex arguments
 zeta_functions.polylog_of_order special.*polylog complex order; the others take an integer order and are faster
+bigcombinatorics.catalan constants.catalan_constant the Catalan numbers and Catalan's constant

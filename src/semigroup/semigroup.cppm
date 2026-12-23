@@ -208,6 +208,19 @@ struct SpectralRadius {
 // Implementation.
 // ===========================================================================
 namespace nimblecas {
+
+// Whether the SYMMETRIC rational matrix `m` is positive semidefinite (all eigenvalues >= 0),
+// decided from the characteristic polynomial. For a real symmetric M all eigenvalues are
+// real, and with p(lambda) = det(lambda*I - M) = sum_k c_k lambda^k (monic, degree n) one has
+//   M PSD  <=>  every root >= 0  <=>  (-1)^{n+k} c_k >= 0 for all k
+// (because (-1)^n p(-x) = prod (x + lambda_i) has all-nonnegative coefficients exactly when
+// every lambda_i >= 0). This is an exact coefficient test -- no root finding -- so it handles
+// irrational eigenvalues. PRECONDITION: `m` is symmetric; the caller guarantees this. Defined in semigroup.cpp.
+[[nodiscard]] auto is_psd_symmetric(const Matrix& m) -> Result<bool>;
+
+}  // namespace nimblecas
+
+namespace nimblecas {
 namespace {
 
 // |r| exactly. Denominators are kept positive, so the numerator carries the sign.
@@ -234,35 +247,6 @@ namespace {
         return make_error<Rational>(lt.error());
     }
     return *lt ? b : a;
-}
-
-// Whether the SYMMETRIC rational matrix `m` is positive semidefinite (all eigenvalues >= 0),
-// decided from the characteristic polynomial. For a real symmetric M all eigenvalues are
-// real, and with p(lambda) = det(lambda*I - M) = sum_k c_k lambda^k (monic, degree n) one has
-//   M PSD  <=>  every root >= 0  <=>  (-1)^{n+k} c_k >= 0 for all k
-// (because (-1)^n p(-x) = prod (x + lambda_i) has all-nonnegative coefficients exactly when
-// every lambda_i >= 0). This is an exact coefficient test -- no root finding -- so it handles
-// irrational eigenvalues. PRECONDITION: `m` is symmetric; the caller guarantees this.
-[[nodiscard]] auto is_psd_symmetric(const Matrix& m) -> Result<bool> {
-    auto poly = characteristic_polynomial(m);
-    if (!poly) {
-        return make_error<bool>(poly.error());
-    }
-    const std::size_t n = m.rows();
-    for (std::size_t k = 0; k <= n; ++k) {
-        const Rational ck = poly->coefficient(k);
-        const bool want_nonneg = ((n + k) % 2 == 0);  // sign required of c_k is (-1)^{n+k}
-        if (want_nonneg) {
-            if (ck.numerator() < 0) {
-                return false;
-            }
-        } else {
-            if (ck.numerator() > 0) {
-                return false;
-            }
-        }
-    }
-    return true;
 }
 
 // Guard an r*c product against std::size_t wrap.
@@ -294,7 +278,7 @@ auto spectrum(const Matrix& a) -> Result<Spectrum> {
     if (!a.is_square()) {
         return make_error<Spectrum>(MathError::domain_error);
     }
-    auto eig = rational_eigenvalues(a);
+    auto eig = rational_eigenvalues_int64(a);
     if (!eig) {
         return make_error<Spectrum>(eig.error());
     }

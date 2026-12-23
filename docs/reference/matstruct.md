@@ -221,7 +221,7 @@ const auto h = hessenberg_form(mat({{ri(4), ri(1), ri(2), ri(3)},
                                     {ri(1), ri(3), ri(5), ri(1)},
                                     {ri(2), ri(5), ri(6), ri(2)},
                                     {ri(7), ri(1), ri(4), ri(5)}})).value();
-// is_upper_hessenberg(h) == true; characteristic_polynomial(h) == characteristic_polynomial(A).
+// is_upper_hessenberg(h) == true; characteristic_polynomial_int64(h) == characteristic_polynomial_int64(A).
 ```
 
 ## See also
@@ -230,7 +230,7 @@ const auto h = hessenberg_form(mat({{ri(4), ri(1), ri(2), ri(3)},
   module builds on (`determinant`, `multiply`, `transpose`, `inverse`).
 - [`nimblecas.matdecomp`](matdecomp.md) — exact LU plus the scalar-shape
   predicates (`is_symmetric`, `is_upper_hessenberg`, …) reused here.
-- [`nimblecas.eigen`](eigen.md) — `characteristic_polynomial`, the similarity
+- [`nimblecas.eigen`](eigen.md) — `characteristic_polynomial_int64`, the similarity
   invariant that certifies `hessenberg_form` preserves the spectrum.
 - [`nimblecas.bandsolve`](bandsolve.md) — fast solvers that *exploit* the
   structures this module recognises.

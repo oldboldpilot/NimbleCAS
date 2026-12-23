@@ -27,7 +27,7 @@ struct Named {
             {[](std::int64_t p) { return ln10(p); }, std::numbers::ln10},
             {[](std::int64_t p) { return sqrt2(p); }, std::numbers::sqrt2},
             {[](std::int64_t p) { return golden_ratio(p); }, std::numbers::phi},
-            {[](std::int64_t p) { return catalan(p); }, catalan_value},
+            {[](std::int64_t p) { return catalan_constant(p); }, catalan_value},
             {[](std::int64_t p) { return euler_mascheroni(p); }, std::numbers::egamma}};
 }
 
@@ -86,7 +86,7 @@ auto main() -> int {
         .function("ln10", [](std::int64_t p) { return ln10(p); }, precisions)
         .function("sqrt2", [](std::int64_t p) { return sqrt2(p); }, precisions)
         .function("golden_ratio", [](std::int64_t p) { return golden_ratio(p); }, precisions)
-        .function("catalan", [](std::int64_t p) { return catalan(p); }, precisions)
+        .function("catalan_constant", [](std::int64_t p) { return catalan_constant(p); }, precisions)
         .function("euler_mascheroni", [](std::int64_t p) { return euler_mascheroni(p); },
                   precisions)
         .law("rounds", rounds, fuzz::integers(0, 7), fuzz::integers(1, 300),

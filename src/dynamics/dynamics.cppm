@@ -52,7 +52,7 @@ export namespace nimblecas {
 // Whether the continuous-time system dx/dt = A x is asymptotically stable: true iff every
 // eigenvalue of A has strictly negative real part (Hurwitz). Decided EXACTLY from the
 // characteristic polynomial of A via the Routh-Hurwitz criterion -- the Routh array is
-// built with exact Rational arithmetic and the system is Hurwitz-stable iff every entry
+// built with exact numbers of any size and the system is Hurwitz-stable iff every entry
 // of the array's first column is nonzero and shares the leading term's (positive) sign.
 // No root finding is involved, so this decides irrational/complex spectra too.
 //
@@ -64,7 +64,7 @@ export namespace nimblecas {
 
 // A human-readable classification of the equilibrium at the origin of dx/dt = A x.
 //
-// When ALL eigenvalues are rational (their multiplicities from rational_eigenvalues sum to
+// When ALL eigenvalues are rational (their multiplicities from rational_eigenvalues_int64 sum to
 // n) the sign pattern gives an exact verdict. A positive eigenvalue means instability
 // regardless of the rest, so positive dominates a zero (marginal) eigenvalue:
 //   - both a positive and a negative eigenvalue -> "saddle"
@@ -219,6 +219,19 @@ struct EvenSpectrum {
 // Implementation.
 // ===========================================================================
 namespace nimblecas {
+
+// The number of eigenvalues of `a` with a positive real part, from the Routh array of its characteristic
+// polynomial. `regular` is false when the first column has a zero: an eigenvalue is on the imaginary axis or
+// has its mirror image in it, and `rhp` has no meaning. Defined in stability.cpp.
+struct RouthCount {
+    bool regular;
+    std::int64_t rhp;
+};
+[[nodiscard]] auto routh_rhp_count(const Matrix& a) -> Result<RouthCount>;
+
+}  // namespace nimblecas
+
+namespace nimblecas {
 namespace {
 
 // -1, 0, +1 for a Rational's sign (denominator is kept positive in canonical form, so the
@@ -231,27 +244,6 @@ namespace {
         return -1;
     }
     return 0;
-}
-
-// One Routh-array entry: (pivot * up_next - up0 * cur_next) / pivot, all exact. `pivot` is
-// the first-column entry of the row above (known nonzero at the call site). Any Rational
-// overflow/division error is propagated.
-[[nodiscard]] auto routh_entry(const Rational& pivot, const Rational& up_next,
-                               const Rational& up0, const Rational& cur_next)
-    -> Result<Rational> {
-    auto lhs = pivot.multiply(up_next);
-    if (!lhs) {
-        return make_error<Rational>(lhs.error());
-    }
-    auto rhs = up0.multiply(cur_next);
-    if (!rhs) {
-        return make_error<Rational>(rhs.error());
-    }
-    auto num = lhs->subtract(*rhs);
-    if (!num) {
-        return make_error<Rational>(num.error());
-    }
-    return num->divide(pivot);
 }
 
 }  // namespace
@@ -272,136 +264,6 @@ auto fixed_point_affine(const Matrix& a, const Matrix& b) -> Result<Matrix> {
         return make_error<Matrix>(shifted.error());
     }
     return shifted->solve(b);
-}
-
-auto is_asymptotically_stable(const Matrix& a) -> Result<bool> {
-    if (!a.is_square() || a.rows() < 1) {
-        return make_error<bool>(MathError::domain_error);
-    }
-
-    auto poly = characteristic_polynomial(a);
-    if (!poly) {
-        return make_error<bool>(poly.error());
-    }
-    const std::size_t n = a.rows();  // characteristic polynomial is monic of degree n
-
-    // Coefficients in DESCENDING order: a_desc[i] is the coefficient of lambda^(n-i), so
-    // a_desc[0] is the (monic, = 1) leading coefficient and a_desc[n] the constant term.
-    std::vector<Rational> a_desc(n + 1, Rational::from_int(0));
-    for (std::size_t i = 0; i <= n; ++i) {
-        a_desc[i] = poly->coefficient(n - i);
-    }
-
-    // Routh array: n + 1 rows, each `cols` wide (padded with zeros). Row 0 holds the even-
-    // indexed coefficients, row 1 the odd-indexed ones.
-    const std::size_t cols = n / 2 + 1;
-    std::vector<std::vector<Rational>> table(n + 1,
-                                             std::vector<Rational>(cols, Rational::from_int(0)));
-    for (std::size_t j = 0; j < cols; ++j) {
-        if (const std::size_t e = 2 * j; e <= n) {
-            table[0][j] = a_desc[e];
-        }
-        if (const std::size_t o = 2 * j + 1; o <= n) {
-            table[1][j] = a_desc[o];
-        }
-    }
-
-    // Fill rows 2..n. A zero pivot (first-column entry of the row above) means either a
-    // zero in the first column or a fully-zero row -- both put a root on or right of the
-    // imaginary axis, so the system is not asymptotically stable.
-    for (std::size_t r = 2; r <= n; ++r) {
-        const Rational pivot = table[r - 1][0];
-        if (pivot.is_zero()) {
-            return false;
-        }
-        for (std::size_t j = 0; j < cols; ++j) {
-            const Rational up_next = (j + 1 < cols) ? table[r - 2][j + 1] : Rational::from_int(0);
-            const Rational cur_next = (j + 1 < cols) ? table[r - 1][j + 1] : Rational::from_int(0);
-            auto entry = routh_entry(pivot, up_next, table[r - 2][0], cur_next);
-            if (!entry) {
-                return make_error<bool>(entry.error());
-            }
-            table[r][j] = *entry;
-        }
-    }
-
-    // Hurwitz iff every first-column entry is nonzero and shares the leading (positive)
-    // sign. A zero here (e.g. a fully-zero final row that was never a pivot) is a failure.
-    const int reference = sign_of(table[0][0]);  // +1, since the polynomial is monic
-    for (std::size_t r = 0; r <= n; ++r) {
-        const int s = sign_of(table[r][0]);
-        if (s == 0 || s != reference) {
-            return false;
-        }
-    }
-    return true;
-}
-
-auto classify_equilibrium(const Matrix& a) -> Result<std::string> {
-    if (!a.is_square()) {
-        return make_error<std::string>(MathError::domain_error);
-    }
-    const std::size_t n = a.rows();
-
-    auto eigenvalues = rational_eigenvalues(a);
-    if (!eigenvalues) {
-        return make_error<std::string>(eigenvalues.error());
-    }
-
-    // Do the rational eigenvalues account for the whole spectrum (multiplicities sum to n)?
-    std::int64_t total_multiplicity = 0;
-    bool has_negative = false;
-    bool has_positive = false;
-    bool has_zero = false;
-    std::int64_t zero_multiplicity = 0;
-    for (const auto& [value, multiplicity] : *eigenvalues) {
-        total_multiplicity += multiplicity;
-        switch (sign_of(value)) {
-            case -1: has_negative = true; break;
-            case 1:  has_positive = true; break;
-            default:
-                has_zero = true;
-                zero_multiplicity += multiplicity;
-                break;
-        }
-    }
-
-    if (total_multiplicity == static_cast<std::int64_t>(n)) {
-        // Fully rational spectrum: classify by sign pattern. Any eigenvalue with positive
-        // real part makes the origin UNSTABLE regardless of the others, so the positive
-        // cases are decided before the zero (marginal) case — otherwise diag(0, +1), which
-        // grows like e^t, would be mislabelled "marginal".
-        if (has_positive && has_negative) {
-            return std::string("saddle");  // stable and unstable directions coexist
-        }
-        if (has_positive) {
-            // All non-negative with at least one positive: unstable, possibly with a
-            // marginal (zero-eigenvalue) direction alongside the growing one.
-            return has_zero ? std::string("unstable (with marginal direction)")
-                            : std::string("unstable node");
-        }
-        // Each eigenvector of the eigenvalue 0 is a direction of the kernel.
-        if (has_zero && static_cast<std::int64_t>(n) - a.rank() < zero_multiplicity) {
-            return std::string("unstable (defective zero eigenvalue)");
-        }
-        if (has_negative) {
-            // All non-positive with at least one negative: a zero eigenvalue makes it only
-            // marginally (not asymptotically) stable; otherwise a genuine stable node.
-            return has_zero ? std::string("marginally stable")
-                            : std::string("stable node");
-        }
-        // No positive and no negative eigenvalue: the spectrum is all zeros (or empty for
-        // n == 0) — no exponential motion, a fully degenerate/marginal equilibrium.
-        return std::string("degenerate/marginal");
-    }
-
-    // Irrational/complex part of the spectrum: defer to the exact Routh-Hurwitz verdict.
-    auto stable = is_asymptotically_stable(a);
-    if (!stable) {
-        return make_error<std::string>(stable.error());
-    }
-    return *stable ? std::string("asymptotically stable (spiral/node)")
-                   : std::string("unstable or marginal (non-rational spectrum)");
 }
 
 // ---------------------------------------------------------------------------
@@ -451,79 +313,6 @@ namespace {
         return std::nullopt;  // a (physically unreachable) overflow in re-normalisation
     }
     return *q;
-}
-
-// The number of characteristic roots with strictly positive real part, from the Routh-
-// Hurwitz first-column sign-change count. `regular` is false when the array degenerates
-// (a zero in the first column, or a fully-zero row) -- the imaginary-axis / symmetric-root
-// case the plain array cannot resolve -- in which case `rhp` carries no meaning.
-struct RouthCount {
-    bool regular;
-    std::int64_t rhp;
-};
-
-[[nodiscard]] auto routh_rhp_count(const Matrix& a) -> Result<RouthCount> {
-    auto poly = characteristic_polynomial(a);
-    if (!poly) {
-        return make_error<RouthCount>(poly.error());
-    }
-    const std::size_t n = a.rows();  // characteristic polynomial is monic of degree n
-
-    // Coefficients in descending order: a_desc[i] is the coefficient of lambda^(n-i).
-    std::vector<Rational> a_desc(n + 1, Rational::from_int(0));
-    for (std::size_t i = 0; i <= n; ++i) {
-        a_desc[i] = poly->coefficient(n - i);
-    }
-
-    const std::size_t cols = n / 2 + 1;
-    std::vector<std::vector<Rational>> table(n + 1,
-                                             std::vector<Rational>(cols, Rational::from_int(0)));
-    for (std::size_t j = 0; j < cols; ++j) {
-        if (const std::size_t e = 2 * j; e <= n) {
-            table[0][j] = a_desc[e];
-        }
-        if (const std::size_t o = 2 * j + 1; o <= n) {
-            table[1][j] = a_desc[o];
-        }
-    }
-
-    // A zero pivot (first-column entry of the row above) is a degeneracy: the array cannot
-    // be continued by the ordinary recurrence, and the imaginary axis is in play.
-    for (std::size_t r = 2; r <= n; ++r) {
-        const Rational pivot = table[r - 1][0];
-        if (pivot.is_zero()) {
-            return RouthCount{.regular = false, .rhp = 0};
-        }
-        for (std::size_t j = 0; j < cols; ++j) {
-            const Rational up_next = (j + 1 < cols) ? table[r - 2][j + 1] : Rational::from_int(0);
-            const Rational cur_next = (j + 1 < cols) ? table[r - 1][j + 1] : Rational::from_int(0);
-            auto entry = routh_entry(pivot, up_next, table[r - 2][0], cur_next);
-            if (!entry) {
-                return make_error<RouthCount>(entry.error());
-            }
-            table[r][j] = *entry;
-        }
-    }
-
-    // Any zero remaining in the first column (e.g. a fully-zero final row) is also a
-    // degeneracy -- an imaginary-axis root -- so the exact count is not available.
-    for (std::size_t r = 0; r <= n; ++r) {
-        if (table[r][0].is_zero()) {
-            return RouthCount{.regular = false, .rhp = 0};
-        }
-    }
-
-    // Regular array: #(roots with Re > 0) == #(sign changes down the first column).
-    std::int64_t changes = 0;
-    int prev = sign_of(table[0][0]);
-    for (std::size_t r = 1; r <= n; ++r) {
-        const int s = sign_of(table[r][0]);
-        if (s != prev) {
-            ++changes;
-        }
-        prev = s;
-    }
-    return RouthCount{.regular = true, .rhp = changes};
 }
 
 // The bare phase-portrait-type name (no stability adjective).
@@ -847,7 +636,7 @@ auto classify_hamiltonian_linearisation(const Matrix& a) -> Result<EvenSpectrum>
     if (!a.is_square() || a.rows() < 2) {
         return make_error<EvenSpectrum>(MathError::domain_error);
     }
-    auto p = characteristic_polynomial(a);
+    auto p = characteristic_polynomial_int64(a);
     if (!p) {
         return make_error<EvenSpectrum>(p.error());
     }
