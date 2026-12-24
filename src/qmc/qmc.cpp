@@ -326,7 +326,8 @@ auto qmc_integrate(const ScalarField& f, std::size_t dimension, std::uint64_t N)
     }
     const std::vector<std::uint64_t> bases = first_primes(dimension);
     double sum = 0.0;
-    return try_for_each(std::views::iota(std::uint64_t{1}, N + 1), [&](std::uint64_t n) -> Result<void> {  // skip index 0 (origin)
+    return try_for_each(std::views::iota(std::uint64_t{0}, N), [&](std::uint64_t before) -> Result<void> {  // skip index 0 (origin)
+        const std::uint64_t n = before + 1;
         return halton_in(bases, n).transform([&](const auto& pt) { sum += f(std::span<const double>{pt}); });
     }).and_then([&]() -> Result<double> { return sum / static_cast<double>(N); });
 }
@@ -341,7 +342,8 @@ auto qmc_integrate_exact(const RationalField& f, std::size_t dimension, std::uin
     }
     const std::vector<std::uint64_t> bases = first_primes(dimension);
     Rational sum{};  // 0/1
-    return try_for_each(std::views::iota(std::uint64_t{1}, N + 1), [&](std::uint64_t n) -> Result<void> {
+    return try_for_each(std::views::iota(std::uint64_t{0}, N), [&](std::uint64_t before) -> Result<void> {
+        const std::uint64_t n = before + 1;
         return exact_halton_in(bases, n).and_then([&](const auto& pt) { return f(std::span<const Rational>{pt}); }).and_then([&](const auto& fv) { return sum.add(fv); }).transform(assign_to(sum));
     }).and_then([&]() -> Result<Rational> { return sum.divide(Rational::from_int(static_cast<std::int64_t>(N))); });
 }
@@ -370,7 +372,8 @@ namespace {
     double sum = 0.0;
     std::vector<double> x(dimension);
     const std::vector<std::uint64_t> bases = first_primes(dimension);
-    return try_for_each(std::views::iota(std::uint64_t{1}, N + 1), [&](std::uint64_t n) -> Result<void> {
+    return try_for_each(std::views::iota(std::uint64_t{0}, N), [&](std::uint64_t before) -> Result<void> {
+        const std::uint64_t n = before + 1;
         return halton_in(bases, n).transform([&](const auto& pt) {
             for (std::size_t j = 0; j < dimension; ++j) {
                 const double v = pt[j] + shift[j];   // in [0, 2)
