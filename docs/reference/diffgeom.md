@@ -13,8 +13,7 @@ answer `Proof` from [`nimblecas.tensor_algebra`](tensor_algebra.md).
   normal r_u × r_v.
 - Roots are kept as written: the area element of a sphere is a square root, not a² sin u, because
   the sign of sin u is not known.
-- Symbolic work is limited by `nimblecas.simplify` and `nimblecas.diff`. Components with a
-  variable exponent can take seconds.
+- Symbolic work is limited by `nimblecas.simplify` and `nimblecas.diff`.
 
 ## API
 
