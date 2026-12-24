@@ -293,7 +293,7 @@ auto main() -> int {
                            "lift preserves integer coefficients");
                   // Round-trip Z[x] -> Q[x] -> Z[x] is the identity.
                   t.with(qp.to_integers(), "integral Q[x] returns to Z[x]", [&](const auto& back) {
-                      t.expect(back == zp.coefficients(), "the integers of the lifted polynomial are its own");
+                      t.expect(std::ranges::equal(back, zp.coefficients()), "the integers of the lifted polynomial are its own");
                   });
                   // Content/primitive-part factorisation in Z[x]: zp == content * primitive.
                   t.expect(zp.content() == 2, "content(2x^2-4x+6) == 2");
