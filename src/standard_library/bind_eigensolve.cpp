@@ -39,6 +39,7 @@ namespace nimblecas {
 static auto bind_eigensolve_0(nimblecas::Library& library) -> void {
     library.add("eigensolve", "multiply", [](const DenseMatrix& a0, const std::span<const ComplexDouble>& a1) { return multiply(a0, a1); });
     library.add("eigensolve", "solve_linear", [](const DenseMatrix& a0, const std::span<const ComplexDouble>& a1) { return solve_linear(a0, a1); });
+    library.add("eigensolve", "solve_linear", [](const DenseMatrix& a0, const DenseMatrix& a1) { return solve_linear(a0, a1); });
     library.add("eigensolve", "solve_conditioned", [](const DenseMatrix& a0, const std::span<const ComplexDouble>& a1) { return solve_conditioned(a0, a1); });
     library.add("eigensolve", "jacobi_eigen", [](const DenseMatrix& a0) { return jacobi_eigen(a0); });
     library.add("eigensolve", "schur_decomposition", [](const DenseMatrix& a0) { return schur_decomposition(a0); });

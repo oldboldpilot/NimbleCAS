@@ -91,6 +91,113 @@ auto complex_argument(TestContext& t) -> void {
     t.expect(complex_spheroidal_qs(40, 0, 4.0, {10.0, 3.0}) == std::unexpected(MathError::not_implemented), "Qs far from the cut");
 }
 
+// Another program in mpmath: eigenvectors followed from gamma = 0 in 1200 steps, and sums of Ferrers, Legendre and Bessel functions.
+struct ComplexAngular {
+    int m;
+    int n;
+    Complex gamma2;
+    double x;
+    Complex lambda;
+    Complex value;
+};
+auto complex_gamma(TestContext& t) -> void {
+    constexpr std::array angular = std::to_array<ComplexAngular>({
+        {0, 0, {1, 1}, 0.5, {-0.66765185551217180145, -0.69534649915637743713}, {1.0137259153509165226, 0.0095731434855469467281}},
+        {1, 3, {-10, 15}, -0.75, {16.068696137832466187, -8.3744431089634782933}, {-2.086543144204203545, -0.90866271570039926766}},
+        {2, 5, {30, -20}, 0.125, {13.262182249951333526, 11.473337169310800168}, {-6.8846609007073549711, 0.52739186981958875885}},
+        {0, 4, {0, 60}, 0.3, {21.782292477329450278, -32.888048448289010037}, {0.052307342962131952512, -0.28150334518661138277}},
+        {1, 1, {-25, -5}, 0.9, {17.642890196582244535, 2.1394297548014370256}, {-1.3653272421980945749, -0.13052314075150450487}},
+        {0, 0, {0, 20}, 0.25, {2.4548442232360050212, -16.817624608422787153}, {1.4151630655582278874, 0.14690615286552681279}},
+        {0, 1, {8, 30}, -0.6, {3.6835891198193470274, -19.71425661329908944}, {-0.96119962732272827355, 0.1655977963123765469}},
+        {3, 7, {2, -50}, 0.45, {54.667578524610958746, 28.565192392347725254}, {146.18528242018184697, 16.243547190550908088}},
+    });
+    std::ranges::for_each(angular, [&](const ComplexAngular& r) {
+        near(t, complex_spheroidal_lambda(r.n, r.m, r.gamma2), r.lambda, std::format("lambda({}, {}, {} + {} i)", r.n, r.m, r.gamma2.real(), r.gamma2.imag()));
+        near(t, spheroidal_ps_of_complex_gamma(r.n, r.m, r.gamma2, r.x), r.value, std::format("Ps({}, {}, {} + {} i)", r.n, r.m, r.gamma2.real(), r.gamma2.imag()));
+    });
+    near(t, complex_spheroidal_ps(2, 1, Complex{4, 3}, {1.5, 0.5}), {5.93022174433638121, 0.23368139357661614034}, "Ps off the cut");
+    near(t, complex_spheroidal_ps(3, 2, Complex{-9, 6}, {-2, -1}), {1091.6560152554808947, -1062.740525791805489}, "Ps in the lower half plane");
+    near(t, complex_spheroidal_ps(4, 0, Complex{5, -16}, {0.25, 2}), {-196.72458728049514573, 63.589572533718733894}, "Ps near the imaginary axis");
+    near(t, spheroidal_radial(1, 0, 0, {1, 0.5}, 1.5), {0.79391998793208159153, -0.22874959356524699935}, "S^(1)");
+    near(t, spheroidal_radial(2, 3, 1, {2, -1}, {4, 1}), {-0.10967557273305240382, 0.30558333118229659431}, "S^(2)");
+    near(t, spheroidal_radial(3, 2, 1, {0.25, 0.25}, {5, -2}), {-0.37208933359370301446, -0.45403924849301994954}, "S^(3)");
+    near(t, spheroidal_radial(4, 5, 3, {4, 2}, {3.5, 1}), {-1595.0352640366812237, 864.78344040557303338}, "S^(4)");
+    near(t, spheroidal_radial(1, 4, 2, {-1, 3}, {1.5, -1}), {-1.719809396065424787, -2.2708664414267500909}, "S^(1) for Re gamma < 0");
+    t.expect(complex_spheroidal_lambda(3, 1, 4.0) == spheroidal_lambda(3, 1, 4.0).transform([](double v) { return Complex{v}; }), "real gamma^2");
+    const auto domain = std::unexpected(MathError::domain_error);
+    t.expect(complex_spheroidal_lambda(1, 0, {std::nan(""), 1}) == domain && spheroidal_ps_of_complex_gamma(1, 0, {1, 1}, 1.5) == domain && spheroidal_qs_of_complex_gamma(1, 0, {1, 1}, 1.0) == domain && spheroidal_radial(1, 0, 0, 0.0, 2.0) == domain, "domains");
+}
+
+// From another program in mpmath: sums of Legendre and spherical Bessel functions with 250 digits.
+struct Angular {
+    Spheroid kind;
+    int m;
+    int n;
+    double c;
+    double eta;
+    double lambda;
+    double value;
+};
+struct Radial {
+    Spheroid kind;
+    int k;
+    int m;
+    int n;
+    double c;
+    double xi;
+    double value;
+};
+auto flammer(TestContext& t) -> void {
+    using enum Spheroid;
+    constexpr std::array angular = std::to_array<Angular>({
+        {oblate, 0, 0, 1, 0.5, -0.34860239947026908948, 1.0441336969542285131},
+        {oblate, 0, 3, 10, 0.1, -45.483917646256647981, -0.16213912267211720408},
+        {oblate, 0, 0, 12, 0.3, -121.02281507287342682, 13.939658404543991906},
+        {oblate, 0, 0, 15, 0.0, -196.01789899677850474, 1.0},
+        {oblate, 0, 0, 15, 0.7, -196.01789899677850474, 10519.256600286107296},
+        {oblate, 0, 0, 20, -0.95, -361.01317439737161069, 45168259.254387900391},
+        {oblate, 0, 1, 20, 0.5, -361.01317439737155906, 383.50890630202579604},
+        {oblate, 1, 1, 20, 0.999, -322.0541982735960219, 2587253.4442875324178},
+        {oblate, 0, 2, 35.5, 0.25, -1052.3623248320275642, -843.46035945495219532},
+        {oblate, 3, 4, 100, 0.6, -9204.0410348865825793, 4.8424701899317663631e+24},
+        {oblate, 0, 0, 300, 0.9, -89401.000836124500937, 4.7794954061300985385e+116},
+        {oblate, 0, 0, 300, 0.001, -89401.000836124500937, 1.0450345318611286334},
+        {oblate, 12, 40, 30, -0.4, 1238.7014886544469515, 572419909604653020.42},
+        {oblate, 0, 120, 40, 0.37, 13725.498004190144338, 0.064358556396471599735},
+        {prolate, 0, 0, 1, 0.0, 0.31900005514689273978, 1.0},
+        {prolate, 0, 1, 5, 0.5, 12.91170324504383976, 0.31036643299778063134},
+        {prolate, 0, 0, 60, 0.4, 59.24680776004834141, 0.0071267696877432004458},
+        {prolate, 2, 30, 25, -0.8, 1254.0558040823607337, 141.79733474265315508},
+        {prolate, 0, 3, 300, 0.05, 2093.2279218594137323, -0.025883386861533368071},
+        {prolate, 15, 17, 8, 0.2, 314.1584747095186988, 30734905182054495.352},
+    });
+    std::ranges::for_each(angular, [&](const Angular& r) {
+        near(t, flammer_lambda(r.kind, r.n, r.m, r.c), r.lambda, std::format("flammer_lambda({}, {}, {})", r.n, r.m, r.c));
+        near(t, flammer_angular(r.kind, r.n, r.m, r.c, r.eta), r.value, std::format("flammer_angular({}, {}, {}, {})", r.n, r.m, r.c, r.eta));
+    });
+    constexpr std::array radial = std::to_array<Radial>({
+        {oblate, 1, 0, 0, 1, 0.0, 0.895646984596884663},
+        {oblate, 1, 0, 0, 1, 1e-9, 0.8956469845968846629},
+        {oblate, 1, 0, 0, 30, 0.5, -0.011551621412448829534},
+        {oblate, 1, 2, 4, 0.0001, 0.3, 2.6858654568216656153e-20},
+        {oblate, 1, 12, 14, 5, 2, 0.0077111685836738434995},
+        {oblate, 2, 0, 0, 30, 3.5, -0.00027949948074188152863},
+        {oblate, 2, 0, 0, 1, 0.0, -1.25233607446546471},            // from the integral of the Wronskian
+        {prolate, 1, 0, 0, 0.0001, 2, 0.99999999444444445402},
+        {prolate, 1, 0, 0, 20, 30, 0.00058976914897051938976},
+        {prolate, 1, 0, 3, 60, 1.5, 0.011497412113100711043},
+        {prolate, 2, 0, 25, 10, 4, 0.021644089903710572484},
+        {prolate, 2, 1, 1, 100, 2.5, -4.1595008164720503007e-6},
+        {prolate, 2, 0, 0, 1, 1.0000000001, -12.189434990639244657},  // from the integral of the Wronskian
+    });
+    std::ranges::for_each(radial, [&](const Radial& r) { near(t, flammer_radial(r.kind, r.k, r.n, r.m, r.c, r.xi), r.value, std::format("flammer_radial({}, {}, {}, {}, {})", r.k, r.n, r.m, r.c, r.xi), 5e-16); });
+    t.expect(flammer_radial(oblate, 1, 1, 0, 1.0, 0.0) == 0.0 && flammer_angular(prolate, 2, 1, 0.0, 0.0) == 0.0, "zeros of odd functions");
+    const auto domain = std::unexpected(MathError::domain_error);
+    t.expect(flammer_lambda(oblate, 1, 2, 1.0) == domain && flammer_lambda(oblate, 1, 0, -1.0) == domain && flammer_angular(oblate, 1, 0, 1.0, 1.0) == domain, "domains");
+    t.expect(flammer_radial(prolate, 1, 1, 0, 1.0, 1.0) == domain && flammer_radial(oblate, 3, 1, 0, 1.0, 1.0) == domain && flammer_radial(oblate, 1, 1, 0, 0.0, 1.0) == domain && flammer_radial(oblate, 1, 1, 0, 1.0, -0.5) == domain, "domains of the radial functions");
+    t.expect(flammer_lambda(oblate, 301, 0, 1.0) == std::unexpected(MathError::not_implemented) && flammer_radial(prolate, 1, 0, 0, 300.0, 1e3) == std::unexpected(MathError::not_implemented), "too large");
+}
+
 auto refusals(TestContext& t) -> void {
     const auto domain = std::unexpected(MathError::domain_error);
     const auto missing = std::unexpected(MathError::not_implemented);
@@ -98,7 +205,7 @@ auto refusals(TestContext& t) -> void {
     t.expect(spheroidal_lambda(1, 2, 1.0) == domain && spheroidal_lambda(1, -1, 1.0) == domain && spheroidal_lambda(1, 0, nan) == domain, "lambda");
     t.expect(spheroidal_ps(1, 0, 1.0, 1.5) == domain && spheroidal_qs(1, 0, 1.0, 1.0) == domain && spheroidal_qs(1, 0, 1.0, nan) == domain, "Ps and Qs");
     t.expect(spheroidal_radial(0, 0, 0, 1.0, 2.0) == domain && spheroidal_radial(5, 0, 0, 1.0, 2.0) == domain && spheroidal_radial(1, 0, 0, 0.0, 2.0) == domain, "kind and gamma");
-    t.expect(spheroidal_radial(1, 0, 0, 1.0, 0.5) == domain && spheroidal_radial(1, 0, 0, {1.0, 1.0}, 2.0) == domain, "z on the cut, and complex gamma^2");
+    t.expect(spheroidal_radial(1, 0, 0, 1.0, 0.5) == domain, "z on the cut");
     t.expect(spheroidal_lambda(301, 0, 1.0) == missing && spheroidal_lambda(0, 0, 2e5) == missing && spheroidal_radial(1, 0, 0, 1.0, 2e5) == missing, "too large");
 }
 
@@ -108,6 +215,8 @@ auto main() -> int {
     return TestSuite("nimblecas.spheroidal_functions")
         .test("eigenvalues", eigenvalues)
         .test("angular", angular)
+        .test("flammer", flammer)
+        .test("complex gamma", complex_gamma)
         .test("second kind", second_kind)
         .test("radial", radial)
         .test("special values", special_values)

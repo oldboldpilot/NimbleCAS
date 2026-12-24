@@ -169,6 +169,14 @@ auto system_law(std::uint64_t seed) -> fuzz::Verdict {
 auto main() -> int {
     const auto seeds = fuzz::mapped(fuzz::integers(0, 1'000'000'000), [](std::int64_t v) { return static_cast<std::uint64_t>(v); });
     const auto text = fuzz::one_of(std::vector<std::string>{"0", "1", "-1", "x", "x^2", "k", "exp(x)", "1/x", "sin(k*x)", "s", "abs(x)", "log(x)"});
+    // Four of five arguments fit by construction, so that most cases have a value at every seed: a constant and a line that is none are independent solutions of u'' = 0, and
+    // c u'' + a u with u(0) = 0, u'(b) = 0 has one solution for these numbers.
+    const auto choice = [&](std::vector<std::string> fitting) { return fuzz::mixed(fuzz::one_of(std::move(fitting)), text, 0.2); };
+    const auto constant = choice({"1", "-1", "k", "2/3"});
+    const auto line = choice({"x", "x + 1", "2*x - 3", "k*x + 1", "1 - x"});
+    const auto stiffness = choice({"0", "1", "4", "k^2", "-1"});
+    const auto length = choice({"1", "2", "1/2"});
+    const auto leading = choice({"-1", "1", "-2"});
     const auto made = [](const std::string& a, const std::string& b, const std::string& c) { return LinearOperator{.coefficients = {e(a), e(b), e(c)}}; };
     const auto answered = [](const auto& r) { return r.transform([](const auto&) { return true; }); };
     const auto problem = [=](const std::string& a, const std::string& b, const std::string& c) { return separated_problem(made(a, "0", c), e("0"), e(b), {e("1"), e("0")}, {e("0"), e("1")}); };
@@ -178,14 +186,14 @@ auto main() -> int {
         .function("adjoint_linear", [=](const std::string& a, const std::string& b, const std::string& c) { return answered(adjoint_linear(made(a, b, c))); }, text, text, text)
         .function("is_formally_self_adjoint", [=](const std::string& a, const std::string& b, const std::string& c) { return is_formally_self_adjoint(made(a, b, c)); }, text, text, text)
         .function("sturm_liouville_form", [=](const std::string& a, const std::string& b, const std::string& c) { return answered(sturm_liouville_form(made(a, b, c))); }, text, text, text)
-        .function("homogeneous_solutions", [=](const std::string& a, const std::string& b, const std::string& c) { return answered(homogeneous_solutions(made(a, b, c))); }, text, text, text)
-        .function("fundamental_set", [=](const std::string& u, const std::string& v) { return answered(fundamental_set(made("0", "0", "1"), {e(u), e(v)})); }, text, text)
-        .function("initial_problem", [=](const std::string& a, const std::string& b) { return answered(ode_green(initial_problem(made(a, "0", "1"), e(b)))); }, text, text)
-        .function("periodic_problem", [=](const std::string& a, const std::string& b) { return answered(ode_green(periodic_problem(made(a, "0", "1"), e("0"), e(b)))); }, text, text)
-        .function("separated_problem", [=](const std::string& a, const std::string& b, const std::string& c) { return problem(a, b, c).conditions.size(); }, text, text, text)
-        .function("ode_green", [=](const std::string& a, const std::string& b, const std::string& c) { return answered(ode_green(problem(a, b, c))); }, text, text, text)
+        .function("homogeneous_solutions", [=](const std::string& a, const std::string& b, const std::string& c) { return answered(homogeneous_solutions(made(a, b, c))); }, stiffness, choice({"0", "1", "-3"}), leading)
+        .function("fundamental_set", [=](const std::string& u, const std::string& v) { return answered(fundamental_set(made("0", "0", "1"), {e(u), e(v)})); }, constant, line)
+        .function("initial_problem", [=](const std::string& a, const std::string& b) { return answered(ode_green(initial_problem(made(a, "0", "1"), e(b)))); }, stiffness, length)
+        .function("periodic_problem", [=](const std::string& a, const std::string& b) { return answered(ode_green(periodic_problem(made(a, "0", "1"), e("0"), e(b)))); }, stiffness, length)
+        .function("separated_problem", [=](const std::string& a, const std::string& b, const std::string& c) { return problem(a, b, c).conditions.size(); }, stiffness, length, leading)
+        .function("ode_green", [=](const std::string& a, const std::string& b, const std::string& c) { return answered(ode_green(problem(a, b, c))); }, stiffness, length, leading)
         .function("generalized_green", [=](const std::string& a, const std::string& b) { return answered(generalized_green(separated_problem(made(a, "0", "1"), e("0"), e(b), {e("0"), e("1")}, {e("0"), e("1")}))); }, fuzz::one_of(std::vector<std::string>{"0", "1"}), fuzz::one_of(std::vector<std::string>{"1", "2", "pi", "k", "x"}))
-        .function("split_green", [=](const std::string& u, const std::string& v) { return answered(split_green(made("0", "0", "1"), {e(u)}, {e(v)})); }, text, text)
+        .function("split_green", [=](const std::string& u, const std::string& v) { return answered(split_green(made("0", "0", "1"), {e(u)}, {e(v)})); }, constant, line)
         .function("causal_green", [=](const std::string& a, const std::string& source) { return answered(causal_green(made(a, "0", "1"), source)); }, text, fuzz::one_of(std::vector<std::string>{"s", "x", "", "t"}))
         .function("anticausal_green", [=](const std::string& a, const std::string& source) { return answered(anticausal_green(made(a, "0", "1"), source)); }, text, fuzz::one_of(std::vector<std::string>{"s", "x", "", "t"}))
         .function("verify_ode_green", [=](const std::string& below, const std::string& above) { return verify_ode_green({.problem = problem("0", "1", "-1"), .pieces = {{.from = e("0"), .to = e("1"), .below = e(below), .above = e(above)}}}); }, text, text)
@@ -194,7 +202,7 @@ auto main() -> int {
         .function("ode_green_value", [=](const std::string& below, double x, double s) { return ode_green_value({.problem = problem("0", "1", "-1"), .pieces = {{.from = e("0"), .to = e("1"), .below = e(below), .above = e("x")}}}, {{"x", x}, {"s", s}}); }, text, fuzz::magnitudes(-3, 1, true), fuzz::magnitudes(-3, 1, true))
         .function("solve_with_green", [=](const std::string& f) { return ode_green(problem("1", "1", "-1")).and_then([&](const OdeGreen& g) { return solve_with_green(g, e(f)); }); }, text)
         .function("verify_ode_solution", [=](const std::string& f, const std::string& u) { return verify_ode_solution(problem("0", "1", "-1"), e(f), e(u)); }, text, text)
-        .function("system_green", [=](std::int64_t n, const std::string& length) { return answered(system_green(Matrix::identity(static_cast<std::size_t>(n)), Matrix::identity(static_cast<std::size_t>(n)), Matrix::zero(2, 2), e(length))); }, systems, text)
+        .function("system_green", [=](std::int64_t n, std::int64_t last, const std::string& to) { return answered(system_green(Matrix::identity(static_cast<std::size_t>(n)), Matrix::identity(static_cast<std::size_t>(n)), Matrix::zero(static_cast<std::size_t>(n), static_cast<std::size_t>(last == 0 ? 2 : n)), e(to))); }, systems, fuzz::integers(0, 4), length)
         .function("verify_system_green", [=](const std::string& below, const std::string& above) { return verify_system_green({.a = Matrix::identity(1), .first = Matrix::identity(1), .last = Matrix::zero(1, 1), .below = {{e(below)}}, .above = {{e(above)}}, .responses = {{e("exp(x)")}}}); }, text, text)
         .law("chosen_solution", chosen_solution, seeds)
         .law("symmetric", symmetric, seeds)

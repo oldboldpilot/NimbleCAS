@@ -28,26 +28,29 @@ from fuzz_tests import EXEMPT, ROOT, interfaces, split_parameters, whole  # noqa
 OUT = ROOT / "src" / "standard_library"
 # Modules that act outside the program, start threads or devices, or are this machinery itself.
 READERS = {f"{area}_arguments" for area in (
-    "function", "color", "chart", "space", "graph", "unit", "system", "date", "tensor", "root", "solid")}
+    "function", "color", "chart", "space", "graph", "unit", "system", "date", "tensor", "root", "solid", "link")}
 EXCLUDED = EXEMPT | READERS | {
     "cache", "catalog", "core", "csp_compile", "execdoc", "gpu", "jit", "library", "logic_compile",
     "logic_index", "marketdata", "mcp", "memo", "memo_dist", "memo_postgres", "parallel", "plugin", "sat_compile",
     "standard_library", "wasm",
 }
 TYPES_ONLY = {"graphics"}  # of which no function is bound
-FIGURES = {"plot", "charts", "field_plots", "space_plot", "diagram", "draw", "control_plots"}
+FIGURES = {"animation", "plot", "charts", "field_plots", "space_plot", "diagram", "draw", "control_plots", "knot_diagrams", "phase_diagrams", "model_diagrams"}
 # Classes with a render() and member functions that return the object: class -> the struct of options of the page.
 BUILDERS = {"nimblecas::plot::Plot": "nimblecas::plot::Options", "nimblecas::space_plot::Plot3": "nimblecas::space_plot::Options3"}
 # Structs of other modules that text may give. Their functions check what they are given.
 READ = {f"nimblecas::{name}" for name in (
-    "graphics::Point", "graphics::Rect", "graphics::Style", "PlotOptions", "pricing::OptionSpec", "futures::FuturesSpec", "futures::FuturesLeg", "lti::StateSpace",
+    "graphics::Point", "graphics::Rect", "graphics::Style", "graphics::Timing", "PlotOptions", "pricing::OptionSpec", "futures::FuturesSpec", "futures::FuturesLeg", "lti::StateSpace",
     "lti::ZeroPoleGain", "ClusterMerge", "Metric", "geometry::PlanePoint", "geometry::SpacePoint", "geometry::PlaneLine",
     "geometry::PlaneCircle", "geometry::SpacePlane", "geometry::SpaceLine")}
 EXCLUDED_PREFIXES = ("library.", "standard_library.", "port.", "taskdag", "plugin")
+SCENES = {"Scene", "graphics::Scene", "Animation", "graphics::Animation"}
+# Functions whose result is a file of bytes, which is no text.
+BINARY = {"animation.to_apng"}
 SCALARS = {
     "bool", "double", "int", "unsigned", "std::int64_t", "std::uint64_t", "std::int32_t", "std::uint32_t",
     "std::size_t", "std::string", "BigInt", "Rational", "BigRational", "Expr", "RationalPoly",
-    "BigRationalPoly", "Matrix", "BigMatrix", "RealMatrix", "lti::RealMatrix", "DenseMatrix",
+    "BigRationalPoly", "Matrix", "BigMatrix", "RealMatrix", "lti::RealMatrix", "DenseMatrix", "ZMatrix",
     "std::complex<double>",
 }
 FUNCTION = "std::function<double(double)>"
@@ -56,7 +59,7 @@ HAND = {f"nimblecas::{name}": reader for name, reader in {
     "graphics::Color": "color_arguments", "charts::Interval": "chart_arguments", "Graph": "graph_arguments",
     "units::Quantity": "unit_arguments", "units::Unit": "unit_arguments",
     "lti::TransferFunction": "system_arguments", "finance::Date": "date_arguments",
-    "Tensor": "tensor_arguments", "RootSum": "root_arguments", "geometry::Polyhedron": "solid_arguments"}.items()}
+    "Tensor": "tensor_arguments", "RootSum": "root_arguments", "geometry::Polyhedron": "solid_arguments", "topology::Link": "link_arguments"}.items()}
 # These functions only for figures: their arguments have names there.
 FIGURE_FUNCTIONS = {f"std::function<{kind}>": reader for kind, reader in {
     "double(double, double)": "function_arguments", "std::complex<double>(std::complex<double>)": "function_arguments",
@@ -273,7 +276,7 @@ def readable(kind, types, used, inner=False, figure=False):
             return False
         used.add(kind)
         return True
-    if kind in SCALARS or (not inner and kind == "std::string_view") or (figure and kind in {"Scene", "graphics::Scene", "Value"}):
+    if kind in SCALARS or (not inner and kind == "std::string_view") or (figure and kind in {*SCENES, "Value"}):
         return True
     span = re.fullmatch(r"std::span<\s*const\s+(.*)>", kind)
     vector = wrapped(kind, "vector")
@@ -332,7 +335,7 @@ def writable(kind, types, used, inner=False):
         return writable(alias[1], alias[0], used, inner)
     if kind == "void":
         return False
-    if kind in SCALARS or kind in {"std::string_view", "Scene", "graphics::Scene"}:
+    if kind in SCALARS or kind in {"std::string_view", *SCENES}:
         return True
     one = wrapped(kind, "vector|optional")
     if one:
@@ -406,6 +409,9 @@ def plan():
         kinds = [bare(p) for p in parameters]
         owners.setdefault(name, []).append((module, space, [kind for kind, _ in kinds], sum(not default for _, default in kinds)))
     for module, space, name, parameters, result in functions:
+        if f"{module}.{name}" in BINARY:
+            unbound.append((module, name, "result: a file of bytes"))
+            continue
         used, scope = set(), Scope(types, space)
         kinds = [bare(p) for p in parameters]
         figure = module in FIGURES
@@ -511,7 +517,7 @@ HEAD = ["// Generated by scripts/bindings.py from the module interfaces. Do not 
 HOMES = {
     "BigInt": "bigint", "Rational": "ratpoly.rational", "BigRational": "bigrational", "Expr": "symbolic", "RationalPoly": "ratpoly",
     "BigRationalPoly": "bigratpoly", "Matrix": "matrix", "BigMatrix": "bigmatrix",
-    "RealMatrix": "dense_matrix", "DenseMatrix": "dense_matrix", "Scene": "graphics",
+    "RealMatrix": "dense_matrix", "DenseMatrix": "dense_matrix", "ZMatrix": "dense_matrix", "Scene": "graphics", "Animation": "graphics",
 }
 CONVERTED_WITH = {"bigint": "bigrational", "ratpoly.rational": "rational"}  # an integer is an exact number
 

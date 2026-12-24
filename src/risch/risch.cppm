@@ -50,8 +50,8 @@ enum class IntegralKind : std::uint8_t {
 // How strongly an antiderivative has been checked against the integrand.
 enum class Certainty : std::uint8_t {
     proved,     // nimblecas.zero_test PROVED that differentiate(value) - f is identically 0
-    numerical,  // the exact zero test was undecided, but the derivative agrees with f to many digits
-                // at several points (strong evidence, not a proof)
+    numerical,  // the zero test was undecided, and the derivative agrees with f to at least 100 digits at 3
+                // points or more: evidence, not a proof
 };
 
 // An antiderivative with the strength of its check.
@@ -62,8 +62,8 @@ struct Antiderivative {
 
 // An antiderivative of f with respect to `var` (no constant of integration). Its derivative is checked
 // against f by nimblecas.zero_test: when that PROVES equality the result carries Certainty::proved;
-// when the zero test is undecided but the derivative agrees numerically to many digits at several
-// points, the result is still returned, carrying Certainty::numerical -- never silently. The value may
+// when the zero test is undecided and the derivative agrees to at least 100 digits at 3 points or more,
+// the result is still returned, carrying Certainty::numerical -- never silently. The value may
 // contain the special functions listed in the file header. Returns MathError::not_implemented only
 // when NO candidate could be built (including a proved non-elementary integrand), or when a candidate's
 // derivative is proved NOT to equal f. Never returns a result whose derivative disagrees with f.

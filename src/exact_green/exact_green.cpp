@@ -50,7 +50,8 @@ auto check(const BoundaryProblem& p, const std::string& source) -> Result<void> 
     return check(p.op).and_then([&] {
         const bool forms = std::ranges::all_of(p.conditions, [&](const BoundaryForm& f) { return f.weights.size() == p.points.size() && std::ranges::all_of(f.weights, [&](const Exprs& w) { return w.size() <= n; }); });
         const auto fresh = [&](const Expr& e) { return free_of(e, symbol(source)); };
-        return require(!p.points.empty() && p.points.size() <= 10 && p.conditions.size() == n && forms && !source.empty() && source != p.op.variable && std::ranges::all_of(p.op.coefficients, fresh) && std::ranges::all_of(p.points, fresh));
+        return require(!p.points.empty() && p.points.size() <= 10 && p.conditions.size() == n && forms && !source.empty() && source != p.op.variable && std::ranges::all_of(p.op.coefficients, fresh) && std::ranges::all_of(p.points, fresh) &&
+                       std::ranges::all_of(p.points, [&](const Expr& point) { return free_of(point, symbol(p.op.variable)); }));
     });
 }
 

@@ -214,6 +214,26 @@ auto ephemerides(TestContext& t) -> void {
 
 }  // namespace
 
+// The remaining frames and scales against pyerfa 2.0.1.5 (SOFA 2023-10-11): tttai, eform, g2icrs.
+auto frames(TestContext& t) -> void {
+    t.expect_that(tt_to_tai({2451545.0, 0.0}), [](const JulianDate& d) { return close((d.day - 2451545.0) + d.fraction, -32.184 / 86400.0, 1e-15); }, "TAI is 32.184 s behind TT");
+    t.expect(grs80().radius == 6378137.0 && close(1.0 / grs80().flattening, 298.257222101, 1e-9), "GRS 80");
+    t.expect_that(icrs_from_galactic({0.0, 0.0, 1.0}), [](const Vec3& v) { return near(v, {-0.8676661490190047, -0.1980763734312013, 0.4559837761750669}, 1e-15); }, "galactic pole");
+    t.expect_that(icrs_from_galactic({1.0, 0.0, 0.0}), [](const Vec3& v) { return near(v, {-0.05487556041621565, -0.873437090234885, -0.4838350155487133}, 1e-15); }, "galactic centre");
+    t.expect_that(vector_from_spherical({1.0, 0.5, 1.0}).and_then(icrs_from_galactic),
+                  [](const Vec3& v) { return near(v, {-0.07712092219740277, -0.8376007048185882, 0.5408118181464108}, 1e-15); }, "longitude 1 and latitude 0.5");
+    t.expect_that(ecliptic_from_equatorial({0.0, 1.0, 0.0}, 0.4), [](const Vec3& v) { return near(v, {0.0, std::cos(0.4), -std::sin(0.4)}, 1e-16); }, "a rotation about x");
+    const Matrix3 turn{{{0.0, 1.0, 0.0}, {0.0, 0.0, 1.0}, {1.0, 0.0, 0.0}}};
+    t.expect_that(rotate_vector(turn, {1.0, 2.0, 3.0}), [](const Vec3& v) { return v == Vec3{2.0, 3.0, 1.0}; }, "m v");
+    t.expect_that(rotate_back(turn, {2.0, 3.0, 1.0}), [](const Vec3& v) { return v == Vec3{1.0, 2.0, 3.0}; }, "transposed m v");
+    // The same models put together from pyerfa: c2teqx of pn06 with nut00b, gst06 and pom00. gst06 has
+    // every complementary term, of which the largest left out here is 12 microarcseconds, 6e-11.
+    const Matrix3 erfa{{{-0.4342407559088103, -0.9007962979136839, 0.0009977839177759834},
+                        {0.9007940828803853, -0.4342419011213504, -0.0019978884355223553},
+                        {0.0022329700917264523, 3.1233264663114874e-05, 0.9999975064314174}}};
+    t.expect_that(terrestrial_matrix(kFirst, {2460000.5, 0.2492}, 2e-7, 1.5e-6), [&](const Matrix3& m) { return same(m, erfa, 2e-10); }, "GCRS to ITRS");
+}
+
 auto main() -> int {
     return TestSuite("nimblecas.astro_time")
         .test("calendars", calendars)
@@ -221,5 +241,6 @@ auto main() -> int {
         .test("Earth orientation", orientation)
         .test("coordinates", coordinates)
         .test("ephemerides", ephemerides)
+        .test("frames", frames)
         .run();
 }

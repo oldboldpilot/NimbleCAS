@@ -9,13 +9,8 @@ import nimblecas.library;
 import nimblecas.library.bigrational;
 import nimblecas.library.dense_matrix;
 import nimblecas.tensor_green;
-import nimblecas.matrix_functions;
 
 namespace nimblecas {
-template <>
-struct Conversion<nimblecas::ZMatrix> {
-    static inline auto to(const nimblecas::ZMatrix& x) -> Value { return Value{Record{Field{"rows", Conversion<std::remove_cvref_t<decltype(x.rows)>>::to(x.rows)}, Field{"cols", Conversion<std::remove_cvref_t<decltype(x.cols)>>::to(x.cols)}, Field{"data", Conversion<std::remove_cvref_t<decltype(x.data)>>::to(x.data)}}}; }
-};
 }  // namespace nimblecas
 namespace nimblecas::green {
 static auto bind_tensor_green_0(nimblecas::Library& library) -> void {

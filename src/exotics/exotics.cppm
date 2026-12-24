@@ -2,7 +2,7 @@
 // @author Olumuyiwa Oluwasanmi
 //
 // SCOPE. The exotic-option companion to nimblecas.pricing. Everything here reuses that
-// module's OptionSpec / OptionType / Exercise / McResult and its correctly-rounded
+// module's OptionSpec / OptionType / Exercise / McResult and its
 // standard-normal helpers (norm_cdf / norm_pdf / inverse_norm_cdf), and the parallelisable
 // counter-based RNG (nimblecas.rng) for the Monte Carlo pieces, rather than reinventing
 // them. The tier is NUMERICAL / STATISTICAL:
@@ -24,7 +24,7 @@
 // sample mean as paths -> infinity), and every quantity rides on transcendental
 // exp/log/erf. So:
 //   * closed forms (barrier, lookback, Margrabe, Kirk, Geske, chooser) are
-//     correctly-rounded double formulas returning Result<double>;
+//     formulas evaluated in double, returning Result<double>;
 //   * lattice / PDE prices carry discretization error that shrinks with steps / grid size;
 //   * Monte Carlo returns the estimate AND its standard error (pricing::McResult), and is
 //     bit-reproducible and partition-independent (every draw is a pure function of its
@@ -68,12 +68,12 @@ struct CashDividend {
 
 // CRR binomial with DISCRETE cash dividends via the escrowed-spot approximation: the
 // present value of every dividend paid on (0, T] is subtracted from the spot, and the
-// lattice is grown from that reduced spot with dividend_yield forced to zero. Early exercise is
-// at the full price: that of the node plus the value of the dividends still to come. This is the
-// standard practitioner approximation (exact discrete-dividend trees need a
+// lattice is grown from that reduced spot with dividend_yield forced to zero. Early exercise
+// is at the full price: that of the node plus the value of the dividends still to come. This is
+// the standard practitioner approximation (exact discrete-dividend trees need a
 // non-recombining lattice); the honesty boundary is that it is an APPROXIMATION, quoted as
 // such. If the escrowed spot goes non-positive (dividends exceed the spot) -> domain_error;
-// a negative dividend time -> domain_error. `steps` is capped as in crr_binomial.
+// a negative dividend time or amount -> domain_error. `steps` is capped as in crr_binomial.
 [[nodiscard]] auto crr_binomial_discrete_div(const OptionSpec& spec, int steps,
                                              Exercise exercise,
                                              std::span<const CashDividend> dividends)
@@ -94,6 +94,7 @@ enum class Barrier : std::uint8_t { down, up };
 // (spot > barrier for a down-barrier, spot < barrier for an up-barrier) — otherwise the
 // contract is already knocked in/out and the continuous formula does not apply -> the
 // wrong-side case returns domain_error. Degenerate spec (S/K/vol/T <= 0) -> domain_error.
+// The rebate of a knock-out at a rate so negative that (b/vol - vol/2)^2 + 2r < 0 is an integral.
 [[nodiscard]] auto barrier_analytic(const OptionSpec& spec, double barrier, Barrier side,
                                     bool knock_in, double rebate = 0.0) -> Result<double>;
 
@@ -104,9 +105,8 @@ enum class Barrier : std::uint8_t { down, up };
 // Floating-strike lookback: a call pays S_T - min over the life, a put pays max - S_T.
 // `running_extremum` is the extremum observed SO FAR (running minimum for a call, running
 // maximum for a put); pass 0 to start a fresh lookback at the current spot. Closed form of
-// Goldman, Sosin & Gatto (1979); cost of carry b = r - q. The formula has a removable
-// singularity at b == 0 (the sig^2/(2b) term); this implementation requires |b| >= 1e-8 and
-// returns domain_error at b == 0 — the b -> 0 limit is // deferred:. Degenerate spec, a
+// Goldman, Sosin & Gatto (1979); cost of carry b = r - q. The formula divides by b; at and
+// near b == 0 the value comes from the formula at six values of b around 0. Degenerate spec, a
 // running minimum above spot (call), or a running maximum below spot (put) -> domain_error.
 [[nodiscard]] auto lookback_price(const OptionSpec& spec, double running_extremum = 0.0)
     -> Result<double>;
@@ -149,10 +149,10 @@ enum class Barrier : std::uint8_t { down, up };
 
 // Standardised bivariate-normal CDF: P(X <= a, Y <= b) for a standard bivariate normal
 // with correlation rho. Drezner reduction M(a,b;rho) = Phi(a)Phi(b) + integral_0^rho of the
-// bivariate density in the correlation parameter, evaluated by composite Simpson. Exact
-// special cases: rho == 0 factorises to Phi(a)Phi(b); rho == 1 gives Phi(min(a,b));
-// rho == -1 gives max(Phi(a) + Phi(b) - 1, 0). Pure (no error channel); the near-|rho|=1
-// integrand is mildly ill-conditioned but the endpoints are handled exactly.
+// bivariate density in the correlation parameter, over its angle, and from |rho| = 1 with the
+// series of Genz (2004) when |rho| >= 0.925. Within 3e-15 in the whole range. Special cases:
+// rho == 0 factorises to Phi(a)Phi(b); rho == 1 gives Phi(min(a,b)); rho == -1 gives
+// max(Phi(a) + Phi(b) - 1, 0). A NaN, or |rho| > 1, gives a NaN.
 [[nodiscard]] auto bivariate_normal_cdf(double a, double b, double rho) -> double;
 
 // Geske (1979) compound option: a call-on-call — the right, at t1 for premium `strike1`, to
@@ -183,8 +183,8 @@ struct BasketAsset {
 // halve the variance. Reuses nimblecas.rng: every normal is a pure function of its global
 // index, so the estimate is bit-reproducible under a fixed seed and partition-independent.
 // Returns the estimate and its standard error. Bounds: 1 <= n <= 256, paths in
-// [1, 1e9] with n*paths <= 1e9. A non-positive-definite correlation, a size mismatch, or a
-// degenerate leg -> domain_error.
+// [1, 1e9] with n*paths <= 1e9. A matrix that is not symmetric, has a diagonal entry other than 1
+// or is not positive definite, a size mismatch, or a degenerate leg -> domain_error.
 [[nodiscard]] auto basket_mc(std::span<const BasketAsset> assets,
                              std::span<const double> correlation, double strike, double rate,
                              double time, OptionType type, std::uint64_t paths,

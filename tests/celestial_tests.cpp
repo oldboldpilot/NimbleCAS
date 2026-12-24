@@ -501,7 +501,7 @@ auto main() -> int {
                           t.expect(be->value.irreducible, "the cubic is irreducible");
                           t.expect(be->value.interval.lo.to_double() <= 15.581718738763179 + 1e-11 &&
                                        15.581718738763179 - 1e-11 <= be->value.interval.hi.to_double(),
-                                   std::format("crossover 15.5817187845..., got ({}, {}]",
+                                   std::format("crossover 15.5817187387..., got ({}, {}]",
                                                be->value.interval.lo.to_double(),
                                                be->value.interval.hi.to_double()));
                       }

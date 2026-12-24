@@ -621,8 +621,8 @@ auto finish(const Network& n, const std::vector<Point>& centres, const std::vect
         take(c.x - s.x / 2.0, c.y - s.y / 2.0);
         take(c.x + s.x / 2.0, c.y + s.y / 2.0);
     }
-    for (const Edge& e : n.edges) {
-        if (e.from == e.to) {
+    for (const auto& [e, bend] : std::views::zip(n.edges, bends)) {
+        if (e.from == e.to && bend.empty()) {
             take(centres[e.from].x + out.sizes[e.from].x / 2.0 + 44.0, centres[e.from].y - out.sizes[e.from].y / 2.0 - 8.0);
         }
     }
@@ -652,7 +652,7 @@ auto finish(const Network& n, const std::vector<Point>& centres, const std::vect
         const std::size_t among = joined[std::minmax(e.from, e.to)];
         const std::size_t index = drawn[std::minmax(e.from, e.to)]++;
         std::vector<Point> route;
-        if (e.from == e.to) {
+        if (e.from == e.to && bends[i].empty()) {
             const double grow = 6.0 * static_cast<double>(std::min<std::size_t>(index, 3));
             const Point start = outline(a, size_a, shape_a, {a.x + size_a.x, a.y - size_a.y * 0.6});
             const Point end = outline(a, size_a, shape_a, {a.x + size_a.x, a.y + size_a.y * 0.6});
@@ -706,6 +706,7 @@ auto place(const Network& n, Layout layout) -> Result<Placement> {
             case Layout::force: return forces(n, out.sizes);
             case Layout::circular: return circular(out.sizes);
             case Layout::grid: return lattice(out.sizes);
+            case Layout::planar: return planar_centres(n, out.sizes, bends);
         }
         return std::vector<Point>{};
     };
@@ -735,7 +736,8 @@ auto draw(const Network& n, Layout layout, const Options& options) -> Result<Sce
                 path.style.dash = edge.dash == Dash::dashed ? std::vector{6.0 * k, 4.0 * k} : std::vector{1.5 * k, 3.0 * k};
             }
             path.move_to(sheet.at(route.front()));
-            if (edge.from == edge.to) {
+            const bool curl = edge.from == edge.to && route.size() == 4;  // a loop without bends
+            if (curl) {
                 path.cubic_to(sheet.at(route[1]), sheet.at(route[2]), sheet.at(route[3]));
             } else {
                 for (const Point& p : route | std::views::drop(1)) {
@@ -743,7 +745,7 @@ auto draw(const Network& n, Layout layout, const Options& options) -> Result<Sce
                 }
             }
             scene.add(std::move(path));
-            if (n.directed) {
+            if (n.directed && edge.arrow) {
                 const Point tip = sheet.at(route.back());
                 const Point before = sheet.at(*std::next(route.rbegin()));
                 const double dx = tip.x - before.x;
@@ -763,7 +765,7 @@ auto draw(const Network& n, Layout layout, const Options& options) -> Result<Sce
             if (!edge.label.empty()) {
                 Text text{.at = {}, .text = graphics::fit_text(edge.label, 11.0, 140.0), .size = 11.0 * k,
                           .color = colors.ink, .anchor = graphics::Anchor::middle};
-                if (edge.from == edge.to) {
+                if (curl) {
                     // Right of the loop, which is three quarters of the way to its control points.
                     const Point p = sheet.at({0.25 * route[0].x + 0.75 * route[1].x, (route[0].y + route[3].y) / 2.0});
                     text.at = {p.x + 4.0 * k, p.y + 4.0 * k};
@@ -936,6 +938,9 @@ auto to_dot(const Network& n) -> Result<std::string> {
             attributes += attributes.empty() ? "" : ", ";
             attributes += e.dash == Dash::dashed ? "style=dashed" : "style=dotted";
         }
+        if (n.directed && !e.arrow) {
+            attributes += attributes.empty() ? "dir=none" : ", dir=none";
+        }
         out += attributes.empty() ? ";\n" : " [" + attributes + "];\n";
     }
     out += "}\n";
@@ -954,8 +959,8 @@ auto to_mermaid(const Network& n) -> Result<std::string> {
         out += std::format("  n{}{}\"{}\"{}\n", i, open, mermaid_text(n.nodes[i].label), close);
     }
     for (const Edge& e : n.edges) {
-        const std::string_view arrow = e.dash != Dash::solid ? (n.directed ? "-.->" : "-.-")
-                                                             : (n.directed ? "-->" : "---");
+        const bool pointed = n.directed && e.arrow;
+        const std::string_view arrow = e.dash != Dash::solid ? (pointed ? "-.->" : "-.-") : (pointed ? "-->" : "---");
         out += std::format("  n{} {}", e.from, arrow);
         if (!e.label.empty()) {
             out += std::format("|\"{}\"|", mermaid_text(e.label));

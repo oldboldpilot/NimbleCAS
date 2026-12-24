@@ -14,7 +14,7 @@ Depends on [`core`](core.md) and [`symbolic`](symbolic.md) in its interface, and
 
 ## The honesty boundary
 
-`risch_integrate` **never returns a result whose derivative disagrees with the integrand**. A candidate F is checked by `nimblecas.zero_test::decide_zero` on `differentiate(F) - f`: when that PROVES the difference zero the result carries `Certainty::proved`; when the exact zero test is undecided but the difference agrees with 0 numerically to many digits at several points, the result is still returned -- never silently -- carrying `Certainty::numerical`; when the difference is PROVED nonzero the candidate is rejected. `not_implemented` is returned only when no candidate could be built (including a proved non-elementary integrand). This is **not** a complete decision procedure for elementariness.
+`risch_integrate` **never returns a result whose derivative disagrees with the integrand**. A candidate F is checked by `nimblecas.zero_test::decide_zero` on `differentiate(F) - f`: when that PROVES the difference zero the result carries `Certainty::proved`; when the exact zero test is undecided and the difference is 0 to at least 100 digits at 3 points or more, the result is still returned -- never silently -- carrying `Certainty::numerical`; when the difference is PROVED nonzero the candidate is rejected. `not_implemented` is returned only when no candidate could be built (including a proved non-elementary integrand). This is **not** a complete decision procedure for elementariness.
 
 ## Scope
 
@@ -41,7 +41,7 @@ The module integrates within the following classes:
 
 ### Antiderivative and Certainty
 
-`risch_integrate` returns an `Antiderivative { Expr value; Certainty certainty; }`. The `Certainty` enum is `proved` (the zero test proved `differentiate(value) - f` is identically 0) or `numerical` (the exact zero test was undecided, but the derivative agrees with the integrand to many digits at several points -- strong evidence, not a proof, flagged so callers know).
+`risch_integrate` returns an `Antiderivative { Expr value; Certainty certainty; }`. The `Certainty` enum is `proved` (the zero test proved `differentiate(value) - f` is identically 0) or `numerical` (the exact zero test was undecided, and the derivative agrees with the integrand to at least 100 digits at 3 points or more: evidence, not a proof).
 
 ### IntegralKind enum
 
@@ -74,13 +74,13 @@ using namespace nimblecas;
 auto p(std::string_view s) -> Expr { return parse(s).value_or(Expr::symbol("ERROR")); }
 
 // Elementary exponential: int x e^x dx = (x - 1) e^x.
-auto F1 = risch_integrate(p("x*exp(x)"), "x").value().value;  // (x - 1) e^x
+auto F1 = risch_integrate(p("x*exp(x)"), "x").transform([](const Antiderivative& a) { return a.value; });  // (x - 1) e^x
 
 // Error function: int e^{-x^2} dx = (sqrt(pi)/2) erf(x).
-auto F2 = risch_integrate(p("exp(-x^2)"), "x").value().value;  // the erf form
+auto F2 = risch_integrate(p("exp(-x^2)"), "x").transform([](const Antiderivative& a) { return a.value; });  // the erf form
 
 // Special function: int e^x/x dx = Ei(x).
-auto F3 = risch_integrate(p("exp(x)/x"), "x").value().value;  // Ei(x)
+auto F3 = risch_integrate(p("exp(x)/x"), "x").transform([](const Antiderivative& a) { return a.value; });  // Ei(x)
 
 // Non-elementary: int e^{x^3} dx is not_implemented (proved non-elementary).
 auto F4 = risch_integrate(p("exp(x^3)"), "x");  // has_value() == false

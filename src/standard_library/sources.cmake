@@ -6,6 +6,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_analytic_continuation.cpp
   src/standard_library/bind_analytics.cpp
   src/standard_library/bind_angular_momentum.cpp
+  src/standard_library/bind_animation.cpp
   src/standard_library/bind_appell_functions.cpp
   src/standard_library/bind_arithmetic_algorithms.cpp
   src/standard_library/bind_arithmetic_functions.cpp
@@ -76,6 +77,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_draw.cpp
   src/standard_library/bind_dsp.cpp
   src/standard_library/bind_dynamics.cpp
+  src/standard_library/bind_dyson_series.cpp
   src/standard_library/bind_eigen.cpp
   src/standard_library/bind_eigensolve.cpp
   src/standard_library/bind_elementary.cpp
@@ -88,6 +90,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_euler_products.cpp
   src/standard_library/bind_evalnum.cpp
   src/standard_library/bind_evolutionary_trees.cpp
+  src/standard_library/bind_exact_complex.cpp
   src/standard_library/bind_exact_green.cpp
   src/standard_library/bind_exotics.cpp
   src/standard_library/bind_expand.cpp
@@ -100,6 +103,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_factor.cpp
   src/standard_library/bind_fft.cpp
   src/standard_library/bind_field_plots.cpp
+  src/standard_library/bind_field_propagators.cpp
   src/standard_library/bind_field_tower.cpp
   src/standard_library/bind_filter.cpp
   src/standard_library/bind_filters.cpp
@@ -152,15 +156,18 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_integrate.cpp
   src/standard_library/bind_inteq.cpp
   src/standard_library/bind_interpolation.cpp
+  src/standard_library/bind_interval_wavelets.cpp
   src/standard_library/bind_ipm.cpp
   src/standard_library/bind_jordan.cpp
   src/standard_library/bind_jump_calculus.cpp
+  src/standard_library/bind_knot_diagrams.cpp
   src/standard_library/bind_knots.cpp
   src/standard_library/bind_kronprod.cpp
   src/standard_library/bind_krylov.cpp
   src/standard_library/bind_lame_functions.cpp
   src/standard_library/bind_laplace.cpp
   src/standard_library/bind_latex.cpp
+  src/standard_library/bind_lattice_green.cpp
   src/standard_library/bind_legendre_general.cpp
   src/standard_library/bind_level_units.cpp
   src/standard_library/bind_lie.cpp
@@ -168,6 +175,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_linear_systems.cpp
   src/standard_library/bind_linear_systems_exact.cpp
   src/standard_library/bind_linear_systems_symbolic.cpp
+  src/standard_library/bind_lippmann_schwinger.cpp
   src/standard_library/bind_logic.cpp
   src/standard_library/bind_logic_parser.cpp
   src/standard_library/bind_lp.cpp
@@ -187,6 +195,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_mittag_leffler.cpp
   src/standard_library/bind_mixtures.cpp
   src/standard_library/bind_mmstrat.cpp
+  src/standard_library/bind_model_diagrams.cpp
   src/standard_library/bind_modular_functions.cpp
   src/standard_library/bind_moment_equations.cpp
   src/standard_library/bind_montecarlo.cpp
@@ -199,6 +208,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_numbertheory.cpp
   src/standard_library/bind_numeigen.cpp
   src/standard_library/bind_numeric.cpp
+  src/standard_library/bind_numeric_forms.cpp
   src/standard_library/bind_octonion_symmetry.cpp
   src/standard_library/bind_odesolve.cpp
   src/standard_library/bind_operator_method.cpp
@@ -221,6 +231,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_permutation_group.cpp
   src/standard_library/bind_persistence.cpp
   src/standard_library/bind_pfd.cpp
+  src/standard_library/bind_phase_diagrams.cpp
   src/standard_library/bind_physical_units.cpp
   src/standard_library/bind_planar_graphs.cpp
   src/standard_library/bind_planar_systems.cpp
@@ -228,6 +239,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_plane_maps.cpp
   src/standard_library/bind_planning.cpp
   src/standard_library/bind_plot.cpp
+  src/standard_library/bind_point_interactions.cpp
   src/standard_library/bind_polyexpr.cpp
   src/standard_library/bind_polygon_geometry.cpp
   src/standard_library/bind_polyhedra.cpp
@@ -298,6 +310,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_special.cpp
   src/standard_library/bind_spectra.cpp
   src/standard_library/bind_spectral.cpp
+  src/standard_library/bind_spectral_green.cpp
   src/standard_library/bind_spheroidal_functions.cpp
   src/standard_library/bind_splitfield.cpp
   src/standard_library/bind_square_roots.cpp
@@ -353,6 +366,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_analytic_continuation
   nimblecas_analytics
   nimblecas_angular_momentum
+  nimblecas_animation
   nimblecas_appell_functions
   nimblecas_arithmetic_algorithms
   nimblecas_arithmetic_functions
@@ -430,6 +444,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_draw
   nimblecas_dsp
   nimblecas_dynamics
+  nimblecas_dyson_series
   nimblecas_eigen
   nimblecas_eigensolve
   nimblecas_elementary
@@ -442,6 +457,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_euler_products
   nimblecas_evalnum
   nimblecas_evolutionary_trees
+  nimblecas_exact_complex
   nimblecas_exact_green
   nimblecas_exotics
   nimblecas_expand
@@ -453,6 +469,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_factor
   nimblecas_fft
   nimblecas_field_plots
+  nimblecas_field_propagators
   nimblecas_field_tower
   nimblecas_filter
   nimblecas_filters
@@ -508,20 +525,25 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_integrate
   nimblecas_inteq
   nimblecas_interpolation
+  nimblecas_interval_wavelets
   nimblecas_ipm
   nimblecas_jordan
   nimblecas_jump_calculus
+  nimblecas_knot_diagrams
   nimblecas_knots
   nimblecas_kronprod
   nimblecas_krylov
   nimblecas_lame_functions
   nimblecas_laplace
   nimblecas_latex
+  nimblecas_lattice_green
   nimblecas_legendre_general
   nimblecas_level_units
   nimblecas_lie
   nimblecas_limits
   nimblecas_linear_systems
+  nimblecas_link_arguments
+  nimblecas_lippmann_schwinger
   nimblecas_logic
   nimblecas_logic_parser
   nimblecas_lp
@@ -540,6 +562,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_mittag_leffler
   nimblecas_mixtures
   nimblecas_mmstrat
+  nimblecas_model_diagrams
   nimblecas_modular_functions
   nimblecas_moment_equations
   nimblecas_montecarlo
@@ -552,6 +575,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_numbertheory
   nimblecas_numeigen
   nimblecas_numeric
+  nimblecas_numeric_forms
   nimblecas_octonion_symmetry
   nimblecas_odesolve
   nimblecas_operator_method
@@ -574,6 +598,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_permutation_group
   nimblecas_persistence
   nimblecas_pfd
+  nimblecas_phase_diagrams
   nimblecas_physical_units
   nimblecas_planar_graphs
   nimblecas_planar_systems
@@ -581,6 +606,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_plane_maps
   nimblecas_planning
   nimblecas_plot
+  nimblecas_point_interactions
   nimblecas_polyexpr
   nimblecas_polygon_geometry
   nimblecas_polyhedra
@@ -654,6 +680,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_special
   nimblecas_spectra
   nimblecas_spectral
+  nimblecas_spectral_green
   nimblecas_spheroidal_functions
   nimblecas_splitfield
   nimblecas_square_roots

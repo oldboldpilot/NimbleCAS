@@ -4,14 +4,12 @@
 //
 // Every expectation is hand-derived and exact. The catalog forms are checked by
 // structural equality (is_equivalent_to) against independently hand-built Exprs.
-// The moment machinery (differentiate at t=0, then simplify) is verified on the
-// cases whose t=0 evaluation reduces to a clean closed form WITHOUT relying on
-// transcendental-value folding, which the engine deliberately does not do
-// (simplify leaves exp(0) as exp(0)):
+// The moment machinery (differentiate at t=0, then simplify) is verified on:
 //   * raw moments of the rational/polynomial MGFs (Exponential, Gamma), and
 //   * cumulants of exp-based MGFs where exp(A)^(-1)*exp(A) cancels (Normal).
 
 import std;
+import nimblecas.core;
 import nimblecas.symbolic;
 import nimblecas.diff;
 import nimblecas.simplify;
@@ -211,8 +209,7 @@ auto main() -> int {
               [&](TestContext& tc) {
                   // Every Poisson cumulant equals lambda; the derivative form of
                   // K'(t) = lambda e^t is stable under further differentiation, so
-                  // kappa_1 and kappa_2 are the same exact expression (the engine
-                  // leaves the residual exp(0) unevaluated — still exact).
+                  // kappa_1 and kappa_2 are the same exact expression.
                   const auto d = nimblecas::poisson(lambda);
                   const auto k1 = nimblecas::cumulant(*d.mgf, 1);
                   const auto k2 = nimblecas::cumulant(*d.mgf, 2);
@@ -440,18 +437,16 @@ auto main() -> int {
                   const auto f1 = nimblecas::factorial_moment(*bin.pgf, 1);
                   tc.expect(f1.has_value() && f1->is_equivalent_to(simp(Expr::product({n, p}))),
                             "Binomial 1st factorial moment = E[X] = n p");
-                  // Poisson PGF exp(lambda(z-1)): k-th factorial moment = lambda^k, returned
-                  // exactly as lambda^k * exp(0) (the simplifier leaves exp(0) unevaluated).
+                  // Poisson PGF exp(lambda(z-1)): k-th factorial moment = lambda^k.
                   const auto d = nimblecas::poisson(lambda);
                   const auto p1 = nimblecas::factorial_moment(*d.pgf, 1);
                   tc.expect(p1.has_value() &&
-                                p1->is_equivalent_to(simp(Expr::product({lambda, expf(i(0))}))),
-                            "Poisson 1st factorial moment = lambda (as lambda*exp(0))");
+                                p1->is_equivalent_to(lambda),
+                            "Poisson 1st factorial moment = lambda");
                   const auto p2 = nimblecas::factorial_moment(*d.pgf, 2);
                   tc.expect(p2.has_value() &&
-                                p2->is_equivalent_to(
-                                    simp(Expr::product({square(lambda), expf(i(0))}))),
-                            "Poisson 2nd factorial moment = lambda^2 (as lambda^2*exp(0))");
+                                p2->is_equivalent_to(simp(square(lambda))),
+                            "Poisson 2nd factorial moment = lambda^2");
               })
         .test("laplace_stieltjes_exponential",
               [&](TestContext& tc) {
@@ -489,6 +484,22 @@ auto main() -> int {
                           {i(-1), square(tt),
                            recip(Expr::product({i(2), add(v, mt3)}))}))),
                       "Bernstein = exp(-t^2 / (2(v + M t/3)))");
+              })
+        .test("moments of the uniform distributions, whose generating functions are 0/0 at t = 0",
+              [&](TestContext& tc) {
+                  const auto die = nimblecas::discrete_uniform(i(1), i(6));
+                  const auto is = [&](const nimblecas::Result<Expr>& got, std::int64_t top, std::int64_t bottom, std::string_view what) {
+                      tc.expect_that(got, [&](const Expr& e) { return Expr::rational(top, bottom).and_then(simplify).transform([&](const Expr& want) { return e.is_equivalent_to(want); }).value_or(false); }, std::format("{}: {}", what, got.transform([](const Expr& e) { return e.to_string(); }).value_or("refused")));
+                  };
+                  is(nimblecas::raw_moment(die.mgf.value_or(i(0)), 0), 1, 1, "total");
+                  is(nimblecas::raw_moment(die.mgf.value_or(i(0)), 1), 7, 2, "mean of a die");
+                  is(nimblecas::raw_moment(die.mgf.value_or(i(0)), 2), 91, 6, "mean square of a die");
+                  is(nimblecas::cumulant(die.mgf.value_or(i(0)), 2), 35, 12, "variance of a die");
+                  is(nimblecas::cumulant(die.mgf.value_or(i(0)), 3), 0, 1, "a die is symmetric");
+                  is(nimblecas::factorial_moment(die.pgf.value_or(i(0)), 2), 35, 3, "E X (X - 1)");
+                  const auto line = nimblecas::continuous_uniform(i(0), i(6));
+                  is(nimblecas::raw_moment(line.mgf.value_or(i(0)), 2), 12, 1, "mean square of [0, 6]");
+                  is(nimblecas::cumulant(line.mgf.value_or(i(0)), 4), -54, 5, "fourth cumulant, -6^4/120");
               })
         .run();
 }

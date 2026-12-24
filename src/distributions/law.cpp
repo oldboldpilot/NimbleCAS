@@ -473,8 +473,11 @@ auto log_interval(const Law& law, double from, double to) -> Result<double> {
             const auto density = [&](double x) {
                 return note.value_of(log_density_at(law, x).transform([&](double v) { return std::exp(v - larger); }));
             };
-            return integrate_adaptive(density, lower, upper,
-                                      {.absolute = 1e-300, .relative = 1e-12})
+            const auto mass = [&](double relative) { return integrate_adaptive(density, lower, upper, {.absolute = 1e-300, .relative = relative}); };
+            // Between ends so close that the density hardly changes, the estimate of the error sees the rounding
+            // of the density, enlarged up to 2000 times. The value is as good as elsewhere.
+            return mass(1e-12)
+                .or_else([&](MathError e) { return e == MathError::not_converged ? mass(1e-10) : make_error<QuadratureResult>(e); })
                 .transform([&](const QuadratureResult& r) { return larger + std::log(r.value); })
                 .transform_error([&](MathError e) { return note.prefer(e); });
         });

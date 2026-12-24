@@ -39,12 +39,12 @@ struct Conversion<nimblecas::diagram::Dash> {
 };
 template <>
 struct Conversion<nimblecas::diagram::Edge> {
-    static constexpr std::string_view name = "a record of from, to, label, dash";
-    static constexpr auto members = std::to_array<std::string_view>({"from", "to", "label", "dash"});
+    static constexpr std::string_view name = "a record of from, to, label, dash, arrow";
+    static constexpr auto members = std::to_array<std::string_view>({"from", "to", "label", "dash", "arrow"});
     static constexpr bool flat = false;
-    static inline auto visit(auto& x, auto& f) -> void { f("from", x.from, false); f("to", x.to, false); f("label", x.label, false); f("dash", x.dash, false); }
+    static inline auto visit(auto& x, auto& f) -> void { f("from", x.from, false); f("to", x.to, false); f("label", x.label, false); f("dash", x.dash, false); f("arrow", x.arrow, false); }
     static inline auto from(const Value& v) -> std::optional<nimblecas::diagram::Edge> { return read_struct<nimblecas::diagram::Edge>(v); }
-    static inline auto to(const nimblecas::diagram::Edge& x) -> Value { return Value{Record{Field{"from", Conversion<std::remove_cvref_t<decltype(x.from)>>::to(x.from)}, Field{"to", Conversion<std::remove_cvref_t<decltype(x.to)>>::to(x.to)}, Field{"label", Conversion<std::remove_cvref_t<decltype(x.label)>>::to(x.label)}, Field{"dash", Conversion<std::remove_cvref_t<decltype(x.dash)>>::to(x.dash)}}}; }
+    static inline auto to(const nimblecas::diagram::Edge& x) -> Value { return Value{Record{Field{"from", Conversion<std::remove_cvref_t<decltype(x.from)>>::to(x.from)}, Field{"to", Conversion<std::remove_cvref_t<decltype(x.to)>>::to(x.to)}, Field{"label", Conversion<std::remove_cvref_t<decltype(x.label)>>::to(x.label)}, Field{"dash", Conversion<std::remove_cvref_t<decltype(x.dash)>>::to(x.dash)}, Field{"arrow", Conversion<std::remove_cvref_t<decltype(x.arrow)>>::to(x.arrow)}}}; }
 };
 template <>
 struct Conversion<nimblecas::diagram::Flow> {
@@ -57,8 +57,8 @@ struct Conversion<nimblecas::diagram::Flow> {
 };
 template <>
 struct Conversion<nimblecas::diagram::Layout> {
-    static constexpr std::string_view name = "one of layered, force, tree, circular, grid, as text";
-    static constexpr auto table = std::to_array<std::pair<std::string_view, nimblecas::diagram::Layout>>({{"layered", nimblecas::diagram::Layout::layered}, {"force", nimblecas::diagram::Layout::force}, {"tree", nimblecas::diagram::Layout::tree}, {"circular", nimblecas::diagram::Layout::circular}, {"grid", nimblecas::diagram::Layout::grid}});
+    static constexpr std::string_view name = "one of layered, force, tree, circular, grid, planar, as text";
+    static constexpr auto table = std::to_array<std::pair<std::string_view, nimblecas::diagram::Layout>>({{"layered", nimblecas::diagram::Layout::layered}, {"force", nimblecas::diagram::Layout::force}, {"tree", nimblecas::diagram::Layout::tree}, {"circular", nimblecas::diagram::Layout::circular}, {"grid", nimblecas::diagram::Layout::grid}, {"planar", nimblecas::diagram::Layout::planar}});
     static inline auto from(const Value& v) -> std::optional<nimblecas::diagram::Layout> { return enumerator_from(v, table); }
     static inline auto to(nimblecas::diagram::Layout x) -> Value { return enumerator_to(x, table); }
 };

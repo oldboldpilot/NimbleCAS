@@ -56,18 +56,23 @@ public:
         }
         return std::sqrt(sum / static_cast<double>(v.size()));
     }
+    // M y' at (t, y).
     auto slope(double t, std::span<const double> y) -> Result<Vector> {
         Vector k(y.size());
         ++statistics.evaluations;
         return f_(t, y, k).and_then([&]() -> Result<Vector> { return finite(k) ? Result<Vector>{std::move(k)} : make_error<Vector>(MathError::domain_error); });
     }
-    auto refresh(double t, const Vector& y, const Vector& k) -> Result<void> {
+    auto refresh(double t, const Vector& y) -> Result<void> {
         ++statistics.jacobians;
         fresh_ = true;
         lu_.reset();
-        auto j = options_.jacobian ? options_.jacobian(t, y)
-                                   : differences_.evaluate([&](std::span<const double> x, std::span<double> fx) { return f_(t, x, fx); }, y, k,
-                                                           std::max(1e-3, options_.absolute / std::max(options_.relative, 1e-12)));
+        const auto by_differences = [&] {
+            // From f itself: the slopes of the stages are only as good as the solution of their equations.
+            return slope(t, y).and_then([&](const Vector& fx) {
+                return differences_.evaluate([&](std::span<const double> x, std::span<double> to) { return f_(t, x, to); }, y, fx, std::max(1e-3, options_.absolute / std::max(options_.relative, 1e-12)));
+            });
+        };
+        auto j = options_.jacobian ? options_.jacobian(t, y) : by_differences();
         statistics.evaluations += options_.jacobian ? 0 : differences_.groups();
         return std::move(j).and_then([&](auto j) -> Result<void> {
             if (j.rows.size() != y.size()) {
@@ -76,6 +81,52 @@ public:
             jacobian_ = std::move(j);
             return {};
         });
+    }
+    // M v
+    [[nodiscard]] auto weighed(const Vector& v) const -> Vector {
+        if (options_.mass.rows.empty()) {
+            return v;
+        }
+        Vector out;
+        for (const auto& row : options_.mass.rows) {
+            out.push_back(std::ranges::fold_left(row, 0.0, [&](double sum, const SparseRows::Entry& e) { return sum + e.value * v[e.column]; }));
+        }
+        return out;
+    }
+    // y' at the start, where f0 = M y'. `length` is that of the whole time, with its sign.
+    auto derivative(double t, double length, const Vector& y, const Vector& f0) -> Result<Vector> {
+        if (options_.mass.rows.empty()) {
+            return f0;
+        }
+        const auto direct = SparseLu::factorize(options_.mass).and_then([&](const SparseLu& lu) { return lu.solve(f0); });
+        if (direct && finite(*direct)) {
+            return direct;
+        }
+        // M is singular. (M - h J) k = f + h df/dt is a step of Euler's method with k = y' + O(h): the rows
+        // without a derivative give J y' = -df/dt. Two values of h take away the first power of h.
+        const double h = 1e-6 * length;
+        return slope(t + 1e-2 * h, y).and_then([&](Vector change) {
+            add(change, -1.0, f0);
+            const auto with = [&](double step) {
+                return factorize(step / kGamma).and_then([&] {
+                    Vector right = f0;
+                    add(right, step / (1e-2 * h), change);
+                    return lu_->solve(right);
+                });
+            };
+            return zip_results(with(h), with(0.5 * h));
+        }).and_then(unpacked([&](const Vector& whole, Vector half) -> Result<Vector> {
+            // What is left of h y' as h goes to 0 is how far y is from the equations without a derivative.
+            Vector gap(y.size(), 0.0);
+            add(gap, h, half);
+            add(gap, -h, whole);
+            for (double& v : half) {
+                v *= 2.0;
+            }
+            add(half, -1.0, whole);
+            lu_.reset();
+            return finite(half) && norm(gap, y) <= 1.0 ? Result<Vector>{std::move(half)} : make_error<Vector>(MathError::domain_error);
+        }));
     }
     [[nodiscard]] auto fresh() const -> bool { return fresh_; }
     auto aged() -> void { fresh_ = false; }
@@ -107,9 +158,10 @@ public:
                     if (!value) {
                         return std::nullopt;
                     }
-                    Vector miss = base;
+                    Vector apart = base;
+                    add(apart, -1.0, z);
+                    Vector miss = weighed(apart);
                     add(miss, h * kGamma, *value);
-                    add(miss, -1.0, z);
                     auto change = lu_->solve(miss);
                     if (!change || !finite(*change)) {
                         return std::nullopt;
@@ -140,7 +192,7 @@ public:
                 add(error, h * weight, slope_there);
             }
             // Filtered by the matrix, so that very stiff components do not count beyond their error.
-            const auto filtered = lu_->solve(error);
+            const auto filtered = lu_->solve(weighed(error));
             if (!filtered || !finite(trial.y)) {
                 return std::nullopt;
             }
@@ -155,6 +207,11 @@ public:
 private:
     auto factorize(double h) -> Result<void> {
         ++statistics.factorizations;
+        matrix_step_ = h;
+        const auto keep = [&](SparseLu lu) { lu_ = std::move(lu); };
+        if (!options_.mass.rows.empty()) {
+            return add_rows(-h * kGamma, jacobian_, 1.0, options_.mass, jacobian_.rows.size()).and_then([](const SparseRows& m) { return SparseLu::factorize(m); }).transform(keep);
+        }
         SparseRows m = jacobian_;
         for (const auto [i, row] : m.rows | std::views::enumerate) {
             const auto diagonal = static_cast<std::size_t>(i);
@@ -168,8 +225,7 @@ private:
                 row.insert(place, {diagonal, 1.0});
             }
         }
-        matrix_step_ = h;
-        return SparseLu::factorize(m).transform([&](SparseLu lu) { lu_ = std::move(lu); });
+        return SparseLu::factorize(m).transform(keep);
     }
 
     const OdeRhs& f_;
@@ -199,6 +255,11 @@ auto solve_sparse_stiff(const OdeRhs& f, std::span<const double> times, std::spa
     if (!differences) {
         return Failure{differences.error()};
     }
+    const auto& mass = options.mass.rows;
+    const auto inside = [&](const SparseRows::Entry& e) { return e.column < y0.size() && std::isfinite(e.value); };
+    if (!mass.empty() && (mass.size() != y0.size() || !std::ranges::all_of(mass, [&](const auto& row) { return std::ranges::all_of(row, inside); }))) {
+        return Failure{MathError::domain_error};
+    }
     Integrator integrator(f, std::move(*differences), options);
     double t = times.front();
     const double end = times.back();
@@ -208,10 +269,14 @@ auto solve_sparse_stiff(const OdeRhs& f, std::span<const double> times, std::spa
     if (!first) {
         return Failure{first.error()};
     }
-    Vector k = std::move(*first);
-    if (const auto done = integrator.refresh(t, y, k); !done) {
+    if (const auto done = integrator.refresh(t, y); !done) {
         return Failure{done.error()};
     }
+    auto began = integrator.derivative(t, end - t, y, *first);
+    if (!began) {
+        return Failure{began.error()};
+    }
+    Vector k = std::move(*began);
     SparseStiffSolution solution{.states = {y}, .statistics = {}};
     auto wanted = times.subspan(1);
     const double most = options.max_step > 0.0 ? options.max_step : std::abs(end - t);
@@ -245,7 +310,7 @@ auto solve_sparse_stiff(const OdeRhs& f, std::span<const double> times, std::spa
         if (!trial || !(trial->error <= 1.0)) {
             ++integrator.statistics.rejected;
             if (!trial && !integrator.fresh()) {
-                if (const auto done = integrator.refresh(t, y, k); !done) {
+                if (const auto done = integrator.refresh(t, y); !done) {
                     decided = Failure{done.error()};
                     return {};
                 }
@@ -266,7 +331,7 @@ auto solve_sparse_stiff(const OdeRhs& f, std::span<const double> times, std::spa
         k = trial->slope;
         integrator.aged();
         if (trial->slow && !wanted.empty()) {
-            if (const auto done = integrator.refresh(t, y, k); !done) {
+            if (const auto done = integrator.refresh(t, y); !done) {
                 decided = Failure{done.error()};
                 return {};
             }

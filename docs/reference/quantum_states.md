@@ -57,6 +57,8 @@ hbar = 1, and entropies are in bits. The symbolic algebra of operators is in `ni
 
 | Name | Meaning |
 |---|---|
+| `StateMatrix` | A square complex matrix of dimension at most 512. |
+| `StateMatrix::from_matrix(matrix)`, `StateMatrix::matrix()` | From and to the `DenseMatrix` of [`dense_matrix`](dense_matrix.md). `from_matrix` gives `domain_error` for a matrix that is not square or not finite, and `overflow` above dimension 512. |
 | `StateMatrix::identity(dimension)` | The identity matrix of that dimension. |
 | `StateMatrix::scaled(factor)` | The matrix multiplied by `factor`. |
 | `HermitianSpectrum` | `values` (the eigenvalues, as doubles) and `vectors` (the eigenvectors, as the columns of a `StateMatrix`). Returned by `hermitian_spectrum`. |

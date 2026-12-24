@@ -508,6 +508,16 @@ auto conditioned_solutions(TestContext& t) -> void {
     t.expect(!solve_conditioned(singular, ComplexVector{1.0}), "sizes");
 }
 
+// [0 2; 1 i] x = [2 4i 0; 1 0 1] has x = [1 - i, 2, 1; 1, 2i, 0]. A row exchange is needed.
+auto many_right_sides(TestContext& t) -> void {
+    const ComplexDouble i{0, 1};
+    const DenseMatrix a(2, 2, {0, 2, 1, i});
+    t.expect(solve_linear(a, DenseMatrix(2, 3, {2, 4.0 * i, 0, 1, 0, 1})) == Result<DenseMatrix>{DenseMatrix(2, 3, {1.0 - i, 2, 1, 1, 2.0 * i, 0})}, "three right sides");
+    t.expect(solve_linear(a, DenseMatrix(2, 0)) == Result<DenseMatrix>{DenseMatrix(2, 0)}, "none");
+    t.expect_error(solve_linear(a, DenseMatrix(3, 1)), MathError::domain_error, "three rows for two equations");
+    t.expect_error(solve_linear(DenseMatrix(2, 2, {1, 2, 2, 4}), DenseMatrix::identity(2)), MathError::division_by_zero, "singular");
+}
+
 // The limit is on the smaller side of a singular value decomposition, and on the basis of a Krylov method.
 auto large(TestContext& t) -> void {
     DenseMatrix tall(5000, 2);
@@ -539,6 +549,7 @@ auto main() -> int {
         .test("polynomial and nonlinear", polynomial_and_nonlinear)
         .test("pseudospectra", pseudospectra)
         .test("conditioned solutions", conditioned_solutions)
+        .test("many_right_sides", many_right_sides)
         .test("large", large)
         .run();
 }
