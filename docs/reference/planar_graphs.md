@@ -25,6 +25,9 @@ Faces, duals and straight-line drawings of undirected graphs. `planarity` in `ni
 | `GridPoint` | Integer coordinates on a grid. |
 | `planar_drawing` | A straight-line drawing with no edge crossings on an integer grid. |
 | `convex_drawing` | A drawing in which every face is strictly convex. |
+| `relaxed_drawing` | A drawing evened out by forces that never make a crossing. |
+| `Relaxation` | How: the `length` that edges tend to, the number of `rounds`, and `more` forces of one's own. |
+| `Places` | A pair of coordinates for each vertex. |
 
 ### Triangulation and outerplanarity
 
@@ -64,6 +67,13 @@ struct GridPoint {
 
 [[nodiscard]] auto planar_drawing(const Graph& g) -> Result<std::vector<GridPoint>>;
 [[nodiscard]] auto convex_drawing(const Graph& g, std::optional<std::size_t> outer = std::nullopt) -> Result<std::vector<std::pair<double, double>>>;
+using Places = std::vector<std::pair<double, double>>;
+struct Relaxation {
+    double length{80.0};
+    int rounds{400};
+    std::function<void(const Places& at, Places& force)> more{};
+};
+[[nodiscard]] auto relaxed_drawing(const Graph& g, const Places& places, const Relaxation& how = {}) -> Result<Places>;
 [[nodiscard]] auto triangulated(const Graph& g) -> Result<Graph>;
 [[nodiscard]] auto outerplanar_order(const Graph& g) -> Result<std::optional<std::vector<Vertex>>>;
 ```
@@ -72,6 +82,8 @@ struct GridPoint {
 
 - `planar_drawing` places vertices at integer coordinates 0 <= x <= 2n - 4 and 0 <= y <= n - 2 for n > 2 vertices (de Fraysseix, Pach and Pollack).
 - `convex_drawing` takes 3 to 4096 vertices.
+- `relaxed_drawing` keeps a drawing without crossings free of them, because no step of a vertex or an edge is longer than a third of the distance
+  between them (Bertault, 1999). It makes at most `rounds` rounds, and fewer for a large graph, so that at most about 2e8 pairs are looked at.
 - `triangulated` adds edges until every face is a triangle, producing 3n - 6 edges in the result.
 - `planar_drawing` does not draw loops, and parallel edges coincide.
 - `faces` counts the faces of every component by itself: a plane drawing of C components has C - 1 faces fewer.
@@ -82,6 +94,7 @@ struct GridPoint {
 | Error | When |
 | :--- | :--- |
 | `domain_error` | All functions: the graph is directed. |
+| `domain_error` | `relaxed_drawing`: another number of places than vertices, a place beyond 1e9, or a length outside 1e-6 to 1e6. |
 | `domain_error` | `faces`, `rotation_genus`, `dual_graph`: the edges in the rotation at a vertex are not exactly those of the graph, a loop twice. |
 | `domain_error` | `dual_graph`: the graph is not connected. |
 | `domain_error` | `planar_drawing`: the graph is not planar. |

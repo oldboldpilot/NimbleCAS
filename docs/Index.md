@@ -387,6 +387,7 @@ Reasoning & algorithmics (search / logic / constraints on the `parallel` runtime
 | `nimblecas.tensor_arguments` | [argument_readers.md](reference/argument_readers.md) | Tensors read from and written as text. |
 | `nimblecas.root_arguments` | [argument_readers.md](reference/argument_readers.md) | Sums of square roots read from and written as text. |
 | `nimblecas.solid_arguments` | [argument_readers.md](reference/argument_readers.md) | Polyhedra read from and written as text. |
+| `nimblecas.link_arguments` | [argument_readers.md](reference/argument_readers.md) | Knots and links read from and written as text. |
 | `nimblecas.library` | [library.md](reference/library.md) | Functions called by name with run-time values: text to values, checked arguments, evaluation of calls within expressions. |
 | `nimblecas.catalog` | [catalog.md](reference/catalog.md) | Every exported function, searchable by meaning; the registry of areas and features; declarations that do the same. |
 | `nimblecas.umbral` | [umbral.md](reference/umbral.md) | Umbral calculus over Q: delta operators, Sheffer, Appell and basic sequences, umbral composition, connection constants, Riordan arrays. |
@@ -531,7 +532,10 @@ Additional linear algebra, numerics & simulation:
 | `nimblecas.field_plots` | [field_plots.md](reference/field_plots.md) | Plots of vector fields and complex functions: stream lines, line integral convolution, moved nets, conformal nets, Mandelbrot and Julia sets. |
 | `nimblecas.control_plots` | [control_plots.md](reference/control_plots.md) | The figures of control theory: Bode plots with margins and asymptotes, Nyquist and Nichols plots, singular values, root loci with asymptotes and damping lines, poles and zeros; in continuous and discrete time. |
 | `nimblecas.animation` | [animation.md](reference/animation.md) | Figures that move: frames from a parameter, written as animated SVG or animated PNG, or as a sheet on one page. |
-| `nimblecas.diagram` | [diagram.md](reference/diagram.md) | Graph drawing under five layouts, expression trees, state machines, commutative, block, Feynman and circuit diagrams, Venn, Gantt, tree map and Sankey; DOT and Mermaid export. |
+| `nimblecas.diagram` | [diagram.md](reference/diagram.md) | Graph drawing under six layouts, one without crossings, expression trees, state machines, commutative, block, Feynman and circuit diagrams, Venn, Gantt, tree map and Sankey; DOT and Mermaid export. |
+| `nimblecas.knot_diagrams` | [knot_diagrams.md](reference/knot_diagrams.md) | Knots and links drawn from their planar diagrams, with exactly their crossings. |
+| `nimblecas.phase_diagrams` | [phase_diagrams.md](reference/phase_diagrams.md) | Phase diagrams of a pure substance and of a mixture of two: melting lenses, eutectic and peritectic points, gaps of miscibility, azeotropes. |
+| `nimblecas.model_diagrams` | [model_diagrams.md](reference/model_diagrams.md) | Simulation models as block diagrams and networks. |
 | `nimblecas.draw` | [draw.md](reference/draw.md) | Plots and diagrams with plain arguments, such as plot(sin(x), x, 0, 10), callable from text, documents and the MCP server. |
 | `nimblecas.svgplot` | [svgplot.md](reference/svgplot.md) | In-core standalone SVG-string plotter (line/scatter/function; exact data → pixel mapping). |
 | `nimblecas.quantum` | [quantum.md](reference/quantum.md) | Exact non-commutative operator algebra (ROADMAP §7.15): operators, commutators/Jacobi, Dirac bra/ket, dagger adjoint, `normal_form` canonicalizer. |

@@ -149,6 +149,16 @@ auto convex(TestContext& t) -> void {
     });
 }
 
+auto relaxed(TestContext& t) -> void {
+    // Two vertices with an edge: they push each other apart by length^2 / d and the edge pulls by d^2 / length, so d is the length.
+    t.with(path_graph(2), "path_graph gives a value", [&](const Graph& g) {
+        t.expect_that(relaxed_drawing(g, {{0.0, 0.0}, {3.0, 4.0}}, {.length = 50.0}), [](const Places& at) { return std::abs(std::hypot(at[1].first - at[0].first, at[1].second - at[0].second) - 50.0) < 1e-6; }, "the length of an edge");
+        t.expect(relaxed_drawing(g, {{0.0, 0.0}}) == std::unexpected(MathError::domain_error) && relaxed_drawing(g, {{0.0, 0.0}, {1e10, 0.0}}) == std::unexpected(MathError::domain_error) &&
+                     relaxed_drawing(g, {{0.0, 0.0}, {1.0, 0.0}}, {.length = 0.0}) == std::unexpected(MathError::domain_error),
+                 "refused");
+    });
+}
+
 auto outerplanar(TestContext& t) -> void {
     using Order = std::optional<std::vector<Vertex>>;
     const Graph k23 = graph(5, {{0, 2}, {0, 3}, {0, 4}, {1, 2}, {1, 3}, {1, 4}});
@@ -177,6 +187,7 @@ auto main() -> int {
         .test("genus", genus)
         .test("drawings", drawings)
         .test("convex", convex)
+        .test("relaxed", relaxed)
         .test("outerplanar", outerplanar)
         .run();
 }

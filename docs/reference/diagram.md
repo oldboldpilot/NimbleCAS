@@ -4,7 +4,7 @@ Diagrams as `graphics::Scene` values, so available as SVG, PNG, PDF and TikZ thr
 [`nimblecas.graphics`](graphics.md). Graphs can also be written as Graphviz DOT or Mermaid text.
 The same input gives the same scene.
 
-The module draws graphs in five layouts (ways of placing the nodes), expression trees, state
+The module draws graphs in six layouts (ways of placing the nodes), expression trees, state
 machines, commutative diagrams (objects joined by arrows), block diagrams, Feynman diagrams, circuit
 diagrams, Venn diagrams, Gantt charts (task schedules), tree maps and Sankey charts (flows).
 
@@ -12,7 +12,7 @@ diagrams, Venn diagrams, Gantt charts (task schedules), tree maps and Sankey cha
 
 | | |
 | :--- | :--- |
-| Guaranteed | In every layout of a network no two node boxes overlap. Every edge starts on the outline of its first node and ends on the outline of its second. The wires of a block diagram never pass through a block. The same input gives the same scene. |
+| Guaranteed | In every layout of a network no two node boxes overlap. In the layout `planar` no two edges cross, and none touches a node that is not its end. Every edge starts on the outline of its first node and ends on the outline of its second. The wires of a block diagram never pass through a block. The same input gives the same scene. |
 | Heuristic | The number of crossings between edges. Edges may pass behind nodes that are not their ends (force, circular and grid layouts, and curved edges). Edge labels may touch each other. |
 
 ## API
@@ -26,9 +26,9 @@ diagrams, Venn diagrams, Gantt charts (task schedules), tree maps and Sankey cha
 | `Shape` | The outline of a node: `box`, `rounded`, `ellipse`, `circle`, `double_circle`, `diamond` or `plain`. |
 | `Dash` | The line style of an edge: `solid`, `dashed` or `dotted`. |
 | `Node` | A node with a `label` and a `shape` (default `rounded`). |
-| `Edge` | An edge from node index `from` to node index `to`, with a `label`, and a `dash` style. |
+| `Edge` | An edge from node index `from` to node index `to`, with a `label`, a `dash` style, and `arrow` (default true): false for a line without a direction in a directed network. |
 | `Network` | Nodes, edges, and `directed` (default true). |
-| `Layout` | The placement method: `layered`, `force`, `tree`, `circular` or `grid`. |
+| `Layout` | The placement method: `layered`, `force`, `tree`, `circular`, `grid` or `planar`. |
 | `Placement` | The result of `place`: the `centres` of the nodes, their `sizes` (width and height), a polyline `routes` for each edge, and the `width` and `height` of the drawing. |
 | `Options` | A `title` (default none) and `dark` (default false). Used by all the figures. |
 | `Transition` | A state machine arrow: `from` state, `to` state, and `label`. |
@@ -46,7 +46,7 @@ diagrams, Venn diagrams, Gantt charts (task schedules), tree maps and Sankey cha
 
 | Name | Purpose |
 | :--- | :--- |
-| `place(network, layout)` | Positions of a network, as a `Placement`. `layered` is Sugiyama's method: cycles are reversed, nodes are put in layers along the edges, dummy nodes are added on long edges, and nodes are ordered by barycentre. `force` is Fruchterman-Reingold, from a fixed start, then spread until nothing overlaps. `tree` is the Reingold-Tilford tidy tree. `circular` and `grid` place nodes in node order. |
+| `place(network, layout)` | Positions of a network, as a `Placement`. `layered` is Sugiyama's method: cycles are reversed, nodes are put in layers along the edges, dummy nodes are added on long edges, and nodes are ordered by barycentre. `force` is Fruchterman-Reingold, from a fixed start, then spread until nothing overlaps. `tree` is the Reingold-Tilford tidy tree. `circular` and `grid` place nodes in node order. `planar` draws a graph that can be drawn without crossings in that way, with bends in parallel edges and loops; any other is a `domain_error`. |
 | `draw(network, layout, options)` | The `Scene` of a network in a layout. Default layout `layered`. A drawing over 4096 pixels is scaled down to fit. |
 | `network_of(graph)` | A `Network` of a `Graph`: the vertices `0` to `n-1` as circles. Weights are shown as labels when some weight is not 1. |
 | `expression_tree(expr)` | The tree of an `Expr`, with children in order. |

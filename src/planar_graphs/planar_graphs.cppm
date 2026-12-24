@@ -72,6 +72,20 @@ struct GridPoint {
 [[nodiscard]] auto convex_drawing(const Graph& g, std::optional<std::size_t> outer = std::nullopt)
     -> Result<std::vector<std::pair<double, double>>>;
 
+using Places = std::vector<std::pair<double, double>>;
+struct Relaxation {
+    double length{80.0};  // that the edges tend to
+    int rounds{400};      // fewer for large graphs: at most 2e8 pairs of a vertex and an edge or a vertex are looked at, but 20 rounds are made
+    // Adds forces of one's own to those on the vertices, from their places. A force of `length` moves a vertex by that much, or as far
+    // as it may go.
+    std::function<void(const Places& at, Places& force)> more{};
+};
+// A drawing with straight edges, evened out by forces: vertices push each other apart and away from the edges, edges pull their ends
+// together. No step is long enough to make a crossing (Bertault, 1999), so a drawing without crossings stays one, with the same order
+// of the edges around each vertex. Loops are left out of account. domain_error for a number of places that is not that of the vertices,
+// a place that is not finite or beyond 1e9 in magnitude, and a length outside 1e-6 to 1e6.
+[[nodiscard]] auto relaxed_drawing(const Graph& g, const Places& places, const Relaxation& how = {}) -> Result<Places>;
+
 // The graph without loops and parallel edges, with edges of weight 1 added at the end until every face of
 // a plane drawing is a triangle: 3n - 6 edges. domain_error if it is not planar or has fewer than three
 // vertices.
