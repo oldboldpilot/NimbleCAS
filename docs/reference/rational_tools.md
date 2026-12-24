@@ -22,7 +22,7 @@ import nimblecas.rational_tools;
 | `exact_power(base, unit, e)` | `base^e` by repeated squaring, for a type `T` with a member `multiply` that returns `Result<T>`; `unit` is `base^0` |
 | `rational_power(base, e)` | `base^e` for a `Rational` and exponent `std::size_t` |
 | `exact_square_root(r)` | The square root of `r` when it is rational, or none |
-| `SimplePole` | The term `residue / (x - at)` of a partial fraction |
+| `RationalPole` | The term `residue / (x - at)` of a partial fraction |
 | `simple_poles(numerator, quadratic)` | The two terms of `numerator / quadratic`, the one with the larger pole first |
 | `matrix_of(rows, cols, f)` | The matrix with entries `f(i, j)`, which is a `Rational` or `Result<Rational>` |
 | `row_of(m, i)` | Row `i` of matrix `m`; empty when there is no such row |

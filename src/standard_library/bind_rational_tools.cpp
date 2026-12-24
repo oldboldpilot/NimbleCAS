@@ -17,8 +17,8 @@ import nimblecas.rational_tools;
 
 namespace nimblecas {
 template <>
-struct Conversion<nimblecas::SimplePole> {
-    static inline auto to(const nimblecas::SimplePole& x) -> Value { return Value{Record{Field{"at", Conversion<std::remove_cvref_t<decltype(x.at)>>::to(x.at)}, Field{"residue", Conversion<std::remove_cvref_t<decltype(x.residue)>>::to(x.residue)}}}; }
+struct Conversion<nimblecas::RationalPole> {
+    static inline auto to(const nimblecas::RationalPole& x) -> Value { return Value{Record{Field{"at", Conversion<std::remove_cvref_t<decltype(x.at)>>::to(x.at)}, Field{"residue", Conversion<std::remove_cvref_t<decltype(x.residue)>>::to(x.residue)}}}; }
 };
 }  // namespace nimblecas
 namespace nimblecas {

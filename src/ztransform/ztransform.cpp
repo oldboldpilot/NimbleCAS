@@ -151,8 +151,8 @@ using Factors = std::vector<Expr>;
         return zip_results(c, pole).and_then(unpacked([&](const Rational& coefficient, const Rational& a) { return invert_pole(coefficient, a, term.power, n); }));
     }
     if (degree == 2 && term.power == 1) {
-        return simple_poles(term.numerator, term.factor).and_then([&](const std::array<SimplePole, 2>& poles) {
-            return try_transform(poles, [&](const SimplePole& pole) { return invert_pole(pole.residue, pole.at, 1, n); }).transform(Expr::sum);
+        return simple_poles(term.numerator, term.factor).and_then([&](const std::array<RationalPole, 2>& poles) {
+            return try_transform(poles, [&](const RationalPole& pole) { return invert_pole(pole.residue, pole.at, 1, n); }).transform(Expr::sum);
         });
     }
     return not_in_table();

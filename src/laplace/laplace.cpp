@@ -182,8 +182,8 @@ using Factors = std::vector<Expr>;
         if (rest.numerator() > 0) {
             return invert_oscillation(shift, rest, term.numerator.coefficient(1), term.numerator.coefficient(0), t);
         }
-        return simple_poles(term.numerator, term.factor).and_then([&](const std::array<SimplePole, 2>& poles) {
-            return try_transform(poles, [&](const SimplePole& pole) { return exponential_term(pole.residue, 0, pole.at, t); }).transform(Expr::sum);
+        return simple_poles(term.numerator, term.factor).and_then([&](const std::array<RationalPole, 2>& poles) {
+            return try_transform(poles, [&](const RationalPole& pole) { return exponential_term(pole.residue, 0, pole.at, t); }).transform(Expr::sum);
         });
     }));
 }

@@ -63,7 +63,7 @@ auto poles_back(const Values& c, const Rational& first, const Rational& second, 
     if (!poles) {
         return holds(poles == std::unexpected(MathError::overflow) || first == second || c.at(2).is_zero(), "two rational poles were refused");
     }
-    const auto term = [&](const SimplePole& pole) { return x.subtract(pole.at).and_then([&](const Rational& distance) { return pole.residue.divide(distance); }); };
+    const auto term = [&](const RationalPole& pole) { return x.subtract(pole.at).and_then([&](const Rational& distance) { return pole.residue.divide(distance); }); };
     const auto sum = term(poles->front()) + term(poles->back());
     const auto want = evaluate_at(numerator, x) / quadratic.and_then([&](const RationalPoly& q) { return evaluate_at(q, x); });
     return sum && want ? holds(*sum == *want, "the terms do not add up") : fuzz::skip();

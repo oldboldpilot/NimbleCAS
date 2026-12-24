@@ -41,7 +41,7 @@ auto polynomials(TestContext& t) -> void {
     t.expect(evaluate_at(RationalPoly{}, r(5)) == r(0), "the zero polynomial");
     t.expect_error(evaluate_at(p, r(kLargest)), MathError::overflow, "a value that is too large");
     // (x + 7) / (2 x^2 - 2) = 2 / (x - 1) - 3/2 / (x + 1)
-    t.with(simple_poles(RationalPoly::from_coeffs({r(7), r(1)}), RationalPoly::from_coeffs({r(-2), r(0), r(2)})), "two poles", [&](const std::array<SimplePole, 2>& poles) {
+    t.with(simple_poles(RationalPoly::from_coeffs({r(7), r(1)}), RationalPoly::from_coeffs({r(-2), r(0), r(2)})), "two poles", [&](const std::array<RationalPole, 2>& poles) {
         const auto& [first, second] = poles;
         t.expect(first.at == r(1) && first.residue == r(2) && second.at == r(-1) && second.residue == Rational::make(-3, 2), "at 1 and -1");
     });

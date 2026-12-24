@@ -36,8 +36,8 @@ auto exact_square_root(const Rational& r) -> std::optional<Rational> {
     return above && below ? Rational::make(*above, *below).transform([](const Rational& root) { return std::optional{root}; }).value_or(std::nullopt) : std::nullopt;
 }
 
-auto simple_poles(const RationalPoly& numerator, const RationalPoly& quadratic) -> Result<std::array<SimplePole, 2>> {
-    using Poles = std::array<SimplePole, 2>;
+auto simple_poles(const RationalPoly& numerator, const RationalPoly& quadratic) -> Result<std::array<RationalPole, 2>> {
+    using Poles = std::array<RationalPole, 2>;
     if (numerator.degree() > 1 || quadratic.degree() != 2) {
         return make_error<Poles>(MathError::domain_error);
     }
@@ -53,10 +53,10 @@ auto simple_poles(const RationalPoly& numerator, const RationalPoly& quadratic) 
         // `side` is the root or its negative, half of the way from the other pole to this one.
         const auto pole = [&](const Rational& side) {
             return side.subtract(shift).and_then([&](const Rational& at) {
-                return (evaluate_at(numerator, at) / (side.add(side) * a)).transform([&](const Rational& residue) { return SimplePole{.at = at, .residue = residue}; });
+                return (evaluate_at(numerator, at) / (side.add(side) * a)).transform([&](const Rational& residue) { return RationalPole{.at = at, .residue = residue}; });
             });
         };
-        return zip_results(pole(*root), root->negate().and_then(pole)).transform(unpacked([](const SimplePole& first, const SimplePole& second) { return Poles{first, second}; }));
+        return zip_results(pole(*root), root->negate().and_then(pole)).transform(unpacked([](const RationalPole& first, const RationalPole& second) { return Poles{first, second}; }));
     }));
 }
 

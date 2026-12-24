@@ -67,16 +67,16 @@ template <typename T>
 [[nodiscard]] auto exact_square_root(const Rational& r) -> std::optional<Rational>;
 
 // residue / (x - at)
-struct SimplePole {
+struct RationalPole {
     Rational at;
     Rational residue;
 
-    auto operator==(const SimplePole&) const -> bool = default;
+    auto operator==(const RationalPole&) const -> bool = default;
 };
 
 // The two terms of numerator / quadratic, the one with the larger pole first. domain_error unless the degrees are at
 // most 1 and exactly 2, not_implemented unless the poles are rational and different.
-[[nodiscard]] auto simple_poles(const RationalPoly& numerator, const RationalPoly& quadratic) -> Result<std::array<SimplePole, 2>>;
+[[nodiscard]] auto simple_poles(const RationalPoly& numerator, const RationalPoly& quadratic) -> Result<std::array<RationalPole, 2>>;
 
 // The matrix with the entries f(i, j), which is a Rational or a Result<Rational>.
 template <typename F>

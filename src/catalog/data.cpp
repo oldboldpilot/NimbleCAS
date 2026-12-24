@@ -9017,8 +9017,8 @@ squared_distance	template <std::ranges::input_range A, std::ranges::input_range 
 exact_power	template <typename T> auto exact_power(const T& base, const T& unit, std::size_t e) -> Result<T>	base^e by repeated squaring, for a T with a member multiply that returns a Result<T>; unit is base^0.	!	1typ
 rational_power	auto rational_power(const Rational& base, std::size_t e) -> Result<Rational>		!	1exponent
 exact_square_root	auto exact_square_root(const Rational& r) -> std::optional<Rational>	The square root of r when it is rational.	!	1non
-SimplePole	struct SimplePole	residue / (x - at)	!	1fract 1parti 1term
-simple_poles	auto simple_poles(const RationalPoly& numerator, const RationalPoly& quadratic) -> Result<std::array<SimplePole, 2>>	The two terms of numerator / quadratic, the one with the larger pole first. domain_error unless the degrees are at most 1 and exactly 2, not_implemented unless the poles are rational and different.	!	1abov 1another 1hand 1length 1matrix 1right 1sid 1singular 1when
+RationalPole	struct RationalPole	residue / (x - at)	!	1fract 1parti 1term
+simple_poles	auto simple_poles(const RationalPoly& numerator, const RationalPoly& quadratic) -> Result<std::array<RationalPole, 2>>	The two terms of numerator / quadratic, the one with the larger pole first. domain_error unless the degrees are at most 1 and exactly 2, not_implemented unless the poles are rational and different.	!	1abov 1another 1hand 1length 1matrix 1right 1sid 1singular 1when
 matrix_of	template <typename F> auto matrix_of(std::size_t rows, std::size_t cols, F f) -> Result<Matrix>	The matrix with the entries f(i, j), which is a Rational or a Result<Rational>.	!	1divis 1zero
 row_of	auto row_of(const Matrix& m, std::size_t i) -> std::vector<Rational>	Row i and column j of m; without elements when m has no such row or column.	!	1empty 1matrix
 column_of	auto column_of(const Matrix& m, std::size_t j) -> std::vector<Rational>		!	1matrix
