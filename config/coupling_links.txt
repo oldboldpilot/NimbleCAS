@@ -18,7 +18,6 @@ nimblecas.library.ratpoly nimblecas.library.rational exported again: who convert
 nimblecas.linear_systems nimblecas.dense_matrix its functions take and give this matrix; that interface is this one type and imports only core
 nimblecas.matrix nimblecas.ratpoly.rational the entries of the matrix are Rational
 nimblecas.matrix_functions nimblecas.matrix to split (goes with the one dense matrix type, BL-044)
-nimblecas.multivariate nimblecas.dense_matrix its functions take and give this matrix; that interface is this one type and imports only core
 nimblecas.polyhedra nimblecas.computational_geometry.place gives a Place; that interface is this one enumeration and imports nothing
 nimblecas.port.linear_solver nimblecas.plugin a port is an IPlugin
 nimblecas.ratpoly nimblecas.ratpoly.rational the coefficients are Rational; exported again for the users of polynomials
