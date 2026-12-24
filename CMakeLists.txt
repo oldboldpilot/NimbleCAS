@@ -5897,6 +5897,19 @@ target_link_libraries(round_green_tests
   PRIVATE nimblecas_round_green nimblecas_free_green nimblecas_product_green nimblecas_core nimblecas_testing std_module)
 add_test(NAME round_green_tests COMMAND round_green_tests)
 nimblecas_add_fuzz(round_green nimblecas_free_green nimblecas_product_green nimblecas_quadrature)
+# ---- nimblecas.layer_potentials : layer potentials and boundary integral equations in the plane ----
+add_library(nimblecas_layer_potentials ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_layer_potentials PUBLIC
+  FILE_SET CXX_MODULES FILES src/layer_potentials/layer_potentials.cppm)
+target_sources(nimblecas_layer_potentials PRIVATE src/layer_potentials/layer_potentials.cpp)
+target_link_libraries(nimblecas_layer_potentials
+  PUBLIC nimblecas_product_green nimblecas_core std_module
+  PRIVATE nimblecas_free_green nimblecas_matrix_functions nimblecas_special)
+add_executable(layer_potentials_tests tests/layer_potentials_tests.cpp)
+target_link_libraries(layer_potentials_tests
+  PRIVATE nimblecas_layer_potentials nimblecas_planar_green nimblecas_product_green nimblecas_round_green nimblecas_core nimblecas_testing std_module)
+add_test(NAME layer_potentials_tests COMMAND layer_potentials_tests)
+nimblecas_add_fuzz(layer_potentials nimblecas_free_green nimblecas_product_green)
 # ---- nimblecas.connecting_orbits : homoclinic and heteroclinic orbits ----
 add_library(nimblecas_connecting_orbits ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_connecting_orbits PUBLIC
