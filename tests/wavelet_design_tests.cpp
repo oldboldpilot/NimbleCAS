@@ -27,7 +27,7 @@ using RV = std::vector<double>;
 using QV = std::vector<BigRational>;
 
 [[nodiscard]] auto r(std::int64_t n, std::int64_t d = 1) -> BigRational {
-    return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value_or(BigRational{});
+    return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value_or(BigRational::from_int(-987654321));
 }
 [[nodiscard]] auto close(const RV& got, const RV& want, double tolerance = 1e-10) -> bool {
     return std::ranges::equal(got, want, [tolerance](double a, double b) {

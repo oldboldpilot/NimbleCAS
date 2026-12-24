@@ -26,7 +26,7 @@ auto near(const Result<double>& a, double b, double tol = 1e-10) -> bool {
 }
 
 auto matrix(const std::vector<std::vector<double>>& rows) -> RealMatrix {
-    return from_rows(rows).transform([&](const auto& value) -> RealMatrix { return value; }).value_or(RealMatrix{});
+    return from_rows(rows).value_or(RealMatrix{});
 }
 
 auto close(TestContext& t, const RealMatrix& a, const std::vector<std::vector<double>>& b,
@@ -41,13 +41,13 @@ auto close(TestContext& t, const RealMatrix& a, const std::vector<std::vector<do
 
 auto second_order() -> StateSpace {
     return make_state_space(matrix({{0, 1}, {-2, -3}}), matrix({{0}, {1}}), matrix({{1, 0}}),
-                            matrix({{0}})).transform([&](const auto& value) -> StateSpace { return value; }).value_or(StateSpace{});
+                            matrix({{0}})).value_or(StateSpace{});
 }
 
 auto three_state() -> StateSpace {
     return make_state_space(matrix({{-1, 2, 0}, {0, -3, 1}, {1, 0, -4}}),
                             matrix({{1, 0}, {0, 1}, {1, 1}}), matrix({{1, 0, 1}, {0, 1, 0}}),
-                            zeros(2, 2)).transform([&](const auto& value) -> StateSpace { return value; }).value_or(StateSpace{});
+                            zeros(2, 2)).value_or(StateSpace{});
 }
 
 auto tf(Poly num, Poly den, double dt = 0.0, double delay = 0.0) -> Result<TransferFunction> {

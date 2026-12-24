@@ -40,7 +40,7 @@ auto cx(std::int64_t re, std::int64_t im) -> Complex {
 
 // Build a ComplexMatrix from a list of rows; asserts construction succeeded.
 auto mat(std::vector<std::vector<Complex>> rows) -> ComplexMatrix {
-    return ComplexMatrix::from_rows(std::move(rows)).transform([&](const auto& value) -> ComplexMatrix { return value; }).value_or(ComplexMatrix{});
+    return ComplexMatrix::from_rows(std::move(rows)).value_or(ComplexMatrix{});
 }
 
 // Do the multisets `got` and `expected` coincide up to ordering and tolerance `tol`?

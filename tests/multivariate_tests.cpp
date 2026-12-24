@@ -24,7 +24,7 @@ auto close(const Result<double>& a, double b, double tolerance = 1e-9) -> bool {
     return a.transform([&](double value) { return std::abs(value - b) <= tolerance * std::abs(b) + 1e-12; }).value_or(false);
 }
 
-auto matrix(std::vector<Values> rows) -> RealMatrix { return RealMatrix::from_rows(rows).transform([&](const auto& value) -> RealMatrix { return value; }).value_or(RealMatrix{}); }
+auto matrix(std::vector<Values> rows) -> RealMatrix { return RealMatrix::from_rows(rows).value_or(RealMatrix{}); }
 
 const std::vector<Values> kFlowers{
     {4.0, 2.0, 0.60}, {4.2, 2.1, 0.59}, {3.9, 2.0, 0.58}, {4.3, 2.1, 0.62}, {4.1, 2.2, 0.63},

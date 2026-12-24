@@ -32,7 +32,7 @@ auto refused(const Result<T>& r, MathError error) -> bool {
     return !r && r.error() == error;
 }
 auto graph(std::size_t n, std::vector<Edge> edges, Directedness d = Directedness::undirected) -> Graph {
-    return Graph::make(n, std::move(edges), d).transform([&](const auto& value) -> Graph { return value; }).value_or(Graph{});
+    return Graph::make(n, std::move(edges), d).value_or(Graph{});
 }
 
 // 34 members and 78 friendships (Zachary, 1977), numbered from 0.

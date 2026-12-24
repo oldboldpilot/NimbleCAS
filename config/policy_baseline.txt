@@ -386,9 +386,6 @@ error-by-hand 7 src/wave_mechanics/wave_mechanics.cpp
 error-by-hand 22 src/wavelets/wavelets.cppm
 error-by-hand 2 src/webexport/webexport.cppm
 error-by-hand 30 src/yieldcurve/yieldcurve.cpp
-error-by-hand 1 tests/bigalgpoly_tests.cpp
-error-by-hand 1 tests/extrapolation_tests.cpp
-error-by-hand 2 tests/feature_diffeq_tests.cpp
 error-by-hand 1 tests/fuzz/adaptive_fuzz.cpp
 error-by-hand 1 tests/fuzz/algebraic_geometry_fuzz.cpp
 error-by-hand 1 tests/fuzz/bifurcation_fuzz.cpp
@@ -414,7 +411,6 @@ error-by-hand 1 tests/fuzz/pde_symmetry_fuzz.cpp
 error-by-hand 6 tests/fuzz/planar_systems_fuzz.cpp
 error-by-hand 2 tests/modgcd_sgee_ops.h
 unchecked-value 124 examples/finance_showcase.cpp
-unchecked-value 9 tests/finance_tests.cpp
 unchecked-value 11 tests/fuzz/abelian_group_fuzz.cpp
 unchecked-value 2 tests/fuzz/algnum_fuzz.cpp
 unchecked-value 2 tests/fuzz/bigalgnum_fuzz.cpp

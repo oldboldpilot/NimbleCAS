@@ -27,7 +27,7 @@ auto near(TestContext& t, const Result<double>& got, double want, double absolut
 }
 auto q(std::int64_t a, std::int64_t b = 1) -> Rational { return Rational::make(a, b).value_or(Rational::from_int(-987654321)); }
 auto matrix(std::vector<std::vector<Rational>> rows) -> Matrix { return Matrix::from_rows(std::move(rows)).value_or(Matrix::zero(0, 0)); }
-auto real(std::size_t n, std::vector<double> v) -> ZMatrix { return ZMatrix::from_real(n, n, v).transform([&](const auto& value) -> ZMatrix { return value; }).value_or(ZMatrix{}); }
+auto real(std::size_t n, std::vector<double> v) -> ZMatrix { return ZMatrix::from_real(n, n, v).value_or(ZMatrix{}); }
 auto poly(std::vector<std::int64_t> c) -> RationalPoly {
     std::vector<Rational> r;
     std::ranges::transform(c, std::back_inserter(r), [](std::int64_t v) { return q(v); });

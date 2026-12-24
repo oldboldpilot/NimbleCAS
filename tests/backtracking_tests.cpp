@@ -294,7 +294,7 @@ auto knights(std::int64_t rows, std::int64_t columns) -> Graph {
             }
         }
     }
-    return Graph::make(static_cast<std::size_t>(rows * columns), std::move(edges)).transform([&](const auto& value) -> Graph { return value; }).value_or(Graph{});
+    return Graph::make(static_cast<std::size_t>(rows * columns), std::move(edges)).value_or(Graph{});
 }
 
 auto hamiltonian(TestContext& t) -> void {

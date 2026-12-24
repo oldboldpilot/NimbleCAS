@@ -74,13 +74,13 @@ auto known(TestContext& t) -> void {
     for (const auto& [name, want] : cases) {
         const auto p = elementary_product(name, "z", "n");
         const auto v = p.and_then([](const ElementaryProduct& e) {
-            return infinite_product([&](std::int64_t n) { return eval_complex(e.factor, {{"z", {0.7, 0.2}}, {"n", static_cast<double>(n)}}).value_or(C{}); }, e.from);
+            return infinite_product([&](std::int64_t n) { return eval_complex(e.factor, {{"z", {0.7, 0.2}}, {"n", static_cast<double>(n)}}).value_or(C{std::nan("")}); }, e.from);
         });
         t.expect_that(eval_complex(p->first, {{"z", {0.7, 0.2}}}), [&](const auto& got) { return v && std::abs(v->value * got - want) < 1e-9; }, name);
     }
     const auto g = elementary_product("gamma", "z", "n");
     const auto v = g.and_then([](const ElementaryProduct& e) {
-        return infinite_product([&](std::int64_t n) { return eval_complex(e.factor, {{"z", 0.5}, {"n", static_cast<double>(n)}}).value_or(C{}); }, e.from);
+        return infinite_product([&](std::int64_t n) { return eval_complex(e.factor, {{"z", 0.5}, {"n", static_cast<double>(n)}}).value_or(C{std::nan("")}); }, e.from);
     });
     t.expect(v && std::abs(v->value * 2.0 - std::sqrt(pi)) < 1e-9, "gamma(1/2)");
     const auto error = [](std::string_view f, std::string_view n) { return elementary_product(f, "z", n).error_or(MathError::undefined_value); };

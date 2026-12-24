@@ -35,7 +35,7 @@ auto laplacian(std::size_t n) -> SparseRows {
             }
         }
     }
-    return assemble_rows(n * n, n * n, entries).transform([&](const auto& value) -> SparseRows { return value; }).value_or(SparseRows{});
+    return assemble_rows(n * n, n * n, entries).value_or(SparseRows{});
 }
 // Bilinear interpolation from (n - 1)/2 to n points in each direction.
 auto bilinear(std::size_t n) -> Prolongation {

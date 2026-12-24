@@ -22,7 +22,7 @@ using Points = std::vector<PlanePoint>;
 
 auto q(std::int64_t n, std::int64_t d = 1) -> BigRational { return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value_or(BigRational::from_int(-987654321)); }
 auto z(std::int64_t n, std::int64_t d = 1) -> RootSum { return RootSum::from_rational(q(n, d)); }
-auto root(std::int64_t n) -> RootSum { return RootSum::root_of(q(n)).transform([&](const auto& value) -> RootSum { return value; }).value_or(RootSum{}); }
+auto root(std::int64_t n) -> RootSum { return RootSum::root_of(q(n)).value_or(RootSum::from_int(-987654321)); }
 auto at(std::int64_t x, std::int64_t y) -> PlanePoint { return plane_point(q(x), q(y)); }
 constexpr auto kDomain = std::unexpected(MathError::domain_error);
 constexpr auto kOverflow = std::unexpected(MathError::overflow);

@@ -19,7 +19,7 @@ namespace {
 using Numbers = std::vector<std::int64_t>;
 
 auto q(std::int64_t n, std::int64_t d = 1) -> BigRational { return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value_or(BigRational::from_int(-987654321)); }
-auto solve(IntegerProgram p) -> IntegerSolution { return maximize_integer(p).transform([&](const auto& value) -> IntegerSolution { return value; }).value_or(IntegerSolution{}); }
+auto solve(IntegerProgram p) -> IntegerSolution { return maximize_integer(p).value_or(IntegerSolution{}); }
 
 }  // namespace
 

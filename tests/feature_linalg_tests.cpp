@@ -108,7 +108,7 @@ auto matrix_of_rows(std::vector<std::vector<Rational>> rows) -> Matrix { return 
 }
 
 [[nodiscard]] auto cmat(std::vector<std::vector<Complex>> rows) -> ComplexMatrix {
-    return ComplexMatrix::from_rows(std::move(rows)).transform([&](const auto& value) -> ComplexMatrix { return value; }).value_or(ComplexMatrix{});
+    return ComplexMatrix::from_rows(std::move(rows)).value_or(ComplexMatrix{});
 }
 
 // --- polynomial / spectral helpers ------------------------------------------

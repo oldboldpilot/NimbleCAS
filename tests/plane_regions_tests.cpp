@@ -25,7 +25,7 @@ auto q(std::int64_t n, std::int64_t d = 1) -> BigRational { return BigRational::
 auto z(std::int64_t n, std::int64_t d = 1) -> RootSum { return RootSum::from_rational(q(n, d)); }
 auto at(std::int64_t x, std::int64_t y) -> PlanePoint { return plane_point(q(x), q(y)); }
 auto box(std::int64_t x, std::int64_t y, std::int64_t u, std::int64_t v) -> Points { return {at(x, y), at(u, y), at(u, v), at(x, v)}; }
-auto region(const Loops& loops, FillRule rule = FillRule::nonzero) -> PlaneRegion { return PlaneRegion::make(loops, rule).transform([&](const auto& value) -> PlaneRegion { return value; }).value_or(PlaneRegion{}); }
+auto region(const Loops& loops, FillRule rule = FillRule::nonzero) -> PlaneRegion { return PlaneRegion::make(loops, rule).value_or(PlaneRegion{}); }
 auto near(const Result<RootSum>& x, double want) -> bool { return x.and_then([](const RootSum& v) { return v.approximate(); }).transform([&](const auto& value) -> bool { return std::abs(value - want) < 1e-12 * want; }).value_or(false); }
 constexpr auto kDomain = std::unexpected(MathError::domain_error);
 constexpr auto kOverflow = std::unexpected(MathError::overflow);

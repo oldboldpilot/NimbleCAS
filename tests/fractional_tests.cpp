@@ -31,7 +31,7 @@ auto fails(const auto& r, MathError e) -> bool { return !r && r.error() == e; }
 
 auto sum(std::initializer_list<PowerTerm> terms) -> PowerSum {
     const std::vector<PowerTerm> v(terms);
-    return PowerSum::make(v).transform([&](const auto& value) -> PowerSum { return value; }).value_or(PowerSum{});
+    return PowerSum::make(v).value_or(PowerSum{});
 }
 
 auto monomial(Rational c, Rational p) -> PowerSum { return sum({{c, p}}); }

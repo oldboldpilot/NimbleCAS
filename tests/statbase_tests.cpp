@@ -22,7 +22,7 @@ auto relative(const Result<double>& a, double b, double tolerance) -> bool {
 }
 
 auto matrix(std::vector<std::vector<double>> rows) -> RealMatrix {
-    return RealMatrix::from_rows(rows).transform([&](const auto& value) -> RealMatrix { return value; }).value_or(RealMatrix{});
+    return RealMatrix::from_rows(rows).value_or(RealMatrix{});
 }
 
 }  // namespace

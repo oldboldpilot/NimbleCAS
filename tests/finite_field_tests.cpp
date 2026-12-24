@@ -24,14 +24,14 @@ using Words = std::vector<u64>;
 
 auto n64(std::int64_t v) -> BigInt { return BigInt::from_i64(v); }
 auto field(u64 p, std::size_t n) -> Result<Field> { return Field::extension(p, n); }
-auto byte(const Field& f, int v) -> Element { return f.from_index(n64(v)).transform([&](const auto& value) -> Element { return value; }).value_or(Element{}); }
+auto byte(const Field& f, int v) -> Element { return f.from_index(n64(v)).value_or(Element{}); }
 auto index(const Field& f, const Result<Element>& a) -> std::int64_t {
     const auto i = a ? f.index_of(*a) : make_error<BigInt>(a.error());
     return i ? std::stoll(i->to_string()) : -1;
 }
 // A polynomial over the prime field, constant term first.
 auto poly(const PolynomialRing& r, std::initializer_list<std::int64_t> c) -> FieldPoly {
-    return r.from_integers(std::vector<std::int64_t>(c)).transform([&](const auto& value) -> FieldPoly { return value; }).value_or(FieldPoly{});
+    return r.from_integers(std::vector<std::int64_t>(c)).value_or(FieldPoly{});
 }
 auto factors_as(const PolynomialRing& r, const FieldPoly& f, std::int64_t leading,
                 const std::vector<std::pair<FieldPoly, std::size_t>>& want) -> bool {

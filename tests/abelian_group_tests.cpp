@@ -44,10 +44,10 @@ auto matrix(const std::vector<std::vector<std::int64_t>>& rows) -> BigMatrix {
             out.back().push_back(BigRational::from_int(v));
         }
     }
-    return BigMatrix::from_rows(std::move(out)).transform([&](const auto& value) -> BigMatrix { return value; }).value_or(BigMatrix{});
+    return BigMatrix::from_rows(std::move(out)).value_or(BigMatrix{});
 }
 auto order_of(const AbelianGroup& g, const Vector& x) -> std::optional<BigInt> {
-    return g.element_order(x).transform([&](const auto& value) -> std::optional<BigInt> { return value; }).value_or(std::optional<BigInt>{});
+    return g.element_order(x).value_or(std::optional<BigInt>{});
 }
 auto same(const std::vector<BigRationalPoly>& a, const std::vector<BigRationalPoly>& b) -> bool {
     return std::ranges::equal(a, b, [](const auto& x, const auto& y) { return x.is_equal(y); });

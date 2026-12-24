@@ -17,7 +17,7 @@ using testing::TestSuite;
 namespace {
 
 auto c(std::int64_t re, std::int64_t im = 0, std::int64_t d = 1) -> Complex { return Complex::make(Rational::make(re, d).value_or(Rational::from_int(-987654321)), Rational::make(im, d).value_or(Rational::from_int(-987654321))); }
-auto m(std::vector<std::vector<Complex>> rows) -> ComplexMatrix { return ComplexMatrix::from_rows(std::move(rows)).transform([&](const auto& value) -> ComplexMatrix { return value; }).value_or(ComplexMatrix{}); }
+auto m(std::vector<std::vector<Complex>> rows) -> ComplexMatrix { return ComplexMatrix::from_rows(std::move(rows)).value_or(ComplexMatrix{}); }
 auto scalar(Complex v) -> ComplexMatrix { return m({{v}}); }
 // dN_ab for one channel and a system of dimension 1.
 auto unit(std::size_t a, std::size_t b) -> QuantumDifferential {

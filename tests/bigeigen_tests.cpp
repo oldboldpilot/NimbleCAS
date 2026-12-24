@@ -49,7 +49,7 @@ namespace {
         }
         r.push_back(std::move(rr));
     }
-    return BigMatrix::from_rows(std::move(r)).transform([&](const auto& value) -> BigMatrix { return value; }).value_or(BigMatrix{});
+    return BigMatrix::from_rows(std::move(r)).value_or(BigMatrix{});
 }
 
 // A dense polynomial equality helper: does the returned coefficient vector match `expected`

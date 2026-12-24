@@ -18,11 +18,11 @@ constexpr cd i_unit{0.0, 1.0};
 auto near(TestContext& t, const Result<double>& got, double want, double absolute, std::string_view what) -> void {
     t.expect_that(got, [&](double value) { return std::abs(value - want) <= absolute; }, std::format("{}: {}, not {}", what, got.value_or(std::nan("")), want));
 }
-auto matrix(const std::vector<std::vector<cd>>& rows) -> StateMatrix { return StateMatrix::from_rows(rows).transform([&](const auto& value) -> StateMatrix { return value; }).value_or(StateMatrix{}); }
+auto matrix(const std::vector<std::vector<cd>>& rows) -> StateMatrix { return StateMatrix::from_rows(rows).value_or(StateMatrix{}); }
 auto same(const StateMatrix& a, const StateMatrix& b) -> double { return add(a, b.scaled(-1)).transform([&](const auto& value) -> double { return value.size(); }).value_or(std::nan("")); }
-auto bell() -> StateMatrix { return pure_state(std::array<cd, 4>{1, 0, 0, 1}).transform([&](const auto& value) -> StateMatrix { return value; }).value_or(StateMatrix{}); }
+auto bell() -> StateMatrix { return pure_state(std::array<cd, 4>{1, 0, 0, 1}).value_or(StateMatrix{}); }
 // p |Phi+><Phi+| + (1 - p) / 4.
-auto werner(double p) -> StateMatrix { return add(bell().scaled(p), StateMatrix::identity(4).scaled((1 - p) / 4)).transform([&](const auto& value) -> StateMatrix { return value; }).value_or(StateMatrix{}); }
+auto werner(double p) -> StateMatrix { return add(bell().scaled(p), StateMatrix::identity(4).scaled((1 - p) / 4)).value_or(StateMatrix{}); }
 
 auto matrices(TestContext& t) -> void {
     const auto y = matrix({{0, -i_unit}, {i_unit, 0}});

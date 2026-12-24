@@ -28,11 +28,11 @@ auto ratio(std::int64_t n, std::int64_t d) -> Rational { return Rational::make(n
 // Parse a decimal literal that may exceed the int64 range (test fixtures only; the
 // value is expected to be well-formed and in range).
 [[nodiscard]] auto i128(std::string_view s) -> Int128 {
-    return int128_from_string(s).transform([&](const auto& value) -> Int128 { return value; }).value_or(Int128{});
+    return int128_from_string(s).value_or(nimblecas::int128_from_i64(-987654321));
 }
 
 [[nodiscard]] auto r128(Int128 n, Int128 d) -> Rational128 {
-    return Rational128::make(n, d).transform([&](const auto& value) -> Rational128 { return value; }).value_or(Rational128{});
+    return Rational128::make(n, d).value_or(Rational128::from_int(-987654321));
 }
 
 // The extreme signed 128-bit values, as decimal strings.

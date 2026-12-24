@@ -18,7 +18,7 @@ namespace {
 
 using Numbers = std::vector<std::size_t>;
 
-auto graph(std::size_t n, std::vector<Edge> edges) -> Graph { return Graph::make(n, std::move(edges)).transform([&](const auto& value) -> Graph { return value; }).value_or(Graph{}); }
+auto graph(std::size_t n, std::vector<Edge> edges) -> Graph { return Graph::make(n, std::move(edges)).value_or(Graph{}); }
 
 }  // namespace
 

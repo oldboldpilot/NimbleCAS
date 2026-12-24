@@ -224,7 +224,7 @@ auto main() -> int {
                       t.expect(merged.phases == 4 && merged.dummy_runs == 0, "33 runs are level 4");
                   });
                   t.expect_that(sorting::external_sort(std::vector{3, 1, 2}, {.memory = 1, .tapes = 3}), [&](const auto& value) {
-                      return value .values == std::vector{1, 2, 3};
+                      return value.values == std::vector{1, 2, 3};
                   }, "external");
                   t.expect(!sorting::external_sort(std::vector{3}, {.memory = 1, .tapes = 2}), "tapes");
               })

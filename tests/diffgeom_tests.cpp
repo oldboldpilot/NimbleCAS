@@ -61,11 +61,11 @@ auto sphere() -> ParametricSurface {
 // Profile angle u, axis angle v.
 auto torus() -> ParametricSurface {
     const Expr rho = plus({sym("R"), mul({sym("r"), fn("cos", u)})});
-    return surface_of_revolution(rho, mul({sym("r"), fn("sin", u)}), "u", "v").transform([&](const auto& value) -> ParametricSurface { return value; }).value_or(ParametricSurface{});
+    return surface_of_revolution(rho, mul({sym("r"), fn("sin", u)}), "u", "v").value_or(ParametricSurface{});
 }
 
 auto catenoid() -> ParametricSurface {
-    return surface_of_revolution(fn("cosh", u), u, "u", "v").transform([&](const auto& value) -> ParametricSurface { return value; }).value_or(ParametricSurface{});
+    return surface_of_revolution(fn("cosh", u), u, "u", "v").value_or(ParametricSurface{});
 }
 
 auto helicoid() -> ParametricSurface {
@@ -73,7 +73,7 @@ auto helicoid() -> ParametricSurface {
 }
 
 auto pseudosphere() -> ParametricSurface {
-    return surface_of_revolution(fn("sech", u), plus({u, neg(fn("tanh", u))}), "u", "v").transform([&](const auto& value) -> ParametricSurface { return value; }).value_or(ParametricSurface{});
+    return surface_of_revolution(fn("sech", u), plus({u, neg(fn("tanh", u))}), "u", "v").value_or(ParametricSurface{});
 }
 
 auto helix() -> ParametricCurve {

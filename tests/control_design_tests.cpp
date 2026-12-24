@@ -24,7 +24,7 @@ auto near(const Result<double>& a, const Result<double>& b, double tol = 1e-10) 
 }
 
 auto matrix(const std::vector<std::vector<double>>& rows) -> RealMatrix {
-    return lti::from_rows(rows).transform([&](const auto& value) -> RealMatrix { return value; }).value_or(RealMatrix{});
+    return lti::from_rows(rows).value_or(RealMatrix{});
 }
 
 auto close(TestContext& t, const RealMatrix& a, const std::vector<std::vector<double>>& b,
@@ -43,7 +43,7 @@ auto plant(const std::vector<std::vector<double>>& a, const std::vector<std::vec
     const auto am = matrix(a);
     const auto bm = matrix(b);
     const auto cm = matrix(c);
-    return lti::make_state_space(am, bm, cm, lti::zeros(cm.rows, bm.cols), dt).transform([&](const auto& value) -> StateSpace { return value; }).value_or(StateSpace{});
+    return lti::make_state_space(am, bm, cm, lti::zeros(cm.rows, bm.cols), dt).value_or(StateSpace{});
 }
 
 auto at(const Expr& e, const std::unordered_map<std::string, double>& values) -> double {
@@ -348,7 +348,7 @@ auto main() -> int {
               })
         .test("describing functions (closed forms, scipy quad)",
               [](TestContext& t) {
-                  t.expect_that(describing_function([](double v) { return v * v * v; }, 2), [&](const auto& value) { return near(value .real(), 3.0, 1e-9); }, "cubic");
+                  t.expect_that(describing_function([](double v) { return v * v * v; }, 2), [&](const auto& value) { return near(value.real(), 3.0, 1e-9); }, "cubic");
                   const auto sat = [](double v) { return std::clamp(3 * v, -3.0, 3.0); };
                   t.expect_that(describing_function(sat, 2.5), [&](const auto& value) { return near(value.real(), df_saturation(3, 1, 2.5), 1e-8); }, "saturation");
                   const auto relay = [](double v) { return v > 0 ? 2.0 : v < 0 ? -2.0 : 0.0; };
@@ -376,7 +376,7 @@ auto main() -> int {
                       t.expect_that(popov_criterion(g, 100), [&](const auto& value) { return value.satisfied; }, "popov goes further");
                   });
                   t.expect_that(lti::make_transfer({1}, {6, 11, 6, 1}).and_then([&](const auto& value) { return popov_criterion(value, 1000); }), [&](const auto& got) {
-                      return !got .satisfied;
+                      return !got.satisfied;
                   }, "beyond the linear gain 60");
                   // m = u v^H with two scalar blocks: mu = |u1 v1| + |u2 v2| (by hand).
                   const std::vector<std::vector<Complex>> m{{{0.5, 0.5}, {-1, 1}}, {1, {0, 2}}};

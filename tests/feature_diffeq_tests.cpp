@@ -168,11 +168,9 @@ auto main() -> int {
                   // (Note u1'=u2, u2'=-u1 would instead give u2 -> -sin; this standard
                   // orientation is the one matching the cos/sin expectations below.)
                   const SystemOperator rot = [](const SeriesVec& u) -> Result<SeriesVec> {
-                      auto neg = u[1].scale(Rational::from_int(-1));  // -u2
-                      if (!neg) {
-                          return make_error<SeriesVec>(neg.error());
-                      }
-                      return SeriesVec{*neg, u[0]};  // u1' = -u2, u2' = u1
+                      return u[1].scale(Rational::from_int(-1)).and_then([&](const auto& neg) -> Result<SeriesVec> {
+                          return SeriesVec{neg, u[0]};
+                      });  // u1' = -u2, u2' = u1
                   };
                   auto rsol = solve_first_order_system(
                       rot, {Rational::from_int(1), Rational::from_int(0)}, order);
@@ -361,11 +359,9 @@ auto main() -> int {
                               // CROSS: the DAE's underlying reduction x' = 2x must match a DIRECT ode
                               // solve on that equivalent scalar system.
                               const SystemOperator twice = [](const SeriesVec& u) -> Result<SeriesVec> {
-                                  auto d = u[0].scale(Rational::from_int(2));
-                                  if (!d) {
-                                      return make_error<SeriesVec>(d.error());
-                                  }
-                                  return SeriesVec{*d};
+                                  return u[0].scale(Rational::from_int(2)).and_then([&](const auto& d) -> Result<SeriesVec> {
+                                      return SeriesVec{d};
+                                  });
                               };
                               auto direct = solve_first_order_system(twice, {Rational::from_int(1)}, order);
                               t.expect(direct.has_value() && direct->front().is_equal(sol->x[0]),

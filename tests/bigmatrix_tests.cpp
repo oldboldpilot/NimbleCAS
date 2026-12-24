@@ -52,7 +52,7 @@ auto ratio(std::int64_t n, std::int64_t d) -> Rational { return Rational::make(n
         }
         r.push_back(std::move(rr));
     }
-    return BigMatrix::from_rows(std::move(r)).transform([&](const auto& value) -> BigMatrix { return value; }).value_or(BigMatrix{});
+    return BigMatrix::from_rows(std::move(r)).value_or(BigMatrix{});
 }
 
 // Build an int64-Rational Matrix from integer rows (for promotion / cross-check tests).

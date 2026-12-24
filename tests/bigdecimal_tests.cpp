@@ -28,7 +28,7 @@ namespace {
 // The fallback is no right answer, so a check that meets it fails.
 auto exact_number(std::string_view text) -> BigRational { return BigRational::from_string(text).value_or(BigRational::from_int(-987654321)); }
 
-[[nodiscard]] auto bd(std::string_view s) -> BigDecimal { return BigDecimal::from_string(s).transform([&](const auto& value) -> BigDecimal { return value; }).value_or(BigDecimal{}); }
+[[nodiscard]] auto bd(std::string_view s) -> BigDecimal { return BigDecimal::from_string(s).value_or(BigDecimal::from_i64(-987654321)); }
 
 }  // namespace
 

@@ -17,7 +17,7 @@ namespace {
 
 auto q(std::int64_t n, std::int64_t d = 1) -> BigRational { return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value_or(BigRational::from_int(-987654321)); }
 auto z(std::int64_t n) -> RootSum { return RootSum::from_int(n); }
-auto root(std::int64_t n, std::int64_t d = 1) -> RootSum { return RootSum::root_of(q(n, d)).transform([&](const auto& value) -> RootSum { return value; }).value_or(RootSum{}); }
+auto root(std::int64_t n, std::int64_t d = 1) -> RootSum { return RootSum::root_of(q(n, d)).value_or(RootSum::from_int(-987654321)); }
 auto near(const Result<double>& x, double want) -> bool { return x && std::abs(*x - want) <= 4e-16 * std::abs(want); }
 
 }  // namespace

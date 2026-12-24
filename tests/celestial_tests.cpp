@@ -182,7 +182,7 @@ auto main() -> int {
                   const Expr p = sym("p");
                   const Expr q = sym("q");
                   const auto same = [](const Expr& a, const Expr& b) {
-                      return nimblecas::expand(a).value_or(Expr::symbol("missing")).is_equivalent_to(nimblecas::expand(b).value_or(Expr::symbol("missing")));
+                      return zip_results(nimblecas::expand(a), nimblecas::expand(b)).transform([](const auto& both) { return std::get<0>(both).is_equivalent_to(std::get<1>(both)); }).value_or(false);
                   };
                   // f = 1 - u t^2/2 + u p t^3/2 + u(u - 15p^2 + 3q) t^4/24
                   t.expect(fg->F[1] == I(0), "F_1 = 0");
@@ -295,8 +295,7 @@ auto main() -> int {
                   const Expr want = Expr::sum(
                       {ipow(lam, 4), ipow(lam, 2), Expr::product({expr_ratio(27, 4), mu}),
                        Expr::product({expr_ratio(-27, 4), ipow(mu, 2)})});
-                  t.expect_that(cp, [&](const auto& got) { return nimblecas::expand(got).value_or(Expr::symbol("missing")).is_equivalent_to(
-                                                 nimblecas::expand(want).value_or(Expr::symbol("missing"))); },
+                  t.expect_that(cp, [&](const auto& got) { return zip_results(nimblecas::expand(got), nimblecas::expand(want)).transform([](const auto& both) { return std::get<0>(both).is_equivalent_to(std::get<1>(both)); }).value_or(false); },
                            std::format("L4 characteristic polynomial, got {}",
                                        cp ? cp->to_string() : "error"));
                   // Routh: discriminant 1 - 27 mu + 27 mu^2 (> 0 <=> 27 mu (1 - mu) < 1).
@@ -377,7 +376,7 @@ auto main() -> int {
                        Expr::sum({expr_ratio(1, 2),
                                   Expr::product({expr_ratio(-3, 4), ipow(sin_i, 2)})})});
                   t.expect_that(nimblecas::expand(Expr::sum({*R, Expr::product({I(-1), Rwant})})), [&](const auto& value) {
-                      return value .is_equivalent_to(I(0));
+                      return value.is_equivalent_to(I(0));
                   }, std::format("<R> closed form, got {}", R->to_string()));
                   // Secular rates from Lagrange's planetary equations vs the textbook forms
                   // (n = sqrt(mu/a^3), p = a(1 - e^2)), each a proof modulo the adjoined roots.

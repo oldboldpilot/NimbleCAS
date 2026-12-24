@@ -347,7 +347,7 @@ auto main() -> int {
 
                   // Boundary reductions.
                   t.expect_that(BigInt::from_u64(12345) .modpow(BigInt::from_u64(678), BigInt::from_u64(1)), [&](const auto& value) {
-                      return value .is_zero();
+                      return value.is_zero();
                   }, "anything mod 1 is 0");
                   t.expect_that(BigInt::from_u64(12345) .modpow(BigInt{}, BigInt::from_u64(97)), [&](const auto& value) {
                       return value == BigInt::from_u64(1);

@@ -27,7 +27,7 @@ auto present(const auto& result) {
 
 constexpr auto kDomain = std::unexpected(MathError::domain_error);
 
-auto graph(std::size_t n, std::vector<Edge> edges) -> Graph { return Graph::make(n, std::move(edges)).transform([&](const auto& value) -> Graph { return value; }).value_or(Graph{}); }
+auto graph(std::size_t n, std::vector<Edge> edges) -> Graph { return Graph::make(n, std::move(edges)).value_or(Graph{}); }
 auto rotation_of(const Graph& g) -> Rotation { return planarity(g).transform([&](const auto& value) -> Rotation { return value.rotation; }).value_or(Rotation{}); }
 
 auto turn(GridPoint a, GridPoint b, GridPoint c) -> std::int64_t {

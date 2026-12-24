@@ -19,7 +19,7 @@ namespace {
 
 auto big(std::int64_t x) -> BigInt { return BigInt::from_i64(x); }
 auto bigs(std::initializer_list<std::int64_t> x) -> std::vector<BigInt> { return x | std::views::transform(big) | std::ranges::to<std::vector<BigInt>>(); }
-auto make(std::size_t n, std::vector<Pair> relations) -> Poset { return Poset::from_relations(n, relations).transform([&](const auto& value) -> Poset { return value; }).value_or(Poset{}); }
+auto make(std::size_t n, std::vector<Pair> relations) -> Poset { return Poset::from_relations(n, relations).value_or(Poset{}); }
 
 }  // namespace
 

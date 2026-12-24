@@ -146,7 +146,7 @@ namespace {
         }
         r.push_back(std::move(rr));
     }
-    return BigMatrix::from_rows(std::move(r)).transform([&](const auto& value) -> BigMatrix { return value; }).value_or(BigMatrix{});
+    return BigMatrix::from_rows(std::move(r)).value_or(BigMatrix{});
 }
 
 // Horner evaluation of a low-degree-first BigRational polynomial at x (all infallible).

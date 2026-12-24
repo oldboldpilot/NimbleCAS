@@ -29,10 +29,10 @@ using Ids = std::vector<EdgeId>;
 using Longs = std::vector<std::int64_t>;
 
 auto undirected(std::size_t n, std::vector<Edge> edges) -> Graph {
-    return Graph::make(n, std::move(edges)).transform([&](const auto& value) -> Graph { return value; }).value_or(Graph{});
+    return Graph::make(n, std::move(edges)).value_or(Graph{});
 }
 auto directed(std::size_t n, std::vector<Edge> edges) -> Graph {
-    return Graph::make(n, std::move(edges), Directedness::directed).transform([&](const auto& value) -> Graph { return value; }).value_or(Graph{});
+    return Graph::make(n, std::move(edges), Directedness::directed).value_or(Graph{});
 }
 template <class T>
 auto refused(const Result<T>& r, MathError error) -> bool {
