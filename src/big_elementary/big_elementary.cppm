@@ -58,6 +58,7 @@ struct RoundedValue {
 };
 [[nodiscard]] auto rounded_elementary(ElementaryFunction f, std::complex<double> z) -> Result<RoundedValue>;
 [[nodiscard]] auto rounded_power(std::complex<double> z, std::complex<double> w) -> Result<RoundedValue>;
+[[nodiscard]] auto rounded_modulus(std::complex<double> z) -> Result<RoundedValue>;  // |z|, with the imaginary part 0
 // a b, and a / b for b != 0.
 [[nodiscard]] auto rounded_product(std::complex<double> a, std::complex<double> b) -> RoundedValue;
 [[nodiscard]] auto rounded_quotient(std::complex<double> a, std::complex<double> b) -> Result<RoundedValue>;

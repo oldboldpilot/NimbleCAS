@@ -44,3 +44,10 @@ q_products.product_exponents units.product_exponents the exponents of a q-produc
 zero_test.is_zero_proved complex_expressions.prove_complex_zero the boolean front of the general three-valued zero test; the other decides a complex expression through its two real parts
 zero_test.is_zero_proved tensor_algebra.prove_zero the boolean front of the strengthened three-valued test, which is built on prove_zero's normal form rather than duplicating it
 q_products.product_exponents units.product_exponents the exponents of the factors of a q-series, not the powers of physical quantities
+elementary.* bigdecimal.* functions of doubles; the others belong to numbers of any length
+elementary.* bigint.* functions of doubles; the others belong to numbers of any length
+elementary.* bigrational.* functions of doubles; the others belong to numbers of any length
+elementary.* bigfloat.* functions of doubles; the others belong to numbers of any length
+elementary.* doubledouble.* functions of doubles; the others belong to numbers of 106 bits
+elementary.a* special.complex_a* those of special are for real and complex series and become calls of these when the other modules move to elementary
+elementary.log simd.log_one the one of simd becomes a call of this when the other modules move to elementary
