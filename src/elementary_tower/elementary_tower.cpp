@@ -135,8 +135,12 @@ public:
             if (x.den == y.den) {
                 return made(x.num + y.num, x.den);
             }
-            return zip_results(product(x.num, y.den), product(y.num, x.den), product(x.den, y.den)).and_then([&](const auto& p) {
-                return made(std::get<0>(p) + std::get<1>(p), std::get<2>(p));
+            // Over the least common denominator, where only the common divisor of the two denominators can still cancel.
+            return mvgcd(x.den, y.den).and_then([&](const MvPoly& g) {
+                return zip_results(exact_divide(x.den, g), exact_divide(y.den, g)).and_then([&](const auto& own) {
+                    const auto& [of_x, of_y] = own;
+                    return zip_results(product(x.num, of_y), product(y.num, of_x), product(of_x, y.den)).and_then([&](const auto& p) { return cancelled(std::get<0>(p) + std::get<1>(p), std::get<2>(p), g); });
+                });
             });
         });
     }
@@ -285,7 +289,9 @@ private:
     }
 
     // num / den in the one form, for a reduced num and a den without roots.
-    [[nodiscard]] auto made(const MvPoly& num, const MvPoly& den) -> R {
+    [[nodiscard]] auto made(const MvPoly& num, const MvPoly& den) -> R { return cancelled(num, den, den); }
+    // The same when every common factor divides `candidate`, a divisor of den.
+    [[nodiscard]] auto cancelled(const MvPoly& num, const MvPoly& den, const MvPoly& candidate) -> R {
         if (num.is_zero()) {
             return El{};
         }
@@ -299,10 +305,10 @@ private:
         const auto size = [](const MvPoly& p) {
             return std::ranges::fold_left(p.terms(), 0UZ, [](std::size_t sum, const MvTerm& t) { return sum + 1 + static_cast<std::size_t>(t.coeff.numerator().bit_length()) / 256; });
         };
-        if (!spend(size(num) * size(den))) {
+        if (!spend(size(num) * size(candidate))) {
             return refuse();
         }
-        return try_fold(coefficients_over_roots(num), den, [](const MvPoly& so_far, const MvPoly& c) {
+        return try_fold(coefficients_over_roots(num), candidate, [](const MvPoly& so_far, const MvPoly& c) {
             return so_far.is_constant() ? Result<MvPoly>{so_far} : mvgcd(so_far, c);
         }).and_then([&](const MvPoly& shared) -> R {
             return shared.is_constant() ? normal(num, den)

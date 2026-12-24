@@ -62,6 +62,13 @@ auto main() -> int {
                   const MvPoly known = x.pow(6) + y * z + w.pow(3) * x + y.pow(2) + one;
                   t.expect(nimblecas::mvgcd(known * (x + y + z + w + one).pow(5), known * (x * y - z + w.pow(2) + x + one).pow(4)) == nimblecas::Result<MvPoly>{known.monic()}, "four variables");
                   t.expect(nimblecas::mvgcd((x + y).pow(90) * (x - z), (x + y).pow(70) * (x + z)) == nimblecas::Result<MvPoly>{(x + y).pow(70)}, "homogeneous polynomials");
+                  // Seven variables of degree 6: the numbers of the heuristic gcd would have a million bits.
+                  const auto R = MvPoly::variable("R");
+                  const auto s = MvPoly::variable("s");
+                  const auto u = MvPoly::variable("u");
+                  const MvPoly q = (x.pow(2) + y.pow(2) + z.pow(2)) * (s.pow(2) + u.pow(2) + w.pow(2)) - R.pow(2) * (x * s + y * u + z * w) + R.pow(4);
+                  t.expect(nimblecas::mvgcd(q.pow(3) * (x + s * R + one), q.pow(2) * (x * y - s * u + R)) == nimblecas::Result<MvPoly>{q.pow(2).monic()}, "seven variables");
+                  t.expect(nimblecas::mvgcd((R * x + s).pow(2) * (R * y + x * z + u), (R * x + s) * (s * y - x * z + u + w * R)) == nimblecas::Result<MvPoly>{(R * x + s).monic()}, "a leading coefficient that is no number");
                   const auto v = p.evaluate({{"x", nimblecas::BigRational::from_int(2)}});
                   t.expect(!v && v == std::unexpected(nimblecas::MathError::not_implemented), "evaluate");
               })

@@ -608,8 +608,8 @@ namespace {
 // of these numbers are the coefficients. A result that divides both is the gcd, because the base is above twice the
 // smaller one of the two greatest coefficients.
 
-// Numbers of more bits than this are left to the remainder sequence.
-constexpr std::int64_t kMaxHeuristicBits = 500'000;
+// Numbers of more bits than this are left to the modular gcd.
+constexpr std::int64_t kMaxHeuristicBits = 20'000;
 constexpr int kHeuristicTrials = 4;
 
 // For polynomials with whole coefficients.
@@ -649,7 +649,7 @@ constexpr int kHeuristicTrials = 4;
         }).transform([&] { return State{MvPoly::from_terms(std::move(rest)), s.power + 1, std::move(s.terms)}; });
     }).transform([](State s) { return MvPoly::from_terms(std::move(s.terms)); });
 }
-// The gcd of two polynomials with whole coefficients that are not 0, or not_converged.
+// The gcd of two polynomials with whole coefficients that are not 0, overflow when the numbers get too long, or not_converged.
 [[nodiscard]] auto heuristic_gcd(const MvPoly& a, const MvPoly& b) -> Result<MvPoly> {
     const BigInt in_a = content_of(a);
     const BigInt in_b = content_of(b);
@@ -665,7 +665,7 @@ constexpr int kHeuristicTrials = 4;
         BigInt xi = std::min(greatest_coefficient(f), greatest_coefficient(g)).multiply(BigInt::from_i64(2)).add(BigInt::from_i64(29));
         for (int trial = 0; trial < kHeuristicTrials; ++trial) {
             if (static_cast<double>(xi.bit_length()) * static_cast<double>(std::max(in_f.size(), in_g.size())) > static_cast<double>(kMaxHeuristicBits)) {
-                break;
+                return make_error<MvPoly>(MathError::overflow);
             }
             const auto at = [&](const std::vector<MvPoly>& c) {
                 const BigRational x = BigRational::from_bigint(xi);
@@ -675,6 +675,9 @@ constexpr int kHeuristicTrials = 4;
             const MvPoly g_at = at(in_g);
             if (!f_at.is_zero() && !g_at.is_zero()) {
                 const auto found = heuristic_gcd(f_at, g_at).and_then([&](const MvPoly& h) { return from_digits(h, var, xi); }).transform(make_int_primitive);
+                if (found == std::unexpected(MathError::overflow)) {
+                    return found;  // greater numbers do not help
+                }
                 if (found.transform([&](const MvPoly& h) { return divides(f, h) && divides(g, h); }).value_or(false)) {
                     return found.transform([&](const MvPoly& h) { return h * number; });
                 }
@@ -759,7 +762,11 @@ auto mvgcd(const MvPoly& a, const MvPoly& b) -> Result<MvPoly> {
             return (shared * with_exponents(MvPoly::from_terms(std::move(terms)), [&](const std::string& name, std::size_t k) { return k * steps.at(name); })).monic();
         });
     }
-    return heuristic_gcd(make_int_primitive(f), make_int_primitive(g)).or_else([&](MathError) -> Result<MvPoly> {
+    // Powers of one polynomial are the usual denominators.
+    if (divides(f, g) || divides(g, f)) {
+        return (shared * with_exponents(f.total_degree() < g.total_degree() ? f : g, [&](const std::string& name, std::size_t k) { return k * steps.at(name); })).monic();
+    }
+    return heuristic_gcd(make_int_primitive(f), make_int_primitive(g)).or_else([&](MathError) { return sparse_modular_gcd(f, g); }).or_else([&](MathError) -> Result<MvPoly> {
         if (f.total_degree() > kMaxMvGcdDegree || g.total_degree() > kMaxMvGcdDegree) {
             return make_error<MvPoly>(MathError::not_implemented);
         }
