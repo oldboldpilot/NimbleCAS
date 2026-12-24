@@ -520,6 +520,12 @@ auto main() -> int {
             .function("unit_normal",
                       [](const SurfaceCase& c) { return unit_normal(c.surface()); }, surface)
             .function("first_form", [](const SurfaceCase& c) { return first_form(c.surface()); }, surface)
+            .law("first_form of any components",
+                 [&](const std::vector<Expr>& v) {
+                     const auto form = first_form(surface_of(v));
+                     return v.size() == 3 || form == std::unexpected(MathError::domain_error) ? fuzz::pass() : fuzz::Verdict{"a surface without three components"};
+                 },
+                 components)
             .function("induced_metric",
                       [](const SurfaceCase& c) { return induced_metric(c.surface()); }, surface)
             .function("second_form",

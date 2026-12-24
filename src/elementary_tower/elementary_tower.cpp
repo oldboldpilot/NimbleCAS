@@ -1695,6 +1695,8 @@ private:
             open.pop_back();
             const auto over = evaluate_over(e, range.symbol, piece.lower, piece.upper, 128);
             if (const int s = known(over); s != 0) {
+                // A piece of the other sign shows that the sign is not constant. Leaving it out would not be wrong, since the
+                // function is continuous and a piece between the two straddles 0 and bisects to the budget, which returns 0; but it is faster to stop here.
                 if (s != middle) {
                     return 0;
                 }
