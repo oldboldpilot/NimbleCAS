@@ -2,7 +2,7 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/kronprod/kronprod.cppm`
+Source: `src/kronprod/kronprod.cppm`, `src/kronprod/kronprod.cpp`
 
 Kronecker product and related **structured matrix products**, done **exactly**
 over the rationals `Q` (ROADMAP §7.2). Every operand is a

@@ -2,7 +2,7 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/qrschur/qrschur.cppm`
+Source: `src/qrschur/qrschur.cppm`, `src/qrschur/qrschur.cpp`
 
 QR decomposition and real **Schur** (quasi-triangular) form. This module is deliberately
 split along its honesty boundary, because a truly *orthonormal* QR of a rational matrix is,

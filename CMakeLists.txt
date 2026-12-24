@@ -2327,6 +2327,7 @@ target_link_libraries(nimblecas_numeigen
 add_library(nimblecas_solve ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_solve PUBLIC
   FILE_SET CXX_MODULES FILES src/solve/solve.cppm)
+target_sources(nimblecas_solve PRIVATE src/solve/solve.cpp)
 target_link_libraries(nimblecas_solve
   PUBLIC nimblecas_factor nimblecas_numeigen nimblecas_roots nimblecas_symbolic
          nimblecas_ratpoly nimblecas_core std_module)
@@ -2505,6 +2506,7 @@ add_test(NAME risch_tests COMMAND risch_tests)
 add_library(nimblecas_kronprod ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_kronprod PUBLIC
   FILE_SET CXX_MODULES FILES src/kronprod/kronprod.cppm)
+target_sources(nimblecas_kronprod PRIVATE src/kronprod/kronprod.cpp)
 target_link_libraries(nimblecas_kronprod
   PUBLIC nimblecas_matrix nimblecas_ratpoly nimblecas_core std_module)
 
@@ -2512,6 +2514,7 @@ target_link_libraries(nimblecas_kronprod
 add_library(nimblecas_qrschur ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_qrschur PUBLIC
   FILE_SET CXX_MODULES FILES src/qrschur/qrschur.cppm)
+target_sources(nimblecas_qrschur PRIVATE src/qrschur/qrschur.cpp)
 target_link_libraries(nimblecas_qrschur
   PUBLIC nimblecas_matrix nimblecas_ratpoly nimblecas_core std_module)
 

@@ -1,30 +1,15 @@
-// Implementation of nimblecas.svd.
+// The implementation of nimblecas.svd.
 // @author Olumuyiwa Oluwasanmi
 
 module nimblecas.svd;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.eigensolve;
 import nimblecas.ratpoly.rational;
 import nimblecas.matrix;
 import nimblecas.eigen;
-
-// Unwrap a Result or propagate its error as make_error<RetType>. Each enclosing function
-// defines `using RetType = ...;` before its first use. Variadic so the wrapped expression
-// may itself contain commas.
-#define TRY(var, ...)                                                \
-    auto var##__r = (__VA_ARGS__);                                   \
-    if (!(var##__r)) return make_error<RetType>((var##__r).error()); \
-    const auto var = std::move(*var##__r)
-
-// As TRY, but binds the unwrapped value mutably. Use it only where the value is moved
-// onward or modified afterwards: TRY's binding is const, which would turn such a move into
-// a silent copy of a Matrix or a polynomial.
-#define TRY_MUT(var, ...)                                                \
-    auto var##__r = (__VA_ARGS__);                                       \
-    if (!(var##__r)) return make_error<RetType>((var##__r).error());     \
-    auto var = std::move(*var##__r)
 
 namespace nimblecas {
 namespace {
@@ -133,78 +118,8 @@ auto fix_signs(std::vector<double>& U, std::vector<double>& V, std::size_t m, st
     }
 }
 
-}  // namespace
-
-auto svd(std::span<const double> a, std::size_t rows, std::size_t cols, double tol,
-         std::size_t max_sweeps) -> Result<NumericSvd> {
-    using RetType = NumericSvd;
-    if (!area_fits(rows, cols)) {
-        return make_error<RetType>(MathError::overflow);
-    }
-    if (a.size() != rows * cols) {
-        return make_error<RetType>(MathError::domain_error);
-    }
-    if (!std::ranges::all_of(a, [](double x) { return std::isfinite(x); }) || !(tol >= 0.0)) {
-        return make_error<RetType>(MathError::domain_error);
-    }
-    if (rows == 0 || cols == 0) {
-        return NumericSvd{rows, cols, {}, {}, {}};
-    }
-    const std::size_t k = std::min(rows, cols);
-    if (!area_fits(std::max(rows, cols), k)) {
-        return make_error<RetType>(MathError::overflow);
-    }
-    auto f = real_jacobi_svd(rows, cols, a, {.tolerance = tol, .max_sweeps = max_sweeps});
-    if (!f) {
-        return make_error<RetType>(f.error());
-    }
-    // The vectors that come from the matrix's own columns, on its longer side, are the ones to
-    // complete and the ones whose signs are fixed, so that A and its transpose answer alike.
-    const bool transposed = rows < cols;
-    std::vector<double>& from_matrix = transposed ? f->v : f->u;
-    std::vector<double>& rotations = transposed ? f->u : f->v;
-    const std::size_t longer = std::max(rows, cols);
-    complete_columns(from_matrix, f->values, longer);
-    fix_signs(from_matrix, rotations, longer, k);
-    return NumericSvd{rows, cols, std::move(f->u), std::move(f->values), std::move(f->v)};
-}
-
-auto svd(const Matrix& a, double tol, std::size_t max_sweeps) -> Result<NumericSvd> {
-    using RetType = NumericSvd;
-    const std::size_t rows = a.rows();
-    const std::size_t cols = a.cols();
-    if (!area_fits(rows, cols)) {
-        return make_error<RetType>(MathError::overflow);
-    }
-    std::vector<double> ad;
-    ad.reserve(rows * cols);
-    for (std::size_t i = 0; i < rows; ++i) {
-        for (std::size_t j = 0; j < cols; ++j) {
-            const Rational& r = a.at(i, j);
-            ad.push_back(static_cast<double>(r.numerator()) / static_cast<double>(r.denominator()));
-        }
-    }
-    return svd(std::span<const double>(ad), rows, cols, tol, max_sweeps);
-}
-
-auto polar(std::span<const double> a, std::size_t n, double tol, std::size_t max_sweeps)
-    -> Result<NumericPolar> {
-    using RetType = NumericPolar;
-    if (!area_fits(n, n)) {
-        return make_error<RetType>(MathError::overflow);
-    }
-    if (a.size() != n * n) {
-        return make_error<RetType>(MathError::domain_error);
-    }
-    if (n == 0) {
-        return NumericPolar{0, {}, {}};
-    }
-    auto d = svd(a, n, n, tol, max_sweeps);
-    if (!d) {
-        return make_error<RetType>(d.error());
-    }
-    const auto& s = *d;  // s.u, s.v are n x n; s.singular_values has length n
-
+// U V^T and V diag(sigma) V^T of an n x n matrix.
+[[nodiscard]] auto polar_of(const NumericSvd& s, std::size_t n) -> Result<NumericPolar> {
     // U_p = U * V^T.
     std::vector<double> up(n * n, 0.0);
     for (std::size_t i = 0; i < n; ++i) {
@@ -235,24 +150,87 @@ auto polar(std::span<const double> a, std::size_t n, double tol, std::size_t max
     }
     // P can exceed the range of a double when A itself does not.
     if (!std::ranges::all_of(psym, [](double x) { return std::isfinite(x); })) {
-        return make_error<RetType>(MathError::overflow);
+        return make_error<NumericPolar>(MathError::overflow);
     }
     return NumericPolar{n, std::move(up), std::move(psym)};
 }
 
+}  // namespace
+
+auto svd(std::span<const double> a, std::size_t rows, std::size_t cols, double tol,
+         std::size_t max_sweeps) -> Result<NumericSvd> {
+    if (!area_fits(rows, cols)) {
+        return make_error<NumericSvd>(MathError::overflow);
+    }
+    if (a.size() != rows * cols) {
+        return make_error<NumericSvd>(MathError::domain_error);
+    }
+    if (!std::ranges::all_of(a, [](double x) { return std::isfinite(x); }) || !(tol >= 0.0)) {
+        return make_error<NumericSvd>(MathError::domain_error);
+    }
+    if (rows == 0 || cols == 0) {
+        return NumericSvd{rows, cols, {}, {}, {}};
+    }
+    const std::size_t k = std::min(rows, cols);
+    if (!area_fits(std::max(rows, cols), k)) {
+        return make_error<NumericSvd>(MathError::overflow);
+    }
+    return real_jacobi_svd(rows, cols, a, {.tolerance = tol, .max_sweeps = max_sweeps}).transform([&](auto f) {
+        // The vectors that come from the matrix's own columns, on its longer side, are the ones to
+        // complete and the ones whose signs are fixed, so that A and its transpose answer alike.
+        const bool transposed = rows < cols;
+        std::vector<double>& from_matrix = transposed ? f.v : f.u;
+        std::vector<double>& rotations = transposed ? f.u : f.v;
+        const std::size_t longer = std::max(rows, cols);
+        complete_columns(from_matrix, f.values, longer);
+        fix_signs(from_matrix, rotations, longer, k);
+        return NumericSvd{rows, cols, std::move(f.u), std::move(f.values), std::move(f.v)};
+    });
+}
+
+auto svd(const Matrix& a, double tol, std::size_t max_sweeps) -> Result<NumericSvd> {
+    const std::size_t rows = a.rows();
+    const std::size_t cols = a.cols();
+    if (!area_fits(rows, cols)) {
+        return make_error<NumericSvd>(MathError::overflow);
+    }
+    std::vector<double> ad;
+    ad.reserve(rows * cols);
+    for (std::size_t i = 0; i < rows; ++i) {
+        for (std::size_t j = 0; j < cols; ++j) {
+            const Rational& r = a.at(i, j);
+            ad.push_back(static_cast<double>(r.numerator()) / static_cast<double>(r.denominator()));
+        }
+    }
+    return svd(std::span<const double>(ad), rows, cols, tol, max_sweeps);
+}
+
+auto polar(std::span<const double> a, std::size_t n, double tol, std::size_t max_sweeps)
+    -> Result<NumericPolar> {
+    if (!area_fits(n, n)) {
+        return make_error<NumericPolar>(MathError::overflow);
+    }
+    if (a.size() != n * n) {
+        return make_error<NumericPolar>(MathError::domain_error);
+    }
+    if (n == 0) {
+        return NumericPolar{0, {}, {}};
+    }
+    return svd(a, n, n, tol, max_sweeps).and_then([n](const NumericSvd& s) { return polar_of(s, n); });
+}
+
 auto svd_residual(const NumericSvd& d, std::span<const double> a) -> Result<double> {
-    using RetType = double;
     const std::size_t rows = d.rows;
     const std::size_t cols = d.cols;
     const std::size_t k = d.singular_values.size();
     if (!area_fits(rows, cols) || a.size() != rows * cols) {
-        return make_error<RetType>(MathError::domain_error);
+        return make_error<double>(MathError::domain_error);
     }
     if (!area_fits(rows, k) || !area_fits(cols, k)) {
-        return make_error<RetType>(MathError::overflow);
+        return make_error<double>(MathError::overflow);
     }
     if (d.u.size() != rows * k || d.v.size() != cols * k) {
-        return make_error<RetType>(MathError::domain_error);
+        return make_error<double>(MathError::domain_error);
     }
     double acc = 0.0;
     for (std::size_t i = 0; i < rows; ++i) {
@@ -269,10 +247,9 @@ auto svd_residual(const NumericSvd& d, std::span<const double> a) -> Result<doub
 }
 
 auto polar_residual(const NumericPolar& d, std::span<const double> a) -> Result<double> {
-    using RetType = double;
     const std::size_t n = d.n;
     if (!area_fits(n, n) || a.size() != n * n || d.u.size() != n * n || d.p.size() != n * n) {
-        return make_error<RetType>(MathError::domain_error);
+        return make_error<double>(MathError::domain_error);
     }
     double acc = 0.0;
     for (std::size_t i = 0; i < n; ++i) {
@@ -289,21 +266,17 @@ auto polar_residual(const NumericPolar& d, std::span<const double> a) -> Result<
 }
 
 auto gram_matrix(const Matrix& a) -> Result<Matrix> {
-    using RetType = Matrix;
-    TRY(at, a.transpose());
-    TRY_MUT(g, at.multiply(a));  // moved out by the return below
-    return g;
+    return a.transpose().and_then([&](const Matrix& at) { return at.multiply(a); });
 }
 
 auto exact_singular_value_squares(const Matrix& a)
     -> Result<std::vector<std::pair<Rational, std::int64_t>>> {
-    using RetType = std::vector<std::pair<Rational, std::int64_t>>;
-    TRY(g, gram_matrix(a));
-    TRY_MUT(eigs, rational_eigenvalues_int64(g));  // sorted in place below
-    std::sort(eigs.begin(), eigs.end(), [](const auto& lhs, const auto& rhs) {
-        return rational_less(rhs.first, lhs.first);  // descending
+    return gram_matrix(a).and_then(rational_eigenvalues_int64).transform([](auto eigenvalues) {
+        std::ranges::sort(eigenvalues, [](const auto& lhs, const auto& rhs) {
+            return rational_less(rhs.first, lhs.first);  // descending
+        });
+        return eigenvalues;
     });
-    return eigs;
 }
 
 }  // namespace nimblecas

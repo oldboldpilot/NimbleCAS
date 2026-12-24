@@ -32,7 +32,6 @@ computed-subscript 3 src/gpu/gpu_metal_kernels.metal
 computed-subscript 16 src/interpolation/interpolation.cpp
 computed-subscript 2 src/jordan/jordan.cpp
 computed-subscript 35 src/kalman/kalman.cpp
-computed-subscript 5 src/kronprod/kronprod.cppm
 computed-subscript 24 src/krylov/krylov.cpp
 computed-subscript 11 src/laurent/laurent.cpp
 computed-subscript 1 src/lie/lie.cppm
@@ -59,7 +58,7 @@ computed-subscript 3 src/polynomial/polynomial.cpp
 computed-subscript 6 src/powerseries/powerseries.cpp
 computed-subscript 7 src/pricing/pricing.cpp
 computed-subscript 5 src/qmc/qmc.cpp
-computed-subscript 33 src/qrschur/qrschur.cppm
+computed-subscript 33 src/qrschur/qrschur.cpp
 computed-subscript 3 src/quantum/quantum.cpp
 computed-subscript 2 src/reader/reader.cpp
 computed-subscript 5 src/riskextra/riskextra.cpp
@@ -166,7 +165,6 @@ error-by-hand 4 src/pricing/pricing.cpp
 error-by-hand 2 src/probdist/probdist.cpp
 error-by-hand 9 src/probmethod/probmethod.cpp
 error-by-hand 1 src/q_functions/q_functions.cpp
-error-by-hand 1 src/qrschur/qrschur.cppm
 error-by-hand 1 src/quadrature/quadrature.cpp
 error-by-hand 2 src/quaternion/quaternion.cpp
 error-by-hand 1 src/reader/reader.cpp
@@ -177,14 +175,12 @@ error-by-hand 2 src/search/search.cpp
 error-by-hand 5 src/series/series.cpp
 error-by-hand 1 src/simulation/simulate.cpp
 error-by-hand 8 src/singpert/singpert.cpp
-error-by-hand 1 src/solve/solve.cppm
 error-by-hand 1 src/sparse_solvers/sparse_solvers.cpp
 error-by-hand 20 src/special/special.cpp
 error-by-hand 1 src/special/special_classical.cpp
 error-by-hand 4 src/special/special_families.cpp
 error-by-hand 9 src/special/special_real.cpp
 error-by-hand 2 src/statbase/statbase.cpp
-error-by-hand 2 src/svd/svd.cpp
 error-by-hand 2 src/svgplot/svgplot.cpp
 error-by-hand 1 src/symconst/symconst.cpp
 error-by-hand 2 src/symint/symint.cpp
