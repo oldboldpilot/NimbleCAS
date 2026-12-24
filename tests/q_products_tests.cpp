@@ -50,6 +50,7 @@ auto main() -> int {
                   t.expect_eq(power_product_series(numbers({-2, 3, -2, 1}), 5), numbers({1, 2, 0, 0, 2}), "back");
                   t.expect_error(product_exponents(numbers({2, 1})), MathError::domain_error, "starts with 2");
                   t.expect_eq(product_period(numbers({1, 2, 3})), std::optional<std::size_t>{}, "no period");
+                  t.expect_eq(product_period(numbers({1, 2, 1})), std::optional<std::size_t>{}, "one and a half periods are not enough");
               })
         .test("dissection",
               [](TestContext& t) {

@@ -12,17 +12,15 @@ import nimblecas.symbolic;
 import nimblecas.graph;
 import nimblecas.graphics;
 import nimblecas.diagram;
-import nimblecas.render_checks;
+import nimblecas.scene_fuzz;
 
 using namespace nimblecas;
 using namespace nimblecas::diagram;
 using nimblecas::graphics::Scene;
+using nimblecas::scene_fuzz::holds;
+using nimblecas::scene_fuzz::sound_scene;
 
 namespace {
-
-auto holds(bool condition, std::string_view what) -> fuzz::Verdict {
-    return condition ? fuzz::pass() : fuzz::Verdict{std::string{what}};
-}
 
 auto words(fuzz::Source& s) -> std::string {
     constexpr std::array<std::string_view, 10> pieces{"node ", "<", "&", "\"", "\\", "\n", "|]", "\x02", "\xff",
@@ -68,30 +66,6 @@ auto network(fuzz::Source& s) -> Network {
     }
     n.directed = s.chance(0.7);
     return n;
-}
-
-auto sound_scene(const Result<Scene>& made) -> fuzz::Verdict {
-    if (!made) {
-        return made == std::unexpected(MathError::domain_error) || made == std::unexpected(MathError::not_implemented)
-                   ? fuzz::skip()
-                   : fuzz::Verdict{std::format("refused with {}", to_string_view(made.error()))};
-    }
-    for (const graphics::Element& e : made->elements) {
-        if (const auto label = get_ref<graphics::Text>(e.shape)) {
-            const graphics::Rect box = graphics::text_bounds(label->get());
-            if (box.x < 0.0 || box.y < 0.0 || box.x + box.width > made->width || box.y + box.height > made->height) {
-                return "the label '" + label->get().text + "' leaves the page";
-            }
-        }
-    }
-    const auto svg = graphics::to_svg(*made);
-    if (!svg) {
-        return std::format("the scene cannot be drawn: {}", to_string_view(svg.error()));
-    }
-    if (const auto bad = checks::xml_problem(*svg)) {
-        return "SVG: " + *bad;
-    }
-    return holds(made->width * made->height > 1e6 || graphics::to_png(*made).has_value(), "no PNG");
 }
 
 // Is p on the outline of a node, to within a pixel?

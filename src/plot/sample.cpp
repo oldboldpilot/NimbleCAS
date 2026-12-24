@@ -190,12 +190,55 @@ auto sample_grid(const Field& f, double x0, double x1, double y0, double y1, std
     return out;
 }
 
-auto contour_lines(const Grid& grid, double level) -> Result<std::vector<Segment>> {
-    if (grid.columns < 2 || grid.rows < 2 || grid.columns > kMaxGrid || grid.rows > kMaxGrid ||
-        grid.values.size() != grid.columns * grid.rows || !usable(level) || !usable(grid.x0) || !usable(grid.x1) ||
-        !usable(grid.y0) || !usable(grid.y1)) {
+auto settled(Grid grid, std::span<const double> levels) -> Grid {
+    double least = std::numeric_limits<double>::infinity();
+    double most = -least;
+    for (const double v : grid.values) {
+        least = usable(v) ? std::min(least, v) : least;
+        most = usable(v) ? std::max(most, v) : most;
+    }
+    const auto slack = [](double differences, double a, double b) {
+        return 1e-12 * differences + 1e-15 * std::max(std::abs(a), std::abs(b));
+    };
+    // The largest difference to the points around one.
+    const auto around = [&grid](std::size_t i, std::size_t j, double v) {
+        double out = 0.0;
+        for (std::size_t n = j - std::min<std::size_t>(j, 1); n <= std::min(j + 1, grid.rows - 1); ++n) {
+            for (std::size_t m = i - std::min<std::size_t>(i, 1); m <= std::min(i + 1, grid.columns - 1); ++m) {
+                const double other = grid.at(m, n);
+                out = usable(other) ? std::max(out, std::abs(other - v)) : out;
+            }
+        }
+        return out;
+    };
+    std::vector<double> values = grid.values;
+    auto value = values.begin();
+    for (std::size_t j = 0; j < grid.rows; ++j) {
+        for (std::size_t i = 0; i < grid.columns; ++i, ++value) {
+            const double v = *value;
+            if (!usable(v)) {
+                continue;
+            }
+            const auto above = std::ranges::lower_bound(levels, v);
+            for (const auto& near : {above, above == levels.begin() ? above : std::ranges::prev(above)}) {
+                if (near != levels.end() && std::abs(v - *near) <= slack(most - least, v, *near) &&
+                    std::abs(v - *near) <= slack(around(i, j, v), v, *near)) {
+                    *value = *near;
+                }
+            }
+        }
+    }
+    grid.values = std::move(values);
+    return grid;
+}
+
+auto contour_lines(const Grid& given, double level) -> Result<std::vector<Segment>> {
+    if (given.columns < 2 || given.rows < 2 || given.columns > kMaxGrid || given.rows > kMaxGrid ||
+        given.values.size() != given.columns * given.rows || !usable(level) || !usable(given.x0) || !usable(given.x1) ||
+        !usable(given.y0) || !usable(given.y1)) {
         return make_error<std::vector<Segment>>(MathError::domain_error);
     }
+    const Grid grid = settled(given, std::array{level});
     std::vector<Segment> out;
     for (std::size_t j = 0; j + 1 < grid.rows; ++j) {
         for (std::size_t i = 0; i + 1 < grid.columns; ++i) {
@@ -227,7 +270,10 @@ auto contour_lines(const Grid& grid, double level) -> Result<std::vector<Segment
                         segment.at(used++) = *p;
                     }
                 }
-                out.push_back(segment);
+                // The line can only touch the cell, at a corner that is on the level.
+                if (segment.front() != segment.back()) {
+                    out.push_back(segment);
+                }
             } else if (crossings == 4) {
                 std::array<double, 4> w{};
                 double largest = 0.0;
@@ -242,15 +288,15 @@ auto contour_lines(const Grid& grid, double level) -> Result<std::vector<Segment
                 // (w0 + w2 - w1 - w3), which is positive when corners 0 and 2 are the upper ones.
                 const bool first_up = z.at(0) >= level;
                 const double saddle = (w.at(0) * w.at(2) - w.at(1) * w.at(3)) * (first_up ? 1.0 : -1.0);
-                const bool centre_up = saddle >= 0.0;
+                const bool centre_up = saddle >= -1e-12;  // a tie, up to rounding, is above
                 // With the centre on the side of corner 0, the lines cut off corners 1 and 3.
+                std::array<Segment, 2> pieces{};
                 if (centre_up == first_up) {
-                    out.push_back({*cross.at(0), *cross.at(1)});
-                    out.push_back({*cross.at(2), *cross.at(3)});
+                    pieces = {{{*cross.at(0), *cross.at(1)}, {*cross.at(2), *cross.at(3)}}};
                 } else {
-                    out.push_back({*cross.at(3), *cross.at(0)});
-                    out.push_back({*cross.at(1), *cross.at(2)});
+                    pieces = {{{*cross.at(3), *cross.at(0)}, {*cross.at(1), *cross.at(2)}}};
                 }
+                std::ranges::copy_if(pieces, std::back_inserter(out), [](const Segment& s) { return s.front() != s.back(); });
             }
         }
     }

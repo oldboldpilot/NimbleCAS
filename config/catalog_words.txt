@@ -403,6 +403,9 @@ clifford_blades: Algebra
 q_products: Combinatorics
 eta_quotients: Algebra
 multiple_gamma: Algebra
+euler_products: Number theory
+mittag_leffler: Complex analysis
+blaschke_maps: Complex analysis
 clifford_calculus: Algebra
 clifford_versors: Algebra
 weyl_algebra: Algebra

@@ -20,19 +20,30 @@ template <std::ranges::input_range R>
     return try_fold(std::forward<R>(values), Rational{}, [](const Rational& sum, const Rational& v) { return sum.add(v); });
 }
 
+// The sum of f(x, y) for the pairs of two ranges, as far as the shorter one goes. Iterators and not views::zip, on
+// which clang 23 crashes on Windows in an interface.
+template <std::ranges::input_range A, std::ranges::input_range B, typename F>
+[[nodiscard]] auto sum_over_pairs(A&& a, B&& b, F f) -> Result<Rational> {
+    auto y = std::ranges::begin(b);
+    const auto more = [&](const auto&) { return y != std::ranges::end(b); };
+    return try_fold(a | std::views::take_while(more), Rational{}, [&](const Rational& sum, const auto& x) {
+        auto next = sum + f(x, *y);
+        ++y;
+        return next;
+    });
+}
+
 // The sum of the products of two ranges of Rational, as far as the shorter one goes.
 template <std::ranges::input_range A, std::ranges::input_range B>
 [[nodiscard]] auto rational_dot(A&& a, B&& b) -> Result<Rational> {
-    return try_fold(std::views::zip(a, b), Rational{}, [](const Rational& sum, const auto& pair) { return sum + std::get<0>(pair).multiply(std::get<1>(pair)); });
+    return sum_over_pairs(a, b, [](const Rational& x, const Rational& y) { return x.multiply(y); });
 }
 
 // The sum of the squares of the differences of two ranges of Rational, as far as the shorter one goes. With
 // std::views::repeat(c) as the second one it is the sum of the squares about c.
 template <std::ranges::input_range A, std::ranges::input_range B>
 [[nodiscard]] auto squared_distance(A&& a, B&& b) -> Result<Rational> {
-    return try_fold(std::views::zip(a, b), Rational{}, [](const Rational& sum, const auto& pair) {
-        return sum + std::get<0>(pair).subtract(std::get<1>(pair)).and_then([](const Rational& d) { return d.multiply(d); });
-    });
+    return sum_over_pairs(a, b, [](const Rational& x, const Rational& y) { return x.subtract(y).and_then([](const Rational& d) { return d.multiply(d); }); });
 }
 
 // base^e by repeated squaring, for a T with a member multiply that returns a Result<T>; unit is base^0.
@@ -52,15 +63,35 @@ template <typename T>
 }
 [[nodiscard]] auto rational_power(const Rational& base, std::size_t e) -> Result<Rational>;
 
-// The matrix with the entries f(i, j), which is a Rational or a Result<Rational>.
+// The square root of r when it is rational.
+[[nodiscard]] auto exact_square_root(const Rational& r) -> std::optional<Rational>;
+
+// residue / (x - at)
+struct RationalPole {
+    Rational at;
+    Rational residue;
+
+    auto operator==(const RationalPole&) const -> bool = default;
+};
+
+// The two terms of numerator / quadratic, the one with the larger pole first. domain_error unless the degrees are at
+// most 1 and exactly 2, not_implemented unless the poles are rational and different.
+[[nodiscard]] auto simple_poles(const RationalPoly& numerator, const RationalPoly& quadratic) -> Result<std::array<RationalPole, 2>>;
+
+// The matrix with the entries f(i, j), which is a Rational or a Result<Rational>; without rows it is 0 x 0.
 template <typename F>
 [[nodiscard]] auto matrix_of(std::size_t rows, std::size_t cols, F f) -> Result<Matrix> {
-    return try_transform(std::views::iota(0UZ, rows), [&](std::size_t i) {
-        return try_transform(std::views::iota(0UZ, cols), [&](std::size_t j) -> Result<Rational> { return f(i, j); });
-    }).and_then([](std::vector<std::vector<Rational>> grid) { return Matrix::from_rows(std::move(grid)); });
+    if (rows == 0 || cols > std::numeric_limits<std::size_t>::max() / rows) {
+        return rows == 0 ? Result<Matrix>{Matrix{}} : make_error<Matrix>(MathError::overflow);
+    }
+    std::vector<Rational> entries;
+    entries.reserve(rows * cols);
+    return try_for_each(std::views::iota(0UZ, rows), [&](std::size_t i) {
+        return try_for_each(std::views::iota(0UZ, cols), [&](std::size_t j) { return Result<Rational>{f(i, j)}.transform([&](const Rational& x) { entries.push_back(x); }); });
+    }).and_then([&] { return Matrix::from_entries(rows, cols, std::move(entries)); });
 }
 
-// Row i and column j of m. An index outside the matrix gives the empty vector (Rule 73: no out-of-range access).
+// Row i and column j of m; without elements when m has no such row or column (never an out-of-range access).
 [[nodiscard]] auto row_of(const Matrix& m, std::size_t i) -> std::vector<Rational>;
 [[nodiscard]] auto column_of(const Matrix& m, std::size_t j) -> std::vector<Rational>;
 

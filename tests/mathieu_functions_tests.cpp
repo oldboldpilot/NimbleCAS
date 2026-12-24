@@ -129,6 +129,8 @@ auto refusals(TestContext& t) -> void {
     t.expect(mathieu_lambda(301.0, 1.0) == missing && mathieu_lambda(0.5, 1e6) == missing && mathieu_mc(3, 0, 10.0, 4.0) == missing && mathieu_me(0.5, 100.0, {0.0, 4.0}) == missing && mathieu_ke(1, 10.0, 4.0) == missing, "too few bits");
     // a_40 - b_40 is about 10^-400 here.
     t.expect(mathieu_fe(40, 1e-6, 1.0) == missing, "a_n and b_n that cannot be told apart");
+    // h^2 is no double, nor is e^800.
+    t.expect(mathieu_ms(1, 1, 1e-200, {800.0, 0.0}) == missing, "a product of nothing and infinity");
 }
 
 }  // namespace
