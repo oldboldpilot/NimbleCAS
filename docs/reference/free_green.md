@@ -65,7 +65,7 @@ struct RetardedValue {
 auto wave_free(int dimension, const WaveMedium& medium, double t, double r) -> Result<RetardedValue>;
 auto wave_of_source(int dimension, const WaveMedium& medium, const std::function<double(double)>& q, double t, double r) -> Result<double>;
 auto advection_free(double diffusivity, std::span<const double> velocity, double sigma, std::span<const double> x) -> Result<double>;
-auto anisotropic_free(const lti::RealMatrix& a, std::complex<double> sigma, std::span<const double> x) -> Result<std::complex<double>>;
+auto anisotropic_free(const RealMatrix& a, std::complex<double> sigma, std::span<const double> x) -> Result<std::complex<double>>;
 ```
 
 ## Limits

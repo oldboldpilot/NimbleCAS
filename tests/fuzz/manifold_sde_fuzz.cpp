@@ -84,10 +84,10 @@ auto steps(std::vector<double> x, double step, std::uint64_t seed) -> fuzz::Verd
 }
 auto distance(const lti::RealMatrix& a, const lti::RealMatrix& b) -> double {
     double most = 0.0;
-    for (const auto& [x, y] : std::views::zip(a.values, b.values)) {
+    for (const auto& [x, y] : std::views::zip(a.entries(), b.entries())) {
         most = std::max(most, std::abs(x - y));
     }
-    return a.rows == b.rows && a.cols == b.cols ? most : 1e300;
+    return a.rows() == b.rows() && a.cols() == b.cols() ? most : 1e300;
 }
 auto rotations(std::int64_t dimension, std::uint64_t seed, double t) -> fuzz::Verdict {
     const auto size = static_cast<std::size_t>(dimension);

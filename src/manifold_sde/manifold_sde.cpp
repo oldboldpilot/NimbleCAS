@@ -77,14 +77,14 @@ auto draw_normal(Rng& rng) -> double {
 }
 
 auto check(const GroupEquation& e) -> Result<void> {
-    const std::size_t n = e.drift.rows;
+    const std::size_t n = e.drift.rows();
     const auto fits = [&](const lti::RealMatrix& m) {
-        return m.rows == n && m.cols == n && m.values.size() == n * n && std::ranges::all_of(m.values, [](double v) { return std::isfinite(v); });
+        return m.rows() == n && m.cols() == n && m.finite();
     };
     return n > 0 && n <= 1000 && fits(e.drift) && std::ranges::all_of(e.noise, fits) ? Result<void>{} : make_error<void>(MathError::domain_error);
 }
 auto finite(const lti::RealMatrix& m) -> Result<lti::RealMatrix> {
-    return std::ranges::all_of(m.values, [](double v) { return std::isfinite(v); }) ? Result<lti::RealMatrix>{m} : make_error<lti::RealMatrix>(MathError::overflow);
+    return m.finite() ? Result<lti::RealMatrix>{m} : make_error<lti::RealMatrix>(MathError::overflow);
 }
 
 }  // namespace
@@ -171,8 +171,8 @@ auto rotation_generators(std::size_t n) -> Result<std::vector<lti::RealMatrix>> 
     for (std::size_t i = 0; i < n; ++i) {
         for (std::size_t j = i + 1; j < n; ++j) {
             out.push_back(lti::zeros(n, n));
-            out.back().ref(i, j) = 1.0;
-            out.back().ref(j, i) = -1.0;
+            out.back()(i, j) = 1.0;
+            out.back()(j, i) = -1.0;
         }
     }
     return out;
@@ -183,7 +183,7 @@ auto group_mean(const GroupEquation& equation, double t) -> Result<lti::RealMatr
         return make_error<lti::RealMatrix>(MathError::domain_error);
     }
     return check(equation).and_then([&] {
-        const lti::RealMatrix zero = lti::zeros(equation.drift.rows, equation.drift.cols);
+        const lti::RealMatrix zero = lti::zeros(equation.drift.rows(), equation.drift.cols());
         Result<lti::RealMatrix> sum = lti::add(zero, equation.drift, t);
         for (const auto& b : equation.noise) {
             sum = sum.and_then([&](const lti::RealMatrix& s) {
@@ -196,11 +196,11 @@ auto group_mean(const GroupEquation& equation, double t) -> Result<lti::RealMatr
 
 auto group_step(const GroupEquation& equation, const lti::RealMatrix& y, double dt, std::span<const double> dw) -> Result<lti::RealMatrix> {
     return check(equation).and_then([&]() -> Result<lti::RealMatrix> {
-        if (dw.size() != equation.noise.size() || y.cols != equation.drift.rows || y.rows == 0 || y.rows > 1000 || y.values.size() != y.rows * y.cols ||
+        if (dw.size() != equation.noise.size() || y.cols() != equation.drift.rows() || y.rows() == 0 || y.rows() > 1000 ||
             !(dt >= 0.0) || !std::isfinite(dt)) {
             return make_error<lti::RealMatrix>(MathError::domain_error);
         }
-        Result<lti::RealMatrix> sum = lti::add(lti::zeros(equation.drift.rows, equation.drift.cols), equation.drift, dt);
+        Result<lti::RealMatrix> sum = lti::add(lti::zeros(equation.drift.rows(), equation.drift.cols()), equation.drift, dt);
         for (const auto& [b, w] : std::views::zip(equation.noise, dw)) {
             sum = sum.and_then([&](const lti::RealMatrix& s) { return lti::add(s, b, w); });
         }

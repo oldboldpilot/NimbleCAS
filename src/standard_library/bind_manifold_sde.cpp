@@ -5,14 +5,10 @@ module nimblecas.standard_library;
 
 import std;
 import nimblecas.library;
+import nimblecas.library.dense_matrix;
 import nimblecas.manifold_sde;
-import nimblecas.linear_systems;
 
 namespace nimblecas {
-template <>
-struct Conversion<nimblecas::lti::RealMatrix> {
-    static inline auto to(const nimblecas::lti::RealMatrix& x) -> Value { return Value{Record{Field{"rows", Conversion<std::remove_cvref_t<decltype(x.rows)>>::to(x.rows)}, Field{"cols", Conversion<std::remove_cvref_t<decltype(x.cols)>>::to(x.cols)}, Field{"values", Conversion<std::remove_cvref_t<decltype(x.values)>>::to(x.values)}}}; }
-};
 }  // namespace nimblecas
 namespace nimblecas {
 static auto bind_manifold_sde_0(nimblecas::Library& library) -> void {

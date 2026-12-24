@@ -10,7 +10,7 @@ export module nimblecas.manifold_sde;
 import std;
 import nimblecas.core;
 import nimblecas.rng;
-import nimblecas.linear_systems;
+import nimblecas.dense_matrix;
 import nimblecas.stochastic_calculus;
 import nimblecas.symbolic;
 
@@ -46,18 +46,18 @@ export namespace nimblecas {
 // dY = Y (drift dt + sum of B_i o dW_i) with constant square matrices. When they lie in the algebra of a group, Y stays in
 // the group. For a basis of so(n) that is orthonormal it is Brownian motion on the rotations.
 struct GroupEquation {
-    lti::RealMatrix drift;
-    std::vector<lti::RealMatrix> noise;
+    RealMatrix drift;
+    std::vector<RealMatrix> noise;
 };
 // The matrices E_ij - E_ji for i < j. n = 1 .. 64.
-[[nodiscard]] auto rotation_generators(std::size_t n) -> Result<std::vector<lti::RealMatrix>>;
+[[nodiscard]] auto rotation_generators(std::size_t n) -> Result<std::vector<RealMatrix>>;
 // E Y_t for Y_0 = 1: exp(t (drift + sum of B_i^2 / 2)). domain_error for matrices of different sizes or t < 0.
-[[nodiscard]] auto group_mean(const GroupEquation& equation, double t) -> Result<lti::RealMatrix>;
+[[nodiscard]] auto group_mean(const GroupEquation& equation, double t) -> Result<RealMatrix>;
 // The step Y -> Y exp(drift dt + sum of B_i dW_i), which stays in the group to rounding. It is exact when the matrices
 // commute; otherwise its error at a given time is of order sqrt(dt) for a path and dt for the law.
-[[nodiscard]] auto group_step(const GroupEquation& equation, const lti::RealMatrix& y, double dt, std::span<const double> dw) -> Result<lti::RealMatrix>;
+[[nodiscard]] auto group_step(const GroupEquation& equation, const RealMatrix& y, double dt, std::span<const double> dw) -> Result<RealMatrix>;
 // Y at the time `horizon` after the given number of such steps with independent increments. steps = 1 .. 10^6.
-[[nodiscard]] auto draw_group_end(const GroupEquation& equation, const lti::RealMatrix& start, double horizon, std::size_t steps, Rng& rng)
-    -> Result<lti::RealMatrix>;
+[[nodiscard]] auto draw_group_end(const GroupEquation& equation, const RealMatrix& start, double horizon, std::size_t steps, Rng& rng)
+    -> Result<RealMatrix>;
 
 }  // namespace nimblecas

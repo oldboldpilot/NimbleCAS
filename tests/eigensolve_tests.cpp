@@ -508,6 +508,22 @@ auto conditioned_solutions(TestContext& t) -> void {
     t.expect(!solve_conditioned(singular, ComplexVector{1.0}), "sizes");
 }
 
+// The limit is on the smaller side of a singular value decomposition, and on the basis of a Krylov method.
+auto large(TestContext& t) -> void {
+    DenseMatrix tall(5000, 2);
+    for (std::size_t i = 0; i < tall.rows(); ++i) {
+        tall(i, 0) = 1.0;
+        tall(i, 1) = i % 2 == 0 ? 1.0 : -1.0;
+    }
+    t.with(jacobi_svd(tall), "5000 rows", [&](const Svd& f) {
+        t.expect(std::ranges::all_of(f.values, [](double v) { return std::abs(v - std::sqrt(5000.0)) < 1e-10; }), "two orthogonal columns of length sqrt(5000)");
+    });
+    t.expect_error(jacobi_eigen(DenseMatrix::identity(2001)), MathError::domain_error, "2001 rows");
+    t.expect_error(solve_linear(DenseMatrix::identity(4001), ComplexVector(4001)), MathError::domain_error, "4001 rows");
+    const EigenProblem identity{.size = 10'000, .apply = [](std::span<const ComplexDouble> x) { return ComplexVector(x.begin(), x.end()); }, .hermitian = true};
+    t.expect_error(krylov_schur(identity, 3000), MathError::not_implemented, "a basis of 6010 vectors");
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -523,5 +539,6 @@ auto main() -> int {
         .test("polynomial and nonlinear", polynomial_and_nonlinear)
         .test("pseudospectra", pseudospectra)
         .test("conditioned solutions", conditioned_solutions)
+        .test("large", large)
         .run();
 }

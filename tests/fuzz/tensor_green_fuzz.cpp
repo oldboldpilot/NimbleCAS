@@ -26,7 +26,7 @@ constexpr double kPi = std::numbers::pi;
 auto verdict(bool condition, std::string_view what) -> fuzz::Verdict { return condition ? fuzz::pass() : fuzz::Verdict{std::string{what}}; }
 auto indices(std::size_t n) { return std::views::iota(std::size_t{0}, n); }
 auto length(const Point& x) -> double { return std::sqrt(std::inner_product(x.begin(), x.end(), x.begin(), 0.0)); }
-auto column(const lti::RealMatrix& m, std::size_t j) -> Field { return indices(m.rows) | std::views::transform([&](std::size_t i) { return Z{m.at(i, j)}; }) | std::ranges::to<Field>(); }
+auto column(const RealMatrix& m, std::size_t j) -> Field { return indices(m.rows()) | std::views::transform([&](std::size_t i) { return Z{m.at(i, j)}; }) | std::ranges::to<Field>(); }
 auto column(const ZMatrix& m, std::size_t j) -> Field { return indices(m.rows) | std::views::transform([&](std::size_t i) { return m(i, j); }) | std::ranges::to<Field>(); }
 template <class F>
 auto flow(const F& tensor, std::size_t j) -> Flow {
@@ -194,19 +194,19 @@ auto stresses(std::uint64_t seed) -> fuzz::Verdict {
     const double size = length(normal);
     std::ranges::for_each(normal, [&](double& v) { v /= size; });
     const std::size_t j = s.below(n);
-    const auto told = traction_tensor(solid.poisson, x, normal).transform([&](const lti::RealMatrix& m) { return column(m, j); });
+    const auto told = traction_tensor(solid.poisson, x, normal).transform([&](const RealMatrix& m) { return column(m, j); });
     const auto found = stress_of(flow([&](const Point& y) { return kelvin_tensor(solid, y); }, j), solid, x, normal, 0.01 * length(x));
     const auto same = zip_results(told, found).transform(unpacked([](const Field& a, const Field& b) { return verdict(size_of(combined(a, -1.0, b)) < 1e-9 * size_of(a), std::format("stresses {} {}", a.front().real(), b.front().real())); })).value_or(fuzz::Verdict{"no stress"});
     if (same || n == 3) {
         return same;
     }
     // The force over a circle around a point that is not the origin.
-    lti::RealMatrix total{2, 2, std::vector<double>(4)};
+    RealMatrix total(2, 2);
     for (const int k : std::views::iota(0, 64)) {
         const double angle = 2 * kPi * k / 64;
         const Point out{std::cos(angle), std::sin(angle)};
         const auto t = traction_tensor(solid.poisson, Point{0.2 + out.front(), 0.1 + out.back()}, out).value_or(total);
-        for (const auto& [a, b] : std::views::zip(total.values, t.values)) {
+        for (const auto& [a, b] : std::views::zip(total.entries(), t.entries())) {
             a += b * 2 * kPi / 64;
         }
     }
@@ -235,7 +235,7 @@ auto half_spaces(std::uint64_t seed) -> fuzz::Verdict {
     if (rest) {
         return rest;
     }
-    const auto reciprocal = zip_results(wall_stokes_tensor(1.3, x, source), wall_stokes_tensor(1.3, source, x)).transform(unpacked([](const lti::RealMatrix& a, const lti::RealMatrix& b) {
+    const auto reciprocal = zip_results(wall_stokes_tensor(1.3, x, source), wall_stokes_tensor(1.3, source, x)).transform(unpacked([](const RealMatrix& a, const RealMatrix& b) {
         return verdict(std::ranges::all_of(indices(3), [&](std::size_t i) { return std::ranges::all_of(indices(3), [&](std::size_t k) { return std::abs(a.at(i, k) - b.at(k, i)) < 1e-13; }); }), "Lorentz' relation");
     })).value_or(fuzz::Verdict{"an error over the wall"});
     if (reciprocal) {

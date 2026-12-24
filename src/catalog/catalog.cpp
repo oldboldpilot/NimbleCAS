@@ -9,13 +9,19 @@ namespace nimblecas {
 
 namespace {
 
+// The text up to the separator, which is taken off `rest` together with it. find is many times as fast as
+// std::views::split, and the records have several million characters.
+auto cut(std::string_view& rest, char separator) -> std::string_view {
+    const auto at = std::min(rest.find(separator), rest.size());
+    const auto part = rest.substr(0, at);
+    rest.remove_prefix(std::min(at + 1, rest.size()));
+    return part;
+}
 // The fields of a line, separated by tabs. Missing fields are empty.
 template <std::size_t N>
 auto fields(std::string_view line) -> std::array<std::string_view, N> {
     std::array<std::string_view, N> out{};
-    for (auto&& [field, part] : std::views::zip(out, line | std::views::split('\t'))) {
-        field = std::string_view{part};
-    }
+    std::ranges::generate(out, [&line] { return cut(line, '\t'); });
     return out;
 }
 
@@ -23,12 +29,12 @@ auto build() -> CatalogTables {
     std::vector<std::string_view> records{std::from_range, catalog_records()};
     std::ranges::sort(records, {}, [](std::string_view record) { return record.substr(0, record.find('\t')); });
     CatalogTables out;
-    for (const std::string_view text : records) {
+    for (std::string_view text : records) {
         CatalogFeature feature;
         const std::size_t first_feature = out.features.size();
         bool first = true;
-        for (const auto part : text | std::views::split('\n')) {
-            const std::string_view line{part};
+        while (!text.empty()) {
+            const std::string_view line = cut(text, '\n');
             if (first) {
                 const auto [name, page, summary, area, tests, limits, words] = fields<7>(line);
                 out.modules.push_back({.name = name, .reference = page, .summary = summary});

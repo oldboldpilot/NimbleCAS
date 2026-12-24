@@ -255,7 +255,7 @@ auto to_double(const ExactStateSpace& s) -> Result<StateSpace> {
         auto out = zeros(m.rows(), m.cols());
         for (std::size_t i = 0; i < m.rows(); ++i) {
             for (std::size_t j = 0; j < m.cols(); ++j) {
-                out.ref(i, j) = m.at(i, j).to_double();
+                out(i, j) = m.at(i, j).to_double();
             }
         }
         return out;

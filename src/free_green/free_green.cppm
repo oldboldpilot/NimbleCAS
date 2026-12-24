@@ -17,7 +17,7 @@ export module nimblecas.free_green;
 
 import std;
 import nimblecas.core;
-import nimblecas.linear_systems;
+import nimblecas.dense_matrix;
 
 export namespace nimblecas::green {
 
@@ -55,6 +55,6 @@ struct RetardedValue {
 // -D Delta u + v . grad u + sigma u with a constant velocity v; the size of x is the dimension.
 [[nodiscard]] auto advection_free(double diffusivity, std::span<const double> velocity, double sigma, std::span<const double> x) -> Result<double>;
 // -div(A grad u) + sigma u for a symmetric positive definite A.
-[[nodiscard]] auto anisotropic_free(const lti::RealMatrix& a, std::complex<double> sigma, std::span<const double> x) -> Result<std::complex<double>>;
+[[nodiscard]] auto anisotropic_free(const RealMatrix& a, std::complex<double> sigma, std::span<const double> x) -> Result<std::complex<double>>;
 
 }  // namespace nimblecas::green

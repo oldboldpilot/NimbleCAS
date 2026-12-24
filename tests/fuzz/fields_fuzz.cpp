@@ -166,7 +166,7 @@ auto beam_law(std::int64_t seed) -> Verdict {
         return "singular";
     }
     double dc = lin->d.at(0, 0);
-    for (std::size_t j = 0; j < lin->a.rows; ++j) {
+    for (std::size_t j = 0; j < lin->a.rows(); ++j) {
         dc -= lin->c.at(0, j) * gain->at(j, 0);
     }
     const double want = std::pow(beam.length, 3) / (3 * beam.rigidity);

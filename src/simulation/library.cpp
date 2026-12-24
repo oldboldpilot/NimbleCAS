@@ -501,8 +501,8 @@ auto linear_block(std::string name, const lti::StateSpace& system) -> Result<Com
         return std::ranges::all_of(d, [](double v) { return v == 0.0; });
     };
     return lti::validate(system).and_then([&]() -> Result<Component> {
-        const std::size_t m = system.b.cols;
-        const std::size_t p = system.c.rows;
+        const std::size_t m = system.b.cols();
+        const std::size_t p = system.c.rows();
         if (system.dt != 0.0 || m < 1 || m > 64 || p < 1 || p > 64 || !none(system.input_delay) ||
             !none(system.output_delay)) {
             return make_error<Component>(MathError::domain_error);
@@ -515,7 +515,7 @@ auto linear_block(std::string name, const lti::StateSpace& system) -> Result<Com
         for (std::size_t j = 0; j < m; ++j) {
             c = with_input(std::move(c), port('u', j, m));
         }
-        const std::size_t n = system.a.rows;
+        const std::size_t n = system.a.rows();
         const auto x = [](std::size_t i) { return Expr::symbol("x" + std::to_string(i)); };
         for (std::size_t i = 0; i < n; ++i) {
             c.variables.push_back("x" + std::to_string(i));
@@ -547,12 +547,12 @@ auto linear_block(std::string name, const lti::StateSpace& system) -> Result<Com
 }
 
 auto matrix_gain(std::string name, const lti::RealMatrix& k) -> Result<Component> {
-    if (k.rows == 0 || k.cols == 0) {
+    if (k.rows() == 0 || k.cols() == 0) {
         return make_error<Component>(MathError::domain_error);
     }
     const lti::StateSpace system{.a = lti::zeros(0, 0),
-                                 .b = lti::zeros(0, k.cols),
-                                 .c = lti::zeros(k.rows, 0),
+                                 .b = lti::zeros(0, k.cols()),
+                                 .c = lti::zeros(k.rows(), 0),
                                  .d = k};
     return linear_block(std::move(name), system);
 }

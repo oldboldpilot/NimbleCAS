@@ -4,7 +4,9 @@
 module nimblecas.standard_library;
 
 import std;
+import nimblecas.dense_matrix;
 import nimblecas.library;
+import nimblecas.library.dense_matrix;
 import nimblecas.nonparametric;
 
 namespace nimblecas {
@@ -50,6 +52,8 @@ static auto bind_nonparametric_0(nimblecas::Library& library) -> void {
     library.add("nonparametric", "sign_test", [](const std::span<const double>& a0) { return sign_test(a0); });
     library.add("nonparametric", "kruskal_wallis", [](const std::vector<std::vector<double>>& a0, const PValueMethod& a1) { return kruskal_wallis(a0, a1); });
     library.add("nonparametric", "kruskal_wallis", [](const std::vector<std::vector<double>>& a0) { return kruskal_wallis(a0); });
+    library.add("nonparametric", "friedman", [](const RealMatrix& a0, const PValueMethod& a1) { return friedman(a0, a1); });
+    library.add("nonparametric", "friedman", [](const RealMatrix& a0) { return friedman(a0); });
     library.add("nonparametric", "runs_test", [](const std::span<const double>& a0, const double& a1, const Alternative& a2, const PValueMethod& a3) { return runs_test(a0, a1, a2, a3); });
     library.add("nonparametric", "runs_test", [](const std::span<const double>& a0, const double& a1, const Alternative& a2) { return runs_test(a0, a1, a2); });
     library.add("nonparametric", "runs_test", [](const std::span<const double>& a0, const double& a1) { return runs_test(a0, a1); });

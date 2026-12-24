@@ -84,52 +84,14 @@ namespace {
 
 }  // namespace
 
-auto RealMatrix::from_rows(const std::vector<std::vector<double>>& rows) -> Result<RealMatrix> {
-    RealMatrix m(rows.size(), rows.empty() ? 0 : rows.front().size());
-    for (std::size_t i = 0; i < rows.size(); ++i) {
-        if (rows[i].size() != m.cols_ || !all_finite(rows[i])) {
-            return make_error<RealMatrix>(MathError::domain_error);
-        }
-        std::ranges::copy(rows[i], m.row(i).begin());
-    }
-    return m;
-}
-
-auto RealMatrix::column(std::size_t j) const -> std::vector<double> {
-    std::vector<double> out(rows_);
-    for (std::size_t i = 0; i < rows_; ++i) {
-        out[i] = at(i, j);
-    }
-    return out;
-}
-
-auto RealMatrix::finite() const -> bool { return all_finite(data_); }
-
-auto real_transpose(const RealMatrix& a) -> RealMatrix {
-    RealMatrix t(a.cols(), a.rows());
-    for (std::size_t i = 0; i < a.rows(); ++i) {
-        for (std::size_t j = 0; j < a.cols(); ++j) {
-            t.set(j, i, a.at(i, j));
-        }
-    }
-    return t;
-}
+auto real_transpose(const RealMatrix& a) -> RealMatrix { return a.transposed(); }
 
 auto real_product(const RealMatrix& a, const RealMatrix& b) -> Result<RealMatrix> {
     if (a.cols() != b.rows() || !a.finite() || !b.finite()) {
         return make_error<RealMatrix>(MathError::domain_error);
     }
-    const RealMatrix columns = real_transpose(b);
-    RealMatrix c(a.rows(), b.cols());
-    for (std::size_t i = 0; i < a.rows(); ++i) {
-        for (std::size_t j = 0; j < b.cols(); ++j) {
-            c.set(i, j, dot(a.row(i), columns.row(j)));
-        }
-    }
-    if (!c.finite()) {
-        return make_error<RealMatrix>(MathError::overflow);
-    }
-    return c;
+    RealMatrix c = a.times(b);
+    return c.finite() ? Result<RealMatrix>{std::move(c)} : make_error<RealMatrix>(MathError::overflow);
 }
 
 auto with_intercept(const RealMatrix& x) -> RealMatrix {

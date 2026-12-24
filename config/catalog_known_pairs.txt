@@ -83,7 +83,6 @@ bigeigen.determinant matrix.Matrix::determinant
 bigeigen.inverse matrix.Matrix::inverse
 bigmatrix.BigMatrix cmatrix.ComplexMatrix
 bigmatrix.BigMatrix matrix.Matrix
-bigmatrix.BigMatrix statbase.RealMatrix
 bigpowerseries.BigPowerSeries powerseries.PowerSeries
 bigrational.BigRational ratpoly.rational.Rational
 bigratpoly.BigRationalPoly ratpoly.RationalPoly
@@ -97,7 +96,6 @@ cheigen.eigenvalues semigroup.spectrum
 cheigen.hermitian_eigenvalues matrix_functions.hermitian_eigen
 cheigen.hermitian_eigenvalues quantum_states.hermitian_spectrum
 cmatrix.ComplexMatrix matrix.Matrix
-cmatrix.ComplexMatrix statbase.RealMatrix
 collocation.barycentric_weights interpolation.barycentric_weights
 collocation.evaluate_series dde.evaluate_series
 collocation.interpolate filters.interpolate
@@ -212,19 +210,13 @@ linear_systems.from_rows bigmatrix.BigMatrix::from_rows
 linear_systems.from_rows bigmatrix.BigMatrix::rows
 linear_systems.from_rows cmatrix.ComplexMatrix::from_rows
 linear_systems.from_rows cmatrix.ComplexMatrix::rows
-linear_systems.from_rows eigensolve.DenseMatrix::row
-linear_systems.from_rows eigensolve.DenseMatrix::rows
 linear_systems.from_rows homology.IntMatrix::from_rows
 linear_systems.from_rows matrix.Matrix::from_rows
 linear_systems.from_rows matrix.Matrix::rows
 linear_systems.from_rows quantum_states.StateMatrix::from_rows
 linear_systems.from_rows quantum_states.StateMatrix::row
-linear_systems.from_rows statbase.RealMatrix::from_rows
-linear_systems.from_rows statbase.RealMatrix::row
-linear_systems.from_rows statbase.RealMatrix::rows
 linear_systems.identity bigmatrix.BigMatrix::identity
 linear_systems.identity cmatrix.ComplexMatrix::identity
-linear_systems.identity eigensolve.DenseMatrix::identity
 linear_systems.identity homology.IntMatrix::identity
 linear_systems.identity matrix.Matrix::identity
 linear_systems.identity matrix_functions.ZMatrix::identity
@@ -280,7 +272,6 @@ mathieu_functions.mathieu_ce_of_order special.mathieu_ce
 mathieu_functions.mathieu_modified_ce special.mathieu_ce
 mathieu_functions.mathieu_modified_se special.mathieu_se
 mathieu_functions.mathieu_se_of_order special.mathieu_se
-matrix.Matrix statbase.RealMatrix
 matrix_functions.complex_schur numeric_forms.generalized_schur
 matrix_functions.dense_solve matrix.Matrix::solve
 matrix_functions.hermitian_eigen quantum_states.hermitian_spectrum

@@ -216,13 +216,22 @@ target_sources(nimblecas_krylov PRIVATE src/krylov/krylov.cpp)
 target_link_libraries(nimblecas_krylov
   PUBLIC nimblecas_matrix nimblecas_ratpoly nimblecas_railway nimblecas_core std_module)
 
+# ---- nimblecas.dense_matrix : the dense matrix of doubles or complex doubles ----
+add_library(nimblecas_dense_matrix ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_dense_matrix PUBLIC
+  FILE_SET CXX_MODULES FILES src/dense_matrix/dense_matrix.cppm)
+target_link_libraries(nimblecas_dense_matrix PUBLIC nimblecas_core std_module)
+add_executable(dense_matrix_tests tests/dense_matrix_tests.cpp)
+target_link_libraries(dense_matrix_tests PRIVATE nimblecas_dense_matrix nimblecas_core nimblecas_testing std_module)
+add_test(NAME dense_matrix_tests COMMAND dense_matrix_tests)
+
 # ---- nimblecas.eigensolve : eigenvalues, singular values and pseudospectra in double precision ----
 add_library(nimblecas_eigensolve ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_eigensolve PUBLIC
   FILE_SET CXX_MODULES FILES src/eigensolve/eigensolve.cppm)
 target_sources(nimblecas_eigensolve PRIVATE
   src/eigensolve/dense.cpp src/eigensolve/iterative.cpp src/eigensolve/nonlinear.cpp)
-target_link_libraries(nimblecas_eigensolve PUBLIC nimblecas_core std_module)
+target_link_libraries(nimblecas_eigensolve PUBLIC nimblecas_dense_matrix nimblecas_core std_module)
 
 # ---- nimblecas.collocation : collocation, coefficient and element spectral methods ----
 add_library(nimblecas_collocation ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -231,8 +240,8 @@ target_sources(nimblecas_collocation PUBLIC
 target_sources(nimblecas_collocation PRIVATE
   src/collocation/collocation.cpp src/collocation/bases.cpp)
 target_link_libraries(nimblecas_collocation
-  PUBLIC nimblecas_eigensolve nimblecas_quadrature nimblecas_railway nimblecas_core std_module
-  PRIVATE nimblecas_spectral nimblecas_fft)
+  PUBLIC nimblecas_dense_matrix nimblecas_quadrature nimblecas_railway nimblecas_core std_module
+  PRIVATE nimblecas_eigensolve nimblecas_spectral nimblecas_fft)
 
 # ---- nimblecas.stats : descriptive statistics & covariance matrix (§7.7) ----
 add_library(nimblecas_stats ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -1189,6 +1198,7 @@ target_sources(nimblecas_library PUBLIC
   src/library/conversion_bigratpoly.cppm
   src/library/conversion_matrix.cppm
   src/library/conversion_bigmatrix.cppm
+  src/library/conversion_dense_matrix.cppm
   src/library/conversion_graphics.cppm)
 target_sources(nimblecas_library PRIVATE src/library/library.cpp
   src/library/conversion_bigrational.cpp
@@ -1197,9 +1207,10 @@ target_sources(nimblecas_library PRIVATE src/library/library.cpp
   src/library/conversion_ratpoly.cpp
   src/library/conversion_bigratpoly.cpp
   src/library/conversion_matrix.cpp
-  src/library/conversion_bigmatrix.cpp)
+  src/library/conversion_bigmatrix.cpp
+  src/library/conversion_dense_matrix.cpp)
 target_link_libraries(nimblecas_library
-  PUBLIC nimblecas_bigmatrix nimblecas_matrix nimblecas_bigratpoly nimblecas_ratpoly nimblecas_bigrational
+  PUBLIC nimblecas_dense_matrix nimblecas_bigmatrix nimblecas_matrix nimblecas_bigratpoly nimblecas_ratpoly nimblecas_bigrational
          nimblecas_bigint nimblecas_reader nimblecas_simplify nimblecas_symbolic nimblecas_graphics nimblecas_railway nimblecas_core
          std_module)
 
@@ -1401,7 +1412,7 @@ target_sources(nimblecas_linear_systems PRIVATE
   src/linear_systems/response.cpp
   src/linear_systems/exact.cpp)
 target_link_libraries(nimblecas_linear_systems
-  PUBLIC nimblecas_bigmatrix nimblecas_bigratpoly nimblecas_bigrational nimblecas_symbolic
+  PUBLIC nimblecas_dense_matrix nimblecas_bigmatrix nimblecas_bigratpoly nimblecas_bigrational nimblecas_symbolic
          nimblecas_railway nimblecas_core std_module
   PRIVATE nimblecas_numeigen nimblecas_simplify nimblecas_expand nimblecas_eigensolve)
 
@@ -2330,7 +2341,7 @@ target_sources(nimblecas_statbase PUBLIC
   FILE_SET CXX_MODULES FILES src/statbase/statbase.cppm)
 target_sources(nimblecas_statbase PRIVATE src/statbase/statbase.cpp)
 target_link_libraries(nimblecas_statbase
-  PUBLIC nimblecas_core std_module
+  PUBLIC nimblecas_dense_matrix nimblecas_core std_module
   PRIVATE nimblecas_special)
 
 # ---- nimblecas.regression : GLMs, ANOVA, multiple comparisons, robust and penalized regression ----
@@ -4457,6 +4468,7 @@ nimblecas_add_fuzz(filter nimblecas_rng)
 nimblecas_add_fuzz(transforms nimblecas_bigint nimblecas_fft)
 nimblecas_add_fuzz(maxsat)
 nimblecas_add_fuzz(eigensolve)
+nimblecas_add_fuzz(dense_matrix)
 nimblecas_add_fuzz(collocation nimblecas_eigensolve nimblecas_quadrature)
 nimblecas_add_fuzz(quadrature)
 nimblecas_add_fuzz(conic_programming nimblecas_statbase nimblecas_lp nimblecas_ratpoly)
@@ -5271,8 +5283,8 @@ target_sources(nimblecas_manifold_sde PUBLIC
   FILE_SET CXX_MODULES FILES src/manifold_sde/manifold_sde.cppm)
 target_sources(nimblecas_manifold_sde PRIVATE src/manifold_sde/manifold_sde.cpp)
 target_link_libraries(nimblecas_manifold_sde
-  PUBLIC nimblecas_railway nimblecas_core nimblecas_rng nimblecas_linear_systems nimblecas_stochastic_calculus nimblecas_symbolic std_module
-  PRIVATE nimblecas_diff nimblecas_expr_operators nimblecas_ratpoly nimblecas_special)
+  PUBLIC nimblecas_railway nimblecas_core nimblecas_rng nimblecas_dense_matrix nimblecas_stochastic_calculus nimblecas_symbolic std_module
+  PRIVATE nimblecas_linear_systems nimblecas_diff nimblecas_expr_operators nimblecas_ratpoly nimblecas_special)
 add_executable(manifold_sde_tests tests/manifold_sde_tests.cpp)
 target_link_libraries(manifold_sde_tests
   PRIVATE nimblecas_manifold_sde nimblecas_linear_systems nimblecas_ratpoly nimblecas_rng nimblecas_stochastic_calculus nimblecas_symbolic nimblecas_reader nimblecas_expr_points nimblecas_core nimblecas_testing std_module)
@@ -6401,8 +6413,8 @@ target_sources(nimblecas_free_green PUBLIC
   FILE_SET CXX_MODULES FILES src/free_green/free_green.cppm)
 target_sources(nimblecas_free_green PRIVATE src/free_green/free_green.cpp)
 target_link_libraries(nimblecas_free_green
-  PUBLIC nimblecas_linear_systems nimblecas_core std_module
-  PRIVATE nimblecas_railway nimblecas_bessel_complex_order nimblecas_hypergeometric_functions nimblecas_quadrature nimblecas_special nimblecas_widefloat)
+  PUBLIC nimblecas_dense_matrix nimblecas_core std_module
+  PRIVATE nimblecas_linear_systems nimblecas_railway nimblecas_bessel_complex_order nimblecas_hypergeometric_functions nimblecas_quadrature nimblecas_special nimblecas_widefloat)
 add_executable(free_green_tests tests/free_green_tests.cpp)
 target_link_libraries(free_green_tests
   PRIVATE nimblecas_free_green nimblecas_linear_systems nimblecas_core nimblecas_testing std_module)
