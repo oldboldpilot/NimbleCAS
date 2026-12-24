@@ -2398,7 +2398,8 @@ target_sources(nimblecas_probdist PUBLIC
   FILE_SET CXX_MODULES FILES src/probdist/probdist.cppm)
 target_sources(nimblecas_probdist PRIVATE src/probdist/probdist.cpp)
 target_link_libraries(nimblecas_probdist
-  PUBLIC nimblecas_simplify nimblecas_diff nimblecas_symbolic nimblecas_core std_module)
+  PUBLIC nimblecas_simplify nimblecas_diff nimblecas_symbolic nimblecas_core std_module
+  PRIVATE nimblecas_railway)
 
 # ---- nimblecas.expand : algebraic expansion of an Expr (distribute + multinomial) (§7.20) ----
 add_library(nimblecas_expand ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -7416,6 +7417,9 @@ target_link_libraries(simulation_tests
 add_test(NAME simulation_tests COMMAND simulation_tests)
 nimblecas_add_fuzz(simulation nimblecas_linear_systems nimblecas_symbolic)
 nimblecas_add_fuzz(jit nimblecas_symbolic nimblecas_evalnum)
+nimblecas_add_fuzz(celestial nimblecas_symbolic nimblecas_ratpoly nimblecas_powerseries nimblecas_vectorcalc nimblecas_bigrational nimblecas_dynamics nimblecas_mechanics nimblecas_evalnum nimblecas_railway)
+nimblecas_add_fuzz(probdist nimblecas_symbolic nimblecas_complex_expressions nimblecas_evalnum nimblecas_quadrature nimblecas_railway)
+nimblecas_add_fuzz(exotics nimblecas_pricing nimblecas_quadrature nimblecas_railway)
 nimblecas_add_fuzz(riskextra nimblecas_widefloat nimblecas_railway)
 nimblecas_add_fuzz(sde nimblecas_core)
 nimblecas_add_fuzz(rng nimblecas_core)

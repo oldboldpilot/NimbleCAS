@@ -5,6 +5,7 @@ module nimblecas.probdist;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.symbolic;
 import nimblecas.diff;
 import nimblecas.simplify;
@@ -77,19 +78,103 @@ namespace {
 // The Gamma special function Gamma(u), the name the differentiation table uses.
 [[nodiscard]] auto gammaf(const Expr& u) -> Expr { return Expr::apply("gamma", {u}); }
 
-// Differentiate `expr` `k` times with respect to `mgf_variable`, then evaluate
-// at t = 0 and simplify. Shared engine for raw_moment (expr = M) and cumulant
-// (expr = ln M). Exact; the returned Expr may not be maximally simplified.
-[[nodiscard]] auto derivative_at_zero(Expr expr, std::size_t k) -> Result<Expr> {
-    for (std::size_t i = 0; i < k; ++i) {
-        Result<Expr> d = differentiate(expr, mgf_variable);
-        if (!d) {
-            return make_error<Expr>(d.error());
+// e simplified from the inside out, with exp(0) = 1 and ln(1) = 0, which simplify leaves alone. The
+// order matters: a division by 0 is found before a factor 0 beside it can hide it.
+[[nodiscard]] auto folded(const Expr& e) -> Result<Expr> {
+    const auto all = [](const std::vector<Expr>& parts) { return try_transform(parts, folded); };
+    return std::visit([&]<typename Node>(const Node& node) -> Result<Expr> {
+        if constexpr (std::same_as<Node, AddNode>) {
+            return all(node.terms).and_then([](std::vector<Expr> t) { return simplify(Expr::sum(std::move(t))); });
+        } else if constexpr (std::same_as<Node, MulNode>) {
+            return all(node.factors).and_then([](std::vector<Expr> f) { return simplify(Expr::product(std::move(f))); });
+        } else if constexpr (std::same_as<Node, PowerNode>) {
+            return zip_results(folded(node.base), folded(node.exponent)).and_then(unpacked([](const Expr& b, const Expr& x) { return simplify(Expr::power(b, x)); }));
+        } else if constexpr (std::same_as<Node, FunctionNode>) {
+            return all(node.args).and_then([&](std::vector<Expr> args) -> Result<Expr> {
+                const Expr whole = Expr::apply(node.name, std::move(args));
+                return whole == expf(int_(0)) ? int_(1) : whole == lnf(int_(1)) ? int_(0) : simplify(whole);
+            });
+        } else {
+            return e;
         }
-        expr = *d;
+    }, e.node().value);
+}
+
+// The coefficients c_0 .. c_count-1 of the series of f at `point`: c_j is the j-th derivative over j!.
+[[nodiscard]] auto coefficients(const Expr& f, std::string_view variable, const Expr& point, std::size_t count) -> Result<std::vector<Expr>> {
+    struct Partial {
+        Expr derivative;
+        std::vector<Expr> found;
+        std::int64_t factorial = 1;
+    };
+    return try_fold(std::views::iota(0UZ, count), Partial{.derivative = f, .found = {}}, [&](Partial p, std::size_t j) {
+        p.factorial *= std::max<std::int64_t>(static_cast<std::int64_t>(j), 1);
+        const Expr at = substitute(p.derivative, Expr::symbol(std::string(variable)), point);
+        return zip_results(folded(Expr::product({recip(int_(p.factorial)), at})), differentiate(p.derivative, variable)).transform(unpacked([&](Expr c, Expr next) {
+            p.found.push_back(std::move(c));
+            p.derivative = std::move(next);
+            return std::move(p);
+        }));
+    }).transform([](Partial p) { return std::move(p.found); });
+}
+
+// The coefficient of order k at a point where f has the form 0/0: f is a product, and its factors of
+// the form base^-n with a base that is 0 there make the denominator. division_by_zero for any other f
+// and for a pole.
+[[nodiscard]] auto quotient_coefficient(const Expr& f, std::string_view variable, const Expr& point, std::size_t k) -> Result<Expr> {
+    constexpr std::size_t most = 4;  // zeros of the denominator at the point
+    const Expr zero = int_(0);
+    std::vector<Expr> above;
+    std::vector<Expr> below;
+    if (const auto product = as<MulNode>(f.node().value)) {
+        for (const Expr& factor : (*product)->factors) {
+            const auto power = as<PowerNode>(factor.node().value);
+            const bool vanishes = power && folded(substitute((*power)->base, Expr::symbol(std::string(variable)), point)) == zero;
+            const auto times = std::ranges::find_if(std::views::iota(1, static_cast<int>(most) + 1), [&](int n) { return vanishes && simplify((*power)->exponent) == int_(-n); });
+            if (vanishes && *times <= static_cast<int>(most)) {
+                // As factors: the derivative of base^1 would bring in base^0, which is 0^0 at the point.
+                below.insert(below.end(), static_cast<std::size_t>(*times), (*power)->base);
+            } else {
+                above.push_back(factor);
+            }
+        }
     }
-    const Expr at_zero = substitute(expr, mgf_sym(), int_(0));
-    return simplify(at_zero);
+    if (below.empty() || k > 16) {
+        return make_error<Expr>(MathError::division_by_zero);
+    }
+    return zip_results(coefficients(Expr::product(above), variable, point, k + most + 1), coefficients(Expr::product(below), variable, point, k + most + 1))
+        .and_then(unpacked([&](const std::vector<Expr>& n, const std::vector<Expr>& d) -> Result<Expr> {
+            const auto lead = std::ranges::find_if(d, [&](const Expr& c) { return c != zero; });
+            const auto order = static_cast<std::size_t>(std::distance(d.begin(), lead));
+            if (order > most || std::ranges::any_of(n | std::views::take(order), [&](const Expr& c) { return c != zero; })) {
+                return make_error<Expr>(MathError::division_by_zero);
+            }
+            // n = c d, term by term.
+            return try_fold(n | std::views::drop(order) | std::views::take(k + 1), std::vector<Expr>{}, [&](std::vector<Expr> c, const Expr& top) {
+                std::vector<Expr> terms{top};
+                for (const auto& [known, other] : std::views::zip(c | std::views::reverse, d | std::views::drop(order + 1))) {
+                    terms.push_back(neg(Expr::product({known, other})));
+                }
+                return folded(ratio(Expr::sum(std::move(terms)), *lead)).transform([&](Expr next) {
+                    c.push_back(std::move(next));
+                    return std::move(c);
+                });
+            }).transform([](const std::vector<Expr>& c) { return c.back(); });
+        }));
+}
+
+// The k-th derivative of f with respect to `variable` at `point`. Exact; it may not be
+// maximally simplified.
+[[nodiscard]] auto derivative_at(const Expr& f, std::string_view variable, const Expr& point, std::size_t k) -> Result<Expr> {
+    return try_fold(std::views::iota(0UZ, k), f, [variable](const Expr& d, std::size_t) { return differentiate(d, variable); })
+        .and_then([&](const Expr& d) { return folded(substitute(d, Expr::symbol(std::string(variable)), point)); })
+        .or_else([&](MathError error) -> Result<Expr> {
+            if (error != MathError::division_by_zero) {
+                return make_error<Expr>(error);
+            }
+            const std::int64_t factorial = std::ranges::fold_left(std::views::iota(std::int64_t{1}, static_cast<std::int64_t>(k) + 1), std::int64_t{1}, std::multiplies{});
+            return quotient_coefficient(f, variable, point, k).and_then([&](const Expr& c) { return folded(Expr::product({int_(factorial), c})); });
+        });
 }
 
 }  // namespace
@@ -307,11 +392,32 @@ auto lognormal(const Expr& mu, const Expr& sigma2) -> DistInfo {
 // --- moments / cumulants --------------------------------------------------
 
 auto raw_moment(const Expr& mgf, std::size_t k) -> Result<Expr> {
-    return derivative_at_zero(mgf, k);
+    return derivative_at(mgf, mgf_variable, int_(0), k);
 }
 
 auto cumulant(const Expr& mgf, std::size_t k) -> Result<Expr> {
-    return derivative_at_zero(lnf(mgf), k);
+    return derivative_at(lnf(mgf), mgf_variable, int_(0), k).or_else([&](MathError error) -> Result<Expr> {
+        if (error != MathError::division_by_zero || k > 20) {
+            return make_error<Expr>(error);
+        }
+        // From the moments: m_n = sum over j of C(n-1, j-1) kappa_j m_(n-j).
+        return try_transform(std::views::iota(0UZ, k + 1), [&](std::size_t j) { return raw_moment(mgf, j); }).and_then([&](const std::vector<Expr>& m) {
+            return try_fold(std::views::iota(1UZ, k + 1), std::vector<Expr>{int_(0)}, [&](std::vector<Expr> kappa, std::size_t n) {
+                std::vector<Expr> terms{m[n]};
+                std::int64_t choose = 1;
+                std::int64_t j = 1;
+                for (const auto& [known, moment] : std::views::zip(kappa | std::views::drop(1), std::span{m}.first(n) | std::views::reverse)) {
+                    terms.push_back(Expr::product({int_(-choose), known, moment}));
+                    choose = choose * (static_cast<std::int64_t>(n) - j) / j;
+                    ++j;
+                }
+                return folded(Expr::sum(std::move(terms))).transform([&](Expr next) {
+                    kappa.push_back(std::move(next));
+                    return std::move(kappa);
+                });
+            }).transform([](const std::vector<Expr>& kappa) { return kappa.back(); });
+        });
+    });
 }
 
 // --- integral transforms --------------------------------------------------
@@ -322,16 +428,7 @@ auto characteristic_function(const Expr& mgf) -> Expr {
 }
 
 auto factorial_moment(const Expr& pgf, std::size_t k) -> Result<Expr> {
-    Expr expr = pgf;
-    for (std::size_t i = 0; i < k; ++i) {
-        Result<Expr> d = differentiate(expr, pgf_variable);
-        if (!d) {
-            return make_error<Expr>(d.error());
-        }
-        expr = *d;
-    }
-    const Expr at_one = substitute(expr, pgf_sym(), int_(1));
-    return simplify(at_one);
+    return derivative_at(pgf, pgf_variable, int_(1), k);
 }
 
 auto laplace_stieltjes(const Expr& mgf) -> Expr {
