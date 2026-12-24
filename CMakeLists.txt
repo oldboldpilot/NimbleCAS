@@ -7234,6 +7234,7 @@ target_link_libraries(simulation_tests
 add_test(NAME simulation_tests COMMAND simulation_tests)
 nimblecas_add_fuzz(simulation nimblecas_linear_systems nimblecas_symbolic)
 nimblecas_add_fuzz(jit nimblecas_symbolic nimblecas_evalnum)
+nimblecas_add_fuzz(exotics nimblecas_pricing nimblecas_quadrature nimblecas_railway)
 nimblecas_add_fuzz(riskextra nimblecas_widefloat nimblecas_railway)
 nimblecas_add_fuzz(sde nimblecas_core)
 nimblecas_add_fuzz(rng nimblecas_core)
