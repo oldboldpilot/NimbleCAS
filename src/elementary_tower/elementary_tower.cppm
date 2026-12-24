@@ -12,7 +12,7 @@
 // and an expression is read where it is defined: a logarithm has a positive argument, a root and a power with an exponent that is
 // not a whole number a base that is not negative. Only a constant may be negative there: sqrt(-2) and log(-2) are the principal values.
 //
-// All rational multiples of pi share one root of unity exp(i pi/n), n up to 120, in which the roots of the primes dividing n are
+// All rational multiples of pi share one root of unity exp(i pi/n), n up to 120 (a greater one is no known number), in which the roots of the primes dividing n are
 // written by the sums of Gauss.
 //
 // The absolute value |s| that a root of s^2 gives is s or -s. Where neither the form of s nor the interval given decides, both are tried:
@@ -39,10 +39,10 @@ struct TowerElement {
 };
 
 enum class GeneratorKind : std::uint8_t {
-    symbol,      // of the expression, or pi
+    symbol,      // of the expression, or pi; for a symbol x whose roots occur, x^(1/n) of which x is a power
     function,    // the value of a function that is not known here, for its argument
     unit,        // i
-    root,        // positive, with generator^degree = argument; or, when `circular`, exp(i pi/n), of the degree given
+    root,        // positive, with generator^degree = argument; when `circular`, exp(i a/degree) for an arctangent a, or exp(i pi/n)
     exponential,  // exp(argument); of i times an angle when `circular`
     logarithm,   // of a positive argument, or of a prime number
     arctangent,
@@ -79,7 +79,7 @@ struct TowerReading {
 };
 
 // Reads the expressions into one field. signs: for the absolute values in the order in which they turn up, true for -1. overflow is never
-// returned for the size of a number; not_implemented for a double, an angle pi/n with n above 120, and when the terms exceed the
+// returned for the size of a number; not_implemented for a double and when the terms exceed the
 // budget; domain_error for an expression that is defined nowhere and asks for no sign, such as log(0) or log(-1 - x^2); division_by_zero.
 [[nodiscard]] auto read_tower(std::span<const Expr> expressions, const std::vector<bool>& signs = {}, const std::optional<SymbolInterval>& interval = {}) -> Result<TowerReading>;
 

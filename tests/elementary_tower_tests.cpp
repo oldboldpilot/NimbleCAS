@@ -55,13 +55,14 @@ auto main() -> int {
                   check({"log(x)", "log(x + 1)", "log(x^2 + x)"}, "10000200");
                   // Bronstein, example 9.3.1: log(x), exp(x), exp(exp(x)), log(x exp(exp(x) + x)): the last is log(x) + exp(x) + x.
                   check({"log(x)", "exp(x)", "exp(exp(x))", "log(x*exp(exp(x) + x))"}, "10002100");
-                  check({"log(x)", "x^2", "exp(2*log(x))", "exp(log(x)/2)"}, "10010100");
+                  check({"log(x)", "x^2", "exp(2*log(x))", "exp(log(x)/2)"}, "10000100");
                   // pi comes with every circular function; sin and cos of x, x/2 and 3 x are one exponential of i x/2.
                   check({"sin(x)", "cos(x/2)", "tan(3*x)"}, "20101000");
                   check({"sin(x)", "sin(x + pi/6)"}, "20111000");
                   check({"atan(x)", "sin(atan(x))"}, "20110010");
-                  check({"sqrt(x)", "sqrt(4*x)", "x^(3/2)"}, "10010000");
-                  check({"sqrt(x)", "sqrt(x + 1)", "sqrt(x^2 + x)"}, "10020000");
+                  // x is the square, or the sixth power, of the one generator.
+                  check({"sqrt(x)", "sqrt(4*x)", "x^(3/2)"}, "10000000");
+                  check({"sqrt(x)", "sqrt(x + 1)", "sqrt(x^2 + x)"}, "10010000");
                   check({"sqrt(2)", "sqrt(3)", "sqrt(6)", "sqrt(5 + 2*sqrt(6))"}, "00020000");
                   check({"log(12)", "log(18)"}, "00000200");
                   check({"exp(1)", "exp(2)", "exp(1/2)"}, "00001000");
@@ -86,6 +87,7 @@ auto main() -> int {
                       t.expect_that(tower_expression(r, r.elements.front()), [](const std::pair<Expr, Expr>& e) { return is_real_close(e.first, -5.44139809270265) && is_real_close(e.second, 1.2005661338529436); },
                                     tower_expression(r, r.elements.front()).transform([](const auto& e) { return std::format("{} and {}", e.first.to_string(), e.second.to_string()); }).value_or("no parts"));
                   });
+                  t.expect_that(tower({"sin(pi/121)^2 + cos(pi/121)^2 - 1", "sin(pi/121)"}), [](const TowerReading& r) { return r.elements.front().is_zero() && !r.independent; }, "an order that is too high");
                   t.with(tower({"asin(2)", "asin(2) + 1"}), "a number that is not real", [&](const TowerReading& r) {
                       t.expect(!r.generators.back().real && !r.independent, "only its name");
                       t.expect_error(tower_expression(r, r.elements.front()), MathError::not_implemented, "no parts");
@@ -120,7 +122,6 @@ auto main() -> int {
                   t.expect_error(tower({"1/(x - x)"}), MathError::division_by_zero, "1/0");
                   t.expect_error(tower({"log(0)"}), MathError::domain_error, "log(0)");
                   t.expect_error(tower({"log(-1 - x^2)"}), MathError::domain_error, "a logarithm that is defined nowhere");
-                  t.expect_error(tower({"sin(pi/121)"}), MathError::not_implemented, "a root of unity of order 242");
                   t.expect_error(read_tower(std::array{Expr::real(0.5)}), MathError::not_implemented, "a double");
               })
         .run();

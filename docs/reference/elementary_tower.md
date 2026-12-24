@@ -11,7 +11,7 @@ All rational multiples of pi in the expressions share one root of unity exp(i pi
 - Two elements are equal exactly when they are the same in normal form. `num` has no common factor with `den`, `den` has no root in it and leading coefficient 1.
 - For expressions with absolute values, both signs are tried. A reading says how many signs it asked for.
 - `independent` is false with functions that are not known, logarithms of algebraic numbers, some roots of roots, and several constants such as pi and exp(1): their independence is not proved, or is an open question. An element 0 is 0 all the same.
-- The order n of the root of unity goes up to 120. A root of an element of its field, such as sqrt(10 - 2 sqrt(5)) = 4 sin(pi/5), stays a generator of its own: that relation is not found, and `independent` is false.
+- The order n of the root of unity goes up to 120; for a greater one only sin^2 + cos^2 = 1 and the like are known. A root of an element of its field, such as sqrt(10 - 2 sqrt(5)) = 4 sin(pi/5), stays a generator of its own: that relation is not found, and `independent` is false.
 - A constant outside the real domain of an inverse function, such as asin(2), and a logarithm of a number that is not real are generators with `real` false: only the algebra is known of them.
 - An expression that is defined nowhere, such as log(0) or log(-1 - x^2), is a `domain_error`. When that depends on the signs taken, `possible` is false instead.
 
@@ -38,10 +38,10 @@ All rational multiples of pi in the expressions share one root of unity exp(i pi
 
 | Enumerator | Purpose |
 | :--- | :--- |
-| `symbol` | A symbol of the expression, or pi. |
+| `symbol` | A symbol of the expression, or pi. When roots of a symbol x occur, x^(1/n), of which x is a power. |
 | `function` | The value of a function that is not known. |
 | `unit` | The imaginary unit i. |
-| `root` | A positive root, with generator^degree = argument. When `circular`, the root of unity exp(i pi/n), of the degree given. |
+| `root` | A positive root, with generator^degree = argument. When `circular`, exp(i a/degree) for an arctangent a, or the root of unity exp(i pi/n). |
 | `exponential` | exp(argument); of i times an angle when `circular`. |
 | `logarithm` | The logarithm of a positive argument, or of a prime number. |
 | `arctangent` | The arctangent function. |
@@ -90,7 +90,7 @@ All rational multiples of pi in the expressions share one root of unity exp(i pi
 | :--- | :--- |
 | `division_by_zero` | A denominator is identically 0. |
 | `domain_error` | An expression is defined nowhere, such as log(0) or log(-1 - x^2), when no sign is asked. |
-| `not_implemented` | A double. An angle pi/n with n above 120. The budget of terms is exceeded. For `tower_expression`: a generator that is not real. |
+| `not_implemented` | A double. The budget of terms is exceeded. For `tower_expression`: a generator that is not real. |
 
 ## Example
 
@@ -104,7 +104,7 @@ const auto check = [&](std::initializer_list<std::string_view> all, std::string_
 check({"exp(x)", "exp(2*x)", "exp(-x)"}, "10001000");
 check({"exp(x)", "exp(x/2)", "exp(x/3)"}, "10001000");
 check({"log(x)", "log(x^2)", "log(1/x)"}, "10000100");
-check({"sqrt(x)", "sqrt(4*x)", "x^(3/2)"}, "10010000");
+check({"sqrt(x)", "sqrt(4*x)", "x^(3/2)"}, "10000000");
 t.with(tower({"exp(x/2)^2 + sin(x)", "exp(x) + 2*sin(x/2)*cos(x/2)", "exp(x)"}), "one form", [&](const TowerReading& r) {
     t.expect(r.elements.at(0) == r.elements.at(1) && !(r.elements.at(0) == r.elements.at(2)) && r.independent && r.signs_asked == 0, "equal, and not");
 });

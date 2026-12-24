@@ -6658,7 +6658,7 @@ nimblecas_add_fuzz(entire_growth nimblecas_complex_expressions nimblecas_tensor_
 nimblecas_add_fuzz(cayley_dickson nimblecas_fuzz_exact nimblecas_quaternion nimblecas_ratpoly nimblecas_bigrational nimblecas_bigint nimblecas_symbolic)
 nimblecas_add_fuzz(diffgeom nimblecas_tensor_algebra nimblecas_tensor nimblecas_diff
                    nimblecas_evalnum nimblecas_quadrature nimblecas_symbolic)
-nimblecas_add_fuzz(tensor_algebra nimblecas_fuzz_exact nimblecas_tensor nimblecas_diff nimblecas_evalnum
+nimblecas_add_fuzz(tensor_algebra nimblecas_zero_test nimblecas_fuzz_exact nimblecas_tensor nimblecas_diff nimblecas_evalnum
                    nimblecas_symbolic)
 nimblecas_add_fuzz(bigrational nimblecas_fuzz_exact)
 nimblecas_add_fuzz(polynomial nimblecas_fuzz_exact)

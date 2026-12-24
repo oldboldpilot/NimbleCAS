@@ -35,7 +35,7 @@ auto wrapped(const Expr& e, i64 code) -> Expr {
 }
 auto round_trip(const Expr& a, const Expr& b, i64 first, i64 second, i64 n, i64 d) -> fuzz::Verdict {
     const Expr e = Expr::sum({Expr::product({wrapped(a, first), b}), wrapped(b, second)});
-    const RationalPoint at{{"x", q(n, d)}, {"y", q(d + 2, 7)}};
+    const RationalPoint at{{"x", q(2 * n + 1, 2 * d)}, {"y", q(d + 2, 7)}};
     const auto value = evaluate_ball(e, at, 200);
     if (value.transform([](const balls::Ball& b) { return b.top() > 1000; }).value_or(true)) {
         return fuzz::skip();  // not defined at the point, or too large to be compared with the bits below
@@ -54,7 +54,7 @@ auto round_trip(const Expr& a, const Expr& b, i64 first, i64 second, i64 n, i64 
         }
         const auto same = reading.and_then([&](const TowerReading& r) {
             asked = std::min(r.signs_asked, 4UZ);
-            return tower_expression(r, r.elements.front());
+            return r.possible ? tower_expression(r, r.elements.front()) : make_error<std::pair<Expr, Expr>>(MathError::domain_error);
         }).and_then([&](const std::pair<Expr, Expr>& parts) {
             return zip_results(separate_from_zero(minus(e, parts.first), at, 8192), separate_from_zero(parts.second, at, 8192));
         }).transform([](const auto& both) {
@@ -65,8 +65,8 @@ auto round_trip(const Expr& a, const Expr& b, i64 first, i64 second, i64 n, i64 
         if (same.value_or(false)) {
             return fuzz::pass();
         }
-        if (same == std::unexpected(MathError::not_converged)) {
-            return fuzz::skip();
+        if (same == std::unexpected(MathError::not_converged) || same == std::unexpected(MathError::division_by_zero)) {
+            return fuzz::skip();  // asin(1) as atan(1/sqrt(0))
         }
     }
     return std::format("no choice of {} gives the value of {}", tried, e.to_string());

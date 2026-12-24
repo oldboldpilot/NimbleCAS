@@ -118,7 +118,7 @@ private:
             return inverse(whole_power(base, -n));
         }
         if (!base.usable() || base.exact_zero()) {
-            return base.exact_zero() && n == 0 ? whole(1) : base;
+            return base.exact_zero() && n == 0 ? balls::fails(MathError::undefined_value) : base;
         }
         if (n > kMaxSquared) {
             if (!base.has_sign()) {
@@ -151,7 +151,7 @@ private:
             return y.negative() ? balls::fails(MathError::division_by_zero) : Ball{};
         }
         if (y.exact_zero()) {
-            return base.usable() ? whole(1) : base;
+            return base.exact_zero() ? balls::fails(MathError::undefined_value) : base.usable() ? whole(1) : base;
         }
         return positive(base, [&](const Ball& x) { return a_.exp(times(y, a_.log(x))); });
     }

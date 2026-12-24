@@ -32,8 +32,12 @@ using Dense = std::vector<El>;                    // a polynomial in one generat
 // The terms of a product, and the pairs of terms multiplied during one reading.
 constexpr std::size_t kMaxTerms = 3000;
 constexpr std::size_t kMaxWork = 3'000'000;
+constexpr std::size_t kMaxTakingApart = 100'000;  // of it for one square-free decomposition
 constexpr std::size_t kMaxNodes = 20'000;
 constexpr std::int64_t kMaxExponent = 4096;
+constexpr std::int64_t kMaxLogarithms = 10'000'000;  // the factor between two logarithms
+constexpr double kMaxExpanded = 64.0;     // terms of a power that is multiplied out; those up to the ninth always are
+constexpr double kMaxPowerBits = 100000.0;  // of a number to a power
 constexpr int kMaxRestarts = 24;
 // exp(i pi/n) for greater n is not taken as a number.
 constexpr std::int64_t kMaxOrder = 120;
@@ -68,7 +72,14 @@ struct Generator {
     bool base = false;      // one of the variables that differentials refer to
     bool positive = false;  // a real exponential or a root
     Differential d;
+    std::optional<std::size_t> arc;               // the arctangent a, for exp(i a/degree)
     std::vector<std::vector<BigRational>> turns;  // of a root of unity of order 2n: its powers below 2n in the basis 1, t, ...
+};
+
+struct LargePower {
+    El base;
+    std::size_t generator = 0;
+    std::int64_t exponent = 1;
 };
 
 struct SquarefreeParts {
@@ -184,14 +195,17 @@ private:
             return a == MvPoly::one() ? b : a;
         }
         const std::size_t pairs = a.terms().size() * b.terms().size();
-        work_ += pairs;
-        if (work_ > kMaxWork) {
+        if (!spend(pairs)) {
             return refuse();
         }
         MvPoly out = a * b;
         return out.terms().size() > kMaxTerms ? Result<MvPoly>{refuse()} : Result<MvPoly>{std::move(out)};
     }
 
+    [[nodiscard]] auto spend(std::size_t work) -> bool {
+        work_ += work;
+        return work_ <= limit_;
+    }
     [[nodiscard]] auto index_of(std::string_view name) const -> std::size_t {
         return static_cast<std::size_t>(std::ranges::find(generators_, name, [](const Generator& g) -> const std::string& { return g.shown.name; }) - generators_.begin());
     }
@@ -281,6 +295,13 @@ private:
         if (den.is_constant()) {
             return normal(num, den);
         }
+        // A division costs a step for each pair of terms, and long numbers cost more.
+        const auto size = [](const MvPoly& p) {
+            return std::ranges::fold_left(p.terms(), 0UZ, [](std::size_t sum, const MvTerm& t) { return sum + 1 + static_cast<std::size_t>(t.coeff.numerator().bit_length()) / 256; });
+        };
+        if (!spend(size(num) * size(den))) {
+            return refuse();
+        }
         return try_fold(coefficients_over_roots(num), den, [](const MvPoly& so_far, const MvPoly& c) {
             return so_far.is_constant() ? Result<MvPoly>{so_far} : mvgcd(so_far, c);
         }).and_then([&](const MvPoly& shared) -> R {
@@ -289,11 +310,11 @@ private:
         });
     }
 
-    // p as a polynomial in one generator; p has no denominator.
-    [[nodiscard]] static auto dense(const MvPoly& p, const std::string& name) -> Dense {
-        std::vector<std::vector<MvTerm>> parts(p.is_zero() ? 0 : p.degree_in(name) + 1);
+    // p as a polynomial in one generator, divided by its power `from`; p has no denominator.
+    [[nodiscard]] static auto dense(const MvPoly& p, const std::string& name, std::size_t from = 0) -> Dense {
+        std::vector<std::vector<MvTerm>> parts(p.is_zero() ? 0 : p.degree_in(name) - from + 1);
         for (const MvTerm& t : p.terms()) {
-            parts.at(t.mon.degree_in(name)).push_back({t.mon.without_var(name), t.coeff});
+            parts.at(t.mon.degree_in(name) - from).push_back({t.mon.without_var(name), t.coeff});
         }
         return parts | std::views::transform([](std::vector<MvTerm>& terms) { return El{.num = MvPoly::from_terms(terms)}; }) | std::ranges::to<std::vector>();
     }
@@ -500,11 +521,16 @@ private:
         rescaled_ = true;
         return refuse();
     }
+    // Whether generators are raised to such powers: exp(x/1000003) and exp(x) stay apart, and `independent` is false.
+    [[nodiscard]] static auto within_reach(const std::vector<BigRational>& exponents) -> bool {
+        const auto below = [](const BigInt& n, std::int64_t bits) { return n.bit_length() <= bits; };
+        return std::ranges::all_of(exponents, [&](const BigRational& q) { return below(q.numerator(), 20) && small(q.denominator()); });
+    }
     // generator^(n/d) for a positive one, or a circular one that stands for its own power.
     [[nodiscard]] auto generator_power(std::size_t i, const BigRational& exponent) -> R {
-        const auto n = small(exponent.numerator());
+        const auto n = exponent.numerator().to_i64();
         const auto d = small(exponent.denominator());
-        if (!n || !d) {
+        if (!n || !d || !within_reach({exponent})) {
             return refuse();
         }
         return *d == 1 ? power(variable(i), *n) : R{refine(i, *d)};
@@ -575,12 +601,18 @@ private:
         return p % 4 == 1 ? sum : multiply(sum, negative(imaginary()));
     }
     [[nodiscard]] auto symbol(const std::string& name) -> El {
-        const auto it = std::ranges::find_if(generators_, [&](const Generator& g) { return g.shown.kind == GeneratorKind::symbol && g.shown.meaning == Expr::symbol(name); });
-        const std::size_t i = it != generators_.end() ? static_cast<std::size_t>(it - generators_.begin()) : append({.kind = GeneratorKind::symbol, .meaning = Expr::symbol(name)}, true, false, {});
+        const auto [it, fresh] = symbols_.try_emplace(name, generators_.size());
+        const std::size_t i = it->second;
+        const std::int64_t q = scale(i);
+        if (fresh) {
+            // With sqrt(x) in the expressions the generator is sqrt(x), and x its square.
+            const Expr e = Expr::symbol(name);
+            std::ignore = append({.kind = GeneratorKind::symbol, .meaning = q == 1 ? e : Expr::power(e, Expr::rational(1, q).value_or(Expr::integer(1)))}, true, q > 1, {});
+        }
         if (name == "pi") {
             pi_ = generator(i).shown.name;
         }
-        return variable(i);
+        return {.num = MvPoly::variable(generator(i).shown.name, static_cast<std::size_t>(q))};
     }
 
     // The rational value, when e is one.
@@ -610,8 +642,20 @@ private:
             if (v.is_zero()) {
                 return number(1);
             }
+            // exp(7 x + 7 + pi/3) = exp(7 x) exp(7 + pi/3), so that constants meet only constants.
+            const El constant = constant_part(v);
+            if (!constant.is_zero() && !(constant == v)) {
+                return multiply(exponential(subtract(v, constant), circular), exponential(constant, circular));
+            }
             return differential(v).and_then([&](const Differential& target) { return exponential_with(v, target, circular); });
         });
+    }
+    // The terms without symbols, when v has no denominator.
+    [[nodiscard]] auto constant_part(const El& v) const -> El {
+        if (!v.den.is_constant()) {
+            return {};
+        }
+        return {.num = MvPoly::from_terms(v.num.terms() | std::views::filter([&](const MvTerm& t) { return free_of_symbols({.num = MvPoly::from_terms({t})}); }) | std::ranges::to<std::vector>())};
     }
     struct Candidate {
         std::size_t generator;
@@ -647,8 +691,11 @@ private:
             });
         }
         return offered.and_then([&] { return relation(differentials, target); }).and_then([&](const std::optional<std::vector<BigRational>>& r) -> R {
-            if (!r) {
-                return new_exponential(v, circular);
+            const bool reached = r && within_reach(*r) && std::ranges::all_of(std::views::zip(candidates, *r), [&](const auto& pair) {
+                return std::get<0>(pair).generator != index_of(pi_) || turn_within_reach(std::get<1>(pair));
+            });
+            if (!reached) {
+                return r ? separate_exponential(v, circular) : new_exponential(v, circular);
             }
             R rest = v;
             R out = number(1);
@@ -671,13 +718,40 @@ private:
                 // exp(i atan u) = (1 + i u) / sqrt(1 + u^2)
                 const R radius = positive_power(add(number(1), multiply(g.argument, g.argument)), rational(1, 2));
                 const R turn = divide(add(number(1), multiply(imaginary(), g.argument)), radius);
-                return r.is_integer() ? small(r.numerator()).transform([&](std::int64_t n) { return power(turn, n); }).value_or(refuse()) : R{refuse()};
+                return r.is_integer() ? small(r.numerator()).transform([&](std::int64_t n) { return power(turn, n); }).value_or(refuse()) : turn.and_then([&](const El& t) { return part_of_arc(i, t, r); });
             }
             default: return root_of_unity(r);
         }
     }
+    // exp(i r a) for the arctangent a of generator i, with turn = exp(i a).
+    [[nodiscard]] auto part_of_arc(std::size_t i, const El& turn, const BigRational& r) -> R {
+        const auto it = std::ranges::find(generators_, std::optional{i}, &Generator::arc);
+        const auto d = small(r.denominator());
+        if (it == generators_.end() && d) {
+            certain_ = false;  // 1 + i u can be a power
+            const std::int64_t degree = *d * scale(generators_.size());
+            const R rate = divide(imaginary(), number(degree));
+            const Expr angle = Expr::product({Expr::rational(1, degree).value_or(Expr::integer(0)), generator(i).shown.meaning});
+            const Differential arc = generator(i).d;
+            const std::size_t j = append({.kind = GeneratorKind::root, .meaning = angle, .argument = turn, .degree = static_cast<std::size_t>(degree), .circular = true}, false, false, {});
+            generators_.at(j).arc = i;
+            return scaled(arc, multiply(rate, variable(j))).and_then([&](const Differential& own) {
+                generators_.at(j).d = own;
+                return generator_power(j, r.multiply(rational(degree)));
+            });
+        }
+        const auto j = static_cast<std::size_t>(it - generators_.begin());
+        return d ? generator_power(j, r.multiply(rational(static_cast<std::int64_t>(generator(j).shown.degree)))) : R{refuse()};
+    }
+    [[nodiscard]] auto turn_within_reach(const BigRational& r) const -> bool {
+        const auto d = small(r.denominator());
+        return d && ((order() == 0 && 12 % *d == 0) || std::lcm(std::max<std::int64_t>(order(), 2), *d) <= kMaxOrder);
+    }
     // exp(i pi r); written by square roots when the denominator divides 12 and no other one turned up.
     [[nodiscard]] auto root_of_unity(const BigRational& r) -> R {
+        if (!turn_within_reach(r)) {
+            return exponential(multiply(multiply(imaginary(), symbol("pi")), number(r)), true);
+        }
         if (const std::int64_t n = order(); n != 0 || !r.multiply(rational(12)).is_integer()) {
             const auto k = r.multiply(rational(n));
             if (n == 0 || !k.is_integer()) {
@@ -720,13 +794,25 @@ private:
         }
         column.push_back(c);
         return matched(column).and_then([&](std::vector<SparseRow> rows) { return solution_of(std::move(rows), constants.size()); }).and_then([&](const std::optional<std::vector<BigRational>>& r) -> R {
-            if (!r) {
-                return new_exponential(c, circular);
+            if (!r || !within_reach(*r)) {
+                return r ? separate_exponential(c, circular) : new_exponential(c, circular);
             }
             return std::ranges::fold_left(std::views::zip(constants, *r), R{number(1)}, [&](const R& out, const auto& pair) {
                 return std::get<1>(pair).is_zero() ? out : multiply(out, generator_power(std::get<0>(pair), std::get<1>(pair)));
             });
         });
+    }
+    // exp(v) as a generator of its own, though it depends on others by exponents that are out of reach.
+    [[nodiscard]] auto separate_exponential(const El& v, bool circular) -> R {
+        certain_ = false;
+        for (std::size_t i = 0; i < generators_.size(); ++i) {
+            const TowerGenerator& g = generator(i).shown;
+            const auto ratio = g.kind == GeneratorKind::exponential && g.circular == circular ? divide(v, g.argument).transform(rational_of).value_or(std::nullopt) : std::nullopt;
+            if (ratio && within_reach({*ratio})) {
+                return generator_power(i, *ratio);
+            }
+        }
+        return new_exponential(v, circular);
     }
     [[nodiscard]] auto new_exponential(const El& v, bool circular) -> R {
         const std::int64_t q = scale(generators_.size());
@@ -759,7 +845,8 @@ private:
             R rest = w;
             R out = El{};
             for (std::size_t i = 0; i < generators_.size(); ++i) {
-                const std::int64_t k = generator(i).positive ? order_in(w, generator(i).shown.name) : 0;
+                const bool written_out = generator(i).positive && generator(i).shown.kind != GeneratorKind::symbol;
+                const std::int64_t k = written_out ? order_in(w, generator(i).shown.name) : 0;
                 if (k != 0) {
                     const TowerGenerator g = generator(i).shown;
                     rest = multiply(rest, power(variable(i), -k));
@@ -771,10 +858,11 @@ private:
     }
     // The power of a generator that divides w: common to all terms of the numerator, less that of the denominator.
     [[nodiscard]] static auto order_in(const El& w, const std::string& name) -> std::int64_t {
-        const auto least = [&](const MvPoly& p) {
-            return std::ranges::min(p.terms() | std::views::transform([&](const MvTerm& t) { return static_cast<std::int64_t>(t.mon.degree_in(name)); }));
-        };
-        return w.is_zero() ? 0 : least(w.num) - least(w.den);
+        return w.is_zero() ? 0 : static_cast<std::int64_t>(least_power(w.num, name)) - static_cast<std::int64_t>(least_power(w.den, name));
+    }
+    // The greatest power of a generator that divides p, which is not 0.
+    [[nodiscard]] static auto least_power(const MvPoly& p, const std::string& name) -> std::size_t {
+        return std::ranges::min(p.terms() | std::views::transform([&](const MvTerm& t) { return t.mon.degree_in(name); }));
     }
     [[nodiscard]] auto logarithm_of_rational(const BigRational& q) -> R {
         if (q.sign() <= 0) {
@@ -833,8 +921,8 @@ private:
     // w^m = c prod w_j^(m r_j), with m the common denominator and c a constant.
     [[nodiscard]] auto logarithm_by_relation(const El& w, const std::vector<std::size_t>& logs, const std::vector<BigRational>& r) -> R {
         const auto common_denominator = std::ranges::fold_left(r, std::optional<std::int64_t>{1}, [](std::optional<std::int64_t> m, const BigRational& q) {
-            const auto d = small(q.denominator());
-            return m && d && std::lcm(*m, *d) <= 24 ? std::optional{std::lcm(*m, *d)} : std::nullopt;
+            const auto d = q.denominator().to_i64();
+            return m && d && *d <= kMaxLogarithms && std::lcm(*m, *d) <= kMaxLogarithms ? std::optional{std::lcm(*m, *d)} : std::nullopt;
         });
         if (!common_denominator) {
             return refuse();
@@ -843,8 +931,8 @@ private:
         R constant = power(w, m);
         R sum = El{};
         for (const auto& [i, q] : std::views::zip(logs, r)) {
-            const auto n = small(q.multiply(rational(m)).numerator());
-            if (!n) {
+            const auto n = q.multiply(rational(m)).numerator().to_i64();
+            if (!n || std::abs(static_cast<double>(*n)) > static_cast<double>(kMaxLogarithms)) {
                 return refuse();
             }
             const TowerGenerator g = generator(i).shown;
@@ -865,7 +953,7 @@ private:
                 return w.is_zero() ? El{} : number(1);
             }
             if (exponent.is_integer()) {
-                return small(exponent.numerator()).transform([&](std::int64_t n) { return power(w, n); }).value_or(refuse());
+                return whole_power(w, exponent, unreal_meaning());
             }
             R rest = w;
             R out = number(1);
@@ -886,10 +974,25 @@ private:
                 if (const auto fact = learn_positive(u); !fact) {
                     return fact.transform([] { return El{}; });
                 }
+                if (const auto x = symbol_alone(u)) {
+                    // c x^k with c > 0 and an odd k: x itself is positive.
+                    generators_.at(*x).positive = true;
+                    return positive_power(u, exponent);
+                }
                 return exponent.denominator() == BigInt::from_i64(2) ? small(exponent.numerator()).transform([&](std::int64_t n) { return power(square_root(u), n); }).value_or(refuse())
                                                                      : higher_root(u, exponent);
             }));
         });
+    }
+    // The symbol x in c x^k with a positive number c and an odd k. pi stays as it is.
+    [[nodiscard]] auto symbol_alone(const El& u) const -> std::optional<std::size_t> {
+        const MvPoly both = u.num * u.den;  // of one term, when each is
+        if (both.terms().size() != 1 || both.variables().size() != 1 || u.num.leading_coeff().sign() < 0) {
+            return std::nullopt;
+        }
+        const std::size_t i = index_of(both.variables().front());
+        const Generator& g = generator(i);
+        return g.shown.kind == GeneratorKind::symbol && !g.positive && g.shown.name != pi_ && both.total_degree() % 2 == 1 ? std::optional{i} : std::nullopt;
     }
     [[nodiscard]] auto rational_power(const BigRational& q, const BigRational& exponent) -> R {
         if (q.sign() < 0) {
@@ -983,6 +1086,13 @@ private:
 
     // --- square-free parts, signs and roots ----------------------------------------------------------------
 
+    // Nothing when that takes too long.
+    [[nodiscard]] auto taken_apart(const El& e) -> std::optional<SquarefreeParts> {
+        const std::size_t before = std::exchange(limit_, std::min(limit_, work_ + kMaxTakingApart));
+        auto parts = square_free(e);
+        limit_ = before;
+        return parts.transform([](SquarefreeParts& p) { return std::optional{std::move(p)}; }).value_or(std::nullopt);
+    }
     [[nodiscard]] auto square_free(const El& e) -> Result<SquarefreeParts> {
         // The newest transcendental generator is the variable; what is left over is an element of the field below.
         std::optional<std::size_t> main;
@@ -998,9 +1108,18 @@ private:
             return free_of_symbols(e) ? SquarefreeParts{e, {}} : SquarefreeParts{number(1), {{e, 1}}};  // the latter has roots only
         }
         const std::string name = generator(*main).shown.name;
-        const Dense top = dense(e.num, name);
-        const Dense bottom = dense(e.den, name);
+        // (x y)^2000000 has few terms, but not as a list of coefficients: the power of the variable is taken out.
+        const std::size_t above = least_power(e.num, name);
+        const std::size_t below = least_power(e.den, name);
+        if (e.num.degree_in(name) - above > static_cast<std::size_t>(kMaxExponent) || e.den.degree_in(name) - below > static_cast<std::size_t>(kMaxExponent)) {
+            return refuse();
+        }
+        const Dense top = dense(e.num, name, above);
+        const Dense bottom = dense(e.den, name, below);
         std::vector<std::pair<El, std::int64_t>> parts;
+        if (above != below) {
+            parts.emplace_back(variable(*main), static_cast<std::int64_t>(above) - static_cast<std::int64_t>(below));
+        }
         const auto take = [&](const Dense& p, std::int64_t sign) {
             return monic(p).and_then([&](const Dense& m) { return yun(m); }).and_then([&](const std::vector<std::pair<Dense, std::int64_t>>& found) {
                 return try_for_each(found, [&](const auto& part) -> Result<void> {
@@ -1128,11 +1247,16 @@ private:
         if (complex(z)) {
             return asked_sign(z);
         }
-        return square_free(z).and_then([&](const SquarefreeParts& f) {
+        const auto parts = taken_apart(z);
+        if (!parts) {
+            return asked_sign(z);
+        }
+        const auto of = [&](const SquarefreeParts& f) {
             return try_fold(f.parts, 1, [&](int out, const auto& part) -> Result<int> {
                 return part.second % 2 == 0 ? Result<int>{out} : sign_of_part(part.first).and_then([&](int s) { return s != 0 ? Result<int>{s} : asked_sign(part.first); }).transform([&](int s) { return out * s; });
             }).and_then([&](int out) { return sign(f.constant).transform([&](int s) { return out * s; }); });
-        });
+        };
+        return of(*parts);
     }
     [[nodiscard]] auto complex(const El& z) const -> bool {
         return any_generator(z, [](const Generator& g) { return g.shown.kind == GeneratorKind::unit || g.shown.circular; });
@@ -1210,7 +1334,11 @@ private:
         if (complex(w)) {
             return told(w, 1);
         }
-        return square_free(w).and_then([&](const SquarefreeParts& f) {
+        const auto parts = taken_apart(w);
+        if (!parts) {
+            return told(w, 1);
+        }
+        const auto from = [&](const SquarefreeParts& f) {
             struct State {
                 int sign = 1;
                 std::vector<El> unknown;
@@ -1235,7 +1363,8 @@ private:
                     return found.unknown.size() == 1 ? told(found.unknown.front(), s) : Result<void>{};
                 });
             });
-        });
+        };
+        return from(*parts);
     }
     [[nodiscard]] auto absolute(const R& e) -> R {
         return e.and_then([&](const El& z) -> R { return z.is_zero() ? R{El{}} : sign(z).and_then([&](int s) { return s > 0 ? R{z} : negative(z); }); });
@@ -1247,7 +1376,14 @@ private:
             const auto i = static_cast<std::size_t>(it - generators_.begin());
             return generator_power(i, rational(static_cast<std::int64_t>(generator(i).shown.degree), 2));
         }
-        return square_free(u).and_then([&](const SquarefreeParts& f) -> R {
+        if (complex(u) && free_of_symbols(u)) {
+            return formal_root(u);  // cos(1), whose factors are not real
+        }
+        const auto parts = taken_apart(u);
+        if (!parts) {
+            return root_without_parts(u, rational(1, 2));
+        }
+        const auto of = [&](const SquarefreeParts& f) -> R {
             R free = number(1);
             R square = number(1);
             for (const auto& [p, k] : f.parts) {
@@ -1260,7 +1396,12 @@ private:
             free = multiply(free, multiply(below, below));
             square = divide(square, below);
             return zip_results(free, square).and_then([&](const auto& both) { return square_root_of(u, f.constant, std::get<0>(both), std::get<1>(both)); });
-        });
+        };
+        return of(*parts);
+    }
+    [[nodiscard]] auto root_without_parts(const El& u, const BigRational& e) -> R {
+        certain_ = false;
+        return new_positive_root(u, e);
     }
     // b^e for a positive real b that is not constant, by the roots and exponentials that there are; nothing when it depends on none.
     [[nodiscard]] auto root_by_relation(const El& b, const BigRational& e) -> Result<std::optional<El>> {
@@ -1335,7 +1476,9 @@ private:
                     out = multiply(out, generator_power(i, q.multiply(rational(root ? static_cast<std::int64_t>(g.degree) : 1, 2))));
                 }
             }
-            return absolute(multiply(out, formal_root(constant)));
+            return absolute(multiply(out, formal_root(constant))).or_else([&](MathError error) {
+                return error == MathError::not_implemented && !rescaled_ ? root_without_parts(u, rational(1, 2)) : make_error<El>(error);
+            });
         });
     }
     [[nodiscard]] auto transcendental_root(const R& positive) -> R {
@@ -1358,10 +1501,10 @@ private:
                 const R size = rational_power((q->sign() < 0 ? q->negate() : *q).multiply(rational(1, 2)), rational(1, 2));
                 return multiply(size, q->sign() < 0 ? subtract(number(1), i) : add(number(1), i));
             }
-            if (complex(c)) {
+            if (!real(c)) {
                 return refuse();
             }
-            // Numbers such as pi and log(2) are generators like the symbols.
+            // Numbers such as pi, log(2) and cos(1) are generators like the symbols.
             return algebraic_number(c) ? algebraic_power(c, rational(1, 2)) : negative_constant(c) ? multiply(i, transcendental_root(negative(c))) : transcendental_root(c);
         });
     }
@@ -1384,13 +1527,20 @@ private:
 
     // u^(n/d) for d above 2: the product of the |p_k|^(k n/d), where p_k holds the factors with the exponent k.
     [[nodiscard]] auto higher_root(const El& u, const BigRational& exponent) -> R {
-        if (complex(u)) {
-            return refuse();
-        }
-        return root_by_relation(u, exponent).and_then([&](const std::optional<El>& known) -> R { return known ? R{*known} : root_by_parts(u, exponent); });
+        return root_by_relation(u, exponent).and_then([&](const std::optional<El>& known) -> R {
+            if (known || !complex(u)) {
+                return known ? R{*known} : root_by_parts(u, exponent);
+            }
+            certain_ = false;  // the factors of u need not be real by themselves, so that a power among them is not seen
+            return new_positive_root(u, exponent);
+        });
     }
     [[nodiscard]] auto root_by_parts(const El& u, const BigRational& exponent) -> R {
-        return square_free(u).and_then([&](const SquarefreeParts& f) {
+        const auto parts = taken_apart(u);
+        if (!parts) {
+            return root_without_parts(u, exponent);
+        }
+        const auto of = [&](const SquarefreeParts& f) {
             std::map<std::int64_t, R> groups;
             for (const auto& [p, k] : f.parts) {
                 const auto [it, fresh] = groups.try_emplace(k, p);
@@ -1409,7 +1559,8 @@ private:
                 }
                 return out;
             });
-        });
+        };
+        return of(*parts);
     }
 
     // --- arctangents --------------------------------------------------------------------------------------
@@ -1727,15 +1878,39 @@ private:
         if (base.is_zero()) {
             return exponent.sign() > 0 ? R{El{}} : make_error<El>(exponent.sign() == 0 ? MathError::undefined_value : MathError::division_by_zero);
         }
-        const std::size_t terms = std::max(base.num.terms().size(), base.den.terms().size());
-        if (!n || (terms <= 1 && std::abs(*n) > 1'000'000'000)) {
+        if (!n) {
             return refuse();
         }
+        const std::size_t terms = std::max(base.num.terms().size(), base.den.terms().size());
+        // (8/7)^2000000 is not written out either.
+        const auto bits = [](const BigRational& c) { return std::max(c.numerator().bit_length(), c.denominator().bit_length()) - 1; };
+        if (terms <= 1 && static_cast<double>(bits(base.num.leading_coeff())) * std::abs(static_cast<double>(*n)) > kMaxPowerBits) {
+            return large_power(base, *n, e);
+        }
         double expected = 1.0;  // the monomials of degree |n| in that many terms
-        for (std::size_t i = 1; i < terms && expected <= 200.0; ++i) {
+        for (std::size_t i = 1; i < terms && expected <= kMaxExpanded; ++i) {
             expected *= (std::abs(static_cast<double>(*n)) + static_cast<double>(i)) / static_cast<double>(i);
         }
-        return expected <= 200.0 || std::abs(*n) <= 9 ? power(base, *n) : real(base) ? unknown_function("^", {base, number(*n)}) : formal("^", {base, number(*n)}, e);
+        return expected <= kMaxExpanded || std::abs(*n) <= 9 ? power(base, *n) : large_power(base, *n, e);
+    }
+    // The large powers of one base are powers of one generator, base^g for the greatest common divisor g of the exponents.
+    [[nodiscard]] auto large_power(const El& base, std::int64_t n, const Expr& e) -> R {
+        if (!real(base)) {
+            return formal("^", {base, number(n)}, e);
+        }
+        certain_ = false;
+        auto it = std::ranges::find(large_powers_, base, &LargePower::base);
+        if (it == large_powers_.end()) {
+            const auto own = std::abs(n) / scale(generators_.size());
+            const auto meaning = real_expression(base).transform([&](const Expr& b) { return Expr::power(b, Expr::integer(own)); });
+            if (!meaning) {
+                return meaning.transform([](const Expr&) { return El{}; });
+            }
+            large_powers_.push_back({base, append({.kind = GeneratorKind::function, .meaning = meaning.value_or(e)}, true, false, {}), own});
+            it = std::ranges::prev(large_powers_.end());
+        }
+        const std::int64_t shared = std::gcd(it->exponent, n);
+        return shared == it->exponent ? power(variable(it->generator), n / it->exponent) : R{refine(it->generator, it->exponent / shared)};
     }
     [[nodiscard]] auto unknown_function(const std::string& name, const Dense& arguments) -> R {
         certain_ = false;
@@ -1840,10 +2015,13 @@ private:
     std::size_t questions_ = 0;
     std::vector<std::pair<El, El>> arctangents_;
     std::vector<std::tuple<std::string, Dense, std::size_t>> functions_;
+    std::vector<LargePower> large_powers_;
     std::unordered_multimap<std::size_t, std::pair<Expr, R>> known_;
+    std::map<std::string, std::size_t> symbols_;
     std::string pi_;
     std::size_t visits_ = 0;
     std::size_t work_ = 0;
+    std::size_t limit_ = kMaxWork;
     bool rescaled_ = false;
     bool certain_ = true;
 };
