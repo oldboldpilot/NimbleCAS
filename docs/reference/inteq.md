@@ -297,7 +297,7 @@ using namespace nimblecas;
 // Integer-coefficient polynomial (low degree first), a rational, and an
 // explicit-coefficient polynomial.
 auto ipoly = [](std::vector<std::int64_t> c) {
-    return RationalPoly::from_polynomial(Polynomial{std::move(c)});
+    return RationalPoly::from_integers(c);
 };
 auto R  = [](std::int64_t n, std::int64_t d = 1) { return Rational::make(n, d).value(); };
 auto rp = [](std::vector<Rational> c) { return RationalPoly::from_coeffs(std::move(c)); };

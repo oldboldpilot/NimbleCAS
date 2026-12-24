@@ -765,7 +765,7 @@ Arithmetic::pi	auto pi() const -> Ball		!	165000 1beyond 1bit 1constant
 Arithmetic::ln2	auto ln2() const -> Ball		!	165000 1beyond 1bit 1constant 1ln
 Rounded	struct Rounded	m 2^e, |m 2^e| of a ball rounded to `prec` bits and to a multiple of 2^lowest, ties to even.	!	1integer 1struct
 decided	auto decided(const Ball& a, std::int64_t prec, std::int64_t lowest, bool patient) -> std::optional<Rounded>	Nothing when the bound does not decide. With `patient` false a ball around a point half way between two results, with a radius below 2^-(prec + 1000) of it, is taken for that point: for numbers that can be algebraic, when more bits do not help.	!	1caller 1certain 1enough 1even 1repeat 1round 1tak 1tie)text",
-R"text(big_elementary	docs/reference/big_elementary.md	The elementary functions of a complex number, powers, products and quotients to any number of bits, each part correctly rounded.	Exact and wide arithmetic	tests/big_elementary_tests.cpp tests/fuzz/big_elementary_fuzz.cpp	Every result is correctly rounded, for precisions from 2 to 16000 bits. In the comparison with mpmath, 7600 values of the 32 functions and 14000 powers, products and quotients agreed to the last bit. The arguments were huge, tiny and thin ones, and points next to poles, zeros, cuts and |z| = 1. rounded_elementary starts with 93 bits. That was enough for all but about 1 value in 400 of those points. Powers with a whole exponent up to 1024 are multiplied out exactly when they have at most 65536 bits. ...	2accurac 2agr 2apply 3argument 2atanh 2beyond 6big 5bit 2both 2bound 2branch 2co 3complex 3cut 4doubl 6elementar 4error 3exact 3limit 3nearest 3nimbleca 5part 3pi 3point 4power 5prec 3product 5round 3sign 3zero
+R"text(big_elementary	docs/reference/big_elementary.md	The elementary functions of a complex number, powers, products and quotients to any number of bits, each part correctly rounded.	Exact and wide arithmetic	tests/big_elementary_tests.cpp tests/fuzz/big_elementary_fuzz.cpp	Every result is correctly rounded, for precisions from 2 to 16000 bits. In the comparison with mpmath, 7600 values of the 32 functions and 14000 powers, products and quotients agreed to the last bit. The arguments were huge, tiny and thin ones, and points next to poles, zeros, cuts and |z| = 1. rounded_elementary starts with 93 bits. That was enough for all but about 1 value in 400 of those points. Powers with a whole exponent up to 1024 are multiplied out exactly when they have at most 65536 bits. ...	2accurac 2agr 2apply 3argument 2atanh 3beyond 6big 5bit 2both 2bound 2branch 3complex 3cut 4doubl 5elementar 4error 3exact 3limit 3modulus 3nearest 3nimbleca 5part 3pi 3point 4power 5prec 3product 5round 3sign 3zero
 	
 to_string_view	auto to_string_view(ElementaryFunction f) -> std::string_view		!	1nam
 BigComplex	struct BigComplex		!	1bit 1both 1construct 1field 1part 1round 1struct
@@ -777,6 +777,7 @@ big_argument	auto big_argument(const BigComplex& z, std::int64_t prec) -> Result
 RoundedValue	struct RoundedValue	The double nearest to each part, ties to even, for finite z: the signs of zeros count and are given back, and a part beyond the range of double is an infinity. `rounds` is the number of precisions that were tried, 0 for a power that needs no computation.	!	1struct
 rounded_elementary	auto rounded_elementary(ElementaryFunction f, std::complex<double> z) -> Result<RoundedValue>		!	1400 193 1apply 1bit 1doubl 1enough 1nearest 1part 1point 1start 1tho
 rounded_power	auto rounded_power(std::complex<double> z, std::complex<double> w) -> Result<RoundedValue>		!	1doubl 1nearest
+rounded_modulus	auto rounded_modulus(std::complex<double> z) -> Result<RoundedValue>		!	1doubl 1imaginar 1nearest 1part
 rounded_product	auto rounded_product(std::complex<double> a, std::complex<double> b) -> RoundedValue	a b, and a / b for b != 0.	!	1cannot 1doubl 1fail 1finit 1na 1nearest 1other 1part
 rounded_quotient	auto rounded_quotient(std::complex<double> a, std::complex<double> b) -> Result<RoundedValue>		!	1doubl 1nearest 1part)text",
 R"text(bigalgnum	docs/reference/bigalgnum.md	`BigNumberField`/`BigAlgebraicNumber` — number-field arithmetic over `BigRational` (residues mod a minimal polynomial); the unbounded mirror of `algnum`.	Algebra	tests/bigalgnum_tests.cpp tests/fuzz/bigalgnum_fuzz.cpp	Exact over an unbounded rational tier — only pow bounds its size. Add, subtract, negate, scale, multiply, norm, and trace only combine BigRational magnitudes. create() does not prove irreducibility. No bignum factoring layer exists at this tier, so a reducible modulus is silently accepted. Honesty is enforced at inverse() instead. A residue that is a zero divisor against a reducible modulus yields a non-unit ext_gcd (degree >= 1), which surfaces as MathError::division_by_zero — never a fabricated inverse.	4algebra 4algnum 5big 4bigalgn 3bignum 3bigratpo 3coefficient 3combin 3degr 3divis 3domain 4element 6error 3factor 6field 4honest 3int64 4inver 5math 4md 3modulus 3monic 3neg 4nimbleca 4over 4overflow 6rational 4residu 4unbound 5zero
@@ -3147,6 +3148,85 @@ PseudospectrumGrid	struct PseudospectrumGrid		'	1box 1corner 1point 1singular 1s
 pseudospectrum	auto pseudospectrum(const DenseMatrix& a, ComplexDouble lower_left, ComplexDouble upper_right, std::size_t nx, std::size_t ny) -> Result<PseudospectrumGrid>	On nx x ny points (each at least 2, at most 250000 in total) of the box with the given corners.	'	1direct 4eigenvalu 3error 3map 4matrix 3mov 3over 3perturb 3plot 3region 3sensit 1singular 3small 1smallest 1tho 3under
 pseudospectral_abscissa	auto pseudospectral_abscissa(const DenseMatrix& a, double eps) -> Result<double>	The largest real part, and the largest modulus, over the eps-pseudospectrum, by the criss-cross method of Burke, Lewis and Overton. eps > 0; at most 100 rows.	'	1abov 1below 3bound 3ca 1e100 1frobenius 3growth 3instabil 4matrix 3measur 3nois 1norm 3perturb 3rat 3robust 3round 3stabil 4system 3uncertaint 3under 3worst 1zero
 pseudospectral_radius	auto pseudospectral_radius(const DenseMatrix& a, double eps) -> Result<double>		'	1100 1abov 1below 3bound 3ca 1e100 1ep 1frobenius 3growth 3instabil 1largest 4matrix 3measur 1modulus 3nois 1norm 1over 3perturb 3rat 3robust 3round 1row 1sam 3stabil 4system 3uncertaint 3under 3worst 1zero)text",
+R"text(elementary	docs/reference/elementary.md	Elementary functions of real and complex doubles, correctly rounded and with the same bits on every platform.	Complex analysis	tests/elementary_tests.cpp tests/fuzz/elementary_fuzz.cpp	Function: Error, in units of the last place of each part all functions not named below: 0.5: correctly rounded polar: 0.501 product, square: 1.5 norm: 1 quotient: 4 sum_of_products: as if computed with 106 bits and then rounded The errors of the arithmetic hold for results above 2^-960. A part that is exactly 0 comes out as 0. Nothing overflows in between: a part is infinite only when its value is beyond the range. exp_i is correctly rounded too. The real cbrt of a negative number is the real root, the complex one the principal root. ...	3abov 3aco 3acosh 3argument 3asin 3atan 3atanh 3below 3bound 3branch 3co 4complex 4cut 5elementar 5error 3exampl 3exp 4log 3nam 4nimbleca 4part 3pi 3point 3pow 3product 4real 3round 4sign 3sin 4zero
+	Real functions	#exported-names
+	Complex functions	#exported-names
+	Arithmetic	#exported-names
+	Many arguments	#exported-names
+exp	auto exp(double x) -> double		!	116 117 119 1argument 1call 1namespac 1otherwis 1typ
+expm1	auto expm1(double x) -> double		!
+log	auto log(double x) -> double		!	1cut 1part 1point 1real 1sid 1sign
+log1p	auto log1p(double x) -> double		!	1abov 1below 1domain 1fail 1infinit 1na 1outsid 1pol 1real
+cbrt	auto cbrt(double x) -> double		!	1complex 1correct 1neg 1princip 1real 1root 1round
+hypot	auto hypot(double x, double y) -> double		!
+pow	auto pow(double x, double y) -> double		!	160 164 170 1power
+sin	auto sin(double x) -> double		!	128 132 134
+cos	auto cos(double x) -> double		!	128 132 134
+tan	auto tan(double x) -> double		!	110 131 133 136 1digit 1infinit 1next 1pol 1right
+sinh	auto sinh(double x) -> double		!	127 130 134
+cosh	auto cosh(double x) -> double		!	127 130 134
+tanh	auto tanh(double x) -> double		!	110 130 134 136
+asin	auto asin(double x) -> double		!	119 150 176 178 1abov 1digit 1infinit 1next 1pol 1right
+acos	auto acos(double x) -> double		!	119 156 177 180 1abov
+atan	auto atan(double x) -> double		!	110 145 146 1right
+atan2	auto atan2(double y, double x) -> double		!
+asinh	auto asinh(double x) -> double		!	119 150 176 178 1right
+acosh	auto acosh(double x) -> double		!	119 156 177 180 1abov
+atanh	auto atanh(double x) -> double		!	110 145 246 1abov
+sin_pi	auto sin_pi(double x) -> double		!
+cos_pi	auto cos_pi(double x) -> double		!
+SineCosine	struct SineCosine		!	1pair 1real
+HyperbolicPair	struct HyperbolicPair		!	1real
+sincos	auto sincos(double x) -> SineCosine		!	1pair 1real
+sinhcosh	auto sinhcosh(double x) -> HyperbolicPair		!	1pair 1real
+apply	auto apply(ElementaryFunction f, Complex z) -> Complex	Any of the functions below by its name.	"	1argument 1complex 1real
+exp	auto exp(Complex z) -> Complex		"	116 117 119 1argument 1call 1namespac 1otherwis 1typ
+expm1	auto expm1(Complex z) -> Complex		"
+log	auto log(Complex z) -> Complex		"	1cut 1part 1point 1real 1sid 1sign
+log1p	auto log1p(Complex z) -> Complex		"	1abov 1below 1domain 1fail 1infinit 1na 1outsid 1pol 1real
+sqrt	auto sqrt(Complex z) -> Complex		"	117 123 145
+cbrt	auto cbrt(Complex z) -> Complex		"	1complex 1correct 1neg 1princip 1real 1root 1round
+sin	auto sin(Complex z) -> Complex		"	128 132 134
+cos	auto cos(Complex z) -> Complex		"	128 132 134
+tan	auto tan(Complex z) -> Complex		"	110 131 133 136 1digit 1infinit 1next 1pol 1right
+cot	auto cot(Complex z) -> Complex		"
+sec	auto sec(Complex z) -> Complex		"
+csc	auto csc(Complex z) -> Complex		"
+sinh	auto sinh(Complex z) -> Complex		"	127 130 134
+cosh	auto cosh(Complex z) -> Complex		"	127 130 134
+tanh	auto tanh(Complex z) -> Complex		"	110 130 134 136
+coth	auto coth(Complex z) -> Complex		"
+sech	auto sech(Complex z) -> Complex		"
+csch	auto csch(Complex z) -> Complex		"
+asin	auto asin(Complex z) -> Complex		"	119 150 176 178 1abov 1digit 1infinit 1next 1pol 1right
+acos	auto acos(Complex z) -> Complex		"	119 156 177 180 1abov
+atan	auto atan(Complex z) -> Complex		"	110 145 146 1right
+acot	auto acot(Complex z) -> Complex		"	1right
+asec	auto asec(Complex z) -> Complex		"	1abov
+acsc	auto acsc(Complex z) -> Complex		"	1abov
+asinh	auto asinh(Complex z) -> Complex		"	119 150 176 178 1right
+acosh	auto acosh(Complex z) -> Complex		"	119 156 177 180 1abov
+atanh	auto atanh(Complex z) -> Complex		"	110 145 246 1abov
+acoth	auto acoth(Complex z) -> Complex		"	1abov
+asech	auto asech(Complex z) -> Complex		"	1abov
+acsch	auto acsch(Complex z) -> Complex		"	1right
+sin_pi	auto sin_pi(Complex z) -> Complex		"
+cos_pi	auto cos_pi(Complex z) -> Complex		"
+pow	auto pow(Complex z, Complex w) -> Complex	z^w = exp(w log z), with z^0 = 1 and 0^w = 0 for Re w > 0; an infinity for 0^w with Re w < 0.	"	160 164 170 1power
+pow	auto pow(Complex z, double w) -> Complex		"	160 164 170 1power
+pow	auto pow(Complex z, int n) -> Complex		"	160 164 170 1power
+abs	auto abs(Complex z) -> double		"	1argument 1modulus
+arg	auto arg(Complex z) -> double		"	1argument 1modulus
+log_abs	auto log_abs(Complex z) -> double		"	1argument 1modulus
+polar	auto polar(double r, double angle) -> Complex	r e^(i angle), and e^(i x): an error below 0.501 units in the last place of each part.	"	1exponenti
+exp_i	auto exp_i(double x) -> Complex		"	1complex 1correct 1exponenti 1neg 1polar 1princip 1real 1root 1round
+product	constexpr auto product(Complex a, Complex b) -> Complex	a b: below 1.5 units. Without an overflow in between, and with infinities as in Annex G.	#
+square	constexpr auto square(Complex z) -> Complex	z^2: below 1.5 units.	#
+norm	constexpr auto norm(Complex z) -> double	|z|^2: below 1 unit; infinite above the range of double.	#
+quotient	constexpr auto quotient(Complex a, Complex b) -> Complex	a / b: below 4 units. Without an overflow in between; an infinity for a / 0.	#
+sum_of_products	auto sum_of_products(std::span<const Complex> a, std::span<const Complex> b) -> Result<Complex>	a[0] b[0] + a[1] b[1] + ..: as if computed with 106 bits and then rounded. domain_error when the lengths differ.	#	1different 1non
+apply_into	auto apply_into(ElementaryFunction f, std::span<const Complex> in, std::span<Complex> out) -> Result<std::size_t>	The same values as one at a time, with the vectors of the processor. The number of values, or domain_error when the lengths differ. `in` and `out` may be the same.	$	1argument 1complex 1different 1nam 1non
+apply_into	auto apply_into(ElementaryFunction f, std::span<const double> in, std::span<double> out) -> Result<std::size_t>	The real functions exp, expm1, log, log1p, cbrt, sin, cos, tan, sinh, cosh, tanh, asin, acos, atan, asinh, acosh, atanh, sin_pi and cos_pi; not_implemented for the others.	$	1argument 1complex 1different 1nam 1non)text",
 R"text(elliptic_functions	docs/reference/elliptic_functions.md	Jacobi and Weierstrass elliptic functions of a complex argument (DLMF 22, 23).	Special functions	tests/elliptic_functions_tests.cpp tests/fuzz/elliptic_functions_fuzz.cpp	Measured against mpmath 1.3 at 40 digits or more, the worst relative error of the modulus is 1.5e-16. The points are 60 to 150 for each function, and 15 for jacobi_epsilon and jacobi_zeta. For lattice_from_invariants, the round trip to the invariants agrees to 3e-15 (measurement conditions not stated). Each function is not_implemented for an argument above about 1e18 times the period. It is also not_implemented for a parameter so close to 0, 1 or infinity, or a lattice so thin, that Im tau is outside 1e-15 .. 1e15.	3abov 2accurac 2against 2am 2amplitud 3argument 2chapter 2cn 5complex 2cpp 3degener 2dlmf 4domain 6ellipt 3epsilon 6error 3g2 3g3 4invariant 5jacobi 7latt 4nimbleca 3parameter 3point 4root 3sn 3tau 4weierstrass 3wp 3zeta
 	Jacobi	#limits-and-accuracy	complex_jacobi_elliptic, complex_jacobi_ratio: compute Jacobi elliptic sine cosine functions of a complex number; jacobi_amplitude: find the amplitude function behind elliptic sine; jacobi_epsilon, jacobi_zeta: auxiliary elliptic integral function used in pendulum problems
 	Weierstrass	#lattice-roots	complex_weierstrass_p, complex_weierstrass_p_prime: evaluate the Weierstrass elliptic function and its derivative; lattice_invariants, lattice_roots: find the invariants of an elliptic function's lattice; lattice_from_invariants: build the periodic lattice from given invariants; complex_weierstrass_zeta, complex_weierstrass_sigma: related elliptic functions used to build the Weierstrass function
@@ -3544,7 +3624,7 @@ chebyshev_window	auto chebyshev_window(std::size_t n, double attenuation_db) -> 
 Tapers	struct Tapers		"
 dpss_windows	auto dpss_windows(std::size_t n, double half_bandwidth, std::size_t count) -> Result<Tapers>	Discrete prolate spheroidal sequences of half bandwidth W = half_bandwidth / n cycles per sample, 0 < half_bandwidth < n/2, count in [1, n], n in [2, 4096]. Even-numbered tapers sum to a positive number; odd ones start positive (scipy.signal.windows.dpss).	"	+ 3analyz 3band 5blackman 3concentr 3design 3discret 3energ 3estim 3frequenc 5hamm 5kaiser 3multitaper 3prol 3sequenc 3signal 3spectr 3spheroid 7window
 IirSpec	struct IirSpec		#
-analog_prototype	auto analog_prototype(Family family, std::size_t order, double passband_ripple_db, double stopband_db) -> Result<Zpk>	The lowpass prototype with edge 1 rad/s. Butterworth and Bessel are -3 dB there, chebyshev1 and elliptic are at the passband ripple, chebyshev2 at the stopband attenuation. The DC gain is 1, or 10^(-ripple/20) for even-order chebyshev1 and elliptic.	#	+ 3bessel 3biquadrat 3butterworth 3chebyshev1 3chebyshev2 3class 3coefficient 3continu 3convert 3design 4digit 3discret 3ellipt 6filter 3map 6model 3standard 3tim 3turn
+analog_prototype	auto analog_prototype(Family family, std::size_t order, double passband_ripple_db, double stopband_db) -> Result<Zpk>	The lowpass prototype with edge 1 rad/s. Butterworth and Bessel are -3 dB there, chebyshev1 and elliptic are at the passband ripple, chebyshev2 at the stopband attenuation. The DC gain is 1, or 10^(-ripple/20) for even-order chebyshev1 and elliptic. Ripple and attenuation are above 0 and at most 300 dB, the ripple below the attenuation; domain_error otherwise, and for an elliptic filter whose ratio sqrt((10^(ripple/10) - 1) / (10^(attenuation/10) - 1)) is not above 1e-150.	#	+ 3bessel 3biquadrat 3butterworth 3chebyshev1 3chebyshev2 3class 3coefficient 3continu 3convert 3design 4digit 3discret 3ellipt 6filter 3map 6model 3standard 3tim 3turn
 to_lowpass	auto to_lowpass(const Zpk& prototype, double frequency) -> Result<Zpk>	Analog frequency transformations of a lowpass with edge 1.	#	+ 3another 3band 3bandpass 3basic 3convert 4design 3different 4filter 3highpass 4model 1mov 4pol 3prototyp 3reshap 3shap 4spac 4stat 6transfer 4transform 3typ 4zero
 to_highpass	auto to_highpass(const Zpk& prototype, double frequency) -> Result<Zpk>		#	3another 3band 3bandpass 3basic 3convert 4design 3different 4filter 4lowpass 1mov 3prototyp 3reshap 3shap 3transform 3typ
 to_bandpass	auto to_bandpass(const Zpk& prototype, double centre, double bandwidth) -> Result<Zpk>		#	3another 3band 3basic 3convert 4design 3different 4filter 3highpass 4lowpass 1mov 3prototyp 3reshap 3shap 3transform 3typ
@@ -9162,7 +9242,7 @@ matrix_of	template <typename F> auto matrix_of(std::size_t rows, std::size_t col
 row_of	auto row_of(const Matrix& m, std::size_t i) -> std::vector<Rational>	Row i and column j of m; without elements when m has no such row or column (never an out-of-range access).	!	1empty 1matrix
 column_of	auto column_of(const Matrix& m, std::size_t j) -> std::vector<Rational>		!	1matrix
 solve_vector	auto solve_vector(const Matrix& a, std::span<const Rational> b) -> Result<std::vector<Rational>>	x with a x = b; domain_error when a is singular or b has another length.	!	1abov 1degr 1divis 1hand 1matrix 1numer 1quadrat 1right 1sid 1solve 1zero)text",
-R"text(ratpoly	docs/reference/ratpoly.md	Exact `Rational` and dense polynomials over `Q[x]`: division-with-remainder, monic Euclidean gcd.	Algebra	tests/ratpoly_tests.cpp tests/fuzz/ratpoly_fuzz.cpp		3accessor 5auto 3bool 3canon 4check 4coeff 5coefficient 5const 3construct 4degr 6den 3denomin 5divis 6exact 6field 4fract 5int64 4integer 4md 4noexcept 4num 5oper 5over 6overflow 6poly 7polynomi 7rational 4std 4string 5zero
+R"text(ratpoly	docs/reference/ratpoly.md	Exact `Rational` and dense polynomials over `Q[x]`: division-with-remainder, monic Euclidean gcd.	Algebra	tests/ratpoly_tests.cpp tests/fuzz/ratpoly_fuzz.cpp		3accessor 5auto 3bool 3canon 4check 4coeff 5coefficient 5const 3constant 3construct 4degr 6den 3denomin 3divid 5divis 6exact 6field 4fract 5int64 4integer 4noexcept 4num 5oper 4over 6overflow 6poly 7polynomi 7rational 5std 5zero
 			Rational: represent an exact fraction in lowest terms; RationalPoly, RationalDivMod: work with polynomials whose coefficients are exact fractions, including division with remainder
 Rational	class Rational	Rational — an exact fraction num/den in lowest terms with den > 0. The canonical form (den > 0, gcd(|num|, den) == 1, zero represented as 0/1) makes equality a field-wise compare and keeps intermediate magnitudes as small as int64 allows. Every arithmetic operation is overflow-checked and returns Result.	!	1coeff 1coefficient 3decim 1default 4exact 3fract 3lo 3lowest 3never 1over 1polynomi 3precis 3ratio 3represent 3stor 3term 1trail 1trimm 3typ 1univari 3whol
 Rational::make	static auto make(std::int64_t num, std::int64_t den) -> Result<Rational>	Construct num/den in canonical form. Fails with division_by_zero (den == 0) or overflow (an int64 boundary such as INT64_MIN that cannot be sign-normalised).	!	1operand
@@ -9179,7 +9259,7 @@ Rational::negate	auto negate() const -> Result<Rational>		!	1fail 1magnitud
 Rational::to_string	auto to_string() const -> std::string		!	1el 1human 1integr 1readabl 1render
 RationalPoly	class RationalPoly	RationalPoly — dense univariate polynomial over Rational. coeffs[i] is the coefficient of x^i, stored trimmed (back() != 0). The field structure means divide() always yields an exact quotient and a remainder of strictly smaller degree — the operation only fails on overflow or a zero divisor.	!	3another 4coefficient 1default 4divid 3divis 4exact 3fract 3includ 3over 4polynomi 3quotient 4remainder 3represent 3work
 RationalPoly::from_coeffs	static auto from_coeffs(std::vector<Rational> coeffs) -> RationalPoly	Coefficients are trimmed on construction; a zero Rational tail is dropped.	!	1trail
-RationalPoly::from_polynomial	static auto from_polynomial(const Polynomial& p) -> RationalPoly	Lift an integer polynomial into Q[x] (each coefficient over denominator 1).	!
+RationalPoly::from_integers	static auto from_integers(std::span<const std::int64_t> coeffs) -> RationalPoly	The polynomial with these integer coefficients, the constant first: p.coefficients() of a Polynomial.	!
 RationalPoly::constant	static auto constant(const Rational& c) -> RationalPoly		!	1degr 1polynomi
 RationalPoly::monomial	static auto monomial(const Rational& coeff, std::size_t degree) -> RationalPoly		!
 RationalPoly::is_zero	constexpr auto is_zero() const noexcept -> bool		!	1polynomi
@@ -9195,7 +9275,7 @@ RationalPoly::monic	auto monic() const -> Result<RationalPoly>	Divide the leadin
 RationalPoly::divide	auto divide(const RationalPoly& divisor) const -> Result<RationalDivMod>	Euclidean division: returns (quotient, remainder) with *this == quotient * divisor + remainder and deg(remainder) < deg(divisor). Over a field this is always exact; fails only on a zero divisor or overflow.	!	1fre 1struct 1yield
 RationalPoly::gcd	auto gcd(const RationalPoly& o) const -> Result<RationalPoly>	Monic greatest common divisor via the Euclidean algorithm (gcd(0,0) == 0).	!
 RationalPoly::derivative	auto derivative() const -> Result<RationalPoly>	Formal derivative d/dx.	!
-RationalPoly::to_polynomial	auto to_polynomial() const -> Result<Polynomial>	Convert back to an integer polynomial when every coefficient is integral; fails with domain_error otherwise.	!
+RationalPoly::to_integers	auto to_integers() const -> Result<std::vector<std::int64_t>>	The coefficients when all are integers, the constant first, for a Polynomial; domain_error otherwise.	!	1fail
 RationalPoly::is_equal	constexpr auto is_equal(const RationalPoly& o) const noexcept -> bool		!	1coefficient 1exact 1vector
 RationalPoly::to_string	auto to_string(std::string_view var = "x") const -> std::string		!	1el 1human 1integr 1readabl 1render
 RationalDivMod	struct RationalDivMod		!	3another 4coefficient 4divid 3divis 4exact 3fract 3includ 3over 4polynomi 3quotient 4remainder 3represent 3work)text",

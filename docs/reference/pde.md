@@ -415,7 +415,7 @@ import nimblecas.pde;
 using namespace nimblecas;
 
 auto ipoly = [](std::vector<std::int64_t> c) {          // RationalPoly, low degree first
-    return RationalPoly::from_polynomial(Polynomial{std::move(c)});
+    return RationalPoly::from_integers(c);
 };
 auto ri  = [](std::int64_t v) { return Rational::from_int(v); };
 auto rat = [](std::int64_t n, std::int64_t d) { return *Rational::make(n, d); };

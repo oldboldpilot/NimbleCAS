@@ -76,6 +76,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_dynamics.cpp
   src/standard_library/bind_eigen.cpp
   src/standard_library/bind_eigensolve.cpp
+  src/standard_library/bind_elementary.cpp
   src/standard_library/bind_elliptic_functions.cpp
   src/standard_library/bind_elliptic_integrals.cpp
   src/standard_library/bind_entire_growth.cpp
@@ -404,6 +405,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_dynamics
   nimblecas_eigen
   nimblecas_eigensolve
+  nimblecas_elementary
   nimblecas_elliptic_functions
   nimblecas_elliptic_integrals
   nimblecas_entire_growth

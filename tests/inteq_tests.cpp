@@ -9,7 +9,6 @@
 import std;
 import nimblecas.core;
 import nimblecas.railway;
-import nimblecas.polynomial;
 import nimblecas.ratpoly;
 import nimblecas.inteq;
 import nimblecas.symbolic;
@@ -32,7 +31,6 @@ using nimblecas::IntegralOperator;
 using nimblecas::laplace_transform;
 using nimblecas::MathError;
 using nimblecas::Nonlinearity;
-using nimblecas::Polynomial;
 using nimblecas::Rational;
 using nimblecas::RationalPoly;
 using nimblecas::SeparableKernel;
@@ -48,7 +46,7 @@ namespace {
 
 // Integer-coefficient polynomial (each coefficient over denominator 1).
 [[nodiscard]] auto ipoly(std::vector<std::int64_t> c) -> RationalPoly {
-    return RationalPoly::from_polynomial(Polynomial{std::move(c)});
+    return RationalPoly::from_integers(c);
 }
 // A rational.
 [[nodiscard]] auto R(std::int64_t n, std::int64_t d = 1) -> Rational {

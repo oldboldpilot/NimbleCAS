@@ -4,6 +4,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.bigint;
 import nimblecas.bigfloat;
 import nimblecas.big_elementary;
 import nimblecas.testing;
@@ -190,11 +191,13 @@ auto main() -> int {
                   t.expect_that(rounded_power({-1.0, 0.0}, {1e300, 0.0}), is({1.0, -0.0}), "(-1)^(10^300)");
                   t.expect_that(rounded_power({0.0, 1.0}, {2002.0, 0.0}), is({-1.0, 0.0}), "i^2002");
                   t.expect_that(rounded_power({-0.0, 1.0}, {2001.0, 0.0}), is({-0.0, 1.0}), "i^2001 on the left");
+                  t.expect_that(rounded_power({2.0, -0.0}, {3.0, 0.0}), is({8.0, -0.0}), "2^3 below the axis");
+                  t.expect_that(rounded_power({2.0, -0.0}, {-3.0, 0.0}), is({0.125, 0.0}), "2^(-3) below the axis");
+                  t.expect_that(rounded_power({-0.0, 2.0}, {5.0, 0.0}), is({-0.0, 32.0}), "(2i)^5 on the left");
                   t.expect_that(rounded_power({0.0, 1.0}, {0.0, 1.0}), is({0x1.a9bcc46f767dfp-3, 0.0}), "i^i");
                   t.expect_that(rounded_power({0.0, 0.0}, {0.0, 0.0}), is({1.0, 0.0}), "0^0");
                   t.expect_that(rounded_power({0.0, 0.0}, {0.5, 3.0}), is({0.0, 0.0}), "0^(1/2 + 3i)");
                   t.expect_error(rounded_power({0.0, 0.0}, {-1.0, 0.0}), MathError::domain_error, "1/0");
-                  t.expect_error(rounded_power({2.0, 1.0}, {1e300, 0.0}), MathError::overflow, "a size beyond 2^(2^58)");
               })
         .test("products_and_quotients",
               [](TestContext& t) {
@@ -213,6 +216,34 @@ auto main() -> int {
                   t.expect_that(of(-1.0, 0.0).and_then([](const BigComplex& z) { return nimblecas::big_argument(z, 100); }).and_then([](const BigFloat& v) { return v.with_precision(53); }), [](const BigFloat& v) { return v.to_double() == std::numbers::pi; }, "the argument of -1");
                   t.expect_that(of(0.0, 0.0).and_then([](const BigComplex& z) { return nimblecas::big_argument(z, 100); }), [](const BigFloat& v) { return v.is_zero(); }, "the argument of 0");
               })
+        .test("beyond_every_exponent",
+              [](TestContext& t) {
+                  t.expect_that(rounded_elementary(F::tanh, {1e300, 0.0}), is({1.0, 0.0}), "tanh(1e300)");
+                  t.expect_that(rounded_elementary(F::tanh, {-1e300, 1.0}), is({-1.0, 0.0}), "tanh(-1e300 + i)");
+                  t.expect_that(rounded_elementary(F::exp, {-1e300, 0.0}), is({0.0, 0.0}), "exp(-1e300)");
+                  t.expect_that(rounded_elementary(F::exp, {1e300, 2.0}), is({-kInfinity, kInfinity}), "exp(1e300 + 2i)");
+                  t.expect_that(rounded_elementary(F::expm1, {-1e300, 0.0}), is({-1.0, 0.0}), "expm1(-1e300)");
+                  t.expect_that(rounded_elementary(F::cot, {1.0, 1e300}), is({0.0, -1.0}), "cot(1 + 1e300 i)");
+                  t.expect_that(rounded_elementary(F::csc, {0.0, 1e300}), is({0.0, -0.0}), "csc(1e300 i)");
+                  t.expect_that(rounded_power({2.0, 0.0}, {1e300, 0.0}), is({kInfinity, 0.0}), "2^(1e300)");
+                  t.expect_that(rounded_power({0.5, 0.0}, {1e300, 0.0}), is({0.0, 0.0}), "2^(-1e300)");
+                  t.expect_that(rounded_power({2.0, 1.0}, {1e300, 0.0}), [](const RoundedValue& v) { return std::isinf(v.value.real()) && std::isinf(v.value.imag()); }, "(2 + i)^(1e300)");
+                  t.expect_that(big(F::tanh, {1e300, 0.0}, 200), [](const BigComplex& v) { return v.re.to_double() == 1.0 && v.im.is_zero(); }, "tanh(1e300) to 200 bits");
+              })
+        .test("thin_beyond_the_range_of_double",
+              [](TestContext& t) {
+                  // log(1 + i 2^-600000) = 2^-1200001 + i 2^-600000 with relative errors far below the last bit.
+                  const auto tiny = [](std::int64_t e) { return BigFloat::from_parts(nimblecas::BigInt::from_i64(1), e, 53); };
+                  const auto is_power = [](const BigFloat& v, std::int64_t e) { return v.mantissa() == nimblecas::BigInt::from_i64(1) && v.exponent() == e; };
+                  const auto one = BigFloat::from_i64(1, 53);
+                  const auto at = [](F f, const Result<BigFloat>& x, const Result<BigFloat>& y) {
+                      return x.and_then([&](const BigFloat& a) { return y.and_then([&](const BigFloat& b) { return big_elementary(f, {a, b}, 53); }); });
+                  };
+                  t.expect_that(at(F::log, one, tiny(-600000)), [&](const BigComplex& v) { return is_power(v.re, -1200001) && is_power(v.im, -600000); }, "log beside 1");
+                  t.expect_that(at(F::log, tiny(-600000), one), [&](const BigComplex& v) { return is_power(v.re, -1200001); }, "log beside i");
+                  t.expect_that(at(F::log1p, tiny(-600000), tiny(-700000)), [&](const BigComplex& v) { return is_power(v.re, -600000) && is_power(v.im, -700000); }, "log1p beside 0");
+                  t.expect_that(at(F::asec, one, tiny(-600000)), [](const BigComplex& v) { return v.re.exponent() < -299000 && v.im.exponent() < -299000; }, "asec beside 1");
+              })
         .test("errors",
               [](TestContext& t) {
                   t.expect_error(rounded_elementary(F::log, {0.0, 0.0}), MathError::domain_error, "log(0)");
@@ -220,7 +251,7 @@ auto main() -> int {
                   t.expect_error(rounded_elementary(F::atanh, {1.0, 0.0}), MathError::domain_error, "atanh(1)");
                   t.expect_error(rounded_elementary(F::asech, {0.0, 0.0}), MathError::domain_error, "asech(0)");
                   t.expect_error(rounded_elementary(F::exp, {kInfinity, 0.0}), MathError::domain_error, "not finite");
-                  t.expect_error(rounded_elementary(F::exp, {1e30, 0.0}), MathError::overflow, "exp(1e30)");
+                  t.expect_error(big(F::exp, {1e30, 0.0}, 53), MathError::overflow, "exp(1e30) has no exponent");
                   t.expect_error(big(F::exp, {1.0, 0.0}, 1), MathError::domain_error, "one bit");
                   t.expect_error(big(F::exp, {1.0, 0.0}, 20000), MathError::not_implemented, "20000 bits");
               })
