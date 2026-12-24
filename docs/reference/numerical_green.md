@@ -150,7 +150,8 @@ struct ModeSum {
 
 ## Limits
 
-- The error is about 1e-12 times the condition of the problem, relative to the largest `|G(x, s)|` over `x`, for coefficients smooth between breaks. This is an experience with the tests and no bound. A value much smaller than the largest one, as far from the source of a stiff problem, has fewer right digits: for `-u'' + 10^6 u` a value of `10^-44` times the largest one has about 4.
+- For conditions at the two ends of the interval the relative error of G(x, s), against the size of the state (u, u', .., scaled) at x, is about 1e-12 times the condition of the problem, however small the value is, down to 1e-300; for coefficients smooth between the breaks. This is an experience with the tests and no bound. The tests have values down to 1e-221 on both sides of the source.
+- Conditions that couple points, periodic and multipoint ones, add a solution without a source: there the error is relative to the larger one of the two.
 - Multiple shooting panels grow no solution by more than about 10000.
 - Equations up to the order 8, systems of up to 24 functions.
 - Functions are not evaluated at the ends and the breaks.

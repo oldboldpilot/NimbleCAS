@@ -6,6 +6,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_analytic_continuation.cpp
   src/standard_library/bind_analytics.cpp
   src/standard_library/bind_angular_momentum.cpp
+  src/standard_library/bind_animation.cpp
   src/standard_library/bind_appell_functions.cpp
   src/standard_library/bind_arithmetic_algorithms.cpp
   src/standard_library/bind_arithmetic_functions.cpp
@@ -353,6 +354,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_analytic_continuation
   nimblecas_analytics
   nimblecas_angular_momentum
+  nimblecas_animation
   nimblecas_appell_functions
   nimblecas_arithmetic_algorithms
   nimblecas_arithmetic_functions

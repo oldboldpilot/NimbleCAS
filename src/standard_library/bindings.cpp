@@ -13,6 +13,7 @@ auto bind_analysis(Library& library) -> void;
 auto bind_analytic_continuation(Library& library) -> void;
 auto bind_analytics(Library& library) -> void;
 auto bind_angular_momentum(Library& library) -> void;
+auto bind_animation(Library& library) -> void;
 auto bind_appell_functions(Library& library) -> void;
 auto bind_arithmetic_algorithms(Library& library) -> void;
 auto bind_arithmetic_functions(Library& library) -> void;
@@ -356,6 +357,7 @@ auto bind_all(Library& library) -> void {
     bind_analytic_continuation(library);
     bind_analytics(library);
     bind_angular_momentum(library);
+    bind_animation(library);
     bind_appell_functions(library);
     bind_arithmetic_algorithms(library);
     bind_arithmetic_functions(library);

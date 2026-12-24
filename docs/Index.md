@@ -516,6 +516,7 @@ Additional linear algebra, numerics & simulation:
 | `nimblecas.charts` | [charts.md](reference/charts.md) | Charts of data: bars, waterfall, bubbles, rings, radar, ternary, fits, quantiles, densities, dendrograms, tables, calendars, prices, word clouds. |
 | `nimblecas.field_plots` | [field_plots.md](reference/field_plots.md) | Plots of vector fields and complex functions: stream lines, line integral convolution, moved nets, conformal nets, Mandelbrot and Julia sets. |
 | `nimblecas.control_plots` | [control_plots.md](reference/control_plots.md) | The figures of control theory: Bode plots with margins and asymptotes, Nyquist and Nichols plots, singular values, root loci with asymptotes and damping lines, poles and zeros; in continuous and discrete time. |
+| `nimblecas.animation` | [animation.md](reference/animation.md) | Figures that move: frames from a parameter, written as animated SVG or animated PNG, or as a sheet on one page. |
 | `nimblecas.diagram` | [diagram.md](reference/diagram.md) | Graph drawing under five layouts, expression trees, state machines, commutative, block, Feynman and circuit diagrams, Venn, Gantt, tree map and Sankey; DOT and Mermaid export. |
 | `nimblecas.draw` | [draw.md](reference/draw.md) | Plots and diagrams with plain arguments, such as plot(sin(x), x, 0, 10), callable from text, documents and the MCP server. |
 | `nimblecas.svgplot` | [svgplot.md](reference/svgplot.md) | In-core standalone SVG-string plotter (line/scatter/function; exact data → pixel mapping). |
