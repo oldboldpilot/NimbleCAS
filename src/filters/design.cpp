@@ -258,6 +258,33 @@ struct Modulus {
     return set_dc_gain(std::move(f), 1.0);
 }
 
+[[nodiscard]] auto agm(double a, double b) -> double {
+    for (int i = 0; i < 60 && std::abs(a - b) > 2.0 * kEps * a; ++i) {
+        const double mean = 0.5 * (a + b);
+        b = std::sqrt(a * b);
+        a = mean;
+    }
+    return a;
+}
+// K(k') / K(k) for the modulus k, from K(k) = pi / (2 agm(1, k')).
+[[nodiscard]] auto period_ratio(double k) -> double {
+    return agm(1.0, std::sqrt((1.0 - k) * (1.0 + k))) / agm(1.0, k);
+}
+
+// The modulus k from q = exp(-pi K'/K), for small k, where the root of 1 - k'^2 would lose its digits: 4 sqrt(q) prod ((1 +
+// q^(2j)) / (1 + q^(2j-1)))^4 (DLMF 20.9.1, 20.5).
+[[nodiscard]] auto modulus_of_nome(double q) -> double {
+    double product = 1.0;
+    double odd = q;
+    while (odd > 1e-18) {
+        const double even = odd * q;
+        product *= (1.0 + even) / (1.0 + odd);
+        odd = even * q;
+    }
+    const double square = product * product;
+    return 4.0 * std::sqrt(q) * square * square;
+}
+
 [[nodiscard]] auto elliptic_prototype(std::size_t n, double rp, double rs) -> Result<Zpk> {
     const double ep = ripple_epsilon(rp);
     const double es = ripple_epsilon(rs);
@@ -276,20 +303,23 @@ struct Modulus {
         const double s = sne(static_cast<double>(2 * i + 1) / order, vd).real();
         kp *= s * s * s * s;
     }
-    const Modulus m{std::sqrt((1.0 - kp) * (1.0 + kp)), kp};
+    const Modulus m{kp > 0.5 ? modulus_of_nome(std::exp(-kPi * period_ratio(k1) / order)) : std::sqrt((1.0 - kp) * (1.0 + kp)), kp};
     const RVector v = landen(m);
-    const double v0 = (-kI * asne(kI / ep, m1) / order).real();
+    // The poles are i cd(u - i v, k) with sn(i n v K1, k1) = i / ep. For a small ripple this lies near a pole of cd. Then the
+    // argument is counted from there: cd(z + i K', k) = 1 / (k cd(z, k)), and i n v becomes the place where sn is i es.
+    const bool shifted = 1.0 / ep > es;
+    const double v0 = (-kI * asne(kI * (shifted ? es : 1.0 / ep), m1) / order).real();
     Zpk f;
     for (std::size_t i = 0; i < pairs; ++i) {
         const double u = static_cast<double>(2 * i + 1) / order;
         const double zeta = cde(u, v).real();
         const Complex zero = kI / (m.k * zeta);
-        const Complex pole = kI * cde(u - kI * v0, v);
+        const Complex pole = shifted ? kI / (m.k * cde(u + kI * v0, v)) : kI * cde(u - kI * v0, v);
         f.zeros.insert(f.zeros.end(), {zero, std::conj(zero)});
         f.poles.insert(f.poles.end(), {pole, std::conj(pole)});
     }
     if (n % 2 == 1) {
-        f.poles.emplace_back((kI * sne(kI * v0, v)).real(), 0.0);
+        f.poles.emplace_back((shifted ? -kI / (m.k * sne(kI * v0, v)) : kI * sne(kI * v0, v)).real(), 0.0);
     }
     f = set_dc_gain(std::move(f), n % 2 == 0 ? std::pow(10.0, -rp / 20.0) : 1.0);
     return f;
@@ -413,19 +443,6 @@ struct Modulus {
 [[nodiscard]] auto in_band(double w) -> bool { return finite(w) && w > 0.0 && w < 1.0; }
 
 // --- Order estimation --------------------------------------------------------------
-
-[[nodiscard]] auto agm(double a, double b) -> double {
-    for (int i = 0; i < 60 && std::abs(a - b) > 2.0 * kEps * a; ++i) {
-        const double mean = 0.5 * (a + b);
-        b = std::sqrt(a * b);
-        a = mean;
-    }
-    return a;
-}
-// K(k') / K(k) for the modulus k, from K(k) = pi / (2 agm(1, k')).
-[[nodiscard]] auto period_ratio(double k) -> double {
-    return agm(1.0, std::sqrt((1.0 - k) * (1.0 + k))) / agm(1.0, k);
-}
 
 }  // namespace
 
@@ -605,7 +622,7 @@ auto analog_prototype(Family family, std::size_t order, double passband_ripple_d
     if (order > kMaxOrder) {
         return make_error<Zpk>(MathError::not_implemented);
     }
-    const auto usable = [](double db) { return db > 1e-8 && db <= 300.0; };
+    const auto usable = [](double db) { return db > 0.0 && db <= 300.0; };
     switch (family) {
         case Family::butterworth: return butterworth_prototype(order);
         case Family::chebyshev1:
@@ -768,7 +785,7 @@ auto iir_order(Family family, Band band, double pass_low, double pass_high, doub
     if (family == Family::bessel) {
         return make_error<OrderEstimate>(MathError::not_implemented);
     }
-    bool ordered = in_band(pass_low) && in_band(stop_low) && passband_db > 1e-8 &&
+    bool ordered = in_band(pass_low) && in_band(stop_low) && passband_db > 0.0 &&
                    passband_db < stopband_db && stopband_db <= 300.0;
     if (ordered) {
         switch (band) {
