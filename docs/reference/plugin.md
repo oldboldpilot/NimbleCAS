@@ -2,7 +2,7 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/plugin/plugin.cppm` · Tests: `tests/plugin_tests.cpp`
+Source: `src/plugin/plugin.cppm` · Tests: `tests/plugin_tests.cpp`, `tests/port_linear_solver_tests.cpp`
 
 Thread-safe Dependency Injection (DI) container and dynamic shared-library plugin loader
 for NimbleCAS. Decouples modules behind typed C++23 interfaces (`IPlugin`) and dynamically
@@ -22,11 +22,37 @@ Depends on [`core`](core.md).
 | :--- | :--- |
 | `IPlugin` | Base interface for DI-managed plugin services (`info() -> PluginInfo`). |
 | `PluginRegistry` | Thread-safe DI container (`register_instance`, `register_factory`, `resolve`, `resolve_as<T>`, `load_plugin`, `contains`, `list_keys`, `clear`). |
-| `PluginRegistration` | Announces a service. A plugin library has one at namespace scope for each service. Its constructor runs while the system loads the library; outside such a load it has no effect. |
+| `PluginRegistration` | Announces a service. A plugin library has one at namespace scope for each service. Its constructor runs while the system loads the library. In a program, or in a library that is linked, it registers the service in the global registry before `main`. |
 | `PluginRegistration::Announcement` | The key and factory of one registration. |
 | `PluginFactory` | `std::function<Result<std::shared_ptr<IPlugin>>()>`: makes a service on the first request for it. Must not use the registry. |
 | `DynamicPlugin` | RAII handle for a loaded `.so`/`.dylib`/`.dll` plugin. Withdraws its services and unloads the library when destroyed. |
-| `global_plugin_registry()` | Process-wide `PluginRegistry` singleton. |
+| `global_plugin_registry()` | The `PluginRegistry` of the process, which `service` uses. |
+| `service<Port>()` | The implementation of a port: the one registered under `Port::kKey`, otherwise the one of NimbleCAS, whose library is loaded on the first request. |
+| `provide_service(key, library)` | Makes sure that the global registry has the key: loads the plugin library of this name unless the key is there. |
+| `ServicePort` | The concept of a port for `service`: it derives from `IPlugin` and has the constants `kKey` and `kLibrary`. |
+
+## Using a service
+
+A module that needs an implementation imports its port and asks for the service. It compiles against the port alone, so
+a change of the implementation, also of its interface, does not compile it again.
+
+```cpp
+import nimblecas.plugin;
+import nimblecas.port.linear_solver;
+
+using nimblecas::ports::ILinearSolver;
+const auto x = nimblecas::service<ILinearSolver>().and_then(
+    [&](const std::shared_ptr<ILinearSolver>& linear) { return linear->solve(a, b); });
+```
+
+- Ask once per task and keep the pointer. A request takes about 0.1 microseconds.
+- To use another implementation, register it under the key of the port: `global_plugin_registry().register_instance(...)`.
+  Later requests get it.
+- The library is searched for in the folder that the environment variable `NIMBLECAS_PLUGIN_DIR` names, then in the
+  folder `plugins` beside the library of `nimblecas.plugin`, on Windows beside the program. A program that is
+  installed elsewhere has to take these files along. Without them the result is `not_implemented`.
+- In CMake, `nimblecas_use_service(<target> <port target> <plugin target>)` links the port and builds the plugin with
+  the target.
 
 ## Plugin registration and lifetime
 
@@ -65,7 +91,7 @@ When a `DynamicPlugin` is destroyed it withdraws its own services from the regis
 Following the `sensen` port-interface / shared-plugin decoupling pattern (`cmake/NimblecasPlugin.cmake`):
 
 - **`nimblecas_add_port(<target> SOURCES ... [ALLOWED_IMPORTS ...])`**: defines a thin C++23 port interface module (`src/ports/*.cppm`) and enforces configure-time import hygiene (`nimblecas_check_port_imports`) so ports may only import `std`, `nimblecas.core`, `nimblecas.plugin`, and explicitly allowlisted leaf value-type modules. Heavy/unstable hubs are rejected at configure time, preventing cascading rebuilds.
-- **`nimblecas_add_plugin(<target> SOURCES ... LIBS ...)`**: builds a `SHARED` plugin library (`.so`/`.dylib`/`.dll` under `build/plugins/`) that links the heavy implementation, implements the thin port interface, and announces its services with static `PluginRegistration` objects.
+- **`nimblecas_add_plugin(<target> SOURCES ... LIBS ...)`**: builds a `SHARED` plugin library (`.so`/`.dylib` under `build/plugins/`, `.dll` beside the programs) that links the heavy implementation, implements the thin port interface, and announces its services with static `PluginRegistration` objects.
 
 | Port Module | Source | Key Interface | Plugin Implementation |
 | :--- | :--- | :--- | :--- |
@@ -76,6 +102,7 @@ Following the `sensen` port-interface / shared-plugin decoupling pattern (`cmake
 | `nimblecas.port.kalman` | `src/ports/port_kalman.cppm` | `IKalmanPlugin` | `src/plugins/kalman_plugin.cpp` (`nimblecas_kalman_plugin`) |
 | `nimblecas.port.mvpoly` | `src/ports/port_mvpoly.cppm` | `IMvPolyPlugin` | `src/plugins/mvpoly_plugin.cpp` (`nimblecas_mvpoly_plugin`) |
 | `nimblecas.port.sched` | `src/ports/port_sched.cppm` | `ISchedulerPlugin` | `src/plugins/sched_plugin.cpp` (`nimblecas_sched_plugin`) |
+| `nimblecas.port.linear_solver` | `src/ports/port_linear_solver.cppm` | `ILinearSolver` | `src/plugins/linear_solver_plugin.cpp` (`nimblecas_linear_solver_plugin`) |
 
 Each port's virtual functions, as declared in its `src/ports/port_*.cppm`:
 
@@ -88,6 +115,10 @@ Each port's virtual functions, as declared in its `src/ports/port_*.cppm`:
 | `IKalmanPlugin` | `scalar_predict_update` |
 | `IMvPolyPlugin` | `eval_binomial_square` |
 | `ISchedulerPlugin` | `select_device` |
+| `ILinearSolver` | `solve` |
+
+`nlsolve`, `optimize`, `portfolio`, `pdenum`, `spectral`, `yieldcurve`, `compsense` and `riskextra` solve their linear systems
+through `nimblecas.port.linear_solver`.
 
 ## Port data types
 
@@ -97,6 +128,7 @@ The ports pass these plain structs. Each is declared in its port module.
 | :--- | :--- | :--- |
 | `DistributedTaskSpec` | `src/ports/port_distributed.cppm` | `id`, `kind`, `payload` (all `string`), `dependencies` (`vector<string>`). |
 | `DistributedTaskOutput` | `src/ports/port_distributed.cppm` | `id` (`string`), `succeeded` (`bool`, default false), `result_payload` and `error_message` (`string`). |
+| `LinearSolution` | `src/ports/port_linear_solver.cppm` | `x`, and `smallest_pivot` relative to the largest entry of its row. `unless_singular()` gives `x`, or `domain_error` when that pivot is at most 8 n times the machine epsilon. A singular matrix that is also close to losing a second rank can pass. |
 | `SdeSimSummary` | `src/ports/port_sde.cppm` | `mean_terminal` and `variance_terminal` (`double`, default 0.0), `paths_completed` (`size_t`), `terminal_samples` (`vector<double>`). |
 
 `IDistributedExecutorPlugin::submit_batch(tasks)` takes a `vector<DistributedTaskSpec>` and returns `Result<vector<DistributedTaskOutput>>`. `ISdePlugin::simulate_gbm_terminal` returns `Result<SdeSimSummary>`.

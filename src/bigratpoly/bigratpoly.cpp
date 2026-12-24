@@ -1,0 +1,239 @@
+// Implementation of nimblecas.bigratpoly.
+// @author Olumuyiwa Oluwasanmi
+
+module;
+#include <cassert>  // assert is a macro, which import std does not have
+
+module nimblecas.bigratpoly;
+
+import std;
+import nimblecas.core;
+import nimblecas.bigint;
+import nimblecas.bigrational;
+import nimblecas.ratpoly;
+
+namespace nimblecas {
+namespace {
+
+[[nodiscard]] auto trim(std::vector<BigRational> c) -> std::vector<BigRational> {
+    while (!c.empty() && c.back().is_zero()) {
+        c.pop_back();
+    }
+    return c;
+}
+
+// Build a canonical BigRational from an int64 numerator/denominator pair whose denominator
+// is already positive (as every int64 Rational's is). make() can only fail on a zero
+// denominator, ruled out here, so the assert-guarded dereference never throws — mirroring
+// bigrational.cppm's own divide_checked pattern.
+[[nodiscard]] auto bigrat_from_i64(std::int64_t num, std::int64_t den) -> BigRational {
+    auto r = BigRational::make(BigInt::from_i64(num), BigInt::from_i64(den));
+    assert(r.has_value() && "canonical int64 Rational always has a non-zero denominator");
+    return *r;
+}
+
+// Exact BigInt -> int64: render to decimal and re-parse. std::from_chars reports an
+// out-of-range magnitude, which we surface as "does not fit the int64 tier".
+[[nodiscard]] auto bigint_to_i64(const BigInt& x) -> std::optional<std::int64_t> {
+    const std::string s = x.to_string();
+    std::int64_t out = 0;
+    const auto res = parse_number(s, out);
+    if (res.ec != std::errc{} || res.length != s.size()) {
+        return std::nullopt;
+    }
+    return out;
+}
+
+}  // namespace
+
+auto BigRationalPoly::from_coeffs(std::vector<BigRational> coeffs) -> BigRationalPoly {
+    return BigRationalPoly{trim(std::move(coeffs))};
+}
+
+auto BigRationalPoly::constant(const BigRational& c) -> BigRationalPoly {
+    if (c.is_zero()) {
+        return BigRationalPoly{};
+    }
+    return BigRationalPoly{std::vector<BigRational>{c}};
+}
+
+auto BigRationalPoly::monomial(const BigRational& coeff, std::size_t degree) -> BigRationalPoly {
+    if (coeff.is_zero()) {
+        return BigRationalPoly{};
+    }
+    assert(degree < std::numeric_limits<std::size_t>::max() && "monomial degree too large");
+    std::vector<BigRational> c(degree + 1);  // BigRational{} default is the canonical zero
+    c[degree] = coeff;
+    return BigRationalPoly{std::move(c)};
+}
+
+auto BigRationalPoly::from_ratpoly(const RationalPoly& p) -> BigRationalPoly {
+    std::vector<BigRational> c;
+    c.reserve(p.coefficients().size());
+    for (const Rational& q : p.coefficients()) {
+        c.push_back(bigrat_from_i64(q.numerator(), q.denominator()));
+    }
+    return BigRationalPoly{std::move(c)};  // already trimmed (p is trimmed)
+}
+
+auto BigRationalPoly::add(const BigRationalPoly& o) const -> BigRationalPoly {
+    std::vector<BigRational> r(std::max(coeffs_.size(), o.coeffs_.size()));
+    for (std::size_t i = 0; i < coeffs_.size(); ++i) {
+        r[i] = coeffs_[i];
+    }
+    for (std::size_t i = 0; i < o.coeffs_.size(); ++i) {
+        r[i] = r[i].add(o.coeffs_[i]);
+    }
+    return from_coeffs(std::move(r));
+}
+
+auto BigRationalPoly::subtract(const BigRationalPoly& o) const -> BigRationalPoly {
+    std::vector<BigRational> r(std::max(coeffs_.size(), o.coeffs_.size()));
+    for (std::size_t i = 0; i < coeffs_.size(); ++i) {
+        r[i] = coeffs_[i];
+    }
+    for (std::size_t i = 0; i < o.coeffs_.size(); ++i) {
+        r[i] = r[i].subtract(o.coeffs_[i]);
+    }
+    return from_coeffs(std::move(r));
+}
+
+auto BigRationalPoly::scale(const BigRational& s) const -> BigRationalPoly {
+    if (s.is_zero()) {
+        return BigRationalPoly{};
+    }
+    std::vector<BigRational> r(coeffs_.size());
+    for (std::size_t i = 0; i < coeffs_.size(); ++i) {
+        r[i] = coeffs_[i].multiply(s);
+    }
+    return from_coeffs(std::move(r));  // s != 0 introduces no zeros, but trim is cheap
+}
+
+auto BigRationalPoly::multiply(const BigRationalPoly& o) const -> BigRationalPoly {
+    if (is_zero() || o.is_zero()) {
+        return BigRationalPoly{};
+    }
+    // Both operands are non-empty here; the result width cannot realistically wrap
+    // std::size_t (it would demand >2^63 coefficients), so assert rather than fabricate a
+    // MathError this infallible operation has no channel to return.
+    assert(coeffs_.size() <= std::numeric_limits<std::size_t>::max() - o.coeffs_.size() &&
+           "polynomial product width overflow");
+    std::vector<BigRational> r(coeffs_.size() + o.coeffs_.size() - 1);
+    for (std::size_t i = 0; i < coeffs_.size(); ++i) {
+        for (std::size_t j = 0; j < o.coeffs_.size(); ++j) {
+            r[i + j] = r[i + j].add(coeffs_[i].multiply(o.coeffs_[j]));
+        }
+    }
+    return from_coeffs(std::move(r));
+}
+
+auto BigRationalPoly::negate() const -> BigRationalPoly {
+    std::vector<BigRational> r(coeffs_.size());
+    for (std::size_t i = 0; i < coeffs_.size(); ++i) {
+        r[i] = coeffs_[i].negate();
+    }
+    return BigRationalPoly{std::move(r)};  // negation preserves the trimmed invariant
+}
+
+auto BigRationalPoly::derivative() const -> BigRationalPoly {
+    if (coeffs_.size() <= 1) {
+        return BigRationalPoly{};
+    }
+    // The exponent i is cast to int64 below; guard the (physically unreachable) case of a
+    // degree beyond INT64_MAX so the cast can never wrap.
+    assert(coeffs_.size() <= static_cast<std::size_t>(std::numeric_limits<std::int64_t>::max()) &&
+           "derivative degree beyond INT64_MAX");
+    std::vector<BigRational> r(coeffs_.size() - 1);
+    for (std::size_t i = 1; i < coeffs_.size(); ++i) {
+        r[i - 1] = coeffs_[i].multiply(BigRational::from_int(static_cast<std::int64_t>(i)));
+    }
+    return from_coeffs(std::move(r));
+}
+
+auto BigRationalPoly::evaluate(const BigRational& x) const -> Result<BigRational> {
+    // Horner from the highest-degree coefficient down: acc <- acc*x + c[i].
+    BigRational acc;  // canonical zero
+    for (std::size_t i = coeffs_.size(); i-- > 0;) {
+        acc = acc.multiply(x).add(coeffs_[i]);
+    }
+    return acc;  // always succeeds; Result is for signature parity with the algebraic tier
+}
+
+auto BigRationalPoly::monic() const -> Result<BigRationalPoly> {
+    if (is_zero()) {
+        return BigRationalPoly{};
+    }
+    const BigRational lc = leading_coefficient();
+    if (lc == BigRational::from_int(1)) {
+        return *this;
+    }
+    return lc.reciprocal().transform([this](const BigRational& inverse) { return scale(inverse); });
+}
+
+auto BigRationalPoly::divide(const BigRationalPoly& divisor) const -> Result<BigRatPolyDivMod> {
+    if (divisor.is_zero()) {
+        return make_error<BigRatPolyDivMod>(MathError::division_by_zero);
+    }
+    if (degree() < divisor.degree()) {
+        return BigRatPolyDivMod{.quotient = BigRationalPoly{}, .remainder = *this};
+    }
+    const BigRational lc_b = divisor.leading_coefficient();
+    std::vector<BigRational> quotient(coeffs_.size() - divisor.coeffs_.size() + 1);
+    std::vector<BigRational> r = coeffs_;
+    // From the highest power down: r -= q x^k divisor removes the coefficient at the end of the window.
+    return try_for_each(std::views::iota(0UZ, quotient.size()) | std::views::reverse, [&](std::size_t k) {
+        const std::span<BigRational> window = std::span{r}.subspan(k, divisor.coeffs_.size());
+        if (window.back().is_zero()) {
+            return Result<void>{};
+        }
+        return window.back().divide(lc_b).transform([&](BigRational q) {
+            std::ranges::transform(window, divisor.coeffs_, window.begin(), [&](const BigRational& x, const BigRational& b) { return x.subtract(q.multiply(b)); });
+            quotient[k] = std::move(q);
+        });
+    }).transform([&] { return BigRatPolyDivMod{.quotient = from_coeffs(std::move(quotient)), .remainder = from_coeffs(std::move(r))}; });
+}
+
+auto BigRationalPoly::gcd(const BigRationalPoly& o) const -> Result<BigRationalPoly> {
+    using Pair = std::pair<BigRationalPoly, BigRationalPoly>;
+    const auto step = [](Pair p) {
+        return p.first.divide(p.second).transform([&](BigRatPolyDivMod d) { return Pair{std::move(p.second), std::move(d.remainder)}; });
+    };
+    // Monic, or 0 when both are 0.
+    return try_while(Pair{*this, o}, [](const Pair& p) { return !p.second.is_zero(); }, step).and_then([](const Pair& p) { return p.first.monic(); });
+}
+
+auto BigRationalPoly::to_ratpoly() const -> Result<RationalPoly> {
+    return try_transform(coeffs_, [](const BigRational& q) {
+        const auto num = bigint_to_i64(q.numerator());
+        const auto den = bigint_to_i64(q.denominator());
+        return num && den ? Rational::make(*num, *den) : make_error<Rational>(MathError::overflow);
+    }).transform(RationalPoly::from_coeffs);
+}
+
+auto BigRationalPoly::to_string(std::string_view var) const -> std::string {
+    if (coeffs_.empty()) {
+        return "0";
+    }
+    std::string out;
+    bool first = true;
+    for (std::size_t i = 0; i < coeffs_.size(); ++i) {
+        if (coeffs_[i].is_zero()) {
+            continue;
+        }
+        if (!first) {
+            out += " + ";
+        }
+        first = false;
+        const std::string c = coeffs_[i].to_string();
+        if (i == 0) {
+            out += c;
+        } else if (i == 1) {
+            out += std::format("({})*{}", c, var);
+        } else {
+            out += std::format("({})*{}^{}", c, var, i);
+        }
+    }
+    return out;
+}
+
+}  // namespace nimblecas

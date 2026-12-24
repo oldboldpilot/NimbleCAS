@@ -47,7 +47,7 @@ public:
     [[nodiscard]] static auto from_limbs(std::vector<std::uint32_t> limbs, bool negative = false) -> BigInt;
 
     // The value as a machine integer, or nothing if it does not fit.
-    [[nodiscard]] auto to_u64() const noexcept -> std::optional<std::uint64_t> {
+    [[nodiscard]] constexpr auto to_u64() const noexcept -> std::optional<std::uint64_t> {
         return wide_ || negative_ ? std::nullopt : std::optional{word_};
     }
     [[nodiscard]] auto to_i64() const noexcept -> std::optional<std::int64_t>;
@@ -57,18 +57,18 @@ public:
     [[nodiscard]] auto to_string() const -> std::string;
 
     // --- Sign / predicates -------------------------------------------------
-    [[nodiscard]] auto is_zero() const noexcept -> bool { return word_ == 0 && !wide_; }
-    [[nodiscard]] auto is_negative() const noexcept -> bool { return negative_; }
-    [[nodiscard]] auto sign() const noexcept -> int {
+    [[nodiscard]] constexpr auto is_zero() const noexcept -> bool { return word_ == 0 && !wide_; }
+    [[nodiscard]] constexpr auto is_negative() const noexcept -> bool { return negative_; }
+    [[nodiscard]] constexpr auto sign() const noexcept -> int {
         return is_zero() ? 0 : (negative_ ? -1 : 1);
     }
-    [[nodiscard]] auto abs() const -> BigInt { return signed_as(false); }
-    [[nodiscard]] auto negate() const -> BigInt { return signed_as(!negative_); }
+    [[nodiscard]] constexpr auto abs() const -> BigInt { return signed_as(false); }
+    [[nodiscard]] constexpr auto negate() const -> BigInt { return signed_as(!negative_); }
 
     // --- Comparison (total order) ------------------------------------------
     // Order by sign first, then by magnitude (length, then most-significant limb down).
     [[nodiscard]] auto operator<=>(const BigInt& o) const noexcept -> std::strong_ordering;
-    [[nodiscard]] auto operator==(const BigInt& o) const noexcept -> bool {
+    [[nodiscard]] constexpr auto operator==(const BigInt& o) const noexcept -> bool {
         return word_ == o.word_ && negative_ == o.negative_ && wide_ == o.wide_;
     }
 
@@ -77,9 +77,17 @@ public:
     [[nodiscard]] auto subtract(const BigInt& o) const -> BigInt;
     [[nodiscard]] auto multiply(const BigInt& o) const -> BigInt;
 
-    [[nodiscard]] auto operator+(const BigInt& o) const -> BigInt { return add(o); }
-    [[nodiscard]] auto operator-(const BigInt& o) const -> BigInt { return subtract(o); }
-    [[nodiscard]] auto operator*(const BigInt& o) const -> BigInt { return multiply(o); }
+    [[nodiscard]] constexpr auto operator+(const BigInt& o) const -> BigInt { return add(o); }
+    [[nodiscard]] constexpr auto operator-(const BigInt& o) const -> BigInt { return subtract(o); }
+    [[nodiscard]] constexpr auto operator*(const BigInt& o) const -> BigInt { return multiply(o); }
+
+    // --- Powers of two ------------------------------------------------------
+    // The number of significant bits of |x|, 0 for 0; and the number of zeros below the lowest one bit, 0 for 0.
+    [[nodiscard]] auto bit_length() const noexcept -> std::int64_t;
+    [[nodiscard]] auto trailing_zeros() const noexcept -> std::int64_t;
+    // x * 2^n, and x / 2^n truncated toward zero like divide. The caller keeps n moderate: the first has n more bits.
+    [[nodiscard]] auto shifted_left(std::uint64_t n) const -> BigInt;
+    [[nodiscard]] auto shifted_right(std::uint64_t n) const -> BigInt;
 
     // --- Division (the correctness-critical operation) ---------------------
     // Truncated division toward zero: quotient truncates and the remainder takes the
@@ -105,7 +113,7 @@ private:
     using Limbs = std::vector<std::uint32_t>;
     // From a magnitude without zeros at the top.
     BigInt(Limbs mag, bool negative);
-    BigInt(std::uint64_t word, bool negative) noexcept : word_(word), negative_(negative && word != 0) {}
+    constexpr BigInt(std::uint64_t word, bool negative) noexcept : word_(word), negative_(negative && word != 0) {}
     // The same magnitude with this sign.
     [[nodiscard]] auto signed_as(bool negative) const -> BigInt;
     // *this + (-1)^negative |o|.

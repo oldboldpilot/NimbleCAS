@@ -404,6 +404,19 @@ cayley_dickson: Algebra
 cayley_dickson_laws: Algebra
 octonion_symmetry: Algebra
 clifford_algebra: Algebra
+clifford_blades: Algebra
+q_products: Combinatorics
+eta_quotients: Algebra
+multiple_gamma: Algebra
+euler_products: Number theory
+mittag_leffler: Complex analysis
+blaschke_maps: Complex analysis
+entire_growth: Complex analysis
+clifford_calculus: Algebra
+clifford_versors: Algebra
+weyl_algebra: Algebra
+projective_algebra: Geometry
+conformal_algebra: Geometry
 clifford_structure: Algebra
 gamma_matrices: Quantum and nuclear physics
 rational_null_space: Linear algebra

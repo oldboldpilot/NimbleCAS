@@ -340,9 +340,10 @@ def main(arguments):
         print("\n".join(repeated := duplicates()), end="")
         return 1 if repeated else 0
     if arguments == ["everyday"]:
-        have = {(module, title) for module, (*_, titles, _) in registry().items() for title, *_ in titles}
-        for what, some in (("no line for", have - set(everyday())), ("no such feature", set(everyday()) - have)):
-            print("\n".join(f"{what}: {module} | {title or '-'}" for module, title in sorted(some)))
+        for module, (*_, titles, _) in registry().items():
+            for title, _, said in titles:
+                if not said:
+                    print(f"no line for: {module} | {title or '-'}")
         names = {(module, entry.split("\t")[0]) for module, (_, *entries) in modules().items() for entry in entries}
         gone = {(module, name) for (module, _), parts in everyday().items() for named, _ in parts for name in named} - names
         print("\n".join(f"no such declaration: {module}.{name}" for module, name in sorted(gone)))

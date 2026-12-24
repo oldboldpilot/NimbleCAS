@@ -32,9 +32,9 @@ auto are_different(std::span<const std::size_t> some, std::size_t bound) -> bool
     return std::ranges::all_of(some, [&](std::size_t v) { return v < bound && seen.insert(v).second; });
 }
 
-// a * b + c, or nothing above 2^40, which is above every limit.
+// a * b + c, or nothing above 2^30, which is above every limit.
 auto size_of(std::size_t a, std::size_t b, std::size_t c = 0) -> std::size_t {
-    constexpr std::size_t kHuge = std::size_t{1} << 40;
+    constexpr std::size_t kHuge = std::size_t{1} << 30;
     if (a > kHuge || b > kHuge || c > kHuge || (b != 0 && a > kHuge / b)) {
         return kHuge;
     }

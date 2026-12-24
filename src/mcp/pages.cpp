@@ -81,6 +81,9 @@ constexpr unsigned char page_bessel_complex_order[] = {
 constexpr unsigned char page_bifurcation[] = {
 #embed "../../docs/reference/bifurcation.md"
 };
+constexpr unsigned char page_big_ball[] = {
+#embed "../../docs/reference/big_ball.md"
+};
 constexpr unsigned char page_bigalgnum[] = {
 #embed "../../docs/reference/bigalgnum.md"
 };
@@ -132,6 +135,9 @@ constexpr unsigned char page_bitcsp[] = {
 constexpr unsigned char page_bitset[] = {
 #embed "../../docs/reference/bitset.md"
 };
+constexpr unsigned char page_blaschke_maps[] = {
+#embed "../../docs/reference/blaschke_maps.md"
+};
 constexpr unsigned char page_blocks[] = {
 #embed "../../docs/reference/blocks.md"
 };
@@ -140,6 +146,9 @@ constexpr unsigned char page_bondstrat[] = {
 };
 constexpr unsigned char page_boolean_functions[] = {
 #embed "../../docs/reference/boolean_functions.md"
+};
+constexpr unsigned char page_byte_stream[] = {
+#embed "../../docs/reference/byte_stream.md"
 };
 constexpr unsigned char page_cache[] = {
 #embed "../../docs/reference/cache.md"
@@ -168,6 +177,9 @@ constexpr unsigned char page_certified_roots[] = {
 constexpr unsigned char page_chaos[] = {
 #embed "../../docs/reference/chaos.md"
 };
+constexpr unsigned char page_charts[] = {
+#embed "../../docs/reference/charts.md"
+};
 constexpr unsigned char page_cheigen[] = {
 #embed "../../docs/reference/cheigen.md"
 };
@@ -177,8 +189,17 @@ constexpr unsigned char page_classic_algorithms[] = {
 constexpr unsigned char page_clifford_algebra[] = {
 #embed "../../docs/reference/clifford_algebra.md"
 };
+constexpr unsigned char page_clifford_blades[] = {
+#embed "../../docs/reference/clifford_blades.md"
+};
+constexpr unsigned char page_clifford_calculus[] = {
+#embed "../../docs/reference/clifford_calculus.md"
+};
 constexpr unsigned char page_clifford_structure[] = {
 #embed "../../docs/reference/clifford_structure.md"
+};
+constexpr unsigned char page_clifford_versors[] = {
+#embed "../../docs/reference/clifford_versors.md"
 };
 constexpr unsigned char page_cmatrix[] = {
 #embed "../../docs/reference/cmatrix.md"
@@ -209,6 +230,12 @@ constexpr unsigned char page_compsense[] = {
 };
 constexpr unsigned char page_computational_geometry[] = {
 #embed "../../docs/reference/computational_geometry.md"
+};
+constexpr unsigned char page_confluent_heun[] = {
+#embed "../../docs/reference/confluent_heun.md"
+};
+constexpr unsigned char page_conformal_algebra[] = {
+#embed "../../docs/reference/conformal_algebra.md"
 };
 constexpr unsigned char page_conformal_maps[] = {
 #embed "../../docs/reference/conformal_maps.md"
@@ -339,8 +366,17 @@ constexpr unsigned char page_elliptic_functions[] = {
 constexpr unsigned char page_elliptic_integrals[] = {
 #embed "../../docs/reference/elliptic_integrals.md"
 };
+constexpr unsigned char page_entire_growth[] = {
+#embed "../../docs/reference/entire_growth.md"
+};
 constexpr unsigned char page_error_integrals[] = {
 #embed "../../docs/reference/error_integrals.md"
+};
+constexpr unsigned char page_eta_quotients[] = {
+#embed "../../docs/reference/eta_quotients.md"
+};
+constexpr unsigned char page_euler_products[] = {
+#embed "../../docs/reference/euler_products.md"
 };
 constexpr unsigned char page_evalnum[] = {
 #embed "../../docs/reference/evalnum.md"
@@ -363,6 +399,9 @@ constexpr unsigned char page_experiment[] = {
 constexpr unsigned char page_expr_operators[] = {
 #embed "../../docs/reference/expr_operators.md"
 };
+constexpr unsigned char page_expression_ratio[] = {
+#embed "../../docs/reference/expression_ratio.md"
+};
 constexpr unsigned char page_extrapolation[] = {
 #embed "../../docs/reference/extrapolation.md"
 };
@@ -374,6 +413,12 @@ constexpr unsigned char page_factor[] = {
 };
 constexpr unsigned char page_fft[] = {
 #embed "../../docs/reference/fft.md"
+};
+constexpr unsigned char page_field_plots[] = {
+#embed "../../docs/reference/field_plots.md"
+};
+constexpr unsigned char page_field_tower[] = {
+#embed "../../docs/reference/field_tower.md"
 };
 constexpr unsigned char page_fields[] = {
 #embed "../../docs/reference/fields.md"
@@ -459,6 +504,21 @@ constexpr unsigned char page_graph[] = {
 constexpr unsigned char page_graph_algorithms[] = {
 #embed "../../docs/reference/graph_algorithms.md"
 };
+constexpr unsigned char page_graph_classes[] = {
+#embed "../../docs/reference/graph_classes.md"
+};
+constexpr unsigned char page_graph_connectivity[] = {
+#embed "../../docs/reference/graph_connectivity.md"
+};
+constexpr unsigned char page_graph_covers[] = {
+#embed "../../docs/reference/graph_covers.md"
+};
+constexpr unsigned char page_graph_enumeration[] = {
+#embed "../../docs/reference/graph_enumeration.md"
+};
+constexpr unsigned char page_graph_measures[] = {
+#embed "../../docs/reference/graph_measures.md"
+};
 constexpr unsigned char page_graph_operations[] = {
 #embed "../../docs/reference/graph_operations.md"
 };
@@ -521,6 +581,9 @@ constexpr unsigned char page_hypercomplex_products[] = {
 };
 constexpr unsigned char page_hypergeometric_functions[] = {
 #embed "../../docs/reference/hypergeometric_functions.md"
+};
+constexpr unsigned char page_hypergraphs[] = {
+#embed "../../docs/reference/hypergraphs.md"
 };
 constexpr unsigned char page_hyptest[] = {
 #embed "../../docs/reference/hyptest.md"
@@ -593,6 +656,9 @@ constexpr unsigned char page_laurent[] = {
 };
 constexpr unsigned char page_legendre_general[] = {
 #embed "../../docs/reference/legendre_general.md"
+};
+constexpr unsigned char page_level_units[] = {
+#embed "../../docs/reference/level_units.md"
 };
 constexpr unsigned char page_library[] = {
 #embed "../../docs/reference/library.md"
@@ -687,6 +753,9 @@ constexpr unsigned char page_memo_postgres[] = {
 constexpr unsigned char page_metaheuristics[] = {
 #embed "../../docs/reference/metaheuristics.md"
 };
+constexpr unsigned char page_mittag_leffler[] = {
+#embed "../../docs/reference/mittag_leffler.md"
+};
 constexpr unsigned char page_mixtures[] = {
 #embed "../../docs/reference/mixtures.md"
 };
@@ -716,6 +785,9 @@ constexpr unsigned char page_multibody[] = {
 };
 constexpr unsigned char page_multiphysics[] = {
 #embed "../../docs/reference/multiphysics.md"
+};
+constexpr unsigned char page_multiple_gamma[] = {
+#embed "../../docs/reference/multiple_gamma.md"
 };
 constexpr unsigned char page_multivariate[] = {
 #embed "../../docs/reference/multivariate.md"
@@ -803,6 +875,12 @@ constexpr unsigned char page_padic[] = {
 };
 constexpr unsigned char page_painleve[] = {
 #embed "../../docs/reference/painleve.md"
+};
+constexpr unsigned char page_painleve_rational[] = {
+#embed "../../docs/reference/painleve_rational.md"
+};
+constexpr unsigned char page_painleve_transformations[] = {
+#embed "../../docs/reference/painleve_transformations.md"
 };
 constexpr unsigned char page_parabolic_cylinder_w[] = {
 #embed "../../docs/reference/parabolic_cylinder_w.md"
@@ -921,6 +999,9 @@ constexpr unsigned char page_probmethod[] = {
 constexpr unsigned char page_processes[] = {
 #embed "../../docs/reference/processes.md"
 };
+constexpr unsigned char page_projective_algebra[] = {
+#embed "../../docs/reference/projective_algebra.md"
+};
 constexpr unsigned char page_python_bindings[] = {
 #embed "../../docs/reference/python-bindings.md"
 };
@@ -929,6 +1010,9 @@ constexpr unsigned char page_q_functions[] = {
 };
 constexpr unsigned char page_q_polynomials[] = {
 #embed "../../docs/reference/q_polynomials.md"
+};
+constexpr unsigned char page_q_products[] = {
+#embed "../../docs/reference/q_products.md"
 };
 constexpr unsigned char page_qmc[] = {
 #embed "../../docs/reference/qmc.md"
@@ -941,6 +1025,9 @@ constexpr unsigned char page_quadrature[] = {
 };
 constexpr unsigned char page_quadrics[] = {
 #embed "../../docs/reference/quadrics.md"
+};
+constexpr unsigned char page_quantities[] = {
+#embed "../../docs/reference/quantities.md"
 };
 constexpr unsigned char page_quantum[] = {
 #embed "../../docs/reference/quantum.md"
@@ -969,6 +1056,9 @@ constexpr unsigned char page_ratint[] = {
 constexpr unsigned char page_rational_null_space[] = {
 #embed "../../docs/reference/rational_null_space.md"
 };
+constexpr unsigned char page_rational_tools[] = {
+#embed "../../docs/reference/rational_tools.md"
+};
 constexpr unsigned char page_ratpoly[] = {
 #embed "../../docs/reference/ratpoly.md"
 };
@@ -993,8 +1083,14 @@ constexpr unsigned char page_regularisation[] = {
 constexpr unsigned char page_resultant[] = {
 #embed "../../docs/reference/resultant.md"
 };
+constexpr unsigned char page_rewrite[] = {
+#embed "../../docs/reference/rewrite.md"
+};
 constexpr unsigned char page_riemann_theta[] = {
 #embed "../../docs/reference/riemann_theta.md"
+};
+constexpr unsigned char page_risch[] = {
+#embed "../../docs/reference/risch.md"
 };
 constexpr unsigned char page_riskextra[] = {
 #embed "../../docs/reference/riskextra.md"
@@ -1095,6 +1191,9 @@ constexpr unsigned char page_space_geometry[] = {
 constexpr unsigned char page_space_maps[] = {
 #embed "../../docs/reference/space_maps.md"
 };
+constexpr unsigned char page_space_plot[] = {
+#embed "../../docs/reference/space_plot.md"
+};
 constexpr unsigned char page_sparse_newton[] = {
 #embed "../../docs/reference/sparse_newton.md"
 };
@@ -1194,6 +1293,9 @@ constexpr unsigned char page_taocp_coverage[] = {
 constexpr unsigned char page_tape[] = {
 #embed "../../docs/reference/tape.md"
 };
+constexpr unsigned char page_task_batches[] = {
+#embed "../../docs/reference/task_batches.md"
+};
 constexpr unsigned char page_taskdag[] = {
 #embed "../../docs/reference/taskdag.md"
 };
@@ -1242,6 +1344,9 @@ constexpr unsigned char page_triton_csr_spmv[] = {
 constexpr unsigned char page_umbral[] = {
 #embed "../../docs/reference/umbral.md"
 };
+constexpr unsigned char page_units[] = {
+#embed "../../docs/reference/units.md"
+};
 constexpr unsigned char page_vectorcalc[] = {
 #embed "../../docs/reference/vectorcalc.md"
 };
@@ -1259,6 +1364,9 @@ constexpr unsigned char page_webexport[] = {
 };
 constexpr unsigned char page_webkernel[] = {
 #embed "../../docs/reference/webkernel.md"
+};
+constexpr unsigned char page_weyl_algebra[] = {
+#embed "../../docs/reference/weyl_algebra.md"
 };
 constexpr unsigned char page_wide_linear_ode[] = {
 #embed "../../docs/reference/wide_linear_ode.md"
@@ -1337,6 +1445,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/bernoulli_polynomials.md", .bytes = page_bernoulli_polynomials},
         {.path = "docs/reference/bessel_complex_order.md", .bytes = page_bessel_complex_order},
         {.path = "docs/reference/bifurcation.md", .bytes = page_bifurcation},
+        {.path = "docs/reference/big_ball.md", .bytes = page_big_ball},
         {.path = "docs/reference/bigalgnum.md", .bytes = page_bigalgnum},
         {.path = "docs/reference/bigalgpoly.md", .bytes = page_bigalgpoly},
         {.path = "docs/reference/bigcombinatorics.md", .bytes = page_bigcombinatorics},
@@ -1354,9 +1463,11 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/bigsplitfield.md", .bytes = page_bigsplitfield},
         {.path = "docs/reference/bitcsp.md", .bytes = page_bitcsp},
         {.path = "docs/reference/bitset.md", .bytes = page_bitset},
+        {.path = "docs/reference/blaschke_maps.md", .bytes = page_blaschke_maps},
         {.path = "docs/reference/blocks.md", .bytes = page_blocks},
         {.path = "docs/reference/bondstrat.md", .bytes = page_bondstrat},
         {.path = "docs/reference/boolean_functions.md", .bytes = page_boolean_functions},
+        {.path = "docs/reference/byte_stream.md", .bytes = page_byte_stream},
         {.path = "docs/reference/cache.md", .bytes = page_cache},
         {.path = "docs/reference/calcvar.md", .bytes = page_calcvar},
         {.path = "docs/reference/catalog.md", .bytes = page_catalog},
@@ -1366,10 +1477,14 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/centre_manifold.md", .bytes = page_centre_manifold},
         {.path = "docs/reference/certified_roots.md", .bytes = page_certified_roots},
         {.path = "docs/reference/chaos.md", .bytes = page_chaos},
+        {.path = "docs/reference/charts.md", .bytes = page_charts},
         {.path = "docs/reference/cheigen.md", .bytes = page_cheigen},
         {.path = "docs/reference/classic_algorithms.md", .bytes = page_classic_algorithms},
         {.path = "docs/reference/clifford_algebra.md", .bytes = page_clifford_algebra},
+        {.path = "docs/reference/clifford_blades.md", .bytes = page_clifford_blades},
+        {.path = "docs/reference/clifford_calculus.md", .bytes = page_clifford_calculus},
         {.path = "docs/reference/clifford_structure.md", .bytes = page_clifford_structure},
+        {.path = "docs/reference/clifford_versors.md", .bytes = page_clifford_versors},
         {.path = "docs/reference/cmatrix.md", .bytes = page_cmatrix},
         {.path = "docs/reference/coding_theory.md", .bytes = page_coding_theory},
         {.path = "docs/reference/collocation.md", .bytes = page_collocation},
@@ -1380,6 +1495,8 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/complex_expressions.md", .bytes = page_complex_expressions},
         {.path = "docs/reference/compsense.md", .bytes = page_compsense},
         {.path = "docs/reference/computational_geometry.md", .bytes = page_computational_geometry},
+        {.path = "docs/reference/confluent_heun.md", .bytes = page_confluent_heun},
+        {.path = "docs/reference/conformal_algebra.md", .bytes = page_conformal_algebra},
         {.path = "docs/reference/conformal_maps.md", .bytes = page_conformal_maps},
         {.path = "docs/reference/conic_programming.md", .bytes = page_conic_programming},
         {.path = "docs/reference/conics.md", .bytes = page_conics},
@@ -1423,7 +1540,10 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/eigensolve.md", .bytes = page_eigensolve},
         {.path = "docs/reference/elliptic_functions.md", .bytes = page_elliptic_functions},
         {.path = "docs/reference/elliptic_integrals.md", .bytes = page_elliptic_integrals},
+        {.path = "docs/reference/entire_growth.md", .bytes = page_entire_growth},
         {.path = "docs/reference/error_integrals.md", .bytes = page_error_integrals},
+        {.path = "docs/reference/eta_quotients.md", .bytes = page_eta_quotients},
+        {.path = "docs/reference/euler_products.md", .bytes = page_euler_products},
         {.path = "docs/reference/evalnum.md", .bytes = page_evalnum},
         {.path = "docs/reference/evolutionary_trees.md", .bytes = page_evolutionary_trees},
         {.path = "docs/reference/execdoc.md", .bytes = page_execdoc},
@@ -1431,10 +1551,13 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/expand.md", .bytes = page_expand},
         {.path = "docs/reference/experiment.md", .bytes = page_experiment},
         {.path = "docs/reference/expr_operators.md", .bytes = page_expr_operators},
+        {.path = "docs/reference/expression_ratio.md", .bytes = page_expression_ratio},
         {.path = "docs/reference/extrapolation.md", .bytes = page_extrapolation},
         {.path = "docs/reference/extremal_combinatorics.md", .bytes = page_extremal_combinatorics},
         {.path = "docs/reference/factor.md", .bytes = page_factor},
         {.path = "docs/reference/fft.md", .bytes = page_fft},
+        {.path = "docs/reference/field_plots.md", .bytes = page_field_plots},
+        {.path = "docs/reference/field_tower.md", .bytes = page_field_tower},
         {.path = "docs/reference/fields.md", .bytes = page_fields},
         {.path = "docs/reference/filter.md", .bytes = page_filter},
         {.path = "docs/reference/filters.md", .bytes = page_filters},
@@ -1463,6 +1586,11 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/gpu.md", .bytes = page_gpu},
         {.path = "docs/reference/graph.md", .bytes = page_graph},
         {.path = "docs/reference/graph_algorithms.md", .bytes = page_graph_algorithms},
+        {.path = "docs/reference/graph_classes.md", .bytes = page_graph_classes},
+        {.path = "docs/reference/graph_connectivity.md", .bytes = page_graph_connectivity},
+        {.path = "docs/reference/graph_covers.md", .bytes = page_graph_covers},
+        {.path = "docs/reference/graph_enumeration.md", .bytes = page_graph_enumeration},
+        {.path = "docs/reference/graph_measures.md", .bytes = page_graph_measures},
         {.path = "docs/reference/graph_operations.md", .bytes = page_graph_operations},
         {.path = "docs/reference/graph_polynomials.md", .bytes = page_graph_polynomials},
         {.path = "docs/reference/graph_realization.md", .bytes = page_graph_realization},
@@ -1484,6 +1612,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/hypercomplex_integers.md", .bytes = page_hypercomplex_integers},
         {.path = "docs/reference/hypercomplex_products.md", .bytes = page_hypercomplex_products},
         {.path = "docs/reference/hypergeometric_functions.md", .bytes = page_hypergeometric_functions},
+        {.path = "docs/reference/hypergraphs.md", .bytes = page_hypergraphs},
         {.path = "docs/reference/hyptest.md", .bytes = page_hyptest},
         {.path = "docs/reference/implicit.md", .bytes = page_implicit},
         {.path = "docs/reference/incomplete_gamma.md", .bytes = page_incomplete_gamma},
@@ -1508,6 +1637,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/latex.md", .bytes = page_latex},
         {.path = "docs/reference/laurent.md", .bytes = page_laurent},
         {.path = "docs/reference/legendre_general.md", .bytes = page_legendre_general},
+        {.path = "docs/reference/level_units.md", .bytes = page_level_units},
         {.path = "docs/reference/library.md", .bytes = page_library},
         {.path = "docs/reference/lie.md", .bytes = page_lie},
         {.path = "docs/reference/limits.md", .bytes = page_limits},
@@ -1539,6 +1669,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/memo_dist.md", .bytes = page_memo_dist},
         {.path = "docs/reference/memo_postgres.md", .bytes = page_memo_postgres},
         {.path = "docs/reference/metaheuristics.md", .bytes = page_metaheuristics},
+        {.path = "docs/reference/mittag_leffler.md", .bytes = page_mittag_leffler},
         {.path = "docs/reference/mixtures.md", .bytes = page_mixtures},
         {.path = "docs/reference/mmstrat.md", .bytes = page_mmstrat},
         {.path = "docs/reference/modelica.md", .bytes = page_modelica},
@@ -1549,6 +1680,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/montecarlo.md", .bytes = page_montecarlo},
         {.path = "docs/reference/multibody.md", .bytes = page_multibody},
         {.path = "docs/reference/multiphysics.md", .bytes = page_multiphysics},
+        {.path = "docs/reference/multiple_gamma.md", .bytes = page_multiple_gamma},
         {.path = "docs/reference/multivariate.md", .bytes = page_multivariate},
         {.path = "docs/reference/mvpoly.md", .bytes = page_mvpoly},
         {.path = "docs/reference/mvresultant.md", .bytes = page_mvresultant},
@@ -1578,6 +1710,8 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/pade.md", .bytes = page_pade},
         {.path = "docs/reference/padic.md", .bytes = page_padic},
         {.path = "docs/reference/painleve.md", .bytes = page_painleve},
+        {.path = "docs/reference/painleve_rational.md", .bytes = page_painleve_rational},
+        {.path = "docs/reference/painleve_transformations.md", .bytes = page_painleve_transformations},
         {.path = "docs/reference/parabolic_cylinder_w.md", .bytes = page_parabolic_cylinder_w},
         {.path = "docs/reference/parallel.md", .bytes = page_parallel},
         {.path = "docs/reference/parameter_integrals.md", .bytes = page_parameter_integrals},
@@ -1617,13 +1751,16 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/probdist.md", .bytes = page_probdist},
         {.path = "docs/reference/probmethod.md", .bytes = page_probmethod},
         {.path = "docs/reference/processes.md", .bytes = page_processes},
+        {.path = "docs/reference/projective_algebra.md", .bytes = page_projective_algebra},
         {.path = "docs/reference/python-bindings.md", .bytes = page_python_bindings},
         {.path = "docs/reference/q_functions.md", .bytes = page_q_functions},
         {.path = "docs/reference/q_polynomials.md", .bytes = page_q_polynomials},
+        {.path = "docs/reference/q_products.md", .bytes = page_q_products},
         {.path = "docs/reference/qmc.md", .bytes = page_qmc},
         {.path = "docs/reference/qrschur.md", .bytes = page_qrschur},
         {.path = "docs/reference/quadrature.md", .bytes = page_quadrature},
         {.path = "docs/reference/quadrics.md", .bytes = page_quadrics},
+        {.path = "docs/reference/quantities.md", .bytes = page_quantities},
         {.path = "docs/reference/quantum.md", .bytes = page_quantum},
         {.path = "docs/reference/quantum_states.md", .bytes = page_quantum_states},
         {.path = "docs/reference/quantum_stochastic.md", .bytes = page_quantum_stochastic},
@@ -1633,6 +1770,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/random_variables.md", .bytes = page_random_variables},
         {.path = "docs/reference/ratint.md", .bytes = page_ratint},
         {.path = "docs/reference/rational_null_space.md", .bytes = page_rational_null_space},
+        {.path = "docs/reference/rational_tools.md", .bytes = page_rational_tools},
         {.path = "docs/reference/ratpoly.md", .bytes = page_ratpoly},
         {.path = "docs/reference/reader.md", .bytes = page_reader},
         {.path = "docs/reference/recurrence.md", .bytes = page_recurrence},
@@ -1641,7 +1779,9 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/regression.md", .bytes = page_regression},
         {.path = "docs/reference/regularisation.md", .bytes = page_regularisation},
         {.path = "docs/reference/resultant.md", .bytes = page_resultant},
+        {.path = "docs/reference/rewrite.md", .bytes = page_rewrite},
         {.path = "docs/reference/riemann_theta.md", .bytes = page_riemann_theta},
+        {.path = "docs/reference/risch.md", .bytes = page_risch},
         {.path = "docs/reference/riskextra.md", .bytes = page_riskextra},
         {.path = "docs/reference/rng.md", .bytes = page_rng},
         {.path = "docs/reference/root_sums.md", .bytes = page_root_sums},
@@ -1675,6 +1815,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/sorting.md", .bytes = page_sorting},
         {.path = "docs/reference/space_geometry.md", .bytes = page_space_geometry},
         {.path = "docs/reference/space_maps.md", .bytes = page_space_maps},
+        {.path = "docs/reference/space_plot.md", .bytes = page_space_plot},
         {.path = "docs/reference/sparse_newton.md", .bytes = page_sparse_newton},
         {.path = "docs/reference/sparse_solvers.md", .bytes = page_sparse_solvers},
         {.path = "docs/reference/sparse_stiff.md", .bytes = page_sparse_stiff},
@@ -1708,6 +1849,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/tableaux.md", .bytes = page_tableaux},
         {.path = "docs/reference/taocp-coverage.md", .bytes = page_taocp_coverage},
         {.path = "docs/reference/tape.md", .bytes = page_tape},
+        {.path = "docs/reference/task_batches.md", .bytes = page_task_batches},
         {.path = "docs/reference/taskdag.md", .bytes = page_taskdag},
         {.path = "docs/reference/taskdag_sched.md", .bytes = page_taskdag_sched},
         {.path = "docs/reference/taskdag_sgee.md", .bytes = page_taskdag_sgee},
@@ -1724,12 +1866,14 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/triangle_geometry.md", .bytes = page_triangle_geometry},
         {.path = "docs/reference/triton-csr-spmv.md", .bytes = page_triton_csr_spmv},
         {.path = "docs/reference/umbral.md", .bytes = page_umbral},
+        {.path = "docs/reference/units.md", .bytes = page_units},
         {.path = "docs/reference/vectorcalc.md", .bytes = page_vectorcalc},
         {.path = "docs/reference/wave_mechanics.md", .bytes = page_wave_mechanics},
         {.path = "docs/reference/wavelet_design.md", .bytes = page_wavelet_design},
         {.path = "docs/reference/wavelets.md", .bytes = page_wavelets},
         {.path = "docs/reference/webexport.md", .bytes = page_webexport},
         {.path = "docs/reference/webkernel.md", .bytes = page_webkernel},
+        {.path = "docs/reference/weyl_algebra.md", .bytes = page_weyl_algebra},
         {.path = "docs/reference/wide_linear_ode.md", .bytes = page_wide_linear_ode},
         {.path = "docs/reference/wide_tridiagonal.md", .bytes = page_wide_tridiagonal},
         {.path = "docs/reference/widefloat.md", .bytes = page_widefloat},

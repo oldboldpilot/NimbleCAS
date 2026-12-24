@@ -2,7 +2,7 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/control/control.cppm`
+Source: `src/control/control.cppm`, `src/control/control.cpp`
 
 Classical **linear control systems** built directly on the exact rational
 substrate (ROADMAP §7). A SISO plant is either a
@@ -218,7 +218,7 @@ honestly **numerical** double-precision path.
 
 | Function | Signature | Behavior |
 | :--- | :--- | :--- |
-| `nyquist_criterion` | `[[nodiscard]] auto nyquist_criterion(const TransferFunction& open_loop, std::span<const double> omegas) -> Result<NyquistResult>` | Apply the Nyquist criterion to the open-loop `L` over a **positive**, ascending frequency grid. `N` is a numerical winding number of the full mirror-completed contour about `−1`; `P` is counted from `L.poles()` (exact for rational poles). Fails `domain_error` on an empty grid or when `L`'s poles cannot be obtained. An open-loop integrator (pole at the origin) is not represented by a finite grid and is outside this routine's scope. |
+| `nyquist_criterion` | `[[nodiscard]] auto nyquist_criterion(const TransferFunction& open_loop, std::span<const double> omegas) -> Result<NyquistResult>` | Apply the Nyquist criterion to the open-loop `L` over a **positive**, ascending frequency grid. `N` is a numerical winding number of the full mirror-completed contour about `−1`; `P` is counted from `L.poles()` (exact for rational poles). Fails `domain_error` on an empty grid or when `L`'s poles cannot be obtained; `undefined_value` when a grid point is a pole of `L` or `L` is `−1` there. An open-loop integrator (pole at the origin) is not represented by a finite grid and is outside this routine's scope. |
 
 ## Gain & phase margins (NUMERICAL)
 
@@ -265,6 +265,7 @@ These give the same numbers as `bode` and `nyquist`, element for element, for an
 | `bilinear_c2d` / `bilinear_d2c` with `T == 0` | `MathError::division_by_zero` |
 | `evaluate_exact` with `den(s) == 0` | `MathError::division_by_zero` |
 | `nyquist_criterion` on an empty grid or unobtainable poles | `MathError::domain_error` |
+| `nyquist_criterion` when a grid point is a pole of `L` or `L` is `−1` there | `MathError::undefined_value` |
 | An `int64` numerator/denominator computation wraps in any exact step | `MathError::overflow` |
 
 An irrational/complex spectrum is a **result, not an error**: `poles()`/`zeros()`

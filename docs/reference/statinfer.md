@@ -2,7 +2,7 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/statinfer/statinfer.cppm`
+Source: `src/statinfer/statinfer.cppm`, `src/statinfer/statinfer.cpp`
 
 Exact **inferential statistics and linear regression** over the rationals
 (ROADMAP §7.7.5). Given a design matrix `X` (`m` observations in rows, `n`

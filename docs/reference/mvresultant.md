@@ -20,7 +20,7 @@ All computation is **exact** over $\mathbb{Q}[x_1, \ldots, x_n]$ using arbitrary
 
 | Constant | Value | Applies to |
 | :--- | :--- | :--- |
-| `kMaxEliminationWork` | `6'000'000` | Term products in resultant, discriminant, subresultant, and content calculations. Exceeding this limit is `not_implemented`. |
+| `kMaxEliminationWork` | `6'000'000` | Term products in pseudo-division, subresultants, resultants, discriminants and the substitution of a polynomial. Exceeding this limit is `not_implemented`. |
 | `kMaxEliminationDegree` | `512` | Maximum degree in the elimination variable. A higher degree is `not_implemented`. |
 
 ## API
@@ -32,7 +32,7 @@ All computation is **exact** over $\mathbb{Q}[x_1, \ldots, x_n]$ using arbitrary
 | `leading_coefficient_in` | `(const MvPoly& p, std::string_view var) -> MvPoly` | The coefficient of the highest power of var; 0 for p = 0. |
 | `replace_variable` | `(const MvPoly& p, std::string_view var, const BigRational& value) -> Result<MvPoly>` | Evaluate p at var = value. |
 | `replace_variable` | `(const MvPoly& p, std::string_view var, const MvPoly& value) -> Result<MvPoly>` | Substitute a polynomial for var in p. |
-| `primitive_integer` | `(const MvPoly& p) -> MvPoly` | Monic multiple of p whose coefficients are whole numbers without a common factor; 0 for p = 0. |
+| `primitive_integer` | `(const MvPoly& p) -> MvPoly` | The multiple of p whose coefficients are whole numbers without a common factor and whose leading coefficient is positive; 0 for p = 0. |
 | `numeric_content` | `(const MvPoly& p) -> BigRational` | The rational number c with p = c · primitive_integer(p); 0 for p = 0. |
 | `content_in` | `(const MvPoly& p, std::string_view var) -> Result<MvPoly>` | The monic GCD of the coefficients of p as a univariate polynomial in var; 0 for p = 0. |
 | `primitive_part_in` | `(const MvPoly& p, std::string_view var) -> Result<MvPoly>` | The quotient p / content_in(p, var). |
@@ -57,14 +57,14 @@ The result of `pseudo_divide`:
 | Function | Error | When |
 | :--- | :--- | :--- |
 | `coefficients_in` | `not_implemented` | Degree in var exceeds `kMaxEliminationDegree`. |
-| `replace_variable` (both) | `not_implemented` | Term products exceed `kMaxEliminationWork` during substitution. |
-| `content_in` | `not_implemented` | Degree in var exceeds `kMaxEliminationDegree`, or term products exceed `kMaxEliminationWork`. |
+| `replace_variable` (both) | `not_implemented` | Degree in var exceeds `kMaxEliminationDegree`; for a polynomial value also when term products exceed `kMaxEliminationWork`. |
+| `content_in` | `not_implemented` | Degree in var exceeds `kMaxEliminationDegree`, or a gcd is past the limits of `mvgcd`. |
 | `primitive_part_in` | `not_implemented` | Same as `content_in`. |
-| `pseudo_divide` | `division_by_zero` | The leading coefficient of the divisor is 0. |
+| `pseudo_divide` | `division_by_zero` | The divisor is 0. |
 | `pseudo_divide` | `not_implemented` | Degree in var exceeds `kMaxEliminationDegree`, or term products exceed `kMaxEliminationWork`. |
-| `subresultants` | `domain_error` | Either input is 0, or one of them is free of var (has degree 0 in var). |
+| `subresultants` | `domain_error` | Either input is 0. When one of them is free of var the result is an empty list, not an error. |
 | `subresultants` | `not_implemented` | Degree in var exceeds `kMaxEliminationDegree`, or term products exceed `kMaxEliminationWork`. |
-| `principal_subresultants` | `domain_error` | Either input is 0, or one of them is free of var. |
+| `principal_subresultants` | `domain_error` | Either input is 0. |
 | `principal_subresultants` | `not_implemented` | Degree in var exceeds `kMaxEliminationDegree`, or term products exceed `kMaxEliminationWork`. |
 | `resultant_in` | `not_implemented` | Degree in var exceeds `kMaxEliminationDegree`, or term products exceed `kMaxEliminationWork`. |
 | `discriminant_in` | `domain_error` | The input is free of var (has no dependence on var). |

@@ -1,0 +1,151 @@
+<!doctype html>
+<!--
+  Every function of the NimbleCAS standard library, in the browser.
+  @author Olumuyiwa Oluwasanmi
+
+  The page works at once with the small engine (nimblecas.js, half a megabyte), which knows
+  expressions; the whole library (nimblecas_library.js) loads in a worker meanwhile and then takes
+  over. Build it with scripts/build-wasm-slice.sh <repository> <output> library and put the two
+  files here. Serve the folder over http(s)://, for example with python -m http.server.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>NimbleCAS — the library</title>
+  <style>
+    :root { --ink: #1a1a1e; --soft: #6b7280; --bg: #ffffff; --panel: #f7f7f9; --line: #e3e3e8; --accent: #2563eb; --bad: #b42318; }
+    @media (prefers-color-scheme: dark) {
+      :root { --ink: #e7e7ea; --soft: #9aa0aa; --bg: #16171a; --panel: #1e1f24; --line: #2c2e35; --accent: #6ea8fe; --bad: #ff8a7a; }
+    }
+    * { box-sizing: border-box; }
+    body { font-family: system-ui, sans-serif; max-width: 56rem; margin: 1.5rem auto; padding: 0 1rem; color: var(--ink); background: var(--bg); }
+    h1 { font-size: 1.3rem; margin-bottom: 0.2rem; }
+    #status, .source { color: var(--soft); font-size: 0.9rem; }
+    textarea, input { width: 100%; font: 0.95rem ui-monospace, monospace; padding: 0.6rem; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+    button { font: inherit; padding: 0.4rem 0.9rem; margin: 0.5rem 0.4rem 0.5rem 0; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); cursor: pointer; }
+    button:disabled { opacity: 0.5; cursor: default; }
+    .entry { border-top: 1px solid var(--line); padding: 0.7rem 0; overflow-x: auto; }
+    .entry pre { margin: 0.3rem 0; white-space: pre-wrap; word-break: break-word; }
+    .error, .ncas-error { color: var(--bad); }
+    .ncas-prose { white-space: pre-wrap; }
+    svg { max-width: 100%; height: auto; }
+    #found { max-height: 14rem; overflow-y: auto; font: 0.85rem ui-monospace, monospace; }
+    #found div { padding: 0.15rem 0; cursor: pointer; }
+    #found div:hover { color: var(--accent); }
+  </style>
+</head>
+<body>
+  <h1>NimbleCAS — the library</h1>
+  <p id="status" role="status">Loading the small engine …</p>
+  <textarea id="text" rows="4" aria-label="A cell or a document" placeholder="plot(sin(x)*exp(-x/5), x, 0, 12)     Ctrl+Enter evaluates"></textarea>
+  <button id="run" disabled>Evaluate</button>
+  <button id="page" disabled title="The text is Markdown with ```nimblecas cells">As a document</button>
+  <button id="stop" disabled>Stop</button>
+  <details>
+    <summary>Functions</summary>
+    <input id="search" type="search" aria-label="Search the functions" placeholder="search, for example eigen" />
+    <div id="found"></div>
+  </details>
+  <div id="entries"></div>
+
+  <script type="module">
+    import { Library } from './library.js';
+    import { latexToMathML } from './latex.js';
+
+    const at = (id) => document.getElementById(id);
+    const status = at('status');
+    const library = new Library();
+    let whole = false; // the library has loaded
+    let small = null; // the small engine
+    let running = 0;
+
+    const add = (source, fill) => {
+      const entry = document.createElement('div');
+      entry.className = 'entry';
+      const shown = document.createElement('pre');
+      shown.className = 'source';
+      shown.textContent = source;
+      const result = document.createElement('div');
+      entry.append(shown, result);
+      at('entries').prepend(entry);
+      return Promise.resolve(fill(result)).catch((problem) => {
+        result.className = 'error';
+        result.textContent = problem.message;
+      });
+    };
+    // Mathematics, or the plain text where the converter does not know a construct.
+    const typeset = (host, latex, text) => {
+      try { host.innerHTML = latexToMathML(latex); } catch { host.textContent = text; }
+    };
+    // The picture and the document come from the engine, which escapes all text in them.
+    const show = (result, { kind, text, latex, picture }) => {
+      if (kind === 'error') { result.className = 'error'; result.textContent = text; }
+      else if (picture) result.innerHTML = picture;
+      else if (kind === 'document') result.innerHTML = text;
+      else if (latex) { typeset(result, latex, text); result.title = text; }
+      else {
+        const plain = document.createElement('pre');
+        plain.textContent = text;
+        result.append(plain);
+      }
+    };
+    const busy = async (work) => {
+      ++running;
+      at('stop').disabled = !whole;
+      try { await work; } finally { if (--running === 0) at('stop').disabled = true; }
+    };
+    const run = () => {
+      const text = at('text').value.trim();
+      if (!text) return;
+      busy(add(text, async (result) => show(result, whole ? await library.evaluate(text)
+        : { kind: 'expression', text, latex: small.nimblecas_eval_latex(text) })));
+    };
+
+    at('run').addEventListener('click', run);
+    at('text').addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) run(); });
+    at('page').addEventListener('click', () => {
+      const text = at('text').value;
+      busy(add('', async (result) => {
+        show(result, await library.document(text));
+        // The document writes mathematics as \( ... \).
+        for (const cell of result.querySelectorAll('.ncas-output')) {
+          const latex = cell.textContent.match(/^\\\(([^]*)\\\)$/);
+          if (latex) typeset(cell, latex[1], latex[1]);
+        }
+      }));
+    });
+    at('stop').addEventListener('click', () => {
+      library.cancel();
+      status.textContent = 'Stopped. The names are forgotten; the library loads again.';
+    });
+
+    import('./nimblecas.js').then(({ default: start }) => start()).then((engine) => {
+      small = engine;
+      if (whole) return;
+      at('run').disabled = false;
+      status.textContent = 'Expressions work already; the whole library is loading …';
+    }).catch(() => {});
+
+    library.ready.then(async () => {
+      whole = true;
+      at('run').disabled = at('page').disabled = false;
+      const functions = await library.functions();
+      status.textContent = `The whole library: ${functions.length} functions.`;
+      const search = () => {
+        const wanted = at('search').value.toLowerCase();
+        at('found').replaceChildren(...functions.filter((f) => f.name.toLowerCase().includes(wanted)).slice(0, 200).map((f) => {
+          const line = document.createElement('div');
+          line.textContent = `${f.name}(${f.parameters})`;
+          line.addEventListener('click', () => { at('text').value = `${f.name}(`; at('text').focus(); });
+          return line;
+        }));
+      };
+      at('search').addEventListener('input', search);
+      search();
+    }).catch((problem) => {
+      status.textContent = small ? `Only expressions work: ${problem.message}` : problem.message;
+    });
+  </script>
+</body>
+</html>

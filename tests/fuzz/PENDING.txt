@@ -14,7 +14,6 @@ parallel
 pde
 pdenum
 planning
-planning_dist
 plugin
 port.distributed
 port.dsp
@@ -29,11 +28,8 @@ qmc
 quantum
 riskextra
 rng
-sat_dist
 sde
 search
-search_dist
-semigroup
 simd
 smc
 spectral

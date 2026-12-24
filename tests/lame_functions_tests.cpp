@@ -85,6 +85,20 @@ auto special_values(TestContext& t) -> void {
     near(t, lame_a(3.0, 9, 0.13517548328743162), lame_b(3.0, 9, 0.13517548328743162).value_or(0.0), "a_3^9", 1e-6);
 }
 
+// By the Fourier series in z inside of the strip |Im z| < K', and by Taylor's method along the vertical line beyond.
+auto complex_argument(TestContext& t) -> void {
+    near(t, complex_lame_ec(0.5, 1, 0.5, {1.0, 1.0}), {1.120581190670729497, 0.5714535765406433004}, "complex_lame_ec");
+    near(t, complex_lame_es(1.25, 2, 0.25, {-2.0, 0.5}), {0.7616013481521142112, -0.8724782646295871195}, "complex_lame_es");
+    near(t, complex_lame_ec(-1.5, 0, 0.75, {0.75, 3.0}), {-0.1429270742002187861, -0.5486232198622561591}, "complex_lame_ec beyond K'");
+    near(t, complex_lame_es(4.75, 3, 0.5, {3.0, -2.5}), {-0.9527327107757975301, 20.35464329312527092}, "complex_lame_es beyond K'");
+    // sE_1 is a multiple of sn, here beyond a pole.
+    near(t, complex_lame_polynomial(LamePolynomial::s, 0, 0, 0.5, {0.5, 3.0}), {0.6513531094031185952, -0.6290803839556596386}, "sE_1 beyond its first pole");
+    const auto domain = std::unexpected(MathError::domain_error);
+    const auto missing = std::unexpected(MathError::not_implemented);
+    t.expect(complex_lame_ec(0.5, 1, 0.5, {0.0, 3.0}) == domain && complex_lame_es(0.5, 0, 0.5, {1.0, 1.0}) == domain && complex_lame_ec(0.5, 1, 0.5, {1.0, std::nan("")}) == domain, "a cut, and no function");
+    t.expect(complex_lame_ec(0.5, 1, 0.5, {1.0, 200.0}) == missing && complex_lame_ec(0.5, 1, 0.5, {1e-300, 3.0}) == missing, "too far, and too close to a singular point");
+}
+
 auto refusals(TestContext& t) -> void {
     const auto domain = std::unexpected(MathError::domain_error);
     const auto missing = std::unexpected(MathError::not_implemented);
@@ -103,6 +117,7 @@ auto main() -> int {
         .test("functions", functions)
         .test("polynomials", polynomials)
         .test("special values", special_values)
+        .test("complex argument", complex_argument)
         .test("refusals", refusals)
         .run();
 }

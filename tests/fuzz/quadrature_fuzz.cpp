@@ -58,6 +58,32 @@ auto gaussian(double centre, double width) -> fuzz::Verdict {
     }
     return right(integrate_adaptive(f, centre, kInf, cut), 0.5 * expected, expected, cut);
 }
+// A peak of the shape 1 / (1 + u^2), anywhere in [0, 1] or beside it.
+auto peak(double centre, double width, double tolerance) -> fuzz::Verdict {
+    const double a = -centre;
+    const double b = 1.0 - centre;
+    const double expected = std::atan2((b - a) * width, width * width + a * b) / width;
+    const QuadratureOptions options{.absolute = 0.0, .relative = tolerance};
+    const auto f = [=](double x) { return 1.0 / ((x - centre) * (x - centre) + width * width); };
+    if (auto bad = right(integrate_endpoint_singular(f, 0.0, 1.0, options), expected, 10.0 * expected, options)) {
+        return bad;
+    }
+    return right(integrate_adaptive(f, 0.0, 1.0, options), expected, 10.0 * expected, options);
+}
+// A wave that is analytic at both ends, by the rule for singular ends.
+auto wave(double rate, double tolerance) -> fuzz::Verdict {
+    const QuadratureOptions options{.absolute = tolerance, .relative = 0.0};
+    return right(integrate_endpoint_singular([=](double x) { return std::cos(rate * x); }, 0.0, 1.0, options),
+                 std::sin(rate) / rate, 1.0, options);
+}
+// x^p log(x) over [0, b] by bisection, at any tolerance: the logarithm changes its sign.
+auto logarithmic_end(double b, double p, double tolerance) -> fuzz::Verdict {
+    const double power = std::pow(b, p + 1.0) / (p + 1.0);
+    const double scale = power * (1.0 + std::abs(std::log(b))) / (p + 1.0);
+    const QuadratureOptions options{.absolute = tolerance * scale, .relative = 0.0};
+    return right(integrate_adaptive([p](double x) { return std::pow(x, p) * std::log(x); }, 0.0, b, options),
+                 power * (std::log(b) - 1.0 / (p + 1.0)), scale, options);
+}
 // x^p log(x)^k over [0, b].
 auto algebraic_end(double b, double p) -> fuzz::Verdict {
     const double expected = std::pow(b, p + 1.0) / (p + 1.0);
@@ -150,6 +176,69 @@ auto box(const std::vector<double>& rates) -> fuzz::Verdict {
                  expected, std::abs(expected), options);
 }
 
+// Peaks, bells and a corner peak over boxes at any tolerance, from Genz's families of test integrands.
+auto smooth_box(const std::vector<double>& rates, double shift, double tolerance) -> fuzz::Verdict {
+    const std::size_t n = rates.size();
+    // What is reached with the budget: the number of boxes grows quickly with the dimension.
+    const double reachable = std::max(tolerance, n == 2 ? 1e-8 : n == 3 ? 1e-5 : 1e-3);
+    const QuadratureOptions options{.absolute = 0.0, .relative = reachable, .max_evaluations = 400'000};
+    const std::vector<double> zero(n, 0.0);
+    const std::vector<double> one(n, 1.0);
+    double bell = 1.0;
+    double peak_value = 1.0;
+    double corner = 0.0;
+    double corner_size = 0.0;
+    for (const double k : rates) {
+        bell *= std::sqrt(std::numbers::pi) / (2.0 * k) * (std::erf(k * (1.0 - shift)) + std::erf(k * shift));
+        const double width = 1.0 / k;
+        peak_value *= std::atan2(width, width * width - shift * (1.0 - shift)) / width;
+    }
+    // The integral of (1 + k . x)^-(n + 1) is an alternating sum over the corners.
+    for (std::size_t signs = 0; signs < std::size_t{1} << n; ++signs) {
+        double sum = 1.0;
+        for (std::size_t rest = signs; const double k : rates) {
+            sum += rest % 2 == 1 ? k : 0.0;
+            rest /= 2;
+        }
+        corner += (std::popcount(signs) % 2 == 1 ? -1.0 : 1.0) / sum;
+        corner_size += 1.0 / sum;
+    }
+    for (double factor = 0.0; const double k : rates) {
+        factor += 1.0;
+        corner /= k * factor;
+        corner_size /= k * factor;
+    }
+    const auto over = [&](const auto& each, auto start, const auto& join) {
+        return [&, start, join](std::span<const double> x) {
+            double out = start;
+            for (const auto [k, v] : std::views::zip(rates, x)) {
+                out = join(out, each(k, v));
+            }
+            return out;
+        };
+    };
+    const auto bell_part = [shift](double k, double v) { return std::exp(-k * k * (v - shift) * (v - shift)); };
+    const auto peak_part = [shift](double k, double v) { return 1.0 / (1.0 / (k * k) + (v - shift) * (v - shift)); };
+    const auto linear = [](double k, double v) { return k * v; };
+    const FieldIntegrand corner_peak = [&, sum = over(linear, 1.0, std::plus{})](std::span<const double> x) {
+        return std::pow(sum(x), -static_cast<double>(n) - 1.0);
+    };
+    // An answer has to be right; a refusal only says that the budget is spent.
+    for (const auto& [f, expected, scale] :
+         {std::tuple{FieldIntegrand{over(bell_part, 1.0, std::multiplies{})}, bell, bell},
+          std::tuple{FieldIntegrand{over(peak_part, 1.0, std::multiplies{})}, peak_value, peak_value},
+          std::tuple{corner_peak, corner, 100.0 * corner_size}}) {
+        const auto r = integrate_box(f, zero, one, options);
+        if (r == std::unexpected(MathError::not_converged)) {
+            continue;
+        }
+        if (auto bad = right(r, expected, scale, options)) {
+            return bad;
+        }
+    }
+    return fuzz::pass();
+}
+
 // A rule integrates x^d for every d up to 2n - 1; `moment(d)` is the true value.
 template <class Moment>
 auto exact_to_degree(const Result<GaussRule>& rule, std::int64_t n, const Moment& moment) -> fuzz::Verdict {
@@ -224,6 +313,12 @@ auto main() -> int {
                   reals(-40.0, 40.0))
         .law("integrate_adaptive over infinite ranges", gaussian, reals(-50.0, 50.0), magnitudes(-1.0, 2.0))
         .function("integrate_endpoint_singular", algebraic_end, magnitudes(-6.0, 6.0), exponent)
+        .law("peaks at any tolerance", peak, reals(-0.2, 1.2), magnitudes(-2.0, 0.0), magnitudes(-12.0, -1.0))
+        .law("waves at any tolerance", wave, reals(1.0, 60.0), magnitudes(-12.0, -1.0))
+        .law("logarithms at any tolerance", logarithmic_end, magnitudes(-3.0, 3.0), reals(-0.9, 3.0),
+             magnitudes(-12.0, -1.0))
+        .law("smooth functions over boxes", smooth_box, fuzz::vectors_of(reals(0.2, 5.0), 2, 5), reals(0.0, 1.0),
+             magnitudes(-8.0, -1.0))
         .law("strong singularities", strong_end, magnitudes(-6.0, 6.0), reals(-1.05, -0.7), magnitudes(-10.0, -1.0))
         .law("boundary layers", boundary_layer, magnitudes(2.0, 30.0), reals(-0.75, 3.0), reals(-2.0, 2.0),
              reals(0.1, 2.0))

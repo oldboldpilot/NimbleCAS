@@ -442,6 +442,60 @@ auto BigInt::signed_as(bool negative) const -> BigInt {
 
 auto BigInt::limbs() const -> std::vector<std::uint32_t> { return wide_ ? *wide_ : limbs_from_u64(word_); }
 
+auto BigInt::bit_length() const noexcept -> std::int64_t {
+    if (!wide_) {
+        return std::bit_width(word_);
+    }
+    return 32 * (std::ssize(*wide_) - 1) + std::bit_width(wide_->back());
+}
+
+auto BigInt::trailing_zeros() const noexcept -> std::int64_t {
+    if (!wide_) {
+        return word_ == 0 ? 0 : std::countr_zero(word_);
+    }
+    const auto first = std::ranges::find_if(*wide_, [](std::uint32_t limb) { return limb != 0; });
+    return 32 * (first - wide_->begin()) + std::countr_zero(*first);
+}
+
+auto BigInt::shifted_left(std::uint64_t n) const -> BigInt {
+    if (is_zero() || n == 0) {
+        return *this;
+    }
+    if (!wide_ && n < 64 && std::cmp_less_equal(std::bit_width(word_), 64 - n)) {
+        return BigInt{word_ << n, negative_};
+    }
+    std::vector<std::uint32_t> out(static_cast<std::size_t>(n / 32), 0);
+    const auto by = static_cast<int>(n % 32);
+    std::uint64_t carry = 0;
+    for (const std::uint64_t limb : limbs()) {
+        const std::uint64_t moved = limb << by | carry;
+        out.push_back(static_cast<std::uint32_t>(moved & limb_mask));
+        carry = moved >> 32U;
+    }
+    out.push_back(static_cast<std::uint32_t>(carry));
+    return from_limbs(std::move(out), negative_);
+}
+
+auto BigInt::shifted_right(std::uint64_t n) const -> BigInt {
+    if (std::cmp_greater_equal(n, bit_length())) {
+        return {};
+    }
+    if (!wide_) {
+        return BigInt{word_ >> n, negative_};
+    }
+    const auto by = static_cast<int>(n % 32);
+    std::vector<std::uint32_t> out;
+    const auto kept = std::span{*wide_}.subspan(static_cast<std::size_t>(n / 32));
+    out.reserve(kept.size());
+    std::uint64_t low = kept.front();
+    for (const std::uint64_t above : kept.subspan(1)) {
+        out.push_back(static_cast<std::uint32_t>((above << 32U | low) >> by & limb_mask));
+        low = above;
+    }
+    out.push_back(static_cast<std::uint32_t>(low >> by));
+    return from_limbs(std::move(out), negative_);
+}
+
 auto BigInt::from_limbs(std::vector<std::uint32_t> limbs, bool negative) -> BigInt {
     trim(limbs);
     return BigInt{std::move(limbs), negative};

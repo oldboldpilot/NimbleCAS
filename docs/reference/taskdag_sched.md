@@ -101,7 +101,7 @@ Places each task on the CPU, the GPU or a remote worker, whichever gives the ear
 | `HeteroScheduleEntry` | `id` (the task), `device`, `start_us` and `finish_us`. |
 | `HeteroSchedulePlan` | `entries` and `makespan_us`, the time of the last finish. |
 | `select_hetero_device(cpu_finish, gpu_finish, remote_finish)` | The device with the earliest finish. Ties go to the CPU, then the GPU, then the remote worker. |
-| `schedule_heterogeneous(g, affinity_table, cost_table, remote_rtt_us)` | A plan for the graph `g`. `remote_rtt_us` is the round-trip time to the remote worker (default 500). Domain error when `remote_rtt_us` is negative. |
+| `schedule_heterogeneous(g, affinity_table, cost_table, remote_rtt_us)` | A plan for the graph `g`. `remote_rtt_us` is the round-trip time to the remote worker (default 500). Domain error when `remote_rtt_us` is negative, overflow when a time of the plan has more than 64 bits. |
 
 ## Error model
 

@@ -126,12 +126,21 @@ auto main() -> int {
               [](TestContext& t) {
                   constexpr std::size_t kHuge = std::numeric_limits<std::size_t>::max();
                   const auto refused = std::unexpected(MathError::overflow);
-                  t.expect(josephus_order(kHuge, 2) == refused && josephus_survivor(kHuge, 2) == refused &&
+                  t.expect(josephus_order(kHuge, 2) == refused && josephus_survivor(std::numeric_limits<std::uint64_t>::max(), 2) == refused &&
                                josephus_survivor(1ULL << 62, 1ULL << 63) == std::unexpected(MathError::not_converged), "circle");
                   t.expect(perfect_shuffle(kHuge - 1, Shuffle::in) == refused && shuffle_order(kHuge - 1, Shuffle::in) == refused, "deck");
                   t.expect(!free_tree_isomorphism(kHuge, {{0, 1}}, {{0, 1}}) && !is_latin(Square(300000)), "nothing is set aside for what is not there");
                   auto buddies = BuddyPool::make(5).value();
                   t.expect(buddies.allocate(kHuge) == refused && !BuddyPool::make(kHuge) && !FitPool(kHuge, FitPolicy::best_fit).allocate(0), "storage");
+              })
+        .test("threads removed",
+              [](TestContext& t) {
+                  ThreadedTree tree;
+                  t.expect(tree.to_tree() == BinaryTree{}, "empty");
+                  // The root 0 with the children 1 and 3; 4 comes between 1 and its right child 2.
+                  t.expect(tree.insert_left(0) == 0U && tree.insert_left(0) == 1U && tree.insert_right(1) == 2U && tree.insert_right(0) == 3U && tree.insert_right(1) == 4U, "insert");
+                  const BinaryTree want{.left = {1, {}, {}, {}, {}}, .right = {3, 4, {}, {}, 2}, .root = 0};
+                  t.expect(tree.to_tree() == want && ThreadedTree::from(want).transform([](const ThreadedTree& u) { return u.to_tree(); }) == want, "the links alone");
               })
         .run();
 }

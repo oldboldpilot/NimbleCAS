@@ -15,20 +15,70 @@ distinct tracks, and only the first is a "quick win":
    is [`src/wasm/wasm_entry.cpp`](../../src/wasm/wasm_entry.cpp) and a live REPL is
    [`web/cas-repl.html`](../../web/cas-repl.html). See "Status of the slice" below.
 
+## What works
+
+Measured on 2026-12-23 with Emscripten 7.0.5 and node 24.19 by `scripts/wasm_survey.py`:
+
+- **Module inventory:** 421 modules found; 419 compile. The other two are `memo_postgres` (needs
+  libpq), `taskdag_sgee` (needs the SGEE library).
+- **Test programs:** 412 of the 419 have a test program. The 7 without are the port
+  interfaces `nimblecas.port.*`.
+- **Test results:**
+
+| Build kind | Pass | Fail |
+| :--- | ---: | ---: |
+| Plain (`em++ -std=c++23 -fexperimental-library -O2`) | 397 | 15 |
+| With `-fwasm-exceptions -pthread` and node `--stack-size=60000` | 403 | 9 |
+
+- **Never build (9 modules):** `csp_dist`, `logic_dist`, `modgcd_dist`, `planning_dist`,
+  `sat_dist`, `search_dist` (all require `taskdag_sgee`), `blocks_tests` (CMake generates
+  a source file), `plugin_tests` (loads shared libraries), `gpu_tests` (needs CUDA
+  kernels).
+- **Plain build only (6 modules):** `cache`, `memo_dist`, `fuzz`, `mcp` (all start threads);
+  `testing` (throws an exception, which Emscripten turns into an abort by default); `logic`
+  (a term nested more than ten thousand deep, deeper than the default JavaScript call
+  stack).
+- **Toolchain requirement:** Emscripten 7.0.0 or later. Its libc++ (version 23) has
+  `std::views::enumerate`, `adjacent`, `stride`, `zip_transform` and `std::ranges::fold_right`.
+  With 6.0.2 (libc++ 21), about 70 modules do not compile.
+- **32-bit limits:** `std::size_t` is 32 bits; requests beyond those bounds are overflow
+  errors.
+- **Floating-point:** No fused multiply-add instruction; the last bits of some results
+  can differ from the native build.
+- **Verified output:** `graphics_tests`, `plot_tests`, `diagram_tests`, `execdoc_tests`
+  compare their output with files in `tests/golden` byte by byte and pass under node —
+  the same bytes as on Linux and on macOS.
+- **Build command:** `source emsdk/emsdk_env.sh; export EM_CACHE=<a folder>; embuilder build sysroot libc++; python3 scripts/wasm_survey.py <repo> <outdir> <jobs>`
+
+## Two engines for the browser
+
+| Engine | Entry | Modules | Size | With gzip | Where |
+| :--- | :--- | ---: | ---: | ---: | :--- |
+| slice | `src/wasm/wasm_entry.cpp` | 12 | 436 KB | 187 KB | committed in `web/` |
+| library | `src/wasm/library_entry.cpp` | 322 | 8.6 MB | 2.4 MB | to be built, 4 minutes with 4 jobs |
+
+`scripts/build-wasm-slice.sh <repository> <output> [slice|library]` builds either one. The library
+engine evaluates everything that `nimblecas.standard_library` offers, 2219 functions, and runs whole
+documents; `web/library.html` loads it in a worker while the slice already answers. A document has
+the same bytes there as in the native build: `tests/wasm/library_test.mjs` compares it with
+`tests/golden/document.html`. `scripts/wasm_modules.py` does the compiling, only of what has changed.
+
 ## Toolchain
 
-Emscripten is installed on the build server (`mgpu`) via emsdk:
+The slice builds with Emscripten 6.0.2, which is installed on the build server (`mgpu`) in
+`/scratch/emsdk`. The whole library needs 7.0.0 or later. Install it in a folder of your own:
 
 ```
-/scratch/emsdk                         # emsdk 6.0.2 (LLVM/clang + node 22 + binaryen)
-source /scratch/emsdk/emsdk_env.sh     # puts em++/emcc/node on PATH
-em++ --version                         # emcc 6.0.2
+git clone --depth 1 https://github.com/emscripten-core/emsdk.git
+emsdk/emsdk install 7.0.5 && emsdk/emsdk activate 7.0.5
+source emsdk/emsdk_env.sh              # puts em++/emcc/node on PATH; clears EM_CACHE
+export EM_CACHE=<a folder of your own> # so it is set after that
 ```
 
 The wasm libc++ `std` module **source** ships in the emscripten sysroot:
 
 ```
-/scratch/emsdk/upstream/emscripten/cache/sysroot/share/libc++/v1/std.cppm
+$EM_CACHE/sysroot/share/libc++/v1/std.cppm
 ```
 
 ## What is proven to work (PoCs on mgpu)
@@ -65,31 +115,13 @@ The wasm libc++ `std` module **source** ships in the emscripten sysroot:
   a `.o` still needs `-fmodule-file=std=std.pcm` (the std BMI must be visible at every
   phase, not just at `--precompile`).
 
-## Remaining work for a full-CAS wasm build (bounded, not blocked)
+## What is left
 
-1. **Emscripten CMake toolchain.** Configure with `emcmake cmake` (or a toolchain file)
-   so `CMAKE_CXX_COMPILER=em++` and CMake's C++23 module dependency scanning drives the
-   two-phase build above for all ~69 modules. CMake must treat `em++` as clang-like for
-   `CMAKE_CXX_COMPILER_ID` / module scanning.
-2. **oneTBB has no wasm build.** `nimblecas.parallel` must select its **serial backend**
-   for wasm (no TBB link). Gate the TBB path behind the existing serial fallback when
-   targeting wasm; wasm threads (`-pthread` + SharedArrayBuffer) are a later option.
-3. **SIMD.** `nimblecas.simd` (and `doubledouble`) have code for x86 only; for wasm use the
-   scalar fallback or wasm128 SIMD (`-msimd128`). Runtime dispatch must resolve to a
-   wasm-valid path. **RESOLVED** — see "Status of the slice" below: `simd.cppm`'s
-   AVX/AVX2/AVX-512 code and `__builtin_cpu_supports` are now guarded behind
-   `#if defined(__x86_64__) || defined(__i386__)`, so non-x86 targets compile to the
-   scalar-only dispatch (already the documented portable-correctness path) with zero
-   native-behavior change.
-4. **Exclude `nimblecas.gpu`** (CUDA) and the nanobind Python bindings from the wasm
-   configuration.
-5. **Entry surface.** Decide the functions that the browser calls
-   (e.g. parse → simplify → to_latex, or evaluate an expression), then wire it into the
-   `web/` front-end alongside the existing freestanding kernel.
-
-Once (1)–(4) are in place, the front-end can call the real engine in-browser rather
-than only the freestanding polynomial kernel. The hard unknown (named modules +
-`import std` on wasm) is already resolved above.
+- CMake is not used for this build; `scripts/build-wasm-slice.sh` drives the recipe above.
+- The slice holds what its entry unit imports. To offer more in the browser, import the module in
+  `src/wasm/wasm_entry.cpp` and register its functions: the script finds what it needs and handles
+  module partitions (like those in `special`, `distributions`, `processes`, `random_variables` and
+  `fractional`).
 
 ## Status of the slice (DONE — symbolic core + numeric/linear-algebra chain)
 
@@ -102,7 +134,7 @@ and verified end to end:
 - **Toolchain** — rather than CMake's still-unreliable module scanning under emscripten,
   [`scripts/build-wasm-slice.sh`](../../scripts/build-wasm-slice.sh) drives the proven
   two-phase recipe over these modules, links the entry TU, and emits `nimblecas.js` +
-  `nimblecas.wasm` (~434 KB).
+  `nimblecas.wasm` (~436 KB).
 - **(2) TBB** — handled with no code change: `nimblecas.parallel` selects its serial
   backend on wasm because `__has_include(<tbb/parallel_for.h>)` is false there.
 - **(3) SIMD** — handled with a source-level portability guard, not a code-change-free

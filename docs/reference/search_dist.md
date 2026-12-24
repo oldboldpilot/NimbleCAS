@@ -2,7 +2,7 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/search_dist/search_dist.cppm`
+Source: `src/search_dist/search_dist.cppm`, `src/search_dist/search_dist.cpp`
 
 A comprehensive distributed graph algorithmics toolkit built on [`nimblecas.taskdag`](taskdag.md).
 While [`nimblecas.search`](search.md) executes graph traversals, shortest-path routines, and
@@ -20,6 +20,9 @@ The module is governed by a rigorous **honesty boundary** (Code Policy Rule 32):
   Adapter functions (`successors_of`, `cost_of`, `heuristic_of`) project a `WireGraph` back
   into the in-process callback signatures so that serial and distributed solvers can be tested
   on identical graph instances.
+- **Payloads are not trusted:** bytes that do not describe a graph, a frontier, or a result that
+  fits the graph structure are a `syntax_error`, reported by both workers and the coordinator.
+  Corrupt counts do not allocate memory.
 - **Round-based relaxation vs Dijkstra:** Dijkstra's algorithm sequentially settles one
   minimum-key node at a time. This strict sequential dependency cannot be distributed.
   Instead, `distributed_sssp` and `distributed_shortest_path` employ **round-based frontier
@@ -29,8 +32,10 @@ The module is governed by a rigorous **honesty boundary** (Code Policy Rule 32):
 - **Costs are exact; paths match where optimal paths are unique:** round-based relaxation
   over non-negative edge weights provably computes the **exact minimum path cost**, matching
   `dijkstra` and `a_star` without numeric tolerance. When multiple paths share the optimal cost,
-  ties are broken toward the lowest parent node id; however, because round relaxation discovers
-  relaxations in a different order than Dijkstra's priority queue, the selected parent may differ.
+  ties are broken toward the lowest parent node id. A parent of equal value (via an edge of cost 0,
+  or of equal bottleneck width in `max_min` semiring) does not take part in the selection, ensuring
+  that cycles never enter a route. However, because round relaxation discovers relaxations in a
+  different order than Dijkstra's priority queue, the selected parent may differ.
   Path equality is therefore guaranteed **only when the optimum is unique**.
 - **No `distributed_dfs` on purpose:** depth-first search is defined entirely by its sequential
   visit order (exploring the leftmost branch to completion before touching a sibling). This order
@@ -56,9 +61,9 @@ The module is governed by a rigorous **honesty boundary** (Code Policy Rule 32):
 import nimblecas.search_dist;
 ```
 
-Depends on [`core`](core.md) (`Result`, `MathError`, `Payload`), [`search`](search.md)
-(`CostFn`, `GoalFn`, `HeuristicFn`, `SuccessorFn`, `TabuState`), and [`taskdag`](taskdag.md)
-(`TaskGraph`, `TaskRegistry`, `Executor`).
+Depends on [`core`](core.md) (`Result`, `MathError`, `Payload`), [`byte_stream`](byte_stream.md)
+(wire encoding), [`search`](search.md) (`CostFn`, `GoalFn`, `HeuristicFn`, `SuccessorFn`, `TabuState`),
+[`task_batches`](task_batches.md), and [`taskdag`](taskdag.md) (`TaskGraph`, `TaskRegistry`, `Executor`).
 
 ## Graph representation and the semiring abstraction
 
@@ -149,6 +154,10 @@ struct Proposal {
 `register_ops` must be invoked on the coordinator and on every remote worker before execution.
 Wire payloads use little-endian binary encodings with distinct magic headers (`NCS_SLC1`,
 `NCS_FRN1`, `NCS_PRP1`, etc.).
+
+**Sharding:** The `shard_count` parameter specifies the number of graph shards. If `shard_count`
+exceeds the number of graph nodes, it is silently capped to that value, ensuring no empty shards.
+An empty graph (zero nodes) is represented as one shard.
 
 ## Algorithm reference
 

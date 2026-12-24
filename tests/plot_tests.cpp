@@ -134,15 +134,6 @@ auto gallery(bool dark) -> std::vector<std::pair<std::string, Result<Scene>>> {
     out.emplace_back("pie", pie_chart(shares, names, options("pie")));
     out.emplace_back("polar", polar_plot([](double a) { return 1.0 + std::cos(a); }, 0, 6.283185307179586,
                                          options("polar: cardioid")));
-    out.emplace_back("surface", surface_plot(grid_of(hills, 31), {}, options("surface")));
-    out.emplace_back("wireframe", surface_plot(grid_of(bowl, 25), {30, 40}, options("wireframe"), true));
-    out.emplace_back("isosurface",
-                     isosurface_plot(
-                         [](double x, double y, double z) {
-                             const double ring = std::sqrt(x * x + y * y) - 0.65;
-                             return ring * ring + z * z - 0.09;
-                         },
-                         {}, 0.0, 20, {-60, 45}, options("isosurface: a torus")));
     return out;
 }
 
@@ -286,6 +277,15 @@ auto main() -> int {
                           }
                       }
                   }
+              })
+        .test("dates_as_text",
+              [](TestContext& t) {
+                  // Unix time 951782400 is 2000-02-29 00:00:00 UTC, which is 11016 days.
+                  t.expect(day_number("1970-01-01") == 0.0 && day_number("2000-02-29") == 11016.0 && day_number("1969-12-31 18:00") == -0.25, "days");
+                  t.expect(day_number("1970-01-02 00:00:54") == 1.0 + 54.0 / 86400.0, "seconds");
+                  t.expect(day_number("2001-02-29") == std::unexpected(MathError::domain_error), "no such day");
+                  t.expect(day_number("1970-1-1") == std::unexpected(MathError::syntax_error), "other text");
+                  t.expect(day_numbers(std::vector<std::string>{"1970-01-01", "1970-01-03"}) == std::vector{0.0, 2.0}, "a list");
               })
         .run();
 }

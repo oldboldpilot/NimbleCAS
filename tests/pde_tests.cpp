@@ -472,6 +472,13 @@ auto main() -> int {
                   t.expect(!sing.has_value() && sing == std::unexpected(MathError::domain_error),
                            "pure Neumann singular matrix rejected");
               })
+        .test("poisson_robin_1d_reports_an_overflow_as_overflow",
+              [](TestContext& t) {
+                  // x^12 is evaluated at 1000.
+                  const auto sol = nimblecas::solve_poisson_robin_1d(ipoly({0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1}), rat(1, 1), rat(1, 1), rat(0, 1), rat(0, 1), rat(1000, 1), rat(1, 1),
+                                                                     rat(0, 1), rat(0, 1));
+                  t.expect_error(sol, MathError::overflow, "the value at the end does not fit");
+              })
         .test("fisher_kpp_exact_series",
               [](TestContext& t) {
                   // u_t = u_xx + u(1 - u), phi = x:

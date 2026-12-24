@@ -52,8 +52,10 @@ The options are a `QuadratureOptions`:
 
 ## Limits
 
-- The error is an estimate, not a bound. A peak that falls between all sample points is not seen.
-  On an infinite range put a breakpoint at a peak that is far from the finite limit, or from 0.
+- The error is an estimate, not a bound. See the next section for the functions it is made for.
+- A peak that falls between all sample points is not seen. The integrators start with 168 points in one
+  dimension, and with at least 16 boxes in several. On an infinite range put a breakpoint at a peak that is
+  far from the finite limit, or from 0.
 - Close to a strong singularity much of the integral lies nearer to the end than any double. For `x^p` on
   [0, 1] that part is about `2^(-1022 (1 + p)) / (1 + p)`. The error includes it, so below `p = -0.96` the
   default tolerance is refused. A larger tolerance gives an answer with a larger error.
@@ -63,6 +65,24 @@ The options are a `QuadratureOptions`:
 - The cost of `integrate_box` grows quickly with the dimension. Above about 7 use
   [`qmc`](qmc.md) or [`montecarlo`](montecarlo.md).
 - Integrals over an infinite range of a slowly decaying oscillation are not supported.
+
+## How far the error can be trusted
+
+The estimates are made for functions that are smooth between the limits and the breakpoints, with at most
+algebraic or logarithmic singularities there. For `integrate_box` the function has to be smooth in the whole
+box. The table shows integrals with a known value and with random parameters and tolerances (from 1e-13 to
+0.1 in one dimension, from 1e-9 to 0.1 in several). The ratio is the true error divided by the claimed one; it
+should be below 1. Refused integrals are not counted.
+
+| Integrator | Functions | Integrals | Largest ratio |
+|---|---|---|---|
+| `integrate_adaptive` | Gaussians, damped waves, peaks, `tanh`, `x^p` and `x^p log(x)` with p > -0.9, `(1 + x)^-q` and `x^p exp(-x)` to infinity | 4,300,000 | 0.19 |
+| `integrate_endpoint_distances` | `x^p`, `x^p log(x)`, beta integrals, waves, peaks, exponentials | 2,400,000 | 0.22 |
+| `integrate_box`, 2 to 5 dimensions | Genz's families: exponentials, waves, Gaussians, product peaks, corner peaks | 490,000 | 0.36 |
+
+Outside this class the claim can be wrong by any factor. In the same measurement the error was larger than
+claimed in 2% of the integrals of a kink such as `abs(x - c)`, in 5% of those of a jump, and in 10% of those of
+a kink in a box. Put a breakpoint at the kink or jump, or split the box there.
 
 ## Example
 
@@ -76,4 +96,4 @@ integrate_endpoint_distances(
 
 `tests/quadrature_tests.cpp` compares with closed forms and with Abramowitz and Stegun, Tables 25.4,
 25.9 and 25.10. `tests/fuzz/quadrature_fuzz.cpp` draws the parameters of integrands with a closed
-form, and requires that the true error is within the estimate.
+form, and requires that the true error is within the estimate, without any allowance beside rounding.
