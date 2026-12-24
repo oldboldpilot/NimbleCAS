@@ -5351,6 +5351,7 @@ target_sources(nimblecas_chart_arguments PUBLIC
 target_sources(nimblecas_chart_arguments PRIVATE src/chart_arguments/chart_arguments.cpp)
 target_link_libraries(nimblecas_chart_arguments
   PUBLIC nimblecas_library nimblecas_charts std_module
+  PRIVATE nimblecas_symbolic)
 # ---- nimblecas.qr_updates : a QR factorization that follows changes of its matrix ----
 add_library(nimblecas_qr_updates ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_qr_updates PUBLIC
@@ -5358,8 +5359,6 @@ target_sources(nimblecas_qr_updates PUBLIC
 target_sources(nimblecas_qr_updates PRIVATE src/qr_updates/qr_updates.cpp)
 target_link_libraries(nimblecas_qr_updates
   PUBLIC nimblecas_dense_matrix nimblecas_core std_module)
-
-  PRIVATE nimblecas_symbolic)
 add_library(nimblecas_graph_arguments ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_graph_arguments PUBLIC
   FILE_SET CXX_MODULES FILES src/graph_arguments/graph_arguments.cppm)

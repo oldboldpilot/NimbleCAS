@@ -25,8 +25,21 @@ def reachable(library, public, seen):
     return seen
 
 
+def open_commands(text):
+    """Commands that begin while the one before has not ended: a merge has put a block into the middle of another."""
+    depth, found = 0, []
+    for number, line in enumerate(text.splitlines(), 1):
+        if depth > 0 and re.match(r"(?:add_|target_|nimblecas_)\w+\(", line):
+            found.append(f"CMakeLists.txt:{number}: {line.strip()} stands inside the command before it")
+        depth += line.count("(") - line.count(")")
+    return found
+
+
 def main():
     text = re.sub(r"(?m)#.*$", "", (ROOT / "CMakeLists.txt").read_text("latin-1"))
+    if inside := open_commands(text):
+        print("\n".join(inside))
+        return 1
     # nimblecas_add_fuzz(module links...) stands for a program and its links.
     text = re.sub(r"nimblecas_add_fuzz\((\w+)([^)]*)\)",
                   r"add_executable(\1_fuzz tests/fuzz/\1_fuzz.cpp)\n"
