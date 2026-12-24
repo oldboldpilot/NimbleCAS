@@ -30,8 +30,8 @@ public:
     [[nodiscard]] static auto constant(S value) -> Result<Dual>;  // derivative 0
     [[nodiscard]] static auto variable(S value) -> Result<Dual>;  // derivative 1
 
-    [[nodiscard]] auto value() const -> const S& { return a_; }
-    [[nodiscard]] auto derivative() const -> const S& { return b_; }
+    [[nodiscard]] constexpr auto value() const -> const S& { return a_; }
+    [[nodiscard]] constexpr auto derivative() const -> const S& { return b_; }
 
     [[nodiscard]] auto add(const Dual& o) const -> Result<Dual>;
     [[nodiscard]] auto subtract(const Dual& o) const -> Result<Dual>;
@@ -76,7 +76,7 @@ public:
         requires std::same_as<S, double>;
 
 private:
-    Dual(S a, S b) : a_(std::move(a)), b_(std::move(b)) {}
+    constexpr Dual(S a, S b) : a_(std::move(a)), b_(std::move(b)) {}
 
     S a_{};
     S b_{};
@@ -99,8 +99,8 @@ public:
     [[nodiscard]] static auto from_null_components(const BigRational& plus,
                                                    const BigRational& minus) -> SplitComplex;
 
-    [[nodiscard]] auto real() const -> const BigRational& { return a_; }
-    [[nodiscard]] auto imag() const -> const BigRational& { return b_; }
+    [[nodiscard]] constexpr auto real() const -> const BigRational& { return a_; }
+    [[nodiscard]] constexpr auto imag() const -> const BigRational& { return b_; }
 
     [[nodiscard]] auto add(const SplitComplex& o) const -> SplitComplex;
     [[nodiscard]] auto subtract(const SplitComplex& o) const -> SplitComplex;
@@ -115,7 +115,7 @@ public:
     [[nodiscard]] auto reciprocal() const -> Result<SplitComplex>;
     [[nodiscard]] auto divide(const SplitComplex& o) const -> Result<SplitComplex>;
 
-    [[nodiscard]] auto operator==(const SplitComplex& o) const -> bool {
+    [[nodiscard]] constexpr auto operator==(const SplitComplex& o) const -> bool {
         return a_ == o.a_ && b_ == o.b_;
     }
     [[nodiscard]] auto to_string() const -> std::string;  // "a + b j"
@@ -147,7 +147,7 @@ class Multicomplex {
 public:
     static constexpr std::size_t kMaxOrder = 10;
 
-    Multicomplex() : c_(1) {}  // the zero of C_0
+    constexpr Multicomplex() : c_(1) {}  // the zero of C_0
 
     // 2^n coefficients for n <= kMaxOrder; anything else is domain_error.
     [[nodiscard]] static auto make(std::vector<S> coefficients) -> Result<Multicomplex>;
@@ -161,7 +161,7 @@ public:
         const std::vector<ComplexPair<S>>& components) -> Result<Multicomplex>;
 
     [[nodiscard]] auto order() const -> std::size_t;
-    [[nodiscard]] auto coefficients() const -> const std::vector<S>& { return c_; }
+    [[nodiscard]] constexpr auto coefficients() const -> const std::vector<S>& { return c_; }
     [[nodiscard]] auto coefficient(std::size_t mask) const -> Result<S>;
     // (a, b) with *this = a + b i_n; domain_error at order 0.
     [[nodiscard]] auto split() const -> Result<std::pair<Multicomplex, Multicomplex>>;
@@ -201,7 +201,7 @@ public:
         requires std::same_as<S, double>;
 
 private:
-    explicit Multicomplex(std::vector<S> c) : c_(std::move(c)) {}
+    constexpr explicit Multicomplex(std::vector<S> c) : c_(std::move(c)) {}
 
     std::vector<S> c_;
 };
@@ -258,10 +258,10 @@ public:
     // e1 e2 ... en.
     [[nodiscard]] static auto pseudoscalar(Signature signature) -> Result<Multivector>;
 
-    [[nodiscard]] auto signature() const -> Signature { return signature_; }
-    [[nodiscard]] auto terms() const -> const Terms& { return terms_; }  // nonzero ones only
+    [[nodiscard]] constexpr auto signature() const -> Signature { return signature_; }
+    [[nodiscard]] constexpr auto terms() const -> const Terms& { return terms_; }  // nonzero ones only
     [[nodiscard]] auto coefficient(std::uint32_t mask) const -> BigRational;
-    [[nodiscard]] auto is_zero() const -> bool { return terms_.empty(); }
+    [[nodiscard]] constexpr auto is_zero() const -> bool { return terms_.empty(); }
 
     // Operands of different signatures are domain_error. A product of more than 2^22 pairs of
     // terms is not_implemented.
@@ -286,14 +286,14 @@ public:
     // inverse exists; otherwise not_implemented.
     [[nodiscard]] auto inverse() const -> Result<Multivector>;
 
-    [[nodiscard]] auto operator==(const Multivector& o) const -> bool {
+    [[nodiscard]] constexpr auto operator==(const Multivector& o) const -> bool {
         return signature_ == o.signature_ && terms_ == o.terms_;
     }
     // "3 - e1 + 2 e12"; beyond nine generators a blade is written e(1,10).
     [[nodiscard]] auto to_string() const -> std::string;
 
 private:
-    Multivector(Signature signature, Terms terms)
+    constexpr Multivector(Signature signature, Terms terms)
         : signature_(signature), terms_(std::move(terms)) {}
 
     Signature signature_;

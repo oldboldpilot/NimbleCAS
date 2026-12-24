@@ -277,7 +277,8 @@ struct Solution {
     return branch().and_then([&]() -> Result<Solution> {
         State current = std::move(*start);
         const std::size_t p = pr.x.cols();
-        return try_find_first(std::views::iota(1, std::max<int>(1, spec.max_iterations + 1)), [&](int iteration) -> Result<std::optional<Solution>> {
+        return try_find_first(std::views::iota(0, spec.max_iterations), [&](int before) -> Result<std::optional<Solution>> {
+            const int iteration = before + 1;
             const auto step = scoring_step(pr, spec, current);
             if (!step) {
                 return make_error<std::optional<Solution>>(iteration == 1 ? step.error() : MathError::not_converged);

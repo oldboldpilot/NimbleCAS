@@ -20,6 +20,7 @@ import re
 import subprocess
 import sys
 from collections import Counter
+from functools import cache
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -71,6 +72,12 @@ RULES = {
     ),
     # value() throws when there is none, so it has no place on the railway.
     "unchecked-value": ("32", r"\.value\(\)"),
+    # The same read by another way: std::invoke, std::mem_fn or a pointer to the member function value or
+    # error. A pointer to a data member of that name, as in ranges::sort(v, {}, &Tick::value), is none.
+    "hidden-read": (
+        "3, 32",
+        r"\b(?:invoke|mem_fn)\s*\(\s*&\s*[\w:<>, ]*::\s*(?:value|error)\b|&\s*(?:\w+(?:<[^;(){}]*>)?\s*::\s*)+(?:value|error)\b",
+    ),
     "computed-subscript": ("73", r"(?<=[\w)\]])\[[^\[\]\n]*[\w)]\s*[-+*/%]\s*[\w(][^\[\]\n]*\]"),
 }
 
@@ -96,6 +103,7 @@ ACCESSORS = {
     "src/parabolic_cylinder_w/parabolic_cylinder_w.cpp": ("WideBall", r"v|quotient", 2),
     "src/pricing/pricing.cppm": ("Portfolio, which makes a result", r"book", 1),
     "src/q_functions/q_functions.cpp": ("Total, which makes a result", r"total", 7),
+    "src/risch/risch.cpp": ("AlgebraicNumber, the residue as a polynomial in the generator", r"c", 2),
     "src/riemann_theta/riemann_theta.cpp": ("Sum", r"sum", 1),
     "src/sorting/sorting.cppm": ("Tracked", r"a|b|e", 3),
     "src/spheroidal_functions/spheroidal_functions.cpp": ("WideBall", r"e\.at_zero|ball_pi\(\)|above|top", 4),
@@ -114,6 +122,7 @@ def sources():
                 yield path.relative_to(ROOT).as_posix(), path
 
 
+@cache
 def without_comments(path):
     # Blank comments and literals line by line, so that line numbers stay right.
     text = path.read_text("utf-8", errors="replace").replace("\r\n", "\n").replace(MAIN, "", 1)
@@ -149,8 +158,36 @@ def accessor_calls(name, clean):
     return {m.end() for m in re.finditer(rf"(?<![\w.>)\]])(?:{ACCESSORS[name][1]})\.value\(\)", clean)}
 
 
+@cache
+def data_members():
+    """The types with a data member named value or error and no function of that name: {(type, member)}."""
+    data, functions = set(), set()
+    for _, path in sources():
+        text = without_comments(path)
+        for m in re.finditer(r"\b(?:struct|class)\s+(\w+)[^;{}()=]*\{", text):
+            depth, end = 1, m.end()
+            while depth and end < len(text):
+                depth += {"{": 1, "}": -1}.get(text[end], 0)
+                end += 1
+            body = text[m.end() : end]
+            for member in ("value", "error"):
+                if re.search(rf"\bauto\s+{member}\s*\(", body):
+                    functions.add((m[1], member))
+                elif re.search(rf"\b{member}\s*(?:=[^;]*|\{{[^;]*\}})?;", body):
+                    data.add((m[1], member))
+    return data - functions
+
+
+def is_data_member(text):
+    owner, member = re.search(r"(\w+)\s*(?:<[^;(){}]*>)?\s*::\s*(value|error)$", text).groups()
+    return "invoke" not in text and "mem_fn" not in text and (owner, member) in data_members()
+
+
 def found_in(name, path, rule):
     pattern = RULES[rule][1]
+    if rule == "hidden-read":
+        clean = without_comments(path)
+        return [clean.count("\n", 0, m.start()) + 1 for m in re.finditer(pattern, clean) if not is_data_member(m[0])]
     if rule == "unchecked-value" and name in ACCESSORS:
         clean = without_comments(path)
         known = accessor_calls(name, clean)

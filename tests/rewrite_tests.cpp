@@ -188,6 +188,11 @@ auto main() -> int {
                   t.expect(same_values(expand_trig(p("cos(-2*x)")), p("cos(x)^2 - sin(x)^2")), "cos(-2x)");
                   t.expect(same_values(expand_trig(p("cosh(2*x)")), p("cosh(x)^2 + sinh(x)^2")), "cosh(2x)");
                   t.expect(same_values(expand_trig(p("sec(2*x)")), p("1/(cos(x)^2 - sin(x)^2)")), "sec(2x)");
+                  // cos(5x) = c^5 - 10 c^3 s^2 + 5 c s^4, term by term.
+                  t.expect(expand_trig(p("cos(5*x)")) == simplify(p("cos(x)^5 - 10*cos(x)^3*sin(x)^2 + 5*cos(x)*sin(x)^4")), "cos(5x), its form");
+                  // The addition formula applied 64 times would have 2^64 terms.
+                  t.expect_that(expand_trig(p("sin(64*x)")), [](const Expr& e) { return e.size() < 1000; }, "the size of sin(64x)");
+                  t.expect_that(expand_trig(p("sin(65*x)")), [](const Expr& e) { return e == p("sin(65*x)"); }, "a multiple above the limit stays");
                   // The way back: sin(x)^2 = 1/2 - cos(2x)/2, sin x cos x = sin(2x)/2.
                   t.expect(same_values(contract_trig(p("sin(x)^2"), "x"), p("1/2 - cos(2*x)/2")), "contract sin^2");
                   t.expect(same_values(contract_trig(p("sin(x)*cos(x)"), "x"), p("sin(2*x)/2")), "contract sin cos");

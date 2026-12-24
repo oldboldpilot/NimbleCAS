@@ -13,8 +13,6 @@ namespace {
 using Word = std::uint64_t;
 constexpr int kBits = WideReal::kBits;
 constexpr std::size_t kLimbs = WideReal::kLimbs;
-constexpr std::int64_t kExponentLimit = std::int64_t{1} << 40;
-constexpr std::int64_t kNoExponent = -(std::int64_t{1} << 60);
 // Taylor series stop at terms this far below the sum.
 constexpr std::int64_t kStop = WideReal::kBits + 8;
 
@@ -45,12 +43,6 @@ auto inverse_series(double n, bool alternating) -> WideReal {
 
 // --- WideReal ----------------------------------------------------------------
 
-auto WideReal::undefined() -> WideReal {
-    WideReal r;
-    r.defined_ = false;
-    return r;
-}
-
 template <std::size_t Words>
 auto WideReal::normalized(bool negative, std::int64_t exponent, const FixedInteger<Words>& v) -> WideReal {
     const int shift = v.leading_zeros();
@@ -58,36 +50,6 @@ auto WideReal::normalized(bool negative, std::int64_t exponent, const FixedInteg
         return {};
     }
     return make(negative, exponent - shift, v.template upper_part<kLimbs>(shift));
-}
-
-auto WideReal::make(bool negative, std::int64_t exponent, const Fraction& v) -> WideReal {
-    if (exponent > kExponentLimit) {
-        return undefined();
-    }
-    WideReal r;
-    if (exponent >= -kExponentLimit) {
-        r.fraction_ = v;
-        r.exponent_ = exponent;
-        r.negative_ = negative;
-        r.nonzero_ = true;
-    }
-    return r;
-}
-
-WideReal::WideReal(double v) {
-    if (!std::isfinite(v)) {
-        defined_ = false;
-        return;
-    }
-    if (v == 0.0) {
-        return;
-    }
-    int e = 0;
-    const double fraction = std::frexp(std::abs(v), &e);
-    fraction_ = Fraction{static_cast<Word>(std::ldexp(fraction, 64))} << (kBits - 64);
-    exponent_ = e;
-    negative_ = v < 0.0;
-    nonzero_ = true;
 }
 
 auto WideReal::ratio(std::int64_t n, std::int64_t d) -> WideReal {
@@ -140,8 +102,6 @@ auto WideReal::parse(std::string_view text) -> WideReal {
     return minus ? -value : value;
 }
 
-auto WideReal::exponent() const noexcept -> std::int64_t { return nonzero_ ? exponent_ : kNoExponent; }
-
 auto WideReal::to_double() const -> double {
     if (!defined_) {
         return std::numeric_limits<double>::quiet_NaN();
@@ -178,34 +138,6 @@ auto WideReal::rounded() const -> Result<double> {
     return std::isinf(v) ? make_error<double>(MathError::overflow) : Result<double>{v};
 }
 
-auto WideReal::abs() const -> WideReal {
-    WideReal r = *this;
-    r.negative_ = false;
-    return r;
-}
-
-auto WideReal::operator-() const -> WideReal {
-    WideReal r = *this;
-    r.negative_ = nonzero_ && !negative_;
-    return r;
-}
-
-auto WideReal::scaled(std::int64_t n) const -> WideReal {
-    if (!nonzero_) {
-        return *this;
-    }
-    n = std::clamp(n, -3 * kExponentLimit, 3 * kExponentLimit);
-    return make(negative_, exponent_ + n, fraction_);
-}
-
-auto WideReal::truncated(int words) const -> WideReal {
-    WideReal r = *this;
-    if (words < kLimbs) {
-        r.fraction_ = r.fraction_.from_word(static_cast<std::size_t>(kLimbs - std::max(words, 1)));
-    }
-    return r;
-}
-
 auto WideReal::nearest_integer() const -> WideReal {
     if (!nonzero_ || exponent_ >= kBits) {
         return *this;
@@ -224,26 +156,6 @@ auto WideReal::nearest_integer() const -> WideReal {
     }
     r.negative_ = negative_;
     return r;
-}
-
-auto WideReal::compare_magnitudes(const WideReal& a, const WideReal& b) -> std::strong_ordering {
-    if (a.nonzero_ != b.nonzero_) {
-        return a.nonzero_ ? std::strong_ordering::greater : std::strong_ordering::less;
-    }
-    if (a.exponent_ != b.exponent_) {
-        return a.nonzero_ ? a.exponent_ <=> b.exponent_ : std::strong_ordering::equal;
-    }
-    return a.fraction_ <=> b.fraction_;
-}
-
-auto operator<=>(const WideReal& a, const WideReal& b) -> std::partial_ordering {
-    if (!a.defined_ || !b.defined_) {
-        return std::partial_ordering::unordered;
-    }
-    if (a.negative_ != b.negative_) {
-        return a.negative_ ? std::partial_ordering::less : std::partial_ordering::greater;
-    }
-    return a.negative_ ? WideReal::compare_magnitudes(b, a) : WideReal::compare_magnitudes(a, b);
 }
 
 auto WideReal::add_magnitudes(const WideReal& a, const WideReal& b) -> WideReal {
