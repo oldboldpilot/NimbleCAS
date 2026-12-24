@@ -1404,7 +1404,8 @@ target_link_libraries(nimblecas_odesolve PUBLIC nimblecas_railway nimblecas_core
 # ---- nimblecas.linear_systems : state-space, transfer-function and zero-pole-gain models ----
 add_library(nimblecas_linear_systems ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_linear_systems PUBLIC
-  FILE_SET CXX_MODULES FILES src/linear_systems/linear_systems.cppm)
+  FILE_SET CXX_MODULES FILES src/linear_systems/linear_systems.cppm
+  src/linear_systems/exact.cppm)
 target_sources(nimblecas_linear_systems PRIVATE
   src/linear_systems/kernel.cpp
   src/linear_systems/models.cpp

@@ -8,6 +8,9 @@ continuous and discrete, with several inputs and outputs and with delays. Namesp
 module has its own types, adds double precision models and uses rationals of any size for the
 exact ones.
 
+The exact models, the exact root counts and the Routh and Jury tables are in the interface `nimblecas.linear_systems.exact`, so that
+only their users depend on the exact numbers and on [`nimblecas.symbolic`](symbolic.md).
+
 ## Conventions
 
 - Polynomials are coefficient lists in **ascending** powers: `{2, 3, 1}` is `2 + 3s + s^2`.

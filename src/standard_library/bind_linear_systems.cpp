@@ -4,13 +4,9 @@
 module nimblecas.standard_library;
 
 import std;
-import nimblecas.bigratpoly;
 import nimblecas.dense_matrix;
-import nimblecas.symbolic;
 import nimblecas.library;
-import nimblecas.library.bigratpoly;
 import nimblecas.library.dense_matrix;
-import nimblecas.library.symbolic;
 import nimblecas.linear_systems;
 import nimblecas.complex;
 
@@ -22,14 +18,6 @@ struct Conversion<nimblecas::Complex> {
 template <>
 struct Conversion<nimblecas::lti::RankDecision> {
     static inline auto to(const nimblecas::lti::RankDecision& x) -> Value { return Value{Record{Field{"rank", Conversion<std::remove_cvref_t<decltype(x.rank)>>::to(x.rank)}, Field{"threshold", Conversion<std::remove_cvref_t<decltype(x.threshold)>>::to(x.threshold)}, Field{"smallest_kept", Conversion<std::remove_cvref_t<decltype(x.smallest_kept)>>::to(x.smallest_kept)}, Field{"largest_dropped", Conversion<std::remove_cvref_t<decltype(x.largest_dropped)>>::to(x.largest_dropped)}}}; }
-};
-template <>
-struct Conversion<nimblecas::lti::RootDistribution> {
-    static inline auto to(const nimblecas::lti::RootDistribution& x) -> Value { return Value{Record{Field{"stable", Conversion<std::remove_cvref_t<decltype(x.stable)>>::to(x.stable)}, Field{"marginal", Conversion<std::remove_cvref_t<decltype(x.marginal)>>::to(x.marginal)}, Field{"unstable", Conversion<std::remove_cvref_t<decltype(x.unstable)>>::to(x.unstable)}}}; }
-};
-template <>
-struct Conversion<nimblecas::lti::RouthTable> {
-    static inline auto to(const nimblecas::lti::RouthTable& x) -> Value { return Value{Record{Field{"rows", Conversion<std::remove_cvref_t<decltype(x.rows)>>::to(x.rows)}, Field{"first_column", Conversion<std::remove_cvref_t<decltype(x.first_column)>>::to(x.first_column)}}}; }
 };
 template <>
 struct Conversion<nimblecas::lti::StepInfo> {
@@ -54,10 +42,6 @@ static auto bind_linear_systems_0(nimblecas::Library& library) -> void {
     library.add("linear_systems", "sylvester", [](const RealMatrix& a0, const RealMatrix& a1, const RealMatrix& a2) { return sylvester(a0, a1, a2); });
     library.add("linear_systems", "lyapunov", [](const RealMatrix& a0, const RealMatrix& a1) { return lyapunov(a0, a1); });
     library.add("linear_systems", "discrete_lyapunov", [](const RealMatrix& a0, const RealMatrix& a1) { return discrete_lyapunov(a0, a1); });
-    library.add("linear_systems", "root_distribution", [](const BigRationalPoly& a0) { return root_distribution(a0); });
-    library.add("linear_systems", "unit_circle_distribution", [](const BigRationalPoly& a0) { return unit_circle_distribution(a0); });
-    library.add("linear_systems", "routh_table", [](const std::span<const Expr>& a0) { return routh_table(a0); });
-    library.add("linear_systems", "jury_table", [](const std::span<const Expr>& a0) { return jury_table(a0); });
 }
 }  // namespace nimblecas::lti
 namespace nimblecas {

@@ -1,7 +1,7 @@
-// Exact models, exact root counts and symbolic stability tables for nimblecas.linear_systems.
+// Implementation of nimblecas.linear_systems.exact.
 // @author Olumuyiwa Oluwasanmi
 
-module nimblecas.linear_systems;
+module nimblecas.linear_systems.exact;
 
 import std;
 import nimblecas.core;
@@ -12,6 +12,7 @@ import nimblecas.bigmatrix;
 import nimblecas.symbolic;
 import nimblecas.simplify;
 import nimblecas.expand;
+import nimblecas.linear_systems;
 
 namespace nimblecas::lti {
 

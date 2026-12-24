@@ -206,6 +206,9 @@ linear_systems.evaluate ode.evaluate
 linear_systems.evaluate pde.evaluate
 linear_systems.evaluate polynomial.Polynomial::evaluate
 linear_systems.evaluate roots.evaluate
+linear_systems.exact.root_distribution bigratpoly.BigRationalPoly::is_zero
+linear_systems.exact.root_distribution polynomial.Polynomial::is_zero
+linear_systems.exact.root_distribution ratpoly.RationalPoly::is_zero
 linear_systems.from_rows bigmatrix.BigMatrix::from_rows
 linear_systems.from_rows bigmatrix.BigMatrix::rows
 linear_systems.from_rows cmatrix.ComplexMatrix::from_rows
@@ -230,9 +233,6 @@ linear_systems.multiply quantum_states.multiply
 linear_systems.pade pade.pade
 linear_systems.rank_of bigmatrix.BigMatrix::rank
 linear_systems.rank_of matrix.Matrix::rank
-linear_systems.root_distribution bigratpoly.BigRationalPoly::is_zero
-linear_systems.root_distribution polynomial.Polynomial::is_zero
-linear_systems.root_distribution ratpoly.RationalPoly::is_zero
 linear_systems.solve bigmatrix.BigMatrix::solve
 linear_systems.solve matrix.Matrix::solve
 linear_systems.solve matrix_functions.dense_solve

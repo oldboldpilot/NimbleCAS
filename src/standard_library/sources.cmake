@@ -148,6 +148,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_lie.cpp
   src/standard_library/bind_limits.cpp
   src/standard_library/bind_linear_systems.cpp
+  src/standard_library/bind_linear_systems_exact.cpp
   src/standard_library/bind_logic.cpp
   src/standard_library/bind_logic_parser.cpp
   src/standard_library/bind_lp.cpp

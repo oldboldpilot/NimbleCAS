@@ -9,6 +9,7 @@ import nimblecas.core;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
 import nimblecas.linear_systems;
+import nimblecas.linear_systems.exact;
 
 namespace nimblecas::design {
 
