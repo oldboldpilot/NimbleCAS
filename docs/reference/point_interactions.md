@@ -44,7 +44,7 @@ struct PointInteractions {
 
 auto point_green(const PointInteractions& p, std::complex<double> energy, std::span<const double> x, std::span<const double> y) -> Result<std::complex<double>>;
 
-auto point_t_matrix(const PointInteractions& p, std::complex<double> energy) -> Result<std::vector<std::vector<std::complex<double>>>>;
+auto point_t_matrix(const PointInteractions& p, std::complex<double> energy) -> Result<DenseMatrix>;
 
 auto point_levels(const PointInteractions& p) -> Result<std::vector<double>>;
 

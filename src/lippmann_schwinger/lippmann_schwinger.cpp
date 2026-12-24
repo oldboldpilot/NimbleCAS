@@ -97,7 +97,7 @@ auto solved(const MomentumPotential& v, double mass, Z energy, double p, double 
         return try_transform(k.places, [&](double u) { return elements(v, k.places, u); }).and_then([&](const std::vector<std::vector<double>>& columns) {
             return zip_results(elements(v, k.places, q), elements(v, k.places, p)).and_then(unpacked([&](const std::vector<double>& source, const std::vector<double>& row) {
                 ZMatrix a = ZMatrix::identity(n);
-                ZMatrix b = ZMatrix::zero(n, 1);
+                ZMatrix b(n, 1);
                 for (const auto& [j, column] : std::views::enumerate(columns)) {
                     for (const auto& [i, value] : std::views::enumerate(column)) {
                         a(static_cast<std::size_t>(i), static_cast<std::size_t>(j)) -= value * k.factors.at(static_cast<std::size_t>(j));
@@ -106,7 +106,7 @@ auto solved(const MomentumPotential& v, double mass, Z energy, double p, double 
                 for (const auto& [i, value] : std::views::enumerate(source)) {
                     b(static_cast<std::size_t>(i), 0) = value;
                 }
-                return dense_solve(a, b).transform([&](const ZMatrix& t) { return v(p, q) + carried(row, k, t.data); });
+                return dense_solve(a, b).transform([&](const ZMatrix& t) { return v(p, q) + carried(row, k, t.entries()); });
             }));
         });
     });

@@ -330,6 +330,9 @@ auto main() -> int {
         .function("morse_levels", special_wells, reals(0.5, 12), reals(0.3, 2), reals(0.5, 2))
         .function("poschl_teller_levels", special_wells, reals(0.5, 12), reals(0.3, 2), reals(0.5, 2))
         .function("scatter", barrier, reals(-5, 5), reals(-5, 5), reals(0.1, 2), reals(0.1, 2), reals(0.1, 6))
+        .function("scatter_amplitudes", [](double height, double width, double energy, double mass) {
+            return scatter_amplitudes([=](double x) { return x > 0 && x < width ? height : 0.0; }, -1, width + 1, energy, {.mass = mass, .breakpoints = {0, width}}).transform([](const ScatteringAmplitudes& s) { return s.transmitted + s.reflected_left + s.reflected_right; });
+        }, reals(-5, 5), reals(-1, 2), reals(-1, 6), reals(0.1, 3))
         .function("phase_shift", shifts, reals(-3, 6), integers(0, 6), reals(0.1, 5), reals(0.1, 3))
         .function("total_cross_section", sections, reals(-3, 3), reals(-3, 3), reals(-3, 3), reals(0.1, 5))
         .function("differential_cross_section", sections, reals(-3, 3), reals(-3, 3), reals(-3, 3), reals(0.1, 5))

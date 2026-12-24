@@ -6840,26 +6840,26 @@ target_sources(nimblecas_point_interactions PUBLIC
   FILE_SET CXX_MODULES FILES src/point_interactions/point_interactions.cppm)
 target_sources(nimblecas_point_interactions PRIVATE src/point_interactions/point_interactions.cpp)
 target_link_libraries(nimblecas_point_interactions
-  PUBLIC  nimblecas_core std_module
+  PUBLIC nimblecas_dense_matrix nimblecas_core std_module
   PRIVATE nimblecas_bessel_complex_order nimblecas_hypergeometric_functions nimblecas_railway nimblecas_special nimblecas_widefloat)
 add_executable(point_interactions_tests tests/point_interactions_tests.cpp)
 target_link_libraries(point_interactions_tests
   PRIVATE nimblecas_point_interactions  nimblecas_core nimblecas_testing std_module)
 add_test(NAME point_interactions_tests COMMAND point_interactions_tests)
-nimblecas_add_fuzz(point_interactions nimblecas_railway)
+nimblecas_add_fuzz(point_interactions nimblecas_railway nimblecas_dense_matrix)
 # ---- nimblecas.dyson_series : equations of Dyson and of Lippmann and Schwinger for matrices ----
 add_library(nimblecas_dyson_series ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_dyson_series PUBLIC
   FILE_SET CXX_MODULES FILES src/dyson_series/dyson_series.cppm)
 target_sources(nimblecas_dyson_series PRIVATE src/dyson_series/dyson_series.cpp)
 target_link_libraries(nimblecas_dyson_series
-  PUBLIC  nimblecas_core std_module
+  PUBLIC nimblecas_dense_matrix nimblecas_core std_module
   PRIVATE nimblecas_matrix_functions nimblecas_railway)
 add_executable(dyson_series_tests tests/dyson_series_tests.cpp)
 target_link_libraries(dyson_series_tests
-  PRIVATE nimblecas_dyson_series nimblecas_point_interactions nimblecas_core nimblecas_testing std_module)
+  PRIVATE nimblecas_dyson_series nimblecas_dense_matrix nimblecas_point_interactions nimblecas_core nimblecas_testing std_module)
 add_test(NAME dyson_series_tests COMMAND dyson_series_tests)
-nimblecas_add_fuzz(dyson_series nimblecas_railway)
+nimblecas_add_fuzz(dyson_series nimblecas_railway nimblecas_dense_matrix)
 # ---- nimblecas.lippmann_schwinger : scattering by partial waves in momentum space and series of Born ----
 add_library(nimblecas_lippmann_schwinger ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_lippmann_schwinger PUBLIC
