@@ -6603,6 +6603,19 @@ target_link_libraries(layer_potentials_tests
   PRIVATE nimblecas_layer_potentials nimblecas_planar_green nimblecas_product_green nimblecas_round_green nimblecas_core nimblecas_railway nimblecas_testing std_module)
 add_test(NAME layer_potentials_tests COMMAND layer_potentials_tests)
 nimblecas_add_fuzz(layer_potentials nimblecas_free_green nimblecas_product_green)
+# ---- nimblecas.particle_kernels : Green functions of one quantum particle: oscillator and Coulomb ----
+add_library(nimblecas_particle_kernels ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_particle_kernels PUBLIC
+  FILE_SET CXX_MODULES FILES src/particle_kernels/particle_kernels.cppm)
+target_sources(nimblecas_particle_kernels PRIVATE src/particle_kernels/particle_kernels.cpp)
+target_link_libraries(nimblecas_particle_kernels
+  PUBLIC  nimblecas_core std_module
+  PRIVATE nimblecas_bessel_complex_order nimblecas_hypergeometric_functions nimblecas_railway nimblecas_widefloat)
+add_executable(particle_kernels_tests tests/particle_kernels_tests.cpp)
+target_link_libraries(particle_kernels_tests
+  PRIVATE nimblecas_particle_kernels  nimblecas_core nimblecas_testing std_module)
+add_test(NAME particle_kernels_tests COMMAND particle_kernels_tests)
+nimblecas_add_fuzz(particle_kernels nimblecas_railway)
 # ---- nimblecas.connecting_orbits : homoclinic and heteroclinic orbits ----
 add_library(nimblecas_connecting_orbits ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_connecting_orbits PUBLIC

@@ -217,6 +217,7 @@ auto bind_padic(Library& library) -> void;
 auto bind_painleve_rational(Library& library) -> void;
 auto bind_painleve_transformations(Library& library) -> void;
 auto bind_parabolic_cylinder_w(Library& library) -> void;
+auto bind_particle_kernels(Library& library) -> void;
 auto bind_partition_functions(Library& library) -> void;
 auto bind_pde(Library& library) -> void;
 auto bind_pde_analysis(Library& library) -> void;
@@ -556,6 +557,7 @@ auto bind_all(Library& library) -> void {
     bind_painleve_rational(library);
     bind_painleve_transformations(library);
     bind_parabolic_cylinder_w(library);
+    bind_particle_kernels(library);
     bind_partition_functions(library);
     bind_pde(library);
     bind_pde_analysis(library);

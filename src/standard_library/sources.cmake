@@ -210,6 +210,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_painleve_rational.cpp
   src/standard_library/bind_painleve_transformations.cpp
   src/standard_library/bind_parabolic_cylinder_w.cpp
+  src/standard_library/bind_particle_kernels.cpp
   src/standard_library/bind_partition_functions.cpp
   src/standard_library/bind_pde.cpp
   src/standard_library/bind_pde_analysis.cpp
@@ -561,6 +562,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_painleve_rational
   nimblecas_painleve_transformations
   nimblecas_parabolic_cylinder_w
+  nimblecas_particle_kernels
   nimblecas_partition_functions
   nimblecas_pde
   nimblecas_pde_analysis
