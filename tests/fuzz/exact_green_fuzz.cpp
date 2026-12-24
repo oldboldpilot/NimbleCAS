@@ -15,7 +15,7 @@ import nimblecas.railway;
 import nimblecas.ratpoly.rational;
 import nimblecas.reader;
 import nimblecas.symbolic;
-import nimblecas.tensor_algebra;
+import nimblecas.tensor_algebra.zero;
 
 using namespace nimblecas;
 using namespace nimblecas::green;

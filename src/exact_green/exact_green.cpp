@@ -18,7 +18,8 @@ import nimblecas.pde_separation;
 import nimblecas.railway;
 import nimblecas.ratpoly.rational;
 import nimblecas.symbolic;
-import nimblecas.tensor_algebra;
+import nimblecas.expr_operators.exact;
+import nimblecas.tensor_algebra.zero;
 
 namespace nimblecas::green {
 namespace {

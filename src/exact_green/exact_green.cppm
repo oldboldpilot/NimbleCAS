@@ -21,7 +21,7 @@ import nimblecas.core;
 import nimblecas.symbolic;
 import nimblecas.matrix;
 import nimblecas.pde_separation;
-import nimblecas.tensor_algebra;
+import nimblecas.tensor_algebra.zero;
 
 export namespace nimblecas::green {
 
