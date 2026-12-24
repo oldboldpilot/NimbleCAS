@@ -56,7 +56,7 @@ The symbolic chain (`core → symbolic → {simplify, cache} → diff → vector
 | Module | Reference | Summary |
 | :--- | :--- | :--- |
 | `nimblecas.core` | [core.md](reference/core.md) | `MathError`/`Result`, `make_error`, the helpers `try_transform`, `try_fold` and `zip_results`, `CowPtr<T>`, `cache_line_size`. |
-| `nimblecas.filter` | [filter.md](reference/filter.md) | Binary Fuse Filters (`BinaryFuse8`, `BinaryFuse16`) for $O(1)$ negative rejection and `predefined_function_filter()`. |
+| `nimblecas.filter` | [filter.md](reference/filter.md) | Membership filters: binary fuse and xor filters for fixed sets, a cuckoo filter for sets that change. |
 | `nimblecas.mvpoly` | [mvpoly.md](reference/mvpoly.md) | Sparse multivariate polynomials over $\mathbb{Q}[x_1,\dots,x_n]$ (`MvPoly`), exact division, and recursive Primitive PRS `mvgcd`. |
 | `nimblecas.mvresultant` | [mvresultant.md](reference/mvresultant.md) | Multivariate polynomials in one chosen variable: coefficient lists, pseudo-division, contents, Ducos subresultants, resultants and discriminants over $\mathbb{Q}$. |
 | `nimblecas.plugin` | [plugin.md](reference/plugin.md) | Thread-safe Dependency Injection (`PluginRegistry`, `IPlugin`) and RAII dynamic shared-library loader (`DynamicPlugin`) for decoupled, dynamically linked module plugins. |
