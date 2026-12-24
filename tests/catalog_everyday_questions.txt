@@ -128,3 +128,4 @@ smooth a noisy sensor track using all the data = adaptive.kalman_smoother
 find the few hidden factors behind many correlated measurements = multivariate.factor_analysis, multivariate.principal_components
 simulate a random jump that can be wildly large = jump_calculus.draw_stable, jump_calculus.draw_tempered_stable
 tell whether two tangled loops are really the same knot = knots.jones_polynomial, knots.alexander_polynomial, knots.kauffman_bracket
+draw the best straight line through noisy points = statinfer.ols, regression.fit_glm, regression.linear_contrast, regression.least_absolute_deviations
