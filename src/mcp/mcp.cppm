@@ -47,6 +47,7 @@ private:
     [[nodiscard]] auto limited(std::function<Outcome()> work) -> Outcome;
     [[nodiscard]] auto describe(std::string_view name) const -> Outcome;
     [[nodiscard]] auto search(std::string_view query, std::size_t limit) const -> Outcome;
+    [[nodiscard]] auto read_resource(std::string_view id, const std::string& uri) const -> std::string;
 
     std::reference_wrapper<const Library> library_;
     McpOptions options_;
@@ -55,5 +56,37 @@ private:
 
 // A JSON string literal for the text, with quotes. Bytes that are not valid UTF-8 become U+FFFD.
 [[nodiscard]] auto json_string(std::string_view text) -> std::string;
+
+}  // namespace nimblecas
+
+namespace nimblecas {
+
+// A page of the documentation as it is in the repository. pages.cpp, which scripts/catalog.py writes, has all.
+struct ReferenceFile {
+    std::string_view path;
+    std::span<const unsigned char> bytes;
+};
+auto reference_files() -> std::span<const ReferenceFile>;
+
+// What a tool that reads the catalogue answers, defined in reference.cpp.
+struct CatalogAnswer {
+    std::string text;
+    std::string structured;  // JSON; empty when there is none
+    bool failed{false};
+};
+auto areas_answer() -> CatalogAnswer;
+// Of an area, of a module, or those that answer a question.
+auto features_answer(std::string_view asked) -> CatalogAnswer;
+auto similar_answer(std::string_view text, std::size_t limit) -> CatalogAnswer;
+// A page by its name, or the section that answers a question; of a page, one section by its title or by a question.
+auto reference_answer(std::string_view topic, std::optional<std::string_view> section) -> CatalogAnswer;
+
+struct ReferencePage {
+    std::string name;
+    std::string title;
+    std::string text;
+};
+auto reference_page(std::string_view name) -> std::optional<ReferencePage>;
+auto reference_page_names() -> std::vector<std::string_view>;
 
 }  // namespace nimblecas

@@ -26,6 +26,8 @@ auto bind_bayes(Library& library) -> void;
 auto bind_bernoulli_polynomials(Library& library) -> void;
 auto bind_bessel_complex_order(Library& library) -> void;
 auto bind_bifurcation(Library& library) -> void;
+auto bind_big_ball(Library& library) -> void;
+auto bind_big_elementary(Library& library) -> void;
 auto bind_bigcombinatorics(Library& library) -> void;
 auto bind_bigeigen(Library& library) -> void;
 auto bind_bigfactor(Library& library) -> void;
@@ -83,6 +85,7 @@ auto bind_eigen(Library& library) -> void;
 auto bind_eigensolve(Library& library) -> void;
 auto bind_elliptic_functions(Library& library) -> void;
 auto bind_elliptic_integrals(Library& library) -> void;
+auto bind_entire_growth(Library& library) -> void;
 auto bind_error_integrals(Library& library) -> void;
 auto bind_eta_quotients(Library& library) -> void;
 auto bind_euler_products(Library& library) -> void;
@@ -92,6 +95,7 @@ auto bind_exotics(Library& library) -> void;
 auto bind_expand(Library& library) -> void;
 auto bind_experiment(Library& library) -> void;
 auto bind_expr_operators(Library& library) -> void;
+auto bind_expression_ratio(Library& library) -> void;
 auto bind_extrapolation(Library& library) -> void;
 auto bind_extremal_combinatorics(Library& library) -> void;
 auto bind_factor(Library& library) -> void;
@@ -318,6 +322,7 @@ auto bind_wavelet_design(Library& library) -> void;
 auto bind_wavelets(Library& library) -> void;
 auto bind_webexport(Library& library) -> void;
 auto bind_yieldcurve(Library& library) -> void;
+auto bind_zero_test(Library& library) -> void;
 auto bind_zeta_functions(Library& library) -> void;
 auto bind_ztransform(Library& library) -> void;
 auto bind_all(Library& library) -> void {
@@ -340,6 +345,8 @@ auto bind_all(Library& library) -> void {
     bind_bernoulli_polynomials(library);
     bind_bessel_complex_order(library);
     bind_bifurcation(library);
+    bind_big_ball(library);
+    bind_big_elementary(library);
     bind_bigcombinatorics(library);
     bind_bigeigen(library);
     bind_bigfactor(library);
@@ -397,6 +404,7 @@ auto bind_all(Library& library) -> void {
     bind_eigensolve(library);
     bind_elliptic_functions(library);
     bind_elliptic_integrals(library);
+    bind_entire_growth(library);
     bind_error_integrals(library);
     bind_eta_quotients(library);
     bind_euler_products(library);
@@ -406,6 +414,7 @@ auto bind_all(Library& library) -> void {
     bind_expand(library);
     bind_experiment(library);
     bind_expr_operators(library);
+    bind_expression_ratio(library);
     bind_extrapolation(library);
     bind_extremal_combinatorics(library);
     bind_factor(library);
@@ -632,6 +641,7 @@ auto bind_all(Library& library) -> void {
     bind_wavelets(library);
     bind_webexport(library);
     bind_yieldcurve(library);
+    bind_zero_test(library);
     bind_zeta_functions(library);
     bind_ztransform(library);
 }

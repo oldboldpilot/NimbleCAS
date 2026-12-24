@@ -189,5 +189,13 @@ auto main() -> int {
                   t.expect(mat({{big, big - 1}, {big - 1, big - 2}}).rank() == 2,
                            "determinant -1 through products near 2^126");
               })
+        .test("from_entries",
+              [](TestContext& t) {
+                  const std::vector<Rational> entries{Rational::from_int(1), Rational::from_int(2), Rational::from_int(3), Rational::from_int(4), Rational::from_int(5), Rational::from_int(6)};
+                  t.expect(Matrix::from_entries(2, 3, entries) == Matrix::from_rows({{entries[0], entries[1], entries[2]}, {entries[3], entries[4], entries[5]}}), "row by row");
+                  t.expect_error(Matrix::from_entries(2, 2, entries), MathError::domain_error, "too many entries");
+                  t.expect_error(Matrix::from_entries(std::size_t{1} << 63, 2, {}), MathError::domain_error, "a product that wraps to 0");
+                  t.expect_that(Matrix::from_entries(0, 3, {}), [](const Matrix& m) { return m.rows() == 0 && m.cols() == 3; }, "no rows of width 3");
+              })
         .run();
 }

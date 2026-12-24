@@ -43,8 +43,8 @@ public:
     // Room for 1.23 n + 32 fingerprints.
     explicit XorSlots(std::size_t keys) : third_(static_cast<std::uint32_t>((123 * keys / 100 + 32) / 3 + 1)) {}
 
-    [[nodiscard]] auto table_size() const noexcept -> std::size_t { return 3 * std::size_t{third_}; }
-    [[nodiscard]] auto places(std::uint64_t hash) const noexcept -> std::array<std::uint32_t, 3> {
+    [[nodiscard]] constexpr auto table_size() const noexcept -> std::size_t { return 3 * std::size_t{third_}; }
+    [[nodiscard]] constexpr auto places(std::uint64_t hash) const noexcept -> std::array<std::uint32_t, 3> {
         const auto in_third = [this](std::uint64_t bits) {
             return static_cast<std::uint32_t>(((bits & 0xFFFFFFFFU) * third_) >> 32U);
         };
@@ -62,8 +62,8 @@ public:
     // The sizes of table 1 of the article.
     explicit FuseSlots(std::size_t keys);
 
-    [[nodiscard]] auto table_size() const noexcept -> std::size_t { return std::size_t{starts_} + 2 * std::size_t{length_}; }
-    [[nodiscard]] auto places(std::uint64_t hash) const noexcept -> std::array<std::uint32_t, 3> {
+    [[nodiscard]] constexpr auto table_size() const noexcept -> std::size_t { return std::size_t{starts_} + 2 * std::size_t{length_}; }
+    [[nodiscard]] constexpr auto places(std::uint64_t hash) const noexcept -> std::array<std::uint32_t, 3> {
         const auto first = static_cast<std::uint32_t>((static_cast<unsigned __int128>(hash) * starts_) >> 64U);
         const std::uint32_t inside = length_ - 1;
         // The high bits choose the first place, two groups of 18 low ones move the others within their segments.
@@ -88,7 +88,7 @@ public:
     // The same for the hash_string_64 of texts.
     [[nodiscard]] static auto build_strings(std::span<const std::string_view> names) -> Result<ThreeWiseFilter>;
 
-    [[nodiscard]] auto contains(std::uint64_t key) const noexcept -> bool {
+    [[nodiscard]] constexpr auto contains(std::uint64_t key) const noexcept -> bool {
         if (fingerprints_.empty()) {
             return false;
         }
@@ -96,15 +96,15 @@ public:
         const auto [a, b, c] = slots_.places(hash);
         return static_cast<Fingerprint>(fingerprints_[a] ^ fingerprints_[b] ^ fingerprints_[c]) == fingerprint(hash);
     }
-    [[nodiscard]] auto contains_string(std::string_view name) const noexcept -> bool { return contains(hash_string_64(name)); }
+    [[nodiscard]] constexpr auto contains_string(std::string_view name) const noexcept -> bool { return contains(hash_string_64(name)); }
 
     // The number of different keys, of fingerprints in the table, and of bits of a fingerprint.
-    [[nodiscard]] auto size() const noexcept -> std::size_t { return key_count_; }
-    [[nodiscard]] auto table_size() const noexcept -> std::size_t { return fingerprints_.size(); }
-    [[nodiscard]] auto bit_width() const noexcept -> std::size_t { return std::numeric_limits<Fingerprint>::digits; }
+    [[nodiscard]] constexpr auto size() const noexcept -> std::size_t { return key_count_; }
+    [[nodiscard]] constexpr auto table_size() const noexcept -> std::size_t { return fingerprints_.size(); }
+    [[nodiscard]] constexpr auto bit_width() const noexcept -> std::size_t { return std::numeric_limits<Fingerprint>::digits; }
 
 private:
-    [[nodiscard]] static auto fingerprint(std::uint64_t hash) noexcept -> Fingerprint {
+    [[nodiscard]] static constexpr auto fingerprint(std::uint64_t hash) noexcept -> Fingerprint {
         return static_cast<Fingerprint>(hash ^ (hash >> 32U));
     }
 
@@ -139,14 +139,14 @@ public:
     // which looks the same with the probability above, a key of the set would be taken.
     auto erase(std::uint64_t key) -> bool;
 
-    [[nodiscard]] auto contains(std::uint64_t key) const noexcept -> bool {
+    [[nodiscard]] constexpr auto contains(std::uint64_t key) const noexcept -> bool {
         const auto [mark, first, second] = home(key);
         return std::ranges::contains(buckets_[first], mark) || std::ranges::contains(buckets_[second], mark);
     }
 
-    [[nodiscard]] auto size() const noexcept -> std::size_t { return key_count_; }
+    [[nodiscard]] constexpr auto size() const noexcept -> std::size_t { return key_count_; }
     // The number of places for fingerprints; keys fill 95 of 100 of them.
-    [[nodiscard]] auto slot_count() const noexcept -> std::size_t { return 4 * buckets_.size(); }
+    [[nodiscard]] constexpr auto slot_count() const noexcept -> std::size_t { return 4 * buckets_.size(); }
 
 private:
     using Bucket = std::array<std::uint16_t, 4>;  // 0 for a free place
@@ -157,10 +157,10 @@ private:
     };
     explicit CuckooFilter(std::size_t buckets) : buckets_(buckets) {}
 
-    [[nodiscard]] auto other(std::size_t bucket, std::uint16_t mark) const noexcept -> std::size_t {
+    [[nodiscard]] constexpr auto other(std::size_t bucket, std::uint16_t mark) const noexcept -> std::size_t {
         return (bucket ^ (splitmix64(mark) | 1U)) & (buckets_.size() - 1);  // never the same bucket
     }
-    [[nodiscard]] auto home(std::uint64_t key) const noexcept -> Home {
+    [[nodiscard]] constexpr auto home(std::uint64_t key) const noexcept -> Home {
         const std::uint64_t hash = splitmix64(key);
         const auto high = static_cast<std::uint16_t>(hash >> 48U);
         const auto mark = static_cast<std::uint16_t>(high == 0 ? 1U : high);

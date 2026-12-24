@@ -236,5 +236,14 @@ auto main() -> int {
                                "3 Picard sweeps give x + x^3/6 + x^5/120");
                   }
               })
+        .test("a_power_beyond_the_limit_is_refused",
+              [](TestContext& t) {
+                  const std::vector<RationalPoly> components{ipoly({1})};
+                  for (const std::size_t p : {Nonlinearity::kMaxPower + 1, std::numeric_limits<std::size_t>::max()}) {
+                      t.expect(!Nonlinearity::power(p).is_valid(), "above the limit");
+                      t.expect_error(adomian_polynomials(Nonlinearity::power(p), components), MathError::domain_error, "refused before any memory is taken");
+                  }
+                  t.expect(Nonlinearity::power(3).is_valid(), "a cube");
+              })
         .run();
 }

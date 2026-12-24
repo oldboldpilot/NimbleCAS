@@ -66,6 +66,7 @@ All constructors are fallible on a non-positive precision (`prec <= 0` →
 | `from_bigint` | `static auto from_bigint(const BigInt& b, std::int64_t prec) -> Result<BigFloat>` | The arbitrary-precision integer `b` at `prec` bits. |
 | `from_double` | `static auto from_double(double d, std::int64_t prec) -> Result<BigFloat>` | The IEEE `double d` converted **exactly** (a `double` is itself a dyadic rational) then rounded to `prec` bits. NaN / infinity have no representation → `domain_error`. |
 | `from_string` | `static auto from_string(std::string_view text, std::int64_t prec) -> Result<BigFloat>` | Parse a decimal literal (optional sign, integer and/or fraction digits, optional `e`/`E` exponent, e.g. `"-3.14"`, `"1.25e2"`, `".5"`, `"6E-3"`). The decimal value is formed exactly then rounded to `prec` bits. A malformed literal → `syntax_error`; a decimal exponent beyond `2^18` in magnitude → `overflow`. |
+| `from_parts` | `static auto from_parts(const BigInt& m, std::int64_t e, std::int64_t prec) -> Result<BigFloat>` | The value `m * 2^e` rounded to `prec` bits. |
 | `with_precision` | `auto with_precision(std::int64_t prec) const -> Result<BigFloat>` | Re-round this value to a new precision (widen: exact; narrow: round-to-nearest-even). |
 
 ### Accessors
@@ -75,6 +76,8 @@ All constructors are fallible on a non-positive precision (`prec <= 0` →
 | `is_zero` | `auto is_zero() const noexcept -> bool` | `true` for the canonical zero. |
 | `precision` | `auto precision() const noexcept -> std::int64_t` | The significant-bit budget of this value (`> 0` for every constructed value). |
 | `sign` | `auto sign() const -> int` | `-1`, `0`, or `+1`. |
+| `mantissa` | `auto mantissa() const noexcept -> const BigInt&` | The odd mantissa `m` where `*this == m * 2^e`; returns 0 for the canonical zero. |
+| `exponent` | `auto exponent() const noexcept -> std::int64_t` | The binary exponent `e` where `*this == m * 2^e`; returns 0 for the canonical zero. |
 | `to_double` | `auto to_double() const -> double` | Nearest `double`, rounded to-nearest-even. May overflow to `±inf` or underflow to `0` for out-of-range exponents. |
 | `to_string` | `auto to_string(std::size_t decimal_digits) const -> std::string` | Fixed-point decimal with exactly `decimal_digits` fractional digits, rounded to nearest (ties to even). Shows the full carried precision, e.g. `1/3` → `"0.3333…"`. |
 

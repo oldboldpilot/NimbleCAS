@@ -120,6 +120,25 @@ auto cusps(const Case& c, std::int64_t multiple) -> fuzz::Verdict {
         if (v.back().order != c.f.leading_power() || is_holomorphic(c.f) != std::ranges::all_of(v, [](const EtaCusps& e) { return e.order.sign() >= 0; }) || is_cuspidal(c.f) != std::ranges::all_of(v, [](const EtaCusps& e) { return e.order.sign() > 0; })) {
             return "infinity, or the signs of the orders";
         }
+        // At z = 1/d + i t the size of f is t^(-k) exp(-2 pi order / (width d^2 t)). The point is so near to the cusp that the next term of each
+        // eta is below exp(-25); a cusp where an eta is out of the range of double tells nothing.
+        for (const EtaCusps& e : v) {
+            const auto size = [&](double t) {
+                Result<double> total = c.f.weight().to_double() * std::log(t);
+                for (const auto& [m, r] : c.f.exponents()) {
+                    const auto eta = eta_quotient_value(EtaQuotient::make({{m, 1}}).value_or(EtaQuotient{}), {1.0 / static_cast<double>(e.denominator), t});
+                    total = zip_results(total, eta).and_then([&](const auto& p) { return std::abs(std::get<1>(p)) > 1e-300 ? Result<double>{std::get<0>(p) + static_cast<double>(r) * std::log(std::abs(std::get<1>(p)))} : make_error<double>(MathError::overflow); });
+                }
+                return total;
+            };
+            const auto d = static_cast<double>(e.denominator);
+            const double unit = 1.0 / (d * d * static_cast<double>(e.width));
+            const double t = unit / (8.0 * static_cast<double>(std::gcd(e.denominator, common / e.denominator)));
+            const auto order = zip_results(size(t), size(2.0 * t)).transform([&](const auto& p) { return (std::get<1>(p) - std::get<0>(p)) * t / (std::numbers::pi * unit); });
+            if (order.transform([&](double s) { return std::abs(s - e.order.to_double()) < 1e-6; }).value_or(true) != true) {
+                return std::format("the order at 1/{}: {} and not {}", e.denominator, e.order.to_double(), order.value_or(0.0));
+            }
+        }
         return fuzz::pass();
     }).value_or(fuzz::Verdict{"no cusps"});
 }
