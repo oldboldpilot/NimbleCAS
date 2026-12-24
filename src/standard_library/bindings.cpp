@@ -26,6 +26,7 @@ auto bind_bernoulli_polynomials(Library& library) -> void;
 auto bind_bessel_complex_order(Library& library) -> void;
 auto bind_bifurcation(Library& library) -> void;
 auto bind_big_ball(Library& library) -> void;
+auto bind_big_elementary(Library& library) -> void;
 auto bind_bigcombinatorics(Library& library) -> void;
 auto bind_bigeigen(Library& library) -> void;
 auto bind_bigfactor(Library& library) -> void;
@@ -303,6 +304,7 @@ auto bind_all(Library& library) -> void {
     bind_bessel_complex_order(library);
     bind_bifurcation(library);
     bind_big_ball(library);
+    bind_big_elementary(library);
     bind_bigcombinatorics(library);
     bind_bigeigen(library);
     bind_bigfactor(library);
