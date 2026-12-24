@@ -750,7 +750,11 @@ auto main() -> int {
                       expr, expr)
             .function("make",
                       [](const std::vector<std::string>& c, const std::vector<Position>& p,
-                         const std::vector<Expr>& v) { return Tensor::make(c, p, v); },
+                         const std::vector<Expr>& v) {
+                          // As many components as there are, and none in some cases.
+                          const std::size_t want = v.empty() ? 0 : std::ranges::fold_left(p, 1UZ, [&](std::size_t n, const Position&) { return n * c.size(); });
+                          return Tensor::make(c, p, std::views::iota(0UZ, want) | std::views::transform([&](std::size_t k) { return v.at(k % v.size()); }) | std::ranges::to<std::vector>());
+                      },
                       names, shape, exprs)
             .function("zero",
                       [](const std::vector<std::string>& c, const std::vector<Position>& p) {

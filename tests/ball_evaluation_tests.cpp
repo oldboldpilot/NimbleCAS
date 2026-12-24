@@ -39,6 +39,7 @@ auto main() -> int {
                   check("exp(x)*sin(5*x) - log(x)/sqrt(x + 2)", "1.8343628573715536263544222092027525371228");
                   check("asin(x) + acos(x/2)*atan(3*x) - atanh(x) + acosh(x + 2) - asinh(-x)", "3.1688443320845289069275069840125647714251");
                   check("acot(x) + asec(x + 3) + acsc(x + 3) + acoth(x + 3) + acsch(x) + asech(x)", "6.1115731131190869675395104869259313086956");
+                  t.expect(digits("acot(-1)", {}) == digits("3*pi/4", {}) && digits("acot(0)", {}) == digits("pi/2", {}), "acot lies between 0 and pi");
                   check("x^(2/3) + pi^x + x^100 + log2(x) + log10(x + 1)", "1.1342397730158698158751824730140352687392");
               })
         .test("close to 0",

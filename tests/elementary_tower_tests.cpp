@@ -98,6 +98,10 @@ auto main() -> int {
                   // |x| = x first, then -x.
                   t.expect_that(tower({"sqrt(x^2) - x"}), [](const TowerReading& r) { return r.elements.front().is_zero() && r.signs_asked == 1; }, "x > 0");
                   t.expect_that(tower({"sqrt(x^2) - x"}, {true}), [](const TowerReading& r) { return !r.elements.front().is_zero() && r.signs_asked == 1; }, "x < 0");
+                  // log(x^2 |x|/x) is the logarithm of -x^2 for x < 0.
+                  t.expect_that(tower({"log(x^2*abs(x)/x)"}), [](const TowerReading& r) { return r.possible; }, "a logarithm for x > 0");
+                  t.expect_that(tower({"log(x^2*abs(x)/x)"}, {true}), [](const TowerReading& r) { return !r.possible && r.elements.empty(); }, "and none for x < 0");
+                  t.expect_that(tower({"abs(sin(x))", "log(sin(x))"}, {true}), [](const TowerReading& r) { return !r.possible; }, "no logarithm where sin(x) was taken as negative");
                   t.expect_that(tower({"abs(x*y) - abs(x)*abs(y)"}), [](const TowerReading& r) { return r.elements.front().is_zero() && r.signs_asked == 2; }, "one question for each factor");
                   t.expect_that(tower({"abs(x^2 + 1) - x^2 - 1", "abs(exp(x) + 2) - exp(x) - 2", "abs(1 - sqrt(2)) - sqrt(2) + 1", "abs(x^2 - x + 1) - x^2 + x - 1"}),
                                 [](const TowerReading& r) { return r.signs_asked == 0 && std::ranges::all_of(r.elements, &TowerElement::is_zero); }, "known signs");

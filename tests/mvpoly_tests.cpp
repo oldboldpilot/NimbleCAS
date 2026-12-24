@@ -62,6 +62,8 @@ auto main() -> int {
                   const MvPoly known = x.pow(6) + y * z + w.pow(3) * x + y.pow(2) + one;
                   t.expect(nimblecas::mvgcd(known * (x + y + z + w + one).pow(5), known * (x * y - z + w.pow(2) + x + one).pow(4)) == nimblecas::Result<MvPoly>{known.monic()}, "four variables");
                   t.expect(nimblecas::mvgcd((x + y).pow(90) * (x - z), (x + y).pow(70) * (x + z)) == nimblecas::Result<MvPoly>{(x + y).pow(70)}, "homogeneous polynomials");
+                  const MvPoly two = one + one;
+                  t.expect(nimblecas::mvgcd((x + y) * (x + two * y), (x + y) * (x + two)) == nimblecas::Result<MvPoly>{x + y}, "one homogeneous polynomial of the two");
                   // Seven variables of degree 6: the numbers of the heuristic gcd would have a million bits.
                   const auto R = MvPoly::variable("R");
                   const auto s = MvPoly::variable("s");

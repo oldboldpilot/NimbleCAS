@@ -196,6 +196,29 @@ auto common(const Codes& shared, const Codes& left, const Codes& right) -> fuzz:
     return divides(*got, g) ? fuzz::pass() : fuzz::Verdict{"misses a common factor"};
 }
 
+// In five variables and with degrees for which the heuristic gcd needs too long numbers.
+auto common_of_large(const Codes& shared, const Codes& left, const Codes& right) -> fuzz::Verdict {
+    const auto large = [](const Codes& codes, std::int64_t constant) {
+        std::vector<MvTerm> terms{MvTerm{Monomial{}, q(constant)}};
+        for (const auto& [i, code] : std::views::enumerate(codes)) {
+            Monomial m;
+            auto rest = static_cast<std::uint64_t>(code);
+            for (const std::string name : {"a", "b", "x", "y", "z"}) {
+                m.powers.emplace_back(name, rest % 5);
+                rest /= 5;
+            }
+            terms.push_back({m, q(i % 2 == 0 ? i + 1 : -i - 2)});
+        }
+        return MvPoly::from_terms(std::move(terms));
+    };
+    const MvPoly g = large(shared, 1);
+    const MvPoly a = g * large(left, 2);
+    const MvPoly b = g * large(right, 3);
+    return mvgcd(a, b).transform([&](const MvPoly& w) {
+        return divides(a, w) && divides(b, w) && divides(w, g) ? fuzz::pass() : fuzz::Verdict{"not the greatest common divisor"};
+    }).value_or(fuzz::Verdict{"refused"});
+}
+
 // The same with x^s in place of x, and between bounds with monomials in front.
 auto common_of_powers(const Codes& shared, const Codes& left, const Codes& right, std::size_t s, std::size_t m) -> fuzz::Verdict {
     const auto stretched = [&](const MvPoly& p) {
@@ -297,6 +320,7 @@ auto main() -> int {
                                       fuzz::Arbitrary<std::size_t>::make(), 0.3);
     const auto polys = fuzz::mapped(small, polynomial);
     const auto name = fuzz::one_of(std::vector<std::string>{"x", "y", "z", "w", ""});
+    const auto large_codes = fuzz::vectors_of(fuzz::integers(0, 3124), 1, 5);
     const auto count = [](std::int64_t from, std::int64_t to) { return fuzz::mapped(fuzz::integers(from, to), [](std::int64_t v) { return static_cast<std::size_t>(v); }); };
     return fuzz::Suite("fuzz: nimblecas.mvpoly", 150)
         .function("exact_divide",
@@ -342,6 +366,7 @@ auto main() -> int {
         .law("order", order, codes, codes, codes)
         .law("division", division, codes, codes)
         .law("common", common, small, small, small)
+        .law("common_of_large", common_of_large, large_codes, large_codes, large_codes)
         .law("common_of_powers", common_of_powers, small, small, small, count(1, 40), count(0, 200))
         .law("huge", huge, exponent, exponent)
         .run();
