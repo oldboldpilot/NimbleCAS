@@ -269,7 +269,7 @@ def readable(kind, types, used, inner=False, figure=False):
 
     Within a list a view is refused: nothing would own what it refers to.
     """
-    if kind not in SCALARS and (alias := types.alias(kind)):  # RealMatrix is known by its name and also an alias
+    if alias := kind not in SCALARS and types.alias(kind):  # RealMatrix is an alias, and has a conversion
         return readable(alias[1], alias[0], used, inner, figure)
     if types.types.get(kind) and types[kind].kind == "function":
         if not (kind in FIGURE_FUNCTIONS and figure or kind == FUNCTION and not inner):
@@ -331,7 +331,7 @@ def writable(kind, types, used, inner=False):
     result = re.fullmatch(r"Result<(.*)>", kind)
     if result and not inner:
         return writable(result[1], types, used, True)
-    if kind not in SCALARS and (alias := types.alias(kind)):
+    if alias := kind not in SCALARS and types.alias(kind):
         return writable(alias[1], alias[0], used, inner)
     if kind == "void":
         return False

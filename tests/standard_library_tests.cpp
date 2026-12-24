@@ -176,6 +176,14 @@ auto animations(TestContext& t) -> void {
     t.expect(text_of("animation.sheet(draw.animate(" + figure + ", t, 0, 1, 4), 4)") == "graphic(1280x960)", "a sheet of the frames");
     t.expect(text_of("animation.of_frames([plot.function(x, 0, 1), plot.function(x^2, 0, 1)], seconds = 1)") == "animation(640x480, 2 frames)", "from a list");
 }
+// A function for each kind of argument that has a conversion. The generator leaves out what it cannot convert without a word, so
+// a change of a type can take all its functions away.
+auto each_kind(TestContext& t) -> void {
+    for (const std::string_view name : {"statbase.spd_solve", "eigensolve.schur_decomposition", "linear_systems.lyapunov", "linear_systems.make_state_space",
+                                        "linear_systems.root_distribution", "bigmatrix.to_bigmatrix", "multivariate.k_means"}) {
+        t.expect(standard_library().contains(name), std::format("{} can be called", name));
+    }
+}
 auto complete(TestContext& t) -> void {
     const auto functions = standard_library().functions();
     t.expect(functions.size() > 3490, std::format("{} forms are bound", functions.size()));
@@ -197,6 +205,7 @@ auto main() -> int {
         .test("functions", functions)
         .test("layers", layers)
         .test("animations", animations)
+        .test("each kind of argument", each_kind)
         .test("complete", complete)
         .run();
 }
