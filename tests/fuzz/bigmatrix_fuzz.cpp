@@ -11,7 +11,8 @@ import nimblecas.bigmatrix;
 import nimblecas.bigmatrix.matrix;
 import nimblecas.bigrational;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.bigrational;
+import nimblecas.fuzz_exact.matrix;
 import nimblecas.matrix;
 
 using namespace nimblecas;

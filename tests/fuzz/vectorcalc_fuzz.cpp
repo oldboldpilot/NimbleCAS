@@ -9,7 +9,7 @@ import std;
 import nimblecas.core;
 import nimblecas.bigrational;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.symbolic;
 import nimblecas.symbolic;
 import nimblecas.vectorcalc;
 

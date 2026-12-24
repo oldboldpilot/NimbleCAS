@@ -11,7 +11,7 @@ import nimblecas.bigratpoly;
 import nimblecas.bigcombinatorics;
 import nimblecas.q_polynomials;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.ratpoly;
 
 using namespace nimblecas;
 

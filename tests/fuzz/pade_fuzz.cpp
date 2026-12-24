@@ -8,7 +8,7 @@ import std;
 import nimblecas.core;
 import nimblecas.bigratpoly.ratpoly;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.ratpoly;
 import nimblecas.pade;
 import nimblecas.powerseries;
 import nimblecas.ratpoly;

@@ -14,7 +14,7 @@ import nimblecas.diff;
 import nimblecas.expr_operators;
 import nimblecas.risch;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.symbolic;
 
 using namespace nimblecas;
 

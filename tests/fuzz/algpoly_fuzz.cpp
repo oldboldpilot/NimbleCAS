@@ -11,7 +11,6 @@ import nimblecas.algnum;
 import nimblecas.algpoly;
 import nimblecas.ratpoly;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
 
 using namespace nimblecas;
 

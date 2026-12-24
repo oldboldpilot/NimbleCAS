@@ -12,6 +12,7 @@ import nimblecas.bigratpoly;
 import nimblecas.bigratpoly.ratpoly;
 import nimblecas.fuzz;
 import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.polynomial;
 import nimblecas.polynomial;
 import nimblecas.ratpoly;
 

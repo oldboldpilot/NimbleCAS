@@ -17,7 +17,8 @@ import nimblecas.bigmatrix.matrix;
 import nimblecas.bigfrobenius;
 import nimblecas.abelian_group;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.matrix;
+import nimblecas.fuzz_exact.ratpoly;
 import nimblecas.matrix;
 import nimblecas.ratpoly;
 

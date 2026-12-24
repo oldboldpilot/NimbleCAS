@@ -10,7 +10,8 @@ import nimblecas.ratpoly;
 import nimblecas.bigrational;
 import nimblecas.angular_momentum;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.bigrational;
+import nimblecas.fuzz_exact.ratpoly;
 
 using namespace nimblecas;
 

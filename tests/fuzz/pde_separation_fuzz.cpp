@@ -14,7 +14,7 @@ import nimblecas.pde_analysis;
 import nimblecas.pde_separation;
 import nimblecas.pde_separation.equations;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.symbolic;
 
 using namespace nimblecas;
 using std::numbers::pi;

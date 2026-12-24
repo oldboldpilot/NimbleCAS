@@ -10,7 +10,7 @@ import nimblecas.core;
 import nimblecas.bigrational;
 import nimblecas.forms;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.symbolic;
 import nimblecas.symbolic;
 
 using namespace nimblecas;

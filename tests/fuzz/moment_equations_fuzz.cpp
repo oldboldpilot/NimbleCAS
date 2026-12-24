@@ -11,7 +11,7 @@ import nimblecas.moment_equations;
 import nimblecas.expr_operators;
 import nimblecas.expr_points;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.symbolic;
 
 using namespace nimblecas;
 using testing::same_values;

@@ -9,7 +9,7 @@ import nimblecas.library;
 import nimblecas.catalog;
 import nimblecas.mcp;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.bigrational;
 
 using namespace nimblecas;
 

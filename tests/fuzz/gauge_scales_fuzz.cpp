@@ -9,7 +9,6 @@ import nimblecas.symbolic;
 import nimblecas.tensor_algebra.zero;
 import nimblecas.complex_expressions;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
 import nimblecas.gauge_scales;
 
 using namespace nimblecas;

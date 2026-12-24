@@ -4343,8 +4343,20 @@ target_link_libraries(nimblecas_fuzz_damage PUBLIC nimblecas_taskdag nimblecas_c
 # Domains for the exact and symbolic types, shared by the fuzz tests of the modules that use them.
 add_library(nimblecas_fuzz_exact STATIC)
 target_sources(nimblecas_fuzz_exact PUBLIC
-  FILE_SET CXX_MODULES FILES tests/fuzz/exact.cppm)
-target_sources(nimblecas_fuzz_exact PRIVATE tests/fuzz/exact.cpp)
+  FILE_SET CXX_MODULES FILES tests/fuzz/exact.cppm
+  tests/fuzz/exact_bigrational.cppm
+  tests/fuzz/exact_ratpoly.cppm
+  tests/fuzz/exact_polynomial.cppm
+  tests/fuzz/exact_bigratpoly.cppm
+  tests/fuzz/exact_matrix.cppm
+  tests/fuzz/exact_symbolic.cppm
+  tests/fuzz/exact_bigmatrix.cppm)
+target_sources(nimblecas_fuzz_exact PRIVATE tests/fuzz/exact.cpp
+  tests/fuzz/exact_bigrational.cpp
+  tests/fuzz/exact_ratpoly.cpp
+  tests/fuzz/exact_matrix.cpp
+  tests/fuzz/exact_symbolic.cpp
+  tests/fuzz/exact_bigmatrix.cpp)
 target_link_libraries(nimblecas_fuzz_exact
   PUBLIC nimblecas_fuzz nimblecas_bigmatrix nimblecas_matrix nimblecas_bigratpoly nimblecas_ratpoly
          nimblecas_polynomial nimblecas_bigrational nimblecas_bigint nimblecas_symbolic

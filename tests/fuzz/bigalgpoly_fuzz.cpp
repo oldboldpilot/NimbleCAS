@@ -12,7 +12,6 @@ import nimblecas.bigalgnum;
 import nimblecas.bigalgpoly;
 import nimblecas.bigratpoly;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
 
 using namespace nimblecas;
 

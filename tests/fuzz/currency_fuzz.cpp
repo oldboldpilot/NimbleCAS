@@ -10,7 +10,7 @@ import nimblecas.bigrational;
 import nimblecas.bigdecimal;
 import nimblecas.currency;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.bigrational;
 
 using namespace nimblecas;
 using currency::Money;

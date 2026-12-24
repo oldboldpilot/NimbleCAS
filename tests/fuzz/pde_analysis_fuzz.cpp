@@ -19,7 +19,8 @@ import nimblecas.tensor_algebra.zero;
 import nimblecas.pde_analysis;
 import nimblecas.pde_analysis.evolution;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.ratpoly;
+import nimblecas.fuzz_exact.symbolic;
 
 using namespace nimblecas;
 

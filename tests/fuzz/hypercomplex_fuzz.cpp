@@ -15,7 +15,8 @@ import nimblecas.ratpoly;
 import nimblecas.quaternion;
 import nimblecas.hypercomplex;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.ratpoly;
+import nimblecas.fuzz_exact.symbolic;
 
 using namespace nimblecas;
 

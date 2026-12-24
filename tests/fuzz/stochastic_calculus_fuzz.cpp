@@ -10,7 +10,6 @@ import nimblecas.diff;
 import nimblecas.evalnum;
 import nimblecas.stochastic_calculus;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
 
 using namespace nimblecas;
 

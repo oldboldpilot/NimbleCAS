@@ -11,7 +11,8 @@ import nimblecas.bigratpoly.ratpoly;
 import nimblecas.core;
 import nimblecas.eigen;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.matrix;
+import nimblecas.fuzz_exact.ratpoly;
 import nimblecas.matrix;
 import nimblecas.ratpoly;
 

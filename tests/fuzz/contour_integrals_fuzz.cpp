@@ -10,7 +10,7 @@ import nimblecas.quadrature;
 import nimblecas.evalnum;
 import nimblecas.complex_expressions;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.symbolic;
 import nimblecas.contour_integrals;
 
 using namespace nimblecas;
