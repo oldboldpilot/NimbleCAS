@@ -113,6 +113,18 @@ auto scattering(TestContext& t) -> void {
     t.with(scatter([](double x) { return -3 / std::pow(std::cosh(x), 2); }, -20, 20, 0.3), "scatter gives a value", [&](const auto& value) {
         near(t, value.reflection, 0, 1e-8, "reflectionless");
     });
+    // Amplitudes by mpmath, which matches the waves at the two edges: a barrier of height 1.25 on (0.5, 2) for k = 1.2.
+    const auto wall = [](double x) { return x > 0.5 && x < 2 ? 1.25 : 0.0; };
+    const auto apart = [](std::complex<double> a, std::complex<double> b) { return std::abs(a - b); };
+    t.with(scatter_amplitudes(wall, -1, 3, 0.72, {.breakpoints = {0.5, 2}}), "amplitudes", [&](const ScatteringAmplitudes& s) {
+        near(t, apart(s.transmitted, {-0.0362328357705297844, -0.402709111039257448}), 0, 1e-11, "transmitted");
+        near(t, apart(s.reflected_left, {0.89024880723387548, -0.209689329048139332}) + apart(s.reflected_right, {0.913380900774881002, 0.0474118508145781785}), 0, 1e-11, "reflected on both sides");
+    });
+    // The step from 0 to 1 at x = 0: 2 k / (k + k') and (k - k') / (k + k').
+    t.with(scatter_amplitudes([](double x) { return x < 0 ? 0.0 : 1.0; }, -1, 1, 2, {.breakpoints = {0}}), "a step", [&](const ScatteringAmplitudes& s) {
+        near(t, apart(s.transmitted, 1 + r) + apart(s.reflected_left, r) + apart(s.reflected_right, -r), 0, 1e-11, "a step");
+    });
+    t.expect(!scatter_amplitudes(no_potential, 0, 1, -1), "no wave");
     // Hard sphere: the s wave shifts by -k R. Then a square well for l = 0.
     near(t, phase_shift(no_potential, 0, 0.5, 2, 2), -1, 1e-14, "hard sphere");
     near(t, phase_shift(no_potential, 0, 0.5, 4, 2), -1, 1e-9, "hard sphere inside");

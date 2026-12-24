@@ -6841,13 +6841,52 @@ target_sources(nimblecas_point_interactions PUBLIC
   FILE_SET CXX_MODULES FILES src/point_interactions/point_interactions.cppm)
 target_sources(nimblecas_point_interactions PRIVATE src/point_interactions/point_interactions.cpp)
 target_link_libraries(nimblecas_point_interactions
-  PUBLIC  nimblecas_core std_module
+  PUBLIC nimblecas_dense_matrix nimblecas_core std_module
   PRIVATE nimblecas_bessel_complex_order nimblecas_hypergeometric_functions nimblecas_railway nimblecas_special nimblecas_widefloat)
 add_executable(point_interactions_tests tests/point_interactions_tests.cpp)
 target_link_libraries(point_interactions_tests
   PRIVATE nimblecas_point_interactions  nimblecas_core nimblecas_testing std_module)
 add_test(NAME point_interactions_tests COMMAND point_interactions_tests)
-nimblecas_add_fuzz(point_interactions nimblecas_railway)
+nimblecas_add_fuzz(point_interactions nimblecas_railway nimblecas_dense_matrix)
+# ---- nimblecas.dyson_series : equations of Dyson and of Lippmann and Schwinger for matrices ----
+add_library(nimblecas_dyson_series ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_dyson_series PUBLIC
+  FILE_SET CXX_MODULES FILES src/dyson_series/dyson_series.cppm)
+target_sources(nimblecas_dyson_series PRIVATE src/dyson_series/dyson_series.cpp)
+target_link_libraries(nimblecas_dyson_series
+  PUBLIC nimblecas_dense_matrix nimblecas_core std_module
+  PRIVATE nimblecas_matrix_functions nimblecas_railway)
+add_executable(dyson_series_tests tests/dyson_series_tests.cpp)
+target_link_libraries(dyson_series_tests
+  PRIVATE nimblecas_dyson_series nimblecas_dense_matrix nimblecas_point_interactions nimblecas_core nimblecas_testing std_module)
+add_test(NAME dyson_series_tests COMMAND dyson_series_tests)
+nimblecas_add_fuzz(dyson_series nimblecas_railway nimblecas_dense_matrix)
+# ---- nimblecas.lippmann_schwinger : scattering by partial waves in momentum space and series of Born ----
+add_library(nimblecas_lippmann_schwinger ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_lippmann_schwinger PUBLIC
+  FILE_SET CXX_MODULES FILES src/lippmann_schwinger/lippmann_schwinger.cppm)
+target_sources(nimblecas_lippmann_schwinger PRIVATE src/lippmann_schwinger/lippmann_schwinger.cpp)
+target_link_libraries(nimblecas_lippmann_schwinger
+  PUBLIC  nimblecas_core std_module
+  PRIVATE nimblecas_collocation nimblecas_eigensolve nimblecas_matrix_functions nimblecas_quadrature nimblecas_railway nimblecas_special)
+add_executable(lippmann_schwinger_tests tests/lippmann_schwinger_tests.cpp)
+target_link_libraries(lippmann_schwinger_tests
+  PRIVATE nimblecas_lippmann_schwinger nimblecas_special nimblecas_wave_mechanics nimblecas_core nimblecas_testing std_module)
+add_test(NAME lippmann_schwinger_tests COMMAND lippmann_schwinger_tests)
+nimblecas_add_fuzz(lippmann_schwinger nimblecas_railway nimblecas_wave_mechanics)
+# ---- nimblecas.lattice_green : Green functions of tight-binding lattices, recursion ----
+add_library(nimblecas_lattice_green ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_lattice_green PUBLIC
+  FILE_SET CXX_MODULES FILES src/lattice_green/lattice_green.cppm)
+target_sources(nimblecas_lattice_green PRIVATE src/lattice_green/lattice_green.cpp)
+target_link_libraries(nimblecas_lattice_green
+  PUBLIC  nimblecas_core std_module
+  PRIVATE nimblecas_elliptic_integrals nimblecas_railway)
+add_executable(lattice_green_tests tests/lattice_green_tests.cpp)
+target_link_libraries(lattice_green_tests
+  PRIVATE nimblecas_lattice_green  nimblecas_core nimblecas_testing std_module)
+add_test(NAME lattice_green_tests COMMAND lattice_green_tests)
+nimblecas_add_fuzz(lattice_green nimblecas_railway)
 # ---- nimblecas.connecting_orbits : homoclinic and heteroclinic orbits ----
 add_library(nimblecas_connecting_orbits ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_connecting_orbits PUBLIC

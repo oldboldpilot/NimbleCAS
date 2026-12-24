@@ -16,6 +16,7 @@ export module nimblecas.point_interactions;
 
 import std;
 import nimblecas.core;
+import nimblecas.dense_matrix;
 
 export namespace nimblecas::green {
 
@@ -31,7 +32,7 @@ struct PointInteractions {
 
 [[nodiscard]] auto point_green(const PointInteractions& p, std::complex<double> energy, std::span<const double> x, std::span<const double> y) -> Result<std::complex<double>>;
 // T_ij, in the order of the centers; symmetric, not Hermitian.
-[[nodiscard]] auto point_t_matrix(const PointInteractions& p, std::complex<double> energy) -> Result<std::vector<std::vector<std::complex<double>>>>;
+[[nodiscard]] auto point_t_matrix(const PointInteractions& p, std::complex<double> energy) -> Result<DenseMatrix>;
 // The levels below 0 in increasing order, with their multiplicity: by the number of negative eigenvalues of T^-1, so that none is missed whose decay length is
 // below about 1e60 times that of the strongest center.
 [[nodiscard]] auto point_levels(const PointInteractions& p) -> Result<std::vector<double>>;

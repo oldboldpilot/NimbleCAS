@@ -76,6 +76,16 @@ struct Scattering {
 [[nodiscard]] auto scatter(const Potential& v, double a, double b, double energy, const WaveOptions& options = {})
     -> Result<Scattering>;
 
+// The amplitudes for the same potentials, with the wave numbers k at the left and k' at the right end and x from 0: exp(i k x) from the left becomes transmitted exp(i k' x), and
+// reflected_left exp(-i k x) comes back; exp(-i k' x) from the right becomes reflected_right exp(i k' x), and k' / k transmitted exp(-i k x).
+struct ScatteringAmplitudes {
+    std::complex<double> transmitted;
+    std::complex<double> reflected_left;
+    std::complex<double> reflected_right;
+    double error = 0.0;  // estimated, absolute
+};
+[[nodiscard]] auto scatter_amplitudes(const Potential& v, double a, double b, double energy, const WaveOptions& options = {}) -> Result<ScatteringAmplitudes>;
+
 // The phase shift, in (-pi/2, pi/2], of a potential that is 0 beyond `radius`, for the wave number
 // k > 0. Inside `core` >= 0 the potential is infinite.
 [[nodiscard]] auto phase_shift(const Potential& v, std::int64_t l, double k, double radius, double core = 0.0,

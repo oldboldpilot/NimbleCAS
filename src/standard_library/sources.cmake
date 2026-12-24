@@ -77,6 +77,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_draw.cpp
   src/standard_library/bind_dsp.cpp
   src/standard_library/bind_dynamics.cpp
+  src/standard_library/bind_dyson_series.cpp
   src/standard_library/bind_eigen.cpp
   src/standard_library/bind_eigensolve.cpp
   src/standard_library/bind_elementary.cpp
@@ -165,6 +166,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_lame_functions.cpp
   src/standard_library/bind_laplace.cpp
   src/standard_library/bind_latex.cpp
+  src/standard_library/bind_lattice_green.cpp
   src/standard_library/bind_legendre_general.cpp
   src/standard_library/bind_level_units.cpp
   src/standard_library/bind_lie.cpp
@@ -172,6 +174,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_linear_systems.cpp
   src/standard_library/bind_linear_systems_exact.cpp
   src/standard_library/bind_linear_systems_symbolic.cpp
+  src/standard_library/bind_lippmann_schwinger.cpp
   src/standard_library/bind_logic.cpp
   src/standard_library/bind_logic_parser.cpp
   src/standard_library/bind_lp.cpp
@@ -437,6 +440,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_draw
   nimblecas_dsp
   nimblecas_dynamics
+  nimblecas_dyson_series
   nimblecas_eigen
   nimblecas_eigensolve
   nimblecas_elementary
@@ -527,11 +531,13 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_lame_functions
   nimblecas_laplace
   nimblecas_latex
+  nimblecas_lattice_green
   nimblecas_legendre_general
   nimblecas_level_units
   nimblecas_lie
   nimblecas_limits
   nimblecas_linear_systems
+  nimblecas_lippmann_schwinger
   nimblecas_logic
   nimblecas_logic_parser
   nimblecas_lp

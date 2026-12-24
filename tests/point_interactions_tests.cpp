@@ -41,9 +41,9 @@ auto kernels(TestContext& t) -> void {
 
 auto matrices(TestContext& t) -> void {
     // One center: T = g / (1 + i m g / k), and 2 pi / m / (1 / a + i k).
-    t.expect(point_t_matrix({.mass = 2, .centers = {{7}}, .strengths = {3}}, 1).transform([&](const auto& m) { return m.size() == 1 && near(m.front().front(), 3.0 / Z{1, 3}); }) == true, "the line");
-    t.expect(point_t_matrix({.mass = 2, .centers = {{0, 0, 7}}, .strengths = {0.25}}, 1).transform([&](const auto& m) { return near(m.front().front(), kPi / Z{4, 2}); }) == true, "space");
-    t.expect(point_t_matrix({.centers = {{0}, {1}, {2}}, .strengths = {1, 0, 1}}, 2).transform([](const auto& m) { return m.size() == 3 && m[1] == std::vector<Z>(3) && m[0][1] == 0.0 && m[0][2] == m[2][0] && m[0][2] != 0.0; }) == true, "a center that does nothing");
+    t.expect(point_t_matrix({.mass = 2, .centers = {{7}}, .strengths = {3}}, 1).transform([&](const auto& m) { return m.rows() == 1 && near(m(0, 0), 3.0 / Z{1, 3}); }) == true, "the line");
+    t.expect(point_t_matrix({.mass = 2, .centers = {{0, 0, 7}}, .strengths = {0.25}}, 1).transform([&](const auto& m) { return near(m(0, 0), kPi / Z{4, 2}); }) == true, "space");
+    t.expect(point_t_matrix({.centers = {{0}, {1}, {2}}, .strengths = {1, 0, 1}}, 2).transform([](const auto& m) { return m.rows() == 3 && std::ranges::equal(m.row(1), std::vector<Z>(3)) && m(0, 1) == 0.0 && m(0, 2) == m(2, 0) && m(0, 2) != 0.0; }) == true, "a center that does nothing");
     // |t|^2 + |r|^2 = 1, with t = 1 / (1 + i m g / k).
     const PointInteractions one{.centers = {{0.5}}, .strengths = {2}};
     t.with(point_transition(one, Point{4}, Point{4}), "forward", [&](Z f) { t.expect(near(1.0 - Z{0, 0.25} * f, 1.0 / Z{1, 0.5}), "transmitted"); });
@@ -65,7 +65,7 @@ auto levels(TestContext& t) -> void {
     const PointInteractions one{.centers = {{0}}, .strengths = {-2}};
     t.expect(point_green(one, -2, Point{1}, Point{2}) == kDomain && point_t_matrix(one, -2) == kDomain, "at a level");
     // Strengths of any size: only the product with the lengths matters.
-    t.expect(point_t_matrix({.centers = {{0, 0, 0}}, .strengths = {1e200}}, 1e-300).transform([](const auto& m) { return near(m.front().front(), 2 * kPi / Z{1e-200, std::sqrt(2e-300)}); }) == true && are(point_levels({.centers = {{0}}, .strengths = {-1e140}}), {-5e279}), "a strong center");
+    t.expect(point_t_matrix({.centers = {{0, 0, 0}}, .strengths = {1e200}}, 1e-300).transform([](const auto& m) { return near(m(0, 0), 2 * kPi / Z{1e-200, std::sqrt(2e-300)}); }) == true && are(point_levels({.centers = {{0}}, .strengths = {-1e140}}), {-5e279}), "a strong center");
 }
 
 auto time(TestContext& t) -> void {
