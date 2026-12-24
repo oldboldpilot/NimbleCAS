@@ -26,10 +26,8 @@
 //     weights are dyadic (1/2, 1/4) the double round-trip is in fact bit-exact.
 //     The tabulated bior filter PAIRS are exposed via biorthogonal_filters() for
 //     inspection / sum-rule checks, but the transform is driven by the lifting.
-//   * Directional multiscale systems — CURVELETS and SHEARLETS — need a 2D framing
-//     (parabolic scaling, shear/rotation, wedge tiling of the frequency plane) that
-//     is out of scope for this first module. They are HONEST not_implemented stubs;
-//     they are NOT faked.
+//   * curvelet_transform_2d and shearlet_transform_2d split the frequency plane by direction on ONE
+//     scale, with sharp cuts. The bands add up to the image.
 //
 // Railway-oriented (Rule 32): every fallible entry point returns Result<T>. An
 // odd-length signal where an even length is required -> domain_error; a mismatched
@@ -41,6 +39,7 @@ export module nimblecas.wavelets;
 import std;
 import nimblecas.core;
 import nimblecas.ratpoly.rational;
+export import nimblecas.wavelets.filters;
 
 // ===========================================================================
 // Internal (module-linkage) helpers — not exported.
@@ -98,49 +97,6 @@ struct HaarDecomposition {
 [[nodiscard]] auto haar_lifting_inverse(std::span<const Rational> approx,
                                         std::span<const Rational> detail)
     -> Result<std::vector<Rational>>;
-
-// ---------------------------------------------------------------------------
-// NUMERICAL orthogonal filter banks (Daubechies / Symlet / Coiflet).
-// ---------------------------------------------------------------------------
-// analysis_lo/analysis_hi are the decomposition filters; synthesis_lo/synthesis_hi
-// are the reconstruction filters used by the transpose-convolution synthesis. For an
-// ORTHOGONAL wavelet the synthesis filters equal the analysis filters (the synthesis
-// is the adjoint of analysis). Coefficients are IRRATIONAL — this is numerical.
-struct FilterBank {
-    std::vector<double> analysis_lo;
-    std::vector<double> analysis_hi;
-    std::vector<double> synthesis_lo;
-    std::vector<double> synthesis_hi;
-};
-
-enum class Family : std::uint8_t { daubechies, symlet, coiflet };
-
-// Build an orthogonal filter bank from a low-pass analysis filter (analysis_lo).
-[[nodiscard]] auto make_orthogonal(std::vector<double> lo) -> FilterBank;
-
-[[nodiscard]] auto daubechies(int order) -> Result<FilterBank>;
-
-[[nodiscard]] auto symlet(int order) -> Result<FilterBank>;
-
-[[nodiscard]] auto coiflet(int order) -> Result<FilterBank>;
-
-[[nodiscard]] auto orthogonal_filters(Family fam, int order) -> Result<FilterBank>;
-
-// ---- sum-rule / orthogonality diagnostics (all NUMERICAL) ----
-
-// Low-pass sum rule: Sum h_k should equal sqrt(2) for a normalised scaling filter.
-[[nodiscard]] auto lowpass_sum(std::span<const double> h) -> double;
-
-// Vanishing-moment test on the LOW-PASS filter as the task states it:
-//   Sum_k (-1)^k k^m h_k == 0 for m = 0 .. p-1 (p vanishing moments).
-[[nodiscard]] auto lowpass_alternating_moment(std::span<const double> h, int m) -> double;
-
-// Equivalent high-pass moment: Sum_k k^m g_k, which vanishes for m = 0 .. p-1.
-[[nodiscard]] auto highpass_moment(std::span<const double> g, int m) -> double;
-
-// Double-shift autocorrelation of the low-pass minus the Kronecker delta:
-//   ( Sum_k h_k h_{k+2m} ) - delta_{m,0}. Should be ~0 for an orthonormal filter.
-[[nodiscard]] auto orthogonality_defect(std::span<const double> h, int m) -> double;
 
 // ---------------------------------------------------------------------------
 // NUMERICAL decimated DWT / IDWT (periodic Mallat filter bank).
@@ -213,7 +169,7 @@ struct SwtLevel {
 // ---------------------------------------------------------------------------
 
 // Complex Morlet: psi(t) = pi^{-1/4} (e^{i w0 t} - e^{-w0^2/2}) e^{-t^2/2}. The
-// second term enforces the (near-)zero-mean admissibility condition.
+// second term enforces the (near-)zero-mean admissibility condition. NaN when w0 t overflows.
 [[nodiscard]] auto morlet(double t, double omega0 = 5.0) -> std::complex<double>;
 
 // Real Morlet: the real part of the complex Morlet.
@@ -244,7 +200,8 @@ struct SwtLevel {
 // Continuous wavelet transform over a scale grid:
 //   W(a, b) = (1/sqrt(a)) Sum_t x[t] conj(psi((t - b)/a))
 // evaluated at integer translations b = 0 .. n-1. Row i corresponds to scales[i];
-// each row has n columns. NUMERICAL. A non-positive scale -> domain_error.
+// each row has n columns. NUMERICAL. domain_error for a scale that is not positive and finite, an empty
+// psi or a signal with a number that is not finite; undefined_value where psi gives such a number.
 [[nodiscard]] auto cwt(std::span<const double> signal, std::span<const double> scales,
                        const std::function<std::complex<double>(double)>& psi)
     -> Result<std::vector<std::vector<std::complex<double>>>>;

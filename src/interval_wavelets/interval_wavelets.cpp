@@ -8,94 +8,17 @@ import nimblecas.core;
 import nimblecas.dense_matrix;
 import nimblecas.railway;
 import nimblecas.wavelet_design;
+import nimblecas.wavelets.filters;
+import nimblecas.wide_dense;
 import nimblecas.widefloat;
 
 namespace nimblecas::interval_wavelets {
 namespace {
 
-// --- Matrices of 512 bits -------------------------------------------------------------------
-
-using WideRow = std::vector<WideReal>;
-using WideRows = std::vector<WideRow>;
-
-auto wide_zeros(std::size_t rows, std::size_t cols) -> WideRows { return WideRows(rows, WideRow(cols)); }
-auto wide_dot(const WideRow& a, const WideRow& b) -> WideReal { return std::transform_reduce(a.begin(), a.end(), b.begin(), WideReal{}); }
-// target += factor * source
-auto accumulate_row(WideRow& target, const WideReal& factor, const WideRow& source) -> void {
-    std::ranges::transform(target, source, target.begin(), [&factor](const WideReal& t, const WideReal& s) { return t + factor * s; });
-}
-auto wide_product(const WideRows& a, const WideRows& b) -> WideRows {
-    WideRows out = wide_zeros(a.size(), b.front().size());
-    for (std::size_t i = 0; i < a.size(); ++i) {
-        for (std::size_t k = 0; k < b.size(); ++k) {
-            accumulate_row(out[i], a[i][k], b[k]);
-        }
-    }
-    return out;
-}
-auto wide_transpose(const WideRows& a) -> WideRows {
-    WideRows out = wide_zeros(a.front().size(), a.size());
-    for (std::size_t i = 0; i < a.size(); ++i) {
-        for (std::size_t j = 0; j < out.size(); ++j) {
-            out[j][i] = a[i][j];
-        }
-    }
-    return out;
-}
-// X with A X = B, by elimination with pivots. The entries are undefined for a singular A.
-auto wide_solution(WideRows a, WideRows b) -> WideRows {
-    const std::size_t n = a.size();
-    for (std::size_t k = 0; k < n; ++k) {
-        std::size_t pivot = k;
-        for (std::size_t i = k + 1; i < n; ++i) {
-            pivot = a[i][k].abs() > a[pivot][k].abs() ? i : pivot;
-        }
-        std::swap(a[k], a[pivot]);
-        std::swap(b[k], b[pivot]);
-        for (std::size_t i = 0; i < n; ++i) {
-            if (i != k) {
-                const WideReal factor = -(a[i][k] / a[k][k]);
-                accumulate_row(a[i], factor, a[k]);
-                accumulate_row(b[i], factor, b[k]);
-            }
-        }
-    }
-    for (std::size_t k = 0; k < n; ++k) {
-        std::ranges::for_each(b[k], [&pivot = a[k][k]](WideReal& x) { x /= pivot; });
-    }
-    return b;
-}
-auto wide_identity(std::size_t n) -> WideRows {
-    WideRows out = wide_zeros(n, n);
-    for (std::size_t i = 0; i < n; ++i) {
-        out[i][i] = 1.0;
-    }
-    return out;
-}
-// The lower triangular L with L L^T = a.
-auto wide_cholesky(const WideRows& a) -> WideRows {
-    WideRows l = wide_zeros(a.size(), a.size());
-    for (std::size_t i = 0; i < a.size(); ++i) {
-        for (std::size_t j = 0; j <= i; ++j) {
-            const WideReal rest = a[i][j] - wide_dot(l[i], l[j]);
-            l[i][j] = i == j ? wide_sqrt(rest) : rest / l[j][j];
-        }
-    }
-    return l;
-}
-auto rounded(const WideRow& row) -> Result<std::vector<double>> {
-    return try_transform(row, [](const WideReal& x) { return x.rounded(); });
-}
-auto rounded(const WideRows& a) -> Result<RealMatrix> {
-    return try_transform(a, [](const WideRow& row) { return rounded(row); }).and_then([](const std::vector<std::vector<double>>& rows) {
-        return RealMatrix::from_rows(rows);
-    });
-}
-
 // --- The interior filter --------------------------------------------------------------------
 
 // One Newton step for the 2N taps from sum h_i h_(i+2s) = [s = 0] and sum (-1)^i i^m h_i = 0, s, m < N.
-auto correction(const WideRow& h) -> WideRow {
+auto correction(const WideRow& h) -> Result<WideRow> {
     const std::size_t taps = h.size();
     const std::size_t moments = taps / 2;
     WideRows jacobian;
@@ -106,7 +29,7 @@ auto correction(const WideRow& h) -> WideRow {
         later.resize(taps);
         WideRow both(2 * s);
         both.append_range(h | std::views::take(taps - 2 * s));
-        accumulate_row(both, 1.0, later);
+        wide_accumulate(both, 1.0, later);
         jacobian.push_back(std::move(both));
         residual.push_back({WideReal{s == 0 ? 1.0 : 0.0} - wide_dot(h, later)});
     }
@@ -121,27 +44,36 @@ auto correction(const WideRow& h) -> WideRow {
             weights[i] *= WideReal{static_cast<double>(i)};
         }
     }
-    return wide_transpose(wide_solution(std::move(jacobian), std::move(residual))).front();
+    return wide_solve(std::move(jacobian), std::move(residual)).transform([](const WideRows& x) { return wide_transpose(x).front(); });
 }
 constexpr std::int64_t kFilterBits = 440;
 constexpr double kLargestChange = 1e-8;  // of a tap: rounded taps, not another filter
 auto largest(const WideRow& v) -> WideReal {
     return std::ranges::fold_left(v, WideReal{}, [](const WideReal& most, const WideReal& x) { return x.abs() <= most ? most : x.abs(); });
 }
+struct Polished {
+    WideRow h;
+    WideRow moved;  // from the taps that were given
+    int steps{};
+    bool settled{};
+};
 auto exact_filter(std::span<const double> low_pass) -> Result<WideRow> {
-    WideRow h(low_pass.begin(), low_pass.end());
-    WideRow moved(h.size());
-    bool settled = false;
-    for (int step = 0; step < 10 && !settled; ++step) {
-        const WideRow by = correction(h);
-        accumulate_row(h, 1.0, by);
-        accumulate_row(moved, 1.0, by);
-        const WideReal most = largest(by);
-        settled = most.defined() && most.exponent() < -kFilterBits;
-    }
-    // The equations hold for -h too. An undefined number fails every comparison.
-    const bool same = settled && largest(moved) <= WideReal{kLargestChange} && std::reduce(h.begin(), h.end(), WideReal{}) > WideReal{};
-    return same ? Result<WideRow>{std::move(h)} : make_error<WideRow>(MathError::domain_error);
+    return try_while(Polished{.h = WideRow(low_pass.begin(), low_pass.end()), .moved = WideRow(low_pass.size())},
+                     [](const Polished& p) { return !p.settled && p.steps < 10; },
+                     [](Polished p) {
+                         return correction(p.h).transform([&p](const WideRow& by) {
+                             wide_accumulate(p.h, 1.0, by);
+                             wide_accumulate(p.moved, 1.0, by);
+                             p.settled = largest(by).exponent() < -kFilterBits;
+                             ++p.steps;
+                             return std::move(p);
+                         });
+                     })
+        .and_then([](Polished p) {
+            // The equations hold for -h too.
+            const bool same = p.settled && largest(p.moved) <= WideReal{kLargestChange} && std::reduce(p.h.begin(), p.h.end(), WideReal{}) > WideReal{};
+            return same ? Result<WideRow>{std::move(p.h)} : make_error<WideRow>(MathError::domain_error);
+        });
 }
 
 // --- The edge filters -----------------------------------------------------------------------
@@ -160,11 +92,25 @@ struct WideEdge {
     WideRows from_samples;
     WideRows to_samples;
 };
+// The solution of G = Q G Q^T + A A^T, for a Q with the spectral radius 2^(-1/2): 2^11 terms of the sum of
+// Q^i A A^T Q^Ti leave out less than 2^-512.
+auto gram_matrix(const WideRows& q, const WideRows& a) -> WideRows {
+    WideRows gram = wide_product(a, wide_transpose(a));
+    WideRows power = q;
+    for (int doubling = 0; doubling < 11; ++doubling) {
+        const WideRows more = wide_product(wide_product(power, gram), wide_transpose(power));
+        for (std::size_t i = 0; i < gram.size(); ++i) {
+            wide_accumulate(gram[i], 1.0, more[i]);
+        }
+        power = wide_product(power, power);
+    }
+    return gram;
+}
 // Let phi_m(x) = phi(x - m) with support [m - N + 1, m + N]. The functions e_k = sum over m <= k of C(N-1-m, N-1-k) phi_m,
 // cut at 0, span the polynomials of degree < N at the edge, and e_k ends at N + k. At half the scale they are
 // e_k = sum q_kj phi_j over j, with q_kj = sum C(N-1-m, N-1-k) h_(j-2m). For j < N that is a combination of the e_i
 // again, so e = Q e(2x) + A phi(2x) with N x N and N x (2N-1) matrices, and the Gram matrix is G = Q G Q^T + A A^T.
-auto edge_filters(const WideRow& h) -> WideEdge {
+auto edge_filters(const WideRow& h) -> Result<WideEdge> {
     const auto n = static_cast<std::int64_t>(h.size() / 2);
     const auto size = static_cast<std::size_t>(n);
     const auto weight = [n](std::int64_t m, std::int64_t k) { return m <= k ? choose(n - 1 - m, n - 1 - k) : WideReal{}; };
@@ -191,28 +137,22 @@ auto edge_filters(const WideRow& h) -> WideEdge {
             far[k][j] = refined(size + j);
         }
     }
-    const WideRows q = wide_transpose(wide_solution(values, wide_transpose(near)));
-    // The spectral radius of Q is 2^(-1/2), and 2^11 terms of the sum of Q^i A A^T Q^Ti leave out less than 2^-512.
-    WideRows gram = wide_product(far, wide_transpose(far));
-    WideRows power = q;
-    for (int doubling = 0; doubling < 11; ++doubling) {
-        const WideRows more = wide_product(wide_product(power, gram), wide_transpose(power));
-        for (std::size_t i = 0; i < size; ++i) {
-            accumulate_row(gram[i], 1.0, more[i]);
-        }
-        power = wide_product(power, power);
-    }
-    // e = L o with orthonormal o; o_k ends where e_k does.
-    const WideRows lower = wide_cholesky(gram);
-    WideRows low = wide_solution(lower, wide_product(q, lower));
-    const WideRows outer = wide_solution(lower, far);
-    for (std::size_t k = 0; k < size; ++k) {
-        low[k].append_range(outer[k]);
-    }
-    // Samples p(j) = sum of a_i weight(j, i) belong to the function sum of a_i e_i.
-    WideRows from_samples = wide_product(wide_transpose(lower), wide_solution(values, wide_identity(size)));
-    WideRows to_samples = wide_solution(from_samples, wide_identity(size));
-    return {.low = std::move(low), .from_samples = std::move(from_samples), .to_samples = std::move(to_samples)};
+    return zip_results(wide_solve(values, wide_transpose(near)), wide_solve(values, wide_identity(size)))
+        .and_then(unpacked([&](const WideRows& q_transposed, const WideRows& to_powers) {
+            const WideRows q = wide_transpose(q_transposed);
+            return wide_cholesky(gram_matrix(q, far)).and_then([&](const WideRows& lower) {
+                // e = L o with orthonormal o; o_k ends where e_k does. Samples p(j) = sum of a_i weight(j, i) belong to
+                // the function sum of a_i e_i.
+                const WideRows from_samples = wide_product(wide_transpose(lower), to_powers);
+                return zip_results(wide_solve(lower, wide_product(q, lower)), wide_solve(lower, far), wide_solve(from_samples, wide_identity(size)))
+                    .transform(unpacked([&](WideRows low, const WideRows& outer, WideRows to_samples) {
+                        for (std::size_t k = 0; k < size; ++k) {
+                            low[k].append_range(outer[k]);
+                        }
+                        return WideEdge{.low = std::move(low), .from_samples = from_samples, .to_samples = std::move(to_samples)};
+                    }));
+            });
+        }));
 }
 // Row k of a table of edge filters ends at N + 2k, by the supports; what stands behind is rounding.
 auto cut_rows(WideRows& rows) -> void {
@@ -229,7 +169,7 @@ auto edge_wavelets(const WideRows& low, const WideReal& outermost) -> WideRows {
     WideRows rest = wide_zeros(n + 1, 3 * n - 1);
     for (std::size_t j = 0; j <= n; ++j) {
         rest[j][j] = 1.0;
-        std::ranges::for_each(low, [&](const WideRow& row) { accumulate_row(rest[j], -row[j], row); });
+        std::ranges::for_each(low, [&](const WideRow& row) { wide_accumulate(rest[j], -row[j], row); });
     }
     WideRows out;
     for (std::size_t k = n; k-- > 0;) {
@@ -238,14 +178,14 @@ auto edge_wavelets(const WideRows& low, const WideReal& outermost) -> WideRows {
         const WideRow chosen = std::move(*best);
         rest.erase(best);
         for (WideRow& row : rest) {
-            accumulate_row(row, -(row[last] / chosen[last]), chosen);
+            wide_accumulate(row, -(row[last] / chosen[last]), chosen);
         }
         out.push_back(chosen);
     }
     std::ranges::reverse(out);
     for (std::size_t k = 0, last = n; k < n; ++k, last += 2) {
         for (std::size_t i = 0; i < k; ++i) {
-            accumulate_row(out[k], -wide_dot(out[k], out[i]), out[i]);
+            wide_accumulate(out[k], -wide_dot(out[k], out[i]), out[i]);
         }
         const WideReal length = wide_sqrt(wide_dot(out[k], out[k]));
         const bool flip = out[k][last].negative() != outermost.negative();
@@ -255,12 +195,13 @@ auto edge_wavelets(const WideRows& low, const WideReal& outermost) -> WideRows {
     return out;
 }
 auto edge(const WideRow& h, const WideReal& outermost) -> Result<EdgeFilters> {
-    WideEdge wide = edge_filters(h);
-    cut_rows(wide.low);
-    return zip_results(rounded(wide.low), rounded(edge_wavelets(wide.low, outermost)), rounded(wide.from_samples), rounded(wide.to_samples))
-        .transform(unpacked([](RealMatrix low, RealMatrix high, RealMatrix from, RealMatrix to) {
-            return EdgeFilters{.low = std::move(low), .high = std::move(high), .from_samples = std::move(from), .to_samples = std::move(to)};
-        }));
+    return edge_filters(h).and_then([&outermost](WideEdge wide) {
+        cut_rows(wide.low);
+        return zip_results(wide_rounded(wide.low), wide_rounded(edge_wavelets(wide.low, outermost)), wide_rounded(wide.from_samples), wide_rounded(wide.to_samples))
+            .transform(unpacked([](RealMatrix low, RealMatrix high, RealMatrix from, RealMatrix to) {
+                return EdgeFilters{.low = std::move(low), .high = std::move(high), .from_samples = std::move(from), .to_samples = std::move(to)};
+            }));
+    });
 }
 
 // --- The transform ----------------------------------------------------------------------------
@@ -360,12 +301,9 @@ auto interval_bank(std::span<const double> low_pass) -> Result<IntervalBank> {
     return exact_filter(low_pass).and_then([](const WideRow& h) {
         const WideRow mirrored(h.rbegin(), h.rend());
         // The high-pass filter begins with the last tap of h and ends with minus the first one.
-        return zip_results(rounded(h), edge(h, -h.front()), edge(mirrored, h.back()))
+        return zip_results(wide_rounded(h), edge(h, -h.front()), edge(mirrored, h.back()))
             .transform(unpacked([](std::vector<double> low, EdgeFilters left, EdgeFilters right) {
-                std::vector<double> high(low.rbegin(), low.rend());
-                for (std::size_t i = 1; i < high.size(); i += 2) {
-                    high[i] = -high[i];
-                }
+                std::vector<double> high = wavelets::make_orthogonal(low).analysis_hi;
                 return IntervalBank{.moments = high.size() / 2, .low = std::move(low), .high = std::move(high), .left = std::move(left), .right = std::move(right)};
             }));
     });

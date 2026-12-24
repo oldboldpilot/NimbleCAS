@@ -75,7 +75,7 @@ computed-subscript 7 src/stats/stats.cpp
 computed-subscript 2 src/stochastic/stochastic.cpp
 computed-subscript 24 src/svd/svd.cpp
 computed-subscript 6 src/taskdag_sgee/taskdag_sgee.cppm
-computed-subscript 60 src/wavelets/wavelets.cpp
+computed-subscript 59 src/wavelets/wavelets.cpp
 computed-subscript 12 src/yieldcurve/yieldcurve.cpp
 computed-subscript 1 tests/analytics_tests.cpp
 computed-subscript 2 tests/bigcombinatorics_tests.cpp

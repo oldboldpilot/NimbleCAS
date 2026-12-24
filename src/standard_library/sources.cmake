@@ -76,6 +76,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_doubledouble.cpp
   src/standard_library/bind_draw.cpp
   src/standard_library/bind_dsp.cpp
+  src/standard_library/bind_dual_tree.cpp
   src/standard_library/bind_dynamics.cpp
   src/standard_library/bind_eigen.cpp
   src/standard_library/bind_eigensolve.cpp
@@ -340,6 +341,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_wave_mechanics.cpp
   src/standard_library/bind_wavelet_design.cpp
   src/standard_library/bind_wavelets.cpp
+  src/standard_library/bind_wavelets_filters.cpp
   src/standard_library/bind_webexport.cpp
   src/standard_library/bind_yieldcurve.cpp
   src/standard_library/bind_zero_test.cpp
@@ -433,6 +435,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_doubledouble
   nimblecas_draw
   nimblecas_dsp
+  nimblecas_dual_tree
   nimblecas_dynamics
   nimblecas_eigen
   nimblecas_eigensolve

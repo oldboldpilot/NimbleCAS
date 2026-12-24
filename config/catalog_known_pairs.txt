@@ -161,7 +161,6 @@ extrapolation.theta theta_functions.complex_theta
 extremal_combinatorics.binomial_cascade sorting.cascade_distribution
 fft.convolve integers.dirichlet_convolution
 fft.convolve transforms.exact_convolution
-filters.orthogonal_bank wavelets.make_orthogonal
 filters.transfer_to_state_space linear_systems.to_state_space
 finite_field.Field numberfield.Field
 floquet.mathieu_exponent special.mathieu_a

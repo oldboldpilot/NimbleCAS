@@ -372,6 +372,9 @@ constexpr unsigned char page_draw[] = {
 constexpr unsigned char page_dsp[] = {
 #embed "../../docs/reference/dsp.md"
 };
+constexpr unsigned char page_dual_tree[] = {
+#embed "../../docs/reference/dual_tree.md"
+};
 constexpr unsigned char page_dynamics[] = {
 #embed "../../docs/reference/dynamics.md"
 };
@@ -1443,6 +1446,9 @@ constexpr unsigned char page_webkernel[] = {
 constexpr unsigned char page_weyl_algebra[] = {
 #embed "../../docs/reference/weyl_algebra.md"
 };
+constexpr unsigned char page_wide_dense[] = {
+#embed "../../docs/reference/wide_dense.md"
+};
 constexpr unsigned char page_wide_linear_ode[] = {
 #embed "../../docs/reference/wide_linear_ode.md"
 };
@@ -1623,6 +1629,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/doubledouble.md", .bytes = page_doubledouble},
         {.path = "docs/reference/draw.md", .bytes = page_draw},
         {.path = "docs/reference/dsp.md", .bytes = page_dsp},
+        {.path = "docs/reference/dual_tree.md", .bytes = page_dual_tree},
         {.path = "docs/reference/dynamics.md", .bytes = page_dynamics},
         {.path = "docs/reference/eigen.md", .bytes = page_eigen},
         {.path = "docs/reference/eigensolve.md", .bytes = page_eigensolve},
@@ -1980,6 +1987,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/webexport.md", .bytes = page_webexport},
         {.path = "docs/reference/webkernel.md", .bytes = page_webkernel},
         {.path = "docs/reference/weyl_algebra.md", .bytes = page_weyl_algebra},
+        {.path = "docs/reference/wide_dense.md", .bytes = page_wide_dense},
         {.path = "docs/reference/wide_linear_ode.md", .bytes = page_wide_linear_ode},
         {.path = "docs/reference/wide_tridiagonal.md", .bytes = page_wide_tridiagonal},
         {.path = "docs/reference/widefloat.md", .bytes = page_widefloat},

@@ -33,5 +33,4 @@ stochastic
 symconst
 taskdag
 taskdag_sgee
-wavelets
 webexport
