@@ -35,3 +35,4 @@ multiple_gamma.*barnes_g special.barnes_g the Barnes G function of a complex arg
 rational_tools.row_of * nimblecas.matrix has no such member; the others belong to matrices of other numbers
 rational_tools.column_of * nimblecas.matrix has no such member; the others belong to matrices of other numbers
 rational_tools.matrix_of * a matrix of Rational from rows of BigRational, or overflow; the other goes the other way
+mittag_leffler.mittag_leffler fractional.mittag_leffler the sum of given principal parts, not the function E_(a,b)

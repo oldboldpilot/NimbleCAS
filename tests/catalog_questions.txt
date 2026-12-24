@@ -343,7 +343,6 @@ finite blaschke product = blaschke_maps.FiniteBlaschke, blaschke_maps.blaschke, 
 nevanlinna pick interpolation = blaschke_maps.nevanlinna_pick, blaschke_maps.pick_matrix
 critical points of a blaschke product = blaschke_maps.blaschke_critical_points
 order of an entire function = entire_growth.growth_of_expr, entire_growth.growth_from_coefficient_ratio
-hadamard factorization = entire_growth.growth_of_expr, entire_growth.EntireGrowth
 type of an entire function = entire_growth.growth_of_expr, entire_growth.growth_from_coefficient_ratio
 genus of an entire function = entire_growth.growth_of_expr, entire_growth.growth_from_zero_power
 exponent of convergence of zeros = entire_growth.growth_from_zero_power, entire_growth.growth_of_expr

@@ -17,8 +17,27 @@ import nimblecas.entire_growth;
 
 namespace nimblecas {
 template <>
-struct Conversion<nimblecas::GrowthValue> {
-    static inline auto to(const nimblecas::GrowthValue& x) -> Value { return Value{Record{Field{"infinite", Conversion<std::remove_cvref_t<decltype(x.infinite)>>::to(x.infinite)}, Field{"value", Conversion<std::remove_cvref_t<decltype(x.value)>>::to(x.value)}}}; }
+struct Conversion<nimblecas::EntireFunction> {
+    static constexpr std::string_view name = "one of sine, cosine, sinh, cosh, reciprocal_gamma, airy_ai, airy_bi, bessel_j, bessel_i, error_function, jacobi_theta, riemann_xi, as text";
+    static constexpr auto table = std::to_array<std::pair<std::string_view, nimblecas::EntireFunction>>({{"sine", nimblecas::EntireFunction::sine}, {"cosine", nimblecas::EntireFunction::cosine}, {"sinh", nimblecas::EntireFunction::sinh}, {"cosh", nimblecas::EntireFunction::cosh}, {"reciprocal_gamma", nimblecas::EntireFunction::reciprocal_gamma}, {"airy_ai", nimblecas::EntireFunction::airy_ai}, {"airy_bi", nimblecas::EntireFunction::airy_bi}, {"bessel_j", nimblecas::EntireFunction::bessel_j}, {"bessel_i", nimblecas::EntireFunction::bessel_i}, {"error_function", nimblecas::EntireFunction::error_function}, {"jacobi_theta", nimblecas::EntireFunction::jacobi_theta}, {"riemann_xi", nimblecas::EntireFunction::riemann_xi}});
+    static inline auto from(const Value& v) -> std::optional<nimblecas::EntireFunction> { return enumerator_from(v, table); }
+    static inline auto to(nimblecas::EntireFunction x) -> Value { return enumerator_to(x, table); }
+};
+template <>
+struct Conversion<nimblecas::EntireFactor> {
+    static inline auto to(const nimblecas::EntireFactor& x) -> Value { return Value{Record{Field{"function", Conversion<std::remove_cvref_t<decltype(x.function)>>::to(x.function)}, Field{"parameters", Conversion<std::remove_cvref_t<decltype(x.parameters)>>::to(x.parameters)}, Field{"argument", Conversion<std::remove_cvref_t<decltype(x.argument)>>::to(x.argument)}, Field{"power", Conversion<std::remove_cvref_t<decltype(x.power)>>::to(x.power)}}}; }
+};
+template <>
+struct Conversion<nimblecas::EntireFactors> {
+    static inline auto to(const nimblecas::EntireFactors& x) -> Value { return Value{Record{Field{"constant", Conversion<std::remove_cvref_t<decltype(x.constant)>>::to(x.constant)}, Field{"polynomial", Conversion<std::remove_cvref_t<decltype(x.polynomial)>>::to(x.polynomial)}, Field{"exponent", Conversion<std::remove_cvref_t<decltype(x.exponent)>>::to(x.exponent)}, Field{"functions", Conversion<std::remove_cvref_t<decltype(x.functions)>>::to(x.functions)}}}; }
+};
+template <>
+struct Conversion<nimblecas::GrowthOrder> {
+    static inline auto to(const nimblecas::GrowthOrder& x) -> Value { return Value{Record{Field{"infinite", Conversion<std::remove_cvref_t<decltype(x.infinite)>>::to(x.infinite)}, Field{"value", Conversion<std::remove_cvref_t<decltype(x.value)>>::to(x.value)}}}; }
+};
+template <>
+struct Conversion<nimblecas::GrowthType> {
+    static inline auto to(const nimblecas::GrowthType& x) -> Value { return Value{Record{Field{"infinite", Conversion<std::remove_cvref_t<decltype(x.infinite)>>::to(x.infinite)}, Field{"value", Conversion<std::remove_cvref_t<decltype(x.value)>>::to(x.value)}}}; }
 };
 template <>
 struct Conversion<nimblecas::EntireGrowth> {
@@ -27,11 +46,10 @@ struct Conversion<nimblecas::EntireGrowth> {
 }  // namespace nimblecas
 namespace nimblecas {
 static auto bind_entire_growth_0(nimblecas::Library& library) -> void {
-    library.add("entire_growth", "finite_growth", [](const BigRational& a0) { return finite_growth(a0); });
-    library.add("entire_growth", "infinite_growth", []() { return infinite_growth(); });
-    library.add("entire_growth", "growth_from_coefficient_ratio", [](const BigRationalPoly& a0, const BigRationalPoly& a1) { return growth_from_coefficient_ratio(a0, a1); });
-    library.add("entire_growth", "growth_from_zero_power", [](const BigRational& a0, const BigRational& a1) { return growth_from_zero_power(a0, a1); });
+    library.add("entire_growth", "entire_factors", [](const Expr& a0, const std::string_view& a1) { return entire_factors(a0, a1); });
     library.add("entire_growth", "growth_of_expr", [](const Expr& a0, const std::string_view& a1) { return growth_of_expr(a0, a1); });
+    library.add("entire_growth", "growth_from_coefficient_ratio", [](const BigRationalPoly& a0, const BigRationalPoly& a1) { return growth_from_coefficient_ratio(a0, a1); });
+    library.add("entire_growth", "growth_from_zero_power", [](const BigRational& a0) { return growth_from_zero_power(a0); });
 }
 }  // namespace nimblecas
 namespace nimblecas {

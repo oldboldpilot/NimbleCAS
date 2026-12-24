@@ -25,10 +25,10 @@ auto has_pole(C a, C z) -> bool { return std::abs(1.0 - std::conj(a) * z) < 1e-1
 
 // Multiply a polynomial by (c0 + c1 z).
 auto times_linear(const Poly& p, C c0, C c1) -> Poly {
-    Poly out(p.size() + 1, C{0.0, 0.0});
-    for (std::size_t i = 0; i < p.size(); ++i) {
-        out[i] += p[i] * c0;
-        out[i + 1] += p[i] * c1;
+    Poly out{C{0.0, 0.0}};
+    for (const C a : p) {
+        out.back() += a * c0;
+        out.push_back(a * c1);
     }
     return out;
 }

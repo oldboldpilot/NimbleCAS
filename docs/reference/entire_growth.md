@@ -2,9 +2,9 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/entire_growth/entire_growth.cppm`, `tests/entire_growth_tests.cpp`
+Source: `src/entire_growth/entire_growth.cppm`, `src/entire_growth/entire_growth.cpp`
 
-The order, type, genus and exponent of convergence of an entire function, computed exactly from expression, coefficient ratio, or zero asymptotics. No estimation from finitely many values.
+Exact growth analysis of entire functions from formulas: order, type, genus and exponent of convergence, computed exactly with `BigRational` values and symbolic expressions. Depends on [`core`](core.md), [`bigrational`](bigrational.md), [`bigratpoly`](bigratpoly.md), [`symbolic`](symbolic.md).
 
 ```cpp
 import nimblecas.entire_growth;
@@ -12,37 +12,94 @@ import nimblecas.entire_growth;
 
 ## What is exact
 
-The order, type, genus and exponent of convergence are computed exactly as extended rationals, never estimated. When the input is an entire function in the stated grammar, all four are determined. When the input is a coefficient ratio given as a rational function of n that holds for all large n, the order and type are exact; genus and convergence exponent depend on the finer asymptotics. When the input is a power law for the zeros a_n ~ c n^β, the exponent of convergence and genus are exact; the type is left open (the order of the canonical product equals the exponent of convergence, but the type depends on the finer asymptotics).
+The order, type, genus, and exponent of convergence are computed exactly from the formula. The order is a rational number or infinity; the type is either a symbolic expression or infinity. The genus and exponent of convergence are integers or rationals where the data determine them.
 
 ## Conventions
 
-The order ρ of an entire function f is inf { s : |f(z)| ≤ exp(|z|^s) for large |z| }. The type τ is the least c with |f(z)| ≤ exp(c |z|^ρ). The exponent of convergence λ of the zeros a_n is inf { s : ∑ |a_n|^(−s) converges }. The genus p is the least integer with ∑ |a_n|^(−(p+1)) < ∞ and deg Q ≤ p in the Hadamard–Weierstrass factorisation f = z^m e^Q ∏ E_p(z / a_n). See Boas, Entire Functions (chapters 1–2) and Levin, Lectures on Entire Functions.
+With M(r) the maximum of \|f\| on the circle \|z\| = r:
+
+- **Order** ρ: the limit superior of log log M(r) / log r.
+- **Type** τ: the limit superior of log M(r) / r^ρ, a constant expression greater than 0.
+- **Exponent of convergence** λ: the infimum of s for which the sum of \|a_n\|^−s converges, where a_n are the nonzero zeros.
+- **Genus** p: the larger of the degree of the polynomial Q and the least non-negative integer p for which the sum of \|a_n\|^−(p + 1) converges, in the Hadamard factorization f = z^m e^Q(z) prod_{n} E_p(z / a_n).
+
+These definitions follow Boas, *Entire Functions*, chapters 1 and 2. Finitely many numbers cannot decide any of these quantities, so no function here takes them as arguments.
+
+## Rules
+
+| Function | Order | Type | Exponent |
+| :--- | :--- | :--- | :--- |
+| sin(z), cos(z), sinh(z), cosh(z) | 1 | 1 | 1 |
+| 1/gamma(z) | 1 | ∞ | 1 |
+| airy_ai(z), airy_bi(z) | 3/2 | 2/3 | 3/2 |
+| bessel_j(n, z), bessel_i(n, z) | 1 | 1 | 1 |
+| erf(z), erfc(z) | 2 | 1 | 2 |
+| jacobi_theta(k, z, q) | 2 | 1/log(1/\|q\|) | 2 |
+| riemann_xi(z) | 1 | ∞ | 1 |
+
+**Polynomial composition:** For a polynomial w of degree n with leading coefficient a, g(w(z)) has order n ρ and type τ \|a\|^ρ.
+
+**Products:** The largest order is that of the product. The type is given where one factor alone has this order, or where exp(Q) meets one factor of infinite type. Otherwise it is absent: exp(z) sin(z) has the type sqrt(2), which no rule here gives. Polynomials have the order 0 and no type.
+
+**Entire arguments:** For an entire function w that is not a polynomial, as in exp(exp(z)), the order of g(w(z)) is infinite (Polya), and nothing else is given. Two such factors are `not_implemented`, because they can cancel.
 
 ## API
 
 | Name | Type and meaning |
 | :--- | :--- |
-| `GrowthValue` | struct; fields `bool infinite` (true if the value is +∞) and `BigRational value` (the finite value, ignored if infinite) |
-| `finite_growth(value)` | GrowthValue; a finite value from a BigRational |
-| `infinite_growth()` | GrowthValue; +∞ |
-| `EntireGrowth` | struct; fields `GrowthValue order`, `GrowthValue type`, `std::optional<std::int64_t> genus`, `std::optional<GrowthValue> convergence_exponent` |
-| `growth_from_coefficient_ratio(num, den)` | Result\<EntireGrowth\>; from the ratio c_{n+1} / c_n = num(n) / den(n) of a rational function; domain_error if den has a zero root or the ratio is not entire (degree of den ≤ degree of num); not_implemented if the type is irrational |
-| `growth_from_zero_power(coeff, power)` | Result\<EntireGrowth\>; from zeros a_n ~ coeff n^power with coeff > 0, power > 0; exponent of convergence is 1 / power; domain_error if coeff ≤ 0 or power ≤ 0 |
-| `growth_of_expr(f, var)` | Result\<EntireGrowth\>; from an entire expression f in the variable var, simplified and in the grammar of products of z^m, exp(polynomial), sin, cos, sinh, cosh of polynomial, reciprocal_gamma, airy_ai, airy_bi, and Bessel functions; domain_error for the zero function or an expression outside the grammar; not_implemented if multiple factors share the greatest finite order (type not fixed) or if an argument is not a polynomial |
+| `GrowthType` | struct; a type constant or infinity |
+| `GrowthType::infinite` | bool; whether the type is unbounded |
+| `GrowthType::value` | Expr; the type when not infinite |
+| `GrowthOrder` | struct; an order or infinity |
+| `GrowthOrder::infinite` | bool; whether the order is infinite |
+| `GrowthOrder::value` | BigRational; the order when not infinite |
+| `EntireGrowth` | struct; the four quantities for an entire function |
+| `EntireGrowth::order` | GrowthOrder; the order ρ |
+| `EntireGrowth::type` | std::optional\<GrowthType\>; nothing for order 0 or where the rules do not give it |
+| `EntireGrowth::genus` | std::optional\<int64_t\>; the genus, nothing where the data do not give it |
+| `EntireGrowth::convergence_exponent` | std::optional\<BigRational\>; the exponent of convergence, nothing where not determined; 0 for finitely many zeros |
+| `EntireFunction` | enum class; a known entire function |
+| `EntireFunction::sine` | The function sin(z) |
+| `EntireFunction::cosine` | The function cos(z) |
+| `EntireFunction::sinh` | The function sinh(z) |
+| `EntireFunction::cosh` | The function cosh(z) |
+| `EntireFunction::reciprocal_gamma` | The function 1/gamma(z) |
+| `EntireFunction::airy_ai` | The Airy function Ai(z) |
+| `EntireFunction::airy_bi` | The Airy function Bi(z) |
+| `EntireFunction::bessel_j` | Bessel J function |
+| `EntireFunction::bessel_i` | Bessel I function |
+| `EntireFunction::error_function` | The error function erf or erfc |
+| `EntireFunction::jacobi_theta` | Jacobi theta function |
+| `EntireFunction::riemann_xi` | The Riemann xi function |
+| `EntireFactor` | struct; an entire function with parameters and argument |
+| `EntireFactor::function` | EntireFunction; which function |
+| `EntireFactor::parameters` | std::vector\<Expr\>; n for Bessel, k and q for Jacobi theta |
+| `EntireFactor::argument` | std::vector\<Expr\>; coefficients of w(z) from z^0 onward, degree ≥ 1, last coefficient nonzero |
+| `EntireFactor::power` | int64_t; the exponent, ≥ 1 |
+| `EntireFactors` | struct; a product as constant · polynomial · exp(exponent) · functions |
+| `EntireFactors::constant` | Expr; a leading constant |
+| `EntireFactors::polynomial` | std::vector\<Expr\>; coefficients from z^0 onward; {1} for none |
+| `EntireFactors::exponent` | std::vector\<Expr\>; coefficients of Q(z) from z^0 onward; {0} for none |
+| `EntireFactors::functions` | std::vector\<EntireFactor\>; the factorized functions |
+| `entire_factors(f, var)` | Result\<EntireFactors\>; factorize a product of polynomials in `var`, exponentials, and the known entire functions of polynomials |
+| `growth_of_expr(f, var)` | Result\<EntireGrowth\>; growth of a formula in `var` |
+| `growth_of_factors(f)` | Result\<EntireGrowth\>; growth of factorized form |
+| `growth_from_coefficient_ratio(numerator, denominator)` | Result\<EntireGrowth\>; growth of a power series with c_(n+1) / c_n = numerator(n) / denominator(n) for large n |
+| `growth_from_zero_power(power)` | Result\<EntireGrowth\>; growth of a product with zero density \|a_n\| / n^power bounded above and below |
 
 ## Errors
 
 | Error | When |
 | :--- | :--- |
-| `domain_error` | The denominator of a coefficient ratio has a zero root or the ratio is not entire; a coefficient or power is non-positive in growth_from_zero_power; the input expression is zero or outside the grammar |
-| `not_implemented` | The type from a coefficient ratio is irrational; multiple factors in an expression share the greatest finite order; an argument to sin, cos, sinh, cosh is not a polynomial |
+| `domain_error` | The function is 0; a nome with \|q\| not between 0 and 1; a factor without an argument of degree 1 or more; gamma(w)^k for k > 0; Bessel of non-integer order; power ≤ 0 in growth_from_zero_power; degree difference ≤ 0 in growth_from_coefficient_ratio; no variable provided |
+| `not_implemented` | An expression that is not a product of known functions; a sum of such functions; whether a constant or leading coefficient is undecided; two entire functions of infinite order in a product; a leading coefficient with parameters; a genus exceeding one million |
 
 ## Example
 
 ```cpp
-const auto is_genus_one = growth_of_expr(Expr::apply("sin", {Expr::symbol("z")}), "z")
-    .transform([](const EntireGrowth& g) {
-        return g.genus == std::optional{std::int64_t{1}};
-    });
-// is_genus_one is Result<bool>; yields true because sin(z) has genus 1.
+const Expr z = Expr::symbol("z");
+const auto growth = growth_of_expr(Expr::apply("airy_ai", {Expr::integer(3) * z * z + z}), "z");
+const auto order = growth.transform([](const EntireGrowth& g) { return g.order.value.to_string(); });
+const bool finite_type = growth.transform([](const EntireGrowth& g) { return g.type.has_value() && !g.type->infinite; }).value_or(false);
+// Ai(3 z^2 + z) has the order 3, the genus 3 and the type (2/3) 3^(3/2).
 ```
