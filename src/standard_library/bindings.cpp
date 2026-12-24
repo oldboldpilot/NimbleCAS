@@ -96,6 +96,7 @@ auto bind_euler_constants(Library& library) -> void;
 auto bind_euler_products(Library& library) -> void;
 auto bind_evalnum(Library& library) -> void;
 auto bind_evolutionary_trees(Library& library) -> void;
+auto bind_exact_complex(Library& library) -> void;
 auto bind_exact_green(Library& library) -> void;
 auto bind_exotics(Library& library) -> void;
 auto bind_expand(Library& library) -> void;
@@ -444,6 +445,7 @@ auto bind_all(Library& library) -> void {
     bind_euler_products(library);
     bind_evalnum(library);
     bind_evolutionary_trees(library);
+    bind_exact_complex(library);
     bind_exact_green(library);
     bind_exotics(library);
     bind_expand(library);

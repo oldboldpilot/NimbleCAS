@@ -633,6 +633,51 @@ target_link_libraries(nimblecas_euler_constants
   PUBLIC nimblecas_bigint nimblecas_bigrational nimblecas_big_ball nimblecas_core std_module
   PRIVATE nimblecas_bernoulli_polynomials nimblecas_big_complex nimblecas_big_zeta)
 
+# ---- nimblecas.schur_interpolation : Nevanlinna-Pick interpolation by the algorithm of Schur, exactly ----
+add_library(nimblecas_schur_interpolation ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_schur_interpolation PUBLIC
+  FILE_SET CXX_MODULES FILES src/schur_interpolation/schur_interpolation.cppm)
+target_sources(nimblecas_schur_interpolation PRIVATE src/schur_interpolation/schur_interpolation.cpp)
+target_link_libraries(nimblecas_schur_interpolation
+  PUBLIC nimblecas_exact_complex nimblecas_core std_module
+  PRIVATE nimblecas_bigrational)
+
+# ---- nimblecas.exact_complex : numbers a + b i with rational parts, their polynomials and quotients ----
+add_library(nimblecas_exact_complex ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_exact_complex PUBLIC
+  FILE_SET CXX_MODULES FILES src/exact_complex/exact_complex.cppm)
+target_sources(nimblecas_exact_complex PRIVATE src/exact_complex/exact_complex.cpp)
+target_link_libraries(nimblecas_exact_complex
+  PUBLIC nimblecas_bigrational nimblecas_core std_module
+  PRIVATE nimblecas_bigint)
+
+# ---- nimblecas.barnes_functions : multiple zeta, gamma and sine functions of Barnes with any number of digits ----
+add_library(nimblecas_barnes_functions ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_barnes_functions PUBLIC
+  FILE_SET CXX_MODULES FILES src/barnes_functions/barnes_functions.cppm)
+target_sources(nimblecas_barnes_functions PRIVATE src/barnes_functions/barnes_functions.cpp)
+target_link_libraries(nimblecas_barnes_functions
+  PUBLIC nimblecas_big_ball nimblecas_big_complex nimblecas_core std_module
+  PRIVATE nimblecas_bigint nimblecas_bigrational nimblecas_bernoulli_polynomials nimblecas_big_zeta)
+
+# ---- nimblecas.polynomial_zeros : all complex zeros of a polynomial with a proof for each, and their sides of the unit circle ----
+add_library(nimblecas_polynomial_zeros ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_polynomial_zeros PUBLIC
+  FILE_SET CXX_MODULES FILES src/polynomial_zeros/polynomial_zeros.cppm)
+target_sources(nimblecas_polynomial_zeros PRIVATE src/polynomial_zeros/polynomial_zeros.cpp)
+target_link_libraries(nimblecas_polynomial_zeros
+  PUBLIC nimblecas_big_complex nimblecas_exact_complex nimblecas_core std_module
+  PRIVATE nimblecas_railway nimblecas_bigint nimblecas_bigfloat nimblecas_bigrational nimblecas_big_ball)
+
+# ---- nimblecas.inner_outer : inner and outer factors of functions of the disc ----
+add_library(nimblecas_inner_outer ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_inner_outer PUBLIC
+  FILE_SET CXX_MODULES FILES src/inner_outer/inner_outer.cppm)
+target_sources(nimblecas_inner_outer PRIVATE src/inner_outer/inner_outer.cpp)
+target_link_libraries(nimblecas_inner_outer
+  PUBLIC nimblecas_big_complex nimblecas_exact_complex nimblecas_polynomial_zeros nimblecas_core std_module
+  PRIVATE nimblecas_railway nimblecas_bigint nimblecas_bigrational nimblecas_big_ball nimblecas_big_zeta nimblecas_fft)
+
 # ---- nimblecas.quantum : exact non-commutative operator algebra (§7.15) ----
 add_library(nimblecas_quantum ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_quantum PUBLIC
@@ -2354,7 +2399,8 @@ target_sources(nimblecas_probdist PUBLIC
   FILE_SET CXX_MODULES FILES src/probdist/probdist.cppm)
 target_sources(nimblecas_probdist PRIVATE src/probdist/probdist.cpp)
 target_link_libraries(nimblecas_probdist
-  PUBLIC nimblecas_simplify nimblecas_diff nimblecas_symbolic nimblecas_core std_module)
+  PUBLIC nimblecas_simplify nimblecas_diff nimblecas_symbolic nimblecas_core std_module
+  PRIVATE nimblecas_railway)
 
 # ---- nimblecas.expand : algebraic expansion of an Expr (distribute + multinomial) (§7.20) ----
 add_library(nimblecas_expand ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -2684,7 +2730,7 @@ target_link_libraries(nimblecas_filter
 add_library(nimblecas_mvpoly ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_mvpoly PUBLIC
   FILE_SET CXX_MODULES FILES src/mvpoly/mvpoly.cppm)
-target_sources(nimblecas_mvpoly PRIVATE src/mvpoly/mvpoly.cpp src/mvpoly/modular_gcd.cpp)
+target_sources(nimblecas_mvpoly PRIVATE src/mvpoly/mvpoly.cpp src/mvpoly/modular_gcd.cpp src/mvpoly/packed.cpp)
 target_link_libraries(nimblecas_mvpoly
   PUBLIC nimblecas_bigrational nimblecas_bigint nimblecas_railway nimblecas_core std_module)
 
@@ -2964,7 +3010,7 @@ target_sources(nimblecas_exotics PUBLIC
 target_sources(nimblecas_exotics PRIVATE src/exotics/exotics.cpp)
 target_link_libraries(nimblecas_exotics
   PUBLIC nimblecas_pricing nimblecas_core std_module
-  PRIVATE nimblecas_quadrature nimblecas_rng)
+  PRIVATE nimblecas_quadrature nimblecas_rng nimblecas_statbase)
 
 # ---- nimblecas.yieldcurve : term-structure toolkit (Curve, conversions, bootstrap, NS/Svensson, Hull-White) ----
 add_library(nimblecas_yieldcurve ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -4289,6 +4335,36 @@ target_link_libraries(cayley_dickson_tests
   PRIVATE nimblecas_cayley_dickson nimblecas_quaternion nimblecas_bigrational nimblecas_bigint nimblecas_symbolic
           nimblecas_core nimblecas_testing std_module)
 add_test(NAME cayley_dickson_tests COMMAND cayley_dickson_tests)
+
+add_executable(inner_outer_tests tests/inner_outer_tests.cpp)
+target_link_libraries(inner_outer_tests
+  PRIVATE nimblecas_inner_outer nimblecas_bigint nimblecas_bigrational nimblecas_big_ball nimblecas_big_complex nimblecas_exact_complex nimblecas_polynomial_zeros
+          nimblecas_core nimblecas_testing std_module)
+add_test(NAME inner_outer_tests COMMAND inner_outer_tests)
+
+add_executable(polynomial_zeros_tests tests/polynomial_zeros_tests.cpp)
+target_link_libraries(polynomial_zeros_tests
+  PRIVATE nimblecas_polynomial_zeros nimblecas_bigint nimblecas_bigfloat nimblecas_bigrational nimblecas_big_ball nimblecas_big_complex nimblecas_exact_complex
+          nimblecas_core nimblecas_testing std_module)
+add_test(NAME polynomial_zeros_tests COMMAND polynomial_zeros_tests)
+
+add_executable(barnes_functions_tests tests/barnes_functions_tests.cpp)
+target_link_libraries(barnes_functions_tests
+  PRIVATE nimblecas_barnes_functions nimblecas_railway nimblecas_bigfloat nimblecas_big_ball nimblecas_big_complex nimblecas_big_zeta
+          nimblecas_core nimblecas_testing std_module)
+add_test(NAME barnes_functions_tests COMMAND barnes_functions_tests)
+
+add_executable(exact_complex_tests tests/exact_complex_tests.cpp)
+target_link_libraries(exact_complex_tests
+  PRIVATE nimblecas_exact_complex nimblecas_bigint nimblecas_bigrational
+          nimblecas_core nimblecas_testing std_module)
+add_test(NAME exact_complex_tests COMMAND exact_complex_tests)
+
+add_executable(schur_interpolation_tests tests/schur_interpolation_tests.cpp)
+target_link_libraries(schur_interpolation_tests
+  PRIVATE nimblecas_schur_interpolation nimblecas_bigint nimblecas_bigrational nimblecas_exact_complex
+          nimblecas_core nimblecas_testing std_module)
+add_test(NAME schur_interpolation_tests COMMAND schur_interpolation_tests)
 
 add_executable(euler_constants_tests tests/euler_constants_tests.cpp)
 target_link_libraries(euler_constants_tests
@@ -7200,6 +7276,11 @@ nimblecas_add_fuzz(big_complex nimblecas_bigint nimblecas_bigfloat nimblecas_big
 nimblecas_add_fuzz(big_zeta nimblecas_bigint nimblecas_bigfloat nimblecas_bigrational nimblecas_big_ball nimblecas_big_complex nimblecas_diophantine nimblecas_special nimblecas_zeta_functions)
 nimblecas_add_fuzz(hadamard_products nimblecas_symbolic nimblecas_expr_operators nimblecas_bigfloat nimblecas_big_ball nimblecas_big_complex nimblecas_big_zeta nimblecas_entire_growth)
 nimblecas_add_fuzz(euler_constants nimblecas_bigint nimblecas_bigfloat nimblecas_bigrational nimblecas_big_ball nimblecas_big_complex nimblecas_big_zeta nimblecas_euler_products)
+nimblecas_add_fuzz(schur_interpolation nimblecas_bigint nimblecas_bigrational nimblecas_exact_complex)
+nimblecas_add_fuzz(exact_complex nimblecas_bigint nimblecas_bigrational)
+nimblecas_add_fuzz(barnes_functions nimblecas_bigfloat nimblecas_big_ball nimblecas_big_complex)
+nimblecas_add_fuzz(polynomial_zeros nimblecas_bigint nimblecas_bigrational nimblecas_bigratpoly nimblecas_big_ball nimblecas_big_complex nimblecas_exact_complex nimblecas_linear_systems)
+nimblecas_add_fuzz(inner_outer nimblecas_bigint nimblecas_bigrational nimblecas_big_ball nimblecas_big_complex nimblecas_exact_complex nimblecas_polynomial_zeros nimblecas_schur_interpolation)
 nimblecas_add_fuzz(cayley_dickson nimblecas_fuzz_exact nimblecas_quaternion nimblecas_ratpoly nimblecas_bigrational nimblecas_bigint nimblecas_symbolic)
 nimblecas_add_fuzz(diffgeom nimblecas_tensor_algebra nimblecas_tensor nimblecas_diff
                    nimblecas_evalnum nimblecas_quadrature nimblecas_symbolic)
@@ -7339,6 +7420,9 @@ target_link_libraries(simulation_tests
 add_test(NAME simulation_tests COMMAND simulation_tests)
 nimblecas_add_fuzz(simulation nimblecas_linear_systems nimblecas_symbolic)
 nimblecas_add_fuzz(jit nimblecas_symbolic nimblecas_evalnum)
+nimblecas_add_fuzz(celestial nimblecas_symbolic nimblecas_ratpoly nimblecas_powerseries nimblecas_vectorcalc nimblecas_bigrational nimblecas_dynamics nimblecas_mechanics nimblecas_evalnum nimblecas_railway)
+nimblecas_add_fuzz(probdist nimblecas_symbolic nimblecas_complex_expressions nimblecas_evalnum nimblecas_quadrature nimblecas_railway)
+nimblecas_add_fuzz(exotics nimblecas_pricing nimblecas_quadrature nimblecas_railway)
 nimblecas_add_fuzz(riskextra nimblecas_widefloat nimblecas_railway)
 nimblecas_add_fuzz(sde nimblecas_core)
 nimblecas_add_fuzz(rng nimblecas_core)

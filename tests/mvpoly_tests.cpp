@@ -3,6 +3,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.mvpoly;
 import nimblecas.testing;
@@ -52,6 +53,15 @@ auto main() -> int {
                   const auto y = MvPoly::variable("y");
                   const auto one = MvPoly::one();
                   t.expect(nimblecas::mvgcd((x + y).pow(129), x + y + one) == nimblecas::Result<MvPoly>{one}, "mvgcd of a high degree");
+                  // 60 variables, and fractions.
+                  MvPoly many = MvPoly::constant(nimblecas::BigRational::make(nimblecas::BigInt::from_i64(3), nimblecas::BigInt::from_i64(7)).value_or(nimblecas::BigRational{}));
+                  for (int k = 0; k < 60; ++k) {
+                      many = many + MvPoly::variable(std::format("v{}", k), static_cast<std::size_t>(1 + k * k));
+                  }
+                  t.expect(nimblecas::exact_divide(many * many, many) == nimblecas::Result<MvPoly>{many} && (many * many).terms().size() == 61 * 62 / 2, "60 variables");
+                  t.expect(nimblecas::exact_divide(many * many + one, many) == std::unexpected(nimblecas::MathError::domain_error), "and 1 more");
+                  const MvPoly far = MvPoly::variable("x", std::size_t{1} << 40U) + y;
+                  t.expect((far * far).terms().size() == 3 && nimblecas::exact_divide(far * far, far) == std::unexpected(nimblecas::MathError::not_implemented), "exponents that fit no field");
                   // gcd(x^300 - 1, x^200 - 1) = x^100 - 1, and with x^5 y^2 and x^3 y^4 in front.
                   const auto less = [&](std::size_t k) { return MvPoly::variable("x", k) - one; };
                   t.expect(nimblecas::mvgcd(less(300), less(200)) == nimblecas::Result<MvPoly>{less(100)}, "powers of x^100");
