@@ -261,6 +261,18 @@ auto main() -> int {
                   const std::vector<double> before{0.0};
                   t.expect(near(mpc(problem, x, before).value().input.at(0), -0.05, 1e-7), "rate");
               })
+        // Almost unobservable along an unstable direction. The covariance is from the stable eigenvectors of the Hamiltonian
+        // matrix, with 60 digits.
+        .test("a filter with a covariance of 1e8",
+              [](TestContext& t) {
+                  const auto found = kalman_gain(matrix({{0, -1.5, 0.5}, {-2, 0.75, 1.5}, {0.5, 0.5, 0.75}}), matrix({{2, 1.5, -1.25}}), lti::identity(3),
+                                                 matrix({{2.375, -0.0625, 2}, {-0.0625, 0.625, 0.3125}, {2, 0.3125, 4.375}}), matrix({{3.5625}}), false);
+                  t.with(found, "refused", [&](const KalmanGain& k) {
+                      t.expect(near(k.covariance.at(0, 0) / 104165163.017, 1.0, 1e-7) && near(k.covariance.at(1, 2) / -36896219.2724, 1.0, 1e-7) &&
+                                   near(k.covariance.at(2, 2) / 166392552.721, 1.0, 1e-7),
+                               "covariance");
+                  });
+              })
         // Unstable plants on which the correction of the interior point method goes round in circles. The inputs come from
         // the optimality conditions in rational numbers, over all combinations of active limits.
         .test("predictive control on which the correction cycles",

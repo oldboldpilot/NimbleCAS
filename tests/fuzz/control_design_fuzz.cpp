@@ -343,6 +343,23 @@ auto kalman_gain_law(std::int64_t seed) -> Verdict {
     if (!f) {
         return "refused";
     }
+    // The equations of the gain and of the covariance, each against the size of its terms.
+    const auto& s = f->covariance;
+    const auto sc = mul(s, tr(c));
+    const auto innovation = discrete ? plus(mul(c, sc), v) : v;
+    const auto wanted = discrete ? mul(a, sc) : sc;
+    if (size_of(plus(mul(f->gain, innovation), wanted, -1.0)) > 1e-9 * (size_of(f->gain) * size_of(innovation) + size_of(wanted))) {
+        return "gain";
+    }
+    const auto as = mul(a, s);
+    const auto grown = discrete ? plus(mul(as, tr(a)), s, -1.0) : plus(as, tr(as));
+    const auto known = mul(f->gain, tr(wanted));
+    if (size_of(plus(plus(grown, known, -1.0), w)) > 1e-8 * (size_of(a) * size_of(s) * (discrete ? size_of(a) : 1.0) + size_of(s) + size_of(known))) {
+        return "Riccati equation";
+    }
+    if (size_of(s) > 1e5) {
+        return fuzz::pass();  // almost unobservable: the equation below loses too many digits
+    }
     const auto closed = plus(a, mul(f->gain, c), -1.0);
     // The covariance of the error of this filter: (a - l c) p (.)' + w + l v l'.
     const auto noise = plus(w, mul(f->gain, mul(v, tr(f->gain))));
