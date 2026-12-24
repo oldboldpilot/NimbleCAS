@@ -1389,6 +1389,15 @@ target_sources(nimblecas_dense_solvers PRIVATE src/dense_solvers/dense_solvers.c
 target_link_libraries(nimblecas_dense_solvers
   PUBLIC nimblecas_port_linear_solver nimblecas_statbase nimblecas_railway nimblecas_core std_module)
 
+# ---- nimblecas.attitude : the attitude of a spacecraft from directions, at one time and filtered ----
+add_library(nimblecas_attitude ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_attitude PUBLIC
+  FILE_SET CXX_MODULES FILES src/attitude/attitude.cppm)
+target_sources(nimblecas_attitude PRIVATE src/attitude/attitude.cpp)
+target_link_libraries(nimblecas_attitude
+  PUBLIC nimblecas_astrodynamics nimblecas_core std_module
+  PRIVATE nimblecas_quaternion nimblecas_railway nimblecas_statbase)
+
 # ---- nimblecas.scattered_interpolation : radial functions through scattered data, with smoothing and cross-validation ----
 add_library(nimblecas_scattered_interpolation ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_scattered_interpolation PUBLIC
@@ -4069,6 +4078,10 @@ add_executable(qr_updates_tests tests/qr_updates_tests.cpp)
 target_link_libraries(qr_updates_tests
   PRIVATE nimblecas_qr_updates nimblecas_dense_matrix nimblecas_core nimblecas_testing std_module)
 add_test(NAME qr_updates_tests COMMAND qr_updates_tests)
+add_executable(attitude_tests tests/attitude_tests.cpp)
+target_link_libraries(attitude_tests
+  PRIVATE nimblecas_attitude nimblecas_core nimblecas_testing std_module)
+add_test(NAME attitude_tests COMMAND attitude_tests)
 add_executable(grid_interpolation_tests tests/grid_interpolation_tests.cpp)
 target_link_libraries(grid_interpolation_tests
   PRIVATE nimblecas_grid_interpolation nimblecas_core nimblecas_testing std_module)
@@ -7565,6 +7578,7 @@ target_link_libraries(simulation_tests
 add_test(NAME simulation_tests COMMAND simulation_tests)
 nimblecas_add_fuzz(simulation nimblecas_linear_systems nimblecas_symbolic)
 nimblecas_add_fuzz(jit nimblecas_symbolic nimblecas_evalnum)
+nimblecas_add_fuzz(attitude nimblecas_attitude)
 nimblecas_add_fuzz(qr_updates nimblecas_qr_updates nimblecas_dense_matrix)
 nimblecas_add_fuzz(hybrid_automata nimblecas_hybrid_automata nimblecas_simulation nimblecas_symbolic nimblecas_railway)
 nimblecas_add_fuzz(cosimulation nimblecas_cosimulation nimblecas_simulation nimblecas_symbolic nimblecas_linear_systems nimblecas_railway)
