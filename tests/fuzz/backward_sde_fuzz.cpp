@@ -44,7 +44,7 @@ auto draw(std::uint64_t seed) -> Drawn {
     return {.equation = {.drift = n(drift) / n(2), .noise = n(noise) / n(2), .a = n(a) / n(2), .b = n(b) / n(2), .source = source_term, .terminal = terms(), .horizon = n(1)},
             .numbers = {static_cast<double>(drift) / 2, static_cast<double>(noise) / 2, static_cast<double>(a) / 2, static_cast<double>(b) / 2}};
 }
-auto value(const Expr& u, double t, double x) -> double { return eval_double(u, {{"t", t}, {"x", x}}).value(); }
+auto value(const Expr& u, double t, double x) -> double { return eval_double(u, {{"t", t}, {"x", x}}).value_or(std::nan("")); }
 
 auto linear(std::uint64_t seed) -> fuzz::Verdict {
     const auto drawn = draw(seed);
@@ -81,13 +81,17 @@ auto problem_of(const Drawn& d) -> BackwardProblem {
 }
 auto grid(std::uint64_t seed) -> fuzz::Verdict {
     const auto d = draw(seed);
-    const auto u = solve_linear_backward(d.equation).value();
+    const auto u = solve_linear_backward(d.equation);
+    if (!u) { return "solve_linear_backward gives an error"; }
     const BackwardEquation equation{.drift = d.equation.drift, .noise = d.equation.noise, .driver = n(0)};
-    const auto got = solve_backward_grid(problem_of(d), {.steps = 8, .points = 61}).value();
-    const double want = value(u, 0.0, 0.3);
-    const double control = value(backward_control(equation, u).value(), 0.0, 0.3);
-    return holds(std::abs(got.value - want) <= got.value_error + 1e-6 * (1 + std::abs(want)) && std::abs(got.control - control) <= got.control_error + 1e-6 * (1 + std::abs(control)),
-                 std::format("{} +- {} for {}, control {} +- {} for {}", got.value, got.value_error, want, got.control, got.control_error, control));
+    const auto got = solve_backward_grid(problem_of(d), {.steps = 8, .points = 61});
+    if (!got) { return "solve_backward_grid gives an error"; }
+    const double want = value(*u, 0.0, 0.3);
+    const auto backward_control_result = backward_control(equation, *u);
+    if (!backward_control_result) { return "backward_control gives an error"; }
+    const double control = value(*backward_control_result, 0.0, 0.3);
+    return holds(std::abs(got->value - want) <= got->value_error + 1e-6 * (1 + std::abs(want)) && std::abs(got->control - control) <= got->control_error + 1e-6 * (1 + std::abs(control)),
+                 std::format("{} +- {} for {}, control {} +- {} for {}", got->value, got->value_error, want, got->control, got->control_error, control));
 }
 auto regression(std::uint64_t seed) -> fuzz::Verdict {
     auto d = draw(seed);
@@ -97,10 +101,11 @@ auto regression(std::uint64_t seed) -> fuzz::Verdict {
     p.driver = [](double, double, double, double) { return 0.0; };
     p.terminal = [](double x) { return 2.0 * x - 1.0; };
     auto rng = Rng::seeded(seed);
-    const auto got = solve_backward_regression(p, {.paths = 100, .batches = 16, .steps = 3, .degree = 1}, rng).value();
-    return holds(std::abs(got.value - (2 * (0.3 + drift) - 1)) <= 8 * got.value_error + 1e-9 && std::abs(got.control - 2 * noise) <= 8 * got.control_error + 1e-9 &&
+    const auto got = solve_backward_regression(p, {.paths = 100, .batches = 16, .steps = 3, .degree = 1}, rng);
+    if (!got) { return "solve_backward_regression gives an error"; }
+    return holds(std::abs(got->value - (2 * (0.3 + drift) - 1)) <= 8 * got->value_error + 1e-9 && std::abs(got->control - 2 * noise) <= 8 * got->control_error + 1e-9 &&
                      !solve_backward_regression(p, {.batches = 1}, rng),
-                 std::format("{} +- {}, {} +- {}", got.value, got.value_error, got.control, got.control_error));
+                 std::format("{} +- {}, {} +- {}", got->value, got->value_error, got->control, got->control_error));
 }
 
 }  // namespace

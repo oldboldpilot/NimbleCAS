@@ -80,33 +80,31 @@ auto draw_fractional_noise(double hurst, std::size_t n, double step, Rng& rng) -
     // The covariance matrix of the n increments is a corner of the circulant matrix of order 2 n with this first row.
     using Z = std::complex<double>;
     std::vector<Z> row(2 * n);
-    for (std::size_t j = 0; j <= n; ++j) {
-        const auto c = fractional_noise_covariance(hurst, j);
-        if (!c) {
-            return make_error<std::vector<double>>(c.error());
-        }
-        row.at(j) = *c;
-        if (j > 0) {
-            row.at(row.size() - j) = *c;
-        }
-    }
-    return fft(row).and_then([&](std::vector<Z> eigenvalues) -> Result<std::vector<double>> {
-        // They are not negative for any H; rounding may leave a small negative one.
-        const double largest = std::ranges::max(eigenvalues | std::views::transform([](const Z& z) { return z.real(); }));
-        for (Z& value : eigenvalues) {
-            if (value.real() < -1e-9 * largest) {
-                return make_error<std::vector<double>>(MathError::not_converged);
+    return try_for_each(std::views::iota(0UZ, n + 1), [&](std::size_t j) -> Result<void> {
+        return fractional_noise_covariance(hurst, j).transform([&](const auto& c) {
+            row.at(j) = c;
+            if (j > 0) {
+                row.at(row.size() - j) = c;
             }
-            const auto a = draw_normal(rng);
-            const auto b = draw_normal(rng);
-            if (!a || !b) {
-                return make_error<std::vector<double>>(a ? b.error() : a.error());
-            }
-            value = std::sqrt(std::max(value.real(), 0.0) / static_cast<double>(row.size())) * Z{*a, *b};
-        }
-        return fft(eigenvalues).transform([&](const std::vector<Z>& sums) {
-            const double scale = std::pow(step, hurst);
-            return sums | std::views::take(n) | std::views::transform([&](const Z& z) { return scale * z.real(); }) | std::ranges::to<std::vector<double>>();
+        });
+    }).and_then([&]() -> Result<std::vector<double>> {
+        return fft(row).and_then([&](std::vector<Z> eigenvalues) -> Result<std::vector<double>> {
+            // They are not negative for any H; rounding may leave a small negative one.
+            const double largest = std::ranges::max(eigenvalues | std::views::transform([](const Z& z) { return z.real(); }));
+            return try_for_each(eigenvalues, [&](Z& value) -> Result<void> {
+                if (value.real() < -1e-9 * largest) {
+                    return make_error<void>(MathError::not_converged);
+                }
+                return zip_results(draw_normal(rng), draw_normal(rng)).and_then(unpacked([&](const auto& a, const auto& b) -> Result<void> {
+                    value = std::sqrt(std::max(value.real(), 0.0) / static_cast<double>(row.size())) * Z{a, b};
+                    return {};
+                }));
+            }).and_then([&]() -> Result<std::vector<double>> {
+                return fft(eigenvalues).transform([&](const std::vector<Z>& sums) {
+                    const double scale = std::pow(step, hurst);
+                    return sums | std::views::take(n) | std::views::transform([&](const Z& z) { return scale * z.real(); }) | std::ranges::to<std::vector<double>>();
+                });
+            });
         });
     });
 }

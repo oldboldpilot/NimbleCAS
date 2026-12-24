@@ -345,7 +345,7 @@ auto contract_kernels(std::span<const BigRational> lengths, const ChaosKernel& f
 
 auto malliavin_derivative(const WienerFunctional& f) -> Result<StepProcess> {
     StepProcess out;
-    for (std::size_t i = 0; i < f.lengths().size(); ++i) {
+    return try_for_each(std::views::iota(0UZ, f.lengths().size()), [&](std::size_t i) -> Result<void> {
         ChaosTerms terms;
         for (const auto& [index, c] : f.chaos()) {
             if (const std::size_t p = index.at(i); p > 0) {
@@ -354,13 +354,8 @@ auto malliavin_derivative(const WienerFunctional& f) -> Result<StepProcess> {
                 accumulate(terms, lower, c.multiply(number(p)));
             }
         }
-        auto value = WienerFunctional::from_chaos(f.lengths(), terms);
-        if (!value) {
-            return make_error<StepProcess>(value.error());
-        }
-        out.push_back(std::move(*value));
-    }
-    return out;
+        return WienerFunctional::from_chaos(f.lengths(), terms).transform([&](auto value) { out.push_back(std::move(value)); });
+    }).and_then([&]() -> Result<StepProcess> { return std::move(out); });
 }
 
 auto skorokhod_integral(const StepProcess& u) -> Result<WienerFunctional> {

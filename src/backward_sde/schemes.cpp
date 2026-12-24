@@ -135,17 +135,14 @@ auto regressed(std::span<const double> x, const std::vector<std::vector<double>>
         }
     }
     std::vector<std::vector<double>> out;
-    for (const auto& y : responses) {
-        const auto fit = householder_least_squares(basis, y);
-        if (!fit) {
-            return make_error<std::vector<std::vector<double>>>(fit.error());
-        }
-        auto& fitted = out.emplace_back();
-        for (std::size_t i = 0; i < x.size(); ++i) {
-            fitted.push_back(std::inner_product(fit->coefficients.begin(), fit->coefficients.end(), basis.row(i).begin(), 0.0));
-        }
-    }
-    return out;
+    return try_for_each(responses, [&](const auto& y) -> Result<void> {
+        return householder_least_squares(basis, y).transform([&](const auto& fit) {
+            auto& fitted = out.emplace_back();
+            for (std::size_t i = 0; i < x.size(); ++i) {
+                fitted.push_back(std::inner_product(fit.coefficients.begin(), fit.coefficients.end(), basis.row(i).begin(), 0.0));
+            }
+        });
+    }).and_then([&]() -> Result<std::vector<std::vector<double>>> { return std::move(out); });
 }
 
 auto run_batch(const BackwardProblem& p, const BackwardRegression& o, Rng& rng) -> Result<Pair> {
@@ -168,34 +165,38 @@ auto run_batch(const BackwardProblem& p, const BackwardRegression& o, Rng& rng) 
     }
     std::vector<double> y;
     std::ranges::transform(states.back(), std::back_inserter(y), p.terminal);
-    for (std::size_t n = o.steps; n-- > 0;) {
+    std::size_t n = o.steps;
+    std::optional<Result<Pair>> decided;
+    return try_repeat([&] { return !decided && n-- > 0; }, [&]() -> Result<void> {
         const double t = h * static_cast<double>(n);
         if (!std::ranges::all_of(y, finite)) {
-            return make_error<Pair>(MathError::undefined_value);
+            return make_error<void>(MathError::undefined_value);
         }
         // Taking the fitted mean off Y before the product with dW leaves the mean and lowers the variance.
         const auto& x = states.at(n);
-        const auto mean = regressed(x, {y}, o.degree);
-        if (!mean) {
-            return make_error<Pair>(mean.error());
+        return regressed(x, {y}, o.degree).and_then([&](auto mean) -> Result<void> {
+            std::vector<double> slope;
+            for (const auto& [v, m, dw] : std::views::zip(y, mean.front(), increments.at(n))) {
+                slope.push_back((v - m) * dw / h);
+            }
+            return regressed(x, {slope}, o.degree).and_then([&](auto control) -> Result<void> {
+                for (auto&& [out, state, m, z] : std::views::zip(y, x, mean.front(), control.front())) {
+                    out = m + h * p.driver(t, state, m, z);
+                }
+                if (n == 0) {
+                    const Pair out{.y = y.front(), .z = control.front().front()};
+                    decided = finite(out.y) && finite(out.z) ? Result<Pair>{out} : make_error<Pair>(MathError::undefined_value);
+                    return {};
+                }
+                return {};
+            });
+        });
+    }).and_then([&]() -> Result<Pair> {
+        if (decided) {
+            return *std::move(decided);
         }
-        std::vector<double> slope;
-        for (const auto& [v, m, dw] : std::views::zip(y, mean->front(), increments.at(n))) {
-            slope.push_back((v - m) * dw / h);
-        }
-        const auto control = regressed(x, {slope}, o.degree);
-        if (!control) {
-            return make_error<Pair>(control.error());
-        }
-        for (auto&& [out, state, m, z] : std::views::zip(y, x, mean->front(), control->front())) {
-            out = m + h * p.driver(t, state, m, z);
-        }
-        if (n == 0) {
-            const Pair out{.y = y.front(), .z = control->front().front()};
-            return finite(out.y) && finite(out.z) ? Result<Pair>{out} : make_error<Pair>(MathError::undefined_value);
-        }
-    }
-    return make_error<Pair>(MathError::domain_error);  // no step
+        return make_error<Pair>(MathError::domain_error);  // no step
+    });
 }
 
 }  // namespace
@@ -245,23 +246,22 @@ auto solve_backward_regression(const BackwardProblem& problem, const BackwardReg
     }
     std::vector<double> values;
     std::vector<double> controls;
-    for (std::size_t b = 0; b < options.batches; ++b) {
-        const auto run = run_batch(problem, options, rng);
-        if (!run) {
-            return make_error<BackwardSample>(run.error());
-        }
-        values.push_back(run->y);
-        controls.push_back(run->z);
-    }
-    const auto summary = [](const std::vector<double>& v) {
-        const double n = static_cast<double>(v.size());
-        const double mean = std::ranges::fold_left(v, 0.0, std::plus{}) / n;
-        const double squares = std::ranges::fold_left(v, 0.0, [&](double s, double x) { return s + (x - mean) * (x - mean); });
-        return std::pair{mean, std::sqrt(squares / (n - 1.0) / n)};
-    };
-    const auto [value, value_error] = summary(values);
-    const auto [control, control_error] = summary(controls);
-    return BackwardSample{.value = value, .control = control, .value_error = value_error, .control_error = control_error};
+    return try_for_each(std::views::iota(0UZ, options.batches), [&](std::size_t b) -> Result<void> {
+        return run_batch(problem, options, rng).transform([&](const auto& run) {
+            values.push_back(run.y);
+            controls.push_back(run.z);
+        });
+    }).and_then([&]() -> Result<BackwardSample> {
+        const auto summary = [](const std::vector<double>& v) {
+            const double n = static_cast<double>(v.size());
+            const double mean = std::ranges::fold_left(v, 0.0, std::plus{}) / n;
+            const double squares = std::ranges::fold_left(v, 0.0, [&](double s, double x) { return s + (x - mean) * (x - mean); });
+            return std::pair{mean, std::sqrt(squares / (n - 1.0) / n)};
+        };
+        const auto [value, value_error] = summary(values);
+        const auto [control, control_error] = summary(controls);
+        return BackwardSample{.value = value, .control = control, .value_error = value_error, .control_error = control_error};
+    });
 }
 
 }  // namespace nimblecas

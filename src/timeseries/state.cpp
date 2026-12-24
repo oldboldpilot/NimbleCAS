@@ -723,40 +723,38 @@ auto garch_forecast(std::span<const double> y, const GarchCoefficients& c, std::
     if (horizon == 0 || horizon > 100000) {
         return make_error<Values>(MathError::domain_error);
     }
-    const auto fit = garch_filter(y, c);
-    if (!fit) {
-        return make_error<Values>(fit.error());
-    }
-    const double n = static_cast<double>(y.size());
-    double presample = 0.0;
-    for (const double v : y) {
-        presample += (v - c.mean) * (v - c.mean) / n;
-    }
-    // Histories of squared errors and variances; a future squared error has the expectation of
-    // its variance.
-    Values squares;
-    for (const double v : y) {
-        squares.push_back((v - c.mean) * (v - c.mean));
-    }
-    Values variances = fit->variances;
-    Values out;
-    for (std::size_t h = 0; h < horizon; ++h) {
-        double value = c.omega;
-        for (std::size_t i = 0; i < c.alpha.size(); ++i) {
-            value += c.alpha[i] * (squares.size() > i ? squares.at(squares.size() - 1 - i) : presample);
+    return garch_filter(y, c).and_then([&](const auto& fit) -> Result<std::vector<double>> {
+        const double n = static_cast<double>(y.size());
+        double presample = 0.0;
+        for (const double v : y) {
+            presample += (v - c.mean) * (v - c.mean) / n;
         }
-        for (std::size_t j = 0; j < c.beta.size(); ++j) {
-            value += c.beta[j] *
-                     (variances.size() > j ? variances.at(variances.size() - 1 - j) : presample);
+        // Histories of squared errors and variances; a future squared error has the expectation of
+        // its variance.
+        Values squares;
+        for (const double v : y) {
+            squares.push_back((v - c.mean) * (v - c.mean));
         }
-        if (!std::isfinite(value)) {
-            return make_error<Values>(MathError::overflow);
+        Values variances = fit.variances;
+        Values out;
+        for (std::size_t h = 0; h < horizon; ++h) {
+            double value = c.omega;
+            for (std::size_t i = 0; i < c.alpha.size(); ++i) {
+                value += c.alpha[i] * (squares.size() > i ? squares.at(squares.size() - 1 - i) : presample);
+            }
+            for (std::size_t j = 0; j < c.beta.size(); ++j) {
+                value += c.beta[j] *
+                         (variances.size() > j ? variances.at(variances.size() - 1 - j) : presample);
+            }
+            if (!std::isfinite(value)) {
+                return make_error<Values>(MathError::overflow);
+            }
+            out.push_back(value);
+            squares.push_back(value);
+            variances.push_back(value);
         }
-        out.push_back(value);
-        squares.push_back(value);
-        variances.push_back(value);
-    }
-    return out;
+        return std::move(out);
+    });
 }
 
 // --- Structural models ----------------------------------------------------------------

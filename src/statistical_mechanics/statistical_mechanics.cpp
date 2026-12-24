@@ -155,20 +155,18 @@ auto symbolic_thermodynamics(const Expr& log_partition, std::string_view beta) -
     using Out = SymbolicThermodynamics;
     const Expr b = Expr::symbol(std::string{beta});
     const auto first = differentiate(log_partition, beta);
-    const auto second = first.and_then([&](const Expr& d) { return differentiate(d, beta); });
-    if (!second) {
-        return make_error<Out>(second.error());
-    }
-    const auto energy = simplify(Expr::product({Expr::integer(-1), *first}));
-    const auto variance = simplify(*second);
-    const auto capacity = simplify(Expr::product({b, b, *second}));
-    const auto entropy = simplify(Expr::sum({log_partition, Expr::product({Expr::integer(-1), b, *first})}));
-    for (const auto& r : {std::cref(energy), std::cref(variance), std::cref(capacity), std::cref(entropy)}) {
-        if (!r.get()) {
-            return make_error<Out>(r.get().error());
-        }
-    }
-    return Out{.energy = *energy, .variance = *variance, .heat_capacity = *capacity, .entropy = *entropy};
+    return first.and_then([&](const Expr& d) { return differentiate(d, beta); }).and_then([&](const auto& second) -> Result<Out> {
+        const auto energy = simplify(Expr::product({Expr::integer(-1), *first}));
+        const auto variance = simplify(second);
+        const auto capacity = simplify(Expr::product({b, b, second}));
+        const auto entropy = simplify(Expr::sum({log_partition, Expr::product({Expr::integer(-1), b, *first})}));
+        return try_for_each(std::array{std::cref(energy), std::cref(variance), std::cref(capacity), std::cref(entropy)}, [&](const auto& r) -> Result<void> {
+            if (!r.get()) {
+                return make_error<void>(r.get().error());
+            }
+            return {};
+        }).and_then([&]() -> Result<Out> { return Out{.energy = *energy, .variance = *variance, .heat_capacity = *capacity, .entropy = *entropy}; });
+    });
 }
 
 // --- Gases -------------------------------------------------------------------
@@ -192,37 +190,28 @@ auto fermi_gas(double t) -> Result<QuantumGas> {
     }
     // F_1/2(eta) = 4 / (3 sqrt pi) t^(-3/2). F_1/2 is below exp(eta), and above its value for T = 0.
     const double filling = 4 / (3 * std::sqrt(pi)) * std::pow(t, -1.5);
-    const auto eta = bisect([&](double x) { return fermi_dirac(0.5, x).transform([&](double f) { return f - filling; }); },
-                            std::log(filling) - 1, 1 / t + 2);
-    if (!eta) {
-        return make_error<QuantumGas>(eta.error());
-    }
-    return fermi_dirac(1.5, *eta).transform([&](double f) {
-        return QuantumGas{.chemical_potential = *eta * t, .energy = 1.5 * t * f / filling};
+    return bisect([&](double x) { return fermi_dirac(0.5, x).transform([&](double f) { return f - filling; }); },
+                            std::log(filling) - 1, 1 / t + 2).and_then([&](const auto& eta) -> Result<QuantumGas> {
+        return fermi_dirac(1.5, eta).transform([&](double f) {
+            return QuantumGas{.chemical_potential = eta * t, .energy = 1.5 * t * f / filling};
+        });
     });
 }
 auto bose_gas(double t) -> Result<QuantumGas> {
     if (!(t >= 1e-6 && t <= 1e6)) {
         return domain<QuantumGas>();
     }
-    const auto top = bose_einstein(0.5, 0.0);
-    if (!top) {
-        return make_error<QuantumGas>(top.error());
-    }
-    const double part = std::pow(t, 1.5);  // of the particles that are not condensed, at eta = 0
-    Result<double> eta = 0.0;
-    if (t > 1) {
+    return bose_einstein(0.5, 0.0).and_then([&](const auto& top) -> Result<QuantumGas> {
+        const double part = std::pow(t, 1.5);  // of the particles that are not condensed, at eta = 0
         // G_1/2(eta) = zeta(3/2) t^(-3/2), and G is above exp(eta).
-        const double filling = *top / part;
-        eta = bisect([&](double x) { return bose_einstein(0.5, x).transform([&](double g) { return g - filling; }); },
-                     std::log(filling) - 2, 0.0);
-        if (!eta) {
-            return make_error<QuantumGas>(eta.error());
-        }
-    }
-    return bose_einstein(1.5, *eta).transform([&](double g) {
-        return QuantumGas{.chemical_potential = *eta * t, .energy = 1.5 * t * part * g / *top,
-                          .condensate = std::max(0.0, 1 - part)};
+        const double filling = top / part;
+        const auto excess = [&](double x) { return bose_einstein(0.5, x).transform([&](double g) { return g - filling; }); };
+        return (t > 1 ? bisect(excess, std::log(filling) - 2, 0.0) : Result<double>{0.0}).and_then([&](double eta) {
+            return bose_einstein(1.5, eta).transform([&](double g) {
+                return QuantumGas{.chemical_potential = eta * t, .energy = 1.5 * t * part * g / top,
+                                  .condensate = std::max(0.0, 1 - part)};
+            });
+        });
     });
 }
 auto einstein_heat_capacity(double x) -> Result<double> {
@@ -376,20 +365,18 @@ auto ising_square(double coupling, double temperature) -> Result<IsingSquare> {
     const double root = std::exp(-2 * k) * 2 / (1 + e);  // 1 / cosh 2K
     const double prime = k > 170 ? 1.0 : (sinh2 - 1) * (sinh2 + 1) * root * root;
     const auto [k1, k_less_e] = elliptic(std::abs(prime));
-    const auto part = integrate_adaptive(
-        [kappa](double phi) { return std::log1p(std::sqrt(std::max(0.0, 1 - square(kappa * std::sin(phi))))); }, 0.0, pi / 2);
-    if (!part) {
-        return make_error<IsingSquare>(part.error());
-    }
-    // ln(sqrt 2 cosh 2K) + the integral over pi.
-    const double log_z = 2 * k + std::log1p(e) - std::numbers::ln2 / 2 + part->value / pi;
-    IsingSquare out;
-    out.free_energy = -temperature * log_z;
-    out.energy = -j / tanh2 * (1 + 2 / pi * prime * k1);
-    out.entropy = std::max(0.0, log_z + out.energy / temperature);
-    out.heat_capacity = std::max(0.0, 4 / pi * square(k / tanh2) * (k_less_e - (1 - prime) * (pi / 2 + prime * k1) / 2));
-    out.magnetization = k > critical ? std::pow(-std::expm1(-4 * std::log(sinh2)), 0.125) : 0.0;
-    return out;
+    return integrate_adaptive(
+        [kappa](double phi) { return std::log1p(std::sqrt(std::max(0.0, 1 - square(kappa * std::sin(phi))))); }, 0.0, pi / 2).and_then([&](const auto& part) -> Result<IsingSquare> {
+        // ln(sqrt 2 cosh 2K) + the integral over pi.
+        const double log_z = 2 * k + std::log1p(e) - std::numbers::ln2 / 2 + part.value / pi;
+        IsingSquare out;
+        out.free_energy = -temperature * log_z;
+        out.energy = -j / tanh2 * (1 + 2 / pi * prime * k1);
+        out.entropy = std::max(0.0, log_z + out.energy / temperature);
+        out.heat_capacity = std::max(0.0, 4 / pi * square(k / tanh2) * (k_less_e - (1 - prime) * (pi / 2 + prime * k1) / 2));
+        out.magnetization = k > critical ? std::pow(-std::expm1(-4 * std::log(sinh2)), 0.125) : 0.0;
+        return std::move(out);
+    });
 }
 auto ising_state_counts(std::int64_t rows, std::int64_t columns, bool periodic) -> Result<std::vector<std::int64_t>> {
     using Counts = std::vector<std::int64_t>;

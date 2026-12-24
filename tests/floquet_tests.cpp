@@ -209,12 +209,12 @@ auto mathieu(TestContext& t) -> void {
     t.expect(mathieu_region(800.0, 500.0) == std::unexpected(MathError::domain_error), "past the range of q");
     t.expect(!hill_determinant(4.0, std::vector<double>{1.0}), "pole");
     const auto region = [](double a, double q) { return mathieu_region(a, q); };
-    t.expect(region(-6.0, 5.0)->kind == MathieuKind::tongue && region(-6.0, 5.0)->index == 0, "below a0");
-    t.expect(region(-5.795, 5.0)->kind == MathieuKind::stable_band && region(-5.795, 5.0)->index == 0, "band 0");
-    t.expect(region(0.0, 5.0)->kind == MathieuKind::tongue && region(0.0, 5.0)->index == 1, "tongue 1");
-    t.expect(region(2.0, 5.0)->kind == MathieuKind::stable_band && region(2.0, 5.0)->index == 1, "band 1");
-    t.expect(region(*mathieu_a(2, 5.0), 5.0)->kind == MathieuKind::boundary, "boundary");
-    t.expect(region(4.0, 0.0)->kind == MathieuKind::boundary, "closed tongue");
+    t.expect_that(region(-6.0, 5.0), [&](const auto& value) { return value.kind == MathieuKind::tongue && value.index == 0; }, "below a0");
+    t.expect_that(region(-5.795, 5.0), [&](const auto& value) { return value.kind == MathieuKind::stable_band && value.index == 0; }, "band 0");
+    t.expect_that(region(0.0, 5.0), [&](const auto& value) { return value.kind == MathieuKind::tongue && value.index == 1; }, "tongue 1");
+    t.expect_that(region(2.0, 5.0), [&](const auto& value) { return value.kind == MathieuKind::stable_band && value.index == 1; }, "band 1");
+    t.expect_that(region(*mathieu_a(2, 5.0), 5.0), [&](const auto& value) { return value.kind == MathieuKind::boundary; }, "boundary");
+    t.expect_that(region(4.0, 0.0), [&](const auto& value) { return value.kind == MathieuKind::boundary; }, "closed tongue");
     const auto tongue = mathieu_tongue(3, 2.0);
     t.expect(tongue && near(tongue->lower, 9.14062773776644, 1e-9) && near(tongue->upper, 9.370322483621104, 1e-9),
              "tongue 3");

@@ -21,19 +21,14 @@ struct Overloaded : Fs... {
     using Fs::operator()...;
 };
 
-
 // a + scale b
 auto combined(const UnitPowers& a, const UnitPowers& b, const Rational& scale) -> Result<UnitPowers> {
     Result<UnitPowers> out{std::in_place};
-    for (const auto& [i, pair] : std::views::enumerate(std::views::zip(a, b))) {
+    return try_for_each(std::views::enumerate(std::views::zip(a, b)), [&](const auto& entry) -> Result<void> {
+        const auto& [i, pair] = entry;
         const auto& [x, y] = pair;
-        const auto sum = y.multiply(scale).and_then([&](const Rational& p) { return x.add(p); });
-        if (!sum) {
-            return make_error<UnitPowers>(sum.error());
-        }
-        out->at(static_cast<std::size_t>(i)) = *sum;
-    }
-    return out;
+        return y.multiply(scale).and_then([&](const Rational& p) { return x.add(p); }).transform([&](const auto& sum) { out->at(static_cast<std::size_t>(i)) = sum; });
+    }).and_then([&]() -> Result<UnitPowers> { return std::move(out); });
 }
 
 // The powers of the base units of the SI, if there are no others.
@@ -83,32 +78,22 @@ auto rational_constant(const Expr& e) -> Result<Rational> {
 }
 auto measured_sum(const std::vector<Expr>& terms, const std::map<std::string, UnitPowers>& symbols) -> Result<Measured> {
     Measured out{.any = true};
-    for (const Expr& term : terms) {
-        const auto m = measured(term, symbols);
-        if (!m) {
-            return m;
-        }
-        if (!m->any && !out.any && m->powers != out.powers) {
-            return make_error<Measured>(MathError::domain_error);
-        }
-        out = m->any ? out : *m;
-    }
-    return out;
+    return try_for_each(terms, [&](const Expr& term) -> Result<void> {
+        return measured(term, symbols).and_then([&](const auto& m) -> Result<void> {
+            if (!m.any && !out.any && m.powers != out.powers) {
+                return make_error<void>(MathError::domain_error);
+            }
+            out = m.any ? out : m;
+            return {};
+        });
+    }).and_then([&]() -> Result<Measured> { return std::move(out); });
 }
 auto measured_product(const std::vector<Expr>& factors, const std::map<std::string, UnitPowers>& symbols) -> Result<Measured> {
-    Result<Measured> out{std::in_place};
-    for (const Expr& factor : factors) {
-        const auto m = measured(factor, symbols);
-        if (!m) {
-            return m;
-        }
-        const bool any = out->any || m->any;
-        out = combined(out->powers, m->powers, Rational::from_int(1)).transform([&](const UnitPowers& p) { return Measured{.powers = p, .any = any}; });
-        if (!out) {
-            return out;
-        }
-    }
-    return out;
+    return try_fold(factors, Measured{}, [&](const Measured& out, const Expr& factor) {
+        return measured(factor, symbols).and_then([&](const Measured& m) {
+            return combined(out.powers, m.powers, Rational::from_int(1)).transform([&](const UnitPowers& p) { return Measured{.powers = p, .any = out.any || m.any}; });
+        });
+    });
 }
 auto measured_power(const PowerNode& node, const std::map<std::string, UnitPowers>& symbols) -> Result<Measured> {
     return measured(node.base, symbols).and_then([&](const Measured& base) {
@@ -124,17 +109,17 @@ auto measured_function(const FunctionNode& node, const std::map<std::string, Uni
     const bool one = node.args.size() == 1;
     const std::int64_t root = one && node.name == "sqrt" ? 2 : one && node.name == "cbrt" ? 3 : one && node.name == "abs" ? 1 : 0;
     Measured last;
-    for (const Expr& arg : node.args) {
-        const auto m = measured(arg, symbols);
-        if (!m) {
-            return m;
-        }
-        if (root == 0 && !plain(*m)) {
-            return make_error<Measured>(MathError::domain_error);
-        }
-        last = *m;
-    }
-    return root == 0 ? Result<Measured>{Measured{}} : Rational::make(1, root).and_then([&](const Rational& p) { return scaled(last, p); });
+    return try_for_each(node.args, [&](const Expr& arg) -> Result<void> {
+        return measured(arg, symbols).and_then([&](const auto& m) -> Result<void> {
+            if (root == 0 && !plain(m)) {
+                return make_error<void>(MathError::domain_error);
+            }
+            last = m;
+            return {};
+        });
+    }).and_then([&]() -> Result<Measured> {
+        return root == 0 ? Result<Measured>{Measured{}} : Rational::make(1, root).and_then([&](const Rational& p) { return scaled(last, p); });
+    });
 }
 auto measured(const Expr& e, const std::map<std::string, UnitPowers>& symbols) -> Result<Measured> {
     return std::visit(Overloaded{[&](const SymbolNode& s) -> Result<Measured> {

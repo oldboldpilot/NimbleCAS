@@ -48,30 +48,21 @@ auto simplified(const std::optional<Expr>& e) -> Result<std::optional<Expr>> {
 }
 // The model with its expressions simplified.
 auto finished(LevyModel m) -> Result<LevyModel> {
-    const auto exponent = elementary_form(m.exponent);
-    const auto gaussian = elementary_form(m.gaussian);
-    if (!exponent || !gaussian) {
-        return make_error<LevyModel>(exponent ? gaussian.error() : exponent.error());
-    }
-    m.exponent = *exponent;
-    m.gaussian = *gaussian;
-    for (JumpAtom& atom : m.atoms) {
-        const auto size = elementary_form(atom.size);
-        const auto rate = elementary_form(atom.rate);
-        if (!size || !rate) {
-            return make_error<LevyModel>(size ? rate.error() : size.error());
-        }
-        atom = {.size = *size, .rate = *rate};
-    }
-    for (const auto part : {std::ref(m.positive), std::ref(m.negative), std::ref(m.drift), std::ref(m.intensity),
-                            std::ref(m.lower), std::ref(m.upper)}) {
-        const auto simple = simplified(part.get());
-        if (!simple) {
-            return make_error<LevyModel>(simple.error());
-        }
-        part.get() = *simple;
-    }
-    return m;
+    return zip_results(elementary_form(m.exponent), elementary_form(m.gaussian)).and_then(unpacked([&](const auto& exponent, const auto& gaussian) -> Result<LevyModel> {
+        m.exponent = exponent;
+        m.gaussian = gaussian;
+        return try_for_each(m.atoms, [&](JumpAtom& atom) -> Result<void> {
+            return zip_results(elementary_form(atom.size), elementary_form(atom.rate)).and_then(unpacked([&](const auto& size, const auto& rate) -> Result<void> {
+                atom = {.size = size, .rate = rate};
+                return {};
+            }));
+        }).and_then([&]() -> Result<LevyModel> {
+            return try_for_each(std::array{std::ref(m.positive), std::ref(m.negative), std::ref(m.drift), std::ref(m.intensity),
+                                    std::ref(m.lower), std::ref(m.upper)}, [&](const auto part) -> Result<void> {
+                return simplified(part.get()).transform([&](const auto& simple) { part.get() = simple; });
+            }).and_then([&]() -> Result<LevyModel> { return m; });
+        });
+    }));
 }
 auto pure_jump(Expr exponent) -> LevyModel {
     return {.exponent = std::move(exponent), .gaussian = number(0), .atoms = {}, .positive = {}, .negative = {}, .drift = number(0),
@@ -406,22 +397,18 @@ auto jump_compensator(const LevyModel& a, const Expr& g) -> Result<Expr> {
         }
         // With the slope 0, any constant may stand for the linear part of the exponent: the mean is at hand.
         const bool linear = std::ranges::any_of(terms, [](const PolynomialExponential& t) { return t.power < 2; });
-        const auto base = !linear ? Result<Expr>{number(0)} : compensated ? exponent_derivative(a, 1, number(0)) : Result<Expr>{*a.drift};
-        if (!base) {
-            return base;
-        }
-        for (const auto& [c, n, k] : terms) {
-            const auto d = exponent_derivative(a, n, k);
-            if (!d) {
-                return d;
-            }
-            const Expr continuous = n == 0   ? k * *base + half() * a.gaussian * square(k)
-                                    : n == 1 ? *base + a.gaussian * k
-                                    : n == 2 ? a.gaussian
-                                             : number(0);
-            parts.push_back(c * (*d - continuous));
-        }
-        return elementary_form(Expr::sum(std::move(parts)));
+        return (!linear ? Result<Expr>{number(0)} : compensated ? exponent_derivative(a, 1, number(0)) : Result<Expr>{*a.drift}).and_then([&](const auto& base) -> Result<Expr> {
+            return try_for_each(terms, [&](const auto& entry) -> Result<void> {
+                const auto& [c, n, k] = entry;
+                return exponent_derivative(a, n, k).transform([&](const auto& d) {
+                    const Expr continuous = n == 0   ? k * base + half() * a.gaussian * square(k)
+                                            : n == 1 ? base + a.gaussian * k
+                                            : n == 2 ? a.gaussian
+                                                     : number(0);
+                    parts.push_back(c * (d - continuous));
+                });
+            }).and_then([&]() -> Result<Expr> { return elementary_form(Expr::sum(std::move(parts))); });
+        });
     });
 }
 
@@ -516,13 +503,7 @@ auto ito_levy_formula(const LevySde& sde, const Expr& f) -> Result<LevyDifferent
         return differentiate(f, sde.time).and_then([&](const Expr& ft) {
             return differentiate(f, sde.variable).and_then([&](const Expr& slope) -> Result<LevyDifferential> {
                 const Expr x = Expr::symbol(sde.variable);
-                const auto drift = elementary_form(ft + lf);
-                const auto noise = elementary_form(sde.noise * slope);
-                const auto jump = elementary_form(substitute(f, x, x + sde.jump) - f);
-                if (!drift || !noise || !jump) {
-                    return make_error<LevyDifferential>(!drift ? drift.error() : !noise ? noise.error() : jump.error());
-                }
-                return LevyDifferential{.drift = *drift, .noise = *noise, .jump = *jump};
+                return zip_results(elementary_form(ft + lf), elementary_form(sde.noise * slope), elementary_form(substitute(f, x, x + sde.jump) - f)).and_then(unpacked([&](const auto& drift, const auto& noise, const auto& jump) -> Result<LevyDifferential> { return LevyDifferential{.drift = drift, .noise = noise, .jump = jump}; }));
             });
         });
     });

@@ -176,11 +176,7 @@ struct Homogeneous {
             chi = chi.multiply(factor);
         }
     }
-    auto terms = linear_iterate(r, static_cast<std::int64_t>(total));
-    if (!terms) {
-        return make_error<Homogeneous>(terms.error());
-    }
-    return Homogeneous{std::move(chi), std::move(*terms)};
+    return linear_iterate(r, static_cast<std::int64_t>(total)).and_then([&](auto terms) -> Result<Homogeneous> { return Homogeneous{std::move(chi), std::move(terms)}; });
 }
 
 using IntPoly = std::vector<BigInt>;
@@ -388,11 +384,7 @@ using Rows = std::vector<std::vector<BigRational>>;
 
 [[nodiscard]] auto exact_quotient(const BigRationalPoly& p, const BigRationalPoly& d)
     -> Result<BigRationalPoly> {
-    auto qr = p.divide(d);
-    if (!qr) {
-        return make_error<BigRationalPoly>(qr.error());
-    }
-    return std::move(qr->quotient);
+    return p.divide(d).and_then([&](auto qr) -> Result<BigRationalPoly> { return std::move(qr.quotient); });
 }
 
 // ---- arithmetic modulo a prime, to rule out common factors cheaply -------------------------
@@ -748,39 +740,32 @@ struct SmallFactor {
         return bound;
     }
     const auto below = static_cast<std::size_t>(dp - 1);
-    const auto extra =
-        q.coefficient(below).subtract(p.coefficient(below)).divide(p.leading_coefficient());
-    if (!extra) {
-        return make_error<std::int64_t>(extra.error());
-    }
-    if (extra->is_integer() && extra->sign() >= 0) {
-        const auto value = to_i64(extra->numerator());
-        if (!value || *value > max_degree) {
-            return make_error<std::int64_t>(MathError::not_implemented);
+    return q.coefficient(below).subtract(p.coefficient(below)).divide(p.leading_coefficient()).and_then([&](const auto& extra) -> Result<std::int64_t> {
+        if (extra.is_integer() && extra.sign() >= 0) {
+            const auto value = to_i64(extra.numerator());
+            if (!value || *value > max_degree) {
+                return make_error<std::int64_t>(MathError::not_implemented);
+            }
+            bound = std::max(bound, *value);
         }
-        bound = std::max(bound, *value);
-    }
-    return bound;
+        return std::move(bound);
+    });
 }
 
 [[nodiscard]] auto poly_expr(const BigRationalPoly& p, const Expr& x) -> Result<Expr> {
     std::vector<Expr> terms;
     std::int64_t degree = 0;
-    for (const auto& c : p.coefficients()) {
-        if (!c.is_zero()) {
-            auto constant = rational_expr(c);
-            if (!constant) {
-                return constant;
-            }
-            terms.push_back(degree == 0 ? *constant
-                                        : constant->mul(x.pow(Expr::integer(degree))));
+    return try_for_each(p.coefficients(), [&](const auto& c) -> Result<void> {
+        return (!c.is_zero() ? rational_expr(c).transform([&](const auto& constant) {
+                terms.push_back(degree == 0 ? constant
+                                            : constant.mul(x.pow(Expr::integer(degree))));
+            }) : Result<void>{}).transform([&] { ++degree; });
+    }).and_then([&]() -> Result<Expr> {
+        if (terms.empty()) {
+            return Expr::integer(0);
         }
-        ++degree;
-    }
-    if (terms.empty()) {
-        return Expr::integer(0);
-    }
-    return terms.size() == 1 ? terms.front() : Expr::sum(std::move(terms));
+        return terms.size() == 1 ? terms.front() : Expr::sum(std::move(terms));
+    });
 }
 
 [[nodiscard]] auto ratio_at(const BigRationalPoly& num, const BigRationalPoly& den, std::int64_t n)
@@ -830,37 +815,34 @@ auto spectral_factors(const BigRationalPoly& p) -> Result<std::vector<SpectralFa
     if (p.is_zero()) {
         return make_error<Out>(MathError::domain_error);
     }
-    const auto factors = small_factors(p);
-    if (!factors) {
-        return make_error<Out>(factors.error());
-    }
-    Out out;
-    for (const auto& [f, m] : *factors) {
-        std::vector<BigRational> coefficients;
-        for (const auto c : f) {
-            coefficients.push_back(integer(c));
-        }
-        const auto monic = BigRationalPoly::from_coeffs(std::move(coefficients)).monic();
-        if (!monic) {
-            return make_error<Out>(monic.error());
-        }
-        if (monic->degree() == 1) {
-            out.push_back({BigRational{}, monic->coefficient(0).negate(), BigRational{}, m});
-        } else {
-            const auto half = monic->coefficient(1).divide(integer(2)).value_or(BigRational{});
-            const auto disc = half.multiply(half).subtract(monic->coefficient(0));
-            // sqrt(num/den) = sqrt(num den)/den = s sqrt(num den / s^2)/den.
-            const auto whole = disc.numerator().multiply(disc.denominator());
-            const auto s = square_part(whole);
-            const auto radicand = whole.divide(s.multiply(s));
-            const auto v = BigRational::make(s, disc.denominator());
-            if (!radicand || !v) {
-                return make_error<Out>(MathError::domain_error);
+    return small_factors(p).and_then([&](const auto& factors) -> Result<Out> {
+        Out out;
+        return try_for_each(factors, [&](const auto& entry) -> Result<void> {
+            const auto& [f, m] = entry;
+            std::vector<BigRational> coefficients;
+            for (const auto c : f) {
+                coefficients.push_back(integer(c));
             }
-            out.push_back({BigRational::from_bigint(*radicand), half.negate(), *v, m});
-        }
-    }
-    return out;
+            return BigRationalPoly::from_coeffs(std::move(coefficients)).monic().and_then([&](const auto& monic) -> Result<void> {
+                if (monic.degree() == 1) {
+                    out.push_back({BigRational{}, monic.coefficient(0).negate(), BigRational{}, m});
+                } else {
+                    const auto half = monic.coefficient(1).divide(integer(2)).value_or(BigRational{});
+                    const auto disc = half.multiply(half).subtract(monic.coefficient(0));
+                    // sqrt(num/den) = sqrt(num den)/den = s sqrt(num den / s^2)/den.
+                    const auto whole = disc.numerator().multiply(disc.denominator());
+                    const auto s = square_part(whole);
+                    const auto radicand = whole.divide(s.multiply(s));
+                    const auto v = BigRational::make(s, disc.denominator());
+                    if (!radicand || !v) {
+                        return make_error<void>(MathError::domain_error);
+                    }
+                    out.push_back({BigRational::from_bigint(*radicand), half.negate(), *v, m});
+                }
+                return {};
+            });
+        }).and_then([&]() -> Result<Out> { return std::move(out); });
+    });
 }
 
 auto linear_iterate(const LinearRecurrence& recurrence, std::int64_t count)
@@ -876,19 +858,16 @@ auto linear_iterate(const LinearRecurrence& recurrence, std::int64_t count)
     Out out(recurrence.initial.begin(),
             recurrence.initial.begin() + std::min<std::ptrdiff_t>(count, k));
     out.reserve(static_cast<std::size_t>(count));
-    for (std::int64_t n = k; n < count; ++n) {
-        auto next = forcing_at(recurrence.forcing, n);
-        if (!next) {
-            return make_error<Out>(next.error());
-        }
-        auto previous = out.rbegin();
-        for (const auto& c : recurrence.coefficients) {
-            *next = next->add(c.multiply(*previous));
-            ++previous;
-        }
-        out.push_back(std::move(*next));
-    }
-    return out;
+    return try_for_each(std::views::iota(std::int64_t{k}, std::max<std::int64_t>(k, count)), [&](std::int64_t n) -> Result<void> {
+        return forcing_at(recurrence.forcing, n).transform([&](auto next) {
+            auto previous = out.rbegin();
+            for (const auto& c : recurrence.coefficients) {
+                next = next.add(c.multiply(*previous));
+                ++previous;
+            }
+            out.push_back(std::move(next));
+        });
+    }).and_then([&]() -> Result<Out> { return std::move(out); });
 }
 
 auto linear_nth_term(const LinearRecurrence& recurrence, std::int64_t n) -> Result<BigRational> {
@@ -901,11 +880,7 @@ auto linear_nth_term(const LinearRecurrence& recurrence, std::int64_t n) -> Resu
              bit_limit(integral(recurrence)))) {
         return make_error<BigRational>(MathError::not_implemented);
     }
-    const auto h = augment(recurrence);
-    if (!h) {
-        return make_error<BigRational>(h.error());
-    }
-    return homogeneous_term(*h, n);
+    return augment(recurrence).and_then([&](const auto& h) -> Result<BigRational> { return homogeneous_term(h, n); });
 }
 
 auto ClosedForm::value(std::int64_t n) const -> Result<BigRational> {
@@ -916,7 +891,7 @@ auto ClosedForm::value(std::int64_t n) const -> Result<BigRational> {
         return make_error<BigRational>(MathError::not_implemented);
     }
     BigRational total;
-    for (const auto& term : terms) {
+    return try_for_each(terms, [&](const auto& term) -> Result<void> {
         const auto size = std::abs(term.u.to_double()) +
                           std::abs(term.v.to_double()) *
                               std::sqrt(std::abs(term.radicand.to_double()));
@@ -926,26 +901,22 @@ auto ClosedForm::value(std::int64_t n) const -> Result<BigRational> {
                               term.t.is_integer();
         if (!(static_cast<double>(n) * bits <= bit_limit(integers)) ||
             term.power > max_total_order) {
-            return make_error<BigRational>(MathError::not_implemented);
+            return make_error<void>(MathError::not_implemented);
         }
-        const auto weight = integer(n).pow(static_cast<std::int64_t>(term.power));
-        if (!weight) {
-            return make_error<BigRational>(weight.error());
-        }
-        BigRational basis;
-        if (term.radicand.is_zero()) {
-            const auto power = term.u.pow(n);
-            if (!power) {
-                return make_error<BigRational>(power.error());
-            }
-            basis = term.s.multiply(*power);
-        } else {
-            const auto a = surd_power(term.u, term.v, term.radicand, n);
-            basis = integer(2).multiply(times({term.s, term.t}, a, term.radicand).x);
-        }
-        total = total.add(basis.multiply(*weight));
-    }
-    return total;
+        return integer(n).pow(static_cast<std::int64_t>(term.power)).and_then([&](const auto& weight) -> Result<void> {
+            BigRational basis;
+            const auto branch = [&]() -> Result<void> {
+                if (term.radicand.is_zero()) {
+                    return term.u.pow(n).transform([&](const auto& power) { basis = term.s.multiply(power); });
+                } else {
+                    const auto a = surd_power(term.u, term.v, term.radicand, n);
+                    basis = integer(2).multiply(times({term.s, term.t}, a, term.radicand).x);
+                }
+                return {};
+            };
+            return branch().transform([&] { total = total.add(basis.multiply(weight)); });
+        });
+    }).and_then([&]() -> Result<BigRational> { return std::move(total); });
 }
 
 auto ClosedForm::to_expr(std::string_view variable) const -> Result<Expr> {
@@ -1002,81 +973,71 @@ auto ClosedForm::to_expr(std::string_view variable) const -> Result<Expr> {
 }
 
 auto solve_linear_recurrence(const LinearRecurrence& recurrence) -> Result<ClosedForm> {
-    const auto h = augment(recurrence);
-    if (!h) {
-        return make_error<ClosedForm>(h.error());
-    }
-    const auto factors = spectral_factors(h->characteristic);
-    if (!factors) {
-        return make_error<ClosedForm>(factors.error());
-    }
-    ClosedForm form;
-    std::vector<ClosedTerm> basis;  // each with one of s, t set to 1
-    for (const auto& f : *factors) {
-        if (f.radicand.is_zero() && f.u.is_zero()) {
-            form.valid_from = static_cast<std::int64_t>(f.multiplicity);
-            continue;
-        }
-        for (std::size_t j = 0; j < f.multiplicity; ++j) {
-            basis.push_back({j, f.radicand, f.u, f.v, integer(1), BigRational{}});
-            if (!f.radicand.is_zero()) {
-                basis.push_back({j, f.radicand, f.u, f.v, BigRational{}, integer(1)});
+    return augment(recurrence).and_then([&](const auto& h) { return spectral_factors(h.characteristic); }).and_then([&](const auto& factors) -> Result<ClosedForm> {
+        ClosedForm form;
+        std::vector<ClosedTerm> basis;  // each with one of s, t set to 1
+        for (const auto& f : factors) {
+            if (f.radicand.is_zero() && f.u.is_zero()) {
+                form.valid_from = static_cast<std::int64_t>(f.multiplicity);
+                continue;
+            }
+            for (std::size_t j = 0; j < f.multiplicity; ++j) {
+                basis.push_back({j, f.radicand, f.u, f.v, integer(1), BigRational{}});
+                if (!f.radicand.is_zero()) {
+                    basis.push_back({j, f.radicand, f.u, f.v, BigRational{}, integer(1)});
+                }
             }
         }
-    }
-    const auto unknowns = basis.size();
-    const auto checked = static_cast<std::int64_t>(unknowns) + 16;
-    const auto terms = linear_iterate(recurrence, form.valid_from + checked);
-    if (!terms) {
-        return make_error<ClosedForm>(terms.error());
-    }
-    Rows rows;
-    auto n = form.valid_from;
-    for (const auto& a : *terms | std::views::drop(form.valid_from) | std::views::take(unknowns)) {
-        std::vector<BigRational> row;
-        row.reserve(unknowns + 1);
-        for (const auto& element : basis) {
-            const auto v = ClosedForm{0, {element}}.value(n);
-            if (!v) {
-                return make_error<ClosedForm>(v.error());
-            }
-            row.push_back(*v);
-        }
-        row.push_back(a);
-        rows.push_back(std::move(row));
-        ++n;
-    }
-    const auto solution = solve_rows(std::move(rows), unknowns);
-    if (!solution) {
-        return make_error<ClosedForm>(MathError::undefined_value);
-    }
-    // Merge the s and t elements of each quadratic root into one term.
-    auto coefficient = solution->begin();
-    for (auto element = basis.begin(); element != basis.end(); ++element, ++coefficient) {
-        auto term = *element;
-        if (term.radicand.is_zero()) {
-            term.s = *coefficient;
-        } else {
-            term.s = *coefficient;
-            ++element;
-            ++coefficient;
-            term.t = *coefficient;
-        }
-        if (!term.s.is_zero() || !term.t.is_zero()) {
-            form.terms.push_back(std::move(term));
-        }
-    }
-    // Both sequences satisfy the same recurrence of this order from valid_from on, so
-    // agreement on that many consecutive terms proves them equal.
-    n = form.valid_from;
-    for (const auto& a : *terms | std::views::drop(form.valid_from)) {
-        const auto v = form.value(n);
-        if (!v || *v != a) {
-            return make_error<ClosedForm>(MathError::undefined_value);
-        }
-        ++n;
-    }
-    return form;
+        const auto unknowns = basis.size();
+        const auto checked = static_cast<std::int64_t>(unknowns) + 16;
+        return linear_iterate(recurrence, form.valid_from + checked).and_then([&](const auto& terms) -> Result<ClosedForm> {
+            Rows rows;
+            auto n = form.valid_from;
+            return try_for_each(terms | std::views::drop(form.valid_from) | std::views::take(unknowns), [&](const auto& a) -> Result<void> {
+                std::vector<BigRational> row;
+                row.reserve(unknowns + 1);
+                return try_for_each(basis, [&](const auto& element) -> Result<void> {
+                    return ClosedForm{0, {element}}.value(n).transform([&](const auto& v) { row.push_back(v); });
+                }).transform([&] {
+                    row.push_back(a);
+                    rows.push_back(std::move(row));
+                    ++n;
+                });
+            }).and_then([&]() -> Result<ClosedForm> {
+                const auto solution = solve_rows(std::move(rows), unknowns);
+                if (!solution) {
+                    return make_error<ClosedForm>(MathError::undefined_value);
+                }
+                // Merge the s and t elements of each quadratic root into one term.
+                auto coefficient = solution->begin();
+                for (auto element = basis.begin(); element != basis.end(); ++element, ++coefficient) {
+                    auto term = *element;
+                    if (term.radicand.is_zero()) {
+                        term.s = *coefficient;
+                    } else {
+                        term.s = *coefficient;
+                        ++element;
+                        ++coefficient;
+                        term.t = *coefficient;
+                    }
+                    if (!term.s.is_zero() || !term.t.is_zero()) {
+                        form.terms.push_back(std::move(term));
+                    }
+                }
+                // Both sequences satisfy the same recurrence of this order from valid_from on, so
+                // agreement on that many consecutive terms proves them equal.
+                n = form.valid_from;
+                for (const auto& a : terms | std::views::drop(form.valid_from)) {
+                    const auto v = form.value(n);
+                    if (!v || *v != a) {
+                        return make_error<ClosedForm>(MathError::undefined_value);
+                    }
+                    ++n;
+                }
+                return std::move(form);
+            });
+        });
+    });
 }
 
 auto FirstOrderSolution::term(std::int64_t n) const -> Result<BigRational> {
@@ -1112,43 +1073,43 @@ auto FirstOrderSolution::term(std::int64_t n) const -> Result<BigRational> {
 
 auto solve_first_order(const FirstOrderRecurrence& recurrence) -> Result<FirstOrderSolution> {
     using Out = FirstOrderSolution;
-    for (const auto& den : {std::cref(recurrence.p_den), std::cref(recurrence.q_den)}) {
+    return try_for_each(std::array{std::cref(recurrence.p_den), std::cref(recurrence.q_den)}, [&](const auto& den) -> Result<void> {
         if (den.get().is_zero()) {
-            return make_error<Out>(MathError::domain_error);
+            return make_error<void>(MathError::domain_error);
         }
-        const auto pole = has_integer_root_from(den.get(), recurrence.start);
-        if (!pole) {
-            return make_error<Out>(pole.error());
+        return has_integer_root_from(den.get(), recurrence.start).and_then([&](const auto& pole) -> Result<void> {
+            if (pole) {
+                return make_error<void>(MathError::domain_error);
+            }
+            return {};
+        });
+    }).and_then([&]() -> Result<FirstOrderSolution> {
+        const auto n = Expr::symbol("n");
+        const auto j = Expr::symbol("j");
+        const auto k = Expr::symbol("k");
+        const auto ratio = [](const BigRationalPoly& num, const BigRationalPoly& den,
+                              const Expr& x) -> Result<Expr> {
+            const auto a = poly_expr(num, x);
+            const auto b = poly_expr(den, x);
+            if (!a || !b) {
+                return make_error<Expr>(MathError::overflow);
+            }
+            return a->mul(b->pow(Expr::integer(-1)));
+        };
+        const auto p = ratio(recurrence.p_num, recurrence.p_den, j);
+        const auto q = ratio(recurrence.q_num, recurrence.q_den, k);
+        const auto initial = rational_expr(recurrence.initial);
+        if (!p || !q || !initial) {
+            return make_error<Out>(MathError::overflow);
         }
-        if (*pole) {
-            return make_error<Out>(MathError::domain_error);
-        }
-    }
-    const auto n = Expr::symbol("n");
-    const auto j = Expr::symbol("j");
-    const auto k = Expr::symbol("k");
-    const auto ratio = [](const BigRationalPoly& num, const BigRationalPoly& den,
-                          const Expr& x) -> Result<Expr> {
-        const auto a = poly_expr(num, x);
-        const auto b = poly_expr(den, x);
-        if (!a || !b) {
-            return make_error<Expr>(MathError::overflow);
-        }
-        return a->mul(b->pow(Expr::integer(-1)));
-    };
-    const auto p = ratio(recurrence.p_num, recurrence.p_den, j);
-    const auto q = ratio(recurrence.q_num, recurrence.q_den, k);
-    const auto initial = rational_expr(recurrence.initial);
-    if (!p || !q || !initial) {
-        return make_error<Out>(MathError::overflow);
-    }
-    const auto start = Expr::integer(recurrence.start);
-    const auto last = n.add(Expr::integer(-1));
-    const auto homogeneous =
-        initial->mul(Expr::apply("Product", {*p, j, start, last}));
-    const auto inner = Expr::apply("Product", {*p, j, k.add(Expr::integer(1)), last});
-    const auto particular = Expr::apply("Sum", {q->mul(inner), k, start, last});
-    return Out{recurrence, homogeneous.add(particular)};
+        const auto start = Expr::integer(recurrence.start);
+        const auto last = n.add(Expr::integer(-1));
+        const auto homogeneous =
+            initial->mul(Expr::apply("Product", {*p, j, start, last}));
+        const auto inner = Expr::apply("Product", {*p, j, k.add(Expr::integer(1)), last});
+        const auto particular = Expr::apply("Sum", {q->mul(inner), k, start, last});
+        return Out{recurrence, homogeneous.add(particular)};
+    });
 }
 
 auto linear_system_term(const BigMatrix& a, std::span<const BigRational> b,
@@ -1239,14 +1200,9 @@ auto linear_system_term(const BigMatrix& a, std::span<const BigRational> b,
     }
     const auto total = start_scale.multiply(denominator.pow(static_cast<std::uint64_t>(n)));
     Out result;
-    for (const auto& v : vector | std::views::take(size)) {
-        const auto value = BigRational::make(v, total);
-        if (!value) {
-            return make_error<Out>(value.error());
-        }
-        result.push_back(*value);
-    }
-    return result;
+    return try_for_each(vector | std::views::take(size), [&](const auto& v) -> Result<void> {
+        return BigRational::make(v, total).transform([&](const auto& value) { result.push_back(value); });
+    }).and_then([&]() -> Result<Out> { return std::move(result); });
 }
 
 auto master_theorem(const BigRational& a, const BigRational& b, const BigRational& c,
@@ -1285,14 +1241,7 @@ auto master_theorem(const BigRational& a, const BigRational& b, const BigRationa
         const auto exact = rational_log(a, b);
         auto exponent = Expr::apply("log", {*ea}).mul(
             Expr::apply("log", {*eb}).pow(Expr::integer(-1)));
-        if (exact) {
-            const auto e = rational_expr(*exact);
-            if (!e) {
-                return make_error<MasterBound>(e.error());
-            }
-            exponent = *e;
-        }
-        return MasterBound{MasterCase::leaves, n.pow(exponent)};
+        return (exact ? rational_expr(*exact).transform(assign_to(exponent)) : Result<void>{}).and_then([&]() -> Result<MasterBound> { return MasterBound{MasterCase::leaves, n.pow(exponent)}; });
     }
     if (*right < *left) {
         return MasterBound{MasterCase::root, with_logs(k)};
@@ -1335,13 +1284,13 @@ auto gosper(const BigRationalPoly& num, const BigRationalPoly& den) -> Result<Go
     if (!shifts) {
         return fail(shifts.error());
     }
-    for (const auto h : *shifts) {
+    return try_find_first(*shifts, [&](const auto h) -> Result<std::optional<GosperResult>> {
         const auto g = a.gcd(shift(b, h));
         if (!g) {
             return fail(g.error());
         }
         if (g->degree() < 1) {
-            continue;
+            return {};
         }
         const auto next_a = exact_quotient(a, *g);
         const auto next_b = exact_quotient(b, shift(*g, -h));
@@ -1356,80 +1305,85 @@ auto gosper(const BigRationalPoly& num, const BigRationalPoly& den) -> Result<Go
                 return fail(MathError::not_implemented);
             }
         }
-    }
-    const auto q = shift(b, -1);
-    const auto bound = degree_bound(a, q, c);
-    if (!bound) {
-        return fail(bound.error());
-    }
-    if (*bound < 0) {
-        return GosperResult{};
-    }
-    if (*bound > max_degree) {
-        return fail(MathError::not_implemented);
-    }
-    // Column i is a(n) (n+1)^i - q(n) n^i.
-    std::vector<BigRationalPoly> columns;
-    auto power = BigRationalPoly::constant(integer(1));
-    auto shifted = BigRationalPoly::constant(integer(1));
-    const auto n = BigRationalPoly::from_coeffs({BigRational{}, integer(1)});
-    const auto n1 = BigRationalPoly::from_coeffs({integer(1), integer(1)});
-    for (std::int64_t i = 0; i <= *bound; ++i) {
-        columns.push_back(a.multiply(shifted).subtract(q.multiply(power)));
-        power = power.multiply(n);
-        shifted = shifted.multiply(n1);
-    }
-    std::size_t height = c.coefficients().size();
-    for (const auto& column : columns) {
-        height = std::max(height, column.coefficients().size());
-    }
-    // Highest degree and highest unknown first: the system is then close to triangular, so the
-    // elimination creates little fill.
-    Rows rows;
-    for (std::size_t degree = height; degree-- > 0;) {
-        std::vector<BigRational> row;
-        for (const auto& column : columns | std::views::reverse) {
-            row.push_back(column.coefficient(degree));
+        return {};
+    }).and_then([&](auto decided) -> Result<GosperResult> {
+        if (decided) {
+            return *std::move(decided);
         }
-        row.push_back(c.coefficient(degree));
-        rows.push_back(std::move(row));
-    }
-    auto x = solve_rows(std::move(rows), columns.size());
-    if (x) {
-        std::ranges::reverse(*x);
-    }
-    if (!x) {
-        return GosperResult{};
-    }
-    auto y_num = q.multiply(BigRationalPoly::from_coeffs(*x));
-    auto y_den = c;
-    if (y_num.is_zero()) {
-        return fail(MathError::undefined_value);
-    }
-    const auto g = y_num.gcd(y_den);
-    if (!g) {
-        return fail(g.error());
-    }
-    const auto reduced_num = exact_quotient(y_num, *g);
-    const auto reduced_den = exact_quotient(y_den, *g);
-    if (!reduced_num || !reduced_den) {
-        return fail(MathError::domain_error);
-    }
-    const auto lead = reduced_den->leading_coefficient().reciprocal();
-    if (!lead) {
-        return fail(lead.error());
-    }
-    y_num = reduced_num->scale(*lead);
-    y_den = reduced_den->scale(*lead);
-    // y(n+1) num/den - y(n) = 1, cleared of denominators.
-    const auto next_num = shift(y_num, 1);
-    const auto next_den = shift(y_den, 1);
-    const auto lhs = next_num.multiply(num).multiply(y_den).subtract(
-        y_num.multiply(next_den).multiply(den));
-    if (!lhs.is_equal(next_den.multiply(y_den).multiply(den))) {
-        return fail(MathError::undefined_value);
-    }
-    return GosperResult{true, std::move(y_num), std::move(y_den)};
+        const auto q = shift(b, -1);
+        const auto bound = degree_bound(a, q, c);
+        if (!bound) {
+            return fail(bound.error());
+        }
+        if (*bound < 0) {
+            return GosperResult{};
+        }
+        if (*bound > max_degree) {
+            return fail(MathError::not_implemented);
+        }
+        // Column i is a(n) (n+1)^i - q(n) n^i.
+        std::vector<BigRationalPoly> columns;
+        auto power = BigRationalPoly::constant(integer(1));
+        auto shifted = BigRationalPoly::constant(integer(1));
+        const auto n = BigRationalPoly::from_coeffs({BigRational{}, integer(1)});
+        const auto n1 = BigRationalPoly::from_coeffs({integer(1), integer(1)});
+        for (std::int64_t i = 0; i <= *bound; ++i) {
+            columns.push_back(a.multiply(shifted).subtract(q.multiply(power)));
+            power = power.multiply(n);
+            shifted = shifted.multiply(n1);
+        }
+        std::size_t height = c.coefficients().size();
+        for (const auto& column : columns) {
+            height = std::max(height, column.coefficients().size());
+        }
+        // Highest degree and highest unknown first: the system is then close to triangular, so the
+        // elimination creates little fill.
+        Rows rows;
+        for (std::size_t degree = height; degree-- > 0;) {
+            std::vector<BigRational> row;
+            for (const auto& column : columns | std::views::reverse) {
+                row.push_back(column.coefficient(degree));
+            }
+            row.push_back(c.coefficient(degree));
+            rows.push_back(std::move(row));
+        }
+        auto x = solve_rows(std::move(rows), columns.size());
+        if (x) {
+            std::ranges::reverse(*x);
+        }
+        if (!x) {
+            return GosperResult{};
+        }
+        auto y_num = q.multiply(BigRationalPoly::from_coeffs(*x));
+        auto y_den = c;
+        if (y_num.is_zero()) {
+            return fail(MathError::undefined_value);
+        }
+        const auto g = y_num.gcd(y_den);
+        if (!g) {
+            return fail(g.error());
+        }
+        const auto reduced_num = exact_quotient(y_num, *g);
+        const auto reduced_den = exact_quotient(y_den, *g);
+        if (!reduced_num || !reduced_den) {
+            return fail(MathError::domain_error);
+        }
+        const auto lead = reduced_den->leading_coefficient().reciprocal();
+        if (!lead) {
+            return fail(lead.error());
+        }
+        y_num = reduced_num->scale(*lead);
+        y_den = reduced_den->scale(*lead);
+        // y(n+1) num/den - y(n) = 1, cleared of denominators.
+        const auto next_num = shift(y_num, 1);
+        const auto next_den = shift(y_den, 1);
+        const auto lhs = next_num.multiply(num).multiply(y_den).subtract(
+            y_num.multiply(next_den).multiply(den));
+        if (!lhs.is_equal(next_den.multiply(y_den).multiply(den))) {
+            return fail(MathError::undefined_value);
+        }
+        return GosperResult{true, std::move(y_num), std::move(y_den)};
+    });
 }
 
 }  // namespace nimblecas

@@ -18,9 +18,9 @@ using testing::TestSuite;
 
 namespace {
 
-auto f(std::string_view text) -> Expr { return text == "inf" ? Expr::apply("inf", {}) : text == "-inf" ? Expr::apply("neg_inf", {}) : parse(text).value(); }
+auto f(std::string_view text) -> Expr { return text == "inf" ? Expr::apply("inf", {}) : text == "-inf" ? Expr::apply("neg_inf", {}) : parse(text).value_or(Expr::symbol("missing")); }
 auto integral(std::string_view of, std::string_view a, std::string_view b) -> ParameterIntegral { return {f(of), "x", "t", f(a), f(b)}; }
-auto r(std::int64_t n, std::int64_t d = 1) -> Rational { return Rational::make(n, d).value(); }
+auto r(std::int64_t n, std::int64_t d = 1) -> Rational { return Rational::make(n, d).value_or(Rational::from_int(-987654321)); }
 const ParameterRange kPositive{r(0)};
 const ParameterRange kUnit{r(0), r(1)};
 

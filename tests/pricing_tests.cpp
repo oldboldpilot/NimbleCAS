@@ -19,6 +19,7 @@ using namespace nimblecas::pricing;
 using nimblecas::PlotOptions;
 using nimblecas::testing::TestContext;
 using nimblecas::testing::TestSuite;
+using nimblecas::zip_results;
 
 namespace {
 [[nodiscard]] auto close(double a, double b, double tol) -> bool { return std::abs(a - b) < tol; }
@@ -224,50 +225,77 @@ auto main() -> int {
                   const auto eg = *eg_r;
                   const double h = 1e-4;
                   // vanna == d delta / d vol.
-                  const double dd_dvol =
-                      (black_scholes_greeks(s.with_volatility(0.2 + h)).value().delta -
-                       black_scholes_greeks(s.with_volatility(0.2 - h)).value().delta) / (2 * h);
-                  t.expect(close(eg.vanna, dd_dvol, 1e-3), "vanna == d delta/d vol");
+                  t.with(zip_results(black_scholes_greeks(s.with_volatility(0.2 + h)), black_scholes_greeks(s.with_volatility(0.2 - h))), "black_scholes_greeks gives a value", [&](const auto& made) {
+                      const auto& [first, second] = made;
+                      const double dd_dvol =
+                          (first.delta -
+                           second.delta) / (2 * h);
+                      t.expect(close(eg.vanna, dd_dvol, 1e-3), "vanna == d delta/d vol");
+                  });
                   // vomma == d vega / d vol.
-                  const double dvega_dvol =
-                      (black_scholes_greeks(s.with_volatility(0.2 + h)).value().vega -
-                       black_scholes_greeks(s.with_volatility(0.2 - h)).value().vega) / (2 * h);
-                  t.expect(close(eg.vomma, dvega_dvol, 1e-2), "vomma == d vega/d vol");
+                  t.with(zip_results(black_scholes_greeks(s.with_volatility(0.2 + h)), black_scholes_greeks(s.with_volatility(0.2 - h))), "black_scholes_greeks gives a value", [&](const auto& made) {
+                      const auto& [first, second] = made;
+                      const double dvega_dvol =
+                          (first.vega -
+                           second.vega) / (2 * h);
+                      t.expect(close(eg.vomma, dvega_dvol, 1e-2), "vomma == d vega/d vol");
+                  });
                   // speed == d gamma / d spot.
-                  const double dg_ds =
-                      (black_scholes_greeks(s.with_spot(100 + h)).value().gamma -
-                       black_scholes_greeks(s.with_spot(100 - h)).value().gamma) / (2 * h);
-                  t.expect(close(eg.speed, dg_ds, 1e-4), "speed == d gamma/d spot");
+                  t.with(zip_results(black_scholes_greeks(s.with_spot(100 + h)), black_scholes_greeks(s.with_spot(100 - h))), "black_scholes_greeks gives a value", [&](const auto& made) {
+                      const auto& [first, second] = made;
+                      const double dg_ds =
+                          (first.gamma -
+                           second.gamma) / (2 * h);
+                      t.expect(close(eg.speed, dg_ds, 1e-4), "speed == d gamma/d spot");
+                  });
                   // dual_delta == d price / d strike.
-                  const double dp_dk =
-                      (black_scholes_price(s.with_strike(100 + h)).value() -
-                       black_scholes_price(s.with_strike(100 - h)).value()) / (2 * h);
-                  t.expect(close(eg.dual_delta, dp_dk, 1e-4), "dual_delta == d price/d strike");
+                  t.with(zip_results(black_scholes_price(s.with_strike(100 + h)), black_scholes_price(s.with_strike(100 - h))), "black_scholes_price gives a value", [&](const auto& made) {
+                      const auto& [first, second] = made;
+                      const double dp_dk =
+                          (first -
+                           second) / (2 * h);
+                      t.expect(close(eg.dual_delta, dp_dk, 1e-4), "dual_delta == d price/d strike");
+                  });
                   // veta/color are per CALENDAR time (decay) == -d/d(time-to-expiry).
                   const double ht = 1e-4;
-                  const double dvega_dT =
-                      (black_scholes_greeks(s.with_expiry(1.0 + ht)).value().vega -
-                       black_scholes_greeks(s.with_expiry(1.0 - ht)).value().vega) / (2 * ht);
-                  t.expect(close(eg.veta, -dvega_dT, 1e-2), "veta == -d vega/d time-to-expiry");
-                  const double dgamma_dT =
-                      (black_scholes_greeks(s.with_expiry(1.0 + ht)).value().gamma -
-                       black_scholes_greeks(s.with_expiry(1.0 - ht)).value().gamma) / (2 * ht);
-                  t.expect(close(eg.color, -dgamma_dT, 1e-2), "color == -d gamma/d time-to-expiry");
+                  t.with(zip_results(black_scholes_greeks(s.with_expiry(1.0 + ht)), black_scholes_greeks(s.with_expiry(1.0 - ht))), "black_scholes_greeks gives a value", [&](const auto& made) {
+                      const auto& [first, second] = made;
+                      const double dvega_dT =
+                          (first.vega -
+                           second.vega) / (2 * ht);
+                      t.expect(close(eg.veta, -dvega_dT, 1e-2), "veta == -d vega/d time-to-expiry");
+                  });
+                  t.with(zip_results(black_scholes_greeks(s.with_expiry(1.0 + ht)), black_scholes_greeks(s.with_expiry(1.0 - ht))), "black_scholes_greeks gives a value", [&](const auto& made) {
+                      const auto& [first, second] = made;
+                      const double dgamma_dT =
+                          (first.gamma -
+                           second.gamma) / (2 * ht);
+                      t.expect(close(eg.color, -dgamma_dT, 1e-2), "color == -d gamma/d time-to-expiry");
+                  });
                   // epsilon == d price / d dividend_yield.
-                  const double dp_dq =
-                      (black_scholes_price(s.with_dividend(0.0 + h)).value() -
-                       black_scholes_price(s.with_dividend(0.0 - h)).value()) / (2 * h);
-                  t.expect(close(eg.epsilon, dp_dq, 1e-3), "epsilon == d price/d dividend");
+                  t.with(zip_results(black_scholes_price(s.with_dividend(0.0 + h)), black_scholes_price(s.with_dividend(0.0 - h))), "black_scholes_price gives a value", [&](const auto& made) {
+                      const auto& [first, second] = made;
+                      const double dp_dq =
+                          (first -
+                           second) / (2 * h);
+                      t.expect(close(eg.epsilon, dp_dq, 1e-3), "epsilon == d price/d dividend");
+                  });
                   // vera == d rho / d vol.
-                  const double drho_dvol =
-                      (black_scholes_greeks(s.with_volatility(0.2 + h)).value().rho -
-                       black_scholes_greeks(s.with_volatility(0.2 - h)).value().rho) / (2 * h);
-                  t.expect(close(eg.vera, drho_dvol, 1e-2), "vera == d rho/d vol");
+                  t.with(zip_results(black_scholes_greeks(s.with_volatility(0.2 + h)), black_scholes_greeks(s.with_volatility(0.2 - h))), "black_scholes_greeks gives a value", [&](const auto& made) {
+                      const auto& [first, second] = made;
+                      const double drho_dvol =
+                          (first.rho -
+                           second.rho) / (2 * h);
+                      t.expect(close(eg.vera, drho_dvol, 1e-2), "vera == d rho/d vol");
+                  });
                   // ultima == d vomma / d vol (compare closed form to a vomma finite difference).
-                  const double dvomma_dvol =
-                      (black_scholes_extended_greeks(s.with_volatility(0.2 + h)).value().vomma -
-                       black_scholes_extended_greeks(s.with_volatility(0.2 - h)).value().vomma) / (2 * h);
-                  t.expect(close(eg.ultima, dvomma_dvol, 1.0), "ultima == d vomma/d vol");
+                  t.with(zip_results(black_scholes_extended_greeks(s.with_volatility(0.2 + h)), black_scholes_extended_greeks(s.with_volatility(0.2 - h))), "black_scholes_extended_greeks gives a value", [&](const auto& made) {
+                      const auto& [first, second] = made;
+                      const double dvomma_dvol =
+                          (first.vomma -
+                           second.vomma) / (2 * h);
+                      t.expect(close(eg.ultima, dvomma_dvol, 1.0), "ultima == d vomma/d vol");
+                  });
               })
         .test("Black-76, digitals, option P&L, and barrier in/out parity",
               [](TestContext& t) {
@@ -305,8 +333,7 @@ auto main() -> int {
                   const auto out = *out_r;
                   t.expect(std::abs((in.price + out.price) - black_scholes_price(s).value_or(std::numeric_limits<double>::quiet_NaN())) < 0.3,
                            "barrier in + out == vanilla (within MC error)");
-                  t.expect(out.price <= black_scholes_price(s).value() + 1e-9,
-                           "knock-out <= vanilla");
+                  t.expect_that(black_scholes_price(s), [&](const auto& value) { return out.price <= value + 1e-9; }, "knock-out <= vanilla");
                   // DoS regression: the batched path engines allocate an O(steps) draw buffer, so
                   // `steps` is now capped independently of the paths*steps product. A single path
                   // with 1e9 steps (which passes the product guard) must be refused, not attempt a

@@ -350,14 +350,9 @@ auto beta_binomial_predictive(const BetaDistribution& posterior, std::int64_t tr
         return make_error<Values>(MathError::domain_error);
     }
     Values out;
-    for (std::int64_t k = 0; k <= trials; ++k) {
-        const auto log_p = beta_binomial_log_marginal(posterior, k, trials);
-        if (!log_p) {
-            return make_error<Values>(log_p.error());
-        }
-        out.push_back(std::exp(*log_p));
-    }
-    return out;
+    return try_for_each(std::views::iota(std::int64_t{0}, std::max<std::int64_t>(0, trials + 1)), [&](std::int64_t k) -> Result<void> {
+        return beta_binomial_log_marginal(posterior, k, trials).transform([&](const auto& log_p) { out.push_back(std::exp(log_p)); });
+    }).and_then([&]() -> Result<Values> { return std::move(out); });
 }
 
 auto gamma_poisson_predictive(const GammaDistribution& posterior, std::int64_t count)

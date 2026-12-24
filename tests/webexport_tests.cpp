@@ -66,10 +66,11 @@ auto main() -> int {
                   std::vector<double> ys{0.0, 1.0, 0.0};
                   auto r = plot_spec_line(xs, ys, PlotSpecOptions{});
                   t.expect(r.has_value(), "plot_spec_line succeeds on valid series");
-                  const std::string& s = r.value();
-                  t.expect(
-                      has(s, "\"points\":[[0,0],[1,1],[2,0]]"),
-                      "points carry the exact raw data coordinates");
+                  t.with(r, "r has a value", [&](const std::string& s) {
+                      t.expect(
+                          has(s, "\"points\":[[0,0],[1,1],[2,0]]"),
+                          "points carry the exact raw data coordinates");
+                  });
               })
         .test("plotspec_shape_and_keys",
               [](TestContext& t) {
@@ -81,18 +82,19 @@ auto main() -> int {
                   o.yLabel = "Y";
                   auto r = plot_spec_line(xs, ys, o);
                   t.expect(r.has_value(), "plot_spec_line succeeds");
-                  const std::string& s = r.value();
-                  t.expect(s.starts_with('{'), "output is a JSON object");
-                  t.expect(s.ends_with('}'), "output object is closed");
-                  t.expect(has(s, "\"type\":\"plot\""), "type is plot");
-                  t.expect(has(s, "\"title\":\"T\""), "title present");
-                  t.expect(has(s, "\"xLabel\":\"X\""), "xLabel present");
-                  t.expect(has(s, "\"yLabel\":\"Y\""), "yLabel present");
-                  t.expect(has(s, "\"xRange\":null"), "unset xRange serializes as null");
-                  t.expect(has(s, "\"yRange\":null"), "unset yRange serializes as null");
-                  t.expect(has(s, "\"series\":["), "series array present");
-                  t.expect(has(s, "\"kind\":\"line\""), "series kind is line");
-                  t.expect(has(s, "\"color\":\"#1f77b4\""), "default color emitted");
+                  t.with(r, "r has a value", [&](const std::string& s) {
+                      t.expect(s.starts_with('{'), "output is a JSON object");
+                      t.expect(s.ends_with('}'), "output object is closed");
+                      t.expect(has(s, "\"type\":\"plot\""), "type is plot");
+                      t.expect(has(s, "\"title\":\"T\""), "title present");
+                      t.expect(has(s, "\"xLabel\":\"X\""), "xLabel present");
+                      t.expect(has(s, "\"yLabel\":\"Y\""), "yLabel present");
+                      t.expect(has(s, "\"xRange\":null"), "unset xRange serializes as null");
+                      t.expect(has(s, "\"yRange\":null"), "unset yRange serializes as null");
+                      t.expect(has(s, "\"series\":["), "series array present");
+                      t.expect(has(s, "\"kind\":\"line\""), "series kind is line");
+                      t.expect(has(s, "\"color\":\"#1f77b4\""), "default color emitted");
+                  });
               })
         .test("ranges_serialize_when_set",
               [](TestContext& t) {
@@ -103,9 +105,10 @@ auto main() -> int {
                   o.yRange = std::pair{-1.0, 1.0};
                   auto r = plot_spec_line(xs, ys, o);
                   t.expect(r.has_value(), "plot_spec_line succeeds with ranges");
-                  const std::string& s = r.value();
-                  t.expect(has(s, "\"xRange\":[0,10]"), "xRange as [lo,hi]");
-                  t.expect(has(s, "\"yRange\":[-1,1]"), "yRange as [lo,hi]");
+                  t.with(r, "r has a value", [&](const std::string& s) {
+                      t.expect(has(s, "\"xRange\":[0,10]"), "xRange as [lo,hi]");
+                      t.expect(has(s, "\"yRange\":[-1,1]"), "yRange as [lo,hi]");
+                  });
               })
         .test("scatter_kind",
               [](TestContext& t) {
@@ -113,9 +116,10 @@ auto main() -> int {
                   std::vector<double> ys{0.0, 1.0};
                   auto r = plot_spec_scatter(xs, ys, PlotSpecOptions{});
                   t.expect(r.has_value(), "plot_spec_scatter succeeds");
-                  const std::string& s = r.value();
-                  t.expect(has(s, "\"kind\":\"scatter\""), "series kind is scatter");
-                  t.expect(!has(s, "\"kind\":\"line\""), "no line kind present");
+                  t.with(r, "r has a value", [&](const std::string& s) {
+                      t.expect(has(s, "\"kind\":\"scatter\""), "series kind is scatter");
+                      t.expect(!has(s, "\"kind\":\"line\""), "no line kind present");
+                  });
               })
         .test("function_samples_expected_points",
               [](TestContext& t) {
@@ -123,9 +127,10 @@ auto main() -> int {
                   auto r = plot_spec_function([](double x) { return x; }, 0.0, 4.0, 5,
                                               PlotSpecOptions{});
                   t.expect(r.has_value(), "plot_spec_function succeeds");
-                  const std::string& s = r.value();
-                  t.expect(has(s, "\"points\":[[0,0],[1,1],[2,2],[3,3],[4,4]]"),
-                           "sampled points are exact");
+                  t.with(r, "r has a value", [&](const std::string& s) {
+                      t.expect(has(s, "\"points\":[[0,0],[1,1],[2,2],[3,3],[4,4]]"),
+                               "sampled points are exact");
+                  });
               })
         .test("function_drops_non_finite_samples",
               [](TestContext& t) {
@@ -133,13 +138,14 @@ auto main() -> int {
                   auto r = plot_spec_function([](double x) { return 1.0 / x; }, -2.0, 2.0, 5,
                                               PlotSpecOptions{});
                   t.expect(r.has_value(), "succeeds after dropping inf");
-                  const std::string& s = r.value();
-                  // Each surviving point is one "[x,y]" pair -> 4 opening "[[" ... count
-                  // the inner "],[" separators instead: 4 points -> 3 separators.
-                  t.expect_eq(count(s, "],["), std::size_t{3},
-                              "4 finite points -> 3 separators");
-                  t.expect(!has(s, "inf") && !has(s, "nan"),
-                           "no non-finite token leaks into the JSON");
+                  t.with(r, "r has a value", [&](const std::string& s) {
+                      // Each surviving point is one "[x,y]" pair -> 4 opening "[[" ... count
+                      // the inner "],[" separators instead: 4 points -> 3 separators.
+                      t.expect_eq(count(s, "],["), std::size_t{3},
+                                  "4 finite points -> 3 separators");
+                      t.expect(!has(s, "inf") && !has(s, "nan"),
+                               "no non-finite token leaks into the JSON");
+                  });
               })
         .test("function_all_dropped_is_domain_error",
               [](TestContext& t) {
@@ -170,12 +176,13 @@ auto main() -> int {
                   std::vector<double> ys{0.0, 1.0};
                   auto r = plot_spec_line(xs, ys, o);
                   t.expect(r.has_value(), "titled spec succeeds");
-                  const std::string& s = r.value();
-                  t.expect(has(s, R"(\")"), "double-quote escaped as backslash-quote");
-                  t.expect(has(s, R"(\\)"), "backslash escaped as double-backslash");
-                  // The exact escaped title fragment.
-                  t.expect(has(s, R"("title":"a \"q\" \\ b")"),
-                           "title escaped in full");
+                  t.with(r, "r has a value", [&](const std::string& s) {
+                      t.expect(has(s, R"(\")"), "double-quote escaped as backslash-quote");
+                      t.expect(has(s, R"(\\)"), "backslash escaped as double-backslash");
+                      // The exact escaped title fragment.
+                      t.expect(has(s, R"("title":"a \"q\" \\ b")"),
+                               "title escaped in full");
+                  });
               })
         .test("control_char_and_html_escaping",
               [](TestContext& t) {
@@ -187,13 +194,14 @@ auto main() -> int {
                   std::vector<double> ys{0.0, 1.0};
                   auto r = plot_spec_line(xs, ys, o);
                   t.expect(r.has_value(), "spec with control/HTML chars succeeds");
-                  const std::string& s = r.value();
-                  t.expect(has(s, R"(\n)"), "newline escaped as backslash-n");
-                  t.expect(has(s, R"(\t)"), "tab escaped as backslash-t");
-                  t.expect(has(s, "\\u003c") && has(s, "\\u003e"),
-                           "'<' and '>' escaped for safe HTML embedding");
-                  t.expect(!has(s, "</script>"),
-                           "no literal </script> can terminate an HTML <script> embed");
+                  t.with(r, "r has a value", [&](const std::string& s) {
+                      t.expect(has(s, R"(\n)"), "newline escaped as backslash-n");
+                      t.expect(has(s, R"(\t)"), "tab escaped as backslash-t");
+                      t.expect(has(s, "\\u003c") && has(s, "\\u003e"),
+                               "'<' and '>' escaped for safe HTML embedding");
+                      t.expect(!has(s, "</script>"),
+                               "no literal </script> can terminate an HTML <script> embed");
+                  });
               })
         .test("non_finite_range_rejected",
               [](TestContext& t) {
@@ -260,14 +268,15 @@ auto main() -> int {
                   std::array<Series, 2> both{a, b};
                   auto r = plot_spec_multi(both, PlotSpecOptions{});
                   t.expect(r.has_value(), "plot_spec_multi succeeds");
-                  const std::string& s = r.value();
-                  t.expect_eq(count(s, "\"points\":["), std::size_t{2},
-                              "two series each with a points array");
-                  t.expect(has(s, "\"label\":\"sin\"") && has(s, "\"label\":\"pts\""),
-                           "both series labels present");
-                  t.expect(has(s, "\"color\":\"#ff0000\"") &&
-                               has(s, "\"color\":\"#00ff00\""),
-                           "each series keeps its own colour");
+                  t.with(r, "r has a value", [&](const std::string& s) {
+                      t.expect_eq(count(s, "\"points\":["), std::size_t{2},
+                                  "two series each with a points array");
+                      t.expect(has(s, "\"label\":\"sin\"") && has(s, "\"label\":\"pts\""),
+                               "both series labels present");
+                      t.expect(has(s, "\"color\":\"#ff0000\"") &&
+                                   has(s, "\"color\":\"#00ff00\""),
+                               "each series keeps its own colour");
+                  });
               })
         .test("multi_series_empty_is_domain_error",
               [](TestContext& t) {
@@ -289,22 +298,25 @@ auto main() -> int {
                   std::vector<Block> blocks;
                   blocks.push_back(prose_block("Hello, world."));
                   blocks.push_back(math_block(x.add(y)));
-                  blocks.push_back(plot_block(spec.value()));
+                  t.with(spec, "spec has a value", [&](const auto& value) {
+                      blocks.push_back(plot_block(value));
+                  });
 
                   auto doc = document_to_json("My Doc", blocks);
                   t.expect(doc.has_value(), "document assembles");
-                  const std::string& s = doc.value();
-                  t.expect(has(s, "\"type\":\"document\""), "document type");
-                  t.expect(has(s, "\"title\":\"My Doc\""), "document title");
-                  t.expect(has(s, "\"kind\":\"prose\""), "prose block present");
-                  t.expect(has(s, "\"text\":\"Hello, world.\""), "prose text carried");
-                  t.expect(has(s, "\"kind\":\"math\""), "math block present");
-                  t.expect(has(s, "\"latex\":\"x + y\""),
-                           "math latex from to_latex(x + y)");
-                  t.expect(has(s, "\"kind\":\"plot\""), "plot block present");
-                  // The embedded PlotSpec keeps its own "type":"plot".
-                  t.expect(has(s, "\"plot\":{\"type\":\"plot\""),
-                           "plot block embeds the PlotSpec object");
+                  t.with(doc, "doc has a value", [&](const std::string& s) {
+                      t.expect(has(s, "\"type\":\"document\""), "document type");
+                      t.expect(has(s, "\"title\":\"My Doc\""), "document title");
+                      t.expect(has(s, "\"kind\":\"prose\""), "prose block present");
+                      t.expect(has(s, "\"text\":\"Hello, world.\""), "prose text carried");
+                      t.expect(has(s, "\"kind\":\"math\""), "math block present");
+                      t.expect(has(s, "\"latex\":\"x + y\""),
+                               "math latex from to_latex(x + y)");
+                      t.expect(has(s, "\"kind\":\"plot\""), "plot block present");
+                      // The embedded PlotSpec keeps its own "type":"plot".
+                      t.expect(has(s, "\"plot\":{\"type\":\"plot\""),
+                               "plot block embeds the PlotSpec object");
+                  });
               })
         .test("math_block_from_raw_latex",
               [](TestContext& t) {
@@ -312,10 +324,11 @@ auto main() -> int {
                   blocks.push_back(math_block(std::string_view{"\\frac{1}{2}"}));
                   auto doc = document_to_json("D", blocks);
                   t.expect(doc.has_value(), "document with raw-latex math block");
-                  const std::string& s = doc.value();
-                  // Backslashes in the LaTeX are JSON-escaped.
-                  t.expect(has(s, R"("latex":"\\frac{1}{2}")"),
-                           "raw latex backslashes escaped");
+                  t.with(doc, "doc has a value", [&](const std::string& s) {
+                      // Backslashes in the LaTeX are JSON-escaped.
+                      t.expect(has(s, R"("latex":"\\frac{1}{2}")"),
+                               "raw latex backslashes escaped");
+                  });
               })
         .test("document_rejects_malformed_plot_block",
               [](TestContext& t) {

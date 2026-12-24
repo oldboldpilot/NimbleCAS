@@ -117,28 +117,26 @@ struct Sampler {
 
     [[nodiscard]] auto turns(const Contour& contour, int parts) -> Result<int> {
         double sum = 0.0;
-        for (const Contour::Piece& piece : contour.pieces()) {
+        return try_for_each(contour.pieces(), [&](const Contour::Piece& piece) -> Result<void> {
             // Parts of unequal length, so that a periodic function is not met at equal phases.
             const auto place = [&](int k) {
                 const double s = static_cast<double>(k) / parts;
                 return s + 0.3 * std::sin(2 * pi * s) / (2 * pi);
             };
             auto last = value(piece.at(0.0));
-            for (int k = 1; k <= parts && last; ++k) {
+            int k = 1;
+            return try_repeat([&] { return k <= parts && last; }, [&]() -> Result<void> {
                 const auto next = value(piece.at(place(k)));
-                const auto step = next ? turn(piece, place(k - 1), place(k), *last, *next, 40) : make_error<double>(next.error());
-                if (!step) {
-                    return make_error<int>(step.error());
-                }
-                sum += *step;
-                last = next;
-            }
-            if (!last) {
-                return make_error<int>(last.error());
-            }
-        }
-        const double whole = std::round(sum / (2 * pi));
-        return std::abs(sum / (2 * pi) - whole) < 0.01 ? Result<int>{static_cast<int>(whole)} : make_error<int>(MathError::not_converged);
+                return (next ? turn(piece, place(k - 1), place(k), *last, *next, 40) : make_error<double>(next.error())).transform([&](const auto& step) {
+                    sum += step;
+                    last = next;
+                    ++k;
+                });
+            }).and_then([&] { return last.transform([](const auto&) {}); });
+        }).and_then([&]() -> Result<int> {
+            const double whole = std::round(sum / (2 * pi));
+            return std::abs(sum / (2 * pi) - whole) < 0.01 ? Result<int>{static_cast<int>(whole)} : make_error<int>(MathError::not_converged);
+        });
     }
 };
 
@@ -234,17 +232,15 @@ auto one_sided(const Expr& g, std::string_view x, const std::vector<Singularity>
 auto keyhole_sum(const Expr& g, std::string_view x, const std::vector<Singularity>& poles) -> Result<Expr> {
     return try_fold(poles, num(0), [&](const Expr& sum, const Singularity& s) {
         return side_of(s.point).and_then([&](int where) -> Result<Expr> {
-            const auto v = eval_complex(s.point, {});
-            if (!v) {
-                return make_error<Expr>(v.error());
-            }
-            if (where == 0 && v->real() > 1e-9) {
-                return make_error<Expr>(MathError::domain_error);
-            }
-            if (std::abs(*v) <= 1e-9) {
-                return sum;  // the pole at 0: the small circle adds nothing
-            }
-            return complex_residue(g, x, s.point).transform([&](const Expr& r) { return sum + r; });
+            return eval_complex(s.point, {}).and_then([&](const auto& v) -> Result<Expr> {
+                if (where == 0 && v.real() > 1e-9) {
+                    return make_error<Expr>(MathError::domain_error);
+                }
+                if (std::abs(v) <= 1e-9) {
+                    return sum;  // the pole at 0: the small circle adds nothing
+                }
+                return complex_residue(g, x, s.point).transform([&](const Expr& r) { return sum + r; });
+            });
         });
     });
 }

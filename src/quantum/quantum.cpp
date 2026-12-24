@@ -392,53 +392,37 @@ struct Term {
                          .coeff = one_scalar()}};
             } else if constexpr (std::is_same_v<T, OpSumNode>) {
                 std::vector<Term> out;
-                for (const Op& e : n.terms) {
-                    auto ts = to_terms(e);
-                    if (!ts) {
-                        return make_error<std::vector<Term>>(ts.error());
-                    }
-                    out.insert(out.end(), std::make_move_iterator(ts->begin()),
-                               std::make_move_iterator(ts->end()));
-                }
-                return out;
+                return try_for_each(n.terms, [&](const Op& e) -> Result<void> {
+                    return to_terms(e).transform([&](auto ts) {
+                        out.insert(out.end(), std::make_move_iterator(ts.begin()),
+                                   std::make_move_iterator(ts.end()));
+                    });
+                }).and_then([&]() -> Result<std::vector<Term>> { return std::move(out); });
             } else if constexpr (std::is_same_v<T, OpScaleNode>) {
-                auto ts = to_terms(n.operand);
-                if (!ts) {
-                    return make_error<std::vector<Term>>(ts.error());
-                }
-                for (Term& t : *ts) {
-                    auto c = n.coeff.multiply(t.coeff);
-                    if (!c) {
-                        return make_error<std::vector<Term>>(c.error());
-                    }
-                    t.coeff = *c;
-                }
-                return ts;
+                return to_terms(n.operand).and_then([&](auto ts) -> Result<std::vector<Term>> {
+                    return try_for_each(ts, [&](Term& t) -> Result<void> {
+                        return n.coeff.multiply(t.coeff).transform(assign_to(t.coeff));
+                    }).and_then([&]() -> Result<std::vector<Term>> { return std::move(ts); });
+                });
             } else if constexpr (std::is_same_v<T, OpProductNode>) {
                 // Distribute the ordered product: acc starts as the identity monomial and,
                 // for each factor, forms the order-preserving Cartesian concatenation.
                 std::vector<Term> acc{Term{.mono = {}, .coeff = one_scalar()}};
-                for (const Op& f : n.factors) {
-                    auto fs = to_terms(f);
-                    if (!fs) {
-                        return make_error<std::vector<Term>>(fs.error());
-                    }
-                    std::vector<Term> next;
-                    next.reserve(acc.size() * fs->size());
-                    for (const Term& left : acc) {
-                        for (const Term& right : *fs) {
-                            auto c = left.coeff.multiply(right.coeff);
-                            if (!c) {
-                                return make_error<std::vector<Term>>(c.error());
-                            }
-                            std::vector<Atom> mono = left.mono;  // left factors first (order kept)
-                            mono.insert(mono.end(), right.mono.begin(), right.mono.end());
-                            next.push_back(Term{.mono = std::move(mono), .coeff = *c});
-                        }
-                    }
-                    acc = std::move(next);
-                }
-                return acc;
+                return try_for_each(n.factors, [&](const Op& f) -> Result<void> {
+                    return to_terms(f).and_then([&](const auto& fs) -> Result<void> {
+                        std::vector<Term> next;
+                        next.reserve(acc.size() * fs.size());
+                        return try_for_each(acc, [&](const Term& left) -> Result<void> {
+                            return try_for_each(fs, [&](const Term& right) -> Result<void> {
+                                return left.coeff.multiply(right.coeff).transform([&](const auto& c) {
+                                    std::vector<Atom> mono = left.mono;  // left factors first (order kept)
+                                    mono.insert(mono.end(), right.mono.begin(), right.mono.end());
+                                    next.push_back(Term{.mono = std::move(mono), .coeff = c});
+                                });
+                            });
+                        }).transform([&] { acc = std::move(next); });
+                    });
+                }).and_then([&]() -> Result<std::vector<Term>> { return std::move(acc); });
             } else {
                 static_assert(always_false<T>, "to_terms: unhandled OpNode kind");
             }
@@ -492,31 +476,32 @@ struct Term {
         return mono_less(x.mono, y.mono);
     });
     std::vector<Term> collected;
-    for (Term& t : terms) {
-        if (!collected.empty() && mono_equal(collected.back().mono, t.mono)) {
-            auto s = collected.back().coeff.add(t.coeff);
-            if (!s) {
-                return make_error<Op>(s.error());
+    return try_for_each(terms, [&](Term& t) -> Result<void> {
+        const auto branch = [&]() -> Result<void> {
+            if (!collected.empty() && mono_equal(collected.back().mono, t.mono)) {
+                return collected.back().coeff.add(t.coeff).transform([&](const auto& s) { collected.back().coeff = s; });
+            } else {
+                collected.push_back(std::move(t));
             }
-            collected.back().coeff = *s;
-        } else {
-            collected.push_back(std::move(t));
-        }
-    }
-    std::erase_if(collected, [](const Term& t) { return t.coeff.is_zero(); });
+            return {};
+        };
+        return branch();
+    }).and_then([&]() -> Result<Op> {
+        std::erase_if(collected, [](const Term& t) { return t.coeff.is_zero(); });
 
-    if (collected.empty()) {
-        return Op::scalar(Complex{});  // the zero operator
-    }
-    if (collected.size() == 1) {
-        return term_to_op(collected.front());
-    }
-    std::vector<Op> out;
-    out.reserve(collected.size());
-    for (const Term& t : collected) {
-        out.push_back(term_to_op(t));
-    }
-    return Op::sum(std::move(out));
+        if (collected.empty()) {
+            return Op::scalar(Complex{});  // the zero operator
+        }
+        if (collected.size() == 1) {
+            return term_to_op(collected.front());
+        }
+        std::vector<Op> out;
+        out.reserve(collected.size());
+        for (const Term& t : collected) {
+            out.push_back(term_to_op(t));
+        }
+        return Op::sum(std::move(out));
+    });
 }
 
 // --- normal-ordering rewrite for the single bosonic mode `a` plus unitary cancellation ---
@@ -585,24 +570,18 @@ auto normal_order_mono(std::vector<Atom> mono, const Complex& coeff, std::vector
 }  // namespace
 
 auto normal_form(const Op& a) -> Result<Op> {
-    auto terms = to_terms(a);
-    if (!terms) {
-        return make_error<Op>(terms.error());
-    }
-    return collect_terms(std::move(*terms));
+    return to_terms(a).and_then([&](auto terms) -> Result<Op> { return collect_terms(std::move(terms)); });
 }
 
 auto normal_order(const Op& a) -> Result<Op> {
-    auto terms = to_terms(a);
-    if (!terms) {
-        return make_error<Op>(terms.error());
-    }
-    std::vector<Term> ordered;
-    ordered.reserve(terms->size());
-    for (Term& t : *terms) {
-        normal_order_mono(std::move(t.mono), t.coeff, ordered);
-    }
-    return collect_terms(std::move(ordered));
+    return to_terms(a).and_then([&](auto terms) -> Result<Op> {
+        std::vector<Term> ordered;
+        ordered.reserve(terms.size());
+        for (Term& t : terms) {
+            normal_order_mono(std::move(t.mono), t.coeff, ordered);
+        }
+        return collect_terms(std::move(ordered));
+    });
 }
 
 // --- ladder / quadrature / expectation / unitary constructors ---

@@ -51,29 +51,27 @@ auto checked_diagonal(const SparseRows& a, std::span<const double> b, const Stat
 template <class Sweep>
 auto iterate(const SparseRows& a, std::span<const double> b, const StationaryOptions& options,
              const Sweep& sweep) -> Result<StationaryResult> {
-    const auto diagonal = checked_diagonal(a, b, options);
-    if (!diagonal) {
-        return make_error<StationaryResult>(diagonal.error());
-    }
-    StationaryResult r{options.start, 0, 0.0};
-    r.x.resize(b.size(), 0.0);
-    const double target = options.tolerance * max_norm(b);
-    while (true) {
-        r.residual = 0.0;
-        for (const auto [row, value] : std::views::zip(a.rows, b)) {
-            const double miss = std::abs(value - dot(row, r.x));
-            // Written so that NaN counts as a failure.
-            r.residual = miss <= r.residual ? r.residual : miss;
+    return checked_diagonal(a, b, options).and_then([&](const auto& diagonal) -> Result<StationaryResult> {
+        StationaryResult r{options.start, 0, 0.0};
+        r.x.resize(b.size(), 0.0);
+        const double target = options.tolerance * max_norm(b);
+        while (true) {
+            r.residual = 0.0;
+            for (const auto [row, value] : std::views::zip(a.rows, b)) {
+                const double miss = std::abs(value - dot(row, r.x));
+                // Written so that NaN counts as a failure.
+                r.residual = miss <= r.residual ? r.residual : miss;
+            }
+            if (r.residual <= target) {
+                return std::move(r);
+            }
+            if (r.iterations == options.max_iterations || !std::isfinite(r.residual)) {
+                return make_error<StationaryResult>(MathError::not_converged);
+            }
+            sweep(r.x, diagonal);
+            ++r.iterations;
         }
-        if (r.residual <= target) {
-            return r;
-        }
-        if (r.iterations == options.max_iterations || !std::isfinite(r.residual)) {
-            return make_error<StationaryResult>(MathError::not_converged);
-        }
-        sweep(r.x, *diagonal);
-        ++r.iterations;
-    }
+    });
 }
 
 auto valid_weight(double omega) -> bool { return omega > 0.0 && omega < 2.0; }

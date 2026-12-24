@@ -2,7 +2,7 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/modgcd_dist/modgcd_dist.cppm`
+Source: `src/modgcd_dist/modgcd_dist.cppm`, `src/modgcd_dist/modgcd_dist.cpp`
 
 Distributed driver and task-DAG operation registration for Brown's modular GCD algorithm
 over univariate polynomials in $\mathbb{Z}[x]$ (ROADMAP §6.2). Distributes per-prime modular

@@ -21,6 +21,9 @@ using nimblecas::testing::TestSuite;
 
 namespace {
 
+// The fallback is no right answer, so a check that meets it fails.
+auto expr_ratio(std::int64_t n, std::int64_t d) -> Expr { return Expr::rational(n, d).value_or(Expr::symbol("missing")); }
+
 // Assert parse(text) succeeds and is structurally equivalent to `expected`.
 auto parses_to(TestContext& t, std::string_view text, const Expr& expected) -> void {
     auto got = parse(text);
@@ -77,12 +80,12 @@ auto main() -> int {
                   parses_to(t, "42", Expr::integer(42));
                   parses_to(t, "x", x);
                   parses_to(t, "foo_bar1", Expr::symbol("foo_bar1"));
-                  parses_to(t, "3/4", Expr::rational(3, 4).value());
-                  parses_to(t, "6/4", Expr::rational(3, 2).value());  // canonicalised
-                  parses_to(t, "1.5", Expr::rational(3, 2).value());  // decimal -> exact
-                  parses_to(t, "0.25", Expr::rational(1, 4).value());
+                  parses_to(t, "3/4", expr_ratio(3, 4));
+                  parses_to(t, "6/4", expr_ratio(3, 2));  // canonicalised
+                  parses_to(t, "1.5", expr_ratio(3, 2));  // decimal -> exact
+                  parses_to(t, "0.25", expr_ratio(1, 4));
                   parses_to(t, "-5", Expr::integer(-5));              // literal fold
-                  parses_to(t, "-3/4", Expr::rational(-3, 4).value());
+                  parses_to(t, "-3/4", expr_ratio(-3, 4));
               })
         .test("precedence_and_associativity",
               [&](TestContext& t) {
@@ -135,8 +138,8 @@ auto main() -> int {
                   round_trips(t, x);
                   round_trips(t, Expr::integer(42));
                   round_trips(t, Expr::integer(-7));
-                  round_trips(t, Expr::rational(3, 4).value());
-                  round_trips(t, Expr::rational(-3, 4).value());
+                  round_trips(t, expr_ratio(3, 4));
+                  round_trips(t, expr_ratio(-3, 4));
                   round_trips(t, Expr::sum({x, y}));
                   round_trips(t, Expr::sum({x, Expr::product({i2, y})}));
                   round_trips(t, Expr::product({Expr::integer(-1), x}));       // "(-1 * x)"
@@ -154,11 +157,11 @@ auto main() -> int {
                   // Regression for the printer fix (task #16): these forms previously printed
                   // ambiguously and re-parsed to a DIFFERENT tree; to_string now parenthesizes
                   // the power operands so they round-trip.
-                  round_trips(t, Expr::power(Expr::rational(1, 2).value(), x));   // (1/2)^x
+                  round_trips(t, Expr::power(expr_ratio(1, 2), x));   // (1/2)^x
                   round_trips(t, Expr::power(Expr::integer(-2), x));             // (-2)^x
                   round_trips(t, Expr::power(Expr::power(x, y), Expr::symbol("z")));  // (x^y)^z
-                  round_trips(t, Expr::power(x, Expr::rational(1, 2).value()));   // x^(1/2)
-                  round_trips(t, Expr::power(x, Expr::rational(-3, 2).value()));  // x^(-3/2)
+                  round_trips(t, Expr::power(x, expr_ratio(1, 2)));   // x^(1/2)
+                  round_trips(t, Expr::power(x, expr_ratio(-3, 2)));  // x^(-3/2)
               })
         .test("malformed_inputs_rejected",
               [&](TestContext& t) {
@@ -190,8 +193,8 @@ auto main() -> int {
                   // Regression: 19 fractional digits denote exactly 1/2; the reduced value
                   // fits in int64, so trailing zeros must be stripped rather than overflow
                   // at 10^19.
-                  parses_to(t, "0.5000000000000000000", Expr::rational(1, 2).value());
-                  parses_to(t, "2.500", Expr::rational(5, 2).value());
+                  parses_to(t, "0.5000000000000000000", expr_ratio(1, 2));
+                  parses_to(t, "2.500", expr_ratio(5, 2));
                   parses_to(t, "3.000", Expr::integer(3));
               })
         .test("zero_decimal_denominator_is_division_by_zero",

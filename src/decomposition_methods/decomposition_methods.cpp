@@ -352,33 +352,31 @@ public:
         const bool adomian = o_.method == DecompositionMethod::adomian;
         const Q hbar = o_.method == DecompositionMethod::homotopy_analysis ? o_.hbar : whole(-1);
         const auto sources = try_transform(sides_, [&](const SplitSide& s) { return Evaluator(values(1), 1).of(s.source).transform([](const Graded& g) { return g.front(); }); });
-        const auto start = sources.and_then([&](const std::vector<Poly>& g) { return try_transform(indices(), [&](std::size_t i) { return first(i, adomian ? g.at(i) : Poly{}, !adomian); }); });
-        if (!start) {
-            return make_error<DecompositionSolution>(start.error());
-        }
-        components_.push_back(*start);
-        for (std::size_t n = 1; n < o_.terms; ++n) {
-            const Values now = values(n);
-            const auto next = try_transform(indices(), [&](std::size_t i) {
-                return Evaluator(now, n).of(sides_.at(i).rest).and_then([&](const Graded& a) {
-                    return adomian ? inverses_.at(i).apply(a.back(), true) : deformed(i, n, a.back(), sources->at(i), hbar);
+        return sources.and_then([&](const std::vector<Poly>& g) { return try_transform(indices(), [&](std::size_t i) { return first(i, adomian ? g.at(i) : Poly{}, !adomian); }); }).and_then([&](const auto& start) -> Result<DecompositionSolution> {
+            components_.push_back(start);
+            return try_for_each(std::views::iota(1UZ, std::max<std::size_t>(1, o_.terms)), [&](std::size_t n) -> Result<void> {
+                const Values now = values(n);
+                return try_transform(indices(), [&](std::size_t i) {
+                    return Evaluator(now, n).of(sides_.at(i).rest).and_then([&](const Graded& a) {
+                        return adomian ? inverses_.at(i).apply(a.back(), true) : deformed(i, n, a.back(), sources->at(i), hbar);
+                    });
+                }).and_then([&](const auto& next) -> Result<void> {
+                    if (std::ranges::any_of(next, too_large)) {
+                        return make_error<void>(MathError::not_implemented);
+                    }
+                    components_.push_back(next);
+                    return {};
                 });
+            }).and_then([&]() -> Result<DecompositionSolution> {
+                DecompositionSolution out{components_, std::vector<Poly>(p_.equations.size())};
+                for (const auto& component : components_) {
+                    for (auto&& [sum, u] : std::views::zip(out.sums, component)) {
+                        sum = sum.add(u);
+                    }
+                }
+                return std::move(out);
             });
-            if (!next) {
-                return make_error<DecompositionSolution>(next.error());
-            }
-            if (std::ranges::any_of(*next, too_large)) {
-                return make_error<DecompositionSolution>(MathError::not_implemented);
-            }
-            components_.push_back(*next);
-        }
-        DecompositionSolution out{components_, std::vector<Poly>(p_.equations.size())};
-        for (const auto& component : components_) {
-            for (auto&& [sum, u] : std::views::zip(out.sums, component)) {
-                sum = sum.add(u);
-            }
-        }
-        return out;
+        });
     }
 
 private:
@@ -444,25 +442,24 @@ auto decomposition_residual(const DecompositionProblem& problem, std::span<const
         return make_error<Values>(MathError::domain_error);
     }
     std::unordered_map<std::string, double> at{{problem.variable, x.to_double()}};
-    for (const auto& [e, u] : std::views::zip(problem.equations, sums)) {
-        for (const auto& [k, name] : std::views::zip(std::views::iota(0UZ), e.names)) {
-            const auto v = derivative_of(u, k).evaluate(x);
-            if (!v) {
-                return make_error<Values>(v.error());
+    return try_for_each(std::views::zip(problem.equations, sums), [&](const auto& entry) -> Result<void> {
+        const auto& [e, u] = entry;
+        return try_for_each(std::views::zip(std::views::iota(0UZ), e.names), [&](const auto& entry) -> Result<void> {
+            const auto& [k, name] = entry;
+            return derivative_of(u, k).evaluate(x).transform([&](const auto& v) { at.emplace(name, v.to_double()); });
+        });
+    }).and_then([&]() -> Result<std::vector<double>> {
+        return try_transform(std::views::zip(problem.equations, sums), [&](const auto& item) -> Result<double> {
+            const auto& [e, u] = item;
+            // Away from 0 a pole there does no harm.
+            const Poly below = derivative_of(u, e.order - 1);
+            const auto top = below.derivative().evaluate(x);
+            const auto weight = e.singular.is_zero() ? Result<Q>{Q{}} : x.is_zero() ? Result<Q>{below.coefficient(1).multiply(e.singular)} : below.evaluate(x).and_then([&](const Q& v) { return v.multiply(e.singular).divide(x); });
+            if (!e.singular.is_zero() && x.is_zero() && !below.coefficient(0).is_zero()) {
+                return make_error<double>(MathError::domain_error);
             }
-            at.emplace(name, v->to_double());
-        }
-    }
-    return try_transform(std::views::zip(problem.equations, sums), [&](const auto& item) -> Result<double> {
-        const auto& [e, u] = item;
-        // Away from 0 a pole there does no harm.
-        const Poly below = derivative_of(u, e.order - 1);
-        const auto top = below.derivative().evaluate(x);
-        const auto weight = e.singular.is_zero() ? Result<Q>{Q{}} : x.is_zero() ? Result<Q>{below.coefficient(1).multiply(e.singular)} : below.evaluate(x).and_then([&](const Q& v) { return v.multiply(e.singular).divide(x); });
-        if (!e.singular.is_zero() && x.is_zero() && !below.coefficient(0).is_zero()) {
-            return make_error<double>(MathError::domain_error);
-        }
-        return zip_results(top, weight, eval_double(e.rhs, at)).transform([](const auto& parts) { return std::get<0>(parts).add(std::get<1>(parts)).to_double() - std::get<2>(parts); });
+            return zip_results(top, weight, eval_double(e.rhs, at)).transform([](const auto& parts) { return std::get<0>(parts).add(std::get<1>(parts)).to_double() - std::get<2>(parts); });
+        });
     });
 }
 

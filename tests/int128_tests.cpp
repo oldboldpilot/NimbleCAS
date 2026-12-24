@@ -18,17 +18,21 @@ using nimblecas::int128_from_string;
 using nimblecas::int128_to_string;
 using nimblecas::testing::TestContext;
 using nimblecas::testing::TestSuite;
+using nimblecas::zip_results;
 
 namespace {
+
+// The fallback is no right answer, so a check that meets it fails.
+auto ratio(std::int64_t n, std::int64_t d) -> Rational { return Rational::make(n, d).value_or(Rational::from_int(-987654321)); }
 
 // Parse a decimal literal that may exceed the int64 range (test fixtures only; the
 // value is expected to be well-formed and in range).
 [[nodiscard]] auto i128(std::string_view s) -> Int128 {
-    return int128_from_string(s).value();
+    return int128_from_string(s).value_or(nimblecas::int128_from_i64(-987654321));
 }
 
 [[nodiscard]] auto r128(Int128 n, Int128 d) -> Rational128 {
-    return Rational128::make(n, d).value();
+    return Rational128::make(n, d).value_or(Rational128::from_int(-987654321));
 }
 
 // The extreme signed 128-bit values, as decimal strings.
@@ -81,8 +85,10 @@ auto main() -> int {
                   const Int128 e18 = i128("1000000000000000000");
                   auto prod = checked_mul(e18, e18);
                   t.expect(prod.has_value(), "10^18 * 10^18 fits in 128 bits");
-                  t.expect_eq(int128_to_string(prod.value()),
-                              std::string("1000000000000000000000000000000000000"), "product is 10^36");
+                  t.with(prod, "prod has a value", [&](const auto& value) {
+                      t.expect_eq(int128_to_string(value),
+                                  std::string("1000000000000000000000000000000000000"), "product is 10^36");
+                  });
 
                   // A product that does not fit: MAX * 2 overflows the 128-bit ceiling.
                   const Int128 mx = i128(kMax);
@@ -91,7 +97,9 @@ auto main() -> int {
                   t.expect(checked_sub(i128(kMin), 1) == std::unexpected(MathError::overflow), "MIN - 1 overflows");
 
                   // Non-overflowing checked ops return the exact value.
-                  t.expect_eq(checked_add(e18, e18).value(), i128("2000000000000000000"), "10^18 + 10^18 = 2*10^18");
+                  t.with(checked_add(e18, e18), "checked_add gives a value", [&](const auto& value) {
+                      t.expect_eq(value, i128("2000000000000000000"), "10^18 + 10^18 = 2*10^18");
+                  });
               })
         .test("rational128_canonicalisation",
               [](TestContext& t) {
@@ -112,33 +120,34 @@ auto main() -> int {
                   const Int128 e18 = i128("1000000000000000000");
                   auto a = r128(e18, 1);
                   auto b = r128(1, e18);
-                  const auto sum = a.add(b).value();
-                  t.expect_eq(int128_to_string(sum.numerator()),
-                              std::string("1000000000000000000000000000000000001"),
-                              "numerator is 10^36 + 1");
-                  t.expect_eq(int128_to_string(sum.denominator()),
-                              std::string("1000000000000000000"), "denominator is 10^18");
+                  t.with(a.add(b), "add gives a value", [&](const auto& sum) {
+                      t.expect_eq(int128_to_string(sum.numerator()),
+                                  std::string("1000000000000000000000000000000000001"),
+                                  "numerator is 10^36 + 1");
+                      t.expect_eq(int128_to_string(sum.denominator()),
+                                  std::string("1000000000000000000"), "denominator is 10^18");
+                  });
 
                   // Multiplying the two big fractions collapses to exactly 1.
-                  t.expect(a.multiply(b).value() == Rational128::from_int(1), "(10^18)(1/10^18) = 1");
+                  t.expect(a.multiply(b) == Rational128::from_int(1), "(10^18)(1/10^18) = 1");
               })
         .test("rational128_arithmetic_laws",
               [](TestContext& t) {
                   // 1/2 + 1/3 = 5/6
-                  t.expect(r128(1, 2).add(r128(1, 3)).value() == r128(5, 6), "1/2 + 1/3 = 5/6");
+                  t.expect(r128(1, 2).add(r128(1, 3)) == r128(5, 6), "1/2 + 1/3 = 5/6");
                   // 1/2 - 1/3 = 1/6
-                  t.expect(r128(1, 2).subtract(r128(1, 3)).value() == r128(1, 6), "1/2 - 1/3 = 1/6");
+                  t.expect(r128(1, 2).subtract(r128(1, 3)) == r128(1, 6), "1/2 - 1/3 = 1/6");
                   // 2/3 * 3/4 = 1/2
-                  t.expect(r128(2, 3).multiply(r128(3, 4)).value() == r128(1, 2), "2/3 * 3/4 = 1/2");
+                  t.expect(r128(2, 3).multiply(r128(3, 4)) == r128(1, 2), "2/3 * 3/4 = 1/2");
                   // (2/3) / (4/9) = 3/2
-                  t.expect(r128(2, 3).divide(r128(4, 9)).value() == r128(3, 2), "(2/3)/(4/9) = 3/2");
+                  t.expect(r128(2, 3).divide(r128(4, 9)) == r128(3, 2), "(2/3)/(4/9) = 3/2");
                   // reciprocal(3/7) = 7/3, and x * (1/x) = 1
-                  t.expect(r128(3, 7).reciprocal().value() == r128(7, 3), "reciprocal(3/7) = 7/3");
+                  t.expect(r128(3, 7).reciprocal() == r128(7, 3), "reciprocal(3/7) = 7/3");
                   auto x = r128(-5, 8);
-                  t.expect(x.multiply(x.reciprocal().value()).value() == Rational128::from_int(1),
+                  t.expect((x * x.reciprocal()) == Rational128::from_int(1),
                            "x * reciprocal(x) = 1");
                   // negate keeps canonical form
-                  t.expect(r128(3, 4).negate().value() == r128(-3, 4), "negate(3/4) = -3/4");
+                  t.expect(r128(3, 4).negate() == r128(-3, 4), "negate(3/4) = -3/4");
               })
         .test("rational128_error_paths",
               [](TestContext& t) {
@@ -182,18 +191,30 @@ auto main() -> int {
                                       got.denominator() == static_cast<Int128>(want.denominator());
                       t.expect(eq, what);
                   };
-                  check("1/2 + 1/3 agrees",
-                        r128(1, 2).add(r128(1, 3)).value(),
-                        Rational::make(1, 2).value().add(Rational::make(1, 3).value()).value());
-                  check("2/3 * 3/4 agrees",
-                        r128(2, 3).multiply(r128(3, 4)).value(),
-                        Rational::make(2, 3).value().multiply(Rational::make(3, 4).value()).value());
-                  check("(2/3)/(4/9) agrees",
-                        r128(2, 3).divide(r128(4, 9)).value(),
-                        Rational::make(2, 3).value().divide(Rational::make(4, 9).value()).value());
-                  check("(7/9) - (1/6) agrees",
-                        r128(7, 9).subtract(r128(1, 6)).value(),
-                        Rational::make(7, 9).value().subtract(Rational::make(1, 6).value()).value());
+                  t.with(zip_results(r128(1, 2).add(r128(1, 3)), Rational::make(1, 2) + ratio(1, 3)), "add and the sum give values", [&](const auto& made) {
+                      const auto& [first, second] = made;
+                      check("1/2 + 1/3 agrees",
+                            first,
+                            second);
+                  });
+                  t.with(zip_results(r128(2, 3).multiply(r128(3, 4)), Rational::make(2, 3) * ratio(3, 4)), "multiply and the product give values", [&](const auto& made) {
+                      const auto& [first, second] = made;
+                      check("2/3 * 3/4 agrees",
+                            first,
+                            second);
+                  });
+                  t.with(zip_results(r128(2, 3).divide(r128(4, 9)), Rational::make(2, 3) / ratio(4, 9)), "divide and the quotient give values", [&](const auto& made) {
+                      const auto& [first, second] = made;
+                      check("(2/3)/(4/9) agrees",
+                            first,
+                            second);
+                  });
+                  t.with(zip_results(r128(7, 9).subtract(r128(1, 6)), Rational::make(7, 9) - ratio(1, 6)), "subtract and the difference give values", [&](const auto& made) {
+                      const auto& [first, second] = made;
+                      check("(7/9) - (1/6) agrees",
+                            first,
+                            second);
+                  });
               })
         .test("products_and_sums_that_fit_are_not_refused",
               [](TestContext& t) {

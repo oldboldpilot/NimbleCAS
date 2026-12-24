@@ -30,8 +30,9 @@ auto sum_of(const Tuple& t) -> std::size_t { return std::ranges::fold_left(t, st
 // The objects of a sequence, all of which must satisfy `member`, and each two neighbours `step`.
 template <class Sequence>
 auto collect(const Sequence& sequence, auto member, auto step) {
-    if constexpr (requires { sequence.value(); }) {
-        return collect(sequence.value(), member, step);
+    if constexpr (requires { sequence.has_value(); }) {
+        using Collected = decltype(collect(*sequence, member, step));
+        return sequence.transform([&](const auto& objects) { return collect(objects, member, step); }).value_or(Collected{});
     } else {
         using Objects = std::vector<std::ranges::range_value_t<Sequence>>;
         Objects all;
@@ -158,12 +159,18 @@ auto long_ranks(const std::vector<i64>& raw, std::uint64_t seed) -> fuzz::Verdic
         for (int i = 0; i < 8; ++i) {
             x = x.multiply(BigInt::from_u64(1ULL << 63)).add(BigInt::from_u64(engine() >> 1));
         }
-        return x.mod(below_this).value();
+        return x.mod(below_this).value_or(BigInt::from_i64(-987654321));
     };
     const auto n = std::ssize(items);
-    const auto permutation = draw(permutation_rank([&] { auto last = items; std::ranges::sort(last, std::greater{}); return last; }()).value().add(BigInt::from_i64(1)));
-    const auto combination = draw(binomial(2 * n, n).value());
-    const auto tree = draw(catalan(n).value());
+    const auto permutation_rank_result = permutation_rank([&] { auto last = items; std::ranges::sort(last, std::greater{}); return last; }());
+    if (!permutation_rank_result) { return "permutation_rank gives an error"; }
+    const auto permutation = draw(permutation_rank_result->add(BigInt::from_i64(1)));
+    const auto binomial_result = binomial(2 * n, n);
+    if (!binomial_result) { return "binomial gives an error"; }
+    const auto combination = draw(*binomial_result);
+    const auto catalan_result = catalan(n);
+    if (!catalan_result) { return "catalan gives an error"; }
+    const auto tree = draw(*catalan_result);
     return holds(permutation_unrank(items, permutation).and_then(permutation_rank) == permutation &&
                      combination_unrank(2 * items.size(), items.size(), combination).and_then([&](const Tuple& c) { return combination_rank(2 * items.size(), c); }) == combination &&
                      parentheses_unrank(items.size(), tree).and_then(parentheses_rank) == tree, "not inverse");
@@ -330,7 +337,7 @@ auto rooted(i64 n) -> fuzz::Verdict {
         kinds.insert(canonical(levels));
         const auto parents = parents_of(levels);
         return std::ssize(levels) == n && parents && std::ranges::all_of(std::views::iota(std::size_t{1}, levels.size()), [&](std::size_t i) {
-                   return parents->at(i).value() < i && levels.at(*parents->at(i)) + 1 == levels[i];
+                   return parents->at(i).transform([&](const auto& value) { return value < i && levels.at(*parents->at(i)) + 1 == levels[i]; }).value_or(false);
                });
     }, [](const Tuple& x, const Tuple& y) { return y < x; });
     if (!all || std::ssize(*all) != a.at(to_size(n)) || kinds.size() != all->size()) {
@@ -391,7 +398,7 @@ auto worded(i64 m, i64 n) -> fuzz::Verdict {
         }
     }
     std::ranges::sort(lyndon);
-    return holds(std::ranges::equal(necklaces(to_size(m), to_size(n)).value(), beads) && std::ranges::equal(lyndon_words(to_size(m), to_size(n)).value(), lyndon), "words");
+    return zip_results(necklaces(to_size(m), to_size(n)), lyndon_words(to_size(m), to_size(n))).transform(unpacked([&](const auto& first, const auto& second) -> fuzz::Verdict { return holds(std::ranges::equal(first, beads) && std::ranges::equal(second, lyndon), "words"); })).value_or(fuzz::Verdict{"necklaces or lyndon_words gives an error"});
 }
 auto langford(i64 n) -> fuzz::Verdict {
     const auto all = collect(langford_pairings(to_size(n)), [&](const Tuple& row) {
@@ -421,20 +428,21 @@ auto walks(const auto& made) -> bool {
     if (!made) {
         return false;
     }
-    const auto& sequence = made.value();
-    auto cursor = sequence.first();
-    auto behind = cursor;
-    std::size_t place = 0;
-    for (const auto& object : sequence) {
-        if (place > 0 && !cursor->advance()) {
-            return false;
+    return made.transform([&](const auto& sequence) -> bool {
+        auto cursor = sequence.first();
+        auto behind = cursor;
+        std::size_t place = 0;
+        for (const auto& object : sequence) {
+            if (place > 0 && !cursor->advance()) {
+                return false;
+            }
+            if (cursor->current() != object || (place > 1 && (!behind->advance() || behind->current() == cursor->current()))) {
+                return false;
+            }
+            ++place;
         }
-        if (cursor->current() != object || (place > 1 && (!behind->advance() || behind->current() == cursor->current()))) {
-            return false;
-        }
-        ++place;
-    }
-    return !cursor || !cursor->advance();
+        return !cursor || !cursor->advance();
+    }).value_or(false);
 }
 auto cursors(i64 raw) -> fuzz::Verdict {
     const std::size_t n = to_size(raw);

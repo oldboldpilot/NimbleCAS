@@ -54,7 +54,7 @@ auto symbolic_covariance(std::int64_t p, std::int64_t a, std::int64_t b) -> fuzz
     }
     // Self-similar: a factor 4 of the times is a factor 4^(2 H).
     const auto scaled = fractional_covariance(h, n(4 * a), n(4 * (a + b)));
-    return holds(testing::same_values(scaled, Expr::power(n(4), n(2) * h) * c.value()), "self-similarity");
+    return c.transform([&](const auto& value) -> fuzz::Verdict { return holds(testing::same_values(scaled, Expr::power(n(4), n(2) * h) * value), "self-similarity"); }).value_or(fuzz::Verdict{"c gives an error"});
 }
 // d/dt E f(t, B) = E of the drift, and the drift of the Wick-Ito integral of a product.
 auto wick_ito(std::int64_t p, const std::vector<std::int64_t>& c, std::int64_t k) -> fuzz::Verdict {
@@ -64,21 +64,24 @@ auto wick_ito(std::int64_t p, const std::vector<std::int64_t>& c, std::int64_t k
         f = f + n(v) * Expr::power(s("w"), n(i)) * (i % 2 == 0 ? s("t") : n(1));
     }
     f = f * exp_of(n(k) * s("w") / n(4));
-    const auto d = fractional_ito_formula(f, h, FractionalIntegral::wick_ito).value();
-    const auto young = fractional_ito_formula(f, h, FractionalIntegral::young).value();
-    const auto mean = fractional_mean(f, h).value();
-    const auto rate = fractional_mean(d.drift, h);
-    return holds(testing::same_values(rate, differentiate(mean, "t").value(), 1.0, 1e-7) && testing::same_values(young.noise, d.noise) &&
-                     testing::same_values(young.drift, differentiate(f, "t").value()) && !fractional_ito_formula(f, h, FractionalIntegral::young, "w", "w"),
-                 "the derivative of the mean");
+    const auto d = fractional_ito_formula(f, h, FractionalIntegral::wick_ito);
+    const auto young = fractional_ito_formula(f, h, FractionalIntegral::young);
+    const auto mean = fractional_mean(f, h);
+    if (!d || !young || !mean) { return "fractional_ito_formula or fractional_mean gives an error"; }
+    const auto rate = fractional_mean(d->drift, h);
+    return zip_results(differentiate(*mean, "t"), differentiate(f, "t")).transform(unpacked([&](const auto& first, const auto& second) -> fuzz::Verdict { return holds(testing::same_values(rate, first, 1.0, 1e-7) && testing::same_values(young->noise, d->noise) &&
+                     testing::same_values(young->drift, second) && !fractional_ito_formula(f, h, FractionalIntegral::young, "w", "w"),
+                 "the derivative of the mean"); })).value_or(fuzz::Verdict{"differentiate gives an error"});
 }
 // The geometric motion solves its equation: drift m X and noise s X.
 auto geometric(std::int64_t p, bool young) -> fuzz::Verdict {
     const Expr h = n(p) / n(8);
     const auto kind = young ? FractionalIntegral::young : FractionalIntegral::wick_ito;
-    const auto x = fractional_geometric_motion(s("m"), s("c"), s("x"), h, kind).value();
-    const auto d = fractional_ito_formula(x, h, kind).value();
-    return holds(testing::same_values(d.drift, s("m") * x) && testing::same_values(d.noise, s("c") * x), "the equation");
+    const auto x = fractional_geometric_motion(s("m"), s("c"), s("x"), h, kind);
+    if (!x) { return "fractional_geometric_motion gives an error"; }
+    const auto d = fractional_ito_formula(*x, h, kind);
+    if (!d) { return "fractional_ito_formula gives an error"; }
+    return holds(testing::same_values(d->drift, s("m") * *x) && testing::same_values(d->noise, s("c") * *x), "the equation");
 }
 auto noise(double h, std::int64_t count, double step) -> fuzz::Verdict {
     auto rng = Rng::seeded(static_cast<std::uint64_t>(count));
@@ -98,8 +101,9 @@ auto young_parts(const std::vector<double>& points) -> fuzz::Verdict {
         return holds(!xy && !yx, "the number of points");
     }
     const double change = x.back() * y.back() - x.front() * y.front();
-    const auto xx = young_integral(x, x).value();
-    return holds(std::abs(xy->value + yx->value - change) < 1e-9 && std::abs(2 * xx.value - x.back() * x.back() + x.front() * x.front()) < 1e-9 && xx.difference < 1e-9,
+    const auto xx = young_integral(x, x);
+    if (!xx) { return "young_integral gives an error"; }
+    return holds(std::abs(xy->value + yx->value - change) < 1e-9 && std::abs(2 * xx->value - x.back() * x.back() + x.front() * x.front()) < 1e-9 && xx->difference < 1e-9,
                  "integration by parts");
 }
 

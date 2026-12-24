@@ -17,8 +17,8 @@ using nimblecas::testing::TestSuite;
 
 namespace {
 
-auto close(double a, double b, double tolerance = 1e-9) -> bool {
-    return std::abs(a - b) <= tolerance * std::abs(b) + 1e-13;
+auto close(const Result<double>& a, double b, double tolerance = 1e-9) -> bool {
+    return a.transform([&](double value) { return std::abs(value - b) <= tolerance * std::abs(b) + 1e-13; }).value_or(false);
 }
 
 }  // namespace
@@ -28,53 +28,62 @@ auto main() -> int {
         .test("factorials",
               [](TestContext& t) {
                   const std::vector<std::size_t> levels{2, 3};
-                  const auto f = full_factorial(levels).value();
-                  t.expect(f.rows() == 6 && f.at(3, 0) == 1 && f.at(3, 1) == 1 && f.at(5, 1) == 2,
-                           "mixed levels");
+                  t.with(full_factorial(levels), "full_factorial gives a value", [&](const auto& f) {
+                      t.expect(f.rows() == 6 && f.at(3, 0) == 1 && f.at(3, 1) == 1 && f.at(5, 1) == 2,
+                               "mixed levels");
+                  });
                   // D = AB (bits 0, 1), E = AC (bits 0, 2).
                   const std::vector<DesignWord> g{{0b011, 1}, {0b101, 1}};
-                  const auto d = fractional_factorial(3, g).value();
-                  t.expect(d.design.rows() == 8 && d.design.cols() == 5 && d.resolution == 3,
-                           "2^(5-2)");
-                  // I = ABD = ACE = BCDE.
-                  std::set<std::uint32_t> words;
-                  for (const auto& w : d.defining_relation) {
-                      words.insert(w.factors);
-                  }
-                  t.expect(words == std::set<std::uint32_t>{0b01011, 0b10101, 0b11110},
-                           "defining relation");
-                  // A = BD = CE = ABCDE.
-                  std::set<std::uint32_t> aliases;
-                  for (const auto& w : effect_aliases(d, 0b00001).value()) {
-                      aliases.insert(w.factors);
-                  }
-                  t.expect(aliases == std::set<std::uint32_t>{0b01010, 0b10100, 0b11111},
-                           "aliases of A");
+                  t.with(fractional_factorial(3, g), "fractional_factorial gives a value", [&](const auto& d) {
+                      t.expect(d.design.rows() == 8 && d.design.cols() == 5 && d.resolution == 3,
+                               "2^(5-2)");
+                      // I = ABD = ACE = BCDE.
+                      std::set<std::uint32_t> words;
+                      for (const auto& w : d.defining_relation) {
+                          words.insert(w.factors);
+                      }
+                      t.expect(words == std::set<std::uint32_t>{0b01011, 0b10101, 0b11110},
+                               "defining relation");
+                      // A = BD = CE = ABCDE.
+                      std::set<std::uint32_t> aliases;
+                      t.with(effect_aliases(d, 0b00001), "effect_aliases gives a value", [&](const auto& value) {
+                          for (const auto& w : value) {
+                              aliases.insert(w.factors);
+                          }
+                      });
+                      t.expect(aliases == std::set<std::uint32_t>{0b01010, 0b10100, 0b11111},
+                               "aliases of A");
+                  });
                   t.expect(!fractional_factorial(2, std::vector<DesignWord>{{0b100, 1}}),
                            "generator outside the base");
               })
         .test("blocks_and_surfaces",
               [](TestContext& t) {
-                  const auto fano = balanced_incomplete_blocks(7, 3).value();
-                  t.expect(fano.blocks.size() == 7 && fano.replications == 3 && fano.lambda == 1,
-                           "Fano plane");
-                  const auto six = balanced_incomplete_blocks(6, 3).value();
-                  t.expect(six.blocks.size() == 10 && six.lambda == 2, "(6,3,2)");
-                  const auto l = latin_square(5, 9).value();
-                  for (std::size_t i = 0; i < 5; ++i) {
-                      std::set<std::size_t> row(l[i].begin(), l[i].end());
-                      std::set<std::size_t> column;
-                      for (const auto& line : l) {
-                          column.insert(line[i]);
+                  t.with(balanced_incomplete_blocks(7, 3), "balanced_incomplete_blocks gives a value", [&](const auto& fano) {
+                      t.expect(fano.blocks.size() == 7 && fano.replications == 3 && fano.lambda == 1,
+                               "Fano plane");
+                  });
+                  t.with(balanced_incomplete_blocks(6, 3), "balanced_incomplete_blocks gives a value", [&](const auto& six) {
+                      t.expect(six.blocks.size() == 10 && six.lambda == 2, "(6,3,2)");
+                  });
+                  t.with(latin_square(5, 9), "latin_square gives a value", [&](const auto& l) {
+                      for (std::size_t i = 0; i < 5; ++i) {
+                          std::set<std::size_t> row(l[i].begin(), l[i].end());
+                          std::set<std::size_t> column;
+                          for (const auto& line : l) {
+                              column.insert(line[i]);
+                          }
+                          t.expect(row.size() == 5 && column.size() == 5, "Latin");
                       }
-                      t.expect(row.size() == 5 && column.size() == 5, "Latin");
-                  }
-                  const auto c = central_composite(2, 3).value();
-                  t.expect(c.rows() == 11 && close(c.at(4, 0), -std::sqrt(2.0)) &&
-                               c.at(8, 0) == 0,
-                           "central composite");
-                  const auto b = box_behnken(3, 3).value();
-                  t.expect(b.rows() == 15 && b.at(0, 2) == 0 && b.at(4, 1) == 0, "Box-Behnken");
+                  });
+                  t.with(central_composite(2, 3), "central_composite gives a value", [&](const auto& c) {
+                      t.expect(c.rows() == 11 && close(c.at(4, 0), -std::sqrt(2.0)) &&
+                                   c.at(8, 0) == 0,
+                               "central composite");
+                  });
+                  t.with(box_behnken(3, 3), "box_behnken gives a value", [&](const auto& b) {
+                      t.expect(b.rows() == 15 && b.at(0, 2) == 0 && b.at(4, 1) == 0, "Box-Behnken");
+                  });
                   t.expect(box_behnken(6, 1) == std::unexpected(MathError::not_implemented), "six");
               })
         .test("d_optimal",
@@ -86,10 +95,10 @@ auto main() -> int {
                           rows.push_back({1, a, b});
                       }
                   }
-                  const auto d =
-                      d_optimal(RealMatrix::from_rows(rows).value(), 4, 1).value();
-                  t.expect(close(d.log_determinant, std::log(64.0)), "corners");
-                  t.expect(d.runs == std::vector<std::size_t>{0, 2, 6, 8}, "which runs");
+                  t.with(RealMatrix::from_rows(rows).and_then([&](const auto& value) { return d_optimal(value, 4, 1); }), "from_rows gives a value", [&](const auto& d) {
+                      t.expect(close(d.log_determinant, std::log(64.0)), "corners");
+                      t.expect(d.runs == std::vector<std::size_t>{0, 2, 6, 8}, "which runs");
+                  });
               })
         .test("noncentral_t_accuracy",
               [](TestContext& t) {
@@ -112,7 +121,7 @@ auto main() -> int {
         .test("noncentral_distributions",
               [](TestContext& t) {
                   const auto nct = [&](double x, double df, double nc, double expected) {
-                      t.expect(close(noncentral_t_cdf(x, df, nc).value(), expected), "nct");
+                      t.expect(close(noncentral_t_cdf(x, df, nc), expected), "nct");
                   };
                   nct(2.0, 10, 1.5, 0.6591540724421909);
                   nct(-1.0, 5, 0.5, 0.08244409105672337);
@@ -122,7 +131,7 @@ auto main() -> int {
                   nct(5.0, 3, 4.0, 0.5862625421019767);
                   nct(40, 4, 20, 0.9090401872375166);
                   const auto ncf = [&](double x, double a, double b, double nc, double expected) {
-                      t.expect(close(noncentral_f_cdf(x, a, b, nc).value(), expected, 1e-8),
+                      t.expect(close(noncentral_f_cdf(x, a, b, nc), expected, 1e-8),
                                "ncf");
                   };
                   ncf(3.0, 3, 20, 5.0, 0.6136366015817301);
@@ -132,22 +141,22 @@ auto main() -> int {
               })
         .test("power",
               [](TestContext& t) {
-                  t.expect(close(power_t_test(0.5, 64, 0.05, TDesign::two_sample).value(),
+                  t.expect(close(power_t_test(0.5, 64, 0.05, TDesign::two_sample),
                                  0.8014595579287103),
                            "two sample");
-                  t.expect(sample_size_t_test(0.5, 0.05, 0.8, TDesign::two_sample).value() == 64,
+                  t.expect(sample_size_t_test(0.5, 0.05, 0.8, TDesign::two_sample) == 64,
                            "n = 64");
-                  t.expect(close(power_t_test(0.8, 15, 0.01, TDesign::one_sample, false).value(),
+                  t.expect(close(power_t_test(0.8, 15, 0.01, TDesign::one_sample, false),
                                  0.6805257743882545),
                            "one sample");
-                  t.expect(close(power_anova(0.25, 4, 45, 0.05).value(), 0.8039869128651757) &&
-                               sample_size_anova(0.25, 4, 0.05, 0.8).value() == 45,
+                  t.expect(close(power_anova(0.25, 4, 45, 0.05), 0.8039869128651757) &&
+                               sample_size_anova(0.25, 4, 0.05, 0.8) == 45,
                            "ANOVA");
-                  t.expect(close(power_anova(0.4, 3, 10, 0.01).value(), 0.20711166126046196),
+                  t.expect(close(power_anova(0.4, 3, 10, 0.01), 0.20711166126046196),
                            "ANOVA small");
-                  t.expect(close(power_two_proportions(0.3, 0.5, 93, 0.05).value(),
+                  t.expect(close(power_two_proportions(0.3, 0.5, 93, 0.05),
                                  0.8000055747840035) &&
-                               sample_size_two_proportions(0.3, 0.5, 0.05, 0.8).value() == 93,
+                               sample_size_two_proportions(0.3, 0.5, 0.05, 0.8) == 93,
                            "proportions");
                   t.expect(!sample_size_t_test(0.0, 0.05, 0.8, TDesign::one_sample), "no effect");
               })

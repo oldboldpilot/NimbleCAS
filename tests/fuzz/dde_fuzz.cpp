@@ -147,8 +147,9 @@ auto main() -> int {
             for (const std::int64_t x : v) {
                 c.push_back(Rational::from_int(x));
             }
-            return PowerSeries::from_coeffs(std::move(c), v.size()).value();
+            return c;
         });
+    const auto made = [](const std::vector<Rational>& c) { return PowerSeries::from_coeffs(c, c.size()); };
     // Counts no solver can reach, among small ones: all of them must be answered at once.
     const auto counts = fuzz::one_of(std::vector<std::size_t>{
         0, 1, 2, 3, 6, 1000, 100'001, std::size_t{1} << 40,
@@ -156,26 +157,27 @@ auto main() -> int {
     const auto solutions = fuzz::mapped(
         fuzz::vectors_of(wild, 0, 4), [](const std::vector<std::int64_t>& v) {
             DdeSolution s{.pieces = {}, .tau = Rational::from_int(v.empty() ? 1 : v.front())};
-            for (const std::int64_t x : v) {
-                s.pieces.push_back(PowerSeries::constant(Rational::from_int(x), 3).value());
-            }
-            return s;
+            const auto pieces = try_transform(v, [](std::int64_t x) { return PowerSeries::constant(Rational::from_int(x), 3); });
+            return pieces.transform([&](const auto& all) {
+                s.pieces = all;
+                return s;
+            });
         });
 
     return fuzz::Suite("fuzz: nimblecas.dde", 300)
         .function("evaluate_series",
-                  [](const PowerSeries& p, const Rational& s) { return evaluate_series(p, s); },
+                  [made](const std::vector<Rational>& c, const Rational& s) { return made(c).and_then([&](const PowerSeries& p) { return evaluate_series(p, s); }); },
                   series, rationals)
         .function("solve_method_of_steps",
-                  [](const PowerSeries& h, const Rational& tau, std::size_t intervals,
+                  [made](const std::vector<Rational>& c, const Rational& tau, std::size_t intervals,
                      std::size_t order) {
-                      return solve_method_of_steps(delayed(Rational::from_int(-1)), h, tau,
-                                                   intervals, order)
+                      return made(c)
+                          .and_then([&](const PowerSeries& h) { return solve_method_of_steps(delayed(Rational::from_int(-1)), h, tau, intervals, order); })
                           .transform([](const DdeSolution& s) { return s.pieces.size(); });
                   },
                   series, rationals, counts, counts)
         .function("evaluate",
-                  [](const DdeSolution& s, const Rational& t) { return evaluate(s, t); },
+                  [](const Result<DdeSolution>& solution, const Rational& t) { return solution.and_then([&](const DdeSolution& s) { return evaluate(s, t); }); },
                   solutions, rationals)
         .law("steps", steps, fuzz::integers(-3, 3), fuzz::integers(-4, 4), fuzz::integers(1, 6),
              fuzz::integers(1, 6), fuzz::integers(0, 5), fuzz::integers(0, 4))

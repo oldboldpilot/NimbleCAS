@@ -177,7 +177,7 @@ auto solve_homological(std::span<const Term<C>> nonlinear, const Spectrum<C>& s,
         }
         out.r.at(j).emplace(e, s.values.at(j));
     }
-    for (std::size_t k = 2; k <= order; ++k) {
+    return try_for_each(std::views::iota(2UZ, std::max<std::size_t>(2, order + 1)), [&](std::size_t k) -> Result<void> {
         std::vector<Series<C>> g = compose(nonlinear, out.h, n, m, k);
         // Take away what the terms already known contribute to the left-hand side at degree k.
         if (kind == ReductionKind::flow) {
@@ -219,7 +219,7 @@ auto solve_homological(std::span<const Term<C>> nonlinear, const Spectrum<C>& s,
                 }
             }
         }
-        for (const Exponents& alpha : exponents_of_degree(m, k)) {
+        return try_for_each(exponents_of_degree(m, k), [&](const Exponents& alpha) -> Result<void> {
             std::vector<C> right(n, zero_of(like));
             for (std::size_t i = 0; i < n; ++i) {
                 if (const auto it = g.at(i).find(alpha); it != g.at(i).end()) {
@@ -227,7 +227,7 @@ auto solve_homological(std::span<const Term<C>> nonlinear, const Spectrum<C>& s,
                 }
             }
             std::vector<C> eta(n, zero_of(like));
-            for (std::size_t j = 0; j < n; ++j) {
+            return try_for_each(std::views::iota(0UZ, n), [&](std::size_t j) -> Result<void> {
                 C projected = zero_of(like);
                 for (std::size_t i = 0; i < n; ++i) {
                     projected = add(projected, mul(s.inverse.at(j).at(i), right.at(i)));
@@ -235,27 +235,23 @@ auto solve_homological(std::span<const Term<C>> nonlinear, const Spectrum<C>& s,
                 const auto d = denominator(alpha, j);
                 if (!d) {
                     if (j >= m) {
-                        return make_error<Reduced<C>>(MathError::not_implemented);
+                        return make_error<void>(MathError::not_implemented);
                     }
                     out.r.at(j).emplace(alpha, projected);
-                    continue;
+                    return {};
                 }
-                const auto value = divide(projected, *d);
-                if (!value) {
-                    return make_error<Reduced<C>>(value.error());
+                return divide(projected, *d).transform([&](const auto& value) { eta.at(j) = value; });
+            }).transform([&] {
+                for (std::size_t i = 0; i < n; ++i) {
+                    C sum = zero_of(like);
+                    for (std::size_t j = 0; j < n; ++j) {
+                        sum = add(sum, mul(s.vectors.at(i).at(j), eta.at(j)));
+                    }
+                    out.h.at(i).emplace(alpha, sum);
                 }
-                eta.at(j) = *value;
-            }
-            for (std::size_t i = 0; i < n; ++i) {
-                C sum = zero_of(like);
-                for (std::size_t j = 0; j < n; ++j) {
-                    sum = add(sum, mul(s.vectors.at(i).at(j), eta.at(j)));
-                }
-                out.h.at(i).emplace(alpha, sum);
-            }
-        }
-    }
-    return out;
+            });
+        });
+    }).and_then([&]() -> Result<Reduced<C>> { return std::move(out); });
 }
 
 // --- Exact eigen decomposition -----------------------------------------------------
@@ -267,36 +263,32 @@ auto echelon(Rows<Exact>& a) -> Result<std::vector<std::size_t>> {
     std::vector<std::size_t> pivots;
     std::size_t row = 0;
     const std::size_t columns = a.front().size();
-    for (std::size_t col = 0; col < columns && row < a.size(); ++col) {
+    return try_for_each(std::views::iota(0UZ) | std::views::take_while([&](std::size_t col) { return col < columns && row < a.size(); }), [&](std::size_t col) -> Result<void> {
         std::size_t found = row;
         while (found < a.size() && is_zero(a.at(found).at(col))) {
             ++found;
         }
         if (found == a.size()) {
-            continue;
+            return {};
         }
         std::swap(a.at(row), a.at(found));
         const Exact pivot = a.at(row).at(col);
-        for (Exact& x : a.at(row)) {
-            const auto q = quotient(x, pivot);
-            if (!q) {
-                return make_error<std::vector<std::size_t>>(q.error());
+        return try_for_each(a.at(row), [&](Exact& x) -> Result<void> {
+            return quotient(x, pivot).transform(assign_to(x));
+        }).transform([&] {
+            for (std::size_t i = 0; i < a.size(); ++i) {
+                if (i == row || is_zero(a.at(i).at(col))) {
+                    continue;
+                }
+                const Exact factor = a.at(i).at(col);
+                for (std::size_t c = 0; c < columns; ++c) {
+                    a.at(i).at(c) = sub(a.at(i).at(c), mul(factor, a.at(row).at(c)));
+                }
             }
-            x = *q;
-        }
-        for (std::size_t i = 0; i < a.size(); ++i) {
-            if (i == row || is_zero(a.at(i).at(col))) {
-                continue;
-            }
-            const Exact factor = a.at(i).at(col);
-            for (std::size_t c = 0; c < columns; ++c) {
-                a.at(i).at(c) = sub(a.at(i).at(c), mul(factor, a.at(row).at(c)));
-            }
-        }
-        pivots.push_back(col);
-        ++row;
-    }
-    return pivots;
+            pivots.push_back(col);
+            ++row;
+        });
+    }).and_then([&]() -> Result<std::vector<std::size_t>> { return std::move(pivots); });
 }
 
 auto null_space(Rows<Exact> a) -> Result<Rows<Exact>> {
@@ -369,62 +361,59 @@ auto exact_spectrum(const Rows<Exact>& a, const ReductionOptions& options) -> Re
             numeric.push_back(x.re.to_double());
         }
     }
-    const auto approximate = floquet_multipliers(numeric, n);
-    if (!approximate) {
-        return make_error<Out>(approximate.error());
-    }
-    std::vector<Candidate> found;
-    std::vector<Complex> tried;
-    for (const Complex& z : *approximate) {
-        const auto re = fraction_of(z.real());
-        const auto im = fraction_of(std::abs(z.imag()) < 1e-7 * (1.0 + std::abs(z)) ? 0.0 : z.imag());
-        if (!re || !im) {
-            return make_error<Out>(MathError::not_implemented);
-        }
-        const Exact value{*re, *im};
-        const Complex stands{value.re.to_double(), value.im.to_double()};
-        if (std::ranges::any_of(tried, [&](Complex t) { return std::abs(t - stands) < 1e-9; })) {
-            continue;
-        }
-        tried.push_back(stands);
-        Rows<Exact> shifted = a;
-        for (std::size_t i = 0; i < n; ++i) {
-            shifted.at(i).at(i) = sub(shifted.at(i).at(i), value);
-        }
-        const auto kernel = null_space(std::move(shifted));
-        if (!kernel) {
-            return make_error<Out>(kernel.error());
-        }
-        for (const auto& v : *kernel) {
-            found.push_back({value, stands, v});
-        }
-    }
-    // The exact eigenvectors are independent; fewer than n means an irrational eigenvalue or a
-    // Jordan block.
-    if (found.size() != n) {
-        return make_error<Out>(MathError::not_implemented);
-    }
-    const auto kept = [&](const Candidate& c) { return options.whole_space || centre(c.value, options.kind); };
-    std::ranges::stable_sort(found, [&](const Candidate& l, const Candidate& r) {
-        return std::tuple{!kept(l), -l.approximate.imag(), l.approximate.real()} <
-               std::tuple{!kept(r), -r.approximate.imag(), r.approximate.real()};
-    });
-    Out out{{}, Rows<Exact>(n, std::vector<Exact>(n)), {}, 0};
-    Rows<Exact> augmented(n, std::vector<Exact>(2 * n));
-    for (std::size_t j = 0; j < n; ++j) {
-        out.values.push_back(found.at(j).value);
-        out.kept += kept(found.at(j)) ? 1 : 0;
-        for (std::size_t i = 0; i < n; ++i) {
-            out.vectors.at(i).at(j) = found.at(j).vector.at(i);
-            augmented.at(i).at(j) = found.at(j).vector.at(i);
-        }
-        augmented.at(j).at(n + j) = whole(Exact{}, 1);
-    }
-    return echelon(augmented).transform([&](const std::vector<std::size_t>&) {
-        for (const auto& row : augmented) {
-            out.inverse.emplace_back(row.begin() + static_cast<std::ptrdiff_t>(n), row.end());
-        }
-        return std::move(out);
+    return floquet_multipliers(numeric, n).and_then([&](const auto& approximate) -> Result<Out> {
+        std::vector<Candidate> found;
+        std::vector<Complex> tried;
+        return try_for_each(approximate, [&](const Complex& z) -> Result<void> {
+            const auto re = fraction_of(z.real());
+            const auto im = fraction_of(std::abs(z.imag()) < 1e-7 * (1.0 + std::abs(z)) ? 0.0 : z.imag());
+            if (!re || !im) {
+                return make_error<void>(MathError::not_implemented);
+            }
+            const Exact value{*re, *im};
+            const Complex stands{value.re.to_double(), value.im.to_double()};
+            if (std::ranges::any_of(tried, [&](Complex t) { return std::abs(t - stands) < 1e-9; })) {
+                return {};
+            }
+            tried.push_back(stands);
+            Rows<Exact> shifted = a;
+            for (std::size_t i = 0; i < n; ++i) {
+                shifted.at(i).at(i) = sub(shifted.at(i).at(i), value);
+            }
+            return null_space(std::move(shifted)).transform([&](const auto& kernel) {
+                for (const auto& v : kernel) {
+                    found.push_back({value, stands, v});
+                }
+            });
+        }).and_then([&]() -> Result<Out> {
+            // The exact eigenvectors are independent; fewer than n means an irrational eigenvalue or a
+            // Jordan block.
+            if (found.size() != n) {
+                return make_error<Out>(MathError::not_implemented);
+            }
+            const auto kept = [&](const Candidate& c) { return options.whole_space || centre(c.value, options.kind); };
+            std::ranges::stable_sort(found, [&](const Candidate& l, const Candidate& r) {
+                return std::tuple{!kept(l), -l.approximate.imag(), l.approximate.real()} <
+                       std::tuple{!kept(r), -r.approximate.imag(), r.approximate.real()};
+            });
+            Out out{{}, Rows<Exact>(n, std::vector<Exact>(n)), {}, 0};
+            Rows<Exact> augmented(n, std::vector<Exact>(2 * n));
+            for (std::size_t j = 0; j < n; ++j) {
+                out.values.push_back(found.at(j).value);
+                out.kept += kept(found.at(j)) ? 1 : 0;
+                for (std::size_t i = 0; i < n; ++i) {
+                    out.vectors.at(i).at(j) = found.at(j).vector.at(i);
+                    augmented.at(i).at(j) = found.at(j).vector.at(i);
+                }
+                augmented.at(j).at(n + j) = whole(Exact{}, 1);
+            }
+            return echelon(augmented).transform([&](const std::vector<std::size_t>&) {
+                for (const auto& row : augmented) {
+                    out.inverse.emplace_back(row.begin() + static_cast<std::ptrdiff_t>(n), row.end());
+                }
+                return std::move(out);
+            });
+        });
     });
 }
 

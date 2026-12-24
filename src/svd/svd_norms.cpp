@@ -15,11 +15,7 @@ namespace {
 // The singular values of the row-major rows x cols matrix, descending (svd()'s order).
 [[nodiscard]] auto singular_values(std::span<const double> a, std::size_t rows, std::size_t cols)
     -> Result<std::vector<double>> {
-    auto d = svd(a, rows, cols);
-    if (!d) {
-        return make_error<std::vector<double>>(d.error());
-    }
-    return std::move(d->singular_values);
+    return svd(a, rows, cols).and_then([&](auto d) -> Result<std::vector<double>> { return std::move(d.singular_values); });
 }
 
 [[nodiscard]] auto finite_or_overflow(double v) -> Result<double> {

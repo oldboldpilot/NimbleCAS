@@ -20,54 +20,71 @@ using testing::TestSuite;
 
 namespace {
 
-auto e(std::string_view text) -> Expr { return parse(text).value(); }
+// The fallback is no right answer, so a check that meets it fails.
+auto ratio(std::int64_t n, std::int64_t d) -> Rational { return Rational::make(n, d).value_or(Rational::from_int(-987654321)); }
+
+auto e(std::string_view text) -> Expr { return parse(text).value_or(Expr::symbol("missing")); }
 
 auto exact(TestContext& t) -> void {
     // The square root process: the noise is not a polynomial, its square is.
     const Sde root{.variables = {"x"}, .drift = {e("k*(q - x)")}, .noise = {{e("s*x^(1/2)")}}};
-    const auto m = moment_equations(root, 2).value();
-    t.expect(m.closed && m.names == std::vector<std::string>{"m_1", "m_2"}, "two moments, exact");
-    expect_values(t, m.derivatives.front(), "k*(q - m_1)", "mean");
-    expect_values(t, m.derivatives.back(), "2*k*q*m_1 - 2*k*m_2 + s^2*m_1", "second moment");
+    t.with(moment_equations(root, 2), "moment_equations gives a value", [&](const auto& m) {
+        t.expect(m.closed && m.names == std::vector<std::string>{"m_1", "m_2"}, "two moments, exact");
+        expect_values(t, m.derivatives.front(), "k*(q - m_1)", "mean");
+        expect_values(t, m.derivatives.back(), "2*k*q*m_1 - 2*k*m_2 + s^2*m_1", "second moment");
+    });
     // Heston, as pairs of log price and variance.
     const Sde heston{.variables = {"x", "v"}, .drift = {e("-v/2"), e("k*(q - v)")},
                      .noise = {{e("v^(1/2)"), e("0")}, {e("0"), e("s*v^(1/2)")}},
                      .correlation = {{e("1"), e("r")}, {e("r"), e("1")}}};
-    const auto h = moment_equations(heston, 2).value();
-    const auto at = [&](std::string_view name) {
-        return *std::next(h.derivatives.begin(), std::ranges::distance(h.names.begin(), std::ranges::find(h.names, name)));
-    };
-    t.expect(h.closed && h.names.size() == 5, "five moments");
-    expect_values(t, at("m_2_0"), "-m_1_1 + m_0_1", "x^2");
-    expect_values(t, at("m_1_1"), "-m_0_2/2 + k*q*m_1_0 - k*m_1_1 + r*s*m_0_1", "x v");
-    const auto linear = linear_moments(h).value();
-    expect_values(t, linear.constant.at(1), "k*q", "the constant of the equation of v");
+    t.with(moment_equations(heston, 2), "moment_equations gives a value", [&](const auto& h) {
+        const auto at = [&](std::string_view name) {
+            return *std::next(h.derivatives.begin(), std::ranges::distance(h.names.begin(), std::ranges::find(h.names, name)));
+        };
+        t.expect(h.closed && h.names.size() == 5, "five moments");
+        expect_values(t, at("m_2_0"), "-m_1_1 + m_0_1", "x^2");
+        expect_values(t, at("m_1_1"), "-m_0_2/2 + k*q*m_1_0 - k*m_1_1 + r*s*m_0_1", "x v");
+        t.with(linear_moments(h), "linear_moments gives a value", [&](const auto& linear) {
+            expect_values(t, linear.constant.at(1), "k*q", "the constant of the equation of v");
+        });
+    });
     // A jump of size c X at the rate l: E dX^2 = l (2c + c^2) X^2.
     const Sde jump{.variables = {"x"}, .drift = {e("0")}, .noise = {{e("0")}}, .jumps = {{.size = {e("c*x")}, .intensity = e("l")}}};
-    expect_values(t, moment_equations(jump, 2).value().derivatives.back(), "l*(2*c + c^2)*m_2", "a jump");
+    t.with(moment_equations(jump, 2), "moment_equations gives a value", [&](const auto& value) {
+        expect_values(t, value.derivatives.back(), "l*(2*c + c^2)*m_2", "a jump");
+    });
     // Stratonovich: dX = s X o dW has the mean x0 exp(s^2 t / 2).
-    const Sde strat{.variables = {"x"}, .drift = {e("0")}, .noise = {{e("s*x")}}, .alpha = Rational::make(1, 2).value()};
-    expect_values(t, moment_equations(strat, 1).value().derivatives.front(), "s^2*m_1/2", "Stratonovich");
+    const Sde strat{.variables = {"x"}, .drift = {e("0")}, .noise = {{e("s*x")}}, .alpha = ratio(1, 2)};
+    t.with(moment_equations(strat, 1), "moment_equations gives a value", [&](const auto& value) {
+        expect_values(t, value.derivatives.front(), "s^2*m_1/2", "Stratonovich");
+    });
 }
 auto closures(TestContext& t) -> void {
     const Sde cubic{.variables = {"x"}, .drift = {e("-x^3")}, .noise = {{e("s")}}};
     t.expect(!moment_equations(cubic, 2) && moment_equations(cubic, 2) == std::unexpected(MathError::undefined_value), "not closed");
-    const auto g = moment_equations(cubic, 2, MomentClosure::zero_cumulants).value();
-    t.expect(!g.closed && !linear_moments(g), "an approximation, and not linear");
-    expect_values(t, g.derivatives.front(), "-(3*m_1*m_2 - 2*m_1^3)", "E x^3 of a normal law");
-    expect_values(t, g.derivatives.back(), "-2*(3*m_2^2 - 2*m_1^4) + s^2", "E x^4 of a normal law");
-    const auto l = moment_equations(cubic, 2, MomentClosure::lognormal).value();
-    expect_values(t, l.derivatives.front(), "-m_2^3/m_1^3", "E x^3 of a lognormal law");
-    const auto z = moment_equations(cubic, 2, MomentClosure::zero_moments).value();
-    expect_values(t, z.derivatives.back(), "s^2", "nothing left");
-    expect_values(t, moment_equations(cubic, 1, MomentClosure::zero_cumulants).value().derivatives.front(), "-m_1^3", "mean field");
+    t.with(moment_equations(cubic, 2, MomentClosure::zero_cumulants), "moment_equations gives a value", [&](const auto& g) {
+        t.expect(!g.closed && !linear_moments(g), "an approximation, and not linear");
+        expect_values(t, g.derivatives.front(), "-(3*m_1*m_2 - 2*m_1^3)", "E x^3 of a normal law");
+        expect_values(t, g.derivatives.back(), "-2*(3*m_2^2 - 2*m_1^4) + s^2", "E x^4 of a normal law");
+    });
+    t.with(moment_equations(cubic, 2, MomentClosure::lognormal), "moment_equations gives a value", [&](const auto& l) {
+        expect_values(t, l.derivatives.front(), "-m_2^3/m_1^3", "E x^3 of a lognormal law");
+    });
+    t.with(moment_equations(cubic, 2, MomentClosure::zero_moments), "moment_equations gives a value", [&](const auto& z) {
+        expect_values(t, z.derivatives.back(), "s^2", "nothing left");
+    });
+    t.with(moment_equations(cubic, 1, MomentClosure::zero_cumulants), "moment_equations gives a value", [&](const auto& value) {
+        expect_values(t, value.derivatives.front(), "-m_1^3", "mean field");
+    });
     // Two variables, with the theorem of Isserlis at mean 0: E x^2 y^2 = E x^2 E y^2 + 2 (E x y)^2.
     const Sde pair{.variables = {"x", "y"}, .drift = {e("x*y^2"), e("0")}, .noise = {{e("0")}, {e("1")}}};
-    auto rate = moment_equations(pair, 2, MomentClosure::zero_cumulants).value().derivatives.at(2);
-    for (const auto name : {"m_1_0", "m_0_1"}) {
-        rate = substitute(rate, e(name), e("0"));
-    }
-    expect_values(t, rate, "2*(m_2_0*m_0_2 + 2*m_1_1^2)", "Isserlis");
+    t.with(moment_equations(pair, 2, MomentClosure::zero_cumulants), "moment_equations gives a value", [&](const auto& value) {
+        auto rate = value.derivatives.at(2);
+        for (const auto name : {"m_1_0", "m_0_1"}) {
+            rate = substitute(rate, e(name), e("0"));
+        }
+        expect_values(t, rate, "2*(m_2_0*m_0_2 + 2*m_1_1^2)", "Isserlis");
+    });
 }
 auto cumulants(TestContext& t) -> void {
     expect_values(t, cumulant_from_moments({3}), "m_3 - 3*m_1*m_2 + 2*m_1^3", "third cumulant");

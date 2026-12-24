@@ -16,7 +16,7 @@ using testing::TestSuite;
 
 namespace {
 
-auto rational(std::string_view s) -> BigRational { return BigRational::from_string(s).value(); }
+auto rational(std::string_view s) -> BigRational { return BigRational::from_string(s).value_or(BigRational::from_int(-987654321)); }
 auto equal(TestContext& t, const Result<BigRational>& got, std::string_view want, std::source_location at = std::source_location::current()) -> void {
     t.expect(got == rational(want), std::format("line {}: {}, not {}", at.line(), got ? got->to_string() : "an error", want));
 }
@@ -75,16 +75,25 @@ auto table(TestContext& t) -> void {
 
 auto identities(TestContext& t) -> void {
     // [5, 2] = 1 + q + 2 q^2 + 2 q^3 + 2 q^4 + q^5 + q^6 (26.9.8).
-    t.expect(gaussian_polynomial(5, 2).value().to_string("q") == "1 + (1)*q + (2)*q^2 + (2)*q^3 + (2)*q^4 + (1)*q^5 + (1)*q^6", gaussian_polynomial(5, 2).value().to_string("q"));
+    t.with(gaussian_polynomial(5, 2), "gaussian_polynomial gives a value", [&](const auto& value) {
+        t.expect(value.to_string("q") == "1 + (1)*q + (2)*q^2 + (2)*q^3 + (2)*q^4 + (1)*q^5 + (1)*q^6", value.to_string("q"));
+    });
     equal(t, q_binomial(10, 4, rational("1")), "210");
     equal(t, q_binomial(4, 2, rational("-1")), "2");
     equal(t, q_binomial(4, 5, rational("3")), "0");
     // beta = q gives U_n.
-    t.expect(continuous_q_ultraspherical(5, rational("1/3"), rational("1/3")).value().is_equal(BigRationalPoly::from_ratpoly(chebyshev_u(5).value())), "U_5");
+    t.expect_that(zip_results(continuous_q_ultraspherical(5, rational("1/3"), rational("1/3")), chebyshev_u(5)), [&](const auto& made) {
+        const auto& [first, second] = made;
+        return first.is_equal(BigRationalPoly::from_ratpoly(second));
+    }, "U_5");
     const auto f = BigRationalPoly::from_coeffs({rational("0"), rational("1"), rational("2"), rational("3")});
     const auto d = q_derivative(f, rational("2"));
-    t.expect(d.value().to_string() == "1 + (6)*x + (21)*x^2", d.value().to_string());
-    t.expect(q_antiderivative(d.value(), rational("2")).value().is_equal(f), "the antiderivative");
+    t.with(d, "d has a value", [&](const auto& value) {
+        t.expect(value.to_string() == "1 + (6)*x + (21)*x^2", value.to_string());
+    });
+    t.expect_that(d.and_then([&](const auto& value) { return q_antiderivative(value, rational("2")); }), [&](const auto& got) {
+        return got.is_equal(f);
+    }, "the antiderivative");
 }
 
 auto refusals(TestContext& t) -> void {

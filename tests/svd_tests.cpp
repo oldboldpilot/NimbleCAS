@@ -32,6 +32,7 @@ using nimblecas::svd;
 using nimblecas::svd_residual;
 using nimblecas::testing::TestContext;
 using nimblecas::testing::TestSuite;
+using nimblecas::zip_results;
 
 namespace {
 
@@ -40,7 +41,7 @@ namespace {
 }
 
 [[nodiscard]] auto mat(std::vector<std::vector<Rational>> rows) -> Matrix {
-    return Matrix::from_rows(std::move(rows)).value();
+    return Matrix::from_rows(std::move(rows)).value_or(Matrix::zero(0, 0));
 }
 
 // Row-major double buffer of an m×n rational Matrix (for the numeric entry points).
@@ -111,21 +112,22 @@ auto main() -> int {
                                       {ri(0), ri(-2), ri(0)},
                                       {ri(0), ri(0), ri(0)}});
                   const auto ad = to_doubles(a);
-                  const auto d = svd(ad, 3, 3).value();
-                  t.expect(d.singular_values.size() == 3, "k = min(3,3) = 3");
-                  t.expect(std::abs(d.singular_values[0] - 3.0) < 1e-9 &&
-                               std::abs(d.singular_values[1] - 2.0) < 1e-9 &&
-                               std::abs(d.singular_values[2]) < 1e-9,
-                           "sigma = (3, 2, 0)");
-                  t.expect(sigma_descending_nonneg(d.singular_values), "sigma descending & >= 0");
-                  const double nrm = frob_norm(ad);
-                  t.expect(svd_residual(d, ad).value() <= 1e-10 * nrm, "residual <= 1e-10*||A||");
-                  const std::size_t k = d.singular_values.size();
-                  t.expect(orthonormality_defect(d.u, d.rows, k).value() <= 1e-10,
-                           "U orthonormal, including the zero-sigma column");
-                  t.expect(orthonormality_defect(d.v, d.cols, k).value() <= 1e-10,
-                           "V orthonormal");
-                  t.expect(sign_convention_holds(d.u, d.rows, k), "sign convention holds");
+                  t.with(svd(ad, 3, 3), "svd gives a value", [&](const auto& d) {
+                      t.expect(d.singular_values.size() == 3, "k = min(3,3) = 3");
+                      t.expect(std::abs(d.singular_values[0] - 3.0) < 1e-9 &&
+                                   std::abs(d.singular_values[1] - 2.0) < 1e-9 &&
+                                   std::abs(d.singular_values[2]) < 1e-9,
+                               "sigma = (3, 2, 0)");
+                      t.expect(sigma_descending_nonneg(d.singular_values), "sigma descending & >= 0");
+                      const double nrm = frob_norm(ad);
+                      t.expect_that(svd_residual(d, ad), [&](const auto& value) { return value <= 1e-10 * nrm; }, "residual <= 1e-10*||A||");
+                      const std::size_t k = d.singular_values.size();
+                      t.expect_that(orthonormality_defect(d.u, d.rows, k), [&](const auto& value) {
+                          return value <= 1e-10;
+                      }, "U orthonormal, including the zero-sigma column");
+                      t.expect_that(orthonormality_defect(d.v, d.cols, k), [&](const auto& value) { return value <= 1e-10; }, "V orthonormal");
+                      t.expect(sign_convention_holds(d.u, d.rows, k), "sign convention holds");
+                  });
               })
         .test("svd_two_by_two_matches_hand_eigenvalues",
               [](TestContext& t) {
@@ -133,139 +135,141 @@ auto main() -> int {
                   // sigma = (3*sqrt5, sqrt5) and sigma1*sigma2 = 15 = |det A|.
                   const auto a = mat({{ri(3), ri(0)}, {ri(4), ri(5)}});
                   const auto ad = to_doubles(a);
-                  const auto d = svd(ad, 2, 2).value();
-                  const double s1 = 3.0 * std::sqrt(5.0);
-                  const double s2 = std::sqrt(5.0);
-                  t.expect(std::abs(d.singular_values[0] - s1) < 1e-6, "sigma1 = 3*sqrt(5)");
-                  t.expect(std::abs(d.singular_values[1] - s2) < 1e-6, "sigma2 = sqrt(5)");
-                  t.expect(std::abs(d.singular_values[0] * d.singular_values[1] - 15.0) < 1e-6,
-                           "sigma1*sigma2 = |det A| = 15");
-                  t.expect(sigma_descending_nonneg(d.singular_values), "sigma descending & >= 0");
-                  const double nrm = frob_norm(ad);
-                  t.expect(svd_residual(d, ad).value() <= 1e-10 * nrm, "residual small");
-                  t.expect(orthonormality_defect(d.u, d.rows, 2).value() <= 1e-10,
-                           "U orthonormal");
-                  t.expect(orthonormality_defect(d.v, d.cols, 2).value() <= 1e-10,
-                           "V orthonormal");
-                  t.expect(sign_convention_holds(d.u, d.rows, 2), "sign convention holds");
+                  t.with(svd(ad, 2, 2), "svd gives a value", [&](const auto& d) {
+                      const double s1 = 3.0 * std::sqrt(5.0);
+                      const double s2 = std::sqrt(5.0);
+                      t.expect(std::abs(d.singular_values[0] - s1) < 1e-6, "sigma1 = 3*sqrt(5)");
+                      t.expect(std::abs(d.singular_values[1] - s2) < 1e-6, "sigma2 = sqrt(5)");
+                      t.expect(std::abs(d.singular_values[0] * d.singular_values[1] - 15.0) < 1e-6,
+                               "sigma1*sigma2 = |det A| = 15");
+                      t.expect(sigma_descending_nonneg(d.singular_values), "sigma descending & >= 0");
+                      const double nrm = frob_norm(ad);
+                      t.expect_that(svd_residual(d, ad), [&](const auto& value) { return value <= 1e-10 * nrm; }, "residual small");
+                      t.expect_that(orthonormality_defect(d.u, d.rows, 2), [&](const auto& value) { return value <= 1e-10; }, "U orthonormal");
+                      t.expect_that(orthonormality_defect(d.v, d.cols, 2), [&](const auto& value) { return value <= 1e-10; }, "V orthonormal");
+                      t.expect(sign_convention_holds(d.u, d.rows, 2), "sign convention holds");
+                  });
 
                   // exact_singular_value_squares offers NO exact sigma, only sigma^2.
-                  const auto sq = exact_singular_value_squares(a).value();
-                  t.expect(sq.size() == 2, "two exact sigma^2 values");
-                  t.expect(sq[0].first == ri(45) && sq[0].second == 1,
-                           "sigma^2 = 45 (mult 1), first (descending)");
-                  t.expect(sq[1].first == ri(5) && sq[1].second == 1,
-                           "sigma^2 = 5 (mult 1), second");
+                  t.with(exact_singular_value_squares(a), "exact_singular_value_squares gives a value", [&](const auto& sq) {
+                      t.expect(sq.size() == 2, "two exact sigma^2 values");
+                      t.expect(sq[0].first == ri(45) && sq[0].second == 1,
+                               "sigma^2 = 45 (mult 1), first (descending)");
+                      t.expect(sq[1].first == ri(5) && sq[1].second == 1,
+                               "sigma^2 = 5 (mult 1), second");
+                  });
               })
         .test("svd_rank_one_matrix_zero_singular_value",
               [](TestContext& t) {
                   // [[1,2],[2,4]] is rank 1: A^T*A = [[5,10],[10,20]], sigma = (5, 0).
                   const auto a = mat({{ri(1), ri(2)}, {ri(2), ri(4)}});
                   const auto ad = to_doubles(a);
-                  const auto d = svd(ad, 2, 2).value();
-                  t.expect(std::abs(d.singular_values[0] - 5.0) < 1e-6, "sigma1 = 5");
-                  t.expect(std::abs(d.singular_values[1]) < 1e-6, "sigma2 = 0");
-                  t.expect(sigma_descending_nonneg(d.singular_values), "sigma descending & >= 0");
-                  const double nrm = frob_norm(ad);
-                  t.expect(svd_residual(d, ad).value() <= 1e-10 * nrm,
-                           "residual small despite rank deficiency");
-                  t.expect(orthonormality_defect(d.u, d.rows, 2).value() <= 1e-10,
-                           "U column 2 orthonormal despite sigma2 = 0");
-                  t.expect(orthonormality_defect(d.v, d.cols, 2).value() <= 1e-10,
-                           "V orthonormal");
+                  t.with(svd(ad, 2, 2), "svd gives a value", [&](const auto& d) {
+                      t.expect(std::abs(d.singular_values[0] - 5.0) < 1e-6, "sigma1 = 5");
+                      t.expect(std::abs(d.singular_values[1]) < 1e-6, "sigma2 = 0");
+                      t.expect(sigma_descending_nonneg(d.singular_values), "sigma descending & >= 0");
+                      const double nrm = frob_norm(ad);
+                      t.expect_that(svd_residual(d, ad), [&](const auto& value) { return value <= 1e-10 * nrm; }, "residual small despite rank deficiency");
+                      t.expect_that(orthonormality_defect(d.u, d.rows, 2), [&](const auto& value) {
+                          return value <= 1e-10;
+                      }, "U column 2 orthonormal despite sigma2 = 0");
+                      t.expect_that(orthonormality_defect(d.v, d.cols, 2), [&](const auto& value) { return value <= 1e-10; }, "V orthonormal");
+                  });
 
-                  const auto sq = exact_singular_value_squares(a).value();
-                  t.expect(sq.size() == 2, "two exact sigma^2 values");
-                  t.expect(sq[0].first == ri(25) && sq[0].second == 1, "sigma^2 = 25, first");
-                  t.expect(sq[1].first == ri(0) && sq[1].second == 1, "sigma^2 = 0, second");
+                  t.with(exact_singular_value_squares(a), "exact_singular_value_squares gives a value", [&](const auto& sq) {
+                      t.expect(sq.size() == 2, "two exact sigma^2 values");
+                      t.expect(sq[0].first == ri(25) && sq[0].second == 1, "sigma^2 = 25, first");
+                      t.expect(sq[1].first == ri(0) && sq[1].second == 1, "sigma^2 = 0, second");
+                  });
               })
         .test("svd_rectangular_duality_transpose_swaps_u_and_v",
               [](TestContext& t) {
                   // A (3x2) and A^T (2x3) must yield identical sigma, with U and V swapped.
                   const auto a = mat({{ri(1), ri(2)}, {ri(3), ri(4)}, {ri(5), ri(6)}});
-                  const auto at = a.transpose().value();
-                  const auto ad = to_doubles(a);
-                  const auto atd = to_doubles(at);
-                  const auto d = svd(ad, 3, 2).value();
-                  const auto dt = svd(atd, 2, 3).value();
-
-                  t.expect(d.singular_values.size() == dt.singular_values.size(), "same k");
-                  for (std::size_t i = 0; i < d.singular_values.size(); ++i) {
-                      t.expect(std::abs(d.singular_values[i] - dt.singular_values[i]) < 1e-9,
-                               "identical sigma between A and A^T");
-                  }
-                  t.expect(dt.u.size() == d.v.size(), "svd(A^T).u has svd(A).v's shape");
-                  for (std::size_t i = 0; i < dt.u.size(); ++i) {
-                      t.expect(std::abs(dt.u[i] - d.v[i]) < 1e-9,
-                               "svd(A^T).u == svd(A).v entrywise");
-                  }
-                  t.expect(dt.v.size() == d.u.size(), "svd(A^T).v has svd(A).u's shape");
-                  for (std::size_t i = 0; i < dt.v.size(); ++i) {
-                      t.expect(std::abs(dt.v[i] - d.u[i]) < 1e-9,
-                               "svd(A^T).v == svd(A).u entrywise");
-                  }
-                  t.expect(svd_residual(d, ad).value() <= 1e-10 * frob_norm(ad), "A residual small");
-                  t.expect(svd_residual(dt, atd).value() <= 1e-10 * frob_norm(atd),
-                           "A^T residual small");
+                  t.with(a.transpose(), "transpose gives a value", [&](const auto& at) {
+                      const auto ad = to_doubles(a);
+                      const auto atd = to_doubles(at);
+                      t.with(zip_results(svd(ad, 3, 2), svd(atd, 2, 3)), "svd gives a value", [&](const auto& made) {
+                          const auto& [d, dt] = made;
+                          t.expect(d.singular_values.size() == dt.singular_values.size(), "same k");
+                          for (std::size_t i = 0; i < d.singular_values.size(); ++i) {
+                              t.expect(std::abs(d.singular_values[i] - dt.singular_values[i]) < 1e-9,
+                                       "identical sigma between A and A^T");
+                          }
+                          t.expect(dt.u.size() == d.v.size(), "svd(A^T).u has svd(A).v's shape");
+                          for (std::size_t i = 0; i < dt.u.size(); ++i) {
+                              t.expect(std::abs(dt.u[i] - d.v[i]) < 1e-9,
+                                       "svd(A^T).u == svd(A).v entrywise");
+                          }
+                          t.expect(dt.v.size() == d.u.size(), "svd(A^T).v has svd(A).u's shape");
+                          for (std::size_t i = 0; i < dt.v.size(); ++i) {
+                              t.expect(std::abs(dt.v[i] - d.u[i]) < 1e-9,
+                                       "svd(A^T).v == svd(A).u entrywise");
+                          }
+                          t.expect_that(svd_residual(d, ad), [&](const auto& value) { return value <= 1e-10 * frob_norm(ad); }, "A residual small");
+                          t.expect_that(svd_residual(dt, atd), [&](const auto& value) { return value <= 1e-10 * frob_norm(atd); }, "A^T residual small");
+                      });
+                  });
               })
         .test("polar_decomposition_spd_and_rotation_identity",
               [](TestContext& t) {
                   const auto a = mat({{ri(3), ri(0)}, {ri(4), ri(5)}});
                   const auto ad = to_doubles(a);
-                  const auto d = polar(ad, 2).value();
-                  t.expect(orthonormality_defect(d.u, d.n, d.n).value() <= 1e-10,
-                           "U_p orthogonal");
-                  t.expect(std::abs(d.p[0 * 2 + 1] - d.p[1 * 2 + 0]) < 1e-9, "P symmetric");
-                  // A 2x2 symmetric matrix is SPD iff trace>0 and det>0.
-                  const double tr_p = d.p[0] + d.p[3];
-                  const double det_p = d.p[0] * d.p[3] - d.p[1] * d.p[2];
-                  t.expect(tr_p > 0.0 && det_p > 0.0, "P is SPD (trace>0, det>0)");
-                  t.expect(polar_residual(d, ad).value() <= 1e-10 * frob_norm(ad),
-                           "||U_p*P - A||_F small");
+                  t.with(polar(ad, 2), "polar gives a value", [&](const auto& d) {
+                      t.expect_that(orthonormality_defect(d.u, d.n, d.n), [&](const auto& value) { return value <= 1e-10; }, "U_p orthogonal");
+                      t.expect(std::abs(d.p[0 * 2 + 1] - d.p[1 * 2 + 0]) < 1e-9, "P symmetric");
+                      // A 2x2 symmetric matrix is SPD iff trace>0 and det>0.
+                      const double tr_p = d.p[0] + d.p[3];
+                      const double det_p = d.p[0] * d.p[3] - d.p[1] * d.p[2];
+                      t.expect(tr_p > 0.0 && det_p > 0.0, "P is SPD (trace>0, det>0)");
+                      t.expect_that(polar_residual(d, ad), [&](const auto& value) { return value <= 1e-10 * frob_norm(ad); }, "||U_p*P - A||_F small");
 
-                  // ||P*P - A^T*A||_F <= 1e-9 against gram_matrix converted to double.
-                  const auto g = gram_matrix(a).value();
-                  std::vector<double> gd(4);
-                  for (std::size_t i = 0; i < 2; ++i) {
-                      for (std::size_t j = 0; j < 2; ++j) {
-                          const Rational& r = g.at(i, j);
-                          gd[i * 2 + j] = static_cast<double>(r.numerator()) /
-                                          static_cast<double>(r.denominator());
-                      }
-                  }
-                  std::vector<double> pp(4, 0.0);
-                  for (std::size_t i = 0; i < 2; ++i) {
-                      for (std::size_t j = 0; j < 2; ++j) {
-                          double sum = 0.0;
-                          for (std::size_t kk = 0; kk < 2; ++kk) {
-                              sum += d.p[i * 2 + kk] * d.p[kk * 2 + j];
+                      // ||P*P - A^T*A||_F <= 1e-9 against gram_matrix converted to double.
+                      t.with(gram_matrix(a), "gram_matrix gives a value", [&](const auto& g) {
+                          std::vector<double> gd(4);
+                          for (std::size_t i = 0; i < 2; ++i) {
+                              for (std::size_t j = 0; j < 2; ++j) {
+                                  const Rational& r = g.at(i, j);
+                                  gd[i * 2 + j] = static_cast<double>(r.numerator()) /
+                                                  static_cast<double>(r.denominator());
+                              }
                           }
-                          pp[i * 2 + j] = sum;
-                      }
-                  }
-                  double diff = 0.0;
-                  for (std::size_t idx = 0; idx < 4; ++idx) {
-                      const double e = pp[idx] - gd[idx];
-                      diff += e * e;
-                  }
-                  t.expect(std::sqrt(diff) <= 1e-9, "P*P == A^T*A (double) within 1e-9");
+                          std::vector<double> pp(4, 0.0);
+                          for (std::size_t i = 0; i < 2; ++i) {
+                              for (std::size_t j = 0; j < 2; ++j) {
+                                  double sum = 0.0;
+                                  for (std::size_t kk = 0; kk < 2; ++kk) {
+                                      sum += d.p[i * 2 + kk] * d.p[kk * 2 + j];
+                                  }
+                                  pp[i * 2 + j] = sum;
+                              }
+                          }
+                          double diff = 0.0;
+                          for (std::size_t idx = 0; idx < 4; ++idx) {
+                              const double e = pp[idx] - gd[idx];
+                              diff += e * e;
+                          }
+                          t.expect(std::sqrt(diff) <= 1e-9, "P*P == A^T*A (double) within 1e-9");
+                      });
+                  });
 
                   // Polar of a pure rotation is (A, I): sigma = (1,1) is DEGENERATE (equal),
                   // but U_p = U*V^T and P = V*diag(sigma)*V^T are basis-independent, so the
                   // result is unique even though the raw U/V columns are not.
                   const auto rot = mat({{ri(0), ri(-1)}, {ri(1), ri(0)}});
                   const auto rotd = to_doubles(rot);
-                  const auto dr = polar(rotd, 2).value();
-                  t.expect(polar_residual(dr, rotd).value() <= 1e-10, "U_p*P == the rotation");
-                  for (std::size_t i = 0; i < 2; ++i) {
-                      for (std::size_t j = 0; j < 2; ++j) {
-                          const double target = (i == j) ? 1.0 : 0.0;
-                          t.expect(std::abs(dr.p[i * 2 + j] - target) < 1e-9,
-                                   "P = I for a pure rotation");
-                          t.expect(std::abs(dr.u[i * 2 + j] - rotd[i * 2 + j]) < 1e-9,
-                                   "U_p = A for a pure rotation");
+                  t.with(polar(rotd, 2), "polar gives a value", [&](const auto& dr) {
+                      t.expect_that(polar_residual(dr, rotd), [&](const auto& value) { return value <= 1e-10; }, "U_p*P == the rotation");
+                      for (std::size_t i = 0; i < 2; ++i) {
+                          for (std::size_t j = 0; j < 2; ++j) {
+                              const double target = (i == j) ? 1.0 : 0.0;
+                              t.expect(std::abs(dr.p[i * 2 + j] - target) < 1e-9,
+                                       "P = I for a pure rotation");
+                              t.expect(std::abs(dr.u[i * 2 + j] - rotd[i * 2 + j]) < 1e-9,
+                                       "U_p = A for a pure rotation");
+                          }
                       }
-                  }
+                  });
               })
         .test("svd_polar_error_cases_and_empty",
               [](TestContext& t) {
@@ -279,13 +283,15 @@ auto main() -> int {
                   t.expect(polar(six, 2) == std::unexpected(MathError::domain_error),
                            "polar non-square (size mismatch) => domain_error");
 
-                  const auto e = svd(std::span<const double>{}, 0, 0).value();
-                  t.expect(e.rows == 0 && e.cols == 0 && e.singular_values.empty() &&
-                               e.u.empty() && e.v.empty(),
-                           "0x0 svd => empty decomposition");
-                  const auto ep = polar(std::span<const double>{}, 0).value();
-                  t.expect(ep.n == 0 && ep.u.empty() && ep.p.empty(),
-                           "0x0 polar => empty decomposition");
+                  t.with(svd(std::span<const double>{}, 0, 0), "svd gives a value", [&](const auto& e) {
+                      t.expect(e.rows == 0 && e.cols == 0 && e.singular_values.empty() &&
+                                   e.u.empty() && e.v.empty(),
+                               "0x0 svd => empty decomposition");
+                  });
+                  t.with(polar(std::span<const double>{}, 0), "polar gives a value", [&](const auto& ep) {
+                      t.expect(ep.n == 0 && ep.u.empty() && ep.p.empty(),
+                               "0x0 polar => empty decomposition");
+                  });
               })
         .test("rank_deficient_noise_converges",
               [](TestContext& t) {
@@ -346,9 +352,9 @@ auto main() -> int {
                   t.expect(matrix_norm_2(huge, 2, 2) == std::unexpected(MathError::overflow),
                            "sigma beyond the double range => overflow");
 
-                  t.expect(matrix_norm_2(std::vector<double>(4, 0.0), 2, 2).value() == 0.0,
+                  t.expect(matrix_norm_2(std::vector<double>(4, 0.0), 2, 2) == 0.0,
                            "zero matrix has zero norm");
-                  t.expect(nuclear_norm(std::span<const double>{}, 0, 0).value() == 0.0,
+                  t.expect(nuclear_norm(std::span<const double>{}, 0, 0) == 0.0,
                            "empty matrix has zero norm");
 
                   const double nan = std::numeric_limits<double>::quiet_NaN();

@@ -15,7 +15,7 @@ constexpr cd i_unit{0.0, 1.0};
 auto holds(bool condition, std::string_view what) -> fuzz::Verdict {
     return condition ? fuzz::pass() : fuzz::Verdict{std::string{what}};
 }
-auto close(double a, double b, double absolute = 1e-9) -> bool { return std::abs(a - b) <= absolute * std::max(1.0, std::abs(b)); }
+auto close(const Result<double>& a, const Result<double>& b, double absolute = 1e-9) -> bool { return zip_results(a, b).transform(unpacked([&](double x, double y) { return std::abs(x - y) <= absolute * std::max(1.0, std::abs(y)); })).value_or(false); }
 auto same(const StateMatrix& a, const StateMatrix& b, double absolute = 1e-9) -> bool {
     const auto d = add(a, b.scaled(-1));
     return d && d->size() <= absolute * std::max(1.0, a.size());
@@ -40,11 +40,11 @@ public:
         for (std::size_t i = 0; i < n; ++i) {
             rows.push_back(vector(n));
         }
-        return StateMatrix::from_rows(rows).value();
+        return StateMatrix::from_rows(rows).value_or(StateMatrix{});
     }
     auto hermitian(std::size_t n) -> StateMatrix {
         const auto a = matrix(n);
-        return add(a, a.adjoint()).value();
+        return add(a, a.adjoint()).value_or(StateMatrix{});
     }
     // A mixture of 1 .. n pure states.
     auto state(std::size_t n) -> StateMatrix {
@@ -52,19 +52,19 @@ public:
         for (std::size_t k = below(n) + 1; k > 0; --k) {
             auto v = vector(n);
             v.front() += 5.0;  // never 0
-            sum = add(sum, StateMatrix::outer(v, v).value()).value();
+            sum = StateMatrix::outer(v, v).and_then([&](const auto& value) { return add(sum, value); }).value_or(StateMatrix{});
         }
         return sum.scaled(1.0 / sum.trace());
     }
     auto unitary(std::size_t n) -> StateMatrix {
-        return hermitian_function(hermitian(n), [](double e) { return std::polar(1.0, e); }).value();
+        return hermitian_function(hermitian(n), [](double e) { return std::polar(1.0, e); }).value_or(StateMatrix{});
     }
 
 private:
     fuzz::Source source_;
     bool whole_;
 };
-auto turned(const StateMatrix& u, const StateMatrix& a) -> StateMatrix { return multiply(multiply(u, a).value(), u.adjoint()).value(); }
+auto turned(const StateMatrix& u, const StateMatrix& a) -> StateMatrix { return multiply(u, a).and_then([&](const auto& value) { return multiply(value, u.adjoint()); }).value_or(StateMatrix{}); }
 
 auto algebra(std::uint64_t seed, std::int64_t size) -> fuzz::Verdict {
     Draw draw(seed);
@@ -74,11 +74,13 @@ auto algebra(std::uint64_t seed, std::int64_t size) -> fuzz::Verdict {
     const auto c = draw.matrix(2);
     const auto d = draw.matrix(2);
     const auto left = tensor_product(a, c).and_then([&](const auto& x) { return tensor_product(b, d).and_then([&](const auto& y) { return multiply(x, y); }); });
-    const auto right = tensor_product(multiply(a, b).value(), multiply(c, d).value());
+    const auto multiply_result = multiply(a, b);
+    const auto multiply_result_2 = multiply(c, d);
+    if (!multiply_result || !multiply_result_2) { return "multiply gives an error"; }
+    const auto right = tensor_product(*multiply_result, *multiply_result_2);
     const auto bracket = state_commutator(a, b);
-    return holds(same(left, right) && same(multiply(a, b).value().adjoint(), multiply(b.adjoint(), a.adjoint()).value()) && bracket &&
-                     std::abs(bracket->trace()) < 1e-9 && same(add(*bracket, multiply(b, a).value()).value(), multiply(a, b).value()),
-                 "products");
+    return zip_results(multiply(a, b), multiply(b.adjoint(), a.adjoint())).transform(unpacked([&](const auto& first_value, const auto& second_value) -> fuzz::Verdict { return holds(same(left, right) && same(first_value.adjoint(), second_value) && bracket.transform([&](const auto& got) { return zip_results(multiply(b, a).and_then([&](const auto& value) { return add(got, value); }), multiply(a, b)).transform(unpacked([&](const auto& first, const auto& second) { return std::abs(got.trace()) < 1e-9 && same(first, second); })).value_or(false); }).value_or(false),
+                 "products"); })).value_or(fuzz::Verdict{"multiply gives an error"});
 }
 auto spectrum(std::uint64_t seed, std::int64_t size) -> fuzz::Verdict {
     Draw draw(seed);
@@ -98,10 +100,9 @@ auto spectrum(std::uint64_t seed, std::int64_t size) -> fuzz::Verdict {
     // f(A) for a square and an exponential.
     const auto squared = hermitian_function(a, [](double e) { return cd{e * e}; });
     const auto u = hermitian_function(a, [](double e) { return std::polar(1.0, e); });
-    return holds(same(multiply(v, v.adjoint()).value(), StateMatrix::identity(n), 1e-12) && same(turned(v, diagonal), a, 1e-12) &&
-                     close(sum, a.trace().real(), 1e-11) && same(squared, multiply(a, a), 1e-11) && u &&
-                     same(multiply(*u, u->adjoint()).value(), StateMatrix::identity(n), 1e-12),
-                 "V D V+ = A");
+    return multiply(v, v.adjoint()).transform([&](const auto& value) -> fuzz::Verdict { return holds(same(value, StateMatrix::identity(n), 1e-12) && same(turned(v, diagonal), a, 1e-12) &&
+                     close(sum, a.trace().real(), 1e-11) && same(squared, multiply(a, a), 1e-11) && u.transform([&](const auto& got) { return multiply(got, got.adjoint()).transform([&](const auto& value) { return same(value, StateMatrix::identity(n), 1e-12); }).value_or(false); }).value_or(false),
+                 "V D V+ = A"); }).value_or(fuzz::Verdict{"multiply gives an error"});
 }
 // The rows of the matrix that from_rows made are the rows given to it, and a write through a row is seen by the entry.
 auto rows_of(std::uint64_t seed, std::int64_t size) -> fuzz::Verdict {
@@ -148,11 +149,11 @@ auto measures(std::uint64_t seed, std::int64_t size) -> fuzz::Verdict {
     const auto relative = relative_entropy(rho, sigma);
     const auto to_mixed = relative_entropy(rho, StateMatrix::identity(n).scaled(1 / static_cast<double>(n)));
     const auto a = draw.hermitian(n);
-    return holds(close(*f, fidelity(sigma, rho).value(), 1e-6) && close(*s, von_neumann_entropy(turned(u, rho)).value(), 1e-8) &&
-                     close(*t, trace_distance(turned(u, rho), turned(u, sigma)).value()) && close(*f, fidelity(turned(u, rho), turned(u, sigma)).value(), 1e-6) &&
+    return expectation(rho, a).transform([&](const auto& value) -> fuzz::Verdict { return holds(close(*f, fidelity(sigma, rho), 1e-6) && close(*s, von_neumann_entropy(turned(u, rho)), 1e-8) &&
+                     close(*t, trace_distance(turned(u, rho), turned(u, sigma))) && close(*f, fidelity(turned(u, rho), turned(u, sigma)), 1e-6) &&
                      to_mixed && close(*to_mixed, most - *s, 1e-8) && (!relative || *relative >= 2 * *t * *t / std::numbers::ln2 - 1e-8) &&
-                     std::abs(expectation(rho, a).value().imag()) < 1e-9,
-                 "the measures");
+                     std::abs(value.imag()) < 1e-9,
+                 "the measures"); }).value_or(fuzz::Verdict{"expectation gives an error"});
 }
 auto pure(std::uint64_t seed, std::int64_t size) -> fuzz::Verdict {
     Draw draw(seed);
@@ -173,18 +174,18 @@ auto pure(std::uint64_t seed, std::int64_t size) -> fuzz::Verdict {
         nw += std::norm(y);
     }
     const double overlap = std::norm(inner) / nv / nw;
-    return holds(close(purity(*a).value(), 1) && std::abs(von_neumann_entropy(*a).value()) < 1e-7 && close(fidelity(*a, *b).value(), overlap, 1e-7) &&
-                     close(trace_distance(*a, *b).value(), std::sqrt(std::max(0.0, 1 - overlap)), 1e-7),
-                 "pure states");
+    return von_neumann_entropy(*a).transform([&](const auto& value) -> fuzz::Verdict { return holds(close(purity(*a), 1) && std::abs(value) < 1e-7 && close(fidelity(*a, *b), overlap, 1e-7) &&
+                     close(trace_distance(*a, *b), std::sqrt(std::max(0.0, 1 - overlap)), 1e-7),
+                 "pure states"); }).value_or(fuzz::Verdict{"von_neumann_entropy gives an error"});
 }
 auto thermal(std::uint64_t seed, std::int64_t size, double temperature) -> fuzz::Verdict {
     Draw draw(seed);
     const auto h = draw.hermitian(static_cast<std::size_t>(size));
     const auto rho = thermal_state(h, temperature);
     // It has the least free energy E - T S.
-    const auto free_energy = [&](const StateMatrix& r) { return expectation(r, h).value().real() - temperature * std::numbers::ln2 * von_neumann_entropy(r).value(); };
-    return holds(rho && is_density_matrix(*rho) && state_commutator(*rho, h).value().size() < 1e-9 &&
-                     free_energy(*rho) <= free_energy(draw.state(static_cast<std::size_t>(size))) + 1e-8,
+    const auto free_energy = [&](const StateMatrix& r) { return zip_results(expectation(r, h), von_neumann_entropy(r)).transform(unpacked([&](const auto& first, const auto& second) { return first.real() - temperature * std::numbers::ln2 * second; })); };
+    return holds(rho.transform([&](const auto& got) { return zip_results(state_commutator(got, h), free_energy(got), free_energy(draw.state(static_cast<std::size_t>(size)))).transform(unpacked([&](const auto& first, const auto& second, const auto& third) { return is_density_matrix(got) && first.size() < 1e-9 &&
+                     second <= third + 1e-8; })).value_or(false); }).value_or(false),
                  "the free energy");
 }
 auto parts(std::uint64_t seed, std::int64_t first, std::int64_t second) -> fuzz::Verdict {
@@ -193,49 +194,63 @@ auto parts(std::uint64_t seed, std::int64_t first, std::int64_t second) -> fuzz:
     const auto db = static_cast<std::size_t>(second);
     const auto a = draw.state(da);
     const auto b = draw.state(db);
-    const auto product = tensor_product(a, b).value();
-    if (!same(partial_trace(product, da, db, true), Result<StateMatrix>{a}) || !same(partial_trace(product, da, db, false), Result<StateMatrix>{b}) ||
-        negativity(product, da, db).value() > 1e-9 || mutual_information(product, da, db).value() > 1e-7) {
+    const auto product = tensor_product(a, b);
+    if (!product) { return "tensor_product gives an error"; }
+    if (!same(partial_trace(*product, da, db, true), Result<StateMatrix>{a}) || !same(partial_trace(*product, da, db, false), Result<StateMatrix>{b})) {
+        return "a product state";
+    }
+    const auto negativity_result = negativity(*product, da, db);
+    if (!negativity_result) { return "negativity gives an error"; }
+    if (*negativity_result > 1e-9) {
+        return "a product state";
+    }
+    const auto mutual_information_result = mutual_information(*product, da, db);
+    if (!mutual_information_result) { return "mutual_information gives an error"; }
+    if (*mutual_information_result > 1e-7) {
         return "a product state";
     }
     const auto rho = draw.state(da * db);
     const auto twice = partial_transpose(rho, da, db).and_then([&](const auto& x) { return partial_transpose(x, da, db); });
     // Local unitary maps change none of the measures.
-    const auto u = tensor_product(draw.unitary(da), draw.unitary(db)).value();
-    if (!same(twice, Result<StateMatrix>{rho}, 1e-15) || !close(negativity(rho, da, db).value(), negativity(turned(u, rho), da, db).value(), 1e-8) ||
-        !close(mutual_information(rho, da, db).value(), mutual_information(turned(u, rho), da, db).value(), 1e-7)) {
+    const auto u = tensor_product(draw.unitary(da), draw.unitary(db));
+    if (!u) { return "tensor_product gives an error"; }
+    if (!same(twice, Result<StateMatrix>{rho}, 1e-15) || !close(negativity(rho, da, db), negativity(turned(*u, rho), da, db), 1e-8) ||
+        !close(mutual_information(rho, da, db), mutual_information(turned(*u, rho), da, db), 1e-7)) {
         return "local maps";
     }
     // A pure state: N = ((sum s)^2 - 1) / 2, and both parts have the entropy of s^2.
     auto psi = draw.vector(da * db);
     psi.front() += 5.0;
     const auto s = schmidt_coefficients(psi, da, db);
-    const auto whole = pure_state(psi).value();
+    const auto whole = pure_state(psi);
+    if (!whole) { return "pure_state gives an error"; }
     if (!s || s->size() != std::min(da, db)) {
         return "Schmidt";
     }
     const double sum = std::ranges::fold_left(*s, 0.0, std::plus{});
-    return holds(close(negativity(whole, da, db).value(), (sum * sum - 1) / 2, 1e-7) &&
-                     close(mutual_information(whole, da, db).value(), 2 * von_neumann_entropy(partial_trace(whole, da, db, true).value()).value(), 1e-6),
-                 "a pure state of two parts");
+    return partial_trace(*whole, da, db, true).and_then([&](const auto& value) { return von_neumann_entropy(value); }).transform([&](const auto& got) -> fuzz::Verdict { return holds(close(negativity(*whole, da, db), (sum * sum - 1) / 2, 1e-7) &&
+                     close(mutual_information(*whole, da, db), 2 * got, 1e-6),
+                 "a pure state of two parts"); }).value_or(fuzz::Verdict{"partial_trace gives an error"});
 }
 auto qubits(std::uint64_t seed) -> fuzz::Verdict {
     Draw draw(seed);
     const auto rho = draw.state(4);
     const auto c = concurrence(rho);
     const auto n = negativity(rho, 2, 2);
-    const auto u = tensor_product(draw.unitary(2), draw.unitary(2)).value();
+    const auto u = tensor_product(draw.unitary(2), draw.unitary(2));
+    if (!u) { return "tensor_product gives an error"; }
     auto psi = draw.vector(4);
     psi.front() += 5.0;
     const double norm = std::ranges::fold_left(psi, 0.0, [](double s, cd z) { return s + std::norm(z); });
     const double pure = 2 * std::abs(psi.at(0) * psi.at(3) - psi.at(1) * psi.at(2)) / norm;
-    const auto whole = pure_state(psi).value();
+    const auto whole = pure_state(psi);
+    if (!whole) { return "pure_state gives an error"; }
     // Verstraete: sqrt((1 - C)^2 + C^2) - (1 - C) <= 2 N <= C. For a pure state the entanglement is the
     // entropy of a part.
-    return holds(c && n && 2 * *n <= *c + 1e-7 && 2 * *n >= std::hypot(1 - *c, *c) - (1 - *c) - 1e-7 && close(*c, concurrence(turned(u, rho)).value(), 1e-6) &&
-                     close(concurrence(whole).value(), pure, 1e-6) &&
-                     close(entanglement_of_formation(whole).value(), von_neumann_entropy(partial_trace(whole, 2, 2, true).value()).value(), 1e-5),
-                 std::format("C {}, N {}, pure {}", c.value_or(-1), n.value_or(-1), pure));
+    return partial_trace(*whole, 2, 2, true).transform([&](const auto& value) -> fuzz::Verdict { return holds(c && n && 2 * *n <= *c + 1e-7 && 2 * *n >= std::hypot(1 - *c, *c) - (1 - *c) - 1e-7 && close(*c, concurrence(turned(*u, rho)), 1e-6) &&
+                     close(concurrence(*whole), pure, 1e-6) &&
+                     close(entanglement_of_formation(*whole), von_neumann_entropy(value), 1e-5),
+                 std::format("C {}, N {}, pure {}", c.value_or(-1), n.value_or(-1), pure)); }).value_or(fuzz::Verdict{"partial_trace gives an error"});
 }
 auto channel(std::uint64_t seed, double p, double q) -> fuzz::Verdict {
     Draw draw(seed);
@@ -254,17 +269,28 @@ auto channel(std::uint64_t seed, double p, double q) -> fuzz::Verdict {
         }
         const auto out = apply_channel(*k, rho);
         const auto choi = choi_matrix(*k);
-        if (!same(out, want) || trace_distance(*out, apply_channel(*k, sigma).value()).value() > trace_distance(rho, sigma).value() + 1e-9) {
+        if (!same(out, want)) {
             return "the state, or the distance grows";
         }
-        if (!choi || hermitian_spectrum(*choi)->values.front() < -1e-12 || !same(partial_trace(*choi, 2, 2, true), Result<StateMatrix>{StateMatrix::identity(2)})) {
+        const auto apply_channel_result = apply_channel(*k, sigma).and_then([&](const auto& value) { return trace_distance(*out, value); });
+        const auto trace_distance_result = trace_distance(rho, sigma);
+        if (!apply_channel_result || !trace_distance_result) { return "apply_channel or trace_distance gives an error"; }
+        if (*apply_channel_result > *trace_distance_result + 1e-9) {
+            return "the state, or the distance grows";
+        }
+        if (!choi) {
+            return "the matrix of Choi";
+        }
+        const auto hermitian_spectrum_result = hermitian_spectrum(*choi);
+        if (!hermitian_spectrum_result) { return "hermitian_spectrum gives an error"; }
+        if (hermitian_spectrum_result->values.front() < -1e-12 || !same(partial_trace(*choi, 2, 2, true), Result<StateMatrix>{StateMatrix::identity(2)})) {
             return "the matrix of Choi";
         }
     }
     // Two dampings are one that keeps the product of the shares kept. The loss 1 - kept is not used for it: near
     // 1 it loses the digits of `kept`, of which the channel takes the square root.
     const double kept = (1 - p) * (1 - q);
-    const auto two = apply_channel(*found.at(1), rho).and_then([&](const auto& r) { return apply_channel(amplitude_damping_channel(q).value(), r); });
+    const auto two = apply_channel(*found.at(1), rho).and_then([&](const auto& r) { return amplitude_damping_channel(q).and_then([&](const auto& channel) { return apply_channel(channel, r); }); });
     return holds(same(two, expected(kept, std::sqrt(kept), 1 - kept)), "composition");
 }
 auto open_system(std::uint64_t seed, std::int64_t size, double time) -> fuzz::Verdict {
@@ -286,19 +312,23 @@ auto open_system(std::uint64_t seed, std::int64_t size, double time) -> fuzz::Ve
     if (!steady) {
         return fuzz::pass();  // more than one, or too close to that
     }
-    return holds(is_density_matrix(*steady) && lindblad_generator(h, jumps, *steady).value().size() < 1e-7, "the steady state");
+    return lindblad_generator(h, jumps, *steady).transform([&](const auto& value) -> fuzz::Verdict { return holds(is_density_matrix(*steady) && value.size() < 1e-7, "the steady state"); }).value_or(fuzz::Verdict{"lindblad_generator gives an error"});
 }
 // Two levels with rates up and down, against the solution of the Bloch equations. The other law
 // draws rates near 1 only, and tests a residual, which is small for a wrong state when the rates are.
 auto weakly_damped(double a, double b, double up, double down) -> fuzz::Verdict {
-    const auto h = StateMatrix::from_rows({{b, a}, {a, -b}}).value();
-    const std::array jumps{StateMatrix::from_rows({{0, std::sqrt(up)}, {0, 0}}).value(), StateMatrix::from_rows({{0, 0}, {std::sqrt(down), 0}}).value()};
+    const auto h = StateMatrix::from_rows({{b, a}, {a, -b}});
+    if (!h) { return "from_rows gives an error"; }
+    const auto from_rows_result = StateMatrix::from_rows({{0, std::sqrt(up)}, {0, 0}});
+    const auto from_rows_result_2 = StateMatrix::from_rows({{0, 0}, {std::sqrt(down), 0}});
+    if (!from_rows_result || !from_rows_result_2) { return "from_rows gives an error"; }
+    const std::array jumps{*from_rows_result, *from_rows_result_2};
     const double both = up + down;
     const double turn = 16 * b * b + both * both;
     const double z = (up - down) / both * turn / (turn + 8 * a * a);
     const double y = -4 * a * both * z / turn;
     const double x = -4 * b * y / both;
-    const auto rho = lindblad_steady_state(h, jumps);
+    const auto rho = lindblad_steady_state(*h, jumps);
     if (!rho) {
         return holds(both < 1e-6 * (1 + std::hypot(a, b)), "refused");
     }
@@ -323,29 +353,42 @@ auto unitary(std::uint64_t seed, std::int64_t size, double time) -> fuzz::Verdic
     const auto back = later.and_then([&](const auto& r) { return evolve_state(h, r, -time); });
     // d rho / dt = -i [H, rho].
     constexpr double step = 1e-4;
-    const auto slope = add(evolve_state(h, rho, step).value(), evolve_state(h, rho, -step).value().scaled(-1)).value().scaled(1 / (2 * step));
-    return holds(same(back, Result<StateMatrix>{rho}) && close(purity(*later).value(), purity(rho).value()) &&
-                     same(slope, state_commutator(h, rho).value().scaled(-i_unit), 1e-4),
-                 "unitary evolution");
+    const auto zip_results_result = zip_results(evolve_state(h, rho, step), evolve_state(h, rho, -step)).and_then(unpacked([&](const auto& first, const auto& second) { return add(first, second.scaled(-1)); }));
+    if (!zip_results_result) { return "zip_results gives an error"; }
+    const auto slope = zip_results_result->scaled(1 / (2 * step));
+    return state_commutator(h, rho).transform([&](const auto& value) -> fuzz::Verdict { return holds(same(back, Result<StateMatrix>{rho}) && close(purity(*later), purity(rho)) &&
+                     same(slope, value.scaled(-i_unit), 1e-4),
+                 "unitary evolution"); }).value_or(fuzz::Verdict{"state_commutator gives an error"});
 }
 auto fermions(std::uint64_t seed, std::int64_t modes) -> fuzz::Verdict {
     Draw draw(seed);
     std::vector<StateMatrix> c;
     for (std::int64_t k = 0; k < modes; ++k) {
-        c.push_back(fermion_annihilation(modes, k).value());
+        const auto fermion_annihilation_result = fermion_annihilation(modes, k);
+        if (!fermion_annihilation_result) { return "fermion_annihilation gives an error"; }
+        c.push_back(*fermion_annihilation_result);
     }
     const auto one = StateMatrix::identity(c.front().dimension());
     for (std::size_t i = 0; i < c.size(); ++i) {
         for (std::size_t j = 0; j < c.size(); ++j) {
-            const auto anti = [](const StateMatrix& a, const StateMatrix& b) { return add(multiply(a, b).value(), multiply(b, a).value()).value(); };
-            if (anti(c.at(i), c.at(j)).size() != 0 || !same(anti(c.at(i), c.at(j).adjoint()), one.scaled(i == j ? 1 : 0), 0)) {
+            const auto anti = [](const StateMatrix& a, const StateMatrix& b) { return zip_results(multiply(a, b), multiply(b, a)).and_then(unpacked([&](const auto& first, const auto& second) { return add(first, second); })); };
+            const auto anti_result = anti(c.at(i), c.at(j));
+            if (!anti_result) { return "anti gives an error"; }
+            if (anti_result->size() != 0) {
+                return "{c, c+} = 1";
+            }
+            const auto anti_result_2 = anti(c.at(i), c.at(j).adjoint());
+            if (!anti_result_2) { return "anti gives an error"; }
+            if (!same(*anti_result_2, one.scaled(i == j ? 1 : 0), 0)) {
                 return "{c, c+} = 1";
             }
         }
     }
     // The levels of the operator are the sums over the occupied levels of h.
     const auto h = draw.hermitian(static_cast<std::size_t>(modes));
-    const auto single = hermitian_spectrum(h)->values;
+    const auto hermitian_spectrum_result = hermitian_spectrum(h);
+    if (!hermitian_spectrum_result) { return "hermitian_spectrum gives an error"; }
+    const auto single = hermitian_spectrum_result->values;
     std::vector<double> sums{0.0};
     for (const double e : single) {
         const auto before = sums;
@@ -358,39 +401,50 @@ auto fermions(std::uint64_t seed, std::int64_t modes) -> fuzz::Verdict {
     return holds(many && std::ranges::equal(many->values, sums, [](double a, double b) { return close(a, b, 1e-9); }), "the sums of levels");
 }
 auto bosons(std::int64_t levels) -> fuzz::Verdict {
-    const auto a = boson_annihilation(levels).value();
-    auto bracket = state_commutator(a, a.adjoint()).value();
+    const auto a = boson_annihilation(levels);
+    if (!a) { return "boson_annihilation gives an error"; }
+    auto bracket = state_commutator(*a, a->adjoint());
+    if (!bracket) { return "state_commutator gives an error"; }
     const auto n = static_cast<std::size_t>(levels);
-    bracket.set(n - 1, n - 1, bracket.at(n - 1, n - 1) + static_cast<double>(levels));
-    return holds(same(bracket, StateMatrix::identity(n), 1e-12), "[a, a+] = 1 below the last state");
+    bracket->set(n - 1, n - 1, bracket->at(n - 1, n - 1) + static_cast<double>(levels));
+    return holds(same(*bracket, StateMatrix::identity(n), 1e-12), "[a, a+] = 1 below the last state");
 }
 auto dirac(double x, double y, double z, double mass) -> fuzz::Verdict {
     std::array<StateMatrix, 4> g{};
     for (std::size_t mu = 0; mu < 4; ++mu) {
-        g.at(mu) = dirac_gamma(static_cast<std::int64_t>(mu)).value();
+        const auto dirac_gamma_result = dirac_gamma(static_cast<std::int64_t>(mu));
+        if (!dirac_gamma_result) { return "dirac_gamma gives an error"; }
+        g.at(mu) = *dirac_gamma_result;
     }
-    const auto five = dirac_gamma(5).value();
+    const auto five = dirac_gamma(5);
+    if (!five) { return "dirac_gamma gives an error"; }
     for (std::size_t mu = 0; mu < 4; ++mu) {
         for (std::size_t nu = 0; nu < 4; ++nu) {
-            const auto sum = add(multiply(g.at(mu), g.at(nu)).value(), multiply(g.at(nu), g.at(mu)).value()).value();
-            if (!same(sum, StateMatrix::identity(4).scaled(mu != nu ? 0 : mu == 0 ? 2 : -2), 0)) {
+            const auto sum = zip_results(multiply(g.at(mu), g.at(nu)), multiply(g.at(nu), g.at(mu))).and_then(unpacked([&](const auto& first, const auto& second) { return add(first, second); }));
+            if (!sum) { return "zip_results gives an error"; }
+            if (!same(*sum, StateMatrix::identity(4).scaled(mu != nu ? 0 : mu == 0 ? 2 : -2), 0)) {
                 return "{g, g} = 2 eta";
             }
         }
-        if (add(multiply(g.at(mu), five).value(), multiply(five, g.at(mu)).value()).value().size() != 0) {
+        const auto zip_results_result = zip_results(multiply(g.at(mu), *five), multiply(*five, g.at(mu))).and_then(unpacked([&](const auto& first, const auto& second) { return add(first, second); }));
+        if (!zip_results_result) { return "zip_results gives an error"; }
+        if (zip_results_result->size() != 0) {
             return "gamma5";
         }
     }
     const double energy = std::sqrt(x * x + y * y + z * z + mass * mass);
     auto slash = g.at(0).scaled(energy);
     for (const auto& [k, p] : std::views::zip(std::views::iota(std::size_t{1}), std::array{x, y, z})) {
-        slash = add(slash, g.at(k).scaled(-p)).value();
+        const auto add_result = add(slash, g.at(k).scaled(-p));
+        if (!add_result) { return "add gives an error"; }
+        slash = *add_result;
     }
-    const auto up = dirac_spinor(mass, {x, y, z}, true).value();
-    const auto down = dirac_spinor(mass, {x, y, z}, false).value();
+    const auto up = dirac_spinor(mass, {x, y, z}, true);
+    const auto down = dirac_spinor(mass, {x, y, z}, false);
+    if (!up || !down) { return "dirac_spinor gives an error"; }
     // The sum over the spins of u u-bar is p-slash + m.
-    const auto bar = [&](const auto& u) { return multiply(StateMatrix::outer(u, u).value(), g.at(0)).value(); };
-    return holds(same(add(bar(up), bar(down)).value(), add(slash, StateMatrix::identity(4).scaled(mass)).value(), 1e-12), "the sum over the spins");
+    const auto bar = [&](const auto& u) { return StateMatrix::outer(u, u).and_then([&](const auto& value) { return multiply(value, g.at(0)); }); };
+    return zip_results(zip_results(bar(*up), bar(*down)).and_then(unpacked([&](const auto& first, const auto& second) { return add(first, second); })), add(slash, StateMatrix::identity(4).scaled(mass))).transform(unpacked([&](const auto& first_value, const auto& second_value) -> fuzz::Verdict { return holds(same(first_value, second_value, 1e-12), "the sum over the spins"); })).value_or(fuzz::Verdict{"zip_results or add gives an error"});
 }
 // Levels rise with n and k, are below the Bohr levels, and approach them for small Z.
 auto relativistic(double z, std::int64_t n, std::int64_t k) -> fuzz::Verdict {
@@ -403,7 +457,7 @@ auto relativistic(double z, std::int64_t n, std::int64_t k) -> fuzz::Verdict {
     const double bohr = -std::pow(z * alpha / nd, 2) / 2;
     const double fine = bohr * (1 + std::pow(z * alpha / nd, 2) * (nd / static_cast<double>(k) - 0.75));
     const double small = std::pow(z * alpha / static_cast<double>(k), 4);
-    return holds(e && *e < 0 && (n == 1 || k == n || *e > dirac_hydrogen_level(z, n - 1, k).value()) && *e < bohr * (1 - 1e-15) &&
+    return holds(e && *e < 0 && (n == 1 || k == n || *e > dirac_hydrogen_level(z, n - 1, k).value_or(std::numeric_limits<double>::infinity())) && *e < bohr * (1 - 1e-15) &&
                      std::abs(*e / fine - 1) < 5 * small,
                  std::format("{} and {}", e.value_or(0), fine));
 }

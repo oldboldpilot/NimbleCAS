@@ -525,6 +525,10 @@ auto catalog_similar(std::string_view text, std::size_t limit, double least) -> 
     if (const auto shape = shape_of(code)) {
         return cut(likeness().near(compared("", name_after(code, "auto "), code, comment), least));
     }
+    // A function whose result is deduced has no shape, but a name.
+    if (const auto name = name_after(code, "auto "); !name.empty() && (code.contains(std::format("auto {}(", name)) || code.contains(std::format("auto {} (", name)))) {
+        return cut(likeness().near(compared("", name, code, comment), least));
+    }
     for (const std::string_view key : {"class ", "struct "}) {
         if (const auto name = name_after(code, key); !name.empty() && !comment.starts_with(code)) {
             return cut(likeness().near(compared("", name, "class " + std::string{name}, comment), least));

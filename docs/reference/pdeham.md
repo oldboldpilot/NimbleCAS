@@ -2,7 +2,7 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/pdeham/pdeham.cppm`
+Source: `src/pdeham/pdeham.cppm`, `src/pdeham/pdeham.cpp`
 
 The **Homotopy Analysis Method** (HAM, Liao) with the **convergence-control
 parameter `ħ`**, for the semilinear nonlinear evolution PDE

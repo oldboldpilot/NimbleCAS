@@ -416,22 +416,22 @@ auto minimum_mean_cycle(const Graph& g) -> Result<std::optional<MeanCycle>> {
             // With the current mean taken from every edge, a cycle below it is a negative cycle.
             // Each round finds a strictly smaller mean, and there are finitely many.
             MeanCycle best = measured(t.cycle);
-            while (true) {
+            std::optional<Result<std::optional<MeanCycle>>> decided;
+            return try_repeat([&] { return !decided; }, [&]() -> Result<void> {
                 const auto k = static_cast<std::int64_t>(best.edges.size());
-                const auto better =
-                    rooted(g, [&](std::int64_t w) { return w * k - best.weight; }).and_then([&](const Rooted& r) {
+                return rooted(g, [&](std::int64_t w) { return w * k - best.weight; }).and_then([&](const Rooted& r) {
                         return bellman_ford(r.graph, g.vertex_count()).transform([&](const ShortestPaths& p) {
                             return original(p.negative_cycle, r);
                         });
-                    });
-                if (!better) {
-                    return std::unexpected(better.error());
-                }
-                if (better->empty()) {
-                    return best;
-                }
-                best = measured(*better);
-            }
+                    }).and_then([&](const auto& better) -> Result<void> {
+                    if (better.empty()) {
+                        decided = best;
+                        return {};
+                    }
+                    best = measured(better);
+                    return {};
+                });
+            }).and_then([&]() -> Result<std::optional<MeanCycle>> { return *std::move(decided); });
         });
 }
 

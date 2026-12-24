@@ -39,17 +39,15 @@ using Values = std::vector<double>;
 }
 
 [[nodiscard]] auto correlation_of(const CovarianceSummary& s) -> Result<RealMatrix> {
-    const auto sd = standard_deviations(s.covariance, s.means);
-    if (!sd) {
-        return make_error<RealMatrix>(sd.error());
-    }
-    RealMatrix r = s.covariance;
-    for (std::size_t i = 0; i < r.rows(); ++i) {
-        for (std::size_t j = 0; j < r.cols(); ++j) {
-            r.set(i, j, i == j ? 1.0 : r.at(i, j) / ((*sd)[i] * (*sd)[j]));
+    return standard_deviations(s.covariance, s.means).and_then([&](const auto& sd) -> Result<RealMatrix> {
+        RealMatrix r = s.covariance;
+        for (std::size_t i = 0; i < r.rows(); ++i) {
+            for (std::size_t j = 0; j < r.cols(); ++j) {
+                r.set(i, j, i == j ? 1.0 : r.at(i, j) / (sd[i] * sd[j]));
+            }
         }
-    }
-    return r;
+        return std::move(r);
+    });
 }
 
 // L^-1 b for lower triangular L, column by column.
@@ -195,52 +193,46 @@ auto covariance_summary(const RealMatrix& data, std::size_t ddof) -> Result<Cova
 auto principal_components(const RealMatrix& data, bool standardize)
     -> Result<PrincipalComponents> {
     using Out = PrincipalComponents;
-    const auto s = covariance_summary(data);
-    if (!s) {
-        return make_error<Out>(s.error());
-    }
-    const std::size_t p = data.cols();
-    Out out;
-    out.means = s->means;
-    out.scales = Values(p, 1.0);
-    RealMatrix matrix = s->covariance;
-    if (standardize) {
-        const auto sd = standard_deviations(s->covariance, s->means);
-        const auto r = correlation_of(*s);
-        if (!sd || !r) {
-            return make_error<Out>(MathError::undefined_value);
+    return covariance_summary(data).and_then([&](const auto& s) -> Result<Out> {
+        const std::size_t p = data.cols();
+        Out out;
+        out.means = s.means;
+        out.scales = Values(p, 1.0);
+        RealMatrix matrix = s.covariance;
+        if (standardize) {
+            const auto sd = standard_deviations(s.covariance, s.means);
+            const auto r = correlation_of(s);
+            if (!sd || !r) {
+                return make_error<Out>(MathError::undefined_value);
+            }
+            out.scales = *sd;
+            matrix = *r;
         }
-        out.scales = *sd;
-        matrix = *r;
-    }
-    const auto e = symmetric_eigen(matrix);
-    if (!e) {
-        return make_error<Out>(e.error());
-    }
-    double total = 0.0;
-    for (const double v : e->values) {
-        out.variances.push_back(std::max(v, 0.0));
-        total += out.variances.back();
-    }
-    if (!(total > 0.0)) {
-        return make_error<Out>(MathError::undefined_value);
-    }
-    for (const double v : out.variances) {
-        out.explained.push_back(v / total);
-    }
-    out.components = e->vectors;
-    RealMatrix centred(data.rows(), p);
-    for (std::size_t i = 0; i < data.rows(); ++i) {
-        for (std::size_t j = 0; j < p; ++j) {
-            centred.set(i, j, (data.at(i, j) - out.means[j]) / out.scales[j]);
-        }
-    }
-    const auto scores = real_product(centred, out.components);
-    if (!scores) {
-        return make_error<Out>(scores.error());
-    }
-    out.scores = *scores;
-    return out;
+        return symmetric_eigen(matrix).and_then([&](const auto& e) -> Result<Out> {
+            double total = 0.0;
+            for (const double v : e.values) {
+                out.variances.push_back(std::max(v, 0.0));
+                total += out.variances.back();
+            }
+            if (!(total > 0.0)) {
+                return make_error<Out>(MathError::undefined_value);
+            }
+            for (const double v : out.variances) {
+                out.explained.push_back(v / total);
+            }
+            out.components = e.vectors;
+            RealMatrix centred(data.rows(), p);
+            for (std::size_t i = 0; i < data.rows(); ++i) {
+                for (std::size_t j = 0; j < p; ++j) {
+                    centred.set(i, j, (data.at(i, j) - out.means[j]) / out.scales[j]);
+                }
+            }
+            return real_product(centred, out.components).and_then([&](const auto& scores) -> Result<Out> {
+                out.scores = scores;
+                return std::move(out);
+            });
+        });
+    });
 }
 
 auto varimax(const RealMatrix& loadings) -> Result<RealMatrix> {
@@ -323,130 +315,121 @@ auto factor_analysis(const RealMatrix& data, std::size_t factors, bool rotate)
     if (df < 0.0) {
         return make_error<Out>(MathError::domain_error);
     }
-    const auto r = correlation_of(*s);
-    if (!r) {
-        return make_error<Out>(r.error());
-    }
-    const auto inverse = spd_inverse(*r);
-    const auto log_r = spd_log_determinant(*r);
-    if (!inverse || !log_r) {
-        return make_error<Out>(MathError::domain_error);
-    }
-    Values psi(p);
-    for (std::size_t i = 0; i < p; ++i) {
-        psi[i] = (1.0 - 0.5 * dk / dp) / inverse->at(i, i);
-    }
-    RealMatrix loadings(p, factors);
-    // For given uniquenesses the best loadings come from the eigen-decomposition of
-    // Psi^-1/2 R Psi^-1/2; the EM step of Rubin and Thayer then raises the likelihood.
-    const auto loadings_for = [&](const Values& u) -> Result<Values> {
-        RealMatrix w(p, p);
+    return correlation_of(*s).and_then([&](const auto& r) -> Result<Out> {
+        const auto inverse = spd_inverse(r);
+        const auto log_r = spd_log_determinant(r);
+        if (!inverse || !log_r) {
+            return make_error<Out>(MathError::domain_error);
+        }
+        Values psi(p);
         for (std::size_t i = 0; i < p; ++i) {
-            for (std::size_t j = 0; j < p; ++j) {
-                w.set(i, j, r->at(i, j) / std::sqrt(u[i] * u[j]));
-            }
+            psi[i] = (1.0 - 0.5 * dk / dp) / inverse->at(i, i);
         }
-        const auto e = symmetric_eigen(w);
-        if (!e) {
-            return make_error<Values>(e.error());
-        }
-        for (std::size_t j = 0; j < factors; ++j) {
-            const double size = std::sqrt(std::max(e->values[j] - 1.0, 0.0));
+        RealMatrix loadings(p, factors);
+        // For given uniquenesses the best loadings come from the eigen-decomposition of
+        // Psi^-1/2 R Psi^-1/2; the EM step of Rubin and Thayer then raises the likelihood.
+        const auto loadings_for = [&](const Values& u) -> Result<Values> {
+            RealMatrix w(p, p);
             for (std::size_t i = 0; i < p; ++i) {
-                loadings.set(i, j, std::sqrt(u[i]) * e->vectors.at(i, j) * size);
-            }
-        }
-        Values next(p);
-        for (std::size_t i = 0; i < p; ++i) {
-            next[i] = 1.0 - dot(loadings.row(i), loadings.row(i));
-        }
-        return next;
-    };
-    Out out;
-    bool done = false;
-    // The fixed point psi = diag(R - L(psi) L(psi)'), with Aitken extrapolation.
-    Values previous = psi;
-    for (int iteration = 1; iteration <= 20000 && !done; ++iteration) {
-        const auto first = loadings_for(psi);
-        if (!first) {
-            return make_error<Out>(first.error());
-        }
-        if (std::ranges::any_of(*first, [](double v) { return !(v > 1e-6); })) {
-            return make_error<Out>(MathError::undefined_value);
-        }
-        double change = 0.0;
-        for (std::size_t i = 0; i < p; ++i) {
-            change = std::max(change, std::abs((*first)[i] - psi[i]));
-        }
-        done = change < 1e-11;
-        Values next = *first;
-        if (iteration % 8 == 0) {
-            double top = 0.0;
-            double bottom = 0.0;
-            for (std::size_t i = 0; i < p; ++i) {
-                top += ((*first)[i] - psi[i]) * (psi[i] - previous[i]);
-                bottom += (psi[i] - previous[i]) * (psi[i] - previous[i]);
-            }
-            const double ratio = bottom > 0.0 ? top / bottom : 0.0;
-            if (ratio > 0.0 && ratio < 0.999) {
-                for (std::size_t i = 0; i < p; ++i) {
-                    const double jump =
-                        (*first)[i] + ((*first)[i] - psi[i]) * ratio / (1.0 - ratio);
-                    next[i] = jump > 1e-6 && jump < 1.0 ? jump : (*first)[i];
+                for (std::size_t j = 0; j < p; ++j) {
+                    w.set(i, j, r.at(i, j) / std::sqrt(u[i] * u[j]));
                 }
             }
-        }
-        previous = psi;
-        psi = next;
-        out.iterations = iteration;
-    }
-    if (!done) {
-        return make_error<Out>(MathError::not_converged);
-    }
-    if (const auto last = loadings_for(psi); !last) {
-        return make_error<Out>(last.error());
-    }
-    out.uniquenesses = psi;
-    RealMatrix model(p, p);
-    for (std::size_t i = 0; i < p; ++i) {
-        for (std::size_t j = 0; j < p; ++j) {
-            model.set(i, j, dot(loadings.row(i), loadings.row(j)) + (i == j ? psi[i] : 0.0));
-        }
-    }
-    const auto model_inverse = spd_inverse(model);
-    const auto log_model = spd_log_determinant(model);
-    if (!model_inverse || !log_model) {
-        return make_error<Out>(MathError::undefined_value);
-    }
-    double trace = 0.0;
-    for (std::size_t i = 0; i < p; ++i) {
-        for (std::size_t j = 0; j < p; ++j) {
-            trace += model_inverse->at(i, j) * r->at(j, i);
-        }
-    }
-    out.discrepancy = std::max(*log_model + trace - *log_r - dp, 0.0);
-    out.df = df;
-    const double multiplier =
-        static_cast<double>(data.rows()) - 1.0 - (2.0 * dp + 5.0) / 6.0 - 2.0 * dk / 3.0;
-    out.chi_square = std::max(multiplier, 0.0) * out.discrepancy;
-    out.p_value = 1.0;
-    if (df > 0.0) {
-        const auto tail = chi_square_sf(out.chi_square, df);
-        if (!tail) {
-            return make_error<Out>(tail.error());
-        }
-        out.p_value = *tail;
-    }
-    if (rotate) {
-        const auto turned = varimax(loadings);
-        if (!turned) {
-            return make_error<Out>(turned.error());
-        }
-        out.loadings = *turned;
-    } else {
-        out.loadings = loadings;
-    }
-    return out;
+            return symmetric_eigen(w).and_then([&](const auto& e) -> Result<Values> {
+                for (std::size_t j = 0; j < factors; ++j) {
+                    const double size = std::sqrt(std::max(e.values[j] - 1.0, 0.0));
+                    for (std::size_t i = 0; i < p; ++i) {
+                        loadings.set(i, j, std::sqrt(u[i]) * e.vectors.at(i, j) * size);
+                    }
+                }
+                Values next(p);
+                for (std::size_t i = 0; i < p; ++i) {
+                    next[i] = 1.0 - dot(loadings.row(i), loadings.row(i));
+                }
+                return std::move(next);
+            });
+        };
+        Out out;
+        bool done = false;
+        // The fixed point psi = diag(R - L(psi) L(psi)'), with Aitken extrapolation.
+        Values previous = psi;
+        int iteration = 1;
+        return try_repeat([&] { return iteration <= 20000 && !done; }, [&]() -> Result<void> {
+            return loadings_for(psi).and_then([&](const auto& first) -> Result<void> {
+                if (std::ranges::any_of(first, [](double v) { return !(v > 1e-6); })) {
+                    return make_error<void>(MathError::undefined_value);
+                }
+                double change = 0.0;
+                for (std::size_t i = 0; i < p; ++i) {
+                    change = std::max(change, std::abs(first[i] - psi[i]));
+                }
+                done = change < 1e-11;
+                Values next = first;
+                if (iteration % 8 == 0) {
+                    double top = 0.0;
+                    double bottom = 0.0;
+                    for (std::size_t i = 0; i < p; ++i) {
+                        top += (first[i] - psi[i]) * (psi[i] - previous[i]);
+                        bottom += (psi[i] - previous[i]) * (psi[i] - previous[i]);
+                    }
+                    const double ratio = bottom > 0.0 ? top / bottom : 0.0;
+                    if (ratio > 0.0 && ratio < 0.999) {
+                        for (std::size_t i = 0; i < p; ++i) {
+                            const double jump =
+                                first[i] + (first[i] - psi[i]) * ratio / (1.0 - ratio);
+                            next[i] = jump > 1e-6 && jump < 1.0 ? jump : first[i];
+                        }
+                    }
+                }
+                previous = psi;
+                psi = next;
+                out.iterations = iteration;
+                ++iteration;
+                return {};
+            });
+        }).and_then([&]() -> Result<Out> {
+            if (!done) {
+                return make_error<Out>(MathError::not_converged);
+            }
+            return loadings_for(psi).and_then([&](const auto&) -> Result<Out> {
+                out.uniquenesses = psi;
+                RealMatrix model(p, p);
+                for (std::size_t i = 0; i < p; ++i) {
+                    for (std::size_t j = 0; j < p; ++j) {
+                        model.set(i, j, dot(loadings.row(i), loadings.row(j)) + (i == j ? psi[i] : 0.0));
+                    }
+                }
+                const auto model_inverse = spd_inverse(model);
+                const auto log_model = spd_log_determinant(model);
+                if (!model_inverse || !log_model) {
+                    return make_error<Out>(MathError::undefined_value);
+                }
+                double trace = 0.0;
+                for (std::size_t i = 0; i < p; ++i) {
+                    for (std::size_t j = 0; j < p; ++j) {
+                        trace += model_inverse->at(i, j) * r.at(j, i);
+                    }
+                }
+                out.discrepancy = std::max(*log_model + trace - *log_r - dp, 0.0);
+                out.df = df;
+                const double multiplier =
+                    static_cast<double>(data.rows()) - 1.0 - (2.0 * dp + 5.0) / 6.0 - 2.0 * dk / 3.0;
+                out.chi_square = std::max(multiplier, 0.0) * out.discrepancy;
+                out.p_value = 1.0;
+                return (df > 0.0 ? chi_square_sf(out.chi_square, df).transform(assign_to(out.p_value)) : Result<void>{}).and_then([&]() -> Result<Out> {
+                    const auto branch = [&]() -> Result<void> {
+                        if (rotate) {
+                            return varimax(loadings).transform(assign_to(out.loadings));
+                        } else {
+                            out.loadings = loadings;
+                        }
+                        return {};
+                    };
+                    return branch().and_then([&]() -> Result<Out> { return std::move(out); });
+                });
+            });
+        });
+    });
 }
 
 namespace {
@@ -491,109 +474,96 @@ auto canonical_correlation(const RealMatrix& x, const RealMatrix& y)
         std::ranges::copy(x.row(i), both.row(i).begin());
         std::ranges::copy(y.row(i), both.row(i).subspan(p).begin());
     }
-    const auto s = covariance_summary(both);
-    if (!s) {
-        return make_error<Out>(s.error());
-    }
-    RealMatrix sxx(p, p);
-    RealMatrix syy(q, q);
-    RealMatrix sxy(p, q);
-    for (std::size_t i = 0; i < p + q; ++i) {
-        for (std::size_t j = 0; j < p + q; ++j) {
-            const double v = s->covariance.at(i, j);
-            if (i < p && j < p) {
-                sxx.set(i, j, v);
-            } else if (i >= p && j >= p) {
-                syy.set(i - p, j - p, v);
-            } else if (i < p) {
-                sxy.set(i, j - p, v);
+    return covariance_summary(both).and_then([&](const auto& s) -> Result<Out> {
+        RealMatrix sxx(p, p);
+        RealMatrix syy(q, q);
+        RealMatrix sxy(p, q);
+        for (std::size_t i = 0; i < p + q; ++i) {
+            for (std::size_t j = 0; j < p + q; ++j) {
+                const double v = s.covariance.at(i, j);
+                if (i < p && j < p) {
+                    sxx.set(i, j, v);
+                } else if (i >= p && j >= p) {
+                    syy.set(i - p, j - p, v);
+                } else if (i < p) {
+                    sxy.set(i, j - p, v);
+                }
             }
         }
-    }
-    const auto lx = spd_cholesky(sxx);
-    const auto ly = spd_cholesky(syy);
-    if (!lx || !ly) {
-        return make_error<Out>(MathError::domain_error);
-    }
-    // The singular values of Lx^-1 Sxy Ly^-T are the canonical correlations.
-    const RealMatrix half = forward(*lx, sxy);
-    const RealMatrix k = real_transpose(forward(*ly, real_transpose(half)));
-    const bool x_smaller = p <= q;
-    const RealMatrix small = x_smaller ? k : real_transpose(k);
-    const auto gram = real_product(small, real_transpose(small));
-    if (!gram) {
-        return make_error<Out>(gram.error());
-    }
-    const auto e = symmetric_eigen(*gram);
-    if (!e) {
-        return make_error<Out>(e.error());
-    }
-    const std::size_t m = std::min(p, q);
-    Out out;
-    for (const double v : e->values) {
-        out.correlations.push_back(std::sqrt(std::clamp(v, 0.0, 1.0)));
-    }
-    // The other side's singular vectors are K' u / r.
-    RealMatrix other(std::max(p, q), m);
-    const auto image = real_product(real_transpose(small), e->vectors);
-    if (!image) {
-        return make_error<Out>(image.error());
-    }
-    for (std::size_t j = 0; j < m; ++j) {
-        if (!(out.correlations[j] > 1e-7)) {
-            // A zero correlation leaves the paired direction undetermined.
-            return make_error<Out>(MathError::undefined_value);
+        const auto lx = spd_cholesky(sxx);
+        const auto ly = spd_cholesky(syy);
+        if (!lx || !ly) {
+            return make_error<Out>(MathError::domain_error);
         }
-        double norm = 0.0;
-        for (std::size_t i = 0; i < other.rows(); ++i) {
-            norm = std::hypot(norm, image->at(i, j));
-        }
-        for (std::size_t i = 0; i < other.rows(); ++i) {
-            other.set(i, j, image->at(i, j) / norm);
-        }
-    }
-    out.x_weights = backward(*lx, x_smaller ? e->vectors : other);
-    out.y_weights = backward(*ly, x_smaller ? other : e->vectors);
-    // The variates themselves tell how far a correlation is from 1.
-    Values unexplained;
-    for (std::size_t j = 0; j < m; ++j) {
-        const Values u = unit_variate(x, std::span(s->means).first(p), out.x_weights.column(j));
-        const Values v = unit_variate(y, std::span(s->means).subspan(p), out.y_weights.column(j));
-        double square = 0.0;
-        for (const auto& [a, b] : std::views::zip(u, v)) {
-            square += (a - b) * (a - b);
-        }
-        // Below this the distance is rounding.
-        if (!(square > 1e-26)) {
-            return make_error<Out>(MathError::undefined_value);
-        }
-        // |u - v|^2 = 2 (1 - r)
-        if (square < 0.1) {
-            out.correlations[j] = 1.0 - 0.5 * square;
-            unexplained.push_back(square * (1.0 - 0.25 * square));
-        } else {
-            unexplained.push_back(1.0 - out.correlations[j] * out.correlations[j]);
-        }
-    }
-    for (std::size_t j = 0; j < m; ++j) {
-        double lambda = 1.0;
-        for (std::size_t i = j; i < m; ++i) {
-            lambda *= unexplained[i];
-        }
-        const double a = static_cast<double>(p - j);
-        const double b = static_cast<double>(q - j);
-        // Error degrees of freedom that make Rao's multiplier n - 1 - (p + q + 1) / 2 for every j.
-        const double error = static_cast<double>(n) - 1.0 -
-                             (static_cast<double>(p) + static_cast<double>(q) + 1.0) / 2.0 +
-                             (a - b + 1.0) / 2.0;
-        const auto test = rao(lambda, a, b, error);
-        if (!test) {
-            return make_error<Out>(test.error());
-        }
-        out.wilks_lambda.push_back(lambda);
-        out.p_values.push_back(test->p_value);
-    }
-    return out;
+        // The singular values of Lx^-1 Sxy Ly^-T are the canonical correlations.
+        const RealMatrix half = forward(*lx, sxy);
+        const RealMatrix k = real_transpose(forward(*ly, real_transpose(half)));
+        const bool x_smaller = p <= q;
+        const RealMatrix small = x_smaller ? k : real_transpose(k);
+        return real_product(small, real_transpose(small)).and_then([&](const auto& gram) { return symmetric_eigen(gram); }).and_then([&](const auto& e) -> Result<Out> {
+            const std::size_t m = std::min(p, q);
+            Out out;
+            for (const double v : e.values) {
+                out.correlations.push_back(std::sqrt(std::clamp(v, 0.0, 1.0)));
+            }
+            // The other side's singular vectors are K' u / r.
+            RealMatrix other(std::max(p, q), m);
+            return real_product(real_transpose(small), e.vectors).and_then([&](const auto& image) -> Result<Out> {
+                for (std::size_t j = 0; j < m; ++j) {
+                    if (!(out.correlations[j] > 1e-7)) {
+                        // A zero correlation leaves the paired direction undetermined.
+                        return make_error<Out>(MathError::undefined_value);
+                    }
+                    double norm = 0.0;
+                    for (std::size_t i = 0; i < other.rows(); ++i) {
+                        norm = std::hypot(norm, image.at(i, j));
+                    }
+                    for (std::size_t i = 0; i < other.rows(); ++i) {
+                        other.set(i, j, image.at(i, j) / norm);
+                    }
+                }
+                out.x_weights = backward(*lx, x_smaller ? e.vectors : other);
+                out.y_weights = backward(*ly, x_smaller ? other : e.vectors);
+                // The variates themselves tell how far a correlation is from 1.
+                Values unexplained;
+                for (std::size_t j = 0; j < m; ++j) {
+                    const Values u = unit_variate(x, std::span(s.means).first(p), out.x_weights.column(j));
+                    const Values v = unit_variate(y, std::span(s.means).subspan(p), out.y_weights.column(j));
+                    double square = 0.0;
+                    for (const auto& [a, b] : std::views::zip(u, v)) {
+                        square += (a - b) * (a - b);
+                    }
+                    // Below this the distance is rounding.
+                    if (!(square > 1e-26)) {
+                        return make_error<Out>(MathError::undefined_value);
+                    }
+                    // |u - v|^2 = 2 (1 - r)
+                    if (square < 0.1) {
+                        out.correlations[j] = 1.0 - 0.5 * square;
+                        unexplained.push_back(square * (1.0 - 0.25 * square));
+                    } else {
+                        unexplained.push_back(1.0 - out.correlations[j] * out.correlations[j]);
+                    }
+                }
+                return try_for_each(std::views::iota(0UZ, m), [&](std::size_t j) -> Result<void> {
+                    double lambda = 1.0;
+                    for (std::size_t i = j; i < m; ++i) {
+                        lambda *= unexplained[i];
+                    }
+                    const double a = static_cast<double>(p - j);
+                    const double b = static_cast<double>(q - j);
+                    // Error degrees of freedom that make Rao's multiplier n - 1 - (p + q + 1) / 2 for every j.
+                    const double error = static_cast<double>(n) - 1.0 -
+                                         (static_cast<double>(p) + static_cast<double>(q) + 1.0) / 2.0 +
+                                         (a - b + 1.0) / 2.0;
+                    return rao(lambda, a, b, error).transform([&](const auto& test) {
+                        out.wilks_lambda.push_back(lambda);
+                        out.p_values.push_back(test.p_value);
+                    });
+                }).and_then([&]() -> Result<Out> { return std::move(out); });
+            });
+        });
+    });
 }
 
 auto fit_discriminant(const RealMatrix& data, std::span<const std::size_t> labels,
@@ -740,12 +710,10 @@ auto hotelling_one_sample(const RealMatrix& data, std::span<const double> mean)
     for (std::size_t j = 0; j < d.size(); ++j) {
         d[j] -= mean[j];
     }
-    const auto solved = spd_solve(s->covariance, d);
-    if (!solved) {
-        return make_error<HotellingResult>(solved.error());
-    }
-    const double n = static_cast<double>(data.rows());
-    return hotelling(n * dot(d, *solved), static_cast<double>(d.size()), n - 1.0);
+    return spd_solve(s->covariance, d).and_then([&](const auto& solved) -> Result<HotellingResult> {
+        const double n = static_cast<double>(data.rows());
+        return hotelling(n * dot(d, solved), static_cast<double>(d.size()), n - 1.0);
+    });
 }
 
 auto hotelling_two_sample(const RealMatrix& first, const RealMatrix& second)
@@ -771,11 +739,7 @@ auto hotelling_two_sample(const RealMatrix& first, const RealMatrix& second)
             pooled.set(i, j, (sx.at(i, j) + sy.at(i, j)) / (n + m - 2.0));
         }
     }
-    const auto solved = spd_solve(pooled, d);
-    if (!solved) {
-        return make_error<HotellingResult>(solved.error());
-    }
-    return hotelling(n * m / (n + m) * dot(d, *solved), static_cast<double>(p), n + m - 2.0);
+    return spd_solve(pooled, d).and_then([&](const auto& solved) -> Result<HotellingResult> { return hotelling(n * m / (n + m) * dot(d, solved), static_cast<double>(p), n + m - 2.0); });
 }
 
 auto manova(const std::vector<RealMatrix>& samples) -> Result<ManovaResult> {
@@ -832,45 +796,43 @@ auto manova(const std::vector<RealMatrix>& samples) -> Result<ManovaResult> {
     // L^-1 H L^-T has the eigenvalues of E^-1 H.
     const RealMatrix half = forward(*l, hypothesis);
     const RealMatrix symmetric = forward(*l, real_transpose(half));
-    const auto e = symmetric_eigen(symmetric);
-    if (!e) {
-        return make_error<Out>(e.error());
-    }
-    Out out;
-    double wilks = 1.0;
-    double pillai = 0.0;
-    double lawley = 0.0;
-    for (const double v : e->values) {
-        const double value = std::max(v, 0.0);
-        out.eigenvalues.push_back(value);
-        wilks /= 1.0 + value;
-        pillai += value / (1.0 + value);
-        lawley += value;
-    }
-    const double dp = static_cast<double>(p);
-    const double q = static_cast<double>(k - 1);
-    const double v = static_cast<double>(n - k);
-    const double s = std::min(dp, q);
-    const double m = (std::abs(dp - q) - 1.0) / 2.0;
-    const double half_v = (v - dp - 1.0) / 2.0;
-    const auto w = rao(wilks, dp, q, v);
-    const auto pt = f_test(pillai,
-                           (2.0 * half_v + s + 1.0) / (2.0 * m + s + 1.0) * pillai / (s - pillai),
-                           s * (2.0 * m + s + 1.0), s * (2.0 * half_v + s + 1.0));
-    const auto hl = f_test(lawley,
-                           2.0 * (s * half_v + 1.0) * lawley / (s * s * (2.0 * m + s + 1.0)),
-                           s * (2.0 * m + s + 1.0), 2.0 * (s * half_v + 1.0));
-    const double r = std::max(dp, q);
-    const auto roy =
-        f_test(out.eigenvalues.front(), out.eigenvalues.front() * (v - r + q) / r, r, v - r + q);
-    if (!w || !pt || !hl || !roy) {
-        return bad();
-    }
-    out.wilks = *w;
-    out.pillai = *pt;
-    out.hotelling_lawley = *hl;
-    out.roy = *roy;
-    return out;
+    return symmetric_eigen(symmetric).and_then([&](const auto& e) -> Result<Out> {
+        Out out;
+        double wilks = 1.0;
+        double pillai = 0.0;
+        double lawley = 0.0;
+        for (const double v : e.values) {
+            const double value = std::max(v, 0.0);
+            out.eigenvalues.push_back(value);
+            wilks /= 1.0 + value;
+            pillai += value / (1.0 + value);
+            lawley += value;
+        }
+        const double dp = static_cast<double>(p);
+        const double q = static_cast<double>(k - 1);
+        const double v = static_cast<double>(n - k);
+        const double s = std::min(dp, q);
+        const double m = (std::abs(dp - q) - 1.0) / 2.0;
+        const double half_v = (v - dp - 1.0) / 2.0;
+        const auto w = rao(wilks, dp, q, v);
+        const auto pt = f_test(pillai,
+                               (2.0 * half_v + s + 1.0) / (2.0 * m + s + 1.0) * pillai / (s - pillai),
+                               s * (2.0 * m + s + 1.0), s * (2.0 * half_v + s + 1.0));
+        const auto hl = f_test(lawley,
+                               2.0 * (s * half_v + 1.0) * lawley / (s * s * (2.0 * m + s + 1.0)),
+                               s * (2.0 * m + s + 1.0), 2.0 * (s * half_v + 1.0));
+        const double r = std::max(dp, q);
+        const auto roy =
+            f_test(out.eigenvalues.front(), out.eigenvalues.front() * (v - r + q) / r, r, v - r + q);
+        if (!w || !pt || !hl || !roy) {
+            return bad();
+        }
+        out.wilks = *w;
+        out.pillai = *pt;
+        out.hotelling_lawley = *hl;
+        out.roy = *roy;
+        return std::move(out);
+    });
 }
 
 }  // namespace nimblecas
