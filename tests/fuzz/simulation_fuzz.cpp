@@ -603,7 +603,7 @@ auto linearize_law(std::int64_t seed) -> Verdict {
     }
     // x(t) = x_rest + exp(a t) (0 - x_rest), and every voltage rests at 1.
     auto at = lin->a;
-    for (double& v : at.values) {
+    for (double& v : at.entries()) {
         v *= 1.5;
     }
     const auto e = lti::expm(at);
@@ -719,7 +719,7 @@ auto matrix_law(std::int64_t seed) -> Verdict {
     const std::size_t rows = 1 + engine() % 4;
     const std::size_t cols = 2 + engine() % 4;
     lti::RealMatrix k = lti::zeros(rows, cols);
-    for (double& v : k.values) {
+    for (double& v : k.entries()) {
         v = -2.0 + 0.25 * static_cast<double>(engine() % 17);
     }
     const auto gain_part = matrix_gain("k", k);
@@ -743,7 +743,7 @@ auto matrix_law(std::int64_t seed) -> Verdict {
     if (!run) {
         return run.error().message;
     }
-    auto entry = k.values.begin();
+    auto entry = k.entries().begin();
     for (std::size_t i = 0; i < rows; ++i) {
         double want = 0.0;
         for (const double v : x) {

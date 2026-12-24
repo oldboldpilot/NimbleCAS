@@ -64,7 +64,7 @@ the results are classical: they are valid where their expression is smooth. The 
 | Named solutions | `exact_solution` | The named solution, substituted and proved before it is returned. `not_implemented` when the proof fails |
 
 `evolution_symbol` is in the small interface `nimblecas.pde_analysis.evolution`, so that only its users depend on
-[`nimblecas.operator_theory`](operator_theory.md). `evolution_operator` gives the coefficients of the same operator as a polynomial in d/dx.
+[`nimblecas.operator_theory`](operator_theory.md). `evolution_operator` gives the coefficients of the same operator, that of (d/dx)^k in place k.
 
 `classify_pde`, `PdeType` and `SecondOrderType` are in the small interface `nimblecas.pde_analysis.type`, so that only their users
 depend on [`nimblecas.bigmatrix`](bigmatrix.md). `principal_part_at` gives the matrix that it classifies.

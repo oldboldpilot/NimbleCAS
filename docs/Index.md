@@ -171,6 +171,7 @@ The runtime and numeric chain (`core → simd → polynomial → {polyexpr, ratp
 | `nimblecas.numerical_limits` | [numerical_limits.md](reference/numerical_limits.md) | Infinite sums and products, limits and derivatives of functions given as code. |
 | `nimblecas.oscillatory` | [oscillatory.md](reference/oscillatory.md) | Integrals of oscillating functions, whose cost does not grow with the frequency. |
 | `nimblecas.interval_arithmetic` | [interval_arithmetic.md](reference/interval_arithmetic.md) | Intervals of real numbers with outward rounding, and derivatives over them. |
+| `nimblecas.dense_matrix` | [dense_matrix.md](reference/dense_matrix.md) | The dense matrix of doubles or complex doubles that the numerical modules share: entries, rows, products, transposes. |
 | `nimblecas.dense_solvers` | [dense_solvers.md](reference/dense_solvers.md) | LU and Bunch-Kaufman with refinement, least squares of any rank, with constraints and bounds. |
 | `nimblecas.grid_interpolation` | [grid_interpolation.md](reference/grid_interpolation.md) | Interpolation on grids in one to six variables: linear, spline and monotone. |
 | `nimblecas.scattered_interpolation` | [scattered_interpolation.md](reference/scattered_interpolation.md) | Interpolation of scattered data in several variables, with an error from cross-validation. |
@@ -364,8 +365,7 @@ Reasoning & algorithmics (search / logic / constraints on the `parallel` runtime
 | `nimblecas.chart_arguments` | [argument_readers.md](reference/argument_readers.md) | Intervals of histograms read from and written as text. |
 | `nimblecas.graph_arguments` | [argument_readers.md](reference/argument_readers.md) | Graphs read from and written as text: records of edges, matrices of weights. |
 | `nimblecas.unit_arguments` | [argument_readers.md](reference/argument_readers.md) | Quantities and units read from and written as text. |
-| `nimblecas.matrix_arguments` | [argument_readers.md](reference/argument_readers.md) | Real matrices of the statistics modules read from and written as text. |
-| `nimblecas.system_arguments` | [argument_readers.md](reference/argument_readers.md) | Transfer functions and matrices of linear systems read from and written as text. |
+| `nimblecas.system_arguments` | [argument_readers.md](reference/argument_readers.md) | Transfer functions of linear systems read from and written as text. |
 | `nimblecas.date_arguments` | [argument_readers.md](reference/argument_readers.md) | Dates read from and written as text. |
 | `nimblecas.tensor_arguments` | [argument_readers.md](reference/argument_readers.md) | Tensors read from and written as text. |
 | `nimblecas.root_arguments` | [argument_readers.md](reference/argument_readers.md) | Sums of square roots read from and written as text. |

@@ -173,6 +173,7 @@ auto bind_level_units(Library& library) -> void;
 auto bind_lie(Library& library) -> void;
 auto bind_limits(Library& library) -> void;
 auto bind_linear_systems(Library& library) -> void;
+auto bind_linear_systems_exact(Library& library) -> void;
 auto bind_linear_systems_symbolic(Library& library) -> void;
 auto bind_logic(Library& library) -> void;
 auto bind_logic_parser(Library& library) -> void;
@@ -513,6 +514,7 @@ auto bind_all(Library& library) -> void {
     bind_lie(library);
     bind_limits(library);
     bind_linear_systems(library);
+    bind_linear_systems_exact(library);
     bind_linear_systems_symbolic(library);
     bind_logic(library);
     bind_logic_parser(library);

@@ -12,53 +12,21 @@ namespace nimblecas::design {
 namespace detail {
 
 // Unchecked: the shapes are validated at the entry points, and results are checked for overflow.
-auto mm(const RealMatrix& a, const RealMatrix& b) -> RealMatrix {
-    auto out = lti::zeros(a.rows, b.cols);
-    for (std::size_t i = 0; i < a.rows; ++i) {
-        for (std::size_t k = 0; k < a.cols; ++k) {
-            for (std::size_t j = 0; j < b.cols; ++j) {
-                out.ref(i, j) += a.at(i, k) * b.at(k, j);
-            }
-        }
-    }
-    return out;
-}
-
-auto ms(const RealMatrix& a, const RealMatrix& b, double f) -> RealMatrix {
-    auto out = a;
-    std::ranges::transform(a.values, b.values, out.values.begin(),
-                           [f](double x, double y) { return x + f * y; });
-    return out;
-}
-
-auto tr(const RealMatrix& a) -> RealMatrix {
-    auto out = lti::zeros(a.cols, a.rows);
-    for (std::size_t i = 0; i < a.rows; ++i) {
-        for (std::size_t j = 0; j < a.cols; ++j) {
-            out.ref(j, i) = a.at(i, j);
-        }
-    }
-    return out;
-}
-
-auto scaled(RealMatrix a, double f) -> RealMatrix {
-    for (double& v : a.values) {
-        v *= f;
-    }
-    return a;
-}
+auto mm(const RealMatrix& a, const RealMatrix& b) -> RealMatrix { return a.times(b); }
+auto ms(const RealMatrix& a, const RealMatrix& b, double f) -> RealMatrix { return a.plus(b, f); }
+auto tr(const RealMatrix& a) -> RealMatrix { return a.transposed(); }
+auto scaled(const RealMatrix& a, double f) -> RealMatrix { return a.scaled(f); }
 
 auto norm(const RealMatrix& a) -> double {
     double sum = 0.0;
-    for (const double v : a.values) {
+    for (const double v : a.entries()) {
         sum = std::hypot(sum, v);
     }
     return sum;
 }
 
 auto good(const RealMatrix& a, std::size_t rows, std::size_t cols) -> bool {
-    return a.rows == rows && a.cols == cols && a.values.size() == rows * cols &&
-           std::ranges::all_of(a.values, [](double v) { return std::isfinite(v); });
+    return a.rows() == rows && a.cols() == cols && a.finite();
 }
 
 auto part(const RealMatrix& a, std::size_t row, std::size_t col, std::size_t rows, std::size_t cols)
@@ -66,16 +34,16 @@ auto part(const RealMatrix& a, std::size_t row, std::size_t col, std::size_t row
     auto out = lti::zeros(rows, cols);
     for (std::size_t i = 0; i < rows; ++i) {
         for (std::size_t j = 0; j < cols; ++j) {
-            out.ref(i, j) = a.at(row + i, col + j);
+            out(i, j) = a.at(row + i, col + j);
         }
     }
     return out;
 }
 
 auto put(RealMatrix& into, std::size_t row, std::size_t col, const RealMatrix& a) -> void {
-    for (std::size_t i = 0; i < a.rows; ++i) {
-        for (std::size_t j = 0; j < a.cols; ++j) {
-            into.ref(row + i, col + j) = a.at(i, j);
+    for (std::size_t i = 0; i < a.rows(); ++i) {
+        for (std::size_t j = 0; j < a.cols(); ++j) {
+            into(row + i, col + j) = a.at(i, j);
         }
     }
 }
@@ -112,16 +80,16 @@ auto definite(const RealMatrix& a) -> bool {
 // The minimum-norm least-squares solution of a x = b; nothing when a lacks full column rank.
 auto least_squares(const RealMatrix& a, const RealMatrix& b) -> std::optional<RealMatrix> {
     const auto d = lti::thin_svd(a);
-    if (!d || d->s.size() < a.cols) {
+    if (!d || d->s.size() < a.cols()) {
         return std::nullopt;
     }
-    if (a.cols > 0 && !(d->s.back() > 1e-11 * d->s.front())) {
+    if (a.cols() > 0 && !(d->s.back() > 1e-11 * d->s.front())) {
         return std::nullopt;
     }
     auto y = mm(tr(d->u), b);
-    for (std::size_t i = 0; i < y.rows; ++i) {
-        for (std::size_t j = 0; j < y.cols; ++j) {
-            y.ref(i, j) /= d->s[i];
+    for (std::size_t i = 0; i < y.rows(); ++i) {
+        for (std::size_t j = 0; j < y.cols(); ++j) {
+            y(i, j) /= d->s[i];
         }
     }
     return mm(d->v, y);
@@ -152,13 +120,13 @@ struct Weights {
 
 auto weights(const RealMatrix& a, const RealMatrix& b, const RealMatrix& q, const RealMatrix& r,
              const RealMatrix& s) -> std::optional<Weights> {
-    const std::size_t n = a.rows;
-    const std::size_t m = b.cols;
+    const std::size_t n = a.rows();
+    const std::size_t m = b.cols();
     if (!good(a, n, n) || !good(b, n, m) || !good(q, n, n) || !good(r, m, m) || m == 0 ||
         !is_symmetric(q) || !definite(r)) {
         return std::nullopt;
     }
-    Weights out{.s = s.values.empty() ? lti::zeros(n, m) : s, .r_bt = {}, .r_st = {}};
+    Weights out{.s = s.entries().empty() ? lti::zeros(n, m) : s, .r_bt = {}, .r_st = {}};
     if (!good(out.s, n, m)) {
         return std::nullopt;
     }
@@ -175,7 +143,7 @@ auto weights(const RealMatrix& a, const RealMatrix& b, const RealMatrix& q, cons
 }  // namespace
 
 auto riccati(const RealMatrix& a, const RealMatrix& g, const RealMatrix& q) -> Result<RealMatrix> {
-    const std::size_t n = a.rows;
+    const std::size_t n = a.rows();
     if (!good(a, n, n) || !good(g, n, n) || !good(q, n, n) || !is_symmetric(g) || !is_symmetric(q) ||
         n > 100) {
         return fail<RealMatrix>(n > 100 ? MathError::not_implemented : MathError::domain_error);
@@ -270,7 +238,7 @@ auto dare(const RealMatrix& a, const RealMatrix& b, const RealMatrix& q, const R
     if (!w) {
         return fail<RiccatiSolution>();
     }
-    const std::size_t n = a.rows;
+    const std::size_t n = a.rows();
     auto ak = ms(a, mm(b, w->r_st), -1.0);
     auto gk = symmetric(mm(b, w->r_bt));
     auto hk = symmetric(ms(q, mm(w->s, w->r_st), -1.0));
@@ -421,10 +389,10 @@ auto pencil_condition(const std::vector<Vector>& x) -> double {
     auto real = lti::zeros(2 * n, 2 * n);
     for (std::size_t j = 0; j < n; ++j) {
         for (std::size_t i = 0; i < n; ++i) {
-            real.ref(i, j) = x[j][i].real();
-            real.ref(i + n, j + n) = x[j][i].real();
-            real.ref(i + n, j) = x[j][i].imag();
-            real.ref(i, j + n) = -x[j][i].imag();
+            real(i, j) = x[j][i].real();
+            real(i + n, j + n) = x[j][i].real();
+            real(i + n, j) = x[j][i].imag();
+            real(i, j + n) = -x[j][i].imag();
         }
     }
     const auto d = lti::thin_svd(real);
@@ -436,7 +404,7 @@ auto pencil_condition(const std::vector<Vector>& x) -> double {
 
 auto ackermann(const RealMatrix& a, const RealMatrix& b, std::span<const Complex> poles)
     -> Result<RealMatrix> {
-    const std::size_t n = a.rows;
+    const std::size_t n = a.rows();
     if (!good(a, n, n) || !good(b, n, 1) || n == 0 || poles.size() != n || !conjugate_closed(poles)) {
         return fail<RealMatrix>();
     }
@@ -461,7 +429,7 @@ auto ackermann(const RealMatrix& a, const RealMatrix& b, std::span<const Complex
         }
     }
     auto last = lti::zeros(n, 1);
-    last.ref(n - 1, 0) = 1.0;
+    last(n - 1, 0) = 1.0;
     const auto row = lti::solve(tr(reach), last);
     if (!row) {
         return fail<RealMatrix>();
@@ -475,8 +443,8 @@ auto ackermann(const RealMatrix& a, const RealMatrix& b, std::span<const Complex
 
 auto place(const RealMatrix& a, const RealMatrix& b, std::span<const Complex> poles)
     -> Result<Placement> {
-    const std::size_t n = a.rows;
-    if (!good(a, n, n) || !good(b, n, b.cols) || n == 0 || b.cols == 0 || poles.size() != n ||
+    const std::size_t n = a.rows();
+    if (!good(a, n, n) || !good(b, n, b.cols()) || n == 0 || b.cols() == 0 || poles.size() != n ||
         !conjugate_closed(poles) || n > 50) {
         return fail<Placement>(n > 50 ? MathError::not_implemented : MathError::domain_error);
     }
@@ -489,7 +457,7 @@ auto place(const RealMatrix& a, const RealMatrix& b, std::span<const Complex> po
         ++m;
     }
     const auto controllable = lti::controllability(
-        StateSpace{.a = a, .b = b, .c = lti::zeros(0, n), .d = lti::zeros(0, b.cols)});
+        StateSpace{.a = a, .b = b, .c = lti::zeros(0, n), .d = lti::zeros(0, b.cols())});
     if (m == 0 || !controllable || controllable->rank != n) {
         return fail<Placement>();
     }
@@ -609,16 +577,16 @@ auto place(const RealMatrix& a, const RealMatrix& b, std::span<const Complex> po
             continue;
         }
         for (std::size_t i = 0; i < n; ++i) {
-            v.ref(i, j) = best[j][i].real();
+            v(i, j) = best[j][i].real();
         }
-        l.ref(j, j) = wanted[j].real();
+        l(j, j) = wanted[j].real();
         if (wanted[j].imag() > 0.0) {
             for (std::size_t i = 0; i < n; ++i) {
-                v.ref(i, j + 1) = best[j][i].imag();
+                v(i, j + 1) = best[j][i].imag();
             }
-            l.ref(j + 1, j + 1) = wanted[j].real();
-            l.ref(j, j + 1) = wanted[j].imag();
-            l.ref(j + 1, j) = -wanted[j].imag();
+            l(j + 1, j + 1) = wanted[j].real();
+            l(j, j + 1) = wanted[j].imag();
+            l(j + 1, j) = -wanted[j].imag();
         }
     }
     const auto closed = lti::solve(tr(v), tr(mm(v, l)));
@@ -627,11 +595,11 @@ auto place(const RealMatrix& a, const RealMatrix& b, std::span<const Complex> po
     }
     const auto difference = ms(a, tr(*closed), -1.0);  // b k
     auto k = mm(tr(d->u), difference);
-    auto gain = lti::zeros(b.cols, n);
+    auto gain = lti::zeros(b.cols(), n);
     for (std::size_t r = 0; r < m; ++r) {
         for (std::size_t j = 0; j < n; ++j) {
-            for (std::size_t i = 0; i < b.cols; ++i) {
-                gain.ref(i, j) += d->v.at(i, r) * k.at(r, j) / d->s[r];
+            for (std::size_t i = 0; i < b.cols(); ++i) {
+                gain(i, j) += d->v.at(i, r) * k.at(r, j) / d->s[r];
             }
         }
     }
@@ -646,7 +614,7 @@ auto place(const RealMatrix& a, const RealMatrix& b, std::span<const Complex> po
 
 auto observer_gain(const RealMatrix& a, const RealMatrix& c, std::span<const Complex> poles)
     -> Result<RealMatrix> {
-    if (!good(a, a.rows, a.rows) || !good(c, c.rows, a.rows)) {
+    if (!good(a, a.rows(), a.rows()) || !good(c, c.rows(), a.rows())) {
         return fail<RealMatrix>();
     }
     const auto dual = place(tr(a), tr(c), poles);

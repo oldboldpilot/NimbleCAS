@@ -177,13 +177,12 @@ struct Mesh1D {
         if (nodes.size() < 2) {
             return make_error<Mesh1D>(MathError::domain_error);
         }
-        const auto increasing = [](const auto& pair) {
-            const auto& [before, after] = pair;
-            return after.subtract(before).and_then([](const Rational& d) {
-                return d.numerator() > 0 ? Result<void>{} : make_error<void>(MathError::domain_error);
+        const auto above = [](const Rational& before, const Rational& after) {
+            return after.subtract(before).and_then([&](const Rational& d) {
+                return d.numerator() > 0 ? Result<Rational>{after} : make_error<Rational>(MathError::domain_error);
             });
         };
-        return try_for_each(nodes | std::views::adjacent<2>, increasing).transform([&] { return Mesh1D{std::move(nodes)}; });
+        return try_fold(nodes | std::views::drop(1), nodes.front(), above).transform([&](const Rational&) { return Mesh1D{std::move(nodes)}; });
     }
 
     [[nodiscard]] static auto uniform(const Rational& a, const Rational& b, std::size_t n)

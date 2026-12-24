@@ -5,7 +5,7 @@ module nimblecas.boolean_functions;
 
 import std;
 import nimblecas.core;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 import nimblecas.lp;
 
 namespace nimblecas::boolean {

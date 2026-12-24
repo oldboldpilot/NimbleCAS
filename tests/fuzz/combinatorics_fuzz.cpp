@@ -11,7 +11,7 @@ import nimblecas.bigrational;
 import nimblecas.combinatorics;
 import nimblecas.fuzz;
 import nimblecas.fuzz_exact;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 
 using namespace nimblecas;
 

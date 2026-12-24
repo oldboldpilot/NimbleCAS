@@ -4,11 +4,11 @@
 module nimblecas.standard_library;
 
 import std;
+import nimblecas.dense_matrix;
 import nimblecas.library;
+import nimblecas.library.dense_matrix;
 import nimblecas.nonparametric;
 import nimblecas.function_arguments;
-import nimblecas.statbase;
-import nimblecas.matrix_arguments;
 
 namespace nimblecas {
 template <>

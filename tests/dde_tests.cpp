@@ -10,7 +10,7 @@
 
 import std;
 import nimblecas.core;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 import nimblecas.powerseries;
 import nimblecas.dde;
 import nimblecas.testing;

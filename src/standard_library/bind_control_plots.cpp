@@ -5,6 +5,7 @@ module nimblecas.standard_library;
 
 import std;
 import nimblecas.library;
+import nimblecas.library.dense_matrix;
 import nimblecas.library.graphics;
 import nimblecas.control_plots;
 import nimblecas.linear_systems;

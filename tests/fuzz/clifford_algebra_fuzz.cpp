@@ -14,12 +14,12 @@ import nimblecas.clifford_algebra;
 import nimblecas.clifford_algebra.multivector;
 import nimblecas.clifford_algebra.symbolic;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact.ratpoly;
+import nimblecas.fuzz_exact.rational;
 import nimblecas.fuzz_exact.symbolic;
 import nimblecas.fuzz_exact.values;
 import nimblecas.hypercomplex;
 import nimblecas.hypercomplex.signature;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 import nimblecas.symbolic;
 
 using namespace nimblecas;

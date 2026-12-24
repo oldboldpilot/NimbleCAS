@@ -7,10 +7,9 @@ import std;
 import nimblecas.bigint;
 import nimblecas.library;
 import nimblecas.library.bigrational;
+import nimblecas.library.dense_matrix;
 import nimblecas.tensor_green;
-import nimblecas.linear_systems;
 import nimblecas.matrix_functions;
-import nimblecas.system_arguments;
 
 namespace nimblecas {
 template <>

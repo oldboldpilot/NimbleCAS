@@ -17,11 +17,10 @@ import nimblecas.matrix_functions.symbolic;
 import nimblecas.operator_method;
 import nimblecas.pde_separation;
 import nimblecas.railway;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 import nimblecas.symbolic;
-import nimblecas.tensor_algebra;
-import nimblecas.tensor_algebra.zero;
 import nimblecas.expr_operators.exact;
+import nimblecas.tensor_algebra.zero;
 
 namespace nimblecas::green {
 namespace {

@@ -20,8 +20,8 @@ namespace {
 using Z = std::complex<double>;
 constexpr double kPi = std::numbers::pi;
 
-auto is(const Result<lti::RealMatrix>& m, const std::vector<double>& want, double error = 1e-15) -> bool {
-    return m.transform([&](const lti::RealMatrix& a) { return a.values.size() == want.size() && std::ranges::equal(a.values, want, [&](double x, double y) { return std::abs(x - y) < error; }); }) == true;
+auto is(const Result<RealMatrix>& m, const std::vector<double>& want, double error = 1e-15) -> bool {
+    return m.transform([&](const RealMatrix& a) { return a.entries().size() == want.size() && std::ranges::equal(a.entries(), want, [&](double x, double y) { return std::abs(x - y) < error; }); }) == true;
 }
 auto refused(const auto& r, MathError e = MathError::domain_error) -> bool { return r.transform([](const auto&) { return true; }) == std::unexpected(e); }
 
@@ -46,13 +46,13 @@ auto with_time_and_stream(TestContext& t) -> void {
     // Brinkman across the force, far away: only the pressure drives the flow, u = -grad p / drag.
     t.expect(brinkman_tensor(1, 4, std::array{20.0, 0.0, 0.0}).transform([](const ZMatrix& g) { return std::abs(g(0, 0) - 2 / (4 * kPi * 4 * 8000)) < 1e-15 && std::abs(g(1, 1) + 1 / (4 * kPi * 4 * 8000)) < 1e-15; }) == true, "far in a porous medium");
     // Oseen in the wake on the axis: the kernel is 1 / (4 pi m r) along the stream.
-    t.expect(oseen_tensor(1, 2, std::array{1.0, 0.0, 0.0}, std::array{3.0, 0.0, 0.0}).transform([](const lti::RealMatrix& g) { return std::abs(g.at(0, 0) - 1 / (12 * kPi)) < 1e-15 && std::abs(g.at(1, 1) - (1 / 3.0 - 0.0) / (8 * kPi)) < 1e-15; }) == true, "in the wake");
+    t.expect(oseen_tensor(1, 2, std::array{1.0, 0.0, 0.0}, std::array{3.0, 0.0, 0.0}).transform([](const RealMatrix& g) { return std::abs(g.at(0, 0) - 1 / (12 * kPi)) < 1e-15 && std::abs(g.at(1, 1) - (1 / 3.0 - 0.0) / (8 * kPi)) < 1e-15; }) == true, "in the wake");
     // Before the body, at k r = 3: with q = 6 the function (1 - exp(-q)) / q.
     const double a = -std::expm1(-6.0) / 6;
-    t.expect(oseen_tensor(1, 2, std::array{1.0, 0.0, 0.0}, std::array{-3.0, 0.0, 0.0}).transform([&](const lti::RealMatrix& g) { return std::abs(g.at(0, 0) - 2 * a / 3 / (8 * kPi)) < 1e-15; }) == true, "before it");
+    t.expect(oseen_tensor(1, 2, std::array{1.0, 0.0, 0.0}, std::array{-3.0, 0.0, 0.0}).transform([&](const RealMatrix& g) { return std::abs(g.at(0, 0) - 2 * a / 3 / (8 * kPi)) < 1e-15; }) == true, "before it");
     // Next to the axis of the wake a series takes over where k (r - x) is 0.001, without a step.
     const auto off_axis = [](double distance) { return oseen_tensor(1, 2, std::array{1.0, 0.0, 0.0}, std::array{3.0, std::sqrt(6 * distance + distance * distance), 0.0}); };
-    t.expect(zip_results(off_axis(0.0009999), off_axis(0.0010001)).transform(unpacked([](const lti::RealMatrix& a, const lti::RealMatrix& b) { return std::ranges::equal(a.values, b.values, [](double u, double v) { return std::abs(u - v) < 1e-5; }) && std::abs(a.at(2, 2) - b.at(2, 2)) < 1e-7; })) == true, "no step in the wake");
+    t.expect(zip_results(off_axis(0.0009999), off_axis(0.0010001)).transform(unpacked([](const RealMatrix& a, const RealMatrix& b) { return std::ranges::equal(a.entries(), b.entries(), [](double u, double v) { return std::abs(u - v) < 1e-5; }) && std::abs(a.at(2, 2) - b.at(2, 2)) < 1e-7; })) == true, "no step in the wake");
     t.expect(refused(oseen_tensor(1, 1, std::array{0.0, 0.0}, std::array{1.0, 0.0})) && refused(oseen_tensor(1, 1, std::array{1.0, 0.0, 0.0}, std::array{1.0, 0.0})) && refused(brinkman_tensor(1, 0, std::array{1.0, 0.0})) && refused(elastic_wave_tensor({}, 1, 0, std::array{1.0, 0.0})), "refused");
 }
 

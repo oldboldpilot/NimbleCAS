@@ -8,7 +8,7 @@ import nimblecas.core;
 import nimblecas.railway;
 import nimblecas.bigint;
 import nimblecas.bigrational;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 import nimblecas.matrix;
 import nimblecas.bigmatrix;
 

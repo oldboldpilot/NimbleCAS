@@ -5,10 +5,10 @@ module nimblecas.standard_library;
 
 import std;
 import nimblecas.bigrational;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 import nimblecas.library;
 import nimblecas.library.bigrational;
-import nimblecas.library.ratpoly;
+import nimblecas.library.rational;
 import nimblecas.library.symbolic;
 import nimblecas.expr_operators.exact;
 

@@ -22,7 +22,8 @@ import nimblecas.color_arguments;
 import nimblecas.chart_arguments;
 import nimblecas.graph_arguments;
 import nimblecas.unit_arguments;
-import nimblecas.matrix_arguments;
+import nimblecas.dense_matrix;
+import nimblecas.library.dense_matrix;
 import nimblecas.system_arguments;
 import nimblecas.tensor_arguments;
 import nimblecas.root_arguments;
@@ -85,7 +86,7 @@ auto objects(TestContext& t) -> void {
     refuses<units::Unit>(t, "\"no such unit\"");
     gives<RealMatrix>(t, "[[1, 1/2], [0, -3]]", [](const RealMatrix& m) { return m.rows() == 2 && m.at(0, 1) == 0.5 && m.at(1, 1) == -3.0; });
     refuses<RealMatrix>(t, "[[1, 2], [3]]");
-    gives<lti::RealMatrix>(t, "[[1, 2]]", [](const auto& m) { return m.rows == 1 && m.cols == 2 && m.at(0, 1) == 2.0; });
+    gives<lti::RealMatrix>(t, "[[1, 2]]", [](const auto& m) { return m.rows() == 1 && m.cols() == 2 && m.at(0, 1) == 2.0; });
     gives<lti::TransferFunction>(t, "(s + 1)/((s - 9/4)*(s + 1))", [](const auto& g) { return g.den.size() == 2 && g.den.at(0) == -2.25 * g.num.at(0); });
     gives<lti::TransferFunction>(t, "{num: [1], den: [2, 1], delay: 1/2}", [](const auto& g) { return g.den == std::vector{2.0, 1.0} && g.delay == 0.5 && g.dt == 0.0; });
     refuses<lti::TransferFunction>(t, "1/(x + 1)");

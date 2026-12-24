@@ -10,7 +10,7 @@ import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.evalnum;
 import nimblecas.physical_units;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 import nimblecas.symbolic;
 import nimblecas.units;
 

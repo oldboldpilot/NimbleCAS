@@ -20,9 +20,8 @@ Twelve small C++23 modules convert specific types from text values to C++ object
 | `graph_arguments` | `Graph` | The text that `Graph::to_string` gives, a square list of rows with weights and 0 for no edge, directed unless symmetric. Or a record `{edges: [[from, to], [from, to, weight], ...], vertices: n, directed: true}` where vertices is one more than the largest number used unless given. |
 | `unit_arguments` | `units::Quantity` | Text such as `"12.5 km/h"` in the units of `units::UnitTable::standard()`, or a number. |
 | | `units::Unit` | A unit name such as `"km/h"`. |
-| `matrix_arguments` | `RealMatrix` | A list of rows of real numbers. |
-| `system_arguments` | `lti::RealMatrix` | A list of rows of real numbers. |
-| | `lti::TransferFunction` | A quotient of polynomials in `s` as an expression, which is reduced to lowest terms and stands for a system in continuous time. Or a record `{num: [1], den: [1, 2, 1], dt: 0, delay: 0}` with the constant terms first. |
+| `library.dense_matrix` | `RealMatrix`, `DenseMatrix` | A list of rows of real or of complex numbers. In [`nimblecas.library`](library.md). |
+| `system_arguments` | `lti::TransferFunction` | A quotient of polynomials in `s` as an expression, which is reduced to lowest terms and stands for a system in continuous time. Or a record `{num: [1], den: [1, 2, 1], dt: 0, delay: 0}` with the constant terms first. |
 | `date_arguments` | `finance::Date` | Text `"2026-12-23"` or a list `[2026, 12, 23]`. |
 | `tensor_arguments` | `Tensor` | A record `{coordinates: [t, x], positions: [up, down], components: [[1, 2], [3, 4]]}`. Components nest as deep as there are positions, or list flat. |
 | `root_arguments` | `RootSum` | A rational number, or a sum of square roots such as `1/2 + sqrt(5)/2`. Written as text unless rational. |

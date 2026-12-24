@@ -32,19 +32,7 @@ import nimblecas.statbase;
 
 ### RealMatrix
 
-| Member | Meaning |
-| :--- | :--- |
-| `RealMatrix(rows, cols)` | A matrix of zeros with that shape. |
-| `RealMatrix::from_rows(rows)` | The matrix with the given rows. Refused (`domain_error`) for rows of unequal length, or for an entry that is not finite. |
-| `rows()`, `cols()` | The number of rows and of columns. |
-| `row(i)` | Row `i`, as a span: read-only for a constant matrix, writable otherwise. |
-| `at(i, j)` | The entry in row `i` and column `j`. |
-| `set(i, j, value)` | Sets the entry in row `i` and column `j`. |
-| `column(j)` | Column `j` as a `vector<double>`. |
-| `finite()` | True when every entry is finite. |
-| `operator==` | Equal when the shapes and all entries are equal. |
-
-The indices of `row`, `at` and `set` must be in range.
+`RealMatrix` is the matrix type of [`dense_matrix`](dense_matrix.md), re-exported by statbase.
 
 ### Matrix operations
 

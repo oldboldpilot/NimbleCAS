@@ -4,9 +4,9 @@
 module nimblecas.standard_library;
 
 import std;
-import nimblecas.bigratpoly;
+import nimblecas.dense_matrix;
 import nimblecas.library;
-import nimblecas.library.bigratpoly;
+import nimblecas.library.dense_matrix;
 import nimblecas.linear_systems;
 import nimblecas.system_arguments;
 
@@ -93,10 +93,6 @@ struct Conversion<nimblecas::lti::Reduction> {
 template <>
 struct Conversion<nimblecas::lti::Response> {
     static inline auto to(const nimblecas::lti::Response& x) -> Value { return Value{Record{Field{"times", Conversion<std::remove_cvref_t<decltype(x.times)>>::to(x.times)}, Field{"outputs", Conversion<std::remove_cvref_t<decltype(x.outputs)>>::to(x.outputs)}}}; }
-};
-template <>
-struct Conversion<nimblecas::lti::RootDistribution> {
-    static inline auto to(const nimblecas::lti::RootDistribution& x) -> Value { return Value{Record{Field{"stable", Conversion<std::remove_cvref_t<decltype(x.stable)>>::to(x.stable)}, Field{"marginal", Conversion<std::remove_cvref_t<decltype(x.marginal)>>::to(x.marginal)}, Field{"unstable", Conversion<std::remove_cvref_t<decltype(x.unstable)>>::to(x.unstable)}}}; }
 };
 template <>
 struct Conversion<nimblecas::lti::RootLocus> {
@@ -209,8 +205,6 @@ static auto bind_linear_systems_0(nimblecas::Library& library) -> void {
     library.add("linear_systems", "hankel_reduction", [](const StateSpace& a0, const std::size_t& a1) { return hankel_reduction(a0, a1); });
     library.add("linear_systems", "moments", [](const StateSpace& a0, const std::size_t& a1) { return moments(a0, a1); });
     library.add("linear_systems", "moment_matching", [](const StateSpace& a0, const std::size_t& a1) { return moment_matching(a0, a1); });
-    library.add("linear_systems", "root_distribution", [](const BigRationalPoly& a0) { return root_distribution(a0); });
-    library.add("linear_systems", "unit_circle_distribution", [](const BigRationalPoly& a0) { return unit_circle_distribution(a0); });
     library.add("linear_systems", "mobius_coefficients", [](const std::size_t& a0, const std::size_t& a1) { return mobius_coefficients(a0, a1); });
 }
 }  // namespace nimblecas::lti

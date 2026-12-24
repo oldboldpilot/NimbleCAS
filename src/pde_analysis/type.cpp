@@ -9,7 +9,7 @@ import nimblecas.bigmatrix.matrix;
 import nimblecas.matrix;
 import nimblecas.normal_forms;
 import nimblecas.pde_analysis;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 
 namespace nimblecas {
 

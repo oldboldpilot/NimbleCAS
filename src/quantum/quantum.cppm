@@ -67,7 +67,7 @@ export module nimblecas.quantum;
 
 import std;
 import nimblecas.core;
-import nimblecas.ratpoly;   // Rational (exposed by Complex::real()/imag())
+import nimblecas.ratpoly.rational;   // Rational (exposed by Complex::real()/imag())
 import nimblecas.complex;   // exact Gaussian-rational scalar coefficients
 
 export namespace nimblecas {

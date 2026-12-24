@@ -16,7 +16,7 @@
 import std;
 import nimblecas.core;
 import nimblecas.matrix;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 import nimblecas.krylov;
 import nimblecas.testing;
 

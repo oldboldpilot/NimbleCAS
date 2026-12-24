@@ -1,5 +1,5 @@
-// NimbleCAS numerics shared by the floating-point statistics modules: a dense real matrix, the
-// few decompositions they need, sample summaries and the tail probabilities of the test
+// NimbleCAS numerics shared by the floating-point statistics modules: the
+// few decompositions of a dense real matrix that they need, sample summaries and the tail probabilities of the test
 // distributions.
 // @author Olumuyiwa Oluwasanmi
 //
@@ -12,45 +12,14 @@ export module nimblecas.statbase;
 
 import std;
 import nimblecas.core;
+export import nimblecas.dense_matrix;
 
 export namespace nimblecas {
 
-// A dense rows x cols matrix of doubles, stored by rows.
-class RealMatrix {
-public:
-    RealMatrix() = default;
-    // A matrix of zeros.
-    RealMatrix(std::size_t rows, std::size_t cols)
-        : rows_(rows), cols_(cols), data_(rows * cols, 0.0) {}
-
-    // domain_error for rows of unequal length or a non-finite entry.
-    [[nodiscard]] static auto from_rows(const std::vector<std::vector<double>>& rows)
-        -> Result<RealMatrix>;
-
-    [[nodiscard]] auto rows() const noexcept -> std::size_t { return rows_; }
-    [[nodiscard]] auto cols() const noexcept -> std::size_t { return cols_; }
-    // Row i, and entry (i, j). The indices must be in range.
-    [[nodiscard]] auto row(std::size_t i) const -> std::span<const double> {
-        return std::span<const double>{data_}.subspan(i * cols_, cols_);
-    }
-    [[nodiscard]] auto row(std::size_t i) -> std::span<double> {
-        return std::span<double>{data_}.subspan(i * cols_, cols_);
-    }
-    [[nodiscard]] auto at(std::size_t i, std::size_t j) const -> double { return row(i)[j]; }
-    auto set(std::size_t i, std::size_t j, double value) -> void { row(i)[j] = value; }
-    [[nodiscard]] auto column(std::size_t j) const -> std::vector<double>;
-    [[nodiscard]] auto finite() const -> bool;
-
-    [[nodiscard]] auto operator==(const RealMatrix&) const -> bool = default;
-
-private:
-    std::size_t rows_{};
-    std::size_t cols_{};
-    std::vector<double> data_;
-};
-
+// RealMatrix is that of nimblecas.dense_matrix, and this its RowMatrix::transposed.
 [[nodiscard]] auto real_transpose(const RealMatrix& a) -> RealMatrix;
-// a b; domain_error when the shapes do not match.
+// a b, which is RowMatrix::times of nimblecas.dense_matrix with errors: domain_error when the shapes do not match
+// or an entry is not finite, overflow.
 [[nodiscard]] auto real_product(const RealMatrix& a, const RealMatrix& b) -> Result<RealMatrix>;
 // `x` with a leading column of ones: the intercept of a design matrix.
 [[nodiscard]] auto with_intercept(const RealMatrix& x) -> RealMatrix;

@@ -17,6 +17,9 @@ import nimblecas.fuzz;
 import nimblecas.fuzz_exact.bigrational;
 import nimblecas.fuzz_exact.bigratpoly;
 import nimblecas.fuzz_exact.symbolic;
+import nimblecas.dense_matrix;
+import nimblecas.library.dense_matrix;
+import nimblecas.value_fuzz;
 
 using namespace nimblecas;
 
@@ -274,6 +277,28 @@ auto record_members(std::int64_t a, const std::string& b) -> fuzz::Verdict {
     return holds(found && absent && named_so, "a member");
 }
 
+// A matrix of doubles is the same after it was written and read, one of complex numbers after its conversion.
+auto dense_matrices(std::uint64_t seed) -> fuzz::Verdict {
+    fuzz::Source s(seed);
+    const std::size_t columns = 1 + s.below(4);
+    RealMatrix real(1 + s.below(4), columns);
+    DenseMatrix complex(real.rows(), columns);
+    for (std::size_t i = 0; i < real.rows(); ++i) {
+        for (std::size_t j = 0; j < columns; ++j) {
+            const auto draw = [&] { return (s.unit() - 0.5) * (s.chance(0.2) ? 1e200 : 10.0); };
+            real(i, j) = draw();
+            complex(i, j) = {draw(), draw()};
+        }
+    }
+    return holds(Conversion<RealMatrix>::from(value_fuzz::read_again(Conversion<RealMatrix>::to(real))) == real &&
+                     Conversion<DenseMatrix>::from(Conversion<DenseMatrix>::to(complex)) == complex,
+                 "another matrix");
+}
+auto matrices_of_anything(std::uint64_t seed) -> fuzz::Verdict {
+    constexpr auto kWords = std::to_array<std::string_view>({"1", "1/3", "x", "[1, 2]", "[[1, 2], [3, 4]]", "[]"});
+    return value_fuzz::refused_or_read<RealMatrix>(seed, kWords);
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -308,5 +333,7 @@ auto main() -> int {
         .function("member_as", [](const std::string& s) { return member_as<std::string>(Value{Record{{"b", Value{s}}}}, "b") == s; }, fuzz::any_string(6))
         .law("has_member", record_members, fuzz::integers(-100, 100), fuzz::any_string(6))
         .law("has_only_members", record_members, fuzz::integers(-100, 100), fuzz::any_string(6))
+        .law("Conversion: dense matrices", dense_matrices, seeds)
+        .law("Conversion: dense matrices of anything", matrices_of_anything, seeds)
         .run();
 }
