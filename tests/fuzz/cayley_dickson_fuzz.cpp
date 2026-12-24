@@ -11,6 +11,8 @@ import nimblecas.railway;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.cayley_dickson;
+import nimblecas.cayley_dickson.quaternion;
+import nimblecas.cayley_dickson.symbolic;
 import nimblecas.fuzz;
 import nimblecas.fuzz_exact.matrix;
 import nimblecas.fuzz_exact.ratpoly;

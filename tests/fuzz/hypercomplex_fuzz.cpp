@@ -14,6 +14,7 @@ import nimblecas.complex;
 import nimblecas.ratpoly;
 import nimblecas.quaternion;
 import nimblecas.hypercomplex;
+import nimblecas.hypercomplex.signature;
 import nimblecas.fuzz;
 import nimblecas.fuzz_exact.ratpoly;
 import nimblecas.fuzz_exact.symbolic;

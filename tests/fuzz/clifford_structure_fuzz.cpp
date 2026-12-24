@@ -12,6 +12,7 @@ import nimblecas.clifford_algebra;
 import nimblecas.clifford_structure;
 import nimblecas.fuzz;
 import nimblecas.hypercomplex;
+import nimblecas.hypercomplex.signature;
 import nimblecas.quaternion;
 
 using namespace nimblecas;

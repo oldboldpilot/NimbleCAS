@@ -9,6 +9,7 @@ import nimblecas.railway;
 import nimblecas.bigmatrix;
 import nimblecas.bigrational;
 import nimblecas.clifford_algebra;
+import nimblecas.clifford_algebra.symbolic;
 import nimblecas.diff;
 import nimblecas.forms;
 import nimblecas.integers;

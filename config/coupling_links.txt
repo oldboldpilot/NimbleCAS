@@ -4,10 +4,7 @@
 nimblecas.big_elementary nimblecas.bigfloat its functions take and give BigFloat
 nimblecas.bigfloat nimblecas.bigint the mantissa is a BigInt
 nimblecas.bigrational nimblecas.bigint to split
-nimblecas.cayley_dickson nimblecas.quaternion to split
-nimblecas.cayley_dickson nimblecas.symbolic to split
-nimblecas.clifford_algebra nimblecas.hypercomplex to split
-nimblecas.clifford_algebra nimblecas.symbolic to split
+nimblecas.clifford_algebra nimblecas.hypercomplex.signature an algebra is made from a Signature; that interface is this one struct and imports nothing
 nimblecas.complex_expressions nimblecas.tensor_algebra.zero its functions give a Proof; that interface knows no tensors
 nimblecas.distributions nimblecas.rng to split
 nimblecas.fuzz_graphs nimblecas.railway its template `checked` is made of the railway; a part for it was tried and compiles more, not less

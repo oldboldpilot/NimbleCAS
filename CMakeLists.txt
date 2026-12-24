@@ -388,7 +388,8 @@ target_link_libraries(nimblecas_quaternion
 # ---- nimblecas.hypercomplex : dual, split-complex, multicomplex, Clifford ----
 add_library(nimblecas_hypercomplex ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_hypercomplex PUBLIC
-  FILE_SET CXX_MODULES FILES src/hypercomplex/hypercomplex.cppm)
+  FILE_SET CXX_MODULES FILES src/hypercomplex/hypercomplex.cppm
+  src/hypercomplex/signature.cppm)
 target_sources(nimblecas_hypercomplex PRIVATE src/hypercomplex/hypercomplex.cpp)
 target_link_libraries(nimblecas_hypercomplex
   PUBLIC nimblecas_bigrational nimblecas_bigint nimblecas_core std_module
@@ -397,7 +398,10 @@ target_link_libraries(nimblecas_hypercomplex
 # ---- nimblecas.cayley_dickson : algebras of dimension 2^n by doubling ----
 add_library(nimblecas_cayley_dickson ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_cayley_dickson PUBLIC
-  FILE_SET CXX_MODULES FILES src/cayley_dickson/cayley_dickson.cppm)
+  FILE_SET CXX_MODULES FILES src/cayley_dickson/cayley_dickson.cppm
+  src/cayley_dickson/symbolic.cppm
+  src/cayley_dickson/quaternion.cppm)
+target_sources(nimblecas_cayley_dickson PRIVATE src/cayley_dickson/quaternion.cpp)
 target_sources(nimblecas_cayley_dickson PRIVATE src/cayley_dickson/cayley_dickson.cpp)
 target_link_libraries(nimblecas_cayley_dickson
   PUBLIC nimblecas_bigrational nimblecas_quaternion nimblecas_symbolic nimblecas_railway nimblecas_core std_module
@@ -432,7 +436,10 @@ target_link_libraries(nimblecas_hypercomplex_integers
 # ---- nimblecas.clifford_algebra : Clifford algebras of any quadratic form, exact, double and symbolic ----
 add_library(nimblecas_clifford_algebra ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_clifford_algebra PUBLIC
-  FILE_SET CXX_MODULES FILES src/clifford_algebra/clifford_algebra.cppm)
+  FILE_SET CXX_MODULES FILES src/clifford_algebra/clifford_algebra.cppm
+  src/clifford_algebra/symbolic.cppm
+  src/clifford_algebra/multivector.cppm)
+target_sources(nimblecas_clifford_algebra PRIVATE src/clifford_algebra/multivector.cpp)
 target_sources(nimblecas_clifford_algebra PRIVATE src/clifford_algebra/clifford_algebra.cpp)
 target_link_libraries(nimblecas_clifford_algebra
   PUBLIC nimblecas_hypercomplex nimblecas_bigrational nimblecas_symbolic nimblecas_railway nimblecas_core std_module

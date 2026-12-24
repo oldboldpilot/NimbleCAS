@@ -11,6 +11,7 @@ import nimblecas.railway;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.clifford_algebra;
+import nimblecas.clifford_algebra.symbolic;
 import nimblecas.clifford_calculus;
 import nimblecas.forms;
 import nimblecas.symbolic;
