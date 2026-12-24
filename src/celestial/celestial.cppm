@@ -28,7 +28,6 @@ import nimblecas.symbolic;
 import nimblecas.ratpoly;
 import nimblecas.powerseries;
 import nimblecas.vectorcalc;
-import nimblecas.tensor;
 import nimblecas.bigrational;
 import nimblecas.roots;
 import nimblecas.roots.real_roots;
@@ -329,9 +328,9 @@ struct CWVerification {
 // sign conjugates, which eliminates the radicals exactly; the textbook polynomial is then
 // checked to DIVIDE that norm (exact RationalPoly division), proven irreducible by algnum,
 // and its root isolated by Sturm in the stated interval:
-//   11.9387654727...  root of (R^3 - 7R^2 + 3R - 1)^2 - 32 (R^2 - R)^2 in (11, 12]
+//   11.9387654726...  root of (R^3 - 7R^2 + 3R - 1)^2 - 32 (R^2 - R)^2 in (11, 12]
 //                     (the norm of R^3 - (7 + 4 sqrt 2) R^2 + (3 + 4 sqrt 2) R - 1);
-//   15.5817187845...  root of R^3 - 15 R^2 - 9 R - 1 in (15, 16].
+//   15.5817187387...  root of R^3 - 15 R^2 - 9 R - 1 in (15, 16].
 // WHICH root of the norm is the crossover is fixed by the sign change of the condition at
 // the interval's rational endpoints, evaluated in double with a margin far above rounding.
 struct Crossover {
