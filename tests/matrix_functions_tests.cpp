@@ -42,11 +42,11 @@ auto dense(std::size_t n, std::vector<double> v) -> ZMatrix {
 }
 
 auto near(const ZMatrix& a, const std::vector<double>& b, double tol) -> bool {
-    if (a.data.size() != b.size()) {
+    if (a.entries().size() != b.size()) {
         return false;
     }
     for (std::size_t k = 0; k < b.size(); ++k) {
-        if (!(std::abs(a.data.at(k) - b.at(k)) <= tol * std::max(1.0, std::abs(b.at(k))))) {
+        if (!(std::abs(a.entries()[k] - b.at(k)) <= tol * std::max(1.0, std::abs(b.at(k))))) {
             return false;
         }
     }
@@ -54,7 +54,7 @@ auto near(const ZMatrix& a, const std::vector<double>& b, double tol) -> bool {
 }
 
 auto close(const ZMatrix& a, const ZMatrix& b, double tol) -> bool {
-    return a.data.size() == b.data.size() && a.minus(b).frobenius() <= tol * (1.0 + b.frobenius());
+    return a.entries().size() == b.entries().size() && a.minus(b).frobenius() <= tol * (1.0 + b.frobenius());
 }
 
 // Entry (i, j) of the expression matrix at t, against an expected value.
@@ -400,7 +400,7 @@ auto main() -> int {
                 return v;
             };
         };
-        ZMatrix d = ZMatrix::zero(33, 33);
+        ZMatrix d(33, 33);
         for (std::size_t i = 0; i < 33; ++i) {
             d(i, i) = (static_cast<double>(i) - 16.0) / 16.0;
         }

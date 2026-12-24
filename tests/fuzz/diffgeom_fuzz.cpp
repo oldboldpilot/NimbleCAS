@@ -133,16 +133,15 @@ auto motions() -> fuzz::Domain<Motion> {
     }};
 }
 
-// Components in x and y: one elementary function or small power of a linear form, scaled and
-// shifted. Variable exponents are left out: nimblecas.simplify takes seconds on their third
-// derivatives, far past the time limit of a case.
+// Components in x and y: one elementary function or small power of a linear form, or a power with a variable exponent, scaled and
+// shifted.
 auto components_of() -> fuzz::Domain<Expr> {
     return {.draw = [](fuzz::Source& s) {
         const auto small = [&] { return num(static_cast<std::int64_t>(s.below(7)) - 3); };
         const Expr variable = sym(s.chance(0.7) ? "x" : "y");
         const Expr line = plus({mul({small(), variable}), small()});
         Expr core = line;
-        switch (s.below(8)) {
+        switch (s.below(9)) {
             case 0: core = fn("sin", line); break;
             case 1: core = fn("cos", line); break;
             case 2: core = fn("exp", line); break;
@@ -150,6 +149,7 @@ auto components_of() -> fuzz::Domain<Expr> {
             case 4: core = fn("sqrt", line); break;
             case 5: core = pow(line, static_cast<std::int64_t>(s.below(6)) - 2); break;
             case 6: core = small(); break;
+            case 7: core = Expr::power(plus({pow(variable, 2), num(1)}), line); break;
             default: break;
         }
         return s.chance(0.3) ? plus({mul({small(), core}), variable}) : core;

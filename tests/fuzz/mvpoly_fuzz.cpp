@@ -195,6 +195,57 @@ auto common(const Codes& shared, const Codes& left, const Codes& right) -> fuzz:
     return divides(*got, g) ? fuzz::pass() : fuzz::Verdict{"misses a common factor"};
 }
 
+// In five variables and with degrees for which the heuristic gcd needs too long numbers.
+auto common_of_large(const Codes& shared, const Codes& left, const Codes& right) -> fuzz::Verdict {
+    const auto large = [](const Codes& codes, std::int64_t constant) {
+        std::vector<MvTerm> terms{MvTerm{Monomial{}, q(constant)}};
+        for (const auto& [i, code] : std::views::enumerate(codes)) {
+            Monomial m;
+            auto rest = static_cast<std::uint64_t>(code);
+            for (const std::string name : {"a", "b", "x", "y", "z"}) {
+                m.powers.emplace_back(name, rest % 5);
+                rest /= 5;
+            }
+            terms.push_back({m, q(i % 2 == 0 ? i + 1 : -i - 2)});
+        }
+        return MvPoly::from_terms(std::move(terms));
+    };
+    const MvPoly g = large(shared, 1);
+    const MvPoly a = g * large(left, 2);
+    const MvPoly b = g * large(right, 3);
+    return mvgcd(a, b).transform([&](const MvPoly& w) {
+        return divides(a, w) && divides(b, w) && divides(w, g) ? fuzz::pass() : fuzz::Verdict{"not the greatest common divisor"};
+    }).value_or(fuzz::Verdict{"refused"});
+}
+
+// The same with x^s in place of x, and between bounds with monomials in front.
+auto common_of_powers(const Codes& shared, const Codes& left, const Codes& right, std::size_t s, std::size_t m) -> fuzz::Verdict {
+    const auto stretched = [&](const MvPoly& p) {
+        auto terms = p.terms();
+        for (auto& t : terms) {
+            std::ranges::for_each(t.mon.powers, [&](auto& power) { power.second *= s; });
+        }
+        return MvPoly::from_terms(std::move(terms));
+    };
+    const MvPoly g = polynomial(shared);
+    const MvPoly a = g * polynomial(left);
+    const MvPoly b = g * polynomial(right);
+    const auto small = mvgcd(a, b);
+    if (!small || a.is_zero() || b.is_zero()) {
+        return fuzz::skip();
+    }
+    if (!(mvgcd(stretched(a), stretched(b)) == small.transform(stretched))) {
+        return "powers of x^s";
+    }
+    const MvPoly front = MvPoly::variable("x", m) * MvPoly::variable("y", 2 * m) * stretched(a);
+    const MvPoly back = MvPoly::variable("x", 3 * m) * stretched(b);
+    return small.transform(stretched).and_then([&](const MvPoly& known) {
+        return mvgcd(front, back).transform([&](const MvPoly& w) {
+            return divides(w, MvPoly::variable("x", m) * known) && divides(front, w) && divides(back, w) ? fuzz::pass() : fuzz::Verdict{"monomials in front"};
+        });
+    }).value_or(fuzz::Verdict{"refused with monomials in front"});
+}
+
 // Exponents at the end of the range: refused, or right.
 auto huge(std::size_t e, std::size_t f) -> fuzz::Verdict {
     const MvPoly x = MvPoly::variable("x", e);
@@ -210,8 +261,8 @@ auto huge(std::size_t e, std::size_t f) -> fuzz::Verdict {
         return "evaluate";
     }
     const auto g = mvgcd(x, y);
-    if (g.has_value() != (e <= kMaxMvGcdDegree && f <= kMaxMvGcdDegree) && e > 0 && f > 0) {
-        return "mvgcd limit";
+    if (!(g == Result<MvPoly>{MvPoly::variable("x", std::min(e, f))})) {
+        return "mvgcd of two powers";
     }
     const auto quotient = exact_divide(product, y);
     return !quotient || *quotient == x || want != e + f ? fuzz::pass()
@@ -268,6 +319,8 @@ auto main() -> int {
                                       fuzz::Arbitrary<std::size_t>::make(), 0.3);
     const auto polys = fuzz::mapped(small, polynomial);
     const auto name = fuzz::one_of(std::vector<std::string>{"x", "y", "z", "w", ""});
+    const auto large_codes = fuzz::vectors_of(fuzz::integers(0, 3124), 1, 5);
+    const auto count = [](std::int64_t from, std::int64_t to) { return fuzz::mapped(fuzz::integers(from, to), [](std::int64_t v) { return static_cast<std::size_t>(v); }); };
     return fuzz::Suite("fuzz: nimblecas.mvpoly", 150)
         .function("exact_divide",
                   [](const Codes& a, const Codes& b) {
@@ -312,6 +365,8 @@ auto main() -> int {
         .law("order", order, codes, codes, codes)
         .law("division", division, codes, codes)
         .law("common", common, small, small, small)
+        .law("common_of_large", common_of_large, large_codes, large_codes, large_codes)
+        .law("common_of_powers", common_of_powers, small, small, small, count(1, 40), count(0, 200))
         .law("huge", huge, exponent, exponent)
         .run();
 }

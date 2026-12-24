@@ -10,28 +10,32 @@ export module nimblecas.quantum_states;
 
 import std;
 import nimblecas.core;
+import nimblecas.dense_matrix;
 
 export namespace nimblecas {
 
-// A square complex matrix by rows.
+// A square complex matrix: a DenseMatrix of nimblecas.dense_matrix with as many rows as columns.
 class StateMatrix {
 public:
     using Scalar = std::complex<double>;
 
     StateMatrix() = default;
-    explicit StateMatrix(std::size_t dimension) : n_(dimension), entries_(dimension * dimension) {}
-    // domain_error unless there are n rows of n finite numbers.
+    explicit StateMatrix(std::size_t dimension) : entries_(dimension, dimension) {}
+    // domain_error unless there are n rows of n finite numbers, or the matrix is square and finite. overflow above
+    // dimension 512.
     [[nodiscard]] static auto from_rows(const std::vector<std::vector<Scalar>>& rows) -> Result<StateMatrix>;
+    [[nodiscard]] static auto from_matrix(DenseMatrix matrix) -> Result<StateMatrix>;
     [[nodiscard]] static auto identity(std::size_t dimension) -> StateMatrix;
     // |a><b|, for vectors of the same length.
     [[nodiscard]] static auto outer(std::span<const Scalar> a, std::span<const Scalar> b) -> Result<StateMatrix>;
 
-    [[nodiscard]] auto dimension() const noexcept -> std::size_t { return n_; }
-    [[nodiscard]] auto row(std::size_t i) const -> std::span<const Scalar> { return std::span{entries_}.subspan(i * n_, n_); }
-    [[nodiscard]] auto row(std::size_t i) -> std::span<Scalar> { return std::span{entries_}.subspan(i * n_, n_); }
+    [[nodiscard]] constexpr auto matrix() const noexcept -> const DenseMatrix& { return entries_; }
+    [[nodiscard]] constexpr auto dimension() const noexcept -> std::size_t { return entries_.rows(); }
+    [[nodiscard]] constexpr auto row(std::size_t i) const -> std::span<const Scalar> { return entries_.row(i); }
+    [[nodiscard]] constexpr auto row(std::size_t i) -> std::span<Scalar> { return entries_.row(i); }
     // An entry. An index outside the matrix is a defect of the caller, which the hardened library stops.
-    [[nodiscard]] auto at(std::size_t i, std::size_t j) const -> Scalar;
-    auto set(std::size_t i, std::size_t j, Scalar value) -> void;
+    [[nodiscard]] constexpr auto at(std::size_t i, std::size_t j) const -> Scalar { return entries_.at(i, j); }
+    constexpr auto set(std::size_t i, std::size_t j, Scalar value) -> void { entries_.set(i, j, value); }
 
     [[nodiscard]] auto trace() const -> Scalar;
     [[nodiscard]] auto adjoint() const -> StateMatrix;
@@ -41,8 +45,8 @@ public:
     auto operator==(const StateMatrix&) const -> bool = default;
 
 private:
-    std::size_t n_ = 0;
-    std::vector<Scalar> entries_;
+    static auto of_square(DenseMatrix entries) -> StateMatrix;
+    DenseMatrix entries_;
 };
 // The sum, product and tensor product.
 [[nodiscard]] auto add(const StateMatrix& a, const StateMatrix& b) -> Result<StateMatrix>;

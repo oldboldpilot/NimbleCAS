@@ -176,7 +176,7 @@ struct SystemGreen {
 
 | Error | When |
 | :--- | :--- |
-| `domain_error` | Sizes that do not agree, an operator without a leading coefficient or of an order outside 1 to 6, names that are used twice. `fundamental_set`: a function is proved to be no solution, or the determinant of Wronski is proved to be 0. `ode_green`, `system_green`: the determinant is proved to be 0. `generalized_green`: there is no solution with all conditions, or the conditions depend on each other. `split_green`: another number of solutions than the order. `is_symmetric_green`: more than one piece. `ode_green_value`: a source outside of all pieces. `solve_with_green`: f is proved not to be orthogonal to the adjoint null functions. |
+| `domain_error` | Sizes that do not agree, an operator without a leading coefficient or of an order outside 1 to 6, names that are used twice, points that depend on the variable. `fundamental_set`: a function is proved to be no solution, or the determinant of Wronski is proved to be 0. `ode_green`, `system_green`: the determinant is proved to be 0. `generalized_green`: there is no solution with all conditions, or the conditions depend on each other. `split_green`: another number of solutions than the order. `is_symmetric_green`: more than one piece. `ode_green_value`: a source outside of all pieces. `solve_with_green`: f is proved not to be orthogonal to the adjoint null functions. |
 | `not_implemented` | Solutions, integrals or proofs that are out of reach; values of conditions with a generalized Green function. |
 
 The functions `verify_...` and `is_...` answer `yes`, `no` or `undecided` as a `Proof`: that something does not hold is no error.

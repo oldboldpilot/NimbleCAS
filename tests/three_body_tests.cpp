@@ -180,6 +180,33 @@ auto rates_and_periods(TestContext& t) -> void {
     }
 }
 
+auto orbits_and_constants(TestContext& t) -> void {
+    // Halo orbits about L1 for mu = 0.04 from an independent program: scipy 1.18.1, DOP853 with a relative
+    // tolerance of 1e-13, and fsolve for x0, the speed along y and half the period such that the orbit
+    // crosses the x-z plane at right angles. The guesses here are 0.1% away.
+    struct Row {
+        double x, z, v, half;
+    };
+    for (const Row& row : {Row{0.72326839467987, 0.04, 0.19801933228878957, 1.3001771408559362}, Row{0.7281743906066745, 0.2, 0.3848730057316646, 1.3555899897236134}}) {
+        t.expect_that(correct_periodic_orbit({{row.x * 1.001, 0.0, row.z}, {0.0, row.v * 0.999, 0.0}}, 0.04, Held::z),
+                      [&](const PeriodicOrbit& o) {
+                          return close(o.state.r[0], row.x, 1e-10) && o.state.r[2] == row.z && close(o.state.v[1], row.v, 1e-10) && close(o.period, 2.0 * row.half, 1e-10);
+                      },
+                      std::format("the halo orbit at z = {}", row.z));
+    }
+    // The equilibrium of Hill's problem has the constant 3^(4/3).
+    t.expect_that(hill_jacobi_constant({{std::cbrt(1.0 / 3.0), 0.0, 0.0}, {}}), [](double c) { return close(c, 4.3267487109222251, 1e-15); }, "Hill's constant");
+    t.expect_that(hill_jacobi_constant({{0.0, 1.0, 1.0}, {1.0, 2.0, 3.0}}), [](double c) { return close(c, -1.0 + std::sqrt(2.0) - 14.0, 1e-15); }, "Hill's constant of a motion");
+    // Earth and Moon at L1, with mpmath at 25 digits: x = 0.83691512577 from the balance of the forces, the
+    // frequencies 2.3343858851 and 2.2688310950 and the ratio of the axes 3.5864992679 from the linear
+    // equations there.
+    t.expect_that(linear_libration_state(0.012150585609624, 1, 0.01, 0.02, 0.0, std::numbers::pi / 2.0),
+                  [](const State& s) {
+                      return gap(s, {{0.8369151257723574 - 0.01, 0.0, 0.02}, {0.0, 0.01 * 2.3343858850863146 * 3.5864992678583741, 0.0}}) <= 1e-13;
+                  },
+                  "the linear motion at L1");
+}
+
 auto main() -> int {
     return TestSuite("nimblecas.three_body")
         .test("points and integrals", points_and_integrals)
@@ -188,5 +215,6 @@ auto main() -> int {
         .test("N bodies", many_bodies)
         .test("close passages", close_passages)
         .test("Hill and low thrust", hill_and_low_thrust)
+        .test("orbits and constants", orbits_and_constants)
         .run();
 }

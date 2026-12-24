@@ -11,7 +11,7 @@ H = -1/(2 mass) d²/dx² + V. A potential is any function of a real number.
 |---|---|
 | Bound states | `bound_states`, `radial_bound_states`, `wave_function`, `expectation_value` |
 | Known spectra | `finite_well_levels`, `morse_levels`, `poschl_teller_levels`, `hydrogen_level`, `hydrogen_radial`, `oscillator_function` |
-| Scattering | `scatter` (transmission and reflection), `phase_shift`, `total_cross_section`, `differential_cross_section` |
+| Scattering | `scatter` (transmission and reflection), `scatter_amplitudes` with `ScatteringAmplitudes` (the complex amplitudes from both sides), `phase_shift`, `total_cross_section`, `differential_cross_section` |
 | Periodic potentials | `bloch_cosine` |
 | Approximations | `wkb_action`, `wkb_level`, `perturbation_series` (any order, one level that is not degenerate) |
 | Time | `evolve_wave` (Crank and Nicolson) |

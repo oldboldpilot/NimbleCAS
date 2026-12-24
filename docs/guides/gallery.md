@@ -675,6 +675,59 @@ control_plots.pole_zero_plot({num: [5, 2, 1], den: [13, 17, 5, 1]}, title = "pol
 control_plots.singular_value_plot({a: [[-1, 0], [0, -10]], b: [[1, 0], [0, 10]], c: [[1, 1], [0, 1]], d: [[0, 0], [0, 0]]}, title = "singular values")
 ```
 
+## Knots, phases and models
+
+A knot is a name such as `trefoil`, a planar diagram code or a braid:
+
+```nimblecas
+knot_diagrams.knot_diagram(borromean_rings, title = "Borromean rings")
+```
+
+```nimblecas
+knot_diagrams.knot_diagram({braid: [1, -2, 1, -2], strands: 3}, crossings = true, title = "figure eight")
+```
+
+```nimblecas
+phase_diagrams.substance_diagram({name: "water", triple_temperature: 273.16, triple_pressure: 611.657, critical_temperature: 647.096, critical_pressure: 22064000, sublimation_heat: 51059, melting_slope: -13500000, boiling_temperature: 373.124})
+```
+
+```nimblecas
+phase_diagrams.mixture_diagram([{name: "solid", interaction: 15000}, {name: "liquid", temperature: [600.6, 505.1], heat: [4770, 7030]}], ["Pb", "Sn"], title = "a eutectic system")
+```
+
+```nimblecas
+model_diagrams.model_diagram("source r time\ngain k 4\nintegrator y\nconnect r.y k.u\nconnect k.y y.u", title = "signals")
+```
+
+```nimblecas
+diagram.draw(diagram.network_of(cycle_graph(6)), planar, title = "a planar layout")
+```
+
+## Figures that move
+
+`draw.animate(figure, variable, from, to)` draws the figure for 24 values of the variable, or for `frames` of them. The figure is written as it
+is, with the variable in it, and evaluated anew for each frame. In a document it moves; the MCP server shows a sheet of nine of its frames. Give
+the figure fixed ranges, or the axes follow what is drawn. The variable is not found within quotes, so a condition that depends on it is written as
+an expression that is positive where it holds.
+
+```nimblecas
+draw.animate(plot.function(sin(x - t), 0, 10, y_range = [-1.2, 1.2], title = "a travelling wave"), t, 0, 2*pi, periodic = true)
+```
+
+```nimblecas
+draw.animate(space_plot.surface(sin(x)*cos(y), -3, 3, -3, 3, camera = {azimuth: a}, title = "a camera that goes round"), a, 0, 360, frames = 12, periodic = true)
+```
+
+```nimblecas
+draw.animate(plot.region(r - x^2 - y^2, -2, 2, -2, 2, title = "there and back"), r, 0.5, 3, frames = 8, seconds = 1, back_and_forth = true)
+```
+
+Figures of a list make an animation too, and the frames of any can stand on one page:
+
+```nimblecas
+animation.sheet(animation.of_frames([plot.function(x, 0, 1, y_range = [0, 1], title = "x"), plot.function(x^2, 0, 1, y_range = [0, 1], title = "x^2"), plot.function(x^3, 0, 1, y_range = [0, 1], title = "x^3")], seconds = 3))
+```
+
 ## Several figures on one page
 
 ```nimblecas
@@ -704,6 +757,6 @@ graph.minimum_spanning_forest({edges: [[0, 1, 4], [1, 2, 3], [0, 2, 5]]})
 ## See also
 
 - [`plot`](../reference/plot.md), [`charts`](../reference/charts.md), [`field_plots`](../reference/field_plots.md), [`space_plot`](../reference/space_plot.md),
-  [`diagram`](../reference/diagram.md), [`control_plots`](../reference/control_plots.md), [`draw`](../reference/draw.md)
+  [`diagram`](../reference/diagram.md), [`animation`](../reference/animation.md), [`control_plots`](../reference/control_plots.md), [`draw`](../reference/draw.md)
 - [`library`](../reference/library.md): the syntax of the text; [`standard_library`](../reference/standard_library.md): what can be called
 - [Documentation hub](../Index.md)

@@ -27,7 +27,7 @@ auto verdict(bool condition, std::string_view what) -> fuzz::Verdict { return co
 auto indices(std::size_t n) { return std::views::iota(std::size_t{0}, n); }
 auto length(const Point& x) -> double { return std::sqrt(std::inner_product(x.begin(), x.end(), x.begin(), 0.0)); }
 auto column(const RealMatrix& m, std::size_t j) -> Field { return indices(m.rows()) | std::views::transform([&](std::size_t i) { return Z{m.at(i, j)}; }) | std::ranges::to<Field>(); }
-auto column(const ZMatrix& m, std::size_t j) -> Field { return indices(m.rows) | std::views::transform([&](std::size_t i) { return m(i, j); }) | std::ranges::to<Field>(); }
+auto column(const ZMatrix& m, std::size_t j) -> Field { return indices(m.rows()) | std::views::transform([&](std::size_t i) { return m(i, j); }) | std::ranges::to<Field>(); }
 template <class F>
 auto flow(const F& tensor, std::size_t j) -> Flow {
     return [=](const Point& x) { return tensor(x).transform([&](const auto& m) { return column(m, j); }); };
@@ -113,15 +113,14 @@ auto equations(std::uint64_t seed) -> fuzz::Verdict {
     const double im = 2 * unit(s) - 1;
     const Z drag{re, im};
     const Point stream = point(s, n);
-    for (const auto& v : {balanced(flow([&](const Point& y) { return kelvin_tensor(solid, y); }, j), {.shear = shear, .bulk = bulk, .pressure = false}, x, j, "Kelvin"), balanced(flow([&](const Point& y) { return stokes_tensor(shear, y); }, j), {.shear = shear}, x, j, "Stokes"),
-                          balanced(flow([&](const Point& y) { return brinkman_tensor(shear, drag, y); }, j), {.shear = shear, .drag = drag}, x, j, "Brinkman"),
-                          balanced(flow([&](const Point& y) { return elastic_wave_tensor(solid, 0.7, k, y); }, j), {.shear = shear, .bulk = bulk, .drag = -0.7 * k * k, .pressure = false}, x, j, "elastic waves"),
-                          balanced(flow([&](const Point& y) { return oseen_tensor(shear, 1.0, stream, y); }, j), {.shear = shear, .stream = stream}, x, j, "Oseen")}) {
-        if (v) {
-            return v;
-        }
+    // One tensor for each case, since each takes many functions of Bessel.
+    switch (s.below(5)) {
+        case 0: return balanced(flow([&](const Point& y) { return kelvin_tensor(solid, y); }, j), {.shear = shear, .bulk = bulk, .pressure = false}, x, j, "Kelvin");
+        case 1: return balanced(flow([&](const Point& y) { return stokes_tensor(shear, y); }, j), {.shear = shear}, x, j, "Stokes");
+        case 2: return balanced(flow([&](const Point& y) { return brinkman_tensor(shear, drag, y); }, j), {.shear = shear, .drag = drag}, x, j, "Brinkman");
+        case 3: return balanced(flow([&](const Point& y) { return elastic_wave_tensor(solid, 0.7, k, y); }, j), {.shear = shear, .bulk = bulk, .drag = -0.7 * k * k, .pressure = false}, x, j, "elastic waves");
+        default: return balanced(flow([&](const Point& y) { return oseen_tensor(shear, 1.0, stream, y); }, j), {.shear = shear, .stream = stream}, x, j, "Oseen");
     }
-    return fuzz::pass();
 }
 
 // Very close to the force the drag, the inertia and the stream do not count.

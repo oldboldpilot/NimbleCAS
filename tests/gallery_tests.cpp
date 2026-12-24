@@ -7,6 +7,7 @@
 import std;
 import nimblecas.core;
 import nimblecas.execdoc;
+import nimblecas.animation;
 import nimblecas.graphics;
 import nimblecas.library;
 import nimblecas.library.graphics;
@@ -52,6 +53,9 @@ auto every_cell_runs(TestContext& t) -> void {
         if (const auto scene = figure(cell)) {
             t.expect_that(graphics::to_svg(*scene), [](const std::string& svg) { return !checks::xml_problem(svg); }, "a sound SVG");
         }
+        if (const auto graphic = cell.output ? cell.output->get<Graphic>() : std::nullopt; graphic && graphic->animation) {
+            t.expect_that(animation::to_svg(*graphic->animation), [](const std::string& svg) { return !checks::xml_problem(svg) && svg.contains("<animate "); }, "a moving SVG");
+        }
     }
 }
 
@@ -61,7 +65,7 @@ auto every_figure_function_is_called(TestContext& t) -> void {
     for (const auto& cell : cells()) {
         text += cell.source + "\n";
     }
-    constexpr std::array<std::string_view, 7> modules{"plot", "charts", "field_plots", "space_plot", "diagram", "draw", "control_plots"};
+    constexpr std::array<std::string_view, 10> modules{"plot", "charts", "field_plots", "space_plot", "diagram", "draw", "control_plots", "knot_diagrams", "phase_diagrams", "model_diagrams"};
     constexpr std::array<std::string_view, 2> pages{"plot.blank_page", "plot.polar_page"};  // to draw on, by other code
     std::size_t count = 0;
     for (const auto& f : standard_library().functions()) {

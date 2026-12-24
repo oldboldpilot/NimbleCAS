@@ -234,5 +234,35 @@ auto main() -> int {
         .test("expressions", expressions)
         .test("kinds", kinds)
         .test("hostile", hostile)
+        .test("held_arguments",
+              [](TestContext& t) {
+                  // twice(text, name) evaluates its text with the name bound to 1 and to 2.
+                  Library library;
+                  library.add(LibraryFunction{.module_name = "t",
+                                              .name = "twice",
+                                              .parameters = {"text", "a name"},
+                                              .invoke = [](std::span<const Value>) -> CallResult<Value> { return Value{}; },
+                                              .held = 2,
+                                              .invoke_held = [](const Library& all, const BoundNames& names, std::span<const Value> given) -> CallResult<Value> {
+                                                  const auto text = given.front().get<std::string>().value_or("");
+                                                  const auto name = given.back().get<std::string>().value_or("");
+                                                  const auto at = [&](std::int64_t n) {
+                                                      BoundNames here = names;
+                                                      here.insert_or_assign(name, integer_value(n));
+                                                      return all.evaluate(text, here);
+                                                  };
+                                                  return at(1).and_then([&](const Value& a) { return at(2).transform([&](const Value& b) { return Value{List{a, b}}; }); });
+                                              }});
+                  const auto shows = [&](std::string_view text, std::string_view expected, const Library::Names& names = {}) {
+                      const auto value = library.evaluate(text, names);
+                      t.expect(value && value->to_string() == expected, std::string{text});
+                  };
+                  shows("t.twice(3*k + 1, k)", "[4, 7]");
+                  shows("t.twice(\"3*k + 1\", k)", "[4, 7]");
+                  shows("t.twice([k, m], k)", "[[1, 5], [2, 5]]", {{"m", integer_value(5)}, {"k", integer_value(9)}});  // the own name counts first
+                  shows("[t.twice(k, k)]", "[[1, 2]]");
+                  shows("t.twice(t.twice(j*k, j), k)", "[[1, 2], [2, 4]]");
+                  t.expect(library.held("t.twice") == 2 && library.held("twice") == 2 && library.held("none") == 0, "how many are held");
+              })
         .run();
 }

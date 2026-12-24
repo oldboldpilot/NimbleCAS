@@ -8,15 +8,28 @@ import nimblecas.library;
 import nimblecas.spheroidal_functions;
 
 namespace nimblecas {
+template <>
+struct Conversion<nimblecas::Spheroid> {
+    static constexpr std::string_view name = "one of prolate, oblate, as text";
+    static constexpr auto table = std::to_array<std::pair<std::string_view, nimblecas::Spheroid>>({{"prolate", nimblecas::Spheroid::prolate}, {"oblate", nimblecas::Spheroid::oblate}});
+    static inline auto from(const Value& v) -> std::optional<nimblecas::Spheroid> { return enumerator_from(v, table); }
+    static inline auto to(nimblecas::Spheroid x) -> Value { return enumerator_to(x, table); }
+};
 }  // namespace nimblecas
 namespace nimblecas {
 static auto bind_spheroidal_functions_0(nimblecas::Library& library) -> void {
     library.add("spheroidal_functions", "spheroidal_lambda", [](const int& a0, const int& a1, const double& a2) { return spheroidal_lambda(a0, a1, a2); });
     library.add("spheroidal_functions", "spheroidal_ps", [](const int& a0, const int& a1, const double& a2, const double& a3) { return spheroidal_ps(a0, a1, a2, a3); });
     library.add("spheroidal_functions", "spheroidal_qs", [](const int& a0, const int& a1, const double& a2, const double& a3) { return spheroidal_qs(a0, a1, a2, a3); });
-    library.add("spheroidal_functions", "complex_spheroidal_ps", [](const int& a0, const int& a1, const double& a2, const std::complex<double>& a3) { return complex_spheroidal_ps(a0, a1, a2, a3); });
-    library.add("spheroidal_functions", "complex_spheroidal_qs", [](const int& a0, const int& a1, const double& a2, const std::complex<double>& a3) { return complex_spheroidal_qs(a0, a1, a2, a3); });
+    library.add("spheroidal_functions", "complex_spheroidal_lambda", [](const int& a0, const int& a1, const std::complex<double>& a2) { return complex_spheroidal_lambda(a0, a1, a2); });
+    library.add("spheroidal_functions", "spheroidal_ps_of_complex_gamma", [](const int& a0, const int& a1, const std::complex<double>& a2, const double& a3) { return spheroidal_ps_of_complex_gamma(a0, a1, a2, a3); });
+    library.add("spheroidal_functions", "spheroidal_qs_of_complex_gamma", [](const int& a0, const int& a1, const std::complex<double>& a2, const double& a3) { return spheroidal_qs_of_complex_gamma(a0, a1, a2, a3); });
+    library.add("spheroidal_functions", "complex_spheroidal_ps", [](const int& a0, const int& a1, const std::complex<double>& a2, const std::complex<double>& a3) { return complex_spheroidal_ps(a0, a1, a2, a3); });
+    library.add("spheroidal_functions", "complex_spheroidal_qs", [](const int& a0, const int& a1, const std::complex<double>& a2, const std::complex<double>& a3) { return complex_spheroidal_qs(a0, a1, a2, a3); });
     library.add("spheroidal_functions", "spheroidal_radial", [](const int& a0, const int& a1, const int& a2, const std::complex<double>& a3, const std::complex<double>& a4) { return spheroidal_radial(a0, a1, a2, a3, a4); });
+    library.add("spheroidal_functions", "flammer_lambda", [](const Spheroid& a0, const int& a1, const int& a2, const double& a3) { return flammer_lambda(a0, a1, a2, a3); });
+    library.add("spheroidal_functions", "flammer_angular", [](const Spheroid& a0, const int& a1, const int& a2, const double& a3, const double& a4) { return flammer_angular(a0, a1, a2, a3, a4); });
+    library.add("spheroidal_functions", "flammer_radial", [](const Spheroid& a0, const int& a1, const int& a2, const int& a3, const double& a4, const double& a5) { return flammer_radial(a0, a1, a2, a3, a4, a5); });
 }
 }  // namespace nimblecas
 namespace nimblecas {

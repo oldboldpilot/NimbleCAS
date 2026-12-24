@@ -61,6 +61,14 @@ auto products(TestContext& t) -> void {
     t.expect(b.reshaped(4, 1) == RealMatrix(4, 1, {1, 2, 3, 4}) && b.reshaped(3, 1) == RealMatrix{} && RealMatrix(2, 2, {1, 2, 3}) == RealMatrix{} &&
                  RealMatrix(3, 0, {1}) == RealMatrix{} && RealMatrix(3, 0, {}).rows() == 3,
              "entries that do not fill the shape");
+    // Column sums 4 and 6; 1 + 4 + 9 + 16 = 30; |3 + 4i| = 5.
+    t.expect(b.norm1() == 6.0 && std::abs(b.frobenius() - std::sqrt(30.0)) < 1e-15 && DenseMatrix(1, 1, {C{3, 4}}).norm1() == 5.0, "norms");
+    t.expect(std::abs(b.scaled(1e200).frobenius() / 1e200 - std::sqrt(30.0)) < 1e-14 && std::abs(b.scaled(1e-200).frobenius() / 1e-200 - std::sqrt(30.0)) < 1e-14,
+             "squares outside the range of a double");
+    t.expect(b.minus(b) == RealMatrix(2, 2) && b.minus(RealMatrix(2, 1)) == RealMatrix{}, "a difference");
+    t.expect(DenseMatrix::from_real(1, 2, std::array{1.0, 2.0}) == DenseMatrix::from_entries(1, 2, {C{1}, C{2}}), "a complex matrix of real entries");
+    t.expect_error(RealMatrix::from_entries(2, 2, {1, 2, 3}), MathError::domain_error, "three entries for four");
+    t.expect_error(RealMatrix::from_entries(1, 1, {std::numeric_limits<double>::infinity()}), MathError::domain_error, "infinite");
     t.expect(RealMatrix(2, 0).times(RealMatrix(0, 3)) == RealMatrix(2, 3), "an empty sum is 0");
 }
 

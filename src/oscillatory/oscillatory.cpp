@@ -134,15 +134,15 @@ auto panel_integral(Problem& problem, double a, double b) -> Result<Estimate> {
 
     // p' + i phase' p = amplitude, whose slowly varying solution gives the integral at the ends:
     // [p exp(i phase)]. The unknowns are the Chebyshev coefficients of p.
-    ZMatrix matrix = ZMatrix::zero(kNodes, kNodes);
-    ZMatrix right = ZMatrix::zero(kNodes, 1);
-    auto entry = matrix.data.begin();
+    ZMatrix matrix(kNodes, kNodes);
+    ZMatrix right(kNodes, 1);
+    auto entry = matrix.entries().begin();
     for (const auto [values, slopes, s] : std::views::zip(t.value, t.slope, slope)) {
         for (const auto [v, d] : std::views::zip(values, slopes)) {
             *entry++ = Complex{d, s * v};
         }
     }
-    std::ranges::transform(f, right.data.begin(), [half](double x) { return Complex{half * x}; });
+    std::ranges::transform(f, right.entries().begin(), [half](double x) { return Complex{half * x}; });
     const double at_a = problem.phase(a);
     const double at_b = problem.phase(b);
     if (!std::isfinite(at_a) || !std::isfinite(at_b)) {
@@ -152,7 +152,7 @@ auto panel_integral(Problem& problem, double a, double b) -> Result<Estimate> {
         Complex upper{};
         Complex lower{};
         double sign = 1.0;
-        for (const auto& c_k : c.data) {
+        for (const auto& c_k : c.entries()) {
             upper += c_k;
             lower += sign * c_k;
             sign = -sign;

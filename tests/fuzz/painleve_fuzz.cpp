@@ -4,6 +4,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.widefloat;
 import nimblecas.hypergeometric_functions;
 import nimblecas.painleve;
@@ -151,6 +152,44 @@ auto sixth(double alpha, double beta, double gamma, double delta, double z0, dou
     return one_of(slope, [&] { return composed(e, p, z); }, [&] { return same(e, p, z, {6, alpha, -gamma, -beta, delta}, other(p), 1.0 - z, other, "1 - w(1 - z)"); }, [&] { return same(e, p, z, {6, -beta, -alpha, gamma, delta}, over(p), 1.0 / z, over, "1 / w(1 / z)"); });
 }
 
+// Two ways to the same point, for the equations with fixed singular points a stop on the straight way; with an allowance as in
+// `same` for the rounding of the point between. The conjugate, and the real solution on the axis.
+auto two_ways(const PainleveEquation& real, Complex shift, Complex z0, Complex w, Complex slope, Complex z, Complex corner) -> fuzz::Verdict {
+    const bool four = real.number == 3 || real.number > 4;
+    const ComplexPainleveEquation e{real.number, real.number == 1 ? Complex{} : real.alpha + shift, real.number <= 2 ? Complex{} : real.beta + shift, real.gamma, four ? real.delta - shift : Complex{}};
+    const Complex between = four ? 0.5 * (z0 + z) : corner;
+    const auto direct = complex_painleve(e, {z0, w, slope}, z);
+    const auto middle = complex_painleve(e, {z0, w, slope}, between);
+    if (!direct || !middle) {
+        return fuzz::skip();
+    }
+    constexpr double kChange = 0x1p-30;
+    return zip_results(direct, middle).and_then([&](const auto& v) {
+        const auto& [a, m] = v;
+        const auto b = complex_painleve(e, m, z);
+        const auto c = complex_painleve(e, {m.z, m.value * (1.0 + kChange), m.derivative * (1.0 - kChange) + kChange}, z);
+        const auto mirrored = complex_painleve({e.number, std::conj(e.alpha), std::conj(e.beta), std::conj(e.gamma), std::conj(e.delta)}, {std::conj(z0), std::conj(w), std::conj(slope)}, std::conj(z));
+        return zip_results(b, c, mirrored).transform([&, end = a](const auto& u) {
+            const auto& [q, r, s] = u;
+            const double spread = std::abs(q.value - r.value);
+            if (spread > 0x1p-7 * (1.0 + std::abs(q.value))) {
+                return fuzz::skip();
+            }
+            if (std::abs(end.value - q.value) > 0x1p-19 * spread + 1e-13 * std::abs(q.value)) {
+                return fuzz::Verdict{std::format("two ways: {} + {} i and {} + {} i", end.value.real(), end.value.imag(), q.value.real(), q.value.imag())};
+            }
+            return s.value == std::conj(end.value) && s.derivative == std::conj(end.derivative) ? fuzz::pass() : fuzz::Verdict{"the conjugate"};
+        });
+    }).value_or(fuzz::skip());
+}
+auto on_the_axis(const PainleveEquation& e, const PainlevePoint& p, double z) -> fuzz::Verdict {
+    return zip_results(painleve(e, p, z), complex_painleve({e.number, e.alpha, e.beta, e.gamma, e.delta}, {p.z, p.value, p.derivative}, z)).transform([](const auto& v) {
+        const auto& [a, b] = v;
+        const auto near = [](double x, Complex y) { return std::abs(x - y) <= 1e-14 * std::abs(x); };
+        return near(a.end.value, b.value) && near(a.end.derivative, b.derivative) ? fuzz::pass() : fuzz::Verdict{"the real solution"};
+    }).value_or(fuzz::skip());
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -164,6 +203,7 @@ auto main() -> int {
     const auto z = grid(150);
     const auto w = grid(128);
     const auto positive = fuzz::mapped(fuzz::integers(20, 200), [](std::int64_t n) { return static_cast<double>(n) / 64.0; });
+    const auto small = fuzz::complex_of(grid(128), grid(128));
     const auto inside = fuzz::mapped(fuzz::integers(8, 56), [](std::int64_t n) { return static_cast<double>(n) / 64.0; });
     const auto wild = fuzz::mixed(grid(200), fuzz::any_real(), 0.1);
     const auto equations = fuzz::mapped(fuzz::vectors_of(grid(128), 6, 6), [](const std::vector<double>& v) {
@@ -180,5 +220,8 @@ auto main() -> int {
         .function("painleve", fifth, parameter, parameter, parameter, parameter, positive, w, w, positive)
         .function("painleve", sixth, parameter, parameter, parameter, parameter, inside, w, w, inside)
         .function("painleve", painleve, equations, points, wild)
+        .law("complex_painleve", two_ways, equations, small, small, small, small, small, small)
+        .law("complex_painleve_on_the_axis", on_the_axis, equations, points, w)
+        .function("complex_painleve_anywhere", [](const PainleveEquation& e, const PainlevePoint& p, Complex v, Complex to) { return complex_painleve({e.number, e.alpha, e.beta, e.number == 3 || e.number > 4 ? v : Complex{}, e.delta}, {p.z, p.value, v}, to); }, equations, points, small, fuzz::mixed(small, any, 0.1))
         .run();
 }
