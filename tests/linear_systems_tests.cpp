@@ -12,6 +12,8 @@ import nimblecas.bigmatrix;
 import nimblecas.symbolic;
 import nimblecas.evalnum;
 import nimblecas.linear_systems;
+import nimblecas.linear_systems.exact;
+import nimblecas.linear_systems.symbolic;
 import nimblecas.testing;
 
 using namespace nimblecas;

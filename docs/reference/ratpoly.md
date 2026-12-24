@@ -18,6 +18,9 @@ is a plain vector compare.
 import nimblecas.ratpoly;
 ```
 
+`Rational` is in the small interface `nimblecas.ratpoly.rational`, which this module exports again. Import that one where no
+polynomial is needed: 224 of 387 sources need only the number.
+
 Depends on [`core`](core.md).
 
 ## The overflow contract

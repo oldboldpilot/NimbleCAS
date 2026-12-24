@@ -12,7 +12,6 @@ import std;
 import nimblecas.core;
 import nimblecas.symbolic;
 import nimblecas.linear_systems;
-import nimblecas.tape;
 
 export namespace nimblecas::sim {
 
@@ -429,22 +428,7 @@ auto first_values(const FlatModel& flat) -> Values;
 // The product of the pivots of elimination with full pivoting: how far from dependent rows are.
 auto volume(std::vector<std::vector<double>> rows) -> double;
 
-// A straight-line program over the slots. It assigns `assigned`; when `torn` is not empty it is
-// first solved for them by Newton's method.
-struct Stage {
-    tape::Tape program;  // the assigned values, then the residuals, then their Jacobian by rows
-    std::vector<std::size_t> assigned;
-    std::vector<std::size_t> torn;
-    std::string origins;
-    bool linear = false;  // in the torn unknowns: one Newton step solves it
-};
-
-struct Solver {
-    std::vector<std::string> names;  // the slots: time, parameters, discrete, variables
-    std::unordered_map<std::string, std::size_t> slot;
-    std::vector<Stage> stages;
-};
-
+struct Solver;  // in the internal partition :solver
 // The blocks as programs: what can be solved by assignment is, so that aliases cost nothing, and
 // Newton's method runs over tearing variables only.
 auto prepare(const FlatModel& flat, const Structure& s) -> Checked<Solver>;

@@ -88,6 +88,22 @@ auto main() -> int {
                                 .has_value(),
                            "over-escrowed spot -> error");
               })
+        .test("early exercise just before a cash dividend",
+              [](TestContext& t) {
+                  // Spot and strike 100, rate 0.05, volatility 0.3, one year, 8 paid at half time. A call
+                  // is exercised just before the dividend or not at all, so its price is one integral
+                  // over the spot there of max(S + 8 - 100, call of half a year). By quadrature with
+                  // mpmath at 30 digits: 10.557024807; the European call is 9.764927451.
+                  const auto call = atm().with_volatility(0.3);
+                  const std::array<CashDividend, 1> paid{CashDividend{0.5, 8.0}};
+                  t.expect_that(crr_binomial_discrete_div(call, 4000, Exercise::american, paid),
+                                [](double v) { return close(v, 10.557024807, 2e-3); }, "American call");
+                  t.expect_that(crr_binomial_discrete_div(call, 4000, Exercise::european, paid),
+                                [](double v) { return close(v, 9.764927451, 2e-3); }, "European call");
+                  // Whoever exercises now has the share with its dividend: no less than 100 - 50.
+                  t.expect_that(crr_binomial_discrete_div(call.with_strike(50.0), 500, Exercise::american, paid),
+                                [](double v) { return v >= 50.0; }, "a call is worth what exercise gives");
+              })
         .test("barrier analytic in/out parity == vanilla (all 8 types)",
               [](TestContext& t) {
                   const auto call = atm();

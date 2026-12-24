@@ -9,10 +9,42 @@ import nimblecas.library.bigrational;
 import nimblecas.tableaux;
 
 namespace nimblecas {
+template <>
+struct Conversion<nimblecas::tableaux::Extracted> {
+    static inline auto to(const nimblecas::tableaux::Extracted& x) -> Value { return Value{Record{Field{"tableau", Conversion<std::remove_cvref_t<decltype(x.tableau)>>::to(x.tableau)}, Field{"value", Conversion<std::remove_cvref_t<decltype(x.value)>>::to(x.value)}}}; }
+};
+template <>
+struct Conversion<nimblecas::tableaux::Inserted> {
+    static inline auto to(const nimblecas::tableaux::Inserted& x) -> Value { return Value{Record{Field{"tableau", Conversion<std::remove_cvref_t<decltype(x.tableau)>>::to(x.tableau)}, Field{"row", Conversion<std::remove_cvref_t<decltype(x.row)>>::to(x.row)}}}; }
+};
+template <>
+struct Conversion<nimblecas::tableaux::TableauPair> {
+    static inline auto to(const nimblecas::tableaux::TableauPair& x) -> Value { return Value{Record{Field{"insertion", Conversion<std::remove_cvref_t<decltype(x.insertion)>>::to(x.insertion)}, Field{"recording", Conversion<std::remove_cvref_t<decltype(x.recording)>>::to(x.recording)}}}; }
+};
 }  // namespace nimblecas
 namespace nimblecas::tableaux {
 static auto bind_tableaux_0(nimblecas::Library& library) -> void {
+    library.add("tableaux", "is_shape", [](const Shape& a0) { return is_shape(a0); });
+    library.add("tableaux", "conjugate", [](const Shape& a0) { return conjugate(a0); });
+    library.add("tableaux", "hook_lengths", [](const Shape& a0) { return hook_lengths(a0); });
+    library.add("tableaux", "count_standard", [](const Shape& a0) { return count_standard(a0); });
+    library.add("tableaux", "count_semistandard", [](const Shape& a0, const std::size_t& a1) { return count_semistandard(a0, a1); });
+    library.add("tableaux", "kostka_number", [](const Shape& a0, const std::vector<std::size_t>& a1) { return kostka_number(a0, a1); });
     library.add("tableaux", "count_involutions", [](const std::size_t& a0) { return count_involutions(a0); });
+    library.add("tableaux", "shape_of", [](const Tableau& a0) { return shape_of(a0); });
+    library.add("tableaux", "is_semistandard", [](const Tableau& a0) { return is_semistandard(a0); });
+    library.add("tableaux", "is_standard", [](const Tableau& a0) { return is_standard(a0); });
+    library.add("tableaux", "reading_word", [](const Tableau& a0) { return reading_word(a0); });
+    library.add("tableaux", "standard_tableaux", [](const Shape& a0) { return standard_tableaux(a0); });
+    library.add("tableaux", "random_standard", [](const Shape& a0, const std::uint64_t& a1) { return random_standard(a0, a1); });
+    library.add("tableaux", "insert", [](const Tableau& a0, const Entry& a1) { return insert(a0, a1); });
+    library.add("tableaux", "extract", [](const Tableau& a0, const std::size_t& a1) { return extract(a0, a1); });
+    library.add("tableaux", "correspondence", [](const Biword& a0) { return correspondence(a0); });
+    library.add("tableaux", "from_sequence", [](const std::vector<Entry>& a0) { return from_sequence(a0); });
+    library.add("tableaux", "involution_of", [](const Tableau& a0) { return involution_of(a0); });
+    library.add("tableaux", "evacuation", [](const Tableau& a0, const Entry& a1) { return evacuation(a0, a1); });
+    library.add("tableaux", "longest_increasing", [](const std::vector<Entry>& a0) { return longest_increasing(a0); });
+    library.add("tableaux", "longest_nondecreasing", [](const std::vector<Entry>& a0) { return longest_nondecreasing(a0); });
 }
 }  // namespace nimblecas::tableaux
 namespace nimblecas {

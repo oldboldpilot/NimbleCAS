@@ -6,6 +6,7 @@ module nimblecas.standard_library;
 import std;
 import nimblecas.library;
 import nimblecas.mcmc;
+import nimblecas.function_arguments;
 
 namespace nimblecas {
 template <>

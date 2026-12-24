@@ -187,6 +187,8 @@ auto two_sided_ticks(double most) -> std::vector<plot::Tick> {
     return out;
 }
 
+}  // namespace
+
 auto set_two_sides(Options& o, double most) -> void {
     const auto ticks = two_sided_ticks(most > 0.0 ? most : 1.0);
     const double end = ticks.empty() ? 1.0 : ticks.back().value;
@@ -194,8 +196,6 @@ auto set_two_sides(Options& o, double most) -> void {
     preset(o.x_min, -end);
     preset(o.x_max, end);
 }
-
-}  // namespace
 
 auto paired_bars(const Series& left, const Series& right, std::span<const std::string> categories, const Options& options)
     -> Result<Scene> {

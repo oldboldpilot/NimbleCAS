@@ -5,7 +5,7 @@
 import std;
 import nimblecas.core;
 import nimblecas.symbolic;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 import nimblecas.matrix;
 import nimblecas.reader;
 import nimblecas.complex_expressions;

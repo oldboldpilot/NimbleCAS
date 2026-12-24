@@ -130,5 +130,20 @@ auto main() -> int {
                   t.expect(!eval_double(Expr::apply("csch", {Expr::integer(0)}), "x", 0.0).has_value(),
                            "csch(0) -> domain_error");
               })
+        .test("a_function_for_many_points",
+              [](TestContext& t) {
+                  // x^y - y at (2, 3) is 5; log(0) has no value, and neither has log(0)^0.
+                  const Expr x = Expr::symbol("x");
+                  const Expr y = Expr::symbol("y");
+                  const std::array<std::string_view, 2> names{"x", "y"};
+                  t.with(compile_double(Expr::sum({Expr::power(x, y), Expr::product({Expr::integer(-1), y})}), names), "x^y - y", [&](const auto& f) {
+                      t.expect(f(std::array{2.0, 3.0}) == 5.0, "8 - 3");
+                      t.expect(std::isnan(f(std::array{2.0})), "one value for two variables");
+                  });
+                  t.with(compile_double(Expr::power(Expr::apply("log", {x}), y), names), "log(x)^y", [&](const auto& f) {
+                      t.expect(std::isnan(f(std::array{0.0, 0.0})), "no value of a part, no value");
+                  });
+                  t.expect(!compile_double(Expr::symbol("z"), names), "z is no variable");
+              })
         .run();
 }

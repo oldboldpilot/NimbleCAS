@@ -15,7 +15,7 @@ import nimblecas.complex;
 import nimblecas.hypercomplex;
 import nimblecas.hypercomplex.signature;
 import nimblecas.hypercomplex_products;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 import nimblecas.symbolic;
 
 namespace nimblecas {

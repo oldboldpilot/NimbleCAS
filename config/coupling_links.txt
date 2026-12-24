@@ -3,28 +3,29 @@
 # "to split" marks what was there when the check came (2026-12-23, BL-049) and is still to be taken apart.
 nimblecas.big_elementary nimblecas.bigfloat its functions take and give BigFloat
 nimblecas.bigfloat nimblecas.bigint the mantissa is a BigInt
-nimblecas.bigrational nimblecas.bigint to split
+nimblecas.bigrational nimblecas.bigint numerator and denominator are BigInt, as members and as results
 nimblecas.clifford_algebra nimblecas.hypercomplex.signature an algebra is made from a Signature; that interface is this one struct and imports nothing
 nimblecas.collocation nimblecas.quadrature to split (goes with the one dense matrix type, BL-044)
 nimblecas.complex_expressions nimblecas.tensor_algebra.zero its functions give a Proof; that interface knows no tensors
-nimblecas.distributions nimblecas.rng to split
+nimblecas.distributions nimblecas.rng every distribution draws with a member function, a virtual one, that takes an Rng
 nimblecas.eigensolve nimblecas.dense_matrix its functions take and give this matrix; that interface is this one type and imports only core
 nimblecas.free_green nimblecas.dense_matrix its functions take and give this matrix; that interface is this one type and imports only core
+nimblecas.fuzz_exact.ratpoly nimblecas.fuzz_exact.rational exported again: a polynomial is drawn from its coefficients
 nimblecas.fuzz_graphs nimblecas.railway its template `checked` is made of the railway; a part for it was tried and compiles more, not less
 nimblecas.library.bigrational nimblecas.bigrational the part exists to convert this type; only those who convert it import the part
-nimblecas.linear_systems nimblecas.bigmatrix to split
-nimblecas.linear_systems nimblecas.bigratpoly to split
+nimblecas.library.ratpoly nimblecas.library.rational exported again: who converts polynomials converts their coefficients
 nimblecas.linear_systems nimblecas.dense_matrix its functions take and give this matrix; that interface is this one type and imports only core
-nimblecas.matrix nimblecas.ratpoly to split
+nimblecas.matrix nimblecas.ratpoly.rational the entries of the matrix are Rational
 nimblecas.matrix_functions nimblecas.matrix to split (goes with the one dense matrix type, BL-044)
 nimblecas.polyhedra nimblecas.computational_geometry.place gives a Place; that interface is this one enumeration and imports nothing
-nimblecas.port.linear_solver nimblecas.plugin to split
-nimblecas.simulation nimblecas.linear_systems to split
-nimblecas.simulation nimblecas.tape to split
+nimblecas.port.linear_solver nimblecas.plugin a port is an IPlugin
+nimblecas.ratpoly nimblecas.ratpoly.rational the coefficients are Rational; exported again for the users of polynomials
+nimblecas.simulation nimblecas.linear_systems linearize and operating_point give a StateSpace, which names only doubles now
+nimblecas.simulation nimblecas.symbolic the equations of a component are Expr
 nimblecas.sparse_solvers nimblecas.krylov.iteration takes MatVec and gives IterativeResult; that interface is these two types and imports nothing
 nimblecas.statbase nimblecas.dense_matrix its functions take and give this matrix; that interface is this one type and imports only core
 nimblecas.taskdag_sgee nimblecas.memo_dist to split
 nimblecas.taskdag_sgee nimblecas.taskdag_sched to split
-nimblecas.tensor_algebra nimblecas.tensor to split
+nimblecas.tensor_algebra nimblecas.tensor.metric its functions take a Metric; that interface is the type and its arrays
 nimblecas.thermodynamics nimblecas.symbolic its functions take and give Expr
-nimblecas.widefloat nimblecas.fixed_integer to split
+nimblecas.widefloat nimblecas.fixed_integer the fraction is a FixedInteger member, and the operations on it are inlined

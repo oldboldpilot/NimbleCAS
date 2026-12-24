@@ -13,7 +13,7 @@ import nimblecas.core;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.bigpowerseries;
-import nimblecas.ratpoly;       // int64 Rational, for the cross-check
+import nimblecas.ratpoly.rational;       // int64 Rational, for the cross-check
 import nimblecas.powerseries;   // int64 PowerSeries, for the cross-check
 import nimblecas.testing;
 

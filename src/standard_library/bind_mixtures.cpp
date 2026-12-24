@@ -20,6 +20,8 @@ static auto bind_mixtures_0(nimblecas::Library& library) -> void {
     library.add("mixtures", "van_t_hoff", [](const double& a0, const double& a1, const double& a2, const double& a3) { return van_t_hoff(a0, a1, a2, a3); });
     library.add("mixtures", "reaction_equilibrium", [](const std::span<const double>& a0, const std::span<const double>& a1, const double& a2, const double& a3) { return reaction_equilibrium(a0, a1, a2, a3); });
     library.add("mixtures", "reaction_equilibrium", [](const std::span<const double>& a0, const std::span<const double>& a1, const double& a2) { return reaction_equilibrium(a0, a1, a2); });
+    library.add("mixtures", "gibbs_equilibrium", [](const ValueTable& a0, const std::span<const double>& a1, const std::span<const double>& a2, const double& a3) { return gibbs_equilibrium(a0, a1, a2, a3); });
+    library.add("mixtures", "gibbs_equilibrium", [](const ValueTable& a0, const std::span<const double>& a1, const std::span<const double>& a2) { return gibbs_equilibrium(a0, a1, a2); });
 }
 }  // namespace nimblecas
 namespace nimblecas {

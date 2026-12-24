@@ -9,7 +9,7 @@ import nimblecas.matrix;
 import nimblecas.library;
 import nimblecas.library.dense_matrix;
 import nimblecas.library.matrix;
-import nimblecas.library.ratpoly;
+import nimblecas.library.rational;
 import nimblecas.matrix_functions;
 
 namespace nimblecas {

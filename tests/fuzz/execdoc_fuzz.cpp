@@ -132,8 +132,13 @@ auto sessions(std::int64_t seed) -> fuzz::Verdict {
     for (int i = 0; i < 6; ++i) {
         const std::string cell = statement(s);
         const auto read = first.referenced_bindings(cell);
-        if (!std::ranges::is_sorted(read, {}, &Bindings::value_type::first)) {
-            return "the read-set is not sorted";
+        // In the order of the session: what is substituted first can change a value.
+        auto next = first.bindings().begin();
+        for (const auto& [name, value] : read) {
+            next = std::ranges::find(next, first.bindings().end(), name, &Bindings::value_type::first);
+        }
+        if (!read.empty() && next == first.bindings().end()) {
+            return "the read-set is not in the order of the session";
         }
         const auto [result, delta] = first.execute_cell_tracked(cell);
         second.apply_bindings(delta);

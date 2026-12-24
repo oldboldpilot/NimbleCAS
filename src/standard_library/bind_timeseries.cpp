@@ -70,6 +70,9 @@ static auto bind_timeseries_0(nimblecas::Library& library) -> void {
     library.add("timeseries", "fit_garch", [](const std::span<const double>& a0, const std::size_t& a1, const std::size_t& a2) { return fit_garch(a0, a1, a2); });
     library.add("timeseries", "adf_test", [](const std::span<const double>& a0, const std::size_t& a1, const Deterministic& a2) { return adf_test(a0, a1, a2); });
     library.add("timeseries", "adf_test", [](const std::span<const double>& a0, const std::size_t& a1) { return adf_test(a0, a1); });
+    library.add("timeseries", "kpss_test", [](const std::span<const double>& a0, const Deterministic& a1, const std::optional<std::size_t>& a2) { return kpss_test(a0, a1, a2); });
+    library.add("timeseries", "kpss_test", [](const std::span<const double>& a0, const Deterministic& a1) { return kpss_test(a0, a1); });
+    library.add("timeseries", "kpss_test", [](const std::span<const double>& a0) { return kpss_test(a0); });
     library.add("timeseries", "fit_var", [](const RealMatrix& a0, const std::size_t& a1) { return fit_var(a0, a1); });
     library.add("timeseries", "fit_structural", [](const std::span<const double>& a0, const StructuralModel& a1) { return fit_structural(a0, a1); });
 }

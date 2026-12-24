@@ -10,6 +10,7 @@ import nimblecas.core;
 import nimblecas.bigrational;
 import nimblecas.bigdecimal;
 import nimblecas.finance;
+import nimblecas.finance.date;
 import nimblecas.finance.money;
 import nimblecas.fuzz;
 
@@ -739,6 +740,13 @@ auto main() -> int {
                   },
                   fuzz::integers(-2, 10'001), fuzz::integers(-1, 13), fuzz::integers(-1, 32))
         .function("Date::ymd", [](std::int64_t s) { return day(s).ymd(); }, serials)
+        .law("Date::on_calendar",
+             [](std::int64_t s) {
+                 const auto [y, m, d] = Date{s}.ymd();
+                 const bool made = Date::of(y, m, d) == Date{s};  // ymd stops at the ends
+                 return Date{s}.on_calendar() == made ? fuzz::pass() : fuzz::Verdict{std::format("the day {}", s)};
+             },
+             fuzz::integers(-800000, 3100000))
         .function("Date::operator<=>",
                   [](std::int64_t a, std::int64_t b) { return (day(a) <=> day(b)) < 0; }, serials,
                   serials)

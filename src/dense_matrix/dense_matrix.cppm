@@ -127,9 +127,7 @@ public:
             return {};
         }
         RowMatrix out = *this;
-        for (auto&& [sum, x] : std::views::zip(out.entries_, other.entries_)) {
-            sum += factor * x;
-        }
+        std::ranges::transform(out.entries_, other.entries_, out.entries_.begin(), [factor](const T& sum, const T& x) { return sum + factor * x; });
         return out;
     }
     [[nodiscard]] constexpr auto minus(const RowMatrix& other) const -> RowMatrix {
@@ -137,9 +135,7 @@ public:
             return {};
         }
         RowMatrix out = *this;
-        for (auto&& [left, x] : std::views::zip(out.entries_, other.entries_)) {
-            left -= x;
-        }
+        std::ranges::transform(entries_, other.entries_, out.entries_.begin(), std::minus{});
         return out;
     }
     [[nodiscard]] constexpr auto scaled(T factor) const -> RowMatrix {
@@ -155,9 +151,7 @@ public:
         for (std::size_t i = 0; i < out.rows_; ++i) {
             const auto target = out.row(i);
             for (std::size_t k = 0; const T factor : row(i)) {
-                for (auto&& [sum, x] : std::views::zip(target, other.row(k++))) {
-                    sum += factor * x;
-                }
+                std::ranges::transform(target, other.row(k++), target.begin(), [factor](const T& sum, const T& x) { return sum + factor * x; });
             }
         }
         return out;
@@ -167,9 +161,7 @@ public:
     [[nodiscard]] auto norm1() const -> double {
         std::vector<double> sums(cols_);
         for (std::size_t i = 0; i < rows_; ++i) {
-            for (auto&& [sum, x] : std::views::zip(sums, row(i))) {
-                sum += std::abs(x);
-            }
+            std::ranges::transform(sums, row(i), sums.begin(), [](double sum, T x) { return sum + std::abs(x); });
         }
         return std::ranges::fold_left(sums, 0.0, [](double best, double sum) { return best >= sum || std::isnan(best) ? best : sum; });
     }

@@ -26,18 +26,18 @@ a line break. It calls `McpServer::handle` for each line.
 |---|---|---|
 | `list_areas` | none | the areas of mathematics and computing that NimbleCAS covers, each with its modules. |
 | `list_features` | `of`: an area, a module or a question in words | for an area: its modules with a summary and groups of functions; for a module: each group with its functions and what they are used for, the limits, the tests and the page; for a question: the groups of functions that answer it. |
-| `describe_function` | `name`: `function`, `module.function`, `Class::member` or a module | the signature, the description, the kinds of the arguments and the reference page. For a module name, everything that the module exports. |
+| `describe_function` | `name`: `function`, `module.function`, `Class::member` or a module | the signature, the description, the kinds of the arguments, what can be given by name, and the reference page. For a module name, everything that the module exports. |
 | `find_similar` | `text` (a name, or a C++ declaration with its comment), `limit` (1 to 50, default 8) | declarations that may do the same, most alike first, with a likeness from 0 to 1. From 0.66 on the first may do the same. A name that exists comes first, with 1. |
 | `search_functions` | `query` (a question in words), `limit` (1 to 100, default 15) | functions that answer it, best first, found by meaning as [`catalog`](catalog.md) describes; of overloads, one. `callable` says whether `evaluate` can call the function. An out-of-range limit is an error (-32602). |
 | `read_reference` | `topic` (a question, a module or the name of a page such as `guides/physics`), `section` (the title of a section or a question about the page, optional) | with no section: the start of the page and the titles of its sections, or all of a short page; with the title of a section: that section, at most 20000 characters; with a section by a question: the section that answers it. With a question as the topic and no section: the section of all pages that answers it, at most about 3000 characters. |
-| `evaluate` | `text` | the value of an expression or a call, and whether it is exact (`exact`). A plot or diagram is also returned as a PNG image. |
+| `evaluate` | `text` | the value of an expression or a call, and whether it is exact (`exact`). A figure of `plot`, `charts`, `field_plots`, `space_plot`, `diagram`, `control_plots` or `draw` is also returned as a PNG image. |
 | `run_document` | `markdown` | the document run by [`execdoc`](execdoc.md) with the standard library, as HTML with inline SVG. |
 
 The protocol versions are 2025-06-18, 2025-03-26 and 2024-11-05. A client that asks for another version is given 2025-06-18.
 
 The syntax of the text in `evaluate` is described in [`library`](library.md). What can be called is
 described in [`standard_library`](standard_library.md), and the search is described in
-[`catalog`](catalog.md).
+[`catalog`](catalog.md). Every figure function is shown in the gallery at [`../guides/gallery.md`](../guides/gallery.md).
 
 ## Resources
 

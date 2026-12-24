@@ -8,6 +8,9 @@ continuous and discrete, with several inputs and outputs and with delays. Namesp
 module has its own types, adds double precision models and uses rationals of any size for the
 exact ones.
 
+The exact models and the exact root counts are in the interface `nimblecas.linear_systems.exact`, the Routh and Jury tables in
+`nimblecas.linear_systems.symbolic`, so that only their users depend on the exact numbers and on [`nimblecas.symbolic`](symbolic.md).
+
 ## Conventions
 
 - Polynomials are coefficient lists in **ascending** powers: `{2, 3, 1}` is `2 + 3s + s^2`.
@@ -86,8 +89,8 @@ exact ones.
 | Equations and norms | `sylvester`, `lyapunov`, `discrete_lyapunov`, `gramians`, `hankel_singular_values`, `h2_norm`, `hinf_norm` |
 | Sampling | `c2d` (zero-order hold, first-order hold, Tustin with prewarping, matched), `d2c` (Tustin) |
 | Reduction | `balanced_truncation`, `singular_perturbation`, `hankel_reduction`, `moments`, `moment_matching` |
-| Exact | `to_double`, `reduce`, `series`, `parallel`, `feedback`, `to_state_space`, `to_transfer`, `controllability_rank`, `observability_rank`, `minimal_realization`, `root_distribution`, `unit_circle_distribution` |
-| Symbolic | `routh_table`, `jury_table` |
+| Exact | `to_double`, `reduce`, `series`, `parallel`, `feedback`, `to_state_space`, `to_transfer`, `controllability_rank`, `observability_rank`, `minimal_realization`, `root_distribution`, `unit_circle_distribution`, `mobius_coefficients` |
+| Symbolic | `routh_table`, `jury_table`, which give a `RouthTable`; in the interface `nimblecas.linear_systems.symbolic` |
 
 `thin_svd(a)` returns the `SingularValues` of a real matrix, computed by the one-sided Jacobi kernel
 `real_jacobi_svd` of [`eigensolve`](eigensolve.md). The columns of `u` (of `v` when `a` has fewer rows

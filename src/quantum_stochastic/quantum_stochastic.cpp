@@ -6,7 +6,7 @@ module nimblecas.quantum_stochastic;
 import std;
 import nimblecas.core;
 import nimblecas.railway;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 import nimblecas.complex;
 import nimblecas.cmatrix;
 

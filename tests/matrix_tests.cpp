@@ -5,7 +5,7 @@ import std;
 import nimblecas.core;
 import nimblecas.railway;
 import nimblecas.matrix;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 import nimblecas.testing;
 
 using nimblecas::MathError;

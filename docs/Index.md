@@ -229,6 +229,7 @@ The wide-arithmetic tower — lifting the `int64` overflow ceiling (`int64 Ratio
 | `nimblecas.round_green` | [round_green.md](reference/round_green.md) | Discs, balls, shells, their outsides, wedges and screens, cylinders, the sphere, clamped plates. |
 | `nimblecas.planar_green` | [planar_green.md](reference/planar_green.md) | The plane by conformal maps: strips, sectors, ellipses, slits, polygons; harmonic functions and measure. |
 | `nimblecas.layer_potentials` | [layer_potentials.md](reference/layer_potentials.md) | Single and double layers, fields from boundary data, boundary integral equations on smooth curves. |
+| `nimblecas.particle_kernels` | [particle_kernels.md](reference/particle_kernels.md) | One quantum particle: the kernel of Mehler for any complex time in 1 to 100 dimensions, the Green function of Coulomb and its partial waves. |
 | `nimblecas.big_ball` | [big_ball.md](reference/big_ball.md) | Real numbers of any precision with a bound of their error, and the elementary functions of them. |
 | `nimblecas.big_complex` | [big_complex.md](reference/big_complex.md) | Complex numbers of any precision with a proved bound of their error: arithmetic, exponential, logarithm, roots, powers, sine and cosine of multiples of pi, roots of unity. |
 | `nimblecas.big_zeta` | [big_zeta.md](reference/big_zeta.md) | Gamma, log gamma, polygamma, and the zeta functions of Hurwitz (with derivatives), Riemann and Dirichlet, eta, beta, L-functions and the constants of Stieltjes, for complex arguments with any number of digits and a proved bound. |
@@ -358,6 +359,17 @@ Reasoning & algorithmics (search / logic / constraints on the `parallel` runtime
 | `nimblecas.surfaces` | [surfaces.md](reference/surfaces.md) | Classification of surfaces, group presentations with a budgeted triviality test, surgery homology, 4-manifold forms. |
 | `nimblecas.homotopy` | [homotopy.md](reference/homotopy.md) | Simplicial sets, Steenrod squares, Hopf invariant, Hurewicz, Sullivan minimal models, table of homotopy groups of spheres. |
 | `nimblecas.standard_library` | [standard_library.md](reference/standard_library.md) | Every function of NimbleCAS that text can call, bound automatically from the interfaces. |
+| `nimblecas.function_arguments` | [argument_readers.md](reference/argument_readers.md) | Functions of one, two or three variables, complex functions and conditions read from text. |
+| `nimblecas.space_arguments` | [argument_readers.md](reference/argument_readers.md) | Functions, fields, curves and surfaces of a point in space read from text. |
+| `nimblecas.color_arguments` | [argument_readers.md](reference/argument_readers.md) | Colours read from and written as text. |
+| `nimblecas.chart_arguments` | [argument_readers.md](reference/argument_readers.md) | Intervals of histograms read from and written as text. |
+| `nimblecas.graph_arguments` | [argument_readers.md](reference/argument_readers.md) | Graphs read from and written as text: records of edges, matrices of weights. |
+| `nimblecas.unit_arguments` | [argument_readers.md](reference/argument_readers.md) | Quantities and units read from and written as text. |
+| `nimblecas.system_arguments` | [argument_readers.md](reference/argument_readers.md) | Transfer functions of linear systems read from and written as text. |
+| `nimblecas.date_arguments` | [argument_readers.md](reference/argument_readers.md) | Dates read from and written as text. |
+| `nimblecas.tensor_arguments` | [argument_readers.md](reference/argument_readers.md) | Tensors read from and written as text. |
+| `nimblecas.root_arguments` | [argument_readers.md](reference/argument_readers.md) | Sums of square roots read from and written as text. |
+| `nimblecas.solid_arguments` | [argument_readers.md](reference/argument_readers.md) | Polyhedra read from and written as text. |
 | `nimblecas.library` | [library.md](reference/library.md) | Functions called by name with run-time values: text to values, checked arguments, evaluation of calls within expressions. |
 | `nimblecas.catalog` | [catalog.md](reference/catalog.md) | Every exported function, searchable by meaning; the registry of areas and features; declarations that do the same. |
 | `nimblecas.umbral` | [umbral.md](reference/umbral.md) | Umbral calculus over Q: delta operators, Sheffer, Appell and basic sequences, umbral composition, connection constants, Riordan arrays. |
@@ -500,6 +512,7 @@ Additional linear algebra, numerics & simulation:
 | `nimblecas.space_plot` | [space_plot.md](reference/space_plot.md) | Plots and charts in space with hidden surfaces: surfaces, curves, level sets, fields, solids, bars. |
 | `nimblecas.charts` | [charts.md](reference/charts.md) | Charts of data: bars, waterfall, bubbles, rings, radar, ternary, fits, quantiles, densities, dendrograms, tables, calendars, prices, word clouds. |
 | `nimblecas.field_plots` | [field_plots.md](reference/field_plots.md) | Plots of vector fields and complex functions: stream lines, line integral convolution, moved nets, conformal nets, Mandelbrot and Julia sets. |
+| `nimblecas.control_plots` | [control_plots.md](reference/control_plots.md) | The figures of control theory: Bode plots with margins and asymptotes, Nyquist and Nichols plots, singular values, root loci with asymptotes and damping lines, poles and zeros; in continuous and discrete time. |
 | `nimblecas.diagram` | [diagram.md](reference/diagram.md) | Graph drawing under five layouts, expression trees, state machines, commutative, block, Feynman and circuit diagrams, Venn, Gantt, tree map and Sankey; DOT and Mermaid export. |
 | `nimblecas.draw` | [draw.md](reference/draw.md) | Plots and diagrams with plain arguments, such as plot(sin(x), x, 0, 10), callable from text, documents and the MCP server. |
 | `nimblecas.svgplot` | [svgplot.md](reference/svgplot.md) | In-core standalone SVG-string plotter (line/scatter/function; exact data → pixel mapping). |

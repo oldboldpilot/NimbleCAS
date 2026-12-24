@@ -914,4 +914,19 @@ auto zeros(const StateSpace& system, double tolerance) -> Result<std::vector<Com
         });
 }
 
+auto mobius_coefficients(std::size_t n, std::size_t k) -> std::vector<std::int64_t> {
+    if (k > n || n > 60) {
+        return {};
+    }
+    std::vector<std::int64_t> term{1};
+    for (std::size_t f = 0; f < n; ++f) {
+        const std::int64_t c = f < k ? 1 : -1;
+        term.push_back(0);
+        for (std::size_t i = term.size() - 1; i > 0; --i) {
+            term.at(i) += c * term.at(i - 1);
+        }
+    }
+    return term;
+}
+
 }  // namespace nimblecas::lti

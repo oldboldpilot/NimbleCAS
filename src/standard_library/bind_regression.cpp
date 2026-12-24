@@ -19,6 +19,10 @@ struct Conversion<nimblecas::AnovaTable> {
     static inline auto to(const nimblecas::AnovaTable& x) -> Value { return Value{Record{Field{"rows", Conversion<std::remove_cvref_t<decltype(x.rows)>>::to(x.rows)}}}; }
 };
 template <>
+struct Conversion<nimblecas::ContrastResult> {
+    static inline auto to(const nimblecas::ContrastResult& x) -> Value { return Value{Record{Field{"estimate", Conversion<std::remove_cvref_t<decltype(x.estimate)>>::to(x.estimate)}, Field{"standard_error", Conversion<std::remove_cvref_t<decltype(x.standard_error)>>::to(x.standard_error)}, Field{"t", Conversion<std::remove_cvref_t<decltype(x.t)>>::to(x.t)}, Field{"df", Conversion<std::remove_cvref_t<decltype(x.df)>>::to(x.df)}, Field{"p_value", Conversion<std::remove_cvref_t<decltype(x.p_value)>>::to(x.p_value)}, Field{"p_value_scheffe", Conversion<std::remove_cvref_t<decltype(x.p_value_scheffe)>>::to(x.p_value_scheffe)}}}; }
+};
+template <>
 struct Conversion<nimblecas::ElasticNetFit> {
     static inline auto to(const nimblecas::ElasticNetFit& x) -> Value { return Value{Record{Field{"intercept", Conversion<std::remove_cvref_t<decltype(x.intercept)>>::to(x.intercept)}, Field{"coefficients", Conversion<std::remove_cvref_t<decltype(x.coefficients)>>::to(x.coefficients)}, Field{"objective", Conversion<std::remove_cvref_t<decltype(x.objective)>>::to(x.objective)}, Field{"duality_gap", Conversion<std::remove_cvref_t<decltype(x.duality_gap)>>::to(x.duality_gap)}, Field{"sweeps", Conversion<std::remove_cvref_t<decltype(x.sweeps)>>::to(x.sweeps)}}}; }
 };
@@ -42,6 +46,10 @@ struct Conversion<nimblecas::PAdjust> {
     static constexpr auto table = std::to_array<std::pair<std::string_view, nimblecas::PAdjust>>({{"bonferroni", nimblecas::PAdjust::bonferroni}, {"holm", nimblecas::PAdjust::holm}, {"hochberg", nimblecas::PAdjust::hochberg}, {"benjamini_hochberg", nimblecas::PAdjust::benjamini_hochberg}, {"benjamini_yekutieli", nimblecas::PAdjust::benjamini_yekutieli}});
     static inline auto from(const Value& v) -> std::optional<nimblecas::PAdjust> { return enumerator_from(v, table); }
     static inline auto to(nimblecas::PAdjust x) -> Value { return enumerator_to(x, table); }
+};
+template <>
+struct Conversion<nimblecas::PairComparison> {
+    static inline auto to(const nimblecas::PairComparison& x) -> Value { return Value{Record{Field{"first", Conversion<std::remove_cvref_t<decltype(x.first)>>::to(x.first)}, Field{"second", Conversion<std::remove_cvref_t<decltype(x.second)>>::to(x.second)}, Field{"difference", Conversion<std::remove_cvref_t<decltype(x.difference)>>::to(x.difference)}, Field{"standard_error", Conversion<std::remove_cvref_t<decltype(x.standard_error)>>::to(x.standard_error)}, Field{"p_value", Conversion<std::remove_cvref_t<decltype(x.p_value)>>::to(x.p_value)}, Field{"lower", Conversion<std::remove_cvref_t<decltype(x.lower)>>::to(x.lower)}, Field{"upper", Conversion<std::remove_cvref_t<decltype(x.upper)>>::to(x.upper)}}}; }
 };
 template <>
 struct Conversion<nimblecas::QuantileFit> {
@@ -71,11 +79,18 @@ namespace nimblecas {
 static auto bind_regression_0(nimblecas::Library& library) -> void {
     library.add("regression", "glm_separated", [](const RealMatrix& a0, const std::span<const double>& a1, const GlmFamily& a2) { return glm_separated(a0, a1, a2); });
     library.add("regression", "glm_predict", [](const RealMatrix& a0, const std::span<const double>& a1, const GlmLink& a2) { return glm_predict(a0, a1, a2); });
+    library.add("regression", "anova_one_way", [](const SampleGroups& a0) { return anova_one_way(a0); });
     library.add("regression", "anova_repeated_measures", [](const RealMatrix& a0) { return anova_repeated_measures(a0); });
+    library.add("regression", "linear_contrast", [](const SampleGroups& a0, const std::span<const double>& a1) { return linear_contrast(a0, a1); });
     library.add("regression", "adjust_p_values", [](const std::span<const double>& a0, const PAdjust& a1) { return adjust_p_values(a0, a1); });
     library.add("regression", "studentized_range_cdf", [](const double& a0, const std::size_t& a1, const double& a2) { return studentized_range_cdf(a0, a1, a2); });
     library.add("regression", "studentized_range_sf", [](const double& a0, const std::size_t& a1, const double& a2) { return studentized_range_sf(a0, a1, a2); });
     library.add("regression", "studentized_range_quantile", [](const double& a0, const std::size_t& a1, const double& a2) { return studentized_range_quantile(a0, a1, a2); });
+    library.add("regression", "tukey_hsd", [](const SampleGroups& a0, const double& a1) { return tukey_hsd(a0, a1); });
+    library.add("regression", "tukey_hsd", [](const SampleGroups& a0) { return tukey_hsd(a0); });
+    library.add("regression", "dunnett", [](const SampleGroups& a0, const std::size_t& a1, const double& a2) { return dunnett(a0, a1, a2); });
+    library.add("regression", "dunnett", [](const SampleGroups& a0, const std::size_t& a1) { return dunnett(a0, a1); });
+    library.add("regression", "dunnett", [](const SampleGroups& a0) { return dunnett(a0); });
     library.add("regression", "robust_regression", [](const RealMatrix& a0, const std::span<const double>& a1, const RobustLoss& a2, const double& a3) { return robust_regression(a0, a1, a2, a3); });
     library.add("regression", "robust_regression", [](const RealMatrix& a0, const std::span<const double>& a1, const RobustLoss& a2) { return robust_regression(a0, a1, a2); });
     library.add("regression", "quantile_regression", [](const RealMatrix& a0, const std::span<const double>& a1, const double& a2) { return quantile_regression(a0, a1, a2); });

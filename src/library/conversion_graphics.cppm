@@ -9,9 +9,11 @@ import nimblecas.library;
 
 export namespace nimblecas {
 
-// A plot or a diagram. The scene is shared, never changed.
+// A plot or a diagram. The scene is shared, never changed. The recipe says how a figure of layers was made, so
+// that several can be laid over each other; it does not count for equality.
 struct Graphic {
     std::shared_ptr<const graphics::Scene> scene;
+    std::shared_ptr<const Value> recipe{};
     [[nodiscard]] auto operator==(const Graphic& other) const -> bool {
         return scene == other.scene || (scene && other.scene && *scene == *other.scene);
     }

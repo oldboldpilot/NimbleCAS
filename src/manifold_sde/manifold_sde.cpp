@@ -9,7 +9,7 @@ import nimblecas.railway;
 import nimblecas.diff;
 import nimblecas.expr_operators;
 import nimblecas.linear_systems;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 import nimblecas.rng;
 import nimblecas.special;
 import nimblecas.stochastic_calculus;

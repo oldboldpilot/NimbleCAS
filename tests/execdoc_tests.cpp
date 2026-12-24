@@ -9,6 +9,7 @@ import nimblecas.latex;
 import nimblecas.execdoc;
 import nimblecas.render_checks;
 import nimblecas.library;
+import nimblecas.library.symbolic;
 import nimblecas.standard_library;
 import nimblecas.testing;
 
@@ -158,6 +159,15 @@ stats.mean(1, 2, 3)
                                none->contains("twice") && !three->contains("data-from-cache=\"true\""),
                            "each library its own results");
               })
+        .test("a_cache_minds_the_order_of_the_bindings",
+              [&](TestContext& t) {
+                  // Both first cells leave a = 2 b and b = 3, but only in the second is a bound first, and so b put into it.
+                  const std::string first = "```nimblecas\nb = b\na = 2*b\nb = 3\n```\n```nimblecas\na\n```";
+                  const std::string second = "```nimblecas\na = 2*b\nb = 3\n```\n```nimblecas\na\n```";
+                  DocumentCache cache;
+                  t.expect_that(run_document(first, cache), [](const std::string& html) { return !html.contains("\\(6\\)"); }, "b was bound before a");
+                  t.expect_that(run_document(second, cache), [](const std::string& html) { return html.contains("\\(6\\)"); }, "2 * 3");
+              })
         .test("single_cell_value_and_html",
               [&](TestContext& t) {
                   // A cell that binds x = 2 then evaluates x^2 + 1 -> 5.
@@ -301,6 +311,13 @@ stats.mean(1, 2, 3)
                                    (*second)[2].value->is_equivalent_to(Expr::integer(10)),
                                "f -> 10 after x changes to 9 (not the stale 6)");
                   }
+              })
+        .test("a_statement_goes_on_while_a_bracket_is_open",
+              [&](TestContext& t) {
+                  const auto cells = run_cells("```nimblecas\na = [1,\n  2, \")\",\n\n  4]\nb = (1 +\n2)\nb * 2\n```\n", nimblecas::standard_library());
+                  t.expect_that(cells, [](const auto& c) { return c.size() == 1 && !c.front().error && c.front().output == nimblecas::parse_value("6").value_or(nimblecas::Value{}); }, "three statements");
+                  // A bracket that nobody closes takes the rest of the cell, which is then an error.
+                  t.expect_that(run_cells("```nimblecas\nx = (1\n2\n```\n"), [](const auto& c) { return c.size() == 1 && c.front().error.has_value(); }, "an open bracket");
               })
         .test("cell_error_does_not_abort_document",
               [&](TestContext& t) {

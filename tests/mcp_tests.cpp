@@ -6,7 +6,7 @@ import fastjson;
 import nimblecas.catalog;
 import nimblecas.library;
 import nimblecas.library.matrix;
-import nimblecas.library.ratpoly;
+import nimblecas.library.rational;
 import nimblecas.standard_library;
 import nimblecas.mcp;
 import nimblecas.testing;
@@ -85,6 +85,8 @@ auto tools(TestContext& t) -> void {
         {R"("name":"differentiate")", R"("callable":true)"}, "search");
     has(t, s.handle(R"({"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"describe_function","arguments":{"name":"diff.differentiate"}}})"),
         {"call: diff.differentiate(<an expression>, <text, or a symbol>)", "reference: docs/reference/diff.md"}, "describe");
+    has(t, s.handle(R"({"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"describe_function","arguments":{"name":"plot.streamlines"}}})"),
+        {R"("name":"Plot::streamlines")", R"("callable":true)", "call: plot.streamlines(<", "by name: width: a real number; height: "}, "a layer and its options");
     has(t, s.handle(R"({"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"run_document","arguments":{"markdown":"# T\n```nimblecas\ndiff(x^2, x)\n```\n"}}})"),
         {"2", R"("isError":false)"}, "run_document");
 }
@@ -169,6 +171,8 @@ auto pictures(TestContext& t) -> void {
     has(t, evaluate(s, "plot(x^2, x, -1, 1)"),
         {R"("type":"image","data":"iVBORw0KGgo)", R"("mimeType":"image/png")", "graphic(640x480)", R"("isError":false)"},
         "a plot is an image");
+    has(t, evaluate(s, "space_plot.surface(x*y, -1, 1, -1, 1, title = \"a\", camera = {azimuth: 30})"), {R"("type":"image")", R"("isError":false)"}, "options by name");
+    has(t, evaluate(s, "plot.function(x, 0, 1, titel = \"a\")"), {R"("isError":true)", "there is no argument titel; the names are f, a, b"}, "a wrong name");
     has(t, s.handle(R"({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"run_document","arguments":{"markdown":"```nimblecas\ndata = [1, 2, 3]\nbar_chart(data)\n```"}}})"),
         {"<svg ", R"("isError":false)"}, "a document calls the library");
     McpServer tight(standard_library(), {.time_limit = std::chrono::seconds{60}, .max_picture = 100});

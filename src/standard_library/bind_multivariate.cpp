@@ -16,11 +16,27 @@ struct Conversion<nimblecas::CanonicalCorrelation> {
 };
 template <>
 struct Conversion<nimblecas::ClusterMerge> {
+    static constexpr std::string_view name = "a record of first, second, distance, size";
+    static constexpr auto members = std::to_array<std::string_view>({"first", "second", "distance", "size"});
+    static constexpr bool flat = false;
+    static inline auto visit(auto& x, auto& f) -> void { f("first", x.first, false); f("second", x.second, false); f("distance", x.distance, false); f("size", x.size, false); }
+    static inline auto from(const Value& v) -> std::optional<nimblecas::ClusterMerge> { return read_struct<nimblecas::ClusterMerge>(v); }
     static inline auto to(const nimblecas::ClusterMerge& x) -> Value { return Value{Record{Field{"first", Conversion<std::remove_cvref_t<decltype(x.first)>>::to(x.first)}, Field{"second", Conversion<std::remove_cvref_t<decltype(x.second)>>::to(x.second)}, Field{"distance", Conversion<std::remove_cvref_t<decltype(x.distance)>>::to(x.distance)}, Field{"size", Conversion<std::remove_cvref_t<decltype(x.size)>>::to(x.size)}}}; }
 };
 template <>
 struct Conversion<nimblecas::CovarianceSummary> {
     static inline auto to(const nimblecas::CovarianceSummary& x) -> Value { return Value{Record{Field{"means", Conversion<std::remove_cvref_t<decltype(x.means)>>::to(x.means)}, Field{"covariance", Conversion<std::remove_cvref_t<decltype(x.covariance)>>::to(x.covariance)}}}; }
+};
+template <>
+struct Conversion<nimblecas::DiscriminantKind> {
+    static constexpr std::string_view name = "one of linear, quadratic, as text";
+    static constexpr auto table = std::to_array<std::pair<std::string_view, nimblecas::DiscriminantKind>>({{"linear", nimblecas::DiscriminantKind::linear}, {"quadratic", nimblecas::DiscriminantKind::quadratic}});
+    static inline auto from(const Value& v) -> std::optional<nimblecas::DiscriminantKind> { return enumerator_from(v, table); }
+    static inline auto to(nimblecas::DiscriminantKind x) -> Value { return enumerator_to(x, table); }
+};
+template <>
+struct Conversion<nimblecas::DiscriminantModel> {
+    static inline auto to(const nimblecas::DiscriminantModel& x) -> Value { return Value{Record{Field{"kind", Conversion<std::remove_cvref_t<decltype(x.kind)>>::to(x.kind)}, Field{"priors", Conversion<std::remove_cvref_t<decltype(x.priors)>>::to(x.priors)}, Field{"means", Conversion<std::remove_cvref_t<decltype(x.means)>>::to(x.means)}, Field{"precisions", Conversion<std::remove_cvref_t<decltype(x.precisions)>>::to(x.precisions)}, Field{"log_determinants", Conversion<std::remove_cvref_t<decltype(x.log_determinants)>>::to(x.log_determinants)}}}; }
 };
 template <>
 struct Conversion<nimblecas::FactorModel> {
@@ -76,12 +92,15 @@ static auto bind_multivariate_0(nimblecas::Library& library) -> void {
     library.add("multivariate", "factor_analysis", [](const RealMatrix& a0, const std::size_t& a1) { return factor_analysis(a0, a1); });
     library.add("multivariate", "varimax", [](const RealMatrix& a0) { return varimax(a0); });
     library.add("multivariate", "canonical_correlation", [](const RealMatrix& a0, const RealMatrix& a1) { return canonical_correlation(a0, a1); });
+    library.add("multivariate", "fit_discriminant", [](const RealMatrix& a0, const std::span<const std::size_t>& a1, const DiscriminantKind& a2, const std::span<const double>& a3) { return fit_discriminant(a0, a1, a2, a3); });
+    library.add("multivariate", "fit_discriminant", [](const RealMatrix& a0, const std::span<const std::size_t>& a1, const DiscriminantKind& a2) { return fit_discriminant(a0, a1, a2); });
     library.add("multivariate", "hotelling_one_sample", [](const RealMatrix& a0, const std::span<const double>& a1) { return hotelling_one_sample(a0, a1); });
     library.add("multivariate", "hotelling_two_sample", [](const RealMatrix& a0, const RealMatrix& a1) { return hotelling_two_sample(a0, a1); });
     library.add("multivariate", "manova", [](const std::vector<RealMatrix>& a0) { return manova(a0); });
     library.add("multivariate", "k_means", [](const RealMatrix& a0, const std::size_t& a1, const std::uint64_t& a2, const std::size_t& a3) { return k_means(a0, a1, a2, a3); });
     library.add("multivariate", "k_means", [](const RealMatrix& a0, const std::size_t& a1, const std::uint64_t& a2) { return k_means(a0, a1, a2); });
     library.add("multivariate", "hierarchical_clustering", [](const RealMatrix& a0, const Linkage& a1) { return hierarchical_clustering(a0, a1); });
+    library.add("multivariate", "cut_dendrogram", [](const std::span<const ClusterMerge>& a0, const std::size_t& a1) { return cut_dendrogram(a0, a1); });
     library.add("multivariate", "gaussian_mixture", [](const RealMatrix& a0, const std::size_t& a1, const std::uint64_t& a2, const std::size_t& a3) { return gaussian_mixture(a0, a1, a2, a3); });
     library.add("multivariate", "gaussian_mixture", [](const RealMatrix& a0, const std::size_t& a1, const std::uint64_t& a2) { return gaussian_mixture(a0, a1, a2); });
     library.add("multivariate", "dbscan", [](const RealMatrix& a0, const double& a1, const std::size_t& a2) { return dbscan(a0, a1, a2); });

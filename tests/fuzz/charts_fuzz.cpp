@@ -86,6 +86,10 @@ auto draw(fuzz::Source& s, std::uint64_t kind) -> Result<Scene> {
             const auto table = any_table(s, 2, n, false);
             return paired_bars(table.front(), table.back(), maybe_names(s, n), o);
         }
+        case 34: {
+            const auto table = any_table(s, 2, n, true);
+            return paired_smooth_histogram(table.front(), table.back(), o);
+        }
         case 3: {
             const auto table = any_table(s, 2, n, true);
             return paired_histogram(table.front(), table.back(), s.below(30), o);
@@ -269,8 +273,8 @@ auto draw(fuzz::Source& s, std::uint64_t kind) -> Result<Scene> {
 auto any_chart(std::int64_t seed) -> fuzz::Verdict {
     fuzz::Source first(static_cast<std::uint64_t>(seed));
     fuzz::Source second(static_cast<std::uint64_t>(seed));
-    const std::uint64_t kind = first.below(34);
-    std::ignore = second.below(34);
+    const std::uint64_t kind = first.below(35);
+    std::ignore = second.below(35);
     const auto made = draw(first, kind);
     if (made != draw(second, kind)) {
         return "the same input gave two scenes";
@@ -547,6 +551,7 @@ auto main() -> int {
         .function("bar_groups", of_kind(0), seeds)
         .function("paired_bars", of_kind(2), seeds)
         .function("paired_histogram", of_kind(3), seeds)
+        .function("paired_smooth_histogram", of_kind(34), seeds)
         .function("rectangle_chart", of_kind(4), seeds)
         .function("waterfall_chart", of_kind(5), seeds)
         .function("pareto_chart", of_kind(6), seeds)

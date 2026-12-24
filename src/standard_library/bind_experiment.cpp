@@ -29,7 +29,10 @@ struct Conversion<nimblecas::TDesign> {
 namespace nimblecas {
 static auto bind_experiment_0(nimblecas::Library& library) -> void {
     library.add("experiment", "full_factorial", [](const std::span<const std::size_t>& a0) { return full_factorial(a0); });
+    library.add("experiment", "latin_square", [](const std::size_t& a0, const std::uint64_t& a1) { return latin_square(a0, a1); });
     library.add("experiment", "balanced_incomplete_blocks", [](const std::size_t& a0, const std::size_t& a1) { return balanced_incomplete_blocks(a0, a1); });
+    library.add("experiment", "central_composite", [](const std::size_t& a0, const std::size_t& a1, const std::optional<double>& a2) { return central_composite(a0, a1, a2); });
+    library.add("experiment", "central_composite", [](const std::size_t& a0, const std::size_t& a1) { return central_composite(a0, a1); });
     library.add("experiment", "box_behnken", [](const std::size_t& a0, const std::size_t& a1) { return box_behnken(a0, a1); });
     library.add("experiment", "d_optimal", [](const RealMatrix& a0, const std::size_t& a1, const std::uint64_t& a2, const std::size_t& a3) { return d_optimal(a0, a1, a2, a3); });
     library.add("experiment", "d_optimal", [](const RealMatrix& a0, const std::size_t& a1, const std::uint64_t& a2) { return d_optimal(a0, a1, a2); });

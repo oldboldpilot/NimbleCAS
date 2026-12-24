@@ -4,10 +4,10 @@
 module nimblecas.library.matrix;
 
 import std;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 import nimblecas.matrix;
 import nimblecas.library;
-import nimblecas.library.ratpoly;
+import nimblecas.library.rational;
 
 namespace nimblecas {
 

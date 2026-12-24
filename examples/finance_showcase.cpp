@@ -18,6 +18,7 @@ import nimblecas.railway;
 import nimblecas.bigrational;
 import nimblecas.bigdecimal;
 import nimblecas.finance;
+import nimblecas.finance.date;
 import nimblecas.finance.money;
 import nimblecas.currency;
 import nimblecas.pricing;

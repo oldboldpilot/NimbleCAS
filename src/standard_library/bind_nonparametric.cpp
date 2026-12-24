@@ -8,6 +8,7 @@ import nimblecas.dense_matrix;
 import nimblecas.library;
 import nimblecas.library.dense_matrix;
 import nimblecas.nonparametric;
+import nimblecas.function_arguments;
 
 namespace nimblecas {
 template <>
@@ -57,8 +58,11 @@ static auto bind_nonparametric_0(nimblecas::Library& library) -> void {
     library.add("nonparametric", "runs_test", [](const std::span<const double>& a0, const double& a1, const Alternative& a2, const PValueMethod& a3) { return runs_test(a0, a1, a2, a3); });
     library.add("nonparametric", "runs_test", [](const std::span<const double>& a0, const double& a1, const Alternative& a2) { return runs_test(a0, a1, a2); });
     library.add("nonparametric", "runs_test", [](const std::span<const double>& a0, const double& a1) { return runs_test(a0, a1); });
+    library.add("nonparametric", "ks_one_sample", [](const std::span<const double>& a0, const Cdf& a1, const PValueMethod& a2) { return ks_one_sample(a0, a1, a2); });
+    library.add("nonparametric", "ks_one_sample", [](const std::span<const double>& a0, const Cdf& a1) { return ks_one_sample(a0, a1); });
     library.add("nonparametric", "ks_two_sample", [](const std::span<const double>& a0, const std::span<const double>& a1, const PValueMethod& a2) { return ks_two_sample(a0, a1, a2); });
     library.add("nonparametric", "ks_two_sample", [](const std::span<const double>& a0, const std::span<const double>& a1) { return ks_two_sample(a0, a1); });
+    library.add("nonparametric", "anderson_darling", [](const std::span<const double>& a0, const Cdf& a1) { return anderson_darling(a0, a1); });
     library.add("nonparametric", "anderson_darling_normal", [](const std::span<const double>& a0) { return anderson_darling_normal(a0); });
     library.add("nonparametric", "shapiro_wilk", [](const std::span<const double>& a0) { return shapiro_wilk(a0); });
     library.add("nonparametric", "spearman", [](const std::span<const double>& a0, const std::span<const double>& a1, const Alternative& a2, const PValueMethod& a3) { return spearman(a0, a1, a2, a3); });
@@ -69,6 +73,7 @@ static auto bind_nonparametric_0(nimblecas::Library& library) -> void {
     library.add("nonparametric", "kendall", [](const std::span<const double>& a0, const std::span<const double>& a1) { return kendall(a0, a1); });
     library.add("nonparametric", "fisher_exact", [](const std::int64_t& a0, const std::int64_t& a1, const std::int64_t& a2, const std::int64_t& a3, const Alternative& a4) { return fisher_exact(a0, a1, a2, a3, a4); });
     library.add("nonparametric", "fisher_exact", [](const std::int64_t& a0, const std::int64_t& a1, const std::int64_t& a2, const std::int64_t& a3) { return fisher_exact(a0, a1, a2, a3); });
+    library.add("nonparametric", "fisher_exact_table", [](const CountTable& a0) { return fisher_exact_table(a0); });
     library.add("nonparametric", "mcnemar", [](const std::int64_t& a0, const std::int64_t& a1, const PValueMethod& a2, const bool& a3) { return mcnemar(a0, a1, a2, a3); });
     library.add("nonparametric", "mcnemar", [](const std::int64_t& a0, const std::int64_t& a1, const PValueMethod& a2) { return mcnemar(a0, a1, a2); });
     library.add("nonparametric", "mcnemar", [](const std::int64_t& a0, const std::int64_t& a1) { return mcnemar(a0, a1); });
