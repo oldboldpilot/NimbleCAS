@@ -19,6 +19,7 @@ Polynomials and numbers of Bernoulli and Euler, computed exactly, DLMF chapter 2
 | `tangent_number` | `auto tangent_number(std::int64_t n) -> Result<BigInt>` | T_n, with tan t = sum of T_n t^n / n!, DLMF 24.15(ii) |
 | `power_sum_polynomial` | `auto power_sum_polynomial(std::int64_t n) -> Result<BigRationalPoly>` | the polynomial S with S(m) = 1^n + 2^n + ... + m^n, DLMF 24.4(iii) |
 | `CyclotomicRational` | `struct CyclotomicRational { diophantine::CyclotomicInteger numerator; BigInt denominator; }` | a value of the form numerator / denominator, with the numerator in the cyclotomic integers |
+| `bernoulli_numbers` | `auto bernoulli_numbers(std::int64_t n) -> Result<std::vector<BigRational>>` | B_0 .. B_n together, for n up to 5000 |
 | `character_bernoulli_number` | `auto character_bernoulli_number(std::int64_t n, const diophantine::DirichletCharacter& chi) -> Result<CyclotomicRational>` | B_(n, chi) = f^(n - 1) sum over a = 1, ..., f of chi(a) B_n(a / f), for a character chi modulo f, DLMF 24.16(ii) |
 
 For `CyclotomicRational`, the denominator is positive and as small as possible. For a modulus f that is not the conductor of chi, the module returns the number as it is, with chi(a) = 0 for a not prime to f.
