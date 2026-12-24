@@ -13,6 +13,7 @@ import nimblecas.library.symbolic;
 import nimblecas.catalog;
 import nimblecas.execdoc;
 import nimblecas.graphics;
+import nimblecas.animation;
 
 namespace nimblecas {
 
@@ -37,7 +38,7 @@ constexpr std::string_view kTools = R"json([
 {"name":"list_features","description":"What an area or a module can do. For an area: its modules, each with a summary and its groups of functions. For a module: each group with its functions and what people use them for, the limits, the tests and the page. For a question in words: the groups of functions that answer it.","inputSchema":{"type":"object","properties":{"of":{"type":"string","description":"An area such as 'Graphs', a module such as 'fft', or a question"}},"required":["of"]}},
 {"name":"find_similar","description":"Before you write a function: what the library has already that does the same. Give a name ('graph.max_flow' or one that does not exist yet) or a C++ declaration with its comment. Returns the declarations that are most alike, with a likeness from 0 to 1; from 0.66 on the first may do the same.","inputSchema":{"type":"object","properties":{"text":{"type":"string","description":"A name, or a declaration such as: auto det(const Matrix& m) -> Result<Rational>; // the determinant"},"limit":{"type":"integer","minimum":1,"maximum":50,"description":"Default 8"}},"required":["text"]}},
 {"name":"read_reference","description":"The documentation: definitions, conventions, limits, errors and examples. With a question in words as the topic, the section of all pages that answers it. With a module such as 'fft' or a guide such as 'guides/statistics-and-simulation', the start of its page and the titles of its sections; with 'section' too, that section.","inputSchema":{"type":"object","properties":{"topic":{"type":"string","description":"A question, a module, or the name of a page"},"section":{"type":"string","description":"The title of a section of the page, or a question about it"}},"required":["topic"]}},
-{"name":"evaluate","description":"Evaluate an expression or call functions. Examples: 'bigcombinatorics.binomial(100, 50)', 'diff.differentiate(x^3, x)', 'stats.mean([1, 2, 4])', '(x + 1)^2 + x'. Lists are [a, b], a matrix is a list of rows, a polynomial is the list of its coefficients with the constant term first, text is in double quotes, a record is {name: value}. Arguments with a default, and the options of a figure, can be given by name after the others: 'plot.function(sin(x)/x, -20, 20, title = \"sinc\", y_range = [-0.5, 1])'; describe_function lists them. A graph is {edges: [[0, 1], [1, 2]]}, a quantity \"3 m/s\", a contract {spot: 100, strike: 105}. A figure of the modules plot, charts, field_plots, space_plot, diagram, control_plots and draw comes back as a PNG image; draw.overlay([figure, figure]) puts layers on one page.","inputSchema":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}},
+{"name":"evaluate","description":"Evaluate an expression or call functions. Examples: 'bigcombinatorics.binomial(100, 50)', 'diff.differentiate(x^3, x)', 'stats.mean([1, 2, 4])', '(x + 1)^2 + x'. Lists are [a, b], a matrix is a list of rows, a polynomial is the list of its coefficients with the constant term first, text is in double quotes, a record is {name: value}. Arguments with a default, and the options of a figure, can be given by name after the others: 'plot.function(sin(x)/x, -20, 20, title = \"sinc\", y_range = [-0.5, 1])'; describe_function lists them. A graph is {edges: [[0, 1], [1, 2]]}, a quantity \"3 m/s\", a contract {spot: 100, strike: 105}. A figure of the modules plot, charts, field_plots, space_plot, diagram, control_plots and draw comes back as a PNG image; draw.overlay([figure, figure]) puts layers on one page. draw.animate(figure with t, t, 0, 1) draws a figure for many values of t and comes back as a sheet of nine frames.","inputSchema":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}},
 {"name":"run_document","description":"Execute a Markdown document whose code cells are fenced as ```nimblecas and return it as HTML with the results. A cell can call every function evaluate can, bind the results to names, and draw every plot, chart and diagram, which are embedded as SVG.","inputSchema":{"type":"object","properties":{"markdown":{"type":"string"}},"required":["markdown"]}}
 ])json";
 
@@ -334,7 +335,9 @@ auto McpServer::evaluate(const std::string& text) -> Outcome {
                                               json_string(value->kind()), is_exact(*value)),
                     .failed = false};
         if (const auto graphic = value->get<Graphic>(); graphic && graphic->scene) {
-            const auto png = graphics::to_png(*graphic->scene);
+            // A reader of the answer sees one picture, so an animation comes as a sheet of its frames.
+            const auto png = graphic->animation ? animation::sheet(*graphic->animation).and_then([](const auto& page) { return graphics::to_png(page); })
+                                                : graphics::to_png(*graphic->scene);
             if (!png) {
                 return {.text = "the graphic cannot be drawn", .structured = {}, .failed = true};
             }

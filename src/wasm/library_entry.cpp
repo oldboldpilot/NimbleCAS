@@ -22,6 +22,7 @@ import std;
 import nimblecas.core;
 import nimblecas.execdoc;
 import nimblecas.graphics;
+import nimblecas.animation;
 import nimblecas.library;
 import nimblecas.library.graphics;
 import nimblecas.standard_library;
@@ -55,10 +56,10 @@ auto failure(MathError error, const std::string& message) -> Reply {
 }
 
 auto drawn(const Graphic& graphic) -> Result<Reply> {
-    return graphic.scene ? nimblecas::graphics::to_svg(*graphic.scene).transform([](std::string svg) {
-        return Reply{.kind = "graphic", .text = {}, .latex = {}, .picture = std::move(svg)};
-    })
-                         : nimblecas::make_error<Reply>(MathError::domain_error);
+    const auto svg = graphic.animation ? nimblecas::animation::to_svg(*graphic.animation)
+                     : graphic.scene   ? nimblecas::graphics::to_svg(*graphic.scene)
+                                       : nimblecas::make_error<std::string>(MathError::domain_error);
+    return svg.transform([](std::string picture) { return Reply{.kind = "graphic", .text = {}, .latex = {}, .picture = std::move(picture)}; });
 }
 
 auto shown(const execdoc::CellResult& cell) -> Result<Reply> {

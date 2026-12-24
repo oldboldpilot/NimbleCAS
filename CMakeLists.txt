@@ -1881,7 +1881,8 @@ target_sources(nimblecas_execdoc PUBLIC
 target_sources(nimblecas_execdoc PRIVATE src/execdoc/execdoc.cpp)
 target_link_libraries(nimblecas_execdoc
   PUBLIC nimblecas_reader nimblecas_latex nimblecas_diff nimblecas_simplify
-         nimblecas_symbolic nimblecas_core std_module nimblecas_library nimblecas_graphics)
+         nimblecas_symbolic nimblecas_core std_module nimblecas_library nimblecas_graphics
+  PRIVATE nimblecas_animation)
 
 # ---- nimblecas.mechanics : Hamiltonian mechanics, phase space, action-angle ----
 add_library(nimblecas_mechanics ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -2092,6 +2093,19 @@ target_link_libraries(nimblecas_render_checks PUBLIC std_module)
 add_executable(graphics_tests tests/graphics_tests.cpp)
 target_link_libraries(graphics_tests PRIVATE nimblecas_graphics nimblecas_render_checks nimblecas_core nimblecas_testing std_module)
 add_test(NAME graphics_tests COMMAND graphics_tests)
+
+# ---- nimblecas.animation : figures that move, as animated SVG and PNG ----
+add_library(nimblecas_animation ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_animation PUBLIC
+  FILE_SET CXX_MODULES FILES src/animation/animation.cppm)
+target_sources(nimblecas_animation PRIVATE src/animation/animation.cpp)
+target_link_libraries(nimblecas_animation
+  PUBLIC nimblecas_graphics nimblecas_core std_module
+  PRIVATE nimblecas_railway)
+add_executable(animation_tests tests/animation_tests.cpp)
+target_link_libraries(animation_tests
+  PRIVATE nimblecas_animation nimblecas_plot nimblecas_graphics nimblecas_render_checks nimblecas_core nimblecas_testing std_module)
+add_test(NAME animation_tests COMMAND animation_tests)
 
 # ---- nimblecas.plot : charts and function plots as graphics scenes ----
 add_library(nimblecas_plot ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -5084,6 +5098,7 @@ nimblecas_add_fuzz(normal_forms nimblecas_fuzz_exact nimblecas_matrix nimblecas_
                    nimblecas_bigrational nimblecas_bigratpoly nimblecas_ratpoly nimblecas_bigint)
 nimblecas_add_fuzz(graphics nimblecas_render_checks)
 nimblecas_add_fuzz(plot nimblecas_graphics nimblecas_scene_fuzz)
+nimblecas_add_fuzz(animation nimblecas_graphics nimblecas_render_checks nimblecas_scene_fuzz)
 nimblecas_add_fuzz(space_plot nimblecas_plot nimblecas_graphics nimblecas_polyhedra nimblecas_render_checks)
 nimblecas_add_fuzz(charts nimblecas_plot nimblecas_graphics nimblecas_multivariate nimblecas_scene_fuzz)
 nimblecas_add_fuzz(field_plots nimblecas_plot nimblecas_graphics nimblecas_scene_fuzz)
@@ -5216,14 +5231,14 @@ target_sources(nimblecas_standard_library PRIVATE
   src/standard_library/standard_library.cpp src/standard_library/figures.cpp ${NIMBLECAS_BINDING_SOURCES})
 target_link_libraries(nimblecas_standard_library
   PUBLIC nimblecas_library nimblecas_graphics nimblecas_core std_module
-  PRIVATE ${NIMBLECAS_BINDING_LIBRARIES})
+  PRIVATE ${NIMBLECAS_BINDING_LIBRARIES} nimblecas_animation nimblecas_railway)
 add_executable(standard_library_tests tests/standard_library_tests.cpp)
 target_link_libraries(standard_library_tests
   PRIVATE nimblecas_standard_library nimblecas_library nimblecas_graphics nimblecas_core nimblecas_testing std_module)
 add_test(NAME standard_library_tests COMMAND standard_library_tests)
 add_executable(gallery_tests tests/gallery_tests.cpp)
 target_link_libraries(gallery_tests
-  PRIVATE nimblecas_standard_library nimblecas_library nimblecas_execdoc nimblecas_plot nimblecas_graphics nimblecas_render_checks
+  PRIVATE nimblecas_standard_library nimblecas_library nimblecas_execdoc nimblecas_animation nimblecas_plot nimblecas_graphics nimblecas_render_checks
           nimblecas_core nimblecas_testing std_module)
 add_test(NAME gallery_tests COMMAND gallery_tests)
 nimblecas_add_fuzz(standard_library nimblecas_library nimblecas_graphics nimblecas_bigrational)
@@ -7054,7 +7069,7 @@ target_sources(nimblecas_mcp_server PRIVATE src/mcp/mcp.cpp src/mcp/reference.cp
 set_source_files_properties(src/mcp/pages.cpp PROPERTIES COMPILE_OPTIONS -Wno-c23-extensions)
 target_link_libraries(nimblecas_mcp_server
   PUBLIC nimblecas_library std_module
-  PRIVATE nimblecas_fastjson nimblecas_catalog nimblecas_execdoc nimblecas_symbolic nimblecas_bigrational
+  PRIVATE nimblecas_fastjson nimblecas_catalog nimblecas_execdoc nimblecas_animation nimblecas_symbolic nimblecas_bigrational
           nimblecas_graphics nimblecas_core)
 add_executable(nimblecas_mcp tools/nimblecas_mcp.cpp)
 target_link_libraries(nimblecas_mcp PRIVATE nimblecas_mcp_server nimblecas_standard_library std_module)

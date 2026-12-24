@@ -26,6 +26,20 @@ using Problem = std::optional<std::string>;
 // The bytes of a zlib stream, or nothing when it is not one this reader can read.
 [[nodiscard]] auto inflate(std::string_view stream) -> std::optional<std::string>;
 
+// The pictures that an animated PNG shows one after the other, each complete: pixels as red, green, blue and alpha, row by row.
+// Nothing for a file that is not sound, for a sequence number out of order, or a frame that leaves the page.
+struct Shown {
+    std::uint32_t width{0};
+    std::uint32_t height{0};
+    std::string pixels;
+    double seconds{0.0};
+};
+struct Played {
+    std::vector<Shown> frames;
+    std::uint32_t rounds{0};  // 0: without end
+};
+[[nodiscard]] auto apng_frames(std::string_view bytes) -> std::optional<Played>;
+
 // Compares with directory/name byte for byte. With NIMBLECAS_GOLDEN_UPDATE set, writes it.
 [[nodiscard]] auto golden_problem(const std::string& directory, const std::string& name, std::string_view bytes)
     -> Problem;

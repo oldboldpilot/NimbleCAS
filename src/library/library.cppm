@@ -488,6 +488,10 @@ auto describe_members(std::vector<std::string>& out) -> void {
 
 // --- The library -------------------------------------------------------------
 
+// Values by name, for an evaluation.
+using BoundNames = std::map<std::string, Value, std::less<>>;
+class Library;
+
 struct LibraryFunction {
     std::string module_name;
     std::string name;
@@ -496,6 +500,11 @@ struct LibraryFunction {
     // "name: what it must be" for what can be given by name. A function with options takes 2*pi and the like as a number.
     std::vector<std::string> options{};
     std::string class_name{};            // of a member function
+    // For a function that evaluates arguments itself, more than once and with names of its own, as an animation does with its figure: the
+    // first `held` arguments reach it as their text, and it is called with the library and the names that hold where the call stands.
+    // Then `invoke` is not used.
+    std::size_t held{0};
+    std::function<CallResult<Value>(const Library&, const BoundNames&, std::span<const Value>)> invoke_held{};
 };
 
 class Library {
@@ -520,6 +529,9 @@ public:
     // when several modules have it, or when the arguments fit none of its forms; otherwise what
     // the function returns.
     [[nodiscard]] auto call(std::string_view name, std::span<const Value> arguments) const -> CallResult<Value>;
+    [[nodiscard]] auto call(std::string_view name, std::span<const Value> arguments, const BoundNames& names) const -> CallResult<Value>;
+    // How many arguments the functions of this name take as text; 0 when there is none.
+    [[nodiscard]] auto held(std::string_view name) const -> std::size_t;
 
     // Evaluates text such as "gamma(5) / 2" or "[det([[1, 2], [3, 4]]), 7]": a value, in which
     // each call of a function of this library is replaced by its result. A call whose arguments do
@@ -529,7 +541,7 @@ public:
     // The same with names bound to values: a name standing alone, as an argument or in an
     // expression is replaced by its value. domain_error when a value that is no expression, such
     // as a list or a graphic, is used inside one.
-    using Names = std::map<std::string, Value, std::less<>>;
+    using Names = BoundNames;
     [[nodiscard]] auto evaluate(std::string_view text, const Names& names) const -> CallResult<Value>;
 
     // Changes whenever a function is added; two libraries never share a value, except copies.
