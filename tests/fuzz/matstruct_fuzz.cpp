@@ -121,6 +121,16 @@ auto hessenberg(const Matrix& a) -> fuzz::Verdict {
     return fuzz::pass();
 }
 
+// The blocks {{a, b}, {c}}: b has the rows of a and the columns of c, but for one case in four.
+[[nodiscard]] auto upper_blocks(const fuzz::Domain<Rational>& entries) -> fuzz::Domain<std::vector<Matrix>> {
+    return {.draw = [entries](fuzz::Source& s) {
+        const auto matrix = [&](std::size_t rows, std::size_t cols) { return fuzz::matrices(rows, rows, cols, cols, entries).draw(s); };
+        const std::array<std::size_t, 4> size{s.below(4), s.below(4), s.below(4), s.below(4)};
+        const std::size_t off = s.chance(0.25) ? 1 : 0;
+        return std::vector{matrix(size[0], size[1]), matrix(size[0] + off, size[2]), matrix(size[3], size[2])};
+    }};
+}
+
 auto blocks(const Matrix& a, const Matrix& b, const Matrix& c) -> fuzz::Verdict {
     const std::vector<std::size_t> sizes{a.rows(), c.rows()};
     const auto diag = block_diagonal({a, c});
@@ -168,10 +178,8 @@ auto main() -> int {
                   [](const Matrix& a, const Matrix& b) { return block_diagonal({a, b}); }, any,
                   any)
         .function("block_upper_triangular",
-                  [](const Matrix& a, const Matrix& b, const Matrix& c) {
-                      return block_upper_triangular({{a, b}, {c}});
-                  },
-                  any, any, any)
+                  [](const std::vector<Matrix>& m) { return block_upper_triangular({{m.at(0), m.at(1)}, {m.at(2)}}); },
+                  upper_blocks(entries))
         .function("is_block_diagonal",
                   [](const Matrix& a, const std::vector<std::size_t>& s) {
                       return is_block_diagonal(a, s);

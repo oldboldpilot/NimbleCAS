@@ -278,6 +278,7 @@ auto Settings::from_environment(std::size_t default_iterations) -> Settings {
             .iterations = static_cast<std::size_t>(
                 environment("NIMBLECAS_FUZZ_ITERATIONS").value_or(default_iterations)),
             .trace = environment("NIMBLECAS_FUZZ_TRACE").value_or(0) != 0,
+            .counts = environment("NIMBLECAS_FUZZ_COUNTS").value_or(0) != 0,
             .only = environment_text("NIMBLECAS_FUZZ_ONLY"),
             .time_limit = kTimeLimit};
 }
