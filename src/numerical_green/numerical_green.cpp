@@ -46,7 +46,7 @@ namespace {
 using std::views::iota;
 auto indices(std::size_t n) { return iota(std::size_t{0}, n); }
 auto require(bool condition, MathError error = MathError::domain_error) -> Result<void> { return condition ? Result<void>{} : std::unexpected(error); }
-auto finite(const ZMatrix& m, MathError error) -> Result<ZMatrix> { return require(m.is_finite(), error).transform([&] { return m; }); }
+auto finite(const ZMatrix& m, MathError error) -> Result<ZMatrix> { return require(m.finite(), error).transform([&] { return m; }); }
 
 auto nodes() -> const std::vector<double>& {
     static const std::vector<double> all = indices(kDegree + 1) | std::views::transform([](std::size_t j) { return -std::cos(std::numbers::pi * static_cast<double>(j) / kDegree); }) | std::ranges::to<std::vector<double>>();
@@ -60,7 +60,7 @@ auto integration() -> const Result<DenseMatrix>& {
 // The interpolant at t.
 auto interpolated(const Panel& p, const std::vector<ZMatrix>& values, double t) -> ZMatrix {
     const double x = (2.0 * t - p.from - p.to) / (p.to - p.from);
-    ZMatrix sum = ZMatrix::zero(values.front().rows, values.front().cols);
+    ZMatrix sum(values.front().rows(), values.front().cols());
     double weights = 0.0;
     double sign = 1.0;
     for (const auto& [j, pair] : std::views::enumerate(std::views::zip(nodes(), values))) {
@@ -83,7 +83,7 @@ auto resolved(const std::vector<ZMatrix>& values, double size = 0.0) -> bool {
         largest = std::max(largest, v.norm1());
     }
     const auto coefficient = [&](std::size_t k) {
-        ZMatrix sum = ZMatrix::zero(values.front().rows, values.front().cols);
+        ZMatrix sum(values.front().rows(), values.front().cols());
         for (const auto& [j, v] : std::views::enumerate(values)) {
             const double end = j == 0 || static_cast<std::size_t>(j) == kDegree ? 0.5 : 1.0;
             sum = sum.plus(v.scaled(end * std::cos(std::numbers::pi * static_cast<double>(k * static_cast<std::size_t>(j)) / kDegree)));
@@ -102,7 +102,7 @@ auto panel_on(const SystemProblem& problem, const std::optional<VectorOfTime>& f
     const double inside = half * 1e-14;
     const auto time = [&](double x) { return x == -1.0 ? from + inside : x == 1.0 ? to - inside : from + half * (x + 1.0); };
     const auto matrices = try_transform(nodes(), [&](double x) {
-        return problem.a(time(x)).and_then([&](const ZMatrix& a) { return require(a.rows == n && a.cols == n).and_then([&] { return finite(a, MathError::domain_error); }); });
+        return problem.a(time(x)).and_then([&](const ZMatrix& a) { return require(a.rows() == n && a.cols() == n).and_then([&] { return finite(a, MathError::domain_error); }); });
     });
     const auto loads = try_transform(nodes(), [&](double x) -> Result<ComplexVector> {
         return !f ? Result<ComplexVector>{ComplexVector(n)} : f.value_or(VectorOfTime{})(time(x)).and_then([&](const ComplexVector& v) {
@@ -111,7 +111,7 @@ auto panel_on(const SystemProblem& problem, const std::optional<VectorOfTime>& f
     });
     return zip_results(matrices, loads, integration()).and_then(unpacked([&](const std::vector<ZMatrix>& a, const std::vector<ComplexVector>& load, const DenseMatrix& s) {
         ZMatrix m = ZMatrix::identity(count * n);
-        ZMatrix right = ZMatrix::zero(count * n, n + 1);
+        ZMatrix right(count * n, n + 1);
         for (const std::size_t i : indices(count)) {
             for (const std::size_t j : indices(count)) {
                 const ComplexDouble w = half * s(i, j);
@@ -133,8 +133,8 @@ auto panel_on(const SystemProblem& problem, const std::optional<VectorOfTime>& f
             Panel out{.from = from, .to = to, .flow = {}, .load = {}};
             double growth = 0.0;
             for (const std::size_t i : indices(count)) {
-                ZMatrix y = ZMatrix::zero(n, n);
-                ZMatrix v = ZMatrix::zero(n, 1);
+                ZMatrix y(n, n);
+                ZMatrix v(n, 1);
                 for (const std::size_t p : indices(n)) {
                     const std::size_t row = i * n + p;
                     v(p, 0) = x(row, n);
@@ -147,7 +147,7 @@ auto panel_on(const SystemProblem& problem, const std::optional<VectorOfTime>& f
                 out.load.push_back(std::move(v));
             }
             const bool flat = std::ranges::all_of(out.load, [](const ZMatrix& v) { return v.norm1() == 0.0; });
-            const bool good = x.is_finite() && growth <= kGrowth && resolved(out.flow) && (flat || resolved(out.load, load_size));
+            const bool good = x.finite() && growth <= kGrowth && resolved(out.flow) && (flat || resolved(out.load, load_size));
             return good ? std::optional{std::move(out)} : std::nullopt;
         }).or_else([](MathError) { return Result<std::optional<Panel>>{std::nullopt}; });
     }));
@@ -205,16 +205,16 @@ auto panels_between(const SystemProblem& problem, const std::optional<VectorOfTi
 }
 
 auto put(ZMatrix& into, std::size_t row, std::size_t column, const ZMatrix& block) -> void {
-    for (const std::size_t i : indices(block.rows)) {
+    for (const std::size_t i : indices(block.rows())) {
         const std::size_t r = row + i;
-        for (const std::size_t j : indices(block.cols)) {
+        for (const std::size_t j : indices(block.cols())) {
             const std::size_t c = column + j;
             into(r, c) += block(i, j);
         }
     }
 }
 auto block_of(const ZMatrix& from, std::size_t row, std::size_t column, std::size_t rows, std::size_t cols) -> ZMatrix {
-    ZMatrix out = ZMatrix::zero(rows, cols);
+    ZMatrix out(rows, cols);
     for (const std::size_t i : indices(rows)) {
         const std::size_t r = row + i;
         for (const std::size_t j : indices(cols)) {
@@ -228,7 +228,7 @@ auto block_of(const ZMatrix& from, std::size_t row, std::size_t column, std::siz
 // Conditions first; then y(k + 1) - Y(end of k) y(k) = the load of the panel k.
 auto states_matrix(const SystemProblem& problem, const std::vector<Panel>& panels) -> ZMatrix {
     const std::size_t n = problem.dimension;
-    ZMatrix m = ZMatrix::zero((panels.size() + 1) * n, (panels.size() + 1) * n);
+    ZMatrix m((panels.size() + 1) * n, (panels.size() + 1) * n);
     for (const auto& [t, w] : std::views::zip(problem.points, problem.weights)) {
         const auto k = static_cast<std::size_t>(std::ranges::count_if(panels, [&](const Panel& p) { return p.to <= t + kSame * (problem.to - problem.from); }));
         put(m, 0, k * n, w);
@@ -244,7 +244,7 @@ auto states_matrix(const SystemProblem& problem, const std::vector<Panel>& panel
 auto check(const SystemProblem& p) -> Result<void> {
     const std::size_t n = p.dimension;
     const auto inside = [&](double t) { return t >= p.from && t <= p.to; };
-    const auto good_weight = [&](const ZMatrix& w) { return w.rows == n && w.cols == n && w.is_finite(); };
+    const auto good_weight = [&](const ZMatrix& w) { return w.rows() == n && w.cols() == n && w.finite(); };
     return require(p.a && n >= 1 && std::isfinite(p.from) && std::isfinite(p.to) && p.from < p.to && !p.points.empty() && p.points.size() == p.weights.size() && p.points.size() <= 50 && p.breaks.size() <= 200 &&
                    std::ranges::adjacent_find(p.points, std::ranges::greater_equal{}) == p.points.end() && std::ranges::all_of(p.points, inside) && std::ranges::all_of(p.breaks, inside) && std::ranges::all_of(p.weights, good_weight));
 }
@@ -300,7 +300,7 @@ auto companion(const DifferentialOperator& op, double rate, std::size_t dimensio
         const std::size_t n = op.size() - 1;
         const ComplexDouble leading = op.back()(x);
         return require(std::abs(leading) > 0.0).transform([&] {
-            ZMatrix a = ZMatrix::zero(dimension, dimension);
+            ZMatrix a(dimension, dimension);
             for (std::size_t k = 0; k + 1 < n; ++k) {
                 const std::size_t next = k + 1;
                 a(k, next) = rate;
@@ -319,7 +319,7 @@ auto as_system(const NumericalProblem& p, double rate, std::size_t dimension) ->
     const std::vector<double> powers = powers_of(rate, p.op.size() - 1);
     std::vector<ZMatrix> weights;
     for (const std::size_t j : indices(p.points.size())) {
-        ZMatrix w = ZMatrix::zero(dimension, dimension);
+        ZMatrix w(dimension, dimension);
         for (const auto& [row, c] : std::views::enumerate(p.conditions)) {
             for (const auto& [k, pair] : std::views::enumerate(std::views::zip(c.weights[j], powers))) {
                 w(static_cast<std::size_t>(row), static_cast<std::size_t>(k)) = std::get<0>(pair) * std::get<1>(pair);
@@ -389,9 +389,9 @@ auto orthonormal(const std::vector<Function>& functions, const std::vector<Panel
 
 // The right singular vectors of singular values that are 0 to rounding.
 auto null_space(const ZMatrix& m) -> Result<std::vector<ComplexVector>> {
-    DenseMatrix a(m.rows, m.cols);
-    for (const std::size_t i : indices(m.rows)) {
-        for (const std::size_t j : indices(m.cols)) {
+    DenseMatrix a(m.rows(), m.cols());
+    for (const std::size_t i : indices(m.rows())) {
+        for (const std::size_t j : indices(m.cols())) {
             a(i, j) = m(i, j);
         }
     }
@@ -414,7 +414,7 @@ auto NumericalCurve::at(double t) const -> Result<ComplexVector> {
     const std::vector<Panel>& panels = curve_->panels;
     return require(t >= panels.front().from && t <= panels.back().to).transform([&] {
         const Panel& p = panels[panel_index(panels, t)];
-        return interpolated(p, p.flow, t).data;
+        return interpolated(p, p.flow, t).column(0);
     });
 }
 
@@ -422,7 +422,7 @@ auto NumericalSystemGreen::make(SystemProblem problem) -> Result<NumericalSystem
     // One with null functions has two more functions for each of them.
     return check(problem).and_then([&] { return require(problem.dimension <= 3 * kMostFunctions); }).and_then([&] { return panels_between(problem, std::nullopt, cuts_of(problem)); }).and_then([&](std::vector<Panel> panels) {
         const ZMatrix m = states_matrix(problem, panels);
-        return dense_solve(m, ZMatrix::identity(m.rows)).and_then([&](ZMatrix inverse) {
+        return dense_solve(m, ZMatrix::identity(m.rows())).and_then([&](ZMatrix inverse) {
             const double condition = m.norm1() * inverse.norm1();
             return require(condition < kSingular).transform([&] { return NumericalSystemGreen{std::make_shared<const Mesh>(Mesh{.problem = std::move(problem), .panels = std::move(panels), .inverse = std::move(inverse), .condition = condition})}; });
         });
@@ -456,8 +456,8 @@ auto NumericalSystemGreen::solve(const VectorOfTime& f, const ComplexVector& c, 
     cuts.append_range(breaks);
     return require(f && c.size() == n && std::ranges::all_of(breaks, [&](double b) { return b >= problem.from && b <= problem.to; }) && breaks.size() <= 200).and_then([&] { return panels_between(problem, f, std::move(cuts)); }).and_then([&](std::vector<Panel> panels) {
         const ZMatrix m = states_matrix(problem, panels);
-        ZMatrix right = ZMatrix::zero(m.rows, 1);
-        put(right, 0, 0, {.rows = n, .cols = 1, .data = c});
+        ZMatrix right(m.rows(), 1);
+        put(right, 0, 0, ZMatrix(n, 1, c));
         for (const auto& [k, p] : std::views::enumerate(panels)) {
             put(right, (static_cast<std::size_t>(k) + 1) * n, 0, p.load.back());
         }
@@ -572,7 +572,7 @@ auto NumericalGreen::make_generalized(const NumericalProblem& problem) -> Result
             auto place = std::ranges::find(more.points, t);
             if (place == more.points.end()) {
                 place = more.points.insert(std::ranges::lower_bound(more.points, t), t);
-                more.weights.insert(std::next(more.weights.begin(), std::distance(more.points.begin(), place)), ZMatrix::zero(all, all));
+                more.weights.insert(std::next(more.weights.begin(), std::distance(more.points.begin(), place)), ZMatrix(all, all));
             }
             ZMatrix& weight = *std::next(more.weights.begin(), std::distance(more.points.begin(), place));
             for (const std::size_t i : indices(count)) {

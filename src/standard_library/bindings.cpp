@@ -185,6 +185,7 @@ auto bind_nuclear(Library& library) -> void;
 auto bind_numbertheory(Library& library) -> void;
 auto bind_numeigen(Library& library) -> void;
 auto bind_numeric(Library& library) -> void;
+auto bind_numeric_forms(Library& library) -> void;
 auto bind_odesolve(Library& library) -> void;
 auto bind_operator_method(Library& library) -> void;
 auto bind_operator_theory(Library& library) -> void;
@@ -478,6 +479,7 @@ auto bind_all(Library& library) -> void {
     bind_numbertheory(library);
     bind_numeigen(library);
     bind_numeric(library);
+    bind_numeric_forms(library);
     bind_odesolve(library);
     bind_operator_method(library);
     bind_operator_theory(library);

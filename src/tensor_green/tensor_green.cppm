@@ -16,8 +16,7 @@ export module nimblecas.tensor_green;
 
 import std;
 import nimblecas.core;
-import nimblecas.linear_systems;
-import nimblecas.matrix_functions;
+import nimblecas.dense_matrix;
 
 export namespace nimblecas::green {
 
@@ -29,26 +28,26 @@ struct ElasticSolid {
     double shear = 1.0;
     double poisson = 0.25;
 };
-[[nodiscard]] auto kelvin_tensor(const ElasticSolid& solid, Vector x) -> Result<lti::RealMatrix>;
+[[nodiscard]] auto kelvin_tensor(const ElasticSolid& solid, Vector x) -> Result<RealMatrix>;
 // The traction on a surface with this unit normal at x, component i for the force j at the origin: over a closed surface around the origin, with
 // the normal outward, its integral is -I. In 2 and 3 dimensions. For poisson = 1/2 this is the stress of the flow of Stokes.
-[[nodiscard]] auto traction_tensor(double poisson, Vector x, Vector normal) -> Result<lti::RealMatrix>;
+[[nodiscard]] auto traction_tensor(double poisson, Vector x, Vector normal) -> Result<RealMatrix>;
 // The same solid with the density in time-harmonic motion: L u - density frequency^2 u, outgoing for exp(-i w t).
 [[nodiscard]] auto elastic_wave_tensor(const ElasticSolid& solid, double density, double frequency, Vector x) -> Result<ZMatrix>;
 
 // -viscosity Laplacian(u) + grad p with div u = 0. The pressure p_j = x_j / (area of the unit sphere r^n) is that of all flows below too.
-[[nodiscard]] auto stokes_tensor(double viscosity, Vector x) -> Result<lti::RealMatrix>;
+[[nodiscard]] auto stokes_tensor(double viscosity, Vector x) -> Result<RealMatrix>;
 [[nodiscard]] auto stokes_pressure(Vector x) -> Result<std::vector<double>>;
 // -viscosity Laplacian(u) + drag u + grad p: a porous medium, or for drag = -i w density an oscillating flow. For small drag the difference of two
 // kernels loses digits like viscosity / (|drag| r^2).
 [[nodiscard]] auto brinkman_tensor(double viscosity, std::complex<double> drag, Vector x) -> Result<ZMatrix>;
 // -viscosity Laplacian(u) + density (stream . grad) u + grad p in 2 and 3 dimensions, for a stream that is not 0. In the plane the digits lost for a slow
 // stream are like viscosity / (density |stream| r).
-[[nodiscard]] auto oseen_tensor(double viscosity, double density, Vector stream, Vector x) -> Result<lti::RealMatrix>;
+[[nodiscard]] auto oseen_tensor(double viscosity, double density, Vector stream, Vector x) -> Result<RealMatrix>;
 
 // The flow of Stokes over the wall x_3 = 0 with u = 0 there, for x and source above it (three dimensions).
-[[nodiscard]] auto wall_stokes_tensor(double viscosity, Vector x, Vector source) -> Result<lti::RealMatrix>;
+[[nodiscard]] auto wall_stokes_tensor(double viscosity, Vector x, Vector source) -> Result<RealMatrix>;
 // The solid x_3 > 0 whose surface is free but for a force at the origin on it: Boussinesq for j = 3, Cerruti for j = 1, 2.
-[[nodiscard]] auto surface_load_tensor(const ElasticSolid& solid, Vector x) -> Result<lti::RealMatrix>;
+[[nodiscard]] auto surface_load_tensor(const ElasticSolid& solid, Vector x) -> Result<RealMatrix>;
 
 }  // namespace nimblecas::green

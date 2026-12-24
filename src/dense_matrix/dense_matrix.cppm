@@ -68,6 +68,19 @@ public:
         return out;
     }
 
+    // The same from the entries row by row: domain_error unless there are rows * cols finite ones.
+    [[nodiscard]] static constexpr auto from_entries(std::size_t rows, std::size_t cols, std::vector<T> entries) -> Result<RowMatrix> {
+        const bool fits = cols == 0 ? entries.empty() : entries.size() % cols == 0 && entries.size() / cols == rows;
+        RowMatrix out(rows, cols, std::move(entries));
+        return fits && out.finite() ? Result<RowMatrix>{std::move(out)} : make_error<RowMatrix>(MathError::domain_error);
+    }
+    // A complex matrix from real entries.
+    [[nodiscard]] static constexpr auto from_real(std::size_t rows, std::size_t cols, std::span<const double> entries) -> Result<RowMatrix>
+        requires(!std::same_as<T, double>)
+    {
+        return from_entries(rows, cols, std::vector<T>(entries.begin(), entries.end()));
+    }
+
     [[nodiscard]] constexpr auto rows() const noexcept -> std::size_t { return rows_; }
     [[nodiscard]] constexpr auto cols() const noexcept -> std::size_t { return cols_; }
     [[nodiscard]] constexpr auto row(std::size_t i) -> std::span<T> { return std::span{entries_}.subspan(i * cols_, cols_); }
@@ -119,6 +132,16 @@ public:
         }
         return out;
     }
+    [[nodiscard]] constexpr auto minus(const RowMatrix& other) const -> RowMatrix {
+        if (rows_ != other.rows_ || cols_ != other.cols_) {
+            return {};
+        }
+        RowMatrix out = *this;
+        for (auto&& [left, x] : std::views::zip(out.entries_, other.entries_)) {
+            left -= x;
+        }
+        return out;
+    }
     [[nodiscard]] constexpr auto scaled(T factor) const -> RowMatrix {
         RowMatrix out = *this;
         std::ranges::for_each(out.entries_, [factor](T& x) { x *= factor; });
@@ -140,6 +163,25 @@ public:
         return out;
     }
 
+    // The largest sum of absolute values in a column; NaN when an entry is NaN.
+    [[nodiscard]] auto norm1() const -> double {
+        std::vector<double> sums(cols_);
+        for (std::size_t i = 0; i < rows_; ++i) {
+            for (auto&& [sum, x] : std::views::zip(sums, row(i))) {
+                sum += std::abs(x);
+            }
+        }
+        return std::ranges::fold_left(sums, 0.0, [](double best, double sum) { return best >= sum || std::isnan(best) ? best : sum; });
+    }
+    // The root of the sum of the squares, also where a square leaves the range of a double.
+    [[nodiscard]] auto frobenius() const -> double {
+        const double scale = std::ranges::fold_left(entries_, 0.0, [](double most, T x) { return std::max(most, std::abs(x)); });
+        if (scale == 0.0 || !std::isfinite(scale)) {
+            return scale;
+        }
+        return scale * std::sqrt(std::ranges::fold_left(entries_, 0.0, [scale](double sum, T x) { return sum + std::norm(x / scale); }));
+    }
+
     [[nodiscard]] constexpr auto operator==(const RowMatrix&) const -> bool = default;
 
 private:
@@ -152,5 +194,6 @@ using ComplexDouble = std::complex<double>;
 using ComplexVector = std::vector<ComplexDouble>;
 using RealMatrix = RowMatrix<double>;
 using DenseMatrix = RowMatrix<ComplexDouble>;
+using ZMatrix = DenseMatrix;  // its name in nimblecas.matrix_functions and the modules on it
 
 }  // namespace nimblecas

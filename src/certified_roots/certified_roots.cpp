@@ -53,18 +53,18 @@ auto linearize(const EnclosedSystem& system, const RootBox& box) -> Result<Linea
 // An approximate inverse of the matrix of the middles, or nothing.
 auto approximate_inverse(const std::vector<RootBox>& slope) -> std::optional<std::vector<std::vector<double>>> {
     const std::size_t n = slope.size();
-    ZMatrix middle = ZMatrix::zero(n, n);
-    std::ranges::transform(slope | std::views::join, middle.data.begin(),
+    ZMatrix middle(n, n);
+    std::ranges::transform(slope | std::views::join, middle.entries().begin(),
                            [](const RealEnclosure& x) { return Complex{x.middle()}; });
     if (!std::ranges::all_of(slope | std::views::join, &RealEnclosure::is_finite)) {
         return std::nullopt;
     }
     const auto inverse = dense_solve(middle, ZMatrix::identity(n));
-    if (!inverse || !inverse->is_finite()) {
+    if (!inverse || !inverse->finite()) {
         return std::nullopt;
     }
     std::vector<std::vector<double>> rows(n);
-    auto entry = inverse->data.begin();
+    auto entry = inverse->entries().begin();
     for (auto& row : rows) {
         for (std::size_t k = 0; k < n; ++k) {
             row.push_back((entry++)->real());

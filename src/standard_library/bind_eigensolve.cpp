@@ -17,6 +17,7 @@ struct Conversion<nimblecas::Schur> {
 }  // namespace nimblecas
 namespace nimblecas {
 static auto bind_eigensolve_0(nimblecas::Library& library) -> void {
+    library.add("eigensolve", "solve_linear", [](const DenseMatrix& a0, const DenseMatrix& a1) { return solve_linear(a0, a1); });
     library.add("eigensolve", "schur_decomposition", [](const DenseMatrix& a0) { return schur_decomposition(a0); });
     library.add("eigensolve", "sturm_count", [](const std::span<const double>& a0, const std::span<const double>& a1, const double& a2) { return sturm_count(a0, a1, a2); });
     library.add("eigensolve", "bisection_eigenvalues", [](const std::span<const double>& a0, const std::span<const double>& a1, const std::size_t& a2, const std::size_t& a3) { return bisection_eigenvalues(a0, a1, a2, a3); });

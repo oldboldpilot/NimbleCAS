@@ -129,7 +129,7 @@ auto dense(const Entries& v) -> ZMatrix {
 auto twisted(const Entries& v) -> ZMatrix {
     ZMatrix a = dense(v);
     for (std::size_t k = 0; k < v.size(); ++k) {
-        a.data.at(k) += C{0.0, v.at(v.size() - 1 - k) / 2.0};
+        a.entries()[k] += C{0.0, v.at(v.size() - 1 - k) / 2.0};
     }
     return a;
 }
@@ -351,8 +351,8 @@ auto semigroup(const Entries& v, double s) -> fuzz::Verdict {
 
 auto action(const Entries& v, double t) -> fuzz::Verdict {
     const ZMatrix a = twisted(v);
-    ZMatrix w = ZMatrix::zero(a.rows, 2);
-    for (std::size_t i = 0; i < a.rows; ++i) {
+    ZMatrix w(a.rows(), 2);
+    for (std::size_t i = 0; i < a.rows(); ++i) {
         w(i, 0) = 1.0;
         w(i, 1) = a(0, i);
     }
@@ -397,7 +397,7 @@ auto phi_recurrence(const Entries& v) -> fuzz::Verdict {
     for (std::size_t k = 0; k < 3; ++k) {
         factorial *= k > 0 ? static_cast<double>(k) : 1.0;
         const ZMatrix rhs = a.times(phi->at(k + 1))
-                                .plus(ZMatrix::identity(a.rows).scaled(1.0 / factorial));
+                                .plus(ZMatrix::identity(a.rows()).scaled(1.0 / factorial));
         if (!close(phi->at(k), rhs, 1e-9, a.frobenius() * phi->at(k + 1).frobenius())) {
             return "phi_k is not A phi_k+1 + I/k!";
         }
@@ -411,7 +411,7 @@ auto roots(const Entries& v, std::int64_t p) -> fuzz::Verdict {
     if (!x) {
         return x == std::unexpected(MathError::domain_error) ? fuzz::skip() : fuzz::Verdict{"refused"};
     }
-    ZMatrix power = ZMatrix::identity(a.rows);
+    ZMatrix power = ZMatrix::identity(a.rows());
     for (std::int64_t i = 0; i < p; ++i) {
         power = power.times(*x);
     }
@@ -420,7 +420,7 @@ auto roots(const Entries& v, std::int64_t p) -> fuzz::Verdict {
         return "root^p is not A";
     }
     const auto s = complex_schur(*x);
-    for (std::size_t i = 0; s && i < a.rows; ++i) {
+    for (std::size_t i = 0; s && i < a.rows(); ++i) {
         const C z = s->t(i, i);
         // Rounding moves a defective eigenvalue far: allow it near zero.
         if (std::abs(z) > 1e-2 &&
@@ -456,7 +456,7 @@ auto sign_law(const Entries& v) -> fuzz::Verdict {
         return s == std::unexpected(MathError::domain_error) ? fuzz::skip() : fuzz::Verdict{"refused"};
     }
     const double size = s->frobenius() * s->frobenius();
-    if (!close(s->times(*s), ZMatrix::identity(a.rows), 1e-8, size)) {
+    if (!close(s->times(*s), ZMatrix::identity(a.rows()), 1e-8, size)) {
         return "S S is not I";
     }
     if (!close(s->times(a), a.times(*s), 1e-8, size * a.frobenius())) {
@@ -464,7 +464,7 @@ auto sign_law(const Entries& v) -> fuzz::Verdict {
     }
     // The product S A has its spectrum in the right half plane.
     const auto schur = complex_schur(s->times(a));
-    for (std::size_t i = 0; schur && i < a.rows; ++i) {
+    for (std::size_t i = 0; schur && i < a.rows(); ++i) {
         if (schur->t(i, i).real() < -1e-4 * std::max(1.0, a.frobenius())) {
             return "wrong signs";
         }
@@ -480,7 +480,7 @@ auto trigonometry(const Entries& v) -> fuzz::Verdict {
         return "refused";
     }
     const double size = std::pow(c->frobenius() + s->frobenius(), 2.0);
-    if (!close(c->times(*c).plus(s->times(*s)), ZMatrix::identity(a.rows), 1e-9, size)) {
+    if (!close(c->times(*c).plus(s->times(*s)), ZMatrix::identity(a.rows()), 1e-9, size)) {
         return "cos^2 + sin^2 is not I";
     }
     // sin(2A) = 2 sin A cos A fixes the sign of the sine.
@@ -502,7 +502,7 @@ auto parlett(const Entries& v) -> fuzz::Verdict {
 
 auto decompositions(const Entries& v, std::int64_t mask) -> fuzz::Verdict {
     const ZMatrix a = twisted(v);
-    const std::size_t n = a.rows;
+    const std::size_t n = a.rows();
     const ZMatrix id = ZMatrix::identity(n);
     const auto rebuilds = [&](const ComplexSchur& s) {
         for (std::size_t i = 0; i < n; ++i) {
@@ -540,7 +540,7 @@ auto decompositions(const Entries& v, std::int64_t mask) -> fuzz::Verdict {
     if (!e || !close(e->vectors.adjoint().times(e->vectors), id, 1e-12)) {
         return "Hermitian eigenvectors";
     }
-    ZMatrix d = ZMatrix::zero(n, n);
+    ZMatrix d(n, n);
     for (std::size_t i = 0; i < n; ++i) {
         d(i, i) = e->values.at(i);
     }
@@ -580,10 +580,10 @@ auto magnus(const Entries& v, double h) -> fuzz::Verdict {
         if (!close(*step, e->value, 1e-9)) {
             return "constant A";
         }
-        if (!close(y->transposed().times(*y), ZMatrix::identity(a.rows), 1e-10)) {
+        if (!close(y->transposed().times(*y), ZMatrix::identity(a.rows()), 1e-10)) {
             return "not orthogonal";
         }
-        if (!close(back->times(*y), ZMatrix::identity(a.rows), 1e-10)) {
+        if (!close(back->times(*y), ZMatrix::identity(a.rows()), 1e-10)) {
             return "not time symmetric";
         }
     }
@@ -595,12 +595,11 @@ auto zmatrix_basics(const Entries& v) -> fuzz::Verdict {
     const ZMatrix b = dense(v);
     const bool products = close(a.times(b).adjoint(), b.adjoint().times(a.adjoint()), 1e-12) &&
                           close(a.plus(b).minus(b), a, 1e-12);
-    const auto real = b.to_real();
-    return holds(products && a.is_finite() && real && *real == v &&
-                     a.conjugate().transposed().data == a.adjoint().data &&
-                     ZMatrix::zero(2, 2).plus(ZMatrix::identity(2)).norm1() == 1.0 &&
-                     ZMatrix::from_complex(a.rows, a.cols, a.data).has_value() &&
-                     !ZMatrix::from_complex(a.rows, a.cols + 1, a.data).has_value(),
+    const std::vector<C> all(a.entries().begin(), a.entries().end());
+    return holds(products && a.finite() && real_matrix(b) == RealMatrix::from_entries(a.rows(), a.cols(), v) &&
+                     ZMatrix(2, 2).plus(ZMatrix::identity(2)).norm1() == 1.0 &&
+                     ZMatrix::from_entries(a.rows(), a.cols(), all) == Result<ZMatrix>{a} &&
+                     !ZMatrix::from_entries(a.rows(), a.cols() + 1, all).has_value(),
                  "ZMatrix identities");
 }
 
@@ -652,7 +651,7 @@ auto parlett_lacunary(const Entries& v) -> fuzz::Verdict {
     const std::size_t p = 1 + r.below(24);
     const bool evenly = r.below(2) == 0;
     const double coupling = std::array{1.0, 1000.0, 0.01}.at(r.below(3));
-    ZMatrix a = ZMatrix::zero(n, n);
+    ZMatrix a(n, n);
     for (std::size_t i = 0; i < n; ++i) {
         // In +-pairs, so that the block mean is exactly 0.
         if (i % 2 == 0 && i + 1 < n) {
@@ -667,7 +666,7 @@ auto parlett_lacunary(const Entries& v) -> fuzz::Verdict {
     ZMatrix expected = ZMatrix::identity(n);
     ZMatrix magnitude = ZMatrix::identity(n);
     ZMatrix absolute = a;
-    for (C& z : absolute.data) {
+    for (C& z : absolute.entries()) {
         z = std::abs(z);
     }
     for (std::size_t k = 0; k < p; ++k) {
@@ -700,14 +699,14 @@ auto action_columns(const Entries& v) -> fuzz::Verdict {
     Numbers r(v);
     const std::size_t n = 2 + r.below(4);
     const bool diagonal = r.below(2) == 0;
-    ZMatrix a = ZMatrix::zero(n, n);
+    ZMatrix a(n, n);
     for (std::size_t i = 0; i < n; ++i) {
         for (std::size_t j = 0; j < n; ++j) {
             a(i, j) = diagonal && i != j ? 0.0 : 3.0 * r.next();
         }
     }
     const std::size_t columns = 2 + r.below(3);
-    ZMatrix w = ZMatrix::zero(n, columns);
+    ZMatrix w(n, columns);
     for (std::size_t j = 0; j < columns; ++j) {
         const double size = std::array{1.0, 1e-20, 1e20}.at(r.below(3));
         w(r.below(n), j) = size;
@@ -717,7 +716,7 @@ auto action_columns(const Entries& v) -> fuzz::Verdict {
         return "refused";
     }
     for (std::size_t j = 0; j < columns; ++j) {
-        ZMatrix one = ZMatrix::zero(n, 1);
+        ZMatrix one(n, 1);
         for (std::size_t i = 0; i < n; ++i) {
             one(i, 0) = w(i, j);
         }
@@ -738,7 +737,7 @@ auto action_columns(const Entries& v) -> fuzz::Verdict {
 
 // S J S^-1 in exact small integers: J is block diagonal and S a product of elementary matrices.
 auto conjugated(Numbers& r, ZMatrix j, std::size_t steps) -> ZMatrix {
-    const std::size_t n = j.rows;
+    const std::size_t n = j.rows();
     for (std::size_t step = 0; step < steps; ++step) {
         const std::size_t i = r.below(n);
         const std::size_t k = (i + 1 + r.below(n - 1)) % n;
@@ -762,7 +761,7 @@ auto excluded_eigenvalues(const Entries& v) -> fuzz::Verdict {
     Numbers r(v);
     const std::size_t extra = r.below(3);
     const std::size_t n = 2 + extra;
-    ZMatrix j = ZMatrix::zero(n, n);
+    ZMatrix j(n, n);
     for (std::size_t i = 2; i < n; ++i) {
         j(i, i) = static_cast<double>(1 + r.below(5));
     }
@@ -850,7 +849,7 @@ auto main() -> int {
     suite.function("reorder_schur", on([](const ZMatrix& a) {
         return complex_schur(a)
             .and_then([](const ComplexSchur& s) {
-                std::vector<bool> select(s.t.rows);
+                std::vector<bool> select(s.t.rows());
                 select.back() = true;
                 return reorder_schur(s, select);
             })
@@ -912,7 +911,7 @@ auto main() -> int {
     suite.law("bch_matrices_nilpotent", bch_nilpotent, matrices, matrices);
     suite.law("bch_series_cancels", bch_cancels, matrices, fuzz::integers(1, 6));
     suite.law("form_to_expr_primary_matrix_function", primary_exp, matrices);
-    suite.law("zmatrix_from_real_from_complex", zmatrix_basics, entries);
+    suite.law("real_matrix, and ZMatrix from its entries", zmatrix_basics, entries);
     suite.law("expm_pade13_semigroup", semigroup, entries, times);
     suite.law("expm_action", action, entries, fuzz::reals(-3.0, 3.0));
     suite.law("exp_frechet_exp_condition", frechet, entries);

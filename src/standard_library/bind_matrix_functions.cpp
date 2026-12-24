@@ -4,13 +4,19 @@
 module nimblecas.standard_library;
 
 import std;
+import nimblecas.dense_matrix;
 import nimblecas.matrix;
 import nimblecas.library;
+import nimblecas.library.dense_matrix;
 import nimblecas.library.matrix;
 import nimblecas.library.ratpoly;
 import nimblecas.matrix_functions;
 
 namespace nimblecas {
+template <>
+struct Conversion<nimblecas::ComplexSchur> {
+    static inline auto to(const nimblecas::ComplexSchur& x) -> Value { return Value{Record{Field{"q", Conversion<std::remove_cvref_t<decltype(x.q)>>::to(x.q)}, Field{"t", Conversion<std::remove_cvref_t<decltype(x.t)>>::to(x.t)}}}; }
+};
 template <>
 struct Conversion<nimblecas::ExpKind> {
     static constexpr std::string_view name = "one of plain, cosine, sine, as text";
@@ -19,12 +25,20 @@ struct Conversion<nimblecas::ExpKind> {
     static inline auto to(nimblecas::ExpKind x) -> Value { return enumerator_to(x, table); }
 };
 template <>
+struct Conversion<nimblecas::Expm> {
+    static inline auto to(const nimblecas::Expm& x) -> Value { return Value{Record{Field{"value", Conversion<std::remove_cvref_t<decltype(x.value)>>::to(x.value)}, Field{"squarings", Conversion<std::remove_cvref_t<decltype(x.squarings)>>::to(x.squarings)}}}; }
+};
+template <>
 struct Conversion<nimblecas::ExponentialTerm> {
     static inline auto to(const nimblecas::ExponentialTerm& x) -> Value { return Value{Record{Field{"alpha", Conversion<std::remove_cvref_t<decltype(x.alpha)>>::to(x.alpha)}, Field{"beta", Conversion<std::remove_cvref_t<decltype(x.beta)>>::to(x.beta)}, Field{"kind", Conversion<std::remove_cvref_t<decltype(x.kind)>>::to(x.kind)}, Field{"power", Conversion<std::remove_cvref_t<decltype(x.power)>>::to(x.power)}, Field{"coefficient", Conversion<std::remove_cvref_t<decltype(x.coefficient)>>::to(x.coefficient)}}}; }
 };
 template <>
 struct Conversion<nimblecas::ExponentialForm> {
     static inline auto to(const nimblecas::ExponentialForm& x) -> Value { return Value{Record{Field{"rows", Conversion<std::remove_cvref_t<decltype(x.rows)>>::to(x.rows)}, Field{"cols", Conversion<std::remove_cvref_t<decltype(x.cols)>>::to(x.cols)}, Field{"terms", Conversion<std::remove_cvref_t<decltype(x.terms)>>::to(x.terms)}}}; }
+};
+template <>
+struct Conversion<nimblecas::HermitianEigen> {
+    static inline auto to(const nimblecas::HermitianEigen& x) -> Value { return Value{Record{Field{"values", Conversion<std::remove_cvref_t<decltype(x.values)>>::to(x.values)}, Field{"vectors", Conversion<std::remove_cvref_t<decltype(x.vectors)>>::to(x.vectors)}}}; }
 };
 template <>
 struct Conversion<nimblecas::SpectralComponent> {
@@ -36,6 +50,22 @@ static auto bind_matrix_functions_0(nimblecas::Library& library) -> void {
     library.add("matrix_functions", "spectral_decomposition", [](const Matrix& a0) { return spectral_decomposition(a0); });
     library.add("matrix_functions", "exponential_form", [](const Matrix& a0) { return exponential_form(a0); });
     library.add("matrix_functions", "affine_solution_form", [](const Matrix& a0, const Matrix& a1, const Matrix& a2) { return affine_solution_form(a0, a1, a2); });
+    library.add("matrix_functions", "real_matrix", [](const ZMatrix& a0, const double& a1) { return real_matrix(a0, a1); });
+    library.add("matrix_functions", "real_matrix", [](const ZMatrix& a0) { return real_matrix(a0); });
+    library.add("matrix_functions", "dense_solve", [](const ZMatrix& a0, const ZMatrix& a1) { return dense_solve(a0, a1); });
+    library.add("matrix_functions", "complex_schur", [](const ZMatrix& a0) { return complex_schur(a0); });
+    library.add("matrix_functions", "hermitian_eigen", [](const ZMatrix& a0) { return hermitian_eigen(a0); });
+    library.add("matrix_functions", "expm_pade13", [](const ZMatrix& a0) { return expm_pade13(a0); });
+    library.add("matrix_functions", "expm_action", [](const ZMatrix& a0, const ZMatrix& a1, const double& a2) { return expm_action(a0, a1, a2); });
+    library.add("matrix_functions", "exp_frechet", [](const ZMatrix& a0, const ZMatrix& a1) { return exp_frechet(a0, a1); });
+    library.add("matrix_functions", "exp_condition", [](const ZMatrix& a0) { return exp_condition(a0); });
+    library.add("matrix_functions", "phi_functions", [](const ZMatrix& a0, const std::size_t& a1) { return phi_functions(a0, a1); });
+    library.add("matrix_functions", "principal_sqrt", [](const ZMatrix& a0) { return principal_sqrt(a0); });
+    library.add("matrix_functions", "principal_log", [](const ZMatrix& a0) { return principal_log(a0); });
+    library.add("matrix_functions", "principal_root", [](const ZMatrix& a0, const std::size_t& a1) { return principal_root(a0, a1); });
+    library.add("matrix_functions", "matrix_sign", [](const ZMatrix& a0) { return matrix_sign(a0); });
+    library.add("matrix_functions", "matrix_cos", [](const ZMatrix& a0) { return matrix_cos(a0); });
+    library.add("matrix_functions", "matrix_sin", [](const ZMatrix& a0) { return matrix_sin(a0); });
 }
 }  // namespace nimblecas
 namespace nimblecas {

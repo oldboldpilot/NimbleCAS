@@ -28,7 +28,7 @@ import nimblecas.dense_matrix;
 | `RowMatrix` | Template class for dense matrices of `MatrixEntry` type. |
 | `ComplexDouble`, `ComplexVector` | `std::complex<double>`, and a `std::vector` of them. |
 | `RealMatrix` | Type alias for `RowMatrix<double>`. |
-| `DenseMatrix` | Type alias for `RowMatrix<std::complex<double>>`. |
+| `DenseMatrix`, `ZMatrix` | Type aliases for `RowMatrix<std::complex<double>>`. `ZMatrix` is the name in [`matrix_functions`](matrix_functions.md) and the modules on it. |
 
 ### RowMatrix members
 
@@ -39,6 +39,8 @@ import nimblecas.dense_matrix;
 | `RowMatrix(rows, cols, entries)` | `RowMatrix(std::size_t rows, std::size_t cols, std::vector<T> entries)` | The matrix with these entries, row by row. The empty matrix when there are not `rows * cols` of them. |
 | `identity(n)` | `static auto identity(std::size_t n) -> RowMatrix` | The n by n identity matrix. |
 | `from_rows(rows)` | `static auto from_rows(const std::vector<std::vector<T>>&) -> Result<RowMatrix>` | The matrix with the given rows. Refused (`domain_error`) for rows of unequal length or for an entry that is not finite. |
+| `from_entries(rows, cols, entries)` | `static auto from_entries(std::size_t rows, std::size_t cols, std::vector<T> entries) -> Result<RowMatrix>` | The matrix with these entries, row by row. Refused (`domain_error`) unless there are `rows * cols` finite ones. |
+| `from_real(rows, cols, entries)` | `static auto from_real(std::size_t rows, std::size_t cols, std::span<const double> entries) -> Result<RowMatrix>` | The same for a complex matrix from real entries. |
 | `rows()` | `[[nodiscard]] auto rows() const noexcept -> std::size_t` | The number of rows. |
 | `cols()` | `[[nodiscard]] auto cols() const noexcept -> std::size_t` | The number of columns. |
 | `row(i)` | `[[nodiscard]] auto row(std::size_t i) -> std::span<T>` | Row i as a span: read-only for a constant matrix, writable otherwise. |
@@ -52,17 +54,20 @@ import nimblecas.dense_matrix;
 | `transposed()` | `[[nodiscard]] auto transposed() const -> RowMatrix` | The transpose. |
 | `adjoint()` | `[[nodiscard]] auto adjoint() const -> RowMatrix` | The conjugate transpose. |
 | `plus(other, factor)` | `[[nodiscard]] auto plus(const RowMatrix& other, T factor = 1.0) const -> RowMatrix` | This matrix and `factor` times the other. The empty matrix when the shapes do not fit. |
+| `minus(other)` | `[[nodiscard]] auto minus(const RowMatrix& other) const -> RowMatrix` | The difference. The empty matrix when the shapes do not fit. |
 | `scaled(factor)` | `[[nodiscard]] auto scaled(T factor) const -> RowMatrix` | Every entry times `factor`. |
 | `times(other)` | `[[nodiscard]] auto times(const RowMatrix& other) const -> RowMatrix` | The product. The empty matrix when the shapes do not fit. Its entries may overflow. |
+| `norm1()` | `[[nodiscard]] auto norm1() const -> double` | The largest sum of absolute values in a column. |
+| `frobenius()` | `[[nodiscard]] auto frobenius() const -> double` | The root of the sum of the squares, also where a square leaves the range of a double. |
 | `operator==` | `[[nodiscard]] auto operator==(const RowMatrix&) const -> bool` | True when shapes and all entries are equal. |
 
-All members are `constexpr`.
+All members but the two norms are `constexpr`.
 
 ## Errors
 
 | Error | When |
 | :--- | :--- |
-| `domain_error` | `from_rows` with rows of unequal length or an entry that is not finite. |
+| `domain_error` | `from_rows` with rows of unequal length, `from_entries` and `from_real` with another number of entries, or an entry that is not finite. |
 
 ## Example
 
