@@ -232,6 +232,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_plane_maps.cpp
   src/standard_library/bind_planning.cpp
   src/standard_library/bind_plot.cpp
+  src/standard_library/bind_point_interactions.cpp
   src/standard_library/bind_polyexpr.cpp
   src/standard_library/bind_polygon_geometry.cpp
   src/standard_library/bind_polyhedra.cpp
@@ -589,6 +590,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_plane_maps
   nimblecas_planning
   nimblecas_plot
+  nimblecas_point_interactions
   nimblecas_polyexpr
   nimblecas_polygon_geometry
   nimblecas_polyhedra

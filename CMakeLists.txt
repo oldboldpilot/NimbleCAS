@@ -6758,6 +6758,19 @@ target_link_libraries(matsubara_sums_tests
   PRIVATE nimblecas_matsubara_sums nimblecas_evalnum nimblecas_expr_operators nimblecas_spectral_green nimblecas_symbolic nimblecas_core nimblecas_testing std_module)
 add_test(NAME matsubara_sums_tests COMMAND matsubara_sums_tests)
 nimblecas_add_fuzz(matsubara_sums nimblecas_evalnum nimblecas_railway nimblecas_spectral_green nimblecas_symbolic)
+# ---- nimblecas.point_interactions : Green functions, levels and scattering of delta potentials ----
+add_library(nimblecas_point_interactions ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_point_interactions PUBLIC
+  FILE_SET CXX_MODULES FILES src/point_interactions/point_interactions.cppm)
+target_sources(nimblecas_point_interactions PRIVATE src/point_interactions/point_interactions.cpp)
+target_link_libraries(nimblecas_point_interactions
+  PUBLIC  nimblecas_core std_module
+  PRIVATE nimblecas_bessel_complex_order nimblecas_hypergeometric_functions nimblecas_railway nimblecas_special nimblecas_widefloat)
+add_executable(point_interactions_tests tests/point_interactions_tests.cpp)
+target_link_libraries(point_interactions_tests
+  PRIVATE nimblecas_point_interactions  nimblecas_core nimblecas_testing std_module)
+add_test(NAME point_interactions_tests COMMAND point_interactions_tests)
+nimblecas_add_fuzz(point_interactions nimblecas_railway)
 # ---- nimblecas.connecting_orbits : homoclinic and heteroclinic orbits ----
 add_library(nimblecas_connecting_orbits ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_connecting_orbits PUBLIC
