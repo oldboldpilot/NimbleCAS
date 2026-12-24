@@ -358,6 +358,15 @@ target_link_libraries(nimblecas_wavelet_design
   PUBLIC nimblecas_wavelets nimblecas_bigrational nimblecas_core std_module
   PRIVATE nimblecas_bigint nimblecas_numeigen)
 
+# ---- nimblecas.interval_wavelets : orthogonal wavelets with edge filters on an interval ----
+add_library(nimblecas_interval_wavelets ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_interval_wavelets PUBLIC
+  FILE_SET CXX_MODULES FILES src/interval_wavelets/interval_wavelets.cppm)
+target_sources(nimblecas_interval_wavelets PRIVATE src/interval_wavelets/interval_wavelets.cpp)
+target_link_libraries(nimblecas_interval_wavelets
+  PUBLIC nimblecas_wavelet_design nimblecas_dense_matrix nimblecas_core std_module
+  PRIVATE nimblecas_widefloat nimblecas_railway)
+
 # ---- nimblecas.roots : rational-root finding over Q[x] (§7.21) ----
 add_library(nimblecas_roots ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_roots PUBLIC
@@ -3438,6 +3447,10 @@ add_executable(wavelet_design_tests tests/wavelet_design_tests.cpp)
 target_link_libraries(wavelet_design_tests
   PRIVATE nimblecas_wavelet_design nimblecas_core nimblecas_testing std_module)
 add_test(NAME wavelet_design_tests COMMAND wavelet_design_tests)
+add_executable(interval_wavelets_tests tests/interval_wavelets_tests.cpp)
+target_link_libraries(interval_wavelets_tests
+  PRIVATE nimblecas_interval_wavelets nimblecas_wavelet_design nimblecas_wavelets nimblecas_dense_matrix nimblecas_core nimblecas_testing std_module)
+add_test(NAME interval_wavelets_tests COMMAND interval_wavelets_tests)
 
 add_executable(fft_tests tests/fft_tests.cpp)
 target_link_libraries(fft_tests
@@ -4540,6 +4553,7 @@ nimblecas_add_fuzz(bigint nimblecas_fuzz_exact)
 nimblecas_add_fuzz(ratpoly nimblecas_fuzz_exact)
 nimblecas_add_fuzz(sat)
 nimblecas_add_fuzz(wavelet_design)
+nimblecas_add_fuzz(interval_wavelets nimblecas_wavelet_design nimblecas_wavelets nimblecas_dense_matrix)
 nimblecas_add_fuzz(adaptive)
 nimblecas_add_fuzz(spectra)
 nimblecas_add_fuzz(filters nimblecas_ratpoly)

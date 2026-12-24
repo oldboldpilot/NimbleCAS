@@ -663,6 +663,9 @@ constexpr unsigned char page_interpolation[] = {
 constexpr unsigned char page_interval_arithmetic[] = {
 #embed "../../docs/reference/interval_arithmetic.md"
 };
+constexpr unsigned char page_interval_wavelets[] = {
+#embed "../../docs/reference/interval_wavelets.md"
+};
 constexpr unsigned char page_ipm[] = {
 #embed "../../docs/reference/ipm.md"
 };
@@ -1726,6 +1729,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/inteq.md", .bytes = page_inteq},
         {.path = "docs/reference/interpolation.md", .bytes = page_interpolation},
         {.path = "docs/reference/interval_arithmetic.md", .bytes = page_interval_arithmetic},
+        {.path = "docs/reference/interval_wavelets.md", .bytes = page_interval_wavelets},
         {.path = "docs/reference/ipm.md", .bytes = page_ipm},
         {.path = "docs/reference/jit.md", .bytes = page_jit},
         {.path = "docs/reference/jordan.md", .bytes = page_jordan},

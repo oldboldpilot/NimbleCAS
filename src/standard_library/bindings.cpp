@@ -161,6 +161,7 @@ auto bind_integers(Library& library) -> void;
 auto bind_integrate(Library& library) -> void;
 auto bind_inteq(Library& library) -> void;
 auto bind_interpolation(Library& library) -> void;
+auto bind_interval_wavelets(Library& library) -> void;
 auto bind_ipm(Library& library) -> void;
 auto bind_jordan(Library& library) -> void;
 auto bind_jump_calculus(Library& library) -> void;
@@ -507,6 +508,7 @@ auto bind_all(Library& library) -> void {
     bind_integrate(library);
     bind_inteq(library);
     bind_interpolation(library);
+    bind_interval_wavelets(library);
     bind_ipm(library);
     bind_jordan(library);
     bind_jump_calculus(library);

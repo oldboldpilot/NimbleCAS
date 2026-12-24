@@ -154,6 +154,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_integrate.cpp
   src/standard_library/bind_inteq.cpp
   src/standard_library/bind_interpolation.cpp
+  src/standard_library/bind_interval_wavelets.cpp
   src/standard_library/bind_ipm.cpp
   src/standard_library/bind_jordan.cpp
   src/standard_library/bind_jump_calculus.cpp
@@ -513,6 +514,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_integrate
   nimblecas_inteq
   nimblecas_interpolation
+  nimblecas_interval_wavelets
   nimblecas_ipm
   nimblecas_jordan
   nimblecas_jump_calculus
