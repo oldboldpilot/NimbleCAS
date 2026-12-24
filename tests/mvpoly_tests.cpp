@@ -47,7 +47,21 @@ auto main() -> int {
                   const auto p = MvPoly::variable("x", top) * MvPoly::variable("x", 2);
                   t.expect(p.total_degree() == top, "saturates");
                   const auto g = nimblecas::mvgcd(p, MvPoly::variable("x"));
-                  t.expect(!g && g == std::unexpected(nimblecas::MathError::not_implemented), "mvgcd");
+                  t.expect(g == nimblecas::Result<MvPoly>{MvPoly::variable("x")}, "a monomial has no degree that is too high for mvgcd");
+                  const auto x = MvPoly::variable("x");
+                  const auto y = MvPoly::variable("y");
+                  const auto one = MvPoly::one();
+                  t.expect(nimblecas::mvgcd((x + y).pow(129), x + y + one) == nimblecas::Result<MvPoly>{one}, "mvgcd of a high degree");
+                  // gcd(x^300 - 1, x^200 - 1) = x^100 - 1, and with x^5 y^2 and x^3 y^4 in front.
+                  const auto less = [&](std::size_t k) { return MvPoly::variable("x", k) - one; };
+                  t.expect(nimblecas::mvgcd(less(300), less(200)) == nimblecas::Result<MvPoly>{less(100)}, "powers of x^100");
+                  t.expect(nimblecas::mvgcd(x.pow(5) * y.pow(2) * less(301), x.pow(3) * y.pow(4) * less(203)) == nimblecas::Result<MvPoly>{x.pow(3) * y.pow(2) * less(7)}, "x^3 y^2 (x^7 - 1)");
+                  // Four variables with cofactors of 200 terms each: the remainder sequence needs more than its limit of steps.
+                  const auto z = MvPoly::variable("z");
+                  const auto w = MvPoly::variable("w");
+                  const MvPoly known = x.pow(6) + y * z + w.pow(3) * x + y.pow(2) + one;
+                  t.expect(nimblecas::mvgcd(known * (x + y + z + w + one).pow(5), known * (x * y - z + w.pow(2) + x + one).pow(4)) == nimblecas::Result<MvPoly>{known.monic()}, "four variables");
+                  t.expect(nimblecas::mvgcd((x + y).pow(90) * (x - z), (x + y).pow(70) * (x + z)) == nimblecas::Result<MvPoly>{(x + y).pow(70)}, "homogeneous polynomials");
                   const auto v = p.evaluate({{"x", nimblecas::BigRational::from_int(2)}});
                   t.expect(!v && v == std::unexpected(nimblecas::MathError::not_implemented), "evaluate");
               })

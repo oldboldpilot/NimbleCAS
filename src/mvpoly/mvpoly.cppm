@@ -142,7 +142,9 @@ private:
 };
 
 // The limits of the functions that return a Result; past them they are not_implemented.
-inline constexpr std::size_t kMaxMvGcdDegree = 128;        // total degree of each mvgcd input
+// The total degree of each input for which mvgcd uses remainder sequences when the heuristic gcd fails, which works with numbers
+// of up to 500000 bits.
+inline constexpr std::size_t kMaxMvGcdDegree = 128;
 inline constexpr std::size_t kMaxMvDivisionWork = 4'000'000;  // terms touched by a division
 inline constexpr std::size_t kMaxMvGcdWork = 4'000'000;    // term products of one mvgcd
 
@@ -161,8 +163,8 @@ inline constexpr std::size_t kMaxMvGcdWork = 4'000'000;    // term products of o
 [[nodiscard]] auto divides(const MvPoly& a, const MvPoly& b) -> bool;
 
 // Exact monic GCD of two multivariate polynomials in Q[x_1, ..., x_n], verified by exact
-// division of both inputs. A zero input gives the other one made monic. Inputs of total
-// degree above kMaxMvGcdDegree, or a computation beyond kMaxMvGcdWork, are not_implemented.
+// division of both inputs. A zero input gives the other one made monic. not_implemented
+// when the heuristic gcd fails and the inputs are beyond kMaxMvGcdDegree or the remainders beyond kMaxMvGcdWork.
 [[nodiscard]] auto mvgcd(const MvPoly& a, const MvPoly& b) -> Result<MvPoly>;
 
 }  // namespace nimblecas
