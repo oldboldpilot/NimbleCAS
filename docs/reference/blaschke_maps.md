@@ -18,6 +18,8 @@ Values are double-precision complex numbers. Each zero of a Blaschke product mus
 
 A finite Blaschke product is B(z) = r ∏_k (z - a_k) / (1 - conj(a_k) z), where |a_k| < 1 for all zeros a_k and |r| = 1 is the rotation. The degree is the number of zeros (counting multiplicity). The product maps the open unit disc to itself and the unit circle to itself. The critical points are the zeros of the derivative B'(z), all inside the disc. Composition (B_outer ∘ B_inner)(z) = B_outer(B_inner(z)) gives a Blaschke product of degree deg(outer) × deg(inner). The Nevanlinna-Pick theorem determines whether a function of the disc into itself can interpolate given points to given values.
 
+`nevanlinna_pick` decides within rounding whether there is a solution. [`schur_interpolation`](schur_interpolation.md) decides it exactly for rational data, and gives the functions themselves.
+
 ## API
 
 | Name | Type and meaning |

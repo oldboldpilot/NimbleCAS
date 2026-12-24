@@ -72,6 +72,9 @@ constexpr unsigned char page_backward_sde[] = {
 constexpr unsigned char page_bandsolve[] = {
 #embed "../../docs/reference/bandsolve.md"
 };
+constexpr unsigned char page_barnes_functions[] = {
+#embed "../../docs/reference/barnes_functions.md"
+};
 constexpr unsigned char page_bayes[] = {
 #embed "../../docs/reference/bayes.md"
 };
@@ -408,6 +411,9 @@ constexpr unsigned char page_evalnum[] = {
 constexpr unsigned char page_evolutionary_trees[] = {
 #embed "../../docs/reference/evolutionary_trees.md"
 };
+constexpr unsigned char page_exact_complex[] = {
+#embed "../../docs/reference/exact_complex.md"
+};
 constexpr unsigned char page_exact_green[] = {
 #embed "../../docs/reference/exact_green.md"
 };
@@ -629,6 +635,9 @@ constexpr unsigned char page_incomplete_gamma[] = {
 };
 constexpr unsigned char page_infinite_products[] = {
 #embed "../../docs/reference/infinite_products.md"
+};
+constexpr unsigned char page_inner_outer[] = {
+#embed "../../docs/reference/inner_outer.md"
 };
 constexpr unsigned char page_int128[] = {
 #embed "../../docs/reference/int128.md"
@@ -1017,6 +1026,9 @@ constexpr unsigned char page_polyhedra[] = {
 constexpr unsigned char page_polynomial[] = {
 #embed "../../docs/reference/polynomial.md"
 };
+constexpr unsigned char page_polynomial_zeros[] = {
+#embed "../../docs/reference/polynomial_zeros.md"
+};
 constexpr unsigned char page_portable_math[] = {
 #embed "../../docs/reference/portable_math.md"
 };
@@ -1181,6 +1193,9 @@ constexpr unsigned char page_scalar_root[] = {
 };
 constexpr unsigned char page_scattered_interpolation[] = {
 #embed "../../docs/reference/scattered_interpolation.md"
+};
+constexpr unsigned char page_schur_interpolation[] = {
+#embed "../../docs/reference/schur_interpolation.md"
 };
 constexpr unsigned char page_scorer[] = {
 #embed "../../docs/reference/scorer.md"
@@ -1508,6 +1523,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/backtracking.md", .bytes = page_backtracking},
         {.path = "docs/reference/backward_sde.md", .bytes = page_backward_sde},
         {.path = "docs/reference/bandsolve.md", .bytes = page_bandsolve},
+        {.path = "docs/reference/barnes_functions.md", .bytes = page_barnes_functions},
         {.path = "docs/reference/bayes.md", .bytes = page_bayes},
         {.path = "docs/reference/bernoulli_polynomials.md", .bytes = page_bernoulli_polynomials},
         {.path = "docs/reference/bessel_complex_order.md", .bytes = page_bessel_complex_order},
@@ -1620,6 +1636,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/euler_products.md", .bytes = page_euler_products},
         {.path = "docs/reference/evalnum.md", .bytes = page_evalnum},
         {.path = "docs/reference/evolutionary_trees.md", .bytes = page_evolutionary_trees},
+        {.path = "docs/reference/exact_complex.md", .bytes = page_exact_complex},
         {.path = "docs/reference/exact_green.md", .bytes = page_exact_green},
         {.path = "docs/reference/execdoc.md", .bytes = page_execdoc},
         {.path = "docs/reference/exotics.md", .bytes = page_exotics},
@@ -1694,6 +1711,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/implicit.md", .bytes = page_implicit},
         {.path = "docs/reference/incomplete_gamma.md", .bytes = page_incomplete_gamma},
         {.path = "docs/reference/infinite_products.md", .bytes = page_infinite_products},
+        {.path = "docs/reference/inner_outer.md", .bytes = page_inner_outer},
         {.path = "docs/reference/int128.md", .bytes = page_int128},
         {.path = "docs/reference/integer_programming.md", .bytes = page_integer_programming},
         {.path = "docs/reference/integers.md", .bytes = page_integers},
@@ -1823,6 +1841,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/polygon_geometry.md", .bytes = page_polygon_geometry},
         {.path = "docs/reference/polyhedra.md", .bytes = page_polyhedra},
         {.path = "docs/reference/polynomial.md", .bytes = page_polynomial},
+        {.path = "docs/reference/polynomial_zeros.md", .bytes = page_polynomial_zeros},
         {.path = "docs/reference/portable_math.md", .bytes = page_portable_math},
         {.path = "docs/reference/portfolio.md", .bytes = page_portfolio},
         {.path = "docs/reference/posets.md", .bytes = page_posets},
@@ -1878,6 +1897,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/sat_dist.md", .bytes = page_sat_dist},
         {.path = "docs/reference/scalar_root.md", .bytes = page_scalar_root},
         {.path = "docs/reference/scattered_interpolation.md", .bytes = page_scattered_interpolation},
+        {.path = "docs/reference/schur_interpolation.md", .bytes = page_schur_interpolation},
         {.path = "docs/reference/scorer.md", .bytes = page_scorer},
         {.path = "docs/reference/sde.md", .bytes = page_sde},
         {.path = "docs/reference/sde_reduction.md", .bytes = page_sde_reduction},
