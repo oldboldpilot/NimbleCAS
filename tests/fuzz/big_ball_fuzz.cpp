@@ -136,6 +136,11 @@ auto rounds_both_ends(double x, double tail, std::int64_t k, std::int64_t prec) 
     }
     const Ball radius = exact_ball(balls::power_of_two(middle.top() - k));
     const auto rounded = [prec](const Ball& v) { return BigFloat::from_parts(v.m, v.e, prec); };
+    if (k > 1000) {
+        const auto only = balls::decided(balls::widened(middle, balls::power_of_two(middle.top() - k)), prec, -(std::int64_t{1} << 61), true);
+        const bool tie = BigFloat::from_parts(middle.m, middle.e, prec + 1) == BigFloat::from_parts(middle.m, middle.e, 4000) && rounded(middle) != BigFloat::from_parts(middle.m, middle.e, 4000);
+        return holds(tie ? !only : only && BigFloat::from_parts(only->minus ? only->m.negate() : only->m, only->e, prec) == rounded(middle), "a tiny radius");
+    }
     const auto below = rounded(kExact.subtract(middle, radius));
     const auto above = rounded(kExact.add(middle, radius));
     const auto given = balls::decided(balls::widened(middle, balls::power_of_two(middle.top() - k)), prec, -(std::int64_t{1} << 61), true);
@@ -220,6 +225,6 @@ auto main() -> int {
         .law("widened", certain_signs, numbers, fuzz::integers(-40, 12))
         .law("fails", failures_go_on, fuzz::integers(0, 10), fuzz::integers(0, 5), numbers)
         .law("constants", constants, fuzz::integers(8, 700))
-        .law("decided", rounds_both_ends, numbers, fuzz::magnitudes(-40.0, -3.0, true), fuzz::integers(3, 90), fuzz::integers(2, 60))
+        .law("decided", rounds_both_ends, numbers, fuzz::mixed(fuzz::magnitudes(-40.0, -3.0, true), fuzz::one_of(std::vector<double>{0.0}), 0.3), fuzz::mixed(fuzz::integers(3, 90), fuzz::integers(1001, 1000000), 0.4), fuzz::integers(2, 60))
         .run();
 }

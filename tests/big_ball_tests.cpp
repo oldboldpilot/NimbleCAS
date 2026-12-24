@@ -201,6 +201,8 @@ auto main() -> int {
                   const Ball tie = balls::widened(balls::whole(19), balls::power_of_two(-1100));
                   t.expect(!balls::decided(tie, 4, kFree, true) && gives(tie, 4, kFree, false, 5, 2), "a tie that no number of bits decides");
                   t.expect(!balls::decided(about(0, 0.5), 4, kFree, false), "a ball about 0");
+                  // A radius far below the last bit of a short middle: 1 - 2^-32 has few bits too, and is not the result.
+                  t.expect(gives(balls::widened(balls::whole(1), balls::power_of_two(-100000)), 53, kFree, true, 1, 0), "1 within 2^-100000");
               })
         .run();
 }
