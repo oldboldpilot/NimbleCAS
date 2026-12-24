@@ -22,7 +22,7 @@ computed-subscript 13 src/dae/dae.cpp
 computed-subscript 7 src/daenl/daenl.cpp
 computed-subscript 1 src/doubledouble/doubledouble.cpp
 computed-subscript 2 src/dsp/dsp.cpp
-computed-subscript 15 src/exotics/exotics.cpp
+computed-subscript 8 src/exotics/exotics.cpp
 computed-subscript 56 src/extrapolation/extrapolation.cpp
 computed-subscript 2 src/fft/fft.cpp
 computed-subscript 6 src/fixedincome/fixedincome.cpp

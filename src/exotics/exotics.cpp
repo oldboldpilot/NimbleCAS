@@ -8,6 +8,7 @@ import nimblecas.core;
 import nimblecas.pricing;
 import nimblecas.quadrature;
 import nimblecas.rng;
+import nimblecas.statbase;
 
 namespace nimblecas::exotics {
 namespace {
@@ -638,51 +639,12 @@ auto chooser_price(const OptionSpec& spec, double t1) -> Result<double> {
     return finite_price(value).transform([](double v) { return std::max(v, 0.0); });
 }
 
-auto basket_mc(std::span<const BasketAsset> assets, std::span<const double> correlation,
-               double strike, double rate, double time, OptionType type,
-               std::uint64_t paths, std::uint64_t seed) -> Result<McResult> {
-    const std::size_t nn = assets.size();
-    if (nn == 0 || nn > kMaxBasketAssets) { return make_error<McResult>(MathError::domain_error); }
-    if (correlation.size() != nn * nn) { return make_error<McResult>(MathError::domain_error); }
-    if (paths == 0 || paths > kMaxPaths ||
-        paths > kMaxPaths / static_cast<std::uint64_t>(nn)) {
-        return make_error<McResult>(MathError::domain_error);
-    }
-    if (!std::isfinite(time) || time <= 0.0 || !std::isfinite(strike) || !std::isfinite(rate)) {
-        return make_error<McResult>(MathError::domain_error);
-    }
-    // A non-finite correlation entry must be rejected up front: a NaN reaching the Cholesky
-    // pivot test (s <= 0.0) would slip through (NaN<=0 is false), giving sqrt(NaN) and a NaN
-    // McResult returned as a value — an honesty violation. Same for a non-finite asset field.
-    for (const double c : correlation) {
-        if (!std::isfinite(c)) { return make_error<McResult>(MathError::domain_error); }
-    }
-    for (const auto& a : assets) {
-        if (!std::isfinite(a.spot) || !std::isfinite(a.volatility) ||
-            !std::isfinite(a.dividend_yield) || !std::isfinite(a.weight) ||
-            a.spot <= 0.0 || a.volatility < 0.0) {
-            return make_error<McResult>(MathError::domain_error);
-        }
-    }
-    // Cholesky factor L (lower triangular) of the correlation matrix; L L^T = R.
-    std::vector<double> L(nn * nn, 0.0);
-    for (std::size_t i = 0; i < nn; ++i) {
-        for (std::size_t j = 0; j <= i; ++j) {
-            double s = correlation[i * nn + j];
-            for (std::size_t k = 0; k < j; ++k) { s -= L[i * nn + k] * L[j * nn + k]; }
-            if (i == j) {
-                if (!(s > 0.0)) {
-                    // Not positive-definite (or a NaN pivot): no real Cholesky factor exists.
-                    // The !(s > 0.0) form rejects NaN, which `s <= 0.0` would let through.
-                    return make_error<McResult>(MathError::domain_error);
-                }
-                L[i * nn + j] = std::sqrt(s);
-            } else {
-                L[i * nn + j] = s / L[j * nn + j];
-            }
-        }
-    }
+namespace {
 
+// The mean of the discounted payoff over pairs of paths, one with the opposite draws of the other.
+[[nodiscard]] auto simulate_basket(std::span<const BasketAsset> assets, const RealMatrix& lower, double strike, double rate, double time,
+                                   OptionType type, std::uint64_t paths, std::uint64_t seed) -> Result<McResult> {
+    const std::size_t nn = assets.size();
     const double sqrtT = std::sqrt(time);
     const double disc = std::exp(-rate * time);
     const std::uint64_t key = splitmix64(seed);
@@ -701,7 +663,7 @@ auto basket_mc(std::span<const BasketAsset> assets, std::span<const double> corr
             const double s = sign_idx == 0 ? 1.0 : -1.0;
             for (std::size_t i = 0; i < nn; ++i) {
                 double acc = 0.0;
-                for (std::size_t k = 0; k <= i; ++k) { acc += L[i * nn + k] * (s * zraw[k]); }
+                for (const auto [entry, z] : std::views::zip(lower.row(i).first(i + 1), zraw)) { acc += entry * (s * z); }
                 zc[i] = acc;
             }
             double basket = 0.0;
@@ -724,6 +686,47 @@ auto basket_mc(std::span<const BasketAsset> assets, std::span<const double> corr
     const double variance = std::max((sum_sq - np * mean * mean) / std::max(np - 1.0, 1.0), 0.0);
     if (!std::isfinite(mean) || !std::isfinite(variance)) { return make_error<McResult>(MathError::overflow); }
     return McResult{mean, std::sqrt(variance / np), paths};
+}
+
+}  // namespace
+
+auto basket_mc(std::span<const BasketAsset> assets, std::span<const double> correlation,
+               double strike, double rate, double time, OptionType type,
+               std::uint64_t paths, std::uint64_t seed) -> Result<McResult> {
+    const std::size_t nn = assets.size();
+    if (nn == 0 || nn > kMaxBasketAssets) { return make_error<McResult>(MathError::domain_error); }
+    if (correlation.size() != nn * nn) { return make_error<McResult>(MathError::domain_error); }
+    if (paths == 0 || paths > kMaxPaths ||
+        paths > kMaxPaths / static_cast<std::uint64_t>(nn)) {
+        return make_error<McResult>(MathError::domain_error);
+    }
+    if (!std::isfinite(time) || time <= 0.0 || !std::isfinite(strike) || !std::isfinite(rate)) {
+        return make_error<McResult>(MathError::domain_error);
+    }
+    for (const auto& a : assets) {
+        if (!std::isfinite(a.spot) || !std::isfinite(a.volatility) ||
+            !std::isfinite(a.dividend_yield) || !std::isfinite(a.weight) ||
+            a.spot <= 0.0 || a.volatility < 0.0) {
+            return make_error<McResult>(MathError::domain_error);
+        }
+    }
+    std::vector<std::vector<double>> rows;
+    for (std::size_t i = 0; i < nn; ++i) {
+        rows.emplace_back(std::from_range, correlation.subspan(i * nn, nn));
+    }
+    // A symmetric matrix with ones on the diagonal; the factorization finds whether it is definite.
+    const auto factor = RealMatrix::from_rows(rows)
+        .and_then([&](const RealMatrix& m) -> Result<RealMatrix> {
+            for (std::size_t i = 0; i < nn; ++i) {
+                for (std::size_t j = 0; j <= i; ++j) {
+                    if (std::abs(m.at(i, j) - m.at(j, i)) > 1e-12 || (i == j && std::abs(m.at(i, i) - 1.0) > 1e-12)) {
+                        return make_error<RealMatrix>(MathError::domain_error);
+                    }
+                }
+            }
+            return spd_cholesky(m);
+        });
+    return factor.and_then([&](const RealMatrix& lower) { return simulate_basket(assets, lower, strike, rate, time, type, paths, seed); });
 }
 
 }  // namespace nimblecas::exotics
