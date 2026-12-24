@@ -65,6 +65,9 @@ auto square_systems(TestContext& t) -> void {
         t.expect(error <= 1e-10 && error <= s->error && s->error < 1e-7, std::format("error {}, estimated {}", error, s->error));
         t.expect(s->condition > 1e8 && s->condition < 1e11, std::format("condition {}", s->condition));
     }
+    // 3 x = 1: fma gives 3 x - 1 for the double x exactly. The estimate covers this rounding, and little more.
+    const auto third = RealLu::factorize(matrix({{3.0}})).and_then([](const RealLu& f) { return f.solve(std::vector{1.0}); });
+    t.expect(third.transform([](const DenseSolution& s) { return std::abs(std::fma(3.0, s.x.front(), -1.0)) / 3.0 <= s.error && s.error < 1e-15; }) == true, "an estimate for 1/3");
     const double condition = lu->condition();
     t.expect(condition > 1.1e10 && condition < 3.4e10, std::format("condition {} of 3.387e10", condition));
     t.expect(symmetric->inertia() == MatrixInertia{.positive = 8}, "the Hilbert matrix is definite");
