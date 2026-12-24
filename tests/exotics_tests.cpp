@@ -241,9 +241,6 @@ auto main() -> int {
                       });
                       t.expect(std::isfinite(lc) && lc > 0.0, "lookback call finite & positive");
                   });
-                  // b == 0 (r == q) is the removable-singularity case -> domain error.
-                  const auto zerocarry = atm().with_dividend(0.05);
-                  t.expect(!lookback_price(zerocarry).has_value(), "b=0 lookback -> error");
               })
         .test("simple chooser sits between max(call,put) and the straddle",
               [](TestContext& t) {
@@ -334,6 +331,17 @@ auto main() -> int {
                   t.expect_that(cash(atm().with_rate(-0.1).with_dividend(-0.08), 90.0, Barrier::down), [](double v) { return close(v, 0.682947975520111232, 1e-12); }, "down");
                   t.expect_that(cash(atm().with_rate(-0.2).with_dividend(-0.18).with_expiry(2.0), 120.0, Barrier::up),
                                 [](double v) { return close(v, 0.499810502239791846, 1e-12); }, "up");
+              })
+        .test("lookbacks without a cost of carry",
+              [](TestContext& t) {
+                  // From the chance that the price passes each level, integrated over the levels with mpmath.
+                  const auto still = atm().with_dividend(0.05);
+                  t.expect_that(lookback_price(still), [](double v) { return close(v, 14.2534824092038364, 1e-9); }, "call");
+                  t.expect_that(lookback_price(still.with_type(OptionType::put)), [](double v) { return close(v, 16.1559412582052644, 1e-9); }, "put");
+                  const auto wide = still.with_volatility(0.3).with_expiry(2.0);
+                  t.expect_that(lookback_price(wide, 90.0), [](double v) { return close(v, 27.4730176531677373, 1e-9); }, "call with a lower price behind it");
+                  t.expect_that(lookback_price(wide.with_dividend(0.0500001).with_type(OptionType::put), 115.0),
+                                [](double v) { return close(v, 37.1600165472081125, 1e-9); }, "a carry of -1e-7");
               })
         .test("adversarial inputs are refused on the railway, never a NaN/inf value",
               [](TestContext& t) {
