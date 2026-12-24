@@ -6479,6 +6479,19 @@ target_link_libraries(particle_kernels_tests
   PRIVATE nimblecas_particle_kernels  nimblecas_core nimblecas_testing std_module)
 add_test(NAME particle_kernels_tests COMMAND particle_kernels_tests)
 nimblecas_add_fuzz(particle_kernels nimblecas_railway)
+# ---- nimblecas.field_propagators : propagators of a free scalar field ----
+add_library(nimblecas_field_propagators ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_field_propagators PUBLIC
+  FILE_SET CXX_MODULES FILES src/field_propagators/field_propagators.cppm)
+target_sources(nimblecas_field_propagators PRIVATE src/field_propagators/field_propagators.cpp)
+target_link_libraries(nimblecas_field_propagators
+  PUBLIC  nimblecas_core std_module
+  PRIVATE nimblecas_free_green nimblecas_railway nimblecas_special)
+add_executable(field_propagators_tests tests/field_propagators_tests.cpp)
+target_link_libraries(field_propagators_tests
+  PRIVATE nimblecas_field_propagators nimblecas_free_green nimblecas_core nimblecas_testing std_module)
+add_test(NAME field_propagators_tests COMMAND field_propagators_tests)
+nimblecas_add_fuzz(field_propagators nimblecas_railway)
 # ---- nimblecas.connecting_orbits : homoclinic and heteroclinic orbits ----
 add_library(nimblecas_connecting_orbits ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_connecting_orbits PUBLIC
