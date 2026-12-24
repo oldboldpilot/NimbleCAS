@@ -6780,6 +6780,15 @@ nimblecas_add_fuzz(fields nimblecas_simulation nimblecas_linear_systems nimbleca
 nimblecas_add_fuzz(multiphysics nimblecas_simulation nimblecas_symbolic)
 
 if(Python3_Interpreter_FOUND)
+  # Before every build: a change of one interface may not compile dozens of sources (scripts/coupling.py), and every
+  # target links the modules that its sources import. Everything depends on nimblecas_core, so nothing is compiled before.
+  add_custom_target(nimblecas_prebuild_check
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/coupling.py
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/module_links.py
+    COMMENT "Coupling and links of the modules" VERBATIM)
+  add_dependencies(nimblecas_core nimblecas_prebuild_check)
+  add_test(NAME coupling_test
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/coupling_test.py)
   add_test(NAME keep_bmi_test
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/keep_bmi_test.py ${CMAKE_CXX_COMPILER})
   add_test(NAME fuzz_coverage
