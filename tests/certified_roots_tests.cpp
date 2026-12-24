@@ -92,6 +92,10 @@ auto discs(TestContext& t) -> void {
         t.expect(d[2].count == 2 && std::abs(d[2].centre - 1.0) <= d[2].radius && d[2].radius < 1e-5, "the double zero 1");
     }
     // Zeros at -3 + 6i, 3 + 6i, 6i and 4i, whose values underflow.
+    // (z + 3i)^4 (z - 3 - 2i)^3: every disc holds as many of its zeros as it says.
+    const auto two = polynomial_root_discs(std::vector<Complex>{{729.0, -3726.0}, {-3753.0, 1944.0}, {2673.0, 378.0}, {-825.0, -864.0}, {63.0, 350.0}, {33.0, -72.0}, {-9.0, 6.0}, 1.0});
+    const auto held = [](const RootDisc& d) { return (std::abs(d.centre - Complex{0.0, -3.0}) <= d.radius ? 4UZ : 0UZ) + (std::abs(d.centre - Complex{3.0, 2.0}) <= d.radius ? 3UZ : 0UZ); };
+    t.expect(two.transform([&](const auto& all) { return std::ranges::all_of(all, [&](const RootDisc& d) { return d.count == held(d); }); }) == true, "zeros of order 4 and 3");
     const auto row = polynomial_root_discs(std::vector<Complex>{1080.0, Complex{0.0, 738.0}, -189.0, Complex{0.0, -22.0}, 1.0});
     t.expect(row && row->size() == 4 && std::ranges::all_of(*row, [](const RootDisc& d) { return d.radius < 1e-12; }), "zeros in a row");
     t.expect(polynomial_root_discs(std::vector<Complex>{1.0, 0.0, 5e-324, 1e308}).has_value() &&
