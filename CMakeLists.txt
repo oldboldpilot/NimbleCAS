@@ -203,6 +203,15 @@ target_sources(nimblecas_krylov PUBLIC
   FILE_SET CXX_MODULES FILES src/krylov/krylov.cppm)
 target_link_libraries(nimblecas_krylov
   PUBLIC nimblecas_matrix nimblecas_ratpoly nimblecas_core std_module)
+# ---- nimblecas.dense_matrix : the dense matrix of doubles or complex doubles ----
+add_library(nimblecas_dense_matrix ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_dense_matrix PUBLIC
+  FILE_SET CXX_MODULES FILES src/dense_matrix/dense_matrix.cppm)
+target_link_libraries(nimblecas_dense_matrix PUBLIC nimblecas_core std_module)
+add_executable(dense_matrix_tests tests/dense_matrix_tests.cpp)
+target_link_libraries(dense_matrix_tests PRIVATE nimblecas_dense_matrix nimblecas_core nimblecas_testing std_module)
+add_test(NAME dense_matrix_tests COMMAND dense_matrix_tests)
+
 
 # ---- nimblecas.eigensolve : eigenvalues, singular values and pseudospectra in double precision ----
 add_library(nimblecas_eigensolve ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -210,7 +219,7 @@ target_sources(nimblecas_eigensolve PUBLIC
   FILE_SET CXX_MODULES FILES src/eigensolve/eigensolve.cppm)
 target_sources(nimblecas_eigensolve PRIVATE
   src/eigensolve/dense.cpp src/eigensolve/iterative.cpp src/eigensolve/nonlinear.cpp)
-target_link_libraries(nimblecas_eigensolve PUBLIC nimblecas_core std_module)
+target_link_libraries(nimblecas_eigensolve PUBLIC nimblecas_dense_matrix nimblecas_core std_module)
 
 # ---- nimblecas.collocation : collocation, coefficient and element spectral methods ----
 add_library(nimblecas_collocation ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -2194,7 +2203,7 @@ target_sources(nimblecas_statbase PUBLIC
   FILE_SET CXX_MODULES FILES src/statbase/statbase.cppm)
 target_sources(nimblecas_statbase PRIVATE src/statbase/statbase.cpp)
 target_link_libraries(nimblecas_statbase
-  PUBLIC nimblecas_core std_module
+  PUBLIC nimblecas_dense_matrix nimblecas_core std_module
   PRIVATE nimblecas_special)
 
 # ---- nimblecas.regression : GLMs, ANOVA, multiple comparisons, robust and penalized regression ----
@@ -4234,6 +4243,7 @@ nimblecas_add_fuzz(filter nimblecas_rng)
 nimblecas_add_fuzz(transforms nimblecas_bigint nimblecas_fft)
 nimblecas_add_fuzz(maxsat)
 nimblecas_add_fuzz(eigensolve)
+nimblecas_add_fuzz(dense_matrix)
 nimblecas_add_fuzz(collocation nimblecas_eigensolve nimblecas_quadrature)
 nimblecas_add_fuzz(quadrature)
 nimblecas_add_fuzz(conic_programming nimblecas_statbase nimblecas_lp nimblecas_ratpoly)

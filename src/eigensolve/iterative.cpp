@@ -347,6 +347,9 @@ auto krylov(Kernel& k, std::size_t wanted, EigenTarget target, const EigenOption
     const std::size_t m = std::min(
         n, options.subspace != 0 ? std::max(options.subspace, wanted + 2)
                                  : std::max(2 * wanted + 10, std::size_t{24}));
+    if (m > kMaxDenseSize) {
+        return make_error<Out>(MathError::not_implemented);
+    }
     Basis basis;
     DenseMatrix h(m, m);
     ComplexVector b(m);

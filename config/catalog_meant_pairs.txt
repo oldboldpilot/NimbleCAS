@@ -41,3 +41,5 @@ big_ball.power_of_two quantities.* a bound 2^e of an error, not a power of a uni
 big_ball.scaled * a ball times 2^n with its bound, not the decimal places of a number
 mittag_leffler.mittag_leffler fractional.mittag_leffler the sum of given principal parts, not the function E_(a,b)
 q_products.product_exponents units.product_exponents the exponents of the factors of a q-series, not the powers of physical quantities
+semigroup.adjoint dense_matrix.RowMatrix::adjoint of an exact matrix of rational numbers
+linear_systems.from_rows dense_matrix.RowMatrix::row* makes a matrix; the others read its rows

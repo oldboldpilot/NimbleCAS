@@ -47,14 +47,15 @@ struct RealMatrix {
 // --- Linear algebra ----------------------------------------------------------
 
 [[nodiscard]] auto zeros(std::size_t rows, std::size_t cols) -> RealMatrix;
+// As RowMatrix::identity of nimblecas.dense_matrix.
 [[nodiscard]] auto identity(std::size_t n) -> RealMatrix;
-// domain_error for rows of different lengths.
+// As RowMatrix::from_rows of nimblecas.dense_matrix: domain_error for rows of different lengths.
 [[nodiscard]] auto from_rows(const std::vector<std::vector<double>>& rows) -> Result<RealMatrix>;
 [[nodiscard]] auto multiply(const RealMatrix& a, const RealMatrix& b) -> Result<RealMatrix>;
 // a + factor * b.
 [[nodiscard]] auto add(const RealMatrix& a, const RealMatrix& b, double factor = 1.0)
     -> Result<RealMatrix>;
-// domain_error unless values.size() == rows * cols.
+// As RowMatrix::transposed of nimblecas.dense_matrix. domain_error unless values.size() == rows * cols.
 [[nodiscard]] auto transpose(const RealMatrix& a) -> Result<RealMatrix>;
 // x with a x = b, by LU with partial pivoting; domain_error if a is singular to working precision.
 [[nodiscard]] auto solve(const RealMatrix& a, const RealMatrix& b) -> Result<RealMatrix>;

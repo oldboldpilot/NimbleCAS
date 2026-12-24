@@ -309,6 +309,9 @@ constexpr unsigned char page_delay_stability[] = {
 constexpr unsigned char page_delay_systems[] = {
 #embed "../../docs/reference/delay_systems.md"
 };
+constexpr unsigned char page_dense_matrix[] = {
+#embed "../../docs/reference/dense_matrix.md"
+};
 constexpr unsigned char page_dense_solvers[] = {
 #embed "../../docs/reference/dense_solvers.md"
 };
@@ -1521,6 +1524,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/decomposition_methods.md", .bytes = page_decomposition_methods},
         {.path = "docs/reference/delay_stability.md", .bytes = page_delay_stability},
         {.path = "docs/reference/delay_systems.md", .bytes = page_delay_systems},
+        {.path = "docs/reference/dense_matrix.md", .bytes = page_dense_matrix},
         {.path = "docs/reference/dense_solvers.md", .bytes = page_dense_solvers},
         {.path = "docs/reference/designs.md", .bytes = page_designs},
         {.path = "docs/reference/diagram.md", .bytes = page_diagram},
