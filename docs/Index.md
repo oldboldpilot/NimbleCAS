@@ -220,6 +220,7 @@ The wide-arithmetic tower — lifting the `int64` overflow ceiling (`int64 Ratio
 | `nimblecas.bigfloat` | [bigfloat.md](reference/bigfloat.md) | Arbitrary-precision software binary float on a `BigInt` mantissa; correctly-rounded add/mul/div/sqrt with guard/round/sticky ties-to-even. |
 | `nimblecas.big_ball` | [big_ball.md](reference/big_ball.md) | Real numbers of any precision with a bound of their error, and the elementary functions of them. |
 | `nimblecas.big_elementary` | [big_elementary.md](reference/big_elementary.md) | The elementary functions of a complex number, powers, products and quotients to any number of bits, each part correctly rounded. |
+| `nimblecas.elementary` | [elementary.md](reference/elementary.md) | Elementary functions of real and complex doubles, correctly rounded and with the same bits on every platform. |
 | `nimblecas.fixed_integer` | [fixed_integer.md](reference/fixed_integer.md) | Unsigned integers of a fixed number of 64-bit words, without heap memory. |
 | `nimblecas.widefloat` | [widefloat.md](reference/widefloat.md) | Real and complex numbers of 512 bits with elementary functions and Gamma. |
 | `nimblecas.doubledouble` | [doubledouble.md](reference/doubledouble.md) | ~106-bit extended-precision float via error-free transforms; SIMD-batched `dd_sum`/`dd_dot`/`dd_poly` with bit-identical scalar == SIMD. |

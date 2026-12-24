@@ -39,3 +39,10 @@ fractional.mittag_leffler mittag_leffler.mittag_leffler the function E_a(x); the
 big_ball.from_double * an exact ball of a double, or a failure in the ball; the others make other numbers
 big_ball.power_of_two quantities.* a bound 2^e of an error, not a power of a unit
 big_ball.scaled * a ball times 2^n with its bound, not the decimal places of a number
+elementary.* bigdecimal.* functions of doubles; the others belong to numbers of any length
+elementary.* bigint.* functions of doubles; the others belong to numbers of any length
+elementary.* bigrational.* functions of doubles; the others belong to numbers of any length
+elementary.* bigfloat.* functions of doubles; the others belong to numbers of any length
+elementary.* doubledouble.* functions of doubles; the others belong to numbers of 106 bits
+elementary.a* special.complex_a* those of special are for real and complex series and become calls of these when the other modules move to elementary
+elementary.log simd.log_one the one of simd becomes a call of this when the other modules move to elementary

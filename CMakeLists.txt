@@ -5799,6 +5799,21 @@ target_link_libraries(big_ball_tests PRIVATE nimblecas_big_ball nimblecas_bigint
 add_test(NAME big_ball_tests COMMAND big_ball_tests)
 nimblecas_add_fuzz(big_ball nimblecas_bigint nimblecas_bigfloat nimblecas_widefloat)
 
+# ---- nimblecas.elementary : elementary functions of real and complex doubles, correctly rounded and the same everywhere ----
+add_library(nimblecas_elementary ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_elementary PUBLIC
+  FILE_SET CXX_MODULES FILES src/elementary/elementary.cppm src/elementary/pairs.cppm src/elementary/tables.cppm src/elementary/kernels.cppm
+  src/elementary/formulas.cppm src/elementary/dispatch.cppm src/elementary/real_kernels.cppm)
+target_sources(nimblecas_elementary PRIVATE src/elementary/real.cpp src/elementary/complex.cpp src/elementary/many.cpp)
+# The vectors are arguments of functions that are always inlined, never of calls.
+target_compile_options(nimblecas_elementary PRIVATE -Wno-psabi)
+target_link_libraries(nimblecas_elementary
+  PUBLIC nimblecas_core nimblecas_big_elementary std_module)
+add_executable(elementary_tests tests/elementary_tests.cpp)
+target_link_libraries(elementary_tests PRIVATE nimblecas_elementary nimblecas_bigfloat nimblecas_bigint nimblecas_testing std_module)
+add_test(NAME elementary_tests COMMAND elementary_tests)
+nimblecas_add_fuzz(elementary nimblecas_big_elementary nimblecas_widefloat nimblecas_wide_elementary)
+
 # ---- nimblecas.quantum_states : density matrices, channels, entanglement, open systems ----
 add_library(nimblecas_quantum_states ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_quantum_states PUBLIC
@@ -6952,6 +6967,10 @@ add_test(NAME feature_applied_linalg_tests COMMAND feature_applied_linalg_tests)
 add_executable(cpu_bench tools/cpu_bench.cpp)
 target_link_libraries(cpu_bench
   PRIVATE nimblecas_polynomial nimblecas_simd nimblecas_core std_module)
+
+# nimblecas.elementary next to the complex functions of the standard library: times and errors.
+add_executable(elementary_bench tools/elementary_bench.cpp)
+target_link_libraries(elementary_bench PRIVATE nimblecas_elementary nimblecas_big_elementary nimblecas_core std_module)
 
 # Monte Carlo pricer perf harness (serial vs parallel European, Asian, Longstaff-Schwartz).
 add_executable(mc_bench tools/mc_bench.cpp)
