@@ -13,6 +13,9 @@ namespace nimblecas {
 
 namespace {
 
+// More terms than anyone can use: the coefficients are fractions of 64-bit integers.
+constexpr std::size_t kMaxOrder = 100'000;
+
 // p / n for n >= 1.
 [[nodiscard]] auto divided_by(const RationalPoly& p, std::size_t n) -> Result<RationalPoly> {
     return Rational::make(1, static_cast<std::int64_t>(n)).and_then([&](const Rational& inverse) { return p.scale(inverse); });
@@ -30,9 +33,7 @@ auto solve_evolution_pde(const SpatialOperator& l, const RationalPoly& phi, std:
     if (order == 0 || !l) {
         return make_error<Coeffs>(MathError::domain_error);
     }
-    // The step index n is cast to int64 for Rational::make below; guard the physically
-    // unreachable case of an order beyond INT64_MAX so the cast can never wrap.
-    if (order > static_cast<std::size_t>(std::numeric_limits<std::int64_t>::max())) {
+    if (order > kMaxOrder) {
         return make_error<Coeffs>(MathError::overflow);
     }
     Coeffs coeffs;
@@ -128,9 +129,7 @@ auto solve_nonlinear_evolution_pde(const SpatialOperator& linear,
     if (order == 0 || !nonlinear) {
         return make_error<Coeffs>(MathError::domain_error);
     }
-    // The step index k+1 is cast to int64 for Rational::make; guard the physically
-    // unreachable overflow of an order beyond INT64_MAX so the cast can never wrap.
-    if (order > static_cast<std::size_t>(std::numeric_limits<std::int64_t>::max())) {
+    if (order > kMaxOrder) {
         return make_error<Coeffs>(MathError::overflow);
     }
     const std::size_t len = order + 1;
@@ -226,9 +225,7 @@ auto solve_wave_pde(const SpatialOperator& l, const RationalPoly& phi, const Rat
     if (order == 0 || !l) {
         return make_error<Coeffs>(MathError::domain_error);
     }
-    // n+2 is cast to int64 for the exact 1/(n+2) and 1/(n+1) scalings; guard the physically
-    // unreachable case of an order beyond INT64_MAX so the casts can never wrap.
-    if (order > static_cast<std::size_t>(std::numeric_limits<std::int64_t>::max())) {
+    if (order > kMaxOrder) {
         return make_error<Coeffs>(MathError::overflow);
     }
     Coeffs coeffs(order + 1);  // all zero polynomials
@@ -313,9 +310,7 @@ auto solve_schrodinger(const RationalPoly& potential, const RationalPoly& phi, s
     if (order == 0) {
         return make_error<Coeffs>(MathError::domain_error);
     }
-    // The step index n is cast to int64 for Rational::make; guard the physically
-    // unreachable case of an order beyond INT64_MAX so the cast can never wrap.
-    if (order > static_cast<std::size_t>(std::numeric_limits<std::int64_t>::max())) {
+    if (order > kMaxOrder) {
         return make_error<Coeffs>(MathError::overflow);
     }
     const bool free_particle = potential.is_zero();
@@ -385,6 +380,9 @@ auto klein_gordon_cubic(Rational speed, Rational mass2, Rational coupling, const
     -> Result<std::vector<RationalPoly>> {
     if (order == 0) {
         return make_error<std::vector<RationalPoly>>(MathError::domain_error);
+    }
+    if (order > kMaxOrder) {
+        return make_error<std::vector<RationalPoly>>(MathError::overflow);
     }
     std::vector<RationalPoly> coeffs;
     coeffs.reserve(order + 1);

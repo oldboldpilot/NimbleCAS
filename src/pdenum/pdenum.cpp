@@ -94,7 +94,7 @@ auto solve_rows(std::vector<std::vector<Rational>> g, std::span<const Rational> 
 // --- Finite difference ------------------------------------------------------
 
 auto fdm_d1_matrix(std::size_t n, const Rational& h, DiffScheme scheme) -> Result<Matrix> {
-    if (n < 2 || h.is_zero()) {
+    if (n < 2 || n > kMaxDenseRows || h.is_zero()) {
         return make_error<Matrix>(MathError::domain_error);
     }
     const auto assemble = [&](const Rational& invh, const Rational& ninvh, const Rational& invh2, const Rational& ninvh2) {
@@ -124,7 +124,7 @@ auto fdm_d1_matrix(std::size_t n, const Rational& h, DiffScheme scheme) -> Resul
 }
 
 auto fdm_d2_matrix(std::size_t n, const Rational& h) -> Result<Matrix> {
-    if (n == 0 || h.is_zero()) {
+    if (n == 0 || n > kMaxDenseRows || h.is_zero()) {
         return make_error<Matrix>(MathError::domain_error);
     }
     const auto off = Rational::from_int(1) / h.multiply(h);  // 1/h^2
@@ -148,7 +148,7 @@ auto solve_poisson_1d(const Grid1D& grid, std::span<const Rational> f_nodal,
     -> Result<std::vector<Rational>> {
     const std::size_t N = grid.n_intervals;
     const std::size_t nn = grid.num_nodes();
-    if (f_nodal.size() != nn) {
+    if (N == 0 || f_nodal.size() != nn) {
         return make_error<std::vector<Rational>>(MathError::domain_error);
     }
 
@@ -262,7 +262,7 @@ struct FivePoint {
 
 auto poisson_2d_laplacian(std::size_t nx, std::size_t ny, const Rational& hx, const Rational& hy)
     -> Result<Matrix> {
-    if (nx < 2 || ny < 2 || hx.is_zero() || hy.is_zero()) {
+    if (nx < 2 || ny < 2 || nx - 1 > kMaxDenseRows / (ny - 1) || hx.is_zero() || hy.is_zero()) {
         return make_error<Matrix>(MathError::domain_error);
     }
     return five_point(hx, hy).and_then([&](const FivePoint& stencil) {
@@ -295,8 +295,8 @@ auto poisson_2d_laplacian(std::size_t nx, std::size_t ny, const Rational& hx, co
 
 auto solve_poisson_2d(const Grid2D& grid, const RationalField2D& f,
                       const RationalField2D& boundary) -> Result<Matrix> {
-    if (grid.nx < 2 || grid.ny < 2) {
-        return make_error<Matrix>(MathError::domain_error);  // empty interior
+    if (grid.nx < 2 || grid.ny < 2 || grid.nx - 1 > kMaxDenseRows / (grid.ny - 1)) {
+        return make_error<Matrix>(MathError::domain_error);  // empty interior, or too large for a dense matrix
     }
     if (!f || !boundary) {
         return make_error<Matrix>(MathError::domain_error);
@@ -379,6 +379,9 @@ namespace {
 template <typename Element>
 [[nodiscard]] auto assemble_p1(const Mesh1D& mesh, const Element& element) -> Result<Matrix> {
     const std::size_t nn = mesh.num_nodes();
+    if (nn < 2 || nn > kMaxDenseRows) {
+        return make_error<Matrix>(MathError::domain_error);
+    }
     auto g = zero_grid(nn, nn);
     return try_for_each(std::views::iota(0UZ, mesh.num_elements()), [&](std::size_t e) {
         const std::size_t next = e + 1;
@@ -415,6 +418,9 @@ auto fem_p1_mass(const Mesh1D& mesh) -> Result<Matrix> {
 }
 
 auto fem_p1_load(const Mesh1D& mesh, const RationalPoly& f) -> Result<std::vector<Rational>> {
+    if (mesh.num_nodes() < 2) {
+        return make_error<std::vector<Rational>>(MathError::domain_error);
+    }
     std::vector<Rational> b(mesh.num_nodes());
     return try_for_each(std::views::iota(0UZ, mesh.num_elements()), [&](std::size_t e) {
         const std::size_t next = e + 1;
