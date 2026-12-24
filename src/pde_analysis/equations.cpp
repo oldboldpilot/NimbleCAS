@@ -10,7 +10,7 @@ import nimblecas.symbolic;
 import nimblecas.simplify;
 import nimblecas.diff;
 import nimblecas.evalnum;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 import nimblecas.odesolve;
 import nimblecas.tensor_algebra.zero;
 

@@ -35,13 +35,13 @@ arithmetic_algorithms.fast_multiply bigint.BigInt::multiply
 arithmetic_algorithms.fast_multiply bigrational.BigRational::multiply
 arithmetic_algorithms.fast_multiply complex.Complex::multiply
 arithmetic_algorithms.fast_multiply doubledouble.DoubleDouble::multiply
-arithmetic_algorithms.fast_multiply ratpoly.Rational::multiply
+arithmetic_algorithms.fast_multiply ratpoly.rational.Rational::multiply
 arithmetic_algorithms.newton_divmod bigint.BigInt::divmod
 arithmetic_algorithms.residues_of designs.residual
 arithmetic_algorithms.transform_multiply bigint.BigInt::multiply
 arithmetic_algorithms.transform_multiply bigrational.BigRational::multiply
 arithmetic_algorithms.transform_multiply doubledouble.DoubleDouble::multiply
-arithmetic_algorithms.transform_multiply ratpoly.Rational::multiply
+arithmetic_algorithms.transform_multiply ratpoly.rational.Rational::multiply
 askey_scheme.hahn_polynomial q_polynomials.q_hahn
 askey_scheme.racah_polynomial q_polynomials.q_racah
 askey_scheme.shifted_chebyshev_t orthopoly.chebyshev_t
@@ -85,7 +85,7 @@ bigmatrix.BigMatrix cmatrix.ComplexMatrix
 bigmatrix.BigMatrix matrix.Matrix
 bigmatrix.BigMatrix statbase.RealMatrix
 bigpowerseries.BigPowerSeries powerseries.PowerSeries
-bigrational.BigRational ratpoly.Rational
+bigrational.BigRational ratpoly.rational.Rational
 bigratpoly.BigRationalPoly ratpoly.RationalPoly
 bigresultant.discriminant galois.discriminant
 blocks.quantize bigdecimal.BigDecimal::quantize
@@ -263,12 +263,12 @@ linear_systems.zeros homology.IntMatrix::zero
 linear_systems.zeros matrix.Matrix::zero
 linear_systems.zeros matrix_functions.ZMatrix::zero
 linear_systems.zeros normal_forms.PolyMatrix::zero
-linear_systems.zeros ratpoly.Rational::is_zero
+linear_systems.zeros ratpoly.rational.Rational::is_zero
 linear_systems.zeros singularities.complex_zeros
 logic.is_negation bigint.BigInt::is_negative
 logic.make_int bigrational.BigRational::from_int
 logic.make_int complex.Complex::from_int
-logic.make_int ratpoly.Rational::from_int
+logic.make_int ratpoly.rational.Rational::from_int
 logic_compile.compile sat_compile.compile
 logic_compile.is_compilable sat_compile.is_compilable
 logic_compile.is_compilable sat_compile.is_compilable_for
@@ -291,7 +291,7 @@ multiphysics.gas_restriction thermofluid.thermal_gas_restriction
 multiphysics.heated_pipe simulation.pipe
 multiphysics.point_mass_3d simulation.mass
 multiphysics.spring_2d simulation.spring
-mvpoly.exact_divide ratpoly.Rational::divide
+mvpoly.exact_divide ratpoly.rational.Rational::divide
 mvresultant.numeric_content polynomial.Polynomial::content
 nlsolve.multistart_shard optimize.multistart
 nlsolve.multistart_shard optimize.multistart_shard
@@ -364,7 +364,7 @@ singularities.complex_zeros homology.IntMatrix::zero
 singularities.complex_zeros matrix.Matrix::zero
 singularities.complex_zeros matrix_functions.ZMatrix::zero
 singularities.complex_zeros normal_forms.PolyMatrix::zero
-singularities.complex_zeros ratpoly.Rational::is_zero
+singularities.complex_zeros ratpoly.rational.Rational::is_zero
 special.matrix_frobenius_norm svd.matrix_norm_2
 special.matrix_norm_1 svd.matrix_norm_2
 special.matrix_norm_inf svd.matrix_norm_2

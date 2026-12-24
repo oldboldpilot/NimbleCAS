@@ -5,7 +5,7 @@ import std;
 import nimblecas.core;
 import nimblecas.filters;
 import nimblecas.fuzz;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 
 using namespace nimblecas;
 using namespace nimblecas::filters;

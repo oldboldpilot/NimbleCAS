@@ -11,6 +11,7 @@ import nimblecas.bigratpoly;
 import nimblecas.bigratpoly.ratpoly;
 import nimblecas.bigrational;
 import nimblecas.matexp;
+import nimblecas.ratpoly;
 
 namespace nimblecas {
 namespace {

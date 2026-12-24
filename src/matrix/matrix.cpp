@@ -9,7 +9,7 @@ module nimblecas.matrix;
 import std;
 import nimblecas.core;
 import nimblecas.railway;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 
 namespace nimblecas {
 namespace {

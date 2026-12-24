@@ -45,7 +45,7 @@ export module nimblecas.analysis;
 
 import std;
 import nimblecas.core;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 import nimblecas.matrix;
 
 export namespace nimblecas {

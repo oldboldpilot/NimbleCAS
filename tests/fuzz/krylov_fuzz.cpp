@@ -7,12 +7,12 @@
 import std;
 import nimblecas.core;
 import nimblecas.matrix;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 import nimblecas.krylov;
 import nimblecas.krylov.iteration;
 import nimblecas.fuzz;
 import nimblecas.fuzz_exact.matrix;
-import nimblecas.fuzz_exact.ratpoly;
+import nimblecas.fuzz_exact.rational;
 
 using namespace nimblecas;
 

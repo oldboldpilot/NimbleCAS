@@ -10,7 +10,7 @@ import nimblecas.expression_ratio;
 import nimblecas.fuzz;
 import nimblecas.fuzz_exact.ratpoly;
 import nimblecas.rational_tools;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 import nimblecas.symbolic;
 
 using namespace nimblecas;

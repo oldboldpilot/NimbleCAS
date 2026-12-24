@@ -5,9 +5,9 @@ export module nimblecas.fuzz_exact.matrix;
 
 import std;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact.ratpoly;
+import nimblecas.fuzz_exact.rational;
 import nimblecas.matrix;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 
 export namespace nimblecas::fuzz {
 

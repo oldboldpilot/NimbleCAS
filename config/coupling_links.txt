@@ -7,13 +7,16 @@ nimblecas.bigrational nimblecas.bigint to split
 nimblecas.clifford_algebra nimblecas.hypercomplex.signature an algebra is made from a Signature; that interface is this one struct and imports nothing
 nimblecas.complex_expressions nimblecas.tensor_algebra.zero its functions give a Proof; that interface knows no tensors
 nimblecas.distributions nimblecas.rng to split
+nimblecas.fuzz_exact.ratpoly nimblecas.fuzz_exact.rational exported again: a polynomial is drawn from its coefficients
 nimblecas.fuzz_graphs nimblecas.railway its template `checked` is made of the railway; a part for it was tried and compiles more, not less
 nimblecas.library.bigrational nimblecas.bigrational the part exists to convert this type; only those who convert it import the part
+nimblecas.library.ratpoly nimblecas.library.rational exported again: who converts polynomials converts their coefficients
 nimblecas.linear_systems nimblecas.bigmatrix to split
 nimblecas.linear_systems nimblecas.bigratpoly to split
-nimblecas.matrix nimblecas.ratpoly to split
+nimblecas.matrix nimblecas.ratpoly.rational the entries of the matrix are Rational
 nimblecas.polyhedra nimblecas.computational_geometry.place gives a Place; that interface is this one enumeration and imports nothing
 nimblecas.port.linear_solver nimblecas.plugin to split
+nimblecas.ratpoly nimblecas.ratpoly.rational the coefficients are Rational; exported again for the users of polynomials
 nimblecas.simulation nimblecas.linear_systems to split
 nimblecas.simulation nimblecas.tape to split
 nimblecas.sparse_solvers nimblecas.krylov.iteration takes MatVec and gives IterativeResult; that interface is these two types and imports nothing

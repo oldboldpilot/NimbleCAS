@@ -3,7 +3,7 @@
 
 import std;
 import nimblecas.core;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 import nimblecas.complex;
 import nimblecas.symbolic;
 import nimblecas.complex_expressions;

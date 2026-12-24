@@ -6,7 +6,7 @@ module nimblecas.hmm;
 import std;
 import nimblecas.core;
 import nimblecas.railway;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 import nimblecas.matrix;
 import nimblecas.rational_tools;
 

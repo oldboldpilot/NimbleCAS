@@ -9,7 +9,7 @@ export module nimblecas.fractional;
 
 import std;
 import nimblecas.core;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 
 export namespace nimblecas {
 

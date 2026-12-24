@@ -184,7 +184,9 @@ target_link_libraries(nimblecas_polyexpr
 # ---- nimblecas.ratpoly : polynomials over the rationals Q[x] (division, gcd) ----
 add_library(nimblecas_ratpoly ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_ratpoly PUBLIC
-  FILE_SET CXX_MODULES FILES src/ratpoly/ratpoly.cppm)
+  FILE_SET CXX_MODULES FILES src/ratpoly/ratpoly.cppm
+  src/ratpoly/rational.cppm)
+target_sources(nimblecas_ratpoly PRIVATE src/ratpoly/rational.cpp)
 target_sources(nimblecas_ratpoly PRIVATE src/ratpoly/ratpoly.cpp)
 target_link_libraries(nimblecas_ratpoly
   PUBLIC nimblecas_railway nimblecas_core std_module)
@@ -1182,6 +1184,7 @@ target_sources(nimblecas_library PUBLIC
   FILE_SET CXX_MODULES FILES src/library/library.cppm
   src/library/conversion_bigrational.cppm
   src/library/conversion_symbolic.cppm
+  src/library/conversion_rational.cppm
   src/library/conversion_ratpoly.cppm
   src/library/conversion_bigratpoly.cppm
   src/library/conversion_matrix.cppm
@@ -1190,6 +1193,7 @@ target_sources(nimblecas_library PUBLIC
 target_sources(nimblecas_library PRIVATE src/library/library.cpp
   src/library/conversion_bigrational.cpp
   src/library/conversion_symbolic.cpp
+  src/library/conversion_rational.cpp
   src/library/conversion_ratpoly.cpp
   src/library/conversion_bigratpoly.cpp
   src/library/conversion_matrix.cpp
@@ -4414,6 +4418,7 @@ add_library(nimblecas_fuzz_exact STATIC)
 target_sources(nimblecas_fuzz_exact PUBLIC
   FILE_SET CXX_MODULES FILES tests/fuzz/exact.cppm
   tests/fuzz/exact_bigrational.cppm
+  tests/fuzz/exact_rational.cppm
   tests/fuzz/exact_ratpoly.cppm
   tests/fuzz/exact_polynomial.cppm
   tests/fuzz/exact_bigratpoly.cppm
@@ -4423,6 +4428,7 @@ target_sources(nimblecas_fuzz_exact PUBLIC
   tests/fuzz/exact_bigmatrix.cppm)
 target_sources(nimblecas_fuzz_exact PRIVATE tests/fuzz/exact.cpp
   tests/fuzz/exact_bigrational.cpp
+  tests/fuzz/exact_rational.cpp
   tests/fuzz/exact_ratpoly.cpp
   tests/fuzz/exact_matrix.cpp
   tests/fuzz/exact_symbolic.cpp

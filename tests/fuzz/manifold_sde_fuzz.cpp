@@ -9,7 +9,7 @@ import nimblecas.expr_points;
 import nimblecas.fuzz;
 import nimblecas.linear_systems;
 import nimblecas.manifold_sde;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 import nimblecas.rng;
 import nimblecas.stochastic_calculus;
 import nimblecas.symbolic;

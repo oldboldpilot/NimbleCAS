@@ -7,7 +7,7 @@ import std;
 import nimblecas.core;
 import nimblecas.fuzz;
 import nimblecas.matrix;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 
 namespace nimblecas::fuzz {
 

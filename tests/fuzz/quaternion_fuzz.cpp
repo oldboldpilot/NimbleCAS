@@ -9,10 +9,10 @@ import nimblecas.core;
 import nimblecas.railway;
 import nimblecas.bigint;
 import nimblecas.bigrational;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 import nimblecas.quaternion;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact.ratpoly;
+import nimblecas.fuzz_exact.rational;
 
 using namespace nimblecas;
 

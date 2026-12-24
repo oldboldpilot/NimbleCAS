@@ -19,7 +19,7 @@ export module nimblecas.pde_analysis;
 import std;
 import nimblecas.core;
 import nimblecas.symbolic;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 import nimblecas.tensor_algebra.zero;
 
 export namespace nimblecas {
@@ -124,9 +124,10 @@ struct TransportProblem {
 
 // --- Constant coefficients: evolution and waves ---------------------------------------------
 
-// The coefficients of the operator P of a linear equation u_t = P(d/dx) u with rational constants in the variables (x, t).
+// The coefficients c_0, c_1, .. of the operator P = sum c_k (d/dx)^k of a linear equation u_t = P u with rational constants in
+// the variables (x, t).
 // evolution_symbol gives its Fourier symbol.
-[[nodiscard]] auto evolution_operator(const Pde& pde) -> Result<RationalPoly>;
+[[nodiscard]] auto evolution_operator(const Pde& pde) -> Result<std::vector<Rational>>;
 
 // d'Alembert: u_tt = c^2 u_xx with u = displacement(x), u_t = velocity(x) at t = 0. not_implemented when the
 // velocity has no antiderivative that nimblecas.symint finds.

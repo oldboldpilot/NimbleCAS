@@ -8,7 +8,7 @@ export module nimblecas.filters;
 
 import std;
 import nimblecas.core;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 
 export namespace nimblecas::filters {
 

@@ -69,7 +69,7 @@ export module nimblecas.pdeham;
 
 import std;
 import nimblecas.core;
-import nimblecas.ratpoly;   // Rational (exact ħ and PDE coefficients)
+import nimblecas.ratpoly.rational;   // Rational (exact ħ and PDE coefficients)
 import nimblecas.symbolic;  // Expr
 
 export namespace nimblecas {

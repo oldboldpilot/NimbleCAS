@@ -8,7 +8,7 @@ import std;
 import nimblecas.core;
 import nimblecas.ipm;
 import nimblecas.lp;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 import nimblecas.fuzz;
 
 using namespace nimblecas;

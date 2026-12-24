@@ -16,7 +16,7 @@ import nimblecas.library.graphics;
 import nimblecas.library.symbolic;
 import nimblecas.bigmatrix;
 import nimblecas.matrix;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 
 namespace nimblecas {
 

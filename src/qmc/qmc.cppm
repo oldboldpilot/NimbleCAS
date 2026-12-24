@@ -32,7 +32,7 @@ export module nimblecas.qmc;
 
 import std;
 import nimblecas.core;
-import nimblecas.ratpoly;   // Rational — exact reduced int64 fraction
+import nimblecas.ratpoly.rational;   // Rational — exact reduced int64 fraction
 
 export namespace nimblecas {
 
