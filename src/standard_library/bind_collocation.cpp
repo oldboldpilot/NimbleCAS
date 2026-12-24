@@ -6,6 +6,7 @@ module nimblecas.standard_library;
 import std;
 import nimblecas.library;
 import nimblecas.collocation;
+import nimblecas.function_arguments;
 import nimblecas.quadrature;
 import nimblecas.eigensolve;
 

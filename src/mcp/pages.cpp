@@ -39,6 +39,9 @@ constexpr unsigned char page_angular_momentum[] = {
 constexpr unsigned char page_appell_functions[] = {
 #embed "../../docs/reference/appell_functions.md"
 };
+constexpr unsigned char page_argument_readers[] = {
+#embed "../../docs/reference/argument_readers.md"
+};
 constexpr unsigned char page_arithmetic_algorithms[] = {
 #embed "../../docs/reference/arithmetic_algorithms.md"
 };
@@ -269,6 +272,9 @@ constexpr unsigned char page_control[] = {
 };
 constexpr unsigned char page_control_design[] = {
 #embed "../../docs/reference/control_design.md"
+};
+constexpr unsigned char page_control_plots[] = {
+#embed "../../docs/reference/control_plots.md"
 };
 constexpr unsigned char page_convex_gauge[] = {
 #embed "../../docs/reference/convex_gauge.md"
@@ -1404,6 +1410,9 @@ constexpr unsigned char page_guides_differential_equations[] = {
 constexpr unsigned char page_guides_financial_mathematics[] = {
 #embed "../../docs/guides/financial-mathematics.md"
 };
+constexpr unsigned char page_guides_gallery[] = {
+#embed "../../docs/guides/gallery.md"
+};
 constexpr unsigned char page_guides_geometry_and_topology[] = {
 #embed "../../docs/guides/geometry-and-topology.md"
 };
@@ -1443,6 +1452,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/analytics.md", .bytes = page_analytics},
         {.path = "docs/reference/angular_momentum.md", .bytes = page_angular_momentum},
         {.path = "docs/reference/appell_functions.md", .bytes = page_appell_functions},
+        {.path = "docs/reference/argument_readers.md", .bytes = page_argument_readers},
         {.path = "docs/reference/arithmetic_algorithms.md", .bytes = page_arithmetic_algorithms},
         {.path = "docs/reference/arithmetic_functions.md", .bytes = page_arithmetic_functions},
         {.path = "docs/reference/askey_scheme.md", .bytes = page_askey_scheme},
@@ -1520,6 +1530,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/contour_integrals.md", .bytes = page_contour_integrals},
         {.path = "docs/reference/control.md", .bytes = page_control},
         {.path = "docs/reference/control_design.md", .bytes = page_control_design},
+        {.path = "docs/reference/control_plots.md", .bytes = page_control_plots},
         {.path = "docs/reference/convex_gauge.md", .bytes = page_convex_gauge},
         {.path = "docs/reference/core.md", .bytes = page_core},
         {.path = "docs/reference/coulomb_functions.md", .bytes = page_coulomb_functions},
@@ -1898,6 +1909,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/ztransform.md", .bytes = page_ztransform},
         {.path = "docs/guides/differential-equations.md", .bytes = page_guides_differential_equations},
         {.path = "docs/guides/financial-mathematics.md", .bytes = page_guides_financial_mathematics},
+        {.path = "docs/guides/gallery.md", .bytes = page_guides_gallery},
         {.path = "docs/guides/geometry-and-topology.md", .bytes = page_guides_geometry_and_topology},
         {.path = "docs/guides/graphs-and-optimization.md", .bytes = page_guides_graphs_and_optimization},
         {.path = "docs/guides/integrate-and-differentiate.md", .bytes = page_guides_integrate_and_differentiate},

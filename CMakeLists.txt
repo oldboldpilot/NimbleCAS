@@ -2026,11 +2026,18 @@ target_sources(nimblecas_space_plot PRIVATE
   src/space_plot/mesh.cpp src/space_plot/layers.cpp src/space_plot/charts.cpp src/space_plot/picture.cpp
   src/space_plot/visibility.cpp src/space_plot/paint.cpp)
 target_link_libraries(nimblecas_space_plot
-  PUBLIC nimblecas_plot nimblecas_graphics nimblecas_polyhedra nimblecas_railway nimblecas_core std_module
-  PRIVATE nimblecas_computational_geometry nimblecas_root_sums nimblecas_dense_solvers nimblecas_statbase)
+  PUBLIC nimblecas_plot nimblecas_graphics nimblecas_railway nimblecas_core std_module
+  PRIVATE nimblecas_computational_geometry nimblecas_dense_solvers nimblecas_statbase)
+add_library(nimblecas_solid_meshes ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_solid_meshes PUBLIC
+  FILE_SET CXX_MODULES FILES src/solid_meshes/solid_meshes.cppm)
+target_sources(nimblecas_solid_meshes PRIVATE src/solid_meshes/solid_meshes.cpp)
+target_link_libraries(nimblecas_solid_meshes
+  PUBLIC nimblecas_polyhedra nimblecas_space_plot nimblecas_core std_module
+  PRIVATE nimblecas_railway nimblecas_root_sums nimblecas_space_geometry)
 add_executable(space_plot_tests tests/space_plot_tests.cpp)
 target_link_libraries(space_plot_tests
-  PRIVATE nimblecas_space_plot nimblecas_plot nimblecas_graphics nimblecas_polyhedra nimblecas_render_checks nimblecas_core
+  PRIVATE nimblecas_space_plot nimblecas_solid_meshes nimblecas_plot nimblecas_graphics nimblecas_polyhedra nimblecas_render_checks nimblecas_core
           nimblecas_testing std_module)
 add_test(NAME space_plot_tests COMMAND space_plot_tests)
 
@@ -4941,7 +4948,8 @@ nimblecas_add_fuzz(normal_forms nimblecas_fuzz_exact nimblecas_matrix nimblecas_
                    nimblecas_bigrational nimblecas_bigratpoly nimblecas_ratpoly nimblecas_bigint)
 nimblecas_add_fuzz(graphics nimblecas_render_checks)
 nimblecas_add_fuzz(plot nimblecas_graphics nimblecas_scene_fuzz)
-nimblecas_add_fuzz(space_plot nimblecas_plot nimblecas_graphics nimblecas_polyhedra nimblecas_render_checks)
+nimblecas_add_fuzz(space_plot nimblecas_plot nimblecas_graphics nimblecas_render_checks)
+nimblecas_add_fuzz(solid_meshes nimblecas_polyhedra nimblecas_space_plot)
 nimblecas_add_fuzz(charts nimblecas_plot nimblecas_graphics nimblecas_multivariate nimblecas_scene_fuzz)
 nimblecas_add_fuzz(field_plots nimblecas_plot nimblecas_graphics nimblecas_scene_fuzz)
 nimblecas_add_fuzz(control_plots nimblecas_linear_systems nimblecas_plot nimblecas_graphics nimblecas_scene_fuzz)
@@ -4963,19 +4971,124 @@ target_link_libraries(numeric_forms_tests
 add_test(NAME numeric_forms_tests COMMAND numeric_forms_tests)
 nimblecas_add_fuzz(numeric_forms nimblecas_matrix_functions)
 
+# ---- nimblecas.*_arguments : how text gives the types of each area, for the bindings that name them ----
+add_library(nimblecas_function_arguments ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_function_arguments PUBLIC
+  FILE_SET CXX_MODULES FILES src/function_arguments/function_arguments.cppm)
+target_sources(nimblecas_function_arguments PRIVATE src/function_arguments/function_arguments.cpp)
+target_link_libraries(nimblecas_function_arguments
+  PUBLIC nimblecas_library std_module
+  PRIVATE nimblecas_symbolic nimblecas_evalnum nimblecas_complex_expressions nimblecas_reader nimblecas_plot nimblecas_field_plots)
+add_library(nimblecas_space_arguments ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_space_arguments PUBLIC
+  FILE_SET CXX_MODULES FILES src/space_arguments/space_arguments.cppm)
+target_sources(nimblecas_space_arguments PRIVATE src/space_arguments/space_arguments.cpp)
+target_link_libraries(nimblecas_space_arguments
+  PUBLIC nimblecas_library nimblecas_space_plot std_module
+  PRIVATE nimblecas_core nimblecas_function_arguments)
+add_library(nimblecas_color_arguments ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_color_arguments PUBLIC
+  FILE_SET CXX_MODULES FILES src/color_arguments/color_arguments.cppm)
+target_sources(nimblecas_color_arguments PRIVATE src/color_arguments/color_arguments.cpp)
+target_link_libraries(nimblecas_color_arguments
+  PUBLIC nimblecas_library nimblecas_graphics std_module)
+add_library(nimblecas_chart_arguments ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_chart_arguments PUBLIC
+  FILE_SET CXX_MODULES FILES src/chart_arguments/chart_arguments.cppm)
+target_sources(nimblecas_chart_arguments PRIVATE src/chart_arguments/chart_arguments.cpp)
+target_link_libraries(nimblecas_chart_arguments
+  PUBLIC nimblecas_library nimblecas_charts std_module
+  PRIVATE nimblecas_symbolic)
+add_library(nimblecas_graph_arguments ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_graph_arguments PUBLIC
+  FILE_SET CXX_MODULES FILES src/graph_arguments/graph_arguments.cppm)
+target_sources(nimblecas_graph_arguments PRIVATE src/graph_arguments/graph_arguments.cpp)
+target_link_libraries(nimblecas_graph_arguments
+  PUBLIC nimblecas_library nimblecas_graph std_module
+  PRIVATE nimblecas_core)
+add_library(nimblecas_unit_arguments ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_unit_arguments PUBLIC
+  FILE_SET CXX_MODULES FILES src/unit_arguments/unit_arguments.cppm)
+target_sources(nimblecas_unit_arguments PRIVATE src/unit_arguments/unit_arguments.cpp)
+target_link_libraries(nimblecas_unit_arguments
+  PUBLIC nimblecas_library nimblecas_units std_module
+  PRIVATE nimblecas_core nimblecas_bigrational nimblecas_quantities)
+add_library(nimblecas_matrix_arguments ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_matrix_arguments PUBLIC
+  FILE_SET CXX_MODULES FILES src/matrix_arguments/matrix_arguments.cppm)
+target_sources(nimblecas_matrix_arguments PRIVATE src/matrix_arguments/matrix_arguments.cpp)
+target_link_libraries(nimblecas_matrix_arguments
+  PUBLIC nimblecas_library nimblecas_statbase std_module
+  PRIVATE nimblecas_core)
+add_library(nimblecas_system_arguments ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_system_arguments PUBLIC
+  FILE_SET CXX_MODULES FILES src/system_arguments/system_arguments.cppm)
+target_sources(nimblecas_system_arguments PRIVATE src/system_arguments/system_arguments.cpp)
+target_link_libraries(nimblecas_system_arguments
+  PUBLIC nimblecas_library nimblecas_linear_systems std_module
+  PRIVATE nimblecas_core nimblecas_railway nimblecas_symbolic nimblecas_evalnum nimblecas_rewrite nimblecas_expr_operators)
+add_library(nimblecas_date_arguments ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_date_arguments PUBLIC
+  FILE_SET CXX_MODULES FILES src/date_arguments/date_arguments.cppm)
+target_sources(nimblecas_date_arguments PRIVATE src/date_arguments/date_arguments.cpp)
+target_link_libraries(nimblecas_date_arguments
+  PUBLIC nimblecas_library nimblecas_finance std_module
+  PRIVATE nimblecas_core)
+add_library(nimblecas_tensor_arguments ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_tensor_arguments PUBLIC
+  FILE_SET CXX_MODULES FILES src/tensor_arguments/tensor_arguments.cppm)
+target_sources(nimblecas_tensor_arguments PRIVATE src/tensor_arguments/tensor_arguments.cpp)
+target_link_libraries(nimblecas_tensor_arguments
+  PUBLIC nimblecas_library nimblecas_tensor_algebra std_module
+  PRIVATE nimblecas_core nimblecas_symbolic)
+add_library(nimblecas_root_arguments ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_root_arguments PUBLIC
+  FILE_SET CXX_MODULES FILES src/root_arguments/root_arguments.cppm)
+target_sources(nimblecas_root_arguments PRIVATE src/root_arguments/root_arguments.cpp)
+target_link_libraries(nimblecas_root_arguments
+  PUBLIC nimblecas_library nimblecas_root_sums std_module
+  PRIVATE nimblecas_core nimblecas_bigrational nimblecas_symbolic nimblecas_reader)
+add_library(nimblecas_solid_arguments ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_solid_arguments PUBLIC
+  FILE_SET CXX_MODULES FILES src/solid_arguments/solid_arguments.cppm)
+target_sources(nimblecas_solid_arguments PRIVATE src/solid_arguments/solid_arguments.cpp)
+target_link_libraries(nimblecas_solid_arguments
+  PUBLIC nimblecas_library nimblecas_polyhedra std_module
+  PRIVATE nimblecas_core nimblecas_root_sums nimblecas_space_geometry nimblecas_root_arguments)
+add_executable(argument_readers_tests tests/argument_readers_tests.cpp)
+target_link_libraries(argument_readers_tests
+  PRIVATE nimblecas_function_arguments nimblecas_space_arguments nimblecas_color_arguments nimblecas_chart_arguments nimblecas_graph_arguments nimblecas_unit_arguments
+          nimblecas_matrix_arguments nimblecas_system_arguments nimblecas_date_arguments nimblecas_tensor_arguments nimblecas_root_arguments nimblecas_solid_arguments
+          nimblecas_bigrational nimblecas_charts nimblecas_finance nimblecas_graph nimblecas_graphics nimblecas_library nimblecas_linear_systems
+          nimblecas_polyhedra nimblecas_root_sums nimblecas_space_plot nimblecas_statbase nimblecas_tensor_algebra nimblecas_units nimblecas_core nimblecas_testing std_module)
+add_test(NAME argument_readers_tests COMMAND argument_readers_tests)
+add_library(nimblecas_value_fuzz STATIC)
+target_sources(nimblecas_value_fuzz PUBLIC FILE_SET CXX_MODULES FILES tests/support/value_fuzz.cppm)
+target_sources(nimblecas_value_fuzz PRIVATE tests/support/value_fuzz.cpp)
+target_link_libraries(nimblecas_value_fuzz PUBLIC nimblecas_fuzz nimblecas_library std_module PRIVATE nimblecas_bigrational)
+nimblecas_add_fuzz(function_arguments nimblecas_symbolic nimblecas_library nimblecas_value_fuzz)
+nimblecas_add_fuzz(space_arguments nimblecas_space_plot nimblecas_library nimblecas_value_fuzz)
+nimblecas_add_fuzz(color_arguments nimblecas_graphics nimblecas_library nimblecas_value_fuzz)
+nimblecas_add_fuzz(chart_arguments nimblecas_charts nimblecas_library nimblecas_value_fuzz)
+nimblecas_add_fuzz(graph_arguments nimblecas_bigrational nimblecas_graph nimblecas_library nimblecas_value_fuzz)
+nimblecas_add_fuzz(unit_arguments nimblecas_bigrational nimblecas_units nimblecas_library nimblecas_value_fuzz)
+nimblecas_add_fuzz(matrix_arguments nimblecas_statbase nimblecas_library nimblecas_value_fuzz)
+nimblecas_add_fuzz(system_arguments nimblecas_linear_systems nimblecas_library nimblecas_value_fuzz)
+nimblecas_add_fuzz(date_arguments nimblecas_finance nimblecas_library nimblecas_value_fuzz)
+nimblecas_add_fuzz(tensor_arguments nimblecas_symbolic nimblecas_tensor_algebra nimblecas_library nimblecas_value_fuzz)
+nimblecas_add_fuzz(root_arguments nimblecas_bigrational nimblecas_root_sums nimblecas_library nimblecas_value_fuzz)
+nimblecas_add_fuzz(solid_arguments nimblecas_bigrational nimblecas_root_sums nimblecas_space_geometry nimblecas_polyhedra nimblecas_library nimblecas_value_fuzz)
+
 # ---- nimblecas.standard_library : every function that text can call, bound from the interfaces ----
 include(src/standard_library/sources.cmake)
 add_library(nimblecas_standard_library ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_standard_library PUBLIC
   FILE_SET CXX_MODULES FILES src/standard_library/standard_library.cppm)
 target_sources(nimblecas_standard_library PRIVATE
-  src/standard_library/standard_library.cpp src/standard_library/arguments.cpp ${NIMBLECAS_BINDING_SOURCES})
+  src/standard_library/standard_library.cpp ${NIMBLECAS_BINDING_SOURCES})
 target_link_libraries(nimblecas_standard_library
-  PUBLIC nimblecas_library nimblecas_evalnum nimblecas_symbolic nimblecas_core nimblecas_graphics nimblecas_plot nimblecas_space_plot
-         nimblecas_charts nimblecas_graph nimblecas_statbase nimblecas_linear_systems nimblecas_units nimblecas_finance
-         nimblecas_tensor_algebra nimblecas_root_sums nimblecas_polyhedra std_module
-  PRIVATE ${NIMBLECAS_BINDING_LIBRARIES} nimblecas_bigrational nimblecas_complex_expressions nimblecas_reader nimblecas_rewrite
-          nimblecas_expr_operators nimblecas_field_plots nimblecas_quantities nimblecas_space_geometry nimblecas_railway)
+  PUBLIC nimblecas_library nimblecas_graphics nimblecas_core std_module
+  PRIVATE ${NIMBLECAS_BINDING_LIBRARIES})
 add_executable(standard_library_tests tests/standard_library_tests.cpp)
 target_link_libraries(standard_library_tests PRIVATE nimblecas_standard_library nimblecas_testing std_module)
 add_test(NAME standard_library_tests COMMAND standard_library_tests)
@@ -4984,8 +5097,7 @@ target_link_libraries(gallery_tests
   PRIVATE nimblecas_standard_library nimblecas_library nimblecas_execdoc nimblecas_plot nimblecas_graphics nimblecas_render_checks
           nimblecas_core nimblecas_testing std_module)
 add_test(NAME gallery_tests COMMAND gallery_tests)
-nimblecas_add_fuzz(standard_library nimblecas_fuzz_exact nimblecas_graph nimblecas_graphics nimblecas_linear_systems nimblecas_root_sums
-                   nimblecas_space_plot nimblecas_tensor_algebra nimblecas_library nimblecas_symbolic nimblecas_bigrational)
+nimblecas_add_fuzz(standard_library nimblecas_fuzz_exact nimblecas_library nimblecas_bigrational)
 # What the functions return, compared: the same thing under different names.
 add_executable(catalog_behaviour_tests tests/catalog_behaviour_tests.cpp)
 target_link_libraries(catalog_behaviour_tests

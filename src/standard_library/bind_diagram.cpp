@@ -6,10 +6,10 @@ module nimblecas.standard_library;
 import std;
 import nimblecas.symbolic;
 import nimblecas.library;
-import nimblecas.graphics;
-import nimblecas.plot;
-import nimblecas.space_plot;
 import nimblecas.diagram;
+import nimblecas.graph;
+import nimblecas.graphics;
+import nimblecas.graph_arguments;
 
 namespace nimblecas {
 template <>

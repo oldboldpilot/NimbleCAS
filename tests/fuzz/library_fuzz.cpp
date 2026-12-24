@@ -254,6 +254,18 @@ auto bound_names(std::int64_t n, const std::string& text) -> fuzz::Verdict {
     return value("v + 1").starts_with("error: ") ? fuzz::pass() : fuzz::Verdict{"a list became a number"};
 }
 
+// The members of a record are found by their names, those of named arguments too.
+auto record_members(std::int64_t a, const std::string& b) -> fuzz::Verdict {
+    const Record fields{{"a", Value{BigRational::from_int(a)}}, {"b", Value{b}}};
+    const Value record{fields};
+    const Value named{NamedArguments{fields}};
+    const bool found = member_as<std::int64_t>(record, "a") == a && member_as<std::string>(named, "b") == b && member_value(record, "b") == Value{b};
+    const bool absent = !member_value(record, "c") && !member_as<bool>(record, "b") && !member_value(Value{b}, "a");
+    const bool named_so = has_member(record, "a") && !has_member(record, "ab") && !has_member(Value{b}, "a") && has_only_members(record, {"b", "c", "a"}) &&
+                          !has_only_members(record, {"a"}) && !has_only_members(Value{b}, {"a"});
+    return holds(found && absent && named_so, "a member");
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -281,5 +293,9 @@ auto main() -> int {
              Arbitrary<std::vector<double>>::make(), exact)
         .law("Library: add, call, evaluate, contains, functions", call, Arbitrary<BigInt>::make(), exact, strings,
              integers(0, 6))
+        .law("member_value", record_members, fuzz::integers(-100, 100), fuzz::any_string(6))
+        .function("member_as", [](const std::string& s) { return member_as<std::string>(Value{Record{{"b", Value{s}}}}, "b") == s; }, fuzz::any_string(6))
+        .law("has_member", record_members, fuzz::integers(-100, 100), fuzz::any_string(6))
+        .law("has_only_members", record_members, fuzz::integers(-100, 100), fuzz::any_string(6))
         .run();
 }

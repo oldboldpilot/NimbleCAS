@@ -8,6 +8,7 @@ import nimblecas.library;
 import nimblecas.graph_covers;
 import nimblecas.graph;
 import nimblecas.graph_connectivity;
+import nimblecas.graph_arguments;
 
 namespace nimblecas {
 template <>

@@ -50,6 +50,8 @@ alone, in a list or as an argument, not for one inside an expression such as `1 
 | `read_members` | `auto read_members(const Value& v, T start) -> std::expected<T, std::string>`: reads the members of `v` into a copy of `start`, of a `Described` type `T`. |
 | `read_struct` | `auto read_struct(const Value& v) -> std::optional<T>`: reads a `Described` type `T` from `v`, starting with default members. |
 | `CallReader` | Reads arguments that may be given by name: `take(i, otherwise)` reads parameter `i` as type `T`, `spread(i, start)` reads a struct of options, which also gets the named arguments that nobody took and that are its members, `members_by_name(start)` does only the latter. `problem()` is what was wrong, also a name that no parameter took; call it last. `spread_names()` has the named arguments that went to structs. |
+| `member_value` | `auto member_value(const Value& v, std::string_view name) -> std::optional<Value>`: the member of a record or of named arguments. `member_as<T>(v, name)` is the same as a `T`, and empty also when the member does not convert. |
+| `has_member` | `auto has_member(const Value& v, std::string_view name) -> bool`: whether `v` is a record with this member. `has_only_members(v, names)`: whether it is a record without members but these. |
 | `describe_members` | `auto describe_members<T>(std::vector<std::string>& out) -> void`: fills `out` with `"name: description"` for each member of a `Described` type `T`. |
 | `LibraryFunction::options` | What can be given by name, as `"name: what it must be"`. A function with options gets expressions of `pi` and `e` alone, such as `2*pi`, as numbers. |
 | `LibraryFunction::class_name` | The name of the class of a member function. |

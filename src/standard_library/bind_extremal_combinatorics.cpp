@@ -6,6 +6,8 @@ module nimblecas.standard_library;
 import std;
 import nimblecas.library;
 import nimblecas.extremal_combinatorics;
+import nimblecas.graph;
+import nimblecas.graph_arguments;
 
 namespace nimblecas {
 template <>

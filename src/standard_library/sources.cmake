@@ -269,6 +269,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_singpert.cpp
   src/standard_library/bind_singularities.cpp
   src/standard_library/bind_smc.cpp
+  src/standard_library/bind_solid_meshes.cpp
   src/standard_library/bind_solve.cpp
   src/standard_library/bind_sorting.cpp
   src/standard_library/bind_space_geometry.cpp
@@ -364,12 +365,14 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_celestial
   nimblecas_certified_roots
   nimblecas_chaos
+  nimblecas_chart_arguments
   nimblecas_charts
   nimblecas_classic_algorithms
   nimblecas_clifford_structure
   nimblecas_cmatrix
   nimblecas_coding_theory
   nimblecas_collocation
+  nimblecas_color_arguments
   nimblecas_combinatorial_classes
   nimblecas_combinatorial_generation
   nimblecas_combinatorics
@@ -389,6 +392,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_currency
   nimblecas_dae
   nimblecas_daenl
+  nimblecas_date_arguments
   nimblecas_decomposition_methods
   nimblecas_dense_solvers
   nimblecas_designs
@@ -437,6 +441,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_fractional_brownian
   nimblecas_free_probability
   nimblecas_frobenius
+  nimblecas_function_arguments
   nimblecas_futures
   nimblecas_fxstrat
   nimblecas_g_expectation
@@ -446,6 +451,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_gauge_scales
   nimblecas_graph
   nimblecas_graph_algorithms
+  nimblecas_graph_arguments
   nimblecas_graph_classes
   nimblecas_graph_connectivity
   nimblecas_graph_covers
@@ -497,6 +503,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_matexp
   nimblecas_mathieu_functions
   nimblecas_matrix_argument_functions
+  nimblecas_matrix_arguments
   nimblecas_matrix_functions
   nimblecas_matstruct
   nimblecas_maxsat
@@ -584,6 +591,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_risch
   nimblecas_riskextra
   nimblecas_rng
+  nimblecas_root_arguments
   nimblecas_root_sums
   nimblecas_roots
   nimblecas_rothstein
@@ -603,8 +611,11 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_singpert
   nimblecas_singularities
   nimblecas_smc
+  nimblecas_solid_arguments
+  nimblecas_solid_meshes
   nimblecas_solve
   nimblecas_sorting
+  nimblecas_space_arguments
   nimblecas_space_geometry
   nimblecas_space_maps
   nimblecas_space_plot
@@ -632,9 +643,11 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_symbolic
   nimblecas_symconst
   nimblecas_symint
+  nimblecas_system_arguments
   nimblecas_tableaux
   nimblecas_tensor
   nimblecas_tensor_algebra
+  nimblecas_tensor_arguments
   nimblecas_thermal_cycles
   nimblecas_thermodynamics
   nimblecas_thermofluid
@@ -644,6 +657,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_transforms
   nimblecas_triangle_geometry
   nimblecas_umbral
+  nimblecas_unit_arguments
   nimblecas_units
   nimblecas_vectorcalc
   nimblecas_wave_mechanics

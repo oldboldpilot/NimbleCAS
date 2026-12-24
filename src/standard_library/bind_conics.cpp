@@ -7,6 +7,8 @@ import std;
 import nimblecas.library;
 import nimblecas.conics;
 import nimblecas.plane_geometry;
+import nimblecas.root_sums;
+import nimblecas.root_arguments;
 
 namespace nimblecas {
 template <>

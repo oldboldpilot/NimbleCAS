@@ -2,8 +2,7 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/standard_library/standard_library.cppm`, `src/standard_library/standard_library.cpp`,
-`src/standard_library/arguments.cpp`;
+Source: `src/standard_library/standard_library.cppm`, `src/standard_library/standard_library.cpp`;
 generated: `src/standard_library/bind_*.cpp`, `bindings.cpp`, `sources.cmake`
 
 Every function of NimbleCAS that text can call, as one [`Library`](library.md).
@@ -50,8 +49,8 @@ A parameter with a default may be left out.
 | `charts::Interval` | `[0, 1]`, `[0, infinity]` or `[0, 1, false, true]`, where the last two say whether the ends belong to it |
 | `graphics::Color` | `red`, `"#1f77b4"`, `[31, 119, 180]` or with a fourth number for the opacity |
 
-A struct is given as a list of its members in their order, or as a record of them by name. The module exports a
-specialization of `Conversion` for each object and function type above.
+A struct is given as a list of its members in their order, or as a record of them by name. The code that
+reads and writes these types is in a small module for each area, see [Argument readers](argument_readers.md).
 
 ## Functions as arguments
 

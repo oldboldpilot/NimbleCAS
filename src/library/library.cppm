@@ -376,6 +376,19 @@ struct Conversion<BigMatrix> {
     [[nodiscard]] static auto to(const BigMatrix& x) -> Value;
 };
 
+// --- Members of records ------------------------------------------------------
+
+// The member of a record or of named arguments, if there is one.
+[[nodiscard]] auto member_value(const Value& v, std::string_view name) -> std::optional<Value>;
+// The same as a T; nullopt also when it does not convert.
+template <class T>
+[[nodiscard]] auto member_as(const Value& v, std::string_view name) -> std::optional<T> {
+    return member_value(v, name).and_then([](const Value& found) { return Conversion<T>::from(found); });
+}
+// Whether v is a record with this member, or a record without members but these.
+[[nodiscard]] auto has_member(const Value& v, std::string_view name) -> bool;
+[[nodiscard]] auto has_only_members(const Value& v, std::initializer_list<std::string_view> names) -> bool;
+
 // --- Structs of public data --------------------------------------------------
 
 // What scripts/bindings.py writes for a struct that text can give: the names of its members in their order, whether all

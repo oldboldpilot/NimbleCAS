@@ -6,6 +6,9 @@ module nimblecas.standard_library;
 import std;
 import nimblecas.library;
 import nimblecas.nonparametric;
+import nimblecas.function_arguments;
+import nimblecas.statbase;
+import nimblecas.matrix_arguments;
 
 namespace nimblecas {
 template <>

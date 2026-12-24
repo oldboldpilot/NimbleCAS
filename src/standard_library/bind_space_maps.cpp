@@ -6,7 +6,9 @@ module nimblecas.standard_library;
 import std;
 import nimblecas.library;
 import nimblecas.space_maps;
+import nimblecas.root_sums;
 import nimblecas.space_geometry;
+import nimblecas.root_arguments;
 
 namespace nimblecas {
 template <>

@@ -7,7 +7,9 @@ import std;
 import nimblecas.symbolic;
 import nimblecas.library;
 import nimblecas.control_design;
+import nimblecas.function_arguments;
 import nimblecas.linear_systems;
+import nimblecas.system_arguments;
 
 namespace nimblecas {
 template <>

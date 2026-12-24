@@ -6,6 +6,8 @@ module nimblecas.standard_library;
 import std;
 import nimblecas.library;
 import nimblecas.dense_solvers;
+import nimblecas.statbase;
+import nimblecas.matrix_arguments;
 
 namespace nimblecas {
 template <>

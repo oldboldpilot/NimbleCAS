@@ -6,6 +6,8 @@ module nimblecas.standard_library;
 import std;
 import nimblecas.library;
 import nimblecas.planar_graphs;
+import nimblecas.graph;
+import nimblecas.graph_arguments;
 
 namespace nimblecas {
 template <>

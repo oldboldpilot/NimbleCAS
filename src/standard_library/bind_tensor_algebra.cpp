@@ -8,6 +8,7 @@ import nimblecas.symbolic;
 import nimblecas.library;
 import nimblecas.tensor_algebra;
 import nimblecas.tensor;
+import nimblecas.tensor_arguments;
 
 namespace nimblecas {
 template <>

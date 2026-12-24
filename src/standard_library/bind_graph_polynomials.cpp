@@ -7,6 +7,8 @@ import std;
 import nimblecas.bigint;
 import nimblecas.library;
 import nimblecas.graph_polynomials;
+import nimblecas.graph;
+import nimblecas.graph_arguments;
 
 namespace nimblecas {
 }  // namespace nimblecas

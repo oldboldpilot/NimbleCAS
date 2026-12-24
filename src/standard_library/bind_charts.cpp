@@ -5,11 +5,13 @@ module nimblecas.standard_library;
 
 import std;
 import nimblecas.library;
-import nimblecas.graphics;
-import nimblecas.plot;
-import nimblecas.space_plot;
 import nimblecas.charts;
+import nimblecas.function_arguments;
+import nimblecas.graphics;
 import nimblecas.multivariate;
+import nimblecas.plot;
+import nimblecas.chart_arguments;
+import nimblecas.color_arguments;
 
 namespace nimblecas {
 template <>

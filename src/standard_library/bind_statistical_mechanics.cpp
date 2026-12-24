@@ -7,6 +7,7 @@ import std;
 import nimblecas.symbolic;
 import nimblecas.library;
 import nimblecas.statistical_mechanics;
+import nimblecas.function_arguments;
 
 namespace nimblecas {
 template <>

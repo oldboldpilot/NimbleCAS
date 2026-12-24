@@ -5,9 +5,12 @@ module nimblecas.standard_library;
 
 import std;
 import nimblecas.library;
+import nimblecas.space_plot;
+import nimblecas.function_arguments;
 import nimblecas.graphics;
 import nimblecas.plot;
-import nimblecas.space_plot;
+import nimblecas.space_arguments;
+import nimblecas.color_arguments;
 
 namespace nimblecas {
 template <>
@@ -279,14 +282,6 @@ static auto bind_space_plot_0(nimblecas::Library& library) -> void {
             const auto a5 = in.take<nimblecas::OwnerOf<double>>(5);
             if (auto bad = in.problem()) { return std::unexpected(*std::move(bad)); }
             return nimblecas::to_result(sector_mesh(a0, a1, a2, a3, a4, a5));
-        }, .options = [] { std::vector<std::string> out;  return out; }()});
-    library.add(nimblecas::LibraryFunction{.module_name = "space_plot", .name = "polyhedron_mesh", .parameters = {nimblecas::Conversion<nimblecas::OwnerOf<geometry::Polyhedron>>::name},
-        .invoke = [](std::span<const nimblecas::Value> given) -> nimblecas::CallResult<nimblecas::Value> {
-            static constexpr std::array<std::string_view, 1> names{"solid"};
-            nimblecas::CallReader in(given, names, 1);
-            const auto a0 = in.take<nimblecas::OwnerOf<geometry::Polyhedron>>(0);
-            if (auto bad = in.problem()) { return std::unexpected(*std::move(bad)); }
-            return nimblecas::to_result(polyhedron_mesh(a0));
         }, .options = [] { std::vector<std::string> out;  return out; }()});
     library.add(nimblecas::LibraryFunction{.module_name = "space_plot", .name = "triangulated_mesh", .parameters = {nimblecas::Conversion<nimblecas::OwnerOf<std::span<const Vec3>>>::name},
         .invoke = [](std::span<const nimblecas::Value> given) -> nimblecas::CallResult<nimblecas::Value> {

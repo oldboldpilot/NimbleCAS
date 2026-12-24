@@ -7,6 +7,7 @@ import std;
 import nimblecas.ratpoly;
 import nimblecas.library;
 import nimblecas.spectral;
+import nimblecas.function_arguments;
 
 namespace nimblecas {
 }  // namespace nimblecas

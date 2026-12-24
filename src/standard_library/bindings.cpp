@@ -276,6 +276,7 @@ auto bind_simulation(Library& library) -> void;
 auto bind_singpert(Library& library) -> void;
 auto bind_singularities(Library& library) -> void;
 auto bind_smc(Library& library) -> void;
+auto bind_solid_meshes(Library& library) -> void;
 auto bind_solve(Library& library) -> void;
 auto bind_sorting(Library& library) -> void;
 auto bind_space_geometry(Library& library) -> void;
@@ -597,6 +598,7 @@ auto bind_all(Library& library) -> void {
     bind_singpert(library);
     bind_singularities(library);
     bind_smc(library);
+    bind_solid_meshes(library);
     bind_solve(library);
     bind_sorting(library);
     bind_space_geometry(library);

@@ -7,6 +7,7 @@ import std;
 import nimblecas.library;
 import nimblecas.yieldcurve;
 import nimblecas.finance;
+import nimblecas.date_arguments;
 
 namespace nimblecas {
 template <>

@@ -35,7 +35,6 @@ nimblecas.matrix nimblecas.ratpoly to split
 nimblecas.operator_theory nimblecas.matrix_functions to split
 nimblecas.pde_analysis nimblecas.operator_theory to split
 nimblecas.polyhedra nimblecas.computational_geometry to split
-nimblecas.polyhedra nimblecas.plane_geometry to split
 nimblecas.port.linear_solver nimblecas.plugin to split
 nimblecas.pricing nimblecas.parallel to split
 nimblecas.pricing nimblecas.rng to split

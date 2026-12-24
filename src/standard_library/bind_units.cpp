@@ -8,6 +8,7 @@ import nimblecas.bigrational;
 import nimblecas.ratpoly;
 import nimblecas.library;
 import nimblecas.units;
+import nimblecas.unit_arguments;
 
 namespace nimblecas {
 template <>

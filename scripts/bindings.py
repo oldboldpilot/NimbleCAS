@@ -12,7 +12,7 @@ made into one. An enumeration is read and written by the names of its values. A 
 struct with public data becomes a record of its fields; a class with to_string() becomes text.
 
 A struct is read from a record or a list when it is in READ, or in a module of FIGURES; the types of
-HAND are converted by code in standard_library.cppm. The functions of FIGURES take every parameter
+HAND are converted by the modules named there, which a binding imports when it names such a type. The functions of FIGURES take every parameter
 with a default by its name, and the members of a struct of options (one with the default {}) by theirs.
 The member functions of BUILDERS that add a layer become functions that give a figure.
 """
@@ -27,7 +27,9 @@ from fuzz_tests import EXEMPT, ROOT, interfaces, split_parameters  # noqa: E402
 
 OUT = ROOT / "src" / "standard_library"
 # Modules that act outside the program, start threads or devices, or are this machinery itself.
-EXCLUDED = EXEMPT | {
+READERS = {f"{area}_arguments" for area in (
+    "function", "color", "chart", "space", "graph", "unit", "matrix", "system", "date", "tensor", "root", "solid")}
+EXCLUDED = EXEMPT | READERS | {
     "cache", "catalog", "core", "csp_compile", "execdoc", "gpu", "jit", "library", "logic_compile",
     "logic_index", "marketdata", "mcp", "memo", "memo_dist", "memo_postgres", "parallel", "plugin", "sat_compile",
     "standard_library", "wasm",
@@ -48,16 +50,19 @@ SCALARS = {
     "BigRationalPoly", "Matrix", "BigMatrix", "std::complex<double>",
 }
 FUNCTION = "std::function<double(double)>"
-# Converted in standard_library.cppm. These functions only for figures: their arguments have names there.
-HAND = {f"nimblecas::{name}" for name in (
-    "graphics::Color", "Graph", "units::Quantity", "units::Unit", "RealMatrix", "lti::RealMatrix", "lti::TransferFunction", "finance::Date",
-    "Tensor", "RootSum", "geometry::Polyhedron", "charts::Interval")}
-FIGURE_FUNCTIONS = {
-    "std::function<double(double, double)>", "std::function<double(Vec3)>", "std::function<Vec3(Vec3)>", "std::function<Vec3(double)>",
-    "std::function<Vec3(double, double)>", "std::function<std::complex<double>(std::complex<double>)>",
-    "std::function<std::complex<double>(double)>", "std::function<bool(double, double)>", "std::function<bool(Vec3)>",
-    "std::function<bool(std::complex<double>)>",
-}
+# The module that converts each type which needs code of its own.
+HAND = {f"nimblecas::{name}": reader for name, reader in {
+    "graphics::Color": "color_arguments", "charts::Interval": "chart_arguments", "Graph": "graph_arguments",
+    "units::Quantity": "unit_arguments", "units::Unit": "unit_arguments", "RealMatrix": "matrix_arguments",
+    "lti::RealMatrix": "system_arguments", "lti::TransferFunction": "system_arguments", "finance::Date": "date_arguments",
+    "Tensor": "tensor_arguments", "RootSum": "root_arguments", "geometry::Polyhedron": "solid_arguments"}.items()}
+# These functions only for figures: their arguments have names there.
+FIGURE_FUNCTIONS = {f"std::function<{kind}>": reader for kind, reader in {
+    "double(double, double)": "function_arguments", "std::complex<double>(std::complex<double>)": "function_arguments",
+    "std::complex<double>(double)": "function_arguments", "bool(double, double)": "function_arguments",
+    "bool(std::complex<double>)": "function_arguments", "double(Vec3)": "space_arguments", "Vec3(Vec3)": "space_arguments",
+    "Vec3(double)": "space_arguments", "Vec3(double, double)": "space_arguments", "bool(Vec3)": "space_arguments"}.items()}
+HAND |= {FUNCTION: "function_arguments"} | FIGURE_FUNCTIONS
 
 
 class Type:
@@ -177,7 +182,8 @@ def declared_members(head):
 
 def survey():
     """({qualified type name: Type}, [(module, namespace, name, parameters, result)])."""
-    types, functions, layers = {}, [], []
+    types = {kind: Type(reader, "", "function", None) for kind, reader in HAND.items() if kind.startswith("std::")}
+    functions, layers = [], []
     for module, path in interfaces().items():
         if module in EXCLUDED or module.startswith(EXCLUDED_PREFIXES):
             continue
@@ -255,15 +261,18 @@ def wrapped(kind, names):
 
 
 def readable(kind, types, used, inner=False, figure=False):
-    """Whether a Value converts to this parameter type. Adds the named types to `used`.
+    """Whether a Value converts to this parameter type. Adds the named types to `used`, also those of HAND.
 
     Within a list a view is refused: nothing would own what it refers to.
     """
     if alias := types.alias(kind):
         return readable(alias[1], alias[0], used, inner, figure)
-    if figure and (kind in FIGURE_FUNCTIONS or kind in {"Scene", "graphics::Scene", "Value"}):
+    if types.types.get(kind) and types[kind].kind == "function":
+        if not (kind in FIGURE_FUNCTIONS and figure or kind == FUNCTION and not inner):
+            return False
+        used.add(kind)
         return True
-    if kind in SCALARS or (not inner and kind in {"std::string_view", FUNCTION}):
+    if kind in SCALARS or (not inner and kind == "std::string_view") or (figure and kind in {"Scene", "graphics::Scene", "Value"}):
         return True
     span = re.fullmatch(r"std::span<\s*const\s+(.*)>", kind)
     vector = wrapped(kind, "vector")
@@ -283,6 +292,7 @@ def readable(kind, types, used, inner=False, figure=False):
         used.add(found)
         return True
     if found in HAND:
+        used.add(found)
         return True
     if (found in READ or types[found].module in FIGURES) and types[found].kind == "record" and found not in BUILDERS:
         return read_record(found, types, used)
@@ -333,7 +343,8 @@ def writable(kind, types, used, inner=False):
     if array:
         return writable(split_parameters(array[2])[0], types, used, True)
     found = types.resolve(kind)
-    if found in HAND:
+    if found in HAND and types[found].kind != "function":
+        used.add(found)
         return True
     if found and types[found].kind in {"enum", "record", "text"}:
         used.add(found)
@@ -372,7 +383,7 @@ def member_types(name, types, cache={}):
         if not writable(kind, scope, used, True):
             cache[name] = None
             return None
-    for other in list(used):
+    for other in used - HAND.keys():
         if types[other].kind == "record":
             more = member_types(other, types)
             if more is None or other == name:
@@ -387,8 +398,8 @@ def plan():
     """({module: [(namespace, name, [types], result)]}, {module: used types}, types, [unbound])."""
     types, functions = survey()
     bound, needs, unbound = {}, {}, []
-    # What every file sees, as units of the module.
-    seen = {"core", "library", *HOMES.values(), *re.findall(r"import nimblecas\.([\w.]+);", (OUT / "standard_library.cppm").read_text("utf-8"))}
+    # What a file can see besides its module: the types that many bindings name.
+    seen = {"core", "library", "graphics", *HOMES.values(), *(types[t].module for t in HAND)}
     owners = {}  # of each name: a call without the defaults can be ambiguous with a function of an outer namespace
     for module, space, name, parameters, _ in functions:
         kinds = [bare(p) for p in parameters]
@@ -411,7 +422,7 @@ def plan():
         if not writable(result, scope, written):
             unbound.append((module, name, "result: " + result))
             continue
-        extra = [member_types(t, types) for t in written if types[t].kind == "record"]
+        extra = [member_types(t, types) for t in written - HAND.keys() if types[t].kind == "record"]
         used |= written
         if None in extra:
             unbound.append((module, name, "a field of the result: " + result))
@@ -483,12 +494,12 @@ def ordered(names, types):
             inner = set()
             if types[name].kind == "record":
                 inner = (member_types(name, types) or set()) | (READING.get(name) or set() if name in READ_USED else set())
-            for other in sorted(inner):
+            for other in sorted(inner - HAND.keys()):
                 if other not in seen:
                     visit(other)
             out.append(name)
 
-    for name in sorted(names):
+    for name in sorted(names - HAND.keys()):
         visit(name)
     return out
 
@@ -580,14 +591,14 @@ def aliased(functions, types):
 def render():
     """{file name: text}."""
     bound, needs, types, _ = plan()
+    for used in needs.values():  # a record that is read brings the types of its members
+        used |= set().union(*(READING[t] or () for t in used & READ_USED))
     files = {}
     for module, functions in bound.items():
         named = homes(kind for _, _, kinds in functions for kind in kinds)
-        extra = ["graphics", "plot", "space_plot"] if module in FIGURES else []
-        imports = dict.fromkeys([*named, "library", *extra, module, *sorted(types[t].module for t in needs[module]), *aliased(functions, types)])
-        lines = [*HEAD, "module nimblecas.standard_library;", "", "import std;"]
-        lines += [f"import nimblecas.{name};" for name in imports]
-        lines += ["", "namespace nimblecas {"]
+        readers = sorted({HAND[t] for t in needs[module] if t in HAND})
+        imports = dict.fromkeys([*named, "library", module, *sorted(types[t].module for t in needs[module]), *aliased(functions, types), *readers])
+        lines = ["", "namespace nimblecas {"]
         for name in ordered(needs[module], types):
             lines += conversion(name, types[name], types)
         lines += ["}  // namespace nimblecas"]
@@ -605,6 +616,10 @@ def render():
                 lines.append(f'    library.add("{module}", "{name}", []({declared}) {{ return {name}({given}); }});')
             lines += ["}", f"}}  // namespace {space}"]
         lines += ["namespace nimblecas {", f"auto bind_{module}(Library& library) -> void {{", *calls, "}"]
+        # The calls of figures also spell the types of defaults.
+        spelled = [m for m in ("graphics", "plot", "space_plot") if module in FIGURES and re.search(rf"\b{m}::", "\n".join(lines))]
+        imports |= dict.fromkeys(spelled)
+        lines = [*HEAD, "module nimblecas.standard_library;", "", "import std;", *(f"import nimblecas.{name};" for name in imports), *lines]
         files[f"bind_{module}.cpp"] = "\n".join([*lines, "}  // namespace nimblecas", ""])
     names = sorted(bound)
     files["bindings.cpp"] = "\n".join([
@@ -612,7 +627,7 @@ def render():
         "namespace nimblecas {", *(f"auto bind_{m}(Library& library) -> void;" for m in names),
         "auto bind_all(Library& library) -> void {", *(f"    bind_{m}(library);" for m in names), "}",
         "}  // namespace nimblecas", ""])
-    linked = sorted({types[t].module for used in needs.values() for t in used} | set(names) | {types[t].module for t in HAND})
+    linked = sorted({types[t].module for used in needs.values() for t in used} | set(names) | READERS)
     files["sources.cmake"] = "\n".join([
         "# Generated by scripts/bindings.py. Do not edit.", "set(NIMBLECAS_BINDING_SOURCES",
         *(f"  src/standard_library/{f}" for f in sorted(files)), ")", "set(NIMBLECAS_BINDING_LIBRARIES",

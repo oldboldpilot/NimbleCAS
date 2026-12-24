@@ -6,7 +6,9 @@ module nimblecas.standard_library;
 import std;
 import nimblecas.library;
 import nimblecas.manifold_sde;
+import nimblecas.linear_systems;
 import nimblecas.stochastic_calculus;
+import nimblecas.system_arguments;
 
 namespace nimblecas {
 template <>

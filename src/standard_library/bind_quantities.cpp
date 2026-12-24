@@ -9,6 +9,7 @@ import nimblecas.symbolic;
 import nimblecas.library;
 import nimblecas.quantities;
 import nimblecas.units;
+import nimblecas.unit_arguments;
 
 namespace nimblecas {
 template <>

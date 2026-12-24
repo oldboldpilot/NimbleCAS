@@ -7,6 +7,7 @@ import std;
 import nimblecas.library;
 import nimblecas.graph_algorithms;
 import nimblecas.graph;
+import nimblecas.graph_arguments;
 
 namespace nimblecas {
 template <>

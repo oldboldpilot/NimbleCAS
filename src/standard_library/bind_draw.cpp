@@ -7,11 +7,12 @@ import std;
 import nimblecas.matrix;
 import nimblecas.symbolic;
 import nimblecas.library;
-import nimblecas.graphics;
-import nimblecas.plot;
-import nimblecas.space_plot;
 import nimblecas.draw;
 import nimblecas.diagram;
+import nimblecas.graph;
+import nimblecas.plot;
+import nimblecas.space_plot;
+import nimblecas.graph_arguments;
 
 namespace nimblecas {
 template <>

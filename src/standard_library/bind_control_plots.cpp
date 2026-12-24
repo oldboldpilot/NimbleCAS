@@ -5,11 +5,10 @@ module nimblecas.standard_library;
 
 import std;
 import nimblecas.library;
-import nimblecas.graphics;
-import nimblecas.plot;
-import nimblecas.space_plot;
 import nimblecas.control_plots;
 import nimblecas.linear_systems;
+import nimblecas.plot;
+import nimblecas.system_arguments;
 
 namespace nimblecas {
 template <>

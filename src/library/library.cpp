@@ -547,6 +547,24 @@ auto listed(std::span<const std::string_view> names) -> std::string {
 
 }  // namespace
 
+auto member_value(const Value& v, std::string_view name) -> std::optional<Value> {
+    const auto named = v.get<NamedArguments>();
+    const auto fields = named ? std::optional{named->fields} : v.get<Record>();
+    if (!fields) {
+        return std::nullopt;
+    }
+    const auto found = std::ranges::find(*fields, name, &Field::name);
+    return found == fields->end() ? std::nullopt : std::optional{found->value};
+}
+auto has_member(const Value& v, std::string_view name) -> bool {
+    const auto fields = v.get<Record>();
+    return fields && std::ranges::contains(*fields, name, &Field::name);
+}
+auto has_only_members(const Value& v, std::initializer_list<std::string_view> names) -> bool {
+    const auto fields = v.get<Record>();
+    return fields && std::ranges::all_of(*fields, [&](const Field& f) { return std::ranges::contains(names, std::string_view{f.name}); });
+}
+
 MemberReader::MemberReader(const Value& v, std::span<const std::string_view> members, bool flat) {
     const auto named = v.get<NamedArguments>();
     if (const auto record = named ? std::optional{named->fields} : v.get<Record>()) {
