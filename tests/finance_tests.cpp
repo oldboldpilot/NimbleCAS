@@ -13,6 +13,7 @@ import nimblecas.railway;
 import nimblecas.bigrational;
 import nimblecas.bigdecimal;
 import nimblecas.finance;
+import nimblecas.finance.money;
 import nimblecas.testing;
 
 using nimblecas::BigRational;
@@ -202,7 +203,7 @@ auto main() -> int {
               [](TestContext& t) {
                   const auto prob = TvmProblem::create().rate(q("1/20")).nper(12).pmt(qi(-100))
                                   .present_value(qi(1000));
-                  t.with(prob.solve_fv_money(2, nimblecas::Rounding::half_even), "solve_fv_money succeeds", [&](auto money) {
+                  t.with(nimblecas::finance::to_money(prob.solve_fv(), 2, nimblecas::Rounding::half_even), "to_money succeeds", [&](auto money) {
                       // The exact FV, quantized to cents, must equal quantizing the raw exact FV.
                       const auto exact_r = prob.solve_fv();
                       t.expect(exact_r.has_value(), "exact has a value");

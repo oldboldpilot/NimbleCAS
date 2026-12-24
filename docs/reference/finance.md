@@ -190,7 +190,7 @@ date, and (for the floating leg) forward rates. A length mismatch or empty span 
 | Type | Purpose |
 | :--- | :--- |
 | `CashflowSchedule` | Built by chaining `.at(date, amount)` (dated) or `.flow(amount)` (period-indexed). `net_present_value(rate)` is Tier A exact (flow `i` discounted `i` periods); `internal_rate_of_return(guess)` and `extended_irr(guess)` are Tier B numerical. `extended_irr` needs dated flows → `domain_error` otherwise. `size()` is the number of flows; `amounts()` gives them as a span of exact rationals. Static factory `create()`. |
-| `TvmProblem` | Set the knowns fluently (`.rate` / `.nper` / `.pmt` / `.present_value` / `.future_value` / `.timing`), then solve one unknown: `.solve_fv()` / `.solve_pv()` / `.solve_pmt()` return the raw exact `Result<BigRational>`; `solve_fv_money(scale, mode)`, `solve_pv_money(scale, mode)` and `solve_pmt_money(scale, mode)` quantize to a `BigDecimal` at the boundary. Static factory `create()`. |
+| `TvmProblem` | Set the knowns fluently (`.rate` / `.nper` / `.pmt` / `.present_value` / `.future_value` / `.timing`), then solve one unknown: `.solve_fv()` / `.solve_pv()` / `.solve_pmt()` return the raw exact `Result<BigRational>`; `to_money` quantizes them to a `BigDecimal` at the boundary. Static factory `create()`. |
 
 ### Builder methods
 
@@ -207,7 +207,7 @@ date, and (for the floating leg) forward rates. A length mismatch or empty span 
 | `TvmProblem::create` | `static auto create() -> TvmProblem` | A problem with no knowns set. |
 | `TvmProblem` setters | `auto rate(const BigRational& r) -> TvmProblem&`; `nper(std::int64_t n)`; `pmt(const BigRational& p)`; `present_value(const BigRational& v)`; `future_value(const BigRational& v)`; `timing(PaymentTiming t)` | Each sets one known and returns `*this`. Total. |
 | `TvmProblem::solve_fv` / `solve_pv` / `solve_pmt` | `auto solve_fv() const -> Result<BigRational>` (and `solve_pv`, `solve_pmt`) | The matching `fv`, `pv` or `pmt` with the knowns set; its errors apply. |
-| `TvmProblem::solve_fv_money` / `solve_pv_money` / `solve_pmt_money` | `auto solve_fv_money(std::int32_t scale, Rounding mode) const -> Result<BigDecimal>` (and the two others) | The exact solve, then `BigDecimal::from_bigrational` at `scale` with `mode`. Solve errors apply; a scale that overflows `int32` → `overflow` (from `bigdecimal`). |
+| `to_money` | `auto to_money(const Result<BigRational>& amount, std::int32_t scale, Rounding mode) -> Result<BigDecimal>` | `BigDecimal::from_bigrational` at `scale` with `mode`, for the exact result of a solve. An error of the amount is passed on; a scale that overflows `int32` → `overflow` (from `bigdecimal`). In the small interface `nimblecas.finance.money`. |
 
 ## Error model
 
@@ -271,7 +271,7 @@ nper(0.10, 0.0, -100.0, 121.0).value();                // ≈ 2
 auto prob = TvmProblem::create().rate(q("1/20")).nper(12)
                 .pmt(qi(-100)).present_value(qi(1000));
 prob.solve_fv().value();                               // raw exact BigRational
-prob.solve_fv_money(2, Rounding::half_even).value();   // BigDecimal, rounded to cents
+to_money(prob.solve_fv(), 2, Rounding::half_even).value();   // BigDecimal, rounded to cents
 ```
 
 ## See also

@@ -18,6 +18,7 @@ import nimblecas.railway;
 import nimblecas.bigrational;
 import nimblecas.bigdecimal;
 import nimblecas.finance;
+import nimblecas.finance.money;
 import nimblecas.currency;
 import nimblecas.pricing;
 import nimblecas.analytics;
@@ -177,11 +178,10 @@ auto main() -> int {
         });
 
         // The same problem through the fluent TvmProblem builder, quantized to cents.
-        report.with(fin::TvmProblem::create()
+        report.with(fin::to_money(fin::TvmProblem::create()
                                           .rate(q("1/200"))
                                           .nper(360)
-                                          .present_value(qi(300000))
-                                          .solve_pmt_money(2, Rounding::half_even), "solve_pmt_money", [&](const BigDecimal& fluent_pmt) {
+                                          .present_value(qi(300000)).solve_pmt(), 2, Rounding::half_even), "solve_pmt", [&](const BigDecimal& fluent_pmt) {
             std::println("fluent PMT (money)       = {}", fluent_pmt.to_string()); // expect -1798.65
         });
 

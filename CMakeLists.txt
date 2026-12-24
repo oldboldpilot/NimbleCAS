@@ -2751,7 +2751,9 @@ target_link_libraries(nimblecas_bigdecimal
 # ---- nimblecas.finance : financial suite (TVM, cashflow, bonds, depreciation, dates) ----
 add_library(nimblecas_finance ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_finance PUBLIC
-  FILE_SET CXX_MODULES FILES src/finance/finance.cppm)
+  FILE_SET CXX_MODULES FILES src/finance/finance.cppm
+  src/finance/money.cppm)
+target_sources(nimblecas_finance PRIVATE src/finance/money.cpp)
 target_sources(nimblecas_finance PRIVATE src/finance/finance.cpp)
 target_link_libraries(nimblecas_finance
   PUBLIC nimblecas_bigdecimal nimblecas_bigrational nimblecas_bigint nimblecas_railway nimblecas_core std_module)
