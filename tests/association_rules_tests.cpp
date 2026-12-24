@@ -4,6 +4,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.association_rules;
 import nimblecas.bigint;
 import nimblecas.bigrational;

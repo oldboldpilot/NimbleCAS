@@ -5,6 +5,7 @@ module nimblecas.low_thrust;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.odesolve;
 import nimblecas.collocation;
 import nimblecas.quadrature;

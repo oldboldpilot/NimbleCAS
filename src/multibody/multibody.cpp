@@ -4,6 +4,7 @@ module nimblecas.multibody;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.quaternion;
 import nimblecas.simulation;
 import nimblecas.odesolve;

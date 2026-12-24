@@ -5,6 +5,7 @@ module nimblecas.interpolation;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.ratpoly;
 
 namespace nimblecas {

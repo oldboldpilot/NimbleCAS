@@ -5,6 +5,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.matroids;
 import nimblecas.bigint;
 import nimblecas.table_field;

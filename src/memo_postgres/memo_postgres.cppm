@@ -42,6 +42,10 @@
 // dearer than a hash lookup, and whether memoizing is worth it depends entirely on what the task
 // costs to recompute.
 
+module;
+
+#include <libpq-fe.h>
+
 export module nimblecas.memo_postgres;
 
 import std;

@@ -7,6 +7,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigfloat;
 import nimblecas.doubledouble;
 import nimblecas.fuzz;

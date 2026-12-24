@@ -4,6 +4,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.ratpoly;
 import nimblecas.angular_momentum;
 import nimblecas.testing;

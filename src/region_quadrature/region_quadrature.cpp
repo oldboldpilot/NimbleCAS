@@ -5,6 +5,7 @@ module nimblecas.region_quadrature;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.quadrature;
 
 namespace nimblecas {

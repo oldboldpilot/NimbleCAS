@@ -5,6 +5,7 @@ module nimblecas.numerical_limits;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.extrapolation;
 
 namespace nimblecas {

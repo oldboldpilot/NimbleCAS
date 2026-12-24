@@ -4,6 +4,7 @@ module nimblecas.hamiltonian_systems;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.odesolve;
 
 namespace nimblecas {

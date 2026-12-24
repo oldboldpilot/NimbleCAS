@@ -5,6 +5,7 @@ module nimblecas.logic_compile;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.logic;
 
 namespace nimblecas::logic_compile {

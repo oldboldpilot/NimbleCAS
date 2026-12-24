@@ -5,6 +5,7 @@ module nimblecas.numeric_forms;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.matrix_functions;
 import nimblecas.eigensolve;
 

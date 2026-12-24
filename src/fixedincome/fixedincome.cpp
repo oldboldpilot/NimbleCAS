@@ -5,6 +5,7 @@ module nimblecas.fixedincome;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.finance;
 
 namespace nimblecas::fixedincome {

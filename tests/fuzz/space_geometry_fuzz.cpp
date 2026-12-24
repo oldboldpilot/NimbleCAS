@@ -6,6 +6,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.space_geometry;
 import nimblecas.bigint;
 import nimblecas.bigrational;

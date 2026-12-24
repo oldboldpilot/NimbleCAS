@@ -5,6 +5,7 @@ module nimblecas.search_dist;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.byte_stream;
 import nimblecas.search;
 import nimblecas.taskdag;

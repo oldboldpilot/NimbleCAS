@@ -5,6 +5,7 @@ module nimblecas.coulomb_functions;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.special;
 import nimblecas.widefloat;
 import nimblecas.hypergeometric_functions;

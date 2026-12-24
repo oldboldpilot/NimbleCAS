@@ -5,6 +5,7 @@ module nimblecas.logic_dist;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.logic;
 import nimblecas.logic_parser;
 import nimblecas.taskdag;

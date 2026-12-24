@@ -4,6 +4,7 @@ module nimblecas.connecting_orbits;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.symbolic;
 import nimblecas.diff;
 import nimblecas.evalnum;

@@ -4,6 +4,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.special;
 import nimblecas.elliptic_functions;
 import nimblecas.testing;

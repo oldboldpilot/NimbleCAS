@@ -5,6 +5,7 @@ module nimblecas.dense_solvers;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.port.linear_solver;
 import nimblecas.statbase;
 

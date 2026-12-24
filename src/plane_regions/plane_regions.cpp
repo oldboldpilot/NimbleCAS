@@ -5,6 +5,7 @@ module nimblecas.plane_regions;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.computational_geometry;

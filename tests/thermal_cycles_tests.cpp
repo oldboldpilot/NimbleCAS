@@ -5,6 +5,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.thermodynamics;
 import nimblecas.thermal_cycles;
 import nimblecas.testing;

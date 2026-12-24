@@ -5,6 +5,7 @@ module nimblecas.qmc;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.ratpoly;   // Rational — exact reduced int64 fraction
 import nimblecas.rng;       // counter-based RNG for RQMC randomization
 import nimblecas.parallel;  // deterministic, order-preserving fork-join runtime (TBB/standard library/serial)

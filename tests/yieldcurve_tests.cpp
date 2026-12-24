@@ -11,6 +11,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.finance;
 import nimblecas.yieldcurve;
 import nimblecas.testing;

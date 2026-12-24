@@ -5,6 +5,7 @@ module nimblecas.orbit_determination;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.astrodynamics;
 import nimblecas.kalman;
 

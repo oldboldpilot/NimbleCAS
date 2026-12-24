@@ -5,6 +5,7 @@ module nimblecas.graph;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigint;
 
 namespace nimblecas {

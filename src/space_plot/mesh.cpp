@@ -5,6 +5,7 @@ module nimblecas.space_plot;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.computational_geometry;
 import nimblecas.polyhedra;
 import nimblecas.root_sums;

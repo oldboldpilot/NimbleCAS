@@ -5,6 +5,7 @@ module nimblecas.hypercomplex_products;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 

@@ -5,6 +5,7 @@ module nimblecas.laplace;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.symbolic;
 import nimblecas.simplify;
 import nimblecas.ratpoly;  // Rational, RationalPoly — the coefficient field for the inverse

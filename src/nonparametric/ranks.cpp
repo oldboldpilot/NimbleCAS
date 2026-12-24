@@ -4,6 +4,7 @@ module nimblecas.nonparametric;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.special;
 import nimblecas.statbase;
 

@@ -5,6 +5,7 @@ module nimblecas.finite_elements;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.quadrature;
 import nimblecas.stationary;
 import nimblecas.krylov;

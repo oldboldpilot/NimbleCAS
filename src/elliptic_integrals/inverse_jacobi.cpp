@@ -5,6 +5,7 @@ module nimblecas.elliptic_integrals;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.widefloat;
 
 namespace nimblecas {

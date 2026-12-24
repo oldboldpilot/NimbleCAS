@@ -14,6 +14,7 @@ export module nimblecas.field_tower;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 
 export namespace nimblecas::field_tower {
 

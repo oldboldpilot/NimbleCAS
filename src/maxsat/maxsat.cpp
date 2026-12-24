@@ -5,6 +5,7 @@ module nimblecas.maxsat;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.sat;
 
 namespace nimblecas {

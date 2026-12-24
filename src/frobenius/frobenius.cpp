@@ -5,6 +5,7 @@ module nimblecas.frobenius;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.ratpoly;
 import nimblecas.matrix;
 import nimblecas.bigratpoly;
