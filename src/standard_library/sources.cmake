@@ -88,6 +88,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_euler_products.cpp
   src/standard_library/bind_evalnum.cpp
   src/standard_library/bind_evolutionary_trees.cpp
+  src/standard_library/bind_exact_green.cpp
   src/standard_library/bind_exotics.cpp
   src/standard_library/bind_expand.cpp
   src/standard_library/bind_experiment.cpp
@@ -110,6 +111,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_floquet.cpp
   src/standard_library/bind_fractals.cpp
   src/standard_library/bind_fractional_brownian.cpp
+  src/standard_library/bind_free_green.cpp
   src/standard_library/bind_free_probability.cpp
   src/standard_library/bind_frobenius.cpp
   src/standard_library/bind_futures.cpp
@@ -235,6 +237,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_probdist.cpp
   src/standard_library/bind_probmethod.cpp
   src/standard_library/bind_processes.cpp
+  src/standard_library/bind_product_green.cpp
   src/standard_library/bind_q_functions.cpp
   src/standard_library/bind_q_polynomials.cpp
   src/standard_library/bind_q_products.cpp
@@ -264,6 +267,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_roots_real_roots.cpp
   src/standard_library/bind_rothstein.cpp
   src/standard_library/bind_rough_paths.cpp
+  src/standard_library/bind_round_green.cpp
   src/standard_library/bind_rsolve.cpp
   src/standard_library/bind_scorer.cpp
   src/standard_library/bind_sde.cpp
@@ -277,6 +281,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_simplify.cpp
   src/standard_library/bind_simulation.cpp
   src/standard_library/bind_singpert.cpp
+  src/standard_library/bind_singular_green.cpp
   src/standard_library/bind_singularities.cpp
   src/standard_library/bind_smc.cpp
   src/standard_library/bind_solve.cpp
@@ -313,6 +318,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_tensor.cpp
   src/standard_library/bind_tensor_algebra.cpp
   src/standard_library/bind_tensor_algebra_zero.cpp
+  src/standard_library/bind_tensor_green.cpp
   src/standard_library/bind_thermal_cycles.cpp
   src/standard_library/bind_thermodynamics.cpp
   src/standard_library/bind_thermofluid.cpp
@@ -432,6 +438,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_euler_products
   nimblecas_evalnum
   nimblecas_evolutionary_trees
+  nimblecas_exact_green
   nimblecas_exotics
   nimblecas_expand
   nimblecas_experiment
@@ -453,6 +460,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_floquet
   nimblecas_fractals
   nimblecas_fractional_brownian
+  nimblecas_free_green
   nimblecas_free_probability
   nimblecas_frobenius
   nimblecas_function_arguments
@@ -581,6 +589,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_probdist
   nimblecas_probmethod
   nimblecas_processes
+  nimblecas_product_green
   nimblecas_q_functions
   nimblecas_q_polynomials
   nimblecas_q_products
@@ -611,6 +620,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_roots
   nimblecas_rothstein
   nimblecas_rough_paths
+  nimblecas_round_green
   nimblecas_rsolve
   nimblecas_scorer
   nimblecas_sde
@@ -624,6 +634,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_simplify
   nimblecas_simulation
   nimblecas_singpert
+  nimblecas_singular_green
   nimblecas_singularities
   nimblecas_smc
   nimblecas_solid_arguments
@@ -662,6 +673,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_tensor
   nimblecas_tensor_algebra
   nimblecas_tensor_arguments
+  nimblecas_tensor_green
   nimblecas_thermal_cycles
   nimblecas_thermodynamics
   nimblecas_thermofluid

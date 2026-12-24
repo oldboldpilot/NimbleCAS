@@ -405,6 +405,9 @@ constexpr unsigned char page_evalnum[] = {
 constexpr unsigned char page_evolutionary_trees[] = {
 #embed "../../docs/reference/evolutionary_trees.md"
 };
+constexpr unsigned char page_exact_green[] = {
+#embed "../../docs/reference/exact_green.md"
+};
 constexpr unsigned char page_execdoc[] = {
 #embed "../../docs/reference/execdoc.md"
 };
@@ -485,6 +488,9 @@ constexpr unsigned char page_fractional[] = {
 };
 constexpr unsigned char page_fractional_brownian[] = {
 #embed "../../docs/reference/fractional_brownian.md"
+};
+constexpr unsigned char page_free_green[] = {
+#embed "../../docs/reference/free_green.md"
 };
 constexpr unsigned char page_free_probability[] = {
 #embed "../../docs/reference/free_probability.md"
@@ -678,6 +684,9 @@ constexpr unsigned char page_latex[] = {
 constexpr unsigned char page_laurent[] = {
 #embed "../../docs/reference/laurent.md"
 };
+constexpr unsigned char page_layer_potentials[] = {
+#embed "../../docs/reference/layer_potentials.md"
+};
 constexpr unsigned char page_legendre_general[] = {
 #embed "../../docs/reference/legendre_general.md"
 };
@@ -852,6 +861,9 @@ constexpr unsigned char page_numeric[] = {
 constexpr unsigned char page_numeric_forms[] = {
 #embed "../../docs/reference/numeric_forms.md"
 };
+constexpr unsigned char page_numerical_green[] = {
+#embed "../../docs/reference/numerical_green.md"
+};
 constexpr unsigned char page_numerical_limits[] = {
 #embed "../../docs/reference/numerical_limits.md"
 };
@@ -957,6 +969,9 @@ constexpr unsigned char page_physical_units[] = {
 constexpr unsigned char page_planar_graphs[] = {
 #embed "../../docs/reference/planar_graphs.md"
 };
+constexpr unsigned char page_planar_green[] = {
+#embed "../../docs/reference/planar_green.md"
+};
 constexpr unsigned char page_planar_systems[] = {
 #embed "../../docs/reference/planar_systems.md"
 };
@@ -1022,6 +1037,9 @@ constexpr unsigned char page_probmethod[] = {
 };
 constexpr unsigned char page_processes[] = {
 #embed "../../docs/reference/processes.md"
+};
+constexpr unsigned char page_product_green[] = {
+#embed "../../docs/reference/product_green.md"
 };
 constexpr unsigned char page_projective_algebra[] = {
 #embed "../../docs/reference/projective_algebra.md"
@@ -1137,6 +1155,9 @@ constexpr unsigned char page_rothstein[] = {
 constexpr unsigned char page_rough_paths[] = {
 #embed "../../docs/reference/rough_paths.md"
 };
+constexpr unsigned char page_round_green[] = {
+#embed "../../docs/reference/round_green.md"
+};
 constexpr unsigned char page_rsolve[] = {
 #embed "../../docs/reference/rsolve.md"
 };
@@ -1199,6 +1220,9 @@ constexpr unsigned char page_simulation_benchmarks[] = {
 };
 constexpr unsigned char page_singpert[] = {
 #embed "../../docs/reference/singpert.md"
+};
+constexpr unsigned char page_singular_green[] = {
+#embed "../../docs/reference/singular_green.md"
 };
 constexpr unsigned char page_singularities[] = {
 #embed "../../docs/reference/singularities.md"
@@ -1337,6 +1361,9 @@ constexpr unsigned char page_tensor[] = {
 };
 constexpr unsigned char page_tensor_algebra[] = {
 #embed "../../docs/reference/tensor_algebra.md"
+};
+constexpr unsigned char page_tensor_green[] = {
+#embed "../../docs/reference/tensor_green.md"
 };
 constexpr unsigned char page_testing[] = {
 #embed "../../docs/reference/testing.md"
@@ -1586,6 +1613,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/euler_products.md", .bytes = page_euler_products},
         {.path = "docs/reference/evalnum.md", .bytes = page_evalnum},
         {.path = "docs/reference/evolutionary_trees.md", .bytes = page_evolutionary_trees},
+        {.path = "docs/reference/exact_green.md", .bytes = page_exact_green},
         {.path = "docs/reference/execdoc.md", .bytes = page_execdoc},
         {.path = "docs/reference/exotics.md", .bytes = page_exotics},
         {.path = "docs/reference/expand.md", .bytes = page_expand},
@@ -1613,6 +1641,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/fractals.md", .bytes = page_fractals},
         {.path = "docs/reference/fractional.md", .bytes = page_fractional},
         {.path = "docs/reference/fractional_brownian.md", .bytes = page_fractional_brownian},
+        {.path = "docs/reference/free_green.md", .bytes = page_free_green},
         {.path = "docs/reference/free_probability.md", .bytes = page_free_probability},
         {.path = "docs/reference/frobenius.md", .bytes = page_frobenius},
         {.path = "docs/reference/futures.md", .bytes = page_futures},
@@ -1677,6 +1706,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/laplace.md", .bytes = page_laplace},
         {.path = "docs/reference/latex.md", .bytes = page_latex},
         {.path = "docs/reference/laurent.md", .bytes = page_laurent},
+        {.path = "docs/reference/layer_potentials.md", .bytes = page_layer_potentials},
         {.path = "docs/reference/legendre_general.md", .bytes = page_legendre_general},
         {.path = "docs/reference/level_units.md", .bytes = page_level_units},
         {.path = "docs/reference/library.md", .bytes = page_library},
@@ -1735,6 +1765,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/numeigen.md", .bytes = page_numeigen},
         {.path = "docs/reference/numeric.md", .bytes = page_numeric},
         {.path = "docs/reference/numeric_forms.md", .bytes = page_numeric_forms},
+        {.path = "docs/reference/numerical_green.md", .bytes = page_numerical_green},
         {.path = "docs/reference/numerical_limits.md", .bytes = page_numerical_limits},
         {.path = "docs/reference/octonion_symmetry.md", .bytes = page_octonion_symmetry},
         {.path = "docs/reference/ode.md", .bytes = page_ode},
@@ -1770,6 +1801,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/pfd.md", .bytes = page_pfd},
         {.path = "docs/reference/physical_units.md", .bytes = page_physical_units},
         {.path = "docs/reference/planar_graphs.md", .bytes = page_planar_graphs},
+        {.path = "docs/reference/planar_green.md", .bytes = page_planar_green},
         {.path = "docs/reference/planar_systems.md", .bytes = page_planar_systems},
         {.path = "docs/reference/plane_geometry.md", .bytes = page_plane_geometry},
         {.path = "docs/reference/plane_maps.md", .bytes = page_plane_maps},
@@ -1792,6 +1824,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/probdist.md", .bytes = page_probdist},
         {.path = "docs/reference/probmethod.md", .bytes = page_probmethod},
         {.path = "docs/reference/processes.md", .bytes = page_processes},
+        {.path = "docs/reference/product_green.md", .bytes = page_product_green},
         {.path = "docs/reference/projective_algebra.md", .bytes = page_projective_algebra},
         {.path = "docs/reference/python-bindings.md", .bytes = page_python_bindings},
         {.path = "docs/reference/q_functions.md", .bytes = page_q_functions},
@@ -1830,6 +1863,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/roots.md", .bytes = page_roots},
         {.path = "docs/reference/rothstein.md", .bytes = page_rothstein},
         {.path = "docs/reference/rough_paths.md", .bytes = page_rough_paths},
+        {.path = "docs/reference/round_green.md", .bytes = page_round_green},
         {.path = "docs/reference/rsolve.md", .bytes = page_rsolve},
         {.path = "docs/reference/sat.md", .bytes = page_sat},
         {.path = "docs/reference/sat_compile.md", .bytes = page_sat_compile},
@@ -1851,6 +1885,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/simulation.md", .bytes = page_simulation},
         {.path = "docs/reference/simulation_benchmarks.md", .bytes = page_simulation_benchmarks},
         {.path = "docs/reference/singpert.md", .bytes = page_singpert},
+        {.path = "docs/reference/singular_green.md", .bytes = page_singular_green},
         {.path = "docs/reference/singularities.md", .bytes = page_singularities},
         {.path = "docs/reference/smc.md", .bytes = page_smc},
         {.path = "docs/reference/solve.md", .bytes = page_solve},
@@ -1897,6 +1932,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/taskdag_sgee.md", .bytes = page_taskdag_sgee},
         {.path = "docs/reference/tensor.md", .bytes = page_tensor},
         {.path = "docs/reference/tensor_algebra.md", .bytes = page_tensor_algebra},
+        {.path = "docs/reference/tensor_green.md", .bytes = page_tensor_green},
         {.path = "docs/reference/testing.md", .bytes = page_testing},
         {.path = "docs/reference/thermal_cycles.md", .bytes = page_thermal_cycles},
         {.path = "docs/reference/thermodynamics.md", .bytes = page_thermodynamics},

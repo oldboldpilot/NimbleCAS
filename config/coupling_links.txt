@@ -5,13 +5,17 @@ nimblecas.big_elementary nimblecas.bigfloat its functions take and give BigFloat
 nimblecas.bigfloat nimblecas.bigint the mantissa is a BigInt
 nimblecas.bigrational nimblecas.bigint to split
 nimblecas.clifford_algebra nimblecas.hypercomplex.signature an algebra is made from a Signature; that interface is this one struct and imports nothing
+nimblecas.collocation nimblecas.eigensolve to split (goes with the one dense matrix type, BL-044)
+nimblecas.collocation nimblecas.quadrature to split (goes with the one dense matrix type, BL-044)
 nimblecas.complex_expressions nimblecas.tensor_algebra.zero its functions give a Proof; that interface knows no tensors
 nimblecas.distributions nimblecas.rng to split
+nimblecas.free_green nimblecas.linear_systems to split (goes with the one dense matrix type, BL-044)
 nimblecas.fuzz_graphs nimblecas.railway its template `checked` is made of the railway; a part for it was tried and compiles more, not less
 nimblecas.library.bigrational nimblecas.bigrational the part exists to convert this type; only those who convert it import the part
 nimblecas.linear_systems nimblecas.bigmatrix to split
 nimblecas.linear_systems nimblecas.bigratpoly to split
 nimblecas.matrix nimblecas.ratpoly to split
+nimblecas.matrix_functions nimblecas.matrix to split (goes with the one dense matrix type, BL-044)
 nimblecas.polyhedra nimblecas.computational_geometry.place gives a Place; that interface is this one enumeration and imports nothing
 nimblecas.port.linear_solver nimblecas.plugin to split
 nimblecas.simulation nimblecas.linear_systems to split
