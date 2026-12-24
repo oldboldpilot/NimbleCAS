@@ -5771,6 +5771,18 @@ target_link_libraries(painleve_transformations_tests PRIVATE nimblecas_painleve_
 add_test(NAME painleve_transformations_tests COMMAND painleve_transformations_tests)
 nimblecas_add_fuzz(painleve_transformations nimblecas_painleve)
 
+# ---- nimblecas.big_ball : real numbers of any precision with a bound of their error ----
+add_library(nimblecas_big_ball ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_big_ball PUBLIC
+  FILE_SET CXX_MODULES FILES src/big_ball/big_ball.cppm)
+target_sources(nimblecas_big_ball PRIVATE src/big_ball/big_ball.cpp)
+target_link_libraries(nimblecas_big_ball
+  PUBLIC nimblecas_core nimblecas_bigint nimblecas_bigfloat std_module PRIVATE nimblecas_constants)
+add_executable(big_ball_tests tests/big_ball_tests.cpp)
+target_link_libraries(big_ball_tests PRIVATE nimblecas_big_ball nimblecas_bigint nimblecas_bigfloat nimblecas_testing std_module)
+add_test(NAME big_ball_tests COMMAND big_ball_tests)
+nimblecas_add_fuzz(big_ball nimblecas_bigint nimblecas_bigfloat nimblecas_widefloat)
+
 # ---- nimblecas.quantum_states : density matrices, channels, entanglement, open systems ----
 add_library(nimblecas_quantum_states ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_quantum_states PUBLIC

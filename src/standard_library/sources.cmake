@@ -18,6 +18,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_bernoulli_polynomials.cpp
   src/standard_library/bind_bessel_complex_order.cpp
   src/standard_library/bind_bifurcation.cpp
+  src/standard_library/bind_big_ball.cpp
   src/standard_library/bind_bigcombinatorics.cpp
   src/standard_library/bind_bigeigen.cpp
   src/standard_library/bind_bigfactor.cpp
@@ -297,6 +298,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_bernoulli_polynomials
   nimblecas_bessel_complex_order
   nimblecas_bifurcation
+  nimblecas_big_ball
   nimblecas_bigalgnum
   nimblecas_bigcombinatorics
   nimblecas_bigeigen
