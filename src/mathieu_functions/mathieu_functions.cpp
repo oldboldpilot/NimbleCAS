@@ -87,8 +87,8 @@ auto height_of(const WideComplex& z) -> double { return std::abs(z.im.to_double(
 
 // The matrix of the coefficients of cos (parity 0 or 1 of n) or sin: the frequencies are even or odd.
 template <class Number>
-auto parity_matrix(Kind kind, bool odd, const Number& q, std::size_t rows) -> Tridiagonal<Number> {
-    Tridiagonal<Number> m{std::vector<Number>(rows, q), {}, std::vector<Number>(rows, q)};
+auto parity_matrix(Kind kind, bool odd, const Number& q, std::size_t rows) -> ThreeDiagonals<Number> {
+    ThreeDiagonals<Number> m{std::vector<Number>(rows, q), {}, std::vector<Number>(rows, q)};
     const double first = odd ? 1.0 : kind == Kind::cosine ? 0.0 : 2.0;
     std::ranges::for_each(std::views::iota(0uz, rows), [&](std::size_t i) {
         const double k = first + 2.0 * static_cast<double>(i);

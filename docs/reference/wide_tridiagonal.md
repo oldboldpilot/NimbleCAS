@@ -10,10 +10,10 @@ Row i of the product with x is `below_i x_(i-1) + diagonal_i x_i + above_i x_(i+
 
 | Name | Signature | Meaning |
 |---|---|---|
-| `Tridiagonal` | `template <class Number> struct Tridiagonal { std::vector<Number> below; std::vector<Number> diagonal; std::vector<Number> above; }` | the rows of a matrix; `Number` is a numeric type |
+| `ThreeDiagonals` | `template <class Number> struct ThreeDiagonals { std::vector<Number> below; std::vector<Number> diagonal; std::vector<Number> above; }` | the rows of a matrix; `Number` is a numeric type |
 | `TridiagonalEigenpair` | `template <class Number> struct TridiagonalEigenpair { Number value; std::vector<Number> vector; }` | an eigenvalue and an eigenvector; the largest component is 1, up to a factor near 1 |
-| `WideTridiagonal` | `using WideTridiagonal = Tridiagonal<WideReal>` | a matrix with real entries |
-| `WideComplexTridiagonal` | `using WideComplexTridiagonal = Tridiagonal<WideComplex>` | a matrix with complex entries |
+| `WideTridiagonal` | `using WideTridiagonal = ThreeDiagonals<WideReal>` | a matrix with real entries |
+| `WideComplexTridiagonal` | `using WideComplexTridiagonal = ThreeDiagonals<WideComplex>` | a matrix with complex entries |
 | `WideEigenpair` | `using WideEigenpair = TridiagonalEigenpair<WideReal>` | a real eigenvalue and eigenvector |
 | `WideComplexEigenpair` | `using WideComplexEigenpair = TridiagonalEigenpair<WideComplex>` | a complex eigenvalue and eigenvector |
 | `tridiagonal_count_below` | `auto tridiagonal_count_below(const WideTridiagonal& t, const WideReal& x) -> Result<std::size_t>` | the number of eigenvalues below x |

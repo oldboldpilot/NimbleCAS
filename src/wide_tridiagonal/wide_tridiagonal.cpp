@@ -11,7 +11,7 @@ namespace nimblecas {
 namespace {
 
 template <class Number>
-auto valid(const Tridiagonal<Number>& t) -> bool {
+auto valid(const ThreeDiagonals<Number>& t) -> bool {
     const auto defined = [](const std::vector<Number>& v) { return std::ranges::all_of(v, [](const Number& x) { return x.defined(); }); };
     return !t.diagonal.empty() && t.below.size() == t.diagonal.size() && t.above.size() == t.diagonal.size() && defined(t.below) && defined(t.diagonal) && defined(t.above);
 }
@@ -21,14 +21,14 @@ auto size_of(const WideComplex& v) -> WideReal { return v.re.abs() + v.im.abs();
 
 // The scale of the matrix: a bound for all eigenvalues.
 template <class Number>
-auto bound(const Tridiagonal<Number>& t) -> WideReal {
+auto bound(const ThreeDiagonals<Number>& t) -> WideReal {
     return std::ranges::fold_left(std::views::zip_transform([](const Number& a, const Number& b, const Number& c) { return size_of(a) + size_of(b) + size_of(c); }, t.below, t.diagonal, t.above),
                                   WideReal{1.0}, [](const WideReal& m, const WideReal& v) { return m < v ? v : m; });
 }
 
 // above_(i-1) below_i, with 0 first.
 template <class Number>
-auto products(const Tridiagonal<Number>& t) -> std::vector<Number> {
+auto products(const ThreeDiagonals<Number>& t) -> std::vector<Number> {
     std::vector<Number> out{Number{}};
     out.append_range(std::views::zip_transform([](const Number& a, const Number& b) { return a * b; }, t.above, t.below | std::views::drop(1)));
     return out;
@@ -57,7 +57,7 @@ struct Twisted {
 
 // The solution of (T - x) z = gamma e_j for the row j with the smallest gamma, and the Newton step for gamma(x).
 template <class Number>
-auto twisted(const Tridiagonal<Number>& t, const std::vector<Number>& product, const Number& x, const WideReal& tiny) -> Twisted<Number> {
+auto twisted(const ThreeDiagonals<Number>& t, const std::vector<Number>& product, const Number& x, const WideReal& tiny) -> Twisted<Number> {
     const auto down = pivots(t.diagonal, product, x, tiny);
     auto reversed = product | std::views::drop(1) | std::ranges::to<std::vector>();
     reversed.push_back(Number{});
@@ -95,7 +95,7 @@ auto count(const WideTridiagonal& t, const std::vector<WideReal>& product, const
 }
 
 template <class Number>
-auto newton(const Tridiagonal<Number>& t, const std::vector<Number>& product, Number x, const WideReal& scale) -> Result<TridiagonalEigenpair<Number>> {
+auto newton(const ThreeDiagonals<Number>& t, const std::vector<Number>& product, Number x, const WideReal& scale) -> Result<TridiagonalEigenpair<Number>> {
     const WideReal tiny = scale.scaled(-700);
     for (int k = 0; k < 40; ++k) {
         Twisted<Number> step = twisted(t, product, x, tiny);

@@ -19,13 +19,13 @@ export namespace nimblecas {
 // Row i of the product with x is below_i x_(i-1) + diagonal_i x_i + above_i x_(i+1). The three vectors have the
 // same length; the first of below and the last of above are not used.
 template <class Number>
-struct Tridiagonal {
+struct ThreeDiagonals {
     std::vector<Number> below;
     std::vector<Number> diagonal;
     std::vector<Number> above;
 };
-using WideTridiagonal = Tridiagonal<WideReal>;
-using WideComplexTridiagonal = Tridiagonal<WideComplex>;
+using WideTridiagonal = ThreeDiagonals<WideReal>;
+using WideComplexTridiagonal = ThreeDiagonals<WideComplex>;
 
 template <class Number>
 struct TridiagonalEigenpair {
