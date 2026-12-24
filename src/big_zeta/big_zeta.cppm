@@ -17,8 +17,6 @@ export module nimblecas.big_zeta;
 
 import std;
 import nimblecas.core;
-import nimblecas.bigrational;
-import nimblecas.big_ball;
 import nimblecas.big_complex;
 import nimblecas.diophantine;
 
