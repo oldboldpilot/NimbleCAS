@@ -82,6 +82,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_entire_growth.cpp
   src/standard_library/bind_error_integrals.cpp
   src/standard_library/bind_eta_quotients.cpp
+  src/standard_library/bind_euler_constants.cpp
   src/standard_library/bind_euler_products.cpp
   src/standard_library/bind_evalnum.cpp
   src/standard_library/bind_evolutionary_trees.cpp
@@ -127,6 +128,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_graph_realization.cpp
   src/standard_library/bind_graph_spectra.cpp
   src/standard_library/bind_graph_widths.cpp
+  src/standard_library/bind_hadamard_products.cpp
   src/standard_library/bind_heat_conduction.cpp
   src/standard_library/bind_heat_convection.cpp
   src/standard_library/bind_heat_radiation.cpp
@@ -415,6 +417,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_entire_growth
   nimblecas_error_integrals
   nimblecas_eta_quotients
+  nimblecas_euler_constants
   nimblecas_euler_products
   nimblecas_evalnum
   nimblecas_evolutionary_trees
@@ -463,6 +466,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_graph_spectra
   nimblecas_graph_widths
   nimblecas_graphics
+  nimblecas_hadamard_products
   nimblecas_heat_conduction
   nimblecas_heat_convection
   nimblecas_heat_radiation

@@ -51,3 +51,9 @@ elementary.* bigfloat.* functions of doubles; the others belong to numbers of an
 elementary.* doubledouble.* functions of doubles; the others belong to numbers of 106 bits
 elementary.a* special.complex_a* those of special are for real and complex series and become calls of these when the other modules move to elementary
 elementary.log simd.log_one the one of simd becomes a call of this when the other modules move to elementary
+big_zeta.to_precision bigfloat.BigFloat::precision repeats a computation until its bound is small, not the precision of a number
+big_zeta.* special.* any number of digits with a proved bound, for complex balls; the other is fast, in double precision
+big_zeta.* zeta_functions.* any number of digits with a proved bound, for complex balls; the other is fast, in double precision
+big_complex.complex_ball homology.* a complex number with a bound of its error, not a ball of topology
+big_complex.ComplexArithmetic big_ball.Arithmetic the same operations for complex balls, made of the real ones
+euler_constants.big_prime_zeta euler_products.prime_zeta any number of digits with a proved bound; the other is fast, in double precision

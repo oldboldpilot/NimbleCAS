@@ -68,7 +68,8 @@ These definitions follow Boas, *Entire Functions*, chapters 1 and 2. Finitely ma
 | `EntireFunction::airy_bi` | The Airy function Bi(z) |
 | `EntireFunction::bessel_j` | Bessel J function |
 | `EntireFunction::bessel_i` | Bessel I function |
-| `EntireFunction::error_function` | The error function erf or erfc |
+| `EntireFunction::erf` | The error function erf(z) |
+| `EntireFunction::erfc` | The complementary error function erfc(z) |
 | `EntireFunction::jacobi_theta` | Jacobi theta function |
 | `EntireFunction::riemann_xi` | The Riemann xi function |
 | `EntireFactor` | struct; an entire function with parameters and argument |

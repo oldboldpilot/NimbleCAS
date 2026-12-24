@@ -44,7 +44,7 @@ auto tangent_numbers(std::int64_t count) -> std::vector<BigInt> {
     }
     return t;
 }
-auto bernoulli_numbers(std::int64_t n) -> std::vector<Q> {
+auto all_bernoulli(std::int64_t n) -> std::vector<Q> {
     std::vector<Q> out{num(1), over(-2)};
     if (n >= 2) {
         BigInt power = BigInt::from_i64(1);  // 4^k
@@ -135,13 +135,21 @@ auto bernoulli_number(std::int64_t n) -> Result<BigRational> {
     if (const auto e = refusal(n, kMostOrder)) {
         return make_error<Q>(*e);
     }
-    return n > 1 && n % 2 == 1 ? num(0) : *std::ranges::next(bernoulli_numbers(n).begin(), n);
+    return n > 1 && n % 2 == 1 ? num(0) : *std::ranges::next(all_bernoulli(n).begin(), n);
+}
+auto bernoulli_numbers(std::int64_t n) -> Result<std::vector<BigRational>> {
+    if (const auto e = refusal(n, 5000)) {
+        return make_error<std::vector<BigRational>>(*e);
+    }
+    std::vector<Q> out = all_bernoulli(n);
+    out.resize(static_cast<std::size_t>(n) + 1);
+    return out;
 }
 auto bernoulli_polynomial(std::int64_t n) -> Result<BigRationalPoly> {
     if (const auto e = refusal(n, kMostOrder)) {
         return make_error<Poly>(*e);
     }
-    return appell_polynomial(n, bernoulli_numbers(n));
+    return appell_polynomial(n, all_bernoulli(n));
 }
 auto euler_polynomial(std::int64_t n) -> Result<BigRationalPoly> {
     if (const auto e = refusal(n, kMostOrder)) {
@@ -150,7 +158,7 @@ auto euler_polynomial(std::int64_t n) -> Result<BigRationalPoly> {
     // E_n(0) = 2 (1 - 2^(n+1)) B_(n+1) / (n + 1).
     std::vector<Q> at_zero;
     BigInt power = BigInt::from_i64(1);
-    for (const auto& [k, b] : bernoulli_numbers(n + 1) | std::views::drop(1) | std::views::take(n + 1) | std::views::enumerate) {
+    for (const auto& [k, b] : all_bernoulli(n + 1) | std::views::drop(1) | std::views::take(n + 1) | std::views::enumerate) {
         power = power * BigInt::from_i64(2);
         at_zero.push_back(b.multiply(Q::from_bigint((BigInt::from_i64(1) - power) * BigInt::from_i64(2))).multiply(over(k + 1)));
     }
