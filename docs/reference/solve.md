@@ -2,7 +2,7 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/solve/solve.cppm`
+Source: `src/solve/solve.cppm`, `src/solve/solve.cpp`
 
 Exact closed-form **polynomial root solving** (ROADMAP §7.21), building on
 [`roots`](roots.md). Given a polynomial `p` over the rationals `Q[x]`,
