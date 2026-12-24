@@ -1533,6 +1533,20 @@ target_link_libraries(nimblecas_blocks
          std_module
   PRIVATE nimblecas_reader nimblecas_evalnum nimblecas_optimize)
 
+# ---- nimblecas.model_diagrams : simulation models as block diagrams and networks ----
+add_library(nimblecas_model_diagrams ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_model_diagrams PUBLIC
+  FILE_SET CXX_MODULES FILES src/model_diagrams/model_diagrams.cppm)
+target_sources(nimblecas_model_diagrams PRIVATE src/model_diagrams/model_diagrams.cpp)
+target_link_libraries(nimblecas_model_diagrams
+  PUBLIC nimblecas_simulation nimblecas_diagram nimblecas_graphics nimblecas_core std_module
+  PRIVATE nimblecas_blocks nimblecas_railway)
+add_executable(model_diagrams_tests tests/model_diagrams_tests.cpp)
+target_link_libraries(model_diagrams_tests
+  PRIVATE nimblecas_model_diagrams nimblecas_simulation nimblecas_diagram nimblecas_graphics nimblecas_render_checks nimblecas_core
+          nimblecas_testing std_module)
+add_test(NAME model_diagrams_tests COMMAND model_diagrams_tests)
+
 # The generated step of one model, compiled into the test.
 add_executable(step_generator tests/step_generator.cpp)
 target_link_libraries(step_generator
@@ -2240,13 +2254,48 @@ add_library(nimblecas_diagram ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_diagram PUBLIC
   FILE_SET CXX_MODULES FILES src/diagram/diagram.cppm)
 target_sources(nimblecas_diagram PRIVATE
-  src/diagram/layout.cpp src/diagram/figures.cpp)
+  src/diagram/layout.cpp src/diagram/planar.cpp src/diagram/figures.cpp)
 target_link_libraries(nimblecas_diagram
-  PUBLIC nimblecas_graphics nimblecas_graph nimblecas_symbolic nimblecas_core std_module)
+  PUBLIC nimblecas_graphics nimblecas_graph nimblecas_symbolic nimblecas_core std_module
+  PRIVATE nimblecas_planar_graphs)
 add_executable(diagram_tests tests/diagram_tests.cpp)
 target_link_libraries(diagram_tests
   PRIVATE nimblecas_diagram nimblecas_render_checks nimblecas_core nimblecas_testing std_module)
 add_test(NAME diagram_tests COMMAND diagram_tests)
+
+# ---- nimblecas.knot_diagrams : knots and links drawn from their planar diagrams ----
+add_library(nimblecas_knot_diagrams ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_knot_diagrams PUBLIC
+  FILE_SET CXX_MODULES FILES src/knot_diagrams/knot_diagrams.cppm)
+target_sources(nimblecas_knot_diagrams PRIVATE src/knot_diagrams/knot_diagrams.cpp)
+target_link_libraries(nimblecas_knot_diagrams
+  PUBLIC nimblecas_knots nimblecas_graphics nimblecas_core std_module
+  PRIVATE nimblecas_graph nimblecas_planar_graphs nimblecas_railway)
+add_library(nimblecas_link_arguments ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_link_arguments PUBLIC
+  FILE_SET CXX_MODULES FILES src/link_arguments/link_arguments.cppm)
+target_sources(nimblecas_link_arguments PRIVATE src/link_arguments/link_arguments.cpp)
+target_link_libraries(nimblecas_link_arguments
+  PUBLIC nimblecas_library nimblecas_knots std_module
+  PRIVATE nimblecas_core)
+add_executable(knot_diagrams_tests tests/knot_diagrams_tests.cpp)
+target_link_libraries(knot_diagrams_tests
+  PRIVATE nimblecas_knot_diagrams nimblecas_link_arguments nimblecas_library nimblecas_knots nimblecas_bigint nimblecas_graphics
+          nimblecas_render_checks nimblecas_core nimblecas_testing std_module)
+add_test(NAME knot_diagrams_tests COMMAND knot_diagrams_tests)
+
+# ---- nimblecas.phase_diagrams : pure substances and mixtures of two ----
+add_library(nimblecas_phase_diagrams ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_phase_diagrams PUBLIC
+  FILE_SET CXX_MODULES FILES src/phase_diagrams/phase_diagrams.cppm)
+target_sources(nimblecas_phase_diagrams PRIVATE src/phase_diagrams/phase_diagrams.cpp)
+target_link_libraries(nimblecas_phase_diagrams
+  PUBLIC nimblecas_plot nimblecas_graphics nimblecas_core std_module
+  PRIVATE nimblecas_railway)
+add_executable(phase_diagrams_tests tests/phase_diagrams_tests.cpp)
+target_link_libraries(phase_diagrams_tests
+  PRIVATE nimblecas_phase_diagrams nimblecas_plot nimblecas_graphics nimblecas_render_checks nimblecas_core nimblecas_testing std_module)
+add_test(NAME phase_diagrams_tests COMMAND phase_diagrams_tests)
 
 # ---- nimblecas.draw : plots and diagrams with plain arguments, for text to call ----
 add_library(nimblecas_draw ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -5236,8 +5285,10 @@ nimblecas_add_fuzz(space_plot nimblecas_plot nimblecas_graphics nimblecas_polyhe
 nimblecas_add_fuzz(charts nimblecas_plot nimblecas_graphics nimblecas_multivariate nimblecas_scene_fuzz)
 nimblecas_add_fuzz(field_plots nimblecas_plot nimblecas_graphics nimblecas_scene_fuzz)
 nimblecas_add_fuzz(control_plots nimblecas_linear_systems nimblecas_plot nimblecas_graphics nimblecas_scene_fuzz)
+nimblecas_add_fuzz(phase_diagrams nimblecas_plot nimblecas_graphics nimblecas_scene_fuzz)
+nimblecas_add_fuzz(model_diagrams nimblecas_simulation nimblecas_diagram nimblecas_graphics nimblecas_scene_fuzz)
 nimblecas_add_fuzz(draw nimblecas_graphics nimblecas_matrix nimblecas_symbolic nimblecas_render_checks)
-nimblecas_add_fuzz(diagram nimblecas_graphics nimblecas_graph nimblecas_symbolic nimblecas_scene_fuzz)
+nimblecas_add_fuzz(diagram nimblecas_graphics nimblecas_graph nimblecas_graph_algorithms nimblecas_symbolic nimblecas_scene_fuzz)
 
 # ---- nimblecas.numeric_forms : unitary and symplectic factorizations in double (BL-035b) ----
 add_library(nimblecas_numeric_forms ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -5351,6 +5402,8 @@ nimblecas_add_fuzz(unit_arguments nimblecas_bigrational nimblecas_units nimbleca
 nimblecas_add_fuzz(system_arguments nimblecas_linear_systems nimblecas_library nimblecas_value_fuzz)
 nimblecas_add_fuzz(date_arguments nimblecas_finance nimblecas_library nimblecas_value_fuzz)
 nimblecas_add_fuzz(tensor_arguments nimblecas_symbolic nimblecas_tensor_algebra nimblecas_library nimblecas_value_fuzz)
+nimblecas_add_fuzz(link_arguments nimblecas_knots nimblecas_library nimblecas_value_fuzz)
+nimblecas_add_fuzz(knot_diagrams nimblecas_knots nimblecas_graphics nimblecas_scene_fuzz)
 nimblecas_add_fuzz(root_arguments nimblecas_bigrational nimblecas_root_sums nimblecas_library nimblecas_value_fuzz)
 nimblecas_add_fuzz(solid_arguments nimblecas_bigrational nimblecas_root_sums nimblecas_space_geometry nimblecas_polyhedra nimblecas_library nimblecas_value_fuzz)
 
@@ -6841,13 +6894,52 @@ target_sources(nimblecas_point_interactions PUBLIC
   FILE_SET CXX_MODULES FILES src/point_interactions/point_interactions.cppm)
 target_sources(nimblecas_point_interactions PRIVATE src/point_interactions/point_interactions.cpp)
 target_link_libraries(nimblecas_point_interactions
-  PUBLIC  nimblecas_core std_module
+  PUBLIC nimblecas_dense_matrix nimblecas_core std_module
   PRIVATE nimblecas_bessel_complex_order nimblecas_hypergeometric_functions nimblecas_railway nimblecas_special nimblecas_widefloat)
 add_executable(point_interactions_tests tests/point_interactions_tests.cpp)
 target_link_libraries(point_interactions_tests
   PRIVATE nimblecas_point_interactions  nimblecas_core nimblecas_testing std_module)
 add_test(NAME point_interactions_tests COMMAND point_interactions_tests)
-nimblecas_add_fuzz(point_interactions nimblecas_railway)
+nimblecas_add_fuzz(point_interactions nimblecas_railway nimblecas_dense_matrix)
+# ---- nimblecas.dyson_series : equations of Dyson and of Lippmann and Schwinger for matrices ----
+add_library(nimblecas_dyson_series ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_dyson_series PUBLIC
+  FILE_SET CXX_MODULES FILES src/dyson_series/dyson_series.cppm)
+target_sources(nimblecas_dyson_series PRIVATE src/dyson_series/dyson_series.cpp)
+target_link_libraries(nimblecas_dyson_series
+  PUBLIC nimblecas_dense_matrix nimblecas_core std_module
+  PRIVATE nimblecas_matrix_functions nimblecas_railway)
+add_executable(dyson_series_tests tests/dyson_series_tests.cpp)
+target_link_libraries(dyson_series_tests
+  PRIVATE nimblecas_dyson_series nimblecas_dense_matrix nimblecas_point_interactions nimblecas_core nimblecas_testing std_module)
+add_test(NAME dyson_series_tests COMMAND dyson_series_tests)
+nimblecas_add_fuzz(dyson_series nimblecas_railway nimblecas_dense_matrix)
+# ---- nimblecas.lippmann_schwinger : scattering by partial waves in momentum space and series of Born ----
+add_library(nimblecas_lippmann_schwinger ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_lippmann_schwinger PUBLIC
+  FILE_SET CXX_MODULES FILES src/lippmann_schwinger/lippmann_schwinger.cppm)
+target_sources(nimblecas_lippmann_schwinger PRIVATE src/lippmann_schwinger/lippmann_schwinger.cpp)
+target_link_libraries(nimblecas_lippmann_schwinger
+  PUBLIC  nimblecas_core std_module
+  PRIVATE nimblecas_collocation nimblecas_eigensolve nimblecas_matrix_functions nimblecas_quadrature nimblecas_railway nimblecas_special)
+add_executable(lippmann_schwinger_tests tests/lippmann_schwinger_tests.cpp)
+target_link_libraries(lippmann_schwinger_tests
+  PRIVATE nimblecas_lippmann_schwinger nimblecas_special nimblecas_wave_mechanics nimblecas_core nimblecas_testing std_module)
+add_test(NAME lippmann_schwinger_tests COMMAND lippmann_schwinger_tests)
+nimblecas_add_fuzz(lippmann_schwinger nimblecas_railway nimblecas_wave_mechanics)
+# ---- nimblecas.lattice_green : Green functions of tight-binding lattices, recursion ----
+add_library(nimblecas_lattice_green ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_lattice_green PUBLIC
+  FILE_SET CXX_MODULES FILES src/lattice_green/lattice_green.cppm)
+target_sources(nimblecas_lattice_green PRIVATE src/lattice_green/lattice_green.cpp)
+target_link_libraries(nimblecas_lattice_green
+  PUBLIC  nimblecas_core std_module
+  PRIVATE nimblecas_elliptic_integrals nimblecas_railway)
+add_executable(lattice_green_tests tests/lattice_green_tests.cpp)
+target_link_libraries(lattice_green_tests
+  PRIVATE nimblecas_lattice_green  nimblecas_core nimblecas_testing std_module)
+add_test(NAME lattice_green_tests COMMAND lattice_green_tests)
+nimblecas_add_fuzz(lattice_green nimblecas_railway)
 # ---- nimblecas.connecting_orbits : homoclinic and heteroclinic orbits ----
 add_library(nimblecas_connecting_orbits ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_connecting_orbits PUBLIC

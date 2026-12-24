@@ -111,7 +111,8 @@ auto improve(const ComplexArithmetic& a, const std::vector<ComplexBall>& c, std:
     return small;
 }
 
-// The discs of Braess and Hadeler, if they are proved to be apart and small enough.
+// The discs of Braess and Hadeler, if they are proved to be apart and their radii are at most 2^-prec max(1, |z|). The factor n is needed for points that are not
+// yet near the zeros: 1.0625 and -1.0625 for z^2 - 1 would have the radius 0.0607 without it, and the zeros are 0.0625 away.
 auto proved(const ComplexArithmetic& a, const std::vector<ComplexBall>& c, const std::vector<ComplexBall>& z, std::int64_t prec) -> std::optional<std::vector<ComplexBall>> {
     std::vector<ComplexBall> out;
     std::vector<Ball> radii;
@@ -139,8 +140,8 @@ auto proved(const ComplexArithmetic& a, const std::vector<ComplexBall>& c, const
     for (std::size_t i = 0; i < z.size(); ++i) {
         for (std::size_t j = 0; j < i; ++j) {
             const Ball gap = a.modulus(a.subtract(z[i], z[j]));
-            // Boxes about the discs: twice the radii.
-            if (!positive(a.real().subtract(gap, scaled(a.real().add(radii[i], radii[j]), 1)))) {
+            // Eight times the radii: the boxes about the discs do not meet, and see sorted_zeros.
+            if (!positive(a.real().subtract(gap, scaled(a.real().add(radii[i], radii[j]), 3)))) {
                 return std::nullopt;
             }
         }
@@ -214,14 +215,23 @@ auto parts_with_multiplicity(const ExactComplexPoly& p) -> std::vector<std::pair
 
 // |z| - 1 for all z of a disc: -1, 1, or 0 where that is not certain.
 auto side_of_circle(const ComplexBall& z) -> int {
-    const ComplexArithmetic a{std::max<std::int64_t>({z.re.m.bit_length(), z.im.m.bit_length(), 32}) + 64};
+    // Enough bits for the norm of the middle to be exact: from the last bit of both parts to the first one of 1 or more.
+    std::int64_t lowest = 0;
+    for (const Ball& part : {z.re, z.im}) {
+        lowest = part.m.is_zero() ? lowest : std::min(lowest, part.e);
+    }
+    const ComplexArithmetic a{2 * (std::max<std::int64_t>({z.re.top(), z.im.top(), 1}) - lowest) + 64};
     const Ball gap = a.real().subtract(a.norm(z), balls::whole(1));
     return !gap.has_sign() || gap.exact_zero() ? 0 : gap.negative() ? -1 : 1;
 }
 // The zeros of q, none of them 0, on their sides. Where `mirrored` holds, 1 / conj(z) is a zero with each zero z, and else no zero is on the circle.
+//
+// There a zero z whose box meets the circle is on it. With the radius r <= 1/8 of its disc, z is at most (1 + sqrt(2)) r away from the circle, so
+// | |z| - 1 | <= 2.42 r, and its mirror image is at most 2.42 r (1 + 1 / |z|) <= 5.9 r away from z. If that were another zero, the middles of the two discs with the
+// radii r and r' would be less than 5.9 r + r + r' apart; but they are more than 8 (r + r') apart.
 auto sorted_zeros(const ExactComplexPoly& q, bool mirrored, std::int64_t prec) -> Result<std::vector<std::pair<ComplexBall, int>>> {
     using Sorted = std::vector<std::pair<ComplexBall, int>>;
-    for (std::int64_t bits = prec; bits <= kMostBits / 2; bits *= 2) {
+    for (std::int64_t bits = std::max<std::int64_t>(prec, 3); bits <= kMostBits / 2; bits *= 2) {
         const auto zeros = simple_zeros(q, bits);
         const auto sorted = zeros.transform([&](const std::vector<ComplexBall>& z) -> std::optional<Sorted> {
             Sorted out;
@@ -229,13 +239,6 @@ auto sorted_zeros(const ExactComplexPoly& q, bool mirrored, std::int64_t prec) -
                 const int side = side_of_circle(v);
                 if (side == 0 && !mirrored) {
                     return std::nullopt;
-                }
-                if (side == 0) {
-                    const ComplexArithmetic a{bits + 96};
-                    const ComplexBall image = a.divide(balls::complex_ball(1), conjugate(v));
-                    if (!image.usable() || std::ranges::count_if(z, [&](const ComplexBall& u) { return overlap(u, image); }) != 1) {
-                        return std::nullopt;
-                    }
                 }
                 out.emplace_back(v, side);
             }
@@ -272,6 +275,26 @@ auto nearest_whole(const ComplexBall& z) -> std::optional<ExactComplex> {
 }
 
 }  // namespace
+
+auto zero_discs(const ExactComplexPoly& p, const std::vector<ComplexBall>& points) -> Result<std::vector<ComplexBall>> {
+    using Discs = std::vector<ComplexBall>;
+    if (p.degree() < 1 || std::ssize(points) != p.degree() || !std::ranges::all_of(points, [](const ComplexBall& z) { return z.usable(); })) {
+        return make_error<Discs>(MathError::domain_error);
+    }
+    if (p.degree() > kMostDegree) {
+        return make_error<Discs>(MathError::not_implemented);
+    }
+    const Discs middles = points | std::views::transform(middle) | std::ranges::to<std::vector>();
+    // The number of bits matters for points that are better than this only.
+    for (std::int64_t bits = 128; bits <= 16'384; bits *= 2) {
+        const ComplexArithmetic a{bits};
+        const auto c = p.coefficients() | std::views::transform([&](const ExactComplex& v) { return rounded(a, v); }) | std::ranges::to<std::vector>();
+        if (auto found = proved(a, c, middles, -kMostBits)) {
+            return *std::move(found);
+        }
+    }
+    return make_error<Discs>(MathError::not_converged);
+}
 
 auto polynomial_zeros(const ExactComplexPoly& p, std::int64_t prec) -> Result<std::vector<PolynomialZero>> {
     using Zeros = std::vector<PolynomialZero>;
@@ -333,7 +356,7 @@ auto inside_factor(const ExactComplexPoly& p) -> Result<std::optional<ExactCompl
     const ExactComplexPoly whole = p.scaled({BigRational::from_bigint(common), {}});
     for (std::int64_t prec = 64; prec <= kMostPrecision; prec *= 2) {
         const ComplexArithmetic a{2 * prec + 64};
-        const auto found = zeros_by_circle(p, prec).transform([&](const ZerosByCircle& zeros) -> std::optional<Found> {
+        const auto found = zeros_by_circle(p, prec).and_then([&](const ZerosByCircle& zeros) -> Result<std::optional<Found>> {
             std::vector<ComplexBall> product{rounded(a, whole.coefficients().back())};
             for (const PolynomialZero& z : zeros.inside) {
                 for (std::int64_t k = 0; k < z.multiplicity; ++k) {
@@ -349,20 +372,20 @@ auto inside_factor(const ExactComplexPoly& p) -> Result<std::optional<ExactCompl
             for (const ComplexBall& c : product) {
                 const auto n = nearest_whole(c);
                 if (!n) {
-                    return std::nullopt;
+                    return std::optional<Found>{};
                 }
                 guess.push_back(*n);
             }
-            // Whole coefficients would be these, as a ball holds one at most.
+            // Whole coefficients would be these, as a ball holds one at most. And a divisor of this degree with all zeros inside is the factor.
             const ExactComplexPoly factor{guess};
             const bool divides = whole.divide(factor).transform([](const auto& d) { return d.second.is_zero(); }).value_or(false);
-            const bool near = std::ranges::equal(guess, product, [&](const ExactComplex& g, const ComplexBall& c) { return overlap(rounded(a, g), c); });
-            if (!divides || !near) {
-                return Found{};
+            if (!divides) {
+                return std::optional{Found{}};
             }
-            // A divisor of this degree with all zeros inside is the one.
-            const bool inside = zeros_by_circle(factor, prec).transform([](const ZerosByCircle& v) { return v.on.empty() && v.outside.empty(); }).value_or(false);
-            return inside ? std::optional{Found{factor.scaled(factor.coefficients().back().inverse().value_or(ExactComplex{}))}} : std::nullopt;
+            return zeros_by_circle(factor, prec).transform([&](const ZerosByCircle& v) {
+                const bool inside = v.on.empty() && v.outside.empty();
+                return std::optional{inside ? Found{factor.scaled(factor.coefficients().back().inverse().value_or(ExactComplex{}))} : Found{}};
+            });
         });
         if (!found) {
             return found.transform([](const std::optional<Found>&) { return Found{}; });

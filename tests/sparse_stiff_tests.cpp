@@ -102,6 +102,71 @@ auto directions(TestContext& t) -> void {
     t.expect(stiff && std::abs(stiff->states.back().front() - std::sin(1.0)) < 1e-6, "a very stiff one");
     t.expect(stiff && stiff->statistics.steps < 200, "in few steps");
 }
+auto mass(TestContext& t) -> void {
+    // u_t = u_xx in linear finite elements, times 1 / h: (1/6, 2/3, 1/6) u' = (1, -2, 1) u / h^2. The sine
+    // through n nodes decays with the rate 6 / h^2 (1 - c) / (2 + c), c = cos(pi h).
+    constexpr std::size_t n = 500;
+    const double h = 1.0 / (n + 1.0);
+    const OdeRhs f = [h](double, In y, Out d) -> Done {
+        double left = 0.0;
+        for (std::size_t i = 0; i < y.size(); ++i) {
+            const double right = i + 1 < y.size() ? y.subspan(i).subspan(1).front() : 0.0;
+            d[i] = (left - 2.0 * y[i] + right) / (h * h);
+            left = y[i];
+        }
+        return {};
+    };
+    SparseRows m;
+    std::vector<double> start;
+    for (std::size_t i = 0; i < n; ++i) {
+        auto& row = m.rows.emplace_back();
+        for (const std::size_t j : {i - 1, i, i + 1}) {  // i - 1 wraps for the first
+            if (j < n) {
+                row.push_back({j, j == i ? 2.0 / 3.0 : 1.0 / 6.0});
+            }
+        }
+        start.push_back(std::sin(kPi * static_cast<double>(i + 1) * h));
+    }
+    const double c = std::cos(kPi * h);
+    const double rate = 6.0 / (h * h) * (1.0 - c) / (2.0 + c);
+    t.with(solve_sparse_stiff(f, std::vector{0.0, 0.1}, start, *banded_pattern(n, 1, 1), {.relative = 1e-8, .absolute = 1e-10, .mass = m}), "finite elements", [&](const SparseStiffSolution& s) {
+        double miss = 0.0;
+        for (const auto [v, first] : std::views::zip(s.states.back(), start)) {
+            miss = std::max(miss, std::abs(v - first * std::exp(-0.1 * rate)));
+        }
+        t.expect(miss < 1e-7, std::format("the sine is off by {}", miss));
+    });
+}
+auto algebraic(TestContext& t) -> void {
+    // Robertson's reactions with the sum of the three in place of the last equation: the values of the test above.
+    const OdeRhs f = [](double, In y, Out d) -> Done {
+        d[0] = -0.04 * y[0] + 1e4 * y[1] * y[2];
+        d[1] = 0.04 * y[0] - 1e4 * y[1] * y[2] - 3e7 * y[1] * y[1];
+        d[2] = y[0] + y[1] + y[2] - 1.0;
+        return {};
+    };
+    const SparseRows m{.rows = {{{0, 1.0}}, {{1, 1.0}}, {}}};
+    const std::vector<double> known{0.7158270687194159, 9.1855347645587e-06, 0.2841637457458215};
+    t.expect_that(solve_sparse_stiff(f, std::vector{0.0, 40.0}, std::vector{1.0, 0.0, 0.0}, *banded_pattern(3, 2, 2), {.relative = 1e-7, .absolute = 1e-12, .mass = m}), [&](const SparseStiffSolution& s) {
+        return std::ranges::equal(s.states.back(), known, [](double a, double b) { return std::abs(a - b) < 1e-5 * b; });
+    }, "Robertson with a sum that stays 1");
+    // y' = -z, 0 = z - y - sin t, but as the sum and the difference of the two, so that M = (1 0; 1 0) shows no row of
+    // zeros. y' = -y - sin t: y = (cos t - sin t + e^-t) / 2 from y = 1, and z = y + sin t.
+    const OdeRhs g = [](double x, In y, Out d) -> Done {
+        const double rest = y[1] - y[0] - std::sin(x);
+        d[0] = -y[1] + rest;
+        d[1] = -y[1] - rest;
+        return {};
+    };
+    const SparseRows mixed{.rows = {{{0, 1.0}}, {{0, 1.0}}}};
+    const auto run = [&](double z) { return solve_sparse_stiff(g, std::vector{0.0, 0.5, 3.0}, std::vector{1.0, z}, {{0, 1}, {0, 1}}, {.relative = 1e-8, .absolute = 1e-10, .mass = mixed}); };
+    t.expect_that(run(1.0), [](const SparseStiffSolution& s) {
+        const double y = 0.5 * (std::cos(3.0) - std::sin(3.0) + std::exp(-3.0));
+        return std::abs(s.states.back().at(0) - y) < 1e-6 && std::abs(s.states.back().at(1) - y - std::sin(3.0)) < 1e-6;
+    }, "an equation without a derivative");
+    t.expect_error(run(1.1), MathError::domain_error, "a start that does not satisfy it");
+    t.expect_error(solve_sparse_stiff(g, std::vector{0.0, 1.0}, std::vector{1.0, 1.0}, {{0, 1}, {0, 1}}, {.mass = {.rows = {{{0, 1.0}}}}}), MathError::domain_error, "a mass matrix of another size");
+}
 auto refusals(TestContext& t) -> void {
     const OdeRhs f = [](double, In y, Out d) -> Done {
         d[0] = y[0] * y[0];
@@ -128,6 +193,8 @@ auto main() -> int {
         .test("robertson", robertson)
         .test("heat", heat)
         .test("directions", directions)
+        .test("a mass matrix", mass)
+        .test("equations without a derivative", algebraic)
         .test("refusals", refusals)
         .run();
 }

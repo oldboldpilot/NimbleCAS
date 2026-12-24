@@ -81,6 +81,44 @@ auto refusals(TestContext& t) -> void {
     fails({1, 0.0, 0.0, 0.0, 0.0}, {0.0, std::nan(""), 0.0}, 1.0, "not a number");
 }
 
+// The Taylor integrator of mpmath with 32 digits, along the straight lines.
+struct ComplexPath {
+    ComplexPainleveEquation equation;
+    ComplexPainlevePoint start;
+    std::complex<double> z;
+    std::complex<double> value;
+    std::complex<double> derivative;
+};
+auto complex_paths(TestContext& t) -> void {
+    constexpr std::array paths = std::to_array<ComplexPath>({
+        {{1, 0, 0, 0, 0}, {0, 0.25, {0, -0.5}}, {1.5, 1}, {-0.79510047311334494045, 2.4151266170521325453}, {-7.1673938864393784993, 2.4506751040048850306}},
+        {{1, 0, 0, 0, 0}, {0, 1, 0}, {-1, 2}, {1.2231345020820913509, -0.13621393681213845352}, {-0.15030832592658297009, -0.43349784640980051288}},
+        {{2, {0.5, 0.25}, 0, 0, 0}, {0, {0, 0.5}, 1}, {1, -1.5}, {0.59635974843985336242, -0.81547489181632520114}, {-0.82651387053145575534, 0.43426232148489103072}},
+        {{3, 1, {0, -0.5}, 0.25, -1}, {1, {1, 0.5}, 0}, {0, 2}, {0.88716985575875678583, 0.52946718018377047461}, {0.47668509998983361479, -0.53591558196175843435}},
+        {{4, {0, 1}, -2, 0, 0}, {0, 1, {0, 0.5}}, {1, 1}, {0.050133262770680405085, -0.071878026218169667882}, {-1.8605911838429080264, -0.051269516851021614302}},
+        {{5, 0.5, -1, {0, 1}, 0.25}, {1, 2, 0.5}, {1.5, 1}, {1.2073519663769855396, 0.43416103706088442183}, {-0.33348424203630756433, 0.88588763621524805058}},
+        {{6, 0.5, -0.25, {0, 1}, 0.125}, {2, 3, {0, -0.5}}, {3, 1.5}, {3.2075910389808045053, 0.0024922613611355331354}, {0.1111721610339099975, -0.087582590164351941502}},
+    });
+    const auto near = [](std::complex<double> a, std::complex<double> b) { return std::abs(a - b) <= 4e-16 * std::abs(b); };
+    std::ranges::for_each(paths, [&](const ComplexPath& p) {
+        t.expect_that(complex_painleve(p.equation, p.start, p.z), [&](const ComplexPainlevePoint& v) { return v.z == p.z && near(v.value, p.value) && near(v.derivative, p.derivative); }, std::format("equation {} to {} + {} i", p.equation.number, p.z.real(), p.z.imag()));
+    });
+    // -1 / z solves II for alpha = 1: on both sides of its pole, and beside it.
+    const ComplexPainlevePoint start{1, -1, 1};
+    t.expect_that(complex_painleve({2, 1, 0, 0, 0}, start, {0, 1}), [&](const ComplexPainlevePoint& v) { return near(v.value, {0, 1}) && near(v.derivative, -1.0); }, "-1/z at i");
+    t.expect_that(complex_painleve({2, 1, 0, 0, 0}, start, {-1, 1e-3}), [&](const ComplexPainlevePoint& v) { return near(v.value, -1.0 / std::complex<double>{-1, 1e-3}); }, "-1/z past 0");
+    t.expect_that(complex_painleve({2, 1, 0, 0, 0}, start, -2.0), [&](const ComplexPainlevePoint& v) { return near(v.value, 0.5) && near(v.derivative, 0.25); }, "-1/z through 0");
+    const auto fails = [&](const ComplexPainleveEquation& e, const ComplexPainlevePoint& p, std::complex<double> z, std::string_view what) { t.expect_error(complex_painleve(e, p, z), MathError::domain_error, what); };
+    fails({7, 0, 0, 0, 0}, {0, 1, 0}, 1, "another equation");
+    fails({1, {0, 1}, 0, 0, 0}, {0, 1, 0}, 1, "a parameter that I has not");
+    fails({3, 1, 1, 1, 1}, {{1, 1}, 1, 0}, {-2, -2}, "0 on the line");
+    fails({6, 1, 1, 1, 1}, {{0, 1}, 3, 0}, {2, -1}, "1 on the line");
+    fails({5, 1, 1, 1, 1}, {1, 1, 0}, 2, "w = 1 at the start");
+    fails({2, 0, 0, 0, 0}, {0, {0, std::nan("")}, 0}, 1, "not a number");
+    t.expect_error(complex_painleve({2, 1, 0, 0, 0}, start, 0.0), MathError::not_implemented, "at a pole");
+    t.expect_error(complex_painleve({2, 1, 0, 0, 0}, start, {0, 1e-300}), MathError::overflow, "beside a pole");
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -88,6 +126,7 @@ auto main() -> int {
         .test("paths", paths)
         .test("poles", poles)
         .test("closed forms", closed_forms)
+        .test("complex paths", complex_paths)
         .test("refusals", refusals)
         .run();
 }

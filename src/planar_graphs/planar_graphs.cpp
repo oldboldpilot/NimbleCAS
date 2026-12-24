@@ -566,4 +566,107 @@ auto outerplanar_order(const Graph& g) -> Result<std::optional<std::vector<Verte
         });
 }
 
+namespace {
+
+struct Spot {
+    double x{0.0};
+    double y{0.0};
+};
+auto minus(Spot a, Spot b) -> Spot { return {a.x - b.x, a.y - b.y}; }
+auto plus(Spot a, Spot b, double t) -> Spot { return {a.x + t * b.x, a.y + t * b.y}; }
+auto length_of(Spot a) -> double { return std::sqrt(a.x * a.x + a.y * a.y); }
+
+// The way from the nearest point of the segment from a to b to p, and whether that point lies between the ends.
+struct Away {
+    Spot way;
+    bool inside{false};
+};
+auto away_from(Spot p, Spot a, Spot b) -> Away {
+    const Spot d = minus(b, a);
+    const Spot q = minus(p, a);
+    const double square = d.x * d.x + d.y * d.y;
+    const double t = square > 0.0 ? (q.x * d.x + q.y * d.y) / square : 0.0;
+    return {minus(p, plus(a, d, std::clamp(t, 0.0, 1.0))), t > 0.0 && t < 1.0};
+}
+
+}  // namespace
+
+auto relaxed_drawing(const Graph& g, const Places& places, const Relaxation& how) -> Result<Places> {
+    const std::size_t count = g.vertex_count();
+    const bool good = places.size() == count && how.length >= 1e-6 && how.length <= 1e6 && how.rounds >= 0 &&
+                      std::ranges::all_of(places, [](const auto& p) { return std::abs(p.first) <= 1e9 && std::abs(p.second) <= 1e9; });
+    if (!good) {
+        return make_error<Places>(MathError::domain_error);
+    }
+    std::vector<std::pair<Vertex, Vertex>> edges;
+    for (const Edge& e : g.edges()) {
+        if (e.from != e.to) {
+            edges.emplace_back(e.from, e.to);
+        }
+    }
+    std::vector<Spot> at;
+    std::ranges::transform(places, std::back_inserter(at), [](const auto& p) { return Spot{p.first, p.second}; });
+    const auto pairs = [](const std::vector<Spot>& spots) { return spots | std::views::transform([](Spot p) { return std::pair{p.x, p.y}; }) | std::ranges::to<Places>(); };
+    // Of a force only a part is followed, less at vertices with many edges, or the places would swing around where the forces are 0.
+    std::vector<double> calm(count, 3.0);
+    for (const auto& [a, b] : edges) {
+        calm[a] += 1.0;
+        calm[b] += 1.0;
+    }
+    std::ranges::for_each(calm, [](double& c) { c = 0.25 / c; });
+    const double ideal = how.length;
+    const auto work = static_cast<double>(count * (count + edges.size()) + 1);
+    const int rounds = std::min(how.rounds, static_cast<int>(std::clamp(2e8 / work, 20.0, 1e6)));
+    for (int round = 0; round < rounds; ++round) {
+        std::vector<Spot> push(count);
+        std::vector<double> most(count, ideal * (1.0 - static_cast<double>(round) / rounds) + 0.006 * ideal);
+        for (std::size_t i = 0; i < count; ++i) {
+            for (std::size_t j = i + 1; j < count; ++j) {
+                const Spot d = minus(at[i], at[j]);
+                const double f = ideal * ideal / std::max(d.x * d.x + d.y * d.y, 1e-10 * ideal * ideal);
+                push[i] = plus(push[i], d, f);
+                push[j] = plus(push[j], d, -f);
+            }
+        }
+        for (const auto& [a, b] : edges) {
+            const Spot d = minus(at[b], at[a]);
+            const double f = length_of(d) / ideal;
+            push[a] = plus(push[a], d, f);
+            push[b] = plus(push[b], d, -f);
+        }
+        if (how.more) {
+            Places force(count);
+            how.more(pairs(at), force);
+            force.resize(count);
+            std::ranges::transform(push, force, push.begin(), [](Spot p, const auto& f) { return Spot{p.x + f.first, p.y + f.second}; });
+        }
+        // For a vertex and an edge at distance d, neither moves by more than d / 3, so the vertex stays on its side.
+        for (std::size_t v = 0; v < count; ++v) {
+            for (const auto& [a, b] : edges) {
+                if (v == a || v == b) {
+                    continue;
+                }
+                const Away d = away_from(at[v], at[a], at[b]);
+                const double far = length_of(d.way);
+                for (const std::size_t who : {v, a, b}) {
+                    most[who] = std::min(most[who], far / 3.0);
+                }
+                if (d.inside && far > 0.0 && far < ideal) {
+                    const double f = (ideal - far) * (ideal - far) / far / far;
+                    push[v] = plus(push[v], d.way, f);
+                    push[a] = plus(push[a], d.way, -0.5 * f);
+                    push[b] = plus(push[b], d.way, -0.5 * f);
+                }
+            }
+        }
+        for (std::size_t v = 0; v < count; ++v) {
+            const double size = length_of(push[v]);
+            if (size > 0.0 && std::isfinite(size)) {
+                at[v] = plus(at[v], push[v], std::min(calm[v], most[v] / size));
+            }
+        }
+    }
+    return pairs(at);
+}
+
 }  // namespace nimblecas::planar_graphs

@@ -65,7 +65,7 @@ auto every_figure_function_is_called(TestContext& t) -> void {
     for (const auto& cell : cells()) {
         text += cell.source + "\n";
     }
-    constexpr std::array<std::string_view, 7> modules{"plot", "charts", "field_plots", "space_plot", "diagram", "draw", "control_plots"};
+    constexpr std::array<std::string_view, 10> modules{"plot", "charts", "field_plots", "space_plot", "diagram", "draw", "control_plots", "knot_diagrams", "phase_diagrams", "model_diagrams"};
     constexpr std::array<std::string_view, 2> pages{"plot.blank_page", "plot.polar_page"};  // to draw on, by other code
     std::size_t count = 0;
     for (const auto& f : standard_library().functions()) {

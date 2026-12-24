@@ -16,7 +16,7 @@ The number of the zeros, their multiplicities, the side of the unit circle and w
 
 ## Method
 
-Multiple zeros are detected and their multiplicities found exactly first. For the simple zeros the Aberth iteration produces approximate zeros z_1, .., z_n. Discs of radius n \|p(z_i)\| / \|product of (z_i - z_j)\| about each z_i are guaranteed to contain all zeros, one each where they do not meet (D. Braess and K. Hadeler 1973, Simultaneous inclusion of the zeros of a polynomial). All arithmetic is ball arithmetic, repeated with more bits until the discs are small enough. For zeros on the unit circle, the polynomial is intersected exactly with the reciprocal polynomial (zeros 1/conj(z) of p(1/conj(z))), and a zero whose mirror image can be no other one is certified to lie on the circle.
+Multiple zeros are detected and their multiplicities found exactly first. For the simple zeros the Aberth iteration produces approximate zeros z_1, .., z_n. Discs of radius n \|p(z_i)\| / \|product of (z_i - z_j)\| about each z_i are guaranteed to contain all zeros, one each where they do not meet (D. Braess and K. Hadeler 1973, Simultaneous inclusion of the zeros of a polynomial). All arithmetic is ball arithmetic, repeated with more bits until the discs are small enough. For zeros on the unit circle, the polynomial is intersected exactly with the reciprocal polynomial (zeros 1/conj(z) of p(1/conj(z))), and a zero of that common part whose disc meets the circle is its own mirror image, because the other discs are too far away: it is on the circle. The factor of `inside_factor` is guessed from its rounded coefficients, and then it is checked that it divides p and that all its zeros are inside.
 
 ## Limits
 
@@ -37,15 +37,16 @@ The precision is at most 10000 bits. The polynomial degree is at most 150. If th
 |---|---|---|
 | `polynomial_zeros(p, prec)` | `Result<std::vector<PolynomialZero>>` | All zeros of the polynomial p with their multiplicities, sorted |
 | `zeros_by_circle(p, prec)` | `Result<ZerosByCircle>` | Zeros of p classified as inside, on, or outside the unit circle |
+| `zero_discs(p, points)` | `Result<std::vector<balls::ComplexBall>>` | The proof alone, for approximations from elsewhere, as many as the degree: discs with one zero of p each |
 | `inside_factor(p)` | `Result<std::optional<ExactComplexPoly>>` | The factor of p with leading coefficient 1 and all zeros of p in \|z\| < 1; nothing if its coefficients are not rational, which is proved |
 
 ## Errors
 
 | Error | When |
 |---|---|
-| `domain_error` | The polynomial is 0, or prec < 2 |
+| `domain_error` | The polynomial is 0, or prec < 2; `zero_discs` for another number of points than the degree |
 | `not_implemented` | A degree above 150, or prec > 10000 |
-| `not_converged` | The zeros cannot be told apart with 60000 bits |
+| `not_converged` | The zeros cannot be told apart with 60000 bits; `zero_discs` where the discs with the radii r_i are not more than 8 (r_i + r_j) apart |
 
 ## Example
 

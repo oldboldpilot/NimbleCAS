@@ -698,6 +698,11 @@ auto derived(TestContext& t) -> void {
     close(t, far.mean(), 40.024968847207262, 1e-13, "normal on [40, 41]: mean");
     const Distribution narrow = unwrap(truncated_distribution(normal, 1.0, 1.0 + 0x1p-40));
     close(t, narrow.cdf(1.0 + 0x1p-41), 0.5, 1e-12, "a very narrow interval");
+    // Two points within some thousand doubles of the end, where the estimate of a quadrature sees rounding alone.
+    const Distribution end = unwrap(truncated_distribution(unwrap(pareto_distribution(0.7811295479181606, 41.05623597295555)),
+                                                           0.7853866005654297, 0.8043753218347839));
+    close(t, end.log_survival(0.8043753218347206), -26.969357796082125, 1e-10, "a sliver at the end of a truncated Pareto law");
+    close(t, end.survival_quantile(9e-80), 0.8043753218347839, 1e-15, "its quantile next to the end");
     const Distribution late = unwrap(truncated_distribution(unwrap(exponential_distribution(1.0)), 5.0, kInf));
     close(t, late.survival(6.5), std::exp(-1.5), 1e-14, "the exponential has no memory");
     // The search for this quantile starts at 1e308, where log S(x) is so large that 11 is lost in rounding.

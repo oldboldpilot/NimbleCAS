@@ -10,6 +10,7 @@ import nimblecas.core;
 import nimblecas.fuzz;
 import nimblecas.symbolic;
 import nimblecas.graph;
+import nimblecas.graph_algorithms;
 import nimblecas.graphics;
 import nimblecas.diagram;
 import nimblecas.scene_fuzz;
@@ -79,15 +80,80 @@ auto on_outline(graphics::Point p, graphics::Point c, graphics::Point size, Shap
     return std::abs(reach - 1.0) < 0.1;
 }
 
+auto is_planar(const Network& n) -> bool {
+    std::vector<nimblecas::Edge> edges;
+    for (const diagram::Edge& e : n.edges) {
+        edges.push_back({e.from, e.to, 1});
+    }
+    return Graph::make(n.nodes.size(), edges, Directedness::undirected)
+        .and_then([](const Graph& g) { return planarity(g); })
+        .transform([](const auto& p) { return p.planar; })
+        .value_or(false);
+}
+
+using graphics::Point;
+// On which side of the line from a to b the point c lies: 1, -1, or 0 when that is a matter of rounding.
+auto turn(Point a, Point b, Point c) -> int {
+    const double area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+    return area > 1e-6 ? 1 : area < -1e-6 ? -1 : 0;
+}
+auto meet(Point a, Point b, Point c, Point d) -> bool { return turn(a, b, c) * turn(a, b, d) < 0 && turn(c, d, a) * turn(c, d, b) < 0; }
+// Whether a segment passes through the inside of a box.
+auto enters(Point a, Point b, Point c, Point size) -> bool {
+    double low = 0.0;
+    double high = 1.0;
+    for (const auto& [from, to, lo, hi] : {std::tuple{a.x, b.x, c.x - size.x / 2, c.x + size.x / 2}, std::tuple{a.y, b.y, c.y - size.y / 2, c.y + size.y / 2}}) {
+        if (from == to) {
+            if (from <= lo || from >= hi) {
+                return false;
+            }
+            continue;
+        }
+        const double s = (lo - from) / (to - from);
+        const double t = (hi - from) / (to - from);
+        low = std::max(low, std::min(s, t));
+        high = std::min(high, std::max(s, t));
+    }
+    return low < high;
+}
+// No two edges cross and none passes through a node that is not its end.
+auto drawn_flat(const Network& n, const Placement& p) -> fuzz::Verdict {
+    struct Piece {
+        std::size_t edge;
+        Point a;
+        Point b;
+    };
+    std::vector<Piece> pieces;
+    for (std::size_t i = 0; i < p.routes.size(); ++i) {
+        for (std::size_t k = 0; k + 1 < p.routes[i].size(); ++k) {
+            pieces.push_back({i, p.routes[i][k], p.routes[i].at(k + 1)});
+        }
+    }
+    for (std::size_t i = 0; i < pieces.size(); ++i) {
+        for (std::size_t j = i + 1; j < pieces.size(); ++j) {
+            if (meet(pieces[i].a, pieces[i].b, pieces[j].a, pieces[j].b)) {
+                return std::format("edges {} and {} cross", pieces[i].edge, pieces[j].edge);
+            }
+        }
+        for (std::size_t v = 0; v < n.nodes.size(); ++v) {
+            const diagram::Edge& e = n.edges[pieces[i].edge];
+            if (v != e.from && v != e.to && enters(pieces[i].a, pieces[i].b, p.centres[v], p.sizes[v])) {
+                return std::format("edge {} passes through node {}", pieces[i].edge, v);
+            }
+        }
+    }
+    return fuzz::pass();
+}
+
 auto placements(std::int64_t seed) -> fuzz::Verdict {
     fuzz::Source s(static_cast<std::uint64_t>(seed));
     const Network n = network(s);
-    const auto layout = static_cast<Layout>(s.below(5));
+    const auto layout = static_cast<Layout>(s.below(6));
     const auto p = place(n, layout);
     if (!p) {
         const bool missing = std::ranges::any_of(
             n.edges, [&](const diagram::Edge& e) { return e.from >= n.nodes.size() || e.to >= n.nodes.size(); });
-        return holds(missing || layout == Layout::tree, "refused a good network");
+        return holds(missing || layout == Layout::tree || (layout == Layout::planar && !is_planar(n)), "refused a good network");
     }
     if (p->centres.size() != n.nodes.size() || p->routes.size() != n.edges.size()) {
         return "something is missing";
@@ -114,6 +180,11 @@ auto placements(std::int64_t seed) -> fuzz::Verdict {
             return "an edge that does not end at its nodes";
         }
     }
+    if (layout == Layout::planar) {
+        if (const auto bad = drawn_flat(n, *p)) {
+            return bad;
+        }
+    }
     const auto again = place(n, layout);
     return holds(again && std::ranges::equal(again->centres, p->centres, [](auto a, auto b) {
                      return a.x == b.x && a.y == b.y;
@@ -121,11 +192,30 @@ auto placements(std::int64_t seed) -> fuzz::Verdict {
                  "the same input gave two placements");
 }
 
+// Edges are added as long as the graph stays planar; then it must be drawn, and flat.
+auto planar_networks(std::int64_t seed) -> fuzz::Verdict {
+    fuzz::Source s(static_cast<std::uint64_t>(seed));
+    Network n;
+    const std::size_t nodes = 1 + s.below(12);
+    for (std::size_t i = 0; i < nodes; ++i) {
+        n.nodes.push_back({words(s), static_cast<Shape>(s.below(7))});
+    }
+    for (std::uint64_t k = s.below(40); k > 0; --k) {
+        const std::size_t from = s.below(nodes);
+        n.edges.push_back({from, s.below(nodes)});
+        if (!is_planar(n)) {
+            n.edges.pop_back();
+        }
+    }
+    const auto p = place(n, Layout::planar);
+    return p ? drawn_flat(n, *p) : fuzz::Verdict{std::format("refused with {}", to_string_view(p.error()))};
+}
+
 auto networks_draw(std::int64_t seed) -> fuzz::Verdict {
     fuzz::Source s(static_cast<std::uint64_t>(seed));
     const Network n = network(s);
     const Options options{words(s), s.chance(0.5)};
-    const auto layout = static_cast<Layout>(s.below(5));
+    const auto layout = static_cast<Layout>(s.below(6));
     const auto first = draw(n, layout, options);
     const auto second = draw(n, layout, options);
     if (first && !(second && *first == *second)) {
@@ -306,6 +396,7 @@ auto a_graph(std::int64_t vertices) -> Graph {
 auto main() -> int {
     const auto seeds = fuzz::integers(0, std::numeric_limits<std::int64_t>::max());
     return fuzz::Suite("fuzz: nimblecas.diagram", 200)
+        .law("planar_networks", planar_networks, seeds)
         .law("layouts_keep_nodes_apart_and_edges_joined", placements, seeds)
         .law("networks_draw_soundly", networks_draw, seeds)
         .law("text_forms_stay_quoted", text_forms, seeds)
