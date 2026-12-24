@@ -52,13 +52,7 @@ public:
     Value() = default;  // nothing: the result of a function without one, or an absent optional
     template <class T>
         requires(kKindOf<T> != ValueKind::nothing)
-    explicit Value(T value) {
-        if constexpr (kIsForeign<T>) {
-            storage_ = Foreign{kKindOf<T>, std::make_shared<const T>(std::move(value))};
-        } else {
-            storage_ = std::move(value);
-        }
-    }
+    explicit Value(T value) : storage_(std::in_place_type<Stored<T>>, stored(std::move(value))) {}
 
     [[nodiscard]] auto holds() const noexcept -> ValueKind;
     template <class T>
@@ -91,6 +85,17 @@ private:
     template <class T>
     static constexpr bool kIsForeign =
         kKindOf<T> == ValueKind::exact || kKindOf<T> == ValueKind::expression || kKindOf<T> == ValueKind::graphic;
+
+    template <class T>
+    using Stored = std::conditional_t<kIsForeign<T>, Foreign, T>;
+    template <class T>
+    [[nodiscard]] static auto stored(T value) -> Stored<T> {
+        if constexpr (kIsForeign<T>) {
+            return Foreign{kKindOf<T>, std::make_shared<const T>(std::move(value))};
+        } else {
+            return value;
+        }
+    }
 
     std::variant<std::monostate, bool, double, std::complex<double>, std::string, List, Record, Foreign> storage_;
 };
