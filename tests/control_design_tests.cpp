@@ -261,6 +261,38 @@ auto main() -> int {
                   const std::vector<double> before{0.0};
                   t.expect(near(mpc(problem, x, before).value().input.at(0), -0.05, 1e-7), "rate");
               })
+        // Unstable plants on which the correction of the interior point method goes round in circles. The inputs come from
+        // the optimality conditions in rational numbers, over all combinations of active limits.
+        .test("predictive control on which the correction cycles",
+              [](TestContext& t) {
+                  struct Case {
+                      std::vector<std::vector<double>> a;
+                      std::vector<std::vector<double>> b;
+                      std::vector<double> x;
+                      double limit;
+                      std::vector<double> inputs;
+                      double cost;
+                  };
+                  const std::vector<Case> cases{
+                      {{{2, 2.5}, {1, 2.5}}, {{2}, {0}}, {-0.25, 0.25}, 0.375,
+                       {-0.375, -0.1637845570924616, 0.10222536196554236, 0.05975504819331464, 0.022581781527210493, 0.003225968789601499},
+                       1.472904033043307},
+                      {{{-1.5, -3}, {0.5, 3}}, {{1}, {3}}, {-0.75, -0.5}, 0.5,
+                       {0.3271031858743358, 0.5, -0.19306777300916714, 0.19062196381695048, -0.009102379013200101, 0.002982480724219176},
+                       13.130727170869802},
+                      {{{2.5, -3}, {-0.5, -1}}, {{2}, {-2}}, {0.25, -0.5}, 0.625,
+                       {-0.3259500227482546, -0.625, 0.2809207765399295, -0.23148571928694664, 0.0387689181533316, -0.011256949975861005},
+                       5.171326759484583}};
+                  for (const auto& c : cases) {
+                      const MpcProblem problem{.model = plant(c.a, c.b, {{1, 0}}, 1.0), .q = lti::identity(2), .r = lti::identity(1),
+                                               .terminal = lti::identity(2), .horizon = 6,
+                                               .input = {.lower = {-c.limit}, .upper = {c.limit}}, .state = {}};
+                      t.with(mpc(problem, c.x), std::format("limit {}", c.limit), [&](const MpcStep& step) {
+                          t.expect(std::ranges::equal(step.inputs.entries(), c.inputs, [](double x, double y) { return near(x, y, 1e-9); }), "inputs");
+                          t.expect(near(step.cost, c.cost, 1e-9 * c.cost), "cost");
+                      });
+                  }
+              })
         .test("nonlinear design (closed forms)",
               [](TestContext& t) {
                   const auto x = Expr::symbol("x");

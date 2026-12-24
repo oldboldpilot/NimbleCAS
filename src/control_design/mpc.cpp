@@ -108,8 +108,11 @@ auto misses(const Scaled& p, const Point& at) -> double {
     return std::isfinite(wrong) ? wrong : std::numeric_limits<double>::infinity();
 }
 
-// Primal-dual interior point with Mehrotra's correction, for data of size about one.
-auto interior(const Scaled& p) -> Point {
+// Primal-dual interior point with Mehrotra's correction, for data of size about one. That correction can be so
+// large that the steps go round in circles; a step that hardly closes the gap is replaced by a centred one without
+// it. Ends when the optimality conditions hold to rounding, or when 30 steps have brought nothing better. Gives the
+// last point and the best one: where the solution is 0, the conditions have nothing to be relative to, and the last is better.
+auto interior(const Scaled& p) -> std::array<Point, 2> {
     const auto& [h, f, g, bound, e, value] = p;
     const std::size_t n = f.rows();
     const std::size_t mi = bound.rows();
@@ -126,7 +129,18 @@ auto interior(const Scaled& p) -> Point {
         s(i, 0) = std::max(1.0, std::abs(bound.entries()[i]));
         z(i, 0) = 1.0;
     }
-    for (int it = 0; it < 100; ++it) {
+    Point best{.x = x, .y = y, .z = z};
+    double least = std::numeric_limits<double>::infinity();
+    int since = 0;
+    for (int it = 0; it < 300 && since <= 30; ++it, ++since) {
+        if (const double wrong = misses(p, {.x = x, .y = y, .z = z}); wrong < least) {
+            least = wrong;
+            best = {.x = x, .y = y, .z = z};
+            since = 0;
+        }
+        if (least <= 1e-13) {
+            break;
+        }
         const auto dual = ms(ms(ms(mm(h, x), f, 1.0), mm(gt, z), 1.0), mm(et, y), 1.0);
         const auto slack = ms(ms(mm(g, x), s, 1.0), bound, -1.0);
         const auto equal = ms(mm(e, x), value, -1.0);
@@ -135,9 +149,7 @@ auto interior(const Scaled& p) -> Point {
             gap += s.entries()[i] * z.entries()[i] / static_cast<double>(mi);
         }
         const double scale = size * (1.0 + largest(x) + largest(y) + largest(z));
-        const double residual =
-            std::max({largest(dual), largest(slack), largest(equal), gap}) / scale;
-        if (residual <= 1e-13 || (it > 40 && residual <= 1e-8)) {
+        if (std::max({largest(dual), largest(slack), largest(equal), gap}) <= 1e-13 * scale && least <= 1e-9) {
             break;
         }
         // (h + g' (z/s) g) dx + e' dy = -dual - g' (z/s slack - target/s)
@@ -209,12 +221,40 @@ auto interior(const Scaled& p) -> Point {
         for (std::size_t i = 0; i < mi; ++i) {
             target(i, 0) += sigma * gap - ps.entries()[i] * pz.entries()[i];
         }
-        const auto corrected = direction(target);
-        if (!corrected) {
+        struct Step {
+            std::array<RealMatrix, 4> to;
+            double alpha;
+            double gap;  // after it
+        };
+        const auto stepped = [&](const RealMatrix& wanted) {
+            return direction(wanted).transform([&](std::array<RealMatrix, 4> to) {
+                const auto& [dx, dy, ds, dz] = to;
+                const double alpha = std::min(1.0, 0.99 * std::min(reach(s, ds), reach(z, dz)));
+                double left = 0.0;
+                for (std::size_t i = 0; i < mi; ++i) {
+                    left += (s.at(i, 0) + alpha * ds.at(i, 0)) * (z.at(i, 0) + alpha * dz.at(i, 0)) / static_cast<double>(mi);
+                }
+                return Step{.to = std::move(to), .alpha = alpha, .gap = left};
+            });
+        };
+        auto chosen = stepped(target);
+        for (const double centre : {0.1, 0.5}) {
+            if (mi == 0 || (chosen && (chosen->gap <= 0.5 * gap || (centre > 0.1 && chosen->alpha >= 0.5)))) {
+                break;
+            }
+            for (std::size_t i = 0; i < mi; ++i) {
+                target(i, 0) = centre * gap - s.at(i, 0) * z.at(i, 0);
+            }
+            auto other = stepped(target);
+            if (other && (!chosen || other->gap < chosen->gap || other->alpha > std::max(chosen->alpha, 0.5))) {
+                chosen = std::move(other);
+            }
+        }
+        if (!chosen) {
             break;
         }
-        const auto& [dx, dy, ds, dz] = *corrected;
-        const double alpha = std::min(1.0, 0.99 * std::min(reach(s, ds), reach(z, dz)));
+        const auto& [to, alpha, left] = *chosen;
+        const auto& [dx, dy, ds, dz] = to;
         x = ms(x, dx, alpha);
         y = ms(y, dy, alpha);
         s = ms(s, ds, alpha);
@@ -223,7 +263,7 @@ auto interior(const Scaled& p) -> Point {
             break;
         }
     }
-    return {.x = std::move(x), .y = std::move(y), .z = std::move(z)};
+    return {Point{.x = std::move(x), .y = std::move(y), .z = std::move(z)}, std::move(best)};
 }
 
 // The point at which the constraints named hold with equality and the gradient vanishes, if the
@@ -385,25 +425,31 @@ auto solve_qp(const QuadraticProgram& program) -> Result<QpSolution> {
     if (!semidefinite(p.h)) {
         return fail<QpSolution>(MathError::domain_error);
     }
-    Point best = interior(p);
-    double wrong = misses(p, best);
     // The constraints that the interior point finds active, held with equality: exact where the
     // guess is right, which the conditions decide.
-    for (const double margin : {1.0, 1e-3, 1e3}) {
-        const auto gx = mm(p.g, best.x);
-        std::vector<std::size_t> active;
-        for (std::size_t i = 0; i < mi; ++i) {
-            if (best.z.entries()[i] * margin > p.bound.entries()[i] - gx.entries()[i]) {
-                active.push_back(i);
+    Point best;
+    double wrong = std::numeric_limits<double>::infinity();
+    const auto better = [&](Point at) {
+        if (const double miss = misses(p, at); miss < wrong) {
+            wrong = miss;
+            best = std::move(at);
+        }
+    };
+    for (const Point& inside : interior(p)) {
+        const auto gx = mm(p.g, inside.x);
+        for (const double margin : {1.0, 1e-3, 1e3}) {
+            std::vector<std::size_t> active;
+            for (std::size_t i = 0; i < mi; ++i) {
+                if (inside.z.entries()[i] * margin > p.bound.entries()[i] - gx.entries()[i]) {
+                    active.push_back(i);
+                }
+            }
+            if (wrong > 1e-10) {
+                better(on_the_active(p, active).value_or(inside));
             }
         }
-        if (auto polished = on_the_active(p, active)) {
-            const double miss = misses(p, *polished);
-            if (miss <= std::max(wrong, 1e-10)) {
-                best = std::move(*polished);
-                wrong = miss;
-                break;
-            }
+        if (wrong > 1e-10) {
+            better(inside);
         }
     }
     // The answer is accepted on the optimality conditions, not on how it was reached.
