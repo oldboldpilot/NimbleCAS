@@ -1903,7 +1903,7 @@ target_sources(nimblecas_special PRIVATE
   src/special/special_complex.cpp
   src/special/special_classical.cpp)
 target_link_libraries(nimblecas_special
-  PUBLIC nimblecas_core std_module)
+  PUBLIC nimblecas_core std_module PRIVATE nimblecas_spheroidal_functions)
 
 # ---- nimblecas.distributions : probability distributions as values ----
 add_library(nimblecas_distributions ${NIMBLECAS_MODULE_LINK_TYPE})
