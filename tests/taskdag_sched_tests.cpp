@@ -24,6 +24,7 @@ using nimblecas::TaskGraph;
 using nimblecas::TaskId;
 using nimblecas::testing::TestContext;
 using nimblecas::testing::TestSuite;
+using nimblecas::zip_results;
 
 namespace {
 
@@ -289,7 +290,9 @@ auto main() -> int {
                   std::vector<TaskId> expected;
                   expected.reserve(8);
                   for (std::size_t i = 0; i < 8; ++i) {
-                      expected.push_back(g.add_task(const_task(static_cast<std::int64_t>(i))).value());
+                      t.with(g.add_task(const_task(static_cast<std::int64_t>(i))), "add_task gives a value", [&](const auto& value) {
+                          expected.push_back(value);
+                      });
                   }
 
                   const auto level = g.level(0);
@@ -333,93 +336,90 @@ auto main() -> int {
                   //   j = g + h (deps: {g, h}) -> POISONED by b (propagated through g)
 
                   TaskGraph g;
-                  const auto a = g.add_task(const_task(10), {}, CostHint{1.0, 0.0}).value();
-                  const auto b = g.add_task(failing_task(MathError::domain_error), {}, CostHint{50.0, 0.0}).value();
-                  const auto c = g.add_task(const_task(30), {}, CostHint{5.0, 0.0}).value();
-                  const auto d = g.add_task(const_task(40), {}, CostHint{2.0, 0.0}).value();
+                  t.with(zip_results(g.add_task(const_task(10), {}, CostHint{1.0, 0.0}), g.add_task(failing_task(MathError::domain_error), {}, CostHint{50.0, 0.0}), g.add_task(const_task(30), {}, CostHint{5.0, 0.0}), g.add_task(const_task(40), {}, CostHint{2.0, 0.0})), "add_task gives a value", [&](const auto& made) {
+                      const auto& [a, b, c, d] = made;
+                      t.with(g.add_task(
+                          [](std::span<const Payload> ps) -> Result<Payload> {
+                              return encode_i64(decode_i64(ps[0]) * 2);
+                          },
+                          std::vector<TaskId>{a}, CostHint{3.0, 0.0}), "add_task gives a value", [&](const auto& e) {
+                          t.with(g.add_task(
+                              [](std::span<const Payload> ps) -> Result<Payload> {
+                                  return encode_i64(decode_i64(ps[0]) + 1);
+                              },
+                              std::vector<TaskId>{b}, CostHint{100.0, 0.0}), "add_task gives a value", [&](const auto& f) {
+                              t.with(g.add_task(
+                                  [](std::span<const Payload> ps) -> Result<Payload> {
+                                      return encode_i64(decode_i64(ps[0]) + decode_i64(ps[1]));
+                                  },
+                                  std::vector<TaskId>{b, c}, CostHint{0.5, 0.0}), "add_task gives a value", [&](const auto& g_task) {
+                                  t.with(g.add_task(
+                                      [](std::span<const Payload> ps) -> Result<Payload> {
+                                          return encode_i64(decode_i64(ps[0]) + decode_i64(ps[1]));
+                                      },
+                                      std::vector<TaskId>{c, d}, CostHint{8.0, 0.0}), "add_task gives a value", [&](const auto& h) {
+                                      t.with(g.add_task(
+                                          [](std::span<const Payload> ps) -> Result<Payload> {
+                                              return encode_i64(decode_i64(ps[0]) + decode_i64(ps[1]));
+                                          },
+                                          std::vector<TaskId>{e, h}), "add_task gives a value", [&](const auto& i_task) {
+                                          t.with(g.add_task(
+                                              [](std::span<const Payload> ps) -> Result<Payload> {
+                                                  return encode_i64(decode_i64(ps[0]) + decode_i64(ps[1]));
+                                              },
+                                              std::vector<TaskId>{g_task, h}), "add_task gives a value", [&](const auto& j) {
+                                              const auto ser_exec = nimblecas::serial_executor();
+                                              const auto ord_exec1 = nimblecas::cost_ordered_local_executor(
+                                                  std::nullopt, ScheduleParams{.risk_lambda = 0.0}, /*grain=*/1);
+                                              const auto ord_exec2 = nimblecas::cost_ordered_local_executor(
+                                                  std::nullopt, ScheduleParams{.risk_lambda = 1.0}, /*grain=*/2);
 
-                  const auto e = g.add_task(
-                      [](std::span<const Payload> ps) -> Result<Payload> {
-                          return encode_i64(decode_i64(ps[0]) * 2);
-                      },
-                      std::vector<TaskId>{a}, CostHint{3.0, 0.0}).value();
+                                              t.expect(ord_exec1->name() == "cost_ordered_local", "executor name is cost_ordered_local");
 
-                  const auto f = g.add_task(
-                      [](std::span<const Payload> ps) -> Result<Payload> {
-                          return encode_i64(decode_i64(ps[0]) + 1);
-                      },
-                      std::vector<TaskId>{b}, CostHint{100.0, 0.0}).value();
+                                              t.with(zip_results(ser_exec->run(g), ord_exec1->run(g), ord_exec2->run(g)), "run gives a value", [&](const auto& made) {
+                                                  const auto& [ser_res, ord_res1, ord_res2] = made;
+                                                  t.expect(ser_res.outputs.size() == g.size(), "serial output count == graph size");
+                                                  t.expect(ord_res1.outputs.size() == g.size(), "ordered output count == graph size");
+                                                  t.expect(ord_res2.outputs.size() == g.size(), "ordered (grain 2) output count == graph size");
 
-                  const auto g_task = g.add_task(
-                      [](std::span<const Payload> ps) -> Result<Payload> {
-                          return encode_i64(decode_i64(ps[0]) + decode_i64(ps[1]));
-                      },
-                      std::vector<TaskId>{b, c}, CostHint{0.5, 0.0}).value();
+                                                  // Bit-identity check between serial and cost-ordered local:
+                                                  bool identical1 = true;
+                                                  bool identical2 = true;
+                                                  for (std::size_t k = 0; k < g.size(); ++k) {
+                                                      if (!results_equal(ser_res.outputs[k], ord_res1.outputs[k])) {
+                                                          identical1 = false;
+                                                      }
+                                                      if (!results_equal(ser_res.outputs[k], ord_res2.outputs[k])) {
+                                                          identical2 = false;
+                                                      }
+                                                  }
+                                                  t.expect(identical1, "outputs bit-identical between serial and cost_ordered_local (grain 1)");
+                                                  t.expect(identical2, "outputs bit-identical between serial and cost_ordered_local (grain 2)");
 
-                  const auto h = g.add_task(
-                      [](std::span<const Payload> ps) -> Result<Payload> {
-                          return encode_i64(decode_i64(ps[0]) + decode_i64(ps[1]));
-                      },
-                      std::vector<TaskId>{c, d}, CostHint{8.0, 0.0}).value();
+                                                  // Executed count: a, b (ran & failed), c, d, e, h, i_task = 7 executed; f, g, j poisoned (not executed)
+                                                  t.expect(ser_res.executed == 7, "serial executed count == 7");
+                                                  t.expect(ord_res1.executed == 7, "cost_ordered executed count == 7");
+                                                  t.expect(ord_res2.executed == 7, "cost_ordered (grain 2) executed count == 7");
 
-                  const auto i_task = g.add_task(
-                      [](std::span<const Payload> ps) -> Result<Payload> {
-                          return encode_i64(decode_i64(ps[0]) + decode_i64(ps[1]));
-                      },
-                      std::vector<TaskId>{e, h}).value();
-
-                  const auto j = g.add_task(
-                      [](std::span<const Payload> ps) -> Result<Payload> {
-                          return encode_i64(decode_i64(ps[0]) + decode_i64(ps[1]));
-                      },
-                      std::vector<TaskId>{g_task, h}).value();
-
-                  const auto ser_exec = nimblecas::serial_executor();
-                  const auto ord_exec1 = nimblecas::cost_ordered_local_executor(
-                      std::nullopt, ScheduleParams{.risk_lambda = 0.0}, /*grain=*/1);
-                  const auto ord_exec2 = nimblecas::cost_ordered_local_executor(
-                      std::nullopt, ScheduleParams{.risk_lambda = 1.0}, /*grain=*/2);
-
-                  t.expect(ord_exec1->name() == "cost_ordered_local", "executor name is cost_ordered_local");
-
-                  const auto ser_res = ser_exec->run(g).value();
-                  const auto ord_res1 = ord_exec1->run(g).value();
-                  const auto ord_res2 = ord_exec2->run(g).value();
-
-                  t.expect(ser_res.outputs.size() == g.size(), "serial output count == graph size");
-                  t.expect(ord_res1.outputs.size() == g.size(), "ordered output count == graph size");
-                  t.expect(ord_res2.outputs.size() == g.size(), "ordered (grain 2) output count == graph size");
-
-                  // Bit-identity check between serial and cost-ordered local:
-                  bool identical1 = true;
-                  bool identical2 = true;
-                  for (std::size_t k = 0; k < g.size(); ++k) {
-                      if (!results_equal(ser_res.outputs[k], ord_res1.outputs[k])) {
-                          identical1 = false;
-                      }
-                      if (!results_equal(ser_res.outputs[k], ord_res2.outputs[k])) {
-                          identical2 = false;
-                      }
-                  }
-                  t.expect(identical1, "outputs bit-identical between serial and cost_ordered_local (grain 1)");
-                  t.expect(identical2, "outputs bit-identical between serial and cost_ordered_local (grain 2)");
-
-                  // Executed count: a, b (ran & failed), c, d, e, h, i_task = 7 executed; f, g, j poisoned (not executed)
-                  t.expect(ser_res.executed == 7, "serial executed count == 7");
-                  t.expect(ord_res1.executed == 7, "cost_ordered executed count == 7");
-                  t.expect(ord_res2.executed == 7, "cost_ordered (grain 2) executed count == 7");
-
-                  // Verify specific outputs:
-                  t.expect(ser_res.outputs[a.value].has_value() && decode_i64(ser_res.outputs[a.value].value()) == 10, "a == 10");
-                  t.expect(!ser_res.outputs[b.value].has_value() && ser_res.outputs[b.value] == std::unexpected(MathError::domain_error), "b failed with domain_error");
-                  t.expect(ser_res.outputs[c.value].has_value() && decode_i64(ser_res.outputs[c.value].value()) == 30, "c == 30");
-                  t.expect(ser_res.outputs[d.value].has_value() && decode_i64(ser_res.outputs[d.value].value()) == 40, "d == 40");
-                  t.expect(ser_res.outputs[e.value].has_value() && decode_i64(ser_res.outputs[e.value].value()) == 20, "e == 20");
-                  t.expect(!ser_res.outputs[f.value].has_value() && ser_res.outputs[f.value] == std::unexpected(MathError::domain_error), "f poisoned");
-                  t.expect(!ser_res.outputs[g_task.value].has_value() && ser_res.outputs[g_task.value] == std::unexpected(MathError::domain_error), "g poisoned");
-                  t.expect(ser_res.outputs[h.value].has_value() && decode_i64(ser_res.outputs[h.value].value()) == 70, "h == 70");
-                  t.expect(ser_res.outputs[i_task.value].has_value() && decode_i64(ser_res.outputs[i_task.value].value()) == 90, "i == 90");
-                  t.expect(!ser_res.outputs[j.value].has_value() && ser_res.outputs[j.value] == std::unexpected(MathError::domain_error), "j poisoned");
+                                                  // Verify specific outputs:
+                                                  t.expect_that(ser_res.outputs[a.value], [&](const auto& value) { return decode_i64(value) == 10; }, "a == 10");
+                                                  t.expect(!ser_res.outputs[b.value].has_value() && ser_res.outputs[b.value] == std::unexpected(MathError::domain_error), "b failed with domain_error");
+                                                  t.expect_that(ser_res.outputs[c.value], [&](const auto& value) { return decode_i64(value) == 30; }, "c == 30");
+                                                  t.expect_that(ser_res.outputs[d.value], [&](const auto& value) { return decode_i64(value) == 40; }, "d == 40");
+                                                  t.expect_that(ser_res.outputs[e.value], [&](const auto& value) { return decode_i64(value) == 20; }, "e == 20");
+                                                  t.expect(!ser_res.outputs[f.value].has_value() && ser_res.outputs[f.value] == std::unexpected(MathError::domain_error), "f poisoned");
+                                                  t.expect(!ser_res.outputs[g_task.value].has_value() && ser_res.outputs[g_task.value] == std::unexpected(MathError::domain_error), "g poisoned");
+                                                  t.expect_that(ser_res.outputs[h.value], [&](const auto& value) { return decode_i64(value) == 70; }, "h == 70");
+                                                  t.expect_that(ser_res.outputs[i_task.value], [&](const auto& value) { return decode_i64(value) == 90; }, "i == 90");
+                                                  t.expect(!ser_res.outputs[j.value].has_value() && ser_res.outputs[j.value] == std::unexpected(MathError::domain_error), "j poisoned");
+                                              });
+                                          });
+                                      });
+                                  });
+                              });
+                          });
+                      });
+                  });
               })
         .test("affinity_mapping_and_table",
               [](TestContext& t) {

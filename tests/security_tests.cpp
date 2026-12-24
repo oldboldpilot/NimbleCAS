@@ -35,7 +35,7 @@ namespace px = nimblecas::pricing;
 using nimblecas::portfolio::lu_solve_ridge;
 
 namespace {
-auto q(std::string_view s) -> BigRational { return BigRational::from_string(s).value(); }
+auto q(std::string_view s) -> BigRational { return BigRational::from_string(s).value_or(BigRational::from_int(-987654321)); }
 }  // namespace
 
 auto main() -> int {

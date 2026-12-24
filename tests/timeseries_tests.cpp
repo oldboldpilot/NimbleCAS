@@ -21,14 +21,14 @@ namespace {
 
 using Values = std::vector<double>;
 
-auto close(double a, double b, double tolerance = 1e-9) -> bool {
-    return std::abs(a - b) <= tolerance * std::abs(b) + 1e-12;
+auto close(const Result<double>& a, const Result<double>& b, double tolerance = 1e-9) -> bool {
+    return zip_results(a, b).transform(unpacked([&](double x, double y) { return std::abs(x - y) <= tolerance * std::abs(y) + 1e-12; })).value_or(false);
 }
 
-auto all_close(const Values& a, const Values& b, double tolerance = 1e-9) -> bool {
-    return a.size() == b.size() && std::ranges::equal(a, b, [tolerance](double x, double y) {
+auto all_close(const Result<Values>& a, const Values& b, double tolerance = 1e-9) -> bool {
+    return a.transform([&](const Values& value) { return value.size() == b.size() && std::ranges::equal(value, b, [tolerance](double x, double y) {
                return close(x, y, tolerance);
-           });
+           }); }).value_or(false);
 }
 
 // ARMA(1,1), phi 0.6, theta 0.4, mean 2.
@@ -101,39 +101,42 @@ auto main() -> int {
               [](TestContext& t) {
                   // 1 2 3 4: deviations -1.5 -0.5 0.5 1.5.
                   const Values x{1, 2, 3, 4};
-                  t.expect(all_close(sample_autocovariance(x, 3).value(),
+                  t.expect(all_close(sample_autocovariance(x, 3),
                                      {1.25, 0.3125, -0.375, -0.5625}),
                            "autocovariance");
-                  t.expect(all_close(sample_acf(x, 2).value(), {1, 0.25, -0.3}), "acf");
-                  const auto pacf = sample_pacf(x, 2).value();
-                  t.expect(close(pacf[1], 0.25) &&
-                               close(pacf[2], (-0.3 - 0.0625) / (1 - 0.0625)),
-                           "pacf");
+                  t.expect(all_close(sample_acf(x, 2), {1, 0.25, -0.3}), "acf");
+                  t.with(sample_pacf(x, 2), "sample_pacf gives a value", [&](const auto& pacf) {
+                      t.expect(close(pacf[1], 0.25) &&
+                                   close(pacf[2], (-0.3 - 0.0625) / (1 - 0.0625)),
+                               "pacf");
+                  });
                   t.expect(!sample_acf(Values{2, 2, 2}, 1), "constant");
                   // Fractions from exact sums; the level is a power of 2, so that the data are exact.
                   Values high{3, 1, 4, 1, 5, 9, 2, 6, 5, 3, 5, 8, 9, 7, 9};
                   for (double& v : high) {
                       v += 0x1p52;
                   }
-                  t.expect(all_close(sample_acf(high, 2).value(), {1, 0.25938743038981704, 0.17629276054097054}, 1e-14),
+                  t.expect(all_close(sample_acf(high, 2), {1, 0.25938743038981704, 0.17629276054097054}, 1e-14),
                            "a level far above the variation");
                   t.expect(!levinson_durbin(Values{1, 2}), "not positive definite");
-                  const auto yw = yule_walker_fit(kArma, 3).value();
-                  t.expect(all_close(yw.coefficients,
-                                     {0.9183974486026876, -0.38557831572735046,
-                                      0.2174368613777292}),
-                           "Yule-Walker");
-                  const auto lb = ljung_box(kArma, 10, 1).value();
-                  t.expect(close(lb.statistic, 114.00441962968512) && lb.df == 9 &&
-                               close(lb.p_value, 2.2451258040364562e-20, 1e-8),
-                           "Ljung-Box");
+                  t.with(yule_walker_fit(kArma, 3), "yule_walker_fit gives a value", [&](const auto& yw) {
+                      t.expect(all_close(yw.coefficients,
+                                         {0.9183974486026876, -0.38557831572735046,
+                                          0.2174368613777292}),
+                               "Yule-Walker");
+                  });
+                  t.with(ljung_box(kArma, 10, 1), "ljung_box gives a value", [&](const auto& lb) {
+                      t.expect(close(lb.statistic, 114.00441962968512) && lb.df == 9 &&
+                                   close(lb.p_value, 2.2451258040364562e-20, 1e-8),
+                               "Ljung-Box");
+                  });
               })
         .test("arima_likelihood_and_fit",
               [](TestContext& t) {
                   const ArimaOrder order{.p = 2, .q = 1, .include_mean = true};
                   const ArimaCoefficients c{.ar = {0.5, -0.2}, .ma = {0.3}, .seasonal_ar = {},
                                             .seasonal_ma = {}, .mean = 1.5, .variance = 1.3};
-                  t.expect(close(arima_log_likelihood(kArma, order, c).value(),
+                  t.expect(close(arima_log_likelihood(kArma, order, c),
                                  -145.2455140615974),
                            "exact likelihood");
                   const auto check = [&](std::size_t p, std::size_t q, const Values& expected,
@@ -176,9 +179,9 @@ auto main() -> int {
                   t.expect(close(arima_log_likelihood(
                                      kArma, {.seasonal_q = 1, .period = 4, .include_mean = true},
                                      seasonal)
-                                     .value(),
+                                     ,
                                  arima_log_likelihood(kArma, {.q = 4, .include_mean = true}, plain)
-                                     .value()),
+                                     ),
                            "seasonal");
                   const auto f = arima_forecast(
                       kArma, {.p = 1, .d = 1, .q = 1},
@@ -210,10 +213,11 @@ auto main() -> int {
                                close(c.beta[0], 0.7384461348328875, 1e-3),
                            "quasi maximum likelihood");
                   const GarchCoefficients k{.omega = 0.1, .alpha = {0.1}, .beta = {0.8}};
-                  const auto ahead = garch_forecast(kGarch, k, 3).value();
-                  t.expect(close(ahead[1], 0.1 + 0.9 * ahead[0]) &&
-                               close(ahead[2], 0.1 + 0.9 * ahead[1]),
-                           "forecast recursion");
+                  t.with(garch_forecast(kGarch, k, 3), "garch_forecast gives a value", [&](const auto& ahead) {
+                      t.expect(close(ahead[1], 0.1 + 0.9 * ahead[0]) &&
+                                   close(ahead[2], 0.1 + 0.9 * ahead[1]),
+                               "forecast recursion");
+                  });
                   t.expect(!garch_filter(kGarch, {.omega = 0.0, .alpha = {0.1}, .beta = {}}),
                            "omega");
               })
@@ -221,15 +225,17 @@ auto main() -> int {
               [](TestContext& t) {
                   SmoothingSpec spec{.trend = true, .seasonality = Seasonality::additive,
                                      .period = 4, .alpha = 0.3, .beta = 0.1, .gamma = 0.2};
-                  const auto a = exponential_smoothing(kSeason, spec).value();
-                  t.expect(close(a.sum_squared_errors, 13.754264260887478) &&
-                               all_close(smoothing_forecast(a, 5).value(), {21.69686156043567, 18.994897988084013, 17.340795664500494, 22.697084479089565, 22.96847740883259}),
-                           "additive");
+                  t.with(exponential_smoothing(kSeason, spec), "exponential_smoothing gives a value", [&](const auto& a) {
+                      t.expect(close(a.sum_squared_errors, 13.754264260887478) &&
+                                   all_close(smoothing_forecast(a, 5), {21.69686156043567, 18.994897988084013, 17.340795664500494, 22.697084479089565, 22.96847740883259}),
+                               "additive");
+                  });
                   spec.seasonality = Seasonality::multiplicative;
-                  const auto m = exponential_smoothing(kSeason, spec).value();
-                  t.expect(close(m.sum_squared_errors, 28.219933103055943) &&
-                               all_close(smoothing_forecast(m, 5).value(), {22.853252306126613, 18.9741542446346, 16.06662772725286, 23.865980078227466, 24.384561472177566}),
-                           "multiplicative");
+                  t.with(exponential_smoothing(kSeason, spec), "exponential_smoothing gives a value", [&](const auto& m) {
+                      t.expect(close(m.sum_squared_errors, 28.219933103055943) &&
+                                   all_close(smoothing_forecast(m, 5), {22.853252306126613, 18.9741542446346, 16.06662772725286, 23.865980078227466, 24.384561472177566}),
+                               "multiplicative");
+                  });
                   const auto best = exponential_smoothing(
                       kSeason,
                       {.trend = true, .seasonality = Seasonality::additive, .period = 4,
@@ -237,11 +243,11 @@ auto main() -> int {
                   t.expect(best && close(best->sum_squared_errors, 12.023077236199772, 1e-6),
                            "optimized");
                   // Level 2, then 3, then 3.
-                  const auto s = exponential_smoothing(
+                  t.with(exponential_smoothing(
                                      Values{2, 4, 3},
-                                     {.alpha = 0.5, .beta = {}, .gamma = {}})
-                                     .value();
-                  t.expect(s.fitted == Values{2, 3} && s.level == 3, "simple");
+                                     {.alpha = 0.5, .beta = {}, .gamma = {}}), "exponential_smoothing gives a value", [&](const auto& s) {
+                      t.expect(s.fitted == Values{2, 3} && s.level == 3, "simple");
+                  });
               })
         .test("unit_roots",
               [](TestContext& t) {
@@ -249,49 +255,54 @@ auto main() -> int {
                   const std::array<Deterministic, 3> terms{
                       Deterministic::none, Deterministic::constant, Deterministic::trend};
                   for (std::size_t i = 0; i < 3; ++i) {
-                      const auto r = adf_test(kArma, 2, terms.at(i)).value();
-                      t.expect(close(r.statistic, expected.at(i)), "statistic");
+                      t.with(adf_test(kArma, 2, terms.at(i)), "adf_test gives a value", [&](const auto& r) {
+                          t.expect(close(r.statistic, expected.at(i)), "statistic");
+                      });
                   }
-                  const auto r = adf_test(kArma, 2).value();
-                  // MacKinnon's surface at T = 97.
-                  t.expect(close(r.critical_5,
-                                 -2.86154 - 2.8903 / 97 - 4.234 / 9409 - 40.040 / 912673),
-                           "critical value");
-                  t.expect(close(kpss_test(kArma, Deterministic::constant, 4)->statistic,
-                                 0.23326105264871078) &&
-                               close(kpss_test(kArma, Deterministic::trend, 4)->statistic,
-                                     0.09767725428400217),
-                           "KPSS");
-                  t.expect(kpss_test(kArma)->lags == 4, "default lags");
+                  t.with(adf_test(kArma, 2), "adf_test gives a value", [&](const auto& r) {
+                      // MacKinnon's surface at T = 97.
+                      t.expect(close(r.critical_5,
+                                     -2.86154 - 2.8903 / 97 - 4.234 / 9409 - 40.040 / 912673),
+                               "critical value");
+                  });
+                  t.expect_that(zip_results(kpss_test(kArma, Deterministic::constant, 4), kpss_test(kArma, Deterministic::trend, 4)), [&](const auto& made) {
+                      const auto& [first, second] = made;
+                      return close(first.statistic, 0.23326105264871078) && close(second.statistic, 0.09767725428400217);
+                  }, "KPSS");
+                  t.expect_that(kpss_test(kArma), [&](const auto& value) { return value.lags == 4; }, "default lags");
                   t.expect(!kpss_test(Values{1, 2, 3, 4, 5}, Deterministic::trend),
                            "exact trend");
               })
         .test("vector_autoregression",
               [](TestContext& t) {
-                  const auto data = RealMatrix::from_rows(kVar).value();
-                  const auto f = fit_var(data, 2).value();
-                  t.expect(close(f.intercept[0], -0.003685060757616963) &&
-                               close(f.coefficients[0].at(0, 1), 0.1891479264250796) &&
-                               close(f.coefficients[1].at(1, 1), -0.17918681559889965),
-                           "coefficients");
-                  t.expect(close(f.covariance.at(0, 1), -0.05509905942466745) &&
-                               close(f.log_likelihood, -149.60704015432347) &&
-                               close(f.aic, -0.17206309301443323),
-                           "covariance and likelihood");
-                  const auto ahead = var_forecast(data, f, 3).value();
-                  t.expect(close(ahead.mean.at(2, 0), -0.09191505935845776) &&
-                               close(ahead.mean.at(2, 1), -0.03419642221070371) &&
-                               close(ahead.mean_square[2].at(0, 0), 1.2253794676578864),
-                           "forecast");
-                  const std::vector<std::size_t> first{0};
-                  const std::vector<std::size_t> second{1};
-                  const auto a = granger_causality(data, 2, 0, second).value();
-                  const auto b = granger_causality(data, 2, 1, first).value();
-                  t.expect(close(a.f, 0.6651141412006208) &&
-                               close(a.p_value, 0.5184537304640899) &&
-                               close(b.f, 1.2949125870184583) &&
-                               close(b.p_value, 0.28244564104041087),
-                           "Granger");
+                  t.with(RealMatrix::from_rows(kVar), "from_rows gives a value", [&](const auto& data) {
+                      t.with(fit_var(data, 2), "fit_var gives a value", [&](const auto& f) {
+                          t.expect(close(f.intercept[0], -0.003685060757616963) &&
+                                       close(f.coefficients[0].at(0, 1), 0.1891479264250796) &&
+                                       close(f.coefficients[1].at(1, 1), -0.17918681559889965),
+                                   "coefficients");
+                          t.expect(close(f.covariance.at(0, 1), -0.05509905942466745) &&
+                                       close(f.log_likelihood, -149.60704015432347) &&
+                                       close(f.aic, -0.17206309301443323),
+                                   "covariance and likelihood");
+                          t.with(var_forecast(data, f, 3), "var_forecast gives a value", [&](const auto& ahead) {
+                              t.expect(close(ahead.mean.at(2, 0), -0.09191505935845776) &&
+                                           close(ahead.mean.at(2, 1), -0.03419642221070371) &&
+                                           close(ahead.mean_square[2].at(0, 0), 1.2253794676578864),
+                                       "forecast");
+                          });
+                      });
+                      const std::vector<std::size_t> first{0};
+                      const std::vector<std::size_t> second{1};
+                      t.with(zip_results(granger_causality(data, 2, 0, second), granger_causality(data, 2, 1, first)), "granger_causality gives a value", [&](const auto& made) {
+                          const auto& [a, b] = made;
+                          t.expect(close(a.f, 0.6651141412006208) &&
+                                       close(a.p_value, 0.5184537304640899) &&
+                                       close(b.f, 1.2949125870184583) &&
+                                       close(b.p_value, 0.28244564104041087),
+                                   "Granger");
+                      });
+                  });
               })
         .test("decomposition",
               [](TestContext& t) {
@@ -301,13 +312,14 @@ auto main() -> int {
                       const Values pattern{3, -1, -2, 0};
                       y.push_back(1.0 + 0.5 * static_cast<double>(i) + pattern.at(i % 4));
                   }
-                  const auto d = stl_decompose(y, {.period = 4}).value();
-                  for (std::size_t i = 0; i < y.size(); ++i) {
-                      t.expect(std::abs(d.trend[i] - (1.0 + 0.5 * static_cast<double>(i))) <
-                                       1e-9 &&
-                                   std::abs(d.remainder[i]) < 1e-9,
-                               "line and pattern");
-                  }
+                  t.with(stl_decompose(y, {.period = 4}), "stl_decompose gives a value", [&](const auto& d) {
+                      for (std::size_t i = 0; i < y.size(); ++i) {
+                          t.expect(std::abs(d.trend[i] - (1.0 + 0.5 * static_cast<double>(i))) <
+                                           1e-9 &&
+                                       std::abs(d.remainder[i]) < 1e-9,
+                                   "line and pattern");
+                      }
+                  });
                   t.expect(!stl_decompose(y, {.period = 4, .seasonal_window = 4}), "even window");
               })
         .test("structural_models",
@@ -334,14 +346,14 @@ auto main() -> int {
                                close(f->variances.level, 1.0374506455919394, 1e-4) &&
                                f->variances.observation < 1e-6,
                            "maximum likelihood");
-                  const auto ahead = structural_forecast(
+                  t.with(structural_forecast(
                                          Values{1, 3}, StructuralModel::local_level,
-                                         {.observation = 1, .level = 1}, 2)
-                                         .value();
-                  // After y0 = 1 (variance 1) and y1 = 3: gain 2/3, level 7/3.
-                  t.expect(close(ahead.mean[0], 7.0 / 3) && close(ahead.variance[0], 8.0 / 3) &&
-                               close(ahead.variance[1], 11.0 / 3),
-                           "forecast");
+                                         {.observation = 1, .level = 1}, 2), "structural_forecast gives a value", [&](const auto& ahead) {
+                      // After y0 = 1 (variance 1) and y1 = 3: gain 2/3, level 7/3.
+                      t.expect(close(ahead.mean[0], 7.0 / 3) && close(ahead.variance[0], 8.0 / 3) &&
+                                   close(ahead.variance[1], 11.0 / 3),
+                               "forecast");
+                  });
               })
         .run();
 }

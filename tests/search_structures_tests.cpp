@@ -53,12 +53,13 @@ auto main() -> int {
               [](TestContext& t) {
                   // Probabilities in units of 1/20: p = 3 2 1 2 4 (of 20), q = 1 2 1 1 1 2 (of 20).
                   // The textbook counts a miss one comparison deeper: 2.75 = 55/20 against 47/20.
-                  const auto tree = optimal_search_tree(Weights{3, 2, 1, 2, 4}, Weights{1, 2, 1, 1, 1, 2}).value();
-                  t.expect_eq(tree.cost, 55U - 8U, "cost");
-                  t.expect(tree.root == 1U, "the second key is the root");
-                  t.expect(tree.nodes[1] == PlannedTree::Children{.left = 0, .right = 4}, "children 1 and 5");
-                  t.expect(tree.nodes[4].left == 3U && tree.nodes[3].left == 2U, "4 below 5, 3 below 4");
-                  t.expect(optimal_search_tree({}, Weights{9})->cost == 0 && !optimal_search_tree({}, Weights{9})->root, "no key");
+                  t.with(optimal_search_tree(Weights{3, 2, 1, 2, 4}, Weights{1, 2, 1, 1, 1, 2}), "optimal_search_tree gives a value", [&](const auto& tree) {
+                      t.expect_eq(tree.cost, 55U - 8U, "cost");
+                      t.expect(tree.root == 1U, "the second key is the root");
+                      t.expect(tree.nodes[1] == PlannedTree::Children{.left = 0, .right = 4}, "children 1 and 5");
+                      t.expect(tree.nodes[4].left == 3U && tree.nodes[3].left == 2U, "4 below 5, 3 below 4");
+                  });
+                  t.expect_that(optimal_search_tree({}, Weights{9}), [&](const auto& value) { return value.cost == 0 && !value.root; }, "no key");
                   t.expect(!optimal_search_tree(Weights{1}, Weights{1}), "one miss too few");
                   t.expect(optimal_search_tree(Weights{std::numeric_limits<std::uint64_t>::max()}, Weights{1, 0}) ==
                                std::unexpected(MathError::overflow), "overflow");
@@ -66,11 +67,14 @@ auto main() -> int {
         .test("alphabetic trees",
               [](TestContext& t) {
                   // By hand: 1 and 1 join, then 2 and 3, and 5 with 5.
-                  const auto tree = alphabetic_tree(Weights{1, 1, 3, 5}).value();
-                  t.expect(tree.levels == std::vector<std::size_t>{3, 3, 2, 1} && tree.cost == 2 + 5 + 10, "a chain");
+                  t.with(alphabetic_tree(Weights{1, 1, 3, 5}), "alphabetic_tree gives a value", [&](const auto& tree) {
+                      t.expect(tree.levels == std::vector<std::size_t>{3, 3, 2, 1} && tree.cost == 2 + 5 + 10, "a chain");
+                  });
                   // Huffman's tree would cost 2 + 5 + 8 = 15 by pairing the two ones, which are not neighbours.
-                  t.expect_eq(alphabetic_tree(Weights{1, 3, 1, 3})->cost, 16U, "order matters");
-                  t.expect(alphabetic_tree(Weights{7})->levels == std::vector<std::size_t>{0}, "one leaf");
+                  t.with(alphabetic_tree(Weights{1, 3, 1, 3}), "alphabetic_tree gives a value", [&](const auto& value) {
+                      t.expect_eq(value.cost, 16U, "order matters");
+                  });
+                  t.expect_that(alphabetic_tree(Weights{7}), [&](const auto& value) { return value.levels == std::vector<std::size_t>{0}; }, "one leaf");
                   t.expect(!alphabetic_tree({}), "no leaf");
               })
         .test("heights",
@@ -78,16 +82,18 @@ auto main() -> int {
                   // 1000 keys in order: at least 10 levels; Knuth's bounds from above.
                   const auto avl = ascending(AvlTree<int>{}, 1000);
                   t.expect(avl.valid() && avl.height() == 10, "a balanced tree, height 10");
-                  t.expect(avl.rank(500) == 500 && avl.select(999).value() == 999 && !avl.select(1000), "by position");
+                  t.expect(avl.rank(500) == 500 && avl.select(999) == 999 && !avl.select(1000), "by position");
                   const auto red_black = ascending(RedBlackTree<int>{}, 1000);
                   t.expect(red_black.valid() && red_black.height() <= 19, "2 lg 1001");
                   auto splay = ascending(SplayTree<int>{}, 1000);
                   t.expect(splay.valid() && splay.height() == 1000, "in order: a path");
-                  t.expect(splay.access(0) && splay.root().value() == 0 && splay.height() < 520, "splaying halves it");
+                  t.expect(splay.access(0) && splay.root() == 0 && splay.height() < 520, "splaying halves it");
                   t.expect(ascending(Treap<int>{7}, 1000).height() < 40, "a random tree");
                   t.expect(ascending(SkipList<int>{7}, 1000).valid(), "skip list");
-                  const auto b = ascending(BTree<int>::make(5).value(), 1000);
-                  t.expect(b.valid() && b.height() <= 6 && b.height() >= 5, "order 5: log_3 500 + 1");
+                  t.with(BTree<int>::make(5), "make gives a value", [&](const auto& value) {
+                      const auto b = ascending(value, 1000);
+                      t.expect(b.valid() && b.height() <= 6 && b.height() >= 5, "order 5: log_3 500 + 1");
+                  });
                   t.expect(BTree<int>::make(2) == std::unexpected(MathError::domain_error), "order 2");
               })
         .test("strings",
@@ -117,11 +123,15 @@ auto main() -> int {
               [](TestContext& t) {
                   // The table for 6.4: loads 50, 75 and 90 percent.
                   const auto near = [](double a, double b) { return std::abs(a - b) < 1e-3; };
-                  t.expect(near(linear_probing_cost(0.5)->hit, 1.5) && near(linear_probing_cost(0.5)->miss, 2.5) &&
-                               near(linear_probing_cost(0.9)->hit, 5.5) && near(linear_probing_cost(0.9)->miss, 50.5), "linear");
-                  t.expect(near(double_hashing_cost(0.5)->hit, 1.386) && near(double_hashing_cost(0.5)->miss, 2.0) &&
-                               near(double_hashing_cost(0.9)->hit, 2.558) && near(double_hashing_cost(0.9)->miss, 10.0), "double");
-                  t.expect(double_hashing_cost(6.91586192431196e-17)->hit == 1.0, "a tiny load");
+                  t.expect_that(zip_results(linear_probing_cost(0.5), linear_probing_cost(0.9)), [&](const auto& made) {
+                      const auto& [first, second] = made;
+                      return near(first.hit, 1.5) && near(first.miss, 2.5) && near(second.hit, 5.5) && near(second.miss, 50.5);
+                  }, "linear");
+                  t.expect_that(zip_results(double_hashing_cost(0.5), double_hashing_cost(0.9)), [&](const auto& made) {
+                      const auto& [first, second] = made;
+                      return near(first.hit, 1.386) && near(first.miss, 2.0) && near(second.hit, 2.558) && near(second.miss, 10.0);
+                  }, "double");
+                  t.expect_that(double_hashing_cost(6.91586192431196e-17), [&](const auto& value) { return value.hit == 1.0; }, "a tiny load");
                   t.expect(!linear_probing_cost(1.0) && !double_hashing_cost(-0.1), "load");
                   const auto linear = ascending(LinearProbingSet<int>{}, 6000);
                   double probes = 0;
@@ -129,47 +139,50 @@ auto main() -> int {
                       probes += static_cast<double>(linear.probes(i)) / 6000;
                   }
                   const double load = 6000.0 / static_cast<double>(linear.capacity());
-                  t.expect(std::abs(probes - linear_probing_cost(load)->hit) < 0.25, "measured against the analysis");
+                  t.expect_that(linear_probing_cost(load), [&](const auto& value) { return std::abs(probes - value.hit) < 0.25; }, "measured against the analysis");
                   CuckooSet<int, SameHash> cuckoo;
                   t.expect(cuckoo.insert(1) == true && cuckoo.insert(2) == true && cuckoo.insert(1) == false, "two of one hash");
                   t.expect(cuckoo.insert(3) == std::unexpected(MathError::not_converged) && cuckoo.size() == 2 && cuckoo.valid(), "not three");
               })
         .test("Bloom filter",
               [](TestContext& t) {
-                  t.expect(bloom_plan(1000, 0.01).value() == BloomPlan{.bits = 9594, .hashes = 7}, "1 percent: 9.6 bits a key");
-                  t.expect(bloom_plan(1000, 0.3).value() == BloomPlan{.bits = 2522, .hashes = 2}, "30 percent");
+                  t.expect(bloom_plan(1000, 0.01) == BloomPlan{.bits = 9594, .hashes = 7}, "1 percent: 9.6 bits a key");
+                  t.expect(bloom_plan(1000, 0.3) == BloomPlan{.bits = 2522, .hashes = 2}, "30 percent");
                   // -100 ln 0.9 / ln^2 2 = 21.9 bits would give a rate of 0.99.
-                  t.expect(bloom_plan(100, 0.9).value() == BloomPlan{.bits = 44, .hashes = 1}, "a rate above one half");
-                  t.expect(bloom_plan(1, 0.5).value() == BloomPlan{.bits = 2, .hashes = 1}, "one key");
-                  t.expect(std::abs(bloom_error_rate({.bits = 9586, .hashes = 7}, 1000).value() - 0.01) < 1e-4, "its rate");
+                  t.expect(bloom_plan(100, 0.9) == BloomPlan{.bits = 44, .hashes = 1}, "a rate above one half");
+                  t.expect(bloom_plan(1, 0.5) == BloomPlan{.bits = 2, .hashes = 1}, "one key");
+                  t.expect_that(bloom_error_rate({.bits = 9586, .hashes = 7}, 1000), [&](const auto& value) { return std::abs(value - 0.01) < 1e-4; }, "its rate");
                   // Two bits, two hash values, one key: one bit is set with probability 1/2, and
                   // then the rate is 1/4; otherwise 1. Together 5/8. The estimate says 9/16.
-                  t.expect(std::abs(bloom_error_rate_exact({.bits = 2, .hashes = 2}, 1).value() - 0.625) < 1e-15, "exact");
-                  t.expect(std::abs(bloom_error_rate({.bits = 2, .hashes = 2}, 1).value() - 0.5625) < 1e-15, "estimate");
+                  t.expect_that(bloom_error_rate_exact({.bits = 2, .hashes = 2}, 1), [&](const auto& value) { return std::abs(value - 0.625) < 1e-15; }, "exact");
+                  t.expect_that(bloom_error_rate({.bits = 2, .hashes = 2}, 1), [&](const auto& value) { return std::abs(value - 0.5625) < 1e-15; }, "estimate");
                   t.expect(!bloom_plan(10, 0) && !bloom_plan(10, 1) && !BloomFilter<int>::make({.bits = 0, .hashes = 1}), "refused");
-                  auto filter = BloomFilter<int>::make(bloom_plan(1000, 0.01).value()).value();
-                  for (int i = 0; i < 1000; ++i) {
-                      filter.insert(i);
-                  }
-                  int wrong = 0;
-                  for (int i = 1000; i < 101000; ++i) {
-                      wrong += filter.may_contain(i) ? 1 : 0;
-                  }
-                  t.expect(wrong > 800 && wrong < 1200, "1000 of 100000 expected");
+                  t.with(bloom_plan(1000, 0.01).and_then([&](const auto& value) { return BloomFilter<int>::make(value); }), "bloom_plan gives a value", [&](auto filter) {
+                      for (int i = 0; i < 1000; ++i) {
+                          filter.insert(i);
+                      }
+                      int wrong = 0;
+                      for (int i = 1000; i < 101000; ++i) {
+                          wrong += filter.may_contain(i) ? 1 : 0;
+                      }
+                      t.expect(wrong > 800 && wrong < 1200, "1000 of 100000 expected");
+                  });
               })
         .test("disjoint sets and sums",
               [](TestContext& t) {
-                  auto sets = DisjointSets::make(6).value();
-                  t.expect(sets.unite(0, 3) == true && sets.unite(3, 5) == true && sets.unite(5, 0) == false, "unite");
-                  t.expect(sets.sets() == std::vector<std::vector<std::size_t>>{{0, 3, 5}, {1}, {2}, {4}}, "sets");
-                  t.expect(sets.together(0, 5) == true && sets.set_size(5) == 3U && !sets.unite(0, 6), "sizes");
-                  auto tree = FenwickTree::from(std::vector<std::int64_t>{3, 1, 4, 1, 5, 9, 2, 6}).value();
-                  t.expect(tree.prefix_sum(8) == 31 && tree.range_sum(2, 5) == 10, "sums");
-                  t.expect(tree.add(4, -5).has_value() && tree.prefix_sum(5) == 9, "change");
-                  t.expect(tree.count_reaching(9) == 4 && tree.count_reaching(27) == 9, "search by sum");
-                  t.expect(!tree.add(8, 1) && !tree.prefix_sum(9) && !tree.range_sum(3, 2), "range");
-                  t.expect(tree.add(0, std::numeric_limits<std::int64_t>::max()) == std::unexpected(MathError::overflow) &&
-                               tree.prefix_sum(8) == 26, "overflow changes nothing");
+                  t.with(DisjointSets::make(6), "make gives a value", [&](auto sets) {
+                      t.expect(sets.unite(0, 3) == true && sets.unite(3, 5) == true && sets.unite(5, 0) == false, "unite");
+                      t.expect(sets.sets() == std::vector<std::vector<std::size_t>>{{0, 3, 5}, {1}, {2}, {4}}, "sets");
+                      t.expect(sets.together(0, 5) == true && sets.set_size(5) == 3U && !sets.unite(0, 6), "sizes");
+                  });
+                  t.with(FenwickTree::from(std::vector<std::int64_t>{3, 1, 4, 1, 5, 9, 2, 6}), "from gives a value", [&](auto tree) {
+                      t.expect(tree.prefix_sum(8) == 31 && tree.range_sum(2, 5) == 10, "sums");
+                      t.expect(tree.add(4, -5).has_value() && tree.prefix_sum(5) == 9, "change");
+                      t.expect(tree.count_reaching(9) == 4 && tree.count_reaching(27) == 9, "search by sum");
+                      t.expect(!tree.add(8, 1) && !tree.prefix_sum(9) && !tree.range_sum(3, 2), "range");
+                      t.expect(tree.add(0, std::numeric_limits<std::int64_t>::max()) == std::unexpected(MathError::overflow) &&
+                                   tree.prefix_sum(8) == 26, "overflow changes nothing");
+                  });
                   const auto join = [](const std::string& a, const std::string& b) { return a + b; };
                   SegmentTree<std::string, decltype(join)> text({"a", "b", "c", "d", "e"}, "", join);
                   t.expect(text.product(1, 4) == "bcd" && text.product(2, 2) == "" && !text.product(3, 6), "an order that matters");
@@ -213,8 +226,9 @@ auto main() -> int {
                   // 57.5e9 bits, more than 32 bits count.
                   t.expect(bloom_plan(4'000'000'000, 0.001).has_value() == (sizeof(std::size_t) > 4), "plan");
                   t.expect(!BloomFilter<int>::make({.bits = kHuge, .hashes = 1}) && !BloomFilter<int>::make({.bits = 1, .hashes = kHuge}), "filter");
-                  auto wide = BTree<int>::make(kHuge).value();
-                  t.expect(wide.insert(1) && wide.insert(2) && wide.erase(1) && wide.valid(), "an order that no node reaches");
+                  t.with(BTree<int>::make(kHuge), "make gives a value", [&](auto wide) {
+                      t.expect(wide.insert(1) && wide.insert(2) && wide.erase(1) && wide.valid(), "an order that no node reaches");
+                  });
                   // The two numbers are the same as doubles.
                   constexpr std::int64_t kFar = std::int64_t{1} << 60;
                   t.expect(interpolation_search(std::vector<std::int64_t>{kFar, kFar + 1}, kFar + 1).position == 1U, "close neighbours");
@@ -223,8 +237,9 @@ auto main() -> int {
                   TernarySearchTree tree;
                   t.expect(tree.insert(key) && tree.contains(key) && tree.valid() && tree.matching(key).size() == 1 && tree.elements().front() == key &&
                                tree.erase(key) && tree.size() == 0 && tree.valid(), "a long key");
-                  auto falling = FenwickTree::from(std::vector<std::int64_t>{-5, -5, 1}).value();
-                  t.expect(falling.count_reaching(std::numeric_limits<std::int64_t>::max()) == 4, "negative values");
+                  t.with(FenwickTree::from(std::vector<std::int64_t>{-5, -5, 1}), "from gives a value", [&](auto falling) {
+                      t.expect(falling.count_reaching(std::numeric_limits<std::int64_t>::max()) == 4, "negative values");
+                  });
               })
         .test("priority queues",
               [](TestContext& t) {

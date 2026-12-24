@@ -11,8 +11,12 @@ using nimblecas::Expr;
 using nimblecas::simplify;
 using nimblecas::testing::TestContext;
 using nimblecas::testing::TestSuite;
+using nimblecas::zip_results;
 
 namespace {
+
+// The fallback is no right answer, so a check that meets it fails.
+auto expr_ratio(std::int64_t n, std::int64_t d) -> Expr { return Expr::rational(n, d).value_or(Expr::symbol("missing")); }
 
 // Simplify u and assert it is structurally equal to `expected`.
 auto simplifies_to(TestContext& t, const Expr& u, const Expr& expected, std::string_view what)
@@ -67,15 +71,18 @@ auto main() -> int {
                   simplifies_to(t, Expr::integer(2).pow(Expr::integer(10)), Expr::integer(1024),
                                 "2^10 -> 1024");
                   // 1/2 + 1/2 -> 1 (exact rational folding)
-                  simplifies_to(t,
-                                Expr::rational(1, 2).value().add(Expr::rational(1, 2).value()),
-                                one, "1/2 + 1/2 -> 1");
+                  t.with(Expr::rational(1, 2), "rational gives a value", [&](const auto& value) {
+                      simplifies_to(t,
+                                    value.add(expr_ratio(1, 2)),
+                                    one, "1/2 + 1/2 -> 1");
+                  });
               })
         .test("canonical_ordering",
               [&](TestContext& t) {
-                  const auto lhs = simplify(x.add(y)).value();
-                  const auto rhs = simplify(y.add(x)).value();
-                  t.expect(lhs.is_equivalent_to(rhs), "x + y and y + x canonicalise equal");
+                  t.with(zip_results(simplify(x.add(y)), simplify(y.add(x))), "simplify gives a value", [&](const auto& made) {
+                      const auto& [lhs, rhs] = made;
+                      t.expect(lhs.is_equivalent_to(rhs), "x + y and y + x canonicalise equal");
+                  });
               })
         .test("combine_like_terms",
               [&](TestContext& t) {
@@ -115,12 +122,12 @@ auto main() -> int {
         .test("overflow_is_reported",
               [&](TestContext& t) {
                   // Sums and products that fit do not overflow on the way.
-                  const Expr tiny = Expr::rational(1, 1'307'674'368'000).value();
-                  t.expect(simplify(tiny.add(Expr::rational(-1, 1'307'674'368'000).value())).value() == Expr::integer(0),
-                           "1/15! - 1/15! = 0");
-                  t.expect(simplify(tiny.mul(Expr::rational(1'307'674'368'000, 7).value())).value() ==
-                               Expr::rational(1, 7).value(),
-                           "15!/7 / 15! = 1/7");
+                  const Expr tiny = expr_ratio(1, 1'307'674'368'000);
+                  t.expect_that(simplify(tiny.add(expr_ratio(-1, 1'307'674'368'000))), [&](const auto& value) { return value == Expr::integer(0); }, "1/15! - 1/15! = 0");
+                  t.expect_that(zip_results(simplify(tiny.mul(expr_ratio(1'307'674'368'000, 7))), Expr::rational(1, 7)), [&](const auto& made) {
+                      const auto& [first, second] = made;
+                      return first == second;
+                  }, "15!/7 / 15! = 1/7");
                   // 2^63 overflows int64 exact folding
                   auto s = simplify(Expr::integer(2).pow(Expr::integer(63)));
                   t.expect(!s.has_value(), "2^63 overflows");
@@ -133,8 +140,9 @@ auto main() -> int {
                   const auto sym = Expr::symbol("f(x)");
                   const auto call = Expr::apply("f", {x});
                   auto s = simplify(sym.add(call));
-                  t.expect(!s.value().is_equivalent_to(Expr::integer(2).mul(call)),
-                           "sym 'f(x)' + call f(x) is not fused into 2*f(x)");
+                  t.expect_that(s, [&](const auto& value) {
+                      return !value.is_equivalent_to(Expr::integer(2).mul(call));
+                  }, "sym 'f(x)' + call f(x) is not fused into 2*f(x)");
               })
         .test("int64_min_exponent_no_ub",
               [&](TestContext& t) {
@@ -155,7 +163,7 @@ auto main() -> int {
               [&](TestContext& t) {
                   // Products are ordered by printed form, so in 2*(x+1)^(1/2) the power
                   // "((x + 1))^(1/2)" sorts before "2". The coefficient must still be found.
-                  const Expr root = Expr::power(x.add(one), Expr::rational(1, 2).value());
+                  const Expr root = Expr::power(x.add(one), expr_ratio(1, 2));
                   const Expr u = Expr::sum({Expr::product({Expr::integer(2), root}),
                                             Expr::product({Expr::integer(3), root})});
                   auto s = simplify(u);
