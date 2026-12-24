@@ -389,7 +389,7 @@ error-by-hand 30 src/yieldcurve/yieldcurve.cpp
 error-by-hand 3 tests/fuzz/gpu_fuzz.cpp
 error-by-hand 2 tests/fuzz/memo_postgres_fuzz.cpp
 error-by-hand 2 tests/modgcd_sgee_ops.h
-unchecked-value 124 examples/finance_showcase.cpp
+unchecked-value 1 examples/finance_showcase.cpp
 unchecked-value 2 tests/fuzz/algnum_fuzz.cpp
 unchecked-value 2 tests/fuzz/bigalgnum_fuzz.cpp
 unchecked-value 9 tests/fuzz/hypercomplex_fuzz.cpp
