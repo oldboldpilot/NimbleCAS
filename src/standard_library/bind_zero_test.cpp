@@ -25,15 +25,15 @@ struct Conversion<nimblecas::ZeroVerdict> {
 };
 template <>
 struct Conversion<nimblecas::ZeroDecision> {
-    static inline auto to(const nimblecas::ZeroDecision& x) -> Value { return Value{Record{Field{"verdict", Conversion<std::remove_cvref_t<decltype(x.verdict)>>::to(x.verdict)}, Field{"proved", Conversion<std::remove_cvref_t<decltype(x.proved)>>::to(x.proved)}, Field{"sample_value", Conversion<std::remove_cvref_t<decltype(x.sample_value)>>::to(x.sample_value)}, Field{"sample_radius", Conversion<std::remove_cvref_t<decltype(x.sample_radius)>>::to(x.sample_radius)}}}; }
+    static inline auto to(const nimblecas::ZeroDecision& x) -> Value { return Value{Record{Field{"verdict", Conversion<std::remove_cvref_t<decltype(x.verdict)>>::to(x.verdict)}, Field{"proved", Conversion<std::remove_cvref_t<decltype(x.proved)>>::to(x.proved)}, Field{"digits", Conversion<std::remove_cvref_t<decltype(x.digits)>>::to(x.digits)}, Field{"points", Conversion<std::remove_cvref_t<decltype(x.points)>>::to(x.points)}, Field{"sample_value", Conversion<std::remove_cvref_t<decltype(x.sample_value)>>::to(x.sample_value)}, Field{"sample_radius", Conversion<std::remove_cvref_t<decltype(x.sample_radius)>>::to(x.sample_radius)}}}; }
 };
 }  // namespace nimblecas
 namespace nimblecas {
 static auto bind_zero_test_0(nimblecas::Library& library) -> void {
     library.add("zero_test", "to_string_view", [](const ZeroVerdict& a0) { return to_string_view(a0); });
     library.add("zero_test", "decide_zero", [](const Expr& a0) { return decide_zero(a0); });
+    library.add("zero_test", "decide_zero_on", [](const Expr& a0, const std::string& a1, const BigRational& a2, const BigRational& a3) { return decide_zero_on(a0, a1, a2, a3); });
     library.add("zero_test", "is_zero_proved", [](const Expr& a0) { return is_zero_proved(a0); });
-    library.add("zero_test", "canonical_radicals", [](const Expr& a0) { return canonical_radicals(a0); });
 }
 }  // namespace nimblecas
 namespace nimblecas {

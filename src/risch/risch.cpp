@@ -12,7 +12,6 @@ import nimblecas.expr_operators;
 import nimblecas.symint;
 import nimblecas.rewrite;
 import nimblecas.zero_test;
-import nimblecas.evalnum;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
@@ -130,72 +129,23 @@ using Poly = BigRationalPoly;
 
 // --- verification ----------------------------------------------------------
 
-// The free symbols of e, for numeric sampling.
-auto collect_symbols(const Expr& e, std::set<std::string>& out) -> void {
-    std::visit(
-        [&]<typename T>(const T& n) {
-            if constexpr (std::is_same_v<T, SymbolNode>) {
-                if (n.name != "pi" && n.name != "e" && n.name != "i") {
-                    out.insert(n.name);
-                }
-            } else if constexpr (std::is_same_v<T, AddNode>) {
-                for (const Expr& t : n.terms) { collect_symbols(t, out); }
-            } else if constexpr (std::is_same_v<T, MulNode>) {
-                for (const Expr& t : n.factors) { collect_symbols(t, out); }
-            } else if constexpr (std::is_same_v<T, PowerNode>) {
-                collect_symbols(n.base, out);
-                collect_symbols(n.exponent, out);
-            } else if constexpr (std::is_same_v<T, FunctionNode>) {
-                for (const Expr& a : n.args) { collect_symbols(a, out); }
-            }
-        },
-        e.node().value);
-}
+// Digits and points of agreement that count as evidence for a result without a proof.
+constexpr std::int64_t kDigitsWanted = 100;
+constexpr std::size_t kPointsWanted = 3;
 
-// Whether `difference` is ~0 at several real sample points where it evaluates: strong numerical
-// evidence (not a proof). Returns false when it disagrees anywhere, or never evaluates.
-[[nodiscard]] auto numerically_vanishes(const Expr& difference) -> bool {
-    static constexpr std::array<double, 6> values{0.3137, 0.7071, 1.2345, 1.8312, 0.5772, 2.6457};
-    std::set<std::string> names;
-    collect_symbols(difference, names);
-    bool evaluated = false;
-    for (std::size_t point = 0; point < values.size(); ++point) {
-        std::unordered_map<std::string, double> binds;
-        std::size_t next = point;
-        for (const std::string& name : names) {
-            binds.emplace(name, values.at(next % values.size()));
-            next += 3;
-        }
-        const auto v = eval_double(difference, binds);
-        if (v) {
-            evaluated = true;
-            if (std::abs(*v) > 1e-9) {
-                return false;  // disagrees at a point
-            }
-        }
-    }
-    return evaluated;
-}
-
-// F is an antiderivative of f when differentiate(F) - f is zero. nimblecas.zero_test decides: a proof
-// of zero gives Certainty::proved, a proof of nonzero rejects the candidate, and an undecided outcome
-// is accepted as Certainty::numerical only if the difference agrees with 0 numerically at several
-// points. Nothing (reject) otherwise.
+// The candidate, when its derivative is f: proved by nimblecas.zero_test, or found equal to at least kDigitsWanted digits at
+// kPointsWanted points.
 [[nodiscard]] auto verified(const Expr& candidate, const Expr& f, std::string_view var) -> std::optional<Antiderivative> {
-    const auto slope = differentiate(candidate, var);
-    if (!slope) {
-        return std::nullopt;
-    }
-    const Expr difference = Expr::sum({*slope, Expr::product({Expr::integer(-1), f})});
-    const auto decision = decide_zero(difference);
-    if (decision && decision->verdict == ZeroVerdict::zero) {
-        return Antiderivative{.value = candidate, .certainty = Certainty::proved};
-    }
-    if (decision && decision->verdict == ZeroVerdict::nonzero) {
-        return std::nullopt;  // proved not an antiderivative
-    }
-    return numerically_vanishes(difference) ? std::optional{Antiderivative{.value = candidate, .certainty = Certainty::numerical}}
-                                            : std::nullopt;
+    return differentiate(candidate, var)
+        .and_then([&](const Expr& slope) { return decide_zero(Expr::sum({slope, Expr::product({Expr::integer(-1), f})})); })
+        .transform([&](const ZeroDecision& d) -> std::optional<Antiderivative> {
+            if (d.verdict == ZeroVerdict::zero) {
+                return Antiderivative{.value = candidate, .certainty = Certainty::proved};
+            }
+            const bool agrees = d.verdict == ZeroVerdict::undecided && d.digits >= kDigitsWanted && d.points >= kPointsWanted;
+            return agrees ? std::optional{Antiderivative{.value = candidate, .certainty = Certainty::numerical}} : std::nullopt;
+        })
+        .value_or(std::nullopt);
 }
 
 // --- the exponential case --------------------------------------------------

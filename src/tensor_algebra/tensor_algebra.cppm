@@ -44,10 +44,8 @@ using Bindings = std::unordered_map<std::string, double>;
 // of reach or not smaller, so it never loses a value. Common denominators are assumed nonzero.
 [[nodiscard]] auto tidy(const Expr& e) -> Result<Expr>;
 
-// Is e identically zero? yes: the normal form is 0, which proves e = 0 wherever e is defined,
-// on every branch of its roots. no: e is certainly nonzero at one of a fixed set of sample
-// points (free symbols, parameters included, take those values). Otherwise undecided.
-// division_by_zero when a denominator of e is identically zero.
+// Is e identically zero? The answer of nimblecas.zero_test: yes and no are proofs, for the real points at which e is defined;
+// otherwise undecided. division_by_zero when a denominator of e is identically zero.
 [[nodiscard]] auto prove_zero(const Expr& e) -> Result<Proof>;
 
 // The same for all of them: no as soon as one is nonzero, yes only if each is proved zero.

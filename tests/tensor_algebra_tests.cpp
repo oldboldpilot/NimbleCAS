@@ -112,10 +112,9 @@ auto main() -> int {
                   // sqrt(x^2) is |x|, so this is 0 only for x >= 0.
                   is(plus({fn("sqrt", pow(x, 2)), neg(x)}), Proof::no, "sqrt(x^2) is not x");
                   is(plus({s2, num(-1)}), Proof::no, "sin^2 is not 1");
-                  // True, but double-angle formulas are outside the normal form.
                   is(plus({fn("sin", mul({num(2), x})),
                            mul({num(-2), fn("sin", x), fn("cos", x)})}),
-                     Proof::undecided, "sin 2x is not proved");
+                     Proof::yes, "sin 2x");
                   is(fn("mystery", x), Proof::undecided, "unknown function");
                   // Found by fuzzing: a constant root that is not real still obeys the algebra.
                   const Expr w = fn("sqrt", ratio(-512, 27));

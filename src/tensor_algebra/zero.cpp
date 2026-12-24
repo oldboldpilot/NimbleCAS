@@ -1,5 +1,5 @@
-// Zero testing for nimblecas.tensor_algebra: a rational normal form over exact multivariate
-// polynomials, and error-bounded evaluation for the refutations.
+// Error-bounded evaluation in doubles and the normal form of tidy for nimblecas.tensor_algebra. The zero test is that of
+// nimblecas.zero_test.
 // @author Olumuyiwa Oluwasanmi
 
 module nimblecas.tensor_algebra;
@@ -9,6 +9,7 @@ import nimblecas.core;
 import nimblecas.symbolic;
 import nimblecas.simplify;
 import nimblecas.mvpoly;
+import nimblecas.zero_test;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 
@@ -956,55 +957,6 @@ private:
     mutable bool named_ = false;  // an atom holds a symbol that stands for a number
 };
 
-auto free_symbols(const Expr& e, std::set<std::string>& out) -> void {
-    std::visit(
-        [&]<typename T>(const T& n) {
-            if constexpr (std::is_same_v<T, SymbolNode>) {
-                if (n.name != "pi" && n.name != "e") {
-                    out.insert(n.name);
-                }
-            } else if constexpr (std::is_same_v<T, AddNode>) {
-                for (const Expr& t : n.terms) {
-                    free_symbols(t, out);
-                }
-            } else if constexpr (std::is_same_v<T, MulNode>) {
-                for (const Expr& f : n.factors) {
-                    free_symbols(f, out);
-                }
-            } else if constexpr (std::is_same_v<T, PowerNode>) {
-                free_symbols(n.base, out);
-                free_symbols(n.exponent, out);
-            } else if constexpr (std::is_same_v<T, FunctionNode>) {
-                for (const Expr& a : n.args) {
-                    free_symbols(a, out);
-                }
-            }
-        },
-        e.node().value);
-}
-
-// Whether e is certainly nonzero at one of the sample points.
-[[nodiscard]] auto refuted(const Expr& e) -> bool {
-    static constexpr std::array<double, 13> kValues{0.3137,  0.7071, 1.2345,  1.8312, 2.6457,
-                                                    0.5772,  3.3019, 0.1234,  4.1231, 1.0723,
-                                                    -0.4142, -1.618, -0.2718};
-    std::set<std::string> names;
-    free_symbols(e, names);
-    for (std::size_t point = 0; point < 2 * kValues.size(); ++point) {
-        Bindings bindings;
-        std::size_t next = point;
-        for (const std::string& name : names) {
-            bindings.emplace(name, kValues.at(next % kValues.size()));
-            next += point < kValues.size() ? 3 : 7;
-        }
-        const auto v = enclose(e, bindings);
-        if (v && std::abs(v->value) > v->radius) {
-            return true;
-        }
-    }
-    return false;
-}
-
 }  // namespace
 
 auto to_string_view(Proof p) -> std::string_view {
@@ -1039,15 +991,12 @@ auto tidy(const Expr& e) -> Result<Expr> {
 }
 
 auto prove_zero(const Expr& e) -> Result<Proof> {
-    Normaliser normaliser;
-    const auto value = normaliser.normal(e);
-    if (value && value->num.is_zero()) {
-        return Proof::yes;
-    }
-    if (!value && value.error() == MathError::division_by_zero) {
-        return std::unexpected{value.error()};
-    }
-    return refuted(e) ? Proof::no : Proof::undecided;
+    return decide_zero(e).transform([](const ZeroDecision& d) {
+        return d.verdict == ZeroVerdict::zero ? Proof::yes : d.verdict == ZeroVerdict::nonzero ? Proof::no : Proof::undecided;
+    }).or_else([](MathError error) {
+        // Defined nowhere: neither is proved.
+        return error == MathError::division_by_zero ? make_error<Proof>(error) : Result<Proof>{Proof::undecided};
+    });
 }
 
 auto prove_all_zero(std::span<const Expr> es) -> Result<Proof> {
