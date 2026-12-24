@@ -131,8 +131,8 @@ enum class ApartLevel : std::uint8_t {
 // every sign, as a rational expression in the sin and cos (or sinh and cosh) of the bare argument --
 // so sin(3x) becomes a polynomial in sin x and cos x, cos(x+y) the angle-sum form, and sec(2x) the
 // reciprocal of the expanded cos(2x). A non-integer (e.g. half-angle) multiple is left as it stands,
-// since its forward expansion needs a square root with a branch choice. Exact for every real
-// argument. (Before this, expand_trig only unfolded one level and ignored negative multiples.)
+// since its forward expansion needs a square root with a branch choice; so are a multiple above 64
+// and a sum of more than 10 arguments, whose expansion has 2^9 products. Exact for every real argument.
 [[nodiscard]] auto expand_trig(const Expr& e) -> Result<Expr>;
 
 // The way back (contract / linearise): a polynomial in sin(var) and cos(var) -- products and
