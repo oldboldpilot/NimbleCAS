@@ -40,7 +40,6 @@ export module nimblecas.taskdag_sched;
 
 import std;
 import nimblecas.core;
-import nimblecas.parallel;
 import nimblecas.taskdag;
 
 export namespace nimblecas {

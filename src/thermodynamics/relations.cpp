@@ -5,10 +5,11 @@ module nimblecas.thermodynamics;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.symbolic;
 import nimblecas.diff;
 import nimblecas.simplify;
-import nimblecas.tensor_algebra;
+import nimblecas.tensor_algebra.zero;
 
 namespace nimblecas {
 namespace {

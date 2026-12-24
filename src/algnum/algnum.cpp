@@ -8,6 +8,7 @@ module nimblecas.algnum;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.ratpoly;
 import nimblecas.factor;
 import nimblecas.matrix;
@@ -49,6 +50,29 @@ struct ExtGcd {
             });
         });
     }).and_then([&]() -> Result<ExtGcd> { return ExtGcd{.g = std::move(r0), .u = std::move(s0), .v = std::move(t0)}; });
+}
+
+// The d x d rational matrix of multiplication by `value` on {1, alpha, ..., alpha^(d-1)}: column j holds the residue coordinates
+// of value alpha^j.
+[[nodiscard]] auto mult_matrix(const NumberField& field, const RationalPoly& value) -> Result<Matrix> {
+    const std::int64_t d = field.degree();  // >= 1
+    const std::size_t dd = static_cast<std::size_t>(d);
+    const RationalPoly x = RationalPoly::monomial(Rational::from_int(1), 1);
+    std::vector<std::vector<Rational>> rows(dd, std::vector<Rational>(dd));
+    RationalPoly current = value;  // value alpha^0, already reduced
+    return try_for_each(std::views::iota(0UZ, dd), [&](std::size_t j) -> Result<void> {
+        for (std::size_t i = 0; i < dd; ++i) {
+            rows[i][j] = current.coefficient(i);  // coordinate of alpha^i in current
+        }
+        const auto branch = [&]() -> Result<void> {
+            if (j + 1 < dd) {
+                // multiply by alpha, then reduce mod m
+                return current.multiply(x).and_then([&](const auto& prod) { return prod.divide(field.modulus()); }).transform([&](auto dm) { current = std::move(dm.remainder); });
+            }
+            return {};
+        };
+        return branch();
+    }).and_then([&]() -> Result<Matrix> { return Matrix::from_rows(std::move(rows)); });
 }
 
 }  // namespace
@@ -175,33 +199,12 @@ auto AlgebraicNumber::pow(std::int64_t exponent) const -> Result<AlgebraicNumber
     }).and_then([&]() -> Result<AlgebraicNumber> { return std::move(result); });
 }
 
-auto AlgebraicNumber::mult_matrix() const -> Result<Matrix> {
-    const std::int64_t d = field_.degree();  // >= 1
-    const std::size_t dd = static_cast<std::size_t>(d);
-    const RationalPoly x = RationalPoly::monomial(Rational::from_int(1), 1);
-    std::vector<std::vector<Rational>> rows(dd, std::vector<Rational>(dd));
-    RationalPoly current = value_;  // (*this) * alpha^0, already reduced
-    return try_for_each(std::views::iota(0UZ, dd), [&](std::size_t j) -> Result<void> {
-        for (std::size_t i = 0; i < dd; ++i) {
-            rows[i][j] = current.coefficient(i);  // coordinate of alpha^i in current
-        }
-        const auto branch = [&]() -> Result<void> {
-            if (j + 1 < dd) {
-                // multiply by alpha, then reduce mod m
-                return current.multiply(x).and_then([&](const auto& prod) { return prod.divide(field_.modulus()); }).transform([&](auto dm) { current = std::move(dm.remainder); });
-            }
-            return {};
-        };
-        return branch();
-    }).and_then([&]() -> Result<Matrix> { return Matrix::from_rows(std::move(rows)); });
-}
-
 auto AlgebraicNumber::norm() const -> Result<Rational> {
-    return mult_matrix().and_then([&](const auto& m) -> Result<Rational> { return m.determinant(); });
+    return mult_matrix(field_, value_).and_then([&](const auto& m) -> Result<Rational> { return m.determinant(); });
 }
 
 auto AlgebraicNumber::trace() const -> Result<Rational> {
-    return mult_matrix().and_then([&](const auto& m) -> Result<Rational> { return m.trace(); });
+    return mult_matrix(field_, value_).and_then([&](const auto& m) -> Result<Rational> { return m.trace(); });
 }
 
 }  // namespace nimblecas

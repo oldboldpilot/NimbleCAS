@@ -47,8 +47,6 @@ import std;
 import nimblecas.core;
 import nimblecas.ratpoly;
 import nimblecas.matrix;
-import nimblecas.dynamics;
-import nimblecas.eigensolve;
 
 export namespace nimblecas {
 

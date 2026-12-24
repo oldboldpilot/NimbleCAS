@@ -5,6 +5,9 @@ and the zero test that the predicates rest on. The metric, the Christoffel symbo
 tensor are those of [`nimblecas.tensor`](tensor.md). Indices are 0-based and components are stored
 with the last index fastest.
 
+The zero tests (`Proof`, `prove_zero`, `prove_all_zero`, `tidy`, `enclose`, `substitute_symbols`) are in the interface
+`nimblecas.tensor_algebra.zero`, which knows no tensors: import only that one where no tensor is needed.
+
 ## Limits
 
 - At most 6 indices (`kMaxTensorRank`), 8 coordinates (`kMaxTensorDimension`) and 4096 components

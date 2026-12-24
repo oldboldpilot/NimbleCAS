@@ -3,6 +3,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.expr_operators;
 import nimblecas.expr_points;
 import nimblecas.fuzz;
@@ -17,6 +18,9 @@ using namespace nimblecas;
 
 namespace {
 
+// The fallback is no right answer, so a check that meets it fails.
+auto ratio(std::int64_t n, std::int64_t d) -> Rational { return Rational::make(n, d).value_or(Rational::from_int(-987654321)); }
+
 auto holds(bool condition, std::string_view what) -> fuzz::Verdict { return condition ? fuzz::pass() : fuzz::Verdict{std::string{what}}; }
 auto s(std::string_view name) -> Expr { return Expr::symbol(std::string{name}); }
 auto n(std::int64_t v) -> Expr { return Expr::integer(v); }
@@ -30,13 +34,16 @@ auto level_sets(std::int64_t a, std::int64_t b, std::int64_t c, std::int64_t fac
     const Expr gx = n(2 * a) * x + n(c) * y;
     const Expr gy = n(2 * b) * y + n(c) * x;
     const Expr turn = n(factor) + x;
-    Sde sde{.variables = {"x", "y"}, .drift = {g * y, g}, .noise = {{gy * turn, n(0)}, {-gx * turn, g * x}}, .alpha = Rational::make(1, 2).value()};
+    Sde sde{.variables = {"x", "y"}, .drift = {g * y, g}, .noise = {{gy * turn, n(0)}, {-gx * turn, g * x}}, .alpha = ratio(1, 2)};
     if (ito) {
-        sde = convert_integral(sde, Rational{}).value();
+        const auto convert_integral_result = convert_integral(sde, Rational{});
+        if (!convert_integral_result) { return "convert_integral gives an error"; }
+        sde = *convert_integral_result;
     }
     const auto stays = stays_on_level_set(sde, g);
-    const auto rates = level_rates(sde, g).value();
-    if (stays != true || rates.size() != 3 || !testing::same_values(rates.at(1), n(0)) || !testing::same_values(rates.at(0), g * (y * gx + gy))) {
+    const auto rates = level_rates(sde, g);
+    if (!rates) { return "level_rates gives an error"; }
+    if (stays != true || rates->size() != 3 || !testing::same_values(rates->at(1), n(0)) || !testing::same_values(rates->at(0), g * (y * gx + gy))) {
         return "tangent fields";
     }
     sde.drift.front() = sde.drift.front() + n(1);
@@ -55,8 +62,9 @@ auto spheres(std::int64_t dimension) -> fuzz::Verdict {
     Expr g = n(-1);
     std::ranges::for_each(names, [&](const std::string& v) { g = g + s(v) * s(v); });
     // A linear harmonic f has L f = - rate f on the sphere: L f + rate f has the factor g.
-    const auto image = generator(*sde, s("x0")).value();
-    const Expr excess = image + n(dimension - 1) / n(2) * s("x0");
+    const auto image = generator(*sde, s("x0"));
+    if (!image) { return "generator gives an error"; }
+    const Expr excess = *image + n(dimension - 1) / n(2) * s("x0");
     Expr last = n(1);
     std::ranges::for_each(names | std::views::drop(1), [&](const std::string& v) { last = last - s(v) * s(v); });
     const auto on_sphere = substitute(excess, s("x0"), Expr::power(last, n(1) / n(2)));
@@ -83,27 +91,34 @@ auto distance(const lti::RealMatrix& a, const lti::RealMatrix& b) -> double {
 }
 auto rotations(std::int64_t dimension, std::uint64_t seed, double t) -> fuzz::Verdict {
     const auto size = static_cast<std::size_t>(dimension);
-    const auto basis = rotation_generators(size).value();
+    const auto basis = rotation_generators(size);
+    if (!basis) { return "rotation_generators gives an error"; }
     auto rng = Rng::seeded(seed);
     // A drift in the algebra.
     lti::RealMatrix drift = lti::zeros(size, size);
-    for (const auto& b : basis) {
-        drift = lti::add(drift, b, rng.next_unit()).value();
+    for (const auto& b : *basis) {
+        const auto add_result = lti::add(drift, b, rng.next_unit());
+        if (!add_result) { return "add gives an error"; }
+        drift = *add_result;
     }
-    const GroupEquation equation{.drift = drift, .noise = basis};
-    const auto y = draw_group_end(equation, lti::identity(size), t + 0.1, 5, rng).value();
-    if (distance(lti::multiply(y, lti::transpose(y).value()).value(), lti::identity(size)) > 1e-13) {
+    const GroupEquation equation{.drift = drift, .noise = *basis};
+    const auto y = draw_group_end(equation, lti::identity(size), t + 0.1, 5, rng);
+    if (!y) { return "draw_group_end gives an error"; }
+    const auto transpose_result = lti::transpose(*y).and_then([&](const auto& value) { return lti::multiply(*y, value); });
+    if (!transpose_result) { return "transpose gives an error"; }
+    if (distance(*transpose_result, lti::identity(size)) > 1e-13) {
         return "not orthogonal";
     }
     // Steps without noise compose, as the flow does; the means are a semigroup.
-    const std::vector<double> none(basis.size(), 0.0);
-    const auto twice = group_step(equation, group_step(equation, y, t, none).value(), 0.3, none).value();
-    const auto mean = lti::multiply(group_mean(equation, t).value(), group_mean(equation, 0.3).value()).value();
+    const std::vector<double> none(basis->size(), 0.0);
+    const auto twice = group_step(equation, *y, t, none).and_then([&](const auto& value) { return group_step(equation, value, 0.3, none); });
+    const auto mean = zip_results(group_mean(equation, t), group_mean(equation, 0.3)).and_then(unpacked([&](const auto& first, const auto& second) { return lti::multiply(first, second); }));
+    if (!twice || !mean) { return "group_step or zip_results gives an error"; }
     // Without noise the mean is the step.
-    return holds(distance(twice, group_step(equation, y, t + 0.3, none).value()) < 1e-12 && distance(mean, group_mean(equation, t + 0.3).value()) < 1e-12 &&
-                     distance(group_mean({.drift = drift, .noise = {}}, t).value(), group_step(equation, lti::identity(size), t, none).value()) < 1e-13 &&
-                     basis.size() == size * (size - 1) / 2,
-                 "a semigroup");
+    return zip_results(group_step(equation, *y, t + 0.3, none), group_mean(equation, t + 0.3), group_mean({.drift = drift, .noise = {}}, t), group_step(equation, lti::identity(size), t, none)).transform(unpacked([&](const auto& first, const auto& second, const auto& third, const auto& fourth) -> fuzz::Verdict { return holds(distance(*twice, first) < 1e-12 && distance(*mean, second) < 1e-12 &&
+                     distance(third, fourth) < 1e-13 &&
+                     basis->size() == size * (size - 1) / 2,
+                 "a semigroup"); })).value_or(fuzz::Verdict{"group_step or group_mean gives an error"});
 }
 
 }  // namespace

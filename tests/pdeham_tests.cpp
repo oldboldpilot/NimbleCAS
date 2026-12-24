@@ -14,9 +14,9 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.ratpoly;
 import nimblecas.symbolic;
-import nimblecas.simplify;
 import nimblecas.diff;
 import nimblecas.expand;
 import nimblecas.pde;
@@ -30,12 +30,13 @@ using nimblecas::Rational;
 using nimblecas::RationalPoly;
 using nimblecas::testing::TestContext;
 using nimblecas::testing::TestSuite;
+using nimblecas::zip_results;
 
 namespace {
 
 [[nodiscard]] auto ri(std::int64_t v) -> Rational { return Rational::from_int(v); }
 [[nodiscard]] auto rat(std::int64_t n, std::int64_t d) -> Rational {
-    return Rational::make(n, d).value();
+    return Rational::make(n, d).value_or(Rational::from_int(-987654321));
 }
 
 // Expr constant from a Rational (integer when the denominator is 1).
@@ -43,7 +44,7 @@ namespace {
     if (r.is_integer()) {
         return Expr::integer(r.numerator());
     }
-    return Expr::rational(r.numerator(), r.denominator()).value();
+    return Expr::rational(r.numerator(), r.denominator()).value_or(Expr::symbol("missing"));
 }
 
 [[nodiscard]] auto xsym() -> Expr { return Expr::symbol("x"); }
@@ -109,7 +110,7 @@ namespace {
 [[nodiscard]] auto diff_n(const Expr& e, std::string_view var, std::size_t times) -> Expr {
     Expr cur = e;
     for (std::size_t i = 0; i < times; ++i) {
-        cur = nimblecas::differentiate(cur, var).value();
+        cur = nimblecas::differentiate(cur, var).value_or(Expr::symbol("missing"));
     }
     return cur;
 }
@@ -124,26 +125,26 @@ auto main() -> int {
                   // By hand: u_1 = -ħ x^2 t, and at HAM order 1 the series is x - ħ x^2 t.
                   // At ħ = -1/2 that is x + (1/2) x^2 t.
                   const std::vector<Rational> f_u2{ri(0), ri(0), ri(1)};  // f(u) = u^2
-                  const auto o1 = nimblecas::ham_reaction_diffusion(ri(0), f_u2, xsym(), rat(-1, 2), 1,
-                                                              "t", "x")
-                                .value();
-                  Expr exp1 = Expr::sum({xsym(), term(rat(1, 2), 2, 1)});
-                  t.expect(equal_expr(o1, exp1), "order-1: x + (1/2) x^2 t");
+                  t.with(nimblecas::ham_reaction_diffusion(ri(0), f_u2, xsym(), rat(-1, 2), 1,
+                                                              "t", "x"), "ham_reaction_diffusion gives a value", [&](const auto& o1) {
+                      Expr exp1 = Expr::sum({xsym(), term(rat(1, 2), 2, 1)});
+                      t.expect(equal_expr(o1, exp1), "order-1: x + (1/2) x^2 t");
 
-                  // At HAM order 2 the second term corrects the t^1 coefficient (a hallmark
-                  // of HAM: higher orders revise lower t-coefficients away from ħ = -1).
-                  // By hand: t^1 -> -2ħ x^2 - ħ^2 x^2, t^2 -> ħ^2 x^3; at ħ = -1/2 that is
-                  // t^1 -> (3/4) x^2, t^2 -> (1/4) x^3.
-                  const auto o2 = nimblecas::ham_reaction_diffusion(ri(0), f_u2, xsym(), rat(-1, 2), 2,
-                                                              "t", "x")
-                                .value();
-                  Expr exp2 = Expr::sum(
-                      {xsym(), term(rat(3, 4), 2, 1), term(rat(1, 4), 3, 2)});
-                  t.expect(equal_expr(o2, exp2), "order-2: x + (3/4) x^2 t + (1/4) x^3 t^2");
+                      // At HAM order 2 the second term corrects the t^1 coefficient (a hallmark
+                      // of HAM: higher orders revise lower t-coefficients away from ħ = -1).
+                      // By hand: t^1 -> -2ħ x^2 - ħ^2 x^2, t^2 -> ħ^2 x^3; at ħ = -1/2 that is
+                      // t^1 -> (3/4) x^2, t^2 -> (1/4) x^3.
+                      t.with(nimblecas::ham_reaction_diffusion(ri(0), f_u2, xsym(), rat(-1, 2), 2,
+                                                                  "t", "x"), "ham_reaction_diffusion gives a value", [&](const auto& o2) {
+                          Expr exp2 = Expr::sum(
+                              {xsym(), term(rat(3, 4), 2, 1), term(rat(1, 4), 3, 2)});
+                          t.expect(equal_expr(o2, exp2), "order-2: x + (3/4) x^2 t + (1/4) x^3 t^2");
 
-                  // The order-1 and order-2 t^1 coefficients differ (1/2 vs 3/4): general ħ
-                  // truncations are NOT nested Taylor partial sums.
-                  t.expect(!equal_expr(o1, o2), "HAM orders 1 and 2 differ at ħ = -1/2");
+                          // The order-1 and order-2 t^1 coefficients differ (1/2 vs 3/4): general ħ
+                          // truncations are NOT nested Taylor partial sums.
+                          t.expect(!equal_expr(o1, o2), "HAM orders 1 and 2 differ at ħ = -1/2");
+                      });
+                  });
               })
         .test("hbar_minus_one_reduces_to_forward_reaction_diffusion",
               [](TestContext& t) {
@@ -151,21 +152,22 @@ auto main() -> int {
                   // Cauchy-Kovalevskaya / ADM forward series of nimblecas.pde term for term.
                   const std::size_t order = 3;
                   const std::vector<Rational> f_u2{ri(0), ri(0), ri(1)};
-                  const auto ham = nimblecas::ham_reaction_diffusion(ri(1), f_u2, xsym(), ri(-1), order,
-                                                               "t", "x")
-                                 .value();
-                  const RationalPoly phi = RationalPoly::monomial(ri(1), 1);  // x
-                  const auto fwd = nimblecas::reaction_diffusion_quadratic(ri(1), phi, order).value();
-                  t.expect(equal_expr(ham, forward_to_expr(fwd)),
-                           "HAM(ħ=-1) == forward reaction-diffusion series");
+                  t.with(nimblecas::ham_reaction_diffusion(ri(1), f_u2, xsym(), ri(-1), order,
+                                                               "t", "x"), "ham_reaction_diffusion gives a value", [&](const auto& ham) {
+                      const RationalPoly phi = RationalPoly::monomial(ri(1), 1);  // x
+                      t.with(nimblecas::reaction_diffusion_quadratic(ri(1), phi, order), "reaction_diffusion_quadratic gives a value", [&](const auto& fwd) {
+                          t.expect(equal_expr(ham, forward_to_expr(fwd)),
+                                   "HAM(ħ=-1) == forward reaction-diffusion series");
+                      });
+                  });
 
                   // Sanity: at order 2 the closed forward series is x + x^2 t + (1 + x^3) t^2.
-                  const auto ham2 = nimblecas::ham_reaction_diffusion(ri(1), f_u2, xsym(), ri(-1), 2,
-                                                                "t", "x")
-                                  .value();
-                  Expr exp2 = Expr::sum({xsym(), term(ri(1), 2, 1), term(ri(1), 3, 2),
-                                         term(ri(1), 0, 2)});
-                  t.expect(equal_expr(ham2, exp2), "order-2 forward value x + x^2 t + (1+x^3) t^2");
+                  t.with(nimblecas::ham_reaction_diffusion(ri(1), f_u2, xsym(), ri(-1), 2,
+                                                                "t", "x"), "ham_reaction_diffusion gives a value", [&](const auto& ham2) {
+                      Expr exp2 = Expr::sum({xsym(), term(ri(1), 2, 1), term(ri(1), 3, 2),
+                                             term(ri(1), 0, 2)});
+                      t.expect(equal_expr(ham2, exp2), "order-2 forward value x + x^2 t + (1+x^3) t^2");
+                  });
               })
         .test("hbar_minus_one_reduces_to_forward_burgers",
               [](TestContext& t) {
@@ -173,10 +175,11 @@ auto main() -> int {
                   // solution x/(1+t)). ħ = -1 must match nimblecas.pde::burgers.
                   const std::size_t order = 4;
                   const RationalPoly phi = RationalPoly::monomial(ri(1), 1);  // x
-                  const auto ham = nimblecas::ham_burgers(ri(0), xsym(), ri(-1), order, "t", "x").value();
-                  const auto fwd = nimblecas::burgers(ri(0), phi, order).value();
-                  t.expect(equal_expr(ham, forward_to_expr(fwd)),
-                           "HAM(ħ=-1) == forward inviscid Burgers series");
+                  t.with(zip_results(nimblecas::ham_burgers(ri(0), xsym(), ri(-1), order, "t", "x"), nimblecas::burgers(ri(0), phi, order)), "ham_burgers and burgers give values", [&](const auto& made) {
+                      const auto& [ham, fwd] = made;
+                      t.expect(equal_expr(ham, forward_to_expr(fwd)),
+                               "HAM(ħ=-1) == forward inviscid Burgers series");
+                  });
               })
         .test("hbar_minus_one_residual_is_high_order_in_t",
               [](TestContext& t) {
@@ -186,21 +189,23 @@ auto main() -> int {
                   // module; the t^k coefficient is read as (d/dt)^k residual |_{t=0}.
                   const std::size_t order = 3;
                   const std::vector<Rational> f_u2{ri(0), ri(0), ri(1)};
-                  const auto u = nimblecas::ham_reaction_diffusion(ri(1), f_u2, xsym(), ri(-1), order,
-                                                             "t", "x")
-                               .value();
-                  Expr u_t = nimblecas::differentiate(u, "t").value();
-                  Expr u_xx = diff_n(u, "x", 2);
-                  Expr u2 = nimblecas::expand(Expr::power(u, Expr::integer(2))).value();
-                  Expr rhs = Expr::sum({u_xx, u2});          // u_xx + u^2
-                  Expr residual = Expr::sum({u_t, Expr::product({Expr::integer(-1), rhs})});
+                  t.with(nimblecas::ham_reaction_diffusion(ri(1), f_u2, xsym(), ri(-1), order,
+                                                             "t", "x"), "ham_reaction_diffusion gives a value", [&](const auto& u) {
+                      t.with(nimblecas::differentiate(u, "t"), "differentiate gives a value", [&](Expr u_t) {
+                          Expr u_xx = diff_n(u, "x", 2);
+                          t.with(nimblecas::expand(Expr::power(u, Expr::integer(2))), "expand gives a value", [&](Expr u2) {
+                              Expr rhs = Expr::sum({u_xx, u2});          // u_xx + u^2
+                              Expr residual = Expr::sum({u_t, Expr::product({Expr::integer(-1), rhs})});
 
-                  for (std::size_t k = 0; k < order; ++k) {
-                      Expr dk = diff_n(residual, "t", k);
-                      Expr at0 = nimblecas::substitute(dk, tsym(), Expr::integer(0));
-                      t.expect(is_zero_expr(at0),
-                               std::format("residual t^{} coefficient vanishes", k));
-                  }
+                              for (std::size_t k = 0; k < order; ++k) {
+                                  Expr dk = diff_n(residual, "t", k);
+                                  Expr at0 = nimblecas::substitute(dk, tsym(), Expr::integer(0));
+                                  t.expect(is_zero_expr(at0),
+                                           std::format("residual t^{} coefficient vanishes", k));
+                              }
+                          });
+                      });
+                  });
               })
         .test("error_paths",
               [](TestContext& t) {

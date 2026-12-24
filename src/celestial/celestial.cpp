@@ -5,6 +5,7 @@ module nimblecas.celestial;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.symbolic;
 import nimblecas.simplify;
 import nimblecas.expand;
@@ -16,10 +17,11 @@ import nimblecas.series;
 import nimblecas.tensor;
 import nimblecas.matrix;
 import nimblecas.matexp;
-import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
+import nimblecas.bigratpoly.ratpoly;
 import nimblecas.roots;
+import nimblecas.roots.real_roots;
 import nimblecas.factor;
 import nimblecas.algnum;
 import nimblecas.dynamics;
@@ -174,9 +176,13 @@ auto EccentricitySeries::evaluate(double e, double M) const -> double {
 // Bessel coefficients and the Kepler series
 // ---------------------------------------------------------------------------
 auto bessel_j_series(std::int64_t n, std::int64_t s, std::size_t order) -> Result<PowerSeries> {
-    const bool odd_negative = n < 0 && (-n) % 2 == 1;
-    const std::int64_t nn = n < 0 ? -n : n;
+    if (order > kMaxSeriesOrder) {
+        return make_error<PowerSeries>(MathError::not_implemented);
+    }
     const auto last = static_cast<std::int64_t>(order);
+    const bool odd_negative = n < 0 && n % 2 != 0;
+    // The first power is |n|, which has no number for the least n; it is above any order all the same.
+    const std::int64_t nn = n < 0 ? -std::max(n, -std::numeric_limits<std::int64_t>::max()) : n;
     const auto term = [&](const Rational& half_s, std::int64_t m) -> Result<Rational> {
         const auto size = rpow(half_s, nn + 2 * m) / (factorial(m) * factorial(nn + m));
         return (m % 2 == 1) != odd_negative ? -size : size;
@@ -192,6 +198,9 @@ auto bessel_j_series(std::int64_t n, std::int64_t s, std::size_t order) -> Resul
 }
 
 auto eccentric_anomaly_series(std::size_t order) -> Result<EccentricitySeries> {
+    if (order > kMaxSeriesOrder) {
+        return make_error<EccentricitySeries>(MathError::not_implemented);
+    }
     return over_harmonics({}, Harmonic::sine, order, [order](std::int64_t s) { return bessel_j_series(s, s, order); },
                           [](const Rational& c, std::int64_t s, std::int64_t) { return c * rat(2, s); });
 }
@@ -221,6 +230,9 @@ namespace {
 }  // namespace
 
 auto equation_of_centre_series(std::size_t order) -> Result<EccentricitySeries> {
+    if (order > kMaxSeriesOrder) {
+        return make_error<EccentricitySeries>(MathError::not_implemented);
+    }
     return beta_series(order).and_then([&](const PowerSeries& beta) {
         return over_harmonics({}, Harmonic::sine, order, [&](std::int64_t s) { return centre_harmonic(beta, s, order); },
                               [](const Rational& c, std::int64_t s, std::int64_t) { return c * rat(2, s); });
@@ -228,6 +240,9 @@ auto equation_of_centre_series(std::size_t order) -> Result<EccentricitySeries> 
 }
 
 auto radius_series(std::size_t order) -> Result<EccentricitySeries> {
+    if (order > kMaxSeriesOrder) {
+        return make_error<EccentricitySeries>(MathError::not_implemented);
+    }
     TermTable table;
     return table.add(0, 0, Rational::from_int(1))
         .and_then([&] {
@@ -244,6 +259,9 @@ auto radius_series(std::size_t order) -> Result<EccentricitySeries> {
 }
 
 auto inverse_radius_series(std::size_t order) -> Result<EccentricitySeries> {
+    if (order > kMaxSeriesOrder) {
+        return make_error<EccentricitySeries>(MathError::not_implemented);
+    }
     TermTable table;
     return table.add(0, 0, Rational::from_int(1)).and_then([&] {
         return over_harmonics(std::move(table), Harmonic::cosine, order,
@@ -260,6 +278,9 @@ auto eccentric_anomaly_remainder_bound(std::size_t order, double e) -> Result<do
     const double q = e * std::exp(w) / (1.0 + w);
     if (!(e < 1.0) || !(q < 1.0)) {
         return make_error<double>(MathError::domain_error);  // e >= 1: not an ellipse
+    }
+    if (order > 1'000'000) {
+        return make_error<double>(MathError::not_implemented);
     }
     const auto N = static_cast<std::int64_t>(order);
     double bound = 0.0;
@@ -303,6 +324,9 @@ auto FGSeries::f(std::string_view t) const -> Result<Expr> { return exponential_
 auto FGSeries::g(std::string_view t) const -> Result<Expr> { return exponential_sum(G, t); }
 
 auto fg_series(std::size_t order) -> Result<FGSeries> {
+    if (order > kMaxSeriesOrder) {
+        return make_error<FGSeries>(MathError::not_implemented);
+    }
     const Expr u = Expr::symbol("u");
     const Expr p = Expr::symbol("p");
     const Expr q = Expr::symbol("q");
@@ -329,6 +353,12 @@ auto fg_series(std::size_t order) -> Result<FGSeries> {
 }
 
 auto stumpff_series(std::size_t k, std::size_t order) -> Result<PowerSeries> {
+    if (order > kMaxSeriesOrder) {
+        return make_error<PowerSeries>(MathError::not_implemented);
+    }
+    if (k > 20) {
+        return make_error<PowerSeries>(MathError::overflow);  // k! does not fit, and 2j + k may not either
+    }
     return try_transform(std::views::iota(0UZ, order + 1), [k](std::size_t j) {
         return Rational::from_int(j % 2 == 0 ? 1 : -1) / factorial(static_cast<std::int64_t>(2 * j + k));
     }).and_then([order](std::vector<Rational> c) { return PowerSeries::from_coeffs(std::move(c), order + 1); });
@@ -676,7 +706,7 @@ namespace {
 // The root of p in the region (a, b], which must be the only one there.
 [[nodiscard]] auto isolated_root(const RationalPoly& p, bool irreducible, const RootInterval& region,
                                  const BigRational& width) -> Result<RealAlgebraic> {
-    const BigRationalPoly bp = BigRationalPoly::from_ratpoly(p);
+    const BigRationalPoly bp = to_bigratpoly(p);
     return count_real_roots(bp, region.lo, region.hi)
         .and_then([&](std::size_t count) {
             return count == 1 ? refine_root(bp, region, width) : make_error<RootInterval>(MathError::domain_error);
@@ -690,7 +720,7 @@ namespace {
 [[nodiscard]] auto factor_with_root(const RationalPoly& p, const RootInterval& region) -> std::optional<RationalPoly> {
     return factor_over_Q_int64(p).transform([&](const auto& factors) -> std::optional<RationalPoly> {
         for (const auto& [f, mult] : factors) {
-            if (count_real_roots(BigRationalPoly::from_ratpoly(f), region.lo, region.hi) == std::size_t{1}) {
+            if (count_real_roots(to_bigratpoly(f), region.lo, region.hi) == std::size_t{1}) {
                 return f;
             }
         }
@@ -914,7 +944,7 @@ namespace {
                                   const BigRational& width) -> Result<Crossover> {
     const RootInterval region{BigRational::from_int(lo), BigRational::from_int(hi)};
     const auto roots_of = [&](const RationalPoly& p) {
-        return count_real_roots(BigRationalPoly::from_ratpoly(p), region.lo, region.hi);
+        return count_real_roots(to_bigratpoly(p), region.lo, region.hi);
     };
     return radical_norm(condition).and_then([&](const RationalPoly& norm) {
         return zip_results(norm.divide(claimed), roots_of(claimed), roots_of(norm))

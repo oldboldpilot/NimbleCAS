@@ -47,7 +47,6 @@ export module nimblecas.nlsolve;
 
 import std;
 import nimblecas.core;
-import nimblecas.parallel;  // deterministic fork-join runtime (TBB/standard library/serial)
 
 // ===========================================================================
 // Public types.

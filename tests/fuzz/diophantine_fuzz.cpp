@@ -10,7 +10,7 @@ import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.diophantine;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.bigrational;
 
 using namespace nimblecas;
 using namespace nimblecas::diophantine;
@@ -224,7 +224,7 @@ auto general_pell(i64 d, i64 n) -> fuzz::Verdict {
     const auto same = [&](const IntegerPoint& a, const IntegerPoint& b) {
         const BigInt u = a.x * b.x - big(d) * a.y * b.y;
         const BigInt v = a.x * b.y - b.x * a.y;
-        return u.mod(big(n))->is_zero() && v.mod(big(n))->is_zero();
+        return u.mod(big(n)).value_or(BigInt::from_i64(-987654321)).is_zero() && v.mod(big(n)).value_or(BigInt::from_i64(-987654321)).is_zero();
     };
     for (std::size_t i = 0; i < s->seeds.size(); ++i) {
         for (std::size_t j = 0; j < i; ++j) {
@@ -451,10 +451,10 @@ auto parameters(i64 m, i64 n, i64 k, i64 offset) -> fuzz::Verdict {
     }
     const BigInt odd = (**p).k * ((**p).m * (**p).m - (**p).n * (**p).n);
     const BigInt even = (**p).k * big(2) * (**p).m * (**p).n;
-    return holds(((odd == big(a) && even == big(b)) || (odd == big(b) && even == big(a))) &&
+    return (((**p).m - (**p).n).mod(big(2))).transform([&](const auto& value) -> fuzz::Verdict { return holds(((odd == big(a) && even == big(b)) || (odd == big(b) && even == big(a))) &&
                      BigInt::gcd((**p).m, (**p).n) == big(1) &&
-                     ((**p).m - (**p).n).mod(big(2)).value() != BigInt{},
-                 "the parameters do not give the triple");
+                     value != BigInt{},
+                 "the parameters do not give the triple"); }).value_or(fuzz::Verdict{"mod gives an error"});
 }
 
 auto coins(const std::vector<i64>& values, i64 n) -> fuzz::Verdict {
@@ -656,7 +656,9 @@ auto gauss(i64 q, i64 i, i64 shift) -> fuzz::Verdict {
     if (!g) {
         return g == std::unexpected(MathError::overflow) ? fuzz::skip() : fuzz::Verdict{"refused"};
     }
-    const auto size = cyclotomic_multiply(*g, *cyclotomic_conjugate(*g));
+    const auto cyclotomic_conjugate_result = cyclotomic_conjugate(*g);
+    if (!cyclotomic_conjugate_result) { return "cyclotomic_conjugate gives an error"; }
+    const auto size = cyclotomic_multiply(*g, *cyclotomic_conjugate_result);
     const bool primitive = character_conductor(*chi) == modulus;
     if (primitive && std::gcd(shift, q) == 1 && size != cyclotomic_reduce(g->order, {big(q)})) {
         return "|G|^2 != q";
@@ -684,8 +686,9 @@ auto gauss(i64 q, i64 i, i64 shift) -> fuzz::Verdict {
 
 auto lattices(const std::vector<i64>& entries, i64 width, i64 quarters) -> fuzz::Verdict {
     const IntegerMatrix a = matrix(entries, width);
-    const auto delta = BigRational::make(big(quarters), big(20)).value();
-    const auto r = lll_reduce(a, delta);
+    const auto delta = BigRational::make(big(quarters), big(20));
+    if (!delta) { return "make gives an error"; }
+    const auto r = lll_reduce(a, *delta);
     const auto h = hermite_normal_form(a);
     if (!h || h->rank < a.size()) {
         return holds(!r, "reduced a dependent basis");
@@ -700,15 +703,16 @@ auto lattices(const std::vector<i64>& entries, i64 width, i64 quarters) -> fuzz:
         return "another lattice";
     }
     const auto plain = lll_reduce(a);
-    return holds(is_lll_reduced(*r, delta) == true && plain &&
-                     is_lll_reduced(*plain, BigRational::make(big(3), big(4)).value()) == true,
-                 "not reduced");
+    return BigRational::make(big(3), big(4)).transform([&](const auto& value) -> fuzz::Verdict { return holds(is_lll_reduced(*r, *delta) == true && plain &&
+                     is_lll_reduced(*plain, value) == true,
+                 "not reduced"); }).value_or(fuzz::Verdict{"make gives an error"});
 }
 // The Lovasz and size conditions recomputed in double arithmetic on small bases.
 auto reducedness(const std::vector<i64>& entries, i64 width) -> fuzz::Verdict {
     const IntegerMatrix a = matrix(entries, width);
-    const auto delta = BigRational::make(big(3), big(4)).value();
-    const auto got = is_lll_reduced(a, delta);
+    const auto delta = BigRational::make(big(3), big(4));
+    if (!delta) { return "make gives an error"; }
+    const auto got = is_lll_reduced(a, *delta);
     const auto h = hermite_normal_form(a);
     if (!h || h->rank < a.size()) {
         return holds(!got, "judged a dependent basis");

@@ -9,6 +9,7 @@ import nimblecas.symbolic;
 import nimblecas.simplify;
 import nimblecas.diff;
 import nimblecas.tensor;
+import nimblecas.tensor_algebra.zero;
 
 namespace nimblecas {
 namespace {

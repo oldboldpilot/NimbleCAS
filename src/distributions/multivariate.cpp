@@ -5,6 +5,7 @@ module nimblecas.distributions;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.quadrature;
 import nimblecas.special;
 import nimblecas.rng;

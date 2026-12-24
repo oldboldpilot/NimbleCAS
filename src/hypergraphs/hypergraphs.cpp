@@ -5,6 +5,7 @@ module nimblecas.hypergraphs;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.backtracking;
 import nimblecas.bigint;
 import nimblecas.boolean_functions;

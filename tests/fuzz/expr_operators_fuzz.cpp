@@ -9,17 +9,21 @@ import nimblecas.ratpoly;
 import nimblecas.symbolic;
 import nimblecas.evalnum;
 import nimblecas.expr_operators;
+import nimblecas.expr_operators.exact;
 import nimblecas.expr_points;
 import nimblecas.diff;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.bigrational;
+import nimblecas.fuzz_exact.ratpoly;
+import nimblecas.fuzz_exact.symbolic;
+import nimblecas.fuzz_exact.values;
 
 using namespace nimblecas;
 
 namespace {
 
 auto holds(bool condition, const std::string& what) -> fuzz::Verdict { return condition ? fuzz::pass() : fuzz::Verdict{what}; }
-auto q(std::int64_t p, std::int64_t d = 1) -> BigRational { return BigRational::from_int(p).divide(BigRational::from_int(d)).value(); }
+auto q(std::int64_t p, std::int64_t d = 1) -> BigRational { return BigRational::from_int(p).divide(BigRational::from_int(d)).value_or(BigRational::from_int(-987654321)); }
 
 // The operators against exact arithmetic on the values.
 auto arithmetic(const Expr& a, const Expr& b) -> fuzz::Verdict {
@@ -31,7 +35,7 @@ auto arithmetic(const Expr& a, const Expr& b) -> fuzz::Verdict {
     }
     const auto ratio = at(a / b);
     return holds(at(a + b) == u->add(*v) && at(a - b) == u->subtract(*v) && at(a * b) == u->multiply(*v) && at(-a) == u->negate() &&
-                     (v->is_zero() ? !ratio : ratio == u->divide(*v).value()),
+                     (v->is_zero() ? !ratio : ratio && ratio == u->divide(*v)),
                  "an operator");
 }
 auto constants(const Rational& r, const BigRational& big) -> fuzz::Verdict {
@@ -81,11 +85,12 @@ auto normal_means(const std::vector<std::int64_t>& c, std::int64_t k) -> fuzz::V
         f = f + Expr::integer(a) * Expr::power(x, Expr::integer(i));
     }
     f = f * exp_of(Expr::integer(k) * x / Expr::integer(4));
-    const auto curvature = differentiate(f, "x").and_then([](const Expr& d) { return differentiate(d, "x"); }).value();
-    const auto mean = gaussian_mean(f, "x", m, v).value();
-    return holds(testing::same_values(gaussian_mean(f, "x", m, Expr::integer(0)), substitute(f, x, m)) &&
-                     testing::same_values(gaussian_mean(curvature, "x", m, v), Expr::integer(2) * differentiate(mean, "v").value(), 1.0, 1e-7),
-                 "the heat equation");
+    const auto curvature = differentiate(f, "x").and_then([](const Expr& d) { return differentiate(d, "x"); });
+    const auto mean = gaussian_mean(f, "x", m, v);
+    if (!curvature || !mean) { return "differentiate or gaussian_mean gives an error"; }
+    return differentiate(*mean, "v").transform([&](const auto& value) -> fuzz::Verdict { return holds(testing::same_values(gaussian_mean(f, "x", m, Expr::integer(0)), substitute(f, x, m)) &&
+                     testing::same_values(gaussian_mean(*curvature, "x", m, v), Expr::integer(2) * value, 1.0, 1e-7),
+                 "the heat equation"); }).value_or(fuzz::Verdict{"differentiate gives an error"});
 }
 auto constant(std::int64_t a, std::int64_t b, std::int64_t c) -> fuzz::Verdict {
     const Expr x = Expr::symbol("x");

@@ -80,7 +80,7 @@ auto jacobians(TestContext& t) -> void {
     // One row that uses all columns leaves no two of them together.
     auto arrow = *banded_pattern(5, 0, 0);
     arrow.front() = {0, 1, 2, 3, 4};
-    t.expect(SparseJacobian::make(arrow, 5)->groups() == 5, "a full row");
+    t.expect_that(SparseJacobian::make(arrow, 5), [&](const auto& value) { return value.groups() == 5; }, "a full row");
     t.expect(!SparseJacobian::make({{0, 0}}, 1) && !SparseJacobian::make({{1}}, 1) && !SparseJacobian::make({}, 1), "bad patterns");
     t.expect(!j->evaluate(broyden, x, std::vector{1.0}, 1.0) && !j->evaluate(broyden, x, fx, 0.0), "bad arguments");
 }

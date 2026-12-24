@@ -17,7 +17,7 @@ export module nimblecas.collocation;
 import std;
 import nimblecas.core;
 import nimblecas.quadrature;
-import nimblecas.eigensolve;
+import nimblecas.dense_matrix;
 
 export namespace nimblecas {
 

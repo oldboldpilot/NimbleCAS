@@ -10,6 +10,10 @@ Cayley-Dickson algebras over `BigRational` (exact), `double` (numerical), and `E
 import nimblecas.cayley_dickson;
 ```
 
+Symbolic coefficients need `import nimblecas.cayley_dickson.symbolic;`. The conversions from and to the types of
+[`nimblecas.quaternion`](quaternion.md) are in `nimblecas.cayley_dickson.quaternion`. So only their users depend on those modules.
+The concept `CayleyDicksonScalar` asks `kCayleyDicksonScalar`.
+
 ## What is exact and what is not
 
 - `CayleyDickson<BigRational>` is exact and unbounded; norms are given squared.

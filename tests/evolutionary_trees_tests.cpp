@@ -3,9 +3,7 @@
 // @author Olumuyiwa Oluwasanmi
 
 import std;
-import nimblecas.core;
 import nimblecas.evolutionary_trees;
-import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.testing;
 
@@ -39,14 +37,18 @@ auto main() -> int {
               [&](TestContext& t) {
                   const Tree want{.leaves = 5, .nodes = 8, .branches = {{0, 5, n(2)}, {1, 5, n(3)}, {5, 6, n(3)}, {2, 6, n(4)}, {6, 7, n(2)}, {3, 7, n(2)}, {7, 4, n(1)}}};
                   t.expect(neighbour_joining(five) == want && leaf_distances(want) == five && is_tree_metric(five) == true && is_ultrametric(five) == false, "five leaves");
-                  t.expect(neighbour_joining(table({{0}})) == Tree{.leaves = 1, .nodes = 1, .branches = {}} && neighbour_joining(table({{0, 3}, {3, 0}}))->branches.size() == 1 && !neighbour_joining({}) && !neighbour_joining(table({{1}})) && !neighbour_joining(table({{0, 1}, {2, 0}})), "small");
+                  t.expect_that(neighbour_joining(table({{0, 3}, {3, 0}})), [&](const auto& value) {
+                      return neighbour_joining(table({{0}})) == Tree{.leaves = 1, .nodes = 1, .branches = {}} && value.branches.size() == 1 && !neighbour_joining({}) && !neighbour_joining(table({{1}})) && !neighbour_joining(table({{0, 1}, {2, 0}}));
+                  }, "small");
                   // Four corners of a square, by its sides.
                   t.expect(is_tree_metric(table({{0, 1, 2, 1}, {1, 0, 1, 2}, {2, 1, 0, 1}, {1, 2, 1, 0}})) == false && is_ultrametric(table({{0, 2, 6}, {2, 0, 6}, {6, 6, 0}})) == true, "not a tree");
               })
         .test("changes",
               [](TestContext& t) {
                   const std::vector<std::uint64_t> states{7, 7, 9, 9};
-                  t.expect(fewest_changes(quartet(0, 1, 2, 3), states) == Ancestors{.changes = 1, .states = {7, 7, 9, 9, 7, 9}} && fewest_changes(quartet(0, 2, 1, 3), states)->changes == 2 && !fewest_changes(quartet(0, 1, 2, 3), {}), "two trees");
+                  t.expect_that(fewest_changes(quartet(0, 2, 1, 3), states), [&](const auto& value) {
+                      return fewest_changes(quartet(0, 1, 2, 3), states) == Ancestors{.changes = 1, .states = {7, 7, 9, 9, 7, 9}} && value.changes == 2 && !fewest_changes(quartet(0, 1, 2, 3), {});
+                  }, "two trees");
               })
         .test("splits",
               [](TestContext& t) {

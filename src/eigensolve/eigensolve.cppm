@@ -26,9 +26,6 @@ export import nimblecas.dense_matrix;
 
 export namespace nimblecas {
 
-using ComplexDouble = std::complex<double>;
-using ComplexVector = std::vector<ComplexDouble>;
-
 // The most rows of a dense matrix. A few functions say that they take more. DenseMatrix is that of
 // nimblecas.dense_matrix.
 constexpr std::size_t kMaxDenseSize = 2000;

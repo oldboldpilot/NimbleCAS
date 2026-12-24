@@ -5,12 +5,14 @@ module nimblecas.rough_paths;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigmatrix;
 import nimblecas.bigrational;
 import nimblecas.combinatorial_generation;
 import nimblecas.diff;
 import nimblecas.evalnum;
 import nimblecas.expr_operators;
+import nimblecas.expr_operators.exact;
 import nimblecas.odesolve;
 import nimblecas.symbolic;
 

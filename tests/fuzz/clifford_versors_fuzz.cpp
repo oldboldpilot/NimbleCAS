@@ -7,7 +7,7 @@
 
 import std;
 import nimblecas.core;
-import nimblecas.bigint;
+import nimblecas.railway;
 import nimblecas.bigrational;
 import nimblecas.clifford_algebra;
 import nimblecas.clifford_versors;

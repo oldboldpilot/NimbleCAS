@@ -136,7 +136,9 @@ auto uniform_double(std::uint64_t bits, double lo, double hi) -> Result<double> 
         // leak a bad value through has_value(). Reject it on the railway instead.
         return make_error<double>(MathError::overflow);
     }
-    return lo + uniform_unit(bits) * width;
+    // In a range of a few steps of a double the sum can round up to hi, which is not in it.
+    const double value = lo + uniform_unit(bits) * width;
+    return value < hi || lo == hi ? value : std::nextafter(hi, lo);
 }
 
 auto uniform_int(std::uint64_t bits, std::int64_t lo, std::int64_t hi) -> Result<std::int64_t> {

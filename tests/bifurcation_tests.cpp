@@ -18,6 +18,9 @@ using testing::TestSuite;
 
 namespace {
 
+// The fallback is no right answer, so a check that meets it fails.
+auto expr_ratio(std::int64_t n, std::int64_t d) -> Expr { return Expr::rational(n, d).value_or(Expr::symbol("missing")); }
+
 using Type = BifurcationType;
 using Vec = std::vector<double>;
 
@@ -47,7 +50,7 @@ auto hopf_system(std::int64_t sign) -> SymbolicSystem {
 auto lorenz() -> SymbolicSystem {
     return {{mul({n(10), add({y(), neg(x())})}),
              add({mul({x(), add({s("r"), neg(s("z"))})}), neg(y())}),
-             add({mul({x(), y()}), mul({Expr::rational(-8, 3).value(), s("z")})})},
+             add({mul({x(), y()}), mul({Expr::rational(-8, 3).value_or(Expr::symbol("missing")), s("z")})})},
             {"x", "y", "z"},
             {"r"}};
 }
@@ -243,7 +246,7 @@ auto periodic(TestContext& t) -> void {
 
     // The unit circle with a transverse pair (p +- 0.3 i): multipliers e^{2 pi (p +- 0.3 i)}.
     const Expr unit = add({n(1), neg(pw(x(), 2)), neg(pw(y(), 2))});
-    const Expr w = Expr::rational(3, 10).value();
+    const Expr w = expr_ratio(3, 10);
     const SymbolicSystem torus{{add({mul({x(), unit}), neg(y())}), add({mul({y(), unit}), x()}),
                                 add({mul({p(), s("u")}), neg(mul({w, s("v")}))}),
                                 add({mul({w, s("u")}), mul({p(), s("v")})})},
@@ -257,7 +260,7 @@ auto periodic(TestContext& t) -> void {
              "torus bifurcation of a cycle");
 
     // Roessler with a = b = 1/5.
-    const Expr fifth = Expr::rational(1, 5).value();
+    const Expr fifth = expr_ratio(1, 5);
     const SymbolicSystem rossler{{add({neg(y()), neg(s("z"))}), add({x(), mul({fifth, y()})}),
                                   add({fifth, mul({s("z"), add({x(), neg(s("c"))})})})},
                                  {"x", "y", "z"},
@@ -298,7 +301,7 @@ auto twisted(std::int64_t k) -> SymbolicSystem {
     const Expr y = s("y");
     const Expr u = s("u");
     const Expr v = s("v");
-    const Expr half = Expr::rational(1, 2).value();
+    const Expr half = Expr::rational(1, 2).value_or(Expr::symbol("missing"));
     const Expr unit = add({n(1), neg(pw(x, 2)), neg(pw(y, 2))});
     const Expr rho = add({pw(u, 2), pw(v, 2)});
     const Expr sum = mul({half, add({s("p"), n(1)})});
@@ -349,7 +352,7 @@ auto higher_order(TestContext& t) -> void {
 
     // A transverse pair with its own cubic damping: rho' = -rho^3 gives d = -4 pi.
     const Expr unit = add({n(1), neg(r2)});
-    const Expr w = Expr::rational(3, 10).value();
+    const Expr w = expr_ratio(3, 10);
     const Expr rho = add({pw(s("u"), 2), pw(s("v"), 2)});
     const SymbolicSystem torus{
         {add({mul({x(), unit}), neg(y())}), add({mul({y(), unit}), x()}),

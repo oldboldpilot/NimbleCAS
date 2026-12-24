@@ -5,6 +5,7 @@ module nimblecas.confluent_heun;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.widefloat;
 import nimblecas.hypergeometric_functions;
 import nimblecas.wide_linear_ode;

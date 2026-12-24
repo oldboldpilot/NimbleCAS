@@ -5,12 +5,14 @@ module nimblecas.normal_forms;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.ratpoly;
 import nimblecas.matrix;
 import nimblecas.bigint;
 import nimblecas.bigmatrix;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
+import nimblecas.bigratpoly.ratpoly;
 import nimblecas.bigfactor;
 import nimblecas.jordan;
 import nimblecas.eigen;
@@ -270,7 +272,7 @@ auto trim(Residues& a) -> void {
 // A proof that the monic p(x) is irreducible over Q: it is so modulo some small prime. A false
 // answer proves nothing. It spares the factorizer, which is slow on irreducible input.
 [[nodiscard]] auto irreducible_modulo_a_prime(const Poly& poly) -> bool {
-    auto exact = poly.to_ratpoly();
+    auto exact = to_ratpoly(poly);
     if (!exact || exact->degree() < 2) {
         return false;
     }
@@ -368,7 +370,7 @@ auto trim(Residues& a) -> void {
 // g(1) dividing f(1), so every candidate can be tried. Some polynomials, palindromic quartics
 // among them, factor modulo every prime and are only settled this way.
 [[nodiscard]] auto irreducible_by_trial(const Poly& poly) -> bool {
-    auto exact = poly.to_ratpoly();
+    auto exact = to_ratpoly(poly);
     if (!exact || exact->degree() < 2 || exact->degree() > 5) {
         return false;
     }

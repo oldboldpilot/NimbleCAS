@@ -12,6 +12,9 @@ using namespace nimblecas;
 
 namespace {
 
+// The fallback is no right answer, so a check that meets it fails.
+auto expr_ratio(std::int64_t n, std::int64_t d) -> Expr { return Expr::rational(n, d).value_or(Expr::symbol("missing")); }
+
 using fuzz::Verdict;
 using Vec = std::vector<double>;
 
@@ -92,7 +95,7 @@ auto units_of_measurement(double length, double rate, double parameter, double e
 
 // u' = v, v' = -c v - k u (1 - u)(u - a): the front exists at c = sqrt(2 k) (a - 1/2).
 auto front_speed(double a, std::int64_t k) -> Verdict {
-    const Expr rest = Expr::rational(static_cast<std::int64_t>(std::llround(a * 100)), 100).value();
+    const Expr rest = expr_ratio(static_cast<std::int64_t>(std::llround(a * 100)), 100);
     const double used = static_cast<double>(std::llround(a * 100)) / 100.0;
     const SymbolicSystem front{
         {s("v"), add({neg(mul({s("c"), s("v")})),
@@ -117,10 +120,7 @@ auto front_speed(double a, std::int64_t k) -> Verdict {
 
 template <class T>
 auto count(const Result<T>& r) -> Result<std::size_t> {
-    if (!r) {
-        return make_error<std::size_t>(r.error());
-    }
-    return std::size_t{1};
+    return r.transform([](const auto&) { return std::size_t{1}; });
 }
 
 }  // namespace

@@ -5,6 +5,7 @@ module nimblecas.adaptive;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.special;
 import nimblecas.transforms;
 

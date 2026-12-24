@@ -53,7 +53,8 @@ using SpatialOperator = std::function<Result<RationalPoly>(const RationalPoly&)>
 // returned vector holds order+1 RationalPolys and equals L^n[phi]/n! term by term without
 // forming any factorial. For polynomial phi under a polynomial-preserving L the trailing
 // c_n are the zero polynomial (the series terminates). order == 0 or an empty operator is
-// a domain_error; any error raised by L is propagated.
+// a domain_error; any error raised by L is propagated. Here and in every solver below an order
+// above 100,000 is an overflow.
 [[nodiscard]] auto solve_evolution_pde(const SpatialOperator& l, const RationalPoly& phi,
                                        std::size_t order) -> Result<std::vector<RationalPoly>>;
 

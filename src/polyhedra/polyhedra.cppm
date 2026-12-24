@@ -11,7 +11,7 @@ export module nimblecas.polyhedra;
 
 import std;
 import nimblecas.core;
-import nimblecas.computational_geometry;
+import nimblecas.computational_geometry.place;
 import nimblecas.plane_geometry;
 import nimblecas.root_sums;
 import nimblecas.space_geometry;

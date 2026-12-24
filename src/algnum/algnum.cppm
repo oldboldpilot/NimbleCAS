@@ -37,8 +37,6 @@ export module nimblecas.algnum;
 import std;
 import nimblecas.core;
 import nimblecas.ratpoly;
-import nimblecas.factor;
-import nimblecas.matrix;
 
 export namespace nimblecas {
 
@@ -142,10 +140,6 @@ private:
     friend class NumberField;
     AlgebraicNumber(NumberField f, RationalPoly v)
         : field_(std::move(f)), value_(std::move(v)) {}
-
-    // The d x d rational matrix of multiplication-by-*this on {1, alpha, ..., alpha^(d-1)}:
-    // column j holds the residue coordinates of (*this) * alpha^j.
-    [[nodiscard]] auto mult_matrix() const -> Result<Matrix>;
 
     NumberField field_;
     RationalPoly value_;  // canonical residue, degree < d

@@ -11,9 +11,9 @@ import nimblecas.core;
 import nimblecas.bigrational;
 import nimblecas.symbolic;
 import nimblecas.library;
+import nimblecas.library.bigrational;
 import nimblecas.standard_library;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
 
 using namespace nimblecas;
 
@@ -24,12 +24,12 @@ auto pick(fuzz::Source& source, std::int64_t low, std::int64_t high) -> std::int
 }
 auto small_number(fuzz::Source& source) -> Value {
     const auto n = BigRational::from_int(pick(source, -4, 9));
-    return pick(source, 0, 2) == 0 ? Value{n.divide(BigRational::from_int(pick(source, 1, 5))).value()} : Value{n};
+    return pick(source, 0, 2) == 0 ? Value{n.divide(BigRational::from_int(pick(source, 1, 5))).value_or(n)} : Value{n};
 }
 auto expression(fuzz::Source& source) -> Value {
     constexpr auto samples = std::to_array<std::string_view>(
         {"x", "x^2 - 2", "1/(1 + x^2)", "sin(x)", "exp(-x)", "x*y", "(x + 1)^3", "log(x)", "3", "x/(x - 1)", "-1/2"});
-    return parse_value(*std::ranges::next(samples.begin(), pick(source, 0, std::ranges::ssize(samples) - 1))).value();
+    return parse_value(*std::ranges::next(samples.begin(), pick(source, 0, std::ranges::ssize(samples) - 1))).value_or(Value{});
 }
 auto list_of(fuzz::Source& source, std::int64_t size, const auto& draw) -> Value {
     List out;

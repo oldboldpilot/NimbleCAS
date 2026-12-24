@@ -10,14 +10,11 @@
 import std;
 import nimblecas.core;
 import nimblecas.symbolic;
-import nimblecas.bigint;
-import nimblecas.bigrational;
 import nimblecas.diff;
-import nimblecas.simplify;
 import nimblecas.expr_operators;
 import nimblecas.risch;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.symbolic;
 
 using namespace nimblecas;
 
@@ -43,7 +40,7 @@ auto law_integrate(const Expr& f) -> fuzz::Verdict {
     if (!got) {
         return fuzz::skip();  // outside the supported classes; nothing is claimed
     }
-    if (!differentiates_to(*got, f)) {
+    if (!differentiates_to(got->value, f)) {
         return "the derivative is not the integrand";
     }
     const auto kind = integral_class(f, "x").value_or(IntegralKind::unknown);
@@ -80,7 +77,7 @@ auto law_exponential(const Codes& codes, std::int64_t pick) -> fuzz::Verdict {
         return "a degree <= 2 exponential was refused";
     }
     if (integrable) {
-        return holds(differentiates_to(*got, f) && (kind == IntegralKind::elementary || kind == IntegralKind::special_function), "e^q value");
+        return holds(differentiates_to(got->value, f) && (kind == IntegralKind::elementary || kind == IntegralKind::special_function), "e^q value");
     }
     return holds(kind == IntegralKind::nonelementary || kind == IntegralKind::unknown, "e^q class");
 }
@@ -135,7 +132,7 @@ auto law_rational(const Codes& num_codes, const Codes& den_codes) -> fuzz::Verdi
     if (!got) {
         return fuzz::skip();  // a residue field beyond the real rendering (degree >= 3)
     }
-    return holds(differentiates_to(*got, f), "the derivative is not the integrand");
+    return holds(differentiates_to(got->value, f), "the derivative is not the integrand");
 }
 
 // num(x) / (a + b x + c x^2): a denominator of degree <= 2 has residue fields of degree <= 2, so the
@@ -162,7 +159,7 @@ auto law_rational_quadratic(const Codes& num_codes, std::int64_t a, std::int64_t
     if (!got) {
         return "a rational function with a quadratic denominator was refused";
     }
-    return holds(differentiates_to(*got, f), "the derivative is not the integrand");
+    return holds(differentiates_to(got->value, f), "the derivative is not the integrand");
 }
 
 // int P(x) * (x^2 + c)^(half/2) dx with half = +-1 and c any small integer: the radicand has a > 0, so
@@ -186,7 +183,7 @@ auto law_algebraic(const Codes& num_codes, std::int64_t c, std::int64_t pick) ->
     if (!got) {
         return "a P(x) * (x^2 + c)^(+-1/2) integrand was refused";
     }
-    return holds(differentiates_to(*got, f), "the derivative is not the integrand");
+    return holds(differentiates_to(got->value, f), "the derivative is not the integrand");
 }
 
 // A named special-function integrand, so those branches are exercised.
@@ -207,7 +204,7 @@ auto law_special(std::int64_t a, std::int64_t which) -> fuzz::Verdict {
     if (!got) {
         return fuzz::skip();
     }
-    return holds(differentiates_to(*got, f) &&
+    return holds(differentiates_to(got->value, f) &&
                      integral_class(f, "x").value_or(IntegralKind::unknown) == IntegralKind::special_function,
                  "special-function value");
 }
@@ -221,11 +218,11 @@ auto main() -> int {
     return fuzz::Suite("fuzz: nimblecas.risch", 200)
         .function("risch_integrate", law_integrate, trees())
         .function("integral_class", law_integrate, trees())
-        .function("exponential", law_exponential, codes(), small)
-        .function("special_functions", law_special, small, small)
-        .function("rational", law_rational, codes(), codes())
-        .function("numerator", law_rational_quadratic, codes(), small, small, small)
-        .function("algebraic", law_algebraic, codes(), small, small)
+        .law("polynomial_times_exponential", law_exponential, codes(), small)
+        .law("special_integrands", law_special, small, small)
+        .law("rational_integrand", law_rational, codes(), codes())
+        .law("quadratic_denominator_is_never_refused", law_rational_quadratic, codes(), small, small, small)
+        .law("root_of_quadratic_is_never_refused", law_algebraic, codes(), small, small)
         .function("solve_rde", law_rde, codes(), codes())
         .run();
 }

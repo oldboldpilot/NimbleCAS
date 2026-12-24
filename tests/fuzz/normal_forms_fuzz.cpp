@@ -13,7 +13,7 @@ import nimblecas.bigrational;
 import nimblecas.bigratpoly;
 import nimblecas.normal_forms;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.matrix;
 
 using namespace nimblecas;
 

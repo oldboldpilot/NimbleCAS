@@ -5,6 +5,7 @@ module nimblecas.permutation_group;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigint;
 import nimblecas.finite_field;
 import nimblecas.integers;

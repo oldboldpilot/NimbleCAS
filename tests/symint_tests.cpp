@@ -25,6 +25,9 @@ using nimblecas::testing::TestSuite;
 
 namespace {
 
+// The fallback is no right answer, so a check that meets it fails.
+auto expr_ratio(std::int64_t n, std::int64_t d) -> Expr { return Expr::rational(n, d).value_or(Expr::symbol("missing")); }
+
 // simplify(e), or the unsimplified expression if simplification somehow fails (so a
 // comparison helper never silently swallows a value).
 [[nodiscard]] auto simplified(const Expr& e) -> Expr {
@@ -49,7 +52,7 @@ namespace {
 auto main() -> int {
     const auto x = Expr::symbol("x");
     const auto i = [](std::int64_t v) { return Expr::integer(v); };
-    const auto rat = [](std::int64_t n, std::int64_t d) { return Expr::rational(n, d).value(); };
+    const auto rat = [](std::int64_t n, std::int64_t d) { return expr_ratio(n, d); };
     const auto fn = [](std::string name, const Expr& arg) {
         return Expr::apply(std::move(name), {arg});
     };

@@ -11,7 +11,6 @@ import nimblecas.core;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.mvpoly;
-import nimblecas.groebner;
 import nimblecas.algebraic_geometry;
 import nimblecas.testing;
 
@@ -184,10 +183,9 @@ auto main() -> int {
                   c.expect(six->multiply(point(2, 3), std::numeric_limits<std::int64_t>::min())
                                    .value_or(point(9, 9)) == *six->multiply(point(2, 3), -2),
                            "torsion multiples of any size");
-                  c.expect(*six->j_invariant() == q(0) &&
-                               *EllipticCurve::short_weierstrass(q(1), q(0))->j_invariant() ==
-                                   q(1728),
-                           "j = 0 and 1728");
+                  c.expect_that(EllipticCurve::short_weierstrass(q(1), q(0)), [&](const auto& value) {
+                      return *six->j_invariant() == q(0) && *value.j_invariant() == q(1728);
+                  }, "j = 0 and 1728");
                   const auto eleven = EllipticCurve::make(q(0), q(-1), q(1), q(-10), q(-20));
                   c.expect(eleven && eleven->discriminant() == q(-161051) &&
                                *eleven->j_invariant() == q(-122023936, 161051) &&

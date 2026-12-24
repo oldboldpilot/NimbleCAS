@@ -5,6 +5,7 @@ module nimblecas.manifold_sde;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.diff;
 import nimblecas.expr_operators;
 import nimblecas.linear_systems;

@@ -5,12 +5,13 @@ module nimblecas.groebner;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
 import nimblecas.bigmatrix;
 import nimblecas.mvpoly;
-import nimblecas.roots;
+import nimblecas.roots.real_roots;
 
 namespace nimblecas {
 namespace {

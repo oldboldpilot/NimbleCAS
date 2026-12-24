@@ -5,14 +5,16 @@ module nimblecas.expr_operators;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigrational;
-import nimblecas.bigratpoly;
 import nimblecas.ratpoly;
 import nimblecas.symbolic;
 import nimblecas.simplify;
 import nimblecas.expand;
 import nimblecas.diff;
 import nimblecas.tensor_algebra;
+import nimblecas.tensor_algebra.zero;
+import nimblecas.expr_operators.exact;
 
 namespace nimblecas {
 
@@ -329,13 +331,6 @@ auto operator-(const Expr& a) -> Expr { return Expr::product({Expr::integer(-1),
 auto operator-(const Expr& a, const Expr& b) -> Expr { return a + -b; }
 auto operator*(const Expr& a, const Expr& b) -> Expr { return Expr::product({a, b}); }
 auto operator/(const Expr& a, const Expr& b) -> Expr { return a * Expr::power(b, Expr::integer(-1)); }
-
-auto exact_expr(const Rational& q) -> Result<Expr> {
-    return q.denominator() == 1 ? Result<Expr>{Expr::integer(q.numerator())} : Expr::rational(q.numerator(), q.denominator());
-}
-auto exact_expr(const BigRational& q) -> Result<Expr> {
-    return BigRationalPoly::constant(q).to_ratpoly().and_then([](const RationalPoly& p) { return exact_expr(p.coefficient(0)); });
-}
 
 auto exp_of(const Expr& e) -> Expr { return Expr::apply("exp", {e}); }
 

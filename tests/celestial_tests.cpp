@@ -5,6 +5,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.symbolic;
 import nimblecas.simplify;
 import nimblecas.expand;
@@ -12,12 +13,8 @@ import nimblecas.ratpoly;
 import nimblecas.powerseries;
 import nimblecas.bigint;
 import nimblecas.bigrational;
-import nimblecas.bigratpoly;
-import nimblecas.roots;
 import nimblecas.dynamics;
 import nimblecas.mechanics;
-import nimblecas.diff;
-import nimblecas.matrix;
 import nimblecas.latex;
 import nimblecas.celestial;
 import nimblecas.testing;
@@ -30,12 +27,16 @@ using nimblecas::simplify;
 using nimblecas::SquareRelation;
 using nimblecas::testing::TestContext;
 using nimblecas::testing::TestSuite;
+using nimblecas::zip_results;
 namespace cel = nimblecas::celestial;
 
 namespace {
 
+// The fallback is no right answer, so a check that meets it fails.
+auto expr_ratio(std::int64_t n, std::int64_t d) -> Expr { return Expr::rational(n, d).value_or(Expr::symbol("missing")); }
+
 [[nodiscard]] auto R(std::int64_t n, std::int64_t d = 1) -> Rational {
-    return Rational::make(n, d).value();
+    return Rational::make(n, d).value_or(Rational::from_int(-987654321));
 }
 [[nodiscard]] auto sym(std::string n) -> Expr { return Expr::symbol(std::move(n)); }
 [[nodiscard]] auto I(std::int64_t n) -> Expr { return Expr::integer(n); }
@@ -88,13 +89,13 @@ auto main() -> int {
                                "E - M");
                   // Order-2 truncation as an Expr: e sin M + (1/2) e^2 sin(2M).
                   auto s2 = cel::eccentric_anomaly_series(2);
-                  const Expr want = simplify(Expr::sum(
+                  t.with(simplify(Expr::sum(
                       {Expr::product({sym("e"), Expr::apply("sin", {sym("M")})}),
-                       Expr::product({Expr::rational(1, 2).value(), ipow(sym("e"), 2),
-                                      Expr::apply("sin", {Expr::product({I(2), sym("M")})})})}))
-                                        .value();
-                  t.expect(s2.has_value() && s2->to_expr().is_equivalent_to(want),
-                           "order-2 Expr form");
+                       Expr::product({expr_ratio(1, 2), ipow(sym("e"), 2),
+                                      Expr::apply("sin", {Expr::product({I(2), sym("M")})})})})), "simplify gives a value", [&](const Expr& want) {
+                      t.expect(s2.has_value() && s2->to_expr().is_equivalent_to(want),
+                               "order-2 Expr form");
+                  });
                   // Numeric cross-check against Newton at e = 0.1, M = 1, inside the bound.
                   const double e = 0.1;
                   const double M = 1.0;
@@ -167,6 +168,23 @@ auto main() -> int {
                   auto jm1 = cel::bessel_j_series(-1, 1, 5);
                   t.expect(jm1.has_value() && jm1->coefficient(1) == R(-1, 2), "J_{-1} = -J_1");
               })
+        .test("the_largest_orders_are_refused",
+              [](TestContext& t) {
+                  constexpr auto most = std::numeric_limits<std::size_t>::max();
+                  constexpr auto refused = MathError::not_implemented;
+                  t.expect_error(cel::bessel_j_series(1, 1, most), refused, "bessel_j_series");
+                  t.expect_error(cel::eccentric_anomaly_series(most), refused, "eccentric_anomaly_series");
+                  t.expect_error(cel::equation_of_centre_series(most), refused, "equation_of_centre_series");
+                  t.expect_error(cel::radius_series(most), refused, "radius_series");
+                  t.expect_error(cel::inverse_radius_series(most), refused, "inverse_radius_series");
+                  t.expect_error(cel::eccentric_anomaly_remainder_bound(most, 0.1), refused, "eccentric_anomaly_remainder_bound");
+                  t.expect_error(cel::fg_series(most), refused, "fg_series");
+                  t.expect_error(cel::stumpff_series(2, most), refused, "stumpff_series, order");
+                  t.expect_error(cel::stumpff_series(most, 0), MathError::overflow, "stumpff_series, k");
+                  t.expect_error(cel::eccentric_anomaly_series(cel::kMaxSeriesOrder), MathError::overflow, "the last order that is tried");
+                  t.expect_that(cel::bessel_j_series(std::numeric_limits<std::int64_t>::min(), 1, 3),
+                                [](const PowerSeries& s) { return std::ranges::all_of(s.coefficients(), &Rational::is_zero); }, "J_n for the least n");
+              })
         .test("f_and_g_series",
               [&](TestContext& t) {
                   auto fg = cel::fg_series(4);
@@ -178,7 +196,7 @@ auto main() -> int {
                   const Expr p = sym("p");
                   const Expr q = sym("q");
                   const auto same = [](const Expr& a, const Expr& b) {
-                      return nimblecas::expand(a).value().is_equivalent_to(nimblecas::expand(b).value());
+                      return zip_results(nimblecas::expand(a), nimblecas::expand(b)).transform([](const auto& both) { return std::get<0>(both).is_equivalent_to(std::get<1>(both)); }).value_or(false);
                   };
                   // f = 1 - u t^2/2 + u p t^3/2 + u(u - 15p^2 + 3q) t^4/24
                   t.expect(fg->F[1] == I(0), "F_1 = 0");
@@ -194,8 +212,8 @@ auto main() -> int {
                   t.expect(same(fg->G[4], Expr::product({I(6), u, p})), "G_4 = 6up");
                   auto gt = fg->g();
                   const Expr g_want = Expr::sum(
-                      {sym("t"), Expr::product({Expr::rational(-1, 6).value(), u, ipow(sym("t"), 3)}),
-                       Expr::product({Expr::rational(1, 4).value(), u, p, ipow(sym("t"), 4)})});
+                      {sym("t"), Expr::product({expr_ratio(-1, 6), u, ipow(sym("t"), 3)}),
+                       Expr::product({expr_ratio(1, 4), u, p, ipow(sym("t"), 4)})});
                   t.expect(gt.has_value() && same(*gt, g_want), "g(t) through t^4");
               })
         .test("stumpff_functions",
@@ -213,9 +231,11 @@ auto main() -> int {
                   auto c4 = cel::stumpff_series(4, 4);
                   auto z = PowerSeries::variable(5);
                   if (C && c4 && z) {
-                      auto zc4 = z->multiply(*c4).value();
-                      auto rhs = PowerSeries::constant(R(1, 2), 5).value().subtract(zc4).value();
-                      t.expect(rhs.is_equal(*C), "C = 1/2 - z c_4");
+                      t.with(z->multiply(*c4), "multiply gives a value", [&](auto zc4) {
+                          t.with(PowerSeries::constant(R(1, 2), 5) - zc4, "the difference gives a value", [&](auto rhs) {
+                              t.expect(rhs.is_equal(*C), "C = 1/2 - z c_4");
+                          });
+                      });
                   }
                   // Closed forms agree with the series (numeric, both branches).
                   const auto eval = [](const PowerSeries& s, double x) {
@@ -265,7 +285,7 @@ auto main() -> int {
                       const auto at0 = [](const Expr& u) {
                           Expr w = nimblecas::substitute(u, Expr::apply("sin", {I(0)}), I(0));
                           w = nimblecas::substitute(w, Expr::apply("cos", {I(0)}), I(1));
-                          return simplify(w).value();
+                          return simplify(w).value_or(Expr::symbol("missing"));
                       };
                       t.expect(at0(st->r[0]) == sym("p") && at0(st->r[1]) == I(0),
                                "circular orbit position (p, 0, 0)");
@@ -280,37 +300,37 @@ auto main() -> int {
                   t.expect(tri.has_value() && *tri, "grad Ω = 0 at L4 and L5 for symbolic mu");
                   // A wrong point is refuted: (1/2 - mu, 1/2) is not an equilibrium.
                   const auto pts = cel::cr3bp_triangular_points(mu);
-                  t.expect(pts.l4[0] == simplify(Expr::sum({Expr::rational(1, 2).value(),
-                                                            Expr::product({I(-1), mu})})).value(),
+                  t.expect(pts.l4[0] == simplify(Expr::sum({expr_ratio(1, 2),
+                                                            Expr::product({I(-1), mu})})),
                            "L4 x = 1/2 - mu");
                   // Characteristic polynomial at L4: lambda^4 + lambda^2 + 27 mu (1 - mu)/4.
                   auto cp = cel::cr3bp_l4_characteristic_polynomial(mu);
                   const Expr lam = sym("lambda");
                   const Expr want = Expr::sum(
-                      {ipow(lam, 4), ipow(lam, 2), Expr::product({Expr::rational(27, 4).value(), mu}),
-                       Expr::product({Expr::rational(-27, 4).value(), ipow(mu, 2)})});
-                  t.expect(cp.has_value() && nimblecas::expand(*cp).value().is_equivalent_to(
-                                                 nimblecas::expand(want).value()),
+                      {ipow(lam, 4), ipow(lam, 2), Expr::product({expr_ratio(27, 4), mu}),
+                       Expr::product({expr_ratio(-27, 4), ipow(mu, 2)})});
+                  t.expect_that(cp, [&](const auto& got) { return zip_results(nimblecas::expand(got), nimblecas::expand(want)).transform([](const auto& both) { return std::get<0>(both).is_equivalent_to(std::get<1>(both)); }).value_or(false); },
                            std::format("L4 characteristic polynomial, got {}",
                                        cp ? cp->to_string() : "error"));
                   // Routh: discriminant 1 - 27 mu + 27 mu^2 (> 0 <=> 27 mu (1 - mu) < 1).
                   auto disc = cel::cr3bp_routh_discriminant(mu);
                   const Expr dwant = Expr::sum({I(1), Expr::product({I(-27), mu}),
                                                 Expr::product({I(27), ipow(mu, 2)})});
-                  t.expect(disc.has_value() && disc->is_equivalent_to(nimblecas::expand(dwant).value()),
-                           std::format("Routh discriminant, got {}", disc ? disc->to_string() : "error"));
+                  t.expect_that(nimblecas::expand(dwant), [&](const auto& value) {
+                      return disc.has_value() && disc->is_equivalent_to(value);
+                  }, std::format("Routh discriminant, got {}", disc ? disc->to_string() : "error"));
                   // mu_R = (1 - sqrt(23/27))/2 = 0.0385208965...: exact algebraic number.
                   using nimblecas::BigInt;
                   using nimblecas::BigRational;
-                  const BigRational width =
-                      BigRational::make(BigInt::from_i64(1), BigInt::from_i64(1000000000000LL)).value();
-                  auto muR = cel::routh_critical_mass_ratio(width);
-                  t.expect(muR.has_value() && muR->irreducible, "27 mu^2 - 27 mu + 1 irreducible");
-                  if (muR) {
-                      t.expect(muR->interval.lo.to_double() <= 0.03852089650455137 &&
-                                   0.03852089650455137 <= muR->interval.hi.to_double() + 1e-15,
-                               "mu_R isolated around 0.0385208965");
-                  }
+                  t.with(BigRational::make(BigInt::from_i64(1), BigInt::from_i64(1000000000000LL)), "make gives a value", [&](const BigRational& width) {
+                      auto muR = cel::routh_critical_mass_ratio(width);
+                      t.expect(muR.has_value() && muR->irreducible, "27 mu^2 - 27 mu + 1 irreducible");
+                      if (muR) {
+                          t.expect(muR->interval.lo.to_double() <= 0.03852089650455137 &&
+                                       0.03852089650455137 <= muR->interval.hi.to_double() + 1e-15,
+                                   "mu_R isolated around 0.0385208965");
+                      }
+                  });
                   // Exact verdicts through dynamics: Earth-Moon stable, mu = 1/10 unstable.
                   auto em = cel::cr3bp_l4_stability(R(1, 82));
                   t.expect(em.has_value() && em->verdict == nimblecas::SpectralStability::stable,
@@ -323,26 +343,26 @@ auto main() -> int {
               [&](TestContext& t) {
                   using nimblecas::BigInt;
                   using nimblecas::BigRational;
-                  const BigRational width =
-                      BigRational::make(BigInt::from_i64(1), BigInt::from_i64(1000000000000LL)).value();
-                  // mu = 1/10; numeric references from bisection on Ω_x:
-                  // L1 0.6090351100232, L2 1.2596998329023, L3 -1.0416089085711.
-                  const std::array<std::pair<cel::CollinearPoint, double>, 3> refs{{
-                      {cel::CollinearPoint::L1, 0.6090351100232024},
-                      {cel::CollinearPoint::L2, 1.2596998329023315},
-                      {cel::CollinearPoint::L3, -1.04160890857106},
-                  }};
-                  for (const auto& [which, ref] : refs) {
-                      auto pt = cel::cr3bp_collinear_point(R(1, 10), which, width);
-                      t.expect(pt.has_value(), "collinear point isolates");
-                      if (!pt) {
-                          continue;
+                  t.with(BigRational::make(BigInt::from_i64(1), BigInt::from_i64(1000000000000LL)), "make gives a value", [&](const BigRational& width) {
+                      // mu = 1/10; numeric references from bisection on Ω_x:
+                      // L1 0.6090351100232, L2 1.2596998329023, L3 -1.0416089085711.
+                      const std::array<std::pair<cel::CollinearPoint, double>, 3> refs{{
+                          {cel::CollinearPoint::L1, 0.6090351100232024},
+                          {cel::CollinearPoint::L2, 1.2596998329023315},
+                          {cel::CollinearPoint::L3, -1.04160890857106},
+                      }};
+                      for (const auto& [which, ref] : refs) {
+                          auto pt = cel::cr3bp_collinear_point(R(1, 10), which, width);
+                          t.expect(pt.has_value(), "collinear point isolates");
+                          if (!pt) {
+                              continue;
+                          }
+                          t.expect(pt->interval.lo.to_double() <= ref + 1e-11 &&
+                                       ref - 1e-11 <= pt->interval.hi.to_double(),
+                                   std::format("collinear point near {}", ref));
+                          t.expect(pt->polynomial.degree() == 5, "the quintic is the minimal polynomial");
                       }
-                      t.expect(pt->interval.lo.to_double() <= ref + 1e-11 &&
-                                   ref - 1e-11 <= pt->interval.hi.to_double(),
-                               std::format("collinear point near {}", ref));
-                      t.expect(pt->polynomial.degree() == 5, "the quintic is the minimal polynomial");
-                  }
+                  });
                   // L1 polynomial for mu = 1/10 is degree 5 with leading coefficient 1.
                   auto q1 = cel::cr3bp_collinear_polynomial(R(1, 10), cel::CollinearPoint::L1);
                   t.expect(q1.has_value() && q1->degree() == 5 && q1->leading_coefficient() == R(1),
@@ -366,13 +386,12 @@ auto main() -> int {
                   const Expr sin_i = Expr::apply("sin", {i});
                   const Expr cos_i = Expr::apply("cos", {i});
                   const Expr Rwant = Expr::product(
-                      {mu, J2, ipow(Re, 2), ipow(a, -3), Expr::power(one_m_e2, Expr::rational(-3, 2).value()),
-                       Expr::sum({Expr::rational(1, 2).value(),
-                                  Expr::product({Expr::rational(-3, 4).value(), ipow(sin_i, 2)})})});
-                  t.expect(nimblecas::expand(Expr::sum({*R, Expr::product({I(-1), Rwant})}))
-                               .value()
-                               .is_equivalent_to(I(0)),
-                           std::format("<R> closed form, got {}", R->to_string()));
+                      {mu, J2, ipow(Re, 2), ipow(a, -3), Expr::power(one_m_e2, expr_ratio(-3, 2)),
+                       Expr::sum({expr_ratio(1, 2),
+                                  Expr::product({expr_ratio(-3, 4), ipow(sin_i, 2)})})});
+                  t.expect_that(nimblecas::expand(Expr::sum({*R, Expr::product({I(-1), Rwant})})), [&](const auto& value) {
+                      return value.is_equivalent_to(I(0));
+                  }, std::format("<R> closed form, got {}", R->to_string()));
                   // Secular rates from Lagrange's planetary equations vs the textbook forms
                   // (n = sqrt(mu/a^3), p = a(1 - e^2)), each a proof modulo the adjoined roots.
                   auto rates = cel::lagrange_planetary_equations(*R);
@@ -380,17 +399,17 @@ auto main() -> int {
                   if (!rates) {
                       return;
                   }
-                  const Expr n = Expr::product({Expr::power(mu, Expr::rational(1, 2).value()),
-                                                Expr::power(a, Expr::rational(-3, 2).value())});
+                  const Expr n = Expr::product({Expr::power(mu, expr_ratio(1, 2)),
+                                                Expr::power(a, expr_ratio(-3, 2))});
                   const Expr p_m2 = Expr::product({ipow(a, -2), Expr::power(one_m_e2, I(-2))});
                   const Expr base = Expr::product({n, J2, ipow(Re, 2), p_m2});
-                  const Expr raan_want = Expr::product({Expr::rational(-3, 2).value(), base, cos_i});
+                  const Expr raan_want = Expr::product({expr_ratio(-3, 2), base, cos_i});
                   const Expr argp_want = Expr::product(
-                      {Expr::rational(3, 4).value(), base,
+                      {expr_ratio(3, 4), base,
                        Expr::sum({Expr::product({I(5), ipow(cos_i, 2)}), I(-1)})});
                   const Expr M_want = Expr::sum(
-                      {n, Expr::product({Expr::rational(3, 4).value(), base,
-                                         Expr::power(one_m_e2, Expr::rational(1, 2).value()),
+                      {n, Expr::product({expr_ratio(3, 4), base,
+                                         Expr::power(one_m_e2, expr_ratio(1, 2)),
                                          Expr::sum({Expr::product({I(3), ipow(cos_i, 2)}), I(-1)})})});
                   const std::vector<SquareRelation> rel{{"si", Expr::sum({I(1), Expr::product({I(-1), ipow(sym("ci"), 2)})})},
                                                          {"m", mu}, {"al", a}, {"w", one_m_e2}};
@@ -418,7 +437,7 @@ auto main() -> int {
                   t.expect(sys.has_value(), "Delaunay canonical equations");
                   if (sys) {
                       const Expr hdot_want = Expr::product(
-                          {Expr::rational(-3, 2).value(), ipow(mu, 4), J2, ipow(Re, 2), sym("H"),
+                          {expr_ratio(-3, 2), ipow(mu, 4), J2, ipow(Re, 2), sym("H"),
                            ipow(sym("L"), -3), ipow(sym("G"), -5)});
                       t.expect(nimblecas::is_zero_modulo(Expr::sum({sys->qdot[2], Expr::product({I(-1), hdot_want})}),
                                                          std::vector<SquareRelation>{})
@@ -433,9 +452,10 @@ auto main() -> int {
                       t.expect(proves(hd, raan_want), "Delaunay dh/dt == Lagrange dΩ/dt");
                       // Kepler part: dl/dt = ∂K/∂L at J2 = 0 is the mean motion mu^2/L^3.
                       const Expr ld = nimblecas::substitute(sys->qdot[0], J2, I(0));
-                      t.expect(simplify(ld).value().is_equivalent_to(
-                                   simplify(Expr::product({ipow(mu, 2), ipow(sym("L"), -3)})).value()),
-                               "dl/dt = mu^2 / L^3 = n");
+                      t.expect_that(zip_results(simplify(ld), simplify(Expr::product({ipow(mu, 2), ipow(sym("L"), -3)}))), [&](const auto& made) {
+                          const auto& [first, second] = made;
+                          return first.is_equivalent_to(second);
+                      }, "dl/dt = mu^2 / L^3 = n");
                   }
                   // Averaging is honest about what it cannot do.
                   t.expect(cel::mean_over_angle(sym("nu"), sym("nu")) == std::unexpected(MathError::not_implemented),
@@ -456,36 +476,36 @@ auto main() -> int {
                   auto drift = cel::cw_along_track_drift(sym("n"));
                   const Expr want = Expr::sum({Expr::product({I(-6), sym("n"), sym("x0")}),
                                                Expr::product({I(-3), sym("yd0")})});
-                  t.expect(drift.has_value() && drift->is_equivalent_to(nimblecas::expand(want).value()),
-                           std::format("drift rate -6 n x0 - 3 yd0, got {}",
-                                       drift ? drift->to_string() : "error"));
+                  t.expect_that(nimblecas::expand(want), [&](const auto& value) {
+                      return drift.has_value() && drift->is_equivalent_to(value);
+                  }, std::format("drift rate -6 n x0 - 3 yd0, got {}", drift ? drift->to_string() : "error"));
               })
         .test("manoeuvres_and_crossover_ratios",
               [&](TestContext& t) {
                   using nimblecas::BigInt;
                   using nimblecas::BigRational;
-                  const BigRational width =
-                      BigRational::make(BigInt::from_i64(1), BigInt::from_i64(1000000000000LL)).value();
-                  auto bp = cel::hohmann_biparabolic_crossover(width);
-                  t.expect(bp.has_value(), "Hohmann / bi-parabolic crossover derived");
-                  if (bp) {
-                      t.expect(bp->divides_norm, "the sextic divides the radical-free condition");
-                      t.expect(bp->value.irreducible, "the sextic is irreducible (minimal polynomial)");
-                      t.expect(bp->value.interval.lo.to_double() <= 11.938765472645905 + 1e-11 &&
-                                   11.938765472645905 - 1e-11 <= bp->value.interval.hi.to_double(),
-                               "crossover 11.9387654726...");
-                  }
-                  auto be = cel::hohmann_bielliptic_crossover(width);
-                  t.expect(be.has_value(), "Hohmann maximum / bi-elliptic crossover derived");
-                  if (be) {
-                      t.expect(be->divides_norm, "R^3 - 15R^2 - 9R - 1 divides the derivative's norm");
-                      t.expect(be->value.irreducible, "the cubic is irreducible");
-                      t.expect(be->value.interval.lo.to_double() <= 15.581718738763179 + 1e-11 &&
-                                   15.581718738763179 - 1e-11 <= be->value.interval.hi.to_double(),
-                               std::format("crossover 15.5817187845..., got ({}, {}]",
-                                           be->value.interval.lo.to_double(),
-                                           be->value.interval.hi.to_double()));
-                  }
+                  t.with(BigRational::make(BigInt::from_i64(1), BigInt::from_i64(1000000000000LL)), "make gives a value", [&](const BigRational& width) {
+                      auto bp = cel::hohmann_biparabolic_crossover(width);
+                      t.expect(bp.has_value(), "Hohmann / bi-parabolic crossover derived");
+                      if (bp) {
+                          t.expect(bp->divides_norm, "the sextic divides the radical-free condition");
+                          t.expect(bp->value.irreducible, "the sextic is irreducible (minimal polynomial)");
+                          t.expect(bp->value.interval.lo.to_double() <= 11.938765472645905 + 1e-11 &&
+                                       11.938765472645905 - 1e-11 <= bp->value.interval.hi.to_double(),
+                                   "crossover 11.9387654726...");
+                      }
+                      auto be = cel::hohmann_bielliptic_crossover(width);
+                      t.expect(be.has_value(), "Hohmann maximum / bi-elliptic crossover derived");
+                      if (be) {
+                          t.expect(be->divides_norm, "R^3 - 15R^2 - 9R - 1 divides the derivative's norm");
+                          t.expect(be->value.irreducible, "the cubic is irreducible");
+                          t.expect(be->value.interval.lo.to_double() <= 15.581718738763179 + 1e-11 &&
+                                       15.581718738763179 - 1e-11 <= be->value.interval.hi.to_double(),
+                                   std::format("crossover 15.5817187845..., got ({}, {}]",
+                                               be->value.interval.lo.to_double(),
+                                               be->value.interval.hi.to_double()));
+                      }
+                  });
                   // Bi-elliptic with rb = r2 degenerates to Hohmann (numeric, R = 20).
                   const auto num = [](const Expr& u) {
                       auto c = nimblecas::to_cpp(u);

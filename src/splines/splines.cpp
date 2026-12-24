@@ -5,6 +5,7 @@ module nimblecas.splines;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.ratpoly;
 import nimblecas.bandsolve;
 import nimblecas.rational_tools;

@@ -23,8 +23,6 @@ export module nimblecas.modgcd_dist;
 import std;
 import nimblecas.core;
 import nimblecas.polynomial;
-import nimblecas.bigint;
-import nimblecas.numbertheory;
 import nimblecas.taskdag;
 import nimblecas.modgcd;
 

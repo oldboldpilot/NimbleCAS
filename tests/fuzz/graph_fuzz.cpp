@@ -9,6 +9,7 @@ import nimblecas.core;
 import nimblecas.bigint;
 import nimblecas.fuzz;
 import nimblecas.graph;
+import nimblecas.graph.spanning_trees;
 
 using namespace nimblecas;
 
@@ -28,8 +29,7 @@ auto holds(bool condition, std::string_view what) -> fuzz::Verdict {
 
 auto rebuilt(const Graph& g, std::size_t n, std::vector<Edge> edges) -> Graph {
     return Graph::make(n, std::move(edges),
-                       g.is_directed() ? Directedness::directed : Directedness::undirected)
-        .value();
+                       g.is_directed() ? Directedness::directed : Directedness::undirected).value_or(Graph{});
 }
 
 // Fewer edges, fewer vertices, plainer weights.
@@ -81,8 +81,7 @@ auto graphs(std::size_t max_n, std::size_t max_m, Shape shape,
                         shape == Shape::directed || (shape == Shape::either && s.chance(0.5));
                     return Graph::make(n, std::move(edges),
                                        directed ? Directedness::directed
-                                                : Directedness::undirected)
-                        .value();
+                                                : Directedness::undirected).value_or(Graph{});
                 },
             .simpler = smaller};
 }
@@ -113,8 +112,7 @@ auto regular_graphs(std::size_t n, std::size_t degree, bool directed) -> fuzz::D
                     }
                     return Graph::make(n, std::move(edges),
                                        directed ? Directedness::directed
-                                                : Directedness::undirected)
-                        .value();
+                                                : Directedness::undirected).value_or(Graph{});
                 }};
 }
 
@@ -134,7 +132,7 @@ auto three_colourable_graphs() -> fuzz::Domain<Graph> {
                             }
                         }
                     }
-                    return Graph::make(n, std::move(edges)).value();
+                    return Graph::make(n, std::move(edges)).value_or(Graph{});
                 },
             .simpler = smaller};
 }
@@ -733,8 +731,11 @@ auto cost_flow(const Graph& g, const Longs& costs, std::int64_t limit) -> fuzz::
             usable.push_back({edge(g, i).from, edge(g, i).to, price[i]});
         }
     }
-    const Graph costly = Graph::make(n, usable, Directedness::directed).value();
-    if (!floyd_warshall(costly)->negative_cycle.empty()) {
+    const auto costly = Graph::make(n, usable, Directedness::directed);
+    if (!costly) { return "make gives an error"; }
+    const auto floyd_warshall_result = floyd_warshall(*costly);
+    if (!floyd_warshall_result) { return "floyd_warshall gives an error"; }
+    if (!floyd_warshall_result->negative_cycle.empty()) {
         return holds(!f && f == std::unexpected(MathError::not_implemented), "negative cycle accepted");
     }
     if (!f) {
@@ -776,7 +777,7 @@ auto crossed_diamond(const Longs& capacity, const Longs& price, std::int64_t lim
     for (std::size_t i = 0; i < edges.size(); ++i) {
         edges[i].weight = capacity.at(i);
     }
-    return cost_flow(Graph::make(4, edges, Directedness::directed).value(), price, limit);
+    return Graph::make(4, edges, Directedness::directed).transform([&](const auto& value) -> fuzz::Verdict { return cost_flow(value, price, limit); }).value_or(fuzz::Verdict{"make gives an error"});
 }
 
 auto harder_colouring(const Graph& g) -> fuzz::Verdict {
@@ -828,10 +829,11 @@ auto general_matching(const Graph& g) -> fuzz::Verdict {
             kept.push_back(e);
         }
     }
-    const auto c = connected_components(Graph::make(g.vertex_count(), kept).value()).value();
-    std::vector<std::size_t> size(c.count, 0);
+    const auto c = Graph::make(g.vertex_count(), kept).and_then([&](const auto& value) { return connected_components(value); });
+    if (!c) { return "make gives an error"; }
+    std::vector<std::size_t> size(c->count, 0);
     for (Vertex v = 0; v < g.vertex_count(); ++v) {
-        size[c.label[v]] += barred(v) ? 0U : 1U;
+        size[c->label[v]] += barred(v) ? 0U : 1U;
     }
     const auto odd = static_cast<std::size_t>(
         std::ranges::count_if(size, [](std::size_t s) { return s % 2 == 1; }));
@@ -1065,21 +1067,25 @@ auto generators(std::int64_t n, std::int64_t k) -> fuzz::Verdict {
     if (!full || !path || !grid || cycle.has_value() != (a >= 3)) {
         return "refused";
     }
-    if (full->edge_count() != a * (a == 0 ? 0 : a - 1) / 2 ||
-        maximum_clique(*full)->vertices.size() != a) {
+    if (full->edge_count() != a * (a == 0 ? 0 : a - 1) / 2) {
+        return "complete graph";
+    }
+    const auto maximum_clique_result = maximum_clique(*full);
+    if (!maximum_clique_result) { return "maximum_clique gives an error"; }
+    if (maximum_clique_result->vertices.size() != a) {
         return "complete graph";
     }
     if (path->edge_count() != (a == 0 ? 0 : a - 1) ||
         connected_components(*path)->count != (a == 0 ? 0U : 1U)) {
         return "path";
     }
-    if (cycle && (cycle->edge_count() != a || !cut_structure(*cycle)->bridges.empty())) {
+    if (cycle && (cycle->edge_count() != a || cut_structure(*cycle).transform([](const auto& cuts) { return cuts.bridges.empty(); }) != true)) {
         return "cycle";
     }
     const std::size_t expected = a == 0 || b == 0 ? 0 : a * (b - 1) + b * (a - 1);
-    return holds(grid->vertex_count() == a * b && grid->edge_count() == expected &&
-                     bipartition(*grid)->odd_cycle.empty(),
-                 "grid");
+    return bipartition(*grid).transform([&](const auto& value) -> fuzz::Verdict { return holds(grid->vertex_count() == a * b && grid->edge_count() == expected &&
+                     value.odd_cycle.empty(),
+                 "grid"); }).value_or(fuzz::Verdict{"bipartition gives an error"});
 }
 
 auto value_type(const Graph& g) -> fuzz::Verdict {

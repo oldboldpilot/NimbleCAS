@@ -5,17 +5,14 @@ module nimblecas.pde_analysis;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.symbolic;
 import nimblecas.simplify;
 import nimblecas.diff;
 import nimblecas.evalnum;
 import nimblecas.ratpoly;
-import nimblecas.bigint;
-import nimblecas.bigrational;
-import nimblecas.bigmatrix;
-import nimblecas.normal_forms;
 import nimblecas.odesolve;
-import nimblecas.tensor_algebra;
+import nimblecas.tensor_algebra.zero;
 
 namespace nimblecas {
 namespace {
@@ -355,46 +352,21 @@ auto principal_part(const Pde& pde) -> Result<std::vector<std::vector<Expr>>> {
     }).and_then([&]() -> Result<Rows> { return std::move(out); });
 }
 
-auto classify_pde(const Pde& pde, std::span<const std::pair<std::string, Rational>> at) -> Result<SecondOrderType> {
-    std::vector<std::pair<std::string, Expr>> values;
-    return try_for_each(at, [&](const auto& entry) -> Result<void> {
+
+auto principal_part_at(const Pde& pde, std::span<const std::pair<std::string, Rational>> at) -> Result<std::vector<std::vector<Rational>>> {
+    return try_transform(at, [](const auto& entry) {
         const auto& [name, value] = entry;
-        return Expr::rational(value.numerator(), value.denominator()).transform([&](auto e) { values.emplace_back(name, std::move(e)); });
-    }).and_then([&] { return principal_part(pde); }).and_then([&](const auto& part) -> Result<SecondOrderType> {
-        std::vector<std::vector<BigRational>> rows;
-        return try_find_first(part, [&](const auto& row) -> Result<std::optional<SecondOrderType>> {
-            rows.emplace_back();
-            return try_find_first(row, [&](const Expr& e) -> Result<std::optional<std::optional<SecondOrderType>>> {
-                const Expr here = substitute_symbols(e, values);
-                auto names = symbols_in(here);
-                names.erase("pi");
-                names.erase("e");
-                if (!names.empty()) {
-                    return domain<SecondOrderType>();
-                }
-                return rational_value(here).and_then([&](const auto& v) { return BigRational::make(BigInt::from_i64(v.numerator()), BigInt::from_i64(v.denominator())); }).and_then([&](auto big) -> Result<std::optional<std::optional<SecondOrderType>>> {
-                    rows.back().push_back(std::move(big));
-                    return {};
+        return Expr::rational(value.numerator(), value.denominator()).transform([&](Expr e) { return std::pair{name, std::move(e)}; });
+    }).and_then([&](const std::vector<std::pair<std::string, Expr>>& values) {
+        return principal_part(pde).and_then([&](const auto& part) {
+            return try_transform(part, [&](const auto& row) {
+                return try_transform(row, [&](const Expr& e) -> Result<Rational> {
+                    const Expr here = substitute_symbols(e, values);
+                    auto names = symbols_in(here);
+                    names.erase("pi");
+                    names.erase("e");
+                    return names.empty() ? rational_value(here) : domain<Rational>();
                 });
-            }).and_then([&](auto settled) -> Result<std::optional<SecondOrderType>> {
-                if (settled) {
-                    return *std::move(settled);
-                }
-                return {};
-            });
-        }).and_then([&](auto decided) -> Result<SecondOrderType> {
-            if (decided) {
-                return *std::move(decided);
-            }
-            return BigMatrix::from_rows(std::move(rows)).and_then(congruence_diagonalization).transform([](const CongruenceDiagonal& d) {
-                SecondOrderType out{.positive = d.positive, .negative = d.negative, .zero = d.zero, .transform = d.transform};
-                const std::size_t low = std::min(d.positive, d.negative);
-                if (d.zero == 0) {
-                    out.type = low == 0 ? PdeType::elliptic : low == 1 ? PdeType::hyperbolic : PdeType::ultrahyperbolic;
-                } else if (d.zero == 1 && low == 0 && d.positive + d.negative > 0) {
-                    out.type = PdeType::parabolic;
-                }
-                return out;
             });
         });
     });

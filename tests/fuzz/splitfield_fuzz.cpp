@@ -12,7 +12,7 @@ import nimblecas.algnum;
 import nimblecas.algpoly;
 import nimblecas.ratpoly;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.ratpoly;
 import nimblecas.splitfield;
 
 using namespace nimblecas;

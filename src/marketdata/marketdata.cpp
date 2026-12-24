@@ -5,6 +5,7 @@ module nimblecas.marketdata;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import fastjson;
 
 namespace nimblecas::marketdata {

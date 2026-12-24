@@ -5,6 +5,7 @@ module nimblecas.game_search;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigmatrix;
 import nimblecas.bigrational;
 

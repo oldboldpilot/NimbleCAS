@@ -8,10 +8,10 @@ import std;
 import nimblecas.core;
 import nimblecas.bigint;
 import nimblecas.bigrational;
-import nimblecas.bigratpoly;
 import nimblecas.contfrac;
 import nimblecas.fuzz;
 import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.ratpoly;
 import nimblecas.ratpoly;
 
 using namespace nimblecas;

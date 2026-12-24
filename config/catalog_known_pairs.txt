@@ -105,8 +105,6 @@ collocation.to_coefficients polynomial.Polynomial::coefficients
 collocation.to_coefficients ratpoly.RationalPoly::coefficients
 combinatorial_generation.permutations_of combinatorics.permutations
 complex_expressions.eval_complex numeric.eval
-complex_expressions.prove_complex_zero tensor_algebra.prove_all_zero
-complex_expressions.prove_complex_zero tensor_algebra.prove_zero
 constants.e elliptic_integrals.complex_elliptic_e
 constants.e special.elliptic_e
 control.evaluate_exact bigratpoly.BigRationalPoly::evaluate
@@ -158,7 +156,6 @@ elliptic_integrals.complex_carlson_rd special.carlson_rd
 elliptic_integrals.complex_carlson_rf special.carlson_rf
 elliptic_integrals.elliptic_d_inc special.elliptic_e_inc
 elliptic_integrals.elliptic_d_inc special.elliptic_pi_inc
-expr_operators.exact_expr rsolve.rational_expr
 expr_operators.exp_of padic.exp
 expr_operators.exp_of probdist.exponential
 extrapolation.theta theta_functions.complex_theta
@@ -311,11 +308,7 @@ pde_separation.bessel_j_zero special.complex_bessel_j
 pde_separation.bessel_j_zero special.sph_bessel_j
 pfd.square_free_factorization polyexpr.square_free_factor
 pfd.square_free_factorization polynomial.Polynomial::square_free_factorization
-polyexpr.from_polynomial ratpoly.RationalPoly::from_polynomial
-polyexpr.from_polynomial ratpoly.RationalPoly::to_polynomial
 polyexpr.square_free_factor polynomial.Polynomial::square_free_factorization
-polyexpr.to_polynomial ratpoly.RationalPoly::from_polynomial
-polyexpr.to_polynomial ratpoly.RationalPoly::to_polynomial
 portfolio.efficient_portfolio riskextra.constrained_efficient_portfolio
 probdist.raw_moment stats.raw_moment
 q_functions.basic_hypergeometric q_polynomials.exact_basic_hypergeometric

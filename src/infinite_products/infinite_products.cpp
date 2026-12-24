@@ -5,6 +5,7 @@ module nimblecas.infinite_products;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.symbolic;
 import nimblecas.simplify;
 import nimblecas.expr_operators;

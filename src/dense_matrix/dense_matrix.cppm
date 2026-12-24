@@ -148,7 +148,9 @@ private:
     std::vector<T> entries_;
 };
 
+using ComplexDouble = std::complex<double>;
+using ComplexVector = std::vector<ComplexDouble>;
 using RealMatrix = RowMatrix<double>;
-using DenseMatrix = RowMatrix<std::complex<double>>;
+using DenseMatrix = RowMatrix<ComplexDouble>;
 
 }  // namespace nimblecas

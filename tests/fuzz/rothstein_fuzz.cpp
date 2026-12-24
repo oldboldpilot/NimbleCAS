@@ -10,8 +10,9 @@ import nimblecas.algnum;
 import nimblecas.algpoly;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
+import nimblecas.bigratpoly.ratpoly;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.ratpoly;
 import nimblecas.ratpoly;
 import nimblecas.rothstein;
 
@@ -23,7 +24,7 @@ auto holds(bool condition, std::string_view what) -> fuzz::Verdict {
     return condition ? fuzz::pass() : fuzz::Verdict{std::string{what}};
 }
 
-auto big(const RationalPoly& p) -> BigRationalPoly { return BigRationalPoly::from_ratpoly(p); }
+auto big(const RationalPoly& p) -> BigRationalPoly { return to_bigratpoly(p); }
 
 auto wide(const Rational& r) -> BigRational { return big(RationalPoly::constant(r)).coefficient(0); }
 
@@ -98,12 +99,13 @@ struct Problem {
 auto reduce(const RationalPoly& a, const RationalPoly& b) -> Problem {
     const auto g = *big(a).gcd(big(b));
     const auto d = big(b).divide(g)->quotient;
-    const auto unit = *d.leading_coefficient().reciprocal();
-    Problem out{.a = big(a).divide(g)->quotient.scale(unit), .d = d.scale(unit),
-                .square_free = false, .proper = false};
-    out.square_free = out.d.degree() < 1 || out.d.gcd(out.d.derivative())->degree() == 0;
-    out.proper = out.a.degree() < out.d.degree();
-    return out;
+    return d.leading_coefficient().reciprocal().transform([&](const auto& unit) -> Problem {
+        Problem out{.a = big(a).divide(g)->quotient.scale(unit), .d = d.scale(unit),
+                    .square_free = false, .proper = false};
+        out.square_free = out.d.degree() < 1 || out.d.gcd(out.d.derivative())->degree() == 0;
+        out.proper = out.a.degree() < out.d.degree();
+        return out;
+    }).value_or(Problem{});
 }
 
 auto integrates(const RationalPoly& a, const RationalPoly& b) -> fuzz::Verdict {
@@ -130,7 +132,7 @@ auto integrates(const RationalPoly& a, const RationalPoly& b) -> fuzz::Verdict {
         return holds(full.error() != MathError::domain_error, "the completeness check failed");
     }
     auto sum = rational_sum(full->rational_terms, p.d);
-    const auto d = p.d.to_ratpoly();
+    const auto d = to_ratpoly(p.d);
     for (const AlgebraicLogTerm& term : full->algebraic_terms) {
         const auto part = d ? block(term, *d) : std::nullopt;
         if (!sum || !part) {
@@ -161,9 +163,9 @@ auto distinct_factors(const RationalPoly& a, const std::vector<std::int64_t>& pi
     for (const std::int64_t i : std::set<std::int64_t>(picks.begin(), picks.end())) {
         d = d.multiply(pieces.at(static_cast<std::size_t>(i)));
     }
-    const auto narrow = d.to_ratpoly();
+    const auto narrow = to_ratpoly(d);
     const auto rest = big(a).divide(d);
-    const auto top = rest->remainder.to_ratpoly();
+    const auto top = to_ratpoly(rest->remainder);
     if (!narrow || !top || top->is_zero()) {
         return fuzz::skip();
     }

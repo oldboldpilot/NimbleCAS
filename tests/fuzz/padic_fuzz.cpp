@@ -12,7 +12,7 @@ import nimblecas.bigrational;
 import nimblecas.padic;
 import nimblecas.integers;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.ratpoly;
 
 using namespace nimblecas;
 using namespace nimblecas::padic;
@@ -27,7 +27,7 @@ auto holds(bool condition, std::string_view what) -> fuzz::Verdict {
 }
 auto big(i64 v) -> BigInt { return BigInt::from_i64(v); }
 auto rat(i64 num, i64 den = 1) -> BigRational {
-    return BigRational::make(big(num), big(den)).value();
+    return BigRational::make(big(num), big(den)).value_or(BigRational::from_int(-987654321));
 }
 constexpr std::array<u64, 7> kPrimes{2, 3, 5, 7, 11, 13, 101};
 auto prime_at(i64 index) -> u64 {
@@ -138,10 +138,10 @@ auto digits_round_trip(i64 pi, i64 v, i64 u, i64 n) -> fuzz::Verdict {
         value = value + place * BigInt::from_u64(d);
         place = place * BigInt::from_u64(p);
     }
-    return holds(digits.size() == x->relative_precision() && value == x->unit() &&
+    return x->unit().mod(BigInt::from_u64(p)).transform([&](const auto& got) -> fuzz::Verdict { return holds(digits.size() == x->relative_precision() && value == x->unit() &&
                      !x->to_string().empty() && x->unit().sign() > 0 &&
-                     !x->unit().mod(BigInt::from_u64(p))->is_zero(),
-                 "digits do not give the unit");
+                     !got.is_zero(),
+                 "digits do not give the unit"); }).value_or(fuzz::Verdict{"mod gives an error"});
 }
 
 auto polynomial_value(const std::vector<BigInt>& f, const Padic& x) -> Result<Padic> {
@@ -221,7 +221,7 @@ auto hensel(i64 pi, i64 c0, i64 c1, i64 c2, i64 c3, i64 r) -> fuzz::Verdict {
         for (const BigInt& c : std::views::reverse(g)) {
             sum = sum * v + c;
         }
-        return sum.mod(prime).value();
+        return sum.mod(prime).value_or(BigInt::from_i64(-987654321));
     };
     const std::vector<BigInt> df{big(c1), big(2 * c2), big(3 * c3)};
     const bool simple = at(f, big(r)).is_zero() && !at(df, big(r)).is_zero();
@@ -232,10 +232,10 @@ auto hensel(i64 pi, i64 c0, i64 c1, i64 c2, i64 c3, i64 r) -> fuzz::Verdict {
         return fuzz::skip();  // the zero polynomial
     }
     const auto value = polynomial_value(f, *x);
-    return holds(value && value->is_zero() &&
-                     x->congruent(*Padic::from_parts(p, 0, big(r), 1)) == true &&
+    return Padic::from_parts(p, 0, big(r), 1).transform([&](const auto& got) -> fuzz::Verdict { return holds(value && value->is_zero() &&
+                     x->congruent(got) == true &&
                      x->absolute_precision() == 9,
-                 "not a root, or not r modulo p, or the wrong precision");
+                 "not a root, or not r modulo p, or the wrong precision"); }).value_or(fuzz::Verdict{"from_parts gives an error"});
 }
 auto square_roots(i64 pi, i64 v, i64 u, i64 n) -> fuzz::Verdict {
     const auto x = make(pi, v, u, n);
@@ -251,7 +251,9 @@ auto square_roots(i64 pi, i64 v, i64 u, i64 n) -> fuzz::Verdict {
     // Euler's criterion on the unit, and u = 1 mod 8 for p = 2.
     if (!x->is_zero() && (x->relative_precision() >= 3 || p != 2)) {
         bool square = *x->valuation() % 2 == 0;
-        const auto u = std::stoll(x->unit().mod(BigInt::from_u64(p == 2 ? 8 : p))->to_string());
+        const auto mod_result = x->unit().mod(BigInt::from_u64(p == 2 ? 8 : p));
+        if (!mod_result) { return "mod gives an error"; }
+        const auto u = std::stoll(mod_result->to_string());
         if (p == 2) {
             square = square && u == 1;
         } else {
@@ -295,8 +297,8 @@ auto teichmuller_laws(i64 pi, i64 u, i64 w, i64 n) -> fuzz::Verdict {
         return fuzz::pass();
     }
     const auto ab = a->multiply(*b);
-    return holds(teichmuller(*ab) && teichmuller(*ab)->congruent(*ta->multiply(*tb)) == true,
-                 "omega(a b) != omega(a) omega(b)");
+    return teichmuller(*ab).transform([&](const auto& value) -> fuzz::Verdict { return holds(teichmuller(*ab) && value.congruent(*ta->multiply(*tb)) == true,
+                 "omega(a b) != omega(a) omega(b)"); }).value_or(fuzz::Verdict{"teichmuller gives an error"});
 }
 auto exponentials(i64 pi, i64 u, i64 w, i64 n) -> fuzz::Verdict {
     const u64 p = prime_at(pi);
@@ -390,20 +392,32 @@ auto hilbert_laws(i64 a, i64 b, i64 c, i64 num, i64 pi) -> fuzz::Verdict {
         return fuzz::skip();
     }
     const u64 p = prime_at(pi);
-    const auto h = [&](i64 x, i64 y) { return *hilbert_symbol(rat(x), rat(y), p); };
-    const auto g = [&](i64 x, i64 y) { return *hilbert_symbol(rat(x), rat(y), prime_at(pi + 1)); };
-    if (h(a, b) != h(b, a) || h(a, b * c) != h(a, b) * h(a, c) || h(a, -a) != 1 ||
+    const auto h = [&](i64 x, i64 y) { return hilbert_symbol(rat(x), rat(y), p); };
+    const auto h_result = h(a, b);
+    const auto h_result_2 = h(b, a);
+    if (!h_result || !h_result_2) { return "h gives an error"; }
+    if (*h_result != *h_result_2) {
+        return "symmetry, bimultiplicativity or (a,-a) = (a,1-a) = 1";
+    }
+    const auto h_result_3 = h(a, b * c);
+    const auto h_result_4 = h(a, b);
+    const auto h_result_5 = h(a, c);
+    if (!h_result_3 || !h_result_4 || !h_result_5) { return "h gives an error"; }
+    if (*h_result_3 != *h_result_4 * *h_result_5) {
+        return "symmetry, bimultiplicativity or (a,-a) = (a,1-a) = 1";
+    }
+    if (h(a, -a) != 1 ||
         h(a, 1) != 1 || (a != 1 && h(a, 1 - a) != 1)) {
         return "symmetry, bimultiplicativity or (a,-a) = (a,1-a) = 1";
     }
-    (void)g;
     // The symbol depends on squares only.
     const auto scaled = hilbert_symbol(rat(a * num * num), rat(b), p);
     if (!scaled || *scaled != h(a, b)) {
         return "depends on more than the square class";
     }
     // The product formula over the infinite place and the primes dividing 2 a b.
-    int product = *hilbert_symbol_real(rat(a), rat(b));
+    auto product = hilbert_symbol_real(rat(a), rat(b));
+    if (!product) { return "hilbert_symbol_real gives an error"; }
     const auto f = integers::factor(big(a) * big(b));
     if (!f) {
         return "refused to factor";
@@ -413,9 +427,11 @@ auto hilbert_laws(i64 a, i64 b, i64 c, i64 num, i64 pi) -> fuzz::Verdict {
         primes.insert(std::stoull(pp.prime.to_string()));
     }
     for (const u64 q : primes) {
-        product *= *hilbert_symbol(rat(a), rat(b), q);
+        const auto hilbert_symbol_result = hilbert_symbol(rat(a), rat(b), q);
+        if (!hilbert_symbol_result) { return "hilbert_symbol gives an error"; }
+        *product *= *hilbert_symbol_result;
     }
-    return holds(product == 1, "the product formula fails");
+    return holds(*product == 1, "the product formula fails");
 }
 
 auto form_from(const std::vector<i64>& c) -> std::vector<BigRational> {
@@ -491,11 +507,11 @@ auto global_isotropy(const std::vector<i64>& c) -> fuzz::Verdict {
     }
     // Isotropic over Q means isotropic over R and every Q_p.
     if (*iso) {
-        if (!*isotropic_over_r(a)) {
+        if (isotropic_over_r(a) != true) {
             return "isotropic over Q but not over R";
         }
         for (const u64 p : {2, 3, 5, 7}) {
-            if (!*isotropic_over_qp(a, p)) {
+            if (isotropic_over_qp(a, p) != true) {
                 return "isotropic over Q but not over Q_p";
             }
         }

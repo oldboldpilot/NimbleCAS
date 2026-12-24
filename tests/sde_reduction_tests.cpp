@@ -5,7 +5,6 @@
 
 import std;
 import nimblecas.core;
-import nimblecas.ratpoly;
 import nimblecas.symbolic;
 import nimblecas.reader;
 import nimblecas.stochastic_calculus;
@@ -21,7 +20,7 @@ using testing::TestSuite;
 
 namespace {
 
-auto e(std::string_view text) -> Expr { return parse(text).value(); }
+auto e(std::string_view text) -> Expr { return parse(text).value_or(Expr::symbol("missing")); }
 auto sde(std::string_view a, std::string_view b) -> Sde { return {.variables = {"x"}, .drift = {e(a)}, .noise = {{e(b)}}}; }
 
 auto solutions(TestContext& t) -> void {
@@ -35,21 +34,24 @@ auto solutions(TestContext& t) -> void {
 }
 auto reductions(TestContext& t) -> void {
     // The stochastic equation of Verhulst: Y = 1 / X is linear.
-    const auto v = reduce_autonomous(sde("m*x - x^2", "s*x")).value();
-    expect_values(t, v.transform, "1/x", "transform");
-    expect_values(t, v.linear.drift_slope, "s^2 - m", "drift slope");
-    expect_values(t, v.linear.drift_level, "1", "drift level");
-    expect_values(t, v.linear.noise_slope, "-s", "noise slope");
+    t.with(reduce_autonomous(sde("m*x - x^2", "s*x")), "reduce_autonomous gives a value", [&](const auto& v) {
+        expect_values(t, v.transform, "1/x", "transform");
+        expect_values(t, v.linear.drift_slope, "s^2 - m", "drift slope");
+        expect_values(t, v.linear.drift_level, "1", "drift level");
+        expect_values(t, v.linear.noise_slope, "-s", "noise slope");
+    });
     // The square root process with 4 k q = s^2: twice the root over s is an Ornstein-Uhlenbeck process.
-    const auto r = reduce_autonomous(sde("1/4 - k*x", "x^(1/2)")).value();
-    expect_values(t, r.transform, "2*x^(1/2)", "transform");
-    expect_values(t, r.linear.drift_slope, "-k/2", "drift slope");
-    expect_values(t, r.linear.noise_level, "1", "noise level");
+    t.with(reduce_autonomous(sde("1/4 - k*x", "x^(1/2)")), "reduce_autonomous gives a value", [&](const auto& r) {
+        expect_values(t, r.transform, "2*x^(1/2)", "transform");
+        expect_values(t, r.linear.drift_slope, "-k/2", "drift slope");
+        expect_values(t, r.linear.noise_level, "1", "noise level");
+    });
     // Coefficients with the time: dX = (2 X / (1 + t) + (1 + t)^2) dt + (1 + t)^2 dW, Y = X / (1 + t)^2.
-    const auto g = reduce_to_additive(sde("2*x/(1 + t) + b*(1 + t)^2", "(1 + t)^2")).value();
-    const Expr scale = g.linear.noise_level;
-    expect_values(t, g.transform / scale, "x/(1 + t)^2", "transform");
-    expect_values(t, g.linear.drift_level / scale, "b", "drift");
+    t.with(reduce_to_additive(sde("2*x/(1 + t) + b*(1 + t)^2", "(1 + t)^2")), "reduce_to_additive gives a value", [&](const auto& g) {
+        const Expr scale = g.linear.noise_level;
+        expect_values(t, g.transform / scale, "x/(1 + t)^2", "transform");
+        expect_values(t, g.linear.drift_level / scale, "b", "drift");
+    });
 }
 auto verdicts(TestContext& t) -> void {
     t.expect(autonomous_reducibility(sde("x^3", "1")) == Reducibility::irreducible, "a cubic drift");

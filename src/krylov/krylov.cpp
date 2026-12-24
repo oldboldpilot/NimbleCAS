@@ -5,8 +5,10 @@ module nimblecas.krylov;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.ratpoly;
 import nimblecas.matrix;
+import nimblecas.krylov.iteration;
 
 namespace nimblecas {
 namespace {

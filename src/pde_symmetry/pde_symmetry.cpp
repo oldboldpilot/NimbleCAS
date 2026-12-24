@@ -5,6 +5,7 @@ module nimblecas.pde_symmetry;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.symbolic;
 import nimblecas.simplify;
 import nimblecas.diff;
@@ -13,6 +14,7 @@ import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.mvpoly;
 import nimblecas.tensor_algebra;
+import nimblecas.tensor_algebra.zero;
 import nimblecas.pde_analysis;
 import nimblecas.rational_null_space;
 
@@ -563,27 +565,23 @@ auto lie_bracket(const Pde& pde, const PointSymmetry& x, const PointSymmetry& y)
     };
     const auto a = entries(x);
     const auto b = entries(y);
-    PointSymmetry out;
-    for (const auto& [ai, bi] : std::views::zip(a, b)) {
+    return try_transform(std::views::zip(a, b), [&](const auto& components) {
+        const auto& [ai, bi] = components;
         std::vector<Expr> terms;
-        for (const auto& [name, aj, bj] : std::views::zip(names, a, b)) {
-            const auto da = differentiate(ai, name);
-            const auto db = differentiate(bi, name);
-            if (!da || !db) {
-                return make_error<PointSymmetry>(da ? db.error() : da.error());
-            }
-            terms.push_back(product(aj, *db));
-            terms.push_back(negative(product(bj, *da)));
-        }
-        auto entry = tidy(Expr::sum(std::move(terms)));
-        if (!entry) {
-            return make_error<PointSymmetry>(entry.error());
-        }
-        out.variables.push_back(std::move(*entry));
-    }
-    out.unknown = out.variables.back();
-    out.variables.pop_back();
-    return out;
+        return try_for_each(std::views::zip(names, a, b), [&](const auto& field) {
+            const auto& [name, aj, bj] = field;
+            return zip_results(differentiate(ai, name), differentiate(bi, name)).transform(unpacked([&](const Expr& da, const Expr& db) {
+                terms.push_back(product(aj, db));
+                terms.push_back(negative(product(bj, da)));
+            }));
+        }).and_then([&] { return tidy(Expr::sum(std::move(terms))); });
+    }).transform([](std::vector<Expr> made) {
+        PointSymmetry out;
+        out.unknown = std::move(made.back());
+        made.pop_back();
+        out.variables = std::move(made);
+        return out;
+    });
 }
 
 namespace {

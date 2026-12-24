@@ -40,6 +40,8 @@ auto polynomials(TestContext& t) -> void {
 auto numbers(TestContext& t) -> void {
     t.expect(bernoulli_number(60) == r("-1215233140483755572040304994079820246041491/56786730"), "B_60");
     t.expect(bernoulli_number(1) == r("-1/2") && bernoulli_number(9) == r("0"), "B_1 and B_9");
+    t.expect_that(bernoulli_numbers(60), [](const std::vector<BigRational>& v) { return v.size() == 61 && v.back() == r("-1215233140483755572040304994079820246041491/56786730"); }, "B_0 .. B_60");
+    t.expect_error(bernoulli_numbers(5001), MathError::not_implemented, "more than 5000");
     const auto list = [](auto f) { return std::views::iota(0, 10) | std::views::transform([&](int n) { return f(n).value_or(BigInt::from_i64(-999)).to_string(); }) | std::ranges::to<std::vector>(); };
     t.expect(list(genocchi_number) == std::vector<std::string>{"0", "1", "-1", "0", "1", "0", "-3", "0", "17", "0"}, "Genocchi numbers");
     t.expect(list(tangent_number) == std::vector<std::string>{"0", "1", "0", "2", "0", "16", "0", "272", "0", "7936"}, "tangent numbers");

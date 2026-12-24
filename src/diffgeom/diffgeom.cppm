@@ -12,7 +12,7 @@ import std;
 import nimblecas.core;
 import nimblecas.symbolic;
 import nimblecas.tensor;
-import nimblecas.tensor_algebra;
+import nimblecas.tensor_algebra.zero;
 import nimblecas.quadrature;
 
 export namespace nimblecas {

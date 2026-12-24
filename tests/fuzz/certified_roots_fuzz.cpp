@@ -88,12 +88,9 @@ auto wave(double frequency, double shift) -> fuzz::Verdict {
     return found->proved.size() == expected ? fuzz::pass() : std::format("{} zeros instead of {}", found->proved.size(), expected);
 }
 // Zeros that are Gaussian integers, so that the coefficients are exact.
-auto gaussian_integers(const std::vector<std::int64_t>& parts) -> fuzz::Verdict {
-    std::vector<Complex> zeros;
+auto hold_the_zeros(const std::vector<Complex>& zeros) -> fuzz::Verdict {
     std::vector<Complex> c{1.0};
-    for (std::size_t i = 0; i + 1 < parts.size(); i += 2) {
-        const Complex z{static_cast<double>(parts[i]), static_cast<double>(parts.at(i + 1))};
-        zeros.push_back(z);
+    for (const Complex z : zeros) {
         std::vector<Complex> next{0.0};
         std::ranges::copy(c, std::back_inserter(next));
         for (const auto& [n, old] : std::views::zip(next, c)) {
@@ -114,6 +111,24 @@ auto gaussian_integers(const std::vector<std::int64_t>& parts) -> fuzz::Verdict 
         total += d.count;
     }
     return total == zeros.size() ? fuzz::pass() : fuzz::Verdict{"the counts do not add up to the degree"};
+}
+auto gaussian_integers(const std::vector<std::int64_t>& parts) -> fuzz::Verdict {
+    std::vector<Complex> zeros;
+    for (std::size_t i = 0; i + 1 < parts.size(); i += 2) {
+        zeros.emplace_back(static_cast<double>(parts[i]), static_cast<double>(parts.at(i + 1)));
+    }
+    return hold_the_zeros(zeros);
+}
+// The approximations of a multiple zero lie on a circle around it, where a radius without the factor n is too small.
+auto repeated_zeros(std::int64_t a, std::int64_t b, std::int64_t k) -> fuzz::Verdict {
+    std::vector<Complex> zeros(static_cast<std::size_t>(k), Complex{static_cast<double>(b), static_cast<double>(1 - a)});
+    for (int order = 1; order <= 6; ++order) {
+        zeros.emplace_back(static_cast<double>(a), static_cast<double>(b));
+        if (auto verdict = hold_the_zeros(zeros)) {
+            return verdict;
+        }
+    }
+    return fuzz::pass();
 }
 auto contract(double a, double b, double width, const std::vector<std::complex<double>>& c) -> fuzz::Verdict {
     const RootSearchOptions options{.width = width, .max_boxes = 500};
@@ -141,6 +156,7 @@ auto main() -> int {
         .law("enclose_roots_wave", wave, reals(0.1, 60.0), reals(-10.0, 10.0))
         .law("enclose_solutions", line_and_circle, reals(-3.0, 3.0), reals(-6.0, 6.0), reals(0.1, 5.0))
         .law("polynomial_root_discs", gaussian_integers, fuzz::vectors_of(integers(-6, 6), 0, 12))
+        .law("polynomial_root_discs of repeated zeros", repeated_zeros, integers(-4, 4), integers(-4, 4), integers(0, 3))
         .law("contract", contract, any_real(), any_real(), reals(-0.1, 1.1), fuzz::vectors_of(fuzz::complex_of(any_real(), any_real()), 0, 12))
         .excluded("enclose_roots", "laws enclose_roots, enclose_roots_wave and contract")
         .excluded("enclose_solutions", "laws enclose_solutions and contract")

@@ -22,13 +22,15 @@ export module nimblecas.cayley_dickson;
 import std;
 import nimblecas.core;
 import nimblecas.bigrational;
-import nimblecas.quaternion;
-import nimblecas.symbolic;
 
 export namespace nimblecas {
 
+// The coefficients that there are. Expr is one with nimblecas.cayley_dickson.symbolic, so that only the users of symbolic
+// coefficients depend on nimblecas.symbolic.
 template <class S>
-concept CayleyDicksonScalar = std::same_as<S, double> || std::same_as<S, BigRational> || std::same_as<S, Expr>;
+inline constexpr bool kCayleyDicksonScalar = std::same_as<S, double> || std::same_as<S, BigRational>;
+template <class S>
+concept CayleyDicksonScalar = kCayleyDicksonScalar<S>;
 
 // e_i e_j = factor e_index.
 struct BasisProduct {
@@ -209,15 +211,5 @@ struct CayleyDicksonPolar {
     double angle = 0.0;
     CayleyDickson<double> axis;
 };
-
-// --- The types of nimblecas.quaternion ---------------------------------------------------------
-
-[[nodiscard]] auto as_cayley_dickson(const Quaternion<BigRational>& q) -> Result<CayleyDickson<BigRational>>;
-[[nodiscard]] auto as_cayley_dickson(const Quaternion<double>& q) -> Result<CayleyDickson<double>>;
-[[nodiscard]] auto as_cayley_dickson(const Octonion& x) -> Result<CayleyDickson<BigRational>>;
-// domain_error unless the algebra is that of the quaternions, or of the octonions, with every gamma = -1.
-[[nodiscard]] auto as_quaternion(const CayleyDickson<BigRational>& x) -> Result<Quaternion<BigRational>>;
-[[nodiscard]] auto as_quaternion(const CayleyDickson<double>& x) -> Result<Quaternion<double>>;
-[[nodiscard]] auto as_octonion(const CayleyDickson<BigRational>& x) -> Result<Octonion>;
 
 }  // namespace nimblecas

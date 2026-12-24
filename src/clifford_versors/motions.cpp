@@ -9,7 +9,7 @@ module nimblecas.clifford_versors;
 
 import std;
 import nimblecas.core;
-import nimblecas.bigrational;
+import nimblecas.railway;
 import nimblecas.clifford_algebra;
 import nimblecas.numeigen;
 import nimblecas.statbase;

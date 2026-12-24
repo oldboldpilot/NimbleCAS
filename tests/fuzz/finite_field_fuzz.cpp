@@ -6,6 +6,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigint;
 import nimblecas.finite_field;
 import nimblecas.fuzz;
@@ -35,25 +36,23 @@ constexpr std::array<Shape, 16> kShapes{{{2, 1}, {2, 2}, {2, 3}, {2, 4}, {3, 1},
 constexpr i64 kSmall = 12;
 
 auto field(i64 k) -> const Field& {
-    static const std::vector<Field> all = std::ranges::to<std::vector<Field>>(
-        kShapes | std::views::transform(
-                      [](const Shape& s) { return Field::extension(s.p, s.n).value(); }));
+    static const std::vector<Field> all = try_transform(kShapes, [](const Shape& s) { return Field::extension(s.p, s.n); }).value_or(std::vector<Field>{});  // at() fails for a missing one
     return all.at(static_cast<std::size_t>(k));
 }
 auto size_of(const Field& f) -> i64 { return std::stoll(f.order().to_string()); }
 // Spreads a pick over the whole field.
 auto element(const Field& f, i64 pick) -> Element {
     const BigInt spread = big(pick).pow(5).add(big(pick));
-    return f.from_index(spread.mod(f.order()).value()).value();
+    return spread.mod(f.order()).and_then([&](const auto& value) { return f.from_index(value); }).value_or(Element{});
 }
 // In a small field the pick is the index, so that 0 and 1 come up.
 auto small_element(const Field& f, i64 pick) -> Element {
-    return f.from_index(big(pick % size_of(f))).value();
+    return f.from_index(big(pick % size_of(f))).value_or(Element{});
 }
 auto everything(const Field& f) -> std::vector<Element> {
     std::vector<Element> out;
     for (i64 i = 0; i < size_of(f); ++i) {
-        out.push_back(f.from_index(big(i)).value());
+        out.push_back(f.from_index(big(i)).value_or(Element{}));
     }
     return out;
 }
@@ -66,26 +65,50 @@ auto axioms(i64 k, i64 x, i64 y, i64 z) -> fuzz::Verdict {
     const auto a = element(f, x);
     const auto b = element(f, y);
     const auto c = element(f, z);
-    const auto add = [&](const Element& u, const Element& v) { return f.add(u, v).value(); };
-    const auto mul = [&](const Element& u, const Element& v) { return f.multiply(u, v).value(); };
-    if (add(add(a, b), c) != add(a, add(b, c)) || mul(mul(a, b), c) != mul(a, mul(b, c))) {
+    const auto add = [&](const Element& u, const Element& v) { return f.add(u, v); };
+    const auto mul = [&](const Element& u, const Element& v) { return f.multiply(u, v); };
+    const auto add_result_4 = add(a, b).and_then([&](const auto& value) { return add(value, c); });
+    const auto add_result_5 = add(b, c).and_then([&](const auto& value) { return add(a, value); });
+    if (!add_result_4 || !add_result_5) { return "add gives an error"; }
+    if (*add_result_4 != *add_result_5) {
         return "not associative";
     }
-    if (mul(a, b) != mul(b, a) || add(a, b) != add(b, a)) {
+    const auto mul_result = mul(a, b).and_then([&](const auto& value) { return mul(value, c); });
+    const auto mul_result_2 = mul(b, c).and_then([&](const auto& value) { return mul(a, value); });
+    if (!mul_result || !mul_result_2) { return "mul gives an error"; }
+    if (*mul_result != *mul_result_2) {
+        return "not associative";
+    }
+    const auto mul_result_3 = mul(a, b);
+    const auto mul_result_4 = mul(b, a);
+    if (!mul_result_3 || !mul_result_4) { return "mul gives an error"; }
+    if (*mul_result_3 != *mul_result_4) {
         return "not commutative";
     }
-    if (mul(a, add(b, c)) != add(mul(a, b), mul(a, c))) {
+    const auto add_result = add(a, b);
+    const auto add_result_2 = add(b, a);
+    if (!add_result || !add_result_2) { return "add gives an error"; }
+    if (*add_result != *add_result_2) {
+        return "not commutative";
+    }
+    const auto apart = zip_results(mul(a, b), mul(a, c)).and_then(unpacked([&](const auto& x, const auto& y) { return add(x, y); }));
+    if (!apart || add(b, c).and_then([&](const auto& value) { return mul(a, value); }) != apart) {
         return "not distributive";
     }
     if (add(a, f.zero()) != a || mul(a, f.one()) != a ||
-        add(a, f.negate(a).value()) != f.zero() || f.subtract(add(a, b), b) != a) {
+        f.negate(a).and_then([&](const auto& value) { return add(a, value); }) != f.zero()) {
+        return "identities";
+    }
+    const auto add_result_3 = add(a, b);
+    if (!add_result_3) { return "add gives an error"; }
+    if (f.subtract(*add_result_3, b) != a) {
         return "identities";
     }
     if (is_zero(a)) {
         return holds(f.inverse(a) == std::unexpected(MathError::division_by_zero), "inverted 0");
     }
-    return holds(mul(a, f.inverse(a).value()) == f.one() && f.divide(mul(a, b), a) == b,
-                 "not a field");
+    return mul(a, b).transform([&](const auto& got) -> fuzz::Verdict { return holds(f.inverse(a).and_then([&](const auto& value) { return mul(a, value); }) == f.one() && f.divide(got, a) == b,
+                 "not a field"); }).value_or(fuzz::Verdict{"mul gives an error"});
 }
 
 auto structure(i64 k, i64 x, i64 y) -> fuzz::Verdict {
@@ -93,31 +116,50 @@ auto structure(i64 k, i64 x, i64 y) -> fuzz::Verdict {
     const auto a = element(f, x);
     const auto b = element(f, y);
     const u64 p = f.characteristic();
-    const auto sum = f.add(a, b).value();
-    const auto product = f.multiply(a, b).value();
+    const auto sum = f.add(a, b);
+    const auto product = f.multiply(a, b);
+    if (!sum || !product) { return "add or multiply gives an error"; }
     if (f.frobenius(a) != f.power(a, BigInt::from_u64(p)) ||
         f.frobenius(a, f.degree()) != a || f.power(a, f.order()) != a) {
         return "Frobenius";
     }
-    if (f.frobenius(sum) != f.add(f.frobenius(a).value(), f.frobenius(b).value())) {
+    const auto frobenius_result = f.frobenius(a);
+    const auto frobenius_result_2 = f.frobenius(b);
+    if (!frobenius_result || !frobenius_result_2) { return "frobenius gives an error"; }
+    if (f.frobenius(*sum) != f.add(*frobenius_result, *frobenius_result_2)) {
         return "Frobenius is not additive";
     }
-    if (f.trace(sum).value() != (f.trace(a).value() + f.trace(b).value()) % p ||
-        f.norm(product).value() != (f.norm(a).value() * f.norm(b).value()) % p) {
+    const auto trace_result = f.trace(*sum);
+    const auto trace_result_2 = f.trace(a);
+    const auto trace_result_3 = f.trace(b);
+    if (!trace_result || !trace_result_2 || !trace_result_3) { return "trace gives an error"; }
+    if (*trace_result != (*trace_result_2 + *trace_result_3) % p) {
         return "trace or norm";
     }
-    const auto orbit = f.conjugates(a).value();
-    const auto m = f.minimal_polynomial(a).value();
-    if (m.size() != orbit.size() + 1 || m.back() != 1 || f.degree() % orbit.size() != 0) {
+    const auto norm_result = f.norm(*product);
+    const auto norm_result_2 = f.norm(a);
+    const auto norm_result_3 = f.norm(b);
+    if (!norm_result || !norm_result_2 || !norm_result_3) { return "norm gives an error"; }
+    if (*norm_result != (*norm_result_2 * *norm_result_3) % p) {
+        return "trace or norm";
+    }
+    const auto orbit = f.conjugates(a);
+    const auto m = f.minimal_polynomial(a);
+    if (!orbit || !m) { return "conjugates or minimal_polynomial gives an error"; }
+    if (m->size() != orbit->size() + 1 || m->back() != 1 || f.degree() % orbit->size() != 0) {
         return "degree of the minimal polynomial";
     }
     Element value = f.zero();
-    for (const u64 c : m | std::views::reverse) {
-        value = f.add(f.multiply(value, a).value(), f.from_integer(static_cast<i64>(c))).value();
+    for (const u64 c : *m | std::views::reverse) {
+        const auto multiply_result = f.multiply(value, a).and_then([&](const auto& got) { return f.add(got, f.from_integer(static_cast<i64>(c))); });
+        if (!multiply_result) { return "multiply gives an error"; }
+        value = *multiply_result;
     }
-    const PolynomialRing prime(Field::extension(p, 1).value());
+    const auto extension_result = Field::extension(p, 1);
+    if (!extension_result) { return "extension gives an error"; }
+    const PolynomialRing prime(*extension_result);
     const auto as_poly = std::ranges::to<FieldPoly>(
-        m | std::views::transform([](u64 c) { return Element{c}; }));
+        *m | std::views::transform([](u64 c) { return Element{c}; }));
     return holds(is_zero(value) && prime.is_irreducible(as_poly) == true,
                  "not the minimal polynomial");
 }
@@ -131,7 +173,9 @@ auto conversions(i64 k, i64 x, i64 v) -> fuzz::Verdict {
     // The generator is a root of the modulus.
     Element at = f.zero();
     for (const u64 m : f.modulus() | std::views::reverse) {
-        at = f.add(f.multiply(at, f.generator()).value(), f.from_integer(static_cast<i64>(m))).value();
+        const auto multiply_result = f.multiply(at, f.generator()).and_then([&](const auto& value) { return f.add(value, f.from_integer(static_cast<i64>(m))); });
+        if (!multiply_result) { return "multiply gives an error"; }
+        at = *multiply_result;
     }
     return holds(is_zero(at) && index && f.from_index(*index) == a && f.contains(a) && f.contains(c) &&
                      c.front() == static_cast<u64>(((v % p) + p) % p) &&
@@ -153,7 +197,7 @@ auto groups(i64 k, i64 x, i64 y) -> fuzz::Verdict {
     }
     // The powers of g, by multiplication.
     std::vector<Element> powers{f.one()};
-    for (auto next = g; next != f.one(); next = f.multiply(next, g).value()) {
+    for (auto next = g; next != f.one(); next = f.multiply(next, g).value_or(f.one())) {
         powers.push_back(next);
     }
     const auto order = f.element_order(g);
@@ -199,16 +243,17 @@ auto large_logarithm(i64 x, i64 e) -> fuzz::Verdict {
     if (is_zero(g)) {
         return fuzz::skip();
     }
-    const auto a = f.power(g, big(e).pow(3)).value();
-    const auto log = f.discrete_log(g, a);
+    const auto a = f.power(g, big(e).pow(3));
+    if (!a) { return "power gives an error"; }
+    const auto log = f.discrete_log(g, *a);
     const auto order = f.element_order(g);
     if (!log || !*log || !order) {
         return "no logarithm";
     }
-    return holds(f.power(g, **log) == a && **log < *order && !(**log).is_negative() &&
+    return zip_results(f.power(g, big(e)), f.power(g, big(-e))).transform(unpacked([&](const auto& first, const auto& second) -> fuzz::Verdict { return holds(f.power(g, **log) == *a && **log < *order && !(**log).is_negative() &&
                      f.power(g, *order) == f.one() &&
-                     f.multiply(f.power(g, big(e)).value(), f.power(g, big(-e)).value()) == f.one(),
-                 "wrong logarithm");
+                     f.multiply(first, second) == f.one(),
+                 "wrong logarithm"); })).value_or(fuzz::Verdict{"power gives an error"});
 }
 
 // Whether a monic polynomial of degree at most 4 over GF(p) has no monic divisor, by trial.
@@ -224,11 +269,11 @@ auto irreducible_by_trial(const PolynomialRing& r, const FieldPoly& f) -> bool {
             FieldPoly g;
             i64 rest = tail;
             for (std::size_t i = 0; i < d; ++i) {
-                g.push_back(k.from_index(big(rest % q)).value());
+                g.push_back(k.from_index(big(rest % q)).value_or(Element{}));
                 rest /= q;
             }
             g.push_back(k.one());
-            if (r.divide(f, g).value().remainder.empty()) {
+            if (r.divide(f, g).transform([](const auto& parts) { return parts.remainder.empty(); }).value_or(true)) {
                 return false;
             }
         }
@@ -248,7 +293,9 @@ auto moduli(i64 p, i64 n, Picks c) -> fuzz::Verdict {
     if (!made) {
         return "refused";
     }
-    const PolynomialRing ring(Field::extension(up, 1).value());
+    const auto extension_result = Field::extension(up, 1);
+    if (!extension_result) { return "extension gives an error"; }
+    const PolynomialRing ring(*extension_result);
     const auto lift = [](const std::vector<u64>& m) {
         return std::ranges::to<FieldPoly>(
             m | std::views::transform([](u64 v) { return Element{v}; }));
@@ -272,7 +319,7 @@ auto polynomial(const PolynomialRing& r, const Picks& picks) -> FieldPoly {
     for (const i64 pick : picks) {
         f.push_back(small_element(r.field(), pick));
     }
-    return r.make(std::move(f)).value();
+    return r.make(std::move(f)).value_or(FieldPoly{});
 }
 
 auto ring_laws(i64 k, const Picks& a, const Picks& b, i64 x) -> fuzz::Verdict {
@@ -281,48 +328,66 @@ auto ring_laws(i64 k, const Picks& a, const Picks& b, i64 x) -> fuzz::Verdict {
     const auto f = polynomial(r, a);
     const auto g = polynomial(r, b);
     const auto at = small_element(base, x);
-    const auto eval = [&](const FieldPoly& h) { return r.evaluate(h, at).value(); };
-    const auto sum = r.add(f, g).value();
-    const auto product = r.multiply(f, g).value();
-    if (eval(sum) != base.add(eval(f), eval(g)).value() ||
-        eval(product) != base.multiply(eval(f), eval(g)).value() ||
-        r.subtract(sum, g) != f) {
+    const auto eval = [&](const FieldPoly& h) { return r.evaluate(h, at); };
+    const auto sum = r.add(f, g);
+    const auto product = r.multiply(f, g);
+    if (!sum || !product) { return "add or multiply gives an error"; }
+    const auto eval_result_2 = eval(*sum);
+    const auto zip_results_result_2 = zip_results(eval(f), eval(g)).and_then(unpacked([&](const auto& first, const auto& second) { return base.add(first, second); }));
+    if (!eval_result_2 || !zip_results_result_2) { return "eval or zip_results gives an error"; }
+    if (*eval_result_2 != *zip_results_result_2) {
+        return "not a ring";
+    }
+    const auto eval_result = eval(*product);
+    const auto zip_results_result = zip_results(eval(f), eval(g)).and_then(unpacked([&](const auto& first, const auto& second) { return base.multiply(first, second); }));
+    if (!eval_result || !zip_results_result) { return "eval or zip_results gives an error"; }
+    if (*eval_result != *zip_results_result ||
+        r.subtract(*sum, g) != f) {
         return "not a ring";
     }
     // (f g)' = f' g + f g'
-    const auto leibniz = r.add(r.multiply(r.derivative(f).value(), g).value(),
-                               r.multiply(f, r.derivative(g).value()).value());
-    if (r.derivative(product) != leibniz) {
+    const auto derivative_result = r.derivative(f).and_then([&](const auto& value) { return r.multiply(value, g); });
+    const auto derivative_result_2 = r.derivative(g).and_then([&](const auto& value) { return r.multiply(f, value); });
+    if (!derivative_result || !derivative_result_2) { return "derivative gives an error"; }
+    const auto leibniz = r.add(*derivative_result,
+                               *derivative_result_2);
+    if (r.derivative(*product) != leibniz) {
         return "derivative";
     }
     if (g.empty()) {
         return holds(r.divide(f, g) == std::unexpected(MathError::division_by_zero), "divided by 0");
     }
-    const auto d = r.divide(f, g).value();
-    if (r.add(r.multiply(d.quotient, g).value(), d.remainder) != f ||
-        d.remainder.size() >= g.size()) {
+    const auto d = r.divide(f, g);
+    if (!d) { return "divide gives an error"; }
+    const auto multiply_result = r.multiply(d->quotient, g);
+    if (!multiply_result) { return "multiply gives an error"; }
+    if (r.add(*multiply_result, d->remainder) != f ||
+        d->remainder.size() >= g.size()) {
         return "f != q g + r";
     }
-    const auto m = r.monic(g).value();
-    return holds(m.back() == base.one() &&
-                     r.multiply(m, FieldPoly{g.back()}) == g,
+    const auto m = r.monic(g);
+    if (!m) { return "monic gives an error"; }
+    return holds(m->back() == base.one() &&
+                     r.multiply(*m, FieldPoly{g.back()}) == g,
                  "monic");
 }
 
 auto gcds(i64 k, const Picks& a, const Picks& b, const Picks& c) -> fuzz::Verdict {
     const PolynomialRing r(field(k));
     const auto h = polynomial(r, c);
-    const auto f = r.multiply(polynomial(r, a), h).value();
-    const auto g = r.multiply(polynomial(r, b), h).value();
-    const auto d = r.gcd(f, g).value();
-    if (d.empty()) {
-        return holds(f.empty() && g.empty(), "gcd 0");
+    const auto f = r.multiply(polynomial(r, a), h);
+    const auto g = r.multiply(polynomial(r, b), h);
+    if (!f || !g) { return "multiply gives an error"; }
+    const auto d = r.gcd(*f, *g);
+    if (!d) { return "gcd gives an error"; }
+    if (d->empty()) {
+        return holds(f->empty() && g->empty(), "gcd 0");
     }
     const auto divides = [&](const FieldPoly& u, const FieldPoly& v) {
-        return r.divide(v, u).value().remainder.empty();
+        return r.divide(v, u).transform([&](const auto& value) { return value.remainder.empty(); });
     };
-    return holds(d.back() == r.field().one() && divides(d, f) && divides(d, g) &&
-                     (h.empty() || divides(h, d)),
+    return holds(d->back() == r.field().one() && divides(*d, *f) == true && divides(*d, *g) == true &&
+                     (h.empty() || divides(h, *d) == true),
                  "not a greatest common divisor");
 }
 
@@ -333,9 +398,13 @@ auto powers(i64 k, const Picks& a, const Picks& m, i64 e) -> fuzz::Verdict {
     if (g.empty()) {
         return holds(!r.power_mod(f, big(e), g), "modulus 0");
     }
-    FieldPoly want = r.divide(FieldPoly{r.field().one()}, g).value().remainder;
+    const auto divide_result = r.divide(FieldPoly{r.field().one()}, g);
+    if (!divide_result) { return "divide gives an error"; }
+    FieldPoly want = divide_result->remainder;
     for (i64 i = 0; i < e; ++i) {
-        want = r.divide(r.multiply(want, f).value(), g).value().remainder;
+        const auto multiply_result = r.multiply(want, f).and_then([&](const auto& value) { return r.divide(value, g); });
+        if (!multiply_result) { return "multiply gives an error"; }
+        want = multiply_result->remainder;
     }
     return holds(r.power_mod(f, big(e), g) == want, "power_mod");
 }
@@ -347,9 +416,13 @@ auto factorization(i64 k, const Picks& a, const Picks& b, i64 e, i64 c) -> fuzz:
     const auto g = polynomial(r, a);
     auto f = polynomial(r, b);
     for (i64 i = 0; i < e; ++i) {
-        f = r.multiply(f, g).value();
+        const auto multiply_result = r.multiply(f, g);
+        if (!multiply_result) { return "multiply gives an error"; }
+        f = *multiply_result;
     }
-    f = r.multiply(f, FieldPoly{small_element(base, c)}).value();
+    const auto multiply_result_2 = r.multiply(f, FieldPoly{small_element(base, c)});
+    if (!multiply_result_2) { return "multiply gives an error"; }
+    f = *multiply_result_2;
     if (f.empty()) {
         return holds(!r.factor(f) && !r.roots(f) && !r.squarefree(f), "factored 0");
     }
@@ -369,7 +442,9 @@ auto factorization(i64 k, const Picks& a, const Picks& b, i64 e, i64 c) -> fuzz:
             return "is_irreducible refuses a factor";
         }
         for (std::size_t i = 0; i < multiplicity; ++i) {
-            product = r.multiply(product, h).value();
+            const auto multiply_result_3 = r.multiply(product, h);
+            if (!multiply_result_3) { return "multiply gives an error"; }
+            product = *multiply_result_3;
         }
     }
     if (product != f) {
@@ -382,17 +457,23 @@ auto factorization(i64 k, const Picks& a, const Picks& b, i64 e, i64 c) -> fuzz:
         }
     }
     FieldPoly squares{base.one()};
-    for (const auto& [part, multiplicity] : r.squarefree(f).value()) {
+    const auto squarefree_result = r.squarefree(f);
+    if (!squarefree_result) { return "squarefree gives an error"; }
+    for (const auto& [part, multiplicity] : *squarefree_result) {
         for (std::size_t i = 0; i < multiplicity; ++i) {
-            squares = r.multiply(squares, part).value();
+            const auto multiply_result_4 = r.multiply(squares, part);
+            if (!multiply_result_4) { return "multiply gives an error"; }
+            squares = *multiply_result_4;
         }
     }
-    if (squares != r.monic(f).value()) {
+    if (squares != r.monic(f)) {
         return "squarefree parts";
     }
     std::vector<Element> zeros;
     for (const auto& x : everything(base)) {
-        if (is_zero(r.evaluate(f, x).value())) {
+        const auto evaluate_result = r.evaluate(f, x);
+        if (!evaluate_result) { return "evaluate gives an error"; }
+        if (is_zero(*evaluate_result)) {
             zeros.push_back(x);
         }
     }
@@ -405,11 +486,14 @@ auto degrees(i64 k, const Picks& a) -> fuzz::Verdict {
     if (f.empty()) {
         return holds(!r.distinct_degree(f) && !r.equal_degree(f, 1), "split 0");
     }
-    const auto m = r.monic(f).value();
-    const auto parts = r.distinct_degree(m);
-    const bool squarefree = r.gcd(m, r.derivative(m).value()).value().size() == 1;
+    const auto m = r.monic(f);
+    if (!m) { return "monic gives an error"; }
+    const auto parts = r.distinct_degree(*m);
+    const auto derivative_result = r.derivative(*m).and_then([&](const auto& value) { return r.gcd(*m, value); });
+    if (!derivative_result) { return "derivative gives an error"; }
+    const bool squarefree = derivative_result->size() == 1;
     if (!squarefree) {
-        return holds(!parts && !r.equal_degree(m, 1), "accepted a repeated factor");
+        return holds(!parts && !r.equal_degree(*m, 1), "accepted a repeated factor");
     }
     if (!parts) {
         return "refused";
@@ -424,13 +508,15 @@ auto degrees(i64 k, const Picks& a) -> fuzz::Verdict {
             if (piece.size() != d + 1 || r.is_irreducible(piece) != true) {
                 return "a piece of the wrong degree";
             }
-            product = r.multiply(product, piece).value();
+            const auto multiply_result = r.multiply(product, piece);
+            if (!multiply_result) { return "multiply gives an error"; }
+            product = *multiply_result;
         }
         if (r.equal_degree(part, d + 1)) {
             return "accepted the wrong degree";
         }
     }
-    return holds(product == m, "the parts do not multiply to f");
+    return holds(product == *m, "the parts do not multiply to f");
 }
 
 auto integer_polys(i64 k, const Picks& c) -> fuzz::Verdict {

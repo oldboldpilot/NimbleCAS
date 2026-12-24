@@ -9,8 +9,6 @@
 import std;
 import nimblecas.core;
 import nimblecas.polynomial;
-import nimblecas.bigint;
-import nimblecas.numbertheory;
 import nimblecas.modgcd;
 import nimblecas.taskdag;
 import nimblecas.taskdag_sgee;
@@ -240,40 +238,45 @@ auto main() -> int {
             });
 
             TaskGraph g;
-            const auto dep_id = g.add_named_task(reg, "test.const7/v1").value();
-            const auto task_id = g.add_named_task(reg, "test.lit_and_dep/v1",
-                                                  {encode_i64(3), encode_i64(5)},
-                                                  std::vector<TaskId>{dep_id}).value();
+            t.with(g.add_named_task(reg, "test.const7/v1"), "add_named_task gives a value", [&](const auto& dep_id) {
+                t.with(g.add_named_task(reg, "test.lit_and_dep/v1",
+                                                      {encode_i64(3), encode_i64(5)},
+                                                      std::vector<TaskId>{dep_id}), "add_named_task gives a value", [&](const auto& task_id) {
+                    // Expected result: 3 * 100 + 5 * 10 + 7 = 357
+                    const auto ser_exec = serial_executor();
+                    t.with(ser_exec->run(g), "run gives a value", [&](const auto& ser_res) {
+                        t.expect_that(ser_res.outputs[task_id.value], [&](const auto& value) { return decode_i64(value) == 357; }, "serial executor produces 357");
 
-            // Expected result: 3 * 100 + 5 * 10 + 7 = 357
-            const auto ser_exec = serial_executor();
-            const auto ser_res = ser_exec->run(g).value();
-            t.expect(decode_i64(ser_res.outputs[task_id.value].value()) == 357,
-                     "serial executor produces 357");
+                        const auto par_exec = local_parallel_executor();
+                        t.with(par_exec->run(g), "run gives a value", [&](const auto& par_res) {
+                            t.expect_that(par_res.outputs[task_id.value], [&](const auto& value) {
+                                return decode_i64(value) == 357;
+                            }, "local_parallel executor produces 357");
 
-            const auto par_exec = local_parallel_executor();
-            const auto par_res = par_exec->run(g).value();
-            t.expect(decode_i64(par_res.outputs[task_id.value].value()) == 357,
-                     "local_parallel executor produces 357");
+                            FakeBrokerPort port;
+                            InMemoryResultChannel results;
+                            SgeeExecutorConfig cfg;
+                            cfg.with_registry(reg).with_num_workers(2).with_poll_interval_ms(1);
+                            SgeeDistributedExecutor dist_exec(cfg, port, results);
+                            t.with(dist_exec.run(g), "run gives a value", [&](const auto& dist_res) {
+                                t.expect_that(dist_res.outputs[task_id.value], [&](const auto& value) {
+                                    return decode_i64(value) == 357;
+                                }, "SgeeDistributedExecutor produces 357");
 
-            FakeBrokerPort port;
-            InMemoryResultChannel results;
-            SgeeExecutorConfig cfg;
-            cfg.with_registry(reg).with_num_workers(2).with_poll_interval_ms(1);
-            SgeeDistributedExecutor dist_exec(cfg, port, results);
-            const auto dist_res = dist_exec.run(g).value();
-            t.expect(decode_i64(dist_res.outputs[task_id.value].value()) == 357,
-                     "SgeeDistributedExecutor produces 357");
-
-            // Bit-identity across all three executors
-            bool bit_id_par = (par_res.outputs.size() == ser_res.outputs.size());
-            bool bit_id_dist = (dist_res.outputs.size() == ser_res.outputs.size());
-            for (std::size_t i = 0; i < ser_res.outputs.size(); ++i) {
-                if (!results_equal(par_res.outputs[i], ser_res.outputs[i])) { bit_id_par = false; }
-                if (!results_equal(dist_res.outputs[i], ser_res.outputs[i])) { bit_id_dist = false; }
-            }
-            t.expect(bit_id_par, "local_parallel is bit-identical to serial");
-            t.expect(bit_id_dist, "SgeeDistributedExecutor is bit-identical to serial");
+                                // Bit-identity across all three executors
+                                bool bit_id_par = (par_res.outputs.size() == ser_res.outputs.size());
+                                bool bit_id_dist = (dist_res.outputs.size() == ser_res.outputs.size());
+                                for (std::size_t i = 0; i < ser_res.outputs.size(); ++i) {
+                                    if (!results_equal(par_res.outputs[i], ser_res.outputs[i])) { bit_id_par = false; }
+                                    if (!results_equal(dist_res.outputs[i], ser_res.outputs[i])) { bit_id_dist = false; }
+                                }
+                                t.expect(bit_id_par, "local_parallel is bit-identical to serial");
+                                t.expect(bit_id_dist, "SgeeDistributedExecutor is bit-identical to serial");
+                            });
+                        });
+                    });
+                });
+            });
         })
 
         // -------------------------------------------------------------------
@@ -287,50 +290,50 @@ auto main() -> int {
             // Hand-built graph with one corrupted ImageRequest literal
             TaskGraph g;
             Payload corrupt_req = {std::byte{0xDE}, std::byte{0xAD}, std::byte{0xBE}, std::byte{0xEF}};
-            const auto t_corrupt = g.add_named_task(reg, "nimblecas.modgcd.image/v1",
-                                                    {corrupt_req}).value();
+            t.with(g.add_named_task(reg, "nimblecas.modgcd.image/v1",
+                                                    {corrupt_req}), "add_named_task gives a value", [&](const auto& t_corrupt) {
+                // Serial
+                const auto ser_exec = serial_executor();
+                const auto ser_run = ser_exec->run(g);
+                t.expect(ser_run.has_value(), "serial run succeeds at transport level");
+                if (ser_run) {
+                    t.expect(!ser_run->outputs[t_corrupt.value].has_value(), "task output is an error");
+                    t.expect(ser_run->outputs[t_corrupt.value] == std::unexpected(MathError::syntax_error),
+                             "task output error is MathError::syntax_error");
+                }
 
-            // Serial
-            const auto ser_exec = serial_executor();
-            const auto ser_run = ser_exec->run(g);
-            t.expect(ser_run.has_value(), "serial run succeeds at transport level");
-            if (ser_run) {
-                t.expect(!ser_run->outputs[t_corrupt.value].has_value(), "task output is an error");
-                t.expect(ser_run->outputs[t_corrupt.value] == std::unexpected(MathError::syntax_error),
-                         "task output error is MathError::syntax_error");
-            }
+                // Local parallel
+                const auto par_exec = local_parallel_executor();
+                const auto par_run = par_exec->run(g);
+                t.expect(par_run.has_value(), "local_parallel run succeeds at transport level");
+                if (par_run) {
+                    t.expect(!par_run->outputs[t_corrupt.value].has_value(), "task output is an error");
+                    t.expect(par_run->outputs[t_corrupt.value] == std::unexpected(MathError::syntax_error),
+                             "task output error is MathError::syntax_error");
+                }
 
-            // Local parallel
-            const auto par_exec = local_parallel_executor();
-            const auto par_run = par_exec->run(g);
-            t.expect(par_run.has_value(), "local_parallel run succeeds at transport level");
-            if (par_run) {
-                t.expect(!par_run->outputs[t_corrupt.value].has_value(), "task output is an error");
-                t.expect(par_run->outputs[t_corrupt.value] == std::unexpected(MathError::syntax_error),
-                         "task output error is MathError::syntax_error");
-            }
+                // SgeeDistributedExecutor
+                FakeBrokerPort port;
+                InMemoryResultChannel results;
+                SgeeExecutorConfig cfg;
+                cfg.with_registry(reg).with_num_workers(2).with_poll_interval_ms(1);
+                SgeeDistributedExecutor dist_exec(cfg, port, results);
+                const auto dist_run = dist_exec.run(g);
+                t.expect(dist_run.has_value(), "distributed run succeeds at transport level");
+                if (dist_run) {
+                    t.expect(!dist_run->outputs[t_corrupt.value].has_value(), "task output is an error");
+                    t.expect(dist_run->outputs[t_corrupt.value] == std::unexpected(MathError::syntax_error),
+                             "task output error is MathError::syntax_error");
+                }
 
-            // SgeeDistributedExecutor
-            FakeBrokerPort port;
-            InMemoryResultChannel results;
-            SgeeExecutorConfig cfg;
-            cfg.with_registry(reg).with_num_workers(2).with_poll_interval_ms(1);
-            SgeeDistributedExecutor dist_exec(cfg, port, results);
-            const auto dist_run = dist_exec.run(g);
-            t.expect(dist_run.has_value(), "distributed run succeeds at transport level");
-            if (dist_run) {
-                t.expect(!dist_run->outputs[t_corrupt.value].has_value(), "task output is an error");
-                t.expect(dist_run->outputs[t_corrupt.value] == std::unexpected(MathError::syntax_error),
-                         "task output error is MathError::syntax_error");
-            }
-
-            // Verify bit-identity of error outcomes across all three
-            if (ser_run && par_run && dist_run) {
-                t.expect(results_equal(par_run->outputs[0], ser_run->outputs[0]),
-                         "local_parallel error matches serial");
-                t.expect(results_equal(dist_run->outputs[0], ser_run->outputs[0]),
-                         "distributed error matches serial");
-            }
+                // Verify bit-identity of error outcomes across all three
+                if (ser_run && par_run && dist_run) {
+                    t.expect(results_equal(par_run->outputs[0], ser_run->outputs[0]),
+                             "local_parallel error matches serial");
+                    t.expect(results_equal(dist_run->outputs[0], ser_run->outputs[0]),
+                             "distributed error matches serial");
+                }
+            });
         })
 
         // -------------------------------------------------------------------

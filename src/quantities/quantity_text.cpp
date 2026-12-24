@@ -5,9 +5,9 @@ module nimblecas.quantities;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigint;
 import nimblecas.bigrational;
-import nimblecas.ratpoly;
 import nimblecas.units;
 
 namespace nimblecas::quantities {

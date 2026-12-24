@@ -125,10 +125,7 @@ auto total_order(std::int64_t a, std::int64_t b, std::int64_t c) -> Verdict {
 
 template <class T>
 auto count(const Result<T>& r) -> Result<std::size_t> {
-    if (!r) {
-        return make_error<std::size_t>(r.error());
-    }
-    return std::size_t{1};
+    return r.transform([](const auto&) { return std::size_t{1}; });
 }
 
 }  // namespace

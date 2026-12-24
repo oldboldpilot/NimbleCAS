@@ -4,6 +4,7 @@ module nimblecas.regression;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.special;
 import nimblecas.statbase;
 
@@ -277,7 +278,8 @@ struct Solution {
     return branch().and_then([&]() -> Result<Solution> {
         State current = std::move(*start);
         const std::size_t p = pr.x.cols();
-        return try_find_first(std::views::iota(1, std::max<int>(1, spec.max_iterations + 1)), [&](int iteration) -> Result<std::optional<Solution>> {
+        return try_find_first(std::views::iota(0, spec.max_iterations), [&](int before) -> Result<std::optional<Solution>> {
+            const int iteration = before + 1;
             const auto step = scoring_step(pr, spec, current);
             if (!step) {
                 return make_error<std::optional<Solution>>(iteration == 1 ? step.error() : MathError::not_converged);
@@ -569,7 +571,7 @@ auto fit_glm(const RealMatrix& x, std::span<const double> y, const GlmSpec& spec
     const std::size_t p = x.cols();
     const auto bad = [] { return make_error<GlmFit>(MathError::domain_error); };
     if (p == 0 || y.size() != n || !x.finite() || !allowed(spec.family, spec.link) ||
-        spec.max_iterations < 1 || (!spec.weights.empty() && spec.weights.size() != n) ||
+        spec.max_iterations < 1 || spec.max_iterations > 100'000 || (!spec.weights.empty() && spec.weights.size() != n) ||
         (!spec.offset.empty() && spec.offset.size() != n) || !finite_values(spec.offset) ||
         !finite_values(spec.weights) ||
         std::ranges::any_of(spec.weights, [](double w) { return w < 0.0; }) ||

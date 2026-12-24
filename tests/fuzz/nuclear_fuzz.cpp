@@ -16,8 +16,8 @@ constexpr double pi = std::numbers::pi;
 auto holds(bool condition, std::string_view what) -> fuzz::Verdict {
     return condition ? fuzz::pass() : fuzz::Verdict{std::string{what}};
 }
-auto close(double a, double b, double relative) -> bool {
-    return std::abs(a - b) <= relative * std::max(std::abs(a), std::abs(b));
+auto close(const Result<double>& a, double b, double relative) -> bool {
+    return a.transform([&](double value) { return std::abs(value - b) <= relative * std::max(std::abs(value), std::abs(b)); }).value_or(false);
 }
 auto drawn(fuzz::Source& s, double lo, double hi) -> double { return fuzz::reals(lo, hi).draw(s); }
 // Spread over orders of magnitude.
@@ -37,11 +37,11 @@ auto masses(std::int64_t a, std::int64_t z) -> fuzz::Verdict {
         return fuzz::pass();
     }
     const auto n = static_cast<double>(a);
-    return holds(close(*m + *b, static_cast<double>(z) * k::proton_mass + (n - static_cast<double>(z)) * k::neutron_mass, 1e-14) &&
-                     binding_energy(a, *best).value() >= *b && close(std::pow(*r / 1.2, 3), n, 1e-13) &&
-                     close(binding_energy(a, z, {.volume = 2, .surface = 0, .coulomb = 0, .asymmetry = 0, .pairing = 0}).value(),
+    return binding_energy(a, *best).transform([&](const auto& value) -> fuzz::Verdict { return holds(close(*m + *b, static_cast<double>(z) * k::proton_mass + (n - static_cast<double>(z)) * k::neutron_mass, 1e-14) &&
+                     value >= *b && close(std::pow(*r / 1.2, 3), n, 1e-13) &&
+                     close(binding_energy(a, z, {.volume = 2, .surface = 0, .coulomb = 0, .asymmetry = 0, .pairing = 0}),
                            2 * n, 1e-15),
-                 "mass, valley or radius");
+                 "mass, valley or radius"); }).value_or(fuzz::Verdict{"binding_energy gives an error"});
 }
 
 // Random networks. Amounts are positive, conserved when nothing leaves, and those of two half times.
@@ -130,9 +130,10 @@ auto kinematics(std::uint64_t seed) -> fuzz::Verdict {
     const double b = s.chance(0.2) ? 0.0 : spread(s, 0, 5);
     const double recoil = spread(s, 0, 5);
     const std::array products{b, recoil};
-    const double least = threshold_energy(a, target, products).value();
-    const double kinetic = least * (1 + spread(s, -3, 1)) + spread(s, -3, 4);
-    if (least > 0 && two_body_kinematics(least * (1 - 1e-6), a, target, b, recoil, 1.0)) {
+    const auto least = threshold_energy(a, target, products);
+    if (!least) { return "threshold_energy gives an error"; }
+    const double kinetic = *least * (1 + spread(s, -3, 1)) + spread(s, -3, 4);
+    if (*least > 0 && two_body_kinematics(*least * (1 - 1e-6), a, target, b, recoil, 1.0)) {
         return "a reaction below the threshold";
     }
     const auto f = two_body_kinematics(kinetic, a, target, b, recoil, drawn(s, 0, pi));
@@ -142,9 +143,10 @@ auto kinematics(std::uint64_t seed) -> fuzz::Verdict {
     const auto p = [](double energy, double mass) { return std::sqrt(energy * (energy + 2 * mass)); };
     const double pb = p(f->energy_b, b);
     const double pr = p(f->energy_recoil, recoil);
-    const double q = q_value(std::array{a, target}, products).value();
+    const auto q = q_value(std::array{a, target}, products);
+    if (!q) { return "q_value gives an error"; }
     const double size = kinetic + a + target + b + recoil;
-    return holds(std::abs(f->energy_b + f->energy_recoil - kinetic - q) <= 1e-12 * size &&
+    return holds(std::abs(f->energy_b + f->energy_recoil - kinetic - *q) <= 1e-12 * size &&
                      std::abs(pb * std::cos(f->angle_b) + pr * std::cos(f->angle_recoil) - p(kinetic, a)) <= 1e-11 * size &&
                      std::abs(pb * std::sin(f->angle_b) - pr * std::sin(f->angle_recoil)) <= 1e-11 * size,
                  std::format("energy or momentum: a {} target {} b {} recoil {} at {}", a, target, b, recoil, kinetic));
@@ -173,7 +175,9 @@ auto photon(double exponent, double angle) -> fuzz::Verdict {
         const double v = std::expm1(top * i / steps);
         const double weight = i == 0 || i == steps ? 1 : i % 2 == 0 ? 2 : 4;
         const double sine = std::sqrt(std::clamp(v / x / 2, 0.0, 1.0));
-        sum += weight * klein_nishina(e, 2 * std::asin(sine)).value() * (1 + v) / x;
+        const auto klein_nishina_result = klein_nishina(e, 2 * std::asin(sine));
+        if (!klein_nishina_result) { return "klein_nishina gives an error"; }
+        sum += weight * *klein_nishina_result * (1 + v) / x;
     }
     sum *= 2 * pi * top / steps / 3;
     const auto total = klein_nishina_total(e);

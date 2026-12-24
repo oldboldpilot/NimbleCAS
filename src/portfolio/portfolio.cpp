@@ -5,6 +5,7 @@ module nimblecas.portfolio;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.analytics;
 import nimblecas.plugin;
 import nimblecas.port.linear_solver;

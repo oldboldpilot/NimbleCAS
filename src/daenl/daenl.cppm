@@ -46,14 +46,8 @@ export module nimblecas.daenl;
 import std;
 import nimblecas.core;
 import nimblecas.symbolic;
-import nimblecas.simplify;
-import nimblecas.diff;
-import nimblecas.evalnum;
 import nimblecas.nlsolve;
 import nimblecas.ratpoly;
-import nimblecas.matrix;
-import nimblecas.powerseries;
-import nimblecas.ode;
 import nimblecas.dae;
 
 export namespace nimblecas::daenl {

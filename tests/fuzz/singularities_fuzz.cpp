@@ -6,7 +6,7 @@ import nimblecas.core;
 import nimblecas.symbolic;
 import nimblecas.complex_expressions;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.symbolic;
 import nimblecas.singularities;
 
 using namespace nimblecas;

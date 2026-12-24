@@ -5,6 +5,7 @@ module nimblecas.backward_sde;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.quadrature;
 import nimblecas.rng;
 import nimblecas.special;

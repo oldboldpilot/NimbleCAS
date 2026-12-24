@@ -33,7 +33,6 @@ export module nimblecas.bigmatrix;
 import std;
 import nimblecas.core;
 import nimblecas.bigrational;
-import nimblecas.matrix;
 
 export namespace nimblecas {
 
@@ -59,11 +58,6 @@ public:
 
     // The rows x cols all-zero matrix.
     [[nodiscard]] static auto zero(std::size_t rows, std::size_t cols) -> BigMatrix;
-
-    // PROMOTE an int64-Rational Matrix into the unbounded tier, mapping each entry
-    // a.at(i, j) to BigRational::make(from_i64(num), from_i64(den)). A Rational is always
-    // canonical (den >= 1), so the promotion never fails; the Result surface is uniform.
-    [[nodiscard]] static auto from_matrix(const Matrix& a) -> Result<BigMatrix>;
 
     [[nodiscard]] constexpr auto rows() const noexcept -> std::size_t { return rows_; }
     [[nodiscard]] constexpr auto cols() const noexcept -> std::size_t { return cols_; }

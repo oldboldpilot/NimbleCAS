@@ -41,7 +41,6 @@ export module nimblecas.wavelets;
 import std;
 import nimblecas.core;
 import nimblecas.ratpoly;
-import nimblecas.parallel;  // deterministic fork-join (order-preserving index map)
 
 // ===========================================================================
 // Internal (module-linkage) helpers — not exported.

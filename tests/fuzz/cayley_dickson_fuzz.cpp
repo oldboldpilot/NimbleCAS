@@ -7,11 +7,17 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.cayley_dickson;
+import nimblecas.cayley_dickson.quaternion;
+import nimblecas.cayley_dickson.symbolic;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.matrix;
+import nimblecas.fuzz_exact.ratpoly;
+import nimblecas.fuzz_exact.symbolic;
+import nimblecas.fuzz_exact.values;
 import nimblecas.quaternion;
 import nimblecas.ratpoly;
 import nimblecas.symbolic;

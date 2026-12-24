@@ -671,7 +671,9 @@ auto constrained_efficient_portfolio(std::span<const std::vector<double>> cov,
     if (!w) { return make_error<FrontierPoint>(w.error()); }
     double ret = 0.0;
     for (std::size_t i = 0; i < n; ++i) { ret += (*w)[i] * mean_returns[i]; }
-    return FrontierPoint{std::move(*w), std::sqrt(std::max(quad_form(*w, cov), 0.0)), ret};
+    // Before the weights are moved: the fields are initialized in their order.
+    const double risk = std::sqrt(std::max(quad_form(*w, cov), 0.0));
+    return FrontierPoint{.weights = std::move(*w), .risk = risk, .ret = ret};
 }
 
 auto constrained_frontier(std::span<const std::vector<double>> cov,

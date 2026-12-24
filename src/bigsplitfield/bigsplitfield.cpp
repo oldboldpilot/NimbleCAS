@@ -5,6 +5,7 @@ module nimblecas.bigsplitfield;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigratpoly;
 import nimblecas.bigint;
 import nimblecas.bigrational;

@@ -278,6 +278,7 @@ auto Settings::from_environment(std::size_t default_iterations) -> Settings {
             .iterations = static_cast<std::size_t>(
                 environment("NIMBLECAS_FUZZ_ITERATIONS").value_or(default_iterations)),
             .trace = environment("NIMBLECAS_FUZZ_TRACE").value_or(0) != 0,
+            .counts = environment("NIMBLECAS_FUZZ_COUNTS").value_or(0) != 0,
             .only = environment_text("NIMBLECAS_FUZZ_ONLY"),
             .time_limit = kTimeLimit};
 }
@@ -308,7 +309,7 @@ Suite::Suite(std::string name, std::size_t default_iterations)
 auto Suite::run() const -> int {
     testing::TestSuite suite(name_);
     for (const auto& [name, test] : cases_) {
-        suite.test(name, test);
+        suite.test(name, [&test](testing::TestContext& t) { test([&t](bool good, std::string_view what) { t.expect(good, what); }); });
     }
     return suite.run();
 }
@@ -317,7 +318,7 @@ auto Suite::failures() const -> std::vector<std::string> {
     std::vector<std::string> out;
     for (const auto& [name, test] : cases_) {
         testing::TestContext context;
-        test(context);
+        test([&context](bool good, std::string_view what) { context.expect(good, what); });
         out.append_range(context.failures());
     }
     return out;

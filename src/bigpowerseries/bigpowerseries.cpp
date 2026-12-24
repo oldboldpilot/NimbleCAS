@@ -5,7 +5,7 @@ module nimblecas.bigpowerseries;
 
 import std;
 import nimblecas.core;
-import nimblecas.bigint;
+import nimblecas.railway;
 import nimblecas.bigrational;
 
 namespace nimblecas {

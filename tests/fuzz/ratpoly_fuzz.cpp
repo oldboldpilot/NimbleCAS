@@ -9,9 +9,10 @@ import nimblecas.core;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
+import nimblecas.bigratpoly.ratpoly;
 import nimblecas.fuzz;
 import nimblecas.fuzz_exact;
-import nimblecas.polynomial;
+import nimblecas.fuzz_exact.ratpoly;
 import nimblecas.ratpoly;
 
 using namespace nimblecas;
@@ -60,9 +61,11 @@ auto arithmetic(const Rational& a, const Rational& b) -> fuzz::Verdict {
     // Products and quotients overflow only when their reduced value does not fit. from_int alone gives
     // the numerator -2^63, which has no negative, and which the others may refuse.
     const auto regular = fits(x) && fits(y);
-    if (regular && (a.multiply(b).has_value() != fits(x.multiply(y)) ||
-        (!b.is_zero() && a.divide(b).has_value() != fits(x.divide(y).value())))) {
-        return "an overflow that is not real, or one that is missed";
+    if (regular) {
+        if ((a.multiply(b).has_value() != fits(x.multiply(y)) ||
+        (!b.is_zero() && a.divide(b).has_value() != x.divide(y).transform([&](const auto& ratio) { return fits(ratio); })))) {
+            return "an overflow that is not real, or one that is missed";
+        }
     }
     // Equal denominators, or a difference that is 0, never overflow for a reason of their own.
     if (regular && (!a.subtract(a) || !a.subtract(a)->is_zero())) {
@@ -91,7 +94,7 @@ auto construction(std::int64_t n, std::int64_t d) -> fuzz::Verdict {
                  std::max(n, d) < 1000 && std::min(n, d) > -1000);
 }
 
-auto widen(const RationalPoly& p) -> BigRationalPoly { return BigRationalPoly::from_ratpoly(p); }
+auto widen(const RationalPoly& p) -> BigRationalPoly { return to_bigratpoly(p); }
 
 auto exact(const Result<RationalPoly>& r, const BigRationalPoly& expected) -> fuzz::Verdict {
     if (!r) {
@@ -180,12 +183,12 @@ auto poly_from_coefficients(std::vector<Rational> c, std::int64_t zeros) -> fuzz
 }
 // Clearing denominators and back gives a scalar multiple.
 auto poly_to_integer(const RationalPoly& p) -> fuzz::Verdict {
-    const auto integer = p.to_polynomial();
+    const auto integer = p.to_integers();
     if (!integer) {
         return fuzz::skip();
     }
-    return holds(widen(RationalPoly::from_polynomial(*integer)).is_equal(widen(p)),
-                 "changed by to_polynomial");
+    return holds(widen(RationalPoly::from_integers(*integer)).is_equal(widen(p)),
+                 "changed by to_integers");
 }
 
 }  // namespace

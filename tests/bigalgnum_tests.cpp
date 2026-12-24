@@ -11,7 +11,6 @@
 
 import std;
 import nimblecas.core;
-import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
 import nimblecas.bigalgnum;
@@ -251,8 +250,10 @@ auto main() -> int {
                   const auto field = nimblecas::BigNumberField::create(
                       nimblecas::BigRationalPoly::from_coeffs({one, nimblecas::BigRational{}, one}));
                   const auto i = field->generator();
-                  const auto grows = i->add(field->one())->pow(std::int64_t{1} << 40);
-                  t.expect(!grows && grows == std::unexpected(nimblecas::MathError::overflow), "(1+i)^huge");
+                  t.with(i->add(field->one()), "add gives a value", [&](const auto& value) {
+                      const auto grows = value.pow(std::int64_t{1} << 40);
+                      t.expect(!grows && grows == std::unexpected(nimblecas::MathError::overflow), "(1+i)^huge");
+                  });
                   const auto turns = i->pow((std::int64_t{1} << 40) + 1);
                   t.expect(turns && turns->is_equal(*i), "i^(4k+1) = i");
               })

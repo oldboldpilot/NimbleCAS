@@ -6,7 +6,6 @@
 import std;
 import nimblecas.core;
 import nimblecas.bigint;
-import nimblecas.bigrational;
 import nimblecas.diophantine;
 import nimblecas.testing;
 
@@ -18,7 +17,7 @@ using nimblecas::testing::TestSuite;
 namespace {
 
 auto n64(std::int64_t v) -> BigInt { return BigInt::from_i64(v); }
-auto bi(std::string_view s) -> BigInt { return BigInt::from_string(s).value(); }
+auto bi(std::string_view s) -> BigInt { return BigInt::from_string(s).value_or(BigInt::from_i64(-987654321)); }
 
 auto row(std::initializer_list<std::int64_t> values) -> std::vector<BigInt> {
     std::vector<BigInt> out;
@@ -87,8 +86,8 @@ auto main() -> int {
                   // x^2 - 10 y^2 = 9 has three classes, (7, 2), (13, 4) and (3, 0).
                   const auto s = pell_general(n64(10), n64(9));
                   t.expect(s && s->unit == point(19, 6) && s->seeds.size() == 3, "three classes");
-                  t.expect(pell_general(n64(3), n64(-1))->seeds.empty(), "no solution");
-                  t.expect(pell_general(n64(7), n64(0))->seeds.size() == 1, "N = 0");
+                  t.expect_that(pell_general(n64(3), n64(-1)), [&](const auto& value) { return value.seeds.empty(); }, "no solution");
+                  t.expect_that(pell_general(n64(7), n64(0)), [&](const auto& value) { return value.seeds.size() == 1; }, "N = 0");
               })
         .test("binary_quadratics",
               [](TestContext& t) {
@@ -105,7 +104,7 @@ auto main() -> int {
                   t.expect(parabola && !parabola->families.empty(), "y = x^2");
                   const auto none = quadratic(1, 0, 1, 0, 0, -3);
                   t.expect(none && *none == QuadraticSolutions{}, "x^2 + y^2 = 3");
-                  t.expect(quadratic(0, 0, 0, 0, 0, 0)->every_pair, "0 = 0");
+                  t.expect_that(quadratic(0, 0, 0, 0, 0, 0), [&](const auto& value) { return value.every_pair; }, "0 = 0");
                   // x^2 - 2 y^2 = 1: (+-1, 0), (+-3, +-2), ...
                   const auto pell = quadratic(1, 0, -2, 0, 0, -1);
                   t.expect(pell && pell->hyperbolic.has_value(), "Pell");
@@ -126,11 +125,11 @@ auto main() -> int {
               })
         .test("sums_of_squares",
               [](TestContext& t) {
-                  t.expect(sum_of_two_squares(n64(25)).value().has_value(), "25");
+                  t.expect_that(sum_of_two_squares(n64(25)), [&](const auto& value) { return value.has_value(); }, "25");
                   t.expect(sum_of_two_squares(n64(21)) ==
                                Result<std::optional<std::array<BigInt, 2>>>{std::nullopt},
                            "21");
-                  t.expect(sum_of_two_squares(n64(1000000009)).value().has_value(), "a prime");
+                  t.expect_that(sum_of_two_squares(n64(1000000009)), [&](const auto& value) { return value.has_value(); }, "a prime");
                   t.expect(sum_of_three_squares(n64(28)) ==
                                Result<std::optional<std::array<BigInt, 3>>>{std::nullopt},
                            "28 = 4 * 7");
@@ -196,11 +195,11 @@ auto main() -> int {
                       t.expect(square == cyclotomic_reduce(g->order, row({5})), "g^2 = 5");
                   }
                   t.expect(seen, "found");
-                  const auto principal = dirichlet_character(12, 0);
-                  t.expect(principal && character_conductor(*principal) == std::uint64_t{1},
-                           "conductor 1");
-                  t.expect(gives(character_value(*principal, n64(4)), std::optional<std::uint64_t>{}),
-                           "chi(4) = 0");
+                  t.with(dirichlet_character(12, 0), "conductor 1", [&](const auto& principal) {
+                      t.expect(character_conductor(principal) == std::uint64_t{1}, "conductor 1");
+                      t.expect(gives(character_value(principal, n64(4)), std::optional<std::uint64_t>{}),
+                               "chi(4) = 0");
+                  });
                   t.expect(dirichlet_character(12, 4) ==
                                std::unexpected(MathError::domain_error),
                            "phi(12) = 4");

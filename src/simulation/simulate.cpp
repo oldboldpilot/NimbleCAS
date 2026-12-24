@@ -6,9 +6,8 @@ module nimblecas.simulation;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.symbolic;
-import nimblecas.diff;
-import nimblecas.evalnum;
 import nimblecas.odesolve;
 import nimblecas.linear_systems;
 import nimblecas.tape;

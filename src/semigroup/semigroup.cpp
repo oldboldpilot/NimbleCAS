@@ -5,6 +5,7 @@ module nimblecas.semigroup;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.ratpoly;
 import nimblecas.matrix;
 import nimblecas.matexp;
@@ -12,6 +13,7 @@ import nimblecas.eigen;
 import nimblecas.dynamics;
 import nimblecas.bigrational;
 import nimblecas.bigmatrix;
+import nimblecas.bigmatrix.matrix;
 import nimblecas.bigeigen;
 import nimblecas.rational_tools;
 
@@ -39,7 +41,7 @@ template <typename F>
 // Whether the symmetric matrix m is positive semidefinite. Its eigenvalues are real, and none is negative exactly when
 // the signs of the coefficients of the characteristic polynomial alternate from the leading one down, zeros aside.
 [[nodiscard]] auto is_psd_symmetric(const Matrix& m) -> Result<bool> {
-    return BigMatrix::from_matrix(m)
+    return to_bigmatrix(m)
         .and_then([](const BigMatrix& big) { return characteristic_polynomial(big); })
         .transform([](const std::vector<BigRational>& coefficients) {
             int wanted = -1;

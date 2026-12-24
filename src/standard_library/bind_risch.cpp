@@ -4,18 +4,23 @@
 module nimblecas.standard_library;
 
 import std;
-import nimblecas.core;
-import nimblecas.bigint;
-import nimblecas.bigrational;
 import nimblecas.symbolic;
-import nimblecas.ratpoly;
-import nimblecas.bigratpoly;
-import nimblecas.matrix;
-import nimblecas.bigmatrix;
 import nimblecas.library;
+import nimblecas.library.symbolic;
 import nimblecas.risch;
 
 namespace nimblecas {
+template <>
+struct Conversion<nimblecas::Certainty> {
+    static constexpr std::string_view name = "one of proved, numerical, as text";
+    static constexpr auto table = std::to_array<std::pair<std::string_view, nimblecas::Certainty>>({{"proved", nimblecas::Certainty::proved}, {"numerical", nimblecas::Certainty::numerical}});
+    static inline auto from(const Value& v) -> std::optional<nimblecas::Certainty> { return enumerator_from(v, table); }
+    static inline auto to(nimblecas::Certainty x) -> Value { return enumerator_to(x, table); }
+};
+template <>
+struct Conversion<nimblecas::Antiderivative> {
+    static inline auto to(const nimblecas::Antiderivative& x) -> Value { return Value{Record{Field{"value", Conversion<std::remove_cvref_t<decltype(x.value)>>::to(x.value)}, Field{"certainty", Conversion<std::remove_cvref_t<decltype(x.certainty)>>::to(x.certainty)}}}; }
+};
 template <>
 struct Conversion<nimblecas::IntegralKind> {
     static constexpr std::string_view name = "one of elementary, special_function, nonelementary, unknown, as text";

@@ -13,10 +13,11 @@ function, with argument domains deduced from the parameter types by nimblecas.fu
 starting point: narrow the domains, and add laws. It never overwrites a file.
 
 `check` fails when a module has an exported function, or a public member function of an exported
-class, that its fuzz file does not name. Modules not fuzzed yet are listed in tests/fuzz/PENDING.txt;
+class, that its fuzz file does not name, or names in .function("...") without calling it: a law about
+something else belongs into .law("..."). Modules not fuzzed yet are listed in tests/fuzz/PENDING.txt;
 the list may only shrink, and a listed module that is complete must be removed from it.
 
-The parser is textual. It proves that a test names a function, not that the test is good.
+The parser is textual. It proves that a test names and calls a function, not that the test is good.
 """
 
 import re
@@ -40,6 +41,14 @@ def interfaces():
         if match:
             found[match[1]] = path
     return found
+
+
+def whole(module):
+    """The module that `module` is a part of, or itself. nimblecas.library.matrix is a part of nimblecas.library: a small
+    interface of its own, so that only its users see the types that it brings. Tests, page and row in docs/Index.md are
+    those of the whole."""
+    parts = module.split(".")
+    return next((name for n in range(1, len(parts)) if (name := ".".join(parts[:n])) in interfaces()), module)
 
 
 def strip(text):
@@ -120,7 +129,7 @@ def parameter_type(parameter):
 
 
 def fuzz_file(module):
-    return FUZZ / (module.replace(".", "_") + "_fuzz.cpp")
+    return FUZZ / (whole(module).replace(".", "_") + "_fuzz.cpp")
 
 
 def missing(module, path):
@@ -142,6 +151,25 @@ def missing(module, path):
         for member in sorted(members)
         if not re.search(rf"(?:\.|->|::)(?:template )?{member}\b", text)
         and not re.search(rf'excluded\(\s*"{owner}::{member}"', text)
+    ]
+
+
+def uncalled(module, path):
+    """Exported functions that .function("name", ...) names and the file never calls or passes on."""
+    target = fuzz_file(module)
+    if not target.exists():
+        return []
+    text = target.read_text("utf-8")
+    code = strip(text)
+    functions, classes = exports(path)
+    members = set(classes).union(*classes.values())  # called on an object, which missing() looks for
+    names = dict.fromkeys(re.findall(r'\.function(?:<[^"]*>)?\(\s*"(\w+)', text))
+    return [
+        n
+        for n in names
+        if n in functions
+        and n not in members
+        and not re.search(rf"(?<![.\w>]){n}\s*(?:<[^;(){{}}]*>)?\s*\(|[,(]\s*(?:\w+::)*{n}\s*[,)]", code)
     ]
 
 
@@ -206,9 +234,11 @@ def check(modules):
     for module, path in modules.items():
         if module in EXEMPT:
             continue
-        if f"import nimblecas.{module};" not in written:
+        if f"import nimblecas.{module};" not in written and (whole(module) == module or exports(path)[0]):
             problems.append(f"{module} has no test with known answers in tests/")
         absent = missing(module, path)
+        if idle := uncalled(module, path):
+            problems.append(f"{module} names functions in its fuzz tests that it never calls: {', '.join(idle)}")
         if module in pending and not absent:
             problems.append(f"{module} is fully fuzzed: remove it from PENDING.txt")
         elif module not in pending and absent:

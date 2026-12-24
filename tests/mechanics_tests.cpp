@@ -34,10 +34,13 @@ using nimblecas::testing::TestSuite;
 
 namespace {
 
+// The fallback is no right answer, so a check that meets it fails.
+auto expr_ratio(std::int64_t n, std::int64_t d) -> Expr { return Expr::rational(n, d).value_or(Expr::symbol("missing")); }
+
 [[nodiscard]] auto sym(std::string n) -> Expr { return Expr::symbol(std::move(n)); }
 [[nodiscard]] auto I(std::int64_t n) -> Expr { return Expr::integer(n); }
-[[nodiscard]] auto S(const Expr& e) -> Expr { return simplify(e).value(); }  // canonical form
-[[nodiscard]] auto half() -> Expr { return Expr::rational(1, 2).value(); }
+[[nodiscard]] auto S(const Expr& e) -> Expr { return simplify(e).value_or(Expr::symbol("missing")); }  // canonical form
+[[nodiscard]] auto half() -> Expr { return Expr::rational(1, 2).value_or(Expr::symbol("missing")); }
 [[nodiscard]] auto neg(const Expr& a) -> Expr { return Expr::product({I(-1), a}); }
 [[nodiscard]] auto sqr(const Expr& a) -> Expr { return Expr::power(a, I(2)); }
 [[nodiscard]] auto recip(const Expr& a) -> Expr { return Expr::power(a, I(-1)); }
@@ -62,26 +65,28 @@ auto main() -> int {
                   const Expr L = Expr::sum(
                       {Expr::product({half(), sqr(qd)}),
                        neg(Expr::product({half(), sqr(w), sqr(q)}))});
-                  auto ham = legendre_transform(L, one).value();
-                  // p = ∂L/∂q̇ = q̇.
-                  t.expect(ham.momenta[0] == qd, "conjugate momentum p = q̇");
-                  // Inverted momentum map q̇(p) = p.
-                  t.expect(ham.velocities[0] == p, "velocity q̇ = p");
-                  // H = 1/2 p^2 + 1/2 ω^2 q^2.
-                  const Expr H_expected = Expr::sum(
-                      {Expr::product({half(), sqr(p)}),
-                       Expr::product({half(), sqr(w), sqr(q)})});
-                  t.expect(ham.H == S(H_expected), "H = 1/2 p^2 + 1/2 ω^2 q^2");
+                  t.with(legendre_transform(L, one), "legendre_transform gives a value", [&](auto ham) {
+                      // p = ∂L/∂q̇ = q̇.
+                      t.expect(ham.momenta[0] == qd, "conjugate momentum p = q̇");
+                      // Inverted momentum map q̇(p) = p.
+                      t.expect(ham.velocities[0] == p, "velocity q̇ = p");
+                      // H = 1/2 p^2 + 1/2 ω^2 q^2.
+                      const Expr H_expected = Expr::sum(
+                          {Expr::product({half(), sqr(p)}),
+                           Expr::product({half(), sqr(w), sqr(q)})});
+                      t.expect(ham.H == S(H_expected), "H = 1/2 p^2 + 1/2 ω^2 q^2");
+                  });
               })
         .test("legendre_free_particle",
               [&](TestContext& t) {
                   // L = 1/2 m q̇^2  ->  p = m q̇,  H = p^2 / (2m).
                   const Expr L = Expr::product({half(), m, sqr(qd)});
-                  auto ham = legendre_transform(L, one).value();
-                  t.expect(ham.momenta[0] == S(Expr::product({m, qd})), "p = m q̇");
-                  t.expect(ham.velocities[0] == S(Expr::product({p, recip(m)})), "q̇ = p/m");
-                  const Expr H_expected = Expr::product({half(), sqr(p), recip(m)});
-                  t.expect(ham.H == S(H_expected), "H = p^2/(2m)");
+                  t.with(legendre_transform(L, one), "legendre_transform gives a value", [&](auto ham) {
+                      t.expect(ham.momenta[0] == S(Expr::product({m, qd})), "p = m q̇");
+                      t.expect(ham.velocities[0] == S(Expr::product({p, recip(m)})), "q̇ = p/m");
+                      const Expr H_expected = Expr::product({half(), sqr(p), recip(m)});
+                      t.expect(ham.H == S(H_expected), "H = p^2/(2m)");
+                  });
               })
         .test("legendre_non_quadratic_not_implemented",
               [&](TestContext& t) {
@@ -97,10 +102,11 @@ auto main() -> int {
                   const Expr H = Expr::sum(
                       {Expr::product({half(), sqr(p)}),
                        Expr::product({half(), sqr(w), sqr(q)})});
-                  auto sys = hamilton_equations(H, one).value();
-                  t.expect(sys.qdot[0] == p, "q̇ = ∂H/∂p = p");
-                  t.expect(sys.pdot[0] == S(neg(Expr::product({sqr(w), q}))),
-                           "ṗ = −∂H/∂q = −ω^2 q");
+                  t.with(hamilton_equations(H, one), "hamilton_equations gives a value", [&](auto sys) {
+                      t.expect(sys.qdot[0] == p, "q̇ = ∂H/∂p = p");
+                      t.expect(sys.pdot[0] == S(neg(Expr::product({sqr(w), q}))),
+                               "ṗ = −∂H/∂q = −ω^2 q");
+                  });
               })
         .test("poisson_brackets_and_energy_conservation",
               [&](TestContext& t) {
@@ -108,12 +114,12 @@ auto main() -> int {
                       {Expr::product({half(), sqr(p)}),
                        Expr::product({half(), sqr(w), sqr(q)})});
                   // Canonical relations {q,p}=1, {q,q}=0, {p,p}=0.
-                  t.expect(poisson_bracket(q, p, one).value() == I(1), "{q,p} = 1");
-                  t.expect(poisson_bracket(q, q, one).value() == I(0), "{q,q} = 0");
-                  t.expect(poisson_bracket(p, p, one).value() == I(0), "{p,p} = 0");
+                  t.expect(poisson_bracket(q, p, one) == I(1), "{q,p} = 1");
+                  t.expect(poisson_bracket(q, q, one) == I(0), "{q,q} = 0");
+                  t.expect(poisson_bracket(p, p, one) == I(0), "{p,p} = 0");
                   // {H,H} = 0 and energy is conserved (df/dt = {H,H} + ∂H/∂t = 0).
-                  t.expect(poisson_bracket(H, H, one).value() == I(0), "{H,H} = 0");
-                  t.expect(is_constant_of_motion(H, H, one).value(), "energy is conserved");
+                  t.expect(poisson_bracket(H, H, one) == I(0), "{H,H} = 0");
+                  t.expect(is_constant_of_motion(H, H, one) == true, "energy is conserved");
               })
         .test("cyclic_coordinate_conserved_momentum",
               [&](TestContext& t) {
@@ -121,12 +127,13 @@ auto main() -> int {
                   const Coordinates rot{
                       .q = {"theta"}, .qdot = {"thetadot"}, .p = {"ptheta"}, .time = "t"};
                   const Expr H = Expr::product({half(), sqr(sym("ptheta"))});
-                  auto cyc = cyclic_coordinates(H, rot).value();
-                  t.expect(cyc.size() == 1 && cyc[0] == 0, "theta is cyclic");
-                  t.expect(is_constant_of_motion(sym("ptheta"), H, rot).value(),
+                  t.with(cyclic_coordinates(H, rot), "cyclic_coordinates gives a value", [&](auto cyc) {
+                      t.expect(cyc.size() == 1 && cyc[0] == 0, "theta is cyclic");
+                  });
+                  t.expect(is_constant_of_motion(sym("ptheta"), H, rot) == true,
                            "p_θ is a constant of motion");
                   // The coordinate itself is NOT conserved: {θ,H} = p_θ != 0.
-                  t.expect(!is_constant_of_motion(sym("theta"), H, rot).value(),
+                  t.expect(is_constant_of_motion(sym("theta"), H, rot) == false,
                            "theta itself is not conserved");
               })
         .test("phase_curve_and_field",
@@ -135,13 +142,14 @@ auto main() -> int {
                       {Expr::product({half(), sqr(p)}),
                        Expr::product({half(), sqr(w), sqr(q)})});
                   // Level set H − E defines the closed phase curve at energy E.
-                  t.expect(phase_curve(H, E).value() == S(Expr::sum({H, neg(E)})),
+                  t.expect(phase_curve(H, E) == S(Expr::sum({H, neg(E)})),
                            "phase curve is H − E");
                   // Vector field (q̇,ṗ) = (p, −ω^2 q).
-                  auto field = phase_portrait_field(H, one).value();
-                  t.expect(field.qdot[0] == p, "field q̇ = p");
-                  t.expect(field.pdot[0] == S(neg(Expr::product({sqr(w), q}))),
-                           "field ṗ = −ω^2 q");
+                  t.with(phase_portrait_field(H, one), "phase_portrait_field gives a value", [&](auto field) {
+                      t.expect(field.qdot[0] == p, "field q̇ = p");
+                      t.expect(field.pdot[0] == S(neg(Expr::product({sqr(w), q}))),
+                               "field ṗ = −ω^2 q");
+                  });
               })
         .test("action_integrand_sho",
               [&](TestContext& t) {
@@ -151,15 +159,16 @@ auto main() -> int {
                   const Expr H = Expr::sum(
                       {Expr::product({half(), sqr(p)}),
                        Expr::product({half(), sqr(w), sqr(q)})});
-                  const auto act = action_integral(H, one, E).value();
-                  const Expr integrand_expected =
-                      Expr::apply("sqrt", {Expr::sum({Expr::product({I(2), E}),
-                                                      neg(Expr::product({sqr(w), sqr(q)}))})});
-                  t.expect(act.integrand == S(integrand_expected),
-                           "action integrand p = sqrt(2E − ω^2 q^2)");
-                  t.expect(act.coordinate == "q", "integration variable is q");
-                  t.expect(!act.closed_form.has_value(),
-                           "closed-form action is non-elementary here (honest not_implemented)");
+                  t.with(action_integral(H, one, E), "action_integral gives a value", [&](const auto& act) {
+                      const Expr integrand_expected =
+                          Expr::apply("sqrt", {Expr::sum({Expr::product({I(2), E}),
+                                                          neg(Expr::product({sqr(w), sqr(q)}))})});
+                      t.expect(act.integrand == S(integrand_expected),
+                               "action integrand p = sqrt(2E − ω^2 q^2)");
+                      t.expect(act.coordinate == "q", "integration variable is q");
+                      t.expect(!act.closed_form.has_value(),
+                               "closed-form action is non-elementary here (honest not_implemented)");
+                  });
                   // The angle variable follows from a closed-form action; not available here.
                   t.expect(angle_variable(H, one, E) == std::unexpected(MathError::not_implemented),
                            "angle variable is not_implemented without a closed-form action");
@@ -194,7 +203,7 @@ auto main() -> int {
                   const Expr H_expected = Expr::sum(
                       {Expr::product({half(), Expr::sum({sqr(sym("px")), sqr(sym("py")),
                                                          sqr(sym("pz"))})}),
-                       neg(Expr::product({mu, Expr::power(r2, Expr::rational(-1, 2).value())}))});
+                       neg(Expr::product({mu, Expr::power(r2, expr_ratio(-1, 2))}))});
                   t.expect(k->H == S(H_expected), "Kepler H = |p|^2/2 − μ/|q|");
                   // L_z = x py − y px.
                   t.expect(k->L[2] == S(Expr::sum({Expr::product({sym("x"), sym("py")}),

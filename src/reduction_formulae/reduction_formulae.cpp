@@ -5,12 +5,15 @@ module nimblecas.reduction_formulae;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.symbolic;
 import nimblecas.simplify;
 import nimblecas.expr_operators;
+import nimblecas.expr_operators.exact;
 import nimblecas.tensor_algebra;
+import nimblecas.tensor_algebra.zero;
 import nimblecas.symint;
 import nimblecas.complex_expressions;
 

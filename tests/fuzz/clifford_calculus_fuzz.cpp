@@ -7,16 +7,17 @@
 
 import std;
 import nimblecas.core;
-import nimblecas.bigint;
+import nimblecas.railway;
 import nimblecas.bigmatrix;
 import nimblecas.bigrational;
 import nimblecas.clifford_algebra;
+import nimblecas.clifford_algebra.symbolic;
 import nimblecas.clifford_calculus;
 import nimblecas.forms;
 import nimblecas.fuzz;
 import nimblecas.normal_forms;
 import nimblecas.symbolic;
-import nimblecas.tensor_algebra;
+import nimblecas.tensor_algebra.zero;
 
 using namespace nimblecas;
 

@@ -6,16 +6,21 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
 import nimblecas.bigpowerseries;
 import nimblecas.umbral;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.bigrational;
+import nimblecas.fuzz_exact.bigratpoly;
 
 using namespace nimblecas;
 
 namespace {
+
+// The fallback is no right answer, so a check that meets it fails.
+auto exact_number(std::string_view text) -> BigRational { return BigRational::from_string(text).value_or(BigRational::from_int(-987654321)); }
 
 using Polys = std::vector<BigRationalPoly>;
 
@@ -24,7 +29,7 @@ auto holds(bool condition, std::string_view what) -> fuzz::Verdict {
 }
 auto number(std::int64_t n) -> BigRational { return BigRational::from_int(n); }
 
-auto series(fuzz::Source& source, std::size_t order, bool delta) -> BigPowerSeries {
+auto series(fuzz::Source& source, std::size_t order, bool delta) -> Result<BigPowerSeries> {
     const auto rational = fuzz::big_rationals(2);
     std::vector<BigRational> c;
     while (c.size() < order) {
@@ -33,17 +38,18 @@ auto series(fuzz::Source& source, std::size_t order, bool delta) -> BigPowerSeri
     BigRational& leading = delta ? c[1] : c.front();
     leading = leading.is_zero() ? number(1) : leading;
     c.front() = delta ? BigRational{} : c.front();
-    return BigPowerSeries::from_coeffs(std::move(c), order).value();
+    return BigPowerSeries::from_coeffs(std::move(c), order);
 }
 struct Pair {
     BigPowerSeries g;
     BigPowerSeries f;
 };
-auto draw(std::uint64_t seed, std::int64_t order) -> Pair {
+auto draw(std::uint64_t seed, std::int64_t order) -> Result<Pair> {
     fuzz::Source source(seed);
     const auto n = static_cast<std::size_t>(order);
-    auto g = series(source, n, false);
-    return {std::move(g), series(source, n, true)};
+    const auto g = series(source, n, false);  // drawn first
+    const auto f = series(source, n, true);
+    return zip_results(g, f).transform(unpacked([](const auto& first, const auto& second) { return Pair{first, second}; }));
 }
 auto same(const Result<BigRationalPoly>& p, const BigRationalPoly& q) -> bool { return p && p->is_equal(q); }
 
@@ -58,7 +64,9 @@ auto replaced(const BigRationalPoly& p, const Polys& q) -> BigRationalPoly {
 
 // f(D) s_n = n s_(n-1), and g(D) s_n = p_n is the basic sequence: p_0 = 1, p_n(0) = 0.
 auto sheffer(std::uint64_t seed, std::int64_t order) -> fuzz::Verdict {
-    const auto [g, f] = draw(seed, order);
+    const auto draw_result = draw(seed, order);
+    if (!draw_result) { return "draw gives an error"; }
+    const auto& [g, f] = *draw_result;
     const auto s = ShefferSequence::make(g, f);
     const auto polys = s ? s->polynomials() : make_error<Polys>(s.error());
     if (!polys || polys->size() != static_cast<std::size_t>(order) || !(s->g() == g) || !(s->f() == f)) {
@@ -83,7 +91,9 @@ auto sheffer(std::uint64_t seed, std::int64_t order) -> fuzz::Verdict {
 // The generating function: s_n(0) / n! = [t^n] d, the coefficient of x is [t^n] d h, and an Appell
 // sequence satisfies s_n' = n s_(n-1).
 auto generating_function(std::uint64_t seed, std::int64_t order) -> fuzz::Verdict {
-    const auto [g, f] = draw(seed, order);
+    const auto made = draw(seed, order);
+    if (!made) { return "draw gives an error"; }
+    const auto& [g, f] = *made;
     const auto s = ShefferSequence::make(g, f);
     const auto a = ShefferSequence::appell(g);
     const auto size = static_cast<std::size_t>(order);
@@ -114,17 +124,21 @@ auto generating_function(std::uint64_t seed, std::int64_t order) -> fuzz::Verdic
     return fuzz::pass();
 }
 auto altered_is_refused(std::uint64_t seed, std::int64_t order) -> fuzz::Verdict {
-    const auto [g, f] = draw(seed, order);
-    auto polys = ShefferSequence::make(g, f)->polynomials().value();
+    const auto made_too = draw(seed, order);
+    if (!made_too) { return "draw gives an error"; }
+    const auto& [g, f] = *made_too;
+    auto polys = ShefferSequence::make(g, f)->polynomials();
+    if (!polys) { return "polynomials gives an error"; }
     // From n = 2 on, a change of the leading coefficient cannot be absorbed.
-    polys.back() = polys.back().add(BigRationalPoly::monomial(number(1), polys.size() - 1));
-    return holds(!ShefferSequence::recognise(polys), "accepted an altered sequence");
+    polys->back() = polys->back().add(BigRationalPoly::monomial(number(1), polys->size() - 1));
+    return holds(!ShefferSequence::recognise(*polys), "accepted an altered sequence");
 }
 auto group(std::uint64_t seed, std::int64_t order) -> fuzz::Verdict {
     const auto a = draw(seed, order);
     const auto b = draw(~seed, order);
-    const auto s = ShefferSequence::make(a.g, a.f);
-    const auto r = ShefferSequence::make(b.g, b.f);
+    if (!a || !b) { return "draw gives an error"; }
+    const auto s = ShefferSequence::make(a->g, a->f);
+    const auto r = ShefferSequence::make(b->g, b->f);
     if (!s || !r) {
         return "refused";
     }
@@ -150,8 +164,9 @@ auto group(std::uint64_t seed, std::int64_t order) -> fuzz::Verdict {
 auto riordan(std::uint64_t seed, std::int64_t order) -> fuzz::Verdict {
     const auto a = draw(seed, order);
     const auto b = draw(~seed, order);
-    const auto x = RiordanArray::make(a.g, a.f);
-    const auto y = RiordanArray::make(b.g, b.f);
+    if (!a || !b) { return "draw gives an error"; }
+    const auto x = RiordanArray::make(a->g, a->f);
+    const auto y = RiordanArray::make(b->g, b->f);
     if (!x || !y) {
         return "refused";
     }
@@ -177,14 +192,18 @@ auto riordan(std::uint64_t seed, std::int64_t order) -> fuzz::Verdict {
     return holds(unit->d() == *BigPowerSeries::one(n) && unit->h() == *BigPowerSeries::variable(n), "inverse");
 }
 auto reversion(std::uint64_t seed, std::int64_t order) -> fuzz::Verdict {
-    const auto f = draw(seed, order).f;
+    const auto draw_result = draw(seed, order);
+    if (!draw_result) { return "draw gives an error"; }
+    const auto f = draw_result->f;
     const auto h = series_reversion(f);
     const auto x = BigPowerSeries::variable(static_cast<std::size_t>(order));
     return holds(h && f.compose(*h) == x && h->compose(f) == x, "f(h(t)) is not t");
 }
 // T = sum c_k Q^k, applied to a polynomial term by term.
 auto expansion(std::uint64_t seed, std::int64_t order) -> fuzz::Verdict {
-    const auto [t, q] = draw(seed, order);
+    const auto drawn = draw(seed, order);
+    if (!drawn) { return "draw gives an error"; }
+    const auto& [t, q] = *drawn;
     const auto c = expand_operator(t, q);
     if (!c) {
         return "refused";
@@ -194,13 +213,15 @@ auto expansion(std::uint64_t seed, std::int64_t order) -> fuzz::Verdict {
     BigRationalPoly power = p;
     for (const auto& k : c->coefficients()) {
         sum = sum.add(power.scale(k));
-        power = apply_operator(q, power).value();
+        const auto apply_operator_result = apply_operator(q, power);
+        if (!apply_operator_result) { return "apply_operator gives an error"; }
+        power = *apply_operator_result;
     }
     return holds(same(apply_operator(t, p), sum), "the expansion is another operator");
 }
 
 // f(D) p for the named operators, from their meaning: values at integers.
-auto at(const BigRationalPoly& p, const BigRational& x) -> BigRational { return p.evaluate(x).value(); }
+auto at(const BigRationalPoly& p, const BigRational& x) -> BigRational { return p.evaluate(x).value_or(BigRational::from_int(-987654321)); }
 template <class Meaning>
 auto named(const Result<BigPowerSeries>& f, const BigRationalPoly& p, const Meaning& meaning) -> fuzz::Verdict {
     const auto q = f.and_then([&p](const auto& s) { return apply_operator(s, p); });
@@ -227,7 +248,7 @@ auto backward(const BigRationalPoly& p) -> fuzz::Verdict {
                  [&p](const BigRational& x) { return at(p, x).subtract(at(p, x.subtract(number(1)))); });
 }
 auto central(const BigRationalPoly& p) -> fuzz::Verdict {
-    const auto half = BigRational::from_string("1/2").value();
+    const auto half = exact_number("1/2");
     return named(central_delta(kEnough), p, [&](const BigRational& x) {
         return at(p, x.add(half)).subtract(at(p, x.subtract(half)));
     });
@@ -263,7 +284,7 @@ auto euler(std::int64_t order, std::int64_t x) -> fuzz::Verdict {
     const auto e = polys_of(euler_sequence(static_cast<std::size_t>(order)));
     std::int64_t n = 0;
     for (const auto& p : e) {
-        const auto power = n == 0 ? number(1) : number(x).pow(n).value();
+        const auto power = n == 0 ? number(1) : number(x).pow(n).value_or(BigRational::from_int(-987654321));
         if (at(p, number(x + 1)).add(at(p, number(x))) != power.multiply(number(2))) {
             return "E_n(x + 1) + E_n(x) is not 2 x^n";
         }

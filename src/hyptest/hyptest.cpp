@@ -5,10 +5,10 @@ module nimblecas.hyptest;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.ratpoly;
 import nimblecas.matrix;
 import nimblecas.stats;
-import nimblecas.statinfer;
 import nimblecas.probdist;
 import nimblecas.symbolic;
 import nimblecas.diff;

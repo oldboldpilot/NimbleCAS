@@ -5,6 +5,7 @@ module nimblecas.csp_compile;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.csp;
 
 namespace nimblecas::csp_compile {

@@ -8,7 +8,6 @@ import std;
 import nimblecas.bigint;
 import nimblecas.core;
 import nimblecas.graph;
-import nimblecas.graph_algorithms;
 import nimblecas.named_graphs;
 import nimblecas.subgraphs;
 import nimblecas.testing;

@@ -5,9 +5,11 @@ module nimblecas.pade;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.ratpoly;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
+import nimblecas.bigratpoly.ratpoly;
 import nimblecas.powerseries;
 
 namespace nimblecas {
@@ -16,7 +18,7 @@ namespace {
 using Row = std::vector<BigRational>;
 
 [[nodiscard]] auto big_rational(const Rational& r) -> BigRational {
-    return BigRationalPoly::from_ratpoly(RationalPoly::constant(r)).coefficient(0);
+    return to_bigratpoly(RationalPoly::constant(r)).coefficient(0);
 }
 
 // Gauss-Jordan on an n x (n + 1) augmented system; the last column becomes the solution.
@@ -56,7 +58,7 @@ using Row = std::vector<BigRational>;
 }
 
 [[nodiscard]] auto narrow(Row coeffs) -> Result<RationalPoly> {
-    return BigRationalPoly::from_coeffs(std::move(coeffs)).to_ratpoly();
+    return to_ratpoly(BigRationalPoly::from_coeffs(std::move(coeffs)));
 }
 
 }  // namespace

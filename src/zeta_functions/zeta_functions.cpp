@@ -7,7 +7,6 @@ import std;
 import nimblecas.core;
 import nimblecas.bigint;
 import nimblecas.bigrational;
-import nimblecas.bigratpoly;
 import nimblecas.bernoulli_polynomials;
 import nimblecas.diophantine;
 import nimblecas.widefloat;

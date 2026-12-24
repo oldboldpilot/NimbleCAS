@@ -8,7 +8,6 @@ import nimblecas.bigrational;
 import nimblecas.bigratpoly;
 import nimblecas.mvpoly;
 import nimblecas.odesolve;
-import nimblecas.floquet;
 import nimblecas.fuzz;
 import nimblecas.planar_systems;
 
@@ -347,10 +346,7 @@ auto field(const Ints& c) -> PlanarField {
 
 template <class T>
 auto count(const Result<T>& r) -> Result<std::size_t> {
-    if (!r) {
-        return make_error<std::size_t>(r.error());
-    }
-    return std::size_t{1};
+    return r.transform([](const auto&) { return std::size_t{1}; });
 }
 
 }  // namespace
@@ -433,27 +429,23 @@ auto main() -> int {
                   c, fuzz::integers(0, 4))
         .function("planar_rhs",
                   [](const Ints& v, double x, double y) -> Result<double> {
-                      const auto f = planar_rhs(field(v));
-                      if (!f) {
-                          return make_error<double>(f.error());
-                      }
-                      std::array<double, 2> in{x, y};
-                      std::array<double, 2> out{};
-                      const OdeRhs rhs = *f;
-                      const auto r = rhs(0.0, in, out);
-                      if (!r || !std::isfinite(out[0])) {
-                          return make_error<double>(MathError::overflow);
-                      }
-                      return out[0];
+                      return planar_rhs(field(v)).and_then([&](const auto& f) -> Result<double> {
+                          std::array<double, 2> in{x, y};
+                          std::array<double, 2> out{};
+                          const OdeRhs rhs = f;
+                          const auto r = rhs(0.0, in, out);
+                          if (!r || !std::isfinite(out[0])) {
+                              return make_error<double>(MathError::overflow);
+                          }
+                          return out[0];
+                      });
                   },
                   c, real, real)
         .function("planar_orbit",
                   [](const Ints& v, double x, double t) -> Result<double> {
-                      const auto r = planar_orbit(field(v), {x, 0.5}, t, 3);
-                      if (!r) {
-                          return make_error<double>(r.error());
-                      }
-                      return r->back().x + r->back().y;
+                      return planar_orbit(field(v), {x, 0.5}, t, 3).and_then([&](const auto& r) -> Result<double> {
+                          return r.back().x + r.back().y;
+                      });
                   },
                   c, real, real)
         .function("nullclines",
@@ -469,21 +461,17 @@ auto main() -> int {
                   c, fuzz::integers(0, 2), real)
         .function("poincare_return",
                   [](const Ints& v, double x, double s) -> Result<double> {
-                      const auto r = poincare_return(field(v), {0, 0}, {x, 0.25}, s, 20.0);
-                      if (!r) {
-                          return make_error<double>(r.error());
-                      }
-                      return r->s + r->time;
+                      return poincare_return(field(v), {0, 0}, {x, 0.25}, s, 20.0).and_then([&](const auto& r) -> Result<double> {
+                          return r.s + r.time;
+                      });
                   },
                   c, real, real)
         .function("find_limit_cycle",
                   [](double x, double y, double t) -> Result<double> {
                       const MvPoly r2 = vx(2) + vy(2);
-                      const auto r = find_limit_cycle({vx() - vy() - vx() * r2, vx() + vy() - vy() * r2}, {x, y}, t);
-                      if (!r) {
-                          return make_error<double>(r.error());
-                      }
-                      return r->period;
+                      return find_limit_cycle({vx() - vy() - vx() * r2, vx() + vy() - vy() * r2}, {x, y}, t).and_then([&](const auto& r) -> Result<double> {
+                          return r.period;
+                      });
                   },
                   fuzz::reals(-1.5, 1.5), real, fuzz::reals(-1, 8))
         .function("smooth_equilibrium",
@@ -493,11 +481,9 @@ auto main() -> int {
                           d[1] = -std::sin(z[0]) - k * z[1];
                           return {};
                       };
-                      const auto r = smooth_equilibrium(f, {x, y});
-                      if (!r) {
-                          return make_error<double>(r.error());
-                      }
-                      return r->point.x + r->trace + r->determinant;
+                      return smooth_equilibrium(f, {x, y}).and_then([&](const auto& r) -> Result<double> {
+                          return r.point.x + r.trace + r.determinant;
+                      });
                   },
                   real, real, real)
         .law("winding number against sampling", winding_matches_sampling, coefficients(6), coefficients(10),

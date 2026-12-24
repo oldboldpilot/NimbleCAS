@@ -5,7 +5,7 @@ import std;
 import nimblecas.core;
 import nimblecas.fractional;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.ratpoly;
 import nimblecas.ratpoly;
 
 using namespace nimblecas;
@@ -34,7 +34,7 @@ auto holds(bool condition, std::string_view what) -> Verdict {
     return condition ? fuzz::pass() : Verdict{std::string{what}};
 }
 
-auto q(std::int64_t n, std::int64_t d = 1) -> Rational { return Rational::make(n, d).value(); }
+auto q(std::int64_t n, std::int64_t d = 1) -> Rational { return Rational::make(n, d).value_or(Rational::from_int(-987654321)); }
 
 auto to_double(const Rational& r) -> double {
     return static_cast<double>(r.numerator()) / static_cast<double>(r.denominator());
@@ -95,9 +95,10 @@ auto same(const Result<PowerSum>& a, const Result<PowerSum>& b) -> Verdict {
 }
 
 auto semigroup(const Terms& s, const Rational& a, const Rational& b) -> Verdict {
-    const auto total = a.add(b).value();
+    const auto total = a.add(b);
+    if (!total) { return "add gives an error"; }
     return same(s.sum().integral(b).and_then([&](const PowerSum& i) { return i.integral(a); }),
-                s.sum().integral(total));
+                s.sum().integral(*total));
 }
 
 auto inverse(const Terms& s, const Rational& a) -> Verdict {
@@ -125,8 +126,12 @@ auto integer_order(const Terms& s, std::int64_t n) -> Verdict {
         auto c = t.coefficient;
         auto p = t.exponent;
         for (std::int64_t k = 0; k < n; ++k) {
-            c = c.multiply(p).value();
-            p = p.subtract(q(1)).value();
+            const auto multiply_result = c.multiply(p);
+            if (!multiply_result) { return "multiply gives an error"; }
+            c = *multiply_result;
+            const auto subtract_result = p.subtract(q(1));
+            if (!subtract_result) { return "subtract gives an error"; }
+            p = *subtract_result;
         }
         expected.push_back({c, p});
     }

@@ -12,7 +12,6 @@
 //   * cumulants of exp-based MGFs where exp(A)^(-1)*exp(A) cancels (Normal).
 
 import std;
-import nimblecas.core;
 import nimblecas.symbolic;
 import nimblecas.diff;
 import nimblecas.simplify;
@@ -58,11 +57,11 @@ namespace {
 
 // Canonical (simplified) form of an expected Expr — moment results come back
 // simplified, so comparisons are made against the simplified expectation.
-[[nodiscard]] auto simp(const Expr& e) -> Expr { return simplify(e).value(); }
+[[nodiscard]] auto simp(const Expr& e) -> Expr { return simplify(e).value_or(Expr::symbol("missing")); }
 
 // Differentiate `e` once w.r.t. `var`, evaluate at `var = value`, and simplify.
 [[nodiscard]] auto d_at(const Expr& e, std::string_view var, std::int64_t value) -> Expr {
-    const Expr d = nimblecas::differentiate(e, var).value();
+    const Expr d = nimblecas::differentiate(e, var).value_or(Expr::symbol("missing"));
     return simp(nimblecas::substitute(d, sym(var), i(value)));
 }
 

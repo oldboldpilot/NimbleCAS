@@ -10,6 +10,7 @@ import nimblecas.reader;
 import nimblecas.simplify;
 import nimblecas.expr_operators;
 import nimblecas.rewrite;
+import nimblecas.complex_expressions;
 import nimblecas.expr_points;
 import nimblecas.testing;
 
@@ -60,12 +61,46 @@ auto main() -> int {
               })
         .test("apart",
               [&](TestContext& t) {
-                  // 1/(x^2 - 1) = (1/2)/(x - 1) - (1/2)/(x + 1).
+                  // Over the IRREDUCIBLE factors: 1/(x^2-1) splits (x^2-1 is reducible), 1/(x^2+1) does not.
                   const auto a = apart(p("1/(x^2 - 1)"), "x");
-                  t.expect(equals(a, "(1/2)/(x - 1) - (1/2)/(x + 1)"), "1/(x^2-1)");
-                  // A proper split with a polynomial part: (x^3)/(x^2 - 1) = x + x/(x^2 - 1).
-                  const auto b = apart(p("x^3/(x^2 - 1)"), "x");
-                  t.expect(equals(b, "x^3/(x^2 - 1)"), "x^3/(x^2-1) keeps its value");
+                  t.expect(equals(a, "(1/2)/(x - 1) - (1/2)/(x + 1)"), "1/(x^2-1) value");
+                  // Form: two summands, neither still over the whole x^2-1.
+                  t.expect(a.transform([](const Expr& e) { const auto s = get_ref<AddNode>(e.node().value); return s && s->get().terms.size() == 2; }).value_or(false),
+                           "1/(x^2-1) splits into two terms");
+                  // An irreducible quadratic is kept whole at the irreducible level.
+                  const auto b = apart(p("1/((x^2 + 1)*(x - 1))"), "x");
+                  t.expect(b && same_values(*b, p("1/((x^2 + 1)*(x - 1))")) &&
+                               get_ref<AddNode>(b->node().value) && get_ref<AddNode>(b->node().value)->get().terms.size() == 2,
+                           "1/((x^2+1)(x-1)) two terms, quadratic kept");
+                  // A repeated factor: 1/(x^2 (x+1)) = 1/x^2 - 1/x + 1/(x+1).
+                  const auto c = apart(p("1/(x^2*(x + 1))"), "x");
+                  t.expect(c && same_values(*c, p("1/(x^2*(x + 1))")) && get_ref<AddNode>(c->node().value) &&
+                               get_ref<AddNode>(c->node().value)->get().terms.size() == 3,
+                           "1/(x^2(x+1)) three terms");
+                  // A proper split with a polynomial part keeps the value.
+                  const auto d = apart(p("x^3/(x^2 - 1)"), "x");
+                  t.expect(equals(d, "x^3/(x^2 - 1)"), "x^3/(x^2-1) value");
+                  // real: a real quadratic further into two real linear factors (with sqrt); value preserved.
+                  const auto e = apart(p("1/(x^2 - 2)"), "x", ApartLevel::real);
+                  t.expect(e && same_values(*e, p("1/(x^2 - 2)"), 3.0) && get_ref<AddNode>(e->node().value) &&
+                               get_ref<AddNode>(e->node().value)->get().terms.size() == 2,
+                           "1/(x^2-2) real split");
+                  // real leaves a negative-discriminant quadratic alone (its roots are not real).
+                  const auto f = apart(p("1/(x^2 + x + 1)"), "x", ApartLevel::real);
+                  t.expect(f && !get_ref<AddNode>(f->node().value), "1/(x^2+x+1) real keeps the quadratic");
+                  // complex: 1/(x^2+1) into i/2/(x+i) ... ; checked by value as a complex function of x.
+                  const auto g = apart(p("1/(x^2 + 1)"), "x", ApartLevel::complex);
+                  const auto at = [](const Expr& e, double xr) {
+                      return eval_complex(e, ComplexBindings{{"x", {xr, 0.0}}, {"i", {0.0, 1.0}}});
+                  };
+                  bool complex_ok = g.has_value();
+                  for (double xr : {0.4, 1.3, 2.2}) {
+                      const auto want = at(p("1/(x^2 + 1)"), xr);
+                      const auto have = g.and_then([&](const Expr& e) { return at(e, xr); });
+                      complex_ok = complex_ok && want && have && std::abs(*want - *have) < 1e-9;
+                  }
+                  t.expect(complex_ok && get_ref<AddNode>(g->node().value) && get_ref<AddNode>(g->node().value)->get().terms.size() == 2,
+                           "1/(x^2+1) complex split");
               })
         .test("collect",
               [&](TestContext& t) {
@@ -143,6 +178,31 @@ auto main() -> int {
                   // cos(2 x) = cos^2 x - sin^2 x.
                   const auto c = expand_trig(p("cos(2*x)"));
                   t.expect(equals(c, "cos(x)^2 - sin(x)^2"), "cos(2 x)");
+              })
+        .test("expand_trig_full_and_contract",
+              [&](TestContext& t) {
+                  // Forward: every multiple reduced to sin x, cos x. sin(3x) = 3 sin x - 4 sin^3 x.
+                  const auto a = expand_trig(p("sin(3*x)"));
+                  t.expect(a && same_values(*a, p("3*sin(x) - 4*sin(x)^3")), "sin(3x) fully expanded");
+                  // A negative multiple and a hyperbolic one.
+                  t.expect(same_values(expand_trig(p("cos(-2*x)")), p("cos(x)^2 - sin(x)^2")), "cos(-2x)");
+                  t.expect(same_values(expand_trig(p("cosh(2*x)")), p("cosh(x)^2 + sinh(x)^2")), "cosh(2x)");
+                  t.expect(same_values(expand_trig(p("sec(2*x)")), p("1/(cos(x)^2 - sin(x)^2)")), "sec(2x)");
+                  // cos(5x) = c^5 - 10 c^3 s^2 + 5 c s^4, term by term.
+                  t.expect(expand_trig(p("cos(5*x)")) == simplify(p("cos(x)^5 - 10*cos(x)^3*sin(x)^2 + 5*cos(x)*sin(x)^4")), "cos(5x), its form");
+                  // The addition formula applied 64 times would have 2^64 terms.
+                  t.expect_that(expand_trig(p("sin(64*x)")), [](const Expr& e) { return e.size() < 1000; }, "the size of sin(64x)");
+                  t.expect_that(expand_trig(p("sin(65*x)")), [](const Expr& e) { return e == p("sin(65*x)"); }, "a multiple above the limit stays");
+                  // The way back: sin(x)^2 = 1/2 - cos(2x)/2, sin x cos x = sin(2x)/2.
+                  t.expect(same_values(contract_trig(p("sin(x)^2"), "x"), p("1/2 - cos(2*x)/2")), "contract sin^2");
+                  t.expect(same_values(contract_trig(p("sin(x)*cos(x)"), "x"), p("sin(2*x)/2")), "contract sin cos");
+                  const auto c = contract_trig(p("sin(x)^3"), "x");
+                  t.expect(c && same_values(*c, p("(3/4)*sin(x) - (1/4)*sin(3*x)")), "contract sin^3");
+                  // round trip: contract(expand(sin(3x))) is sin(3x) by value.
+                  const auto round = expand_trig(p("sin(3*x)")).and_then([](const Expr& e) { return contract_trig(e, "x"); });
+                  t.expect(round && same_values(*round, p("sin(3*x)")), "expand then contract");
+                  // A hyperbolic contraction is out of scope.
+                  t.expect(contract_trig(p("sinh(x)^2"), "x") == std::unexpected(MathError::not_implemented), "contract hyperbolic refused");
               })
         .test("expand_complex",
               [&](TestContext& t) {

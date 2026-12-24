@@ -7,12 +7,18 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.clifford_algebra;
+import nimblecas.clifford_algebra.multivector;
+import nimblecas.clifford_algebra.symbolic;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.ratpoly;
+import nimblecas.fuzz_exact.symbolic;
+import nimblecas.fuzz_exact.values;
 import nimblecas.hypercomplex;
+import nimblecas.hypercomplex.signature;
 import nimblecas.ratpoly;
 import nimblecas.symbolic;
 

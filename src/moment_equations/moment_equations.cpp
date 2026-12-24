@@ -5,6 +5,7 @@ module nimblecas.moment_equations;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigrational;
 import nimblecas.mvpoly;
 import nimblecas.symbolic;
@@ -12,6 +13,7 @@ import nimblecas.simplify;
 import nimblecas.expand;
 import nimblecas.combinatorics;
 import nimblecas.expr_operators;
+import nimblecas.expr_operators.exact;
 import nimblecas.stochastic_calculus;
 
 namespace nimblecas {

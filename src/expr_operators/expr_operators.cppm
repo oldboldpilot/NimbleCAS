@@ -7,8 +7,6 @@ export module nimblecas.expr_operators;
 
 import std;
 import nimblecas.core;
-import nimblecas.bigrational;
-import nimblecas.ratpoly;
 import nimblecas.symbolic;
 
 export namespace nimblecas {
@@ -18,10 +16,6 @@ export namespace nimblecas {
 [[nodiscard]] auto operator*(const Expr& a, const Expr& b) -> Expr;
 [[nodiscard]] auto operator/(const Expr& a, const Expr& b) -> Expr;
 [[nodiscard]] auto operator-(const Expr& a) -> Expr;
-
-// The constant. overflow when it does not fit an expression, which holds 64-bit numbers.
-[[nodiscard]] auto exact_expr(const Rational& q) -> Result<Expr>;
-[[nodiscard]] auto exact_expr(const BigRational& q) -> Result<Expr>;
 
 // exp(e).
 [[nodiscard]] auto exp_of(const Expr& e) -> Expr;

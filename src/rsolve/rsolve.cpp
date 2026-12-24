@@ -4,6 +4,8 @@ module nimblecas.rsolve;
 
 import std;
 import nimblecas.core;
+import nimblecas.expr_operators.exact;
+import nimblecas.railway;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
@@ -756,7 +758,7 @@ struct SmallFactor {
     std::vector<Expr> terms;
     std::int64_t degree = 0;
     return try_for_each(p.coefficients(), [&](const auto& c) -> Result<void> {
-        return (!c.is_zero() ? rational_expr(c).transform([&](const auto& constant) {
+        return (!c.is_zero() ? exact_expr(c).transform([&](const auto& constant) {
                 terms.push_back(degree == 0 ? constant
                                             : constant.mul(x.pow(Expr::integer(degree))));
             }) : Result<void>{}).transform([&] { ++degree; });
@@ -797,18 +799,6 @@ struct SmallFactor {
 }
 
 }  // namespace
-
-auto rational_expr(const BigRational& value) -> Result<Expr> {
-    const auto num = to_i64(value.numerator());
-    const auto den = to_i64(value.denominator());
-    if (!num || !den) {
-        return make_error<Expr>(MathError::overflow);
-    }
-    if (*den == 1) {
-        return Expr::integer(*num);
-    }
-    return Expr::rational(*num, *den);
-}
 
 auto spectral_factors(const BigRationalPoly& p) -> Result<std::vector<SpectralFactor>> {
     using Out = std::vector<SpectralFactor>;
@@ -924,11 +914,11 @@ auto ClosedForm::to_expr(std::string_view variable) const -> Result<Expr> {
     const auto half = Expr::rational(1, 2);
     std::vector<Expr> sum;
     for (const auto& term : terms) {
-        const auto u = rational_expr(term.u);
-        const auto v = rational_expr(term.v);
-        const auto s = rational_expr(term.s);
-        const auto t = rational_expr(term.t);
-        const auto d = rational_expr(term.radicand);
+        const auto u = exact_expr(term.u);
+        const auto v = exact_expr(term.v);
+        const auto s = exact_expr(term.s);
+        const auto t = exact_expr(term.t);
+        const auto d = exact_expr(term.radicand);
         if (!u || !v || !s || !t || !d || !half) {
             return make_error<Expr>(MathError::overflow);
         }
@@ -949,9 +939,9 @@ auto ClosedForm::to_expr(std::string_view variable) const -> Result<Expr> {
             }
         } else {
             const auto modulus =
-                rational_expr(term.u.multiply(term.u).subtract(
+                exact_expr(term.u.multiply(term.u).subtract(
                     term.v.multiply(term.v).multiply(term.radicand)));
-            const auto negated = rational_expr(term.radicand.negate());
+            const auto negated = exact_expr(term.radicand.negate());
             if (!modulus || !negated) {
                 return make_error<Expr>(MathError::overflow);
             }
@@ -1098,7 +1088,7 @@ auto solve_first_order(const FirstOrderRecurrence& recurrence) -> Result<FirstOr
         };
         const auto p = ratio(recurrence.p_num, recurrence.p_den, j);
         const auto q = ratio(recurrence.q_num, recurrence.q_den, k);
-        const auto initial = rational_expr(recurrence.initial);
+        const auto initial = exact_expr(recurrence.initial);
         if (!p || !q || !initial) {
             return make_error<Out>(MathError::overflow);
         }
@@ -1225,9 +1215,9 @@ auto master_theorem(const BigRational& a, const BigRational& b, const BigRationa
     }
     const auto left = b.pow(*p);
     const auto right = a.pow(*q);
-    const auto exponent_c = rational_expr(c);
-    const auto ea = rational_expr(a);
-    const auto eb = rational_expr(b);
+    const auto exponent_c = exact_expr(c);
+    const auto ea = exact_expr(a);
+    const auto eb = exact_expr(b);
     if (!left || !right || !exponent_c || !ea || !eb) {
         return make_error<MasterBound>(MathError::overflow);
     }
@@ -1241,7 +1231,7 @@ auto master_theorem(const BigRational& a, const BigRational& b, const BigRationa
         const auto exact = rational_log(a, b);
         auto exponent = Expr::apply("log", {*ea}).mul(
             Expr::apply("log", {*eb}).pow(Expr::integer(-1)));
-        return (exact ? rational_expr(*exact).transform(assign_to(exponent)) : Result<void>{}).and_then([&]() -> Result<MasterBound> { return MasterBound{MasterCase::leaves, n.pow(exponent)}; });
+        return (exact ? exact_expr(*exact).transform(assign_to(exponent)) : Result<void>{}).and_then([&]() -> Result<MasterBound> { return MasterBound{MasterCase::leaves, n.pow(exponent)}; });
     }
     if (*right < *left) {
         return MasterBound{MasterCase::root, with_logs(k)};

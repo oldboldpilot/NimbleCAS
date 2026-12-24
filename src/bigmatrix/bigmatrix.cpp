@@ -8,10 +8,8 @@ module nimblecas.bigmatrix;
 
 import std;
 import nimblecas.core;
-import nimblecas.bigint;
+import nimblecas.railway;
 import nimblecas.bigrational;
-import nimblecas.ratpoly;
-import nimblecas.matrix;
 
 namespace nimblecas {
 namespace {
@@ -118,15 +116,6 @@ auto BigMatrix::identity(std::size_t n) -> BigMatrix {
 auto BigMatrix::zero(std::size_t rows, std::size_t cols) -> BigMatrix {
     assert(fits_size(rows, cols) && "BigMatrix::zero dimension too large");
     return BigMatrix{rows, cols, std::vector<BigRational>(rows * cols)};
-}
-
-auto BigMatrix::from_matrix(const Matrix& a) -> Result<BigMatrix> {
-    const std::size_t nrows = a.rows();
-    const std::size_t ncols = a.cols();
-    return try_transform(std::views::iota(0UZ, nrows * ncols), [&](std::size_t k) {
-        const Rational& e = a.at(k / ncols, k % ncols);
-        return BigRational::make(BigInt::from_i64(e.numerator()), BigInt::from_i64(e.denominator()));
-    }).transform([&](std::vector<BigRational> data) { return BigMatrix{nrows, ncols, std::move(data)}; });
 }
 
 // --- arithmetic -------------------------------------------------------------

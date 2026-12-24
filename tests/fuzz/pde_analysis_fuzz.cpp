@@ -7,6 +7,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.symbolic;
 import nimblecas.ratpoly;
 import nimblecas.bigrational;
@@ -14,20 +15,26 @@ import nimblecas.bigmatrix;
 import nimblecas.reader;
 import nimblecas.evalnum;
 import nimblecas.tensor_algebra;
-import nimblecas.operator_theory;
+import nimblecas.tensor_algebra.zero;
 import nimblecas.pde_analysis;
+import nimblecas.pde_analysis.type;
+import nimblecas.pde_analysis.evolution;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.ratpoly;
+import nimblecas.fuzz_exact.symbolic;
 
 using namespace nimblecas;
 
 namespace {
 
+// The fallback is no right answer, so a check that meets it fails.
+auto exact_number(std::string_view text) -> BigRational { return BigRational::from_string(text).value_or(BigRational::from_int(-987654321)); }
+
 auto holds(bool condition, std::string_view what) -> fuzz::Verdict {
     return condition ? fuzz::pass() : fuzz::Verdict{std::string{what}};
 }
 auto minus(const Expr& a, const Expr& b) -> Expr { return a.add(Expr::integer(-1).mul(b)); }
-auto e(const std::string& s) -> Expr { return parse(s).value(); }
+auto e(const std::string& s) -> Expr { return parse(s).value_or(Expr::symbol("missing")); }
 auto number(fuzz::Source& s, std::int64_t bound) -> Expr {
     return Expr::integer(static_cast<std::int64_t>(s.below(2 * static_cast<std::uint64_t>(bound) + 1)) - bound);
 }
@@ -59,7 +66,9 @@ auto jets(std::uint64_t seed, std::int64_t a, std::int64_t b) -> fuzz::Verdict {
         return "the symbol of a derivative";
     }
     for (const auto& o : derivatives_in(*pde, pde->equation)) {
-        if (free_of(pde->equation, *derivative_symbol(*pde, o))) {
+        const auto derivative_symbol_result = derivative_symbol(*pde, o);
+        if (!derivative_symbol_result) { return "derivative_symbol gives an error"; }
+        if (free_of(pde->equation, *derivative_symbol_result)) {
             return "a derivative that does not occur";
         }
     }
@@ -121,8 +130,15 @@ auto types(std::uint64_t seed, std::int64_t size) -> fuzz::Verdict {
     for (const auto& row : *part) {
         rows.emplace_back();
         for (const Expr& entry : row) {
-            rows.back().push_back(BigRational::from_string(entry.to_string()).value());
+            rows.back().push_back(exact_number(entry.to_string()));
         }
+    }
+    const auto exact = principal_part_at(*pde, {});
+    const auto as_text = [](const auto& all) {
+        return all | std::views::join | std::views::transform([](const auto& x) { return x.to_string(); }) | std::ranges::to<std::vector>();
+    };
+    if (!exact || as_text(*exact) != as_text(rows)) {
+        return "the exact principal part";
     }
     const auto a = BigMatrix::from_rows(rows);
     const auto d = type->transform.transpose().and_then([&](const BigMatrix& t) { return t.multiply(*a); }).and_then([&](const BigMatrix& m) { return m.multiply(type->transform); });
@@ -189,7 +205,9 @@ auto characteristics(std::uint64_t seed) -> fuzz::Verdict {
     // From (x, y, u) = (0.3, 0.2, 0.1) with the slope in x solved from an equation u_x + g(..) = 0.
     const auto solved = make_pde(e("u_x").add(polynomial(s, {"x", "y", "u", "u_y"}, 3, 2)), kPlane);
     const std::unordered_map<std::string, double> at{{"x", 0.3}, {"y", 0.2}, {"u", 0.1}, {"u_x", 0.0}, {"u_y", 0.4}};
-    const double p = -eval_double(solved->equation, at).value();
+    const auto eval_double_result = eval_double(solved->equation, at);
+    if (!eval_double_result) { return "eval_double gives an error"; }
+    const double p = -*eval_double_result;
     const auto strip = trace_characteristic(*solved, {.x = {0.3, 0.2}, .u = 0.1, .p = {p, 0.4}}, 0.05, 5);
     return holds(strip && strip->points.size() == 5 && strip->drift < 1e-6, "the traced strip");
 }
@@ -215,14 +233,15 @@ auto first_order(std::uint64_t seed) -> fuzz::Verdict {
         return "a transport equation";
     }
     // Independently: along the characteristic v' = c v + d, by small steps of Heun's method.
-    const auto value = [](const Expr& f, double x, double y, double t) { return eval_double(f, {{"x", x}, {"y", y}, {"t", t}}).value(); };
-    const double rate = eval_double(c, "x", 0).value();
-    const double force = eval_double(d, "x", 0).value();
+    const auto value = [](const Expr& f, double x, double y, double t) { return eval_double(f, {{"x", x}, {"y", y}, {"t", t}}).value_or(std::nan("")); };
+    const auto rate = eval_double(c, "x", 0);
+    const auto force = eval_double(d, "x", 0);
+    if (!rate || !force) { return "eval_double gives an error"; }
     double v = value(start, 0.2, 0.3, 0);
     constexpr int steps = 2000;
     for (int k = 0; k < steps; ++k) {
-        const double k1 = rate * v + force;
-        const double k2 = rate * (v + 0.5 / steps * k1) + force;
+        const double k1 = *rate * v + *force;
+        const double k2 = *rate * (v + 0.5 / steps * k1) + *force;
         v += 0.25 / steps * (k1 + k2);
     }
     const double got = value(*u, 0.2 + 0.5 * value(a, 0, 0, 0), 0.3 + 0.5 * value(b, 0, 0, 0), 0.5);
@@ -245,8 +264,8 @@ auto shocks(std::int64_t speed, std::int64_t wave) -> fuzz::Verdict {
     const double u = std::sin(static_cast<double>(wave) * x0);
     const double t = 0.5 / steepest;
     const double x = x0 + static_cast<double>(speed) * u * t;
-    return holds(*time && std::abs(**time * steepest - 1) < 1e-9 && std::abs(eval_double(*relation, {{"x", x}, {"t", t}, {"u", u}}).value()) < 1e-13,
-                 "the first shock");
+    return eval_double(*relation, {{"x", x}, {"t", t}, {"u", u}}).transform([&](const auto& value) -> fuzz::Verdict { return holds(*time && std::abs(**time * steepest - 1) < 1e-9 && std::abs(value) < 1e-13,
+                 "the first shock"); }).value_or(fuzz::Verdict{"eval_double gives an error"});
 }
 auto evolution(const RationalPoly& p, double k) -> fuzz::Verdict {
     std::vector<Expr> terms{e("-u_t")};
@@ -271,6 +290,10 @@ auto evolution(const RationalPoly& p, double k) -> fuzz::Verdict {
         return out;
     };
     const double scale = 1e-11 * (1 + std::pow(std::abs(k), 5)) * 10;
+    const auto back = make_pde(Expr::sum(terms), {"x", "t"}).and_then(evolution_operator);
+    if (!back || !back->is_equal(p)) {
+        return "the operator";
+    }
     return holds(s && std::abs(at(s->re) - re) <= scale && std::abs(at(s->im) - im) <= scale, "the symbol");
 }
 auto waves(std::uint64_t seed) -> fuzz::Verdict {
@@ -282,11 +305,11 @@ auto waves(std::uint64_t seed) -> fuzz::Verdict {
     if (!u) {
         return "refused";
     }
-    const auto value = [&](double x, double t) { return eval_double(*u, {{"x", x}, {"t", t}}).value(); };
+    const auto value = [&](double x, double t) { return eval_double(*u, {{"x", x}, {"t", t}}).value_or(std::nan("")); };
     constexpr double h = 1e-4;
     const double rate = (value(0.3, h) - value(0.3, -h)) / (2 * h);
-    return holds(std::abs(value(0.3, 0) - eval_double(displacement, "x", 0.3).value()) < 1e-12 && std::abs(rate - eval_double(velocity, "x", 0.3).value()) < 1e-4,
-                 "the initial values");
+    return zip_results(eval_double(displacement, "x", 0.3), eval_double(velocity, "x", 0.3)).transform(unpacked([&](const auto& first, const auto& second) -> fuzz::Verdict { return holds(std::abs(value(0.3, 0) - first) < 1e-12 && std::abs(rate - second) < 1e-4,
+                 "the initial values"); })).value_or(fuzz::Verdict{"eval_double gives an error"});
 }
 // A reduction and the original equation give the same residual for any f.
 auto reductions(std::uint64_t seed) -> fuzz::Verdict {
@@ -301,7 +324,7 @@ auto reductions(std::uint64_t seed) -> fuzz::Verdict {
     }
     const auto lifted = [&](const ReducedEquation& reduced, const Pde& p, double x, double t) {
         const Bindings at{{"x", x}, {"t", t}};
-        const double z = eval_double(reduced.argument, at).value();
+        const double z = eval_double(reduced.argument, at).value_or(std::nan(""));
         const auto left = pde_residual(p, lift_reduction(reduced, f)).and_then([&](const Expr& v) { return eval_double(v, at); });
         const auto right = pde_residual(reduced.equation, f).and_then([&](const Expr& v) { return eval_double(v, "z", z); });
         return std::pair{left.value_or(std::nan("")), right.value_or(std::nan(""))};
@@ -332,7 +355,9 @@ auto reductions(std::uint64_t seed) -> fuzz::Verdict {
         if (!(std::abs(a - b) <= 1e-9 * (1 + std::abs(a)))) {
             return std::format("a similarity solution at t = 1: {} and {}", a, b);
         }
-        const double shrink = -eval_double(minus(similar->argument, e("0")), {{"x", 1.0}, {"t", 2.0}}).value();
+        const auto eval_double_result = eval_double(minus(similar->argument, e("0")), {{"x", 1.0}, {"t", 2.0}});
+        if (!eval_double_result) { return "eval_double gives an error"; }
+        const double shrink = -*eval_double_result;
         const auto [c, d] = lifted(*similar, *family, -1 / shrink, 2.0);  // z = 1 again
         const auto one = lifted(*similar, *family, 1.0, 1.0).first;
         if (!(std::isfinite(c) && std::abs(d - b) <= 1e-9 * (1 + std::abs(b))) || (std::abs(one) > 1e-6) != (std::abs(c) > 1e-9)) {
@@ -429,12 +454,14 @@ auto main() -> int {
         .function("verify_solution", solutions, seeds)
         .function("verify_implicit_solution", solutions, seeds)
         .function("principal_part", types, seeds, integers(1, 4))
+        .function("principal_part_at", types, seeds, integers(1, 4))
         .function("classify_pde", types, seeds, integers(1, 4))
         .function("characteristic_slopes", types, seeds, integers(2, 2))
         .function("characteristic_system", characteristics, seeds)
         .function("trace_characteristic", characteristics, seeds)
         .function("complete_integral", first_order, seeds)
         .function("solve_transport", first_order, seeds)
+        .function("evolution_operator", evolution, fuzz::rational_polys(5, fuzz::small_rationals()), fuzz::reals(-3, 3))
         .function("conservation_law_solution", shocks, integers(-4, 4), integers(-4, 4))
         .function("breaking_time", shocks, integers(-4, 4), integers(-4, 4))
         .function("evolution_symbol", evolution, fuzz::rational_polys(5, fuzz::small_rationals()), fuzz::reals(-3, 3))

@@ -90,7 +90,9 @@ struct IirSpec {
 
 // The lowpass prototype with edge 1 rad/s. Butterworth and Bessel are -3 dB there, chebyshev1
 // and elliptic are at the passband ripple, chebyshev2 at the stopband attenuation. The DC gain
-// is 1, or 10^(-ripple/20) for even-order chebyshev1 and elliptic.
+// is 1, or 10^(-ripple/20) for even-order chebyshev1 and elliptic. Ripple and attenuation are above 0 and at most 300 dB, the
+// ripple below the attenuation; domain_error otherwise, and for an elliptic filter whose ratio
+// sqrt((10^(ripple/10) - 1) / (10^(attenuation/10) - 1)) is not above 1e-150.
 [[nodiscard]] auto analog_prototype(Family family, std::size_t order, double passband_ripple_db,
                                     double stopband_db) -> Result<Zpk>;
 // Analog frequency transformations of a lowpass with edge 1.

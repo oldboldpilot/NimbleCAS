@@ -5,10 +5,10 @@ module nimblecas.finite_differences;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
-import nimblecas.roots;
-import nimblecas.stationary;
+import nimblecas.roots.real_roots;
 import nimblecas.sparse_solvers;
 
 namespace nimblecas {

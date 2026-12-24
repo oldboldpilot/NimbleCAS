@@ -6,6 +6,9 @@ Exact algorithms on explicit finite graphs. [`nimblecas.search`](search.md) walk
 given by successor functions; this module takes the whole graph as a value, which is what
 components, cuts, flows, matchings, colourings and counts need. Library: `nimblecas_graph`.
 
+`spanning_tree_count` is in the small interface `nimblecas.graph.spanning_trees`, so that only its users depend on
+[`nimblecas.bigint`](bigint.md).
+
 ## The graph
 
 `Graph::make(vertex_count, edges, directedness)` checks every endpoint. Vertices are

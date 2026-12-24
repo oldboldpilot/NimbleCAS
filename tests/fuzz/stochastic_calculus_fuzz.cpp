@@ -10,11 +10,15 @@ import nimblecas.diff;
 import nimblecas.evalnum;
 import nimblecas.stochastic_calculus;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
 
 using namespace nimblecas;
 
 namespace {
+
+auto expr_ratio(std::int64_t n, std::int64_t d) -> Expr { return Expr::rational(n, d).value_or(Expr::symbol("missing")); }
+
+// The fallback is no right answer, so a check that meets it fails.
+auto ratio(std::int64_t n, std::int64_t d) -> Rational { return Rational::make(n, d).value_or(Rational::from_int(-987654321)); }
 
 auto holds(bool condition, std::string_view what) -> fuzz::Verdict {
     return condition ? fuzz::pass() : fuzz::Verdict{std::string{what}};
@@ -24,7 +28,7 @@ auto s(std::string_view name) -> Expr { return Expr::symbol(std::string{name}); 
 auto neg(const Expr& a) -> Expr { return Expr::product({n(-1), a}); }
 auto add(const Expr& a, const Expr& b) -> Expr { return Expr::sum({a, b}); }
 auto mul(const Expr& a, const Expr& b) -> Expr { return Expr::product({a, b}); }
-auto third(std::int64_t p) -> Rational { return Rational::make(p, 3).value(); }
+auto third(std::int64_t p) -> Rational { return Rational::make(p, 3).value_or(Rational::from_int(-987654321)); }
 
 auto polynomial(fuzz::Source& source, bool with_time) -> Expr {
     std::vector<Expr> terms{n(fuzz::integers(-3, 3).draw(source))};
@@ -41,7 +45,7 @@ auto polynomial(fuzz::Source& source, bool with_time) -> Expr {
 // Two variables, two correlated Brownian motions, perhaps a jump.
 auto equation(fuzz::Source& source, bool jumps) -> Sde {
     const auto p = [&] { return polynomial(source, true); };
-    const Expr rho = Expr::rational(fuzz::integers(-4, 4).draw(source), 5).value();
+    const Expr rho = Expr::rational(fuzz::integers(-4, 4).draw(source), 5).value_or(Expr::symbol("missing"));
     Sde out{.variables = {"x", "y"}, .drift = {p(), p()}, .noise = {{p(), p()}, {p(), p()}},
             .correlation = {{n(1), rho}, {rho, n(1)}}, .alpha = third(fuzz::integers(0, 3).draw(source))};
     if (jumps && source.chance(0.5)) {
@@ -100,12 +104,17 @@ auto generator_laws(std::uint64_t seed) -> fuzz::Verdict {
     const auto ito = convert_integral(sde, Rational{});
     const auto df = ito.and_then([&](const Sde& q) { return ito_formula(q, f); });
     const auto residual = feynman_kac_residual(sde, f, g, neg(g));
-    if (!df || !residual || !equal(df->drift, add(*lf, differentiate(f, "t").value())) ||
+    if (!df || !residual) {
+        return "the formula of Ito and the generator differ";
+    }
+    const auto differentiate_result = differentiate(f, "t");
+    if (!differentiate_result) { return "differentiate gives an error"; }
+    if (!equal(df->drift, add(*lf, *differentiate_result)) ||
         !equal(residual, Expr::sum({df->drift, neg(mul(g, f)), neg(g)}))) {
         return "the formula of Ito and the generator differ";
     }
     // Stratonovich: the ordinary product rule for the drifts.
-    const auto strat = convert_integral(sde, Rational::make(1, 2).value());
+    const auto strat = convert_integral(sde, ratio(1, 2));
     const auto a = strat.and_then([&](const Sde& q) { return ito_formula(q, f); });
     const auto b = strat.and_then([&](const Sde& q) { return ito_formula(q, g); });
     const auto c = strat.and_then([&](const Sde& q) { return ito_formula(q, mul(f, g)); });
@@ -138,14 +147,15 @@ auto adjoint(std::uint64_t seed) -> fuzz::Verdict {
 // Under Q the density process times f has the drift of f under Q; and it is a martingale itself.
 auto change_of_measure(std::uint64_t seed) -> fuzz::Verdict {
     fuzz::Source source(seed);
-    const Sde sde = convert_integral(equation(source, false), Rational{}).value();
+    const auto sde = convert_integral(equation(source, false), Rational{});
+    if (!sde) { return "convert_integral gives an error"; }
     const ExprRow theta{polynomial(source, false), polynomial(source, false)};
-    const auto changed = girsanov(sde, theta);
+    const auto changed = girsanov(*sde, theta);
     if (!changed) {
         return "refused";
     }
     // Z = log dQ/dP as a third variable: exp(Z) f must have the drift exp(Z) (L^Q f).
-    Sde joint = sde;
+    Sde joint = *sde;
     joint.variables.push_back("z");
     joint.drift.push_back(changed->log_density.drift);
     joint.noise.push_back(changed->log_density.noise);
@@ -161,7 +171,7 @@ auto change_of_measure(std::uint64_t seed) -> fuzz::Verdict {
 }
 // The formulas of the moments solve their equations, for any constants, also the special ones.
 auto moments(std::int64_t a, std::int64_t c, std::int64_t b, std::int64_t d, std::int64_t x0) -> fuzz::Verdict {
-    const Expr half_a = Expr::rational(a, 2).value();
+    const Expr half_a = expr_ratio(a, 2);
     const auto m = linear_sde_moments(half_a, n(c), n(b), n(d), n(x0));
     if (!m) {
         return "refused";
@@ -201,7 +211,7 @@ auto one_dimension(std::int64_t a, std::int64_t b, std::int64_t c, std::int64_t 
         const auto error = density ? lamperti.error() : density.error();
         return holds(error == MathError::not_implemented, "a wrong error");
     }
-    const Expr point = Expr::rational(4, 5).value();
+    const Expr point = expr_ratio(4, 5);
     const auto here = [&](const Result<Expr>& e) { return e ? Result<Expr>{substitute(*e, x, point)} : e; };
     const auto df = ito_formula(sde, lamperti->transform);
     return holds(equal(here(fokker_planck(sde, *density)), n(0)) && df && equal(here(df->noise.front()), n(1)) &&

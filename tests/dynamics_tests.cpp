@@ -6,6 +6,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.ratpoly;
 import nimblecas.matrix;
 import nimblecas.dynamics;
@@ -32,6 +33,11 @@ using nimblecas::testing::TestSuite;
 
 namespace {
 
+auto matrix_of_rows(std::vector<std::vector<Rational>> rows) -> Matrix { return Matrix::from_rows(std::move(rows)).value_or(Matrix::zero(0, 0)); }
+
+// The fallback is no right answer, so a check that meets it fails.
+auto ratio(std::int64_t n, std::int64_t d) -> Rational { return Rational::make(n, d).value_or(Rational::from_int(-987654321)); }
+
 [[nodiscard]] auto ri(std::int64_t v) -> Rational {
     return Rational::from_int(v);
 }
@@ -48,7 +54,7 @@ namespace {
         }
         r.push_back(std::move(rr));
     }
-    return Matrix::from_rows(std::move(r)).value();
+    return Matrix::from_rows(std::move(r)).value_or(Matrix::zero(0, 0));
 }
 
 // An n x 1 column matrix from integer entries.
@@ -202,9 +208,9 @@ auto main() -> int {
                   t.expect(!is_perfect_square(ri(2)), "2 is not a perfect square");
                   t.expect(!is_perfect_square(ri(-4)), "-4 is not a (real) perfect square");
                   // 4/9 = (2/3)^2 is a rational square; 2/9 is not.
-                  t.expect(is_perfect_square(Rational::make(4, 9).value()), "4/9 is a square");
-                  t.expect(!is_perfect_square(Rational::make(2, 9).value()), "2/9 is not a square");
-                  t.expect(!is_perfect_square(Rational::make(4, 5).value()), "4/5 is not a square");
+                  t.expect(is_perfect_square(ratio(4, 9)), "4/9 is a square");
+                  t.expect(!is_perfect_square(ratio(2, 9)), "2/9 is not a square");
+                  t.expect(!is_perfect_square(ratio(4, 5)), "4/5 is not a square");
               })
         // ---- classify_phase_portrait: the exact 2x2 trace-determinant plane -----
         .test("phase_center",
@@ -219,9 +225,9 @@ auto main() -> int {
                                    p->discriminant == ri(-4),
                                "T=0, D=1, delta=-4");
                       t.expect(p->complex_eigenvalues, "complex eigenvalues");
-                      t.expect(p->real_part.has_value() && p->real_part.value() == ri(0),
+                      t.expect(p->real_part.has_value() && p->real_part == ri(0),
                                "real part 0");
-                      t.expect(p->imag_part.has_value() && p->imag_part.value() == ri(1),
+                      t.expect(p->imag_part.has_value() && p->imag_part == ri(1),
                                "imag part 1 (eigenvalues +/- i)");
                       t.expect(p->eigenvalues_rational, "+/- i is Gaussian-rational");
                   }
@@ -238,9 +244,9 @@ auto main() -> int {
                                    p->discriminant == ri(1),
                                "T=-3, D=2, delta=1");
                       t.expect(!p->complex_eigenvalues, "real eigenvalues");
-                      t.expect(p->lambda1.has_value() && p->lambda1.value() == ri(-2),
+                      t.expect(p->lambda1.has_value() && p->lambda1 == ri(-2),
                                "lambda1 = -2");
-                      t.expect(p->lambda2.has_value() && p->lambda2.value() == ri(-1),
+                      t.expect(p->lambda2.has_value() && p->lambda2 == ri(-1),
                                "lambda2 = -1");
                       t.expect(p->eigenvalues_rational, "rational eigenvalues");
                   }
@@ -253,8 +259,8 @@ auto main() -> int {
                   if (p) {
                       t.expect(p->type == PhaseType::node, "node");
                       t.expect(p->stability == Stability::unstable, "unstable");
-                      t.expect(p->lambda1.has_value() && p->lambda1.value() == ri(1) &&
-                                   p->lambda2.has_value() && p->lambda2.value() == ri(2),
+                      t.expect(p->lambda1.has_value() && p->lambda1 == ri(1) &&
+                                   p->lambda2.has_value() && p->lambda2 == ri(2),
                                "lambda1=1, lambda2=2");
                   }
               })
@@ -269,9 +275,9 @@ auto main() -> int {
                       t.expect(p->trace == ri(2) && p->determinant == ri(2) &&
                                    p->discriminant == ri(-4),
                                "T=2, D=2, delta=-4");
-                      t.expect(p->real_part.has_value() && p->real_part.value() == ri(1),
+                      t.expect(p->real_part.has_value() && p->real_part == ri(1),
                                "real part 1");
-                      t.expect(p->imag_part.has_value() && p->imag_part.value() == ri(1),
+                      t.expect(p->imag_part.has_value() && p->imag_part == ri(1),
                                "imag part 1 (1 +/- i)");
                   }
               })
@@ -283,7 +289,7 @@ auto main() -> int {
                   if (p) {
                       t.expect(p->type == PhaseType::spiral, "spiral/focus");
                       t.expect(p->stability == Stability::stable, "stable");
-                      t.expect(p->real_part.has_value() && p->real_part.value() == ri(-1),
+                      t.expect(p->real_part.has_value() && p->real_part == ri(-1),
                                "real part -1");
                   }
               })
@@ -297,8 +303,8 @@ auto main() -> int {
                       t.expect(p->stability == Stability::unstable, "unstable");
                       t.expect(p->determinant == ri(-1), "D=-1");
                       t.expect(!p->complex_eigenvalues, "real eigenvalues");
-                      t.expect(p->lambda1.has_value() && p->lambda1.value() == ri(-1) &&
-                                   p->lambda2.has_value() && p->lambda2.value() == ri(1),
+                      t.expect(p->lambda1.has_value() && p->lambda1 == ri(-1) &&
+                                   p->lambda2.has_value() && p->lambda2 == ri(1),
                                "eigenvalues -1 and 1");
                   }
               })
@@ -312,8 +318,8 @@ auto main() -> int {
                       t.expect(p->stability == Stability::unstable, "unstable");
                       t.expect(p->discriminant == ri(0), "delta=0");
                       t.expect(p->repeated_eigenvalue, "repeated eigenvalue");
-                      t.expect(p->lambda1.has_value() && p->lambda1.value() == ri(2) &&
-                                   p->lambda2.has_value() && p->lambda2.value() == ri(2),
+                      t.expect(p->lambda1.has_value() && p->lambda1 == ri(2) &&
+                                   p->lambda2.has_value() && p->lambda2 == ri(2),
                                "repeated eigenvalue 2");
                   }
               })
@@ -458,7 +464,7 @@ auto main() -> int {
                   auto s = is_asymptotically_stable(m);
                   t.expect(c.has_value() && s.has_value(), "both succeed");
                   if (c && s) {
-                      t.expect((c->verdict == LinearStability::sink) == s.value(),
+                      t.expect((c->verdict == LinearStability::sink) == s,
                                "sink verdict agrees with is_asymptotically_stable");
                   }
               })
@@ -473,11 +479,9 @@ auto main() -> int {
                   // L4/L5 of the restricted three-body problem: p(λ) = λ^4 + λ^2 + 27μ(1-μ)/4.
                   // Routh: stable iff 27μ(1-μ) < 1.
                   const auto l4 = [](std::int64_t num, std::int64_t den) {
-                      const Rational mu = Rational::make(num, den).value();
-                      const Rational one_minus = Rational::from_int(1).subtract(mu).value();
-                      const Rational k = Rational::make(27, 4).value()
-                                             .multiply(mu).value()
-                                             .multiply(one_minus).value();
+                      const Rational mu = ratio(num, den);
+                      const Rational one_minus = Rational::from_int(1).subtract(mu).value_or(Rational::from_int(-987654321));
+                      const Rational k = ((Rational::make(27, 4) * mu) * one_minus).value_or(Rational::from_int(-987654321));
                       return RationalPoly::from_coeffs({k, Rational::from_int(0),
                                                         Rational::from_int(1),
                                                         Rational::from_int(0),
@@ -521,9 +525,9 @@ auto main() -> int {
               [&](TestContext& t) {
                   // x'' = -x: [[0,1],[-1,0]] -> centre. x'' = x: [[0,1],[1,0]] -> unstable.
                   const auto m = [](std::int64_t c) {
-                      return Matrix::from_rows({{Rational::from_int(0), Rational::from_int(1)},
+                      return matrix_of_rows({{Rational::from_int(0), Rational::from_int(1)},
                                                 {Rational::from_int(c), Rational::from_int(0)}})
-                          .value();
+                          ;
                   };
                   auto centre = classify_hamiltonian_linearisation(m(-1));
                   t.expect(centre.has_value() && centre->verdict == SpectralStability::stable,

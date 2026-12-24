@@ -9,10 +9,10 @@
 
 import std;
 import nimblecas.core;
-import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.ratpoly;
 import nimblecas.bigratpoly;
+import nimblecas.bigratpoly.ratpoly;
 import nimblecas.testing;
 
 using nimblecas::BigRational;
@@ -76,7 +76,7 @@ auto main() -> int {
                   t.expect(prod.coefficient(1) == big("200000000000000000000"),
                            "middle coefficient is exactly 2e20");
                   // Proof it truly exceeds the int64 tier: narrowing back must overflow.
-                  auto narrow = prod.to_ratpoly();
+                  auto narrow = to_ratpoly(prod);
                   t.expect(!narrow.has_value() && narrow == std::unexpected(MathError::overflow),
                            "to_ratpoly on 2e20 coefficient -> overflow");
               })
@@ -155,9 +155,9 @@ auto main() -> int {
                   // x^2 - 1 as an int64 RationalPoly, widened and narrowed back.
                   const RationalPoly rp = RationalPoly::from_coeffs(
                       {Rational::from_int(-1), Rational::from_int(0), Rational::from_int(1)});
-                  const BigRationalPoly wide = BigRationalPoly::from_ratpoly(rp);
+                  const BigRationalPoly wide = to_bigratpoly(rp);
                   t.expect(wide.is_equal(poly({bi(-1), bi(0), bi(1)})), "from_ratpoly lifts x^2 - 1");
-                  auto back = wide.to_ratpoly();
+                  auto back = to_ratpoly(wide);
                   t.expect(back.has_value(), "to_ratpoly succeeded");
                   if (!back) return;
                   t.expect(back->is_equal(rp), "round-trip recovers the int64 polynomial");

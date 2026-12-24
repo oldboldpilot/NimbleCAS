@@ -5,9 +5,10 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.expression_ratio;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.ratpoly;
 import nimblecas.rational_tools;
 import nimblecas.ratpoly;
 import nimblecas.symbolic;

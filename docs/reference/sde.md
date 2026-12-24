@@ -445,14 +445,15 @@ silently producing an all-NaN "success" path (`T <= 0` alone is `false` for
 | `jumps.lambda > 0` with an empty `size_quantile` or `impulse` | `MathError::domain_error` |
 | `theta_euler`/`jump_theta_euler`/`simulate_terminal_jump`/`terminal_estimate_jump`: `theta` outside `[0, 1]` or non-finite | `MathError::domain_error` |
 | The implicit Newton solve fails to converge (stagnation, singular Jacobian, iteration budget exhausted), anywhere in the path or ensemble | `MathError::not_converged` |
+| A path that leaves the range of a double (explicit schemes on stiff drift, or other large-step instability) | `MathError::overflow` |
 
 Requesting the Milstein scheme without a `b_prime` is a **domain error on the
 railway**, never a `std::bad_function_call` thrown off-railway. Derivative-free
 schemes never consult `b_prime`, so an empty `b_prime` is fine for them. The
-ensemble drivers propagate the per-path domain error unchanged. There is no
-`overflow` or `division_by_zero` path. `not_converged` from an implicit
-(`theta`) step is a **hard failure for the whole call** — never a partial
-path or a partially-valid ensemble.
+ensemble drivers propagate the per-path domain error unchanged. A path that leaves
+the range of a double is `MathError::overflow`; no path holds an infinity or NaN.
+`not_converged` from an implicit (`theta`) step is a **hard failure for the whole
+call** — never a partial path or a partially-valid ensemble.
 
 ## Worked examples
 
@@ -504,7 +505,7 @@ auto one  = srk(a, b, 1.0, 1.0, 120, splitmix64(20260703 ^ 3)).value();
 
 // Tamed Euler stays finite on superlinear drift where plain Euler diverges.
 auto stiff = [](double x) { return -x * x * x; };   // one-sided Lipschitz, NOT globally Lipschitz
-euler_maruyama(stiff, zero, 5.0, 1.0, 10, 31337)->values.back();  // non-finite: plain Euler blows up
+euler_maruyama(stiff, zero, 5.0, 1.0, 10, 31337).error();  // overflow
 tamed_euler   (stiff, zero, 5.0, 1.0, 10, 31337)->values.back();  // finite and bounded
 
 // Error paths (railway, never exceptions).

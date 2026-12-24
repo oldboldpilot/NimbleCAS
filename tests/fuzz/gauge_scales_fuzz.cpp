@@ -6,9 +6,9 @@ import nimblecas.core;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.symbolic;
+import nimblecas.tensor_algebra.zero;
 import nimblecas.complex_expressions;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
 import nimblecas.gauge_scales;
 
 using namespace nimblecas;
@@ -20,7 +20,7 @@ using Codes = std::vector<std::int64_t>;
 
 const Expr kX = Expr::symbol("x");
 auto num(std::int64_t n) -> Expr { return Expr::integer(n); }
-auto q(std::int64_t n, std::int64_t d) -> BigRational { return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value(); }
+auto q(std::int64_t n, std::int64_t d) -> BigRational { return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value_or(BigRational::from_int(-987654321)); }
 
 // Rates in x^(-2/3) and x^(-1/3), and powers of x, L and ln L.
 auto gauge(const Codes& c) -> Gauge {
@@ -83,15 +83,19 @@ auto at(const Expr& e, double x) -> std::optional<double> {
 }
 auto codes() -> fuzz::Domain<Codes> { return fuzz::vectors_of(fuzz::integers(0, 59), 1, 5); }
 
-// The distance of f from its first terms is O(remainder), at two small x.
+// The distance of f from its first terms is O(remainder): their ratio may be large, as where sqrt(x) is still above a power
+// of 1/ln(1/x), but it does not grow a hundredfold from one power of ten to the next, nor from a small x to a much smaller one.
 auto truncation(const Codes& c, std::int64_t count) -> Verdict {
     const Expr f = build(c);
     const auto e = gauge_expansion(f, "x", static_cast<std::size_t>(count));
     if (!e) {
         return fuzz::skip();
     }
-    for (const double x : {1e-3, 1e-5}) {
-        const auto want = at(f, x);
+    double before = std::numeric_limits<double>::infinity();
+    for (const auto& [x, growth] : {std::pair{1e-2, 30.0}, {1e-3, 30.0}, {1e-4, 30.0}, {1e-9, 3.0}}) {
+        // With a bound on its rounding error, except for the functions that have none.
+        const auto box = enclose(f, {{"x", x}});
+        const auto want = box ? std::optional{box->value} : box == std::unexpected(MathError::not_implemented) ? at(f, x) : std::nullopt;
         double sum = 0.0;
         double size = 0.0;
         for (const GaugeTerm& t : e->terms) {
@@ -103,7 +107,12 @@ auto truncation(const Codes& c, std::int64_t count) -> Verdict {
         if (!want || !std::isfinite(sum + rest)) {
             return fuzz::skip();
         }
-        if (std::abs(*want - sum) > 3e3 * rest + 1e-6 * std::max(size, std::abs(*want)) + 1e-9) {
+        const double noise = box ? box->radius + 1e-13 * size : 1e-6 * std::max(size, std::abs(*want)) + 1e-9;
+        const double beyond = std::max(0.0, std::abs(*want - sum) - noise);
+        const double ratio = beyond == 0.0 ? 0.0 : beyond / rest;
+        const bool grows = ratio > 3e3 && (e->remainder ? ratio > growth * std::max(1.0, before) : box.has_value() || x >= 1e-3);
+        before = ratio;
+        if (grows) {
             return std::format("{} at {}: {} is not {} + O({})", f.to_string(), x, *want, sum, rest);
         }
     }

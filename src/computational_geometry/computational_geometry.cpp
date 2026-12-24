@@ -8,6 +8,7 @@ import nimblecas.core;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.int128;
+import nimblecas.computational_geometry.place;
 
 namespace nimblecas::geometry {
 

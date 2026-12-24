@@ -4,20 +4,22 @@
 import std;
 import nimblecas.core;
 import nimblecas.symbolic;
-import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
 import nimblecas.quadrature;
 import nimblecas.evalnum;
 import nimblecas.complex_expressions;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.symbolic;
 import nimblecas.contour_integrals;
 
 using namespace nimblecas;
 using std::numbers::pi;
 
 namespace {
+
+// The fallback is no right answer, so a check that meets it fails.
+auto expr_ratio(std::int64_t n, std::int64_t d) -> Expr { return Expr::rational(n, d).value_or(Expr::symbol("missing")); }
 
 using C = std::complex<double>;
 using fuzz::Verdict;
@@ -113,17 +115,18 @@ auto counts(const std::vector<C>& zeros, const std::vector<C>& poles, double rad
         return v;
     };
     const auto inside = [&](const std::vector<C>& v) { return static_cast<int>(std::ranges::count_if(v, [&](C a) { return std::abs(a) < radius; })); };
-    const Contour circle = Contour::circle(0.0, radius).value();
+    const auto circle = Contour::circle(0.0, radius);
+    if (!circle) { return "circle gives an error"; }
     const int want = inside(zeros) - inside(poles);
-    if (zeros_minus_poles(f, circle) != want) {
+    if (zeros_minus_poles(f, *circle) != want) {
         return "the count";
     }
-    const auto r = rouche_test(f, [&](C z) { return 0.5 * f(z) * std::exp(C{0.0, 1.0} * z.real()); }, circle);
+    const auto r = rouche_test(f, [&](C z) { return 0.5 * f(z) * std::exp(C{0.0, 1.0} * z.real()); }, *circle);
     if (!r || std::abs(r->margin - 0.5) > 1e-9 || r->of_f != want || r->of_sum != want) {
         return "Rouche";
     }
     const auto mean = numerical_laurent(f, 0.0, radius, -1, 3);
-    const auto line = integrate_along(f, circle);
+    const auto line = integrate_along(f, *circle);
     return mean && line && std::abs(C{0.0, 2 * pi} * mean->coefficients.front() - line->value) > 1e-6 * (1.0 + std::abs(line->value))
                ? Verdict{"the coefficient -1"}
                : fuzz::pass();
@@ -131,14 +134,17 @@ auto counts(const std::vector<C>& zeros, const std::vector<C>& poles, double rad
 auto dominated(const Codes& c, std::int64_t top, std::int64_t bottom) -> Verdict {
     std::vector<BigRational> q;
     std::ranges::transform(c, std::back_inserter(q), [](std::int64_t n) { return BigRational::from_int(n); });
-    const auto radius = BigRational::from_int(top).divide(BigRational::from_int(bottom)).value();
-    const auto n = dominated_zero_count(BigRationalPoly::from_coeffs(q), radius);
+    const auto radius = BigRational::from_int(top).divide(BigRational::from_int(bottom));
+    if (!radius) { return "divide gives an error"; }
+    const auto n = dominated_zero_count(BigRationalPoly::from_coeffs(q), *radius);
     if (!n || !*n) {
         return fuzz::skip();
     }
+    const auto circle_result = Contour::circle(0.0, radius->to_double());
+    if (!circle_result) { return "circle gives an error"; }
     const auto count = zeros_minus_poles(
         [&](C z) { return std::ranges::fold_left(c | std::views::reverse, C{}, [&](C s, std::int64_t a) { return s * z + static_cast<double>(a); }); },
-        Contour::circle(0.0, radius.to_double()).value());
+        *circle_result);
     return count == static_cast<int>(**n) ? fuzz::pass() : Verdict{"the count"};
 }
 
@@ -227,7 +233,7 @@ auto half_line(const Codes& top, const Codes& below, std::int64_t p) -> Verdict 
     if (!check(half_line_log_integral(f, "x"), [](double x) { return std::log(x); })) {
         return "with ln x: " + f.to_string();
     }
-    const auto s = Expr::rational(p, 4).value();
+    const auto s = expr_ratio(p, 4);
     return check(mellin_integral(f, "x", s), [p](double x) { return std::pow(x, static_cast<double>(p) / 4 - 1); })
                ? fuzz::pass()
                : Verdict{"with a power: " + f.to_string()};
@@ -250,13 +256,14 @@ auto period(const Codes& a, std::int64_t b, std::int64_t k) -> Verdict {
 auto theorem(const Codes& top, const Codes& below, C centre) -> Verdict {
     const auto [f, fall] = quotient(top, below, false);
     const std::vector<C> corners{centre + C{-1.3, -1.7}, centre + C{1.9, -1.1}, centre + C{1.4, 1.6}, centre + C{-1.8, 1.2}};
-    const Contour path = Contour::polygon(corners).value();
-    const auto exact = residue_theorem(f, "x", path);
-    const auto want = integrate_along([&](C z) { return eval_complex(f, {{"x", z}}).value_or(C{std::nan(""), 0.0}); }, path,
+    const auto path = Contour::polygon(corners);
+    if (!path) { return "polygon gives an error"; }
+    const auto exact = residue_theorem(f, "x", *path);
+    const auto want = integrate_along([&](C z) { return eval_complex(f, {{"x", z}}).value_or(C{std::nan(""), 0.0}); }, *path,
                                       {.absolute = 1e-8, .relative = 1e-8, .max_evaluations = 4000});
     // Twice round, and backwards, the integral is twice as large, and the opposite.
-    const auto twice = path.then(path).and_then([&](const Contour& c) { return residue_theorem(f, "x", c); });
-    const auto back = residue_theorem(f, "x", path.reversed());
+    const auto twice = path->then(*path).and_then([&](const Contour& c) { return residue_theorem(f, "x", c); });
+    const auto back = residue_theorem(f, "x", path->reversed());
     return !want || !exact || (agrees(exact, want->value) && agrees(twice, 2.0 * want->value) && agrees(back, -want->value)) ? fuzz::pass() : Verdict{f.to_string()};
 }
 

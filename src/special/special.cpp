@@ -1,0 +1,2013 @@
+// Implementation of nimblecas.special.
+// @author Olumuyiwa Oluwasanmi
+
+module nimblecas.special;
+
+import std;
+import nimblecas.core;
+
+namespace nimblecas {
+namespace {
+
+inline constexpr double kEulerGamma = 0.57721566490153286060651209008240243;
+inline constexpr double kInvE = 0.36787944117144232159552377016146087;  // 1/e
+inline constexpr double kPi = std::numbers::pi;
+inline constexpr double kTwoPi = 2.0 * std::numbers::pi;
+inline constexpr double kSqrtPi = 1.77245385090551602729816748334114518;
+inline constexpr double kInvSqrtPi = 0.56418958354775628694807945156077259;
+
+[[nodiscard]] auto is_finite_complex(std::complex<double> z) noexcept -> bool {
+    return std::isfinite(z.real()) && std::isfinite(z.imag());
+}
+
+// The longest recurrence in a degree or an order that is run. Beyond it a call would take
+// seconds to minutes, and the answer is not_implemented.
+inline constexpr int kMaxRecurrence = 10'000'000;
+
+[[nodiscard]] auto finish_real(double v) -> Result<double> {
+    if (std::isnan(v)) {
+        return make_error<double>(MathError::domain_error);
+    }
+    if (std::isinf(v)) {
+        return make_error<double>(MathError::overflow);
+    }
+    return v;
+}
+
+// sin(pi x) and cos(pi x), exact at the integers and half-integers: they multiply functions
+// that can be huge there, so the rounding of pi x must not leak in.
+[[nodiscard]] auto sin_pi(double x) -> double {
+    const double n = std::nearbyint(x);
+    const double v = std::sin(kPi * (x - n));
+    return std::fmod(n, 2.0) == 0.0 ? v : 0.0 - v;
+}
+[[nodiscard]] auto cos_pi(double x) -> double {
+    const double n = std::nearbyint(x);
+    const double v = std::sin(kPi * (0.5 - std::abs(x - n)));
+    return std::fmod(n, 2.0) == 0.0 ? v : 0.0 - v;
+}
+
+// ---------------------------------------------------------------------------
+// Lambert W & Wright Omega helpers
+// ---------------------------------------------------------------------------
+
+}  // namespace
+
+auto lambert_w0(double x) -> Result<double> {
+    if (!std::isfinite(x) || x < -kInvE) {
+        return make_error<double>(MathError::domain_error);
+    }
+    if (x == 0.0) {
+        return 0.0;
+    }
+    if (x == -kInvE) {
+        return -1.0;
+    }
+    double w = 0.0;
+    if (x < -0.15) {
+        const double p = std::sqrt(std::max(0.0, 2.0 * (std::numbers::e * x + 1.0)));
+        w = -1.0 + p - (1.0 / 3.0) * p * p + (11.0 / 72.0) * p * p * p;
+    } else if (x < 1.5) {
+        w = x / (1.0 + x);
+    } else {
+        const double l1 = std::log(x);
+        const double l2 = std::log(l1);
+        w = l1 - l2 + l2 / l1;
+    }
+    for (int iter = 0; iter < 64; ++iter) {
+        const double ew = std::exp(w);
+        const double f = w * ew - x;
+        const double wp1 = w + 1.0;
+        const double denom = ew * wp1 - ((w + 2.0) * f) / (2.0 * wp1);
+        const double dw = f / denom;
+        w -= dw;
+        if (std::abs(dw) <= 1e-15 * std::max(1.0, std::abs(w))) {
+            return finish_real(w);
+        }
+    }
+    return make_error<double>(MathError::not_implemented);
+}
+
+auto lambert_wm1(double x) -> Result<double> {
+    if (!std::isfinite(x) || x < -kInvE || x >= 0.0) {
+        return make_error<double>(MathError::domain_error);
+    }
+    if (x == -kInvE) {
+        return -1.0;
+    }
+    double w = 0.0;
+    if (x > -0.15) {
+        const double l1 = std::log(-x);
+        const double l2 = std::log(-l1);
+        w = l1 - l2 + l2 / l1;
+    } else {
+        const double p = -std::sqrt(std::max(0.0, 2.0 * (std::numbers::e * x + 1.0)));
+        w = -1.0 + p - (1.0 / 3.0) * p * p + (11.0 / 72.0) * p * p * p;
+    }
+    for (int iter = 0; iter < 64; ++iter) {
+        const double ew = std::exp(w);
+        const double f = w * ew - x;
+        const double wp1 = w + 1.0;
+        const double denom = ew * wp1 - ((w + 2.0) * f) / (2.0 * wp1);
+        const double dw = f / denom;
+        w -= dw;
+        if (std::abs(dw) <= 1e-15 * std::max(1.0, std::abs(w))) {
+            return finish_real(w);
+        }
+    }
+    return make_error<double>(MathError::not_implemented);
+}
+
+auto wright_omega(std::complex<double> z) -> Result<std::complex<double>> {
+    if (!is_finite_complex(z)) {
+        return make_error<std::complex<double>>(MathError::domain_error);
+    }
+    // Unwinding number k = ceil((Im(z) - pi) / (2*pi)): omega(z) = W_k(exp(z)).
+    // For large |Re(z)|, solve w + ln(w) - z = 0 directly so exp(z) never overflows.
+    if (z.real() < -36.0) {
+        const std::complex<double> ez = std::exp(z);
+        return ez * (1.0 - ez);
+    }
+    std::complex<double> w{};
+    if (z.real() > 20.0) {
+        const std::complex<double> l1 = std::log(z);
+        w = z - l1 + l1 / z;
+    } else {
+        // Beyond this the imaginary part does not determine its residue modulo 2 pi.
+        if (std::abs(z.imag()) > 1e15) {
+            return make_error<std::complex<double>>(MathError::not_implemented);
+        }
+        const auto k = static_cast<std::int64_t>(std::ceil((z.imag() - kPi) / kTwoPi));
+        auto wk = lambert_w(k, std::exp(z));
+        if (!wk) {
+            return wk;
+        }
+        w = *wk;
+    }
+    // Refine on w + ln(w) - z = 0 with Halley's method.
+    for (int iter = 0; iter < 32; ++iter) {
+        const std::complex<double> f = w + std::log(w) - z;
+        const std::complex<double> wp1 = w + 1.0;
+        const std::complex<double> dw = (w * f) / (wp1 + f / (2.0 * wp1));
+        w -= dw;
+        if (!is_finite_complex(w)) {
+            return make_error<std::complex<double>>(MathError::overflow);
+        }
+        if (std::abs(dw) <= 1e-15 * std::max(1.0, std::abs(w))) {
+            return w;
+        }
+    }
+    return w;
+}
+
+auto wright_omega(double x) -> Result<double> {
+    if (!std::isfinite(x)) {
+        return make_error<double>(MathError::domain_error);
+    }
+    if (x < -36.0) {
+        const double ex = std::exp(x);
+        return ex * (1.0 - ex);
+    }
+    double w = (x > 20.0) ? (x - std::log(x) + std::log(x) / x) : *lambert_w0(std::exp(x));
+    for (int iter = 0; iter < 32; ++iter) {
+        const double f = w + std::log(w) - x;
+        const double wp1 = w + 1.0;
+        const double dw = (w * f) / (wp1 + f / (2.0 * wp1));
+        w -= dw;
+        if (std::abs(dw) <= 1e-15 * std::max(1.0, std::abs(w))) {
+            return finish_real(w);
+        }
+    }
+    return finish_real(w);
+}
+
+// ---------------------------------------------------------------------------
+// A&S 5: Exponential, logarithmic, and trigonometric/hyperbolic integrals
+// ---------------------------------------------------------------------------
+
+auto e1(double x) -> Result<double> {
+    if (!std::isfinite(x) || x <= 0.0) {
+        return make_error<double>(MathError::domain_error);
+    }
+    if (x <= 1.0) {
+        double sum = 0.0;
+        double term = 1.0;
+        for (int k = 1; k <= 100; ++k) {
+            term *= -x / static_cast<double>(k);
+            const double add = term / static_cast<double>(k);
+            sum += add;
+            if (std::abs(add) <= 1e-16 * std::max(1.0, std::abs(sum))) {
+                break;
+            }
+        }
+        return finish_real(-kEulerGamma - std::log(x) - sum);
+    }
+    // Lentz continued fraction for E1(x), x > 1 (A&S 5.1.22)
+    constexpr double kTiny = 1e-300;
+    double b = x + 1.0;
+    double c = 1.0 / kTiny;
+    double d = 1.0 / b;
+    double h = d;
+    for (int i = 1; i <= 500; ++i) {
+        const double a = -static_cast<double>(i * i);
+        b += 2.0;
+        d = 1.0 / (a * d + b);
+        c = b + a / c;
+        const double del = c * d;
+        h *= del;
+        if (std::abs(del - 1.0) <= 1e-15) {
+            return finish_real(h * std::exp(-x));
+        }
+    }
+    return make_error<double>(MathError::not_implemented);
+}
+
+auto ei(double x) -> Result<double> {
+    if (!std::isfinite(x) || x == 0.0) {
+        return make_error<double>(MathError::domain_error);
+    }
+    if (x < 0.0) {
+        auto v = e1(-x);
+        if (!v) return v;
+        return -(*v);
+    }
+    if (x <= 40.0) {
+        double sum = 0.0;
+        double term = 1.0;
+        for (int k = 1; k <= 200; ++k) {
+            term *= x / static_cast<double>(k);
+            const double add = term / static_cast<double>(k);
+            sum += add;
+            if (std::abs(add) <= 1e-16 * std::max(1.0, sum)) {
+                break;
+            }
+        }
+        return finish_real(kEulerGamma + std::log(x) + sum);
+    }
+    // Asymptotic expansion for x > 40
+    const double ex = std::exp(x);
+    if (!std::isfinite(ex)) {
+        return make_error<double>(MathError::overflow);
+    }
+    double sum = 1.0;
+    double term = 1.0;
+    for (int k = 1; k <= 40; ++k) {
+        const double next = term * static_cast<double>(k) / x;
+        if (next > term) {
+            break;
+        }
+        term = next;
+        sum += term;
+        if (term <= 1e-16 * sum) {
+            break;
+        }
+    }
+    return finish_real((ex / x) * sum);
+}
+
+auto en(int n, double x) -> Result<double> {
+    if (n < 0 || !std::isfinite(x) || x < 0.0) {
+        return make_error<double>(MathError::domain_error);
+    }
+    if (x == 0.0) {
+        if (n <= 1) {
+            return make_error<double>(MathError::domain_error);
+        }
+        return 1.0 / static_cast<double>(n - 1);
+    }
+    if (n == 0) {
+        return finish_real(std::exp(-x) / x);
+    }
+    if (n == 1) {
+        return e1(x);
+    }
+    // The series below takes n steps. For large n the fraction converges at every x.
+    if (x > 1.0 || n > 100) {
+        // Lentz continued fraction for E_n(x)
+        constexpr double kTiny = 1e-300;
+        const int nm1 = n - 1;
+        double b = x + static_cast<double>(n);
+        double c = 1.0 / kTiny;
+        double d = 1.0 / b;
+        double h = d;
+        for (int i = 1; i <= 500; ++i) {
+            const double a = -static_cast<double>(i) * (static_cast<double>(nm1) + static_cast<double>(i));
+            b += 2.0;
+            d = 1.0 / (a * d + b);
+            c = b + a / c;
+            const double del = c * d;
+            h *= del;
+            if (std::abs(del - 1.0) <= 1e-15) {
+                return finish_real(h * std::exp(-x));
+            }
+        }
+        return make_error<double>(MathError::not_implemented);
+    }
+    // Power series for 0 < x <= 1, n >= 2 (A&S 5.1.12)
+    auto psi_n = digamma(static_cast<double>(n));
+    if (!psi_n) return psi_n;
+    double fact = 1.0;
+    for (int i = 2; i < n; ++i) {
+        fact *= static_cast<double>(i);
+    }
+    const double neg_x_n_1 = std::pow(-x, n - 1);
+    double ans = (n != 0) ? (-std::log(x) + *psi_n) * neg_x_n_1 / fact : 0.0;
+    double del = 1.0;
+    for (int k = 0; k <= 100; ++k) {
+        if (k > 0) {
+            del *= -x / static_cast<double>(k);
+        }
+        if (k != n - 1) {
+            const double term = -del / static_cast<double>(k - n + 1);
+            ans += term;
+            if (k > n && std::abs(term) <= 1e-16 * std::max(1.0, std::abs(ans))) {
+                break;
+            }
+        }
+    }
+    return finish_real(ans);
+}
+
+auto li(double x) -> Result<double> {
+    if (!std::isfinite(x) || x < 0.0 || x == 1.0) {
+        return make_error<double>(MathError::domain_error);
+    }
+    if (x == 0.0) {
+        return 0.0;
+    }
+    return ei(std::log(x));
+}
+
+namespace {
+
+// Complex Lentz continued fraction for E1(i*x) = -Ci(x) + i*(Si(x) - pi/2), x >= 4.
+auto e1_imag(double x) -> Result<std::complex<double>> {
+    constexpr double kTiny = 1e-300;
+    const std::complex<double> z{0.0, x};
+    std::complex<double> b = z + 1.0;
+    std::complex<double> c{1.0 / kTiny, 0.0};
+    std::complex<double> d = 1.0 / b;
+    std::complex<double> h = d;
+    for (int i = 1; i <= 500; ++i) {
+        const double a = -static_cast<double>(i * i);
+        b += 2.0;
+        d = 1.0 / (a * d + b);
+        c = b + a / c;
+        const std::complex<double> del = c * d;
+        h *= del;
+        if (std::abs(del - 1.0) <= 1e-15) {
+            return h * std::complex<double>{std::cos(x), -std::sin(x)};
+        }
+    }
+    return make_error<std::complex<double>>(MathError::not_implemented);
+}
+
+}  // namespace
+
+auto si(double x) -> Result<double> {
+    if (!std::isfinite(x)) {
+        return make_error<double>(MathError::domain_error);
+    }
+    if (x == 0.0) {
+        return 0.0;
+    }
+    const double sign = x < 0.0 ? -1.0 : 1.0;
+    const double ax = std::abs(x);
+    if (ax <= 4.0) {
+        const double x2 = ax * ax;
+        double sum = ax;
+        double term = ax;
+        for (int k = 1; k <= 40; ++k) {
+            term *= -x2 / (static_cast<double>(2 * k) * static_cast<double>(2 * k + 1));
+            const double add = term / static_cast<double>(2 * k + 1);
+            sum += add;
+            if (std::abs(add) <= 1e-16 * std::abs(sum)) {
+                break;
+            }
+        }
+        return finish_real(sign * sum);
+    }
+    auto e1ix = e1_imag(ax);
+    if (!e1ix) return make_error<double>(e1ix.error());
+    return finish_real(sign * (0.5 * kPi + e1ix->imag()));
+}
+
+auto ci(double x) -> Result<double> {
+    if (!std::isfinite(x) || x <= 0.0) {
+        return make_error<double>(MathError::domain_error);
+    }
+    if (x <= 4.0) {
+        const double x2 = x * x;
+        double sum = 0.0;
+        double term = 1.0;
+        for (int k = 1; k <= 40; ++k) {
+            term *= -x2 / (static_cast<double>(2 * k - 1) * static_cast<double>(2 * k));
+            const double add = term / static_cast<double>(2 * k);
+            sum += add;
+            if (std::abs(add) <= 1e-16 * std::max(1.0, std::abs(sum))) {
+                break;
+            }
+        }
+        return finish_real(kEulerGamma + std::log(x) + sum);
+    }
+    auto e1ix = e1_imag(x);
+    if (!e1ix) return make_error<double>(e1ix.error());
+    return finish_real(-e1ix->real());
+}
+
+auto shi(double x) -> Result<double> {
+    if (!std::isfinite(x)) {
+        return make_error<double>(MathError::domain_error);
+    }
+    if (x == 0.0) {
+        return 0.0;
+    }
+    const double sign = x < 0.0 ? -1.0 : 1.0;
+    const double ax = std::abs(x);
+    if (ax <= 20.0) {
+        const double x2 = ax * ax;
+        double sum = ax;
+        double term = ax;
+        for (int k = 1; k <= 100; ++k) {
+            term *= x2 / (static_cast<double>(2 * k) * static_cast<double>(2 * k + 1));
+            const double add = term / static_cast<double>(2 * k + 1);
+            sum += add;
+            if (std::abs(add) <= 1e-16 * sum) {
+                break;
+            }
+        }
+        return finish_real(sign * sum);
+    }
+    auto ep = ei(ax);
+    auto em = ei(-ax);
+    if (!ep) return ep;
+    if (!em) return em;
+    return finish_real(sign * 0.5 * (*ep - *em));
+}
+
+auto chi(double x) -> Result<double> {
+    if (!std::isfinite(x) || x <= 0.0) {
+        return make_error<double>(MathError::domain_error);
+    }
+    if (x <= 20.0) {
+        const double x2 = x * x;
+        double sum = 0.0;
+        double term = 1.0;
+        for (int k = 1; k <= 100; ++k) {
+            term *= x2 / (static_cast<double>(2 * k - 1) * static_cast<double>(2 * k));
+            const double add = term / static_cast<double>(2 * k);
+            sum += add;
+            if (std::abs(add) <= 1e-16 * std::max(1.0, sum)) {
+                break;
+            }
+        }
+        return finish_real(kEulerGamma + std::log(x) + sum);
+    }
+    auto ep = ei(x);
+    auto em = ei(-x);
+    if (!ep) return ep;
+    if (!em) return em;
+    return finish_real(0.5 * (*ep + *em));
+}
+
+// ---------------------------------------------------------------------------
+// A&S 6: Digamma, polygamma, beta, incomplete gamma/beta, Pochhammer
+// ---------------------------------------------------------------------------
+
+auto digamma(double x) -> Result<double> {
+    if (!std::isfinite(x)) {
+        return make_error<double>(MathError::domain_error);
+    }
+    if (x <= 0.0 && x == std::floor(x)) {
+        return make_error<double>(MathError::domain_error);  // pole at 0, -1, -2, ...
+    }
+    double result = 0.0;
+    if (x < 0.0) {
+        // Reflection: psi(x) = psi(1 - x) - pi * cot(pi * x)
+        // From the nearest pole, so that the distance to it is exact.
+        result = -kPi / std::tan(kPi * (x - std::nearbyint(x)));
+        x = 1.0 - x;
+    }
+    while (x < 8.0) {
+        result -= 1.0 / x;
+        x += 1.0;
+    }
+    const double inv_x = 1.0 / x;
+    const double inv_x2 = inv_x * inv_x;
+    // Asymptotic expansion: ln(x) - 1/(2x) - sum_{k=1}^6 B_{2k}/(2k * x^{2k})
+    result += std::log(x) - 0.5 * inv_x -
+              inv_x2 * ((1.0 / 12.0) -
+                        inv_x2 * ((1.0 / 120.0) -
+                                  inv_x2 * ((1.0 / 252.0) -
+                                            inv_x2 * ((1.0 / 240.0) -
+                                                      inv_x2 * ((1.0 / 132.0) -
+                                                                inv_x2 * (691.0 / 32760.0))))));
+    return finish_real(result);
+}
+
+auto beta(double a, double b) -> Result<double> {
+    return log_beta_function(a, b).and_then([](double v) { return finish_real(std::exp(v)); });
+}
+
+auto pochhammer(double x, int n) -> Result<double> {
+    if (!std::isfinite(x) || n < 0) {
+        return make_error<double>(MathError::domain_error);
+    }
+    // One factor is 0. The product before it can overflow, and n can be huge.
+    if (x <= 0.0 && x == std::floor(x) && static_cast<double>(n) > -x) {
+        return 0.0;
+    }
+    double prod = 1.0;
+    for (int k = 0; k < n; ++k) {
+        prod *= (x + static_cast<double>(k));
+        if (!std::isfinite(prod)) {
+            return make_error<double>(MathError::overflow);
+        }
+    }
+    return prod;
+}
+
+// ---------------------------------------------------------------------------
+// A&S 7: erfi, erfcx, Dawson, Fresnel C & S
+// ---------------------------------------------------------------------------
+
+auto dawson(double x) -> Result<double> {
+    if (!std::isfinite(x)) {
+        return make_error<double>(MathError::domain_error);
+    }
+    const double ax = std::abs(x);
+    if (ax <= 0.2) {
+        // Maclaurin series: x - 2/3 x^3 + 4/15 x^5 - ...
+        const double x2 = x * x;
+        double sum = 1.0;
+        double term = 1.0;
+        for (int k = 1; k <= 20; ++k) {
+            term *= -2.0 * x2 / static_cast<double>(2 * k + 1);
+            sum += term;
+            if (std::abs(term) <= 1e-16) break;
+        }
+        return finish_real(x * sum);
+    }
+    if (ax > 50.0) {
+        // The asymptotic series, DLMF 7.12.1; the first omitted term is below 1e-15 of the value.
+        const double y = 0.5 / (ax * ax);
+        return finish_real(0.5 / x * (1.0 + y * (1.0 + 3.0 * y * (1.0 + 5.0 * y * (1.0 + 7.0 * y)))));
+    }
+    // Rybicki (1989) sampling formula, h = 0.2, N = 18 (15-digit accurate everywhere)
+    constexpr double h = 0.2;
+    constexpr int kN = 18;
+    const double sign = x < 0.0 ? -1.0 : 1.0;
+    const int n0 = 2 * static_cast<int>(std::round(0.5 * ax / h));
+    const double xp = ax - static_cast<double>(n0) * h;
+    double e1v = std::exp(2.0 * xp * h);
+    const double e2 = e1v * e1v;
+    double d1 = static_cast<double>(n0 + 1);
+    double d2 = d1 - 2.0;
+    double sum = 0.0;
+    for (int i = 0; i < kN; ++i) {
+        const double c = std::exp(-std::pow(static_cast<double>(2 * i + 1) * h, 2));
+        sum += c * (e1v / d1 + 1.0 / (d2 * e1v));
+        d1 += 2.0;
+        d2 -= 2.0;
+        e1v *= e2;
+    }
+    return finish_real(sign * kInvSqrtPi * std::exp(-xp * xp) * sum);
+}
+
+auto erfi(double x) -> Result<double> {
+    if (!std::isfinite(x)) {
+        return make_error<double>(MathError::domain_error);
+    }
+    if (std::abs(x) <= 1.0) {
+        const double x2 = x * x;
+        double sum = x;
+        double term = x;
+        for (int k = 1; k <= 40; ++k) {
+            term *= x2 / static_cast<double>(k);
+            const double add = term / static_cast<double>(2 * k + 1);
+            sum += add;
+            if (std::abs(add) <= 1e-16 * std::max(1.0, std::abs(sum))) break;
+        }
+        return finish_real((2.0 * kInvSqrtPi) * sum);
+    }
+    auto d = dawson(x);
+    if (!d) return d;
+    const double ex2 = std::exp(x * x);
+    if (!std::isfinite(ex2)) {
+        return make_error<double>(MathError::overflow);
+    }
+    return finish_real((2.0 * kInvSqrtPi) * ex2 * (*d));
+}
+
+auto erfcx(double x) -> Result<double> {
+    if (!std::isfinite(x)) {
+        return make_error<double>(MathError::domain_error);
+    }
+    if (x <= 25.0) {
+        return finish_real(std::exp(x * x) * std::erfc(x));
+    }
+    // Asymptotic expansion for x > 25: (1 / (sqrt(pi)*x)) * sum (-1)^k (2k-1)!! / (2 x^2)^k
+    const double inv_2x2 = 0.5 / (x * x);
+    double sum = 1.0;
+    double term = 1.0;
+    for (int k = 1; k <= 12; ++k) {
+        term *= -static_cast<double>(2 * k - 1) * inv_2x2;
+        sum += term;
+        if (std::abs(term) <= 1e-16) break;
+    }
+    return finish_real(kInvSqrtPi * sum / x);
+}
+
+namespace {
+
+auto fresnel_both(double x) -> Result<std::pair<double, double>> {
+    if (!std::isfinite(x)) {
+        return make_error<std::pair<double, double>>(MathError::domain_error);
+    }
+    const double ax = std::abs(x);
+    double c_res = 0.0;
+    double s_res = 0.0;
+    if (ax < 1.5) {
+        // Power series in (pi/2) * x^2
+        const double x2 = ax * ax;
+        const double z = 0.5 * kPi * x2;
+        const double z2 = z * z;
+        double c_sum = 1.0;
+        double c_term = 1.0;
+        double s_sum = z / 3.0;
+        double s_term = z;
+        for (int k = 1; k <= 40; ++k) {
+            c_term *= -z2 / (static_cast<double>(2 * k - 1) * static_cast<double>(2 * k));
+            c_sum += c_term / static_cast<double>(4 * k + 1);
+            s_term *= -z2 / (static_cast<double>(2 * k) * static_cast<double>(2 * k + 1));
+            s_sum += s_term / static_cast<double>(4 * k + 3);
+            if (std::abs(c_term) <= 1e-16 && std::abs(s_term) <= 1e-16) break;
+        }
+        c_res = ax * c_sum;
+        s_res = ax * s_sum;
+    } else if (ax > 1e17) {
+        // C and S differ from 1/2 by at most 1/(pi x).
+        c_res = 0.5;
+        s_res = 0.5;
+    } else {
+        // Complex Lentz continued fraction (Numerical Recipes 6.9)
+        constexpr double kTiny = 1e-300;
+        const double pix2 = kPi * ax * ax;
+        std::complex<double> b{1.0, -pix2};
+        std::complex<double> cc{1.0 / kTiny, 0.0};
+        std::complex<double> d = 1.0 / b;
+        std::complex<double> h = d;
+        int n = -1;
+        for (int k = 2; k <= 200; ++k) {
+            n += 2;
+            const double a = -static_cast<double>(n * (n + 1));
+            b += 4.0;
+            d = 1.0 / (a * d + b);
+            cc = b + a / cc;
+            const std::complex<double> del = cc * d;
+            h *= del;
+            if (std::abs(del.real() - 1.0) + std::abs(del.imag()) <= 1e-15) {
+                break;
+            }
+        }
+        h *= std::complex<double>{ax, -ax};
+        // The phase pi x^2/2, with x^2 reduced modulo 4 without rounding.
+        const double square = ax * ax;
+        const double phase =
+            0.5 * kPi * (std::fmod(square, 4.0) + std::fmod(std::fma(ax, ax, -square), 4.0));
+        const std::complex<double> cs =
+            std::complex<double>{0.5, 0.5} *
+            (1.0 - std::complex<double>{std::cos(phase), std::sin(phase)} * h);
+        c_res = cs.real();
+        s_res = cs.imag();
+    }
+    if (x < 0.0) {
+        c_res = -c_res;
+        s_res = -s_res;
+    }
+    return std::pair<double, double>{c_res, s_res};
+}
+
+}  // namespace
+
+auto fresnel_c(double x) -> Result<double> {
+    auto r = fresnel_both(x);
+    if (!r) return make_error<double>(r.error());
+    return r->first;
+}
+
+auto fresnel_s(double x) -> Result<double> {
+    auto r = fresnel_both(x);
+    if (!r) return make_error<double>(r.error());
+    return r->second;
+}
+
+// ---------------------------------------------------------------------------
+// A&S 16-17: AGM, Carlson elliptic integrals, complete K/E, Jacobi sn/cn/dn
+// ---------------------------------------------------------------------------
+
+auto agm(double a, double b) -> Result<double> {
+    if (!std::isfinite(a) || !std::isfinite(b) || a < 0.0 || b < 0.0) {
+        return make_error<double>(MathError::domain_error);
+    }
+    if (a == 0.0 || b == 0.0) {
+        return 0.0;
+    }
+    for (int iter = 0; iter < 64; ++iter) {
+        // Neither the sum nor the product may leave the range of a double when the mean is in it.
+        const double an = 0.5 * a + 0.5 * b;
+        const double bn = std::sqrt(a) * std::sqrt(b);
+        if (std::abs(an - bn) <= 1e-15 * an) {
+            return an;
+        }
+        a = an;
+        b = bn;
+    }
+    return 0.5 * a + 0.5 * b;
+}
+
+auto carlson_rc(double x, double y) -> Result<double> {
+    if (!std::isfinite(x) || !std::isfinite(y) || x < 0.0 || y == 0.0 ||
+        (x + std::abs(y)) == 0.0) {
+        return make_error<double>(MathError::domain_error);
+    }
+    double xt = x;
+    double yt = y;
+    double w = 1.0;
+    if (y < 0.0) {
+        const double t = x - y;
+        xt = t;
+        yt = -y;
+        w = std::sqrt(x) / std::sqrt(t);
+    }
+    constexpr double kErrTol = 1e-4;
+    for (int iter = 0; iter < 64; ++iter) {
+        const double alamb = 2.0 * std::sqrt(xt * yt) + yt;
+        xt = 0.25 * (xt + alamb);
+        yt = 0.25 * (yt + alamb);
+        const double ave = (xt + 2.0 * yt) / 3.0;
+        const double s = (yt - ave) / ave;
+        if (std::abs(s) <= kErrTol) {
+            return finish_real(
+                w * (1.0 + s * s * (0.3 + s * ((1.0 / 7.0) + s * (0.375 + s * (9.0 / 22.0))))) /
+                std::sqrt(ave));
+        }
+    }
+    return make_error<double>(MathError::not_implemented);
+}
+
+auto carlson_rf(double x, double y, double z) -> Result<double> {
+    if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) || x < 0.0 || y < 0.0 ||
+        z < 0.0 || (x + y == 0.0) || (x + z == 0.0) || (y + z == 0.0)) {
+        return make_error<double>(MathError::domain_error);
+    }
+    double xt = x;
+    double yt = y;
+    double zt = z;
+    constexpr double kErrTol = 1e-4;
+    for (int iter = 0; iter < 64; ++iter) {
+        const double sx = std::sqrt(xt);
+        const double sy = std::sqrt(yt);
+        const double sz = std::sqrt(zt);
+        const double alamb = sx * (sy + sz) + sy * sz;
+        xt = 0.25 * (xt + alamb);
+        yt = 0.25 * (yt + alamb);
+        zt = 0.25 * (zt + alamb);
+        const double ave = (xt + yt + zt) / 3.0;
+        const double dx = (ave - xt) / ave;
+        const double dy = (ave - yt) / ave;
+        const double dz = (ave - zt) / ave;
+        if (std::max({std::abs(dx), std::abs(dy), std::abs(dz)}) <= kErrTol) {
+            const double e2 = dx * dy - dz * dz;
+            const double e3 = dx * dy * dz;
+            return finish_real((1.0 + (e2 / 24.0 - 0.1 - 3.0 * e3 / 44.0) * e2 + e3 / 14.0) /
+                               std::sqrt(ave));
+        }
+    }
+    return make_error<double>(MathError::not_implemented);
+}
+
+auto carlson_rd(double x, double y, double z) -> Result<double> {
+    if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) || x < 0.0 || y < 0.0 ||
+        z <= 0.0 || (x + y == 0.0)) {
+        return make_error<double>(MathError::domain_error);
+    }
+    double xt = x;
+    double yt = y;
+    double zt = z;
+    double sum = 0.0;
+    double fac = 1.0;
+    constexpr double kErrTol = 1e-4;
+    for (int iter = 0; iter < 64; ++iter) {
+        const double sx = std::sqrt(xt);
+        const double sy = std::sqrt(yt);
+        const double sz = std::sqrt(zt);
+        const double alamb = sx * (sy + sz) + sy * sz;
+        sum += fac / (sz * (zt + alamb));
+        fac *= 0.25;
+        xt = 0.25 * (xt + alamb);
+        yt = 0.25 * (yt + alamb);
+        zt = 0.25 * (zt + alamb);
+        const double ave = 0.2 * (xt + yt + 3.0 * zt);
+        const double dx = (ave - xt) / ave;
+        const double dy = (ave - yt) / ave;
+        const double dz = (ave - zt) / ave;
+        if (std::max({std::abs(dx), std::abs(dy), std::abs(dz)}) <= kErrTol) {
+            const double ea = dx * dy;
+            const double eb = dz * dz;
+            const double ec = ea - eb;
+            const double ed = ea - 6.0 * eb;
+            const double ee = ed + ec + ec;
+            return finish_real(3.0 * sum +
+                               fac *
+                                   (1.0 + ed * (-3.0 / 14.0 + 9.0 / 88.0 * ed - 4.5 / 26.0 * dz * ee) +
+                                    dz * (ee / 6.0 + dz * (-9.0 / 22.0 * ec + 3.0 / 26.0 * dz * ea))) /
+                                   (ave * std::sqrt(ave)));
+        }
+    }
+    return make_error<double>(MathError::not_implemented);
+}
+
+auto carlson_rj(double x, double y, double z, double p) -> Result<double> {
+    if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) || !std::isfinite(p) ||
+        x < 0.0 || y < 0.0 || z < 0.0 || p == 0.0 || (x + y == 0.0) || (x + z == 0.0) ||
+        (y + z == 0.0)) {
+        return make_error<double>(MathError::domain_error);
+    }
+    if (p < 0.0) {
+        return make_error<double>(MathError::not_implemented);
+    }
+    double xt = x;
+    double yt = y;
+    double zt = z;
+    double pt = p;
+    double sum = 0.0;
+    double fac = 1.0;
+    constexpr double kErrTol = 1e-4;
+    for (int iter = 0; iter < 64; ++iter) {
+        const double sx = std::sqrt(xt);
+        const double sy = std::sqrt(yt);
+        const double sz = std::sqrt(zt);
+        const double alamb = sx * (sy + sz) + sy * sz;
+        const double alpha = std::pow(pt * (sx + sy + sz) + sx * sy * sz, 2);
+        const double beta_v = pt * std::pow(pt + alamb, 2);
+        auto rc = carlson_rc(alpha, beta_v);
+        if (!rc) return rc;
+        sum += fac * (*rc);
+        fac *= 0.25;
+        xt = 0.25 * (xt + alamb);
+        yt = 0.25 * (yt + alamb);
+        zt = 0.25 * (zt + alamb);
+        pt = 0.25 * (pt + alamb);
+        const double ave = 0.2 * (xt + yt + zt + 2.0 * pt);
+        const double dx = (ave - xt) / ave;
+        const double dy = (ave - yt) / ave;
+        const double dz = (ave - zt) / ave;
+        const double dp = (ave - pt) / ave;
+        if (std::max({std::abs(dx), std::abs(dy), std::abs(dz), std::abs(dp)}) <= kErrTol) {
+            const double ea = dx * (dy + dz) + dy * dz;
+            const double eb = dx * dy * dz;
+            const double ec = dp * dp;
+            const double ed = ea - 3.0 * ec;
+            const double ee = eb + 2.0 * dp * (ea - ec);
+            return finish_real(
+                3.0 * sum +
+                fac *
+                    (1.0 + ed * (-3.0 / 14.0 + 9.0 / 88.0 * ed - 4.5 / 26.0 * ee) +
+                     eb * (1.0 / 6.0 + dp * (-9.0 / 22.0 + 3.0 / 26.0 * dp)) +
+                     dp * ea * (3.0 / 11.0 - 3.0 / 26.0 * dp) - 3.0 / 22.0 * dp * ec) /
+                    (ave * std::sqrt(ave)));
+        }
+    }
+    return make_error<double>(MathError::not_implemented);
+}
+
+auto elliptic_k(double m) -> Result<double> {
+    if (!std::isfinite(m) || m >= 1.0) {
+        return make_error<double>(MathError::domain_error);
+    }
+    if (m == 0.0) {
+        return 0.5 * kPi;
+    }
+    return carlson_rf(0.0, 1.0 - m, 1.0);
+}
+
+auto elliptic_e(double m) -> Result<double> {
+    if (!std::isfinite(m) || m > 1.0) {
+        return make_error<double>(MathError::domain_error);
+    }
+    if (m == 1.0) {
+        return 1.0;
+    }
+    if (m == 0.0) {
+        return 0.5 * kPi;
+    }
+    auto rf = carlson_rf(0.0, 1.0 - m, 1.0);
+    if (!rf) return rf;
+    auto rd = carlson_rd(0.0, 1.0 - m, 1.0);
+    if (!rd) return rd;
+    return finish_real(*rf - (m / 3.0) * (*rd));
+}
+
+// ---------------------------------------------------------------------------
+// A&S 23: Riemann zeta, Dirichlet eta, dilogarithm
+// ---------------------------------------------------------------------------
+
+auto dilog(double x) -> Result<double> {
+    if (!std::isfinite(x) || x > 1.0) {
+        return make_error<double>(MathError::domain_error);
+    }
+    if (x == 0.0) return 0.0;
+    if (x == 1.0) return (kPi * kPi) / 6.0;
+    if (x == -1.0) return -(kPi * kPi) / 12.0;
+
+    // Map x < 1 into |t| <= 0.5 using standard inversion/reflection identities.
+    const auto series = [](double t) -> double {
+        double sum = 0.0;
+        double tk = t;
+        for (int k = 1; k <= 80; ++k) {
+            const double add = tk / (static_cast<double>(k) * static_cast<double>(k));
+            sum += add;
+            if (std::abs(add) <= 1e-16 * std::max(1.0, std::abs(sum))) break;
+            tk *= t;
+        }
+        return sum;
+    };
+
+    if (x > 0.5) {
+        // Li_2(x) = pi^2/6 - ln(x)*ln(1-x) - Li_2(1-x)
+        return finish_real((kPi * kPi) / 6.0 - std::log(x) * std::log(1.0 - x) -
+                           series(1.0 - x));
+    }
+    if (x < -1.0) {
+        // Li_2(x) = -pi^2/6 - 0.5*ln(-x)^2 - Li_2(1/x), then 1/x in (-1, 0)
+        const double inv_x = 1.0 / x;
+        const double lnx = std::log(-x);
+        double li_inv = 0.0;
+        if (inv_x >= -0.5) {
+            li_inv = series(inv_x);
+        } else {
+            // Landen: Li_2(y) = -Li_2(y/(y-1)) - 0.5*ln(1-y)^2 for y in (-1, -0.5)
+            const double u = inv_x / (inv_x - 1.0);  // u in (1/3, 1/2)
+            const double ln1my = std::log(1.0 - inv_x);
+            li_inv = -series(u) - 0.5 * ln1my * ln1my;
+        }
+        return finish_real(-(kPi * kPi) / 6.0 - 0.5 * lnx * lnx - li_inv);
+    }
+    if (x < -0.5) {
+        const double u = x / (x - 1.0);  // u in (1/3, 1/2)
+        const double ln1mx = std::log(1.0 - x);
+        return finish_real(-series(u) - 0.5 * ln1mx * ln1mx);
+    }
+    return finish_real(series(x));
+}
+
+// ---------------------------------------------------------------------------
+// Vector & matrix norms
+// ---------------------------------------------------------------------------
+
+namespace {
+
+template <typename Elem, typename AbsFn>
+auto generic_vector_norm_p(std::span<const Elem> v, double p, AbsFn abs_fn) -> Result<double> {
+    if (std::isnan(p) || p < 1.0) {
+        return make_error<double>(MathError::domain_error);
+    }
+    double max_abs = 0.0;
+    for (const auto& elem : v) {
+        const double a = abs_fn(elem);
+        if (!std::isfinite(a)) {
+            return make_error<double>(MathError::domain_error);
+        }
+        if (a > max_abs) max_abs = a;
+    }
+    if (v.empty() || max_abs == 0.0) {
+        return 0.0;
+    }
+    if (std::isinf(p)) {
+        return max_abs;
+    }
+    double sum = 0.0;
+    for (const auto& elem : v) {
+        sum += std::pow(abs_fn(elem) / max_abs, p);
+    }
+    return finish_real(max_abs * std::pow(sum, 1.0 / p));
+}
+
+}  // namespace
+
+auto vector_norm_p(std::span<const double> v, double p) -> Result<double> {
+    return generic_vector_norm_p(v, p, [](double x) { return std::abs(x); });
+}
+
+auto complex_vector_norm_p(std::span<const std::complex<double>> v, double p) -> Result<double> {
+    return generic_vector_norm_p(v, p, [](const std::complex<double>& z) { return std::abs(z); });
+}
+
+auto matrix_frobenius_norm(std::span<const double> a, std::size_t rows, std::size_t cols)
+    -> Result<double> {
+    if (rows == 0 || cols == 0 || rows > std::numeric_limits<std::size_t>::max() / cols ||
+        a.size() != rows * cols) {
+        return make_error<double>(MathError::domain_error);
+    }
+    return vector_norm_p(a, 2.0);
+}
+
+auto matrix_norm_1(std::span<const double> a, std::size_t rows, std::size_t cols)
+    -> Result<double> {
+    if (rows == 0 || cols == 0 || rows > std::numeric_limits<std::size_t>::max() / cols ||
+        a.size() != rows * cols) {
+        return make_error<double>(MathError::domain_error);
+    }
+    double max_col = 0.0;
+    for (std::size_t j = 0; j < cols; ++j) {
+        double col_sum = 0.0;
+        for (std::size_t i = 0; i < rows; ++i) {
+            const double v = a[i * cols + j];
+            if (!std::isfinite(v)) return make_error<double>(MathError::domain_error);
+            col_sum += std::abs(v);
+        }
+        if (col_sum > max_col) max_col = col_sum;
+    }
+    return finish_real(max_col);
+}
+
+auto matrix_norm_inf(std::span<const double> a, std::size_t rows, std::size_t cols)
+    -> Result<double> {
+    if (rows == 0 || cols == 0 || rows > std::numeric_limits<std::size_t>::max() / cols ||
+        a.size() != rows * cols) {
+        return make_error<double>(MathError::domain_error);
+    }
+    double max_row = 0.0;
+    for (std::size_t i = 0; i < rows; ++i) {
+        double row_sum = 0.0;
+        for (std::size_t j = 0; j < cols; ++j) {
+            const double v = a[i * cols + j];
+            if (!std::isfinite(v)) return make_error<double>(MathError::domain_error);
+            row_sum += std::abs(v);
+        }
+        if (row_sum > max_row) max_row = row_sum;
+    }
+    return finish_real(max_row);
+}
+
+// ---------------------------------------------------------------------------
+// A&S 6 stretch: Barnes G-function
+// ---------------------------------------------------------------------------
+
+auto barnes_g(double z) -> Result<double> {
+    if (!std::isfinite(z)) {
+        return make_error<double>(MathError::domain_error);
+    }
+    if (z <= 0.0 && z == std::floor(z)) {
+        return 0.0;  // zeros at 0, -1, -2, ...
+    }
+    if (z < 0.0) {
+        return make_error<double>(MathError::domain_error);
+    }
+    if (z == 1.0 || z == 2.0) {
+        return 1.0;
+    }
+    if (z == std::floor(z) && z >= 3.0 && z <= 20.0) {
+        const auto n = static_cast<int>(z);
+        double prod = 1.0;
+        double fact = 1.0;
+        for (int k = 1; k <= n - 2; ++k) {
+            fact *= static_cast<double>(k);
+            prod *= fact;
+        }
+        return prod;
+    }
+    // Shift z up to z >= 20 using G(z) = G(z+1) / Gamma(z)
+    double log_gamma_acc = 0.0;
+    double w = z;
+    while (w < 20.0) {
+        log_gamma_acc += std::lgamma(w);
+        w += 1.0;
+    }
+    // Asymptotic expansion for ln G(w + 1) with w_m1 = w - 1 >= 11:
+    const double u = w - 1.0;
+    const double inv_u2 = 1.0 / (u * u);
+    constexpr double kZetaPrimeM1 = -0.16542114370045092921;  // 1/12 - ln(A)
+    const double asym =
+        0.5 * u * u * std::log(u) - 0.75 * u * u + 0.5 * u * std::log(kTwoPi) -
+        (1.0 / 12.0) * std::log(u) + kZetaPrimeM1 +
+        inv_u2 * ((-1.0 / 30.0) / 8.0 +
+                  inv_u2 * ((1.0 / 42.0) / 24.0 +
+                            inv_u2 * ((-1.0 / 30.0) / 48.0 +
+                                      inv_u2 * ((5.0 / 66.0) / 80.0))));
+    return finish_real(std::exp(asym - log_gamma_acc));
+}
+
+// ---------------------------------------------------------------------------
+// A&S 7: Faddeeva w(z) and Voigt profile
+// ---------------------------------------------------------------------------
+
+auto voigt_profile(double x, double sigma, double gamma) -> Result<double> {
+    if (!std::isfinite(x) || !std::isfinite(sigma) || !std::isfinite(gamma) || sigma <= 0.0 ||
+        gamma < 0.0) {
+        return make_error<double>(MathError::domain_error);
+    }
+    const double scale = sigma * std::numbers::sqrt2;
+    auto w = faddeeva_w(std::complex<double>{x / scale, gamma / scale});
+    if (!w) return make_error<double>(w.error());
+    return finish_real(w->real() / (sigma * std::sqrt(kTwoPi)));
+}
+
+// ---------------------------------------------------------------------------
+// A&S 8 / DLMF 14: Legendre & spherical harmonics
+// ---------------------------------------------------------------------------
+
+auto legendre_p_gen(double nu, double x) -> Result<double> {
+    if (!std::isfinite(nu) || !std::isfinite(x) || x <= -1.0 || x > 1.0) {
+        return make_error<double>(MathError::domain_error);
+    }
+    // Integer degree: the polynomial, with P_{-n-1} = P_n (DLMF 14.9.5).
+    const double degree = nu < -0.5 ? -nu - 1.0 : nu;
+    if (degree == std::floor(degree) && degree <= 100000.0) {
+        return assoc_legendre_p(static_cast<int>(degree), 0, x);
+    }
+    return hypergeom_2f1(-nu, nu + 1.0, 1.0, 0.5 * (1.0 - x));
+}
+
+// ---------------------------------------------------------------------------
+// A&S 9-11 / DLMF 10: Bessel, Hankel, spherical Bessel, Airy, Kelvin
+// ---------------------------------------------------------------------------
+
+namespace {
+
+struct BesselJY {
+    double j;
+    double y;
+    double jp;
+    double yp;
+};
+
+struct BesselIK {
+    double i;
+    double k;
+    double ip;
+    double kp;
+};
+
+// Numerical Recipes Temme + Steed CF1/CF2 for J_nu, Y_nu, nu >= 0, x > 0.
+// Temme's Gamma_1(mu) = (1/Gamma(1-mu) - 1/Gamma(1+mu)) / (2 mu), |mu| <= 1/2. Next to 0 the
+// difference cancels, so there it is summed from the Taylor coefficients of 1/Gamma (DLMF 5.7.1).
+[[nodiscard]] auto temme_gamma1(double mu) -> double {
+    if (std::abs(mu) > 0.1) {
+        return (1.0 / std::tgamma(1.0 - mu) - 1.0 / std::tgamma(1.0 + mu)) / (2.0 * mu);
+    }
+    constexpr std::array<double, 6> kCoefficients{
+        -0.0000201348547807, -0.0002152416741149, 0.0072189432466630,
+        -0.0421977345555443, -0.0420026350340952, kEulerGamma};
+    double sum = 0.0;
+    for (const double c : kCoefficients) {
+        sum = sum * (mu * mu) + c;
+    }
+    return -sum;
+}
+
+auto bessel_jy_pos(double nu, double x) -> Result<BesselJY> {
+    constexpr double kEps = 1e-16;
+    constexpr double kFpMin = 1e-300;
+    constexpr int kMaxIt = 10000;
+    constexpr double kXMin = 2.0;
+
+    if ((x < kXMin ? nu : nu - x) > static_cast<double>(kMaxRecurrence)) {
+        return make_error<BesselJY>(MathError::not_implemented);
+    }
+    const int nl = (x < kXMin) ? static_cast<int>(nu + 0.5)
+                               : static_cast<int>(std::max(0.0, nu - x + 1.5));
+    const double xmu = nu - static_cast<double>(nl);
+    const double xmu2 = xmu * xmu;
+    const double xi = 1.0 / x;
+    const double xi2 = 2.0 * xi;
+    double w = xi2 / kPi;
+    int isign = 1;
+    double h = nu * xi;
+    if (h < kFpMin) h = kFpMin;
+    double b = xi2 * nu;
+    double d = 0.0;
+    double c = h;
+    int i = 1;
+    for (; i <= kMaxIt; ++i) {
+        b += xi2;
+        d = b - d;
+        if (std::abs(d) < kFpMin) d = kFpMin;
+        c = b - 1.0 / c;
+        if (std::abs(c) < kFpMin) c = kFpMin;
+        d = 1.0 / d;
+        const double del = c * d;
+        h = del * h;
+        if (d < 0.0) isign = -isign;
+        if (std::abs(del - 1.0) <= kEps) break;
+    }
+    if (i > kMaxIt) return make_error<BesselJY>(MathError::not_implemented);
+
+    double rjl = static_cast<double>(isign) * kFpMin;
+    double rjpl = h * rjl;
+    double rjl1 = rjl;
+    double rjp1 = rjpl;
+    double fact = nu * xi;
+    for (int l = nl; l >= 1; --l) {
+        const double rjtemp = fact * rjl + rjpl;
+        fact -= xi;
+        rjpl = fact * rjtemp - rjl;
+        rjl = rjtemp;
+    }
+    if (rjl == 0.0) rjl = kEps;
+    const double f = rjpl / rjl;
+    double rjmu = 0.0;
+    double rymu = 0.0;
+    double rymup = 0.0;
+    double ry1 = 0.0;
+
+    if (x < kXMin) {
+        const double x2 = 0.5 * x;
+        const double pimu = kPi * xmu;
+        const double fact_sin = (std::abs(pimu) < 1e-8) ? 1.0 : pimu / std::sin(pimu);
+        const double d_log = -std::log(x2);
+        const double e = xmu * d_log;
+        const double fact2 = (std::abs(e) < 1e-8) ? 1.0 : std::sinh(e) / e;
+        // Chebyshev evaluation of Gamma1(xmu) and Gamma2(xmu)
+        auto gam12 = [](double mu) -> std::pair<double, double> {
+            // 1/Gamma(1+mu) and 1/Gamma(1-mu) directly via tgamma for |mu| <= 0.5
+            const double gp = std::tgamma(1.0 + mu);
+            const double gm = std::tgamma(1.0 - mu);
+            const double g1 = temme_gamma1(mu);
+            const double g2 = 0.5 * (1.0 / gm + 1.0 / gp);
+            return {g1, g2};
+        };
+        const auto [gam1, gam2] = gam12(xmu);
+        double ff = (2.0 / kPi) * fact_sin * (gam1 * std::cosh(e) + gam2 * fact2 * d_log);
+        double e_pow = std::exp(e);
+        double p = e_pow / (kPi * gam2);  // Wait: Temme p = (x/2)^{-mu}/Gamma(1-mu) / pi
+        // Use exact 1/Gamma(1+xmu) and 1/Gamma(1-xmu):
+        p = std::exp(-xmu * std::log(x2)) / (kPi * std::tgamma(1.0 - xmu));
+        double q = std::exp(xmu * std::log(x2)) / (kPi * std::tgamma(1.0 + xmu));
+        // Recompute p, q via NR convention: p = (1/pi) * (x/2)^(-mu) * Gamma(1+mu)
+        p = std::exp(-xmu * std::log(x2)) * std::tgamma(1.0 + xmu) / kPi;
+        q = std::exp(xmu * std::log(x2)) * std::tgamma(1.0 - xmu) / kPi;
+        const double pimu2 = 0.5 * pimu;
+        const double fact3 = (std::abs(pimu2) < 1e-8) ? 1.0 : std::sin(pimu2) / pimu2;
+        const double r = kPi * pimu2 * fact3 * fact3;
+        double c_acc = 1.0;
+        const double d_x2 = -x2 * x2;
+        double sum = ff + r * q;
+        double sum1 = p;
+        for (int k = 1; k <= kMaxIt; ++k) {
+            const double kd = static_cast<double>(k);
+            ff = (kd * ff + p + q) / (kd * kd - xmu2);
+            c_acc *= d_x2 / kd;
+            p /= (kd - xmu);
+            q /= (kd + xmu);
+            const double del = c_acc * (ff + r * q);
+            sum += del;
+            const double del1 = c_acc * p - kd * del;
+            sum1 += del1;
+            if (std::abs(del) < (1.0 + std::abs(sum)) * kEps) break;
+        }
+        rymu = -sum;
+        ry1 = -sum1 * xi2;
+        rymup = xmu * xi * rymu - ry1;
+        rjmu = w / (rymup - f * rymu);
+    } else {
+        double a = 0.25 - xmu2;
+        double p = -0.5 * xi;
+        double q = 1.0;
+        const double br = 2.0 * x;
+        const double bi = 2.0;
+        double fact_cf = a * xi / (p * p + q * q);
+        double cr = br + q * fact_cf;
+        double ci = bi + p * fact_cf;
+        double den = br * br + bi * bi;
+        double dr = br / den;
+        double di = -bi / den;
+        double dlr = cr * dr - ci * di;
+        double dli = cr * di + ci * dr;
+        double temp = p * dlr - q * dli;
+        q = p * dli + q * dlr;
+        p = temp;
+        int k = 2;
+        for (; k <= kMaxIt; ++k) {
+            a += static_cast<double>(2 * (k - 1));
+            const double bi_k = 2.0 * static_cast<double>(k);
+            dr = a * dr + br;
+            di = a * di + bi_k;
+            if (std::abs(dr) + std::abs(di) < kFpMin) dr = kFpMin;
+            fact_cf = a / (cr * cr + ci * ci);
+            cr = br + cr * fact_cf;
+            ci = bi_k - ci * fact_cf;
+            if (std::abs(cr) + std::abs(ci) < kFpMin) cr = kFpMin;
+            den = dr * dr + di * di;
+            dr /= den;
+            di /= -den;
+            dlr = cr * dr - ci * di;
+            dli = cr * di + ci * dr;
+            temp = p * dlr - q * dli;
+            q = p * dli + q * dlr;
+            p = temp;
+            if (std::abs(dlr - 1.0) + std::abs(dli) <= kEps) break;
+        }
+        if (k > kMaxIt) return make_error<BesselJY>(MathError::not_implemented);
+        const double gam = (p - f) / q;
+        rjmu = std::sqrt(w / ((p - f) * gam + q));
+        rjmu = std::copysign(rjmu, rjl);
+        rymu = rjmu * gam;
+        rymup = rymu * (p + q / gam);
+        ry1 = xmu * xi * rymu - rymup;
+    }
+
+    const double scale = rjmu / rjl;
+    const double rj = rjl1 * scale;
+    const double rjp = rjp1 * scale;
+    double ry = rymu;
+    double ry_next = ry1;
+    for (int l = 1; l <= nl; ++l) {
+        const double rytemp = (static_cast<double>(xmu + l) * xi2) * ry_next - ry;
+        ry = ry_next;
+        ry_next = rytemp;
+    }
+    const double ryp = nu * xi * ry - ry_next;
+    return BesselJY{rj, ry, rjp, ryp};
+}
+
+// Numerical Recipes Temme + Steed CF1/CF2 for I_nu, K_nu, nu >= 0, x > 0.
+auto bessel_ik_pos(double nu, double x) -> Result<BesselIK> {
+    constexpr double kEps = 1e-16;
+    constexpr double kFpMin = 1e-300;
+    constexpr int kMaxIt = 10000;
+    constexpr double kXMin = 2.0;
+
+    if (nu > static_cast<double>(kMaxRecurrence)) {
+        return make_error<BesselIK>(MathError::not_implemented);
+    }
+    const int nl = static_cast<int>(nu + 0.5);
+    const double xmu = nu - static_cast<double>(nl);
+    const double xmu2 = xmu * xmu;
+    const double xi = 1.0 / x;
+    const double xi2 = 2.0 * xi;
+    double h = nu * xi;
+    if (h < kFpMin) h = kFpMin;
+    double b = xi2 * nu;
+    double d = 0.0;
+    double c = h;
+    int i = 1;
+    for (; i <= kMaxIt; ++i) {
+        b += xi2;
+        d = 1.0 / (b + d);
+        c = b + 1.0 / c;
+        const double del = c * d;
+        h = del * h;
+        if (std::abs(del - 1.0) <= kEps) break;
+    }
+    if (i > kMaxIt) return make_error<BesselIK>(MathError::not_implemented);
+
+    double ril = kFpMin;
+    double ripl = h * ril;
+    double ril1 = ril;
+    double rip1 = ripl;
+    double fact = nu * xi;
+    for (int l = nl; l >= 1; --l) {
+        const double ritemp = fact * ril + ripl;
+        fact -= xi;
+        ripl = fact * ritemp + ril;
+        ril = ritemp;
+    }
+    const double f = ripl / ril;
+    double rkmu = 0.0;
+    double rk1 = 0.0;
+
+    if (x < kXMin) {
+        const double x2 = 0.5 * x;
+        const double pimu = kPi * xmu;
+        const double fact_sin = (std::abs(pimu) < 1e-8) ? 1.0 : pimu / std::sin(pimu);
+        const double d_log = -std::log(x2);
+        const double e = xmu * d_log;
+        const double fact2 = (std::abs(e) < 1e-8) ? 1.0 : std::sinh(e) / e;
+        const double gp = std::tgamma(1.0 + xmu);
+        const double gm = std::tgamma(1.0 - xmu);
+        const double gam1 = temme_gamma1(xmu);
+        const double gam2 = 0.5 * (1.0 / gm + 1.0 / gp);
+        double ff = fact_sin * (gam1 * std::cosh(e) + gam2 * fact2 * d_log);
+        double sum = ff;
+        double e_pow = std::exp(e);
+        double p = 0.5 * e_pow * gp;
+        double q = 0.5 * gm / e_pow;
+        double c_acc = 1.0;
+        const double d_x2 = x2 * x2;
+        double sum1 = p;
+        for (int k = 1; k <= kMaxIt; ++k) {
+            const double kd = static_cast<double>(k);
+            ff = (kd * ff + p + q) / (kd * kd - xmu2);
+            c_acc *= d_x2 / kd;
+            p /= (kd - xmu);
+            q /= (kd + xmu);
+            const double del = c_acc * ff;
+            sum += del;
+            const double del1 = c_acc * (p - kd * ff);
+            sum1 += del1;
+            if (std::abs(del) < std::abs(sum) * kEps) break;
+        }
+        rkmu = sum;
+        rk1 = sum1 * xi2;
+    } else {
+        double b_cf = 2.0 * (1.0 + x);
+        double d_cf = 1.0 / b_cf;
+        double h_cf = d_cf;
+        double delh = d_cf;
+        double q1 = 0.0;
+        double q2 = 1.0;
+        const double a1 = 0.25 - xmu2;
+        double q_acc = a1;
+        double c_cf = a1;
+        double a = -a1;
+        double s = 1.0 + q_acc * delh;
+        int k = 2;
+        for (; k <= kMaxIt; ++k) {
+            a -= static_cast<double>(2 * (k - 1));
+            c_cf = -a * c_cf / static_cast<double>(k);
+            const double qnew = (q1 - b_cf * q2) / a;
+            q1 = q2;
+            q2 = qnew;
+            q_acc += c_cf * qnew;
+            b_cf += 2.0;
+            d_cf = 1.0 / (b_cf + a * d_cf);
+            delh = (b_cf * d_cf - 1.0) * delh;
+            h_cf += delh;
+            const double dels = q_acc * delh;
+            s += dels;
+            if (std::abs(dels / s) <= kEps) break;
+        }
+        if (k > kMaxIt) return make_error<BesselIK>(MathError::not_implemented);
+        const double h_sum = a1 * h_cf;
+        rkmu = std::sqrt(kPi / (2.0 * x)) * std::exp(-x) / s;
+        rk1 = rkmu * (xmu + x + 0.5 - h_sum) * xi;
+    }
+
+    const double rkmup = xmu * xi * rkmu - rk1;
+    const double rimu = xi / (f * rkmu - rkmup);
+    const double ri = (rimu * ril1) / ril;
+    const double rip = (rimu * rip1) / ril;
+    double rk = rkmu;
+    double rk_next = rk1;
+    for (int l = 1; l <= nl; ++l) {
+        const double rktemp = rk + (static_cast<double>(xmu + l) * xi2) * rk_next;
+        rk = rk_next;
+        rk_next = rktemp;
+    }
+    const double rkp = nu * xi * rk - rk_next;
+    return BesselIK{ri, rk, rip, rkp};
+}
+
+}  // namespace
+
+namespace {
+
+// J_nu (sign = -1) or I_nu (sign = +1) for nu >= 0, 0 < x <= 2 by DLMF 10.2.2 / 10.25.2, where
+// the terms do not cancel. No value when the leading power under- or overflows.
+[[nodiscard]] auto bessel_small_x(double nu, double x, double sign) -> std::optional<double> {
+    const double lead = std::pow(0.5 * x, nu) / std::tgamma(nu + 1.0);
+    if (!std::isnormal(lead)) {
+        return std::nullopt;
+    }
+    const double z = 0.25 * sign * x * x;
+    double term = 1.0;
+    double sum = 1.0;
+    for (double k = 1.0; std::abs(term) > 1e-17; k += 1.0) {
+        term *= z / (k * (nu + k));
+        sum += term;
+    }
+    return lead * sum;
+}
+
+}  // namespace
+
+auto bessel_j(double nu, double x) -> Result<double> {
+    if (!std::isfinite(nu) || !std::isfinite(x)) {
+        return make_error<double>(MathError::domain_error);
+    }
+    if (x == 0.0) {
+        if (nu == 0.0) return 1.0;
+        if (nu > 0.0) return 0.0;
+        if (nu == std::floor(nu)) return 0.0;
+        return make_error<double>(MathError::domain_error);
+    }
+    if (x < 0.0) {
+        if (nu != std::floor(nu)) {
+            return make_error<double>(MathError::domain_error);
+        }
+        auto r = bessel_j(nu, -x);
+        if (!r) return r;
+        return std::fmod(nu, 2.0) != 0.0 ? -(*r) : *r;
+    }
+    if (nu < 0.0 && nu == std::floor(nu)) {
+        const auto r = bessel_j(-nu, x);
+        return r && std::fmod(nu, 2.0) != 0.0 ? Result<double>{-*r} : r;
+    }
+    if (nu >= 0.0 && x <= 2.0) {
+        if (const auto v = bessel_small_x(nu, x, -1.0)) {
+            return *v;
+        }
+    }
+    if (nu < 0.0) {
+        auto pos = bessel_jy_pos(-nu, x);
+        if (!pos) return make_error<double>(pos.error());
+        const double s = sin_pi(-nu);
+        const double c = cos_pi(-nu);
+        return finish_real(c * pos->j - s * pos->y);
+    }
+    auto pos = bessel_jy_pos(nu, x);
+    if (!pos) return make_error<double>(pos.error());
+    return finish_real(pos->j);
+}
+
+auto bessel_y(double nu, double x) -> Result<double> {
+    if (!std::isfinite(nu) || !std::isfinite(x) || x <= 0.0) {
+        return make_error<double>(MathError::domain_error);
+    }
+    if (nu < 0.0) {
+        auto pos = bessel_jy_pos(-nu, x);
+        if (!pos) return make_error<double>(pos.error());
+        const double s = sin_pi(-nu);
+        const double c = cos_pi(-nu);
+        return finish_real(s * pos->j + c * pos->y);
+    }
+    auto pos = bessel_jy_pos(nu, x);
+    if (!pos) return make_error<double>(pos.error());
+    return finish_real(pos->y);
+}
+
+auto bessel_i(double nu, double x) -> Result<double> {
+    if (!std::isfinite(nu) || !std::isfinite(x)) {
+        return make_error<double>(MathError::domain_error);
+    }
+    if (x == 0.0) {
+        if (nu == 0.0) return 1.0;
+        if (nu > 0.0 || nu == std::floor(nu)) return 0.0;
+        return make_error<double>(MathError::domain_error);
+    }
+    if (x < 0.0) {
+        if (nu != std::floor(nu)) return make_error<double>(MathError::domain_error);
+        auto r = bessel_i(nu, -x);
+        if (!r) return r;
+        return std::fmod(nu, 2.0) != 0.0 ? -(*r) : *r;
+    }
+    if (nu < 0.0 && nu == std::floor(nu)) {
+        return bessel_i(-nu, x);
+    }
+    if (nu >= 0.0 && x <= 2.0) {
+        if (const auto v = bessel_small_x(nu, x, 1.0)) {
+            return *v;
+        }
+    }
+    if (nu < 0.0) {
+        auto pos = bessel_ik_pos(-nu, x);
+        if (!pos) return make_error<double>(pos.error());
+        return finish_real(pos->i + (2.0 / kPi) * sin_pi(-nu) * pos->k);
+    }
+    auto pos = bessel_ik_pos(nu, x);
+    if (!pos) return make_error<double>(pos.error());
+    return finish_real(pos->i);
+}
+
+auto bessel_k(double nu, double x) -> Result<double> {
+    if (!std::isfinite(nu) || !std::isfinite(x) || x <= 0.0) {
+        return make_error<double>(MathError::domain_error);
+    }
+    auto pos = bessel_ik_pos(std::abs(nu), x);
+    if (!pos) return make_error<double>(pos.error());
+    return finish_real(pos->k);
+}
+
+auto hankel_1(double nu, double x) -> Result<std::complex<double>> {
+    auto j = bessel_j(nu, x);
+    if (!j) return make_error<std::complex<double>>(j.error());
+    auto y = bessel_y(nu, x);
+    if (!y) return make_error<std::complex<double>>(y.error());
+    return std::complex<double>{*j, *y};
+}
+
+auto hankel_2(double nu, double x) -> Result<std::complex<double>> {
+    auto j = bessel_j(nu, x);
+    if (!j) return make_error<std::complex<double>>(j.error());
+    auto y = bessel_y(nu, x);
+    if (!y) return make_error<std::complex<double>>(y.error());
+    return std::complex<double>{*j, -(*y)};
+}
+
+auto sph_bessel_j(int n, double x) -> Result<double> {
+    if (n < 0 || !std::isfinite(x)) {
+        return make_error<double>(MathError::domain_error);
+    }
+    if (x == 0.0) {
+        return (n == 0) ? 1.0 : 0.0;
+    }
+    auto j = bessel_j(static_cast<double>(n) + 0.5, std::abs(x));
+    if (!j) return j;
+    const double mag = std::sqrt(0.5 * kPi / std::abs(x)) * (*j);
+    return finish_real((x < 0.0 && (n % 2 != 0)) ? -mag : mag);
+}
+
+auto sph_bessel_y(int n, double x) -> Result<double> {
+    if (n < 0 || !std::isfinite(x) || x <= 0.0) {
+        return make_error<double>(MathError::domain_error);
+    }
+    auto y = bessel_y(static_cast<double>(n) + 0.5, x);
+    if (!y) return y;
+    return finish_real(std::sqrt(0.5 * kPi / x) * (*y));
+}
+
+namespace {
+
+struct AiryQuad {
+    double ai;
+    double bi;
+    double aip;
+    double bip;
+};
+
+auto airy_all(double x) -> Result<AiryQuad> {
+    if (!std::isfinite(x)) {
+        return make_error<AiryQuad>(MathError::domain_error);
+    }
+    if (x == 0.0) {
+        constexpr double kAi0 = 0.35502805388781723926;
+        constexpr double kBi0 = 0.61492662744600073515;
+        constexpr double kAip0 = -0.25881940379280679841;
+        constexpr double kBip0 = 0.44828835735382635791;
+        return AiryQuad{kAi0, kBi0, kAip0, kBip0};
+    }
+    const double absx = std::abs(x);
+    const double rootx = std::sqrt(absx);
+    const double z = (2.0 / 3.0) * absx * rootx;
+    if (x > 0.0) {
+        auto ik13 = bessel_ik_pos(1.0 / 3.0, z);
+        auto ik23 = bessel_ik_pos(2.0 / 3.0, z);
+        if (!ik13 || !ik23) return make_error<AiryQuad>(MathError::not_implemented);
+        const double ai = (1.0 / kPi) * std::sqrt(x / 3.0) * ik13->k;
+        const double bi = std::sqrt(x / 3.0) * (ik13->i + (2.0 / kPi) * std::sin(kPi / 3.0) * ik13->k +
+                                                0.0);  // I_{-1/3} + I_{1/3}
+        // I_{-1/3}(z) = I_{1/3}(z) + (2/pi)*sin(pi/3)*K_{1/3}(z)
+        const double im13 = ik13->i + (std::numbers::sqrt3 / kPi) * ik13->k;
+        const double bi_exact = std::sqrt(x / 3.0) * (im13 + ik13->i);
+        const double aip = -(x / (kPi * std::numbers::sqrt3)) * ik23->k;
+        const double im23 = ik23->i + (std::numbers::sqrt3 / kPi) * ik23->k;
+        const double bip = (x / std::numbers::sqrt3) * (ik23->i + im23);
+        (void)bi;
+        return AiryQuad{ai, bi_exact, aip, bip};
+    }
+    auto jy13 = bessel_jy_pos(1.0 / 3.0, z);
+    auto jy23 = bessel_jy_pos(2.0 / 3.0, z);
+    if (!jy13 || !jy23) return make_error<AiryQuad>(MathError::not_implemented);
+    const double c1 = std::cos(kPi / 3.0);
+    const double s1 = std::sin(kPi / 3.0);
+    const double jm13 = c1 * jy13->j - s1 * jy13->y;
+    const double jm23 = std::cos(2.0 * kPi / 3.0) * jy23->j - std::sin(2.0 * kPi / 3.0) * jy23->y;
+    const double ai = 0.5 * rootx * (jy13->j - (1.0 / std::numbers::sqrt3) * jy13->y);
+    // Exact A&S 10.4.15: Ai(-x) = (1/3)*sqrt(x)*(J_{1/3}(z) + J_{-1/3}(z))
+    const double ai_exact = (1.0 / 3.0) * rootx * (jy13->j + jm13);
+    const double bi_exact = rootx / std::numbers::sqrt3 * (jm13 - jy13->j);
+    const double aip = -(1.0 / 3.0) * absx * (jm23 - jy23->j);
+    const double bip = (absx / std::numbers::sqrt3) * (jm23 + jy23->j);
+    (void)ai;
+    return AiryQuad{ai_exact, bi_exact, aip, bip};
+}
+
+}  // namespace
+
+auto airy_ai(double x) -> Result<double> {
+    auto r = airy_all(x);
+    if (!r) return make_error<double>(r.error());
+    return finish_real(r->ai);
+}
+
+auto airy_bi(double x) -> Result<double> {
+    auto r = airy_all(x);
+    if (!r) return make_error<double>(r.error());
+    return finish_real(r->bi);
+}
+
+auto airy_ai_prime(double x) -> Result<double> {
+    auto r = airy_all(x);
+    if (!r) return make_error<double>(r.error());
+    return finish_real(r->aip);
+}
+
+auto airy_bi_prime(double x) -> Result<double> {
+    auto r = airy_all(x);
+    if (!r) return make_error<double>(r.error());
+    return finish_real(r->bip);
+}
+
+
+// ---------------------------------------------------------------------------
+// A&S 12 / DLMF 11: Struve H_nu and L_nu
+// ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// A&S 13 & 15: Confluent (1F1, U) and Gauss (2F1) hypergeometric
+// ---------------------------------------------------------------------------
+
+auto hypergeom_1f1(double a, double b, double x) -> Result<double> {
+    if (!std::isfinite(a) || !std::isfinite(b) || !std::isfinite(x)) {
+        return make_error<double>(MathError::domain_error);
+    }
+    if (b <= 0.0 && b == std::floor(b)) {
+        return make_error<double>(MathError::domain_error);  // pole at non-positive integer b
+    }
+    if (x < 0.0) {
+        // Kummer transformation: M(a, b, x) = exp(x) * M(b - a, b, -x)
+        auto m = hypergeom_1f1(b - a, b, -x);
+        if (!m) return m;
+        return finish_real(std::exp(x) * (*m));
+    }
+    double sum = 1.0;
+    double term = 1.0;
+    double peak = 1.0;
+    for (int k = 0; k < 500; ++k) {
+        const double kd = static_cast<double>(k);
+        term *= ((a + kd) * x) / ((b + kd) * (kd + 1.0));
+        sum += term;
+        peak = std::max(peak, std::abs(term));
+        if (!std::isfinite(sum)) return make_error<double>(MathError::overflow);
+        // Past k = -b: before that a near-zero b + k can still make a small term large.
+        if (b + kd > 0.0 && std::abs(term) <= 1e-16 * std::max(1.0, std::abs(sum))) {
+            // Cancelled: only the certified double-double evaluation will do.
+            if (peak > 1e3 * std::abs(sum)) {
+                const auto v = complex_hypergeom_1f1(a, b, {x, 0.0});
+                return v ? finish_real(v->real()) : make_error<double>(v.error());
+            }
+            return finish_real(sum);
+        }
+    }
+    return make_error<double>(MathError::not_implemented);
+}
+
+namespace {
+
+// Gauss's 2F1(a, b; c; 1) = Gamma(c) Gamma(c-a-b) / (Gamma(c-a) Gamma(c-b)), c - a - b > 0
+// (DLMF 15.4.20). Below that the series diverges.
+[[nodiscard]] auto gauss_sum(double a, double b, double c) -> Result<double> {
+    const double excess = c - a - b;
+    if (excess <= 0.0) {
+        return make_error<double>(MathError::domain_error);
+    }
+    const auto pole = [](double v) { return v <= 0.0 && v == std::floor(v); };
+    if (pole(c - a) || pole(c - b)) {
+        return 0.0;
+    }
+    const double v = (std::tgamma(c) / std::tgamma(c - a)) *
+                     (std::tgamma(excess) / std::tgamma(c - b));
+    return std::isnormal(v) ? Result<double>{v} : make_error<double>(MathError::not_implemented);
+}
+
+}  // namespace
+
+auto hypergeom_2f1(double a, double b, double c, double x) -> Result<double> {
+    if (!std::isfinite(a) || !std::isfinite(b) || !std::isfinite(c) || !std::isfinite(x)) {
+        return make_error<double>(MathError::domain_error);
+    }
+    if (c <= 0.0 && c == std::floor(c)) {
+        return make_error<double>(MathError::domain_error);
+    }
+    if (x == 0.0) {
+        return 1.0;
+    }
+    if (x >= 1.0 || x < -1.0) {
+        // Pfaff transformation for x < -1: (1-x)^{-a} 2F1(a, c-b; c; x/(x-1))
+        if (x < -1.0) {
+            auto inner = hypergeom_2f1(a, c - b, c, x / (x - 1.0));
+            if (!inner) return inner;
+            return finish_real(std::pow(1.0 - x, -a) * (*inner));
+        }
+        return x == 1.0 ? gauss_sum(a, b, c) : make_error<double>(MathError::domain_error);
+    }
+    if (x < -0.5) {
+        // Pfaff transformation maps [-1, -0.5) -> (1/3, 1/2]
+        auto inner = hypergeom_2f1(a, c - b, c, x / (x - 1.0));
+        if (!inner) return inner;
+        return finish_real(std::pow(1.0 - x, -a) * (*inner));
+    }
+    double sum = 1.0;
+    double term = 1.0;
+    double peak = 1.0;
+    for (int k = 0; k < 1000; ++k) {
+        const double kd = static_cast<double>(k);
+        term *= ((a + kd) * (b + kd) * x) / ((c + kd) * (kd + 1.0));
+        sum += term;
+        peak = std::max(peak, std::abs(term));
+        if (!std::isfinite(sum)) return make_error<double>(MathError::overflow);
+        // Past k = -c: before that a near-zero c + k can still make a small term large.
+        if (c + kd > 0.0 && std::abs(term) <= 1e-16 * std::max(1.0, std::abs(sum))) {
+            // Cancelled: only the certified double-double evaluation will do.
+            if (peak > 1e3 * std::abs(sum)) {
+                const auto v = complex_hypergeom_2f1(a, b, c, {x, 0.0});
+                return v ? finish_real(v->real()) : make_error<double>(v.error());
+            }
+            return finish_real(sum);
+        }
+    }
+    return make_error<double>(MathError::not_implemented);
+}
+
+// ---------------------------------------------------------------------------
+// A&S 16-18: Incomplete elliptic F/E/Pi and Jacobi theta
+// ---------------------------------------------------------------------------
+
+auto elliptic_pi(double n, double m) -> Result<double> {
+    if (!std::isfinite(n) || !std::isfinite(m) || m >= 1.0 || n >= 1.0) {
+        return make_error<double>(MathError::domain_error);
+    }
+    auto rf = carlson_rf(0.0, 1.0 - m, 1.0);
+    if (!rf) return rf;
+    auto rj = carlson_rj(0.0, 1.0 - m, 1.0, 1.0 - n);
+    if (!rj) return rj;
+    return finish_real(*rf + (n / 3.0) * (*rj));
+}
+
+// ---------------------------------------------------------------------------
+// A&S 19: Parabolic cylinder U(a, x)
+// ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// A&S 22: Orthogonal polynomials (Jacobi, Gegenbauer, gen. Laguerre, Chebyshev V/W)
+// ---------------------------------------------------------------------------
+
+auto gegenbauer_poly(int n, double lambda, double x) -> Result<double> {
+    if (n < 0 || !std::isfinite(lambda) || !std::isfinite(x)) {
+        return make_error<double>(MathError::domain_error);
+    }
+    if (n == 0) return 1.0;
+    double c0 = 1.0;
+    double c1 = 2.0 * lambda * x;
+    if (n == 1) return finish_real(c1);
+    if (n > kMaxRecurrence) return make_error<double>(MathError::not_implemented);
+    for (int k = 1; k < n; ++k) {
+        const double kd = static_cast<double>(k);
+        const double c2 = (2.0 * (kd + lambda) * x * c1 - (kd + 2.0 * lambda - 1.0) * c0) /
+                          (kd + 1.0);
+        c0 = c1;
+        c1 = c2;
+    }
+    return finish_real(c1);
+}
+
+auto gen_laguerre_poly(int n, double alpha, double x) -> Result<double> {
+    if (n < 0 || !std::isfinite(alpha) || !std::isfinite(x)) {
+        return make_error<double>(MathError::domain_error);
+    }
+    if (n == 0) return 1.0;
+    double l0 = 1.0;
+    double l1 = 1.0 + alpha - x;
+    if (n == 1) return finish_real(l1);
+    if (n > kMaxRecurrence) return make_error<double>(MathError::not_implemented);
+    for (int k = 1; k < n; ++k) {
+        const double kd = static_cast<double>(k);
+        const double l2 = ((2.0 * kd + 1.0 + alpha - x) * l1 - (kd + alpha) * l0) / (kd + 1.0);
+        l0 = l1;
+        l1 = l2;
+    }
+    return finish_real(l1);
+}
+
+auto chebyshev_v(int n, double x) -> Result<double> {
+    if (n < 0 || !std::isfinite(x)) return make_error<double>(MathError::domain_error);
+    if (n == 0) return 1.0;
+    double v0 = 1.0;
+    double v1 = 2.0 * x - 1.0;
+    if (n == 1) return finish_real(v1);
+    if (n > kMaxRecurrence) return make_error<double>(MathError::not_implemented);
+    for (int k = 1; k < n; ++k) {
+        const double v2 = 2.0 * x * v1 - v0;
+        v0 = v1;
+        v1 = v2;
+    }
+    return finish_real(v1);
+}
+
+auto chebyshev_w(int n, double x) -> Result<double> {
+    if (n < 0 || !std::isfinite(x)) return make_error<double>(MathError::domain_error);
+    if (n == 0) return 1.0;
+    double w0 = 1.0;
+    double w1 = 2.0 * x + 1.0;
+    if (n == 1) return finish_real(w1);
+    if (n > kMaxRecurrence) return make_error<double>(MathError::not_implemented);
+    for (int k = 1; k < n; ++k) {
+        const double w2 = 2.0 * x * w1 - w0;
+        w0 = w1;
+        w1 = w2;
+    }
+    return finish_real(w1);
+}
+
+// ---------------------------------------------------------------------------
+// A&S 23: Hurwitz zeta, Dirichlet beta, general polylog, Clausen Cl_2
+// ---------------------------------------------------------------------------
+
+auto clausen_2(double theta) -> Result<double> {
+    if (!std::isfinite(theta)) return make_error<double>(MathError::domain_error);
+    // Reduce theta to (-pi, pi]
+    double t = std::fmod(theta, kTwoPi);
+    if (t > kPi) t -= kTwoPi;
+    if (t <= -kPi) t += kTwoPi;
+    if (t == 0.0 || std::abs(t) == kPi) return 0.0;
+    // Cl_2(t) = -t * ln|2 sin(t/2)| + sum_{k=1}^\infty (B_{2k} / (2k * (2k)!)) * t^{2k+1} ...
+    // Series in Bernoulli numbers (Wood 1992 / A&S 27.8): converges to 1e-16 for |t| <= pi!
+    // Actually for |t| <= pi/2, Bernoulli series converges fast; for |t| > pi/2 use Cl_2(pi - t) = Cl_2(t) - ... no, Cl_2(t) = 2 Cl_2(t/2) - ...
+    // Wait: Cl_2(t) = (1/2) * Cl_2(2*t) ... no, duplication is Cl_2(2t) = 2(Cl_2(t) - Cl_2(pi - t))!
+    // Even cleaner: Cl_2(t) = -t*ln|t| + t + sum_{k=1}^{15} |B_{2k}| / (2k * (2k+1)!) * t^{2k+1} (valid for |t| < 2*pi, fast for |t| <= pi)!
+    // Let's check: for |t| = pi, (pi/(2pi))^{2k} = (1/2)^{2k} = 4^{-k}, so 25 terms gives 4^{-25} = 10^{-15}!
+    const double t2 = t * t;
+    // |B_{2k}| / (2k * (2k+1)!): use exact zeta(2k) * 2 / (2*pi)^{2k} * (1/(2k*(2k+1)))
+    // Since |B_{2k}| / (2k)! = 2 * zeta(2k) / (2*pi)^{2k}, the coefficient of t^{2k+1} is:
+    // 2 * zeta(2k) / ((2*pi)^{2k} * 2k * (2k+1))!
+    double sum = t * (1.0 - std::log(std::abs(t)));
+    double pow_t = t * t2;
+    double pow_2pi = kTwoPi * kTwoPi;
+    for (int k = 1; k <= 28; ++k) {
+        auto z2k = riemann_zeta(static_cast<double>(2 * k));
+        if (!z2k) return z2k;
+        const double add = (2.0 * (*z2k) * pow_t) /
+                           (pow_2pi * static_cast<double>(2 * k) * static_cast<double>(2 * k + 1));
+        sum += add;
+        if (std::abs(add) <= 1e-16 * std::max(1.0, std::abs(sum))) break;
+        pow_t *= t2;
+        pow_2pi *= kTwoPi * kTwoPi;
+    }
+    return finish_real(sum);
+}
+
+// ---------------------------------------------------------------------------
+// A&S 26: Probability CDFs & quantiles
+// ---------------------------------------------------------------------------
+
+auto normal_cdf(double x) -> Result<double> {
+    if (!std::isfinite(x)) return make_error<double>(MathError::domain_error);
+    return 0.5 * std::erfc(-x * (1.0 / std::numbers::sqrt2));
+}
+
+auto normal_quantile(double p) -> Result<double> {
+    if (!(p > 0.0 && p < 1.0)) {
+        return make_error<double>(MathError::domain_error);
+    }
+    if (p > 0.5) {  // 1 - p is exact here
+        return normal_quantile(1.0 - p).transform(std::negate{});
+    }
+    // Acklam's rational approximation, to a relative error of about 1e-9.
+    const auto horner = [](std::initializer_list<double> coefficients, double x) {
+        return std::ranges::fold_left(coefficients, 0.0, [x](double sum, double a) { return sum * x + a; });
+    };
+    const double q = p < 0.02425 ? std::sqrt(-2.0 * std::log(p)) : p - 0.5;
+    const double x =
+        p < 0.02425
+            ? horner({-7.784894002430293e-03, -3.223964580411365e-01, -2.400758277161838e+00, -2.549732539343734e+00,
+                      4.374664141464968e+00, 2.938163982698783e+00}, q) /
+                  horner({7.784695709041462e-03, 3.224671290700398e-01, 2.445134137142996e+00, 3.754408661907416e+00, 1.0}, q)
+            : horner({-3.969683028665376e+01, 2.209460984245205e+02, -2.759285104469687e+02, 1.383577518672690e+02,
+                      -3.066479806614716e+01, 2.506628277459239e+00}, q * q) * q /
+                  horner({-5.447609879822406e+01, 1.615858368580409e+02, -1.556989798598866e+02, 6.680131188771972e+01,
+                          -1.328068155288572e+01, 1.0}, q * q);
+    // One step of Halley's method cubes that error. Towards 1/2 the difference is that of the parts above 1/2, which
+    // are exact in p; erfc there would lose the digits of a small x.
+    const double z = x * (1.0 / std::numbers::sqrt2);
+    const double difference = p < 0.25 ? 0.5 * std::erfc(-z) - p : 0.5 * std::erf(z) - (p - 0.5);
+    const double u = difference * std::sqrt(kTwoPi) * std::exp(0.5 * x * x);
+    return finish_real(x - u / (1.0 + 0.5 * x * u));
+}
+auto chi2_cdf(double k, double x) -> Result<double> {
+    if (!std::isfinite(k) || !std::isfinite(x) || k <= 0.0 || x < 0.0) {
+        return make_error<double>(MathError::domain_error);
+    }
+    return gammainc_p(0.5 * k, 0.5 * x);
+}
+
+auto student_t_cdf(double nu, double t) -> Result<double> {
+    if (!std::isfinite(nu) || !std::isfinite(t) || nu <= 0.0) {
+        return make_error<double>(MathError::domain_error);
+    }
+    const double ratio = (t / std::sqrt(nu)) * (t / std::sqrt(nu));
+    const auto tails = betainc_ratio_tails(0.5 * nu, 0.5, ratio, 2.0 * std::log(std::abs(t)) - std::log(nu));
+    return tails.transform([t](const TailPair& p) {
+        // Near the median the outer tail would cancel; the inner part is the small one.
+        return std::abs(t) < 1.0 ? 0.5 + std::copysign(0.5 * p.upper, t)
+                                 : (t > 0.0 ? 1.0 - 0.5 * p.lower : 0.5 * p.lower);
+    });
+}
+
+auto f_dist_cdf(double d1, double d2, double x) -> Result<double> {
+    if (!std::isfinite(d1) || !std::isfinite(d2) || !std::isfinite(x) || d1 <= 0.0 ||
+        d2 <= 0.0 || x < 0.0) {
+        return make_error<double>(MathError::domain_error);
+    }
+    if (x == 0.0) return 0.0;
+    return betainc_ratio_tails(0.5 * d2, 0.5 * d1, x * (d1 / d2),
+                               std::log(x) + std::log(d1) - std::log(d2))
+        .transform([](const TailPair& p) { return p.upper; });
+}
+
+// ---------------------------------------------------------------------------
+// A&S 27: Debye functions D_n(x)
+// ---------------------------------------------------------------------------
+
+}  // namespace nimblecas

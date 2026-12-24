@@ -5,9 +5,11 @@ module nimblecas.orthopoly;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.ratpoly;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
+import nimblecas.bigratpoly.ratpoly;
 
 namespace nimblecas {
 namespace {
@@ -35,7 +37,7 @@ template <class Rule>
     const auto integer = [](std::int64_t v) { return BigRational::from_int(v); };
     BigRationalPoly previous = BigRationalPoly::constant(integer(1));
     if (n == 0) {
-        return previous.to_ratpoly();
+        return to_ratpoly(previous);
     }
     BigRationalPoly current = BigRationalPoly::from_coeffs({integer(shift), integer(slope)});
     return try_for_each(std::views::iota(std::int64_t{1}, std::max<std::int64_t>(1, n)), [&](std::int64_t k) -> Result<void> {
@@ -48,7 +50,7 @@ template <class Rule>
                     .scale(inverse);
             previous = std::exchange(current, std::move(next));
         });
-    }).and_then([&]() -> Result<RationalPoly> { return current.to_ratpoly(); });
+    }).and_then([&]() -> Result<RationalPoly> { return to_ratpoly(current); });
 }
 
 }  // namespace

@@ -17,7 +17,7 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 | :-- | --: | --: | --: | --: | --: |
 | Numerical analysis | 43 | 11 | 29 | 62 | 145 |
 | Calculus | 61 | 51 | 54 | 11 | 177 |
-| Differential equations | 51 | 27 | 6 | 3 | 87 |
+| Differential equations | 52 | 26 | 6 | 3 | 87 |
 | Integral and discrete transforms | 56 | 5 | 35 | 12 | 108 |
 | Equation solving | 21 | 12 | 2 | 12 | 47 |
 | Optimization | 14 | 8 | 14 | 7 | 43 |
@@ -35,7 +35,7 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 | Finance | 13 | 0 | 1 | 8 | 22 |
 | Units | 16 | 2 | 2 | 6 | 26 |
 | Visualization | 90 | 0 | 1 | 50 | 141 |
-| **All** | **1175** | **249** | **533** | **499** | **2456** |
+| **All** | **1176** | **248** | **533** | **499** | **2456** |
 
 ## Numerical analysis
 
@@ -200,6 +200,7 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 | SchrodingerPDEComponent | [wave_mechanics](wave_mechanics.md): `evolve_wave`, `bound_states` | One dimension |
 | ElectrostaticPDEComponent, ElectricPotentialCondition, ElectricFluxDensityValue, ElectricSymmetryValue, ElectricCurrentPDEComponent | [finite_elements](finite_elements.md): `solve_elliptic` | As a scalar elliptic problem |
 | MassTransportPDEComponent, MassConcentrationCondition, MassFluxValue, MassImpermeableBoundaryValue, MassOutflowValue, MassSymmetryValue, MassTransferValue | [finite_elements](finite_elements.md): `solve_parabolic` |  |
+| GreenFunction | [exact_green](exact_green.md): `ode_green`, `causal_green`, `system_green`; [numerical_green](numerical_green.md): `NumericalGreen`; [singular_green](singular_green.md): `radial_green`; [free_green](free_green.md): `helmholtz_free`, `heat_free`, `wave_free`; [tensor_green](tensor_green.md): `kelvin_tensor`, `stokes_tensor`; [product_green](product_green.md): `product_green`; [round_green](round_green.md): `round_green`; [planar_green](planar_green.md): `conformal_green`; [layer_potentials](layer_potentials.md): `curve_green` | Symbolic for ordinary equations with solutions that are known; for partial equations values at two points |
 | Ball, Disk, MeshRegion, BoundaryMeshRegion | [finite_elements](finite_elements.md): `disk_mesh`, `box_mesh`, `SimplexMesh`, `select_cells` |  |
 
 | Partly | By | Missing |
@@ -207,7 +208,6 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 | DSolveValue | [operator_method](operator_method.md): `solve_linear_ode` | As DSolve |
 | NDEigensystem, NDEigenvalues | [collocation](collocation.md): `collocation_eigenvalues`; [pde_separation](pde_separation.md): `sturm_liouville_modes`, `expand_in_modes` | One variable, and boxes and disks by separation; no finite element eigenproblem |
 | ParametricNDSolve, ParametricNDSolveValue, ParametricFunction | [odesolve](odesolve.md): `solve_sensitivities`; [parametric_bvp](parametric_bvp.md): `solve_parametric_bvp` | First derivatives with respect to the parameters, and parameters found from conditions; no function object |
-| GreenFunction | [pde_analysis](pde_analysis.md): `laplace_green_function`, `fundamental_solution` | The Laplacian on standard domains; none for an ordinary differential equation |
 | DEigensystem, DEigenvalues | [pde_separation](pde_separation.md): `sturm_liouville_modes` | Numeric; boxes and disks by separation |
 | PeriodicBoundaryCondition | [finite_differences](finite_differences.md): `march_scheme`; [spectral](spectral.md): `fourier_periodic_solve`; [finite_volumes](finite_volumes.md): `FvOptions` | Not in the finite elements |
 | FluidFlowPDEComponent, FluidViscosity, FluidViscousStress | [finite_elements](finite_elements.md): `solve_stokes` | Slow flow (Stokes) only, no Navier-Stokes |

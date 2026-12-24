@@ -5,6 +5,7 @@ module nimblecas.spectra;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.transforms;
 import nimblecas.filters;
 import nimblecas.timeseries;

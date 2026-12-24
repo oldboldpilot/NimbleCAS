@@ -12,6 +12,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.ratpoly;
 import nimblecas.matrix;
 import nimblecas.rng;
@@ -47,33 +48,38 @@ using nimblecas::splitmix64;
 using nimblecas::uniform_unit;
 using nimblecas::testing::TestContext;
 using nimblecas::testing::TestSuite;
+using nimblecas::Result;
+using nimblecas::zip_results;
 
 namespace num = nimblecas::numeric;
 
 namespace {
 
+// The fallback is no right answer, so a check that meets it fails.
+auto matrix_of_rows(std::vector<std::vector<Rational>> rows) -> Matrix { return Matrix::from_rows(std::move(rows)).value_or(Matrix::zero(0, 0)); }
+
 // --- concise builders -------------------------------------------------------
 
 // A reduced fraction n/d; used only where n/d is known valid (non-zero, non-INT64_MIN).
 [[nodiscard]] auto rat(std::int64_t n, std::int64_t d) -> Rational {
-    return Rational::make(n, d).value();
+    return Rational::make(n, d).value_or(Rational::from_int(-987654321));
 }
 
 // A truncated power series over Q from integer coefficients (coeffs[i] multiplies x^i),
 // held to exactly `order` retained terms.
-[[nodiscard]] auto psi(const std::vector<std::int64_t>& cs, std::size_t order) -> PowerSeries {
+[[nodiscard]] auto psi(const std::vector<std::int64_t>& cs, std::size_t order) -> Result<PowerSeries> {
     std::vector<Rational> r;
     r.reserve(cs.size());
     for (const std::int64_t v : cs) {
         r.push_back(Rational::from_int(v));
     }
-    return PowerSeries::from_coeffs(std::move(r), order).value();
+    return PowerSeries::from_coeffs(std::move(r), order);
 }
 
 // The exp(x) series 1 + x + x^2/2 + ... to the given order (built via the module's own
 // exp() over the variable x, whose constant term is 0 as exp() requires).
-[[nodiscard]] auto exp_series(std::size_t order) -> PowerSeries {
-    return PowerSeries::variable(order).value().exp().value();
+[[nodiscard]] auto exp_series(std::size_t order) -> Result<PowerSeries> {
+    return PowerSeries::variable(order).and_then([&](const auto& value) { return value.exp(); });
 }
 
 // Evaluate a RationalPoly at a double abscissa by Horner's scheme (for Pade value checks).
@@ -108,7 +114,7 @@ namespace {
         }
         rows.push_back(std::move(row));
     }
-    return Matrix::from_rows(std::move(rows)).value();
+    return Matrix::from_rows(std::move(rows)).value_or(Matrix::zero(0, 0));
 }
 
 }  // namespace
@@ -414,95 +420,104 @@ auto main() -> int {
               [](TestContext& t) {
                   constexpr std::size_t order = 8;
                   // exp(log(1+x)) == 1 + x, truncated.
-                  const PowerSeries one_plus_x = psi({1, 1}, order);
-                  auto lg = one_plus_x.log();
-                  t.expect(lg.has_value(), "log(1+x) exists (constant term 1)");
-                  if (lg) {
-                      auto back = lg->exp();
-                      t.expect(back.has_value() && back->is_equal(one_plus_x),
-                               "exp(log(1+x)) == 1+x exactly over Q");
-                  }
+                  t.with(psi({1, 1}, order), "psi gives a value", [&](const PowerSeries& one_plus_x) {
+                      auto lg = one_plus_x.log();
+                      t.expect(lg.has_value(), "log(1+x) exists (constant term 1)");
+                      if (lg) {
+                          auto back = lg->exp();
+                          t.expect(back.has_value() && back->is_equal(one_plus_x),
+                                   "exp(log(1+x)) == 1+x exactly over Q");
+                      }
+                  });
 
                   // log(exp(x)) == x, truncated.
-                  const PowerSeries x = PowerSeries::variable(order).value();
-                  auto ex = x.exp();
-                  t.expect(ex.has_value(), "exp(x) exists (constant term 0)");
-                  if (ex) {
-                      auto lx = ex->log();
-                      t.expect(lx.has_value() && lx->is_equal(x),
-                               "log(exp(x)) == x exactly over Q");
-                  }
+                  t.with(PowerSeries::variable(order), "variable gives a value", [&](const PowerSeries& x) {
+                      auto ex = x.exp();
+                      t.expect(ex.has_value(), "exp(x) exists (constant term 0)");
+                      if (ex) {
+                          auto lx = ex->log();
+                          t.expect(lx.has_value() && lx->is_equal(x),
+                                   "log(exp(x)) == x exactly over Q");
+                      }
+                  });
               })
         .test("powerseries_inverse_and_geometric_identity",
               [](TestContext& t) {
                   constexpr std::size_t order = 8;
-                  const PowerSeries one = PowerSeries::one(order).value();
+                  t.with(PowerSeries::one(order), "one gives a value", [&](const PowerSeries& one) {
+                      // s * s^{-1} == 1 for a unit series (here s = exp(x), c_0 = 1).
+                      t.with(exp_series(order), "exp_series gives a value", [&](const PowerSeries& s) {
+                          auto inv = s.inverse();
+                          t.expect(inv.has_value(), "exp series is invertible");
+                          if (inv) {
+                              auto prod = s.multiply(*inv);
+                              t.expect(prod.has_value() && prod->is_equal(one),
+                                       "s * s^{-1} == 1 exactly");
+                          }
+                      });
 
-                  // s * s^{-1} == 1 for a unit series (here s = exp(x), c_0 = 1).
-                  const PowerSeries s = exp_series(order);
-                  auto inv = s.inverse();
-                  t.expect(inv.has_value(), "exp series is invertible");
-                  if (inv) {
-                      auto prod = s.multiply(*inv);
-                      t.expect(prod.has_value() && prod->is_equal(one),
-                               "s * s^{-1} == 1 exactly");
-                  }
-
-                  // 1/(1-x) == 1 + x + x^2 + ... : the inverse of (1 - x) is the all-ones
-                  // geometric series, and (1-x) times it recovers 1.
-                  const PowerSeries one_minus_x = psi({1, -1}, order);
-                  auto geom = one_minus_x.inverse();
-                  t.expect(geom.has_value(), "(1-x) is invertible");
-                  if (geom) {
-                      bool all_ones = true;
-                      for (std::size_t k = 0; k < order; ++k) {
-                          if (!(geom->coefficient(k) == Rational::from_int(1))) all_ones = false;
-                      }
-                      t.expect(all_ones, "1/(1-x) has every coefficient == 1 (geometric series)");
-                      auto recovered = one_minus_x.multiply(*geom);
-                      t.expect(recovered.has_value() && recovered->is_equal(one),
-                               "(1-x) * 1/(1-x) == 1 exactly");
-                  }
+                      // 1/(1-x) == 1 + x + x^2 + ... : the inverse of (1 - x) is the all-ones
+                      // geometric series, and (1-x) times it recovers 1.
+                      t.with(psi({1, -1}, order), "psi gives a value", [&](const PowerSeries& one_minus_x) {
+                          auto geom = one_minus_x.inverse();
+                          t.expect(geom.has_value(), "(1-x) is invertible");
+                          if (geom) {
+                              bool all_ones = true;
+                              for (std::size_t k = 0; k < order; ++k) {
+                                  if (!(geom->coefficient(k) == Rational::from_int(1))) all_ones = false;
+                              }
+                              t.expect(all_ones, "1/(1-x) has every coefficient == 1 (geometric series)");
+                              auto recovered = one_minus_x.multiply(*geom);
+                              t.expect(recovered.has_value() && recovered->is_equal(one),
+                                       "(1-x) * 1/(1-x) == 1 exactly");
+                          }
+                      });
+                  });
               })
         .test("powerseries_calculus_and_composition",
               [](TestContext& t) {
                   constexpr std::size_t order = 6;
                   // derivative(integrate(s)) == s when s has a zero top coefficient (so nothing
                   // is lost to truncation): here s = 3 + x + 4x^2 + x^3 + 5x^4 + 0*x^5.
-                  const PowerSeries s = psi({3, 1, 4, 1, 5, 0}, order);
-                  auto integ = s.integrate();
-                  t.expect(integ.has_value(), "integrate(s) succeeds");
-                  if (integ) {
-                      auto back = integ->derivative();
-                      t.expect(back.has_value() && back->is_equal(s),
-                               "derivative(integrate(s)) == s (constant of integration aside)");
-                  }
+                  t.with(psi({3, 1, 4, 1, 5, 0}, order), "psi gives a value", [&](const PowerSeries& s) {
+                      auto integ = s.integrate();
+                      t.expect(integ.has_value(), "integrate(s) succeeds");
+                      if (integ) {
+                          auto back = integ->derivative();
+                          t.expect(back.has_value() && back->is_equal(s),
+                                   "derivative(integrate(s)) == s (constant of integration aside)");
+                      }
+                  });
 
                   // Composition identity: f(x) composed with the series x is f itself.
-                  const PowerSeries f = psi({3, 1, 4, 1, 5, 9}, order);
-                  const PowerSeries x = PowerSeries::variable(order).value();
-                  auto id = f.compose(x);
-                  t.expect(id.has_value() && id->is_equal(f),
-                           "f o x == f (identity composition)");
+                  t.with(zip_results(psi({3, 1, 4, 1, 5, 9}, order), PowerSeries::variable(order)), "psi and variable give values", [&](const auto& made) {
+                      const auto& [f, x] = made;
+                      auto id = f.compose(x);
+                      t.expect(id.has_value() && id->is_equal(f),
+                               "f o x == f (identity composition)");
+                  });
 
                   // 1/(1-x) composed with x^2 gives 1/(1-x^2): even coeffs 1, odd coeffs 0.
-                  auto geom = psi({1, -1}, order).inverse();
-                  const PowerSeries x_sq = psi({0, 0, 1}, order);
-                  t.expect(geom.has_value(), "geometric series exists");
-                  if (geom) {
-                      auto comp = geom->compose(x_sq);
-                      t.expect(comp.has_value(), "1/(1-x) o x^2 succeeds");
-                      if (comp) {
-                          bool pattern = true;
-                          for (std::size_t k = 0; k < order; ++k) {
-                              const Rational want =
-                                  (k % 2 == 0) ? Rational::from_int(1) : Rational::from_int(0);
-                              if (!(comp->coefficient(k) == want)) pattern = false;
+                  t.with(psi({1, -1}, order), "psi gives a value", [&](const auto& value) {
+                      auto geom = value.inverse();
+                      t.with(psi({0, 0, 1}, order), "psi gives a value", [&](const PowerSeries& x_sq) {
+                          t.expect(geom.has_value(), "geometric series exists");
+                          if (geom) {
+                              auto comp = geom->compose(x_sq);
+                              t.expect(comp.has_value(), "1/(1-x) o x^2 succeeds");
+                              if (comp) {
+                                  bool pattern = true;
+                                  for (std::size_t k = 0; k < order; ++k) {
+                                      const Rational want =
+                                          (k % 2 == 0) ? Rational::from_int(1) : Rational::from_int(0);
+                                      if (!(comp->coefficient(k) == want)) pattern = false;
+                                  }
+                                  t.expect(pattern,
+                                           "1/(1-x^2) has 1 at even powers and 0 at odd powers");
+                              }
                           }
-                          t.expect(pattern,
-                                   "1/(1-x^2) has 1 at even powers and 0 at odd powers");
-                      }
-                  }
+                      });
+                  });
               })
         // ===================================================================
         // Pade: known forms, exact rational recovery, and resummation quality.
@@ -511,42 +526,44 @@ auto main() -> int {
               [](TestContext& t) {
                   // The [1/1] Pade approximant of e^x is (1 + x/2)/(1 - x/2), i.e. P = 1 + x/2,
                   // Q = 1 - x/2 in the Q(0)=1 normalisation the module uses.
-                  const PowerSeries s = exp_series(3);
-                  auto approx = pade(s, 1, 1);
-                  t.expect(approx.has_value(), "pade[1/1] of exp exists");
-                  if (approx) {
-                      const auto& [p, q] = *approx;
-                      t.expect(p.coefficient(0) == Rational::from_int(1) &&
-                                   p.coefficient(1) == rat(1, 2) && p.degree() == 1,
-                               "numerator P == 1 + x/2");
-                      t.expect(q.coefficient(0) == Rational::from_int(1) &&
-                                   q.coefficient(1) == rat(-1, 2) && q.degree() == 1,
-                               "denominator Q == 1 - x/2");
-                  }
+                  t.with(exp_series(3), "exp_series gives a value", [&](const PowerSeries& s) {
+                      auto approx = pade(s, 1, 1);
+                      t.expect(approx.has_value(), "pade[1/1] of exp exists");
+                      if (approx) {
+                          const auto& [p, q] = *approx;
+                          t.expect(p.coefficient(0) == Rational::from_int(1) &&
+                                       p.coefficient(1) == rat(1, 2) && p.degree() == 1,
+                                   "numerator P == 1 + x/2");
+                          t.expect(q.coefficient(0) == Rational::from_int(1) &&
+                                       q.coefficient(1) == rat(-1, 2) && q.degree() == 1,
+                                   "denominator Q == 1 - x/2");
+                      }
+                  });
               })
         .test("pade_reproduces_a_rational_function_exactly",
               [](TestContext& t) {
                   // Series of R(x) = (1 + 2x)/(1 + 3x + x^2); its [1/2] Pade must recover the
                   // numerator and denominator EXACTLY (both already Q(0)=1 / P(0)=1 normalised).
                   constexpr std::size_t order = 6;
-                  const PowerSeries numer = psi({1, 2}, order);
-                  const PowerSeries denom = psi({1, 3, 1}, order);
-                  auto s = numer.divide(denom);
-                  t.expect(s.has_value(), "power series of R(x) exists");
-                  if (s) {
-                      auto approx = pade(*s, 1, 2);
-                      t.expect(approx.has_value(), "pade[1/2] of R's series exists");
-                      if (approx) {
-                          const auto& [p, q] = *approx;
-                          t.expect(p.degree() == 1 && p.coefficient(0) == Rational::from_int(1) &&
-                                       p.coefficient(1) == Rational::from_int(2),
-                                   "recovered numerator == 1 + 2x");
-                          t.expect(q.degree() == 2 && q.coefficient(0) == Rational::from_int(1) &&
-                                       q.coefficient(1) == Rational::from_int(3) &&
-                                       q.coefficient(2) == Rational::from_int(1),
-                                   "recovered denominator == 1 + 3x + x^2");
+                  t.with(zip_results(psi({1, 2}, order), psi({1, 3, 1}, order)), "psi gives a value", [&](const auto& made) {
+                      const auto& [numer, denom] = made;
+                      auto s = numer.divide(denom);
+                      t.expect(s.has_value(), "power series of R(x) exists");
+                      if (s) {
+                          auto approx = pade(*s, 1, 2);
+                          t.expect(approx.has_value(), "pade[1/2] of R's series exists");
+                          if (approx) {
+                              const auto& [p, q] = *approx;
+                              t.expect(p.degree() == 1 && p.coefficient(0) == Rational::from_int(1) &&
+                                           p.coefficient(1) == Rational::from_int(2),
+                                       "recovered numerator == 1 + 2x");
+                              t.expect(q.degree() == 2 && q.coefficient(0) == Rational::from_int(1) &&
+                                           q.coefficient(1) == Rational::from_int(3) &&
+                                           q.coefficient(2) == Rational::from_int(1),
+                                       "recovered denominator == 1 + 3x + x^2");
+                          }
                       }
-                  }
+                  });
               })
         .test("pade_resums_exp_better_than_taylor",
               [](TestContext& t) {
@@ -555,24 +572,24 @@ auto main() -> int {
                   // Taylor truncation against the true value e.
                   constexpr double x = 1.0;
                   const double e = std::numbers::e;
-                  const PowerSeries s = exp_series(5);
-
-                  const double taylor = series_eval(s, x);
-                  auto approx = pade(s, 2, 2);
-                  t.expect(approx.has_value(), "pade[2/2] of exp exists");
-                  if (approx) {
-                      const auto& [p, q] = *approx;
-                      const double denom = poly_eval(q, x);
-                      t.expect(denom != 0.0, "Pade denominator is non-zero at x=1");
-                      if (denom != 0.0) {
-                          const double resummed = poly_eval(p, x) / denom;
-                          t.expect(std::abs(resummed - e) < std::abs(taylor - e),
-                                   std::format("Pade error {} < Taylor error {}",
-                                               std::abs(resummed - e), std::abs(taylor - e)));
-                          t.expect(std::abs(resummed - e) < 0.01,
-                                   std::format("Pade resummation ~ e (got {})", resummed));
+                  t.with(exp_series(5), "exp_series gives a value", [&](const PowerSeries& s) {
+                      const double taylor = series_eval(s, x);
+                      auto approx = pade(s, 2, 2);
+                      t.expect(approx.has_value(), "pade[2/2] of exp exists");
+                      if (approx) {
+                          const auto& [p, q] = *approx;
+                          const double denom = poly_eval(q, x);
+                          t.expect(denom != 0.0, "Pade denominator is non-zero at x=1");
+                          if (denom != 0.0) {
+                              const double resummed = poly_eval(p, x) / denom;
+                              t.expect(std::abs(resummed - e) < std::abs(taylor - e),
+                                       std::format("Pade error {} < Taylor error {}",
+                                                   std::abs(resummed - e), std::abs(taylor - e)));
+                              t.expect(std::abs(resummed - e) < 0.01,
+                                       std::format("Pade resummation ~ e (got {})", resummed));
+                          }
                       }
-                  }
+                  });
               })
         // ===================================================================
         // Dynamics: Routh-Hurwitz vs eigenvalue-sign stability, and equilibria.
@@ -618,12 +635,12 @@ auto main() -> int {
 
                   // Affine equilibrium of x -> A x + b with A = diag(1/2, 1/3), b = (1, 1):
                   // solves (I - A) x = b, i.e. x = (2, 3/2) exactly over Q.
-                  const Matrix a = Matrix::from_rows({{rat(1, 2), Rational::from_int(0)},
+                  const Matrix a = matrix_of_rows({{rat(1, 2), Rational::from_int(0)},
                                                       {Rational::from_int(0), rat(1, 3)}})
-                                       .value();
-                  const Matrix b = Matrix::from_rows({{Rational::from_int(1)},
+                                       ;
+                  const Matrix b = matrix_of_rows({{Rational::from_int(1)},
                                                       {Rational::from_int(1)}})
-                                       .value();
+                                       ;
                   auto fp = fixed_point_affine(a, b);
                   t.expect(fp.has_value(), "fixed_point_affine solves (I-A)x = b");
                   if (fp) {

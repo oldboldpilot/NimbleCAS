@@ -5,9 +5,11 @@ module nimblecas.ratint;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.ratpoly;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
+import nimblecas.bigratpoly.ratpoly;
 import nimblecas.pfd;
 
 namespace nimblecas {
@@ -71,19 +73,19 @@ auto hermite_reduce(const RationalPoly& numerator, const RationalPoly& denominat
     using Out = HermiteReduction;
     // A/B = P + sum_i M_i / V_i^{k_i}.
     return square_free_partial_fractions(numerator, denominator).and_then([&](const auto& sf) -> Result<Out> {
-        return antiderivative(Poly::from_ratpoly(sf.polynomial_part)).and_then([&](auto whole) -> Result<Out> {
+        return antiderivative(to_bigratpoly(sf.polynomial_part)).and_then([&](auto whole) -> Result<Out> {
             Frac g{.num = std::move(whole), .den = one_poly()};  // the integrated part
             Frac h{.num = Poly{}, .den = one_poly()};             // the square-free integrand
 
             return try_for_each(sf.towers, [&](const auto& tower) -> Result<void> {
-                const Poly v = Poly::from_ratpoly(tower.base);
+                const Poly v = to_bigratpoly(tower.base);
                 const Poly slope = v.derivative();
                 return derivative_cofactor(v).and_then([&](const auto& tau) -> Result<void> {
                     std::vector<Poly> powers{one_poly()};  // v^0 .. v^(k-1)
                     for (std::int64_t k = 1; k < tower.exponent; ++k) {
                         powers.push_back(powers.back().multiply(v));
                     }
-                    Poly m = Poly::from_ratpoly(tower.numerator);
+                    Poly m = to_bigratpoly(tower.numerator);
                     std::int64_t k = tower.exponent;
                     return try_repeat([&] { return k >= 2; }, [&]() -> Result<void> {
                         // T = (M tau) mod V and S = (M - T V') / V, exactly.
@@ -106,10 +108,10 @@ auto hermite_reduce(const RationalPoly& numerator, const RationalPoly& denominat
                 });
             }).and_then([&]() -> Result<Out> {
 
-                auto gn = g.num.to_ratpoly();
-                auto gd = g.den.to_ratpoly();
-                auto hn = h.num.to_ratpoly();
-                auto hd = h.den.to_ratpoly();
+                auto gn = to_ratpoly(g.num);
+                auto gd = to_ratpoly(g.den);
+                auto hn = to_ratpoly(h.num);
+                auto hd = to_ratpoly(h.den);
                 if (!gn || !gd || !hn || !hd) {
                     return make_error<Out>(MathError::overflow);
                 }

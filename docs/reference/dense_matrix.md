@@ -26,6 +26,7 @@ import nimblecas.dense_matrix;
 | `MatrixEntry` | Concept: `double` or `std::complex<double>`. |
 | `kMaxMatrixEntries` | Maximum entries: 2^31. |
 | `RowMatrix` | Template class for dense matrices of `MatrixEntry` type. |
+| `ComplexDouble`, `ComplexVector` | `std::complex<double>`, and a `std::vector` of them. |
 | `RealMatrix` | Type alias for `RowMatrix<double>`. |
 | `DenseMatrix` | Type alias for `RowMatrix<std::complex<double>>`. |
 

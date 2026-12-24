@@ -1,11 +1,12 @@
-// Zero testing for nimblecas.tensor_algebra: a rational normal form over exact multivariate
+// Implementation of nimblecas.tensor_algebra.zero: a rational normal form over exact multivariate
 // polynomials, and error-bounded evaluation for the refutations.
 // @author Olumuyiwa Oluwasanmi
 
-module nimblecas.tensor_algebra;
+module nimblecas.tensor_algebra.zero;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.symbolic;
 import nimblecas.simplify;
 import nimblecas.mvpoly;

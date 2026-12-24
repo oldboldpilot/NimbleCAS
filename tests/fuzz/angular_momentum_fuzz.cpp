@@ -5,20 +5,25 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.ratpoly;
 import nimblecas.bigrational;
 import nimblecas.angular_momentum;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.bigrational;
+import nimblecas.fuzz_exact.ratpoly;
 
 using namespace nimblecas;
 
 namespace {
 
+// The fallback is no right answer, so a check that meets it fails.
+auto ratio(std::int64_t n, std::int64_t d) -> Rational { return Rational::make(n, d).value_or(Rational::from_int(-987654321)); }
+
 auto holds(bool condition, std::string_view what) -> fuzz::Verdict {
     return condition ? fuzz::pass() : fuzz::Verdict{std::string{what}};
 }
-auto h(std::int64_t twice) -> Rational { return Rational::make(twice, 2).value(); }
+auto h(std::int64_t twice) -> Rational { return Rational::make(twice, 2).value_or(Rational::from_int(-987654321)); }
 auto value(const Result<SignedRoot>& r) -> double { return r ? r->to_double() : std::nan(""); }
 auto close(double a, double b, double tolerance = 1e-11) -> bool { return std::abs(a - b) <= tolerance; }
 
@@ -223,7 +228,9 @@ auto momenta(std::int64_t a, std::int64_t b) -> fuzz::Verdict {
 // g_l = g_s = g gives g; the sum over j of (2j + 1) (g_j - g_l) j (j + 1) vanishes for g_l = 0, g_s = 1.
 auto lande(std::int64_t l, std::int64_t s, const Rational& g) -> fuzz::Verdict {
     Rational sum;
-    for (const auto& j : coupled_momenta(h(l), h(s)).value()) {
+    const auto coupled_momenta_result = coupled_momenta(h(l), h(s));
+    if (!coupled_momenta_result) { return "coupled_momenta gives an error"; }
+    for (const auto& j : *coupled_momenta_result) {
         if (j.is_zero()) {
             continue;
         }
@@ -233,10 +240,12 @@ auto lande(std::int64_t l, std::int64_t s, const Rational& g) -> fuzz::Verdict {
             return "one factor for both";
         }
         const auto two_j = j.numerator() * 2 / j.denominator();
-        sum = sum.add(spin->multiply(Rational::make((two_j + 1) * two_j * (two_j + 2), 4).value()).value()).value();
+        const auto sum_result = sum + spin->multiply(ratio((two_j + 1) * two_j * (two_j + 2), 4));
+        if (!sum_result) { return "the sum gives an error"; }
+        sum = *sum_result;
     }
     // The trace of S . J over all states is that of S^2.
-    return holds(sum == Rational::make((l + 1) * (s + 1) * s * (s + 2), 4).value(), "the trace of S . J");
+    return holds(sum == Rational::make((l + 1) * (s + 1) * s * (s + 2), 4), "the trace of S . J");
 }
 auto roots(const BigRational& c, const BigRational& r, const BigRational& q) -> fuzz::Verdict {
     const auto a = SignedRoot::make(c, r);
@@ -248,7 +257,7 @@ auto roots(const BigRational& c, const BigRational& r, const BigRational& q) -> 
         return fuzz::pass();
     }
     const auto product = a->multiply(*b);
-    return holds(product == SignedRoot::make(c.multiply(q), r).value() && a->sign() == (r.is_zero() ? 0 : c.sign()) &&
+    return holds(product == SignedRoot::make(c.multiply(q), r) && a->sign() == (r.is_zero() ? 0 : c.sign()) &&
                      a->square() == c.multiply(c).multiply(r) &&
                      close(a->to_double(), c.to_double() * std::sqrt(r.to_double()), 1e-12 * (1 + std::abs(a->to_double()))) &&
                      a->to_string().starts_with('-') == (a->sign() < 0),

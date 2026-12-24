@@ -80,6 +80,73 @@ auto bits(const Words& a, int n) -> fuzz::Verdict {
                      x.template part<1>().highest() == x.words().front(),
                  "a part");
 }
+// Operations that do two steps in one pass.
+template <std::size_t N>
+auto passes(const Words& a, const Words& b, int n) -> fuzz::Verdict {
+    const auto x = fixed<N>(a);
+    const auto y = fixed<N>(b);
+    const BigInt p = big(x);
+    const BigInt q = big(y >> n);
+    const BigInt all = two_to(x.kBits);
+    auto sum = x;
+    const BigInt carry = BigInt::from_u64(sum.add_shifted(y, n));
+    auto difference = x;
+    const BigInt borrow = BigInt::from_u64(difference.subtract_shifted(y, n));
+    if (big(sum).add(carry.multiply(all)) != p.add(q) || big(difference).subtract(borrow.multiply(all)) != p.subtract(q)) {
+        return "a sum with a shift";
+    }
+    if constexpr (N > 1) {
+        const int shift = n % x.kBits;
+        if (x.template upper_part<N - 1>(shift) != (x << shift).template part<N - 1, 1>() || x.template upper_part<1>(shift).highest() != (x << shift).highest()) {
+            return "the upper part of a shift";
+        }
+    }
+    const auto first = static_cast<std::size_t>(n) % (N + 1);
+    const int low = 64 * static_cast<int>(first);
+    const std::size_t zeros = x.first_word();
+    const bool counted = zeros == N ? x.is_zero() : x == x.from_word(zeros) && x != x.from_word(zeros + 1);
+    if (big(x.with_word_below()) != p.multiply(two_to(64)) || x.from_word(first) != (x >> low) << low || !counted) {
+        return "words";
+    }
+    // A product without its low part is too small, by less than First 2^(64 First + 64).
+    const auto partial = [&]<std::size_t First>() {
+        const BigInt missing = big(x * y).subtract(big(FixedInteger<N>::template product_from<First>(x, y)));
+        return missing.sign() == 0 || (missing.sign() > 0 && missing.subtract(BigInt::from_u64(First).multiply(two_to(64 * First + 64))).sign() < 0);
+    };
+    return holds(partial.template operator()<0>() && partial.template operator()<N / 2>() && partial.template operator()<N - 1>() && partial.template operator()<N>(), "a product without its low part");
+}
+template <std::size_t N>
+auto division(const Words& a, const Words& b, std::uint64_t d) -> fuzz::Verdict {
+    constexpr std::uint64_t kHigh = std::uint64_t{1} << 63;
+    d |= kHigh;
+    const auto x = fixed<N>(a);
+    const BigInt rest = big(x).subtract(big(x.divided_by(d)).multiply(BigInt::from_u64(d)));
+    if (rest.sign() < 0 || rest.subtract(BigInt::from_u64(d)).sign() >= 0) {
+        return "a quotient by a word";
+    }
+    const BigInt reciprocal = two_to(128).subtract(BigInt::from_u64(1)).divide(BigInt::from_u64(d)).value_or(BigInt{}).subtract(two_to(64));
+    if (BigInt::from_u64(FixedInteger<N>::reciprocal_of(d)) != reciprocal) {
+        return "a reciprocal";
+    }
+    if constexpr (N >= 3) {
+        // The highest bit of the divisor is in the second word from above, and the number is smaller.
+        constexpr std::size_t kTop = N - 2;
+        auto words = fixed<N>(b).words();
+        words.back() = 0;
+        words[kTop] |= kHigh;
+        const FixedInteger<N> divisor{words};
+        words = x.words();
+        words.back() = 0;
+        FixedInteger<N> left{words};
+        if (left >= divisor) {
+            left.subtract(divisor);
+        }
+        const BigInt before = big(left);
+        const std::uint64_t digit = left.divide_step(divisor, FixedInteger<N>::reciprocal_of(divisor.words()[kTop]));
+        return holds(left < divisor && big(left).add(big(divisor).multiply(BigInt::from_u64(digit))) == before.multiply(two_to(64)), "a step of a division");
+    }
+    return fuzz::pass();
+}
 template <std::size_t N>
 auto montgomery(const Words& a, const Words& b, const Words& c) -> fuzz::Verdict {
     using F = FixedInteger<N>;
@@ -123,6 +190,12 @@ auto main() -> int {
     const auto bits_law = [](std::int64_t width, const Words& a, std::int64_t n) {
         return each(width, [&]<std::size_t N>() { return bits<N>(a, static_cast<int>(n)); });
     };
+    const auto passes_law = [](std::int64_t width, const Words& a, const Words& b, std::int64_t n) {
+        return each(width, [&]<std::size_t N>() { return passes<N>(a, b, static_cast<int>(n)); });
+    };
+    const auto division_law = [](std::int64_t width, const Words& a, const Words& b, std::uint64_t d) {
+        return each(width, [&]<std::size_t N>() { return division<N>(a, b, d); });
+    };
     const auto montgomery_law = [](std::int64_t width, const Words& a, const Words& b, const Words& c) {
         return each(width, [&]<std::size_t N>() { return montgomery<N>(a, b, c); });
     };
@@ -143,6 +216,16 @@ auto main() -> int {
         .function("FixedInteger::highest", bits_law, widths, words, shifts)
         .function("FixedInteger::part", bits_law, widths, words, shifts)
         .function("FixedInteger::words", bits_law, widths, words, shifts)
+        .function("FixedInteger::add_shifted", passes_law, widths, words, words, shifts)
+        .function("FixedInteger::subtract_shifted", passes_law, widths, words, words, shifts)
+        .function("FixedInteger::upper_part", passes_law, widths, words, words, shifts)
+        .function("FixedInteger::with_word_below", passes_law, widths, words, words, shifts)
+        .function("FixedInteger::from_word", passes_law, widths, words, words, shifts)
+        .function("FixedInteger::first_word", passes_law, widths, words, words, shifts)
+        .function("FixedInteger::product_from", passes_law, widths, words, words, shifts)
+        .function("FixedInteger::divided_by", division_law, widths, words, words, word)
+        .function("FixedInteger::reciprocal_of", division_law, widths, words, words, word)
+        .function("FixedInteger::divide_step", division_law, widths, words, words, word)
         .function("FixedInteger::montgomery_product", montgomery_law, widths, words, words, words)
         .function("FixedInteger::montgomery_inverse", montgomery_law, widths, words, words, words)
         .run();

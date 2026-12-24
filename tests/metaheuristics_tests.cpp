@@ -197,20 +197,28 @@ auto burma14() -> std::vector<Longs> {
 
 auto tours(TestContext& t) -> void {
     const auto cost = burma14();
-    const auto near = nearest_neighbour(cost).value();
-    t.expect(near.cost >= 3323, "no tour is shorter than the best");
-    const auto two = two_opt(cost, near.tour).value();
-    const auto both = or_opt(cost, two.tour).value();
-    t.expect(two.cost <= near.cost && both.cost <= two.cost && two.local_optimum, "each step helps");
-    t.expect_eq(ant_colony_tour(cost)->cost, 3323, "the ants find the best tour");
+    t.with(nearest_neighbour(cost), "nearest_neighbour gives a value", [&](const auto& near) {
+        t.expect(near.cost >= 3323, "no tour is shorter than the best");
+        t.with(two_opt(cost, near.tour), "two_opt gives a value", [&](const auto& two) {
+            t.with(or_opt(cost, two.tour), "or_opt gives a value", [&](const auto& both) {
+                t.expect(two.cost <= near.cost && both.cost <= two.cost && two.local_optimum, "each step helps");
+            });
+        });
+    });
+    t.with(ant_colony_tour(cost), "ant_colony_tour gives a value", [&](const auto& value) {
+        t.expect_eq(value.cost, 3323, "the ants find the best tour");
+    });
     // A square visited crosswise: 2-opt uncrosses it.
     const std::vector<Longs> square{{0, 10, 14, 10}, {10, 0, 10, 14}, {14, 10, 0, 10}, {10, 14, 10, 0}};
-    t.expect_eq(two_opt(square, std::vector<std::size_t>{0, 2, 1, 3})->cost, 40, "uncrossed");
-    t.expect(!two_opt(square, std::vector<std::size_t>{0, 2, 1, 3}, 0)->local_optimum, "no move allowed");
+    t.with(two_opt(square, std::vector<std::size_t>{0, 2, 1, 3}), "two_opt gives a value", [&](const auto& value) {
+        t.expect_eq(value.cost, 40, "uncrossed");
+    });
+    t.expect_that(two_opt(square, std::vector<std::size_t>{0, 2, 1, 3}, 0), [&](const auto& value) { return !value.local_optimum; }, "no move allowed");
     // Prices that differ with the direction: here only a stretch that contains city 0 helps.
     const std::vector<Longs> streets{{0, 5, 1, 3}, {7, 0, 5, 7}, {2, 8, 0, 4}, {4, 2, 9, 0}};
-    const auto turned = two_opt(streets, std::vector<std::size_t>{0, 1, 2, 3}).value();  // costs 18
-    t.expect(turned.local_optimum && turned.cost == 12, "a stretch around the start");
+    t.with(two_opt(streets, std::vector<std::size_t>{0, 1, 2, 3}), "two_opt gives a value", [&](const auto& turned) {  // costs 18
+        t.expect(turned.local_optimum && turned.cost == 12, "a stretch around the start");
+    });
     t.expect(refused(two_opt(square, std::vector<std::size_t>{0, 1, 2}), MathError::domain_error), "a city short");
     t.expect(refused(nearest_neighbour(square, 4), MathError::domain_error), "no such city");
     const std::vector<Longs> huge{{0, std::numeric_limits<std::int64_t>::max()}, {0, 0}};

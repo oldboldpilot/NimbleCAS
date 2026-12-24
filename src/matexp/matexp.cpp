@@ -5,12 +5,15 @@ module nimblecas.matexp;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.ratpoly;
 import nimblecas.matrix;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
+import nimblecas.bigratpoly.ratpoly;
 import nimblecas.bigmatrix;
+import nimblecas.bigmatrix.matrix;
 
 namespace nimblecas {
 namespace {
@@ -45,7 +48,7 @@ namespace {
     if (a.rows() > kMaxExpSize) {
         return make_error<BigMatrix>(MathError::not_implemented);
     }
-    return BigMatrix::from_matrix(a);
+    return to_bigmatrix(a);
 }
 
 [[nodiscard]] auto narrow(const BigMatrix& m) -> Result<Matrix> {
@@ -57,7 +60,7 @@ namespace {
     return try_for_each(rows, [&](auto& row) -> Result<void> {
         std::size_t j = 0;
         return try_for_each(row, [&](Rational& entry) -> Result<void> {
-            return BigRationalPoly::constant(m.at(i, j++)).to_ratpoly().transform([&](const auto& small) { entry = small.coefficient(0); });
+            return to_ratpoly(BigRationalPoly::constant(m.at(i, j++))).transform([&](const auto& small) { entry = small.coefficient(0); });
         }).transform([&] { ++i; });
     }).and_then([&]() -> Result<Matrix> { return Matrix::from_rows(std::move(rows)); });
 }

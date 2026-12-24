@@ -5,7 +5,7 @@ module nimblecas.complex_expressions;
 
 import std;
 import nimblecas.core;
-import nimblecas.bigrational;
+import nimblecas.railway;
 import nimblecas.ratpoly;
 import nimblecas.symbolic;
 import nimblecas.simplify;
@@ -16,7 +16,7 @@ import nimblecas.evalnum;
 import nimblecas.expr_operators;
 import nimblecas.special;
 import nimblecas.square_roots;
-import nimblecas.tensor_algebra;
+import nimblecas.tensor_algebra.zero;
 
 namespace nimblecas {
 namespace {

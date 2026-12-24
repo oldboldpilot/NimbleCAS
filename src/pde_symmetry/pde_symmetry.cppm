@@ -20,7 +20,7 @@ import std;
 import nimblecas.core;
 import nimblecas.symbolic;
 import nimblecas.ratpoly;
-import nimblecas.tensor_algebra;
+import nimblecas.tensor_algebra.zero;
 import nimblecas.pde_analysis;
 
 export namespace nimblecas {

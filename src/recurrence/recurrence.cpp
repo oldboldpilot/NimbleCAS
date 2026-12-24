@@ -3,9 +3,12 @@
 
 module nimblecas.recurrence;
 
+import nimblecas.railway;
 import nimblecas.bigmatrix;
 import nimblecas.bigratpoly;
+import nimblecas.bigratpoly.ratpoly;
 import nimblecas.bigrational;
+import nimblecas.roots;
 
 namespace nimblecas {
 
@@ -48,11 +51,11 @@ auto all_roots_rational(std::span<const Rational> coeffs) -> Result<bool> {
 namespace {
 
 [[nodiscard]] auto widen(const Rational& r) -> BigRational {
-    return BigRationalPoly::from_ratpoly(RationalPoly::constant(r)).coefficient(0);
+    return to_bigratpoly(RationalPoly::constant(r)).coefficient(0);
 }
 
 [[nodiscard]] auto narrow(const BigRational& v) -> Result<Rational> {
-    return BigRationalPoly::constant(v).to_ratpoly().transform(
+    return to_ratpoly(BigRationalPoly::constant(v)).transform(
         [](const RationalPoly& c) { return c.coefficient(0); });
 }
 

@@ -4,18 +4,19 @@
 module nimblecas.standard_library;
 
 import std;
-import nimblecas.core;
-import nimblecas.bigint;
-import nimblecas.bigrational;
 import nimblecas.symbolic;
-import nimblecas.ratpoly;
-import nimblecas.bigratpoly;
-import nimblecas.matrix;
-import nimblecas.bigmatrix;
 import nimblecas.library;
+import nimblecas.library.symbolic;
 import nimblecas.rewrite;
 
 namespace nimblecas {
+template <>
+struct Conversion<nimblecas::ApartLevel> {
+    static constexpr std::string_view name = "one of irreducible, real, complex, as text";
+    static constexpr auto table = std::to_array<std::pair<std::string_view, nimblecas::ApartLevel>>({{"irreducible", nimblecas::ApartLevel::irreducible}, {"real", nimblecas::ApartLevel::real}, {"complex", nimblecas::ApartLevel::complex}});
+    static inline auto from(const Value& v) -> std::optional<nimblecas::ApartLevel> { return enumerator_from(v, table); }
+    static inline auto to(nimblecas::ApartLevel x) -> Value { return enumerator_to(x, table); }
+};
 template <>
 struct Conversion<nimblecas::RationalForm> {
     static inline auto to(const nimblecas::RationalForm& x) -> Value { return Value{Record{Field{"numerator", Conversion<std::remove_cvref_t<decltype(x.numerator)>>::to(x.numerator)}, Field{"denominator", Conversion<std::remove_cvref_t<decltype(x.denominator)>>::to(x.denominator)}}}; }
@@ -28,6 +29,7 @@ static auto bind_rewrite_0(nimblecas::Library& library) -> void {
     library.add("rewrite", "cancel", [](const Expr& a0) { return cancel(a0); });
     library.add("rewrite", "numerator", [](const Expr& a0) { return numerator(a0); });
     library.add("rewrite", "denominator", [](const Expr& a0) { return denominator(a0); });
+    library.add("rewrite", "apart", [](const Expr& a0, const std::string_view& a1, const ApartLevel& a2) { return apart(a0, a1, a2); });
     library.add("rewrite", "apart", [](const Expr& a0, const std::string_view& a1) { return apart(a0, a1); });
     library.add("rewrite", "collect", [](const Expr& a0, const std::span<const std::string>& a1) { return collect(a0, a1); });
     library.add("rewrite", "coefficient_list", [](const Expr& a0, const std::string_view& a1) { return coefficient_list(a0, a1); });
@@ -38,6 +40,7 @@ static auto bind_rewrite_0(nimblecas::Library& library) -> void {
     library.add("rewrite", "expand_log", [](const Expr& a0) { return expand_log(a0); });
     library.add("rewrite", "expand_power", [](const Expr& a0) { return expand_power(a0); });
     library.add("rewrite", "expand_trig", [](const Expr& a0) { return expand_trig(a0); });
+    library.add("rewrite", "contract_trig", [](const Expr& a0, const std::string_view& a1) { return contract_trig(a0, a1); });
     library.add("rewrite", "expand_complex", [](const Expr& a0) { return expand_complex(a0); });
     library.add("rewrite", "simplified_size", [](const Expr& a0) { return simplified_size(a0); });
     library.add("rewrite", "smaller_form", [](const Expr& a0, const Expr& a1) { return smaller_form(a0, a1); });

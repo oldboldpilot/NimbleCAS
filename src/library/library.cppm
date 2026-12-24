@@ -8,21 +8,16 @@
 // Exactness: a number written as digits, a decimal or a fraction is an exact rational, and stays
 // one when the parameter is exact. A binary floating-point number is never turned into an exact
 // argument.
+//
+// This interface names no type of another module except those of core, so that a change of a matrix does not compile
+// everything again that calls functions by name. The types with exact numbers, expressions and graphics come with
+// nimblecas.library.bigrational, .symbolic, .ratpoly, .bigratpoly, .matrix, .bigmatrix and .graphics: import the ones
+// whose types a function takes or returns.
 
 export module nimblecas.library;
 
 import std;
 import nimblecas.core;
-import nimblecas.bigint;
-import nimblecas.bigrational;
-import nimblecas.symbolic;
-import nimblecas.reader;
-import nimblecas.ratpoly;
-import nimblecas.bigratpoly;
-import nimblecas.matrix;
-import nimblecas.bigmatrix;
-import nimblecas.dense_matrix;
-import nimblecas.graphics;
 
 export namespace nimblecas {
 
@@ -33,28 +28,44 @@ struct Field;
 using List = std::vector<Value>;
 using Record = std::vector<Field>;
 
-// A plot or a diagram. The scene is shared, never changed.
-struct Graphic {
-    std::shared_ptr<const graphics::Scene> scene;
-    [[nodiscard]] auto operator==(const Graphic& other) const -> bool {
-        return scene == other.scene || (scene && other.scene && *scene == *other.scene);
-    }
-};
+enum class ValueKind : std::uint8_t { nothing, truth, exact, real, complex, text, expression, list, record, graphic };
+
+// The kind of the values that hold a T; `nothing` when none does. BigRational, Expr and Graphic have theirs in the
+// modules named above.
+template <class T>
+inline constexpr ValueKind kKindOf = ValueKind::nothing;
+template <>
+inline constexpr ValueKind kKindOf<bool> = ValueKind::truth;
+template <>
+inline constexpr ValueKind kKindOf<double> = ValueKind::real;
+template <>
+inline constexpr ValueKind kKindOf<std::complex<double>> = ValueKind::complex;
+template <>
+inline constexpr ValueKind kKindOf<std::string> = ValueKind::text;
+template <>
+inline constexpr ValueKind kKindOf<List> = ValueKind::list;
+template <>
+inline constexpr ValueKind kKindOf<Record> = ValueKind::record;
 
 class Value {
 public:
-    using Storage = std::variant<std::monostate, bool, BigRational, double, std::complex<double>, std::string, Expr,
-                                 List, Record, Graphic>;
-
     Value() = default;  // nothing: the result of a function without one, or an absent optional
     template <class T>
-        requires std::constructible_from<Storage, std::in_place_type_t<T>, T>
-    explicit Value(T value) : storage_(std::in_place_type<T>, std::move(value)) {}
+        requires(kKindOf<T> != ValueKind::nothing)
+    explicit Value(T value) : storage_(std::in_place_type<Stored<T>>, stored(std::move(value))) {}
 
-    [[nodiscard]] auto storage() const noexcept -> const Storage& { return storage_; }
+    [[nodiscard]] auto holds() const noexcept -> ValueKind;
     template <class T>
+        requires(kKindOf<T> != ValueKind::nothing)
     [[nodiscard]] auto get() const -> std::optional<T> {
-        return std::holds_alternative<T>(storage_) ? std::optional<T>{std::get<T>(storage_)} : std::nullopt;
+        if (holds() != kKindOf<T>) {
+            return std::nullopt;
+        }
+        if constexpr (kIsForeign<T>) {
+            return *std::static_pointer_cast<const T>(std::get<Foreign>(storage_).value);
+        } else {
+            return std::get<T>(storage_);
+        }
     }
 
     // Text that parse_value reads back to the same value, with these exceptions: a binary
@@ -66,7 +77,27 @@ public:
     [[nodiscard]] auto operator==(const Value& other) const -> bool;
 
 private:
-    Storage storage_;
+    // A value of a type that this interface does not name. Shared, never changed; `kind` tells its type.
+    struct Foreign {
+        ValueKind kind;
+        std::shared_ptr<const void> value;
+    };
+    template <class T>
+    static constexpr bool kIsForeign =
+        kKindOf<T> == ValueKind::exact || kKindOf<T> == ValueKind::expression || kKindOf<T> == ValueKind::graphic;
+
+    template <class T>
+    using Stored = std::conditional_t<kIsForeign<T>, Foreign, T>;
+    template <class T>
+    [[nodiscard]] static auto stored(T value) -> Stored<T> {
+        if constexpr (kIsForeign<T>) {
+            return Foreign{kKindOf<T>, std::make_shared<const T>(std::move(value))};
+        } else {
+            return value;
+        }
+    }
+
+    std::variant<std::monostate, bool, double, std::complex<double>, std::string, List, Record, Foreign> storage_;
 };
 
 struct Field {
@@ -117,10 +148,11 @@ concept Argument = requires(const Value& v) {
     { Conversion<OwnerOf<T>>::from(v) } -> std::same_as<std::optional<OwnerOf<T>>>;
 };
 
-[[nodiscard]] auto to_value(BigRational value) -> Value;
-[[nodiscard]] auto exact_number(const Value& value) -> std::optional<BigRational>;
 [[nodiscard]] auto as_double(const Value& value) -> std::optional<double>;
-[[nodiscard]] auto as_expression(const Value& value) -> std::optional<Expr>;
+// The digits of a value that is an exact integer, and the value of an integer.
+[[nodiscard]] auto integer_digits(const Value& value) -> std::optional<std::string>;
+[[nodiscard]] auto integer_value(std::int64_t x) -> Value;
+[[nodiscard]] auto natural_value(std::uint64_t x) -> Value;
 
 template <>
 struct Conversion<bool> {
@@ -139,41 +171,17 @@ template <std::integral T>
 struct Conversion<T> {
     static constexpr std::string_view name = std::unsigned_integral<T> ? "an integer that is not negative" : "an integer";
     [[nodiscard]] static auto from(const Value& v) -> std::optional<T> {
-        const auto number = exact_number(v);
-        if (!number || !number->is_integer()) {
+        const auto digits = integer_digits(v);
+        if (!digits) {
             return std::nullopt;
         }
         T out{};
-        const std::string digits = number->numerator().to_string();
-        const auto read = parse_number(digits, out);
-        return read.ec == std::errc{} && read.length == digits.size() ? std::optional{out} : std::nullopt;
+        const auto read = parse_number(*digits, out);
+        return read.ec == std::errc{} && read.length == digits->size() ? std::optional{out} : std::nullopt;
     }
     [[nodiscard]] static auto to(T x) -> Value {
-        return to_value(BigRational::from_bigint(std::unsigned_integral<T>
-                                                     ? BigInt::from_u64(static_cast<std::uint64_t>(x))
-                                                     : BigInt::from_i64(static_cast<std::int64_t>(x))));
+        return std::unsigned_integral<T> ? natural_value(static_cast<std::uint64_t>(x)) : integer_value(static_cast<std::int64_t>(x));
     }
-};
-template <>
-struct Conversion<BigRational> {
-    static constexpr std::string_view name = "an exact number";
-    [[nodiscard]] static auto from(const Value& v) -> std::optional<BigRational> { return exact_number(v); }
-    [[nodiscard]] static auto to(const BigRational& x) -> Value { return to_value(x); }
-};
-template <>
-struct Conversion<BigInt> {
-    static constexpr std::string_view name = "an integer";
-    [[nodiscard]] static auto from(const Value& v) -> std::optional<BigInt> {
-        const auto number = exact_number(v);
-        return number && number->is_integer() ? std::optional{number->numerator()} : std::nullopt;
-    }
-    [[nodiscard]] static auto to(const BigInt& x) -> Value { return to_value(BigRational::from_bigint(x)); }
-};
-template <>
-struct Conversion<Rational> {
-    static constexpr std::string_view name = "an exact number within 64 bits";
-    [[nodiscard]] static auto from(const Value& v) -> std::optional<Rational>;
-    [[nodiscard]] static auto to(const Rational& x) -> Value;
 };
 template <>
 struct Conversion<std::complex<double>> {
@@ -191,12 +199,6 @@ struct Conversion<std::string> {
 template <>
 struct Conversion<std::string_view> {
     [[nodiscard]] static auto to(std::string_view x) -> Value { return Value{std::string{x}}; }
-};
-template <>
-struct Conversion<Expr> {
-    static constexpr std::string_view name = "an expression";
-    [[nodiscard]] static auto from(const Value& v) -> std::optional<Expr> { return as_expression(v); }
-    [[nodiscard]] static auto to(const Expr& x) -> Value;  // a number when it is one
 };
 template <>
 struct Conversion<Value> {
@@ -256,56 +258,6 @@ struct Conversion<std::pair<A, B>> {
     }
 };
 
-template <>
-struct Conversion<graphics::Scene> {
-    static constexpr std::string_view name = "a graphic";
-    [[nodiscard]] static auto from(const Value& v) -> std::optional<graphics::Scene> {
-        const auto g = v.get<Graphic>();
-        return g && g->scene ? std::optional{*g->scene} : std::nullopt;
-    }
-    [[nodiscard]] static auto to(graphics::Scene x) -> Value {
-        return Value{Graphic{std::make_shared<const graphics::Scene>(std::move(x))}};
-    }
-};
-
-// A polynomial is the list of its coefficients, constant term first; a matrix is the list of its rows.
-template <>
-struct Conversion<RationalPoly> {
-    static constexpr std::string_view name = "a list of coefficients, constant term first, within 64 bits";
-    [[nodiscard]] static auto from(const Value& v) -> std::optional<RationalPoly>;
-    [[nodiscard]] static auto to(const RationalPoly& x) -> Value;
-};
-template <>
-struct Conversion<BigRationalPoly> {
-    static constexpr std::string_view name = "a list of coefficients, constant term first";
-    [[nodiscard]] static auto from(const Value& v) -> std::optional<BigRationalPoly>;
-    [[nodiscard]] static auto to(const BigRationalPoly& x) -> Value;
-};
-template <>
-struct Conversion<Matrix> {
-    static constexpr std::string_view name = "a list of rows of exact numbers within 64 bits";
-    [[nodiscard]] static auto from(const Value& v) -> std::optional<Matrix>;
-    [[nodiscard]] static auto to(const Matrix& x) -> Value;
-};
-template <>
-struct Conversion<BigMatrix> {
-    static constexpr std::string_view name = "a list of rows of exact numbers";
-    [[nodiscard]] static auto from(const Value& v) -> std::optional<BigMatrix>;
-    [[nodiscard]] static auto to(const BigMatrix& x) -> Value;
-};
-template <>
-struct Conversion<RealMatrix> {
-    static constexpr std::string_view name = "a list of rows of real numbers";
-    [[nodiscard]] static auto from(const Value& v) -> std::optional<RealMatrix>;
-    [[nodiscard]] static auto to(const RealMatrix& x) -> Value;
-};
-template <>
-struct Conversion<DenseMatrix> {
-    static constexpr std::string_view name = "a list of rows of complex numbers";
-    [[nodiscard]] static auto from(const Value& v) -> std::optional<DenseMatrix>;
-    [[nodiscard]] static auto to(const DenseMatrix& x) -> Value;
-};
-
 // --- The library -------------------------------------------------------------
 
 struct LibraryFunction {
@@ -351,8 +303,6 @@ private:
     template <class R, class... A>
     auto add_function(std::string module_name, std::string name, std::function<R(A...)> function) -> Library&;
     [[nodiscard]] auto candidates(std::string_view name) const -> std::span<const std::size_t>;
-    [[nodiscard]] auto evaluate_text(std::string_view text, int depth, const Names& names) const -> CallResult<Value>;
-    [[nodiscard]] auto evaluate_expression(const Expr& e, const Names& names) const -> CallResult<Value>;
     auto insert(LibraryFunction function) -> void;
 
     std::vector<LibraryFunction> functions_;

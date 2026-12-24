@@ -5,11 +5,14 @@ module nimblecas.eigen;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.ratpoly;
 import nimblecas.matrix;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
+import nimblecas.bigratpoly.ratpoly;
 import nimblecas.bigmatrix;
+import nimblecas.bigmatrix.matrix;
 import nimblecas.bigeigen;
 
 namespace nimblecas {
@@ -18,11 +21,11 @@ namespace {
 using Rows = std::vector<std::vector<BigRational>>;
 
 [[nodiscard]] auto widen(const Rational& r) -> BigRational {
-    return BigRationalPoly::from_ratpoly(RationalPoly::constant(r)).coefficient(0);
+    return to_bigratpoly(RationalPoly::constant(r)).coefficient(0);
 }
 
 [[nodiscard]] auto narrow(const BigRational& v) -> Result<Rational> {
-    return BigRationalPoly::constant(v).to_ratpoly().transform(
+    return to_ratpoly(BigRationalPoly::constant(v)).transform(
         [](const RationalPoly& p) { return p.coefficient(0); });
 }
 
@@ -60,14 +63,14 @@ using Rows = std::vector<std::vector<BigRational>>;
 }  // namespace
 
 auto characteristic_polynomial_int64(const Matrix& a) -> Result<RationalPoly> {
-    return BigMatrix::from_matrix(a)
+    return to_bigmatrix(a)
         .and_then([](const BigMatrix& wide) { return characteristic_polynomial(wide); })
-        .and_then([](std::vector<BigRational> c) { return BigRationalPoly::from_coeffs(std::move(c)).to_ratpoly(); });
+        .and_then([](std::vector<BigRational> c) { return to_ratpoly(BigRationalPoly::from_coeffs(std::move(c))); });
 }
 
 auto rational_eigenvalues_int64(const Matrix& a)
     -> Result<std::vector<std::pair<Rational, std::int64_t>>> {
-    return BigMatrix::from_matrix(a)
+    return to_bigmatrix(a)
         .and_then([](const BigMatrix& wide) { return rational_eigenvalues(wide); })
         .and_then([](const std::vector<std::pair<BigRational, std::int64_t>>& found) {
             return try_transform(found, [](const std::pair<BigRational, std::int64_t>& one) {

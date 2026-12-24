@@ -6,13 +6,13 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
 import nimblecas.symbolic;
 import nimblecas.expr_operators;
 import nimblecas.complex_expressions;
-import nimblecas.tensor_algebra;
 import nimblecas.fuzz;
 import nimblecas.entire_growth;
 

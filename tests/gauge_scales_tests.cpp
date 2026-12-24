@@ -18,8 +18,8 @@ using testing::TestSuite;
 
 namespace {
 
-auto q(std::int64_t n, std::int64_t d = 1) -> BigRational { return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value(); }
-auto f(std::string_view text) -> Expr { return parse(text).value(); }
+auto q(std::int64_t n, std::int64_t d = 1) -> BigRational { return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value_or(BigRational::from_int(-987654321)); }
+auto f(std::string_view text) -> Expr { return parse(text).value_or(Expr::symbol("missing")); }
 auto power(std::int64_t n, std::int64_t d = 1) -> Gauge { return {.rates = {}, .power = q(n, d), .log_power = {}, .loglog_power = {}}; }
 auto logs(std::int64_t a, std::int64_t b, std::int64_t c = 0) -> Gauge { return {.rates = {}, .power = q(a), .log_power = q(b), .loglog_power = q(c)}; }
 auto rate(std::int64_t c, std::int64_t p = 1) -> Gauge { return {.rates = {{q(p), q(c)}}, .power = {}, .log_power = {}, .loglog_power = {}}; }
@@ -40,8 +40,9 @@ auto order(TestContext& t) -> void {
     t.expect(!is_asymptotic_sequence(std::vector<Gauge>{power(1), power(1)}), "the same twice");
     t.expect(compare_gauges(gauge_product(rate(-1), power(-100)), power(100)) < 0, "e^(-1/x) x^-100 below x^100");
     t.expect(gauge_product(rate(-1), rate(1)) == Gauge{} && gauge_power(logs(2, 4), q(1, 2)) == logs(1, 2), "a group");
-    t.expect(gauge_expression(gauge_product(rate(-1), logs(2, 1)), "x").and_then([](const Expr& e) { return eval_complex(e, {{"x", 0.5}}); }).value_or(0.0).real() ==
-                 eval_complex(f("exp(-1/x)*x^2*ln(1/x)"), {{"x", 0.5}}).value().real(), "as an expression");
+    t.expect_that(eval_complex(f("exp(-1/x)*x^2*ln(1/x)"), {{"x", 0.5}}), [&](const auto& value) {
+        return gauge_expression(gauge_product(rate(-1), logs(2, 1)), "x").and_then([](const Expr& e) { return eval_complex(e, {{"x", 0.5}}); }).value_or(0.0).real() == value.real();
+    }, "as an expression");
 }
 
 auto expansions(TestContext& t) -> void {
@@ -56,12 +57,20 @@ auto expansions(TestContext& t) -> void {
     t.expect(is("exp(1/x + 1 + x)", 2, {{"exp(1)", rate(1)}, {"exp(1)", gauge_product(rate(1), power(1))}}), "exp of large, constant and small");
     t.expect(is("1/(1 - x) - 1 - x - x^2", 1, {{"1", power(3)}}), "terms that cancel");
     t.expect(is("exp(x)*exp(-x) + x^9", 2, {{"1", {}}, {"1", power(9)}}), "terms below the error of a product are left out");
+    // The five large terms are the exponent: fewer of them say nothing about the size.
+    Gauge large;
+    for (std::int64_t p = 5; p > 0; --p) {
+        large.rates.push_back({q(p), q(1)});
+    }
+    t.expect(is("exp(1/(x^5*(1 - x)))", 1, {{"exp(1)", large}}), "an exponent with many large terms");
+    const auto cosine = gauge_expansion(f("cos(x)"), "x", 3);
+    t.expect(cosine && cosine->terms.size() == 3 && cosine->remainder && compare_gauges(*cosine->remainder, power(6)) >= 0, "the rest of cos x is not below x^6");
     const auto zero = gauge_expansion(f("(x + 1)^2 - x^2 - 2*x - 1"), "x", 3);
     t.expect(zero && zero->terms.empty() && !zero->remainder, "0");
     const auto exact = gauge_expansion(f("2*x + 3/x"), "x", 5);
     t.expect(exact && exact->terms.size() == 2 && !exact->remainder, "a finite sum");
     const auto error = [](std::string_view text) { return gauge_expansion(f(text), "x", 2).error_or(MathError::undefined_value); };
-    t.expect(error("sin(1/x)") == MathError::not_implemented && error("exp(ln(x)^2)") == MathError::not_implemented && error("ln(-x)") == MathError::domain_error &&
+    t.expect(error("sin(1/x)") == MathError::not_implemented && error("exp(ln(x)^2)") == MathError::not_implemented && error("ln(-x)") == MathError::domain_error && error("sqrt(-x)") == MathError::domain_error &&
                  error("x + y") == MathError::domain_error && error("1/(x - x)") == MathError::domain_error, "refused");
 }
 

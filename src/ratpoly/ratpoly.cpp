@@ -8,7 +8,7 @@ module nimblecas.ratpoly;
 
 import std;
 import nimblecas.core;
-import nimblecas.polynomial;
+import nimblecas.railway;
 
 namespace nimblecas {
 namespace {
@@ -138,13 +138,8 @@ auto RationalPoly::from_coeffs(std::vector<Rational> coeffs) -> RationalPoly {
     return RationalPoly{trim(std::move(coeffs))};
 }
 
-auto RationalPoly::from_polynomial(const Polynomial& p) -> RationalPoly {
-    std::vector<Rational> c;
-    c.reserve(p.coefficients().size());
-    for (const std::int64_t v : p.coefficients()) {
-        c.push_back(Rational::from_int(v));
-    }
-    return RationalPoly{std::move(c)};  // already trimmed (p is trimmed)
+auto RationalPoly::from_integers(std::span<const std::int64_t> coeffs) -> RationalPoly {
+    return from_coeffs(coeffs | std::views::transform(Rational::from_int) | std::ranges::to<std::vector>());
 }
 
 auto RationalPoly::constant(const Rational& c) -> RationalPoly {
@@ -259,15 +254,11 @@ auto RationalPoly::derivative() const -> Result<RationalPoly> {
     return try_transform(coeffs_ | std::views::drop(1), [i = std::int64_t{0}](const Rational& c) mutable { return c.multiply(Rational::from_int(++i)); }).transform(from_coeffs);
 }
 
-auto RationalPoly::to_polynomial() const -> Result<Polynomial> {
-    std::vector<std::int64_t> c(coeffs_.size());
-    for (std::size_t i = 0; i < coeffs_.size(); ++i) {
-        if (!coeffs_[i].is_integer()) {
-            return make_error<Polynomial>(MathError::domain_error);
-        }
-        c[i] = coeffs_[i].numerator();
+auto RationalPoly::to_integers() const -> Result<std::vector<std::int64_t>> {
+    if (!std::ranges::all_of(coeffs_, &Rational::is_integer)) {
+        return make_error<std::vector<std::int64_t>>(MathError::domain_error);
     }
-    return Polynomial{std::move(c)};
+    return coeffs_ | std::views::transform(&Rational::numerator) | std::ranges::to<std::vector>();
 }
 
 auto RationalPoly::to_string(std::string_view var) const -> std::string {

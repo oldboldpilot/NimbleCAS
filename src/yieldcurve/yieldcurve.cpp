@@ -5,10 +5,9 @@ module nimblecas.yieldcurve;
 
 import std;
 import nimblecas.core;
-import nimblecas.plugin;
-import nimblecas.port.linear_solver;
 import nimblecas.finance;
-import nimblecas.bigrational;
+import nimblecas.nlsolve;
+import nimblecas.statbase;
 
 namespace nimblecas::yieldcurve {
 namespace {
@@ -45,7 +44,8 @@ inline constexpr int kMaxJmax = 2'000;
     } else {
         const double base = 1.0 + z / static_cast<double>(m);
         if (base <= 0.0) { return make_error<double>(MathError::domain_error); }  // complex power
-        df = std::pow(base, -static_cast<double>(m) * t);
+        // 1 + z/m rounded and raised to a large power would lose that many digits.
+        df = std::exp(-static_cast<double>(m) * t * std::log1p(z / static_cast<double>(m)));
     }
     if (!std::isfinite(df) || df <= 0.0) { return make_error<double>(MathError::domain_error); }
     return df;
@@ -60,7 +60,7 @@ inline constexpr int kMaxJmax = 2'000;
     if (m == 0) {
         z = -std::log(df) / t;
     } else {
-        z = static_cast<double>(m) * (std::pow(df, -1.0 / (static_cast<double>(m) * t)) - 1.0);
+        z = static_cast<double>(m) * std::expm1(-std::log(df) / (static_cast<double>(m) * t));
     }
     if (!std::isfinite(z)) { return make_error<double>(MathError::domain_error); }
     return z;
@@ -78,7 +78,7 @@ inline constexpr int kMaxJmax = 2'000;
     } else {
         const double base = 1.0 + f / static_cast<double>(m);
         if (base <= 0.0) { return make_error<double>(MathError::domain_error); }
-        g = std::pow(base, static_cast<double>(m) * tau);
+        g = std::exp(static_cast<double>(m) * tau * std::log1p(f / static_cast<double>(m)));
     }
     if (!std::isfinite(g) || g <= 0.0) { return make_error<double>(MathError::domain_error); }
     return g;
@@ -93,7 +93,7 @@ inline constexpr int kMaxJmax = 2'000;
     if (m == 0) {
         f = std::log(g) / tau;
     } else {
-        f = static_cast<double>(m) * (std::pow(g, 1.0 / (static_cast<double>(m) * tau)) - 1.0);
+        f = static_cast<double>(m) * std::expm1(std::log(g) / (static_cast<double>(m) * tau));
     }
     if (!std::isfinite(f)) { return make_error<double>(MathError::domain_error); }
     return f;
@@ -122,62 +122,17 @@ inline constexpr int kMaxJmax = 2'000;
     return y0 + (y1 - y0) * (x - x0) / (x1 - x0);
 }
 
-// Ordinary least squares beta = argmin ||X beta - y|| via the normal equations XᵀX b = Xᵀy.
-[[nodiscard]] auto least_squares(const std::vector<std::vector<double>>& X,
-                                 std::span<const double> y) -> Result<std::vector<double>> {
-    if (X.empty() || X.size() != y.size()) {
-        return make_error<std::vector<double>>(MathError::domain_error);
-    }
-    const std::size_t p = X.front().size();
-    std::vector<double> A(p * p, 0.0);
-    std::vector<double> g(p, 0.0);
-    for (std::size_t r = 0; r < X.size(); ++r) {
-        for (std::size_t i = 0; i < p; ++i) {
-            g[i] += X[r][i] * y[r];
-            for (auto [entry, x] : std::views::zip(std::span{A}.subspan(i * p, p), X[r])) { entry += X[r][i] * x; }
-        }
-    }
-    return service<ports::ILinearSolver>()
-        .and_then([&](const std::shared_ptr<ports::ILinearSolver>& linear) { return linear->solve(A, g); })
-        .and_then(&ports::LinearSolution::unless_singular);
-}
-
 // Nelson-Siegel basis functions [1, slope, curvature] at time t for decay tau.
 [[nodiscard]] auto ns_basis(double t, double tau) -> std::array<double, 3> {
     const double u = t / tau;
-    if (u < 1e-8) { return {1.0, 1.0, 0.0}; }  // limits as u -> 0
-    const double e = std::exp(-u);
-    const double slope = (1.0 - e) / u;
-    return {1.0, slope, slope - e};
+    if (u == 0.0) { return {1.0, 1.0, 0.0}; }  // limits as u -> 0
+    const double slope = -std::expm1(-u) / u;
+    return {1.0, slope, slope - std::exp(-u)};
 }
 
 // Svensson curvature term for decay tau at time t (the b3 loading uses this with tau2).
 [[nodiscard]] auto sv_curv(double t, double tau) -> double {
-    const double u = t / tau;
-    if (u < 1e-8) { return 0.0; }
-    const double e = std::exp(-u);
-    return (1.0 - e) / u - e;
-}
-
-// Golden-section minimiser of a 1-D objective on [lo, hi] (bounded iterations, no
-// derivatives). Returns the argmin estimate.
-template <typename F>
-[[nodiscard]] auto golden_min(F&& f, double lo, double hi, int iters) -> double {
-    constexpr double inv_phi = 0.6180339887498949;  // 1/phi
-    double c = hi - inv_phi * (hi - lo);
-    double d = lo + inv_phi * (hi - lo);
-    double fc = f(c);
-    double fd = f(d);
-    for (int i = 0; i < iters; ++i) {
-        if (fc < fd) {
-            hi = d; d = c; fd = fc;
-            c = hi - inv_phi * (hi - lo); fc = f(c);
-        } else {
-            lo = c; c = d; fc = fd;
-            d = lo + inv_phi * (hi - lo); fd = f(d);
-        }
-    }
-    return 0.5 * (lo + hi);
+    return ns_basis(t, tau)[2];
 }
 
 }  // namespace
@@ -357,11 +312,13 @@ namespace {
             MathError::domain_error);
     }
     const double f = static_cast<double>(b.frequency);
-    const int np = static_cast<int>(std::llround(b.maturity * f));
-    if (np < 1 || np > static_cast<int>(kMaxPillars)) {
+    // Every date maturity - k/f after today; a date that is today but for rounding has been paid.
+    const double periods = b.maturity * f;
+    if (periods > static_cast<double>(kMaxPillars)) {
         return make_error<std::pair<std::vector<double>, std::vector<double>>>(
             MathError::domain_error);
     }
+    const int np = std::max(1, static_cast<int>(std::ceil(periods - 1e-9 * std::max(1.0, periods))));
     const double coupon = b.face * b.coupon_rate / f;
     for (int k = 1; k <= np; ++k) {
         times.push_back(b.maturity - static_cast<double>(np - k) / f);
@@ -545,139 +502,160 @@ auto Svensson::discount_factor(double t, Compounding comp, int freq) const -> Re
     return discount_from_zero(*z, t, comp, freq);
 }
 
-auto fit_nelson_siegel(std::span<const double> times, std::span<const double> zeros)
-    -> Result<NelsonSiegel> {
-    if (times.size() != zeros.size() || times.size() < 4 || times.size() > kMaxPillars) {
-        return make_error<NelsonSiegel>(MathError::domain_error);
-    }
-    double t_max = 0.0;
-    for (const double t : times) {
-        if (!std::isfinite(t) || t <= 0.0) { return make_error<NelsonSiegel>(MathError::domain_error); }
-        t_max = std::max(t_max, t);
-    }
-    // SSE(tau): inner linear LSQ for the three betas, then residual sum of squares. A
-    // singular/non-finite system reports the sentinel max() so the search skips it.
-    const auto sse = [&](double tau) -> double {
-        if (tau <= 0.0) { return std::numeric_limits<double>::max(); }
-        std::vector<std::vector<double>> X;
-        X.reserve(times.size());
-        for (const double t : times) {
-            const auto b = ns_basis(t, tau);
-            X.push_back({b[0], b[1], b[2]});
-        }
-        auto beta = least_squares(X, zeros);
-        if (!beta) { return std::numeric_limits<double>::max(); }
-        double s = 0.0;
-        for (std::size_t i = 0; i < times.size(); ++i) {
-            const auto b = ns_basis(times[i], tau);
-            const double pred = (*beta)[0] * b[0] + (*beta)[1] * b[1] + (*beta)[2] * b[2];
-            const double r = pred - zeros[i];
-            s += r * r;
-        }
-        return std::isfinite(s) ? s : std::numeric_limits<double>::max();
-    };
-    // Coarse log-spaced scan over tau, then golden-section refine within the best bracket.
-    const double lo = 0.05;
-    const double hi = std::max(30.0, 2.0 * t_max);
-    constexpr int kGrid = 80;
-    double best_tau = lo;
-    double best_sse = std::numeric_limits<double>::max();
-    std::size_t best_k = 0;
-    std::vector<double> grid(kGrid);
-    for (int k = 0; k < kGrid; ++k) {
-        const double frac = static_cast<double>(k) / static_cast<double>(kGrid - 1);
-        grid[static_cast<std::size_t>(k)] = lo * std::pow(hi / lo, frac);
-        const double s = sse(grid[static_cast<std::size_t>(k)]);
-        if (s < best_sse) { best_sse = s; best_tau = grid[static_cast<std::size_t>(k)]; best_k = static_cast<std::size_t>(k); }
-    }
-    if (best_sse == std::numeric_limits<double>::max()) {
-        return make_error<NelsonSiegel>(MathError::not_converged);
-    }
-    const double rlo = grid[best_k > 0 ? best_k - 1 : 0];
-    const double rhi = grid[best_k + 1 < grid.size() ? best_k + 1 : grid.size() - 1];
-    best_tau = golden_min(sse, rlo, rhi, 80);
-    std::vector<std::vector<double>> X;
-    X.reserve(times.size());
-    for (const double t : times) {
-        const auto b = ns_basis(t, best_tau);
-        X.push_back({b[0], b[1], b[2]});
-    }
-    auto beta = least_squares(X, zeros);
-    if (!beta) { return make_error<NelsonSiegel>(MathError::not_converged); }
-    NelsonSiegel ns{(*beta)[0], (*beta)[1], (*beta)[2], best_tau};
-    if (!std::isfinite(ns.beta0) || !std::isfinite(ns.beta1) || !std::isfinite(ns.beta2)) {
-        return make_error<NelsonSiegel>(MathError::not_converged);
-    }
-    return ns;
+// --- Nelson-Siegel / Svensson fits ------------------------------------------
+
+namespace {
+
+// The loadings of the betas at time t for given decays: a row of the design matrix.
+using Loadings = std::function<std::vector<double>(double t, std::span<const double> decays)>;
+
+struct Fit {
+    std::vector<double> decays;
+    std::vector<double> betas;
+    std::vector<double> residuals;
+    double squares{};
+};
+
+// The best betas for given decays. An error when the loadings depend on each other there.
+[[nodiscard]] auto fit_betas(std::span<const double> times, std::span<const double> zeros, const Loadings& loadings,
+                             std::vector<double> decays) -> Result<Fit> {
+    std::vector<std::vector<double>> rows;
+    rows.reserve(times.size());
+    std::ranges::transform(times, std::back_inserter(rows), [&](double t) { return loadings(t, decays); });
+    return RealMatrix::from_rows(rows)
+        .and_then([&](const RealMatrix& x) { return householder_least_squares(x, zeros); })
+        .transform([&](LeastSquaresFit fit) {
+            Fit out{.decays = std::move(decays), .betas = std::move(fit.coefficients), .residuals = {}, .squares = 0.0};
+            for (std::size_t i = 0; i < rows.size(); ++i) {
+                const double r = std::inner_product(rows[i].begin(), rows[i].end(), out.betas.begin(), 0.0) - zeros[i];
+                out.residuals.push_back(r);
+                out.squares += r * r;
+            }
+            return out;
+        });
 }
 
-auto fit_svensson(std::span<const double> times, std::span<const double> zeros)
-    -> Result<Svensson> {
-    if (times.size() != zeros.size() || times.size() < 6 || times.size() > kMaxPillars) {
-        return make_error<Svensson>(MathError::domain_error);
-    }
-    double t_max = 0.0;
-    for (const double t : times) {
-        if (!std::isfinite(t) || t <= 0.0) { return make_error<Svensson>(MathError::domain_error); }
-        t_max = std::max(t_max, t);
-    }
-    auto solve_beta = [&](double tau1, double tau2) -> Result<std::array<double, 4>> {
-        std::vector<std::vector<double>> X;
-        X.reserve(times.size());
-        for (const double t : times) {
-            const auto b = ns_basis(t, tau1);
-            X.push_back({b[0], b[1], b[2], sv_curv(t, tau2)});
-        }
-        auto beta = least_squares(X, zeros);
-        if (!beta) { return make_error<std::array<double, 4>>(MathError::domain_error); }
-        return std::array<double, 4>{(*beta)[0], (*beta)[1], (*beta)[2], (*beta)[3]};
+// The decays move from `start` to the nearest least sum of squares; the betas follow at every step.
+[[nodiscard]] auto refine_decays(std::span<const double> times, std::span<const double> zeros, const Loadings& loadings,
+                                 const Fit& start, double lo, double hi) -> Fit {
+    const auto decays_of = [](std::span<const double> logs) {
+        std::vector<double> out;
+        std::ranges::transform(logs, std::back_inserter(out), [](double l) { return std::exp(l); });
+        return out;
     };
-    auto sse = [&](double tau1, double tau2) -> double {
-        if (tau1 <= 0.0 || tau2 <= 0.0 || std::abs(tau1 - tau2) < 1e-6) {
-            return std::numeric_limits<double>::max();  // coincident decays -> collinear columns
+    const auto residuals = [&](std::span<const double> logs) -> std::vector<double> {
+        // Outside the range, in the wrong order or too close together there is no fit: a step there is
+        // refused because its residuals are large.
+        const std::vector<double> none(times.size(), 1e6);
+        const std::vector<double> decays = decays_of(logs);
+        const bool apart = std::ranges::adjacent_find(decays, [](double a, double b) { return !(b > 1.02 * a); }) == decays.end();
+        if (!apart || !std::ranges::all_of(decays, [&](double d) { return d >= lo && d <= hi; })) {
+            return none;
         }
-        auto beta = solve_beta(tau1, tau2);
-        if (!beta) { return std::numeric_limits<double>::max(); }
-        double s = 0.0;
-        for (std::size_t i = 0; i < times.size(); ++i) {
-            const auto b = ns_basis(times[i], tau1);
-            const double pred = (*beta)[0] * b[0] + (*beta)[1] * b[1] + (*beta)[2] * b[2] +
-                                (*beta)[3] * sv_curv(times[i], tau2);
-            const double r = pred - zeros[i];
-            s += r * r;
-        }
-        return std::isfinite(s) ? s : std::numeric_limits<double>::max();
+        return fit_betas(times, zeros, loadings, decays).transform([](const Fit& f) { return f.residuals; }).value_or(none);
     };
-    const double lo = 0.1;
-    const double hi = std::max(30.0, 2.0 * t_max);
-    constexpr int kGrid = 24;
-    double best1 = 1.0;
-    double best2 = 3.0;
-    double best_sse = std::numeric_limits<double>::max();
-    for (int i = 0; i < kGrid; ++i) {
-        const double t1 = lo * std::pow(hi / lo, static_cast<double>(i) / (kGrid - 1));
-        for (int k = 0; k < kGrid; ++k) {
-            const double t2 = lo * std::pow(hi / lo, static_cast<double>(k) / (kGrid - 1));
-            if (t2 <= t1 * 1.05) { continue; }  // keep tau2 > tau1 for identifiability
-            const double s = sse(t1, t2);
-            if (s < best_sse) { best_sse = s; best1 = t1; best2 = t2; }
+    std::vector<double> logs;
+    std::ranges::transform(start.decays, std::back_inserter(logs), [](double d) { return std::log(d); });
+    return nlsolve::levenberg_marquardt(residuals, logs, {.tol = 1e-16, .max_iter = 200, .central_diff = true})
+        .and_then([&](const nlsolve::SolveResult& r) { return fit_betas(times, zeros, loadings, decays_of(r.x)); })
+        .transform([&](const Fit& f) { return f.squares < start.squares ? f : start; })
+        .value_or(start);
+}
+
+// The best of the fits that start at `starts`: at most 8 of them, the best first, are refined.
+[[nodiscard]] auto best_fit(std::span<const double> times, std::span<const double> zeros, const Loadings& loadings,
+                            const std::vector<std::vector<double>>& starts, double lo, double hi) -> Result<Fit> {
+    std::vector<Fit> found;
+    for (const std::vector<double>& decays : starts) {
+        std::ranges::copy(fit_betas(times, zeros, loadings, decays).transform([](const Fit& f) { return std::vector{f}; }).value_or(std::vector<Fit>{}),
+                          std::back_inserter(found));
+    }
+    std::ranges::stable_sort(found, {}, &Fit::squares);
+    // Neighbours of a better start lead to the same place.
+    std::vector<Fit> chosen;
+    for (const Fit& f : found) {
+        const auto close = [&](const Fit& g) {
+            return std::ranges::equal(f.decays, g.decays, [](double a, double b) { return std::abs(std::log(a / b)) < 0.6; });
+        };
+        if (chosen.size() < 8 && std::ranges::none_of(chosen, close)) {
+            chosen.push_back(f);
         }
     }
-    if (best_sse == std::numeric_limits<double>::max()) {
-        return make_error<Svensson>(MathError::not_converged);
+    std::ranges::transform(chosen, chosen.begin(), [&](const Fit& f) { return refine_decays(times, zeros, loadings, f, lo, hi); });
+    const auto best = std::ranges::min_element(chosen, {}, &Fit::squares);
+    if (best == chosen.end() || !std::ranges::all_of(best->betas, [](double b) { return std::isfinite(b); })) {
+        return make_error<Fit>(MathError::not_converged);
     }
-    // Alternating (coordinate) golden-section refine on tau1 then tau2, a few rounds.
-    for (int round = 0; round < 6; ++round) {
-        best1 = golden_min([&](double x) { return sse(x, best2); }, lo, best2 * 0.98, 40);
-        best2 = golden_min([&](double x) { return sse(best1, x); }, best1 * 1.02, hi, 40);
+    return *best;
+}
+
+// Observations at positive times, at least `least` of them.
+[[nodiscard]] auto check_observations(std::span<const double> times, std::span<const double> zeros, std::size_t least) -> Result<void> {
+    const auto finite = [](double v) { return std::isfinite(v); };
+    if (times.size() != zeros.size() || times.size() < least || times.size() > kMaxPillars || !std::ranges::all_of(zeros, finite) ||
+        !std::ranges::all_of(times, [&](double t) { return finite(t) && t > 0.0; })) {
+        return make_error<void>(MathError::domain_error);
     }
-    auto beta = solve_beta(best1, best2);
-    if (!beta) { return make_error<Svensson>(MathError::not_converged); }
-    Svensson sv{(*beta)[0], (*beta)[1], (*beta)[2], (*beta)[3], best1, best2};
-    for (const double v : {sv.beta0, sv.beta1, sv.beta2, sv.beta3}) {
-        if (!std::isfinite(v)) { return make_error<Svensson>(MathError::not_converged); }
+    return {};
+}
+
+// n values from lo to hi, evenly spaced in the logarithm.
+[[nodiscard]] auto log_grid(double lo, double hi, int n) -> std::vector<double> {
+    std::vector<double> out;
+    for (int k = 0; k < n; ++k) {
+        out.push_back(lo * std::pow(hi / lo, static_cast<double>(k) / (n - 1)));
     }
-    return sv;
+    return out;
+}
+
+[[nodiscard]] auto longest_decay(std::span<const double> times) -> double { return std::max(30.0, 2.0 * std::ranges::max(times)); }
+
+}  // namespace
+
+auto fit_nelson_siegel(std::span<const double> times, std::span<const double> zeros) -> Result<NelsonSiegel> {
+    const Loadings loadings = [](double t, std::span<const double> decays) {
+        return std::vector<double>(std::from_range, ns_basis(t, decays.front()));
+    };
+    return check_observations(times, zeros, 4)
+        .and_then([&] {
+            constexpr double lo = 0.05;
+            const double hi = longest_decay(times);
+            std::vector<std::vector<double>> starts;
+            for (const double tau : log_grid(lo, hi, 80)) {
+                starts.push_back({tau});
+            }
+            return best_fit(times, zeros, loadings, starts, lo * 0.99, hi * 1.01);
+        })
+        .transform([](const Fit& f) { return NelsonSiegel{f.betas[0], f.betas[1], f.betas[2], f.decays[0]}; });
+}
+
+auto fit_svensson(std::span<const double> times, std::span<const double> zeros) -> Result<Svensson> {
+    const Loadings loadings = [](double t, std::span<const double> decays) {
+        std::vector<double> out(std::from_range, ns_basis(t, decays.front()));
+        out.push_back(sv_curv(t, decays.back()));
+        return out;
+    };
+    return check_observations(times, zeros, 6)
+        .and_then([&] { return fit_nelson_siegel(times, zeros); })
+        .and_then([&](const NelsonSiegel& smaller) {
+            constexpr double lo = 0.05;
+            const double hi = 2.0 * longest_decay(times);
+            const std::vector<double> grid = log_grid(lo, hi, 26);
+            std::vector<std::vector<double>> starts;
+            for (const double tau2 : grid) {
+                for (const double tau1 : grid) {
+                    if (tau2 > 1.05 * tau1) {  // the first hump comes first, which makes the fit unique
+                        starts.push_back({tau1, tau2});
+                    }
+                }
+                // With the decay of the smaller model the fit cannot be worse than that model.
+                if (tau2 > 1.05 * smaller.tau) {
+                    starts.push_back({smaller.tau, tau2});
+                }
+            }
+            return best_fit(times, zeros, loadings, starts, lo * 0.99, hi * 1.01);
+        })
+        .transform([](const Fit& f) { return Svensson{f.betas[0], f.betas[1], f.betas[2], f.betas[3], f.decays[0], f.decays[1]}; });
 }
 
 // --- Hull-White trinomial lattice ------------------------------------------

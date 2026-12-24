@@ -5,13 +5,14 @@ module nimblecas.singularities;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.ratpoly;
 import nimblecas.symbolic;
 import nimblecas.simplify;
-import nimblecas.expand;
 import nimblecas.solve;
 import nimblecas.expr_operators;
 import nimblecas.tensor_algebra;
+import nimblecas.tensor_algebra.zero;
 import nimblecas.complex_expressions;
 
 namespace nimblecas {

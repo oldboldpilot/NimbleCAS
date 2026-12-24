@@ -5,6 +5,7 @@ module nimblecas.qmc;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.ratpoly;   // Rational — exact reduced int64 fraction
 import nimblecas.rng;       // counter-based RNG for RQMC randomization
 import nimblecas.parallel;  // deterministic, order-preserving fork-join runtime (TBB/standard library/serial)
@@ -189,6 +190,12 @@ auto van_der_corput(std::uint64_t n, std::uint64_t base) -> Result<double> {
 
 namespace {
 
+// Whether N points in `dimension` coordinates, `replications` times over, are more than the limit for the work.
+[[nodiscard]] auto too_much(std::size_t dimension, std::uint64_t N, std::uint64_t replications = 1) -> bool {
+    return dimension > kMaxQmcDimension ||
+           static_cast<double>(dimension) * static_cast<double>(N) * static_cast<double>(replications) > static_cast<double>(kMaxQmcCoordinates);
+}
+
 // The point of index n, with one base for each coordinate.
 [[nodiscard]] auto halton_in(std::span<const std::uint64_t> bases, std::uint64_t n) -> Result<std::vector<double>> {
     return try_transform(bases, [n](std::uint64_t base) { return van_der_corput(n, base); });
@@ -200,11 +207,17 @@ namespace {
 }  // namespace
 
 auto halton_point_rational(std::uint64_t n, std::size_t dimension) -> Result<std::vector<Rational>> {
-    return dimension == 0 ? make_error<std::vector<Rational>>(MathError::domain_error) : exact_halton_in(first_primes(dimension), n);
+    if (dimension == 0 || too_much(dimension, 1)) {
+        return make_error<std::vector<Rational>>(dimension == 0 ? MathError::domain_error : MathError::not_implemented);
+    }
+    return exact_halton_in(first_primes(dimension), n);
 }
 
 auto halton_point(std::uint64_t n, std::size_t dimension) -> Result<std::vector<double>> {
-    return dimension == 0 ? make_error<std::vector<double>>(MathError::domain_error) : halton_in(first_primes(dimension), n);
+    if (dimension == 0 || too_much(dimension, 1)) {
+        return make_error<std::vector<double>>(dimension == 0 ? MathError::domain_error : MathError::not_implemented);
+    }
+    return halton_in(first_primes(dimension), n);
 }
 
 // --- Hammersley -------------------------------------------------------------
@@ -217,6 +230,9 @@ auto hammersley_point_rational(std::uint64_t i, std::uint64_t total_n, std::size
     if (i > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()) ||
         total_n > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())) {
         return make_error<std::vector<Rational>>(MathError::overflow);
+    }
+    if (too_much(dimension, 1)) {
+        return make_error<std::vector<Rational>>(MathError::not_implemented);
     }
     std::vector<Rational> point;
     point.reserve(dimension);
@@ -240,6 +256,9 @@ auto hammersley_point(std::uint64_t i, std::uint64_t total_n, std::size_t dimens
     if (dimension == 0 || total_n == 0) {
         return make_error<std::vector<double>>(MathError::domain_error);
     }
+    if (too_much(dimension, 1)) {
+        return make_error<std::vector<double>>(MathError::not_implemented);
+    }
     std::vector<double> point;
     point.reserve(dimension);
     point.push_back(static_cast<double>(i) / static_cast<double>(total_n));
@@ -258,7 +277,7 @@ auto hammersley_point(std::uint64_t i, std::uint64_t total_n, std::size_t dimens
 // --- Sobol' -----------------------------------------------------------------
 
 auto sobol_point_rational(std::uint64_t n, std::size_t dimension) -> Result<std::vector<Rational>> {
-    if (dimension == 0) {
+    if (dimension == 0 || dimension > sobol_max_dim) {
         return make_error<std::vector<Rational>>(MathError::domain_error);
     }
     if (n > 0xFFFFFFFFULL) {  // 32-bit resolution
@@ -272,7 +291,7 @@ auto sobol_point_rational(std::uint64_t n, std::size_t dimension) -> Result<std:
 }
 
 auto sobol_point(std::uint64_t n, std::size_t dimension) -> Result<std::vector<double>> {
-    if (dimension == 0) {
+    if (dimension == 0 || dimension > sobol_max_dim) {
         return make_error<std::vector<double>>(MathError::domain_error);
     }
     if (n > 0xFFFFFFFFULL) {
@@ -324,9 +343,13 @@ auto qmc_integrate(const ScalarField& f, std::size_t dimension, std::uint64_t N)
     if (dimension == 0 || N == 0) {
         return make_error<double>(MathError::domain_error);
     }
+    if (too_much(dimension, N)) {
+        return make_error<double>(MathError::not_implemented);
+    }
     const std::vector<std::uint64_t> bases = first_primes(dimension);
     double sum = 0.0;
-    return try_for_each(std::views::iota(std::uint64_t{1}, N + 1), [&](std::uint64_t n) -> Result<void> {  // skip index 0 (origin)
+    return try_for_each(std::views::iota(std::uint64_t{0}, N), [&](std::uint64_t before) -> Result<void> {  // skip index 0 (origin)
+        const std::uint64_t n = before + 1;
         return halton_in(bases, n).transform([&](const auto& pt) { sum += f(std::span<const double>{pt}); });
     }).and_then([&]() -> Result<double> { return sum / static_cast<double>(N); });
 }
@@ -339,9 +362,13 @@ auto qmc_integrate_exact(const RationalField& f, std::size_t dimension, std::uin
     if (N > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())) {
         return make_error<Rational>(MathError::overflow);
     }
+    if (too_much(dimension, N)) {
+        return make_error<Rational>(MathError::not_implemented);
+    }
     const std::vector<std::uint64_t> bases = first_primes(dimension);
     Rational sum{};  // 0/1
-    return try_for_each(std::views::iota(std::uint64_t{1}, N + 1), [&](std::uint64_t n) -> Result<void> {
+    return try_for_each(std::views::iota(std::uint64_t{0}, N), [&](std::uint64_t before) -> Result<void> {
+        const std::uint64_t n = before + 1;
         return exact_halton_in(bases, n).and_then([&](const auto& pt) { return f(std::span<const Rational>{pt}); }).and_then([&](const auto& fv) { return sum.add(fv); }).transform(assign_to(sum));
     }).and_then([&]() -> Result<Rational> { return sum.divide(Rational::from_int(static_cast<std::int64_t>(N))); });
 }
@@ -370,7 +397,8 @@ namespace {
     double sum = 0.0;
     std::vector<double> x(dimension);
     const std::vector<std::uint64_t> bases = first_primes(dimension);
-    return try_for_each(std::views::iota(std::uint64_t{1}, N + 1), [&](std::uint64_t n) -> Result<void> {
+    return try_for_each(std::views::iota(std::uint64_t{0}, N), [&](std::uint64_t before) -> Result<void> {
+        const std::uint64_t n = before + 1;
         return halton_in(bases, n).transform([&](const auto& pt) {
             for (std::size_t j = 0; j < dimension; ++j) {
                 const double v = pt[j] + shift[j];   // in [0, 2)
@@ -412,6 +440,9 @@ auto rqmc_integrate(const ScalarField& f, std::size_t dimension, std::uint64_t N
     if (dimension == 0 || N == 0 || replications < 2) {
         return make_error<RqmcResult>(MathError::domain_error);
     }
+    if (too_much(dimension, N, replications)) {
+        return make_error<RqmcResult>(MathError::not_implemented);
+    }
 
     const Rng base = Rng::seeded(seed);
     std::vector<double> estimates;
@@ -428,6 +459,9 @@ auto parallel_qmc_integrate(const ScalarField& f, std::size_t dimension, std::ui
     -> Result<double> {
     if (dimension == 0 || N == 0) {
         return make_error<double>(MathError::domain_error);
+    }
+    if (too_much(dimension, N) || N > kMaxParallelPoints) {
+        return make_error<double>(MathError::not_implemented);
     }
 
     // Evaluate the N Halton points (indices 1..N; index 0 = origin is skipped) in parallel.
@@ -453,6 +487,9 @@ auto parallel_rqmc_integrate(const ScalarField& f, std::size_t dimension, std::u
     -> Result<RqmcResult> {
     if (dimension == 0 || N == 0 || replications < 2) {
         return make_error<RqmcResult>(MathError::domain_error);
+    }
+    if (too_much(dimension, N, replications)) {
+        return make_error<RqmcResult>(MathError::not_implemented);
     }
 
     const Rng base = Rng::seeded(seed);
@@ -484,13 +521,16 @@ auto rqmc_shard(const ScalarField& f, std::size_t dimension, std::uint64_t N,
         total_replications == 0) {
         return make_error<RqmcShardResult>(MathError::domain_error);
     }
+    if (too_much(dimension, N, total_replications)) {
+        return make_error<RqmcShardResult>(MathError::not_implemented);
+    }
 
     const Rng base = Rng::seeded(seed);
 
     // Global replication indices this shard owns: strided (round-robin) i % num_shards == shard.
     std::vector<std::uint64_t> indices;
-    for (std::uint64_t i = shard_index; i < total_replications; i += num_shards) {
-        indices.push_back(i);
+    for (std::uint64_t left = shard_index < total_replications ? total_replications - shard_index : 0; left > 0; left -= std::min(left, num_shards)) {
+        indices.push_back(total_replications - left);
     }
     const std::uint64_t local_count = static_cast<std::uint64_t>(indices.size());
 

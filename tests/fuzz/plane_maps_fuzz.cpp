@@ -23,7 +23,7 @@ using i64 = std::int64_t;
 using Numbers = std::vector<i64>;
 
 auto holds(bool condition, std::string_view what) -> fuzz::Verdict { return condition ? fuzz::pass() : fuzz::Verdict{std::string{what}}; }
-auto q(i64 n, i64 d = 1) -> BigRational { return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value(); }
+auto q(i64 n, i64 d = 1) -> BigRational { return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value_or(BigRational::from_int(-987654321)); }
 auto z(i64 n, i64 d = 1) -> RootSum { return RootSum::from_rational(q(n, d)); }
 auto point(const Numbers& n, std::size_t i) -> PlanePoint { return plane_point(q(n.at(2 * i)), q(n.at(2 * i + 1))); }
 auto map_of(const Numbers& m) -> PlaneMap { return {.rows = {{{z(m.at(0)), z(m.at(1)), z(m.at(2))}, {z(m.at(3)), z(m.at(4)), z(m.at(5))}, {z(m.at(6)), z(m.at(7)), z(m.at(8))}}}}; }
@@ -45,8 +45,9 @@ auto simple_maps(const Numbers& n, i64 a, i64 b, i64 c, i64 k) -> fuzz::Verdict 
         return "translation";
     }
     const PlaneMap turn = plane_rotation(centre, angle_of_steps(k));
-    const PlanePoint image = map_point(turn, p).value();
-    if (squared_distance(image, centre) != squared_distance(p, centre) || map_point(turn, centre) != centre || (p != centre && angle_at(p, centre, image) != angle_of_steps(k))) {
+    const auto image = map_point(turn, p);
+    if (!image) { return "map_point gives an error"; }
+    if (squared_distance(*image, centre) != squared_distance(p, centre) || map_point(turn, centre) != centre || (p != centre && angle_at(p, centre, *image) != angle_of_steps(k))) {
         return "rotation";
     }
     const auto scaled = plane_scaling(centre, factor);
@@ -58,15 +59,17 @@ auto simple_maps(const Numbers& n, i64 a, i64 b, i64 c, i64 k) -> fuzz::Verdict 
     if (a == 0 && b == 0) {
         return holds(refused(stretch) && refused(shear), "no axis");
     }
-    const PlanePoint foot = foot_on_line(axis, p).value();
-    if (k == 0 ? !refused(stretch) : map_point(*stretch, p) != point_between(foot, p, factor)) {
+    const auto foot = foot_on_line(axis, p);
+    if (!foot) { return "foot_on_line gives an error"; }
+    if (k == 0 ? !refused(stretch) : map_point(*stretch, p) != point_between(*foot, p, factor)) {
         return "stretch";
     }
     // The distance from the axis stays, and the step is this distance times the factor.
-    const PlanePoint slid = map_point(*shear, p).value();
-    const i64 side = side_of_line(axis, p).value();
-    const RootSum way = (slid.x - p.x) * z(b) - (slid.y - p.y) * z(a);
-    return holds(squared_distance(slid, p) == factor * factor * squared_distance(foot, p) && way.sign() == side * factor.sign() && foot_on_line(axis, slid) == moved(foot, {.x = slid.x - p.x, .y = slid.y - p.y}), "shear");
+    const auto slid = map_point(*shear, p);
+    const auto side = side_of_line(axis, p);
+    if (!slid || !side) { return "map_point or side_of_line gives an error"; }
+    const RootSum way = (slid->x - p.x) * z(b) - (slid->y - p.y) * z(a);
+    return holds(squared_distance(*slid, p) == factor * factor * squared_distance(*foot, p) && way.sign() == *side * factor.sign() && foot_on_line(axis, *slid) == moved(*foot, {.x = slid->x - p.x, .y = slid->y - p.y}), "shear");
 }
 auto images(const Numbers& m, const Numbers& other, const Numbers& n) -> fuzz::Verdict {
     const PlaneMap f = map_of(m);
@@ -81,8 +84,9 @@ auto images(const Numbers& m, const Numbers& other, const Numbers& n) -> fuzz::V
     if (!image || image->x * z(m.at(6) * n.at(0) + m.at(7) * n.at(1) + m.at(8)) != z(m.at(0) * n.at(0) + m.at(1) * n.at(1) + m.at(2))) {
         return "image";
     }
-    const PlaneMap back = inverse_plane_map(f).value();
-    if (map_point(back, *image) != p || !same(plane_map_after(f, back), plane_translation({})) || !same(inverse_plane_map(back), f)) {
+    const auto back = inverse_plane_map(f);
+    if (!back) { return "inverse_plane_map gives an error"; }
+    if (map_point(*back, *image) != p || !same(plane_map_after(f, *back), plane_translation({})) || !same(inverse_plane_map(*back), f)) {
         return "inverse";
     }
     if (determinant(other) != 0) {
@@ -110,7 +114,9 @@ auto images(const Numbers& m, const Numbers& other, const Numbers& n) -> fuzz::V
     const PlanePoint r = point(n, 1);
     const auto far = map_point(f, r);
     if (p != r && far) {
-        const auto line = map_line(f, *line_through(p, r));
+        const auto line_through_result = line_through(p, r);
+        if (!line_through_result) { return "line_through gives an error"; }
+        const auto line = map_line(f, *line_through_result);
         if (!line || side_of_line(*line, *image) != 0 || side_of_line(*line, *far) != 0) {
             return "line";
         }
@@ -118,7 +124,7 @@ auto images(const Numbers& m, const Numbers& other, const Numbers& n) -> fuzz::V
     const auto conic = conic_through({p, r, point(n, 2), point(n, 3), point(n, 4)});
     if (conic) {
         const auto k = map_conic(f, *conic);
-        const auto all = [&](std::size_t i) { return !k || !map_point(f, point(n, i)) || conic_value(*k, *map_point(f, point(n, i))).is_zero(); };
+        const auto all = [&](std::size_t i) { return !k || map_point(f, point(n, i)).transform([&](const auto& on) { return conic_value(*k, on).is_zero(); }).value_or(true); };
         const bool affine = m.at(6) == 0 && m.at(7) == 0;
         if (!all(0) || !all(1) || !all(2) || !all(3) || !all(4) || (affine && (!k || (conic_kind(*k) != conic_kind(*conic) && conic_kind(*k) != ConicKind::circle && conic_kind(*conic) != ConicKind::circle)))) {
             return "conic";
@@ -138,15 +144,18 @@ auto affine_maps(const Numbers& n, i64 a, i64 b) -> fuzz::Verdict {
         return "three points";
     }
     const auto area = [](const std::array<PlanePoint, 3>& t) { return (t[1].x - t[0].x) * (t[2].y - t[0].y) - (t[1].y - t[0].y) * (t[2].x - t[0].x); };
-    if (*area_factor(*f) * area(from) != area(to)) {
+    const auto area_factor_result = area_factor(*f);
+    if (!area_factor_result) { return "area_factor gives an error"; }
+    if (*area_factor_result * area(from) != area(to)) {
         return "area";
     }
     // Similar if the three sides grow alike, and a motion if they stay.
     const std::array sides{squared_distance(from[0], from[1]), squared_distance(from[1], from[2]), squared_distance(from[2], from[0])};
     const std::array grown{squared_distance(to[0], to[1]), squared_distance(to[1], to[2]), squared_distance(to[2], to[0])};
     const bool similar = sides[0] * grown[1] == sides[1] * grown[0] && sides[0] * grown[2] == sides[2] * grown[0];
-    const PlaneMapKind kind = plane_map_kind(*f).value();
-    if (similar ? (sides[0] == grown[0]) != (kind < PlaneMapKind::similarity) || kind > PlaneMapKind::similarity : kind != PlaneMapKind::affine) {
+    const auto kind = plane_map_kind(*f);
+    if (!kind) { return "plane_map_kind gives an error"; }
+    if (similar ? (sides[0] == grown[0]) != (*kind < PlaneMapKind::similarity) || *kind > PlaneMapKind::similarity : *kind != PlaneMapKind::affine) {
         return "kind";
     }
     const auto fixed = affine_fixed_point(*f);
@@ -187,22 +196,24 @@ auto motions(const Numbers& n, i64 k, i64 a, i64 b, i64 c, i64 mirrored) -> fuzz
     }
     const PlaneLine axis{.a = z(a), .b = z(b), .c = z(c)};
     const PlaneMap turn = plane_rotation(point(n, 0), angle_of_steps(k));
-    const PlaneMap mirror = plane_stretch(axis, z(-1)).value();
-    if (map_point(mirror, point(n, 1)) != mirror_in_line(axis, point(n, 1))) {
+    const auto mirror = plane_stretch(axis, z(-1));
+    if (!mirror) { return "plane_stretch gives an error"; }
+    if (map_point(*mirror, point(n, 1)) != mirror_in_line(axis, point(n, 1))) {
         return "mirror";
     }
-    const PlaneMap f = mirrored == 0 ? *plane_map_after(plane_translation(point(n, 1)), turn) : *plane_map_after(mirror, turn);
-    const PlaneMotion m = plane_motion(f).value();
-    if (plane_map_kind(f) != m.kind || area_factor(f) != z(mirrored == 0 ? 1 : -1)) {
+    const PlaneMap f = (mirrored == 0 ? plane_map_after(plane_translation(point(n, 1)), turn) : plane_map_after(*mirror, turn)).value_or(PlaneMap{});
+    const auto m = plane_motion(f);
+    if (!m) { return "plane_motion gives an error"; }
+    if (plane_map_kind(f) != m->kind || area_factor(f) != z(mirrored == 0 ? 1 : -1)) {
         return "kind";
     }
     // Made again from its parts.
-    switch (m.kind) {
-        case PlaneMapKind::identity: return holds(same(f, plane_translation({})) && m.step == PlanePoint{}, "identity");
-        case PlaneMapKind::translation: return holds(same(f, plane_translation(m.step)) && m.step != PlanePoint{}, "translation");
-        case PlaneMapKind::rotation: return holds(same(f, plane_rotation(m.centre, m.angle)) && m.angle != angle_of_steps(0), "rotation");
-        case PlaneMapKind::reflection: return holds(same(f, *plane_stretch(m.axis, z(-1))) && m.step == PlanePoint{}, "reflection");
-        case PlaneMapKind::glide_reflection: return holds(same(plane_map_after(plane_translation(m.step), *plane_stretch(m.axis, z(-1))), f) && m.step != PlanePoint{} && (m.step.x * m.axis.a + m.step.y * m.axis.b).is_zero(), "glide reflection");
+    switch (m->kind) {
+        case PlaneMapKind::identity: return holds(same(f, plane_translation({})) && m->step == PlanePoint{}, "identity");
+        case PlaneMapKind::translation: return holds(same(f, plane_translation(m->step)) && m->step != PlanePoint{}, "translation");
+        case PlaneMapKind::rotation: return holds(same(f, plane_rotation(m->centre, m->angle)) && m->angle != angle_of_steps(0), "rotation");
+        case PlaneMapKind::reflection: return plane_stretch(m->axis, z(-1)).transform([&](const auto& value) -> fuzz::Verdict { return holds(same(f, value) && m->step == PlanePoint{}, "reflection"); }).value_or(fuzz::Verdict{"plane_stretch gives an error"});
+        case PlaneMapKind::glide_reflection: return plane_stretch(m->axis, z(-1)).transform([&](const auto& value) -> fuzz::Verdict { return holds(same(plane_map_after(plane_translation(m->step), value), f) && m->step != PlanePoint{} && (m->step.x * m->axis.a + m->step.y * m->axis.b).is_zero(), "glide reflection"); }).value_or(fuzz::Verdict{"plane_stretch gives an error"});
         default: return "not a motion";
     }
 }

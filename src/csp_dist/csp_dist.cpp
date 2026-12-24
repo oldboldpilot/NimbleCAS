@@ -5,6 +5,7 @@ module nimblecas.csp_dist;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.csp;
 import nimblecas.taskdag;
 import nimblecas.byte_stream;

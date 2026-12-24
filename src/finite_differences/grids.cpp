@@ -5,8 +5,8 @@ module nimblecas.finite_differences;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.stationary;
-import nimblecas.krylov;
 import nimblecas.sparse_solvers;
 
 namespace nimblecas {

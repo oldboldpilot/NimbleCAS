@@ -20,6 +20,7 @@
 //   NIMBLECAS_FUZZ_ITERATIONS  cases per function (default: the suite's)
 //   NIMBLECAS_FUZZ_ONLY        run only the tests whose name starts with this
 //   NIMBLECAS_FUZZ_TRACE       print each case before running it, to locate a crash
+//   NIMBLECAS_FUZZ_COUNTS      print how many cases reached a value, or were not skipped by a law
 //
 // A case that runs longer than the time limit is reported by a watchdog, which then ends the
 // process: a function that does not return cannot be stopped in any other way.
@@ -28,7 +29,6 @@ export module nimblecas.fuzz;
 
 import std;
 import nimblecas.core;
-import nimblecas.testing;
 
 export namespace nimblecas::fuzz {
 
@@ -247,6 +247,7 @@ struct Settings {
     std::uint64_t seed;
     std::size_t iterations;
     bool trace;
+    bool counts;
     std::string only;
     std::chrono::seconds time_limit;
 
@@ -378,6 +379,9 @@ public:
     static constexpr std::string_view kSkipped = "<skipped>";
 
 private:
+    // Takes one outcome and what it is about. nimblecas.testing prints it, which this interface does not need to know.
+    using Report = std::function<void(bool, std::string_view)>;
+
     template <class P, class... Ds>
     auto add(std::string name, P property, Ds... domains) -> Suite& {
         if (!name.starts_with(settings_.only)) {
@@ -385,8 +389,8 @@ private:
         }
         const std::uint64_t seed = case_seed(name);
         cases_.emplace_back(name, [settings = settings_, seed, name, property,
-                           ds = std::tuple{std::move(domains)...}](testing::TestContext& t) {
-            explore(t, settings, seed, name, property, ds);
+                           ds = std::tuple{std::move(domains)...}](const Report& report) {
+            explore(report, settings, seed, name, property, ds);
         });
         return *this;
     }
@@ -445,7 +449,7 @@ private:
     }
 
     template <class P, class Ds>
-    static auto explore(testing::TestContext& t, const Settings& settings, std::uint64_t seed,
+    static auto explore(const Report& report, const Settings& settings, std::uint64_t seed,
                         const std::string& name, const P& property, const Ds& domains) -> void {
         Source source(seed);
         Tally tally;
@@ -467,30 +471,33 @@ private:
                 }
                 watchdog.watch(call);
                 if (!judge(property, tally, args)) {
-                    t.expect(true, name);
+                    report(true, name);
                     continue;
                 }
                 const auto small = shrink(property, args, domains);
                 Tally ignored;
                 const Verdict why = judge(property, ignored, small);
-                t.expect(false, std::format("{}: {} [seed {}, case {}, found as {}]",
+                report(false, std::format("{}: {} [seed {}, case {}, found as {}]",
                                             call_text(name, small), why.value_or("(unstable)"),
                                             settings.seed, i, call));
                 return;
             }
         } catch (const std::exception& e) {
-            t.expect(false, std::format("{}: threw {} [seed {}, case {}]", name, e.what(),
+            report(false, std::format("{}: threw {} [seed {}, case {}]", name, e.what(),
                                         settings.seed, i));
             return;
         }
-        t.expect(tally.values > 0,
+        if (settings.counts) {
+            std::println(std::cout, "[COUNT] {}: {} of {}", name, tally.values, settings.iterations);
+        }
+        report(tally.values > 0,
                  std::format("{}: none of the {} cases reached a value; the domains are wrong",
                              name, settings.iterations));
     }
 
     std::string name_;
     Settings settings_;
-    std::vector<std::pair<std::string, testing::TestSuite::TestFn>> cases_;
+    std::vector<std::pair<std::string, std::function<void(const Report&)>>> cases_;
 };
 
 // The verdict of a law that says nothing about these arguments.

@@ -5,6 +5,7 @@ module nimblecas.contour_integrals;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.symbolic;
 import nimblecas.simplify;
 import nimblecas.bigrational;
@@ -12,6 +13,7 @@ import nimblecas.bigratpoly;
 import nimblecas.quadrature;
 import nimblecas.expr_operators;
 import nimblecas.tensor_algebra;
+import nimblecas.tensor_algebra.zero;
 import nimblecas.complex_expressions;
 import nimblecas.singularities;
 

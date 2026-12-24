@@ -93,7 +93,6 @@ export module nimblecas.bigsplitfield;
 import std;
 import nimblecas.core;
 import nimblecas.bigratpoly;
-import nimblecas.bigrational;
 import nimblecas.bigalgnum;
 import nimblecas.bigalgpoly;
 

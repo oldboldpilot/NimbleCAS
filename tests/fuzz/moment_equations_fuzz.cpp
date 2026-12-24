@@ -3,22 +3,24 @@
 
 import std;
 import nimblecas.core;
-import nimblecas.ratpoly;
 import nimblecas.bigrational;
 import nimblecas.symbolic;
 import nimblecas.diff;
-import nimblecas.simplify;
 import nimblecas.stochastic_calculus;
 import nimblecas.moment_equations;
 import nimblecas.expr_operators;
 import nimblecas.expr_points;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.symbolic;
+import nimblecas.fuzz_exact.values;
 
 using namespace nimblecas;
 using testing::same_values;
 
 namespace {
+
+// The fallback is no right answer, so a check that meets it fails.
+auto expr_ratio(std::int64_t n, std::int64_t d) -> Expr { return Expr::rational(n, d).value_or(Expr::symbol("missing")); }
 
 auto holds(bool condition, const std::string& what) -> fuzz::Verdict { return condition ? fuzz::pass() : fuzz::Verdict{what}; }
 auto n(std::int64_t v) -> Expr { return Expr::integer(v); }
@@ -26,7 +28,7 @@ auto s(std::string_view name) -> Expr { return Expr::symbol(std::string{name}); 
 
 // The moments of the linear equation, known in closed form, satisfy the equations.
 auto linear(std::int64_t a, std::int64_t c, std::int64_t b, std::int64_t d, std::int64_t x0) -> fuzz::Verdict {
-    const Expr rate = Expr::rational(2 * a + 1, 3).value();  // keeps the exponents apart
+    const Expr rate = expr_ratio(2 * a + 1, 3);  // keeps the exponents apart
     const Sde sde{.variables = {"x"}, .drift = {rate * s("x") + n(c)}, .noise = {{n(b) * s("x") + n(d)}}};
     const auto known = linear_sde_moments(rate, n(c), n(b), n(d), n(x0));
     const auto system = moment_equations(sde, 2);
