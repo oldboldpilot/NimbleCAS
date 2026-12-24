@@ -21,6 +21,7 @@ auto bind_askey_scheme(Library& library) -> void;
 auto bind_association_rules(Library& library) -> void;
 auto bind_astro_time(Library& library) -> void;
 auto bind_astrodynamics(Library& library) -> void;
+auto bind_attitude_control(Library& library) -> void;
 auto bind_backtracking(Library& library) -> void;
 auto bind_bandsolve(Library& library) -> void;
 auto bind_bayes(Library& library) -> void;
@@ -382,6 +383,7 @@ auto bind_all(Library& library) -> void {
     bind_association_rules(library);
     bind_astro_time(library);
     bind_astrodynamics(library);
+    bind_attitude_control(library);
     bind_backtracking(library);
     bind_bandsolve(library);
     bind_bayes(library);
