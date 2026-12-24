@@ -83,21 +83,6 @@ auto combined(std::vector<MvTerm> a, std::vector<MvTerm> b) -> std::vector<MvTer
     return out;
 }
 
-// The product of two lists of terms in canonical form, the first not empty: half and half.
-auto product(std::span<const MvTerm> a, std::span<const MvTerm> b) -> std::vector<MvTerm> {
-    if (a.size() > 1) {
-        const std::size_t half = a.size() / 2;
-        return combined(product(a.first(half), b), product(a.subspan(half), b));
-    }
-    std::vector<MvTerm> row;
-    row.reserve(b.size());
-    for (const MvTerm& t : b) {
-        row.push_back({a.front().mon.multiply(t.mon), a.front().coeff.multiply(t.coeff)});
-    }
-    sort_terms(row);
-    return collected(std::move(row));
-}
-
 }  // namespace
 
 auto Monomial::grevlex(const Monomial& a, const Monomial& b) -> std::strong_ordering {
@@ -266,7 +251,20 @@ auto MvPoly::operator-(const MvPoly& rhs) const -> MvPoly {
 }
 
 auto MvPoly::operator*(const MvPoly& rhs) const -> MvPoly {
-    return is_zero() || rhs.is_zero() ? zero() : in_order(product(terms_, rhs.terms_));
+    if (is_zero() || rhs.is_zero()) {
+        return zero();
+    }
+    if (auto terms = packed_product(*this, rhs)) {
+        return in_order(*std::move(terms));
+    }
+    // Exponents from 2^31 on, which saturate at the end of the range.
+    std::vector<MvTerm> terms;
+    for (const MvTerm& x : terms_) {
+        for (const MvTerm& y : rhs.terms_) {
+            terms.push_back({x.mon.multiply(y.mon), x.coeff.multiply(y.coeff)});
+        }
+    }
+    return from_terms(std::move(terms));
 }
 
 auto MvPoly::scalar_mul(const BigRational& s) const -> MvPoly {
@@ -345,32 +343,7 @@ auto exact_divide(const MvPoly& a, const MvPoly& b) -> Result<MvPoly> {
         return MvPoly::zero();
     }
 
-    MvPoly rem = a;
-    std::vector<MvTerm> quot_terms;
-    const Monomial& lt_b = b.leading_monomial();
-    const BigRational& lc_b = b.leading_coeff();
-    return lc_b.reciprocal().and_then([&](const auto& inv_lc_b) -> Result<MvPoly> {
-
-        // Every step removes the leading term, but the steps and the remainder can both be huge.
-        std::size_t work = 0;
-        while (!rem.is_zero()) {
-            work += rem.terms().size() + b.terms().size() + 16;
-            if (work > kMaxMvDivisionWork) {
-                return make_error<MvPoly>(MathError::not_implemented);
-            }
-            const Monomial& lt_r = rem.leading_monomial();
-            auto qm = lt_r.divide_exact(lt_b);
-            if (!qm) {
-                return make_error<MvPoly>(MathError::domain_error);
-            }
-            const BigRational qc = rem.leading_coeff().multiply(inv_lc_b);
-            MvPoly sub_poly = MvPoly::from_terms({MvTerm{*qm, qc}});
-            quot_terms.push_back(MvTerm{std::move(*qm), qc});
-            rem = rem - (sub_poly * b);
-        }
-
-        return MvPoly::from_terms(std::move(quot_terms));
-    });
+    return packed_quotient(a, b).value_or(make_error<std::vector<MvTerm>>(MathError::not_implemented)).transform(MvPoly::from_terms);
 }
 
 namespace {
