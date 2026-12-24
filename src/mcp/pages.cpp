@@ -378,6 +378,9 @@ constexpr unsigned char page_draw[] = {
 constexpr unsigned char page_dsp[] = {
 #embed "../../docs/reference/dsp.md"
 };
+constexpr unsigned char page_dual_tree[] = {
+#embed "../../docs/reference/dual_tree.md"
+};
 constexpr unsigned char page_dynamics[] = {
 #embed "../../docs/reference/dynamics.md"
 };
@@ -1116,6 +1119,9 @@ constexpr unsigned char page_q_products[] = {
 constexpr unsigned char page_qmc[] = {
 #embed "../../docs/reference/qmc.md"
 };
+constexpr unsigned char page_qr_updates[] = {
+#embed "../../docs/reference/qr_updates.md"
+};
 constexpr unsigned char page_qrschur[] = {
 #embed "../../docs/reference/qrschur.md"
 };
@@ -1142,6 +1148,9 @@ constexpr unsigned char page_quaternion[] = {
 };
 constexpr unsigned char page_railway[] = {
 #embed "../../docs/reference/railway.md"
+};
+constexpr unsigned char page_random_matrices[] = {
+#embed "../../docs/reference/random_matrices.md"
 };
 constexpr unsigned char page_random_sampling[] = {
 #embed "../../docs/reference/random_sampling.md"
@@ -1488,6 +1497,9 @@ constexpr unsigned char page_webkernel[] = {
 constexpr unsigned char page_weyl_algebra[] = {
 #embed "../../docs/reference/weyl_algebra.md"
 };
+constexpr unsigned char page_wide_dense[] = {
+#embed "../../docs/reference/wide_dense.md"
+};
 constexpr unsigned char page_wide_linear_ode[] = {
 #embed "../../docs/reference/wide_linear_ode.md"
 };
@@ -1673,6 +1685,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/doubledouble.md", .bytes = page_doubledouble},
         {.path = "docs/reference/draw.md", .bytes = page_draw},
         {.path = "docs/reference/dsp.md", .bytes = page_dsp},
+        {.path = "docs/reference/dual_tree.md", .bytes = page_dual_tree},
         {.path = "docs/reference/dynamics.md", .bytes = page_dynamics},
         {.path = "docs/reference/dyson_series.md", .bytes = page_dyson_series},
         {.path = "docs/reference/eigen.md", .bytes = page_eigen},
@@ -1919,6 +1932,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/q_polynomials.md", .bytes = page_q_polynomials},
         {.path = "docs/reference/q_products.md", .bytes = page_q_products},
         {.path = "docs/reference/qmc.md", .bytes = page_qmc},
+        {.path = "docs/reference/qr_updates.md", .bytes = page_qr_updates},
         {.path = "docs/reference/qrschur.md", .bytes = page_qrschur},
         {.path = "docs/reference/quadrature.md", .bytes = page_quadrature},
         {.path = "docs/reference/quadrics.md", .bytes = page_quadrics},
@@ -1928,6 +1942,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/quantum_stochastic.md", .bytes = page_quantum_stochastic},
         {.path = "docs/reference/quaternion.md", .bytes = page_quaternion},
         {.path = "docs/reference/railway.md", .bytes = page_railway},
+        {.path = "docs/reference/random_matrices.md", .bytes = page_random_matrices},
         {.path = "docs/reference/random_sampling.md", .bytes = page_random_sampling},
         {.path = "docs/reference/random_tests.md", .bytes = page_random_tests},
         {.path = "docs/reference/random_variables.md", .bytes = page_random_variables},
@@ -2043,6 +2058,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/webexport.md", .bytes = page_webexport},
         {.path = "docs/reference/webkernel.md", .bytes = page_webkernel},
         {.path = "docs/reference/weyl_algebra.md", .bytes = page_weyl_algebra},
+        {.path = "docs/reference/wide_dense.md", .bytes = page_wide_dense},
         {.path = "docs/reference/wide_linear_ode.md", .bytes = page_wide_linear_ode},
         {.path = "docs/reference/wide_pencil.md", .bytes = page_wide_pencil},
         {.path = "docs/reference/wide_tridiagonal.md", .bytes = page_wide_tridiagonal},

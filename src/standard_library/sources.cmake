@@ -77,6 +77,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_doubledouble.cpp
   src/standard_library/bind_draw.cpp
   src/standard_library/bind_dsp.cpp
+  src/standard_library/bind_dual_tree.cpp
   src/standard_library/bind_dynamics.cpp
   src/standard_library/bind_dyson_series.cpp
   src/standard_library/bind_eigen.cpp
@@ -263,6 +264,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_quantities.cpp
   src/standard_library/bind_quantum.cpp
   src/standard_library/bind_quantum_states.cpp
+  src/standard_library/bind_random_matrices.cpp
   src/standard_library/bind_random_tests.cpp
   src/standard_library/bind_random_variables.cpp
   src/standard_library/bind_ratint.cpp
@@ -350,6 +352,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_wave_mechanics.cpp
   src/standard_library/bind_wavelet_design.cpp
   src/standard_library/bind_wavelets.cpp
+  src/standard_library/bind_wavelets_filters.cpp
   src/standard_library/bind_webexport.cpp
   src/standard_library/bind_yieldcurve.cpp
   src/standard_library/bind_zero_test.cpp
@@ -444,6 +447,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_doubledouble
   nimblecas_draw
   nimblecas_dsp
+  nimblecas_dual_tree
   nimblecas_dynamics
   nimblecas_dyson_series
   nimblecas_eigen
@@ -631,6 +635,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_quantities
   nimblecas_quantum
   nimblecas_quantum_states
+  nimblecas_random_matrices
   nimblecas_random_tests
   nimblecas_random_variables
   nimblecas_ratint
