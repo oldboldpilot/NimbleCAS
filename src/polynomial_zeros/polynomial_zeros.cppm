@@ -7,7 +7,7 @@
 // Simultaneous inclusion of the zeros of a polynomial). All of it is ball arithmetic, repeated with more bits until the discs are small enough.
 //
 // A zero on the circle cannot be told by its digits. But then it is a zero of the polynomial with the zeros 1 / conj(z) too, whose common part with p
-// is found exactly; and a zero of that whose mirror image can be no other one is on the circle.
+// is found exactly; and a zero of that whose disc meets the circle, far from the other discs, is its own mirror image and on the circle.
 //
 // nimblecas.certified_roots does the same for coefficients in double precision.
 
@@ -28,6 +28,11 @@ struct PolynomialZero {
 // 2^-prec max(1, |z|). Rational zeros are not exact, but for 0. domain_error for the polynomial 0 and prec < 2; not_implemented for a degree above 150 and
 // prec > 10000; not_converged where the zeros are not told apart with 60000 bits.
 [[nodiscard]] auto polynomial_zeros(const ExactComplexPoly& p, std::int64_t prec) -> Result<std::vector<PolynomialZero>>;
+
+// The proof alone, for approximations of the zeros from elsewhere, as many as the degree and all different: discs about the middles of the points, with one
+// zero of p in each, more than 8 (r_i + r_j) apart. domain_error for another number of points, not_converged where the discs are not that far apart, as for
+// multiple zeros and poor approximations.
+[[nodiscard]] auto zero_discs(const ExactComplexPoly& p, const std::vector<balls::ComplexBall>& points) -> Result<std::vector<balls::ComplexBall>>;
 
 struct ZerosByCircle {
     std::vector<PolynomialZero> inside;   // |z| < 1
