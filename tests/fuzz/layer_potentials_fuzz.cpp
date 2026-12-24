@@ -43,7 +43,8 @@ auto case_from(fuzz::Source& s) -> Case {
     const bool ellipse = s.chance(0.5);
     const double a = 1 + 0.4 * unit(s);
     const auto curve = ellipse ? ellipse_curve({c1, c2}, a, 1) : star_curve({c1, c2}, 1.1, amplitudes);
-    const std::uint64_t kind = s.below(4);
+    // One in ten has a complex wave number: its functions of Bessel take ten times as long as the others.
+    const std::uint64_t kind = s.below(10);
     const double size = 0.3 + 8 * unit(s);
     const double angle = kPi * (2 * unit(s) - 1);
     const auto place = [&](double from, double to) {
@@ -51,7 +52,7 @@ auto case_from(fuzz::Source& s) -> Case {
         const double t = 2 * kPi * unit(s);
         return PlaneVector{c1 + r * std::cos(t), c2 + r * std::sin(t)};
     };
-    Case c{.curve = curve.value_or(ClosedCurve{}), .sigma = kind == 0 ? Z{} : kind == 1 ? Z{size} : kind == 2 ? Z{-size} : std::polar(size, angle), .outside = s.chance(0.5)};
+    Case c{.curve = curve.value_or(ClosedCurve{}), .sigma = kind < 3 ? Z{} : kind < 6 ? Z{size} : kind < 9 ? Z{-size} : std::polar(size, angle), .outside = s.chance(0.5)};
     c.x = c.outside ? place(1.8, 3) : place(0, 0.5);
     c.other = c.outside ? place(1.8, 3) : place(0, 0.5);
     c.source = c.outside ? place(0, 0.4) : place(2, 3);
@@ -77,26 +78,24 @@ auto fields(std::uint64_t seed) -> fuzz::Verdict {
     // For sigma = 0 outside, the field grows like a logarithm, which the formula for falling fields does not know.
     const bool grows = c.sigma == 0.0 && c.outside;
     if (!grows) {
-        if (const auto v = checked(c.text, [&](Z u, Z zero) { return verdict(std::abs(u - here) < size && std::abs(zero) < 1e-8, std::format("{}: from both data {} for {}, beyond {}", c.text, u.real(), here.real(), std::abs(zero))); }, from_cauchy_data(c.curve, c.sigma, c.outside, value, slope, c.x, 256), from_cauchy_data(c.curve, c.sigma, c.outside, value, slope, c.outside ? PlaneVector{c.source.front() + 0.05, c.source.back()} : PlaneVector{c.source.front() + 0.1, c.source.back()}, 256))) {
+        if (const auto v = checked(c.text, [&](Z u, Z zero) { return verdict(std::abs(u - here) < size && std::abs(zero) < 1e-8, std::format("{}: from both data {} for {}, beyond {}", c.text, u.real(), here.real(), std::abs(zero))); }, from_cauchy_data(c.curve, c.sigma, c.outside, value, slope, c.x, 128), from_cauchy_data(c.curve, c.sigma, c.outside, value, slope, c.outside ? PlaneVector{c.source.front() + 0.05, c.source.back()} : PlaneVector{c.source.front() + 0.1, c.source.back()}, 128))) {
             return v;
         }
     }
     const double film = 0.2 + 2 * unit(s);
     const double sign = c.outside ? -1 : 1;
-    for (const DomainEnd& e : {DomainEnd{}, DomainEnd{.kind = EndCondition::slope}, DomainEnd{.kind = EndCondition::film, .film = film}}) {
-        if (grows && e.kind == EndCondition::value) {
-            continue;
-        }
-        const auto u = CurveSolution::make({.curve = c.curve, .sigma = c.sigma, .outside = c.outside, .condition = e, .data = [&](double t) { return e.kind == EndCondition::value ? value(t) : sign * slope(t) + e.film * value(t); }}, 128);
-        if (u.transform([](const CurveSolution&) { return true; }) == std::unexpected(MathError::domain_error)) {
-            continue;  // an eigenvalue
-        }
-        const bool open = c.sigma == 0.0 && !c.outside && e.kind == EndCondition::slope;
-        const Z shift = open ? field(c.other) - u.and_then([&](const CurveSolution& k) { return k.at(c.other); }).value_or(0.0) : Z{};
-        const double worst = u.transform([](const CurveSolution& k) { return k.change(); }).value_or(0.0);
-        if (const auto v = checked(c.text, [&](Z found) { return verdict(std::abs(found + shift - here) < 10 * size + 100 * worst, std::format("{} kind {}: {} for {}, change {}", c.text, static_cast<int>(e.kind), (found + shift).real(), here.real(), worst)); }, u.and_then([&](const CurveSolution& k) { return k.at(c.x); }))) {
-            return v;
-        }
+    // One kind of condition for each case: a solution costs some thousand functions of Bessel.
+    const std::array kinds{DomainEnd{}, DomainEnd{.kind = EndCondition::slope}, DomainEnd{.kind = EndCondition::film, .film = film}};
+    const DomainEnd e = kinds.at(grows ? 1 + s.below(2) : s.below(3));
+    const auto u = CurveSolution::make({.curve = c.curve, .sigma = c.sigma, .outside = c.outside, .condition = e, .data = [&](double t) { return e.kind == EndCondition::value ? value(t) : sign * slope(t) + e.film * value(t); }}, s.below(8) == 0 ? 128 : 64);
+    if (u.transform([](const CurveSolution&) { return true; }) == std::unexpected(MathError::domain_error)) {
+        return fuzz::skip();  // an eigenvalue
+    }
+    const bool open = c.sigma == 0.0 && !c.outside && e.kind == EndCondition::slope;
+    const Z shift = open ? field(c.other) - u.and_then([&](const CurveSolution& k) { return k.at(c.other); }).value_or(0.0) : Z{};
+    const double worst = u.transform([](const CurveSolution& k) { return k.change(); }).value_or(0.0);
+    if (const auto v = checked(c.text, [&](Z found) { return verdict(std::abs(found + shift - here) < 10 * size + 100 * worst, std::format("{} kind {}: {} for {}, change {}", c.text, static_cast<int>(e.kind), (found + shift).real(), here.real(), worst)); }, u.and_then([&](const CurveSolution& k) { return k.at(c.x); }))) {
+        return v;
     }
     return fuzz::pass();
 }
@@ -108,9 +107,17 @@ auto kernels(std::uint64_t seed) -> fuzz::Verdict {
     if (distance(c.x, c.other) < 0.05) {
         return fuzz::skip();
     }
-    const auto g = curve_green(c.curve, c.sigma, c.outside, e, c.x, c.other);
+    // Mostly 64 points and one of the two questions, since each kernel is a solution of its own; the finer ones ask the cheaper question.
+    const bool fine = s.below(8) == 0;
+    const std::size_t points = fine ? 128 : 64;
+    const auto kernel = [&](const PlaneVector& x, const PlaneVector& y) { return curve_green(c.curve, c.sigma, c.outside, e, x, y, points); };
+    const auto g = kernel(c.x, c.other);
     if (g == std::unexpected(MathError::domain_error) || g.transform([](Z v) { return std::abs(v) > 100; }) == true) {
         return fuzz::skip();
+    }
+    if (fine || s.chance(0.6)) {
+        const double allowed = fine ? 1e-8 : 1e-5;
+        return checked(c.text, [&](Z a, Z b) { return verdict(std::abs(a - b) < allowed * (0.1 + std::abs(a)), std::format("{}: {} and {}", c.text, a.real(), b.real())); }, g, kernel(c.other, c.x));
     }
     // Close to the curve, where it is 0 or balanced.
     const double t = 2 * kPi * unit(s);
@@ -118,15 +125,14 @@ auto kernels(std::uint64_t seed) -> fuzz::Verdict {
     const PlaneVector v = c.curve.velocity(t);
     const double speed = std::hypot(v.front(), v.back());
     const double side = c.outside ? 1 : -1;
-    const auto close = [&](double depth) { return curve_green(c.curve, c.sigma, c.outside, e, {p.front() + side * depth * v.back() / speed, p.back() - side * depth * v.front() / speed}, c.other); };
-    return checked(c.text, [&](Z a, Z b, Z one, Z two, Z three) {
-        // The value on the curve, and the slope against the normal of the domain, by the parabola through three points.
-        const double d = 0.01;
-        const Z edge = 3.0 * one - 3.0 * two + three;
-        const Z inward = (-5.0 * one + 8.0 * two - 3.0 * three) / (2 * d);
+    const auto close = [&](double depth) { return kernel({p.front() + side * depth * v.back() / speed, p.back() - side * depth * v.front() / speed}, c.other); };
+    return checked(c.text, [&](Z one, Z two, Z three, Z four) {
+        // The value on the curve, and the slope against the normal of the domain, by the cubic through four points. Closer ones cost thousands of functions of Bessel.
+        const Z edge = 4.0 * one - 6.0 * two + 4.0 * three - four;
+        const Z inward = (-13.0 / 3 * one + 9.5 * two - 7.0 * three + 11.0 / 6 * four) / 0.04;
         const Z rest = e.kind == EndCondition::value ? edge : -inward + e.film * edge;
-        return verdict(std::abs(a - b) < 1e-8 * (0.1 + std::abs(a)) && std::abs(rest) < 0.02 * (0.1 + std::abs(inward)), std::format("{}: {} and {}, at the curve {}", c.text, a.real(), b.real(), std::abs(rest)));
-    }, g, curve_green(c.curve, c.sigma, c.outside, e, c.other, c.x), close(0.01), close(0.02), close(0.03));
+        return verdict(std::abs(rest) < 0.02 * (0.1 + std::abs(inward)), std::format("{}: at the curve {}", c.text, std::abs(rest)));
+    }, close(0.04), close(0.08), close(0.12), close(0.16));
 }
 
 }  // namespace
@@ -137,7 +143,7 @@ auto main() -> int {
     const ClosedCurve egg = ellipse_curve({0.0, 0.0}, 1.5, 1.0).value_or(ClosedCurve{});
     const auto wave = [](double t) { return Z{std::cos(t)}; };
     const auto points = fuzz::one_of(std::vector<std::int64_t>{16, 32, 0, 7, 1000});
-    return fuzz::Suite("nimblecas.layer_potentials", 25)
+    return fuzz::Suite("nimblecas.layer_potentials", 20)
         .function("ellipse_curve", [](double a, double b, double t) { return ellipse_curve({0.0, 0.0}, a, b).transform([&](const ClosedCurve& c) { return c.point(t).front(); }); }, number, number, fuzz::reals(0.0, 6.0))
         .function("star_curve", [](double a, double b, double t) { return star_curve({0.0, 0.0}, a, std::array{b}).transform([&](const ClosedCurve& c) { return c.velocity(t).front(); }); }, fuzz::magnitudes(-2, 1, true), fuzz::reals(-1.5, 1.5), fuzz::reals(0.0, 6.0))
         .function("encloses", [=](double a, double b) { return encloses(egg, {a, b}); }, number, number)

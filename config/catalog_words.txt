@@ -413,6 +413,11 @@ mittag_leffler: Complex analysis
 blaschke_maps: Complex analysis
 entire_growth: Complex analysis
 hadamard_products: Complex analysis
+exact_complex: Exact and wide arithmetic
+schur_interpolation: Complex analysis
+polynomial_zeros: Numerical analysis
+inner_outer: Complex analysis
+barnes_functions: Special functions
 big_complex: Exact and wide arithmetic
 big_zeta: Special functions
 euler_constants: Number theory

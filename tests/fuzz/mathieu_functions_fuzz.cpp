@@ -72,8 +72,8 @@ auto floquet(double nu, double q, double x) -> fuzz::Verdict {
     return both(both(shift, mirror), both(quarter, sum));
 }
 // f(z + pi) - (-1)^n f(z) = (-1)^n pi C w(z) for the secular solution f of the periodic solution w, with one C.
-template <class F, class W>
-auto secular(F f, W w, std::int64_t order, double q, double x, double y) -> fuzz::Verdict {
+template <class F, class W, class Q>
+auto secular(F f, W w, std::int64_t order, Q q, double x, double y) -> fuzz::Verdict {
     const int n = static_cast<int>(order);
     const double sign = n % 2 == 0 ? 1.0 : -1.0;
     const auto change = [&](double z) { return value(f(n, q, z + kPi)) - sign * value(f(n, q, z)); };
@@ -95,21 +95,23 @@ auto rotated(F modified, G plain, double nu, double q, Complex z, Complex factor
     return std::abs(*a - factor * *b) <= 1e-15 * std::abs(*a) ? fuzz::pass() : fuzz::Verdict{"the rotation"};
 }
 // Continuation of the functions of 2 h cosh z by z -> z + pi i, as for J, Y, H^(1) and H^(2): 10.11.
-auto continued(double nu, double h, Complex z) -> fuzz::Verdict {
+template <class M, class H>
+auto continued_by(M m, double nu, H h, Complex z) -> fuzz::Verdict {
     const Complex up = z + kI * kPi;
-    const auto all = [&](Complex w) { return std::array{value(mathieu_m(1, nu, h, w)), value(mathieu_m(2, nu, h, w))}; };
+    const auto all = [&](Complex w) { return std::array{value(m(1, nu, h, w)), value(m(2, nu, h, w))}; };
     const auto [j, y] = all(z);
     const auto [j_up, y_up] = all(up);
-    const Complex h1 = value(mathieu_m(3, nu, h, z));
+    const Complex h1 = value(m(3, nu, h, z));
     const Complex e = turn(nu);
-    const double size = (std::abs(j) + std::abs(y)) * (1.0 + h * std::cosh(z.real()) + std::abs(nu));
+    const double size = (std::abs(j) + std::abs(y)) * (1.0 + std::abs(h) * std::cosh(z.real()) + std::abs(nu));
     if (!(size < 1e290)) {
         return fuzz::skip();
     }
     const auto near = [&](Complex a, std::string_view what) { return std::abs(a) <= 1e-14 * size ? fuzz::pass() : fuzz::Verdict{std::string{what}}; };
     return both(both(near(j_up - e * j, "M^(1)"), near(y_up - std::conj(e) * y - 2.0 * kI * e.real() * j, "M^(2)")),
-                both(near(h1 - j - kI * y, "M^(3)"), both(near(value(mathieu_m(4, nu, h, z)) - j + kI * y, "M^(4)"), nu == std::round(nu) ? fuzz::pass() : near(value(mathieu_m(3, -nu, h, z)) - e * h1, "-nu"))));
+                both(near(h1 - j - kI * y, "M^(3)"), both(near(value(m(4, nu, h, z)) - j + kI * y, "M^(4)"), nu == std::round(nu) ? fuzz::pass() : near(value(m(3, -nu, h, z)) - e * h1, "-nu"))));
 }
+auto continued(double nu, double h, Complex z) -> fuzz::Verdict { return continued_by(mathieu_m, nu, h, z); }
 auto integer_radial(int kind, std::int64_t order, double h, Complex z) -> fuzz::Verdict {
     const int n = static_cast<int>(order);
     const double sign = n % 2 == 0 ? 1.0 : -1.0;
@@ -117,6 +119,55 @@ auto integer_radial(int kind, std::int64_t order, double h, Complex z) -> fuzz::
     const auto ms = mathieu_ms(kind, n, h, z);
     const bool same = mathieu_m(kind, n, h, z) == mc && (!ms || value(mathieu_m(kind, -n, h, z)) == sign * *ms);
     return same ? continued(sign > 0.0 ? n : -n, h, z) : fuzz::Verdict{"M of an integer order"};
+}
+// The symmetries in nu and q for complex q, also with e^(i pi nu / 2) for integers, where me_n = 2^(1/2) ce_n and
+// me_-n = -2^(1/2) i se_n are of both kinds; the conjugates; and the values beside the real axis, which tell a wrong branch.
+auto complex_order(double nu, Complex q, Complex z) -> fuzz::Verdict {
+    const bool whole = nu == std::round(nu);
+    if (q.imag() == 0.0 || std::abs(q.real()) < 1e-3 * std::abs(q)) {
+        return fuzz::skip();  // on the cuts the two sides of q -> -q differ
+    }
+    const auto me = [](double order, Complex p, Complex y) { return value(complex_mathieu_me(order, p, y)); };
+    const Complex here = me(nu, q, z);
+    const double size = std::abs(here) + std::abs(me(nu, q, -z)) + std::abs(me(nu, q, z - 0.5 * kPi)) + std::abs(me(nu, q, z + 0.5 * kPi));
+    const double loss = 1e-13 * (1.0 + std::abs(nu) + std::sqrt(std::abs(q)));
+    const auto near = [&](Complex a, Complex b, std::string_view what) { return std::isnan(std::abs(a - b)) ? fuzz::skip() : std::abs(a - b) <= loss * size ? fuzz::pass() : fuzz::Verdict{std::string{what}}; };
+    const auto conjugate = near(std::conj(me(nu, std::conj(q), -std::conj(z))), here, "the conjugate");
+    const auto shift = near(me(nu, q, z + kPi), turn(nu) * here, "the pseudoperiod");
+    const auto sum = near(value(complex_mathieu_ce(nu, q, z)) + kI * value(complex_mathieu_se(nu, q, z)), here, "ce + i se");
+    if (whole) {
+        return both(conjugate, nu == 0.0 ? shift : both(shift, near(me(nu, q, z), (nu < 0.0 ? -kI * value(complex_mathieu_se(-nu, q, z)) : value(complex_mathieu_ce(nu, q, z))) * std::sqrt(2.0), "of integer order")));
+    }
+    const auto mirror = near(me(-nu, q, z), me(nu, q, -z), "-nu");
+    const auto quarter = near(me(nu, -q, z), turn(0.5 * nu) * me(nu, q, z - 0.5 * kPi), "-q");
+    return both(both(conjugate, shift), both(both(mirror, quarter), sum));
+}
+auto beside_the_axis(double nu, double q, Complex z) -> fuzz::Verdict {
+    const Complex p{q, 1e-9};
+    const auto near = [&](const Result<Complex>& a, const Result<Complex>& b, std::string_view what) {
+        const Complex off = value(a) - value(b);
+        return std::isnan(std::abs(off)) ? fuzz::skip() : std::abs(off) <= 1e-6 * (1.0 + std::abs(value(b))) * std::exp(std::abs(z.imag()) * (1.0 + std::abs(nu))) ? fuzz::pass() : fuzz::Verdict{std::string{what}};
+    };
+    const int n = static_cast<int>(std::abs(std::round(nu)));
+    const auto lambda = near(complex_mathieu_lambda(nu, p), mathieu_lambda(nu, q).transform([](double v) { return Complex{v}; }), "lambda");
+    const auto me = near(complex_mathieu_me(nu, p, z), mathieu_me(nu, q, z), "me");
+    return both(both(lambda, me), std::abs(q) < 0.5 ? fuzz::skip() : both(near(complex_mathieu_fe(n % 4, p, z), mathieu_fe(n % 4, q, z), "fe"), near(complex_mathieu_ge(n % 4 + 1, p, z), mathieu_ge(n % 4 + 1, q, z), "ge")));
+}
+auto complex_radial(std::int64_t kind, std::int64_t order, Complex h, Complex z) -> fuzz::Verdict {
+    const int j = static_cast<int>(kind);
+    const int n = static_cast<int>(order);
+    const double sign = n % 2 == 0 ? 1.0 : -1.0;
+    const auto mc = complex_mathieu_mc(j, n, h, z);
+    const auto ms = complex_mathieu_ms(j, n, h, z);
+    const bool same = complex_mathieu_m(j, n, h, z) == mc && (!ms || value(complex_mathieu_m(j, -n, h, z)) == sign * value(ms));
+    // 28.20.21: the Wronskian of the first two kinds is 2 / pi, here by central differences of order 4.
+    const double step = 1e-3 / (1.0 + std::abs(h) * std::cosh(std::abs(z.real()) + 0.1) + n);
+    const auto slope = [&](int k) {
+        const auto at = [&](double s) { return value(complex_mathieu_mc(k, n, h, z + s * step)); };
+        return (8.0 * (at(1.0) - at(-1.0)) - (at(2.0) - at(-2.0))) / (12.0 * step);
+    };
+    const auto wronskian = cancels({value(complex_mathieu_mc(1, n, h, z)) * slope(2), -(slope(1) * value(complex_mathieu_mc(2, n, h, z))), Complex{-2.0 / kPi}}, 1e-8, "the Wronskian");
+    return same ? both(continued_by(complex_mathieu_m, sign > 0.0 ? n : -n, h, z), wronskian) : fuzz::Verdict{"M of an integer order"};
 }
 // 10.34.1 and 10.34.2 for z -> z + pi i.
 template <class I, class K>
@@ -172,6 +223,8 @@ auto main() -> int {
     const auto wild_z = fuzz::mixed(z, any, 0.3);
     const auto order_or_not = fuzz::mixed(fuzz::integers(-2, 12), fuzz::integers(-2, 320), 0.3);
     const auto kind = fuzz::integers(1, 4);
+    const auto small_q = fuzz::complex_of(grid(640), grid(640));
+    const auto complex_h = fuzz::complex_of(h, grid(200));
     return fuzz::Suite("fuzz: nimblecas.mathieu_functions", 12)
         .function("mathieu_lambda", eigenvalue, nu, q)
         .function("mathieu_me", floquet, nu, q, x)
@@ -195,6 +248,18 @@ auto main() -> int {
         .function("mathieu_joining_go", joining, n, h)
         .function("mathieu_joining_fe", joining, n, h)
         .function("mathieu_joining_fo", joining, n, h)
+        .law("complex_mathieu_me", complex_order, nu, small_q, z)
+        .law("complex_mathieu_ce", complex_order, nu, small_q, z)
+        .law("complex_mathieu_se", complex_order, nu, small_q, z)
+        .law("complex_mathieu_lambda", beside_the_axis, nu, grid(1000), z)
+        .law("complex_mathieu_fe", [](std::int64_t k, Complex p, double a, double b) { return secular(complex_mathieu_fe, complex_mathieu_ce, k, p, a, b); }, n, small_q, x, x)
+        .law("complex_mathieu_ge", [](std::int64_t k, Complex p, double a, double b) { return secular(complex_mathieu_ge, complex_mathieu_se, k, p, a, b); }, n, small_q, x, x)
+        .law("complex_mathieu_m", [](double v, Complex a, Complex w) { return continued_by(complex_mathieu_m, v == std::round(v) ? v + 0.25 : v, a, w); }, grid(300), complex_h, z)
+        .law("complex_mathieu_mc", complex_radial, kind, n, complex_h, z)
+        .law("complex_mathieu_ms", complex_radial, kind, n, complex_h, z)
+        .function("complex_mathieu_me_anywhere", complex_mathieu_me, wild, fuzz::mixed(small_q, any, 0.3), wild_z)
+        .function("complex_mathieu_fe_anywhere", complex_mathieu_fe, order_or_not, fuzz::mixed(small_q, any, 0.3), wild_z)
+        .function("complex_mathieu_m_anywhere", complex_mathieu_m, fuzz::integers(0, 5), wild, fuzz::mixed(complex_h, any, 0.3), wild_z)
         .function("mathieu_lambda", mathieu_lambda, wild, wild)
         .function("mathieu_me", mathieu_me, wild, wild, wild_z)
         .function("mathieu_ce_of_order", mathieu_ce_of_order, wild, wild, wild_z)

@@ -89,6 +89,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_euler_products.cpp
   src/standard_library/bind_evalnum.cpp
   src/standard_library/bind_evolutionary_trees.cpp
+  src/standard_library/bind_exact_complex.cpp
   src/standard_library/bind_exact_green.cpp
   src/standard_library/bind_exotics.cpp
   src/standard_library/bind_expand.cpp
@@ -235,6 +236,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_plane_maps.cpp
   src/standard_library/bind_planning.cpp
   src/standard_library/bind_plot.cpp
+  src/standard_library/bind_point_interactions.cpp
   src/standard_library/bind_polyexpr.cpp
   src/standard_library/bind_polygon_geometry.cpp
   src/standard_library/bind_polyhedra.cpp
@@ -450,6 +452,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_euler_products
   nimblecas_evalnum
   nimblecas_evolutionary_trees
+  nimblecas_exact_complex
   nimblecas_exact_green
   nimblecas_exotics
   nimblecas_expand
@@ -596,6 +599,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_plane_maps
   nimblecas_planning
   nimblecas_plot
+  nimblecas_point_interactions
   nimblecas_polyexpr
   nimblecas_polygon_geometry
   nimblecas_polyhedra
