@@ -84,6 +84,9 @@ constexpr unsigned char page_bifurcation[] = {
 constexpr unsigned char page_big_ball[] = {
 #embed "../../docs/reference/big_ball.md"
 };
+constexpr unsigned char page_big_elementary[] = {
+#embed "../../docs/reference/big_elementary.md"
+};
 constexpr unsigned char page_bigalgnum[] = {
 #embed "../../docs/reference/bigalgnum.md"
 };
@@ -1446,6 +1449,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/bessel_complex_order.md", .bytes = page_bessel_complex_order},
         {.path = "docs/reference/bifurcation.md", .bytes = page_bifurcation},
         {.path = "docs/reference/big_ball.md", .bytes = page_big_ball},
+        {.path = "docs/reference/big_elementary.md", .bytes = page_big_elementary},
         {.path = "docs/reference/bigalgnum.md", .bytes = page_bigalgnum},
         {.path = "docs/reference/bigalgpoly.md", .bytes = page_bigalgpoly},
         {.path = "docs/reference/bigcombinatorics.md", .bytes = page_bigcombinatorics},
