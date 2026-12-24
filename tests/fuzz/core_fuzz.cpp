@@ -104,6 +104,14 @@ auto while_law(std::int64_t start, std::int64_t most) -> fuzz::Verdict {
     const auto folded = try_fold(std::views::iota(std::int64_t{0}, most), start, [](std::int64_t x, std::int64_t) { return step(x); });
     return holds(end.transform([](const State& s) { return s.first; }) == folded, "the fold over the steps");
 }
+auto repeat_law(const std::vector<std::int64_t>& xs) -> fuzz::Verdict {
+    std::vector<std::int64_t> seen;
+    auto left = xs.begin();
+    const auto end = try_repeat([&] { return left != xs.end(); }, [&] { return step(*left++).transform([&](std::int64_t half) { seen.push_back(half); }); });
+    std::vector<std::int64_t> expected;
+    const auto each = try_for_each(xs, [&](std::int64_t x) { return step(x).transform([&](std::int64_t half) { expected.push_back(half); }); });
+    return holds(end == each && seen == expected, "a step for each element up to the first error");
+}
 auto tuple_law(std::int64_t a, std::int64_t b) -> fuzz::Verdict {
     const auto combine = [](std::int64_t x, std::int64_t y) { return step(x / 2 - 2 * (y / 4)); };
     const auto joined = zip_results(step(a), step(b)).and_then(unpacked(combine));
@@ -195,6 +203,7 @@ auto main() -> int {
         .function("try_for_each", for_each_law, list)
         .function("try_find_first", find_law, list, integers(-30, 40))
         .function("try_while", while_law, any, integers(0, 9))
+        .function("try_repeat", repeat_law, list)
         .function("unpacked", tuple_law, any, any)
         .function("assign_to", tuple_law, any, any)
         .function("arithmetic on the railway", arithmetic_law, integers(-9, 9), integers(-40, 40), integers(-9, 9), integers(-9, 9))
