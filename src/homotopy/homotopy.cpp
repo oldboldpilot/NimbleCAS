@@ -60,16 +60,15 @@ private:
 auto coboundaries(const SimplicialSet& x, std::size_t p) -> Result<BitEchelon> {
     BitEchelon out;
     Cochain none;
-    for (std::size_t s = 0; p > 0 && s < x.count(p - 1); ++s) {
+    std::size_t s = 0;
+    return try_repeat([&] { return p > 0 && s < x.count(p - 1); }, [&]() -> Result<void> {
         Cochain e(x.count(p - 1), 0);
         e[s] = 1;
-        const auto image = coboundary(x, e, p - 1);
-        if (!image) {
-            return make_error<BitEchelon>(image.error());
-        }
-        out.insert(*image, none);
-    }
-    return out;
+        return coboundary(x, e, p - 1).transform([&](const auto& image) {
+            out.insert(image, none);
+            ++s;
+        });
+    }).and_then([&]() -> Result<BitEchelon> { return std::move(out); });
 }
 
 // --- Linear algebra over Z/p -------------------------------------------------
@@ -496,19 +495,16 @@ auto coboundary(const SimplicialSet& x, const Cochain& u, std::size_t p) -> Resu
         return make_error<Cochain>(MathError::domain_error);
     }
     Cochain out(x.count(p + 1), 0);
-    for (std::size_t s = 0; s < out.size(); ++s) {
+    return try_for_each(std::views::iota(0UZ, out.size()), [&](std::size_t s) -> Result<void> {
         const auto simplex = SimplexRef::nondegenerate(p + 1, s);
-        for (std::size_t i = 0; i <= p + 1; ++i) {
-            const auto f = x.face(simplex, i);
-            if (!f) {
-                return make_error<Cochain>(f.error());
-            }
-            if (!f->degenerate()) {
-                out[s] = static_cast<std::uint8_t>(out[s] ^ (u[f->base] & 1U));
-            }
-        }
-    }
-    return out;
+        return try_for_each(std::views::iota(0UZ, p + 1 + 1), [&](std::size_t i) -> Result<void> {
+            return x.face(simplex, i).transform([&](const auto& f) {
+                if (!f.degenerate()) {
+                    out[s] = static_cast<std::uint8_t>(out[s] ^ (u[f.base] & 1U));
+                }
+            });
+        });
+    }).and_then([&]() -> Result<Cochain> { return std::move(out); });
 }
 
 auto cup_i(const SimplicialSet& x, const Cochain& u, std::size_t p, const Cochain& v,
@@ -576,14 +572,12 @@ auto is_coboundary(const SimplicialSet& x, const Cochain& u, std::size_t p) -> R
     if (u.size() != x.count(p)) {
         return make_error<bool>(MathError::domain_error);
     }
-    const auto image = coboundaries(x, p);
-    if (!image) {
-        return make_error<bool>(image.error());
-    }
-    Cochain v = u;
-    Cochain none;
-    image->reduce(v, none);
-    return zero_cochain(v);
+    return coboundaries(x, p).and_then([&](const auto& image) -> Result<bool> {
+        Cochain v = u;
+        Cochain none;
+        image.reduce(v, none);
+        return zero_cochain(v);
+    });
 }
 
 auto cohomology_basis(const SimplicialSet& x, std::size_t p) -> Result<std::vector<Cochain>> {
@@ -591,27 +585,22 @@ auto cohomology_basis(const SimplicialSet& x, std::size_t p) -> Result<std::vect
     if (x.count(p) > kMaxMatrixSize) {
         return make_error<Out>(MathError::not_implemented);
     }
-    auto span = coboundaries(x, p);
-    if (!span) {
-        return make_error<Out>(span.error());
-    }
-    BitEchelon images;
-    Out out;
-    Cochain none;
-    for (std::size_t s = 0; s < x.count(p); ++s) {
-        Cochain e(x.count(p), 0);
-        e[s] = 1;
-        auto image = coboundary(x, e, p);
-        if (!image) {
-            return make_error<Out>(image.error());
-        }
-        Cochain tag = e;
-        // A dependency among the images is a cocycle; keep it if it is new modulo coboundaries.
-        if (!images.insert(std::move(*image), tag) && span->insert(tag, none)) {
-            out.push_back(std::move(tag));
-        }
-    }
-    return out;
+    return coboundaries(x, p).and_then([&](auto span) -> Result<Out> {
+        BitEchelon images;
+        Out out;
+        Cochain none;
+        return try_for_each(std::views::iota(0UZ, x.count(p)), [&](std::size_t s) -> Result<void> {
+            Cochain e(x.count(p), 0);
+            e[s] = 1;
+            return coboundary(x, e, p).transform([&](auto image) {
+                Cochain tag = e;
+                // A dependency among the images is a cocycle; keep it if it is new modulo coboundaries.
+                if (!images.insert(std::move(image), tag) && span.insert(tag, none)) {
+                    out.push_back(std::move(tag));
+                }
+            });
+        }).and_then([&]() -> Result<Out> { return std::move(out); });
+    });
 }
 
 // --- Maps, cones and the Hopf invariant --------------------------------------
@@ -671,124 +660,92 @@ auto hopf_invariant(const SimplicialComplex& cone, std::size_t n) -> Result<BigI
     if (n == 0 || n > kMaxSimplexSize) {
         return make_error<BigInt>(MathError::domain_error);
     }
-    const auto chains = cone.chain_complex();
-    if (!chains) {
-        return make_error<BigInt>(chains.error());
-    }
-    const int degree = static_cast<int>(n);
-    const auto low = cohomology(*chains, degree);
-    const auto high = cohomology(*chains, 2 * degree);
-    if (!low || !high) {
-        return make_error<BigInt>(!low ? low.error() : high.error());
-    }
-    if (low->orders != Chain{BigInt{}} || high->orders != Chain{BigInt{}}) {
-        return make_error<BigInt>(MathError::domain_error);
-    }
-    const Chain& a = low->generators.front();
-    const auto square = cup_product(cone, a, degree, a, degree);
-    if (!square) {
-        return make_error<BigInt>(square.error());
-    }
-    const auto coefficients = class_of(*high, *square);
-    if (!coefficients) {
-        return make_error<BigInt>(coefficients.error());
-    }
-    return coefficients->front();
+    return cone.chain_complex().and_then([&](const auto& chains) -> Result<BigInt> {
+        const int degree = static_cast<int>(n);
+        return zip_results(cohomology(chains, degree), cohomology(chains, 2 * degree)).and_then(unpacked([&](const auto& low, const auto& high) -> Result<BigInt> {
+            if (low.orders != Chain{BigInt{}} || high.orders != Chain{BigInt{}}) {
+                return make_error<BigInt>(MathError::domain_error);
+            }
+            const Chain& a = low.generators.front();
+            return cup_product(cone, a, degree, a, degree).and_then([&](const auto& square) { return class_of(high, square); }).and_then([&](const auto& coefficients) -> Result<BigInt> { return coefficients.front(); });
+        }));
+    });
 }
 
 // --- Pairs and Hurewicz ------------------------------------------------------
 
 auto pair_sequence(const SimplicialComplex& x, const SimplicialComplex& a, std::uint32_t p)
     -> Result<PairSequence> {
-    const auto whole = x.chain_complex();
-    const auto part = a.chain_complex();
-    const auto relative = relative_chain_complex(x, a);
-    if (!whole || !part || !relative) {
-        return make_error<PairSequence>(!whole ? whole.error()
-                                        : !part ? part.error()
-                                                : relative.error());
-    }
-    PairSequence out{p, {}, {}};
-    // The column of a map: the class in `into` of a chain.
-    const auto matrix = [](const ModGroup& into, const std::vector<Chain>& images)
-        -> Result<ModMatrix> {
-        ModMatrix m(into.rank(), std::vector<std::uint32_t>(images.size(), 0));
-        for (std::size_t c = 0; c < images.size(); ++c) {
-            const auto coefficients = class_of_mod(into, images[c]);
-            if (!coefficients) {
-                return make_error<ModMatrix>(coefficients.error());
-            }
-            for (std::size_t r = 0; r < m.size(); ++r) {
-                m[r][c] = residue((*coefficients)[r]);
-            }
-        }
-        return m;
-    };
-    std::optional<ModGroup> below;  // H_{n-1}(A)
-    for (int n = 0; n <= x.dimension(); ++n) {
-        const auto ha = homology_mod(*part, n, p);
-        const auto hx = homology_mod(*whole, n, p);
-        const auto hr = homology_mod(*relative, n, p);
-        if (!ha || !hx || !hr) {
-            return make_error<PairSequence>(!ha ? ha.error() : !hx ? hx.error() : hr.error());
-        }
-        // The cells of the relative complex are the faces of X outside A, in order.
-        std::vector<std::size_t> outside;
-        for (std::size_t s = 0; s < x.faces(n).size(); ++s) {
-            if (!a.index_of(x.faces(n)[s])) {
-                outside.push_back(s);
-            }
-        }
-        std::vector<Chain> included;
-        for (const Chain& z : ha->generators) {
-            Chain image(x.faces(n).size());
-            for (std::size_t s = 0; s < z.size(); ++s) {
-                image.at(x.index_of(a.faces(n)[s]).value_or(0)) = z[s];
-            }
-            included.push_back(std::move(image));
-        }
-        std::vector<Chain> projected;
-        for (const Chain& z : hx->generators) {
-            Chain image;
-            for (const std::size_t s : outside) {
-                image.push_back(z.at(s));
-            }
-            projected.push_back(std::move(image));
-        }
-        const auto i = matrix(*hx, included);
-        const auto j = matrix(*hr, projected);
-        if (!i || !j) {
-            return make_error<PairSequence>(!i ? i.error() : j.error());
-        }
-        ModMatrix connecting;
-        if (below) {
-            std::vector<Chain> boundaries;
-            for (const Chain& z : hr->generators) {
-                Chain lift(x.faces(n).size());
-                for (std::size_t s = 0; s < outside.size(); ++s) {
-                    lift.at(outside[s]) = z.at(s);
+    return zip_results(x.chain_complex(), a.chain_complex(), relative_chain_complex(x, a)).and_then(unpacked([&](const auto& whole, const auto& part, const auto& relative) -> Result<PairSequence> {
+        PairSequence out{p, {}, {}};
+        // The column of a map: the class in `into` of a chain.
+        const auto matrix = [](const ModGroup& into, const std::vector<Chain>& images)
+            -> Result<ModMatrix> {
+            ModMatrix m(into.rank(), std::vector<std::uint32_t>(images.size(), 0));
+            return try_for_each(std::views::iota(0UZ, images.size()), [&](std::size_t c) -> Result<void> {
+                return class_of_mod(into, images[c]).transform([&](const auto& coefficients) {
+                    for (std::size_t r = 0; r < m.size(); ++r) {
+                        m[r][c] = residue(coefficients[r]);
+                    }
+                });
+            }).and_then([&]() -> Result<ModMatrix> { return std::move(m); });
+        };
+        std::optional<ModGroup> below;  // H_{n-1}(A)
+        return try_for_each(std::views::iota(0, std::max<int>(0, x.dimension() + 1)), [&](int n) -> Result<void> {
+            return zip_results(homology_mod(part, n, p), homology_mod(whole, n, p), homology_mod(relative, n, p)).and_then(unpacked([&](const auto& ha, const auto& hx, const auto& hr) -> Result<void> {
+                // The cells of the relative complex are the faces of X outside A, in order.
+                std::vector<std::size_t> outside;
+                for (std::size_t s = 0; s < x.faces(n).size(); ++s) {
+                    if (!a.index_of(x.faces(n)[s])) {
+                        outside.push_back(s);
+                    }
                 }
-                const auto d = multiply(whole->boundary(n), lift);
-                if (!d) {
-                    return make_error<PairSequence>(d.error());
+                std::vector<Chain> included;
+                for (const Chain& z : ha.generators) {
+                    Chain image(x.faces(n).size());
+                    for (std::size_t s = 0; s < z.size(); ++s) {
+                        image.at(x.index_of(a.faces(n)[s]).value_or(0)) = z[s];
+                    }
+                    included.push_back(std::move(image));
                 }
-                Chain in_a;
-                for (const Simplex& s : a.faces(n - 1)) {
-                    in_a.push_back(d->at(x.index_of(s).value_or(0)));
+                std::vector<Chain> projected;
+                for (const Chain& z : hx.generators) {
+                    Chain image;
+                    for (const std::size_t s : outside) {
+                        image.push_back(z.at(s));
+                    }
+                    projected.push_back(std::move(image));
                 }
-                boundaries.push_back(std::move(in_a));
-            }
-            const auto m = matrix(*below, boundaries);
-            if (!m) {
-                return make_error<PairSequence>(m.error());
-            }
-            connecting = *m;
-        }
-        out.dimensions.push_back({ha->rank(), hx->rank(), hr->rank()});
-        out.maps.push_back({*i, *j, std::move(connecting)});
-        below = *ha;
-    }
-    return out;
+                return zip_results(matrix(hx, included), matrix(hr, projected)).and_then(unpacked([&](const auto& i, const auto& j) -> Result<void> {
+                    ModMatrix connecting;
+                    const auto branch = [&]() -> Result<void> {
+                        if (below) {
+                            std::vector<Chain> boundaries;
+                            return try_for_each(hr.generators, [&](const Chain& z) -> Result<void> {
+                                Chain lift(x.faces(n).size());
+                                for (std::size_t s = 0; s < outside.size(); ++s) {
+                                    lift.at(outside[s]) = z.at(s);
+                                }
+                                return multiply(whole.boundary(n), lift).transform([&](const auto& d) {
+                                    Chain in_a;
+                                    for (const Simplex& s : a.faces(n - 1)) {
+                                        in_a.push_back(d.at(x.index_of(s).value_or(0)));
+                                    }
+                                    boundaries.push_back(std::move(in_a));
+                                });
+                            }).and_then([&] { return matrix(*below, boundaries); }).transform(assign_to(connecting));
+                        }
+                        return {};
+                    };
+                    return branch().transform([&] {
+                        out.dimensions.push_back({ha.rank(), hx.rank(), hr.rank()});
+                        out.maps.push_back({i, j, std::move(connecting)});
+                        below = ha;
+                    });
+                }));
+            }));
+        }).and_then([&]() -> Result<PairSequence> { return std::move(out); });
+    }));
 }
 
 auto is_exact(const PairSequence& s) -> bool {
@@ -836,28 +793,27 @@ auto is_exact(const PairSequence& s) -> bool {
 auto hurewicz(const SimplicialComplex& k, std::size_t budget)
     -> Result<std::optional<HurewiczGroup>> {
     using Out = std::optional<HurewiczGroup>;
-    const auto simple = simply_connected(k, budget);
-    if (!simple) {
-        return make_error<Out>(simple.error());
-    }
-    if (*simple != Triviality::trivial) {
-        return make_error<Out>(*simple == Triviality::nontrivial ? MathError::domain_error
-                                                                 : MathError::not_implemented);
-    }
-    const auto chains = k.chain_complex();
-    if (!chains) {
-        return make_error<Out>(chains.error());
-    }
-    for (int n = 2; n <= k.dimension(); ++n) {
-        const auto h = homology(*chains, n);
-        if (!h) {
-            return make_error<Out>(h.error());
+    return simply_connected(k, budget).and_then([&](const auto& simple) -> Result<Out> {
+        if (simple != Triviality::trivial) {
+            return make_error<Out>(simple == Triviality::nontrivial ? MathError::domain_error
+                                                                     : MathError::not_implemented);
         }
-        if (!h->orders.empty()) {
-            return Out{HurewiczGroup{static_cast<std::size_t>(n), {h->rank(), h->torsion()}}};
-        }
-    }
-    return Out{};
+        return k.chain_complex().and_then([&](const auto& chains) -> Result<Out> {
+            return try_find_first(std::views::iota(2, std::max<int>(2, k.dimension() + 1)), [&](int n) -> Result<std::optional<Out>> {
+                return homology(chains, n).and_then([&](const auto& h) -> Result<std::optional<Out>> {
+                    if (!h.orders.empty()) {
+                        return Out{HurewiczGroup{static_cast<std::size_t>(n), {h.rank(), h.torsion()}}};
+                    }
+                    return {};
+                });
+            }).and_then([&](auto decided) -> Result<Out> {
+                if (decided) {
+                    return *std::move(decided);
+                }
+                return Out{};
+            });
+        });
+    });
 }
 
 // --- Minimal models ----------------------------------------------------------

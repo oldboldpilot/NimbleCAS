@@ -198,6 +198,11 @@ auto circles(i64 x, i64 y, i64 r, i64 u, i64 v, i64 s) -> fuzz::Verdict {
     const PlaneConic second = conic_of_circle(m);
     return holds(conic_kind(first) == (r == 0 ? ConicKind::point : ConicKind::circle) && conic_value(first, m.centre) == power_of_point(k, m.centre).value() && conic_meets_conic(first, second) == circle_meets_circle(k, m), "circles");
 }
+// (x - a)^2 + n (y - b)^2 + r = 0, and a multiple of it: the point (a, b) for r = 0, no point for r > 0.
+auto equal_conics(i64 a, i64 b, i64 n, i64 r) -> fuzz::Verdict {
+    const auto times = [&](i64 s) { return PlaneConic{.a = z(s), .b = z(0), .c = z(s * n), .d = z(-2 * s * a), .e = z(-2 * s * n * b), .f = z(s * (a * a + n * b * b + r))}; };
+    return holds(conic_meets_conic(times(1), times(-3)) == (r == 0 ? Points{{.x = z(a), .y = z(b)}} : Points{}), "equal conics without a curve");
+}
 auto pencil(const Numbers& n, i64 a, i64 b, i64 c, i64 d) -> fuzz::Verdict {
     // Two conics through the same four points, no three on a line, have no other point in common.
     const std::array p{point(n, 0), point(n, 1), point(n, 2), point(n, 3)};
@@ -247,6 +252,7 @@ auto main() -> int {
         .function("conic_lines", known_kind, six, kind, small)
         .function("conic_of_lines", known_kind, six, kind, small)
         .function("conic_of_circle", circles, small, small, square, small, small, square)
+        .law("conic_meets_conic of equal conics", equal_conics, small, small, fuzz::integers(1, 5), fuzz::integers(0, 3))
         .function("conic_meets_conic", pencil, points(4), small, small, small, small)
         .run();
 }

@@ -168,56 +168,52 @@ auto q_law_transfer(const State& start, const ElementTargets& targets, double ac
         !(options.tolerance > 0.0 && options.tolerance < 1.0)) {
         return make_error<Out>(MathError::domain_error);
     }
-    const auto aim = aim_of(targets, mu, options.weights);
-    if (!aim) {
-        return std::unexpected(aim.error());
-    }
-    const auto initial = elements_of(start, *aim);
-    if (!initial) {
-        return std::unexpected(initial.error());
-    }
-    if (distance_left(*initial, *aim, options.tolerance) <= 0.0) {
-        return Out{start, initial->classical, 0.0, 0.0};
-    }
-    const OdeRhs f = [&](double, std::span<const double> y, std::span<double> d) -> Result<void> {
-        const State s = state_in(y);
-        return elements_of(s, *aim)
-            .and_then([&](const Elements& at) { return steering(at, *aim); })
-            .transform([&](const Vec3& u) {
-                const Vec3 radial = unit_of(s.r);
-                const Vec3 normal = unit_of(cross_of(s.r, s.v));
-                const Vec3 transverse = cross_of(normal, radial);
-                const double r = std::hypot(s.r[0], s.r[1], s.r[2]);
-                const double k = mu / (r * r * r);
-                for (std::size_t c = 0; c < 3; ++c) {
-                    const std::size_t rate = 3 + c;
-                    d[c] = s.v.at(c);
-                    d[rate] = -k * s.r.at(c) +
-                              acceleration * (u[0] * radial.at(c) + u[1] * transverse.at(c) + u[2] * normal.at(c));
+    return aim_of(targets, mu, options.weights).and_then([&](const auto& aim) -> Result<Out> {
+        return elements_of(start, aim).and_then([&](const auto& initial) -> Result<Out> {
+            if (distance_left(initial, aim, options.tolerance) <= 0.0) {
+                return Out{start, initial.classical, 0.0, 0.0};
+            }
+            const OdeRhs f = [&](double, std::span<const double> y, std::span<double> d) -> Result<void> {
+                const State s = state_in(y);
+                return elements_of(s, aim)
+                    .and_then([&](const Elements& at) { return steering(at, aim); })
+                    .transform([&](const Vec3& u) {
+                        const Vec3 radial = unit_of(s.r);
+                        const Vec3 normal = unit_of(cross_of(s.r, s.v));
+                        const Vec3 transverse = cross_of(normal, radial);
+                        const double r = std::hypot(s.r[0], s.r[1], s.r[2]);
+                        const double k = mu / (r * r * r);
+                        for (std::size_t c = 0; c < 3; ++c) {
+                            const std::size_t rate = 3 + c;
+                            d[c] = s.v.at(c);
+                            d[rate] = -k * s.r.at(c) +
+                                      acceleration * (u[0] * radial.at(c) + u[1] * transverse.at(c) + u[2] * normal.at(c));
+                        }
+                    });
+            };
+            OdeOptions o;
+            o.method = OdeMethod::dormand_prince54;
+            o.relative = 1e-7;
+            o.absolute = 1e-9;
+            o.max_steps = options.max_steps;
+            o.events = {{.g = [&](double, std::span<const double> y) -> Result<double> {
+                             return elements_of(state_in(y), aim).transform([&](const Elements& at) {
+                                 return distance_left(at, aim, options.tolerance);
+                             });
+                         },
+                         .direction = -1,
+                         .terminal = true}};
+            const std::array<double, 6> y0{start.r[0], start.r[1], start.r[2], start.v[0], start.v[1], start.v[2]};
+            return solve_ivp(f, 0.0, y0, options.max_time, o).and_then([&](const OdeSolution& run) -> Result<Out> {
+                if (run.stop_reason() != OdeStop::terminal_event) {
+                    return make_error<Out>(MathError::not_converged);
                 }
+                const auto y = run.final_state();
+                const State end = state_in(y);
+                return classical_from_state(end, mu).transform([&](const ClassicalElements& c) {
+                    return Out{end, c, run.final_time(), acceleration * run.final_time()};
+                });
             });
-    };
-    OdeOptions o;
-    o.method = OdeMethod::dormand_prince54;
-    o.relative = 1e-7;
-    o.absolute = 1e-9;
-    o.max_steps = options.max_steps;
-    o.events = {{.g = [&](double, std::span<const double> y) -> Result<double> {
-                     return elements_of(state_in(y), *aim).transform([&](const Elements& at) {
-                         return distance_left(at, *aim, options.tolerance);
-                     });
-                 },
-                 .direction = -1,
-                 .terminal = true}};
-    const std::array<double, 6> y0{start.r[0], start.r[1], start.r[2], start.v[0], start.v[1], start.v[2]};
-    return solve_ivp(f, 0.0, y0, options.max_time, o).and_then([&](const OdeSolution& run) -> Result<Out> {
-        if (run.stop_reason() != OdeStop::terminal_event) {
-            return make_error<Out>(MathError::not_converged);
-        }
-        const auto y = run.final_state();
-        const State end = state_in(y);
-        return classical_from_state(end, mu).transform([&](const ClassicalElements& c) {
-            return Out{end, c, run.final_time(), acceleration * run.final_time()};
         });
     });
 }
@@ -289,56 +285,55 @@ auto linearise(const ControlDynamics& f, const Layout& at, const Mesh& mesh, std
     Values value(at.n);
     Values up(at.n);
     Values down(at.n);
-    for (std::size_t point = 0; point < at.points; ++point) {
+    return try_for_each(std::views::iota(0UZ, at.points), [&](std::size_t point) -> Result<void> {
         const std::size_t first = point / degree * degree;
         const std::size_t local = point - first;
         std::ranges::copy(z.subspan(at.state(point, 0), at.n), x.begin());
         std::ranges::copy(z.subspan(at.control(point, 0), at.m), u.begin());
         const double t = mesh.times.at(point);
-        if (const auto done = f(t, x, u, value); !done) {
-            return std::unexpected(done.error());
-        }
-        for (std::size_t i = 0; i < at.n; ++i) {
-            const std::size_t row = at.state(point, i);
-            out.residual.at(row) = -value.at(i);
-            for (std::size_t j = 0; j <= degree; ++j) {
-                const std::size_t column = at.state(first + j, i);
-                out.residual.at(row) += mesh.slope(local, j).real() * z[column];
-                out.jacobian(row, column) += mesh.slope(local, j);
-            }
-        }
-        for (std::size_t j = 0; j < at.n + at.m; ++j) {
-            const bool of_state = j < at.n;
-            Values& moved = of_state ? x : u;
-            const std::size_t which = of_state ? j : j - at.n;
-            const std::size_t column = of_state ? at.state(point, which) : at.control(point, which);
-            const double kept = moved.at(which);
-            const double h = 6e-6 * std::max(1.0, std::abs(kept));
-            moved.at(which) = kept + h;
-            const auto a = f(t, x, u, up);
-            moved.at(which) = kept - h;
-            const auto b = f(t, x, u, down);
-            moved.at(which) = kept;
-            if (!a || !b) {
-                return std::unexpected(!a ? a.error() : b.error());
-            }
+        return f(t, x, u, value).and_then([&]() -> Result<void> {
             for (std::size_t i = 0; i < at.n; ++i) {
-                out.jacobian(at.state(point, i), column) -= (up.at(i) - down.at(i)) / (2.0 * h);
+                const std::size_t row = at.state(point, i);
+                out.residual.at(row) = -value.at(i);
+                for (std::size_t j = 0; j <= degree; ++j) {
+                    const std::size_t column = at.state(first + j, i);
+                    out.residual.at(row) += mesh.slope(local, j).real() * z[column];
+                    out.jacobian(row, column) += mesh.slope(local, j);
+                }
             }
+            return try_for_each(std::views::iota(0UZ, at.n + at.m), [&](std::size_t j) -> Result<void> {
+                const bool of_state = j < at.n;
+                Values& moved = of_state ? x : u;
+                const std::size_t which = of_state ? j : j - at.n;
+                const std::size_t column = of_state ? at.state(point, which) : at.control(point, which);
+                const double kept = moved.at(which);
+                const double h = 6e-6 * std::max(1.0, std::abs(kept));
+                moved.at(which) = kept + h;
+                const auto a = f(t, x, u, up);
+                moved.at(which) = kept - h;
+                const auto b = f(t, x, u, down);
+                moved.at(which) = kept;
+                return a.and_then([&] { return b; }).transform([&] {
+                    for (std::size_t i = 0; i < at.n; ++i) {
+                        out.jacobian(at.state(point, i), column) -= (up.at(i) - down.at(i)) / (2.0 * h);
+                    }
+                });
+            });
+        });
+    }).and_then([&]() -> Result<Linearised> {
+        for (std::size_t i = 0; i < at.n; ++i) {
+            const std::size_t start = at.points * at.n + i;
+            const std::size_t end = start + at.n;
+            out.residual.at(start) = z[at.state(0, i)] - x0[i];
+            out.residual.at(end) = z[at.state(at.points, i)] - x1[i];
+            out.jacobian(start, at.state(0, i)) = 1.0;
+            out.jacobian(end, at.state(at.points, i)) = 1.0;
         }
-    }
-    for (std::size_t i = 0; i < at.n; ++i) {
-        const std::size_t start = at.points * at.n + i;
-        const std::size_t end = start + at.n;
-        out.residual.at(start) = z[at.state(0, i)] - x0[i];
-        out.residual.at(end) = z[at.state(at.points, i)] - x1[i];
-        out.jacobian(start, at.state(0, i)) = 1.0;
-        out.jacobian(end, at.state(at.points, i)) = 1.0;
-    }
-    if (!std::ranges::all_of(out.residual, finite)) {
-        return make_error<Linearised>(MathError::undefined_value);
-    }
-    return out;
+        if (!std::ranges::all_of(out.residual, finite)) {
+            return make_error<Linearised>(MathError::undefined_value);
+        }
+        return std::move(out);
+    });
 }
 
 auto largest(std::span<const double> v) -> double {
@@ -368,109 +363,106 @@ auto minimum_energy_control(const ControlDynamics& f, std::span<const double> x0
     if (at.unknowns() + at.equations() > 2000) {
         return make_error<Out>(MathError::domain_error);
     }
-    const auto mesh = mesh_of(duration, options);
-    if (!mesh) {
-        return std::unexpected(mesh.error());
-    }
-    Values z(at.unknowns(), 0.0);
-    for (std::size_t point = 0; point <= at.points; ++point) {
-        const double t = mesh->times.at(point);
-        const Values given = guess ? guess(t) : Values{};
-        if (guess && (given.size() != n || !std::ranges::all_of(given, finite))) {
-            return make_error<Out>(MathError::domain_error);
-        }
-        for (std::size_t i = 0; i < n; ++i) {
-            z.at(at.state(point, i)) = guess ? given.at(i) : x0[i] + t / duration * (x1[i] - x0[i]);
-        }
-    }
-    const std::size_t size = at.unknowns() + at.equations();
-    Values multiplier(at.equations(), 0.0);
-    for (std::size_t iteration = 1; iteration <= options.iterations; ++iteration) {
-        const auto now = linearise(f, at, *mesh, z, x0, x1, options.degree);
-        if (!now) {
-            return std::unexpected(now.error());
-        }
-        // [H J'; J 0] [step; multiplier] = [-H z; -c], H the weights of the controls.
-        DenseMatrix kkt(size, size);
-        ComplexVector rhs(size, 0.0);
-        for (std::size_t point = 0; point < at.points; ++point) {
-            for (std::size_t i = 0; i < controls; ++i) {
-                const std::size_t k = at.control(point, i);
-                kkt(k, k) = mesh->weights.at(point);
-                rhs.at(k) = -mesh->weights.at(point) * z.at(k);
+    return mesh_of(duration, options).and_then([&](const auto& mesh) -> Result<Out> {
+        Values z(at.unknowns(), 0.0);
+        for (std::size_t point = 0; point <= at.points; ++point) {
+            const double t = mesh.times.at(point);
+            const Values given = guess ? guess(t) : Values{};
+            if (guess && (given.size() != n || !std::ranges::all_of(given, finite))) {
+                return make_error<Out>(MathError::domain_error);
+            }
+            for (std::size_t i = 0; i < n; ++i) {
+                z.at(at.state(point, i)) = guess ? given.at(i) : x0[i] + t / duration * (x1[i] - x0[i]);
             }
         }
-        for (std::size_t row = 0; row < at.equations(); ++row) {
-            const std::size_t below = at.unknowns() + row;
-            for (std::size_t column = 0; column < at.unknowns(); ++column) {
-                kkt(below, column) = now->jacobian(row, column);
-                kkt(column, below) = now->jacobian(row, column);
-            }
-            rhs.at(below) = -now->residual.at(row);
-        }
-        const auto solved = solve_linear(kkt, rhs);
-        if (!solved) {
-            return std::unexpected(solved.error());
-        }
-        Values step(at.unknowns());
-        for (std::size_t k = 0; k < at.unknowns(); ++k) {
-            step.at(k) = solved->at(k).real();
-        }
-        double moved_multiplier = 0.0;
-        for (std::size_t row = 0; row < at.equations(); ++row) {
-            const double value = solved->at(at.unknowns() + row).real();
-            moved_multiplier = std::max(moved_multiplier, std::abs(value - multiplier.at(row)));
-            multiplier.at(row) = value;
-        }
-        // Halve the step while it makes the defects much worse.
-        const double before = largest(now->residual);
-        double share = 1.0;
-        for (int halving = 0; halving < 8; ++halving) {
-            Values trial = z;
-            for (std::size_t k = 0; k < at.unknowns(); ++k) {
-                trial.at(k) += share * step.at(k);
-            }
-            const auto there = linearise(f, at, *mesh, trial, x0, x1, options.degree);
-            if (there && largest(there->residual) <= std::max(2.0 * before, 1.0)) {
-                break;
-            }
-            share *= 0.5;
-        }
-        for (std::size_t k = 0; k < at.unknowns(); ++k) {
-            z.at(k) += share * step.at(k);
-        }
-        if (!std::ranges::all_of(z, finite)) {
-            return make_error<Out>(MathError::overflow);
-        }
-        const double scale = 1.0 + largest(z);
-        if (share == 1.0 && largest(step) <= options.tolerance * scale) {
-            const auto end = linearise(f, at, *mesh, z, x0, x1, options.degree);
-            if (!end) {
-                return std::unexpected(end.error());
-            }
-            const double defect = largest(end->residual);
-            if (!(defect <= options.tolerance * scale * 10.0)) {
-                continue;
-            }
-            Out out;
-            out.times = mesh->times;
-            out.defect = defect;
-            out.iterations = iteration;
-            for (std::size_t point = 0; point <= at.points; ++point) {
-                const auto row = std::span<const double>{z}.subspan(at.state(point, 0), n);
-                out.states.emplace_back(row.begin(), row.end());
-            }
-            for (std::size_t point = 0; point < at.points; ++point) {
-                const auto row = std::span<const double>{z}.subspan(at.control(point, 0), controls);
-                out.controls.emplace_back(row.begin(), row.end());
-                for (const double v : row) {
-                    out.cost += 0.5 * mesh->weights.at(point) * v * v;
+        const std::size_t size = at.unknowns() + at.equations();
+        Values multiplier(at.equations(), 0.0);
+        return try_find_first(std::views::iota(1UZ, std::max<std::size_t>(1, options.iterations + 1)), [&](std::size_t iteration) -> Result<std::optional<Out>> {
+            return linearise(f, at, mesh, z, x0, x1, options.degree).and_then([&](const auto& now) -> Result<std::optional<Out>> {
+                // [H J'; J 0] [step; multiplier] = [-H z; -c], H the weights of the controls.
+                DenseMatrix kkt(size, size);
+                ComplexVector rhs(size, 0.0);
+                for (std::size_t point = 0; point < at.points; ++point) {
+                    for (std::size_t i = 0; i < controls; ++i) {
+                        const std::size_t k = at.control(point, i);
+                        kkt(k, k) = mesh.weights.at(point);
+                        rhs.at(k) = -mesh.weights.at(point) * z.at(k);
+                    }
                 }
+                for (std::size_t row = 0; row < at.equations(); ++row) {
+                    const std::size_t below = at.unknowns() + row;
+                    for (std::size_t column = 0; column < at.unknowns(); ++column) {
+                        kkt(below, column) = now.jacobian(row, column);
+                        kkt(column, below) = now.jacobian(row, column);
+                    }
+                    rhs.at(below) = -now.residual.at(row);
+                }
+                return solve_linear(kkt, rhs).and_then([&](const auto& solved) -> Result<std::optional<Out>> {
+                    Values step(at.unknowns());
+                    for (std::size_t k = 0; k < at.unknowns(); ++k) {
+                        step.at(k) = solved.at(k).real();
+                    }
+                    double moved_multiplier = 0.0;
+                    for (std::size_t row = 0; row < at.equations(); ++row) {
+                        const double value = solved.at(at.unknowns() + row).real();
+                        moved_multiplier = std::max(moved_multiplier, std::abs(value - multiplier.at(row)));
+                        multiplier.at(row) = value;
+                    }
+                    // Halve the step while it makes the defects much worse.
+                    const double before = largest(now.residual);
+                    double share = 1.0;
+                    for (int halving = 0; halving < 8; ++halving) {
+                        Values trial = z;
+                        for (std::size_t k = 0; k < at.unknowns(); ++k) {
+                            trial.at(k) += share * step.at(k);
+                        }
+                        const auto there = linearise(f, at, mesh, trial, x0, x1, options.degree);
+                        if (there && largest(there->residual) <= std::max(2.0 * before, 1.0)) {
+                            break;
+                        }
+                        share *= 0.5;
+                    }
+                    for (std::size_t k = 0; k < at.unknowns(); ++k) {
+                        z.at(k) += share * step.at(k);
+                    }
+                    if (!std::ranges::all_of(z, finite)) {
+                        return make_error<std::optional<Out>>(MathError::overflow);
+                    }
+                    const double scale = 1.0 + largest(z);
+                    if (share == 1.0 && largest(step) <= options.tolerance * scale) {
+                        return linearise(f, at, mesh, z, x0, x1, options.degree).and_then([&](const auto& end) -> Result<std::optional<Out>> {
+                            const double defect = largest(end.residual);
+                            if (!(defect <= options.tolerance * scale * 10.0)) {
+                                return {};
+                            }
+                            Out out;
+                            out.times = mesh.times;
+                            out.defect = defect;
+                            out.iterations = iteration;
+                            for (std::size_t point = 0; point <= at.points; ++point) {
+                                const auto row = std::span<const double>{z}.subspan(at.state(point, 0), n);
+                                out.states.emplace_back(row.begin(), row.end());
+                            }
+                            for (std::size_t point = 0; point < at.points; ++point) {
+                                const auto row = std::span<const double>{z}.subspan(at.control(point, 0), controls);
+                                out.controls.emplace_back(row.begin(), row.end());
+                                for (const double v : row) {
+                                    out.cost += 0.5 * mesh.weights.at(point) * v * v;
+                                }
+                            }
+                            return std::move(out);
+                        });
+                    }
+                    return {};
+                });
+            });
+        }).and_then([&](auto decided) -> Result<Out> {
+            if (decided) {
+                return *std::move(decided);
             }
-            return out;
-        }
-    }
-    return make_error<Out>(MathError::not_converged);
+            return make_error<Out>(MathError::not_converged);
+        });
+    });
 }
 
 }  // namespace nimblecas::astro

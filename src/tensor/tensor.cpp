@@ -157,17 +157,20 @@ inline constexpr std::size_t max_cofactor_dim = 5;
 [[nodiscard]] auto simp_to_fixed_point(const Expr& e) -> Result<Expr> {
     constexpr int max_passes = 8;
     Expr current = e;
-    for (int pass = 0; pass < max_passes; ++pass) {
-        auto next = simplify(distribute_all(current));
-        if (!next) {
-            return next;
+    return try_find_first(std::views::iota(0, std::max<int>(0, max_passes)), [&](int pass) -> Result<std::optional<Expr>> {
+        return simplify(distribute_all(current)).and_then([&](auto next) -> Result<std::optional<Expr>> {
+            if (next.is_equivalent_to(current)) {
+                return next;  // fixed point reached
+            }
+            current = std::move(next);
+            return {};
+        });
+    }).and_then([&](auto decided) -> Result<Expr> {
+        if (decided) {
+            return *std::move(decided);
         }
-        if (next->is_equivalent_to(current)) {
-            return *next;  // fixed point reached
-        }
-        current = std::move(*next);
-    }
-    return current;  // exact, just not provably minimal within the pass budget
+        return std::move(current);  // exact, just not provably minimal within the pass budget
+    });
 }
 
 // True iff e is the exact integer constant 0 (used for singular-metric detection).
@@ -234,18 +237,15 @@ inline constexpr std::size_t max_cofactor_dim = 5;
     }
     std::vector<Expr> terms;
     terms.reserve(n);
-    for (std::size_t j = 0; j < n; ++j) {
+    return try_for_each(std::views::iota(0UZ, n), [&](std::size_t j) -> Result<void> {
         if (is_exact_zero(mat[0][j])) {
-            continue;
+            return {};
         }
-        auto minor_det = symbolic_determinant(minor_matrix(mat, 0, j));
-        if (!minor_det) {
-            return minor_det;
-        }
-        const std::int64_t sign = (j % 2 == 0) ? 1 : -1;
-        terms.push_back(Expr::product({Expr::integer(sign), mat[0][j], *minor_det}));
-    }
-    return simp_to_fixed_point(Expr::sum(std::move(terms)));
+        return symbolic_determinant(minor_matrix(mat, 0, j)).transform([&](const auto& minor_det) {
+            const std::int64_t sign = (j % 2 == 0) ? 1 : -1;
+            terms.push_back(Expr::product({Expr::integer(sign), mat[0][j], minor_det}));
+        });
+    }).and_then([&]() -> Result<Expr> { return simp_to_fixed_point(Expr::sum(std::move(terms))); });
 }
 
 // Distribute a single factor across the additive terms of expr, simplifying each product to
@@ -253,26 +253,19 @@ inline constexpr std::size_t max_cofactor_dim = 5;
 // in the divergence-form operators: simplify() never distributes a product over a sum on its
 // own, so factor * (A + B) would otherwise stay factored and the sqrt powers would not meet.
 [[nodiscard]] auto distribute_factor(const Expr& factor, const Expr& expr) -> Result<Expr> {
-    auto reduced = simp_to_fixed_point(expr);
-    if (!reduced) {
-        return reduced;
-    }
-    std::vector<Expr> source_terms;
-    if (const auto add = get_ref<AddNode>(reduced->node().value)) {
-        source_terms = add->get().terms;
-    } else {
-        source_terms.push_back(*reduced);
-    }
-    std::vector<Expr> out;
-    out.reserve(source_terms.size());
-    for (const Expr& term : source_terms) {
-        auto product = simp_to_fixed_point(Expr::product({factor, term}));
-        if (!product) {
-            return product;
+    return simp_to_fixed_point(expr).and_then([&](const auto& reduced) -> Result<Expr> {
+        std::vector<Expr> source_terms;
+        if (const auto add = get_ref<AddNode>(reduced.node().value)) {
+            source_terms = add->get().terms;
+        } else {
+            source_terms.push_back(reduced);
         }
-        out.push_back(std::move(*product));
-    }
-    return simp_to_fixed_point(Expr::sum(std::move(out)));
+        std::vector<Expr> out;
+        out.reserve(source_terms.size());
+        return try_for_each(source_terms, [&](const Expr& term) -> Result<void> {
+            return simp_to_fixed_point(Expr::product({factor, term})).transform([&](auto product) { out.push_back(std::move(product)); });
+        }).and_then([&]() -> Result<Expr> { return simp_to_fixed_point(Expr::sum(std::move(out))); });
+    });
 }
 
 // The data of a metric whose determinant is a sum: Gamma^k_{ij} = a[k][i][j] / (2 det).
@@ -303,65 +296,50 @@ struct CommonDenominator {
         return Out{};  // the direct path reports these
     }
     const std::size_t n = m.dim();
-    auto det = symbolic_determinant(m.g);
-    if (!det) {
-        return make_error<Out>(det.error());
-    }
-    const auto terms = get_ref<AddNode>(det->node().value);
-    if (!terms) {
-        return Out{};
-    }
-    if (terms->get().terms.size() > kMaxDeterminantTerms) {
-        return make_error<Out>(MathError::not_implemented);
-    }
-    CommonDenominator out{.det = *det,
-                          .adjugate = ExprMatrix(n, std::vector<Expr>(n, Expr::integer(0))),
-                          .a = zeros3(n)};
-    for (std::size_t i = 0; i < n; ++i) {
-        for (std::size_t j = 0; j < n; ++j) {
-            auto cofactor = symbolic_determinant(minor_matrix(m.g, j, i));
-            if (!cofactor) {
-                return make_error<Out>(cofactor.error());
-            }
-            const std::int64_t sign = ((i + j) % 2 == 0) ? 1 : -1;
-            auto entry = simp_to_fixed_point(Expr::product({Expr::integer(sign), *cofactor}));
-            if (!entry) {
-                return make_error<Out>(entry.error());
-            }
-            out.adjugate.at(i).at(j) = *std::move(entry);
+    return symbolic_determinant(m.g).and_then([&](const auto& det) -> Result<Out> {
+        const auto terms = get_ref<AddNode>(det.node().value);
+        if (!terms) {
+            return Out{};
         }
-    }
-    ExprRank3 dg = zeros3(n);  // dg[l][i][j] = d g_ij / d x^l
-    for (std::size_t l = 0; l < n; ++l) {
-        for (std::size_t i = 0; i < n; ++i) {
-            for (std::size_t j = 0; j < n; ++j) {
-                auto d = partial(m.g.at(i).at(j), m.coords.at(l));
-                if (!d) {
-                    return make_error<Out>(d.error());
-                }
-                dg.at(l).at(i).at(j) = *std::move(d);
-            }
+        if (terms->get().terms.size() > kMaxDeterminantTerms) {
+            return make_error<Out>(MathError::not_implemented);
         }
-    }
-    for (std::size_t k = 0; k < n; ++k) {
-        for (std::size_t i = 0; i < n; ++i) {
-            for (std::size_t j = 0; j < n; ++j) {
-                std::vector<Expr> contraction;
-                for (std::size_t l = 0; l < n; ++l) {
-                    contraction.push_back(Expr::product(
-                        {out.adjugate.at(k).at(l),
-                         Expr::sum({dg.at(i).at(j).at(l), dg.at(j).at(i).at(l),
-                                    sub(Expr::integer(0), dg.at(l).at(i).at(j))})}));
-                }
-                auto value = simp_to_fixed_point(Expr::sum(std::move(contraction)));
-                if (!value) {
-                    return make_error<Out>(value.error());
-                }
-                out.a.at(k).at(i).at(j) = *std::move(value);
-            }
-        }
-    }
-    return Out{std::move(out)};
+        CommonDenominator out{.det = det,
+                              .adjugate = ExprMatrix(n, std::vector<Expr>(n, Expr::integer(0))),
+                              .a = zeros3(n)};
+        return try_for_each(std::views::iota(0UZ, n), [&](std::size_t i) -> Result<void> {
+            return try_for_each(std::views::iota(0UZ, n), [&](std::size_t j) -> Result<void> {
+                return symbolic_determinant(minor_matrix(m.g, j, i)).and_then([&](const auto& cofactor) -> Result<void> {
+                    const std::int64_t sign = ((i + j) % 2 == 0) ? 1 : -1;
+                    return simp_to_fixed_point(Expr::product({Expr::integer(sign), cofactor})).transform([&](auto entry) { out.adjugate.at(i).at(j) = std::move(entry); });
+                });
+            });
+        }).and_then([&]() -> Result<Out> {
+            ExprRank3 dg = zeros3(n);  // dg[l][i][j] = d g_ij / d x^l
+            return try_for_each(std::views::iota(0UZ, n), [&](std::size_t l) -> Result<void> {
+                return try_for_each(std::views::iota(0UZ, n), [&](std::size_t i) -> Result<void> {
+                    return try_for_each(std::views::iota(0UZ, n), [&](std::size_t j) -> Result<void> {
+                        return partial(m.g.at(i).at(j), m.coords.at(l)).transform([&](auto d) { dg.at(l).at(i).at(j) = std::move(d); });
+                    });
+                });
+            }).and_then([&]() -> Result<Out> {
+                return try_for_each(std::views::iota(0UZ, n), [&](std::size_t k) -> Result<void> {
+                    return try_for_each(std::views::iota(0UZ, n), [&](std::size_t i) -> Result<void> {
+                        return try_for_each(std::views::iota(0UZ, n), [&](std::size_t j) -> Result<void> {
+                            std::vector<Expr> contraction;
+                            for (std::size_t l = 0; l < n; ++l) {
+                                contraction.push_back(Expr::product(
+                                    {out.adjugate.at(k).at(l),
+                                     Expr::sum({dg.at(i).at(j).at(l), dg.at(j).at(i).at(l),
+                                                sub(Expr::integer(0), dg.at(l).at(i).at(j))})}));
+                            }
+                            return simp_to_fixed_point(Expr::sum(std::move(contraction))).transform([&](auto value) { out.a.at(k).at(i).at(j) = std::move(value); });
+                        });
+                    });
+                }).and_then([&]() -> Result<Out> { return Out{std::move(out)}; });
+            });
+        });
+    });
 }
 
 // N[rho][sigma][mu][nu] with R = N / (4 det^2).
@@ -370,84 +348,66 @@ struct CommonDenominator {
     const std::size_t n = m.dim();
     std::vector<Expr> ddet;
     std::vector<ExprRank3> da;  // da[mu][rho][a][b]
-    for (std::size_t mu = 0; mu < n; ++mu) {
-        auto d = partial(c.det, m.coords.at(mu));
-        if (!d) {
-            return make_error<ExprRank4>(d.error());
-        }
-        ddet.push_back(*std::move(d));
-        ExprRank3 slopes = zeros3(n);
-        for (std::size_t rho = 0; rho < n; ++rho) {
-            for (std::size_t a = 0; a < n; ++a) {
-                for (std::size_t b = 0; b < n; ++b) {
-                    auto s = partial(c.a.at(rho).at(a).at(b), m.coords.at(mu));
-                    if (!s) {
-                        return make_error<ExprRank4>(s.error());
-                    }
-                    slopes.at(rho).at(a).at(b) = *std::move(s);
-                }
-            }
-        }
-        da.push_back(std::move(slopes));
-    }
-    ExprRank4 out(n, zeros3(n));
-    const Expr minus = Expr::integer(-1);
-    const Expr two = Expr::integer(2);
-    for (std::size_t rho = 0; rho < n; ++rho) {
-        for (std::size_t sigma = 0; sigma < n; ++sigma) {
-            for (std::size_t mu = 0; mu < n; ++mu) {
-                for (std::size_t nu = mu + 1; nu < n; ++nu) {
-                    std::vector<Expr> terms{
-                        Expr::product({two, c.det, da.at(mu).at(rho).at(nu).at(sigma)}),
-                        Expr::product({minus, two, c.det, da.at(nu).at(rho).at(mu).at(sigma)}),
-                        Expr::product({minus, two, ddet.at(mu), c.a.at(rho).at(nu).at(sigma)}),
-                        Expr::product({two, ddet.at(nu), c.a.at(rho).at(mu).at(sigma)})};
-                    for (std::size_t l = 0; l < n; ++l) {
-                        terms.push_back(Expr::product(
-                            {c.a.at(rho).at(mu).at(l), c.a.at(l).at(nu).at(sigma)}));
-                        terms.push_back(Expr::product(
-                            {minus, c.a.at(rho).at(nu).at(l), c.a.at(l).at(mu).at(sigma)}));
-                    }
-                    auto value = simp_to_fixed_point(Expr::sum(std::move(terms)));
-                    if (!value) {
-                        return make_error<ExprRank4>(value.error());
-                    }
-                    auto opposite = simp_to_fixed_point(Expr::product({minus, *value}));
-                    if (!opposite) {
-                        return make_error<ExprRank4>(opposite.error());
-                    }
-                    out.at(rho).at(sigma).at(mu).at(nu) = *std::move(value);
-                    out.at(rho).at(sigma).at(nu).at(mu) = *std::move(opposite);
-                }
-            }
-        }
-    }
-    return out;
+    return try_for_each(std::views::iota(0UZ, n), [&](std::size_t mu) -> Result<void> {
+        return partial(c.det, m.coords.at(mu)).and_then([&](auto d) -> Result<void> {
+            ddet.push_back(std::move(d));
+            ExprRank3 slopes = zeros3(n);
+            return try_for_each(std::views::iota(0UZ, n), [&](std::size_t rho) -> Result<void> {
+                return try_for_each(std::views::iota(0UZ, n), [&](std::size_t a) -> Result<void> {
+                    return try_for_each(std::views::iota(0UZ, n), [&](std::size_t b) -> Result<void> {
+                        return partial(c.a.at(rho).at(a).at(b), m.coords.at(mu)).transform([&](auto s) { slopes.at(rho).at(a).at(b) = std::move(s); });
+                    });
+                });
+            }).transform([&] { da.push_back(std::move(slopes)); });
+        });
+    }).and_then([&]() -> Result<ExprRank4> {
+        ExprRank4 out(n, zeros3(n));
+        const Expr minus = Expr::integer(-1);
+        const Expr two = Expr::integer(2);
+        return try_for_each(std::views::iota(0UZ, n), [&](std::size_t rho) -> Result<void> {
+            return try_for_each(std::views::iota(0UZ, n), [&](std::size_t sigma) -> Result<void> {
+                return try_for_each(std::views::iota(0UZ, n), [&](std::size_t mu) -> Result<void> {
+                    return try_for_each(std::views::iota(mu + 1, std::max<std::size_t>(mu + 1, n)), [&](std::size_t nu) -> Result<void> {
+                        std::vector<Expr> terms{
+                            Expr::product({two, c.det, da.at(mu).at(rho).at(nu).at(sigma)}),
+                            Expr::product({minus, two, c.det, da.at(nu).at(rho).at(mu).at(sigma)}),
+                            Expr::product({minus, two, ddet.at(mu), c.a.at(rho).at(nu).at(sigma)}),
+                            Expr::product({two, ddet.at(nu), c.a.at(rho).at(mu).at(sigma)})};
+                        for (std::size_t l = 0; l < n; ++l) {
+                            terms.push_back(Expr::product(
+                                {c.a.at(rho).at(mu).at(l), c.a.at(l).at(nu).at(sigma)}));
+                            terms.push_back(Expr::product(
+                                {minus, c.a.at(rho).at(nu).at(l), c.a.at(l).at(mu).at(sigma)}));
+                        }
+                        return simp_to_fixed_point(Expr::sum(std::move(terms))).and_then([&](auto value) -> Result<void> {
+                            return simp_to_fixed_point(Expr::product({minus, value})).transform([&](auto opposite) {
+                                out.at(rho).at(sigma).at(mu).at(nu) = std::move(value);
+                                out.at(rho).at(sigma).at(nu).at(mu) = std::move(opposite);
+                            });
+                        });
+                    });
+                });
+            });
+        }).and_then([&]() -> Result<ExprRank4> { return std::move(out); });
+    });
 }
 
 // The numerators of the Ricci tensor over 4 det^2.
 [[nodiscard]] auto ricci_numerators(const Metric& m, const CommonDenominator& c)
     -> Result<ExprMatrix> {
-    auto riemann = riemann_numerators(m, c);
-    if (!riemann) {
-        return make_error<ExprMatrix>(riemann.error());
-    }
-    const std::size_t n = m.dim();
-    ExprMatrix out(n, std::vector<Expr>(n, Expr::integer(0)));
-    for (std::size_t mu = 0; mu < n; ++mu) {
-        for (std::size_t nu = 0; nu < n; ++nu) {
-            std::vector<Expr> terms;
-            for (std::size_t rho = 0; rho < n; ++rho) {
-                terms.push_back(riemann->at(rho).at(mu).at(rho).at(nu));
-            }
-            auto value = simp_to_fixed_point(Expr::sum(std::move(terms)));
-            if (!value) {
-                return make_error<ExprMatrix>(value.error());
-            }
-            out.at(mu).at(nu) = *std::move(value);
-        }
-    }
-    return out;
+    return riemann_numerators(m, c).and_then([&](const auto& riemann) -> Result<ExprMatrix> {
+        const std::size_t n = m.dim();
+        ExprMatrix out(n, std::vector<Expr>(n, Expr::integer(0)));
+        return try_for_each(std::views::iota(0UZ, n), [&](std::size_t mu) -> Result<void> {
+            return try_for_each(std::views::iota(0UZ, n), [&](std::size_t nu) -> Result<void> {
+                std::vector<Expr> terms;
+                for (std::size_t rho = 0; rho < n; ++rho) {
+                    terms.push_back(riemann.at(rho).at(mu).at(rho).at(nu));
+                }
+                return simp_to_fixed_point(Expr::sum(std::move(terms))).transform([&](auto value) { out.at(mu).at(nu) = std::move(value); });
+            });
+        }).and_then([&]() -> Result<ExprMatrix> { return std::move(out); });
+    });
 }
 
 // The numerator of the scalar curvature over 4 det^3.
@@ -512,86 +472,67 @@ auto inverse_metric(const Metric& m) -> Result<ExprMatrix> {
 
     // (g^{-1})_{ij} = cofactor_{ji} / det = ((-1)^{i+j} det(minor_{ji})) / det.
     ExprMatrix inverse(n, std::vector<Expr>(n, Expr::integer(0)));
-    for (std::size_t i = 0; i < n; ++i) {
-        for (std::size_t j = 0; j < n; ++j) {
-            auto cof = symbolic_determinant(minor_matrix(m.g, j, i));
-            if (!cof) {
-                return make_error<ExprMatrix>(cof.error());
-            }
-            const std::int64_t sign = ((i + j) % 2 == 0) ? 1 : -1;
-            auto entry = simp_to_fixed_point(
-                Expr::product({Expr::integer(sign), *cof, det_inverse}));
-            if (!entry) {
-                return make_error<ExprMatrix>(entry.error());
-            }
-            inverse[i][j] = std::move(*entry);
-        }
-    }
-    return inverse;
+    return try_for_each(std::views::iota(0UZ, n), [&](std::size_t i) -> Result<void> {
+        return try_for_each(std::views::iota(0UZ, n), [&](std::size_t j) -> Result<void> {
+            return symbolic_determinant(minor_matrix(m.g, j, i)).and_then([&](const auto& cof) -> Result<void> {
+                const std::int64_t sign = ((i + j) % 2 == 0) ? 1 : -1;
+                return simp_to_fixed_point(
+                    Expr::product({Expr::integer(sign), cof, det_inverse})).transform(assign_to(inverse[i][j]));
+            });
+        });
+    }).and_then([&]() -> Result<ExprMatrix> { return std::move(inverse); });
 }
 
 auto christoffel(const Metric& m) -> Result<ExprRank3> {
-    auto shared = common_denominator(m);
-    if (!shared) {
-        return make_error<ExprRank3>(shared.error());
-    }
-    if (*shared) {
-        ExprRank3 out = (*shared)->a;
-        for (ExprMatrix& plane : out) {
-            for (std::vector<Expr>& row : plane) {
-                for (Expr& entry : row) {
-                    entry = over(entry, (*shared)->det, 1, fraction(1, 2));
+    return common_denominator(m).and_then([&](const auto& shared) -> Result<ExprRank3> {
+        if (shared) {
+            ExprRank3 out = shared->a;
+            for (ExprMatrix& plane : out) {
+                for (std::vector<Expr>& row : plane) {
+                    for (Expr& entry : row) {
+                        entry = over(entry, shared->det, 1, fraction(1, 2));
+                    }
                 }
             }
+            return out;
         }
-        return out;
-    }
-    if (!dimensions_ok(m)) {
-        return make_error<ExprRank3>(MathError::domain_error);
-    }
-    const std::size_t n = m.dim();
-    auto ginv = inverse_metric(m);
-    if (!ginv) {
-        return make_error<ExprRank3>(ginv.error());
-    }
+        if (!dimensions_ok(m)) {
+            return make_error<ExprRank3>(MathError::domain_error);
+        }
+        const std::size_t n = m.dim();
+        return inverse_metric(m).and_then([&](const auto& ginv) -> Result<ExprRank3> {
 
-    // Precompute d_l g_{ij} to avoid recomputing shared partial derivatives.
-    // dg[l][i][j] = d(g_{ij})/d(x^l).
-    ExprRank3 dg(n, ExprMatrix(n, std::vector<Expr>(n, Expr::integer(0))));
-    for (std::size_t l = 0; l < n; ++l) {
-        for (std::size_t i = 0; i < n; ++i) {
-            for (std::size_t j = 0; j < n; ++j) {
-                auto d = partial(m.g[i][j], m.coords[l]);
-                if (!d) {
-                    return make_error<ExprRank3>(d.error());
-                }
-                dg[l][i][j] = std::move(*d);
-            }
-        }
-    }
+            // Precompute d_l g_{ij} to avoid recomputing shared partial derivatives.
+            // dg[l][i][j] = d(g_{ij})/d(x^l).
+            ExprRank3 dg(n, ExprMatrix(n, std::vector<Expr>(n, Expr::integer(0))));
+            return try_for_each(std::views::iota(0UZ, n), [&](std::size_t l) -> Result<void> {
+                return try_for_each(std::views::iota(0UZ, n), [&](std::size_t i) -> Result<void> {
+                    return try_for_each(std::views::iota(0UZ, n), [&](std::size_t j) -> Result<void> {
+                        return partial(m.g[i][j], m.coords[l]).transform(assign_to(dg[l][i][j]));
+                    });
+                });
+            }).and_then([&]() -> Result<ExprRank3> {
 
-    ExprRank3 gamma(n, ExprMatrix(n, std::vector<Expr>(n, Expr::integer(0))));
-    for (std::size_t k = 0; k < n; ++k) {
-        for (std::size_t i = 0; i < n; ++i) {
-            for (std::size_t j = 0; j < n; ++j) {
-                // Gamma^k_{ij} = (1/2) sum_l g^{kl} (d_i g_{jl} + d_j g_{il} - d_l g_{ij}).
-                std::vector<Expr> contraction;
-                contraction.reserve(n);
-                for (std::size_t l = 0; l < n; ++l) {
-                    const Expr bracket =
-                        Expr::sum({dg[i][j][l], dg[j][i][l], sub(Expr::integer(0), dg[l][i][j])});
-                    contraction.push_back(Expr::product({(*ginv)[k][l], bracket}));
-                }
-                auto value = simp_to_fixed_point(
-                    Expr::product({fraction(1, 2), Expr::sum(std::move(contraction))}));
-                if (!value) {
-                    return make_error<ExprRank3>(value.error());
-                }
-                gamma[k][i][j] = std::move(*value);
-            }
-        }
-    }
-    return gamma;
+                ExprRank3 gamma(n, ExprMatrix(n, std::vector<Expr>(n, Expr::integer(0))));
+                return try_for_each(std::views::iota(0UZ, n), [&](std::size_t k) -> Result<void> {
+                    return try_for_each(std::views::iota(0UZ, n), [&](std::size_t i) -> Result<void> {
+                        return try_for_each(std::views::iota(0UZ, n), [&](std::size_t j) -> Result<void> {
+                            // Gamma^k_{ij} = (1/2) sum_l g^{kl} (d_i g_{jl} + d_j g_{il} - d_l g_{ij}).
+                            std::vector<Expr> contraction;
+                            contraction.reserve(n);
+                            for (std::size_t l = 0; l < n; ++l) {
+                                const Expr bracket =
+                                    Expr::sum({dg[i][j][l], dg[j][i][l], sub(Expr::integer(0), dg[l][i][j])});
+                                contraction.push_back(Expr::product({ginv[k][l], bracket}));
+                            }
+                            return simp_to_fixed_point(
+                                Expr::product({fraction(1, 2), Expr::sum(std::move(contraction))})).transform(assign_to(gamma[k][i][j]));
+                        });
+                    });
+                }).and_then([&]() -> Result<ExprRank3> { return std::move(gamma); });
+            });
+        });
+    });
 }
 
 auto covariant_derivative_vector(const Metric& m, const ExprVector& v) -> Result<ExprMatrix> {
@@ -602,257 +543,204 @@ auto covariant_derivative_vector(const Metric& m, const ExprVector& v) -> Result
     if (v.size() != n) {
         return make_error<ExprMatrix>(MathError::domain_error);
     }
-    auto gamma = christoffel(m);
-    if (!gamma) {
-        return make_error<ExprMatrix>(gamma.error());
-    }
+    return christoffel(m).and_then([&](const auto& gamma) -> Result<ExprMatrix> {
 
-    // result[i][k] = nabla_i v^k = d_i v^k + sum_j Gamma^k_{ij} v^j.
-    ExprMatrix result(n, std::vector<Expr>(n, Expr::integer(0)));
-    for (std::size_t i = 0; i < n; ++i) {
-        for (std::size_t k = 0; k < n; ++k) {
-            auto dv = partial(v[k], m.coords[i]);
-            if (!dv) {
-                return make_error<ExprMatrix>(dv.error());
-            }
-            std::vector<Expr> terms;
-            terms.reserve(n + 1);
-            terms.push_back(std::move(*dv));
-            for (std::size_t j = 0; j < n; ++j) {
-                terms.push_back(Expr::product({(*gamma)[k][i][j], v[j]}));
-            }
-            auto value = simp_to_fixed_point(Expr::sum(std::move(terms)));
-            if (!value) {
-                return make_error<ExprMatrix>(value.error());
-            }
-            result[i][k] = std::move(*value);
-        }
-    }
-    return result;
+        // result[i][k] = nabla_i v^k = d_i v^k + sum_j Gamma^k_{ij} v^j.
+        ExprMatrix result(n, std::vector<Expr>(n, Expr::integer(0)));
+        return try_for_each(std::views::iota(0UZ, n), [&](std::size_t i) -> Result<void> {
+            return try_for_each(std::views::iota(0UZ, n), [&](std::size_t k) -> Result<void> {
+                return partial(v[k], m.coords[i]).and_then([&](auto dv) -> Result<void> {
+                    std::vector<Expr> terms;
+                    terms.reserve(n + 1);
+                    terms.push_back(std::move(dv));
+                    for (std::size_t j = 0; j < n; ++j) {
+                        terms.push_back(Expr::product({gamma[k][i][j], v[j]}));
+                    }
+                    return simp_to_fixed_point(Expr::sum(std::move(terms))).transform(assign_to(result[i][k]));
+                });
+            });
+        }).and_then([&]() -> Result<ExprMatrix> { return std::move(result); });
+    });
 }
 
 auto riemann_tensor(const Metric& m) -> Result<ExprRank4> {
-    auto shared = common_denominator(m);
-    if (!shared) {
-        return make_error<ExprRank4>(shared.error());
-    }
-    if (*shared) {
-        auto out = riemann_numerators(m, **shared);
-        if (out) {
-            for (ExprRank3& block : *out) {
-                for (ExprMatrix& plane : block) {
-                    for (std::vector<Expr>& row : plane) {
-                        for (Expr& entry : row) {
-                            entry = over(entry, (*shared)->det, 2, fraction(1, 4));
+    return common_denominator(m).and_then([&](const auto& shared) -> Result<ExprRank4> {
+        if (shared) {
+            auto out = riemann_numerators(m, *shared);
+            if (out) {
+                for (ExprRank3& block : *out) {
+                    for (ExprMatrix& plane : block) {
+                        for (std::vector<Expr>& row : plane) {
+                            for (Expr& entry : row) {
+                                entry = over(entry, shared->det, 2, fraction(1, 4));
+                            }
                         }
                     }
                 }
             }
+            return out;
         }
-        return out;
-    }
-    if (!dimensions_ok(m)) {
-        return make_error<ExprRank4>(MathError::domain_error);
-    }
-    const std::size_t n = m.dim();
-    auto gamma = christoffel(m);
-    if (!gamma) {
-        return make_error<ExprRank4>(gamma.error());
-    }
+        if (!dimensions_ok(m)) {
+            return make_error<ExprRank4>(MathError::domain_error);
+        }
+        const std::size_t n = m.dim();
+        return christoffel(m).and_then([&](const auto& gamma) -> Result<ExprRank4> {
 
-    // Precompute d_mu Gamma^rho_{nu sigma}: dgamma[mu][rho][nu][sigma].
-    ExprRank4 dgamma(
-        n, ExprRank3(n, ExprMatrix(n, std::vector<Expr>(n, Expr::integer(0)))));
-    for (std::size_t mu = 0; mu < n; ++mu) {
-        for (std::size_t rho = 0; rho < n; ++rho) {
-            for (std::size_t a = 0; a < n; ++a) {
-                for (std::size_t b = 0; b < n; ++b) {
-                    auto d = partial((*gamma)[rho][a][b], m.coords[mu]);
-                    if (!d) {
-                        return make_error<ExprRank4>(d.error());
-                    }
-                    dgamma[mu][rho][a][b] = std::move(*d);
-                }
-            }
-        }
-    }
+            // Precompute d_mu Gamma^rho_{nu sigma}: dgamma[mu][rho][nu][sigma].
+            ExprRank4 dgamma(
+                n, ExprRank3(n, ExprMatrix(n, std::vector<Expr>(n, Expr::integer(0)))));
+            return try_for_each(std::views::iota(0UZ, n), [&](std::size_t mu) -> Result<void> {
+                return try_for_each(std::views::iota(0UZ, n), [&](std::size_t rho) -> Result<void> {
+                    return try_for_each(std::views::iota(0UZ, n), [&](std::size_t a) -> Result<void> {
+                        return try_for_each(std::views::iota(0UZ, n), [&](std::size_t b) -> Result<void> {
+                            return partial(gamma[rho][a][b], m.coords[mu]).transform(assign_to(dgamma[mu][rho][a][b]));
+                        });
+                    });
+                });
+            }).and_then([&]() -> Result<ExprRank4> {
 
-    ExprRank4 riemann(
-        n, ExprRank3(n, ExprMatrix(n, std::vector<Expr>(n, Expr::integer(0)))));
-    for (std::size_t rho = 0; rho < n; ++rho) {
-        for (std::size_t sigma = 0; sigma < n; ++sigma) {
-            for (std::size_t mu = 0; mu < n; ++mu) {
-                for (std::size_t nu = 0; nu < n; ++nu) {
-                    // R^rho_{sigma mu nu} = d_mu Gamma^rho_{nu sigma} - d_nu Gamma^rho_{mu sigma}
-                    //   + sum_l Gamma^rho_{mu l} Gamma^l_{nu sigma}
-                    //   - sum_l Gamma^rho_{nu l} Gamma^l_{mu sigma}.
-                    std::vector<Expr> terms;
-                    terms.reserve(2 + 2 * n);
-                    terms.push_back(dgamma[mu][rho][nu][sigma]);
-                    terms.push_back(Expr::product(
-                        {Expr::integer(-1), dgamma[nu][rho][mu][sigma]}));
-                    for (std::size_t l = 0; l < n; ++l) {
-                        terms.push_back(Expr::product(
-                            {(*gamma)[rho][mu][l], (*gamma)[l][nu][sigma]}));
-                        terms.push_back(Expr::product(
-                            {Expr::integer(-1), (*gamma)[rho][nu][l], (*gamma)[l][mu][sigma]}));
-                    }
-                    auto value = simp_to_fixed_point(Expr::sum(std::move(terms)));
-                    if (!value) {
-                        return make_error<ExprRank4>(value.error());
-                    }
-                    riemann[rho][sigma][mu][nu] = std::move(*value);
-                }
-            }
-        }
-    }
-    return riemann;
+                ExprRank4 riemann(
+                    n, ExprRank3(n, ExprMatrix(n, std::vector<Expr>(n, Expr::integer(0)))));
+                return try_for_each(std::views::iota(0UZ, n), [&](std::size_t rho) -> Result<void> {
+                    return try_for_each(std::views::iota(0UZ, n), [&](std::size_t sigma) -> Result<void> {
+                        return try_for_each(std::views::iota(0UZ, n), [&](std::size_t mu) -> Result<void> {
+                            return try_for_each(std::views::iota(0UZ, n), [&](std::size_t nu) -> Result<void> {
+                                // R^rho_{sigma mu nu} = d_mu Gamma^rho_{nu sigma} - d_nu Gamma^rho_{mu sigma}
+                                //   + sum_l Gamma^rho_{mu l} Gamma^l_{nu sigma}
+                                //   - sum_l Gamma^rho_{nu l} Gamma^l_{mu sigma}.
+                                std::vector<Expr> terms;
+                                terms.reserve(2 + 2 * n);
+                                terms.push_back(dgamma[mu][rho][nu][sigma]);
+                                terms.push_back(Expr::product(
+                                    {Expr::integer(-1), dgamma[nu][rho][mu][sigma]}));
+                                for (std::size_t l = 0; l < n; ++l) {
+                                    terms.push_back(Expr::product(
+                                        {gamma[rho][mu][l], gamma[l][nu][sigma]}));
+                                    terms.push_back(Expr::product(
+                                        {Expr::integer(-1), gamma[rho][nu][l], gamma[l][mu][sigma]}));
+                                }
+                                return simp_to_fixed_point(Expr::sum(std::move(terms))).transform(assign_to(riemann[rho][sigma][mu][nu]));
+                            });
+                        });
+                    });
+                }).and_then([&]() -> Result<ExprRank4> { return std::move(riemann); });
+            });
+        });
+    });
 }
 
 auto ricci_tensor(const Metric& m) -> Result<ExprMatrix> {
-    auto shared = common_denominator(m);
-    if (!shared) {
-        return make_error<ExprMatrix>(shared.error());
-    }
-    if (*shared) {
-        auto out = ricci_numerators(m, **shared);
-        if (out) {
-            for (std::vector<Expr>& row : *out) {
-                for (Expr& entry : row) {
-                    entry = over(entry, (*shared)->det, 2, fraction(1, 4));
+    return common_denominator(m).and_then([&](const auto& shared) -> Result<ExprMatrix> {
+        if (shared) {
+            auto out = ricci_numerators(m, *shared);
+            if (out) {
+                for (std::vector<Expr>& row : *out) {
+                    for (Expr& entry : row) {
+                        entry = over(entry, shared->det, 2, fraction(1, 4));
+                    }
                 }
             }
+            return out;
         }
-        return out;
-    }
-    if (!dimensions_ok(m)) {
-        return make_error<ExprMatrix>(MathError::domain_error);
-    }
-    const std::size_t n = m.dim();
-    auto riemann = riemann_tensor(m);
-    if (!riemann) {
-        return make_error<ExprMatrix>(riemann.error());
-    }
+        if (!dimensions_ok(m)) {
+            return make_error<ExprMatrix>(MathError::domain_error);
+        }
+        const std::size_t n = m.dim();
+        return riemann_tensor(m).and_then([&](const auto& riemann) -> Result<ExprMatrix> {
 
-    // R_{mu nu} = R^rho_{mu rho nu} (contract the first upper with the second-to-last lower).
-    ExprMatrix ricci(n, std::vector<Expr>(n, Expr::integer(0)));
-    for (std::size_t mu = 0; mu < n; ++mu) {
-        for (std::size_t nu = 0; nu < n; ++nu) {
-            std::vector<Expr> terms;
-            terms.reserve(n);
-            for (std::size_t rho = 0; rho < n; ++rho) {
-                terms.push_back((*riemann)[rho][mu][rho][nu]);
-            }
-            auto value = simp_to_fixed_point(Expr::sum(std::move(terms)));
-            if (!value) {
-                return make_error<ExprMatrix>(value.error());
-            }
-            ricci[mu][nu] = std::move(*value);
-        }
-    }
-    return ricci;
+            // R_{mu nu} = R^rho_{mu rho nu} (contract the first upper with the second-to-last lower).
+            ExprMatrix ricci(n, std::vector<Expr>(n, Expr::integer(0)));
+            return try_for_each(std::views::iota(0UZ, n), [&](std::size_t mu) -> Result<void> {
+                return try_for_each(std::views::iota(0UZ, n), [&](std::size_t nu) -> Result<void> {
+                    std::vector<Expr> terms;
+                    terms.reserve(n);
+                    for (std::size_t rho = 0; rho < n; ++rho) {
+                        terms.push_back(riemann[rho][mu][rho][nu]);
+                    }
+                    return simp_to_fixed_point(Expr::sum(std::move(terms))).transform(assign_to(ricci[mu][nu]));
+                });
+            }).and_then([&]() -> Result<ExprMatrix> { return std::move(ricci); });
+        });
+    });
 }
 
 auto scalar_curvature(const Metric& m) -> Result<Expr> {
-    auto shared = common_denominator(m);
-    if (!shared) {
-        return make_error<Expr>(shared.error());
-    }
-    if (*shared) {
-        return ricci_numerators(m, **shared)
-            .and_then([&](const ExprMatrix& ricci) { return scalar_numerator(**shared, ricci); })
-            .transform([&](const Expr& s) { return over(s, (*shared)->det, 3, fraction(1, 4)); });
-    }
-    if (!dimensions_ok(m)) {
-        return make_error<Expr>(MathError::domain_error);
-    }
-    const std::size_t n = m.dim();
-    auto ginv = inverse_metric(m);
-    if (!ginv) {
-        return make_error<Expr>(ginv.error());
-    }
-    auto ricci = ricci_tensor(m);
-    if (!ricci) {
-        return make_error<Expr>(ricci.error());
-    }
-
-    // R = g^{mu nu} R_{mu nu}.
-    std::vector<Expr> terms;
-    terms.reserve(n * n);
-    for (std::size_t mu = 0; mu < n; ++mu) {
-        for (std::size_t nu = 0; nu < n; ++nu) {
-            terms.push_back(Expr::product({(*ginv)[mu][nu], (*ricci)[mu][nu]}));
+    return common_denominator(m).and_then([&](const auto& shared) -> Result<Expr> {
+        if (shared) {
+            return ricci_numerators(m, *shared)
+                .and_then([&](const ExprMatrix& ricci) { return scalar_numerator(*shared, ricci); })
+                .transform([&](const Expr& s) { return over(s, shared->det, 3, fraction(1, 4)); });
         }
-    }
-    return simp_to_fixed_point(Expr::sum(std::move(terms)));
+        if (!dimensions_ok(m)) {
+            return make_error<Expr>(MathError::domain_error);
+        }
+        const std::size_t n = m.dim();
+        return inverse_metric(m).and_then([&](const auto& ginv) -> Result<Expr> {
+            return ricci_tensor(m).and_then([&](const auto& ricci) -> Result<Expr> {
+
+                // R = g^{mu nu} R_{mu nu}.
+                std::vector<Expr> terms;
+                terms.reserve(n * n);
+                for (std::size_t mu = 0; mu < n; ++mu) {
+                    for (std::size_t nu = 0; nu < n; ++nu) {
+                        terms.push_back(Expr::product({ginv[mu][nu], ricci[mu][nu]}));
+                    }
+                }
+                return simp_to_fixed_point(Expr::sum(std::move(terms)));
+            });
+        });
+    });
 }
 
 auto einstein_tensor(const Metric& m) -> Result<ExprMatrix> {
-    auto shared = common_denominator(m);
-    if (!shared) {
-        return make_error<ExprMatrix>(shared.error());
-    }
-    if (*shared) {
-        const CommonDenominator& c = **shared;
-        auto ricci = ricci_numerators(m, c);
-        if (!ricci) {
-            return ricci;
+    return common_denominator(m).and_then([&](const auto& shared) -> Result<ExprMatrix> {
+        if (shared) {
+            const CommonDenominator& c = *shared;
+            return ricci_numerators(m, c).and_then([&](auto ricci) -> Result<ExprMatrix> {
+                return scalar_numerator(c, ricci).and_then([&](auto s) -> Result<ExprMatrix> {
+                    // G = (2 det N - S g) / (8 det^3).
+                    for (auto&& [row, metric_row] : std::views::zip(ricci, m.g)) {
+                        for (auto&& [entry, g] : std::views::zip(row, metric_row)) {
+                            auto value = simp_to_fixed_point(
+                                Expr::sum({Expr::product({Expr::integer(2), c.det, entry}),
+                                           Expr::product({Expr::integer(-1), s, g})}));
+                            if (!value) {
+                                return make_error<ExprMatrix>(value.error());
+                            }
+                            entry = over(*value, c.det, 3, fraction(1, 8));
+                        }
+                    }
+                    return ricci;
+                });
+            });
         }
-        auto s = scalar_numerator(c, *ricci);
-        if (!s) {
-            return make_error<ExprMatrix>(s.error());
+        if (!dimensions_ok(m)) {
+            return make_error<ExprMatrix>(MathError::domain_error);
         }
-        // G = (2 det N - S g) / (8 det^3).
-        for (auto&& [row, metric_row] : std::views::zip(*ricci, m.g)) {
-            for (auto&& [entry, g] : std::views::zip(row, metric_row)) {
-                auto value = simp_to_fixed_point(
-                    Expr::sum({Expr::product({Expr::integer(2), c.det, entry}),
-                               Expr::product({Expr::integer(-1), *s, g})}));
-                if (!value) {
-                    return make_error<ExprMatrix>(value.error());
+        const std::size_t n = m.dim();
+        return ricci_tensor(m).and_then([&](auto ricci) -> Result<ExprMatrix> {
+            return inverse_metric(m).and_then([&](auto ginv) -> Result<ExprMatrix> {
+                std::vector<Expr> trace;
+                for (const auto& [inverse_row, ricci_row] : std::views::zip(ginv, ricci)) {
+                    for (const auto& [g, r] : std::views::zip(inverse_row, ricci_row)) {
+                        trace.push_back(Expr::product({g, r}));
+                    }
                 }
-                entry = over(*value, c.det, 3, fraction(1, 8));
-            }
-        }
-        return ricci;
-    }
-    if (!dimensions_ok(m)) {
-        return make_error<ExprMatrix>(MathError::domain_error);
-    }
-    const std::size_t n = m.dim();
-    auto ricci = ricci_tensor(m);
-    if (!ricci) {
-        return make_error<ExprMatrix>(ricci.error());
-    }
-    auto ginv = inverse_metric(m);
-    if (!ginv) {
-        return make_error<ExprMatrix>(ginv.error());
-    }
-    std::vector<Expr> trace;
-    for (const auto& [inverse_row, ricci_row] : std::views::zip(*ginv, *ricci)) {
-        for (const auto& [g, r] : std::views::zip(inverse_row, ricci_row)) {
-            trace.push_back(Expr::product({g, r}));
-        }
-    }
-    auto scalar = simp_to_fixed_point(Expr::sum(std::move(trace)));
-    if (!scalar) {
-        return make_error<ExprMatrix>(scalar.error());
-    }
+                return simp_to_fixed_point(Expr::sum(std::move(trace))).and_then([&](const auto& scalar) -> Result<ExprMatrix> {
 
-    // G_{mu nu} = R_{mu nu} - (1/2) R g_{mu nu}.
-    ExprMatrix einstein(n, std::vector<Expr>(n, Expr::integer(0)));
-    for (std::size_t mu = 0; mu < n; ++mu) {
-        for (std::size_t nu = 0; nu < n; ++nu) {
-            const Expr correction =
-                Expr::product({fraction(-1, 2), *scalar, m.g[mu][nu]});
-            auto value = simp_to_fixed_point(Expr::sum({(*ricci)[mu][nu], correction}));
-            if (!value) {
-                return make_error<ExprMatrix>(value.error());
-            }
-            einstein[mu][nu] = std::move(*value);
-        }
-    }
-    return einstein;
+                    // G_{mu nu} = R_{mu nu} - (1/2) R g_{mu nu}.
+                    ExprMatrix einstein(n, std::vector<Expr>(n, Expr::integer(0)));
+                    return try_for_each(std::views::iota(0UZ, n), [&](std::size_t mu) -> Result<void> {
+                        return try_for_each(std::views::iota(0UZ, n), [&](std::size_t nu) -> Result<void> {
+                            const Expr correction =
+                                Expr::product({fraction(-1, 2), scalar, m.g[mu][nu]});
+                            return simp_to_fixed_point(Expr::sum({ricci[mu][nu], correction})).transform(assign_to(einstein[mu][nu]));
+                        });
+                    }).and_then([&]() -> Result<ExprMatrix> { return std::move(einstein); });
+                });
+            });
+        });
+    });
 }
 
 auto geodesic_coefficients(const Metric& m) -> Result<ExprRank3> {
@@ -866,38 +754,28 @@ auto metric_gradient(const Metric& m, const Expr& f) -> Result<ExprVector> {
         return make_error<ExprVector>(MathError::domain_error);
     }
     const std::size_t n = m.dim();
-    auto ginv = inverse_metric(m);
-    if (!ginv) {
-        return make_error<ExprVector>(ginv.error());
-    }
+    return inverse_metric(m).and_then([&](const auto& ginv) -> Result<ExprVector> {
 
-    // Precompute the covariant gradient d_j f once.
-    std::vector<Expr> df;
-    df.reserve(n);
-    for (std::size_t j = 0; j < n; ++j) {
-        auto d = partial(f, m.coords[j]);
-        if (!d) {
-            return make_error<ExprVector>(d.error());
-        }
-        df.push_back(std::move(*d));
-    }
+        // Precompute the covariant gradient d_j f once.
+        std::vector<Expr> df;
+        df.reserve(n);
+        return try_for_each(std::views::iota(0UZ, n), [&](std::size_t j) -> Result<void> {
+            return partial(f, m.coords[j]).transform([&](auto d) { df.push_back(std::move(d)); });
+        }).and_then([&]() -> Result<ExprVector> {
 
-    // grad^i f = sum_j g^{ij} d_j f.
-    ExprVector grad;
-    grad.reserve(n);
-    for (std::size_t i = 0; i < n; ++i) {
-        std::vector<Expr> terms;
-        terms.reserve(n);
-        for (std::size_t j = 0; j < n; ++j) {
-            terms.push_back(Expr::product({(*ginv)[i][j], df[j]}));
-        }
-        auto value = simp_to_fixed_point(Expr::sum(std::move(terms)));
-        if (!value) {
-            return make_error<ExprVector>(value.error());
-        }
-        grad.push_back(std::move(*value));
-    }
-    return grad;
+            // grad^i f = sum_j g^{ij} d_j f.
+            ExprVector grad;
+            grad.reserve(n);
+            return try_for_each(std::views::iota(0UZ, n), [&](std::size_t i) -> Result<void> {
+                std::vector<Expr> terms;
+                terms.reserve(n);
+                for (std::size_t j = 0; j < n; ++j) {
+                    terms.push_back(Expr::product({ginv[i][j], df[j]}));
+                }
+                return simp_to_fixed_point(Expr::sum(std::move(terms))).transform([&](auto value) { grad.push_back(std::move(value)); });
+            }).and_then([&]() -> Result<ExprVector> { return std::move(grad); });
+        });
+    });
 }
 
 auto covariant_divergence(const Metric& m, const ExprVector& field) -> Result<Expr> {
@@ -908,40 +786,25 @@ auto covariant_divergence(const Metric& m, const ExprVector& field) -> Result<Ex
     if (field.size() != n) {
         return make_error<Expr>(MathError::domain_error);
     }
-    auto det = metric_determinant(m);
-    if (!det) {
-        return det;
-    }
-    if (is_exact_zero(*det)) {
-        return make_error<Expr>(MathError::domain_error);  // sqrt(g) / (1/sqrt(g)) undefined
-    }
-    const Expr sqrt_g = Expr::power(*det, fraction(1, 2));
-    const Expr inv_sqrt_g = Expr::power(*det, fraction(-1, 2));
+    return metric_determinant(m).and_then([&](const auto& det) -> Result<Expr> {
+        if (is_exact_zero(det)) {
+            return make_error<Expr>(MathError::domain_error);  // sqrt(g) / (1/sqrt(g)) undefined
+        }
+        const Expr sqrt_g = Expr::power(det, fraction(1, 2));
+        const Expr inv_sqrt_g = Expr::power(det, fraction(-1, 2));
 
-    // div v = (1/sqrt(g)) sum_i d_i(sqrt(g) v^i).
-    std::vector<Expr> derivative_terms;
-    derivative_terms.reserve(n);
-    for (std::size_t i = 0; i < n; ++i) {
-        auto inner = simp_to_fixed_point(Expr::product({sqrt_g, field[i]}));
-        if (!inner) {
-            return inner;
-        }
-        auto d = partial(*inner, m.coords[i]);
-        if (!d) {
-            return d;
-        }
-        derivative_terms.push_back(std::move(*d));
-    }
-    return distribute_factor(inv_sqrt_g, Expr::sum(std::move(derivative_terms)));
+        // div v = (1/sqrt(g)) sum_i d_i(sqrt(g) v^i).
+        std::vector<Expr> derivative_terms;
+        derivative_terms.reserve(n);
+        return try_for_each(std::views::iota(0UZ, n), [&](std::size_t i) -> Result<void> {
+            return simp_to_fixed_point(Expr::product({sqrt_g, field[i]})).and_then([&](const auto& inner) { return partial(inner, m.coords[i]); }).transform([&](auto d) { derivative_terms.push_back(std::move(d)); });
+        }).and_then([&]() -> Result<Expr> { return distribute_factor(inv_sqrt_g, Expr::sum(std::move(derivative_terms))); });
+    });
 }
 
 auto laplace_beltrami(const Metric& m, const Expr& f) -> Result<Expr> {
     // The Laplace-Beltrami operator is the covariant divergence of the raised-index gradient.
-    auto grad = metric_gradient(m, f);
-    if (!grad) {
-        return make_error<Expr>(grad.error());
-    }
-    return covariant_divergence(m, *grad);
+    return metric_gradient(m, f).and_then([&](const auto& grad) -> Result<Expr> { return covariant_divergence(m, grad); });
 }
 
 }  // namespace nimblecas

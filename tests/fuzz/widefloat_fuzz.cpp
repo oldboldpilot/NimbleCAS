@@ -188,6 +188,35 @@ auto gammas(double a, double b, double c) -> fuzz::Verdict {
                      close((p + wide_digamma(z + half)).scaled(-1) + WideComplex{wide_ln2()}, wide_digamma(z.scaled(1)), 440, 1),
                  "Gamma or psi");
 }
+// Fewer words: cut towards 0, and a root with the stated error.
+auto shorter(double a, double b, std::int64_t words) -> fuzz::Verdict {
+    const WideReal x = full(a, b);
+    const int n = static_cast<int>(words);
+    const WideReal cut = x.truncated(n);
+    const WideReal rest = x.abs() - cut.abs();
+    if (rest.negative() || (!rest.is_zero() && rest.exponent() > x.exponent() - 64 * n) || cut.truncated(n) != cut || (n >= 8 && cut != x) || x.is_zero() != cut.is_zero()) {
+        return "a cut";
+    }
+    const WideComplex z{x, WideReal{b}};
+    if (z.truncated(n).re != cut || z.truncated(n).im != WideReal{b}) {
+        return "a complex cut";
+    }
+    const std::int64_t bits = std::min(64 * n - 9, 500);
+    return holds(close(wide_sqrt(x.abs(), n), wide_sqrt(x.abs()), bits) && close(wide_sqrt(z, n), wide_sqrt(z), bits - 2), "a root");
+}
+// The rule is exact for x^k with k < 2 n.
+auto gauss(std::int64_t n, std::int64_t k) -> fuzz::Verdict {
+    const auto rule = wide_gauss_legendre(static_cast<std::size_t>(n));
+    k %= 2 * n;
+    WideReal sum;
+    for (const auto& [x, weight] : std::views::zip(rule->nodes, rule->weights)) {
+        sum += weight * wide_power(WideComplex{x}, k).re;
+    }
+    const WideReal error = sum - (k % 2 == 0 ? WideReal::ratio(2, k + 1) : WideReal{});
+    return holds(static_cast<std::int64_t>(rule->nodes.size()) == n && rule->weights.size() == rule->nodes.size() && (error.is_zero() || error.exponent() < -485) &&
+                     std::ranges::is_sorted(rule->nodes, [](const WideReal& a, const WideReal& b) { return a < b; }),
+                 "a power");
+}
 auto constants(std::int64_t) -> fuzz::Verdict {
     return holds(wide_sincos(wide_pi()).sin.exponent() < -505 && close(wide_exp(wide_ln2()), 2.0) &&
                      close(wide_digamma(1.0), -wide_euler_gamma()),
@@ -228,6 +257,8 @@ auto main() -> int {
         .function("wide_gamma", gammas, fuzz::reals(-60.0, 60.0), fuzz::reals(-20.0, 20.0), digits)
         .function("wide_reciprocal_gamma", gammas, fuzz::reals(-60.0, 60.0), fuzz::reals(-20.0, 20.0), digits)
         .function("wide_digamma", gammas, fuzz::reals(-60.0, 60.0), fuzz::reals(-20.0, 20.0), digits)
+        .law("WideReal and WideComplex: truncated, wide_sqrt with fewer words", shorter, finite(), digits, fuzz::integers(1, 9))
+        .function("wide_gauss_legendre", gauss, fuzz::integers(1, 60), fuzz::integers(0, 119))
         .function("wide_pi", constants, fuzz::integers(0, 0))
         .function("wide_ln2", constants, fuzz::integers(0, 0))
         .function("wide_euler_gamma", constants, fuzz::integers(0, 0))

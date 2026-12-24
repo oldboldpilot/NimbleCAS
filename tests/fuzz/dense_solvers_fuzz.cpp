@@ -47,6 +47,36 @@ auto rounded(Vector x) -> Vector {
     return x;
 }
 
+// The solutions p/d of a small integer system by Cramer's rule are seldom doubles: d x - p is known to all digits from
+// fma, and x has to be within the estimate of p/d, which is no more than some units in the last place here.
+auto estimate(const std::vector<std::int64_t>& data) -> fuzz::Verdict {
+    const auto at = [&](std::size_t i, std::size_t j) { return data.at(4 * i + j); };  // column 3 is the right side
+    const auto determinant = [&](std::size_t replaced) {
+        const auto e = [&](std::size_t i, std::size_t j) { return j == replaced ? at(i, 3) : at(i, j); };
+        return e(0, 0) * (e(1, 1) * e(2, 2) - e(1, 2) * e(2, 1)) - e(0, 1) * (e(1, 0) * e(2, 2) - e(1, 2) * e(2, 0)) + e(0, 2) * (e(1, 0) * e(2, 1) - e(1, 1) * e(2, 0));
+    };
+    const std::int64_t d = determinant(3);
+    RealMatrix a(3, 3);
+    Vector b;
+    for (std::size_t i = 0; i < 3; ++i) {
+        for (std::size_t j = 0; j < 3; ++j) {
+            a.set(i, j, static_cast<double>(at(i, j)));
+        }
+        b.push_back(static_cast<double>(at(i, 3)));
+    }
+    const auto s = RealLu::factorize(a).and_then([&](const RealLu& f) { return f.solve(b); });
+    if (!s) {
+        return d == 0 ? fuzz::pass() : fuzz::Verdict{"refused"};
+    }
+    if (d == 0) {
+        return largest(b) == 0.0 ? fuzz::pass() : fuzz::Verdict{"a singular matrix"};
+    }
+    double error = 0.0;
+    for (std::size_t j = 0; j < 3; ++j) {
+        error = std::max(error, std::abs(std::fma(static_cast<double>(d), s->x.at(j), -static_cast<double>(determinant(j))) / static_cast<double>(d)));
+    }
+    return error <= s->error && s->error <= 1e-15 * largest(s->x) ? fuzz::pass() : fuzz::Verdict{std::format("error {}, estimated {}", error, s->error)};
+}
 // Integers make the right side exact, so x is known: the error must be below the estimate, or the matrix refused.
 auto solves(const Vector& data, std::int64_t n, std::int64_t scale, bool symmetric) -> fuzz::Verdict {
     const auto order = static_cast<std::size_t>(n);
@@ -350,6 +380,7 @@ auto main() -> int {
     return fuzz::Suite("fuzz: nimblecas.dense_solvers", 300)
         .law("solves", solves, elements, integers(1, 20), integers(-200, 200), fuzz::one_of(std::vector{false, true}))
         .function("solve_by_elimination", eliminates, elements, integers(1, 20), integers(-150, 150))
+        .law("the estimated error", estimate, vectors_of(integers(-9, 9), 12, 12))
         .law("inverts", inverts, elements, integers(1, 12))
         .law("cholesky_update", updates, elements, integers(1, 12), vectors_of(reals(-5.0, 5.0), 1, 12))
         .law("minimum_norm_least_squares", minimum_norm, elements, integers(1, 12), integers(1, 12), integers(1, 12), elements)

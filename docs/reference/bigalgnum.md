@@ -2,7 +2,7 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/bigalgnum/bigalgnum.cppm`
+Source: `src/bigalgnum/bigalgnum.cppm`, `src/bigalgnum/bigalgnum.cpp`
 
 The **unbounded, overflow-free** counterpart to [`nimblecas.algnum`](algnum.md).
 Where `NumberField` / `AlgebraicNumber` carry `int64` `RationalPoly` residues

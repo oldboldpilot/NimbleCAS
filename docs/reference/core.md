@@ -6,7 +6,7 @@ Source: `src/core/core.cppm`
 
 The foundation module. It exports the error model (`MathError`, `Result<T>`,
 `make_error`, and the helpers `try_transform`, `try_fold`, `zip_results`,
-`try_for_each`, `try_find_first`, `try_while`, `unpacked`, `assign_to`), the
+`try_for_each`, `try_find_first`, `try_while`, `try_repeat`, `unpacked`, `assign_to`), the
 arithmetic operators (`+`, `-`, `*`, `/`, unary `-` on `Result<T>`), the
 copy-on-write pointer (`CowPtr<T>`), the `cache_line_size` alignment constant,
 and four small helpers: `as`, `get_ref`, `environment_variable` and
@@ -140,6 +140,11 @@ const auto found = try_find_first(std::array{1.0, 2.0, 6.0, 0.0}, small);  // 2.
 const auto none = try_find_first(std::array{1.0, 2.0}, small);             // std::nullopt
 ```
 
+**`try_repeat(again, step)`** calls `step()` while `again()` holds, for its effect
+on what both refer to, and ends with the first error. `step` returns a
+`Result<void>`. It is for loops whose end does not follow from a range: a work
+list, or a search until something is found.
+
 **`try_while(state, again, step)`** iterates a state. `again` is a predicate on
 the state; `step` takes the state by value and returns a `Result` of the same
 type. It stops when the predicate fails or at the first error.
@@ -194,6 +199,7 @@ const auto r3 = -(nine.add(two) / two);                // {-5}: -(11 / 2)
   first error.
 - `try_find_first` searches a range for the first value satisfying a condition
   without visiting elements after the match.
+- `try_repeat` calls a step function until a condition fails or a step does.
 - `try_while` iterates a state with a step function until a predicate fails or
   an error occurs.
 - `zip_results` joins results that were computed independently.

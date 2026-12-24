@@ -40,6 +40,15 @@ auto polytopes(TestContext& t) -> void {
     t.expect(polytope_corners(kCube).transform([](const auto& c) { return c.size(); }) == 8UZ, "corners of the cube");
     const auto facets = octahedron.and_then([](const ConvexBody& b) { return hull_facets(std::get<PointHull>(b)); });
     t.expect(facets && facets->rows.size() == 8 && std::ranges::contains(facets->rows, v({1, -1, 1})), "facets of the octahedron");
+    // 20 rows in 8 dimensions: 125970 choices of 8 rows.
+    HalfSpaces many;
+    for (std::size_t k = 0; k < 20; ++k) {
+        RationalVector row = v({0, 0, 0, 0, 0, 0, 0, 0});
+        row.at(k / 2 % 8) = Rational::from_int(k % 2 == 0 ? 1 : -1);
+        many.rows.push_back(row);
+        many.bounds.push_back(Rational::from_int(static_cast<std::int64_t>(k / 16) + 1));
+    }
+    t.expect(polytope_corners(many) == std::unexpected(MathError::not_implemented), "too many choices of rows");
     t.expect(!hull_facets(PointHull{{v({1, 0}), v({0, 1})}}) && polytope_corners(HalfSpaces{{v({1, 0})}, v({1})}).error_or(MathError::overflow) == MathError::domain_error, "unbounded");
     t.expect(polar_body(kWedge).error_or(MathError::overflow) == MathError::not_implemented, "an unbounded polar set");
 }

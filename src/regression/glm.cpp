@@ -263,69 +263,83 @@ struct Solution {
 
 [[nodiscard]] auto scoring(const Problem& pr, const GlmSpec& spec) -> Result<Solution> {
     auto start = starting_state(pr, spec);
-    if (!start) {
-        // Distinguish a bad design from a start outside the link's domain.
-        const auto check = householder_least_squares(pr.x, pr.y);
-        return make_error<Solution>(check ? MathError::not_converged : check.error());
-    }
-    State current = std::move(*start);
-    const std::size_t p = pr.x.cols();
-    for (int iteration = 1; iteration <= spec.max_iterations; ++iteration) {
-        const auto step = scoring_step(pr, spec, current);
-        if (!step) {
-            return make_error<Solution>(iteration == 1 ? step.error() : MathError::not_converged);
-        }
-        // The step measured in standard errors.
-        double size = 0.0;
-        const double noise = spec.family == GlmFamily::gaussian || spec.family == GlmFamily::gamma
-                                 ? std::sqrt(current.deviance / static_cast<double>(pr.x.rows()))
-                                 : 1.0;
-        for (std::size_t j = 0; j < p; ++j) {
-            const double d = std::abs(step->coefficients[j]);
-            if (d > 1e-13 * std::abs(current.beta[j])) {
-                size = std::max(size, d / (std::sqrt(step->unscaled_covariance.at(j, j)) * noise));
+    const auto branch = [&]() -> Result<void> {
+        const auto branch = [&]() -> Result<void> {
+            if (!start) {
+                // Distinguish a bad design from a start outside the link's domain.
+                const auto check = householder_least_squares(pr.x, pr.y);
+                return make_error<void>(check ? MathError::not_converged : check.error());
             }
-        }
-        const auto advance = [&](const Values& direction) {
-            std::optional<State> moved;
-            double t = 1.0;
-            for (int halving = 0; halving < 60 && !moved; ++halving, t *= 0.5) {
-                Values beta = current.beta;
-                for (std::size_t j = 0; j < p; ++j) {
-                    beta[j] += t * direction[j];
-                }
-                moved = evaluate(pr, spec, std::move(beta));
-                if (moved &&
-                    moved->deviance > current.deviance + 1e-12 * (current.deviance + 0.1)) {
-                    moved.reset();
-                }
-            }
-            return moved;
+            return {};
         };
-        std::optional<State> next = advance(step->coefficients);
-        if (spec.family == GlmFamily::gamma && spec.link == GlmLink::log) {
-            const auto newton = gamma_newton_step(pr, current);
-            auto other = newton ? advance(newton->coefficients) : std::nullopt;
-            if (other && (!next || other->deviance < next->deviance)) {
-                next = std::move(other);
+        return branch();
+    };
+    return branch().and_then([&]() -> Result<Solution> {
+        State current = std::move(*start);
+        const std::size_t p = pr.x.cols();
+        return try_find_first(std::views::iota(0, spec.max_iterations), [&](int before) -> Result<std::optional<Solution>> {
+            const int iteration = before + 1;
+            const auto step = scoring_step(pr, spec, current);
+            if (!step) {
+                return make_error<std::optional<Solution>>(iteration == 1 ? step.error() : MathError::not_converged);
             }
-        }
-        const bool small = size <= 1e-10 || (!next && size <= 1e-6);
-        if (!next && !small) {
+            // The step measured in standard errors.
+            double size = 0.0;
+            const double noise = spec.family == GlmFamily::gaussian || spec.family == GlmFamily::gamma
+                                     ? std::sqrt(current.deviance / static_cast<double>(pr.x.rows()))
+                                     : 1.0;
+            for (std::size_t j = 0; j < p; ++j) {
+                const double d = std::abs(step->coefficients[j]);
+                if (d > 1e-13 * std::abs(current.beta[j])) {
+                    size = std::max(size, d / (std::sqrt(step->unscaled_covariance.at(j, j)) * noise));
+                }
+            }
+            const auto advance = [&](const Values& direction) {
+                std::optional<State> moved;
+                double t = 1.0;
+                for (int halving = 0; halving < 60 && !moved; ++halving, t *= 0.5) {
+                    Values beta = current.beta;
+                    for (std::size_t j = 0; j < p; ++j) {
+                        beta[j] += t * direction[j];
+                    }
+                    moved = evaluate(pr, spec, std::move(beta));
+                    if (moved &&
+                        moved->deviance > current.deviance + 1e-12 * (current.deviance + 0.1)) {
+                        moved.reset();
+                    }
+                }
+                return moved;
+            };
+            std::optional<State> next = advance(step->coefficients);
+            if (spec.family == GlmFamily::gamma && spec.link == GlmLink::log) {
+                const auto newton = gamma_newton_step(pr, current);
+                auto other = newton ? advance(newton->coefficients) : std::nullopt;
+                if (other && (!next || other->deviance < next->deviance)) {
+                    next = std::move(other);
+                }
+            }
+            const bool small = size <= 1e-10 || (!next && size <= 1e-6);
+            if (!next && !small) {
+                return make_error<std::optional<Solution>>(MathError::not_converged);
+            }
+            if (next) {
+                current = std::move(*next);
+            }
+            if (small) {
+                const auto last = scoring_step(pr, spec, current);
+                if (!last) {
+                    return make_error<std::optional<Solution>>(MathError::not_converged);
+                }
+                return Solution{std::move(current), last->unscaled_covariance, iteration};
+            }
+            return {};
+        }).and_then([&](auto decided) -> Result<Solution> {
+            if (decided) {
+                return *std::move(decided);
+            }
             return make_error<Solution>(MathError::not_converged);
-        }
-        if (next) {
-            current = std::move(*next);
-        }
-        if (small) {
-            const auto last = scoring_step(pr, spec, current);
-            if (!last) {
-                return make_error<Solution>(MathError::not_converged);
-            }
-            return Solution{std::move(current), last->unscaled_covariance, iteration};
-        }
-    }
-    return make_error<Solution>(MathError::not_converged);
+        });
+    });
 }
 
 // Phase 1 of the simplex method: is there z >= 0 with A z = b? `columns` holds the columns of A.
@@ -468,11 +482,7 @@ struct Solution {
             columns.push_back(std::move(negated));
         }
     }
-    const auto overlap = feasible(columns, std::move(target));
-    if (!overlap) {
-        return make_error<bool>(overlap.error());
-    }
-    return !*overlap;
+    return feasible(columns, std::move(target)).and_then([&](const auto& overlap) -> Result<bool> { return !overlap; });
 }
 
 // The log probability of s successes in n trials (both real), with s - n mu = d.
@@ -584,109 +594,103 @@ auto fit_glm(const RealMatrix& x, std::span<const double> y, const GlmSpec& spec
             std::ranges::copy(x.row(i), used.row(i).begin());
         }
     }
-    if (const auto rank = householder_least_squares(used, Values(n, 0.0)); !rank) {
-        return make_error<GlmFit>(rank.error());
-    }
-    // An identity link keeps the mean from reaching the boundary at infinity.
-    if (counts_family(spec.family) && spec.link != GlmLink::identity) {
-        const auto check = separated(pr, spec.family);
-        if (!check) {
-            return make_error<GlmFit>(check.error());
-        }
-        if (*check) {
-            return make_error<GlmFit>(MathError::undefined_value);
-        }
-    }
-    const auto solved = scoring(pr, spec);
-    if (!solved) {
-        return make_error<GlmFit>(solved.error());
-    }
-    const State& s = solved->state;
+    return householder_least_squares(used, Values(n, 0.0)).and_then([&](const auto&) -> Result<GlmFit> {
+        // An identity link keeps the mean from reaching the boundary at infinity.
+        return ((counts_family(spec.family) && spec.link != GlmLink::identity) ? separated(pr, spec.family).and_then([&](const auto& check) -> Result<void> {
+                if (check) {
+                    return make_error<void>(MathError::undefined_value);
+                }
+                return {};
+            }) : Result<void>{}).and_then([&] { return scoring(pr, spec); }).and_then([&](const auto& solved) -> Result<GlmFit> {
+            const State& s = solved.state;
 
-    GlmFit fit;
-    fit.coefficients = s.beta;
-    fit.linear_predictor = s.eta;
-    fit.deviance = s.deviance;
-    fit.iterations = solved->iterations;
-    fit.df_residual = count - p;
-    double total = 0.0;
-    double weight = 0.0;
-    double square = 0.0;
-    for (std::size_t i = 0; i < n; ++i) {
-        const double w = pr.weights[i];
-        const Mean& m = s.means[i];
-        const double r = residual(spec.family, y[i], m);
-        const double v = variance(spec, m);
-        fit.fitted.push_back(m.mu);
-        fit.response_residuals.push_back(r);
-        fit.pearson_residuals.push_back(
-            w > 0.0 && r != 0.0 ? std::sqrt(w) / std::sqrt(v) * r : 0.0);
-        const double d = w > 0.0 ? std::sqrt(w * unit_deviance(spec, y[i], m)) : 0.0;
-        fit.deviance_residuals.push_back(r < 0.0 ? -d : d);
-        fit.pearson_chi_square += fit.pearson_residuals.back() * fit.pearson_residuals.back();
-        total += w * y[i];
-        weight += w;
-        square += w * y[i] * y[i];
-        double h = 0.0;
-        if (w > 0.0 && v > 1e-200) {
+            GlmFit fit;
+            fit.coefficients = s.beta;
+            fit.linear_predictor = s.eta;
+            fit.deviance = s.deviance;
+            fit.iterations = solved.iterations;
+            fit.df_residual = count - p;
+            double total = 0.0;
+            double weight = 0.0;
+            double square = 0.0;
+            for (std::size_t i = 0; i < n; ++i) {
+                const double w = pr.weights[i];
+                const Mean& m = s.means[i];
+                const double r = residual(spec.family, y[i], m);
+                const double v = variance(spec, m);
+                fit.fitted.push_back(m.mu);
+                fit.response_residuals.push_back(r);
+                fit.pearson_residuals.push_back(
+                    w > 0.0 && r != 0.0 ? std::sqrt(w) / std::sqrt(v) * r : 0.0);
+                const double d = w > 0.0 ? std::sqrt(w * unit_deviance(spec, y[i], m)) : 0.0;
+                fit.deviance_residuals.push_back(r < 0.0 ? -d : d);
+                fit.pearson_chi_square += fit.pearson_residuals.back() * fit.pearson_residuals.back();
+                total += w * y[i];
+                weight += w;
+                square += w * y[i] * y[i];
+                double h = 0.0;
+                if (w > 0.0 && v > 1e-200) {
+                    for (std::size_t a = 0; a < p; ++a) {
+                        const auto row = solved.unscaled.row(a);
+                        h += x.at(i, a) *
+                             std::inner_product(row.begin(), row.end(), x.row(i).begin(), 0.0);
+                    }
+                    h *= w * m.slope * m.slope / v;
+                }
+                fit.leverage.push_back(h);
+            }
+            if (estimated_dispersion && !(s.deviance > 1e-26 * square)) {
+                return make_error<GlmFit>(MathError::undefined_value);
+            }
+            fit.dispersion = estimated_dispersion
+                                 ? fit.pearson_chi_square / static_cast<double>(fit.df_residual)
+                                 : 1.0;
+            fit.covariance = RealMatrix(p, p);
             for (std::size_t a = 0; a < p; ++a) {
-                const auto row = solved->unscaled.row(a);
-                h += x.at(i, a) *
-                     std::inner_product(row.begin(), row.end(), x.row(i).begin(), 0.0);
+                for (std::size_t b = 0; b < p; ++b) {
+                    fit.covariance.set(a, b, fit.dispersion * solved.unscaled.at(a, b));
+                }
+                fit.standard_errors.push_back(std::sqrt(fit.covariance.at(a, a)));
             }
-            h *= w * m.slope * m.slope / v;
-        }
-        fit.leverage.push_back(h);
-    }
-    if (estimated_dispersion && !(s.deviance > 1e-26 * square)) {
-        return make_error<GlmFit>(MathError::undefined_value);
-    }
-    fit.dispersion = estimated_dispersion
-                         ? fit.pearson_chi_square / static_cast<double>(fit.df_residual)
-                         : 1.0;
-    fit.covariance = RealMatrix(p, p);
-    for (std::size_t a = 0; a < p; ++a) {
-        for (std::size_t b = 0; b < p; ++b) {
-            fit.covariance.set(a, b, fit.dispersion * solved->unscaled.at(a, b));
-        }
-        fit.standard_errors.push_back(std::sqrt(fit.covariance.at(a, a)));
-    }
 
-    // The intercept-only model: without an offset its mean is the weighted mean of the response.
-    if (spec.offset.empty()) {
-        const double mean = total / weight;
-        const Mean m{mean, 1.0 - mean, 0.0};
-        for (std::size_t i = 0; i < n; ++i) {
-            if (pr.weights[i] > 0.0) {
-                fit.null_deviance += pr.weights[i] * unit_deviance(spec, y[i], m);
-            }
-        }
-    } else {
-        RealMatrix ones(n, 1);
-        for (std::size_t i = 0; i < n; ++i) {
-            ones.set(i, 0, 1.0);
-        }
-        const Problem null_problem{ones, y, pr.weights, pr.offset};
-        const auto null_fit = scoring(null_problem, spec);
-        if (!null_fit) {
-            return make_error<GlmFit>(null_fit.error());
-        }
-        fit.null_deviance = null_fit->state.deviance;
-    }
+            // The intercept-only model: without an offset its mean is the weighted mean of the response.
+            const auto branch = [&]() -> Result<void> {
+                if (spec.offset.empty()) {
+                    const double mean = total / weight;
+                    const Mean m{mean, 1.0 - mean, 0.0};
+                    for (std::size_t i = 0; i < n; ++i) {
+                        if (pr.weights[i] > 0.0) {
+                            fit.null_deviance += pr.weights[i] * unit_deviance(spec, y[i], m);
+                        }
+                    }
+                } else {
+                    RealMatrix ones(n, 1);
+                    for (std::size_t i = 0; i < n; ++i) {
+                        ones.set(i, 0, 1.0);
+                    }
+                    const Problem null_problem{ones, y, pr.weights, pr.offset};
+                    return scoring(null_problem, spec).transform([&](const auto& null_fit) { fit.null_deviance = null_fit.state.deviance; });
+                }
+                return {};
+            };
+            return branch().and_then([&]() -> Result<GlmFit> {
 
-    const double observations = static_cast<double>(count);
-    fit.log_likelihood = log_likelihood(pr, spec, s, fit.dispersion, observations);
-    const double parameters = static_cast<double>(p);
-    fit.aic = -2.0 * fit.log_likelihood + 2.0 * parameters;
-    fit.bic = -2.0 * fit.log_likelihood + parameters * std::log(observations);
-    if (!std::isfinite(fit.log_likelihood) || !std::isfinite(fit.null_deviance) ||
-        !std::isfinite(fit.pearson_chi_square) || !finite_values(fit.standard_errors) ||
-        !finite_values(fit.fitted) || !finite_values(fit.pearson_residuals) ||
-        !finite_values(fit.deviance_residuals) || !finite_values(fit.leverage) ||
-        !fit.covariance.finite()) {
-        return make_error<GlmFit>(MathError::overflow);
-    }
-    return fit;
+                const double observations = static_cast<double>(count);
+                fit.log_likelihood = log_likelihood(pr, spec, s, fit.dispersion, observations);
+                const double parameters = static_cast<double>(p);
+                fit.aic = -2.0 * fit.log_likelihood + 2.0 * parameters;
+                fit.bic = -2.0 * fit.log_likelihood + parameters * std::log(observations);
+                if (!std::isfinite(fit.log_likelihood) || !std::isfinite(fit.null_deviance) ||
+                    !std::isfinite(fit.pearson_chi_square) || !finite_values(fit.standard_errors) ||
+                    !finite_values(fit.fitted) || !finite_values(fit.pearson_residuals) ||
+                    !finite_values(fit.deviance_residuals) || !finite_values(fit.leverage) ||
+                    !fit.covariance.finite()) {
+                    return make_error<GlmFit>(MathError::overflow);
+                }
+                return std::move(fit);
+            });
+        });
+    });
 }
 
 auto glm_predict(const RealMatrix& x, std::span<const double> coefficients, GlmLink link)
