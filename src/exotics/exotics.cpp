@@ -6,6 +6,7 @@ module nimblecas.exotics;
 import std;
 import nimblecas.core;
 import nimblecas.pricing;
+import nimblecas.quadrature;
 import nimblecas.rng;
 
 namespace nimblecas::exotics {
@@ -461,30 +462,66 @@ auto kirk_spread(double spot1, double spot2, double strike, double rate, double 
     return finite_price(disc * (f1 * norm_cdf(d1) - denom * norm_cdf(d2))).transform([](double v) { return std::max(v, 0.0); });
 }
 
-auto bivariate_normal_cdf(double a, double b, double rho) -> double {
-    if (rho >= 1.0) { return norm_cdf(std::min(a, b)); }
-    if (rho <= -1.0) { return std::max(norm_cdf(a) + norm_cdf(b) - 1.0, 0.0); }
-    const double base = norm_cdf(a) * norm_cdf(b);
-    if (rho == 0.0) { return base; }
-    // Drezner reduction: integrate the bivariate density in the correlation parameter from 0
-    // to rho by composite Simpson. Exact at rho == 0 (the integral vanishes).
-    constexpr int steps = 2000;  // even
-    const double h = rho / static_cast<double>(steps);
-    const double two_pi = 2.0 * std::numbers::pi;
-    const auto integrand = [&](double t) -> double {
-        const double omt = 1.0 - t * t;
-        return std::exp(-(a * a - 2.0 * t * a * b + b * b) / (2.0 * omt)) /
-               (two_pi * std::sqrt(omt));
-    };
-    double sum = integrand(0.0) + integrand(rho);
-    for (int i = 1; i < steps; ++i) {
-        const double t = static_cast<double>(i) * h;
-        sum += (i % 2 == 1 ? 4.0 : 2.0) * integrand(t);
+namespace {
+
+// P(X > h, Y > k) by the method of Drezner and Wesolowsky with the end terms of Genz (2004): the
+// density integrated over the angle asin(r), and near |r| = 1 the distance from the case |r| = 1.
+[[nodiscard]] auto upper_orthant(double h, double k, double r, const GaussRule& rule) -> double {
+    constexpr double two_pi = 2.0 * std::numbers::pi;
+    double hk = h * k;
+    double sum = 0.0;
+    if (std::abs(r) < 0.925) {
+        const double hs = (h * h + k * k) / 2.0;
+        const double angle = std::asin(r) / 2.0;
+        for (std::size_t i = 0; i < rule.nodes.size(); ++i) {
+            const double sn = std::sin(angle * (1.0 + rule.nodes[i]));
+            sum += rule.weights[i] * std::exp((sn * hk - hs) / (1.0 - sn * sn));
+        }
+        return sum * angle / two_pi + norm_cdf(-h) * norm_cdf(-k);
     }
-    const double integral = (h / 3.0) * sum;
-    const double value = base + integral;
-    // A probability, clamped to [0,1] against Simpson round-off (never outside the range).
-    return std::min(std::max(value, 0.0), 1.0);
+    if (r < 0.0) {
+        k = -k;
+        hk = -hk;
+    }
+    if (std::abs(r) < 1.0) {
+        const double as = (1.0 - r) * (1.0 + r);
+        const double a = std::sqrt(as);
+        const double bs = (h - k) * (h - k);
+        const double c = (4.0 - hk) / 8.0;
+        const double d = (12.0 - hk) / 16.0;
+        sum = a * std::exp(-(bs / as + hk) / 2.0) * (1.0 - c * (bs - as) * (1.0 - d * bs / 5.0) / 3.0 + c * d * as * as / 5.0);
+        const double b = std::sqrt(bs);
+        if (hk > -100.0) {
+            sum -= std::exp(-hk / 2.0) * std::sqrt(two_pi) * norm_cdf(-b / a) * b * (1.0 - c * bs * (1.0 - d * bs / 5.0) / 3.0);
+        }
+        for (std::size_t i = 0; i < rule.nodes.size(); ++i) {
+            const double x = a / 2.0 * (1.0 + rule.nodes[i]);
+            const double xs = x * x;
+            const double rs = std::sqrt(1.0 - xs);
+            const double exponent = -(bs / xs + hk) / 2.0;
+            if (exponent > -100.0) {
+                sum += a / 2.0 * rule.weights[i] * std::exp(exponent) *
+                       (std::exp(-hk * (1.0 - rs) / (2.0 * (1.0 + rs))) / rs - (1.0 + c * xs * (1.0 + d * xs)));
+            }
+        }
+        sum = -sum / two_pi;
+    }
+    if (r > 0.0) {
+        return sum + norm_cdf(-std::max(h, k));
+    }
+    return (k > h ? norm_cdf(k) - norm_cdf(h) : 0.0) - sum;
+}
+
+}  // namespace
+
+auto bivariate_normal_cdf(double a, double b, double rho) -> double {
+    if (std::isnan(a) || std::isnan(b) || !(std::abs(rho) <= 1.0)) { return std::numeric_limits<double>::quiet_NaN(); }
+    if (std::isinf(a) || std::isinf(b)) {
+        return std::min(a, b) < 0.0 && std::isinf(std::min(a, b)) ? 0.0 : norm_cdf(std::min(a, b));
+    }
+    static const Result<GaussRule> rule = gauss_legendre(20);
+    return rule.transform([&](const GaussRule& g) { return std::clamp(upper_orthant(-a, -b, rho, g), 0.0, 1.0); })
+        .value_or(std::numeric_limits<double>::quiet_NaN());
 }
 
 auto geske_compound(const OptionSpec& spec, double strike1, double strike2, double t1)

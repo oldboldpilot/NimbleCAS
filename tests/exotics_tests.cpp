@@ -310,6 +310,19 @@ auto main() -> int {
                       t.expect(kirk_spread(100.0, 90.0, bad, 0.05, 0.0, 0.0, 0.2, 0.3, 0.5, 1.0) == std::unexpected(nimblecas::MathError::domain_error), "kirk_spread");
                   }
               })
+        .test("bivariate normal and compound options near full correlation",
+              [](TestContext& t) {
+                  // The integral of n(x) N((b - rho x)/sqrt(1 - rho^2)) up to a, with mpmath at 30 digits, for
+                  // the doubles that the arguments are: 1e-8 in 1 - rho counts.
+                  t.expect(close(bivariate_normal_cdf(0.5, 0.3, 0.5), 0.499488100819142215, 3e-15), "0.5");
+                  t.expect(close(bivariate_normal_cdf(0.3, -0.2, -0.95), 0.0706886473336829323, 3e-15), "-0.95");
+                  t.expect(close(bivariate_normal_cdf(1.0, 1.2, 0.9999), 0.841344746068542949, 3e-15), "0.9999");
+                  t.expect(close(bivariate_normal_cdf(1.0, 1.0001, 0.99999999), 0.841339915576785541, 3e-15), "0.99999999");
+                  t.expect(std::isnan(bivariate_normal_cdf(1.0, 1.0, 1.5)), "no correlation");
+                  // The mean over the price at the first date of max(call - premium, 0), with mpmath too.
+                  t.expect_that(geske_compound(atm(), 5.0, 100.0, 0.5), [](double v) { return close(v, 6.54741928876757779, 1e-11); }, "half way");
+                  t.expect_that(geske_compound(atm(), 2.0, 100.0, 0.9999), [](double v) { return close(v, 9.42297351437071392, 1e-10); }, "just before expiry");
+              })
         .test("adversarial inputs are refused on the railway, never a NaN/inf value",
               [](TestContext& t) {
                   // Extreme-parameter overflow must surface as an error, not a NaN price that
