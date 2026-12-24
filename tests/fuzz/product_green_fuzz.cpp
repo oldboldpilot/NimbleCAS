@@ -11,6 +11,7 @@ import nimblecas.free_green;
 import nimblecas.fuzz;
 import nimblecas.product_green;
 import nimblecas.quadrature;
+import nimblecas.railway;
 
 using namespace nimblecas;
 using namespace nimblecas::green;

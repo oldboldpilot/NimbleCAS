@@ -5,6 +5,7 @@
 import std;
 import nimblecas.core;
 import nimblecas.numerical_green;
+import nimblecas.railway;
 import nimblecas.singular_green;
 import nimblecas.testing;
 

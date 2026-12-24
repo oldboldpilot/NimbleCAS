@@ -8,6 +8,7 @@ import std;
 import nimblecas.core;
 import nimblecas.fuzz;
 import nimblecas.planar_green;
+import nimblecas.railway;
 
 using namespace nimblecas;
 using namespace nimblecas::green;

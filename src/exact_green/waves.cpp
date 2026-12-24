@@ -8,6 +8,7 @@ import nimblecas.core;
 import nimblecas.expr_operators;
 import nimblecas.diff;
 import nimblecas.expand;
+import nimblecas.railway;
 import nimblecas.simplify;
 import nimblecas.symbolic;
 import nimblecas.symint;

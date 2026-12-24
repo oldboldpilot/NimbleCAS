@@ -12,6 +12,7 @@ import nimblecas.evalnum;
 import nimblecas.matrix_functions;
 import nimblecas.pde_separation;
 import nimblecas.quadrature;
+import nimblecas.railway;
 import nimblecas.symbolic;
 
 namespace nimblecas::green {

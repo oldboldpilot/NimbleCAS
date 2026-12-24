@@ -10,6 +10,7 @@ import nimblecas.free_green;
 import nimblecas.fuzz;
 import nimblecas.layer_potentials;
 import nimblecas.product_green;
+import nimblecas.railway;
 
 using namespace nimblecas;
 using namespace nimblecas::green;

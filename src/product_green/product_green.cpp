@@ -7,6 +7,7 @@ import std;
 import nimblecas.core;
 import nimblecas.free_green;
 import nimblecas.quadrature;
+import nimblecas.railway;
 
 namespace nimblecas::green {
 namespace {

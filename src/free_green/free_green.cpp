@@ -9,6 +9,7 @@ import nimblecas.bessel_complex_order;
 import nimblecas.hypergeometric_functions;
 import nimblecas.linear_systems;
 import nimblecas.quadrature;
+import nimblecas.railway;
 import nimblecas.special;
 import nimblecas.widefloat;
 

@@ -6,6 +6,7 @@ module nimblecas.product_green;
 import std;
 import nimblecas.core;
 import nimblecas.quadrature;
+import nimblecas.railway;
 
 namespace nimblecas::green {
 namespace {

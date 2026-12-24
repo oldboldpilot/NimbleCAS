@@ -8,6 +8,7 @@ import nimblecas.core;
 import nimblecas.bessel_complex_order;
 import nimblecas.hypergeometric_functions;
 import nimblecas.legendre_general;
+import nimblecas.railway;
 import nimblecas.special;
 import nimblecas.widefloat;
 

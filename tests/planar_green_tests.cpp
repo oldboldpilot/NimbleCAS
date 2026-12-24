@@ -6,6 +6,7 @@ import std;
 import nimblecas.core;
 import nimblecas.planar_green;
 import nimblecas.product_green;
+import nimblecas.railway;
 import nimblecas.testing;
 
 using namespace nimblecas;

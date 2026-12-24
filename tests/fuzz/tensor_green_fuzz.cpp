@@ -9,6 +9,7 @@ import nimblecas.core;
 import nimblecas.fuzz;
 import nimblecas.linear_systems;
 import nimblecas.matrix_functions;
+import nimblecas.railway;
 import nimblecas.tensor_green;
 
 using namespace nimblecas;

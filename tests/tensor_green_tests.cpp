@@ -6,6 +6,7 @@ import std;
 import nimblecas.core;
 import nimblecas.linear_systems;
 import nimblecas.matrix_functions;
+import nimblecas.railway;
 import nimblecas.tensor_green;
 import nimblecas.testing;
 

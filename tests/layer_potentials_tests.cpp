@@ -7,6 +7,7 @@ import nimblecas.core;
 import nimblecas.layer_potentials;
 import nimblecas.planar_green;
 import nimblecas.product_green;
+import nimblecas.railway;
 import nimblecas.round_green;
 import nimblecas.testing;
 

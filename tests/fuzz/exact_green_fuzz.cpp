@@ -11,6 +11,7 @@ import nimblecas.exact_green;
 import nimblecas.expr_operators;
 import nimblecas.fuzz;
 import nimblecas.matrix;
+import nimblecas.railway;
 import nimblecas.ratpoly;
 import nimblecas.reader;
 import nimblecas.symbolic;

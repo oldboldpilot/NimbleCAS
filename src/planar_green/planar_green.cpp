@@ -7,6 +7,7 @@ import std;
 import nimblecas.core;
 import nimblecas.conformal_maps;
 import nimblecas.quadrature;
+import nimblecas.railway;
 
 namespace nimblecas::green {
 namespace {

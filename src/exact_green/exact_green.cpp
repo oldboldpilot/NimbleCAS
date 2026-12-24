@@ -15,6 +15,7 @@ import nimblecas.matrix;
 import nimblecas.matrix_functions;
 import nimblecas.operator_method;
 import nimblecas.pde_separation;
+import nimblecas.railway;
 import nimblecas.ratpoly;
 import nimblecas.symbolic;
 import nimblecas.tensor_algebra;

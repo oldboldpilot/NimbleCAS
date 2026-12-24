@@ -10,6 +10,7 @@ import nimblecas.free_green;
 import nimblecas.fuzz;
 import nimblecas.linear_systems;
 import nimblecas.quadrature;
+import nimblecas.railway;
 
 using namespace nimblecas;
 using namespace nimblecas::green;

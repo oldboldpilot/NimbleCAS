@@ -8,6 +8,7 @@ import nimblecas.core;
 import nimblecas.free_green;
 import nimblecas.matrix_functions;
 import nimblecas.product_green;
+import nimblecas.railway;
 import nimblecas.special;
 
 namespace nimblecas::green {

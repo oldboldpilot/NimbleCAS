@@ -9,6 +9,7 @@ import nimblecas.eigensolve;
 import nimblecas.matrix_functions;
 import nimblecas.numerical_green;
 import nimblecas.pde_separation;
+import nimblecas.railway;
 import nimblecas.symbolic;
 import nimblecas.testing;
 

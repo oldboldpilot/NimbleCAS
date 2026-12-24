@@ -9,6 +9,7 @@ import nimblecas.free_green;
 import nimblecas.legendre_general;
 import nimblecas.product_green;
 import nimblecas.quadrature;
+import nimblecas.railway;
 import nimblecas.singular_green;
 
 namespace nimblecas::green {

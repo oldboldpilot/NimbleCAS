@@ -7,6 +7,7 @@
 import std;
 import nimblecas.core;
 import nimblecas.fuzz;
+import nimblecas.railway;
 import nimblecas.singular_green;
 
 using namespace nimblecas;

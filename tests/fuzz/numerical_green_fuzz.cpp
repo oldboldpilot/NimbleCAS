@@ -13,6 +13,7 @@ import nimblecas.matrix_functions;
 import nimblecas.numerical_green;
 import nimblecas.pde_separation;
 import nimblecas.quadrature;
+import nimblecas.railway;
 import nimblecas.symbolic;
 
 using namespace nimblecas;
