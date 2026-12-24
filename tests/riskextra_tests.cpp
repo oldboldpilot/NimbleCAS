@@ -171,6 +171,51 @@ auto main() -> int {
                       t.expect(r4.status == LinProgStatus::unbounded, "descent with no bound -> unbounded");
                   });
               })
+        .test("linprog in any units",
+              [](TestContext& t) {
+                  // min -3x - 5y with x <= 4, 2y <= 12, 3x + 2y <= 18 and x + y + z = 10. The third and the
+                  // second limit hold: y = 6, x = 2, z = 2, cost -36. The same in other units: unknown j is
+                  // counted in 2^-u_j, constraint i is multiplied by 2^r_i, all amounts by 2^a, costs by 2^p.
+                  const std::vector<std::vector<double>> rows{{1.0, 0.0, 0.0}, {0.0, 2.0, 0.0}, {3.0, 2.0, 0.0}, {1.0, 1.0, 1.0}};
+                  const std::array<double, 4> limits{4.0, 12.0, 18.0, 10.0};
+                  const std::array<double, 3> costs{-3.0, -5.0, 0.0};
+                  const std::array<double, 3> best{2.0, 6.0, 2.0};
+                  for (int k = 0; k < 400; ++k) {
+                      const auto power = [k](int which) { return std::ldexp(1.0, (k * (7 * which + 3) + 11 * which) % 61 - 30); };
+                      const double amount = power(7);
+                      const double price = power(8);
+                      std::vector<std::vector<double>> a;
+                      std::vector<double> b;
+                      for (std::size_t i = 0; i < rows.size(); ++i) {
+                          const double r = power(static_cast<int>(i) + 3);
+                          a.emplace_back();
+                          for (std::size_t j = 0; j < 3; ++j) { a.back().push_back(rows.at(i).at(j) * r * power(static_cast<int>(j))); }
+                          b.push_back(limits.at(i) * r * amount);
+                      }
+                      std::vector<double> c;
+                      for (std::size_t j = 0; j < 3; ++j) { c.push_back(costs.at(j) * power(static_cast<int>(j)) * price); }
+                      const std::span<const std::vector<double>> all{a};
+                      const std::span<const double> sides{b};
+                      t.expect_that(linprog(c, all.first(3), sides.first(3), all.last(1), sides.last(1)),
+                                    [&](const LinProgResult& r) {
+                                        bool same = r.status == LinProgStatus::optimal && close(r.objective / price / amount, -36.0, 1e-11);
+                                        for (std::size_t j = 0; same && j < 3; ++j) {
+                                            same = close(r.x.at(j) * power(static_cast<int>(j)) / amount, best.at(j), 1e-11);
+                                        }
+                                        return same;
+                                    },
+                                    std::format("units {}", k));
+                      // z = x + y + 9 and x + y + z = 8 have no solution; without a limit on y there is no least cost.
+                      std::vector<std::vector<double>> apart{a.back()};
+                      for (std::size_t j = 0; j < 2; ++j) { apart.back().at(j) = -apart.back().at(j); }
+                      apart.push_back(a.back());
+                      const std::array<double, 2> both{b.back() * 0.9, b.back() * 0.8};
+                      t.expect_that(linprog(c, {}, {}, apart, both), [](const LinProgResult& r) { return r.status == LinProgStatus::infeasible; },
+                                    std::format("no solution, units {}", k));
+                      t.expect_that(linprog(c, all.first(1), sides.first(1), {}, {}), [](const LinProgResult& r) { return r.status == LinProgStatus::unbounded; },
+                                    std::format("no least cost, units {}", k));
+                  }
+              })
         .test("box-constrained mean-variance QP",
               [](TestContext& t) {
                   const std::vector<std::vector<double>> cov{{0.01, 0.0}, {0.0, 0.04}};
