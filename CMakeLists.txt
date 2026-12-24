@@ -2412,6 +2412,18 @@ target_link_libraries(nimblecas_robust_statistics
   PRIVATE nimblecas_railway nimblecas_statbase nimblecas_multivariate nimblecas_random_sampling nimblecas_rng
           nimblecas_special)
 
+# ---- nimblecas.random_matrices : ensembles, Tracy-Widom, level spacing, semicircle, Marchenko-Pastur ----
+add_library(nimblecas_random_matrices ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_random_matrices PUBLIC
+  FILE_SET CXX_MODULES FILES src/random_matrices/random_matrices.cppm)
+target_sources(nimblecas_random_matrices PRIVATE
+  src/random_matrices/sampling.cpp
+  src/random_matrices/laws.cpp
+  src/random_matrices/determinants.cpp)
+target_link_libraries(nimblecas_random_matrices
+  PUBLIC nimblecas_dense_matrix nimblecas_rng nimblecas_core std_module
+  PRIVATE nimblecas_railway nimblecas_portable_math nimblecas_eigensolve nimblecas_statbase nimblecas_special nimblecas_quadrature nimblecas_widefloat)
+
 # ---- nimblecas.timeseries : ARIMA, GARCH, smoothing, unit roots, VAR, decomposition ----
 add_library(nimblecas_timeseries ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_timeseries PUBLIC
@@ -6256,6 +6268,12 @@ target_link_libraries(robust_statistics_tests
   PRIVATE nimblecas_robust_statistics nimblecas_dense_matrix nimblecas_core nimblecas_testing std_module)
 add_test(NAME robust_statistics_tests COMMAND robust_statistics_tests)
 nimblecas_add_fuzz(robust_statistics nimblecas_dense_matrix nimblecas_railway)
+
+add_executable(random_matrices_tests tests/random_matrices_tests.cpp)
+target_link_libraries(random_matrices_tests
+  PRIVATE nimblecas_random_matrices nimblecas_dense_matrix nimblecas_rng nimblecas_core nimblecas_testing std_module)
+add_test(NAME random_matrices_tests COMMAND random_matrices_tests)
+nimblecas_add_fuzz(random_matrices nimblecas_dense_matrix nimblecas_railway nimblecas_rng)
 
 # ---- nimblecas.planar_systems : planar autonomous systems ----
 add_library(nimblecas_planar_systems ${NIMBLECAS_MODULE_LINK_TYPE})

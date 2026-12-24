@@ -257,6 +257,7 @@ auto bind_quadrics(Library& library) -> void;
 auto bind_quantities(Library& library) -> void;
 auto bind_quantum(Library& library) -> void;
 auto bind_quantum_states(Library& library) -> void;
+auto bind_random_matrices(Library& library) -> void;
 auto bind_random_tests(Library& library) -> void;
 auto bind_random_variables(Library& library) -> void;
 auto bind_ratint(Library& library) -> void;
@@ -599,6 +600,7 @@ auto bind_all(Library& library) -> void {
     bind_quantities(library);
     bind_quantum(library);
     bind_quantum_states(library);
+    bind_random_matrices(library);
     bind_random_tests(library);
     bind_random_variables(library);
     bind_ratint(library);
