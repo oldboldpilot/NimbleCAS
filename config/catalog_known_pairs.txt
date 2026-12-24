@@ -320,11 +320,7 @@ pde_separation.bessel_j_zero special.complex_bessel_j
 pde_separation.bessel_j_zero special.sph_bessel_j
 pfd.square_free_factorization polyexpr.square_free_factor
 pfd.square_free_factorization polynomial.Polynomial::square_free_factorization
-polyexpr.from_polynomial ratpoly.RationalPoly::from_polynomial
-polyexpr.from_polynomial ratpoly.RationalPoly::to_polynomial
 polyexpr.square_free_factor polynomial.Polynomial::square_free_factorization
-polyexpr.to_polynomial ratpoly.RationalPoly::from_polynomial
-polyexpr.to_polynomial ratpoly.RationalPoly::to_polynomial
 portfolio.efficient_portfolio riskextra.constrained_efficient_portfolio
 probdist.raw_moment stats.raw_moment
 q_functions.basic_hypergeometric q_polynomials.exact_basic_hypergeometric
