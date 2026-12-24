@@ -1,7 +1,6 @@
 # Links between interfaces that make more than 10 further sources compile when the used interface changes
 # (scripts/coupling.py, run before every build): <user> <used> <reason>. The list may only get shorter.
 # "to split" marks what was there when the check came (2026-12-23, BL-049) and is still to be taken apart.
-nimblecas.algnum nimblecas.matrix to split
 nimblecas.big_elementary nimblecas.bigfloat its functions take and give BigFloat
 nimblecas.bigfloat nimblecas.bigint the mantissa is a BigInt
 nimblecas.bigrational nimblecas.bigint to split
@@ -12,7 +11,7 @@ nimblecas.clifford_algebra nimblecas.symbolic to split
 nimblecas.complex_expressions nimblecas.tensor_algebra.zero its functions give a Proof; that interface knows no tensors
 nimblecas.distributions nimblecas.rng to split
 nimblecas.finance nimblecas.bigdecimal to split
-nimblecas.fuzz_graphs nimblecas.railway to split
+nimblecas.fuzz_graphs nimblecas.railway its template `checked` is made of the railway; a part for it was tried and compiles more, not less
 nimblecas.library.bigrational nimblecas.bigrational the part exists to convert this type; only those who convert it import the part
 nimblecas.linear_systems nimblecas.bigmatrix to split
 nimblecas.linear_systems nimblecas.bigratpoly to split
