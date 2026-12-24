@@ -425,6 +425,70 @@ auto catalog_feature_of(const CatalogEntry& entry) -> std::optional<CatalogFeatu
     return tables.features.at(tables.feature_of.at(at));
 }
 
+auto catalog_rank_texts(std::string_view question, std::span<const CatalogText> texts) -> std::vector<CatalogTextMatch> {
+    // The words that are asked for, each once, with the number of its meaning.
+    std::map<std::string, std::size_t> asked;
+    std::vector<double> weights;
+    for (const auto& stem : catalog_stems(question.substr(0, 1000)) | std::views::take(32)) {
+        if (asked.emplace(catalog_meaning(stem), weights.size()).second) {
+            weights.push_back(catalog_is_common(stem) ? 0.25 : 1.0);
+        }
+    }
+    if (asked.empty()) {
+        return {};
+    }
+    // How often each stands in the title and in the body of a text.
+    struct Counts {
+        std::vector<double> title;
+        std::vector<double> body;
+        double length{0.0};
+    };
+    std::map<std::string, std::optional<std::size_t>> known;  // the number of the meaning of a word, once looked up
+    const auto count = [&](std::string_view text, std::vector<double>& into) {
+        const auto stems = catalog_stems(text);
+        for (const auto& stem : stems) {
+            const auto [place, added] = known.try_emplace(stem);
+            if (added) {
+                const auto found = asked.find(catalog_meaning(stem));
+                place->second = found == asked.end() ? std::nullopt : std::optional{found->second};
+            }
+            if (place->second) {
+                into.at(*place->second) += 1.0;
+            }
+        }
+        return static_cast<double>(stems.size());
+    };
+    std::vector<Counts> counts;
+    double usual = 1.0;
+    for (const auto& text : texts) {
+        auto& c = counts.emplace_back(std::vector<double>(weights.size()), std::vector<double>(weights.size()));
+        count(text.title, c.title);
+        c.length = count(text.body, c.body);
+        usual += c.length / static_cast<double>(texts.size());
+    }
+    for (std::size_t word = 0; word < weights.size(); ++word) {
+        const auto having = std::ranges::count_if(counts, [word](const Counts& c) { return c.title[word] + c.body[word] > 0.0; });
+        weights[word] *= std::log(1.0 + (static_cast<double>(texts.size()) + 0.5) / (static_cast<double>(having) + 0.5));
+    }
+    const double whole = std::ranges::fold_left(weights, 0.0, std::plus{});
+    std::vector<CatalogTextMatch> out;
+    for (std::size_t place = 0; place < counts.size(); ++place) {
+        const Counts& c = counts[place];
+        double score = 0.0;
+        double covered = 0.0;
+        for (std::size_t word = 0; word < weights.size(); ++word) {
+            const double often = c.body[word] / (c.body[word] + 0.4 + 0.8 * c.length / usual);
+            score += weights[word] * (often + (c.title[word] > 0.0 ? 1.0 : 0.0));
+            covered += c.title[word] + c.body[word] > 0.0 ? weights[word] : 0.0;
+        }
+        if (score > 0.0) {
+            out.push_back({.place = place, .score = score * (0.5 + 0.5 * covered / whole)});
+        }
+    }
+    std::ranges::stable_sort(out, std::ranges::greater{}, &CatalogTextMatch::score);
+    return out;
+}
+
 auto catalog_providers(std::string_view question, std::size_t limit) -> std::vector<CatalogProvider> {
     std::vector<CatalogProvider> out;
     for (const auto& match : catalog_search(question, 40)) {

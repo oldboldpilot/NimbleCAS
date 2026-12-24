@@ -3,6 +3,7 @@
 
 import std;
 import fastjson;
+import nimblecas.catalog;
 import nimblecas.library;
 import nimblecas.standard_library;
 import nimblecas.mcp;
@@ -28,6 +29,10 @@ auto evaluate(McpServer& s, std::string_view text) -> std::optional<std::string>
                                 json_string(text)));
 }
 
+auto call(McpServer& s, std::string_view tool, std::string_view arguments) -> std::optional<std::string> {
+    return s.handle(std::format(R"({{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{{"name":"{}","arguments":{}}}}})", tool, arguments));
+}
+
 auto session(TestContext& t) -> void {
     auto s = server();
     has(t, s.handle(R"({"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"t","version":"1"}}})"),
@@ -39,7 +44,32 @@ auto session(TestContext& t) -> void {
     has(t, s.handle(R"({"jsonrpc":"2.0","id":2,"method":"ping"})"), {R"("result":{})"}, "ping");
     has(t, s.handle(R"({"jsonrpc":"2.0","id":3,"method":"tools/list"})"),
         {"search_functions", "describe_function", "evaluate", "run_document", "inputSchema"}, "tools/list");
-    has(t, s.handle(R"({"jsonrpc":"2.0","id":4,"method":"resources/list"})"), {"nimblecas://module/umbral"}, "resources");
+    // The list comes in parts, and has every module, page and area once.
+    std::set<std::string> uris;
+    std::size_t parts = 0;
+    for (std::string cursor = "{}"; !cursor.empty() && parts < 100; ++parts) {
+        const auto reply = s.handle(std::format(R"({{"jsonrpc":"2.0","id":4,"method":"resources/list","params":{}}})", cursor)).value_or("");
+        cursor.clear();
+        for (const auto item : reply | std::views::split('"')) {
+            const std::string_view text{item};
+            if (text.starts_with("nimblecas://")) {
+                t.expect(uris.emplace(text).second, std::format("{} is there twice", text));
+            }
+        }
+        if (const auto at = reply.find("nextCursor"); at != std::string::npos) {
+            cursor = std::format(R"({{"cursor":"{}"}})", reply.substr(at + 13, reply.find('"', at + 13) - at - 13));
+        }
+    }
+    t.expect(parts > 1 && uris.contains("nimblecas://module/umbral") && uris.contains("nimblecas://reference/umbral") &&
+                 uris.contains("nimblecas://reference/guides/physics") && uris.contains("nimblecas://area/Linear%20algebra"),
+             std::format("{} resources in {} parts", uris.size(), parts));
+    t.expect(std::ranges::all_of(catalog_modules(), [&](const CatalogModule& m) { return uris.contains(std::format("nimblecas://module/{}", m.name)); }),
+             "every module is a resource");
+    has(t, s.handle(R"({"jsonrpc":"2.0","id":4,"method":"resources/templates/list"})"), {"nimblecas://reference/{name}"}, "templates");
+    has(t, s.handle(R"({"jsonrpc":"2.0","id":5,"method":"resources/read","params":{"uri":"nimblecas://reference/umbral"}})"),
+        {"text/markdown", "# `nimblecas.umbral`"}, "a page");
+    has(t, s.handle(R"({"jsonrpc":"2.0","id":5,"method":"resources/read","params":{"uri":"nimblecas://area/Linear%20algebra"}})"),
+        {"eigensolve: "}, "an area");
     has(t, s.handle(R"({"jsonrpc":"2.0","id":5,"method":"resources/read","params":{"uri":"nimblecas://module/umbral"}})"),
         {"series_reversion", "docs/reference/umbral.md"}, "a resource");
 }
@@ -55,6 +85,37 @@ auto tools(TestContext& t) -> void {
         {"call: diff.differentiate(<an expression>, <text, or a symbol>)", "reference: docs/reference/diff.md"}, "describe");
     has(t, s.handle(R"({"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"run_document","arguments":{"markdown":"# T\n```nimblecas\ndiff(x^2, x)\n```\n"}}})"),
         {"2", R"("isError":false)"}, "run_document");
+}
+auto catalog(TestContext& t) -> void {
+    auto s = server();
+    has(t, call(s, "list_areas", "{}"), {"Graphs: ", R"("area":"Linear algebra")", "Next: list_features"}, "areas");
+    has(t, call(s, "list_features", R"({"of":"graphs"})"), {"graph_algorithms: ", R"("module":"planar_graphs")", R"("isError":false)"}, "an area in any case");
+    has(t, call(s, "list_features", R"({"of":"fft"})"), {"functions: fft, ifft", "docs/reference/fft.md", "tests/fft_tests.cpp"}, "a module");
+    has(t, call(s, "list_features", R"({"of":"shortest path between two nodes"})"), {R"("module":"graph_algorithms")", "dijkstra"}, "a question");
+    has(t, call(s, "list_features", R"({"of":"zqxjkv"})"), {R"("isError":true)", "list_areas"}, "no such thing");
+    has(t, call(s, "find_similar", R"({"text":"auto determinant_of(const Matrix& m) -> Result<Rational>; // the determinant of a square matrix"})"),
+        {"determinant", R"("likeness":0.)", "Next: "}, "a declaration");
+    has(t, call(s, "find_similar", R"({"text":"convex_hull","limit":2})"), {"convex_hull", "may do the same"}, "a name");
+    has(t, call(s, "find_similar", R"({"text":"zqxjkv"})"), {"Nothing in the library", R"("similar":[])"}, "nothing is like it");
+    has(t, call(s, "read_reference", R"({"topic":"fft"})"), {R"("page":"fft")", "Algorithms", "nimblecas://reference/fft"}, "a page");
+    has(t, call(s, "read_reference", R"({"topic":"fft","section":"algorithms"})"), {"Cooley-Tukey", R"("section":"Algorithms")"}, "a section by its title");
+    has(t, call(s, "read_reference", R"({"topic":"nimblecas.fft","section":"what happens with an infinite sample"})"), {R"("section":"Honesty boundary")", "domain_error"},
+        "a section by a question");
+    has(t, call(s, "read_reference", R"({"topic":"how likely is it that a cuckoo filter finds a foreign key"})"), {R"("page":"filter")", "2^-13", "Also: "},
+        "a question");
+    has(t, call(s, "read_reference", R"({"topic":"guides/number-theory"})"), {"# Number theory"}, "a guide");
+    has(t, call(s, "read_reference", R"({"topic":"zqxjkv"})"), {R"("isError":true)"}, "no page");
+    has(t, call(s, "read_reference", R"({"topic":"fft","section":"zqxjkv"})"), {R"("isError":true)", "Its sections: "}, "no section");
+    // Wrong arguments are errors of the protocol.
+    for (const auto& [tool, arguments] : std::to_array<std::pair<std::string_view, std::string_view>>(
+             {{"list_features", "{}"}, {"list_features", R"({"of":3})"}, {"find_similar", R"({"text":["a"]})"}, {"find_similar", R"({"text":"a","limit":0})"},
+              {"find_similar", R"({"text":"a","limit":2.5})"}, {"find_similar", R"({"text":"a","limit":"2"})"}, {"search_functions", R"({"query":"a","limit":101})"},
+              {"read_reference", R"({"section":"a"})"}, {"read_reference", R"({"topic":"fft","section":7})"}, {"no_tool", "{}"}})) {
+        has(t, call(s, tool, arguments), {"-32602"}, std::format("{} {}", tool, arguments));
+    }
+    for (const std::string_view cursor : {R"("x")", R"("-1")", R"("0")", R"("99999999999999999999")", "7"}) {
+        has(t, s.handle(std::format(R"({{"jsonrpc":"2.0","id":1,"method":"resources/list","params":{{"cursor":{}}}}})", cursor)), {"-32602"}, "a wrong cursor");
+    }
 }
 auto wrong_messages(TestContext& t) -> void {
     auto s = server();
@@ -125,6 +186,7 @@ auto main() -> int {
     return TestSuite("nimblecas.mcp")
         .test("session", session)
         .test("tools", tools)
+        .test("catalog", catalog)
         .test("wrong_messages", wrong_messages)
         .test("limits", limits)
         .test("pictures", pictures)
