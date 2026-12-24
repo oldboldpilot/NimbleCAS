@@ -159,6 +159,25 @@ auto crr_binomial_discrete_div(const OptionSpec& spec, int steps, Exercise exerc
     return lattice_price(spec.with_spot(escrowed_spot).with_dividend(0.0), steps, exercise, later);
 }
 
+namespace {
+
+// The value of 1 paid when the logarithm of the price, with drift nu a year, first moves by h, if
+// that is within T: the integral of exp(-r t) over the density of that time. In v = 1/sqrt(t) the
+// integrand is smooth and falls like exp(-(h v / vol)^2 / 2).
+[[nodiscard]] auto cash_at_hit(double h, double nu, double vol, double r, double T) -> Result<double> {
+    const auto density = [=](double v) {
+        const double t = 1.0 / (v * v);
+        const double z = (h - nu * t) / (vol * std::sqrt(t));
+        return 2.0 * std::abs(h) / vol * std::exp(-r * t - 0.5 * z * z) / std::sqrt(2.0 * std::numbers::pi);
+    };
+    const double from = 1.0 / std::sqrt(T);
+    return integrate_adaptive(density, from, std::numeric_limits<double>::infinity(),
+                              {.breakpoints = {from + vol / std::abs(h), from + 4.0 * vol / std::abs(h)}})
+        .transform([](const QuadratureResult& q) { return q.value; });
+}
+
+}  // namespace
+
 auto barrier_analytic(const OptionSpec& spec, double barrier, Barrier side, bool knock_in,
                       double rebate) -> Result<double> {
     const double S = spec.spot;
@@ -183,7 +202,8 @@ auto barrier_analytic(const OptionSpec& spec, double barrier, Barrier side, bool
     const double sqrtT = std::sqrt(T);
     const double sst = sig * sqrtT;
     const double mu = (b - 0.5 * sig * sig) / (sig * sig);
-    const double lam = std::sqrt(std::max(mu * mu + 2.0 * r / (sig * sig), 0.0));
+    const double lam2 = mu * mu + 2.0 * r / (sig * sig);
+    const double lam = std::sqrt(std::max(lam2, 0.0));
     const double hs = H / S;
 
     const double x1 = std::log(S / K) / sst + (1.0 + mu) * sst;
@@ -207,8 +227,11 @@ auto barrier_analytic(const OptionSpec& spec, double barrier, Barrier side, bool
                      phi * K * dr * p2mu * norm_cdf(eta * y2 - eta * sst);
     const double E = rebate * dr *
                      (norm_cdf(eta * x2 - eta * sst) - p2mu * norm_cdf(eta * y2 - eta * sst));
-    const double F = rebate * (std::pow(hs, mu + lam) * norm_cdf(eta * z) +
-                               std::pow(hs, mu - lam) * norm_cdf(eta * z - 2.0 * eta * lam * sst));
+    // At a very negative rate lam is imaginary, and the value of the cash comes from the integral.
+    const double F = rebate == 0.0 || knock_in ? 0.0
+                     : lam2 < 0.0 ? rebate * cash_at_hit(std::log(hs), b - 0.5 * sig * sig, sig, r, T).value_or(std::numeric_limits<double>::quiet_NaN())
+                                  : rebate * (std::pow(hs, mu + lam) * norm_cdf(eta * z) +
+                                       std::pow(hs, mu - lam) * norm_cdf(eta * z - 2.0 * eta * lam * sst));
 
     const bool kge = K >= H;  // strike at or above the barrier
     double value = 0.0;
@@ -237,7 +260,7 @@ auto barrier_analytic(const OptionSpec& spec, double barrier, Barrier side, bool
         // would pass a NaN straight through (NaN<0 is false), so refuse on the railway (Rule 32).
         return make_error<double>(MathError::overflow);
     }
-    return std::max(value, 0.0);
+    return rebate < 0.0 ? value : std::max(value, 0.0);
 }
 
 auto lookback_price(const OptionSpec& spec, double running_extremum) -> Result<double> {

@@ -323,6 +323,18 @@ auto main() -> int {
                   t.expect_that(geske_compound(atm(), 5.0, 100.0, 0.5), [](double v) { return close(v, 6.54741928876757779, 1e-11); }, "half way");
                   t.expect_that(geske_compound(atm(), 2.0, 100.0, 0.9999), [](double v) { return close(v, 9.42297351437071392, 1e-10); }, "just before expiry");
               })
+        .test("cash at a knock-out when the rate is very negative",
+              [](TestContext& t) {
+                  // The mean of exp(-r t) over the first time t at the barrier, with mpmath in t itself.
+                  const auto cash = [&](const OptionSpec& s, double barrier, Barrier side) {
+                      return zip_results(barrier_analytic(s, barrier, side, false, 1.0), barrier_analytic(s, barrier, side, false)).transform([](const auto& two) {
+                          return std::get<0>(two) - std::get<1>(two);
+                      });
+                  };
+                  t.expect_that(cash(atm().with_rate(-0.1).with_dividend(-0.08), 90.0, Barrier::down), [](double v) { return close(v, 0.682947975520111232, 1e-12); }, "down");
+                  t.expect_that(cash(atm().with_rate(-0.2).with_dividend(-0.18).with_expiry(2.0), 120.0, Barrier::up),
+                                [](double v) { return close(v, 0.499810502239791846, 1e-12); }, "up");
+              })
         .test("adversarial inputs are refused on the railway, never a NaN/inf value",
               [](TestContext& t) {
                   // Extreme-parameter overflow must surface as an error, not a NaN price that
