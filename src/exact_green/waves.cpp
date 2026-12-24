@@ -330,6 +330,12 @@ auto reduced(const Expr& e) -> Result<Expr> {
     return simplify(e).and_then([](const Expr& u) { return rebuilt(u, reduced_function); }).and_then(simplify);
 }
 auto neat(const Expr& e) -> Result<Expr> { return reduced(e).and_then(tidy); }
+auto presented(const Expr& e) -> Result<Expr> {
+    return neat(e).transform([&](const Expr& normal) {
+        const Expr plain = simplify(e).and_then(tidy).value_or(normal);
+        return plain.to_string().size() < normal.to_string().size() ? plain : normal;
+    });
+}
 auto proved_zero(const Exprs& all) -> Result<Proof> {
     return try_transform(all, reduced).and_then([](const Exprs& r) { return prove_all_zero(r); });
 }
@@ -369,7 +375,7 @@ auto cramer(const ExprMatrix& m, const Expr& determinant, const Exprs& b) -> Res
         for (const auto& [row, value] : std::views::zip(changed, b)) {
             row[column] = value;
         }
-        return neat(determinant_of(changed) / determinant);
+        return presented(determinant_of(changed) / determinant);
     });
 }
 

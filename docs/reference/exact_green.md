@@ -195,6 +195,6 @@ t.with(ode_green(dirichlet(op({"k^2", "0", "1"}), "0", "L")), "waves", [&](const
 
 - [numerical_green.md](numerical_green.md)
 - [singular_green.md](singular_green.md)
-- [product_green.md](product_green.md)
+- [operator_method.md](operator_method.md)
 - [pde_separation.md](pde_separation.md)
 - [Documentation hub](../Index.md)

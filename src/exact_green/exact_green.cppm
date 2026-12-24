@@ -161,6 +161,8 @@ auto at_point(const Expr& e, const std::string& name, const Expr& point) -> Expr
 // Wronski: equal expressions become equal for the zero test.
 auto reduced(const Expr& e) -> Result<Expr>;
 auto neat(const Expr& e) -> Result<Expr>;  // reduced and tidy
+// For answers: neat, or only tidy where that is shorter, as sin(3 x) is than its form in the sine and cosine of x.
+auto presented(const Expr& e) -> Result<Expr>;
 auto proved_zero(const Exprs& all) -> Result<Proof>;
 auto derivatives(const Expr& u, const std::string& variable, std::size_t count) -> Result<Exprs>;  // of the orders 0 to count - 1
 auto determinant_of(const ExprMatrix& m) -> Expr;

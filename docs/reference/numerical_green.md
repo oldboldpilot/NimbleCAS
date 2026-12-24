@@ -25,7 +25,7 @@ The interval is cut into panels on which 25 Chebyshev points resolve the solutio
 
 | Name | Purpose |
 | :--- | :--- |
-| `SystemProblem` | A first-order system y' = A(t) y with multipoint conditions. |
+| `SystemProblem` | A first-order system y' = A(t) y + f with initial, final, two-point, multipoint or periodic conditions. |
 | `NumericalSystemGreen` | The Green matrix and solution for a system. |
 | `NumericalCurve` | A solution on all of [from, to]. |
 
@@ -178,6 +178,6 @@ t.expect(near(at(string, 0.3, 0.8), 0.06) && near(at(string, 0.9, 0.8), 0.08) &&
 
 - [exact_green.md](exact_green.md)
 - [singular_green.md](singular_green.md)
-- [product_green.md](product_green.md)
+- [collocation.md](collocation.md)
 - [pde_separation.md](pde_separation.md)
 - [Documentation hub](../Index.md)

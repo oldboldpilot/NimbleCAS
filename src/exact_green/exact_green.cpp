@@ -407,7 +407,7 @@ auto ode_green(const BoundaryProblem& problem, const std::optional<FundamentalSe
             const std::size_t points = problem.points.size();
             const auto piece = [&](std::size_t above) {
                 const auto found = above == 0 ? Result<Exprs>{negated(at.weights)} : above == points ? Result<Exprs>{Exprs(m.size(), whole(0))} : cramer(m, d, negated(times(form_matrix(problem, at.table, above), at.weights)));
-                return found.and_then([&](const Exprs& c) { return zip_results(neat(dot(at.set.functions, c)), neat(dot(at.set.functions, c) + causal)); }).transform(unpacked([&](Expr below, Expr over) {
+                return found.and_then([&](const Exprs& c) { return zip_results(presented(dot(at.set.functions, c)), presented(dot(at.set.functions, c) + causal)); }).transform(unpacked([&](Expr below, Expr over) {
                     GreenPiece p{.from = std::nullopt, .to = std::nullopt, .below = std::move(below), .above = std::move(over)};
                     if (above > 0) {
                         p.from = *std::next(problem.points.begin(), static_cast<std::ptrdiff_t>(above - 1));
@@ -424,7 +424,7 @@ auto ode_green(const BoundaryProblem& problem, const std::optional<FundamentalSe
                     return try_transform(indices(m.size()), [&](std::size_t c) {
                         Exprs unit(m.size(), whole(0));
                         unit[c] = whole(1);
-                        return cramer(m, d, unit).and_then([&](const Exprs& x) { return neat(dot(at.set.functions, x)); });
+                        return cramer(m, d, unit).and_then([&](const Exprs& x) { return presented(dot(at.set.functions, x)); });
                     });
                 })
                 .and_then([&](const Exprs& r) {
@@ -460,7 +460,7 @@ auto generalized_green(const BoundaryProblem& problem, const std::optional<Funda
                     const auto part = [&](const Expr& f) {
                         return zip_results(inner(f, f, x, a, b), try_transform(at.weights, [&](const Expr& c) {
                                                return antiderivative(as_x(c) * f, x).transform([&](const Expr& F) { return F - at_point(F, x, a); });
-                                           })).and_then(unpacked([&](const Expr& size, const Exprs& c) { return neat(dot(u, c) / size); }));
+                                           })).and_then(unpacked([&](const Expr& size, const Exprs& c) { return presented(dot(u, c) / size); }));
                     };
                     return try_transform(w, part).and_then([&](const Exprs& parts) {
                         const Exprs at_source = w | std::views::transform(as_s) | std::ranges::to<Exprs>();
@@ -475,7 +475,7 @@ auto generalized_green(const BoundaryProblem& problem, const std::optional<Funda
                                 for (const auto& [row, column] : std::views::zip(e.t, e.pivots)) {
                                     c[column] = dot(row, load);
                                 }
-                                return neat(base + dot(u, c));
+                                return presented(base + dot(u, c));
                             })
                             .and_then([&](const Expr& below) {
                                 return try_transform(v, [&](const Expr& f) {
@@ -483,7 +483,7 @@ auto generalized_green(const BoundaryProblem& problem, const std::optional<Funda
                                        })
                                     .and_then([&](Exprs along) {
                                         const Expr rest = below - total(std::move(along));
-                                        return zip_results(neat(rest), neat(rest + causal));
+                                        return zip_results(presented(rest), presented(rest + causal));
                                     });
                             })
                             .transform(unpacked([&](Expr below, Expr above) {
@@ -506,7 +506,7 @@ auto split_green(const LinearOperator& op, const std::vector<Expr>& left, const 
         .and_then([&](const FundamentalSet& set) { return derivative_table(all, op.variable, all.size()).and_then([&](const std::vector<Exprs>& table) { return causal_weights(op, set, table, source); }); })
         .and_then([&](const Exprs& w) {
             const auto border = static_cast<std::ptrdiff_t>(left.size());
-            return zip_results(neat(-dot(left, w)), neat(dot(right, Exprs(std::next(w.begin(), border), w.end()))));
+            return zip_results(presented(-dot(left, w)), presented(dot(right, Exprs(std::next(w.begin(), border), w.end()))));
         })
         .transform(unpacked([&](Expr below, Expr above) { return SplitGreen{.op = op, .source = source, .below = std::move(below), .above = std::move(above)}; }))
         .and_then([](SplitGreen g) { return verify_split_green(g).and_then([](Proof p) { return require(p == Proof::yes, MathError::not_implemented); }).transform([&] { return g; }); });
@@ -710,7 +710,7 @@ auto system_green(const Matrix& a, const Matrix& first, const Matrix& last, cons
                         const ExprMatrix inverse = indices(a.rows()) | std::views::transform([&](std::size_t i) { return column_of(columns, i); }) | std::ranges::to<ExprMatrix>();
                         const ExprMatrix back = at_x(flow, -symbol("s"));
                         const ExprMatrix front = product(flow, inverse);
-                        return zip_results(entrywise(product(product(front, end), back), [](const Expr& e) { return neat(-e); }), entrywise(product(product(front, m), back), neat), entrywise(front, neat));
+                        return zip_results(entrywise(product(product(front, end), back), [](const Expr& e) { return presented(-e); }), entrywise(product(product(front, m), back), presented), entrywise(front, presented));
                     })
                     .transform(unpacked([&](ExprMatrix below, ExprMatrix above, ExprMatrix responses) {
                         return SystemGreen{.a = a, .first = first, .last = last, .length = length, .below = std::move(below), .above = std::move(above), .responses = std::move(responses), .determinant = det};

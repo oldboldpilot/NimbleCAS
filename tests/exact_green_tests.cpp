@@ -5,6 +5,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.evalnum;
 import nimblecas.exact_green;
 import nimblecas.expr_operators;
 import nimblecas.matrix;
@@ -143,6 +144,21 @@ auto solved(TestContext& t) -> void {
     t.expect(solve(string, "tan(x)") == std::unexpected(MathError::not_implemented), "no integral");
 }
 
+auto other_arguments(TestContext& t) -> void {
+    const auto solve = [](const BoundaryProblem& p, std::string_view f) { return ode_green(p).and_then([&](const OdeGreen& g) { return solve_with_green(g, e(f)); }); };
+    const BoundaryProblem string = dirichlet(op({"0", "0", "-1"}), "0", "1");
+    // The answer was proved by substitution before it came back; here are its values at 1/2.
+    const auto at_half = [&](std::string_view f, double want) { return near(solve(string, f).and_then([](const Expr& u) { return eval_double(u, "x", 0.5); }), want); };
+    t.expect(at_half("sin(2*x + 1)", std::sin(2.0) / 4 - (std::sin(1.0) + std::sin(3.0)) / 8), "a sum in a sine");
+    t.expect(at_half("exp(-(2*x + 1))", -std::exp(-2.0) / 4 + (std::exp(-1.0) + std::exp(-3.0)) / 8) && at_half("exp(x)^2", -std::exp(1.0) / 4 + (1 + std::exp(2.0)) / 8), "exponentials");
+    t.expect(at_half("cosh(3*x)", -std::cosh(1.5) / 9 + (1 + std::cosh(3.0)) / 18) && at_half("sin(-x)", -std::sin(0.5) + std::sin(1.0) / 2) && at_half("(x + 1)^2", 17.0 / 24 - 81.0 / 192) && at_half("2", 0.25), "a hyperbolic cosine, a minus, a square and a constant");
+    t.expect(solve(string, "exp(x^2)") == std::unexpected(MathError::not_implemented) && solve(string, "sin(x^2)") == std::unexpected(MathError::not_implemented), "not covered");
+    // Another variable and source, and scaled arguments of Airy and Bessel.
+    t.expect(causal_green({.coefficients = all({"9", "0", "1"}), .variable = "t"}, "tau").transform([](const SplitGreen& g) { return same(g.above, "(sin(3*t)*cos(3*tau) - cos(3*t)*sin(3*tau))/3") && g.above.to_string().size() < 90; }) == true && refused(causal_green({.coefficients = all({"9", "0", "1"}), .variable = "t"}, "t")), "names");
+    t.expect(proved(ode_green(dirichlet(op({"-8*x", "0", "1"}), "0", "1"))) && proved(ode_green(dirichlet(op({"4*x^2 - 1/4", "x", "x^2"}), "1", "2"))) && proved(ode_green(dirichlet(op({"-9*x^2 - m^2", "x", "x^2"}), "1", "2"))), "Ai(2 x), J(2 x) of the order 1/2, I(3 x) of the order m");
+    t.expect(!homogeneous_solutions(op({"-(x + 1)", "0", "1"})) && !homogeneous_solutions(op({"x^4", "0", "1"})), "not covered either");
+}
+
 auto systems(TestContext& t) -> void {
     const auto matrix = [](std::vector<std::vector<std::int64_t>> rows) {
         return Matrix::from_rows(rows | std::views::transform([](const auto& row) { return row | std::views::transform(&Rational::from_int) | std::ranges::to<std::vector<Rational>>(); }) | std::ranges::to<std::vector<std::vector<Rational>>>()).value_or(Matrix::identity(1));
@@ -170,6 +186,7 @@ auto main() -> int {
         .test("one point and more", one_point_and_more)
         .test("generalized", generalized)
         .test("solved", solved)
+        .test("other arguments", other_arguments)
         .test("systems", systems)
         .run();
 }
