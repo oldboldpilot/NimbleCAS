@@ -32,7 +32,7 @@ using Factorization = std::vector<std::pair<BigRationalPoly, std::int64_t>>;
 
 // A BigInt from a signed decimal string (test literals are always well-formed).
 [[nodiscard]] auto bi(std::string_view s) -> BigInt {
-    return BigInt::from_string(s).value();
+    return BigInt::from_string(s).value_or(BigInt::from_i64(-987654321));
 }
 
 // A BigRationalPoly from signed decimal integer coefficients, low degree first.

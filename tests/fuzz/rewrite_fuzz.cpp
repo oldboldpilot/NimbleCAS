@@ -13,6 +13,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.symbolic;
 import nimblecas.bigint;
 import nimblecas.bigrational;
@@ -87,9 +88,44 @@ auto law_rational_form(const Expr& e) -> fuzz::Verdict {
                                return same_exact(e, Expr::product({f.numerator, Expr::power(f.denominator, Expr::integer(-1))}));
                            }).value_or(fuzz::skip());
 }
+// The two parts are those of rational_form, and their quotient is e.
+auto law_parts(const Expr& e) -> fuzz::Verdict {
+    const auto parts = zip_results(numerator(e), denominator(e), rational_form(e));
+    if (!parts) {
+        return holds(!numerator(e) && !denominator(e) && !rational_form(e), "one of the three is refused");
+    }
+    return parts.transform([&](const auto& all) -> fuzz::Verdict {
+        const auto& [top, bottom, form] = all;
+        if (!(top == form.numerator) || !(bottom == form.denominator)) {
+            return "not the parts of rational_form";
+        }
+        return same_exact(e, Expr::product({top, Expr::power(bottom, Expr::integer(-1))}));
+    }).value_or(fuzz::skip());
+}
 auto law_factor_terms(const Expr& e) -> fuzz::Verdict { return exact_preserving(factor_terms(e), e); }
-auto law_assuming(const Expr& e) -> fuzz::Verdict {
-    return exact_preserving(simplify_assuming(e, std::span<const Assumption>{}), e);
+// Without assumptions the value stays. With the sign of x and the value of y it stays where they hold, and no
+// abs, sign or root of the square of x is left.
+auto law_assuming(const Expr& e, bool negative, std::int64_t a, std::int64_t b, std::int64_t c) -> fuzz::Verdict {
+    if (const auto plain = exact_preserving(simplify_assuming(e, {}), e); plain && *plain != fuzz::Suite::kSkipped) {
+        return plain;
+    }
+    const Expr x = Expr::symbol("x");
+    const Expr square = Expr::power(x, Expr::integer(2));
+    const Expr f = Expr::sum({Expr::product({Expr::integer(a), Expr::apply("abs", {x})}), Expr::product({Expr::integer(b), Expr::apply("sign", {x}), Expr::symbol("y")}),
+                              Expr::product({Expr::integer(c), Expr::apply("sqrt", {square})}), Expr::power(Expr::symbol("y"), Expr::integer(2))});
+    const std::array facts{Assumption{.symbol = "x", .kind = negative ? AssumptionKind::negative : AssumptionKind::positive},
+                           Assumption{.symbol = "y", .kind = AssumptionKind::equal, .value = Expr::integer(3)}};
+    return simplify_assuming(f, facts).transform([&](const Expr& g) -> fuzz::Verdict {
+        for (const double size : {0.5, 2.25}) {
+            const std::unordered_map<std::string, double> at{{"x", negative ? -size : size}, {"y", 3.0}};
+            const double want = eval_double(f, at).value_or(std::nan(""));
+            if (!(std::abs(eval_double(g, at).value_or(std::nan("")) - want) <= 1e-12 * (1 + std::abs(want)))) {
+                return "the value under the assumptions";
+            }
+        }
+        const std::string text = g.to_string();
+        return holds(!text.contains("abs") && !text.contains("sign") && !text.contains("sqrt") && !text.contains("y"), "an assumption was not used: " + text);
+    }).value_or(fuzz::Verdict{"refused"});
 }
 
 // --- polynomials in x and y for the collect / coefficient laws -------------
@@ -119,6 +155,18 @@ auto law_collect(const Codes& codes) -> fuzz::Verdict {
     const Expr e = poly_xy(codes);
     const std::array<std::string, 1> vars{"x"};  // y stays in the coefficients
     return exact_preserving(collect(e, vars), e);
+}
+// The coefficient of one power, against the terms that were put in.
+auto law_one_coefficient(const Codes& codes, std::int64_t power) -> fuzz::Verdict {
+    Codes chosen;  // the same terms without their power of x
+    for (std::span<const std::int64_t> rest{codes}; rest.size() >= 3; rest = rest.subspan(3)) {
+        if (rest[1] % 3 == power) {
+            chosen.insert(chosen.end(), {rest[0], 0, rest[2]});
+        }
+    }
+    return coefficient(poly_xy(codes), "x", static_cast<std::size_t>(power))
+        .transform([&](const Expr& c) { return same_exact(c, poly_xy(chosen)); })
+        .value_or(fuzz::Verdict{"refused"});
 }
 auto law_coefficient(const Codes& codes) -> fuzz::Verdict {
     const Expr e = poly_xy(codes);
@@ -223,7 +271,7 @@ auto fully_reduced(const Expr& e) -> bool {
         e.node().value);
 }
 auto law_expand_trig(std::int64_t i, std::int64_t j, std::int64_t which) -> fuzz::Verdict {
-    const Expr arg = Expr::sum({Expr::product({Expr::integer(1 + (i % 4 + 4) % 4), Expr::symbol("x")}),
+    const Expr arg = Expr::sum({Expr::product({Expr::integer(i == 0 ? 25 : i * 3), Expr::symbol("x")}),
                                 Expr::product({Expr::integer(1 + (j % 3 + 3) % 3), Expr::symbol("y")})});
     const std::array<std::string, 6> names{"sin", "cos", "tan", "sinh", "cosh", "sec"};
     const Expr e = Expr::apply(names.at(static_cast<std::size_t>((which % 6 + 6) % 6)), {arg});
@@ -295,11 +343,11 @@ auto main() -> int {
         .function("together", law_together, trees())
         .function("cancel", law_cancel, trees())
         .function("rational_form", law_rational_form, trees())
-        .function("numerator", law_rational_form, trees())
-        .function("denominator", law_rational_form, trees())
+        .function("numerator", law_parts, trees())
+        .function("denominator", law_parts, trees())
         .function("collect", law_collect, codes())
         .function("coefficient_list", law_coefficient, codes())
-        .function("coefficient", law_coefficient, codes())
+        .function("coefficient", law_one_coefficient, codes(), fuzz::integers(0, 4))
         .function("factor_terms", law_factor_terms, trees())
         .function("factor_polynomial", law_factor_polynomial, small, small, small)
         .function("complete_square", law_complete_square, small, small, small)
@@ -309,7 +357,7 @@ auto main() -> int {
         .function("expand_trig", law_expand_trig, small, small, small)
         .function("contract_trig", law_contract_trig, small, small, small)
         .function("expand_complex", law_expand_complex, small)
-        .function("simplify_assuming", law_assuming, trees())
+        .function("simplify_assuming", law_assuming, trees(), fuzz::one_of(std::vector<bool>{false, true}), small, small, small)
         .function("simplified_size", law_size, trees(), trees())
         .function("smaller_form", law_size, trees(), trees())
         .run();

@@ -10,6 +10,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigint;
 import nimblecas.bigfloat;
 import nimblecas.constants;
@@ -19,6 +20,7 @@ using nimblecas::BigFloat;
 using nimblecas::MathError;
 using nimblecas::testing::TestContext;
 using nimblecas::testing::TestSuite;
+using nimblecas::zip_results;
 
 namespace {
 
@@ -33,104 +35,138 @@ auto main() -> int {
     return TestSuite("nimblecas.constants")
         .test("pi_matches_reference_digits",
               [](TestContext& t) {
-                  const auto v = nimblecas::pi(p).value();
-                  t.expect(lead(v) == "3.14159265358979323846264338327950288",
-                           "pi matches its first 35 fractional digits");
+                  t.with(nimblecas::pi(p), "pi gives a value", [&](const auto& v) {
+                      t.expect(lead(v) == "3.14159265358979323846264338327950288",
+                               "pi matches its first 35 fractional digits");
+                  });
               })
         .test("e_matches_reference_digits",
               [](TestContext& t) {
-                  const auto v = nimblecas::e(p).value();
-                  t.expect(lead(v) == "2.71828182845904523536028747135266249",
-                           "e matches its first 35 fractional digits");
+                  t.with(nimblecas::e(p), "e gives a value", [&](const auto& v) {
+                      t.expect(lead(v) == "2.71828182845904523536028747135266249",
+                               "e matches its first 35 fractional digits");
+                  });
               })
         .test("euler_mascheroni_matches_reference_digits",
               [](TestContext& t) {
                   // The correctness-critical one: verify Brent-McMillan against the known
                   // gamma = 0.5772156649015328606065120900824024310...
-                  const auto v = nimblecas::euler_mascheroni(p).value();
-                  t.expect(lead(v) == "0.57721566490153286060651209008240243",
-                           "gamma matches its first 35 fractional digits");
+                  t.with(nimblecas::euler_mascheroni(p), "euler_mascheroni gives a value", [&](const auto& v) {
+                      t.expect(lead(v) == "0.57721566490153286060651209008240243",
+                               "gamma matches its first 35 fractional digits");
+                  });
               })
         .test("ln2_matches_reference_digits",
               [](TestContext& t) {
-                  const auto v = nimblecas::ln2(p).value();
-                  t.expect(lead(v) == "0.69314718055994530941723212145817656",
-                           "ln2 matches its first 35 fractional digits");
+                  t.with(nimblecas::ln2(p), "ln2 gives a value", [&](const auto& v) {
+                      t.expect(lead(v) == "0.69314718055994530941723212145817656",
+                               "ln2 matches its first 35 fractional digits");
+                  });
               })
         .test("ln10_matches_reference_digits",
               [](TestContext& t) {
-                  const auto v = nimblecas::ln10(p).value();
-                  t.expect(lead(v) == "2.30258509299404568401799145468436420",
-                           "ln10 matches its first 35 fractional digits");
+                  t.with(nimblecas::ln10(p), "ln10 gives a value", [&](const auto& v) {
+                      t.expect(lead(v) == "2.30258509299404568401799145468436420",
+                               "ln10 matches its first 35 fractional digits");
+                  });
               })
         .test("sqrt2_matches_reference_digits",
               [](TestContext& t) {
-                  const auto v = nimblecas::sqrt2(p).value();
-                  t.expect(lead(v) == "1.41421356237309504880168872420969807",
-                           "sqrt2 matches its first 35 fractional digits");
+                  t.with(nimblecas::sqrt2(p), "sqrt2 gives a value", [&](const auto& v) {
+                      t.expect(lead(v) == "1.41421356237309504880168872420969807",
+                               "sqrt2 matches its first 35 fractional digits");
+                  });
               })
         .test("golden_ratio_matches_reference_digits",
               [](TestContext& t) {
-                  const auto v = nimblecas::golden_ratio(p).value();
-                  t.expect(lead(v) == "1.61803398874989484820458683436563811",
-                           "golden ratio matches its first 35 fractional digits");
+                  t.with(nimblecas::golden_ratio(p), "golden_ratio gives a value", [&](const auto& v) {
+                      t.expect(lead(v) == "1.61803398874989484820458683436563811",
+                               "golden ratio matches its first 35 fractional digits");
+                  });
               })
         .test("catalan_matches_reference_digits",
               [](TestContext& t) {
-                  const auto v = nimblecas::catalan_constant(p).value();
-                  t.expect(lead(v) == "0.91596559417721901505460351493238411",
-                           "Catalan's constant matches its first 35 fractional digits");
+                  t.with(nimblecas::catalan_constant(p), "catalan_constant gives a value", [&](const auto& v) {
+                      t.expect(lead(v) == "0.91596559417721901505460351493238411",
+                               "Catalan's constant matches its first 35 fractional digits");
+                  });
               })
         .test("increasing_precision_keeps_leading_digits_stable",
               [](TestContext& t) {
                   // The first 30 fractional digits must not move as precision rises.
-                  const auto pi128 = nimblecas::pi(128).value().to_string(40).substr(0, 32);
-                  const auto pi256 = nimblecas::pi(256).value().to_string(40).substr(0, 32);
-                  const auto pi512 = nimblecas::pi(512).value().to_string(40).substr(0, 32);
-                  t.expect(pi128 == pi256 && pi256 == pi512, "pi is stable across 128/256/512 bits");
+                  t.with(nimblecas::pi(128), "pi gives a value", [&](const auto& value) {
+                      const auto pi128 = value.to_string(40).substr(0, 32);
+                      t.with(nimblecas::pi(256), "pi gives a value", [&](const auto& value) {
+                          const auto pi256 = value.to_string(40).substr(0, 32);
+                          t.with(nimblecas::pi(512), "pi gives a value", [&](const auto& value) {
+                              const auto pi512 = value.to_string(40).substr(0, 32);
+                              t.expect(pi128 == pi256 && pi256 == pi512, "pi is stable across 128/256/512 bits");
+                          });
+                      });
+                  });
 
-                  const auto g128 = nimblecas::euler_mascheroni(128).value().to_string(40).substr(0, 32);
-                  const auto g256 = nimblecas::euler_mascheroni(256).value().to_string(40).substr(0, 32);
-                  t.expect(g128 == g256, "gamma is stable across 128/256 bits");
+                  t.with(nimblecas::euler_mascheroni(128), "euler_mascheroni gives a value", [&](const auto& value) {
+                      const auto g128 = value.to_string(40).substr(0, 32);
+                      t.with(nimblecas::euler_mascheroni(256), "euler_mascheroni gives a value", [&](const auto& value) {
+                          const auto g256 = value.to_string(40).substr(0, 32);
+                          t.expect(g128 == g256, "gamma is stable across 128/256 bits");
+                      });
+                  });
 
-                  const auto e128 = nimblecas::e(128).value().to_string(40).substr(0, 32);
-                  const auto e256 = nimblecas::e(256).value().to_string(40).substr(0, 32);
-                  t.expect(e128 == e256, "e is stable across 128/256 bits");
+                  t.with(nimblecas::e(128), "e gives a value", [&](const auto& value) {
+                      const auto e128 = value.to_string(40).substr(0, 32);
+                      t.with(nimblecas::e(256), "e gives a value", [&](const auto& value) {
+                          const auto e256 = value.to_string(40).substr(0, 32);
+                          t.expect(e128 == e256, "e is stable across 128/256 bits");
+                      });
+                  });
               })
         .test("sqrt2_squared_rounds_back_to_two",
               [](TestContext& t) {
                   const std::int64_t prec = 256;
-                  const auto r = nimblecas::sqrt2(prec).value();
-                  const auto sq = r.multiply(r, prec).value();
-                  // Dropping a few low bits collapses the tiny sqrt round-off, so sqrt2^2 == 2.
-                  const auto two = BigFloat::from_i64(2, prec).value();
-                  t.expect(sq.with_precision(prec - 8).value() == two.with_precision(prec - 8).value(),
-                           "sqrt2^2 rounds back to 2");
+                  t.with(nimblecas::sqrt2(prec), "sqrt2 gives a value", [&](const auto& r) {
+                      t.with(r.multiply(r, prec), "multiply gives a value", [&](const auto& sq) {
+                          // Dropping a few low bits collapses the tiny sqrt round-off, so sqrt2^2 == 2.
+                          t.with(BigFloat::from_i64(2, prec), "from_i64 gives a value", [&](const auto& two) {
+                              t.expect_that(zip_results(sq.with_precision(prec - 8), two.with_precision(prec - 8)), [&](const auto& made) {
+                                  const auto& [first, second] = made;
+                                  return first == second;
+                              }, "sqrt2^2 rounds back to 2");
+                          });
+                      });
+                  });
               })
         .test("golden_ratio_satisfies_phi_squared_equals_phi_plus_one",
               [](TestContext& t) {
                   const std::int64_t prec = 256;
-                  const auto phi = nimblecas::golden_ratio(prec).value();
-                  const auto phi_sq = phi.multiply(phi, prec).value();
-                  const auto one = BigFloat::from_i64(1, prec).value();
-                  const auto phi_plus_one = phi.add(one, prec).value();
-                  // phi^2 = phi + 1 by definition of the golden ratio (drop low bits for the
-                  // shared rounding slack).
-                  t.expect(phi_sq.with_precision(prec - 8).value() ==
-                               phi_plus_one.with_precision(prec - 8).value(),
-                           "phi^2 == phi + 1");
+                  t.with(nimblecas::golden_ratio(prec), "golden_ratio gives a value", [&](const auto& phi) {
+                      t.with(zip_results(phi.multiply(phi, prec), BigFloat::from_i64(1, prec)), "multiply and from_i64 give values", [&](const auto& made) {
+                          const auto& [phi_sq, one] = made;
+                          t.with(phi.add(one, prec), "add gives a value", [&](const auto& phi_plus_one) {
+                              // phi^2 = phi + 1 by definition of the golden ratio (drop low bits for the
+                              // shared rounding slack).
+                              t.expect_that(zip_results(phi_sq.with_precision(prec - 8), phi_plus_one.with_precision(prec - 8)), [&](const auto& made) {
+                                  const auto& [first, second] = made;
+                                  return first == second;
+                              }, "phi^2 == phi + 1");
+                          });
+                      });
+                  });
               })
         .test("pi_over_four_equals_arctan_identity_bounds",
               [](TestContext& t) {
                   // Coarse sanity: 3.14159 < pi < 3.14160 at low precision.
-                  const auto pi64 = nimblecas::pi(64).value();
-                  t.expect(pi64 > BigFloat::from_string("3.14159", 64).value(), "pi > 3.14159");
-                  t.expect(pi64 < BigFloat::from_string("3.14160", 64).value(), "pi < 3.14160");
+                  t.with(nimblecas::pi(64), "pi gives a value", [&](const auto& pi64) {
+                      t.expect_that(BigFloat::from_string("3.14159", 64), [&](const auto& value) { return pi64 > value; }, "pi > 3.14159");
+                      t.expect_that(BigFloat::from_string("3.14160", 64), [&](const auto& value) { return pi64 < value; }, "pi < 3.14160");
+                  });
                   // ln10 = ln2 + ln5 sanity via ln10 > 3*ln2 (since ln10 = 3ln2 + ln(5/4)).
-                  const auto l2 = nimblecas::ln2(128).value();
-                  const auto l10 = nimblecas::ln10(128).value();
-                  const auto three_l2 = l2.multiply(BigFloat::from_i64(3, 128).value(), 128).value();
-                  t.expect(l10 > three_l2, "ln10 > 3*ln2");
+                  t.with(zip_results(nimblecas::ln2(128), nimblecas::ln10(128)), "ln2 and ln10 give values", [&](const auto& made) {
+                      const auto& [l2, l10] = made;
+                      t.with(BigFloat::from_i64(3, 128).and_then([&](const auto& value) { return l2.multiply(value, 128); }), "from_i64 gives a value", [&](const auto& three_l2) {
+                          t.expect(l10 > three_l2, "ln10 > 3*ln2");
+                      });
+                  });
               })
         .test("non_positive_precision_is_domain_error",
               [](TestContext& t) {

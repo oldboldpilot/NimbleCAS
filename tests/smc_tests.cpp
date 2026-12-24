@@ -102,14 +102,12 @@ auto main() -> int {
                   // Uniform weights => ESS == N (no degeneracy).
                   const std::vector<double> uniform(8, 1.0 / 8.0);
                   auto eu = effective_sample_size(uniform);
-                  t.expect(eu && std::abs(eu.value() - 8.0) < 1e-9,
-                           "uniform weights => ESS == N");
+                  t.expect_that(eu, [&](const auto& value) { return std::abs(value - 8.0) < 1e-9; }, "uniform weights => ESS == N");
 
                   // One-hot weights => ESS == 1 (total collapse).
                   const std::vector<double> one_hot{0.0, 1.0, 0.0, 0.0};
                   auto eo = effective_sample_size(one_hot);
-                  t.expect(eo && std::abs(eo.value() - 1.0) < 1e-9,
-                           "one-hot weights => ESS == 1");
+                  t.expect_that(eo, [&](const auto& value) { return std::abs(value - 1.0) < 1e-9; }, "one-hot weights => ESS == 1");
               })
         .test("low_variance_schemes_are_deterministic",
               [](TestContext& t) {

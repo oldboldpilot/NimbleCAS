@@ -23,7 +23,7 @@ using Numbers = std::vector<i64>;
 using Points = std::vector<PlanePoint>;
 
 auto holds(bool condition, std::string_view what) -> fuzz::Verdict { return condition ? fuzz::pass() : fuzz::Verdict{std::string{what}}; }
-auto q(i64 n, i64 d = 1) -> BigRational { return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value(); }
+auto q(i64 n, i64 d = 1) -> BigRational { return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value_or(BigRational::from_int(-987654321)); }
 auto z(i64 n, i64 d = 1) -> RootSum { return RootSum::from_rational(q(n, d)); }
 auto point(const Numbers& n, std::size_t i) -> PlanePoint { return plane_point(q(n.at(2 * i)), q(n.at(2 * i + 1))); }
 auto line(i64 a, i64 b, i64 c) -> PlaneLine { return {.a = z(a), .b = z(b), .c = z(c)}; }
@@ -62,12 +62,14 @@ auto five_points(const Numbers& n, i64 a, i64 b, i64 c) -> fuzz::Verdict {
     if (!k || !std::ranges::all_of(p, [&](const PlanePoint& r) { return on(*k, r); })) {
         return "a point is not on it";
     }
-    const PlaneConic other = conic_through({p[4], p[2], p[0], p[1], p[3]}).value();
-    if (!proportional(*k, other)) {
+    const auto other = conic_through({p[4], p[2], p[0], p[1], p[3]});
+    if (!other) { return "conic_through gives an error"; }
+    if (!proportional(*k, *other)) {
         return "the order of the points";
     }
-    const PlaneLine chord = line_through(p[0], p[1]).value();
-    const auto common = line_meets_conic(chord, *k);
+    const auto chord = line_through(p[0], p[1]);
+    if (!chord) { return "line_through gives an error"; }
+    const auto common = line_meets_conic(*chord, *k);
     if (in_line == 3) {
         const auto lines = conic_lines(*k);
         return holds(lines && lines->size() == 2 && proportional(conic_of_lines(lines->at(0), lines->at(1)), *k) && (turn(p[0], p[1], p[2]) != 0 || refused(common)), "three points on a line");
@@ -78,8 +80,9 @@ auto five_points(const Numbers& n, i64 a, i64 b, i64 c) -> fuzz::Verdict {
         return "chord";
     }
     // The tangent at a point meets the conic there only.
-    const auto at = conic_tangents(*k, p[0]).value();
-    if (at.size() != 1 || line_meets_conic(at.front(), *k) != Points{p[0]}) {
+    const auto at = conic_tangents(*k, p[0]);
+    if (!at) { return "conic_tangents gives an error"; }
+    if (at->size() != 1 || line_meets_conic(at->front(), *k) != Points{p[0]}) {
         return "tangent at a point";
     }
     const PlanePoint r = plane_point(q(a), q(b, 2));
@@ -91,10 +94,12 @@ auto five_points(const Numbers& n, i64 a, i64 b, i64 c) -> fuzz::Verdict {
     if (conic_pole(*k, *polar) != r) {
         return "pole of the polar line";
     }
-    const auto tangents = conic_tangents(*k, r).value();
+    const auto tangents = conic_tangents(*k, r);
+    if (!tangents) { return "conic_tangents gives an error"; }
     const int side = conic_value(*k, r).sign() * conic_invariants(*k).determinant.sign();
-    const auto contacts = line_meets_conic(*polar, *k).value();
-    if (tangents.size() != contacts.size() || tangents.size() > static_cast<std::size_t>(1 - side) || (side < 0 && tangents.empty()) || !std::ranges::all_of(tangents, [&](const PlaneLine& l) { return on(l, r) && line_meets_conic(l, *k)->size() == 1; })) {
+    const auto contacts = line_meets_conic(*polar, *k);
+    if (!contacts) { return "line_meets_conic gives an error"; }
+    if (tangents->size() != contacts->size() || tangents->size() > static_cast<std::size_t>(1 - side) || (side < 0 && tangents->empty()) || !std::ranges::all_of(*tangents, [&](const PlaneLine& l) { return on(l, r) && line_meets_conic(l, *k).transform([](const auto& points) { return points.size(); }) == 1UZ; })) {
         return "tangents";
     }
     const PlaneLine any = line(a, c, b);
@@ -122,21 +127,25 @@ auto of_focus(i64 x, i64 y, i64 a, i64 b, i64 c, i64 e, i64 f) -> fuzz::Verdict 
     }
     if (e == f) {
         // The vertex is half way from the focus to the directrix.
-        return holds(foci->size() == 1 && parabola_vertex(*k) == midpoint(focus, *foot_on_line(directrix, focus)) && refused(conic_axes(*k)) && conic_centre(*k) == kDomain && ellipse_area_over_pi(*k) == kDomain, "vertex");
+        return foot_on_line(directrix, focus).transform([&](const auto& value) -> fuzz::Verdict { return holds(foci->size() == 1 && parabola_vertex(*k) == midpoint(focus, value) && refused(conic_axes(*k)) && conic_centre(*k) == kDomain && ellipse_area_over_pi(*k) == kDomain, "vertex"); }).value_or(fuzz::Verdict{"foot_on_line gives an error"});
     }
-    const ConicAxes axes = conic_axes(*k).value();
-    const PlanePoint centre = conic_centre(*k).value();
-    const auto ends = line_meets_conic(axes.major, *k).value();
-    const RootSum minor = e < f ? axes.squared_semi_major - axes.squared_semi_minor : axes.squared_semi_major + axes.squared_semi_minor;
-    if (foci->size() != 2 || midpoint(foci->at(0), foci->at(1)) != centre || !on(axes.major, focus) || !on(axes.major, centre) || !on(axes.minor, centre) || perpendicular_lines(axes.major, axes.minor) != true || squared_distance(focus, centre) != minor || ends.size() != 2 || squared_distance(ends[0], centre) != axes.squared_semi_major || squared_distance(ends[1], centre) != axes.squared_semi_major) {
+    const auto axes = conic_axes(*k);
+    const auto centre = conic_centre(*k);
+    if (!axes || !centre) { return "conic_axes or conic_centre gives an error"; }
+    const auto ends = line_meets_conic(axes->major, *k);
+    if (!ends) { return "line_meets_conic gives an error"; }
+    const RootSum minor = e < f ? axes->squared_semi_major - axes->squared_semi_minor : axes->squared_semi_major + axes->squared_semi_minor;
+    if (foci->size() != 2 || midpoint(foci->at(0), foci->at(1)) != *centre || !on(axes->major, focus) || !on(axes->major, *centre) || !on(axes->minor, *centre) || perpendicular_lines(axes->major, axes->minor) != true || squared_distance(focus, *centre) != minor || ends->size() != 2 || squared_distance((*ends)[0], *centre) != axes->squared_semi_major || squared_distance((*ends)[1], *centre) != axes->squared_semi_major) {
         return "axes";
     }
-    const auto across = line_meets_conic(axes.minor, *k).value();
+    const auto across = line_meets_conic(axes->minor, *k);
+    if (!across) { return "line_meets_conic gives an error"; }
     if (e > f) {
-        return holds(across.empty() && ellipse_area_over_pi(*k) == kDomain && parabola_vertex(*k) == kDomain, "conjugate axis");
+        return holds(across->empty() && ellipse_area_over_pi(*k) == kDomain && parabola_vertex(*k) == kDomain, "conjugate axis");
     }
-    const RootSum area = ellipse_area_over_pi(*k).value();
-    return holds(across.size() == 2 && squared_distance(across[0], centre) == axes.squared_semi_minor && area * area == axes.squared_semi_major * axes.squared_semi_minor && area.sign() > 0, "area");
+    const auto area = ellipse_area_over_pi(*k);
+    if (!area) { return "ellipse_area_over_pi gives an error"; }
+    return holds(across->size() == 2 && squared_distance((*across)[0], *centre) == axes->squared_semi_minor && *area * *area == axes->squared_semi_major * axes->squared_semi_minor && area->sign() > 0, "area");
 }
 auto known_kind(const Numbers& n, i64 which, i64 scale) -> fuzz::Verdict {
     // u = n0 x + n1 y + n2 and v = n3 x + n4 y + n5 in place of x and y.
@@ -196,7 +205,7 @@ auto circles(i64 x, i64 y, i64 r, i64 u, i64 v, i64 s) -> fuzz::Verdict {
     const PlaneCircle m{.centre = plane_point(q(u), q(v)), .squared_radius = z(s)};
     const PlaneConic first = conic_of_circle(k);
     const PlaneConic second = conic_of_circle(m);
-    return holds(conic_kind(first) == (r == 0 ? ConicKind::point : ConicKind::circle) && conic_value(first, m.centre) == power_of_point(k, m.centre).value() && conic_meets_conic(first, second) == circle_meets_circle(k, m), "circles");
+    return holds(conic_kind(first) == (r == 0 ? ConicKind::point : ConicKind::circle) && conic_value(first, m.centre) == power_of_point(k, m.centre) && conic_meets_conic(first, second) == circle_meets_circle(k, m), "circles");
 }
 // (x - a)^2 + n (y - b)^2 + r = 0, and a multiple of it: the point (a, b) for r = 0, no point for r > 0.
 auto equal_conics(i64 a, i64 b, i64 n, i64 r) -> fuzz::Verdict {
@@ -209,9 +218,15 @@ auto pencil(const Numbers& n, i64 a, i64 b, i64 c, i64 d) -> fuzz::Verdict {
     if (turn(p[0], p[1], p[2]) == 0 || turn(p[0], p[1], p[3]) == 0 || turn(p[0], p[2], p[3]) == 0 || turn(p[1], p[2], p[3]) == 0 || a * d - b * c == 0) {
         return fuzz::skip();
     }
-    const auto through = [&](std::size_t i, std::size_t j) { return *line_through(p.at(i), p.at(j)); };
-    const PlaneConic f = conic_of_lines(through(0, 1), through(2, 3));
-    const PlaneConic g = conic_of_lines(through(0, 2), through(1, 3));
+    const auto through = [&](std::size_t i, std::size_t j) { return line_through(p.at(i), p.at(j)); };
+    const auto through_result = through(0, 1);
+    const auto through_result_2 = through(2, 3);
+    if (!through_result || !through_result_2) { return "through gives an error"; }
+    const PlaneConic f = conic_of_lines(*through_result, *through_result_2);
+    const auto through_result_3 = through(0, 2);
+    const auto through_result_4 = through(1, 3);
+    if (!through_result_3 || !through_result_4) { return "through gives an error"; }
+    const PlaneConic g = conic_of_lines(*through_result_3, *through_result_4);
     const auto mix = [&](i64 s, i64 t) { return PlaneConic{.a = f.a * z(s) + g.a * z(t), .b = f.b * z(s) + g.b * z(t), .c = f.c * z(s) + g.c * z(t), .d = f.d * z(s) + g.d * z(t), .e = f.e * z(s) + g.e * z(t), .f = f.f * z(s) + g.f * z(t)}; };
     Points want(p.begin(), p.end());
     std::ranges::sort(want, [](const PlanePoint& r, const PlanePoint& s) { return r.x < s.x || (r.x == s.x && r.y < s.y); });

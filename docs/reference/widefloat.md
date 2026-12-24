@@ -59,14 +59,14 @@ Nanoseconds for one operation with full 512-bit arguments, on one core of the bu
 | Operation | Real | Complex |
 |---|---|---|
 | `+` and `-` | 17 and 23 | |
-| `*` | 33 | 181 |
-| `/` | 97; 40 by a double | 547 |
-| `wide_sqrt` | 638 | 1611 |
-| `wide_exp` | 2977 | |
-| `wide_log` | 3701 | 8480 |
-| `wide_sincos` | 3656 | |
-| `wide_atan2` | 4473 | |
-| `wide_reciprocal_gamma` | | 60993 |
+| `*` | 33 | 173 |
+| `/` | 97; 33 by a double | 495 |
+| `wide_sqrt` | 642 | 1566 |
+| `wide_exp` | 2839 | |
+| `wide_log` | 3518 | 8040 |
+| `wide_sincos` | 3471 | |
+| `wide_atan2` | 4267 | |
+| `wide_reciprocal_gamma` | | 55203 |
 
 Where fewer bits are enough, `truncated` operands make the work shorter: the low words are 0, and products skip them.
 

@@ -4,6 +4,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.symbolic;
 import nimblecas.testing;
 
@@ -12,6 +13,7 @@ using nimblecas::free_of;
 using nimblecas::substitute;
 using nimblecas::testing::TestContext;
 using nimblecas::testing::TestSuite;
+using nimblecas::zip_results;
 
 auto main() -> int {
     return TestSuite("nimblecas.symbolic")
@@ -37,11 +39,14 @@ auto main() -> int {
                   auto half = Expr::rational(1, 2);
                   t.expect(half.has_value(), "1/2 is a valid rational");
                   // 2/4 reduces to 1/2; sign moves to numerator
-                  t.expect(Expr::rational(2, 4).value().is_equivalent_to(half.value()),
-                           "2/4 canonicalises to 1/2");
-                  t.expect(Expr::rational(1, -2).value().is_equivalent_to(
-                               Expr::rational(-1, 2).value()),
-                           "1/-2 canonicalises to -1/2");
+                  t.expect_that(zip_results(Expr::rational(2, 4), half), [&](const auto& made) {
+                      const auto& [first, second] = made;
+                      return first.is_equivalent_to(second);
+                  }, "2/4 canonicalises to 1/2");
+                  t.expect_that(zip_results(Expr::rational(1, -2), Expr::rational(-1, 2)), [&](const auto& made) {
+                      const auto& [first, second] = made;
+                      return first.is_equivalent_to(second);
+                  }, "1/-2 canonicalises to -1/2");
                   auto bad = Expr::rational(1, 0);
                   t.expect(!bad.has_value(), "zero denominator is rejected");
                   t.expect(bad == std::unexpected(nimblecas::MathError::division_by_zero),

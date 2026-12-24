@@ -28,7 +28,6 @@ export module nimblecas.optimize;
 
 import std;
 import nimblecas.core;
-import nimblecas.parallel;
 
 export namespace nimblecas::optimize {
 

@@ -4,6 +4,7 @@ module nimblecas.floquet;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.odesolve;
 import nimblecas.numeigen;
 import nimblecas.special;

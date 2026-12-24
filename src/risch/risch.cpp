@@ -5,6 +5,7 @@ module nimblecas.risch;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.symbolic;
 import nimblecas.simplify;
 import nimblecas.diff;
@@ -451,17 +452,12 @@ struct ExpSplit {
     }
     const BigRational p = widen(m.coefficient(1));
     const BigRational q = widen(m.coefficient(0));
-    // argument(x) = P(x) + t Q(x), with t the generator (a root of m); P, Q over Q. AlgebraicNumber's
-    // residue accessor is a plain getter (not a Result), reached through a member pointer so the
-    // literal `.value()` the policy gate reserves for Result never appears.
-    const auto residue = [](const AlgebraicNumber& n) -> const RationalPoly& {
-        return std::invoke(&AlgebraicNumber::value, n);
-    };
+    // argument(x) = P(x) + t Q(x), with t the generator (a root of m); P, Q over Q.
     std::vector<BigRational> p_coeffs;
     std::vector<BigRational> q_coeffs;
     for (const AlgebraicNumber& c : block.argument.coefficients()) {
-        p_coeffs.push_back(widen(residue(c).coefficient(0)));
-        q_coeffs.push_back(widen(residue(c).coefficient(1)));
+        p_coeffs.push_back(widen(c.value().coefficient(0)));
+        q_coeffs.push_back(widen(c.value().coefficient(1)));
     }
     const BigRationalPoly big_p = BigRationalPoly::from_coeffs(std::move(p_coeffs));
     const BigRationalPoly big_q = BigRationalPoly::from_coeffs(std::move(q_coeffs));

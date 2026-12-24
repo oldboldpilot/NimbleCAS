@@ -5,6 +5,7 @@ module nimblecas.quadrics;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigfactor;
 import nimblecas.bigint;
 import nimblecas.bigrational;

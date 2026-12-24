@@ -347,21 +347,16 @@ auto main() -> int {
                   // Stiff/superlinear drift a(x) = −x³ (one-sided Lipschitz, NOT globally
                   // Lipschitz). Zero diffusion makes the comparison crisp: the true solution decays
                   // monotonically to 0, yet explicit Euler with a coarse step overshoots, cubes the
-                  // overshoot, and diverges to a non-finite value within a handful of steps. Tamed
+                  // overshoot, and leaves the range of a double within a handful of steps. Tamed
                   // Euler caps each drift increment below 1 in magnitude and stays finite/bounded.
                   const auto drift = [](double x) { return -x * x * x; };
                   const auto zero = [](double) { return 0.0; };
 
-                  auto e = euler_maruyama(drift, zero, 5.0, 1.0, 10, 31337);
-                  auto tm = tamed_euler(drift, zero, 5.0, 1.0, 10, 31337);
-                  t.expect(e.has_value() && tm.has_value(), "both integrators return a path");
-                  if (e && tm) {
-                      t.expect(!std::isfinite(e->values.back()),
-                               std::format("plain Euler diverges (X_T = {})", e->values.back()));
-                      const double xt = tm->values.back();
-                      t.expect(std::isfinite(xt) && std::abs(xt) <= 5.0,
-                               std::format("tamed Euler stays finite and bounded (X_T = {})", xt));
-                  }
+                  t.expect(euler_maruyama(drift, zero, 5.0, 1.0, 10, 31337) == std::unexpected(nimblecas::MathError::overflow),
+                           "plain Euler diverges");
+                  t.expect_that(tamed_euler(drift, zero, 5.0, 1.0, 10, 31337),
+                                [](const nimblecas::SdePath& p) { return std::isfinite(p.values.back()) && std::abs(p.values.back()) <= 5.0; },
+                                "tamed Euler stays finite and bounded");
               })
         .test("scheme_driver_is_partition_independent",
               [](TestContext& t) {

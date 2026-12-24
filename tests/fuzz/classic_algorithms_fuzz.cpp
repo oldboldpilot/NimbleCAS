@@ -144,33 +144,35 @@ auto shapes(const List& a, const List& b, u64 seed) -> fuzz::Verdict {
 }
 auto threads(const List& raw, const List& more) -> fuzz::Verdict {
     const auto tree = tree_of(raw);
-    auto threaded = ThreadedTree::from(tree).value();
-    auto order = inorder(tree).value();
-    if (threaded.to_tree() != tree) {
+    auto threaded = ThreadedTree::from(tree);
+    auto order = inorder(tree);
+    if (!threaded || !order) { return "from or inorder gives an error"; }
+    if (threaded->to_tree() != tree) {
         return "links";
     }
     const auto agrees = [&] {
-        if (threaded.first() != Link{order.front()} || inorder(threaded.to_tree()) != order || threaded.size() != order.size()) {
+        if (threaded->first() != Link{order->front()} || inorder(threaded->to_tree()) != *order || threaded->size() != order->size()) {
             return false;
         }
-        for (std::size_t i = 0; i < order.size(); ++i) {
-            const Link after = i + 1 < order.size() ? Link{order.at(i + 1)} : Link{};
-            const Link before = i > 0 ? Link{order.at(i - 1)} : Link{};
-            if (threaded.next(order[i]).value() != after || threaded.previous(order[i]).value() != before) {
+        for (std::size_t i = 0; i < order->size(); ++i) {
+            const Link after = i + 1 < order->size() ? Link{order->at(i + 1)} : Link{};
+            const Link before = i > 0 ? Link{order->at(i - 1)} : Link{};
+            if (threaded->next(order->at(i)) != Result<Link>{after} || threaded->previous(order->at(i)) != Result<Link>{before}) {
                 return false;
             }
         }
         return true;
     };
     for (const i64 m : more) {
-        const Index node = index(m / 2) % order.size();
-        const auto fresh = m % 2 == 0 ? threaded.insert_left(node) : threaded.insert_right(node);
-        order.insert(std::ranges::find(order, node) + m % 2, fresh.value());
+        const Index node = index(m / 2) % order->size();
+        const auto fresh = m % 2 == 0 ? threaded->insert_left(node) : threaded->insert_right(node);
+        if (!fresh) { return "fresh gives an error"; }
+        order->insert(std::ranges::find(*order, node) + m % 2, *fresh);
         if (!agrees()) {
             return "after an insertion";
         }
     }
-    return holds(agrees() && !threaded.next(order.size()) && !threaded.insert_left(order.size()), "threads");
+    return holds(agrees() && !threaded->next(order->size()) && !threaded->insert_left(order->size()), "threads");
 }
 
 // ---- Forests -------------------------------------------------------------------------------------
@@ -235,13 +237,15 @@ auto isomorphic_forests(const List& a, const List& b, u64 seed) -> fuzz::Verdict
         const auto parent = parents(x)[i];
         (parent ? z.children[name[*parent]] : z.roots).push_back(name[i]);
     }
-    const auto map = forest_isomorphism(x, z).value();
-    if (!map || !is_map(*map) || !keeps(x, z, *map)) {
+    const auto map = forest_isomorphism(x, z);
+    if (!map) { return "forest_isomorphism gives an error"; }
+    if (!*map || !is_map(**map) || !keeps(x, z, **map)) {
         return "missed a copy";
     }
-    const auto other = forest_isomorphism(x, y).value();
-    if (other) {
-        return holds(a.size() == b.size() && is_map(*other) && keeps(x, y, *other), "no isomorphism");
+    const auto other = forest_isomorphism(x, y);
+    if (!other) { return "forest_isomorphism gives an error"; }
+    if (*other) {
+        return holds(a.size() == b.size() && is_map(**other) && keeps(x, y, **other), "no isomorphism");
     }
     Indices any = std::views::iota(Index{0}, a.size()) | std::ranges::to<Indices>();
     bool found = false;
@@ -269,8 +273,9 @@ auto isomorphic_trees(const List& a, const List& b, u64 seed) -> fuzz::Verdict {
     Indices same = std::views::iota(Index{0}, n) | std::ranges::to<Indices>();
     const auto x = edges(a);
     const auto z = normal(x, shuffled_names(n, seed));
-    const auto map = free_tree_isomorphism(n, x, z).value();
-    if (!map || normal(x, *map) != z) {
+    const auto map = free_tree_isomorphism(n, x, z);
+    if (!map) { return "free_tree_isomorphism gives an error"; }
+    if (!*map || normal(x, **map) != z) {
         return "missed a copy";
     }
     auto cyclic = x;
@@ -284,7 +289,9 @@ auto isomorphic_trees(const List& a, const List& b, u64 seed) -> fuzz::Verdict {
         return holds(!free_tree_isomorphism(n, x, edges(b)), "accepted a wrong number of edges");
     }
     const auto y = normal(edges(b), same);
-    if (const auto other = free_tree_isomorphism(n, x, y).value()) {
+    const auto free_tree_isomorphism_result = free_tree_isomorphism(n, x, y);
+    if (!free_tree_isomorphism_result) { return "free_tree_isomorphism gives an error"; }
+    if (const auto other = *free_tree_isomorphism_result) {
         return holds(normal(x, *other) == y, "no isomorphism");
     }
     bool found = false;
@@ -462,14 +469,15 @@ auto fits(const List& requests, i64 capacity, i64 kind) -> fuzz::Verdict {
     return fuzz::pass();
 }
 auto buddies(const List& requests, i64 order) -> fuzz::Verdict {
-    auto pool = BuddyPool::make(index(order)).value();
+    auto pool = BuddyPool::make(index(order));
+    if (!pool) { return "make gives an error"; }
     const std::size_t capacity = std::size_t{1} << order;
     std::map<std::size_t, std::size_t> blocks;
     for (const i64 r : requests) {
         if (r % 3 == 0 && !blocks.empty()) {
             const auto start = std::next(blocks.begin(), r % std::ssize(blocks))->first;
             blocks.erase(start);
-            if (!pool.release(start) || pool.release(start)) {
+            if (!pool->release(start) || pool->release(start)) {
                 return "release";
             }
         } else {
@@ -481,7 +489,7 @@ auto buddies(const List& requests, i64 order) -> fuzz::Verdict {
             for (std::size_t start = 0; size > 0 && start + rounded <= capacity; start += rounded) {
                 any = any || clear(start);
             }
-            const auto got = pool.allocate(size);
+            const auto got = pool->allocate(size);
             if (got.has_value() != any || (got && (got->size != rounded || got->start % rounded != 0 || !clear(got->start)))) {
                 return "allocate";
             }
@@ -490,17 +498,17 @@ auto buddies(const List& requests, i64 order) -> fuzz::Verdict {
             }
         }
         std::size_t sum = 0;
-        for (const Block& hole : pool.holes()) {
+        for (const Block& hole : pool->holes()) {
             sum += hole.size;
         }
-        if (!pool.valid() || pool.in_use() + sum != capacity || pool.in_use() != std::ranges::fold_left(blocks | std::views::values, std::size_t{0}, std::plus{})) {
+        if (!pool->valid() || pool->in_use() + sum != capacity || pool->in_use() != std::ranges::fold_left(blocks | std::views::values, std::size_t{0}, std::plus{})) {
             return "state";
         }
     }
     for (const std::size_t start : blocks | std::views::keys) {
-        (void)pool.release(start);
+        (void)pool->release(start);
     }
-    return holds(pool.holes() == std::vector<Block>{{.start = 0, .size = capacity}}, "not joined at the end");
+    return holds(pool->holes() == std::vector<Block>{{.start = 0, .size = capacity}}, "not joined at the end");
 }
 
 // ---- Circles, decks, cycles ------------------------------------------------------------------------------
@@ -554,7 +562,9 @@ auto decks(i64 cards, bool in, i64 place) -> fuzz::Verdict {
     }
     deck = fresh;
     for (const Shuffle s : *way) {
-        deck = apply(deck, perfect_shuffle(n, s).value());
+        const auto perfect_shuffle_result = perfect_shuffle(n, s);
+        if (!perfect_shuffle_result) { return "perfect_shuffle gives an error"; }
+        deck = apply(deck, *perfect_shuffle_result);
     }
     return holds(deck.at(index(place)) == 0, "the top card is elsewhere");
 }
@@ -573,13 +583,15 @@ auto cycles(const List& raw, i64 start) -> fuzz::Verdict {
         ++calls;
         return f(y);
     };
-    const auto floyd = floyd_cycle(start % n, counted).value();
-    const bool floyd_count = floyd.evaluations == calls;
+    const auto floyd = floyd_cycle(start % n, counted);
+    if (!floyd) { return "floyd_cycle gives an error"; }
+    const bool floyd_count = floyd->evaluations == calls;
     calls = 0;
-    const auto brent = brent_cycle(start % n, counted).value();
+    const auto brent = brent_cycle(start % n, counted);
+    if (!brent) { return "brent_cycle gives an error"; }
     const auto good = [&](const Cycle& c) { return c.start == first && c.length == length; };
-    return holds(good(floyd) && good(brent) && floyd_count && brent.evaluations == calls &&
-                     brent_cycle(start % n, f, brent.evaluations - 1).error_or(MathError::overflow) == MathError::not_converged, "cycle");
+    return holds(good(*floyd) && good(*brent) && floyd_count && brent->evaluations == calls &&
+                     brent_cycle(start % n, f, brent->evaluations - 1).error_or(MathError::overflow) == MathError::not_converged, "cycle");
 }
 
 // ---- Squares -----------------------------------------------------------------------------------------
@@ -597,15 +609,16 @@ auto magic(i64 n) -> fuzz::Verdict {
 }
 // Rows and columns of a magic square may be exchanged, but the diagonals suffer.
 auto half_magic(i64 n, u64 seed) -> fuzz::Verdict {
-    const auto square = magic_square(index(n)).value();
+    const auto square = magic_square(index(n));
+    if (!square) { return "magic_square gives an error"; }
     const auto rows = shuffled_names(index(n), seed);
     const auto columns = shuffled_names(index(n), seed + 1);
-    Square mixed = square;
+    Square mixed = *square;
     u64 down = 0;
     u64 up = 0;
     for (std::size_t i = 0; i < rows.size(); ++i) {
         for (std::size_t j = 0; j < rows.size(); ++j) {
-            mixed[i][j] = square[rows[i]][columns[j]];
+            mixed[i][j] = (*square)[rows[i]][columns[j]];
             down += i == j ? mixed[i][j] : 0;
             up += i + j + 1 == rows.size() ? mixed[i][j] : 0;
         }
@@ -698,11 +711,12 @@ auto odd_cyclic(i64 half) -> fuzz::Verdict {
             t[i][j] = (2 * i + j) % n;
         }
     }
-    return holds(are_orthogonal(s, t) == true && are_orthogonal(s, s) == (n == 1) && (n > 7 || orthogonal_mate(s)->has_value()), "cyclic squares of odd order");
+    return holds(are_orthogonal(s, t) == true && are_orthogonal(s, s) == (n == 1) && (n > 7 || orthogonal_mate(s).transform([](const auto& mate) { return mate.has_value(); }).value_or(false)), "cyclic squares of odd order");
 }
 // Rows, columns and numbers of a square with a mate in any other order: there is still a mate.
 auto mixed_up(i64 order, u64 seed) -> fuzz::Verdict {
-    const auto squares = orthogonal_latin_squares(index(order)).value();
+    const auto squares = orthogonal_latin_squares(index(order));
+    if (!squares) { return "orthogonal_latin_squares gives an error"; }
     std::mt19937_64 engine(seed);
     const auto some = [&] {
         Indices p = std::views::iota(Index{0}, index(order)) | std::ranges::to<Indices>();
@@ -712,10 +726,10 @@ auto mixed_up(i64 order, u64 seed) -> fuzz::Verdict {
     const auto rows = some();
     const auto columns = some();
     const auto names = some();
-    Square s = squares.front();
+    Square s = squares->front();
     for (std::size_t i = 0; i < s.size(); ++i) {
         for (std::size_t j = 0; j < s.size(); ++j) {
-            s[i][j] = names.at(squares.front().at(rows[i]).at(columns[j]));
+            s[i][j] = names.at(squares->front().at(rows[i]).at(columns[j]));
         }
     }
     const auto mate = orthogonal_mate(s);
@@ -749,8 +763,9 @@ auto any_size(u64 a, u64 b, const Indices& raw) -> fuzz::Verdict {
     if (BuddyPool::make(n).has_value() != (n <= 40)) {
         return "BuddyPool::make";
     }
-    auto buddies = BuddyPool::make(6).value();
-    if (buddies.allocate(n).has_value() != (n > 0 && n <= 64) || buddies.release(m).has_value() != (m == 0 && n > 0 && n <= 64)) {
+    auto buddies = BuddyPool::make(6);
+    if (!buddies) { return "make gives an error"; }
+    if (buddies->allocate(n).has_value() != (n > 0 && n <= 64) || buddies->release(m).has_value() != (m == 0 && n > 0 && n <= 64)) {
         return "BuddyPool";
     }
     for (const FitPolicy policy : {FitPolicy::first_fit, FitPolicy::next_fit, FitPolicy::best_fit, FitPolicy::worst_fit}) {
@@ -778,8 +793,9 @@ auto any_size(u64 a, u64 b, const Indices& raw) -> fuzz::Verdict {
     if (free_tree_isomorphism(n, edges, edges) || free_tree_isomorphism(2, edges, edges).has_value() != (n < 2 && m < 2 && n != m)) {
         return "free_tree_isomorphism";
     }
-    ThreadedTree threads = ThreadedTree::from(BinaryTree{}).value();
-    if (!threads.insert_left(n) || threads.next(m).has_value() != (m == 0) || threads.previous(m).has_value() != (m == 0) || threads.insert_right(m).has_value() != (m == 0)) {
+    auto threads = ThreadedTree::from(BinaryTree{});
+    if (!threads) { return "from gives an error"; }
+    if (!threads->insert_left(n) || threads->next(m).has_value() != (m == 0) || threads->previous(m).has_value() != (m == 0) || threads->insert_right(m).has_value() != (m == 0)) {
         return "ThreadedTree";
     }
     const std::vector<u64> weights(raw.begin(), raw.end());

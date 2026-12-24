@@ -4,6 +4,7 @@ module nimblecas.experiment;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.rng;
 import nimblecas.special;
 import nimblecas.statbase;

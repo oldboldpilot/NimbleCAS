@@ -82,9 +82,13 @@ auto square_systems(TestContext& t) -> void {
                  std::abs(inverse->at(1, 1)) < 1e-15,
              "the inverse");
     // 1e13 is the pivot, and the 1 below 1e30 is lost: the refinement brings it back.
-    const auto scaled = RealLu::factorize(matrix({{1e13, 1e30}, {1.0, 1.0}}))->solve(std::vector{1e30, 2.0});
-    same(t, scaled, {1.0, 1.0}, "an equation of another scale");
-    t.expect(!RealLu::factorize(matrix({{-3.0}}))->solve(std::vector{-std::numeric_limits<double>::max()}), "a residual beyond the doubles");
+    t.with(RealLu::factorize(matrix({{1e13, 1e30}, {1.0, 1.0}})), "factorize gives a value", [&](const auto& value) {
+        const auto scaled = value.solve(std::vector{1e30, 2.0});
+        same(t, scaled, {1.0, 1.0}, "an equation of another scale");
+    });
+    t.expect_that(RealLu::factorize(matrix({{-3.0}})), [&](const auto& value) {
+        return !value.solve(std::vector{-std::numeric_limits<double>::max()});
+    }, "a residual beyond the doubles");
 }
 auto elimination(TestContext& t) -> void {
     using ports::LinearSolution;
@@ -179,7 +183,7 @@ auto refusals(TestContext& t) -> void {
     t.expect(!rounded || !rounded->solve(std::vector{1.0, 0.0, 0.0}), "singular to working precision");
     const auto lu = RealLu::factorize(matrix({{1, 0}, {0, 1}}));
     t.expect(!lu->solve(std::vector{1.0}) && !lu->solve(std::vector{1.0, kNan}), "right sides");
-    t.expect(!RealLu::factorize(matrix({{1e-300}}))->solve(std::vector{1e300}), "a solution beyond the doubles");
+    t.expect_that(RealLu::factorize(matrix({{1e-300}})), [&](const auto& value) { return !value.solve(std::vector{1e300}); }, "a solution beyond the doubles");
     t.expect(!minimum_norm_least_squares(matrix({{1}}), std::vector{1.0}, -1.0), "a negative tolerance");
 }
 

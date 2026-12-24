@@ -7,6 +7,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigmatrix;
 import nimblecas.bigrational;
 import nimblecas.game_search;
@@ -18,6 +19,9 @@ using nimblecas::testing::TestContext;
 using nimblecas::testing::TestSuite;
 
 namespace {
+
+// The fallback is no right answer, so a check that meets it fails.
+auto exact_number(std::string_view text) -> BigRational { return BigRational::from_string(text).value_or(BigRational::from_int(-987654321)); }
 
 using Moves = std::vector<GameMove>;
 using Values = std::vector<std::uint64_t>;
@@ -87,38 +91,53 @@ auto row_game(std::int64_t width, std::int64_t height, std::int64_t need, bool g
 auto tic_tac_toe(TestContext& t) -> void {
     const GameRules game = row_game(3, 3, 3, false);
     const GamePosition empty(9, 0);
-    const auto full = minimax(game, empty).value();
-    t.expect_eq(full.value, 0, "a draw");
-    t.expect(full.proven, "proven");
-    t.expect_eq(full.nodes, 549'946U, "every position of the tree");
-    t.expect_eq(full.line.size(), 9U, "best play fills the board");
-    const auto cut = alpha_beta(game, empty).value();
-    const auto scout = principal_variation_search(game, empty).value();
-    const auto deepening = iterative_deepening_search(game, empty).value();
-    t.expect(cut.value == 0 && scout.value == 0 && deepening.value == 0, "a draw for all");
-    t.expect(cut.nodes < full.nodes / 10 && deepening.nodes < full.nodes / 10, "fewer positions");
-    t.expect(deepening.proven, "proven by deepening");
+    t.with(minimax(game, empty), "minimax gives a value", [&](const auto& full) {
+        t.expect_eq(full.value, 0, "a draw");
+        t.expect(full.proven, "proven");
+        t.expect_eq(full.nodes, 549'946U, "every position of the tree");
+        t.expect_eq(full.line.size(), 9U, "best play fills the board");
+        t.with(zip_results(alpha_beta(game, empty), principal_variation_search(game, empty), iterative_deepening_search(game, empty)), "alpha_beta, principal_variation_search and iterative_deepening_search give values", [&](const auto& made) {
+            const auto& [cut, scout, deepening] = made;
+            t.expect(cut.value == 0 && scout.value == 0 && deepening.value == 0, "a draw for all");
+            t.expect(cut.nodes < full.nodes / 10 && deepening.nodes < full.nodes / 10, "fewer positions");
+            t.expect(deepening.proven, "proven by deepening");
+        });
+    });
 
-    const auto draw = proof_number_search(game, empty, 0).value();
-    t.expect(draw.reached == true && draw.move && draw.proof == 0, "the first player can draw");
-    t.expect(proof_number_search(game, empty, 1)->reached == false, "but cannot win");
-    t.expect(!proof_number_search(game, empty, 1, 100)->reached, "a spent budget is no answer");
+    t.with(proof_number_search(game, empty, 0), "proof_number_search gives a value", [&](const auto& draw) {
+        t.expect(draw.reached == true && draw.move && draw.proof == 0, "the first player can draw");
+    });
+    t.expect_that(proof_number_search(game, empty, 1), [&](const auto& value) { return value.reached == false; }, "but cannot win");
+    t.expect_that(proof_number_search(game, empty, 1, 100), [&](const auto& value) { return !value.reached; }, "a spent budget is no answer");
 
     // X on 0 and 1, O on 3 and 4: 2 wins at once.
     const GamePosition winning{1, 1, 0, -1, -1, 0, 0, 0, 0};
-    t.expect_eq(alpha_beta(game, winning)->line, Moves{2}, "take the win");
-    t.expect_eq(proof_number_search(game, winning, 1)->move, std::optional<GameMove>{2},
-                "the winning move");
+    t.with(alpha_beta(game, winning), "alpha_beta gives a value", [&](const auto& value) {
+        t.expect_eq(value.line, Moves{2}, "take the win");
+    });
+    t.with(proof_number_search(game, winning, 1), "proof_number_search gives a value", [&](const auto& value) {
+        t.expect_eq(value.move, std::optional<GameMove>{2},
+                    "the winning move");
+    });
     // X on 0 and 1, O on 4: O must answer 2.
     const GamePosition threat{1, 1, 0, 0, -1, 0, 0, 0, 0};
-    t.expect_eq(alpha_beta(game, threat)->line.front(), 2, "block");
-    t.expect_eq(monte_carlo_tree_search(game, winning)->move, 2, "Monte Carlo takes the win");
-    t.expect_eq(monte_carlo_tree_search(game, threat)->move, 2, "Monte Carlo blocks");
-    t.expect_eq(monte_carlo_tree_search(game, threat, {.rave = 300.0})->move, 2, "with RAVE");
-    t.expect_eq(monte_carlo_tree_search(game, threat,
-                                        {.widening = ProgressiveWidening{.factor = 2.0}})
-                    ->move,
-                2, "with progressive widening");
+    t.with(alpha_beta(game, threat), "alpha_beta gives a value", [&](const auto& value) {
+        t.expect_eq(value.line.front(), 2, "block");
+    });
+    t.with(monte_carlo_tree_search(game, winning), "monte_carlo_tree_search gives a value", [&](const auto& value) {
+        t.expect_eq(value.move, 2, "Monte Carlo takes the win");
+    });
+    t.with(monte_carlo_tree_search(game, threat), "monte_carlo_tree_search gives a value", [&](const auto& value) {
+        t.expect_eq(value.move, 2, "Monte Carlo blocks");
+    });
+    t.with(monte_carlo_tree_search(game, threat, {.rave = 300.0}), "monte_carlo_tree_search gives a value", [&](const auto& value) {
+        t.expect_eq(value.move, 2, "with RAVE");
+    });
+    t.with(monte_carlo_tree_search(game, threat,
+                                        {.widening = ProgressiveWidening{.factor = 2.0}}), "monte_carlo_tree_search gives a value", [&](const auto& value) {
+        t.expect_eq(value.move,
+                    2, "with progressive widening");
+    });
 }
 
 auto connect(TestContext& t) -> void {
@@ -143,19 +162,20 @@ auto limits(TestContext& t) -> void {
         .play = [](const GamePosition& p, GameMove m) { return GamePosition{p.front() + m}; }};
     const auto estimate = [](const GamePosition& p) { return p.front(); };
     t.expect(refused(minimax(chain, {0}, {.depth = 5}), MathError::not_converged), "no estimate");
-    const auto shallow = minimax(chain, {0}, {.depth = 5, .estimate = estimate}).value();
-    t.expect(shallow.value == 5 && !shallow.proven, "an estimate is not proven");
-    t.expect(minimax(chain, {0}, {.depth = 6, .estimate = estimate})->proven, "the end is");
+    t.with(minimax(chain, {0}, {.depth = 5, .estimate = estimate}), "minimax gives a value", [&](const auto& shallow) {
+        t.expect(shallow.value == 5 && !shallow.proven, "an estimate is not proven");
+    });
+    t.expect_that(minimax(chain, {0}, {.depth = 6, .estimate = estimate}), [&](const auto& value) { return value.proven; }, "the end is");
     // The search may go on, but never has to: standing on 5 is worth 5, the end is worth 60.
     const auto noisy = [](const GamePosition& p) { return p.front() >= 5 ? Moves{1} : Moves{}; };
-    const auto quiet =
-        alpha_beta(chain, {0}, {.depth = 5, .estimate = estimate, .noisy = noisy}).value();
-    t.expect(quiet.value == 60 && quiet.line == Moves(6, 1), "quiescence sees the end");
-    t.expect(iterative_deepening_search(chain, {0}, {.node_budget = 7, .estimate = estimate})
-                     ->depth == 2,
-             "1 + 2 + 3 positions, and the next depth does not fit");
+    t.with(alpha_beta(chain, {0}, {.depth = 5, .estimate = estimate, .noisy = noisy}), "alpha_beta gives a value", [&](const auto& quiet) {
+        t.expect(quiet.value == 60 && quiet.line == Moves(6, 1), "quiescence sees the end");
+    });
+    t.expect_that(iterative_deepening_search(chain, {0}, {.node_budget = 7, .estimate = estimate}), [&](const auto& value) {
+        return value.depth == 2;
+    }, "1 + 2 + 3 positions, and the next depth does not fit");
     t.expect(refused(minimax(chain, {0}, {.depth = 161}), MathError::not_implemented), "too deep");
-    t.expect(minimax(chain, {-150}, {.depth = 160})->value == 60, "156 plies");
+    t.expect_that(minimax(chain, {-150}, {.depth = 160}), [&](const auto& value) { return value.value == 60; }, "156 plies");
     t.expect(refused(minimax({}, {0}), MathError::domain_error), "no rules");
     GameRules stuck = chain;
     stuck.moves = [](const GamePosition&) { return Moves{}; };
@@ -190,17 +210,30 @@ auto dice(TestContext& t) -> void {
             }
             return faces;
         }};
-    const auto value = [&](std::int64_t rolls) { return expectiminimax(game, {rolls, 0}).value(); };
-    t.expect_eq(value(1).value.to_string(), std::string{"7/2"}, "one die");
-    t.expect_eq(value(2).value.to_string(), std::string{"17/4"}, "two dice");
-    t.expect_eq(value(3).value.to_string(), std::string{"14/3"}, "three dice");
-    t.expect(value(3).proven && !value(3).move, "chance moves first");
-    t.expect_eq(expectiminimax(game, {1, 3})->move, std::optional<GameMove>{1}, "roll on a 3");
-    t.expect_eq(expectiminimax(game, {1, 4})->move, std::optional<GameMove>{0}, "stop on a 4");
+    const auto value = [&](std::int64_t rolls) { return expectiminimax(game, {rolls, 0}); };
+    t.with(value(1), "value gives a value", [&](const auto& got) {
+        t.expect_eq(got.value.to_string(), std::string{"7/2"}, "one die");
+    });
+    t.with(value(2), "value gives a value", [&](const auto& got) {
+        t.expect_eq(got.value.to_string(), std::string{"17/4"}, "two dice");
+    });
+    t.with(value(3), "value gives a value", [&](const auto& got) {
+        t.expect_eq(got.value.to_string(), std::string{"14/3"}, "three dice");
+    });
+    t.expect_that(value(3), [&](const auto& got) { return got.proven && !got.move; }, "chance moves first");
+    t.with(expectiminimax(game, {1, 3}), "expectiminimax gives a value", [&](const auto& value) {
+        t.expect_eq(value.move, std::optional<GameMove>{1}, "roll on a 3");
+    });
+    t.with(expectiminimax(game, {1, 4}), "expectiminimax gives a value", [&](const auto& value) {
+        t.expect_eq(value.move, std::optional<GameMove>{0}, "stop on a 4");
+    });
     const TreeSearchOptions options{.playouts = 20'000, .low = 1, .high = 6};
-    const auto roll = monte_carlo_tree_search(game, {1, 3}, options).value();
-    t.expect(roll.move == 1 && std::abs(roll.moves.at(1).value - 3.5) < 0.1, "Monte Carlo rolls");
-    t.expect_eq(monte_carlo_tree_search(game, {1, 4}, options)->move, 0, "and stops");
+    t.with(monte_carlo_tree_search(game, {1, 3}, options), "monte_carlo_tree_search gives a value", [&](const auto& roll) {
+        t.expect(roll.move == 1 && std::abs(roll.moves.at(1).value - 3.5) < 0.1, "Monte Carlo rolls");
+    });
+    t.with(monte_carlo_tree_search(game, {1, 4}, options), "monte_carlo_tree_search gives a value", [&](const auto& value) {
+        t.expect_eq(value.move, 0, "and stops");
+    });
     t.expect(refused(minimax(game, {1, 0}), MathError::domain_error), "minimax takes no chance");
 }
 
@@ -210,12 +243,16 @@ auto impartial(TestContext& t) -> void {
     t.expect_eq(nim_winning_move(Values{3, 4, 5}), std::optional{NimMove{0, 1}}, "3 4 5");
     t.expect(!nim_winning_move(Values{1, 2, 3}), "1 2 3 is lost");
     const std::array<std::uint8_t, 2> kayles{7, 7};
-    t.expect_eq(octal_grundy_values(kayles, 20).value(),
-                Values{0, 1, 2, 3, 1, 4, 3, 2, 1, 4, 2, 6, 4, 1, 2, 7, 1, 4, 3, 2}, "Kayles");
+    t.with(octal_grundy_values(kayles, 20), "octal_grundy_values gives a value", [&](const auto& value) {
+        t.expect_eq(value,
+                    Values{0, 1, 2, 3, 1, 4, 3, 2, 1, 4, 2, 6, 4, 1, 2, 7, 1, 4, 3, 2}, "Kayles");
+    });
     const std::array<std::uint8_t, 2> dawson{0, 7};
-    t.expect_eq(octal_grundy_values(dawson, 20).value(),
-                Values{0, 0, 1, 1, 2, 0, 3, 1, 1, 0, 3, 3, 2, 2, 4, 0, 5, 2, 2, 3},
-                "Dawson's Kayles");
+    t.with(octal_grundy_values(dawson, 20), "octal_grundy_values gives a value", [&](const auto& value) {
+        t.expect_eq(value,
+                    Values{0, 0, 1, 1, 2, 0, 3, 1, 1, 0, 3, 3, 2, 2, 4, 0, 5, 2, 2, 3},
+                    "Dawson's Kayles");
+    });
     t.expect(refused(octal_grundy_values(std::array<std::uint8_t, 1>{8}, 3),
                      MathError::domain_error),
              "not octal");
@@ -266,16 +303,21 @@ auto bandits(TestContext& t) -> void {
 
 auto gittins(TestContext& t) -> void {
     const auto q = [](std::int64_t v) { return BigRational::from_int(v); };
-    const auto half = BigRational::from_string("1/2").value();
+    const auto half = exact_number("1/2");
     // State 0 pays nothing and leads to state 1, which pays 1 for ever. By hand, with discount
     // 1/2: index 1, and (0 + 1/2 * 2) / (1 + 1/2 * 2) = 1/2.
-    const auto growing = BigMatrix::from_rows({{q(0), q(1)}, {q(0), q(1)}}).value();
-    const std::vector<BigRational> pays{q(0), q(1)};
-    t.expect_eq(gittins_indices(growing, pays, half).value(), std::vector{half, q(1)}, "waiting");
-    // Reversed roles: state 0 pays 1 once and is worth stopping after.
-    const std::vector<BigRational> once{q(1), q(0)};
-    t.expect_eq(gittins_indices(growing, once, half).value(), std::vector{q(1), q(0)}, "once");
-    t.expect(refused(gittins_indices(growing, pays, q(1)), MathError::domain_error), "discount 1");
+    t.with(BigMatrix::from_rows({{q(0), q(1)}, {q(0), q(1)}}), "from_rows gives a value", [&](const auto& growing) {
+        const std::vector<BigRational> pays{q(0), q(1)};
+        t.with(gittins_indices(growing, pays, half), "gittins_indices gives a value", [&](const auto& value) {
+            t.expect_eq(value, std::vector{half, q(1)}, "waiting");
+        });
+        // Reversed roles: state 0 pays 1 once and is worth stopping after.
+        const std::vector<BigRational> once{q(1), q(0)};
+        t.with(gittins_indices(growing, once, half), "gittins_indices gives a value", [&](const auto& value) {
+            t.expect_eq(value, std::vector{q(1), q(0)}, "once");
+        });
+        t.expect(refused(gittins_indices(growing, pays, q(1)), MathError::domain_error), "discount 1");
+    });
 }
 
 }  // namespace

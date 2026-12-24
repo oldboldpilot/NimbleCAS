@@ -5,6 +5,7 @@ module nimblecas.modgcd;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.polynomial;
 import nimblecas.bigint;
 import nimblecas.numbertheory;

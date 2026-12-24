@@ -5,6 +5,7 @@ module nimblecas.rewrite;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.symbolic;
 import nimblecas.simplify;
 import nimblecas.expand;
@@ -902,78 +903,67 @@ namespace {
     return call(arg);
 }
 
-// Full angle expansion for a circular/hyperbolic pair (sin,cos) or (sinh,cosh). `odd` is sin/sinh,
-// `even` is cos/cosh; `minus` is -1 for the circular cos(a+b) term and +1 for the hyperbolic one.
-struct Pair {
-    std::string odd;
-    std::string even;
-    std::int64_t minus;  // the sign in even(a+b) = even a even b + minus * odd a odd b; sin: -1, sinh: +1
-    bool odd_is_odd;     // odd(-u) = -odd(u) for both; even(-u) = even(u) for both
+// A pair (sin, cos) or (sinh, cosh). `minus` is the sign in even(a + b) = even a even b + minus odd a odd b.
+struct AngleFunctions {
+    std::string_view odd;
+    std::string_view even;
+    std::int64_t minus;
+};
+constexpr AngleFunctions kCircular{.odd = "sin", .even = "cos", .minus = -1};
+constexpr AngleFunctions kHyperbolic{.odd = "sinh", .even = "cosh", .minus = 1};
+
+// Every binomial coefficient up to here fits 64 bits.
+constexpr std::int64_t kMaxMultiple = 64;
+// A sum of k arguments has 2^(k - 1) products.
+constexpr std::size_t kMaxAngleTerms = 10;
+
+struct AngleValues {
+    Expr odd;
+    Expr even;
 };
 
-[[nodiscard]] auto expand_odd(const Pair& fn, const Expr& e) -> Expr;
-[[nodiscard]] auto expand_even(const Pair& fn, const Expr& e) -> Expr;
-
-// e as n*u with n an integer and |n| >= 2 or n == -1, and u the remaining factor(s); nothing otherwise.
-[[nodiscard]] auto integer_multiple(const Expr& e) -> std::optional<std::pair<std::int64_t, Expr>> {
-    const auto mul = get_ref<MulNode>(e.node().value);
-    if (!mul) {
-        return std::nullopt;
+// The values at n u from those at u: the parts of (even + j odd)^n with j^2 = minus. Both parts come from one sum,
+// so the cost is linear in n; the addition formula applied n times would double the size at each step.
+[[nodiscard]] auto at_multiple(const AngleFunctions& fn, const AngleValues& u, std::int64_t n) -> AngleValues {
+    if (n < 0) {
+        const AngleValues v = at_multiple(fn, u, -n);
+        return {.odd = Expr::integer(-1) * v.odd, .even = v.even};
     }
-    std::int64_t coefficient = 1;
-    std::vector<Expr> rest;
-    for (const Expr& factor : mul->get().factors) {
-        if (const auto n = integer_value(factor); n && coefficient == 1 && rest.size() + 1 <= mul->get().factors.size()) {
-            coefficient = *n;
-        } else {
-            rest.push_back(factor);
+    const auto power = [](const Expr& base, std::int64_t k) { return k == 0 ? Expr::integer(1) : Expr::power(base, Expr::integer(k)); };
+    std::array<std::vector<Expr>, 2> parts;  // of even and of odd j
+    std::int64_t choose = 1;                 // C(n, j)
+    for (std::int64_t j = 0; j <= n; ++j) {
+        const std::int64_t sign = fn.minus < 0 && j % 4 >= 2 ? -1 : 1;
+        parts.at(static_cast<std::size_t>(j % 2)).push_back(Expr::product({Expr::integer(sign * choose), power(u.even, n - j), power(u.odd, j)}));
+        const std::int64_t shared = std::gcd(choose, j + 1);  // C(n, j + 1) = C(n, j) (n - j) / (j + 1) without a large product
+        choose = choose / shared * ((n - j) / ((j + 1) / shared));
+    }
+    return {.odd = parts.back().empty() ? Expr::integer(0) : Expr::sum(parts.back()), .even = Expr::sum(parts.front())};
+}
+
+[[nodiscard]] auto angle_values(const AngleFunctions& fn, const Expr& argument) -> AngleValues {
+    const auto plain = [&](const Expr& u) { return AngleValues{.odd = Expr::apply(std::string{fn.odd}, {u}), .even = Expr::apply(std::string{fn.even}, {u})}; };
+    const std::vector<Expr> terms = summands(argument);
+    if (terms.size() > 1) {
+        if (terms.size() > kMaxAngleTerms) {
+            return plain(argument);
+        }
+        return std::ranges::fold_left(terms | std::views::drop(1), angle_values(fn, terms.front()), [&](const AngleValues& a, const Expr& term) {
+            const AngleValues b = angle_values(fn, term);
+            return AngleValues{.odd = a.odd * b.even + a.even * b.odd, .even = a.even * b.even + Expr::integer(fn.minus) * a.odd * b.odd};
+        });
+    }
+    if (const auto product = get_ref<MulNode>(argument.node().value)) {
+        std::vector<Expr> rest = product->get().factors;
+        const auto number = std::ranges::find_if(rest, [](const Expr& factor) { return integer_value(factor).has_value(); });
+        const std::int64_t n = number == rest.end() ? 1 : integer_value(*number).value_or(1);
+        if (n != 1 && n >= -kMaxMultiple && n <= kMaxMultiple && rest.size() > 1) {
+            rest.erase(number);
+            return at_multiple(fn, plain(rest.size() == 1 ? rest.front() : Expr::product(rest)), n);
         }
     }
-    // A multiple-angle expansion of sin(n x) unfolds into a degree-|n| polynomial by n-fold recursion;
-    // past this cap the function is left unexpanded (still exact), so a huge multiple cannot blow the
-    // stack or balloon the result.
-    constexpr std::int64_t kMaxMultiple = 64;
-    if (rest.empty() || (coefficient != -1 && (coefficient > -2 && coefficient < 2)) ||
-        coefficient > kMaxMultiple || coefficient < -kMaxMultiple) {
-        return std::nullopt;
-    }
-    return std::pair{coefficient, rest.size() == 1 ? rest.front() : Expr::product(std::move(rest))};
+    return plain(argument);
 }
-
-// odd(a+b) = odd a even b + even a odd b; multiple and sign reduced by recursion.
-auto expand_odd(const Pair& fn, const Expr& e) -> Expr {
-    const std::vector<Expr> terms = summands(e);
-    if (terms.size() > 1) {
-        const Expr a = terms.front();
-        const Expr b = terms.size() == 2 ? terms[1] : Expr::sum(std::vector<Expr>(terms.begin() + 1, terms.end()));
-        return Expr::sum({Expr::product({expand_odd(fn, a), expand_even(fn, b)}),
-                          Expr::product({expand_even(fn, a), expand_odd(fn, b)})});
-    }
-    if (const auto m = integer_multiple(e)) {
-        const Expr u = m->first < 0 ? Expr::product({Expr::integer(-m->first), m->second}) : m->second;
-        const Expr reduced = m->first < 0 ? Expr::product({Expr::integer(-1), expand_odd(fn, u)}) : expand_odd(fn, Expr::sum({Expr::product({Expr::integer(m->first - 1), m->second}), m->second}));
-        return reduced;
-    }
-    return Expr::apply(fn.odd, {e});
-}
-// even(a+b) = even a even b + minus * odd a odd b.
-auto expand_even(const Pair& fn, const Expr& e) -> Expr {
-    const std::vector<Expr> terms = summands(e);
-    if (terms.size() > 1) {
-        const Expr a = terms.front();
-        const Expr b = terms.size() == 2 ? terms[1] : Expr::sum(std::vector<Expr>(terms.begin() + 1, terms.end()));
-        return Expr::sum({Expr::product({expand_even(fn, a), expand_even(fn, b)}),
-                          Expr::product({Expr::integer(fn.minus), expand_odd(fn, a), expand_odd(fn, b)})});
-    }
-    if (const auto m = integer_multiple(e)) {
-        const Expr u = m->first < 0 ? Expr::product({Expr::integer(-m->first), m->second}) : m->second;
-        return m->first < 0 ? expand_even(fn, u) : expand_even(fn, Expr::sum({Expr::product({Expr::integer(m->first - 1), m->second}), m->second}));
-    }
-    return Expr::apply(fn.even, {e});
-}
-
-const Pair kCircular{.odd = "sin", .even = "cos", .minus = -1, .odd_is_odd = true};
-const Pair kHyperbolic{.odd = "sinh", .even = "cosh", .minus = 1, .odd_is_odd = true};
 
 template <typename Node>
 [[nodiscard]] auto rewrite_tree(const Expr& e, const Node& node) -> Result<Expr> {
@@ -1046,8 +1036,8 @@ auto expand_trig(const Expr& e) -> Result<Expr> {
         const std::string& name = call->first;
         // Every circular function through (sin, cos) of the argument, every hyperbolic one through
         // (sinh, cosh); the reciprocals and tangents as ratios of those fully expanded forms.
-        const auto odd = [&](const Pair& fn) { return expand_odd(fn, arg); };
-        const auto even = [&](const Pair& fn) { return expand_even(fn, arg); };
+        const auto odd = [&](const AngleFunctions& fn) { return angle_values(fn, arg).odd; };
+        const auto even = [&](const AngleFunctions& fn) { return angle_values(fn, arg).even; };
         const auto inverse = [](const Expr& v) { return Expr::power(v, Expr::integer(-1)); };
         if (name == "sin") return odd(kCircular);
         if (name == "cos") return even(kCircular);

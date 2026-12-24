@@ -16,7 +16,6 @@ export module nimblecas.pde_separation;
 import std;
 import nimblecas.core;
 import nimblecas.symbolic;
-import nimblecas.tensor_algebra;
 import nimblecas.collocation;
 import nimblecas.pde_analysis;
 

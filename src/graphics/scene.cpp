@@ -5,6 +5,7 @@ module nimblecas.graphics;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 
 namespace nimblecas::graphics {
 

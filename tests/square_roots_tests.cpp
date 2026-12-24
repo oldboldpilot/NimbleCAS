@@ -15,6 +15,9 @@ using testing::TestSuite;
 
 namespace {
 
+// The fallback is no right answer, so a check that meets it fails.
+auto expression_of(std::string_view text) -> Expr { return parse(text).value_or(Expr::symbol("missing")); }
+
 auto form(std::string_view text) -> Result<Expr> { return parse(text).and_then(square_root_form); }
 auto equal(std::string_view a, std::string_view b) -> bool {
     const auto u = form(a);
@@ -24,7 +27,9 @@ auto equal(std::string_view a, std::string_view b) -> bool {
 
 auto rational_roots(TestContext& t) -> void {
     t.expect(equal("8^(1/2)", "2*2^(1/2)") && equal("(1/2)^(1/2)", "2^(1/2)/2") && equal("2^(1/2)*3^(1/2)", "6^(1/2)"), "one form");
-    t.expect(std::abs(eval_double(form("5*30^(1/2)").value(), "x", 0.0).value() - 5 * std::sqrt(30.0)) < 1e-13, "a value");
+    t.expect_that(form("5*30^(1/2)").and_then([&](const auto& value) { return eval_double(value, "x", 0.0); }), [&](const auto& got) {
+        return std::abs(got - 5 * std::sqrt(30.0)) < 1e-13;
+    }, "a value");
     t.expect(form("49^(1/2)") == Expr::integer(7) && form("(4/9)^(3/2)") == Expr::rational(8, 27), "squares");
     t.expect(equal("1/(1 + 2^(1/2))", "2^(1/2) - 1") && equal("1/(2^(1/2) + 3^(1/2) + 5^(1/2))", "2^(1/2)/4 + 3^(1/2)/6 - 30^(1/2)/12"), "denominators");
     t.expect(form("2^(1/2) + 3^(1/2) - (5 + 2*6^(1/2))^(1/2)") == Expr::integer(0), "0");
@@ -48,14 +53,14 @@ auto nested(TestContext& t) -> void {
     t.expect(form("(1 - (1 + 2^(1/2))^(1/2))^(1/2)") == std::unexpected(MathError::domain_error), "a negative number with a nested root");
     t.expect(form("(2 + 2^(1/2))^(1/2)*(3 + 2^(1/2))^(1/2) - (8 + 5*2^(1/2))^(1/2)") == Expr::integer(0), "a product of two nested roots");
     const auto r = form("1/(1 + (2 + 2^(1/2))^(1/2))");
-    t.expect(r && std::abs(eval_double(*r, "x", 0.0).value() - 1 / (1 + std::sqrt(2 + std::sqrt(2.0)))) < 1e-14, "a nested denominator");
+    t.expect_that(r, [&](const auto& got) { return std::abs(eval_double(got, "x", 0.0).value_or(std::nan("")) - 1 / (1 + std::sqrt(2 + std::sqrt(2.0)))) < 1e-14; }, "a nested denominator");
 }
 
 auto other_parts(TestContext& t) -> void {
     t.expect(equal("8^(1/2)*pi - 2*2^(1/2)*pi", "0") && equal("exp(8^(1/2)*x)", "exp(2*2^(1/2)*x)"), "inside other expressions");
     t.expect(equal("pi/(1 + 2^(1/2)) + pi", "2^(1/2)*pi"), "numbers before equal terms");
     t.expect(form("x^(1/2)") == parse("x^(1/2)"), "no number");
-    t.expect(is_square_root_number(parse("(1 + sqrt(2))^(-3/2)").value()) && !is_square_root_number(parse("2^(1/3)").value()) && !is_square_root_number(parse("pi").value()),
+    t.expect(is_square_root_number(expression_of("(1 + sqrt(2))^(-3/2)")) && !is_square_root_number(expression_of("2^(1/3)")) && !is_square_root_number(expression_of("pi")),
              "the kind");
 }
 

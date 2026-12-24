@@ -60,13 +60,14 @@ auto simple_part(const Graph& g) -> Graph {
             edges.push_back(e);
         }
     }
-    return Graph::make(g.vertex_count(), std::move(edges)).value();
+    return Graph::make(g.vertex_count(), std::move(edges)).value_or(Graph{});
 }
 
 auto straight(const Graph& any) -> fuzz::Verdict {
-    const auto p = planarity(any).value();
+    const auto p = planarity(any);
+    if (!p) { return "planarity gives an error"; }
     const auto at = planar_drawing(any);
-    if (!p.planar) {
+    if (!p->planar) {
         return verdict(at == std::unexpected(MathError::domain_error), "a drawing of a graph that has none");
     }
     if (!at) {
@@ -89,7 +90,7 @@ auto straight(const Graph& any) -> fuzz::Verdict {
             }
         }
     }
-    return verdict(shows(g, *at, planarity(g)->rotation), "not the rotation");
+    return planarity(g).transform([&](const auto& value) -> fuzz::Verdict { return verdict(shows(g, *at, value.rotation), "not the rotation"); }).value_or(fuzz::Verdict{"planarity gives an error"});
 }
 
 // Whether some renaming takes the ends of each edge of g to those of the same edge of h; the first edge
@@ -137,11 +138,12 @@ auto rings(const Rotation& rotation) -> std::multiset<std::vector<EdgeId>> {
 }
 
 auto dual_twice(const Graph& g) -> fuzz::Verdict {
-    const auto p = planarity(g).value();
-    if (!p.planar || connected_components(g)->count != 1) {
+    const auto p = planarity(g);
+    if (!p) { return "planarity gives an error"; }
+    if (!p->planar || connected_components(g)->count != 1) {
         return fuzz::skip();
     }
-    const auto d = dual_graph(g, p.rotation);
+    const auto d = dual_graph(g, p->rotation);
     if (!d) {
         return "no dual";
     }
@@ -163,7 +165,7 @@ auto dual_twice(const Graph& g) -> fuzz::Verdict {
     for (const FaceWalk& f : back->faces) {
         walks.emplace_back(std::from_range, f.edges | std::views::reverse);
     }
-    if (rings(p.rotation) != rings(walks) || rings(p.rotation) != rings(back->rotation)) {
+    if (rings(p->rotation) != rings(walks) || rings(p->rotation) != rings(back->rotation)) {
         return "turned the other way";
     }
     return verdict(same_places(g, back->graph, false) || same_places(g, back->graph, true), "edges are at other vertices");
@@ -197,9 +199,10 @@ auto walks(const Graph& g, std::int64_t seed) -> fuzz::Verdict {
     if (std::ranges::any_of(times, [](std::size_t k) { return k != 2; })) {
         return "an edge has two sides";
     }
-    const std::size_t handles = rotation_genus(g, around).value();
+    const auto handles = rotation_genus(g, around);
+    if (!handles) { return "rotation_genus gives an error"; }
     const std::size_t parts = connected_components(g)->count;
-    return verdict(g.vertex_count() + all->size() + 2 * handles == g.edge_count() + 2 * parts, "Euler's formula");
+    return verdict(g.vertex_count() + all->size() + 2 * *handles == g.edge_count() + 2 * parts, "Euler's formula");
 }
 
 auto barycentric(const Graph& g) -> fuzz::Verdict {
@@ -207,7 +210,12 @@ auto barycentric(const Graph& g) -> fuzz::Verdict {
     if (!whole) {
         return "a planar graph has a triangulation";
     }
-    if (whole->edge_count() != 3 * g.vertex_count() - 6 || simple_part(*whole) != *whole || !planarity(*whole)->planar ||
+    if (whole->edge_count() != 3 * g.vertex_count() - 6 || simple_part(*whole) != *whole) {
+        return "not a triangulation";
+    }
+    const auto planarity_result = planarity(*whole);
+    if (!planarity_result) { return "planarity gives an error"; }
+    if (!planarity_result->planar ||
         !std::ranges::equal(whole->edges().first(g.edge_count()), g.edges())) {
         return "not a triangulation";
     }

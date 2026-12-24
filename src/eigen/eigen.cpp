@@ -5,12 +5,14 @@ module nimblecas.eigen;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.ratpoly;
 import nimblecas.matrix;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
 import nimblecas.bigmatrix;
 import nimblecas.bigeigen;
+import nimblecas.roots;
 
 namespace nimblecas {
 namespace {

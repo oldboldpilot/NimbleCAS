@@ -5,6 +5,7 @@ module nimblecas.delay_systems;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.quadrature;
 
 namespace nimblecas {

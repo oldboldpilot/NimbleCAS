@@ -6,6 +6,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.ratpoly;
 import nimblecas.powerseries;
 import nimblecas.ode;
@@ -35,15 +36,12 @@ using Series = std::vector<PowerSeries>;
             auto row = PowerSeries::zero(u.front().order());
             for (std::size_t j = 0; j < u.size(); ++j, ++at) {
                 const std::int64_t a = v.empty() ? 1 : v.at(at % v.size());
-                auto term = PowerSeries::constant(Rational::from_int(a), u.front().order())
+                const auto term = PowerSeries::constant(Rational::from_int(a), u.front().order())
                                 .and_then([&](const PowerSeries& c) { return c.multiply(u.at(j)); });
-                if (!term) {
-                    return std::unexpected(term.error());
-                }
-                row = row.and_then([&](const PowerSeries& r) { return r.add(*term); });
+                row = row + term;
             }
             if (!row) {
-                return std::unexpected(row.error());
+                return row.transform([&](const auto&) { return out; });
             }
             out.push_back(*row);
         }

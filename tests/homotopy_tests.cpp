@@ -78,6 +78,9 @@ auto squares(TestContext& t) -> void {
                               : make_error<bool>(square.error());
     t.expect(exact && !*exact, "Sq^2 on CP^2");
     t.expect(!steenrod_square(*x, Cochain{}, 1, 1), "wrong length");
+    constexpr auto most = std::numeric_limits<std::size_t>::max();
+    t.expect(coboundary(*x, Cochain{}, most) == Result<Cochain>{Cochain{}} && coboundary(*x, Cochain{}, most - 1) == Result<Cochain>{Cochain{}},
+             "no cochains in the largest degrees");
     t.expect(!cup_i(*x, Cochain{1}, 1, Cochain{1}, 1, 2), "i above the degrees");
 }
 auto cones(TestContext& t) -> void {

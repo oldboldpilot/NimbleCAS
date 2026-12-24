@@ -21,7 +21,6 @@ import std;
 import nimblecas.core;
 import nimblecas.polynomial;
 import nimblecas.bigint;
-import nimblecas.numbertheory;
 
 export namespace nimblecas {
 

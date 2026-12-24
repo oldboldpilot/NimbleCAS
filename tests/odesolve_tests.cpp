@@ -122,7 +122,7 @@ auto dense_weights(const ButcherTableau& t, double s) -> std::vector<double> {
 
 auto rational(const TableauEntry& e) -> BigRational {
     const auto whole = [](double v) { return BigInt::from_i64(static_cast<std::int64_t>(v)); };
-    return BigRational::make(whole(e.numerator), whole(e.denominator)).value();
+    return BigRational::make(whole(e.numerator), whole(e.denominator)).value_or(BigRational::from_int(-987654321));
 }
 
 // The same conditions in exact arithmetic: the number of trees that fail.
@@ -148,7 +148,7 @@ auto exact_failures(const ButcherTableau& t, const std::vector<TableauEntry>& b,
             power = power.multiply(at);
         }
         const auto expected = power.divide(BigRational::from_int(static_cast<std::int64_t>(list.at(k).density)));
-        failures += sum.subtract(expected.value()).is_zero() ? 0 : 1;
+        failures += expected == sum ? 0 : 1;
     }
     return failures;
 }
@@ -172,47 +172,52 @@ auto rows_sum_to_c(TestContext& t, const ButcherTableau& tab, std::string_view n
 }
 
 auto rational_tableaux(TestContext& t) -> void {
-    const auto dp = butcher_tableau(OdeMethod::dormand_prince54).value();
-    const auto one = BigRational::from_int(1);
-    t.expect(exact_failures(dp, dp.b, 5, one) == 0, "dp54 has order 5 exactly");
-    t.expect(exact_failures(dp, dp.b, 6, one) > 0, "and not 6");
-    t.expect(exact_failures(dp, dp.b_embedded, 4, one) == 0, "its embedded method order 4");
-    t.expect(exact_failures(dp, dp.b_embedded, 5, one) > 0, "and not 5");
-    for (int tenth : {1, 3, 5, 7, 10}) {
-        const auto s = BigRational::make(BigInt::from_i64(tenth), BigInt::from_i64(10)).value();
-        std::vector<TableauEntry> b(dp.stages);
-        BigRational power = s;
-        std::vector<BigRational> weights(dp.stages);
-        for (std::size_t k = 0; k < dp.degree; ++k) {
-            for (std::size_t i = 0; i < dp.stages; ++i) {
-                weights.at(i) = weights.at(i).add(rational(dp.dense.at(i * dp.degree + k)).multiply(power));
-            }
-            power = power.multiply(s);
+    t.with(butcher_tableau(OdeMethod::dormand_prince54), "butcher_tableau gives a value", [&](const auto& dp) {
+        const auto one = BigRational::from_int(1);
+        t.expect(exact_failures(dp, dp.b, 5, one) == 0, "dp54 has order 5 exactly");
+        t.expect(exact_failures(dp, dp.b, 6, one) > 0, "and not 6");
+        t.expect(exact_failures(dp, dp.b_embedded, 4, one) == 0, "its embedded method order 4");
+        t.expect(exact_failures(dp, dp.b_embedded, 5, one) > 0, "and not 5");
+        for (int tenth : {1, 3, 5, 7, 10}) {
+            t.with(BigRational::make(BigInt::from_i64(tenth), BigInt::from_i64(10)), "make gives a value", [&](const auto& s) {
+                std::vector<TableauEntry> b(dp.stages);
+                BigRational power = s;
+                std::vector<BigRational> weights(dp.stages);
+                for (std::size_t k = 0; k < dp.degree; ++k) {
+                    for (std::size_t i = 0; i < dp.stages; ++i) {
+                        weights.at(i) = weights.at(i).add(rational(dp.dense.at(i * dp.degree + k)).multiply(power));
+                    }
+                    power = power.multiply(s);
+                }
+                const auto list = trees(4);
+                std::vector<BigRational> a;
+                for (const TableauEntry& e : dp.a) {
+                    a.push_back(rational(e));
+                }
+                const auto phi = stage_weights<BigRational>(
+                    list, a, dp.stages, [](const BigRational& x, const BigRational& y) { return x.add(y); },
+                    [](const BigRational& x, const BigRational& y) { return x.multiply(y); }, BigRational{}, one);
+                for (std::size_t k = 0; k < list.size(); ++k) {
+                    BigRational sum;
+                    for (std::size_t i = 0; i < dp.stages; ++i) {
+                        sum = sum.add(weights.at(i).multiply(phi.at(k).at(i)));
+                    }
+                    BigRational expected = one;
+                    for (int j = 0; j < list.at(k).order; ++j) {
+                        expected = expected.multiply(s);
+                    }
+                    t.with(expected.divide(BigRational::from_int(static_cast<std::int64_t>(list.at(k).density))), "divide gives a value", [&](const auto& value) {
+                        expected = value;
+                    });
+                    t.expect(sum.subtract(expected).is_zero(), "dp54 continuous output has order 4 exactly");
+                }
+            });
         }
-        const auto list = trees(4);
-        std::vector<BigRational> a;
-        for (const TableauEntry& e : dp.a) {
-            a.push_back(rational(e));
-        }
-        const auto phi = stage_weights<BigRational>(
-            list, a, dp.stages, [](const BigRational& x, const BigRational& y) { return x.add(y); },
-            [](const BigRational& x, const BigRational& y) { return x.multiply(y); }, BigRational{}, one);
-        for (std::size_t k = 0; k < list.size(); ++k) {
-            BigRational sum;
-            for (std::size_t i = 0; i < dp.stages; ++i) {
-                sum = sum.add(weights.at(i).multiply(phi.at(k).at(i)));
-            }
-            BigRational expected = one;
-            for (int j = 0; j < list.at(k).order; ++j) {
-                expected = expected.multiply(s);
-            }
-            expected = expected.divide(BigRational::from_int(static_cast<std::int64_t>(list.at(k).density))).value();
-            t.expect(sum.subtract(expected).is_zero(), "dp54 continuous output has order 4 exactly");
-        }
-    }
-    const auto rk = butcher_tableau(OdeMethod::rk4).value();
-    t.expect(exact_failures(rk, rk.b, 4, one) == 0, "rk4 has order 4 exactly");
-    t.expect(exact_failures(rk, rk.b, 5, one) > 0, "and not 5");
+        t.with(butcher_tableau(OdeMethod::rk4), "butcher_tableau gives a value", [&](const auto& rk) {
+            t.expect(exact_failures(rk, rk.b, 4, one) == 0, "rk4 has order 4 exactly");
+            t.expect(exact_failures(rk, rk.b, 5, one) > 0, "and not 5");
+        });
+    });
 }
 
 auto tableaux(TestContext& t) -> void {
@@ -440,7 +445,7 @@ auto errors(TestContext& t) -> void {
     const auto s = solve_ivp(decay, 0.0, one, 1.0);
     t.expect(s && !s->at(1.5) && !s->at(-0.1) && !s->at(kNan) && !s->state(10'000), "outside the solution");
     const auto still = solve_ivp(decay, 2.0, one, 2.0);
-    t.expect(still && still->times().size() == 1 && still->at(2.0).value() == one, "an empty interval");
+    t.expect(still && still->times().size() == 1 && still->at(2.0) == one, "an empty interval");
 }
 
 auto events(TestContext& t) -> void {
@@ -904,10 +909,11 @@ auto geometric(TestContext& t) -> void {
         double spin = 0.0;
         const auto y0 = kepler_start(0.3);
         for (std::size_t i = 0; i < s->times().size(); ++i) {
-            const auto y = s->state(i).value();
-            const double miss = std::abs(energy(y) - energy(y0));
-            (i < s->times().size() / 10 ? early : late) = std::max(i < s->times().size() / 10 ? early : late, miss);
-            spin = std::max(spin, std::abs(momentum(y) - momentum(y0)));
+            t.with(s->state(i), "state gives a value", [&](const auto& y) {
+                const double miss = std::abs(energy(y) - energy(y0));
+                (i < s->times().size() / 10 ? early : late) = std::max(i < s->times().size() / 10 ? early : late, miss);
+                spin = std::max(spin, std::abs(momentum(y) - momentum(y0)));
+            });
         }
         t.expect(late < 1.5 * early + 1e-11, std::format("no drift: {} then {}", early, late));
         t.expect(spin < 1e-10, std::format("angular momentum off by {}", spin));
@@ -984,14 +990,14 @@ auto boundary_values(TestContext& t) -> void {
     for (int i = 0; i <= 50; ++i) {
         const double x = i / 50.0;
         if (sine) {
-            t.expect(std::abs(sine->at(x).value()[0] - 2.0 * std::sin(x)) < 1e-7, "2 sin x");
+            t.expect_that(sine->at(x), [&](const auto& value) { return std::abs(value[0] - 2.0 * std::sin(x)) < 1e-7; }, "2 sin x");
         }
         if (lower) {
-            t.expect(std::abs(lower->at(x).value()[0] - exact(x)) < 1e-7, std::format("Bratu at {}", x));
+            t.expect_that(lower->at(x), [&](const auto& value) { return std::abs(value[0] - exact(x)) < 1e-7; }, std::format("Bratu at {}", x));
         }
         if (thin) {
             const double want = std::sinh((1.0 - x) * 100.0) / std::sinh(100.0);
-            t.expect(std::abs(thin->at(x).value()[0] - want) < 1e-5, std::format("the layer at {}", x));
+            t.expect_that(thin->at(x), [&](const auto& value) { return std::abs(value[0] - want) < 1e-5; }, std::format("the layer at {}", x));
         }
     }
     if (thin) {
@@ -1003,9 +1009,9 @@ auto boundary_values(TestContext& t) -> void {
     t.expect(sine && sine->residual() <= 1e-8 && !sine->at(2.0), "the residual, and outside");
 
     const auto shot = solve_bvp_shooting(oscillator, ends, 0.0, pi / 2.0, std::vector{0.0, 0.0}, fine);
-    t.expect(shot && std::abs(shot->state(0).value()[1] - 2.0) < 1e-7, "shooting finds y'(0) = 2");
+    t.expect_that(shot, [&](const auto& got) { return got.state(0).transform([&](const auto& value) { return std::abs(value[1] - 2.0) < 1e-7; }).value_or(false); }, "shooting finds y'(0) = 2");
     const auto shot2 = solve_bvp_shooting(bratu, zero, 0.0, 1.0, std::vector{0.0, 0.0}, fine);
-    t.expect(shot2 && std::abs(shot2->at(0.5).value()[0] - exact(0.5)) < 1e-7, "shooting Bratu");
+    t.expect_that(shot2, [&](const auto& got) { return got.at(0.5).transform([&](const auto& value) { return std::abs(value[0] - exact(0.5)) < 1e-7; }).value_or(false); }, "shooting Bratu");
 
     // Bratu with lambda = 4 has no solution.
     const OdeRhs none = [](double, State y, Slope d) -> Result<void> {
@@ -1101,10 +1107,11 @@ auto sensitivities(TestContext& t) -> void {
         const double decayed = std::exp(-0.7 * x);
         const double by_rate = -1.4 / (0.7 * 0.7) * (1.0 - decayed) - x * (2.0 - 2.0) * decayed;
         const double by_source = (1.0 - decayed) / 0.7;
-        const auto j = s->sensitivity(x).value();
-        t.expect(std::abs(s->state(x).value()[0] - 2.0) < 1e-7, "y stays at 2");
-        t.expect(j.size() == 2 && std::abs(j[0] - by_rate) < 1e-6 && std::abs(j[1] - by_source) < 1e-6,
-                 std::format("dy/dp = {}, {}", j[0], j[1]));
+        t.with(s->sensitivity(x), "sensitivity gives a value", [&](const auto& j) {
+            t.expect_that(s->state(x), [&](const auto& value) { return std::abs(value[0] - 2.0) < 1e-7; }, "y stays at 2");
+            t.expect(j.size() == 2 && std::abs(j[0] - by_rate) < 1e-6 && std::abs(j[1] - by_source) < 1e-6,
+                     std::format("dy/dp = {}, {}", j[0], j[1]));
+        });
     }
     t.expect(!solve_sensitivities(f, 0.0, std::vector{2.0}, {}, 1.0), "no parameters");
 }

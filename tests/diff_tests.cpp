@@ -17,6 +17,9 @@ using nimblecas::testing::TestSuite;
 
 namespace {
 
+// The fallback is no right answer, so a check that meets it fails.
+auto expr_ratio(std::int64_t n, std::int64_t d) -> Expr { return Expr::rational(n, d).value_or(Expr::symbol("missing")); }
+
 // d/dvar(u) should equal the simplified `expected`.
 auto diffs_to(TestContext& t, const Expr& u, std::string_view var, const Expr& expected,
               std::string_view what) -> void {
@@ -56,7 +59,7 @@ auto fn(std::string name, const Expr& arg) -> Expr {
 
 // small builders mirroring the derivative table, for expected values
 auto sq(const Expr& a) -> Expr { return Expr::power(a, Expr::integer(2)); }
-auto isqrt(const Expr& a) -> Expr { return Expr::power(a, Expr::rational(-1, 2).value()); }
+auto isqrt(const Expr& a) -> Expr { return Expr::power(a, Expr::rational(-1, 2).value_or(Expr::symbol("missing"))); }
 auto rc(const Expr& a) -> Expr { return Expr::power(a, Expr::integer(-1)); }
 auto ng(const Expr& a) -> Expr { return Expr::product({Expr::integer(-1), a}); }
 auto omin(const Expr& a) -> Expr { return Expr::sum({Expr::integer(1), ng(a)}); }
@@ -197,7 +200,7 @@ auto main() -> int {
                            omin(Expr::product({two, x, fn("dawson", x)})),
                            "d/dx dawson x = 1 - 2x dawson(x)");
                   const auto half_pi_x2 =
-                      Expr::product({Expr::rational(1, 2).value(), Expr::symbol("pi"), sq(x)});
+                      Expr::product({expr_ratio(1, 2), Expr::symbol("pi"), sq(x)});
                   diffs_to(t, fn("fresnelC", x), "x", fn("cos", half_pi_x2), "d/dx fresnelC x");
                   diffs_to(t, fn("fresnelS", x), "x", fn("sin", half_pi_x2), "d/dx fresnelS x");
                   diffs_to(t, fn("lgamma", x), "x", fn("digamma", x), "d/dx lgamma x = digamma x");
@@ -225,18 +228,22 @@ auto main() -> int {
                   diffs_to(t, Expr::apply("polygamma", {two, x}), "x",
                            Expr::apply("polygamma", {three, x}),
                            "d/dx polygamma(2, x) = polygamma(3, x)");
-                  diffs_to(t, Expr::apply("besselJ", {two, x}), "x",
-                           Expr::rational(1, 2).value().mul(Expr::sum({
-                               Expr::apply("besselJ", {Expr::integer(1), x}),
-                               ng(Expr::apply("besselJ", {three, x})),
-                           })),
-                           "d/dx besselJ(2, x)");
-                  diffs_to(t, Expr::apply("besselK", {two, x}), "x",
-                           ng(Expr::rational(1, 2).value().mul(Expr::sum({
-                               Expr::apply("besselK", {Expr::integer(1), x}),
-                               Expr::apply("besselK", {three, x}),
-                           }))),
-                           "d/dx besselK(2, x)");
+                  t.with(Expr::rational(1, 2), "rational gives a value", [&](const auto& value) {
+                      diffs_to(t, Expr::apply("besselJ", {two, x}), "x",
+                               value.mul(Expr::sum({
+                                   Expr::apply("besselJ", {Expr::integer(1), x}),
+                                   ng(Expr::apply("besselJ", {three, x})),
+                               })),
+                               "d/dx besselJ(2, x)");
+                  });
+                  t.with(Expr::rational(1, 2), "rational gives a value", [&](const auto& value) {
+                      diffs_to(t, Expr::apply("besselK", {two, x}), "x",
+                               ng(value.mul(Expr::sum({
+                                   Expr::apply("besselK", {Expr::integer(1), x}),
+                                   Expr::apply("besselK", {three, x}),
+                               }))),
+                               "d/dx besselK(2, x)");
+                  });
                   // Parameter depending on var stays unevaluated
                   const auto dep_bessel = Expr::apply("besselJ", {x, x});
                   auto d_dep = differentiate(dep_bessel, "x");

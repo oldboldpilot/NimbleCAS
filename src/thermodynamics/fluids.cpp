@@ -5,6 +5,7 @@ module nimblecas.thermodynamics;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.scalar_root;
 
 namespace nimblecas {

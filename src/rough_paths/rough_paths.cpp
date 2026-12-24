@@ -5,6 +5,7 @@ module nimblecas.rough_paths;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigmatrix;
 import nimblecas.bigrational;
 import nimblecas.combinatorial_generation;

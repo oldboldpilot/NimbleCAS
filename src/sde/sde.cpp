@@ -5,6 +5,7 @@ module nimblecas.sde;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.rng;
 import nimblecas.nlsolve;
 import nimblecas.parallel;
@@ -78,7 +79,7 @@ namespace {
 [[nodiscard]] auto simulate_path(const std::function<double(double)>& a,
                                  const std::function<double(double)>& b,
                                  const std::function<double(double)>& b_prime, double x0, double T,
-                                 std::uint64_t steps, std::uint64_t seed, Scheme scheme) -> SdePath {
+                                 std::uint64_t steps, std::uint64_t seed, Scheme scheme) -> Result<SdePath> {
     const std::uint64_t key = splitmix64(seed);
     const double dt = T / static_cast<double>(steps);
     const double sqrt_dt = std::sqrt(dt);
@@ -94,6 +95,7 @@ namespace {
     for (std::uint64_t n = 0; n < steps; ++n) {
         const double dW = sqrt_dt * standard_normal(key, n);
         x = step_update(a, b, b_prime, x, dt, sqrt_dt, dW, scheme);
+        if (!std::isfinite(x)) { return make_error<SdePath>(MathError::overflow); }
 
         // Set the final grid time to T exactly; interior nodes are n·dt. This avoids the tiny
         // rounding drift of steps·(T/steps) accumulating into the reported end time.
@@ -108,8 +110,8 @@ namespace {
 // { sample mean, unbiased (n−1) sample variance } of a non-empty terminal-value vector. Two-pass
 // (mean, then summed squared deviations) for numerical stability over E[x²] − E[x]². Shared by
 // terminal_moments and terminal_moments_scheme.
-[[nodiscard]] auto compute_moments(const std::vector<double>& xs) noexcept
-    -> std::pair<double, double> {
+[[nodiscard]] auto compute_moments(const std::vector<double>& xs)
+    -> Result<std::pair<double, double>> {
     double sum = 0.0;
     for (const double v : xs) {
         sum += v;
@@ -123,14 +125,19 @@ namespace {
         sq += d * d;
     }
     const double variance = xs.size() >= 2 ? sq / (n - 1.0) : 0.0;
+    if (!std::isfinite(mean) || !std::isfinite(variance)) { return make_error<std::pair<double, double>>(MathError::overflow); }
     return std::pair<double, double>{mean, variance};
 }
+
+// A path keeps every step, and an ensemble the end of every path.
+inline constexpr std::uint64_t kMaxSteps = 100'000'000;
+inline constexpr std::uint64_t kMaxPaths = 100'000'000;
 
 // Shared input guard for the single-path integrators (railway domain check). `b_prime_ok`
 // must already fold in any scheme-specific b' requirement.
 [[nodiscard]] auto path_inputs_ok(bool has_a, bool has_b, double x0, double T,
                                   std::uint64_t steps) noexcept -> bool {
-    return steps != 0 && std::isfinite(T) && T > 0.0 && std::isfinite(x0) && has_a && has_b;
+    return steps != 0 && steps <= kMaxSteps && std::isfinite(T) && T > 0.0 && std::isfinite(x0) && has_a && has_b;
 }
 
 // ---------------------------------------------------------------------------
@@ -294,11 +301,11 @@ template <class Visit>
 
     for (std::uint64_t n = 0; n < steps; ++n) {
         const double dW = sqrt_dt * standard_normal(key, n);
-        auto stepped = solve_theta_step(a, a_prime, b, x, dt, sqrt_dt, dW, theta);
-        if (!stepped) {
-            return make_error<double>(stepped.error());
+        double x_new = x;
+        const auto solved = solve_theta_step(a, a_prime, b, x, dt, sqrt_dt, dW, theta).transform(assign_to(x_new));
+        if (!solved) {
+            return solved.transform([] { return 0.0; });
         }
-        double x_new = *stepped;
 
         if (has_jumps) {
             const std::uint64_t k = poisson_count(jump_key, n, lambda_dt, none);
@@ -315,6 +322,7 @@ template <class Visit>
         }
 
         x = x_new;
+        if (!std::isfinite(x)) { return make_error<double>(MathError::overflow); }
         visit(n + 1, x);
     }
 
@@ -347,7 +355,7 @@ template <class Visit>
 auto euler_maruyama(const std::function<double(double)>& a, const std::function<double(double)>& b,
                     double x0, double T, std::uint64_t steps, std::uint64_t seed)
     -> Result<SdePath> {
-    if (steps == 0 || !std::isfinite(T) || T <= 0.0 || !std::isfinite(x0) || !a || !b) {
+    if (!path_inputs_ok(static_cast<bool>(a), static_cast<bool>(b), x0, T, steps)) {
         return make_error<SdePath>(MathError::domain_error);  // NaN/inf T or x0 also rejected
     }
     return simulate_path(a, b, /*b_prime=*/{}, x0, T, steps, seed, Scheme::euler_maruyama);
@@ -356,7 +364,7 @@ auto euler_maruyama(const std::function<double(double)>& a, const std::function<
 auto weak_platen_rk2(const std::function<double(double)>& a, const std::function<double(double)>& b,
                      double x0, double T, std::uint64_t steps, std::uint64_t seed)
     -> Result<SdePath> {
-    if (steps == 0 || !std::isfinite(T) || T <= 0.0 || !std::isfinite(x0) || !a || !b) {
+    if (!path_inputs_ok(static_cast<bool>(a), static_cast<bool>(b), x0, T, steps)) {
         return make_error<SdePath>(MathError::domain_error);
     }
     const double dt = T / static_cast<double>(steps);
@@ -382,6 +390,7 @@ auto weak_platen_rk2(const std::function<double(double)>& a, const std::function
         const double b_minus = b(u_minus);
         x = x + 0.5 * (a(ups) + ax) * dt + 0.25 * (b_plus + b_minus + 2.0 * bx) * dw +
             0.25 * (b_plus - b_minus) * (dw * dw - dt) / sqrt_dt;
+        if (!std::isfinite(x)) { return make_error<SdePath>(MathError::overflow); }
         const std::uint64_t step_index = n + 1;
         path.times.push_back(step_index == steps ? T : static_cast<double>(step_index) * dt);
         path.values.push_back(x);
@@ -393,8 +402,7 @@ auto milstein(const std::function<double(double)>& a, const std::function<double
               const std::function<double(double)
     >& b_prime, double x0, double T, std::uint64_t steps,
               std::uint64_t seed) -> Result<SdePath> {
-    if (steps == 0 || !std::isfinite(T) || T <= 0.0 || !std::isfinite(x0) || !a || !b ||
-        !b_prime) {
+    if (!path_inputs_ok(static_cast<bool>(a), static_cast<bool>(b), x0, T, steps) || !b_prime) {
         return make_error<SdePath>(MathError::domain_error);  // NaN/inf T or x0 also rejected
     }
     return simulate_path(a, b, b_prime, x0, T, steps, seed, Scheme::milstein);
@@ -405,25 +413,7 @@ auto simulate_terminal(const std::function<double(double)>& a,
                        const std::function<double(double)>& b_prime, double x0, double T,
                        std::uint64_t steps, std::uint64_t paths, std::uint64_t seed,
                        bool use_milstein) -> Result<std::vector<double>> {
-    if (steps == 0 || !std::isfinite(T) || T <= 0.0 || !std::isfinite(x0) || paths == 0 || !a ||
-        !b || (use_milstein && !b_prime)) {
-        return make_error<std::vector<double>>(MathError::domain_error);  // NaN/inf also rejected
-    }
-
-    const Scheme scheme = use_milstein ? Scheme::milstein : Scheme::euler_maruyama;
-
-    std::vector<double> terminals;
-    terminals.reserve(static_cast<std::size_t>(paths));
-
-    for (std::uint64_t p = 0; p < paths; ++p) {
-        // Per-path-index seed: bijective mixing of (seed, p) gives independent, reproducible
-        // paths that do not depend on the path count or scheduling order.
-        const std::uint64_t path_seed = splitmix64(seed ^ p);
-        const SdePath path = simulate_path(a, b, b_prime, x0, T, steps, path_seed, scheme);
-        terminals.push_back(path.values.back());
-    }
-
-    return terminals;
+    return simulate_terminal_scheme(a, b, b_prime, x0, T, steps, paths, seed, use_milstein ? Scheme::milstein : Scheme::euler_maruyama);
 }
 
 auto terminal_moments(const std::function<double(double)>& a,
@@ -431,7 +421,7 @@ auto terminal_moments(const std::function<double(double)>& a,
                       const std::function<double(double)>& b_prime, double x0, double T,
                       std::uint64_t steps, std::uint64_t paths, std::uint64_t seed,
                       bool use_milstein) -> Result<std::pair<double, double>> {
-    return simulate_terminal(a, b, b_prime, x0, T, steps, paths, seed, use_milstein).transform(compute_moments);
+    return simulate_terminal(a, b, b_prime, x0, T, steps, paths, seed, use_milstein).and_then(compute_moments);
 }
 
 // --- Additional single-path integrators (all derivative-free) ---
@@ -471,23 +461,16 @@ auto simulate_terminal_scheme(const std::function<double(double)>& a,
     // Only Milstein consumes b'; requesting it without one is a domain error, not a thrown
     // std::bad_function_call off the railway.
     const bool needs_b_prime = scheme == Scheme::milstein;
-    if (!path_inputs_ok(static_cast<bool>(a), static_cast<bool>(b), x0, T, steps) || paths == 0 ||
+    if (!path_inputs_ok(static_cast<bool>(a), static_cast<bool>(b), x0, T, steps) || paths == 0 || paths > kMaxPaths ||
         (needs_b_prime && !b_prime)) {
         return make_error<std::vector<double>>(MathError::domain_error);  // NaN/inf also rejected
     }
 
-    std::vector<double> terminals;
-    terminals.reserve(static_cast<std::size_t>(paths));
-
-    for (std::uint64_t p = 0; p < paths; ++p) {
-        // Same per-path-index seed as simulate_terminal: X_T for path p is a pure function of
-        // (seed, p), independent of `paths` and of how 0..paths-1 is split across workers.
-        const std::uint64_t path_seed = splitmix64(seed ^ p);
-        const SdePath path = simulate_path(a, b, b_prime, x0, T, steps, path_seed, scheme);
-        terminals.push_back(path.values.back());
-    }
-
-    return terminals;
+    // A seed for each path, so that X_T of path p is a pure function of (seed, p), independent of
+    // `paths` and of how 0..paths-1 is split across workers.
+    return try_transform(std::views::iota(std::uint64_t{0}, paths), [&](std::uint64_t p) {
+        return simulate_path(a, b, b_prime, x0, T, steps, splitmix64(seed ^ p), scheme).transform([](const SdePath& path) { return path.values.back(); });
+    });
 }
 
 auto terminal_moments_scheme(const std::function<double(double)>& a,
@@ -495,7 +478,7 @@ auto terminal_moments_scheme(const std::function<double(double)>& a,
                              const std::function<double(double)>& b_prime, double x0, double T,
                              std::uint64_t steps, std::uint64_t paths, std::uint64_t seed,
                              Scheme scheme) -> Result<std::pair<double, double>> {
-    return simulate_terminal_scheme(a, b, b_prime, x0, T, steps, paths, seed, scheme).transform(compute_moments);
+    return simulate_terminal_scheme(a, b, b_prime, x0, T, steps, paths, seed, scheme).and_then(compute_moments);
 }
 
 // --- Jump-diffusion and drift-implicit (theta) additions ---
@@ -555,7 +538,7 @@ auto simulate_terminal_jump(std::function<double(double)> a, std::function<doubl
                             std::function<double(double)> b, const JumpSpec& jumps, double x0,
                             double T, std::uint64_t steps, std::uint64_t paths,
                             std::uint64_t seed, double theta) -> Result<std::vector<double>> {
-    if (!path_inputs_ok(static_cast<bool>(a), static_cast<bool>(b), x0, T, steps) || paths == 0 ||
+    if (!path_inputs_ok(static_cast<bool>(a), static_cast<bool>(b), x0, T, steps) || paths == 0 || paths > kMaxPaths ||
         !theta_ok(theta)) {
         return make_error<std::vector<double>>(MathError::domain_error);
     }
@@ -578,32 +561,20 @@ auto simulate_terminal_jump(std::function<double(double)> a, std::function<doubl
                                    [](std::uint64_t, double) {});
         });
 
-    std::vector<double> terminals;
-    terminals.reserve(static_cast<std::size_t>(paths));
-    for (auto& r : per_path) {
-        if (!r) {
-            // A single path's implicit solve failing to converge invalidates the whole
-            // ensemble call — never silently drop a path or accept an unconverged step.
-            // Deterministic: the lowest-index failing path is reported first.
-            return make_error<std::vector<double>>(r.error());
-        }
-        terminals.push_back(*r);
-    }
-    return terminals;
+    // One path that fails (a step that is not solved, a value beyond a double) fails the ensemble:
+    // the error is that of the first such path.
+    return try_transform(per_path, [](const Result<double>& end) { return end; });
 }
 
 auto terminal_estimate_jump(std::function<double(double)> a, std::function<double(double)> a_prime,
                             std::function<double(double)> b, const JumpSpec& jumps, double x0,
                             double T, std::uint64_t steps, std::uint64_t paths,
                             std::uint64_t seed, double theta) -> Result<EnsembleEstimate> {
-    auto terminals = simulate_terminal_jump(std::move(a), std::move(a_prime), std::move(b), jumps,
-                                            x0, T, steps, paths, seed, theta);
-    if (!terminals) {
-        return make_error<EnsembleEstimate>(terminals.error());
-    }
-    const auto [mean, variance] = compute_moments(*terminals);
-    return EnsembleEstimate{mean, variance, std::sqrt(variance / static_cast<double>(paths)),
-                            paths};
+    return simulate_terminal_jump(std::move(a), std::move(a_prime), std::move(b), jumps, x0, T, steps, paths, seed, theta)
+        .and_then(compute_moments)
+        .transform(unpacked([paths](double mean, double variance) {
+            return EnsembleEstimate{.mean = mean, .variance = variance, .std_error = std::sqrt(variance / static_cast<double>(paths)), .paths = paths};
+        }));
 }
 
 }  // namespace nimblecas

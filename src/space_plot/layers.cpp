@@ -5,6 +5,7 @@ module nimblecas.space_plot;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.dense_solvers;
 import nimblecas.graphics;
 import nimblecas.plot;

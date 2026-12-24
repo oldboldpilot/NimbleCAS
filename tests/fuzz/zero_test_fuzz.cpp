@@ -74,7 +74,9 @@ auto law_total(const Expr& e) -> fuzz::Verdict {
     if (!decision) {
         return holds(decision == std::unexpected(MathError::division_by_zero), "an unexpected error");
     }
-    return holds(is_zero_proved(e) == (decision->verdict == ZeroVerdict::zero), "is_zero_proved disagrees");
+    const std::string_view name = to_string_view(decision->verdict);
+    const bool named = name == (decision->verdict == ZeroVerdict::zero ? "zero" : decision->verdict == ZeroVerdict::nonzero ? "nonzero" : "undecided");
+    return holds(named && is_zero_proved(e) == (decision->verdict == ZeroVerdict::zero), "is_zero_proved disagrees");
 }
 
 }  // namespace

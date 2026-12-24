@@ -24,7 +24,7 @@ using i64 = std::int64_t;
 using Numbers = std::vector<i64>;
 
 auto holds(bool condition, std::string_view what) -> fuzz::Verdict { return condition ? fuzz::pass() : fuzz::Verdict{std::string{what}}; }
-auto q(i64 n, i64 d = 1) -> BigRational { return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value(); }
+auto q(i64 n, i64 d = 1) -> BigRational { return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value_or(BigRational::from_int(-987654321)); }
 auto z(i64 n, i64 d = 1) -> RootSum { return RootSum::from_rational(q(n, d)); }
 auto point(const Numbers& n, std::size_t i) -> SpacePoint { return space_point(q(n.at(3 * i)), q(n.at(3 * i + 1)), q(n.at(3 * i + 2))); }
 constexpr auto kDomain = std::unexpected(MathError::domain_error);
@@ -51,13 +51,16 @@ auto simple_maps(const Numbers& n, i64 k, i64 d) -> fuzz::Verdict {
     if (u == SpacePoint{}) {
         return holds(refused(turned) && refused(stretched), "no axis");
     }
-    if (k == 0 ? !refused(stretched) : map_space_point(*stretched, p) != space_point_between(*foot_on_plane(mirror, p), p, factor)) {
+    if (k == 0 ? !refused(stretched) : map_space_point(*stretched, p) != foot_on_plane(mirror, p).transform([&](const auto& foot) { return space_point_between(foot, p, factor); })) {
         return "stretch";
     }
     // In the plane across the axis: r = |v| (cos, sin) from v, seen from the tip of the axis.
-    const SpacePoint foot = foot_on_space_line(axis, p).value();
-    const SpacePoint v = minus(p, foot);
-    const SpacePoint w = minus(*map_space_point(*turned, p), foot);
+    const auto foot = foot_on_space_line(axis, p);
+    if (!foot) { return "foot_on_space_line gives an error"; }
+    const SpacePoint v = minus(p, *foot);
+    const auto map_space_point_result = map_space_point(*turned, p);
+    if (!map_space_point_result) { return "map_space_point gives an error"; }
+    const SpacePoint w = minus(*map_space_point_result, *foot);
     const RootSum square = space_dot(v, v);
     const PlaneAngle angle = angle_of_steps(k);
     const RootSum rise = space_dot(space_cross(v, w), u);
@@ -77,31 +80,45 @@ auto four_points(const Numbers& n, i64 a, i64 b, i64 c, i64 r) -> fuzz::Verdict 
         return "four points";
     }
     const auto six = [](const std::array<SpacePoint, 4>& t) { return six_volumes(t[0], t[1], t[2], t[3]); };
-    if (*volume_factor(*f) * six(from) != six(to)) {
+    const auto volume_factor_result = volume_factor(*f);
+    if (!volume_factor_result) { return "volume_factor gives an error"; }
+    if (*volume_factor_result * six(from) != six(to)) {
         return "volume";
     }
-    const SpaceMap back = inverse_space_map(*f).value();
-    if (back != affine_space_map(to, from).value() || space_map_after(*f, back) != space_translation({}) || map_space_point(*space_map_after(*f, *f), p) != map_space_point(*f, image)) {
+    const auto back = inverse_space_map(*f);
+    if (!back) { return "inverse_space_map gives an error"; }
+    if (*back != affine_space_map(to, from) || space_map_after(*f, *back) != space_translation({})) {
         return "inverse";
     }
-    const SpacePlane e = plane_through(from[0], from[1], from[2]).value();
-    const SpacePlane g = map_plane(*f, e).value();
-    if (side_of_plane(g, to[0]) != 0 || side_of_plane(g, to[1]) != 0 || side_of_plane(g, to[2]) != 0 || side_of_plane(g, to[3]) != side_of_plane(e, from[3]) || side_of_plane(g, image) != side_of_plane(e, p)) {
+    const auto space_map_after_result = space_map_after(*f, *f);
+    if (!space_map_after_result) { return "space_map_after gives an error"; }
+    if (map_space_point(*space_map_after_result, p) != map_space_point(*f, image)) {
+        return "inverse";
+    }
+    const auto e = plane_through(from[0], from[1], from[2]);
+    if (!e) { return "plane_through gives an error"; }
+    const auto g = map_plane(*f, *e);
+    if (!g) { return "map_plane gives an error"; }
+    if (side_of_plane(*g, to[0]) != 0 || side_of_plane(*g, to[1]) != 0 || side_of_plane(*g, to[2]) != 0 || side_of_plane(*g, to[3]) != side_of_plane(*e, from[3]) || side_of_plane(*g, image) != side_of_plane(*e, p)) {
         return "plane";
     }
-    const SpaceLine l = map_space_line(*f, *space_line_through(from[0], from[1])).value();
-    if (l.origin != to[0] || l.direction != minus(to[1], to[0]) || !refused(map_plane(*f, {})) || !refused(map_space_line(*f, {}))) {
+    const auto l = space_line_through(from[0], from[1]).and_then([&](const auto& value) { return map_space_line(*f, value); });
+    if (!l) { return "space_line_through gives an error"; }
+    if (l->origin != to[0] || l->direction != minus(to[1], to[0]) || !refused(map_plane(*f, {})) || !refused(map_space_line(*f, {}))) {
         return "line";
     }
-    const Polyhedron solid = convex_polyhedron(from).value();
-    const Polyhedron moved = map_polyhedron(*f, solid).value();
-    if (is_convex_polyhedron(moved) != true || moved.corners.front() != *map_space_point(*f, solid.corners.front())) {
+    const auto solid = convex_polyhedron(from);
+    if (!solid) { return "convex_polyhedron gives an error"; }
+    const auto moved = map_polyhedron(*f, *solid);
+    if (!moved) { return "map_polyhedron gives an error"; }
+    if (is_convex_polyhedron(*moved) != true || moved->corners.front() != map_space_point(*f, solid->corners.front())) {
         return "polyhedron";
     }
     // The image of a sphere is one only for a similarity.
     const SpaceSphere s{.centre = from[0], .squared_radius = squared_space_distance(from[0], from[1])};
     const auto round = map_sphere(*f, s);
-    const RootSum factor = volume_factor(*f).value();
+    const auto factor = volume_factor(*f);
+    if (!factor) { return "volume_factor gives an error"; }
     const RootSum grown = squared_space_distance(to[0], to[1]);
     bool similar = true;
     for (std::size_t i = 0; i < 4; ++i) {
@@ -109,8 +126,9 @@ auto four_points(const Numbers& n, i64 a, i64 b, i64 c, i64 r) -> fuzz::Verdict 
             similar = similar && squared_space_distance(to.at(i), to.at(j)) * s.squared_radius == squared_space_distance(from.at(i), from.at(j)) * grown;
         }
     }
-    const SpaceMapKind kind = space_map_kind(*f).value();
-    if (similar ? round != SpaceSphere{.centre = to[0], .squared_radius = grown} || kind == SpaceMapKind::affine || (kind == SpaceMapKind::similarity) != (factor * factor != z(1)) : round != kDomain || kind != SpaceMapKind::affine || !refused(space_motion(*f))) {
+    const auto kind = space_map_kind(*f);
+    if (!kind) { return "space_map_kind gives an error"; }
+    if (similar ? round != SpaceSphere{.centre = to[0], .squared_radius = grown} || *kind == SpaceMapKind::affine || (*kind == SpaceMapKind::similarity) != (*factor * *factor != z(1)) : round != kDomain || *kind != SpaceMapKind::affine || !refused(space_motion(*f))) {
         return "sphere and kind";
     }
     const auto fixed = space_fixed_point(*f);
@@ -118,7 +136,7 @@ auto four_points(const Numbers& n, i64 a, i64 b, i64 c, i64 r) -> fuzz::Verdict 
         return "fixed point";
     }
     const SpaceMap none{.rows = {{point(n, 0), point(n, 1), space_point_between(point(n, 0), point(n, 1), z(r))}}, .shift = p};
-    return holds(refused(inverse_space_map(none)) && refused(map_space_point(none, p)) && space_map_kind(none) == kDomain && volume_factor(none) == kDomain && refused(space_map_after(none, *f)) && refused(map_plane(none, e)) && refused(map_space_line(none, l)) && refused(map_sphere(none, s)) && refused(map_polyhedron(none, solid)) && space_fixed_point(none) == kDomain && refused(space_motion(none)), "a flat map");
+    return holds(refused(inverse_space_map(none)) && refused(map_space_point(none, p)) && space_map_kind(none) == kDomain && volume_factor(none) == kDomain && refused(space_map_after(none, *f)) && refused(map_plane(none, *e)) && refused(map_space_line(none, *l)) && refused(map_sphere(none, s)) && refused(map_polyhedron(none, *solid)) && space_fixed_point(none) == kDomain && refused(space_motion(none)), "a flat map");
 }
 auto motions(const Numbers& n, i64 k, i64 first, i64 second) -> fuzz::Verdict {
     // Two of: a rotation, a mirror, a translation, a point inversion.
@@ -137,9 +155,10 @@ auto motions(const Numbers& n, i64 k, i64 first, i64 second) -> fuzz::Verdict {
     if (!f || !g) {
         return fuzz::skip();
     }
-    const SpaceMap h = space_map_after(*f, *g).value();
-    const auto kind = space_map_kind(h);
-    const auto motion = space_motion(h);
+    const auto h = space_map_after(*f, *g);
+    if (!h) { return "space_map_after gives an error"; }
+    const auto kind = space_map_kind(*h);
+    const auto motion = space_motion(*h);
     if (!kind || *kind >= SpaceMapKind::similarity) {
         return "not a motion";
     }
@@ -164,13 +183,13 @@ auto motions(const Numbers& n, i64 k, i64 first, i64 second) -> fuzz::Verdict {
     const auto turn = [&] { return space_rotation(m.axis, m.angle); };
     switch (m.kind) {
         case SpaceMapKind::identity:
-        case SpaceMapKind::translation: return holds(h == step, "translation");
-        case SpaceMapKind::rotation: return holds(turn() == h, "rotation");
-        case SpaceMapKind::screw: return holds(turn() && space_map_after(step, *turn()) == h && space_cross(m.step, m.axis.direction) == SpacePoint{}, "screw");
-        case SpaceMapKind::reflection: return holds(mirror() == h, "reflection");
-        case SpaceMapKind::glide_reflection: return holds(space_map_after(step, *mirror()) == h && space_dot(m.step, m.mirror.normal).is_zero(), "glide reflection");
-        case SpaceMapKind::rotary_reflection: return holds(turn() && space_map_after(*mirror(), *turn()) == h && map_space_point(h, m.centre) == m.centre && space_cross(m.mirror.normal, m.axis.direction) == SpacePoint{}, "rotary reflection");
-        case SpaceMapKind::point_inversion: return holds(space_scaling(m.centre, z(-1)) == h, "point inversion");
+        case SpaceMapKind::translation: return holds(*h == step, "translation");
+        case SpaceMapKind::rotation: return holds(turn() == *h, "rotation");
+        case SpaceMapKind::screw: return holds(turn() && space_map_after(step, *turn()) == *h && space_cross(m.step, m.axis.direction) == SpacePoint{}, "screw");
+        case SpaceMapKind::reflection: return holds(mirror() == *h, "reflection");
+        case SpaceMapKind::glide_reflection: return mirror().transform([&](const auto& value) -> fuzz::Verdict { return holds(space_map_after(step, value) == *h && space_dot(m.step, m.mirror.normal).is_zero(), "glide reflection"); }).value_or(fuzz::Verdict{"mirror gives an error"});
+        case SpaceMapKind::rotary_reflection: return mirror().transform([&](const auto& value) -> fuzz::Verdict { return holds(turn() && space_map_after(value, *turn()) == *h && map_space_point(*h, m.centre) == m.centre && space_cross(m.mirror.normal, m.axis.direction) == SpacePoint{}, "rotary reflection"); }).value_or(fuzz::Verdict{"mirror gives an error"});
+        case SpaceMapKind::point_inversion: return holds(space_scaling(m.centre, z(-1)) == *h, "point inversion");
         default: return "kind";
     }
 }

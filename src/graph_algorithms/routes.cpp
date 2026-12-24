@@ -5,6 +5,7 @@ module nimblecas.graph_algorithms;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.graph;
 import nimblecas.search;
 

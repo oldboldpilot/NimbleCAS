@@ -46,14 +46,14 @@ auto main() -> int {
                            "(x+1)(x-1) = x^2 - 1");
                   auto scaled = a.scale(3);
                   t.expect(scaled.has_value() && scaled->is_equal(poly({3, 3})), "3*(x+1)");
-                  t.expect(a.scale(0).value().is_zero(), "scale by 0 -> zero polynomial");
+                  t.expect_that(a.scale(0), [&](const auto& value) { return value.is_zero(); }, "scale by 0 -> zero polynomial");
               })
         .test("evaluate_exact",
               [](TestContext& t) {
                   auto p = poly({1, 2, 3});  // 1 + 2x + 3x^2
                   auto at2 = p.evaluate(2);  // 1 + 4 + 12 = 17
-                  t.expect(at2.has_value() && at2.value() == 17, "P(2) = 17");
-                  t.expect(poly({}).evaluate(5).value() == 0, "zero poly evaluates to 0");
+                  t.expect(at2.has_value() && at2 == 17, "P(2) = 17");
+                  t.expect(poly({}).evaluate(5) == 0, "zero poly evaluates to 0");
               })
         .test("multiply_overflow_reported",
               [](TestContext& t) {
@@ -64,15 +64,13 @@ auto main() -> int {
               })
         .test("content_and_primitive_part",
               [](TestContext& t) {
-                  t.expect(poly({2, 4, 6}).content().value() == 2, "content(2,4,6) = 2");
-                  t.expect(poly({3, 0, 9}).content().value() == 3, "content(3,0,9) = 3");
-                  t.expect(poly({}).content().value() == 0, "content(0) = 0");
+                  t.expect(poly({2, 4, 6}).content() == 2, "content(2,4,6) = 2");
+                  t.expect(poly({3, 0, 9}).content() == 3, "content(3,0,9) = 3");
+                  t.expect(poly({}).content() == 0, "content(0) = 0");
                   // 2x + 4 -> x + 2 (primitive)
-                  t.expect(poly({4, 2}).primitive_part().value().is_equal(poly({2, 1})),
-                           "primitive_part(4 + 2x) = 2 + x");
+                  t.expect_that(poly({4, 2}).primitive_part(), [&](const auto& value) { return value.is_equal(poly({2, 1})); }, "primitive_part(4 + 2x) = 2 + x");
                   // -2x - 2 -> x + 1 (sign-normalised to positive leading)
-                  t.expect(poly({-2, -2}).primitive_part().value().is_equal(poly({1, 1})),
-                           "primitive_part(-2 - 2x) = 1 + x");
+                  t.expect_that(poly({-2, -2}).primitive_part(), [&](const auto& value) { return value.is_equal(poly({1, 1})); }, "primitive_part(-2 - 2x) = 1 + x");
               })
         .test("pseudo_remainder",
               [](TestContext& t) {
@@ -98,8 +96,7 @@ auto main() -> int {
         .test("derivative_and_exact_division",
               [](TestContext& t) {
                   // d/dx (1 + 2x + x^3) = 2 + 3x^2
-                  t.expect(poly({1, 2, 0, 1}).derivative().value().is_equal(poly({2, 0, 3})),
-                           "derivative of 1 + 2x + x^3");
+                  t.expect_that(poly({1, 2, 0, 1}).derivative(), [&](const auto& value) { return value.is_equal(poly({2, 0, 3})); }, "derivative of 1 + 2x + x^3");
                   // (x^2 - 1) / (x - 1) = x + 1
                   auto q = poly({-1, 0, 1}).divide_exact(poly({-1, 1}));
                   t.expect(q.has_value() && q->is_equal(poly({1, 1})), "(x^2-1)/(x-1) = x+1");

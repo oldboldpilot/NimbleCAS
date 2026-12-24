@@ -5,6 +5,7 @@ module nimblecas.moment_equations;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigrational;
 import nimblecas.mvpoly;
 import nimblecas.symbolic;

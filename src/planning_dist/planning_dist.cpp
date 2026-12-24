@@ -5,6 +5,7 @@ module nimblecas.planning_dist;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.planning;
 import nimblecas.taskdag;
 import nimblecas.byte_stream;

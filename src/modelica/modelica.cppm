@@ -36,7 +36,6 @@
 export module nimblecas.modelica;
 
 import std;
-import nimblecas.core;
 import nimblecas.simulation;
 
 export namespace nimblecas::sim {

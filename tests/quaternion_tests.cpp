@@ -64,7 +64,7 @@ auto main() -> int {
                   t.expect(*i.multiply(j) == k && *j.multiply(k) == i && *k.multiply(i) == j,
                            "cyclic");
                   t.expect(*j.multiply(i) == k.negate(), "anticommute");
-                  t.expect(*i.multiply(j)->multiply(k) == minus_one, "ijk = -1");
+                  t.expect_that(i.multiply(j), [&](const auto& value) { return *value.multiply(k) == minus_one; }, "ijk = -1");
                   // (1+2i+3j+4k)(5+6i+7j+8k), expanded by hand.
                   t.expect(*ex(1, 2, 3, 4).multiply(ex(5, 6, 7, 8)) == ex(-60, 12, 30, 24),
                            "product");
@@ -76,12 +76,12 @@ auto main() -> int {
                   t.expect(*q.inverse() == *E::make(r(1, 30), r(-1, 15), r(-1, 10), r(-2, 15)),
                            "inverse");
                   t.expect(q.conjugate() == ex(1, -2, -3, -4), "conjugate");
-                  t.expect(*q.add(q) == ex(2, 4, 6, 8) && q.subtract(q)->is_zero(), "sum");
+                  t.expect_that(q.subtract(q), [&](const auto& value) { return *q.add(q) == ex(2, 4, 6, 8) && value.is_zero(); }, "sum");
                   t.expect(*q.scale(r(1, 2)) == *E::make(r(1, 2), r(1), r(3, 2), r(2)), "scale");
                   t.expect(*q.dot(ex(1, 1, 1, 1)) == r(10), "dot");
                   const E d = ex(0, 1, 1, 0);
                   t.expect(*d.multiply(*q.divide_left(d)) == q, "left division");
-                  t.expect(*q.divide_right(d)->multiply(d) == q, "right division");
+                  t.expect_that(q.divide_right(d), [&](const auto& value) { return *value.multiply(d) == q; }, "right division");
                   t.expect(*q.divide_left(d) != *q.divide_right(d), "the two differ");
                   t.expect(q.divide_left(E{}) == std::unexpected(MathError::division_by_zero), "by zero");
                   t.expect(E{}.inverse() == std::unexpected(MathError::division_by_zero), "inverse of 0");
@@ -89,8 +89,10 @@ auto main() -> int {
                   t.expect(*ex(1, 1, 1, 1).pow(3) == ex(-8, 0, 0, 0), "cube");
                   t.expect(*q.pow(-1) == *q.inverse() && *q.pow(0) == ex(1, 0, 0, 0), "powers");
                   t.expect(q.pow(5000) == std::unexpected(MathError::not_implemented), "power limit");
-                  t.expect_eq(E::make(r(1), r(-1), r(0), r(3, 4))->to_string(),
-                              std::string{"1 - i + 3/4k"}, "text");
+                  t.with(E::make(r(1), r(-1), r(0), r(3, 4)), "make gives a value", [&](const auto& value) {
+                      t.expect_eq(value.to_string(),
+                                  std::string{"1 - i + 3/4k"}, "text");
+                  });
                   t.expect_eq(E{}.to_string(), std::string{"0"}, "zero text");
               })
         .test("double_range",
@@ -116,8 +118,9 @@ auto main() -> int {
                   t.expect(*qd(1e300, 1e-300, 0, 0).multiply(qd(1, 0, 0, 0)) ==
                                qd(1e300, 1e-300, 0, 0),
                            "1 keeps small components");
-                  t.expect(qd(1e300, 1e-300, 0, 0).divide_right(qd(1, 0, 0, 0))->x() == 1e-300,
-                           "division by 1 keeps small components");
+                  t.expect_that(qd(1e300, 1e-300, 0, 0).divide_right(qd(1, 0, 0, 0)), [&](const auto& value) {
+                      return value.x() == 1e-300;
+                  }, "division by 1 keeps small components");
               })
         .test("exp_log_power",
               [=](TestContext& t) {
@@ -148,7 +151,7 @@ auto main() -> int {
                            "exp near the top");
                   t.expect(qd(0, 1e10, 1e10, 0).exp() == std::unexpected(MathError::not_implemented),
                            "a phase that cannot be resolved");
-                  t.expect(Q{}.power(2.0)->is_zero() && *Q{}.power(0.0) == qd(1, 0, 0, 0), "0^t");
+                  t.expect_that(Q{}.power(2.0), [&](const auto& value) { return value.is_zero() && *Q{}.power(0.0) == qd(1, 0, 0, 0); }, "0^t");
                   t.expect(Q{}.power(-1.0) == std::unexpected(MathError::division_by_zero), "0^-1");
                   t.expect(qd(1, 0, 0, 0).power(nan) == std::unexpected(MathError::domain_error), "nan");
                   t.expect(*qd(0, 1, 0, 0).pow(1000000) == qd(1, 0, 0, 0), "i^1000000");
@@ -167,7 +170,9 @@ auto main() -> int {
                            "no axis");
                   const auto a = quarter.to_axis_angle();
                   t.expect(a && close(a->angle, pi / 2) && close(a->axis[2], 1), "axis angle");
-                  t.expect(Q::make(-3, 0, 0, 0)->to_axis_angle()->angle == 0.0, "identity");
+                  t.expect_that(Q::make(-3, 0, 0, 0).and_then([&](const auto& value) { return value.to_axis_angle(); }), [&](const auto& got) {
+                      return got.angle == 0.0;
+                  }, "identity");
                   // One matrix for each branch of the trace test.
                   const std::array<std::pair<RotationMatrix, Q>, 4> cases{{
                       {{{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}}, qd(1, 0, 0, 0)},
@@ -295,7 +300,7 @@ auto main() -> int {
                   t.expect(Octonion{}.inverse() == std::unexpected(MathError::division_by_zero), "zero");
                   const Octonion d = e(1).add(e(6));
                   t.expect(d.multiply(*a.divide_left(d)) == a, "left division");
-                  t.expect(a.divide_right(d)->multiply(d) == a, "right division");
+                  t.expect_that(a.divide_right(d), [&](const auto& value) { return value.multiply(d) == a; }, "right division");
                   t.expect(a.subtract(a).is_zero() && a.add(a.negate()).is_zero(), "negate");
                   t.expect_eq(e(0).subtract(e(3).scale(r(2))).add(e(7)).to_string(),
                               std::string{"1 - 2e3 + e7"}, "text");

@@ -5,6 +5,7 @@ module nimblecas.logic_parser;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.logic;
 
 namespace nimblecas::logic_parser {

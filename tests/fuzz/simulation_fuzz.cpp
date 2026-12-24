@@ -775,7 +775,8 @@ auto repeated_law(std::int64_t seed) -> Verdict {
         const double resistance = some();
         const double capacitance = some();
         const std::array<double, 2> x{resistance, capacitance};
-        const auto run = again.value()(x);
+        if (!again) { return "again gives an error"; }
+        const auto run = std::invoke(*again, x);
         if (!run) {
             return run.error().message;
         }

@@ -6,6 +6,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.stationary;
 import nimblecas.sparse_solvers;
 import nimblecas.finite_elements;
@@ -16,7 +17,7 @@ using namespace nimblecas;
 namespace {
 
 auto holds(bool condition, std::string_view what) -> fuzz::Verdict { return condition ? fuzz::pass() : fuzz::Verdict{std::string{what}}; }
-auto close(double a, double b, double tolerance) -> bool { return std::abs(a - b) <= tolerance; }
+auto close(const Result<double>& a, double b, double tolerance) -> bool { return a.transform([&](double value) { return std::abs(value - b) <= tolerance; }).value_or(false); }
 auto real(fuzz::Source& s) -> double { return static_cast<double>(s.below(201)) / 100 - 1; }
 
 struct RandomMesh {
@@ -26,7 +27,7 @@ struct RandomMesh {
 auto random_mesh(fuzz::Source& s, std::size_t dimension, std::size_t rounds) -> RandomMesh {
     const std::size_t a = 1 + s.below(2);
     const std::size_t b = 1 + s.below(2);
-    auto mesh = dimension == 2 ? rectangle_mesh(1, 1.5, a, b + 1).value() : box_mesh({1, 1.5, 2}, {a, b, 1}).value();
+    auto mesh = dimension == 2 ? rectangle_mesh(1, 1.5, a, b + 1).value_or(SimplexMesh{}) : box_mesh({1, 1.5, 2}, {a, b, 1}).value_or(SimplexMesh{});
     // A shear keeps the measure.
     const double p = real(s);
     const double q = real(s);
@@ -37,7 +38,7 @@ auto random_mesh(fuzz::Source& s, std::size_t dimension, std::size_t rounds) -> 
     for (std::size_t k = 0; k < rounds; ++k) {
         const std::size_t first = s.below(mesh.cells.size());
         const std::size_t second = s.below(mesh.cells.size());
-        mesh = bisect_cells(mesh, std::array{first, second}).value().mesh;
+        mesh = bisect_cells(mesh, std::array{first, second}).transform([](const auto& finer) { return finer.mesh; }).value_or(SimplexMesh{});
     }
     return {.mesh = std::move(mesh), .measure = dimension == 2 ? 1.5 : 3};
 }
@@ -84,14 +85,16 @@ auto refinement(std::uint64_t seed) -> fuzz::Verdict {
         // No vertex hangs: the facets on the boundary cover the surface once, and space would not be continuous.
         std::vector<double> coarse;
         std::ranges::transform(mesh.vertices, std::back_inserter(coarse), linear);
-        const auto fine = apply_rows(finer->prolongation.rows, coarse).value();
-        for (const auto& [x, v] : std::views::zip(finer->mesh.vertices, fine)) {
+        const auto fine = apply_rows(finer->prolongation.rows, coarse);
+        if (!fine) { return "apply_rows gives an error"; }
+        for (const auto& [x, v] : std::views::zip(finer->mesh.vertices, *fine)) {
             if (!close(linear(x), v, 1e-12)) {
                 return "the prolongation of a linear function";
             }
         }
         // A vertex strictly inside a facet would leave that facet with one cell although it is not on the boundary.
-        const auto space = make_space(finer->mesh, 1).value();
+        const auto space = make_space(finer->mesh, 1);
+        if (!space) { return "make_space gives an error"; }
         double surface = 0;
         double before = 0;
         const auto area = [&](const FeSpace& of, const FeSpace::Facet& f) {
@@ -104,12 +107,13 @@ auto refinement(std::uint64_t seed) -> fuzz::Verdict {
             return d == 2 ? std::hypot(u.front(), u.at(1))
                           : std::hypot(u.at(1) * v.back() - u.back() * v.at(1), u.back() * v.front() - u.front() * v.back(), u.front() * v.at(1) - u.at(1) * v.front()) / 2;
         };
-        for (const auto& f : space.boundary) {
-            surface += area(space, f);
+        for (const auto& f : space->boundary) {
+            surface += area(*space, f);
         }
-        const auto old = make_space(mesh, 1).value();
-        for (const auto& f : old.boundary) {
-            before += area(old, f);
+        const auto old = make_space(mesh, 1);
+        if (!old) { return "make_space gives an error"; }
+        for (const auto& f : old->boundary) {
+            before += area(*old, f);
         }
         if (!close(surface, before, 1e-10)) {
             return "a hanging vertex";
@@ -143,7 +147,8 @@ auto patch(std::uint64_t seed) -> fuzz::Verdict {
     const std::size_t d = 2 + s.below(2);
     const std::size_t degree = 1 + s.below(2);
     const auto [mesh, measure] = random_mesh(s, d, d == 2 ? 3 : 1);
-    const auto space = make_space(mesh, degree).value();
+    const auto space = make_space(mesh, degree);
+    if (!space) { return "make_space gives an error"; }
     const auto u = random_polynomial(s, d, degree);
     const double a = 0.5 + std::abs(real(s));
     const double r = std::abs(real(s));
@@ -158,40 +163,45 @@ auto patch(std::uint64_t seed) -> fuzz::Verdict {
                             .robin = [=](const FePoint&) { return r; }, .streamline = s.chance(0.5)};
     // Values everywhere, or on the part y > 0.2 with the exact flux on the plane y = 0 below, for the unsheared normal.
     problem.dirichlet = [=](const FePoint& x) { return std::optional{u(x)}; };
-    const auto found = solve_elliptic(space, problem);
+    const auto found = solve_elliptic(*space, problem);
     if (!found) {
         return "no solution";
     }
-    for (const auto& [x, v] : std::views::zip(space.nodes, *found)) {
+    for (const auto& [x, v] : std::views::zip(space->nodes, *found)) {
         if (!close(u(x), v, 1e-9)) {
             return std::format("the patch test: {} and {}", v, u(x));
         }
     }
-    const auto error = fe_error(space, *found, u, [=](const FePoint& x) { return u.gradient(x); });
+    const auto error = fe_error(*space, *found, u, [=](const FePoint& x) { return u.gradient(x); });
     FePoint middle{};
     for (const std::size_t v : mesh.cells.back() | std::views::take(d + 1)) {
         for (const auto& [slot, x] : std::views::zip(middle, mesh.vertices.at(v))) {
             slot += x / static_cast<double>(d + 1);
         }
     }
-    if (!error || error->l2 > 1e-9 || error->gradient > 1e-8 || !close(evaluate_fe(space, *found, middle).value(), u(middle), 1e-9)) {
+    if (!error || error->l2 > 1e-9 || error->gradient > 1e-8 || !close(evaluate_fe(*space, *found, middle), u(middle), 1e-9)) {
         return "the error";
     }
     // Nothing is left for the estimator.
-    const auto estimate = estimate_error(space, problem, *found);
+    const auto estimate = estimate_error(*space, problem, *found);
     if (!estimate || std::ranges::max(*estimate) > 1e-7) {
         return std::format("the estimate {}", estimate ? std::ranges::max(*estimate) : -1);
     }
     // The mass matrix integrates products: 1^T M u is the integral of u, by fe_error's rule from u^2 - (u - 1)^2.
-    const auto mass = assemble_mass(space).value();
-    const std::vector<double> ones(space.nodes.size(), 1.0);
-    const auto image = apply_rows(mass, *found).value();
-    const double integral = std::ranges::fold_left(image, 0.0, std::plus{});
+    const auto mass = assemble_mass(*space);
+    if (!mass) { return "assemble_mass gives an error"; }
+    const std::vector<double> ones(space->nodes.size(), 1.0);
+    const auto image = apply_rows(*mass, *found);
+    if (!image) { return "apply_rows gives an error"; }
+    const double integral = std::ranges::fold_left(*image, 0.0, std::plus{});
     const auto zero = [](const FePoint&) { return 0.0; };
     const auto still = [](const FePoint&) { return FePoint{}; };
     std::vector<double> less = *found;
     std::ranges::for_each(less, [](double& v) { v -= 1; });
-    const double square = std::pow(fe_error(space, *found, zero, still)->l2, 2) - std::pow(fe_error(space, less, zero, still)->l2, 2);
+    const auto fe_error_result = fe_error(*space, *found, zero, still);
+    const auto fe_error_result_2 = fe_error(*space, less, zero, still);
+    if (!fe_error_result || !fe_error_result_2) { return "fe_error gives an error"; }
+    const double square = std::pow(fe_error_result->l2, 2) - std::pow(fe_error_result_2->l2, 2);
     return holds(close(integral, (square + measure) / 2, 1e-9), "the mass matrix");
 }
 // A diffusion that is linear: for a polynomial of the space with this source nothing is left for the estimator.
@@ -222,7 +232,8 @@ auto fluxes(std::uint64_t seed) -> fuzz::Verdict {
     fuzz::Source s(seed);
     const std::size_t degree = 1 + s.below(2);
     const auto mesh = random_mesh(s, 2, 3).mesh;
-    const auto space = make_space(mesh, degree).value();
+    const auto space = make_space(mesh, degree);
+    if (!space) { return "make_space gives an error"; }
     const auto u = random_polynomial(s, 2, degree);
     const double r = real(s);
     const auto& [k0, k1, k2, k3, k4, k5, k6] = u.c;
@@ -230,30 +241,34 @@ auto fluxes(std::uint64_t seed) -> fuzz::Verdict {
                                   .dirichlet = [=](const FePoint& x) { return x.at(1) > 0 || x.front() == 0 || x.front() == 1 ? std::optional{u(x)} : std::nullopt; },
                                   .robin = [=](const FePoint&) { return std::abs(r); },
                                   .flux = [=](const FePoint& x) { return -u.gradient(x).at(1) + std::abs(r) * u(x); }};
-    const auto found = solve_elliptic(space, problem);
+    const auto found = solve_elliptic(*space, problem);
     if (!found) {
         return "no solution";
     }
-    for (const auto& [x, v] : std::views::zip(space.nodes, *found)) {
+    for (const auto& [x, v] : std::views::zip(space->nodes, *found)) {
         if (!close(u(x), v, 1e-9)) {
             return "the flux";
         }
     }
-    const auto estimate = estimate_error(space, problem, *found);
+    const auto estimate = estimate_error(*space, problem, *found);
     // Symmetric without velocity, and constants are annihilated.
-    const auto system = assemble_elliptic(space, {}).value();
-    const auto sums = apply_rows(system.matrix, std::vector<double>(space.nodes.size(), 1.0)).value();
-    const auto transposed = transpose_rows(system.matrix, space.nodes.size()).value();
-    const auto difference = add_rows(1, system.matrix, -1, transposed, space.nodes.size()).value();
-    const bool symmetric = std::ranges::all_of(difference.rows, [](const auto& row) { return std::ranges::all_of(row, [](const auto& entry) { return std::abs(entry.value) < 1e-12; }); });
-    return holds(estimate && std::ranges::max(*estimate) < 1e-7 && symmetric && std::ranges::all_of(sums, [](double v) { return std::abs(v) < 1e-11; }), "the matrix");
+    const auto system = assemble_elliptic(*space, {});
+    if (!system) { return "assemble_elliptic gives an error"; }
+    const auto sums = apply_rows(system->matrix, std::vector<double>(space->nodes.size(), 1.0));
+    const auto transposed = transpose_rows(system->matrix, space->nodes.size());
+    if (!sums || !transposed) { return "apply_rows or transpose_rows gives an error"; }
+    const auto difference = add_rows(1, system->matrix, -1, *transposed, space->nodes.size());
+    if (!difference) { return "add_rows gives an error"; }
+    const bool symmetric = std::ranges::all_of(difference->rows, [](const auto& row) { return std::ranges::all_of(row, [](const auto& entry) { return std::abs(entry.value) < 1e-12; }); });
+    return holds(estimate && std::ranges::max(*estimate) < 1e-7 && symmetric && std::ranges::all_of(*sums, [](double v) { return std::abs(v) < 1e-11; }), "the matrix");
 }
 // Steady states stay, and without forces a wave keeps its energy.
 auto evolution(std::uint64_t seed) -> fuzz::Verdict {
     fuzz::Source s(seed);
     const std::size_t degree = 1 + s.below(2);
     const auto mesh = random_mesh(s, 2, 1).mesh;
-    const auto space = make_space(mesh, degree).value();
+    const auto space = make_space(mesh, degree);
+    if (!space) { return "make_space gives an error"; }
     const auto u = random_polynomial(s, 2, degree);
     const double k4 = u.c.at(4);
     const EllipticProblem problem{.source = [=](const FePoint&) { return -2 * k4; }, .dirichlet = [=](const FePoint& x) { return std::optional{u(x)}; }};
@@ -264,25 +279,28 @@ auto evolution(std::uint64_t seed) -> fuzz::Verdict {
         steady.rate = [](double) { return 0.0; };
         steady.rate_slope = [](double) { return 0.0; };
     }
-    const auto later = solve_parabolic(space, steady, u, {.end = 1, .steps = 4, .theta = theta});
-    if (!later || !std::ranges::all_of(std::views::zip(space.nodes, *later), [&](const auto& p) { return close(u(std::get<0>(p)), std::get<1>(p), 1e-9); })) {
+    const auto later = solve_parabolic(*space, steady, u, {.end = 1, .steps = 4, .theta = theta});
+    if (!later || !std::ranges::all_of(std::views::zip(space->nodes, *later), [&](const auto& p) { return close(u(std::get<0>(p)), std::get<1>(p), 1e-9); })) {
         return "a steady state";
     }
     const EllipticProblem clamped{.dirichlet = [](const FePoint&) { return std::optional{0.0}; }};
-    const auto bump = [&](const FePoint& x) { return std::ranges::contains(space.boundary_nodes | std::views::transform([&](std::size_t i) { return space.nodes.at(i); }), x) ? 0.0 : 1 + u(x); };
-    const auto moved = solve_wave(space, [&](double) { return clamped; }, bump, {}, {.end = 1, .steps = 7});
+    const auto bump = [&](const FePoint& x) { return std::ranges::contains(space->boundary_nodes | std::views::transform([&](std::size_t i) { return space->nodes.at(i); }), x) ? 0.0 : 1 + u(x); };
+    const auto moved = solve_wave(*space, [&](double) { return clamped; }, bump, {}, {.end = 1, .steps = 7});
     if (!moved) {
         return "no wave";
     }
-    const auto stiffness = assemble_elliptic(space, {}).value().matrix;
-    const auto mass = assemble_mass(space).value();
+    const auto assemble_elliptic_result = assemble_elliptic(*space, {});
+    if (!assemble_elliptic_result) { return "assemble_elliptic gives an error"; }
+    const auto stiffness = assemble_elliptic_result->matrix;
+    const auto mass = assemble_mass(*space);
+    if (!mass) { return "assemble_mass gives an error"; }
     const auto energy = [&](const std::vector<double>& x, const std::vector<double>& v) {
-        const auto kx = apply_rows(stiffness, x).value();
-        const auto mv = apply_rows(mass, v).value();
-        return std::transform_reduce(x.begin(), x.end(), kx.begin(), 0.0) + std::transform_reduce(v.begin(), v.end(), mv.begin(), 0.0);
+        return zip_results(apply_rows(stiffness, x), apply_rows(*mass, v)).transform(unpacked([&](const auto& kx, const auto& mv) {
+            return std::transform_reduce(x.begin(), x.end(), kx.begin(), 0.0) + std::transform_reduce(v.begin(), v.end(), mv.begin(), 0.0);
+        })).value_or(std::nan(""));
     };
     std::vector<double> start;
-    std::ranges::transform(space.nodes, std::back_inserter(start), bump);
+    std::ranges::transform(space->nodes, std::back_inserter(start), bump);
     const double before = energy(start, std::vector<double>(start.size(), 0.0));
     return holds(close(energy(moved->displacement, moved->velocity), before, 1e-8 * (1 + before)), "the energy of a wave");
 }
@@ -310,10 +328,11 @@ auto systems(std::uint64_t seed) -> fuzz::Verdict {
             return std::ranges::all_of(std::views::zip(shift(std::get<0>(p)), std::get<1>(p)), [](const auto& q) { return close(std::get<0>(q), std::get<1>(q), 1e-8); });
         });
     };
-    const auto space = make_space(mesh, 1 + s.below(2)).value();
+    const auto space = make_space(mesh, 1 + s.below(2));
+    if (!space) { return "make_space gives an error"; }
     const double mu = 0.5 + std::abs(real(s));
-    const auto bent = solve_elasticity(space, {.lame_lambda = real(s) / 4, .lame_mu = mu, .dirichlet = [&](const FePoint& x) { return std::optional{shift(x)}; }});
-    if (!bent || !agree(space.nodes, *bent)) {
+    const auto bent = solve_elasticity(*space, {.lame_lambda = real(s) / 4, .lame_mu = mu, .dirichlet = [&](const FePoint& x) { return std::optional{shift(x)}; }});
+    if (!bent || !agree(space->nodes, *bent)) {
         return "a linear displacement";
     }
     // Without divergence: the last diagonal entry balances the others.
@@ -343,7 +362,9 @@ auto adaptivity(std::uint64_t seed) -> fuzz::Verdict {
     }
     const double k = 1 + static_cast<double>(s.below(3));
     const EllipticProblem problem{.source = [=](const FePoint& x) { return std::sin(k * x.front()); }, .dirichlet = [](const FePoint&) { return std::optional{0.0}; }};
-    const auto found = solve_adaptively(rectangle_mesh(1, 1, 2, 2).value(), problem, {.degree = 1 + s.below(2), .theta = theta, .tolerance = 0.1, .max_nodes = 200});
+    const auto rectangle_mesh_result = rectangle_mesh(1, 1, 2, 2);
+    if (!rectangle_mesh_result) { return "rectangle_mesh gives an error"; }
+    const auto found = solve_adaptively(*rectangle_mesh_result, problem, {.degree = 1 + s.below(2), .theta = theta, .tolerance = 0.1, .max_nodes = 200});
     return holds(found && (found->converged || found->space.nodes.size() > 200) && found->converged == (found->history.back().second <= 0.1) &&
                      check_mesh(found->space.mesh).has_value() && found->u.size() == found->space.nodes.size(),
                  "an adapted solution");
@@ -362,9 +383,10 @@ auto hostile(double a, std::int64_t index) -> fuzz::Verdict {
         solve_parabolic(broken, {.at = [](double) { return EllipticProblem{}; }}, {}, {}) || solve_wave(broken, {}, {}, {}, {}) || mark_cells(std::array{a}, 0)) {
         return "a malformed space";
     }
-    const auto square = make_space(rectangle_mesh(1, 1, 2, 2).value(), 1).value();
-    const auto u = solve_elliptic(square, {.diffusion = constant, .source = constant, .dirichlet = [=](const FePoint&) { return std::optional{a}; }});
-    const auto adapted = solve_adaptively(square.mesh, {.source = constant, .dirichlet = [](const FePoint&) { return std::optional{0.0}; }}, {.tolerance = a, .max_nodes = 5});
+    const auto square = rectangle_mesh(1, 1, 2, 2).and_then([&](const auto& value) { return make_space(value, 1); });
+    if (!square) { return "rectangle_mesh gives an error"; }
+    const auto u = solve_elliptic(*square, {.diffusion = constant, .source = constant, .dirichlet = [=](const FePoint&) { return std::optional{a}; }});
+    const auto adapted = solve_adaptively(square->mesh, {.source = constant, .dirichlet = [](const FePoint&) { return std::optional{0.0}; }}, {.tolerance = a, .max_nodes = 5});
     return holds((!u || std::ranges::all_of(*u, [](double v) { return std::isfinite(v); })) && (!adapted || std::isfinite(adapted->history.back().second)), "a value that is not finite");
 }
 
