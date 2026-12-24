@@ -78,13 +78,35 @@ auto main() -> int {
                   // Both 1 + 10^-6 and its mirror image, at a precision that does not tell them from 1.
                   const auto near = [](std::int64_t n, std::int64_t d) { return ExactComplex{BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value_or(BigRational{}), {}}; };
                   t.expect_that(zeros_by_circle(linear(near(1'000'001, 1'000'000)) * linear(near(1'000'000, 1'000'001)), 2), counts(1, 0, 1), "a pair of mirror images");
+                  // (1 + 2^-n) (3 + 4 i) / 5 and its mirror image, for the n where the first numbers of bits just tell the two apart, or not.
+                  const auto turned = ExactComplex{near(3, 5).re, near(4, 5).re};
+                  for (std::int64_t n = 26; n <= 44; ++n) {
+                      const std::int64_t two = std::int64_t{1} << n;
+                      const auto pair = linear(near(two + 1, two) * turned) * linear(near(two, two + 1) * turned);
+                      t.expect_that(zeros_by_circle(pair, 2), counts(1, 0, 1), std::format("2^-{} from the circle", n));
+                      t.expect_that(zeros_by_circle(pair * linear(turned) * linear(turned) * linear(turned), 2), counts(1, 1, 1), std::format("2^-{} from the circle, and a triple zero on it", n));
+                  }
                   t.expect_that(zeros_by_circle(linear(near(1'000'001, 1'000'000)) * linear(near(1'000'000, 1'000'001)) * linear(z(1)) * linear(z(1)), 2), counts(1, 1, 1), "with 1 between them");
+              })
+        .test("discs",
+              [](TestContext& t) {
+                  const auto points = [](std::initializer_list<double> x) { return x | std::views::transform([](double v) { return balls::complex_ball({v, 0.0}); }) | std::ranges::to<std::vector>(); };
+                  // z^2 - 1 at 1.0625 and -1.0625: the zero is 0.0625 away, and |p| / 2.125 = 0.0607 only. The radius is twice that.
+                  const auto p = poly({-1, 0, 1});
+                  t.expect_that(zero_discs(p, points({1.0625, -1.0625})), [](const auto& v) { return v.size() == 2 && overlap(v.front(), balls::complex_ball(1)) && overlap(v.back(), balls::complex_ball(-1)) && !overlap(v.front(), balls::complex_ball(-1)); }, "1 and -1 from 1.0625");
+                  // Radii of 0.398 each: 8 times their sum is above the distance 2.4375, though the discs do not meet.
+                  t.expect_error(zero_discs(p, points({1.21875, -1.21875})), MathError::not_converged, "too near for their radii");
+                  t.expect_error(zero_discs(p, points({1.0, 1.0})), MathError::not_converged, "a point twice");
+                  t.expect_error(zero_discs(p, points({1.0})), MathError::domain_error, "one point");
+                  t.expect_error(zero_discs(poly({5}), {}), MathError::domain_error, "a constant");
               })
         .test("factor",
               [](TestContext& t) {
                   const auto half = ExactComplex{BigRational::make(BigInt::from_i64(1), BigInt::from_i64(2)).value_or(BigRational{}), {}};
                   t.expect_that(inside_factor(linear(half) * linear(z(3)) * poly({1, 0, 1})), [&](const std::optional<ExactComplexPoly>& f) { return f == std::optional{linear(half)}; }, "z - 1/2");
                   t.expect_that(inside_factor(poly({-1, 0, 2}) * linear(z(2)) * poly({0, 1})), [&](const std::optional<ExactComplexPoly>& f) { return f == std::optional{(poly({-1, 0, 2}) * poly({0, 1})).scaled(half)}; }, "z (z^2 - 1/2), whose zeros are not rational");
+                  // z^2 - 101 z + 99 has the zero 0.99 inside. The nearest whole coefficients are those of z - 1, which divides the product too.
+                  t.expect_that(inside_factor(poly({99, -101, 1}) * linear(z(1))), [&](const std::optional<ExactComplexPoly>& f) { return f == std::optional<ExactComplexPoly>{}; }, "0.99.. and not 1");
                   t.expect_that(inside_factor(lehmer()), [&](const std::optional<ExactComplexPoly>& f) { return f == std::optional<ExactComplexPoly>{}; }, "Lehmer: not rational");
                   t.expect_that(inside_factor(poly({3, 1})), [&](const std::optional<ExactComplexPoly>& f) { return f == std::optional{poly({1})}; }, "none inside: 1");
                   t.expect_error(inside_factor({}), MathError::domain_error, "0");
