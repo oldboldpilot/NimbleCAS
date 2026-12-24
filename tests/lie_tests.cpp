@@ -3,6 +3,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.matrix;
 import nimblecas.ratpoly;
 import nimblecas.lie;
@@ -19,8 +20,12 @@ using nimblecas::Rational;
 using nimblecas::structure_constants;
 using nimblecas::testing::TestContext;
 using nimblecas::testing::TestSuite;
+using nimblecas::zip_results;
 
 namespace {
+
+// The fallback is no right answer, so a check that meets it fails.
+auto ratio(std::int64_t n, std::int64_t d) -> Rational { return Rational::make(n, d).value_or(Rational::from_int(-987654321)); }
 
 [[nodiscard]] auto ri(std::int64_t v) -> Rational {
     return Rational::from_int(v);
@@ -38,7 +43,7 @@ namespace {
         }
         r.push_back(std::move(rr));
     }
-    return Matrix::from_rows(std::move(r)).value();
+    return Matrix::from_rows(std::move(r)).value_or(Matrix::zero(0, 0));
 }
 
 // The standard so(3) ~ su(2) generators L_x, L_y, L_z (real antisymmetric 3x3).
@@ -71,11 +76,10 @@ auto main() -> int {
               [](TestContext& t) {
                   // [A,A] = 0 for any square A.
                   auto a = mat({{1, 2}, {3, 4}});
-                  t.expect(lie_bracket(a, a).value() == Matrix::zero(2, 2), "[A,A] = 0");
+                  t.expect_that(lie_bracket(a, a), [&](const auto& value) { return value == Matrix::zero(2, 2); }, "[A,A] = 0");
 
                   // Anything commuting with the identity brackets to zero: [A,I] = 0.
-                  t.expect(lie_bracket(a, Matrix::identity(2)).value() == Matrix::zero(2, 2),
-                           "[A,I] = 0");
+                  t.expect_that(lie_bracket(a, Matrix::identity(2)), [&](const auto& value) { return value == Matrix::zero(2, 2); }, "[A,I] = 0");
 
                   // Non-square or mismatched-order operands -> domain_error.
                   t.expect(lie_bracket(mat({{1, 2, 3}}), a) == std::unexpected(MathError::domain_error),
@@ -89,18 +93,19 @@ auto main() -> int {
                   const auto ly = so3_y();
                   const auto lz = so3_z();
                   // Cyclic: [L_x,L_y] = L_z, [L_y,L_z] = L_x, [L_z,L_x] = L_y.
-                  t.expect(lie_bracket(lx, ly).value() == lz, "[L_x,L_y] = L_z");
-                  t.expect(lie_bracket(ly, lz).value() == lx, "[L_y,L_z] = L_x");
-                  t.expect(lie_bracket(lz, lx).value() == ly, "[L_z,L_x] = L_y");
+                  t.expect(lie_bracket(lx, ly) == lz, "[L_x,L_y] = L_z");
+                  t.expect(lie_bracket(ly, lz) == lx, "[L_y,L_z] = L_x");
+                  t.expect(lie_bracket(lz, lx) == ly, "[L_z,L_x] = L_y");
               })
         .test("antisymmetry",
               [](TestContext& t) {
                   auto a = mat({{1, 2}, {3, 4}});
                   auto b = mat({{0, -1}, {5, 2}});
-                  const auto ab = lie_bracket(a, b).value();
-                  const auto ba = lie_bracket(b, a).value();
-                  // [A,B] = -[B,A]  <=>  [A,B] + [B,A] = 0.
-                  t.expect(ab.add(ba).value() == Matrix::zero(2, 2), "[A,B] = -[B,A]");
+                  t.with(zip_results(lie_bracket(a, b), lie_bracket(b, a)), "lie_bracket gives a value", [&](const auto& made) {
+                      const auto& [ab, ba] = made;
+                      // [A,B] = -[B,A]  <=>  [A,B] + [B,A] = 0.
+                      t.expect_that(ab.add(ba), [&](const auto& value) { return value == Matrix::zero(2, 2); }, "[A,B] = -[B,A]");
+                  });
               })
         .test("bilinearity",
               [](TestContext& t) {
@@ -108,16 +113,16 @@ auto main() -> int {
                   auto a = mat({{1, 0}, {2, -1}});
                   auto b = mat({{0, 3}, {1, 1}});
                   auto c = mat({{2, 1}, {0, 4}});
-                  const Rational sa = Rational::make(2, 1).value();
-                  const Rational sb = Rational::make(-3, 1).value();
+                  const Rational sa = ratio(2, 1);
+                  const Rational sb = ratio(-3, 1);
 
-                  const auto lhs_arg = a.scale(sa).value().add(b.scale(sb).value()).value();
-                  const auto lhs = lie_bracket(lhs_arg, c).value();
-
-                  const auto rhs = lie_bracket(a, c).value().scale(sa).value()
-                                 .add(lie_bracket(b, c).value().scale(sb).value())
-                                 .value();
-                  t.expect(lhs == rhs, "[aA+bB, C] = a[A,C] + b[B,C]");
+                  t.with(a.scale(sa) + b.scale(sb), "the sum gives a value", [&](const auto& lhs_arg) {
+                      t.with(lie_bracket(lhs_arg, c), "lie_bracket gives a value", [&](const auto& lhs) {
+                          t.with(lie_bracket(a, c).and_then([&](const auto& value) { return value.scale(sa); }) + lie_bracket(b, c).and_then([&](const auto& value) { return value.scale(sb); }), "the sum gives a value", [&](const auto& rhs) {
+                              t.expect(lhs == rhs, "[aA+bB, C] = a[A,C] + b[B,C]");
+                          });
+                      });
+                  });
               })
         .test("jacobi_identity",
               [](TestContext& t) {
@@ -128,51 +133,53 @@ auto main() -> int {
                        mat({{0, 1, 0}, {1, 0, 2}, {0, 0, 1}}),
                        mat({{1, 1, 1}, {0, 2, 0}, {1, 0, 3}})}};
                   for (const auto& [a, b, c] : triples) {
-                      const auto bc = lie_bracket(b, c).value();
-                      const auto ca = lie_bracket(c, a).value();
-                      const auto ab = lie_bracket(a, b).value();
-                      const auto t1 = lie_bracket(a, bc).value();
-                      const auto t2 = lie_bracket(b, ca).value();
-                      const auto t3 = lie_bracket(c, ab).value();
-                      const auto sum = t1.add(t2).value().add(t3).value();
-                      t.expect(sum == Matrix::zero(a.rows(), a.cols()), "Jacobi identity holds");
+                      t.with(zip_results(lie_bracket(b, c), lie_bracket(c, a), lie_bracket(a, b)), "lie_bracket gives a value", [&](const auto& made) {
+                          const auto& [bc, ca, ab] = made;
+                          t.with(zip_results(lie_bracket(a, bc), lie_bracket(b, ca), lie_bracket(c, ab)), "lie_bracket gives a value", [&](const auto& made) {
+                              const auto& [t1, t2, t3] = made;
+                              t.with(t1.add(t2) + t3, "the sum gives a value", [&](const auto& sum) {
+                                  t.expect(sum == Matrix::zero(a.rows(), a.cols()), "Jacobi identity holds");
+                              });
+                          });
+                      });
                   }
               })
         .test("structure_constants_levi_civita",
               [](TestContext& t) {
                   auto sc = structure_constants(so3_basis());
                   t.expect(sc.has_value(), "so(3) basis is closed -> structure constants exist");
-                  const auto& c = sc.value();
-                  t.expect(c.dimension() == 3, "so(3) has dimension 3");
+                  t.with(sc, "sc has a value", [&](const auto& c) {
+                      t.expect(c.dimension() == 3, "so(3) has dimension 3");
 
-                  // c^k_ij must equal the Levi-Civita symbol epsilon_{ijk}.
-                  const auto epsilon = [](std::size_t i, std::size_t j, std::size_t k) -> std::int64_t {
-                      if (i == j || j == k || i == k) {
-                          return 0;
-                      }
-                      // Sign of the permutation (i,j,k) of (0,1,2).
-                      const bool even = (i == 0 && j == 1 && k == 2) ||
-                                        (i == 1 && j == 2 && k == 0) ||
-                                        (i == 2 && j == 0 && k == 1);
-                      return even ? 1 : -1;
-                  };
-                  bool all_match = true;
-                  for (std::size_t i = 0; i < 3; ++i) {
-                      for (std::size_t j = 0; j < 3; ++j) {
-                          for (std::size_t k = 0; k < 3; ++k) {
-                              if (!(c.at(i, j, k) == ri(epsilon(i, j, k)))) {
-                                  all_match = false;
+                      // c^k_ij must equal the Levi-Civita symbol epsilon_{ijk}.
+                      const auto epsilon = [](std::size_t i, std::size_t j, std::size_t k) -> std::int64_t {
+                          if (i == j || j == k || i == k) {
+                              return 0;
+                          }
+                          // Sign of the permutation (i,j,k) of (0,1,2).
+                          const bool even = (i == 0 && j == 1 && k == 2) ||
+                                            (i == 1 && j == 2 && k == 0) ||
+                                            (i == 2 && j == 0 && k == 1);
+                          return even ? 1 : -1;
+                      };
+                      bool all_match = true;
+                      for (std::size_t i = 0; i < 3; ++i) {
+                          for (std::size_t j = 0; j < 3; ++j) {
+                              for (std::size_t k = 0; k < 3; ++k) {
+                                  if (!(c.at(i, j, k) == ri(epsilon(i, j, k)))) {
+                                      all_match = false;
+                                  }
                               }
                           }
                       }
-                  }
-                  t.expect(all_match, "c^k_ij = epsilon_{ijk} for so(3)");
+                      t.expect(all_match, "c^k_ij = epsilon_{ijk} for so(3)");
 
-                  // Spot checks of the named relations.
-                  t.expect(c.at(0, 1, 2) == ri(1), "c^z_xy = 1");
-                  t.expect(c.at(1, 0, 2) == ri(-1), "c^z_yx = -1 (antisymmetry)");
-                  t.expect(c.at(0, 1, 0) == ri(0) && c.at(0, 1, 1) == ri(0),
-                           "[L_x,L_y] has no L_x or L_y component");
+                      // Spot checks of the named relations.
+                      t.expect(c.at(0, 1, 2) == ri(1), "c^z_xy = 1");
+                      t.expect(c.at(1, 0, 2) == ri(-1), "c^z_yx = -1 (antisymmetry)");
+                      t.expect(c.at(0, 1, 0) == ri(0) && c.at(0, 1, 1) == ri(0),
+                               "[L_x,L_y] has no L_x or L_y component");
+                  });
               })
         .test("structure_constants_not_closed",
               [](TestContext& t) {
@@ -186,34 +193,36 @@ auto main() -> int {
                   const auto basis = so3_basis();
                   // For so(3) the adjoint representation coincides with the defining rep:
                   // ad_{L_x} (as a matrix in this basis) equals L_x itself, etc.
-                  t.expect(adjoint_matrix(so3_x(), basis).value() == so3_x(),
+                  t.expect(adjoint_matrix(so3_x(), basis) == so3_x(),
                            "ad_{L_x} = L_x in the so(3) basis");
-                  t.expect(adjoint_matrix(so3_y(), basis).value() == so3_y(),
+                  t.expect(adjoint_matrix(so3_y(), basis) == so3_y(),
                            "ad_{L_y} = L_y in the so(3) basis");
-                  t.expect(adjoint_matrix(so3_z(), basis).value() == so3_z(),
+                  t.expect(adjoint_matrix(so3_z(), basis) == so3_z(),
                            "ad_{L_z} = L_z in the so(3) basis");
 
                   // ad_X acts as a linear operator: (ad_{L_x}) applied to the coordinate
                   // vector of L_y (= e_1) yields the coordinates of [L_x,L_y] = L_z (= e_2).
-                  const auto ad_x = adjoint_matrix(so3_x(), basis).value();
-                  auto e1 = mat({{0}, {1}, {0}});
-                  const auto image = ad_x.multiply(e1).value();
-                  t.expect(image == mat({{0}, {0}, {1}}), "ad_{L_x}(L_y) = L_z in coordinates");
+                  t.with(adjoint_matrix(so3_x(), basis), "adjoint_matrix gives a value", [&](const auto& ad_x) {
+                      auto e1 = mat({{0}, {1}, {0}});
+                      t.with(ad_x.multiply(e1), "multiply gives a value", [&](const auto& image) {
+                          t.expect(image == mat({{0}, {0}, {1}}), "ad_{L_x}(L_y) = L_z in coordinates");
+                      });
+                  });
               })
         .test("killing_form_so3",
               [](TestContext& t) {
                   const auto basis = so3_basis();
                   // so(3) is compact simple: its Killing form is K(L_i,L_j) = -2 delta_ij.
-                  t.expect(killing_form(so3_x(), so3_x(), basis).value() == ri(-2),
+                  t.expect(killing_form(so3_x(), so3_x(), basis) == ri(-2),
                            "K(L_x,L_x) = -2");
-                  t.expect(killing_form(so3_y(), so3_y(), basis).value() == ri(-2),
+                  t.expect(killing_form(so3_y(), so3_y(), basis) == ri(-2),
                            "K(L_y,L_y) = -2");
-                  t.expect(killing_form(so3_z(), so3_z(), basis).value() == ri(-2),
+                  t.expect(killing_form(so3_z(), so3_z(), basis) == ri(-2),
                            "K(L_z,L_z) = -2");
                   // Off-diagonal entries vanish.
-                  t.expect(killing_form(so3_x(), so3_y(), basis).value() == ri(0),
+                  t.expect(killing_form(so3_x(), so3_y(), basis) == ri(0),
                            "K(L_x,L_y) = 0");
-                  t.expect(killing_form(so3_y(), so3_z(), basis).value() == ri(0),
+                  t.expect(killing_form(so3_y(), so3_z(), basis) == ri(0),
                            "K(L_y,L_z) = 0");
               })
         .test("lie_series_low_order_transform",
@@ -226,17 +235,18 @@ auto main() -> int {
                   auto expected = mat({{1, -1}, {1, -1}});
 
                   // Order 2 already captures every non-zero term.
-                  t.expect(lie_series(l, f, ri(1), 2).value() == expected,
+                  t.expect(lie_series(l, f, ri(1), 2) == expected,
                            "truncated Lie series (order 2) matches hand computation");
                   // Higher order adds only zero terms — the result is unchanged.
-                  t.expect(lie_series(l, f, ri(1), 5).value() == expected,
+                  t.expect(lie_series(l, f, ri(1), 5) == expected,
                            "series is stable past the nilpotency index");
 
                   // Order 0 is just f; order 1 is f + t[L,f].
-                  t.expect(lie_series(l, f, ri(1), 0).value() == f, "order 0 Lie series = f");
-                  t.expect(lie_series(l, f, ri(1), 1).value() ==
-                               f.add(lie_bracket(l, f).value()).value(),
-                           "order 1 Lie series = f + [L,f]");
+                  t.expect(lie_series(l, f, ri(1), 0) == f, "order 0 Lie series = f");
+                  t.expect_that(zip_results(lie_series(l, f, ri(1), 1), f + lie_bracket(l, f)), [&](const auto& made) {
+                      const auto& [first, second] = made;
+                      return first == second;
+                  }, "order 1 Lie series = f + [L,f]");
               })
         .test("adjoint_action_equals_conjugation",
               [](TestContext& t) {
@@ -245,12 +255,14 @@ auto main() -> int {
                   // (I+L) f (I-L) once `order` clears ad_L's nilpotency index.
                   auto l = mat({{0, 1}, {0, 0}});
                   auto f = mat({{1, 2}, {3, 4}});
-                  const auto exp_l = Matrix::identity(2).add(l).value();          // I + L
-                  const auto exp_neg = Matrix::identity(2).subtract(l).value();   // I - L
-                  const auto conj = exp_l.multiply(f).value().multiply(exp_neg).value();
-
-                  t.expect(adjoint_action_series(l, f, 6).value() == conj,
-                           "Ad_{exp L} f series = exp(L) f exp(-L)");
+                  t.with(Matrix::identity(2).add(l), "add gives a value", [&](const auto& exp_l) {  // I + L
+                      t.with(Matrix::identity(2).subtract(l), "subtract gives a value", [&](const auto& exp_neg) {  // I - L
+                          t.with(exp_l.multiply(f) * exp_neg, "the product gives a value", [&](const auto& conj) {
+                              t.expect(adjoint_action_series(l, f, 6) == conj,
+                                       "Ad_{exp L} f series = exp(L) f exp(-L)");
+                          });
+                      });
+                  });
               })
         .test("domain_errors",
               [](TestContext& t) {

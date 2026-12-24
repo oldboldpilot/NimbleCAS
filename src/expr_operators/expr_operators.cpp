@@ -5,6 +5,7 @@ module nimblecas.expr_operators;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
 import nimblecas.ratpoly;
@@ -146,14 +147,9 @@ auto rewritten_call(const std::string& name, const Expr& argument) -> Expr {
 auto rewritten(const Expr& e) -> Result<Expr> {
     const auto all = [](const std::vector<Expr>& parts) -> Result<std::vector<Expr>> {
         std::vector<Expr> out;
-        for (const Expr& part : parts) {
-            const auto next = rewritten(part);
-            if (!next) {
-                return make_error<std::vector<Expr>>(next.error());
-            }
-            out.push_back(*next);
-        }
-        return out;
+        return try_for_each(parts, [&](const Expr& part) -> Result<void> {
+            return rewritten(part).transform([&](const auto& next) { out.push_back(next); });
+        }).and_then([&]() -> Result<std::vector<Expr>> { return std::move(out); });
     };
     if (const auto sum = get_ref<AddNode>(e.node().value)) {
         return all(sum->get().terms).transform([](std::vector<Expr> terms) { return Expr::sum(std::move(terms)); });
@@ -207,19 +203,16 @@ auto collect(const Expr& e, std::span<const std::string> variables) -> Result<Po
     }
     if (const auto sum = get_ref<AddNode>(e.node().value)) {
         PolynomialTerms out;
-        for (const Expr& term : sum->get().terms) {
-            auto part = collect(term, variables);
-            if (!part) {
-                return part;
-            }
-            for (const auto& [m, c] : *part) {
-                const auto [place, fresh] = out.try_emplace(m, c);
-                if (!fresh) {
-                    place->second = place->second + c;
+        return try_for_each(sum->get().terms, [&](const Expr& term) -> Result<void> {
+            return collect(term, variables).transform([&](const auto& part) {
+                for (const auto& [m, c] : part) {
+                    const auto [place, fresh] = out.try_emplace(m, c);
+                    if (!fresh) {
+                        place->second = place->second + c;
+                    }
                 }
-            }
-        }
-        return out;
+            });
+        }).and_then([&]() -> Result<PolynomialTerms> { return std::move(out); });
     }
     if (const auto product = get_ref<MulNode>(e.node().value)) {
         Result<PolynomialTerms> out{PolynomialTerms{{none, Expr::integer(1)}}};
@@ -265,19 +258,16 @@ auto collect_exponentials(const Expr& e, const Expr& x) -> Result<std::vector<Po
     const Expr zero = Expr::integer(0);
     const auto times = [](const Terms& a, const Terms& b) -> Result<Terms> {
         Terms out;
-        for (const auto& [c, n, k] : a) {
-            for (const auto& [d, m, l] : b) {
+        return try_for_each(a, [&](const auto& entry) -> Result<void> {
+            const auto& [c, n, k] = entry;
+            return try_for_each(b, [&](const auto& entry) -> Result<void> {
+                const auto& [d, m, l] = entry;
                 if (n + m > kMaxDegree || out.size() > kMaxTerms) {
-                    return make_error<Terms>(MathError::not_implemented);
+                    return make_error<void>(MathError::not_implemented);
                 }
-                const auto rate = simplify(k + l);
-                if (!rate) {
-                    return make_error<Terms>(rate.error());
-                }
-                merge_term(out, {.coefficient = c * d, .power = n + m, .rate = *rate});
-            }
-        }
-        return out;
+                return simplify(k + l).transform([&](const auto& rate) { merge_term(out, {.coefficient = c * d, .power = n + m, .rate = rate}); });
+            });
+        }).and_then([&]() -> Result<Terms> { return std::move(out); });
     };
     const Terms one{{.coefficient = Expr::integer(1), .power = 0, .rate = zero}};
     if (free_of(e, x)) {
@@ -288,14 +278,9 @@ auto collect_exponentials(const Expr& e, const Expr& x) -> Result<std::vector<Po
     }
     if (const auto sum = get_ref<AddNode>(e.node().value)) {
         Terms out;
-        for (const Expr& term : sum->get().terms) {
-            const auto part = collect_exponentials(term, x);
-            if (!part) {
-                return part;
-            }
-            std::ranges::for_each(*part, [&](const PolynomialExponential& t) { merge_term(out, t); });
-        }
-        return out;
+        return try_for_each(sum->get().terms, [&](const Expr& term) -> Result<void> {
+            return collect_exponentials(term, x).transform([&](auto part) { std::ranges::for_each(part, [&](const PolynomialExponential& t) { merge_term(out, t); }); });
+        }).and_then([&]() -> Result<std::vector<PolynomialExponential>> { return std::move(out); });
     }
     if (const auto product = get_ref<MulNode>(e.node().value)) {
         Result<Terms> out{one};
@@ -392,16 +377,14 @@ auto constant_in(const Expr& e, std::string_view name) -> std::optional<Expr> {
 auto polynomial_terms(const Expr& e, std::span<const std::string> variables) -> Result<PolynomialTerms> {
     return collect(e, variables).and_then([](const PolynomialTerms& terms) -> Result<PolynomialTerms> {
         PolynomialTerms out;
-        for (const auto& [m, c] : terms) {
-            const auto simple = simplify(c).and_then(expand);
-            if (!simple) {
-                return make_error<PolynomialTerms>(simple.error());
-            }
-            if (!vanishes(*simple)) {
-                out.emplace(m, *simple);
-            }
-        }
-        return out;
+        return try_for_each(terms, [&](const auto& entry) -> Result<void> {
+            const auto& [m, c] = entry;
+            return simplify(c).and_then(expand).transform([&](const auto& simple) {
+                if (!vanishes(simple)) {
+                    out.emplace(m, simple);
+                }
+            });
+        }).and_then([&]() -> Result<PolynomialTerms> { return std::move(out); });
     });
 }
 
@@ -410,16 +393,14 @@ auto exponential_terms(const Expr& e, std::string_view name) -> Result<std::vect
         .and_then([&](const Expr& f) { return collect_exponentials(f, Expr::symbol(std::string{name})); })
         .and_then([](const std::vector<PolynomialExponential>& terms) -> Result<std::vector<PolynomialExponential>> {
             std::vector<PolynomialExponential> out;
-            for (const auto& [c, n, k] : terms) {
-                const auto simple = elementary_form(c);
-                if (!simple) {
-                    return make_error<std::vector<PolynomialExponential>>(simple.error());
-                }
-                if (!vanishes(*simple)) {
-                    out.push_back({.coefficient = *simple, .power = n, .rate = k});
-                }
-            }
-            return out;
+            return try_for_each(terms, [&](const auto& entry) -> Result<void> {
+                const auto& [c, n, k] = entry;
+                return elementary_form(c).transform([&](const auto& simple) {
+                    if (!vanishes(simple)) {
+                        out.push_back({.coefficient = simple, .power = n, .rate = k});
+                    }
+                });
+            }).and_then([&]() -> Result<std::vector<PolynomialExponential>> { return std::move(out); });
         });
 }
 

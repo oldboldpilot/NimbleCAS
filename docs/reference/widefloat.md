@@ -16,8 +16,11 @@ A `WideReal` is a value of fixed size with ordinary operators; it does not alloc
 | `WideReal::defined()`, `is_zero()`, `negative()`, `exponent()` | state and binary exponent |
 | `WideReal::to_double()`, `rounded()` | nearest double; `rounded()` returns a `Result<double>` |
 | `WideReal::abs()`, `scaled(n)`, `nearest_integer()` | |
+| `truncated(words)` of both types | the number without the bits below its highest 64 `words`, for a computation that needs fewer bits |
 | `wide_pi()`, `wide_ln2()`, `wide_euler_gamma()` | the constants |
 | `wide_sqrt`, `wide_exp`, `wide_log`, `wide_pow` | real, and complex for `WideComplex` where overloaded |
+| `wide_sqrt(x, words)` | a root with a relative error below 2^(8 - 64 words), in less time |
+| `wide_gauss_legendre(n)` | shared pointer to a `WideGaussRule`: the `nodes`, ascending, and `weights` of the n-point Gauss rule on [-1, 1]. No nodes for n = 0 and n > 1000 |
 | `wide_sinh`, `wide_cosh` | hyperbolic functions, real |
 | `WideSinCos` | struct with the fields `sin` and `cos` |
 | `wide_sincos(x)`, `wide_sincos_pi(x)` | `WideSinCos`; the second takes sin(pi x), cos(pi x) |
@@ -43,6 +46,29 @@ max(1, |psi|). `wide_reciprocal_gamma` is entire and exactly 0 at the poles of G
 A number is undefined when it comes from a non-finite double, a division by zero, a function outside
 its domain, or a binary exponent beyond +-2^40. A magnitude below 2^-(2^40) becomes 0. Every operation
 on an undefined number is undefined.
+
+`wide_gauss_legendre` keeps every rule that it computes. The absolute error of nodes and weights is below 2^-490.
+
+The first approximation of a root, a logarithm or an angle is the `double` function of the platform. So the last
+of the 512 bits can differ between platforms; the bounds above hold on all.
+
+## Time
+
+Nanoseconds for one operation with full 512-bit arguments, on one core of the build server (clang 23, `-O3`):
+
+| Operation | Real | Complex |
+|---|---|---|
+| `+` and `-` | 17 and 23 | |
+| `*` | 33 | 173 |
+| `/` | 97; 33 by a double | 495 |
+| `wide_sqrt` | 642 | 1566 |
+| `wide_exp` | 2839 | |
+| `wide_log` | 3518 | 8040 |
+| `wide_sincos` | 3471 | |
+| `wide_atan2` | 4267 | |
+| `wide_reciprocal_gamma` | | 55203 |
+
+Where fewer bits are enough, `truncated` operands make the work shorter: the low words are 0, and products skip them.
 
 Other modules: `nimblecas.bigfloat` has any precision and correct rounding, but it allocates
 and has no transcendental functions.
@@ -77,9 +103,9 @@ functions, Gamma, and edges. The reference values are from mpmath 1.3 at 170 dig
 are checked by hand. A value is accepted when its difference from the reference is zero or below 2^-480
 relative to the reference modulus; the references carry 497 bits.
 
-`tests/fuzz/widefloat_fuzz.cpp` runs four laws and twenty single-function checks, 100 cases each. The arithmetic is compared with
+`tests/fuzz/widefloat_fuzz.cpp` runs five laws and 21 single-function checks, 100 cases each. The arithmetic is compared with
 `nimblecas.bigfloat` at 700 bits. The exponential, the trigonometric and the power functions are checked
 against their addition theorems and against each other (for example exp and log, sinh and cosh, and
 sqrt as a power). The Gamma law checks the recurrence of the reciprocal Gamma and of psi, and the
-duplication formula for the reciprocal Gamma. Arguments include NaN and infinities, which must give
+duplication formula for the reciprocal Gamma. The Gauss rules must integrate every power below degree 2n exactly. Arguments include NaN and infinities, which must give
 either an undefined number or a value that rounds without surprise.

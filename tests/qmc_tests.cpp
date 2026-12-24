@@ -475,5 +475,29 @@ auto main() -> int {
                   t.expect(!n0.has_value() && n0 == std::unexpected(nimblecas::MathError::domain_error),
                            "qmc_integrate(N 0) yields domain_error");
               })
+        .test("the_largest_arguments_are_refused",
+              [](TestContext& t) {
+                  using nimblecas::MathError;
+                  constexpr auto most = std::numeric_limits<std::uint64_t>::max();
+                  const auto f = [](std::span<const double> x) { return x[0]; };
+                  const auto exact = [](std::span<const Rational> x) -> nimblecas::Result<Rational> { return x[0]; };
+                  t.expect_error(qmc_integrate(f, 1, most), MathError::not_implemented, "qmc_integrate, N");
+                  t.expect_error(qmc_integrate(f, most, 1), MathError::not_implemented, "qmc_integrate, dimension");
+                  t.expect_error(qmc_integrate_exact(exact, 1, most), MathError::overflow, "qmc_integrate_exact, N");
+                  t.expect_error(qmc_integrate_exact(exact, 1, most / 2), MathError::not_implemented, "qmc_integrate_exact, half of N");
+                  t.expect_error(rqmc_integrate(f, 1, 1, most, 1), MathError::not_implemented, "rqmc_integrate, replications");
+                  t.expect_error(rqmc_integrate(f, 1, most, 2, 1), MathError::not_implemented, "rqmc_integrate, N");
+                  t.expect_error(parallel_qmc_integrate(f, 1, most), MathError::not_implemented, "parallel_qmc_integrate, N");
+                  t.expect_error(parallel_rqmc_integrate(f, 1, 1, most, 1), MathError::not_implemented, "parallel_rqmc_integrate");
+                  t.expect_error(rqmc_shard(f, 1, 1, most, 0, 1, 1), MathError::not_implemented, "rqmc_shard, replications");
+                  t.expect_error(halton_point_rational(1, most), MathError::not_implemented, "halton_point_rational");
+                  t.expect_error(nimblecas::halton_point(1, most), MathError::not_implemented, "halton_point");
+                  t.expect_error(hammersley_point_rational(1, 2, most), MathError::not_implemented, "hammersley_point_rational");
+                  t.expect_error(nimblecas::hammersley_point(1, 2, most), MathError::not_implemented, "hammersley_point");
+                  t.expect_error(sobol_point_rational(1, most), MathError::domain_error, "sobol_point_rational");
+                  t.expect_error(nimblecas::sobol_point(1, most), MathError::domain_error, "sobol_point");
+                  t.expect_that(rqmc_shard(f, 1, 4, 9, 5, most, 1), [](const RqmcShardResult& r) { return r.estimates.size() == 1; },
+                                "one replication for a shard among the largest number of them");
+              })
         .run();
 }

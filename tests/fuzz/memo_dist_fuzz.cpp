@@ -233,21 +233,19 @@ auto table(std::size_t shards, std::size_t entries, std::size_t max_value, const
 
 auto file_table(const std::string& s, std::size_t max_value) -> Result<std::size_t> {
     const Scratch scratch{s.size() + 1};
-    auto memo = FileMemo::create(scratch.path(), max_value);
-    if (!memo) {
-        return make_error<std::size_t>(memo.error());
-    }
-    DistributedMemo& table = **memo;
-    const auto value = std::as_bytes(std::span{s});
-    const auto published = table.publish(content_key(value), value, value);
-    const auto found = table.lookup(content_key(value), value);
-    if (!published || !found) {
-        return make_error<std::size_t>(MathError::domain_error);
-    }
-    return (*memo)->size() + table.name().size() +
-           static_cast<std::size_t>(table.stats().publishes) +
-           static_cast<std::size_t>((*memo)->good_prefix_bytes()) +
-           static_cast<std::size_t>((*memo)->log_was_damaged());
+    return FileMemo::create(scratch.path(), max_value).and_then([&](const auto& memo) -> Result<std::size_t> {
+        DistributedMemo& table = *memo;
+        const auto value = std::as_bytes(std::span{s});
+        const auto published = table.publish(content_key(value), value, value);
+        const auto found = table.lookup(content_key(value), value);
+        if (!published || !found) {
+            return make_error<std::size_t>(MathError::domain_error);
+        }
+        return (memo)->size() + table.name().size() +
+               static_cast<std::size_t>(table.stats().publishes) +
+               static_cast<std::size_t>((memo)->good_prefix_bytes()) +
+               static_cast<std::size_t>((memo)->log_was_damaged());
+    });
 }
 
 }  // namespace

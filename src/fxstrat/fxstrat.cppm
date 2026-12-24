@@ -62,81 +62,25 @@ struct CarryTrade {
     double time{1.0};             // horizon in years
 
     // Nominal interest pickup rate (foreign − domestic); the carry earned if FX is flat.
-    [[nodiscard]] auto carry_rate() const noexcept -> double { return rate_invest - rate_borrow; }
+    [[nodiscard]] constexpr auto carry_rate() const noexcept -> double { return rate_invest - rate_borrow; }
 
     // P&L in domestic currency if the pair is at `spot_exit` at the horizon:
     //   (notional/spot_entry)·e^{r_invest·T}·spot_exit − notional·e^{r_borrow·T}.
-    [[nodiscard]] auto pnl_at(double spot_exit) const noexcept -> double {
+    [[nodiscard]] constexpr auto pnl_at(double spot_exit) const noexcept -> double {
         const double foreign_grown = (notional / spot_entry) * std::exp(rate_invest * time);
         return foreign_grown * spot_exit - notional * std::exp(rate_borrow * time);
     }
     // The exit spot at which P&L == 0 — exactly the CIP forward (uncovered interest parity):
     //   spot_entry·e^{(r_borrow − r_invest)·T}.
-    [[nodiscard]] auto breakeven_spot() const noexcept -> double {
+    [[nodiscard]] constexpr auto breakeven_spot() const noexcept -> double {
         return spot_entry * std::exp((rate_borrow - rate_invest) * time);
     }
 
-    [[nodiscard]] auto with_notional(double n) const -> CarryTrade { auto c = *this; c.notional = n; return c; }
-    [[nodiscard]] auto with_borrow(double r) const -> CarryTrade { auto c = *this; c.rate_borrow = r; return c; }
-    [[nodiscard]] auto with_invest(double r) const -> CarryTrade { auto c = *this; c.rate_invest = r; return c; }
-    [[nodiscard]] auto with_spot(double s) const -> CarryTrade { auto c = *this; c.spot_entry = s; return c; }
-    [[nodiscard]] auto with_time(double t) const -> CarryTrade { auto c = *this; c.time = t; return c; }
+    [[nodiscard]] constexpr auto with_notional(double n) const -> CarryTrade { auto c = *this; c.notional = n; return c; }
+    [[nodiscard]] constexpr auto with_borrow(double r) const -> CarryTrade { auto c = *this; c.rate_borrow = r; return c; }
+    [[nodiscard]] constexpr auto with_invest(double r) const -> CarryTrade { auto c = *this; c.rate_invest = r; return c; }
+    [[nodiscard]] constexpr auto with_spot(double s) const -> CarryTrade { auto c = *this; c.spot_entry = s; return c; }
+    [[nodiscard]] constexpr auto with_time(double t) const -> CarryTrade { auto c = *this; c.time = t; return c; }
 };
-
-}  // namespace nimblecas::fxstrat
-
-// ===========================================================================
-// Implementation.
-// ===========================================================================
-namespace nimblecas::fxstrat {
-
-namespace {
-// A value that is not a number comes from inputs outside the formula; an infinite one from a
-// result too large for a double.
-[[nodiscard]] auto finite_result(double value) -> Result<double> {
-    if (std::isnan(value)) { return make_error<double>(MathError::domain_error); }
-    if (std::isinf(value)) { return make_error<double>(MathError::overflow); }
-    return value;
-}
-
-[[nodiscard]] auto all_finite(std::initializer_list<double> values) -> bool {
-    return std::ranges::all_of(values, [](double v) { return std::isfinite(v); });
-}
-}  // namespace
-
-auto garman_kohlhagen(bool is_call, double spot, double strike, double rate_domestic,
-                      double rate_foreign, double vol, double time) -> Result<double> {
-    // GK == Black-Scholes with q := foreign rate. Reuse pricing wholesale.
-    const auto spec = pricing::OptionSpec{}
-                          .with_spot(spot)
-                          .with_strike(strike)
-                          .with_rate(rate_domestic)
-                          .with_dividend(rate_foreign)
-                          .with_volatility(vol)
-                          .with_expiry(time)
-                          .with_type(is_call ? pricing::OptionType::call : pricing::OptionType::put);
-    return pricing::black_scholes_price(spec);
-}
-
-auto cip_forward(double spot, double rate_domestic, double rate_foreign, double time)
-    -> Result<double> {
-    if (!(spot > 0.0) || !(time >= 0.0) ||
-        !all_finite({spot, time, rate_domestic, rate_foreign})) {
-        return make_error<double>(MathError::domain_error);
-    }
-    return finite_result(spot * std::exp((rate_domestic - rate_foreign) * time));
-}
-
-auto forward_points(double spot, double rate_domestic, double rate_foreign, double time)
-    -> Result<double> {
-    return cip_forward(spot, rate_domestic, rate_foreign, time)
-        .and_then([spot](double f) { return finite_result(f - spot); });
-}
-
-auto covered_interest_arbitrage(double spot, double forward_market, double rate_domestic,
-                                double rate_foreign, double time) -> Result<double> {
-    return cip_forward(spot, rate_domestic, rate_foreign, time)
-        .and_then([forward_market](double f) { return finite_result(forward_market - f); });
-}
 
 }  // namespace nimblecas::fxstrat

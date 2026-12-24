@@ -4,9 +4,11 @@
 
 module nimblecas.lie;
 
+import nimblecas.railway;
 import nimblecas.bigmatrix;
 import nimblecas.bigratpoly;
 import nimblecas.bigrational;
+import nimblecas.matexp;
 
 namespace nimblecas {
 namespace {
@@ -23,20 +25,16 @@ namespace {
 [[nodiscard]] auto narrow(const BigMatrix& m) -> Result<Matrix> {
     std::vector<std::vector<Rational>> rows(m.rows());
     std::size_t i = 0;
-    for (std::vector<Rational>& row : rows) {
-        for (std::size_t j = 0; j < m.cols(); ++j) {
-            auto entry = narrow(m.at(i, j));
-            if (!entry) {
-                return make_error<Matrix>(entry.error());
-            }
-            row.push_back(*entry);
+    return try_for_each(rows, [&](std::vector<Rational>& row) -> Result<void> {
+        return try_for_each(std::views::iota(0UZ, m.cols()), [&](std::size_t j) -> Result<void> {
+            return narrow(m.at(i, j)).transform([&](const auto& entry) { row.push_back(entry); });
+        }).transform([&] { ++i; });
+    }).and_then([&]() -> Result<Matrix> {
+        if (rows.empty()) {
+            return Matrix::zero(0, 0);
         }
-        ++i;
-    }
-    if (rows.empty()) {
-        return Matrix::zero(0, 0);
-    }
-    return Matrix::from_rows(std::move(rows));
+        return Matrix::from_rows(std::move(rows));
+    });
 }
 
 [[nodiscard]] auto widen(const Matrix& m) -> Result<BigMatrix> {
@@ -47,15 +45,11 @@ namespace {
 }
 
 [[nodiscard]] auto bracket_of(const BigMatrix& a, const BigMatrix& b) -> Result<BigMatrix> {
-    auto ab = a.multiply(b);
-    if (!ab) {
-        return ab;
-    }
-    auto ba = b.multiply(a);
-    if (!ba) {
-        return ba;
-    }
-    return ab->subtract(*ba);  // AB - BA
+    return a.multiply(b).and_then([&](const auto& ab) -> Result<BigMatrix> {
+        return b.multiply(a).and_then([&](const auto& ba) -> Result<BigMatrix> {
+            return ab.subtract(ba);  // AB - BA
+        });
+    });
 }
 
 // A basis with each matrix written as one column of d^2 entries, and the normal equations
@@ -96,42 +90,33 @@ struct Span {
     if (basis.size() > kMaxLieBasis) {
         return make_error<Span>(MathError::not_implemented);
     }
-    for (const Matrix& x : basis) {
-        auto wide = widen(x);
-        if (!wide) {
-            return make_error<Span>(wide.error());
+    return try_for_each(basis, [&](const Matrix& x) -> Result<void> {
+        return widen(x).transform([&](auto wide) { span.elements.push_back(std::move(wide)); });
+    }).and_then([&]() -> Result<Span> {
+        if (basis.empty()) {
+            return std::move(span);
         }
-        span.elements.push_back(*std::move(wide));
-    }
-    if (basis.empty()) {
-        return span;
-    }
-    std::vector<std::vector<BigRational>> rows;
-    for (std::size_t i = 0; i < order; ++i) {
-        for (std::size_t j = 0; j < order; ++j) {
-            std::vector<BigRational> row;
-            for (const BigMatrix& x : span.elements) {
-                row.push_back(x.at(i, j));
+        std::vector<std::vector<BigRational>> rows;
+        for (std::size_t i = 0; i < order; ++i) {
+            for (std::size_t j = 0; j < order; ++j) {
+                std::vector<BigRational> row;
+                for (const BigMatrix& x : span.elements) {
+                    row.push_back(x.at(i, j));
+                }
+                rows.push_back(std::move(row));
             }
-            rows.push_back(std::move(row));
         }
-    }
-    auto columns = BigMatrix::from_rows(std::move(rows));
-    if (!columns) {
-        return make_error<Span>(columns.error());
-    }
-    auto transposed = columns->transpose();
-    if (!transposed) {
-        return make_error<Span>(transposed.error());
-    }
-    auto gram = transposed->multiply(*columns);
-    if (!gram) {
-        return make_error<Span>(gram.error());
-    }
-    span.columns = *std::move(columns);
-    span.transposed = *std::move(transposed);
-    span.gram = *std::move(gram);
-    return span;
+        return BigMatrix::from_rows(std::move(rows)).and_then([&](auto columns) -> Result<Span> {
+            return columns.transpose().and_then([&](auto transposed) -> Result<Span> {
+                return transposed.multiply(columns).and_then([&](auto gram) -> Result<Span> {
+                    span.columns = std::move(columns);
+                    span.transposed = std::move(transposed);
+                    span.gram = std::move(gram);
+                    return std::move(span);
+                });
+            });
+        });
+    });
 }
 
 // The coordinates of `target` in the basis, or domain_error when it is not in the span or the
@@ -145,54 +130,33 @@ struct Span {
         }
         return make_error<Out>(MathError::domain_error);
     }
-    auto wanted = column_of(target);
-    if (!wanted) {
-        return make_error<Out>(wanted.error());
-    }
-    auto rhs = span.transposed.multiply(*wanted);
-    if (!rhs) {
-        return make_error<Out>(rhs.error());
-    }
-    auto solution = span.gram.solve(*rhs);
-    if (!solution) {
-        return make_error<Out>(solution.error());
-    }
-    auto rebuilt = span.columns.multiply(*solution);
-    if (!rebuilt) {
-        return make_error<Out>(rebuilt.error());
-    }
-    if (!(*rebuilt == *wanted)) {
-        return make_error<Out>(MathError::domain_error);  // not in the span
-    }
-    Out out;
-    for (std::size_t k = 0; k < span.size; ++k) {
-        out.push_back(solution->at(k, 0));
-    }
-    return out;
+    return column_of(target).and_then([&](const auto& wanted) -> Result<Out> {
+        return span.transposed.multiply(wanted).and_then([&](const auto& rhs) { return span.gram.solve(rhs); }).and_then([&](const auto& solution) -> Result<Out> {
+            return span.columns.multiply(solution).and_then([&](const auto& rebuilt) -> Result<Out> {
+                if (!(rebuilt == wanted)) {
+                    return make_error<Out>(MathError::domain_error);  // not in the span
+                }
+                Out out;
+                for (std::size_t k = 0; k < span.size; ++k) {
+                    out.push_back(solution.at(k, 0));
+                }
+                return std::move(out);
+            });
+        });
+    });
 }
 
 // ad_x in the basis of the span.
 [[nodiscard]] auto adjoint_of(const BigMatrix& x, const Span& span) -> Result<BigMatrix> {
     std::vector<std::vector<BigRational>> columns;
-    for (const BigMatrix& element : span.elements) {
-        auto bracket = bracket_of(x, element);
-        if (!bracket) {
-            return bracket;
+    return try_for_each(span.elements, [&](const BigMatrix& element) -> Result<void> {
+        return bracket_of(x, element).and_then([&](const auto& bracket) { return coordinates(span, bracket); }).transform([&](auto c) { columns.push_back(std::move(c)); });
+    }).and_then([&]() -> Result<BigMatrix> {
+        if (columns.empty()) {
+            return BigMatrix::zero(0, 0);
         }
-        auto c = coordinates(span, *bracket);
-        if (!c) {
-            return make_error<BigMatrix>(c.error());
-        }
-        columns.push_back(*std::move(c));
-    }
-    if (columns.empty()) {
-        return BigMatrix::zero(0, 0);
-    }
-    auto transposed = BigMatrix::from_rows(std::move(columns));
-    if (!transposed) {
-        return transposed;
-    }
-    return transposed->transpose();
+        return BigMatrix::from_rows(std::move(columns)).and_then([&](const auto& transposed) -> Result<BigMatrix> { return transposed.transpose(); });
+    });
 }
 
 }  // namespace
@@ -201,46 +165,27 @@ auto lie_bracket(const Matrix& a, const Matrix& b) -> Result<Matrix> {
     if (!square_same_order(a, b)) {
         return make_error<Matrix>(MathError::domain_error);
     }
-    auto wa = widen(a);
-    auto wb = widen(b);
-    if (!wa || !wb) {
-        return make_error<Matrix>(!wa ? wa.error() : wb.error());
-    }
-    auto bracket = bracket_of(*wa, *wb);
-    if (!bracket) {
-        return make_error<Matrix>(bracket.error());
-    }
-    return narrow(*bracket);
+    return zip_results(widen(a), widen(b)).and_then(unpacked([&](const auto& wa, const auto& wb) -> Result<Matrix> { return bracket_of(wa, wb).and_then([&](const auto& bracket) -> Result<Matrix> { return narrow(bracket); }); }));
 }
 
 auto structure_constants(const std::vector<Matrix>& basis) -> Result<StructureConstants> {
     using Out = StructureConstants;
     const std::size_t n = basis.size();
-    auto span = span_of(basis, basis.empty() ? 0 : basis.front().rows());
-    if (!span) {
-        return make_error<Out>(span.error());
-    }
-    std::vector<Rational> data;  // [i][j][k], in that order
-    for (const BigMatrix& x : span->elements) {
-        for (const BigMatrix& y : span->elements) {
-            auto bracket = bracket_of(x, y);
-            if (!bracket) {
-                return make_error<Out>(bracket.error());
-            }
-            auto c = coordinates(*span, *bracket);  // domain_error if not closed
-            if (!c) {
-                return make_error<Out>(c.error());
-            }
-            for (const BigRational& value : *c) {
-                auto entry = narrow(value);
-                if (!entry) {
-                    return make_error<Out>(entry.error());
-                }
-                data.push_back(*entry);
-            }
-        }
-    }
-    return StructureConstants{n, std::move(data)};
+    return span_of(basis, basis.empty() ? 0 : basis.front().rows()).and_then([&](const auto& span) -> Result<Out> {
+        std::vector<Rational> data;  // [i][j][k], in that order
+        return try_for_each(span.elements, [&](const BigMatrix& x) -> Result<void> {
+            return try_for_each(span.elements, [&](const BigMatrix& y) -> Result<void> {
+                return bracket_of(x, y).and_then([&](const auto& bracket) {
+                    // domain_error if not closed
+                    return coordinates(span, bracket);
+                }).and_then([&](const auto& c) -> Result<void> {
+                    return try_for_each(c, [&](const BigRational& value) -> Result<void> {
+                        return narrow(value).transform([&](const auto& entry) { data.push_back(entry); });
+                    });
+                });
+            });
+        }).and_then([&]() -> Result<Out> { return StructureConstants{n, std::move(data)}; });
+    });
 }
 
 auto adjoint_matrix(const Matrix& x, const std::vector<Matrix>& basis) -> Result<Matrix> {
@@ -250,19 +195,9 @@ auto adjoint_matrix(const Matrix& x, const std::vector<Matrix>& basis) -> Result
     if (!square_same_order(x, basis.front())) {
         return make_error<Matrix>(MathError::domain_error);
     }
-    auto span = span_of(basis, x.rows());
-    if (!span) {
-        return make_error<Matrix>(span.error());
-    }
-    auto wide = widen(x);
-    if (!wide) {
-        return make_error<Matrix>(wide.error());
-    }
-    auto ad = adjoint_of(*wide, *span);
-    if (!ad) {
-        return make_error<Matrix>(ad.error());
-    }
-    return narrow(*ad);
+    return span_of(basis, x.rows()).and_then([&](const auto& span) -> Result<Matrix> {
+        return widen(x).and_then([&](const auto& wide) { return adjoint_of(wide, span); }).and_then([&](const auto& ad) -> Result<Matrix> { return narrow(ad); });
+    });
 }
 
 auto killing_form(const Matrix& x, const Matrix& y, const std::vector<Matrix>& basis)
@@ -273,29 +208,19 @@ auto killing_form(const Matrix& x, const Matrix& y, const std::vector<Matrix>& b
     if (!square_same_order(x, basis.front()) || !square_same_order(y, basis.front())) {
         return make_error<Rational>(MathError::domain_error);
     }
-    auto span = span_of(basis, x.rows());
-    if (!span) {
-        return make_error<Rational>(span.error());
-    }
-    auto wx = widen(x);
-    auto wy = widen(y);
-    if (!wx || !wy) {
-        return make_error<Rational>(!wx ? wx.error() : wy.error());
-    }
-    auto ad_x = adjoint_of(*wx, *span);
-    auto ad_y = adjoint_of(*wy, *span);
-    if (!ad_x || !ad_y) {
-        return make_error<Rational>(!ad_x ? ad_x.error() : ad_y.error());
-    }
-    auto product = ad_x->multiply(*ad_y);
-    if (!product) {
-        return make_error<Rational>(product.error());
-    }
-    BigRational trace;
-    for (std::size_t i = 0; i < product->rows(); ++i) {
-        trace = trace.add(product->at(i, i));
-    }
-    return narrow(trace);
+    return span_of(basis, x.rows()).and_then([&](const auto& span) -> Result<Rational> {
+        return zip_results(widen(x), widen(y)).and_then(unpacked([&](const auto& wx, const auto& wy) -> Result<Rational> {
+            return zip_results(adjoint_of(wx, span), adjoint_of(wy, span)).and_then(unpacked([&](const auto& ad_x, const auto& ad_y) -> Result<Rational> {
+                return ad_x.multiply(ad_y).and_then([&](const auto& product) -> Result<Rational> {
+                    BigRational trace;
+                    for (std::size_t i = 0; i < product.rows(); ++i) {
+                        trace = trace.add(product.at(i, i));
+                    }
+                    return narrow(trace);
+                });
+            }));
+        }));
+    });
 }
 
 auto exponential_map(const Matrix& a, std::int64_t terms) -> Result<Matrix> {
@@ -309,47 +234,36 @@ auto lie_series(const Matrix& l, const Matrix& f, const Rational& t, std::int64_
     if (!square_same_order(l, f) || order < 0) {
         return make_error<Matrix>(MathError::domain_error);
     }
-    auto wl = widen(l);
-    auto wf = widen(f);
-    if (!wl || !wf) {
-        return make_error<Matrix>(!wl ? wl.error() : wf.error());
-    }
-    const BigRational step = BigRationalPoly::from_ratpoly(RationalPoly::constant(t))
-                                 .coefficient(0);
-    const BigMatrix zero = BigMatrix::zero(wf->rows(), wf->cols());
-    // bracket_k = [L, bracket_{k-1}] and coefficient_k = coefficient_{k-1} t / k. Once either
-    // vanishes every later term does, whatever the order asked for.
-    BigMatrix result = *wf;
-    BigMatrix bracket = *wf;
-    BigRational coefficient = BigRational::from_int(1);
-    for (std::int64_t k = 1; k <= order; ++k) {
-        auto next = bracket_of(*wl, bracket);
-        if (!next) {
-            return make_error<Matrix>(next.error());
-        }
-        bracket = *std::move(next);
-        auto ratio = coefficient.multiply(step).divide(BigRational::from_int(k));
-        if (!ratio) {
-            return make_error<Matrix>(ratio.error());
-        }
-        coefficient = *std::move(ratio);
-        if (bracket == zero || coefficient.is_zero()) {
-            break;
-        }
-        if (k > kMaxLieTerms) {
-            return make_error<Matrix>(MathError::not_implemented);
-        }
-        auto term = bracket.scale(coefficient);
-        if (!term) {
-            return make_error<Matrix>(term.error());
-        }
-        auto sum = result.add(*term);
-        if (!sum) {
-            return make_error<Matrix>(sum.error());
-        }
-        result = *std::move(sum);
-    }
-    return narrow(result);
+    return zip_results(widen(l), widen(f)).and_then(unpacked([&](const auto& wl, const auto& wf) -> Result<Matrix> {
+        const BigRational step = BigRationalPoly::from_ratpoly(RationalPoly::constant(t))
+                                     .coefficient(0);
+        const BigMatrix zero = BigMatrix::zero(wf.rows(), wf.cols());
+        // bracket_k = [L, bracket_{k-1}] and coefficient_k = coefficient_{k-1} t / k. Once either
+        // vanishes every later term does, whatever the order asked for.
+        BigMatrix result = wf;
+        BigMatrix bracket = wf;
+        BigRational coefficient = BigRational::from_int(1);
+        // From 0, since order + 1 may not fit.
+        return try_find_first(std::views::iota(std::int64_t{0}, order), [&](std::int64_t before) -> Result<std::optional<bool>> {
+            const std::int64_t k = before + 1;
+            return bracket_of(wl, bracket).and_then([&](auto next) -> Result<std::optional<bool>> {
+                bracket = std::move(next);
+                return coefficient.multiply(step).divide(BigRational::from_int(k)).and_then([&](auto ratio) -> Result<std::optional<bool>> {
+                    coefficient = std::move(ratio);
+                    if (bracket == zero || coefficient.is_zero()) {
+                        return true;
+                    }
+                    if (k > kMaxLieTerms) {
+                        return make_error<std::optional<bool>>(MathError::not_implemented);
+                    }
+                    return bracket.scale(coefficient).and_then([&](const auto& term) { return result.add(term); }).and_then([&](auto sum) -> Result<std::optional<bool>> {
+                        result = std::move(sum);
+                        return {};
+                    });
+                });
+            });
+        }).and_then([&](const auto&) -> Result<Matrix> { return narrow(result); });
+    }));
 }
 
 auto adjoint_action_series(const Matrix& l, const Matrix& f, std::int64_t order)

@@ -51,12 +51,12 @@ auto main() -> int {
               [](TestContext& t) {
                   const Positions order{5, 3, 1, 0, 4, 2};
                   t.expect(suffix_array("banana") == order, "suffix array");
-                  t.expect(common_prefixes("banana", order).value() == Lengths{0, 1, 3, 0, 0, 2}, "common prefixes");
+                  t.expect(common_prefixes("banana", order) == Lengths{0, 1, 3, 0, 0, 2}, "common prefixes");
                   t.expect(!common_prefixes("banana", Positions{0, 1, 2, 3, 4, 5}) && !common_prefixes("ab", Positions{0, 0}), "refused");
-                  t.expect(suffix_array_search("banana", order, "ana").value() == Positions{1, 3}, "search");
+                  t.expect(suffix_array_search("banana", order, "ana") == Positions{1, 3}, "search");
                   t.expect(longest_repeated("banana") == "ana" && longest_repeated("abc").empty(), "repeated");
                   t.expect(burrows_wheeler("banana") == Transformed{.last = "nnbaaa", .row = 3}, "transform");
-                  t.expect(inverse_burrows_wheeler({.last = "nnbaaa", .row = 3}).value() == "banana", "inverse");
+                  t.expect(inverse_burrows_wheeler({.last = "nnbaaa", .row = 3}) == "banana", "inverse");
                   t.expect(!inverse_burrows_wheeler({.last = "ab", .row = 0}) && !inverse_burrows_wheeler({.last = "a", .row = 1}), "no transform");
                   const SuffixAutomaton banana("banana");
                   t.expect(banana.distinct_substrings() == 15 && banana.occurrences("an") == 2 && banana.occurrences("") == 7 &&

@@ -5,6 +5,7 @@ module nimblecas.contfrac;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.ratpoly;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
@@ -46,11 +47,7 @@ __extension__ typedef __int128 Wide;
 }
 
 [[nodiscard]] auto narrow(const BigRational& v) -> Result<Rational> {
-    auto p = BigRationalPoly::constant(v).to_ratpoly();
-    if (!p) {
-        return make_error<Rational>(p.error());
-    }
-    return p->coefficient(0);
+    return BigRationalPoly::constant(v).to_ratpoly().and_then([&](const auto& p) -> Result<Rational> { return p.coefficient(0); });
 }
 
 }  // namespace
@@ -90,23 +87,19 @@ auto convergents(std::span<const std::int64_t> coeffs) -> Result<std::vector<Rat
     std::int64_t q1 = 0;
     Out out;
     out.reserve(coeffs.size());
-    for (const std::int64_t a : coeffs) {
+    return try_for_each(coeffs, [&](const std::int64_t a) -> Result<void> {
         const Wide p = static_cast<Wide>(a) * p1 + p2;
         const Wide q = static_cast<Wide>(a) * q1 + q2;
         if (!fits(p) || !fits(q)) {
-            return make_error<Out>(MathError::overflow);
+            return make_error<void>(MathError::overflow);
         }
         p2 = std::exchange(p1, static_cast<std::int64_t>(p));
         q2 = std::exchange(q1, static_cast<std::int64_t>(q));
         // make refuses -2^63 / 1, which is an integer like any other.
-        auto value = q1 == 1 ? Result<Rational>{Rational::from_int(p1)}
-                             : Rational::make(p1, q1);  // q_k == 0 only for a non-canonical list
-        if (!value) {
-            return make_error<Out>(value.error());
-        }
-        out.push_back(*value);
-    }
-    return out;
+        // q_k == 0 only for a non-canonical list
+        return (q1 == 1 ? Result<Rational>{Rational::from_int(p1)}
+                             : Rational::make(p1, q1)).transform([&](const auto& value) { out.push_back(value); });
+    }).and_then([&]() -> Result<Out> { return std::move(out); });
 }
 
 auto reconstruct(std::span<const std::int64_t> coeffs) -> Result<Rational> {
@@ -194,34 +187,30 @@ auto viskovatov(std::span<const Rational> series_coeffs) -> Result<SeriesCF> {
     n.front() = BigRational{};
     std::vector<BigRational> d{BigRational::from_int(1)};
 
-    while (!std::ranges::all_of(n, &BigRational::is_zero) && n.size() >= 2) {
+    return try_repeat([&] { return !std::ranges::all_of(n, &BigRational::is_zero) && n.size() >= 2; }, [&]() -> Result<void> {
         // shift(N): divide out one factor of x, which N(0) == 0 allows.
         std::vector<BigRational> shifted(std::next(n.begin()), n.end());
         if (shifted.front().is_zero()) {
             // The pivot is zero but the numerator is not: this C-fraction does not exist.
-            return make_error<SeriesCF>(MathError::not_implemented);
+            return make_error<void>(MathError::not_implemented);
         }
-        auto a = shifted.front().divide(d.front());
-        if (!a) {
-            return make_error<SeriesCF>(a.error());
-        }
-        auto partial = narrow(*a);
-        if (!partial) {
-            return make_error<SeriesCF>(partial.error());
-        }
-        out.a.push_back(*partial);
-        // (N, D) <- (a D - shift(N), shift(N)).
-        std::vector<BigRational> next(shifted.size());
-        std::ranges::transform(shifted, next.begin(), [](const BigRational& v) { return v.negate(); });
-        auto to = next.begin();
-        for (const BigRational& v : d | std::views::take(next.size())) {
-            *to = to->add(a->multiply(v));
-            ++to;
-        }
-        n = std::move(next);
-        d = std::move(shifted);
-    }
-    return out;
+        return shifted.front().divide(d.front()).and_then([&](const auto& a) -> Result<void> {
+            return narrow(a).and_then([&](const auto& partial) -> Result<void> {
+                out.a.push_back(partial);
+                // (N, D) <- (a D - shift(N), shift(N)).
+                std::vector<BigRational> next(shifted.size());
+                std::ranges::transform(shifted, next.begin(), [](const BigRational& v) { return v.negate(); });
+                auto to = next.begin();
+                for (const BigRational& v : d | std::views::take(next.size())) {
+                    *to = to->add(a.multiply(v));
+                    ++to;
+                }
+                n = std::move(next);
+                d = std::move(shifted);
+                return {};
+            });
+        });
+    }).and_then([&]() -> Result<SeriesCF> { return std::move(out); });
 }
 
 }  // namespace nimblecas

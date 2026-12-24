@@ -4,6 +4,7 @@ module nimblecas.regression;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.statbase;
 
 namespace nimblecas {
@@ -28,43 +29,41 @@ struct OneWay {
 [[nodiscard]] auto one_way(const SampleGroups& groups) -> Result<OneWay> {
     OneWay out;
     double count = 0.0;
-    for (const auto& g : groups) {
-        const auto mean = real_mean(g);
-        if (!mean) {
-            return make_error<OneWay>(mean.error());
+    return try_for_each(groups, [&](const auto& g) -> Result<void> {
+        return real_mean(g).transform([&](const auto& mean) {
+            out.means.push_back(mean);
+            out.sizes.push_back(static_cast<double>(g.size()));
+            count += static_cast<double>(g.size());
+        });
+    }).and_then([&]() -> Result<OneWay> {
+        const double k = static_cast<double>(groups.size());
+        if (groups.size() < 2 || !(count > k)) {
+            return make_error<OneWay>(MathError::domain_error);
         }
-        out.means.push_back(*mean);
-        out.sizes.push_back(static_cast<double>(g.size()));
-        count += static_cast<double>(g.size());
-    }
-    const double k = static_cast<double>(groups.size());
-    if (groups.size() < 2 || !(count > k)) {
-        return make_error<OneWay>(MathError::domain_error);
-    }
-    double grand = 0.0;
-    for (std::size_t i = 0; i < groups.size(); ++i) {
-        grand += out.means[i] * (out.sizes[i] / count);
-    }
-    double squares = 0.0;
-    for (std::size_t i = 0; i < groups.size(); ++i) {
-        const double d = out.means[i] - grand;
-        out.between += out.sizes[i] * d * d;
-        const auto var = real_variance(groups[i], 0);
-        if (!var) {
-            return make_error<OneWay>(var.error());
+        double grand = 0.0;
+        for (std::size_t i = 0; i < groups.size(); ++i) {
+            grand += out.means[i] * (out.sizes[i] / count);
         }
-        out.within += *var * out.sizes[i];
-        squares += (*var + out.means[i] * out.means[i]) * out.sizes[i];
-    }
-    out.df_between = k - 1.0;
-    out.df_within = count - k;
-    if (!std::isfinite(out.between) || !std::isfinite(squares)) {
-        return make_error<OneWay>(MathError::overflow);
-    }
-    if (negligible(out.within, squares)) {
-        return make_error<OneWay>(MathError::undefined_value);
-    }
-    return out;
+        double squares = 0.0;
+        return try_for_each(std::views::iota(0UZ, groups.size()), [&](std::size_t i) -> Result<void> {
+            const double d = out.means[i] - grand;
+            out.between += out.sizes[i] * d * d;
+            return real_variance(groups[i], 0).transform([&](const auto& var) {
+                out.within += var * out.sizes[i];
+                squares += (var + out.means[i] * out.means[i]) * out.sizes[i];
+            });
+        }).and_then([&]() -> Result<OneWay> {
+            out.df_between = k - 1.0;
+            out.df_within = count - k;
+            if (!std::isfinite(out.between) || !std::isfinite(squares)) {
+                return make_error<OneWay>(MathError::overflow);
+            }
+            if (negligible(out.within, squares)) {
+                return make_error<OneWay>(MathError::undefined_value);
+            }
+            return std::move(out);
+        });
+    });
 }
 
 // An effect row, tested against a residual mean square.
@@ -231,16 +230,10 @@ template <class F>
 }  // namespace
 
 auto anova_one_way(const SampleGroups& groups) -> Result<AnovaTable> {
-    const auto w = one_way(groups);
-    if (!w) {
-        return make_error<AnovaTable>(w.error());
-    }
-    const double mse = w->within / w->df_within;
-    const auto row = effect("groups", w->between, w->df_between, mse, w->df_within);
-    if (!row) {
-        return make_error<AnovaTable>(row.error());
-    }
-    return AnovaTable{{*row, residual_row(w->within, w->df_within)}};
+    return one_way(groups).and_then([&](const auto& w) -> Result<AnovaTable> {
+        const double mse = w.within / w.df_within;
+        return effect("groups", w.between, w.df_between, mse, w.df_within).and_then([&](const auto& row) -> Result<AnovaTable> { return AnovaTable{{row, residual_row(w.within, w.df_within)}}; });
+    });
 }
 
 auto anova_two_way(std::span<const TwoWayObservation> data, SumsOfSquares type)
@@ -298,11 +291,7 @@ auto anova_two_way(std::span<const TwoWayObservation> data, SumsOfSquares type)
                 row.subspan(first_b)[data[i].b - 1] = 1.0;
             }
         }
-        const auto fit = householder_least_squares(x, y);
-        if (!fit) {
-            return make_error<double>(fit.error());
-        }
-        return fit->residual_sum_squares;
+        return householder_least_squares(x, y).and_then([&](const auto& fit) -> Result<double> { return fit.residual_sum_squares; });
     };
     const auto none = rss(false, false);
     const auto only_a = rss(true, false);
@@ -320,17 +309,14 @@ auto anova_two_way(std::span<const TwoWayObservation> data, SumsOfSquares type)
     const double df_error = static_cast<double>(n - a * b);
     const double mse = residual / df_error;
     AnovaTable table;
-    for (const auto& [source, ss, df] :
-         {std::tuple{"A", ss_a, df_a}, std::tuple{"B", ss_b, df_b},
-          std::tuple{"A:B", ss_ab, df_a * df_b}}) {
-        const auto row = effect(source, ss, df, mse, df_error);
-        if (!row) {
-            return make_error<AnovaTable>(row.error());
-        }
-        table.rows.push_back(*row);
-    }
-    table.rows.push_back(residual_row(residual, df_error));
-    return table;
+    return try_for_each(std::array{std::tuple{"A", ss_a, df_a}, std::tuple{"B", ss_b, df_b},
+          std::tuple{"A:B", ss_ab, df_a * df_b}}, [&](const auto& entry) -> Result<void> {
+        const auto& [source, ss, df] = entry;
+        return effect(source, ss, df, mse, df_error).transform([&](const auto& row) { table.rows.push_back(row); });
+    }).and_then([&]() -> Result<AnovaTable> {
+        table.rows.push_back(residual_row(residual, df_error));
+        return std::move(table);
+    });
 }
 
 auto anova_repeated_measures(const RealMatrix& data) -> Result<RepeatedMeasuresAnova> {
@@ -379,47 +365,40 @@ auto anova_repeated_measures(const RealMatrix& data) -> Result<RepeatedMeasuresA
         return make_error<Out>(MathError::undefined_value);
     }
     // Box's epsilon from the covariance of the doubly centred columns.
-    const auto gram = real_product(real_transpose(centred), centred);
-    if (!gram) {
-        return make_error<Out>(gram.error());
-    }
-    double trace = 0.0;
-    double trace_square = 0.0;
-    for (std::size_t i = 0; i < k; ++i) {
-        trace += gram->at(i, i) / ss_error;
-        for (std::size_t j = 0; j < k; ++j) {
-            const double e = gram->at(i, j) / ss_error;
-            trace_square += e * e;
+    return real_product(real_transpose(centred), centred).and_then([&](const auto& gram) -> Result<Out> {
+        double trace = 0.0;
+        double trace_square = 0.0;
+        for (std::size_t i = 0; i < k; ++i) {
+            trace += gram.at(i, i) / ss_error;
+            for (std::size_t j = 0; j < k; ++j) {
+                const double e = gram.at(i, j) / ss_error;
+                trace_square += e * e;
+            }
         }
-    }
-    Out out;
-    const double df_condition = dk - 1.0;
-    const double df_error = df_condition * (dn - 1.0);
-    const double mse = ss_error / df_error;
-    const auto row = effect("condition", ss_condition, df_condition, mse, df_error);
-    if (!row) {
-        return make_error<Out>(row.error());
-    }
-    out.table.rows = {*row,
-                      {"subject", ss_subject, dn - 1.0, ss_subject / (dn - 1.0)},
-                      residual_row(ss_error, df_error)};
-    out.epsilon_greenhouse_geisser =
-        std::min(trace * trace / (df_condition * trace_square), 1.0);
-    const double eps = out.epsilon_greenhouse_geisser;
-    const double denominator = df_condition * (dn - 1.0 - df_condition * eps);
-    out.epsilon_huynh_feldt =
-        denominator > 0.0 ? std::min((dn * df_condition * eps - 2.0) / denominator, 1.0) : 1.0;
-    // With two subjects the formula can fall to zero or below; the lower bound of epsilon holds.
-    out.epsilon_huynh_feldt = std::max(out.epsilon_huynh_feldt, 1.0 / df_condition);
-    const auto gg = f_sf(row->f, df_condition * eps, df_error * eps);
-    const auto hf = f_sf(row->f, df_condition * out.epsilon_huynh_feldt,
-                         df_error * out.epsilon_huynh_feldt);
-    if (!gg || !hf) {
-        return make_error<Out>(!gg ? gg.error() : hf.error());
-    }
-    out.p_greenhouse_geisser = *gg;
-    out.p_huynh_feldt = *hf;
-    return out;
+        Out out;
+        const double df_condition = dk - 1.0;
+        const double df_error = df_condition * (dn - 1.0);
+        const double mse = ss_error / df_error;
+        return effect("condition", ss_condition, df_condition, mse, df_error).and_then([&](const auto& row) -> Result<Out> {
+            out.table.rows = {row,
+                              {"subject", ss_subject, dn - 1.0, ss_subject / (dn - 1.0)},
+                              residual_row(ss_error, df_error)};
+            out.epsilon_greenhouse_geisser =
+                std::min(trace * trace / (df_condition * trace_square), 1.0);
+            const double eps = out.epsilon_greenhouse_geisser;
+            const double denominator = df_condition * (dn - 1.0 - df_condition * eps);
+            out.epsilon_huynh_feldt =
+                denominator > 0.0 ? std::min((dn * df_condition * eps - 2.0) / denominator, 1.0) : 1.0;
+            // With two subjects the formula can fall to zero or below; the lower bound of epsilon holds.
+            out.epsilon_huynh_feldt = std::max(out.epsilon_huynh_feldt, 1.0 / df_condition);
+            return zip_results(f_sf(row.f, df_condition * eps, df_error * eps), f_sf(row.f, df_condition * out.epsilon_huynh_feldt,
+                                 df_error * out.epsilon_huynh_feldt)).and_then(unpacked([&](const auto& gg, const auto& hf) -> Result<Out> {
+                out.p_greenhouse_geisser = gg;
+                out.p_huynh_feldt = hf;
+                return std::move(out);
+            }));
+        });
+    });
 }
 
 auto linear_contrast(const SampleGroups& groups, std::span<const double> c)
@@ -435,30 +414,25 @@ auto linear_contrast(const SampleGroups& groups, std::span<const double> c)
         std::abs(sum) > 1e-9 * size) {
         return bad();
     }
-    const auto w = one_way(groups);
-    if (!w) {
-        return make_error<ContrastResult>(w.error());
-    }
-    ContrastResult out;
-    out.df = w->df_within;
-    double spread = 0.0;
-    for (std::size_t i = 0; i < c.size(); ++i) {
-        out.estimate += c[i] * w->means[i];
-        spread += c[i] * c[i] / w->sizes[i];
-    }
-    out.standard_error = std::sqrt(w->within / w->df_within * spread);
-    out.t = out.estimate / out.standard_error;
-    if (!std::isfinite(out.t) || !std::isfinite(out.standard_error)) {
-        return make_error<ContrastResult>(MathError::overflow);
-    }
-    const auto p = student_t_two_sided(out.t, out.df);
-    const auto s = f_sf(out.t * out.t / w->df_between, w->df_between, w->df_within);
-    if (!p || !s) {
-        return make_error<ContrastResult>(!p ? p.error() : s.error());
-    }
-    out.p_value = *p;
-    out.p_value_scheffe = *s;
-    return out;
+    return one_way(groups).and_then([&](const auto& w) -> Result<ContrastResult> {
+        ContrastResult out;
+        out.df = w.df_within;
+        double spread = 0.0;
+        for (std::size_t i = 0; i < c.size(); ++i) {
+            out.estimate += c[i] * w.means[i];
+            spread += c[i] * c[i] / w.sizes[i];
+        }
+        out.standard_error = std::sqrt(w.within / w.df_within * spread);
+        out.t = out.estimate / out.standard_error;
+        if (!std::isfinite(out.t) || !std::isfinite(out.standard_error)) {
+            return make_error<ContrastResult>(MathError::overflow);
+        }
+        return zip_results(student_t_two_sided(out.t, out.df), f_sf(out.t * out.t / w.df_between, w.df_between, w.df_within)).and_then(unpacked([&](const auto& p, const auto& s) -> Result<ContrastResult> {
+            out.p_value = p;
+            out.p_value_scheffe = s;
+            return std::move(out);
+        }));
+    });
 }
 
 auto adjust_p_values(std::span<const double> p, PAdjust method) -> Result<std::vector<double>> {
@@ -536,33 +510,29 @@ auto tukey_hsd(const SampleGroups& groups, double confidence)
     if (!confidence_ok(confidence) || groups.size() > 50) {
         return make_error<Out>(MathError::domain_error);
     }
-    const auto w = one_way(groups);
-    if (!w) {
-        return make_error<Out>(w.error());
-    }
-    const std::size_t k = groups.size();
-    const auto critical = studentized_range_quantile(confidence, k, w->df_within);
-    if (!critical) {
-        return make_error<Out>(critical.error());
-    }
-    const double mse = w->within / w->df_within;
-    Out out;
-    for (std::size_t i = 0; i < k; ++i) {
-        for (std::size_t j = i + 1; j < k; ++j) {
-            PairComparison c{.first = i, .second = j, .difference = w->means[i] - w->means[j]};
-            c.standard_error = std::sqrt(mse * (1.0 / w->sizes[i] + 1.0 / w->sizes[j]));
-            const double q = std::abs(c.difference) * std::numbers::sqrt2 / c.standard_error;
-            c.p_value = range_tail(q, k, w->df_within, true);
-            const double half = *critical * c.standard_error / std::numbers::sqrt2;
-            c.lower = c.difference - half;
-            c.upper = c.difference + half;
-            if (!std::isfinite(c.lower) || !std::isfinite(c.upper) || std::isnan(c.p_value)) {
-                return make_error<Out>(MathError::overflow);
+    return one_way(groups).and_then([&](const auto& w) -> Result<Out> {
+        const std::size_t k = groups.size();
+        return studentized_range_quantile(confidence, k, w.df_within).and_then([&](const auto& critical) -> Result<Out> {
+            const double mse = w.within / w.df_within;
+            Out out;
+            for (std::size_t i = 0; i < k; ++i) {
+                for (std::size_t j = i + 1; j < k; ++j) {
+                    PairComparison c{.first = i, .second = j, .difference = w.means[i] - w.means[j]};
+                    c.standard_error = std::sqrt(mse * (1.0 / w.sizes[i] + 1.0 / w.sizes[j]));
+                    const double q = std::abs(c.difference) * std::numbers::sqrt2 / c.standard_error;
+                    c.p_value = range_tail(q, k, w.df_within, true);
+                    const double half = critical * c.standard_error / std::numbers::sqrt2;
+                    c.lower = c.difference - half;
+                    c.upper = c.difference + half;
+                    if (!std::isfinite(c.lower) || !std::isfinite(c.upper) || std::isnan(c.p_value)) {
+                        return make_error<Out>(MathError::overflow);
+                    }
+                    out.push_back(c);
+                }
             }
-            out.push_back(c);
-        }
-    }
-    return out;
+            return std::move(out);
+        });
+    });
 }
 
 auto dunnett(const SampleGroups& groups, std::size_t control, double confidence)
@@ -571,72 +541,68 @@ auto dunnett(const SampleGroups& groups, std::size_t control, double confidence)
     if (!confidence_ok(confidence) || control >= groups.size() || groups.size() > 50) {
         return make_error<Out>(MathError::domain_error);
     }
-    const auto w = one_way(groups);
-    if (!w) {
-        return make_error<Out>(w.error());
-    }
-    // T_i = (l_i Z_0 + sqrt(1 - l_i^2) Z_i) / S with l_i^2 = n_i / (n_i + n_control), so the
-    // maximum factorizes given Z_0 and S.
-    Values loading;
-    Values rest;
-    double step = 0.2;
-    for (std::size_t i = 0; i < groups.size(); ++i) {
-        if (i == control) {
-            continue;
-        }
-        const double total = w->sizes[i] + w->sizes[control];
-        loading.push_back(std::sqrt(w->sizes[i] / total));
-        rest.push_back(std::sqrt(w->sizes[control] / total));
-        step = std::min(step, 0.5 * std::sqrt(w->sizes[control] / w->sizes[i]));
-    }
-    if (step < 0.02) {
-        // A group more than 625 times the control: the quadrature is not verified there.
-        return make_error<Out>(MathError::not_implemented);
-    }
-    const auto exceed = [&](double d) {
-        const auto integrand = [&](double z) {
-            double log_inside = 0.0;
-            for (std::size_t i = 0; i < loading.size(); ++i) {
-                const double outside = phi_cdf(-(d + loading[i] * z) / rest[i]) +
-                                       phi_cdf((loading[i] * z - d) / rest[i]);
-                log_inside += std::log1p(-std::min(outside, 1.0));
+    return one_way(groups).and_then([&](const auto& w) -> Result<Out> {
+        // T_i = (l_i Z_0 + sqrt(1 - l_i^2) Z_i) / S with l_i^2 = n_i / (n_i + n_control), so the
+        // maximum factorizes given Z_0 and S.
+        Values loading;
+        Values rest;
+        double step = 0.2;
+        for (std::size_t i = 0; i < groups.size(); ++i) {
+            if (i == control) {
+                continue;
             }
-            return phi_density(z) * -std::expm1(log_inside);
+            const double total = w.sizes[i] + w.sizes[control];
+            loading.push_back(std::sqrt(w.sizes[i] / total));
+            rest.push_back(std::sqrt(w.sizes[control] / total));
+            step = std::min(step, 0.5 * std::sqrt(w.sizes[control] / w.sizes[i]));
+        }
+        if (step < 0.02) {
+            // A group more than 625 times the control: the quadrature is not verified there.
+            return make_error<Out>(MathError::not_implemented);
+        }
+        const auto exceed = [&](double d) {
+            const auto integrand = [&](double z) {
+                double log_inside = 0.0;
+                for (std::size_t i = 0; i < loading.size(); ++i) {
+                    const double outside = phi_cdf(-(d + loading[i] * z) / rest[i]) +
+                                           phi_cdf((loading[i] * z - d) / rest[i]);
+                    log_inside += std::log1p(-std::min(outside, 1.0));
+                }
+                return phi_density(z) * -std::expm1(log_inside);
+            };
+            const double reach = 9.0 + std::min(d, 80.0);
+            return trapezoid(-reach, reach, step, integrand);
         };
-        const double reach = 9.0 + std::min(d, 80.0);
-        return trapezoid(-reach, reach, step, integrand);
-    };
-    const auto tail = [&](double d) {
-        if (d <= 0.0) {
-            return 1.0;
-        }
-        const double v = studentize(std::min(d, 1e150), w->df_within, [&](double t) {
-            return t > 80.0 ? 0.0 : exceed(t);
+        const auto tail = [&](double d) {
+            if (d <= 0.0) {
+                return 1.0;
+            }
+            const double v = studentize(std::min(d, 1e150), w.df_within, [&](double t) {
+                return t > 80.0 ? 0.0 : exceed(t);
+            });
+            return std::clamp(v, 0.0, 1.0);
+        };
+        return solve_tail(tail, 1.0 - confidence).and_then([&](const auto& critical) -> Result<Out> {
+            const double mse = w.within / w.df_within;
+            Out out;
+            for (std::size_t i = 0; i < groups.size(); ++i) {
+                if (i == control) {
+                    continue;
+                }
+                PairComparison c{.first = i, .second = control,
+                                 .difference = w.means[i] - w.means[control]};
+                c.standard_error = std::sqrt(mse * (1.0 / w.sizes[i] + 1.0 / w.sizes[control]));
+                c.p_value = tail(std::abs(c.difference) / c.standard_error);
+                c.lower = c.difference - critical * c.standard_error;
+                c.upper = c.difference + critical * c.standard_error;
+                if (!std::isfinite(c.lower) || !std::isfinite(c.upper) || std::isnan(c.p_value)) {
+                    return make_error<Out>(MathError::overflow);
+                }
+                out.push_back(c);
+            }
+            return std::move(out);
         });
-        return std::clamp(v, 0.0, 1.0);
-    };
-    const auto critical = solve_tail(tail, 1.0 - confidence);
-    if (!critical) {
-        return make_error<Out>(critical.error());
-    }
-    const double mse = w->within / w->df_within;
-    Out out;
-    for (std::size_t i = 0; i < groups.size(); ++i) {
-        if (i == control) {
-            continue;
-        }
-        PairComparison c{.first = i, .second = control,
-                         .difference = w->means[i] - w->means[control]};
-        c.standard_error = std::sqrt(mse * (1.0 / w->sizes[i] + 1.0 / w->sizes[control]));
-        c.p_value = tail(std::abs(c.difference) / c.standard_error);
-        c.lower = c.difference - *critical * c.standard_error;
-        c.upper = c.difference + *critical * c.standard_error;
-        if (!std::isfinite(c.lower) || !std::isfinite(c.upper) || std::isnan(c.p_value)) {
-            return make_error<Out>(MathError::overflow);
-        }
-        out.push_back(c);
-    }
-    return out;
+    });
 }
 
 }  // namespace nimblecas

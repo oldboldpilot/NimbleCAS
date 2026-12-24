@@ -22,7 +22,7 @@ using Numbers = std::vector<i64>;
 using Points = std::vector<PlanePoint>;
 
 auto holds(bool condition, std::string_view what) -> fuzz::Verdict { return condition ? fuzz::pass() : fuzz::Verdict{std::string{what}}; }
-auto q(i64 n, i64 d = 1) -> BigRational { return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value(); }
+auto q(i64 n, i64 d = 1) -> BigRational { return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value_or(BigRational::from_int(-987654321)); }
 auto z(i64 n) -> RootSum { return RootSum::from_int(n); }
 // Mostly -4 to 4, sometimes a fraction.
 auto coordinate(i64 r) -> RootSum { return RootSum::from_rational(r % 90 >= 72 ? q(r % 9 - 4, r % 5 + 1) : q(r % 9 - 4)); }
@@ -36,13 +36,14 @@ auto rational_points(const Numbers& raw) -> Points {
 // With sqrt(2) added to some coordinates. For functions that need no root of a sum.
 auto points_with_roots(const Numbers& raw) -> Points {
     Points out = rational_points(raw);
-    const RootSum root = RootSum::root_of(q(2)).value();
-    for (std::size_t i = 0; i < out.size(); ++i) {
-        if (raw[i] % 7 == 0) {
-            out[i].x = out[i].x + root;
+    return RootSum::root_of(q(2)).transform([&](const RootSum& root) -> Points {
+        for (std::size_t i = 0; i < out.size(); ++i) {
+            if (raw[i] % 7 == 0) {
+                out[i].x = out[i].x + root;
+            }
         }
-    }
-    return out;
+        return out;
+    }).value_or(Points{});
 }
 auto line_of(const Numbers& raw, std::size_t first) -> PlaneLine {
     const auto part = std::span{raw}.subspan(first, 3);
@@ -71,11 +72,14 @@ auto points_laws(const Numbers& raw) -> fuzz::Verdict {
 }
 auto distances(const Numbers& raw) -> fuzz::Verdict {
     const Points p = rational_points(raw);
-    const RootSum a = distance_between(p[0], p[1]).value();
-    const RootSum b = distance_between(p[1], p[2]).value();
-    const RootSum c = distance_between(p[0], p[2]).value();
+    const auto a = distance_between(p[0], p[1]);
+    const auto b = distance_between(p[1], p[2]);
+    const auto c = distance_between(p[0], p[2]);
+    if (!a || !b || !c) { return "distance_between gives an error"; }
     const bool flat = on_segment(p[0], p[2], p[1]);
-    return holds(a.sign() >= 0 && square(a) == squared_distance(p[0], p[1]) && a + b >= c && (a + b == c) == flat && plane_point(p[0].x.rational().value(), p[0].y.rational().value()) == p[0], "triangle inequality");
+    const auto x = p[0].x.rational();
+    const auto y = p[0].y.rational();
+    return holds(a->sign() >= 0 && square(*a) == squared_distance(p[0], p[1]) && *a + *b >= *c && (*a + *b == *c) == flat && x && y && plane_point(*x, *y) == p[0], "triangle inequality");
 }
 auto circle_laws(const Numbers& raw) -> fuzz::Verdict {
     const Points p = points_with_roots(raw);
@@ -84,8 +88,20 @@ auto circle_laws(const Numbers& raw) -> fuzz::Verdict {
         const bool few = p[0] == p[1] || p[1] == p[2] || p[0] == p[2];
         return holds(k == kDomain && on_one_circle(std::span{p}.first(3)) == few, "a line");
     }
-    const auto on_k = [&](const PlanePoint& x) { return power_of_point(*k, x).value().is_zero(); };
-    if (!on_k(p[0]) || !on_k(p[1]) || !on_k(p[2])) {
+    const auto on_k = [&](const PlanePoint& x) { return power_of_point(*k, x).transform([&](const auto& value) { return value.is_zero(); }); };
+    const auto on_k_result = on_k(p[0]);
+    if (!on_k_result) { return "on_k gives an error"; }
+    if (!*on_k_result) {
+        return "the circle through three points";
+    }
+    const auto on_k_result_2 = on_k(p[1]);
+    if (!on_k_result_2) { return "on_k gives an error"; }
+    if (!*on_k_result_2) {
+        return "the circle through three points";
+    }
+    const auto on_k_result_3 = on_k(p[2]);
+    if (!on_k_result_3) { return "on_k gives an error"; }
+    if (!*on_k_result_3) {
         return "the circle through three points";
     }
     const PlaneCircle d = circle_on_diameter(p[0], p[1]);
@@ -117,8 +133,9 @@ auto segment_laws(const Numbers& raw) -> fuzz::Verdict {
         return "whether they meet";
     }
     // The nearest point: no nearer one at either end or in the direction of the segment.
-    const PlanePoint n = nearest_on_segment(p[0], p[1], p[2]).value();
-    return holds(on_segment(p[0], p[1], n) && dot(n, p[2], p[0]).sign() <= 0 && dot(n, p[2], p[1]).sign() <= 0, "nearest");
+    const auto n = nearest_on_segment(p[0], p[1], p[2]);
+    if (!n) { return "nearest_on_segment gives an error"; }
+    return holds(on_segment(p[0], p[1], *n) && dot(*n, p[2], p[0]).sign() <= 0 && dot(*n, p[2], p[1]).sign() <= 0, "nearest");
 }
 auto line_laws(const Numbers& raw) -> fuzz::Verdict {
     const Points p = points_with_roots(raw);
@@ -127,22 +144,24 @@ auto line_laws(const Numbers& raw) -> fuzz::Verdict {
     if (!proper(l)) {
         return holds(side_of_line(l, p[2]) == kDomain && foot_on_line(l, p[2]) == kDomain && mirror_in_line(l, p[2]) == kDomain && squared_distance_to_line(l, p[2]) == kDomain && !parallel_through(l, p[2]) && !perpendicular_through(l, p[2]) && same_line(l, l) == kDomain && parallel_lines(l, l) == kDomain && perpendicular_lines(l, l) == kDomain && !angle_bisectors(l, l) && concurrent_lines(std::array{l}) == kDomain, "no direction");
     }
-    const PlanePoint foot = foot_on_line(l, p[2]).value();
-    const PlaneLine down = perpendicular_through(l, p[2]).value();
-    const PlaneLine beside = parallel_through(l, p[2]).value();
-    const PlanePoint mirror = mirror_in_line(l, p[2]).value();
-    if (!on(l, foot) || !on(down, foot) || !on(down, p[2]) || !on(beside, p[2]) || perpendicular_lines(l, down) != true || parallel_lines(l, beside) != true || midpoint(mirror, p[2]) != foot || squared_distance_to_line(l, p[2]) != squared_distance(foot, p[2]) || side_of_line(l, p[2]) != value_at(l, p[2]).sign()) {
+    const auto foot = foot_on_line(l, p[2]);
+    const auto down = perpendicular_through(l, p[2]);
+    const auto beside = parallel_through(l, p[2]);
+    const auto mirror = mirror_in_line(l, p[2]);
+    if (!foot || !down || !beside || !mirror) { return "foot_on_line, perpendicular_through, parallel_through or mirror_in_line gives an error"; }
+    if (!on(l, *foot) || !on(*down, *foot) || !on(*down, p[2]) || !on(*beside, p[2]) || perpendicular_lines(l, *down) != true || parallel_lines(l, *beside) != true || midpoint(*mirror, p[2]) != *foot || squared_distance_to_line(l, p[2]) != squared_distance(*foot, p[2]) || side_of_line(l, p[2]) != value_at(l, p[2]).sign()) {
         return "foot";
     }
-    if (same_line(l, beside) != on(l, p[2])) {
+    if (same_line(l, *beside) != on(l, p[2])) {
         return "the same line";
     }
     if (p[2] == p[3]) {
         return holds(!through && !perpendicular_bisector(p[2], p[3]), "equal points");
     }
-    const PlaneLine middle = perpendicular_bisector(p[2], p[3]).value();
+    const auto middle = perpendicular_bisector(p[2], p[3]);
+    if (!middle) { return "perpendicular_bisector gives an error"; }
     const RootSum difference = squared_distance(p[4], p[2]) - squared_distance(p[4], p[3]);
-    return holds(on(*through, p[2]) && on(*through, p[3]) && side_of_line(*through, p[4]) == turn_of(p[2], p[3], p[4]) && side_of_line(middle, p[4]) == difference.sign(), "through two points");
+    return holds(on(*through, p[2]) && on(*through, p[3]) && side_of_line(*through, p[4]) == turn_of(p[2], p[3], p[4]) && side_of_line(*middle, p[4]) == difference.sign(), "through two points");
 }
 auto two_lines(const Numbers& raw) -> fuzz::Verdict {
     const PlaneLine l = line_of(raw, 0);
@@ -153,10 +172,10 @@ auto two_lines(const Numbers& raw) -> fuzz::Verdict {
     }
     const auto p = common_point(l, m);
     const auto bisectors = angle_bisectors(l, m);
-    if (*same_line(l, m)) {
-        return holds(p == kDomain && !bisectors && *parallel_lines(l, m) && concurrent_lines(std::array{l, m}) == true, "the same line");
+    if (same_line(l, m) != false) {
+        return holds(p == kDomain && !bisectors && parallel_lines(l, m) == true && concurrent_lines(std::array{l, m}) == true, "the same line");
     }
-    if (*parallel_lines(l, m) != !p->has_value() || bisectors->size() != (p->has_value() ? 2U : 1U)) {
+    if (parallel_lines(l, m) != !p->has_value() || bisectors->size() != (p->has_value() ? 2U : 1U)) {
         return "parallel";
     }
     if (p->has_value() && (!on(l, **p) || !on(m, **p) || concurrent_lines(std::array{l, m, n}) != on(n, **p))) {
@@ -167,9 +186,10 @@ auto two_lines(const Numbers& raw) -> fuzz::Verdict {
     }
     for (const PlaneLine& b : *bisectors) {
         // Any two points of the bisector are as far from l as from m.
-        const PlanePoint x = foot_on_line(b, {}).value();
-        const PlanePoint y{.x = x.x - b.b, .y = x.y + b.a};
-        if (squared_distance_to_line(l, x) != squared_distance_to_line(m, x) || squared_distance_to_line(l, y) != squared_distance_to_line(m, y)) {
+        const auto x = foot_on_line(b, {});
+        if (!x) { return "foot_on_line gives an error"; }
+        const PlanePoint y{.x = x->x - b.b, .y = x->y + b.a};
+        if (squared_distance_to_line(l, *x) != squared_distance_to_line(m, *x) || squared_distance_to_line(l, y) != squared_distance_to_line(m, y)) {
             return "bisector";
         }
     }
@@ -182,17 +202,19 @@ auto corner(const Numbers& raw) -> fuzz::Verdict {
     if (p[0] == p[1] || p[1] == p[2]) {
         return holds(angle == kDomain && !l, "no angle");
     }
-    const PlaneLine first = line_through(p[1], p[0]).value();
-    const PlanePoint mirror = mirror_in_line(*l, p[0]).value();
-    if (!on(*l, p[1]) || turn_of(p[1], mirror, p[2]) != 0 || dot(p[1], mirror, p[2]).sign() <= 0) {
+    const auto first = line_through(p[1], p[0]);
+    const auto mirror = mirror_in_line(*l, p[0]);
+    if (!first || !mirror) { return "line_through or mirror_in_line gives an error"; }
+    if (!on(*l, p[1]) || turn_of(p[1], *mirror, p[2]) != 0 || dot(p[1], *mirror, p[2]).sign() <= 0) {
         return "the bisector exchanges the rays";
     }
-    const auto known = angle_over_pi(*angle).value();
-    const double radians = angle_in_radians(*angle).value();
-    const double x = dot(p[1], p[0], p[2]).approximate().value();
-    const double y = (value_at(first, p[2])).approximate().value();
-    const double want = std::atan2(y, x) + (y < 0 ? 2 * std::numbers::pi : 0);
-    return holds(std::abs(want - radians) < 1e-13 && (!known || std::abs(known->to_double() * std::numbers::pi - radians) < 1e-13) && sum_of_angles(*angle, angle_at(p[2], p[1], p[0]).value()) == angle_of_steps(0), "angle");
+    const auto known = angle_over_pi(*angle);
+    const auto radians = angle_in_radians(*angle);
+    const auto x = dot(p[1], p[0], p[2]).approximate();
+    const auto y = (value_at(*first, p[2])).approximate();
+    if (!known || !radians || !x || !y) { return "angle_over_pi, angle_in_radians or approximate gives an error"; }
+    const double want = std::atan2(*y, *x) + (*y < 0 ? 2 * std::numbers::pi : 0);
+    return angle_at(p[2], p[1], p[0]).transform([&](const auto& value) -> fuzz::Verdict { return holds(std::abs(want - *radians) < 1e-13 && (!*known || std::abs((*known)->to_double() * std::numbers::pi - *radians) < 1e-13) && sum_of_angles(*angle, value) == angle_of_steps(0), "angle"); }).value_or(fuzz::Verdict{"angle_at gives an error"});
 }
 auto circles_and_lines(const Numbers& raw, i64 r, i64 s) -> fuzz::Verdict {
     const Points p = rational_points(raw);
@@ -205,28 +227,36 @@ auto circles_and_lines(const Numbers& raw, i64 r, i64 s) -> fuzz::Verdict {
     const auto on_k = [&](const PlanePoint& x) { return squared_distance(x, p[0]) == z(r); };
     const auto on_m = [&](const PlanePoint& x) { return squared_distance(x, p[1]) == z(s); };
     if (proper(l)) {
-        const auto common = line_meets_circle(l, k).value();
-        const int order = (squared_distance_to_line(l, p[0]).value() - z(r)).sign();
-        if (common.size() != (order > 0 ? 0U : order == 0 ? 1U : 2U) || !std::ranges::all_of(common, [&](const PlanePoint& x) { return on_k(x) && on(l, x); }) || (common.size() == 2 && !(common[0].x < common[1].x || (common[0].x == common[1].x && common[0].y < common[1].y)))) {
+        const auto common = line_meets_circle(l, k);
+        if (!common) { return "line_meets_circle gives an error"; }
+        const auto squared_distance_to_line_result = squared_distance_to_line(l, p[0]);
+        if (!squared_distance_to_line_result) { return "squared_distance_to_line gives an error"; }
+        const int order = (*squared_distance_to_line_result - z(r)).sign();
+        if (common->size() != (order > 0 ? 0U : order == 0 ? 1U : 2U) || !std::ranges::all_of(*common, [&](const PlanePoint& x) { return on_k(x) && on(l, x); }) || (common->size() == 2 && !((*common)[0].x < (*common)[1].x || ((*common)[0].x == (*common)[1].x && (*common)[0].y < (*common)[1].y)))) {
             return "line and circle";
         }
     }
     if (s < 0 || k == m) {
         return holds(circle_meets_circle(k, m) == kDomain, "no two circles");
     }
-    const auto common = circle_meets_circle(k, m).value();
-    const RootSum d = distance_between(p[0], p[1]).value();
-    const RootSum a = RootSum::root_of(q(r)).value();
-    const RootSum b = RootSum::root_of(q(s)).value();
-    const int outside = (d - a - b).sign();
-    const int inside = (d - (a > b ? a - b : b - a)).sign();
+    const auto common = circle_meets_circle(k, m);
+    const auto d = distance_between(p[0], p[1]);
+    const auto a = RootSum::root_of(q(r));
+    const auto b = RootSum::root_of(q(s));
+    if (!common || !d || !a || !b) { return "circle_meets_circle, distance_between or root_of gives an error"; }
+    const int outside = (*d - *a - *b).sign();
+    const int inside = (*d - (*a > *b ? *a - *b : *b - *a)).sign();
     const std::size_t want = outside > 0 || inside < 0 ? 0 : outside == 0 || inside == 0 ? 1 : 2;
-    if (common.size() != want || !std::ranges::all_of(common, [&](const PlanePoint& x) { return on_k(x) && on_m(x); })) {
+    if (common->size() != want || !std::ranges::all_of(*common, [&](const PlanePoint& x) { return on_k(x) && on_m(x); })) {
         return "two circles";
     }
     if (p[0] != p[1]) {
-        const PlaneLine axis = radical_axis(k, m).value();
-        if (value_at(axis, p[2]) != *power_of_point(k, p[2]) - *power_of_point(m, p[2])) {
+        const auto axis = radical_axis(k, m);
+        if (!axis) { return "radical_axis gives an error"; }
+        const auto power_of_point_result = power_of_point(k, p[2]);
+        const auto power_of_point_result_2 = power_of_point(m, p[2]);
+        if (!power_of_point_result || !power_of_point_result_2) { return "power_of_point gives an error"; }
+        if (value_at(*axis, p[2]) != *power_of_point_result - *power_of_point_result_2) {
             return "radical axis";
         }
     }
@@ -237,31 +267,35 @@ auto tangent_laws(const Numbers& raw, i64 r, i64 s) -> fuzz::Verdict {
     // Whole radii, so that the lengths stay within the kind of number.
     const PlaneCircle k{.centre = p[0], .squared_radius = z(r * r)};
     const PlaneCircle m{.centre = p[1], .squared_radius = z(s * s)};
-    const auto lines = tangents_from(k, p[2]).value();
-    const int place = power_of_point(k, p[2])->sign();
-    if (lines.size() != static_cast<std::size_t>(place + 1)) {
+    const auto lines = tangents_from(k, p[2]);
+    if (!lines) { return "tangents_from gives an error"; }
+    const auto power_of_point_result = power_of_point(k, p[2]);
+    if (!power_of_point_result) { return "power_of_point gives an error"; }
+    const int place = power_of_point_result->sign();
+    if (lines->size() != static_cast<std::size_t>(place + 1)) {
         return "number of tangents";
     }
     const auto touches = [](const PlaneLine& l, const PlaneCircle& c) { return square(value_at(l, c.centre)) == c.squared_radius * (square(l.a) + square(l.b)); };
-    if (!std::ranges::all_of(lines, [&](const PlaneLine& l) { return proper(l) && on(l, p[2]) && touches(l, k); }) || (lines.size() == 2 && *same_line(lines[0], lines[1]))) {
+    if (!std::ranges::all_of(*lines, [&](const PlaneLine& l) { return proper(l) && on(l, p[2]) && touches(l, k); }) || (lines->size() == 2 && same_line((*lines)[0], (*lines)[1]) != false)) {
         return "tangents";
     }
     if (k == m) {
         return holds(!common_tangents(k, m), "equal circles");
     }
-    const auto common = common_tangents(k, m).value();
-    const RootSum d = distance_between(p[0], p[1]).value();
-    const int outer = (d - z(std::abs(r - s))).sign();
-    const int inner = (d - z(r + s)).sign();
-    if (common.size() != static_cast<std::size_t>(p[0] == p[1] ? 0 : outer + 1 + inner + 1)) {
+    const auto common = common_tangents(k, m);
+    const auto d = distance_between(p[0], p[1]);
+    if (!common || !d) { return "common_tangents or distance_between gives an error"; }
+    const int outer = (*d - z(std::abs(r - s))).sign();
+    const int inner = (*d - z(r + s)).sign();
+    if (common->size() != static_cast<std::size_t>(p[0] == p[1] ? 0 : outer + 1 + inner + 1)) {
         return "number of common tangents";
     }
-    for (std::size_t i = 0; i < common.size(); ++i) {
-        if (!proper(common[i]) || !touches(common[i], k) || !touches(common[i], m)) {
+    for (std::size_t i = 0; i < common->size(); ++i) {
+        if (!proper((*common)[i]) || !touches((*common)[i], k) || !touches((*common)[i], m)) {
             return "common tangent";
         }
         for (std::size_t j = 0; j < i; ++j) {
-            if (*same_line(common[i], common[j])) {
+            if (same_line((*common)[i], (*common)[j]) != false) {
                 return "a tangent twice";
             }
         }
@@ -274,41 +308,56 @@ auto polar_laws(const Numbers& raw, i64 r) -> fuzz::Verdict {
     if (p[1] == p[0] || p[2] == p[0]) {
         return holds(p[1] != p[0] || (!polar_of(k, p[1]) && invert_in_circle(k, p[1]) == kDomain), "the centre");
     }
-    const PlaneLine first = polar_of(k, p[1]).value();
-    const PlaneLine second = polar_of(k, p[2]).value();
-    const PlanePoint image = invert_in_circle(k, p[1]).value();
+    const auto first = polar_of(k, p[1]);
+    const auto second = polar_of(k, p[2]);
+    const auto image = invert_in_circle(k, p[1]);
+    if (!first || !second || !image) { return "polar_of or invert_in_circle gives an error"; }
     // La Hire; the pole of the polar; the inverse is the foot of the polar.
-    return holds(on(first, p[2]) == on(second, p[1]) && pole_of(k, first) == p[1] && foot_on_line(first, p[0]) == image && invert_in_circle(k, image) == p[1] && squared_distance(p[0], image) * squared_distance(p[0], p[1]) == square(z(r)) && dot(p[0], p[1], image).sign() > 0, "polar");
+    return holds(on(*first, p[2]) == on(*second, p[1]) && pole_of(k, *first) == p[1] && foot_on_line(*first, p[0]) == *image && invert_in_circle(k, *image) == p[1] && squared_distance(p[0], *image) * squared_distance(p[0], p[1]) == square(z(r)) && dot(p[0], p[1], *image).sign() > 0, "polar");
 }
 auto steps(i64 a, i64 b) -> fuzz::Verdict {
     const PlaneAngle x = angle_of_steps(a);
     const PlaneAngle y = angle_of_steps(b);
-    const auto known = angle_over_pi(x).value();
+    const auto known = angle_over_pi(x);
+    if (!known) { return "angle_over_pi gives an error"; }
     const i64 k = (a % 24 + 24) % 24;
-    if (known != q(k, 12) || arccos_over_pi(x.cosine).value() != q(k > 12 ? 24 - k : k, 12) || std::abs(x.cosine.approximate().value() - std::cos(static_cast<double>(k) * std::numbers::pi / 12)) > 1e-15) {
+    if (*known != q(k, 12)) {
+        return "steps";
+    }
+    const auto arccos_over_pi_result = arccos_over_pi(x.cosine);
+    if (!arccos_over_pi_result) { return "arccos_over_pi gives an error"; }
+    if (*arccos_over_pi_result != q(k > 12 ? 24 - k : k, 12)) {
+        return "steps";
+    }
+    const auto approximate_result = x.cosine.approximate();
+    if (!approximate_result) { return "approximate gives an error"; }
+    if (std::abs(*approximate_result - std::cos(static_cast<double>(k) * std::numbers::pi / 12)) > 1e-15) {
         return "steps";
     }
     return holds(sum_of_angles(x, y) == angle_of_steps(k + b % 24) && sum_of_angles(x, angle_of_steps(-k)) == angle_of_steps(0), "sum");
 }
 auto cosines(i64 n, i64 d, i64 e) -> fuzz::Verdict {
-    const RootSum c = RootSum::from_rational(q(n, d)) + RootSum::root_of(q(5)).value().scale(q(e, 4));
+    const auto root_of_result = RootSum::root_of(q(5));
+    if (!root_of_result) { return "root_of gives an error"; }
+    const RootSum c = RootSum::from_rational(q(n, d)) + root_of_result->scale(q(e, 4));
     const auto part = arccos_over_pi(c);
     const auto angle = angle_of_cosine(c);
-    const double value = c.approximate().value();
+    const auto value = c.approximate();
+    if (!value) { return "approximate gives an error"; }
     if (c > z(1) || c < z(-1)) {
         return holds(part == kDomain && angle == kDomain, "outside");
     }
-    if (angle && (angle->sine.sign() < 0 || angle_over_pi(*angle).value() != part.value())) {
+    if (angle && (!part || angle->sine.sign() < 0 || angle_over_pi(*angle) != part)) {
         return "angle of a cosine";
     }
     // Against the rational numbers with small denominators, in double.
     std::optional<BigRational> want;
     for (i64 m = 0; m <= 60; ++m) {
-        if (std::abs(std::cos(static_cast<double>(m) * std::numbers::pi / 60) - value) < 1e-13) {
+        if (std::abs(std::cos(static_cast<double>(m) * std::numbers::pi / 60) - *value) < 1e-13) {
             want = q(m, 60);
         }
     }
-    return holds(part.value() == want, "arccos");
+    return part.transform([&](const auto& ratio) { return holds(ratio == want, "arccos"); }).value_or(fuzz::Verdict{"arccos_over_pi gives an error"});
 }
 
 }  // namespace

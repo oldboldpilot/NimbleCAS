@@ -5,6 +5,7 @@ module nimblecas.mechanics;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.symbolic;
 import nimblecas.diff;
 import nimblecas.simplify;
@@ -82,31 +83,20 @@ namespace {
 [[nodiscard]] auto cramer_solve(const std::vector<std::vector<Expr>>& m,
                                 const std::vector<Expr>& rhs) -> Result<std::vector<Expr>> {
     const std::size_t n = m.size();
-    auto det_m = simplify(determinant(m));
-    if (!det_m) {
-        return make_error<std::vector<Expr>>(det_m.error());
-    }
-    if (det_m->is_equivalent_to(Expr::integer(0))) {
-        return make_error<std::vector<Expr>>(MathError::not_implemented);
-    }
-    std::vector<Expr> out;
-    out.reserve(n);
-    for (std::size_t i = 0; i < n; ++i) {
-        std::vector<std::vector<Expr>> mi = m;  // copy; replace column i with rhs
-        for (std::size_t r = 0; r < n; ++r) {
-            mi[r][i] = rhs[r];
+    return simplify(determinant(m)).and_then([&](const auto& det_m) -> Result<std::vector<Expr>> {
+        if (det_m.is_equivalent_to(Expr::integer(0))) {
+            return make_error<std::vector<Expr>>(MathError::not_implemented);
         }
-        auto det_i = simplify(determinant(mi));
-        if (!det_i) {
-            return make_error<std::vector<Expr>>(det_i.error());
-        }
-        auto xi = simplify(Expr::product({*det_i, recip(*det_m)}));
-        if (!xi) {
-            return make_error<std::vector<Expr>>(xi.error());
-        }
-        out.push_back(std::move(*xi));
-    }
-    return out;
+        std::vector<Expr> out;
+        out.reserve(n);
+        return try_for_each(std::views::iota(0UZ, n), [&](std::size_t i) -> Result<void> {
+            std::vector<std::vector<Expr>> mi = m;  // copy; replace column i with rhs
+            for (std::size_t r = 0; r < n; ++r) {
+                mi[r][i] = rhs[r];
+            }
+            return simplify(determinant(mi)).and_then([&](const auto& det_i) { return simplify(Expr::product({det_i, recip(det_m)})); }).transform([&](auto xi) { out.push_back(std::move(xi)); });
+        }).and_then([&]() -> Result<std::vector<Expr>> { return std::move(out); });
+    });
 }
 
 // True when e contains none of the given velocity symbols (used to test the quadratic-in-q̇
@@ -128,79 +118,68 @@ auto legendre_transform(const Expr& lagrangian, const Coordinates& coords)
     // 1. Conjugate momenta p_i = ∂L/∂q̇_i (in the velocity variables).
     std::vector<Expr> momenta;
     momenta.reserve(n);
-    for (std::size_t i = 0; i < n; ++i) {
-        auto pi = partial(lagrangian, coords.qdot[i]);
-        if (!pi) {
-            return make_error<Hamiltonian>(pi.error());
-        }
-        momenta.push_back(std::move(*pi));
-    }
+    return try_for_each(std::views::iota(0UZ, n), [&](std::size_t i) -> Result<void> {
+        return partial(lagrangian, coords.qdot[i]).transform([&](auto pi) { momenta.push_back(std::move(pi)); });
+    }).and_then([&]() -> Result<Hamiltonian> {
 
-    // 2. Mass (Hessian) matrix M_ij = ∂p_i/∂q̇_j = ∂²L/∂q̇_i∂q̇_j. For the momentum map to be
-    //    linearly invertible here, every entry must be free of the velocities (L quadratic
-    //    in q̇). Otherwise the inversion is nonlinear — the honest not_implemented boundary.
-    std::vector<std::vector<Expr>> mass(n, std::vector<Expr>{});
-    for (std::size_t i = 0; i < n; ++i) {
-        mass[i].reserve(n);
-        for (std::size_t j = 0; j < n; ++j) {
-            auto mij = partial(momenta[i], coords.qdot[j]);
-            if (!mij) {
-                return make_error<Hamiltonian>(mij.error());
-            }
-            if (!free_of_all(*mij, coords.qdot)) {
-                return make_error<Hamiltonian>(MathError::not_implemented);
-            }
-            mass[i].push_back(std::move(*mij));
-        }
-    }
+        // 2. Mass (Hessian) matrix M_ij = ∂p_i/∂q̇_j = ∂²L/∂q̇_i∂q̇_j. For the momentum map to be
+        //    linearly invertible here, every entry must be free of the velocities (L quadratic
+        //    in q̇). Otherwise the inversion is nonlinear — the honest not_implemented boundary.
+        std::vector<std::vector<Expr>> mass(n, std::vector<Expr>{});
+        return try_for_each(std::views::iota(0UZ, n), [&](std::size_t i) -> Result<void> {
+            mass[i].reserve(n);
+            return try_for_each(std::views::iota(0UZ, n), [&](std::size_t j) -> Result<void> {
+                return partial(momenta[i], coords.qdot[j]).and_then([&](auto mij) -> Result<void> {
+                    if (!free_of_all(mij, coords.qdot)) {
+                        return make_error<void>(MathError::not_implemented);
+                    }
+                    mass[i].push_back(std::move(mij));
+                    return {};
+                });
+            });
+        }).and_then([&]() -> Result<Hamiltonian> {
 
-    // 3. Affine offsets b_i = p_i|_{q̇=0}, so that p_i = Σ_j M_ij q̇_j + b_i. The momentum
-    //    equations rearrange to M q̇ = (p_i − b_i), with p_i now the momentum SYMBOLS.
-    std::vector<Expr> rhs;
-    rhs.reserve(n);
-    for (std::size_t i = 0; i < n; ++i) {
-        Expr bi = momenta[i];
-        for (const std::string& v : coords.qdot) {
-            bi = substitute(bi, Expr::symbol(v), Expr::integer(0));
-        }
-        auto ri = simplify(sub(Expr::symbol(coords.p[i]), bi));
-        if (!ri) {
-            return make_error<Hamiltonian>(ri.error());
-        }
-        rhs.push_back(std::move(*ri));
-    }
+            // 3. Affine offsets b_i = p_i|_{q̇=0}, so that p_i = Σ_j M_ij q̇_j + b_i. The momentum
+            //    equations rearrange to M q̇ = (p_i − b_i), with p_i now the momentum SYMBOLS.
+            std::vector<Expr> rhs;
+            rhs.reserve(n);
+            return try_for_each(std::views::iota(0UZ, n), [&](std::size_t i) -> Result<void> {
+                Expr bi = momenta[i];
+                for (const std::string& v : coords.qdot) {
+                    bi = substitute(bi, Expr::symbol(v), Expr::integer(0));
+                }
+                return simplify(sub(Expr::symbol(coords.p[i]), bi)).transform([&](auto ri) { rhs.push_back(std::move(ri)); });
+            }).and_then([&] {
+                // 4. Invert: q̇_i(q,p,t) = (M^{-1} (p − b))_i via Cramer's rule.
+                return cramer_solve(mass, rhs);
+            }).and_then([&](auto velocities) -> Result<Hamiltonian> {
 
-    // 4. Invert: q̇_i(q,p,t) = (M^{-1} (p − b))_i via Cramer's rule.
-    auto velocities = cramer_solve(mass, rhs);
-    if (!velocities) {
-        return make_error<Hamiltonian>(velocities.error());
-    }
+                // 5. H = 1/2 Σ_i (p_i − b_i) q̇_i − c, with c = L|_{q̇=0} the velocity-free remainder and
+                //    q̇_i the inverted momentum map. This is the exact quadratic-form value of Σ p_i q̇_i − L
+                //    for an L quadratic in the velocities (H = 1/2 (p−b)ᵀ M⁻¹ (p−b) − c, and M⁻¹(p−b) = q̇).
+                //    Using it — instead of substituting the rational velocities back into L — keeps every
+                //    factor linear, so no power-of-a-product (which the simplifier does not expand) is ever
+                //    formed, and H collapses to its canonical form.
+                Expr c = lagrangian;
+                for (const std::string& v : coords.qdot) {
+                    c = substitute(c, Expr::symbol(v), Expr::integer(0));
+                }
+                const Expr half = fraction(1, 2);
+                std::vector<Expr> h_terms;
+                h_terms.reserve(n + 1);
+                for (std::size_t i = 0; i < n; ++i) {
+                    h_terms.push_back(Expr::product({half, rhs[i], velocities[i]}));
+                }
+                h_terms.push_back(neg(c));
+                return simplify(Expr::sum(std::move(h_terms))).and_then([&](auto hamil) -> Result<Hamiltonian> {
 
-    // 5. H = 1/2 Σ_i (p_i − b_i) q̇_i − c, with c = L|_{q̇=0} the velocity-free remainder and
-    //    q̇_i the inverted momentum map. This is the exact quadratic-form value of Σ p_i q̇_i − L
-    //    for an L quadratic in the velocities (H = 1/2 (p−b)ᵀ M⁻¹ (p−b) − c, and M⁻¹(p−b) = q̇).
-    //    Using it — instead of substituting the rational velocities back into L — keeps every
-    //    factor linear, so no power-of-a-product (which the simplifier does not expand) is ever
-    //    formed, and H collapses to its canonical form.
-    Expr c = lagrangian;
-    for (const std::string& v : coords.qdot) {
-        c = substitute(c, Expr::symbol(v), Expr::integer(0));
-    }
-    const Expr half = fraction(1, 2);
-    std::vector<Expr> h_terms;
-    h_terms.reserve(n + 1);
-    for (std::size_t i = 0; i < n; ++i) {
-        h_terms.push_back(Expr::product({half, rhs[i], (*velocities)[i]}));
-    }
-    h_terms.push_back(neg(c));
-    auto hamil = simplify(Expr::sum(std::move(h_terms)));
-    if (!hamil) {
-        return make_error<Hamiltonian>(hamil.error());
-    }
-
-    return Hamiltonian{.H = std::move(*hamil),
-                       .momenta = std::move(momenta),
-                       .velocities = std::move(*velocities)};
+                    return Hamiltonian{.H = std::move(hamil),
+                                       .momenta = std::move(momenta),
+                                       .velocities = std::move(velocities)};
+                });
+            });
+        });
+    });
 }
 
 auto hamilton_equations(const Expr& H, const Coordinates& coords) -> Result<HamiltonSystem> {
@@ -211,23 +190,14 @@ auto hamilton_equations(const Expr& H, const Coordinates& coords) -> Result<Hami
     HamiltonSystem sys;
     sys.qdot.reserve(n);
     sys.pdot.reserve(n);
-    for (std::size_t i = 0; i < n; ++i) {
-        auto dq = partial(H, coords.p[i]);  // q̇_i = ∂H/∂p_i
-        if (!dq) {
-            return make_error<HamiltonSystem>(dq.error());
-        }
-        sys.qdot.push_back(std::move(*dq));
-        auto dp = partial(H, coords.q[i]);  // ṗ_i = −∂H/∂q_i
-        if (!dp) {
-            return make_error<HamiltonSystem>(dp.error());
-        }
-        auto npd = simplify(neg(*dp));
-        if (!npd) {
-            return make_error<HamiltonSystem>(npd.error());
-        }
-        sys.pdot.push_back(std::move(*npd));
-    }
-    return sys;
+    return try_for_each(std::views::iota(0UZ, n), [&](std::size_t i) -> Result<void> {
+        // q̇_i = ∂H/∂p_i
+        return partial(H, coords.p[i]).and_then([&](auto dq) -> Result<void> {
+            sys.qdot.push_back(std::move(dq));
+            // ṗ_i = −∂H/∂q_i
+            return partial(H, coords.q[i]).and_then([&](const auto& dp) { return simplify(neg(dp)); }).transform([&](auto npd) { sys.pdot.push_back(std::move(npd)); });
+        });
+    }).and_then([&]() -> Result<HamiltonSystem> { return std::move(sys); });
 }
 
 auto poisson_bracket(const Expr& f, const Expr& g, const Coordinates& coords) -> Result<Expr> {
@@ -237,42 +207,36 @@ auto poisson_bracket(const Expr& f, const Expr& g, const Coordinates& coords) ->
     const std::size_t n = coords.q.size();
     std::vector<Expr> terms;
     terms.reserve(n);
-    for (std::size_t i = 0; i < n; ++i) {
+    return try_for_each(std::views::iota(0UZ, n), [&](std::size_t i) -> Result<void> {
         auto df_dq = partial(f, coords.q[i]);
         auto dg_dp = partial(g, coords.p[i]);
         auto df_dp = partial(f, coords.p[i]);
         auto dg_dq = partial(g, coords.q[i]);
-        if (!df_dq) return df_dq;
-        if (!dg_dp) return dg_dp;
-        if (!df_dp) return df_dp;
-        if (!dg_dq) return dg_dq;
-        // ∂f/∂q_i ∂g/∂p_i − ∂f/∂p_i ∂g/∂q_i
-        terms.push_back(sub(Expr::product({*df_dq, *dg_dp}),
-                            Expr::product({*df_dp, *dg_dq})));
-    }
-    return simplify(Expr::sum(std::move(terms)));
+        return df_dq.and_then([&](const auto& df_dq) -> Result<void> {
+            return dg_dp.and_then([&](const auto& dg_dp) -> Result<void> {
+                return df_dp.and_then([&](const auto& df_dp) -> Result<void> {
+                    return dg_dq.transform([&](const auto& dg_dq) {
+                        // ∂f/∂q_i ∂g/∂p_i − ∂f/∂p_i ∂g/∂q_i
+                        terms.push_back(sub(Expr::product({df_dq, dg_dp}),
+                                            Expr::product({df_dp, dg_dq})));
+                    });
+                });
+            });
+        });
+    }).and_then([&]() -> Result<Expr> { return simplify(Expr::sum(std::move(terms))); });
 }
 
 auto total_time_derivative(const Expr& f, const Expr& H, const Coordinates& coords)
     -> Result<Expr> {
-    auto bracket = poisson_bracket(f, H, coords);
-    if (!bracket) {
-        return bracket;
-    }
-    auto explicit_t = partial(f, coords.time);  // ∂f/∂t
-    if (!explicit_t) {
-        return explicit_t;
-    }
-    return simplify(Expr::sum({*bracket, *explicit_t}));
+    return poisson_bracket(f, H, coords).and_then([&](const auto& bracket) -> Result<Expr> {
+        // ∂f/∂t
+        return partial(f, coords.time).and_then([&](const auto& explicit_t) -> Result<Expr> { return simplify(Expr::sum({bracket, explicit_t})); });
+    });
 }
 
 auto is_constant_of_motion(const Expr& f, const Expr& H, const Coordinates& coords)
     -> Result<bool> {
-    auto ddt = total_time_derivative(f, H, coords);
-    if (!ddt) {
-        return make_error<bool>(ddt.error());
-    }
-    return ddt->is_equivalent_to(Expr::integer(0));
+    return total_time_derivative(f, H, coords).and_then([&](const auto& ddt) -> Result<bool> { return ddt.is_equivalent_to(Expr::integer(0)); });
 }
 
 auto cyclic_coordinates(const Expr& H, const Coordinates& coords)
@@ -307,47 +271,41 @@ namespace {
     -> Result<Expr> {
     const Expr p = Expr::symbol(std::string(p_name));
 
-    auto dH = partial(H, p_name);  // 2a p + b
-    if (!dH) {
-        return dH;
-    }
-    auto d2H = partial(*dH, p_name);  // 2a
-    if (!d2H) {
-        return d2H;
-    }
-    // c = H|_{p=0}; b = ∂H/∂p|_{p=0}; a = (1/2) ∂²H/∂p².
-    const Expr c = substitute(H, p, Expr::integer(0));
-    const Expr b = substitute(*dH, p, Expr::integer(0));
-    auto a = simplify(Expr::product({fraction(1, 2), *d2H}));
-    if (!a) {
-        return a;
-    }
-    // Quadratic requires a, b, c all free of p (H at most degree two in p).
-    if (!free_of(*a, p) || !free_of(b, p) || !free_of(c, p)) {
-        return make_error<Expr>(MathError::not_implemented);
-    }
+    // 2a p + b
+    return partial(H, p_name).and_then([&](const auto& dH) -> Result<Expr> {
+        // 2a
+        return partial(dH, p_name).and_then([&](const auto& d2H) -> Result<Expr> {
+            // c = H|_{p=0}; b = ∂H/∂p|_{p=0}; a = (1/2) ∂²H/∂p².
+            const Expr c = substitute(H, p, Expr::integer(0));
+            const Expr b = substitute(dH, p, Expr::integer(0));
+            return simplify(Expr::product({fraction(1, 2), d2H})).and_then([&](const auto& a) -> Result<Expr> {
+                // Quadratic requires a, b, c all free of p (H at most degree two in p).
+                if (!free_of(a, p) || !free_of(b, p) || !free_of(c, p)) {
+                    return make_error<Expr>(MathError::not_implemented);
+                }
 
-    if (a->is_equivalent_to(Expr::integer(0))) {
-        // Linear in p: b p + c = E  =>  p = (E − c) / b. Needs b != 0.
-        if (b.is_equivalent_to(Expr::integer(0))) {
-            return make_error<Expr>(MathError::not_implemented);
-        }
-        return simplify(Expr::product({sub(energy, c), recip(b)}));
-    }
+                if (a.is_equivalent_to(Expr::integer(0))) {
+                    // Linear in p: b p + c = E  =>  p = (E − c) / b. Needs b != 0.
+                    if (b.is_equivalent_to(Expr::integer(0))) {
+                        return make_error<Expr>(MathError::not_implemented);
+                    }
+                    return simplify(Expr::product({sub(energy, c), recip(b)}));
+                }
 
-    // Quadratic: p = (−b + sqrt(b² − 4a(c − E))) / (2a), the outgoing (p >= 0) branch.
-    // Build the discriminant DISTRIBUTED as b² − 4ac + 4aE and simplify it before wrapping
-    // in sqrt — the simplifier (Cohen ASAE) does not expand a product-of-sum, so keeping the
-    // energy term separate yields the clean canonical form (e.g. 2E − ω²q²) inside the root.
-    auto disc = simplify(Expr::sum({square(b),
-                                    Expr::product({Expr::integer(-4), *a, c}),
-                                    Expr::product({Expr::integer(4), *a, energy})}));
-    if (!disc) {
-        return disc;
-    }
-    const Expr root = Expr::apply("sqrt", {*disc});
-    const Expr twice_a = Expr::product({Expr::integer(2), *a});
-    return simplify(Expr::product({sub(root, b), recip(twice_a)}));
+                // Quadratic: p = (−b + sqrt(b² − 4a(c − E))) / (2a), the outgoing (p >= 0) branch.
+                // Build the discriminant DISTRIBUTED as b² − 4ac + 4aE and simplify it before wrapping
+                // in sqrt — the simplifier (Cohen ASAE) does not expand a product-of-sum, so keeping the
+                // energy term separate yields the clean canonical form (e.g. 2E − ω²q²) inside the root.
+                return simplify(Expr::sum({square(b),
+                                                Expr::product({Expr::integer(-4), a, c}),
+                                                Expr::product({Expr::integer(4), a, energy})})).and_then([&](const auto& disc) -> Result<Expr> {
+                    const Expr root = Expr::apply("sqrt", {disc});
+                    const Expr twice_a = Expr::product({Expr::integer(2), a});
+                    return simplify(Expr::product({sub(root, b), recip(twice_a)}));
+                });
+            });
+        });
+    });
 }
 
 }  // namespace
@@ -357,16 +315,14 @@ auto action_integral(const Expr& H, const Coordinates& coords, const Expr& energ
     if (!valid(coords) || coords.q.size() != 1) {
         return make_error<ActionIntegral>(MathError::domain_error);  // action-angle is 1-DOF here
     }
-    auto integrand = solve_momentum(H, coords.p[0], energy);
-    if (!integrand) {
-        return make_error<ActionIntegral>(integrand.error());
-    }
-    // The closed form ∮ p(q,E) dq is generally non-elementary (p is irrational in q, outside
-    // the rational domain of nimblecas.integrate). We return the exact integrand and leave the
-    // closed form absent rather than fabricate one — the honest boundary for action-angle.
-    return ActionIntegral{.integrand = std::move(*integrand),
-                          .coordinate = coords.q[0],
-                          .closed_form = std::nullopt};
+    return solve_momentum(H, coords.p[0], energy).and_then([&](auto integrand) -> Result<ActionIntegral> {
+        // The closed form ∮ p(q,E) dq is generally non-elementary (p is irrational in q, outside
+        // the rational domain of nimblecas.integrate). We return the exact integrand and leave the
+        // closed form absent rather than fabricate one — the honest boundary for action-angle.
+        return ActionIntegral{.integrand = std::move(integrand),
+                              .coordinate = coords.q[0],
+                              .closed_form = std::nullopt};
+    });
 }
 
 auto angle_variable(const Expr& H, const Coordinates& coords, const Expr& energy)
@@ -374,16 +330,14 @@ auto angle_variable(const Expr& H, const Coordinates& coords, const Expr& energy
     // θ = ∂W/∂J with W = ∫ p dq. It is elementary only when the action's closed form exists;
     // since action_integral leaves that absent for the non-elementary (irrational) integrand,
     // the angle variable is honestly not_implemented here.
-    auto action = action_integral(H, coords, energy);
-    if (!action) {
-        return make_error<Expr>(action.error());
-    }
-    if (!action->closed_form) {
+    return action_integral(H, coords, energy).and_then([&](const auto& action) -> Result<Expr> {
+        if (!action.closed_form) {
+            return make_error<Expr>(MathError::not_implemented);
+        }
+        // A closed-form action W(q,E) and J(E) would give θ = ∂W/∂J; reached only when the
+        // integral above is elementary.
         return make_error<Expr>(MathError::not_implemented);
-    }
-    // A closed-form action W(q,E) and J(E) would give θ = ∂W/∂J; reached only when the
-    // integral above is elementary.
-    return make_error<Expr>(MathError::not_implemented);
+    });
 }
 
 }  // namespace nimblecas
@@ -440,20 +394,12 @@ namespace {
 auto poisson_bracket_equals(const Expr& f, const Expr& g, const Expr& expected,
                             const Coordinates& coords, std::span<const SquareRelation> radicals)
     -> Result<bool> {
-    auto bracket = poisson_bracket(f, g, coords);
-    if (!bracket) {
-        return make_error<bool>(bracket.error());
-    }
-    return vanishes_modulo(sub(*bracket, expected), radicals);
+    return poisson_bracket(f, g, coords).and_then([&](const auto& bracket) -> Result<bool> { return vanishes_modulo(sub(bracket, expected), radicals); });
 }
 
 auto is_constant_of_motion_modulo(const Expr& f, const Expr& H, const Coordinates& coords,
                                   std::span<const SquareRelation> radicals) -> Result<bool> {
-    auto ddt = total_time_derivative(f, H, coords);
-    if (!ddt) {
-        return make_error<bool>(ddt.error());
-    }
-    return vanishes_modulo(*ddt, radicals);
+    return total_time_derivative(f, H, coords).and_then([&](const auto& ddt) -> Result<bool> { return vanishes_modulo(ddt, radicals); });
 }
 
 auto kepler_system(const Coordinates& coords, const Expr& mu) -> Result<KeplerSystem> {
@@ -466,41 +412,31 @@ auto kepler_system(const Coordinates& coords, const Expr& mu) -> Result<KeplerSy
         q.push_back(Expr::symbol(coords.q[i]));
         p.push_back(Expr::symbol(coords.p[i]));
     }
-    auto radicand = simplify(Expr::sum({square(q[0]), square(q[1]), square(q[2])}));
-    if (!radicand) {
-        return make_error<KeplerSystem>(radicand.error());
-    }
-    const Expr inv_r = Expr::power(*radicand, fraction(-1, 2));
-    auto H = simplify(Expr::sum({Expr::product({fraction(1, 2),
-                                                Expr::sum({square(p[0]), square(p[1]),
-                                                           square(p[2])})}),
-                                 neg(Expr::product({mu, inv_r}))}));
-    if (!H) {
-        return make_error<KeplerSystem>(H.error());
-    }
-    std::vector<Expr> L;
-    for (Expr& c : cross(q, p)) {
-        auto sc = simplify(c);
-        if (!sc) {
-            return make_error<KeplerSystem>(sc.error());
-        }
-        L.push_back(std::move(*sc));
-    }
-    std::vector<Expr> A;
-    const std::vector<Expr> pxl = cross(p, L);
-    for (std::size_t i = 0; i < 3; ++i) {
-        auto ai = simplify(sub(pxl[i], Expr::product({mu, q[i], inv_r})));
-        if (!ai) {
-            return make_error<KeplerSystem>(ai.error());
-        }
-        A.push_back(std::move(*ai));
-    }
-    return KeplerSystem{.coords = coords,
-                        .mu = mu,
-                        .radicand = std::move(*radicand),
-                        .H = std::move(*H),
-                        .L = std::move(L),
-                        .A = std::move(A)};
+    return simplify(Expr::sum({square(q[0]), square(q[1]), square(q[2])})).and_then([&](auto radicand) -> Result<KeplerSystem> {
+        const Expr inv_r = Expr::power(radicand, fraction(-1, 2));
+        return simplify(Expr::sum({Expr::product({fraction(1, 2),
+                                                    Expr::sum({square(p[0]), square(p[1]),
+                                                               square(p[2])})}),
+                                     neg(Expr::product({mu, inv_r}))})).and_then([&](auto H) -> Result<KeplerSystem> {
+            std::vector<Expr> L;
+            return try_for_each(cross(q, p), [&](Expr& c) -> Result<void> {
+                return simplify(c).transform([&](auto sc) { L.push_back(std::move(sc)); });
+            }).and_then([&]() -> Result<KeplerSystem> {
+                std::vector<Expr> A;
+                const std::vector<Expr> pxl = cross(p, L);
+                return try_for_each(std::views::iota(0UZ, 3UZ), [&](std::size_t i) -> Result<void> {
+                    return simplify(sub(pxl[i], Expr::product({mu, q[i], inv_r}))).transform([&](auto ai) { A.push_back(std::move(ai)); });
+                }).and_then([&]() -> Result<KeplerSystem> {
+                    return KeplerSystem{.coords = coords,
+                                        .mu = mu,
+                                        .radicand = std::move(radicand),
+                                        .H = std::move(H),
+                                        .L = std::move(L),
+                                        .A = std::move(A)};
+                });
+            });
+        });
+    });
 }
 
 auto kepler_algebra(const KeplerSystem& k) -> Result<KeplerAlgebra> {
@@ -525,28 +461,28 @@ auto kepler_algebra(const KeplerSystem& k) -> Result<KeplerAlgebra> {
         }
         return true;
     };
-    auto l_cons = conserved(k.L);
-    if (!l_cons) return make_error<KeplerAlgebra>(l_cons.error());
-    auto a_cons = conserved(k.A);
-    if (!a_cons) return make_error<KeplerAlgebra>(a_cons.error());
-    auto ll = closes(k.L, k.L, k.L, Expr::integer(1), k.coords, rad);
-    if (!ll) return make_error<KeplerAlgebra>(ll.error());
-    auto la = closes(k.L, k.A, k.A, Expr::integer(1), k.coords, rad);
-    if (!la) return make_error<KeplerAlgebra>(la.error());
-    auto aa = closes(k.A, k.A, k.L, Expr::product({Expr::integer(-2), k.H}), k.coords, rad);
-    if (!aa) return make_error<KeplerAlgebra>(aa.error());
-    auto dot = vanishes_modulo(Expr::sum({Expr::product({k.L[0], k.A[0]}),
-                                          Expr::product({k.L[1], k.A[1]}),
-                                          Expr::product({k.L[2], k.A[2]})}),
-                               rad);
-    if (!dot) return make_error<KeplerAlgebra>(dot.error());
-    out.angular_momentum_conserved = *l_cons;
-    out.lrl_conserved = *a_cons;
-    out.l_l_closes = *ll;
-    out.l_a_closes = *la;
-    out.a_a_closes = *aa;
-    out.l_perp_a = *dot;
-    return out;
+    return conserved(k.L).and_then([&](const auto& l_cons) -> Result<KeplerAlgebra> {
+        return conserved(k.A).and_then([&](const auto& a_cons) -> Result<KeplerAlgebra> {
+            return closes(k.L, k.L, k.L, Expr::integer(1), k.coords, rad).and_then([&](const auto& ll) -> Result<KeplerAlgebra> {
+                return closes(k.L, k.A, k.A, Expr::integer(1), k.coords, rad).and_then([&](const auto& la) -> Result<KeplerAlgebra> {
+                    return closes(k.A, k.A, k.L, Expr::product({Expr::integer(-2), k.H}), k.coords, rad).and_then([&](const auto& aa) -> Result<KeplerAlgebra> {
+                        return vanishes_modulo(Expr::sum({Expr::product({k.L[0], k.A[0]}),
+                                                              Expr::product({k.L[1], k.A[1]}),
+                                                              Expr::product({k.L[2], k.A[2]})}),
+                                                   rad).and_then([&](const auto& dot) -> Result<KeplerAlgebra> {
+                            out.angular_momentum_conserved = l_cons;
+                            out.lrl_conserved = a_cons;
+                            out.l_l_closes = ll;
+                            out.l_a_closes = la;
+                            out.a_a_closes = aa;
+                            out.l_perp_a = dot;
+                            return std::move(out);
+                        });
+                    });
+                });
+            });
+        });
+    });
 }
 
 auto kepler_symmetry(int energy_sign) -> KeplerSymmetry {

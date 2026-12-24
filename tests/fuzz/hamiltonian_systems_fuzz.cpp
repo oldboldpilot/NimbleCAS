@@ -16,10 +16,7 @@ using Vec = std::vector<double>;
 
 template <class T>
 auto count(const Result<T>& r) -> Result<std::size_t> {
-    if (!r) {
-        return make_error<std::size_t>(r.error());
-    }
-    return std::size_t{1};
+    return r.transform([](const auto&) { return std::size_t{1}; });
 }
 
 // The pendulum, force -k sin q.

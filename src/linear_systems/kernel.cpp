@@ -89,14 +89,12 @@ auto thin_svd(const RealMatrix& a) -> Result<SingularValues> {
         const std::size_t r = std::min(a.rows, a.cols);
         return SingularValues{.u = zeros(a.rows, r), .v = zeros(a.cols, r), .s = {}};
     }
-    auto f = real_jacobi_svd(a.rows, a.cols, a.values);
-    if (!f) {
-        return make_error<SingularValues>(f.error());
-    }
-    const std::size_t r = f->values.size();
-    return SingularValues{.u = RealMatrix{a.rows, r, std::move(f->u)},
-                          .v = RealMatrix{a.cols, r, std::move(f->v)},
-                          .s = std::move(f->values)};
+    return real_jacobi_svd(a.rows, a.cols, a.values).and_then([&](auto f) -> Result<SingularValues> {
+        const std::size_t r = f.values.size();
+        return SingularValues{.u = RealMatrix{a.rows, r, std::move(f.u)},
+                              .v = RealMatrix{a.cols, r, std::move(f.v)},
+                              .s = std::move(f.values)};
+    });
 }
 
 }  // namespace nimblecas::lti
@@ -467,12 +465,10 @@ auto roots(Poly p) -> Result<std::vector<Complex>> {
     for (std::size_t i = 1; i < n; ++i) {
         companion.ref(i, i - 1) = 1.0;
     }
-    auto rest = eigenvalues(companion);
-    if (!rest) {
-        return rest;
-    }
-    found.insert(found.end(), rest->begin(), rest->end());
-    return found;
+    return eigenvalues(companion).and_then([&](const auto& rest) -> Result<std::vector<Complex>> {
+        found.insert(found.end(), rest.begin(), rest.end());
+        return std::move(found);
+    });
 }
 
 auto largest_singular_value(const ComplexRows& m) -> double {

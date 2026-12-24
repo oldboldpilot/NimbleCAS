@@ -5,6 +5,7 @@ module nimblecas.graph;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigint;
 
 namespace nimblecas {
@@ -253,19 +254,15 @@ auto bellman_ford(const Graph& g, Vertex source) -> Result<ShortestPaths> {
     }
     out.distance.resize(g.vertex_count());
     out.predecessor.resize(g.vertex_count());
-    for (Vertex v = 0; v < g.vertex_count(); ++v) {
-        if (r.distance[v]) {
-            const auto d = narrow(*r.distance[v]);
-            if (!d) {
-                return make_error<ShortestPaths>(d.error());
+    Vertex v = 0;
+    return try_repeat([&] { return v < g.vertex_count(); }, [&]() -> Result<void> {
+        return (r.distance[v] ? narrow(*r.distance[v]).transform(assign_to(out.distance[v])) : Result<void>{}).transform([&] {
+            if (r.predecessor[v]) {
+                out.predecessor[v] = arcs[*r.predecessor[v]].edge;
             }
-            out.distance[v] = *d;
-        }
-        if (r.predecessor[v]) {
-            out.predecessor[v] = arcs[*r.predecessor[v]].edge;
-        }
-    }
-    return out;
+            ++v;
+        });
+    }).and_then([&]() -> Result<ShortestPaths> { return std::move(out); });
 }
 
 auto floyd_warshall(const Graph& g) -> Result<AllPairsPaths> {
@@ -306,19 +303,15 @@ auto floyd_warshall(const Graph& g) -> Result<AllPairsPaths> {
         }
     }
     out.distance.assign(n, std::vector<std::optional<std::int64_t>>(n));
-    for (Vertex i = 0; i < n; ++i) {
-        for (Vertex j = 0; j < n; ++j) {
+    Vertex i = 0;
+    return try_repeat([&] { return i < n; }, [&]() -> Result<void> {
+        return try_for_each(std::views::iota(Vertex{0}) | std::views::take_while([&](Vertex j) { return j < n; }), [&](Vertex j) -> Result<void> {
             if (!d[i][j]) {
-                continue;
+                return {};
             }
-            const auto v = narrow(*d[i][j]);
-            if (!v) {
-                return make_error<AllPairsPaths>(v.error());
-            }
-            out.distance[i][j] = *v;
-        }
-    }
-    return out;
+            return narrow(*d[i][j]).transform(assign_to(out.distance[i][j]));
+        }).transform([&] { ++i; });
+    }).and_then([&]() -> Result<AllPairsPaths> { return std::move(out); });
 }
 
 auto max_flow(const Graph& g, Vertex source, Vertex sink) -> Result<MaxFlow> {
@@ -330,26 +323,24 @@ auto max_flow(const Graph& g, Vertex source, Vertex sink) -> Result<MaxFlow> {
         const auto c = static_cast<std::uint64_t>(e.weight);
         net.add(e.from, e.to, c, g.is_directed() ? 0 : c);
     }
-    const auto value = narrow(send_maximum(net, source, sink, std::nullopt));
-    if (!value) {
-        return make_error<MaxFlow>(value.error());
-    }
-    MaxFlow out{.value = *value, .flow = {}, .source_side = {}, .cut = {}};
-    const auto level = net.levels(source);
-    for (const std::size_t l : level) {
-        out.source_side.push_back(l < g.vertex_count() ? 1 : 0);
-    }
-    EdgeId id = 0;
-    for (const Edge& e : g.edges()) {
-        out.flow.push_back(carried(e.weight, net.arc(2 * id).capacity));
-        const bool from_side = out.source_side[e.from] != 0;
-        const bool to_side = out.source_side[e.to] != 0;
-        if (from_side != to_side && (from_side || !g.is_directed())) {
-            out.cut.push_back(id);
+    return narrow(send_maximum(net, source, sink, std::nullopt)).and_then([&](const auto& value) -> Result<MaxFlow> {
+        MaxFlow out{.value = value, .flow = {}, .source_side = {}, .cut = {}};
+        const auto level = net.levels(source);
+        for (const std::size_t l : level) {
+            out.source_side.push_back(l < g.vertex_count() ? 1 : 0);
         }
-        ++id;
-    }
-    return out;
+        EdgeId id = 0;
+        for (const Edge& e : g.edges()) {
+            out.flow.push_back(carried(e.weight, net.arc(2 * id).capacity));
+            const bool from_side = out.source_side[e.from] != 0;
+            const bool to_side = out.source_side[e.to] != 0;
+            if (from_side != to_side && (from_side || !g.is_directed())) {
+                out.cut.push_back(id);
+            }
+            ++id;
+        }
+        return std::move(out);
+    });
 }
 
 // Successive shortest paths: without a negative cycle at the start, augmenting along a cheapest

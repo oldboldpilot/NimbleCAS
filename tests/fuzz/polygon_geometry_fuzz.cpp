@@ -25,7 +25,7 @@ using Points = std::vector<PlanePoint>;
 using Grid = std::vector<Point>;
 
 auto holds(bool condition, std::string_view what) -> fuzz::Verdict { return condition ? fuzz::pass() : fuzz::Verdict{std::string{what}}; }
-auto q(i64 n, i64 d = 1) -> BigRational { return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value(); }
+auto q(i64 n, i64 d = 1) -> BigRational { return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value_or(BigRational::from_int(-987654321)); }
 auto z(i64 n) -> RootSum { return RootSum::from_int(n); }
 auto grid_of(const Numbers& raw) -> Grid {
     Grid out;
@@ -57,13 +57,21 @@ auto shape(const Grid& grid) -> fuzz::Verdict {
     if (p.size() < 3) {
         return holds(is_simple_outline(p) == kDomain && is_convex_outline(p) == kDomain && polygon_area(p) == kDomain && polygon_perimeter(p) == kDomain && polygon_centroid(p) == kDomain && tidy_outline(p) == kDomain && inner_angles(p) == kDomain && winding_counts(p, {}) == kDomain && polygon_moment(p, 0, 0) == kDomain && second_moments(p, {}) == kDomain, "too few corners");
     }
-    const bool simple = is_simple_polygon(grid).value();
-    const RootSum area = polygon_area(p).value();
-    if (is_simple_outline(p) != simple || area.scale(q(2)) != z(twice_area(grid).value())) {
+    const auto simple = is_simple_polygon(grid);
+    const auto area = polygon_area(p);
+    if (!simple || !area) { return "is_simple_polygon or polygon_area gives an error"; }
+    if (is_simple_outline(p) != *simple) {
         return "simple, or the area";
     }
-    const std::size_t hull = convex_hull(grid)->size();
-    if (is_convex_outline(p) != (simple && hull == p.size())) {
+    const auto twice_area_result = twice_area(grid);
+    if (!twice_area_result) { return "twice_area gives an error"; }
+    if (area->scale(q(2)) != z(*twice_area_result)) {
+        return "simple, or the area";
+    }
+    const auto convex_hull_result = convex_hull(grid);
+    if (!convex_hull_result) { return "convex_hull gives an error"; }
+    const std::size_t hull = convex_hull_result->size();
+    if (is_convex_outline(p) != (*simple && hull == p.size())) {
         return "convex";
     }
     double length = 0;
@@ -72,28 +80,32 @@ auto shape(const Grid& grid) -> fuzz::Verdict {
         const Point b = grid.at((i + 1) % grid.size());
         length += std::hypot(static_cast<double>(a.x - b.x), static_cast<double>(a.y - b.y));
     }
-    if (std::abs(polygon_perimeter(p)->approximate().value() - length) > 1e-12 * length) {
+    const auto polygon_perimeter_result = polygon_perimeter(p).and_then([&](const auto& value) { return value.approximate(); });
+    if (!polygon_perimeter_result) { return "polygon_perimeter gives an error"; }
+    if (std::abs(*polygon_perimeter_result - length) > 1e-12 * length) {
         return "perimeter";
     }
     const auto angles = inner_angles(p);
-    if (angles.has_value() != simple) {
+    if (angles.has_value() != *simple) {
         return "angles of a polygon that crosses itself";
     }
-    if (simple) {
+    if (*simple) {
         // Their sum is n - 2 half turns.
         double sum = 0;
         for (const PlaneAngle& v : *angles) {
-            sum += angle_in_radians(v).value();
+            const auto angle_in_radians_result = angle_in_radians(v);
+            if (!angle_in_radians_result) { return "angle_in_radians gives an error"; }
+            sum += *angle_in_radians_result;
         }
         if (std::abs(sum - std::numbers::pi * static_cast<double>(p.size() - 2)) > 1e-11) {
             return "sum of the angles";
         }
     }
     const auto tidy = tidy_outline(p);
-    if (area.is_zero()) {
+    if (area->is_zero()) {
         return holds(tidy == kDomain && polygon_centroid(p) == kDomain && polygon_moment(p, 1, 0) == kDomain && second_moments(p, {}) == kDomain, "no area");
     }
-    const RootSum positive = area.sign() > 0 ? area : -area;
+    const RootSum positive = area->sign() > 0 ? *area : -*area;
     return holds(polygon_area(*tidy) == positive && tidy_outline(*tidy) == *tidy && polygon_centroid(*tidy) == polygon_centroid(p) && polygon_moment(p, 0, 0) == positive && std::ranges::all_of(*tidy, [&](const PlanePoint& c) { return std::ranges::contains(p, c); }), "tidy");
 }
 auto any_shape(const Numbers& raw) -> fuzz::Verdict { return shape(grid_of(raw)); }
@@ -101,7 +113,12 @@ auto star_shape(const Numbers& raw) -> fuzz::Verdict { return shape(star_of(raw)
 auto tidied(const Numbers& raw) -> fuzz::Verdict {
     // The middles of the sides and a repeated corner do not matter for a simple polygon.
     const Grid grid = star_of(raw);
-    if (grid.size() < 3 || !*is_simple_polygon(grid)) {
+    if (grid.size() < 3) {
+        return fuzz::skip();
+    }
+    const auto is_simple_polygon_result = is_simple_polygon(grid);
+    if (!is_simple_polygon_result) { return "is_simple_polygon gives an error"; }
+    if (!*is_simple_polygon_result) {
         return fuzz::skip();
     }
     const Points p = exact(grid);
@@ -111,15 +128,16 @@ auto tidied(const Numbers& raw) -> fuzz::Verdict {
         more.push_back(midpoint(p[i], p.at((i + 1) % p.size())));
         more.push_back(more.back());
     }
-    return holds(tidy_outline(more) == tidy_outline(p) && tidy_outline(p)->size() == p.size() && tidy_outline(p)->front() == *std::ranges::min_element(p, [](const PlanePoint& a, const PlanePoint& b) { return a.x < b.x || (a.x == b.x && a.y < b.y); }), "tidied");
+    return tidy_outline(p).transform([&](const auto& value) -> fuzz::Verdict { return holds(tidy_outline(more) == tidy_outline(p) && value.size() == p.size() && value.front() == *std::ranges::min_element(p, [](const PlanePoint& a, const PlanePoint& b) { return a.x < b.x || (a.x == b.x && a.y < b.y); }), "tidied"); }).value_or(fuzz::Verdict{"tidy_outline gives an error"});
 }
 auto winding(const Numbers& raw, i64 x, i64 y) -> fuzz::Verdict {
     const Grid grid = grid_of(raw);
     const Points p = exact(grid);
     const PlanePoint c = plane_point(q(x), q(y));
-    const Place place = locate(grid, {x, y}).value();
+    const auto place = locate(grid, {x, y});
+    if (!place) { return "locate gives an error"; }
     const auto counts = winding_counts(p, c);
-    if (place == Place::boundary) {
+    if (*place == Place::boundary) {
         return holds(counts == kDomain, "on a side");
     }
     double angle = 0;
@@ -128,22 +146,30 @@ auto winding(const Numbers& raw, i64 x, i64 y) -> fuzz::Verdict {
         const Point b = grid.at((i + 1) % grid.size());
         angle += std::atan2(static_cast<double>((a.x - x) * (b.y - y) - (a.y - y) * (b.x - x)), static_cast<double>((a.x - x) * (b.x - x) + (a.y - y) * (b.y - y)));
     }
-    return holds(counts && counts->turns == std::llround(angle / (2 * std::numbers::pi)) && (counts->crossings % 2 == 1) == (place == Place::inside), "winding");
+    return holds(counts && counts->turns == std::llround(angle / (2 * std::numbers::pi)) && (counts->crossings % 2 == 1) == (*place == Place::inside), "winding");
 }
 // The integral over a triangle from the values at the middles of its sides: exact up to degree 2.
 auto triangle_integral(const Points& t, const auto& f) -> RootSum {
-    const RootSum area = polygon_area(t).value();
-    return (f(midpoint(t[0], t[1])) + f(midpoint(t[1], t[2])) + f(midpoint(t[2], t[0]))) * area.scale(q(1, 3));
+    return polygon_area(t).transform([&](const RootSum& area) -> RootSum {
+        return (f(midpoint(t[0], t[1])) + f(midpoint(t[1], t[2])) + f(midpoint(t[2], t[0]))) * area.scale(q(1, 3));
+    }).value_or(RootSum::from_int(-987654321));
 }
 auto moments(const Numbers& raw, i64 a, i64 b, i64 m, i64 n) -> fuzz::Verdict {
     const Grid grid = star_of(raw);
-    if (grid.size() < 3 || !*is_simple_polygon(grid)) {
+    if (grid.size() < 3) {
+        return fuzz::skip();
+    }
+    const auto is_simple_polygon_result = is_simple_polygon(grid);
+    if (!is_simple_polygon_result) { return "is_simple_polygon gives an error"; }
+    if (!*is_simple_polygon_result) {
         return fuzz::skip();
     }
     const Points p = exact(grid);
     const PlanePoint c = plane_point(q(a, 2), q(b, 3));
     std::array<RootSum, 5> sums;  // x, y, and the second moments about c
-    for (const Triangle& corners : *triangulate_polygon(grid)) {
+    const auto triangulate_polygon_result = triangulate_polygon(grid);
+    if (!triangulate_polygon_result) { return "triangulate_polygon gives an error"; }
+    for (const Triangle& corners : *triangulate_polygon_result) {
         const Points t{p[corners[0]], p[corners[1]], p[corners[2]]};
         sums[0] = sums[0] + triangle_integral(t, [](const PlanePoint& v) { return v.x; });
         sums[1] = sums[1] + triangle_integral(t, [](const PlanePoint& v) { return v.y; });
@@ -151,9 +177,10 @@ auto moments(const Numbers& raw, i64 a, i64 b, i64 m, i64 n) -> fuzz::Verdict {
         sums[3] = sums[3] + triangle_integral(t, [&](const PlanePoint& v) { return (v.x - c.x) * (v.x - c.x); });
         sums[4] = sums[4] + triangle_integral(t, [&](const PlanePoint& v) { return (v.x - c.x) * (v.y - c.y); });
     }
-    const RootSum area = polygon_moment(p, 0, 0).value();
-    const PlanePoint centroid = polygon_centroid(p).value();
-    if (centroid.x * area != sums[0] || centroid.y * area != sums[1] || polygon_moment(p, 1, 0) != sums[0] || second_moments(p, c) != SecondMoments{.about_x = sums[2], .about_y = sums[3], .product = sums[4]}) {
+    const auto area = polygon_moment(p, 0, 0);
+    const auto centroid = polygon_centroid(p);
+    if (!area || !centroid) { return "polygon_moment or polygon_centroid gives an error"; }
+    if (centroid->x * *area != sums[0] || centroid->y * *area != sums[1] || polygon_moment(p, 1, 0) != sums[0] || second_moments(p, c) != SecondMoments{.about_x = sums[2], .about_y = sums[3], .product = sums[4]}) {
         return "centroid or second moments";
     }
     // For any degree: the map (x, y) -> (x + y, 2 y) doubles areas, and (x + y)^m expands.
@@ -164,7 +191,9 @@ auto moments(const Numbers& raw, i64 a, i64 b, i64 m, i64 n) -> fuzz::Verdict {
     RootSum want;
     i64 choose = 1;
     for (std::size_t k = 0; k <= i; ++k) {
-        want = want + polygon_moment(p, i - k, j + k)->scale(q(choose));
+        const auto polygon_moment_result = polygon_moment(p, i - k, j + k);
+        if (!polygon_moment_result) { return "polygon_moment gives an error"; }
+        want = want + polygon_moment_result->scale(q(choose));
         choose = choose * static_cast<i64>(i - k) / static_cast<i64>(k + 1);
     }
     return holds(polygon_moment(image, i, j) == want.scale(q(i64{2} << j)), "moments of an image");
@@ -185,12 +214,14 @@ auto regular(i64 n, i64 x, i64 y, i64 u, i64 v) -> fuzz::Verdict {
             return "a side or a radius";
         }
     }
-    return holds(p->front() == corner && p->size() == static_cast<std::size_t>(n) && *is_convex_outline(*p) && polygon_area(*p)->sign() > 0, "regular");
+    return polygon_area(*p).transform([&](const auto& value) -> fuzz::Verdict { return holds(p->front() == corner && p->size() == static_cast<std::size_t>(n) && is_convex_outline(*p) == true && value.sign() > 0, "regular"); }).value_or(fuzz::Verdict{"polygon_area gives an error"});
 }
 auto enclosing(const Numbers& raw, i64 roots) -> fuzz::Verdict {
     Points p = exact(grid_of(raw));
     if (roots == 0 && !p.empty()) {
-        p.front().x = p.front().x + RootSum::root_of(q(2)).value();
+        const auto root_of_result = RootSum::root_of(q(2));
+        if (!root_of_result) { return "root_of gives an error"; }
+        p.front().x = p.front().x + *root_of_result;
     }
     const auto k = smallest_circle(p);
     const auto box = plane_bounds(p);
@@ -201,7 +232,9 @@ auto enclosing(const Numbers& raw, i64 roots) -> fuzz::Verdict {
     // of a line through the centre: some two are opposite, or some three have the centre inside.
     Points on;
     for (const PlanePoint& a : p) {
-        const auto power = power_of_point(*k, a)->sign();
+        const auto power_of_point_result = power_of_point(*k, a);
+        if (!power_of_point_result) { return "power_of_point gives an error"; }
+        const auto power = power_of_point_result->sign();
         if (power > 0 || a.x < box->low.x || a.y < box->low.y || a.x > box->high.x || a.y > box->high.y) {
             return "a point outside";
         }

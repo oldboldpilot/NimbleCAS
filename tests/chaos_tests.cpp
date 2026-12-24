@@ -59,8 +59,8 @@ auto exponents(TestContext& t) -> void {
         const auto d = kaplan_yorke_dimension(l->exponents);
         t.expect(d && std::abs(*d - 2.06) < 0.01, "Kaplan-Yorke");
     }
-    t.expect(kaplan_yorke_dimension(Vec{-1, -2}).value() == 0.0 && kaplan_yorke_dimension(Vec{1, -1}).value() == 2.0 &&
-                 kaplan_yorke_dimension(Vec{-2, 1}).value() == 1.5,
+    t.expect(kaplan_yorke_dimension(Vec{-1, -2}) == 0.0 && kaplan_yorke_dimension(Vec{1, -1}) == 2.0 &&
+                 kaplan_yorke_dimension(Vec{-2, 1}) == 1.5,
              "formula");
 }
 
@@ -189,7 +189,7 @@ auto errors(TestContext& t) -> void {
                  std::unexpected(MathError::domain_error),
              "radii whose ratio overflows");
     t.expect(!zero_one_test(Vec(100, 1.0)), "short series");
-    t.expect(zero_one_test(Vec(300, 1.0)).value() == 0.0, "constant");
+    t.expect(zero_one_test(Vec(300, 1.0)) == 0.0, "constant");
 }
 
 }  // namespace

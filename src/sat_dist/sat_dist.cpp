@@ -5,6 +5,7 @@ module nimblecas.sat_dist;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.sat;
 import nimblecas.taskdag;
 import nimblecas.byte_stream;

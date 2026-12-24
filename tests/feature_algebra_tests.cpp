@@ -9,6 +9,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.polynomial;
 import nimblecas.ratpoly;
 import nimblecas.complex;
@@ -21,6 +22,7 @@ using nimblecas::Rational;
 using nimblecas::RationalPoly;
 using nimblecas::testing::TestContext;
 using nimblecas::testing::TestSuite;
+using nimblecas::zip_results;
 
 namespace {
 
@@ -32,7 +34,7 @@ namespace {
 
 // A reduced fraction n/d; used only where n/d is known valid (non-zero, non-INT64_MIN).
 [[nodiscard]] auto rat(std::int64_t n, std::int64_t d) -> Rational {
-    return Rational::make(n, d).value();
+    return Rational::make(n, d).value_or(Rational::from_int(-987654321));
 }
 
 // A Q[x] element from integer coefficients (coeffs[i] is the coefficient of x^i).
@@ -71,46 +73,58 @@ auto main() -> int {
                   const Rational b = rat(1, 3);
                   const Rational c = rat(1, 4);
                   // (a+b)+c == a+(b+c), and both equal the hand value 13/12.
-                  const Rational ab = a.add(b).value();
-                  const Rational bc = b.add(c).value();
-                  const Rational left = ab.add(c).value();
-                  const Rational right = a.add(bc).value();
-                  t.expect(left == right, "addition is associative");
-                  t.expect(left == rat(13, 12), "(1/2+1/3)+1/4 == 13/12");
+                  t.with(zip_results(a.add(b), b.add(c)), "add gives a value", [&](const auto& made) {
+                      const auto& [ab, bc] = made;
+                      t.with(zip_results(ab.add(c), a.add(bc)), "add gives a value", [&](const auto& made) {
+                          const auto& [left, right] = made;
+                          t.expect(left == right, "addition is associative");
+                          t.expect(left == rat(13, 12), "(1/2+1/3)+1/4 == 13/12");
+                      });
+                  });
                   // a+b == b+a, a*b == b*a.
-                  t.expect(a.add(b).value() == b.add(a).value(), "addition commutes");
-                  const Rational prod = a.multiply(b).value();
-                  t.expect(prod == b.multiply(a).value(), "multiplication commutes");
-                  t.expect(prod == rat(1, 6), "1/2 * 1/3 == 1/6");
+                  t.expect_that(zip_results(a.add(b), b.add(a)), [&](const auto& made) {
+                      const auto& [first, second] = made;
+                      return first == second;
+                  }, "addition commutes");
+                  t.with(a.multiply(b), "multiply gives a value", [&](const Rational& prod) {
+                      t.expect_that(b.multiply(a), [&](const auto& value) { return prod == value; }, "multiplication commutes");
+                      t.expect(prod == rat(1, 6), "1/2 * 1/3 == 1/6");
+                  });
               })
         .test("rational_distributive_both_sides",
               [](TestContext& t) {
                   const Rational a = rat(2, 3);
                   const Rational b = rat(1, 5);
                   const Rational c = rat(3, 7);
-                  const Rational bc = b.add(c).value();
-                  // Left distributivity a*(b+c) == a*b + a*c.
-                  const Rational lhs = a.multiply(bc).value();
-                  const Rational rhs = a.multiply(b).value().add(a.multiply(c).value()).value();
-                  t.expect(lhs == rhs, "a*(b+c) == a*b + a*c");
-                  // Right distributivity (b+c)*a == b*a + c*a (exercises the other operand order).
-                  const Rational lhs2 = bc.multiply(a).value();
-                  const Rational rhs2 = b.multiply(a).value().add(c.multiply(a).value()).value();
-                  t.expect(lhs2 == rhs2, "(b+c)*a == b*a + c*a");
-                  // Concrete value: (1/5 + 3/7) = 22/35, times 2/3 = 44/105.
-                  t.expect(lhs == rat(44, 105), "2/3 * (1/5 + 3/7) == 44/105");
+                  t.with(b.add(c), "add gives a value", [&](const Rational& bc) {
+                      // Left distributivity a*(b+c) == a*b + a*c.
+                      t.with(a.multiply(bc), "multiply gives a value", [&](const Rational& lhs) {
+                          t.with(a.multiply(b) + a.multiply(c), "the sum gives a value", [&](const Rational& rhs) {
+                              t.expect(lhs == rhs, "a*(b+c) == a*b + a*c");
+                          });
+                          // Right distributivity (b+c)*a == b*a + c*a (exercises the other operand order).
+                          t.with(bc.multiply(a), "multiply gives a value", [&](const Rational& lhs2) {
+                              t.with(b.multiply(a) + c.multiply(a), "the sum gives a value", [&](const Rational& rhs2) {
+                                  t.expect(lhs2 == rhs2, "(b+c)*a == b*a + c*a");
+                              });
+                          });
+                          // Concrete value: (1/5 + 3/7) = 22/35, times 2/3 = 44/105.
+                          t.expect(lhs == rat(44, 105), "2/3 * (1/5 + 3/7) == 44/105");
+                      });
+                  });
               })
         .test("rational_additive_and_multiplicative_inverse",
               [](TestContext& t) {
                   const Rational a = rat(3, 7);
                   // a + (-a) == 0/1.
-                  t.expect(a.add(a.negate().value()).value() == ri(0),
+                  t.expect((a + a.negate()) == ri(0),
                            "a + (-a) == 0");
                   // a * (1/a) == 1 for a != 0, via reciprocal and via self-division.
-                  const Rational inv = ri(1).divide(a).value();
-                  t.expect(inv == rat(7, 3), "1 / (3/7) == 7/3");
-                  t.expect(a.multiply(inv).value() == ri(1), "a * (1/a) == 1");
-                  t.expect(a.divide(a).value() == ri(1), "a / a == 1");
+                  t.with(ri(1).divide(a), "divide gives a value", [&](const Rational& inv) {
+                      t.expect(inv == rat(7, 3), "1 / (3/7) == 7/3");
+                      t.expect(a.multiply(inv) == ri(1), "a * (1/a) == 1");
+                  });
+                  t.expect(a.divide(a) == ri(1), "a / a == 1");
               })
         .test("rational_canonical_form",
               [](TestContext& t) {
@@ -155,52 +169,66 @@ auto main() -> int {
                   // (p+q)(a) == p(a) + q(a) at several integer points.
                   const Polynomial p = pz({1, 3, 2});      // 2x^2 + 3x + 1
                   const Polynomial q = pz({5, -1, 0, 1});  // x^3 - x + 5
-                  const Polynomial s = p.add(q).value();
-                  t.expect(s.is_equal(pz({6, 2, 2, 1})), "p+q == x^3+2x^2+2x+6");
-                  bool all_ok = true;
-                  for (const std::int64_t a : {-1, 0, 1, 2}) {
-                      const std::int64_t lhs = s.evaluate(a).value();
-                      const std::int64_t rhs = p.evaluate(a).value() + q.evaluate(a).value();
-                      all_ok = all_ok && (lhs == rhs);
-                  }
-                  t.expect(all_ok, "(p+q)(a) == p(a)+q(a) at a in {-1,0,1,2}");
-                  t.expect(s.evaluate(2).value() == 26, "(p+q)(2) == 26");
+                  t.with(p.add(q), "add gives a value", [&](const Polynomial& s) {
+                      t.expect(s.is_equal(pz({6, 2, 2, 1})), "p+q == x^3+2x^2+2x+6");
+                      bool all_ok = true;
+                      for (const std::int64_t a : {-1, 0, 1, 2}) {
+                          t.with(s.evaluate(a), "evaluate gives a value", [&](std::int64_t lhs) {
+                              t.with(zip_results(p.evaluate(a), q.evaluate(a)), "evaluate gives a value", [&](const auto& made) {
+                                  const auto& [first, second] = made;
+                                  const std::int64_t rhs = first + second;
+                                  all_ok = all_ok && (lhs == rhs);
+                              });
+                          });
+                      }
+                      t.expect(all_ok, "(p+q)(a) == p(a)+q(a) at a in {-1,0,1,2}");
+                      t.expect(s.evaluate(2) == 26, "(p+q)(2) == 26");
+                  });
               })
         .test("polynomial_eval_homomorphism_mul_and_degree",
               [](TestContext& t) {
                   const Polynomial p = pz({1, 2});   // 2x + 1
                   const Polynomial q = pz({-4, 3});  // 3x - 4
-                  const Polynomial pq = p.multiply(q).value();
-                  t.expect(pq.is_equal(pz({-4, -5, 6})), "product == 6x^2 - 5x - 4");
-                  // Degree of a product is the sum of degrees.
-                  t.expect(pq.degree() == p.degree() + q.degree(), "deg(p*q) == deg p + deg q");
-                  t.expect(pq.degree() == 2, "product degree is 2");
-                  bool all_ok = true;
-                  for (const std::int64_t a : {-2, 0, 3, 5}) {
-                      const std::int64_t lhs = pq.evaluate(a).value();
-                      const std::int64_t rhs = p.evaluate(a).value() * q.evaluate(a).value();
-                      all_ok = all_ok && (lhs == rhs);
-                  }
-                  t.expect(all_ok, "(p*q)(a) == p(a)*q(a) at a in {-2,0,3,5}");
+                  t.with(p.multiply(q), "multiply gives a value", [&](const Polynomial& pq) {
+                      t.expect(pq.is_equal(pz({-4, -5, 6})), "product == 6x^2 - 5x - 4");
+                      // Degree of a product is the sum of degrees.
+                      t.expect(pq.degree() == p.degree() + q.degree(), "deg(p*q) == deg p + deg q");
+                      t.expect(pq.degree() == 2, "product degree is 2");
+                      bool all_ok = true;
+                      for (const std::int64_t a : {-2, 0, 3, 5}) {
+                          t.with(pq.evaluate(a), "evaluate gives a value", [&](std::int64_t lhs) {
+                              t.with(zip_results(p.evaluate(a), q.evaluate(a)), "evaluate gives a value", [&](const auto& made) {
+                                  const auto& [first, second] = made;
+                                  const std::int64_t rhs = first * second;
+                                  all_ok = all_ok && (lhs == rhs);
+                              });
+                          });
+                      }
+                      t.expect(all_ok, "(p*q)(a) == p(a)*q(a) at a in {-2,0,3,5}");
+                  });
               })
         .test("polynomial_horner_hand_value",
               [](TestContext& t) {
                   const Polynomial p = pz({5, 0, -2, 3});  // 3x^3 - 2x^2 + 5
-                  t.expect(p.evaluate(2).value() == 21, "p(2) == 24 - 8 + 5 == 21");
-                  t.expect(p.evaluate(0).value() == 5, "p(0) == constant term 5");
-                  t.expect(p.evaluate(-1).value() == 0, "p(-1) == -3 - 2 + 5 == 0 (root)");
+                  t.expect(p.evaluate(2) == 21, "p(2) == 24 - 8 + 5 == 21");
+                  t.expect(p.evaluate(0) == 5, "p(0) == constant term 5");
+                  t.expect(p.evaluate(-1) == 0, "p(-1) == -3 - 2 + 5 == 0 (root)");
               })
         .test("polynomial_product_rule_derivative",
               [](TestContext& t) {
                   const Polynomial p = pz({1, 0, 1});  // x^2 + 1
                   const Polynomial q = pz({-3, 2});    // 2x - 3
-                  const Polynomial lhs = p.multiply(q).value().derivative().value();
-                  // p'*q + p*q'
-                  const Polynomial pd_q = p.derivative().value().multiply(q).value();
-                  const Polynomial p_qd = p.multiply(q.derivative().value()).value();
-                  const Polynomial rhs = pd_q.add(p_qd).value();
-                  t.expect(lhs.is_equal(rhs), "(p*q)' == p'*q + p*q'");
-                  t.expect(lhs.is_equal(pz({2, -6, 6})), "(p*q)' == 6x^2 - 6x + 2");
+                  t.with(p.multiply(q).and_then([&](const auto& value) { return value.derivative(); }), "multiply gives a value", [&](const Polynomial& lhs) {
+                      // p'*q + p*q'
+                      t.with(p.derivative() * q, "the product gives a value", [&](const Polynomial& pd_q) {
+                          t.with(p * q.derivative(), "the product gives a value", [&](const Polynomial& p_qd) {
+                              t.with(pd_q.add(p_qd), "add gives a value", [&](const Polynomial& rhs) {
+                                  t.expect(lhs.is_equal(rhs), "(p*q)' == p'*q + p*q'");
+                              });
+                          });
+                      });
+                      t.expect(lhs.is_equal(pz({2, -6, 6})), "(p*q)' == 6x^2 - 6x + 2");
+                  });
               })
         // --------------------------------------------------- Q[x] Euclidean structure
         .test("ratpoly_euclidean_division_identity",
@@ -208,52 +236,53 @@ auto main() -> int {
                   // x^2 / (2x + 1): the quotient/remainder must land in Q, not Z.
                   const RationalPoly p = rpi({0, 0, 1});  // x^2
                   const RationalPoly d = rpi({1, 2});     // 2x + 1
-                  const auto dm = p.divide(d);
-                  t.expect(dm.has_value(), "division over Q succeeds");
-                  const RationalPoly& q = dm->quotient;
-                  const RationalPoly& r = dm->remainder;
-                  // Exact rational quotient (1/2)x - 1/4 and remainder 1/4.
-                  t.expect(q.is_equal(rpq({rat(-1, 4), rat(1, 2)})), "quotient == (1/2)x - 1/4");
-                  t.expect(r.is_equal(RationalPoly::constant(rat(1, 4))), "remainder == 1/4");
-                  // p == q*d + r exactly, and deg(r) < deg(d).
-                  const RationalPoly recon = q.multiply(d).value().add(r).value();
-                  t.expect(recon.is_equal(p), "q*d + r == p");
-                  t.expect(r.degree() < d.degree(), "deg(remainder) < deg(divisor)");
+                  t.with(p.divide(d), "division over Q succeeds", [&](const auto& dm) {
+                      const RationalPoly& q = dm.quotient;
+                      const RationalPoly& r = dm.remainder;
+                      // Exact rational quotient (1/2)x - 1/4 and remainder 1/4.
+                      t.expect(q.is_equal(rpq({rat(-1, 4), rat(1, 2)})), "quotient == (1/2)x - 1/4");
+                      t.expect(r.is_equal(RationalPoly::constant(rat(1, 4))), "remainder == 1/4");
+                      // p == q*d + r exactly, and deg(r) < deg(d).
+                      t.with(q.multiply(d) + r, "the sum gives a value", [&](const RationalPoly& recon) {
+                          t.expect(recon.is_equal(p), "q*d + r == p");
+                      });
+                      t.expect(r.degree() < d.degree(), "deg(remainder) < deg(divisor)");
+                  });
               })
         .test("ratpoly_gcd_divides_both",
               [](TestContext& t) {
                   const RationalPoly p = rpi({2, -3, 1});   // (x-1)(x-2) = x^2 - 3x + 2
                   const RationalPoly q = rpi({-3, 2, 1});   // (x-1)(x+3) = x^2 + 2x - 3
-                  const auto g = p.gcd(q);
-                  t.expect(g.has_value(), "gcd computes");
-                  // Monic common factor x - 1.
-                  t.expect(g->is_equal(rpi({-1, 1})), "gcd((x-1)(x-2),(x-1)(x+3)) == x - 1");
-                  // gcd divides both with zero remainder.
-                  t.expect(p.divide(*g).value().remainder.is_zero(), "gcd | p exactly");
-                  t.expect(q.divide(*g).value().remainder.is_zero(), "gcd | q exactly");
+                  t.with(p.gcd(q), "gcd computes", [&](const auto& g) {
+                      // Monic common factor x - 1.
+                      t.expect(g.is_equal(rpi({-1, 1})), "gcd((x-1)(x-2),(x-1)(x+3)) == x - 1");
+                      // gcd divides both with zero remainder.
+                      t.expect_that(p.divide(g), [&](const auto& value) { return value.remainder.is_zero(); }, "gcd | p exactly");
+                      t.expect_that(q.divide(g), [&](const auto& value) { return value.remainder.is_zero(); }, "gcd | q exactly");
+                  });
               })
         .test("ratpoly_gcd_scaling_up_to_unit",
               [](TestContext& t) {
                   const RationalPoly p = rpi({-1, 1});  // x - 1
                   const RationalPoly q = rpi({-2, 1});  // x - 2  (coprime to p)
                   const RationalPoly g = rpi({5, 1});   // x + 5
-                  const RationalPoly pg = p.multiply(g).value();
-                  const RationalPoly qg = q.multiply(g).value();
-                  // gcd(p,q) is a unit -> monic 1; gcd(p*g, q*g) is the monic form of g.
-                  t.expect(p.gcd(q).value().is_equal(rpi({1})), "gcd(x-1, x-2) == 1");
-                  t.expect(pg.gcd(qg).value().is_equal(rpi({5, 1})),
-                           "gcd(p*g, q*g) == g*gcd(p,q) up to a unit == x + 5");
+                  t.with(zip_results(p.multiply(g), q.multiply(g)), "multiply gives a value", [&](const auto& made) {
+                      const auto& [pg, qg] = made;
+                      // gcd(p,q) is a unit -> monic 1; gcd(p*g, q*g) is the monic form of g.
+                      t.expect_that(p.gcd(q), [&](const auto& value) { return value.is_equal(rpi({1})); }, "gcd(x-1, x-2) == 1");
+                      t.expect_that(pg.gcd(qg), [&](const auto& value) { return value.is_equal(rpi({5, 1})); }, "gcd(p*g, q*g) == g*gcd(p,q) up to a unit == x + 5");
+                  });
               })
         .test("ratpoly_monic_normalization",
               [](TestContext& t) {
                   const RationalPoly p = rpi({6, 4, 2});  // 2x^2 + 4x + 6
-                  const auto m = p.monic();
-                  t.expect(m.has_value(), "monic computes");
-                  t.expect(m->is_equal(rpi({3, 2, 1})), "monic(2x^2+4x+6) == x^2 + 2x + 3");
-                  t.expect(m->leading_coefficient() == ri(1), "leading coefficient is 1");
+                  t.with(p.monic(), "monic computes", [&](const auto& m) {
+                      t.expect(m.is_equal(rpi({3, 2, 1})), "monic(2x^2+4x+6) == x^2 + 2x + 3");
+                      t.expect(m.leading_coefficient() == ri(1), "leading coefficient is 1");
+                  });
                   // Already-monic input is unchanged.
                   const RationalPoly already = rpi({3, 2, 1});
-                  t.expect(already.monic().value().is_equal(already), "monic of a monic is itself");
+                  t.expect_that(already.monic(), [&](const auto& value) { return value.is_equal(already); }, "monic of a monic is itself");
               })
         // ------------------------------------------------------- Z[x] <-> Q[x] bridge
         .test("bridge_zx_qx_roundtrip",
@@ -263,13 +292,12 @@ auto main() -> int {
                   t.expect(qp.coefficient(0) == ri(6) && qp.leading_coefficient() == ri(2),
                            "lift preserves integer coefficients");
                   // Round-trip Z[x] -> Q[x] -> Z[x] is the identity.
-                  const auto back = qp.to_polynomial();
-                  t.expect(back.has_value(), "integral Q[x] returns to Z[x]");
-                  t.expect(back->is_equal(zp), "to_polynomial(from_polynomial(zp)) == zp");
+                  t.with(qp.to_polynomial(), "integral Q[x] returns to Z[x]", [&](const auto& back) {
+                      t.expect(back.is_equal(zp), "to_polynomial(from_polynomial(zp)) == zp");
+                  });
                   // Content/primitive-part factorisation in Z[x]: zp == content * primitive.
-                  t.expect(zp.content().value() == 2, "content(2x^2-4x+6) == 2");
-                  t.expect(zp.primitive_part().value().is_equal(pz({3, -2, 1})),
-                           "primitive part == x^2 - 2x + 3");
+                  t.expect(zp.content() == 2, "content(2x^2-4x+6) == 2");
+                  t.expect_that(zp.primitive_part(), [&](const auto& value) { return value.is_equal(pz({3, -2, 1})); }, "primitive part == x^2 - 2x + 3");
                   // A genuinely fractional Q[x] element cannot cross back into Z[x].
                   const auto frac = rpq({rat(1, 2)}).to_polynomial();
                   t.expect(!frac.has_value() && frac == std::unexpected(MathError::domain_error),
@@ -281,52 +309,59 @@ auto main() -> int {
                   const Complex z = cxi(2, 3);   // 2 + 3i
                   const Complex w = cxi(1, -4);  // 1 - 4i
                   // (ac - bd) + (ad + bc)i = (2 + 12) + (-8 + 3)i = 14 - 5i.
-                  const Complex zw = z.multiply(w).value();
-                  t.expect(zw == cxi(14, -5), "(2+3i)(1-4i) == 14 - 5i");
-                  t.expect(zw.real() == ri(14) && zw.imag() == ri(-5), "parts are 14 and -5");
+                  t.with(z.multiply(w), "multiply gives a value", [&](const Complex& zw) {
+                      t.expect(zw == cxi(14, -5), "(2+3i)(1-4i) == 14 - 5i");
+                      t.expect(zw.real() == ri(14) && zw.imag() == ri(-5), "parts are 14 and -5");
+                  });
               })
         .test("complex_conjugate_involution_and_distributes",
               [](TestContext& t) {
                   const Complex z = cxi(2, 3);
                   const Complex w = cxi(1, -4);
                   // conj(conj z) == z.
-                  t.expect(z.conjugate().value().conjugate().value() == z,
+                  t.expect(z.conjugate().and_then([&](const auto& value) { return value.conjugate(); }) == z,
                            "conjugation is an involution");
                   // conj(z*w) == conj(z) * conj(w) == 14 + 5i.
-                  const Complex lhs = z.multiply(w).value().conjugate().value();
-                  const Complex rhs = z.conjugate().value().multiply(w.conjugate().value()).value();
-                  t.expect(lhs == rhs, "conj(z*w) == conj(z)*conj(w)");
-                  t.expect(lhs == cxi(14, 5), "conj((2+3i)(1-4i)) == 14 + 5i");
+                  t.with(z.multiply(w).and_then([&](const auto& value) { return value.conjugate(); }), "multiply gives a value", [&](const Complex& lhs) {
+                      t.with(z.conjugate() * w.conjugate(), "the product gives a value", [&](const Complex& rhs) {
+                          t.expect(lhs == rhs, "conj(z*w) == conj(z)*conj(w)");
+                      });
+                      t.expect(lhs == cxi(14, 5), "conj((2+3i)(1-4i)) == 14 + 5i");
+                  });
               })
         .test("complex_norm_is_real_and_multiplicative",
               [](TestContext& t) {
                   const Complex z = cxi(2, 3);   // N = 13
                   const Complex w = cxi(1, -4);  // N = 17
                   // z * conj(z) is real and equals norm_squared(z).
-                  const Complex zz = z.multiply(z.conjugate().value()).value();
-                  t.expect(zz.is_real(), "z*conj(z) is real");
-                  t.expect(zz.real() == z.norm_squared().value() && zz.real() == ri(13),
-                           "z*conj(z) == N(z) == 13");
+                  t.with(z * z.conjugate(), "the product gives a value", [&](const Complex& zz) {
+                      t.expect(zz.is_real(), "z*conj(z) is real");
+                      t.expect(zz.real() == z.norm_squared() && zz.real() == ri(13),
+                               "z*conj(z) == N(z) == 13");
+                  });
                   // N(z*w) == N(z) * N(w).
-                  const Rational nz = z.norm_squared().value();
-                  const Rational nw = w.norm_squared().value();
-                  const Rational nzw = z.multiply(w).value().norm_squared().value();
-                  t.expect(nzw == nz.multiply(nw).value(), "N(z*w) == N(z)*N(w)");
-                  t.expect(nzw == ri(221), "N((2+3i)(1-4i)) == 13*17 == 221");
+                  t.with(zip_results(z.norm_squared(), w.norm_squared()), "norm_squared gives a value", [&](const auto& made) {
+                      const auto& [nz, nw] = made;
+                      t.with(z.multiply(w).and_then([&](const auto& value) { return value.norm_squared(); }), "multiply gives a value", [&](const Rational& nzw) {
+                          t.expect(nzw == nz.multiply(nw), "N(z*w) == N(z)*N(w)");
+                          t.expect(nzw == ri(221), "N((2+3i)(1-4i)) == 13*17 == 221");
+                      });
+                  });
               })
         .test("complex_real_embedding_and_division",
               [](TestContext& t) {
                   // Embedding a real Rational has zero imaginary part and is self-conjugate.
                   const Complex r = Complex::from_real(rat(3, 5));
                   t.expect(r.is_real() && r.imag() == ri(0), "from_real has zero imaginary part");
-                  t.expect(r.conjugate().value() == r, "a real number equals its own conjugate");
+                  t.expect(r.conjugate() == r, "a real number equals its own conjugate");
                   // Division inverts multiplication: (z/w)*w == z for w != 0.
                   const Complex z = cxi(2, 3);
                   const Complex w = cxi(1, -4);
-                  const Complex zq = z.divide(w).value();
-                  t.expect(zq.multiply(w).value() == z, "(z/w)*w == z");
+                  t.with(z.divide(w), "divide gives a value", [&](const Complex& zq) {
+                      t.expect(zq.multiply(w) == z, "(z/w)*w == z");
+                  });
                   // w * (1/w) == 1.
-                  t.expect(w.multiply(w.reciprocal().value()).value() == Complex::from_int(1),
+                  t.expect((w * w.reciprocal()) == Complex::from_int(1),
                            "w * (1/w) == 1");
                   // Dividing by zero stays on the railway.
                   const auto bad = z.divide(Complex{});

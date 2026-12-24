@@ -5,6 +5,7 @@ module nimblecas.graphics;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 
 namespace nimblecas::graphics {
 
@@ -626,123 +627,120 @@ auto flatten(const Scene& scene) -> Result<DisplayList> {
 // --- SVG and TikZ -------------------------------------------------------------
 
 auto to_svg(const Scene& scene) -> Result<std::string> {
-    const auto list = flatten(scene);
-    if (!list) {
-        return make_error<std::string>(list.error());
-    }
-    const std::string w = decimal(list->width);
-    const std::string h = decimal(list->height);
-    std::string out = std::format(
-        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}\" height=\"{}\" viewBox=\"0 0 {} {}\">\n", w, h, w, h);
-    if (!list->title.empty()) {
-        out += "<title>" + escape_xml(list->title) + "</title>\n";
-    }
-    if (const auto& back = list->background) {
-        out += std::format("<rect width=\"{}\" height=\"{}\" fill=\"{}\"/>\n", w, h, hex_color(*back));
-    }
-    for (const Item& item : list->items) {
-        if (const auto path = get_ref<PathItem>(item)) {
-            out += svg_path(path->get());
-        } else if (const auto text = get_ref<TextItem>(item)) {
-            out += svg_text(text->get());
-        } else {
-            const ImageItem& image = std::get<ImageItem>(item);
-            const auto png = encode_png({image.columns, image.rows, image.pixels});
-            if (!png) {
-                return make_error<std::string>(png.error());
-            }
-            out += std::format(
-                "<image x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" preserveAspectRatio=\"none\" "
-                "image-rendering=\"pixelated\" href=\"data:image/png;base64,{}\"/>\n",
-                decimal(image.corner.x), decimal(image.corner.y), decimal(image.extent.x), decimal(image.extent.y),
-                base64(*png));
+    return flatten(scene).and_then([&](const auto& list) -> Result<std::string> {
+        const std::string w = decimal(list.width);
+        const std::string h = decimal(list.height);
+        std::string out = std::format(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}\" height=\"{}\" viewBox=\"0 0 {} {}\">\n", w, h, w, h);
+        if (!list.title.empty()) {
+            out += "<title>" + escape_xml(list.title) + "</title>\n";
         }
-    }
-    return out + "</svg>\n";
+        if (const auto& back = list.background) {
+            out += std::format("<rect width=\"{}\" height=\"{}\" fill=\"{}\"/>\n", w, h, hex_color(*back));
+        }
+        return try_for_each(list.items, [&](const Item& item) -> Result<void> {
+            const auto branch = [&]() -> Result<void> {
+                if (const auto path = get_ref<PathItem>(item)) {
+                    out += svg_path(path->get());
+                } else if (const auto text = get_ref<TextItem>(item)) {
+                    out += svg_text(text->get());
+                } else {
+                    const ImageItem& image = std::get<ImageItem>(item);
+                    return encode_png({image.columns, image.rows, image.pixels}).transform([&](const auto& png) {
+                        out += std::format(
+                            "<image x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" preserveAspectRatio=\"none\" "
+                            "image-rendering=\"pixelated\" href=\"data:image/png;base64,{}\"/>\n",
+                            decimal(image.corner.x), decimal(image.corner.y), decimal(image.extent.x), decimal(image.extent.y),
+                            base64(png));
+                    });
+                }
+                return {};
+            };
+            return branch();
+        }).and_then([&]() -> Result<std::string> { return out + "</svg>\n"; });
+    });
 }
 
 auto to_tikz(const Scene& scene) -> Result<std::string> {
-    const auto list = flatten(scene);
-    if (!list) {
-        return make_error<std::string>(list.error());
-    }
-    const std::int64_t height = list->height;
-    const auto at = [&](Spot p) { return std::format("({},{})", decimal(p.x), decimal(height - p.y)); };
-    std::string out = "\\begin{tikzpicture}[x=1bp,y=1bp]\n";
-    out += std::format("\\useasboundingbox (0,0) rectangle ({},{});\n", decimal(list->width), decimal(height));
-    if (const auto& back = list->background) {
-        out += std::format("\\fill[fill={}] (0,0) rectangle ({},{});\n", tikz_color(*back), decimal(list->width),
-                           decimal(height));
-    }
-    const auto rectangle = [&](Spot corner, Spot extent, Color c) {
-        out += std::format("\\fill[fill={}, fill opacity={}] {} rectangle {};\n", tikz_color(c), opacity(c.a),
-                           at(corner), at({corner.x + extent.x, corner.y + extent.y}));
-    };
-    for (const Item& item : list->items) {
-        if (const auto path = get_ref<PathItem>(item)) {
-            const Style& style = path->get().style;
-            std::string options = "line cap=round, line join=round";
-            if (style.fill) {
-                options += std::format(", fill={}, fill opacity={}", tikz_color(*style.fill), opacity(style.fill->a));
-            }
-            if (style.even_odd) {
-                options += ", even odd rule";
-            }
-            if (style.stroke) {
-                options += std::format(", draw={}, draw opacity={}, line width={}bp", tikz_color(*style.stroke),
-                                       opacity(style.stroke->a), decimal(quantize(style.width)));
-                if (!style.dash.empty()) {
-                    options += ", dash pattern=";
-                    const std::size_t count = style.dash.size() % 2 == 0 ? style.dash.size() : 2 * style.dash.size();
-                    for (std::size_t i = 0; i < count; ++i) {
-                        options += std::format("{}{} {}bp", i == 0 ? "" : " ", i % 2 == 0 ? "on" : "off",
-                                               decimal(quantize(style.dash.at(i % style.dash.size()))));
+    return flatten(scene).and_then([&](const auto& list) -> Result<std::string> {
+        const std::int64_t height = list.height;
+        const auto at = [&](Spot p) { return std::format("({},{})", decimal(p.x), decimal(height - p.y)); };
+        std::string out = "\\begin{tikzpicture}[x=1bp,y=1bp]\n";
+        out += std::format("\\useasboundingbox (0,0) rectangle ({},{});\n", decimal(list.width), decimal(height));
+        if (const auto& back = list.background) {
+            out += std::format("\\fill[fill={}] (0,0) rectangle ({},{});\n", tikz_color(*back), decimal(list.width),
+                               decimal(height));
+        }
+        const auto rectangle = [&](Spot corner, Spot extent, Color c) {
+            out += std::format("\\fill[fill={}, fill opacity={}] {} rectangle {};\n", tikz_color(c), opacity(c.a),
+                               at(corner), at({corner.x + extent.x, corner.y + extent.y}));
+        };
+        for (const Item& item : list.items) {
+            if (const auto path = get_ref<PathItem>(item)) {
+                const Style& style = path->get().style;
+                std::string options = "line cap=round, line join=round";
+                if (style.fill) {
+                    options += std::format(", fill={}, fill opacity={}", tikz_color(*style.fill), opacity(style.fill->a));
+                }
+                if (style.even_odd) {
+                    options += ", even odd rule";
+                }
+                if (style.stroke) {
+                    options += std::format(", draw={}, draw opacity={}, line width={}bp", tikz_color(*style.stroke),
+                                           opacity(style.stroke->a), decimal(quantize(style.width)));
+                    if (!style.dash.empty()) {
+                        options += ", dash pattern=";
+                        const std::size_t count = style.dash.size() % 2 == 0 ? style.dash.size() : 2 * style.dash.size();
+                        for (std::size_t i = 0; i < count; ++i) {
+                            options += std::format("{}{} {}bp", i == 0 ? "" : " ", i % 2 == 0 ? "on" : "off",
+                                                   decimal(quantize(style.dash.at(i % style.dash.size()))));
+                        }
                     }
                 }
-            }
-            out += "\\path[" + options + "]";
-            for (const FlatStep& s : path->get().steps) {
-                switch (s.kind) {
-                    case Step::move: out += " " + at(s.to); break;
-                    case Step::line: out += " -- " + at(s.to); break;
-                    case Step::cubic:
-                        out += " .. controls " + at(s.first) + " and " + at(s.second) + " .. " + at(s.to);
-                        break;
-                    case Step::close: out += " -- cycle"; break;
+                out += "\\path[" + options + "]";
+                for (const FlatStep& s : path->get().steps) {
+                    switch (s.kind) {
+                        case Step::move: out += " " + at(s.to); break;
+                        case Step::line: out += " -- " + at(s.to); break;
+                        case Step::cubic:
+                            out += " .. controls " + at(s.first) + " and " + at(s.second) + " .. " + at(s.to);
+                            break;
+                        case Step::close: out += " -- cycle"; break;
+                    }
+                }
+                out += ";\n";
+            } else if (const auto text = get_ref<TextItem>(item)) {
+                const TextItem& t = text->get();
+                const std::string_view anchor = t.anchor == Anchor::start    ? "base west"
+                                                : t.anchor == Anchor::middle ? "base"
+                                                                             : "base east";
+                const std::string size = decimal(quantize(t.size));
+                out += std::format(
+                    "\\node[anchor={}, inner sep=0, rotate={}, text={}, font=\\fontsize{{{}bp}}{{{}bp}}\\selectfont] at {} "
+                    "{{{}}};\n",
+                    anchor, decimal(quantize(t.angle)), tikz_color(t.color), size, size, at(t.at), tikz_text(t.text));
+            } else {
+                const ImageItem& image = std::get<ImageItem>(item);
+                if (image.pixels.size() > 65'536) {
+                    return make_error<std::string>(MathError::not_implemented);  // too large for TeX
+                }
+                const auto columns = static_cast<std::int64_t>(image.columns);
+                const auto rows = static_cast<std::int64_t>(image.rows);
+                std::int64_t index = 0;
+                for (const Color& c : image.pixels) {
+                    const std::int64_t i = index % columns;
+                    const std::int64_t j = index / columns;
+                    ++index;
+                    const Spot corner{image.corner.x + image.extent.x * i / columns,
+                                      image.corner.y + image.extent.y * j / rows};
+                    const Spot end{image.corner.x + image.extent.x * (i + 1) / columns,
+                                   image.corner.y + image.extent.y * (j + 1) / rows};
+                    rectangle(corner, {end.x - corner.x, end.y - corner.y}, c);
                 }
             }
-            out += ";\n";
-        } else if (const auto text = get_ref<TextItem>(item)) {
-            const TextItem& t = text->get();
-            const std::string_view anchor = t.anchor == Anchor::start    ? "base west"
-                                            : t.anchor == Anchor::middle ? "base"
-                                                                         : "base east";
-            const std::string size = decimal(quantize(t.size));
-            out += std::format(
-                "\\node[anchor={}, inner sep=0, rotate={}, text={}, font=\\fontsize{{{}bp}}{{{}bp}}\\selectfont] at {} "
-                "{{{}}};\n",
-                anchor, decimal(quantize(t.angle)), tikz_color(t.color), size, size, at(t.at), tikz_text(t.text));
-        } else {
-            const ImageItem& image = std::get<ImageItem>(item);
-            if (image.pixels.size() > 65'536) {
-                return make_error<std::string>(MathError::not_implemented);  // too large for TeX
-            }
-            const auto columns = static_cast<std::int64_t>(image.columns);
-            const auto rows = static_cast<std::int64_t>(image.rows);
-            std::int64_t index = 0;
-            for (const Color& c : image.pixels) {
-                const std::int64_t i = index % columns;
-                const std::int64_t j = index / columns;
-                ++index;
-                const Spot corner{image.corner.x + image.extent.x * i / columns,
-                                  image.corner.y + image.extent.y * j / rows};
-                const Spot end{image.corner.x + image.extent.x * (i + 1) / columns,
-                               image.corner.y + image.extent.y * (j + 1) / rows};
-                rectangle(corner, {end.x - corner.x, end.y - corner.y}, c);
-            }
         }
-    }
-    return out + "\\end{tikzpicture}\n";
+        return out + "\\end{tikzpicture}\n";
+    });
 }
 
 }  // namespace nimblecas::graphics

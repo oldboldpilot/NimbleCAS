@@ -5,6 +5,7 @@ module nimblecas.maxsat;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.sat;
 
 namespace nimblecas {
@@ -394,300 +395,284 @@ auto parse_header(std::span<const std::string_view> words) -> std::optional<Wcnf
 
 auto maxsat_cost(const MaxSatInstance& instance, const std::vector<bool>& model)
     -> Result<std::int64_t> {
-    const auto problem = prepare(instance);
-    if (!problem) {
-        return make_error<std::int64_t>(problem.error());
-    }
-    const auto cost =
-        model.size() == instance.num_vars ? cost_of(*problem, model) : std::optional<std::int64_t>{};
-    return cost ? Result<std::int64_t>{*cost} : make_error<std::int64_t>(MathError::domain_error);
+    return prepare(instance).and_then([&](const auto& problem) -> Result<std::int64_t> {
+        const auto cost =
+            model.size() == instance.num_vars ? cost_of(problem, model) : std::optional<std::int64_t>{};
+        return cost ? Result<std::int64_t>{*cost} : make_error<std::int64_t>(MathError::domain_error);
+    });
 }
 
 auto maxsat_core_guided(const MaxSatInstance& instance, std::uint64_t max_conflicts)
     -> Result<MaxSatResult> {
-    const auto problem = prepare(instance);
-    if (!problem) {
-        return make_error<MaxSatResult>(problem.error());
-    }
-    Engine engine(*problem, max_conflicts);
-    std::int64_t lower_bound = problem->constant;
-    std::optional<Incumbent> best;
+    return prepare(instance).and_then([&](const auto& problem) -> Result<MaxSatResult> {
+        Engine engine(problem, max_conflicts);
+        std::int64_t lower_bound = problem.constant;
+        std::optional<Incumbent> best;
 
-    // The hard clauses alone: whether there is a model at all.
-    const auto first = engine.solve({});
-    if (!first) {
-        return make_error<MaxSatResult>(first.error());
-    }
-    if (first->verdict == SatVerdict::unsatisfiable) {
-        return infeasible();
-    }
-    if (first->verdict == SatVerdict::satisfiable) {
-        const auto found = engine.incumbent(first->model);
-        if (!found) {
-            return make_error<MaxSatResult>(found.error());
-        }
-        best = *found;
-    }
+        // The hard clauses alone: whether there is a model at all.
+        return engine.solve({}).and_then([&](const auto& first) -> Result<MaxSatResult> {
+            if (first.verdict == SatVerdict::unsatisfiable) {
+                return infeasible();
+            }
+            return (first.verdict == SatVerdict::satisfiable ? engine.incumbent(first.model).transform(assign_to(best)) : Result<void>{}).and_then([&]() -> Result<MaxSatResult> {
 
-    // What is assumed, and the weight that is lost if it is given up.
-    std::map<std::int64_t, std::int64_t> assumed;
-    // "at most k violated" to "at most k + 1 violated", for the counters built so far.
-    std::map<std::int64_t, std::int64_t> weaker;
-    for (const auto& soft : problem->soft) {
-        assumed[engine.witness(soft.literals)] += soft.weight;
-    }
-    while (best && best->cost > lower_bound) {
-        const auto answer = engine.solve(assumed | std::views::keys | std::ranges::to<Clause>());
-        if (!answer) {
-            return make_error<MaxSatResult>(answer.error());
-        }
-        if (answer->verdict == SatVerdict::unknown) {
-            break;
-        }
-        if (answer->verdict == SatVerdict::satisfiable) {
-            const auto found = engine.incumbent(answer->model);
-            // Nothing given up beyond the bound: the model must reach it.
-            if (!found || found->cost != lower_bound) {
-                return make_error<MaxSatResult>(MathError::undefined_value);
-            }
-            return optimal(*found);
-        }
-        const Clause& core = answer->core;
-        if (core.empty()) {
-            return make_error<MaxSatResult>(MathError::undefined_value);
-        }
-        // Every model violates part of the core, and loses at least its smallest weight.
-        const std::int64_t loss =
-            std::ranges::min(core | std::views::transform([&](auto lit) { return assumed[lit]; }));
-        lower_bound += loss;
-        Clause violated;
-        for (const std::int64_t lit : core) {
-            violated.push_back(-lit);
-            if ((assumed[lit] -= loss) == 0) {
-                assumed.erase(lit);
-            }
-            if (const auto next = weaker.find(lit); next != weaker.end()) {
-                assumed[next->second] += loss;
-            }
-        }
-        engine.add(violated);
-        if (violated.size() > 1) {
-            const Clause count = totalizer(engine, violated);
-            assumed[-count[1]] += loss;
-            for (const auto [fewer, more] : count | std::views::drop(1) | std::views::adjacent<2>) {
-                weaker.emplace(-fewer, -more);
-            }
-        }
-    }
-    return unfinished(best, lower_bound);
+                // What is assumed, and the weight that is lost if it is given up.
+                std::map<std::int64_t, std::int64_t> assumed;
+                // "at most k violated" to "at most k + 1 violated", for the counters built so far.
+                std::map<std::int64_t, std::int64_t> weaker;
+                for (const auto& soft : problem.soft) {
+                    assumed[engine.witness(soft.literals)] += soft.weight;
+                }
+                while (best && best->cost > lower_bound) {
+                    const auto answer = engine.solve(assumed | std::views::keys | std::ranges::to<Clause>());
+                    if (!answer) {
+                        return make_error<MaxSatResult>(answer.error());
+                    }
+                    if (answer->verdict == SatVerdict::unknown) {
+                        break;
+                    }
+                    if (answer->verdict == SatVerdict::satisfiable) {
+                        const auto found = engine.incumbent(answer->model);
+                        // Nothing given up beyond the bound: the model must reach it.
+                        if (!found || found->cost != lower_bound) {
+                            return make_error<MaxSatResult>(MathError::undefined_value);
+                        }
+                        return optimal(*found);
+                    }
+                    const Clause& core = answer->core;
+                    if (core.empty()) {
+                        return make_error<MaxSatResult>(MathError::undefined_value);
+                    }
+                    // Every model violates part of the core, and loses at least its smallest weight.
+                    const std::int64_t loss =
+                        std::ranges::min(core | std::views::transform([&](auto lit) { return assumed[lit]; }));
+                    lower_bound += loss;
+                    Clause violated;
+                    for (const std::int64_t lit : core) {
+                        violated.push_back(-lit);
+                        if ((assumed[lit] -= loss) == 0) {
+                            assumed.erase(lit);
+                        }
+                        if (const auto next = weaker.find(lit); next != weaker.end()) {
+                            assumed[next->second] += loss;
+                        }
+                    }
+                    engine.add(violated);
+                    if (violated.size() > 1) {
+                        const Clause count = totalizer(engine, violated);
+                        assumed[-count[1]] += loss;
+                        for (const auto [fewer, more] : count | std::views::drop(1) | std::views::adjacent<2>) {
+                            weaker.emplace(-fewer, -more);
+                        }
+                    }
+                }
+                return unfinished(best, lower_bound);
+            });
+        });
+    });
 }
 
 auto maxsat_linear_search(const MaxSatInstance& instance, std::uint64_t max_conflicts)
     -> Result<MaxSatResult> {
-    const auto problem = prepare(instance);
-    if (!problem) {
-        return make_error<MaxSatResult>(problem.error());
-    }
-    Engine engine(*problem, max_conflicts);
-    std::vector<std::pair<std::int64_t, std::int64_t>> violations;
-    for (const auto& soft : problem->soft) {
-        violations.emplace_back(-engine.witness(soft.literals), soft.weight);
-    }
-    const auto digits = weighted_sum(engine, std::move(violations));
-    std::optional<Incumbent> best;
-    while (!best || best->cost > problem->constant) {
-        const auto answer = engine.solve({});
-        if (!answer) {
-            return make_error<MaxSatResult>(answer.error());
+    return prepare(instance).and_then([&](const auto& problem) -> Result<MaxSatResult> {
+        Engine engine(problem, max_conflicts);
+        std::vector<std::pair<std::int64_t, std::int64_t>> violations;
+        for (const auto& soft : problem.soft) {
+            violations.emplace_back(-engine.witness(soft.literals), soft.weight);
         }
-        if (answer->verdict == SatVerdict::unknown) {
-            break;
-        }
-        if (answer->verdict == SatVerdict::unsatisfiable) {
-            return best ? optimal(*best) : infeasible();
-        }
-        const auto found = engine.incumbent(answer->model);
-        if (!found || (best && found->cost >= best->cost)) {
-            return make_error<MaxSatResult>(MathError::undefined_value);
-        }
-        best = *found;
-        if (best->cost > problem->constant) {
-            limit(engine, digits, best->cost - problem->constant - 1);
-        }
-    }
-    return unfinished(best, problem->constant);
+        const auto digits = weighted_sum(engine, std::move(violations));
+        std::optional<Incumbent> best;
+        std::optional<MaxSatResult> decided;
+        return try_repeat([&] { return !decided && (!best || best->cost > problem.constant); }, [&] {
+            return engine.solve({}).and_then([&](const auto& answer) -> Result<void> {
+                if (answer.verdict == SatVerdict::unknown) {
+                    decided = unfinished(best, problem.constant);
+                    return {};
+                }
+                if (answer.verdict == SatVerdict::unsatisfiable) {
+                    decided = best ? optimal(*best) : infeasible();
+                    return {};
+                }
+                const auto found = engine.incumbent(answer.model);
+                if (!found || (best && found->cost >= best->cost)) {
+                    return make_error<void>(MathError::undefined_value);
+                }
+                best = *found;
+                if (best->cost > problem.constant) {
+                    limit(engine, digits, best->cost - problem.constant - 1);
+                }
+                return {};
+            });
+        }).transform([&] { return decided ? *std::move(decided) : unfinished(best, problem.constant); });
+    });
 }
 
 auto maxsat_branch_and_bound(const MaxSatInstance& instance, std::uint64_t max_nodes)
     -> Result<MaxSatResult> {
-    const auto problem = prepare(instance);
-    if (!problem) {
-        return make_error<MaxSatResult>(problem.error());
-    }
-    const Occurrences occurrences(*problem);
-    const auto& clauses = occurrences.clauses;
-    // An empty hard clause is false before any choice.
-    if (std::ranges::any_of(problem->hard, &Clause::empty)) {
-        return infeasible();
-    }
-
-    // The busiest variables first, each with its more frequent literal first.
-    std::vector<std::int64_t> order;
-    for (std::int64_t v = 1; v <= static_cast<std::int64_t>(problem->num_vars); ++v) {
-        order.push_back(occurrences.of(v).size() >= occurrences.of(-v).size() ? v : -v);
-    }
-    std::ranges::stable_sort(order, std::greater{}, [&](std::int64_t lit) {
-        return occurrences.of(lit).size() + occurrences.of(-lit).size();
-    });
-
-    std::vector<std::size_t> false_literals(clauses.size(), 0);
-    std::size_t broken_hard = 0;
-    std::int64_t cost = problem->constant;
-    // A clause is lost when its last literal becomes false.
-    const auto choose = [&](std::int64_t lit) {
-        for (const std::size_t id : occurrences.of(-lit)) {
-            if (++false_literals[id] == clauses[id].literals.size()) {
-                cost += clauses[id].weight;
-                broken_hard += clauses[id].weight == 0 ? 1 : 0;
-            }
+    return prepare(instance).and_then([&](const auto& problem) -> Result<MaxSatResult> {
+        const Occurrences occurrences(problem);
+        const auto& clauses = occurrences.clauses;
+        // An empty hard clause is false before any choice.
+        if (std::ranges::any_of(problem.hard, &Clause::empty)) {
+            return infeasible();
         }
-    };
-    const auto retract = [&](std::int64_t lit) {
-        for (const std::size_t id : occurrences.of(-lit)) {
-            if (false_literals[id]-- == clauses[id].literals.size()) {
-                cost -= clauses[id].weight;
-                broken_hard -= clauses[id].weight == 0 ? 1 : 0;
-            }
-        }
-    };
 
-    struct Choice {
-        std::int64_t literal;
-        bool second;  // the other value has been tried
-    };
-    std::vector<Choice> path;
-    std::optional<Incumbent> best;
-    std::uint64_t nodes = 0;
-    while (true) {
-        const bool cut = broken_hard > 0 || (best && cost >= best->cost);
-        if (!cut && path.size() < order.size()) {
+        // The busiest variables first, each with its more frequent literal first.
+        std::vector<std::int64_t> order;
+        for (std::int64_t v = 1; v <= static_cast<std::int64_t>(problem.num_vars); ++v) {
+            order.push_back(occurrences.of(v).size() >= occurrences.of(-v).size() ? v : -v);
+        }
+        std::ranges::stable_sort(order, std::greater{}, [&](std::int64_t lit) {
+            return occurrences.of(lit).size() + occurrences.of(-lit).size();
+        });
+
+        std::vector<std::size_t> false_literals(clauses.size(), 0);
+        std::size_t broken_hard = 0;
+        std::int64_t cost = problem.constant;
+        // A clause is lost when its last literal becomes false.
+        const auto choose = [&](std::int64_t lit) {
+            for (const std::size_t id : occurrences.of(-lit)) {
+                if (++false_literals[id] == clauses[id].literals.size()) {
+                    cost += clauses[id].weight;
+                    broken_hard += clauses[id].weight == 0 ? 1 : 0;
+                }
+            }
+        };
+        const auto retract = [&](std::int64_t lit) {
+            for (const std::size_t id : occurrences.of(-lit)) {
+                if (false_literals[id]-- == clauses[id].literals.size()) {
+                    cost -= clauses[id].weight;
+                    broken_hard -= clauses[id].weight == 0 ? 1 : 0;
+                }
+            }
+        };
+
+        struct Choice {
+            std::int64_t literal;
+            bool second;  // the other value has been tried
+        };
+        std::vector<Choice> path;
+        std::optional<Incumbent> best;
+        std::uint64_t nodes = 0;
+        while (true) {
+            const bool cut = broken_hard > 0 || (best && cost >= best->cost);
+            if (!cut && path.size() < order.size()) {
+                if (nodes == max_nodes) {
+                    return unfinished(best, problem.constant);
+                }
+                ++nodes;
+                path.push_back({order[path.size()], false});
+                choose(path.back().literal);
+                continue;
+            }
+            if (!cut) {
+                Incumbent found{std::vector<bool>(problem.num_vars), cost};
+                for (const auto& choice : path) {
+                    found.model[index_of(choice.literal)] = choice.literal > 0;
+                }
+                best = std::move(found);
+            }
+            while (!path.empty() && path.back().second) {
+                retract(path.back().literal);
+                path.pop_back();
+            }
+            if (path.empty()) {
+                return best ? optimal(*best) : infeasible();
+            }
             if (nodes == max_nodes) {
-                return unfinished(best, problem->constant);
+                return unfinished(best, problem.constant);
             }
             ++nodes;
-            path.push_back({order[path.size()], false});
-            choose(path.back().literal);
-            continue;
-        }
-        if (!cut) {
-            Incumbent found{std::vector<bool>(problem->num_vars), cost};
-            for (const auto& choice : path) {
-                found.model[index_of(choice.literal)] = choice.literal > 0;
-            }
-            best = std::move(found);
-        }
-        while (!path.empty() && path.back().second) {
             retract(path.back().literal);
-            path.pop_back();
+            path.back() = {-path.back().literal, true};
+            choose(path.back().literal);
         }
-        if (path.empty()) {
-            return best ? optimal(*best) : infeasible();
-        }
-        if (nodes == max_nodes) {
-            return unfinished(best, problem->constant);
-        }
-        ++nodes;
-        retract(path.back().literal);
-        path.back() = {-path.back().literal, true};
-        choose(path.back().literal);
-    }
+    });
 }
 
 auto maxsat_local_search(const MaxSatInstance& instance, std::uint64_t max_flips, std::uint64_t seed)
     -> Result<MaxSatResult> {
-    const auto problem = prepare(instance);
-    if (!problem) {
-        return make_error<MaxSatResult>(problem.error());
-    }
-    if (std::ranges::any_of(problem->hard, &Clause::empty)) {
-        return unfinished(std::nullopt, problem->constant);
-    }
-    const Occurrences occurrences(*problem);
-    const auto& clauses = occurrences.clauses;
-    std::mt19937_64 random(seed);
-    const auto pick = [&random](const auto& items) {
-        const std::size_t k = random() % items.size();
-        return items[k];
-    };
-
-    std::vector<bool> model(problem->num_vars);
-    for (auto&& value : model) {
-        value = random() % 2 == 1;
-    }
-    const auto is_true = [&model](std::int64_t lit) {
-        return model[index_of(lit)] == (lit > 0);
-    };
-    std::vector<std::size_t> true_literals(clauses.size(), 0);
-    IndexSet broken_hard(clauses.size());
-    IndexSet broken_soft(clauses.size());
-    std::int64_t cost = problem->constant;
-    const auto broken = [&](std::size_t id) -> IndexSet& {
-        return clauses[id].weight == 0 ? broken_hard : broken_soft;
-    };
-    for (const auto& [index, clause] : std::views::enumerate(clauses)) {
-        const auto id = static_cast<std::size_t>(index);
-        true_literals[id] = static_cast<std::size_t>(std::ranges::count_if(clause.literals, is_true));
-        if (true_literals[id] == 0) {
-            broken(id).insert(id);
-            cost += clause.weight;
+    return prepare(instance).and_then([&](const auto& problem) -> Result<MaxSatResult> {
+        if (std::ranges::any_of(problem.hard, &Clause::empty)) {
+            return unfinished(std::nullopt, problem.constant);
         }
-    }
-
-    // The change in {broken hard clauses, cost} when the false literal `lit` becomes true.
-    const auto change = [&](std::int64_t lit) {
-        std::pair<std::int64_t, std::int64_t> delta{0, 0};
-        const auto count = [&](std::size_t id, std::int64_t sign) {
-            delta.first += clauses[id].weight == 0 ? sign : 0;
-            delta.second += sign * clauses[id].weight;
+        const Occurrences occurrences(problem);
+        const auto& clauses = occurrences.clauses;
+        std::mt19937_64 random(seed);
+        const auto pick = [&random](const auto& items) {
+            const std::size_t k = random() % items.size();
+            return items[k];
         };
-        for (const std::size_t id : occurrences.of(lit)) {
-            count(id, true_literals[id] == 0 ? -1 : 0);
-        }
-        for (const std::size_t id : occurrences.of(-lit)) {
-            count(id, true_literals[id] == 1 ? 1 : 0);
-        }
-        return delta;
-    };
-    const auto make_true = [&](std::int64_t lit) {
-        model[index_of(lit)] = lit > 0;
-        for (const std::size_t id : occurrences.of(lit)) {
-            if (true_literals[id]++ == 0) {
-                broken(id).erase(id);
-                cost -= clauses[id].weight;
-            }
-        }
-        for (const std::size_t id : occurrences.of(-lit)) {
-            if (--true_literals[id] == 0) {
-                broken(id).insert(id);
-                cost += clauses[id].weight;
-            }
-        }
-    };
 
-    constexpr std::uint64_t kNoise = 10;  // one flip in this many is random
-    std::optional<Incumbent> best;
-    for (std::uint64_t flip = 0;; ++flip) {
-        if (broken_hard.members().empty() && (!best || cost < best->cost)) {
-            best = Incumbent{model, cost};
+        std::vector<bool> model(problem.num_vars);
+        for (auto&& value : model) {
+            value = random() % 2 == 1;
         }
-        const auto& candidates =
-            broken_hard.members().empty() ? broken_soft.members() : broken_hard.members();
-        if (candidates.empty() || flip == max_flips) {
-            return unfinished(best, problem->constant);
+        const auto is_true = [&model](std::int64_t lit) {
+            return model[index_of(lit)] == (lit > 0);
+        };
+        std::vector<std::size_t> true_literals(clauses.size(), 0);
+        IndexSet broken_hard(clauses.size());
+        IndexSet broken_soft(clauses.size());
+        std::int64_t cost = problem.constant;
+        const auto broken = [&](std::size_t id) -> IndexSet& {
+            return clauses[id].weight == 0 ? broken_hard : broken_soft;
+        };
+        for (const auto& [index, clause] : std::views::enumerate(clauses)) {
+            const auto id = static_cast<std::size_t>(index);
+            true_literals[id] = static_cast<std::size_t>(std::ranges::count_if(clause.literals, is_true));
+            if (true_literals[id] == 0) {
+                broken(id).insert(id);
+                cost += clause.weight;
+            }
         }
-        const Clause& clause = clauses[pick(candidates)].literals;
-        make_true(random() % kNoise == 0 ? pick(clause) : std::ranges::min(clause, {}, change));
-    }
+
+        // The change in {broken hard clauses, cost} when the false literal `lit` becomes true.
+        const auto change = [&](std::int64_t lit) {
+            std::pair<std::int64_t, std::int64_t> delta{0, 0};
+            const auto count = [&](std::size_t id, std::int64_t sign) {
+                delta.first += clauses[id].weight == 0 ? sign : 0;
+                delta.second += sign * clauses[id].weight;
+            };
+            for (const std::size_t id : occurrences.of(lit)) {
+                count(id, true_literals[id] == 0 ? -1 : 0);
+            }
+            for (const std::size_t id : occurrences.of(-lit)) {
+                count(id, true_literals[id] == 1 ? 1 : 0);
+            }
+            return delta;
+        };
+        const auto make_true = [&](std::int64_t lit) {
+            model[index_of(lit)] = lit > 0;
+            for (const std::size_t id : occurrences.of(lit)) {
+                if (true_literals[id]++ == 0) {
+                    broken(id).erase(id);
+                    cost -= clauses[id].weight;
+                }
+            }
+            for (const std::size_t id : occurrences.of(-lit)) {
+                if (--true_literals[id] == 0) {
+                    broken(id).insert(id);
+                    cost += clauses[id].weight;
+                }
+            }
+        };
+
+        constexpr std::uint64_t kNoise = 10;  // one flip in this many is random
+        std::optional<Incumbent> best;
+        for (std::uint64_t flip = 0;; ++flip) {
+            if (broken_hard.members().empty() && (!best || cost < best->cost)) {
+                best = Incumbent{model, cost};
+            }
+            const auto& candidates =
+                broken_hard.members().empty() ? broken_soft.members() : broken_hard.members();
+            if (candidates.empty() || flip == max_flips) {
+                return unfinished(best, problem.constant);
+            }
+            const Clause& clause = clauses[pick(candidates)].literals;
+            make_true(random() % kNoise == 0 ? pick(clause) : std::ranges::min(clause, {}, change));
+        }
+    });
 }
 
 auto parse_wcnf(std::string_view text) -> Result<MaxSatInstance> {
@@ -696,84 +681,93 @@ auto parse_wcnf(std::string_view text) -> Result<MaxSatInstance> {
     std::optional<WcnfHeader> header;
     std::int64_t clauses = 0;
     std::int64_t largest = 0;
-    for (const auto part : text | std::views::split('\n')) {
+    return try_find_first(text | std::views::split('\n'), [&](const auto part) -> Result<std::optional<MaxSatInstance>> {
         const auto words = words_of(std::string_view{part});
         if (words.empty() || words.front().starts_with('c')) {
-            continue;
+            return {};
         }
         if (words.front() == "p") {
             header = header || clauses > 0 ? std::nullopt : parse_header(words);
             if (!header) {
                 return bad;
             }
-            continue;
+            return {};
         }
         Clause literals;
-        for (const auto word : words | std::views::drop(1)) {
+        return try_find_first(words | std::views::drop(1), [&](const auto word) -> Result<std::optional<std::optional<MaxSatInstance>>> {
             const auto lit = parse_integer(word);
             if (!lit) {
                 return bad;
             }
             literals.push_back(*lit);
+            return {};
+        }).and_then([&](auto settled) -> Result<std::optional<MaxSatInstance>> {
+            if (settled) {
+                return *std::move(settled);
+            }
+            // One 0, at the end.
+            if (literals.empty() || std::ranges::find(literals, 0) != std::prev(literals.end())) {
+                return bad;
+            }
+            literals.pop_back();
+            for (const std::int64_t lit : literals) {
+                largest = std::max(largest, std::abs(lit));
+            }
+            ++clauses;
+            if (!header && words.front() == "h") {
+                out.hard.push_back(std::move(literals));
+                return {};
+            }
+            const auto weight = parse_integer(words.front());
+            if (!weight || *weight < 1) {
+                return bad;
+            }
+            if (header && header->top > 0 && *weight >= header->top) {
+                out.hard.push_back(std::move(literals));
+            } else {
+                out.soft.push_back({std::move(literals), *weight});
+            }
+            return {};
+        });
+    }).and_then([&](auto decided) -> Result<MaxSatInstance> {
+        if (decided) {
+            return *std::move(decided);
         }
-        // One 0, at the end.
-        if (literals.empty() || std::ranges::find(literals, 0) != std::prev(literals.end())) {
+        if (header ? clauses != header->clauses || largest > header->variables : largest == 0) {
             return bad;
         }
-        literals.pop_back();
-        for (const std::int64_t lit : literals) {
-            largest = std::max(largest, std::abs(lit));
-        }
-        ++clauses;
-        if (!header && words.front() == "h") {
-            out.hard.push_back(std::move(literals));
-            continue;
-        }
-        const auto weight = parse_integer(words.front());
-        if (!weight || *weight < 1) {
-            return bad;
-        }
-        if (header && header->top > 0 && *weight >= header->top) {
-            out.hard.push_back(std::move(literals));
-        } else {
-            out.soft.push_back({std::move(literals), *weight});
-        }
-    }
-    if (header ? clauses != header->clauses || largest > header->variables : largest == 0) {
-        return bad;
-    }
-    out.num_vars = static_cast<std::size_t>(header ? header->variables : largest);
-    return out;
+        out.num_vars = static_cast<std::size_t>(header ? header->variables : largest);
+        return std::move(out);
+    });
 }
 
 auto to_wcnf(const MaxSatInstance& instance) -> Result<std::string> {
-    if (const auto problem = prepare(instance); !problem) {
-        return make_error<std::string>(problem.error());
-    }
-    std::int64_t top = 0;
-    for (const auto& soft : instance.soft) {
-        top += soft.weight;
-    }
-    if (top == kMaxWeight) {
-        return make_error<std::string>(MathError::overflow);
-    }
-    ++top;
-    std::string out = std::format("p wcnf {} {} {}\n", instance.num_vars,
-                                  instance.hard.size() + instance.soft.size(), top);
-    const auto write = [&out](std::int64_t weight, const Clause& literals) {
-        out += std::to_string(weight);
-        for (const std::int64_t lit : literals) {
-            out += std::format(" {}", lit);
+    return prepare(instance).and_then([&](const auto&) -> Result<std::string> {
+        std::int64_t top = 0;
+        for (const auto& soft : instance.soft) {
+            top += soft.weight;
         }
-        out += " 0\n";
-    };
-    for (const auto& hard : instance.hard) {
-        write(top, hard);
-    }
-    for (const auto& soft : instance.soft) {
-        write(soft.weight, soft.literals);
-    }
-    return out;
+        if (top == kMaxWeight) {
+            return make_error<std::string>(MathError::overflow);
+        }
+        ++top;
+        std::string out = std::format("p wcnf {} {} {}\n", instance.num_vars,
+                                      instance.hard.size() + instance.soft.size(), top);
+        const auto write = [&out](std::int64_t weight, const Clause& literals) {
+            out += std::to_string(weight);
+            for (const std::int64_t lit : literals) {
+                out += std::format(" {}", lit);
+            }
+            out += " 0\n";
+        };
+        for (const auto& hard : instance.hard) {
+            write(top, hard);
+        }
+        for (const auto& soft : instance.soft) {
+            write(soft.weight, soft.literals);
+        }
+        return std::move(out);
+    });
 }
 
 }  // namespace nimblecas

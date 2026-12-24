@@ -44,6 +44,7 @@ struct CatalogFeature {
     std::string_view anchor;       // "#..." of the section of that page that names most of the declarations; may be empty
     std::string_view limits;       // what the page says about limits, shortened; may be empty
     std::string_view tests;        // paths, separated by a space; may be empty
+    std::string_view everyday;     // "name, name: what a person asks for; name: ..." without technical words; may be empty
     std::vector<std::size_t> declarations;  // places in catalog_entries()
 };
 struct CatalogArea {
@@ -80,6 +81,19 @@ inline constexpr double kCatalogNear = 0.66;
 [[nodiscard]] auto catalog_features_of(std::string_view area_or_module) -> std::vector<CatalogFeature>;
 // The feature of a declaration of the catalogue; nullopt for one that is not in it.
 [[nodiscard]] auto catalog_feature_of(const CatalogEntry& entry) -> std::optional<CatalogFeature>;
+// A part of a document, and how well it answers a question.
+struct CatalogText {
+    std::string_view title;
+    std::string_view body;
+};
+struct CatalogTextMatch {
+    std::size_t place;  // in the list that was given
+    double score;       // larger is better; comparable within one call only
+};
+// The texts that share words with a question, best first, by the word forms and synonyms of catalog_search.
+// A word counts for more when few of the texts have it, and when it is in the title.
+[[nodiscard]] auto catalog_rank_texts(std::string_view question, std::span<const CatalogText> texts)
+    -> std::vector<CatalogTextMatch>;
 // Who provides what a question asks for: the features of the 40 best answers of catalog_search.
 [[nodiscard]] auto catalog_providers(std::string_view question, std::size_t limit = 5) -> std::vector<CatalogProvider>;
 

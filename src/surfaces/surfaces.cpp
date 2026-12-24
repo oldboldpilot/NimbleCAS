@@ -5,6 +5,7 @@ module nimblecas.surfaces;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigint;
 import nimblecas.homology;
 import nimblecas.knots;
@@ -287,14 +288,12 @@ private:
 };
 
 auto from_cokernel(const IntMatrix& relations) -> Result<AbelianGroup> {
-    const auto s = smith_normal_form(relations);
-    if (!s) {
-        return make_error<AbelianGroup>(s.error());
-    }
-    AbelianGroup out{relations.rows - s->rank, {}};
-    std::ranges::copy_if(s->invariant_factors, std::back_inserter(out.torsion),
-                         [](const BigInt& d) { return d != number(1); });
-    return out;
+    return smith_normal_form(relations).and_then([&](const auto& s) -> Result<AbelianGroup> {
+        AbelianGroup out{relations.rows - s.rank, {}};
+        std::ranges::copy_if(s.invariant_factors, std::back_inserter(out.torsion),
+                             [](const BigInt& d) { return d != number(1); });
+        return std::move(out);
+    });
 }
 
 }  // namespace
@@ -346,13 +345,11 @@ auto classify_surface(const SimplicialComplex& k) -> Result<SurfaceType> {
 }
 
 auto classify_edge_word(const EdgeWord& word) -> Result<SurfaceType> {
-    const auto g = glue(word);
-    if (!g) {
-        return make_error<SurfaceType>(g.error());
-    }
-    const auto chi = static_cast<std::int64_t>(g->vertices) -
-                     static_cast<std::int64_t>(g->labels.size()) + 1;
-    return surface(g->orientable, chi);
+    return glue(word).and_then([&](const auto& g) -> Result<SurfaceType> {
+        const auto chi = static_cast<std::int64_t>(g.vertices) -
+                         static_cast<std::int64_t>(g.labels.size()) + 1;
+        return surface(g.orientable, chi);
+    });
 }
 
 // --- Presentations -----------------------------------------------------------
@@ -378,35 +375,29 @@ auto abelianization(const Presentation& g) -> Result<AbelianGroup> {
             exponents.at(letter_index(letter)).at(r) += letter > 0 ? 1 : -1;
         }
     }
-    const auto m = IntMatrix::from_rows(exponents, g.relators.size());
-    if (!m) {
-        return make_error<AbelianGroup>(m.error());
-    }
-    return from_cokernel(*m);
+    return IntMatrix::from_rows(exponents, g.relators.size()).and_then([&](const auto& m) -> Result<AbelianGroup> { return from_cokernel(m); });
 }
 
 auto edge_word_group(const EdgeWord& word) -> Result<Presentation> {
-    const auto g = glue(word);
-    if (!g) {
-        return make_error<Presentation>(g.error());
-    }
-    // Labels renumbered 1 .. E.
-    const auto generator = [&](int letter) {
-        const auto at = std::ranges::lower_bound(g->labels, letter_index(letter) + 1);
-        const auto index = static_cast<int>(std::distance(g->labels.begin(), at)) + 1;
-        return letter > 0 ? index : -index;
-    };
-    Presentation out{g->labels.size(), {{}}};
-    for (const int letter : word) {
-        out.relators.front().push_back(generator(letter));
-    }
-    Partition vertices(g->vertices);
-    for (std::size_t e = 0; e < g->ends.size(); ++e) {
-        if (vertices.unite(g->ends[e].first, g->ends[e].second)) {
-            out.relators.push_back({static_cast<int>(e) + 1});
+    return glue(word).and_then([&](const auto& g) -> Result<Presentation> {
+        // Labels renumbered 1 .. E.
+        const auto generator = [&](int letter) {
+            const auto at = std::ranges::lower_bound(g.labels, letter_index(letter) + 1);
+            const auto index = static_cast<int>(std::distance(g.labels.begin(), at)) + 1;
+            return letter > 0 ? index : -index;
+        };
+        Presentation out{g.labels.size(), {{}}};
+        for (const int letter : word) {
+            out.relators.front().push_back(generator(letter));
         }
-    }
-    return out;
+        Partition vertices(g.vertices);
+        for (std::size_t e = 0; e < g.ends.size(); ++e) {
+            if (vertices.unite(g.ends[e].first, g.ends[e].second)) {
+                out.relators.push_back({static_cast<int>(e) + 1});
+            }
+        }
+        return std::move(out);
+    });
 }
 
 auto edge_path_group(const SimplicialComplex& k, const std::vector<Simplex>& preferred)
@@ -570,48 +561,40 @@ auto tietze_simplify(const Presentation& g, std::size_t budget) -> Result<Presen
 auto group_order(const Presentation& g, std::size_t budget)
     -> Result<std::optional<std::size_t>> {
     using Out = std::optional<std::size_t>;
-    const auto simple = tietze_simplify(g);
-    if (!simple) {
-        return make_error<Out>(simple.error());
-    }
-    if (simple->generators == 0) {
-        return Out{1};
-    }
-    if (simple->generators > 100 || budget > 1000000) {
-        return make_error<Out>(MathError::not_implemented);
-    }
-    CosetTable table(simple->generators, std::max<std::size_t>(budget, 1));
-    if (!table.enumerate(simple->relators)) {
-        return Out{};
-    }
-    return Out{table.live()};
+    return tietze_simplify(g).and_then([&](const auto& simple) -> Result<Out> {
+        if (simple.generators == 0) {
+            return Out{1};
+        }
+        if (simple.generators > 100 || budget > 1000000) {
+            return make_error<Out>(MathError::not_implemented);
+        }
+        CosetTable table(simple.generators, std::max<std::size_t>(budget, 1));
+        if (!table.enumerate(simple.relators)) {
+            return Out{};
+        }
+        return Out{table.live()};
+    });
 }
 
 auto triviality(const Presentation& g, std::size_t budget) -> Result<Triviality> {
-    const auto simple = tietze_simplify(g);
-    if (!simple) {
-        return make_error<Triviality>(simple.error());
-    }
-    if (simple->generators == 0) {
-        return Triviality::trivial;
-    }
-    const auto abelian = abelianization(*simple);
-    if (abelian && !abelian->is_trivial()) {
-        return Triviality::nontrivial;
-    }
-    const auto order = group_order(*simple, budget);
-    if (!order || !*order) {
-        return Triviality::undecided;
-    }
-    return **order == 1 ? Triviality::trivial : Triviality::nontrivial;
+    return tietze_simplify(g).and_then([&](const auto& simple) -> Result<Triviality> {
+        if (simple.generators == 0) {
+            return Triviality::trivial;
+        }
+        const auto abelian = abelianization(simple);
+        if (abelian && !abelian->is_trivial()) {
+            return Triviality::nontrivial;
+        }
+        const auto order = group_order(simple, budget);
+        if (!order || !*order) {
+            return Triviality::undecided;
+        }
+        return **order == 1 ? Triviality::trivial : Triviality::nontrivial;
+    });
 }
 
 auto simply_connected(const SimplicialComplex& k, std::size_t budget) -> Result<Triviality> {
-    const auto group = edge_path_group(k);
-    if (!group) {
-        return make_error<Triviality>(group.error());
-    }
-    return triviality(group->presentation, budget);
+    return edge_path_group(k).and_then([&](const auto& group) -> Result<Triviality> { return triviality(group.presentation, budget); });
 }
 
 // --- Three- and four-manifolds -----------------------------------------------
@@ -638,19 +621,12 @@ auto linking_matrix(const Link& link, const std::vector<std::int64_t>& framings)
         return make_error<IntMatrix>(MathError::domain_error);
     }
     IntMatrix out = IntMatrix::zero(n, n);
-    for (std::size_t i = 0; i < n; ++i) {
+    return try_for_each(std::views::iota(0UZ, n), [&](std::size_t i) -> Result<void> {
         out.data[i][i] = number(framings[i]);
-        for (std::size_t j = 0; j < n; ++j) {
-            if (i != j) {
-                const auto l = link.linking_number(i, j);
-                if (!l) {
-                    return make_error<IntMatrix>(l.error());
-                }
-                out.data[i][j] = number(*l);
-            }
-        }
-    }
-    return out;
+        return try_for_each(std::views::iota(0UZ, n), [&](std::size_t j) -> Result<void> {
+            return i != j ? link.linking_number(i, j).transform([&](const auto& l) { out.data[i][j] = number(l); }) : Result<void>{};
+        });
+    }).and_then([&]() -> Result<IntMatrix> { return std::move(out); });
 }
 
 auto surgery_homology(const IntMatrix& linking) -> Result<std::array<AbelianGroup, 4>> {
@@ -658,63 +634,55 @@ auto surgery_homology(const IntMatrix& linking) -> Result<std::array<AbelianGrou
     if (linking.rows != linking.cols || linking != linking.transposed()) {
         return make_error<Out>(MathError::domain_error);
     }
-    const auto first = from_cokernel(linking);
-    if (!first) {
-        return make_error<Out>(first.error());
-    }
-    // H_2 = H^1 is free of the same rank as H_1.
-    return Out{AbelianGroup{1, {}}, *first, AbelianGroup{first->rank, {}}, AbelianGroup{1, {}}};
+    return from_cokernel(linking).and_then([&](const auto& first) -> Result<Out> {
+        // H_2 = H^1 is free of the same rank as H_1.
+        return Out{AbelianGroup{1, {}}, first, AbelianGroup{first.rank, {}}, AbelianGroup{1, {}}};
+    });
 }
 
 auto form_invariants(const IntMatrix& form) -> Result<FormInvariants> {
-    const auto values = inertia(form);
-    if (!values) {
-        return make_error<FormInvariants>(values.error());
-    }
-    const auto det = determinant(form);
-    if (!det) {
-        return make_error<FormInvariants>(det.error());
-    }
-    bool even = true;
-    for (std::size_t i = 0; i < form.rows; ++i) {
-        // x.x is a sum of the diagonal terms and twice the others.
-        even = even && form.data[i][i].mod(number(2)).value_or(BigInt{}).is_zero();
-    }
-    return FormInvariants{form.rows,
-                          values->positive,
-                          values->negative,
-                          values->signature(),
-                          even,
-                          det->abs() == number(1),
-                          *det};
+    return inertia(form).and_then([&](const auto& values) -> Result<FormInvariants> {
+        return determinant(form).and_then([&](const auto& det) -> Result<FormInvariants> {
+            bool even = true;
+            for (std::size_t i = 0; i < form.rows; ++i) {
+                // x.x is a sum of the diagonal terms and twice the others.
+                even = even && form.data[i][i].mod(number(2)).value_or(BigInt{}).is_zero();
+            }
+            return FormInvariants{form.rows,
+                                  values.positive,
+                                  values.negative,
+                                  values.signature(),
+                                  even,
+                                  det.abs() == number(1),
+                                  det};
+        });
+    });
 }
 
 auto classify_form(const IntMatrix& form) -> Result<std::string> {
-    const auto f = form_invariants(form);
-    if (!f) {
-        return make_error<std::string>(f.error());
-    }
-    if (f->rank == 0) {
-        return std::string{"0"};
-    }
-    if (!f->unimodular || f->definite()) {
-        return make_error<std::string>(MathError::not_implemented);
-    }
-    std::string out;
-    const auto append = [&](std::size_t count, std::string_view what) {
-        if (count > 0) {
-            out += (out.empty() ? "" : " + ") + std::format("{} {}", count, what);
+    return form_invariants(form).and_then([&](const auto& f) -> Result<std::string> {
+        if (f.rank == 0) {
+            return std::string{"0"};
         }
-    };
-    if (!f->even) {
-        append(f->positive, "<1>");
-        append(f->negative, "<-1>");
-        return out;
-    }
-    const auto size = static_cast<std::size_t>(std::abs(f->signature));
-    append(size / 8, f->signature > 0 ? "E8" : "-E8");
-    append((f->rank - size) / 2, "H");
-    return out;
+        if (!f.unimodular || f.definite()) {
+            return make_error<std::string>(MathError::not_implemented);
+        }
+        std::string out;
+        const auto append = [&](std::size_t count, std::string_view what) {
+            if (count > 0) {
+                out += (out.empty() ? "" : " + ") + std::format("{} {}", count, what);
+            }
+        };
+        if (!f.even) {
+            append(f.positive, "<1>");
+            append(f.negative, "<-1>");
+            return std::move(out);
+        }
+        const auto size = static_cast<std::size_t>(std::abs(f.signature));
+        append(size / 8, f.signature > 0 ? "E8" : "-E8");
+        append((f.rank - size) / 2, "H");
+        return std::move(out);
+    });
 }
 
 auto e8_form() -> IntMatrix {

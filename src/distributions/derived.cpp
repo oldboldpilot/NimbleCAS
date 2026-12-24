@@ -5,6 +5,7 @@ module nimblecas.distributions;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.rng;
 import :law;
 
@@ -192,15 +193,12 @@ public:
                 return raw_moment_of(law, 1).and_then([&](double own) -> Result<double> {
                     double sum = 0.0;
                     double choose = 1.0;
-                    for (std::size_t k = 0; k <= n; ++k) {
-                        const auto m = central_moment_of(law, k);
-                        if (!m) {
-                            return m;
-                        }
-                        sum += choose * std::pow(own - mean, order(n - k)) * *m;
-                        choose = std::round(choose * order(n - k) / order(k + 1));
-                    }
-                    return finite_result(sum);
+                    return try_for_each(std::views::iota(0UZ, n + 1), [&](std::size_t k) -> Result<void> {
+                        return central_moment_of(law, k).transform([&](const auto& m) {
+                            sum += choose * std::pow(own - mean, order(n - k)) * m;
+                            choose = std::round(choose * order(n - k) / order(k + 1));
+                        });
+                    }).and_then([&]() -> Result<double> { return finite_result(sum); });
                 });
             });
         });
@@ -225,42 +223,33 @@ public:
         return parts_.back().law->draw(rng);
     }
     [[nodiscard]] auto affine(double a, double b) const -> Derived override {
-        std::vector<Component> images;
-        for (const auto& [weight, law] : parts_) {
-            const auto image = affine_law(law, a, b);
-            if (!image) {
-                return image;
-            }
-            images.emplace_back(weight, *image);
-        }
-        return std::make_shared<MixtureLaw>(std::move(images));
+        return try_transform(parts_, [&](const Component& part) {
+            return affine_law(part.law, a, b).transform([&](const LawPtr& image) { return Component{part.weight, image}; });
+        }).transform([](std::vector<Component> images) -> LawPtr { return std::make_shared<MixtureLaw>(std::move(images)); });
     }
     [[nodiscard]] auto truncated(double lower, double upper) const -> Derived override {
         std::vector<Component> kept;
         double highest = -kInf;
-        for (const auto& [weight, law] : parts_) {
-            const auto log_mass = log_interval(*law, lower, upper);
-            if (!log_mass) {
-                return std::unexpected(log_mass.error());
+        return try_for_each(parts_, [&](const Component& component) {
+            return log_interval(*component.law, lower, upper).and_then([&](double log_mass) -> Result<void> {
+                if (std::isinf(log_mass)) {
+                    return {};
+                }
+                return TruncatedLaw::truncated_law(component.law, lower, upper).transform([&](const LawPtr& part) {
+                    kept.emplace_back(std::log(component.weight) + log_mass, part);
+                    highest = std::max(highest, kept.back().weight);
+                });
+            });
+        }).and_then([&]() -> Result<LawPtr> {
+            if (kept.empty()) {
+                return make_error<LawPtr>(MathError::domain_error);
             }
-            if (std::isinf(*log_mass)) {
-                continue;
+            // The masses may be tiny, so the new weights come from their logarithms.
+            for (Component& c : kept) {
+                c.weight = std::exp(c.weight - highest);
             }
-            const auto part = TruncatedLaw::truncated_law(law, lower, upper);
-            if (!part) {
-                return part;
-            }
-            kept.emplace_back(std::log(weight) + *log_mass, *part);
-            highest = std::max(highest, kept.back().weight);
-        }
-        if (kept.empty()) {
-            return make_error<LawPtr>(MathError::domain_error);
-        }
-        // The masses may be tiny, so the new weights come from their logarithms.
-        for (Component& c : kept) {
-            c.weight = std::exp(c.weight - highest);
-        }
-        return normalized(std::move(kept));
+            return normalized(std::move(kept));
+        });
     }
 
     [[nodiscard]] static auto normalized(std::vector<Component> parts) -> LawPtr {
@@ -276,28 +265,22 @@ private:
     template <class F>
     [[nodiscard]] auto averaged(F f) const -> Result<double> {
         Accumulator sum;
-        for (const auto& [weight, law] : parts_) {
-            const Result<double> v = f(*law);
-            if (!v) {
-                return v;
-            }
-            sum.add(weight * *v);
-        }
-        return finite_result(sum.total());
+        return try_for_each(parts_, [&](const auto& entry) -> Result<void> {
+            const auto& [weight, law] = entry;
+            return f(*law).transform([&](const auto& v) { sum.add(weight * v); });
+        }).and_then([&]() -> Result<double> { return finite_result(sum.total()); });
     }
     template <class F>
     [[nodiscard]] auto added(F f) const -> Result<Tails> {
         double lower = -kInf;
         double upper = -kInf;
-        for (const auto& [weight, law] : parts_) {
-            const Result<Tails> t = f(*law);
-            if (!t) {
-                return t;
-            }
-            lower = log_add(lower, std::log(weight) + t->log_lower);
-            upper = log_add(upper, std::log(weight) + t->log_upper);
-        }
-        return from_both(lower, upper);
+        return try_for_each(parts_, [&](const auto& entry) -> Result<void> {
+            const auto& [weight, law] = entry;
+            return f(*law).transform([&](const auto& t) {
+                lower = log_add(lower, std::log(weight) + t.log_lower);
+                upper = log_add(upper, std::log(weight) + t.log_upper);
+            });
+        }).and_then([&]() -> Result<Tails> { return from_both(lower, upper); });
     }
     std::vector<Component> parts_;
 };
@@ -476,21 +459,17 @@ public:
         });
     }
     [[nodiscard]] auto ordered(double k, double n) const -> Derived override {
-        std::vector<std::pair<double, double>> points;
         Tails previous = from_lower(0.0);
-        for (const Atom& a : atoms_) {
+        return try_transform(atoms_, [&](const Atom& a) {
             const auto t = a.tails.upper == 0.0
                                ? Result<Tails>{from_upper(0.0)}
                                : beta_tails(k, n - k + 1.0, {a.tails.lower, a.tails.upper, a.tails.log_lower,
                                                              a.tails.log_upper});
-            if (!t) {
-                return std::unexpected(t.error());
-            }
-            points.emplace_back(a.x, std::max(0.0, t->lower < 0.5 ? t->lower - previous.lower
-                                                                  : previous.upper - t->upper));
-            previous = *t;
-        }
-        return std::make_shared<FiniteLaw>("finite", std::move(points));
+            return t.transform([&](const Tails& now) {
+                const Tails before = std::exchange(previous, now);
+                return std::pair{a.x, std::max(0.0, now.lower < 0.5 ? now.lower - before.lower : before.upper - now.upper)};
+            });
+        }).transform([](std::vector<std::pair<double, double>> points) -> LawPtr { return std::make_shared<FiniteLaw>("finite", std::move(points)); });
     }
 
     // Checks the points first.

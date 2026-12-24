@@ -18,6 +18,7 @@ from math import log
 from fuzz_tests import ROOT
 
 WORDS = ROOT / "config" / "catalog_words.txt"
+EVERYDAY = ROOT / "config" / "catalog_everyday.txt"
 LEVELS = 89  # the weight of a word in a declaration goes from 1 to this
 
 # How much a word counts for, by where it stands, in thousandths. The words of the documentation have a digit from
@@ -28,6 +29,7 @@ DOCUMENT = 600
 ALIAS, PAGE_LINE, HEADING, PAGE = 5.0, 1.2, 1.5, 4.0  # what makes the digits
 SATURATION = 2500
 PAGE_WORDS, LINE_WORDS = 30, 16  # at most so many words of the page for a module, of its lines for a declaration
+ASKED, ASKED_ONCE, ASKED_WORDS = 3.0, 0.5, 40  # the same for the words of config/catalog_everyday.txt about a declaration
 
 # Ranking, in hundredths unless it says otherwise.
 SCALE = 64  # of the logarithm that measures how rare a word is
@@ -178,6 +180,30 @@ def aliases():
     return out
 
 
+@cache
+def everyday():
+    """(module, title of a feature) -> [(names, the questions of people who need them)], from config/catalog_everyday.txt."""
+    out = {}
+    for line in EVERYDAY.read_text("utf-8").splitlines():
+        if line and not line.startswith("#"):
+            module, title, parts = (field.strip() for field in line.split("|"))
+            pairs = (part.split(": ", 1) for part in parts.split("; "))
+            out[module, "" if title == "-" else title] = [(names.split(", "), asked.split(" / ")) for names, asked in pairs]
+    return out
+
+
+@cache
+def asked_words():
+    """(module, name) -> the words of those questions."""
+    out = defaultdict(Counter)
+    for (module, _), parts in everyday().items():
+        for names, questions in parts:
+            for name in names:
+                for question in questions:
+                    out[module, name].update(set(stems(question)))
+    return out
+
+
 MODULES = set()  # the names of the modules, filled by document_words
 
 
@@ -185,6 +211,14 @@ def digits(weights, most):
     """The heaviest words as text, each after its digit: "7hull 3convex"."""
     marked = sorted((-min(9, round(1000 * x / DOCUMENT)), w) for w, x in weights.items() if x >= 0.0005 * DOCUMENT)
     return " ".join(sorted((f"{-digit}{word}" for digit, word in marked[:most]), key=lambda text: text[1:]))
+
+
+def joined(first, second):
+    """The words of both texts of digits, each once with its larger digit."""
+    out = {text[1:]: text[0] for text in first.split()}
+    for text in second.split():
+        out[text[1:]] = max(out.get(text[1:], "0"), text[0])
+    return " ".join(f"{digit}{word}" for word, digit in sorted(out.items()))
 
 
 def document_words(modules):
@@ -215,8 +249,10 @@ def document_words(modules):
                 for word, count in source.items():
                     if len(word) > 1 and word not in common() and (word not in own or source is asked):
                         weights[word] += weight * count / (count + 0.3 + 0.7 * length / usual)
+            told = {word: ASKED * count / (count + ASKED_ONCE) for word, count in sorted(asked_words()[module, name].items(), key=lambda item: (-item[1], item[0]))[:ASKED_WORDS]
+                    if len(word) > 1 and word not in common() and not word.isdigit() and word not in stems(name)}
             # A plus: a coverage page or a guide points to it, so it is what others look for.
-            lines[module, name] = ("+ " if asked else "") + digits(weights, LINE_WORDS)
+            lines[module, name] = ("+ " if asked else "") + joined(digits(weights, LINE_WORDS), digits(told, ASKED_WORDS))
     return pages, lines
 
 
@@ -310,6 +346,10 @@ class Index:
     def known(self, word):
         return word in self.postings
 
+    def settled(self, word):
+        """Whether a word is taken as it is, and not for a typing error."""
+        return self.known(word) or (word,) in synonyms() or word in common()
+
     def repaired(self, raw):
         """Stems of the index that belong to a whole word one typing error away from `raw`, for an error in
         the ending, which the stem has lost or kept in part: "raditaion"."""
@@ -364,7 +404,7 @@ class Index:
 
     def split(self, word):
         """A word that is not in the index as two that are: "nullspace"."""
-        if self.known(word) or (word,) in synonyms() or len(word) < 6:
+        if self.settled(word) or len(word) < 6:
             return [word]
         cuts = [(stem(word[:at]), stem(word[at:])) for at in range(3, len(word) - 2)]
         sizes = [(min(len(self.postings.get(half, [()])[0]) for half in cut), cut) for cut in cuts]
@@ -375,13 +415,13 @@ class Index:
     def segments(self, query):
         """The question as parts, each a list of (phrase, weight in hundredths) that mean the same."""
         asked = words(query)[:32]
-        parts, at = [], 0
+        parts, at, both = [], 0, ""
         longest = max(map(len, synonyms()))
         fixed = []
         pieces = [(self.split(stem(raw)), raw) for raw in asked]
         for word, raw in [(part, raw if len(parts_) == 1 else "") for parts_, raw in pieces for part in parts_]:
-            close = [] if self.known(word) or (word,) in synonyms() else self.neighbours(word, raw)
-            if not close and not self.known(word) and (word,) not in synonyms() and (found := self.torn(raw)):
+            close = [] if self.settled(word) else self.neighbours(word, raw)
+            if not close and not self.settled(word) and (found := self.torn(raw)):
                 fixed += [(found[0], []), (found[1][0], found[1])]
                 continue
             fixed.append((word, close))
@@ -397,9 +437,14 @@ class Index:
             if size == 1:
                 forms += [((w,), NEIGHBOUR) for w in fixed[at][1][1:]]
             forms += [(other, SYNONYM) for other in synonyms().get(phrase, ())]
-            # Two words that the library writes as one: "eigen values", "number theory".
-            if at + size < len(plain) and self.known(joined := plain[at + size - 1] + plain[at + size]):
-                forms.append(((joined,), 100))
+            # Two words that the library writes as one, which then stands for both: "eigen values", "number theory".
+            if both:
+                forms.append(((both,), 100))
+            both = plain[at + size - 1] + plain[at + size] if at + size < len(plain) else ""
+            if both and self.known(both):
+                forms.append(((both,), 100))
+            else:
+                both = ""
             parts.append(forms)
             at += size
         return parts

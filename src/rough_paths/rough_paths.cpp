@@ -5,6 +5,7 @@ module nimblecas.rough_paths;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigmatrix;
 import nimblecas.bigrational;
 import nimblecas.combinatorial_generation;
@@ -309,20 +310,17 @@ auto lyndon_coordinates(const TensorSeries& element) -> Result<WordSum> {
         Brackets brackets(element.dimension(), element.depth());
         WordSum rest = element.terms();
         WordSum out;
-        for (const LetterWord& word : basis) {
+        return try_for_each(basis, [&](const LetterWord& word) -> Result<void> {
             const auto found = rest.find(word);
             if (found == rest.end()) {
-                continue;
+                return {};
             }
             const BigRational c = found->second;
-            const auto b = brackets.of(word);
-            if (!b) {
-                return make_error<WordSum>(b.error());
-            }
-            out.emplace(word, c);
-            std::ranges::for_each(b->terms(), [&](const auto& term) { accumulate(rest, term.first, term.second.multiply(c).negate()); });
-        }
-        return rest.empty() ? Result<WordSum>{out} : make_error<WordSum>(MathError::domain_error);
+            return brackets.of(word).transform([&](auto b) {
+                out.emplace(word, c);
+                std::ranges::for_each(b.terms(), [&](const auto& term) { accumulate(rest, term.first, term.second.multiply(c).negate()); });
+            });
+        }).and_then([&]() -> Result<WordSum> { return rest.empty() ? Result<WordSum>{out} : make_error<WordSum>(MathError::domain_error); });
     });
 }
 auto from_lyndon_coordinates(std::size_t dimension, std::size_t depth, const WordSum& coordinates) -> Result<TensorSeries> {
@@ -383,18 +381,13 @@ auto check(const RoughEquation& e) -> bool {
 // The derivative of the components of w along v.
 auto along(const Field& v, const Field& w, std::span<const std::string> names) -> Result<Field> {
     Field out;
-    for (const Expr& component : w) {
+    return try_for_each(w, [&](const Expr& component) -> Result<void> {
         Expr sum = Expr::integer(0);
-        for (const auto& [name, speed] : std::views::zip(names, v)) {
-            const auto slope = differentiate(component, name);
-            if (!slope) {
-                return make_error<Field>(slope.error());
-            }
-            sum = sum + *slope * speed;
-        }
-        out.push_back(sum);
-    }
-    return out;
+        return try_for_each(std::views::zip(names, v), [&](const auto& entry) -> Result<void> {
+            const auto& [name, speed] = entry;
+            return differentiate(component, name).transform([&](const auto& slope) { sum = sum + slope * speed; });
+        }).transform([&] { out.push_back(sum); });
+    }).and_then([&]() -> Result<Field> { return std::move(out); });
 }
 
 class FieldBrackets {
@@ -421,14 +414,10 @@ private:
         return along(v, w, equation_.variables).and_then([&](const Field& a) {
             return along(w, v, equation_.variables).and_then([&](const Field& b) -> Result<Field> {
                 Field out;
-                for (const auto& [x, y] : std::views::zip(a, b)) {
-                    const auto simple = elementary_form(x - y);
-                    if (!simple) {
-                        return make_error<Field>(simple.error());
-                    }
-                    out.push_back(*simple);
-                }
-                return out;
+                return try_for_each(std::views::zip(a, b), [&](const auto& entry) -> Result<void> {
+                    const auto& [x, y] = entry;
+                    return elementary_form(x - y).transform([&](const auto& simple) { out.push_back(simple); });
+                }).and_then([&]() -> Result<Field> { return std::move(out); });
             });
         });
     }
@@ -447,32 +436,27 @@ auto valid_words(const RoughEquation& equation, const WordSum& coordinates) -> b
 auto flow(FieldBrackets& brackets, const std::vector<std::string>& names, const WordSum& coordinates, std::span<const double> start)
     -> Result<std::vector<double>> {
     std::vector<std::pair<Field, double>> parts;
-    for (const auto& [word, c] : coordinates) {
-        auto field = brackets.of(word);
-        if (!field) {
-            return make_error<std::vector<double>>(field.error());
-        }
-        parts.emplace_back(std::move(*field), c.to_double());
-    }
-    const auto rhs = [&](double, std::span<const double> y, std::span<double> dydt) -> Result<void> {
-        std::unordered_map<std::string, double> at;
-        for (const auto& [name, value] : std::views::zip(names, y)) {
-            at.emplace(name, value);
-        }
-        std::ranges::fill(dydt, 0.0);
-        for (const auto& [field, c] : parts) {
-            for (auto&& [out, component] : std::views::zip(dydt, field)) {
-                const auto value = eval_double(component, at);
-                if (!value) {
-                    return make_error<void>(value.error());
-                }
-                out += c * *value;
+    return try_for_each(coordinates, [&](const auto& entry) -> Result<void> {
+        const auto& [word, c] = entry;
+        return brackets.of(word).transform([&](auto field) { parts.emplace_back(std::move(field), c.to_double()); });
+    }).and_then([&]() -> Result<std::vector<double>> {
+        const auto rhs = [&](double, std::span<const double> y, std::span<double> dydt) -> Result<void> {
+            std::unordered_map<std::string, double> at;
+            for (const auto& [name, value] : std::views::zip(names, y)) {
+                at.emplace(name, value);
             }
-        }
-        return {};
-    };
-    return solve_ivp(rhs, 0.0, start, 1.0, {.method = OdeMethod::dop853, .relative = 1e-11, .absolute = 1e-12}).transform([](const OdeSolution& s) {
-        return s.final_state();
+            std::ranges::fill(dydt, 0.0);
+            return try_for_each(parts, [&](const auto& entry) -> Result<void> {
+                const auto& [field, c] = entry;
+                return try_for_each(std::views::zip(dydt, field), [&](auto&& entry) -> Result<void> {
+                    auto&& [out, component] = entry;
+                    return eval_double(component, at).transform([&](const auto& value) { out += c * value; });
+                });
+            });
+        };
+        return solve_ivp(rhs, 0.0, start, 1.0, {.method = OdeMethod::dop853, .relative = 1e-11, .absolute = 1e-12}).transform([](const OdeSolution& s) {
+            return s.final_state();
+        });
     });
 }
 
@@ -484,24 +468,19 @@ auto log_ode_field(const RoughEquation& equation, const WordSum& log_signature) 
     }
     FieldBrackets brackets(equation);
     Field sum(equation.variables.size(), Expr::integer(0));
-    for (const auto& [word, c] : log_signature) {
-        const auto field = brackets.of(word);
-        const auto factor = exact_expr(c);
-        if (!field || !factor) {
-            return make_error<Field>(field ? factor.error() : field.error());
-        }
-        for (auto&& [out, component] : std::views::zip(sum, *field)) {
-            out = out + *factor * component;
-        }
-    }
-    for (Expr& component : sum) {
-        const auto simple = elementary_form(component);
-        if (!simple) {
-            return make_error<Field>(simple.error());
-        }
-        component = *simple;
-    }
-    return sum;
+    return try_for_each(log_signature, [&](const auto& entry) -> Result<void> {
+        const auto& [word, c] = entry;
+        return zip_results(brackets.of(word), exact_expr(c)).and_then(unpacked([&](auto field, const auto& factor) -> Result<void> {
+            for (auto&& [out, component] : std::views::zip(sum, field)) {
+                out = out + factor * component;
+            }
+            return {};
+        }));
+    }).and_then([&]() -> Result<std::vector<Expr>> {
+        return try_for_each(sum, [&](Expr& component) -> Result<void> {
+            return elementary_form(component).transform(assign_to(component));
+        }).and_then([&]() -> Result<std::vector<Expr>> { return std::move(sum); });
+    });
 }
 
 auto solve_rough_equation(const RoughEquation& equation, std::span<const double> start, std::span<const std::vector<BigRational>> points,
@@ -512,32 +491,29 @@ auto solve_rough_equation(const RoughEquation& equation, std::span<const double>
         std::ranges::any_of(points, [&](const auto& p) { return p.size() != points.front().size(); })) {
         return make_error<RoughSolution>(MathError::domain_error);
     }
-    if (const auto good = check(equation.fields.size(), options.depth); !good) {
-        return make_error<RoughSolution>(good.error());
-    }
-    FieldBrackets brackets(equation);
-    std::vector<double> state(start.begin(), start.end());
-    std::vector<double> lower = state;
-    for (std::size_t from = 0; from + 1 < points.size();) {
-        const std::size_t steps = std::min(options.window, points.size() - 1 - from);
-        const auto coordinates = log_signature(points.subspan(from, steps + 1), options.depth);
-        if (!coordinates) {
-            return make_error<RoughSolution>(coordinates.error());
-        }
-        WordSum shorter = *coordinates;
-        std::erase_if(shorter, [&](const auto& term) { return term.first.size() == options.depth; });
-        auto next = flow(brackets, equation.variables, *coordinates, state);
-        auto rough = flow(brackets, equation.variables, shorter, lower);
-        if (!next || !rough) {
-            return make_error<RoughSolution>(next ? rough.error() : next.error());
-        }
-        state = std::move(*next);
-        lower = std::move(*rough);
-        from += steps;
-    }
-    RoughSolution out{.value = state, .difference = {}};
-    std::ranges::transform(state, lower, std::back_inserter(out.difference), [](double a, double b) { return std::abs(a - b); });
-    return out;
+    return check(equation.fields.size(), options.depth).and_then([&]() -> Result<RoughSolution> {
+        FieldBrackets brackets(equation);
+        std::vector<double> state(start.begin(), start.end());
+        std::vector<double> lower = state;
+        std::size_t from = 0;
+        return try_repeat([&] { return from + 1 < points.size(); }, [&]() -> Result<void> {
+            const std::size_t steps = std::min(options.window, points.size() - 1 - from);
+            return log_signature(points.subspan(from, steps + 1), options.depth).and_then([&](const auto& coordinates) -> Result<void> {
+                WordSum shorter = coordinates;
+                std::erase_if(shorter, [&](const auto& term) { return term.first.size() == options.depth; });
+                return zip_results(flow(brackets, equation.variables, coordinates, state), flow(brackets, equation.variables, shorter, lower)).and_then(unpacked([&](auto next, auto rough) -> Result<void> {
+                    state = std::move(next);
+                    lower = std::move(rough);
+                    from += steps;
+                    return {};
+                }));
+            });
+        }).and_then([&]() -> Result<RoughSolution> {
+            RoughSolution out{.value = state, .difference = {}};
+            std::ranges::transform(state, lower, std::back_inserter(out.difference), [](double a, double b) { return std::abs(a - b); });
+            return std::move(out);
+        });
+    });
 }
 
 }  // namespace nimblecas

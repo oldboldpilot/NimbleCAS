@@ -596,11 +596,9 @@ auto main() -> int {
                   fuzz::any_real(), fuzz::any_real(), fuzz::any_real())
         .function("floquet_stability",
                   [](const Values& m, double e) -> Result<double> {
-                      const auto v = floquet_stability(m, kN, e);
-                      if (!v) {
-                          return make_error<double>(v.error());
-                      }
-                      return v->spectral_radius;
+                      return floquet_stability(m, kN, e).and_then([&](const auto& v) -> Result<double> {
+                          return v.spectral_radius;
+                      });
                   },
                   fuzz::vectors_of(fuzz::mixed(fuzz::reals(-3, 3), fuzz::any_real(), 0.03), 8, 9),
                   fuzz::mixed(fuzz::magnitudes(-14, 1), fuzz::any_real(), 0.2))
@@ -611,25 +609,21 @@ auto main() -> int {
                   any, size)
         .function("monodromy",
                   [](double a, double t) -> Result<double> {
-                      const auto m = monodromy(
+                      return monodromy(
                           [a](double, std::span<double> out) -> Result<void> {
                               out[0] = a;
                               return {};
                           },
-                          1, t, {.max_steps = 2000});
-                      if (!m) {
-                          return make_error<double>(m.error());
-                      }
-                      return m->matrix()[0] + m->error_estimate();
+                          1, t, {.max_steps = 2000}).and_then([&](const auto& m) -> Result<double> {
+                          return m.matrix()[0] + m.error_estimate();
+                      });
                   },
                   fuzz::any_real(), fuzz::any_real())
         .function("hill_determinant",
                   [](double a, const Values& t) -> Result<double> {
-                      const auto h = hill_determinant(a, t, 8);
-                      if (!h) {
-                          return make_error<double>(h.error());
-                      }
-                      return h->discriminant + h->error_estimate;
+                      return hill_determinant(a, t, 8).and_then([&](const auto& h) -> Result<double> {
+                          return h.discriminant + h.error_estimate;
+                      });
                   },
                   fuzz::any_real(), any)
         .function("hill_characteristic_values",
@@ -640,66 +634,52 @@ auto main() -> int {
                   fuzz::integers(0, 8))
         .function("mathieu_tongue",
                   [](std::int64_t n, double q) -> Result<double> {
-                      const auto r = mathieu_tongue(static_cast<int>(n), q);
-                      if (!r) {
-                          return make_error<double>(r.error());
-                      }
-                      if (!(r->lower <= r->upper)) {
-                          return make_error<double>(MathError::gpu_error);
-                      }
-                      return r->upper - r->lower;
+                      return mathieu_tongue(static_cast<int>(n), q).and_then([&](const auto& r) -> Result<double> {
+                          if (!(r.lower <= r.upper)) {
+                              return make_error<double>(MathError::gpu_error);
+                          }
+                          return r.upper - r.lower;
+                      });
                   },
                   fuzz::integers(-2, 45), q_values)
         .function("mathieu_discriminant",
                   [](double a, double q) -> Result<double> {
-                      const auto d = mathieu_discriminant(a, q);
-                      if (!d) {
-                          return make_error<double>(d.error());
-                      }
-                      return d->discriminant + d->error_estimate + d->wronskian_defect;
+                      return mathieu_discriminant(a, q).and_then([&](const auto& d) -> Result<double> {
+                          return d.discriminant + d.error_estimate + d.wronskian_defect;
+                      });
                   },
                   wide, q_values)
         .function("hill_discriminant",
                   [](double a) -> Result<double> {
-                      const auto d = hill_discriminant([a](double) -> Result<double> { return a; }, 1.0,
-                                                       {.max_steps = 2000});
-                      if (!d) {
-                          return make_error<double>(d.error());
-                      }
-                      return d->discriminant;
+                      return hill_discriminant([a](double) -> Result<double> { return a; }, 1.0,
+                                                       {.max_steps = 2000}).and_then([&](const auto& d) -> Result<double> {
+                          return d.discriminant;
+                      });
                   },
                   fuzz::any_real())
         .function("mathieu_region",
                   [](double a, double q) -> Result<int> {
-                      const auto r = mathieu_region(a, q);
-                      if (!r) {
-                          return make_error<int>(r.error());
-                      }
-                      return r->index;
+                      return mathieu_region(a, q).and_then([&](const auto& r) -> Result<int> {
+                          return r.index;
+                      });
                   },
                   wide, q_values)
         .function("mathieu_exponent", [](double a, double q) { return mathieu_exponent(a, q); }, wide,
                   q_values)
         .function("mathieu_stability_chart",
                   [](double a, double b, double q, std::int64_t n) -> Result<std::size_t> {
-                      const auto c = mathieu_stability_chart(a, b, static_cast<std::size_t>(n), 0.0, q, 2);
-                      if (!c) {
-                          return make_error<std::size_t>(c.error());
-                      }
-                      return c->regions.size();
+                      return mathieu_stability_chart(a, b, static_cast<std::size_t>(n), 0.0, q, 2).and_then([&](const auto& c) -> Result<std::size_t> {
+                          return c.regions.size();
+                      });
                   },
                   wide, wide, q_values, fuzz::integers(0, 6))
         .function("floquet_factorisation",
                   [](const Values& a) -> Result<Values> {
-                      const auto m = monodromy(periodic(a, Values(9, 0.0), Values(9, 0.0), 1.0), kN, 1.0);
-                      if (!m) {
-                          return make_error<Values>(m.error());
-                      }
-                      const auto f = floquet_factorisation(*m);
-                      if (!f) {
-                          return make_error<Values>(f.error());
-                      }
-                      return f->periodic_factor(0.5);
+                      return monodromy(periodic(a, Values(9, 0.0), Values(9, 0.0), 1.0), kN, 1.0).and_then([&](const auto& m) -> Result<Values> {
+                          return floquet_factorisation(m).and_then([&](const auto& f) -> Result<Values> {
+                              return f.periodic_factor(0.5);
+                          });
+                      });
                   },
                   matrices(4))
         .function("find_periodic_orbit",
@@ -709,12 +689,10 @@ auto main() -> int {
                           d[1] = (1 - s[0] * s[0]) * s[1] - s[0];
                           return {};
                       };
-                      const auto o = find_periodic_orbit(f, Values{x, y}, t,
-                                                         {.max_newton = 6, .integration = {.tolerance = 1e-9, .max_steps = 600}});
-                      if (!o) {
-                          return make_error<double>(o.error());
-                      }
-                      return o->period;
+                      return find_periodic_orbit(f, Values{x, y}, t,
+                                                         {.max_newton = 6, .integration = {.tolerance = 1e-9, .max_steps = 600}}).and_then([&](const auto& o) -> Result<double> {
+                          return o.period;
+                      });
                   },
                   fuzz::mixed(fuzz::reals(-3, 3), fuzz::any_real(), 0.1), fuzz::reals(-3, 3),
                   fuzz::mixed(fuzz::reals(0.5, 9), fuzz::any_real(), 0.1))
@@ -730,25 +708,19 @@ auto main() -> int {
                   fuzz::any_real(), fuzz::any_real(), fuzz::any_real())
         .function("hamiltonian_spectrum",
                   [](const Values& m, double e) -> Result<double> {
-                      const auto r = hamiltonian_spectrum(m, 2, e);
-                      if (!r) {
-                          return make_error<double>(r.error());
-                      }
-                      return r->reciprocal_defect;
+                      return hamiltonian_spectrum(m, 2, e).and_then([&](const auto& r) -> Result<double> {
+                          return r.reciprocal_defect;
+                      });
                   },
                   fuzz::vectors_of(fuzz::mixed(fuzz::one_of(std::vector<double>{1, 0, -1, 2, 0.5}), fuzz::any_real(), 0.05), 4, 4),
                   fuzz::mixed(fuzz::magnitudes(-14, 1), fuzz::any_real(), 0.2))
         .function("complex_floquet_factorisation",
                   [](const Values& a) -> Result<std::vector<Complex>> {
-                      const auto m = monodromy(periodic(a, Values(9, 0.0), Values(9, 0.0), 1.0), kN, 1.0);
-                      if (!m) {
-                          return make_error<std::vector<Complex>>(m.error());
-                      }
-                      const auto f = complex_floquet_factorisation(*m);
-                      if (!f) {
-                          return make_error<std::vector<Complex>>(f.error());
-                      }
-                      return f->periodic_factor(0.5);
+                      return monodromy(periodic(a, Values(9, 0.0), Values(9, 0.0), 1.0), kN, 1.0).and_then([&](const auto& m) -> Result<std::vector<Complex>> {
+                          return complex_floquet_factorisation(m).and_then([&](const auto& f) -> Result<std::vector<Complex>> {
+                              return f.periodic_factor(0.5);
+                          });
+                      });
                   },
                   matrices(4))
         .function("orbit_monodromy",
@@ -758,11 +730,9 @@ auto main() -> int {
                           d[1] = -y[0];
                           return {};
                       };
-                      const auto r = orbit_monodromy(f, Values{x, 0.0}, t, {.integration = {.max_steps = 3000}});
-                      if (!r) {
-                          return make_error<double>(r.error());
-                      }
-                      return r->matrix[0] + r->error_estimate + r->closing_defect;
+                      return orbit_monodromy(f, Values{x, 0.0}, t, {.integration = {.max_steps = 3000}}).and_then([&](const auto& r) -> Result<double> {
+                          return r.matrix[0] + r.error_estimate + r.closing_defect;
+                      });
                   },
                   fuzz::any_real(), fuzz::any_real())
         // ComplexFloquetFactorisation::exponent_matrix, ComplexFloquetFactorisation::residual,

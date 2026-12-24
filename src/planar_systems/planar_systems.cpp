@@ -4,6 +4,7 @@ module nimblecas.planar_systems;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
@@ -151,15 +152,12 @@ struct System2 {
 };
 
 auto to_system(const PlanarField& field) -> Result<System2> {
-    auto p = to_poly2(field.p);
-    auto q = to_poly2(field.q);
-    if (!p || !q) {
-        return make_error<System2>(!p ? p.error() : q.error());
-    }
-    if (p->total_degree() > max_planar_degree || q->total_degree() > max_planar_degree) {
-        return make_error<System2>(MathError::not_implemented);
-    }
-    return System2{std::move(*p), std::move(*q)};
+    return zip_results(to_poly2(field.p), to_poly2(field.q)).and_then(unpacked([&](auto p, auto q) -> Result<System2> {
+        if (p.total_degree() > max_planar_degree || q.total_degree() > max_planar_degree) {
+            return make_error<System2>(MathError::not_implemented);
+        }
+        return System2{std::move(p), std::move(q)};
+    }));
 }
 
 // --- Exact facts about real roots -----------------------------------------------
@@ -246,23 +244,21 @@ auto sign_at_root(const Poly& g, const Poly& p, RootInterval iv) -> Result<int> 
     if (g.is_zero()) {
         return 0;
     }
-    const auto common = p.gcd(g);
-    if (!common) {
-        return make_error<int>(common.error());
-    }
-    if (roots_between(*common, iv.lo, iv.hi) > 0) {
-        return 0;
-    }
-    for (int bits = 60; bits <= 1920; bits *= 2) {
-        if (roots_between(g, iv.lo, iv.hi) == 0 && sign_at(g, iv.lo) != 0) {
-            return sign_at(g, iv.hi);
+    return p.gcd(g).and_then([&](const auto& common) -> Result<int> {
+        if (roots_between(common, iv.lo, iv.hi) > 0) {
+            return 0;
         }
-        iv = narrow(p, iv, tiny(bits));
-        if (iv.lo == iv.hi) {
-            return sign_at(g, iv.lo);
+        for (int bits = 60; bits <= 1920; bits *= 2) {
+            if (roots_between(g, iv.lo, iv.hi) == 0 && sign_at(g, iv.lo) != 0) {
+                return sign_at(g, iv.hi);
+            }
+            iv = narrow(p, iv, tiny(bits));
+            if (iv.lo == iv.hi) {
+                return sign_at(g, iv.lo);
+            }
         }
-    }
-    return make_error<int>(MathError::not_converged);
+        return make_error<int>(MathError::not_converged);
+    });
 }
 
 // --- Intervals --------------------------------------------------------------------
@@ -327,33 +323,38 @@ auto eliminate_y(const Poly2& p, const Poly2& q) -> Result<Poly> {
     }
     Poly previous = Poly::constant(rat(1));
     bool negate = false;
-    for (std::size_t k = 0; k + 1 < size; ++k) {
+    std::size_t k = 0;
+    std::optional<Result<Poly>> decided;
+    return try_repeat([&] { return !decided && k + 1 < size; }, [&]() -> Result<void> {
         if (a.at(k).at(k).is_zero()) {
             std::size_t other = k + 1;
             while (other < size && a.at(other).at(k).is_zero()) {
                 ++other;
             }
             if (other == size) {
-                return Poly{};
+                decided = Poly{};
+                return {};
             }
             std::swap(a.at(k), a.at(other));
             negate = !negate;
         }
-        for (std::size_t i = k + 1; i < size; ++i) {
-            for (std::size_t j = k + 1; j < size; ++j) {
+        return try_for_each(std::views::iota(k + 1, std::max<std::size_t>(k + 1, size)), [&](std::size_t i) -> Result<void> {
+            return try_for_each(std::views::iota(k + 1, std::max<std::size_t>(k + 1, size)), [&](std::size_t j) -> Result<void> {
                 const Poly top = a.at(i).at(j).multiply(a.at(k).at(k))
                                      .subtract(a.at(i).at(k).multiply(a.at(k).at(j)));
-                const auto divided = top.divide(previous);
-                if (!divided) {
-                    return make_error<Poly>(divided.error());
-                }
-                a.at(i).at(j) = divided->quotient;
-            }
+                return top.divide(previous).transform([&](const auto& divided) { a.at(i).at(j) = divided.quotient; });
+            });
+        }).transform([&] {
+            previous = a.at(k).at(k);
+            ++k;
+        });
+    }).and_then([&]() -> Result<Poly> {
+        if (decided) {
+            return *std::move(decided);
         }
-        previous = a.at(k).at(k);
-    }
-    const Poly result = a.at(size - 1).at(size - 1);
-    return negate ? result.negate() : result;
+        const Poly result = a.at(size - 1).at(size - 1);
+        return negate ? result.negate() : result;
+    });
 }
 
 // --- Equilibria ---------------------------------------------------------------------
@@ -374,20 +375,11 @@ struct Zero {
 // A common factor in x alone would be a whole line of equilibria.
 auto has_vertical_line(const System2& s) -> Result<bool> {
     Poly common;
-    for (const auto& rows : {s.p.c, s.q.c}) {
-        for (const Poly& row : rows) {
-            const auto next = common.gcd(row);
-            if (!next) {
-                return make_error<bool>(next.error());
-            }
-            common = *next;
-        }
-    }
-    const auto roots = real_roots(common);
-    if (!roots) {
-        return make_error<bool>(roots.error());
-    }
-    return !roots->empty();
+    return try_for_each(std::array{s.p.c, s.q.c}, [&](const auto& rows) -> Result<void> {
+        return try_for_each(rows, [&](const Poly& row) -> Result<void> {
+            return common.gcd(row).transform(assign_to(common));
+        });
+    }).and_then([&] { return real_roots(common); }).and_then([&](const auto& roots) -> Result<bool> { return !roots.empty(); });
 }
 
 // Whether the box holds exactly one zero, by Krawczyk's operator.
@@ -440,82 +432,79 @@ auto find_zeros(const System2& s) -> Result<std::vector<Zero>> {
         }
         return make_error<Out>(MathError::not_implemented);
     }
-    const auto line = has_vertical_line(s);
-    const auto other_line = has_vertical_line({s.p.transpose(), s.q.transpose()});
-    if (!line || !other_line) {
-        return make_error<Out>(!line ? line.error() : other_line.error());
-    }
-    if (*line || *other_line) {
-        return make_error<Out>(MathError::not_implemented);
-    }
-    auto rx = eliminate_y(s.p, s.q);
-    auto ry = eliminate_y(s.p.transpose(), s.q.transpose());
-    if (!rx || !ry) {
-        return make_error<Out>(!rx ? rx.error() : ry.error());
-    }
-    // A component free of y gives no equation through the Sylvester matrix of size 0.
-    if (s.p.y_degree() == 0 && s.q.y_degree() == 0) {
-        rx = s.p.row(0).gcd(s.q.row(0));
-    }
-    if (s.p.transpose().y_degree() == 0 && s.q.transpose().y_degree() == 0) {
-        ry = s.p.transpose().row(0).gcd(s.q.transpose().row(0));
-    }
-    if (!rx || !ry) {
-        return make_error<Out>(!rx ? rx.error() : ry.error());
-    }
-    if (rx->is_zero() || ry->is_zero()) {
-        return make_error<Out>(MathError::not_implemented);  // a common factor
-    }
-    const auto xs = real_roots(*rx);
-    const auto ys = real_roots(*ry);
-    if (!xs || !ys) {
-        return make_error<Out>(!xs ? xs.error() : ys.error());
-    }
-    Out out;
-    for (const RootInterval& x0 : *xs) {
-        for (const RootInterval& y0 : *ys) {
-            Zero z{x0, y0, *rx, *ry};
-            bool settled = false;
-            for (int bits = 16; bits <= 512 && !settled; bits += bits / 2) {
-                z.refine(bits);
-                if (range_of(s.p, z.x_range(), z.y_range()).sign().value_or(0) != 0 ||
-                    range_of(s.q, z.x_range(), z.y_range()).sign().value_or(0) != 0) {
-                    settled = true;
-                } else if (z.x.lo == z.x.hi || z.y.lo == z.y.hi) {
-                    // One coordinate is rational: the other is a root of a gcd in one variable.
-                    const bool x_exact = z.x.lo == z.x.hi;
-                    const Q fixed = x_exact ? z.x.lo : z.y.lo;
-                    const Poly a = x_exact ? s.p.at_x(fixed) : s.p.transpose().at_x(fixed);
-                    const Poly b = x_exact ? s.q.at_x(fixed) : s.q.transpose().at_x(fixed);
-                    const auto common = a.gcd(b);
-                    if (!common) {
-                        return make_error<Out>(common.error());
-                    }
-                    const RootInterval& free = x_exact ? z.y : z.x;
-                    const bool here = free.lo == free.hi ? sign_at(*common, free.lo) == 0
-                                                         : roots_between(*common, free.lo, free.hi) > 0;
-                    if (here) {
-                        out.push_back(z);
-                    }
-                    settled = true;
-                } else {
-                    const Q wide = z.x.hi.subtract(z.x.lo).add(z.y.hi.subtract(z.y.lo));
-                    // The inflated box must not reach another root of either eliminant.
-                    const Range bx = inflate(z.x, wide);
-                    const Range by = inflate(z.y, wide);
-                    if (roots_between(*rx, bx.lo, bx.hi) <= 1 && roots_between(*ry, by.lo, by.hi) <= 1 &&
-                        krawczyk(s, bx, by)) {
-                        out.push_back(z);
-                        settled = true;
-                    }
-                }
-            }
-            if (!settled) {
-                return make_error<Out>(MathError::not_converged);
-            }
+    return zip_results(has_vertical_line(s), has_vertical_line({s.p.transpose(), s.q.transpose()})).and_then(unpacked([&](const auto& line, const auto& other_line) -> Result<Out> {
+        if (line || other_line) {
+            return make_error<Out>(MathError::not_implemented);
         }
-    }
-    return out;
+        auto rx = eliminate_y(s.p, s.q);
+        auto ry = eliminate_y(s.p.transpose(), s.q.transpose());
+        if (!rx || !ry) {
+            return make_error<Out>(!rx ? rx.error() : ry.error());
+        }
+        // A component free of y gives no equation through the Sylvester matrix of size 0.
+        if (s.p.y_degree() == 0 && s.q.y_degree() == 0) {
+            rx = s.p.row(0).gcd(s.q.row(0));
+        }
+        if (s.p.transpose().y_degree() == 0 && s.q.transpose().y_degree() == 0) {
+            ry = s.p.transpose().row(0).gcd(s.q.transpose().row(0));
+        }
+        return zip_results(rx, ry).and_then(unpacked([&](const auto& rx, const auto& ry) -> Result<Out> {
+            if (rx.is_zero() || ry.is_zero()) {
+                return make_error<Out>(MathError::not_implemented);  // a common factor
+            }
+            return zip_results(real_roots(rx), real_roots(ry)).and_then(unpacked([&](const auto& xs, const auto& ys) -> Result<Out> {
+                Out out;
+                return try_for_each(xs, [&](const RootInterval& x0) -> Result<void> {
+                    return try_for_each(ys, [&](const RootInterval& y0) -> Result<void> {
+                        Zero z{x0, y0, rx, ry};
+                        bool settled = false;
+                        int bits = 16;
+                        return try_repeat([&] { return bits <= 512 && !settled; }, [&]() -> Result<void> {
+                            z.refine(bits);
+                            const auto branch = [&]() -> Result<void> {
+                                if (range_of(s.p, z.x_range(), z.y_range()).sign().value_or(0) != 0 ||
+                                    range_of(s.q, z.x_range(), z.y_range()).sign().value_or(0) != 0) {
+                                    settled = true;
+                                } else if (z.x.lo == z.x.hi || z.y.lo == z.y.hi) {
+                                    // One coordinate is rational: the other is a root of a gcd in one variable.
+                                    const bool x_exact = z.x.lo == z.x.hi;
+                                    const Q fixed = x_exact ? z.x.lo : z.y.lo;
+                                    const Poly a = x_exact ? s.p.at_x(fixed) : s.p.transpose().at_x(fixed);
+                                    const Poly b = x_exact ? s.q.at_x(fixed) : s.q.transpose().at_x(fixed);
+                                    return a.gcd(b).transform([&](const auto& common) {
+                                        const RootInterval& free = x_exact ? z.y : z.x;
+                                        const bool here = free.lo == free.hi ? sign_at(common, free.lo) == 0
+                                                                             : roots_between(common, free.lo, free.hi) > 0;
+                                        if (here) {
+                                            out.push_back(z);
+                                        }
+                                        settled = true;
+                                    });
+                                } else {
+                                    const Q wide = z.x.hi.subtract(z.x.lo).add(z.y.hi.subtract(z.y.lo));
+                                    // The inflated box must not reach another root of either eliminant.
+                                    const Range bx = inflate(z.x, wide);
+                                    const Range by = inflate(z.y, wide);
+                                    if (roots_between(rx, bx.lo, bx.hi) <= 1 && roots_between(ry, by.lo, by.hi) <= 1 &&
+                                        krawczyk(s, bx, by)) {
+                                        out.push_back(z);
+                                        settled = true;
+                                    }
+                                }
+                                return {};
+                            };
+                            return branch().transform([&] { bits += bits / 2; });
+                        }).and_then([&]() -> Result<void> {
+                            if (!settled) {
+                                return make_error<void>(MathError::not_converged);
+                            }
+                            return {};
+                        });
+                    });
+                }).and_then([&]() -> Result<Out> { return std::move(out); });
+            }));
+        }));
+    }));
 }
 
 // --- Weak foci and centres ----------------------------------------------------------
@@ -1029,116 +1018,114 @@ auto wind(const System2& s, Polygon polygon) -> Result<int> {
         int sign;
     };
     std::vector<Mark> marks;
-    for (std::size_t e = 0; e < polygon.size(); ++e) {
+    return try_for_each(std::views::iota(0UZ, polygon.size()), [&](std::size_t e) -> Result<void> {
         const auto [x, y] = edge_path(polygon[e], next_vertex(polygon, e));
         const Poly p = s.p.along(x, y);
         const Poly q = s.q.along(x, y);
         // A common zero is possible only where both vanish; the gcd is the expensive test.
-        if (vanishes_on_unit(p) && vanishes_on_unit(q)) {
-            const auto common = p.gcd(q);
-            if (!common) {
-                return make_error<int>(common.error());
-            }
-            if (vanishes_on_unit(*common)) {
-                return make_error<int>(MathError::domain_error);
-            }
-        }
-        if (q.is_zero()) {
-            marks.push_back({true, sign_at(p, Q{})});
-            continue;
-        }
-        const bool at_end = sign_at(q, rat(1)) == 0;
-        // q without its zeros at the two ends.
-        Poly inner = q;
-        for (const Q& end : {Q{}, rat(1)}) {
-            const Poly factor = Poly::from_coeffs({end.negate(), rat(1)});
-            while (sign_at(inner, end) == 0) {
-                inner = inner.divide(factor)->quotient;
-            }
-        }
-        const auto all = real_roots(inner);
-        if (!all) {
-            return make_error<int>(all.error());
-        }
-        std::vector<RootInterval> roots;
-        for (RootInterval r : *all) {
-            for (int bits = 8; r.lo < r.hi && (r.lo < Q{} || r.hi >= rat(1)) && r.lo < rat(1) && r.hi > Q{}; bits *= 2) {
-                if (bits > 4096) {
-                    return make_error<int>(MathError::not_converged);
+        return ((vanishes_on_unit(p) && vanishes_on_unit(q)) ? p.gcd(q).and_then([&](const auto& common) -> Result<void> {
+                if (vanishes_on_unit(common)) {
+                    return make_error<void>(MathError::domain_error);
                 }
-                r = narrow(inner, r, tiny(bits));
+                return {};
+            }) : Result<void>{}).and_then([&]() -> Result<void> {
+            if (q.is_zero()) {
+                marks.push_back({true, sign_at(p, Q{})});
+                return {};
             }
-            if (r.lo >= Q{} && r.hi < rat(1) && r.hi > Q{}) {
-                roots.push_back(r);
-            }
-        }
-        Q previous;  // the upper end of the last interval
-        for (RootInterval r : roots) {
-            for (int bits = 16; !(previous < r.lo || (previous == Q{} && r.lo == Q{} && r.hi > Q{})); bits *= 2) {
-                if (bits > 4096) {
-                    return make_error<int>(MathError::not_converged);
-                }
-                r = narrow(inner, r, tiny(bits));
-                if (r.lo == r.hi && previous < r.lo) {
-                    break;
+            const bool at_end = sign_at(q, rat(1)) == 0;
+            // q without its zeros at the two ends.
+            Poly inner = q;
+            for (const Q& end : {Q{}, rat(1)}) {
+                const Poly factor = Poly::from_coeffs({end.negate(), rat(1)});
+                while (sign_at(inner, end) == 0) {
+                    inner = inner.divide(factor)->quotient;
                 }
             }
-            // A sample strictly between the previous root and this one.
-            Q sample = half_of(previous, r.lo);
-            if (r.lo == Q{}) {
-                sample = Q{};
-            }
-            Q probe = sample;
-            if (probe.is_zero() && sign_at(q, probe) == 0) {
-                Q step = r.hi;
-                do {
-                    step = step.multiply(rat(1, 2));
-                    probe = step;
-                } while (roots_between(inner, Q{}, probe) > 0);
-            }
-            marks.push_back({false, sign_at(q, probe)});
-            Q inside = r.lo == r.hi ? r.lo : r.hi;
-            for (int bits = 16; r.lo < r.hi && (roots_between(p, r.lo, r.hi) > 0 || sign_at(p, r.lo) == 0); bits *= 2) {
-                if (bits > 4096) {
-                    return make_error<int>(MathError::not_converged);
+            return real_roots(inner).and_then([&](const auto& all) -> Result<void> {
+                std::vector<RootInterval> roots;
+                for (RootInterval r : all) {
+                    for (int bits = 8; r.lo < r.hi && (r.lo < Q{} || r.hi >= rat(1)) && r.lo < rat(1) && r.hi > Q{}; bits *= 2) {
+                        if (bits > 4096) {
+                            return make_error<void>(MathError::not_converged);
+                        }
+                        r = narrow(inner, r, tiny(bits));
+                    }
+                    if (r.lo >= Q{} && r.hi < rat(1) && r.hi > Q{}) {
+                        roots.push_back(r);
+                    }
                 }
-                r = narrow(inner, r, tiny(bits));
-                inside = r.hi;
+                Q previous;  // the upper end of the last interval
+                for (RootInterval r : roots) {
+                    for (int bits = 16; !(previous < r.lo || (previous == Q{} && r.lo == Q{} && r.hi > Q{})); bits *= 2) {
+                        if (bits > 4096) {
+                            return make_error<void>(MathError::not_converged);
+                        }
+                        r = narrow(inner, r, tiny(bits));
+                        if (r.lo == r.hi && previous < r.lo) {
+                            break;
+                        }
+                    }
+                    // A sample strictly between the previous root and this one.
+                    Q sample = half_of(previous, r.lo);
+                    if (r.lo == Q{}) {
+                        sample = Q{};
+                    }
+                    Q probe = sample;
+                    if (probe.is_zero() && sign_at(q, probe) == 0) {
+                        Q step = r.hi;
+                        do {
+                            step = step.multiply(rat(1, 2));
+                            probe = step;
+                        } while (roots_between(inner, Q{}, probe) > 0);
+                    }
+                    marks.push_back({false, sign_at(q, probe)});
+                    Q inside = r.lo == r.hi ? r.lo : r.hi;
+                    for (int bits = 16; r.lo < r.hi && (roots_between(p, r.lo, r.hi) > 0 || sign_at(p, r.lo) == 0); bits *= 2) {
+                        if (bits > 4096) {
+                            return make_error<void>(MathError::not_converged);
+                        }
+                        r = narrow(inner, r, tiny(bits));
+                        inside = r.hi;
+                    }
+                    marks.push_back({true, sign_at(p, inside)});
+                    previous = r.hi;
+                }
+                // Past the last root.
+                Q sample = half_of(previous, rat(1));
+                if (!(sign_at(q, sample) != 0)) {
+                    return make_error<void>(MathError::not_converged);
+                }
+                marks.push_back({false, sign_at(q, sample)});
+                if (at_end) {
+                    marks.push_back({true, sign_at(p, rat(1))});
+                }
+                return {};
+            });
+        });
+    }).and_then([&]() -> Result<int> {
+        const auto first = std::ranges::find_if(marks, [](const Mark& m) { return !m.zero; });
+        if (first == marks.end()) {
+            return 0;
+        }
+        std::ranges::rotate(marks, first);
+        int before = marks.front().sign;
+        int crossing = 0;  // the sign of p in the block of zeros since the last sample
+        int total = 0;
+        marks.push_back(marks.front());
+        for (const Mark& m : marks) {
+            if (m.zero) {
+                crossing = m.sign;
+                continue;
             }
-            marks.push_back({true, sign_at(p, inside)});
-            previous = r.hi;
+            if (crossing > 0) {
+                total += m.sign - before;
+            }
+            before = m.sign;
+            crossing = 0;
         }
-        // Past the last root.
-        Q sample = half_of(previous, rat(1));
-        if (!(sign_at(q, sample) != 0)) {
-            return make_error<int>(MathError::not_converged);
-        }
-        marks.push_back({false, sign_at(q, sample)});
-        if (at_end) {
-            marks.push_back({true, sign_at(p, rat(1))});
-        }
-    }
-    const auto first = std::ranges::find_if(marks, [](const Mark& m) { return !m.zero; });
-    if (first == marks.end()) {
-        return 0;
-    }
-    std::ranges::rotate(marks, first);
-    int before = marks.front().sign;
-    int crossing = 0;  // the sign of p in the block of zeros since the last sample
-    int total = 0;
-    marks.push_back(marks.front());
-    for (const Mark& m : marks) {
-        if (m.zero) {
-            crossing = m.sign;
-            continue;
-        }
-        if (crossing > 0) {
-            total += m.sign - before;
-        }
-        before = m.sign;
-        crossing = 0;
-    }
-    return total / 2;
+        return total / 2;
+    });
 }
 
 auto square_about(Zero z, std::span<const Zero> others) -> std::vector<PlanarPoint> {
@@ -1268,19 +1255,13 @@ auto bernstein(const Poly2& d, const PlanarRectangle& box) -> Bernstein {
 }
 
 auto weighted_divergence(const PlanarField& field, const MvPoly& weight) -> Result<Poly2> {
-    const auto s = to_system(field);
-    if (!s) {
-        return make_error<Poly2>(s.error());
-    }
-    const auto w = to_poly2(weight);
-    if (!w) {
-        return make_error<Poly2>(w.error());
-    }
-    if (w->total_degree() > max_planar_degree) {
-        return make_error<Poly2>(MathError::not_implemented);
-    }
-    const MvPoly d = (weight * field.p).partial_derivative("x") + (weight * field.q).partial_derivative("y");
-    return to_poly2(d);
+    return to_system(field).and_then([&](const auto&) { return to_poly2(weight); }).and_then([&](const auto& w) -> Result<Poly2> {
+        if (w.total_degree() > max_planar_degree) {
+            return make_error<Poly2>(MathError::not_implemented);
+        }
+        const MvPoly d = (weight * field.p).partial_derivative("x") + (weight * field.q).partial_derivative("y");
+        return to_poly2(d);
+    });
 }
 
 // --- Infinity -----------------------------------------------------------------------------
@@ -1368,226 +1349,208 @@ auto to_string(EquilibriumType type) -> std::string_view {
 
 auto planar_equilibria(const PlanarField& field) -> Result<std::vector<PlanarEquilibrium>> {
     using Out = std::vector<PlanarEquilibrium>;
-    const auto s = to_system(field);
-    if (!s) {
-        return make_error<Out>(s.error());
-    }
-    const auto zeros = find_zeros(*s);
-    if (!zeros) {
-        return make_error<Out>(zeros.error());
-    }
-    Out out;
-    for (const Zero& z : *zeros) {
-        out.push_back(equilibrium_of(*s, z));
-    }
-    return out;
+    return to_system(field).and_then([&](const auto& s) -> Result<Out> {
+        return find_zeros(s).and_then([&](const auto& zeros) -> Result<Out> {
+            Out out;
+            for (const Zero& z : zeros) {
+                out.push_back(equilibrium_of(s, z));
+            }
+            return std::move(out);
+        });
+    });
 }
 
 auto lyapunov_quantities(const PlanarField& field, const PlanarPoint& point, std::size_t order)
     -> Result<FocalValues> {
-    const auto s = to_system(field);
-    if (!s) {
-        return make_error<FocalValues>(s.error());
-    }
-    if (order < 1 || order > 6) {
-        return make_error<FocalValues>(MathError::domain_error);
-    }
-    return focal_values({shifted(s->p, point.x, point.y), shifted(s->q, point.x, point.y)}, order);
+    return to_system(field).and_then([&](const auto& s) -> Result<FocalValues> {
+        if (order < 1 || order > 6) {
+            return make_error<FocalValues>(MathError::domain_error);
+        }
+        return focal_values({shifted(s.p, point.x, point.y), shifted(s.q, point.x, point.y)}, order);
+    });
 }
 
 auto winding_number(const PlanarField& field, std::span<const PlanarPoint> polygon) -> Result<int> {
-    const auto s = to_system(field);
-    if (!s) {
-        return make_error<int>(s.error());
-    }
-    if (polygon.size() < 3 || polygon.size() > 512) {
-        return make_error<int>(MathError::domain_error);
-    }
-    return wind(*s, polygon);
+    return to_system(field).and_then([&](const auto& s) -> Result<int> {
+        if (polygon.size() < 3 || polygon.size() > 512) {
+            return make_error<int>(MathError::domain_error);
+        }
+        return wind(s, polygon);
+    });
 }
 
 auto equilibrium_index(const PlanarField& field, std::size_t which) -> Result<int> {
-    const auto s = to_system(field);
-    if (!s) {
-        return make_error<int>(s.error());
-    }
-    const auto zeros = find_zeros(*s);
-    if (!zeros) {
-        return make_error<int>(zeros.error());
-    }
-    if (which >= zeros->size()) {
-        return make_error<int>(MathError::domain_error);
-    }
-    return wind(*s, square_about(zeros->at(which), *zeros));
+    return to_system(field).and_then([&](const auto& s) -> Result<int> {
+        return find_zeros(s).and_then([&](const auto& zeros) -> Result<int> {
+            if (which >= zeros.size()) {
+                return make_error<int>(MathError::domain_error);
+            }
+            return wind(s, square_about(zeros.at(which), zeros));
+        });
+    });
 }
 
 auto dulac_test(const PlanarField& field, const MvPoly& weight, const PlanarRectangle& region)
     -> Result<DulacCertificate> {
-    const auto d = weighted_divergence(field, weight);
-    if (!d) {
-        return make_error<DulacCertificate>(d.error());
-    }
-    if (!(region.x_low < region.x_high) || !(region.y_low < region.y_high)) {
-        return make_error<DulacCertificate>(MathError::domain_error);
-    }
-    DulacCertificate out{DynamicsVerdict::undecided, 0, {}};
-    if (d->is_zero()) {
-        return out;
-    }
-    std::vector<PlanarRectangle> pending{region};
-    int sign = 0;
-    for (int budget = 600; !pending.empty(); --budget) {
-        const PlanarRectangle box = pending.back();
-        pending.pop_back();
-        const Bernstein b = bernstein(*d, box);
-        if ((b.corner_positive && sign < 0) || (b.corner_negative && sign > 0) ||
-            (b.corner_positive && b.corner_negative) || budget <= 0) {
-            out.boxes.clear();
-            return out;
+    return weighted_divergence(field, weight).and_then([&](const auto& d) -> Result<DulacCertificate> {
+        if (!(region.x_low < region.x_high) || !(region.y_low < region.y_high)) {
+            return make_error<DulacCertificate>(MathError::domain_error);
         }
-        const int here = b.low_sign >= 0 ? 1 : (b.high_sign <= 0 ? -1 : 0);
-        if (here != 0) {
-            if (sign != 0 && here != sign) {
+        DulacCertificate out{DynamicsVerdict::undecided, 0, {}};
+        if (d.is_zero()) {
+            return std::move(out);
+        }
+        std::vector<PlanarRectangle> pending{region};
+        int sign = 0;
+        for (int budget = 600; !pending.empty(); --budget) {
+            const PlanarRectangle box = pending.back();
+            pending.pop_back();
+            const Bernstein b = bernstein(d, box);
+            if ((b.corner_positive && sign < 0) || (b.corner_negative && sign > 0) ||
+                (b.corner_positive && b.corner_negative) || budget <= 0) {
                 out.boxes.clear();
-                return out;
+                return std::move(out);
             }
-            sign = here;
-            out.boxes.push_back(box);
-            continue;
+            const int here = b.low_sign >= 0 ? 1 : (b.high_sign <= 0 ? -1 : 0);
+            if (here != 0) {
+                if (sign != 0 && here != sign) {
+                    out.boxes.clear();
+                    return std::move(out);
+                }
+                sign = here;
+                out.boxes.push_back(box);
+                continue;
+            }
+            const Q mx = half_of(box.x_low, box.x_high);
+            const Q my = half_of(box.y_low, box.y_high);
+            pending.push_back({box.x_low, mx, box.y_low, my});
+            pending.push_back({mx, box.x_high, box.y_low, my});
+            pending.push_back({box.x_low, mx, my, box.y_high});
+            pending.push_back({mx, box.x_high, my, box.y_high});
         }
-        const Q mx = half_of(box.x_low, box.x_high);
-        const Q my = half_of(box.y_low, box.y_high);
-        pending.push_back({box.x_low, mx, box.y_low, my});
-        pending.push_back({mx, box.x_high, box.y_low, my});
-        pending.push_back({box.x_low, mx, my, box.y_high});
-        pending.push_back({mx, box.x_high, my, box.y_high});
-    }
-    out.no_periodic_orbit = DynamicsVerdict::proved;
-    out.sign = sign;
-    return out;
+        out.no_periodic_orbit = DynamicsVerdict::proved;
+        out.sign = sign;
+        return std::move(out);
+    });
 }
 
 auto dulac_global(const PlanarField& field, const MvPoly& weight) -> Result<DynamicsVerdict> {
-    const auto d = weighted_divergence(field, weight);
-    if (!d) {
-        return make_error<DynamicsVerdict>(d.error());
-    }
-    int sign = 0;
-    for (std::size_t j = 0; j < d->c.size(); ++j) {
-        const auto coefficients = d->c[j].coefficients();
-        for (std::size_t i = 0; i < coefficients.size(); ++i) {
-            const int here = coefficients[i].sign();
-            if (here == 0) {
-                continue;
+    return weighted_divergence(field, weight).and_then([&](const auto& d) -> Result<DynamicsVerdict> {
+        int sign = 0;
+        for (std::size_t j = 0; j < d.c.size(); ++j) {
+            const auto coefficients = d.c[j].coefficients();
+            for (std::size_t i = 0; i < coefficients.size(); ++i) {
+                const int here = coefficients[i].sign();
+                if (here == 0) {
+                    continue;
+                }
+                if (i % 2 != 0 || j % 2 != 0 || (sign != 0 && here != sign)) {
+                    return DynamicsVerdict::undecided;
+                }
+                sign = here;
             }
-            if (i % 2 != 0 || j % 2 != 0 || (sign != 0 && here != sign)) {
-                return DynamicsVerdict::undecided;
-            }
-            sign = here;
         }
-    }
-    return sign != 0 ? DynamicsVerdict::proved : DynamicsVerdict::undecided;
+        return sign != 0 ? DynamicsVerdict::proved : DynamicsVerdict::undecided;
+    });
 }
 
 auto poincare_bendixson(const PlanarField& field, std::span<const PlanarPoint> outer,
                         std::span<const PlanarPoint> inner) -> Result<TrappingResult> {
     using Out = TrappingResult;
-    const auto s = to_system(field);
-    if (!s) {
-        return make_error<Out>(s.error());
-    }
-    if (!is_simple(outer) || (!inner.empty() && !is_simple(inner))) {
-        return make_error<Out>(MathError::domain_error);
-    }
-    if (!inner.empty()) {
-        for (std::size_t i = 0; i < inner.size(); ++i) {
-            for (std::size_t j = 0; j < outer.size(); ++j) {
-                if (segments_meet(inner[i], next_vertex(inner, i), outer[j], next_vertex(outer, j))) {
-                    return make_error<Out>(MathError::domain_error);
-                }
-            }
-        }
-        if (!contains(outer, inner[0])) {
+    return to_system(field).and_then([&](const auto& s) -> Result<Out> {
+        if (!is_simple(outer) || (!inner.empty() && !is_simple(inner))) {
             return make_error<Out>(MathError::domain_error);
         }
-    }
-    const auto undecided = [](std::string why) {
-        return Out{DynamicsVerdict::undecided, false, std::move(why)};
-    };
-    // +1 when the flow enters the region across every edge, -1 when it leaves across every edge.
-    int sense = 0;
-    const auto boundary = [&](Polygon polygon, bool hole) -> std::optional<std::string> {
-        const int turn = orientation(polygon) * (hole ? -1 : 1);
-        for (std::size_t e = 0; e < polygon.size(); ++e) {
-            const PlanarPoint& a = polygon[e];
-            const PlanarPoint& b = next_vertex(polygon, e);
-            const auto [x, y] = edge_path(a, b);
-            // The flux out of the polygon, if it runs counter-clockwise.
-            const Poly flux = s->p.along(x, y).scale(b.y.subtract(a.y))
-                                  .subtract(s->q.along(x, y).scale(b.x.subtract(a.x)));
-            if (vanishes_on_unit(flux)) {
-                return std::format("the field is tangent to edge {} of the {} polygon somewhere", e,
-                                   hole ? "inner" : "outer");
+        if (!inner.empty()) {
+            for (std::size_t i = 0; i < inner.size(); ++i) {
+                for (std::size_t j = 0; j < outer.size(); ++j) {
+                    if (segments_meet(inner[i], next_vertex(inner, i), outer[j], next_vertex(outer, j))) {
+                        return make_error<Out>(MathError::domain_error);
+                    }
+                }
             }
-            const int inward = -turn * sign_at(flux, Q{});
-            if (sense != 0 && inward != sense) {
-                return std::format("the flux changes direction at edge {} of the {} polygon", e,
-                                   hole ? "inner" : "outer");
+            if (!contains(outer, inner[0])) {
+                return make_error<Out>(MathError::domain_error);
             }
-            sense = inward;
         }
-        return std::nullopt;
-    };
-    if (auto why = boundary(outer, false)) {
-        return undecided(*why);
-    }
-    if (!inner.empty()) {
-        if (auto why = boundary(inner, true)) {
+        const auto undecided = [](std::string why) {
+            return Out{DynamicsVerdict::undecided, false, std::move(why)};
+        };
+        // +1 when the flow enters the region across every edge, -1 when it leaves across every edge.
+        int sense = 0;
+        const auto boundary = [&](Polygon polygon, bool hole) -> std::optional<std::string> {
+            const int turn = orientation(polygon) * (hole ? -1 : 1);
+            for (std::size_t e = 0; e < polygon.size(); ++e) {
+                const PlanarPoint& a = polygon[e];
+                const PlanarPoint& b = next_vertex(polygon, e);
+                const auto [x, y] = edge_path(a, b);
+                // The flux out of the polygon, if it runs counter-clockwise.
+                const Poly flux = s.p.along(x, y).scale(b.y.subtract(a.y))
+                                      .subtract(s.q.along(x, y).scale(b.x.subtract(a.x)));
+                if (vanishes_on_unit(flux)) {
+                    return std::format("the field is tangent to edge {} of the {} polygon somewhere", e,
+                                       hole ? "inner" : "outer");
+                }
+                const int inward = -turn * sign_at(flux, Q{});
+                if (sense != 0 && inward != sense) {
+                    return std::format("the flux changes direction at edge {} of the {} polygon", e,
+                                       hole ? "inner" : "outer");
+                }
+                sense = inward;
+            }
+            return std::nullopt;
+        };
+        if (auto why = boundary(outer, false)) {
             return undecided(*why);
         }
-    }
-    auto zeros = find_zeros(*s);
-    if (!zeros) {
-        if (zeros.error() == MathError::not_converged || zeros.error() == MathError::not_implemented) {
-            return undecided("the equilibria could not all be isolated");
-        }
-        return make_error<Out>(zeros.error());
-    }
-    std::vector<Zero> inside;
-    for (Zero& z : *zeros) {
-        const auto in_outer = locate(z, outer);
-        if (!in_outer) {
-            return undecided("an equilibrium could not be placed");
-        }
-        if (!*in_outer) {
-            continue;
-        }
         if (!inner.empty()) {
-            const auto in_inner = locate(z, inner);
-            if (!in_inner) {
+            if (auto why = boundary(inner, true)) {
+                return undecided(*why);
+            }
+        }
+        auto zeros = find_zeros(s);
+        if (!zeros) {
+            if (zeros.error() == MathError::not_converged || zeros.error() == MathError::not_implemented) {
+                return undecided("the equilibria could not all be isolated");
+            }
+            return make_error<Out>(zeros.error());
+        }
+        std::vector<Zero> inside;
+        for (Zero& z : *zeros) {
+            const auto in_outer = locate(z, outer);
+            if (!in_outer) {
                 return undecided("an equilibrium could not be placed");
             }
-            if (*in_inner) {
+            if (!*in_outer) {
                 continue;
             }
+            if (!inner.empty()) {
+                const auto in_inner = locate(z, inner);
+                if (!in_inner) {
+                    return undecided("an equilibrium could not be placed");
+                }
+                if (*in_inner) {
+                    continue;
+                }
+            }
+            inside.push_back(z);
         }
-        inside.push_back(z);
-    }
-    const bool backward = sense < 0;
-    if (inside.empty()) {
-        return Out{DynamicsVerdict::proved, backward,
-                   "the region is invariant in one direction of time and holds no equilibrium"};
-    }
-    if (inner.empty() && inside.size() == 1) {
-        const Classified c = classify(*s, inside.front());
-        const bool repels = backward ? (c.type == EquilibriumType::stable_node || c.type == EquilibriumType::stable_focus)
-                                     : (c.type == EquilibriumType::unstable_node || c.type == EquilibriumType::unstable_focus);
-        if (c.proved && repels) {
+        const bool backward = sense < 0;
+        if (inside.empty()) {
             return Out{DynamicsVerdict::proved, backward,
-                       "the region is invariant and its only equilibrium repels"};
+                       "the region is invariant in one direction of time and holds no equilibrium"};
         }
-    }
-    return undecided("the region holds an equilibrium that is not a repeller");
+        if (inner.empty() && inside.size() == 1) {
+            const Classified c = classify(s, inside.front());
+            const bool repels = backward ? (c.type == EquilibriumType::stable_node || c.type == EquilibriumType::stable_focus)
+                                         : (c.type == EquilibriumType::unstable_node || c.type == EquilibriumType::unstable_focus);
+            if (c.proved && repels) {
+                return Out{DynamicsVerdict::proved, backward,
+                           "the region is invariant and its only equilibrium repels"};
+            }
+        }
+        return undecided("the region holds an equilibrium that is not a repeller");
+    });
 }
 
 auto regular_polygon(const PlanarPoint& centre, const BigRational& radius, std::size_t sides)
@@ -1631,134 +1594,123 @@ auto lienard_theorem(const BigRationalPoly& f_big, const BigRationalPoly& g) -> 
         while (!rest.is_zero() && rest.coefficient(0).is_zero()) {
             rest = rest.divide(x)->quotient;
         }
-        auto all = real_roots(rest);
-        if (!all) {
-            return all;
-        }
-        std::vector<RootInterval> out;
-        for (RootInterval r : *all) {
-            for (int bits = 8; r.lo < r.hi && r.lo.sign() < 0 && r.hi.sign() > 0 && bits <= 4096; bits *= 2) {
-                r = narrow(rest, r, tiny(bits));
+        return real_roots(rest).and_then([&](const auto& all) -> Result<std::vector<RootInterval>> {
+            std::vector<RootInterval> out;
+            for (RootInterval r : all) {
+                for (int bits = 8; r.lo < r.hi && r.lo.sign() < 0 && r.hi.sign() > 0 && bits <= 4096; bits *= 2) {
+                    r = narrow(rest, r, tiny(bits));
+                }
+                if (r.hi.sign() > 0) {
+                    out.push_back(r);
+                }
             }
-            if (r.hi.sign() > 0) {
-                out.push_back(r);
-            }
-        }
-        return out;
+            return std::move(out);
+        });
     };
-    const auto g_roots = positive(g);
-    const auto f_roots = positive(f_big);
-    if (!g_roots || !f_roots) {
-        return make_error<LienardResult>(!g_roots ? g_roots.error() : f_roots.error());
-    }
-    if (!g_roots->empty() || g.leading_coefficient().sign() <= 0) {
-        return no("x g(x) is not positive for every x != 0");
-    }
-    if (f_roots->size() != 1) {
-        return no("F does not have exactly one positive zero");
-    }
-    // The lowest coefficient of F gives its sign just right of 0.
-    const auto lowest = std::ranges::find_if(f_big.coefficients(), [](const Q& c) { return !c.is_zero(); });
-    if (lowest->sign() >= 0 || f_big.leading_coefficient().sign() <= 0) {
-        return no("F must be negative before its zero and tend to infinity");
-    }
-    // F nondecreasing beyond a: its derivative has no zero of odd order there.
-    const Poly slope = f_big.derivative();
-    const auto turns = positive(slope);
-    if (!turns) {
-        return make_error<LienardResult>(turns.error());
-    }
-    for (RootInterval t : *turns) {
-        const auto at_turn = sign_at_root(f_big, slope, t);
-        if (!at_turn) {
-            return make_error<LienardResult>(at_turn.error());
+    return zip_results(positive(g), positive(f_big)).and_then(unpacked([&](const auto& g_roots, const auto& f_roots) -> Result<LienardResult> {
+        if (!g_roots.empty() || g.leading_coefficient().sign() <= 0) {
+            return no("x g(x) is not positive for every x != 0");
         }
-        t = narrow(slope, t, tiny(64));
-        // F > 0 at a turning point puts it beyond a; there F must not fall.
-        if (*at_turn >= 0) {
-            const Q before = t.lo == t.hi ? t.lo.subtract(tiny(64)) : t.lo;
-            const Q after = t.hi.add(tiny(64));
-            if (roots_between(slope, before, after) != 1 || sign_at(slope, before) < 0 ||
-                sign_at(slope, after) < 0) {
-                return no("F is not nondecreasing beyond its zero");
-            }
+        if (f_roots.size() != 1) {
+            return no("F does not have exactly one positive zero");
         }
-    }
-    return LienardResult{DynamicsVerdict::proved, "Lienard: exactly one limit cycle, and it is stable"};
+        // The lowest coefficient of F gives its sign just right of 0.
+        const auto lowest = std::ranges::find_if(f_big.coefficients(), [](const Q& c) { return !c.is_zero(); });
+        if (lowest->sign() >= 0 || f_big.leading_coefficient().sign() <= 0) {
+            return no("F must be negative before its zero and tend to infinity");
+        }
+        // F nondecreasing beyond a: its derivative has no zero of odd order there.
+        const Poly slope = f_big.derivative();
+        return positive(slope).and_then([&](const auto& turns) -> Result<LienardResult> {
+            return try_find_first(turns, [&](RootInterval t) -> Result<std::optional<LienardResult>> {
+                return sign_at_root(f_big, slope, t).and_then([&](const auto& at_turn) -> Result<std::optional<LienardResult>> {
+                    t = narrow(slope, t, tiny(64));
+                    // F > 0 at a turning point puts it beyond a; there F must not fall.
+                    if (at_turn >= 0) {
+                        const Q before = t.lo == t.hi ? t.lo.subtract(tiny(64)) : t.lo;
+                        const Q after = t.hi.add(tiny(64));
+                        if (roots_between(slope, before, after) != 1 || sign_at(slope, before) < 0 ||
+                            sign_at(slope, after) < 0) {
+                            return no("F is not nondecreasing beyond its zero");
+                        }
+                    }
+                    return {};
+                });
+            }).and_then([&](auto decided) -> Result<LienardResult> {
+                if (decided) {
+                    return *std::move(decided);
+                }
+                return LienardResult{DynamicsVerdict::proved, "Lienard: exactly one limit cycle, and it is stable"};
+            });
+        });
+    }));
 }
 
 auto equilibria_at_infinity(const PlanarField& field) -> Result<InfinityAnalysis> {
     using Out = InfinityAnalysis;
-    const auto s = to_system(field);
-    if (!s) {
-        return make_error<Out>(s.error());
-    }
-    const std::size_t n = std::max(s->p.total_degree(), s->q.total_degree());
-    if (s->p.is_zero() && s->q.is_zero()) {
-        return make_error<Out>(MathError::domain_error);
-    }
-    // P_n(1, u) and Q_n(1, u).
-    std::vector<Q> pc(n + 1);
-    std::vector<Q> qc(n + 1);
-    for (std::size_t j = 0; j <= n; ++j) {
-        pc.at(j) = s->p.at(n - j, j);
-        qc.at(j) = s->q.at(n - j, j);
-    }
-    const Poly pn = Poly::from_coeffs(pc);
-    const Poly qn = Poly::from_coeffs(qc);
-    const Poly f = qn.subtract(Poly::from_coeffs({Q{}, rat(1)}).multiply(pn));
-    Out out{f.is_zero(), {}};
-    if (out.all_points) {
-        return out;
-    }
-    const bool flips = n % 2 == 0;  // the antipode runs backward when the degree is even
-    const auto add = [&](int chart, RootInterval u, int first, int second) {
-        const Classified here = node_or_saddle(first, second);
-        const Classified there = node_or_saddle(flips ? -first : first, flips ? -second : second);
-        out.points.push_back({chart, u, middle(u), here.type, there.type, here.proved});
-    };
-    const auto roots = real_roots(f);
-    if (!roots) {
-        return make_error<Out>(roots.error());
-    }
-    for (RootInterval u : *roots) {
-        const auto first = sign_at_root(f.derivative(), f, u);
-        const auto second = sign_at_root(pn, f, u);
-        if (!first || !second) {
-            return make_error<Out>(!first ? first.error() : second.error());
+    return to_system(field).and_then([&](const auto& s) -> Result<Out> {
+        const std::size_t n = std::max(s.p.total_degree(), s.q.total_degree());
+        if (s.p.is_zero() && s.q.is_zero()) {
+            return make_error<Out>(MathError::domain_error);
         }
-        add(1, narrow(f, u, tiny(60)), *first, -*second);
-    }
-    // The direction (0, 1): v = x / y, where v' = P_n(v, 1) - v Q_n(v, 1).
-    if (s->p.at(0, n).is_zero()) {
-        const int first = s->p.at(1, n == 0 ? 0 : n - 1).subtract(s->q.at(0, n)).sign();
-        add(2, {Q{}, Q{}}, n == 0 ? 0 : first, -s->q.at(0, n).sign());
-    }
-    return out;
+        // P_n(1, u) and Q_n(1, u).
+        std::vector<Q> pc(n + 1);
+        std::vector<Q> qc(n + 1);
+        for (std::size_t j = 0; j <= n; ++j) {
+            pc.at(j) = s.p.at(n - j, j);
+            qc.at(j) = s.q.at(n - j, j);
+        }
+        const Poly pn = Poly::from_coeffs(pc);
+        const Poly qn = Poly::from_coeffs(qc);
+        const Poly f = qn.subtract(Poly::from_coeffs({Q{}, rat(1)}).multiply(pn));
+        Out out{f.is_zero(), {}};
+        if (out.all_points) {
+            return std::move(out);
+        }
+        const bool flips = n % 2 == 0;  // the antipode runs backward when the degree is even
+        const auto add = [&](int chart, RootInterval u, int first, int second) {
+            const Classified here = node_or_saddle(first, second);
+            const Classified there = node_or_saddle(flips ? -first : first, flips ? -second : second);
+            out.points.push_back({chart, u, middle(u), here.type, there.type, here.proved});
+        };
+        return real_roots(f).and_then([&](const auto& roots) -> Result<Out> {
+            return try_for_each(roots, [&](RootInterval u) -> Result<void> {
+                return zip_results(sign_at_root(f.derivative(), f, u), sign_at_root(pn, f, u)).and_then(unpacked([&](const auto& first, const auto& second) -> Result<void> {
+                    add(1, narrow(f, u, tiny(60)), first, -second);
+                    return {};
+                }));
+            }).and_then([&]() -> Result<Out> {
+                // The direction (0, 1): v = x / y, where v' = P_n(v, 1) - v Q_n(v, 1).
+                if (s.p.at(0, n).is_zero()) {
+                    const int first = s.p.at(1, n == 0 ? 0 : n - 1).subtract(s.q.at(0, n)).sign();
+                    add(2, {Q{}, Q{}}, n == 0 ? 0 : first, -s.q.at(0, n).sign());
+                }
+                return std::move(out);
+            });
+        });
+    });
 }
 
 auto hamiltonian_of(const PlanarField& field) -> Result<std::optional<MvPoly>> {
     using Out = std::optional<MvPoly>;
-    const auto s = to_system(field);
-    if (!s) {
-        return make_error<Out>(s.error());
-    }
-    if (!(field.p.partial_derivative("x") + field.q.partial_derivative("y")).is_zero()) {
-        return Out{};
-    }
-    // H = integral of p in y, plus the integral in x of -q(x, 0).
-    Poly2 h;
-    for (std::size_t j = 0; j < s->p.c.size(); ++j) {
-        for (std::size_t i = 0; i < s->p.c[j].coefficients().size(); ++i) {
-            h.add(i, j + 1, s->p.c[j].coefficient(i).multiply(rat(1, static_cast<std::int64_t>(j + 1))));
+    return to_system(field).and_then([&](const auto& s) -> Result<Out> {
+        if (!(field.p.partial_derivative("x") + field.q.partial_derivative("y")).is_zero()) {
+            return Out{};
         }
-    }
-    const Poly base = s->q.row(0);
-    for (std::size_t i = 0; i < base.coefficients().size(); ++i) {
-        h.add(i + 1, 0, base.coefficient(i).multiply(rat(-1, static_cast<std::int64_t>(i + 1))));
-    }
-    h.trim();
-    return Out{to_mv(h)};
+        // H = integral of p in y, plus the integral in x of -q(x, 0).
+        Poly2 h;
+        for (std::size_t j = 0; j < s.p.c.size(); ++j) {
+            for (std::size_t i = 0; i < s.p.c[j].coefficients().size(); ++i) {
+                h.add(i, j + 1, s.p.c[j].coefficient(i).multiply(rat(1, static_cast<std::int64_t>(j + 1))));
+            }
+        }
+        const Poly base = s.q.row(0);
+        for (std::size_t i = 0; i < base.coefficients().size(); ++i) {
+            h.add(i + 1, 0, base.coefficient(i).multiply(rat(-1, static_cast<std::int64_t>(i + 1))));
+        }
+        h.trim();
+        return Out{to_mv(h)};
+    });
 }
 
 auto potential_of(const PlanarField& field) -> Result<std::optional<MvPoly>> {
@@ -1769,267 +1721,218 @@ auto potential_of(const PlanarField& field) -> Result<std::optional<MvPoly>> {
 auto first_integrals(const PlanarField& field, std::size_t max_degree)
     -> Result<std::vector<MvPoly>> {
     using Out = std::vector<MvPoly>;
-    const auto s = to_system(field);
-    if (!s) {
-        return make_error<Out>(s.error());
-    }
-    if (max_degree < 1 || max_degree > 8) {
-        return make_error<Out>(MathError::domain_error);
-    }
-    std::vector<std::pair<std::size_t, std::size_t>> monomials;
-    for (std::size_t degree = 1; degree <= max_degree; ++degree) {
-        for (std::size_t i = 0; i <= degree; ++i) {
-            monomials.emplace_back(i, degree - i);
+    return to_system(field).and_then([&](const auto& s) -> Result<Out> {
+        if (max_degree < 1 || max_degree > 8) {
+            return make_error<Out>(MathError::domain_error);
         }
-    }
-    std::map<std::pair<std::size_t, std::size_t>, std::vector<Q>> equations;
-    const auto contribute = [&](std::size_t unknown, const Poly2& f, std::size_t i, std::size_t j,
-                                std::size_t times) {
-        for (std::size_t l = 0; l < f.c.size(); ++l) {
-            for (std::size_t k = 0; k < f.c[l].coefficients().size(); ++k) {
-                auto& row = equations.try_emplace({i + k, j + l}, monomials.size() + 1).first->second;
-                row.at(unknown) = row.at(unknown).add(
-                    f.c[l].coefficient(k).multiply(rat(static_cast<std::int64_t>(times))));
+        std::vector<std::pair<std::size_t, std::size_t>> monomials;
+        for (std::size_t degree = 1; degree <= max_degree; ++degree) {
+            for (std::size_t i = 0; i <= degree; ++i) {
+                monomials.emplace_back(i, degree - i);
             }
         }
-    };
-    for (std::size_t u = 0; u < monomials.size(); ++u) {
-        const auto [i, j] = monomials.at(u);
-        if (i > 0) {
-            contribute(u, s->p, i - 1, j, i);
+        std::map<std::pair<std::size_t, std::size_t>, std::vector<Q>> equations;
+        const auto contribute = [&](std::size_t unknown, const Poly2& f, std::size_t i, std::size_t j,
+                                    std::size_t times) {
+            for (std::size_t l = 0; l < f.c.size(); ++l) {
+                for (std::size_t k = 0; k < f.c[l].coefficients().size(); ++k) {
+                    auto& row = equations.try_emplace({i + k, j + l}, monomials.size() + 1).first->second;
+                    row.at(unknown) = row.at(unknown).add(
+                        f.c[l].coefficient(k).multiply(rat(static_cast<std::int64_t>(times))));
+                }
+            }
+        };
+        for (std::size_t u = 0; u < monomials.size(); ++u) {
+            const auto [i, j] = monomials.at(u);
+            if (i > 0) {
+                contribute(u, s.p, i - 1, j, i);
+            }
+            if (j > 0) {
+                contribute(u, s.q, i, j - 1, j);
+            }
         }
-        if (j > 0) {
-            contribute(u, s->q, i, j - 1, j);
+        std::vector<std::vector<Q>> rows;
+        for (auto& [key, row] : equations) {
+            rows.push_back(std::move(row));
         }
-    }
-    std::vector<std::vector<Q>> rows;
-    for (auto& [key, row] : equations) {
-        rows.push_back(std::move(row));
-    }
-    const auto pivots = row_reduce(rows, monomials.size());
-    Out out;
-    for (std::size_t free = 0; free < monomials.size(); ++free) {
-        if (std::ranges::contains(pivots, free)) {
-            continue;
+        const auto pivots = row_reduce(rows, monomials.size());
+        Out out;
+        for (std::size_t free = 0; free < monomials.size(); ++free) {
+            if (std::ranges::contains(pivots, free)) {
+                continue;
+            }
+            Poly2 h;
+            h.add(monomials.at(free).first, monomials.at(free).second, rat(1));
+            for (std::size_t r = 0; r < pivots.size(); ++r) {
+                const auto [i, j] = monomials.at(pivots.at(r));
+                h.add(i, j, rows.at(r).at(free).negate());
+            }
+            h.trim();
+            out.push_back(to_mv(h));
         }
-        Poly2 h;
-        h.add(monomials.at(free).first, monomials.at(free).second, rat(1));
-        for (std::size_t r = 0; r < pivots.size(); ++r) {
-            const auto [i, j] = monomials.at(pivots.at(r));
-            h.add(i, j, rows.at(r).at(free).negate());
-        }
-        h.trim();
-        out.push_back(to_mv(h));
-    }
-    return out;
+        return std::move(out);
+    });
 }
 
 auto planar_rhs(const PlanarField& field) -> Result<OdeRhs> {
-    const auto s = to_system(field);
-    if (!s) {
-        return make_error<OdeRhs>(s.error());
-    }
-    return rhs_of(*s);
+    return to_system(field).and_then([&](const auto& s) -> Result<OdeRhs> { return rhs_of(s); });
 }
 
 auto planar_orbit(const PlanarField& field, PlanarSample start, double t, std::size_t samples)
     -> Result<std::vector<PlanarSample>> {
     using Out = std::vector<PlanarSample>;
-    const auto s = to_system(field);
-    if (!s) {
-        return make_error<Out>(s.error());
-    }
-    if (!finite(start) || !std::isfinite(t) || t == 0.0 || samples < 1 || samples > 100'000) {
-        return make_error<Out>(MathError::domain_error);
-    }
-    const std::array<double, 2> y0{start.x, start.y};
-    const auto solution = solve_ivp(rhs_of(*s), 0.0, y0, t, kOrbit);
-    if (!solution) {
-        return make_error<Out>(solution.error());
-    }
-    Out out;
-    for (std::size_t k = 0; k <= samples; ++k) {
-        const auto z = solution->at(k == samples ? t : t * static_cast<double>(k) / static_cast<double>(samples));
-        if (!z) {
-            return make_error<Out>(z.error());
+    return to_system(field).and_then([&](const auto& s) -> Result<Out> {
+        if (!finite(start) || !std::isfinite(t) || t == 0.0 || samples < 1 || samples > 100'000) {
+            return make_error<Out>(MathError::domain_error);
         }
-        out.push_back({z->at(0), z->at(1)});
-    }
-    return out;
+        const std::array<double, 2> y0{start.x, start.y};
+        return solve_ivp(rhs_of(s), 0.0, y0, t, kOrbit).and_then([&](const auto& solution) -> Result<Out> {
+            Out out;
+            return try_for_each(std::views::iota(0UZ, samples + 1), [&](std::size_t k) -> Result<void> {
+                return solution.at(k == samples ? t : t * static_cast<double>(k) / static_cast<double>(samples)).transform([&](const auto& z) { out.push_back({z.at(0), z.at(1)}); });
+            }).and_then([&]() -> Result<Out> { return std::move(out); });
+        });
+    });
 }
 
 auto nullclines(const PlanarField& field, const PlanarRectangle& region, std::size_t lines)
     -> Result<Nullclines> {
-    const auto s = to_system(field);
-    if (!s) {
-        return make_error<Nullclines>(s.error());
-    }
-    if (!(region.x_low < region.x_high) || !(region.y_low < region.y_high) || lines < 2 || lines > 1000) {
-        return make_error<Nullclines>(MathError::domain_error);
-    }
-    Nullclines out;
-    const Q step = region.x_high.subtract(region.x_low).multiply(rat(1, static_cast<std::int64_t>(lines - 1)));
-    for (std::size_t k = 0; k < lines; ++k) {
-        const Q x = region.x_low.add(step.multiply(rat(static_cast<std::int64_t>(k))));
-        for (const bool first : {true, false}) {
-            const Poly on_line = (first ? s->p : s->q).at_x(x);
-            const auto roots = real_roots(on_line);
-            if (!roots) {
-                return make_error<Nullclines>(roots.error());
-            }
-            for (const RootInterval& r : *roots) {
-                const RootInterval fine = narrow(on_line, r, tiny(40));
-                const Q y = fine.hi;
-                if (y >= region.y_low && y <= region.y_high) {
-                    (first ? out.p_zero : out.q_zero).push_back({x.to_double(), middle(fine)});
-                }
-            }
+    return to_system(field).and_then([&](const auto& s) -> Result<Nullclines> {
+        if (!(region.x_low < region.x_high) || !(region.y_low < region.y_high) || lines < 2 || lines > 1000) {
+            return make_error<Nullclines>(MathError::domain_error);
         }
-    }
-    return out;
+        Nullclines out;
+        const Q step = region.x_high.subtract(region.x_low).multiply(rat(1, static_cast<std::int64_t>(lines - 1)));
+        return try_for_each(std::views::iota(0UZ, lines), [&](std::size_t k) -> Result<void> {
+            const Q x = region.x_low.add(step.multiply(rat(static_cast<std::int64_t>(k))));
+            return try_for_each(std::array{true, false}, [&](const bool first) -> Result<void> {
+                const Poly on_line = (first ? s.p : s.q).at_x(x);
+                return real_roots(on_line).transform([&](const auto& roots) {
+                    for (const RootInterval& r : roots) {
+                        const RootInterval fine = narrow(on_line, r, tiny(40));
+                        const Q y = fine.hi;
+                        if (y >= region.y_low && y <= region.y_high) {
+                            (first ? out.p_zero : out.q_zero).push_back({x.to_double(), middle(fine)});
+                        }
+                    }
+                });
+            });
+        }).and_then([&]() -> Result<Nullclines> { return std::move(out); });
+    });
 }
 
 auto separatrices(const PlanarField& field, std::size_t which, double duration, double radius)
     -> Result<std::vector<Separatrix>> {
     using Out = std::vector<Separatrix>;
-    const auto s = to_system(field);
-    if (!s) {
-        return make_error<Out>(s.error());
-    }
-    if (!(duration > 0.0) || !std::isfinite(duration) || !(radius > 0.0) || !std::isfinite(radius)) {
-        return make_error<Out>(MathError::domain_error);
-    }
-    const auto all = planar_equilibria(field);
-    if (!all) {
-        return make_error<Out>(all.error());
-    }
-    if (which >= all->size() || all->at(which).type != EquilibriumType::saddle) {
-        return make_error<Out>(MathError::domain_error);
-    }
-    const PlanarEquilibrium& e = all->at(which);
-    const double a = dense(s->p.dx())(e.x_value, e.y_value);
-    const double b = dense(s->p.dy())(e.x_value, e.y_value);
-    const double c = dense(s->q.dx())(e.x_value, e.y_value);
-    const double d = dense(s->q.dy())(e.x_value, e.y_value);
-    const double half = 0.5 * (a + d);
-    const double root = std::sqrt(std::max(0.0, half * half - (a * d - b * c)));
-    const OdeRhs f = rhs_of(*s);
-    Out out;
-    for (const bool unstable : {true, false}) {
-        const double lambda = unstable ? half + root : half - root;
-        double vx = b;
-        double vy = lambda - a;
-        if (std::hypot(vx, vy) < std::hypot(lambda - d, c)) {
-            vx = lambda - d;
-            vy = c;
+    return to_system(field).and_then([&](const auto& s) -> Result<Out> {
+        if (!(duration > 0.0) || !std::isfinite(duration) || !(radius > 0.0) || !std::isfinite(radius)) {
+            return make_error<Out>(MathError::domain_error);
         }
-        const double length = std::hypot(vx, vy);
-        if (!(length > 0.0) || !std::isfinite(length)) {
-            return make_error<Out>(MathError::not_converged);
-        }
-        const double offset = 1e-7 * (1.0 + std::hypot(e.x_value, e.y_value)) / length;
-        for (const double side : {1.0, -1.0}) {
-            const std::array<double, 2> y0{e.x_value + side * offset * vx, e.y_value + side * offset * vy};
-            OdeOptions options = kOrbit;
-            options.events = {{.g = [radius, e](double, std::span<const double> y) -> Result<double> {
-                                   return std::hypot(y[0] - e.x_value, y[1] - e.y_value) - radius;
-                               },
-                               .direction = 0,
-                               .terminal = true}};
-            const auto solution = solve_ivp(f, 0.0, y0, unstable ? duration : -duration, options);
-            if (!solution) {
-                return make_error<Out>(solution.error());
+        return planar_equilibria(field).and_then([&](const auto& all) -> Result<Out> {
+            if (which >= all.size() || all.at(which).type != EquilibriumType::saddle) {
+                return make_error<Out>(MathError::domain_error);
             }
-            Separatrix branch{unstable, {}};
-            constexpr int kSamples = 400;
-            for (int k = 0; k <= kSamples; ++k) {
-                const auto z = solution->at(k == kSamples ? solution->final_time()
-                                                          : solution->final_time() * k / kSamples);
-                if (!z) {
-                    return make_error<Out>(z.error());
+            const PlanarEquilibrium& e = all.at(which);
+            const double a = dense(s.p.dx())(e.x_value, e.y_value);
+            const double b = dense(s.p.dy())(e.x_value, e.y_value);
+            const double c = dense(s.q.dx())(e.x_value, e.y_value);
+            const double d = dense(s.q.dy())(e.x_value, e.y_value);
+            const double half = 0.5 * (a + d);
+            const double root = std::sqrt(std::max(0.0, half * half - (a * d - b * c)));
+            const OdeRhs f = rhs_of(s);
+            Out out;
+            return try_for_each(std::array{true, false}, [&](const bool unstable) -> Result<void> {
+                const double lambda = unstable ? half + root : half - root;
+                double vx = b;
+                double vy = lambda - a;
+                if (std::hypot(vx, vy) < std::hypot(lambda - d, c)) {
+                    vx = lambda - d;
+                    vy = c;
                 }
-                branch.points.push_back({z->at(0), z->at(1)});
-            }
-            out.push_back(std::move(branch));
-        }
-    }
-    return out;
+                const double length = std::hypot(vx, vy);
+                if (!(length > 0.0) || !std::isfinite(length)) {
+                    return make_error<void>(MathError::not_converged);
+                }
+                const double offset = 1e-7 * (1.0 + std::hypot(e.x_value, e.y_value)) / length;
+                return try_for_each(std::array{1.0, -1.0}, [&](const double side) -> Result<void> {
+                    const std::array<double, 2> y0{e.x_value + side * offset * vx, e.y_value + side * offset * vy};
+                    OdeOptions options = kOrbit;
+                    options.events = {{.g = [radius, e](double, std::span<const double> y) -> Result<double> {
+                                           return std::hypot(y[0] - e.x_value, y[1] - e.y_value) - radius;
+                                       },
+                                       .direction = 0,
+                                       .terminal = true}};
+                    return solve_ivp(f, 0.0, y0, unstable ? duration : -duration, options).and_then([&](const auto& solution) -> Result<void> {
+                        Separatrix branch{unstable, {}};
+                        constexpr int kSamples = 400;
+                        return try_for_each(std::views::iota(0, std::max<int>(0, kSamples + 1)), [&](int k) -> Result<void> {
+                            return solution.at(k == kSamples ? solution.final_time()
+                                                                      : solution.final_time() * k / kSamples).transform([&](const auto& z) { branch.points.push_back({z.at(0), z.at(1)}); });
+                        }).transform([&] { out.push_back(std::move(branch)); });
+                    });
+                });
+            }).and_then([&]() -> Result<Out> { return std::move(out); });
+        });
+    });
 }
 
 auto poincare_return(const PlanarField& field, PlanarSample from, PlanarSample to, double s,
                      double max_time) -> Result<PoincareReturn> {
-    const auto system = to_system(field);
-    if (!system) {
-        return make_error<PoincareReturn>(system.error());
-    }
-    const double dx = to.x - from.x;
-    const double dy = to.y - from.y;
-    const double squared = dx * dx + dy * dy;
-    if (!finite(from) || !finite(to) || !std::isfinite(s) || !(squared > 0.0) || !std::isfinite(squared) ||
-        !(max_time > 0.0) || !std::isfinite(max_time)) {
-        return make_error<PoincareReturn>(MathError::domain_error);
-    }
-    const OdeRhs f = rhs_of(*system);
-    const std::array<double, 2> y0{from.x + s * dx, from.y + s * dy};
-    std::array<double, 2> slope{};
-    if (auto r = f(0.0, y0, slope); !r) {
-        return make_error<PoincareReturn>(r.error());
-    }
-    const double speed = dx * slope[1] - dy * slope[0];
-    if (!(std::abs(speed) > 1e-12 * std::sqrt(squared) * std::hypot(slope[0], slope[1]))) {
-        return make_error<PoincareReturn>(MathError::domain_error);  // not transversal
-    }
-    OdeOptions options = kOrbit;
-    options.events = {{.g = [=](double, std::span<const double> y) -> Result<double> {
-                           return dx * (y[1] - from.y) - dy * (y[0] - from.x);
-                       },
-                       .direction = speed > 0.0 ? 1 : -1,
-                       .terminal = true}};
-    const auto solution = solve_ivp(f, 0.0, y0, max_time, options);
-    if (!solution) {
-        return make_error<PoincareReturn>(solution.error());
-    }
-    if (solution->stop_reason() != OdeStop::terminal_event) {
-        return make_error<PoincareReturn>(MathError::not_converged);
-    }
-    const auto z = solution->final_state();
-    const double landed = ((z.at(0) - from.x) * dx + (z.at(1) - from.y) * dy) / squared;
-    if (!std::isfinite(landed)) {
-        return make_error<PoincareReturn>(MathError::not_converged);
-    }
-    return PoincareReturn{landed, solution->final_time()};
+    return to_system(field).and_then([&](const auto& system) -> Result<PoincareReturn> {
+        const double dx = to.x - from.x;
+        const double dy = to.y - from.y;
+        const double squared = dx * dx + dy * dy;
+        if (!finite(from) || !finite(to) || !std::isfinite(s) || !(squared > 0.0) || !std::isfinite(squared) ||
+            !(max_time > 0.0) || !std::isfinite(max_time)) {
+            return make_error<PoincareReturn>(MathError::domain_error);
+        }
+        const OdeRhs f = rhs_of(system);
+        const std::array<double, 2> y0{from.x + s * dx, from.y + s * dy};
+        std::array<double, 2> slope{};
+        return f(0.0, y0, slope).and_then([&]() -> Result<PoincareReturn> {
+            const double speed = dx * slope[1] - dy * slope[0];
+            if (!(std::abs(speed) > 1e-12 * std::sqrt(squared) * std::hypot(slope[0], slope[1]))) {
+                return make_error<PoincareReturn>(MathError::domain_error);  // not transversal
+            }
+            OdeOptions options = kOrbit;
+            options.events = {{.g = [=](double, std::span<const double> y) -> Result<double> {
+                                   return dx * (y[1] - from.y) - dy * (y[0] - from.x);
+                               },
+                               .direction = speed > 0.0 ? 1 : -1,
+                               .terminal = true}};
+            return solve_ivp(f, 0.0, y0, max_time, options).and_then([&](const auto& solution) -> Result<PoincareReturn> {
+                if (solution.stop_reason() != OdeStop::terminal_event) {
+                    return make_error<PoincareReturn>(MathError::not_converged);
+                }
+                const auto z = solution.final_state();
+                const double landed = ((z.at(0) - from.x) * dx + (z.at(1) - from.y) * dy) / squared;
+                if (!std::isfinite(landed)) {
+                    return make_error<PoincareReturn>(MathError::not_converged);
+                }
+                return PoincareReturn{landed, solution.final_time()};
+            });
+        });
+    });
 }
 
 auto find_limit_cycle(const PlanarField& field, PlanarSample start, double transient)
     -> Result<PeriodicOrbit> {
-    const auto s = to_system(field);
-    if (!s) {
-        return make_error<PeriodicOrbit>(s.error());
-    }
-    if (!finite(start) || !std::isfinite(transient) || std::abs(transient) > 1e4) {
-        return make_error<PeriodicOrbit>(MathError::domain_error);
-    }
-    const OdeRhs f = rhs_of(*s);
-    std::vector<double> y{start.x, start.y};
-    if (transient != 0.0) {
-        const auto settled = solve_ivp(f, 0.0, y, transient, kOrbit);
-        if (!settled) {
-            return make_error<PeriodicOrbit>(settled.error());
+    return to_system(field).and_then([&](const auto& s) -> Result<PeriodicOrbit> {
+        if (!finite(start) || !std::isfinite(transient) || std::abs(transient) > 1e4) {
+            return make_error<PeriodicOrbit>(MathError::domain_error);
         }
-        y = settled->final_state();
-    }
-    std::array<double, 2> slope{};
-    if (auto r = f(0.0, y, slope); !r) {
-        return make_error<PeriodicOrbit>(r.error());
-    }
-    // The section through the point, across the flow.
-    const PlanarSample from{y.at(0), y.at(1)};
-    const PlanarSample to{y.at(0) - slope[1], y.at(1) + slope[0]};
-    const auto back = poincare_return(field, from, to, 0.0);
-    if (!back) {
-        return make_error<PeriodicOrbit>(back.error());
-    }
-    return find_periodic_orbit(f, y, back->time);
+        const OdeRhs f = rhs_of(s);
+        std::vector<double> y{start.x, start.y};
+        return (transient != 0.0 ? solve_ivp(f, 0.0, y, transient, kOrbit).transform([&](const auto& settled) { y = settled.final_state(); }) : Result<void>{}).and_then([&]() -> Result<PeriodicOrbit> {
+            std::array<double, 2> slope{};
+            return f(0.0, y, slope).and_then([&]() -> Result<PeriodicOrbit> {
+                // The section through the point, across the flow.
+                const PlanarSample from{y.at(0), y.at(1)};
+                const PlanarSample to{y.at(0) - slope[1], y.at(1) + slope[0]};
+                return poincare_return(field, from, to, 0.0).and_then([&](const auto& back) -> Result<PeriodicOrbit> { return find_periodic_orbit(f, y, back.time); });
+            });
+        });
+    });
 }
 
 auto smooth_equilibrium(const OdeRhs& f, PlanarSample guess) -> Result<SmoothEquilibrium> {
@@ -2045,61 +1948,64 @@ auto smooth_equilibrium(const OdeRhs& f, PlanarSample guess) -> Result<SmoothEqu
         }
         return r;
     };
-    for (int iteration = 0; iteration < 60; ++iteration) {
+    return try_find_first(std::views::iota(0, 60), [&](int iteration) -> Result<std::optional<SmoothEquilibrium>> {
         std::array<double, 2> value{};
-        if (auto r = eval(z, value); !r) {
-            return make_error<Out>(r.error());
-        }
-        std::array<std::array<double, 2>, 2> j{};
-        for (std::size_t k = 0; k < 2; ++k) {
-            const double h = 6e-6 * (1.0 + std::abs(z.at(k)));
-            auto high = z;
-            auto low = z;
-            high.at(k) += h;
-            low.at(k) -= h;
-            std::array<double, 2> a{};
-            std::array<double, 2> b{};
-            if (auto r = eval(high, a); !r) {
-                return make_error<Out>(r.error());
-            }
-            if (auto r = eval(low, b); !r) {
-                return make_error<Out>(r.error());
-            }
-            for (std::size_t i = 0; i < 2; ++i) {
-                j.at(i).at(k) = (a.at(i) - b.at(i)) / (high.at(k) - low.at(k));
-            }
-        }
-        const double det = j[0][0] * j[1][1] - j[0][1] * j[1][0];
-        const double trace = j[0][0] + j[1][1];
-        const double size = std::abs(j[0][0]) + std::abs(j[0][1]) + std::abs(j[1][0]) + std::abs(j[1][1]);
-        if (!std::isfinite(det) || !std::isfinite(size) || det == 0.0) {
-            return make_error<Out>(MathError::not_converged);
-        }
-        const double sx = (j[1][1] * value[0] - j[0][1] * value[1]) / det;
-        const double sy = (j[0][0] * value[1] - j[1][0] * value[0]) / det;
-        z = {z[0] - sx, z[1] - sy};
-        if (!std::isfinite(z[0]) || !std::isfinite(z[1])) {
-            return make_error<Out>(MathError::not_converged);
-        }
-        if (std::hypot(sx, sy) <= 1e-10 * (1.0 + std::hypot(z[0], z[1]))) {
-            const double slack = 1e-6 * size;
-            const double disc = trace * trace - 4.0 * det;
-            EquilibriumType type = EquilibriumType::degenerate;
-            if (det < -slack * size) {
-                type = EquilibriumType::saddle;
-            } else if (det > slack * size) {
-                if (std::abs(trace) <= slack) {
-                    type = EquilibriumType::centre_or_focus;
-                } else if (disc >= 0.0) {
-                    type = trace < 0 ? EquilibriumType::stable_node : EquilibriumType::unstable_node;
-                } else {
-                    type = trace < 0 ? EquilibriumType::stable_focus : EquilibriumType::unstable_focus;
+        return eval(z, value).and_then([&]() -> Result<std::optional<SmoothEquilibrium>> {
+            std::array<std::array<double, 2>, 2> j{};
+            return try_for_each(std::views::iota(0UZ, 2UZ), [&](std::size_t k) -> Result<void> {
+                const double h = 6e-6 * (1.0 + std::abs(z.at(k)));
+                auto high = z;
+                auto low = z;
+                high.at(k) += h;
+                low.at(k) -= h;
+                std::array<double, 2> a{};
+                std::array<double, 2> b{};
+                return eval(high, a).and_then([&]() -> Result<void> {
+                    return eval(low, b).transform([&] {
+                        for (std::size_t i = 0; i < 2; ++i) {
+                            j.at(i).at(k) = (a.at(i) - b.at(i)) / (high.at(k) - low.at(k));
+                        }
+                    });
+                });
+            }).and_then([&]() -> Result<std::optional<SmoothEquilibrium>> {
+                const double det = j[0][0] * j[1][1] - j[0][1] * j[1][0];
+                const double trace = j[0][0] + j[1][1];
+                const double size = std::abs(j[0][0]) + std::abs(j[0][1]) + std::abs(j[1][0]) + std::abs(j[1][1]);
+                if (!std::isfinite(det) || !std::isfinite(size) || det == 0.0) {
+                    return make_error<std::optional<SmoothEquilibrium>>(MathError::not_converged);
                 }
-            }
-            return Out{{z[0], z[1]}, type, trace, det};
+                const double sx = (j[1][1] * value[0] - j[0][1] * value[1]) / det;
+                const double sy = (j[0][0] * value[1] - j[1][0] * value[0]) / det;
+                z = {z[0] - sx, z[1] - sy};
+                if (!std::isfinite(z[0]) || !std::isfinite(z[1])) {
+                    return make_error<std::optional<SmoothEquilibrium>>(MathError::not_converged);
+                }
+                if (std::hypot(sx, sy) <= 1e-10 * (1.0 + std::hypot(z[0], z[1]))) {
+                    const double slack = 1e-6 * size;
+                    const double disc = trace * trace - 4.0 * det;
+                    EquilibriumType type = EquilibriumType::degenerate;
+                    if (det < -slack * size) {
+                        type = EquilibriumType::saddle;
+                    } else if (det > slack * size) {
+                        if (std::abs(trace) <= slack) {
+                            type = EquilibriumType::centre_or_focus;
+                        } else if (disc >= 0.0) {
+                            type = trace < 0 ? EquilibriumType::stable_node : EquilibriumType::unstable_node;
+                        } else {
+                            type = trace < 0 ? EquilibriumType::stable_focus : EquilibriumType::unstable_focus;
+                        }
+                    }
+                    return Out{{z[0], z[1]}, type, trace, det};
+                }
+                return {};
+            });
+        });
+    }).and_then([&](auto settled) -> Result<SmoothEquilibrium> {
+        if (settled) {
+            return *std::move(settled);
         }
-    }
-    return make_error<Out>(MathError::not_converged);
+        return make_error<Out>(MathError::not_converged);
+    });
 }
 
 }  // namespace nimblecas

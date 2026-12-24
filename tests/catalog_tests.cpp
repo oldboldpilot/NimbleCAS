@@ -2,6 +2,7 @@
 // @author Olumuyiwa Oluwasanmi
 
 import std;
+import nimblecas.railway;
 import nimblecas.catalog;
 import nimblecas.testing;
 
@@ -103,6 +104,21 @@ auto features(TestContext& t) -> void {
                  providers.front().declarations.front().name == "minimum_spanning_forest",
              "who provides it");
 }
+auto ranking(TestContext& t) -> void {
+    const std::vector<CatalogText> texts{{.title = "Limits", .body = "A matrix of at most 2000 rows."},
+                                         {.title = "Eigenvalues", .body = "The spectrum of a symmetric matrix."},
+                                         {.title = "Errors", .body = "domain_error for a matrix that is not square."}};
+    const auto best = [&](std::string_view question) {
+        const auto found = catalog_rank_texts(question, texts);
+        return found.empty() ? texts.size() : found.front().place;
+    };
+    t.expect(best("how large can a matrix be, rows") == 0, "by a word of the body");
+    t.expect(best("eigenvalue of matrices") == 1, "by the title, in another form");
+    t.expect(best("square") == 2, "a word that one text has");
+    t.expect(catalog_rank_texts("matrix", texts).size() == 3 && catalog_rank_texts("zqxjkv", texts).empty() && catalog_rank_texts("", texts).empty() &&
+                 catalog_rank_texts("matrix", {}).empty(),
+             "all with the word, and none");
+}
 auto likeness(TestContext& t) -> void {
     const auto first = [](std::string_view text) {
         const auto found = catalog_similar(text);
@@ -126,6 +142,8 @@ auto likeness(TestContext& t) -> void {
     };
     t.expect(best("auto determinant(const Matrix& a) -> Result<Rational>") > best("auto determinant(std::string_view a, bool b) -> void"),
              "the kinds of the parameters and of the result count");
+    const auto deduced = catalog_similar("template <typename T> constexpr auto assign_to(T& target)");
+    t.expect(!deduced.empty() && deduced.front().entry.name == "assign_to", "a declaration without its result type");
     t.expect(catalog_similar("").empty() && catalog_similar("some words").empty() && catalog_similar("auto (").empty() &&
                  catalog_similar("diff.differentiate", 0).empty(),
              "nothing to compare, and the limit");
@@ -142,5 +160,6 @@ auto main() -> int {
         .test("overloads", overloads)
         .test("features", features)
         .test("likeness", likeness)
+        .test("ranking", ranking)
         .run();
 }

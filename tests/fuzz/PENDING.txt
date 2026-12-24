@@ -11,8 +11,6 @@ inteq
 mechanics
 optimize
 parallel
-pde
-pdenum
 planning
 plugin
 port.distributed
@@ -27,10 +25,7 @@ probmethod
 qmc
 quantum
 riskextra
-rng
-sde
 search
-simd
 smc
 spectral
 splines
@@ -41,4 +36,3 @@ taskdag
 taskdag_sgee
 wavelets
 webexport
-yieldcurve

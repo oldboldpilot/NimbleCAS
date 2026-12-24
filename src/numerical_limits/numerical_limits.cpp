@@ -5,6 +5,7 @@ module nimblecas.numerical_limits;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.extrapolation;
 
 namespace nimblecas {
@@ -255,30 +256,33 @@ template <class Sample>
 auto geometric_limit(const Sample& sample, std::size_t levels, const LimitOptions& options) -> Result<LimitEstimate> {
     std::vector<double> a;
     std::vector<double> b;
-    for (std::size_t k = 0; k < levels; ++k) {
-        const auto pair = zip_results(sample(0.9310344827586207, k), sample(0.6180339887498949, k));
-        if (!pair) {
-            return std::unexpected(pair.error());
+    return try_find_first(std::views::iota(0UZ, levels), [&](std::size_t k) -> Result<std::optional<LimitEstimate>> {
+        return zip_results(sample(0.9310344827586207, k), sample(0.6180339887498949, k)).and_then([&](const auto& pair) -> Result<std::optional<LimitEstimate>> {
+            const auto [u, v] = pair;
+            a.push_back(u);
+            b.push_back(v);
+            if (k < 4) {
+                return {};
+            }
+            if (!settles(a) || !settles(b)) {
+                return {};
+            }
+            const auto recent = [](const std::vector<double>& s) {
+                return std::span{s}.last(std::min(s.size(), kWindow));
+            };
+            auto c = agreed(accelerate_with_error(recent(a)), accelerate_with_error(recent(b)));
+            c.error += 4.0 * kEpsilon * std::abs(c.value);
+            if (accurate(c, options)) {
+                return LimitEstimate{c.value, c.error, 2 * (k + 1)};
+            }
+            return {};
+        });
+    }).and_then([&](auto decided) -> Result<LimitEstimate> {
+        if (decided) {
+            return *std::move(decided);
         }
-        const auto [u, v] = *pair;
-        a.push_back(u);
-        b.push_back(v);
-        if (k < 4) {
-            continue;
-        }
-        if (!settles(a) || !settles(b)) {
-            continue;
-        }
-        const auto recent = [](const std::vector<double>& s) {
-            return std::span{s}.last(std::min(s.size(), kWindow));
-        };
-        auto c = agreed(accelerate_with_error(recent(a)), accelerate_with_error(recent(b)));
-        c.error += 4.0 * kEpsilon * std::abs(c.value);
-        if (accurate(c, options)) {
-            return LimitEstimate{c.value, c.error, 2 * (k + 1)};
-        }
-    }
-    return make_error<LimitEstimate>(MathError::not_converged);
+        return make_error<LimitEstimate>(MathError::not_converged);
+    });
 }
 
 struct Terms {
@@ -291,24 +295,30 @@ auto accelerated_sum(const TermFunction& term, const Terms& terms, const LimitOp
     PartialSums data{terms.least_size};
     Candidate before;
     std::size_t evaluations = 0;
-    for (std::size_t n = 16; n <= options.max_terms; n *= 2) {
-        for (std::size_t k = data.terms().size(); k < n; ++k) {
-            const auto t = term(first + k).and_then(finite);
-            if (!t) {
-                return std::unexpected(t.error());
+    std::size_t n = 16;
+    std::optional<Result<LimitEstimate>> decided;
+    return try_repeat([&] { return !decided && n <= options.max_terms; }, [&]() -> Result<void> {
+        return try_for_each(std::views::iota(data.terms().size(), std::max<std::size_t>(data.terms().size(), n)), [&](std::size_t k) -> Result<void> {
+            return term(first + k).and_then(finite).transform([&](const auto& t) { data.add(t); });
+        }).and_then([&]() -> Result<void> {
+            if (!std::isfinite(data.sums().back())) {
+                return make_error<void>(MathError::overflow);
             }
-            data.add(*t);
+            const auto probes = probe(term, first, n);
+            evaluations += 2 * probes.size();
+            if (const auto c = estimate(data, probes, before); accurate(c, options)) {
+                decided = LimitEstimate{c.value, c.error, evaluations + n};
+                return {};
+            }
+            n *= 2;
+            return {};
+        });
+    }).and_then([&]() -> Result<LimitEstimate> {
+        if (decided) {
+            return *std::move(decided);
         }
-        if (!std::isfinite(data.sums().back())) {
-            return make_error<LimitEstimate>(MathError::overflow);
-        }
-        const auto probes = probe(term, first, n);
-        evaluations += 2 * probes.size();
-        if (const auto c = estimate(data, probes, before); accurate(c, options)) {
-            return LimitEstimate{c.value, c.error, evaluations + n};
-        }
-    }
-    return make_error<LimitEstimate>(MathError::not_converged);
+        return make_error<LimitEstimate>(MathError::not_converged);
+    });
 }
 
 }  // namespace
@@ -327,41 +337,38 @@ auto infinite_product(const TermFunction& factor, std::uint64_t first, const Lim
         return make_error<LimitEstimate>(MathError::domain_error);
     }
     double head = 1.0;
-    for (std::size_t k = 0; k < kSignedFactors; ++k) {
-        const auto f = factor(first + k).and_then(finite);
-        if (!f) {
-            return std::unexpected(f.error());
+    return try_for_each(std::views::iota(0UZ, kSignedFactors), [&](std::size_t k) -> Result<void> {
+        return factor(first + k).and_then(finite).transform([&](const auto& f) { head *= f; });
+    }).and_then([&]() -> Result<LimitEstimate> {
+        // The logarithm of a factor near 1 has the rounding of the factor, which is that of 1.
+        const auto logarithm = [&](std::uint64_t k) -> Result<double> {
+            return factor(k).and_then([&](double f) -> Result<double> {
+                if (!(f > 0.0) || !std::isfinite(f)) {
+                    return make_error<double>(MathError::domain_error);
+                }
+                return std::log(f);
+            });
+        };
+        LimitOptions inner = options;
+        inner.absolute = std::max(0.25 * options.relative, head == 0.0 ? 0.25 : 0.0);
+        inner.relative = 0.0;
+        if (inner.absolute == 0.0) {
+            inner.absolute = 1e-12;
         }
-        head *= *f;
-    }
-    // The logarithm of a factor near 1 has the rounding of the factor, which is that of 1.
-    const auto logarithm = [&](std::uint64_t k) -> Result<double> {
-        return factor(k).and_then([&](double f) -> Result<double> {
-            if (!(f > 0.0) || !std::isfinite(f)) {
-                return make_error<double>(MathError::domain_error);
+        return accelerated_sum(logarithm, {.first = first + kSignedFactors, .least_size = 0.25}, inner)
+            .and_then([&](const LimitEstimate& s) -> Result<LimitEstimate> {
+            const double value = head * std::exp(s.value);
+            const double relative = std::expm1(s.error + 20.0 * kEpsilon);
+            const Candidate c{value, std::abs(value) * relative};
+            if (!std::isfinite(value)) {
+                return make_error<LimitEstimate>(MathError::overflow);
             }
-            return std::log(f);
+            if (value == 0.0 && head != 0.0) {
+                return make_error<LimitEstimate>(MathError::not_converged);
+            }
+            return accurate(c, options) ? Result<LimitEstimate>{LimitEstimate{c.value, c.error, s.evaluations + kSignedFactors}}
+                                        : make_error<LimitEstimate>(MathError::not_converged);
         });
-    };
-    LimitOptions inner = options;
-    inner.absolute = std::max(0.25 * options.relative, head == 0.0 ? 0.25 : 0.0);
-    inner.relative = 0.0;
-    if (inner.absolute == 0.0) {
-        inner.absolute = 1e-12;
-    }
-    return accelerated_sum(logarithm, {.first = first + kSignedFactors, .least_size = 0.25}, inner)
-        .and_then([&](const LimitEstimate& s) -> Result<LimitEstimate> {
-        const double value = head * std::exp(s.value);
-        const double relative = std::expm1(s.error + 20.0 * kEpsilon);
-        const Candidate c{value, std::abs(value) * relative};
-        if (!std::isfinite(value)) {
-            return make_error<LimitEstimate>(MathError::overflow);
-        }
-        if (value == 0.0 && head != 0.0) {
-            return make_error<LimitEstimate>(MathError::not_converged);
-        }
-        return accurate(c, options) ? Result<LimitEstimate>{LimitEstimate{c.value, c.error, s.evaluations + kSignedFactors}}
-                                    : make_error<LimitEstimate>(MathError::not_converged);
     });
 }
 

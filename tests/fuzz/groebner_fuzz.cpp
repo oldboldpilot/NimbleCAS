@@ -7,6 +7,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
@@ -251,9 +252,9 @@ auto check_s_polynomial(const Poly& f, const Poly& g, std::int64_t which) -> Ver
         }
     }
     const auto part = [&](const MvTerm& t) {
-        return MvPoly::from_terms({MvTerm{*l.divide_exact(t.mon), *t.coeff.reciprocal()}});
+        return t.coeff.reciprocal().transform([&](const auto& value) { return MvPoly::from_terms({MvTerm{*l.divide_exact(t.mon), value}}); });
     };
-    return holds(*s == part(*a) * f.p - part(*b) * g.p, "not the S-polynomial");
+    return zip_results(part(*a), part(*b)).transform(unpacked([&](const auto& x, const auto& y) -> fuzz::Verdict { return holds(*s == x * f.p - y * g.p, "not the S-polynomial"); })).value_or(fuzz::Verdict{"a leading coefficient without a reciprocal"});
 }
 
 // The reduced basis: it reduces the generators and its S-polynomials to zero, it is reduced, and
@@ -560,7 +561,7 @@ auto check_eliminate(const Poly& tail, const Poly& other, std::int64_t degree) -
                                       static_cast<std::ptrdiff_t>(t.mon.degree_in("x")));
                 const auto sum = slot->add(Rational::from_int(coefficient * value));
                 if (!sum) {
-                    return make_error<RationalPoly>(sum.error());
+                    return sum.transform([](const Rational&) { return RationalPoly{}; });
                 }
                 *slot = *sum;
             }
@@ -797,8 +798,15 @@ auto check_implicitize(const std::vector<std::int64_t>& a, const std::vector<std
     }
     for (const auto& n : numerators) {
         const auto common = mvgcd(n, denominator);
-        moves = moves || (common && (exact_divide(n, *common)->total_degree() > 0 ||
-                                     exact_divide(denominator, *common)->total_degree() > 0));
+        if (!common) {
+            continue;
+        }
+        const auto above = exact_divide(n, *common);
+        const auto below = exact_divide(denominator, *common);
+        if (!above || !below) {
+            return "the common divisor does not divide";
+        }
+        moves = moves || above->total_degree() > 0 || below->total_degree() > 0;
     }
     return holds(got->size() == (moves ? 1U : 2U), "wrong number of equations");
 }

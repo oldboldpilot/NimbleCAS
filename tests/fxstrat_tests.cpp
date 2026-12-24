@@ -8,15 +8,18 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.fxstrat;
 import nimblecas.testing;
 
 using namespace nimblecas::fxstrat;
 using nimblecas::testing::TestContext;
 using nimblecas::testing::TestSuite;
+using nimblecas::Result;
+using nimblecas::zip_results;
 
 namespace {
-[[nodiscard]] auto close(double a, double b, double tol) -> bool { return std::abs(a - b) < tol; }
+[[nodiscard]] auto close(const Result<double>& a, double b, double tol) -> bool { return a.transform([&](double value) { return std::abs(value - b) < tol; }).value_or(false); }
 }  // namespace
 
 auto main() -> int {
@@ -24,24 +27,25 @@ auto main() -> int {
         .test("Garman-Kohlhagen satisfies FX put-call parity",
               [](TestContext& t) {
                   // EURUSD spot 1.10, K 1.10, r_dom 5%, r_for 2%, vol 10%, T 1.
-                  const double c = garman_kohlhagen(true, 1.10, 1.10, 0.05, 0.02, 0.10, 1.0).value();
-                  const double p = garman_kohlhagen(false, 1.10, 1.10, 0.05, 0.02, 0.10, 1.0).value();
-                  t.expect(c > 0.0 && p > 0.0, "both premia positive");
-                  // C − P == S·e^{−r_f T} − K·e^{−r_d T}.
-                  const double parity = 1.10 * std::exp(-0.02) - 1.10 * std::exp(-0.05);
-                  t.expect(close(c - p, parity, 1e-9), "GK put-call parity holds");
+                  t.with(zip_results(garman_kohlhagen(true, 1.10, 1.10, 0.05, 0.02, 0.10, 1.0), garman_kohlhagen(false, 1.10, 1.10, 0.05, 0.02, 0.10, 1.0)), "garman_kohlhagen gives a value", [&](const auto& made) {
+                      const auto& [c, p] = made;
+                      t.expect(c > 0.0 && p > 0.0, "both premia positive");
+                      // C − P == S·e^{−r_f T} − K·e^{−r_d T}.
+                      const double parity = 1.10 * std::exp(-0.02) - 1.10 * std::exp(-0.05);
+                      t.expect(close(c - p, parity, 1e-9), "GK put-call parity holds");
+                  });
                   t.expect(!garman_kohlhagen(true, -1.0, 1.1, 0.05, 0.02, 0.1, 1.0).has_value(),
                            "spot<=0 -> domain_error");
               })
         .test("covered-interest-parity forward, points, and arbitrage",
               [](TestContext& t) {
                   // F = 1.10·e^{(0.05−0.02)·1} = 1.10·e^0.03 = 1.13350.
-                  t.expect(close(cip_forward(1.10, 0.05, 0.02, 1.0).value(), 1.13349999, 1e-6),
+                  t.expect(close(cip_forward(1.10, 0.05, 0.02, 1.0), 1.13349999, 1e-6),
                            "CIP forward");
-                  t.expect(close(forward_points(1.10, 0.05, 0.02, 1.0).value(), 0.03349999, 1e-6),
+                  t.expect(close(forward_points(1.10, 0.05, 0.02, 1.0), 0.03349999, 1e-6),
                            "forward points = F − S");
                   // A market forward of 1.14 is rich by 1.14 − 1.13350 = 0.00650.
-                  t.expect(close(covered_interest_arbitrage(1.10, 1.14, 0.05, 0.02, 1.0).value(),
+                  t.expect(close(covered_interest_arbitrage(1.10, 1.14, 0.05, 0.02, 1.0),
                                  0.00650001, 1e-6), "CIA mispricing vs CIP");
                   t.expect(!cip_forward(-1.0, 0.05, 0.02, 1.0).has_value(), "spot<=0 -> domain_error");
               })

@@ -5,6 +5,7 @@ module nimblecas.game_search;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigmatrix;
 import nimblecas.bigrational;
 
@@ -174,40 +175,39 @@ auto gittins_indices(const BigMatrix& transition, std::span<const BigRational> r
     // States in order of decreasing index. From a state outside it is best to go on exactly while
     // the chain is in the states of larger index, so the best ratio outside is the next index.
     std::vector<std::size_t> known;
-    while (known.size() < n) {
-        const auto values = known.empty() ? Result<BigMatrix>{BigMatrix::zero(0, 2)}
-                                          : continued(transition, reward, discount, known);
-        if (!values) {
-            return std::unexpected(values.error());
+    return try_repeat([&] { return known.size() < n; }, [&]() -> Result<void> {
+        return (known.empty() ? Result<BigMatrix>{BigMatrix::zero(0, 2)}
+                                          : continued(transition, reward, discount, known)).and_then([&](const auto& values) -> Result<void> {
+            std::optional<std::pair<std::size_t, BigRational>> next;
+            return try_for_each(std::views::iota(0UZ, n), [&](std::size_t i) -> Result<void> {
+                if (index[i]) {
+                    return {};
+                }
+                BigRational gain = reward[i];
+                BigRational time = BigRational::from_int(1);
+                for (std::size_t k = 0; k < known.size(); ++k) {
+                    const BigRational p = discount.multiply(transition.at(i, known[k]));
+                    gain = gain.add(p.multiply(values.at(k, 0)));
+                    time = time.add(p.multiply(values.at(k, 1)));
+                }
+                // time is at least 1
+                return gain.divide(time).transform([&](const auto& ratio) {
+                    if (!next || ratio > next->second) {
+                        next = {i, ratio};
+                    }
+                });
+            }).transform([&] {
+                index[next->first] = next->second;  // some state was left
+                known.push_back(next->first);
+            });
+        });
+    }).and_then([&]() -> Result<std::vector<BigRational>> {
+        std::vector<BigRational> result;
+        for (const auto& value : index) {
+            result.push_back(*value);
         }
-        std::optional<std::pair<std::size_t, BigRational>> next;
-        for (std::size_t i = 0; i < n; ++i) {
-            if (index[i]) {
-                continue;
-            }
-            BigRational gain = reward[i];
-            BigRational time = BigRational::from_int(1);
-            for (std::size_t k = 0; k < known.size(); ++k) {
-                const BigRational p = discount.multiply(transition.at(i, known[k]));
-                gain = gain.add(p.multiply(values->at(k, 0)));
-                time = time.add(p.multiply(values->at(k, 1)));
-            }
-            const auto ratio = gain.divide(time);  // time is at least 1
-            if (!ratio) {
-                return std::unexpected(ratio.error());
-            }
-            if (!next || *ratio > next->second) {
-                next = {i, *ratio};
-            }
-        }
-        index[next->first] = next->second;  // some state was left
-        known.push_back(next->first);
-    }
-    std::vector<BigRational> result;
-    for (const auto& value : index) {
-        result.push_back(*value);
-    }
-    return result;
+        return std::move(result);
+    });
 }
 
 }  // namespace nimblecas

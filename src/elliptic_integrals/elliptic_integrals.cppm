@@ -95,6 +95,6 @@ enum class JacobiInverse { sn, cn, dn, ns, nc, nd, sc, sd, cd, cs, ds, dc };
 }  // namespace nimblecas
 
 namespace nimblecas {
-// R_F for arguments that are not on the cut, at most one of them 0.
+// R_F for arguments that are not on the cut, at most one of them 0, to about 110 bits.
 auto wide_carlson_rf(const WideComplex& x, const WideComplex& y, const WideComplex& z) -> WideComplex;
 }  // namespace nimblecas

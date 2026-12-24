@@ -4,6 +4,7 @@ module nimblecas.blocks;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.symbolic;
 import nimblecas.linear_systems;
 import nimblecas.simulation;
@@ -610,26 +611,23 @@ auto lookup_2d(const std::vector<double>& x_points, const std::vector<double>& y
     }
     // Along y for each row, then along x through those.
     std::vector<Expr> rows;
-    for (const auto& row : values) {
-        const auto along = lookup(y_points, row, y);
-        if (!along) {
-            return along;
-        }
-        rows.push_back(*along);
-    }
-    return lookup(x_points, std::vector<double>(x_points.size(), 0.0), x).transform([&](const Expr&) {
-        std::vector<Expr> terms{rows.front()};
-        auto point = x_points.begin();
-        auto row = rows.begin();
-        for (std::size_t k = 1; k < rows.size(); ++k) {
-            const double left = *point++;
-            const double right = *point;
-            const Expr below = *row++;
-            const auto inside = call("min", call("max", x, num(left)), num(right));
-            const auto part = num(1.0 / (right - left)).mul(minus(inside, num(left)));
-            terms.push_back(part.mul(minus(*row, below)));
-        }
-        return Expr::sum(std::move(terms));
+    return try_for_each(values, [&](const auto& row) -> Result<void> {
+        return lookup(y_points, row, y).transform([&](const auto& along) { rows.push_back(along); });
+    }).and_then([&]() -> Result<Expr> {
+        return lookup(x_points, std::vector<double>(x_points.size(), 0.0), x).transform([&](const Expr&) {
+            std::vector<Expr> terms{rows.front()};
+            auto point = x_points.begin();
+            auto row = rows.begin();
+            for (std::size_t k = 1; k < rows.size(); ++k) {
+                const double left = *point++;
+                const double right = *point;
+                const Expr below = *row++;
+                const auto inside = call("min", call("max", x, num(left)), num(right));
+                const auto part = num(1.0 / (right - left)).mul(minus(inside, num(left)));
+                terms.push_back(part.mul(minus(*row, below)));
+            }
+            return Expr::sum(std::move(terms));
+        });
     });
 }
 
@@ -942,20 +940,23 @@ auto with_parameter(Model model, std::string_view parameter, double value) -> Ch
 auto sweep(const Model& model, std::string_view parameter, std::span<const double> values,
            double end, std::string_view variable) -> Checked<std::vector<double>> {
     std::vector<double> out;
-    for (const double value : values) {
-        const auto run = with_parameter(model, parameter, value).and_then([&](const Model& m) {
+    return try_find_first(values, [&](const double value) -> Checked<std::optional<std::vector<double>>> {
+        return with_parameter(model, parameter, value).and_then([&](const Model& m) {
             return simulate(m, end, {.samples = 2});
+        }).and_then([&](const auto& run) -> Checked<std::optional<std::vector<double>>> {
+            const auto found = series(run, variable);
+            if (!found || found->empty()) {
+                return failed("no variable " + std::string(variable));
+            }
+            out.push_back(found->back());
+            return {};
         });
-        if (!run) {
-            return std::unexpected(run.error());
+    }).and_then([&](auto decided) -> Checked<std::vector<double>> {
+        if (decided) {
+            return *std::move(decided);
         }
-        const auto found = series(*run, variable);
-        if (!found || found->empty()) {
-            return failed("no variable " + std::string(variable));
-        }
-        out.push_back(found->back());
-    }
-    return out;
+        return std::move(out);
+    });
 }
 
 auto optimize_parameters(const Model& model, const std::vector<std::string>& parameters,
@@ -1019,14 +1020,23 @@ auto optimize_parameters(const Model& model, const std::vector<std::string>& par
         if (found->converged) {
             on = lower(found->x, found->fx);
         }
-        for (int again = 0; again < 3 && on; ++again) {
+        int again = 0;
+        std::optional<Checked<Optimum>> decided;
+        return try_repeat([&] { return !decided && again < 3 && on; }, [&]() -> Checked<void> {
             found = optimize::nelder_mead(objective, *on, budget);
             if (!found) {
-                return failed_search(found.error());
+                decided = failed_search(found.error());
+                return {};
             }
             on = found->converged ? lower(found->x, found->fx) : std::nullopt;
-        }
-        return Optimum{.x = found->x, .cost = found->fx, .converged = found->converged && !on};
+            ++again;
+            return {};
+        }).and_then([&]() -> Checked<Optimum> {
+            if (decided) {
+                return *std::move(decided);
+            }
+            return Optimum{.x = found->x, .cost = found->fx, .converged = found->converged && !on};
+        });
     });
 }
 

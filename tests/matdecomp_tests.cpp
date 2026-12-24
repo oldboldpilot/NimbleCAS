@@ -46,7 +46,7 @@ namespace {
         }
         r.push_back(std::move(rr));
     }
-    return Matrix::from_rows(std::move(r)).value();
+    return Matrix::from_rows(std::move(r)).value_or(Matrix::zero(0, 0));
 }
 
 // Build P*A directly from the recorded permutation: (P*A) row i is A row permutation[i].
@@ -61,7 +61,7 @@ namespace {
         }
         rows.push_back(std::move(row));
     }
-    return Matrix::from_rows(std::move(rows)).value();
+    return Matrix::from_rows(std::move(rows)).value_or(Matrix::zero(0, 0));
 }
 
 }  // namespace

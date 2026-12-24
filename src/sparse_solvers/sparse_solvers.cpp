@@ -5,6 +5,7 @@ module nimblecas.sparse_solvers;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.stationary;
 import nimblecas.krylov;
 
@@ -256,77 +257,75 @@ auto SparseLu::factorize(const SparseRows& a, double threshold) -> Result<Sparse
     if (!(threshold > 0 && threshold <= 1)) {
         return domain<SparseLu>();
     }
-    auto order = bandwidth_order(a);
-    if (!order) {
-        return make_error<SparseLu>(order.error());
-    }
-    const std::size_t n = a.rows.size();
-    constexpr std::size_t none = std::numeric_limits<std::size_t>::max();
-    const SparseRows columns = transposed(a, n);
-    SparseLu out;
-    out.column_ = std::move(*order);
-    std::vector<std::size_t> position(n, none);  // of a row among the pivots
-    Accumulator line(n);
-    Vector x(n, 0.0);
-    std::vector<char> present(n, 0);
-    for (const std::size_t column : out.column_) {
-        std::vector<std::size_t> pattern;
-        std::priority_queue<std::size_t, std::vector<std::size_t>, std::greater<>> pending;  // pivots to eliminate with
-        const auto touch = [&](std::size_t row) {
-            if (present[row] == 0) {
-                present[row] = 1;
-                pattern.push_back(row);
-                if (position[row] != none) {
-                    pending.push(position[row]);
+    return bandwidth_order(a).and_then([&](auto order) -> Result<SparseLu> {
+        const std::size_t n = a.rows.size();
+        constexpr std::size_t none = std::numeric_limits<std::size_t>::max();
+        const SparseRows columns = transposed(a, n);
+        SparseLu out;
+        out.column_ = std::move(order);
+        std::vector<std::size_t> position(n, none);  // of a row among the pivots
+        Accumulator line(n);
+        Vector x(n, 0.0);
+        std::vector<char> present(n, 0);
+        for (const std::size_t column : out.column_) {
+            std::vector<std::size_t> pattern;
+            std::priority_queue<std::size_t, std::vector<std::size_t>, std::greater<>> pending;  // pivots to eliminate with
+            const auto touch = [&](std::size_t row) {
+                if (present[row] == 0) {
+                    present[row] = 1;
+                    pattern.push_back(row);
+                    if (position[row] != none) {
+                        pending.push(position[row]);
+                    }
+                }
+            };
+            for (const Entry& e : columns.rows[column]) {
+                touch(e.column);
+                x[e.column] = e.value;
+            }
+            Entries upper;
+            while (!pending.empty()) {
+                const std::size_t k = pending.top();
+                pending.pop();
+                const double u = x[out.pivot_row_[k]];
+                upper.push_back({k, u});
+                for (const Entry& e : out.lower_[k]) {
+                    touch(e.column);
+                    x[e.column] -= e.value * u;
                 }
             }
-        };
-        for (const Entry& e : columns.rows[column]) {
-            touch(e.column);
-            x[e.column] = e.value;
-        }
-        Entries upper;
-        while (!pending.empty()) {
-            const std::size_t k = pending.top();
-            pending.pop();
-            const double u = x[out.pivot_row_[k]];
-            upper.push_back({k, u});
-            for (const Entry& e : out.lower_[k]) {
-                touch(e.column);
-                x[e.column] -= e.value * u;
+            double largest_candidate = 0;
+            std::size_t pivot = none;
+            for (const std::size_t row : pattern) {
+                if (position[row] == none && std::abs(x[row]) > largest_candidate) {
+                    largest_candidate = std::abs(x[row]);
+                    pivot = row;
+                }
+            }
+            if (pivot == none || !std::isfinite(largest_candidate)) {
+                return make_error<SparseLu>(MathError::division_by_zero);
+            }
+            if (position[column] == none && std::abs(x[column]) >= threshold * largest_candidate) {
+                pivot = column;
+            }
+            Entries lower;
+            for (const std::size_t row : pattern) {
+                if (position[row] == none && row != pivot) {
+                    lower.push_back({row, x[row] / x[pivot]});
+                }
+            }
+            upper.push_back({out.pivot_row_.size(), x[pivot]});
+            position[pivot] = out.pivot_row_.size();
+            out.pivot_row_.push_back(pivot);
+            out.lower_.push_back(std::move(lower));
+            out.upper_.push_back(std::move(upper));
+            for (const std::size_t row : pattern) {
+                x[row] = 0;
+                present[row] = 0;
             }
         }
-        double largest_candidate = 0;
-        std::size_t pivot = none;
-        for (const std::size_t row : pattern) {
-            if (position[row] == none && std::abs(x[row]) > largest_candidate) {
-                largest_candidate = std::abs(x[row]);
-                pivot = row;
-            }
-        }
-        if (pivot == none || !std::isfinite(largest_candidate)) {
-            return make_error<SparseLu>(MathError::division_by_zero);
-        }
-        if (position[column] == none && std::abs(x[column]) >= threshold * largest_candidate) {
-            pivot = column;
-        }
-        Entries lower;
-        for (const std::size_t row : pattern) {
-            if (position[row] == none && row != pivot) {
-                lower.push_back({row, x[row] / x[pivot]});
-            }
-        }
-        upper.push_back({out.pivot_row_.size(), x[pivot]});
-        position[pivot] = out.pivot_row_.size();
-        out.pivot_row_.push_back(pivot);
-        out.lower_.push_back(std::move(lower));
-        out.upper_.push_back(std::move(upper));
-        for (const std::size_t row : pattern) {
-            x[row] = 0;
-            present[row] = 0;
-        }
-    }
-    return out;
+        return std::move(out);
+    });
 }
 
 auto SparseLu::solve(std::span<const double> b) const -> Result<Vector> {
@@ -431,51 +430,50 @@ auto ilu0_preconditioner(SparseRows a) -> Result<MatVec> {
     if (!good_square(a)) {
         return domain<MatVec>();
     }
-    if (const auto d = diagonal_of(a); !d) {
-        return make_error<MatVec>(d.error());
-    }
-    Vector pivots;
-    for (std::size_t i = 0; i < a.rows.size(); ++i) {
-        auto& row = a.rows[i];
-        for (Entry& e : row | std::views::take_while([i](const Entry& x) { return x.column < i; })) {
-            e.value /= pivots[e.column];
-            // Subtract e.value times the part of row e.column right of its diagonal, on the pattern of this row.
-            auto at = row.begin();
-            for (const Entry& u : a.rows[e.column]) {
-                if (u.column <= e.column) {
-                    continue;
-                }
-                at = std::ranges::lower_bound(at, row.end(), u.column, {}, &Entry::column);
-                if (at == row.end()) {
-                    break;
-                }
-                if (at->column == u.column) {
-                    at->value -= e.value * u.value;
+    return diagonal_of(a).and_then([&](const auto&) -> Result<MatVec> {
+        Vector pivots;
+        for (std::size_t i = 0; i < a.rows.size(); ++i) {
+            auto& row = a.rows[i];
+            for (Entry& e : row | std::views::take_while([i](const Entry& x) { return x.column < i; })) {
+                e.value /= pivots[e.column];
+                // Subtract e.value times the part of row e.column right of its diagonal, on the pattern of this row.
+                auto at = row.begin();
+                for (const Entry& u : a.rows[e.column]) {
+                    if (u.column <= e.column) {
+                        continue;
+                    }
+                    at = std::ranges::lower_bound(at, row.end(), u.column, {}, &Entry::column);
+                    if (at == row.end()) {
+                        break;
+                    }
+                    if (at->column == u.column) {
+                        at->value -= e.value * u.value;
+                    }
                 }
             }
-        }
-        pivots.push_back(std::ranges::lower_bound(row, i, {}, &Entry::column)->value);
-        if (pivots.back() == 0 || !std::isfinite(pivots.back())) {
-            return make_error<MatVec>(MathError::division_by_zero);
-        }
-    }
-    return MatVec{[held = std::make_shared<const Swept>(std::move(a), std::move(pivots))](std::span<const double> r, std::span<double> z) {
-        const auto& [matrix, diagonal] = *held;
-        for (std::size_t i = 0; i < z.size(); ++i) {
-            double sum = r[i];
-            for (const auto& [j, v] : matrix.rows[i] | std::views::take_while([i](const Entry& e) { return e.column < i; })) {
-                sum -= v * z[j];
+            pivots.push_back(std::ranges::lower_bound(row, i, {}, &Entry::column)->value);
+            if (pivots.back() == 0 || !std::isfinite(pivots.back())) {
+                return make_error<MatVec>(MathError::division_by_zero);
             }
-            z[i] = sum;
         }
-        for (std::size_t i = z.size(); i-- > 0;) {
-            double sum = z[i];
-            for (const auto& [j, v] : matrix.rows[i] | std::views::reverse | std::views::take_while([i](const Entry& e) { return e.column > i; })) {
-                sum -= v * z[j];
+        return MatVec{[held = std::make_shared<const Swept>(std::move(a), std::move(pivots))](std::span<const double> r, std::span<double> z) {
+            const auto& [matrix, diagonal] = *held;
+            for (std::size_t i = 0; i < z.size(); ++i) {
+                double sum = r[i];
+                for (const auto& [j, v] : matrix.rows[i] | std::views::take_while([i](const Entry& e) { return e.column < i; })) {
+                    sum -= v * z[j];
+                }
+                z[i] = sum;
             }
-            z[i] = sum / diagonal[i];
-        }
-    }};
+            for (std::size_t i = z.size(); i-- > 0;) {
+                double sum = z[i];
+                for (const auto& [j, v] : matrix.rows[i] | std::views::reverse | std::views::take_while([i](const Entry& e) { return e.column > i; })) {
+                    sum -= v * z[j];
+                }
+                z[i] = sum / diagonal[i];
+            }
+        }};
+    });
 }
 
 namespace {
@@ -619,27 +617,30 @@ auto Multigrid::make(SparseRows a, std::vector<Prolongation> prolongations, cons
     out.size_ = a.rows.size();
     const double finest = std::max(1.0, entries_of(a));
     double total = entries_of(a);
-    for (Prolongation& p : prolongations) {
+    return try_find_first(prolongations, [&](Prolongation& p) -> Result<std::optional<Multigrid>> {
         if (p.rows.rows.size() != a.rows.size() || p.columns == 0 || p.columns >= a.rows.size() || !good(p.rows, p.columns)) {
             return domain<Multigrid>();
         }
-        auto diagonal = diagonal_of(a);
-        if (!diagonal) {
-            return make_error<Multigrid>(diagonal.error());
+        return diagonal_of(a).and_then([&](auto diagonal) -> Result<std::optional<Multigrid>> {
+            SparseRows restriction = transposed(p.rows, p.columns);
+            SparseRows coarse = product(restriction, product(a, p.rows, p.columns), p.columns);
+            if (!good(coarse, p.columns)) {
+                return domain<Multigrid>();
+            }
+            out.levels_.push_back({.matrix = std::move(a), .diagonal = std::move(diagonal), .prolongation = std::move(p.rows), .restriction = std::move(restriction)});
+            a = std::move(coarse);
+            total += entries_of(a);
+            return {};
+        });
+    }).and_then([&](auto decided) -> Result<Multigrid> {
+        if (decided) {
+            return *std::move(decided);
         }
-        SparseRows restriction = transposed(p.rows, p.columns);
-        SparseRows coarse = product(restriction, product(a, p.rows, p.columns), p.columns);
-        if (!good(coarse, p.columns)) {
-            return domain<Multigrid>();
-        }
-        out.levels_.push_back({.matrix = std::move(a), .diagonal = std::move(*diagonal), .prolongation = std::move(p.rows), .restriction = std::move(restriction)});
-        a = std::move(coarse);
-        total += entries_of(a);
-    }
-    out.complexity_ = total / finest;
-    return SparseLu::factorize(a).transform([&](SparseLu lu) {
-        out.coarsest_ = std::move(lu);
-        return std::move(out);
+        out.complexity_ = total / finest;
+        return SparseLu::factorize(a).transform([&](SparseLu lu) {
+            out.coarsest_ = std::move(lu);
+            return std::move(out);
+        });
     });
 }
 

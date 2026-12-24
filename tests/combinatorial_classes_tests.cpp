@@ -56,13 +56,16 @@ auto main() -> int {
         .test("growth",
               [&](TestContext& c) {
                   const double root = std::sqrt(5.0);
-                  const auto fibonacci = sequence_growth(std::vector{0.0, 1.0, 1.0}).value();
-                  c.expect(near(fibonacci.base, (1 + root) / 2) && near(fibonacci.constant, (1 + root) / 2 / root) && fibonacci.exponent == 0.0, "Fibonacci");
-                  const auto catalan = tree_growth(std::vector{1.0, 2.0, 1.0}).value();
-                  c.expect(near(catalan.base, 4.0) && near(catalan.constant, 1.0 / std::sqrt(std::numbers::pi)) && catalan.exponent == -1.5, "Catalan");
+                  c.with(sequence_growth(std::vector{0.0, 1.0, 1.0}), "sequence_growth gives a value", [&](const auto& fibonacci) {
+                      c.expect(near(fibonacci.base, (1 + root) / 2) && near(fibonacci.constant, (1 + root) / 2 / root) && fibonacci.exponent == 0.0, "Fibonacci");
+                  });
+                  c.with(tree_growth(std::vector{1.0, 2.0, 1.0}), "tree_growth gives a value", [&](const auto& catalan) {
+                      c.expect(near(catalan.base, 4.0) && near(catalan.constant, 1.0 / std::sqrt(std::numbers::pi)) && catalan.exponent == -1.5, "Catalan");
+                  });
                   // Motzkin numbers, A001006: 3^n sqrt(27 / (4 pi n^3)) with n + 1 nodes.
-                  const auto motzkin = tree_growth(std::vector{1.0, 1.0, 1.0}).value();
-                  c.expect(near(motzkin.base, 3.0) && near(motzkin.constant * 3.0, std::sqrt(27.0 / 4.0 / std::numbers::pi)), "Motzkin");
+                  c.with(tree_growth(std::vector{1.0, 1.0, 1.0}), "tree_growth gives a value", [&](const auto& motzkin) {
+                      c.expect(near(motzkin.base, 3.0) && near(motzkin.constant * 3.0, std::sqrt(27.0 / 4.0 / std::numbers::pi)), "Motzkin");
+                  });
                   c.expect(!sequence_growth(std::vector{0.0, 0.0, 1.0}) && !sequence_growth(std::vector{1.0, 1.0}) && !tree_growth(std::vector{1.0, 0.0, 1.0}) && !tree_growth(std::vector{1.0, 1.0}) && !tree_growth(std::vector{0.0, 1.0, 1.0}), "refused");
               })
         .run();

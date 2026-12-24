@@ -5,6 +5,7 @@ module nimblecas.orbit_determination;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.astrodynamics;
 import nimblecas.kalman;
 
@@ -182,91 +183,96 @@ auto refine(const Arc& arc, State state, double mu) -> Result<State> {
         }
         basis.at(i) = {*e, cross(u, *e)};
     }
-    for (int iteration = 0; iteration < 60; ++iteration) {
+    return try_find_first(std::views::iota(0, 60), [&](int iteration) -> Result<std::optional<State>> {
         Matrix6 jacobian{};
         Vector6 miss{};
         double worst = 0.0;
-        for (std::size_t i = 0; i < 3; ++i) {
-            const auto there = propagate_with_transition(state, arc.t.at(i) - arc.t[1], mu);
-            if (!there) {
-                return make_error<State>(there.error());
-            }
-            const Vec3 d = combine(1.0, there->state.r, -1.0, arc.station.at(i));
-            const double range = length(d);
-            if (!positive(range) || !(dot(d, arc.u.at(i)) > 0.0)) {
-                return make_error<State>(MathError::not_converged);
-            }
-            const Vec3 u{d[0] / range, d[1] / range, d[2] / range};
-            for (std::size_t c = 0; c < 2; ++c) {
-                const Vec3& e = basis.at(i).at(c);
-                const std::size_t row = 2 * i + c;
-                miss.at(row) = dot(u, e);
-                worst = std::max(worst, std::abs(miss.at(row)));
-                const Vec3 g = combine(1.0 / range, e, -dot(u, e) / range, u);
-                for (std::size_t j = 0; j < 6; ++j) {
-                    double sum = 0.0;
-                    for (std::size_t k = 0; k < 3; ++k) {
-                        sum += g.at(k) * there->transition.at(k).at(j);
+        return try_for_each(std::views::iota(0UZ, 3UZ), [&](std::size_t i) -> Result<void> {
+            return propagate_with_transition(state, arc.t.at(i) - arc.t[1], mu).and_then([&](const auto& there) -> Result<void> {
+                const Vec3 d = combine(1.0, there.state.r, -1.0, arc.station.at(i));
+                const double range = length(d);
+                if (!positive(range) || !(dot(d, arc.u.at(i)) > 0.0)) {
+                    return make_error<void>(MathError::not_converged);
+                }
+                const Vec3 u{d[0] / range, d[1] / range, d[2] / range};
+                for (std::size_t c = 0; c < 2; ++c) {
+                    const Vec3& e = basis.at(i).at(c);
+                    const std::size_t row = 2 * i + c;
+                    miss.at(row) = dot(u, e);
+                    worst = std::max(worst, std::abs(miss.at(row)));
+                    const Vec3 g = combine(1.0 / range, e, -dot(u, e) / range, u);
+                    for (std::size_t j = 0; j < 6; ++j) {
+                        double sum = 0.0;
+                        for (std::size_t k = 0; k < 3; ++k) {
+                            sum += g.at(k) * there.transition.at(k).at(j);
+                        }
+                        jacobian.at(row).at(j) = sum;
                     }
-                    jacobian.at(row).at(j) = sum;
+                }
+                return {};
+            });
+        }).and_then([&]() -> Result<std::optional<State>> {
+            if (worst <= 1e-12) {
+                return state;
+            }
+            // Columns scaled by the state, then Gaussian elimination with partial pivoting.
+            const double r = length(state.r);
+            const double v = std::sqrt(mu / r);
+            const Vector6 scale{r, r, r, v, v, v};
+            for (auto& row : jacobian) {
+                for (std::size_t j = 0; j < 6; ++j) {
+                    row.at(j) *= scale.at(j);
                 }
             }
-        }
-        if (worst <= 1e-12) {
-            return state;
-        }
-        // Columns scaled by the state, then Gaussian elimination with partial pivoting.
-        const double r = length(state.r);
-        const double v = std::sqrt(mu / r);
-        const Vector6 scale{r, r, r, v, v, v};
-        for (auto& row : jacobian) {
-            for (std::size_t j = 0; j < 6; ++j) {
-                row.at(j) *= scale.at(j);
-            }
-        }
-        for (std::size_t c = 0; c < 6; ++c) {
-            std::size_t pivot = c;
-            for (std::size_t i = c + 1; i < 6; ++i) {
-                if (std::abs(jacobian.at(i).at(c)) > std::abs(jacobian.at(pivot).at(c))) {
-                    pivot = i;
+            for (std::size_t c = 0; c < 6; ++c) {
+                std::size_t pivot = c;
+                for (std::size_t i = c + 1; i < 6; ++i) {
+                    if (std::abs(jacobian.at(i).at(c)) > std::abs(jacobian.at(pivot).at(c))) {
+                        pivot = i;
+                    }
+                }
+                std::swap(jacobian.at(c), jacobian.at(pivot));
+                std::swap(miss.at(c), miss.at(pivot));
+                if (!(std::abs(jacobian.at(c).at(c)) > 1e-14)) {
+                    return make_error<std::optional<State>>(MathError::domain_error);
+                }
+                for (std::size_t i = c + 1; i < 6; ++i) {
+                    const double f = jacobian.at(i).at(c) / jacobian.at(c).at(c);
+                    for (std::size_t j = c; j < 6; ++j) {
+                        jacobian.at(i).at(j) -= f * jacobian.at(c).at(j);
+                    }
+                    miss.at(i) -= f * miss.at(c);
                 }
             }
-            std::swap(jacobian.at(c), jacobian.at(pivot));
-            std::swap(miss.at(c), miss.at(pivot));
-            if (!(std::abs(jacobian.at(c).at(c)) > 1e-14)) {
-                return make_error<State>(MathError::domain_error);
-            }
-            for (std::size_t i = c + 1; i < 6; ++i) {
-                const double f = jacobian.at(i).at(c) / jacobian.at(c).at(c);
-                for (std::size_t j = c; j < 6; ++j) {
-                    jacobian.at(i).at(j) -= f * jacobian.at(c).at(j);
+            Vector6 step{};
+            for (std::size_t i = 6; i-- > 0;) {
+                double s = -miss.at(i);
+                for (std::size_t j = i + 1; j < 6; ++j) {
+                    s -= jacobian.at(i).at(j) * step.at(j);
                 }
-                miss.at(i) -= f * miss.at(c);
+                step.at(i) = s / jacobian.at(i).at(i);
             }
-        }
-        Vector6 step{};
-        for (std::size_t i = 6; i-- > 0;) {
-            double s = -miss.at(i);
-            for (std::size_t j = i + 1; j < 6; ++j) {
-                s -= jacobian.at(i).at(j) * step.at(j);
+            // Not more than a fifth of the state at a time.
+            double largest = 0.0;
+            for (const double s : step) {
+                largest = std::max(largest, std::abs(s));
             }
-            step.at(i) = s / jacobian.at(i).at(i);
+            const double damping = largest > 0.2 ? 0.2 / largest : 1.0;
+            for (std::size_t k = 0; k < 3; ++k) {
+                state.r.at(k) += damping * step.at(k) * scale.at(k);
+                state.v.at(k) += damping * step.at(3 + k) * scale.at(3 + k);
+            }
+            if (!finite3(state.r) || !finite3(state.v)) {
+                return make_error<std::optional<State>>(MathError::not_converged);
+            }
+            return {};
+        });
+    }).and_then([&](auto settled) -> Result<State> {
+        if (settled) {
+            return *std::move(settled);
         }
-        // Not more than a fifth of the state at a time.
-        double largest = 0.0;
-        for (const double s : step) {
-            largest = std::max(largest, std::abs(s));
-        }
-        const double damping = largest > 0.2 ? 0.2 / largest : 1.0;
-        for (std::size_t k = 0; k < 3; ++k) {
-            state.r.at(k) += damping * step.at(k) * scale.at(k);
-            state.v.at(k) += damping * step.at(3 + k) * scale.at(3 + k);
-        }
-        if (!finite3(state.r) || !finite3(state.v)) {
-            return make_error<State>(MathError::not_converged);
-        }
-    }
-    return make_error<State>(MathError::not_converged);
+        return make_error<State>(MathError::not_converged);
+    });
 }
 
 // The real positive roots of x^8 + a x^6 + b x^3 + c, by sign changes on a logarithmic grid.
@@ -535,14 +541,12 @@ auto double_r(const std::array<Sighting, 3>& sightings, double range1, double ra
     const auto middle = [&](double a, double b) -> Result<State> {
         const Vec3 r1 = combine(1.0, arc->station[0], a, arc->u[0]);
         const Vec3 r3 = combine(1.0, arc->station[2], b, arc->u[2]);
-        const auto path = lambert(r1, r3, arc->t[2] - arc->t[0], mu, 0, retrograde);
-        if (!path) {
-            return make_error<State>(path.error());
-        }
-        if (path->empty()) {
-            return make_error<State>(MathError::not_converged);
-        }
-        return propagate({r1, path->front().v1}, arc->t[1] - arc->t[0], mu);
+        return lambert(r1, r3, arc->t[2] - arc->t[0], mu, 0, retrograde).and_then([&](const auto& path) -> Result<State> {
+            if (path.empty()) {
+                return make_error<State>(MathError::not_converged);
+            }
+            return propagate({r1, path.front().v1}, arc->t[1] - arc->t[0], mu);
+        });
     };
     // The middle direction: two tangential components of the computed one.
     const Vec3& u = arc->u[1];
@@ -560,40 +564,43 @@ auto double_r(const std::array<Sighting, 3>& sightings, double range1, double ra
     double a = range1;
     double b = range3;
     // Two equations in two unknowns by differences, until close enough for the refinement.
-    for (int iteration = 0; iteration < 40; ++iteration) {
-        const auto here = middle(a, b);
-        if (!here) {
-            return here;
+    return try_find_first(std::views::iota(0, 40), [&](int iteration) -> Result<std::optional<State>> {
+        return middle(a, b).and_then([&](const auto& here) -> Result<std::optional<State>> {
+            const auto f = miss(here);
+            if (std::hypot(f[0], f[1]) < 1e-7) {
+                return refine(*arc, here, mu);
+            }
+            const double ha = 1e-6 * a;
+            const double hb = 1e-6 * b;
+            const auto pa = middle(a + ha, b);
+            const auto pb = middle(a, b + hb);
+            if (!pa || !pb) {
+                return make_error<std::optional<State>>(MathError::not_converged);
+            }
+            const auto fa = miss(*pa);
+            const auto fb = miss(*pb);
+            const double j00 = (fa[0] - f[0]) / ha;
+            const double j10 = (fa[1] - f[1]) / ha;
+            const double j01 = (fb[0] - f[0]) / hb;
+            const double j11 = (fb[1] - f[1]) / hb;
+            const double det = j00 * j11 - j01 * j10;
+            if (det == 0.0 || !finite(det)) {
+                return make_error<std::optional<State>>(MathError::domain_error);
+            }
+            const double da = (-f[0] * j11 + f[1] * j01) / det;
+            const double db = (-f[1] * j00 + f[0] * j10) / det;
+            const double damping = std::min({1.0, 0.3 * a / std::max(std::abs(da), 1e-300),
+                                             0.3 * b / std::max(std::abs(db), 1e-300)});
+            a += damping * da;
+            b += damping * db;
+            return {};
+        });
+    }).and_then([&](auto decided) -> Result<State> {
+        if (decided) {
+            return *std::move(decided);
         }
-        const auto f = miss(*here);
-        if (std::hypot(f[0], f[1]) < 1e-7) {
-            return refine(*arc, *here, mu);
-        }
-        const double ha = 1e-6 * a;
-        const double hb = 1e-6 * b;
-        const auto pa = middle(a + ha, b);
-        const auto pb = middle(a, b + hb);
-        if (!pa || !pb) {
-            return make_error<State>(MathError::not_converged);
-        }
-        const auto fa = miss(*pa);
-        const auto fb = miss(*pb);
-        const double j00 = (fa[0] - f[0]) / ha;
-        const double j10 = (fa[1] - f[1]) / ha;
-        const double j01 = (fb[0] - f[0]) / hb;
-        const double j11 = (fb[1] - f[1]) / hb;
-        const double det = j00 * j11 - j01 * j10;
-        if (det == 0.0 || !finite(det)) {
-            return make_error<State>(MathError::domain_error);
-        }
-        const double da = (-f[0] * j11 + f[1] * j01) / det;
-        const double db = (-f[1] * j00 + f[0] * j10) / det;
-        const double damping = std::min({1.0, 0.3 * a / std::max(std::abs(da), 1e-300),
-                                         0.3 * b / std::max(std::abs(db), 1e-300)});
-        a += damping * da;
-        b += damping * db;
-    }
-    return make_error<State>(MathError::not_converged);
+        return make_error<State>(MathError::not_converged);
+    });
 }
 
 auto predicted_observation(const State& state, const Observation& observation)
@@ -632,40 +639,40 @@ auto batch_least_squares(std::span<const Observation> observations, const State&
     };
     const auto assemble = [&](const State& state) -> Result<Normal> {
         Normal n;
-        for (const Observation& o : observations) {
-            const auto there = propagate_with_transition(state, o.time - epoch, mu);
-            if (!there) {
-                return make_error<Normal>(there.error());
-            }
-            const auto m = model(there->state, o);
-            if (!m) {
-                return make_error<Normal>(MathError::domain_error);
-            }
-            const auto res = residuals(*m, o);
-            for (std::size_t c = 0; c < m->count; ++c) {
-                const double weight =
-                    (o.kind == Measurement::direction && c == 0 ? std::cos(m->value[1]) : 1.0) / o.sigma;
-                Vector6 row{};
-                for (std::size_t j = 0; j < 6; ++j) {
-                    double s = 0.0;
-                    for (std::size_t k = 0; k < 6; ++k) {
-                        s += m->partials.at(c).at(k) * there->transition.at(k).at(j);
-                    }
-                    row.at(j) = s * weight;
+        return try_for_each(observations, [&](const Observation& o) -> Result<void> {
+            return propagate_with_transition(state, o.time - epoch, mu).and_then([&](const auto& there) -> Result<void> {
+                const auto m = model(there.state, o);
+                if (!m) {
+                    return make_error<void>(MathError::domain_error);
                 }
-                n.sum += res.at(c) * res.at(c);
-                for (std::size_t i = 0; i < 6; ++i) {
-                    n.b.at(i) += row.at(i) * res.at(c);
+                const auto res = residuals(*m, o);
+                for (std::size_t c = 0; c < m->count; ++c) {
+                    const double weight =
+                        (o.kind == Measurement::direction && c == 0 ? std::cos(m->value[1]) : 1.0) / o.sigma;
+                    Vector6 row{};
                     for (std::size_t j = 0; j < 6; ++j) {
-                        n.a.at(i).at(j) += row.at(i) * row.at(j);
+                        double s = 0.0;
+                        for (std::size_t k = 0; k < 6; ++k) {
+                            s += m->partials.at(c).at(k) * there.transition.at(k).at(j);
+                        }
+                        row.at(j) = s * weight;
+                    }
+                    n.sum += res.at(c) * res.at(c);
+                    for (std::size_t i = 0; i < 6; ++i) {
+                        n.b.at(i) += row.at(i) * res.at(c);
+                        for (std::size_t j = 0; j < 6; ++j) {
+                            n.a.at(i).at(j) += row.at(i) * row.at(j);
+                        }
                     }
                 }
+                return {};
+            });
+        }).and_then([&]() -> Result<Normal> {
+            if (!finite(n.sum)) {
+                return make_error<Normal>(MathError::overflow);
             }
-        }
-        if (!finite(n.sum)) {
-            return make_error<Normal>(MathError::overflow);
-        }
-        return n;
+            return std::move(n);
+        });
     };
 
     State state = initial;

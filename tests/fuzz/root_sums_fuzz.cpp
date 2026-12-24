@@ -17,7 +17,7 @@ using Numbers = std::vector<i64>;
 
 auto holds(bool condition, std::string_view what) -> fuzz::Verdict { return condition ? fuzz::pass() : fuzz::Verdict{std::string{what}}; }
 auto big(i64 x) -> BigInt { return BigInt::from_i64(x); }
-auto q(i64 n, i64 d = 1) -> BigRational { return BigRational::make(big(n), big(d)).value(); }
+auto q(i64 n, i64 d = 1) -> BigRational { return BigRational::make(big(n), big(d)).value_or(BigRational::from_int(-987654321)); }
 // Triples: numerator, denominator, radicand. Few radicands, so that sums cancel and products are squares.
 auto terms_of(const Numbers& raw) -> std::vector<RootTerm> {
     constexpr std::array<i64, 14> radicands{1, 2, 3, 5, 6, 10, 15, 30, 8, 12, 18, 49, 0, 1018081};  // the last is 1009^2
@@ -28,7 +28,7 @@ auto terms_of(const Numbers& raw) -> std::vector<RootTerm> {
     }
     return out;
 }
-auto sum_of(const Numbers& raw) -> RootSum { return RootSum::make(terms_of(raw)).value(); }
+auto sum_of(const Numbers& raw) -> RootSum { return RootSum::make(terms_of(raw)).value_or(RootSum::from_int(-987654321)); }
 // The value in double, and a bound of its error.
 auto plain(const std::vector<RootTerm>& terms) -> std::pair<double, double> {
     double sum = 0;
@@ -60,7 +60,7 @@ auto form(const Numbers& raw) -> fuzz::Verdict {
         last = n;
     }
     const auto r = x.rational();
-    const auto reversed = [&] { auto all = terms; std::ranges::reverse(all); return RootSum::make(all).value(); }();
+    const auto reversed = [&] { auto all = terms; std::ranges::reverse(all); return RootSum::make(all).value_or(RootSum::from_int(-987654321)); }();
     return holds(reversed == x && reversed.to_string() == x.to_string() && x.is_zero() == (x.sign() == 0) && (!r || RootSum::from_rational(*r) == x), "order of the terms");
 }
 auto ring(const Numbers& a, const Numbers& b, const Numbers& c) -> fuzz::Verdict {
@@ -69,7 +69,9 @@ auto ring(const Numbers& a, const Numbers& b, const Numbers& c) -> fuzz::Verdict
     const RootSum w = sum_of(c);
     const double product = plain(terms_of(a)).first * plain(terms_of(b)).first;
     const double size = 1 + plain(terms_of(a)).second * 1e14 * plain(terms_of(b)).second * 1e14;
-    if (std::abs((x * y).approximate().value() - product) > 1e-13 * size) {
+    const auto approximate_result = (x * y).approximate();
+    if (!approximate_result) { return "approximate gives an error"; }
+    if (std::abs(*approximate_result - product) > 1e-13 * size) {
         return "product";
     }
     if (x.add(y) != x + y || x.multiply(y) != x * y || x.negate() != RootSum{}.subtract(x)) {
@@ -79,15 +81,17 @@ auto ring(const Numbers& a, const Numbers& b, const Numbers& c) -> fuzz::Verdict
 }
 // The sign of a sqrt(m) + b sqrt(n), from the squares.
 auto two(i64 a, i64 m, i64 b, i64 n) -> fuzz::Verdict {
-    const RootSum x = RootSum::make(std::array{RootTerm{q(a), big(m)}, RootTerm{q(b), big(n)}}).value();
+    const auto x = RootSum::make(std::array{RootTerm{q(a), big(m)}, RootTerm{q(b), big(n)}});
+    if (!x) { return "make gives an error"; }
     const BigInt first = big(a) * big(a) * big(m);
     const BigInt second = big(b) * big(b) * big(n);
     const int s = first.is_zero() ? 0 : a > 0 ? 1 : -1;
     const int t = second.is_zero() ? 0 : b > 0 ? 1 : -1;
     const int want = s == t || t == 0 ? s : s == 0 ? t : first == second ? 0 : first > second ? s : t;
-    const RootSum left = RootSum::make(std::array{RootTerm{q(a), big(m)}}).value();
-    const RootSum right = RootSum::make(std::array{RootTerm{q(-b), big(n)}}).value();
-    return holds(x.sign() == want && (left <=> right) == (want <=> 0) && (left == right) == (want == 0), "sign of two terms");
+    const auto left = RootSum::make(std::array{RootTerm{q(a), big(m)}});
+    const auto right = RootSum::make(std::array{RootTerm{q(-b), big(n)}});
+    if (!left || !right) { return "make gives an error"; }
+    return holds(x->sign() == want && (*left <=> *right) == (want <=> 0) && (*left == *right) == (want == 0), "sign of two terms");
 }
 auto field(const Numbers& a, const Numbers& b) -> fuzz::Verdict {
     const RootSum x = sum_of(a);
@@ -123,15 +127,17 @@ auto bounds(const Numbers& a, i64 bits) -> fuzz::Verdict {
     }
     const auto low = RootSum::from_rational(e->first);
     const auto high = RootSum::from_rational(e->second);
-    const BigRational width = BigRational::make(big(1), big(2).pow(static_cast<std::uint64_t>(bits))).value();
-    return holds(low <= x && x <= high && e->second.subtract(e->first) <= width, "enclosure");
+    const auto width = BigRational::make(big(1), big(2).pow(static_cast<std::uint64_t>(bits)));
+    if (!width) { return "make gives an error"; }
+    return holds(low <= x && x <= high && e->second.subtract(e->first) <= *width, "enclosure");
 }
 auto large(i64 a, i64 b, i64 c) -> fuzz::Verdict {
-    const RootSum x = RootSum::make(std::array{RootTerm{q(a), big(b < 0 ? 0 : b)}, RootTerm{q(c), big(1)}}).value();
-    if (x.is_zero()) {
+    const auto x = RootSum::make(std::array{RootTerm{q(a), big(b < 0 ? 0 : b)}, RootTerm{q(c), big(1)}});
+    if (!x) { return "make gives an error"; }
+    if (x->is_zero()) {
         return fuzz::pass();
     }
-    return holds(*x.reciprocal() * x == RootSum::from_int(1) && x.approximate().has_value() && (x * x).root() == (x.sign() < 0 ? -x : x) && RootSum::from_int(c).rational() == q(c), "large numbers");
+    return x->reciprocal().transform([&](const auto& value) -> fuzz::Verdict { return holds(value * *x == RootSum::from_int(1) && x->approximate().has_value() && (*x * *x).root() == (x->sign() < 0 ? -*x : *x) && RootSum::from_int(c).rational() == q(c), "large numbers"); }).value_or(fuzz::Verdict{"reciprocal gives an error"});
 }
 
 }  // namespace

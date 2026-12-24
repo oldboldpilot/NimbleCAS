@@ -69,7 +69,9 @@ auto refusals(TestContext& t) -> void {
     t.expect(why({.instant = matrix({{-1}}), .late = {}, .late_slopes = {{1.0, matrix({{1}})}}}) == MathError::not_implemented, "a neutral equation with infinitely many roots near the axis");
     t.expect(why(scalar(0, 500, 1)) == MathError::not_implemented && why({.instant = DenseMatrix(13, 13), .late = {}}) == MathError::not_implemented, "too large");
     const auto m = delay_characteristic(kNeutral, {0.0, 0.0});
-    t.expect(m && m.value()(0, 0) == Complex{3.0} && delay_characteristic(scalar(0, 1, 1), -1000.0).transform([](const auto&) { return 0; }) == std::unexpected(MathError::overflow), "the matrix");
+    t.expect_that(m, [&](const auto& value) {
+        return value(0, 0) == Complex{3.0} && delay_characteristic(scalar(0, 1, 1), -1000.0).transform([](const auto&) { return 0; }) == std::unexpected(MathError::overflow);
+    }, "the matrix");
 }
 
 }  // namespace

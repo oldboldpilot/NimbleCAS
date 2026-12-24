@@ -3,6 +3,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.heat_convection;
 import nimblecas.fuzz;
 
@@ -11,7 +12,7 @@ using namespace nimblecas;
 namespace {
 
 auto holds(bool condition, std::string_view what) -> fuzz::Verdict { return condition ? fuzz::pass() : fuzz::Verdict{std::string{what}}; }
-auto near(double a, double b, double relative) -> bool { return std::abs(a - b) <= relative * std::max(std::abs(a), std::abs(b)); }
+auto near(const Result<double>& a, const Result<double>& b, double relative) -> bool { return zip_results(a, b).transform(unpacked([&](double x, double y) { return std::abs(x - y) <= relative * std::max(std::abs(x), std::abs(y)); })).value_or(false); }
 auto real(fuzz::Source& s, double least, double greatest) -> double { return least + (greatest - least) * static_cast<double>(s.below(100001)) / 100000; }
 
 auto correlations(std::int64_t i, double u, double v) -> fuzz::Verdict {
@@ -57,48 +58,54 @@ auto friction(double re, double roughness) -> fuzz::Verdict {
     return holds(near(x, -2 * std::log10(roughness / 3.7 + 2.51 * x / re), 1e-12) && near(x, haaland, 0.02), "Colebrook");
 }
 auto numbers(double a, double b, double c) -> fuzz::Verdict {
-    return holds(near(reynolds_number(a, b, c).value() * c, a * b, 1e-14) && near(rayleigh_number(a, b, c, 2 * a, b, c).value(), 8 * a * a * a * a, 1e-13) && near(film_coefficient(a, b, c).value() * c, a * b, 1e-14) &&
+    return zip_results(reynolds_number(a, b, c), film_coefficient(a, b, c)).transform(unpacked([&](const auto& first, const auto& second) -> fuzz::Verdict { return holds(near(first * c, a * b, 1e-14) && near(rayleigh_number(a, b, c, 2 * a, b, c), 8 * a * a * a * a, 1e-13) && near(second * c, a * b, 1e-14) &&
                      !reynolds_number(-a, b, c) && !film_coefficient(a, b, 0) && !rayleigh_number(a, b, -c, a, b, c),
-                 "a number");
+                 "a number"); })).value_or(fuzz::Verdict{"reynolds_number or film_coefficient gives an error"});
 }
 
 auto effectiveness(std::int64_t i, double ntu, double ratio, std::int64_t shells) -> fuzz::Verdict {
     const auto kind = static_cast<ExchangerKind>(i);
     const int n = static_cast<int>(shells);
-    const double e = exchanger_effectiveness(kind, ntu, ratio, n).value();
-    const double counter = exchanger_effectiveness(ExchangerKind::counter_flow, ntu, ratio).value();
-    const double parallel = exchanger_effectiveness(ExchangerKind::parallel_flow, ntu, ratio).value();
+    const auto e = exchanger_effectiveness(kind, ntu, ratio, n);
+    const auto counter = exchanger_effectiveness(ExchangerKind::counter_flow, ntu, ratio);
+    const auto parallel = exchanger_effectiveness(ExchangerKind::parallel_flow, ntu, ratio);
+    if (!e || !counter || !parallel) { return "exchanger_effectiveness gives an error"; }
     // Counter flow is the best and parallel flow the worst.
-    if (e > counter * (1 + 1e-12) || e < parallel * (1 - 1e-12)) {
-        return std::format("{} is not between {} and {}", e, parallel, counter);
+    if (*e > *counter * (1 + 1e-12) || *e < *parallel * (1 - 1e-12)) {
+        return std::format("{} is not between {} and {}", *e, *parallel, *counter);
     }
-    const auto back = exchanger_ntu(kind, e, ratio, n);
-    if (e < 0.999 && (!back || !near(exchanger_effectiveness(kind, *back, ratio, n).value(), e, 1e-12) || (exchanger_effectiveness(kind, ntu * 1.01, ratio, n).value() > e * (1 + 1e-6) && !near(*back, ntu, 1e-6)))) {
-        return "the inverse";
+    const auto back = exchanger_ntu(kind, *e, ratio, n);
+    if (*e < 0.999) {
+        if ((!back || !near(exchanger_effectiveness(kind, *back, ratio, n), *e, 1e-12) || (exchanger_effectiveness(kind, ntu * 1.01, ratio, n).value_or(std::numeric_limits<double>::infinity()) > *e * (1 + 1e-6) && !near(*back, ntu, 1e-6)))) {
+            return "the inverse";
+        }
     }
-    if (ntu < 1e-3 || e > 0.9999) {
+    if (ntu < 1e-3 || *e > 0.9999) {
         return fuzz::pass();
     }
-    const double f = log_mean_correction(kind, ntu, ratio, n).value();
-    if (!(f > 0) || f > 1 + 1e-9) {
+    const auto f = log_mean_correction(kind, ntu, ratio, n);
+    if (!f) { return "log_mean_correction gives an error"; }
+    if (!(*f > 0) || *f > 1 + 1e-9) {
         return "the correction";
     }
     // The heat from the mean difference, with outlets from the effectiveness: hot is the smaller stream.
-    const auto r = rate_exchanger(kind, ntu * 100 * ratio + 1e-9, {100 * ratio + 1e-12, 90}, {100, 10}, n).value();
-    const double mean = log_mean_difference(r.hot_outlet - 10, 90 - r.cold_outlet).value_or(0);
-    return holds(ratio < 0.01 || near(r.heat, f * ntu * 100 * ratio * mean, 1e-5), "the mean difference");
+    const auto r = rate_exchanger(kind, ntu * 100 * ratio + 1e-9, {100 * ratio + 1e-12, 90}, {100, 10}, n);
+    if (!r) { return "rate_exchanger gives an error"; }
+    const double mean = log_mean_difference(r->hot_outlet - 10, 90 - r->cold_outlet).value_or(0);
+    return holds(ratio < 0.01 || near(r->heat, *f * ntu * 100 * ratio * mean, 1e-5), "the mean difference");
 }
 auto limits(double ntu, double ratio) -> fuzz::Verdict {
     using enum ExchangerKind;
     // Many shells come near to counter flow, and with a boiling fluid all are the same.
-    const double many = exchanger_effectiveness(shell_and_tube, ntu, ratio, 100).value();
+    const auto many = exchanger_effectiveness(shell_and_tube, ntu, ratio, 100);
+    if (!many) { return "exchanger_effectiveness gives an error"; }
     const bool boiling = std::ranges::all_of(std::views::iota(0, 6), [&](int i) {
-        return near(exchanger_effectiveness(static_cast<ExchangerKind>(i), ntu, 0).value(), 1 - std::exp(-ntu), 1e-12) && near(exchanger_effectiveness(static_cast<ExchangerKind>(i), ntu, 1e-6).value(), 1 - std::exp(-ntu), 1e-4);
+        return near(exchanger_effectiveness(static_cast<ExchangerKind>(i), ntu, 0), 1 - std::exp(-ntu), 1e-12) && near(exchanger_effectiveness(static_cast<ExchangerKind>(i), ntu, 1e-6), 1 - std::exp(-ntu), 1e-4);
     });
     // Around the ratio 1 the formulas change.
-    const bool smooth = near(exchanger_effectiveness(shell_and_tube, ntu, 1 - 1e-9, 3).value(), exchanger_effectiveness(shell_and_tube, ntu, 1, 3).value(), 1e-7) &&
-                        near(exchanger_effectiveness(counter_flow, ntu, 1 - 1e-9).value(), ntu / (1 + ntu), 1e-7);
-    return holds(near(many, exchanger_effectiveness(counter_flow, ntu, ratio).value(), 3e-3) && boiling && smooth, "a limit");
+    const bool smooth = near(exchanger_effectiveness(shell_and_tube, ntu, 1 - 1e-9, 3), exchanger_effectiveness(shell_and_tube, ntu, 1, 3), 1e-7) &&
+                        near(exchanger_effectiveness(counter_flow, ntu, 1 - 1e-9), ntu / (1 + ntu), 1e-7);
+    return holds(near(*many, exchanger_effectiveness(counter_flow, ntu, ratio), 3e-3) && boiling && smooth, "a limit");
 }
 auto ratings(std::uint64_t seed) -> fuzz::Verdict {
     fuzz::Source s(seed);
@@ -111,16 +118,21 @@ auto ratings(std::uint64_t seed) -> fuzz::Verdict {
         return "the balance";
     }
     // The inverse is found where the effectiveness still rises.
-    if (exchanger_effectiveness(kind, 2 * r->ntu, r->ratio).value() < r->effectiveness * (1 + 1e-9)) {
+    const auto exchanger_effectiveness_result = exchanger_effectiveness(kind, 2 * r->ntu, r->ratio);
+    if (!exchanger_effectiveness_result) { return "exchanger_effectiveness gives an error"; }
+    if (*exchanger_effectiveness_result < r->effectiveness * (1 + 1e-9)) {
         return fuzz::skip();
     }
     const double again = required_conductance(kind, r->heat, hot, cold).value_or(0);
-    const double heat = rate_exchanger(kind, again, hot, cold)->heat;
+    const auto rate_exchanger_result = rate_exchanger(kind, again, hot, cold);
+    if (!rate_exchanger_result) { return "rate_exchanger gives an error"; }
+    const double heat = rate_exchanger_result->heat;
     return holds(near(heat, r->heat, 1e-10), "the conductance");
 }
 auto means(double a, double b) -> fuzz::Verdict {
-    const double m = log_mean_difference(a, b).value();
-    return holds(m <= (a + b) / 2 * (1 + 1e-14) && m >= std::sqrt(a * b) * (1 - 1e-14) && near(m, log_mean_difference(b, a).value(), 1e-13) && near(log_mean_difference(a, a * (1 + 1e-5)).value(), a * (1 + 0.5e-5), 2e-11), "a mean");
+    const auto m = log_mean_difference(a, b);
+    if (!m) { return "log_mean_difference gives an error"; }
+    return holds(*m <= (a + b) / 2 * (1 + 1e-14) && *m >= std::sqrt(a * b) * (1 - 1e-14) && near(*m, log_mean_difference(b, a), 1e-13) && near(log_mean_difference(a, a * (1 + 1e-5)), a * (1 + 0.5e-5), 2e-11), "a mean");
 }
 auto hostile(double a, double b, double c, std::int64_t i) -> fuzz::Verdict {
     const auto fine = [](const Result<double>& r) { return !r || std::isfinite(*r); };

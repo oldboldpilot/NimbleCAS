@@ -5,6 +5,7 @@ module nimblecas.numeric_forms;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.matrix_functions;
 import nimblecas.eigensolve;
 
@@ -188,38 +189,36 @@ struct Reflector {
             dense(i, j) = a(i, j);
         }
     }
-    const auto f = jacobi_svd(dense);
-    if (!f) {
-        return make_error<ComplexSvd>(f.error());
-    }
-    ZMatrix u = ZMatrix::zero(a.rows, n);
-    ZMatrix vs = ZMatrix::zero(n, n);
-    std::vector<double> values = f->values;
-    for (std::size_t j = 0; j < n; ++j) {
-        for (std::size_t i = 0; i < n; ++i) {
-            vs(i, j) = f->v(i, j);
-        }
-        // Columns at rounding level carry no direction; the completion supplies one.
-        if (values.at(j) > floor) {
-            for (std::size_t i = 0; i < a.rows; ++i) {
-                u(i, j) = f->u(i, j);
+    return jacobi_svd(dense).and_then([&](const auto& f) -> Result<ComplexSvd> {
+        ZMatrix u = ZMatrix::zero(a.rows, n);
+        ZMatrix vs = ZMatrix::zero(n, n);
+        std::vector<double> values = f.values;
+        for (std::size_t j = 0; j < n; ++j) {
+            for (std::size_t i = 0; i < n; ++i) {
+                vs(i, j) = f.v(i, j);
+            }
+            // Columns at rounding level carry no direction; the completion supplies one.
+            if (values.at(j) > floor) {
+                for (std::size_t i = 0; i < a.rows; ++i) {
+                    u(i, j) = f.u(i, j);
+                }
             }
         }
-    }
-    std::size_t rank = 0;
-    while (rank < n && values.at(rank) > floor) {
-        ++rank;
-    }
-    if (rank < n) {
-        // Complete u's columns: the trailing columns of the QR factor of the leading ones.
-        const ZMatrix basis = rank == 0 ? ZMatrix::identity(a.rows) : qr_of(columns(u, 0, rank)).q;
-        for (std::size_t j = rank; j < n; ++j) {
-            for (std::size_t i = 0; i < a.rows; ++i) {
-                u(i, j) = basis(i, j);
+        std::size_t rank = 0;
+        while (rank < n && values.at(rank) > floor) {
+            ++rank;
+        }
+        if (rank < n) {
+            // Complete u's columns: the trailing columns of the QR factor of the leading ones.
+            const ZMatrix basis = rank == 0 ? ZMatrix::identity(a.rows) : qr_of(columns(u, 0, rank)).q;
+            for (std::size_t j = rank; j < n; ++j) {
+                for (std::size_t i = 0; i < a.rows; ++i) {
+                    u(i, j) = basis(i, j);
+                }
             }
         }
-    }
-    return ComplexSvd{.u = std::move(u), .values = std::move(values), .v = std::move(vs)};
+        return ComplexSvd{.u = std::move(u), .values = std::move(values), .v = std::move(vs)};
+    });
 }
 
 [[nodiscard]] auto hermitian(const ZMatrix& a) -> bool {
@@ -273,36 +272,32 @@ auto complex_svd(const ZMatrix& a) -> Result<ComplexSvd> {
             z /= scale;
         }
     }
-    auto f = a.rows >= a.cols ? tall_svd(unit) : tall_svd(unit.adjoint());
-    if (!f) {
-        return f;
-    }
-    if (a.rows < a.cols) {
-        std::swap(f->u, f->v);
-    }
-    for (double& s : f->values) {
-        s *= scale;
-        if (!std::isfinite(s)) {
-            return make_error<ComplexSvd>(MathError::overflow);
+    return (a.rows >= a.cols ? tall_svd(unit) : tall_svd(unit.adjoint())).and_then([&](auto f) -> Result<ComplexSvd> {
+        if (a.rows < a.cols) {
+            std::swap(f.u, f.v);
         }
-    }
-    return f;
+        for (double& s : f.values) {
+            s *= scale;
+            if (!std::isfinite(s)) {
+                return make_error<ComplexSvd>(MathError::overflow);
+            }
+        }
+        return f;
+    });
 }
 
 auto complex_polar(const ZMatrix& a) -> Result<ComplexPolar> {
     if (!square(a)) {
         return make_error<ComplexPolar>(MathError::domain_error);
     }
-    auto f = complex_svd(a);
-    if (!f) {
-        return make_error<ComplexPolar>(f.error());
-    }
-    ComplexPolar out{.unitary = f->u.times(f->v.adjoint()),
-                     .positive = f->v.times(diagonal(f->values)).times(f->v.adjoint())};
-    if (!out.positive.is_finite()) {
-        return make_error<ComplexPolar>(MathError::overflow);
-    }
-    return out;
+    return complex_svd(a).and_then([&](const auto& f) -> Result<ComplexPolar> {
+        ComplexPolar out{.unitary = f.u.times(f.v.adjoint()),
+                         .positive = f.v.times(diagonal(f.values)).times(f.v.adjoint())};
+        if (!out.positive.is_finite()) {
+            return make_error<ComplexPolar>(MathError::overflow);
+        }
+        return std::move(out);
+    });
 }
 
 auto bidiagonal_form(const ZMatrix& a) -> Result<Bidiagonal> {
@@ -434,52 +429,45 @@ auto generalized_schur(const ZMatrix& given_a, const ZMatrix& given_b) -> Result
     // The shift whose A - sigma B is farthest from singular.
     C sigma{};
     double best = 0.0;
-    for (const C unit : {C{0.0}, C{0.6, 0.8}, C{-1.1, 0.3}, C{0.2, -1.7}, C{2.3, 0.9},
-                         C{-0.4, -0.5}, C{0.05, 0.02}, C{13.0, 7.0}}) {
+    return try_for_each(std::array{C{0.0}, C{0.6, 0.8}, C{-1.1, 0.3}, C{0.2, -1.7}, C{2.3, 0.9},
+                         C{-0.4, -0.5}, C{0.05, 0.02}, C{13.0, 7.0}}, [&](const C unit) -> Result<void> {
         const C candidate = unit * balance;
-        auto s = complex_svd(a.minus(b.scaled(candidate)));
-        if (!s) {
-            return make_error<Out>(s.error());
+        return complex_svd(a.minus(b.scaled(candidate))).transform([&](const auto& s) {
+            const double ratio = s.values.front() > 0.0 ? s.values.back() / s.values.front() : 0.0;
+            if (ratio > best) {
+                best = ratio;
+                sigma = candidate;
+            }
+        });
+    }).and_then([&]() -> Result<Out> {
+        if (best <= 16.0 * static_cast<double>(n) * kEps) {
+            return make_error<Out>(MathError::domain_error);
         }
-        const double ratio = s->values.front() > 0.0 ? s->values.back() / s->values.front() : 0.0;
-        if (ratio > best) {
-            best = ratio;
-            sigma = candidate;
-        }
-    }
-    if (best <= 16.0 * static_cast<double>(n) * kEps) {
-        return make_error<Out>(MathError::domain_error);
-    }
-    const ZMatrix shifted = a.minus(b.scaled(sigma));
-    auto m = dense_solve(shifted, b);
-    if (!m) {
-        return make_error<Out>(m.error());
-    }
-    auto schur = complex_schur(*m);
-    if (!schur) {
-        return make_error<Out>(schur.error());
-    }
-    Out out{.q = orthonormalize(shifted.times(schur->q)), .z = schur->q, .s = {}, .t = {}};
-    out.s = out.q.adjoint().times(a).times(out.z);
-    out.t = out.q.adjoint().times(b).times(out.z);
-    double below = 0.0;
-    for (std::size_t i = 0; i < n; ++i) {
-        for (std::size_t j = 0; j < i; ++j) {
-            below = std::max({below, na > 0.0 ? std::abs(out.s(i, j)) / na : 0.0,
-                              nb > 0.0 ? std::abs(out.t(i, j)) / nb : 0.0});
-            out.s(i, j) = 0.0;
-            out.t(i, j) = 0.0;
-        }
-    }
-    if (!(below <= 1e-9)) {
-        return make_error<Out>(MathError::not_converged);
-    }
-    out.s = out.s.scaled(1.0 / unit_a);
-    out.t = out.t.scaled(1.0 / unit_b);
-    if (!out.s.is_finite() || !out.t.is_finite()) {
-        return make_error<Out>(MathError::overflow);
-    }
-    return out;
+        const ZMatrix shifted = a.minus(b.scaled(sigma));
+        return dense_solve(shifted, b).and_then([&](const auto& m) { return complex_schur(m); }).and_then([&](const auto& schur) -> Result<Out> {
+            Out out{.q = orthonormalize(shifted.times(schur.q)), .z = schur.q, .s = {}, .t = {}};
+            out.s = out.q.adjoint().times(a).times(out.z);
+            out.t = out.q.adjoint().times(b).times(out.z);
+            double below = 0.0;
+            for (std::size_t i = 0; i < n; ++i) {
+                for (std::size_t j = 0; j < i; ++j) {
+                    below = std::max({below, na > 0.0 ? std::abs(out.s(i, j)) / na : 0.0,
+                                      nb > 0.0 ? std::abs(out.t(i, j)) / nb : 0.0});
+                    out.s(i, j) = 0.0;
+                    out.t(i, j) = 0.0;
+                }
+            }
+            if (!(below <= 1e-9)) {
+                return make_error<Out>(MathError::not_converged);
+            }
+            out.s = out.s.scaled(1.0 / unit_a);
+            out.t = out.t.scaled(1.0 / unit_b);
+            if (!out.s.is_finite() || !out.t.is_finite()) {
+                return make_error<Out>(MathError::overflow);
+            }
+            return std::move(out);
+        });
+    });
 }
 
 auto cs_decomposition(const ZMatrix& q, std::size_t m1) -> Result<ThinCs> {
@@ -495,71 +483,66 @@ auto cs_decomposition(const ZMatrix& q, std::size_t m1) -> Result<ThinCs> {
     }
     const ZMatrix top = rows_of(q, 0, m1);
     const ZMatrix bottom = rows_of(q, m1, m2);
-    auto first = complex_svd(top);
-    if (!first) {
-        return make_error<Out>(first.error());
-    }
-    ZMatrix v = first->v;
-    ZMatrix u1 = first->u;
-    ZMatrix image = bottom.times(v);
-    // The columns with cosines near 1 have sines too small to divide by: there the SVD of the
-    // bottom block picks the basis, and the cosines, being large, are safe to divide by instead.
-    std::size_t large = 0;
-    while (large < n && first->values.at(large) > std::numbers::sqrt2 / 2.0) {
-        ++large;
-    }
-    if (large > 0) {
-        auto second = complex_svd(columns(image, 0, large));
-        if (!second) {
-            return make_error<Out>(second.error());
+    return complex_svd(top).and_then([&](const auto& first) -> Result<Out> {
+        ZMatrix v = first.v;
+        ZMatrix u1 = first.u;
+        ZMatrix image = bottom.times(v);
+        // The columns with cosines near 1 have sines too small to divide by: there the SVD of the
+        // bottom block picks the basis, and the cosines, being large, are safe to divide by instead.
+        std::size_t large = 0;
+        while (large < n && first.values.at(large) > std::numbers::sqrt2 / 2.0) {
+            ++large;
         }
-        // Ascending sines, so that the cosines stay descending.
-        ZMatrix rotate = ZMatrix::zero(large, large);
-        for (std::size_t i = 0; i < large; ++i) {
-            for (std::size_t j = 0; j < large; ++j) {
-                rotate(i, j) = second->v(i, large - 1 - j);
-            }
-        }
-        const ZMatrix head = columns(v, 0, large).times(rotate);
-        const ZMatrix lifted = orthonormalize(top.times(head));
-        const ZMatrix low = bottom.times(head);
-        for (std::size_t j = 0; j < large; ++j) {
-            for (std::size_t i = 0; i < n; ++i) {
-                v(i, j) = head(i, j);
-            }
-            for (std::size_t i = 0; i < m1; ++i) {
-                u1(i, j) = lifted(i, j);
-            }
+        return (large > 0 ? complex_svd(columns(image, 0, large)).transform([&](const auto& second) {
+                // Ascending sines, so that the cosines stay descending.
+                ZMatrix rotate = ZMatrix::zero(large, large);
+                for (std::size_t i = 0; i < large; ++i) {
+                    for (std::size_t j = 0; j < large; ++j) {
+                        rotate(i, j) = second.v(i, large - 1 - j);
+                    }
+                }
+                const ZMatrix head = columns(v, 0, large).times(rotate);
+                const ZMatrix lifted = orthonormalize(top.times(head));
+                const ZMatrix low = bottom.times(head);
+                for (std::size_t j = 0; j < large; ++j) {
+                    for (std::size_t i = 0; i < n; ++i) {
+                        v(i, j) = head(i, j);
+                    }
+                    for (std::size_t i = 0; i < m1; ++i) {
+                        u1(i, j) = lifted(i, j);
+                    }
+                    for (std::size_t i = 0; i < m2; ++i) {
+                        image(i, j) = low(i, j);
+                    }
+                }
+            }) : Result<void>{}).and_then([&]() -> Result<Out> {
+            // Orthonormalize the sine side from the longest column to the shortest.
+            ZMatrix reversed = ZMatrix::zero(m2, n);
             for (std::size_t i = 0; i < m2; ++i) {
-                image(i, j) = low(i, j);
+                for (std::size_t j = 0; j < n; ++j) {
+                    reversed(i, j) = image(i, n - 1 - j);
+                }
             }
-        }
-    }
-    // Orthonormalize the sine side from the longest column to the shortest.
-    ZMatrix reversed = ZMatrix::zero(m2, n);
-    for (std::size_t i = 0; i < m2; ++i) {
-        for (std::size_t j = 0; j < n; ++j) {
-            reversed(i, j) = image(i, n - 1 - j);
-        }
-    }
-    const ZMatrix basis = orthonormalize(reversed);
-    Out out{.u1 = std::move(u1), .u2 = ZMatrix::zero(m2, n), .v = std::move(v), .c = {}, .s = {}};
-    for (std::size_t j = 0; j < n; ++j) {
-        for (std::size_t i = 0; i < m2; ++i) {
-            out.u2(i, j) = basis(i, n - 1 - j);
-        }
-    }
-    for (std::size_t j = 0; j < n; ++j) {
-        // Both sides from their own block, then normalized together.
-        const double c = column_norm(top.times(columns(out.v, j, 1)), 0);
-        const double s = column_norm(image, j);
-        const double h = std::hypot(c, s);
-        // Equal cosines can come out an ulp out of order.
-        const bool later = !out.c.empty();
-        out.c.push_back(later ? std::min(c / h, out.c.back()) : c / h);
-        out.s.push_back(later ? std::max(s / h, out.s.back()) : s / h);
-    }
-    return out;
+            const ZMatrix basis = orthonormalize(reversed);
+            Out out{.u1 = std::move(u1), .u2 = ZMatrix::zero(m2, n), .v = std::move(v), .c = {}, .s = {}};
+            for (std::size_t j = 0; j < n; ++j) {
+                for (std::size_t i = 0; i < m2; ++i) {
+                    out.u2(i, j) = basis(i, n - 1 - j);
+                }
+            }
+            for (std::size_t j = 0; j < n; ++j) {
+                // Both sides from their own block, then normalized together.
+                const double c = column_norm(top.times(columns(out.v, j, 1)), 0);
+                const double s = column_norm(image, j);
+                const double h = std::hypot(c, s);
+                // Equal cosines can come out an ulp out of order.
+                const bool later = !out.c.empty();
+                out.c.push_back(later ? std::min(c / h, out.c.back()) : c / h);
+                out.s.push_back(later ? std::max(s / h, out.s.back()) : s / h);
+            }
+            return std::move(out);
+        });
+    });
 }
 
 auto unitary_cs_decomposition(const ZMatrix& q) -> Result<UnitaryCs> {
@@ -568,22 +551,20 @@ auto unitary_cs_decomposition(const ZMatrix& q) -> Result<UnitaryCs> {
         return make_error<Out>(MathError::domain_error);
     }
     const std::size_t n = q.rows / 2;
-    auto thin = cs_decomposition(columns(q, 0, n), n);
-    if (!thin) {
-        return make_error<Out>(thin.error());
-    }
-    const ZMatrix right = columns(q, n, n);
-    // S u1^H Q12 = -S^2 v2^H and C u2^H Q22 = C^2 v2^H.
-    const ZMatrix v2h =
-        diagonal(thin->c)
-            .times(thin->u2.adjoint().times(rows_of(right, n, n)))
-            .minus(diagonal(thin->s).times(thin->u1.adjoint().times(rows_of(right, 0, n))));
-    return Out{.u1 = std::move(thin->u1),
-               .u2 = std::move(thin->u2),
-               .v1 = std::move(thin->v),
-               .v2 = v2h.adjoint(),
-               .c = std::move(thin->c),
-               .s = std::move(thin->s)};
+    return cs_decomposition(columns(q, 0, n), n).and_then([&](auto thin) -> Result<Out> {
+        const ZMatrix right = columns(q, n, n);
+        // S u1^H Q12 = -S^2 v2^H and C u2^H Q22 = C^2 v2^H.
+        const ZMatrix v2h =
+            diagonal(thin.c)
+                .times(thin.u2.adjoint().times(rows_of(right, n, n)))
+                .minus(diagonal(thin.s).times(thin.u1.adjoint().times(rows_of(right, 0, n))));
+        return Out{.u1 = std::move(thin.u1),
+                   .u2 = std::move(thin.u2),
+                   .v1 = std::move(thin.v),
+                   .v2 = v2h.adjoint(),
+                   .c = std::move(thin.c),
+                   .s = std::move(thin.s)};
+    });
 }
 
 auto generalized_svd(const ZMatrix& a, const ZMatrix& b) -> Result<GeneralizedSvd> {
@@ -607,38 +588,34 @@ auto generalized_svd(const ZMatrix& a, const ZMatrix& b) -> Result<GeneralizedSv
             stacked(a.rows + i, j) = unit_b * b(i, j);
         }
     }
-    auto svd = complex_svd(stacked);
-    if (!svd) {
-        return make_error<Out>(svd.error());
-    }
-    if (!(svd->values.back() >
-          16.0 * static_cast<double>(stacked.rows) * kEps * svd->values.front())) {
-        return make_error<Out>(MathError::domain_error);
-    }
-    auto cs = cs_decomposition(svd->u, a.rows);
-    if (!cs) {
-        return make_error<Out>(cs.error());
-    }
-    ZMatrix x = cs->v.adjoint().times(diagonal(svd->values)).times(svd->v.adjoint());
-    for (std::size_t i = 0; i < n; ++i) {
-        const double c = cs->c.at(i) / unit_a;
-        const double s = cs->s.at(i) / unit_b;
-        const double size = std::hypot(c, s);
-        const double before = i == 0 ? 1.0 : cs->c.at(i - 1);
-        cs->c.at(i) = std::min(c / size, before);  // rounding must not break the order
-        cs->s.at(i) = s / size;
-        for (std::size_t j = 0; j < n; ++j) {
-            x(i, j) *= size;
+    return complex_svd(stacked).and_then([&](const auto& svd) -> Result<Out> {
+        if (!(svd.values.back() >
+              16.0 * static_cast<double>(stacked.rows) * kEps * svd.values.front())) {
+            return make_error<Out>(MathError::domain_error);
         }
-    }
-    if (!x.is_finite()) {
-        return make_error<Out>(MathError::overflow);
-    }
-    return Out{.u = std::move(cs->u1),
-               .v = std::move(cs->u2),
-               .x = std::move(x),
-               .c = std::move(cs->c),
-               .s = std::move(cs->s)};
+        return cs_decomposition(svd.u, a.rows).and_then([&](auto cs) -> Result<Out> {
+            ZMatrix x = cs.v.adjoint().times(diagonal(svd.values)).times(svd.v.adjoint());
+            for (std::size_t i = 0; i < n; ++i) {
+                const double c = cs.c.at(i) / unit_a;
+                const double s = cs.s.at(i) / unit_b;
+                const double size = std::hypot(c, s);
+                const double before = i == 0 ? 1.0 : cs.c.at(i - 1);
+                cs.c.at(i) = std::min(c / size, before);  // rounding must not break the order
+                cs.s.at(i) = s / size;
+                for (std::size_t j = 0; j < n; ++j) {
+                    x(i, j) *= size;
+                }
+            }
+            if (!x.is_finite()) {
+                return make_error<Out>(MathError::overflow);
+            }
+            return Out{.u = std::move(cs.u1),
+                       .v = std::move(cs.u2),
+                       .x = std::move(x),
+                       .c = std::move(cs.c),
+                       .s = std::move(cs.s)};
+        });
+    });
 }
 
 auto takagi_factorization(const ZMatrix& a) -> Result<Takagi> {
@@ -659,48 +636,46 @@ auto takagi_factorization(const ZMatrix& a) -> Result<Takagi> {
             m(n + i, n + j) = -z.real();
         }
     }
-    auto eig = hermitian_eigen(m);
-    if (!eig) {
-        return make_error<Takagi>(eig.error());
-    }
-    Takagi out{.u = ZMatrix::zero(n, n), .values = {}};
-    std::size_t found = 0;
-    for (std::size_t k = 2 * n; k-- > 0 && found < n;) {
-        std::vector<C> u(n);
-        for (std::size_t i = 0; i < n; ++i) {
-            u.at(i) = {eig->vectors(i, k).real(), eig->vectors(n + i, k).real()};
-        }
-        // Where s = 0, x + iy and its multiple by i are both there: keep complex-independent ones.
-        for (int pass = 0; pass < 2; ++pass) {
-            for (std::size_t j = 0; j < found; ++j) {
-                C dot{};
-                for (std::size_t i = 0; i < n; ++i) {
-                    dot += std::conj(out.u(i, j)) * u.at(i);
-                }
-                for (std::size_t i = 0; i < n; ++i) {
-                    u.at(i) -= dot * out.u(i, j);
+    return hermitian_eigen(m).and_then([&](const auto& eig) -> Result<Takagi> {
+        Takagi out{.u = ZMatrix::zero(n, n), .values = {}};
+        std::size_t found = 0;
+        for (std::size_t k = 2 * n; k-- > 0 && found < n;) {
+            std::vector<C> u(n);
+            for (std::size_t i = 0; i < n; ++i) {
+                u.at(i) = {eig.vectors(i, k).real(), eig.vectors(n + i, k).real()};
+            }
+            // Where s = 0, x + iy and its multiple by i are both there: keep complex-independent ones.
+            for (int pass = 0; pass < 2; ++pass) {
+                for (std::size_t j = 0; j < found; ++j) {
+                    C dot{};
+                    for (std::size_t i = 0; i < n; ++i) {
+                        dot += std::conj(out.u(i, j)) * u.at(i);
+                    }
+                    for (std::size_t i = 0; i < n; ++i) {
+                        u.at(i) -= dot * out.u(i, j);
+                    }
                 }
             }
+            double norm = 0.0;
+            for (const C z : u) {
+                norm = std::hypot(norm, std::abs(z));
+            }
+            if (norm < 0.5) {
+                continue;
+            }
+            for (std::size_t i = 0; i < n; ++i) {
+                out.u(i, found) = u.at(i) / norm;
+            }
+            out.values.push_back(std::max(0.0, eig.values.at(k)));
+            ++found;
         }
-        double norm = 0.0;
-        for (const C z : u) {
-            norm = std::hypot(norm, std::abs(z));
+        const double residual =
+            out.u.times(diagonal(out.values)).times(out.u.transposed()).minus(a).frobenius();
+        if (found < n || !(residual <= 1e-9 * a.frobenius())) {
+            return make_error<Takagi>(MathError::not_converged);
         }
-        if (norm < 0.5) {
-            continue;
-        }
-        for (std::size_t i = 0; i < n; ++i) {
-            out.u(i, found) = u.at(i) / norm;
-        }
-        out.values.push_back(std::max(0.0, eig->values.at(k)));
-        ++found;
-    }
-    const double residual =
-        out.u.times(diagonal(out.values)).times(out.u.transposed()).minus(a).frobenius();
-    if (found < n || !(residual <= 1e-9 * a.frobenius())) {
-        return make_error<Takagi>(MathError::not_converged);
-    }
-    return out;
+        return std::move(out);
+    });
 }
 
 auto real_skew_schur(const ZMatrix& a) -> Result<SkewSchur> {
@@ -712,47 +687,45 @@ auto real_skew_schur(const ZMatrix& a) -> Result<SkewSchur> {
     const std::size_t n = a.rows;
     const ZMatrix skew = a.minus(a.transposed()).scaled(0.5);
     // i A is Hermitian with eigenvalues +-f; w = x + i y for +f gives A y = -f x, A x = f y.
-    auto eig = hermitian_eigen(skew.scaled({0.0, 1.0}));
-    if (!eig) {
-        return make_error<SkewSchur>(eig.error());
-    }
-    const double floor = 32.0 * static_cast<double>(n) * kEps * skew.frobenius();
-    SkewSchur out{.q = ZMatrix::zero(n, n), .t = ZMatrix::zero(n, n), .frequencies = {}};
-    std::size_t at = 0;
-    for (std::size_t k = n; k-- > 0 && at + 1 < n;) {
-        const double f = eig->values.at(k);
-        if (!(f > floor)) {
-            break;
-        }
-        for (std::size_t i = 0; i < n; ++i) {
-            out.q(i, at) = std::numbers::sqrt2 * eig->vectors(i, k).imag();
-            out.q(i, at + 1) = std::numbers::sqrt2 * eig->vectors(i, k).real();
-        }
-        out.t(at, at + 1) = f;
-        out.t(at + 1, at) = -f;
-        out.frequencies.push_back(f);
-        at += 2;
-    }
-    if (at > 0) {
-        // Rounding in nearly equal frequencies is removed; the order of the columns is kept.
-        const ZMatrix basis = at == n ? orthonormalize(out.q) : qr_of(columns(out.q, 0, at)).q;
-        ZMatrix q = orthonormalize(columns(out.q, 0, at));
-        for (std::size_t j = 0; j < n; ++j) {
-            for (std::size_t i = 0; i < n; ++i) {
-                out.q(i, j) = j < at ? q(i, j) : basis(i, j);
+    return hermitian_eigen(skew.scaled({0.0, 1.0})).and_then([&](const auto& eig) -> Result<SkewSchur> {
+        const double floor = 32.0 * static_cast<double>(n) * kEps * skew.frobenius();
+        SkewSchur out{.q = ZMatrix::zero(n, n), .t = ZMatrix::zero(n, n), .frequencies = {}};
+        std::size_t at = 0;
+        for (std::size_t k = n; k-- > 0 && at + 1 < n;) {
+            const double f = eig.values.at(k);
+            if (!(f > floor)) {
+                break;
             }
+            for (std::size_t i = 0; i < n; ++i) {
+                out.q(i, at) = std::numbers::sqrt2 * eig.vectors(i, k).imag();
+                out.q(i, at + 1) = std::numbers::sqrt2 * eig.vectors(i, k).real();
+            }
+            out.t(at, at + 1) = f;
+            out.t(at + 1, at) = -f;
+            out.frequencies.push_back(f);
+            at += 2;
         }
-    } else {
-        out.q = ZMatrix::identity(n);
-    }
-    for (C& z : out.q.data) {
-        z = z.real();
-    }
-    const double residual = out.q.times(out.t).times(out.q.transposed()).minus(skew).frobenius();
-    if (!(residual <= 1e-9 * skew.frobenius())) {
-        return make_error<SkewSchur>(MathError::not_converged);
-    }
-    return out;
+        if (at > 0) {
+            // Rounding in nearly equal frequencies is removed; the order of the columns is kept.
+            const ZMatrix basis = at == n ? orthonormalize(out.q) : qr_of(columns(out.q, 0, at)).q;
+            ZMatrix q = orthonormalize(columns(out.q, 0, at));
+            for (std::size_t j = 0; j < n; ++j) {
+                for (std::size_t i = 0; i < n; ++i) {
+                    out.q(i, j) = j < at ? q(i, j) : basis(i, j);
+                }
+            }
+        } else {
+            out.q = ZMatrix::identity(n);
+        }
+        for (C& z : out.q.data) {
+            z = z.real();
+        }
+        const double residual = out.q.times(out.t).times(out.q.transposed()).minus(skew).frobenius();
+        if (!(residual <= 1e-9 * skew.frobenius())) {
+            return make_error<SkewSchur>(MathError::not_converged);
+        }
+        return std::move(out);
+    });
 }
 
 auto williamson_form(const ZMatrix& a) -> Result<Williamson> {
@@ -761,58 +734,54 @@ auto williamson_form(const ZMatrix& a) -> Result<Williamson> {
     }
     const std::size_t size = a.rows;
     const std::size_t n = size / 2;
-    auto eig = hermitian_eigen(a);
-    if (!eig) {
-        return make_error<Williamson>(eig.error());
-    }
-    if (!(eig->values.front() > 1e-12 * eig->values.back())) {
-        return make_error<Williamson>(MathError::domain_error);
-    }
-    std::vector<double> root;
-    std::vector<double> inverse_root;
-    for (const double v : eig->values) {
-        root.push_back(std::sqrt(v));
-        inverse_root.push_back(1.0 / std::sqrt(v));
-    }
-    const auto with = [&](const std::vector<double>& d) {
-        ZMatrix m = eig->vectors.times(diagonal(d)).times(eig->vectors.adjoint());
-        for (C& z : m.data) {
-            z = z.real();
+    return hermitian_eigen(a).and_then([&](const auto& eig) -> Result<Williamson> {
+        if (!(eig.values.front() > 1e-12 * eig.values.back())) {
+            return make_error<Williamson>(MathError::domain_error);
         }
-        return m;
-    };
-    const ZMatrix half = with(root);
-    ZMatrix j = ZMatrix::zero(size, size);
-    for (std::size_t i = 0; i < n; ++i) {
-        j(i, n + i) = 1.0;
-        j(n + i, i) = -1.0;
-    }
-    ZMatrix k = half.times(j).times(half);
-    k = k.minus(k.transposed()).scaled(0.5);
-    auto skew = real_skew_schur(k);
-    if (!skew) {
-        return make_error<Williamson>(skew.error());
-    }
-    if (skew->frequencies.size() != n) {
-        return make_error<Williamson>(MathError::not_converged);
-    }
-    // Columns ordered (first vectors, second vectors), frequencies ascending.
-    ZMatrix o = ZMatrix::zero(size, size);
-    Williamson out{.symplectic = {}, .nu = {}};
-    for (std::size_t p = 0; p < n; ++p) {
-        const std::size_t from = n - 1 - p;
-        out.nu.push_back(skew->frequencies.at(from));
-        const double scale = std::sqrt(skew->frequencies.at(from));
-        for (std::size_t i = 0; i < size; ++i) {
-            o(i, p) = skew->q(i, 2 * from) * scale;
-            o(i, n + p) = skew->q(i, 2 * from + 1) * scale;
+        std::vector<double> root;
+        std::vector<double> inverse_root;
+        for (const double v : eig.values) {
+            root.push_back(std::sqrt(v));
+            inverse_root.push_back(1.0 / std::sqrt(v));
         }
-    }
-    out.symplectic = with(inverse_root).times(o);
-    if (!out.symplectic.is_finite()) {
-        return make_error<Williamson>(MathError::overflow);
-    }
-    return out;
+        const auto with = [&](const std::vector<double>& d) {
+            ZMatrix m = eig.vectors.times(diagonal(d)).times(eig.vectors.adjoint());
+            for (C& z : m.data) {
+                z = z.real();
+            }
+            return m;
+        };
+        const ZMatrix half = with(root);
+        ZMatrix j = ZMatrix::zero(size, size);
+        for (std::size_t i = 0; i < n; ++i) {
+            j(i, n + i) = 1.0;
+            j(n + i, i) = -1.0;
+        }
+        ZMatrix k = half.times(j).times(half);
+        k = k.minus(k.transposed()).scaled(0.5);
+        return real_skew_schur(k).and_then([&](const auto& skew) -> Result<Williamson> {
+            if (skew.frequencies.size() != n) {
+                return make_error<Williamson>(MathError::not_converged);
+            }
+            // Columns ordered (first vectors, second vectors), frequencies ascending.
+            ZMatrix o = ZMatrix::zero(size, size);
+            Williamson out{.symplectic = {}, .nu = {}};
+            for (std::size_t p = 0; p < n; ++p) {
+                const std::size_t from = n - 1 - p;
+                out.nu.push_back(skew.frequencies.at(from));
+                const double scale = std::sqrt(skew.frequencies.at(from));
+                for (std::size_t i = 0; i < size; ++i) {
+                    o(i, p) = skew.q(i, 2 * from) * scale;
+                    o(i, n + p) = skew.q(i, 2 * from + 1) * scale;
+                }
+            }
+            out.symplectic = with(inverse_root).times(o);
+            if (!out.symplectic.is_finite()) {
+                return make_error<Williamson>(MathError::overflow);
+            }
+            return std::move(out);
+        });
+    });
 }
 
 }  // namespace nimblecas

@@ -48,8 +48,6 @@ export module nimblecas.spectral;
 import std;
 import nimblecas.core;
 import nimblecas.ratpoly;
-import nimblecas.orthopoly;
-import nimblecas.matrix;
 
 export namespace nimblecas {
 

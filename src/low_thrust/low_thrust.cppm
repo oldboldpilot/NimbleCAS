@@ -62,7 +62,7 @@ using ControlDynamics = std::function<Result<void>(double t, std::span<const dou
 struct TranscriptionOptions {
     std::size_t segments = 4;  // 1 to 40
     std::size_t degree = 5;    // Radau points in each, 2 to 12
-    std::size_t iterations = 60;
+    std::size_t iterations = 60;  // at most 10000
     double tolerance = 1e-9;  // of the defects and of the optimality condition
 };
 

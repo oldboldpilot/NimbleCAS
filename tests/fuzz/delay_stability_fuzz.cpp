@@ -91,7 +91,8 @@ auto triangular(double a, double b, double c, double d, double turn) -> Verdict 
         const bool close = std::ranges::any_of(*first, [&](const DelayRoot& r) { return std::ranges::any_of(*second, [&](const DelayRoot& o) { return std::abs(o.value - r.value) < 1e-3 * (1.0 + std::abs(r.value)); }); });
         return close && all == std::unexpected(MathError::not_converged) ? fuzz::skip() : Verdict{"refused"};
     }
-    for (const auto& part : {first.value(), second.value()}) {
+    if (!first || !second) { return "first or second gives an error"; }
+    for (const auto& part : {*first, *second}) {
         for (const DelayRoot& r : part) {
             if (r.value.real() > -0.4 + 1e-5 && !std::ranges::any_of(*all, [&](const DelayRoot& o) { return std::abs(o.value - r.value) < 1e-5 * (1.0 + std::abs(r.value)); })) {
                 return std::format("{} + {}i is missing", r.value.real(), r.value.imag());
@@ -113,7 +114,7 @@ auto matrix_value(double a, double b, double tau, double x, double y) -> Verdict
     const Complex z{x, y};
     const auto m = delay_characteristic({.instant = one(a), .late = {{tau, one(b)}}, .late_slopes = {{tau, one(0.5)}}}, z);
     const Complex want = z - a - (b + 0.5 * z) * std::exp(-z * tau);
-    return m && std::abs(m.value()(0, 0) - want) <= 1e-12 * (1.0 + std::abs(z) + std::abs(want) + std::exp(-x * tau) * (std::abs(b) + std::abs(z))) ? fuzz::pass() : Verdict{"not the function"};
+    return m.transform([&](const auto& value) -> fuzz::Verdict { return m && std::abs(value(0, 0) - want) <= 1e-12 * (1.0 + std::abs(z) + std::abs(want) + std::exp(-x * tau) * (std::abs(b) + std::abs(z))) ? fuzz::pass() : Verdict{"not the function"}; }).value_or(fuzz::Verdict{"m gives an error"});
 }
 
 }  // namespace

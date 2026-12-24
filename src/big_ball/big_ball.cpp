@@ -7,6 +7,7 @@ module nimblecas.big_ball;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigint;
 import nimblecas.bigfloat;
 import nimblecas.constants;
@@ -642,8 +643,9 @@ auto decided(const Ball& a, std::int64_t prec, std::int64_t lowest, bool patient
     if (a.r.is_zero()) {
         return given(rounded(m, a.e, prec, lowest));
     }
-    // An error far below the last bit of m may grow to that.
-    const Radius r = a.r.e < a.e - 64 ? power_of_two(a.e - 32) : a.r;
+    // A smaller error may grow to this, far below the last bits of m and of the result.
+    const std::int64_t negligible = std::min(a.e, std::max(a.top() - prec, lowest)) - 64;
+    const Radius r = a.r.top() < negligible ? power_of_two(negligible) : a.r;
     const std::int64_t low = std::min(a.e, r.e);
     const BigInt middle = m.shifted_left(static_cast<std::uint64_t>(a.e - low));
     const BigInt error = BigInt::from_u64(r.m).shifted_left(static_cast<std::uint64_t>(r.e - low));

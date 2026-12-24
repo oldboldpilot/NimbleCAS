@@ -237,82 +237,80 @@ auto arc_over(const State& s, double dt, double mu) -> Result<Arc> {
     if (!finite(dt)) {
         return make_error<Arc>(MathError::domain_error);
     }
-    auto shape = conic(s, mu);
-    if (!shape) {
-        return make_error<Arc>(shape.error());
-    }
-    Arc a;
-    a.c = *shape;
-    const double root_mu = std::sqrt(mu);
-    a.alpha = 2.0 / a.c.radius - a.c.speed / mu * a.c.speed;
-    a.p = a.c.h / mu * a.c.h;
-    a.sigma = dot(s.r, s.v) / root_mu;
-    if (a.alpha > 0.0) {
-        const double root = std::sqrt(a.alpha);
-        const double cosine = 1.0 - a.alpha * a.c.radius;
-        const double sine = a.sigma * root;
-        a.e = std::hypot(cosine, sine);
-        a.chi0 = std::atan2(sine, cosine) / root;
-    } else {
-        a.e = std::sqrt(1.0 - a.alpha * a.p);
-        const double root = std::sqrt(-a.alpha);
-        a.chi0 = a.alpha < 0.0 ? std::asinh(a.sigma * root / a.e) / root : a.sigma / a.e;
-    }
-    a.q = a.p / (1.0 + a.e);
-    if (!finite(a.alpha) || !finite(a.p) || !finite(a.e) || !finite(a.chi0) || !(a.q > 0.0)) {
-        return make_error<Arc>(MathError::overflow);
-    }
-
-    // The perifocal axes follow from the initial radius and the anomaly there, so that they agree
-    // with the anomaly even when a circular orbit leaves the periapsis to rounding.
-    const auto start = stumpff_all(a.alpha * a.chi0 * a.chi0);
-    const double x0 = a.q - a.chi0 * a.chi0 * start[2];
-    const double y0 = std::sqrt(a.p) * a.chi0 * start[1];
-    const double length = std::hypot(x0, y0);
-    const double cosine = x0 / length;
-    const double sine = y0 / length;
-    const Vec3 across = cross(a.c.h_hat, a.c.r_hat);
-    a.to_periapsis = combine(cosine, a.c.r_hat, -sine, across);
-    a.ahead = combine(sine, a.c.r_hat, cosine, across);
-
-    double tau = from_periapsis(a, a.chi0).value + root_mu * dt;
-    if (!finite(tau)) {
-        return make_error<Arc>(MathError::overflow);
-    }
-    const double rate = a.alpha > 0.0 ? a.alpha * std::sqrt(a.alpha) : 0.0;
-    if (rate > 0.0 && std::abs(tau * rate) > kPi) {
-        const double mean = tau * rate;
-        if (!(std::abs(mean) < 1e12 * kTwoPi)) {
-            return make_error<Arc>(MathError::domain_error);
-        }
-        const double reduced = reduce_angle(mean);
-        a.periods = std::nearbyint((mean - reduced) / kTwoPi);
-        tau = reduced / rate;
-    }
-    const double target = std::abs(tau);
-    if (target > 0.0) {
-        double hi = target / a.q;
+    return conic(s, mu).and_then([&](const auto& shape) -> Result<Arc> {
+        Arc a;
+        a.c = shape;
+        const double root_mu = std::sqrt(mu);
+        a.alpha = 2.0 / a.c.radius - a.c.speed / mu * a.c.speed;
+        a.p = a.c.h / mu * a.c.h;
+        a.sigma = dot(s.r, s.v) / root_mu;
         if (a.alpha > 0.0) {
-            hi = std::min(hi, 1.01 * kPi / std::sqrt(a.alpha));
-        } else if (a.e > 0.0) {
-            // A tighter bound from the hyperbolic equation would need e - 1, which has no digits
-            // near the parabola.
-            hi = std::min(hi, std::cbrt(6.0 * target / a.e) * (1.0 + 1e-15));
+            const double root = std::sqrt(a.alpha);
+            const double cosine = 1.0 - a.alpha * a.c.radius;
+            const double sine = a.sigma * root;
+            a.e = std::hypot(cosine, sine);
+            a.chi0 = std::atan2(sine, cosine) / root;
+        } else {
+            a.e = std::sqrt(1.0 - a.alpha * a.p);
+            const double root = std::sqrt(-a.alpha);
+            a.chi0 = a.alpha < 0.0 ? std::asinh(a.sigma * root / a.e) / root : a.sigma / a.e;
         }
-        if (!finite(hi)) {
+        a.q = a.p / (1.0 + a.e);
+        if (!finite(a.alpha) || !finite(a.p) || !finite(a.e) || !finite(a.chi0) || !(a.q > 0.0)) {
             return make_error<Arc>(MathError::overflow);
         }
-        a.chi = root_increasing(
-            [&](double chi) {
-                const Slope s2 = from_periapsis(a, chi);
-                return Slope{s2.value - target, s2.derivative};
-            },
-            0.0, hi, hi);
-        if (tau < 0.0) {
-            a.chi = -a.chi;
+
+        // The perifocal axes follow from the initial radius and the anomaly there, so that they agree
+        // with the anomaly even when a circular orbit leaves the periapsis to rounding.
+        const auto start = stumpff_all(a.alpha * a.chi0 * a.chi0);
+        const double x0 = a.q - a.chi0 * a.chi0 * start[2];
+        const double y0 = std::sqrt(a.p) * a.chi0 * start[1];
+        const double length = std::hypot(x0, y0);
+        const double cosine = x0 / length;
+        const double sine = y0 / length;
+        const Vec3 across = cross(a.c.h_hat, a.c.r_hat);
+        a.to_periapsis = combine(cosine, a.c.r_hat, -sine, across);
+        a.ahead = combine(sine, a.c.r_hat, cosine, across);
+
+        double tau = from_periapsis(a, a.chi0).value + root_mu * dt;
+        if (!finite(tau)) {
+            return make_error<Arc>(MathError::overflow);
         }
-    }
-    return a;
+        const double rate = a.alpha > 0.0 ? a.alpha * std::sqrt(a.alpha) : 0.0;
+        if (rate > 0.0 && std::abs(tau * rate) > kPi) {
+            const double mean = tau * rate;
+            if (!(std::abs(mean) < 1e12 * kTwoPi)) {
+                return make_error<Arc>(MathError::domain_error);
+            }
+            const double reduced = reduce_angle(mean);
+            a.periods = std::nearbyint((mean - reduced) / kTwoPi);
+            tau = reduced / rate;
+        }
+        const double target = std::abs(tau);
+        if (target > 0.0) {
+            double hi = target / a.q;
+            if (a.alpha > 0.0) {
+                hi = std::min(hi, 1.01 * kPi / std::sqrt(a.alpha));
+            } else if (a.e > 0.0) {
+                // A tighter bound from the hyperbolic equation would need e - 1, which has no digits
+                // near the parabola.
+                hi = std::min(hi, std::cbrt(6.0 * target / a.e) * (1.0 + 1e-15));
+            }
+            if (!finite(hi)) {
+                return make_error<Arc>(MathError::overflow);
+            }
+            a.chi = root_increasing(
+                [&](double chi) {
+                    const Slope s2 = from_periapsis(a, chi);
+                    return Slope{s2.value - target, s2.derivative};
+                },
+                0.0, hi, hi);
+            if (tau < 0.0) {
+                a.chi = -a.chi;
+            }
+        }
+        return std::move(a);
+    });
 }
 
 auto state_on(const Arc& a, double mu) -> Result<State> {
@@ -531,28 +529,26 @@ auto state_from_classical(const ClassicalElements& el, double mu) -> Result<Stat
 }
 
 auto classical_from_state(const State& state, double mu) -> Result<ClassicalElements> {
-    const auto shape = conic(state, mu);
-    if (!shape) {
-        return make_error<ClassicalElements>(shape.error());
-    }
-    const Conic& c = *shape;
-    const Vec3 ev = eccentricity_vector(state, c, mu);
-    ClassicalElements el;
-    el.p = c.h / mu * c.h;
-    el.e = norm(ev);
-    const double tilt = std::hypot(c.h_hat[0], c.h_hat[1]);
-    const bool equatorial = tilt <= 1e-12;
-    el.i = equatorial ? (c.h_hat[2] > 0.0 ? 0.0 : kPi) : std::atan2(tilt, c.h_hat[2]);
-    el.raan = equatorial ? 0.0 : std::atan2(c.h_hat[0], -c.h_hat[1]);
-    const Vec3 node{std::cos(el.raan), std::sin(el.raan), 0.0};
-    const Vec3 across = cross(c.h_hat, node);
-    const double latitude = std::atan2(dot(state.r, across), dot(state.r, node));
-    el.argp = el.e <= 1e-12 ? 0.0 : std::atan2(dot(ev, across), dot(ev, node));
-    el.nu = wrap(latitude - el.argp);
-    if (!finite(el.p) || !finite(el.e) || !(el.p > 0.0)) {
-        return make_error<ClassicalElements>(MathError::overflow);
-    }
-    return el;
+    return conic(state, mu).and_then([&](const auto& shape) -> Result<ClassicalElements> {
+        const Conic& c = shape;
+        const Vec3 ev = eccentricity_vector(state, c, mu);
+        ClassicalElements el;
+        el.p = c.h / mu * c.h;
+        el.e = norm(ev);
+        const double tilt = std::hypot(c.h_hat[0], c.h_hat[1]);
+        const bool equatorial = tilt <= 1e-12;
+        el.i = equatorial ? (c.h_hat[2] > 0.0 ? 0.0 : kPi) : std::atan2(tilt, c.h_hat[2]);
+        el.raan = equatorial ? 0.0 : std::atan2(c.h_hat[0], -c.h_hat[1]);
+        const Vec3 node{std::cos(el.raan), std::sin(el.raan), 0.0};
+        const Vec3 across = cross(c.h_hat, node);
+        const double latitude = std::atan2(dot(state.r, across), dot(state.r, node));
+        el.argp = el.e <= 1e-12 ? 0.0 : std::atan2(dot(ev, across), dot(ev, node));
+        el.nu = wrap(latitude - el.argp);
+        if (!finite(el.p) || !finite(el.e) || !(el.p > 0.0)) {
+            return make_error<ClassicalElements>(MathError::overflow);
+        }
+        return std::move(el);
+    });
 }
 
 auto state_from_equinoctial(const EquinoctialElements& el, double mu) -> Result<State> {
@@ -564,29 +560,27 @@ auto state_from_equinoctial(const EquinoctialElements& el, double mu) -> Result<
 }
 
 auto equinoctial_from_state(const State& state, double mu) -> Result<EquinoctialElements> {
-    const auto shape = conic(state, mu);
-    if (!shape) {
-        return make_error<EquinoctialElements>(shape.error());
-    }
-    const Conic& c = *shape;
-    const double tilt = std::hypot(c.h_hat[0], c.h_hat[1]);
-    if (std::atan2(tilt, c.h_hat[2]) > kPi - 1e-7) {
-        return make_error<EquinoctialElements>(MathError::domain_error);
-    }
-    const double w = c.h_hat[2] < 0.0 ? tilt * tilt / (1.0 - c.h_hat[2]) : 1.0 + c.h_hat[2];
-    EquinoctialElements el;
-    el.p = c.h / mu * c.h;
-    el.h = -c.h_hat[1] / w;
-    el.k = c.h_hat[0] / w;
-    const Basis b = equinoctial_basis(el.h, el.k);
-    const Vec3 ev = eccentricity_vector(state, c, mu);
-    el.f = dot(ev, b.first);
-    el.g = dot(ev, b.second);
-    el.l = std::atan2(dot(state.r, b.second), dot(state.r, b.first));
-    if (!finite(el.p) || !finite(el.f) || !finite(el.g) || !(el.p > 0.0)) {
-        return make_error<EquinoctialElements>(MathError::overflow);
-    }
-    return el;
+    return conic(state, mu).and_then([&](const auto& shape) -> Result<EquinoctialElements> {
+        const Conic& c = shape;
+        const double tilt = std::hypot(c.h_hat[0], c.h_hat[1]);
+        if (std::atan2(tilt, c.h_hat[2]) > kPi - 1e-7) {
+            return make_error<EquinoctialElements>(MathError::domain_error);
+        }
+        const double w = c.h_hat[2] < 0.0 ? tilt * tilt / (1.0 - c.h_hat[2]) : 1.0 + c.h_hat[2];
+        EquinoctialElements el;
+        el.p = c.h / mu * c.h;
+        el.h = -c.h_hat[1] / w;
+        el.k = c.h_hat[0] / w;
+        const Basis b = equinoctial_basis(el.h, el.k);
+        const Vec3 ev = eccentricity_vector(state, c, mu);
+        el.f = dot(ev, b.first);
+        el.g = dot(ev, b.second);
+        el.l = std::atan2(dot(state.r, b.second), dot(state.r, b.first));
+        if (!finite(el.p) || !finite(el.f) || !finite(el.g) || !(el.p > 0.0)) {
+            return make_error<EquinoctialElements>(MathError::overflow);
+        }
+        return std::move(el);
+    });
 }
 
 auto delaunay_from_classical(const ClassicalElements& el, double mu) -> Result<DelaunayElements> {
@@ -594,19 +588,17 @@ auto delaunay_from_classical(const ClassicalElements& el, double mu) -> Result<D
         !finite(el.argp) || !finite(mu) || mu <= 0.0) {
         return make_error<DelaunayElements>(MathError::domain_error);
     }
-    const auto mean = mean_from_true(el.nu, el.e);
-    if (!mean) {
-        return make_error<DelaunayElements>(mean.error());
-    }
-    const double root = std::sqrt((1.0 - el.e) * (1.0 + el.e));
-    DelaunayElements out{.l = *mean, .g = el.argp, .h = el.raan};
-    out.big_g = std::sqrt(mu) * std::sqrt(el.p);
-    out.big_l = out.big_g / root;
-    out.big_h = out.big_g * std::cos(el.i);
-    if (!finite(out.big_l) || !finite(out.big_g) || !finite(out.big_h)) {
-        return make_error<DelaunayElements>(MathError::overflow);
-    }
-    return out;
+    return mean_from_true(el.nu, el.e).and_then([&](const auto& mean) -> Result<DelaunayElements> {
+        const double root = std::sqrt((1.0 - el.e) * (1.0 + el.e));
+        DelaunayElements out{.l = mean, .g = el.argp, .h = el.raan};
+        out.big_g = std::sqrt(mu) * std::sqrt(el.p);
+        out.big_l = out.big_g / root;
+        out.big_h = out.big_g * std::cos(el.i);
+        if (!finite(out.big_l) || !finite(out.big_g) || !finite(out.big_h)) {
+            return make_error<DelaunayElements>(MathError::overflow);
+        }
+        return std::move(out);
+    });
 }
 
 auto classical_from_delaunay(const DelaunayElements& el, double mu) -> Result<ClassicalElements> {
@@ -620,21 +612,19 @@ auto classical_from_delaunay(const DelaunayElements& el, double mu) -> Result<Cl
     if (!(e < 1.0)) {
         return make_error<ClassicalElements>(MathError::domain_error);
     }
-    const auto nu = true_from_mean(el.l, e);
-    if (!nu) {
-        return make_error<ClassicalElements>(nu.error());
-    }
-    const double cos_i = el.big_h / el.big_g;
-    ClassicalElements out{.e = e,
-                          .i = std::atan2(std::sqrt((1.0 - cos_i) * (1.0 + cos_i)), cos_i),
-                          .raan = el.h,
-                          .argp = el.g,
-                          .nu = wrap(*nu)};
-    out.p = el.big_g / mu * el.big_g;
-    if (!finite(out.p) || !(out.p > 0.0)) {
-        return make_error<ClassicalElements>(MathError::overflow);
-    }
-    return out;
+    return true_from_mean(el.l, e).and_then([&](const auto& nu) -> Result<ClassicalElements> {
+        const double cos_i = el.big_h / el.big_g;
+        ClassicalElements out{.e = e,
+                              .i = std::atan2(std::sqrt((1.0 - cos_i) * (1.0 + cos_i)), cos_i),
+                              .raan = el.h,
+                              .argp = el.g,
+                              .nu = wrap(nu)};
+        out.p = el.big_g / mu * el.big_g;
+        if (!finite(out.p) || !(out.p > 0.0)) {
+            return make_error<ClassicalElements>(MathError::overflow);
+        }
+        return std::move(out);
+    });
 }
 
 auto propagate(const State& state, double dt, double mu) -> Result<State> {
@@ -642,64 +632,60 @@ auto propagate(const State& state, double dt, double mu) -> Result<State> {
 }
 
 auto propagate_with_transition(const State& state, double dt, double mu) -> Result<Propagation> {
-    const auto arc = arc_over(state, dt, mu);
-    if (!arc) {
-        return make_error<Propagation>(arc.error());
-    }
-    const auto end = state_on(*arc, mu);
-    if (!end) {
-        return make_error<Propagation>(end.error());
-    }
-    std::array<Dual, 3> r{};
-    std::array<Dual, 3> v{};
-    for (std::size_t i = 0; i < 3; ++i) {
-        r.at(i) = constant(state.r.at(i));
-        v.at(i) = constant(state.v.at(i));
-        r.at(i).d.at(i) = 1.0;
-        v.at(i).d.at(3 + i) = 1.0;
-    }
-    const auto product = [](const std::array<Dual, 3>& a, const std::array<Dual, 3>& b) {
-        return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-    };
-    const Dual rr = product(r, r);
-    const double radius = std::sqrt(rr.v);
-    Dual r0{.v = radius};
-    std::ranges::transform(rr.d, r0.d.begin(), [radius](double x) { return 0.5 * x / radius; });
-    const double root_mu = std::sqrt(mu);
-    const Dual sigma = product(r, v) / constant(root_mu);
-    const Dual alpha = constant(2.0) / r0 - product(v, v) / constant(mu);
+    return arc_over(state, dt, mu).and_then([&](const auto& arc) -> Result<Propagation> {
+        return state_on(arc, mu).and_then([&](const auto& end) -> Result<Propagation> {
+            std::array<Dual, 3> r{};
+            std::array<Dual, 3> v{};
+            for (std::size_t i = 0; i < 3; ++i) {
+                r.at(i) = constant(state.r.at(i));
+                v.at(i) = constant(state.v.at(i));
+                r.at(i).d.at(i) = 1.0;
+                v.at(i).d.at(3 + i) = 1.0;
+            }
+            const auto product = [](const std::array<Dual, 3>& a, const std::array<Dual, 3>& b) {
+                return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+            };
+            const Dual rr = product(r, r);
+            const double radius = std::sqrt(rr.v);
+            Dual r0{.v = radius};
+            std::ranges::transform(rr.d, r0.d.begin(), [radius](double x) { return 0.5 * x / radius; });
+            const double root_mu = std::sqrt(mu);
+            const Dual sigma = product(r, v) / constant(root_mu);
+            const Dual alpha = constant(2.0) / r0 - product(v, v) / constant(mu);
 
-    double chi = arc->chi - arc->chi0;
-    if (arc->alpha > 0.0) {
-        chi += arc->periods * (kTwoPi / std::sqrt(arc->alpha));
-    }
-    // The anomaly solves r0 U1 + sigma U2 + U3 = sqrt(mu) dt; differentiate it implicitly.
-    const auto at_fixed = universal(constant(chi), alpha);
-    const Dual equation = r0 * at_fixed[1] + sigma * at_fixed[2] + at_fixed[3];
-    const double slope = r0.v * at_fixed[0].v + sigma.v * at_fixed[1].v + at_fixed[2].v;
-    Dual anomaly{.v = chi};
-    std::ranges::transform(equation.d, anomaly.d.begin(), [slope](double x) { return -x / slope; });
-    const auto u = universal(anomaly, alpha);
+            double chi = arc.chi - arc.chi0;
+            if (arc.alpha > 0.0) {
+                chi += arc.periods * (kTwoPi / std::sqrt(arc.alpha));
+            }
+            // The anomaly solves r0 U1 + sigma U2 + U3 = sqrt(mu) dt; differentiate it implicitly.
+            const auto at_fixed = universal(constant(chi), alpha);
+            const Dual equation = r0 * at_fixed[1] + sigma * at_fixed[2] + at_fixed[3];
+            const double slope = r0.v * at_fixed[0].v + sigma.v * at_fixed[1].v + at_fixed[2].v;
+            Dual anomaly{.v = chi};
+            std::ranges::transform(equation.d, anomaly.d.begin(), [slope](double x) { return -x / slope; });
+            const auto u = universal(anomaly, alpha);
 
-    const Dual f = constant(1.0) - u[2] / r0;
-    const Dual g = (r0 * u[1] + sigma * u[2]) / constant(root_mu);
-    const Dual r1 = r0 * u[0] + sigma * u[1] + u[2];
-    const Dual f_dot = constant(-root_mu) * u[1] / (r1 * r0);
-    const Dual g_dot = constant(1.0) - u[2] / r1;
+            const Dual f = constant(1.0) - u[2] / r0;
+            const Dual g = (r0 * u[1] + sigma * u[2]) / constant(root_mu);
+            const Dual r1 = r0 * u[0] + sigma * u[1] + u[2];
+            const Dual f_dot = constant(-root_mu) * u[1] / (r1 * r0);
+            const Dual g_dot = constant(1.0) - u[2] / r1;
 
-    Propagation out{.state = *end};
-    for (std::size_t i = 0; i < 3; ++i) {
-        const Dual position = f * r.at(i) + g * v.at(i);
-        const Dual velocity = f_dot * r.at(i) + g_dot * v.at(i);
-        out.transition.at(i) = position.d;
-        out.transition.at(3 + i) = velocity.d;
-    }
-    if (!std::ranges::all_of(out.transition, [](const auto& row) {
-            return std::ranges::all_of(row, [](double x) { return std::isfinite(x); });
-        })) {
-        return make_error<Propagation>(MathError::overflow);
-    }
-    return out;
+            Propagation out{.state = end};
+            for (std::size_t i = 0; i < 3; ++i) {
+                const Dual position = f * r.at(i) + g * v.at(i);
+                const Dual velocity = f_dot * r.at(i) + g_dot * v.at(i);
+                out.transition.at(i) = position.d;
+                out.transition.at(3 + i) = velocity.d;
+            }
+            if (!std::ranges::all_of(out.transition, [](const auto& row) {
+                    return std::ranges::all_of(row, [](double x) { return std::isfinite(x); });
+                })) {
+                return make_error<Propagation>(MathError::overflow);
+            }
+            return std::move(out);
+        });
+    });
 }
 
 }  // namespace nimblecas::astro

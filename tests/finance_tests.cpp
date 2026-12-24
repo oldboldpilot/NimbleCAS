@@ -9,6 +9,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.bigdecimal;
@@ -19,10 +20,11 @@ using nimblecas::BigRational;
 using namespace nimblecas::finance;
 using nimblecas::testing::TestContext;
 using nimblecas::testing::TestSuite;
+using nimblecas::zip_results;
 
 namespace {
 
-[[nodiscard]] auto q(std::string_view s) -> BigRational { return BigRational::from_string(s).value(); }
+[[nodiscard]] auto q(std::string_view s) -> BigRational { return BigRational::from_string(s).value_or(BigRational::from_int(-987654321)); }
 [[nodiscard]] auto qi(std::int64_t v) -> BigRational { return BigRational::from_int(v); }
 [[nodiscard]] auto close(double a, double b, double tol = 1e-7) -> bool { return std::abs(a - b) < tol; }
 
@@ -176,20 +178,21 @@ auto main() -> int {
                   t.expect(!tbill_price(last, first, 0.05) && !tbill_yield(last, first, 98.0) && !tbill_eq(first, last, 0.05),
                            "bills with such dates are refused");
                   // Coupon count: 2y semiannual == 4 coupons.
-                  t.expect(coupon_num(Date::of(2020, 1, 1).value(),
-                                      Date::of(2022, 1, 1).value(), 2) == 4,
-                           "COUPNUM == 4");
+                  t.expect_that(zip_results(Date::of(2020, 1, 1), Date::of(2022, 1, 1)), [&](const auto& made) {
+                      const auto& [first, second] = made;
+                      return coupon_num(first, second, 2) == 4;
+                  }, "COUPNUM == 4");
                   // Accrued interest over a full 30/360 half-year at 6% == 3 per 100.
-                  t.expect(std::abs(accrued_interest(Date::of(2020, 1, 1).value(),
-                                                     Date::of(2020, 7, 1).value(), 0.06, 2,
-                                                     DayCount::thirty_360).value_or(std::numeric_limits<double>::quiet_NaN()) - 3.0) < 1e-9,
-                           "accrued interest == 3");
+                  t.expect_that(zip_results(Date::of(2020, 1, 1), Date::of(2020, 7, 1)), [&](const auto& made) {
+                      const auto& [first, second] = made;
+                      return std::abs(accrued_interest(first, second, 0.06, 2, DayCount::thirty_360).value_or(std::numeric_limits<double>::quiet_NaN()) - 3.0) < 1e-9;
+                  }, "accrued interest == 3");
                   // Regression (C1): settlement exactly on a coupon date must NOT collapse the
                   // schedule. A 1-year zero-coupon bond at 5% prices at 100/1.05, not 100.
-                  t.expect(std::abs(bond_price(Date::of(2020, 1, 1).value(),
-                                               Date::of(2021, 1, 1).value(), 0.0, 0.05, 100.0, 1,
-                                               DayCount::thirty_360).value_or(std::numeric_limits<double>::quiet_NaN()) - 100.0 / 1.05) < 1e-6,
-                           "1y zero-coupon bond == 100/1.05");
+                  t.expect_that(zip_results(Date::of(2020, 1, 1), Date::of(2021, 1, 1)), [&](const auto& made) {
+                      const auto& [first, second] = made;
+                      return std::abs(bond_price(first, second, 0.0, 0.05, 100.0, 1, DayCount::thirty_360).value_or(std::numeric_limits<double>::quiet_NaN()) - 100.0 / 1.05) < 1e-6;
+                  }, "1y zero-coupon bond == 100/1.05");
                   // Regression (C2): DOLLARDE with a power-of-ten fraction. 1.1 in tenths == 1.1.
                   t.expect(dollarde(q("11/10"), 10) == q("11/10"),
                            "DOLLARDE(1.1,10) == 1.1 (power-of-ten fraction)");
@@ -200,17 +203,17 @@ auto main() -> int {
               [](TestContext& t) {
                   const auto prob = TvmProblem::create().rate(q("1/20")).nper(12).pmt(qi(-100))
                                   .present_value(qi(1000));
-                  auto money = prob.solve_fv_money(2, nimblecas::Rounding::half_even);
-                  t.expect(money.has_value(), "solve_fv_money succeeds");
-                  // The exact FV, quantized to cents, must equal quantizing the raw exact FV.
-                  const auto exact_r = prob.solve_fv();
-                  t.expect(exact_r.has_value(), "exact has a value");
-                  if (!exact_r) { return; }
-                  const auto exact = *exact_r;
-                  t.expect(money->to_bigrational().to_double() ==
-                               nimblecas::BigDecimal::from_bigrational(
-                                   exact, 2, nimblecas::Rounding::half_even).to_bigrational().to_double(),
-                           "money == quantized exact FV");
+                  t.with(prob.solve_fv_money(2, nimblecas::Rounding::half_even), "solve_fv_money succeeds", [&](auto money) {
+                      // The exact FV, quantized to cents, must equal quantizing the raw exact FV.
+                      const auto exact_r = prob.solve_fv();
+                      t.expect(exact_r.has_value(), "exact has a value");
+                      if (!exact_r) { return; }
+                      const auto exact = *exact_r;
+                      t.expect(money.to_bigrational().to_double() ==
+                                   nimblecas::BigDecimal::from_bigrational(
+                                       exact, 2, nimblecas::Rounding::half_even).to_bigrational().to_double(),
+                               "money == quantized exact FV");
+                  });
               })
         .test("exact_values_too_long_to_build_are_refused",
               [](TestContext& t) {
@@ -250,16 +253,17 @@ auto main() -> int {
         .test("actual/actual by ISDA and by ICMA",
               [](TestContext& t) {
                   // ISDA's own example: semi-annual, 1 November 2003 to 1 May 2004.
-                  const Date from = Date::of(2003, 11, 1).value();
-                  const Date to = Date::of(2004, 5, 1).value();
-                  t.expect(year_fraction(from, to, DayCount::actual_actual_isda) ==
-                               q("61/365").add(q("121/366")),
-                           "ISDA splits at the year end");
-                  t.expect(actual_actual_icma(from, to, from, to, 2) == q("1/2"),
-                           "ICMA counts the coupon period as half a year");
-                  t.expect(actual_actual_icma(from, to, to, from, 2) ==
-                               std::unexpected(nimblecas::MathError::domain_error),
-                           "a backward period");
+                  t.with(zip_results(Date::of(2003, 11, 1), Date::of(2004, 5, 1)), "of gives a value", [&](const auto& made) {
+                      const auto& [from, to] = made;
+                      t.expect(year_fraction(from, to, DayCount::actual_actual_isda) ==
+                                   q("61/365").add(q("121/366")),
+                               "ISDA splits at the year end");
+                      t.expect(actual_actual_icma(from, to, from, to, 2) == q("1/2"),
+                               "ICMA counts the coupon period as half a year");
+                      t.expect(actual_actual_icma(from, to, to, from, 2) ==
+                                   std::unexpected(nimblecas::MathError::domain_error),
+                               "a backward period");
+                  });
               })
         .run();
 }

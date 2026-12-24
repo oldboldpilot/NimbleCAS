@@ -2,7 +2,7 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/complex/complex.cppm`
+Source: `src/complex/complex.cppm`, `src/complex/complex.cpp`
 
 Exact complex numbers over the rationals — the **Gaussian rationals** `Q + Qi`
 (ROADMAP §7.1). A `Complex` is a pair of exact [`Rational`](ratpoly.md)s

@@ -5,6 +5,7 @@ module nimblecas.nlsolve;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.parallel;
 import nimblecas.plugin;
 import nimblecas.port.linear_solver;
@@ -111,38 +112,36 @@ auto axpy(Vec& y, double alpha, std::span<const double> x) -> void {
     const std::size_t m = Fx.size();
     Vec J(m * n, 0.0);
     Vec xp(x.begin(), x.end());
-    for (std::size_t j = 0; j < n; ++j) {
+    return try_for_each(std::views::iota(0UZ, n), [&](std::size_t j) -> Result<void> {
         const double h = step * (1.0 + std::abs(x[j]));
         const double xj = x[j];
-        if (central) {
-            xp[j] = xj + h;
-            auto fp = eval_checked(F, xp, m, fevals);
-            if (!fp) {
-                return make_error<Vec>(fp.error());
+        const auto branch = [&]() -> Result<void> {
+            if (central) {
+                xp[j] = xj + h;
+                return eval_checked(F, xp, m, fevals).and_then([&](const auto& fp) -> Result<void> {
+                    xp[j] = xj - h;
+                    return eval_checked(F, xp, m, fevals).transform([&](const auto& fm) {
+                        const double inv = 1.0 / (2.0 * h);
+                        for (std::size_t i = 0; i < m; ++i) {
+                            J[i * n + j] = (fp[i] - fm[i]) * inv;
+                        }
+                    });
+                });
+            } else {
+                xp[j] = xj + h;
+                return eval_checked(F, xp, m, fevals).transform([&](const auto& fp) {
+                    const double inv = 1.0 / h;
+                    for (std::size_t i = 0; i < m; ++i) {
+                        J[i * n + j] = (fp[i] - Fx[i]) * inv;
+                    }
+                });
             }
-            xp[j] = xj - h;
-            auto fm = eval_checked(F, xp, m, fevals);
-            if (!fm) {
-                return make_error<Vec>(fm.error());
-            }
-            const double inv = 1.0 / (2.0 * h);
-            for (std::size_t i = 0; i < m; ++i) {
-                J[i * n + j] = ((*fp)[i] - (*fm)[i]) * inv;
-            }
-        } else {
-            xp[j] = xj + h;
-            auto fp = eval_checked(F, xp, m, fevals);
-            if (!fp) {
-                return make_error<Vec>(fp.error());
-            }
-            const double inv = 1.0 / h;
-            for (std::size_t i = 0; i < m; ++i) {
-                J[i * n + j] = ((*fp)[i] - Fx[i]) * inv;
-            }
-        }
-        xp[j] = xj;  // restore for the next column
-    }
-    return J;
+            return {};
+        };
+        return branch().transform([&] {
+            xp[j] = xj;  // restore for the next column
+        });
+    }).and_then([&]() -> Result<Vec> { return std::move(J); });
 }
 
 // Matrix-free Jacobian-vector product Jv ~= (F(x + eps v) - Fx)/eps with Kelley's step
@@ -158,16 +157,14 @@ auto axpy(Vec& y, double alpha, std::span<const double> x) -> void {
     static const double sqrt_eps = std::sqrt(std::numeric_limits<double>::epsilon());
     const double eps = sqrt_eps * (1.0 + norm2(x)) / vn;
     const Vec xp = step_point(x, eps, v);
-    auto fp = eval_checked(F, xp, m, fevals);
-    if (!fp) {
-        return make_error<Vec>(fp.error());
-    }
-    Vec jv = sub(*fp, Fx);
-    const double inv = 1.0 / eps;
-    for (double& e : jv) {
-        e *= inv;
-    }
-    return jv;
+    return eval_checked(F, xp, m, fevals).and_then([&](const auto& fp) -> Result<Vec> {
+        Vec jv = sub(fp, Fx);
+        const double inv = 1.0 / eps;
+        for (double& e : jv) {
+            e *= inv;
+        }
+        return std::move(jv);
+    });
 }
 
 using ports::ILinearSolver;
@@ -279,99 +276,103 @@ struct LineSearch {
         return x;
     }
     const double target = rtol * bnorm;
-    for (std::size_t restart = 0; restart <= max_restarts; ++restart) {
+    return try_find_first(std::views::iota(0UZ, max_restarts + 1), [&](std::size_t restart) -> Result<std::optional<Vec>> {
         Vec r;
-        if (restart == 0) {
-            r = b;  // since x == 0
-        } else {
-            auto Ax = A(x);
-            if (!Ax) {
-                return make_error<Vec>(Ax.error());
-            }
-            r = sub(b, *Ax);
-        }
-        const double beta = norm2(r);
-        if (beta <= target) {
-            return x;
-        }
-        std::vector<Vec> V;
-        V.reserve(m + 1);
-        V.push_back(scale(r, 1.0 / beta));
-        std::vector<Vec> H(m, Vec(m + 1, 0.0));  // H[col][row]
-        Vec cs(m, 0.0);
-        Vec sn(m, 0.0);
-        Vec g(m + 1, 0.0);
-        g[0] = beta;
-        std::size_t kdim = 0;
-        for (std::size_t k = 0; k < m; ++k) {
-            auto w_ = A(V[k]);
-            if (!w_) {
-                return make_error<Vec>(w_.error());
-            }
-            Vec w = std::move(*w_);
-            for (std::size_t i = 0; i <= k; ++i) {
-                const double hik = dot(w, V[i]);
-                H[k][i] = hik;
-                axpy(w, -hik, V[i]);
-            }
-            const double hkp = norm2(w);
-            H[k][k + 1] = hkp;
-            const bool lucky = !(hkp > 1e-14 * beta);
-            if (!lucky) {
-                V.push_back(scale(w, 1.0 / hkp));
-            }
-            // Apply the previously computed Givens rotations to column k.
-            for (std::size_t i = 0; i < k; ++i) {
-                const double t = H[k][i];
-                H[k][i] = cs[i] * t + sn[i] * H[k][i + 1];
-                H[k][i + 1] = -sn[i] * t + cs[i] * H[k][i + 1];
-            }
-            // New rotation to annihilate the sub-diagonal H[k][k+1].
-            const double h0 = H[k][k];
-            const double h1 = H[k][k + 1];
-            const double denom = std::hypot(h0, h1);
-            if (denom == 0.0) {
-                cs[k] = 1.0;
-                sn[k] = 0.0;
+        const auto branch = [&]() -> Result<void> {
+            if (restart == 0) {
+                r = b;  // since x == 0
             } else {
-                cs[k] = h0 / denom;
-                sn[k] = h1 / denom;
+                return A(x).transform([&](const auto& Ax) { r = sub(b, Ax); });
             }
-            H[k][k] = cs[k] * h0 + sn[k] * h1;
-            H[k][k + 1] = 0.0;
-            const double g0 = g[k];
-            g[k] = cs[k] * g0;
-            g[k + 1] = -sn[k] * g0;
-            kdim = k + 1;
-            if (std::abs(g[k + 1]) <= target || lucky) {
-                break;
+            return {};
+        };
+        return branch().and_then([&]() -> Result<std::optional<Vec>> {
+            const double beta = norm2(r);
+            if (beta <= target) {
+                return x;
             }
+            std::vector<Vec> V;
+            V.reserve(m + 1);
+            V.push_back(scale(r, 1.0 / beta));
+            std::vector<Vec> H(m, Vec(m + 1, 0.0));  // H[col][row]
+            Vec cs(m, 0.0);
+            Vec sn(m, 0.0);
+            Vec g(m + 1, 0.0);
+            g[0] = beta;
+            std::size_t kdim = 0;
+            return try_find_first(std::views::iota(0UZ, m), [&](std::size_t k) -> Result<std::optional<bool>> {
+                return A(V[k]).and_then([&](auto w_) -> Result<std::optional<bool>> {
+                    Vec w = std::move(w_);
+                    for (std::size_t i = 0; i <= k; ++i) {
+                        const double hik = dot(w, V[i]);
+                        H[k][i] = hik;
+                        axpy(w, -hik, V[i]);
+                    }
+                    const double hkp = norm2(w);
+                    H[k][k + 1] = hkp;
+                    const bool lucky = !(hkp > 1e-14 * beta);
+                    if (!lucky) {
+                        V.push_back(scale(w, 1.0 / hkp));
+                    }
+                    // Apply the previously computed Givens rotations to column k.
+                    for (std::size_t i = 0; i < k; ++i) {
+                        const double t = H[k][i];
+                        H[k][i] = cs[i] * t + sn[i] * H[k][i + 1];
+                        H[k][i + 1] = -sn[i] * t + cs[i] * H[k][i + 1];
+                    }
+                    // New rotation to annihilate the sub-diagonal H[k][k+1].
+                    const double h0 = H[k][k];
+                    const double h1 = H[k][k + 1];
+                    const double denom = std::hypot(h0, h1);
+                    if (denom == 0.0) {
+                        cs[k] = 1.0;
+                        sn[k] = 0.0;
+                    } else {
+                        cs[k] = h0 / denom;
+                        sn[k] = h1 / denom;
+                    }
+                    H[k][k] = cs[k] * h0 + sn[k] * h1;
+                    H[k][k + 1] = 0.0;
+                    const double g0 = g[k];
+                    g[k] = cs[k] * g0;
+                    g[k + 1] = -sn[k] * g0;
+                    kdim = k + 1;
+                    if (std::abs(g[k + 1]) <= target || lucky) {
+                        return true;
+                    }
+                    return {};
+                });
+            }).and_then([&](const auto&) -> Result<std::optional<Vec>> {
+                // Solve the kdim x kdim upper-triangular least-squares system R y = g.
+                Vec y(kdim, 0.0);
+                for (std::size_t i = kdim; i-- > 0;) {
+                    double s = g[i];
+                    for (std::size_t j = i + 1; j < kdim; ++j) {
+                        s = std::fma(-H[j][i], y[j], s);
+                    }
+                    const double diag = H[i][i];
+                    if (diag == 0.0) {
+                        break;  // breakdown: keep the partial update accumulated so far
+                    }
+                    y[i] = s / diag;
+                }
+                for (std::size_t j = 0; j < kdim; ++j) {
+                    axpy(x, y[j], V[j]);
+                }
+                return A(x).and_then([&](const auto& Ax) -> Result<std::optional<Vec>> {
+                    if (norm2(sub(b, Ax)) <= target) {
+                        return std::move(x);
+                    }
+                    return {};
+                });
+            });
+        });
+    }).and_then([&](auto decided) -> Result<Vec> {
+        if (decided) {
+            return *std::move(decided);
         }
-        // Solve the kdim x kdim upper-triangular least-squares system R y = g.
-        Vec y(kdim, 0.0);
-        for (std::size_t i = kdim; i-- > 0;) {
-            double s = g[i];
-            for (std::size_t j = i + 1; j < kdim; ++j) {
-                s = std::fma(-H[j][i], y[j], s);
-            }
-            const double diag = H[i][i];
-            if (diag == 0.0) {
-                break;  // breakdown: keep the partial update accumulated so far
-            }
-            y[i] = s / diag;
-        }
-        for (std::size_t j = 0; j < kdim; ++j) {
-            axpy(x, y[j], V[j]);
-        }
-        auto Ax = A(x);
-        if (!Ax) {
-            return make_error<Vec>(Ax.error());
-        }
-        if (norm2(sub(b, *Ax)) <= target) {
-            return x;
-        }
-    }
-    return x;  // best inexact step
+        return std::move(x);  // best inexact step
+    });
 }
 
 // A provider of the dense n x n Jacobian at (x, Fx): analytic wrappers ignore Fx, the
@@ -390,57 +391,59 @@ using JacProvider = std::function<Result<Vec>(std::span<const double>, std::span
     if (n == 0 || !all_finite(x0)) {
         return make_error<SolveResult>(MathError::domain_error);
     }
-    if (const auto ok = check_options(opts); !ok) {
-        return make_error<SolveResult>(ok.error());
-    }
-    if (n > kMaxDenseUnknowns) {
-        return make_error<SolveResult>(MathError::not_implemented);
-    }
-    std::size_t fevals = 0;
-    Vec x(x0.begin(), x0.end());
-    auto Fx_ = eval_checked(F, x, n, fevals);
-    if (!Fx_) {
-        return make_error<SolveResult>(Fx_.error());
-    }
-    Vec Fx = std::move(*Fx_);
-    double fnorm = norm2(Fx);
-    Vec J;
-    bool have_J = false;
-    for (std::size_t it = 0; it < opts.max_iter; ++it) {
-        if (fnorm <= opts.tol) {
-            return SolveResult{std::move(x), fnorm, it, true, fevals};
+    return check_options(opts).and_then([&]() -> Result<SolveResult> {
+        if (n > kMaxDenseUnknowns) {
+            return make_error<SolveResult>(MathError::not_implemented);
         }
-        const bool refresh_now = refresh >= 1 && (it % refresh == 0);
-        if (!have_J || refresh_now) {
-            auto Jr = jac(x, Fx, fevals);
-            if (!Jr) {
-                // A singular/failed Jacobian at the start point is a domain_error; once
-                // iterating it is a breakdown -> stop with the best iterate so far.
-                if (!have_J) {
-                    return make_error<SolveResult>(Jr.error());
+        std::size_t fevals = 0;
+        Vec x(x0.begin(), x0.end());
+        return eval_checked(F, x, n, fevals).and_then([&](auto Fx_) -> Result<SolveResult> {
+            Vec Fx = std::move(Fx_);
+            double fnorm = norm2(Fx);
+            Vec J;
+            bool have_J = false;
+            return try_find_first(std::views::iota(0UZ, opts.max_iter), [&](std::size_t it) -> Result<std::optional<SolveResult>> {
+                if (fnorm <= opts.tol) {
+                    return SolveResult{std::move(x), fnorm, it, true, fevals};
                 }
-                return SolveResult{std::move(x), fnorm, it, false, fevals};
-            }
-            J = std::move(*Jr);
-            have_J = true;
-        }
-        Vec rhs = scale(Fx, -1.0);
-        auto step = solve_step(linear, J, rhs);
-        if (!step) {
-            return SolveResult{std::move(x), fnorm, it, false, fevals};  // singular
-        }
-        auto ls = line_search(F, x, *step, fnorm, n, opts, fevals);
-        if (!ls.ok) {
-            return SolveResult{std::move(x), fnorm, it, false, fevals};  // stagnation
-        }
-        x = std::move(ls.x_new);
-        Fx = std::move(ls.F_new);
-        fnorm = ls.fnorm;
-    }
-    // The convergence test sits at the loop TOP, so an iterate that first meets tolerance on
-    // the final permitted iteration would exit here — re-check the residual so it is reported
-    // converged rather than falsely converged=false.
-    return SolveResult{std::move(x), fnorm, opts.max_iter, fnorm <= opts.tol, fevals};
+                const bool refresh_now = refresh >= 1 && (it % refresh == 0);
+                if (!have_J || refresh_now) {
+                    auto Jr = jac(x, Fx, fevals);
+                    if (!Jr) {
+                        // A singular/failed Jacobian at the start point is a domain_error; once
+                        // iterating it is a breakdown -> stop with the best iterate so far.
+                        if (!have_J) {
+                            return make_error<std::optional<SolveResult>>(Jr.error());
+                        }
+                        return SolveResult{std::move(x), fnorm, it, false, fevals};
+                    }
+                    J = std::move(*Jr);
+                    have_J = true;
+                }
+                Vec rhs = scale(Fx, -1.0);
+                auto step = solve_step(linear, J, rhs);
+                if (!step) {
+                    return SolveResult{std::move(x), fnorm, it, false, fevals};  // singular
+                }
+                auto ls = line_search(F, x, *step, fnorm, n, opts, fevals);
+                if (!ls.ok) {
+                    return SolveResult{std::move(x), fnorm, it, false, fevals};  // stagnation
+                }
+                x = std::move(ls.x_new);
+                Fx = std::move(ls.F_new);
+                fnorm = ls.fnorm;
+                return {};
+            }).and_then([&](auto decided) -> Result<SolveResult> {
+                if (decided) {
+                    return *std::move(decided);
+                }
+                // The convergence test sits at the loop TOP, so an iterate that first meets tolerance on
+                // the final permitted iteration would exit here — re-check the residual so it is reported
+                // converged rather than falsely converged=false.
+                return SolveResult{std::move(x), fnorm, opts.max_iter, fnorm <= opts.tol, fevals};
+            });
+        });
+    });
 }
 
 [[nodiscard]] auto dense_family(const ResidualFn& F, const JacProvider& jac, std::span<const double> x0, const Options& opts,
@@ -504,58 +507,57 @@ auto newton_scalar(const std::function<double(double)>& f, const std::function<d
     if (!std::isfinite(x0) || !f) {
         return make_error<ScalarResult>(MathError::domain_error);
     }
-    if (const auto ok = detail::check_options(opts); !ok) {
-        return make_error<ScalarResult>(ok.error());
-    }
-    // As the norm of a vector of one entry.
-    const auto size = [](double v) { return std::sqrt(v * v); };
-    ScalarResult r{.x = x0};
-    double value = f(x0);
-    if (!std::isfinite(value)) {
-        return make_error<ScalarResult>(MathError::domain_error);
-    }
-    r.residual = size(value);
-    const auto slope_at = [&](double x, double fx) -> double {
-        if (slope) {
-            return slope(x);
-        }
-        const double h = opts.fd_step * (1.0 + std::abs(x));
-        return opts.central_diff ? (f(x + h) - f(x - h)) * (1.0 / (2.0 * h)) : (f(x + h) - fx) * (1.0 / h);
-    };
-    for (; r.iterations < opts.max_iter; ++r.iterations) {
-        if (r.residual <= opts.tol) {
-            r.converged = true;
-            return r;
-        }
-        const double d = slope_at(r.x, value);
-        if (!std::isfinite(d) && r.iterations == 0) {
+    return detail::check_options(opts).and_then([&]() -> Result<ScalarResult> {
+        // As the norm of a vector of one entry.
+        const auto size = [](double v) { return std::sqrt(v * v); };
+        ScalarResult r{.x = x0};
+        double value = f(x0);
+        if (!std::isfinite(value)) {
             return make_error<ScalarResult>(MathError::domain_error);
         }
-        const double step = -value / d;
-        if (!std::isfinite(d) || !std::isfinite(step)) {
-            return r;
-        }
-        // The first of the halvings that decreases |f| enough.
-        bool moved = false;
-        double lambda = 1.0;
-        const std::size_t halvings = opts.line_search ? opts.max_backtrack : 0;
-        for (std::size_t k = 0; k <= halvings && !moved; ++k) {
-            const double x = std::fma(lambda, step, r.x);
-            const double fx = std::isfinite(x) ? f(x) : x;
-            if (std::isfinite(fx) && (!opts.line_search || size(fx) <= (1.0 - opts.armijo_alpha * lambda) * r.residual)) {
-                r.x = x;
-                value = fx;
-                r.residual = size(fx);
-                moved = true;
+        r.residual = size(value);
+        const auto slope_at = [&](double x, double fx) -> double {
+            if (slope) {
+                return slope(x);
             }
-            lambda *= opts.armijo_reduction;
+            const double h = opts.fd_step * (1.0 + std::abs(x));
+            return opts.central_diff ? (f(x + h) - f(x - h)) * (1.0 / (2.0 * h)) : (f(x + h) - fx) * (1.0 / h);
+        };
+        for (; r.iterations < opts.max_iter; ++r.iterations) {
+            if (r.residual <= opts.tol) {
+                r.converged = true;
+                return std::move(r);
+            }
+            const double d = slope_at(r.x, value);
+            if (!std::isfinite(d) && r.iterations == 0) {
+                return make_error<ScalarResult>(MathError::domain_error);
+            }
+            const double step = -value / d;
+            if (!std::isfinite(d) || !std::isfinite(step)) {
+                return std::move(r);
+            }
+            // The first of the halvings that decreases |f| enough.
+            bool moved = false;
+            double lambda = 1.0;
+            const std::size_t halvings = opts.line_search ? opts.max_backtrack : 0;
+            for (std::size_t k = 0; k <= halvings && !moved; ++k) {
+                const double x = std::fma(lambda, step, r.x);
+                const double fx = std::isfinite(x) ? f(x) : x;
+                if (std::isfinite(fx) && (!opts.line_search || size(fx) <= (1.0 - opts.armijo_alpha * lambda) * r.residual)) {
+                    r.x = x;
+                    value = fx;
+                    r.residual = size(fx);
+                    moved = true;
+                }
+                lambda *= opts.armijo_reduction;
+            }
+            if (!moved) {
+                return std::move(r);
+            }
         }
-        if (!moved) {
-            return r;
-        }
-    }
-    r.converged = r.residual <= opts.tol;
-    return r;
+        r.converged = r.residual <= opts.tol;
+        return std::move(r);
+    });
 }
 
 auto chord(const ResidualFn& F, std::span<const double> x0,
@@ -620,88 +622,85 @@ auto broyden_steps(const detail::ILinearSolver& linear, const ResidualFn& F, std
     if (n == 0 || !detail::all_finite(x0)) {
         return make_error<SolveResult>(MathError::domain_error);
     }
-    if (const auto ok = detail::check_options(opts); !ok) {
-        return make_error<SolveResult>(ok.error());
-    }
-    if (n > kMaxDenseUnknowns) {
-        return make_error<SolveResult>(MathError::not_implemented);
-    }
-    std::size_t fevals = 0;
-    Vec x(x0.begin(), x0.end());
-    auto Fx_ = detail::eval_checked(F, x, n, fevals);
-    if (!Fx_) {
-        return make_error<SolveResult>(Fx_.error());
-    }
-    Vec Fx = std::move(*Fx_);
-    double fnorm = detail::norm2(Fx);
+    return detail::check_options(opts).and_then([&]() -> Result<SolveResult> {
+        if (n > kMaxDenseUnknowns) {
+            return make_error<SolveResult>(MathError::not_implemented);
+        }
+        std::size_t fevals = 0;
+        Vec x(x0.begin(), x0.end());
+        return detail::eval_checked(F, x, n, fevals).and_then([&](auto Fx_) -> Result<SolveResult> {
+            Vec Fx = std::move(Fx_);
+            double fnorm = detail::norm2(Fx);
 
-    // Seed H ~ J(x0)^{-1}; fall back to the identity when J0 is singular.
-    Vec H(n * n, 0.0);
-    {
-        auto J0 = detail::fd_jacobian(F, x, Fx, opts.fd_step, opts.central_diff, fevals);
-        std::optional<Vec> Hopt = J0 ? detail::invert(linear, *J0, n) : std::nullopt;
-        if (Hopt) {
-            H = std::move(*Hopt);
-        } else {
-            for (std::size_t i = 0; i < n; ++i) {
-                H[i * n + i] = 1.0;
+            // Seed H ~ J(x0)^{-1}; fall back to the identity when J0 is singular.
+            Vec H(n * n, 0.0);
+            {
+                auto J0 = detail::fd_jacobian(F, x, Fx, opts.fd_step, opts.central_diff, fevals);
+                std::optional<Vec> Hopt = J0 ? detail::invert(linear, *J0, n) : std::nullopt;
+                if (Hopt) {
+                    H = std::move(*Hopt);
+                } else {
+                    for (std::size_t i = 0; i < n; ++i) {
+                        H[i * n + i] = 1.0;
+                    }
+                }
             }
-        }
-    }
 
-    for (std::size_t it = 0; it < opts.max_iter; ++it) {
-        if (fnorm <= opts.tol) {
-            return SolveResult{std::move(x), fnorm, it, true, fevals};
-        }
-        // Quasi-Newton direction d = -H F.
-        Vec d = detail::matvec(H, Fx, n);
-        for (double& e : d) {
-            e = -e;
-        }
-        auto ls = detail::line_search(F, x, d, fnorm, n, opts, fevals);
-        if (!ls.ok) {
-            return SolveResult{std::move(x), fnorm, it, false, fevals};
-        }
-        Vec s = detail::sub(ls.x_new, x);     // s = x_new - x = lambda*d
-        Vec y = detail::sub(ls.F_new, Fx);    // y = F_new - F
-        Vec Hy = detail::matvec(H, y, n);
-        Vec u = detail::sub(s, Hy);           // s - H y
-        if (variant == BroydenVariant::good) {
-            const double denom = detail::dot(s, Hy);  // s^T H y
-            if (std::abs(denom) > 1e-300) {
-                // sTH_j = sum_i s_i H[i][j]  (row vector s^T H)
-                Vec sTH(n, 0.0);
-                for (std::size_t i = 0; i < n; ++i) {
-                    const double si = s[i];
-                    for (std::size_t j = 0; j < n; ++j) {
-                        sTH[j] = std::fma(si, H[i * n + j], sTH[j]);
+            for (std::size_t it = 0; it < opts.max_iter; ++it) {
+                if (fnorm <= opts.tol) {
+                    return SolveResult{std::move(x), fnorm, it, true, fevals};
+                }
+                // Quasi-Newton direction d = -H F.
+                Vec d = detail::matvec(H, Fx, n);
+                for (double& e : d) {
+                    e = -e;
+                }
+                auto ls = detail::line_search(F, x, d, fnorm, n, opts, fevals);
+                if (!ls.ok) {
+                    return SolveResult{std::move(x), fnorm, it, false, fevals};
+                }
+                Vec s = detail::sub(ls.x_new, x);     // s = x_new - x = lambda*d
+                Vec y = detail::sub(ls.F_new, Fx);    // y = F_new - F
+                Vec Hy = detail::matvec(H, y, n);
+                Vec u = detail::sub(s, Hy);           // s - H y
+                if (variant == BroydenVariant::good) {
+                    const double denom = detail::dot(s, Hy);  // s^T H y
+                    if (std::abs(denom) > 1e-300) {
+                        // sTH_j = sum_i s_i H[i][j]  (row vector s^T H)
+                        Vec sTH(n, 0.0);
+                        for (std::size_t i = 0; i < n; ++i) {
+                            const double si = s[i];
+                            for (std::size_t j = 0; j < n; ++j) {
+                                sTH[j] = std::fma(si, H[i * n + j], sTH[j]);
+                            }
+                        }
+                        const double inv = 1.0 / denom;
+                        for (std::size_t i = 0; i < n; ++i) {
+                            const double ui = u[i] * inv;
+                            for (std::size_t j = 0; j < n; ++j) {
+                                H[i * n + j] = std::fma(ui, sTH[j], H[i * n + j]);
+                            }
+                        }
+                    }
+                } else {
+                    const double denom = detail::dot(y, y);  // y^T y
+                    if (denom > 1e-300) {
+                        const double inv = 1.0 / denom;
+                        for (std::size_t i = 0; i < n; ++i) {
+                            const double ui = u[i] * inv;
+                            for (std::size_t j = 0; j < n; ++j) {
+                                H[i * n + j] = std::fma(ui, y[j], H[i * n + j]);
+                            }
+                        }
                     }
                 }
-                const double inv = 1.0 / denom;
-                for (std::size_t i = 0; i < n; ++i) {
-                    const double ui = u[i] * inv;
-                    for (std::size_t j = 0; j < n; ++j) {
-                        H[i * n + j] = std::fma(ui, sTH[j], H[i * n + j]);
-                    }
-                }
+                x = std::move(ls.x_new);
+                Fx = std::move(ls.F_new);
+                fnorm = ls.fnorm;
             }
-        } else {
-            const double denom = detail::dot(y, y);  // y^T y
-            if (denom > 1e-300) {
-                const double inv = 1.0 / denom;
-                for (std::size_t i = 0; i < n; ++i) {
-                    const double ui = u[i] * inv;
-                    for (std::size_t j = 0; j < n; ++j) {
-                        H[i * n + j] = std::fma(ui, y[j], H[i * n + j]);
-                    }
-                }
-            }
-        }
-        x = std::move(ls.x_new);
-        Fx = std::move(ls.F_new);
-        fnorm = ls.fnorm;
-    }
-    return SolveResult{std::move(x), fnorm, opts.max_iter, fnorm <= opts.tol, fevals};
+            return SolveResult{std::move(x), fnorm, opts.max_iter, fnorm <= opts.tol, fevals};
+        });
+    });
 }
 }  // namespace
 
@@ -718,62 +717,59 @@ auto newton_krylov(const ResidualFn& F, std::span<const double> x0,
     if (n == 0 || !detail::all_finite(x0)) {
         return make_error<SolveResult>(MathError::domain_error);
     }
-    if (const auto ok = detail::check_options(opts); !ok) {
-        return make_error<SolveResult>(ok.error());
-    }
-    std::size_t fevals = 0;
-    Vec x(x0.begin(), x0.end());
-    auto Fx_ = detail::eval_checked(F, x, n, fevals);
-    if (!Fx_) {
-        return make_error<SolveResult>(Fx_.error());
-    }
-    Vec Fx = std::move(*Fx_);
-    double fnorm = detail::norm2(Fx);
+    return detail::check_options(opts).and_then([&]() -> Result<SolveResult> {
+        std::size_t fevals = 0;
+        Vec x(x0.begin(), x0.end());
+        return detail::eval_checked(F, x, n, fevals).and_then([&](auto Fx_) -> Result<SolveResult> {
+            Vec Fx = std::move(Fx_);
+            double fnorm = detail::norm2(Fx);
 
-    // A Krylov space has at most n dimensions, and each one stores a vector.
-    const std::size_t m =
-        std::min({krylov_dim == 0 ? std::size_t{30} : krylov_dim, n, std::size_t{500}});
-    constexpr double eta_max = 0.9;
-    constexpr double gamma = 0.9;
-    double eta = 0.5;  // initial forcing term
+            // A Krylov space has at most n dimensions, and each one stores a vector.
+            const std::size_t m =
+                std::min({krylov_dim == 0 ? std::size_t{30} : krylov_dim, n, std::size_t{500}});
+            constexpr double eta_max = 0.9;
+            constexpr double gamma = 0.9;
+            double eta = 0.5;  // initial forcing term
 
-    for (std::size_t it = 0; it < opts.max_iter; ++it) {
-        if (fnorm <= opts.tol) {
-            return SolveResult{std::move(x), fnorm, it, true, fevals};
-        }
-        // Matrix-free operator v |-> J(x) v via a finite-difference directional derivative.
-        const detail::LinOp A = [&](std::span<const double> v) -> Result<Vec> {
-            return detail::jv_product(F, x, Fx, v, fevals);
-        };
-        const Vec b = detail::scale(Fx, -1.0);  // solve J s = -F
-        auto step = detail::gmres(A, b, m, eta, /*max_restarts=*/2);
-        if (!step) {
-            // Non-finite Jv breakdown inside the inner solve -> stop with best iterate.
-            return SolveResult{std::move(x), fnorm, it, false, fevals};
-        }
-        auto ls = detail::line_search(F, x, *step, fnorm, n, opts, fevals);
-        if (!ls.ok) {
-            return SolveResult{std::move(x), fnorm, it, false, fevals};
-        }
-        const double fnorm_old = fnorm;
-        x = std::move(ls.x_new);
-        Fx = std::move(ls.F_new);
-        fnorm = ls.fnorm;
+            for (std::size_t it = 0; it < opts.max_iter; ++it) {
+                if (fnorm <= opts.tol) {
+                    return SolveResult{std::move(x), fnorm, it, true, fevals};
+                }
+                // Matrix-free operator v |-> J(x) v via a finite-difference directional derivative.
+                const detail::LinOp A = [&](std::span<const double> v) -> Result<Vec> {
+                    return detail::jv_product(F, x, Fx, v, fevals);
+                };
+                const Vec b = detail::scale(Fx, -1.0);  // solve J s = -F
+                auto step = detail::gmres(A, b, m, eta, /*max_restarts=*/2);
+                if (!step) {
+                    // Non-finite Jv breakdown inside the inner solve -> stop with best iterate.
+                    return SolveResult{std::move(x), fnorm, it, false, fevals};
+                }
+                auto ls = detail::line_search(F, x, *step, fnorm, n, opts, fevals);
+                if (!ls.ok) {
+                    return SolveResult{std::move(x), fnorm, it, false, fevals};
+                }
+                const double fnorm_old = fnorm;
+                x = std::move(ls.x_new);
+                Fx = std::move(ls.F_new);
+                fnorm = ls.fnorm;
 
-        // Eisenstat-Walker Choice 2 update with the two standard safeguards.
-        double eta_new = gamma * (fnorm / fnorm_old) * (fnorm / fnorm_old);
-        const double eta_safe = gamma * eta * eta;
-        if (eta_safe > 0.1) {
-            eta_new = std::max(eta_new, eta_safe);
-        }
-        eta = std::min(eta_max, eta_new);
-        // Avoid oversolving near convergence: never demand more than ~0.5*tol/||F||.
-        if (fnorm > 0.0) {
-            eta = std::max(eta, 0.5 * opts.tol / fnorm);
-        }
-        eta = std::min(eta, eta_max);
-    }
-    return SolveResult{std::move(x), fnorm, opts.max_iter, fnorm <= opts.tol, fevals};
+                // Eisenstat-Walker Choice 2 update with the two standard safeguards.
+                double eta_new = gamma * (fnorm / fnorm_old) * (fnorm / fnorm_old);
+                const double eta_safe = gamma * eta * eta;
+                if (eta_safe > 0.1) {
+                    eta_new = std::max(eta_new, eta_safe);
+                }
+                eta = std::min(eta_max, eta_new);
+                // Avoid oversolving near convergence: never demand more than ~0.5*tol/||F||.
+                if (fnorm > 0.0) {
+                    eta = std::max(eta, 0.5 * opts.tol / fnorm);
+                }
+                eta = std::min(eta, eta_max);
+            }
+            return SolveResult{std::move(x), fnorm, opts.max_iter, fnorm <= opts.tol, fevals};
+        });
+    });
 }
 
 namespace {
@@ -783,105 +779,100 @@ auto anderson_steps(const detail::ILinearSolver& linear, const ResidualFn& g, st
     if (n == 0 || !detail::all_finite(x0)) {
         return make_error<SolveResult>(MathError::domain_error);
     }
-    if (const auto ok = detail::check_options(opts); !ok) {
-        return make_error<SolveResult>(ok.error());
-    }
-    std::size_t fevals = 0;
-    Vec x(x0.begin(), x0.end());
+    return detail::check_options(opts).and_then([&]() -> Result<SolveResult> {
+        std::size_t fevals = 0;
+        Vec x(x0.begin(), x0.end());
 
-    // No more than n differences can be independent, and depth + 1 cannot wrap.
-    const std::size_t depth = std::min({window, n, std::size_t{64}});
+        // No more than n differences can be independent, and depth + 1 cannot wrap.
+        const std::size_t depth = std::min({window, n, std::size_t{64}});
 
-    // History of g-values and residuals f = g(x) - x, capped to window+1 columns.
-    std::deque<Vec> gh;
-    std::deque<Vec> fh;
+        // History of g-values and residuals f = g(x) - x, capped to window+1 columns.
+        std::deque<Vec> gh;
+        std::deque<Vec> fh;
 
-    const auto residual = [&](const Vec& xv) -> Result<std::pair<Vec, Vec>> {
-        auto gv = detail::eval_checked(g, xv, n, fevals);
-        if (!gv) {
-            return make_error<std::pair<Vec, Vec>>(gv.error());
-        }
-        Vec f = detail::sub(*gv, xv);
-        return std::pair<Vec, Vec>{std::move(*gv), std::move(f)};
-    };
+        const auto residual = [&](const Vec& xv) -> Result<std::pair<Vec, Vec>> {
+            return detail::eval_checked(g, xv, n, fevals).and_then([&](auto gv) -> Result<std::pair<Vec, Vec>> {
+                Vec f = detail::sub(gv, xv);
+                return std::pair<Vec, Vec>{std::move(gv), std::move(f)};
+            });
+        };
 
-    auto first = residual(x);
-    if (!first) {
-        return make_error<SolveResult>(first.error());
-    }
-    gh.push_back(std::move(first->first));
-    fh.push_back(std::move(first->second));
-    double fnorm = detail::norm2(fh.back());
+        return residual(x).and_then([&](auto first) -> Result<SolveResult> {
+            gh.push_back(std::move(first.first));
+            fh.push_back(std::move(first.second));
+            double fnorm = detail::norm2(fh.back());
 
-    for (std::size_t it = 0; it < opts.max_iter; ++it) {
-        if (fnorm <= opts.tol) {
-            return SolveResult{std::move(x), fnorm, it, true, fevals};
-        }
-        const Vec& g_k = gh.back();
-        const Vec& f_k = fh.back();
-        const std::size_t hist = fh.size() - 1;             // available difference columns
-        const std::size_t mk = std::min(depth, hist);       // mixing depth this step
-
-        Vec x_next;
-        if (mk == 0) {
-            x_next = g_k;  // plain Picard step
-        } else {
-            // Build difference matrices over the last mk+1 history entries:
-            //   dF columns: f_{j+1} - f_j     (n x mk)
-            //   dG columns: g_{j+1} - g_j     (n x mk)
-            const std::size_t base = fh.size() - mk - 1;
-            std::vector<Vec> dF(mk);
-            std::vector<Vec> dG(mk);
-            for (std::size_t c = 0; c < mk; ++c) {
-                dF[c] = detail::sub(fh[base + c + 1], fh[base + c]);
-                dG[c] = detail::sub(gh[base + c + 1], gh[base + c]);
-            }
-            // Normal equations (dF^T dF + mu I) gamma = dF^T f_k, mu a tiny Tikhonov term.
-            Vec ATA(mk * mk, 0.0);
-            Vec ATb(mk, 0.0);
-            for (std::size_t a = 0; a < mk; ++a) {
-                for (std::size_t bcol = 0; bcol < mk; ++bcol) {
-                    ATA[a * mk + bcol] = detail::dot(dF[a], dF[bcol]);
+            for (std::size_t it = 0; it < opts.max_iter; ++it) {
+                if (fnorm <= opts.tol) {
+                    return SolveResult{std::move(x), fnorm, it, true, fevals};
                 }
-                ATb[a] = detail::dot(dF[a], f_k);
-            }
-            double tr = 0.0;
-            for (std::size_t a = 0; a < mk; ++a) {
-                tr += ATA[a * mk + a];
-            }
-            const double mu = 1e-12 * (tr > 0.0 ? tr : 1.0);
-            for (std::size_t a = 0; a < mk; ++a) {
-                ATA[a * mk + a] += mu;
-            }
-            auto gam = detail::solve_step(linear, ATA, ATb);
-            if (!gam) {
-                x_next = g_k;  // ill-conditioned mixing -> safe Picard fallback
-            } else {
-                // x_{k+1} = g_k - sum_c gamma_c dG_c.
-                x_next = g_k;
-                for (std::size_t c = 0; c < mk; ++c) {
-                    detail::axpy(x_next, -(*gam)[c], dG[c]);
-                }
-            }
-        }
+                const Vec& g_k = gh.back();
+                const Vec& f_k = fh.back();
+                const std::size_t hist = fh.size() - 1;             // available difference columns
+                const std::size_t mk = std::min(depth, hist);       // mixing depth this step
 
-        if (!detail::all_finite(x_next)) {
-            return SolveResult{std::move(x), fnorm, it, false, fevals};  // breakdown
-        }
-        auto nxt = residual(x_next);
-        if (!nxt) {
-            return SolveResult{std::move(x), fnorm, it, false, fevals};
-        }
-        x = std::move(x_next);
-        gh.push_back(std::move(nxt->first));
-        fh.push_back(std::move(nxt->second));
-        while (fh.size() > depth + 1) {
-            fh.pop_front();
-            gh.pop_front();
-        }
-        fnorm = detail::norm2(fh.back());
-    }
-    return SolveResult{std::move(x), fnorm, opts.max_iter, fnorm <= opts.tol, fevals};
+                Vec x_next;
+                if (mk == 0) {
+                    x_next = g_k;  // plain Picard step
+                } else {
+                    // Build difference matrices over the last mk+1 history entries:
+                    //   dF columns: f_{j+1} - f_j     (n x mk)
+                    //   dG columns: g_{j+1} - g_j     (n x mk)
+                    const std::size_t base = fh.size() - mk - 1;
+                    std::vector<Vec> dF(mk);
+                    std::vector<Vec> dG(mk);
+                    for (std::size_t c = 0; c < mk; ++c) {
+                        dF[c] = detail::sub(fh[base + c + 1], fh[base + c]);
+                        dG[c] = detail::sub(gh[base + c + 1], gh[base + c]);
+                    }
+                    // Normal equations (dF^T dF + mu I) gamma = dF^T f_k, mu a tiny Tikhonov term.
+                    Vec ATA(mk * mk, 0.0);
+                    Vec ATb(mk, 0.0);
+                    for (std::size_t a = 0; a < mk; ++a) {
+                        for (std::size_t bcol = 0; bcol < mk; ++bcol) {
+                            ATA[a * mk + bcol] = detail::dot(dF[a], dF[bcol]);
+                        }
+                        ATb[a] = detail::dot(dF[a], f_k);
+                    }
+                    double tr = 0.0;
+                    for (std::size_t a = 0; a < mk; ++a) {
+                        tr += ATA[a * mk + a];
+                    }
+                    const double mu = 1e-12 * (tr > 0.0 ? tr : 1.0);
+                    for (std::size_t a = 0; a < mk; ++a) {
+                        ATA[a * mk + a] += mu;
+                    }
+                    auto gam = detail::solve_step(linear, ATA, ATb);
+                    if (!gam) {
+                        x_next = g_k;  // ill-conditioned mixing -> safe Picard fallback
+                    } else {
+                        // x_{k+1} = g_k - sum_c gamma_c dG_c.
+                        x_next = g_k;
+                        for (std::size_t c = 0; c < mk; ++c) {
+                            detail::axpy(x_next, -(*gam)[c], dG[c]);
+                        }
+                    }
+                }
+
+                if (!detail::all_finite(x_next)) {
+                    return SolveResult{std::move(x), fnorm, it, false, fevals};  // breakdown
+                }
+                auto nxt = residual(x_next);
+                if (!nxt) {
+                    return SolveResult{std::move(x), fnorm, it, false, fevals};
+                }
+                x = std::move(x_next);
+                gh.push_back(std::move(nxt->first));
+                fh.push_back(std::move(nxt->second));
+                while (fh.size() > depth + 1) {
+                    fh.pop_front();
+                    gh.pop_front();
+                }
+                fnorm = detail::norm2(fh.back());
+            }
+            return SolveResult{std::move(x), fnorm, opts.max_iter, fnorm <= opts.tol, fevals};
+        });
+    });
 }
 }  // namespace
 
@@ -904,108 +895,112 @@ using detail::Vec;
     if (n == 0 || !detail::all_finite(x0)) {
         return make_error<SolveResult>(MathError::domain_error);
     }
-    if (const auto ok = detail::check_options(opts); !ok) {
-        return make_error<SolveResult>(ok.error());
-    }
-    if (n > kMaxDenseUnknowns) {
-        return make_error<SolveResult>(MathError::not_implemented);
-    }
-    std::size_t fevals = 0;
-    Vec x(x0.begin(), x0.end());
-    Vec Fx = F(x);
-    ++fevals;
-    const std::size_t m = Fx.size();
-    if (m == 0 || m < n || !detail::all_finite(Fx)) {
-        // m < n is an under-determined least-squares problem (rank-deficient normal
-        // equations); reject up front rather than silently returning a bogus point.
-        return make_error<SolveResult>(MathError::domain_error);
-    }
-    if (m > kMaxDenseEntries / n) {
-        return make_error<SolveResult>(MathError::not_implemented);
-    }
-    double fnorm = detail::norm2(Fx);
-    double lambda = lambda0 > 0.0 ? lambda0 : 1e-3;
+    return detail::check_options(opts).and_then([&]() -> Result<SolveResult> {
+        if (n > kMaxDenseUnknowns) {
+            return make_error<SolveResult>(MathError::not_implemented);
+        }
+        std::size_t fevals = 0;
+        Vec x(x0.begin(), x0.end());
+        Vec Fx = F(x);
+        ++fevals;
+        const std::size_t m = Fx.size();
+        if (m == 0 || m < n || !detail::all_finite(Fx)) {
+            // m < n is an under-determined least-squares problem (rank-deficient normal
+            // equations); reject up front rather than silently returning a bogus point.
+            return make_error<SolveResult>(MathError::domain_error);
+        }
+        if (m > kMaxDenseEntries / n) {
+            return make_error<SolveResult>(MathError::not_implemented);
+        }
+        double fnorm = detail::norm2(Fx);
+        double lambda = lambda0 > 0.0 ? lambda0 : 1e-3;
 
-    for (std::size_t it = 0; it < opts.max_iter; ++it) {
-        auto Jr = jac(x, m, fevals);
-        if (!Jr) {
-            if (it == 0) {
-                return make_error<SolveResult>(Jr.error());
+        return try_find_first(std::views::iota(0UZ, opts.max_iter), [&](std::size_t it) -> Result<std::optional<SolveResult>> {
+            auto Jr = jac(x, m, fevals);
+            if (!Jr) {
+                if (it == 0) {
+                    return make_error<std::optional<SolveResult>>(Jr.error());
+                }
+                return SolveResult{std::move(x), fnorm, it, false, fevals};
             }
-            return SolveResult{std::move(x), fnorm, it, false, fevals};
-        }
-        const Vec& J = *Jr;  // m x n row-major
-        // Normal-equation pieces: A = J^T J (n x n), grad = J^T F (n).
-        Vec A(n * n, 0.0);
-        Vec grad(n, 0.0);
-        for (std::size_t i = 0; i < m; ++i) {
-            for (std::size_t j = 0; j < n; ++j) {
-                const double jij = J[i * n + j];
-                grad[j] = std::fma(jij, Fx[i], grad[j]);
-                for (std::size_t k = 0; k < n; ++k) {
-                    A[j * n + k] = std::fma(jij, J[i * n + k], A[j * n + k]);
+            const Vec& J = *Jr;  // m x n row-major
+            // Normal-equation pieces: A = J^T J (n x n), grad = J^T F (n).
+            Vec A(n * n, 0.0);
+            Vec grad(n, 0.0);
+            for (std::size_t i = 0; i < m; ++i) {
+                for (std::size_t j = 0; j < n; ++j) {
+                    const double jij = J[i * n + j];
+                    grad[j] = std::fma(jij, Fx[i], grad[j]);
+                    for (std::size_t k = 0; k < n; ++k) {
+                        A[j * n + k] = std::fma(jij, J[i * n + k], A[j * n + k]);
+                    }
                 }
             }
-        }
-        // Stationarity test on the gradient of ||F||^2 (== 2 J^T F).
-        double gmax = 0.0;
-        for (const double gv : grad) {
-            gmax = std::max(gmax, std::abs(gv));
-        }
-        if (fnorm <= opts.tol || gmax <= opts.tol) {
-            return SolveResult{std::move(x), fnorm, it, true, fevals};
-        }
-        // Inner damping loop: grow lambda until the trial step reduces the cost.
-        bool accepted = false;
-        for (std::size_t inner = 0; inner < 40; ++inner) {
-            Vec M = A;
-            for (std::size_t j = 0; j < n; ++j) {
-                const double djj = A[j * n + j];
-                // Marquardt scaling: (J^T J + lambda diag(J^T J)) delta = -J^T F.
-                M[j * n + j] += lambda * (djj > 0.0 ? djj : 1.0);
+            // Stationarity test on the gradient of ||F||^2 (== 2 J^T F).
+            double gmax = 0.0;
+            for (const double gv : grad) {
+                gmax = std::max(gmax, std::abs(gv));
             }
-            Vec rhs = detail::scale(grad, -1.0);
-            auto delta = detail::solve_step(linear, M, rhs);
-            if (!delta) {
-                lambda *= 4.0;  // singular damped system -> more damping
+            if (fnorm <= opts.tol || gmax <= opts.tol) {
+                return SolveResult{std::move(x), fnorm, it, true, fevals};
+            }
+            // Inner damping loop: grow lambda until the trial step reduces the cost.
+            bool accepted = false;
+            for (std::size_t inner = 0; inner < 40; ++inner) {
+                Vec M = A;
+                for (std::size_t j = 0; j < n; ++j) {
+                    const double djj = A[j * n + j];
+                    // Marquardt scaling: (J^T J + lambda diag(J^T J)) delta = -J^T F.
+                    M[j * n + j] += lambda * (djj > 0.0 ? djj : 1.0);
+                }
+                Vec rhs = detail::scale(grad, -1.0);
+                auto delta = detail::solve_step(linear, M, rhs);
+                if (!delta) {
+                    lambda *= 4.0;  // singular damped system -> more damping
+                    if (lambda > 1e18) {
+                        return SolveResult{std::move(x), fnorm, it, false, fevals};
+                    }
+                    continue;
+                }
+                Vec x_try = detail::step_point(x, 1.0, *delta);
+                if (!detail::all_finite(x_try)) {
+                    lambda *= 4.0;
+                    continue;
+                }
+                Vec F_try = F(x_try);
+                ++fevals;
+                if (F_try.size() != m || !detail::all_finite(F_try)) {
+                    lambda *= 4.0;
+                    if (lambda > 1e18) {
+                        return SolveResult{std::move(x), fnorm, it, false, fevals};
+                    }
+                    continue;
+                }
+                const double fn_try = detail::norm2(F_try);
+                if (fn_try < fnorm) {
+                    x = std::move(x_try);
+                    Fx = std::move(F_try);
+                    fnorm = fn_try;
+                    lambda = std::max(lambda / 3.0, 1e-12);  // trust step -> less damping
+                    accepted = true;
+                    break;
+                }
+                lambda *= 4.0;  // reject -> gradient-descent-like, smaller step
                 if (lambda > 1e18) {
-                    return SolveResult{std::move(x), fnorm, it, false, fevals};
+                    return SolveResult{std::move(x), fnorm, it + 1, false, fevals};
                 }
-                continue;
             }
-            Vec x_try = detail::step_point(x, 1.0, *delta);
-            if (!detail::all_finite(x_try)) {
-                lambda *= 4.0;
-                continue;
-            }
-            Vec F_try = F(x_try);
-            ++fevals;
-            if (F_try.size() != m || !detail::all_finite(F_try)) {
-                lambda *= 4.0;
-                if (lambda > 1e18) {
-                    return SolveResult{std::move(x), fnorm, it, false, fevals};
-                }
-                continue;
-            }
-            const double fn_try = detail::norm2(F_try);
-            if (fn_try < fnorm) {
-                x = std::move(x_try);
-                Fx = std::move(F_try);
-                fnorm = fn_try;
-                lambda = std::max(lambda / 3.0, 1e-12);  // trust step -> less damping
-                accepted = true;
-                break;
-            }
-            lambda *= 4.0;  // reject -> gradient-descent-like, smaller step
-            if (lambda > 1e18) {
+            if (!accepted) {
                 return SolveResult{std::move(x), fnorm, it + 1, false, fevals};
             }
-        }
-        if (!accepted) {
-            return SolveResult{std::move(x), fnorm, it + 1, false, fevals};
-        }
-    }
-    return SolveResult{std::move(x), fnorm, opts.max_iter, fnorm <= opts.tol, fevals};
+            return {};
+        }).and_then([&](auto decided) -> Result<SolveResult> {
+            if (decided) {
+                return *std::move(decided);
+            }
+            return SolveResult{std::move(x), fnorm, opts.max_iter, fnorm <= opts.tol, fevals};
+        });
+    });
 }
 
 }  // namespace detail_lm
@@ -1015,11 +1010,7 @@ auto levenberg_marquardt(const ResidualFn& F, std::span<const double> x0,
     -> Result<SolveResult> {
     const auto jac = [&](std::span<const double> x, std::size_t m,
                          std::size_t& evals) -> Result<detail::Vec> {
-        auto Fx = detail::eval_checked(F, x, m, evals);
-        if (!Fx) {
-            return make_error<detail::Vec>(Fx.error());
-        }
-        return detail::fd_jacobian(F, x, *Fx, opts.fd_step, opts.central_diff, evals);
+        return detail::eval_checked(F, x, m, evals).and_then([&](const auto& Fx) -> Result<detail::Vec> { return detail::fd_jacobian(F, x, Fx, opts.fd_step, opts.central_diff, evals); });
     };
     return service<detail::ILinearSolver>().and_then([&](const std::shared_ptr<detail::ILinearSolver>& linear) {
         return detail_lm::run(*linear, F, jac, x0, opts, lambda0);

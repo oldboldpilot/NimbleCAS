@@ -5,6 +5,7 @@ module nimblecas.backtracking;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 
 namespace nimblecas {
 namespace {
@@ -407,20 +408,18 @@ struct Reach {
 
 auto reach_of(std::span<const std::int64_t> values) -> Result<Reach> {
     Reach reach{.least = {0}, .greatest = {0}};
-    for (const std::int64_t v : values | std::views::reverse) {
-        const auto step = sum_of(reach.least.back(), std::min<std::int64_t>(v, 0))
+    return try_for_each(values | std::views::reverse, [&](const std::int64_t v) -> Result<void> {
+        return sum_of(reach.least.back(), std::min<std::int64_t>(v, 0))
                               .and_then([&](std::int64_t low) {
                                   reach.least.push_back(low);
                                   return sum_of(reach.greatest.back(), std::max<std::int64_t>(v, 0));
                               })
                               .transform([&](std::int64_t high) { reach.greatest.push_back(high); });
-        if (!step) {
-            return std::unexpected(step.error());
-        }
-    }
-    std::ranges::reverse(reach.least);
-    std::ranges::reverse(reach.greatest);
-    return reach;
+    }).and_then([&]() -> Result<Reach> {
+        std::ranges::reverse(reach.least);
+        std::ranges::reverse(reach.greatest);
+        return std::move(reach);
+    });
 }
 
 // The state of a set cover after some sets were chosen.

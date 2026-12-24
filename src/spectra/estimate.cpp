@@ -5,6 +5,7 @@ module nimblecas.spectra;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.transforms;
 import nimblecas.filters;
 import nimblecas.timeseries;
@@ -381,15 +382,13 @@ auto periodogram(std::span<const double> x, std::span<const double> window, doub
 
 auto welch(std::span<const double> x, std::span<const double> window, std::size_t overlap,
            double rate) -> Result<Spectrum> {
-    auto cross = average_cross(x, x, window, overlap, rate);
-    if (!cross) {
-        return make_error<Spectrum>(cross.error());
-    }
-    Spectrum out{.frequencies = std::move(cross->frequencies), .power = {}};
-    for (const Complex& v : cross->power) {
-        out.power.push_back(v.real());
-    }
-    return out;
+    return average_cross(x, x, window, overlap, rate).and_then([&](auto cross) -> Result<Spectrum> {
+        Spectrum out{.frequencies = std::move(cross.frequencies), .power = {}};
+        for (const Complex& v : cross.power) {
+            out.power.push_back(v.real());
+        }
+        return std::move(out);
+    });
 }
 
 auto bartlett(std::span<const double> x, std::size_t segment, double rate) -> Result<Spectrum> {
@@ -411,64 +410,61 @@ auto multitaper(std::span<const double> x, double half_bandwidth, std::size_t ta
     if (x.size() > 4096 || tapers > 64) {
         return make_error<Multitaper>(MathError::not_implemented);
     }
-    const auto sequences = filters::dpss_windows(x.size(), half_bandwidth, tapers);
-    if (!sequences) {
-        return make_error<Multitaper>(sequences.error());
-    }
-    std::vector<RVector> eigenspectra;
-    for (const RVector& taper : sequences->tapers) {
-        const auto s = windowed(x, taper);
-        if (!s) {
-            return make_error<Multitaper>(s.error());
-        }
-        RVector power;
-        for (const Complex& v : *s) {
-            power.push_back(std::norm(v));
-        }
-        eigenspectra.push_back(std::move(power));
-    }
-    double variance = 0.0;
-    for (double v : x) {
-        variance += v * v;
-    }
-    variance /= static_cast<double>(x.size());
-    Multitaper out{.spectrum = {bins(x.size(), rate), {}}, .degrees_of_freedom = {}};
-    for (std::size_t k = 0; k <= x.size() / 2; ++k) {
-        double estimate = 0.5 * (eigenspectra.front()[k] +
-                                 eigenspectra.at(std::min<std::size_t>(1, tapers - 1))[k]);
-        RVector weight(tapers, 1.0);
-        // Thomson's fixed point: b_j = S / (l_j S + (1 - l_j) var), weights l_j b_j^2.
-        for (int iteration = 0; iteration < 100 && variance > 0.0; ++iteration) {
-            double top = 0.0;
-            double bottom = 0.0;
-            for (std::size_t j = 0; j < tapers; ++j) {
-                const double l = std::clamp(sequences->concentrations[j], 0.0, 1.0);
-                const double den = l * estimate + (1.0 - l) * variance;
-                const double b = den > 0.0 ? estimate / den : 0.0;
-                weight[j] = l * b * b;
-                top += weight[j] * eigenspectra[j][k];
-                bottom += weight[j];
+    return filters::dpss_windows(x.size(), half_bandwidth, tapers).and_then([&](const auto& sequences) -> Result<Multitaper> {
+        std::vector<RVector> eigenspectra;
+        return try_for_each(sequences.tapers, [&](const RVector& taper) -> Result<void> {
+            return windowed(x, taper).transform([&](const auto& s) {
+                RVector power;
+                for (const Complex& v : s) {
+                    power.push_back(std::norm(v));
+                }
+                eigenspectra.push_back(std::move(power));
+            });
+        }).and_then([&]() -> Result<Multitaper> {
+            double variance = 0.0;
+            for (double v : x) {
+                variance += v * v;
             }
-            const double next = bottom > 0.0 ? top / bottom : 0.0;
-            const bool settled = std::abs(next - estimate) <= 1e-12 * estimate;
-            estimate = next;
-            if (settled) {
-                break;
+            variance /= static_cast<double>(x.size());
+            Multitaper out{.spectrum = {bins(x.size(), rate), {}}, .degrees_of_freedom = {}};
+            for (std::size_t k = 0; k <= x.size() / 2; ++k) {
+                double estimate = 0.5 * (eigenspectra.front()[k] +
+                                         eigenspectra.at(std::min<std::size_t>(1, tapers - 1))[k]);
+                RVector weight(tapers, 1.0);
+                // Thomson's fixed point: b_j = S / (l_j S + (1 - l_j) var), weights l_j b_j^2.
+                for (int iteration = 0; iteration < 100 && variance > 0.0; ++iteration) {
+                    double top = 0.0;
+                    double bottom = 0.0;
+                    for (std::size_t j = 0; j < tapers; ++j) {
+                        const double l = std::clamp(sequences.concentrations[j], 0.0, 1.0);
+                        const double den = l * estimate + (1.0 - l) * variance;
+                        const double b = den > 0.0 ? estimate / den : 0.0;
+                        weight[j] = l * b * b;
+                        top += weight[j] * eigenspectra[j][k];
+                        bottom += weight[j];
+                    }
+                    const double next = bottom > 0.0 ? top / bottom : 0.0;
+                    const bool settled = std::abs(next - estimate) <= 1e-12 * estimate;
+                    estimate = next;
+                    if (settled) {
+                        break;
+                    }
+                }
+                double total = 0.0;
+                double squares = 0.0;
+                for (double w : weight) {
+                    total += w;
+                    squares += w * w;
+                }
+                out.spectrum.power.push_back(estimate * sidedness(k, x.size()) / rate);
+                out.degrees_of_freedom.push_back(squares > 0.0 ? 2.0 * total * total / squares : 0.0);
             }
-        }
-        double total = 0.0;
-        double squares = 0.0;
-        for (double w : weight) {
-            total += w;
-            squares += w * w;
-        }
-        out.spectrum.power.push_back(estimate * sidedness(k, x.size()) / rate);
-        out.degrees_of_freedom.push_back(squares > 0.0 ? 2.0 * total * total / squares : 0.0);
-    }
-    if (!all_finite(out.spectrum.power) || !all_finite(out.degrees_of_freedom)) {
-        return make_error<Multitaper>(MathError::overflow);
-    }
-    return out;
+            if (!all_finite(out.spectrum.power) || !all_finite(out.degrees_of_freedom)) {
+                return make_error<Multitaper>(MathError::overflow);
+            }
+            return std::move(out);
+        });
+    });
 }
 
 auto lomb_scargle(std::span<const double> times, std::span<const double> values,
@@ -523,36 +519,32 @@ auto cross_spectrum(std::span<const double> x, std::span<const double> y,
 
 auto coherence(std::span<const double> x, std::span<const double> y, std::span<const double> window,
                std::size_t overlap, double rate) -> Result<Spectrum> {
-    const auto xy = average_cross(x, y, window, overlap, rate);
-    const auto xx = average_cross(x, x, window, overlap, rate);
-    const auto yy = average_cross(y, y, window, overlap, rate);
-    if (!xy || !xx || !yy) {
-        return make_error<Spectrum>(!xy ? xy.error() : !xx ? xx.error() : yy.error());
-    }
-    // With one segment the ratio is 1 whatever the signals.
-    if (x.size() < 2 * window.size() - overlap) {
-        return make_error<Spectrum>(MathError::domain_error);
-    }
-    Spectrum out{.frequencies = xy->frequencies, .power = {}};
-    double xpeak = 0.0;
-    double ypeak = 0.0;
-    for (std::size_t k = 0; k < out.frequencies.size(); ++k) {
-        xpeak = std::max(xpeak, xx->power[k].real());
-        ypeak = std::max(ypeak, yy->power[k].real());
-    }
-    for (std::size_t k = 0; k < out.frequencies.size(); ++k) {
-        const double a = xx->power[k].real();
-        const double b = yy->power[k].real();
-        if (!(a > 1e-24 * xpeak && b > 1e-24 * ypeak)) {
-            return make_error<Spectrum>(MathError::undefined_value);
+    return zip_results(average_cross(x, y, window, overlap, rate), average_cross(x, x, window, overlap, rate), average_cross(y, y, window, overlap, rate)).and_then(unpacked([&](const auto& xy, const auto& xx, const auto& yy) -> Result<Spectrum> {
+        // With one segment the ratio is 1 whatever the signals.
+        if (x.size() < 2 * window.size() - overlap) {
+            return make_error<Spectrum>(MathError::domain_error);
         }
-        const double ratio = std::abs(xy->power[k]) / std::sqrt(a) / std::sqrt(b);
-        out.power.push_back(std::min(1.0, ratio * ratio));
-    }
-    if (!all_finite(out.power)) {
-        return make_error<Spectrum>(MathError::overflow);
-    }
-    return out;
+        Spectrum out{.frequencies = xy.frequencies, .power = {}};
+        double xpeak = 0.0;
+        double ypeak = 0.0;
+        for (std::size_t k = 0; k < out.frequencies.size(); ++k) {
+            xpeak = std::max(xpeak, xx.power[k].real());
+            ypeak = std::max(ypeak, yy.power[k].real());
+        }
+        for (std::size_t k = 0; k < out.frequencies.size(); ++k) {
+            const double a = xx.power[k].real();
+            const double b = yy.power[k].real();
+            if (!(a > 1e-24 * xpeak && b > 1e-24 * ypeak)) {
+                return make_error<Spectrum>(MathError::undefined_value);
+            }
+            const double ratio = std::abs(xy.power[k]) / std::sqrt(a) / std::sqrt(b);
+            out.power.push_back(std::min(1.0, ratio * ratio));
+        }
+        if (!all_finite(out.power)) {
+            return make_error<Spectrum>(MathError::overflow);
+        }
+        return std::move(out);
+    }));
 }
 
 auto autocorrelation(std::span<const double> x, std::size_t lags) -> Result<RVector> {
@@ -595,11 +587,7 @@ auto yule_walker(std::span<const double> x, std::size_t order) -> Result<ArModel
     if (auto bad = model_order(x, order)) {
         return make_error<ArModel>(*bad);
     }
-    const auto r = autocorrelation(x, order);
-    if (!r) {
-        return make_error<ArModel>(r.error());
-    }
-    return levinson_durbin(*r);
+    return autocorrelation(x, order).and_then([&](const auto& r) -> Result<ArModel> { return levinson_durbin(r); });
 }
 
 auto burg(std::span<const double> x, std::size_t order) -> Result<ArModel> {
@@ -686,121 +674,115 @@ auto ar_spectrum(const ArModel& model, std::span<const double> frequencies, doub
 
 auto music(std::span<const double> x, std::size_t order, std::size_t sinusoids,
            std::span<const double> frequencies, double rate) -> Result<RVector> {
-    const auto e = subspaces(x, order, sinusoids);
-    if (!e) {
-        return make_error<RVector>(e.error());
-    }
-    if (auto bad = admit(frequencies)) {
-        return make_error<RVector>(*bad);
-    }
-    if (!positive(rate)) {
-        return make_error<RVector>(MathError::domain_error);
-    }
-    RVector out;
-    for (double f : frequencies) {
-        const CVector a = steering(order, f / rate);
-        double projection = 0.0;
-        for (std::size_t v = 2 * sinusoids; v < order; ++v) {
-            Complex dot{};
-            for (std::size_t i = 0; i < order; ++i) {
-                dot += e->vectors[v][i] * a[i];
-            }
-            projection += std::norm(dot);
+    return subspaces(x, order, sinusoids).and_then([&](const auto& e) -> Result<RVector> {
+        if (auto bad = admit(frequencies)) {
+            return make_error<RVector>(*bad);
         }
-        out.push_back(1.0 / std::max(projection, kEps * kEps * static_cast<double>(order)));
-    }
-    return checked(std::move(out));
+        if (!positive(rate)) {
+            return make_error<RVector>(MathError::domain_error);
+        }
+        RVector out;
+        for (double f : frequencies) {
+            const CVector a = steering(order, f / rate);
+            double projection = 0.0;
+            for (std::size_t v = 2 * sinusoids; v < order; ++v) {
+                Complex dot{};
+                for (std::size_t i = 0; i < order; ++i) {
+                    dot += e.vectors[v][i] * a[i];
+                }
+                projection += std::norm(dot);
+            }
+            out.push_back(1.0 / std::max(projection, kEps * kEps * static_cast<double>(order)));
+        }
+        return checked(std::move(out));
+    });
 }
 
 auto root_music(std::span<const double> x, std::size_t order, std::size_t sinusoids, double rate)
     -> Result<RVector> {
-    const auto e = subspaces(x, order, sinusoids);
-    if (!e) {
-        return make_error<RVector>(e.error());
-    }
-    if (!positive(rate)) {
-        return make_error<RVector>(MathError::domain_error);
-    }
-    // c[l] = sum of the l'th diagonal of the noise projector, l = -(order-1) .. order-1.
-    RVector c(2 * order - 1, 0.0);
-    for (std::size_t v = 2 * sinusoids; v < order; ++v) {
-        for (std::size_t i = 0; i < order; ++i) {
-            for (std::size_t j = 0; j < order; ++j) {
-                c.at(order - 1 + i - j) += e->vectors[v][i] * e->vectors[v][j];
+    return subspaces(x, order, sinusoids).and_then([&](const auto& e) -> Result<RVector> {
+        if (!positive(rate)) {
+            return make_error<RVector>(MathError::domain_error);
+        }
+        // c[l] = sum of the l'th diagonal of the noise projector, l = -(order-1) .. order-1.
+        RVector c(2 * order - 1, 0.0);
+        for (std::size_t v = 2 * sinusoids; v < order; ++v) {
+            for (std::size_t i = 0; i < order; ++i) {
+                for (std::size_t j = 0; j < order; ++j) {
+                    c.at(order - 1 + i - j) += e.vectors[v][i] * e.vectors[v][j];
+                }
             }
         }
-    }
-    // Negligible end coefficients would be roots at zero and infinity.
-    double largest = 0.0;
-    for (double v : c) {
-        largest = std::max(largest, std::abs(v));
-    }
-    std::size_t skip = 0;
-    while (skip < order && std::abs(c[skip]) <= 1e-12 * largest) {
-        ++skip;
-    }
-    const std::size_t degree = c.size() - 1 - 2 * skip;
-    if (degree < 4 * sinusoids) {
-        return make_error<RVector>(MathError::not_converged);
-    }
-    std::vector<double> companion(degree * degree, 0.0);
-    for (std::size_t j = 0; j < degree; ++j) {
-        companion[j] = -c.at(skip + j + 1) / c[skip];
-    }
-    for (std::size_t i = 1; i < degree; ++i) {
-        companion.at(i * degree + i - 1) = 1.0;
-    }
-    auto roots = eigenvalues_qr(companion, degree, 1e-15, 2000);
-    if (!roots) {
-        return make_error<RVector>(MathError::not_converged);
-    }
-    // Roots come in pairs z, 1/conj z; take those inside, the nearest the circle first.
-    std::erase_if(*roots, [](Complex z) { return std::abs(z) > 1.0 + 1e-6; });
-    std::ranges::sort(*roots, {}, [](Complex z) { return std::abs(1.0 - std::abs(z)); });
-    CVector chosen;
-    for (const Complex& z : *roots) {
-        const bool twin = std::ranges::any_of(chosen, [&z](Complex w) { return std::abs(w - z) < 1e-4; });
-        if (!twin && chosen.size() < 2 * sinusoids) {
-            chosen.push_back(z);
+        // Negligible end coefficients would be roots at zero and infinity.
+        double largest = 0.0;
+        for (double v : c) {
+            largest = std::max(largest, std::abs(v));
         }
-    }
-    return positive_angles(std::move(chosen), sinusoids, rate);
+        std::size_t skip = 0;
+        while (skip < order && std::abs(c[skip]) <= 1e-12 * largest) {
+            ++skip;
+        }
+        const std::size_t degree = c.size() - 1 - 2 * skip;
+        if (degree < 4 * sinusoids) {
+            return make_error<RVector>(MathError::not_converged);
+        }
+        std::vector<double> companion(degree * degree, 0.0);
+        for (std::size_t j = 0; j < degree; ++j) {
+            companion[j] = -c.at(skip + j + 1) / c[skip];
+        }
+        for (std::size_t i = 1; i < degree; ++i) {
+            companion.at(i * degree + i - 1) = 1.0;
+        }
+        auto roots = eigenvalues_qr(companion, degree, 1e-15, 2000);
+        if (!roots) {
+            return make_error<RVector>(MathError::not_converged);
+        }
+        // Roots come in pairs z, 1/conj z; take those inside, the nearest the circle first.
+        std::erase_if(*roots, [](Complex z) { return std::abs(z) > 1.0 + 1e-6; });
+        std::ranges::sort(*roots, {}, [](Complex z) { return std::abs(1.0 - std::abs(z)); });
+        CVector chosen;
+        for (const Complex& z : *roots) {
+            const bool twin = std::ranges::any_of(chosen, [&z](Complex w) { return std::abs(w - z) < 1e-4; });
+            if (!twin && chosen.size() < 2 * sinusoids) {
+                chosen.push_back(z);
+            }
+        }
+        return positive_angles(std::move(chosen), sinusoids, rate);
+    });
 }
 
 auto esprit(std::span<const double> x, std::size_t order, std::size_t sinusoids, double rate)
     -> Result<RVector> {
-    const auto e = subspaces(x, order, sinusoids);
-    if (!e) {
-        return make_error<RVector>(e.error());
-    }
-    if (!positive(rate)) {
-        return make_error<RVector>(MathError::domain_error);
-    }
-    const std::size_t p = 2 * sinusoids;
-    Matrix up(order - 1, RVector(p));
-    for (std::size_t i = 0; i + 1 < order; ++i) {
-        for (std::size_t j = 0; j < p; ++j) {
-            up[i][j] = e->vectors[j][i];
+    return subspaces(x, order, sinusoids).and_then([&](const auto& e) -> Result<RVector> {
+        if (!positive(rate)) {
+            return make_error<RVector>(MathError::domain_error);
         }
-    }
-    // Es_down = Es_up Phi, column by column.
-    std::vector<double> phi(p * p, 0.0);
-    for (std::size_t j = 0; j < p; ++j) {
-        const std::span<const double> column{e->vectors[j]};
-        const auto down = column.last(order - 1);
-        const auto solved = least_squares(up, RVector(down.begin(), down.end()));
-        if (!solved) {
+        const std::size_t p = 2 * sinusoids;
+        Matrix up(order - 1, RVector(p));
+        for (std::size_t i = 0; i + 1 < order; ++i) {
+            for (std::size_t j = 0; j < p; ++j) {
+                up[i][j] = e.vectors[j][i];
+            }
+        }
+        // Es_down = Es_up Phi, column by column.
+        std::vector<double> phi(p * p, 0.0);
+        for (std::size_t j = 0; j < p; ++j) {
+            const std::span<const double> column{e.vectors[j]};
+            const auto down = column.last(order - 1);
+            const auto solved = least_squares(up, RVector(down.begin(), down.end()));
+            if (!solved) {
+                return make_error<RVector>(MathError::not_converged);
+            }
+            for (std::size_t i = 0; i < p; ++i) {
+                phi.at(i * p + j) = (*solved)[i];
+            }
+        }
+        auto roots = eigenvalues_qr(phi, p, 1e-15, 2000);
+        if (!roots) {
             return make_error<RVector>(MathError::not_converged);
         }
-        for (std::size_t i = 0; i < p; ++i) {
-            phi.at(i * p + j) = (*solved)[i];
-        }
-    }
-    auto roots = eigenvalues_qr(phi, p, 1e-15, 2000);
-    if (!roots) {
-        return make_error<RVector>(MathError::not_converged);
-    }
-    return positive_angles(std::move(*roots), sinusoids, rate);
+        return positive_angles(std::move(*roots), sinusoids, rate);
+    });
 }
 
 auto capon(std::span<const double> x, std::size_t order, std::span<const double> frequencies,

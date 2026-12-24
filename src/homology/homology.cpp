@@ -5,6 +5,7 @@ module nimblecas.homology;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 
@@ -230,44 +231,37 @@ auto quotient_group(const IntMatrix& out, const IntMatrix& in) -> Result<Homolog
     }
     const std::size_t n = out.cols;
     const SmithForm s = Elimination(out, false, true).run();
-    const auto changed = multiply(s.v_inverse, in);
-    if (!changed) {
-        return make_error<HomologyGroup>(changed.error());
-    }
-    // In the basis given by v, the cycles are the last n - rank coordinates.
-    const std::size_t free = n - s.rank;
-    IntMatrix b{free, in.cols, {}};
-    b.data.assign(std::next(changed->data.begin(), static_cast<std::ptrdiff_t>(s.rank)),
-                  changed->data.end());
-    const SmithForm t = Elimination(b, true, false).run();
+    return multiply(s.v_inverse, in).and_then([&](const auto& changed) -> Result<HomologyGroup> {
+        // In the basis given by v, the cycles are the last n - rank coordinates.
+        const std::size_t free = n - s.rank;
+        IntMatrix b{free, in.cols, {}};
+        b.data.assign(std::next(changed.data.begin(), static_cast<std::ptrdiff_t>(s.rank)),
+                      changed.data.end());
+        const SmithForm t = Elimination(b, true, false).run();
 
-    IntMatrix tail{free, n, {}};
-    tail.data.assign(std::next(s.v_inverse.data.begin(), static_cast<std::ptrdiff_t>(s.rank)),
-                     s.v_inverse.data.end());
-    const auto coordinates = multiply(t.u, tail);
-    if (!coordinates) {
-        return make_error<HomologyGroup>(coordinates.error());
-    }
-    HomologyGroup group;
-    group.closing = out;
-    group.coordinates = {0, n, {}};
-    for (std::size_t i = 0; i < free; ++i) {
-        const BigInt order = i < t.rank ? t.invariant_factors[i] : BigInt{};
-        if (order == number(1)) {
-            continue;
-        }
-        Chain inner(s.rank);
-        std::ranges::copy(t.u_inverse.column(i), std::back_inserter(inner));
-        auto generator = multiply(s.v, inner);
-        if (!generator) {
-            return make_error<HomologyGroup>(generator.error());
-        }
-        group.orders.push_back(order);
-        group.generators.push_back(std::move(*generator));
-        group.coordinates.data.push_back(coordinates->data[i]);
-        ++group.coordinates.rows;
-    }
-    return group;
+        IntMatrix tail{free, n, {}};
+        tail.data.assign(std::next(s.v_inverse.data.begin(), static_cast<std::ptrdiff_t>(s.rank)),
+                         s.v_inverse.data.end());
+        return multiply(t.u, tail).and_then([&](const auto& coordinates) -> Result<HomologyGroup> {
+            HomologyGroup group;
+            group.closing = out;
+            group.coordinates = {0, n, {}};
+            return try_for_each(std::views::iota(0UZ, free), [&](std::size_t i) -> Result<void> {
+                const BigInt order = i < t.rank ? t.invariant_factors[i] : BigInt{};
+                if (order == number(1)) {
+                    return {};
+                }
+                Chain inner(s.rank);
+                std::ranges::copy(t.u_inverse.column(i), std::back_inserter(inner));
+                return multiply(s.v, inner).transform([&](auto generator) {
+                    group.orders.push_back(order);
+                    group.generators.push_back(std::move(generator));
+                    group.coordinates.data.push_back(coordinates.data[i]);
+                    ++group.coordinates.rows;
+                });
+            }).and_then([&]() -> Result<HomologyGroup> { return std::move(group); });
+        });
+    });
 }
 
 // --- Arithmetic modulo a prime -----------------------------------------------
@@ -716,26 +710,22 @@ auto HomologyGroup::to_string() const -> std::string {
 }
 
 auto class_of(const HomologyGroup& group, const Chain& cycle) -> Result<Chain> {
-    const auto image = multiply(group.closing, cycle);
-    if (!image) {
-        return make_error<Chain>(image.error());
-    }
-    if (!std::ranges::all_of(*image, [](const BigInt& v) { return v.is_zero(); })) {
-        return make_error<Chain>(MathError::domain_error);
-    }
-    auto out = multiply(group.coordinates, cycle);
-    if (!out) {
-        return out;
-    }
-    for (auto [x, order] : std::views::zip(*out, group.orders)) {
-        if (!order.is_zero()) {
-            x = x.mod(order).value_or(BigInt{});
-            if (x.is_negative()) {
-                x = x + order;
-            }
+    return multiply(group.closing, cycle).and_then([&](const auto& image) -> Result<Chain> {
+        if (!std::ranges::all_of(image, [](const BigInt& v) { return v.is_zero(); })) {
+            return make_error<Chain>(MathError::domain_error);
         }
-    }
-    return out;
+        return multiply(group.coordinates, cycle).and_then([&](auto out) -> Result<Chain> {
+            for (auto [x, order] : std::views::zip(out, group.orders)) {
+                if (!order.is_zero()) {
+                    x = x.mod(order).value_or(BigInt{});
+                    if (x.is_negative()) {
+                        x = x + order;
+                    }
+                }
+            }
+            return out;
+        });
+    });
 }
 
 namespace {
@@ -1105,11 +1095,7 @@ auto join(const SimplicialComplex& a, const SimplicialComplex& b) -> Result<Simp
     return SimplicialComplex::from_facets(std::move(facets));
 }
 auto suspension(const SimplicialComplex& a) -> Result<SimplicialComplex> {
-    const auto poles = SimplicialComplex::from_facets({{0}, {1}});
-    if (!poles) {
-        return poles;
-    }
-    return join(a, *poles);
+    return SimplicialComplex::from_facets({{0}, {1}}).and_then([&](const auto& poles) -> Result<SimplicialComplex> { return join(a, poles); });
 }
 auto wedge(const SimplicialComplex& a, std::size_t vertex_a, const SimplicialComplex& b,
            std::size_t vertex_b) -> Result<SimplicialComplex> {
@@ -1220,12 +1206,10 @@ auto barycentric_subdivision(const SimplicialComplex& k) -> Result<Subdivision> 
             facets.push_back(std::move(flag));
         } while (std::ranges::next_permutation(s).found);
     }
-    auto complex = SimplicialComplex::from_facets(std::move(facets));
-    if (!complex) {
-        return make_error<Subdivision>(complex.error());
-    }
-    out.complex = std::move(*complex);
-    return out;
+    return SimplicialComplex::from_facets(std::move(facets)).and_then([&](auto complex) -> Result<Subdivision> {
+        out.complex = std::move(complex);
+        return std::move(out);
+    });
 }
 
 // --- Standard spaces ---------------------------------------------------------

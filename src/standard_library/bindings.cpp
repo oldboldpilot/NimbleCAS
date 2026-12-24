@@ -26,6 +26,7 @@ auto bind_bernoulli_polynomials(Library& library) -> void;
 auto bind_bessel_complex_order(Library& library) -> void;
 auto bind_bifurcation(Library& library) -> void;
 auto bind_big_ball(Library& library) -> void;
+auto bind_big_elementary(Library& library) -> void;
 auto bind_bigcombinatorics(Library& library) -> void;
 auto bind_bigeigen(Library& library) -> void;
 auto bind_bigfactor(Library& library) -> void;
@@ -283,6 +284,7 @@ auto bind_wave_mechanics(Library& library) -> void;
 auto bind_wavelet_design(Library& library) -> void;
 auto bind_wavelets(Library& library) -> void;
 auto bind_yieldcurve(Library& library) -> void;
+auto bind_zero_test(Library& library) -> void;
 auto bind_zeta_functions(Library& library) -> void;
 auto bind_ztransform(Library& library) -> void;
 auto bind_all(Library& library) -> void {
@@ -305,6 +307,7 @@ auto bind_all(Library& library) -> void {
     bind_bessel_complex_order(library);
     bind_bifurcation(library);
     bind_big_ball(library);
+    bind_big_elementary(library);
     bind_bigcombinatorics(library);
     bind_bigeigen(library);
     bind_bigfactor(library);
@@ -562,6 +565,7 @@ auto bind_all(Library& library) -> void {
     bind_wavelet_design(library);
     bind_wavelets(library);
     bind_yieldcurve(library);
+    bind_zero_test(library);
     bind_zeta_functions(library);
     bind_ztransform(library);
 }

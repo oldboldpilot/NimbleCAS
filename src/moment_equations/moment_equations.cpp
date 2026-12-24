@@ -5,6 +5,7 @@ module nimblecas.moment_equations;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigrational;
 import nimblecas.mvpoly;
 import nimblecas.symbolic;
@@ -154,18 +155,15 @@ auto unknown() -> Relation::Known {
 
 auto as_expression(const MvPoly& p) -> Result<Expr> {
     std::vector<Expr> terms;
-    for (const MvTerm& term : p.terms()) {
-        const auto c = exact_expr(term.coeff);
-        if (!c) {
-            return c;
-        }
-        std::vector<Expr> factors{*c};
-        for (const auto& [name, power] : term.mon.powers) {
-            factors.push_back(Expr::power(Expr::symbol(name), Expr::integer(static_cast<std::int64_t>(power))));
-        }
-        terms.push_back(Expr::product(std::move(factors)));
-    }
-    return simplify(Expr::sum(std::move(terms)));
+    return try_for_each(p.terms(), [&](const MvTerm& term) -> Result<void> {
+        return exact_expr(term.coeff).transform([&](const auto& c) {
+            std::vector<Expr> factors{c};
+            for (const auto& [name, power] : term.mon.powers) {
+                factors.push_back(Expr::power(Expr::symbol(name), Expr::integer(static_cast<std::int64_t>(power))));
+            }
+            terms.push_back(Expr::product(std::move(factors)));
+        });
+    }).and_then([&]() -> Result<Expr> { return simplify(Expr::sum(std::move(terms))); });
 }
 
 // Every index with n entries and a total order of 1 to `order`, by increasing order.
@@ -226,59 +224,51 @@ auto moment_equations(const Sde& sde, std::size_t order, MomentClosure closure) 
     if (order < 1 || order > kMaxOrder || (closure == MomentClosure::lognormal && order != 2)) {
         return make_error<MomentSystem>(MathError::domain_error);
     }
-    if (const auto good = check_sde(sde); !good) {
-        return make_error<MomentSystem>(good.error());
-    }
-    MomentSystem out{.moments = indices(sde.variables.size(), order), .names = {}, .derivatives = {}, .closed = true};
-    if (out.moments.size() > kMaxMoments) {
-        return make_error<MomentSystem>(MathError::not_implemented);
-    }
-    Relation gaussian_like(
-        [order](const MomentIndex& p) {
-            return order_of(p) <= order ? std::optional{MvPoly::variable(moment_name(p))} : std::nullopt;
-        },
-        [order](const MomentIndex& p) { return order_of(p) > order ? std::optional{MvPoly::zero()} : std::nullopt; });
-    const auto expectation = [&](const MomentIndex& p) -> Result<Expr> {
-        if (order_of(p) == 0) {
-            return Expr::integer(1);
+    return check_sde(sde).and_then([&]() -> Result<MomentSystem> {
+        MomentSystem out{.moments = indices(sde.variables.size(), order), .names = {}, .derivatives = {}, .closed = true};
+        if (out.moments.size() > kMaxMoments) {
+            return make_error<MomentSystem>(MathError::not_implemented);
         }
-        if (order_of(p) <= order) {
-            return Expr::symbol(moment_name(p));
-        }
-        out.closed = false;
-        switch (closure) {
-            case MomentClosure::zero_moments: return Expr::integer(0);
-            case MomentClosure::zero_cumulants: return gaussian_like.moment(p).and_then(as_expression);
-            case MomentClosure::lognormal: return lognormal_moment(p);
-            case MomentClosure::none: break;
-        }
-        return make_error<Expr>(MathError::undefined_value);
-    };
-    for (const MomentIndex& p : out.moments) {
-        std::vector<Expr> factors;
-        for (const auto& [name, power] : std::views::zip(sde.variables, p)) {
-            factors.push_back(Expr::power(Expr::symbol(name), Expr::integer(static_cast<std::int64_t>(power))));
-        }
-        auto rate = generator(sde, Expr::product(std::move(factors)))
-                        .and_then([&](const Expr& e) { return polynomial_terms(e, sde.variables); })
-                        .and_then([&](const PolynomialTerms& terms) -> Result<Expr> {
-                            std::vector<Expr> parts;
-                            for (const auto& [q, c] : terms) {
-                                const auto m = expectation(q);
-                                if (!m) {
-                                    return m;
-                                }
-                                parts.push_back(c * *m);
-                            }
-                            return tidy_sum(parts);
-                        });
-        if (!rate) {
-            return make_error<MomentSystem>(rate.error());
-        }
-        out.names.push_back(moment_name(p));
-        out.derivatives.push_back(std::move(*rate));
-    }
-    return out;
+        Relation gaussian_like(
+            [order](const MomentIndex& p) {
+                return order_of(p) <= order ? std::optional{MvPoly::variable(moment_name(p))} : std::nullopt;
+            },
+            [order](const MomentIndex& p) { return order_of(p) > order ? std::optional{MvPoly::zero()} : std::nullopt; });
+        const auto expectation = [&](const MomentIndex& p) -> Result<Expr> {
+            if (order_of(p) == 0) {
+                return Expr::integer(1);
+            }
+            if (order_of(p) <= order) {
+                return Expr::symbol(moment_name(p));
+            }
+            out.closed = false;
+            switch (closure) {
+                case MomentClosure::zero_moments: return Expr::integer(0);
+                case MomentClosure::zero_cumulants: return gaussian_like.moment(p).and_then(as_expression);
+                case MomentClosure::lognormal: return lognormal_moment(p);
+                case MomentClosure::none: break;
+            }
+            return make_error<Expr>(MathError::undefined_value);
+        };
+        return try_for_each(out.moments, [&](const MomentIndex& p) -> Result<void> {
+            std::vector<Expr> factors;
+            for (const auto& [name, power] : std::views::zip(sde.variables, p)) {
+                factors.push_back(Expr::power(Expr::symbol(name), Expr::integer(static_cast<std::int64_t>(power))));
+            }
+            return generator(sde, Expr::product(std::move(factors)))
+                            .and_then([&](const Expr& e) { return polynomial_terms(e, sde.variables); })
+                            .and_then([&](const PolynomialTerms& terms) -> Result<Expr> {
+                                std::vector<Expr> parts;
+                                return try_for_each(terms, [&](const auto& entry) -> Result<void> {
+                                    const auto& [q, c] = entry;
+                                    return expectation(q).transform([&](const auto& m) { parts.push_back(c * m); });
+                                }).and_then([&]() -> Result<Expr> { return tidy_sum(parts); });
+                            }).transform([&](auto rate) {
+                out.names.push_back(moment_name(p));
+                out.derivatives.push_back(std::move(rate));
+            });
+        }).and_then([&]() -> Result<MomentSystem> { return std::move(out); });
+    });
 }
 
 auto linear_moments(const MomentSystem& system) -> Result<LinearMoments> {
@@ -286,26 +276,24 @@ auto linear_moments(const MomentSystem& system) -> Result<LinearMoments> {
         return make_error<LinearMoments>(MathError::domain_error);
     }
     LinearMoments out;
-    for (const Expr& rate : system.derivatives) {
-        const auto terms = polynomial_terms(rate, system.names);
-        if (!terms) {
-            return make_error<LinearMoments>(terms.error());
-        }
-        out.constant.push_back(Expr::integer(0));
-        out.matrix.emplace_back(system.names.size(), Expr::integer(0));
-        for (const auto& [powers, c] : *terms) {
-            if (order_of(powers) > 1) {
-                return make_error<LinearMoments>(MathError::domain_error);
+    return try_for_each(system.derivatives, [&](const Expr& rate) -> Result<void> {
+        return polynomial_terms(rate, system.names).and_then([&](const auto& terms) -> Result<void> {
+            out.constant.push_back(Expr::integer(0));
+            out.matrix.emplace_back(system.names.size(), Expr::integer(0));
+            for (const auto& [powers, c] : terms) {
+                if (order_of(powers) > 1) {
+                    return make_error<void>(MathError::domain_error);
+                }
+                const auto place = std::ranges::find(powers, std::size_t{1});
+                if (place == powers.end()) {
+                    out.constant.back() = c;
+                } else {
+                    *std::next(out.matrix.back().begin(), std::ranges::distance(powers.begin(), place)) = c;
+                }
             }
-            const auto place = std::ranges::find(powers, std::size_t{1});
-            if (place == powers.end()) {
-                out.constant.back() = c;
-            } else {
-                *std::next(out.matrix.back().begin(), std::ranges::distance(powers.begin(), place)) = c;
-            }
-        }
-    }
-    return out;
+            return {};
+        });
+    }).and_then([&]() -> Result<LinearMoments> { return std::move(out); });
 }
 
 auto cumulant_from_moments(const MomentIndex& powers) -> Result<Expr> {

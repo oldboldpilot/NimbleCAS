@@ -14,6 +14,9 @@ using namespace nimblecas;
 
 namespace {
 
+// The fallback is no right answer, so a check that meets it fails.
+auto ratio(std::int64_t n, std::int64_t d) -> Rational { return Rational::make(n, d).value_or(Rational::from_int(-987654321)); }
+
 using Ints = std::vector<std::int64_t>;
 
 [[nodiscard]] auto poly(const Ints& c) -> RationalPoly {
@@ -64,7 +67,7 @@ auto derivative_of_integral(const Ints& top, const Ints& roots, std::int64_t whe
         !extended->rational_den.is_equal(got->rational_den)) {
         return "the two integrators differ";
     }
-    const Rational x = Rational::make(2 * where + 1, 2).value();
+    const Rational x = ratio(2 * where + 1, 2);
     const auto n = at(got->rational_num, x);
     const auto d = at(got->rational_den, x);
     const auto dn = slope(got->rational_num, x);

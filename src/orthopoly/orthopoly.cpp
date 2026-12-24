@@ -5,6 +5,7 @@ module nimblecas.orthopoly;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.ratpoly;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
@@ -38,20 +39,17 @@ template <class Rule>
         return previous.to_ratpoly();
     }
     BigRationalPoly current = BigRationalPoly::from_coeffs({integer(shift), integer(slope)});
-    for (std::int64_t k = 1; k < n; ++k) {
+    return try_for_each(std::views::iota(std::int64_t{1}, std::max<std::int64_t>(1, n)), [&](std::int64_t k) -> Result<void> {
         const Step step = rule(k);
-        auto inverse = integer(step.d).reciprocal();
-        if (!inverse) {
-            return make_error<RationalPoly>(inverse.error());
-        }
-        BigRationalPoly next =
-            BigRationalPoly::from_coeffs({integer(step.b), integer(step.a)})
-                .multiply(current)
-                .subtract(previous.scale(integer(step.c)))
-                .scale(*inverse);
-        previous = std::exchange(current, std::move(next));
-    }
-    return current.to_ratpoly();
+        return integer(step.d).reciprocal().transform([&](const auto& inverse) {
+            BigRationalPoly next =
+                BigRationalPoly::from_coeffs({integer(step.b), integer(step.a)})
+                    .multiply(current)
+                    .subtract(previous.scale(integer(step.c)))
+                    .scale(inverse);
+            previous = std::exchange(current, std::move(next));
+        });
+    }).and_then([&]() -> Result<RationalPoly> { return current.to_ratpoly(); });
 }
 
 }  // namespace

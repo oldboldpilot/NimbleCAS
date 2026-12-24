@@ -5,6 +5,7 @@ module nimblecas.certified_roots;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.interval_arithmetic;
 import nimblecas.matrix_functions;
 
@@ -88,50 +89,48 @@ struct Examined {
 // K = m - Y f(m) + (1 - Y J) (x - m), with J the derivatives over the box x and Y near the inverse of J. It holds every
 // zero of x; when it lies inside x there is exactly one, and it is simple.
 auto krawczyk(const EnclosedSystem& system, const RootBox& box) -> Result<Examined> {
-    const auto over = linearize(system, box);
-    if (!over) {
-        return std::unexpected(over.error());
-    }
-    if (std::ranges::any_of(over->value, [](const RealEnclosure& v) { return !v.contains(0.0); })) {
-        return Examined{Finding::none, {}};
-    }
-    RootBox middle;
-    RootBox offset;
-    for (const auto& x : box) {
-        middle.emplace_back(x.middle());
-        offset.push_back(x - middle.back());
-    }
-    return linearize(system, middle).transform([&](const Linearized& at) {
-        // The mean value form often excludes zeros where the values over the box do not.
-        for (const auto& [value, row] : std::views::zip(at.value, over->slope)) {
-            if (!(value + dot(row, offset)).contains(0.0)) {
-                return Examined{Finding::none, {}};
-            }
+    return linearize(system, box).and_then([&](auto over) -> Result<Examined> {
+        if (std::ranges::any_of(over.value, [](const RealEnclosure& v) { return !v.contains(0.0); })) {
+            return Examined{Finding::none, {}};
         }
-        const auto inverse = approximate_inverse(over->slope);
-        if (!inverse) {
-            return Examined{Finding::open, box};
+        RootBox middle;
+        RootBox offset;
+        for (const auto& x : box) {
+            middle.emplace_back(x.middle());
+            offset.push_back(x - middle.back());
         }
-        RootBox common;
-        bool inside = true;
-        for (std::size_t i = 0; i < box.size(); ++i) {
-            const auto& y = inverse->at(i);
-            RootBox rest(box.size());
-            for (const auto& [y_k, row] : std::views::zip(y, over->slope)) {
-                for (const auto& [r, slope] : std::views::zip(rest, row)) {
-                    r = r - RealEnclosure{y_k} * slope;
+        return linearize(system, middle).transform([&](const Linearized& at) {
+            // The mean value form often excludes zeros where the values over the box do not.
+            for (const auto& [value, row] : std::views::zip(at.value, over.slope)) {
+                if (!(value + dot(row, offset)).contains(0.0)) {
+                    return Examined{Finding::none, {}};
                 }
             }
-            rest[i] = rest[i] + 1.0;
-            const auto image = middle[i] - dot(y, at.value) + dot(rest, offset);
-            const auto part = common_part(image, box[i]);
-            if (!part) {
-                return Examined{Finding::none, {}};
+            const auto inverse = approximate_inverse(over.slope);
+            if (!inverse) {
+                return Examined{Finding::open, box};
             }
-            inside = inside && image.is_finite() && box[i].contains_inside(image);
-            common.push_back(*part);
-        }
-        return Examined{inside ? Finding::unique : Finding::open, std::move(common)};
+            RootBox common;
+            bool inside = true;
+            for (std::size_t i = 0; i < box.size(); ++i) {
+                const auto& y = inverse->at(i);
+                RootBox rest(box.size());
+                for (const auto& [y_k, row] : std::views::zip(y, over.slope)) {
+                    for (const auto& [r, slope] : std::views::zip(rest, row)) {
+                        r = r - RealEnclosure{y_k} * slope;
+                    }
+                }
+                rest[i] = rest[i] + 1.0;
+                const auto image = middle[i] - dot(y, at.value) + dot(rest, offset);
+                const auto part = common_part(image, box[i]);
+                if (!part) {
+                    return Examined{Finding::none, {}};
+                }
+                inside = inside && image.is_finite() && box[i].contains_inside(image);
+                common.push_back(*part);
+            }
+            return Examined{inside ? Finding::unique : Finding::open, std::move(common)};
+        });
     });
 }
 
@@ -236,62 +235,62 @@ auto enclose_solutions(const EnclosedSystem& system, const RootBox& box, const R
         }
         proofs.push_back(std::move(proof));
     };
-    for (std::size_t examined = 0; !open.empty(); ++examined) {
+    return try_for_each(std::views::iota(0UZ) | std::views::take_while([&](std::size_t examined) { return !open.empty(); }), [&](std::size_t examined) -> Result<void> {
         if (examined >= options.max_boxes) {
-            return make_error<EnclosedRoots>(MathError::not_converged);
+            return make_error<void>(MathError::not_converged);
         }
         const RootBox current = std::move(open.back());
         open.pop_back();
         if (std::ranges::any_of(proofs, [&](const Proof& p) { return within(current, p.region); })) {
-            continue;
+            return {};
         }
-        const auto result = krawczyk(system, current);
-        if (!result) {
-            return std::unexpected(result.error());
-        }
-        if (result->finding == Finding::none) {
-            continue;
-        }
-        if (result->finding == Finding::unique) {
-            record(tighten(system, current, result->box));
-            continue;
-        }
-        const Side before = widest(current, options);
-        const Side after = widest(result->box, options);
-        if (after.excess > 1.0) {
-            if (after.excess <= 0.7 * before.excess) {
-                open.push_back(result->box);
-                continue;
+        return krawczyk(system, current).and_then([&](const auto& result) -> Result<void> {
+            if (result.finding == Finding::none) {
+                return {};
             }
-            // Not in the middle, where a zero of a symmetric problem would lie on the common side.
-            const auto& side = result->box.at(after.index);
-            const double cut = side.lower() + 0.4871 * (side.upper() - side.lower());
-            for (const auto& part : {RealEnclosure{side.lower(), cut}, RealEnclosure{cut, side.upper()}}) {
-                RootBox half = result->box;
-                half.at(after.index) = part;
-                open.push_back(std::move(half));
+            if (result.finding == Finding::unique) {
+                record(tighten(system, current, result.box));
+                return {};
             }
-            continue;
-        }
-        // A zero on the side of a small box, or next to it, is found in a larger one around it.
-        const RootBox region = larger(result->box, options);
-        const auto again = krawczyk(system, region);
-        if (again && again->finding == Finding::unique) {
-            Proof proof = tighten(system, region, again->box);
-            if (touching(proof.core, box)) {
-                record(std::move(proof));
+            const Side before = widest(current, options);
+            const Side after = widest(result.box, options);
+            if (after.excess > 1.0) {
+                if (after.excess <= 0.7 * before.excess) {
+                    open.push_back(result.box);
+                    return {};
+                }
+                // Not in the middle, where a zero of a symmetric problem would lie on the common side.
+                const auto& side = result.box.at(after.index);
+                const double cut = side.lower() + 0.4871 * (side.upper() - side.lower());
+                for (const auto& part : {RealEnclosure{side.lower(), cut}, RealEnclosure{cut, side.upper()}}) {
+                    RootBox half = result.box;
+                    half.at(after.index) = part;
+                    open.push_back(std::move(half));
+                }
+                return {};
             }
-        } else if (!again || again->finding == Finding::open) {
-            undecided.push_back(result->box);
+            // A zero on the side of a small box, or next to it, is found in a larger one around it.
+            const RootBox region = larger(result.box, options);
+            const auto again = krawczyk(system, region);
+            if (again && again->finding == Finding::unique) {
+                Proof proof = tighten(system, region, again->box);
+                if (touching(proof.core, box)) {
+                    record(std::move(proof));
+                }
+            } else if (!again || again->finding == Finding::open) {
+                undecided.push_back(result.box);
+            }
+            return {};
+        });
+    }).and_then([&]() -> Result<EnclosedRoots> {
+        EnclosedRoots roots;
+        for (auto& proof : proofs) {
+            roots.proved.push_back(std::move(proof.core));
         }
-    }
-    EnclosedRoots roots;
-    for (auto& proof : proofs) {
-        roots.proved.push_back(std::move(proof.core));
-    }
-    roots.proved = sorted(std::move(roots.proved));
-    roots.undecided = united(std::move(undecided));
-    return roots;
+        roots.proved = sorted(std::move(roots.proved));
+        roots.undecided = united(std::move(undecided));
+        return std::move(roots);
+    });
 }
 
 auto enclose_roots(const EnclosedFunction& f, const RealEnclosure& range, const RootSearchOptions& options)

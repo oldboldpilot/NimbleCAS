@@ -73,18 +73,19 @@ kernel): Cody-Waite range reduction to `|r| ≤ ln2/2`, a degree-13 Horner polyn
 `2^k` exponent construction. Like every kernel here it is **bit-identical across ISAs** — the
 AVX-512 path (which additionally needs AVX512DQ; an AVX512F-only part falls back) and the scalar
 reference use the same order of fused multiply-adds, so results reproduce across hosts. It is
-**accurate to 1 ulp** vs libm and validated in `simd_tests`. Every argument has a result: infinity
+**within 1 unit in the last place** of the exact value (measured against 512 bits in `simd_fuzz`). Every argument has a result: infinity
 above the range of a double, a subnormal number or zero far below it, NaN for NaN. It backs the vectorised GBM exponentials in the
 Monte-Carlo pricers ([`monte_carlo_european`](pricing.md)) — a `perf`-measured ~1.38× on the
 serial European MC, and the per-step exponentials of the Asian and Longstaff-Schwartz pricers.
 
-`log_into` / `log_one` are the matching **deterministic vector logarithm**: a bit-manipulation
-mantissa/exponent split, the `atanh` series `1 + z/3 + z²/5 + …` on `s = (m-1)/(m+1)` (mantissa
-centred in `[√2/2, √2)`), then an `e·ln2` recombination — all fused multiply-adds in the
-same order, so the scalar `log_one` and the AVX-512 `log_into` are **bit-identical** (Rule 55) and
-reproduce across hosts. **Accurate to ~1 ulp** on the tail domain (validated in `simd_tests`).
-**Domain (honesty boundary):** finite, **positive, normal** `x`; `x ≤ 0`, subnormal, `inf`/`NaN`
-are out of contract. It backs the Monte-Carlo inverse-normal **tail** transform (the ~5 % of draws
+`log_into` / `log_one` are the matching **deterministic vector logarithm**: the argument is split into
+`2^e · m` with `m` in `[√2/2, √2)`, a polynomial in `s = (m-1)/(m+1)` gives `log m`, and `e·ln2` is added
+in two parts. All steps are the same operations in the same order, so the scalar `log_one` and the
+AVX-512 `log_into` are **bit-identical** (Rule 55) and reproduce across hosts. Against 512-bit
+references, 400,000 arguments in each range, the worst error is **0.82 units in the last place**
+(`exp_into`: 1.00). Every argument has a result: minus infinity for 0, infinity for infinity, NaN for
+negative numbers and NaN, and subnormal numbers are as exact as the others.
+It backs the Monte-Carlo inverse-normal **tail** transform (the ~5 % of draws
 that need a log — see [`normal_fill`](pricing.md)), so even that log runs 8-wide instead of scalar libm.
 
 ## Example

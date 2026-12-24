@@ -5,6 +5,7 @@ module nimblecas.permutation_group;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigint;
 import nimblecas.finite_field;
 import nimblecas.integers;
@@ -1088,157 +1089,155 @@ auto Group::character_table() const -> Result<CharacterTable> {
     for (std::size_t i = 0; i < r; ++i) {
         spaces.front()[i][i] = 1;
     }
-    const auto prime_field = gf::Field::extension(p, 1);
-    if (!prime_field) {
-        return std::unexpected(prime_field.error());
-    }
-    const gf::PolynomialRing ring(*prime_field);
-    for (std::size_t i = 1; i < r && spaces.size() < r; ++i) {
-        // a[j][k] counts the x in class i with x^-1 z_k in class j.
-        Rows a(r, Vector(r, 0));
-        for (const Images& x : members[i]) {
-            const Images back = invert(x);
-            std::size_t k = 0;
-            for (const ConjugacyClass& c : data.classes) {
-                ++a[class_of(compose(back, c.representative.images()))][k++];
-            }
-        }
-        std::vector<Rows> split;
-        for (Rows& basis : spaces) {
-            if (basis.size() == 1) {
-                split.push_back(std::move(basis));
-                continue;
-            }
-            const auto pivots = reduce_rows(f, basis);
-            const std::size_t d = basis.size();
-            // The action on the space, in its own basis: the pivot entries are the coordinates.
-            Rows action(d, Vector(d, 0));
-            std::size_t column = 0;
-            for (const Vector& b : basis) {
-                std::size_t row = 0;
-                for (const std::size_t pivot : pivots) {
-                    action[row++][column] = f.dot(a[pivot], b);
+    return gf::Field::extension(p, 1).and_then([&](const auto& prime_field) -> Result<CharacterTable> {
+        const gf::PolynomialRing ring(prime_field);
+        std::size_t i = 1;
+        return try_repeat([&] { return i < r && spaces.size() < r; }, [&]() -> Result<void> {
+            // a[j][k] counts the x in class i with x^-1 z_k in class j.
+            Rows a(r, Vector(r, 0));
+            for (const Images& x : members[i]) {
+                const Images back = invert(x);
+                std::size_t k = 0;
+                for (const ConjugacyClass& c : data.classes) {
+                    ++a[class_of(compose(back, c.representative.images()))][k++];
                 }
-                ++column;
             }
-            const auto chi = characteristic_polynomial(f, action);
-            const auto roots = ring.roots(std::ranges::to<gf::FieldPoly>(
-                chi | std::views::transform([](u64 c) { return gf::Element{c}; })));
-            if (!roots) {
-                return std::unexpected(roots.error());
-            }
-            for (const gf::Element& root : *roots) {
-                Rows shifted = action;
-                for (std::size_t k = 0; k < d; ++k) {
-                    shifted[k][k] = f.sub(shifted[k][k], root.front());
+            std::vector<Rows> split;
+            return try_for_each(spaces, [&](Rows& basis) -> Result<void> {
+                if (basis.size() == 1) {
+                    split.push_back(std::move(basis));
+                    return {};
                 }
-                Rows part;
-                for (const Vector& v : null_space(f, std::move(shifted))) {
-                    Vector full(r, 0);
-                    for (auto&& [coefficient, b] : std::views::zip(v, basis)) {
-                        f.eliminate(full, f.sub(0, coefficient), b);
+                const auto pivots = reduce_rows(f, basis);
+                const std::size_t d = basis.size();
+                // The action on the space, in its own basis: the pivot entries are the coordinates.
+                Rows action(d, Vector(d, 0));
+                std::size_t column = 0;
+                for (const Vector& b : basis) {
+                    std::size_t row = 0;
+                    for (const std::size_t pivot : pivots) {
+                        action[row++][column] = f.dot(a[pivot], b);
                     }
-                    part.push_back(std::move(full));
+                    ++column;
                 }
-                split.push_back(std::move(part));
+                const auto chi = characteristic_polynomial(f, action);
+                return ring.roots(std::ranges::to<gf::FieldPoly>(
+                    chi | std::views::transform([](u64 c) { return gf::Element{c}; }))).transform([&](const auto& roots) {
+                    for (const gf::Element& root : roots) {
+                        Rows shifted = action;
+                        for (std::size_t k = 0; k < d; ++k) {
+                            shifted[k][k] = f.sub(shifted[k][k], root.front());
+                        }
+                        Rows part;
+                        for (const Vector& v : null_space(f, std::move(shifted))) {
+                            Vector full(r, 0);
+                            for (auto&& [coefficient, b] : std::views::zip(v, basis)) {
+                                f.eliminate(full, f.sub(0, coefficient), b);
+                            }
+                            part.push_back(std::move(full));
+                        }
+                        split.push_back(std::move(part));
+                    }
+                });
+            }).transform([&] {
+                spaces = std::move(split);
+                ++i;
+            });
+        }).and_then([&]() -> Result<CharacterTable> {
+            if (spaces.size() != r) {
+                return make_error<CharacterTable>(MathError::not_converged);
             }
-        }
-        spaces = std::move(split);
-    }
-    if (spaces.size() != r) {
-        return make_error<CharacterTable>(MathError::not_converged);
-    }
 
-    // The powers of each representative, by class.
-    std::vector<std::vector<std::size_t>> power_class;
-    std::vector<std::size_t> inverse_class;
-    for (const ConjugacyClass& c : data.classes) {
-        std::vector<std::size_t> row;
-        Images g = identity_images(degree_);
-        for (std::size_t j = 0; j < c.element_order; ++j) {
-            row.push_back(class_of(g));
-            g = compose(g, c.representative.images());
-        }
-        power_class.push_back(std::move(row));
-        inverse_class.push_back(class_of(invert(c.representative.images())));
-    }
-    const auto primitive = prime_field->primitive_element();
-    if (!primitive) {
-        return std::unexpected(primitive.error());
-    }
-    const u64 root = f.pow(primitive->front(), (p - 1) / exponent);
-    const auto phi = cyclotomic_polynomial(exponent);
-    CharacterTable table{.classes = data.classes, .exponent = exponent, .characters = {}};
-    std::vector<std::pair<u64, std::vector<Cyclotomic>>> rows;
-    for (Rows& space : spaces) {
-        Vector& omega = space.front();
-        const u64 normal = f.inv(omega.front());
-        for (u64& v : omega) {
-            v = f.mul(v, normal);
-        }
-        // sum omega(K) omega(K^-1) / |K| = |G| / d^2.
-        u64 sum = 0;
-        for (std::size_t k = 0; k < r; ++k) {
-            sum = f.add(sum, f.mul(f.mul(omega[k], omega[inverse_class[k]]),
-                                   f.inv(data.classes[k].size % p)));
-        }
-        const u64 square = f.mul(size % p, f.inv(sum));
-        u64 degree = 1;
-        while (degree * degree <= size && degree * degree % p != square) {
-            ++degree;
-        }
-        Vector chi;
-        for (std::size_t k = 0; k < r; ++k) {
-            chi.push_back(f.mul(f.mul(degree, omega[k]), f.inv(data.classes[k].size % p)));
-        }
-        // The multiplicity of each eigenvalue of g is a Fourier coefficient of chi on <g>.
-        std::vector<Cyclotomic> values;
-        for (const auto& powers : power_class) {
-            const std::size_t o = powers.size();
-            const std::size_t step = exponent / o;
-            std::vector<std::int64_t> poly(exponent, 0);
-            for (std::size_t s = 0; s < o; ++s) {
-                const u64 back = f.pow(root, (exponent - (s * step) % exponent) % exponent);
-                u64 total = 0;
-                u64 twiddle = 1;
-                for (const std::size_t c : powers) {
-                    total = f.add(total, f.mul(chi[c], twiddle));
-                    twiddle = f.mul(twiddle, back);
+            // The powers of each representative, by class.
+            std::vector<std::vector<std::size_t>> power_class;
+            std::vector<std::size_t> inverse_class;
+            for (const ConjugacyClass& c : data.classes) {
+                std::vector<std::size_t> row;
+                Images g = identity_images(degree_);
+                for (std::size_t j = 0; j < c.element_order; ++j) {
+                    row.push_back(class_of(g));
+                    g = compose(g, c.representative.images());
                 }
-                const u64 multiplicity = f.mul(total, f.inv(o % p));
-                if (multiplicity > degree) {
-                    return make_error<CharacterTable>(MathError::not_converged);
-                }
-                const std::size_t at = s * step;
-                poly[at] += static_cast<std::int64_t>(multiplicity);
+                power_class.push_back(std::move(row));
+                inverse_class.push_back(class_of(invert(c.representative.images())));
             }
-            // Reduce modulo the cyclotomic polynomial, from the top.
-            const std::size_t length = phi.size() - 1;
-            for (std::size_t top = exponent; top-- > length;) {
-                const std::int64_t c = poly[top];
-                const std::size_t shift = top - length;
-                for (auto&& [out, b] : std::views::zip(std::span{poly}.subspan(shift), phi)) {
-                    out -= c * b;
+            return prime_field.primitive_element().and_then([&](const auto& primitive) -> Result<CharacterTable> {
+                const u64 root = f.pow(primitive.front(), (p - 1) / exponent);
+                const auto phi = cyclotomic_polynomial(exponent);
+                CharacterTable table{.classes = data.classes, .exponent = exponent, .characters = {}};
+                std::vector<std::pair<u64, std::vector<Cyclotomic>>> rows;
+                for (Rows& space : spaces) {
+                    Vector& omega = space.front();
+                    const u64 normal = f.inv(omega.front());
+                    for (u64& v : omega) {
+                        v = f.mul(v, normal);
+                    }
+                    // sum omega(K) omega(K^-1) / |K| = |G| / d^2.
+                    u64 sum = 0;
+                    for (std::size_t k = 0; k < r; ++k) {
+                        sum = f.add(sum, f.mul(f.mul(omega[k], omega[inverse_class[k]]),
+                                               f.inv(data.classes[k].size % p)));
+                    }
+                    const u64 square = f.mul(size % p, f.inv(sum));
+                    u64 degree = 1;
+                    while (degree * degree <= size && degree * degree % p != square) {
+                        ++degree;
+                    }
+                    Vector chi;
+                    for (std::size_t k = 0; k < r; ++k) {
+                        chi.push_back(f.mul(f.mul(degree, omega[k]), f.inv(data.classes[k].size % p)));
+                    }
+                    // The multiplicity of each eigenvalue of g is a Fourier coefficient of chi on <g>.
+                    std::vector<Cyclotomic> values;
+                    for (const auto& powers : power_class) {
+                        const std::size_t o = powers.size();
+                        const std::size_t step = exponent / o;
+                        std::vector<std::int64_t> poly(exponent, 0);
+                        for (std::size_t s = 0; s < o; ++s) {
+                            const u64 back = f.pow(root, (exponent - (s * step) % exponent) % exponent);
+                            u64 total = 0;
+                            u64 twiddle = 1;
+                            for (const std::size_t c : powers) {
+                                total = f.add(total, f.mul(chi[c], twiddle));
+                                twiddle = f.mul(twiddle, back);
+                            }
+                            const u64 multiplicity = f.mul(total, f.inv(o % p));
+                            if (multiplicity > degree) {
+                                return make_error<CharacterTable>(MathError::not_converged);
+                            }
+                            const std::size_t at = s * step;
+                            poly[at] += static_cast<std::int64_t>(multiplicity);
+                        }
+                        // Reduce modulo the cyclotomic polynomial, from the top.
+                        const std::size_t length = phi.size() - 1;
+                        for (std::size_t top = exponent; top-- > length;) {
+                            const std::int64_t c = poly[top];
+                            const std::size_t shift = top - length;
+                            for (auto&& [out, b] : std::views::zip(std::span{poly}.subspan(shift), phi)) {
+                                out -= c * b;
+                            }
+                        }
+                        poly.resize(length);
+                        values.push_back(std::move(poly));
+                    }
+                    rows.emplace_back(degree, std::move(values));
                 }
-            }
-            poly.resize(length);
-            values.push_back(std::move(poly));
-        }
-        rows.emplace_back(degree, std::move(values));
-    }
-    const auto is_trivial = [](const std::vector<Cyclotomic>& row) {
-        return std::ranges::all_of(row, [](const Cyclotomic& v) {
-            return v.front() == 1 &&
-                   std::ranges::all_of(v | std::views::drop(1), [](std::int64_t c) { return c == 0; });
+                const auto is_trivial = [](const std::vector<Cyclotomic>& row) {
+                    return std::ranges::all_of(row, [](const Cyclotomic& v) {
+                        return v.front() == 1 &&
+                               std::ranges::all_of(v | std::views::drop(1), [](std::int64_t c) { return c == 0; });
+                    });
+                };
+                std::ranges::sort(rows, {}, [&](const auto& row) {
+                    return std::tuple{!is_trivial(row.second), row.first, row.second};
+                });
+                for (auto& [degree, values] : rows) {
+                    table.characters.push_back(std::move(values));
+                }
+                return std::move(table);
+            });
         });
-    };
-    std::ranges::sort(rows, {}, [&](const auto& row) {
-        return std::tuple{!is_trivial(row.second), row.first, row.second};
     });
-    for (auto& [degree, values] : rows) {
-        table.characters.push_back(std::move(values));
-    }
-    return table;
 }
 
 auto Group::cycle_index() const -> Result<std::vector<CycleTerm>> {
@@ -1260,19 +1259,17 @@ auto Group::count_colourings(std::uint64_t k) const -> Result<BigInt> {
     if (k > kMaxColourCount) {
         return make_error<BigInt>(MathError::overflow);
     }
-    const auto terms = cycle_index();
-    if (!terms) {
-        return std::unexpected(terms.error());
-    }
-    BigInt total;
-    for (const CycleTerm& term : *terms) {
-        std::size_t cycles = 0;
-        for (const auto& [length, number] : term.type) {
-            cycles += number;
+    return cycle_index().and_then([&](const auto& terms) -> Result<BigInt> {
+        BigInt total;
+        for (const CycleTerm& term : terms) {
+            std::size_t cycles = 0;
+            for (const auto& [length, number] : term.type) {
+                cycles += number;
+            }
+            total = total.add(BigInt::from_u64(term.count).multiply(BigInt::from_u64(k).pow(cycles)));
         }
-        total = total.add(BigInt::from_u64(term.count).multiply(BigInt::from_u64(k).pow(cycles)));
-    }
-    return total.divide(order());
+        return total.divide(order());
+    });
 }
 
 auto Group::count_colourings_with_content(std::span<const std::size_t> content) const
@@ -1295,37 +1292,35 @@ auto Group::count_colourings_with_content(std::span<const std::size_t> content) 
     if (total_points != degree_) {
         return make_error<BigInt>(MathError::domain_error);
     }
-    const auto terms = cycle_index();
-    if (!terms) {
-        return std::unexpected(terms.error());
-    }
-    BigInt total;
-    for (const CycleTerm& term : *terms) {
-        // Ways to give each cycle one colour so that the colours are used as often as asked,
-        // keyed by the points each colour still needs.
-        std::map<std::vector<std::size_t>, BigInt> ways{
-            {std::vector<std::size_t>(content.begin(), content.end()), BigInt::from_u64(1)}};
-        for (const auto& [length, number] : term.type) {
-            for (std::size_t cycle = 0; cycle < number; ++cycle) {
-                std::map<std::vector<std::size_t>, BigInt> next;
-                for (const auto& [left, count] : ways) {
-                    for (std::size_t colour = 0; colour < left.size(); ++colour) {
-                        if (left[colour] >= length) {
-                            auto rest = left;
-                            rest[colour] -= length;
-                            BigInt& slot = next[rest];
-                            slot = slot.add(count);
+    return cycle_index().and_then([&](const auto& terms) -> Result<BigInt> {
+        BigInt total;
+        for (const CycleTerm& term : terms) {
+            // Ways to give each cycle one colour so that the colours are used as often as asked,
+            // keyed by the points each colour still needs.
+            std::map<std::vector<std::size_t>, BigInt> ways{
+                {std::vector<std::size_t>(content.begin(), content.end()), BigInt::from_u64(1)}};
+            for (const auto& [length, number] : term.type) {
+                for (std::size_t cycle = 0; cycle < number; ++cycle) {
+                    std::map<std::vector<std::size_t>, BigInt> next;
+                    for (const auto& [left, count] : ways) {
+                        for (std::size_t colour = 0; colour < left.size(); ++colour) {
+                            if (left[colour] >= length) {
+                                auto rest = left;
+                                rest[colour] -= length;
+                                BigInt& slot = next[rest];
+                                slot = slot.add(count);
+                            }
                         }
                     }
+                    ways = std::move(next);
                 }
-                ways = std::move(next);
+            }
+            for (const auto& [left, count] : ways) {
+                total = total.add(count.multiply(BigInt::from_u64(term.count)));
             }
         }
-        for (const auto& [left, count] : ways) {
-            total = total.add(count.multiply(BigInt::from_u64(term.count)));
-        }
-    }
-    return total.divide(order());
+        return total.divide(order());
+    });
 }
 
 auto approximate(const Cyclotomic& value, std::size_t exponent)

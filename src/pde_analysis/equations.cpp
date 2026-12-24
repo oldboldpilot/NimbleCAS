@@ -5,6 +5,7 @@ module nimblecas.pde_analysis;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.symbolic;
 import nimblecas.simplify;
 import nimblecas.diff;
@@ -166,14 +167,9 @@ auto rewrite(const Expr& e) -> Expr {
 // F with each derivative replaced by what `value` gives for its orders.
 auto replace_derivatives(const Pde& pde, const std::function<Result<Expr>(const DerivativeOrders&)>& value) -> Result<Expr> {
     std::vector<std::pair<std::string, Expr>> values;
-    for (const DerivativeOrders& orders : derivatives_in(pde, pde.equation)) {
-        auto v = value(orders);
-        if (!v) {
-            return v;
-        }
-        values.emplace_back(name_of(pde, orders), std::move(*v));
-    }
-    return rewrite(substitute_symbols(pde.equation, values));
+    return try_for_each(derivatives_in(pde, pde.equation), [&](const DerivativeOrders& orders) -> Result<void> {
+        return value(orders).transform([&](auto v) { values.emplace_back(name_of(pde, orders), std::move(v)); });
+    }).and_then([&]() -> Result<Expr> { return rewrite(substitute_symbols(pde.equation, values)); });
 }
 // The derivatives of a function, each found once from one of lower order.
 class DerivativeTable {
@@ -279,23 +275,24 @@ auto jet_derivative(const Pde& pde, const Expr& e, std::size_t variable) -> Resu
     if (!good(pde) || variable >= pde.variables.size()) {
         return domain<Expr>();
     }
-    auto first = differentiate(e, pde.variables.at(variable));
-    if (!first) {
-        return first;
-    }
-    std::vector<Expr> terms{std::move(*first)};
-    for (DerivativeOrders orders : derivatives_in(pde, e)) {
-        const auto slope = differentiate(e, name_of(pde, orders));
-        if (!slope) {
-            return slope;
-        }
-        ++orders.at(variable);
-        if (total(orders) > 2 * kMaxPdeOrder) {
-            return unsupported<Expr>();
-        }
-        terms.push_back(product(*slope, Expr::symbol(name_of(pde, orders))));
-    }
-    return simplify(Expr::sum(std::move(terms)));
+    return differentiate(e, pde.variables.at(variable)).and_then([&](auto first) -> Result<Expr> {
+        std::vector<Expr> terms{std::move(first)};
+        return try_find_first(derivatives_in(pde, e), [&](DerivativeOrders orders) -> Result<std::optional<Expr>> {
+            return differentiate(e, name_of(pde, orders)).and_then([&](const auto& slope) -> Result<std::optional<Expr>> {
+                ++orders.at(variable);
+                if (total(orders) > 2 * kMaxPdeOrder) {
+                    return unsupported<Expr>();
+                }
+                terms.push_back(product(slope, Expr::symbol(name_of(pde, orders))));
+                return {};
+            });
+        }).and_then([&](auto decided) -> Result<Expr> {
+            if (decided) {
+                return *std::move(decided);
+            }
+            return simplify(Expr::sum(std::move(terms)));
+        });
+    });
 }
 
 auto pde_residual(const Pde& pde, const Expr& solution) -> Result<Expr> {
@@ -319,20 +316,17 @@ auto verify_implicit_solution(const Pde& pde, const Expr& relation) -> Result<Pr
     }
     // u_i = -R_i / R_u; then the derivative along x_i of an expression in x and u is e_i + e_u u_i.
     std::vector<Expr> first;
-    for (const std::string& v : pde.variables) {
-        const auto part = differentiate(relation, v);
-        if (!part) {
-            return make_error<Proof>(part.error());
-        }
-        first.push_back(negative(over(*part, *slope)));
-    }
-    DerivativeTable table(Expr::symbol(pde.unknown), pde.variables.size(), [&](const Expr& e, std::size_t i) {
-        return differentiate(e, pde.variables.at(i)).and_then([&](const Expr& direct) {
-            return differentiate(e, pde.unknown).transform([&](const Expr& through) { return sum(direct, product(through, first.at(i))); });
+    return try_for_each(pde.variables, [&](const std::string& v) -> Result<void> {
+        return differentiate(relation, v).transform([&](const auto& part) { first.push_back(negative(over(part, *slope))); });
+    }).and_then([&]() -> Result<Proof> {
+        DerivativeTable table(Expr::symbol(pde.unknown), pde.variables.size(), [&](const Expr& e, std::size_t i) {
+            return differentiate(e, pde.variables.at(i)).and_then([&](const Expr& direct) {
+                return differentiate(e, pde.unknown).transform([&](const Expr& through) { return sum(direct, product(through, first.at(i))); });
+            });
         });
-    });
-    return replace_derivatives(pde, [&](const DerivativeOrders& o) { return table.of(o); }).and_then(prove_zero).transform([](Proof p) {
-        return p == Proof::yes ? p : Proof::undecided;
+        return replace_derivatives(pde, [&](const DerivativeOrders& o) { return table.of(o); }).and_then(prove_zero).transform([](Proof p) {
+            return p == Proof::yes ? p : Proof::undecided;
+        });
     });
 }
 
@@ -350,67 +344,60 @@ auto principal_part(const Pde& pde) -> Result<std::vector<std::vector<Expr>>> {
     const std::size_t n = pde.variables.size();
     Rows out(n, std::vector<Expr>(n, Expr::integer(0)));
     const Expr half = Expr::power(Expr::integer(2), Expr::integer(-1));
-    for (std::size_t i = 0; i < n; ++i) {
-        for (std::size_t j = 0; j < n; ++j) {
+    return try_for_each(std::views::iota(0UZ, n), [&](std::size_t i) -> Result<void> {
+        return try_for_each(std::views::iota(0UZ, n), [&](std::size_t j) -> Result<void> {
             DerivativeOrders orders(n, 0);
             ++orders.at(i);
             ++orders.at(j);
-            auto entry = differentiate(pde.equation, name_of(pde, orders)).and_then([&](const Expr& e) {
+            return differentiate(pde.equation, name_of(pde, orders)).and_then([&](const Expr& e) {
                 return simplify(i == j ? e : product(half, e));
-            });
-            if (!entry) {
-                return make_error<Rows>(entry.error());
-            }
-            out.at(i).at(j) = std::move(*entry);
-        }
-    }
-    return out;
+            }).transform([&](auto entry) { out.at(i).at(j) = std::move(entry); });
+        });
+    }).and_then([&]() -> Result<Rows> { return std::move(out); });
 }
 
 auto classify_pde(const Pde& pde, std::span<const std::pair<std::string, Rational>> at) -> Result<SecondOrderType> {
     std::vector<std::pair<std::string, Expr>> values;
-    for (const auto& [name, value] : at) {
-        auto e = Expr::rational(value.numerator(), value.denominator());
-        if (!e) {
-            return make_error<SecondOrderType>(e.error());
-        }
-        values.emplace_back(name, std::move(*e));
-    }
-    const auto part = principal_part(pde);
-    if (!part) {
-        return make_error<SecondOrderType>(part.error());
-    }
-    std::vector<std::vector<BigRational>> rows;
-    for (const auto& row : *part) {
-        rows.emplace_back();
-        for (const Expr& e : row) {
-            const Expr here = substitute_symbols(e, values);
-            auto names = symbols_in(here);
-            names.erase("pi");
-            names.erase("e");
-            if (!names.empty()) {
-                return domain<SecondOrderType>();
+    return try_for_each(at, [&](const auto& entry) -> Result<void> {
+        const auto& [name, value] = entry;
+        return Expr::rational(value.numerator(), value.denominator()).transform([&](auto e) { values.emplace_back(name, std::move(e)); });
+    }).and_then([&] { return principal_part(pde); }).and_then([&](const auto& part) -> Result<SecondOrderType> {
+        std::vector<std::vector<BigRational>> rows;
+        return try_find_first(part, [&](const auto& row) -> Result<std::optional<SecondOrderType>> {
+            rows.emplace_back();
+            return try_find_first(row, [&](const Expr& e) -> Result<std::optional<std::optional<SecondOrderType>>> {
+                const Expr here = substitute_symbols(e, values);
+                auto names = symbols_in(here);
+                names.erase("pi");
+                names.erase("e");
+                if (!names.empty()) {
+                    return domain<SecondOrderType>();
+                }
+                return rational_value(here).and_then([&](const auto& v) { return BigRational::make(BigInt::from_i64(v.numerator()), BigInt::from_i64(v.denominator())); }).and_then([&](auto big) -> Result<std::optional<std::optional<SecondOrderType>>> {
+                    rows.back().push_back(std::move(big));
+                    return {};
+                });
+            }).and_then([&](auto settled) -> Result<std::optional<SecondOrderType>> {
+                if (settled) {
+                    return *std::move(settled);
+                }
+                return {};
+            });
+        }).and_then([&](auto decided) -> Result<SecondOrderType> {
+            if (decided) {
+                return *std::move(decided);
             }
-            const auto v = rational_value(here);
-            if (!v) {
-                return make_error<SecondOrderType>(v.error());
-            }
-            auto big = BigRational::make(BigInt::from_i64(v->numerator()), BigInt::from_i64(v->denominator()));
-            if (!big) {
-                return make_error<SecondOrderType>(big.error());
-            }
-            rows.back().push_back(std::move(*big));
-        }
-    }
-    return BigMatrix::from_rows(std::move(rows)).and_then(congruence_diagonalization).transform([](const CongruenceDiagonal& d) {
-        SecondOrderType out{.positive = d.positive, .negative = d.negative, .zero = d.zero, .transform = d.transform};
-        const std::size_t low = std::min(d.positive, d.negative);
-        if (d.zero == 0) {
-            out.type = low == 0 ? PdeType::elliptic : low == 1 ? PdeType::hyperbolic : PdeType::ultrahyperbolic;
-        } else if (d.zero == 1 && low == 0 && d.positive + d.negative > 0) {
-            out.type = PdeType::parabolic;
-        }
-        return out;
+            return BigMatrix::from_rows(std::move(rows)).and_then(congruence_diagonalization).transform([](const CongruenceDiagonal& d) {
+                SecondOrderType out{.positive = d.positive, .negative = d.negative, .zero = d.zero, .transform = d.transform};
+                const std::size_t low = std::min(d.positive, d.negative);
+                if (d.zero == 0) {
+                    out.type = low == 0 ? PdeType::elliptic : low == 1 ? PdeType::hyperbolic : PdeType::ultrahyperbolic;
+                } else if (d.zero == 1 && low == 0 && d.positive + d.negative > 0) {
+                    out.type = PdeType::parabolic;
+                }
+                return out;
+            });
+        });
     });
 }
 
@@ -422,22 +409,17 @@ auto characteristic_slopes(const Pde& pde) -> Result<CharacteristicSlopes> {
         const Expr& a = m.front().front();
         const Expr& b = m.front().back();
         const Expr& c = m.back().back();
-        const auto disc = tidy(sum(Expr::power(b, Expr::integer(2)), negative(product(a, c))));
-        if (!disc) {
-            return make_error<CharacteristicSlopes>(disc.error());
-        }
-        CharacteristicSlopes out{.discriminant = *disc};
-        if (proved(a)) {
-            return out;
-        }
-        const Expr root = Expr::apply("sqrt", {*disc});
-        const auto plus = tidy(over(sum(b, root), a));
-        const auto minus = tidy(over(sum(b, negative(root)), a));
-        if (!plus || !minus) {
-            return make_error<CharacteristicSlopes>(plus ? minus.error() : plus.error());
-        }
-        out.slopes = std::pair{*plus, *minus};
-        return out;
+        return tidy(sum(Expr::power(b, Expr::integer(2)), negative(product(a, c)))).and_then([&](const auto& disc) -> Result<CharacteristicSlopes> {
+            CharacteristicSlopes out{.discriminant = disc};
+            if (proved(a)) {
+                return std::move(out);
+            }
+            const Expr root = Expr::apply("sqrt", {disc});
+            return zip_results(tidy(over(sum(b, root), a)), tidy(over(sum(b, negative(root)), a))).and_then(unpacked([&](const auto& plus, const auto& minus) -> Result<CharacteristicSlopes> {
+                out.slopes = std::pair{plus, minus};
+                return std::move(out);
+            }));
+        });
     });
 }
 
@@ -464,28 +446,25 @@ auto characteristic_system(const Pde& pde) -> Result<CharacteristicSystem> {
     if (!first_order(pde)) {
         return domain<CharacteristicSystem>();
     }
-    const auto by_unknown = differentiate(pde.equation, pde.unknown);
-    if (!by_unknown) {
-        return make_error<CharacteristicSystem>(by_unknown.error());
-    }
-    CharacteristicSystem out;
-    std::vector<Expr> action;
-    for (std::size_t i = 0; i < pde.variables.size(); ++i) {
-        const Expr p = Expr::symbol(first_symbol(pde, i));
-        auto speed = differentiate(pde.equation, first_symbol(pde, i));
-        auto force = differentiate(pde.equation, pde.variables.at(i)).and_then([&](const Expr& e) {
-            return simplify(negative(sum(e, product(p, *by_unknown))));
+    return differentiate(pde.equation, pde.unknown).and_then([&](const auto& by_unknown) -> Result<CharacteristicSystem> {
+        CharacteristicSystem out;
+        std::vector<Expr> action;
+        return try_for_each(std::views::iota(0UZ, pde.variables.size()), [&](std::size_t i) -> Result<void> {
+            const Expr p = Expr::symbol(first_symbol(pde, i));
+            return zip_results(differentiate(pde.equation, first_symbol(pde, i)), differentiate(pde.equation, pde.variables.at(i)).and_then([&](const Expr& e) {
+                return simplify(negative(sum(e, product(p, by_unknown))));
+            })).and_then(unpacked([&](auto speed, auto force) -> Result<void> {
+                action.push_back(product(p, speed));
+                out.variables.push_back(std::move(speed));
+                out.derivatives.push_back(std::move(force));
+                return {};
+            }));
+        }).and_then([&]() -> Result<CharacteristicSystem> {
+            return simplify(Expr::sum(std::move(action))).transform([&](Expr e) {
+                out.unknown = std::move(e);
+                return std::move(out);
+            });
         });
-        if (!speed || !force) {
-            return make_error<CharacteristicSystem>(speed ? force.error() : speed.error());
-        }
-        action.push_back(product(p, *speed));
-        out.variables.push_back(std::move(*speed));
-        out.derivatives.push_back(std::move(*force));
-    }
-    return simplify(Expr::sum(std::move(action))).transform([&](Expr e) {
-        out.unknown = std::move(e);
-        return out;
     });
 }
 
@@ -495,69 +474,64 @@ auto trace_characteristic(const Pde& pde, const CharacteristicPoint& start, doub
     if (start.x.size() != n || start.p.size() != n || !std::isfinite(length) || count < 2 || count > 10'000) {
         return domain<CharacteristicStrip>();
     }
-    const auto system = characteristic_system(pde);
-    if (!system) {
-        return make_error<CharacteristicStrip>(system.error());
-    }
-    // The state is x, then u, then p.
-    std::vector<std::string> names = pde.variables;
-    names.push_back(pde.unknown);
-    std::vector<Expr> rates = system->variables;
-    rates.push_back(system->unknown);
-    rates.append_range(system->derivatives);
-    for (std::size_t i = 0; i < n; ++i) {
-        names.push_back(first_symbol(pde, i));
-    }
-    const auto bind = [&](std::span<const double> y) {
-        Bindings b = constants;
-        for (const auto& [name, v] : std::views::zip(names, y)) {
-            b.insert_or_assign(name, v);
+    return characteristic_system(pde).and_then([&](const auto& system) -> Result<CharacteristicStrip> {
+        // The state is x, then u, then p.
+        std::vector<std::string> names = pde.variables;
+        names.push_back(pde.unknown);
+        std::vector<Expr> rates = system.variables;
+        rates.push_back(system.unknown);
+        rates.append_range(system.derivatives);
+        for (std::size_t i = 0; i < n; ++i) {
+            names.push_back(first_symbol(pde, i));
         }
-        return b;
-    };
-    std::vector<double> y0 = start.x;
-    y0.push_back(start.u);
-    y0.append_range(start.p);
-    const auto constraint = eval_double(pde.equation, bind(y0));
-    if (!constraint || !(std::abs(*constraint) <= 1e-8)) {
-        return domain<CharacteristicStrip>();
-    }
-    const OdeRhs rhs = [&](double, std::span<const double> y, std::span<double> dydt) -> Result<void> {
-        const Bindings b = bind(y);
-        for (const auto& [rate, slot] : std::views::zip(rates, dydt)) {
-            const auto v = eval_double(rate, b);
-            if (!v) {
-                return std::unexpected{MathError::undefined_value};
+        const auto bind = [&](std::span<const double> y) {
+            Bindings b = constants;
+            for (const auto& [name, v] : std::views::zip(names, y)) {
+                b.insert_or_assign(name, v);
             }
-            slot = *v;
+            return b;
+        };
+        std::vector<double> y0 = start.x;
+        y0.push_back(start.u);
+        y0.append_range(start.p);
+        const auto constraint = eval_double(pde.equation, bind(y0));
+        if (!constraint || !(std::abs(*constraint) <= 1e-8)) {
+            return domain<CharacteristicStrip>();
         }
-        return {};
-    };
-    const auto unpack = [&](std::span<const double> y) {
-        return CharacteristicPoint{.x = {y.begin(), std::next(y.begin(), static_cast<std::ptrdiff_t>(n))},
-                                   .u = y[n],
-                                   .p = {std::next(y.begin(), static_cast<std::ptrdiff_t>(n) + 1), y.end()}};
-    };
-    CharacteristicStrip out;
-    if (length == 0) {
-        out.points.assign(count, start);
-        out.drift = std::abs(*constraint);
-        return out;
-    }
-    return solve_ivp(rhs, 0, y0, length, {.method = OdeMethod::dop853, .relative = 1e-10, .absolute = 1e-12})
-        .and_then([&](const OdeSolution& s) -> Result<CharacteristicStrip> {
-            for (std::size_t k = 0; k < count; ++k) {
-                const auto y = k + 1 == count ? Result<std::vector<double>>{s.final_state()}
-                                              : s.at(length * static_cast<double>(k) / static_cast<double>(count - 1));
-                const auto f = y.and_then([&](const std::vector<double>& v) { return eval_double(pde.equation, bind(v)); });
-                if (!f) {
-                    return make_error<CharacteristicStrip>(f.error());
+        const OdeRhs rhs = [&](double, std::span<const double> y, std::span<double> dydt) -> Result<void> {
+            const Bindings b = bind(y);
+            for (const auto& [rate, slot] : std::views::zip(rates, dydt)) {
+                const auto v = eval_double(rate, b);
+                if (!v) {
+                    return std::unexpected{MathError::undefined_value};
                 }
-                out.drift = std::max(out.drift, std::abs(*f));
-                out.points.push_back(unpack(*y));
+                slot = *v;
             }
-            return out;
-        });
+            return {};
+        };
+        const auto unpack = [&](std::span<const double> y) {
+            return CharacteristicPoint{.x = {y.begin(), std::next(y.begin(), static_cast<std::ptrdiff_t>(n))},
+                                       .u = y[n],
+                                       .p = {std::next(y.begin(), static_cast<std::ptrdiff_t>(n) + 1), y.end()}};
+        };
+        CharacteristicStrip out;
+        if (length == 0) {
+            out.points.assign(count, start);
+            out.drift = std::abs(*constraint);
+            return std::move(out);
+        }
+        return solve_ivp(rhs, 0, y0, length, {.method = OdeMethod::dop853, .relative = 1e-10, .absolute = 1e-12})
+            .and_then([&](const OdeSolution& s) -> Result<CharacteristicStrip> {
+                return try_for_each(std::views::iota(0UZ, count), [&](std::size_t k) -> Result<void> {
+                    const auto y = k + 1 == count ? Result<std::vector<double>>{s.final_state()}
+                                                  : s.at(length * static_cast<double>(k) / static_cast<double>(count - 1));
+                    return y.and_then([&](const std::vector<double>& v) { return eval_double(pde.equation, bind(v)); }).transform([&](const auto& f) {
+                        out.drift = std::max(out.drift, std::abs(f));
+                        out.points.push_back(unpack(*y));
+                    });
+                }).and_then([&]() -> Result<CharacteristicStrip> { return std::move(out); });
+            });
+    });
 }
 
 auto complete_integral(const Pde& pde) -> Result<Expr> {
@@ -681,13 +655,10 @@ auto solve_transport(const TransportProblem& problem) -> Result<Expr> {
     const Expr growing = Expr::apply("exp", {product(problem.growth, t)});
     const Expr forced = proved(problem.growth) ? product(problem.source, t)
                                                : product(over(problem.source, problem.growth), sum(growing, Expr::integer(-1)));
-    const auto solution = simplify(sum(product(substitute_symbols(problem.initial, back), growing), forced));
-    const auto pde = make_pde(Expr::sum(std::move(terms)), problem.variables, unknown);
-    if (!solution || !pde) {
-        return make_error<Expr>(pde ? solution.error() : pde.error());
-    }
-    const Expr start = sum(substitute(*solution, t, Expr::integer(0)), negative(problem.initial));
-    return verify_solution(*pde, *solution) == Proof::yes && proved(start) ? solution : unsupported<Expr>();
+    return zip_results(simplify(sum(product(substitute_symbols(problem.initial, back), growing), forced)), make_pde(Expr::sum(std::move(terms)), problem.variables, unknown)).and_then(unpacked([&](auto solution, const auto& pde) -> Result<Expr> {
+        const Expr start = sum(substitute(solution, t, Expr::integer(0)), negative(problem.initial));
+        return verify_solution(pde, solution) == Proof::yes && proved(start) ? solution : unsupported<Expr>();
+    }));
 }
 
 auto conservation_law_solution(const Expr& speed, const Expr& initial) -> Result<Expr> {
@@ -709,41 +680,39 @@ auto breaking_time(const Expr& speed, const Expr& initial, double lower, double 
     if (!std::isfinite(lower) || !std::isfinite(upper) || !(lower < upper) || !std::isfinite(upper - lower)) {
         return domain<Time>();
     }
-    const auto slope = differentiate(substitute(speed, Expr::symbol("u"), initial), "x");
-    if (!slope) {
-        return make_error<Time>(slope.error());
-    }
-    std::optional<MathError> failed;
-    Bindings at = constants;
-    const auto value = [&](double x) {
-        at.insert_or_assign("x", x);
-        const auto v = eval_double(*slope, at);
-        failed = v ? failed : std::optional{v.error()};
-        return v.value_or(0.0);
-    };
-    constexpr int points = 4096;
-    const double step = (upper - lower) / points;
-    double best = lower;
-    double least = value(lower);
-    for (int k = 1; k <= points; ++k) {
-        const double x = std::min(upper, lower + step * k);
-        if (const double v = value(x); v < least) {
-            least = v;
-            best = x;
+    return differentiate(substitute(speed, Expr::symbol("u"), initial), "x").and_then([&](const auto& slope) -> Result<Time> {
+        std::optional<MathError> failed;
+        Bindings at = constants;
+        const auto value = [&](double x) {
+            at.insert_or_assign("x", x);
+            const auto v = eval_double(slope, at);
+            failed = v ? failed : std::optional{v.error()};
+            return v.value_or(0.0);
+        };
+        constexpr int points = 4096;
+        const double step = (upper - lower) / points;
+        double best = lower;
+        double least = value(lower);
+        for (int k = 1; k <= points; ++k) {
+            const double x = std::min(upper, lower + step * k);
+            if (const double v = value(x); v < least) {
+                least = v;
+                best = x;
+            }
         }
-    }
-    double a = std::max(lower, best - step);
-    double b = std::min(upper, best + step);
-    for (int k = 0; k < 80; ++k) {
-        const double third = (b - a) / 3;
-        (value(a + third) < value(b - third) ? b : a) = value(a + third) < value(b - third) ? b - third : a + third;
-    }
-    least = std::min(least, value(std::midpoint(a, b)));
-    if (failed) {
-        return make_error<Time>(*failed);
-    }
-    const double time = -1 / least;
-    return least < 0 && std::isfinite(time) ? Time{time} : Time{};
+        double a = std::max(lower, best - step);
+        double b = std::min(upper, best + step);
+        for (int k = 0; k < 80; ++k) {
+            const double third = (b - a) / 3;
+            (value(a + third) < value(b - third) ? b : a) = value(a + third) < value(b - third) ? b - third : a + third;
+        }
+        least = std::min(least, value(std::midpoint(a, b)));
+        if (failed) {
+            return make_error<Time>(*failed);
+        }
+        const double time = -1 / least;
+        return least < 0 && std::isfinite(time) ? Time{time} : Time{};
+    });
 }
 
 }  // namespace nimblecas

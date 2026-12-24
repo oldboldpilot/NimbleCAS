@@ -5,6 +5,7 @@ module nimblecas.metaheuristics;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.portable_math;
 import nimblecas.rng;
 
@@ -79,15 +80,11 @@ public:
         -> Result<std::vector<Placed>> {
         return open(start).and_then([&](Placed first) -> Result<std::vector<Placed>> {
             std::vector<Placed> members{std::move(first)};
-            while (members.size() < count) {
-                const auto added = place(random(rng)).transform([&](Placed p) {
+            return try_repeat([&] { return members.size() < count; }, [&]() -> Result<void> {
+                return place(random(rng)).transform([&](Placed p) {
                     members.push_back(std::move(p));
                 });
-                if (!added) {
-                    return std::unexpected(added.error());
-                }
-            }
-            return members;
+            }).and_then([&]() -> Result<std::vector<Placed>> { return std::move(members); });
         });
     }
 
@@ -194,13 +191,10 @@ public:
         for (std::size_t i = 0; i < n_; ++i) {
             mean_.push_back(to_unit(i, start.point[i]));
         }
-        for (std::uint64_t g = 0; g < generations && sigma_ > 1e-14; ++g) {
-            const auto step = sample().and_then([&](std::vector<Sample> s) { return adapt(s); });
-            if (!step) {
-                return std::unexpected(step.error());
-            }
-        }
-        return {};
+        std::uint64_t g = 0;
+        return try_repeat([&] { return g < generations && sigma_ > 1e-14; }, [&]() -> Result<void> {
+            return sample().and_then([&](std::vector<Sample> s) { return adapt(s); }).transform([&] { ++g; });
+        });
     }
 
 private:
@@ -211,7 +205,7 @@ private:
 
     [[nodiscard]] auto sample() -> Result<std::vector<Sample>> {
         std::vector<Sample> samples;
-        while (samples.size() < samples_) {
+        return try_repeat([&] { return samples.size() < samples_; }, [&]() -> Result<void> {
             Sample s;
             Point x;
             for (std::size_t i = 0; i < n_; ++i) {
@@ -229,25 +223,23 @@ private:
                 s.outside += off * off;
                 x.push_back(side.low + u * (side.high - side.low));
             }
-            const auto placed = arena_.place(std::move(x)).transform([&](const Placed& p) {
+            return arena_.place(std::move(x)).transform([&](const Placed& p) {
                 s.cost = p.cost;
                 samples.push_back(std::move(s));
             });
-            if (!placed) {
-                return std::unexpected(placed.error());
+        }).and_then([&]() -> Result<std::vector<Sample>> {
+            // A sample outside is evaluated on the boundary, where many cost the same. Ranking it
+            // behind by its distance keeps the distribution from drifting away from the box.
+            std::ranges::stable_sort(samples, {}, &Sample::cost);
+            const auto quartile = [&](std::size_t q) { return samples.at(samples.size() * q / 4).cost; };
+            const double spread = quartile(3) - quartile(1);
+            if (std::isfinite(spread)) {
+                std::ranges::stable_sort(samples, {}, [&](const Sample& s) {
+                    return s.cost + spread * s.outside;
+                });
             }
-        }
-        // A sample outside is evaluated on the boundary, where many cost the same. Ranking it
-        // behind by its distance keeps the distribution from drifting away from the box.
-        std::ranges::stable_sort(samples, {}, &Sample::cost);
-        const auto quartile = [&](std::size_t q) { return samples.at(samples.size() * q / 4).cost; };
-        const double spread = quartile(3) - quartile(1);
-        if (std::isfinite(spread)) {
-            std::ranges::stable_sort(samples, {}, [&](const Sample& s) {
-                return s.cost + spread * s.outside;
-            });
-        }
-        return samples;
+            return std::move(samples);
+        });
     }
 
     // The paths, the covariance and the step size, from the better half of the samples.
@@ -333,8 +325,8 @@ auto differential_evolution(const RealCost& cost, std::span<const RealInterval> 
     Arena arena(cost, box);
     return arena.populate(start, options.population, rng)
         .and_then([&](std::vector<Placed> members) -> Result<RealResult> {
-            for (std::uint64_t g = 0; g < options.generations; ++g) {
-                for (std::size_t i = 0; i < members.size(); ++i) {
+            return try_for_each(std::views::iota(std::uint64_t{0}, std::max<std::uint64_t>(0, options.generations)), [&](std::uint64_t g) -> Result<void> {
+                return try_for_each(std::views::iota(0UZ, members.size()), [&](std::size_t i) -> Result<void> {
                     // Three others, all different.
                     std::vector<std::size_t> others;
                     while (others.size() < 3) {
@@ -358,17 +350,13 @@ auto differential_evolution(const RealCost& cost, std::span<const RealInterval> 
                                                          : x;
                         }
                     }
-                    const auto step = arena.place(std::move(trial)).transform([&](Placed p) {
+                    return arena.place(std::move(trial)).transform([&](Placed p) {
                         if (p.cost <= members[i].cost) {
                             members[i] = std::move(p);
                         }
                     });
-                    if (!step) {
-                        return std::unexpected(step.error());
-                    }
-                }
-            }
-            return arena.result();
+                });
+            }).and_then([&]() -> Result<RealResult> { return arena.result(); });
         });
 }
 
@@ -386,8 +374,8 @@ auto particle_swarm(const RealCost& cost, std::span<const RealInterval> box,
             std::vector<Point> at;
             std::ranges::transform(own_best, std::back_inserter(at), &Placed::point);
             std::vector<Point> speed(at.size(), Point(box.size(), 0.0));
-            for (std::uint64_t round = 0; round < options.rounds; ++round) {
-                for (std::size_t p = 0; p < at.size(); ++p) {
+            return try_for_each(std::views::iota(std::uint64_t{0}, std::max<std::uint64_t>(0, options.rounds)), [&](std::uint64_t round) -> Result<void> {
+                return try_for_each(std::views::iota(0UZ, at.size()), [&](std::size_t p) -> Result<void> {
                     const Point& leader = arena.best().point;
                     for (std::size_t d = 0; d < box.size(); ++d) {
                         const double x = at[p][d];
@@ -398,7 +386,7 @@ auto particle_swarm(const RealCost& cost, std::span<const RealInterval> box,
                         speed[p][d] = std::isfinite(v) ? std::clamp(v, -side, side) : 0.0;
                         at[p][d] = x + speed[p][d];
                     }
-                    const auto step = arena.place(at[p]).transform([&](Placed placed) {
+                    return arena.place(at[p]).transform([&](Placed placed) {
                         for (std::size_t d = 0; d < box.size(); ++d) {
                             if (placed.point[d] != at[p][d]) {
                                 speed[p][d] *= -0.5;  // back from the wall, or it would stick there
@@ -409,12 +397,8 @@ auto particle_swarm(const RealCost& cost, std::span<const RealInterval> box,
                             own_best[p] = std::move(placed);
                         }
                     });
-                    if (!step) {
-                        return std::unexpected(step.error());
-                    }
-                }
-            }
-            return arena.result();
+                });
+            }).and_then([&]() -> Result<RealResult> { return arena.result(); });
         });
 }
 

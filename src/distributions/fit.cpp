@@ -5,6 +5,7 @@ module nimblecas.distributions;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.special;
 import :law;
 
@@ -75,8 +76,8 @@ auto fit_beta(Data data) -> Result<Distribution> {
     double a = mean * size;
     double b = (1.0 - mean) * size;
     const auto value = [&](double u, double v) { return (u - 1.0) * p + (v - 1.0) * q - log_beta(u, v); };
-    for (int i = 0; i < 200; ++i) {
-        const auto step = digamma(a).and_then([&](double da) {
+    return try_find_first(std::views::iota(0, 200), [&](int i) -> Result<std::optional<Distribution>> {
+        return digamma(a).and_then([&](double da) {
             return digamma(b).and_then([&](double db) {
                 return digamma(a + b).and_then([&](double ds) {
                     return polygamma(1, a).and_then([&](double ta) {
@@ -91,26 +92,29 @@ auto fit_beta(Data data) -> Result<Distribution> {
                     });
                 });
             });
+        }).and_then([&](const auto& step) -> Result<std::optional<Distribution>> {
+            const auto [da, db] = step;
+            double t = 1.0;
+            while (t > 1e-12 && !(a + t * da > 0.0 && b + t * db > 0.0 &&
+                                  value(a + t * da, b + t * db) >= value(a, b) - 1e-12 * std::abs(value(a, b)))) {
+                t *= 0.5;
+            }
+            a += t * da;
+            b += t * db;
+            if (std::abs(da) <= 1e-13 * a && std::abs(db) <= 1e-13 * b) {
+                return beta_distribution(a, b);
+            }
+            if (i > 20 && std::abs(da) <= 1e-9 * a && std::abs(db) <= 1e-9 * b) {
+                return beta_distribution(a, b);  // rounding of digamma keeps the last digits moving
+            }
+            return {};
         });
-        if (!step) {
-            return std::unexpected(step.error());
+    }).and_then([&](auto decided) -> Result<Distribution> {
+        if (decided) {
+            return *std::move(decided);
         }
-        const auto [da, db] = *step;
-        double t = 1.0;
-        while (t > 1e-12 && !(a + t * da > 0.0 && b + t * db > 0.0 &&
-                              value(a + t * da, b + t * db) >= value(a, b) - 1e-12 * std::abs(value(a, b)))) {
-            t *= 0.5;
-        }
-        a += t * da;
-        b += t * db;
-        if (std::abs(da) <= 1e-13 * a && std::abs(db) <= 1e-13 * b) {
-            return beta_distribution(a, b);
-        }
-        if (i > 20 && std::abs(da) <= 1e-9 * a && std::abs(db) <= 1e-9 * b) {
-            return beta_distribution(a, b);  // rounding of digamma keeps the last digits moving
-        }
-    }
-    return make_error<Distribution>(MathError::not_converged);
+        return make_error<Distribution>(MathError::not_converged);
+    });
 }
 
 auto fit_weibull(Data data) -> Result<Distribution> {

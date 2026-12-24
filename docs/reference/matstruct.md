@@ -2,7 +2,7 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/matstruct/matstruct.cppm`
+Source: `src/matstruct/matstruct.cppm`, `src/matstruct/matstruct.cpp`
 
 The **structured** side of dense linear algebra over the rationals (ROADMAP
 §7.2): builders that assemble block/diagonal shapes, predicates that recognise

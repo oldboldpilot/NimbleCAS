@@ -214,63 +214,61 @@ auto Link::oriented(std::vector<PdCrossing> crossings, std::size_t free_loops,
     if (crossings.size() > kMaxCrossings || free_loops > kMaxCrossings) {
         return make_error<Link>(MathError::not_implemented);
     }
-    const auto w = wire(crossings);
-    if (!w) {
-        return make_error<Link>(w.error());
-    }
-    if (faces_of(*w).second != crossings.size() + 2 * pieces_of(*w).second) {
-        return make_error<Link>(MathError::domain_error);  // not planar
-    }
-    Link out;
-    out.free_loops_ = free_loops;
-    out.edge_labels_ = w->labels;
-    out.component_of_edge_.assign(w->labels.size(), 0);
-    // Where each strand enters each crossing, found by walking the components.
-    std::vector<bool> visited(4 * crossings.size(), false);
-    std::vector<bool> entry(4 * crossings.size(), false);
-    std::vector<std::pair<std::size_t, std::vector<std::size_t>>> walks;  // least edge, edges
-    for (std::size_t start = 0; start < visited.size(); ++start) {
-        if (visited[start]) {
-            continue;
+    return wire(crossings).and_then([&](const auto& w) -> Result<Link> {
+        if (faces_of(w).second != crossings.size() + 2 * pieces_of(w).second) {
+            return make_error<Link>(MathError::domain_error);  // not planar
         }
-        std::vector<std::size_t> entries;
-        std::vector<std::size_t> exits;
-        std::vector<std::size_t> edges;
-        for (std::size_t d = start; !visited[d];) {
-            const std::size_t across = d / 4 * 4 + (d % 4 + 2) % 4;
-            visited[d] = true;
-            visited[across] = true;
-            entries.push_back(d);
-            exits.push_back(across);
-            edges.push_back(w->edges.at(d / 4).at(d % 4));
-            d = w->other[across];
+        Link out;
+        out.free_loops_ = free_loops;
+        out.edge_labels_ = w.labels;
+        out.component_of_edge_.assign(w.labels.size(), 0);
+        // Where each strand enters each crossing, found by walking the components.
+        std::vector<bool> visited(4 * crossings.size(), false);
+        std::vector<bool> entry(4 * crossings.size(), false);
+        std::vector<std::pair<std::size_t, std::vector<std::size_t>>> walks;  // least edge, edges
+        for (std::size_t start = 0; start < visited.size(); ++start) {
+            if (visited[start]) {
+                continue;
+            }
+            std::vector<std::size_t> entries;
+            std::vector<std::size_t> exits;
+            std::vector<std::size_t> edges;
+            for (std::size_t d = start; !visited[d];) {
+                const std::size_t across = d / 4 * 4 + (d % 4 + 2) % 4;
+                visited[d] = true;
+                visited[across] = true;
+                entries.push_back(d);
+                exits.push_back(across);
+                edges.push_back(w.edges.at(d / 4).at(d % 4));
+                d = w.other[across];
+            }
+            const bool forward = std::ranges::any_of(entries, [](std::size_t d) { return d % 4 == 0; });
+            bool backward = std::ranges::any_of(entries, [](std::size_t d) { return d % 4 == 2; });
+            if (forward && backward) {
+                return make_error<Link>(MathError::domain_error);  // lower strands disagree
+            }
+            // A component that never passes under follows the wanted signs, when there are any.
+            if (!forward && !backward && !signs.empty()) {
+                const std::size_t first = entries.front();
+                backward = (first % 4 == 3) != (signs.at(first / 4) > 0);
+            }
+            for (const std::size_t d : backward ? exits : entries) {
+                entry[d] = true;
+            }
+            walks.emplace_back(std::ranges::min(edges), std::move(edges));
         }
-        const bool forward = std::ranges::any_of(entries, [](std::size_t d) { return d % 4 == 0; });
-        bool backward = std::ranges::any_of(entries, [](std::size_t d) { return d % 4 == 2; });
-        if (forward && backward) {
-            return make_error<Link>(MathError::domain_error);  // lower strands disagree
+        std::ranges::sort(walks);
+        for (std::size_t k = 0; k < walks.size(); ++k) {
+            for (const std::size_t e : walks[k].second) {
+                out.component_of_edge_[e] = k;
+            }
         }
-        // A component that never passes under follows the wanted signs, when there are any.
-        if (!forward && !backward && !signs.empty()) {
-            const std::size_t first = entries.front();
-            backward = (first % 4 == 3) != (signs.at(first / 4) > 0);
+        out.crossed_components_ = walks.size();
+        for (std::size_t c = 0; c < crossings.size(); ++c) {
+            out.crossings_.push_back({crossings[c], entry.at(4 * c + 3) ? 1 : -1});
         }
-        for (const std::size_t d : backward ? exits : entries) {
-            entry[d] = true;
-        }
-        walks.emplace_back(std::ranges::min(edges), std::move(edges));
-    }
-    std::ranges::sort(walks);
-    for (std::size_t k = 0; k < walks.size(); ++k) {
-        for (const std::size_t e : walks[k].second) {
-            out.component_of_edge_[e] = k;
-        }
-    }
-    out.crossed_components_ = walks.size();
-    for (std::size_t c = 0; c < crossings.size(); ++c) {
-        out.crossings_.push_back({crossings[c], entry.at(4 * c + 3) ? 1 : -1});
-    }
-    return out;
+        return std::move(out);
+    });
 }
 
 auto Link::from_braid(const std::vector<int>& word, std::size_t strands) -> Result<Link> {
@@ -437,74 +435,70 @@ auto circle_value() -> Poly {  // -A^2 - A^-2
 }  // namespace
 
 auto kauffman_bracket(const Link& link) -> Result<LaurentPolynomial> {
-    const auto w = wiring_of(link);
-    if (!w) {
-        return make_error<Poly>(w.error());
-    }
-    const Poly delta = circle_value();
-    std::map<Matching, Poly> states{{Matching{}, Poly::monomial(number(1), 0)}};
-    std::vector<bool> done(w->edges.size(), false);
-    std::set<std::size_t> open;
-    for (std::size_t step = 0; step < w->edges.size(); ++step) {
-        // The crossing sharing most edges with those done keeps the frontier small.
-        std::size_t best = w->edges.size();
-        std::ptrdiff_t shared = -1;
-        for (std::size_t c = 0; c < w->edges.size(); ++c) {
-            const auto n = std::ranges::count_if(w->edges[c], [&](std::size_t e) {
-                return open.contains(e);
-            });
-            if (!done[c] && n > shared) {
-                best = c;
-                shared = n;
-            }
-        }
-        done.at(best) = true;
-        const PdCrossing x = w->edges.at(best);
-        for (const std::size_t e : x) {
-            if (!open.erase(e)) {
-                open.insert(e);
-            }
-        }
-        std::map<Matching, Poly> next;
-        for (const auto& [matching, value] : states) {
-            // A joins (i, j) and (k, l), with weight A; B joins (i, l) and (j, k), weight 1/A.
-            for (const bool a : {true, false}) {
-                Matching m = matching;
-                int circles = connect(m, x[0], a ? x[1] : x[3]) ? 1 : 0;
-                circles += connect(m, a ? x[2] : x[1], a ? x[3] : x[2]) ? 1 : 0;
-                Poly term = value.multiply(Poly::monomial(number(1), a ? 1 : -1));
-                for (int i = 0; i < circles; ++i) {
-                    term = term.multiply(delta);
+    return wiring_of(link).and_then([&](const auto& w) -> Result<LaurentPolynomial> {
+        const Poly delta = circle_value();
+        std::map<Matching, Poly> states{{Matching{}, Poly::monomial(number(1), 0)}};
+        std::vector<bool> done(w.edges.size(), false);
+        std::set<std::size_t> open;
+        for (std::size_t step = 0; step < w.edges.size(); ++step) {
+            // The crossing sharing most edges with those done keeps the frontier small.
+            std::size_t best = w.edges.size();
+            std::ptrdiff_t shared = -1;
+            for (std::size_t c = 0; c < w.edges.size(); ++c) {
+                const auto n = std::ranges::count_if(w.edges[c], [&](std::size_t e) {
+                    return open.contains(e);
+                });
+                if (!done[c] && n > shared) {
+                    best = c;
+                    shared = n;
                 }
-                Poly& slot = next[m];
-                slot = slot.add(term);
             }
-            if (next.size() > kMaxBracketStates) {
-                return make_error<Poly>(MathError::not_implemented);
+            done.at(best) = true;
+            const PdCrossing x = w.edges.at(best);
+            for (const std::size_t e : x) {
+                if (!open.erase(e)) {
+                    open.insert(e);
+                }
             }
+            std::map<Matching, Poly> next;
+            for (const auto& [matching, value] : states) {
+                // A joins (i, j) and (k, l), with weight A; B joins (i, l) and (j, k), weight 1/A.
+                for (const bool a : {true, false}) {
+                    Matching m = matching;
+                    int circles = connect(m, x[0], a ? x[1] : x[3]) ? 1 : 0;
+                    circles += connect(m, a ? x[2] : x[1], a ? x[3] : x[2]) ? 1 : 0;
+                    Poly term = value.multiply(Poly::monomial(number(1), a ? 1 : -1));
+                    for (int i = 0; i < circles; ++i) {
+                        term = term.multiply(delta);
+                    }
+                    Poly& slot = next[m];
+                    slot = slot.add(term);
+                }
+                if (next.size() > kMaxBracketStates) {
+                    return make_error<Poly>(MathError::not_implemented);
+                }
+            }
+            states = std::move(next);
         }
-        states = std::move(next);
-    }
-    Poly total = states.begin()->second;
-    for (std::size_t i = 0; i < link.free_loops(); ++i) {
-        total = total.multiply(delta);
-    }
-    // One circle counts 1.
-    return divide_exact(total, delta);
+        Poly total = states.begin()->second;
+        for (std::size_t i = 0; i < link.free_loops(); ++i) {
+            total = total.multiply(delta);
+        }
+        // One circle counts 1.
+        return divide_exact(total, delta);
+    });
 }
 
 auto jones_polynomial(const Link& link) -> Result<LaurentPolynomial> {
-    const auto bracket = kauffman_bracket(link);
-    if (!bracket) {
-        return bracket;
-    }
-    const std::int64_t w = link.writhe();
-    Poly out;
-    for (const auto& [e, c] : bracket->terms) {
-        const std::int64_t a = e - 3 * w;  // the exponent of A, even
-        out = out.add(Poly::monomial(w % 2 == 0 ? c : c.negate(), -a / 2));
-    }
-    return out;
+    return kauffman_bracket(link).and_then([&](const auto& bracket) -> Result<LaurentPolynomial> {
+        const std::int64_t w = link.writhe();
+        Poly out;
+        for (const auto& [e, c] : bracket.terms) {
+            const std::int64_t a = e - 3 * w;  // the exponent of A, even
+            out = out.add(Poly::monomial(w % 2 == 0 ? c : c.negate(), -a / 2));
+        }
+        return std::move(out);
+    });
 }
 
 // --- Fox calculus ------------------------------------------------------------
@@ -528,69 +522,65 @@ auto arcs_of(const Wiring& w) -> std::pair<std::vector<std::size_t>, std::size_t
 }  // namespace
 
 auto alexander_polynomial(const Link& link) -> Result<LaurentPolynomial> {
-    const auto w = wiring_of(link);
-    if (!w) {
-        return make_error<Poly>(w.error());
-    }
-    if (is_split(link, *w)) {
-        return Poly{};
-    }
-    const auto [arc, arcs] = arcs_of(*w);
-    const std::size_t c = w->edges.size();
-    if (c == 0) {
-        return Poly::monomial(number(1), 0);  // the unknot
-    }
-    if (arcs != c) {
-        return Poly{};  // a component lies over all the rest, so the link splits
-    }
-    // Exponents of t here; s = t^(1/2) afterwards.
-    const auto term = [](std::int64_t k, std::int64_t e) { return Poly::monomial(number(k), e); };
-    std::vector<std::vector<Poly>> m(c - 1, std::vector<Poly>(c - 1));
-    for (std::size_t row = 0; row + 1 < c; ++row) {
-        const PdCrossing& x = w->edges[row];
-        const bool positive = link.sign(row).value_or(1) > 0;
-        const auto add = [&](std::size_t edge, const Poly& value) {
-            if (arc[edge] + 1 < c) {
-                Poly& slot = m[row].at(arc[edge]);
-                slot = slot.add(value);
-            }
-        };
-        add(x[0], positive ? term(1, 1) : term(1, 0));
-        add(x[1], positive ? term(1, 0).add(term(-1, 1)) : term(1, 1).add(term(-1, 0)));
-        add(x[2], positive ? term(-1, 0) : term(-1, 1));
-    }
-    const Poly det = polynomial_determinant(std::move(m));
-    if (det.is_zero()) {
-        return det;
-    }
-    const std::int64_t middle = det.terms.begin()->first + det.terms.rbegin()->first;
-    const BigInt at_one = det.at_unit(1).value_or(BigInt{});
-    const int sign = link.components() == 1 ? at_one.sign() : det.terms.rbegin()->second.sign();
-    Poly out;
-    for (const auto& [e, value] : det.terms) {
-        out = out.add(Poly::monomial(sign < 0 ? value.negate() : value, 2 * e - middle));
-    }
-    return out;
+    return wiring_of(link).and_then([&](const auto& w) -> Result<LaurentPolynomial> {
+        if (is_split(link, w)) {
+            return Poly{};
+        }
+        const auto [arc, arcs] = arcs_of(w);
+        const std::size_t c = w.edges.size();
+        if (c == 0) {
+            return Poly::monomial(number(1), 0);  // the unknot
+        }
+        if (arcs != c) {
+            return Poly{};  // a component lies over all the rest, so the link splits
+        }
+        // Exponents of t here; s = t^(1/2) afterwards.
+        const auto term = [](std::int64_t k, std::int64_t e) { return Poly::monomial(number(k), e); };
+        std::vector<std::vector<Poly>> m(c - 1, std::vector<Poly>(c - 1));
+        for (std::size_t row = 0; row + 1 < c; ++row) {
+            const PdCrossing& x = w.edges[row];
+            const bool positive = link.sign(row).value_or(1) > 0;
+            const auto add = [&](std::size_t edge, const Poly& value) {
+                if (arc[edge] + 1 < c) {
+                    Poly& slot = m[row].at(arc[edge]);
+                    slot = slot.add(value);
+                }
+            };
+            add(x[0], positive ? term(1, 1) : term(1, 0));
+            add(x[1], positive ? term(1, 0).add(term(-1, 1)) : term(1, 1).add(term(-1, 0)));
+            add(x[2], positive ? term(-1, 0) : term(-1, 1));
+        }
+        const Poly det = polynomial_determinant(std::move(m));
+        if (det.is_zero()) {
+            return det;
+        }
+        const std::int64_t middle = det.terms.begin()->first + det.terms.rbegin()->first;
+        const BigInt at_one = det.at_unit(1).value_or(BigInt{});
+        const int sign = link.components() == 1 ? at_one.sign() : det.terms.rbegin()->second.sign();
+        Poly out;
+        for (const auto& [e, value] : det.terms) {
+            out = out.add(Poly::monomial(sign < 0 ? value.negate() : value, 2 * e - middle));
+        }
+        return std::move(out);
+    });
 }
 
 auto wirtinger_presentation(const Link& link) -> Result<KnotGroup> {
-    const auto w = wiring_of(link);
-    if (!w) {
-        return make_error<KnotGroup>(w.error());
-    }
-    const auto [arc, arcs] = arcs_of(*w);
-    KnotGroup out{arcs + link.free_loops(), {}};
-    for (std::size_t c = 0; c < w->edges.size(); ++c) {
-        const PdCrossing& x = w->edges[c];
-        const auto generator = [&](std::size_t edge) { return static_cast<int>(arc[edge]) + 1; };
-        const int in = generator(x[0]);
-        const int over = generator(x[1]);
-        const int out_arc = generator(x[2]);
-        // out = over in over^-1 at a positive crossing, over^-1 in over at a negative one.
-        const int s = link.sign(c).value_or(1) > 0 ? over : -over;
-        out.relators.push_back({s, in, -s, -out_arc});
-    }
-    return out;
+    return wiring_of(link).and_then([&](const auto& w) -> Result<KnotGroup> {
+        const auto [arc, arcs] = arcs_of(w);
+        KnotGroup out{arcs + link.free_loops(), {}};
+        for (std::size_t c = 0; c < w.edges.size(); ++c) {
+            const PdCrossing& x = w.edges[c];
+            const auto generator = [&](std::size_t edge) { return static_cast<int>(arc[edge]) + 1; };
+            const int in = generator(x[0]);
+            const int over = generator(x[1]);
+            const int out_arc = generator(x[2]);
+            // out = over in over^-1 at a positive crossing, over^-1 in over at a negative one.
+            const int s = link.sign(c).value_or(1) > 0 ? over : -over;
+            out.relators.push_back({s, in, -s, -out_arc});
+        }
+        return std::move(out);
+    });
 }
 
 // --- Goeritz matrix ----------------------------------------------------------
@@ -671,31 +661,19 @@ auto goeritz(const Link& link, const Wiring& w) -> Goeritz {
 }  // namespace
 
 auto signature(const Link& link) -> Result<std::int64_t> {
-    const auto w = wiring_of(link);
-    if (!w) {
-        return make_error<std::int64_t>(w.error());
-    }
-    const Goeritz g = goeritz(link, *w);
-    const auto values = inertia(g.matrix);
-    if (!values) {
-        return make_error<std::int64_t>(values.error());
-    }
-    return values->signature() - g.correction;
+    return wiring_of(link).and_then([&](const auto& w) -> Result<std::int64_t> {
+        const Goeritz g = goeritz(link, w);
+        return inertia(g.matrix).and_then([&](const auto& values) -> Result<std::int64_t> { return values.signature() - g.correction; });
+    });
 }
 
 auto determinant(const Link& link) -> Result<BigInt> {
-    const auto w = wiring_of(link);
-    if (!w) {
-        return make_error<BigInt>(w.error());
-    }
-    if (is_split(link, *w)) {
-        return BigInt{};
-    }
-    const auto det = determinant(goeritz(link, *w).matrix);
-    if (!det) {
-        return det;
-    }
-    return det->abs();
+    return wiring_of(link).and_then([&](const auto& w) -> Result<BigInt> {
+        if (is_split(link, w)) {
+            return BigInt{};
+        }
+        return determinant(goeritz(link, w).matrix).and_then([&](const auto& det) -> Result<BigInt> { return det.abs(); });
+    });
 }
 
 auto seifert_matrix(const std::vector<int>& word, std::size_t strands) -> Result<IntMatrix> {
@@ -759,14 +737,12 @@ auto genus_bounds(const Link& link) -> Result<GenusBounds> {
     if (link.components() != 1) {
         return make_error<GenusBounds>(MathError::domain_error);
     }
-    const auto alexander = alexander_polynomial(link);
-    if (!alexander) {
-        return make_error<GenusBounds>(alexander.error());
-    }
-    const std::int64_t top = alexander->is_zero() ? 0 : alexander->terms.rbegin()->first;
-    // Seifert's surface: a disc for each circle and a band for each crossing.
-    return GenusBounds{static_cast<std::size_t>(top) / 2,
-                       (1 + link.crossings() - link.seifert_circles()) / 2};
+    return alexander_polynomial(link).and_then([&](const auto& alexander) -> Result<GenusBounds> {
+        const std::int64_t top = alexander.is_zero() ? 0 : alexander.terms.rbegin()->first;
+        // Seifert's surface: a disc for each circle and a band for each crossing.
+        return GenusBounds{static_cast<std::size_t>(top) / 2,
+                           (1 + link.crossings() - link.seifert_circles()) / 2};
+    });
 }
 
 // --- HOMFLY-PT ---------------------------------------------------------------

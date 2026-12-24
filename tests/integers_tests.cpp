@@ -15,7 +15,7 @@ using nimblecas::testing::TestSuite;
 
 namespace {
 
-auto bi(std::string_view s) -> BigInt { return BigInt::from_string(s).value(); }
+auto bi(std::string_view s) -> BigInt { return BigInt::from_string(s).value_or(BigInt::from_i64(-987654321)); }
 auto n64(std::int64_t v) -> BigInt { return BigInt::from_i64(v); }
 auto two_to(std::uint64_t k) -> BigInt { return n64(2).pow(k); }
 
@@ -37,8 +37,7 @@ auto table(TestContext& t, F f, std::initializer_list<std::int64_t> want, std::s
     std::int64_t n = 0;
     for (const std::int64_t value : want) {
         const auto got = f(n64(++n));
-        t.expect(got.has_value() && got.value() == std::remove_cvref_t<decltype(got.value())>(value),
-                 std::format("{}({})", what, n));
+        t.expect_that(got, [&](const auto& value_part) { return value_part == std::remove_cvref_t<decltype(value_part)>(value); }, std::format("{}({})", what, n));
     }
 }
 
@@ -220,7 +219,7 @@ auto main() -> int {
                   t.expect(nth_prime(1) == std::uint64_t{2}, "p_1");
                   t.expect(nth_prime(6) == std::uint64_t{13}, "p_6");
                   t.expect(prime_count(1) == std::uint64_t{0}, "pi(1)");
-                  t.expect(primes_up_to(30)->size() == 10, "primes to 30");
+                  t.expect_that(primes_up_to(30), [&](const auto& value) { return value.size() == 10; }, "primes to 30");
                   t.expect(nth_prime(0) == std::unexpected(MathError::domain_error), "p_0");
               })
         .test("residue_symbols_and_orders",
@@ -257,9 +256,10 @@ auto main() -> int {
                   // The order of the group modulo 2^61 - 1 is smooth enough for Pohlig-Hellman.
                   const BigInt p = two_to(61) - n64(1);
                   const BigInt x = bi("1234567890123456");
-                  const BigInt h = n64(37).modpow(x, p).value();
-                  const auto found = discrete_log(n64(37), h, p);
-                  t.expect(found && *found && **found == x, "mod M61");
+                  t.with(n64(37).modpow(x, p), "modpow gives a value", [&](const BigInt& h) {
+                      const auto found = discrete_log(n64(37), h, p);
+                      t.expect(found && *found && **found == x, "mod M61");
+                  });
                   t.expect(none(discrete_log(n64(4), n64(3), n64(7))),
                            "3 is not a power of 4 mod 7");
                   t.expect(is(discrete_log(n64(2), n64(0), n64(8)), 3),

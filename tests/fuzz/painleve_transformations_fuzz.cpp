@@ -5,6 +5,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.painleve;
 import nimblecas.painleve_transformations;
 import nimblecas.fuzz;

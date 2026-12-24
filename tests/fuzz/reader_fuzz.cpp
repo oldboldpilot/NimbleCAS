@@ -43,7 +43,7 @@ auto write(const std::vector<std::int64_t>& program, std::int64_t x) -> Written 
                 stack.push_back({code == 4 ? "1.5" : " 0.25 ",
                                  BigRational::make(BigInt::from_u64(code == 4 ? 3 : 1),
                                                    BigInt::from_u64(code == 4 ? 2 : 4))
-                                     .value(),
+                                     .value_or(BigRational::from_int(-987654321)),
                                  9});
             }
             continue;

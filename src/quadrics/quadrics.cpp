@@ -5,6 +5,7 @@ module nimblecas.quadrics;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigfactor;
 import nimblecas.bigint;
 import nimblecas.bigrational;
@@ -186,7 +187,7 @@ auto only_solution(std::vector<Numbers> rows) -> Result<Numbers> {
     const std::size_t width = rows.front().size();
     std::vector<std::size_t> pivots;
     std::size_t open = width;  // the column without a pivot
-    for (std::size_t column = 0; column < width; ++column) {
+    return try_find_first(std::views::iota(0UZ, width), [&](std::size_t column) -> Result<std::optional<Numbers>> {
         const std::size_t row = pivots.size();
         const auto found = std::ranges::find_if(rows | std::views::drop(row), [&](const Numbers& r) { return !r[column].is_zero(); });
         if (found == rows.end()) {
@@ -194,31 +195,34 @@ auto only_solution(std::vector<Numbers> rows) -> Result<Numbers> {
                 return outside_domain<Numbers>();
             }
             open = column;
-            continue;
+            return {};
         }
         std::swap(rows[row], *found);
-        const auto inverse = rows[row][column].reciprocal();
-        if (!inverse) {
-            return std::unexpected(inverse.error());
-        }
-        for (RootSum& x : rows[row]) {
-            x = x * *inverse;
-        }
-        for (std::size_t other = 0; other < rows.size(); ++other) {
-            const RootSum factor = rows[other][column];
-            if (other != row && !factor.is_zero()) {
-                std::ranges::transform(rows[other], rows[row], rows[other].begin(), [&](const RootSum& x, const RootSum& y) { return x - factor * y; });
+        return rows[row][column].reciprocal().and_then([&](const auto& inverse) -> Result<std::optional<Numbers>> {
+            for (RootSum& x : rows[row]) {
+                x = x * inverse;
             }
+            for (std::size_t other = 0; other < rows.size(); ++other) {
+                const RootSum factor = rows[other][column];
+                if (other != row && !factor.is_zero()) {
+                    std::ranges::transform(rows[other], rows[row], rows[other].begin(), [&](const RootSum& x, const RootSum& y) { return x - factor * y; });
+                }
+            }
+            pivots.push_back(column);
+            return {};
+        });
+    }).and_then([&](auto decided) -> Result<Numbers> {
+        if (decided) {
+            return *std::move(decided);
         }
-        pivots.push_back(column);
-    }
-    Numbers solution(width);
-    solution[open] = number(1);
-    for (std::size_t i = 0; i < pivots.size(); ++i) {
-        const std::size_t column = pivots[i];
-        solution[column] = -rows[i][open];
-    }
-    return solution;
+        Numbers solution(width);
+        solution[open] = number(1);
+        for (std::size_t i = 0; i < pivots.size(); ++i) {
+            const std::size_t column = pivots[i];
+            solution[column] = -rows[i][open];
+        }
+        return std::move(solution);
+    });
 }
 // size |p|^2 - (u . p)^2 - rest for p from the origin of a line along u.
 auto round_about(const SpaceLine& axis, const RootSum& size, const RootSum& rest) -> SpaceQuadric {

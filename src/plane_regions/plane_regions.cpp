@@ -5,6 +5,7 @@ module nimblecas.plane_regions;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.computational_geometry;
@@ -113,44 +114,43 @@ auto boxes_of(const std::vector<Side>& sides) -> std::vector<Box> {
 auto cut(std::vector<Side>& sides) -> Result<void> {
     const std::vector<Box> boxes = boxes_of(sides);
     std::size_t crossings = 0;
-    for (std::size_t i = 0; i < sides.size(); ++i) {
+    return try_for_each(std::views::iota(0UZ, sides.size()), [&](std::size_t i) -> Result<void> {
         Side& a = sides[i];
         const Box& box = boxes[i];
-        for (std::size_t j = i + 1; j < sides.size() && boxes[j].left <= box.right; ++j) {
+        return try_for_each(std::views::iota(std::size_t{i + 1}) | std::views::take_while([&](std::size_t j) { return j < sides.size() && boxes[j].left <= box.right; }), [&](std::size_t j) -> Result<void> {
             const Box& other = boxes[j];
             if (other.bottom > box.top || other.top < box.bottom) {
-                continue;
+                return {};
             }
             Side& b = sides[j];
             // One after the other: they have only this end in common.
             if (other.left == box.right && box.left != box.right && other.left != other.right && a.high == b.low) {
-                continue;
+                return {};
             }
-            const auto common = common_segment(a.low, a.high, b.low, b.high);
-            if (!common) {
-                return std::unexpected(common.error());
-            }
-            if (common->empty()) {
-                continue;
-            }
-            ++crossings;
-            if (crossings > kMostCrossings) {
-                return make_error<void>(MathError::overflow);
-            }
-            for (const PlanePoint& p : *common) {
-                if (p != a.low && p != a.high) {
-                    a.cuts.push_back(p);
+            return common_segment(a.low, a.high, b.low, b.high).and_then([&](const auto& common) -> Result<void> {
+                if (common.empty()) {
+                    return {};
                 }
-                if (p != b.low && p != b.high) {
-                    b.cuts.push_back(p);
+                ++crossings;
+                if (crossings > kMostCrossings) {
+                    return make_error<void>(MathError::overflow);
                 }
-            }
+                for (const PlanePoint& p : common) {
+                    if (p != a.low && p != a.high) {
+                        a.cuts.push_back(p);
+                    }
+                    if (p != b.low && p != b.high) {
+                        b.cuts.push_back(p);
+                    }
+                }
+                return {};
+            });
+        });
+    }).transform([&] {
+        for (Side& side : sides) {
+            tidy_points(side.cuts);
         }
-    }
-    for (Side& side : sides) {
-        tidy_points(side.cuts);
-    }
-    return {};
+    });
 }
 
 // The plane divided by the sides into areas. The sides are cut into pieces that meet only at their ends.
@@ -343,7 +343,7 @@ auto sum_over(const Loops& loops, const auto& f) -> Result<RootSum> {
 // Whether a hole is inside an outer loop. They can meet in points only: one of these points of a side of
 // the hole is not on the loop.
 auto is_around(const Points& loop, const Points& hole) -> Result<bool> {
-    for (std::int64_t k = 2;; ++k) {
+    return try_find_first(std::views::iota(std::int64_t{2}), [&](std::int64_t k) -> Result<std::optional<bool>> {
         const auto part = BigRational::make(BigInt::from_i64(1), BigInt::from_i64(k)).value_or(BigRational{});
         const auto counts = winding_counts(loop, point_between(hole[0], hole[1], RootSum::from_rational(part)));
         if (counts) {
@@ -352,7 +352,8 @@ auto is_around(const Points& loop, const Points& hole) -> Result<bool> {
         if (counts.error() != MathError::domain_error) {
             return std::unexpected(counts.error());
         }
-    }
+        return {};
+    }).and_then([&](auto decided) -> Result<bool> { return *std::move(decided); });
 }
 
 }  // namespace
@@ -439,56 +440,56 @@ auto regions_meet(const PlaneRegion& a, const PlaneRegion& b) -> Result<bool> {
 
 auto locate_in_region(const PlaneRegion& a, const PlanePoint& p) -> Result<Place> {
     std::int64_t turns = 0;
-    for (const Points& loop : a.loops()) {
+    return try_find_first(a.loops(), [&](const Points& loop) -> Result<std::optional<Place>> {
         const auto counts = winding_counts(loop, p);
         if (!counts) {
             // A loop has at least 3 corners, so that this error means a point on a side.
             return counts.error() == MathError::domain_error ? Result<Place>{Place::boundary} : std::unexpected(counts.error());
         }
         turns += counts->turns;
-    }
-    return turns > 0 ? Place::inside : Place::outside;
+        return {};
+    }).and_then([&](auto decided) -> Result<Place> {
+        if (decided) {
+            return *std::move(decided);
+        }
+        return turns > 0 ? Place::inside : Place::outside;
+    });
 }
 auto region_parts(const PlaneRegion& a) -> Result<std::vector<PlaneRegion>> {
     using Parts = std::vector<PlaneRegion>;
     std::vector<Loops> parts;
     std::vector<RootSum> areas;
-    for (const Points& loop : a.loops()) {
-        if (is_outer(loop)) {
-            const auto area = polygon_area(loop);
-            if (!area) {
-                return make_error<Parts>(area.error());
+    return try_for_each(a.loops(), [&](const Points& loop) -> Result<void> {
+        return is_outer(loop) ? polygon_area(loop).transform([&](const auto& area) {
+                parts.push_back({loop});
+                areas.push_back(area);
+            }) : Result<void>{};
+    }).and_then([&]() -> Result<Parts> {
+        return try_for_each(a.loops(), [&](const Points& hole) -> Result<void> {
+            if (is_outer(hole)) {
+                return {};
             }
-            parts.push_back({loop});
-            areas.push_back(*area);
-        }
-    }
-    for (const Points& hole : a.loops()) {
-        if (is_outer(hole)) {
-            continue;
-        }
-        // It belongs to the smallest outer loop around it.
-        std::optional<std::size_t> best;
-        for (std::size_t i = 0; i < parts.size(); ++i) {
-            if (best && areas[i] >= areas[*best]) {
-                continue;
+            // It belongs to the smallest outer loop around it.
+            std::optional<std::size_t> best;
+            return try_for_each(std::views::iota(0UZ, parts.size()), [&](std::size_t i) -> Result<void> {
+                if (best && areas[i] >= areas[*best]) {
+                    return {};
+                }
+                return is_around(parts[i].front(), hole).transform([&](const auto& around) { best = around ? std::optional{i} : best; });
+            }).transform([&] {
+                if (best) {
+                    parts[*best].push_back(hole);
+                }
+            });
+        }).and_then([&]() -> Result<Parts> {
+            Parts out;
+            for (Loops& part : parts) {
+                std::ranges::sort(part, loop_before);
+                out.push_back(RegionMaker::of(std::move(part)));
             }
-            const auto around = is_around(parts[i].front(), hole);
-            if (!around) {
-                return make_error<Parts>(around.error());
-            }
-            best = *around ? std::optional{i} : best;
-        }
-        if (best) {
-            parts[*best].push_back(hole);
-        }
-    }
-    Parts out;
-    for (Loops& part : parts) {
-        std::ranges::sort(part, loop_before);
-        out.push_back(RegionMaker::of(std::move(part)));
-    }
-    return out;
+            return std::move(out);
+        });
+    });
 }
 auto without_holes(const PlaneRegion& a) -> Result<PlaneRegion> {
     Loops outer;

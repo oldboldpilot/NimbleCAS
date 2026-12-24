@@ -5,6 +5,7 @@ module nimblecas.algebraic_geometry;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.mvpoly;
@@ -77,18 +78,12 @@ struct Solved {
 
 auto solve(const std::vector<MvPoly>& system, const std::vector<std::string>& ring,
            const Limits& limits) -> Result<Solved> {
-    const auto dimension = ideal_dimension(system, ring, limits);
-    if (!dimension) {
-        return make_error<Solved>(dimension.error());
-    }
-    if (*dimension > 0) {
-        return Solved{false, 0, {}};
-    }
-    auto found = solve_system(system, ring, limits);
-    if (!found) {
-        return make_error<Solved>(found.error());
-    }
-    return Solved{true, found->distinct, std::move(found->rational_points)};
+    return ideal_dimension(system, ring, limits).and_then([&](const auto& dimension) -> Result<Solved> {
+        if (dimension > 0) {
+            return Solved{false, 0, {}};
+        }
+        return solve_system(system, ring, limits).and_then([&](auto found) -> Result<Solved> { return Solved{true, found.distinct, std::move(found.rational_points)}; });
+    });
 }
 
 struct ProjectiveSolved {
@@ -110,33 +105,30 @@ auto projective_solve(const std::vector<MvPoly>& system, const std::string& x,
         line.push_back(substitute(f, y, one));
     }
     line.push_back(MvPoly::variable(z));
-    const auto first = solve(affine, {x, y}, limits);
-    const auto second = solve(line, {x, z}, limits);
-    if (!first || !second) {
-        return make_error<ProjectiveSolved>(!first ? first.error() : second.error());
-    }
-    ProjectiveSolved out;
-    out.finite = first->finite && second->finite;
-    if (!out.finite) {
-        return out;
-    }
-    out.distinct = first->distinct + second->distinct;
-    for (const auto& p : first->points) {
-        out.points.push_back({p.front(), p.back(), integer(1)});
-    }
-    for (const auto& p : second->points) {
-        out.points.push_back({p.front(), integer(1), integer(0)});
-    }
-    const Env corner{{x, integer(1)}, {y, integer(0)}, {z, integer(0)}};
-    const bool at_corner = std::ranges::all_of(system, [&](const MvPoly& f) {
-        const auto v = f.evaluate(corner);
-        return v && v->is_zero();
-    });
-    if (at_corner) {
-        ++out.distinct;
-        out.points.push_back({integer(1), integer(0), integer(0)});
-    }
-    return out;
+    return zip_results(solve(affine, {x, y}, limits), solve(line, {x, z}, limits)).and_then(unpacked([&](const auto& first, const auto& second) -> Result<ProjectiveSolved> {
+        ProjectiveSolved out;
+        out.finite = first.finite && second.finite;
+        if (!out.finite) {
+            return std::move(out);
+        }
+        out.distinct = first.distinct + second.distinct;
+        for (const auto& p : first.points) {
+            out.points.push_back({p.front(), p.back(), integer(1)});
+        }
+        for (const auto& p : second.points) {
+            out.points.push_back({p.front(), integer(1), integer(0)});
+        }
+        const Env corner{{x, integer(1)}, {y, integer(0)}, {z, integer(0)}};
+        const bool at_corner = std::ranges::all_of(system, [&](const MvPoly& f) {
+            const auto v = f.evaluate(corner);
+            return v && v->is_zero();
+        });
+        if (at_corner) {
+            ++out.distinct;
+            out.points.push_back({integer(1), integer(0), integer(0)});
+        }
+        return std::move(out);
+    }));
 }
 
 auto homogeneous(const MvPoly& f) -> bool {
@@ -165,10 +157,10 @@ auto multiplicity_at_origin(MvPoly f, MvPoly g, const std::string& x, const std:
                             std::size_t work) -> Result<std::size_t> {
     const auto y_poly = MvPoly::variable(y);
     std::size_t total = 0;
-    while (through_origin(f) && through_origin(g)) {
+    return try_repeat([&] { return through_origin(f) && through_origin(g); }, [&]() -> Result<void> {
         const auto cost = f.terms().size() + g.terms().size() + 1;
         if (cost >= work) {
-            return make_error<std::size_t>(MathError::not_converged);
+            return make_error<void>(MathError::not_converged);
         }
         work -= cost;
         auto r = on_axis(f, y);
@@ -178,7 +170,7 @@ auto multiplicity_at_origin(MvPoly f, MvPoly g, const std::string& x, const std:
             std::swap(r, s);
         }
         if (s.is_zero()) {
-            return make_error<std::size_t>(MathError::undefined_value);
+            return make_error<void>(MathError::undefined_value);
         }
         if (r.is_zero()) {
             // f = y h: I(f, g) = I(y, g) + I(h, g), and I(y, g) is the order of g(x, 0).
@@ -187,28 +179,21 @@ auto multiplicity_at_origin(MvPoly f, MvPoly g, const std::string& x, const std:
                 order = std::min(order, t.mon.degree_in(x));
             }
             total += order;
-            auto h = exact_divide(f, y_poly);
-            if (!h) {
-                return make_error<std::size_t>(h.error());
-            }
-            f = std::move(*h);
-            continue;
+            return exact_divide(f, y_poly).transform(assign_to(f));
         }
         if (r.degree_in(x) > s.degree_in(x)) {
             std::swap(f, g);
             std::swap(r, s);
         }
-        const auto c = s.leading_coeff().divide(r.leading_coeff());
-        if (!c) {
-            return make_error<std::size_t>(c.error());
-        }
-        const auto factor = MvPoly::variable(x, s.degree_in(x) - r.degree_in(x)).scalar_mul(*c);
-        g = (g - factor * f).monic();
-        if (g.is_zero()) {
-            return make_error<std::size_t>(MathError::undefined_value);
-        }
-    }
-    return total;
+        return s.leading_coeff().divide(r.leading_coeff()).and_then([&](const auto& c) -> Result<void> {
+            const auto factor = MvPoly::variable(x, s.degree_in(x) - r.degree_in(x)).scalar_mul(c);
+            g = (g - factor * f).monic();
+            if (g.is_zero()) {
+                return make_error<void>(MathError::undefined_value);
+            }
+            return {};
+        });
+    }).and_then([&]() -> Result<std::size_t> { return std::move(total); });
 }
 
 // --- Elliptic curves -------------------------------------------------------------------------
@@ -288,16 +273,14 @@ auto singular_points(const MvPoly& f, const std::string& x, const std::string& y
     }
     Out out;
     out.ideal = {f, f.partial_derivative(x), f.partial_derivative(y)};
-    const auto found = solve(out.ideal, {x, y}, limits);
-    if (!found) {
-        return make_error<Out>(found.error());
-    }
-    out.finite = found->finite;
-    out.distinct = found->distinct;
-    for (const auto& p : found->points) {
-        out.rational.push_back({p.front(), p.back()});
-    }
-    return out;
+    return solve(out.ideal, {x, y}, limits).and_then([&](const auto& found) -> Result<Out> {
+        out.finite = found.finite;
+        out.distinct = found.distinct;
+        for (const auto& p : found.points) {
+            out.rational.push_back({p.front(), p.back()});
+        }
+        return std::move(out);
+    });
 }
 
 auto projective_singular_points(const MvPoly& f, const std::string& x, const std::string& y,
@@ -309,14 +292,12 @@ auto projective_singular_points(const MvPoly& f, const std::string& x, const std
     }
     Out out;
     out.ideal = {f, f.partial_derivative(x), f.partial_derivative(y), f.partial_derivative(z)};
-    auto found = projective_solve(out.ideal, x, y, z, limits);
-    if (!found) {
-        return make_error<Out>(found.error());
-    }
-    out.finite = found->finite;
-    out.distinct = found->distinct;
-    out.rational = std::move(found->points);
-    return out;
+    return projective_solve(out.ideal, x, y, z, limits).and_then([&](auto found) -> Result<Out> {
+        out.finite = found.finite;
+        out.distinct = found.distinct;
+        out.rational = std::move(found.points);
+        return std::move(out);
+    });
 }
 
 auto local_data(const MvPoly& f, const std::string& x, const std::string& y, const PlanePoint& at)
@@ -338,14 +319,12 @@ auto local_data(const MvPoly& f, const std::string& x, const std::string& y, con
 
 auto tangent_line(const MvPoly& f, const std::string& x, const std::string& y,
                   const PlanePoint& at) -> Result<MvPoly> {
-    const auto local = local_data(f, x, y, at);
-    if (!local) {
-        return make_error<MvPoly>(local.error());
-    }
-    if (local->multiplicity != 1) {
-        return make_error<MvPoly>(MathError::domain_error);
-    }
-    return local->tangent_cone;
+    return local_data(f, x, y, at).and_then([&](const auto& local) -> Result<MvPoly> {
+        if (local.multiplicity != 1) {
+            return make_error<MvPoly>(MathError::domain_error);
+        }
+        return local.tangent_cone;
+    });
 }
 
 auto intersection_multiplicity(const MvPoly& f, const MvPoly& g, const std::string& x,
@@ -362,25 +341,23 @@ auto intersection_multiplicity(const MvPoly& f, const MvPoly& g, const std::stri
     if (!first->is_zero() || !second->is_zero()) {
         return std::size_t{0};
     }
-    const auto common = mvgcd(f, g);
-    if (!common) {
-        return make_error<std::size_t>(common.error());
-    }
-    if (common->is_zero()) {
-        return make_error<std::size_t>(MathError::undefined_value);
-    }
-    const auto through = value_at(*common, x, y, at);
-    if (!through || through->is_zero()) {
-        return make_error<std::size_t>(MathError::undefined_value);
-    }
-    // A common factor that misses the point is a unit there.
-    const auto a = exact_divide(f, *common);
-    const auto b = exact_divide(g, *common);
-    if (!a || !b) {
-        return make_error<std::size_t>(MathError::domain_error);
-    }
-    return multiplicity_at_origin(shift(*a, x, y, at.x, at.y), shift(*b, x, y, at.x, at.y), x, y,
-                                  limits.max_work);
+    return mvgcd(f, g).and_then([&](const auto& common) -> Result<std::size_t> {
+        if (common.is_zero()) {
+            return make_error<std::size_t>(MathError::undefined_value);
+        }
+        const auto through = value_at(common, x, y, at);
+        if (!through || through->is_zero()) {
+            return make_error<std::size_t>(MathError::undefined_value);
+        }
+        // A common factor that misses the point is a unit there.
+        const auto a = exact_divide(f, common);
+        const auto b = exact_divide(g, common);
+        if (!a || !b) {
+            return make_error<std::size_t>(MathError::domain_error);
+        }
+        return multiplicity_at_origin(shift(*a, x, y, at.x, at.y), shift(*b, x, y, at.x, at.y), x, y,
+                                      limits.max_work);
+    });
 }
 
 auto bezout_number(const MvPoly& f, const MvPoly& g, const std::string& x, const std::string& y)
@@ -388,54 +365,42 @@ auto bezout_number(const MvPoly& f, const MvPoly& g, const std::string& x, const
     if (!valid({f, g}, {x, y}) || f.is_zero() || g.is_zero()) {
         return make_error<std::size_t>(MathError::domain_error);
     }
-    const auto common = mvgcd(f, g);
-    if (!common) {
-        return make_error<std::size_t>(common.error());
-    }
-    if (!common->is_constant()) {
-        return make_error<std::size_t>(MathError::domain_error);
-    }
-    return f.total_degree() * g.total_degree();
+    return mvgcd(f, g).and_then([&](const auto& common) -> Result<std::size_t> {
+        if (!common.is_constant()) {
+            return make_error<std::size_t>(MathError::domain_error);
+        }
+        return f.total_degree() * g.total_degree();
+    });
 }
 
 auto rational_intersections(const MvPoly& f, const MvPoly& g, const std::string& x,
                             const std::string& y, Limits limits) -> Result<Intersections> {
-    const auto bezout = bezout_number(f, g, x, y);
-    if (!bezout) {
-        return make_error<Intersections>(bezout.error());
-    }
-    const auto z = fresh({x, y});
-    const auto a = homogenize(f, z);
-    const auto b = homogenize(g, z);
-    if (!a || !b) {
-        return make_error<Intersections>(MathError::domain_error);
-    }
-    const auto found = projective_solve({*a, *b}, x, y, z, limits);
-    if (!found) {
-        return make_error<Intersections>(found.error());
-    }
-    if (!found->finite) {
-        return make_error<Intersections>(MathError::domain_error);
-    }
-    Intersections out{*bezout, {}};
-    for (const auto& p : found->points) {
-        // The multiplicity in the chart of the last nonzero coordinate.
-        const bool finite = !p.z.is_zero();
-        const bool line = !finite && !p.y.is_zero();
-        const auto& drop = finite ? z : line ? y : x;
-        const auto& first = finite ? x : line ? x : y;
-        const auto& second = finite ? y : z;
-        const PlanePoint at{finite ? p.x : line ? p.x : p.y, finite ? p.y : p.z};
-        const auto m =
-            intersection_multiplicity(substitute(*a, drop, MvPoly::one()),
-                                      substitute(*b, drop, MvPoly::one()), first, second, at,
-                                      limits);
-        if (!m) {
-            return make_error<Intersections>(m.error());
+    return bezout_number(f, g, x, y).and_then([&](const auto& bezout) -> Result<Intersections> {
+        const auto z = fresh({x, y});
+        const auto a = homogenize(f, z);
+        const auto b = homogenize(g, z);
+        if (!a || !b) {
+            return make_error<Intersections>(MathError::domain_error);
         }
-        out.rational.push_back({p, *m});
-    }
-    return out;
+        return projective_solve({*a, *b}, x, y, z, limits).and_then([&](const auto& found) -> Result<Intersections> {
+            if (!found.finite) {
+                return make_error<Intersections>(MathError::domain_error);
+            }
+            Intersections out{bezout, {}};
+            return try_for_each(found.points, [&](const auto& p) -> Result<void> {
+                // The multiplicity in the chart of the last nonzero coordinate.
+                const bool finite = !p.z.is_zero();
+                const bool line = !finite && !p.y.is_zero();
+                const auto& drop = finite ? z : line ? y : x;
+                const auto& first = finite ? x : line ? x : y;
+                const auto& second = finite ? y : z;
+                const PlanePoint at{finite ? p.x : line ? p.x : p.y, finite ? p.y : p.z};
+                return intersection_multiplicity(substitute(*a, drop, MvPoly::one()),
+                                              substitute(*b, drop, MvPoly::one()), first, second, at,
+                                              limits).transform([&](const auto& m) { out.rational.push_back({p, m}); });
+            }).and_then([&]() -> Result<Intersections> { return std::move(out); });
+        });
+    });
 }
 
 auto genus_of_smooth_curve(const MvPoly& f, const std::string& x, const std::string& y,
@@ -444,19 +409,13 @@ auto genus_of_smooth_curve(const MvPoly& f, const std::string& x, const std::str
         return make_error<std::size_t>(MathError::domain_error);
     }
     const auto z = fresh({x, y});
-    const auto closure = homogenize(f, z);
-    if (!closure) {
-        return make_error<std::size_t>(closure.error());
-    }
-    const auto singular = projective_singular_points(*closure, x, y, z, limits);
-    if (!singular) {
-        return make_error<std::size_t>(singular.error());
-    }
-    if (!singular->finite || singular->distinct > 0) {
-        return make_error<std::size_t>(MathError::not_implemented);
-    }
-    const auto d = f.total_degree();
-    return d < 3 ? std::size_t{0} : (d - 1) * (d - 2) / 2;
+    return homogenize(f, z).and_then([&](const auto& closure) { return projective_singular_points(closure, x, y, z, limits); }).and_then([&](const auto& singular) -> Result<std::size_t> {
+        if (!singular.finite || singular.distinct > 0) {
+            return make_error<std::size_t>(MathError::not_implemented);
+        }
+        const auto d = f.total_degree();
+        return d < 3 ? std::size_t{0} : (d - 1) * (d - 2) / 2;
+    });
 }
 
 auto parametrize_conic(const MvPoly& f, const std::string& x, const std::string& y,
@@ -578,14 +537,12 @@ auto EllipticCurve::sum(const EllipticPoint& p, const EllipticPoint& q) const
                         .add(a4_)
                         .subtract(a1_.multiply(p.y));
     }
-    const auto slope = numerator.divide(denominator);
-    if (!slope) {
-        return make_error<EllipticPoint>(slope.error());
-    }
-    const auto x = slope->add(a1_).multiply(*slope).subtract(a2_).subtract(p.x).subtract(q.x);
-    // The third intersection lies on the line y = p.y + slope (x - p.x); negate it.
-    const auto on_line = p.y.add(slope->multiply(x.subtract(p.x)));
-    return EllipticPoint::at(x, on_line.negate().subtract(a1_.multiply(x)).subtract(a3_));
+    return numerator.divide(denominator).and_then([&](const auto& slope) -> Result<EllipticPoint> {
+        const auto x = slope.add(a1_).multiply(slope).subtract(a2_).subtract(p.x).subtract(q.x);
+        // The third intersection lies on the line y = p.y + slope (x - p.x); negate it.
+        const auto on_line = p.y.add(slope.multiply(x.subtract(p.x)));
+        return EllipticPoint::at(x, on_line.negate().subtract(a1_.multiply(x)).subtract(a3_));
+    });
 }
 
 auto EllipticCurve::add(const EllipticPoint& p, const EllipticPoint& q) const
@@ -605,67 +562,62 @@ auto EllipticCurve::torsion_order(const EllipticPoint& p) const -> Result<std::o
     // torsion point has 4 x' integral (Silverman, VIII.7.1), so the first multiple without that
     // ends the search, before the heights grow.
     BigInt u = BigInt::from_u64(1);
-    for (const auto& a : coefficients()) {
-        const auto part = u.divide(BigInt::gcd(u, a.denominator()));
-        if (!part) {
-            return make_error<Out>(part.error());
-        }
-        u = *part * a.denominator();
-    }
-    const auto scale = BigRational::from_bigint(BigInt::from_u64(4) * u * u);
-    EllipticPoint multiple = p;
-    for (int order = 1; order <= 12; ++order) {
-        if (multiple.infinity) {
-            return Out{order};
-        }
-        if (!multiple.x.multiply(scale).is_integer()) {
+    return try_for_each(coefficients(), [&](const auto& a) -> Result<void> {
+        return u.divide(BigInt::gcd(u, a.denominator())).transform([&](const auto& part) { u = part * a.denominator(); });
+    }).and_then([&]() -> Result<Out> {
+        const auto scale = BigRational::from_bigint(BigInt::from_u64(4) * u * u);
+        EllipticPoint multiple = p;
+        return try_find_first(std::views::iota(1, 12 + 1), [&](int order) -> Result<std::optional<Out>> {
+            if (multiple.infinity) {
+                return Out{order};
+            }
+            if (!multiple.x.multiply(scale).is_integer()) {
+                return Out{};
+            }
+            return sum(multiple, p).and_then([&](auto next) -> Result<std::optional<Out>> {
+                multiple = std::move(next);
+                return {};
+            });
+        }).and_then([&](auto decided) -> Result<Out> {
+            if (decided) {
+                return *std::move(decided);
+            }
             return Out{};
-        }
-        auto next = sum(multiple, p);
-        if (!next) {
-            return make_error<Out>(next.error());
-        }
-        multiple = std::move(*next);
-    }
-    return Out{};
+        });
+    });
 }
 
 auto EllipticCurve::multiply(const EllipticPoint& p, std::int64_t n) const
     -> Result<EllipticPoint> {
-    const auto order = torsion_order(p);
-    if (!order) {
-        return make_error<EllipticPoint>(order.error());
-    }
-    std::int64_t k = n;
-    if (*order) {
-        const std::int64_t m = **order;
-        k = (n % m + m) % m;
-    } else if (n > 128 || n < -128) {
-        return make_error<EllipticPoint>(MathError::overflow);
-    }
-    EllipticPoint base = p;
-    if (k < 0) {
-        const auto negated = negate(p);
-        if (!negated) {
-            return negated;
+    return torsion_order(p).and_then([&](const auto& order) -> Result<EllipticPoint> {
+        std::int64_t k = n;
+        if (order) {
+            const std::int64_t m = *order;
+            k = (n % m + m) % m;
+        } else if (n > 128 || n < -128) {
+            return make_error<EllipticPoint>(MathError::overflow);
         }
-        base = *negated;
-        k = -k;
-    }
-    // Double and add from the top bit, so that no larger multiple than k p is formed.
-    EllipticPoint out;
-    const auto bits = static_cast<int>(std::bit_width(static_cast<std::uint64_t>(k)));
-    for (int bit = bits - 1; bit >= 0; --bit) {
-        auto doubled = sum(out, out);
-        if (doubled && ((k >> bit) & 1) != 0) {
-            doubled = sum(*doubled, base);
-        }
-        if (!doubled) {
-            return doubled;
-        }
-        out = std::move(*doubled);
-    }
-    return out;
+        EllipticPoint base = p;
+        return (k < 0 ? negate(p).transform([&](const auto& negated) {
+                base = negated;
+                k = -k;
+            }) : Result<void>{}).and_then([&]() -> Result<EllipticPoint> {
+            // Double and add from the top bit, so that no larger multiple than k p is formed.
+            EllipticPoint out;
+            const auto bits = static_cast<int>(std::bit_width(static_cast<std::uint64_t>(k)));
+            for (int bit = bits - 1; bit >= 0; --bit) {
+                auto doubled = sum(out, out);
+                if (doubled && ((k >> bit) & 1) != 0) {
+                    doubled = sum(*doubled, base);
+                }
+                if (!doubled) {
+                    return doubled;
+                }
+                out = std::move(*doubled);
+            }
+            return std::move(out);
+        });
+    });
 }
 
 auto EllipticCurve::to_short_form() const -> Result<EllipticCurve> {

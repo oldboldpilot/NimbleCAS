@@ -5,6 +5,7 @@ module nimblecas.odesolve:steppers;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 
 namespace nimblecas::odesolve_detail {
 
