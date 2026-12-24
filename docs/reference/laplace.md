@@ -12,6 +12,9 @@ automatic [simplification](simplify.md) to a canonical form. Anything outside th
 table yields `MathError::not_implemented`, so — together with the overflow-checked
 factorial — the operation is **total** (Rule 32, no exceptions).
 
+For the value `f(t)` at one `t`, of any `F` that can be evaluated, also without a closed form of the
+inverse, take [`laplace_inversion`](laplace_inversion.md).
+
 ```cpp
 import nimblecas.laplace;
 ```

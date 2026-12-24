@@ -32,6 +32,7 @@ static auto bind_extrapolation_0(nimblecas::Library& library) -> void {
     library.add("extrapolation", "aitken", [](const std::span<const double>& a0) { return aitken(a0); });
     library.add("extrapolation", "wynn_epsilon", [](const std::span<const Rational>& a0) { return wynn_epsilon(a0); });
     library.add("extrapolation", "wynn_epsilon", [](const std::span<const double>& a0) { return wynn_epsilon(a0); });
+    library.add("extrapolation", "wynn_epsilon", [](const std::span<const std::complex<double>>& a0) { return wynn_epsilon(a0); });
     library.add("extrapolation", "levin_t", [](const std::span<const Rational>& a0) { return levin_t(a0); });
     library.add("extrapolation", "levin_u", [](const std::span<const Rational>& a0) { return levin_u(a0); });
     library.add("extrapolation", "levin_v", [](const std::span<const Rational>& a0) { return levin_v(a0); });

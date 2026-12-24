@@ -131,6 +131,14 @@ auto main() -> int {
                   auto best = nx::wynn_epsilon(std::span<const double>{s});
                   t.expect(best.has_value() && close(*best, 2.0), "numerical ε ~ 2");
               })
+        .test("wynn_epsilon_complex_geometric",
+              [](TestContext& t) {
+                  // 1 + i/2 - 1/4 + ..: 1 / (1 - i/2) = (4 + 2 i) / 5, from three sums already.
+                  const std::vector<std::complex<double>> s{{1.0, 0.0}, {1.0, 0.5}, {0.75, 0.5}};
+                  const auto best = nx::wynn_epsilon(std::span<const std::complex<double>>{s});
+                  t.expect(best.transform([](std::complex<double> v) { return std::abs(v - std::complex<double>{0.8, 0.4}) < 1e-15; }).value_or(false), "(4 + 2 i) / 5");
+                  t.expect(nx::wynn_epsilon(std::span{s}.first(2)) == std::unexpected(nimblecas::MathError::domain_error), "two sums");
+              })
         .test("wynn_epsilon_stalled_division_by_zero",
               [&](TestContext& t) {
                   const std::array<Rational, 3> s{ri(1), ri(1), ri(1)};  // constant -> ε diff 0

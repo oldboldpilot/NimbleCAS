@@ -164,6 +164,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_krylov.cpp
   src/standard_library/bind_lame_functions.cpp
   src/standard_library/bind_laplace.cpp
+  src/standard_library/bind_laplace_inversion.cpp
   src/standard_library/bind_latex.cpp
   src/standard_library/bind_legendre_general.cpp
   src/standard_library/bind_level_units.cpp
@@ -525,6 +526,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_krylov
   nimblecas_lame_functions
   nimblecas_laplace
+  nimblecas_laplace_inversion
   nimblecas_latex
   nimblecas_legendre_general
   nimblecas_level_units

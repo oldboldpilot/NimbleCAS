@@ -105,7 +105,7 @@ Status: `open` · `in progress` · `done (<commit>)` · `deferred (owner, <date>
 | BL-013h | (BL-013) Banded and sparse Jacobians for the stiff solvers and `nlsolve` | in progress | Done: `sparse_newton`, `sparse_stiff`. Left: a sparse mass matrix. |
 | BL-013i | (BL-013) A dense real LU for general matrices, least squares of minimum norm and with constraints, updates of factorizations, Bunch-Kaufman | in progress | `dense_solvers`. Left: updates of factorizations. |
 | BL-013j | (BL-013) Constrained nonlinear programming, cone and semidefinite solvers | in progress | Part done: `conic_programming`. |
-| BL-013k | (BL-013) NUMERICAL inversion of the Laplace transform, for transforms without a closed form | open | The symbolic transform and its inverse exist (`laplace`). |
+| BL-013k | (BL-013) NUMERICAL inversion of the Laplace transform, for transforms without a closed form | done | `laplace_inversion`: hyperbola, line, real values, any number of digits. The symbolic transform and its inverse are in `laplace`. |
 | BL-013l | (BL-013) Minimax and rational approximation (Remez, AAA), smoothing splines | open | - |
 | BL-013m | (BL-013) Integral equations by Nystrom; quadrature of data at unequal steps | open | - |
 | BL-013n | (BL-013) Standard errors and bands for nonlinear fits, numbers with uncertainty, complex intervals, a check of derivatives given by the user | open | - |

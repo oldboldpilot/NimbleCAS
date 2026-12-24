@@ -171,6 +171,7 @@ auto bind_kronprod(Library& library) -> void;
 auto bind_krylov(Library& library) -> void;
 auto bind_lame_functions(Library& library) -> void;
 auto bind_laplace(Library& library) -> void;
+auto bind_laplace_inversion(Library& library) -> void;
 auto bind_latex(Library& library) -> void;
 auto bind_legendre_general(Library& library) -> void;
 auto bind_level_units(Library& library) -> void;
@@ -519,6 +520,7 @@ auto bind_all(Library& library) -> void {
     bind_krylov(library);
     bind_lame_functions(library);
     bind_laplace(library);
+    bind_laplace_inversion(library);
     bind_latex(library);
     bind_legendre_general(library);
     bind_level_units(library);

@@ -137,12 +137,13 @@ accelerated value.
 ```cpp
 [[nodiscard]] auto wynn_epsilon(std::span<const Rational> s) -> Result<Rational>;
 [[nodiscard]] auto wynn_epsilon(std::span<const double> s) -> Result<double>;
+[[nodiscard]] auto wynn_epsilon(std::span<const std::complex<double>> s) -> Result<std::complex<double>>;
 ```
 
 | Function | Behavior |
 | :--- | :--- |
 | `wynn_epsilon` (`Rational`) | **Exact over Q.** `domain_error` if `N < 3`, or if any ε difference in the recurrence is `0` (a stalled sequence — division by zero, reported not performed). |
-| `wynn_epsilon` (`double`) | Numerical form; guards an **exact-zero** ε difference (`domain_error`). |
+| `wynn_epsilon` (`double`, `std::complex<double>`) | Numerical form; guards an **exact-zero** ε difference (`domain_error`). |
 
 ## Levin, Euler, theta, rho and van Wijngaarden
 

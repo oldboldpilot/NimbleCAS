@@ -446,6 +446,7 @@ diff: Calculus
 series: Calculus
 limits: Calculus
 laplace: Calculus
+laplace_inversion: Calculus
 analysis: Calculus
 rothstein: Calculus
 conformal_maps: Complex analysis

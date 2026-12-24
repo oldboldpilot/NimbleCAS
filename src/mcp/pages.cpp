@@ -705,6 +705,9 @@ constexpr unsigned char page_lame_functions[] = {
 constexpr unsigned char page_laplace[] = {
 #embed "../../docs/reference/laplace.md"
 };
+constexpr unsigned char page_laplace_inversion[] = {
+#embed "../../docs/reference/laplace_inversion.md"
+};
 constexpr unsigned char page_latex[] = {
 #embed "../../docs/reference/latex.md"
 };
@@ -1758,6 +1761,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/krylov.md", .bytes = page_krylov},
         {.path = "docs/reference/lame_functions.md", .bytes = page_lame_functions},
         {.path = "docs/reference/laplace.md", .bytes = page_laplace},
+        {.path = "docs/reference/laplace_inversion.md", .bytes = page_laplace_inversion},
         {.path = "docs/reference/latex.md", .bytes = page_latex},
         {.path = "docs/reference/laurent.md", .bytes = page_laurent},
         {.path = "docs/reference/layer_potentials.md", .bytes = page_layer_potentials},

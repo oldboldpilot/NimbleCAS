@@ -307,22 +307,24 @@ auto wynn_epsilon(std::span<const Rational> s) -> Result<Rational> {
     });
 }
 
-auto wynn_epsilon_on_doubles(std::span<const double> s) -> Result<double> {
+// For double and std::complex<double>.
+template <class T>
+auto wynn_epsilon_on(std::span<const T> s) -> Result<T> {
     const std::size_t N = s.size();
     if (N < 3) {
-        return make_error<double>(MathError::domain_error);
+        return make_error<T>(MathError::domain_error);
     }
-    std::vector<std::vector<double>> cols;
+    std::vector<std::vector<T>> cols;
     cols.reserve(N);
     cols.emplace_back(s.begin(), s.end());
     for (std::size_t k = 1; k < N; ++k) {
-        std::vector<double> col(N - k);
+        std::vector<T> col(N - k);
         for (std::size_t n = 0; n < N - k; ++n) {
-            const double denom = cols[k - 1][n + 1] - cols[k - 1][n];
-            if (denom == 0.0) {
-                return make_error<double>(MathError::domain_error);
+            const T denom = cols[k - 1][n + 1] - cols[k - 1][n];
+            if (denom == T{}) {
+                return make_error<T>(MathError::domain_error);
             }
-            const double prev2 = (k >= 2) ? cols[k - 2][n + 1] : 0.0;
+            const T prev2 = (k >= 2) ? cols[k - 2][n + 1] : T{};
             col[n] = prev2 + 1.0 / denom;
         }
         cols.push_back(std::move(col));
@@ -910,7 +912,18 @@ auto wynn_epsilon(std::span<const double> s) -> Result<double> {
     if (s.size() > 2048) {
         return make_error<double>(MathError::not_implemented);
     }
-    return wynn_epsilon_on_doubles(s).and_then([](auto v) { return in_range(std::move(v)); });
+    return wynn_epsilon_on(s).and_then([](auto v) { return in_range(std::move(v)); });
+}
+auto wynn_epsilon(std::span<const std::complex<double>> s) -> Result<std::complex<double>> {
+    using C = std::complex<double>;
+    const auto good = [](const C& v) { return std::isfinite(v.real()) && std::isfinite(v.imag()); };
+    if (!std::ranges::all_of(s, good)) {
+        return make_error<C>(MathError::domain_error);
+    }
+    if (s.size() > 2048) {
+        return make_error<C>(MathError::not_implemented);
+    }
+    return wynn_epsilon_on(s).and_then([&](const C& v) { return good(v) ? Result<C>{v} : make_error<C>(MathError::overflow); });
 }
 
 auto levin_t(std::span<const double> s) -> Result<double> {

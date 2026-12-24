@@ -678,6 +678,15 @@ target_link_libraries(nimblecas_inner_outer
   PUBLIC nimblecas_big_complex nimblecas_exact_complex nimblecas_polynomial_zeros nimblecas_core std_module
   PRIVATE nimblecas_railway nimblecas_bigint nimblecas_bigrational nimblecas_big_ball nimblecas_big_zeta nimblecas_fft)
 
+# ---- nimblecas.laplace_inversion : values of the inverse Laplace transform by integration on a hyperbola or a line, or from real values ----
+add_library(nimblecas_laplace_inversion ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_laplace_inversion PUBLIC
+  FILE_SET CXX_MODULES FILES src/laplace_inversion/laplace_inversion.cppm)
+target_sources(nimblecas_laplace_inversion PRIVATE src/laplace_inversion/laplace_inversion.cpp)
+target_link_libraries(nimblecas_laplace_inversion
+  PUBLIC nimblecas_big_complex nimblecas_big_ball nimblecas_bigrational nimblecas_symbolic nimblecas_core std_module
+  PRIVATE nimblecas_big_zeta nimblecas_bigfloat nimblecas_bigint nimblecas_complex_expressions nimblecas_extrapolation nimblecas_railway)
+
 # ---- nimblecas.quantum : exact non-commutative operator algebra (§7.15) ----
 add_library(nimblecas_quantum ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_quantum PUBLIC
@@ -4331,6 +4340,12 @@ target_link_libraries(cayley_dickson_tests
           nimblecas_core nimblecas_testing std_module)
 add_test(NAME cayley_dickson_tests COMMAND cayley_dickson_tests)
 
+add_executable(laplace_inversion_tests tests/laplace_inversion_tests.cpp)
+target_link_libraries(laplace_inversion_tests
+  PRIVATE nimblecas_laplace_inversion nimblecas_elementary nimblecas_bigfloat nimblecas_bigrational nimblecas_big_ball nimblecas_big_complex nimblecas_symbolic
+          nimblecas_core nimblecas_testing std_module)
+add_test(NAME laplace_inversion_tests COMMAND laplace_inversion_tests)
+
 add_executable(inner_outer_tests tests/inner_outer_tests.cpp)
 target_link_libraries(inner_outer_tests
   PRIVATE nimblecas_inner_outer nimblecas_bigint nimblecas_bigrational nimblecas_big_ball nimblecas_big_complex nimblecas_exact_complex nimblecas_polynomial_zeros
@@ -7251,6 +7266,7 @@ nimblecas_add_fuzz(exact_complex nimblecas_bigint nimblecas_bigrational)
 nimblecas_add_fuzz(barnes_functions nimblecas_bigfloat nimblecas_big_ball nimblecas_big_complex)
 nimblecas_add_fuzz(polynomial_zeros nimblecas_bigint nimblecas_bigrational nimblecas_bigratpoly nimblecas_big_ball nimblecas_big_complex nimblecas_exact_complex nimblecas_linear_systems)
 nimblecas_add_fuzz(inner_outer nimblecas_bigint nimblecas_bigrational nimblecas_big_ball nimblecas_big_complex nimblecas_exact_complex nimblecas_polynomial_zeros nimblecas_schur_interpolation)
+nimblecas_add_fuzz(laplace_inversion nimblecas_bigint nimblecas_bigfloat nimblecas_bigrational nimblecas_big_ball nimblecas_big_complex nimblecas_symbolic)
 nimblecas_add_fuzz(cayley_dickson nimblecas_fuzz_exact nimblecas_quaternion nimblecas_ratpoly nimblecas_bigrational nimblecas_bigint nimblecas_symbolic)
 nimblecas_add_fuzz(diffgeom nimblecas_tensor_algebra nimblecas_tensor nimblecas_diff
                    nimblecas_evalnum nimblecas_quadrature nimblecas_symbolic)

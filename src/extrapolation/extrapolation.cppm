@@ -143,6 +143,7 @@ struct DoubleTableau {
 [[nodiscard]] auto wynn_epsilon(std::span<const Rational> s) -> Result<Rational>;
 // NUMERICAL double form (guards an exact-zero ε difference).
 [[nodiscard]] auto wynn_epsilon(std::span<const double> s) -> Result<double>;
+[[nodiscard]] auto wynn_epsilon(std::span<const std::complex<double>> s) -> Result<std::complex<double>>;
 
 // ===========================================================================
 // LEVIN TRANSFORMS (u-, t-, v-).

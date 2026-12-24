@@ -351,6 +351,7 @@ gamma function with any number of digits = big_zeta.big_gamma, big_zeta.big_log_
 stieltjes constants = big_zeta.big_stieltjes
 inner outer factorization = inner_outer.rational_inner_outer, inner_outer.boundary_inner_outer, inner_outer.RationalInnerOuter
 schur parameters = schur_interpolation.schur_parameters, schur_interpolation.from_schur_parameters
+numerical inverse laplace transform of a function = laplace_inversion.inverse_laplace_at, laplace_inversion.big_inverse_laplace_at
 frostman shift = schur_interpolation.frostman_shift
 multiple gamma function of any order = barnes_functions.big_multiple_gamma, barnes_functions.log_multiple_gamma, barnes_functions.big_log_multiple_gamma
 zeros of a polynomial inside the unit circle = polynomial_zeros.zeros_by_circle, polynomial_zeros.inside_factor
