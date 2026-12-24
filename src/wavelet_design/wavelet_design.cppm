@@ -6,7 +6,7 @@ export module nimblecas.wavelet_design;
 import std;
 import nimblecas.core;
 import nimblecas.bigrational;
-import nimblecas.wavelets;
+import nimblecas.wavelets.filters;
 
 export namespace nimblecas::wavelet_design {
 

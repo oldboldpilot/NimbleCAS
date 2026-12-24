@@ -7,7 +7,7 @@ import nimblecas.dense_matrix;
 import nimblecas.interval_wavelets;
 import nimblecas.testing;
 import nimblecas.wavelet_design;
-import nimblecas.wavelets;
+import nimblecas.wavelets.filters;
 
 using namespace nimblecas;
 using namespace nimblecas::interval_wavelets;

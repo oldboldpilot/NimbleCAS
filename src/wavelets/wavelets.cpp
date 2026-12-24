@@ -19,28 +19,35 @@ inline constexpr double pi_v = std::numbers::pi;
     return static_cast<std::size_t>(r);
 }
 
-// Integer power of a double base (m >= 0). ipow(x,0) == 1, including 0^0 == 1.
-[[nodiscard]] auto ipow(double base, int m) -> double {
-    double acc = 1.0;
-    for (int i = 0; i < m; ++i) {
-        acc *= base;
-    }
-    return acc;
-}
-
 [[nodiscard]] auto is_power_of_two(std::size_t n) -> bool {
     return n != 0 && (n & (n - 1)) == 0;
 }
 
-// Quadrature-mirror high-pass from an orthogonal low-pass: g[k] = (-1)^k h[L-1-k].
-[[nodiscard]] auto qmf(std::span<const double> lo) -> std::vector<double> {
-    const std::size_t L = lo.size();
-    std::vector<double> hi(L);
-    for (std::size_t k = 0; k < L; ++k) {
-        const double sign = (k % 2 == 0) ? 1.0 : -1.0;
-        hi[k] = sign * lo[L - 1 - k];
+[[nodiscard]] auto all_finite(std::span<const double> v) -> bool {
+    return std::ranges::all_of(v, [](double x) { return std::isfinite(x); });
+}
+[[nodiscard]] auto usable(std::span<const double> lo, std::span<const double> hi) -> bool {
+    return !lo.empty() && lo.size() == hi.size() && all_finite(lo) && all_finite(hi);
+}
+// The value, or overflow when one of the bands holds no finite number.
+template <class T>
+[[nodiscard]] auto finite_or_overflow(T value, std::initializer_list<std::span<const double>> bands) -> Result<T> {
+    return std::ranges::all_of(bands, all_finite) ? Result<T>{std::move(value)} : make_error<T>(MathError::overflow);
+}
+// size = rows * cols, without the product, which may not fit.
+[[nodiscard]] auto fills(std::size_t size, std::size_t rows, std::size_t cols) -> bool {
+    return rows != 0 && cols != 0 && size % cols == 0 && size / cols == rows;
+}
+// The product of the sides when all are even and positive and it is `size`.
+[[nodiscard]] auto even_tensor(std::size_t size, std::span<const std::size_t> shape) -> bool {
+    std::size_t rest = size;
+    for (const std::size_t side : shape) {
+        if (side == 0 || side % 2 != 0 || rest % side != 0) {
+            return false;
+        }
+        rest /= side;
     }
-    return hi;
+    return size != 0 && !shape.empty() && rest == 1;
 }
 
 // One periodic analysis step (convolve + decimate by 2). Requires n even.
@@ -88,148 +95,6 @@ inline constexpr double pi_v = std::numbers::pi;
     return x;
 }
 
-// ---- Daubechies scaling (low-pass) coefficients, analysis_lo, sum == sqrt(2) ----
-// db1 and db2 are produced from closed form (exact transcription-free); db3..db10
-// are the standard published tables (the same constants PyWavelets ships).
-[[nodiscard]] auto daubechies_lo(int order) -> std::optional<std::vector<double>> {
-    if (order == 1) {  // Haar
-        const double c = 1.0 / std::numbers::sqrt2;
-        return std::vector<double>{c, c};
-    }
-    if (order == 2) {  // closed form: (1±√3)/(4√2), (3±√3)/(4√2)
-        const double r3 = std::sqrt(3.0);
-        const double den = 4.0 * std::numbers::sqrt2;
-        return std::vector<double>{(1.0 - r3) / den, (3.0 - r3) / den,
-                                   (3.0 + r3) / den, (1.0 + r3) / den};
-    }
-    switch (order) {
-        case 3:
-            return std::vector<double>{
-                0.035226291882100656, -0.08544127388224149, -0.13501102001039084,
-                0.4598775021193313, 0.8068915093133388, 0.3326705529509569};
-        case 4:
-            return std::vector<double>{
-                -0.010597401784997278, 0.032883011666982945, 0.030841381835986965,
-                -0.18703481171888114, -0.02798376941698385, 0.6308807679295904,
-                0.7148465705525415, 0.23037781330885523};
-        case 5:
-            return std::vector<double>{
-                0.003335725285001549, -0.012580751999015526, -0.006241490213011705,
-                0.07757149384006515, -0.03224486958502952, -0.24229488706619015,
-                0.13842814590110342, 0.7243085284385744, 0.6038292697974729,
-                0.160102397974125};
-        case 6:
-            return std::vector<double>{
-                -0.00107730108499558, 0.004777257511010651, 0.0005538422009938016,
-                -0.031582039318031156, 0.02752286553001629, 0.09750160558707936,
-                -0.12976686756709563, -0.22626469396516913, 0.3152503517092432,
-                0.7511339080215775, 0.4946238903983854, 0.11154074335008017};
-        case 7:
-            return std::vector<double>{
-                0.0003537138000010399, -0.0018016407039998328, 0.00042957797300470274,
-                0.012550998556013784, -0.01657454163101562, -0.03802993693503463,
-                0.0806126091510659, 0.07130921926705004, -0.22403618499416572,
-                -0.14390600392910627, 0.4697822874053586, 0.7291320908465551,
-                0.39653931948230575, 0.07785205408506236};
-        case 8:
-            return std::vector<double>{
-                -0.00011747678400228192, 0.0006754494059985568, -0.0003917403729959771,
-                -0.00487035299301066, 0.008746094047015655, 0.013981027917015516,
-                -0.04408825393106472, -0.01736930100202211, 0.128747426620186,
-                0.00047248457399797254, -0.2840155429624281, -0.015829105256023893,
-                0.5853546836548691, 0.6756307362980128, 0.3128715909144659,
-                0.05441584224308161};
-        case 9:
-            return std::vector<double>{
-                3.9347319995026124e-05, -0.0002519631889981789, 0.00023038576399541288,
-                0.0018476468829611268, -0.004281503681904723, -0.004723204757894831,
-                0.022361662123515244, 0.00025094711499193845, -0.06763282905952399,
-                0.030725681478322865, 0.14854074933476008, -0.09684078322087904,
-                -0.29327378327258685, 0.13319738582208895, 0.6572880780366389,
-                0.6048231236767786, 0.24383467463766728, 0.03807794736316728};
-        case 10:
-            return std::vector<double>{
-                -1.326420300235487e-05, 9.358867000108985e-05, -0.0001164668549943862,
-                -0.0006858566950046825, 0.00199240529499085, 0.0013953517469940798,
-                -0.010733175482979604, 0.0036065535669883944, 0.03321267405893324,
-                -0.02945753682194567, -0.07139414716586077, 0.09305736460380659,
-                0.12736934033574265, -0.19594627437659665, -0.24984642432648865,
-                0.2811723436605715, 0.6884590394525921, 0.5272011889309198,
-                0.18817680007762133, 0.026670057900950818};
-        default:
-            return std::nullopt;
-    }
-}
-
-// ---- Symlet scaling (low-pass) coefficients, analysis_lo (sym2==db2, sym3==db3) ----
-[[nodiscard]] auto symlet_lo(int order) -> std::optional<std::vector<double>> {
-    if (order == 2 || order == 3) {
-        return daubechies_lo(order);
-    }
-    switch (order) {
-        case 4:
-            return std::vector<double>{
-                -0.07576571478927333, -0.02963552764599851, 0.49761866763201545,
-                0.8037387518059161, 0.29785779560527736, -0.09921954357684722,
-                -0.012603967262037833, 0.0322231006040427};
-        case 5:
-            return std::vector<double>{
-                0.027333068345077982, 0.029519490925774643, -0.039134249302383094,
-                0.1993975339773936, 0.7234076904024206, 0.6339789634582119,
-                0.01660210576452232, -0.17532808990845047, -0.021101834024758855,
-                0.019538882735286728};
-        case 6:
-            return std::vector<double>{
-                0.015404109327027373, 0.0034907120842174702, -0.11799011114819057,
-                -0.048311742585633, 0.4910559419267466, 0.787641141030194,
-                0.3379294217276218, -0.07263752278646252, -0.021060292512300564,
-                0.04472490177066578, 0.0017677118642428036, -0.007800708325034148};
-        case 7:
-            return std::vector<double>{
-                0.002681814568257878, -0.0010473848886829163, -0.01263630340325193,
-                0.03051551316596357, 0.0678926935013727, -0.049552834937127255,
-                0.017441255086855827, 0.5361019170917628, 0.767764317003164,
-                0.2886296317515146, -0.14004724044296152, -0.10780823770381774,
-                0.004010244871533663, 0.010268176708511255};
-        case 8:
-            return std::vector<double>{
-                -0.0033824159510061256, -0.0005421323317911481, 0.03169508781149298,
-                0.007607487324917605, -0.1432942383508097, -0.061273359067658524,
-                0.4813596512583722, 0.7771857517005235, 0.3644418948353314,
-                -0.05194583810770904, -0.027219029917056003, 0.049137179673607506,
-                0.003808752013890615, -0.01495225833704823, -0.0003029205147213668,
-                0.0018899503327594609};
-        default:
-            return std::nullopt;
-    }
-}
-
-// ---- Coiflet scaling (low-pass) coefficients, analysis_lo (coif1..coif3) ----
-[[nodiscard]] auto coiflet_lo(int order) -> std::optional<std::vector<double>> {
-    switch (order) {
-        case 1:
-            return std::vector<double>{
-                -0.01565572813546454, -0.0727326195128539, 0.38486484686420286,
-                0.8525720202122554, 0.3378976624578092, -0.07273261951285821};
-        case 2:
-            return std::vector<double>{
-                -0.0007205494453645122, -0.0018232088707029932, 0.0056114348193944995,
-                0.023680171946334084, -0.0594344186464569, -0.0764885990783064,
-                0.41700518442169254, 0.8127236354455423, 0.3861100668211622,
-                -0.06737255472196302, -0.04146493678175915, 0.016387336463522112};
-        case 3:
-            return std::vector<double>{
-                -3.459977283621256e-05, -7.098330313814125e-05, 0.0004662169601128863,
-                0.0011175187708906016, -0.0025745176887502236, -0.00900797613666158,
-                0.015880544863615904, 0.03455502757306163, -0.08230192710688598,
-                -0.07179982161931202, 0.42848347637761874, 0.7937772226256206,
-                0.4051769024096169, -0.06112339000267287, -0.0657719112818555,
-                0.023452696141836267, 0.007782596427325418, -0.003793512864491014};
-        default:
-            return std::nullopt;
-    }
-}
-
 // Meyer frequency window nu-smoothed magnitude |hat_psi(w)| (phase e^{iw/2} dropped).
 [[nodiscard]] auto meyer_window(double w) -> double {
     const double a = std::abs(w);
@@ -246,6 +111,27 @@ inline constexpr double pi_v = std::numbers::pi;
         return std::sin(pi_v / 2.0 * nu(3.0 * a / (2.0 * pi_v) - 1.0));
     }
     return std::cos(pi_v / 2.0 * nu(3.0 * a / (4.0 * pi_v) - 1.0));
+}
+
+// The transform at one scale. undefined_value when psi gives something that is no finite number.
+[[nodiscard]] auto cwt_row(std::span<const double> signal, double a, const std::function<std::complex<double>(double)>& psi)
+    -> Result<std::vector<std::complex<double>>> {
+    if (!(a > 0.0) || !std::isfinite(a)) {
+        return make_error<std::vector<std::complex<double>>>(MathError::domain_error);
+    }
+    const double factor = 1.0 / std::sqrt(a);
+    std::vector<std::complex<double>> row(signal.size());
+    for (std::size_t b = 0; b < row.size(); ++b) {
+        std::complex<double> sum;
+        for (std::size_t t = 0; const double x : signal) {
+            sum += x * std::conj(psi((static_cast<double>(t++) - static_cast<double>(b)) / a));
+        }
+        row[b] = factor * sum;
+        if (!std::isfinite(row[b].real()) || !std::isfinite(row[b].imag())) {
+            return make_error<std::vector<std::complex<double>>>(MathError::undefined_value);
+        }
+    }
+    return row;
 }
 
 }  // namespace nimblecas::wavelets::detail
@@ -391,101 +277,23 @@ auto haar_lifting_inverse(std::span<const Rational> approx,
     }).and_then([&]() -> Result<std::vector<Rational>> { return std::move(x); });
 }
 
-auto make_orthogonal(std::vector<double> lo) -> FilterBank {
-    std::vector<double> hi = detail::qmf(lo);
-    FilterBank fb;
-    fb.analysis_lo = lo;
-    fb.analysis_hi = hi;
-    fb.synthesis_lo = std::move(lo);  // orthogonal: synthesis == analysis (adjoint)
-    fb.synthesis_hi = std::move(hi);
-    return fb;
-}
-
-auto daubechies(int order) -> Result<FilterBank> {
-    auto lo = detail::daubechies_lo(order);
-    if (!lo) {
-        return make_error<FilterBank>(MathError::not_implemented);
-    }
-    return make_orthogonal(std::move(*lo));
-}
-
-auto symlet(int order) -> Result<FilterBank> {
-    auto lo = detail::symlet_lo(order);
-    if (!lo) {
-        return make_error<FilterBank>(MathError::not_implemented);
-    }
-    return make_orthogonal(std::move(*lo));
-}
-
-auto coiflet(int order) -> Result<FilterBank> {
-    auto lo = detail::coiflet_lo(order);
-    if (!lo) {
-        return make_error<FilterBank>(MathError::not_implemented);
-    }
-    return make_orthogonal(std::move(*lo));
-}
-
-auto orthogonal_filters(Family fam, int order) -> Result<FilterBank> {
-    switch (fam) {
-        case Family::daubechies: return daubechies(order);
-        case Family::symlet:     return symlet(order);
-        case Family::coiflet:    return coiflet(order);
-    }
-    return make_error<FilterBank>(MathError::not_implemented);
-}
-
-auto lowpass_sum(std::span<const double> h) -> double {
-    double s = 0.0;
-    for (const double v : h) {
-        s += v;
-    }
-    return s;
-}
-
-auto lowpass_alternating_moment(std::span<const double> h, int m) -> double {
-    double s = 0.0;
-    for (std::size_t k = 0; k < h.size(); ++k) {
-        const double sign = (k % 2 == 0) ? 1.0 : -1.0;
-        s += sign * detail::ipow(static_cast<double>(k), m) * h[k];
-    }
-    return s;
-}
-
-auto highpass_moment(std::span<const double> g, int m) -> double {
-    double s = 0.0;
-    for (std::size_t k = 0; k < g.size(); ++k) {
-        s += detail::ipow(static_cast<double>(k), m) * g[k];
-    }
-    return s;
-}
-
-auto orthogonality_defect(std::span<const double> h, int m) -> double {
-    double s = 0.0;
-    const auto L = static_cast<std::int64_t>(h.size());
-    for (std::int64_t k = 0; k < L; ++k) {
-        const std::int64_t j = k + (2 * static_cast<std::int64_t>(m));
-        if (j >= 0 && j < L) {
-            s += h[static_cast<std::size_t>(k)] * h[static_cast<std::size_t>(j)];
-        }
-    }
-    return s - (m == 0 ? 1.0 : 0.0);
-}
-
 auto dwt(std::span<const double> signal, const FilterBank& fb) -> Result<DwtLevel> {
     const std::size_t n = signal.size();
-    if (n == 0 || (n % 2) != 0) {
+    if (n == 0 || (n % 2) != 0 || !detail::usable(fb.analysis_lo, fb.analysis_hi) || !detail::all_finite(signal)) {
         return make_error<DwtLevel>(MathError::domain_error);
     }
     auto [a, d] = detail::analysis_step(signal, fb.analysis_lo, fb.analysis_hi);
-    return DwtLevel{.approx = std::move(a), .detail = std::move(d)};
+    DwtLevel out{.approx = std::move(a), .detail = std::move(d)};
+    return detail::finite_or_overflow(out, {out.approx, out.detail});
 }
 
 auto idwt(std::span<const double> approx, std::span<const double> detail_band,
                         const FilterBank& fb) -> Result<std::vector<double>> {
-    if (approx.size() != detail_band.size()) {
+    if (approx.size() != detail_band.size() || !detail::usable(fb.synthesis_lo, fb.synthesis_hi) || !detail::all_finite(approx) || !detail::all_finite(detail_band)) {
         return make_error<std::vector<double>>(MathError::domain_error);
     }
-    return detail::synthesis_step(approx, detail_band, fb.synthesis_lo, fb.synthesis_hi);
+    const std::vector<double> x = detail::synthesis_step(approx, detail_band, fb.synthesis_lo, fb.synthesis_hi);
+    return detail::finite_or_overflow(x, {x});
 }
 
 auto dwt_multi(std::span<const double> signal, const FilterBank& fb,
@@ -511,6 +319,9 @@ auto dwt_multi(std::span<const double> signal, const FilterBank& fb,
 
 auto idwt_multi(const Decomposition& decomp, const FilterBank& fb)
     -> Result<std::vector<double>> {
+    if (!detail::all_finite(decomp.approx)) {
+        return make_error<std::vector<double>>(MathError::domain_error);
+    }
     std::vector<double> current = decomp.approx;
     for (std::size_t l = decomp.details.size(); l-- > 0;) {
         auto rec = idwt(current, decomp.details[l], fb);
@@ -525,7 +336,7 @@ auto idwt_multi(const Decomposition& decomp, const FilterBank& fb)
 auto swt(std::span<const double> signal, const FilterBank& fb,
                        std::size_t level) -> Result<SwtLevel> {
     const std::size_t n = signal.size();
-    if (n == 0 || level == 0 || level >= 31) {
+    if (n == 0 || level == 0 || level >= 31 || !detail::usable(fb.analysis_lo, fb.analysis_hi) || !detail::all_finite(signal)) {
         return make_error<SwtLevel>(MathError::domain_error);
     }
     const auto dilation = static_cast<std::int64_t>(std::uint64_t{1} << (level - 1));
@@ -546,35 +357,32 @@ auto swt(std::span<const double> signal, const FilterBank& fb,
         out.approx[i] = sa;
         out.detail[i] = sd;
     }
-    return out;
+    return detail::finite_or_overflow(out, {out.approx, out.detail});
 }
 
 auto wavelet_packet(std::span<const double> signal, const FilterBank& fb,
                                   std::size_t level) -> Result<std::vector<std::vector<double>>> {
-    if (level == 0 || signal.empty()) {
-        return make_error<std::vector<std::vector<double>>>(MathError::domain_error);
-    }
-    if (level >= 63 || (signal.size() % (std::size_t{1} << level)) != 0) {
+    if (level == 0 || signal.empty() || level >= 63 || (signal.size() % (std::size_t{1} << level)) != 0) {
         return make_error<std::vector<std::vector<double>>>(MathError::domain_error);
     }
     std::vector<std::vector<double>> bands;
     bands.emplace_back(signal.begin(), signal.end());
-    for (std::size_t l = 0; l < level; ++l) {
+    return try_fold(std::views::iota(std::size_t{0}, level), std::move(bands), [&fb](std::vector<std::vector<double>> coarse, std::size_t) {
         std::vector<std::vector<double>> next;
-        next.reserve(bands.size() * 2);
-        for (const auto& band : bands) {
-            auto [a, d] = detail::analysis_step(band, fb.analysis_lo, fb.analysis_hi);
-            next.push_back(std::move(a));
-            next.push_back(std::move(d));
-        }
-        bands = std::move(next);
-    }
-    return bands;
+        next.reserve(coarse.size() * 2);
+        return try_for_each(coarse, [&](const std::vector<double>& band) {
+                   return dwt(band, fb).transform([&next](DwtLevel split) {
+                       next.push_back(std::move(split.approx));
+                       next.push_back(std::move(split.detail));
+                   });
+               })
+            .transform([&next] { return std::move(next); });
+    });
 }
 
 auto cdf53_forward(std::span<const double> signal) -> Result<DwtLevel> {
     const std::size_t n = signal.size();
-    if (n == 0 || (n % 2) != 0) {
+    if (n == 0 || (n % 2) != 0 || !detail::all_finite(signal)) {
         return make_error<DwtLevel>(MathError::domain_error);
     }
     const std::size_t m = n / 2;
@@ -592,12 +400,13 @@ auto cdf53_forward(std::span<const double> signal) -> Result<DwtLevel> {
     for (std::size_t i = 0; i < m; ++i) {
         s[i] = e[i] + 0.25 * (d[(i + m - 1) % m] + d[i]);  // update
     }
-    return DwtLevel{.approx = std::move(s), .detail = std::move(d)};
+    DwtLevel out{.approx = std::move(s), .detail = std::move(d)};
+    return detail::finite_or_overflow(out, {out.approx, out.detail});
 }
 
 auto cdf53_inverse(std::span<const double> approx, std::span<const double> detail_band)
     -> Result<std::vector<double>> {
-    if (approx.size() != detail_band.size()) {
+    if (approx.size() != detail_band.size() || !detail::all_finite(approx) || !detail::all_finite(detail_band)) {
         return make_error<std::vector<double>>(MathError::domain_error);
     }
     const std::size_t m = approx.size();
@@ -614,7 +423,7 @@ auto cdf53_inverse(std::span<const double> approx, std::span<const double> detai
         x[2 * i] = e[i];
         x[2 * i + 1] = o[i];
     }
-    return x;
+    return detail::finite_or_overflow(x, {x});
 }
 
 auto biorthogonal_filters(int recon_order, int decon_order) -> Result<FilterBank> {
@@ -633,6 +442,9 @@ auto biorthogonal_filters(int recon_order, int decon_order) -> Result<FilterBank
 }
 
 auto morlet(double t, double omega0) -> std::complex<double> {
+    if (std::abs(t) > 40.0) {
+        return {};  // below the least double, where omega0 * t may overflow
+    }
     const double c = std::pow(detail::pi_v, -0.25);
     const double gauss = std::exp(-0.5 * t * t);
     const double correction = std::exp(-0.5 * omega0 * omega0);
@@ -647,12 +459,18 @@ auto morlet_real(double t, double omega0) -> double {
 auto ricker(double t, double sigma) -> double {
     const double norm = 2.0 / (std::sqrt(3.0 * sigma) * std::pow(detail::pi_v, 0.25));
     const double x = t / sigma;
+    if (std::abs(x) > 40.0) {
+        return 0.0;  // below the least double, where x * x may overflow
+    }
     return norm * (1.0 - x * x) * std::exp(-0.5 * x * x);
 }
 
 auto shannon(double t) -> double {
     if (std::abs(t) < 1e-12) {
         return 1.0;
+    }
+    if (std::abs(t) >= 0x1p53) {
+        return 0.0;  // t is an integer
     }
     return (std::sin(2.0 * detail::pi_v * t) - std::sin(detail::pi_v * t)) / (detail::pi_v * t);
 }
@@ -662,7 +480,12 @@ auto meyer_hat(double omega) -> double {
 }
 
 auto meyer(double t) -> double {
-    constexpr int steps = 4000;
+    // The window has three continuous derivatives, so |psi| falls like |t|^-5.
+    if (!(std::abs(t) < 1e4)) {
+        return std::isnan(t) ? t : 0.0;
+    }
+    // The sum has the period 0.75 steps in t. The next copy of psi stays more than 3000 away.
+    const int steps = 4000 + (3 * static_cast<int>(std::abs(t)));
     const double upper = 8.0 * detail::pi_v / 3.0;
     const double dw = upper / static_cast<double>(steps);
     double acc = 0.0;
@@ -675,6 +498,9 @@ auto meyer(double t) -> double {
 }
 
 auto complex_gaussian(double t) -> std::complex<double> {
+    if (std::abs(t) > 40.0) {
+        return {};  // below the least double
+    }
     const double c = std::sqrt(2.0) * std::pow(detail::pi_v, -0.25);
     const std::complex<double> phase{std::cos(t), -std::sin(t)};  // e^{-i t}
     const std::complex<double> factor{-2.0 * t, -1.0};            // (-i - 2t)
@@ -685,41 +511,17 @@ auto cwt(std::span<const double> signal, std::span<const double> scales,
                        const std::function<std::complex<double>(double)>& psi)
     -> Result<std::vector<std::vector<std::complex<double>>>> {
     const std::size_t n = signal.size();
-    if (n == 0 || scales.empty()) {
+    if (n == 0 || scales.empty() || !psi || !detail::all_finite(signal)) {
         return make_error<std::vector<std::vector<std::complex<double>>>>(MathError::domain_error);
     }
-    std::vector<std::vector<std::complex<double>>> out(scales.size());
-    for (std::size_t si = 0; si < scales.size(); ++si) {
-        const double a = scales[si];
-        if (!(a > 0.0)) {
-            return make_error<std::vector<std::vector<std::complex<double>>>>(
-                MathError::domain_error);
-        }
-        const double inv_sqrt_a = 1.0 / std::sqrt(a);
-        std::vector<std::complex<double>> row(n);
-        for (std::size_t b = 0; b < n; ++b) {
-            std::complex<double> acc{0.0, 0.0};
-            for (std::size_t t = 0; t < n; ++t) {
-                const double arg = (static_cast<double>(t) - static_cast<double>(b)) / a;
-                acc += signal[t] * std::conj(psi(arg));
-            }
-            row[b] = inv_sqrt_a * acc;
-        }
-        out[si] = std::move(row);
-    }
-    return out;
+    return try_transform(scales, [&](double a) { return detail::cwt_row(signal, a, psi); });
 }
 
 // ---------------------------------------------------------------------------
-// DIRECTIONAL multiscale systems — 2D Curvelet & Shearlet subband transforms.
+// DIRECTIONAL bands of an image.
 // ---------------------------------------------------------------------------
-// Implements discrete 2D frequency-plane wedge/cone tilings:
-//   - curvelet_transform_2d: radial dyadic annuli + angular wedges (coarse + directional
-//     subbands) via 2D DFT, returning spatial-domain directional subband images.
-//   - shearlet_transform_2d: horizontal & vertical cone-adapted shearlet tiling with
-//     parabolic scaling and shear subbands via 2D DFT.
-// Returns MathError::domain_error if rows == 0, cols == 0, data.size() != rows * cols,
-// or any sample is non-finite.
+// A discrete Fourier transform, a partition of the frequency plane into low frequencies and
+// four directions, and the inverse of each part.
 namespace detail {
 
 [[nodiscard]] auto dft_2d(std::span<const std::complex<double>> in,
@@ -760,8 +562,7 @@ namespace detail {
 
 [[nodiscard]] auto validate_2d_image(std::span<const double> data,
                                      std::size_t rows, std::size_t cols) -> bool {
-    if (rows == 0 || cols == 0 || data.size() != rows * cols) return false;
-    return std::ranges::all_of(data, [](double v) { return std::isfinite(v); });
+    return fills(data.size(), rows, cols) && all_finite(data);
 }
 
 }  // namespace detail
@@ -815,6 +616,9 @@ auto curvelet_transform_2d(std::span<const double> data,
         auto inv = detail::dft_2d(m, rows, cols, /*inverse=*/true);
         std::vector<double> real_band(inv.size());
         for (std::size_t i = 0; i < inv.size(); ++i) real_band[i] = inv[i].real();
+        if (!detail::all_finite(real_band)) {
+            return make_error<std::vector<std::vector<double>>>(MathError::overflow);
+        }
         subbands.push_back(std::move(real_band));
     }
     return subbands;
@@ -867,6 +671,9 @@ auto shearlet_transform_2d(std::span<const double> data,
         auto inv = detail::dft_2d(m, rows, cols, /*inverse=*/true);
         std::vector<double> real_band(inv.size());
         for (std::size_t i = 0; i < inv.size(); ++i) real_band[i] = inv[i].real();
+        if (!detail::all_finite(real_band)) {
+            return make_error<std::vector<std::vector<double>>>(MathError::overflow);
+        }
         subbands.push_back(std::move(real_band));
     }
     return subbands;
@@ -919,30 +726,11 @@ auto parallel_cwt(std::span<const double> signal, std::span<const double> scales
     -> Result<std::vector<std::vector<std::complex<double>>>> {
     using Matrix = std::vector<std::vector<std::complex<double>>>;
     const std::size_t n = signal.size();
-    if (n == 0 || scales.empty()) {
+    if (n == 0 || scales.empty() || !psi || !detail::all_finite(signal)) {
         return make_error<Matrix>(MathError::domain_error);
     }
-    using Row = Result<std::vector<std::complex<double>>>;
-    std::vector<Row> rows = parallel::transform_index(
-        scales.size(),
-        [&](std::size_t si) -> Row {
-            const double a = scales[si];
-            if (!(a > 0.0)) {
-                return make_error<std::vector<std::complex<double>>>(MathError::domain_error);
-            }
-            const double inv_sqrt_a = 1.0 / std::sqrt(a);
-            std::vector<std::complex<double>> row(n);
-            for (std::size_t b = 0; b < n; ++b) {
-                std::complex<double> acc{0.0, 0.0};
-                for (std::size_t t = 0; t < n; ++t) {
-                    const double arg = (static_cast<double>(t) - static_cast<double>(b)) / a;
-                    acc += signal[t] * std::conj(psi(arg));
-                }
-                row[b] = inv_sqrt_a * acc;
-            }
-            return row;
-        },
-        grain);
+    std::vector<Result<std::vector<std::complex<double>>>> rows = parallel::transform_index(
+        scales.size(), [&](std::size_t i) { return detail::cwt_row(signal, scales[i], psi); }, grain);
     // Gather in scale order; the first failing scale (if any) becomes the overall error,
     // exactly as serial cwt would have returned on encountering it.
     Matrix out;
@@ -955,8 +743,7 @@ auto parallel_cwt(std::span<const double> signal, std::span<const double> scales
 auto haar_dwt_2d(std::span<const Rational> data,
                                std::size_t rows,
                                std::size_t cols) -> Result<HaarLevel2D> {
-    if (rows == 0 || cols == 0 || (rows % 2) != 0 || (cols % 2) != 0 ||
-        data.size() != rows * cols) {
+    if (!detail::fills(data.size(), rows, cols) || (rows % 2) != 0 || (cols % 2) != 0) {
         return make_error<HaarLevel2D>(MathError::domain_error);
     }
     const std::size_t hr = rows / 2;
@@ -1005,8 +792,8 @@ auto haar_dwt_2d(std::span<const Rational> data,
 auto haar_idwt_2d(const HaarLevel2D& level) -> Result<std::vector<Rational>> {
     const std::size_t hr = level.rows;
     const std::size_t hc = level.cols;
-    const std::size_t n_sub = hr * hc;
-    if (hr == 0 || hc == 0 || level.ll.size() != n_sub || level.lh.size() != n_sub ||
+    const std::size_t n_sub = level.ll.size();
+    if (!detail::fills(n_sub, hr, hc) || level.lh.size() != n_sub ||
         level.hl.size() != n_sub || level.hh.size() != n_sub) {
         return make_error<std::vector<Rational>>(MathError::domain_error);
     }
@@ -1053,9 +840,8 @@ auto dwt_2d(std::span<const double> data,
                           std::size_t rows,
                           std::size_t cols,
                           const FilterBank& fb) -> Result<WaveletLevel2D> {
-    if (rows == 0 || cols == 0 || (rows % 2) != 0 || (cols % 2) != 0 ||
-        data.size() != rows * cols || fb.analysis_lo.empty() ||
-        fb.analysis_lo.size() != fb.analysis_hi.size()) {
+    if (!detail::fills(data.size(), rows, cols) || (rows % 2) != 0 || (cols % 2) != 0 ||
+        !detail::usable(fb.analysis_lo, fb.analysis_hi) || !detail::all_finite(data)) {
         return make_error<WaveletLevel2D>(MathError::domain_error);
     }
     const std::size_t hr = rows / 2;
@@ -1094,17 +880,18 @@ auto dwt_2d(std::span<const double> data,
             out.hh[r * hc + c] = hh[r];
         }
     }
-    return out;
+    return detail::finite_or_overflow(out, {out.ll, out.lh, out.hl, out.hh});
 }
 
 auto idwt_2d(const WaveletLevel2D& level, const FilterBank& fb)
     -> Result<std::vector<double>> {
     const std::size_t hr = level.rows;
     const std::size_t hc = level.cols;
-    const std::size_t n_sub = hr * hc;
-    if (hr == 0 || hc == 0 || level.ll.size() != n_sub || level.lh.size() != n_sub ||
+    const std::size_t n_sub = level.ll.size();
+    if (!detail::fills(n_sub, hr, hc) || level.lh.size() != n_sub ||
         level.hl.size() != n_sub || level.hh.size() != n_sub ||
-        fb.synthesis_lo.empty() || fb.synthesis_lo.size() != fb.synthesis_hi.size()) {
+        !detail::usable(fb.synthesis_lo, fb.synthesis_hi) || !detail::all_finite(level.ll) || !detail::all_finite(level.lh) ||
+        !detail::all_finite(level.hl) || !detail::all_finite(level.hh)) {
         return make_error<std::vector<double>>(MathError::domain_error);
     }
     const std::size_t rows = hr * 2;
@@ -1142,25 +929,16 @@ auto idwt_2d(const WaveletLevel2D& level, const FilterBank& fb)
             img[r * cols + c] = rec_row[c];
         }
     }
-    return img;
+    return detail::finite_or_overflow(img, {img});
 }
 
 auto dwt_nd(std::span<const double> data,
                           std::span<const std::size_t> shape,
                           const FilterBank& fb) -> Result<NdWaveletTensor> {
-    if (shape.empty() || fb.analysis_lo.empty() || fb.analysis_lo.size() != fb.analysis_hi.size()) {
+    if (!detail::even_tensor(data.size(), shape) || !detail::usable(fb.analysis_lo, fb.analysis_hi) || !detail::all_finite(data)) {
         return make_error<NdWaveletTensor>(MathError::domain_error);
     }
-    std::size_t total = 1;
-    for (const std::size_t s : shape) {
-        if (s == 0 || (s % 2) != 0) {
-            return make_error<NdWaveletTensor>(MathError::domain_error);
-        }
-        total *= s;
-    }
-    if (data.size() != total) {
-        return make_error<NdWaveletTensor>(MathError::domain_error);
-    }
+    const std::size_t total = data.size();
 
     std::vector<double> cur(data.begin(), data.end());
     std::vector<double> next(total, 0.0);
@@ -1189,27 +967,16 @@ auto dwt_nd(std::span<const double> data,
         cur.swap(next);
     }
 
-    return NdWaveletTensor{
-        .data = std::move(cur),
-        .shape = std::vector<std::size_t>(shape.begin(), shape.end()),
-    };
+    NdWaveletTensor out{.data = std::move(cur), .shape = std::vector<std::size_t>(shape.begin(), shape.end())};
+    return detail::finite_or_overflow(out, {out.data});
 }
 
 auto idwt_nd(const NdWaveletTensor& tensor, const FilterBank& fb)
     -> Result<std::vector<double>> {
-    if (tensor.shape.empty() || fb.synthesis_lo.empty() || fb.synthesis_lo.size() != fb.synthesis_hi.size()) {
+    if (!detail::even_tensor(tensor.data.size(), tensor.shape) || !detail::usable(fb.synthesis_lo, fb.synthesis_hi) || !detail::all_finite(tensor.data)) {
         return make_error<std::vector<double>>(MathError::domain_error);
     }
-    std::size_t total = 1;
-    for (const std::size_t s : tensor.shape) {
-        if (s == 0 || (s % 2) != 0) {
-            return make_error<std::vector<double>>(MathError::domain_error);
-        }
-        total *= s;
-    }
-    if (tensor.data.size() != total) {
-        return make_error<std::vector<double>>(MathError::domain_error);
-    }
+    const std::size_t total = tensor.data.size();
 
     std::vector<double> cur = tensor.data;
     std::vector<double> next(total, 0.0);
@@ -1238,7 +1005,7 @@ auto idwt_nd(const NdWaveletTensor& tensor, const FilterBank& fb)
         stride *= dim;
     }
 
-    return cur;
+    return detail::finite_or_overflow(cur, {cur});
 }
 
 }  // namespace nimblecas::wavelets

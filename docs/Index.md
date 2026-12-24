@@ -108,6 +108,7 @@ The symbolic chain (`core → symbolic → {simplify, cache} → diff → vector
 | `nimblecas.painleve_rational` | [painleve_rational.md](reference/painleve_rational.md) | Exact rational solutions of Painleve II and IV and their polynomials. |
 | `nimblecas.wide_linear_ode` | [wide_linear_ode.md](reference/wide_linear_ode.md) | Continuation of solutions of second-order linear equations with polynomial coefficients, in 512 bits. |
 | `nimblecas.wide_tridiagonal` | [wide_tridiagonal.md](reference/wide_tridiagonal.md) | Eigenvalues and eigenvectors of real tridiagonal matrices, in 512 bits. |
+| `nimblecas.wide_dense` | [wide_dense.md](reference/wide_dense.md) | Small dense matrices of 512 bits: products, solutions, the Cholesky factor, rounding to doubles. |
 | `nimblecas.wide_pencil` | [wide_pencil.md](reference/wide_pencil.md) | Eigenvalues of D + p M followed from p = 0 to a complex p, for the functions of DLMF 28 to 30 with complex parameters. |
 | `nimblecas.modular_functions` | [modular_functions.md](reference/modular_functions.md) | The elliptic modular function, Klein's invariant and Dedekind's eta function (DLMF 23.15). |
 | `nimblecas.eta_quotients` | [eta_quotients.md](reference/eta_quotients.md) | Eta quotients: weight, level, character, orders at the cusps, expansions. |
@@ -173,6 +174,7 @@ The runtime and numeric chain (`core → simd → polynomial → {polyexpr, ratp
 | `nimblecas.oscillatory` | [oscillatory.md](reference/oscillatory.md) | Integrals of oscillating functions, whose cost does not grow with the frequency. |
 | `nimblecas.interval_arithmetic` | [interval_arithmetic.md](reference/interval_arithmetic.md) | Intervals of real numbers with outward rounding, and derivatives over them. |
 | `nimblecas.interval_wavelets` | [interval_wavelets.md](reference/interval_wavelets.md) | Orthogonal wavelets on an interval with the edge filters of Cohen, Daubechies and Vial: no periodization, n numbers to n coefficients, no details for polynomials up to the ends. |
+| `nimblecas.dual_tree` | [dual_tree.md](reference/dual_tree.md) | The dual-tree complex wavelet transform of signals and images, nearly unchanged by shifts, with six directions; the pairs of wavelet filters of Selesnick for any moments and flatness up to 12. |
 | `nimblecas.dense_matrix` | [dense_matrix.md](reference/dense_matrix.md) | The dense matrix of doubles or complex doubles that the numerical modules share: entries, rows, products, transposes. |
 | `nimblecas.dense_solvers` | [dense_solvers.md](reference/dense_solvers.md) | LU and Bunch-Kaufman with refinement, least squares of any rank, with constraints and bounds. |
 | `nimblecas.grid_interpolation` | [grid_interpolation.md](reference/grid_interpolation.md) | Interpolation on grids in one to six variables: linear, spline and monotone. |

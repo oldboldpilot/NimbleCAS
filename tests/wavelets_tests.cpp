@@ -283,6 +283,11 @@ auto main() -> int {
                       t.expect(best_b == p, "CWT magnitude peaks at the feature location");
                   }
               })
+        .test("meyer_far_from_the_origin",
+              [](TestContext& t) {
+                  // The quadrature sum is periodic; its next copy must not reach these points.
+                  t.expect(std::abs(wl::meyer(3000.0)) < 1e-13 && std::abs(wl::meyer(9000.5)) < 1e-13 && std::abs(wl::meyer(0.0)) > 0.5, "psi falls like |t|^-5");
+              })
         .test("cwt_nonpositive_scale_domain_error",
               [](TestContext& t) {
                   std::vector<double> x{1.0, 2.0, 3.0, 4.0};

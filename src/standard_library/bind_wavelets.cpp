@@ -8,18 +8,12 @@ import nimblecas.ratpoly.rational;
 import nimblecas.library;
 import nimblecas.library.rational;
 import nimblecas.wavelets;
+import nimblecas.wavelets.filters;
 
 namespace nimblecas {
 template <>
 struct Conversion<nimblecas::wavelets::DwtLevel> {
     static inline auto to(const nimblecas::wavelets::DwtLevel& x) -> Value { return Value{Record{Field{"approx", Conversion<std::remove_cvref_t<decltype(x.approx)>>::to(x.approx)}, Field{"detail", Conversion<std::remove_cvref_t<decltype(x.detail)>>::to(x.detail)}}}; }
-};
-template <>
-struct Conversion<nimblecas::wavelets::Family> {
-    static constexpr std::string_view name = "one of daubechies, symlet, coiflet, as text";
-    static constexpr auto table = std::to_array<std::pair<std::string_view, nimblecas::wavelets::Family>>({{"daubechies", nimblecas::wavelets::Family::daubechies}, {"symlet", nimblecas::wavelets::Family::symlet}, {"coiflet", nimblecas::wavelets::Family::coiflet}});
-    static inline auto from(const Value& v) -> std::optional<nimblecas::wavelets::Family> { return enumerator_from(v, table); }
-    static inline auto to(nimblecas::wavelets::Family x) -> Value { return enumerator_to(x, table); }
 };
 template <>
 struct Conversion<nimblecas::wavelets::FilterBank> {
@@ -45,15 +39,6 @@ static auto bind_wavelets_0(nimblecas::Library& library) -> void {
     library.add("wavelets", "haar_dwt_multi", [](const std::span<const Rational>& a0, const std::size_t& a1) { return haar_dwt_multi(a0, a1); });
     library.add("wavelets", "haar_lifting_forward", [](const std::span<const Rational>& a0) { return haar_lifting_forward(a0); });
     library.add("wavelets", "haar_lifting_inverse", [](const std::span<const Rational>& a0, const std::span<const Rational>& a1) { return haar_lifting_inverse(a0, a1); });
-    library.add("wavelets", "make_orthogonal", [](const std::vector<double>& a0) { return make_orthogonal(a0); });
-    library.add("wavelets", "daubechies", [](const int& a0) { return daubechies(a0); });
-    library.add("wavelets", "symlet", [](const int& a0) { return symlet(a0); });
-    library.add("wavelets", "coiflet", [](const int& a0) { return coiflet(a0); });
-    library.add("wavelets", "orthogonal_filters", [](const Family& a0, const int& a1) { return orthogonal_filters(a0, a1); });
-    library.add("wavelets", "lowpass_sum", [](const std::span<const double>& a0) { return lowpass_sum(a0); });
-    library.add("wavelets", "lowpass_alternating_moment", [](const std::span<const double>& a0, const int& a1) { return lowpass_alternating_moment(a0, a1); });
-    library.add("wavelets", "highpass_moment", [](const std::span<const double>& a0, const int& a1) { return highpass_moment(a0, a1); });
-    library.add("wavelets", "orthogonality_defect", [](const std::span<const double>& a0, const int& a1) { return orthogonality_defect(a0, a1); });
     library.add("wavelets", "cdf53_forward", [](const std::span<const double>& a0) { return cdf53_forward(a0); });
     library.add("wavelets", "cdf53_inverse", [](const std::span<const double>& a0, const std::span<const double>& a1) { return cdf53_inverse(a0, a1); });
     library.add("wavelets", "biorthogonal_filters", [](const int& a0, const int& a1) { return biorthogonal_filters(a0, a1); });
