@@ -298,6 +298,41 @@ auto evaluate_fe(const FeSpace& space, std::span<const double> u, const FePoint&
     return domain<double>();
 }
 
+auto cell_points(const FeSpace& space, std::size_t cell, std::size_t points) -> Result<std::vector<FePointValues>> {
+    using Out = std::vector<FePointValues>;
+    if (cell >= space.mesh.cells.size() || cell >= space.cell_nodes.size() || points == 0 || points > 20) {
+        return domain<Out>();
+    }
+    return simplex_rule(space.mesh.dimension, points).transform([&](const std::vector<SimplexPoint>& rule) {
+        const CellShape shape = cell_shape(space.mesh, space.mesh.cells[cell]);
+        Out out;
+        for (const auto& [at, part] : rule) {
+            ShapeValues s = shape_values(space, shape, at);
+            out.push_back({.weight = part * shape.measure, .place = place(space.mesh, space.mesh.cells[cell], at), .values = std::move(s.values), .slopes = std::move(s.slopes)});
+        }
+        return out;
+    });
+}
+auto facet_points(const FeSpace& space, std::size_t facet, std::size_t points) -> Result<std::vector<FePointValues>> {
+    using Out = std::vector<FePointValues>;
+    if (facet >= space.boundary.size() || space.boundary[facet].cell >= space.mesh.cells.size() || points == 0 || points > 20) {
+        return domain<Out>();
+    }
+    return simplex_rule(space.mesh.dimension - 1, points).transform([&](const std::vector<SimplexPoint>& rule) {
+        const FeSpace::Facet& f = space.boundary[facet];
+        const Cell& cell = space.mesh.cells[f.cell];
+        const CellShape shape = cell_shape(space.mesh, cell);
+        const double measure = facet_measure(space.mesh, f.vertices);
+        Out out;
+        for (const auto& [on_facet, part] : rule) {
+            const Barycentric at = lift(space.mesh, cell, f.vertices, on_facet);
+            ShapeValues s = shape_values(space, shape, at);
+            out.push_back({.weight = part * measure, .place = place(space.mesh, cell, at), .values = std::move(s.values), .slopes = std::move(s.slopes)});
+        }
+        return out;
+    });
+}
+
 auto fe_error(const FeSpace& space, std::span<const double> u, const FeScalar& exact, const FeVector& gradient) -> Result<FeError> {
     if (!good_space(space) || u.size() != space.nodes.size() || !exact || !gradient) {
         return domain<FeError>();

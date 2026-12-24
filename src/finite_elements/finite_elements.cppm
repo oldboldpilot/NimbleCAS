@@ -20,7 +20,6 @@ export module nimblecas.finite_elements;
 import std;
 import nimblecas.core;
 import nimblecas.stationary;
-import nimblecas.sparse_solvers;
 
 export namespace nimblecas {
 
@@ -85,6 +84,19 @@ struct FeSpace {
 [[nodiscard]] auto make_space(const SimplexMesh& mesh, std::size_t degree) -> Result<FeSpace>;
 // The value of a discrete function; domain_error outside the mesh. Searches all cells.
 [[nodiscard]] auto evaluate_fe(const FeSpace& space, std::span<const double> u, const FePoint& x) -> Result<double>;
+
+// A point of a Gauss rule on a cell or a facet, for assembling other equations: its weight with the area or volume, its place,
+// and the basis functions that belong to space.cell_nodes[cell] with their gradients there.
+struct FePointValues {
+    double weight = 0.0;
+    FePoint place{};
+    std::vector<double> values;
+    std::vector<FePoint> slopes;
+};
+// `points` in each direction, 1 to 20, exact for polynomials of degree 2 points - 1. domain_error for a cell or facet that does
+// not exist.
+[[nodiscard]] auto cell_points(const FeSpace& space, std::size_t cell, std::size_t points) -> Result<std::vector<FePointValues>>;
+[[nodiscard]] auto facet_points(const FeSpace& space, std::size_t facet, std::size_t points) -> Result<std::vector<FePointValues>>;  // of space.boundary
 
 using FeScalar = std::function<double(const FePoint&)>;
 using FeVector = std::function<FePoint(const FePoint&)>;

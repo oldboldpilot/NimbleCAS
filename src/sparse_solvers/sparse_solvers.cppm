@@ -82,11 +82,6 @@ private:
 
 // --- Multigrid --------------------------------------------------------------------------------
 
-// The values on a fine level from those on the next coarser one.
-struct Prolongation {
-    SparseRows rows;
-    std::size_t columns = 0;
-};
 struct MultigridOptions {
     std::size_t before = 1;       // forward Gauss-Seidel sweeps before the correction, 1 to 10
     std::size_t after = 1;        // backward sweeps after it

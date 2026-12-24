@@ -124,7 +124,9 @@ resulting zero rates. `par2zero` and `zero2par` are exact inverses. `couponfreq`
 
 Both fits are **linear in the loadings once the decay(s) are fixed**, so each nests a linear
 least-squares solve (Householder QR) inside a bounded search over the decay parameter(s): a
-coarse log-spaced grid, then Levenberg-Marquardt from its best points. A configuration that
+coarse log-spaced grid, then Levenberg-Marquardt refinement of the decays from the best points.
+The refinement uses variable projection (Kaufman's form) with the betas eliminated and the exact
+derivatives of the loadings, applied to at most 60 of the best grid points. A configuration that
 yields no solvable, finite least-squares system
 anywhere in the search → `not_converged`.
 

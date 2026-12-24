@@ -1403,6 +1403,14 @@ target_sources(nimblecas_dense_solvers PRIVATE src/dense_solvers/dense_solvers.c
 target_link_libraries(nimblecas_dense_solvers
   PUBLIC nimblecas_port_linear_solver nimblecas_statbase nimblecas_railway nimblecas_core std_module)
 
+# ---- nimblecas.qr_updates : a QR factorization that follows changes of its matrix ----
+add_library(nimblecas_qr_updates ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_qr_updates PUBLIC
+  FILE_SET CXX_MODULES FILES src/qr_updates/qr_updates.cppm)
+target_sources(nimblecas_qr_updates PRIVATE src/qr_updates/qr_updates.cpp)
+target_link_libraries(nimblecas_qr_updates
+  PUBLIC nimblecas_dense_matrix nimblecas_core std_module)
+
 # ---- nimblecas.attitude : the attitude of a spacecraft from directions, at one time and filtered ----
 add_library(nimblecas_attitude ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_attitude PUBLIC
@@ -1429,6 +1437,42 @@ target_sources(nimblecas_bounded_thrust PRIVATE src/bounded_thrust/bounded_thrus
 target_link_libraries(nimblecas_bounded_thrust
   PUBLIC nimblecas_astrodynamics nimblecas_core std_module
   PRIVATE nimblecas_dense_solvers nimblecas_odesolve nimblecas_railway nimblecas_statbase)
+
+# ---- nimblecas.electronic_parts : electronic components for the simulation ----
+add_library(nimblecas_electronic_parts ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_electronic_parts PUBLIC
+  FILE_SET CXX_MODULES FILES src/electronic_parts/electronic_parts.cppm)
+target_sources(nimblecas_electronic_parts PRIVATE src/electronic_parts/electronic_parts.cpp)
+target_link_libraries(nimblecas_electronic_parts
+  PUBLIC nimblecas_simulation std_module
+  PRIVATE nimblecas_symbolic)
+
+# ---- nimblecas.thermo_elasticity : elasticity and heat conduction coupled both ways ----
+add_library(nimblecas_thermo_elasticity ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_thermo_elasticity PUBLIC
+  FILE_SET CXX_MODULES FILES src/thermo_elasticity/thermo_elasticity.cppm)
+target_sources(nimblecas_thermo_elasticity PRIVATE src/thermo_elasticity/thermo_elasticity.cpp)
+target_link_libraries(nimblecas_thermo_elasticity
+  PUBLIC nimblecas_finite_elements nimblecas_core std_module
+  PRIVATE nimblecas_railway nimblecas_sparse_solvers nimblecas_stationary)
+
+# ---- nimblecas.fluid_structure : a viscous fluid and an elastic body solved as one ----
+add_library(nimblecas_fluid_structure ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_fluid_structure PUBLIC
+  FILE_SET CXX_MODULES FILES src/fluid_structure/fluid_structure.cppm)
+target_sources(nimblecas_fluid_structure PRIVATE src/fluid_structure/fluid_structure.cpp)
+target_link_libraries(nimblecas_fluid_structure
+  PUBLIC nimblecas_finite_elements nimblecas_core std_module
+  PRIVATE nimblecas_railway nimblecas_sparse_solvers nimblecas_stationary)
+
+# ---- nimblecas.mechanical_parts : mechanical components for the simulation ----
+add_library(nimblecas_mechanical_parts ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_mechanical_parts PUBLIC
+  FILE_SET CXX_MODULES FILES src/mechanical_parts/mechanical_parts.cppm)
+target_sources(nimblecas_mechanical_parts PRIVATE src/mechanical_parts/mechanical_parts.cpp)
+target_link_libraries(nimblecas_mechanical_parts
+  PUBLIC nimblecas_simulation std_module
+  PRIVATE nimblecas_symbolic)
 
 # ---- nimblecas.scattered_interpolation : radial functions through scattered data, with smoothing and cross-validation ----
 add_library(nimblecas_scattered_interpolation ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -1611,6 +1655,7 @@ add_executable(cosimulation_tests tests/cosimulation_tests.cpp)
 target_link_libraries(cosimulation_tests
   PRIVATE nimblecas_cosimulation nimblecas_simulation nimblecas_symbolic nimblecas_railway nimblecas_core nimblecas_testing std_module)
 add_test(NAME cosimulation_tests COMMAND cosimulation_tests)
+
 # ---- nimblecas.hybrid_automata : modes, guards and resets, composition, runs ----
 add_library(nimblecas_hybrid_automata ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_hybrid_automata PUBLIC
@@ -1624,6 +1669,8 @@ add_executable(hybrid_automata_tests tests/hybrid_automata_tests.cpp)
 target_link_libraries(hybrid_automata_tests
   PRIVATE nimblecas_hybrid_automata nimblecas_simulation nimblecas_symbolic nimblecas_core nimblecas_testing std_module)
 add_test(NAME hybrid_automata_tests COMMAND hybrid_automata_tests)
+
+# The generated step of one model, compiled into the test.
 add_executable(step_generator tests/step_generator.cpp)
 target_link_libraries(step_generator
   PRIVATE nimblecas_blocks nimblecas_simulation nimblecas_symbolic nimblecas_core std_module)
@@ -4122,18 +4169,42 @@ add_executable(qr_updates_tests tests/qr_updates_tests.cpp)
 target_link_libraries(qr_updates_tests
   PRIVATE nimblecas_qr_updates nimblecas_dense_matrix nimblecas_core nimblecas_testing std_module)
 add_test(NAME qr_updates_tests COMMAND qr_updates_tests)
+
 add_executable(attitude_tests tests/attitude_tests.cpp)
 target_link_libraries(attitude_tests
   PRIVATE nimblecas_attitude nimblecas_core nimblecas_testing std_module)
 add_test(NAME attitude_tests COMMAND attitude_tests)
+
 add_executable(attitude_control_tests tests/attitude_control_tests.cpp)
 target_link_libraries(attitude_control_tests
   PRIVATE nimblecas_attitude_control nimblecas_attitude nimblecas_core nimblecas_testing std_module)
 add_test(NAME attitude_control_tests COMMAND attitude_control_tests)
+
 add_executable(bounded_thrust_tests tests/bounded_thrust_tests.cpp)
 target_link_libraries(bounded_thrust_tests
   PRIVATE nimblecas_bounded_thrust nimblecas_astrodynamics nimblecas_core nimblecas_testing std_module)
 add_test(NAME bounded_thrust_tests COMMAND bounded_thrust_tests)
+
+add_executable(electronic_parts_tests tests/electronic_parts_tests.cpp)
+target_link_libraries(electronic_parts_tests
+  PRIVATE nimblecas_electronic_parts nimblecas_simulation nimblecas_symbolic nimblecas_core nimblecas_testing std_module)
+add_test(NAME electronic_parts_tests COMMAND electronic_parts_tests)
+
+add_executable(thermo_elasticity_tests tests/thermo_elasticity_tests.cpp)
+target_link_libraries(thermo_elasticity_tests
+  PRIVATE nimblecas_thermo_elasticity nimblecas_finite_elements nimblecas_core nimblecas_testing std_module)
+add_test(NAME thermo_elasticity_tests COMMAND thermo_elasticity_tests)
+
+add_executable(fluid_structure_tests tests/fluid_structure_tests.cpp)
+target_link_libraries(fluid_structure_tests
+  PRIVATE nimblecas_fluid_structure nimblecas_finite_elements nimblecas_core nimblecas_testing std_module)
+add_test(NAME fluid_structure_tests COMMAND fluid_structure_tests)
+
+add_executable(mechanical_parts_tests tests/mechanical_parts_tests.cpp)
+target_link_libraries(mechanical_parts_tests
+  PRIVATE nimblecas_mechanical_parts nimblecas_simulation nimblecas_symbolic nimblecas_core nimblecas_testing std_module)
+add_test(NAME mechanical_parts_tests COMMAND mechanical_parts_tests)
+
 add_executable(grid_interpolation_tests tests/grid_interpolation_tests.cpp)
 target_link_libraries(grid_interpolation_tests
   PRIVATE nimblecas_grid_interpolation nimblecas_core nimblecas_testing std_module)
@@ -5444,13 +5515,6 @@ target_sources(nimblecas_chart_arguments PRIVATE src/chart_arguments/chart_argum
 target_link_libraries(nimblecas_chart_arguments
   PUBLIC nimblecas_library nimblecas_charts std_module
   PRIVATE nimblecas_symbolic)
-# ---- nimblecas.qr_updates : a QR factorization that follows changes of its matrix ----
-add_library(nimblecas_qr_updates ${NIMBLECAS_MODULE_LINK_TYPE})
-target_sources(nimblecas_qr_updates PUBLIC
-  FILE_SET CXX_MODULES FILES src/qr_updates/qr_updates.cppm)
-target_sources(nimblecas_qr_updates PRIVATE src/qr_updates/qr_updates.cpp)
-target_link_libraries(nimblecas_qr_updates
-  PUBLIC nimblecas_dense_matrix nimblecas_core std_module)
 add_library(nimblecas_graph_arguments ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_graph_arguments PUBLIC
   FILE_SET CXX_MODULES FILES src/graph_arguments/graph_arguments.cppm)
@@ -7649,6 +7713,10 @@ target_link_libraries(simulation_tests
 add_test(NAME simulation_tests COMMAND simulation_tests)
 nimblecas_add_fuzz(simulation nimblecas_linear_systems nimblecas_symbolic)
 nimblecas_add_fuzz(jit nimblecas_symbolic nimblecas_evalnum)
+nimblecas_add_fuzz(mechanical_parts nimblecas_mechanical_parts nimblecas_simulation nimblecas_symbolic)
+nimblecas_add_fuzz(fluid_structure nimblecas_fluid_structure nimblecas_finite_elements)
+nimblecas_add_fuzz(thermo_elasticity nimblecas_thermo_elasticity nimblecas_finite_elements)
+nimblecas_add_fuzz(electronic_parts nimblecas_electronic_parts nimblecas_simulation nimblecas_symbolic)
 nimblecas_add_fuzz(bounded_thrust nimblecas_bounded_thrust nimblecas_astrodynamics)
 nimblecas_add_fuzz(attitude_control nimblecas_attitude_control nimblecas_attitude)
 nimblecas_add_fuzz(attitude nimblecas_attitude)

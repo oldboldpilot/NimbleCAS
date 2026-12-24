@@ -20,6 +20,12 @@ struct SparseRows {
     std::vector<std::vector<Entry>> rows;
 };
 
+// The values on a fine level from those on the next coarser one.
+struct Prolongation {
+    SparseRows rows;
+    std::size_t columns = 0;
+};
+
 struct StationaryOptions {
     double tolerance = 1e-10;  // stop when ||b - A x|| <= tolerance ||b||, in the maximum norm
     std::size_t max_iterations = 10'000;

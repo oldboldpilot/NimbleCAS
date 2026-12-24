@@ -374,7 +374,8 @@ auto fit_law(std::int64_t seed, double tau, double noise) -> Verdict {
         p.zeros.at(i) = n.zero_rate(p.times.at(i)).value_or(0.0) + e;
         q.zeros.at(i) = s.zero_rate(p.times.at(i)).value_or(0.0) + e;
     }
-    const double floor = 1e-11 * static_cast<double>(p.times.size());  // a thirtieth of a basis point each
+    // Exact data leave nothing but rounding: about 1e-17 of a rate each, times the size of the betas.
+    const double floor = 1e-24 * static_cast<double>(p.times.size());
     const auto within = [floor](double left, double of) { return left <= of * (1.0 + 1e-6) + floor; };
     return joined([&](const NelsonSiegel& a, const Svensson& b, const Svensson& c) -> Verdict {
         if (!within(misfit(a, p), misfit(n, p))) {

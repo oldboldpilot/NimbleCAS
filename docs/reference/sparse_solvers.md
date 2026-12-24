@@ -30,7 +30,7 @@ row for each column. The iterations come from `nimblecas.krylov`, and this modul
 | Krylov methods | `preconditioned_cg` | Conjugate gradients for a and m symmetric and positive definite. `converged` tells whether the residual is at most `tolerance` times \|b\|, with defaults 1e-10 and 1000 iterations. An indefinite matrix ends with `converged` false |
 | Krylov methods | `preconditioned_gmres` | GMRES, preconditioned from the right, so the residual tested is that of a x = b. `restart` defaults to 30; `tolerance` and `max_iterations` default to 1e-10 and 1000 |
 | Krylov methods | `preconditioned_bicgstab` | BiCGSTAB with the preconditioner m. `tolerance` and `max_iterations` default to 1e-10 and 1000 |
-| Multigrid | `Prolongation` | The values on a fine level from those on the next coarser one: `rows` and `columns` |
+| Multigrid | `Prolongation` | From `nimblecas.stationary`: the values on a fine level from those on the next coarser one. Has `rows` and `columns` |
 | Multigrid | `MultigridOptions` | `before`, forward Gauss-Seidel sweeps before the correction, 1 to 10, default 1; `after`, backward sweeps after it, default 1; `recursion`, 1 for V cycles and 2 for W cycles; `strength`, the coupling threshold of algebraic coarsening, default 0.08; `coarsest`, the size at which an algebraic level is solved directly, default 100 |
 | Multigrid | `Multigrid` | A multigrid hierarchy. Coarse matrices are P^T A P, and the coarsest is factorized. For a symmetric positive definite matrix with `before` equal to `after`, a cycle is a symmetric positive definite preconditioner |
 | Multigrid | `Multigrid::make` | A geometric hierarchy from the given prolongations, listed from the finest level down. `domain_error` when the sizes do not match |

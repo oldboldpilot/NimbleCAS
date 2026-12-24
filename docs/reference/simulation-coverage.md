@@ -244,23 +244,27 @@ one half at equality; that is recorded as approx.
 | Current source | `current_source` |
 | Signal-controlled voltage source | `signal_voltage_source` |
 | Voltage sensor | `voltage_sensor` |
-| Current sensor | missing |
+| Current sensor | `current_sensor` |
 | Ground | `ground` |
 | Diode (exponential) | `diode` |
 | Ideal diode | `ideal_diode` |
 | Ideal switch (time-controlled) | `ideal_switch` |
-| Voltage-controlled switch | missing |
+| Voltage-controlled switch | `controlled_switch` |
 | Ideal transformer | `transformer` |
 | Ideal op-amp | `op_amp` |
 | DC motor (electromechanical) | `dc_motor` |
 | Battery | written: `voltage_source` with `resistor` |
 | Nonlinear resistor | by hand: a component with `i = f(v)` |
 | Controlled sources (VCVS, VCCS, CCVS, CCCS) | `voltage_controlled_voltage_source`, `voltage_controlled_current_source`, `current_controlled_voltage_source`, `current_controlled_current_source` |
-| Zener diode, BJT, MOSFET, thyristor | missing |
-| Mutual inductance, coupled inductors | missing |
-| Potentiometer | missing |
-| Fuse | missing |
-| PWM generator and inverter | missing |
+| Zener diode | `zener_diode` |
+| BJT (NPN, PNP) | `npn_transistor`, `pnp_transistor` |
+| MOSFET (N-channel, P-channel) | `nmos_transistor`, `pmos_transistor` |
+| Thyristor | `thyristor` |
+| Mutual inductance, coupled inductors | `coupled_inductors` |
+| Potentiometer | `potentiometer` |
+| Fuse | `fuse` |
+| PWM generator | `pulse_width` |
+| Inverter or half bridge | `half_bridge` |
 | Electrical plate (2-D potential) | `plate_network` with `Domain::electrical` |
 
 ### Translational (across position, through force)
@@ -274,11 +278,11 @@ one half at equality; that is recorded as approx.
 | Force source | `force` |
 | Coulomb and viscous friction (smoothed) | `friction` |
 | Stiction (sticking) | missing |
-| End stops (translational) | missing. `Limit` in `multibody` covers only revolute and prismatic joints |
-| Position or velocity sensor | missing |
+| End stops (translational) | `end_stop` |
+| Position or velocity sensor | `motion_sensor` |
 | Electromagnet (solenoid) | `electromagnet` |
 | Piezo actuator or sensor | `piezo` |
-| Rack and pinion | missing |
+| Rack and pinion | `rack_and_pinion` |
 | 1-D thermoelastic bar | `thermoelastic_bar` |
 | Euler-Bernoulli cantilever | `cantilever` |
 
@@ -292,14 +296,15 @@ one half at equality; that is recorded as approx.
 | Fixed angle | `fixed_angle` |
 | Torque source | `torque` |
 | Ideal gear | `gear` |
-| Gear with a loss or efficiency | missing |
-| Planetary gear, differential | missing |
-| Belt or chain drive | missing |
-| Coulomb and viscous friction | missing as a part (see `JointFriction` under multibody) |
-| Backlash | missing |
-| Clutch or brake | missing |
-| Rotary end stop | missing as a part (see `Limit` under multibody) |
-| Rotational sensor | missing |
+| Gear with a loss or efficiency | `lossy_gear` |
+| Planetary gear | `planetary_gear` |
+| Differential | `differential_gear` |
+| Belt or chain drive | `belt_drive` |
+| Coulomb and viscous friction (rotational) | `rotational_friction` |
+| Backlash or shaft play | `shaft_play` |
+| Clutch | `clutch` |
+| Rotary end stop | `rotary_end_stop` |
+| Rotational sensor | `rotary_motion_sensor`, `torque_sensor` |
 | DC motor | `dc_motor` |
 
 ### Multibody (rigid bodies in the plane and in space)
@@ -490,12 +495,10 @@ one half at equality; that is recorded as approx.
 2. First-order hold.
 3. A selector driven by a signal, and vector forms of the nonlinear blocks.
 4. Random and noise sources (random number, white noise). `nimblecas.rng` exists but no source uses it.
-5. Reusable discontinuity parts: rotational Coulomb friction, hit crossing, stop. Each is currently by hand.
-6. The common semiconductors (BJT, MOSFET, Zener).
-7. End stops and stiction for translational and rotational parts, and planetary and belt drives.
-8. Valves (check, relief, directional), a pneumatic cylinder, turbulent pipe friction.
-9. Lookup tables: n-D, linear extrapolation, cubic interpolation.
-10. Scope and display, and a stop condition for `simulate`.
-11. Condensation in gas and moist-air networks, and phase change in heat exchangers.
-12. AC machines and power electronics.
-13. 3-D conduction and elasticity, and the wave and flow fields.
+5. Hit crossing; stiction (sticking friction).
+6. Valves (check, relief, directional), a pneumatic cylinder, turbulent pipe friction.
+7. Lookup tables: n-D, linear extrapolation, cubic interpolation.
+8. Scope and display, and a stop condition for `simulate`.
+9. Condensation in gas and moist-air networks, and phase change in heat exchangers.
+10. AC machines and power electronics.
+11. 3-D conduction and elasticity, and the wave and flow fields.

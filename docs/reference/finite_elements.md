@@ -29,6 +29,9 @@ are in `nimblecas.pdenum`.
 | Spaces and functions | `FeSpace` | Continuous piecewise polynomials of degree 1 or 2, by their values at the nodes: the vertices, then for degree 2 the midpoints of the edges. Holds `mesh`, `degree`, `nodes`, `cell_nodes`, `boundary` (of `FeSpace::Facet`, each with `vertices` and `cell`) and `boundary_nodes`, which increase |
 | Spaces and functions | `make_space` | The space of a mesh for a degree |
 | Spaces and functions | `evaluate_fe` | The value of a discrete function at a point. `domain_error` outside the mesh. Searches all cells |
+| Spaces and functions | `FePointValues` | Struct: `weight`, the quadrature weight times the measure; `place`, the point; `values`, the basis function values; `slopes`, the basis function gradients |
+| Spaces and functions | `cell_points` | Quadrature points and weights in a cell, with basis values and slopes. `points` is the number of points (1 to 20). `domain_error` if the cell does not exist or `points` is out of range |
+| Spaces and functions | `facet_points` | Quadrature points and weights on a boundary facet, with basis values and slopes. `facet` indexes into `space.boundary`. `domain_error` if the facet does not exist or `points` is out of range |
 | Spaces and functions | `FeError` | `l2`, the L^2 norm of u minus the exact solution; `gradient`, the L^2 norm of the difference of the gradients |
 | Spaces and functions | `fe_error` | The `FeError` of a discrete function against an exact function and its gradient |
 | Elliptic problems | `EllipticProblem` | The data of -div(a grad u) + b . grad u + c u = f: `diffusion` (a, positive), `velocity` (b), `reaction` (c), `source` (f), `dirichlet` (u where it is given), `robin` (r), `flux` (h), and `streamline`, for streamline upwinding (SUPG) |

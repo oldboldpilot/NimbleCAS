@@ -28,6 +28,12 @@ is at most `tolerance` times the norm of b, both in the maximum norm.
 | `division_by_zero` | A zero on the diagonal. |
 | `not_converged` | The iteration limit is reached, or the iteration diverges. |
 
+## Prolongation
+
+| Name | Meaning |
+| :--- | :--- |
+| `Prolongation` | `rows`, a sparse matrix; `columns`, its number of columns. The values on a fine level from those on the next coarser one. Used by multigrid and geometric refinement |
+
 ## Options and result
 
 | Name | Meaning |

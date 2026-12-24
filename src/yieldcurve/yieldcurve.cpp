@@ -8,6 +8,7 @@ import nimblecas.core;
 import nimblecas.finance;
 import nimblecas.finance.date;
 import nimblecas.nlsolve;
+import nimblecas.railway;
 import nimblecas.statbase;
 
 namespace nimblecas::yieldcurve {
@@ -510,6 +511,15 @@ namespace {
 // The loadings of the betas at time t for given decays: a row of the design matrix.
 using Loadings = std::function<std::vector<double>(double t, std::span<const double> decays)>;
 
+// The derivatives of the rate at t for given betas by the logarithm of each decay.
+using Slopes = std::function<std::vector<double>(double t, std::span<const double> decays, std::span<const double> betas)>;
+struct Shape {
+    Loadings loadings;
+    Slopes slopes;
+};
+// With u = t/tau: d/d(log tau) of (1 - e^-u)/u is the third loading, and of that one, itself less u e^-u.
+[[nodiscard]] auto hump_slope(double t, double tau) -> double { return sv_curv(t, tau) - t / tau * std::exp(-t / tau); }
+
 struct Fit {
     std::vector<double> decays;
     std::vector<double> betas;
@@ -537,8 +547,9 @@ struct Fit {
 }
 
 // The decays move from `start` to the nearest least sum of squares; the betas follow at every step.
-[[nodiscard]] auto refine_decays(std::span<const double> times, std::span<const double> zeros, const Loadings& loadings,
+[[nodiscard]] auto refine_decays(std::span<const double> times, std::span<const double> zeros, const Shape& shape,
                                  const Fit& start, double lo, double hi) -> Fit {
+    const Loadings& loadings = shape.loadings;
     const auto decays_of = [](std::span<const double> logs) {
         std::vector<double> out;
         std::ranges::transform(logs, std::back_inserter(out), [](double l) { return std::exp(l); });
@@ -555,20 +566,72 @@ struct Fit {
         }
         return fit_betas(times, zeros, loadings, decays).transform([](const Fit& f) { return f.residuals; }).value_or(none);
     };
+    // The derivatives of the residuals with the betas eliminated (Kaufman's form of variable projection):
+    // the change of the curve less its best fit by the loadings. Differences of the residuals would lose
+    // the slope where two decays do almost the same work.
+    const auto jacobian = [&](std::span<const double> logs) -> std::vector<double> {
+        const std::vector<double> decays = decays_of(logs);
+        const std::size_t n = decays.size();
+        std::vector<double> out(times.size() * n, 0.0);
+        std::vector<std::vector<double>> rows;
+        std::ranges::transform(times, std::back_inserter(rows), [&](double t) { return loadings(t, decays); });
+        const auto filled = zip_results(fit_betas(times, zeros, loadings, decays), RealMatrix::from_rows(rows)).and_then(unpacked([&](const Fit& fit, const RealMatrix& x) {
+            std::vector<std::vector<double>> change;
+            std::ranges::transform(times, std::back_inserter(change), [&](double t) { return shape.slopes(t, decays, fit.betas); });
+            return try_for_each(std::views::iota(std::size_t{0}, n), [&](std::size_t k) {
+                std::vector<double> column;
+                std::ranges::transform(change, std::back_inserter(column), [k](const std::vector<double>& row) { return row[k]; });
+                return householder_least_squares(x, column).transform([&](const LeastSquaresFit& part) {
+                    for (std::size_t i = 0; i < column.size(); ++i) {
+                        const std::size_t entry = i * n + k;
+                        out[entry] = column[i] - std::inner_product(rows[i].begin(), rows[i].end(), part.coefficients.begin(), 0.0);
+                    }
+                });
+            });
+        }));
+        return filled ? out : std::vector<double>(out.size(), 0.0);  // no slope: the search ends there
+    };
     std::vector<double> logs;
     std::ranges::transform(start.decays, std::back_inserter(logs), [](double d) { return std::log(d); });
-    return nlsolve::levenberg_marquardt(residuals, logs, {.tol = 1e-16, .max_iter = 200, .central_diff = true})
-        .and_then([&](const nlsolve::SolveResult& r) { return fit_betas(times, zeros, loadings, decays_of(r.x)); })
-        .transform([&](const Fit& f) { return f.squares < start.squares ? f : start; })
-        .value_or(start);
+    const auto taken = nlsolve::levenberg_marquardt(residuals, jacobian, logs, {.tol = 1e-26, .max_iter = 200}).and_then([&](const nlsolve::SolveResult& r) {
+        logs = r.x;
+        return fit_betas(times, zeros, loadings, decays_of(r.x));
+    });
+    Fit best = taken.transform([&](const Fit& f) { return f.squares < start.squares ? f : start; }).value_or(start);
+    if (!taken || !(taken->squares <= start.squares)) {
+        return best;
+    }
+    // Along a flat valley the damping and the squares of the derivatives in that search hide the way: steps without
+    // them, by least squares on the derivatives themselves, as long as they are worth something.
+    for (int round = 0; round < 50; ++round) {
+        const std::size_t n = logs.size();
+        const auto step = householder_least_squares(RealMatrix(times.size(), n, jacobian(logs)), best.residuals);
+        if (!step) {
+            break;
+        }
+        const double before = best.squares;
+        for (double share = 1.0; share > 1e-3 && best.squares == before; share *= 0.5) {
+            std::vector<double> next = logs;
+            std::ranges::transform(next, step->coefficients, next.begin(), [share](double a, double b) { return a - share * b; });
+            const std::vector<double> there = residuals(next);
+            if (std::inner_product(there.begin(), there.end(), there.begin(), 0.0) < before) {
+                best = fit_betas(times, zeros, loadings, decays_of(next)).value_or(best);
+                logs = std::move(next);
+            }
+        }
+        if (!(best.squares < 0.99 * before)) {
+            break;
+        }
+    }
+    return best;
 }
 
-// The best of the fits that start at `starts`: at most 8 of them, the best first, are refined.
-[[nodiscard]] auto best_fit(std::span<const double> times, std::span<const double> zeros, const Loadings& loadings,
+// The best of the fits that start at `starts`: at most 60 of them, the best first, are refined.
+[[nodiscard]] auto best_fit(std::span<const double> times, std::span<const double> zeros, const Shape& shape,
                             const std::vector<std::vector<double>>& starts, double lo, double hi) -> Result<Fit> {
     std::vector<Fit> found;
     for (const std::vector<double>& decays : starts) {
-        std::ranges::copy(fit_betas(times, zeros, loadings, decays).transform([](const Fit& f) { return std::vector{f}; }).value_or(std::vector<Fit>{}),
+        std::ranges::copy(fit_betas(times, zeros, shape.loadings, decays).transform([](const Fit& f) { return std::vector{f}; }).value_or(std::vector<Fit>{}),
                           std::back_inserter(found));
     }
     std::ranges::stable_sort(found, {}, &Fit::squares);
@@ -576,13 +639,13 @@ struct Fit {
     std::vector<Fit> chosen;
     for (const Fit& f : found) {
         const auto close = [&](const Fit& g) {
-            return std::ranges::equal(f.decays, g.decays, [](double a, double b) { return std::abs(std::log(a / b)) < 0.6; });
+            return std::ranges::equal(f.decays, g.decays, [](double a, double b) { return std::abs(std::log(a / b)) < 0.35; });
         };
-        if (chosen.size() < 8 && std::ranges::none_of(chosen, close)) {
+        if (chosen.size() < 60 && std::ranges::none_of(chosen, close)) {
             chosen.push_back(f);
         }
     }
-    std::ranges::transform(chosen, chosen.begin(), [&](const Fit& f) { return refine_decays(times, zeros, loadings, f, lo, hi); });
+    std::ranges::transform(chosen, chosen.begin(), [&](const Fit& f) { return refine_decays(times, zeros, shape, f, lo, hi); });
     const auto best = std::ranges::min_element(chosen, {}, &Fit::squares);
     if (best == chosen.end() || !std::ranges::all_of(best->betas, [](double b) { return std::isfinite(b); })) {
         return make_error<Fit>(MathError::not_converged);
@@ -614,9 +677,10 @@ struct Fit {
 }  // namespace
 
 auto fit_nelson_siegel(std::span<const double> times, std::span<const double> zeros) -> Result<NelsonSiegel> {
-    const Loadings loadings = [](double t, std::span<const double> decays) {
-        return std::vector<double>(std::from_range, ns_basis(t, decays.front()));
-    };
+    const Shape shape{.loadings = [](double t, std::span<const double> decays) { return std::vector<double>(std::from_range, ns_basis(t, decays.front())); },
+                      .slopes = [](double t, std::span<const double> decays, std::span<const double> b) {
+                          return std::vector{b[1] * sv_curv(t, decays.front()) + b[2] * hump_slope(t, decays.front())};
+                      }};
     return check_observations(times, zeros, 4)
         .and_then([&] {
             constexpr double lo = 0.05;
@@ -625,17 +689,20 @@ auto fit_nelson_siegel(std::span<const double> times, std::span<const double> ze
             for (const double tau : log_grid(lo, hi, 80)) {
                 starts.push_back({tau});
             }
-            return best_fit(times, zeros, loadings, starts, lo * 0.99, hi * 1.01);
+            return best_fit(times, zeros, shape, starts, lo * 0.99, hi * 1.01);
         })
         .transform([](const Fit& f) { return NelsonSiegel{f.betas[0], f.betas[1], f.betas[2], f.decays[0]}; });
 }
 
 auto fit_svensson(std::span<const double> times, std::span<const double> zeros) -> Result<Svensson> {
-    const Loadings loadings = [](double t, std::span<const double> decays) {
-        std::vector<double> out(std::from_range, ns_basis(t, decays.front()));
-        out.push_back(sv_curv(t, decays.back()));
-        return out;
-    };
+    const Shape shape{.loadings = [](double t, std::span<const double> decays) {
+                          std::vector<double> out(std::from_range, ns_basis(t, decays.front()));
+                          out.push_back(sv_curv(t, decays.back()));
+                          return out;
+                      },
+                      .slopes = [](double t, std::span<const double> decays, std::span<const double> b) {
+                          return std::vector{b[1] * sv_curv(t, decays.front()) + b[2] * hump_slope(t, decays.front()), b[3] * hump_slope(t, decays.back())};
+                      }};
     return check_observations(times, zeros, 6)
         .and_then([&] { return fit_nelson_siegel(times, zeros); })
         .and_then([&](const NelsonSiegel& smaller) {
@@ -654,7 +721,7 @@ auto fit_svensson(std::span<const double> times, std::span<const double> zeros) 
                     starts.push_back({smaller.tau, tau2});
                 }
             }
-            return best_fit(times, zeros, loadings, starts, lo * 0.99, hi * 1.01);
+            return best_fit(times, zeros, shape, starts, lo * 0.99, hi * 1.01);
         })
         .transform([](const Fit& f) { return Svensson{f.betas[0], f.betas[1], f.betas[2], f.betas[3], f.decays[0], f.decays[1]}; });
 }

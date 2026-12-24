@@ -389,6 +389,75 @@ auto hostile(double a, std::int64_t index) -> fuzz::Verdict {
     return holds((!u || std::ranges::all_of(*u, [](double v) { return std::isfinite(v); })) && (!adapted || std::isfinite(adapted->history.back().second)), "a value that is not finite");
 }
 
+// The points carry the measure, and the basis functions there make a polynomial of the space and its gradient.
+auto points_law(std::uint64_t seed) -> fuzz::Verdict {
+    fuzz::Source s(seed);
+    const std::size_t dimension = 2 + s.below(2);
+    const std::size_t degree = 1 + s.below(2);
+    const RandomMesh m = random_mesh(s, dimension, s.below(3));
+    const Polynomial p = random_polynomial(s, dimension, degree);
+    const auto space = make_space(m.mesh, degree);
+    if (!space) {
+        return "no space";
+    }
+    const std::size_t points = 1 + s.below(4);
+    std::string wrong;
+    const auto look = [&](std::size_t cell, const FePointValues& at) {
+        double value = 0.0;
+        FePoint slope{};
+        for (std::size_t k = 0; k < at.values.size(); ++k) {
+            const double u = p(space->nodes[space->cell_nodes[cell].at(k)]);
+            value += u * at.values[k];
+            for (std::size_t a = 0; a < 3; ++a) {
+                slope.at(a) += u * at.slopes[k].at(a);
+            }
+        }
+        const FePoint want = p.gradient(at.place);
+        double miss = std::abs(value - p(at.place));
+        for (std::size_t a = 0; a < dimension; ++a) {
+            miss = std::max(miss, std::abs(slope.at(a) - want.at(a)));
+        }
+        if (!(miss <= 1e-10) || at.values.size() != space->cell_nodes[cell].size()) {
+            wrong = std::format("a polynomial is off by {}", miss);
+        }
+    };
+    double measure = 0.0;
+    for (std::size_t c = 0; c < space->mesh.cells.size(); ++c) {
+        for (const FePointValues& at : cell_points(*space, c, points).value_or(std::vector<FePointValues>{})) {
+            measure += at.weight;
+            look(c, at);
+        }
+    }
+    // The boundary by its corners: lengths, or areas from half a cross product.
+    double surface = 0.0;
+    double expected = 0.0;
+    for (std::size_t f = 0; f < space->boundary.size(); ++f) {
+        const FeSpace::Facet& facet = space->boundary[f];
+        const auto corner = [&](std::size_t k) { return space->mesh.vertices[facet.vertices.at(k)]; };
+        const auto [ax, ay, az] = corner(0);
+        const auto [bx, by, bz] = corner(1);
+        const std::array<double, 3> u{bx - ax, by - ay, bz - az};
+        if (dimension == 2) {
+            expected += std::hypot(u[0], u[1]);
+        } else {
+            const auto [cx, cy, cz] = corner(2);
+            const std::array<double, 3> v{cx - ax, cy - ay, cz - az};
+            expected += 0.5 * std::hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]);
+        }
+        for (const FePointValues& at : facet_points(*space, f, points).value_or(std::vector<FePointValues>{})) {
+            surface += at.weight;
+            look(facet.cell, at);
+        }
+    }
+    if (!wrong.empty()) {
+        return wrong;
+    }
+    if (cell_points(*space, space->mesh.cells.size(), 2) || facet_points(*space, space->boundary.size(), 2) || cell_points(*space, 0, 0) || facet_points(*space, 0, 21)) {
+        return "a cell, a facet or a rule that does not exist";
+    }
+    return std::abs(measure - m.measure) <= 1e-10 && std::abs(surface - expected) <= 1e-10 * expected ? fuzz::pass() : fuzz::Verdict{std::format("measures {} and {}", measure, surface)};
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -413,6 +482,8 @@ auto main() -> int {
         .function("solve_wave", evolution, seeds)
         .function("solve_stokes", systems, seeds)
         .function("solve_elasticity", systems, seeds)
+        .function("cell_points", points_law, seeds)
+        .function("facet_points", points_law, seeds)
         .function("estimate_error", fluxes, seeds)
         .law("estimate_error with a variable diffusion", variable_diffusion, seeds)
         .function("mark_cells", adaptivity, seeds)
