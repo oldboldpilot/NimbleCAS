@@ -1,4 +1,4 @@
-// NimbleCAS Green tensors of elasticity and of slow flow: Kelvin, Stokes, Brinkman, Oseen, elastic waves, and two half spaces.
+// NimbleCAS Green tensors of elasticity and of slow flow: Kelvin, Stokes, Brinkman, Oseen, elastic waves, and three half spaces.
 // @author Olumuyiwa Oluwasanmi
 //
 // Convention: G_ij(x) is the component i of the displacement or velocity at x for a unit force in the direction j at the origin (or at the
@@ -7,7 +7,8 @@
 //
 // The tensors come from the scalar kernels of nimblecas.free_green in n, n + 2 and n + 4 dimensions. Sources: Love, Mathematical Theory
 // of Elasticity (4th ed.), chapters 8 and 13; Kim and Karrila, Microhydrodynamics, chapters 2, 6 and 12; Blake, Proc. Camb. Phil. Soc. 70 (1971)
-// 303; Oseen, Neuere Methoden und Ergebnisse in der Hydrodynamik (1927); Johnson, Contact Mechanics, chapter 3.
+// 303; Oseen, Neuere Methoden und Ergebnisse in der Hydrodynamik (1927); Johnson, Contact Mechanics, chapter 3; Mindlin, Physics 7 (1936)
+// 195; Melan, Z. Angew. Math. Mech. 12 (1932) 343; Telles and Brebbia, Int. J. Solids Struct. 17 (1981) 1149.
 //
 // Errors: domain_error for x = 0, numbers that are not finite, moduli that are not positive, Poisson's ratio outside (-1, 1/2], and other
 // dimensions; overflow for a value beyond double; not_implemented where the functions of Bessel lose their digits.
@@ -49,5 +50,8 @@ struct ElasticSolid {
 [[nodiscard]] auto wall_stokes_tensor(double viscosity, Vector x, Vector source) -> Result<RealMatrix>;
 // The solid x_3 > 0 whose surface is free but for a force at the origin on it: Boussinesq for j = 3, Cerruti for j = 1, 2.
 [[nodiscard]] auto surface_load_tensor(const ElasticSolid& solid, Vector x) -> Result<RealMatrix>;
+// The same solid, x_n > 0 with a free surface, and the force inside at `source`: Mindlin in three dimensions, Melan in two (plane strain; a constant times I may be
+// added). G_ij(x, source) = G_ji(source, x). x and source may lie on the surface.
+[[nodiscard]] auto half_space_tensor(const ElasticSolid& solid, Vector x, Vector source) -> Result<RealMatrix>;
 
 }  // namespace nimblecas::green

@@ -11,8 +11,8 @@
 // Applications (2nd ed.), chapters 4 and 5.
 //
 // Errors: domain_error for sizes that do not agree, points outside, x = s where the kernel is infinite, and sigma at an eigenvalue or at the
-// lower end of a continuous spectrum; not_implemented for waves with a film condition on a half line; not_converged for an integral that does not end, or
-// more than 200000 eigenfunctions; overflow.
+// lower end of a continuous spectrum; not_converged for an integral that does not end, or more than 200000 eigenfunctions or images, or for waves on a half line with a film
+// so small that a wave runs more than about 1000 lengths before the condition is felt; overflow.
 
 export module nimblecas.product_green;
 
@@ -84,7 +84,11 @@ struct KernelBounds {
 
 // The field of a source q(t) at s for the medium of wave_free in 1 to 3 dimensions, by the images that can have reached x.
 [[nodiscard]] auto product_wave(const ProductDomain& domain, const WaveMedium& medium, const std::function<double(double)>& q, double t, std::span<const double> x, std::span<const double> s) -> Result<double>;
-// d/dt - i a Delta, on lines and half lines. On an interval the kernel is no function, but a sum of points for special times: domain_error.
+// The kernel of exp(tau Delta) for a complex tau with Re tau > 0, the heat kernel continued: tau = i a t + b is that of d/dt - i a Delta seen with the resolution sqrt(b). Relative error
+// about 1e-12 of the largest value for a film between two ends, and of the value itself for the others.
+[[nodiscard]] auto product_evolution_kernel(const ProductDomain& domain, std::complex<double> tau, std::span<const double> x, std::span<const double> s) -> Result<std::complex<double>>;
+// d/dt - i a Delta, on lines and half lines with ends of the kinds value and slope. On an interval the kernel is no function, but a sum of points for special times: domain_error;
+// product_evolution_kernel has it for complex times.
 [[nodiscard]] auto product_schroedinger(const ProductDomain& domain, double a, double t, std::span<const double> x, std::span<const double> s) -> Result<std::complex<double>>;
 
 // ---- Solutions ------------------------------------------------------------------------------------------------------------------------------
@@ -153,6 +157,8 @@ public:
     auto at(double t, double x, double s, bool slope) const -> FactorValue;
     auto mode(std::size_t n, double x, double s, bool slope) const -> FactorMode;  // of a bounded factor
     auto images(double x, double s, double radius) const -> Result<std::vector<FactorImage>>;
+    // The kernel for a complex time with Re tau > 0, by images or eigenfunctions, whichever are fewer.
+    auto evolved(std::complex<double> tau, double x, double s) const -> Result<std::complex<double>>;
 
 private:
     DomainFactor factor_;

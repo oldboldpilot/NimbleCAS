@@ -60,6 +60,15 @@ auto half_spaces(TestContext& t) -> void {
     // Boussinesq: a normal force sinks the point at the depth 2 below it by (2 (1 - v) + 1) / (4 pi m r), and the surface by (1 - v) / (2 pi m r).
     t.expect(is(surface_load_tensor({1, 0.25}, std::array{0.0, 0.0, 2.0}), {(1 + 0.5 * 0.5) / (8 * kPi), 0, 0, 0, (1 + 0.5 * 0.5) / (8 * kPi), 0, 0, 0, 2.5 / (8 * kPi)}), "under the load");
     t.expect(is(surface_load_tensor({1, 0.25}, std::array{2.0, 0.0, 0.0}), {(1 + 1) / (8 * kPi), 0, -0.5 / (8 * kPi), 0, 1.5 / (8 * kPi), 0, 0.5 / (8 * kPi), 0, 1.5 / (8 * kPi)}), "on the surface");
+    // Mindlin and Melan: the formulas in mpmath with 30 digits, where the equation, the free surface and the relation of Betti were checked by differences.
+    const ElasticSolid rock{1.3, 0.3};
+    t.expect(is(half_space_tensor(rock, std::array{0.4, -0.3, 0.9}, std::array{0.0, 0.0, 0.7}), {0.121955145704160607, -0.0168886040918889069, 0.014079792945750206, -0.0168886040918889069, 0.112103459983892078, -0.0105598447093126545, 0.00965499836382387169, -0.0072412487728679038, 0.137843489363939701}), "Mindlin");
+    t.expect(is(half_space_tensor(rock, std::array{1.4, 0.9}, std::array{1.0, 0.7}), {0.0744374535776233626, 0.0173390632773537530, 0.0222696329672355840, 0.117646940389902639}), "Melan");
+    // With the force on the surface it is the tensor of Boussinesq and Cerruti, and far below the surface that of Kelvin.
+    const std::array place{0.5, -0.7, 0.8};
+    t.expect(zip_results(half_space_tensor(rock, place, std::array{0.0, 0.0, 0.0}), surface_load_tensor(rock, place)).transform(unpacked([](const RealMatrix& a, const RealMatrix& b) { return a.minus(b).norm1() < 1e-15; })) == true, "a load on the surface");
+    t.expect(zip_results(half_space_tensor(rock, std::array{0.5, -0.7, 1e8 + 1}, std::array{0.0, 0.0, 1e8}), kelvin_tensor(rock, std::array{0.5, -0.7, 1.0})).transform(unpacked([](const RealMatrix& a, const RealMatrix& b) { return a.minus(b).norm1() < 1e-8; })) == true, "deep inside");
+    t.expect(refused(half_space_tensor(rock, place, place)) && refused(half_space_tensor(rock, place, std::array{0.0, 0.0, -1.0})) && refused(half_space_tensor(rock, place, std::array{0.0, 1.0})) && refused(half_space_tensor({1, 0.6}, place, std::array{0.0, 0.0, 1.0})), "refused inside");
     // Blake: far from the wall as without it, at rest on it.
     t.expect(is(wall_stokes_tensor(1, std::array{0.3, 0.2, 0.0}, std::array{0.0, 0.0, 1.0}), std::vector<double>(9)), "at the wall");
     t.expect(is(wall_stokes_tensor(1, std::array{2.0, 0.0, 1e6}, std::array{0.0, 0.0, 1e6}), {1 / (8 * kPi), 0, 0, 0, 1 / (16 * kPi), 0, 0, 0, 1 / (16 * kPi)}, 1e-6), "far from the wall");

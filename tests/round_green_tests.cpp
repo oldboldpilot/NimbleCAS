@@ -104,7 +104,14 @@ auto cylinder_and_sphere(TestContext& t) -> void {
     t.expect(near(cylinder_green(disc, PeriodicLine{12}, 0, x, s), pipe.value_or(0.0), 1e-8) && near(cylinder_green(disc, Interval{12, {}, {}}, 0, Point{0.3, 0.1, 6.4}, Point{-0.2, 0.3, 6.7}), pipe.value_or(0.0), 1e-8), std::format("tall cans and a pipe: {} {} {}", pipe.value_or(0.0).real(), cylinder_green(disc, PeriodicLine{12}, 0, x, s).value_or(0.0).real(), cylinder_green(disc, Interval{12, {}, {}}, 0, Point{0.3, 0.1, 6.4}, Point{-0.2, 0.3, 6.7}).value_or(0.0).real()));
     // Two half pipes make a pipe.
     const auto half = zip_results(cylinder_green(disc, HalfLine{}, 0, x, s), cylinder_green(disc, HalfLine{kSlope}, 0, x, s)).transform(unpacked([](Z a, Z b) { return (a + b) / 2.0; }));
-    t.expect(near(half, pipe.value_or(0.0), 1e-8) && cylinder_green(disc, WholeLine{}, -4, x, s) == std::unexpected(MathError::not_implemented) && cylinder_green({.dimension = 3, .outer = 1}, WholeLine{}, 0, x, s) == kDomain, "half pipes");
+    t.expect(near(half, pipe.value_or(0.0), 1e-8) && cylinder_green({.dimension = 3, .outer = 1}, WholeLine{}, 0, x, s) == kDomain, "half pipes");
+    // Waves in a pipe without end, by mpmath as the sum over the guided and the decaying modes J_m(j r): none is guided for k = 2, three for k = 7 but for their angles.
+    const Point here{0.3, 0.1, 0.2};
+    const Point there{-0.2, 0.3, 1.7};
+    t.expect(near(cylinder_green(disc, WholeLine{}, -9, here, there), {-0.1031174953922881, -0.2092578039743277}, 1e-10) && near(cylinder_green(disc, WholeLine{}, -49, here, there), {-0.1801872078756008, -0.04720726363201896}, 1e-10), "guided waves");
+    t.expect(near(cylinder_green(disc, HalfLine{}, -49, here, there), {0.05504237081029687, -0.1518730133558397}, 1e-10), "a closed end");
+    // A little damping changes little, on either side of the axis.
+    t.expect(near(cylinder_green(disc, WholeLine{}, {-9, -1e-7}, here, there), {-0.1031174953922881, -0.2092578039743277}, 1e-6) && near(cylinder_green(disc, WholeLine{}, {-9, 1e-7}, here, there), {-0.1031174953922881, 0.2092578039743277}, 1e-6), "damping");
     // Short waves cost a series for each mode: refused beyond a million terms, symmetric in x and s before that.
     const auto waves = [&](double k2, const Point& a, const Point& b) { return cylinder_green(disc, PeriodicLine{2}, -k2, a, b); };
     t.expect(waves(47574074.6, x, s) == std::unexpected(MathError::not_converged) && waves(1e300, x, s) == std::unexpected(MathError::not_converged) && near(waves(2500.3, x, s), waves(2500.3, s, x).value_or(1e300), 1e-8), "short waves");

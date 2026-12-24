@@ -218,4 +218,61 @@ auto surface_load_tensor(const ElasticSolid& solid, Vector x) -> Result<RealMatr
     });
 }
 
+
+namespace {
+
+// Melan: the kernel of the plane, the same at the mirror image with other numbers, and what the depths c of the force and z of the point add.
+auto half_plane(double poisson, double across, double z, double c) -> std::array<std::array<double, 2>, 2> {
+    const double a = 3.0 - 4.0 * poisson;
+    const double b = 8.0 * (1.0 - poisson) * (1.0 - poisson) - a;
+    const double k = 4.0 * (1.0 - poisson) * (1.0 - 2.0 * poisson);
+    const double down = z - c;
+    const double mirrored = z + c;
+    const double near = down * down + across * across;
+    const double far = mirrored * mirrored + across * across;
+    const double logs = -a * std::log(near) / 2.0 - b * std::log(far) / 2.0;
+    const double both = 2.0 * c * z;
+    const double mixed = across * down * (1.0 / near + a / far);
+    const double turning = k * std::atan2(across, mirrored);
+    const double deep = 2.0 * both * mirrored * across / (far * far);
+    return {{{logs + across * across / near + (a * across * across + both) / far - 2.0 * both * across * across / (far * far), mixed + deep - turning},
+             {mixed - deep + turning, logs + down * down / near + (a * mirrored * mirrored - both) / far + 2.0 * both * mirrored * mirrored / (far * far)}}};
+}
+// Mindlin, with the two horizontal directions first.
+auto half_space(double poisson, double x, double y, double z, double c) -> std::array<std::array<double, 3>, 3> {
+    const double a = 3.0 - 4.0 * poisson;
+    const double k = 4.0 * (1.0 - poisson) * (1.0 - 2.0 * poisson);
+    const double down = z - c;
+    const double mirrored = z + c;
+    const double flat = x * x + y * y;
+    const double near = std::sqrt(flat + down * down);
+    const double far = std::sqrt(flat + mirrored * mirrored);
+    const double near3 = near * near * near;
+    const double far3 = far * far * far;
+    const double deep = 6.0 * c * z / (far3 * far * far);
+    const double sum = far + mirrored;
+    const double diagonal = a / near + 1.0 / far + 2.0 * c * z / far3 + k / sum;
+    const double plane = 1.0 / near3 + a / far3 - deep - k / (far * sum * sum);
+    const double tilted = down / near3 + a * down / far3;
+    const double push = tilted - deep * mirrored + k / (far * sum);  // the vertical part for a horizontal force
+    const double draw = tilted + deep * mirrored - k / (far * sum);  // and the other way round
+    const double sink = a / near + (8.0 * (1.0 - poisson) * (1.0 - poisson) - a) / far + down * down / near3 + (a * mirrored * mirrored - 2.0 * c * z) / far3 + deep * mirrored * mirrored;
+    return {{{diagonal + x * x * plane, x * y * plane, x * draw}, {x * y * plane, diagonal + y * y * plane, y * draw}, {x * push, y * push, sink}}};
+}
+
+}  // namespace
+
+auto half_space_tensor(const ElasticSolid& solid, Vector x, Vector source) -> Result<RealMatrix> {
+    const auto inside = [](Vector p) { return (p.size() == 2 || p.size() == 3) && std::isfinite(length(p)) && p.back() >= 0.0; };
+    return require(good_solid(solid) && inside(x) && inside(source) && x.size() == source.size() && !std::ranges::equal(x, source)).and_then([&] {
+        const double scale = 1.0 / (kPi * solid.shear * (1.0 - solid.poisson));
+        if (x.size() == 2) {
+            const auto g = half_plane(solid.poisson, x[0] - source[0], x[1], source[1]);
+            return tensor(2, [&](std::size_t i, std::size_t j) { return g[i][j] * scale / 8.0; });
+        }
+        const auto g = half_space(solid.poisson, x[0] - source[0], x[1] - source[1], x[2], source[2]);
+        return tensor(3, [&](std::size_t i, std::size_t j) { return g[i][j] * scale / 16.0; });
+    });
+}
+
 }  // namespace nimblecas::green

@@ -63,7 +63,8 @@ struct WedgePoint {
 // ---- Cylinder and sphere ------------------------------------------------------------------------------------------------------------------------------
 
 // A disc, annulus or the outside of a disc times a factor for the third coordinate: a line, a half line, an interval or a circle, without films on that
-// factor. For an unbounded one Re sigma >= 0 (not_implemented else), and the integral over its wave numbers takes some hundred series. For a bounded one
+// factor. For an unbounded one the integral over its wave numbers takes some hundred series, and thousands for waves, sigma = -k^2, where a disc guides about k radius / 3
+// of them for each angular number: not_converged when they are not resolved, as next to the cutoff of one of them. For a bounded one
 // not_converged when the wave number k = sqrt(-sigma) needs more than about a million terms: k^2 length radius / pi in the order of 1e6.
 [[nodiscard]] auto cylinder_green(const RoundDomain& section, const DomainFactor& height, std::complex<double> sigma, std::span<const double> x, std::span<const double> s) -> Result<std::complex<double>>;
 

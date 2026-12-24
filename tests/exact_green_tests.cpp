@@ -163,6 +163,13 @@ auto other_arguments(TestContext& t) -> void {
     // Another variable and source, and scaled arguments of Airy and Bessel.
     t.expect(causal_green({.coefficients = all({"9", "0", "1"}), .variable = "t"}, "tau").transform([](const SplitGreen& g) { return same(g.above, "(sin(3*t)*cos(3*tau) - cos(3*t)*sin(3*tau))/3") && g.above.to_string().size() < 90; }) == true && refused(causal_green({.coefficients = all({"9", "0", "1"}), .variable = "t"}, "t")), "names");
     t.expect(proved(ode_green(dirichlet(op({"-8*x", "0", "1"}), "0", "1"))) && proved(ode_green(dirichlet(op({"4*x^2 - 1/4", "x", "x^2"}), "1", "2"))) && proved(ode_green(dirichlet(op({"-9*x^2 - m^2", "x", "x^2"}), "1", "2"))), "Ai(2 x), J(2 x) of the order 1/2, I(3 x) of the order m");
+    // Numbers whose exponentials are far apart: -u'' + 400 u and + 10000 u with u(0) = 0 and 2 u(1) + u'(1) = 0, against sinh(k x) times the solution from the right.
+    for (const double k : {20.0, 100.0}) {
+        const auto right = [&](double x) { return std::cosh(k * (1 - x)) + 2 / k * std::sinh(k * (1 - x)); };
+        const double want = std::sinh(k * 0.4) * right(0.5) / (k * right(0.0));
+        const auto stiff = ode_green(separated_problem(op({k == 20.0 ? "400" : "10000", "0", "-1"}), e("0"), e("1"), {e("1"), e("0")}, {e("2"), e("1")}));
+        t.expect(stiff.and_then([](const OdeGreen& g) { return ode_green_value(g, {{"x", 0.4}, {"s", 0.5}}); }).transform([&](double v) { return std::abs(v / want - 1) < 1e-12; }) == true, std::format("k = {}", k));
+    }
     t.expect(!homogeneous_solutions(op({"-(x + 1)", "0", "1"})) && !homogeneous_solutions(op({"x^4", "0", "1"})), "not covered either");
 }
 

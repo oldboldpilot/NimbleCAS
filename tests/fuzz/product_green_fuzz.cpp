@@ -71,8 +71,7 @@ auto sigma_from(fuzz::Source& s, const Case& c) -> Z {
     const std::uint64_t kind = s.below(4);
     const double size = 20 * unit(s);
     const double angle = kPi * (2 * unit(s) - 1);
-    const bool film_wave = std::ranges::any_of(c.domain, [](const DomainFactor& f) { return std::holds_alternative<HalfLine>(f) && std::get<HalfLine>(f).end.kind == EndCondition::film; });
-    return kind == 0 ? Z{} : kind == 1 || film_wave ? Z{size} : kind == 2 ? Z{-size} : std::polar(size, angle);
+    return kind == 0 ? Z{} : kind == 1 ? Z{size} : kind == 2 ? Z{-size} : std::polar(size, angle);
 }
 
 auto kernels(std::uint64_t seed) -> fuzz::Verdict {
@@ -248,6 +247,33 @@ auto solutions(std::uint64_t seed) -> fuzz::Verdict {
     return checked([&](double v) { return verdict(std::abs(v - here * std::cos(w * t)) < 1e-9, std::format("{}: heat {} for {}", c.text, v, here * std::cos(w * t))); }, heat_on_product(c.domain, d, moving, t, c.x));
 }
 
+// Kernels for complex times join: the integral over the point in the middle gives the sum of the times; for real times they are the heat kernels.
+auto evolution(std::uint64_t seed) -> fuzz::Verdict {
+    fuzz::Source s(seed);
+    const double length = 0.5 + unit(s);
+    const DomainEnd left = end_from(s, true);
+    const DomainEnd right = end_from(s, true);
+    const ProductDomain domain{s.below(4) == 0 ? DomainFactor{PeriodicLine{length}} : DomainFactor{Interval{length, left, right}}};
+    const double damped = 0.02 + 0.1 * unit(s);
+    const Z first{damped, unit(s) - 0.5};
+    const double more = 0.02 + 0.1 * unit(s);
+    const Z second{more, unit(s) - 0.5};
+    const double x = length * unit(s);
+    const double y = length * unit(s);
+    constexpr std::array kNodes{-0.90617984593866399280, -0.53846931010568309104, 0.0, 0.53846931010568309104, 0.90617984593866399280};
+    constexpr std::array kWeights{0.23692688505618908751, 0.47862867049936646804, 0.56888888888888888889, 0.47862867049936646804, 0.23692688505618908751};
+    constexpr int kPieces = 40;
+    const auto joined = try_fold(std::views::iota(0, kPieces), Z{}, [&](Z sum, int k) {
+        return try_fold(std::views::zip(kNodes, kWeights), sum, [&](Z all, const auto& q) {
+            const double z = length * (2 * k + 1 + std::get<0>(q)) / (2 * kPieces);
+            return zip_results(product_evolution_kernel(domain, first, Point{x}, Point{z}), product_evolution_kernel(domain, second, Point{z}, Point{y})).transform(unpacked([&](Z a, Z b) { return all + length / (2 * kPieces) * std::get<1>(q) * a * b; }));
+        });
+    });
+    return checked([&](Z whole, Z sum, Z real, double heat) {
+        return verdict(std::abs(whole - sum) < 1e-8 * (1 + std::abs(whole)) && std::abs(real - heat) < 1e-11 * (1 + std::abs(heat)), std::format("joined {} {}, at once {} {}, heat {} {}", sum.real(), sum.imag(), whole.real(), whole.imag(), real.real(), heat));
+    }, product_evolution_kernel(domain, first + second, Point{x}, Point{y}), joined, product_evolution_kernel(domain, damped, Point{x}, Point{y}), product_heat_kernel(domain, damped, Point{x}, Point{y}));
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -269,6 +295,8 @@ auto main() -> int {
         .function("product_poisson_kernel", [=](std::int64_t k, double re, double a, bool upper) { return product_poisson_kernel(made(k, 1.0), re, Point{a, a}, {.axis = 0, .upper = upper}, Point{upper ? 1.0 : 0.0, 0.5}); }, kinds, fuzz::magnitudes(-2, 2, false), inside, fuzz::one_of(std::vector<bool>{false, true}))
         .function("solve_on_product", [=](double re, double a) { return solve_on_product({Interval{}}, re, one, {}, Point{a}).transform([](const DomainSolution& v) { return v.value; }); }, number, inside)
         .function("heat_on_product", [=](double t, double a) { return heat_on_product({Interval{}}, 1.0, {.initial = one, .source = {}, .boundary = {}}, t, Point{a}); }, number, inside)
+        .function("product_evolution_kernel", [](std::int64_t k, double re, double im, double a) { return product_evolution_kernel({Interval{1.0, {static_cast<EndCondition>(k), 1.0}, {}}, WholeLine{}}, {re, im}, Point{a, a}, Point{0.5, 0.1}); }, kinds, fuzz::magnitudes(-4, 1, false), number, inside)
+        .law("evolution", evolution, seeds)
         .law("kernels", kernels, seeds)
         .law("two_ways", two_ways, seeds)
         .law("heat", heat, seeds)

@@ -276,11 +276,49 @@ auto dirichlet_heat_bounds(int dimension, double t, double distance, double dept
     }).transform(unpacked([](double free, double most) { return KernelBounds{.lower = std::max(0.0, free - most), .upper = free}; }));
 }
 
+namespace {
+
+// A half line with a film h, for any operator in Delta: the kernel on the whole line at s, that at its image -s, and -2 h exp(-h y) times those at -s - y for all y > 0.
+auto by_film_images(const ProductDomain& domain, std::size_t place, Z sigma, Point x, Point s, SourceAxis axis) -> Result<Z> {
+    const double film = std::get<HalfLine>(domain[place]).end.film;
+    ProductDomain open = domain;
+    open[place] = WholeLine{};
+    const double turned = axis == place ? -1.0 : 1.0;  // the derivative in s of a function of -s
+    const auto at = [&](double depth) {
+        std::vector<double> image(s.begin(), s.end());
+        image[place] = -s[place] - depth;
+        return product_green(open, sigma, x, image, axis).transform([&](Z g) { return turned * g; });
+    };
+    // Panels that grow from the distance of the first image, up to a length on which neither the film nor the wave changes much.
+    const double longest = 1.0 / std::max(film, std::abs(std::sqrt(sigma)) / 3.0);
+    const double first = std::ranges::fold_left(indices(x.size()), 0.0, [&](double sum, std::size_t i) { return std::hypot(sum, i == place ? x[i] + s[i] : x[i] - s[i]); });
+    const double end = 40.0 / film;
+    struct Walk {
+        Z sum;
+        double from = 0.0;
+        double length = 0.0;
+    };
+    return require(end / longest < 2000.0, MathError::not_converged).and_then([&] { return zip_results(product_green(open, sigma, x, s, axis), at(0.0), gauss_legendre(12)); }).and_then(unpacked([&](Z direct, Z mirrored, const GaussRule& rule) {
+        return try_while(Walk{.sum = {}, .from = 0.0, .length = std::min(longest, std::max(first, 1e-9 * longest))}, [&](const Walk& w) { return w.from < end; }, [&](const Walk& w) {
+            return try_fold(std::views::zip(rule.nodes, rule.weights), w.sum, [&](Z sum, const auto& q) {
+                const double y = w.from + w.length * (std::get<0>(q) + 1.0) / 2.0;
+                return at(y).transform([&](Z g) { return sum + w.length / 2.0 * std::get<1>(q) * std::exp(-film * y) * g; });
+            }).transform([&](Z sum) { return Walk{.sum = sum, .from = w.from + w.length, .length = std::min(longest, 2.0 * w.length)}; });
+        }).transform([&](const Walk& w) { return direct + mirrored - 2.0 * film * w.sum; });
+    }));
+}
+
+}  // namespace
+
 auto product_green(const ProductDomain& domain, Z sigma, Point x, Point s, SourceAxis axis) -> Result<Z> {
     return require(std::isfinite(sigma.real()) && std::isfinite(sigma.imag())).and_then([&] { return setting_of(domain, x, s, axis); }).and_then([&](const Setting& at) {
         const std::size_t n = domain.size();
         return require(at.distance > 0.0 || (n == 1 && !axis)).and_then([&]() -> Result<Z> {
             if (sigma != 0.0 && (std::abs(sigma.imag()) > sigma.real())) {
+                const auto filmed = std::ranges::find_if(domain, [](const DomainFactor& f) { return std::holds_alternative<HalfLine>(f) && std::get<HalfLine>(f).end.kind == EndCondition::film; });
+                if (filmed != domain.end()) {
+                    return by_film_images(domain, static_cast<std::size_t>(std::distance(domain.begin(), filmed)), sigma, x, s, axis);
+                }
                 return by_splitting(at, sigma, x, s, axis);
             }
             const double start = at.distance > 0.0 ? std::log(at.distance * at.distance / (2.0 * static_cast<double>(n))) : 0.0;
@@ -317,6 +355,11 @@ auto product_wave(const ProductDomain& domain, const WaveMedium& medium, const s
     return require(medium.speed > 0.0 && std::isfinite(medium.speed) && std::isfinite(t) && domain.size() <= 3 && q).and_then([&] { return image_sources(domain, x, s, std::max(0.0, medium.speed * t)); }).and_then([&](const std::vector<ImageSource>& images) {
         return try_fold(images, 0.0, [&](double sum, const ImageSource& i) { return wave_of_source(static_cast<int>(domain.size()), medium, q, t, i.distance).transform([&](double v) { return sum + i.weight * v; }); });
     });
+}
+auto product_evolution_kernel(const ProductDomain& domain, Z tau, Point x, Point s) -> Result<Z> {
+    return require(std::isfinite(tau.real()) && std::isfinite(tau.imag()) && tau.real() > 0.0).and_then([&] { return setting_of(domain, x, s, std::nullopt); }).and_then([&](const Setting& at) {
+        return try_fold(indices(domain.size()), Z{1.0}, [&](Z product, std::size_t i) { return at.factors[i].evolved(tau, x[i], s[i]).transform([&](Z k) { return product * k; }); });
+    }).and_then(finite);
 }
 auto product_schroedinger(const ProductDomain& domain, double a, double t, Point x, Point s) -> Result<Z> {
     return setting_of(domain, x, s, std::nullopt).and_then([&](const Setting& at) { return require(std::ranges::none_of(at.factors, &FactorKernel::bounded)).and_then([&] { return unbounded_images(at.factors, x, s, std::nullopt); }); }).and_then([&](const Images& images) {

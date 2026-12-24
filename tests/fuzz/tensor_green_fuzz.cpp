@@ -253,6 +253,39 @@ auto half_spaces(std::uint64_t seed) -> fuzz::Verdict {
     })).value_or(fuzz::Verdict{"an error in the solid"});
 }
 
+// The force inside of a solid with a free surface: its equation, the relation of Betti, and no stress on the surface, by the cubic through four depths.
+auto inside_load(std::uint64_t seed) -> fuzz::Verdict {
+    fuzz::Source s(seed);
+    const std::size_t n = 2 + s.below(2);
+    Point x = point(s, n);
+    Point source = point(s, n);
+    x.back() = std::abs(x.back()) + 0.3;
+    source.back() = std::abs(source.back()) + 0.5;
+    if (std::sqrt(std::transform_reduce(x.begin(), x.end(), source.begin(), 0.0, std::plus{}, [](double a, double b) { return (a - b) * (a - b); })) < 0.4) {
+        return fuzz::skip();
+    }
+    const std::size_t j = s.below(n);
+    const ElasticSolid solid{.shear = 1.3, .poisson = 0.9 * unit(s) - 0.45};
+    const Flow pushed = flow([&](const Point& y) { return half_space_tensor(solid, y, source); }, j);
+    if (const auto v = balanced(pushed, {.shear = solid.shear, .bulk = solid.shear / (1 - 2 * solid.poisson), .pressure = false}, x, j, "a force inside")) {
+        return v;
+    }
+    Point normal(n);
+    normal.back() = 1.0;
+    const auto at = [&](double depth) {
+        Point low = x;
+        low.back() = depth;
+        return stress_of(pushed, solid, low, normal, 0.009);
+    };
+    return zip_results(half_space_tensor(solid, x, source), half_space_tensor(solid, source, x), at(0.04), at(0.08), at(0.12), at(0.16)).transform(unpacked([&](const RealMatrix& a, const RealMatrix& b, const Field& one, const Field& two, const Field& three, const Field& four) {
+        double stress = 0.0;
+        for (const auto& [p, q, r, t] : std::views::zip(one, two, three, four)) {
+            stress = std::max(stress, std::abs(4.0 * p - 6.0 * q + 4.0 * r - t));
+        }
+        return verdict(a.minus(b.transposed()).norm1() < 1e-13 && stress < 0.02, std::format("on the surface {}", stress));
+    })).value_or(fuzz::Verdict{"an error inside"});
+}
+
 // The stress over a half sphere under the load is the load.
 auto load_is_carried(std::uint64_t seed) -> fuzz::Verdict {
     fuzz::Source s(seed);
@@ -297,7 +330,9 @@ auto main() -> int {
         .function("oseen_tensor", [=](double m, double u, double a, double b) { return values(oseen_tensor(m, 1.0, std::array{u, 0.0}, std::array{a, b})); }, positive, number, number, number)
         .function("wall_stokes_tensor", [=](double a, double b, double h) { return values(wall_stokes_tensor(1.0, std::array{a, 0.0, b}, std::array{0.0, 0.0, h})); }, number, positive, positive)
         .function("surface_load_tensor", [=](double v, double a, double b) { return values(surface_load_tensor({1.0, v}, std::array{a, 0.0, b})); }, fuzz::reals(-1.5, 1.0), number, positive)
+        .function("half_space_tensor", [=](double v, double a, double b, double c) { return values(half_space_tensor({1.0, v}, std::array{a, b}, std::array{0.0, c})); }, fuzz::reals(-1.5, 1.0), number, positive, positive)
         .law("equations", equations, seeds)
+        .law("inside_load", inside_load, seeds)
         .law("near_the_force", near_the_force, seeds)
         .law("stresses", stresses, seeds)
         .law("half_spaces", half_spaces, seeds)

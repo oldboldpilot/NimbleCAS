@@ -43,8 +43,11 @@ auto images(TestContext& t) -> void {
     const auto wave = [](double d) { return std::exp(Z{0, 2 * d}) / (4 * kPi * d); };
     t.expect(near(product_green({WholeLine{}, WholeLine{}, HalfLine{kValue}}, -4, x, s), wave(r) - wave(far)), "waves over a wall");
     t.expect(near(product_poisson_kernel({WholeLine{}, HalfLine{kValue}}, 0, Point{1.0, 2.0}, {.axis = 1}, Point{0.0, 0.0}), 2 / (kPi * 5)), "Poisson's kernel of the half plane");
+    // Waves on a half plane with a film: mpmath, the function of Hankel and its images along a line.
+    t.expect(near(product_green({HalfLine{film(3)}, WholeLine{}}, -4, Point{0.5, 0.4}, Point{1.25, 0}), {-0.180403238509307, 0.164470139055163}, 1e-10), "waves and a film");
+    t.expect(product_green({HalfLine{film(1e-5)}}, -4, Point{0.5}, Point{1.25}) == std::unexpected(MathError::not_converged), "a film that is hardly felt");
     // A film on a half line: (exp(-k |x - s|) + (k - h) / (k + h) exp(-k (x + s))) / (2 k).
-    t.expect(near(product_green({HalfLine{film(3)}}, 4, Point{0.5}, Point{1.25}), (std::exp(-1.5) - 0.2 * std::exp(-3.5)) / 4) && near(laplace({HalfLine{film(2)}}, {0.5}, {1.25}), 1.0) && product_green({HalfLine{film(3)}}, -4, Point{0.5}, Point{1.25}) == std::unexpected(MathError::not_implemented), "film");
+    t.expect(near(product_green({HalfLine{film(3)}}, 4, Point{0.5}, Point{1.25}), (std::exp(-1.5) - 0.2 * std::exp(-3.5)) / 4) && near(laplace({HalfLine{film(2)}}, {0.5}, {1.25}), 1.0) && near(product_green({HalfLine{film(3)}}, -4, Point{0.5}, Point{1.25}), {-0.499208292534430056, 0.026778237035743872}, 1e-11), "film");
     t.expect(image_sources({Interval{1.0, kValue, kSlope}}, Point{0.25}, Point{0.5}, 2.0).transform([](const std::vector<ImageSource>& i) { return i.size() == 4 && i.front().weight == 1 && i[1].point.front() == -0.5 && i[1].weight == -1 && i[2].point.front() == 1.5 && i[2].weight == 1; }) == true, "a list of images");
 }
 
@@ -76,6 +79,12 @@ auto refusals(TestContext& t) -> void {
     const ProductDomain square{Interval{1.0, kValue, kValue}, Interval{1.0, kValue, kValue}};
     t.expect(product_green(square, -2 * kPi * kPi, Point{0.3, 0.2}, Point{0.5, 0.6}) == kDomain || product_green(square, -2 * kPi * kPi, Point{0.3, 0.2}, Point{0.5, 0.6}).transform([](Z v) { return std::abs(v) > 1e10; }) == true, "an eigenvalue");
     t.expect(laplace(square, {0.3, 0.2}, {0.3, 0.2}) == kDomain && laplace(square, {0.3, 1.2}, {0.3, 0.2}) == kDomain && laplace(square, {0.3}, {0.3, 0.2}) == kDomain && laplace({}, {}, {}) == kDomain && laplace({Interval{0.0, kValue, kValue}}, {0}, {0}) == kDomain && laplace({HalfLine{film(-1)}}, {1}, {2}) == kDomain, "no domains and points outside");
+    // Complex times: mpmath by the sum over the eigenfunctions, and by the formula with erfc for a wall with a film.
+    const std::complex<double> later{0.01, 0.05};
+    t.expect(near(product_evolution_kernel({Interval{1.0, kValue, kValue}}, later, Point{0.3}, Point{0.8}), {1.15785488811932903, 0.782131477100309681}, 1e-12), "an interval");
+    t.expect(near(product_evolution_kernel({Interval{1.0, kSlope, film(2)}}, later, Point{0.3}, Point{0.8}), {0.408256231496551406, 0.238528694072693251}, 1e-12), "an interval with a film");
+    t.expect(near(product_evolution_kernel({HalfLine{film(3)}}, later, Point{0.3}, Point{0.8}), {0.823460888581653202, 0.141892267284952225}, 1e-12), "a half line with a film");
+    t.expect(product_evolution_kernel(square, {0.0, 1.0}, Point{0.3, 0.2}, Point{0.5, 0.6}) == kDomain && product_evolution_kernel(square, {1e-14, 1.0}, Point{0.3, 0.2}, Point{0.5, 0.6}) == std::unexpected(MathError::not_converged), "no damping");
     t.expect(product_schroedinger(square, 1, 1, Point{0.3, 0.2}, Point{0.5, 0.6}) == kDomain && product_heat_kernel(square, 0, Point{0.3, 0.2}, Point{0.5, 0.6}) == kDomain && !image_sources({HalfLine{film(1)}}, Point{1.0}, Point{2.0}, 9), "no such kernels");
     t.expect(has_zero_mode({PeriodicLine{}, Interval{1.0, kSlope, kSlope}}) && !has_zero_mode(square) && !has_zero_mode({WholeLine{}}) && !has_zero_mode({}), "zero modes");
 }

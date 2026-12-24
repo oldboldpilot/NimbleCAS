@@ -262,6 +262,77 @@ auto work_of(const RoundDomain& section, const DomainFactor& height, Z sigma) ->
     return (10.0 + waves * length / kPi) * (50.0 + waves * radius);
 }
 
+// What the wall of a cylinder without end adds: the integral over the wave numbers k along it, in panels of log k, since the reflection has a logarithm at k = 0 for sigma = 0. For waves the
+// reflection has poles at the guided ones, k^2 = -sigma - an eigenvalue of the section, and a branch point at k^2 = -sigma: outgoing waves leave them above the path, which is
+// bent below the axis there, by so little that exp(i k z) does not grow much.
+auto by_wave_numbers(const RoundDomain& section, Z sigma, const Places& p, double z, double w, double sign) -> Result<Z> {
+    if (sigma.imag() > 0.0) {
+        return by_wave_numbers(section, std::conj(sigma), p, z, w, sign).transform([](Z g) { return std::conj(g); });
+    }
+    struct Walk {
+        Z sum;
+        double largest = 0.0;
+        int panel = 0;
+        int small = 0;
+    };
+    const double reach = std::isfinite(section.outer) ? 2.0 * section.outer - p.r - p.s : p.r + p.s - 2.0 * section.inner;
+    const double start = std::log(1.0 / std::max(reach, 1e-3 * p.r));
+    const double farthest = sign == 0.0 ? std::abs(z - w) : z + w;
+    const double waves = std::sqrt(std::max(0.0, -sigma.real()));
+    const double bend = waves == 0.0 ? 0.0 : std::min(0.25 * waves, 1.5 / std::max(farthest, 1e-300));
+    // k = t - i bend u exp(1 - u) for u = t / waves: deepest at the last branch point, and back at the axis after it.
+    const auto path = [&](double t) { return bend == 0.0 ? Z{t} : Z{t, -bend * t / waves * std::exp(1.0 - t / waves)}; };
+    const auto slope = [&](double t) { return bend == 0.0 ? Z{1.0} : Z{1.0, -bend / waves * (1.0 - t / waves) * std::exp(1.0 - t / waves)}; };
+    const auto whole = [&](const GaussRule& rule, int refined) {
+        const auto walk = [&](Walk first, int direction) {
+            first.panel = 0;
+            first.small = 0;
+            return try_while(first, [](const Walk& a) { return a.small < 3; }, [&](Walk a) {
+                const double from = start + 0.7 * (direction > 0 ? a.panel : -a.panel - 1);
+                const double top = std::exp(from + 0.7);
+                // Shorter ones where the waves are fast, and where the path is close to the poles.
+                const double fastest = 0.7 * top * farthest;
+                const double narrow = bend > 0.0 && top > 0.1 * bend && top < 8.0 * waves ? 0.7 * top / bend : 0.0;
+                const int pieces = refined * (1 + static_cast<int>(std::min(1000.0, fastest / 6.0 + narrow)));
+                const double half = 0.35 / pieces;
+                return require(a.panel < 80, MathError::not_converged).and_then([&] {
+                    return try_fold(std::views::iota(0, pieces), Z{}, [&](Z so_far, int piece) {
+                        return try_fold(std::views::zip(rule.nodes, rule.weights), so_far, [&](Z sum, const auto& q) {
+                            const double t = std::exp(from + half * (2.0 * piece + std::get<0>(q) + 1.0));
+                            const Z k = path(t);
+                            const Z wave = std::cos(k * (z - w)) + sign * std::cos(k * (z + w));
+                            return reflection(section, sigma + k * k, p).transform([&](Z g) { return sum + half * std::get<1>(q) * t * slope(t) * wave * g / kPi; });
+                        });
+                    });
+                }).transform([&](Z part) {
+                    a.sum += part;
+                    a.largest = std::max(a.largest, std::abs(a.sum));
+                    // Not before the poles are behind it.
+                    a.small = std::abs(part) <= 1e-13 * a.largest && (direction < 0 || top > 2.0 * waves) ? a.small + 1 : 0;
+                    ++a.panel;
+                    return a;
+                });
+            });
+        };
+        return walk({}, -1).and_then([&](const Walk& a) { return walk(a, 1); }).transform([](const Walk& a) { return a.sum; });
+    };
+    if (waves == 0.0) {
+        return gauss_legendre(10).and_then([&](const GaussRule& rule) { return whole(rule, 1); });
+    }
+    struct Refined {
+        Z value;
+        double error = std::numeric_limits<double>::infinity();
+        int pieces = 1;
+    };
+    return gauss_legendre(16).and_then([&](const GaussRule& rule) {
+        return whole(rule, 1).and_then([&](Z first) {
+            return try_while(Refined{.value = first}, [](const Refined& r) { return !(r.error <= 1e-10 * std::abs(r.value) + 1e-15); }, [&](const Refined& r) {
+                return require(r.pieces < 16, MathError::not_converged).and_then([&] { return whole(rule, 2 * r.pieces); }).transform([&](Z next) { return Refined{.value = next, .error = std::abs(next - r.value), .pieces = 2 * r.pieces}; });
+            });
+        });
+    }).transform([](const Refined& r) { return r.value; });
+}
+
 }  // namespace
 
 auto cylinder_green(const RoundDomain& section, const DomainFactor& height, Z sigma, Point x, Point s) -> Result<Z> {
@@ -269,7 +340,6 @@ auto cylinder_green(const RoundDomain& section, const DomainFactor& height, Z si
     const bool film = (std::holds_alternative<Interval>(height) && (std::get<Interval>(height).left.kind == EndCondition::film || std::get<Interval>(height).right.kind == EndCondition::film)) ||
                       (std::holds_alternative<HalfLine>(height) && std::get<HalfLine>(height).end.kind == EndCondition::film);
     return require(section.dimension == 2 && x.size() == 3 && s.size() == 3 && !film)
-        .and_then([&] { return require(bounded || sigma.real() >= 0.0, MathError::not_implemented); })
         .and_then([&] { return require(!bounded || work_of(section, height, sigma) <= 1e6, MathError::not_converged); })
         // Between the ends without the wall, which also checks the heights.
         .and_then([&] { return zip_results(places(section, x.first(2), s.first(2)), product_green({WholeLine{}, WholeLine{}, height}, sigma, x, s)); })
@@ -294,44 +364,7 @@ auto cylinder_green(const RoundDomain& section, const DomainFactor& height, Z si
                     .transform([](const State& a) { return a.sum; });
             }
             const double sign = !std::holds_alternative<HalfLine>(height) ? 0.0 : std::get<HalfLine>(height).end.kind == EndCondition::value ? -1.0 : 1.0;
-            // The integral over the wave number k in panels of log k: the reflection has a logarithm at k = 0 for sigma = 0.
-            return gauss_legendre(10).and_then([&](const GaussRule& rule) {
-                struct State {
-                    Z sum;
-                    double largest = 0.0;
-                    int panel = 0;
-                    int small = 0;
-                };
-                const double reach = std::isfinite(section.outer) ? 2.0 * section.outer - p.r - p.s : p.r + p.s - 2.0 * section.inner;
-                const double start = std::log(1.0 / std::max(reach, 1e-3 * p.r));
-                const auto walk = [&](State first, int direction) {
-                    first.panel = 0;
-                    first.small = 0;
-                    return try_while(first, [](const State& a) { return a.small < 3; }, [&](State a) {
-                        const double from = start + 0.7 * (direction > 0 ? a.panel : -a.panel - 1);
-                        // Shorter ones where the waves are fast.
-                        const double fastest = 0.7 * std::exp(from + 0.7) * (sign == 0.0 ? std::abs(z - w) : z + w);
-                        const int pieces = 1 + static_cast<int>(std::min(1000.0, fastest / 6.0));
-                        const double half = 0.35 / pieces;
-                        return require(a.panel < 80, MathError::not_converged).and_then([&] {
-                            return try_fold(std::views::iota(0, pieces), Z{}, [&](Z so_far, int piece) {
-                                return try_fold(std::views::zip(rule.nodes, rule.weights), so_far, [&](Z sum, const auto& q) {
-                                    const double k = std::exp(from + half * (2.0 * piece + std::get<0>(q) + 1.0));
-                                    const double wave = std::cos(k * (z - w)) + sign * std::cos(k * (z + w));
-                                    return reflection(section, sigma + k * k, p).transform([&](Z g) { return sum + half * std::get<1>(q) * k * wave * g / kPi; });
-                                });
-                            });
-                        }).transform([&](Z part) {
-                            a.sum += part;
-                            a.largest = std::max(a.largest, std::abs(a.sum));
-                            a.small = std::abs(part) <= 1e-13 * a.largest ? a.small + 1 : 0;
-                            ++a.panel;
-                            return a;
-                        });
-                    });
-                };
-                return walk({}, -1).and_then([&](const State& a) { return walk(a, 1); }).transform([&](const State& a) { return between + a.sum; });
-            });
+            return by_wave_numbers(section, sigma, p, z, w, sign).transform([&](Z rest) { return between + rest; });
         }))
         .and_then(finite);
 }

@@ -230,4 +230,40 @@ auto FactorKernel::images(double x, double s, double radius) const -> Result<std
         });
 }
 
+auto FactorKernel::evolved(std::complex<double> tau, double x, double s) const -> Result<std::complex<double>> {
+    using Z = std::complex<double>;
+    const auto line = [&](double z) { return std::exp(-z * z / (4.0 * tau)) / std::sqrt(4.0 * kPi * tau); };
+    if (std::holds_alternative<WholeLine>(factor_)) {
+        return line(x - s);
+    }
+    if (std::holds_alternative<HalfLine>(factor_)) {
+        const DomainEnd& end = std::get<HalfLine>(factor_).end;
+        if (end.kind != EndCondition::film) {
+            return line(x - s) + reflection(end.kind) * line(x + s);
+        }
+        // film exp(film z + film^2 tau) erfc(xi) with xi = z / (2 sqrt tau) + film sqrt tau, and exp(xi^2) erfc(xi) = w(i xi) for Re xi >= 0.
+        const double z = x + s;
+        const Z root = std::sqrt(tau);
+        const Z xi = z / (2.0 * root) + end.film * root;
+        return faddeeva_w(Z{-xi.imag(), xi.real()}).transform([&](Z w) { return line(x - s) + line(z) - end.film * std::exp(-z * z / (4.0 * tau)) * w; });
+    }
+    // Images fall like exp(-z^2 Re(1 / tau) / 4), eigenfunctions like exp(-k^2 Re tau): both are left out below exp(-40).
+    constexpr double kLeast = 40.0;
+    constexpr double kMost = 200000.0;
+    const double reach = std::sqrt(4.0 * kLeast / (1.0 / tau).real());
+    const double images_needed = 4.0 * reach / length_ + 4.0;
+    const double modes_needed = std::sqrt(kLeast / tau.real()) * length_ / kPi + 4.0;
+    if (!film_ && images_needed < modes_needed) {
+        return require(images_needed < kMost, MathError::not_converged).and_then([&] { return images(x, s, reach + length_); }).transform([&](const std::vector<FactorImage>& all) {
+            return std::ranges::fold_left(all, Z{}, [&](Z sum, const FactorImage& i) { return sum + i.weight * line(x - i.at); });
+        });
+    }
+    return require(modes_needed < kMost, MathError::not_converged).transform([&] {
+        return std::ranges::fold_left(std::views::iota(std::size_t{0}, static_cast<std::size_t>(modes_needed)), Z{}, [&](Z sum, std::size_t n) {
+            const FactorMode m = mode(n, x, s, false);
+            return sum + m.product * std::exp(-m.eigenvalue * tau);
+        });
+    });
+}
+
 }  // namespace nimblecas::green
