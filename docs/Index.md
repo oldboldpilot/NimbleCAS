@@ -56,7 +56,7 @@ The symbolic chain (`core → symbolic → {simplify, cache} → diff → vector
 | Module | Reference | Summary |
 | :--- | :--- | :--- |
 | `nimblecas.core` | [core.md](reference/core.md) | `MathError`/`Result`, `make_error`, the helpers `try_transform`, `try_fold` and `zip_results`, `CowPtr<T>`, `cache_line_size`. |
-| `nimblecas.filter` | [filter.md](reference/filter.md) | Binary Fuse Filters (`BinaryFuse8`, `BinaryFuse16`) for $O(1)$ negative rejection and `predefined_function_filter()`. |
+| `nimblecas.filter` | [filter.md](reference/filter.md) | Membership filters: binary fuse and xor filters for fixed sets, a cuckoo filter for sets that change. |
 | `nimblecas.mvpoly` | [mvpoly.md](reference/mvpoly.md) | Sparse multivariate polynomials over $\mathbb{Q}[x_1,\dots,x_n]$ (`MvPoly`), exact division, and recursive Primitive PRS `mvgcd`. |
 | `nimblecas.mvresultant` | [mvresultant.md](reference/mvresultant.md) | Multivariate polynomials in one chosen variable: coefficient lists, pseudo-division, contents, Ducos subresultants, resultants and discriminants over $\mathbb{Q}$. |
 | `nimblecas.plugin` | [plugin.md](reference/plugin.md) | Thread-safe Dependency Injection (`PluginRegistry`, `IPlugin`) and RAII dynamic shared-library loader (`DynamicPlugin`) for decoupled, dynamically linked module plugins. |
@@ -422,6 +422,7 @@ Additional linear algebra, numerics & simulation:
 | `nimblecas.conformal_maps` | [conformal_maps.md](reference/conformal_maps.md) | Moebius maps and the Riemann sphere, exact; the maps of Joukowski and of Schwarz and Christoffel. |
 | `nimblecas.analytic_continuation` | [analytic_continuation.md](reference/analytic_continuation.md) | Continuation along paths, branch cuts, monodromy of algebraic functions. |
 | `nimblecas.infinite_products` | [infinite_products.md](reference/infinite_products.md) | Infinite products: closed forms, values, the products of Euler, Weierstrass and Blaschke. |
+| `nimblecas.entire_growth` | [entire_growth.md](reference/entire_growth.md) | Order, type, genus and exponent of convergence of entire functions, decided exactly from an expression, its coefficients or its zeros. |
 | `nimblecas.euler_products` | [euler_products.md](reference/euler_products.md) | Euler products over the primes: the prime zeta function, constants of Mertens, twin primes, Artin, Landau-Ramanujan. |
 | `nimblecas.mittag_leffler` | [mittag_leffler.md](reference/mittag_leffler.md) | Partial-fraction expansions of meromorphic functions with given principal parts. |
 | `nimblecas.blaschke_maps` | [blaschke_maps.md](reference/blaschke_maps.md) | Finite Blaschke products as maps of the disc, the Pick matrix, the theorem of Nevanlinna and Pick. |

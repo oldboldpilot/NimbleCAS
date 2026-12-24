@@ -169,6 +169,35 @@ auto alike(const std::string& text, std::int64_t position) -> fuzz::Verdict {
     return holds(self != found.end() && (overloaded || self->likeness >= kCatalogNear), "a copy is not near: " + std::string{entry.signature});
 }
 
+// The order of the texts does not matter, and the words of a text find it.
+auto ranked(std::int64_t position, std::uint64_t seed) -> fuzz::Verdict {
+    const auto all = catalog_entries();
+    std::vector<CatalogText> texts;
+    std::uint64_t random = seed;
+    for (int i = 0; i < 12; ++i) {
+        random = random * 6364136223846793005U + 1442695040888963407U;
+        const auto& e = *std::ranges::next(all.begin(), static_cast<std::ptrdiff_t>((random >> 33U) % all.size()));
+        texts.push_back({.title = e.name, .body = e.description});
+    }
+    const auto entry = pick(position);
+    const std::string question = std::format("{} {}", entry.name, entry.description);
+    const auto found = catalog_rank_texts(question, texts);
+    if (!std::ranges::is_sorted(found, std::ranges::greater{}, &CatalogTextMatch::score) || found.size() > texts.size() ||
+        !std::ranges::all_of(found, [&](const CatalogTextMatch& m) { return m.place < texts.size() && std::isfinite(m.score) && m.score > 0.0; })) {
+        return "out of order or out of range";
+    }
+    auto backward = texts;
+    std::ranges::reverse(backward);
+    const auto again = catalog_rank_texts(question, backward);
+    if (again.size() != found.size() ||
+        !std::ranges::equal(found, again, [](double a, double b) { return std::abs(a - b) <= 1e-9 * a; }, &CatalogTextMatch::score, &CatalogTextMatch::score)) {
+        return "the order of the texts changes the scores";
+    }
+    texts.push_back({.title = entry.name, .body = entry.description});
+    const auto own = catalog_rank_texts(question, texts);
+    return holds(std::ranges::contains(own, texts.size() - 1, &CatalogTextMatch::place), std::format("its own text does not answer: {}", question));
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -186,6 +215,7 @@ auto main() -> int {
         .function("catalog_feature_of", registered, positions)
         .function("catalog_providers", provided, fuzz::Arbitrary<std::string>::make(), positions, integers(0, 40))
         .function("catalog_similar", alike, fuzz::Arbitrary<std::string>::make(), positions)
+        .function("catalog_rank_texts", ranked, positions, fuzz::Arbitrary<std::uint64_t>::make())
         .function("catalog_search", noise, fuzz::Arbitrary<std::string>::make(), integers(0, 100))
         .law("catalog_search: forms of a question", forms, positions, positions, integers(0, 100))
         .law("catalog_search: typing errors", misspelt, positions, fuzz::Arbitrary<std::uint64_t>::make())
