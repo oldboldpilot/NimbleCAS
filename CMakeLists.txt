@@ -5793,6 +5793,19 @@ target_link_libraries(level_units_tests
   PRIVATE nimblecas_level_units nimblecas_bigrational nimblecas_quantities nimblecas_units nimblecas_core nimblecas_testing std_module)
 add_test(NAME level_units_tests COMMAND level_units_tests)
 nimblecas_add_fuzz(level_units nimblecas_bigrational nimblecas_quantities nimblecas_units)
+# ---- nimblecas.exact_green : Green functions of linear ordinary differential equations, exactly ----
+add_library(nimblecas_exact_green ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_exact_green PUBLIC
+  FILE_SET CXX_MODULES FILES src/exact_green/exact_green.cppm)
+target_sources(nimblecas_exact_green PRIVATE src/exact_green/exact_green.cpp src/exact_green/waves.cpp)
+target_link_libraries(nimblecas_exact_green
+  PUBLIC nimblecas_symbolic nimblecas_matrix nimblecas_pde_separation nimblecas_tensor_algebra nimblecas_core std_module
+  PRIVATE nimblecas_bigint nimblecas_bigrational nimblecas_bigratpoly nimblecas_diff nimblecas_evalnum nimblecas_expand nimblecas_expr_operators nimblecas_matrix_functions nimblecas_operator_method nimblecas_ratpoly nimblecas_simplify nimblecas_symint)
+add_executable(exact_green_tests tests/exact_green_tests.cpp)
+target_link_libraries(exact_green_tests
+  PRIVATE nimblecas_exact_green nimblecas_expr_operators nimblecas_matrix nimblecas_pde_separation nimblecas_ratpoly nimblecas_reader nimblecas_symbolic nimblecas_tensor_algebra nimblecas_core nimblecas_testing std_module)
+add_test(NAME exact_green_tests COMMAND exact_green_tests)
+nimblecas_add_fuzz(exact_green nimblecas_evalnum nimblecas_expr_operators nimblecas_matrix nimblecas_ratpoly nimblecas_reader nimblecas_symbolic nimblecas_tensor_algebra)
 # ---- nimblecas.connecting_orbits : homoclinic and heteroclinic orbits ----
 add_library(nimblecas_connecting_orbits ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_connecting_orbits PUBLIC
