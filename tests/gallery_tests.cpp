@@ -7,6 +7,7 @@
 import std;
 import nimblecas.core;
 import nimblecas.execdoc;
+import nimblecas.animation;
 import nimblecas.graphics;
 import nimblecas.library;
 import nimblecas.library.graphics;
@@ -51,6 +52,9 @@ auto every_cell_runs(TestContext& t) -> void {
         t.expect(!cell.error, cell.source.substr(0, 90) + ": " + cell.message);
         if (const auto scene = figure(cell)) {
             t.expect_that(graphics::to_svg(*scene), [](const std::string& svg) { return !checks::xml_problem(svg); }, "a sound SVG");
+        }
+        if (const auto graphic = cell.output ? cell.output->get<Graphic>() : std::nullopt; graphic && graphic->animation) {
+            t.expect_that(animation::to_svg(*graphic->animation), [](const std::string& svg) { return !checks::xml_problem(svg) && svg.contains("<animate "); }, "a moving SVG");
         }
     }
 }

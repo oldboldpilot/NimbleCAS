@@ -161,6 +161,21 @@ auto layers(TestContext& t) -> void {
     t.expect(discs(library, "draw.overlay([disc(20, width = 300)], width = 50)") == std::pair{Discs{{20.0, 5.0}}, 50.0}, "what overlay says counts first");
     t.expect(!library.evaluate("draw.overlay([1])") && !library.evaluate("disc(20, breadth = 3)"), "no figure, and no such option");
 }
+// draw.animate draws its figure for many values of a name.
+auto animations(TestContext& t) -> void {
+    const auto text_of = [](std::string_view text, const Library::Names& names = {}) {
+        const auto value = standard_library().evaluate(text, names);
+        return value ? value->to_string() : value.error().message;
+    };
+    const std::string figure = "plot.function(sin(x + t), 0, 6, y_range = [-1, 1])";
+    t.expect(text_of("draw.animate(" + figure + ", t, 0, 2*pi)") == "animation(640x480, 24 frames)", "24 frames");
+    t.expect(text_of("draw.animate(" + figure + ", t, 0, 1, frames = 5, periodic = true, seconds = 1)") == "animation(640x480, 5 frames)", "options by name");
+    t.expect(text_of("draw.animate(plot.function(a*x + t, 0, 1), t, 0, 1, 3)", {{"a", Value{2.0}}, {"t", Value{std::string{"other"}}}}) == "animation(640x480, 3 frames)", "with a bound name");
+    t.expect(text_of("draw.animate(t^2, t, 1, 2)").contains("the figure at t = 1: "), text_of("draw.animate(t^2, t, 1, 2)"));
+    t.expect(text_of("draw.animate(plot.function(q*x + t, 0, 1), t, 1, 2)").contains("the figure at t = 1: plot.function: "), "the error of the figure");
+    t.expect(text_of("animation.sheet(draw.animate(" + figure + ", t, 0, 1, 4), 4)") == "graphic(1280x960)", "a sheet of the frames");
+    t.expect(text_of("animation.of_frames([plot.function(x, 0, 1), plot.function(x^2, 0, 1)], seconds = 1)") == "animation(640x480, 2 frames)", "from a list");
+}
 auto complete(TestContext& t) -> void {
     const auto functions = standard_library().functions();
     t.expect(functions.size() > 3000, std::format("{} forms are bound", functions.size()));
@@ -181,6 +196,7 @@ auto main() -> int {
         .test("objects", objects)
         .test("functions", functions)
         .test("layers", layers)
+        .test("animations", animations)
         .test("complete", complete)
         .run();
 }

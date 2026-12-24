@@ -274,6 +274,8 @@ auto record_members(std::int64_t a, const std::string& b) -> fuzz::Verdict {
     return holds(found && absent && named_so, "a member");
 }
 
+auto library_of_none() -> Library { return {}; }
+
 }  // namespace
 
 auto main() -> int {
@@ -306,6 +308,7 @@ auto main() -> int {
              integers(0, 6))
         .law("member_value", record_members, fuzz::integers(-100, 100), fuzz::any_string(6))
         .function("member_as", [](const std::string& s) { return member_as<std::string>(Value{Record{{"b", Value{s}}}}, "b") == s; }, fuzz::any_string(6))
+        .function("held", [](const std::string& s) { return library_of_none().held(s) == 0; }, fuzz::any_string(6))
         .law("has_member", record_members, fuzz::integers(-100, 100), fuzz::any_string(6))
         .law("has_only_members", record_members, fuzz::integers(-100, 100), fuzz::any_string(6))
         .run();

@@ -36,6 +36,9 @@ constexpr unsigned char page_analytics[] = {
 constexpr unsigned char page_angular_momentum[] = {
 #embed "../../docs/reference/angular_momentum.md"
 };
+constexpr unsigned char page_animation[] = {
+#embed "../../docs/reference/animation.md"
+};
 constexpr unsigned char page_appell_functions[] = {
 #embed "../../docs/reference/appell_functions.md"
 };
@@ -1490,6 +1493,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/analytic_continuation.md", .bytes = page_analytic_continuation},
         {.path = "docs/reference/analytics.md", .bytes = page_analytics},
         {.path = "docs/reference/angular_momentum.md", .bytes = page_angular_momentum},
+        {.path = "docs/reference/animation.md", .bytes = page_animation},
         {.path = "docs/reference/appell_functions.md", .bytes = page_appell_functions},
         {.path = "docs/reference/argument_readers.md", .bytes = page_argument_readers},
         {.path = "docs/reference/arithmetic_algorithms.md", .bytes = page_arithmetic_algorithms},

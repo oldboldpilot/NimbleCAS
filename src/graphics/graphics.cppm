@@ -181,6 +181,19 @@ struct Scene {
     [[nodiscard]] auto operator==(const Scene&) const -> bool = default;
 };
 
+// Pages shown one after the other, all of one size. nimblecas.animation makes and writes them.
+struct Timing {
+    double seconds{2.0};         // of one run through the frames
+    bool loop{true};
+    bool back_and_forth{false};  // the frames also in the reverse order, the first and the last once
+    [[nodiscard]] auto operator==(const Timing&) const -> bool = default;
+};
+struct Animation {
+    std::vector<Scene> frames;
+    Timing timing;
+    [[nodiscard]] auto operator==(const Animation&) const -> bool = default;
+};
+
 // --- The display list --------------------------------------------------------
 
 // Hundredths of a pixel.
@@ -256,6 +269,10 @@ struct Bitmap {
 [[nodiscard]] auto to_png(const Scene& scene, double scale = 1.0) -> Result<std::string>;
 // domain_error when the pixel count does not match the sides, or a side is 0.
 [[nodiscard]] auto encode_png(const Bitmap& bitmap) -> Result<std::string>;
+// The parts of a PNG file, for formats that are made of them: a chunk with its length and check sum, and the compressed rows of a
+// bitmap, RGBA or, without `alpha`, RGB. The errors are those of encode_png.
+[[nodiscard]] auto png_chunk(std::string_view type, std::string_view data) -> std::string;
+[[nodiscard]] auto png_rows(const Bitmap& bitmap, bool alpha) -> Result<std::string>;
 // A zlib stream (RFC 1950) of one deflate block with fixed Huffman codes.
 [[nodiscard]] auto zlib_compress(std::string_view bytes) -> std::string;
 [[nodiscard]] auto base64(std::string_view bytes) -> std::string;

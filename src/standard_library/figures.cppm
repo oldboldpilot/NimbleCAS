@@ -26,6 +26,8 @@ struct LayerForm {
 
 // Registers draw.overlay, which lays figures of one builder over each other.
 auto bind_overlay(Library& library) -> void;
+// Registers draw.animate(figure, variable, from, to), which draws a figure for many values of a variable.
+auto bind_animate(Library& library) -> void;
 
 }  // namespace nimblecas
 
