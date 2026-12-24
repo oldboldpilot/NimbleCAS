@@ -499,7 +499,6 @@ auto Session::referenced_bindings(std::string_view src) const -> Bindings {
             out.push_back(binding);
         }
     }
-    std::ranges::sort(out, {}, &Bindings::value_type::first);
     return out;
 }
 

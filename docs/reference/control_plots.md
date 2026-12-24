@@ -21,7 +21,7 @@ Plots of control theory: Bode, Nyquist, Nichols and singular value plots, root l
 | Name | Purpose |
 | :--- | :--- |
 | `bode_plot(g, how, options)` | The magnitude in decibels above the phase in degrees, over the frequency. |
-| `nichols_plot(g, how, options)` | The magnitude over the phase, with the lines on which the closed loop `g / (1 + g)` has the magnitudes -20 to 12 dB, and the critical point. |
+| `nichols_plot(g, how, options)` | The magnitude over the phase, with the lines on which the closed loop `g / (1 + g)` has the magnitudes -20 to 12 dB, and the critical point. Of a phase that a dead time turns further, ten turns are shown. |
 | `nyquist_plot(g, options)` | The curve from `nimblecas.linear_systems` with arrows along its way, the point -1 and the unit circle. The legend has the encirclements of -1 and the unstable poles of the open and closed loop. |
 | `singular_value_plot(system, how, options)` | The singular values of the frequency response in decibels. |
 | `root_locus_plot(g, how, options)` | The roots of 1 + k g for k from 0 on: a cross at each pole, a circle at each zero, and the asymptotes. |

@@ -104,6 +104,12 @@ auto main() -> int {
                   // 1 / (s + 1) has the size 1 at 0 only: no crossover.
                   t.expect_that(bode_plot(system({1}, {1, 1})), [](const Scene& s) { return !has_text(s, "margin"); }, "none for a lag");
               })
+        .test("a_long_dead_time_is_drawn",
+              [](TestContext& t) {
+                  // At 1e20 the phase is about -1.7e21 degrees, where another turn is lost in the rounding.
+                  const auto late = lti::make_transfer({1}, {1, 1}, 0.0, 0.3).value_or(TransferFunction{});
+                  t.expect_that(nichols_plot(late, {.omega_min = 1.0, .omega_max = 1e20}), [](const Scene& s) { return has_text(s, "-3600"); }, "ten turns");
+              })
         .test("encirclements_are_told",
               [](TestContext& t) {
                   // 2 / (s - 1) with a pole at 1 goes once round -1 counterclockwise, and the closed loop s + 1 is stable.

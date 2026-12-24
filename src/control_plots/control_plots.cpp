@@ -251,8 +251,9 @@ auto nichols_plot(const TransferFunction& g, const FrequencyOptions& how, const 
                     high = std::min(std::max(high, p.magnitude_db), 60.0);
                 }
             }
-            left = 90.0 * std::floor(left / 90.0 - 0.1);
-            right = 90.0 * std::ceil(right / 90.0 + 0.1);
+            // A dead time turns the phase without end: at most ten turns are shown on each side.
+            left = 90.0 * std::floor(std::max(left, -3600.0) / 90.0 - 0.1);
+            right = 90.0 * std::ceil(std::min(right, 3600.0) / 90.0 + 0.1);
             plot::ShapeLayer layer;
             // The open loop t / (1 - t) for t = m e^(i a) on a circle of the closed loop.
             for (const double db : {-20.0, -12.0, -6.0, -3.0, -1.0, 0.5, 1.0, 3.0, 6.0, 12.0}) {

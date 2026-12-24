@@ -158,6 +158,15 @@ stats.mean(1, 2, 3)
                                none->contains("twice") && !three->contains("data-from-cache=\"true\""),
                            "each library its own results");
               })
+        .test("a_cache_minds_the_order_of_the_bindings",
+              [&](TestContext& t) {
+                  // Both first cells leave a = 2 b and b = 3, but only in the second is a bound first, and so b put into it.
+                  const std::string first = "```nimblecas\nb = b\na = 2*b\nb = 3\n```\n```nimblecas\na\n```";
+                  const std::string second = "```nimblecas\na = 2*b\nb = 3\n```\n```nimblecas\na\n```";
+                  DocumentCache cache;
+                  t.expect_that(run_document(first, cache), [](const std::string& html) { return !html.contains("\\(6\\)"); }, "b was bound before a");
+                  t.expect_that(run_document(second, cache), [](const std::string& html) { return html.contains("\\(6\\)"); }, "2 * 3");
+              })
         .test("single_cell_value_and_html",
               [&](TestContext& t) {
                   // A cell that binds x = 2 then evaluates x^2 + 1 -> 5.
