@@ -343,6 +343,25 @@ auto main() -> int {
                   t.expect_that(lookback_price(wide.with_dividend(0.0500001).with_type(OptionType::put), 115.0),
                                 [](double v) { return close(v, 37.1600165472081125, 1e-9); }, "a carry of -1e-7");
               })
+        .test("basket_mc takes nothing but a correlation matrix",
+              [](TestContext& t) {
+                  const std::array<BasketAsset, 2> two{BasketAsset{}, BasketAsset{}};
+                  const auto run = [&](const std::array<double, 4>& c) { return basket_mc(two, c, 200.0, 0.05, 1.0, OptionType::call, 100, 7); };
+                  t.expect(run({1.0, 0.5, 0.4, 1.0}) == std::unexpected(nimblecas::MathError::domain_error), "not symmetric");
+                  t.expect(run({2.0, 0.5, 0.5, 1.0}) == std::unexpected(nimblecas::MathError::domain_error), "a variance of 2");
+                  t.expect(run({1.0, 0.5, 0.5, 1.0}).has_value(), "a correlation");
+              })
+        .test("finite differences for an American put at a negative rate",
+              [](TestContext& t) {
+                  // The strike paid later is worth more, so nobody exercises early: the European price, also
+                  // between the first two nodes, where the value at 0 counts.
+                  const auto put = atm().with_type(OptionType::put).with_rate(-0.1).with_expiry(2.0).with_volatility(0.3);
+                  for (const double spot : {0.5, 100.0}) {
+                      const auto spec = put.with_spot(spot);
+                      t.expect_that(zip_results(fd_pde_price(spec, 800, 200, Exercise::american), black_scholes_price(spec)),
+                                    [](const auto& both) { return close(std::get<0>(both), std::get<1>(both), 0.03); }, std::format("spot {}", spot));
+                  }
+              })
         .test("adversarial inputs are refused on the railway, never a NaN/inf value",
               [](TestContext& t) {
                   // Extreme-parameter overflow must surface as an error, not a NaN price that
