@@ -193,6 +193,14 @@ auto barrier(double v1, double v2, double w1, double w2, double energy) -> fuzz:
         backward = (value - slope / k) / 2.0 * std::exp(ii * k * x);
     }
     const double want = 1 / std::norm(forward);
+    const auto exact = scatter_amplitudes(v, -1, end + 1, energy, {.breakpoints = {0, w1, end}});
+    const bool near_top = std::abs(energy - v1) < 1e-3 || std::abs(energy - v2) < 1e-3;
+    const bool amplitudes = exact.transform([&](const ScatteringAmplitudes& f) {
+        return std::abs(std::norm(f.transmitted) - s->transmission) < 1e-8 && std::abs(std::norm(f.reflected_right) - s->reflection) < 1e-8 && (near_top || (std::abs(f.transmitted - 1.0 / forward) < 1e-7 && std::abs(f.reflected_left - backward / forward) < 1e-7));
+    }) == true;
+    if (!amplitudes) {
+        return "the amplitudes";
+    }
     return holds(close(s->transmission + s->reflection, 1, 1e-9) && close(s->transmission, r->transmission, 1e-9, 1e-8) &&
                      (std::abs(energy - v1) < 1e-3 || std::abs(energy - v2) < 1e-3 || close(s->transmission, want, 1e-8, 1e-7)),
                  show(s->transmission, want));
