@@ -21,17 +21,59 @@ It is a module of its own because nearly every source imports `nimblecas.core`:
 a change of a helper compiles only the sources that import `nimblecas.railway`
 again.
 
-`StepResult<F, R, A...>` is the type that `f` returns for an element of the range
-`R`, after the arguments `A`. The helpers use it in their signatures.
+## Type aliases
 
-## Helpers over ranges and results
+| Name | Definition | Purpose |
+| :--- | :--- | :--- |
+| `StepResult<F, R, A...>` | `std::remove_cvref_t<std::invoke_result_t<F&, A..., std::ranges::range_reference_t<R>>>` | The type that `f` returns when applied to an element of the range `R`, after the arguments `A`. Used in helper signatures. |
 
-The examples come from `tests/railway_tests.cpp`, where `divide(n, d)` returns `Result<double>` and gives
-`division_by_zero` when `d == 0`.
+## Helpers over ranges
 
-**`try_transform(range, f)`** applies `f` to each element. `f` returns a
-`Result`. The result is a `std::vector` of the values in order, or the first
-error. It stops at the first error: no later element is passed to `f`.
+| Function | Signature | Behavior |
+| :--- | :--- | :--- |
+| `try_transform` | `template <std::ranges::input_range R, typename F> [[nodiscard]] constexpr auto try_transform(R&& range, F f) -> std::expected<std::vector<typename StepResult<F, R>::value_type>, typename StepResult<F, R>::error_type>` | Applies `f` to each element. Returns a vector of values in order, or the first error. Stops at the first error; no later element is passed to `f`. Empty range returns an empty vector. |
+| `try_fold` | `template <std::ranges::input_range R, typename T, typename F> [[nodiscard]] constexpr auto try_fold(R&& range, T start, F f) -> StepResult<F, R, T>` | Applies `f(f(start, x0), x1)...` to the range. `f` takes the accumulator by value and returns a `Result` of its type. Stops at the first error. For an empty range returns `start`. |
+| `try_for_each` | `template <std::ranges::input_range R, typename F> constexpr auto try_for_each(R&& range, F f) -> StepResult<F, R>` | Runs `f` on each element for its effect. `f` returns `Result<void>`. Stops at the first error; no element after the error is visited. Empty range returns `Result<void>()` (success). |
+| `try_find_first` | `template <std::ranges::input_range R, typename F> [[nodiscard]] constexpr auto try_find_first(R&& range, F f) -> StepResult<F, R>` | Searches for the first value where `f` returns a value. `f` returns `Result<std::optional<U>>`. Stops when it finds a value or at the first error. Returns `Result<std::optional<...>>` with an empty optional when nothing is found. |
+
+## Helpers over state
+
+| Function | Signature | Behavior |
+| :--- | :--- | :--- |
+| `try_while` | `template <typename T, std::predicate<const T&> P, typename F> [[nodiscard]] constexpr auto try_while(T state, P again, F step) -> std::remove_cvref_t<std::invoke_result_t<F&, T>>` | Iterates a state. `again` is a predicate on the state; `step` takes the state by value and returns a `Result` of the same type. Stops when the predicate fails or at the first error. |
+| `try_repeat` | `template <std::predicate P, typename F> constexpr auto try_repeat(P again, F step) -> std::remove_cvref_t<std::invoke_result_t<F&>>` | Calls `step()` while `again()` holds, for its effect. `step` returns `Result<void>`. Stops at the first error. |
+
+## Helpers over results
+
+| Function | Signature | Behavior |
+| :--- | :--- | :--- |
+| `zip_results` | `template <typename E, typename... Ts> [[nodiscard]] constexpr auto zip_results(std::expected<Ts, E>... results) -> std::expected<std::tuple<Ts...>, E>` | Combines several results into one `std::tuple` of their values. If some argument holds an error, the result holds the error of the first such argument. All arguments are computed when it is called. |
+| `unpacked` | `template <typename F> [[nodiscard]] constexpr auto unpacked(F f)` | Converts a tuple from `zip_results` to separate arguments. Returns a function suitable for `and_then`. |
+| `assign_to` | `template <typename T> [[nodiscard]] constexpr auto assign_to(T& target)` | Stores the value in `target` and returns `Result<void>`. On error, `target` is unchanged. Use at the end of a chain. |
+
+## Arithmetic on `Result<T>`
+
+When `T` has members `add`, `subtract`, `multiply`, `divide`, and `negate` (each returning `T` or `Result<T>`), the following operators work on `Result<T>`:
+
+| Operator | Signatures | Behavior |
+| :--- | :--- | :--- |
+| `operator+` | `const Result<T>& + const Result<T>&`, `const Result<T>& + const T&`, `const T& + const Result<T>&` | Calls `x.add(y)`. Both operands are computed; the first error from the left is the result. |
+| `operator-` | `const Result<T>& - const Result<T>&`, `const Result<T>& - const T&`, `const T& - const Result<T>&` | Calls `x.subtract(y)`. Both operands are computed; the first error from the left is the result. |
+| `operator*` | `const Result<T>& * const Result<T>&`, `const Result<T>& * const T&`, `const T& * const Result<T>&` | Calls `x.multiply(y)`. Both operands are computed; the first error from the left is the result. |
+| `operator/` | `const Result<T>& / const Result<T>&`, `const Result<T>& / const T&`, `const T& / const Result<T>&` | Calls `x.divide(y)`. Both operands are computed; the first error from the left is the result. |
+| `operator-` (unary) | `- const Result<T>&` | Calls `x.negate()`. |
+
+At least one operand must be a `Result` for arithmetic operators. All results are `[[nodiscard]]`.
+
+## Examples
+
+`divide(x, y)` returns a `Result<double>`, with `MathError::division_by_zero` for `y == 0`.
+`Small` holds an `int` and has the members of the arithmetic operators; `divide` drops the
+remainder. Both are defined in `tests/railway_tests.cpp`.
+
+### `try_transform` over a range
+
+Applies a fallible function to each element and collects the results.
 
 ```cpp
 const auto inverse = [](double x) { return divide(1.0, x); };
@@ -39,29 +81,27 @@ const auto all = try_transform(std::array{1.0, 2.0, 4.0}, inverse);      // {1.0
 const auto stopped = try_transform(std::array{1.0, 0.0, 4.0}, inverse);  // division_by_zero
 ```
 
-**`try_fold(range, start, f)`** runs `f(f(start, x0), x1)...`. `f` takes the
-accumulator by value and returns a `Result` of the same type. It stops at the
-first error. For an empty range the result is `start`.
+### `try_fold` over a range
+
+Accumulates a value by applying a function to each element.
 
 ```cpp
 const auto quotient = [](double sum, double x) { return divide(sum, x); };
 const auto left = try_fold(std::array{2.0, 5.0}, 100.0, quotient);  // (100 / 2) / 5 == 10
 ```
 
-**`zip_results(r0, r1, ...)`** combines several results into one
-`std::tuple` of their values. If some argument holds an error, the result holds
-the error of the first such argument. It does not stop early: all arguments are
-already computed when it is called. Where a later step must not run after an
-error, use `and_then` instead.
+### `zip_results` combining independent results
+
+Joins several results computed independently.
 
 ```cpp
 const auto both = zip_results(divide(6.0, 2.0), Result<std::string>{"a"});
 // both holds std::tuple{3.0, std::string{"a"}}
 ```
 
-**`try_for_each(range, f)`** runs `f` on each element for its effect. `f`
-returns a `Result<void>`. It stops at the first error; no element after the
-error is visited.
+### `try_for_each` with side effects
+
+Runs a function on each element for its effect.
 
 ```cpp
 std::vector<double> seen;
@@ -70,10 +110,9 @@ const auto ok = try_for_each(std::array{1.0, 2.0}, keep);           // seen = {1
 const auto stopped = try_for_each(std::array{4.0, 0.0, 8.0}, keep); // division_by_zero
 ```
 
-**`try_find_first(range, f)`** searches for the first value. `f` returns a
-`Result<std::optional<U>>`. It stops when it finds a value or at the first
-error; no element after the find or error is visited. Nothing found is not an
-error.
+### `try_find_first` searching a range
+
+Finds the first element matching a condition.
 
 ```cpp
 const auto small = [](double x) {
@@ -83,14 +122,9 @@ const auto found = try_find_first(std::array{1.0, 2.0, 6.0, 0.0}, small);  // 2.
 const auto none = try_find_first(std::array{1.0, 2.0}, small);             // std::nullopt
 ```
 
-**`try_repeat(again, step)`** calls `step()` while `again()` holds, for its effect
-on what both refer to, and ends with the first error. `step` returns a
-`Result<void>`. It is for loops whose end does not follow from a range: a work
-list, or a search until something is found.
+### `try_while` iterating a state
 
-**`try_while(state, again, step)`** iterates a state. `again` is a predicate on
-the state; `step` takes the state by value and returns a `Result` of the same
-type. It stops when the predicate fails or at the first error.
+Implements iteration with a predicate and step function.
 
 ```cpp
 struct Step { double x; int k; };
@@ -99,28 +133,28 @@ const auto root = try_while(Step{1.0, 0}, [](const Step& s) { return s.k < 3; },
 // Newton's method: 1.0, 1.5, 1.4166..., 1.4142...
 ```
 
-**`unpacked(f)`** converts a tuple from `zip_results` to separate arguments. It
-returns a function suitable for `and_then`.
+### `unpacked` converting a tuple
+
+Uses the tuple from `zip_results` as arguments to a function.
 
 ```cpp
 const auto ratio = zip_results(divide(6.0, 2.0), divide(8.0, 2.0))
     .and_then(unpacked(divide));  // 3 / 4 = 0.75
 ```
 
-**`assign_to(target)`** stores the value in `target` and returns `Result<void>`.
-On error, `target` is unchanged. Use at the end of a chain.
+### `assign_to` storing a result
+
+Stores a successful result in a variable; on error the variable is unchanged.
 
 ```cpp
 double kept = 5.0;
 divide(1.0, 4.0).transform(assign_to(kept));  // kept = 0.25
-divide(1.0, 0.0).transform(assign_to(kept));  // kept still 0.25; error propagates
+divide(1.0, 0.0).transform(assign_to(kept));  // an error; kept is still 0.25
 ```
 
-**Arithmetic on the railway:** `operator+`, `operator-`, `operator*`,
-`operator/`, and unary `operator-` on `Result<T>` compose when `T` has members
-`add`, `subtract`, `multiply`, `divide`, and `negate` (each returning `T` or
-`Result<T>`). At least one operand must be a `Result`. Both operands are
-computed; the first error from the left is the result.
+### Arithmetic on `Result<T>`
+
+Composes arithmetic operations when at least one operand is a `Result`.
 
 ```cpp
 const auto two = Small{2}, nine = Small{9};
@@ -150,8 +184,7 @@ const auto r3 = -(nine.add(two) / two);                // {-5}: -(11 / 2)
   a function that takes multiple parameters.
 - `assign_to` stores the value of a successful result at the end of a chain; on
   error the target is unchanged.
-- `operator+`, `operator-`, `operator*`, `operator/`, and unary `operator-` on
-  `Result<T>` compose arithmetic when at least one operand is a result, with the
+- Arithmetic operators on `Result<T>` compose when at least one operand is a result, with the
   first error from the left as the result.
 
 ## Errors

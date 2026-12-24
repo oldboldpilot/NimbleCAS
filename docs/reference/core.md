@@ -5,12 +5,11 @@
 Source: `src/core/core.cppm`
 
 The foundation module. It exports the error model (`MathError`, `Result<T>`,
-`make_error`), the
-copy-on-write pointer (`CowPtr<T>`), the `cache_line_size` alignment constant,
-and four small helpers: `as`, `get_ref`, `environment_variable` and
-`parse_number`. The steps that stop at the first error, such as `try_transform`
-and `zip_results`, are in [`nimblecas.railway`](railway.md). `Expr` in [`nimblecas.symbolic`](symbolic.md) holds its node in a
-`CowPtr`.
+`make_error`), the copy-on-write pointer (`CowPtr<T>`), the `cache_line_size`
+alignment constant, and four small helpers: `as`, `get_ref`, `environment_variable`
+and `parse_number`. Steps that stop at the first error, such as `try_transform`,
+`try_fold`, and `zip_results`, are in [`nimblecas.railway`](railway.md). `Expr` in
+[`nimblecas.symbolic`](symbolic.md) holds its node in a `CowPtr`.
 
 ```cpp
 import nimblecas.core;
