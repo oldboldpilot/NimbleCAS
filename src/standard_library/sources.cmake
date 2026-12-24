@@ -262,6 +262,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_quantities.cpp
   src/standard_library/bind_quantum.cpp
   src/standard_library/bind_quantum_states.cpp
+  src/standard_library/bind_random_matrices.cpp
   src/standard_library/bind_random_tests.cpp
   src/standard_library/bind_random_variables.cpp
   src/standard_library/bind_ratint.cpp
@@ -629,6 +630,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_quantities
   nimblecas_quantum
   nimblecas_quantum_states
+  nimblecas_random_matrices
   nimblecas_random_tests
   nimblecas_random_variables
   nimblecas_ratint
