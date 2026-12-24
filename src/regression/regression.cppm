@@ -38,7 +38,7 @@ struct GlmSpec {
     std::vector<double> weights{};
     // Added to the linear predictor, or empty.
     std::vector<double> offset{};
-    int max_iterations{200};
+    int max_iterations{200};  // 1 to 100000
 };
 
 struct GlmFit {

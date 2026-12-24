@@ -580,7 +580,8 @@ auto subshift_zeta_denominator(std::span<const std::uint32_t> adjacency, std::si
         // Faddeev and LeVerrier: c_k = -trace(A M_k) / k, M_{k+1} = A M_k + c_k I.
         Out c{BigInt::from_i64(1)};
         Big m = a;
-        return try_for_each(std::views::iota(1UZ, std::max<std::size_t>(1, symbols + 1)), [&](std::size_t k) -> Result<void> {
+        return try_for_each(std::views::iota(0UZ, symbols), [&](std::size_t before) -> Result<void> {
+            const std::size_t k = before + 1;
             return trace(m).negate().divmod(BigInt::from_i64(static_cast<std::int64_t>(k))).transform([&](const auto& quotient) {
                 c.push_back(quotient.first);
                 for (std::size_t i = 0; i < symbols; ++i) {

@@ -77,6 +77,10 @@ private:
     std::vector<FourierTerm> terms_;
 };
 
+// The largest order of the series here: beyond it they are refused with not_implemented. The
+// coefficients leave the fractions of 64-bit integers (overflow) long before that.
+inline constexpr std::size_t kMaxSeriesOrder = 1000;
+
 // J_n(s e) as an exact power series in e through e^order (order + 1 coefficients):
 // J_n(x) = Σ_m (-1)^m (x/2)^(n+2m) / (m! (n+m)!), and J_{-n} = (-1)^n J_n.
 [[nodiscard]] auto bessel_j_series(std::int64_t n, std::int64_t s, std::size_t order)
@@ -103,6 +107,7 @@ private:
 // bounds every omitted harmonic by Kapteyn's |J_s(s e)| <= q^s. Valid for 0 <= e < 1
 // (domain_error otherwise). The e-power series itself converges uniformly in M only below
 // the Laplace limit e = 0.6627434193...; past it the bound is still true but grows with N.
+// not_implemented for an order above a million.
 [[nodiscard]] auto eccentric_anomaly_remainder_bound(std::size_t order, double e)
     -> Result<double>;
 

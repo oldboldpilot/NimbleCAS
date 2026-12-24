@@ -571,7 +571,7 @@ auto fit_glm(const RealMatrix& x, std::span<const double> y, const GlmSpec& spec
     const std::size_t p = x.cols();
     const auto bad = [] { return make_error<GlmFit>(MathError::domain_error); };
     if (p == 0 || y.size() != n || !x.finite() || !allowed(spec.family, spec.link) ||
-        spec.max_iterations < 1 || (!spec.weights.empty() && spec.weights.size() != n) ||
+        spec.max_iterations < 1 || spec.max_iterations > 100'000 || (!spec.weights.empty() && spec.weights.size() != n) ||
         (!spec.offset.empty() && spec.offset.size() != n) || !finite_values(spec.offset) ||
         !finite_values(spec.weights) ||
         std::ranges::any_of(spec.weights, [](double w) { return w < 0.0; }) ||

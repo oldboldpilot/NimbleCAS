@@ -96,6 +96,9 @@ template <typename T>
 [[nodiscard]] auto norm(const typename T::FieldPolynomial& g, std::int64_t degree) -> Result<typename T::Polynomial> {
     using Number = T::Number;
     using Polynomial = T::Polynomial;
+    if (degree > 100'000) {
+        return make_error<Polynomial>(MathError::not_implemented);  // as many resultants
+    }
     const auto nodes = std::views::iota(std::int64_t{0}, degree + 1) | std::views::transform([](std::int64_t k) { return Number::from_int(alternating(k)); }) | std::ranges::to<std::vector>();
     const auto value_at = [&](const Number& x) {
         std::vector<Number> powers{Number::from_int(1)};

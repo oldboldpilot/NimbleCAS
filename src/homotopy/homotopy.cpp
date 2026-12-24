@@ -495,6 +495,9 @@ auto coboundary(const SimplicialSet& x, const Cochain& u, std::size_t p) -> Resu
     if (u.size() != x.count(p)) {
         return make_error<Cochain>(MathError::domain_error);
     }
+    if (std::cmp_greater(p, x.top())) {
+        return Cochain{};  // no simplices above the top, and p + 1 may not fit
+    }
     Cochain out(x.count(p + 1), 0);
     return try_for_each(std::views::iota(0UZ, out.size()), [&](std::size_t s) -> Result<void> {
         const auto simplex = SimplexRef::nondegenerate(p + 1, s);

@@ -687,8 +687,9 @@ auto exp(const Padic& x) -> Result<Padic> {
     // The term i has valuation >= i (w - 1/(p-1)) >= i (w (p-1) - 1) / (p-1); it is below the
     // precision no longer once i reaches precision (p-1) / (w (p-1) - 1).
     const auto w = static_cast<std::uint64_t>(x.is_zero() ? k : *x.valuation());
+    // For a large p that product may not fit, and 1/(p-1) is less than the rounding up.
     const std::uint64_t terms =
-        precision * (p - 1) / (w * (p - 1) - 1) + 2;
+        p > (std::uint64_t{1} << 32U) ? precision / w + 3 : precision * (p - 1) / (w * (p - 1) - 1) + 2;
     const std::uint64_t extra = factorial_valuation(terms, p) + 1;
     const BigInt modulus = power_of(p, precision + extra);
     // sum of x^k / k!, with the p-part of k! divided out of x^k exactly.

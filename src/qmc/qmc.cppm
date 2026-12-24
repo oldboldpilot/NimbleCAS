@@ -38,6 +38,14 @@ import nimblecas.parallel;  // deterministic, order-preserving fork-join runtime
 
 export namespace nimblecas {
 
+// Limits for the work, beyond which the functions below refuse with not_implemented: the
+// coordinates of one Halton or Hammersley point, the coordinates of all the points that an
+// integral asks for (N * dimension * replications), and the points of parallel_qmc_integrate,
+// which keeps all the values.
+inline constexpr std::size_t kMaxQmcDimension = 100'000;
+inline constexpr std::uint64_t kMaxQmcCoordinates = std::uint64_t{1} << 40U;
+inline constexpr std::uint64_t kMaxParallelPoints = std::uint64_t{1} << 28U;
+
 // ---------------------------------------------------------------------------
 // Utility: exact Rational -> double view (num/den in IEEE-754). Pure.
 // ---------------------------------------------------------------------------

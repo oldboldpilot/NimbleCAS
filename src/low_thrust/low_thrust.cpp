@@ -354,7 +354,7 @@ auto minimum_energy_control(const ControlDynamics& f, std::span<const double> x0
     const std::size_t n = x0.size();
     if (!f || n == 0 || n > 20 || x1.size() != n || controls == 0 || controls > 10 || !finite(duration) ||
         !(duration > 0.0) || options.segments == 0 || options.segments > 40 || options.degree < 2 ||
-        options.degree > 12 || !(options.tolerance > 0.0) || !std::ranges::all_of(x0, finite) ||
+        options.degree > 12 || options.iterations > 10'000 || !(options.tolerance > 0.0) || !std::ranges::all_of(x0, finite) ||
         !std::ranges::all_of(x1, finite)) {
         return make_error<Out>(MathError::domain_error);
     }
@@ -378,7 +378,8 @@ auto minimum_energy_control(const ControlDynamics& f, std::span<const double> x0
         }
         const std::size_t size = at.unknowns() + at.equations();
         Values multiplier(at.equations(), 0.0);
-        return try_find_first(std::views::iota(1UZ, std::max<std::size_t>(1, options.iterations + 1)), [&](std::size_t iteration) -> Result<std::optional<Out>> {
+        return try_find_first(std::views::iota(0UZ, options.iterations), [&](std::size_t before) -> Result<std::optional<Out>> {
+            const std::size_t iteration = before + 1;
             return linearise(f, at, mesh, z, x0, x1, options.degree).and_then([&](const auto& now) -> Result<std::optional<Out>> {
                 // [H J'; J 0] [step; multiplier] = [-H z; -c], H the weights of the controls.
                 DenseMatrix kkt(size, size);

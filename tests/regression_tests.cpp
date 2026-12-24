@@ -203,6 +203,10 @@ auto main() -> int {
                       t.expect(fit && close(fit->log_likelihood, expected, 1e-12),
                                std::format("negative binomial, shape {}", shape));
                   }
+                  t.expect(fit_glm(one, y, {.family = GlmFamily::poisson, .link = GlmLink::log, .max_iterations = 100'000}).has_value() &&
+                               fit_glm(one, y, {.family = GlmFamily::poisson, .link = GlmLink::log, .max_iterations = std::numeric_limits<int>::max()}) ==
+                                   std::unexpected(MathError::domain_error),
+                           "the most iterations, and more");
                   // The mean of the responses is the estimate, however small one of them is.
                   const auto tiny = fit_glm(one, Values{1e-20, 1, 2, 3, 4, 5},
                                             {.family = GlmFamily::gamma, .link = GlmLink::log});
