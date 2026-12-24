@@ -164,6 +164,23 @@ auto filters(TestContext& t) -> void {
     }
 }
 
+// Directions and readings by hand, for a triangle of sides 3, 4 and 5.
+auto readings(TestContext& t) -> void {
+    const double pi = std::numbers::pi;
+    t.expect_that(line_of_sight_direction(pi / 6.0, pi / 4.0), [](const Vec3& v) { return gap(v, {std::sqrt(6.0) / 4.0, std::sqrt(2.0) / 4.0, std::sqrt(0.5)}) <= 1e-15; }, "right ascension and declination");
+    const State state{{4.0, 5.0, 7.0}, {1.0, 0.0, 2.0}};
+    const auto reads = [&](Measurement kind, double first, double second) {
+        Observation o{};
+        o.kind = kind;
+        o.station = {1.0, 1.0, 7.0};  // 3 and 4 away
+        o.station_velocity = {0.0, 1.0, 0.0};
+        t.expect_that(predicted_observation(state, o), [&](const std::array<double, 2>& v) { return std::abs(v[0] - first) <= 1e-15 && std::abs(v[1] - second) <= 1e-15; }, "a reading");
+    };
+    reads(Measurement::range, 5.0, 0.0);
+    reads(Measurement::range_rate, (3.0 * 1.0 + 4.0 * -1.0) / 5.0, 0.0);
+    reads(Measurement::direction, std::atan2(4.0, 3.0), 0.0);
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -172,5 +189,6 @@ auto main() -> int {
         .test("angles only", angles_only)
         .test("batch least squares", least_squares)
         .test("filters", filters)
+        .test("readings", readings)
         .run();
 }
