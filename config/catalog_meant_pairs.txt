@@ -40,3 +40,9 @@ big_ball.from_double * an exact ball of a double, or a failure in the ball; the 
 big_ball.power_of_two quantities.* a bound 2^e of an error, not a power of a unit
 big_ball.scaled * a ball times 2^n with its bound, not the decimal places of a number
 mittag_leffler.mittag_leffler fractional.mittag_leffler the sum of given principal parts, not the function E_(a,b)
+big_zeta.to_precision bigfloat.BigFloat::precision repeats a computation until its bound is small, not the precision of a number
+big_zeta.* special.* any number of digits with a proved bound, for complex balls; the other is fast, in double precision
+big_zeta.* zeta_functions.* any number of digits with a proved bound, for complex balls; the other is fast, in double precision
+big_complex.complex_ball homology.* a complex number with a bound of its error, not a ball of topology
+big_complex.ComplexArithmetic big_ball.Arithmetic the same operations for complex balls, made of the real ones
+euler_constants.big_prime_zeta euler_products.prime_zeta any number of digits with a proved bound; the other is fast, in double precision
