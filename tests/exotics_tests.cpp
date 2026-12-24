@@ -290,6 +290,26 @@ auto main() -> int {
                       t.expect(mcb.price > 0.0 && std::isfinite(mcb.price), "two-asset basket positive");
                   });
               })
+        .test("an argument that is not a finite number is refused",
+              [](TestContext& t) {
+                  for (const double bad : {std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()}) {
+                      const std::array specs{atm().with_spot(bad), atm().with_strike(bad), atm().with_rate(bad), atm().with_dividend(bad),
+                                             atm().with_volatility(bad), atm().with_expiry(bad)};
+                      for (std::size_t i = 0; i < specs.size(); ++i) {
+                          const OptionSpec& s = specs.at(i);
+                          const auto refused = [&](const nimblecas::Result<double>& r, std::string_view what) {
+                              t.expect(r == std::unexpected(nimblecas::MathError::domain_error), std::format("{}, field {}, {}", what, i, bad));
+                          };
+                          refused(crr_binomial(s, 10, Exercise::american), "crr_binomial");
+                          refused(barrier_analytic(s, 90.0, Barrier::down, false), "barrier_analytic");
+                          refused(fd_pde_price(s, 20, 5, Exercise::european), "fd_pde_price");
+                          refused(chooser_price(s, 0.5), "chooser_price");
+                          if (i != 1) { refused(lookback_price(s), "lookback_price"); refused(geske_compound(s, 5.0, 100.0, 0.5), "geske_compound"); }
+                      }
+                      t.expect(margrabe_exchange(bad, 90.0, 0.0, 0.0, 0.2, 0.3, 0.5, 1.0) == std::unexpected(nimblecas::MathError::domain_error), "margrabe_exchange");
+                      t.expect(kirk_spread(100.0, 90.0, bad, 0.05, 0.0, 0.0, 0.2, 0.3, 0.5, 1.0) == std::unexpected(nimblecas::MathError::domain_error), "kirk_spread");
+                  }
+              })
         .test("adversarial inputs are refused on the railway, never a NaN/inf value",
               [](TestContext& t) {
                   // Extreme-parameter overflow must surface as an error, not a NaN price that
