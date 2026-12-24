@@ -750,7 +750,13 @@ auto constrained_efficient_portfolio(std::span<const std::vector<double>> cov,
     }
     std::vector<LinCon> eqs;
     eqs.push_back({std::vector<double>(n, 1.0), 1.0});
-    eqs.push_back({std::vector<double>(mean_returns.begin(), mean_returns.end()), target_return});
+    const auto [least, most] = std::ranges::minmax(mean_returns);
+    if (most - least > 1e-13 * largest(mean_returns)) {
+        eqs.push_back({std::vector<double>(mean_returns.begin(), mean_returns.end()), target_return});
+    } else if (std::abs(target_return - most) > 1e-9 * std::abs(most)) {
+        // Every portfolio returns the same, so that a second equation would repeat the first.
+        return make_error<FrontierPoint>(MathError::domain_error);
+    }
     auto w = solve_box_qp(cov, eqs, upper, lower);
     if (!w) { return make_error<FrontierPoint>(w.error()); }
     double ret = 0.0;

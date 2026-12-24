@@ -142,7 +142,8 @@ struct LinProgResult {
                                             std::span<const double> lower = {})
     -> Result<std::vector<double>>;
 // Minimum-variance box-constrained portfolio achieving `target_return` (adds the equality
-// mu . w = target_return). Infeasible target under the box -> domain_error.
+// mu . w = target_return). Infeasible target under the box -> domain_error. When all assets have
+// the same mean return, as one asset alone has, that is the only target.
 [[nodiscard]] auto constrained_efficient_portfolio(std::span<const std::vector<double>> cov,
                                                    std::span<const double> mean_returns,
                                                    double target_return,
