@@ -5771,6 +5771,18 @@ target_link_libraries(painleve_transformations_tests PRIVATE nimblecas_painleve_
 add_test(NAME painleve_transformations_tests COMMAND painleve_transformations_tests)
 nimblecas_add_fuzz(painleve_transformations nimblecas_painleve)
 
+# ---- nimblecas.big_elementary : elementary functions of a complex number to any precision ----
+add_library(nimblecas_big_elementary ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_big_elementary PUBLIC
+  FILE_SET CXX_MODULES FILES src/big_elementary/big_elementary.cppm)
+target_sources(nimblecas_big_elementary PRIVATE src/big_elementary/big_elementary.cpp)
+target_link_libraries(nimblecas_big_elementary
+  PUBLIC nimblecas_core nimblecas_bigfloat std_module PRIVATE nimblecas_bigint nimblecas_big_ball)
+add_executable(big_elementary_tests tests/big_elementary_tests.cpp)
+target_link_libraries(big_elementary_tests PRIVATE nimblecas_big_elementary nimblecas_bigfloat nimblecas_testing std_module)
+add_test(NAME big_elementary_tests COMMAND big_elementary_tests)
+nimblecas_add_fuzz(big_elementary nimblecas_bigfloat nimblecas_bigint nimblecas_widefloat)
+
 # ---- nimblecas.big_ball : real numbers of any precision with a bound of their error ----
 add_library(nimblecas_big_ball ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_big_ball PUBLIC
