@@ -713,6 +713,50 @@ orbit_normal_form	auto orbit_normal_form(const SymbolicSystem& system, std::span
 DoubledOrbit	struct DoubledOrbit		!	1parameter 1period 1point
 switch_to_doubled_orbit	auto switch_to_doubled_orbit(const SymbolicSystem& system, std::span<const double> point, double period, std::span<const double> parameters, std::size_t which, double amplitude) -> Result<DoubledOrbit>	At a period doubling of the orbit (point, period): an orbit of about twice the period, `amplitude` away from `point` along the critical eigenvector. domain_error if |amplitude| exceeds 1 + |point|.	!	1branch 1most 1onto 1provid
 continue_periodic_orbits	auto continue_periodic_orbits(const SymbolicSystem& system, std::span<const double> point, double period, std::span<const double> parameters, std::size_t which, const ContinuationOptions& options = {}) -> Result<OrbitBranch>	Follow a periodic orbit of the flow by shooting in (point, period, parameter).	!)text",
+R"text(big_ball	docs/reference/big_ball.md	Real numbers of any precision with a bound of their error, and the elementary functions of them.	Exact and wide arithmetic	tests/big_ball_tests.cpp tests/fuzz/big_ball_fuzz.cpp	The bound is part of every result. A result that fits into the bits and is known exactly has the radius 0: the root of a square, a quotient without rest, exp(0), log(1), sin(pi n). With an exact argument the radius is at most 2^-(bits - 12) of the value in the tests; near a zero of sin and cos it is that of a number of size 1, so that the caller asks for more bits there. An exact 0 has a sign, as in IEEE 754. A wide ball can give a lost result where a sharper analysis would still give a bound: exp and sincos need a radius below 1/2, and log a ball that stays clear of 0. ...	2about 3accurac 2argument 2arithmet 7ball 2below 2beyond 5big 2bigfloat 4bit 2both 4bound 2caller 2certain 2co 6error 4exact 3exp 3exponent 4failur 3lost 3middl 4nimbleca 4not 4pi 5radius 4round 4sign 3sin 4zero
+	
+Radius	struct Radius	An upper bound m 2^e with m < 2^32, which every maker of one has to keep: every operation rounds up.	!	1error 1exponent 1test 1zero
+Radius::is_zero	auto is_zero() const noexcept -> bool		!	132 1bound 1error 1exponent 1test 1upper
+Radius::top	auto top() const noexcept -> std::int64_t	An e' with m 2^e < 2^e'.	!	132 1binar 1bound 1error 1exponent 1less 1magnitud 1test 1than 1upper 1zero
+power_of_two	auto power_of_two(std::int64_t e) -> Radius		!	1radius
+Ball	struct Ball	A number within r of m 2^e. An exact 0 has a sign, as in IEEE 754. `lost` says that nothing is known but that more bits may help, and `failure` that they do not.	!	1bound 1error 1flag 1middl 1precis 1radius 1real 1stat 1their 1zero
+Ball::exact_zero	auto exact_zero() const -> bool		!	1fail 1lost 1neither 1nor
+Ball::usable	auto usable() const -> bool		!	1exact 1fail 1lost 1neither 1nor 1zero
+Ball::top	auto top() const -> std::int64_t	|m 2^e| < 2^top().	!	132 1binar 1bound 1error 1exponent 1less 1magnitud 1test 1than 1upper 1zero
+Ball::has_sign	auto has_sign() const -> bool	Whether the sign is certain; an exact 0 has its own.	!
+Ball::negative	auto negative() const -> bool		!	1exact 1middl 1sign 1zero
+whole	auto whole(std::int64_t v) -> Ball		!	1ball 1error 1integer 1no
+whole	auto whole(BigInt v) -> Ball		!	1ball 1error 1integer 1no
+from_double	auto from_double(double v) -> Ball		!	1ball 1exact 1failur 1finit 1if 1not
+from_bigfloat	auto from_bigfloat(const BigFloat& v) -> Ball		!	1ball 1exact
+fails	auto fails(MathError e) -> Ball		!	1ball 1carry 1error
+magnitude	auto magnitude(Ball a) -> Ball		!	1absolut
+with_sign	auto with_sign(Ball a, bool negative) -> Ball		!	1ball 1request
+scaled	auto scaled(Ball a, std::int64_t n) -> Ball		!	1ball
+widened	auto widened(Ball a, const Radius& r) -> Ball	The ball about a's middle with the radius a.r + r.	!
+Bounded	struct Bounded	The middle, exactly, and the radius. The failure of the ball, or not_converged when it is lost.	!	1both 1error 1field 1if 1struct 1usabl
+to_bigfloat	auto to_bigfloat(const Ball& a) -> Result<Bounded>		!	1ball 1error 1exact 1if 1not 1them 1they 1usabl
+SineCosine	struct SineCosine		!	1argument 1both 1exact 1failur 1field 1struct 1their 1zero
+Arithmetic	class Arithmetic	Arithmetic with a number of bits, at least 8. A result that fits into them and is known exactly has the radius 0.	!	1ball 1below 1error 1hold 1no 1oper 1travel
+Arithmetic::add	auto add(const Ball& a, const Ball& b) const -> Ball		!	1sum
+Arithmetic::subtract	auto subtract(const Ball& a, const Ball& b) const -> Ball		!	1differenc
+Arithmetic::multiply	auto multiply(const Ball& a, const Ball& b) const -> Ball		!	1product
+Arithmetic::divide	auto divide(const Ball& a, const Ball& b) const -> Ball		!	1exact 1failur 1quotient
+Arithmetic::sqrt	auto sqrt(const Ball& a) const -> Ball		!	1failur 1root 1squar
+Arithmetic::square	auto square(const Ball& a) const -> Ball		!	1product
+Arithmetic::exp	auto exp(const Ball& x) const -> Ball		!	158 160 1analyz 1argument 1ball 1beyond 1bound 1exact 1exponent 1exponenti 1quotient 1rest 1root 1sharper 1squar 1still
+Arithmetic::expm1	auto expm1(const Ball& x) const -> Ball		!	1exponenti
+Arithmetic::sinh	auto sinh(const Ball& x) const -> Ball		!	1hyperbol
+Arithmetic::cosh	auto cosh(const Ball& x) const -> Ball		!	1hyperbol
+Arithmetic::log	auto log(const Ball& x) const -> Ball		!	1argument 1ball 1below 1clear 1exact 1failur 1logarithm 1otherwis 1quotient 1radius 1rest 1root 1squar 1stay 1without
+Arithmetic::log1p	auto log1p(const Ball& x) const -> Ball		!	1logarithm
+Arithmetic::sincos	auto sincos(const Ball& x) const -> SineCosine		!	158 160 1argument 1ball 1below 1beyond 1both 1clear 1exponent 1failur 1radius 1stay
+Arithmetic::sincos_pi	auto sincos_pi(const Ball& x) const -> SineCosine		!	1exact 1their 1zero
+Arithmetic::atan2	auto atan2(const Ball& y, const Ball& x) const -> Ball		!	1angl
+Arithmetic::pi	auto pi() const -> Ball		!	165000 1about 1beyond 1bit 1constant 1them
+Arithmetic::ln2	auto ln2() const -> Ball		!	165000 1about 1beyond 1bit 1constant 1ln 1them
+Rounded	struct Rounded	m 2^e, |m 2^e| of a ball rounded to `prec` bits and to a multiple of 2^lowest, ties to even.	!	1integer 1struct
+decided	auto decided(const Ball& a, std::int64_t prec, std::int64_t lowest, bool patient) -> std::optional<Rounded>	Nothing when the bound does not decide. With `patient` false a ball around a point half way between two results, with a radius below 2^-(prec + 1000) of it, is taken for that point: for numbers that can be algebraic, when more bits do not help.	!	1caller 1certain 1enough 1even 1repeat 1round 1tak 1tell 1tie)text",
 R"text(bigalgnum	docs/reference/bigalgnum.md	`BigNumberField`/`BigAlgebraicNumber` — number-field arithmetic over `BigRational` (residues mod a minimal polynomial); the unbounded mirror of `algnum`.	Algebra	tests/bigalgnum_tests.cpp tests/fuzz/bigalgnum_fuzz.cpp	Exact over an unbounded rational tier — only pow bounds its size. Add, subtract, negate, scale, multiply, norm, and trace only combine BigRational magnitudes. create() does not prove irreducibility. No bignum factoring layer exists at this tier, so a reducible modulus is silently accepted. Honesty is enforced at inverse() instead. A residue that is a zero divisor against a reducible modulus yields a non-unit ext_gcd (degree >= 1), which surfaces as MathError::division_by_zero — never a fabricated inverse.	4algebra 4algnum 5big 4bigalgn 3bignum 3bigratpo 3coefficient 3combin 3degr 3divis 3domain 4element 6error 3factor 6field 4honest 3int64 4inver 5math 4md 3modulus 3monic 3neg 4nimbleca 4over 4overflow 6rational 4residu 4unbound 5zero
 	
 BigNumberField	class BigNumberField	BigNumberField — a simple algebraic extension Q(alpha) = Q[x]/(m(x)) over BigRational. Constructed from a minimal polynomial m of degree d >= 1 (a non-monic m is normalised to monic; a zero or constant m is rejected). Acts as the factory for its elements and carries the modulus their arithmetic reduces by.	!
@@ -824,17 +868,20 @@ rational_eigenvalues	auto rational_eigenvalues(const BigMatrix& a) -> Result<std
 R"text(bigfactor	docs/reference/bigfactor.md	`factor_over_Q` over `BigRationalPoly` (Yun → Kronecker) — the overflow-free mirror of `factor`, `not_implemented` past its search budget.	Algebra	tests/bigfactor_tests.cpp tests/fuzz/bigfactor_fuzz.cpp	MathError::overflow is never produced. Every arithmetic step is exact BigInt / BigRational / BigRationalPoly work, unbounded by construction. The bounded steps are honestly named not_implemented, not a wrong answer. The input is refused when its degree exceeds kMaxFactorDegree (64) or its coefficients together exceed kMaxFactorBits (8000) bits. The subset search is capped at 65536 candidates per square-free factor. Exceeding any cap returns MathError::not_implemented rather than a silently incomplete or heuristic factorization. The zero polynomial is domain_error (every value is a root); ...	3arithmet 4big 4bigfactor 3bigratpo 4bit 3boundar 4coefficient 4degr 6error 3every 4exact 3exc 7factor 4fre 4honest 3implement 4int64 4math 4max 4md 3never 5nimbleca 4not 5over 4overflow 5polynomi 4rational 4squar 5unbound 4work
 	
 factor_over_Q	auto factor_over_Q(const BigRationalPoly& p) -> Result<std::vector<std::pair<BigRationalPoly, std::int64_t>>>	Factor p into irreducible factors over Q. Returns (irreducible_factor, multiplicity) pairs whose product, each factor raised to its multiplicity, equals the PRIMITIVE PART of the integer polynomial obtained from p by clearing denominators -- i.e. p up to a nonzero rational constant. Each returned factor is a primitive integer polynomial (content 1) with a positive leading coefficient, lifted into Q[x], and irreducible over Q. Factors are returned in no particular order. The zero polynomial is MathError::domain_error (every value is a root); a nonzero constant yields an empty list (no non-unit factors). An input whose factorization would exceed the budgets above returns MathError::not_implemented.	!	+ 2divisor 1either 6factor 4fre 1fully 3irreducibl 3list 1narrow 2over 4polynomi 4squar 2their 1wher 1work)text",
-R"text(bigfloat	docs/reference/bigfloat.md	Arbitrary-precision software binary float on a `BigInt` mantissa; correctly-rounded add/mul/div/sqrt with guard/round/sticky ties-to-even.	Exact and wide arithmetic	tests/bigfloat_tests.cpp tests/fuzz/bigfloat_fuzz.cpp		4arithmet 4auto 6big 4bigfloat 3bigint 6bit 4canon 3compar 4const 3cor 3decim 3domain 4doubl 6error 4even 5exact 6exponent 5float 4form 4int64 5mantissa 4math 4md 4nearest 4nimbleca 5prec 7precis 7round 4std 4zero
+R"text(bigfloat	docs/reference/bigfloat.md	Arbitrary-precision software binary float on a `BigInt` mantissa; correctly-rounded add/mul/div/sqrt with guard/round/sticky ties-to-even.	Exact and wide arithmetic	tests/bigfloat_tests.cpp tests/fuzz/bigfloat_fuzz.cpp		4arithmet 4auto 6big 4bigfloat 3bigint 3binar 6bit 4canon 3compar 4const 3cor 3decim 3domain 4doubl 6error 4even 5exact 6exponent 6float 4form 4int64 5mantissa 4math 4nearest 4nimbleca 5prec 7precis 7round 4std 4zero
 	
 BigFloat	class BigFloat	BigFloat — value = mantissa * 2^exponent, rounded to `precision` bits. Canonical form: either mantissa == 0 (with exponent 0, the unique zero), or the mantissa is odd (no trailing zero bits) and has at most `precision` significant bits. Equality and ordering therefore compare values, not representations.	!	+ 1addit 4analyz 4arithmet 1batch 5error 1flip 4flo 1infallibl 1insid 1inver 1kernel 1plain 4point 1pur 1reduct 1sign
 BigFloat::from_i64	static auto from_i64(std::int64_t v, std::int64_t prec) -> Result<BigFloat>	The integer v at `prec` bits (exact whenever v fits in `prec` significant bits).	!
 BigFloat::from_bigint	static auto from_bigint(const BigInt& b, std::int64_t prec) -> Result<BigFloat>	The arbitrary-precision integer b at `prec` bits.	!
 BigFloat::from_double	static auto from_double(double d, std::int64_t prec) -> Result<BigFloat>	The IEEE double d converted EXACTLY (a double is itself a dyadic rational) then rounded to `prec` bits. NaN / infinity have no representation -> domain_error.	!
 BigFloat::from_string	static auto from_string(std::string_view text, std::int64_t prec) -> Result<BigFloat>	Parse a decimal literal: optional sign, integer and/or fraction digits, optional e/E exponent (e.g. "-3.14", "1.25e2", ".5", "6E-3"). The decimal value is formed exactly and then rounded to `prec` bits. A malformed literal -> syntax_error.	!
+BigFloat::from_parts	static auto from_parts(const BigInt& m, std::int64_t e, std::int64_t prec) -> Result<BigFloat>	m * 2^e rounded to `prec` bits.	!
 BigFloat::with_precision	auto with_precision(std::int64_t prec) const -> Result<BigFloat>	Re-round this value to a new precision (widen: exact; narrow: round-to-nearest-even).	!	+ 5accurac 5precis 6set
 BigFloat::is_zero	auto is_zero() const noexcept -> bool		!	1canon
 BigFloat::precision	auto precision() const noexcept -> std::int64_t		!	1bit 1budget 1round 1significant
 BigFloat::sign	auto sign() const -> int	-1, 0, or +1.	!
+BigFloat::mantissa	auto mantissa() const noexcept -> const BigInt&	The odd mantissa m and the exponent e with *this == m * 2^e; 0 and 0 for zero.	!	1canon 1wher
+BigFloat::exponent	auto exponent() const noexcept -> std::int64_t		!	1binar 1canon 1wher 1zero
 BigFloat::to_double	auto to_double() const -> double	Nearest double (may overflow to +-inf / underflow to 0 for out-of-range exponents).	!	1bit 1even 1genuin 1low 1not 1perform 1round
 BigFloat::to_string	auto to_string(std::size_t decimal_digits) const -> std::string	Fixed-point decimal with exactly `decimal_digits` fractional digits, rounded to nearest (ties to even). Shows the full carried precision, e.g. 1/3 -> "0.3333...".	!	+ 6digit 6real
 BigFloat::add	auto add(const BigFloat& o, std::int64_t prec) const -> Result<BigFloat>		!	1align 1exact 1exponent 1onc 1round 1smaller 1then
@@ -849,7 +896,7 @@ R"text(bigfrobenius	docs/reference/bigfrobenius.md	Minimal polynomial / invarian
 	
 invariant_factors	auto invariant_factors(const BigMatrix& a) -> Result<std::vector<BigRationalPoly>>	The invariant factors f_1 | f_2 | ... | f_k of A: monic polynomials over Q[x], each dividing the next, in ascending order (f_1 the smallest degree, f_k the minimal polynomial). Their product is the characteristic polynomial, so the degrees sum to n. Computed exactly via the Smith normal form of x*I - A over Q[x] on BigRational, so it NEVER overflows. The 0x0 matrix has no invariant factors (an empty list). Requires a square matrix (domain_error otherwise); not_implemented beyond the work budget above.	!	1non
 minimal_polynomial	auto minimal_polynomial(const BigMatrix& a) -> Result<BigRationalPoly>	The minimal polynomial of A: the monic generator of the ideal of polynomials that annihilate A, equal to the last (largest) invariant factor. For the 0x0 matrix the empty-product convention gives the constant polynomial 1. Requires a square matrix. Exact: overflow cannot arise on this bignum tier. not_implemented beyond the work budget.	!	+ 5characterist 5matrix 5minim 1non 6polynomi)text",
-R"text(bigint	docs/reference/bigint.md	Arbitrary-precision `BigInt` (sign-magnitude base-2³² limbs, Knuth Algorithm-D division) with `gcd`/`pow`/`modpow` for cryptography.	Exact and wide arithmetic	tests/bigint_tests.cpp tests/fuzz/bigint_fuzz.cpp		3add 4arbitrar 4arithmet 4auto 3behavior 6big 3bigint 3cannot 3canon 4const 4divis 4divisor 6error 6exact 4infallibl 6int 5integer 4limb 6magnitud 4math 5neg 4nimbleca 4oper 4order 4overflow 4precis 7sign 4std 4total 6zero
+R"text(bigint	docs/reference/bigint.md	Arbitrary-precision `BigInt` (sign-magnitude base-2³² limbs, Knuth Algorithm-D division) with `gcd`/`pow`/`modpow` for cryptography.	Exact and wide arithmetic	tests/bigint_tests.cpp tests/fuzz/bigint_fuzz.cpp		3add 4arbitrar 4arithmet 4auto 3behavior 6big 3bigint 4const 4divis 4divisor 6error 6exact 4infallibl 6int 5integer 4limb 6magnitud 4math 5neg 4nimbleca 4oper 4order 4overflow 4precis 7sign 4std 4total 4toward 4trunc 7zero
 	
 BigInt	class BigInt	BigInt — an exact signed integer of unbounded magnitude (sign-magnitude).	!	+ 1alway 3analyz 3arithmet 1canon 1ceil 3class 3common 1default 1divis 3divisor 1entir 3error 1factori 1fail 3fract 3greatest
 BigInt::from_i64	static auto from_i64(std::int64_t v) -> BigInt		!	164 1bit 1ever 1exact 1handl 1integer 1neg 1sign 1spac 1without
@@ -868,8 +915,12 @@ BigInt::negate	constexpr auto negate() const -> BigInt		!	1addit 1canon 1inver 1
 BigInt::add	auto add(const BigInt& o) const -> BigInt		!	1addit 1inherit 1larger 1lik 1magnitud 2sign 1smaller 1subtract 1unlik
 BigInt::subtract	auto subtract(const BigInt& o) const -> BigInt		!	1add 1addit 1inherit 1larger 1lik 1magnitud 2sign 1smaller 1unlik
 BigInt::multiply	auto multiply(const BigInt& o) const -> BigInt		!	1exact 1intermedi 1magnitud 1operand 1product 1schoolbook 1sign 1xor 1zero
+BigInt::bit_length	auto bit_length() const noexcept -> std::int64_t	The number of significant bits of |x|, 0 for 0; and the number of zeros below the lowest one bit, 0 for 0.	!
+BigInt::trailing_zeros	auto trailing_zeros() const noexcept -> std::int64_t		!	1below 1bit 1lowest
+BigInt::shifted_left	auto shifted_left(std::uint64_t n) const -> BigInt	x * 2^n, and x / 2^n truncated toward zero like divide. The caller keeps n moderate: the first has n more bits.	!
+BigInt::shifted_right	auto shifted_right(std::uint64_t n) const -> BigInt		!	1toward 1trunc 1zero
 BigInt::divmod	auto divmod(const BigInt& divisor) const -> Result<std::pair<BigInt, BigInt>>	Truncated division toward zero: quotient truncates and the remainder takes the DIVIDEND's sign, so that a == q*divisor + r with |r| < |divisor| exactly. A zero divisor yields MathError::division_by_zero.	!	1ca 1dispatch 1fast 1inherit 1knuth 1limb 1multi 1operand 1path 1singl 1smaller 1than 1trivi 1xor
-BigInt::divide	auto divide(const BigInt& divisor) const -> Result<BigInt>		!	1alon 1divisor 1first 1quotient 1zero
+BigInt::divide	auto divide(const BigInt& divisor) const -> Result<BigInt>		!	1alon 1divisor 1first 1quotient 1toward 1trunc 1zero
 BigInt::mod	auto mod(const BigInt& divisor) const -> Result<BigInt>		!	1alon 1carry 1dividend 1divisor 1remainder 1second 1sign 1zero
 BigInt::pow	auto pow(std::uint64_t exp) const -> BigInt	Exponentiation by squaring; pow(0) == 1 (so 0^0 == 1 by convention here).	!	1but 1enorm 1exact 1infallibl 1may 1never 1overflow
 BigInt::gcd	static auto gcd(const BigInt& a, const BigInt& b) -> BigInt	Non-negative greatest common divisor via the Euclidean algorithm on magnitudes; gcd(0, n) == |n| and gcd(0, 0) == 0.	!	+ 4coprim 4divisibl 4exponent 4extend 4gcd 1ignor 1infallibl 4integer 4lcm 1operand 1sign
