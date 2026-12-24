@@ -6,6 +6,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.matrix;
 import nimblecas.ratpoly;
 import nimblecas.rational_tools;

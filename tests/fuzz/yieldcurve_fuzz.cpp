@@ -7,6 +7,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigrational;
 import nimblecas.finance;
 import nimblecas.widefloat;
