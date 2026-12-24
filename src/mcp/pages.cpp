@@ -348,6 +348,9 @@ constexpr unsigned char page_diagram[] = {
 constexpr unsigned char page_diff[] = {
 #embed "../../docs/reference/diff.md"
 };
+constexpr unsigned char page_difference_green[] = {
+#embed "../../docs/reference/difference_green.md"
+};
 constexpr unsigned char page_diffgeom[] = {
 #embed "../../docs/reference/diffgeom.md"
 };
@@ -566,6 +569,9 @@ constexpr unsigned char page_graph_covers[] = {
 };
 constexpr unsigned char page_graph_enumeration[] = {
 #embed "../../docs/reference/graph_enumeration.md"
+};
+constexpr unsigned char page_graph_green[] = {
+#embed "../../docs/reference/graph_green.md"
 };
 constexpr unsigned char page_graph_measures[] = {
 #embed "../../docs/reference/graph_measures.md"
@@ -1461,6 +1467,9 @@ constexpr unsigned char page_units[] = {
 constexpr unsigned char page_vectorcalc[] = {
 #embed "../../docs/reference/vectorcalc.md"
 };
+constexpr unsigned char page_walk_potentials[] = {
+#embed "../../docs/reference/walk_potentials.md"
+};
 constexpr unsigned char page_wave_mechanics[] = {
 #embed "../../docs/reference/wave_mechanics.md"
 };
@@ -1654,6 +1663,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/designs.md", .bytes = page_designs},
         {.path = "docs/reference/diagram.md", .bytes = page_diagram},
         {.path = "docs/reference/diff.md", .bytes = page_diff},
+        {.path = "docs/reference/difference_green.md", .bytes = page_difference_green},
         {.path = "docs/reference/diffgeom.md", .bytes = page_diffgeom},
         {.path = "docs/reference/diffraction_integrals.md", .bytes = page_diffraction_integrals},
         {.path = "docs/reference/diophantine.md", .bytes = page_diophantine},
@@ -1727,6 +1737,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/graph_connectivity.md", .bytes = page_graph_connectivity},
         {.path = "docs/reference/graph_covers.md", .bytes = page_graph_covers},
         {.path = "docs/reference/graph_enumeration.md", .bytes = page_graph_enumeration},
+        {.path = "docs/reference/graph_green.md", .bytes = page_graph_green},
         {.path = "docs/reference/graph_measures.md", .bytes = page_graph_measures},
         {.path = "docs/reference/graph_operations.md", .bytes = page_graph_operations},
         {.path = "docs/reference/graph_polynomials.md", .bytes = page_graph_polynomials},
@@ -2025,6 +2036,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/umbral.md", .bytes = page_umbral},
         {.path = "docs/reference/units.md", .bytes = page_units},
         {.path = "docs/reference/vectorcalc.md", .bytes = page_vectorcalc},
+        {.path = "docs/reference/walk_potentials.md", .bytes = page_walk_potentials},
         {.path = "docs/reference/wave_mechanics.md", .bytes = page_wave_mechanics},
         {.path = "docs/reference/wavelet_design.md", .bytes = page_wavelet_design},
         {.path = "docs/reference/wavelets.md", .bytes = page_wavelets},

@@ -68,6 +68,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_designs.cpp
   src/standard_library/bind_diagram.cpp
   src/standard_library/bind_diff.cpp
+  src/standard_library/bind_difference_green.cpp
   src/standard_library/bind_diffgeom.cpp
   src/standard_library/bind_diffraction_integrals.cpp
   src/standard_library/bind_diophantine.cpp
@@ -131,6 +132,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_graph_connectivity.cpp
   src/standard_library/bind_graph_covers.cpp
   src/standard_library/bind_graph_enumeration.cpp
+  src/standard_library/bind_graph_green.cpp
   src/standard_library/bind_graph_measures.cpp
   src/standard_library/bind_graph_operations.cpp
   src/standard_library/bind_graph_polynomials.cpp
@@ -343,6 +345,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_umbral.cpp
   src/standard_library/bind_units.cpp
   src/standard_library/bind_vectorcalc.cpp
+  src/standard_library/bind_walk_potentials.cpp
   src/standard_library/bind_wave_mechanics.cpp
   src/standard_library/bind_wavelet_design.cpp
   src/standard_library/bind_wavelets.cpp
@@ -431,6 +434,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_designs
   nimblecas_diagram
   nimblecas_diff
+  nimblecas_difference_green
   nimblecas_diffgeom
   nimblecas_diffraction_integrals
   nimblecas_diophantine
@@ -495,6 +499,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_graph_connectivity
   nimblecas_graph_covers
   nimblecas_graph_enumeration
+  nimblecas_graph_green
   nimblecas_graph_measures
   nimblecas_graph_operations
   nimblecas_graph_polynomials
@@ -710,6 +715,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_unit_arguments
   nimblecas_units
   nimblecas_vectorcalc
+  nimblecas_walk_potentials
   nimblecas_wave_mechanics
   nimblecas_wavelet_design
   nimblecas_wavelets

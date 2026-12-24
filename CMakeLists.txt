@@ -6887,6 +6887,45 @@ target_link_libraries(lattice_green_tests
   PRIVATE nimblecas_lattice_green  nimblecas_core nimblecas_testing std_module)
 add_test(NAME lattice_green_tests COMMAND lattice_green_tests)
 nimblecas_add_fuzz(lattice_green nimblecas_railway)
+# ---- nimblecas.graph_green : Green functions of graphs, exactly ----
+add_library(nimblecas_graph_green ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_graph_green PUBLIC
+  FILE_SET CXX_MODULES FILES src/graph_green/graph_green.cppm)
+target_sources(nimblecas_graph_green PRIVATE src/graph_green/graph_green.cpp)
+target_link_libraries(nimblecas_graph_green
+  PUBLIC nimblecas_bigrational nimblecas_graph nimblecas_graph_operations nimblecas_core std_module
+  PRIVATE nimblecas_bigmatrix nimblecas_railway)
+add_executable(graph_green_tests tests/graph_green_tests.cpp)
+target_link_libraries(graph_green_tests
+  PRIVATE nimblecas_graph_green nimblecas_bigrational nimblecas_graph nimblecas_railway nimblecas_core nimblecas_testing std_module)
+add_test(NAME graph_green_tests COMMAND graph_green_tests)
+nimblecas_add_fuzz(graph_green nimblecas_bigrational nimblecas_graph nimblecas_graph_operations nimblecas_graph_spectra nimblecas_railway)
+# ---- nimblecas.difference_green : Green functions of difference equations, exactly ----
+add_library(nimblecas_difference_green ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_difference_green PUBLIC
+  FILE_SET CXX_MODULES FILES src/difference_green/difference_green.cppm)
+target_sources(nimblecas_difference_green PRIVATE src/difference_green/difference_green.cpp)
+target_link_libraries(nimblecas_difference_green
+  PUBLIC nimblecas_bigrational nimblecas_rsolve nimblecas_core std_module
+  PRIVATE nimblecas_bigmatrix nimblecas_railway)
+add_executable(difference_green_tests tests/difference_green_tests.cpp)
+target_link_libraries(difference_green_tests
+  PRIVATE nimblecas_difference_green nimblecas_bigrational nimblecas_railway nimblecas_rsolve nimblecas_core nimblecas_testing std_module)
+add_test(NAME difference_green_tests COMMAND difference_green_tests)
+nimblecas_add_fuzz(difference_green nimblecas_bigrational nimblecas_railway nimblecas_rsolve)
+# ---- nimblecas.walk_potentials : potentials of random walks ----
+add_library(nimblecas_walk_potentials ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_walk_potentials PUBLIC
+  FILE_SET CXX_MODULES FILES src/walk_potentials/walk_potentials.cppm)
+target_sources(nimblecas_walk_potentials PRIVATE src/walk_potentials/walk_potentials.cpp)
+target_link_libraries(nimblecas_walk_potentials
+  PUBLIC nimblecas_bigrational nimblecas_matrix nimblecas_core std_module
+  PRIVATE nimblecas_bigfloat nimblecas_constants nimblecas_lattice_green nimblecas_railway nimblecas_ratpoly nimblecas_stochastic)
+add_executable(walk_potentials_tests tests/walk_potentials_tests.cpp)
+target_link_libraries(walk_potentials_tests
+  PRIVATE nimblecas_walk_potentials nimblecas_bigrational nimblecas_matrix nimblecas_ratpoly nimblecas_core nimblecas_testing std_module)
+add_test(NAME walk_potentials_tests COMMAND walk_potentials_tests)
+nimblecas_add_fuzz(walk_potentials nimblecas_bigrational nimblecas_matrix nimblecas_railway nimblecas_ratpoly nimblecas_stochastic)
 # ---- nimblecas.connecting_orbits : homoclinic and heteroclinic orbits ----
 add_library(nimblecas_connecting_orbits ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_connecting_orbits PUBLIC
