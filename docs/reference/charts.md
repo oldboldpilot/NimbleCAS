@@ -141,6 +141,8 @@ Times are days since 1970-01-01, with fractions, between the years -9999 and 999
 This example plots bars side by side, with each value at its bar:
 
 ```cpp
+import nimblecas.plot;
+
 using namespace nimblecas::charts;
 const std::vector<Series> sales{
     {"north", {3, 5, 2, 4}},
@@ -158,6 +160,8 @@ const auto scene = bar_groups(sales, quarters, {.numbers = true}, options);
 This example plots a dendrogram of hierarchical clustering:
 
 ```cpp
+import nimblecas.multivariate;
+
 using namespace nimblecas::charts;
 // Observations 0 to 3; the merge i makes the cluster 4 + i.
 const std::vector<ClusterMerge> merges{{0, 1, 1.5, 2}, {2, 3, 2.1, 2}, {4, 5, 3.4, 4}};

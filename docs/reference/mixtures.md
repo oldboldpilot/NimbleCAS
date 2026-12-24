@@ -81,6 +81,13 @@ The tests use the helper `near` and the alias `Values`, defined at the top of `t
 checks that the sizes agree and that each entry is within the tolerance. The lines below are copied from the `low pressure` test:
 
 ```cpp
+using Values = std::vector<double>;
+
+auto near(TestContext& t, const Values& got, const Values& want, double tolerance, std::string_view what) -> void {
+    const bool good = got.size() == want.size() && std::ranges::equal(got, want, [&](double a, double b) { return std::abs(a - b) <= tolerance; });
+    t.expect(good, std::format("{}: {}", what, got));
+}
+
 // Smith, Van Ness and Abbott, example 10.1: acetonitrile and nitromethane at 75 C, 83.21 and 41.98 kPa.
 const Values saturation{83.21, 41.98};
 const auto bubble = bubble_pressure({}, Values{0.6, 0.4}, saturation).value();

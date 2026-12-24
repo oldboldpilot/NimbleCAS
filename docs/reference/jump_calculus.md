@@ -117,6 +117,11 @@ From `tests/jump_calculus_tests.cpp`, in the `equations` test: the Merton jump d
 is written with the variable `x`, and the formula of Ito and Levy is applied to ln(x).
 
 ```cpp
+import nimblecas.symbolic;
+import nimblecas.reader;
+
+auto e(std::string_view text) -> Expr { return parse(text).value_or(Expr::symbol("missing")); }
+
 const LevySde merton{.variable = "x", .drift = e("m*x"), .noise = e("h*x"), .jump = e("x*(exp(z) - 1)"),
                      .driver = levy_normal_jumps(e("l"), e("q"), e("v")).value()};
 const auto log = ito_levy_formula(merton, e("ln(x)")).value();

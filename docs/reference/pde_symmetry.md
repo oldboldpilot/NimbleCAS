@@ -56,6 +56,14 @@ The tests build equations with the helpers `pde`, `e` and `same`, and the field 
 from the tests:
 
 ```cpp
+import nimblecas.pde_analysis;
+import nimblecas.tensor_algebra.zero;
+import nimblecas.symbolic;
+import nimblecas.reader;
+import nimblecas.pde;
+
+auto e(std::string_view s) -> Expr { return parse(s).value_or(Expr::symbol("missing")); }
+
 const Pde line = pde("u_xx", {"x"});
 const PointSymmetry rotation{.variables = {e("-u")}, .unknown = e("x")};
 t.expect(same(prolongation_coefficient(line, rotation, {1}).value(), "1 + u_x^2"), "u_x");

@@ -69,6 +69,10 @@ is defined at the top of `tests/finite_differences_tests.cpp`. The `upwind` in t
 tests:
 
 ```cpp
+import nimblecas.bigrational;
+
+auto q(std::string_view s) -> BigRational { return BigRational::from_string(s).value_or(BigRational::from_int(-987654321)); }
+
 const auto shifted = march_scheme(advection_scheme(upwind, q("1")).value(), {1, 2, 3, 4}, 3, true).value();
 t.expect(shifted == std::vector<double>{2, 3, 4, 1}, "a shift");
 ```

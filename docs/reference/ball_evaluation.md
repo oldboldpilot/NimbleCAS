@@ -56,6 +56,13 @@ The numbers are those of nimblecas.big_ball. The conventions are those of nimble
 These lines from the `close to 0` test check whether small expressions are 0 to high precision, and whether a famous near-miss is distinct from zero.
 
 ```cpp
+import nimblecas.bigint;
+import nimblecas.bigrational;
+import nimblecas.symbolic;
+import nimblecas.reader;
+
+auto p(std::string_view s) -> Expr { return parse(s).value_or(Expr::symbol("not read")); }
+
 const RationalPoint tiny{{"x", BigRational::make(BigInt::from_i64(1), BigInt::from_i64(10).pow(50)).value_or(BigRational{})}};
 t.with(separate_from_zero(p("sin(x) - x"), tiny), "sin(x) - x at 10^-50", [&](const Separation& s) {
     t.expect(s.sign == -1 && std::abs(s.value / -1.66666666667e-151 - 1) < 1e-10, std::format("{} with {} bits", s.value, s.bits));

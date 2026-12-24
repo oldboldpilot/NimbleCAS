@@ -126,10 +126,12 @@ nonzero constant.
 ```cpp
 import nimblecas.reader;
 import nimblecas.decomposition_methods;
+import nimblecas.symbolic;
+import nimblecas.bigrational;
 
 auto f = [](std::string_view s) -> Expr { return parse(s).value(); };
-auto r = [](std::int64_t n) { return BigRational::from_int(n); };
-auto at = [](std::size_t d, std::int64_t p, std::int64_t v) -> PointCondition {
+auto r = [&](std::int64_t n) { return BigRational::from_int(n); };
+auto at = [&](std::size_t d, std::int64_t p, std::int64_t v) -> PointCondition {
     return {.terms = {{d, r(p)}}, .value = r(v)};
 };
 

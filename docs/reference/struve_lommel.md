@@ -45,6 +45,17 @@ From `tests/struve_lommel_tests.cpp`: `struve_k(0.5, 2.0)` equals sqrt(1 / pi). 
 The line from `special_values` in `tests/struve_lommel_tests.cpp`, which checks the value above:
 
 ```cpp
+using Complex = std::complex<double>;
+
+auto near(TestContext& t, const Result<Complex>& got, Complex want, std::string_view what, double tolerance = 4e-16) -> void {
+    const Complex v = got.value_or(Complex{std::nan("")});
+    t.expect(std::abs(v - want) <= tolerance * std::abs(want), std::format("{}: {} + {} i, not {} + {} i", what, v.real(), v.imag(), want.real(), want.imag()));
+}
+[[maybe_unused]] auto near(TestContext& t, const Result<double>& got, double want, std::string_view what, double tolerance = 4e-16) -> void {
+    const double v = got.value_or(std::nan(""));
+    t.expect(std::abs(v - want) <= tolerance * std::abs(want), std::format("{}: {}, not {}", what, v, want));
+}
+
     near(t, struve_k(0.5, 2.0), std::sqrt(1.0 / std::numbers::pi), "K_(1/2)");
 ```
 

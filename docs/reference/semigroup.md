@@ -59,7 +59,7 @@ Stated once, they structure the API:
 
 Two small report structs carry the honesty flags.
 
-```cpp
+```cpp declaration
 struct Spectrum {
     std::vector<std::pair<Rational, std::int64_t>> rational_values;
     std::int64_t rational_count{0};

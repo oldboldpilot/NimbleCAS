@@ -101,6 +101,8 @@ Planarity testing is not provided.
 From `tests/graph_tests.cpp`:
 
 ```cpp
+import nimblecas.graph.spanning_trees;
+
 const Graph p = petersen_graph().value();
 optimal_colouring(p)->chromatic_number();   // 3
 spanning_tree_count(p)->to_string();        // "2000"

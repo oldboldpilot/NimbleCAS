@@ -48,6 +48,17 @@ the test checks `riemann_theta(kZ, kOmega)` against 0.9957784847473150424 + 0.17
 relative error of 4e-16 of the modulus.
 
 ```cpp
+using Complex = std::complex<double>;
+
+auto near(TestContext& t, const Result<Complex>& got, Complex want, std::string_view what, double tolerance = 4e-16) -> void {
+    const Complex v = got.value_or(Complex{std::nan("")});
+    t.expect(std::abs(v - want) <= tolerance * std::abs(want), std::format("{}: {} + {} i, not {} + {} i", what, v.real(), v.imag(), want.real(), want.imag()));
+}
+[[maybe_unused]] auto near(TestContext& t, const Result<double>& got, double want, std::string_view what, double tolerance = 4e-16) -> void {
+    const double v = got.value_or(std::nan(""));
+    t.expect(std::abs(v - want) <= tolerance * std::abs(want), std::format("{}: {}, not {}", what, v, want));
+}
+
 const std::vector<Complex> kZ{{0.25, 0.5}, {-0.75, 0.125}};
 const std::vector<Complex> kOmega{{0.5, 1.0}, {0.25, -0.25}, {0.25, -0.25}, {-1.0, 0.75}};
 near(t, riemann_theta(kZ, kOmega), {0.9957784847473150424, 0.17364529815622626216}, "two variables");

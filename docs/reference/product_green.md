@@ -56,7 +56,7 @@ K is the product of the kernels of the factors, each by images for short times a
 
 The declarations from `src/product_green/product_green.cppm`, in the namespace `nimblecas::green`. The types are in the tables above.
 
-```cpp
+```cpp declaration
 auto has_zero_mode(const ProductDomain& domain) -> bool;
 auto image_sources(const ProductDomain& domain, std::span<const double> x, std::span<const double> s, double radius) -> Result<std::vector<ImageSource>>;
 auto product_heat_kernel(const ProductDomain& domain, double t, std::span<const double> x, std::span<const double> s, SourceAxis axis = std::nullopt) -> Result<double>;
@@ -94,6 +94,16 @@ auto heat_on_product(const ProductDomain& domain, double diffusivity, const Heat
 The line below is from `bounded` in `tests/product_green_tests.cpp`. It checks the value in the middle of the solution of -Delta u = 1 on a square with u = 0 on its boundary.
 
 ```cpp
+using Z = std::complex<double>;
+
+constexpr DomainEnd kValue{};
+auto near(const Result<Z>& got, Z want, double error = 1e-13) -> bool { return got.transform([&](Z v) { return std::abs(v - want) <= error * std::max(1e-3, std::abs(want)); }) == true; }
+auto near(const Result<double>& got, double want, double error = 1e-13) -> bool { return near(got.transform([](double v) { return Z{v}; }), Z{want}, error); }
+
+const ProductDomain square{Interval{1.0, kValue, kValue}, Interval{1.0, kValue, kValue}};
+
+using Point = std::vector<double>;
+
 t.expect(near(solve_on_product(square, 0, [](std::span<const double>) { return 1.0; }, {}, Point{0.5, 0.5}).transform([](const DomainSolution& v) { return v.value; }), 0.07367135328, 1e-8), "a loaded membrane");
 ```
 

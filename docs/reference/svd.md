@@ -80,7 +80,7 @@ All entry points are free functions in namespace `nimblecas`, `[[nodiscard]]`.
 | `svd` (Matrix) | `auto svd(const Matrix& a, double tol = 1e-12, std::size_t max_sweeps = 60) -> Result<NumericSvd>` | Converts every exact `Rational` entry to `double` first — **lossy**; leaves the exact regime entirely. Use `gram_matrix`/`exact_singular_value_squares` to stay exact. |
 | `svd_residual` | `auto svd_residual(const NumericSvd& d, std::span<const double> a) -> Result<double>` | Frobenius residual `‖U·diag(sigma)·Vᵀ − A‖_F`. |
 
-```cpp
+```cpp declaration
 struct NumericSvd {
     std::size_t rows{}, cols{};
     std::vector<double> u{};                 // rows x k, orthonormal columns
@@ -96,7 +96,7 @@ struct NumericSvd {
 | `polar` | `auto polar(std::span<const double> a, std::size_t n, double tol = 1e-12, std::size_t max_sweeps = 60) -> Result<NumericPolar>` | `A = U·P` of the `n x n` row-major `a`: `U = U_svd·V_svdᵀ` (orthogonal), `P = V_svd·diag(sigma)·V_svdᵀ` symmetrised (SPSD, `P² = AᵀA`). Built from `svd`, so it propagates `overflow`/`not_converged`. |
 | `polar_residual` | `auto polar_residual(const NumericPolar& d, std::span<const double> a) -> Result<double>` | Frobenius residual `‖U·P − A‖_F`. |
 
-```cpp
+```cpp declaration
 struct NumericPolar {
     std::size_t n{};
     std::vector<double> u{};  // n x n, orthogonal

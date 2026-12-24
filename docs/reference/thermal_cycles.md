@@ -76,6 +76,14 @@ The tests use the helper `near`, defined at the top of `tests/thermal_cycles_tes
 value agrees with the expected one to a relative tolerance. The lines below are copied from the `gases` test:
 
 ```cpp
+import nimblecas.thermodynamics;
+
+auto near(TestContext& t, const Result<double>& got, double want, double relative, std::string_view what) -> void {
+    t.expect_that(got, [&](double value) { return std::abs(value - want) <= relative * std::abs(want); }, std::format("{}: {}, not {}", what, got.value_or(std::nan("")), want));
+}
+
+constexpr double kR = kGasConstant;
+
 const PerfectGas air{.heat_ratio = 1.4, .temperature = 290, .pressure = 95000};
 const auto otto = otto_cycle(air, 8, 23000).value();
 near(t, otto.performance, 1 - std::pow(8, -0.4), 1e-13, "Otto");

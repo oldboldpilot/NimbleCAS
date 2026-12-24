@@ -57,7 +57,7 @@ the width, decides about the work, not the size of the graph. The functions are 
 
 The declarations from `src/graph_polynomials/graph_polynomials.cppm`, in the namespace `nimblecas::graph_polynomials`.
 
-```cpp
+```cpp declaration
 auto component_polynomial(const Graph& g, std::uint64_t state_budget = kDefaultStates) -> Result<PlaneCoefficients>;
 auto tutte_polynomial(const Graph& g, std::uint64_t state_budget = kDefaultStates) -> Result<PlaneCoefficients>;
 auto value_at(const PlaneCoefficients& p, const BigInt& x, const BigInt& y) -> BigInt;
@@ -96,6 +96,12 @@ auto independence_polynomial(const Graph& g, std::uint64_t state_budget = kDefau
 The line below is from `tutte` in `tests/graph_polynomials_tests.cpp`. It checks that the Tutte polynomial of the complete graph K4 has the expected coefficients.
 
 ```cpp
+import nimblecas.graph;
+
+auto built(const Result<Graph>& g) -> Graph { return g.value_or(Graph{}); }
+
+const Graph k4 = built(complete_graph(4));
+
     t.expect(gp::tutte_polynomial(k4) == gp::PlaneCoefficients{list({0, 2, 3, 1}), list({2, 4, 0, 0}), list({3, 0, 0, 0}), list({1, 0, 0, 0})}, "K4");
 ```
 

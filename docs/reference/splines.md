@@ -123,6 +123,8 @@ clamped curve interpolate its end control points and gives **partition of unity*
 Copied from `tests/splines_tests.cpp`, test `natural_spline_through_collinear_is_the_line`, with the helpers it uses:
 
 ```cpp
+import nimblecas.ratpoly.rational;
+
 [[nodiscard]] auto ri(std::int64_t v) -> Rational { return Rational::from_int(v); }
 [[nodiscard]] auto rats(const std::vector<std::int64_t>& xs) -> std::vector<Rational> {
     std::vector<Rational> r;

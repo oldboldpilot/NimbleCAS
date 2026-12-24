@@ -81,7 +81,7 @@ The suffix `_int64` marks a result that has to fit into 64 bits. Earlier the nam
 
 ## Data structures
 
-```cpp
+```cpp declaration
 struct AdjoinedRoot {
     NumberField field;
     AlgebraicNumber old_generator;
@@ -104,7 +104,7 @@ struct SplittingField {
 
 ## Polynomial factorisation and roots over a number field
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto factor_over_field_int64(const NumberField& l, const AlgebraicPoly& f)
     -> Result<std::vector<AlgebraicPoly>>;
 
@@ -138,7 +138,7 @@ $L$ into factorisation over $\mathbb{Q}$:
 
 ## Extension fields and root adjunction
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto adjoin_root_int64(const NumberField& l, const AlgebraicPoly& g)
     -> Result<AdjoinedRoot>;
 ```
@@ -170,7 +170,7 @@ To represent $L[y]/(g(y))$ as a simple number field $M = \mathbb{Q}[z]/(h'(z))$:
 
 ## Splitting field construction
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto splitting_field_int64(std::span<const RationalPoly> irreducibles,
                                     std::int64_t max_degree) -> Result<SplittingField>;
 ```

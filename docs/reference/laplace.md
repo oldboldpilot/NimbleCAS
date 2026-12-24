@@ -53,7 +53,7 @@ transforms to `1/s` and the impulse to `0`. A symbolic shift is read as a delay.
 
 ## Inverse transform
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto inverse_laplace(const Expr& F, std::string_view s,
                                    std::string_view t) -> Result<Expr>;
 ```
@@ -101,7 +101,7 @@ it returns `MathError::not_implemented` instead (Rule 32). Outside the class:
 
 ## API
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto laplace_transform(const Expr& f, std::string_view t,
                                      std::string_view s) -> Result<Expr>;
 ```

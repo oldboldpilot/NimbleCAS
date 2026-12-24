@@ -103,6 +103,8 @@ Concept: `std::same_as<S, double> \|\| std::same_as<S, BigRational> \|\| std::sa
 ## Example
 
 ```cpp
+import nimblecas.bigrational;
+
 using E = CliffordElement<BigRational>;
 const auto r = [](std::int64_t n) { return BigRational::from_int(n); };
 const auto square = CliffordAlgebra::make({1, 3})

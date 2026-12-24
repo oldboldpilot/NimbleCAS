@@ -30,6 +30,9 @@ interior point method. Logic problems use `sat`, `maxsat` and `csp`.
 Linear program, exact. From `tests/lp_tests.cpp`, test `vertex_optimum`.
 
 ```cpp
+import nimblecas.ratpoly.rational;
+import nimblecas.lp;
+
 const std::vector<std::vector<Rational>> A{{Rational::from_int(1), Rational::from_int(1)},
                                            {Rational::from_int(1), Rational::from_int(3)}};
 const std::vector<Rational> b{Rational::from_int(4), Rational::from_int(6)};
@@ -43,6 +46,8 @@ Maximum flow. From `tests/graph_tests.cpp`, test `flows` (the network of CLRS fi
 test's helper `directed(n, edges)` is `Graph::make(n, edges, Directedness::directed).value()`.
 
 ```cpp
+import nimblecas.graph;
+
 const Graph g = Graph::make(6,
     {{0, 1, 16}, {0, 2, 13}, {1, 3, 12}, {2, 1, 4}, {2, 4, 14},
      {3, 2, 9}, {3, 5, 20}, {4, 3, 7}, {4, 5, 4}},

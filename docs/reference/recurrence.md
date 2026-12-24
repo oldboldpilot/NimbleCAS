@@ -86,7 +86,7 @@ every function.
 
 ## API
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto characteristic_polynomial(std::span<const Rational> coeffs)
     -> Result<RationalPoly>;
 

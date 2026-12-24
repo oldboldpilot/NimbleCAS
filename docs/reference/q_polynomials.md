@@ -64,6 +64,10 @@ An order above 200 is refused with `not_implemented`.
 From `tests/q_polynomials_tests.cpp`, in `table`:
 
 ```cpp
+import nimblecas.bigrational;
+
+auto rational(std::string_view s) -> BigRational { return BigRational::from_string(s).value_or(BigRational::from_int(-987654321)); }
+
     equal(t, exact_q_pochhammer(rational("2/3"), rational("1/3"), 5), "3331825/14348907");
 ```
 

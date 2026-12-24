@@ -63,7 +63,7 @@ under its `"plot"` key, so the embedded object keeps its own `"type":"plot"`.
 
 ## `SeriesKind`
 
-```cpp
+```cpp declaration
 enum class SeriesKind : std::uint8_t { line, scatter };
 ```
 
@@ -90,7 +90,7 @@ its `opt.color`/`opt.label` are unused.
 
 ## `struct Series`
 
-```cpp
+```cpp declaration
 struct Series {
     SeriesKind kind = SeriesKind::line;
     std::string label = "";
@@ -109,7 +109,7 @@ values must be finite (`domain_error` otherwise). Used by `plot_spec_multi`.
 All four are free functions in namespace `nimblecas`, `[[nodiscard]]`, and return
 `Result<std::string>` (the complete `PlotSpec` JSON on success).
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto plot_spec_line(std::span<const double> xs, std::span<const double> ys,
                                   const PlotSpecOptions& opt) -> Result<std::string>;
 
@@ -136,7 +136,7 @@ All four are free functions in namespace `nimblecas`, `[[nodiscard]]`, and retur
 A `Document` is a title plus an ordered list of `Block`s, where `Block` is a
 type-safe union of the three block kinds:
 
-```cpp
+```cpp declaration
 struct ProseBlock { std::string text; };
 struct MathBlock  { std::string latex; };  // LaTeX math (as nimblecas.latex emits, no $ delims)
 struct PlotBlock  { std::string plot; };   // an already-serialized PlotSpec JSON
@@ -147,7 +147,7 @@ using Block = std::variant<ProseBlock, MathBlock, PlotBlock>;
 
 All are free functions in namespace `nimblecas` and `[[nodiscard]]`.
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto prose_block(std::string_view text) -> Block;
 [[nodiscard]] auto math_block(std::string_view latex) -> Block;
 [[nodiscard]] auto math_block(const Expr& e) -> Block;
@@ -163,7 +163,7 @@ All are free functions in namespace `nimblecas` and `[[nodiscard]]`.
 
 ### `document_to_json`
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto document_to_json(std::string_view title,
                                     const std::vector<Block>& blocks) -> Result<std::string>;
 ```

@@ -51,7 +51,7 @@ on an unreachable `INT64_MIN`, so the predicate still reports a plain `bool`.)
 
 ## `LuDecomposition` — the result of `lu_decompose`
 
-```cpp
+```cpp declaration
 struct LuDecomposition {
     Matrix l;
     Matrix u;

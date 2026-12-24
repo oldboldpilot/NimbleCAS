@@ -49,6 +49,17 @@ From `tests/legendre_general_tests.cpp`: `legendre_p_general({0.5, 0.0}, {0.25, 
 The line from `associated` in `tests/legendre_general_tests.cpp`, which checks the first value above:
 
 ```cpp
+using Complex = std::complex<double>;
+
+auto near(TestContext& t, const Result<Complex>& got, Complex want, std::string_view what, double tolerance = 4e-16) -> void {
+    const Complex v = got.value_or(Complex{std::nan("")});
+    t.expect(std::abs(v - want) <= tolerance * std::abs(want), std::format("{}: {} + {} i, not {} + {} i", what, v.real(), v.imag(), want.real(), want.imag()));
+}
+[[maybe_unused]] auto near(TestContext& t, const Result<double>& got, double want, std::string_view what, double tolerance = 4e-16) -> void {
+    const double v = got.value_or(std::nan(""));
+    t.expect(std::abs(v - want) <= tolerance * std::abs(want), std::format("{}: {}, not {}", what, v, want));
+}
+
     near(t, legendre_p_general({0.5, 0.0}, {0.25, 0.0}, {1.5, 0.0}), 1.228092104091833788, "legendre_p_general");
 ```
 

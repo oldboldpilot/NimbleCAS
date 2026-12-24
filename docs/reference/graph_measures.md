@@ -52,7 +52,7 @@ Distances, centralities, mixing, vertex similarity, and cohesive groups in netwo
 
 The declarations from `src/graph_measures/graph_measures.cppm`, in the namespace `nimblecas::graph_measures`. The types DistanceSummary, Efficiency, Communities, NeighbourSimilarity, and CohesiveGroup are in the tables above.
 
-```cpp
+```cpp declaration
 auto distance_summary(const Graph& g, RouteLength by = RouteLength::hops) -> Result<DistanceSummary>;
 auto harmonic_centrality(const Graph& g, RouteLength by = RouteLength::hops) -> Result<std::vector<double>>;
 auto radiality_centrality(const Graph& g, RouteLength by = RouteLength::hops) -> Result<std::vector<double>>;
@@ -94,6 +94,17 @@ auto closed_groups(const Graph& g) -> Result<std::vector<std::vector<Vertex>>>;
 The lines are from the test `distances` in `tests/graph_measures_tests.cpp`. They check that a path of three vertices has radius 1, diameter 2, centre {1}, periphery {0, 2}, total distance 8 over 6 pairs, and mean 4/3.
 
 ```cpp
+import nimblecas.bigint;
+import nimblecas.graph;
+
+auto built(const Result<Graph>& g) -> Graph { return g.value_or(Graph{}); }
+
+const Graph path = built(path_graph(3));
+
+auto near(double a, double b) -> bool { return std::abs(a - b) < 1e-13; }
+
+using Whole = std::vector<std::optional<std::int64_t>>;
+
 t.expect_that(distance_summary(path), [](const DistanceSummary& s) {
     return s.eccentricity == Whole{2, 1, 2} && s.status == Whole{3, 2, 3} && s.radius == 1 && s.diameter == 2 && s.centre == std::vector<Vertex>{1} && s.periphery == std::vector<Vertex>{0, 2} && s.total == BigInt::from_i64(8) && s.pairs == 6 && near(s.mean, 4.0 / 3);
 }, "a path of three");

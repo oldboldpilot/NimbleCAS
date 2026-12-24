@@ -44,7 +44,7 @@ list of different numbers in any order.
 
 The declarations from `src/extremal_combinatorics/extremal_combinatorics.cppm`, in the namespace `nimblecas::extremal_combinatorics`. The types are in the tables above.
 
-```cpp
+```cpp declaration
 auto turan_graph(std::size_t n, std::size_t r) -> Result<Graph>;
 auto turan_number(std::uint64_t n, std::uint64_t r) -> Result<BigInt>;
 auto ramsey_upper_bound(std::span<const std::size_t> sizes) -> Result<BigInt>;
@@ -95,6 +95,15 @@ auto sunflower_bound(std::uint64_t k, std::uint64_t petals) -> Result<BigInt>;
 The first line below is from `graphs` and the second from `shadows` in `tests/extremal_combinatorics_tests.cpp`. They check that `ramsey_upper_bound({3, 4})` is 9 and that `least_shadow(28, 3)` is 20.
 
 ```cpp
+import nimblecas.bigint;
+
+using Sizes = std::vector<std::size_t>;
+
+const auto r = [](Sizes s) { return ramsey_upper_bound(s).value_or(BigInt::from_i64(-987654321)); };
+
+auto big(std::int64_t x) -> BigInt { return BigInt::from_i64(x); }
+using Numbers = std::vector<std::uint64_t>;
+
                   t.expect(r({3, 3}) == big(6) && r({3, 4}) == big(9) && r({5, 3}) == big(14) && r({4, 4}) == big(18) && r({3, 3, 3}) == big(17) && r({2, 7}) == big(7) && r({1, 9}) == big(1) && r({5}) == big(5) && r({3, 2, 3}) == big(6), "Ramsey");
                   t.expect(binomial_cascade(28, 3) == Numbers{6, 4, 2} && least_shadow(28, 3) == big(20) && binomial_cascade(20, 3) == Numbers{6} && least_shadow(20, 3) == big(15) && binomial_cascade(0, 3)->empty(), "28 sets");
 ```

@@ -46,6 +46,8 @@ A selection rule that is not met is no error: the coefficient is 0.
 Copied from `tests/angular_momentum_tests.cpp`. The `is` helper compares the text of a `SignedRoot`:
 
 ```cpp
+import nimblecas.ratpoly.rational;
+
 auto h(std::int64_t n) -> Rational { return Rational::make(n, 2).value(); }
 auto i(std::int64_t n) -> Rational { return Rational::from_int(n); }
 auto text(const Result<SignedRoot>& r) -> std::string {

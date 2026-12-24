@@ -82,6 +82,15 @@ isotropic form, `p > 10^6` in `padic_roots`, and Q_p extensions. They are not ap
 ## Example
 
 ```cpp
+import nimblecas.bigint;
+import nimblecas.bigrational;
+
+auto n64(std::int64_t v) -> BigInt { return BigInt::from_i64(v); }
+
+auto q(std::int64_t num, std::int64_t den = 1) -> BigRational {
+    return BigRational::make(n64(num), n64(den)).value_or(BigRational::from_int(-987654321));
+}
+
 const auto third = padic::Padic::from_rational(5, BigInt::from_i64(1), BigInt::from_i64(3), 6);
 third->digits();                                   // 2 3 1 3 1 3
 padic::hilbert_symbol(q(-1), q(-1), 2);            // -1

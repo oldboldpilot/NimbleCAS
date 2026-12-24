@@ -84,7 +84,7 @@ lexicographic-first contract is stated **relative to** that order.
 
 ## Arc consistency
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto ac3(const Csp& csp)
     -> Result<std::optional<std::vector<std::vector<std::int64_t>>>>;
 ```
@@ -113,7 +113,7 @@ arc-consistent CSP can still have no solution.
 
 ## Search and enumeration
 
-```cpp
+```cpp declaration
 inline constexpr std::uint64_t kDefaultCspNodes = 10'000'000;
 inline constexpr std::size_t kMaxCspVariables = 2000;
 
@@ -277,7 +277,7 @@ eight constraint kinds below and nothing else. A problem outside that set is sti
 perfectly solvable in process through `Csp`; it simply cannot be shipped or compiled, and
 `WireCsp` will not pretend otherwise.
 
-```cpp
+```cpp declaration
 enum class ConstraintKind : std::uint8_t {
     not_equal,      // x != y
     equal,          // x == y
@@ -347,7 +347,7 @@ bound first, and refusing is better than silently picking one of two meanings.
 
 ## Partitioning the assignment space
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto prefix_count(const WireCsp& w, std::size_t fixed_vars) -> Result<std::uint64_t>;
 [[nodiscard]] auto prefix_assignment(const WireCsp& w, std::size_t fixed_vars,
                                      std::uint64_t index) -> Result<std::vector<std::int64_t>>;

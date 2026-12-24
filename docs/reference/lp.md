@@ -61,7 +61,7 @@ An unbounded problem does not involve this check.
 
 ## API
 
-```cpp
+```cpp declaration
 enum class LpStatus : std::uint8_t { optimal, unbounded };
 
 struct LpSolution {

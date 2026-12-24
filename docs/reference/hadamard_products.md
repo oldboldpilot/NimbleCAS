@@ -47,6 +47,9 @@ For a polynomial w: sin, cos, sinh, cosh, and reciprocal_gamma accept any w(0); 
 ## Example
 
 ```cpp
+import nimblecas.symbolic;
+import nimblecas.big_complex;
+
 const Expr z = Expr::symbol("z");
 // The product of Weierstrass: c = 1, m = 1, P = 1 and Q = gamma z, with the zeros -1, -2, ..
 const auto factors = hadamard_factorization(Expr::apply("reciprocal_gamma", {z}), "z");

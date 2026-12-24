@@ -47,7 +47,7 @@ makes every coefficient a `Rational`.
 
 ### Single level
 
-```cpp
+```cpp declaration
 struct HaarLevel {
     std::vector<Rational> approx;   // approx[i] = x[2i] + x[2i+1]  (low band)
     std::vector<Rational> detail;   // detail[i] = x[2i] - x[2i+1]  (high band)
@@ -66,7 +66,7 @@ struct HaarLevel {
 
 ### Multi-level (Mallat pyramid)
 
-```cpp
+```cpp declaration
 struct HaarDecomposition {
     std::vector<std::vector<Rational>> details;  // details[0] = finest … last = coarsest
     std::vector<Rational> approx;                // final approximation band
@@ -86,7 +86,7 @@ folds the pyramid back up, exactly.
 
 ### Haar via the lifting scheme (second generation)
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto haar_lifting_forward(std::span<const Rational> signal) -> Result<HaarLevel>;
 [[nodiscard]] auto haar_lifting_inverse(std::span<const Rational> approx,
                                         std::span<const Rational> detail)
@@ -114,7 +114,7 @@ Coefficients are **irrational** — this is numerical. For an orthogonal wavelet
 the synthesis filters equal the analysis filters (synthesis is the adjoint of
 analysis).
 
-```cpp
+```cpp declaration
 struct FilterBank {
     std::vector<double> analysis_lo;
     std::vector<double> analysis_hi;
@@ -141,7 +141,7 @@ enum class Family : std::uint8_t { daubechies, symlet, coiflet };
 
 ### Sum-rule / orthogonality diagnostics (all numerical, total)
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto lowpass_sum(std::span<const double> h) -> double;
 [[nodiscard]] auto lowpass_alternating_moment(std::span<const double> h, int m) -> double;
 [[nodiscard]] auto highpass_moment(std::span<const double> g, int m) -> double;
@@ -159,7 +159,7 @@ These return plain `double`s (no `Result`) — they are pure diagnostics.
 
 ## Numerical decimated DWT / IDWT (periodic Mallat filter bank)
 
-```cpp
+```cpp declaration
 struct DwtLevel {
     std::vector<double> approx;
     std::vector<double> detail;
@@ -198,7 +198,7 @@ struct Decomposition {
 
 ## Stationary / undecimated wavelet transform (SWT, à-trous)
 
-```cpp
+```cpp declaration
 struct SwtLevel {
     std::vector<double> approx;
     std::vector<double> detail;
@@ -215,7 +215,7 @@ signal and `level` in `1 … 30`, else `domain_error`.
 
 ## Wavelet packet decomposition
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto wavelet_packet(std::span<const double> signal, const FilterBank& fb,
                                   std::size_t level)
     -> Result<std::vector<std::vector<double>>>;
@@ -233,7 +233,7 @@ lifting; every step is exactly invertible and the weights are dyadic, so the
 `double` round-trip is bit-exact. This is a genuine **biorthogonal** (not
 orthogonal) wavelet.
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto cdf53_forward(std::span<const double> signal) -> Result<DwtLevel>;
 [[nodiscard]] auto cdf53_inverse(std::span<const double> approx,
                                  std::span<const double> detail_band)
@@ -253,7 +253,7 @@ orthogonal) wavelet.
 All numerical. The generating wavelets are ordinary functions of `t`; the CWT
 correlates a signal against dilated/translated conjugates of one.
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto morlet(double t, double omega0 = 5.0) -> std::complex<double>;
 [[nodiscard]] auto morlet_real(double t, double omega0 = 5.0) -> double;
 [[nodiscard]] auto ricker(double t, double sigma = 1.0) -> double;
@@ -285,7 +285,7 @@ must be positive** — a non-positive (or non-empty-but-`≤ 0`) scale →
 
 ## Directional multiscale systems — honest `not_implemented`
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto curvelet_transform_2d(std::span<const double> data,
                                          std::size_t rows, std::size_t cols)
     -> Result<std::vector<std::vector<double>>>;

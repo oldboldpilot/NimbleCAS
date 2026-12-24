@@ -80,6 +80,9 @@ solvable are read from the permutation group that the name denotes.
 Consistent with the `quartics` test:
 
 ```cpp
+import nimblecas.bigrational;
+import nimblecas.bigratpoly;
+
 const auto f = BigRationalPoly::from_coeffs({BigRational::from_int(-2), BigRational::from_int(0),
                                              BigRational::from_int(0), BigRational::from_int(0),
                                              BigRational::from_int(1)});  // x^4 - 2

@@ -54,7 +54,7 @@ Nystroem's with the trapezoidal rule and the weights of Kussmaul and Martensen f
 
 The declarations from `src/layer_potentials/layer_potentials.cppm`, in the namespace `nimblecas::green`. The types are in the tables above.
 
-```cpp
+```cpp declaration
 struct ClosedCurve {
     std::function<PlaneVector(double)> point;
     std::function<PlaneVector(double)> velocity;
@@ -103,6 +103,12 @@ struct CurveProblem {
 The lines below are from the `inside` test in `tests/layer_potentials_tests.cpp`. They show creating a star-shaped curve, defining a problem, and solving for the boundary values.
 
 ```cpp
+using Z = std::complex<double>;
+
+auto near(const Result<Z>& got, Z want, double error = 1e-12) -> bool { return got.transform([&](Z v) { return std::abs(v - want) <= error * std::max(1e-2, std::abs(want)); }) == true; }
+
+auto circle(double r) -> ClosedCurve { return ellipse_curve({0.0, 0.0}, r, r).value_or(ClosedCurve{}); }
+
 const ClosedCurve star = star_curve({0.2, 0.0}, 1, std::array{0.0, 0.1, 0.2}).value_or(circle(1));
 const auto at = [&](double a) { const PlaneVector p = star.point(a); return Z{p.front(), p.back()}; };
 const auto value = CurveSolution::make({.curve = star, .data = [&](double a) { return Z{std::pow(at(a), 3).real()}; }}, 256);

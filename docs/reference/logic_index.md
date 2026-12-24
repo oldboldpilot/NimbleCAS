@@ -54,7 +54,7 @@ global compiler flags:
 | AVX2 | `ProbeIsa::avx2` | 256-bit vector | Compares 4 keys at a time; sign bits extracted to bit positions. |
 | AVX-512 | `ProbeIsa::avx512` | 512-bit vector | Compares 8 keys at a time; the result is an 8-bit mask. |
 
-```cpp
+```cpp declaration
 enum class ProbeIsa : std::uint8_t { scalar, avx2, avx512 };
 
 [[nodiscard]] constexpr auto to_string_view(ProbeIsa isa) noexcept -> std::string_view;
@@ -68,7 +68,7 @@ enum class ProbeIsa : std::uint8_t { scalar, avx2, avx512 };
 Terms used as first arguments are hashed into 64-bit non-zero integers using a deterministic,
 dependency-free 64-bit FNV-1a hash over their principal functor and arity:
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto first_arg_key(const Term& t) -> std::uint64_t;
 [[nodiscard]] auto clause_index_keys(const Program& program) -> std::vector<std::uint64_t>;
 [[nodiscard]] constexpr auto probe_row_words(std::size_t clause_count) noexcept -> std::size_t;
@@ -84,7 +84,7 @@ dependency-free 64-bit FNV-1a hash over their principal functor and arity:
 
 ## Batched probing
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto index_probe_batch(std::span<const std::uint64_t> clause_keys,
                                      std::span<const std::uint64_t> goal_keys,
                                      std::span<std::uint64_t> out_words) -> Result<void>;
@@ -109,7 +109,7 @@ dependency-free 64-bit FNV-1a hash over their principal functor and arity:
 When the repository is built with `-DNIMBLECAS_CUDA=ON`, the module [`nimblecas.gpu`](gpu.md)
 exports a GPU-accelerated mirror of `index_probe_batch`:
 
-```cpp
+```cpp declaration
 // In namespace nimblecas::gpu:
 [[nodiscard]] auto index_probe_batch(std::span<const std::uint64_t> clause_keys,
                                      std::span<const std::uint64_t> goal_keys)

@@ -54,6 +54,8 @@ This is the test `every_drawing_is_made` in `tests/draw_tests.cpp`, and the test
 `unknown_symbols_and_functions_are_refused` for the refusal.
 
 ```cpp
+import nimblecas.reader;
+
 const auto picture = draw::plot(parse("sin(x)/x").value(), "x", -10, 10);
 // picture has a value: its SVG and PNG are well formed.
 const auto unknown = draw::plot(parse("a*x").value(), "x", 0, 1);

@@ -72,7 +72,7 @@ Depends on [`core`](core.md) (`Result`, `MathError`, `Payload`), [`byte_stream`]
 
 ## Operation identifiers and constants
 
-```cpp
+```cpp declaration
 inline constexpr std::string_view solve_op_id = "nimblecas.csp.prefix_solve/v1";
 inline constexpr std::string_view count_op_id = "nimblecas.csp.prefix_count/v1";
 inline constexpr std::uint64_t max_prefix_tasks = 1U << 16U;
@@ -86,7 +86,7 @@ inline constexpr std::uint64_t max_prefix_tasks = 1U << 16U;
 
 ## Outcome data structures
 
-```cpp
+```cpp declaration
 struct CountResult {
     std::uint64_t count{0};
     bool exact{true};
@@ -106,7 +106,7 @@ Shards communicate via binary payloads using little-endian fixed-width framing. 
 in two's-complement representation, ensuring exact round-tripping of all values including `INT64_MIN`. Fixed
 64-bit magic numbers guard against protocol and format mismatches.
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto encode_csp(const WireCsp& w) -> Result<Payload>;
 [[nodiscard]] auto decode_csp(std::span<const std::byte> bytes) -> Result<WireCsp>;
 [[nodiscard]] auto encode_solution(const std::optional<std::vector<std::int64_t>>& s)
@@ -130,7 +130,7 @@ in two's-complement representation, ensuring exact round-tripping of all values 
 Graphs are constructed eagerly by enumerating the prefix sub-problems. Each task receives an encoded
 sub-problem payload and executes independently with no inter-task dependencies.
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto build_prefix_graph(const TaskRegistry& reg, const WireCsp& w,
                                       std::size_t fixed_vars) -> Result<TaskGraph>;
 
@@ -146,7 +146,7 @@ sub-problem payload and executes independently with no inter-task dependencies.
 
 ## Distributed solving entry points
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto solve_distributed(const WireCsp& w, std::size_t fixed_vars, Executor& exec)
     -> Result<std::optional<std::vector<std::int64_t>>>;
 

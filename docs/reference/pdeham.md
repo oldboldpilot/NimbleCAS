@@ -31,7 +31,7 @@ products in `x`), and [`diff`](diff.md) (exact spatial `x`-derivatives).
 
 ## The exact PDE class handled
 
-```cpp
+```cpp declaration
 struct HamPde {
     Rational diffusivity{};                  // ν, coefficient of u_xx
     Rational convection{};                   // c, coefficient of the convective term u u_x
@@ -144,6 +144,9 @@ the radius of convergence. Two HAM-specific caveats:
 ## Worked example
 
 ```cpp
+import nimblecas.ratpoly.rational;
+import nimblecas.symbolic;
+
 // u_t = u^2, u(x,0) = x, HAM order 2 at ħ = -1/2 (pure reaction, ν = 0).
 auto u = nimblecas::ham_reaction_diffusion(
     Rational::from_int(0),                                   // ν = 0

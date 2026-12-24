@@ -42,6 +42,9 @@ For a text the code of the error of `blocks::parse_model` is passed on.
 This C++ example from the test `networks` creates a feedback loop and verifies the network structure:
 
 ```cpp
+import nimblecas.simulation;
+import nimblecas.diagram;
+
 auto loop() -> sim::Model {
     return {.components = {sim::source("r", sim::time_symbol()), sim::sum_block("difference", 1.0, -1.0), sim::gain("k", 4.0), sim::integrator("y")},
             .connections = {{"r.y", "difference.u1"}, {"difference.y", "k.u"}, {"k.y", "y.u"}, {"y.y", "difference.u2"}},

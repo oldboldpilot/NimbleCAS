@@ -41,7 +41,7 @@ representative large expressions (Rule 43/58).
 
 ## Runtime primitives
 
-```cpp
+```cpp declaration
 auto for_ranges(std::size_t n, std::size_t grain,
                 const std::function<void(std::size_t, std::size_t)>& body) -> void;
 auto invoke2(const std::function<void()>& f, const std::function<void()>& g) -> void;
@@ -66,7 +66,7 @@ auto invoke2(const std::function<void()>& f, const std::function<void()>& g) -> 
 
 ## Tree combinators
 
-```cpp
+```cpp declaration
 template <typename Fn>
 [[nodiscard]] auto transform_index(std::size_t n, Fn fn,
                                    std::size_t grain = default_grain)

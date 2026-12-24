@@ -67,7 +67,7 @@ as the functions here until 2026-12-23.
 
 ## API summary
 
-```cpp
+```cpp declaration
 // Factor p into irreducible factors over Q. Returns (irreducible_factor, multiplicity)
 // pairs whose product, each factor raised to its multiplicity, equals the PRIMITIVE
 // PART of the integer polynomial obtained from p by clearing denominators -- i.e. p up
@@ -106,7 +106,7 @@ import nimblecas.bigint;
 using namespace nimblecas;
 
 auto bi_str = [](std::string_view s) { return BigInt::from_string(s).value(); };
-auto bpoly = [](std::initializer_list<std::string_view> cs) {
+auto bpoly = [&](std::initializer_list<std::string_view> cs) {
     std::vector<BigRational> v;
     for (std::string_view s : cs) v.push_back(BigRational::from_bigint(bi_str(s)));
     return BigRationalPoly::from_coeffs(std::move(v));

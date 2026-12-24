@@ -102,7 +102,7 @@ exact arithmetic is unbounded, so the factorization itself never produces
 
 ## API
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto factor_over_Q_int64(const RationalPoly& p)
     -> Result<std::vector<std::pair<RationalPoly, std::int64_t>>>;
 ```

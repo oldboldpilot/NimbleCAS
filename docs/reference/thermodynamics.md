@@ -83,6 +83,16 @@ The tests use the helpers `e` and `same`, defined at the top of `tests/thermodyn
 symbolically, that two expressions are equal. The calls below are copied from the `potentials` test:
 
 ```cpp
+import nimblecas.symbolic;
+import nimblecas.reader;
+import nimblecas.tensor_algebra.zero;
+
+auto e(std::string_view s) -> Expr { return parse(s).value_or(Expr::symbol("missing")); }
+
+auto same(const Expr& a, std::string_view b) -> bool {
+    return prove_zero(Expr::sum({a, Expr::product({Expr::integer(-1), e(b)})})).value_or(Proof::undecided) == Proof::yes;
+}
+
 const auto w = helmholtz_properties(e("-R*T*log(V - b) - a/V - 3*R*T*log(T)/2")).value();
 t.expect(same(w.pressure, "R*T/(V - b) - a/V^2"), "P");
 t.expect(same(w.internal_energy, "3*R*T/2 - a/V"), "U");

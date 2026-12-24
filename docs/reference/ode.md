@@ -39,7 +39,7 @@ exact graded power-series arithmetic that carries every solution component).
 
 ## `SystemOperator` — the autonomous vector field
 
-```cpp
+```cpp declaration
 using SystemOperator =
     std::function<Result<std::vector<PowerSeries>>(const std::vector<PowerSeries>&)>;
 ```
@@ -61,7 +61,7 @@ Examples: the harmonic system `u' = v, v' = -u` is
 
 ## `HigherOrderOperator` — the scalar higher-order right-hand side
 
-```cpp
+```cpp declaration
 using HigherOrderOperator =
     std::function<Result<PowerSeries>(const std::vector<PowerSeries>&)>;
 ```

@@ -41,7 +41,7 @@ Transforms: G(w) is the integral of exp(i w t) G(t) dt, and of exp(-i k x) in sp
 
 The declarations from `src/field_propagators/field_propagators.cppm`, in the namespace `nimblecas::green`.
 
-```cpp
+```cpp declaration
 enum class Propagator : std::uint8_t { retarded, advanced, feynman, dyson, greater, lesser, keldysh };
 
 auto mode_propagator(Propagator which, double energy, double t, double temperature = 0.0) -> Result<std::complex<double>>;
@@ -79,6 +79,11 @@ auto field_propagator(Propagator which, int dimension, double mass, double t, do
 The check "no mass" of the test `vacuum` in `tests/field_propagators_tests.cpp`: at t = 2, r = 1 and at t = 1, r = 2.
 
 ```cpp
+using Z = std::complex<double>;
+
+constexpr Z kI{0.0, 1.0};
+constexpr double kPi = std::numbers::pi;
+
 t.expect(near(value(field_propagator(feynman, 3, 0, 2, 1)), -kI / (12 * kPi * kPi)) && near(value(field_propagator(feynman, 2, 0, 1, 2)), kI / (4 * kPi * std::sqrt(3.0))) && near(value(field_propagator(retarded, 1, 0, 2, 1)), 0.5) && near(value(field_propagator(retarded, 2, 0, 2, 1)), 1 / (2 * kPi * std::sqrt(3.0))), "no mass");
 ```
 

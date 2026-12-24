@@ -69,7 +69,7 @@ in namespace `nimblecas::exotics`; all entry points are free functions, `[[nodis
 
 ### Result structs
 
-```cpp
+```cpp declaration
 enum class Barrier : std::uint8_t { down, up };
 
 struct CashDividend {

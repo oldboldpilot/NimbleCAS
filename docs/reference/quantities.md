@@ -75,7 +75,7 @@ Errors: those of nimblecas.units, and domain_error for dimensions that do not ag
 
 The declarations from `src/quantities/quantities.cppm`, in the namespace `nimblecas::quantities`.
 
-```cpp
+```cpp declaration
 auto quantity_of(double number, std::string_view unit, const UnitTable& table = UnitTable::standard()) -> Result<Quantity>;
 auto value_in(const Quantity& q, const Unit& unit) -> Result<double>;
 auto convert_quantity(const Quantity& q, const Unit& unit) -> Result<Converted>;
@@ -142,6 +142,14 @@ auto pi_groups(const std::map<std::string, Quantity>& quantities) -> Result<std:
 The lines below are from the test "systems" in `tests/quantities_tests.cpp`. They express mechanical units and the tesla in the base units of several systems, and a proton's mass in particle physics units.
 
 ```cpp
+auto text(const Result<Quantity>& r) -> Result<std::string> { return r.transform([](const Quantity& x) { return quantity_text(x); }); }
+auto text(const Result<Converted>& r) -> Result<std::string> { return r.transform([](const Converted& x) { return quantity_text(x.quantity); }); }
+auto number_of(const Result<Converted>& c) -> Result<double> { return c.transform([](const Converted& x) { return x.quantity.number.to_double(); }); }
+
+auto q(std::string_view text) -> Quantity { return UnitTable::standard().parse_quantity(text).value_or(Quantity{}); }
+
+const auto in = [](std::string_view text_of, UnitSystem system) { return express_in(q(text_of), base_units(system)); };
+
 t.expect(text(in("1 N", UnitSystem::cgs)) == "100000 g cm s^-2" && text(in("1 lbf", UnitSystem::foot_slug)) == "1 slug ft s^-2" && text(in("1 pdl", UnitSystem::foot_pound)) == "1 lb ft s^-2" && text(in("1 T", UnitSystem::si)) == "1 kg s^-2 A^-1", "mechanical");
 t.expect(near(number_of(in("1 m_p", UnitSystem::particle)), 0.93827208943, 1e-10) && in("1 m_p", UnitSystem::particle).transform([](const Converted& c) { return c.quantity.unit.to_string(); }) == "GeV c_light^-2", "a proton in GeV");
 ```

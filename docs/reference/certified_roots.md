@@ -40,7 +40,7 @@ The options are a `RootSearchOptions`, used by `enclose_roots` and `enclose_solu
 
 The declarations from `src/certified_roots/certified_roots.cppm`, in the namespace `nimblecas`. Comments are left out. The prose above covers them.
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto enclose_roots(const EnclosedFunction& f, const RealEnclosure& range, const RootSearchOptions& options = {}) -> Result<EnclosedRoots>;
 [[nodiscard]] auto enclose_solutions(const EnclosedSystem& system, const RootBox& box, const RootSearchOptions& options = {}) -> Result<EnclosedRoots>;
 [[nodiscard]] auto polynomial_root_discs(std::span<const std::complex<double>> coefficients) -> Result<std::vector<RootDisc>>;
@@ -83,6 +83,8 @@ coefficients are taken as exact. Discs of zeros too close to separate are united
 ## Example
 
 ```cpp
+import nimblecas.interval_arithmetic;
+
 using Complex = std::complex<double>;
 
 // cos x = x on [-10, 10]: one zero, 0.73908513321516064.

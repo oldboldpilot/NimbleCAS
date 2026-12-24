@@ -57,6 +57,17 @@ From `tests/bessel_complex_order_tests.cpp`: `bessel_j_of_order({0.5, 1.0}, {2.0
 The line from `bessel_j` in `tests/bessel_complex_order_tests.cpp`, which checks the value above:
 
 ```cpp
+using Complex = std::complex<double>;
+
+auto near(TestContext& t, const Result<Complex>& got, Complex want, std::string_view what, double tolerance = 4e-16) -> void {
+    const Complex v = got.value_or(Complex{std::nan("")});
+    t.expect(std::abs(v - want) <= tolerance * std::abs(want), std::format("{}: {} + {} i, not {} + {} i", what, v.real(), v.imag(), want.real(), want.imag()));
+}
+[[maybe_unused]] auto near(TestContext& t, const Result<double>& got, double want, std::string_view what, double tolerance = 4e-16) -> void {
+    const double v = got.value_or(std::nan(""));
+    t.expect(std::abs(v - want) <= tolerance * std::abs(want), std::format("{}: {}, not {}", what, v, want));
+}
+
     near(t, bessel_j_of_order({0.5, 1.0}, {2.0, -1.0}), {2.771908252026087092, 1.111196031617690373}, "bessel_j_of_order");
 ```
 

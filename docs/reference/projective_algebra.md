@@ -55,6 +55,9 @@ The plane a x + b y + c z + d = 0 is a e1 + b e2 + c e3 + d e4. The line through
 ## Example
 
 ```cpp
+import nimblecas.bigrational;
+import nimblecas.railway;
+
 const auto q = [](std::int64_t v) { return BigRational::from_int(v); };
 const auto plane = pga_plane<BigRational>({q(1), q(1), q(1), q(-6)});
 const auto point = pga_point<BigRational>({q(2), q(3), q(4)});

@@ -80,7 +80,7 @@ All four entry points are free functions in `namespace nimblecas`, each
 `[[nodiscard]]` and returning a `Result<T>`. All require a **square**
 `BigMatrix`; a non-square input is rejected with `MathError::domain_error`.
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto characteristic_polynomial(const BigMatrix& a)
     -> Result<std::vector<BigRational>>;
 

@@ -68,6 +68,8 @@ Degrees up to 150 and 10000 bits, as for `zeros_by_circle`. A modulus with a zer
 ## Example
 
 ```cpp
+import nimblecas.exact_complex;
+
 // f = (2 z - 1)(z - 3): I = (2 z - 1) / (2 - z) and F = (2 - z)(z - 3).
 const ExactComplexPoly first{{exact_complex(-1), exact_complex(2)}};
 const ExactComplexPoly second{{exact_complex(-3), exact_complex(1)}};

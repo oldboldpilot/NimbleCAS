@@ -62,6 +62,8 @@ Lindblad. It does not depend on the scattering.
 Declarations as in `src/quantum_stochastic/quantum_stochastic.cppm`, without their comments.
 
 ```cpp
+import nimblecas.cmatrix;
+
 struct QuantumDifferential {
     OperatorBlock coefficients;
 };
@@ -104,6 +106,9 @@ rate 1. Its Hamiltonian is diag(3, 0) and its coupling is L = [[0, 0], [1, 0]]. 
 numbers, the matrices and the system. (Indentation is removed.)
 
 ```cpp
+import nimblecas.complex;
+import nimblecas.ratpoly.rational;
+
 auto c(std::int64_t re, std::int64_t im = 0, std::int64_t d = 1) -> Complex { return Complex::make(Rational::make(re, d).value(), Rational::make(im, d).value()); }
 auto m(std::vector<std::vector<Complex>> rows) -> ComplexMatrix { return ComplexMatrix::from_rows(std::move(rows)).value(); }
 auto atom() -> OpenSystem {

@@ -26,7 +26,7 @@ Tree and path decompositions, bounds for the clique width. The functions are in
 
 The declarations from `src/graph_widths/graph_widths.cppm`, in the namespace `nimblecas::graph_widths`.
 
-```cpp
+```cpp declaration
 struct TreeDecomposition {
     std::vector<std::vector<Vertex>> bags;
     std::vector<std::pair<std::size_t, std::size_t>> links;
@@ -81,6 +81,10 @@ struct CliqueWidthBounds {
 The lines are from the test `decompositions` in `tests/graph_widths_tests.cpp`. They remove the vertices of a square in order.
 
 ```cpp
+import nimblecas.graph;
+
+auto built(const Result<Graph>& g) -> Graph { return g.value_or(Graph{}); }
+
     const Graph square = built(cycle_graph(4));
     t.expect(decomposition_of(square, std::vector<Vertex>{0, 1, 2, 3}) == TreeDecomposition{.bags = {{0, 1, 3}, {1, 2, 3}, {2, 3}, {3}}, .links = {{0, 1}, {1, 2}, {2, 3}}}, "a square");
 ```

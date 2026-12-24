@@ -70,7 +70,7 @@ invariants make equality a field-wise compare and comparison a total order:
 
 ### Arithmetic (INFALLIBLE — arbitrary precision cannot overflow)
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto add(const BigRational& o) const -> BigRational;
 [[nodiscard]] auto subtract(const BigRational& o) const -> BigRational;
 [[nodiscard]] auto multiply(const BigRational& o) const -> BigRational;
@@ -89,7 +89,7 @@ allocate the limbs it needs, so there is no overflow branch to report.
 
 ### Division / powers (fallible: only on division by zero)
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto divide(const BigRational& o) const -> Result<BigRational>;
 [[nodiscard]] auto reciprocal() const -> Result<BigRational>;
 [[nodiscard]] auto pow(std::int64_t exp) const -> Result<BigRational>;
@@ -103,7 +103,7 @@ allocate the limbs it needs, so there is no overflow branch to report.
 
 ### Comparison (total order)
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto operator<=>(const BigRational& o) const -> std::strong_ordering;
 [[nodiscard]] auto operator==(const BigRational& o) const -> bool;
 ```

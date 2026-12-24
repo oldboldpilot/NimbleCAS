@@ -68,6 +68,8 @@ Haar has one moment and the taps 1/sqrt(2), 1/sqrt(2). The first line gives the 
 12/sqrt(2) and the details -2/sqrt(2), -4/sqrt(2); the second gives the signal back.
 
 ```cpp
+import nimblecas.wavelet_design;
+
 using namespace nimblecas;
 using namespace nimblecas::interval_wavelets;
 
@@ -82,6 +84,8 @@ const Result<std::vector<double>> back = interval_bank(std::vector{r, r}).and_th
 With three moments, from the filter of `wavelets`:
 
 ```cpp
+import nimblecas.wavelets;
+
 const Result<IntervalBank> bank = wavelets::daubechies(3).and_then([](const wavelets::FilterBank& f) { return interval_bank(f.analysis_lo); });
 ```
 

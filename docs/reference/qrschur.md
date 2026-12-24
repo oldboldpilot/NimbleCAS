@@ -95,7 +95,7 @@ All entry points are free functions in `namespace nimblecas`, `[[nodiscard]]`.
 
 ### Result structs
 
-```cpp
+```cpp declaration
 struct ExactOrthogonalQr { Matrix q;   // m×n, QᵀQ diagonal (exact over ℚ)
                            Matrix r; };  // n×n, upper-triangular, unit diagonal
 struct NumericQr { std::size_t rows, cols;

@@ -78,6 +78,11 @@ This is the test `kaplan_meier_and_nelson_aalen` in `tests/survival_tests.cpp`, 
 data `kTimes` and `kEvents`. The fourth step of the curve is at time 4, with 16 at risk and 2 events.
 
 ```cpp
+using Values = std::vector<double>;
+
+const std::vector<int> kEvents {0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 0, 1};
+const Values kTimes {6.0, 7.0, 3.0, 2.0, 12.0, 10.0, 1.0, 3.0, 24.0, 4.0, 4.0, 3.0, 1.0, 4.0, 1.0, 4.0, 2.0, 5.0, 1.0, 24.0, 5.0, 7.0, 1.0, 6.0, 1.0, 3.0, 1.0, 9.0, 12.0, 1.0};
+
 const auto s = kaplan_meier(kTimes, kEvents).value();
 const auto& k = s.steps[3];
 // k.time is 4, k.at_risk is 16, k.events is 2, and k.estimate is 0.5409090909090909.

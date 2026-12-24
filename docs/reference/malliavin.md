@@ -111,6 +111,24 @@ From the `expansion` test in `tests/malliavin_tests.cpp`. The helper `polynomial
 of the monomials.
 
 ```cpp
+import nimblecas.bigrational;
+
+auto q(std::string_view text) -> BigRational { return BigRational::from_string(text).value_or(BigRational::from_int(-987654321)); }
+auto lengths(std::initializer_list<std::string_view> texts) -> std::vector<BigRational> {
+    std::vector<BigRational> out;
+    std::ranges::transform(texts, std::back_inserter(out), q);
+    return out;
+}
+auto is(const ChaosTerms& got, const std::map<ChaosIndex, std::string_view>& want) -> bool {
+    return std::ranges::equal(got, want, [](const auto& a, const auto& b) { return a.first == b.first && a.second == q(b.second); });
+}
+
+auto polynomial(std::initializer_list<std::string_view> d, const std::map<ChaosIndex, std::string_view>& terms) -> Result<WienerFunctional> {
+    ChaosTerms monomials;
+    std::ranges::for_each(terms, [&](const auto& t) { monomials.emplace(t.first, q(t.second)); });
+    return WienerFunctional::from_monomials(lengths(d), monomials);
+}
+
 const auto fourth = polynomial({"2"}, {{{4}, "1"}});
 t.expect(is(fourth.chaos(), {{{0}, "12"}, {{2}, "12"}, {{4}, "1"}}), "W^4 = H_4 + 6 T H_2 + 3 T^2 for T = 2");
 t.expect(is(fourth.monomials().value(), {{{4}, "1"}}), "and back");

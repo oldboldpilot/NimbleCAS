@@ -91,6 +91,11 @@ From `tests/manifold_sde_tests.cpp`: the sphere of radius 1 in three variables i
 sqrt(2) is not.
 
 ```cpp
+import nimblecas.symbolic;
+import nimblecas.reader;
+
+auto e(std::string_view text) -> Expr { return parse(text).value_or(Expr::symbol("missing")); }
+
 const auto sphere = sphere_brownian_motion({"x", "y", "z"}).value();
 t.expect(stays_on_level_set(sphere, e("x^2 + y^2 + z^2 - 1")) == true, "it stays on the sphere of radius 1");
 t.expect(stays_on_level_set(sphere, e("x^2 + y^2 + z^2 - 2")) == false, "but not on that of radius sqrt(2)");

@@ -69,6 +69,18 @@ From `tests/low_thrust_tests.cpp`. `circle(r, i)` there is a helper for a circul
 `r` and inclination `i`, with `mu = 1`.
 
 ```cpp
+const ControlDynamics f = [](double, std::span<const double> x, std::span<const double> u,
+                             std::span<double> d) -> Result<void> {
+    d[0] = x[1];
+    d[1] = u[0];
+    return {};
+};
+
+auto circle(double r, double i) -> State {
+    const double v = 1.0 / std::sqrt(r);
+    return {{r, 0.0, 0.0}, {0.0, v * std::cos(i), v * std::sin(i)}};
+}
+
 const auto up = q_law_transfer(circle(1.0, 0.3), {.a = 1.2}, 0.005, 1.0, {.max_time = 200.0});
 
 // f is x' = v, v' = u (a double integrator). From rest at 0 to rest at 1 in unit time, the

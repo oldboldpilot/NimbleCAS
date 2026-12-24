@@ -45,6 +45,9 @@ The homoclinic loop x = 3/2 sech^2(t/2) of x' = y, y' = x - x^2 + p y. The guess
 exact loop with a small error, and the solver finds p = 0 to within 1e-8:
 
 ```cpp
+import nimblecas.symbolic;
+import nimblecas.bifurcation;
+
 using Vec = std::vector<double>;
 
 auto s(const std::string& name) -> Expr { return Expr::symbol(name); }

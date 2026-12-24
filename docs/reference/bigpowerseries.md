@@ -86,7 +86,7 @@ ring modulo `x^0` is empty).
 All binary operators except `scale` require **equal order** (else
 `MathError::domain_error`).
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto add(const BigPowerSeries& o) const -> Result<BigPowerSeries>;
 [[nodiscard]] auto subtract(const BigPowerSeries& o) const -> Result<BigPowerSeries>;
 [[nodiscard]] auto scale(const BigRational& s) const -> Result<BigPowerSeries>;
@@ -105,7 +105,7 @@ All binary operators except `scale` require **equal order** (else
 
 ### Calculus
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto derivative() const -> Result<BigPowerSeries>;
 [[nodiscard]] auto integrate() const -> Result<BigPowerSeries>;
 ```
@@ -120,7 +120,7 @@ truncated-away term is zero — see the worked examples.
 
 ### Composition
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto compose(const BigPowerSeries& g) const -> Result<BigPowerSeries>;
 ```
 
@@ -131,7 +131,7 @@ mix infinitely many degrees into each output coefficient.
 
 ### Transcendental (exact coefficient recurrences over `Q`)
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto exp() const -> Result<BigPowerSeries>;
 [[nodiscard]] auto log() const -> Result<BigPowerSeries>;
 ```

@@ -70,6 +70,8 @@ The Hopf normal form of a planar system, from the tests. Its first Lyapunov coef
 bifurcation is supercritical:
 
 ```cpp
+import nimblecas.symbolic;
+
 using Type = BifurcationType;
 using Vec = std::vector<double>;
 

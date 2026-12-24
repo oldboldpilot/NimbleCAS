@@ -86,7 +86,7 @@ Depends on [`core`](core.md) (`Result`, `MathError`, `Payload`), [`memo_dist`](m
 
 ## Class definition and API
 
-```cpp
+```cpp declaration
 export namespace nimblecas {
 
 class PostgresMemo final : public DistributedMemo {

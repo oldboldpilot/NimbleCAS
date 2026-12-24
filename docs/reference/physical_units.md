@@ -55,6 +55,8 @@ The tests use the helpers `near` and `dimension`, defined in the anonymous names
 `dimension` gives the powers of a unit text. The lines below are copied from the tests:
 
 ```cpp
+import nimblecas.bigrational;
+
 auto near(TestContext& t, double got, double want, std::string_view what) -> void { t.expect(std::abs(got - want) <= 1e-14 * std::abs(want), std::format("{}: {}, not {}", what, got, want)); }
 auto dimension(std::string_view unit) -> UnitPowers { return parse_unit(unit).value().powers; }
 near(t, convert_unit(1, "psi", "Pa").value(), 6894.757293168361, "psi");

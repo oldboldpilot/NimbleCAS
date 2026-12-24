@@ -84,7 +84,7 @@ auto sol = daenl::solve_semiexplicit_nonlinear_series(
 
 `analyze_structure(sys, max_index = 3)` takes a `DaeSystem`
 
-```cpp
+```cpp declaration
 struct DaeSystem {
     std::vector<Expr> residuals;   // F_i(t, x, x') = 0
     std::vector<std::string> vars; // the state symbols x_j
@@ -102,7 +102,7 @@ time-derivative as the level-`(L+1)` symbol) — growing equations and derivativ
 columns in lockstep — until a matching is found or `max_index` sweeps are
 exhausted.
 
-```cpp
+```cpp declaration
 struct StructuralInfo {
     std::size_t structural_index;               // differentiation sweeps + 1
     std::vector<std::size_t> diff_count;         // per-equation differentiation count
@@ -139,7 +139,7 @@ at the guess and solves the index-reduced augmented system (from
 (`opts.bdf_order == 2`, falling back to Euler on the first step), returning the
 sampled trajectory:
 
-```cpp
+```cpp declaration
 struct NlDaeSolution {
     std::vector<double> times;
     std::vector<std::vector<double>> states;   // states[k] = x at times[k]

@@ -28,6 +28,8 @@ import nimblecas.rational_null_space;
 ## Example
 
 ```cpp
+import nimblecas.bigrational;
+
 const auto r = [](std::int64_t v) { return BigRational::from_int(v); };
 const auto basis = rational_null_space({{{0, r(1)}, {1, r(2)}, {2, r(3)}}, {{0, r(4)}, {1, r(5)}, {2, r(6)}}}, 3);
 // x + 2 y + 3 z = 0 and 4 x + 5 y + 6 z = 0: one vector, (1, -2, 1).

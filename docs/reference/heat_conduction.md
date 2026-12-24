@@ -73,6 +73,10 @@ The tests use the helper `near`, defined at the top of the anonymous namespace i
 the `steady` test:
 
 ```cpp
+auto near(TestContext& t, const Result<double>& got, double want, double relative, std::string_view what) -> void {
+    t.expect_that(got, [&](double value) { return std::abs(value - want) <= relative * std::abs(want); }, std::format("{}: {}, not {}", what, got.value_or(std::nan("")), want));
+}
+
 // Example 3.5: k = 0.055, h = 5 give 11 mm.
 near(t, critical_insulation_radius(BodyShape::cylinder, 0.055, 5).value(), 0.011, 1e-14, "insulation");
 ```

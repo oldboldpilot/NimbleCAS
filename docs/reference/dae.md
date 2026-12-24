@@ -90,7 +90,7 @@ produced as the `x^0` coefficient of the returned `y`.
 
 ## Result structures
 
-```cpp
+```cpp declaration
 struct DaeSolution {
     std::vector<PowerSeries> x;  // differential variables, nd components
     std::vector<PowerSeries> y;  // algebraic variables,     na components
@@ -123,7 +123,7 @@ semi-explicit result, splitting the state back into `x` and `y`.
 
 ### `solve_linear_index1_dae` — the original semi-explicit index-1 solver
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto solve_linear_index1_dae(
     const Matrix& A, const Matrix& B, const Matrix& C, const Matrix& D,
     const std::vector<PowerSeries>& p, const std::vector<PowerSeries>& q,
@@ -149,7 +149,7 @@ use. Method: reduce to `M = A − B D⁻¹ C` and `r = p − B D⁻¹ q`, solve
 
 ### `linear_dae_index` — the differentiation index of a pencil
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto linear_dae_index(const Matrix& E, const Matrix& A)
     -> Result<std::size_t>;
 ```
@@ -163,7 +163,7 @@ index is **forcing-independent** (computed with a zero forcing at order 1).
 
 ### `linear_dae_is_consistent` — is `x0` on the constraint manifold?
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto linear_dae_is_consistent(
     const Matrix& E, const Matrix& A, const std::vector<PowerSeries>& f,
     const std::vector<Rational>& x0, std::size_t order) -> Result<bool>;
@@ -176,7 +176,7 @@ every hidden algebraic constraint accumulated during index reduction, evaluated 
 
 ### `project_to_consistent` — nearest consistent initial vector
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto project_to_consistent(
     const Matrix& E, const Matrix& A, const std::vector<PowerSeries>& f,
     const std::vector<Rational>& x0, std::size_t order)
@@ -190,7 +190,7 @@ as above.
 
 ### `solve_linear_dae` — the general arbitrary-index solver
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto solve_linear_dae(
     const Matrix& E, const Matrix& A, const std::vector<PowerSeries>& f,
     const std::vector<Rational>& x0, std::size_t order,
@@ -212,7 +212,7 @@ differentiated by reduction.)
 
 ### `solve_semiexplicit_dae` — higher-index semi-explicit solver
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto solve_semiexplicit_dae(
     const Matrix& A, const Matrix& B, const Matrix& C, const Matrix& D,
     const std::vector<PowerSeries>& p, const std::vector<PowerSeries>& q,

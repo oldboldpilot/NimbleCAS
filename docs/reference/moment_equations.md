@@ -68,6 +68,12 @@ The example is from the `exact` test in `tests/moment_equations_tests.cpp`. The 
 The process is dX = k(q - X) dt + s X^(1/2) dW. Its noise is not a polynomial, but its square is.
 
 ```cpp
+import nimblecas.stochastic_calculus;
+import nimblecas.symbolic;
+import nimblecas.reader;
+
+auto e(std::string_view text) -> Expr { return parse(text).value_or(Expr::symbol("missing")); }
+
 const Sde root{.variables = {"x"}, .drift = {e("k*(q - x)")}, .noise = {{e("s*x^(1/2)")}}};
 const auto m = moment_equations(root, 2).value();
 t.expect(m.closed && m.names == std::vector<std::string>{"m_1", "m_2"}, "two moments, exact");

@@ -113,6 +113,8 @@ satisfy the relation 9x - 6y + z = 0 (the comment in `tests/random_tests_tests.c
 the value below:
 
 ```cpp
+import nimblecas.bigint;
+
 using namespace nimblecas::random_tests;
 const auto randu = spectral_test(BigInt::from_i64(1LL << 29), BigInt::from_i64(65539), 3).value();
 randu.back().nu_squared;  // 118

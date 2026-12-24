@@ -36,6 +36,8 @@ Eigenvalues of a real symmetric matrix, numerical. From `tests/numeigen_tests.cp
 `symmetric_2x2_real_spectrum`.
 
 ```cpp
+import nimblecas.numeigen;
+
 const std::vector<double> a = {2, 1, 1, 2};   // the 2 x 2 matrix [[2,1],[1,2]], row by row
 auto e = eigenvalues_qr(a, 2);
 // The eigenvalues are 1 and 3. The imaginary parts are exactly 0.

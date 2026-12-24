@@ -25,6 +25,9 @@ an error estimate.
 Symbolic indefinite integral. From `tests/symint_tests.cpp`, test `power_rule_x_squared`.
 
 ```cpp
+import nimblecas.symbolic;
+import nimblecas.integrate;
+
 const auto x = Expr::symbol("x");
 auto F = integrate(x.pow(Expr::integer(2)), "x");
 // F is x^3/3. The test also checks that differentiating F with respect to x gives x^2 back.
@@ -33,6 +36,8 @@ auto F = integrate(x.pow(Expr::integer(2)), "x");
 Numerical definite integral. From `tests/quadrature_tests.cpp`, test `finite_ranges`, first check.
 
 ```cpp
+import nimblecas.quadrature;
+
 auto r = integrate_adaptive([](double x) { return std::exp(x); }, 0.0, 1.0);
 // r->value is e - 1 to the test's tolerance. r->error is the estimated absolute error.
 ```

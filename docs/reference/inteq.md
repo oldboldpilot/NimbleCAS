@@ -110,7 +110,7 @@ nonlinear equations exactly over `Q`.
 
 ## `SeparableKernel` — the degenerate kernel `K(x,t) = Σ_i g_i(x) h_i(t)`
 
-```cpp
+```cpp declaration
 struct SeparableKernel {
     std::vector<RationalPoly> g;  // g_i(x)
     std::vector<RationalPoly> h;  // h_i(t)
@@ -152,7 +152,7 @@ Both return `MathError::domain_error` when the kernel is ragged.
 
 ## Solution payloads
 
-```cpp
+```cpp declaration
 // phi(x) = f(x) + lambda Σ_i coefficients[i] g_i(x), with
 // coefficients[i] = c_i = ∫_a^b h_i(t) phi(t) dt the solved moment constants.
 struct FredholmSolution {
@@ -170,7 +170,7 @@ struct FirstKindSolution {
 
 ## Fredholm 2nd kind — `phi(x) = f(x) + lambda ∫_a^b K(x,t) phi(t) dt`
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto fredholm2_separable(const RationalPoly& f, const SeparableKernel& kernel,
                                        const Rational& lambda, const Rational& a,
                                        const Rational& b) -> Result<FredholmSolution>;
@@ -192,7 +192,7 @@ moment integral is non-polynomial.
 
 ## Fredholm 1st kind (ill-posed) — `f(x) = ∫_a^b K(x,t) phi(t) dt`
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto fredholm1_separable(const RationalPoly& f, const SeparableKernel& kernel,
                                        const Rational& a, const Rational& b)
     -> Result<FirstKindSolution>;
@@ -208,7 +208,7 @@ moments are themselves non-unique).
 
 ## Volterra 2nd kind — `phi(x) = f(x) + lambda ∫_a^x K(x,t) phi(t) dt`
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto volterra2_picard(const RationalPoly& f, const SeparableKernel& kernel,
                                     const Rational& lambda, const Rational& a, std::size_t order)
     -> Result<RationalPoly>;
@@ -225,7 +225,7 @@ moments are themselves non-unique).
 
 ## Nonlinear (Hammerstein / nonlinear Volterra) — Picard
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto volterra_nonlinear_picard(const RationalPoly& f, const SeparableKernel& kernel,
                                              const Rational& lambda, const Rational& a,
                                              const Nonlinearity& n, std::size_t iterations)
@@ -244,7 +244,7 @@ moments are themselves non-unique).
 
 ## Decomposition / homotopy series (ADM / HPM / HAM)
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto adomian_polynomials(const Nonlinearity& n,
                                        const std::vector<RationalPoly>& components)
     -> Result<std::vector<RationalPoly>>;

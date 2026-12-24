@@ -23,14 +23,14 @@ and [`simplify`](simplify.md).
 
 ## Type aliases
 
-```cpp
+```cpp declaration
 using ExprVector = std::vector<Expr>;                 // a vector field / gradient
 using ExprMatrix = std::vector<std::vector<Expr>>;    // a Jacobian / Hessian (row-major)
 ```
 
 ## API
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto gradient(const Expr& f, const std::vector<std::string>& vars)
     -> Result<ExprVector>;
 [[nodiscard]] auto divergence(const ExprVector& field, const std::vector<std::string>& vars)
@@ -112,6 +112,8 @@ concrete fields (they are verified in the tests):
 
 ```cpp
 import nimblecas.vectorcalc;
+import nimblecas.symbolic;
+
 using namespace nimblecas;
 
 const Expr x = Expr::symbol("x");

@@ -81,7 +81,7 @@ case is deferred; expressing algebraic residues is the job of a later pass.
 
 ## Public API
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto integrate_rational(const RationalPoly& numerator,
                                       const RationalPoly& denominator)
     -> Result<RationalIntegral>;
@@ -89,7 +89,7 @@ case is deferred; expressing algebraic residues is the job of a later pass.
 
 ### Result type
 
-```cpp
+```cpp declaration
 // int numerator/denominator dx
 //     == rational_num/rational_den
 //        + sum over log_terms of coefficient * log(argument).
@@ -131,13 +131,13 @@ irrational/complex residues are expressed exactly via algebraic extension
 fields (see [`rothstein`](rothstein.md#the-rationalalgebraic-boundary))
 instead of being punted to `not_implemented`:
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto integrate_rational_extended(const RationalPoly& numerator,
                                                const RationalPoly& denominator)
     -> Result<RationalIntegralExtended>;
 ```
 
-```cpp
+```cpp declaration
 // int numerator/denominator dx
 //     == rational_num/rational_den
 //        + sum over log_terms of coefficient * log(argument)
@@ -169,6 +169,10 @@ Error model:
 ### Example
 
 ```cpp
+[[nodiscard]] auto ipoly(std::vector<std::int64_t> c) -> RationalPoly {
+    return RationalPoly::from_integers(c);
+}
+
 // int 1/(x^2+1) dx: the denominator is already square-free, so hermite_reduce
 // leaves rational_num == 0 and the FULL leftover integrand for log_part_extended.
 // The complex residues +-i/2 are expressed exactly as one conjugate-sum block

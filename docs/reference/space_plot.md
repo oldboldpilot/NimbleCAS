@@ -147,6 +147,8 @@ All methods that add a layer return the plot, so calls can be chained.
 This example plots a saddle and a plane that crosses it, rendering to SVG:
 
 ```cpp
+import nimblecas.graphics;
+
 const auto scene = Plot3({.width = 400, .height = 320, .title = "Saddle and plane"})
     .surface([](double x, double y) { return x * x - y * y; }, -1, 1, -1, 1, {}, 9)
     .plane({0.3, 0.2, 1}, 0.1, {}, {.color = {230, 120, 60, 255}})
@@ -157,6 +159,8 @@ const auto svg = scene.and_then([](const auto& s) { return graphics::to_svg(s); 
 This example draws three level sets as half-clear surfaces:
 
 ```cpp
+import nimblecas.plot;
+
 const auto volume = sample_volume([](Vec3 p) { return p.x * p.x + 2 * p.y * p.y + 3 * p.z * p.z; },
                                   {{0, -1, -1}, {1, 1, 1}}, 17, 25, 25)
     .value_or(Volume{});

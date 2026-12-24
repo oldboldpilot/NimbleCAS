@@ -141,6 +141,20 @@ This is the test `affine system` in `tests/matrix_functions_tests.cpp`. The syst
 x2' = -x1 + 1, starting from rest, has solution (1 - cos t, sin t).
 
 ```cpp
+import nimblecas.matrix;
+import nimblecas.ratpoly.rational;
+
+auto matrix(const std::vector<std::vector<std::int64_t>>& rows) -> Matrix {
+    std::vector<std::vector<Rational>> r;
+    for (const auto& row : rows) {
+        r.emplace_back();
+        for (const auto v : row) {
+            r.back().push_back(Rational::from_int(v));
+        }
+    }
+    return *Matrix::from_rows(std::move(r));
+}
+
 const Matrix rotation = matrix({{0, 1}, {-1, 0}});
 const auto f = affine_solution_form(rotation, matrix({{0}, {1}}), matrix({{0}, {0}}));
 const auto v = evaluate_form(*f, 1.3);

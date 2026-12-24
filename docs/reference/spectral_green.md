@@ -50,7 +50,7 @@ By the fluctuation-dissipation theorem, greater / lesser = -+exp(w / T) for ferm
 
 The declarations from `src/spectral_green/spectral_green.cppm`, in the namespace `nimblecas::green`.
 
-```cpp
+```cpp declaration
 enum class Statistics : std::uint8_t { fermi, bose };
 
 auto occupation(Statistics kind, double energy, double temperature) -> Result<double>;

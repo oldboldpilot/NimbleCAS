@@ -7,7 +7,7 @@ Source: `src/homology/homology.cppm`, `src/homology/homology.cpp`
 Exact homology and cohomology of finite chain, simplicial, cubical and cell complexes. Matrices
 are over `BigInt`; the Smith normal form keeps the transforming matrices.
 
-```cpp
+```cpp declaration
 import nimblecas.homology;
 using namespace nimblecas::topology;
 ```

@@ -88,7 +88,7 @@ than `kMaxDeterminantTerms` (`32`) terms is `MathError::not_implemented`.
 
 ## General symbolic determinant — `expr_determinant`
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto expr_determinant(const ExprMatrix& m) -> Result<Expr>;
 ```
 

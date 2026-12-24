@@ -40,6 +40,8 @@ product of doubles is accurate to a few units in the last place of the product o
 ## Example
 
 ```cpp
+import nimblecas.bigrational;
+
 const auto r = [](std::int64_t v) { return BigRational::from_int(v); };
 const auto quaternion = doubling_product({r(-1), r(-1)}, std::vector{1.0, 2.0, 3.0, 4.0}, std::vector{5.0, 6.0, 7.0, 8.0});
 // (1 + 2 i + 3 j + 4 k)(5 + 6 i + 7 j + 8 k) = -60 + 12 i + 30 j + 24 k

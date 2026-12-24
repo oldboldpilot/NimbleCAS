@@ -87,7 +87,7 @@ Logarithmic units: decibel, neper, pH, magnitudes and intervals of frequency, wi
 
 The declarations from `src/level_units/level_units.cppm`, in the namespace `nimblecas::levels`.
 
-```cpp
+```cpp declaration
 enum class LogarithmBase : std::uint8_t { two, e, ten };
 
 struct LevelUnit {
@@ -130,6 +130,17 @@ struct LevelUnit {
 The lines below are from the "from quantities" test in `tests/level_units_tests.cpp`. They compute levels of electrical quantities, sound pressure, pH, magnitudes, and frequency ratios in their respective units.
 
 ```cpp
+import nimblecas.units;
+import nimblecas.railway;
+
+auto near(const Result<double>& got, double want, double error = 1e-12) -> bool {
+    return got.transform([&](double x) { return std::abs(x - want) <= error * std::max(1.0, std::abs(want)); }).value_or(false);
+}
+
+auto level(std::string_view quantity, std::string_view unit) -> Result<double> {
+    return zip_results(units::UnitTable::standard().parse_quantity(quantity), level_unit(unit)).and_then(unpacked([](const Quantity& q, const LevelUnit& u) { return level_of(q, u); }));
+}
+
 t.expect(near(level("1 W", "dBm"), 30) && near(level("2 mW", "dBm"), 3.010299956639812) && near(level("10 V", "dBV"), 20) && near(level("1 V", "dBu"), 2.218487496163564) && near(level("1 V", "dBuV"), 120) && near(level("100", "B"), 2), "electrical");
 t.expect(near(level("1 Pa", "dB_SPL"), 93.97940008672037) && near(level("20 uPa", "dB_SPL"), 0) && near(level("1 Pa", "dB_SPL_water"), 120) && near(level("1 W/m^2", "dB_SIL"), 120) && near(level("1 mW", "dB_SWL"), 90), "sound");
 t.expect(near(level("1e-7 mol/L", "pH"), 7) && near(level("0.1 mmol/L", "pH"), 4) && near(level("0.25 mm", "phi"), 2) && near(level("36.31 Jy", "mag_AB"), 5) && near(level("3.828e26 W", "mag_bol_absolute"), 4.74, 1e-5) && near(level("1361 W/m^2", "mag_bol"), -26.832, 1e-5), "pH, grains, magnitudes");

@@ -81,6 +81,8 @@ Plots of vector fields in the plane and of functions of a complex variable, with
 This example plots a vector field with stream lines:
 
 ```cpp
+import nimblecas.plot;
+
 using namespace nimblecas::field_plots;
 const PlaneField vortex{
     [](double x, double y) { return -y / (0.2 + x * x + y * y); },

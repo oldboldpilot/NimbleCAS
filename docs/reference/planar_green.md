@@ -42,7 +42,7 @@ Only the Laplacian keeps its form under such maps; for other operators see `prod
 
 The declarations from `src/planar_green/planar_green.cppm`, in the namespace `nimblecas::green`. The types are in the tables above.
 
-```cpp
+```cpp declaration
 struct DiscMap {
     PlaneMap to_disc;
     PlaneMap slope;
@@ -85,6 +85,9 @@ struct DiscMap {
 The lines below are from the `maps` test in `tests/planar_green_tests.cpp`. They show construction of a map and evaluation of the Green's function.
 
 ```cpp
+using Z = PlanePoint;
+constexpr double kPi = std::numbers::pi;
+
 const Z x{0.4, 0.7};
 const Z s{1.1, 0.3};
 t.expect(near(green(half_plane_map(), x, s), std::log(std::abs((x - std::conj(s)) / (x - s))) / (2 * kPi)), "half plane");

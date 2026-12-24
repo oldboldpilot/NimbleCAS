@@ -60,6 +60,10 @@ X^(n - 2 - j) over j, with the moments m_j of X at that time. This holds because
 Declarations as in `src/free_probability/free_probability.cppm`, without their comments.
 
 ```cpp
+import nimblecas.bigrational;
+import nimblecas.bigpowerseries;
+import nimblecas.bigratpoly;
+
 Result<std::vector<SetPartition>> noncrossing_partitions(std::size_t n);
 Result<SetPartition> kreweras_complement(const SetPartition& partition);
 Result<MomentList> free_cumulants(std::span<const BigRational> moments);
@@ -103,6 +107,14 @@ From `tests/free_probability_tests.cpp`, in `convolutions`: the free additive co
 with moments 0, 1, 0, 1, 0, 1, 0, 1 gives the moments of the sum. The helper `list` builds a `MomentList` from integers.
 
 ```cpp
+auto n(std::int64_t v) -> BigRational { return BigRational::from_int(v); }
+
+auto list(std::initializer_list<std::int64_t> values) -> MomentList {
+    MomentList out;
+    std::ranges::transform(values, std::back_inserter(out), n);
+    return out;
+}
+
 const auto coin = list({0, 1, 0, 1, 0, 1, 0, 1});
 t.expect(free_additive_convolution(coin, coin) == list({0, 2, 0, 6, 0, 20, 0, 70}), "two free coins: the arcsine law, C(2 n, n)");
 ```

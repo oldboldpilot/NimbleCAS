@@ -51,7 +51,7 @@ are supported, with optional weights and colours of the vertices.
 
 The declarations from `src/subgraphs/subgraphs.cppm`, in the namespace `nimblecas::subgraphs`. The types are in the tables above.
 
-```cpp
+```cpp declaration
 enum class EmbeddingKind : std::uint8_t { monomorphic, induced, homomorphic };
 
 struct EmbeddingOptions {
@@ -113,6 +113,14 @@ struct GraphCore {
 The lines are from the test `copies` in `tests/subgraphs_tests.cpp`. They count the cycles of each length in Petersen's graph: 12 of length 5, none of length 7.
 
 ```cpp
+import nimblecas.graph;
+import nimblecas.bigint;
+
+const Graph petersen = built(petersen_graph());
+
+auto built(const Result<Graph>& g) -> Graph { return g.value_or(Graph{}); }
+auto number(std::int64_t v) -> BigInt { return BigInt::from_i64(v); }
+
     for (const auto& [length, count] : {std::pair{5, 12}, {6, 10}, {7, 0}, {8, 15}, {9, 20}, {10, 0}}) {
         t.expect(copy_count(built(cycle_graph(static_cast<std::size_t>(length))), petersen) == number(count), std::format("cycles of length {}", length));
     }

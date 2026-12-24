@@ -43,7 +43,7 @@ and [`numbertheory`](numbertheory.md).
 
 ### `ZpImage`
 
-```cpp
+```cpp declaration
 struct ZpImage {
     std::uint64_t p{0};
     std::vector<std::uint64_t> coeffs{};
@@ -56,7 +56,7 @@ ascending-degree order trimmed of trailing zeros.
 
 ### `MergeOutcome`
 
-```cpp
+```cpp declaration
 struct NeedMorePrimes {};
 struct CoprimeProven {};
 struct Candidate { Polynomial polynomial; };
@@ -74,7 +74,7 @@ Represents the outcome of a symmetric CRT lift attempt over accumulated modular 
 
 ### `ImageRequest`
 
-```cpp
+```cpp declaration
 struct ImageRequest {
     std::uint64_t p{0};
     std::int64_t gamma{0};

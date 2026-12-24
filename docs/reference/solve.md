@@ -24,7 +24,7 @@ Depends on [`core`](core.md), [`ratpoly`](ratpoly.md), [`roots`](roots.md),
 
 Each root is a `Root`:
 
-```cpp
+```cpp declaration
 struct Root {
     Expr value;                             // the root, as a symbolic expression
     bool exact;                             // true = exact algebraic; false = numeric
@@ -83,7 +83,7 @@ as exact.**
 
 ## API
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto solve_poly(const RationalPoly& p, double tol = 1e-12,
                               std::size_t max_iter = 1000) -> Result<std::vector<Root>>;
 ```

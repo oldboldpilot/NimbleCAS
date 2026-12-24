@@ -46,7 +46,7 @@ exact graded power-series arithmetic that carries each interval's polynomial).
 
 ## `DdeOperator` — the right-hand side in local coordinates
 
-```cpp
+```cpp declaration
 using DdeOperator = std::function<Result<PowerSeries>(
     const PowerSeries& u_local, const PowerSeries& u_delayed_local, const PowerSeries& s)>;
 ```
@@ -67,7 +67,7 @@ Examples: `u' = -u(t-tau)` is `(u, ud, s) -> ud.scale(-1)`; `u' = u(t-tau)` is
 
 ## `DdeSolution` — the piecewise solution
 
-```cpp
+```cpp declaration
 struct DdeSolution {
     std::vector<PowerSeries> pieces;
     Rational tau;

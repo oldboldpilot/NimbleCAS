@@ -96,6 +96,8 @@ below p, but cannot tell apart two fields with the same p and n.
 ## Example
 
 ```cpp
+import nimblecas.bigint;
+
 const auto aes = gf::Field::extension(2, 8).value();
 const auto a = aes.from_index(BigInt::from_i64(0x57)).value();
 const auto b = aes.from_index(BigInt::from_i64(0x83)).value();

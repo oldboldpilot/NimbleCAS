@@ -49,6 +49,9 @@ The algebra has generators e1, e2, e3, e4, e5 with squares 1, 1, 1, 1, -1. Infin
 ## Example
 
 ```cpp
+import nimblecas.bigrational;
+import nimblecas.railway;
+
 const auto q = [](std::int64_t v) { return BigRational::from_int(v); };
 const auto sphere = cga_sphere<BigRational>({q(1), q(2), q(1)}, q(1));
 const auto plane = cga_plane<BigRational>({q(0), q(0), q(1), q(-1)});

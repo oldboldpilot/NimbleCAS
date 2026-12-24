@@ -76,6 +76,8 @@ A negative frequency gives the cosine integral unchanged and the sine integral w
 From the `fourier` test in `tests/oscillatory_tests.cpp`. The helper `close` in that file checks a result against an expected value and the test's tolerance.
 
 ```cpp
+constexpr double kInf = std::numeric_limits<double>::infinity();
+
 const auto lorentz = [](double x) { return 1.0 / (1.0 + x * x); };
 close(t, integrate_fourier(lorentz, {1.0}, 0.0, kInf), pi / (2.0 * e), "cos(x)/(1 + x^2)");
 ```
@@ -85,6 +87,8 @@ The test expects the integral of cos(x)/(1 + x^2) from 0 to infinity to be pi / 
 The test also checks the sine case of 1/x and the Bessel case with `f = 1`. The same calls, without the test, are:
 
 ```cpp
+import nimblecas.special;
+
 using enum OscillatingKernel;
 constexpr double kInf = std::numeric_limits<double>::infinity();
 

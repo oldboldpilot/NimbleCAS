@@ -6,7 +6,7 @@ Source: `src/knots/knots.cppm`, `src/knots/knots.cpp`
 
 Exact invariants of knots and links given as planar diagram codes or braid words.
 
-```cpp
+```cpp declaration
 import nimblecas.knots;
 using namespace nimblecas::topology;
 ```

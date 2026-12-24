@@ -25,7 +25,7 @@ distinct keys rarely contend on the same mutex.
 
 ### Constructor
 
-```cpp
+```cpp declaration
 explicit ExprMemo(std::size_t shard_count = 64);
 ```
 
@@ -65,6 +65,8 @@ is used with a single total transform.
 ```cpp
 import nimblecas.cache;
 import nimblecas.simplify;   // for illustration
+import nimblecas.symbolic;
+
 using namespace nimblecas;
 
 ExprMemo memo;

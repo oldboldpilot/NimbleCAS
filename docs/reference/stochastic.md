@@ -53,7 +53,7 @@ Depends on [`core`](core.md), [`ratpoly`](ratpoly.md), [`matrix`](matrix.md),
 A discrete-time chain is a **row-stochastic** rational transition matrix `P`
 (rows sum to `1`, entries `>= 0`, checked exactly over Q).
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto is_stochastic(const Matrix& p) -> Result<bool>;
 [[nodiscard]] auto stationary_distribution(const Matrix& p) -> Result<std::vector<Rational>>;
 [[nodiscard]] auto n_step_transition(const Matrix& p, std::size_t n) -> Result<Matrix>;
@@ -80,7 +80,7 @@ A discrete-time chain is a **row-stochastic** rational transition matrix `P`
 A continuous-time chain is a rational **generator** `Q` (rows sum to `0`,
 off-diagonals `>= 0`).
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto is_generator(const Matrix& q) -> Result<bool>;
 [[nodiscard]] auto ctmc_stationary_distribution(const Matrix& q) -> Result<std::vector<Rational>>;
 ```
@@ -95,7 +95,7 @@ off-diagonals `>= 0`).
 These are exact-`Rational` closed forms and matrix inverses for the classical
 absorbing / hitting analyses.
 
-```cpp
+```cpp declaration
 struct AbsorbingChain {
     std::vector<std::size_t> transient;    // original indices of the transient states
     std::vector<std::size_t> absorbing;    // original indices of the absorbing states
@@ -129,7 +129,7 @@ For a finite record of rational samples the mean, the autocovariance, the
 autocorrelation and the cross-covariance are **exact over Q**. `is_wss` is a
 finite-record **diagnostic**.
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto autocovariance_at(std::span<const Rational> x, std::size_t lag, bool biased)
     -> Result<Rational>;
 [[nodiscard]] auto autocovariance(std::span<const Rational> x, std::size_t max_lag, bool biased)
@@ -154,7 +154,7 @@ finite-record **diagnostic**.
 
 ## AR / MA / ARMA processes (autocorrelation & autocovariance exact over Q)
 
-```cpp
+```cpp declaration
 enum class StabilityCertificate : std::uint8_t {
     stable,        // every root proven strictly outside the unit circle
     unstable,      // a rational root found on or inside the unit circle
@@ -190,7 +190,7 @@ The largest number of lags or of frequencies that the functions below give is
 
 ## ARIMA differencing & partial autocorrelation (exact over Q)
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto difference(std::span<const Rational> x, std::size_t d)
     -> Result<std::vector<Rational>>;
 [[nodiscard]] auto integrate(std::span<const Rational> y, std::span<const Rational> initial)
@@ -211,7 +211,7 @@ The largest number of lags or of frequencies that the functions below give is
 the one place the mathematics leaves `Q`, so these routines are **numerical**
 (`double`) and return a sampled `PowerSpectrum` over the one-sided grid `[0, 1/2]`.
 
-```cpp
+```cpp declaration
 struct PowerSpectrum {
     std::vector<double> frequencies;
     std::vector<double> values;   // value[k] is the density at frequencies[k]

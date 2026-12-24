@@ -27,7 +27,7 @@ Depends on [`core`](core.md), [`symbolic`](symbolic.md), [`diff`](diff.md), and
 
 Each constructor returns a `DistInfo`:
 
-```cpp
+```cpp declaration
 struct DistInfo {
     std::optional<Expr> mgf;   // moment generating function  M_X(t)  (nullopt if none)
     std::optional<Expr> pgf;   // probability generating fn    G_X(z)  (discrete only)
@@ -105,7 +105,7 @@ expression from `Expr::symbol/integer/sum/product/power` and `Expr::apply`:
 
 ## Moments and cumulants from the MGF
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto raw_moment(const Expr& mgf, std::size_t k) -> Result<Expr>;
 [[nodiscard]] auto cumulant (const Expr& mgf, std::size_t k) -> Result<Expr>;
 ```
@@ -152,7 +152,7 @@ form it did not actually derive.
 
 ## Integral transforms of the generating functions
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto characteristic_function(const Expr& mgf) -> Expr;
 [[nodiscard]] auto factorial_moment(const Expr& pgf, std::size_t k) -> Result<Expr>;
 [[nodiscard]] auto laplace_stieltjes(const Expr& mgf) -> Expr;

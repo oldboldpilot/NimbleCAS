@@ -105,6 +105,8 @@ Standard algebras `2^n` with `n = 0` to 4 and higher steps:
 ## Example
 
 ```cpp
+import nimblecas.cayley_dickson;
+
 const auto why_associativity_fails = CayleyDicksonAlgebra::standard(3)
     .and_then([](const auto& a) { return algebra_law(a, AlgebraLaw::associative); })
     .transform([](const LawReport& r) { return !r.holds && r.counterexample.size() == 3; });

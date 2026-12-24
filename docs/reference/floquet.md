@@ -128,6 +128,16 @@ eigenvalues have negative real part at every t, yet the system is unstable. Its 
 over the period pi has the multipliers -e^(pi/2) and -e^(-pi).
 
 ```cpp
+auto markus_yamabe(double t, std::span<double> a) -> Result<void> {
+    const double c = std::cos(t);
+    const double s = std::sin(t);
+    a[0] = -1.0 + 1.5 * c * c;
+    a[1] = 1.0 - 1.5 * s * c;
+    a[2] = -1.0 - 1.5 * s * c;
+    a[3] = -1.0 + 1.5 * s * s;
+    return {};
+}
+
 const auto m = monodromy(markus_yamabe, 2, std::numbers::pi);   // markus_yamabe as in the test
 const auto mult = floquet_multipliers(m->matrix(), 2);          // -e^(pi/2), -e^(-pi)
 const auto s = floquet_stability(m->matrix(), 2, m->error_estimate());

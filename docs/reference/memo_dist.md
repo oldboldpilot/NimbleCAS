@@ -117,6 +117,8 @@ import graph acyclic is why `taskdag_sched::to_placement` likewise returns a raw
 
 ```cpp
 import nimblecas.memo_dist;
+import nimblecas.taskdag;
+
 using namespace nimblecas;
 
 InProcessMemo memo;                       // 32 shards, 100k entries, 16 MiB per value
@@ -149,6 +151,8 @@ const MemoStats s = memo.stats();
 as before behaves exactly as before:
 
 ```cpp
+import nimblecas.taskdag_sgee;
+
 InProcessMemo memo;
 auto cfg = SgeeExecutorConfig{}
                .with_registry(reg)

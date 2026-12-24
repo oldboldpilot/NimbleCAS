@@ -102,6 +102,12 @@ In `aggregate_greeks`, a non-finite or non-positive spot, or a non-finite Greek,
 
 ```cpp
 import nimblecas.optstrat;
+
+[[nodiscard]] auto close(double a, double b, double tol) -> bool { return std::abs(a - b) < tol; }
+[[nodiscard]] auto has_be(const StrategyAnalytics& a, double s) -> bool {
+    return std::ranges::any_of(a.breakevens, [&](double e) { return std::abs(e - s) < 1e-6; });
+}
+
 using namespace nimblecas::optstrat;
 
 // Long 100 call @5, short 110 call @2. Net debit 3.

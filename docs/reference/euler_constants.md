@@ -71,6 +71,9 @@ The rational function f(u) = numerator(u) / denominator(u) defines a Euler produ
 ## Example
 
 ```cpp
+import nimblecas.big_ball;
+import nimblecas.bigint;
+
 const auto artin = prime_constant(PrimeConstant::artin, 1000).transform([](const balls::Bounded& v) { return v.middle.to_string(300); });
 // The product of 1 - 1/p^2 over all primes, 6 / pi^2.
 const std::vector<BigInt> top{BigInt::from_i64(1), BigInt::from_i64(0), BigInt::from_i64(-1)};

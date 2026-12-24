@@ -199,7 +199,7 @@ the nD classifier; use `classify_phase_portrait` for the exact `2×2` taxonomy.
 
 ## Spectral stability of conservative linearisations
 
-```cpp
+```cpp declaration
 enum class SpectralStability : std::uint8_t { stable, unstable, degenerate };
 struct EvenSpectrum { SpectralStability verdict; RationalPoly reduced;
                       std::size_t negative_roots; bool square_free; };

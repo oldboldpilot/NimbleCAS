@@ -106,6 +106,8 @@ auto line_born_terms(const std::function<double(double)>& v, double from, double
 The check "Yukawa" is from the test `series` in `tests/lippmann_schwinger_tests.cpp`. It checks the Born amplitude for a Yukawa potential exp(-u r) / r where f = -2 m / (q^2 + u^2).
 
 ```cpp
+auto near(const Result<double>& got, double want, double error = 1e-11) -> bool { return got.transform([&](double v) { return std::abs(v - want) <= error * std::abs(want); }) == true; }
+
 const auto yukawa = [](double r) { return std::exp(-1.5 * r) / r; };
 t.expect(near(born_amplitude(yukawa, 2, 0.8, 40), -4 / (0.64 + 2.25), 1e-10) && near(born_amplitude(yukawa, 2, 0, 40), -4 / 2.25, 1e-10), "Yukawa");
 ```

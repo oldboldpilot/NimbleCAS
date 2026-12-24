@@ -116,6 +116,16 @@ The circle field of the test `trapping` in `tests/planar_systems_tests.cpp`:
 x' = x - y - x (x^2 + y^2), y' = x + y - y (x^2 + y^2). Its orbits approach the circle of radius 1.
 
 ```cpp
+import nimblecas.mvpoly;
+
+auto x(std::size_t n = 1) -> MvPoly { return MvPoly::variable("x", n); }
+auto y(std::size_t n = 1) -> MvPoly { return MvPoly::variable("y", n); }
+
+auto circle_field() -> PlanarField {
+    const MvPoly r2 = x(2) + y(2);
+    return {x() - y() - x() * r2, x() + y() - y() * r2};
+}
+
 // circle_field: p = x - y - x r2, q = x + y - y r2, where r2 = x^2 + y^2.
 const auto outer = regular_polygon(origin, radius_2, 16);
 const auto inner = regular_polygon(origin, radius_half, 16);

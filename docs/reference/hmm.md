@@ -58,6 +58,9 @@ list of symbol indices in `[0, M)`.
 Copied from `tests/hmm_tests.cpp`, test `forward_likelihood_exact`, with the helpers it uses:
 
 ```cpp
+import nimblecas.ratpoly.rational;
+import nimblecas.matrix;
+
 [[nodiscard]] auto rat(std::int64_t n, std::int64_t d) -> Rational {
     return Rational::make(n, d).value();
 }

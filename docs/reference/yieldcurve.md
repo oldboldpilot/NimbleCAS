@@ -36,7 +36,7 @@ Everything lives in namespace `nimblecas::yieldcurve`; all entry points are `[[n
 
 Two enums fix how values are interpolated and compounded.
 
-```cpp
+```cpp declaration
 enum class Interp : std::uint8_t { linear_zero, loglinear_df };
 //   linear_zero  — the zero (spot) rate is linear in t between pillars.
 //   loglinear_df — ln(discount factor) is linear in t between pillars (the standard
@@ -170,7 +170,7 @@ used in the tests.
 
 ### Result structs
 
-```cpp
+```cpp declaration
 class Curve {                       // zero-rate term structure at strictly increasing pillars
   public:
     static auto create(std::vector<double> times, std::vector<double> zeros,
@@ -257,6 +257,8 @@ import std;
 import nimblecas.core;
 import nimblecas.finance;
 import nimblecas.yieldcurve;
+import nimblecas.finance.date;
+
 using namespace nimblecas;
 using namespace nimblecas::yieldcurve;
 

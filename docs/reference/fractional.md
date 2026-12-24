@@ -95,6 +95,8 @@ form and `linear_series` returns the leading terms of the series as a `PowerSum`
 ## Example
 
 ```cpp
+import nimblecas.ratpoly.rational;
+
 const std::array terms{PowerTerm{Rational::from_int(1), Rational::from_int(1)}};
 const auto x = PowerSum::make(terms).value();
 const auto half = Rational::make(1, 2).value();

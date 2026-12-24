@@ -81,6 +81,11 @@ m - s^2/2 and the noise s. With alpha = 1/2 the drift is m.
 Copied from `tests/stochastic_calculus_tests.cpp`, test `ito`, with the helpers it uses:
 
 ```cpp
+import nimblecas.symbolic;
+import nimblecas.reader;
+import nimblecas.ratpoly.rational;
+import nimblecas.probdist;
+
 auto e(std::string_view text) -> Expr { return parse(text).value(); }
 auto half() -> Rational { return Rational::make(1, 2).value(); }
 auto geometric(Rational alpha = {}) -> Sde {

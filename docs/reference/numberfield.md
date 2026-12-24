@@ -140,6 +140,9 @@ norm +1 or -1. The regulator is the natural logarithm of that unit, to about 12 
 Consistent with the `ideals` test:
 
 ```cpp
+import nimblecas.bigint;
+import nimblecas.bigrational;
+
 using namespace nimblecas;
 using namespace nimblecas::nf;
 

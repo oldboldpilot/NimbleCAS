@@ -86,7 +86,7 @@ All entry points are member functions of `AlgebraicPoly` in namespace
 
 ### `AlgPolyDivMod`
 
-```cpp
+```cpp declaration
 struct AlgPolyDivMod {
     AlgebraicPoly quotient;
     AlgebraicPoly remainder;

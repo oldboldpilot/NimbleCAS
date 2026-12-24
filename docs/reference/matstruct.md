@@ -123,6 +123,23 @@ error — a bad shape or partition maps to `false`.
 ```cpp
 import nimblecas.matstruct;
 
+[[nodiscard]] auto mat(const std::vector<std::vector<std::int64_t>>& rows) -> Matrix {
+    std::vector<std::vector<Rational>> r;
+    r.reserve(rows.size());
+    for (const auto& row : rows) {
+        std::vector<Rational> rr;
+        rr.reserve(row.size());
+        for (const std::int64_t v : row) {
+            rr.push_back(Rational::from_int(v));
+        }
+        r.push_back(std::move(rr));
+    }
+    return Matrix::from_rows(std::move(r)).value_or(Matrix::zero(0, 0));
+}
+[[nodiscard]] auto ri(std::int64_t v) -> Rational {
+    return Rational::from_int(v);
+}
+
 const Matrix a = mat({{4, 2}, {2, 5}});
 auto g = cholesky_exact(a);
 t.expect(g.has_value(), "exact Cholesky exists (perfect-square pivots)");

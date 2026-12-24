@@ -7,7 +7,7 @@ Source: `src/homotopy/homotopy.cppm`, `src/homotopy/homotopy.cpp`
 The computable cases of homotopy theory: finite simplicial sets, Steenrod squares, the long exact
 sequence of a pair, Hurewicz, rational homotopy of formal spaces and a table for spheres.
 
-```cpp
+```cpp declaration
 import nimblecas.homotopy;
 using namespace nimblecas::topology;
 ```
@@ -65,6 +65,9 @@ using namespace nimblecas::topology;
 ## Example
 
 ```cpp
+import nimblecas.homology;
+import nimblecas.bigrational;
+
 const auto rp = SimplicialSet::real_projective_space(6);
 steenrod_square(*rp, Cochain{1}, 3, 2);                       // {1}: Sq^2 x^3 = x^5
 hopf_invariant(complex_projective_plane(), 2);                // 1 or -1

@@ -109,6 +109,8 @@ This is the test `decomposition` in `tests/abelian_group_tests.cpp`. The relatio
 (2, 4, 4), (-6, 6, 12) and (10, 4, 16) on three generators.
 
 ```cpp
+import nimblecas.bigint;
+
 using abelian::AbelianGroup;
 const auto g = AbelianGroup::from_relations(
     3, {{BigInt::from_i64(2), BigInt::from_i64(4), BigInt::from_i64(4)},

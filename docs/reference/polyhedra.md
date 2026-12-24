@@ -78,7 +78,7 @@ The 16 values of `UniformSolid`, in order:
 
 The declarations from `src/polyhedra/polyhedra.cppm`, in the namespace `nimblecas::geometry`. Comments are left out. The prose above covers them.
 
-```cpp
+```cpp declaration
 struct Polyhedron {
     std::vector<SpacePoint> corners;
     std::vector<std::vector<std::size_t>> faces;
@@ -170,6 +170,17 @@ struct PolyhedronEdge {
 These lines from `polyhedra_tests.cpp` check a pyramid. The pyramid is `pyramid_over` the square with corners (0, 0), (2, 0), (2, 2) and (0, 2), with apex (1, 3, 4). The first two lines check its volume, its centroid, two of its moments and its inertia about the origin. The third line checks that moments of the cube with degree 13, or with an index too large, are `overflow`.
 
 ```cpp
+import nimblecas.bigint;
+import nimblecas.bigrational;
+import nimblecas.root_sums;
+import nimblecas.space_geometry;
+
+constexpr auto kOverflow = std::unexpected(MathError::overflow);
+
+auto q(std::int64_t n, std::int64_t d = 1) -> BigRational { return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value_or(BigRational::from_int(-987654321)); }
+auto z(std::int64_t n, std::int64_t d = 1) -> RootSum { return RootSum::from_rational(q(n, d)); }
+auto at(std::int64_t x, std::int64_t y, std::int64_t w) -> SpacePoint { return space_point(q(x), q(y), q(w)); }
+
                   t.expect(polyhedron_volume(pyramid) == z(16, 3) && polyhedron_centroid(pyramid) == space_point(q(1), q(3, 2), q(1)) && polyhedron_moment(pyramid, 0, 2, 0) == z(208, 15) && polyhedron_moment(pyramid, 2, 3, 1) == z(40472, 945), "a pyramid");
                   t.expect(polyhedron_inertia(pyramid, at(0, 0, 0)) == std::array{space_point(q(112, 5), q(-8), q(-16, 3)), space_point(q(-8), q(224, 15), q(-48, 5)), space_point(q(-16, 3), q(-48, 5), q(304, 15))}, "inertia");
                   t.expect(polyhedron_moment(cube, 6, 6, 1) == kOverflow && polyhedron_moment(cube, std::numeric_limits<std::size_t>::max(), 1, 0) == kOverflow, "limits");

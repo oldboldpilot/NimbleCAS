@@ -65,7 +65,7 @@ the operator's priority (`x`) or less than or equal to it (`y`).
 The `OperatorTable` class represents an immutable lookup table of operator definitions.
 Mutation methods return a modified copy, ensuring thread safety and isolation.
 
-```cpp
+```cpp declaration
 struct OpDef {
     std::string name;
     std::uint32_t priority;  // 1..1200
@@ -94,7 +94,7 @@ simultaneously (such as `-` acting as both infix `yfx` and prefix `fy`).
 All reader functions consume Prolog source text and return a `Result<T>`. Overloads
 omitting an explicit `OperatorTable` default to `OperatorTable::standard()`.
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto parse_term(std::string_view source, const OperatorTable& ops) -> Result<Term>;
 [[nodiscard]] auto parse_term(std::string_view source) -> Result<Term>;
 
@@ -123,7 +123,7 @@ omitting an explicit `OperatorTable` default to `OperatorTable::standard()`.
 The writer converts internal term and clause data structures back into valid Prolog
 source text.
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto to_source(const Term& t, const OperatorTable& ops) -> std::string;
 [[nodiscard]] auto to_source(const Term& t) -> std::string;
 

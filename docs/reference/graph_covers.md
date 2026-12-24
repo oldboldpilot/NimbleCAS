@@ -40,7 +40,7 @@ vertices are in `minimum_vertex_cover`, sets of vertices that break all cycles i
 
 The declarations from `src/graph_covers/graph_covers.cppm`, in the namespace `nimblecas::graph_covers`. The types RouteCover and EdgeChoice are in the tables above.
 
-```cpp
+```cpp declaration
 auto minimum_edge_cover(const Graph& g) -> Result<std::optional<std::vector<EdgeId>>>;
 auto minimum_route_cover(const Graph& g, SharedParts shared = SharedParts::nothing) -> Result<RouteCover>;
 auto minimum_clique_cover(const Graph& g, std::uint64_t node_budget = kDefaultNodeBudget) -> Result<Colouring>;
@@ -68,6 +68,11 @@ auto maximum_cut(const Graph& g) -> Result<GlobalCut>;
 The line is from the test `feedback and cuts` in `tests/graph_covers_tests.cpp`. It checks that the Petersen graph, a complete graph of seven vertices, and a grid of four by six have greatest cuts of 12, 12, and 38 respectively.
 
 ```cpp
+import nimblecas.graph_algorithms;
+import nimblecas.graph;
+
+auto built(const Result<Graph>& g) -> Graph { return g.value_or(Graph{}); }
+
 t.expect(maximum_cut(built(petersen_graph())).transform([](const GlobalCut& c) { return c.weight; }) == std::int64_t{12} && maximum_cut(built(complete_graph(7))).transform([](const GlobalCut& c) { return c.weight; }) == std::int64_t{12} && maximum_cut(built(grid_graph(4, 6))).transform([](const GlobalCut& c) { return c.weight; }) == std::int64_t{38}, "cuts");
 ```
 

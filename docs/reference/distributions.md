@@ -164,6 +164,16 @@ location is the lower median.
 ## Example
 
 ```cpp
+constexpr double kInf = std::numeric_limits<double>::infinity();
+
+auto close(TestContext& t, const Result<double>& r, double expected, double tolerance, std::string_view what) -> void {
+    const double miss = r ? std::abs(*r - expected) : kInf;
+    t.expect(miss <= tolerance * std::abs(expected) || (expected == 0.0 && miss <= tolerance),
+             r ? std::format("{}: got {}, expected {}, relative error {:.2g}", what, *r, expected,
+                             miss / std::abs(expected))
+               : std::format("{}: refused with '{}', expected {}", what, to_string_view(r.error()), expected));
+}
+
 // From continuous_quantiles in tests/distributions_tests.cpp.
 const auto normal = normal_distribution(0.0, 1.0);
 // ...

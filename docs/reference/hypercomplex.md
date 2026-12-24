@@ -73,6 +73,8 @@ with `e1, e2, e12` as `i, j, k`.
 ## Example
 
 ```cpp
+import nimblecas.hypercomplex.signature;
+
 const MulticomplexFunction sixth = [](const std::vector<Multicomplex<double>>& a) {
     const auto cube = *a.front().multiply(a.front())->multiply(a.front());
     return cube.multiply(cube);

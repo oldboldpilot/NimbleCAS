@@ -49,7 +49,7 @@ The interval is cut into panels on which 25 Chebyshev points resolve the solutio
 
 The declarations from `src/numerical_green/numerical_green.cppm`, in the namespace `nimblecas::green`.
 
-```cpp
+```cpp declaration
 using VectorOfTime = std::function<Result<ComplexVector>(double)>;
 
 struct SystemProblem {
@@ -171,6 +171,22 @@ struct ModeSum {
 The test named "two points" in `tests/numerical_green_tests.cpp` solves the equation -u'' = delta(x - s) on (0, 1) with u = 0 at the ends, and checks the value at several points.
 
 ```cpp
+import nimblecas.collocation;
+import nimblecas.dense_matrix;
+
+auto near(const Result<Z>& got, Z want, double error = 1e-12) -> bool { return got.transform([&](Z v) { return std::abs(v - want) <= error * std::max(1e-3, std::abs(want)); }) == true; }
+
+using Z = std::complex<double>;
+
+auto two_ends(DifferentialOperator op, double a, double b, ComplexVector left, ComplexVector right) -> NumericalProblem {
+    return {.op = std::move(op), .from = a, .to = b, .points = {a, b}, .conditions = {{.weights = {std::move(left), {}}}, {.weights = {{}, std::move(right)}}}, .breaks = {}};
+}
+auto at(const Result<NumericalGreen>& g, double x, double s, std::size_t order = 0) -> Result<Z> { return g.and_then([&](const NumericalGreen& k) { return k.value(x, s, order); }); }
+
+auto dirichlet(DifferentialOperator op, double a, double b) -> NumericalProblem { return two_ends(std::move(op), a, b, {1.0}, {1.0}); }
+
+auto number(Z z) -> Coefficient { return [z](double) { return z; }; }
+
 const auto string = NumericalGreen::make(dirichlet({{}, {}, number(-1.0)}, 0, 1));
 t.expect(near(at(string, 0.3, 0.8), 0.06) && near(at(string, 0.9, 0.8), 0.08) && near(at(string, 0.3, 0.8, 1), 0.2) && near(at(string, 0.9, 0.8, 1), -0.8) && near(at(string, 1, 0.5), 0.0), "x< (1 - x>)");
 ```

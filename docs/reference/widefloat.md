@@ -88,6 +88,13 @@ the number is undefined.
 From `tests/widefloat_tests.cpp`, in `gamma_functions`. The `third` constant and the `near` helper are in the same file:
 
 ```cpp
+auto near(TestContext& t, const WideComplex& got, std::string_view re, std::string_view im = "0") -> void {
+    const WideComplex want{WideReal::parse(re), WideReal::parse(im)};
+    const WideComplex d = got - want;
+    t.expect(d.defined() && (d.is_zero() || d.exponent() < want.exponent() - 480),
+             std::format("{} + {} i, not {} + {} i", got.re.to_double(), got.im.to_double(), re.substr(0, 20), im.substr(0, 20)));
+}
+
 const WideReal third = WideReal::ratio(1, 3);
 near(t, wide_gamma(third),
      "2.67893853470774763365569294097467764412868937795730110095042832759041761016774381954098288904118878941915904920007226333571908456950447225997771336771",

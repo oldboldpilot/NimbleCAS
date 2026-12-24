@@ -55,6 +55,21 @@ answer `Proof` from [`nimblecas.tensor_algebra`](tensor_algebra.md).
 From the tests: the circular helix (a cos t, a sin t, b t) with a = 3 and b = 4.
 
 ```cpp
+import nimblecas.symbolic;
+
+const Expr t_ = sym("t");
+const Expr u = sym("u");
+
+auto sym(std::string n) -> Expr { return Expr::symbol(std::move(n)); }
+
+auto helix() -> ParametricCurve {
+    return {"t", {mul({sym("a"), fn("cos", t_)}), mul({sym("a"), fn("sin", t_)}),
+                  mul({sym("b"), t_})}};
+}
+auto catenoid() -> ParametricSurface {
+    return surface_of_revolution(fn("cosh", u), u, "u", "v").value_or(ParametricSurface{});
+}
+
 const auto p = curve_at(helix(), 0.7, {{"a", 3.0}, {"b", 4.0}});
 // p->speed 5, p->curvature 0.12, *p->torsion 0.16
 const auto length = arc_length(helix(), 0.0, 2.0, {{"a", 3.0}, {"b", 4.0}});  // 10

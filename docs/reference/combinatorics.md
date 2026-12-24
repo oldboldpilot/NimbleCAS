@@ -46,7 +46,7 @@ All return `Result<std::int64_t>`, are exact, and are overflow-checked.
 
 ## Bernoulli numbers — `bernoulli_int64`
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto bernoulli_int64(std::int64_t n) -> Result<Rational>;
 ```
 
@@ -64,7 +64,7 @@ single value. So `B_0 = 1`, `B_1 = -1/2`, `B_2 = 1/6`, and `B_{2k+1} = 0` for
 
 ## Harmonic numbers — `harmonic`, `generalized_harmonic`
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto harmonic(std::int64_t n) -> Result<Rational>;
 [[nodiscard]] auto generalized_harmonic(std::int64_t n, std::int64_t r) -> Result<Rational>;
 ```

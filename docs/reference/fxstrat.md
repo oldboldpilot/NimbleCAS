@@ -78,6 +78,8 @@ ct.pnl_at(1.10);          // e^0.05 − e^0.02  (interest differential when FX i
 Exact lines from the test `carry trade: breakeven exit spot is the CIP forward` in `tests/fxstrat_tests.cpp`:
 
 ```cpp
+[[nodiscard]] auto close(const Result<double>& a, double b, double tol) -> bool { return a.transform([&](double value) { return std::abs(value - b) < tol; }).value_or(false); }
+
                   const auto ct = CarryTrade{}.with_notional(1.0).with_borrow(0.02).with_invest(0.05)
                                       .with_spot(1.10).with_time(1.0);
                   t.expect(close(ct.carry_rate(), 0.03, 1e-12), "carry rate = invest − borrow");

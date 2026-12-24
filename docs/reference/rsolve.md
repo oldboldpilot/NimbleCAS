@@ -92,6 +92,8 @@ The Fibonacci numbers, from the test `fibonacci` in `tests/rsolve_tests.cpp`. Th
 coefficients {1, 1}, initial terms {0, 1} and no forcing.
 
 ```cpp
+import nimblecas.recurrence;
+
 const auto r = recurrence({1, 1}, {0, 1});     // a_n = a_(n-1) + a_(n-2), a_0 = 0, a_1 = 1
 const auto f100 = linear_nth_term(r, 100);    // "354224848179261915075"
 const auto closed = solve_linear_recurrence(r);

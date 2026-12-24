@@ -50,7 +50,7 @@ All coefficient vectors are low-degree/low-mode first (`c[k]` multiplies `P_k` o
 exactly zero for polynomial data — and the zero polynomial yields an empty
 vector.
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto legendre_coefficients(const RationalPoly& f) -> Result<std::vector<Rational>>;
 [[nodiscard]] auto legendre_from_coefficients(std::span<const Rational> coeffs)
     -> Result<RationalPoly>;
@@ -79,7 +79,7 @@ vector.
 Double precision — the Gauss-Lobatto nodes `x_j = cos(π j / n)` are **irrational**,
 so spectral accuracy here is a numerical property.
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto chebyshev_gauss_lobatto_nodes(std::size_t n) -> Result<std::vector<double>>;
 [[nodiscard]] auto chebyshev_differentiation_matrix(std::size_t n)
     -> Result<std::vector<std::vector<double>>>;
@@ -102,7 +102,7 @@ Double / complex exponentials on the equispaced periodic grid. The transforms us
 a compact `O(N²)` DFT — a fast `O(N log N)` FFT would compute the same result
 asymptotically faster; the honest `O(N²)` form is implemented for clarity.
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto fourier_grid(std::size_t n) -> Result<std::vector<double>>;
 [[nodiscard]] auto fourier_differentiation_matrix(std::size_t n)
     -> Result<std::vector<std::vector<double>>>;
@@ -125,7 +125,7 @@ Per-element modal Legendre expansions on rational meshes. These are **exact over
 `Q`** for rational data on a rational mesh; the only numerical property is the
 DG *time marching* (see below).
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto spectral_element_legendre(const RationalPoly& f, std::span<const Rational> mesh)
     -> Result<std::vector<std::vector<Rational>>>;
 [[nodiscard]] auto spectral_element_reconstruct(

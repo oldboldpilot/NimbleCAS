@@ -93,7 +93,7 @@ Graph. Edges come in the order of the edges they come from, and new ones ascend.
 
 The declarations from `src/graph_operations/graph_operations.cppm`, in the namespace `nimblecas::graph_operations`. The types are listed above.
 
-```cpp
+```cpp declaration
 struct GraphPart {
     Graph graph;
     std::vector<Vertex> vertices;
@@ -186,6 +186,9 @@ auto graph_from_adjacency(std::span<const std::vector<std::int64_t>> rows, Direc
 The line is from the test `derived` in `tests/graph_operations_tests.cpp`. It checks that the complement of the line graph of K5 is the Petersen graph.
 
 ```cpp
+import nimblecas.graph;
+import nimblecas.graph_algorithms;
+
 t.expect(alike(line_graph(k5).and_then(complement_graph).value(), petersen_graph().value()), "Petersen");
 ```
 

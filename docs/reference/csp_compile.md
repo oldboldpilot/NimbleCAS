@@ -80,7 +80,7 @@ Depends on [`core`](core.md) (`Result`, `MathError`) and [`csp`](csp.md) (`Const
 
 ## Compilation targets and strategies
 
-```cpp
+```cpp declaration
 enum class Target : std::uint8_t {
     cpp,     // C++23, parallel over std::jthread
     cuda,    // a __global__ kernel plus a host launcher
@@ -107,7 +107,7 @@ inline constexpr std::uint64_t max_search_space = 1ULL << 32U;
 
 ## Configuration options
 
-```cpp
+```cpp declaration
 struct EmitOptions {
     Target target{Target::cpp};
     Strategy strategy{Strategy::exhaustive};
@@ -133,7 +133,7 @@ struct EmitOptions {
 
 ## Preconditions and code emission
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto is_compilable_for(const WireCsp& w, const EmitOptions& opts) -> Result<void>;
 
 [[nodiscard]] auto search_space(const WireCsp& w) -> Result<std::uint64_t>;
@@ -225,7 +225,7 @@ validation of solver semantics directly within unit tests without invoking exter
 
 The limits are the exported constants `kMaxReferenceSpace` and `kMaxReferenceSteps`, both `1 << 24`.
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto reference_exhaustive(const WireCsp& w)
     -> Result<std::optional<std::vector<std::int64_t>>>;
 

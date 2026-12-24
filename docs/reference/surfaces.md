@@ -7,7 +7,7 @@ Source: `src/surfaces/surfaces.cppm`, `src/surfaces/surfaces.cpp`
 Classification of closed surfaces, finitely presented groups under a budget, and the integer
 invariants of lens spaces, surgeries and 4-manifold forms.
 
-```cpp
+```cpp declaration
 import nimblecas.surfaces;
 using namespace nimblecas::topology;
 ```

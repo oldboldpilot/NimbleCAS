@@ -90,6 +90,10 @@ Elements are `0, ..., n-1`. An order is built once with `Poset::from_relations` 
 From `tests/posets_tests.cpp`, in the `subsets` test:
 
 ```cpp
+import nimblecas.bigint;
+
+auto big(std::int64_t x) -> BigInt { return BigInt::from_i64(x); }
+
 const auto cube = subset_lattice(4).value();
 t.expect(count_linear_extensions(subset_lattice(3).value()) == big(48) && count_linear_extensions(cube) == big(1680384), "linear extensions");
 ```

@@ -43,7 +43,7 @@ Depends on [`core`](core.md) (`Result`, `MathError`) and [`logic`](logic.md)
 
 ## Compilation targets, widths, and styles
 
-```cpp
+```cpp declaration
 enum class Target : std::uint8_t { cpp, cuda, triton };
 enum class ArgMode : std::uint8_t { input, output };
 enum class Width  : std::uint8_t { bits64, bits128, arbitrary, decimal128 };
@@ -157,7 +157,7 @@ A worked example is `examples/money.pl`.
 
 ## API functions
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto compile(const Program& program, const PredicateSignature& entry,
                            const CompileOptions& options) -> Result<std::string>;
 
@@ -345,6 +345,17 @@ if (check.has_value()) {
 Exact lines from the test `tail_call_optimisation_rewrites_self_tail_recursion_into_a_while_loop` in `tests/logic_compile_tests.cpp`:
 
 ```cpp
+[[nodiscard]] auto prog(std::string_view src) -> Program {
+    auto p = nimblecas::logic_parser::parse_program(src);
+    return p ? *p : Program{};
+}
+
+[[nodiscard]] auto fact_acc_program() -> Program {
+    return prog(
+        "fact_acc(0, A, A).\n"
+        "fact_acc(N, A, R) :- N > 0, A1 is A * N, N1 is N - 1, fact_acc(N1, A1, R).\n");
+}
+
                   const Program p = fact_acc_program();
                   const PredicateSignature sig{
                       .name = "fact_acc",

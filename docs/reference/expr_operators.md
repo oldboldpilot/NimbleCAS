@@ -36,6 +36,9 @@ and rewrites exp(a + c ln u) as u^c exp(a) and ln(u exp(a)) as a + ln u.
 Declarations as in `src/expr_operators/expr_operators.cppm`, without their comments.
 
 ```cpp
+import nimblecas.ratpoly.rational;
+import nimblecas.bigrational;
+
 Expr operator+(const Expr& a, const Expr& b);
 Expr operator-(const Expr& a, const Expr& b);
 Expr operator*(const Expr& a, const Expr& b);
@@ -82,6 +85,9 @@ Result<Expr> gaussian_mean(const Expr& e, std::string_view name, const Expr& mea
 From `tests/expr_operators_tests.cpp`, in the `polynomials` test. The helper `e` parses text into an `Expr`. (Indentation is removed.)
 
 ```cpp
+import nimblecas.symbolic;
+import nimblecas.reader;
+
 auto e(std::string_view text) -> Expr { return parse(text).value(); }
 
 const std::vector<std::string> xy{"x", "y"};

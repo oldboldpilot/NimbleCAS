@@ -42,7 +42,7 @@ Scores are integers and all results are exact. Texts are bytes: `a` and `A` diff
 
 The declarations from `src/sequence_alignment/sequence_alignment.cppm`, in the namespace `nimblecas::alignment`. The types are in the tables above.
 
-```cpp
+```cpp declaration
 class Scoring {
 public:
     [[nodiscard]] static auto simple(std::int64_t match, std::int64_t mismatch, std::int64_t gap_open, std::int64_t gap_extend) -> Result<Scoring>;

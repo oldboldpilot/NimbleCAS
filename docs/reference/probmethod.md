@@ -30,7 +30,7 @@ Depends on [`core`](core.md), [`ratpoly`](ratpoly.md) (`Rational`),
 
 ## Verdicts
 
-```cpp
+```cpp declaration
 enum class Existence : std::uint8_t { exists, not_certified };
 enum class LovaszVerdict : std::uint8_t { exists, condition_fails, indeterminate };
 ```
@@ -51,7 +51,7 @@ enum class LovaszVerdict : std::uint8_t { exists, condition_fails, indeterminate
 
 ### First-moment (expectation) argument
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto first_moment_exists(const Rational& expected_value) -> Result<FirstMoment>;
 
 struct FirstMoment {
@@ -72,7 +72,7 @@ weighted average of the attained values, some outcome is `≥ E[X]` and some is
 
 ### Union bound
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto union_bound_exists(std::span<const Rational> probs) -> Result<UnionBound>;
 
 struct UnionBound {
@@ -89,7 +89,7 @@ rational sum leaves `int64`.
 
 ### Second-moment method
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto second_moment_positive(const Rational& mean, const Rational& variance)
     -> Result<SecondMoment>;
 
@@ -108,7 +108,7 @@ arithmetic propagates `overflow`.
 
 ### Lovász Local Lemma — symmetric
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto lovasz_symmetric(const Rational& p, std::int64_t d)
     -> Result<LovaszSymmetric>;
 
@@ -129,7 +129,7 @@ is **the honesty crux** of the module — see below.
 
 ### Lovász Local Lemma — asymmetric (general)
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto lovasz_asymmetric(std::span<const Rational> probs,
                                      const std::vector<std::vector<int>>& dependency,
                                      std::span<const Rational> x_weights)
@@ -160,7 +160,7 @@ weight outside `(0, 1)`; `overflow` from the exact product/difference arithmetic
 
 ### Ramsey lower bounds (first moment)
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto ramsey_certifies(std::int64_t n, std::int64_t k) -> Result<bool>;
 [[nodiscard]] auto ramsey_lower_bound(std::int64_t k) -> Result<RamseyLowerBound>;
 

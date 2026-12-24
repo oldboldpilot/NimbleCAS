@@ -51,6 +51,9 @@ The precision is at most 10000 bits. The polynomial degree is at most 150. If th
 ## Example
 
 ```cpp
+import nimblecas.exact_complex;
+import nimblecas.big_complex;
+
 // The polynomial of Lehmer: one zero inside the circle, 8 on it and one outside.
 const std::array<std::int64_t, 11> coefficients{1, 1, 0, -1, -1, -1, -1, -1, 0, 1, 1};
 std::vector<ExactComplex> c;

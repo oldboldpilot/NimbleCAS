@@ -224,6 +224,16 @@ The example is the test `charging a rigid adiabatic tank` in `tests/thermofluid_
 `simulate(model, end, {.samples = 11})`. The test lines are:
 
 ```cpp
+import nimblecas.simulation;
+
+auto air() -> std::vector<GasSpecies> {
+    return {gas_species("air").value_or(GasSpecies{})};
+}
+auto pipe_to(Model& m, const std::string& one, const std::string& two) -> void {
+    m.connections.emplace_back(one, two);
+    m.connections.emplace_back(one + "_h", two + "_h");
+}
+
                   // First law: T2 = g Ts / (1 + (p1 / p2) (g Ts / T1 - 1)).
                   const auto gas = air();
                   const std::array<double, 1> y{1};

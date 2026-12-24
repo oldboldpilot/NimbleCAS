@@ -70,7 +70,7 @@ The values of `QuadricKind`:
 
 The declarations from `src/quadrics/quadrics.cppm`, in the namespace `nimblecas::geometry`. Comments are left out.
 
-```cpp
+```cpp declaration
 struct SpaceQuadric {
     RootSum xx;
     RootSum yy;
@@ -173,6 +173,22 @@ struct QuadricSection {
 These lines from `tests/quadrics_tests.cpp` make a round cylinder and a round cone. They check the kinds of both, some points on them, and that a cylinder about a line with no direction and a cone with square of the cosine 1 are refused.
 
 ```cpp
+import nimblecas.space_geometry;
+import nimblecas.root_sums;
+import nimblecas.bigint;
+import nimblecas.bigrational;
+
+constexpr auto kDomain = std::unexpected(MathError::domain_error);
+
+auto refused(const auto& r) -> bool { return r.transform([](const auto&) { return 0; }) == kDomain; }
+
+const SpacePoint o = at(0, 0, 0);
+
+auto q(std::int64_t n, std::int64_t d = 1) -> BigRational { return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value_or(BigRational::from_int(-987654321)); }
+
+auto at(std::int64_t x, std::int64_t y, std::int64_t w) -> SpacePoint { return space_point(q(x), q(y), q(w)); }
+auto z(std::int64_t n, std::int64_t d = 1) -> RootSum { return RootSum::from_rational(q(n, d)); }
+
                   const SpaceQuadric tube = round_cylinder({.origin = at(1, 1, 0), .direction = at(0, 0, 2)}, z(4)).value();
                   t.expect(quadric_kind(tube) == QuadricKind::elliptic_cylinder && quadric_value(tube, at(3, 1, 9)).is_zero() && !quadric_value(tube, at(1, 1, 2)).is_zero() && refused(round_cylinder({.origin = o, .direction = o}, z(1))), "a cylinder");
                   const SpaceQuadric round = round_cone({.origin = at(0, 0, 1), .direction = at(0, 0, 1)}, z(1, 2)).value();

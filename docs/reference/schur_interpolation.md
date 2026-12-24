@@ -59,6 +59,10 @@ That there is no solution is no error: `solvable` says it. That g is in the Schu
 ## Example
 
 ```cpp
+import nimblecas.exact_complex;
+import nimblecas.bigint;
+import nimblecas.bigrational;
+
 const auto over = [](std::int64_t n, std::int64_t d) { return ExactComplex{BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value_or(BigRational{}), {}}; };
 // f(0) = 0 and f(1/2) = 1/4: many functions, and z / 2 for g = 0.
 const std::vector<DiscCondition> conditions{{over(0, 1), {over(0, 1)}}, {over(1, 2), {over(1, 4)}}};

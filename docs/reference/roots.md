@@ -41,7 +41,7 @@ only a root itself that does not fit an `int64` rational is `MathError::overflow
 
 ## API
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto evaluate(const RationalPoly& p, const Rational& x)
     -> Result<Rational>;
 
@@ -77,7 +77,7 @@ The algorithm:
 
 ## Real-root isolation (Sturm)
 
-```cpp
+```cpp declaration
 struct RootInterval { BigRational lo; BigRational hi; };   // exactly one distinct root in (lo, hi]
 
 [[nodiscard]] auto sturm_sequence(const BigRationalPoly& p) -> Result<std::vector<BigRationalPoly>>;

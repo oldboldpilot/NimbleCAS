@@ -235,6 +235,8 @@ From the test `RC and RLC circuits, energy and linearization` in `tests/simulati
 The voltage is 5 V, and `c.v` follows 5 (1 - e^-t).
 
 ```cpp
+import nimblecas.symbolic;
+
 using namespace nimblecas::sim;
 const Model rc{
     .components = {voltage_source("s", nimblecas::Expr::real(5)), resistor("r", 1000),

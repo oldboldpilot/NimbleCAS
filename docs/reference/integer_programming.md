@@ -58,7 +58,7 @@ Answers are exact. A search that runs out of steps reports it in its result, not
 
 The declarations from `src/integer_programming/integer_programming.cppm`, in the namespace `nimblecas::integer_programming`. The types are in the tables above.
 
-```cpp
+```cpp declaration
 auto maximize_integer(const IntegerProgram& program, SearchLimits limits = {}) -> Result<IntegerSolution>;
 auto maximize_relaxation(const IntegerProgram& program, SearchLimits limits = {}) -> Result<IntegerSolution>;
 auto bounded_knapsack(std::span<const std::int64_t> weights, std::span<const std::int64_t> values, std::span<const std::uint64_t> copies, std::int64_t capacity) -> Result<Load>;
@@ -102,6 +102,12 @@ auto largest_unpayable(std::span<const std::int64_t> coins) -> Result<std::int64
 These two lines from `branch and cut` in `tests/integer_programming_tests.cpp` give the integer answer x = 4, y = 0 with value 20; the relaxation is x = 3, y = 3/2 with value 21.
 
 ```cpp
+import nimblecas.bigint;
+import nimblecas.bigrational;
+
+auto q(std::int64_t n, std::int64_t d = 1) -> BigRational { return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value_or(BigRational::from_int(-987654321)); }
+auto solve(IntegerProgram p) -> IntegerSolution { return maximize_integer(p).value_or(IntegerSolution{}); }
+
                   const IntegerProgram p{.rows = {{6, 4}, {1, 2}}, .bounds = {24, 6}, .objective = {5, 4}, .continuous = {}};
                   t.expect(solve(p).outcome == Outcome::optimal && solve(p).x == std::vector{q(4), q(0)} && solve(p).value == q(20), "integers");
 ```

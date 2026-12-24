@@ -95,6 +95,12 @@ The whole line says nothing, so a test that relies on it fails safely.
 From the `jets` test in `tests/interval_arithmetic_tests.cpp`. The helper `same` in that file checks an interval for equality.
 
 ```cpp
+auto show(const RealEnclosure& x) -> std::string { return std::format("[{}, {}]", x.lower(), x.upper()); }
+
+auto same(TestContext& t, const RealEnclosure& got, const RealEnclosure& expected, std::string_view what) -> void {
+    t.expect(got == expected, std::format("{}: {}", what, show(got)));
+}
+
 const auto x = EnclosedJet::variable(2.0, 0, 2);
 const auto y = EnclosedJet::variable(3.0, 1, 2);
 const auto f = x * x * y - y / x + 5.0;  // 12 - 1.5 + 5; 2xy + y/x^2 = 12.75; x^2 - 1/x = 3.5

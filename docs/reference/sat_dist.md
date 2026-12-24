@@ -64,7 +64,7 @@ Depends on [`core`](core.md) (`Result`, `MathError`, `Payload`), [`byte_stream`]
 Shards communicate via binary payloads using little-endian fixed-width framing. Fixed 64-bit magic
 numbers guard against format mismatches.
 
-```cpp
+```cpp declaration
 inline constexpr std::string_view portfolio_op_id = "nimblecas.sat.portfolio_shard/v1";
 inline constexpr std::string_view cube_op_id = "nimblecas.sat.cube_shard/v1";
 inline constexpr std::size_t max_cube_vars = 20;
@@ -90,7 +90,7 @@ inline constexpr std::size_t max_cube_vars = 20;
 
 ## Decomposition and graph construction
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto cube_of(const Cnf& cnf, std::size_t cube_vars, std::uint64_t cube_index)
     -> Result<Cnf>;
 
@@ -110,7 +110,7 @@ inline constexpr std::size_t max_cube_vars = 20;
 
 ## Distributed solving entry points
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto solve_portfolio_distributed(const Cnf& cnf, std::uint64_t base_seed,
                                                std::size_t shards, Executor& exec)
     -> Result<SatResult>;

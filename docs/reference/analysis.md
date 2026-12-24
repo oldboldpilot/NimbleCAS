@@ -60,7 +60,7 @@ Two sequence callables feed the tests — a `double`-valued term for the numeric
 tests and an exact `Rational`-valued term for the ratio test — and every verdict
 is one of three values.
 
-```cpp
+```cpp declaration
 using RealSequence     = std::function<double(std::int64_t)>;    // aₙ, n ≥ 0
 using RationalSequence = std::function<Rational(std::int64_t)>;  // exact aₙ, n ≥ 0
 
@@ -76,7 +76,7 @@ Both sequence aliases are **total by signature** (`n ≥ 0`) and never fail.
 
 ### Ratio (d'Alembert) test — constant across the sampled indices
 
-```cpp
+```cpp declaration
 struct RatioTest {
     Verdict verdict{Verdict::inconclusive};
     bool exact{false};                      // constant statistic across the sampled indices,
@@ -106,7 +106,7 @@ extended battery), correct for bounded-degree rational ratios.
 
 ### Numerical tests
 
-```cpp
+```cpp declaration
 struct NumericTest {
     Verdict verdict{Verdict::inconclusive};
     double numeric_limit{0.0};  // the computed test statistic (NUMERICAL estimate)
@@ -198,7 +198,7 @@ outlier at the end.
 | `stability_cross_check` | `[[nodiscard]] auto stability_cross_check(const Matrix& a) -> Result<StabilityCrossCheck>` | Cross-check the exact Lyapunov/Sylvester verdict against the exact Routh–Hurwitz verdict (`is_asymptotically_stable` from [`dynamics`](dynamics.md)) on the characteristic polynomial. Both are exact over `Q`. The `agree` field says whether they match; a mismatch is not an error. Requires a square matrix `n ≥ 1`, else `domain_error`; `n > 24` is `not_implemented`, as in `lyapunov_solve`. |
 | `lyapunov_exponent` | `[[nodiscard]] auto lyapunov_exponent(std::span<const Matrix> jacobians) -> Result<double>` | The leading Lyapunov exponent of a Jacobian product `J_count … J_1`: `(1/count)·log(‖J_count … J_1‖_F / √n)` (Frobenius norm), estimated in `double` by multiplying the Jacobians into a matrix renormalised to Frobenius norm 1 at each step, the scales accumulated as logarithms — **NUMERICAL, an estimate**. `jacobians` holds `J_1, J_2, …` in application order (`J_1` first). Requires a non-empty span of square matrices of one common size `n ≥ 1`, else `domain_error`. A product that becomes exactly zero yields `−∞` (total contraction). |
 
-```cpp
+```cpp declaration
 struct StabilityCrossCheck {
     bool lyapunov_stable{false};      // exact: Sylvester on the Lyapunov solution (Q = I)
     bool routh_hurwitz_stable{false}; // exact: nimblecas.dynamics Routh–Hurwitz criterion
@@ -249,6 +249,21 @@ import nimblecas.ratpoly;
 import nimblecas.matrix;
 import nimblecas.dynamics;
 import nimblecas.analysis;
+
+[[nodiscard]] auto mat(const std::vector<std::vector<std::int64_t>>& rows) -> Matrix {
+    std::vector<std::vector<Rational>> r;
+    r.reserve(rows.size());
+    for (const auto& row : rows) {
+        std::vector<Rational> rr;
+        rr.reserve(row.size());
+        for (const std::int64_t v : row) {
+            rr.push_back(Rational::from_int(v));
+        }
+        r.push_back(std::move(rr));
+    }
+    return Matrix::from_rows(std::move(r)).value_or(Matrix::zero(0, 0));
+}
+
 using namespace nimblecas;
 
 auto ri = [](std::int64_t v) { return Rational::from_int(v); };

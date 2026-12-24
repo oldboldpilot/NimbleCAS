@@ -76,6 +76,10 @@ which records a check. Both are defined in `tests/finite_volumes_tests.cpp`. The
 tests:
 
 ```cpp
+auto near(TestContext& t, const Result<double>& got, double want, double absolute, std::string_view what) -> void {
+    t.expect_that(got, [&](double value) { return std::abs(value - want) <= absolute; }, std::format("{}: {}, not {}", what, got.value_or(std::nan("")), want));
+}
+
 const auto sod = gas_riemann({1, 0, 1}, {0.125, 0, 0.1}, 1.4).value();
 t.expect(!sod.left_shock && sod.right_shock, "a rarefaction and a shock");
 near(t, sod.density_left, 0.42632, 5e-6, "Toro, table 4.3");

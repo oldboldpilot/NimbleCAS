@@ -71,7 +71,7 @@ The values of `PlaneMapKind`. The first kind in this order that a map is, is the
 
 The declarations from `src/plane_maps/plane_maps.cppm`, in the namespace `nimblecas::geometry`. Comments are left out.
 
-```cpp
+```cpp declaration
 struct PlaneMap {
     std::array<std::array<RootSum, 3>, 3> rows;
 };
@@ -147,6 +147,22 @@ struct PlaneMotion {
 These lines from `plane_maps_tests.cpp` check the motions, then the stretch, shear and scaling maps on sample points. They also check that a stretch or scaling with factor 0, and a shear along a line with no direction, are refused.
 
 ```cpp
+import nimblecas.plane_geometry;
+import nimblecas.root_sums;
+import nimblecas.bigint;
+import nimblecas.bigrational;
+
+const PlaneMap quarter = plane_rotation(at(1, 2), angle_of_steps(6));
+
+constexpr auto kDomain = std::unexpected(MathError::domain_error);
+
+auto q(std::int64_t n, std::int64_t d = 1) -> BigRational { return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value_or(BigRational::from_int(-987654321)); }
+auto z(std::int64_t n, std::int64_t d = 1) -> RootSum { return RootSum::from_rational(q(n, d)); }
+auto refused(const auto& r) -> bool { return r.transform([](const auto&) { return 0; }) == kDomain; }
+
+auto at(std::int64_t x, std::int64_t y) -> PlanePoint { return plane_point(q(x), q(y)); }
+auto line(std::int64_t a, std::int64_t b, std::int64_t c) -> PlaneLine { return {.a = z(a), .b = z(b), .c = z(c)}; }
+
                   t.expect(map_point(quarter, at(4, 2)) == at(1, 5) && map_point(plane_translation(at(3, -1)), at(1, 1)) == at(4, 0), "motions");
                   t.expect(map_point(*plane_stretch(line(1, 1, 0), z(-1)), at(3, 1)) == at(-1, -3) && map_point(*plane_stretch(line(0, 1, -1), z(3)), at(5, 2)) == at(5, 4) && map_point(*plane_shear(line(0, 1, 0), z(2)), at(1, 3)) == at(7, 3) && map_point(*plane_scaling(at(1, 1), z(-2)), at(2, 3)) == at(-1, -3), "stretch, shear, scaling");
                   t.expect(refused(plane_stretch(line(1, 0, 0), z(0))) && refused(plane_scaling(at(0, 0), z(0))) && refused(plane_shear(line(0, 0, 1), z(1))), "no maps");

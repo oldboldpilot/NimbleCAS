@@ -67,7 +67,7 @@ The names are in `nimblecas`. The interface is `src/root_sums/root_sums.cppm`.
 
 The declarations from `src/root_sums/root_sums.cppm`, in the namespace `nimblecas`. Comments are left out. The prose above covers them.
 
-```cpp
+```cpp declaration
 struct RootTerm {
     BigRational coefficient;
     BigInt radicand;
@@ -133,6 +133,15 @@ public:
 These lines from `arithmetic` in `tests/root_sums_tests.cpp` check the exact reciprocal of 1 + sqrt(2) + sqrt(3) + sqrt(5), its printed form, its value as a double, and two quotients.
 
 ```cpp
+import nimblecas.bigint;
+import nimblecas.bigrational;
+
+auto q(std::int64_t n, std::int64_t d = 1) -> BigRational { return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value_or(BigRational::from_int(-987654321)); }
+auto near(const Result<double>& x, double want) -> bool { return x && std::abs(*x - want) <= 4e-16 * std::abs(want); }
+
+auto root(std::int64_t n, std::int64_t d = 1) -> RootSum { return RootSum::root_of(q(n, d)).value_or(RootSum::from_int(-987654321)); }
+auto z(std::int64_t n) -> RootSum { return RootSum::from_int(n); }
+
                   const auto r = (z(1) + root(2) + root(3) + root(5)).reciprocal();
                   t.expect(r->to_string() == "93/71 - 61/71*sqrt(2) - 55/71*sqrt(3) + 53/71*sqrt(5) + 46/71*sqrt(6) - 34/71*sqrt(10) - 26/71*sqrt(15) + 14/71*sqrt(30)", "four terms");
                   t.expect(near(r->approximate(), 0.1566825332123030547), "its value");

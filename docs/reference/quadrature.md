@@ -87,6 +87,8 @@ a kink in a box. Put a breakpoint at the kink or jump, or split the box there.
 ## Example
 
 ```cpp
+constexpr double kInf = std::numeric_limits<double>::infinity();
+
 integrate_adaptive([](double x) { return std::exp(-x * x); }, -kInf, kInf);  // sqrt(pi)
 integrate_endpoint_distances(
     [](double, double from_a, double to_b) { return 1.0 / std::sqrt(from_a * to_b); }, 3.0, 5.0);  // pi

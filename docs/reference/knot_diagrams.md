@@ -44,6 +44,13 @@ knot_diagrams.knot_diagram({braid: [1, -2, 1, -2], strands: 3}, crossings = true
 This C++ example from the test `places` draws the trefoil and verifies it has three equally-spaced crossings:
 
 ```cpp
+import nimblecas.library;
+
+auto link_of(std::string_view text) -> Result<Link> {
+    const auto read = Library{}.evaluate(text).transform([](const Value& v) { return Conversion<Link>::from(v); }).value_or(std::nullopt);
+    return read ? Result<Link>{*read} : make_error<Link>(MathError::domain_error);
+}
+
 t.with(link_of("trefoil").and_then(place_link), "the trefoil", [&](const LinkDrawing& d) {
     t.expect(d.components.size() == 1 && d.crossings.size() == 3 && d.arcs.size() == 3, "three arcs of one line");
     const auto side = [&](std::size_t i, std::size_t j) {

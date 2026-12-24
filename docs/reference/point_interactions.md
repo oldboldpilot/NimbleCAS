@@ -33,7 +33,7 @@ Units with hbar = 1, H = -Delta / (2 m) + centers, and (E - H) G = delta as in n
 
 The declarations from `src/point_interactions/point_interactions.cppm`, in the namespace `nimblecas::green`.
 
-```cpp
+```cpp declaration
 inline constexpr std::size_t kMostCenters = 64;
 
 struct PointInteractions {
@@ -76,6 +76,10 @@ auto delta_kernel(double mass, double strength, std::complex<double> tau, double
 The check below is from `levels` in `tests/point_interactions_tests.cpp`. It checks the bound states of two equal wells on the line.
 
 ```cpp
+auto are(const Result<std::vector<double>>& got, const std::vector<double>& want, double error = 4e-15) -> bool {
+    return got.transform([&](const std::vector<double>& v) { return std::ranges::equal(v, want, [&](double a, double b) { return std::abs(a - b) <= error * std::abs(b); }); }) == true;
+}
+
     t.expect(are(point_levels({.centers = {{0}, {1.5}}, .strengths = {-2, -2}}), {-2.1785076640142476256, -1.7690044734579179504}), "two wells");
 ```
 

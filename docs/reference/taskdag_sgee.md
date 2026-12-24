@@ -325,6 +325,17 @@ import std;
 import nimblecas.core;
 import nimblecas.taskdag;
 import nimblecas.taskdag_sgee;
+
+[[nodiscard]] auto encode_i64(std::int64_t v) -> Payload {
+    const auto bytes = std::bit_cast<std::array<std::byte, sizeof(std::int64_t)>>(v);
+    return Payload(bytes.begin(), bytes.end());
+}
+[[nodiscard]] auto decode_i64(std::span<const std::byte> p) -> std::int64_t {
+    std::array<std::byte, sizeof(std::int64_t)> bytes{};
+    std::ranges::copy(p, bytes.begin());
+    return std::bit_cast<std::int64_t>(bytes);
+}
+
 using namespace nimblecas;
 
 // 1. Populate TaskRegistry
@@ -388,7 +399,7 @@ slot is indistinguishable there from a task that legitimately returned no bytes.
 
 ## Affinity → placement (ROADMAP §6.1 / §6.2 item 3)
 
-```cpp
+```cpp declaration
 auto affinity_placement(const AffinityTable& table,
                         SgeePlacement fallback = SgeePlacement::cpu)
     -> std::function<SgeePlacement(const TaskGraph&, TaskId)>;

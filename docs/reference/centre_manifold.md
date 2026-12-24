@@ -63,6 +63,28 @@ Carr's example: x' = x y, y' = -y + x^2 has the centre manifold h = x^2 - 2 x^4 
 equation x' = x^3 - 2 x^5.
 
 ```cpp
+import nimblecas.mvpoly;
+import nimblecas.bigrational;
+import nimblecas.bigint;
+
+auto coefficient(const std::vector<ExactSeriesTerm>& terms, std::size_t component,
+                 const std::vector<unsigned>& at) -> GaussianRational {
+    for (const auto& t : terms) {
+        if (t.component == component && t.exponents == at) {
+            return t.coefficient;
+        }
+    }
+    return {};
+}
+
+const std::vector<std::string> xy{"x", "y"};
+
+auto x(std::size_t p = 1) -> MvPoly { return MvPoly::variable("x", p); }
+auto y(std::size_t p = 1) -> MvPoly { return MvPoly::variable("y", p); }
+auto q(std::int64_t num, std::int64_t den = 1) -> BigRational {
+    return BigRational::make(BigInt::from_i64(num), BigInt::from_i64(den)).value_or(BigRational::from_int(-987654321));
+}
+
 // x' = x y, y' = -y + x^2: h = x^2 - 2 x^4, x' = x^3 - 2 x^5.
 const std::vector<MvPoly> carr{x() * y(), x(2) - y()};
 const auto r = exact_reduction(carr, xy, {.order = 5});

@@ -144,6 +144,13 @@ indentation of the lambda removed. `ends(width)` is the test helper, defined at 
 `"a"` holding the vertices at `x = 0` and `"b"` those at `x = width`, each within `1e-9`.
 
 ```cpp
+import nimblecas.finite_elements;
+
+auto ends(double width) -> std::vector<PlatePort> {
+    return {{"a", [](const FePoint& x) { return x[0] < 1e-9; }},
+            {"b", [width](const FePoint& x) { return x[0] > width - 1e-9; }}};
+}
+
 const auto mesh = rectangle_mesh(3, 2, 3, 2);
 const auto strip = mesh.and_then(
     [](const SimplexMesh& m) { return plate_conductance(m, 5.0, ends(3)); });

@@ -124,6 +124,8 @@ Both are never negative, and the gcd of 0 and 0 is 0. They give what `BigInt::gc
 From the tests in `tests/arithmetic_algorithms_tests.cpp`.
 
 ```cpp
+import nimblecas.bigint;
+
 using namespace nimblecas::arithmetic;
 
 to_balanced(BigInt::from_i64(208)).value();   // {1, 0, -1, -1, 0, 1}: 208 = 243 - 27 - 9 + 1

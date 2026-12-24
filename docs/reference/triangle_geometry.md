@@ -94,7 +94,7 @@ Each construction puts A at (0, 0), B at (c, 0) and C above.
 
 The declarations from `src/triangle_geometry/triangle_geometry.cppm`, in the namespace `nimblecas::geometry`. Comments are left out. The prose above covers them.
 
-```cpp
+```cpp declaration
 using PlaneTriangle = std::array<PlanePoint, 3>;
 
 [[nodiscard]] auto triangle_from_sides(const RootSum& a, const RootSum& b, const RootSum& c) -> Result<PlaneTriangle>;
@@ -170,6 +170,23 @@ enum class TriangleCircle : std::uint8_t { circumcircle, incircle, nine_point_ci
 These lines from `triangle_geometry_tests.cpp` build the triangle with sides 15, 13 and 14, with corners (0, 0), (14, 0) and (5, 12). They check its measures: the sides, the perimeter 42, the area 84, the inradius 4 and the circumradius 65/8. They also check the area of an equilateral triangle with sides 2, and that a flat triangle is a `domain_error`.
 
 ```cpp
+import nimblecas.root_sums;
+import nimblecas.bigint;
+import nimblecas.bigrational;
+import nimblecas.plane_geometry;
+
+auto q(std::int64_t n, std::int64_t d = 1) -> BigRational { return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value_or(BigRational::from_int(-987654321)); }
+const PlaneTriangle equal{at(0, 0), at(2, 0), PlanePoint{.x = z(1), .y = root(3)}};
+const PlaneTriangle flat{at(0, 0), at(1, 1), at(2, 2)};
+
+auto at(std::int64_t x, std::int64_t y) -> PlanePoint { return plane_point(q(x), q(y)); }
+
+const PlaneTriangle t0{at(0, 0), at(14, 0), at(5, 12)};
+
+auto z(std::int64_t n, std::int64_t d = 1) -> RootSum { return RootSum::from_rational(q(n, d)); }
+constexpr auto kDomain = std::unexpected(MathError::domain_error);
+auto root(std::int64_t n) -> RootSum { return RootSum::root_of(q(n)).value_or(RootSum::from_int(-987654321)); }
+
                   const auto m = triangle_measures(t0);
                   t.expect(m && m->sides == std::array{z(15), z(13), z(14)} && m->perimeter == z(42) && m->area == z(84) && m->inradius == z(4) && m->circumradius == z(65, 8), "13, 14, 15");
                   t.expect(triangle_measures(equal)->area == root(3) && triangle_measures(flat) == kDomain && triangle_measures({t0[1], t0[0], t0[2]})->area == z(84), "area");

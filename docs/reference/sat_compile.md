@@ -102,7 +102,7 @@ Depends on [`core`](core.md) (`Result`, `MathError`) and [`sat`](sat.md) (`Cnf`,
 
 ## Compilation options and targets
 
-```cpp
+```cpp declaration
 enum class Target : std::uint8_t { cpp, cuda, triton };
 enum class Strategy : std::uint8_t { exhaustive, walksat };
 enum class SlsVariant : std::uint8_t { skc, probsat, novelty_plus, adaptive_novelty_plus };
@@ -162,7 +162,7 @@ launch that CUDA refuses (expects `failed`).
 
 ## API and in-process oracles
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto is_compilable_for(const Cnf& cnf, Strategy strategy) -> Result<void>;
 [[nodiscard]] auto is_compilable(const Cnf& cnf) -> Result<void>;
 [[nodiscard]] auto compile(const Cnf& cnf, const CompileOptions& opts) -> Result<std::string>;

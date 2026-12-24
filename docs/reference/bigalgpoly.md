@@ -65,7 +65,7 @@ and [`bigalgnum`](bigalgnum.md).
 
 ## API summary
 
-```cpp
+```cpp declaration
 [[nodiscard]] static auto zero(const BigNumberField& field) -> BigAlgebraicPoly;
 [[nodiscard]] static auto from_coeffs(const BigNumberField& field,
                                       std::vector<BigAlgebraicNumber> coeffs)
@@ -100,7 +100,7 @@ and [`bigalgnum`](bigalgnum.md).
                              std::string_view alpha_var = "a") const -> std::string;
 ```
 
-```cpp
+```cpp declaration
 struct BigAlgPolyDivMod {
     BigAlgebraicPoly quotient;
     BigAlgebraicPoly remainder;

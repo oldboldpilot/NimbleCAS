@@ -30,6 +30,9 @@ import nimblecas.task_batches;
 ## Example
 
 ```cpp
+import nimblecas.taskdag;
+import nimblecas.railway;
+
 constexpr std::string_view kEcho = "nimblecas.tests.echo/v1";
 
 // Gives back its argument.

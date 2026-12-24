@@ -52,7 +52,7 @@ what is decided from them says how. The rest is exact.
 
 The declarations from `src/graph_spectra/graph_spectra.cppm`, in the namespace `nimblecas::graph_spectra`. The types are in the tables above.
 
-```cpp
+```cpp declaration
 enum class GraphMatrix : std::uint8_t { adjacency, laplacian, signless_laplacian, normalized_laplacian };
 
 struct GraphSpectrum {
@@ -127,6 +127,13 @@ auto intersection_array(const Graph& g) -> Result<std::optional<IntersectionArra
 The lines are from the test `spectra` in `tests/graph_spectra_tests.cpp`. They check the eigenvalues of Petersen's graph for three matrices:
 
 ```cpp
+import nimblecas.graph;
+
+auto built(const Result<Graph>& g) -> Graph { return g.value_or(Graph{}); }
+auto has_values(const Result<GraphSpectrum>& s, const std::vector<double>& expected) -> bool {
+    return s.transform([&](const GraphSpectrum& found) { return std::ranges::equal(found.values, expected, [](double a, double b) { return std::abs(a - b) < 1e-12; }); }).value_or(false);
+}
+
     const Graph petersen = built(petersen_graph());
     t.expect(has_values(graph_spectrum(petersen), {3, 1, 1, 1, 1, 1, -2, -2, -2, -2}), "Petersen");
     t.expect(has_values(graph_spectrum(petersen, GraphMatrix::laplacian), {5, 5, 5, 5, 2, 2, 2, 2, 2, 0}) && has_values(graph_spectrum(petersen, GraphMatrix::signless_laplacian), {6, 4, 4, 4, 4, 4, 1, 1, 1, 1}), "its Laplacians");

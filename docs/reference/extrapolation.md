@@ -50,7 +50,7 @@ Given `A(h) = A + c_1 h^p + c_2 h^{2p} + ...`, a single step combines `A(h)` and
 the refined `A(h/r)` to cancel the leading `h^p` term:
 `A_new = (r^p A(h/r) − A(h)) / (r^p − 1)`.
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto richardson_step(const Rational& a_h, const Rational& a_hr,
                                    std::int64_t r, std::int64_t p) -> Result<Rational>;
 [[nodiscard]] auto richardson_step(double a_h, double a_hr, double r, double p) -> Result<double>;
@@ -75,7 +75,7 @@ Central differences `D(h) = (f(x+h) − f(x−h)) / (2h)` have an error expansio
 and leading order `p = 2` on `D(h_0), D(h_0/2), ..., D(h_0/2^levels)`. `best` is
 the extrapolated estimate.
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto richardson_derivative(const RealFunction& f, double x, double h0,
                                          std::size_t levels) -> Result<DoubleTableau>;
 [[nodiscard]] auto richardson_derivative_exact(const ExactFunction& f, const Rational& x,
@@ -96,7 +96,7 @@ Richardson applied to the composite trapezoidal rule: build
 columns with `r = 2`, `p = 2` (the Euler–Maclaurin error is even in `h`).
 `best = R[levels][levels]`.
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto romberg(const RealFunction& f, double a, double b, std::size_t levels)
     -> Result<DoubleTableau>;
 [[nodiscard]] auto romberg_exact(const ExactFunction& f, const Rational& a, const Rational& b,
@@ -115,7 +115,7 @@ Accelerate a linearly-convergent sequence:
 `Δ² x_n = x_{n+2} − 2x_{n+1} + x_n`. Returns the accelerated sequence
 (length `n − 2`).
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto aitken(std::span<const Rational> x) -> Result<std::vector<Rational>>;
 [[nodiscard]] auto aitken(std::span<const double> x) -> Result<std::vector<double>>;
 ```
@@ -134,7 +134,7 @@ columns hold the accelerated estimates (`ε_2` is the Shanks transform,
 generalising Aitken). Returns the **deepest even-column entry** — the most
 accelerated value.
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto wynn_epsilon(std::span<const Rational> s) -> Result<Rational>;
 [[nodiscard]] auto wynn_epsilon(std::span<const double> s) -> Result<double>;
 ```

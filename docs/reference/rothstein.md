@@ -171,7 +171,7 @@ logarithms, and an advantage over a naive per-pole partial-fraction expansion.
 
 ## Public API
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto log_part(const RationalPoly& numerator,
                             const RationalPoly& denominator)
     -> Result<LogarithmicPart>;
@@ -179,7 +179,7 @@ logarithms, and an advantage over a naive per-pole partial-fraction expansion.
 
 ### Result types
 
-```cpp
+```cpp declaration
 // One logarithmic summand coefficient * log(argument), with argument monic of
 // degree >= 1.
 struct LogTerm {
@@ -216,7 +216,7 @@ Error model:
 
 ### `log_part_extended(numerator, denominator)`
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto log_part_extended(const RationalPoly& numerator,
                                       const RationalPoly& denominator)
     -> Result<ExtendedLogarithmicPart>;
@@ -225,7 +225,7 @@ Error model:
 Rothstein–Trager logarithmic integration with **every** residue expressed
 exactly — rational or algebraic:
 
-```cpp
+```cpp declaration
 // A conjugate-sum block contributed by an irreducible factor of R(t) of degree >= 2:
 // the residues are the FULL set of conjugates beta of `residue` (the roots of
 // field.modulus()), standing for  sum over conjugates beta of  beta * log(argument

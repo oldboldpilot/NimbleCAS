@@ -57,6 +57,8 @@ answer only when the answer is proved.
 From `tests/fractals_tests.cpp`, function `julia`, copied as written:
 
 ```cpp
+import nimblecas.planar_systems;
+
 const auto inside = julia_membership(0, 0, 0.5, 0.5, 100);
 t.expect(inside && inside->in_set == DynamicsVerdict::proved, "unit disc");
 ```

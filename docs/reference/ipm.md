@@ -95,7 +95,7 @@ never because an iterate is large.
 
 ## API
 
-```cpp
+```cpp declaration
 enum class IpmStatus : std::uint8_t { optimal, infeasible, unbounded };
 
 struct IpmSolution {
@@ -188,6 +188,12 @@ solve_ipm({{1, 1, 0}, {0, 0, 1}}, {-1, 1}, {1, 1, 1}).value();
 Exact lines from the test `classic_max_2x_3y`:
 
 ```cpp
+[[nodiscard]] auto approx(double a, double b, double tol) -> bool {
+    return std::fabs(a - b) < tol;
+}
+
+inline constexpr double kTol = 1e-6;
+
                   // max 2x + 3y  s.t.  x + y <= 4, x + 2y <= 5, x,y >= 0.
                   // Convert to standard form by adding slacks s1, s2 and negating the
                   // objective (max -> min):  min -2x - 3y  s.t.

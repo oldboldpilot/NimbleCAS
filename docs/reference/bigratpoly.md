@@ -52,7 +52,7 @@ Depends on [`core`](core.md), `bigint`, `bigrational`, and
 
 ## API summary
 
-```cpp
+```cpp declaration
 [[nodiscard]] static auto from_coeffs(std::vector<BigRational> coeffs) -> BigRationalPoly;
 [[nodiscard]] static auto constant(const BigRational& c) -> BigRationalPoly;
 [[nodiscard]] static auto monomial(const BigRational& coeff, std::size_t degree) -> BigRationalPoly;
@@ -87,7 +87,7 @@ Depends on [`core`](core.md), `bigint`, `bigrational`, and
 [[nodiscard]] auto to_string(std::string_view var = "x") const -> std::string;
 ```
 
-```cpp
+```cpp declaration
 struct BigRatPolyDivMod {
     BigRationalPoly quotient;
     BigRationalPoly remainder;
@@ -113,6 +113,8 @@ the `to_ratpoly()` narrowing boundary.
 import nimblecas.bigratpoly;
 import nimblecas.bigrational;
 import nimblecas.ratpoly;
+import nimblecas.bigratpoly.ratpoly;
+
 using namespace nimblecas;
 
 auto big = [](std::string_view s) { return BigRational::from_string(s).value(); };

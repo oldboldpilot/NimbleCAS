@@ -7529,6 +7529,38 @@ nimblecas_add_fuzz(fields nimblecas_simulation nimblecas_linear_systems nimbleca
 nimblecas_add_fuzz(multiphysics nimblecas_simulation nimblecas_symbolic)
 
 if(Python3_Interpreter_FOUND)
+  # The C++ examples of the reference pages and guides, compiled and run: one source for each page, written at configure time and again
+  # when a page changes. Pages in config/page_examples_to_do.txt are left out.
+  file(GLOB NIMBLECAS_PAGES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/docs/reference/*.md ${CMAKE_SOURCE_DIR}/docs/guides/*.md)
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/config/page_examples_to_do.txt)
+  set(NIMBLECAS_EXAMPLES ${CMAKE_BINARY_DIR}/page_examples)
+  execute_process(COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/page_examples.py write ${NIMBLECAS_EXAMPLES} COMMAND_ERROR_IS_FATAL ANY)
+  execute_process(COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/page_examples.py pages
+    OUTPUT_VARIABLE NIMBLECAS_EXAMPLE_NAMES OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
+  string(REPLACE "
+" ";" NIMBLECAS_EXAMPLE_NAMES "${NIMBLECAS_EXAMPLE_NAMES}")
+  set(NIMBLECAS_EXAMPLE_SOURCES ${NIMBLECAS_EXAMPLES}/main.cpp)
+  foreach(page ${NIMBLECAS_EXAMPLE_NAMES})
+    list(APPEND NIMBLECAS_EXAMPLE_SOURCES ${NIMBLECAS_EXAMPLES}/${page}.cpp)
+  endforeach()
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${NIMBLECAS_PAGES})
+  add_library(nimblecas_page_examples STATIC)
+  target_sources(nimblecas_page_examples PUBLIC FILE_SET CXX_MODULES FILES tests/support/page_examples.cppm)
+  target_sources(nimblecas_page_examples PRIVATE tests/support/page_examples.cpp)
+  target_link_libraries(nimblecas_page_examples PUBLIC nimblecas_testing std_module)
+  add_executable(page_examples_tests ${NIMBLECAS_EXAMPLE_SOURCES})
+  target_link_libraries(page_examples_tests PRIVATE nimblecas_page_examples nimblecas_testing std_module)
+  # A page may name any module that this configuration has.
+  get_property(NIMBLECAS_TARGETS DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+  foreach(target ${NIMBLECAS_TARGETS})
+    get_target_property(kind ${target} TYPE)
+    if(target MATCHES "^nimblecas_" AND kind MATCHES "(SHARED|STATIC|OBJECT)_LIBRARY")
+      target_link_libraries(page_examples_tests PRIVATE ${target})
+    endif()
+  endforeach()
+  add_test(NAME page_examples_tests COMMAND page_examples_tests)
+  add_test(NAME page_examples_check
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/page_examples.py check)
   # Before every build: a change of one interface may not compile dozens of sources (scripts/coupling.py), and every
   # target links the modules that its sources import. Everything depends on nimblecas_core, so nothing is compiled before.
   add_custom_target(nimblecas_prebuild_check

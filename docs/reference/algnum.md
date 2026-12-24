@@ -99,7 +99,7 @@ compare.
 
 ### Field operations (all exact; overflow-checked)
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto add(const AlgebraicNumber& o) const -> Result<AlgebraicNumber>;
 [[nodiscard]] auto subtract(const AlgebraicNumber& o) const -> Result<AlgebraicNumber>;
 [[nodiscard]] auto negate() const -> Result<AlgebraicNumber>;

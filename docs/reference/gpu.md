@@ -48,7 +48,7 @@ the module maps it onto `MathError` (Rule 32 — no exceptions).
 
 ## Public API
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto device_count() -> int;    // CUDA-capable devices (0 if none)
 [[nodiscard]] auto available() -> bool;      // device_count() > 0
 [[nodiscard]] auto poly_eval(std::span<const double> coeffs,

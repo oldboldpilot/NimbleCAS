@@ -179,6 +179,15 @@ while weights change and the start moves, and repairs only what a change affects
 These values are from the test `schedules` and the test `cycles` in `tests/graph_algorithms_tests.cpp`.
 
 ```cpp
+import nimblecas.graph;
+
+auto graph(std::size_t n, std::vector<Edge> edges, Directedness d = Directedness::undirected) -> Graph {
+    return Graph::make(n, std::move(edges), d).value_or(Graph{});
+}
+
+constexpr auto kDirected = Directedness::directed;
+using Longs = std::vector<std::int64_t>;
+
 // Durations 3 2 4 1 2; vertex 0 comes before 1 and 2, and both come before 3; vertex 4 stands alone.
 const Graph g = graph(5, {{0, 1}, {0, 2}, {1, 3}, {2, 3}}, kDirected);
 critical_path(g, Longs{3, 2, 4, 1, 2})->path;      // {0, 2, 3}, of length 8

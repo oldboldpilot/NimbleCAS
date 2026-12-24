@@ -70,7 +70,7 @@ or a transcendental is faked (the convention shared with [`stats`](stats.md),
 
 Each returns `Result<TestStatistic>`:
 
-```cpp
+```cpp declaration
 struct TestStatistic {
     Rational value;                  // the exact rational statistic (t²/z² for the t/z family)
     std::int64_t df1;                // (numerator) degrees of freedom
@@ -92,7 +92,7 @@ The exact decision helper:
 `"n"` (sample size), `"m"` (sample mean `x̄`), and for the Normal `"v"` (mean of
 squares `(1/n)Σxᵢ²`) and `"sigma2"` (known variance).
 
-```cpp
+```cpp declaration
 struct MleModel {
     std::string parameter;      // name of the θ symbol
     Expr log_likelihood;        // ℓ(θ), θ-dependent part (additive constants dropped)

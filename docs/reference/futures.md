@@ -111,6 +111,10 @@ is claimed exact**, and an unbounded P&L is never reported as a finite number.
 Exact lines from the test `outright strategy: linear P&L, unbounded, breakeven == entry` in `tests/futures_tests.cpp`:
 
 ```cpp
+import nimblecas.railway;
+
+[[nodiscard]] auto close(const Result<double>& a, const Result<double>& b, double tol) -> bool { return zip_results(a, b).transform(unpacked([&](double x, double y) { return std::abs(x - y) < tol; })).value_or(false); }
+
                   const auto lng = long_futures("ES", 4500.0, 2.0, 50.0, 0.25);
                   t.expect(lng.size() == 1, "one leg");
                   t.expect(close(lng.pnl_at_uniform(4510.0), 1000.0, 1e-9), "long +1000 at +10");

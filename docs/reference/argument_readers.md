@@ -65,6 +65,12 @@ Create a small module `src/<area>_arguments/<area>_arguments.cppm` that exports 
 From `tests/argument_readers_tests.cpp`:
 
 ```cpp
+import nimblecas.library;
+import nimblecas.graph;
+import nimblecas.tensor_algebra;
+import nimblecas.root_sums;
+import nimblecas.units;
+
 auto value_of(std::string_view text) -> Value { return Library{}.evaluate(text).value_or(Value{}); }
 
 template <class T>

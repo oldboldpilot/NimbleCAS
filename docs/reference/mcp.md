@@ -110,6 +110,8 @@ To answer a question, an agent follows one of these paths. The answers of the to
 can use it. It returns nothing for a notification or for a response.
 
 ```cpp
+import nimblecas.standard_library;
+
 McpServer server(standard_library());
 const auto reply = server.handle(R"({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"evaluate","arguments":{"text":"bigcombinatorics.binomial(100, 50)"}}})");
 ```

@@ -166,6 +166,55 @@ These take a `diagonal` of n entries and an `off` of n - 1 entries.
 Running `krylov_methods` in `tests/eigensolve_tests.cpp` checks that Krylov-Schur, Jacobi-Davidson and LOBPCG each return the six smallest eigenvalues of the 8 by 8 two-dimensional Laplacian, double ones included, and that spectrum slicing returns all 64 with `complete` true; `laplacian_2d`, `values_are` and `laplacian_value` are defined in that file.
 
 ```cpp
+const std::vector<double> six(exact.begin(), exact.begin() + 6);
+
+const std::vector<double> six(exact.begin(), exact.begin() + 6);
+
+auto near(TestContext& t, ComplexDouble got, ComplexDouble expected, double tolerance, std::string_view what) -> void {
+    t.expect(std::abs(got - expected) <= tolerance,
+             std::format("{}: got {}+{}i, expected {}+{}i", what, got.real(), got.imag(), expected.real(),
+                         expected.imag()));
+}
+const std::vector<double> six(exact.begin(), exact.begin() + 6);
+
+const std::vector<double> six(exact.begin(), exact.begin() + 6);
+auto values_are(TestContext& t, const Result<EigenSpectrum>& r, const std::vector<double>& expected,
+                double tolerance, std::string_view what) -> void {
+    if (!r || r->pairs.size() != expected.size()) {
+        t.expect(false, std::format("{}: {}", what, r ? "wrong count" : to_string_view(r.error())));
+        return;
+    }
+    for (const auto [pair, value] : std::views::zip(r->pairs, expected)) {
+        near(t, pair.value, value, tolerance, what);
+        t.expect(pair.residual <= 1e-7 * std::max(1.0, std::abs(value)), std::format("{}: residual", what));
+        if (pair.enclosure) {
+            t.expect(pair.enclosure->lower <= value + 1e-13 && value - 1e-13 <= pair.enclosure->upper,
+                     std::format("{}: enclosure misses", what));
+        }
+    }
+}
+
+auto laplacian_2d(std::size_t side) -> DenseMatrix {
+    const std::size_t n = side * side;
+    DenseMatrix a(n, n);
+    for (std::size_t i = 0; i < n; ++i) {
+        a(i, i) = 4.0;
+        if (i % side + 1 < side) {
+            a(i, i + 1) = -1.0;
+            a(i + 1, i) = -1.0;
+        }
+        if (i + side < n) {
+            a(i, i + side) = -1.0;
+            a(i + side, i) = -1.0;
+        }
+    }
+    return a;
+}
+
+auto laplacian_value(std::size_t n, std::size_t k) -> double {
+    return 2.0 - 2.0 * std::cos(static_cast<double>(k) * pi / static_cast<double>(n + 1));
+}
+
     // Double eigenvalues: 4 - 2 cos(j h) - 2 cos(k h) for the 2-dimensional Laplacian.
     const std::size_t side = 8;
     std::vector<double> exact;

@@ -59,6 +59,13 @@ faked.
 Copied from `tests/forms_tests.cpp`, test `exterior_derivative_of_scalar_is_gradient`. The helpers `S`, `I`, `sym` and `coords` are defined in the test file as follows:
 
 ```cpp
+import nimblecas.symbolic;
+import nimblecas.simplify;
+
+using Coords = std::vector<std::string>;
+[[nodiscard]] auto sym(std::string n) -> Expr { return Expr::symbol(std::move(n)); }
+[[nodiscard]] auto I(std::int64_t n) -> Expr { return Expr::integer(n); }
+
 const Coords coords{"x", "y", "z"};
 const Expr x = sym("x");
 const Expr y = sym("y");

@@ -63,6 +63,8 @@ Here d<B> lies between lower dt and upper dt. The symbols of f are `time` and `p
 Declarations as in `src/g_expectation/g_expectation.cppm`, without their comments.
 
 ```cpp
+import nimblecas.symbolic;
+
 Result<double> g_function(double a, const VarianceRange& variance);
 Result<Curvature> curvature(const BigRationalPoly& p);
 Result<BigRational> g_normal_mean(const BigRationalPoly& p, const BigRational& lower, const BigRational& upper);
@@ -98,6 +100,9 @@ From `tests/g_expectation_tests.cpp`, in `polynomials`: with the bounds 1 and 2 
 G-normal mean uses the upper variance, 2. The helpers `n` and `poly` build the numbers and the polynomials. (Indentation is removed.)
 
 ```cpp
+import nimblecas.bigrational;
+import nimblecas.bigratpoly;
+
 auto n(std::int64_t v) -> BigRational { return BigRational::from_int(v); }
 auto poly(std::initializer_list<std::int64_t> c) -> BigRationalPoly {
     std::vector<BigRational> out;

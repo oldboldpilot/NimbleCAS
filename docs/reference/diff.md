@@ -18,7 +18,7 @@ Depends on [`core`](core.md), [`symbolic`](symbolic.md),
 
 ## API
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto differentiate(const Expr& u, std::string_view var) -> Result<Expr>;
 ```
 
@@ -76,6 +76,8 @@ Subtrees below `memo_threshold` (32 nodes) skip the memo.
 
 ```cpp
 import nimblecas.diff;
+import nimblecas.symbolic;
+
 using namespace nimblecas;
 
 const Expr x = Expr::symbol("x");

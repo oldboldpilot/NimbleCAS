@@ -181,6 +181,23 @@ same as "`G` is false" — under the closed-world assumption the two coincide, a
 outside it they do not. The name is the honest one.
 
 ```cpp
+[[nodiscard]] auto bound(const Substitution& s, const Term& v) -> std::string {
+    return to_string(apply_substitution(s, v));
+}
+
+[[nodiscard]] auto bachelor_program() -> Program {
+    Program p;
+    p.push_back(Clause{make_compound("man", {make_atom("john")}), {}});
+    p.push_back(Clause{make_compound("man", {make_atom("paul")}), {}});
+    p.push_back(Clause{make_compound("man", {make_atom("tom")}), {}});
+    p.push_back(Clause{make_compound("married", {make_atom("paul")}), {}});
+
+    const Term x = make_var("X");
+    p.push_back(Clause{make_compound("bachelor", {x}),
+                       {make_compound("man", {x}), make_not(make_compound("married", {x}))}});
+    return p;
+}
+
                   const Program p = bachelor_program();
                   const Term x = make_var("X");
                   auto r = solve(p, {make_compound("bachelor", {x})}, 0);
@@ -411,6 +428,27 @@ solve(bad, {make_atom("q")}, 0).error() == MathError::domain_error;
 Exact lines from the test `grandparent_enumerates_ann_then_pat` in `tests/logic_tests.cpp`:
 
 ```cpp
+[[nodiscard]] auto family_program() -> Program {
+    Program p;
+    p.push_back(Clause{make_compound("parent", {make_atom("tom"), make_atom("bob")}), {}});
+    p.push_back(Clause{make_compound("parent", {make_atom("bob"), make_atom("ann")}), {}});
+    p.push_back(Clause{make_compound("parent", {make_atom("bob"), make_atom("pat")}), {}});
+
+    const Term x = make_var("X");
+    const Term y = make_var("Y");
+    const Term z = make_var("Z");
+
+    // grandparent(X, Z) :- parent(X, Y), parent(Y, Z).
+    p.push_back(Clause{make_compound("grandparent", {x, z}),
+                       {make_compound("parent", {x, y}), make_compound("parent", {y, z})}});
+    // ancestor(X, Y) :- parent(X, Y).
+    p.push_back(Clause{make_compound("ancestor", {x, y}), {make_compound("parent", {x, y})}});
+    // ancestor(X, Y) :- parent(X, Z), ancestor(Z, Y).
+    p.push_back(Clause{make_compound("ancestor", {x, y}),
+                       {make_compound("parent", {x, z}), make_compound("ancestor", {z, y})}});
+    return p;
+}
+
                   const Program p = family_program();
                   const Term w = make_var("W");
                   const std::vector<Term> goals = {

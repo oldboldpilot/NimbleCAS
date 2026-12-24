@@ -91,6 +91,10 @@ which records a check. Both are defined at the top of `tests/finite_elements_tes
 from the tests:
 
 ```cpp
+auto near(TestContext& t, const Result<double>& got, double want, double absolute, std::string_view what) -> void {
+    t.expect_that(got, [&](double value) { return std::abs(value - want) <= absolute; }, std::format("{}: {}, not {}", what, got.value_or(std::nan("")), want));
+}
+
 const auto square = check_mesh(rectangle_mesh(2, 1, 4, 3).value()).value();
 t.expect(square.boundary_facets == 14, "boundary edges");
 near(t, square.measure, 2, 1e-14, "area");

@@ -170,6 +170,12 @@ A network is a list of comparators. A comparator puts the lesser of two lines on
 From the tests in `tests/sorting_tests.cpp`.
 
 ```cpp
+struct Person {
+    std::string name;
+    int age{};
+    auto operator==(const Person&) const -> bool = default;
+};
+
 using namespace nimblecas::sorting;
 
 merge_sort(people, std::ranges::greater{}, &Person::age);  // oldest first, and stable

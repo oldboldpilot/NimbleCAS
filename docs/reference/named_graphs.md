@@ -175,7 +175,7 @@ follow each other.
 
 The declarations from `src/named_graphs/named_graphs.cppm`, in the namespace `nimblecas::named_graphs`. The types are in the tables above.
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto empty_graph(std::size_t n) -> Result<Graph>;
 [[nodiscard]] auto star_graph(std::size_t leaves) -> Result<Graph>;
 [[nodiscard]] auto wheel_graph(std::size_t rim) -> Result<Graph>;
@@ -274,6 +274,10 @@ enum class NamedGraph : std::uint8_t {
 The lines are from the test `families` in `tests/named_graphs_tests.cpp`. They count the pairs of squares of the standard board that are a move apart: 168 for the knight.
 
 ```cpp
+import nimblecas.graph;
+
+auto edges_in(const Result<Graph>& g) -> Result<std::size_t> { return g.transform([](const Graph& h) { return h.edge_count(); }); }
+
     const auto moves = [](ChessPiece p) { return edges_in(chess_graph(p, 8, 8)); };
     t.expect(moves(ChessPiece::king) == 210 && moves(ChessPiece::queen) == 728 && moves(ChessPiece::rook) == 448 && moves(ChessPiece::bishop) == 280 && moves(ChessPiece::knight) == 168, "chess");
 ```

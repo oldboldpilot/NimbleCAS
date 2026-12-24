@@ -89,7 +89,7 @@ operation returns `Result`; the only infallible members are the observers below.
 
 ### Determinant (the headline)
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto determinant() const -> Result<BigRational>;
 ```
 
@@ -113,7 +113,7 @@ the seed `1`, so in practice the only error `determinant()` can return is
 
 ### Solve and rank
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto solve(const BigMatrix& b) const -> Result<BigMatrix>;
 [[nodiscard]] auto rank() const -> std::int64_t;
 ```
@@ -164,6 +164,8 @@ import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.ratpoly;
 import nimblecas.matrix;
+import nimblecas.bigmatrix.matrix;
+
 using namespace nimblecas;
 
 // Exact BigRational helpers: n/d, and the integer n as n/1.

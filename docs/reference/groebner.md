@@ -70,6 +70,16 @@ import nimblecas.groebner;
 From `tests/groebner_tests.cpp`:
 
 ```cpp
+import nimblecas.mvpoly;
+import nimblecas.bigrational;
+import nimblecas.bigint;
+
+auto q(std::int64_t n, std::int64_t d = 1) -> BigRational {
+    return *BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d));
+}
+
+auto k(std::int64_t n, std::int64_t d = 1) -> MvPoly { return MvPoly::constant(q(n, d)); }
+
 const auto x = MvPoly::variable("x");
 const auto y = MvPoly::variable("y");
 // (Cox, Little and O'Shea, section 2.7)  ->  {x^2, x y, y^2 - x/2}

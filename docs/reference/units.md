@@ -99,7 +99,7 @@ Each name stands with its definition; (p) marks a unit that takes the decimal pr
 
 The declarations from `src/units/units.cppm`, in the namespace `nimblecas::units`. Types are shown in the tables above.
 
-```cpp
+```cpp declaration
 auto measured_value(MeasuredConstant constant) -> MeasuredValue;
 
 auto dimension_text(const Dimension& dimension) -> std::string;
@@ -169,6 +169,11 @@ auto exact_number_of(double x) -> Result<BigRational>;
 The test "of the user" in `tests/units_tests.cpp` shows defining custom units:
 
 ```cpp
+const auto answer = [](const Result<UnitTable>& r) { return r.transform([](const UnitTable&) { return true; }); };
+
+auto table() -> const UnitTable& { return UnitTable::standard(); }
+constexpr auto kDomain = std::unexpected(MathError::domain_error);
+
 const auto own = table()
                      .define("smoot", "67 in", UnitPrefixes::decimal)
                      .and_then([](const UnitTable& a) { return a.define_base("widget"); })

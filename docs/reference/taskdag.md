@@ -116,7 +116,7 @@ All entry points live in namespace `nimblecas`, `[[nodiscard]]`.
 
 ### `TaskRunResult`
 
-```cpp
+```cpp declaration
 struct TaskRunResult {
     std::vector<Result<Payload>> outputs;      // outputs[id.value]: own result, or (if
                                                 // poisoned) the lowest failing ancestor's error
@@ -128,7 +128,7 @@ struct TaskRunResult {
 
 ### `Executor`
 
-```cpp
+```cpp declaration
 class Executor {
 public:
     virtual ~Executor() = default;

@@ -60,6 +60,9 @@ The optimizers are those of [`nimblecas.analytics`](analytics.md), with its limi
 
 ```cpp
 import nimblecas.portfolio;
+
+[[nodiscard]] auto close(double a, double b, double tol = 1e-9) -> bool { return std::abs(a - b) < tol; }
+
 using namespace nimblecas::portfolio;
 
 const std::array<double, 3> ret{-0.02, 0.01, 0.03};

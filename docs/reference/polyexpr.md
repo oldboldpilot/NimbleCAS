@@ -19,7 +19,7 @@ Depends on [`core`](core.md), [`symbolic`](symbolic.md), and
 
 ## API
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto to_polynomial(const Expr& u, std::string_view var) -> Result<Polynomial>;
 [[nodiscard]] auto from_polynomial(const Polynomial& p, std::string_view var) -> Expr;
 [[nodiscard]] auto polynomial_gcd(const Expr& a, const Expr& b, std::string_view var)
@@ -70,6 +70,8 @@ Converts `u` to a polynomial in `var`, runs
 ```cpp
 import nimblecas.polyexpr;
 import nimblecas.simplify;
+import nimblecas.symbolic;
+
 using namespace nimblecas;
 
 const Expr x = Expr::symbol("x");

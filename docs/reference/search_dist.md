@@ -67,7 +67,7 @@ Depends on [`core`](core.md) (`Result`, `MathError`, `Payload`), [`byte_stream`]
 
 ## Graph representation and the semiring abstraction
 
-```cpp
+```cpp declaration
 enum class Semiring : std::uint8_t { min_plus, max_min };
 
 struct Edge {
@@ -100,7 +100,7 @@ Both problems share the identical sharding, frontier communication, and proposal
 
 ### Validation and in-process adapters
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto validate(const WireGraph& g) -> Result<void>;
 
 [[nodiscard]] auto successors_of(const WireGraph& g) -> SuccessorFn;
@@ -116,7 +116,7 @@ Both problems share the identical sharding, frontier communication, and proposal
 
 ## Wire protocol and task registration
 
-```cpp
+```cpp declaration
 inline constexpr std::string_view relax_op_id = "nimblecas.search.relax_shard/v1";
 inline constexpr std::string_view tabu_op_id  = "nimblecas.search.tabu_run/v1";
 inline constexpr std::string_view dls_op_id   = "nimblecas.search.depth_limited/v1";
@@ -163,7 +163,7 @@ An empty graph (zero nodes) is represented as one shard.
 
 ### Shortest paths and traversal
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto distributed_sssp(const WireGraph& g, std::int64_t start,
                                     std::size_t shard_count, Executor& exec)
     -> Result<std::vector<std::optional<std::int64_t>>>;
@@ -201,7 +201,7 @@ An empty graph (zero nodes) is represented as one shard.
 
 ### Connectivity, ordering, and structure
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto distributed_reachable_set(const WireGraph& g, std::int64_t start,
                                              std::size_t shard_count, Executor& exec)
     -> Result<std::vector<std::int64_t>>;

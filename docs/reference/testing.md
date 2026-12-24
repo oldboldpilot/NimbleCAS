@@ -36,7 +36,7 @@ Accumulates the outcome of the expectations made inside a single test case.
 
 Collects and runs a group of test cases with a fluent registration API.
 
-```cpp
+```cpp declaration
 using TestFn = std::function<void(TestContext&)>;
 
 explicit TestSuite(std::string name);

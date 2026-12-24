@@ -41,6 +41,10 @@ import nimblecas.rational_tools;
 ## Example
 
 ```cpp
+import nimblecas.ratpoly.rational;
+import nimblecas.ratpoly;
+import nimblecas.matrix;
+
 const auto r = [](std::int64_t v) { return Rational::from_int(v); };
 
 // evaluate_at: p(x) = 1 - 3x + 2x^2 at x = 1 gives 0
@@ -58,19 +62,19 @@ rational_dot(v, v);  // 21
 Rational::make(1, 3).and_then([](const Rational& x) { return rational_power(x, 4); });  // 1/81
 
 // matrix_of: 2x3 matrix with entries 10*i + j
-const auto made = matrix_of(2, 3, [](std::size_t i, std::size_t j) { 
+const auto made = matrix_of(2, 3, [&](std::size_t i, std::size_t j) { 
     return r(static_cast<std::int64_t>(10 * i + j)); 
 });
 
 // row_of and column_of: extract row 1 and column 2
-made.and_then([](const Matrix& m) {
+made.and_then([&](const Matrix& m) {
     row_of(m, 1);     // [10, 11, 12]
     column_of(m, 2);  // [2, 12]
 });
 
 // solve_vector: 2x + y = 4, x + 3y = 7 -> [1, 2]
 Matrix::from_rows({{r(2), r(1)}, {r(1), r(3)}})
-    .and_then([](const Matrix& a) { 
+    .and_then([&](const Matrix& a) { 
         return solve_vector(a, std::span{std::vector<Rational>{r(4), r(7)}}); 
     });  // [1, 2]
 ```

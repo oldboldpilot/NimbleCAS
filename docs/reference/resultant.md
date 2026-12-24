@@ -73,7 +73,7 @@ well-defined because `deg a >= 2` there.
 
 ## Public API
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto resultant_int64(const RationalPoly& a, const RationalPoly& b)
     -> Result<Rational>;
 

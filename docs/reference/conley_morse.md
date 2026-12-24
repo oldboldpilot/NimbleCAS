@@ -48,6 +48,9 @@ From `tests/conley_morse_tests.cpp`, function `errors`, copied as written. `Vec`
 aliases `std::vector<double>` and `std::vector<std::size_t>` defined in that file:
 
 ```cpp
+using Sizes = std::vector<std::size_t>;
+using Vec = std::vector<double>;
+
 const BoxEnclosure away = [](std::span<const double>, std::span<const double>, std::span<double> l,
                              std::span<double> h) -> Result<void> {
     l.front() = 5;

@@ -58,6 +58,10 @@ For dX = m X dt + s X dW with X(0) = y, `closed_form_solution` gives `y*exp((m -
 Copied from `tests/sde_reduction_tests.cpp`, test `solutions`, with the helpers `e` and `sde`:
 
 ```cpp
+import nimblecas.symbolic;
+import nimblecas.reader;
+import nimblecas.stochastic_calculus;
+
 auto e(std::string_view text) -> Expr { return parse(text).value(); }
 auto sde(std::string_view a, std::string_view b) -> Sde { return {.variables = {"x"}, .drift = {e(a)}, .noise = {{e(b)}}}; }
 

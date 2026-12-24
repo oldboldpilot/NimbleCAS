@@ -100,6 +100,13 @@ The tests build matrices with helpers `matrix` and `q`, which make a `Matrix` fr
 `tests/operator_theory_tests.cpp`, in the `generation` test:
 
 ```cpp
+import nimblecas.matrix;
+import nimblecas.ratpoly.rational;
+
+auto matrix(std::vector<std::vector<Rational>> rows) -> Matrix { return Matrix::from_rows(std::move(rows)).value_or(Matrix::zero(0, 0)); }
+
+auto q(std::int64_t a, std::int64_t b = 1) -> Rational { return Rational::make(a, b).value_or(Rational::from_int(-987654321)); }
+
 const Matrix a = matrix({{q(-3), q(1)}, {q(-4), q(-1)}});
 t.expect(logarithmic_norm(a, OperatorNorm::infinity) == q(3), "rows: max(-3 + 1, -1 + 4)");
 t.expect(logarithmic_norm(a, OperatorNorm::two) == std::unexpected(MathError::not_implemented), "irrational");

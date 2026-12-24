@@ -44,7 +44,7 @@ Objectives and derivatives are supplied as `std::function` callables. The `x`
 argument is a **non-owning view valid only for the call**; copy it if you need to
 retain it.
 
-```cpp
+```cpp declaration
 using Objective = std::function<double(std::span<const double>)>;
 using Gradient  = std::function<std::vector<double>(std::span<const double>)>;
 using HessianFn = std::function<std::vector<double>(std::span<const double>)>;
@@ -61,7 +61,7 @@ using ScalarObjective = std::function<double(double)>;  // t -> f(t), for the 1-
 
 ### `CGVariant` — nonlinear-CG update rule
 
-```cpp
+```cpp declaration
 enum class CGVariant : std::uint8_t {
     fletcher_reeves,  // beta = (g'.g') / (g.g)
     polak_ribiere,    // beta = max(0, g'.(g'-g) / (g.g))  (PR+, auto-restart)
@@ -72,7 +72,7 @@ enum class CGVariant : std::uint8_t {
 
 All defaults are conservative, general-purpose values.
 
-```cpp
+```cpp declaration
 struct Options {
     // Convergence.
     double grad_tol = 1e-6;             // stop when ||grad f||_2 <= grad_tol.
@@ -111,7 +111,7 @@ measure**.
 
 ## `OptimizeResult` — outcome of a run
 
-```cpp
+```cpp declaration
 struct OptimizeResult {
     std::vector<double> x;        // best iterate found.
     double fx = 0.0;              // objective at x.
@@ -128,7 +128,7 @@ Nelder–Mead (which uses no gradient).
 
 ## `ScalarMinimum` — outcome of a univariate minimization
 
-```cpp
+```cpp declaration
 struct ScalarMinimum {
     double x = 0.0;   // minimizer x* within [a, b].
     double fx = 0.0;  // objective value f(x*).
@@ -141,7 +141,7 @@ Returned by the 1-D `golden_section` / `brent_minimize` line minimizers.
 
 Exported so callers (and the tests) can build or inspect derivatives directly.
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto finite_difference_gradient(const Objective& f, std::span<const double> x,
                                               double h) -> std::vector<double>;
 
@@ -161,7 +161,7 @@ Every optimizer returns `Result<OptimizeResult>`. An empty `Gradient` /
 `HessianFn` argument selects finite differences. All live in namespace
 `nimblecas::optimize`.
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto gradient_descent(Objective f, std::span<const double> x0,
                                     Gradient grad = {}, Options opts = {})
     -> Result<OptimizeResult>;
@@ -282,7 +282,7 @@ For minimizing a **unimodal** scalar function `f : [a, b] -> R` over a bracket �
 the classic line-search subproblem — the module offers golden-section search and
 Brent's method. Both return a [`ScalarMinimum`](#scalarminimum--outcome-of-a-univariate-minimization).
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto golden_section(ScalarObjective f, double a, double b, double tol = 1e-8,
                                   std::size_t max_iter = 1000) -> Result<ScalarMinimum>;
 

@@ -92,7 +92,7 @@ matching guarantees (the residual is beyond all orders in `ε`).
 
 ## API
 
-```cpp
+```cpp declaration
 struct MatchedExpansion {
     Expr outer;      // y_out(x)  = β·exp((b/a)(1 − x))
     Expr inner;      // y_in(x)   = β·exp(b/a) + (α − β·exp(b/a))·exp(−a x/ε)

@@ -103,6 +103,10 @@ All quantities are exact. Elements are those of `nimblecas.cayley_dickson` with 
 ## Example
 
 ```cpp
+import nimblecas.bigrational;
+import nimblecas.cayley_dickson;
+import nimblecas.railway;
+
 using E = CayleyDickson<BigRational>;
 const auto whole = [](std::int64_t v) { return BigRational::from_int(v); };
 const auto division = CayleyDicksonAlgebra::standard(1).and_then([&](const CayleyDicksonAlgebra& complex) {

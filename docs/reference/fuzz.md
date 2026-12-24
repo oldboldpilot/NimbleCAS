@@ -30,6 +30,8 @@ A test in which no case reached a value fails, because it checked nothing.
 ## Example
 
 ```cpp
+import nimblecas.special;
+
 auto main() -> int {
     return fuzz::Suite("fuzz: example")
         .function("lambert_w0", lambert_w0)

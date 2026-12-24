@@ -60,7 +60,7 @@ and [`bandsolve`](bandsolve.md).
 
 `BoundaryCondition` has two factory helpers (both `[[nodiscard]] static`):
 
-```cpp
+```cpp declaration
 static auto dirichlet(Rational v) -> BoundaryCondition;  // u = v
 static auto neumann(Rational v)   -> BoundaryCondition;  // u' = v
 ```

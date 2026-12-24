@@ -35,6 +35,7 @@ From `tests/wide_linear_ode_tests.cpp`: for w'' = w, the solution with w(0) = 1 
 import nimblecas.core;
 import nimblecas.widefloat;
 import nimblecas.wide_linear_ode;
+import nimblecas.hypergeometric_functions;
 
 // w'' = w: P = 1, Q = 0, R = -1, and no singular point.
 const nimblecas::WideLinearOde growth{{nimblecas::WideComplex{nimblecas::WideReal{1.0}}}, {}, {nimblecas::WideComplex{nimblecas::WideReal{-1.0}}}, {}};

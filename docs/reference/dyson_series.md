@@ -33,6 +33,8 @@ Units with hbar = 1, and Green functions of the physicists, G(E) = (E - H)^-1, G
 The declarations from `src/dyson_series/dyson_series.cppm`, in the namespace `nimblecas::green`.
 
 ```cpp
+import nimblecas.dense_matrix;
+
 auto resolvent_matrix(const DenseMatrix& h, std::complex<double> energy) -> Result<DenseMatrix>;
 auto dyson_green(const DenseMatrix& g0, const DenseMatrix& self_energy) -> Result<DenseMatrix>;
 auto transition_matrix(const DenseMatrix& g0, const DenseMatrix& v) -> Result<DenseMatrix>;
@@ -62,6 +64,15 @@ auto time_ordered_terms(const DenseMatrix& h0, const DenseMatrix& v, double t, i
 The check "the whole Green function" is from the test `two_levels` in `tests/dyson_series_tests.cpp`. It checks the Green function of two levels coupled by 0.5 at E = 3.
 
 ```cpp
+using Z = std::complex<double>;
+using Rows = std::vector<std::vector<Z>>;
+auto close(const DenseMatrix& a, const DenseMatrix& b, double error = 1e-14) -> bool {
+    return a.rows() == b.rows() && a.cols() == b.cols() && std::ranges::all_of(a.minus(b).entries(), [&](Z d) { return std::abs(d) <= error; });
+}
+
+auto matrix(const Rows& rows) -> DenseMatrix { return DenseMatrix::from_rows(rows).value_or(DenseMatrix{}); }
+auto near(const Result<DenseMatrix>& got, const DenseMatrix& want, double error = 1e-14) -> bool { return got.transform([&](const DenseMatrix& v) { return close(v, want, error); }) == true; }
+
 const DenseMatrix kFree = matrix({{0.5, 0.0}, {0.0, 0.25}});
 const DenseMatrix kCoupling = matrix({{0.0, 0.5}, {0.5, 0.0}});
 const DenseMatrix green = matrix({{4 / 7.75, 0.5 / 7.75}, {0.5 / 7.75, 2 / 7.75}});

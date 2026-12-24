@@ -61,7 +61,7 @@ Every traversal returns a path that includes both `start` and the goal node. If
 `start` already satisfies `goal` the path is just `{start}`. Unreachable goals
 yield `MathError::undefined_value`.
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto bfs(std::int64_t start, GoalFn goal, SuccessorFn successors)
     -> Result<std::vector<std::int64_t>>;
 
@@ -103,7 +103,7 @@ yield `MathError::undefined_value`.
 Each algorithm in this family states its optimality guarantees explicitly. Where an
 algorithm is suboptimal or incomplete, that boundary is stated plainly.
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto ida_star(std::int64_t start, GoalFn goal, SuccessorFn successors,
                             CostFn cost, HeuristicFn heuristic, std::int64_t max_iterations)
     -> Result<std::pair<std::vector<std::int64_t>, std::int64_t>>;
@@ -143,7 +143,7 @@ Parallel routines evaluate pure callbacks concurrently across threads using
 [`nimblecas.parallel`](parallel.md) while maintaining bit-identical results with their
 serial counterparts.
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto parallel_a_star(std::int64_t start, GoalFn goal, SuccessorFn successors,
                                    CostFn cost, HeuristicFn heuristic)
     -> Result<std::pair<std::vector<std::int64_t>, std::int64_t>>;
@@ -177,7 +177,7 @@ serial counterparts.
 | `NeighborFn` | `std::function<std::vector<TabuState>(const TabuState&)>` | Neighbourhood of a state. |
 | `ObjectiveFn` | `std::function<std::int64_t(const TabuState&)>` | Value to minimise. |
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto tabu_search(TabuState initial, NeighborFn neighbors,
                                ObjectiveFn objective, std::int64_t tabu_tenure,
                                std::int64_t max_iters)
@@ -198,7 +198,7 @@ Each problem is offered in a tabulated (bottom-up) and a memoised (top-down)
 form that return the **identical** value; `edit_distance` additionally has a
 parallel anti-diagonal form. Every accumulation is overflow-guarded.
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto edit_distance(std::string_view a, std::string_view b) -> Result<std::int64_t>;
 
 [[nodiscard]] auto edit_distance_memo(std::string_view a, std::string_view b)

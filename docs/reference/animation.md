@@ -71,6 +71,8 @@ animation.sheet(animation.of_frames([...]))
 This C++ example from the test `golden` draws a travelling wave over one period:
 
 ```cpp
+import nimblecas.plot;
+
 const auto wave = [](double phase) {
     plot::Options o;
     o.width = 320;

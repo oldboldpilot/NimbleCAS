@@ -49,7 +49,7 @@ edges do not count.
 
 The declarations from `src/graph_classes/graph_classes.cppm`, in the namespace `nimblecas::graph_classes`. The types are in the tables above.
 
-```cpp
+```cpp declaration
 auto transitive_orientation(const Graph& g) -> Result<std::optional<Graph>>;
 auto permutation_model(const Graph& g) -> Result<std::optional<PermutationModel>>;
 auto interval_model(const Graph& g) -> Result<std::optional<std::vector<std::pair<std::int64_t, std::int64_t>>>>;
@@ -78,6 +78,10 @@ auto perfection(const Graph& g, std::uint64_t node_budget = kDefaultNodeBudget) 
 The line is from the test `perfect` in `tests/graph_classes_tests.cpp`. It checks that the Petersen graph has an odd hole, the complete graph of 8 vertices does not, and the search with a budget of 10 returns not_converged on a 5-by-5 grid graph.
 
 ```cpp
+import nimblecas.graph;
+
+auto built(const Result<Graph>& g) -> Graph { return g.value_or(Graph{}); }
+
     t.expect(exists(odd_hole(built(petersen_graph()))) == true && exists(odd_hole(built(complete_graph(8)))) == false && exists(odd_hole(built(grid_graph(5, 5)), 10)) == std::unexpected(MathError::not_converged), "holes");
 ```
 

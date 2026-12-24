@@ -82,7 +82,7 @@ The functions that can fail return a `Result`. An empty `std::optional` in a res
 
 The declarations from `src/space_geometry/space_geometry.cppm`, in the namespace `nimblecas::geometry`. Comments are left out. The prose above covers them.
 
-```cpp
+```cpp declaration
 struct SpacePoint {
     RootSum x;
     RootSum y;
@@ -202,6 +202,21 @@ An empty optional is not an error. It means that the objects have nothing in com
 These lines from `space_geometry_tests.cpp` check the planes and lines. They build two planes from a point and a normal. They check the plane through three points, and the refusals for a zero normal and for three points on a line. They also check the foot and the mirror image of a point in a plane, and the side of a plane that a point lies on.
 
 ```cpp
+import nimblecas.root_sums;
+import nimblecas.bigint;
+import nimblecas.bigrational;
+
+constexpr auto kDomain = std::unexpected(MathError::domain_error);
+
+auto refused(const auto& r) -> bool { return r.transform([](const auto&) { return 0; }) == kDomain; }
+
+const SpacePoint o = at(0, 0, 0);
+
+auto q(std::int64_t n, std::int64_t d = 1) -> BigRational { return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value_or(BigRational::from_int(-987654321)); }
+
+auto at(std::int64_t x, std::int64_t y, std::int64_t w) -> SpacePoint { return space_point(q(x), q(y), q(w)); }
+auto z(std::int64_t n, std::int64_t d = 1) -> RootSum { return RootSum::from_rational(q(n, d)); }
+
                   const SpacePlane e = plane_across(at(1, 2, 3), at(1, 0, 0)).value();
                   const SpacePlane f = plane_across(at(2, -1, 1), at(0, 1, 1)).value();
                   t.expect(e.d == z(-1) && f.d == z(0) && refused(plane_across(o, o)) && refused(plane_through(o, at(1, 1, 1), at(2, 2, 2))) && plane_through(at(1, 0, 0), at(0, 1, 0), at(0, 0, 1))->d == z(-1), "planes");

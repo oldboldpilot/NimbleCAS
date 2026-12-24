@@ -149,6 +149,12 @@ returns the `Motion`, or an empty one on failure. `diagonal(2, 2, 3)` is the tes
 `(0.4 cos 10, 0.4 sin 10, 5)`.
 
 ```cpp
+import nimblecas.quaternion;
+
+auto diagonal(double a, double b, double c) -> RotationMatrix {
+    return {{{a, 0, 0}, {0, b, 0}, {0, 0, c}}};
+}
+
                   const Mechanism m{.bodies = {{.name = "top", .inertia = diagonal(2, 2, 3),
                                                 .angular_velocity = {0.4, 0, 5}}},
                                     .joints = {}, .loads = {}, .gravity = {0, 0, 0}};

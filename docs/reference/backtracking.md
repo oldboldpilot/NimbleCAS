@@ -123,6 +123,8 @@ that rejects one, loses that solution, and the search cannot notice.
 These values are from `tests/backtracking_tests.cpp`.
 
 ```cpp
+import nimblecas.graph;
+
 const auto queens = n_queens(8, {.keep = false}).value();   // queens.count is 92
 const auto found = subset_sum(std::vector<std::int64_t>{3, 34, 4, 12, 5, 2}, 9).value();
 // found.solutions is {{0, 2, 5}, {2, 4}}: 3 + 4 + 2 and 4 + 5.

@@ -97,7 +97,7 @@ there are exactly `e_i` digits (the final quotient is zero), and each remainder
 
 ## Public API
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto square_free_factorization(const RationalPoly& f)
     -> Result<std::vector<std::pair<RationalPoly, std::int64_t>>>;
 
@@ -115,7 +115,7 @@ there are exactly `e_i` digits (the final quotient is zero), and each remainder
 
 ### Result types
 
-```cpp
+```cpp declaration
 // One summand C(x) / factor(x)^power of the proper part, with `factor` monic
 // and square-free and deg C < deg factor.
 struct PartialFractionTerm {

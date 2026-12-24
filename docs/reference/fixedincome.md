@@ -124,7 +124,7 @@ digits — the same class of divergence `finance` already documents for `DayCoun
 
 ### Result structs
 
-```cpp
+```cpp declaration
 // Parallel cashflow amounts (per the supplied face convention) and their calendar dates.
 struct DatedCashflows {
     std::vector<double> amounts{};
@@ -167,6 +167,8 @@ import std;
 import nimblecas.core;
 import nimblecas.finance;
 import nimblecas.fixedincome;
+import nimblecas.finance.date;
+
 using namespace nimblecas;
 using namespace nimblecas::fixedincome;
 

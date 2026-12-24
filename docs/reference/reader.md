@@ -11,7 +11,7 @@ expression trees only programmatically; this module is the inverse of
 
 ## Public API (namespace `nimblecas`)
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto parse(std::string_view text) -> Result<Expr>;
 ```
 

@@ -75,6 +75,12 @@ This is the test `Takagi, skew Schur, Williamson` in `tests/numeric_forms_tests.
 `{{0, 1, 2}, {-1, 0, 2}, {-2, -2, 0}}` is real and skew-symmetric, with one block of frequency 3.
 
 ```cpp
+import nimblecas.dense_matrix;
+
+auto dense(std::size_t rows, std::vector<double> v) -> ZMatrix {
+    return *ZMatrix::from_real(rows, v.size() / rows, v);
+}
+
 const ZMatrix k = dense(3, {0, 1, 2, -1, 0, 2, -2, -2, 0});
 const auto s = real_skew_schur(k);
 // s->frequencies is {3}, and s->q * s->t * s->q^T equals k.

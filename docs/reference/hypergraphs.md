@@ -53,7 +53,7 @@ Edges with any number of vertices. The functions are in `nimblecas::hypergraphs`
 
 The declarations from `src/hypergraphs/hypergraphs.cppm`, in the namespace `nimblecas::hypergraphs`. The types are in the tables above.
 
-```cpp
+```cpp declaration
 static auto Hypergraph::make(std::size_t vertex_count, std::vector<VertexList> edges) -> Result<Hypergraph>;
 static auto Hypergraph::of_graph(const Graph& g) -> Result<Hypergraph>;
 auto Hypergraph::vertex_count() const noexcept -> std::size_t;
@@ -116,6 +116,12 @@ auto hypergraph_symmetry_order(const Hypergraph& h, std::uint64_t node_budget = 
 The lines are from the test `views` in `tests/hypergraphs_tests.cpp`. It checks the string representation of a hypergraph.
 
 ```cpp
+auto built(const Result<Hypergraph>& h) -> Hypergraph { return h.value_or(Hypergraph{}); }
+
+using Lists = std::vector<VertexList>;
+
+auto hyper(std::size_t n, Lists edges) -> Hypergraph { return built(Hypergraph::make(n, std::move(edges))); }
+
 const Hypergraph h = hyper(5, {{2, 0}, {1, 2, 3}, {}, {0, 2}});
 t.expect(h.to_string() == "n=5 {{0, 2}, {1, 2, 3}, {}, {0, 2}}" && Hypergraph{}.to_string() == "n=0 {}", "as text");
 ```

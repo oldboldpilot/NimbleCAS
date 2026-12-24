@@ -75,7 +75,7 @@ max-return end.
 
 ### Result structs
 
-```cpp
+```cpp declaration
 // One point on a (constrained) efficient frontier.
 struct FrontierPoint {
     std::vector<double> weights;

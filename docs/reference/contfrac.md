@@ -32,7 +32,7 @@ Depends on [`core`](core.md) and [`ratpoly`](ratpoly.md).
 
 ## Simple continued fractions of rationals
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto from_rational(const Rational& r) -> Result<std::vector<std::int64_t>>;
 [[nodiscard]] auto convergents(std::span<const std::int64_t> coeffs) -> Result<std::vector<Rational>>;
 [[nodiscard]] auto reconstruct(std::span<const std::int64_t> coeffs) -> Result<Rational>;
@@ -49,7 +49,7 @@ Depends on [`core`](core.md) and [`ratpoly`](ratpoly.md).
 
 ## Periodic continued fractions of quadratic irrationals
 
-```cpp
+```cpp declaration
 struct PeriodicCF {
     std::vector<std::int64_t> prefix;  // acyclic part (for sqrt(D): a single element [a0])
     std::vector<std::int64_t> period;  // the repeating block
@@ -76,7 +76,7 @@ A period longer than `kMaxPeriodLength` (`1'000'000`) terms is
 
 ## Viskovatov: series → corresponding continued fraction
 
-```cpp
+```cpp declaration
 struct SeriesCF {
     Rational b0;              // constant term b0 = c_0
     std::vector<Rational> a; // partial numerators a_1, a_2, … (stage k is a_k*x / (1 + …))

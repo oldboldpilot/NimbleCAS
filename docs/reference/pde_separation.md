@@ -65,6 +65,10 @@ The tests use the helpers `pde`, `e`, `same` and `near`, defined at the top of `
 checks that two values agree to a stated absolute tolerance. The calls below are copied from the `eigenvalues` test:
 
 ```cpp
+auto near(TestContext& t, const Result<double>& got, double want, double absolute, std::string_view what) -> void {
+    t.expect_that(got, [&](double value) { return std::abs(value - want) <= absolute; }, std::format("{}: {}, not {}", what, got.value_or(std::nan("")), want));
+}
+
 const auto sine = sturm_liouville_modes({.b = pi}, 6).value();
 for (std::size_t k = 0; k < 6; ++k) {
     near(t, sine.at(k).value, std::pow(static_cast<double>(k) + 1, 2), 1e-9, "sin((k + 1) x)");

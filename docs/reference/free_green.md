@@ -45,7 +45,7 @@ A kernel depends on r = |x - s| only, unless vectors are given. For every operat
 
 The declarations from `src/free_green/free_green.cppm`, in the namespace `nimblecas::green`.
 
-```cpp
+```cpp declaration
 auto laplace_free(int dimension, double r) -> Result<double>;
 auto helmholtz_free(int dimension, std::complex<double> sigma, double r) -> Result<std::complex<double>>;
 auto resolvent_power_free(int dimension, double power, double sigma, double r) -> Result<double>;
@@ -90,6 +90,9 @@ auto anisotropic_free(const RealMatrix& a, std::complex<double> sigma, std::span
 The line below is from `static kernels` in `tests/free_green_tests.cpp`. It checks the Laplace kernel in several dimensions.
 
 ```cpp
+constexpr double kPi = std::numbers::pi;
+auto near(const Result<double>& got, double want, double error = 2e-15) -> bool { return got.transform([&](double v) { return std::abs(v - want) <= error * std::abs(want); }) == true; }
+
 t.expect(near(laplace_free(1, 3), -1.5) && near(laplace_free(2, 2), -std::log(2) / (2 * kPi)) && near(laplace_free(3, 2), 1 / (8 * kPi)) && near(laplace_free(4, 2), 1 / (16 * kPi * kPi)) && near(laplace_free(5, 1), 1 / (8 * kPi * kPi)), "Laplace");
 ```
 

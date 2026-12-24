@@ -65,6 +65,17 @@ From `tests/elliptic_functions_tests.cpp` (line 32, the sn part of `complex_jaco
 against 1.146063365197106315 + 0.8951599694798620273 i, each to a relative error of 4e-16.
 
 ```cpp
+using Complex = std::complex<double>;
+
+auto near(TestContext& t, const Result<Complex>& got, Complex want, std::string_view what, double tolerance = 4e-16) -> void {
+    const Complex v = got.value_or(Complex{std::nan("")});
+    t.expect(std::abs(v - want) <= tolerance * std::abs(want), std::format("{}: {} + {} i, not {} + {} i", what, v.real(), v.imag(), want.real(), want.imag()));
+}
+[[maybe_unused]] auto near(TestContext& t, const Result<double>& got, double want, std::string_view what, double tolerance = 4e-16) -> void {
+    const double v = got.value_or(std::nan(""));
+    t.expect(std::abs(v - want) <= tolerance * std::abs(want), std::format("{}: {}, not {}", what, v, want));
+}
+
 near(t, part(complex_jacobi_elliptic({0.75, 0.5}, {0.5, 0.0}), [](const auto& v) { return v.sn; }), {0.751366280076449579, 0.3346986165236812438}, "complex_jacobi_elliptic");
 near(t, complex_weierstrass_p({0.75, -0.25}, {{1.0, 0.5}, {-0.25, 1.5}}), {1.146063365197106315, 0.8951599694798620273}, "complex_weierstrass_p");
 ```

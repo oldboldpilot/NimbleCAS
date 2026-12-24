@@ -89,6 +89,15 @@ An error returned by the caller's function is passed on unchanged.
 From the `limits` test in `tests/numerical_limits_tests.cpp`. The helper `close` in that file checks a result against an expected value.
 
 ```cpp
+constexpr double kInf = std::numeric_limits<double>::infinity();
+constexpr double kNan = std::numeric_limits<double>::quiet_NaN();
+
+auto close(TestContext& t, const Result<LimitEstimate>& r, double expected, std::string_view what) -> void {
+    const double miss = r ? std::abs(r->value - expected) : kInf;
+    t.expect(r && miss <= 1e-9 * std::max(1.0, std::abs(expected)) && miss <= r->error + 1e-15,
+             std::format("{}: got {}, error {}, expected {}", what, r ? r->value : kNan, r ? r->error : kNan, expected));
+}
+
 close(t, function_limit([](double x) { return std::sin(x) / x; }, 0.0), 1.0, "sin(x)/x");
 close(t, function_limit([](double x) { return (1.0 - std::cos(x)) / (x * x); }, 0.0), 0.5, "(1 - cos x)/x^2");
 ```
@@ -98,6 +107,10 @@ The test expects the limit of sin(x)/x at 0 to be 1, and the limit of (1 - cos x
 The same file also checks `zeta(2)` and `e`:
 
 ```cpp
+auto term(std::function<double(double)> f) -> TermFunction {
+    return [f = std::move(f)](std::uint64_t k) -> Result<double> { return f(static_cast<double>(k)); };
+}
+
 // term() wraps a function of a double into a TermFunction, as in the tests.
 infinite_sum(term([](double k) { return 1.0 / (k * k); }), 1);  // zeta(2) = pi^2 / 6
 numerical_derivative([](double x) { return std::exp(x); }, 1.0);  // e

@@ -80,7 +80,7 @@ Bézout cofactor `T` exists for every tower. This is why `ratint` depends on `pf
 
 ## Public API
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto hermite_reduce(const RationalPoly& numerator,
                                   const RationalPoly& denominator)
     -> Result<HermiteReduction>;
@@ -88,7 +88,7 @@ Bézout cofactor `T` exists for every tower. This is why `ratint` depends on `pf
 
 ### Result type
 
-```cpp
+```cpp declaration
 // int numerator/denominator dx
 //     == rational_num/rational_den  +  int integrand_num/integrand_den dx,
 // with integrand_den square-free and deg integrand_num < deg integrand_den.

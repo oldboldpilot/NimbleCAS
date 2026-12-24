@@ -39,6 +39,17 @@ From `tests/modular_functions_tests.cpp` (function `table`): the test checks `mo
 against 0.7660028750453566524 + 0.4097863252796356457 i to a relative error of 4e-16 of the modulus.
 
 ```cpp
+using Complex = std::complex<double>;
+
+auto near(TestContext& t, const Result<Complex>& got, Complex want, std::string_view what, double tolerance = 4e-16) -> void {
+    const Complex v = got.value_or(Complex{std::nan("")});
+    t.expect(std::abs(v - want) <= tolerance * std::abs(want), std::format("{}: {} + {} i, not {} + {} i", what, v.real(), v.imag(), want.real(), want.imag()));
+}
+[[maybe_unused]] auto near(TestContext& t, const Result<double>& got, double want, std::string_view what, double tolerance = 4e-16) -> void {
+    const double v = got.value_or(std::nan(""));
+    t.expect(std::abs(v - want) <= tolerance * std::abs(want), std::format("{}: {}, not {}", what, v, want));
+}
+
 near(t, modular_lambda({0.3, 0.8}), {0.7660028750453566524, 0.4097863252796356457}, "modular_lambda");
 ```
 

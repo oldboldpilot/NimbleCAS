@@ -56,7 +56,7 @@ To evaluate an interpolant at a rational point, use `evaluate` of [`nimblecas.ro
 
 ### Lagrange
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto lagrange_basis(std::span<const Rational> nodes, std::size_t i)
     -> Result<RationalPoly>;
 [[nodiscard]] auto lagrange_basis_polynomials(std::span<const Rational> nodes)
@@ -74,7 +74,7 @@ To evaluate an interpolant at a rational point, use `evaluate` of [`nimblecas.ro
 
 ### Newton divided differences
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto divided_differences(std::span<const Rational> nodes,
                                        std::span<const Rational> values)
     -> Result<std::vector<Rational>>;
@@ -90,7 +90,7 @@ To evaluate an interpolant at a rational point, use `evaluate` of [`nimblecas.ro
 
 ### Barycentric weights
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto barycentric_weights(std::span<const Rational> nodes)
     -> Result<std::vector<Rational>>;
 ```
@@ -101,7 +101,7 @@ To evaluate an interpolant at a rational point, use `evaluate` of [`nimblecas.ro
 
 ### Neville
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto neville_evaluate(std::span<const Rational> nodes,
                                     std::span<const Rational> values,
                                     const Rational& x)
@@ -114,7 +114,7 @@ To evaluate an interpolant at a rational point, use `evaluate` of [`nimblecas.ro
 
 ### Hermite (value + first derivative)
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto hermite_polynomial(std::span<const Rational> nodes,
                                       std::span<const Rational> values,
                                       std::span<const Rational> derivatives)

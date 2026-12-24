@@ -88,7 +88,7 @@ returns `0`.
 
 ### Arithmetic (round-to-nearest-even at an explicit result precision)
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto add(const BigFloat& o, std::int64_t prec) const -> Result<BigFloat>;
 [[nodiscard]] auto subtract(const BigFloat& o, std::int64_t prec) const -> Result<BigFloat>;
 [[nodiscard]] auto multiply(const BigFloat& o, std::int64_t prec) const -> Result<BigFloat>;
@@ -122,7 +122,7 @@ A left-fold carried at `prec + 8` bits then rounded **once** to `prec`, so the
 intermediate roundings do not accrete error. The AVX/AVX2/AVX-512 throughput win
 lives inside `BigInt`'s limb kernels and does not alter these results.
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto bigfloat_sum(std::span<const BigFloat> xs, std::int64_t prec)
     -> Result<BigFloat>;
 [[nodiscard]] auto bigfloat_dot(std::span<const BigFloat> a, std::span<const BigFloat> b,

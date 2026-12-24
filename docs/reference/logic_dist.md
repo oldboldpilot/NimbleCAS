@@ -51,7 +51,7 @@ Depends on [`core`](core.md) (`Result`, `MathError`, `Payload`), [`byte_stream`]
 A `Shard` encapsulates a single OR-branch: a program, a goal conjunction, a committed
 clause index at the root goal, and an answer limit.
 
-```cpp
+```cpp declaration
 inline constexpr std::string_view shard_op_id = "nimblecas.logic.sld_shard/v1";
 
 struct Shard {
@@ -87,7 +87,7 @@ This ensures that variable identities are preserved bit for bit across process b
 
 ## Distributed execution API
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto register_ops(TaskRegistry& reg) -> Result<void>;
 
 [[nodiscard]] auto is_distributable(const Program& program, const std::vector<Term>& goals)

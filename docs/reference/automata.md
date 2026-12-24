@@ -89,6 +89,10 @@ They are in `nimblecas::automata`. Symbols are characters; states are 0, 1, 2, a
 From `tests/automata_tests.cpp`, in the `grammars` test:
 
 ```cpp
+import nimblecas.bigint;
+
+auto big(std::int64_t x) -> BigInt { return BigInt::from_i64(x); }
+
 const auto sums = Grammar::make('E', {{'E', "E+E"}, {'E', "x"}}).value();
 t.expect(sums.count_parses("x+x+x+x+x") == big(14) && sums.count_parses("x+") == big(0) && !sums.is_empty(), "sums in any order");
 ```

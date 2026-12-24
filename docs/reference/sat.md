@@ -62,7 +62,7 @@ malformed CNF — a literal equal to `0`, a variable index exceeding `num_vars`,
 
 ### `struct Cnf` — a formula in conjunctive normal form
 
-```cpp
+```cpp declaration
 struct Cnf {
     std::size_t num_vars;
     std::vector<std::vector<std::int64_t>> clauses;
@@ -78,7 +78,7 @@ is malformed.
 
 ### `enum class SatVerdict : std::uint8_t`
 
-```cpp
+```cpp declaration
 enum class SatVerdict : std::uint8_t { satisfiable, unsatisfiable, unknown };
 ```
 
@@ -89,7 +89,7 @@ time.
 
 ### `struct SatResult`
 
-```cpp
+```cpp declaration
 struct SatResult {
     SatVerdict verdict;
     std::vector<bool> model;

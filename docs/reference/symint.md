@@ -93,7 +93,7 @@ declines it. This is the honesty boundary working as intended.
 
 ## Public API
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto integrate(const Expr& f, std::string_view var) -> Result<Expr>;
 
 [[nodiscard]] auto integrate_definite(const Expr& f, std::string_view var,

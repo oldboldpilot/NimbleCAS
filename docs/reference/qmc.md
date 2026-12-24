@@ -70,7 +70,7 @@ Indices are `std::uint64_t`; dimensions are `std::size_t`.
 
 Two integrand aliases fix the numerical / exact split:
 
-```cpp
+```cpp declaration
 using ScalarField   = std::function<double(std::span<const double>)>;
 using RationalField = std::function<Result<Rational>(std::span<const Rational>)>;
 ```
@@ -90,7 +90,7 @@ at a point can report it on the railway.
 rotation — so that a *statistical* error can be estimated from independent
 randomizations. This is **not** the deterministic Koksma–Hlawka bound.
 
-```cpp
+```cpp declaration
 struct RqmcResult {
     double        estimate;        // mean of the per-replication QMC averages (UNBIASED for ∫ f)
     double        error_estimate;  // standard error of that mean (sqrt(var / replications))
@@ -120,7 +120,7 @@ The results are the same as the serial functions, bit for bit, for any number of
 `adaptive_qmc` progressively refines an RQMC estimate until a tolerance is met or
 a hard evaluation budget is exhausted. It **always terminates**.
 
-```cpp
+```cpp declaration
 struct AdaptiveResult {
     double        estimate;
     double        error_estimate;

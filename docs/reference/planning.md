@@ -72,7 +72,7 @@ Depends on [`core`](core.md) (`Result`, `MathError`).
 
 ## Data structures
 
-```cpp
+```cpp declaration
 struct FactPair {
     std::size_t var{0};
     std::int32_t value{0};
@@ -137,7 +137,7 @@ struct PlanResult {
 
 ## Task validation and execution semantics
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto validate(const Task& task) -> Result<void>;
 [[nodiscard]] auto holds(const State& state, const Condition& condition) -> bool;
 [[nodiscard]] auto applicable(const Task& task, const State& state, std::size_t op_index) -> bool;
@@ -156,7 +156,7 @@ struct PlanResult {
 
 ## Heuristic evaluation
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto h_max(const Task& task, const State& state) -> std::optional<std::int64_t>;
 [[nodiscard]] auto h_add(const Task& task, const State& state) -> std::optional<std::int64_t>;
 [[nodiscard]] auto h_ff(const Task& task, const State& state) -> FfResult;
@@ -170,7 +170,7 @@ struct PlanResult {
 
 ## Search algorithms
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto astar_plan(const Task& task, std::uint64_t max_expansions)
     -> Result<PlanResult>;
 
@@ -189,7 +189,7 @@ struct PlanResult {
 
 ## Canonical state serialization and stable hashing
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto encode_state(const State& state) -> std::vector<std::byte>;
 [[nodiscard]] auto decode_state(std::span<const std::byte> bytes, std::size_t num_vars)
     -> Result<State>;

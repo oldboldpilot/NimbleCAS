@@ -21,7 +21,7 @@ Units with hbar = 1, H = -Delta / (2 m) + V. Kernels of time are <x| exp(-tau H)
 
 The declarations from `src/particle_kernels/particle_kernels.cppm`, in the namespace `nimblecas::green`.
 
-```cpp
+```cpp declaration
 auto mehler_kernel(double mass, double frequency, std::complex<double> tau, std::span<const double> x, std::span<const double> y) -> Result<std::complex<double>>;
 
 auto coulomb_green(double charge, double mass, std::complex<double> energy, const std::array<double, 3>& x, const std::array<double, 3>& y) -> Result<std::complex<double>>;
@@ -49,6 +49,12 @@ auto coulomb_radial_green(double charge, double mass, int l, std::complex<double
 The test below is from `oscillator` in `tests/particle_kernels_tests.cpp`. It checks the kernel for the oscillator in one dimension with complex time.
 
 ```cpp
+using Z = std::complex<double>;
+
+auto near(const Result<Z>& got, Z want, double error = 1e-14) -> bool { return got.transform([&](Z v) { return std::abs(v - want) <= error * std::abs(want); }) == true; }
+
+auto line(double m, double w, Z tau, double x, double y) -> Result<Z> { return mehler_kernel(m, w, tau, std::array{x}, std::array{y}); }
+
 t.expect(near(line(1.5, 0.75, {0.5, 0.25}, 0.5, -1.25), {0.00026979894287963206104, 0.015104516376926979654}), "a complex time");
 ```
 

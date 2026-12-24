@@ -20,7 +20,7 @@ Depends on [`core`](core.md) and [`symbolic`](symbolic.md).
 
 ## API
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto to_latex(const Expr& u) -> std::string;
 ```
 
@@ -116,6 +116,8 @@ Each row is asserted verbatim in `tests/latex_tests.cpp`:
 
 ```cpp
 import nimblecas.latex;
+import nimblecas.symbolic;
+
 using namespace nimblecas;
 
 const Expr x = Expr::symbol("x");
@@ -139,7 +141,7 @@ so it composes with the whole symbolic chain: the LaTeX of a
 
 ## C++ export — `to_cpp`
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto to_cpp(const Expr& u) -> Result<std::string>;
 ```
 

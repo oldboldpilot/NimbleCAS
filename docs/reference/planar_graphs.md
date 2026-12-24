@@ -40,7 +40,7 @@ Faces, duals and straight-line drawings of undirected graphs. `planarity` in `ni
 
 The declarations from `src/planar_graphs/planar_graphs.cppm`, in the namespace `nimblecas::planar_graphs`. The types are in the tables above.
 
-```cpp
+```cpp declaration
 using Rotation = std::vector<std::vector<EdgeId>>;
 
 struct FaceWalk {
@@ -107,6 +107,11 @@ struct Relaxation {
 The code below is from `faces and duals` in `tests/planar_graphs_tests.cpp`. It computes the two faces of a triangle (one on each side) and verifies their structure.
 
 ```cpp
+import nimblecas.graph;
+import nimblecas.graph_algorithms;
+
+auto rotation_of(const Graph& g) -> Rotation { return planarity(g).transform([&](const auto& value) -> Rotation { return value.rotation; }).value_or(Rotation{}); }
+
 const Graph triangle = cycle_graph(3).value();
 const auto two = faces(triangle, rotation_of(triangle)).value();
 t.expect(two.size() == 2 && two.front().vertices == std::vector<Vertex>{0, 1, 2} && two.front().edges == std::vector<EdgeId>{0, 1, 2}, "a triangle has two sides");

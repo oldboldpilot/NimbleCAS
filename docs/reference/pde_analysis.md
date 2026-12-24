@@ -102,6 +102,13 @@ The tests build equations with the helpers `pde` and `e`, which parse the text a
 `tests/pde_analysis_tests.cpp`, in the `equations` test:
 
 ```cpp
+import nimblecas.symbolic;
+import nimblecas.reader;
+
+auto e(std::string_view s) -> Expr { return parse(s).value_or(Expr::symbol("missing")); }
+
+auto pde(std::string_view s, std::vector<std::string> v) -> Result<Pde> { return make_pde(e(s), std::move(v)); }
+
 const Pde p = pde("u_tx + u*u_x", {"x", "t"});
 t.expect(p.equation == e("u_xt + u*u_x"), "the standard order of the letters");
 t.expect(derivative_orders(p, "u_xxt") == DerivativeOrders{2, 1}, "u_xxt");

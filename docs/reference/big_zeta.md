@@ -65,6 +65,8 @@ The precision is at most 10000 bits. log gamma and the polygamma functions reach
 ## Example
 
 ```cpp
+import nimblecas.big_complex;
+
 using balls::complex_ball;
 // zeta(1/2 + 14 i) and the derivative of zeta at -1, with 160 bits.
 const auto zeta = big_zeta(complex_ball({0.5, 14.0}), 160).transform([](const balls::ComplexBounded& v) { return v.re.to_string(45); });

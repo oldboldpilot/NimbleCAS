@@ -49,7 +49,7 @@ integer pairs.
 
 ### `ExtGcd` — a Bezout triple
 
-```cpp
+```cpp declaration
 struct ExtGcd {
     BigInt g;
     BigInt x;
@@ -89,7 +89,7 @@ secure key generation.
 
 ### `RsaKey` — a textbook RSA key
 
-```cpp
+```cpp declaration
 struct RsaKey {
     BigInt n;  // public modulus (product of two primes)
     BigInt e;  // public exponent

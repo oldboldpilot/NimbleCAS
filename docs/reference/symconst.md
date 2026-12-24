@@ -89,7 +89,7 @@ Each returns the constant as an immutable `SymbolNode` with its canonical
 reserved name. They are free of every variable, so they differentiate to `0` and
 simplify as atoms via the existing engines with no further support code.
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto pi() -> Expr;            // the circle constant,          symbol "pi"
 [[nodiscard]] auto e() -> Expr;             // Euler's number,               symbol "e"
 [[nodiscard]] auto euler_gamma() -> Expr;   // Euler–Mascheroni constant,    symbol "gamma"
@@ -98,7 +98,7 @@ simplify as atoms via the existing engines with no further support code.
 
 ### Recognition
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto is_named_constant(const Expr& u) -> bool;
 [[nodiscard]] auto named_constant_name(const Expr& u) -> std::optional<std::string_view>;
 ```
@@ -110,7 +110,7 @@ simplify as atoms via the existing engines with no further support code.
 
 ### Numeric bridge
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto evaluate_constant(const Expr& u, std::int64_t prec) -> Result<BigFloat>;
 [[nodiscard]] auto evaluate_constant_double(const Expr& u) -> Result<double>;
 ```

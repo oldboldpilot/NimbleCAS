@@ -88,7 +88,7 @@ bits of the nonzero coefficients of `f` and of the modulus of `L`, an `n` above
 
 ## API summary
 
-```cpp
+```cpp declaration
 // Factor a SQUAREFREE f in L[x] into its monic L-irreducible factors, via Trager's norm
 // algorithm. f must live in `l` (else domain_error); the zero polynomial is domain_error.
 // A nonzero constant f yields an empty list (no non-unit factors); a linear f yields itself
@@ -172,10 +172,12 @@ import nimblecas.bigsplitfield;
 import nimblecas.bigratpoly;
 import nimblecas.bigrational;
 import nimblecas.bigalgnum;
+import nimblecas.bigalgpoly;
+
 using namespace nimblecas;
 
 auto q = [](std::int64_t v) { return BigRational::from_int(v); };
-auto poly = [](std::initializer_list<std::int64_t> cs) {
+auto poly = [&](std::initializer_list<std::int64_t> cs) {
     std::vector<BigRational> v;
     for (std::int64_t c : cs) v.push_back(q(c));
     return BigRationalPoly::from_coeffs(std::move(v));

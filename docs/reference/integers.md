@@ -79,6 +79,8 @@ The Jacobi symbol, the Chinese remainder theorem and modular inverses are in
 ## Example
 
 ```cpp
+import nimblecas.bigint;
+
 const auto p = BigInt::from_u64(2).pow(127) - BigInt::from_u64(1);
 integers::primality(p);                                        // Primality::prime
 const auto c = integers::certify_prime(p);

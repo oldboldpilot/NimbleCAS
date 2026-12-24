@@ -45,6 +45,17 @@ From `tests/parabolic_cylinder_w_tests.cpp`: `parabolic_cylinder_w(0.0, 0.0)` is
 The line from `w_function` in `tests/parabolic_cylinder_w_tests.cpp`, which checks the value above:
 
 ```cpp
+using Complex = std::complex<double>;
+
+auto near(TestContext& t, const Result<Complex>& got, Complex want, std::string_view what, double tolerance = 4e-16) -> void {
+    const Complex v = got.value_or(Complex{std::nan("")});
+    t.expect(std::abs(v - want) <= tolerance * std::abs(want), std::format("{}: {} + {} i, not {} + {} i", what, v.real(), v.imag(), want.real(), want.imag()));
+}
+[[maybe_unused]] auto near(TestContext& t, const Result<double>& got, double want, std::string_view what, double tolerance = 4e-16) -> void {
+    const double v = got.value_or(std::nan(""));
+    t.expect(std::abs(v - want) <= tolerance * std::abs(want), std::format("{}: {}, not {}", what, v, want));
+}
+
     near(t, parabolic_cylinder_w(0.0, 0.0), 1.022765672113168672, "parabolic_cylinder_w");
 ```
 

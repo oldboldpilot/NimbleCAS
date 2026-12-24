@@ -53,7 +53,7 @@ as the functions here until 2026-12-23.
 
 ## API summary
 
-```cpp
+```cpp declaration
 // The invariant factors f_1 | f_2 | ... | f_k of A: monic polynomials over Q[x], each
 // dividing the next, in ascending order (f_1 smallest degree, f_k the minimal
 // polynomial). Their product is the characteristic polynomial. NEVER overflows.

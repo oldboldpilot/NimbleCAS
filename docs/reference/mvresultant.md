@@ -77,6 +77,8 @@ The discriminant of a univariate quadratic is a classic formula: for $p(x) = x^2
 ```cpp
 import nimblecas.mvpoly;
 import nimblecas.mvresultant;
+import nimblecas.bigrational;
+
 using namespace nimblecas;
 
 auto q(std::int64_t v) -> BigRational { return BigRational::from_int(v); }

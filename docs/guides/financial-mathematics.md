@@ -120,6 +120,9 @@ BigDecimal::from_string("1").value()
 
 ```cpp
 import nimblecas.finance;
+import nimblecas.bigrational;
+import nimblecas.finance.date;
+
 using namespace nimblecas::finance;
 using nimblecas::BigRational;
 auto q = [](std::string_view s){ return BigRational::from_string(s).value(); };

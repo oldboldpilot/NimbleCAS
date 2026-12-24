@@ -27,6 +27,9 @@ Modular inverse. From `tests/numbertheory_tests.cpp`, test `mod_inverse`. The he
 file builds a `BigInt` from decimal text.
 
 ```cpp
+import nimblecas.bigint;
+import nimblecas.numbertheory;
+
 auto i1 = mod_inverse(BigInt::from_string("3").value(), BigInt::from_string("11").value());
 // *i1 is 4, because 3 * 4 = 12 = 1 (mod 11).
 ```
@@ -35,6 +38,8 @@ Factorization. From `tests/integers_tests.cpp`, test `factoring`, the first chec
 Fermat number F5 = 2^32 + 1.
 
 ```cpp
+import nimblecas.factor;
+
 auto f = factor(BigInt::from_string("4294967297").value());
 // The factors are 641 and 6700417, each with exponent 1.
 ```

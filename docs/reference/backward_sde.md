@@ -85,6 +85,11 @@ polynomials in X.
 From the `linear` test in `tests/backward_sde_tests.cpp`: a square of a Brownian motion, with interest at the rate a.
 
 ```cpp
+import nimblecas.symbolic;
+import nimblecas.reader;
+
+auto e(std::string_view text) -> Expr { return parse(text).value_or(Expr::symbol("missing")); }
+
 // E W_T^2 = x^2 + T - t, discounted at rate a: the value is exp(a(T - t)) times that. No running payment (source 0).
 const LinearBackward square{.drift = e("0"), .noise = e("1"), .a = e("a"), .b = e("0"), .source = e("0"), .terminal = e("x^2"), .horizon = e("T")};
 expect_values(t, solve_linear_backward(square), "exp(a*(T - t))*(x^2 + T - t)", "a square");

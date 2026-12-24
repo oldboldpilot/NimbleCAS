@@ -54,7 +54,7 @@ These take 1 to 2000 points.
 
 The declarations from `src/polygon_geometry/polygon_geometry.cppm`, in the namespace `nimblecas::geometry`. Comments are left out. The prose above covers them.
 
-```cpp
+```cpp declaration
 struct WindingCounts {
     std::int64_t turns = 0;
     std::size_t crossings = 0;
@@ -122,6 +122,23 @@ struct PlaneBounds {
 These lines from `polygon_geometry_tests.cpp` use the pentagon with corners (0, 0), (6, 0), (6, 4), (3, 1) and (1, 5). They check the signed area, the area of the same polygon in the other sense, and the area of a self-crossing bow. They also check the perimeter, which is a sum of square roots.
 
 ```cpp
+import nimblecas.root_sums;
+import nimblecas.bigint;
+import nimblecas.bigrational;
+import nimblecas.plane_geometry;
+
+auto q(std::int64_t n, std::int64_t d = 1) -> BigRational { return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value_or(BigRational::from_int(-987654321)); }
+
+using Points = std::vector<PlanePoint>;
+const Points pentagon{at(0, 0), at(6, 0), at(6, 4), at(3, 1), at(1, 5)};
+auto at(std::int64_t x, std::int64_t y) -> PlanePoint { return plane_point(q(x), q(y)); }
+
+const Points backwards{pentagon.rbegin(), pentagon.rend()};
+const Points bow{at(0, 0), at(2, 2), at(2, 0), at(0, 2)};
+
+auto z(std::int64_t n, std::int64_t d = 1) -> RootSum { return RootSum::from_rational(q(n, d)); }
+auto root(std::int64_t n) -> RootSum { return RootSum::root_of(q(n)).value_or(RootSum::from_int(-987654321)); }
+
                   t.expect(polygon_area(pentagon) == z(16) && polygon_area(backwards) == z(-16) && polygon_area(bow) == z(0), "area");
                   // 6 + 4 + 3 sqrt(2) + 2 sqrt(5) + sqrt(26) = 23.8137961...
                   t.expect(polygon_perimeter(pentagon) == z(10) + root(18) + root(20) + root(26), "perimeter");

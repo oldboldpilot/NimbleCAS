@@ -62,7 +62,7 @@ Depends on [`core`](core.md), `bigint`, `bigrational`, and
 
 ## API summary
 
-```cpp
+```cpp declaration
 // BigNumberField — Q[x]/(m). m normalised to monic; zero/constant m is domain_error.
 [[nodiscard]] static auto create(const BigRationalPoly& minimal) -> Result<BigNumberField>;
 [[nodiscard]] auto degree() const -> std::int64_t;
@@ -133,7 +133,7 @@ using namespace nimblecas;
 
 auto q  = [](std::int64_t v) { return BigRational::from_int(v); };
 auto qs = [](std::string_view s) { return BigRational::from_string(s).value(); };
-auto poly = [](std::vector<std::int64_t> cs) {
+auto poly = [&](std::vector<std::int64_t> cs) {
     std::vector<BigRational> v;
     for (std::int64_t c : cs) v.push_back(q(c));
     return BigRationalPoly::from_coeffs(std::move(v));

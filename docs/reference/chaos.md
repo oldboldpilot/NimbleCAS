@@ -71,6 +71,8 @@ From `tests/chaos_tests.cpp`, where `Vec` is `std::vector<double>`. The delay em
 1, 2, 3, 4, 5 with dimension 2 and lag 2 gives the vectors (1, 3), (2, 4) and (3, 5):
 
 ```cpp
+using Vec = std::vector<double>;
+
 const auto e = delay_embedding(Vec{1, 2, 3, 4, 5}, 2, 2);
 t.expect(e && *e == std::vector<Vec>({{1, 3}, {2, 4}, {3, 5}}), "vectors");
 ```

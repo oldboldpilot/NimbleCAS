@@ -44,7 +44,7 @@ summation order are deliberately **excluded** from this module.
 | `avx2` | `"avx2"` |
 | `avx512` | `"avx512"` |
 
-```cpp
+```cpp declaration
 [[nodiscard]] constexpr auto to_string_view(Isa isa) noexcept -> std::string_view;
 [[nodiscard]] auto active_isa() noexcept -> Isa;   // the ISA selected for this process
 ```

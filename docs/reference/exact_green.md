@@ -80,7 +80,7 @@ kMostOrder = 6
 
 The declarations from `src/exact_green/exact_green.cppm`, in the namespace `nimblecas::green`. The types are in the tables above.
 
-```cpp
+```cpp declaration
 inline constexpr std::size_t kMostOrder = 6;
 
 struct LinearOperator {
@@ -186,6 +186,18 @@ The functions `verify_...` and `is_...` answer `yes`, `no` or `undecided` as a `
 The test below, from `two points` in `tests/exact_green_tests.cpp`, constructs the Green function of u'' + k^2 u on [0, L] with u(0) = 0 and u(L) = 0, checks that it is symmetric, and evaluates it at x = 0.4, s = 1.5, k = 1.3, L = 2.0.
 
 ```cpp
+import nimblecas.tensor_algebra.zero;
+import nimblecas.symbolic;
+import nimblecas.reader;
+
+auto e(std::string_view text) -> Expr { return parse(text).value_or(Expr::symbol("unread")); }
+
+auto all(std::initializer_list<std::string_view> texts) -> std::vector<Expr> { return texts | std::views::transform(e) | std::ranges::to<std::vector<Expr>>(); }
+auto dirichlet(LinearOperator l, std::string_view a, std::string_view b) -> BoundaryProblem { return separated_problem(std::move(l), e(a), e(b), {e("1"), e("0")}, {e("1"), e("0")}); }
+
+auto op(std::initializer_list<std::string_view> c) -> LinearOperator { return {.coefficients = all(c)}; }
+auto near(const Result<double>& got, double want) -> bool { return got.transform([&](double v) { return std::abs(v - want) < 1e-14; }) == true; }
+
 t.with(ode_green(dirichlet(op({"k^2", "0", "1"}), "0", "L")), "waves", [&](const OdeGreen& g) {
     t.expect(is_symmetric_green(g) == Proof::yes && near(ode_green_value(g, {{"k", 1.3}, {"L", 2.0}, {"x", 0.4}, {"s", 1.5}}), -std::sin(1.3 * 0.4) * std::sin(1.3 * 0.5) / (1.3 * std::sin(2.6))), "-sin(k x) sin(k (L - s)) / (k sin(k L))");
 });

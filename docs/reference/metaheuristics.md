@@ -110,7 +110,39 @@ These values are from `tests/metaheuristics_tests.cpp`. The test box is four dim
 and the start is {-3, 4, 2, -1}.
 
 ```cpp
+using Longs = std::vector<std::int64_t>;
 const std::vector<RealInterval> box(4, {-5.0, 5.0});
+
+auto burma14() -> std::vector<Longs> {
+    constexpr std::array<std::pair<double, double>, 14> kPlaces{
+        {{16.47, 96.10}, {16.47, 94.44}, {20.09, 92.54}, {22.39, 93.37}, {25.23, 97.24}, {22.00, 96.05},
+         {20.47, 97.02}, {17.20, 96.29}, {16.30, 97.38}, {14.05, 98.12}, {16.53, 97.38}, {21.52, 95.59},
+         {19.41, 97.13}, {20.09, 94.55}}};
+    const auto radians = [](double x) {  // TSPLIB's geographical coordinates, degrees.minutes
+        const double degrees = std::trunc(x);
+        return 3.141592 * (degrees + 5.0 * (x - degrees) / 3.0) / 180.0;
+    };
+    std::vector<Longs> cost;
+    for (const auto& [x1, y1] : kPlaces) {
+        cost.emplace_back();
+        for (const auto& [x2, y2] : kPlaces) {
+            const double q1 = std::cos(radians(y1) - radians(y2));
+            const double q2 = std::cos(radians(x1) - radians(x2));
+            const double q3 = std::cos(radians(x1) + radians(x2));
+            cost.back().push_back(static_cast<std::int64_t>(
+                6378.388 * std::acos(0.5 * ((1.0 + q1) * q2 - (1.0 - q1) * q3)) + 1.0));
+        }
+    }
+    return cost;
+}
+
+auto rosenbrock(std::span<const double> x) -> double {
+    double sum = 0.0;
+    for (const auto [a, b] : x | std::views::adjacent<2>) {
+        sum += 100.0 * (b - a * a) * (b - a * a) + (1.0 - a) * (1.0 - a);
+    }
+    return sum;
+}
 const std::vector<double> start{-3.0, 4.0, 2.0, -1.0};
 cma_es(rosenbrock, box, start)->cost;        // below 1e-12
 ant_colony_tour(burma14())->cost;            // 3323, the known optimum of the burma14 instance

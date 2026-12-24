@@ -59,12 +59,25 @@ From `tests/incomplete_gamma_tests.cpp` (function `gamma`): the test checks `low
 against 1.691806732945198337 to a relative error of 4e-16 of the modulus.
 
 ```cpp
+using Complex = std::complex<double>;
+
+auto near(TestContext& t, const Result<Complex>& got, Complex want, std::string_view what, double tolerance = 4e-16) -> void {
+    const Complex v = got.value_or(Complex{std::nan("")});
+    t.expect(std::abs(v - want) <= tolerance * std::abs(want), std::format("{}: {} + {} i, not {} + {} i", what, v.real(), v.imag(), want.real(), want.imag()));
+}
+[[maybe_unused]] auto near(TestContext& t, const Result<double>& got, double want, std::string_view what, double tolerance = 4e-16) -> void {
+    const double v = got.value_or(std::nan(""));
+    t.expect(std::abs(v - want) <= tolerance * std::abs(want), std::format("{}: {}, not {}", what, v, want));
+}
+
 near(t, lower_incomplete_gamma({0.5, 0.0}, {2.0, 0.0}), 1.691806732945198337, "lower_incomplete_gamma");
 ```
 
 The value is 1.691806732945198337. The test `special_values` also checks that `incomplete_gamma_star(-2.0, 3.0)` is exactly 9, since gamma*(-n, z) = z^n:
 
 ```cpp
+using Complex = std::complex<double>;
+
 t.expect(incomplete_gamma_star(-2.0, 3.0) == Complex{9.0} && incomplete_gamma_star(0.0, 7.0) == Complex{1.0}, "gamma*(-n, z) = z^n");
 ```
 

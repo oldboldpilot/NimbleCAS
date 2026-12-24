@@ -65,7 +65,7 @@ approximations.
 
 ### Field operations (overflow-checked, exact)
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto add(const Complex& o) const -> Result<Complex>;
 [[nodiscard]] auto subtract(const Complex& o) const -> Result<Complex>;
 [[nodiscard]] auto multiply(const Complex& o) const -> Result<Complex>;
@@ -108,8 +108,8 @@ import nimblecas.complex;
 import nimblecas.ratpoly;
 using namespace nimblecas;
 
-auto ri = [](std::int64_t v) { return Rational::from_int(v); };
-auto cx = [](std::int64_t re, std::int64_t im) {  // re + im·i
+auto ri = [&](std::int64_t v) { return Rational::from_int(v); };
+auto cx = [&](std::int64_t re, std::int64_t im) {  // re + im·i
     return Complex::make(ri(re), ri(im));
 };
 

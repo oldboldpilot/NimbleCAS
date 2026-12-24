@@ -75,6 +75,17 @@ against 0.8428751774062980214 - 1.078257823749821618 i to a relative error of 4e
 4.0 lies on the cut, so this is the value from below it.
 
 ```cpp
+using Complex = std::complex<double>;
+
+auto near(TestContext& t, const Result<Complex>& got, Complex want, std::string_view what) -> void {
+    const Complex v = got.value_or(Complex{std::nan("")});
+    t.expect(std::abs(v - want) <= 4e-16 * std::abs(want), std::format("{}: {} + {} i, not {} + {} i", what, v.real(), v.imag(), want.real(), want.imag()));
+}
+auto near(TestContext& t, const Result<double>& got, double want, std::string_view what) -> void {
+    const double v = got.value_or(std::nan(""));
+    t.expect(std::abs(v - want) <= (what == "carlson_r" ? 1e-13 : 4e-16) * std::abs(want), std::format("{}: {}, not {}", what, v, want));
+}
+
 near(t, complex_elliptic_k(4.0), {0.8428751774062980214, -1.078257823749821618}, "complex_elliptic_k");
 ```
 

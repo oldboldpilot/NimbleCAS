@@ -20,7 +20,7 @@ binomial coefficients).
 
 ## API
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto expand(const Expr& u) -> Result<Expr>;
 ```
 
@@ -95,7 +95,7 @@ Coefficients for a *multinomial* base may still be large; if the final
 
 ## Expansion modulo quadratic relations
 
-```cpp
+```cpp declaration
 struct SquareRelation { std::string symbol; Expr square; };   // symbol^2 = square
 
 [[nodiscard]] auto expand_modulo(const Expr& u, std::span<const SquareRelation> relations)
@@ -138,6 +138,8 @@ is_zero_modulo(u, rad);   // -> true
 
 ```cpp
 import nimblecas.expand;
+import nimblecas.symbolic;
+
 using namespace nimblecas;
 
 const Expr x = Expr::symbol("x");

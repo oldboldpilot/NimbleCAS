@@ -100,6 +100,7 @@ because the determinant is sampled.
 ```cpp
 import nimblecas.core;
 import nimblecas.delay_stability;
+import nimblecas.dense_matrix;
 
 auto matrix(std::initializer_list<std::initializer_list<double>> rows)
     -> DenseMatrix {

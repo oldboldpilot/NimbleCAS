@@ -96,6 +96,10 @@ checks that the relative error of `got` against `want` is within `relative`. The
 `exchangers` test:
 
 ```cpp
+auto near(TestContext& t, const Result<double>& got, double want, double relative, std::string_view what) -> void {
+    t.expect_that(got, [&](double value) { return std::abs(value - want) <= relative * std::abs(want); }, std::format("{}: {}, not {}", what, got.value_or(std::nan("")), want));
+}
+
     using enum ExchangerKind;
     // Example 11.1: oil cooled by water in counter flow: 8524 W, differences 43.2 K, U = 37.8 over pi 0.025 L with L = 66.5 m.
     const FluidStream oil{.capacity_rate = 0.1 * 2131, .inlet = 100};

@@ -114,6 +114,13 @@ auto recursion_green(const RecursionChain& chain, std::complex<double> energy, b
 The check "three sites" is from the test `recursion` in `tests/lattice_green_tests.cpp`. It checks the Green function for a chain of three sites with G = (E^2 - 1) / (E^3 - 2 E).
 
 ```cpp
+constexpr auto kDomain = std::unexpected(MathError::domain_error);
+
+using Z = std::complex<double>;
+auto near(const Result<Z>& got, Z want, double error = 1e-13) -> bool {
+    return got.transform([&](Z v) { return std::abs(v - want) <= error * std::max(0.01, std::abs(want)); }) == true;
+}
+
 const RecursionChain half{.site = {0, 0, 0}, .coupling = {1, 1}};
 t.expect(near(recursion_green(half, 3), 8.0 / 21) && recursion_green(half, 1) == Z{} && recursion_green(half, 0) == kDomain, "three sites");
 ```

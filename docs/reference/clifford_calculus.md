@@ -52,6 +52,9 @@ For a function f in coordinates x_1 .. x_n the point is sum_k x_k e_k. The recip
 ## Example
 
 ```cpp
+import nimblecas.clifford_algebra;
+import nimblecas.symbolic;
+
 const CoordinateNames names{"x", "y", "z"};
 const auto f = CliffordAlgebra::make({3, 0, 0})
     .and_then([](const CliffordAlgebra& a) { return CliffordElement<Expr>::from_terms(a, {{0U, Expr::symbol("y")}}); })

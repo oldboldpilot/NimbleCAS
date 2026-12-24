@@ -42,6 +42,17 @@ From `tests/theta_functions_tests.cpp` (function `jacobi`): the test checks `com
 against 0.4628799737607966566 + 0.345670704855373794 i to a relative error of 4e-16 of the modulus.
 
 ```cpp
+using Complex = std::complex<double>;
+
+auto near(TestContext& t, const Result<Complex>& got, Complex want, std::string_view what, double tolerance = 4e-16) -> void {
+    const Complex v = got.value_or(Complex{std::nan("")});
+    t.expect(std::abs(v - want) <= tolerance * std::abs(want), std::format("{}: {} + {} i, not {} + {} i", what, v.real(), v.imag(), want.real(), want.imag()));
+}
+[[maybe_unused]] auto near(TestContext& t, const Result<double>& got, double want, std::string_view what, double tolerance = 4e-16) -> void {
+    const double v = got.value_or(std::nan(""));
+    t.expect(std::abs(v - want) <= tolerance * std::abs(want), std::format("{}: {}, not {}", what, v, want));
+}
+
 near(t, complex_theta(1, {0.5, 0.25}, {0.3, 0.8}, 0), {0.4628799737607966566, 0.345670704855373794}, "complex_theta");
 ```
 

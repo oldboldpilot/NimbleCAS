@@ -40,7 +40,7 @@ ceiling even for a large `order`.
 
 ## API
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto taylor_coefficients(const Expr& f, std::string_view var,
                                        const Expr& point, std::int64_t order)
     -> Result<std::vector<Expr>>;

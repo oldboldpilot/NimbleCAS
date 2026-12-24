@@ -208,6 +208,7 @@ more than 1000 events, and `exact_avoidance` for events that use more than 16 va
 
 ```cpp
 import nimblecas.probabilistic_bounds;
+import nimblecas.bigrational;
 
 // Two events: "variables 0 and 1 are true" and "variables 1 and 2 are true".
 // Each variable is true with probability 1/2 independently.

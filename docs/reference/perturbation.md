@@ -39,7 +39,7 @@ exact truncated-series substrate `x`, `L`, `L⁻¹` act on).
 The nonlinearity `f` of `u' = f(u)` is supplied as a `SeriesOperator`: given the
 current solution series `u` it returns `f(u)` as a series, on the railway.
 
-```cpp
+```cpp declaration
 using SeriesOperator = std::function<Result<PowerSeries>(const PowerSeries&)>;
 ```
 

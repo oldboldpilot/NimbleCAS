@@ -87,6 +87,8 @@ Controller and observer design on the models of `nimblecas.linear_systems`. Name
 ## Example
 
 ```cpp
+import nimblecas.linear_systems;
+
 using namespace nimblecas::design;
 using nimblecas::lti::from_rows;
 const auto a = from_rows({{0, 1}, {0, 0}}).value();

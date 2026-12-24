@@ -60,7 +60,7 @@ field-wise compare and keeps intermediate magnitudes as small as `int64` allows.
 
 ### Field operations (overflow-checked, exact)
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto add(const Rational& o) const -> Result<Rational>;
 [[nodiscard]] auto subtract(const Rational& o) const -> Result<Rational>;
 [[nodiscard]] auto multiply(const Rational& o) const -> Result<Rational>;
@@ -103,7 +103,7 @@ A dense univariate polynomial over `Rational`. `coeffs[i]` is the coefficient of
 
 ### Ring operations (overflow-checked, exact)
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto add(const RationalPoly& o) const -> Result<RationalPoly>;
 [[nodiscard]] auto subtract(const RationalPoly& o) const -> Result<RationalPoly>;
 [[nodiscard]] auto scale(const Rational& s) const -> Result<RationalPoly>;
@@ -124,7 +124,7 @@ Each returns `MathError::overflow` if any coefficient computation wraps `int64`.
 
 The result of `divide` is the free struct:
 
-```cpp
+```cpp declaration
 struct RationalDivMod {
     RationalPoly quotient;
     RationalPoly remainder;

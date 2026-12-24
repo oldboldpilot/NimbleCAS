@@ -103,6 +103,8 @@ An indefinite system: the distances between four points on a line. The solution 
 inertia has one positive and three negative eigenvalues.
 
 ```cpp
+import nimblecas.dense_matrix;
+
 const auto a = RealMatrix::from_rows({{0, 1, 2, 3}, {1, 0, 1, 2}, {2, 1, 0, 1}, {3, 2, 1, 0}}).value();
 const auto f = SymmetricFactors::factorize(a).value();
 const auto s = f.solve(std::vector{1.0, 2.0, 3.0, 5.0});  // x = (1.5, 0, 0.5, 0)

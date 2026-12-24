@@ -50,7 +50,7 @@ each proven; so(4) for E < 0, so(3,1) for E > 0, e(3) at E = 0.
 
 ## 2. Kepler-equation series — exact per term, truncated
 
-```cpp
+```cpp declaration
 enum class Harmonic : std::uint8_t { sine, cosine };
 struct FourierTerm { std::size_t power, harmonic; Rational coefficient; };
 class EccentricitySeries { kind(), order(), terms(), coefficient(p, k), to_expr(e, M), evaluate(e, M) };
@@ -87,7 +87,7 @@ limit it stays true but grows with N. Int64 rational coefficients surface
 
 ## 3. f and g series; Stumpff functions
 
-```cpp
+```cpp declaration
 struct FGSeries { std::size_t order; std::vector<Expr> F, G; auto f(t), g(t) -> Result<Expr>; };
 auto fg_series(std::size_t order) -> Result<FGSeries>;
 auto stumpff_series(std::size_t k, std::size_t order) -> Result<PowerSeries>;   // c_k(z)
@@ -108,7 +108,7 @@ forms against the series numerically. `stumpff_series` returns `not_implemented`
 
 ## 4. Elements ↔ state — exact
 
-```cpp
+```cpp declaration
 struct OrbitalElements { Expr p, e, i, raan, argp, nu; };
 struct StateVector { ExprVector r, v; };
 auto perifocal_to_inertial(raan, i, argp) -> ExprMatrix;   // R3(−Ω) R1(−i) R3(−ω)
@@ -128,7 +128,7 @@ branch-dependent.
 
 ## 5. Circular restricted three-body problem
 
-```cpp
+```cpp declaration
 auto cr3bp_potential(mu) -> Expr;      auto cr3bp_jacobi(mu) -> Expr;
 auto cr3bp_vector_field(mu) -> Result<ExprVector>;
 auto cr3bp_jacobi_conserved(mu) -> Result<bool>;
@@ -163,7 +163,7 @@ Rotating frame, unit separation, primaries `1 − μ` at `(−μ, 0, 0)` and `μ
 
 ## 6. Perturbations
 
-```cpp
+```cpp declaration
 auto mean_over_angle(const Expr& u, const Expr& theta) -> Result<Expr>;
 auto j2_averaged_disturbing_function() -> Result<Expr>;
 struct ElementRates { Expr a, e, i, raan, argp, M; };
@@ -191,7 +191,7 @@ auto delaunay_j2_hamiltonian() -> Expr;  auto delaunay_coordinates() -> Coordina
 
 ## 7. Clohessy–Wiltshire relative motion — exact
 
-```cpp
+```cpp declaration
 auto clohessy_wiltshire_matrix(const Expr& n) -> ExprMatrix;          // 6×6
 auto clohessy_wiltshire_stm(const Expr& n, const Expr& t) -> ExprMatrix;
 struct CWVerification { bool satisfies_ode, identity_at_zero, matches_matexp; };
@@ -208,7 +208,7 @@ part has t-free coefficients): **no drift iff `ẏ₀ = −2n x₀`**.
 
 ## 8. Manoeuvres
 
-```cpp
+```cpp declaration
 auto hohmann_delta_v(R), bielliptic_delta_v(R, Rb), biparabolic_delta_v(R) -> Expr;   // / sqrt(mu/r1)
 auto plane_change_delta_v(v, di) -> Expr;            // 2 v sin(di/2)
 auto tsiolkovsky_delta_v(ve, m0, mf) -> Expr;        // ve ln(m0/mf)
@@ -234,7 +234,7 @@ that sign test is **NUMERIC** (double, with a margin many orders above rounding)
 
 ## 9. Attitude — torque-free rigid body
 
-```cpp
+```cpp declaration
 auto euler_rates(I1, I2, I3) -> ExprVector;
 auto rigid_body_energy(I1, I2, I3) -> Expr;  auto rigid_body_momentum_squared(I1, I2, I3) -> Expr;
 auto rigid_body_integrals_conserved() -> Result<bool>;
@@ -251,7 +251,7 @@ comes from `dynamics::classify_hamiltonian_linearisation`.
 
 ## 10. Export
 
-```cpp
+```cpp declaration
 struct NamedFormula { std::string name; std::vector<std::string> params; Expr value; std::string note; };
 auto reference_formulas() -> Result<std::vector<NamedFormula>>;
 auto export_cpp(std::span<const NamedFormula>) -> Result<std::string>;

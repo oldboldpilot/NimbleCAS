@@ -100,6 +100,24 @@ From the `signatures` test in `tests/rough_paths_tests.cpp`: the path through th
 Its log-signature to depth 4 is the Baker, Campbell and Hausdorff series.
 
 ```cpp
+import nimblecas.bigrational;
+
+auto q(std::string_view text) -> BigRational { return BigRational::from_string(text).value_or(BigRational::from_int(-987654321)); }
+
+auto is(const WordSum& got, const std::map<LetterWord, std::string_view>& want) -> bool {
+    return std::ranges::equal(got, want, [](const auto& a, const auto& b) { return a.first == b.first && a.second == q(b.second); });
+}
+
+using Points = std::vector<std::vector<BigRational>>;
+
+auto path(std::initializer_list<std::initializer_list<std::string_view>> rows) -> Points {
+    Points out;
+    for (const auto& row : rows) {
+        std::ranges::transform(row, std::back_inserter(out.emplace_back()), q);
+    }
+    return out;
+}
+
 const auto corner = path({{"0", "0"}, {"1", "0"}, {"1", "1"}});
 t.expect(is(log_signature(corner, 4).value(),
             {{{0}, "1"}, {{0, 0, 1}, "1/12"}, {{0, 0, 1, 1}, "1/24"}, {{0, 1}, "1/2"}, {{0, 1, 1}, "1/12"}, {{1}, "1"}}),

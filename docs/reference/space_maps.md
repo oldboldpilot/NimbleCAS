@@ -78,7 +78,7 @@ The fields of `SpaceMotion` that each kind uses:
 
 The declarations from `src/space_maps/space_maps.cppm`, in the namespace `nimblecas::geometry`. Comments are left out.
 
-```cpp
+```cpp declaration
 struct SpaceMap {
     std::array<SpacePoint, 3> rows;
     SpacePoint shift;
@@ -167,6 +167,18 @@ struct SpaceMotion {
 These lines from `tests/space_maps_tests.cpp` check rotations, stretches and scalings on sample points. They also check that a rotation about a line with no direction, a stretch by a plane with no normal, and a scaling by factor 0 are refused.
 
 ```cpp
+import nimblecas.plane_geometry;
+import nimblecas.matstruct;
+import nimblecas.space_geometry;
+import nimblecas.root_sums;
+import nimblecas.bigint;
+import nimblecas.bigrational;
+
+auto q(std::int64_t n, std::int64_t d = 1) -> BigRational { return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value_or(BigRational::from_int(-987654321)); }
+
+auto at(std::int64_t x, std::int64_t y, std::int64_t w) -> SpacePoint { return space_point(q(x), q(y), q(w)); }
+auto z(std::int64_t n, std::int64_t d = 1) -> RootSum { return RootSum::from_rational(q(n, d)); }
+
                   t.expect(space_rotation(diagonal, angle_of_steps(8)) == third && map_space_point(*space_rotation({.origin = at(1, 0, 0), .direction = at(0, 0, 5)}, angle_of_steps(6)), at(2, 0, 7)) == at(1, 1, 7) && refused(space_rotation({.origin = o, .direction = o}, angle_of_steps(6))), "rotations");
                   t.expect(space_stretch({.normal = at(1, -1, 0), .d = {}}, z(-1)) == map_of(at(0, 1, 0), at(1, 0, 0), at(0, 0, 1), o) && map_space_point(*space_stretch({.normal = at(0, 0, 2), .d = z(-2)}, z(3)), at(5, 6, 2)) == at(5, 6, 4) && refused(space_stretch({.normal = o, .d = z(1)}, z(2))), "stretch");
                   t.expect(map_space_point(*space_scaling(at(1, 1, 1), z(-1)), at(2, 3, 4)) == at(0, -1, -2) && refused(space_scaling(o, z(0))) && map_space_point(space_translation(at(1, 2, 3)), at(1, 1, 1)) == at(2, 3, 4), "scaling");

@@ -98,6 +98,8 @@ These definitions follow Boas, *Entire Functions*, chapters 1 and 2. Finitely ma
 ## Example
 
 ```cpp
+import nimblecas.symbolic;
+
 const Expr z = Expr::symbol("z");
 const auto growth = growth_of_expr(Expr::apply("airy_ai", {Expr::integer(3) * z * z + z}), "z");
 const auto order = growth.transform([](const EntireGrowth& g) { return g.order.value.to_string(); });

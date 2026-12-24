@@ -166,7 +166,7 @@ polynomial's non-linear irreducible factors on `BigRational` via
 `MathError::overflow` from the splitting-field construction — that is exactly
 the ceiling this tier removes.
 
-```cpp
+```cpp declaration
 struct BigAlgebraicJordan {
     BigNumberField field;
     std::vector<std::vector<BigAlgebraicNumber>> jordan;     // J, n x n over `field`
@@ -226,7 +226,7 @@ rational, so `m_i`'s conjugate roots are indistinguishable to any rational
 invariant such as rank. `jordan_structure` therefore returns one shared
 partition per irreducible factor rather than one per numbered eigenvalue:
 
-```cpp
+```cpp declaration
 struct JordanFactorStructure {
     RationalPoly factor;                    // the irreducible factor m_i(x)
     std::int64_t degree;                     // d_i = deg(m_i) -- number of conjugate roots
@@ -321,7 +321,7 @@ auto mat = [](std::vector<std::vector<Rational>> r) {
     return Matrix::from_rows(std::move(r)).value();
 };
 // Low-degree-first integer coefficients, e.g. poly({1, 0, 1}) == x^2 + 1.
-auto poly = [](std::vector<std::int64_t> c) {
+auto poly = [&](std::vector<std::int64_t> c) {
     std::vector<Rational> rc;
     for (auto v : c) rc.push_back(ri(v));
     return RationalPoly::from_coeffs(std::move(rc));

@@ -47,7 +47,7 @@ The kernel in all of space plus the reflection at the boundary as a series over 
 
 The declarations from `src/round_green/round_green.cppm`, in the namespace `nimblecas::green`. The types are in the tables above.
 
-```cpp
+```cpp declaration
 auto round_green(const RoundDomain& domain, std::complex<double> sigma, std::span<const double> x, std::span<const double> s) -> Result<std::complex<double>>;
 auto round_poisson_kernel(const RoundDomain& domain, std::complex<double> sigma, std::span<const double> x, std::span<const double> y) -> Result<std::complex<double>>;
 auto round_heat_kernel(const RoundDomain& domain, double t, std::span<const double> x, std::span<const double> s) -> Result<double>;
@@ -82,6 +82,13 @@ auto sphere_surface_green(double radius, std::complex<double> sigma, double angl
 The line below is from `balls` in `tests/round_green_tests.cpp`. It checks that the Green function in a 3D ball of radius 2 near the axis matches the formula with images.
 
 ```cpp
+using Z = std::complex<double>;
+
+auto near(const Result<Z>& got, Z want, double error = 1e-12) -> bool { return got.transform([&](Z v) { return std::abs(v - want) <= error * std::max(1e-3, std::abs(want)); }) == true; }
+
+using Point = std::vector<double>;
+constexpr double kPi = std::numbers::pi;
+
 t.expect(near(round_green({.dimension = 3, .outer = 2}, 0, Point{0.5, 0, 0}, Point{-1.5, 0, 0}), (0.5 - 2 / 4.75) / (4 * kPi)) && near(round_green({.dimension = 3, .inner = 2}, 0, Point{4, 0, 0}, Point{3, 0, 0}), (1 - 2.0 / 8) / (4 * kPi)) && near(round_green({.dimension = 2, .inner = 2}, 0, Point{4, 0}, Point{3, 0}), std::log(8.0 / 2) / (2 * kPi)), "images in circles and spheres");
 ```
 

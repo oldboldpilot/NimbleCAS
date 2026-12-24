@@ -43,6 +43,10 @@ A blade of grade k is an outer product of k vectors, not zero. It stands for the
 ## Example
 
 ```cpp
+import nimblecas.bigrational;
+import nimblecas.clifford_algebra;
+import nimblecas.railway;
+
 using E = CliffordElement<BigRational>;
 const auto one = BigRational::from_int(1);
 const auto line = CliffordAlgebra::make({3, 0, 0}).and_then([&](const CliffordAlgebra& a) {

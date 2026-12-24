@@ -66,7 +66,7 @@ Depends on [`core`](core.md).
 
 ### Powers of two
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto bit_length() const noexcept -> std::int64_t;
 [[nodiscard]] auto trailing_zeros() const noexcept -> std::int64_t;
 [[nodiscard]] auto shifted_left(std::uint64_t n) const -> BigInt;
@@ -84,7 +84,7 @@ These are **infallible** and return a `BigInt` by value.
 
 ### Arithmetic (infallible — arbitrary precision cannot overflow)
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto add(const BigInt& o) const -> BigInt;
 [[nodiscard]] auto subtract(const BigInt& o) const -> BigInt;
 [[nodiscard]] auto multiply(const BigInt& o) const -> BigInt;
@@ -104,7 +104,7 @@ so there is nothing to fail.
 
 ### Division (truncated toward zero)
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto divmod(const BigInt& divisor) const -> Result<std::pair<BigInt, BigInt>>;
 [[nodiscard]] auto divide(const BigInt& divisor) const -> Result<BigInt>;
 [[nodiscard]] auto mod(const BigInt& divisor) const -> Result<BigInt>;
@@ -118,7 +118,7 @@ so there is nothing to fail.
 
 ### Number theory (cryptography foundation)
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto pow(std::uint64_t exp) const -> BigInt;
 [[nodiscard]] static auto gcd(const BigInt& a, const BigInt& b) -> BigInt;
 [[nodiscard]] auto modpow(const BigInt& exp, const BigInt& modulus) const -> Result<BigInt>;

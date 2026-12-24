@@ -110,7 +110,7 @@ Depends on [`core`](core.md) and [`ratpoly`](ratpoly.md).
 
 ### `SpatialOperator` — the spatial operator `L`
 
-```cpp
+```cpp declaration
 using SpatialOperator = std::function<Result<RationalPoly>(const RationalPoly&)>;
 ```
 
@@ -154,7 +154,7 @@ Each builds a constant-coefficient `L` from `RationalPoly::derivative` and
 
 ### `TimeSeriesOperator` — a spatial term on a truncated time series
 
-```cpp
+```cpp declaration
 using TimeSeriesOperator =
     std::function<Result<std::vector<RationalPoly>>(const std::vector<RationalPoly>&)>;
 ```
@@ -175,7 +175,7 @@ the `series_*` primitives below.
 
 ### `solve_nonlinear_evolution_pde`
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto solve_nonlinear_evolution_pde(SpatialOperator linear,
                                                  TimeSeriesOperator nonlinear,
                                                  const RationalPoly& phi,
@@ -207,7 +207,7 @@ Both return `c_0 … c_order` — the **exact truncated time series, local in `t
 
 ### `solve_nonlinear_evolution_pde_hpm` — HPM (ADM == HPM)
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto solve_nonlinear_evolution_pde_hpm(SpatialOperator linear,
                                                      TimeSeriesOperator nonlinear,
                                                      const RationalPoly& phi, std::size_t order)
@@ -233,7 +233,7 @@ executable-document engine in `docs/examples/pde-multimethod.md`.
 
 ## Boundary-value / steady-state: 1-D Poisson
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto solve_poisson_bvp_1d(const RationalPoly& f, const Rational& a,
                                         const Rational& alpha, const Rational& b,
                                         const Rational& beta) -> Result<RationalPoly>;
@@ -256,7 +256,7 @@ interpolant `u(a) = α`, `u(b) = β` — the 1-D harmonic (Laplace) solution.
 
 ## Wave equation: `u_tt = L[u]` (second order in time)
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto solve_wave_pde(SpatialOperator l, const RationalPoly& phi,
                                   const RationalPoly& psi, std::size_t order)
     -> Result<std::vector<RationalPoly>>;
@@ -295,7 +295,7 @@ hence `c_2 = (speed² / 2) · φ''`. `speed` may be any rational, including `0`.
 
 ## KdV: `u_t + u u_x + u_xxx = 0`
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto kdv(const RationalPoly& phi, std::size_t order)
     -> Result<std::vector<RationalPoly>>;
 ```
@@ -319,7 +319,7 @@ vanishes and KdV reduces to inviscid Burgers with `c_n = (−1)^n x`.)
 
 ### `ComplexPoly` — Gaussian-rational polynomial
 
-```cpp
+```cpp declaration
 struct ComplexPoly {
     RationalPoly re;  // real part (polynomial in x over Q)
     RationalPoly im;  // imaginary part (polynomial in x over Q)
@@ -341,7 +341,7 @@ compares both parts.
 
 ### Free functions
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto solve_schrodinger(const RationalPoly& potential, const RationalPoly& phi,
                                      std::size_t order) -> Result<std::vector<ComplexPoly>>;
 [[nodiscard]] auto schrodinger_free_particle(const RationalPoly& phi, std::size_t order)

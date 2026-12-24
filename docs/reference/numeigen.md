@@ -127,6 +127,9 @@ empty spectrum.
 ## Worked example
 
 ```cpp
+import nimblecas.ratpoly.rational;
+import nimblecas.ratpoly;
+
 // A general real matrix, row-major. [[0,-1],[1,0]] is a rotation: eigenvalues +i and -i.
 const std::vector<double> rot = {0, -1, 1, 0};
 const auto ev = eigenvalues_qr(rot, 2).value();

@@ -8,7 +8,7 @@ Persistent homology over Z/p, distances between diagrams, discrete Morse theory 
 maps. Filtration values, distances and coordinates are `BigRational`, so comparisons are exact.
 Built on [`homology`](homology.md).
 
-```cpp
+```cpp declaration
 import nimblecas.persistence;
 using namespace nimblecas::topology;
 ```
@@ -65,6 +65,13 @@ using namespace nimblecas::topology;
 ## Example
 
 ```cpp
+import nimblecas.bigrational;
+import nimblecas.bigint;
+
+auto q(std::int64_t n, std::int64_t d = 1) -> BigRational {
+    return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value_or(BigRational{});
+}
+
 const auto d = squared_distances({{q(0), q(0)}, {q(1), q(0)}, {q(1), q(1)}, {q(0), q(1)}});
 const auto f = vietoris_rips(*d, 3);
 const auto pairs = persistent_homology(*f, 2);

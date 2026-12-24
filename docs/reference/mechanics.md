@@ -48,7 +48,7 @@ Depends on [`core`](core.md), [`symbolic`](symbolic.md), [`diff`](diff.md), and
 
 ## `Coordinates` — a canonical coordinate system
 
-```cpp
+```cpp declaration
 struct Coordinates {
     std::vector<std::string> q;      // generalized coordinates q_i
     std::vector<std::string> qdot;   // velocities q̇_i (same size as q)
@@ -65,7 +65,7 @@ defaults to `"t"`.
 
 ## `Hamiltonian` — the result of a Legendre transform
 
-```cpp
+```cpp declaration
 struct Hamiltonian {
     Expr H;                        // H(q,p,t) = Σ p_i q̇_i − L, in phase-space variables
     std::vector<Expr> momenta;     // p_i = ∂L/∂q̇_i, in (q,q̇,t) — the momentum definition
@@ -81,7 +81,7 @@ struct Hamiltonian {
 
 ## `HamiltonSystem` — the canonical first-order system
 
-```cpp
+```cpp declaration
 struct HamiltonSystem {
     std::vector<Expr> qdot;  // q̇_i = ∂H/∂p_i
     std::vector<Expr> pdot;  // ṗ_i = −∂H/∂q_i
@@ -93,7 +93,7 @@ phase-space velocity field `(q̇, ṗ)` used for sampling and plotting.
 
 ## `ActionIntegral` — the 1-DOF action integrand
 
-```cpp
+```cpp declaration
 struct ActionIntegral {
     Expr integrand;                   // p(q,E): the ∮ p dq integrand at energy E
     std::string coordinate;           // the q variable of integration
@@ -169,7 +169,7 @@ functions decide such identities exactly through
 `radicand^(k/2)` is rewritten as `symbol^k` and the difference is reduced modulo
 `symbol^2 = radicand`.
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto poisson_bracket_equals(const Expr& f, const Expr& g, const Expr& expected,
     const Coordinates& coords, std::span<const SquareRelation> radicals) -> Result<bool>;
 [[nodiscard]] auto is_constant_of_motion_modulo(const Expr& f, const Expr& H,

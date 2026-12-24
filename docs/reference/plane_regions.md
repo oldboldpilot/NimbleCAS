@@ -56,7 +56,7 @@ Where the result would have a line or a point beside its area, as where two regi
 
 The declarations from `src/plane_regions/plane_regions.cppm`, in the namespace `nimblecas::geometry`.
 
-```cpp
+```cpp declaration
 enum class FillRule : std::uint8_t {
     odd,      // an odd number of times
     nonzero,  // not 0 times
@@ -122,6 +122,20 @@ public:
 These lines from `tests/plane_regions_tests.cpp` put an island into the hole of a frame, which it touches in four points, and a box beside the frame. They check that these are three parts, each as it was made.
 
 ```cpp
+import nimblecas.plane_geometry;
+import nimblecas.bigint;
+import nimblecas.bigrational;
+
+using Points = std::vector<PlanePoint>;
+using Loops = std::vector<Points>;
+const PlaneRegion frame = region({box(0, 0, 4, 4), box(1, 1, 3, 3)}, FillRule::odd);
+
+auto q(std::int64_t n, std::int64_t d = 1) -> BigRational { return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value_or(BigRational::from_int(-987654321)); }
+auto region(const Loops& loops, FillRule rule = FillRule::nonzero) -> PlaneRegion { return PlaneRegion::make(loops, rule).value_or(PlaneRegion{}); }
+
+auto at(std::int64_t x, std::int64_t y) -> PlanePoint { return plane_point(q(x), q(y)); }
+auto box(std::int64_t x, std::int64_t y, std::int64_t u, std::int64_t v) -> Points { return {at(x, y), at(u, y), at(u, v), at(x, v)}; }
+
                   // An island that touches the inner side of the frame in four points, and a box outside.
                   const PlaneRegion island = region({{at(1, 2), at(2, 1), at(3, 2), at(2, 3)}});
                   const PlaneRegion beside = region({box(4, 4, 5, 5)});

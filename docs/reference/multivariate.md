@@ -107,6 +107,8 @@ Depends on [`statbase`](statbase.md) and [`rng`](rng.md).
 This is the test `kmeans_mixture_dbscan_silhouette` in `tests/multivariate_tests.cpp`.
 
 ```cpp
+import nimblecas.dense_matrix;
+
 const auto x = RealMatrix::from_rows({{0}, {1}, {4}, {5}, {100}}).value();
 const auto s = silhouette(x, std::vector<int>{0, 0, 1, 1, -1}).value();
 // s.values[0] is 3.5 / 4.5 and s.values[1] is 2.5 / 3.5. The noise point is not in the mean.

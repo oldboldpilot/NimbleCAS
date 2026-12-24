@@ -47,6 +47,9 @@ control_plots.bode_plot(4/(s*(s + 1)*(s + 2)), omega_range = [0.1, 100], title =
 This example, from the golden picture of `tests/control_plots_tests.cpp`, plots a Bode diagram:
 
 ```cpp
+import nimblecas.linear_systems;
+import nimblecas.plot;
+
 using namespace nimblecas::control_plots;
 const TransferFunction g = lti::make_transfer({4}, {0, 2, 3, 1}).value_or(TransferFunction{});  // 4 / (s (s + 1) (s + 2))
 plot::Options options;

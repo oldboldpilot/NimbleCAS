@@ -52,6 +52,9 @@ At most 8 periods and 6000 bits. With N = 0.13 times the bits about N^(r - 1) / 
 ## Example
 
 ```cpp
+import nimblecas.big_ball;
+import nimblecas.big_complex;
+
 const std::vector<balls::Ball> periods{balls::whole(1), balls::from_double(2.25)};
 const auto value = big_multiple_gamma(balls::complex_ball({0.5, 0.25}), periods, 160).transform([](const balls::ComplexBounded& v) { return v.re.to_string(45); });
 // The double sine is 1 at (p_1 + p_2) / 2.

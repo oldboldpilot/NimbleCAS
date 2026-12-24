@@ -18,7 +18,7 @@ Depends on [`core`](core.md), [`symbolic`](symbolic.md),
 
 ## API
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto simplify(const Expr& u) -> Result<Expr>;
 ```
 
@@ -84,6 +84,8 @@ Errors propagate through the railway model (Rule 32) — no exceptions.
 
 ```cpp
 import nimblecas.simplify;
+import nimblecas.symbolic;
+
 using namespace nimblecas;
 
 const Expr x = Expr::symbol("x");

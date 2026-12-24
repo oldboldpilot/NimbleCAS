@@ -84,7 +84,7 @@ identical trees.
 
 An `ExprNode` wraps a `std::variant` of six alternatives:
 
-```cpp
+```cpp declaration
 struct SymbolNode   { std::string name; };
 struct ConstantNode { std::variant<std::int64_t, double,
                                     std::pair<std::int64_t, std::int64_t>> value; };
@@ -106,7 +106,7 @@ updating the visitor.
 
 ## Free functions
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto free_of(const Expr& u, const Expr& t) -> bool;
 [[nodiscard]] auto substitute(const Expr& u, const Expr& t, const Expr& r) -> Expr;
 [[nodiscard]] auto hash_value(const Expr& u) -> std::size_t;

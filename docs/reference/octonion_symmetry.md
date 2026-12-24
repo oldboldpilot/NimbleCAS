@@ -127,6 +127,10 @@ Factory and multiplication.
 ## Example
 
 ```cpp
+import nimblecas.bigrational;
+import nimblecas.cayley_dickson;
+import nimblecas.railway;
+
 using E = CayleyDickson<BigRational>;
 const auto product = CayleyDicksonAlgebra::standard(3).and_then([](const CayleyDicksonAlgebra& octonions) {
     return zip_results(E::basis(octonions, 1), E::basis(octonions, 2), E::basis(octonions, 4)).and_then([](const auto& e) {

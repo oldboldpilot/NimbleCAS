@@ -90,7 +90,7 @@ values round-trip without bit loss. Payload decoders validate element counts aga
 byte lengths before allocating memory, rejecting truncated or corrupt payloads with
 `MathError::syntax_error`.
 
-```cpp
+```cpp declaration
 enum class Heuristic : std::uint8_t {
     h_max,  // ADMISSIBLE -- the only one distributed_astar_plan accepts
     h_add,  // inadmissible
@@ -138,7 +138,7 @@ struct Successor {
 A single search round partitions a set of candidate states across multiple tasks without
 inter-task dependencies.
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto build_round_graph(const TaskRegistry& reg, const Task& task,
                                      std::span<const State> states, Heuristic h,
                                      std::size_t shards) -> Result<TaskGraph>;
@@ -156,7 +156,7 @@ The function returns:
 
 ## Distributed entry points
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto distributed_evaluate(const Task& task, std::span<const State> states,
                                         Heuristic h, std::size_t shards, Executor& exec)
     -> Result<std::vector<std::optional<std::int64_t>>>;

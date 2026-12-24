@@ -59,6 +59,10 @@ that the relative error of `got` against `want` is within `relative`. The lines 
 `exchange` test:
 
 ```cpp
+auto near(TestContext& t, const Result<double>& got, double want, double relative, std::string_view what) -> void {
+    t.expect_that(got, [&](double value) { return std::abs(value - want) <= relative * std::abs(want); }, std::format("{}: {}, not {}", what, got.value_or(std::nan("")), want));
+}
+
 const RadiatingSurface hot{.area = 2, .emissivity = 0.8, .temperature = 1000};
 const RadiatingSurface cold{.area = 2, .emissivity = 0.5, .temperature = 500};
 const double net = 53159.76017985402;  // sigma (1000^4 - 500^4)

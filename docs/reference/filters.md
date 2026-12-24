@@ -170,6 +170,10 @@ This is the test `filtering` in `tests/filters_tests.cpp`. The signal is the 24 
 that test, and the result is the forward-backward filtered signal.
 
 ```cpp
+using RV = std::vector<double>;
+
+const RV kSignal{1, 4, 2, 8, 5, 7, 1, 3, 9, 6, 2, 5, 8, 4, 1, 7, 3, 6, 2, 9, 5, 1, 4, 8};
+
 using namespace nimblecas::filters;
 const auto f = design_iir({.order = 3, .low = 0.4});   // Butterworth lowpass, the default family
 const auto sections = zpk_to_sections(*f);

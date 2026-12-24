@@ -27,6 +27,8 @@ Exact mean. From `tests/stats_tests.cpp`, test `mean_basic`. The helper `ints` i
 a vector of rationals from integers.
 
 ```cpp
+import nimblecas.ratpoly.rational;
+
 std::vector<Rational> data{Rational::from_int(1), Rational::from_int(2),
                            Rational::from_int(3), Rational::from_int(4)};
 auto m = mean(std::span<const Rational>{data});
@@ -36,6 +38,8 @@ auto m = mean(std::span<const Rational>{data});
 Monte Carlo integral. From `tests/montecarlo_tests.cpp`, test `integrate_x_squared_on_unit_interval`.
 
 ```cpp
+import nimblecas.integrate;
+
 auto r = integrate([](double x) { return x * x; }, 0.0, 1.0, 200000, 20260703);
 // The test checks that *r is within 0.02 of 1/3, the exact value of the integral.
 ```

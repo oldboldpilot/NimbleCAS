@@ -44,7 +44,7 @@ yields `MathError::domain_error`, and an `int64` coefficient overflow yields
 | `hermite_phys` | Hermite, physicists' `H_n` | `H_0 = 1`, `H_1 = 2x`, `H_{k+1} = 2x·H_k - 2k·H_{k-1}`. |
 | `hermite_prob` | Hermite, probabilists' `He_n` | `He_0 = 1`, `He_1 = x`, `He_{k+1} = x·He_k - k·He_{k-1}`. |
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto chebyshev_t(std::int64_t n)  -> Result<RationalPoly>;
 [[nodiscard]] auto chebyshev_u(std::int64_t n)  -> Result<RationalPoly>;
 [[nodiscard]] auto legendre(std::int64_t n)     -> Result<RationalPoly>;

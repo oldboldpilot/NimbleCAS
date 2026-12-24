@@ -85,6 +85,8 @@ Errors are `MathError` values in a `Result`.
 Copied from `tests/combinatorial_classes_tests.cpp`, test `without labels`, with the helper `is` and the two lines that set up `z` and `t`:
 
 ```cpp
+import nimblecas.bigint;
+
 auto is(const Result<std::vector<BigInt>>& got, std::initializer_list<std::int64_t> want) -> bool {
     return got && std::ranges::equal(*got, want, {}, {}, [](std::int64_t x) { return BigInt::from_i64(x); });
 }

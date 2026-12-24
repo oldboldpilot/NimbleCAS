@@ -30,7 +30,7 @@ differentiated on the fly so no temporary buffer is allocated.
 
 ## API
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto eval(std::span<const double> c, double x) noexcept -> double;
 [[nodiscard]] auto eval_derivative(std::span<const double> c, double x) noexcept -> double;
 

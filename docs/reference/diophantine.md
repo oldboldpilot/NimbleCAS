@@ -70,6 +70,8 @@ exact arithmetic. Everything is in the namespace `nimblecas::diophantine`.
 ## Example
 
 ```cpp
+import nimblecas.bigint;
+
 const auto u = diophantine::pell_fundamental(BigInt::from_i64(61));  // 1766319049, 226153980
 const auto four = diophantine::sum_of_four_squares(BigInt::from_i64(1000));
 const auto n = diophantine::frobenius_number({6, 9, 20});            // 43

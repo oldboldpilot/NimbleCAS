@@ -11,7 +11,7 @@ returns an honest `MathError` rather than a guessed value (Rule 32).
 
 ## Public API
 
-```cpp
+```cpp declaration
 enum class LimitDirection : std::uint8_t { both, left, right };
 
 // Limit of f as var -> point (a finite value, or the ±infinity markers below).

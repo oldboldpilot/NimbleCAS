@@ -40,7 +40,7 @@ and `powerseries`.
 
 ## `pade` — the [m/n] approximant
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto pade(const PowerSeries& s, std::size_t m, std::size_t n)
     -> Result<std::pair<RationalPoly, RationalPoly>>;
 ```

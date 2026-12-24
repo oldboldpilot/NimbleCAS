@@ -76,6 +76,13 @@ remainder. Both are defined in `tests/railway_tests.cpp`.
 Applies a fallible function to each element and collects the results.
 
 ```cpp
+auto divide(double numerator, double denominator) -> Result<double> {
+    if (denominator == 0.0) {
+        return nimblecas::make_error<double>(MathError::division_by_zero);
+    }
+    return numerator / denominator;
+}
+
 const auto inverse = [](double x) { return divide(1.0, x); };
 const auto all = try_transform(std::array{1.0, 2.0, 4.0}, inverse);      // {1.0, 0.5, 0.25}
 const auto stopped = try_transform(std::array{1.0, 0.0, 4.0}, inverse);  // division_by_zero
@@ -157,6 +164,21 @@ divide(1.0, 0.0).transform(assign_to(kept));  // an error; kept is still 0.25
 Composes arithmetic operations when at least one operand is a `Result`.
 
 ```cpp
+struct Small {
+    int v{0};
+    static auto make(int x) -> Result<Small> {
+        return std::abs(x) > 100 ? nimblecas::make_error<Small>(MathError::overflow) : Result<Small>{Small{x}};
+    }
+    [[nodiscard]] auto add(const Small& o) const -> Result<Small> { return make(v + o.v); }
+    [[nodiscard]] auto subtract(const Small& o) const -> Result<Small> { return make(v - o.v); }
+    [[nodiscard]] auto multiply(const Small& o) const -> Result<Small> { return make(v * o.v); }
+    [[nodiscard]] auto divide(const Small& o) const -> Result<Small> {
+        return o.v == 0 ? nimblecas::make_error<Small>(MathError::division_by_zero) : make(v / o.v);
+    }
+    [[nodiscard]] auto negate() const -> Result<Small> { return make(-v); }
+    auto operator==(const Small&) const -> bool = default;
+};
+
 const auto two = Small{2}, nine = Small{9};
 const auto r1 = two.multiply(nine) + two;              // {20}: 2 * 9 + 2
 const auto r2 = nine * (nine - two.divide(two));       // {72}: 9 * (9 - 2 / 2)

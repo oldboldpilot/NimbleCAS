@@ -69,6 +69,8 @@ import nimblecas.risch;
 import nimblecas.reader;
 import nimblecas.diff;
 import nimblecas.expr_operators;
+import nimblecas.symbolic;
+
 using namespace nimblecas;
 
 auto p(std::string_view s) -> Expr { return parse(s).value_or(Expr::symbol("ERROR")); }

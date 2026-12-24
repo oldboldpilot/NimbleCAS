@@ -62,6 +62,16 @@ import nimblecas.algebraic_geometry;
 From `tests/algebraic_geometry_tests.cpp`:
 
 ```cpp
+import nimblecas.bigrational;
+import nimblecas.bigint;
+
+auto q(std::int64_t n, std::int64_t d = 1) -> BigRational {
+    return *BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d));
+}
+auto point(std::int64_t a, std::int64_t b) -> EllipticPoint {
+    return EllipticPoint::at(q(a), q(b));
+}
+
 // y^2 = x^3 - 2: twice (3, 5) is (129/100, -383/1000).
 const auto bachet = EllipticCurve::short_weierstrass(q(0), q(-2));
 const auto twice = bachet->multiply(point(3, 5), 2);

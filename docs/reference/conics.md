@@ -72,7 +72,7 @@ The values of `ConicKind`:
 
 The declarations from `src/conics/conics.cppm`, in the namespace `nimblecas::geometry`. Comments are left out. The prose above covers them.
 
-```cpp
+```cpp declaration
 struct PlaneConic {
     RootSum a;
     RootSum b;
@@ -172,6 +172,22 @@ In the test file `circle` is the conic `x^2 + y^2 - 25 = 0`.
 These lines from `conics_tests.cpp` check the two tangents from `(7, 1)`, which touch the circle at `(3, 4)` and `(4, -3)`. They also check that the polar line of `(7, 1)` is `7 x + y - 25 = 0`, and that its pole is `(7, 1)`.
 
 ```cpp
+import nimblecas.plane_geometry;
+import nimblecas.bigint;
+import nimblecas.bigrational;
+import nimblecas.root_sums;
+
+constexpr auto kDomain = std::unexpected(MathError::domain_error);
+
+auto refused(const auto& r) -> bool { return r.transform([](const auto&) { return 0; }) == kDomain; }
+
+auto q(std::int64_t n, std::int64_t d = 1) -> BigRational { return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value_or(BigRational::from_int(-987654321)); }
+auto z(std::int64_t n, std::int64_t d = 1) -> RootSum { return RootSum::from_rational(q(n, d)); }
+auto conic(std::array<std::int64_t, 6> k) -> PlaneConic { return {.a = z(k[0]), .b = z(k[1]), .c = z(k[2]), .d = z(k[3]), .e = z(k[4]), .f = z(k[5])}; }
+
+auto at(std::int64_t x, std::int64_t y) -> PlanePoint { return plane_point(q(x), q(y)); }
+auto line(std::int64_t a, std::int64_t b, std::int64_t c) -> PlaneLine { return {.a = z(a), .b = z(b), .c = z(c)}; }
+
                   const auto tangents = conic_tangents(circle, at(7, 1)).value();
                   t.expect(tangents.size() == 2 && same_line(tangents[0], line(3, 4, -25)) == true && same_line(tangents[1], line(4, -3, -25)) == true && conic_tangents(circle, at(1, 1))->empty() && conic_tangents(circle, at(0, 0))->empty() && same_line(conic_tangents(circle, at(3, 4))->front(), line(3, 4, -25)) == true, "tangents");
                   t.expect(same_line(*conic_polar(circle, at(7, 1)), line(7, 1, -25)) == true && conic_pole(circle, line(7, 1, -25)) == at(7, 1) && refused(conic_polar(circle, at(0, 0))) && conic_pole(circle, line(1, 1, 0)) == kDomain && refused(conic_tangents(conic({1, 0, -1, 0, 0, 0}), at(1, 2))), "poles");

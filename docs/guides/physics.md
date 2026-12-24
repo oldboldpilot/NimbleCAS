@@ -25,6 +25,9 @@ Clebsch-Gordan coefficient. From `tests/angular_momentum_tests.cpp`, test `coupl
 `h(n)` and `i(n)` in that file are `Rational::make(n, 2)` and `Rational::from_int(n)`.
 
 ```cpp
+import nimblecas.ratpoly.rational;
+import nimblecas.angular_momentum;
+
 auto cg = clebsch_gordan(Rational::make(3, 2).value(), Rational::make(1, 2).value(),
                          Rational::from_int(1), Rational::from_int(0),
                          Rational::make(5, 2).value(), Rational::make(1, 2).value());
@@ -36,6 +39,8 @@ Canonical ensemble. From `tests/statistical_mechanics_tests.cpp`, test `ensemble
 The two levels have energies 0 and 1 and degeneracy 1, at temperature 1/2.
 
 ```cpp
+import nimblecas.statistical_mechanics;
+
 const auto two = canonical_ensemble(std::array{EnergyLevel{0, 1}, EnergyLevel{1, 1}}, 0.5).value();
 // two.energy is 1 / (e^2 + 1), to the test's tolerance.
 ```

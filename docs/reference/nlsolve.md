@@ -50,7 +50,7 @@ Everything below lives in `namespace nimblecas::nlsolve`.
 
 ### Callable and result types
 
-```cpp
+```cpp declaration
 using ResidualFn = std::function<std::vector<double>(std::span<const double>)>;
 using JacobianFn = std::function<std::vector<double>(std::span<const double>)>;
 
@@ -86,7 +86,7 @@ enum class BroydenVariant : std::uint8_t { good, bad };
 
 ### Finite-difference Jacobian
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto finite_difference_jacobian(const ResidualFn& F, std::span<const double> x,
                                               double step = 1e-7, bool central = false)
     -> Result<std::vector<double>>;
@@ -102,7 +102,7 @@ directly.
 
 ### Newton (full Jacobian every step)
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto newton(const ResidualFn& F, std::span<const double> x0,
                           const Options& opts = {}) -> Result<SolveResult>;
 
@@ -124,7 +124,7 @@ accurate.
 
 ### chord (Jacobian frozen at `x0`)
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto chord(const ResidualFn& F, std::span<const double> x0,
                          const Options& opts = {}) -> Result<SolveResult>;
 
@@ -138,7 +138,7 @@ step. Cheap per iteration but only **linearly** convergent.
 
 ### Shamanskii (Jacobian refreshed every `m` steps)
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto shamanskii(const ResidualFn& F, std::span<const double> x0,
                               std::size_t m, const Options& opts = {})
     -> Result<SolveResult>;
@@ -154,7 +154,7 @@ as `m == 1` (Newton).
 
 ### Broyden (quasi-Newton, rank-1 inverse update)
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto broyden(const ResidualFn& F, std::span<const double> x0,
                            const Options& opts = {},
                            BroydenVariant variant = BroydenVariant::good)
@@ -169,7 +169,7 @@ superlinearly convergent.
 
 ### Newton–Krylov (JFNK, matrix-free)
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto newton_krylov(const ResidualFn& F, std::span<const double> x0,
                                  const Options& opts = {}, std::size_t krylov_dim = 30)
     -> Result<SolveResult>;
@@ -185,7 +185,7 @@ means 30. The restart length is capped at `n` and at 500.
 
 ### Anderson acceleration (fixed-point `g(x) = x`)
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto anderson(const ResidualFn& g, std::span<const double> x0,
                             std::size_t window = 5, const Options& opts = {})
     -> Result<SolveResult>;
@@ -200,7 +200,7 @@ no global guarantee.
 
 ### Levenberg–Marquardt (nonlinear least squares)
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto levenberg_marquardt(const ResidualFn& F, std::span<const double> x0,
                                        const Options& opts = {}, double lambda0 = 1e-3)
     -> Result<SolveResult>;
@@ -234,7 +234,7 @@ Runs a solver from many starting points. The result is the same for any number o
 | `multistart_shard(F, starts, shard_index, num_shards, opts, solver)` | Runs the starts whose index i satisfies i modulo `num_shards` equal to `shard_index`. Returns this shard's best as a `MultistartResult`. An invalid result when `num_shards` is 0, `shard_index` is not below `num_shards`, or the shard gave no candidate. Stateless, for distribution across workers. |
 | `reduce_multistart(shard_results)` | The driver's reduction over the `MultistartResult`s of the shards. It uses the same order as `parallel_multistart`, so the answer is the same as one sweep over all the starts. Domain error when no shard gave a candidate. |
 
-```cpp
+```cpp declaration
 [[nodiscard]] inline auto default_solver() -> const Solver&;
 [[nodiscard]] auto parallel_multistart(const ResidualFn& F, std::span<const std::vector<double>> starts, const Options& opts = {}, const Solver& solver = default_solver(), std::size_t grain = 1) -> Result<SolveResult>;
 [[nodiscard]] auto multistart_shard(const ResidualFn& F, std::span<const std::vector<double>> starts, std::size_t shard_index, std::size_t num_shards, const Options& opts = {}, const Solver& solver = default_solver()) -> MultistartResult;
@@ -272,6 +272,20 @@ comparisons are checked to `< 1e-6`:
 
 ```cpp
 import nimblecas.nlsolve;
+
+auto close(double got, double expected) -> bool {
+    return std::abs(got - expected) < 1e-6;
+}
+
+const double root2 = std::numbers::sqrt2;
+
+auto scalar_sq_minus_two(std::span<const double> x) -> std::vector<double> {
+    return {x[0] * x[0] - 2.0};
+}
+auto scalar_sq_minus_two_jac(std::span<const double> x) -> std::vector<double> {
+    return {2.0 * x[0]};  // 1x1 Jacobian
+}
+
 namespace nl = nimblecas::nlsolve;
 
 const std::array<double, 1> x0{1.5};

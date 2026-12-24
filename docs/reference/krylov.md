@@ -240,7 +240,16 @@ cg(Asp, std::array<double, 0>{}, 1e-10, 10).error();     // MathError::domain_er
 Exact lines from the test `exact_krylov_basis_matches_power_sequence` in `tests/krylov_tests.cpp`:
 
 ```cpp
-              [](TestContext& t) {
+[[nodiscard]] auto rvec(const std::vector<std::int64_t>& entries) -> std::vector<Rational> {
+    std::vector<Rational> out;
+    out.reserve(entries.size());
+    for (const std::int64_t v : entries) {
+        out.push_back(Rational::from_int(v));
+    }
+    return out;
+}
+
+              [&](TestContext& t) {
                   // A = diag(2,3), b = [1,1]. {b, Ab, A^2 b} = {[1,1],[2,3],[4,9]}.
                   auto a = mat({{2, 0}, {0, 3}});
                   auto b = rvec({1, 1});

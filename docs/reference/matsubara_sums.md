@@ -22,7 +22,7 @@ Parameters are generic: a pole at one of the frequencies, where the sum does not
 
 The declarations from `src/matsubara_sums/matsubara_sums.cppm`, in the namespace `nimblecas::green`.
 
-```cpp
+```cpp declaration
 struct SymbolicPole {
     Expr energy;
     Expr weight = Expr::integer(1);
@@ -48,6 +48,14 @@ auto matsubara_time_exact(std::span<const SymbolicPole> poles, Statistics kind, 
 The check below is from `known` in `tests/matsubara_sums_tests.cpp`. It checks that two poles at +-E with weights -+1 / (2 E) give tanh(E / 2 T) / (2 E) for fermions and coth for bosons, by evaluating the symbolic result at E = 1.3, T = 0.6.
 
 ```cpp
+import nimblecas.symbolic;
+
+const Expr e = name("E");
+const Expr one = Expr::integer(1);
+const Expr two = Expr::integer(2);
+
+auto name(std::string text) -> Expr { return Expr::symbol(std::move(text)); }
+
 const std::vector<SymbolicPole> pair{{.energy = e, .weight = -(one / (two * e))}, {.energy = -e, .weight = one / (two * e)}};
 t.expect(near(matsubara_sum_exact(pair, fermi, name("T")), std::tanh(1.3 / 1.2) / 2.6) && near(matsubara_sum_exact(pair, bose, name("T")), 1 / std::tanh(1.3 / 1.2) / 2.6), "tanh and coth");
 ```

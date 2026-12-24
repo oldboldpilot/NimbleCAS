@@ -157,6 +157,8 @@ Each cursor type is the element type of the `Sequence` returned by the generator
 From the tests in `tests/combinatorial_generation_tests.cpp`.
 
 ```cpp
+import nimblecas.bigint;
+
 using namespace nimblecas::generation;
 
 // partitions_into(9, 3) begins {7, 1, 1}, {6, 2, 1}, {5, 3, 1}, {4, 4, 1}, {5, 2, 2}, ...

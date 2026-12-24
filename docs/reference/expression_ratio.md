@@ -34,6 +34,8 @@ import nimblecas.expression_ratio;
 ## Example
 
 ```cpp
+import nimblecas.symbolic;
+
 const Expr x = Expr::symbol("x");
 const auto n = [](std::int64_t v) { return Expr::integer(v); };
 

@@ -87,7 +87,7 @@ For integer points in bulk, such as hulls and triangulations, use `nimblecas.com
 
 The declarations from `src/plane_geometry/plane_geometry.cppm`, in the namespace `nimblecas::geometry`. Comments are left out. The prose above covers them.
 
-```cpp
+```cpp declaration
 struct PlanePoint {
     RootSum x;
     RootSum y;
@@ -194,6 +194,16 @@ struct PlaneAngle {
 From the `lines` test in `tests/plane_geometry_tests.cpp`. The helpers `at`, `line`, `q` and `z` in that file build the points, lines and numbers.
 
 ```cpp
+import nimblecas.bigint;
+import nimblecas.bigrational;
+import nimblecas.root_sums;
+
+auto q(std::int64_t n, std::int64_t d = 1) -> BigRational { return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value_or(BigRational::from_int(-987654321)); }
+auto z(std::int64_t n, std::int64_t d = 1) -> RootSum { return RootSum::from_rational(q(n, d)); }
+
+auto at(std::int64_t x, std::int64_t y) -> PlanePoint { return plane_point(q(x), q(y)); }
+auto line(std::int64_t a, std::int64_t b, std::int64_t c) -> PlaneLine { return {.a = z(a), .b = z(b), .c = z(c)}; }
+
                   const PlaneLine l = line_through(at(1, 1), at(4, 3)).value();
                   t.expect(same_line(l, line(2, -3, 1)) == true && side_of_line(l, at(0, 5)) == 1 && side_of_line(l, at(7, 5)) == 0 && line_through(at(1, 1), at(1, 1)).has_value() == false, "through");
                   t.expect(foot_on_line(l, at(0, 5)) == plane_point(q(28, 13), q(23, 13)) && mirror_in_line(l, at(0, 5)) == plane_point(q(56, 13), q(-19, 13)) && squared_distance_to_line(l, at(0, 5)) == z(196, 13), "foot");

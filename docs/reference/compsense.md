@@ -70,7 +70,7 @@ All symbols live directly in namespace `nimblecas`.
 
 ### `basis_pursuit`
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto basis_pursuit(const std::vector<std::vector<Rational>>& A,
                                  const std::vector<Rational>& b)
     -> Result<std::vector<Rational>>;
@@ -83,7 +83,7 @@ The **exact** minimiser of `||x||_1` subject to `A x = b`, over `Q`. `A` is an
 
 ### `mutual_coherence_squared`
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto mutual_coherence_squared(const std::vector<std::vector<Rational>>& A)
     -> Result<Rational>;
 ```
@@ -99,7 +99,7 @@ Squaring avoids the `sqrt`, so the result is an exact rational in `[0, 1]`.
 
 ### `coherence_guarantees_recovery`
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto coherence_guarantees_recovery(const Rational& mu_squared, std::size_t k)
     -> Result<bool>;
 ```
@@ -121,7 +121,7 @@ conditions. A shape mismatch surfaces as `MathError::domain_error`.
 
 ### `orthogonal_matching_pursuit`
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto orthogonal_matching_pursuit(std::span<const double> A, std::size_t rows,
                                                std::size_t cols, std::span<const double> b,
                                                std::size_t sparsity, double tol = 1e-9)
@@ -136,7 +136,7 @@ length-`cols` coefficient vector.
 
 ### `cosamp`
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto cosamp(std::span<const double> A, std::size_t rows, std::size_t cols,
                           std::span<const double> b, std::size_t sparsity, int max_iter = 50,
                           double tol = 1e-9) -> Result<std::vector<double>>;
@@ -149,7 +149,7 @@ current support, least-squares-fits on that enlarged set, then prunes back to th
 
 ### `iterative_hard_thresholding`
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto iterative_hard_thresholding(std::span<const double> A, std::size_t rows,
                                                std::size_t cols, std::span<const double> b,
                                                std::size_t sparsity, double step = 1.0,
@@ -163,7 +163,7 @@ smaller than `tol` or after `max_iter` iterations.
 
 ### `mutual_coherence`
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto mutual_coherence(std::span<const double> A, std::size_t rows,
                                     std::size_t cols) -> Result<double>;
 ```

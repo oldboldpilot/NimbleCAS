@@ -124,7 +124,7 @@ normal_form(a).value().is_equivalent_to(normal_form(b).value())
 
 An `OpNode` wraps a `std::variant` of eight alternatives:
 
-```cpp
+```cpp declaration
 struct OpSymbolNode {
     std::string name;
     bool adjoint = false;       // the A† form of the symbol
@@ -154,7 +154,7 @@ the visitor (mirrors [`symbolic`](symbolic.md)).
 The ROADMAP-§7.15 named API. `op_symbol`, `op_scalar`, `identity`, `ket`, and
 `bra` are thin wrappers over the corresponding `Op` leaf factories.
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto op_symbol(std::string name) -> Op;      // A
 [[nodiscard]] auto self_adjoint(std::string name) -> Op;   // Hermitian A (dagger fixes it)
 [[nodiscard]] auto op_scalar(Complex value) -> Op;         // c·I
@@ -171,7 +171,7 @@ The ROADMAP-§7.15 named API. `op_symbol`, `op_scalar`, `identity`, `ket`, and
 
 ### The algebra
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto add(const Op& a, const Op& b) -> Op;            // A + B
 [[nodiscard]] auto scale(const Complex& c, const Op& a) -> Op;     // c·A
 [[nodiscard]] auto multiply(const Op& a, const Op& b) -> Op;       // A·B (order kept)
@@ -189,7 +189,7 @@ The ROADMAP-§7.15 named API. `op_symbol`, `op_scalar`, `identity`, `ket`, and
 
 ### Lie brackets
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto commutator(const Op& a, const Op& b) -> Op;      // [A,B] = AB - BA
 [[nodiscard]] auto anticommutator(const Op& a, const Op& b) -> Op;  // {A,B} = AB + BA
 ```
@@ -204,7 +204,7 @@ examples below).
 
 ### `dagger` — the adjoint involution
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto dagger(const Op& a) -> Op;
 ```
 
@@ -230,7 +230,7 @@ point.
 
 ## Canonicalisation and equality
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto normal_form(const Op& a) -> Result<Op>;
 ```
 
@@ -268,7 +268,7 @@ commutation relation `[a, a†] = I`. This is the one place where a specific
 relation is *baked into a rewrite* rather than left to the caller — and it is
 done exactly, with a terminating, confluent normal-ordering procedure.
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto annihilation() -> Op;      // a  (the mode symbol "a")
 [[nodiscard]] auto creation() -> Op;          // a† = dagger(a)
 [[nodiscard]] auto number_operator() -> Op;   // N = a† a

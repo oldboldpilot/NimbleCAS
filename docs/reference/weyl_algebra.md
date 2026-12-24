@@ -60,6 +60,8 @@ The relation is d_i x_i - x_i d_i = 1; all other pairs commute. Every operator i
 ## Example
 
 ```cpp
+import nimblecas.railway;
+
 const auto commutator_is_one = zip_results(
     WeylOperator::derivative(1, 1),
     WeylOperator::position(1, 1)

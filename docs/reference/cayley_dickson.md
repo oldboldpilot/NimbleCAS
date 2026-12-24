@@ -148,6 +148,9 @@ Element creation and algebra. S must be `double`, `BigRational`, or `Expr`.
 ## Example
 
 ```cpp
+import nimblecas.bigrational;
+import nimblecas.railway;
+
 using E = CayleyDickson<BigRational>;
 const auto product = CayleyDicksonAlgebra::standard(4).and_then([](const CayleyDicksonAlgebra& sedenions) {
     const auto unit = [&](std::size_t i) { return E::basis(sedenions, i); };

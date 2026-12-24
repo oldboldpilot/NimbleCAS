@@ -52,6 +52,9 @@ A versor V is a product of vectors whose squares are not 0. It acts on vectors b
 ## Example
 
 ```cpp
+import nimblecas.clifford_algebra;
+import nimblecas.railway;
+
 const auto rotor = CliffordAlgebra::make({3, 0, 0})
     .and_then([](const CliffordAlgebra& a) {
         return zip_results(CliffordElement<double>::from_terms(a, {{1U, 2.0}}), CliffordElement<double>::from_terms(a, {{2U, 5.0}}));

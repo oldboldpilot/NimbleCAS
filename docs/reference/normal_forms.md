@@ -123,6 +123,25 @@ This is the test `Smith, Hermite, Popov` in `tests/normal_forms_tests.cpp`. The 
 diag(x, x - 1), written here as a polynomial matrix with entries x, 0, 0 and x - 1.
 
 ```cpp
+auto poly(const std::vector<std::int64_t>& c) -> Poly {
+    std::vector<BigRational> v;
+    for (const auto x : c) {
+        v.push_back(q(x));
+    }
+    return Poly::from_coeffs(std::move(v));
+}
+
+auto polys(std::size_t rows, std::size_t cols,
+           const std::vector<std::vector<std::int64_t>>& entries) -> PolyMatrix {
+    PolyMatrix m = PolyMatrix::zero(rows, cols);
+    for (std::size_t k = 0; k < entries.size(); ++k) {
+        m.data.at(k) = poly(entries.at(k));
+    }
+    return m;
+}
+
+const PolyMatrix d = polys(2, 2, {{0, 1}, {}, {}, {-1, 1}});
+
 const auto s = polynomial_smith_form(d);
 // s->form is diag(1, x^2 - x), and s->left * d * s->right equals s->form.
 ```

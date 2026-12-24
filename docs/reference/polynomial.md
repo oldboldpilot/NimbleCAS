@@ -40,7 +40,7 @@ Depends on [`core`](core.md) and [`simd`](simd.md).
 
 ## Ring operations (overflow-checked, exact)
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto add(const Polynomial& other) const -> Result<Polynomial>;
 [[nodiscard]] auto subtract(const Polynomial& other) const -> Result<Polynomial>;
 [[nodiscard]] auto scale(std::int64_t s) const -> Result<Polynomial>;
@@ -72,7 +72,7 @@ Each returns `MathError::overflow` if any coefficient computation wraps `int64`.
 
 ## Evaluation
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto evaluate(std::int64_t x) const -> Result<std::int64_t>;
 [[nodiscard]] auto evaluate_batch(std::span<const float> xs) const -> std::vector<float>;
 [[nodiscard]] auto evaluate_batch_into(std::span<const float> xs, std::span<float> out) const -> bool;

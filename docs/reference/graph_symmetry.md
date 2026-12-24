@@ -42,7 +42,7 @@ Canonical forms, isomorphisms, automorphism groups, and transitivity. The functi
 
 The declarations from `src/graph_symmetry/graph_symmetry.cppm`, in the namespace `nimblecas::graph_symmetry`. The types are in the tables above.
 
-```cpp
+```cpp declaration
 struct SymmetryOptions {
     bool weights{false};
     std::vector<std::size_t> colours;
@@ -116,6 +116,9 @@ struct Transitivity {
 The line below is from `groups` in `tests/graph_symmetry_tests.cpp`. It checks that the Petersen graph, a hypercube of degree 6, and the Kneser graph K(7, 3) have automorphism group orders 120, 46080, and 5040 respectively.
 
 ```cpp
+import nimblecas.graph;
+import nimblecas.graph_algorithms;
+
 t.expect(order(petersen_graph().value()) == "120" && order(hypercube_graph(6).value()) == "46080" && order(kneser_graph(7, 3).value()) == "5040", "Petersen, a cube, Kneser");
 ```
 

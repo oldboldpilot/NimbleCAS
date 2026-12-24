@@ -76,7 +76,7 @@ Selects the integrator for the generic ensemble drivers
 the single-path integrators below. `milstein` is the **only** value that consumes
 `b_prime`; for every other scheme `b_prime` is ignored (pass `{}`).
 
-```cpp
+```cpp declaration
 enum class Scheme : std::uint8_t {
     euler_maruyama,   // strong 1/2, weak 1   (Itô)
     milstein,         // strong 1             (Itô; requires b')
@@ -96,7 +96,7 @@ same [domain-error conditions](#error-model) on the railway.
 
 ### Euler-Maruyama — strong 1/2, weak 1 (Itô)
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto euler_maruyama(std::function<double(double)> a, std::function<double(double)> b,
                                   double x0, double T, std::uint64_t steps, std::uint64_t seed)
     -> Result<SdePath>;
@@ -107,7 +107,7 @@ plain forward-Euler Itô scheme; **strong order 1/2, weak order 1**. Needs no `b
 
 ### Milstein — strong 1 (Itô; requires `b'`)
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto milstein(std::function<double(double)> a, std::function<double(double)> b,
                             std::function<double(double)> b_prime, double x0, double T,
                             std::uint64_t steps, std::uint64_t seed) -> Result<SdePath>;
@@ -122,7 +122,7 @@ coincides with Euler-Maruyama bit-for-bit.
 
 ### Stochastic Heun — strong 1 (STRATONOVICH)
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto stochastic_heun(std::function<double(double)> a, std::function<double(double)> b,
                                    double x0, double T, std::uint64_t steps, std::uint64_t seed)
     -> Result<SdePath>;
@@ -144,7 +144,7 @@ other schemes target. **Strong order 1.0, weak order 1.0.** Derivative-free (no
 
 ### SRK (Platen) — strong 1 (Itô; derivative-free)
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto srk(std::function<double(double)> a, std::function<double(double)> b, double x0,
                        double T, std::uint64_t steps, std::uint64_t seed) -> Result<SdePath>;
 ```
@@ -165,7 +165,7 @@ the correction term vanishes and it coincides with Euler-Maruyama bit-for-bit.
 
 ### Tamed Euler — strong 1/2 (Itô; stiff-stable)
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto tamed_euler(std::function<double(double)> a, std::function<double(double)> b,
                                double x0, double T, std::uint64_t steps, std::uint64_t seed)
     -> Result<SdePath>;
@@ -190,7 +190,7 @@ of how `0..paths-1` is partitioned across workers.
 
 ### Legacy (bool-selected) drivers
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto simulate_terminal(std::function<double(double)> a,
                                      std::function<double(double)> b,
                                      std::function<double(double)> b_prime, double x0, double T,
@@ -210,7 +210,7 @@ of how `0..paths-1` is partitioned across workers.
 
 ### Generic (Scheme-parameterised) drivers
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto simulate_terminal_scheme(std::function<double(double)> a,
                                             std::function<double(double)> b,
                                             std::function<double(double)> b_prime, double x0,
@@ -261,7 +261,7 @@ special-cased to the exact same arithmetic expression, not merely "close".
 For a jump-diffusion SDE `dX = a(X) dt + b(X) dW + dJ`, `dJ` a compound
 Poisson process with intensity `lambda` (jumps per unit time):
 
-```cpp
+```cpp declaration
 struct JumpSpec {
     double lambda{0.0};                                // jump intensity (jumps / unit time)
     std::function<double(double)> size_quantile{};      // u in (0,1) -> jump mark J
@@ -275,7 +275,7 @@ uniform per mark); `impulse(x, J)` maps the **pre-jump** state `x` and a mark
 `J` to the state increment applied at a jump. `lambda == 0.0` (the default)
 disables jumps entirely; `size_quantile`/`impulse` may then be empty.
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto merton_jumps(double lambda, double mu_j, double sigma_j) -> Result<JumpSpec>;
 ```
 
@@ -288,7 +288,7 @@ non-finite, or `sigma_j` is negative/non-finite.
 
 ### `jump_euler_maruyama` — Euler-Maruyama plus an explicit jump sum
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto jump_euler_maruyama(std::function<double(double)> a,
                                        std::function<double(double)> b, const JumpSpec& jumps,
                                        double x0, double T, std::uint64_t steps,
@@ -311,7 +311,7 @@ non-finite, `a`/`b` empty, `jumps.lambda` negative/non-finite,
 
 ### `theta_euler` — drift-implicit (theta) Euler-Maruyama for stiff SDEs
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto theta_euler(std::function<double(double)> a,
                                std::function<double(double)> a_prime,
                                std::function<double(double)> b, double x0, double T,
@@ -349,7 +349,7 @@ unconverged iterate is never accepted as a step. `domain_error` if
 
 ### `jump_theta_euler` — theta-implicit drift plus jumps
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto jump_theta_euler(std::function<double(double)> a,
                                     std::function<double(double)> a_prime,
                                     std::function<double(double)> b, const JumpSpec& jumps,
@@ -366,7 +366,7 @@ applied to the pre-step state `X_n`, exactly as in `jump_euler_maruyama`).
 
 ### `EnsembleEstimate` and the jump/theta ensemble drivers
 
-```cpp
+```cpp declaration
 struct EnsembleEstimate {
     double mean{0.0};
     double variance{0.0};
@@ -552,7 +552,7 @@ std::isfinite(est2.mean);             // true — theta_euler(theta=1) stays fin
 
 // theta==0 and lambda==0 both reduce bit-for-bit to euler_maruyama.
 auto baseline = euler_maruyama(a, b, 1.0, 1.0, 300, 4242424).value();
-auto th0 = theta_euler(a, /*a_prime=*/[](double){return mu;}, b, 1.0, 1.0, 300, 4242424, 0.0).value();
+auto th0 = theta_euler(a, /*a_prime=*/[&](double){return mu;}, b, 1.0, 1.0, 300, 4242424, 0.0).value();
 auto jp0 = jump_euler_maruyama(a, b, JumpSpec{}, 1.0, 1.0, 300, 4242424).value();
 // baseline.values == th0.values == jp0.values, element-wise, EXACTLY.
 

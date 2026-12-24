@@ -30,6 +30,9 @@ Routes, cycles, spanning trees, and counts. The functions are in `nimblecas::gra
 The declarations from `src/graph_enumeration/graph_enumeration.cppm`, in the namespace `nimblecas::graph_enumeration`. The types are in the tables above.
 
 ```cpp
+import nimblecas.graph;
+import nimblecas.bigint;
+
 inline constexpr std::size_t kDefaultListed = 100'000;
 
 template <class T>
@@ -74,6 +77,10 @@ auto euler_circuit_count(const Graph& g) -> Result<BigInt>;
 The lines are from the test `counts` in `tests/graph_enumeration_tests.cpp`. They check that the de Bruijn graph with words of length k over two letters has 2^(2^k - k - 1) Euler circuits.
 
 ```cpp
+import nimblecas.named_graphs;
+
+const auto number = [](std::int64_t v) { return BigInt::from_i64(v); };
+
 for (const auto& [k, power] : {std::pair{1, 0}, {2, 1}, {3, 4}, {4, 11}}) {
     t.expect(named_graphs::de_bruijn_graph(2, static_cast<std::size_t>(k)).and_then(euler_circuit_count) == number(std::int64_t{1} << power), std::format("words of length {}", k));
 }

@@ -49,7 +49,7 @@ iterative procedure used up its budget before it met its tolerance.
 `distributed_error` means a transport-class failure of a remote backend, not a
 math failure.
 
-```cpp
+```cpp declaration
 [[nodiscard]] constexpr auto to_string_view(MathError err) noexcept -> std::string_view;
 ```
 
@@ -60,7 +60,7 @@ returns `"unknown error"` for a value that is not one of the enumerators. The
 
 ### `Result<T>` and `make_error`
 
-```cpp
+```cpp declaration
 template <typename T>
 using Result = std::expected<T, MathError>;
 
@@ -73,6 +73,9 @@ template <typename T>
 error in `std::unexpected` so call sites read fluently:
 
 ```cpp
+import nimblecas.rewrite;
+import nimblecas.symbolic;
+
 if (denominator == 0) {
     return make_error<Expr>(MathError::division_by_zero);
 }
@@ -96,7 +99,7 @@ if (denominator == 0) {
 
 ## `CowPtr<T>`: copy-on-write pointer
 
-```cpp
+```cpp declaration
 template <typename T>
 class CowPtr;
 ```

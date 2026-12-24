@@ -160,6 +160,18 @@ This is the test `subspace` in `tests/spectra_tests.cpp`. The signal is `tones(6
 sinusoids at 0.11 and 0.23 cycles per sample. With a rate of 100 the frequencies are in hertz.
 
 ```cpp
+using RV = std::vector<double>;
+constexpr double kPi = std::numbers::pi;
+
+[[nodiscard]] auto tones(std::size_t n) -> RV {
+    RV x;
+    for (std::size_t i = 0; i < n; ++i) {
+        const auto t = static_cast<double>(i);
+        x.push_back(std::sin(2.0 * kPi * 0.11 * t + 0.4) + 0.7 * std::cos(2.0 * kPi * 0.23 * t));
+    }
+    return x;
+}
+
 using namespace nimblecas::spectra;
 const auto hertz = esprit(tones(64), 12, 2, 100.0);   // {11.0, 23.0}, to 1e-6
 ```

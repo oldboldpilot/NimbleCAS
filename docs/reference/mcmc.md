@@ -69,7 +69,7 @@ acceptance rate is `accepted / proposed`, counted over **all** iterations
 
 ## Sampling
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto metropolis_hastings(std::function<double(double)> log_density, double x0,
                                        double step, std::uint64_t samples,
                                        std::uint64_t burn_in, std::uint64_t seed)
@@ -97,7 +97,7 @@ executor hand each chain to its own worker with no coordination.
 
 ## Chain statistics
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto chain_mean(std::span<const double> chain) -> Result<double>;
 [[nodiscard]] auto chain_variance(std::span<const double> chain) -> Result<double>;
 ```

@@ -33,7 +33,7 @@ and [`simplify`](simplify.md). Everything is exported in namespace `nimblecas`.
 
 ## Type alias
 
-```cpp
+```cpp declaration
 using ExprVector = std::vector<Expr>;    // a system of expressions / equations
 ```
 
@@ -44,7 +44,7 @@ symbols — the value `q`, its velocity `q' = dq/dt`, and its acceleration
 `q'' = d²q/dt²`. The three are distinct symbols in the `Expr` layer; the
 total-derivative machinery links them by the chain rule `q → q' → q''`.
 
-```cpp
+```cpp declaration
 struct Coordinate {
     std::string value;         // q  (or y)
     std::string velocity;      // q' (or y')
@@ -83,7 +83,7 @@ enum class ConstraintClass : std::uint8_t {
 
 ## Building coordinates
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto coordinate(std::string_view base) -> Coordinate;
 ```
 
@@ -93,7 +93,7 @@ enum class ConstraintClass : std::uint8_t {
 
 ## Euler–Lagrange equations
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto euler_lagrange(const Expr& F, std::string_view indep,
                                   const std::vector<Coordinate>& coords) -> Result<ExprVector>;
 [[nodiscard]] auto euler_lagrange(const Expr& F, std::string_view y, std::string_view yp,
@@ -121,7 +121,7 @@ handled exactly. The first variation of `J[y] = ∫ F dx` is
 
 ## Beltrami first integral
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto beltrami_identity(const Expr& F, std::string_view indep,
                                      const std::vector<Coordinate>& coords) -> Result<Expr>;
 [[nodiscard]] auto beltrami_identity(const Expr& F, std::string_view y, std::string_view yp,
@@ -140,7 +140,7 @@ apply when `F` depends explicitly on `indep`; that case is rejected with
 
 ## Constrained Euler–Lagrange via Lagrange multipliers
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto constrained_euler_lagrange(const Expr& L, std::string_view indep,
                                               const std::vector<Coordinate>& coords,
                                               const ExprVector& holonomic,
@@ -165,7 +165,7 @@ apply when `F` depends explicitly on `indep`; that case is rejected with
 
 ## Pfaffian classification
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto classify_pfaffian(const ExprVector& coeffs,
                                      const std::vector<std::string>& vars)
     -> Result<ConstraintClass>;

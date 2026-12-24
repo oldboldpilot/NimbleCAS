@@ -90,6 +90,8 @@ Block designs and their constructions, in `nimblecas::designs`. Blocks are ascen
 From `tests/designs_tests.cpp`, in the `the plane of order 2` test:
 
 ```cpp
+using Count = std::optional<std::uint64_t>;
+
 const auto fano = projective_geometry(2, 2, 1).value();
 t.expect(fano.points == 7 && fano.blocks.size() == 7 && block_size(fano) == 3U && balance(fano, 1).value() == Count{3} && balance(fano, 2).value() == Count{1} && balance(fano, 3).value() == Count{}, "2-(7, 3, 1)");
 ```

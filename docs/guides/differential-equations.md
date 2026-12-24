@@ -27,6 +27,10 @@ Power series solution. From `tests/ode_tests.cpp`, test `harmonic_system_sin_cos
 `f_harmonic` as the system u' = v, v' = -u:
 
 ```cpp
+import nimblecas.ode;
+import nimblecas.powerseries;
+import nimblecas.ratpoly.rational;
+
 auto f_harmonic() -> SystemOperator {
     return [](const std::vector<PowerSeries>& u) -> nimblecas::Result<std::vector<PowerSeries>> {
         auto neg_u = u[0].scale(Rational::from_int(-1));

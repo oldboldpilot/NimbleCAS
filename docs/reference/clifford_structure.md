@@ -128,6 +128,11 @@ S is `double` or `BigRational`; numbers and complex numbers a + b i are entries 
 ## Example
 
 ```cpp
+import nimblecas.bigrational;
+import nimblecas.clifford_algebra;
+import nimblecas.hypercomplex.signature;
+import nimblecas.railway;
+
 using E = CliffordElement<BigRational>;
 const Signature quaternions{0, 2, 0};
 const auto matrices = zip_results(CliffordRepresentation::make(quaternions), CliffordAlgebra::make(quaternions)).and_then([](const auto& p) {

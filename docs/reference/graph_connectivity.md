@@ -37,7 +37,7 @@ proves it: as many disjoint routes as a separator has members (Menger). Bridges 
 
 The declarations from `src/graph_connectivity/graph_connectivity.cppm`, in the namespace `nimblecas::graph_connectivity`. The types are in the tables above.
 
-```cpp
+```cpp declaration
 struct GraphPath {
     std::vector<Vertex> vertices;
     std::vector<EdgeId> edges;
@@ -103,6 +103,13 @@ auto strong_orientation(const Graph& g) -> Result<std::optional<Graph>>;
 The lines are from the test `connectivity` in `tests/graph_connectivity_tests.cpp`. They check that k vertices, and k edges, are needed to separate the Harary graph H(k, 11).
 
 ```cpp
+import nimblecas.graph;
+import nimblecas.graph_algorithms;
+import nimblecas.named_graphs;
+
+auto value_of(const Result<VertexConnectivity>& c) -> Result<std::size_t> { return c.transform([](const VertexConnectivity& v) { return v.value; }); }
+auto weight_of(const Result<GlobalCut>& c) -> Result<std::int64_t> { return c.transform([](const GlobalCut& v) { return v.weight; }); }
+
 const Graph h = built(named_graphs::harary_graph(k, 11));
 t.expect(value_of(vertex_connectivity(h)) == k && weight_of(edge_connectivity(h)) == static_cast<std::int64_t>(k), std::format("H({}, 11)", k));
 ```

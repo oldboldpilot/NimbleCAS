@@ -81,6 +81,9 @@ with a winding of 100 turns on a reluctance of 1e5. The inductance is 100^2 / 1e
 current at `r.i` is 0.1 (1 - e^(-100 t)).
 
 ```cpp
+import nimblecas.simulation;
+import nimblecas.symbolic;
+
 using namespace nimblecas::sim;
 const Model coil{
     .components = {voltage_source("s", nimblecas::Expr::real(1)), resistor("r", 10),

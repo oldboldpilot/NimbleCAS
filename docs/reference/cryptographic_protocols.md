@@ -55,7 +55,7 @@ Do not use it to protect data, and note that messages have no padding.
 
 The declarations from `src/cryptographic_protocols/cryptographic_protocols.cppm`, in the namespace `nimblecas::protocols`. The types are in the tables above.
 
-```cpp
+```cpp declaration
 class PrimeGroup {
 public:
     [[nodiscard]] static auto make(BigInt p, BigInt q, BigInt g) -> Result<PrimeGroup>;
@@ -132,6 +132,10 @@ return `false` for invalid input instead of an error.
 These lines from `keys and messages` and `shared secrets` in `tests/cryptographic_protocols_tests.cpp` use the group of 11 elements modulo 23, with 2 as generator. They check that the shared key of 3 and 13 is 12, and that the Paillier cipher of 42 with n = 77 and random 23 is 3840.
 
 ```cpp
+auto big(std::int64_t x) -> BigInt { return BigInt::from_i64(x); }
+
+auto small() -> Result<PrimeGroup> { return PrimeGroup::make(big(23), big(11), big(2)); }
+
                   const auto g = small();
                   // 2^3 = 8 and 2^7 = 13; 2^21 = 2^10 = 12.
                   t.expect(shared_key(g, big(3), big(13)) == big(12) && shared_key(g, big(7), big(8)) == big(12), "one key");
@@ -145,6 +149,8 @@ These lines from `keys and messages` and `shared secrets` in `tests/cryptographi
 The next lines from `shared secrets` check that the share at 1 is 1494, and that three shares give back the secret 1234.
 
 ```cpp
+import nimblecas.bigint;
+
                   const std::vector<BigInt> coefficients{big(166), big(94)};
                   const auto shares = share_secret(big(1234), coefficients, 6, big(1613)).value();
                   t.expect(shares[0].y == big(1494) && shares[1].y == big(329) && shares[2].y == big(965) && shares[3].y == big(176) && shares[4].y == big(1188) && shares[5].y == big(775), "six shares");

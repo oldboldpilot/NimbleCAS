@@ -72,6 +72,24 @@ exp(a + b) = exp(a) exp(b), without angle sums and logarithm rules.
 From the tests: the Schwarzschild metric is Ricci-flat and its Kretschmann scalar is 48 M²/r⁶.
 
 ```cpp
+import nimblecas.tensor.metric;
+import nimblecas.symbolic;
+import nimblecas.tensor_algebra.zero;
+
+auto mul(std::vector<Expr> f) -> Expr { return Expr::product(std::move(f)); }
+auto fn(std::string name, const Expr& a) -> Expr { return Expr::apply(std::move(name), {a}); }
+
+auto sym(std::string n) -> Expr { return Expr::symbol(std::move(n)); }
+auto num(std::int64_t n) -> Expr { return Expr::integer(n); }
+auto neg(const Expr& a) -> Expr { return mul({num(-1), a}); }
+
+auto schwarzschild() -> Metric {
+    const Expr r = sym("r");
+    const Expr f = plus({num(1), mul({num(-2), sym("M"), pow(r, -1)})});
+    return diagonal({"t", "r", "theta", "phi"},
+                    {neg(f), pow(f, -1), pow(r, 2), mul({pow(r, 2), pow(fn("sin", sym("theta")), 2)})});
+}
+
 const Metric g = schwarzschild();                      // diag(-f, 1/f, r^2, r^2 sin^2)
 const auto ricci = ricci_curvature(g);
 const auto flat = prove_all_zero(ricci->components());  // Proof::yes

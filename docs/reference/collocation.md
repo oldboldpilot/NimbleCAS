@@ -157,6 +157,8 @@ of the coefficients can show that, the adaptive functions do so. That test is a 
 solution is u = e^x - x sinh 1 - cosh 1.
 
 ```cpp
+import nimblecas.dense_matrix;
+
 const BoundaryValueProblem p{
     .op = {{}, {}, [](double) { return ComplexDouble{1.0}; }},
     .rhs = [](double x) { return ComplexDouble{std::exp(x)}; },

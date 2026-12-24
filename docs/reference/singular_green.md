@@ -35,7 +35,7 @@ L G(x, s) = delta(x - s) with L = -(p u')' + q u as it is written at each functi
 
 The declarations from `src/singular_green/singular_green.cppm`, in the namespace `nimblecas::green`.
 
-```cpp
+```cpp declaration
 auto airy_green(double x, double s) -> Result<std::complex<double>>;
 auto oscillator_green(std::complex<double> a, double x, double s) -> Result<std::complex<double>>;
 auto legendre_green(std::complex<double> nu, double m, double x, double s) -> Result<std::complex<double>>;
@@ -78,6 +78,10 @@ auto radial_carriers(const RadialProblem& problem, double r, bool from_outer, st
 The line below is from `line` in `tests/singular_green_tests.cpp`. It checks the Airy Green function for a pair of values (x, s) and its symmetry.
 
 ```cpp
+using Z = std::complex<double>;
+
+auto near(const Result<Z>& got, Z want, double error = 1e-14) -> bool { return got.transform([&](Z v) { return std::abs(v - want) <= error * std::abs(want); }) == true; }
+
 t.expect(near(airy_green(1, -2), {-0.17524247847101908313, 0.096655811786944305991}) && near(airy_green(-2, 1), {-0.17524247847101908313, 0.096655811786944305991}), "Airy");
 ```
 

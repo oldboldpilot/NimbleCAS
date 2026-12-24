@@ -60,6 +60,14 @@ Zero and nonzero are proved decisions. Undecided carries digits and points, whic
 These lines from the `circular and hyperbolic functions` test prove various identities by reading them into a field where the relations are known.
 
 ```cpp
+import nimblecas.bigrational;
+import nimblecas.symbolic;
+import nimblecas.reader;
+import nimblecas.bigint;
+
+auto p(std::string_view s) -> Expr { return parse(s).value_or(Expr::symbol("not read")); }
+auto q(std::int64_t n, std::int64_t d = 1) -> BigRational { return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value_or(BigRational{}); }
+
 auto expect = [&](TestContext& t, ZeroVerdict want, std::initializer_list<std::string_view> all) -> void {
     for (const std::string_view s : all) {
         const auto d = decide_zero(p(s));

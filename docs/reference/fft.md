@@ -48,7 +48,7 @@ not an error: it yields an empty vector.
 
 ## API
 
-```cpp
+```cpp declaration
 [[nodiscard]] auto fft(std::span<const std::complex<double>> x)
     -> Result<std::vector<std::complex<double>>>;
 [[nodiscard]] auto ifft(std::span<const std::complex<double>> spectrum)

@@ -55,6 +55,8 @@ A q-series is represented as a vector of coefficients indexed by the power of q.
 ## Example
 
 ```cpp
+import nimblecas.bigint;
+
 const auto pentagonal = product_series(
     std::array{QFactor{1, 1, 1, 1}},
     16

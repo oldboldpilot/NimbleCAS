@@ -55,7 +55,7 @@ as the functions here until 2026-12-23.
 
 ## API summary
 
-```cpp
+```cpp declaration
 // Resultant res(a, b) in Q. Zero when a and b share a factor (or either is the
 // zero polynomial). res(constant, constant) is 1 (the empty product). Never overflows.
 [[nodiscard]] auto resultant(const BigRationalPoly& a, const BigRationalPoly& b)
@@ -86,7 +86,7 @@ import nimblecas.bigrational;
 using namespace nimblecas;
 
 auto bi = [](std::int64_t v) { return BigRational::from_int(v); };
-auto bigpoly = [](std::initializer_list<std::int64_t> cs) {
+auto bigpoly = [&](std::initializer_list<std::int64_t> cs) {
     std::vector<BigRational> v;
     for (std::int64_t c : cs) v.push_back(bi(c));
     return BigRationalPoly::from_coeffs(std::move(v));

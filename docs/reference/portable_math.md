@@ -49,6 +49,8 @@ These values are from the tests in `tests/portable_math_tests.cpp`. The tests co
 tolerance, so the values are the correct results to double precision.
 
 ```cpp
+import nimblecas.rng;
+
 const double e = portable_exp(1.0).value();    // 0x1.5bf0a8b145769p+1
 const double r = portable_pow(2.0, 0.5).value();  // 0x1.6a09e667f3bcdp+0, the square root of 2
 Rng rng = Rng::seeded(7);

@@ -128,6 +128,8 @@ For `exp(-t x)` with n = 3, the value is `-6/t^4`. This is the third derivative 
 ```cpp
 import nimblecas.reader;
 import nimblecas.parameter_integrals;
+import nimblecas.symbolic;
+import nimblecas.ratpoly.rational;
 
 auto f = [](std::string_view s) -> Expr {
     return s == "inf" ? Expr::apply("inf", {})

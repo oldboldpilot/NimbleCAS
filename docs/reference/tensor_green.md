@@ -35,7 +35,7 @@ G_ij(x) is the component i of the displacement or velocity at x for a unit force
 
 The declarations from `src/tensor_green/tensor_green.cppm`, in the namespace `nimblecas::green`.
 
-```cpp
+```cpp declaration
 using Vector = std::span<const double>;
 struct ElasticSolid {
     double shear = 1.0;
@@ -73,6 +73,14 @@ auto surface_load_tensor(const ElasticSolid& solid, Vector x) -> Result<lti::Rea
 The line below is from `static tensors` in `tests/tensor_green_tests.cpp`. It checks the Stokes tensor in three dimensions on the axis of symmetry.
 
 ```cpp
+import nimblecas.dense_matrix;
+
+auto is(const Result<RealMatrix>& m, const std::vector<double>& want, double error = 1e-15) -> bool {
+    return m.transform([&](const RealMatrix& a) { return a.entries().size() == want.size() && std::ranges::equal(a.entries(), want, [&](double x, double y) { return std::abs(x - y) < error; }); }) == true;
+}
+
+constexpr double kPi = std::numbers::pi;
+
 t.expect(is(stokes_tensor(1, std::array{2.0, 0.0, 0.0}), {1 / (8 * kPi), 0, 0, 0, 1 / (16 * kPi), 0, 0, 0, 1 / (16 * kPi)}), "Stokes in space");
 ```
 
