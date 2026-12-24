@@ -624,6 +624,15 @@ target_link_libraries(nimblecas_euler_constants
   PUBLIC nimblecas_bigint nimblecas_bigrational nimblecas_big_ball nimblecas_core std_module
   PRIVATE nimblecas_bernoulli_polynomials nimblecas_big_complex nimblecas_big_zeta)
 
+# ---- nimblecas.exact_complex : numbers a + b i with rational parts, their polynomials and quotients ----
+add_library(nimblecas_exact_complex ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_exact_complex PUBLIC
+  FILE_SET CXX_MODULES FILES src/exact_complex/exact_complex.cppm)
+target_sources(nimblecas_exact_complex PRIVATE src/exact_complex/exact_complex.cpp)
+target_link_libraries(nimblecas_exact_complex
+  PUBLIC nimblecas_bigrational nimblecas_core std_module
+  PRIVATE nimblecas_bigint)
+
 # ---- nimblecas.quantum : exact non-commutative operator algebra (§7.15) ----
 add_library(nimblecas_quantum ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_quantum PUBLIC
@@ -4219,6 +4228,12 @@ target_link_libraries(cayley_dickson_tests
           nimblecas_core nimblecas_testing std_module)
 add_test(NAME cayley_dickson_tests COMMAND cayley_dickson_tests)
 
+add_executable(exact_complex_tests tests/exact_complex_tests.cpp)
+target_link_libraries(exact_complex_tests
+  PRIVATE nimblecas_exact_complex nimblecas_bigint nimblecas_bigrational
+          nimblecas_core nimblecas_testing std_module)
+add_test(NAME exact_complex_tests COMMAND exact_complex_tests)
+
 add_executable(euler_constants_tests tests/euler_constants_tests.cpp)
 target_link_libraries(euler_constants_tests
   PRIVATE nimblecas_euler_constants nimblecas_bigint nimblecas_bigfloat nimblecas_bigrational nimblecas_big_ball
@@ -7055,6 +7070,7 @@ nimblecas_add_fuzz(big_complex nimblecas_bigint nimblecas_bigfloat nimblecas_big
 nimblecas_add_fuzz(big_zeta nimblecas_bigint nimblecas_bigfloat nimblecas_bigrational nimblecas_big_ball nimblecas_big_complex nimblecas_diophantine nimblecas_special nimblecas_zeta_functions)
 nimblecas_add_fuzz(hadamard_products nimblecas_symbolic nimblecas_expr_operators nimblecas_bigfloat nimblecas_big_ball nimblecas_big_complex nimblecas_big_zeta nimblecas_entire_growth)
 nimblecas_add_fuzz(euler_constants nimblecas_bigint nimblecas_bigfloat nimblecas_bigrational nimblecas_big_ball nimblecas_big_complex nimblecas_big_zeta nimblecas_euler_products)
+nimblecas_add_fuzz(exact_complex nimblecas_bigint nimblecas_bigrational)
 nimblecas_add_fuzz(cayley_dickson nimblecas_fuzz_exact nimblecas_quaternion nimblecas_ratpoly nimblecas_bigrational nimblecas_bigint nimblecas_symbolic)
 nimblecas_add_fuzz(diffgeom nimblecas_tensor_algebra nimblecas_tensor nimblecas_diff
                    nimblecas_evalnum nimblecas_quadrature nimblecas_symbolic)
