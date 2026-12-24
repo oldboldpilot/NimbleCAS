@@ -3931,6 +3931,10 @@ target_link_libraries(dense_solvers_tests
   PRIVATE nimblecas_dense_solvers nimblecas_statbase nimblecas_core nimblecas_testing std_module)
 add_test(NAME dense_solvers_tests COMMAND dense_solvers_tests)
 
+add_executable(qr_updates_tests tests/qr_updates_tests.cpp)
+target_link_libraries(qr_updates_tests
+  PRIVATE nimblecas_qr_updates nimblecas_dense_matrix nimblecas_core nimblecas_testing std_module)
+add_test(NAME qr_updates_tests COMMAND qr_updates_tests)
 add_executable(grid_interpolation_tests tests/grid_interpolation_tests.cpp)
 target_link_libraries(grid_interpolation_tests
   PRIVATE nimblecas_grid_interpolation nimblecas_core nimblecas_testing std_module)
@@ -5206,6 +5210,14 @@ target_sources(nimblecas_chart_arguments PUBLIC
 target_sources(nimblecas_chart_arguments PRIVATE src/chart_arguments/chart_arguments.cpp)
 target_link_libraries(nimblecas_chart_arguments
   PUBLIC nimblecas_library nimblecas_charts std_module
+# ---- nimblecas.qr_updates : a QR factorization that follows changes of its matrix ----
+add_library(nimblecas_qr_updates ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_qr_updates PUBLIC
+  FILE_SET CXX_MODULES FILES src/qr_updates/qr_updates.cppm)
+target_sources(nimblecas_qr_updates PRIVATE src/qr_updates/qr_updates.cpp)
+target_link_libraries(nimblecas_qr_updates
+  PUBLIC nimblecas_dense_matrix nimblecas_core std_module)
+
   PRIVATE nimblecas_symbolic)
 add_library(nimblecas_graph_arguments ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_graph_arguments PUBLIC
@@ -7337,6 +7349,7 @@ target_link_libraries(simulation_tests
 add_test(NAME simulation_tests COMMAND simulation_tests)
 nimblecas_add_fuzz(simulation nimblecas_linear_systems nimblecas_symbolic)
 nimblecas_add_fuzz(jit nimblecas_symbolic nimblecas_evalnum)
+nimblecas_add_fuzz(qr_updates nimblecas_qr_updates nimblecas_dense_matrix)
 nimblecas_add_fuzz(celestial nimblecas_symbolic nimblecas_ratpoly nimblecas_powerseries nimblecas_vectorcalc nimblecas_bigrational nimblecas_dynamics nimblecas_mechanics nimblecas_evalnum nimblecas_railway)
 nimblecas_add_fuzz(probdist nimblecas_symbolic nimblecas_complex_expressions nimblecas_evalnum nimblecas_quadrature nimblecas_railway)
 nimblecas_add_fuzz(exotics nimblecas_pricing nimblecas_quadrature nimblecas_railway)

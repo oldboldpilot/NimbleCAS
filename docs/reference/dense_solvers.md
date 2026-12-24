@@ -126,3 +126,7 @@ const auto r = bounded_least_squares(a, b, {.lower = {0.0, 0.0, 0.0}, .upper = {
 `tests/fuzz/dense_solvers_fuzz.cpp` solves systems of integers whose solution is known and checks the error
 estimate. It compares the inertia with the sign of the determinant. It checks the conditions that define each
 kind of minimum.
+
+## See also
+
+[`qr_updates`](qr_updates.md)
