@@ -180,18 +180,26 @@ auto MoebiusMap::same_map(const MoebiusMap& other) const -> Result<bool> {
     // Proportional: every 2 x 2 minor of the two rows of coefficients is 0.
     const auto p = coefficients();
     const auto q = other.coefficients();
-    for (std::size_t i = 0; i < p.size(); ++i) {
-        for (std::size_t j = i + 1; j < p.size(); ++j) {
-            const auto minor = (Exact(p[i]) * q[j] - Exact(p[j]) * q[i]).r;
-            if (!minor) {
-                return make_error<bool>(minor.error());
+    return try_find_first(std::views::iota(0UZ, p.size()), [&](std::size_t i) -> Result<std::optional<bool>> {
+        return try_find_first(std::views::iota(i + 1, std::max<std::size_t>(i + 1, p.size())), [&](std::size_t j) -> Result<std::optional<std::optional<bool>>> {
+            return ((Exact(p[i]) * q[j] - Exact(p[j]) * q[i]).r).and_then([&](const auto& minor) -> Result<std::optional<std::optional<bool>>> {
+                if (!minor.is_zero()) {
+                    return false;
+                }
+                return {};
+            });
+        }).and_then([&](auto settled) -> Result<std::optional<bool>> {
+            if (settled) {
+                return *std::move(settled);
             }
-            if (!minor->is_zero()) {
-                return false;
-            }
+            return {};
+        });
+    }).and_then([&](auto decided) -> Result<bool> {
+        if (decided) {
+            return *std::move(decided);
         }
-    }
-    return true;
+        return true;
+    });
 }
 
 auto MoebiusMap::kind() const -> Result<MoebiusKind> {
@@ -435,73 +443,66 @@ auto SchwarzChristoffel::make(std::span<const std::complex<double>> vertices) ->
     }
     SchwarzChristoffel map;
     map.vertices_.assign_range(vertices);
-    for (const double t : *turns) {
+    return try_for_each(*turns, [&](const double t) -> Result<void> {
         map.powers_.push_back(-t);
-        const auto rule = gauss_jacobi(kRulePoints, 0.0, -t);
-        if (!rule) {
-            return make_error<SchwarzChristoffel>(rule.error());
-        }
-        map.rules_.push_back({rule->nodes, rule->weights});
-    }
-    const auto plain = gauss_legendre(kRulePoints);
-    if (!plain) {
-        return make_error<SchwarzChristoffel>(plain.error());
-    }
-    map.rules_.push_back({plain->nodes, plain->weights});
-    const auto place = [&](std::span<const double> free) {
-        map.prevertices_ = angles_of(free, n) | std::views::transform([](double a) { return std::polar(1.0, a); }) | std::ranges::to<std::vector<C>>();
-        map.prevertices_.back() = 1.0;
-    };
-    const auto side = [&](std::size_t j, std::size_t k) {
-        const C a = map.prevertices_.at(j);
-        const C b = map.prevertices_.at(k);
-        const C middle = (a + b) / 2.0;
-        return map.integral(a, j, middle) - map.integral(b, k, middle);
-    };
-    const auto length = [&](std::size_t j, std::size_t k) { return std::abs(map.vertices_.at(k) - map.vertices_.at(j)); };
-    if (n > 3) {
-        // The sides from the last corner to number 0, and on to number n - 3, in the ratios of the polygon.
-        const nlsolve::ResidualFn residual = [&](std::span<const double> free) {
-            place(free);
-            const double unit = std::abs(side(n - 1, 0)) / length(n - 1, 0);
-            std::vector<double> out;
-            for (std::size_t k = 0; k + 3 < n; ++k) {
-                out.push_back(std::log(std::abs(side(k, k + 1)) / (unit * length(k, k + 1))));
-            }
-            return out;
+        return gauss_jacobi(kRulePoints, 0.0, -t).transform([&](const auto& rule) { map.rules_.push_back({rule.nodes, rule.weights}); });
+    }).and_then([&] { return gauss_legendre(kRulePoints); }).and_then([&](const auto& plain) -> Result<SchwarzChristoffel> {
+        map.rules_.push_back({plain.nodes, plain.weights});
+        const auto place = [&](std::span<const double> free) {
+            map.prevertices_ = angles_of(free, n) | std::views::transform([](double a) { return std::polar(1.0, a); }) | std::ranges::to<std::vector<C>>();
+            map.prevertices_.back() = 1.0;
         };
-        const std::vector<double> start(n - 3, 0.0);
-        const auto found = nlsolve::newton(residual, start, {.tol = 1e-12, .max_iter = 60, .central_diff = true});
-        if (!found) {
-            return make_error<SchwarzChristoffel>(MathError::not_converged);
+        const auto side = [&](std::size_t j, std::size_t k) {
+            const C a = map.prevertices_.at(j);
+            const C b = map.prevertices_.at(k);
+            const C middle = (a + b) / 2.0;
+            return map.integral(a, j, middle) - map.integral(b, k, middle);
+        };
+        const auto length = [&](std::size_t j, std::size_t k) { return std::abs(map.vertices_.at(k) - map.vertices_.at(j)); };
+        if (n > 3) {
+            // The sides from the last corner to number 0, and on to number n - 3, in the ratios of the polygon.
+            const nlsolve::ResidualFn residual = [&](std::span<const double> free) {
+                place(free);
+                const double unit = std::abs(side(n - 1, 0)) / length(n - 1, 0);
+                std::vector<double> out;
+                for (std::size_t k = 0; k + 3 < n; ++k) {
+                    out.push_back(std::log(std::abs(side(k, k + 1)) / (unit * length(k, k + 1))));
+                }
+                return out;
+            };
+            const std::vector<double> start(n - 3, 0.0);
+            const auto found = nlsolve::newton(residual, start, {.tol = 1e-12, .max_iter = 60, .central_diff = true});
+            if (!found) {
+                return make_error<SchwarzChristoffel>(MathError::not_converged);
+            }
+            place(found->x);  // the check below decides, not the stopping test
+        } else {
+            place({});
         }
-        place(found->x);  // the check below decides, not the stopping test
-    } else {
-        place({});
-    }
-    // Closer points than this lose the digits that the map needs. A distance that is not a number is refused, too.
-    C last = map.prevertices_.back();
-    for (const C p : map.prevertices_) {
-        if (!(std::abs(p - last) > 1e-9)) {
-            return make_error<SchwarzChristoffel>(MathError::not_converged);
+        // Closer points than this lose the digits that the map needs. A distance that is not a number is refused, too.
+        C last = map.prevertices_.back();
+        for (const C p : map.prevertices_) {
+            if (!(std::abs(p - last) > 1e-9)) {
+                return make_error<SchwarzChristoffel>(MathError::not_converged);
+            }
+            last = p;
         }
-        last = p;
-    }
-    const C first = side(n - 1, 0);
-    map.scale_ = (map.vertices_.front() - map.vertices_.back()) / first;
-    const C one{1.0, 0.0};
-    map.centre_ = map.vertices_.back() + map.scale_ * map.integral(one, n - 1, 0.0);
-    double size = 0.0;
-    for (std::size_t k = 0; k < n; ++k) {
-        const C image = map.centre_ - map.scale_ * map.integral(map.prevertices_[k], k, 0.0);
-        const double error = std::abs(image - map.vertices_[k]);
-        if (!std::isfinite(error)) {
-            return make_error<SchwarzChristoffel>(MathError::not_converged);
+        const C first = side(n - 1, 0);
+        map.scale_ = (map.vertices_.front() - map.vertices_.back()) / first;
+        const C one{1.0, 0.0};
+        map.centre_ = map.vertices_.back() + map.scale_ * map.integral(one, n - 1, 0.0);
+        double size = 0.0;
+        for (std::size_t k = 0; k < n; ++k) {
+            const C image = map.centre_ - map.scale_ * map.integral(map.prevertices_[k], k, 0.0);
+            const double error = std::abs(image - map.vertices_[k]);
+            if (!std::isfinite(error)) {
+                return make_error<SchwarzChristoffel>(MathError::not_converged);
+            }
+            map.accuracy_ = std::max(map.accuracy_, error);
+            size = std::max(size, length(0, k));
         }
-        map.accuracy_ = std::max(map.accuracy_, error);
-        size = std::max(size, length(0, k));
-    }
-    return map.accuracy_ <= 1e-8 * size ? Result<SchwarzChristoffel>{std::move(map)} : make_error<SchwarzChristoffel>(MathError::not_converged);
+        return map.accuracy_ <= 1e-8 * size ? Result<SchwarzChristoffel>{std::move(map)} : make_error<SchwarzChristoffel>(MathError::not_converged);
+    });
 }
 
 auto SchwarzChristoffel::prevertices() const -> std::span<const std::complex<double>> { return prevertices_; }

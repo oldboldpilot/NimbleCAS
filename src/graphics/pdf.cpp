@@ -78,143 +78,141 @@ private:
 }  // namespace
 
 auto to_pdf(const Scene& scene) -> Result<std::string> {
-    const auto list = flatten(scene);
-    if (!list) {
-        return make_error<std::string>(list.error());
-    }
-    Objects objects;
-    const std::size_t catalog = objects.reserve();
-    const std::size_t pages = objects.reserve();
-    const std::size_t page = objects.reserve();
-    const std::size_t helvetica =
-        objects.add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");
-    const std::size_t symbol = objects.add("<< /Type /Font /Subtype /Type1 /BaseFont /Symbol >>");
+    return flatten(scene).and_then([&](const auto& list) -> Result<std::string> {
+        Objects objects;
+        const std::size_t catalog = objects.reserve();
+        const std::size_t pages = objects.reserve();
+        const std::size_t page = objects.reserve();
+        const std::size_t helvetica =
+            objects.add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");
+        const std::size_t symbol = objects.add("<< /Type /Font /Subtype /Type1 /BaseFont /Symbol >>");
 
-    std::vector<std::pair<std::uint8_t, std::uint8_t>> alphas;
-    const auto transparency = [&](std::uint8_t fill, std::uint8_t stroke) {
-        const std::pair key{fill, stroke};
-        auto found = std::ranges::find(alphas, key);
-        if (found == alphas.end()) {
-            alphas.push_back(key);
-            found = std::prev(alphas.end());
+        std::vector<std::pair<std::uint8_t, std::uint8_t>> alphas;
+        const auto transparency = [&](std::uint8_t fill, std::uint8_t stroke) {
+            const std::pair key{fill, stroke};
+            auto found = std::ranges::find(alphas, key);
+            if (found == alphas.end()) {
+                alphas.push_back(key);
+                found = std::prev(alphas.end());
+            }
+            return std::format("/G{} gs\n", found - alphas.begin());
+        };
+
+        const std::int64_t height = list.height;
+        const auto point = [&](Spot p) { return decimal(p.x) + " " + decimal(height - p.y); };
+        std::string content = "1 J 1 j\n";
+        std::string images;
+        std::size_t image_count = 0;
+        if (const auto& back = list.background) {
+            content += std::format("{} rg 0 0 {} {} re f\n", color_operands(*back), decimal(list.width), decimal(height));
         }
-        return std::format("/G{} gs\n", found - alphas.begin());
-    };
-
-    const std::int64_t height = list->height;
-    const auto point = [&](Spot p) { return decimal(p.x) + " " + decimal(height - p.y); };
-    std::string content = "1 J 1 j\n";
-    std::string images;
-    std::size_t image_count = 0;
-    if (const auto& back = list->background) {
-        content += std::format("{} rg 0 0 {} {} re f\n", color_operands(*back), decimal(list->width), decimal(height));
-    }
-    for (const Item& item : list->items) {
-        content += "q\n";
-        if (const auto path = get_ref<PathItem>(item)) {
-            const Style& style = path->get().style;
-            const std::uint8_t fill = style.fill ? style.fill->a : 255;
-            const std::uint8_t stroke = style.stroke ? style.stroke->a : 255;
-            if (fill != 255 || stroke != 255) {
-                content += transparency(fill, stroke);
-            }
-            if (style.fill) {
-                content += color_operands(*style.fill) + " rg\n";
-            }
-            if (style.stroke) {
-                content += color_operands(*style.stroke) + " RG " + decimal(quantize(style.width)) + " w\n";
-                if (!style.dash.empty()) {
-                    content += "[";
-                    for (const double d : style.dash) {
-                        content += decimal(quantize(d)) + " ";
+        for (const Item& item : list.items) {
+            content += "q\n";
+            if (const auto path = get_ref<PathItem>(item)) {
+                const Style& style = path->get().style;
+                const std::uint8_t fill = style.fill ? style.fill->a : 255;
+                const std::uint8_t stroke = style.stroke ? style.stroke->a : 255;
+                if (fill != 255 || stroke != 255) {
+                    content += transparency(fill, stroke);
+                }
+                if (style.fill) {
+                    content += color_operands(*style.fill) + " rg\n";
+                }
+                if (style.stroke) {
+                    content += color_operands(*style.stroke) + " RG " + decimal(quantize(style.width)) + " w\n";
+                    if (!style.dash.empty()) {
+                        content += "[";
+                        for (const double d : style.dash) {
+                            content += decimal(quantize(d)) + " ";
+                        }
+                        content += "] 0 d\n";
                     }
-                    content += "] 0 d\n";
                 }
-            }
-            for (const FlatStep& s : path->get().steps) {
-                switch (s.kind) {
-                    case Step::move: content += point(s.to) + " m\n"; break;
-                    case Step::line: content += point(s.to) + " l\n"; break;
-                    case Step::cubic:
-                        content += point(s.first) + " " + point(s.second) + " " + point(s.to) + " c\n";
-                        break;
-                    case Step::close: content += "h\n"; break;
+                for (const FlatStep& s : path->get().steps) {
+                    switch (s.kind) {
+                        case Step::move: content += point(s.to) + " m\n"; break;
+                        case Step::line: content += point(s.to) + " l\n"; break;
+                        case Step::cubic:
+                            content += point(s.first) + " " + point(s.second) + " " + point(s.to) + " c\n";
+                            break;
+                        case Step::close: content += "h\n"; break;
+                    }
                 }
-            }
-            const bool odd = style.even_odd;
-            content += style.fill && style.stroke ? (odd ? "B*\n" : "B\n") : style.fill ? (odd ? "f*\n" : "f\n") : "S\n";
-        } else if (const auto text = get_ref<TextItem>(item)) {
-            const TextItem& t = text->get();
-            if (t.color.a != 255) {
-                content += transparency(t.color.a, t.color.a);
-            }
-            double width = 0.0;
-            for (const char32_t c : t.text) {
-                width += advance_width(c) * t.size / 1000.0;
-            }
-            const double shift = t.anchor == Anchor::start ? 0.0 : t.anchor == Anchor::middle ? width / 2.0 : width;
-            const double turn = t.angle * std::numbers::pi / 180.0;
-            const double cosine = std::cos(turn);
-            const double sine = std::sin(turn);
-            const double x = static_cast<double>(t.at.x) / 100.0 - shift * cosine;
-            const double y = static_cast<double>(height - t.at.y) / 100.0 - shift * sine;
-            content += color_operands(t.color) + " rg\nBT\n";
-            content += std::format("{} {} {} {} {} {} Tm\n", fixed4(cosine), fixed4(sine), fixed4(-sine),
-                                   fixed4(cosine), fixed4(x), fixed4(y));
-            // Runs of one font, as hexadecimal strings, which need no escaping.
-            int font = 0;
-            std::string run;
-            const auto flush = [&] {
-                if (!run.empty()) {
-                    content += std::format("/F{} {} Tf <{}> Tj\n", font, decimal(quantize(t.size)), run);
-                    run.clear();
+                const bool odd = style.even_odd;
+                content += style.fill && style.stroke ? (odd ? "B*\n" : "B\n") : style.fill ? (odd ? "f*\n" : "f\n") : "S\n";
+            } else if (const auto text = get_ref<TextItem>(item)) {
+                const TextItem& t = text->get();
+                if (t.color.a != 255) {
+                    content += transparency(t.color.a, t.color.a);
                 }
-            };
-            for (const char32_t c : t.text) {
-                const auto [wanted, code] = encode_glyph(c);
-                if (wanted != font) {
-                    flush();
-                    font = wanted;
+                double width = 0.0;
+                for (const char32_t c : t.text) {
+                    width += advance_width(c) * t.size / 1000.0;
                 }
-                run += std::format("{:02X}", code);
+                const double shift = t.anchor == Anchor::start ? 0.0 : t.anchor == Anchor::middle ? width / 2.0 : width;
+                const double turn = t.angle * std::numbers::pi / 180.0;
+                const double cosine = std::cos(turn);
+                const double sine = std::sin(turn);
+                const double x = static_cast<double>(t.at.x) / 100.0 - shift * cosine;
+                const double y = static_cast<double>(height - t.at.y) / 100.0 - shift * sine;
+                content += color_operands(t.color) + " rg\nBT\n";
+                content += std::format("{} {} {} {} {} {} Tm\n", fixed4(cosine), fixed4(sine), fixed4(-sine),
+                                       fixed4(cosine), fixed4(x), fixed4(y));
+                // Runs of one font, as hexadecimal strings, which need no escaping.
+                int font = 0;
+                std::string run;
+                const auto flush = [&] {
+                    if (!run.empty()) {
+                        content += std::format("/F{} {} Tf <{}> Tj\n", font, decimal(quantize(t.size)), run);
+                        run.clear();
+                    }
+                };
+                for (const char32_t c : t.text) {
+                    const auto [wanted, code] = encode_glyph(c);
+                    if (wanted != font) {
+                        flush();
+                        font = wanted;
+                    }
+                    run += std::format("{:02X}", code);
+                }
+                flush();
+                content += "ET\n";
+            } else {
+                const ImageItem& image = std::get<ImageItem>(item);
+                std::string rgb;
+                std::string alpha;
+                for (const Color& c : image.pixels) {
+                    rgb += {static_cast<char>(c.r), static_cast<char>(c.g), static_cast<char>(c.b)};
+                    alpha.push_back(static_cast<char>(c.a));
+                }
+                std::string dictionary = std::format(
+                    "/Type /XObject /Subtype /Image /Width {} /Height {} /BitsPerComponent 8", image.columns, image.rows);
+                std::string mask;
+                if (std::ranges::any_of(image.pixels, [](const Color& c) { return c.a != 255; })) {
+                    mask = std::format(" /SMask {} 0 R", objects.stream(dictionary + " /ColorSpace /DeviceGray", alpha));
+                }
+                const std::size_t number = objects.stream(dictionary + " /ColorSpace /DeviceRGB" + mask, rgb);
+                images += std::format("/I{} {} 0 R ", image_count, number);
+                content += std::format("{} 0 0 {} {} cm /I{} Do\n", decimal(image.extent.x), decimal(image.extent.y),
+                                       point({image.corner.x, image.corner.y + image.extent.y}), image_count);
+                ++image_count;
             }
-            flush();
-            content += "ET\n";
-        } else {
-            const ImageItem& image = std::get<ImageItem>(item);
-            std::string rgb;
-            std::string alpha;
-            for (const Color& c : image.pixels) {
-                rgb += {static_cast<char>(c.r), static_cast<char>(c.g), static_cast<char>(c.b)};
-                alpha.push_back(static_cast<char>(c.a));
-            }
-            std::string dictionary = std::format(
-                "/Type /XObject /Subtype /Image /Width {} /Height {} /BitsPerComponent 8", image.columns, image.rows);
-            std::string mask;
-            if (std::ranges::any_of(image.pixels, [](const Color& c) { return c.a != 255; })) {
-                mask = std::format(" /SMask {} 0 R", objects.stream(dictionary + " /ColorSpace /DeviceGray", alpha));
-            }
-            const std::size_t number = objects.stream(dictionary + " /ColorSpace /DeviceRGB" + mask, rgb);
-            images += std::format("/I{} {} 0 R ", image_count, number);
-            content += std::format("{} 0 0 {} {} cm /I{} Do\n", decimal(image.extent.x), decimal(image.extent.y),
-                                   point({image.corner.x, image.corner.y + image.extent.y}), image_count);
-            ++image_count;
+            content += "Q\n";
         }
-        content += "Q\n";
-    }
-    const std::size_t stream = objects.stream("", content);
-    std::string states;
-    std::size_t k = 0;
-    for (const auto& [fill, stroke] : alphas) {
-        states += std::format("/G{} << /ca {} /CA {} >> ", k++, fixed4(fill / 255.0), fixed4(stroke / 255.0));
-    }
-    objects.set(catalog, std::format("<< /Type /Catalog /Pages {} 0 R >>", pages));
-    objects.set(pages, std::format("<< /Type /Pages /Kids [{} 0 R] /Count 1 >>", page));
-    objects.set(page, std::format("<< /Type /Page /Parent {} 0 R /MediaBox [0 0 {} {}] /Contents {} 0 R /Resources "
-                                  "<< /Font << /F1 {} 0 R /F2 {} 0 R >> /ExtGState << {}>> /XObject << {}>> >> >>",
-                                  pages, decimal(list->width), decimal(height), stream, helvetica, symbol, states,
-                                  images));
-    return objects.file();
+        const std::size_t stream = objects.stream("", content);
+        std::string states;
+        std::size_t k = 0;
+        for (const auto& [fill, stroke] : alphas) {
+            states += std::format("/G{} << /ca {} /CA {} >> ", k++, fixed4(fill / 255.0), fixed4(stroke / 255.0));
+        }
+        objects.set(catalog, std::format("<< /Type /Catalog /Pages {} 0 R >>", pages));
+        objects.set(pages, std::format("<< /Type /Pages /Kids [{} 0 R] /Count 1 >>", page));
+        objects.set(page, std::format("<< /Type /Page /Parent {} 0 R /MediaBox [0 0 {} {}] /Contents {} 0 R /Resources "
+                                      "<< /Font << /F1 {} 0 R /F2 {} 0 R >> /ExtGState << {}>> /XObject << {}>> >> >>",
+                                      pages, decimal(list.width), decimal(height), stream, helvetica, symbol, states,
+                                      images));
+        return objects.file();
+    });
 }
 
 }  // namespace nimblecas::graphics

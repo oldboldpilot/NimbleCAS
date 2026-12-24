@@ -31,11 +31,7 @@ namespace {
 }
 
 [[nodiscard]] auto narrow(const BigRational& v) -> Result<Rational> {
-    auto p = BigRationalPoly::constant(v).to_ratpoly();
-    if (!p) {
-        return make_error<Rational>(p.error());
-    }
-    return p->coefficient(0);
+    return BigRationalPoly::constant(v).to_ratpoly().and_then([&](const auto& p) -> Result<Rational> { return p.coefficient(0); });
 }
 
 // A positive multiple of q with integer coefficients and no common factor: it has the signs of q,
@@ -44,31 +40,22 @@ using Integers = std::vector<BigInt>;
 
 [[nodiscard]] auto primitive(const BigRationalPoly& q) -> Result<Integers> {
     BigInt lcm = BigInt::from_u64(1);
-    for (const BigRational& c : q.coefficients()) {
-        auto next = lcm.multiply(c.denominator()).divide(BigInt::gcd(lcm, c.denominator()));
-        if (!next) {
-            return make_error<Integers>(next.error());
-        }
-        lcm = *std::move(next);
-    }
-    Integers out;
-    BigInt common;
-    for (const BigRational& c : q.coefficients()) {
-        auto factor = lcm.divide(c.denominator());
-        if (!factor) {
-            return make_error<Integers>(factor.error());
-        }
-        out.push_back(c.numerator().multiply(*factor));
-        common = BigInt::gcd(common, out.back());
-    }
-    for (BigInt& c : out) {
-        auto reduced = c.divide(common);
-        if (!reduced) {
-            return make_error<Integers>(reduced.error());
-        }
-        c = *std::move(reduced);
-    }
-    return out;
+    return try_for_each(q.coefficients(), [&](const BigRational& c) -> Result<void> {
+        return lcm.multiply(c.denominator()).divide(BigInt::gcd(lcm, c.denominator())).transform(assign_to(lcm));
+    }).and_then([&]() -> Result<Integers> {
+        Integers out;
+        BigInt common;
+        return try_for_each(q.coefficients(), [&](const BigRational& c) -> Result<void> {
+            return lcm.divide(c.denominator()).transform([&](const auto& factor) {
+                out.push_back(c.numerator().multiply(factor));
+                common = BigInt::gcd(common, out.back());
+            });
+        }).and_then([&]() -> Result<Integers> {
+            return try_for_each(out, [&](BigInt& c) -> Result<void> {
+                return c.divide(common).transform(assign_to(c));
+            }).and_then([&]() -> Result<Integers> { return std::move(out); });
+        });
+    });
 }
 
 [[nodiscard]] auto from_integers(const Integers& q) -> BigRationalPoly {
@@ -85,14 +72,9 @@ using Integers = std::vector<BigInt>;
     for (const BigInt& c : q) {
         common = BigInt::gcd(common, c);
     }
-    for (BigInt& c : q) {
-        auto reduced = c.divide(common);
-        if (!reduced) {
-            return make_error<Integers>(reduced.error());
-        }
-        c = *std::move(reduced);
-    }
-    return q;
+    return try_for_each(q, [&](BigInt& c) -> Result<void> {
+        return c.divide(common).transform(assign_to(c));
+    }).and_then([&]() -> Result<Integers> { return q; });
 }
 
 // A positive multiple of -(a mod b), primitive; empty when b divides a. Integer arithmetic
@@ -121,23 +103,20 @@ using Integers = std::vector<BigInt>;
 // p, p' and the negated remainders, down to a constant or to gcd(p, p').
 [[nodiscard]] auto chain_of(const BigRationalPoly& p) -> Result<std::vector<Integers>> {
     using Out = std::vector<Integers>;
-    auto first = primitive(p);
-    auto second = primitive(p.derivative());
-    if (!first || !second) {
-        return make_error<Out>(!first ? first.error() : second.error());
-    }
-    Out seq{*std::move(first), *std::move(second)};
-    while (seq.back().size() > 1) {
-        auto next = negated_remainder(*std::prev(seq.end(), 2), seq.back());
-        if (!next) {
-            return make_error<Out>(next.error());
-        }
-        if (next->empty()) {
-            break;
-        }
-        seq.push_back(*std::move(next));
-    }
-    return seq;
+    return zip_results(primitive(p), primitive(p.derivative())).and_then(unpacked([&](auto first, auto second) -> Result<Out> {
+        Out seq{std::move(first), std::move(second)};
+        bool done = false;
+        return try_repeat([&] { return !done && seq.back().size() > 1; }, [&]() -> Result<void> {
+            return negated_remainder(*std::prev(seq.end(), 2), seq.back()).and_then([&](auto next) -> Result<void> {
+                if (next.empty()) {
+                    done = true;
+                    return {};
+                }
+                seq.push_back(std::move(next));
+                return {};
+            });
+        }).and_then([&]() -> Result<Out> { return std::move(seq); });
+    }));
 }
 
 // The sign of q(x): that of sum c_i n^i d^(deg-i) for x = n/d, d > 0.
@@ -154,14 +133,9 @@ using Integers = std::vector<BigInt>;
 [[nodiscard]] auto primitives(const std::vector<BigRationalPoly>& seq)
     -> Result<std::vector<Integers>> {
     std::vector<Integers> out;
-    for (const BigRationalPoly& q : seq) {
-        auto p = primitive(q);
-        if (!p) {
-            return make_error<std::vector<Integers>>(p.error());
-        }
-        out.push_back(*std::move(p));
-    }
-    return out;
+    return try_for_each(seq, [&](const BigRationalPoly& q) -> Result<void> {
+        return primitive(q).transform([&](auto p) { out.push_back(std::move(p)); });
+    }).and_then([&]() -> Result<std::vector<Integers>> { return std::move(out); });
 }
 
 // Sign variations of the sequence at x, zeros ignored.
@@ -192,17 +166,14 @@ using Integers = std::vector<BigInt>;
 [[nodiscard]] auto cauchy_bound(const BigRationalPoly& p) -> Result<BigRational> {
     const BigRational lead = p.leading_coefficient();
     BigRational m = big(0);
-    for (std::int64_t i = 0; i < p.degree(); ++i) {
-        auto r = p.coefficient(static_cast<std::size_t>(i)).divide(lead);
-        if (!r) {
-            return r;
-        }
-        const BigRational a = r->sign() < 0 ? r->negate() : *r;
-        if (a > m) {
-            m = a;
-        }
-    }
-    return m.add(big(1));
+    return try_for_each(std::views::iota(std::int64_t{0}, std::max<std::int64_t>(0, p.degree())), [&](std::int64_t i) -> Result<void> {
+        return p.coefficient(static_cast<std::size_t>(i)).divide(lead).transform([&](const auto& r) {
+            const BigRational a = r.sign() < 0 ? r.negate() : r;
+            if (a > m) {
+                m = a;
+            }
+        });
+    }).and_then([&]() -> Result<BigRational> { return m.add(big(1)); });
 }
 
 [[nodiscard]] auto midpoint(const BigRational& a, const BigRational& b) -> Result<BigRational> {
@@ -218,27 +189,12 @@ auto sturm_sequence(const BigRationalPoly& p) -> Result<std::vector<BigRationalP
     if (!within_budget(p)) {
         return make_error<std::vector<BigRationalPoly>>(MathError::not_implemented);
     }
-    auto chain = chain_of(p);
-    if (!chain) {
-        return make_error<std::vector<BigRationalPoly>>(chain.error());
-    }
-    if (chain->back().size() > 1) {
-        // A repeated root: the chain of the square-free part p / gcd(p, p') has the same
-        // distinct roots and is a genuine Sturm chain.
-        auto dm = p.divide(from_integers(chain->back()));
-        if (!dm) {
-            return make_error<std::vector<BigRationalPoly>>(dm.error());
-        }
-        chain = chain_of(dm->quotient);
-        if (!chain) {
-            return make_error<std::vector<BigRationalPoly>>(chain.error());
-        }
-    }
-    std::vector<BigRationalPoly> seq;
-    for (const Integers& q : *chain) {
-        seq.push_back(from_integers(q));
-    }
-    return seq;
+    // At a repeated root the chain of the square-free part p / gcd(p, p') has the same distinct roots and is a
+    // genuine Sturm chain.
+    const auto genuine = [&](std::vector<Integers> chain) {
+        return chain.back().size() > 1 ? p.divide(from_integers(chain.back())).and_then([](const BigRatPolyDivMod& d) { return chain_of(d.quotient); }) : Result<std::vector<Integers>>{std::move(chain)};
+    };
+    return chain_of(p).and_then(genuine).transform([](const std::vector<Integers>& chain) { return chain | std::views::transform(from_integers) | std::ranges::to<std::vector>(); });
 }
 
 auto count_real_roots(const BigRationalPoly& p, const BigRational& a, const BigRational& b)
@@ -246,53 +202,36 @@ auto count_real_roots(const BigRationalPoly& p, const BigRational& a, const BigR
     if (!(a < b)) {
         return make_error<std::size_t>(MathError::domain_error);
     }
-    auto seq = sturm_sequence(p);
-    if (!seq) {
-        return make_error<std::size_t>(seq.error());
-    }
-    auto signs = primitives(*seq);
-    if (!signs) {
-        return make_error<std::size_t>(signs.error());
-    }
-    return count_with(*signs, a, b);
+    return sturm_sequence(p).and_then([&](const auto& seq) { return primitives(seq); }).and_then([&](const auto& signs) -> Result<std::size_t> { return count_with(signs, a, b); });
 }
 
 auto isolate_real_roots(const BigRationalPoly& p) -> Result<std::vector<RootInterval>> {
     using Out = std::vector<RootInterval>;
-    auto seq = sturm_sequence(p);
-    if (!seq) {
-        return make_error<Out>(seq.error());
-    }
-    auto bound = cauchy_bound(p);
-    if (!bound) {
-        return make_error<Out>(bound.error());
-    }
-    auto signs = primitives(*seq);
-    if (!signs) {
-        return make_error<Out>(signs.error());
-    }
-    Out out;
-    // Explicit work stack of half-open intervals, processed left to right.
-    std::vector<RootInterval> stack{{bound->negate(), *bound}};
-    while (!stack.empty()) {
-        const RootInterval iv = stack.back();
-        stack.pop_back();
-        const std::size_t n = count_with(*signs, iv.lo, iv.hi);
-        if (n == 0) {
-            continue;
-        }
-        if (n == 1) {
-            out.push_back(iv);
-            continue;
-        }
-        auto mid = midpoint(iv.lo, iv.hi);
-        if (!mid) {
-            return make_error<Out>(mid.error());
-        }
-        stack.push_back({*mid, iv.hi});  // right half processed after the left half
-        stack.push_back({iv.lo, *mid});
-    }
-    return out;
+    return sturm_sequence(p).and_then([&](const auto& seq) -> Result<Out> {
+        return cauchy_bound(p).and_then([&](const auto& bound) -> Result<Out> {
+            return primitives(seq).and_then([&](const auto& signs) -> Result<Out> {
+                Out out;
+                // Explicit work stack of half-open intervals, processed left to right.
+                std::vector<RootInterval> stack{{bound.negate(), bound}};
+                return try_repeat([&] { return !stack.empty(); }, [&]() -> Result<void> {
+                    const RootInterval iv = stack.back();
+                    stack.pop_back();
+                    const std::size_t n = count_with(signs, iv.lo, iv.hi);
+                    if (n == 0) {
+                        return {};
+                    }
+                    if (n == 1) {
+                        out.push_back(iv);
+                        return {};
+                    }
+                    return midpoint(iv.lo, iv.hi).transform([&](const auto& mid) {
+                        stack.push_back({mid, iv.hi});  // right half processed after the left half
+                        stack.push_back({iv.lo, mid});
+                    });
+                }).and_then([&]() -> Result<Out> { return std::move(out); });
+            });
+        });
+    });
 }
 
 auto refine_root(const BigRationalPoly& p, const RootInterval& iv, const BigRational& width)
@@ -300,46 +239,45 @@ auto refine_root(const BigRationalPoly& p, const RootInterval& iv, const BigRati
     if (width.sign() <= 0 || iv.hi < iv.lo) {
         return make_error<RootInterval>(MathError::domain_error);
     }
-    auto seq = sturm_sequence(p);
-    if (!seq) {
-        return make_error<RootInterval>(seq.error());
-    }
-    auto signs = primitives(*seq);
-    if (!signs) {
-        return make_error<RootInterval>(signs.error());
-    }
-    const Integers& squarefree = signs->front();
-    RootInterval cur = iv;
-    if (cur.lo == cur.hi) {
-        if (sign_at(squarefree, cur.lo) != 0) {
-            return make_error<RootInterval>(MathError::domain_error);
+    return sturm_sequence(p).and_then([&](const auto& seq) { return primitives(seq); }).and_then([&](const auto& signs) -> Result<RootInterval> {
+        const Integers& squarefree = signs.front();
+        RootInterval cur = iv;
+        if (cur.lo == cur.hi) {
+            if (sign_at(squarefree, cur.lo) != 0) {
+                return make_error<RootInterval>(MathError::domain_error);
+            }
+            return std::move(cur);  // already exact
         }
-        return cur;  // already exact
-    }
-    if (count_with(*signs, cur.lo, cur.hi) != 1) {
-        return make_error<RootInterval>(MathError::domain_error);  // not an isolating interval
-    }
-    const auto reach = BigRational::from_bigint(BigInt::from_u64(2).pow(kMaxRefineSteps));
-    if (cur.hi.subtract(cur.lo) > width.multiply(reach)) {
-        return make_error<RootInterval>(MathError::not_implemented);
-    }
-    // The one root is simple and inside (lo, hi], so the sign at hi decides each bisection.
-    const int at_hi = sign_at(squarefree, cur.hi);
-    if (at_hi == 0) {
-        return RootInterval{cur.hi, cur.hi};
-    }
-    while (cur.hi.subtract(cur.lo) > width) {
-        auto mid = midpoint(cur.lo, cur.hi);
-        if (!mid) {
-            return make_error<RootInterval>(mid.error());
+        if (count_with(signs, cur.lo, cur.hi) != 1) {
+            return make_error<RootInterval>(MathError::domain_error);  // not an isolating interval
         }
-        const int at_mid = sign_at(squarefree, *mid);
-        if (at_mid == 0) {
-            return RootInterval{*mid, *mid};  // the root is exactly rational
+        const auto reach = BigRational::from_bigint(BigInt::from_u64(2).pow(kMaxRefineSteps));
+        if (cur.hi.subtract(cur.lo) > width.multiply(reach)) {
+            return make_error<RootInterval>(MathError::not_implemented);
         }
-        (at_mid == at_hi ? cur.hi : cur.lo) = *mid;
-    }
-    return cur;
+        // The one root is simple and inside (lo, hi], so the sign at hi decides each bisection.
+        const int at_hi = sign_at(squarefree, cur.hi);
+        if (at_hi == 0) {
+            return RootInterval{cur.hi, cur.hi};
+        }
+        std::optional<Result<RootInterval>> decided;
+        return try_repeat([&] { return !decided && cur.hi.subtract(cur.lo) > width; }, [&]() -> Result<void> {
+            return midpoint(cur.lo, cur.hi).and_then([&](const auto& mid) -> Result<void> {
+                const int at_mid = sign_at(squarefree, mid);
+                if (at_mid == 0) {
+                    decided = RootInterval{mid, mid};
+                    return {};  // the root is exactly rational
+                }
+                (at_mid == at_hi ? cur.hi : cur.lo) = mid;
+                return {};
+            });
+        }).and_then([&]() -> Result<RootInterval> {
+            if (decided) {
+                return *std::move(decided);
+            }
+            return std::move(cur);
+        });
+    });
 }
 
 }  // namespace nimblecas
@@ -362,12 +300,8 @@ auto evaluate(const RationalPoly& p, const Rational& x) -> Result<Rational> {
     if (p.degree() > 4096) {
         return make_error<Rational>(MathError::not_implemented);
     }
-    auto value = BigRationalPoly::from_ratpoly(p).evaluate(
-        BigRationalPoly::from_ratpoly(RationalPoly::constant(x)).coefficient(0));
-    if (!value) {
-        return make_error<Rational>(value.error());
-    }
-    return narrow(*value);
+    return BigRationalPoly::from_ratpoly(p).evaluate(
+        BigRationalPoly::from_ratpoly(RationalPoly::constant(x)).coefficient(0)).and_then([&](const auto& value) -> Result<Rational> { return narrow(value); });
 }
 
 auto rational_roots(const RationalPoly& p)
@@ -385,31 +319,23 @@ auto rational_roots(const RationalPoly& p)
 
     // The linear factors over Q are the rational roots. Modular factorization keeps its
     // numbers small, which a Sturm chain of high degree does not.
-    auto factors = factor_over_Q(BigRationalPoly::from_ratpoly(p));
-    if (!factors) {
-        return make_error<Roots>(factors.error());
-    }
-    std::vector<std::pair<BigRational, std::int64_t>> found;
-    for (const auto& [factor, multiplicity] : *factors) {
-        if (factor.degree() != 1) {
-            continue;
-        }
-        auto root = factor.coefficient(0).negate().divide(factor.coefficient(1));
-        if (!root) {
-            return make_error<Roots>(root.error());
-        }
-        found.emplace_back(*std::move(root), multiplicity);
-    }
-    std::ranges::sort(found, [](const auto& x, const auto& y) { return x.first < y.first; });
-    Roots roots;
-    for (const auto& [value, multiplicity] : found) {
-        auto r = narrow(value);
-        if (!r) {
-            return make_error<Roots>(r.error());
-        }
-        roots.emplace_back(*r, multiplicity);
-    }
-    return roots;
+    return factor_over_Q(BigRationalPoly::from_ratpoly(p)).and_then([&](const auto& factors) -> Result<Roots> {
+        std::vector<std::pair<BigRational, std::int64_t>> found;
+        return try_for_each(factors, [&](const auto& entry) -> Result<void> {
+            const auto& [factor, multiplicity] = entry;
+            if (factor.degree() != 1) {
+                return {};
+            }
+            return factor.coefficient(0).negate().divide(factor.coefficient(1)).transform([&](auto root) { found.emplace_back(std::move(root), multiplicity); });
+        }).and_then([&]() -> Result<Roots> {
+            std::ranges::sort(found, [](const auto& x, const auto& y) { return x.first < y.first; });
+            Roots roots;
+            return try_for_each(found, [&](const auto& entry) -> Result<void> {
+                const auto& [value, multiplicity] = entry;
+                return narrow(value).transform([&](const auto& r) { roots.emplace_back(r, multiplicity); });
+            }).and_then([&]() -> Result<Roots> { return std::move(roots); });
+        });
+    });
 }
 
 }  // namespace nimblecas

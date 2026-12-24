@@ -99,12 +99,10 @@ auto PluginRegistry::resolve(std::string_view key) -> Result<std::shared_ptr<IPl
     if (!it->second.factory) {
         return make_error<std::shared_ptr<IPlugin>>(MathError::not_implemented);
     }
-    auto built = it->second.factory();
-    if (!built) {
-        return make_error<std::shared_ptr<IPlugin>>(built.error());
-    }
-    it->second.instance = *built;
-    return wrap_with_keepalive(it->second.instance, loaded_libraries_);
+    return it->second.factory().and_then([&](const auto& built) -> Result<std::shared_ptr<IPlugin>> {
+        it->second.instance = built;
+        return wrap_with_keepalive(it->second.instance, loaded_libraries_);
+    });
 }
 
 auto PluginRegistry::contains(std::string_view key) const -> bool {

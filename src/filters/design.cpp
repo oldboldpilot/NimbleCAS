@@ -342,35 +342,33 @@ struct Modulus {
     if (n > kMaxBessel) {
         return make_error<Zpk>(MathError::not_implemented);
     }
-    auto roots = bessel_roots(n);
-    if (!roots) {
-        return make_error<Zpk>(roots.error());
-    }
-    Zpk f = set_dc_gain({.zeros = {}, .poles = std::move(*roots), .gain = 1.0}, 1.0);
-    const auto magnitude = [&f](double w) {
-        double m = f.gain;
-        for (const Complex& p : f.poles) {
-            m /= std::abs(Complex{0.0, w} - p);
+    return bessel_roots(n).and_then([&](auto roots) -> Result<Zpk> {
+        Zpk f = set_dc_gain({.zeros = {}, .poles = std::move(roots), .gain = 1.0}, 1.0);
+        const auto magnitude = [&f](double w) {
+            double m = f.gain;
+            for (const Complex& p : f.poles) {
+                m /= std::abs(Complex{0.0, w} - p);
+            }
+            return std::abs(m);
+        };
+        double low = 0.0;
+        double high = 1.0;
+        while (magnitude(high) > std::numbers::sqrt2 / 2.0 && high < 1e6) {
+            high *= 2.0;
         }
-        return std::abs(m);
-    };
-    double low = 0.0;
-    double high = 1.0;
-    while (magnitude(high) > std::numbers::sqrt2 / 2.0 && high < 1e6) {
-        high *= 2.0;
-    }
-    for (int i = 0; i < 100; ++i) {
-        const double mid = 0.5 * (low + high);
-        (magnitude(mid) > std::numbers::sqrt2 / 2.0 ? low : high) = mid;
-    }
-    // Keep conjugates exact, then move the half-power point to 1.
-    std::ranges::for_each(f.poles, [high](Complex& p) {
-        p /= high;
-        if (std::abs(p.imag()) < 1e-10) {
-            p = {p.real(), 0.0};
+        for (int i = 0; i < 100; ++i) {
+            const double mid = 0.5 * (low + high);
+            (magnitude(mid) > std::numbers::sqrt2 / 2.0 ? low : high) = mid;
         }
+        // Keep conjugates exact, then move the half-power point to 1.
+        std::ranges::for_each(f.poles, [high](Complex& p) {
+            p /= high;
+            if (std::abs(p.imag()) < 1e-10) {
+                p = {p.real(), 0.0};
+            }
+        });
+        return set_dc_gain(std::move(f), 1.0);
     });
-    return set_dc_gain(std::move(f), 1.0);
 }
 
 // Frequency transformations: the excess of poles over zeros is where zeros at infinity go.
@@ -513,21 +511,19 @@ auto chebyshev_window(std::size_t n, double attenuation_db) -> Result<RVector> {
         }
         p[k] = n % 2 == 1 ? Complex{value, 0.0} : value * std::polar(1.0, angle);
     }
-    auto spectrum = transforms::dft(p);
-    if (!spectrum) {
-        return make_error<RVector>(spectrum.error());
-    }
-    const std::size_t half = n % 2 == 1 ? (n + 1) / 2 : n / 2 + 1;
-    RVector w;
-    for (std::size_t i = half - 1; i >= 1; --i) {
-        w.push_back((*spectrum)[i].real());
-    }
-    for (std::size_t i = n % 2 == 1 ? 0 : 1; i < half; ++i) {
-        w.push_back((*spectrum)[i].real());
-    }
-    const double peak = std::ranges::max(w);
-    std::ranges::for_each(w, [peak](double& v) { v /= peak; });
-    return w;
+    return transforms::dft(p).and_then([&](const auto& spectrum) -> Result<RVector> {
+        const std::size_t half = n % 2 == 1 ? (n + 1) / 2 : n / 2 + 1;
+        RVector w;
+        for (std::size_t i = half - 1; i >= 1; --i) {
+            w.push_back(spectrum[i].real());
+        }
+        for (std::size_t i = n % 2 == 1 ? 0 : 1; i < half; ++i) {
+            w.push_back(spectrum[i].real());
+        }
+        const double peak = std::ranges::max(w);
+        std::ranges::for_each(w, [peak](double& v) { v /= peak; });
+        return std::move(w);
+    });
 }
 
 auto dpss_windows(std::size_t n, double half_bandwidth, std::size_t count) -> Result<Tapers> {
@@ -726,40 +722,36 @@ auto design_iir(const IirSpec& spec) -> Result<Zpk> {
     if (!in_band(spec.low) || (pair && (!in_band(spec.high) || !(spec.low < spec.high)))) {
         return make_error<Zpk>(MathError::domain_error);
     }
-    auto prototype = analog_prototype(spec.family, spec.order, spec.passband_ripple_db,
-                                      spec.stopband_db);
-    if (!prototype) {
-        return prototype;
-    }
-    const double low = prewarp(spec.low);
-    const double high = pair ? prewarp(spec.high) : 0.0;
-    Result<Zpk> analog = make_error<Zpk>(MathError::domain_error);
-    switch (spec.band) {
-        case Band::lowpass: analog = to_lowpass(*prototype, low); break;
-        case Band::highpass: analog = to_highpass(*prototype, low); break;
-        case Band::bandpass:
-            analog = to_bandpass(*prototype, std::sqrt(low * high), high - low);
-            break;
-        case Band::bandstop:
-            analog = to_bandstop(*prototype, std::sqrt(low * high), high - low);
-            break;
-    }
-    if (!analog) {
-        return analog;
-    }
-    auto digital = bilinear_transform(*analog, 2.0);
-    if (!digital) {
-        return digital;
-    }
-    // Closer to the circle than this, rounding decides whether the filter is stable.
-    if (std::ranges::any_of(digital->poles,
-                            [](Complex p) { return !(std::abs(p) < 1.0 - 1e-12); })) {
-        return make_error<Zpk>(MathError::inexact);
-    }
-    if (digital->gain == 0.0) {
-        return make_error<Zpk>(MathError::inexact);
-    }
-    return digital;
+    return analog_prototype(spec.family, spec.order, spec.passband_ripple_db,
+                                      spec.stopband_db).and_then([&](const auto& prototype) -> Result<Zpk> {
+        const double low = prewarp(spec.low);
+        const double high = pair ? prewarp(spec.high) : 0.0;
+        Result<Zpk> analog = make_error<Zpk>(MathError::domain_error);
+        switch (spec.band) {
+            case Band::lowpass: analog = to_lowpass(prototype, low); break;
+            case Band::highpass: analog = to_highpass(prototype, low); break;
+            case Band::bandpass:
+                analog = to_bandpass(prototype, std::sqrt(low * high), high - low);
+                break;
+            case Band::bandstop:
+                analog = to_bandstop(prototype, std::sqrt(low * high), high - low);
+                break;
+        }
+        if (!analog) {
+            return std::move(analog);
+        }
+        return bilinear_transform(*analog, 2.0).and_then([&](auto digital) -> Result<Zpk> {
+            // Closer to the circle than this, rounding decides whether the filter is stable.
+            if (std::ranges::any_of(digital.poles,
+                                    [](Complex p) { return !(std::abs(p) < 1.0 - 1e-12); })) {
+                return make_error<Zpk>(MathError::inexact);
+            }
+            if (digital.gain == 0.0) {
+                return make_error<Zpk>(MathError::inexact);
+            }
+            return digital;
+        });
+    });
 }
 
 auto iir_order(Family family, Band band, double pass_low, double pass_high, double stop_low,
@@ -857,12 +849,10 @@ auto notch_filter(double frequency, double quality) -> Result<Section> {
 }
 
 auto peak_filter(double frequency, double quality) -> Result<Section> {
-    auto notch = notch_filter(frequency, quality);
-    if (!notch) {
-        return notch;
-    }
-    const double g = notch->b0;
-    return Section{1.0 - g, 0.0, g - 1.0, notch->a1, notch->a2};
+    return notch_filter(frequency, quality).and_then([&](const auto& notch) -> Result<Section> {
+        const double g = notch.b0;
+        return Section{1.0 - g, 0.0, g - 1.0, notch.a1, notch.a2};
+    });
 }
 
 }  // namespace nimblecas::filters

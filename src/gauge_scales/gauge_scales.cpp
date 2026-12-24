@@ -115,30 +115,31 @@ private:
     [[nodiscard]] auto settled(std::vector<GaugeTerm> terms, std::optional<Gauge> error) const -> Result<Series> {
         std::ranges::stable_sort(terms, [](const GaugeTerm& a, const GaugeTerm& b) { return less(b.gauge, a.gauge); });
         Series out{.terms = {}, .error = std::move(error)};
-        for (auto t = terms.begin(); t != terms.end();) {
+        auto t = terms.begin();
+        bool done = false;
+        return try_repeat([&] { return !done && t != terms.end(); }, [&]() -> Result<void> {
             const auto end = std::ranges::find_if(t, terms.end(), [&](const GaugeTerm& u) { return !(u.gauge == t->gauge); });
             if (out.error && !less(*out.error, t->gauge)) {
-                break;
+                done = true;
+                return {};
             }
             if (out.terms.size() == most_) {
                 out.error = t->gauge;
-                break;
+                done = true;
+                return {};
             }
             const Expr whole_sum = Expr::sum(std::ranges::subrange(t, end) | std::views::transform(&GaugeTerm::coefficient) | std::ranges::to<std::vector<Expr>>());
             if (whole_sum.size() > kMostNodes) {
-                return make_error<Series>(MathError::not_implemented);
+                return make_error<void>(MathError::not_implemented);
             }
             const auto c = real_form(whole_sum);
-            const auto s = c.and_then(sign_of);
-            if (!s) {
-                return make_error<Series>(s.error());
-            }
-            if (*s != 0) {
-                out.terms.push_back({*c, t->gauge});
-            }
-            t = end;
-        }
-        return out;
+            return c.and_then(sign_of).transform([&](const auto& s) {
+                if (s != 0) {
+                    out.terms.push_back({*c, t->gauge});
+                }
+                t = end;
+            });
+        }).and_then([&]() -> Result<Series> { return std::move(out); });
     }
     [[nodiscard]] auto sum(const Series& a, const Series& b) const -> Result<Series> {
         auto terms = a.terms;
@@ -168,28 +169,29 @@ private:
         Series total;
         Series powers = single(num(1), {});
         const auto top = u.terms.empty() ? u.error : std::optional{u.terms.front().gauge};
-        for (std::size_t k = 0; k <= most_; ++k) {
+        return try_find_first(std::views::iota(0UZ, most_ + 1), [&](std::size_t k) -> Result<std::optional<Series>> {
             const Result<Expr> c = coefficient(k);
-            const auto next = c.and_then([&](const Expr& value) { return product(powers, constant(value).value_or(Series{})); }).and_then([&](const Series& t) { return sum(total, t); });
-            if (!next) {
-                return next;
+            return c.and_then([&](const Expr& value) { return product(powers, constant(value).value_or(Series{})); }).and_then([&](const Series& t) { return sum(total, t); }).and_then([&](const auto& next) -> Result<std::optional<Series>> {
+                total = next;
+                if (!top) {
+                    return std::move(total);
+                }
+                return product(powers, u).and_then([&](const auto& up) -> Result<std::optional<Series>> {
+                    powers = up;
+                    // The rest is hidden by an error that is there already.
+                    const auto next_top = powers.terms.empty() ? powers.error : std::optional{powers.terms.front().gauge};
+                    if (!next_top || (total.error && !less(*total.error, *next_top))) {
+                        return std::move(total);
+                    }
+                    return {};
+                });
+            });
+        }).and_then([&](auto decided) -> Result<Series> {
+            if (decided) {
+                return *std::move(decided);
             }
-            total = *next;
-            if (!top) {
-                return total;
-            }
-            const auto up = product(powers, u);
-            if (!up) {
-                return up;
-            }
-            powers = *up;
-            // The rest is hidden by an error that is there already.
-            const auto next_top = powers.terms.empty() ? powers.error : std::optional{powers.terms.front().gauge};
-            if (!next_top || (total.error && !less(*total.error, *next_top))) {
-                return total;
-            }
-        }
-        return sum(total, Series{.terms = {}, .error = gauge_power(*top, whole(static_cast<std::int64_t>(most_) + 1))});
+            return sum(total, Series{.terms = {}, .error = gauge_power(*top, whole(static_cast<std::int64_t>(most_) + 1))});
+        });
     }
 
     // s = coefficient * gauge * (1 + small).
@@ -328,15 +330,13 @@ private:
             }
             // cartesian_form knows the values at simple fractions of pi.
             const auto at = [&](const std::string& name) { return cartesian_form(Expr::apply(name, {parts.constant})); };
-            const auto known = zip_results(at("sin"), at("cos"));
-            if (!known) {
-                return make_error<Series>(known.error());
-            }
-            const auto& [sine, cosine] = *known;
-            return taylor(parts.small, [&](std::size_t k) {
-                const std::size_t quarter = (k + turn) % 4;
-                const Expr d = quarter % 2 == 0 ? sine : cosine;
-                return reciprocal_factorial(k).and_then([&](const Expr& f) { return real_form((quarter >= 2 ? -d : d) * f); });
+            return zip_results(at("sin"), at("cos")).and_then([&](const auto& known) -> Result<Series> {
+                const auto& [sine, cosine] = known;
+                return taylor(parts.small, [&](std::size_t k) {
+                    const std::size_t quarter = (k + turn) % 4;
+                    const Expr d = quarter % 2 == 0 ? sine : cosine;
+                    return reciprocal_factorial(k).and_then([&](const Expr& f) { return real_form((quarter >= 2 ? -d : d) * f); });
+                });
             });
         });
     }
@@ -459,10 +459,12 @@ auto gauge_expansion(const Expr& f, std::string_view epsilon, std::size_t count)
     if (count == 0 || count > 32 || epsilon.empty() || epsilon == "e" || epsilon == "pi" || epsilon == "i") {
         return make_error<GaugeExpansion>(MathError::domain_error);
     }
-    for (std::size_t most = count + 2; most <= kMostTerms; most *= 2) {
+    std::size_t most = count + 2;
+    std::optional<Result<GaugeExpansion>> decided;
+    return try_repeat([&] { return !decided && most <= kMostTerms; }, [&]() -> Result<void> {
         const auto s = Expander(epsilon, most).of(f);
         if (!s && s.error() != kMoreTerms) {
-            return make_error<GaugeExpansion>(s.error() == MathError::division_by_zero ? MathError::domain_error : s.error());
+            return make_error<void>(s.error() == MathError::division_by_zero ? MathError::domain_error : s.error());
         }
         if (s && (s->terms.size() >= count || !s->error)) {
             GaugeExpansion out{.terms = s->terms, .remainder = s->error};
@@ -470,10 +472,17 @@ auto gauge_expansion(const Expr& f, std::string_view epsilon, std::size_t count)
                 out.remainder = out.terms.at(count).gauge;
                 out.terms.erase(std::next(out.terms.begin(), static_cast<std::ptrdiff_t>(count)), out.terms.end());
             }
-            return out;
+            decided = out;
+            return {};
         }
-    }
-    return make_error<GaugeExpansion>(kMoreTerms);
+        most *= 2;
+        return {};
+    }).and_then([&]() -> Result<GaugeExpansion> {
+        if (decided) {
+            return *std::move(decided);
+        }
+        return make_error<GaugeExpansion>(kMoreTerms);
+    });
 }
 
 auto scale_coefficients(const Expr& f, std::string_view epsilon, std::span<const Gauge> scale) -> Result<std::vector<Expr>> {

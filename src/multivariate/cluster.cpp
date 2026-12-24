@@ -418,53 +418,51 @@ auto gaussian_mixture(const RealMatrix& data, std::size_t k, std::uint64_t seed,
         n <= k * (p + 1) || k > distinct_rows(data)) {
         return make_error<Out>(MathError::domain_error);
     }
-    const auto overall = covariance_summary(data);
-    if (!overall) {
-        return make_error<Out>(overall.error());
-    }
-    Values floor(p);
-    for (std::size_t j = 0; j < p; ++j) {
-        floor[j] = 1e-10 * overall->covariance.at(j, j);
-    }
-    const Rng base = Rng::seeded(seed);
-    std::optional<Mixture> best;
-    bool ran_out = false;
-    for (std::size_t r = 0; r < restarts; ++r) {
-        Rng rng = base.split(r);
-        const Lloyd start = lloyd(data, seed_centers(data, k, rng));
-        Mixture m{Values(k, 0.0), RealMatrix(k, p), std::vector<RealMatrix>(k), RealMatrix(n, k)};
-        for (std::size_t i = 0; i < n; ++i) {
-            m.responsibilities.set(i, start.labels[i], 1.0);
+    return covariance_summary(data).and_then([&](const auto& overall) -> Result<Out> {
+        Values floor(p);
+        for (std::size_t j = 0; j < p; ++j) {
+            floor[j] = 1e-10 * overall.covariance.at(j, j);
         }
-        if (!maximize_step(data, m, floor) || !expect_step(data, m)) {
-            continue;
-        }
-        for (int iteration = 1; iteration <= 5000; ++iteration) {
-            const double previous = m.log_likelihood;
+        const Rng base = Rng::seeded(seed);
+        std::optional<Mixture> best;
+        bool ran_out = false;
+        for (std::size_t r = 0; r < restarts; ++r) {
+            Rng rng = base.split(r);
+            const Lloyd start = lloyd(data, seed_centers(data, k, rng));
+            Mixture m{Values(k, 0.0), RealMatrix(k, p), std::vector<RealMatrix>(k), RealMatrix(n, k)};
+            for (std::size_t i = 0; i < n; ++i) {
+                m.responsibilities.set(i, start.labels[i], 1.0);
+            }
             if (!maximize_step(data, m, floor) || !expect_step(data, m)) {
-                break;
+                continue;
             }
-            m.iterations = iteration;
-            if (m.log_likelihood - previous <= 1e-11 * (std::abs(previous) + 1.0)) {
-                if (!best || m.log_likelihood > best->log_likelihood) {
-                    best = m;
+            for (int iteration = 1; iteration <= 5000; ++iteration) {
+                const double previous = m.log_likelihood;
+                if (!maximize_step(data, m, floor) || !expect_step(data, m)) {
+                    break;
                 }
-                break;
+                m.iterations = iteration;
+                if (m.log_likelihood - previous <= 1e-11 * (std::abs(previous) + 1.0)) {
+                    if (!best || m.log_likelihood > best->log_likelihood) {
+                        best = m;
+                    }
+                    break;
+                }
+                ran_out = ran_out || iteration == 5000;
             }
-            ran_out = ran_out || iteration == 5000;
         }
-    }
-    if (!best) {
-        return make_error<Out>(ran_out ? MathError::not_converged : MathError::undefined_value);
-    }
-    const double dk = static_cast<double>(k);
-    const double dp = static_cast<double>(p);
-    const double parameters = dk - 1.0 + dk * dp + dk * dp * (dp + 1.0) / 2.0;
-    Out out{best->weights, best->means, best->covariances, best->responsibilities,
-            best->log_likelihood, 0.0, 0.0, best->iterations};
-    out.aic = -2.0 * out.log_likelihood + 2.0 * parameters;
-    out.bic = -2.0 * out.log_likelihood + parameters * std::log(static_cast<double>(n));
-    return out;
+        if (!best) {
+            return make_error<Out>(ran_out ? MathError::not_converged : MathError::undefined_value);
+        }
+        const double dk = static_cast<double>(k);
+        const double dp = static_cast<double>(p);
+        const double parameters = dk - 1.0 + dk * dp + dk * dp * (dp + 1.0) / 2.0;
+        Out out{best->weights, best->means, best->covariances, best->responsibilities,
+                best->log_likelihood, 0.0, 0.0, best->iterations};
+        out.aic = -2.0 * out.log_likelihood + 2.0 * parameters;
+        out.bic = -2.0 * out.log_likelihood + parameters * std::log(static_cast<double>(n));
+        return std::move(out);
+    });
 }
 
 auto dbscan(const RealMatrix& data, double eps, std::size_t min_points)
@@ -617,36 +615,34 @@ auto classical_scaling(const RealMatrix& distances, std::size_t dimensions) -> R
             b.set(i, j, -0.5 * (v * v - row_mean[i] - row_mean[j] + grand));
         }
     }
-    const auto e = symmetric_eigen(b);
-    if (!e) {
-        return make_error<Scaling>(e.error());
-    }
-    Scaling out;
-    out.eigenvalues = e->values;
-    out.coordinates = RealMatrix(n, dimensions);
-    for (std::size_t j = 0; j < dimensions; ++j) {
-        if (!(e->values[j] > 1e-12 * largest * largest)) {
-            return bad();
+    return symmetric_eigen(b).and_then([&](const auto& e) -> Result<Scaling> {
+        Scaling out;
+        out.eigenvalues = e.values;
+        out.coordinates = RealMatrix(n, dimensions);
+        for (std::size_t j = 0; j < dimensions; ++j) {
+            if (!(e.values[j] > 1e-12 * largest * largest)) {
+                return bad();
+            }
+            const double size = std::sqrt(e.values[j]);
+            for (std::size_t i = 0; i < n; ++i) {
+                out.coordinates.set(i, j, size * e.vectors.at(i, j));
+            }
         }
-        const double size = std::sqrt(e->values[j]);
+        const RealMatrix fitted = euclidean_distances(out.coordinates);
+        double miss = 0.0;
+        double total = 0.0;
         for (std::size_t i = 0; i < n; ++i) {
-            out.coordinates.set(i, j, size * e->vectors.at(i, j));
+            for (std::size_t j = 0; j < i; ++j) {
+                miss += std::pow(fitted.at(i, j) - distances.at(i, j), 2);
+                total += std::pow(fitted.at(i, j), 2);
+            }
         }
-    }
-    const RealMatrix fitted = euclidean_distances(out.coordinates);
-    double miss = 0.0;
-    double total = 0.0;
-    for (std::size_t i = 0; i < n; ++i) {
-        for (std::size_t j = 0; j < i; ++j) {
-            miss += std::pow(fitted.at(i, j) - distances.at(i, j), 2);
-            total += std::pow(fitted.at(i, j), 2);
+        out.stress = std::sqrt(miss / total);
+        if (!std::isfinite(out.stress)) {
+            return make_error<Scaling>(MathError::overflow);
         }
-    }
-    out.stress = std::sqrt(miss / total);
-    if (!std::isfinite(out.stress)) {
-        return make_error<Scaling>(MathError::overflow);
-    }
-    return out;
+        return std::move(out);
+    });
 }
 
 }  // namespace nimblecas

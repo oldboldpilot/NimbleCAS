@@ -36,51 +36,52 @@ auto lu_decompose(const Matrix& a) -> Result<LuDecomposition> {
     }
     std::vector<std::size_t> perm(std::from_range, std::views::iota(std::size_t{0}, n));
     int sign = 1;
-    for (std::size_t k = 0; k < n; ++k) {
+    return try_for_each(std::views::iota(0UZ, n), [&](std::size_t k) -> Result<void> {
         const auto top = std::ranges::next(m.begin(), static_cast<std::ptrdiff_t>(k));
         const auto found = std::ranges::find_if(
             top, m.end(), [k](const Row& row) { return !row.at(k).is_zero(); });
         if (found == m.end()) {
-            return make_error<Out>(MathError::domain_error);  // singular
+            return make_error<void>(MathError::domain_error);  // singular
         }
         if (found != top) {
             std::swap(perm.at(k), perm.at(static_cast<std::size_t>(found - m.begin())));
             std::ranges::iter_swap(found, top);
             sign = -sign;
         }
-        for (auto row = std::ranges::next(top); row != m.end(); ++row) {
-            auto factor = row->at(k).divide(top->at(k));
-            if (!factor) {
-                return make_error<Out>(factor.error());
+        auto row = std::ranges::next(top);
+        return try_repeat([&] { return row != m.end(); }, [&]() -> Result<void> {
+            return row->at(k).divide(top->at(k)).transform([&](auto factor) {
+                for (auto&& [to, from] : std::views::zip(*row, *top) | std::views::drop(k + 1)) {
+                    to = to.subtract(factor.multiply(from));
+                }
+                row->at(k) = std::move(factor);
+                ++row;
+            });
+        });
+    }).and_then([&]() -> Result<Out> {
+        std::vector<std::vector<Rational>> lower(n, std::vector<Rational>(n));
+        std::vector<std::vector<Rational>> upper(n, std::vector<Rational>(n));
+        i = 0;
+        return try_for_each(m, [&](const Row& row) -> Result<void> {
+            std::size_t j = 0;
+            return try_for_each(row, [&](const BigRational& v) -> Result<void> {
+                return BigRationalPoly::constant(v).to_ratpoly().transform([&](const auto& small) {
+                    (i > j ? lower : upper).at(i).at(j) = small.coefficient(0);
+                    ++j;
+                });
+            }).transform([&] {
+                lower.at(i).at(i) = Rational::from_int(1);
+                ++i;
+            });
+        }).and_then([&]() -> Result<Out> {
+            auto l = Matrix::from_rows(std::move(lower));
+            auto u = Matrix::from_rows(std::move(upper));
+            if (!l || !u) {
+                return make_error<Out>(MathError::domain_error);
             }
-            for (auto&& [to, from] : std::views::zip(*row, *top) | std::views::drop(k + 1)) {
-                to = to.subtract(factor->multiply(from));
-            }
-            row->at(k) = *std::move(factor);
-        }
-    }
-    std::vector<std::vector<Rational>> lower(n, std::vector<Rational>(n));
-    std::vector<std::vector<Rational>> upper(n, std::vector<Rational>(n));
-    i = 0;
-    for (const Row& row : m) {
-        std::size_t j = 0;
-        for (const BigRational& v : row) {
-            auto small = BigRationalPoly::constant(v).to_ratpoly();
-            if (!small) {
-                return make_error<Out>(small.error());
-            }
-            (i > j ? lower : upper).at(i).at(j) = small->coefficient(0);
-            ++j;
-        }
-        lower.at(i).at(i) = Rational::from_int(1);
-        ++i;
-    }
-    auto l = Matrix::from_rows(std::move(lower));
-    auto u = Matrix::from_rows(std::move(upper));
-    if (!l || !u) {
-        return make_error<Out>(MathError::domain_error);
-    }
-    return Out{.l = *std::move(l), .u = *std::move(u), .permutation = std::move(perm), .sign = sign};
+            return Out{.l = *std::move(l), .u = *std::move(u), .permutation = std::move(perm), .sign = sign};
+        });
+    });
 }
 
 }  // namespace nimblecas

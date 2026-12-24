@@ -379,16 +379,13 @@ auto gibbs_duhem_defect(const ActivityFunction& log_gamma, std::span<const doubl
         out.at(to) += h;
         return log_gamma(out);
     };
-    const auto ahead = moved(step);
-    const auto behind = moved(-step);
-    if (!ahead || !behind) {
-        return make_error<double>(ahead ? behind.error() : ahead.error());
-    }
-    if (ahead->size() != x.size() || behind->size() != x.size()) {
-        return domain<double>();
-    }
-    const double out = (dot(x, *ahead) - dot(x, *behind)) / (2 * step);
-    return std::isfinite(out) ? Result<double>{out} : domain<double>();
+    return zip_results(moved(step), moved(-step)).and_then(unpacked([&](const auto& ahead, const auto& behind) -> Result<double> {
+        if (ahead.size() != x.size() || behind.size() != x.size()) {
+            return domain<double>();
+        }
+        const double out = (dot(x, ahead) - dot(x, behind)) / (2 * step);
+        return std::isfinite(out) ? Result<double>{out} : domain<double>();
+    }));
 }
 
 auto bubble_pressure(const ActivityModel& model, std::span<const double> x, std::span<const double> saturation) -> Result<PhaseSplit> {
@@ -409,26 +406,29 @@ auto dew_pressure(const ActivityModel& model, std::span<const double> y, std::sp
         return domain<PhaseSplit>();
     }
     Values x = y | std::ranges::to<Values>();
-    for (int round = 0; round < 2000; ++round) {
-        const auto partial = ratios(model, x, saturation, 1);
-        if (!partial) {
-            return make_error<PhaseSplit>(partial.error());
+    return try_find_first(std::views::iota(0, 2000), [&](int round) -> Result<std::optional<PhaseSplit>> {
+        return ratios(model, x, saturation, 1).and_then([&](const auto& partial) -> Result<std::optional<PhaseSplit>> {
+            Values drop = std::views::zip_transform(std::divides<>{}, y, partial) | std::ranges::to<Values>();
+            const double pressure = 1 / total(drop);
+            if (!(pressure > 0) || !std::isfinite(pressure)) {
+                return domain<PhaseSplit>();
+            }
+            drop = normalized(std::move(drop));
+            const double change = gap(drop, x);
+            if (change < 1e-13) {
+                return PhaseSplit{.two_phases = true, .pressure = pressure, .vapour_fraction = 1, .liquid = std::move(drop), .vapour = y | std::ranges::to<Values>()};
+            }
+            // Half steps, after the first rounds, for a map that overshoots.
+            const double share = round < 30 ? 1 : 0.5;
+            x = std::views::zip_transform([&](double a, double b) { return a + share * (b - a); }, x, drop) | std::ranges::to<Values>();
+            return {};
+        });
+    }).and_then([&](auto decided) -> Result<PhaseSplit> {
+        if (decided) {
+            return *std::move(decided);
         }
-        Values drop = std::views::zip_transform(std::divides<>{}, y, *partial) | std::ranges::to<Values>();
-        const double pressure = 1 / total(drop);
-        if (!(pressure > 0) || !std::isfinite(pressure)) {
-            return domain<PhaseSplit>();
-        }
-        drop = normalized(std::move(drop));
-        const double change = gap(drop, x);
-        if (change < 1e-13) {
-            return PhaseSplit{.two_phases = true, .pressure = pressure, .vapour_fraction = 1, .liquid = std::move(drop), .vapour = y | std::ranges::to<Values>()};
-        }
-        // Half steps, after the first rounds, for a map that overshoots.
-        const double share = round < 30 ? 1 : 0.5;
-        x = std::views::zip_transform([&](double a, double b) { return a + share * (b - a); }, x, drop) | std::ranges::to<Values>();
-    }
-    return make_error<PhaseSplit>(MathError::not_converged);
+        return make_error<PhaseSplit>(MathError::not_converged);
+    });
 }
 
 auto vapour_fraction(std::span<const double> z, std::span<const double> k_values) -> Result<double> {
@@ -460,18 +460,21 @@ auto flash(const ActivityModel& model, std::span<const double> z, std::span<cons
         });
     }
     Values x = z | std::ranges::to<Values>();
-    for (int round = 0; round < 2000; ++round) {
-        const auto next = ratios(model, x, saturation, pressure).and_then([&](const Values& k) { return split_by(z, k); });
-        if (!next) {
-            return make_error<PhaseSplit>(next.error());
+    return try_find_first(std::views::iota(0, 2000), [&](int round) -> Result<std::optional<PhaseSplit>> {
+        return ratios(model, x, saturation, pressure).and_then([&](const Values& k) { return split_by(z, k); }).and_then([&](const auto& next) -> Result<std::optional<PhaseSplit>> {
+            if (gap(next.liquid, x) < 1e-13) {
+                return PhaseSplit{.two_phases = next.part > 0 && next.part < 1, .pressure = pressure, .vapour_fraction = next.part, .liquid = next.liquid, .vapour = next.vapour};
+            }
+            const double share = round < 30 ? 1 : 0.5;
+            x = std::views::zip_transform([&](double a, double b) { return a + share * (b - a); }, x, next.liquid) | std::ranges::to<Values>();
+            return {};
+        });
+    }).and_then([&](auto decided) -> Result<PhaseSplit> {
+        if (decided) {
+            return *std::move(decided);
         }
-        if (gap(next->liquid, x) < 1e-13) {
-            return PhaseSplit{.two_phases = next->part > 0 && next->part < 1, .pressure = pressure, .vapour_fraction = next->part, .liquid = next->liquid, .vapour = next->vapour};
-        }
-        const double share = round < 30 ? 1 : 0.5;
-        x = std::views::zip_transform([&](double a, double b) { return a + share * (b - a); }, x, next->liquid) | std::ranges::to<Values>();
-    }
-    return make_error<PhaseSplit>(MathError::not_converged);
+        return make_error<PhaseSplit>(MathError::not_converged);
+    });
 }
 
 auto azeotropes(const ActivityModel& model, std::span<const double> saturation) -> Result<std::vector<double>> {
@@ -485,26 +488,28 @@ auto azeotropes(const ActivityModel& model, std::span<const double> saturation) 
     Values out;
     constexpr int intervals = 400;
     auto before = volatility(0);
-    for (int i = 1; before && i <= intervals; ++i) {
+    int i = 1;
+    return try_repeat([&] { return before && i <= intervals; }, [&]() -> Result<void> {
         const double lo = static_cast<double>(i - 1) / intervals;
         const double hi = static_cast<double>(i) / intervals;
-        const auto here = volatility(hi);
-        if (!here) {
-            return make_error<Values>(here.error());
-        }
-        if (*here == 0 && i < intervals) {
-            out.push_back(hi);
-        } else if (*before * *here < 0) {
-            const auto x = bracketed_zero(volatility, lo, hi);
-            if (!x) {
-                return make_error<Values>(x.error());
-            }
-            out.push_back(*x);
-        }
-        before = here;
-    }
-    // Equal volatilities everywhere are no azeotrope.
-    return !before || out.size() + 1 >= intervals ? domain<Values>() : Result<Values>{std::move(out)};
+        return volatility(hi).and_then([&](const auto& here) -> Result<void> {
+            const auto branch = [&]() -> Result<void> {
+                if (here == 0 && i < intervals) {
+                    out.push_back(hi);
+                } else if (*before * here < 0) {
+                    return bracketed_zero(volatility, lo, hi).transform([&](const auto& x) { out.push_back(x); });
+                }
+                return {};
+            };
+            return branch().transform([&] {
+                before = here;
+                ++i;
+            });
+        });
+    }).and_then([&]() -> Result<std::vector<double>> {
+        // Equal volatilities everywhere are no azeotrope.
+        return !before || out.size() + 1 >= intervals ? domain<Values>() : Result<Values>{std::move(out)};
+    });
 }
 
 auto mixture_properties(const CubicMixture& mixture, std::span<const double> x, double temperature, double pressure, FluidPhase phase) -> Result<MixtureProperties> {

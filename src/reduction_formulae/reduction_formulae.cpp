@@ -68,24 +68,31 @@ auto sine_cosine(std::int64_t m, std::int64_t n, const Expr& u) -> Result<Expr> 
     const auto log_square = [](const Expr& e) { return call("ln", Expr::power(e, num(2))); };
     const auto finish = [&](const Q& q, const Expr& value) { return add(q, value).and_then([&] { return simplify(Expr::sum(terms)); }); };
     const Q half = fraction(1, 2);
-    while (true) {
+    std::optional<Result<Expr>> decided;
+    return try_repeat([&] { return !decided; }, [&]() -> Result<void> {
         if (m == 0 && n == 0) {
-            return finish(Q::from_int(1), u);
+            decided = finish(Q::from_int(1), u);
+            return {};
         }
         if (n == 1) {
-            return m == -1 ? finish(half, log_square(s)) : finish(fraction(1, m + 1), Expr::power(s, num(m + 1)));
+            decided = m == -1 ? finish(half, log_square(s)) : finish(fraction(1, m + 1), Expr::power(s, num(m + 1)));
+            return {};
         }
         if (m == 1) {
-            return n == -1 ? finish(half.negate(), log_square(c)) : finish(fraction(-1, n + 1), Expr::power(c, num(n + 1)));
+            decided = n == -1 ? finish(half.negate(), log_square(c)) : finish(fraction(-1, n + 1), Expr::power(c, num(n + 1)));
+            return {};
         }
         if (m == 0 && n == -1) {
-            return finish(half, call("ln", (num(1) + s) / (num(1) - s)));
+            decided = finish(half, call("ln", (num(1) + s) / (num(1) - s)));
+            return {};
         }
         if (n == 0 && m == -1) {
-            return finish(half, call("ln", (num(1) - c) / (num(1) + c)));
+            decided = finish(half, call("ln", (num(1) - c) / (num(1) + c)));
+            return {};
         }
         if (m == -1 && n == -1) {
-            return finish(half, log_square(s / c));
+            decided = finish(half, log_square(s / c));
+            return {};
         }
         Result<void> done;
         Q next;
@@ -112,14 +119,15 @@ auto sine_cosine(std::int64_t m, std::int64_t n, const Expr& u) -> Result<Expr> 
             next = fraction(m + n + 2, m + 1);
             m += 2;
         }
-        if (!done) {
-            return make_error<Expr>(done.error());
-        }
-        factor = factor.multiply(next);
-        if (factor.is_zero()) {
-            return simplify(Expr::sum(terms));
-        }
-    }
+        return done.and_then([&]() -> Result<void> {
+            factor = factor.multiply(next);
+            if (factor.is_zero()) {
+                decided = simplify(Expr::sum(terms));
+                return {};
+            }
+            return {};
+        });
+    }).and_then([&]() -> Result<Expr> { return *std::move(decided); });
 }
 
 // --- Products with powers of x -----------------------------------------------------------------
@@ -145,18 +153,17 @@ auto power_wave(std::int64_t n, const Wave& wave, std::string_view name) -> Resu
         Expr p = wave.sine ? num(1) : zero;
         Expr q = wave.sine ? zero : num(1);
         std::vector<Expr> terms;
-        for (std::int64_t k = n; k >= 0; --k) {
+        std::int64_t k = n;
+        return try_repeat([&] { return k >= 0; }, [&]() -> Result<void> {
             // The antiderivative of exp(v) (p sin u + q cos u) is exp(v) (P sin u + R cos u).
-            const auto next = zip_results(simplify((a * p + b * q) * down), simplify((a * q - b * p) * down));
-            if (!next) {
-                return make_error<Expr>(next.error());
-            }
-            const auto& [up, right] = *next;
-            terms.push_back((k == 0 ? num(1) : Expr::power(x, num(k))) * growth * (up * s + right * c));
-            p = num(-k) * up;
-            q = num(-k) * right;
-        }
-        return simplify(Expr::sum(terms));
+            return zip_results(simplify((a * p + b * q) * down), simplify((a * q - b * p) * down)).transform([&](const auto& next) {
+                const auto& [up, right] = next;
+                terms.push_back((k == 0 ? num(1) : Expr::power(x, num(k))) * growth * (up * s + right * c));
+                p = num(-k) * up;
+                q = num(-k) * right;
+                --k;
+            });
+        }).and_then([&]() -> Result<Expr> { return simplify(Expr::sum(terms)); });
     });
 }
 
@@ -198,13 +205,11 @@ auto quadratic(const Expr& c, std::int64_t n, std::string_view name) -> Result<E
         }
         factor = *next;
     }
-    const auto exact_root = real_form(Expr::apply("sqrt", {c}));
-    if (!exact_root) {
-        return exact_root;
-    }
-    const Expr& root = *exact_root;
-    terms.push_back(factor * call("atan", x / root) / root);
-    return elementary_form(Expr::sum(terms));
+    return real_form(Expr::apply("sqrt", {c})).and_then([&](const auto& exact_root) -> Result<Expr> {
+        const Expr& root = exact_root;
+        terms.push_back(factor * call("atan", x / root) / root);
+        return elementary_form(Expr::sum(terms));
+    });
 }
 
 // --- Steps that repeat ---------------------------------------------------------------------------

@@ -2,7 +2,7 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/krylov/krylov.cppm`
+Source: `src/krylov/krylov.cppm`, `src/krylov/krylov.cpp`
 
 Krylov subspace methods for iterative linear algebra (ROADMAP §7.2). This module
 is deliberately split into two halves, and **the split is mathematically

@@ -600,50 +600,10 @@ auto layers_of(std::size_t nodes, std::span<const std::pair<std::size_t, std::si
 
 // --- Placement and drawing -------------------------------------------------------
 
-auto place(const Network& n, Layout layout) -> Result<Placement> {
-    if (const auto bad = valid(n)) {
-        return make_error<Placement>(*bad);
-    }
-    Placement out;
-    for (const Node& node : n.nodes) {
-        out.sizes.push_back(node_size(node));
-    }
-    std::vector<std::vector<Point>> bends(n.edges.size());  // the dummies of each edge
-    std::vector<Point> centres;
-    switch (layout) {
-        case Layout::layered: {
-            const auto made = layered(n, out.sizes);
-            if (!made) {
-                return make_error<Placement>(made.error());
-            }
-            centres.assign(made->centres.begin(), made->centres.begin() + static_cast<std::ptrdiff_t>(n.nodes.size()));
-            for (std::size_t i = 0; i < n.edges.size(); ++i) {
-                const auto& chain = made->chains[i];
-                for (std::size_t k = 1; k + 1 < chain.size(); ++k) {
-                    bends[i].push_back(made->centres[chain[k]]);
-                }
-            }
-            break;
-        }
-        case Layout::tree: {
-            auto made = tree(n, out.sizes);
-            if (!made) {
-                return make_error<Placement>(made.error());
-            }
-            centres = std::move(*made);
-            break;
-        }
-        case Layout::force: {
-            auto made = forces(n, out.sizes);
-            if (!made) {
-                return make_error<Placement>(made.error());
-            }
-            centres = std::move(*made);
-            break;
-        }
-        case Layout::circular: centres = circular(out.sizes); break;
-        case Layout::grid: centres = lattice(out.sizes); break;
-    }
+namespace {
+
+// The size of the drawing and the route of each edge, from the centres of the nodes.
+auto finish(const Network& n, const std::vector<Point>& centres, const std::vector<std::vector<Point>>& bends, Placement& out) -> void {
     // Room for everything, with loops above their nodes.
     double left = 0.0;
     double right = 0.0;
@@ -718,137 +678,169 @@ auto place(const Network& n, Layout layout) -> Result<Placement> {
         }
         out.routes.push_back(std::move(route));
     }
-    return out;
+}
+
+}  // namespace
+
+auto place(const Network& n, Layout layout) -> Result<Placement> {
+    if (const auto bad = valid(n)) {
+        return make_error<Placement>(*bad);
+    }
+    Placement out;
+    for (const Node& node : n.nodes) {
+        out.sizes.push_back(node_size(node));
+    }
+    std::vector<std::vector<Point>> bends(n.edges.size());  // the dummies of each edge
+    const auto centres_of = [&]() -> Result<std::vector<Point>> {
+        switch (layout) {
+            case Layout::layered:
+                return layered(n, out.sizes).transform([&](const auto& made) {
+                    for (const auto& [bend, chain] : std::views::zip(bends, made.chains)) {
+                        for (std::size_t k = 1; k + 1 < chain.size(); ++k) {
+                            bend.push_back(made.centres.at(chain.at(k)));
+                        }
+                    }
+                    return made.centres | std::views::take(n.nodes.size()) | std::ranges::to<std::vector>();
+                });
+            case Layout::tree: return tree(n, out.sizes);
+            case Layout::force: return forces(n, out.sizes);
+            case Layout::circular: return circular(out.sizes);
+            case Layout::grid: return lattice(out.sizes);
+        }
+        return std::vector<Point>{};
+    };
+    return centres_of().transform([&](const std::vector<Point>& centres) {
+        finish(n, centres, bends, out);
+        return std::move(out);
+    });
 }
 
 auto draw(const Network& n, Layout layout, const Options& options) -> Result<Scene> {
-    const auto placed = place(n, layout);
-    if (!placed) {
-        return make_error<Scene>(placed.error());
-    }
-    const Theme colors = theme(options.dark);
-    Page sheet = page(placed->width, placed->height, options);
-    const double k = sheet.scale;
-    Scene& scene = sheet.scene;
-    std::vector<Text> labels;
-    // Where nodes and earlier labels are, to keep labels off them.
-    std::vector<graphics::Rect> taken;
-    for (const auto& [centre, size] : std::views::zip(placed->centres, placed->sizes)) {
-        const Point c = sheet.at(centre);
-        taken.push_back({c.x - size.x * k / 2.0, c.y - size.y * k / 2.0, size.x * k, size.y * k});
-    }
-    for (const auto& [edge, route] : std::views::zip(n.edges, placed->routes)) {
-        Path path;
-        path.style = Style::stroked(colors.edge, 1.3 * k);
-        if (edge.dash != Dash::solid) {
-            path.style.dash = edge.dash == Dash::dashed ? std::vector{6.0 * k, 4.0 * k} : std::vector{1.5 * k, 3.0 * k};
+    return place(n, layout).and_then([&](auto placed) -> Result<Scene> {
+        const Theme colors = theme(options.dark);
+        Page sheet = page(placed.width, placed.height, options);
+        const double k = sheet.scale;
+        Scene& scene = sheet.scene;
+        std::vector<Text> labels;
+        // Where nodes and earlier labels are, to keep labels off them.
+        std::vector<graphics::Rect> taken;
+        for (const auto& [centre, size] : std::views::zip(placed.centres, placed.sizes)) {
+            const Point c = sheet.at(centre);
+            taken.push_back({c.x - size.x * k / 2.0, c.y - size.y * k / 2.0, size.x * k, size.y * k});
         }
-        path.move_to(sheet.at(route.front()));
-        if (edge.from == edge.to) {
-            path.cubic_to(sheet.at(route[1]), sheet.at(route[2]), sheet.at(route[3]));
-        } else {
-            for (const Point& p : route | std::views::drop(1)) {
-                path.line_to(sheet.at(p));
+        for (const auto& [edge, route] : std::views::zip(n.edges, placed.routes)) {
+            Path path;
+            path.style = Style::stroked(colors.edge, 1.3 * k);
+            if (edge.dash != Dash::solid) {
+                path.style.dash = edge.dash == Dash::dashed ? std::vector{6.0 * k, 4.0 * k} : std::vector{1.5 * k, 3.0 * k};
             }
-        }
-        scene.add(std::move(path));
-        if (n.directed) {
-            const Point tip = sheet.at(route.back());
-            const Point before = sheet.at(*std::next(route.rbegin()));
-            const double dx = tip.x - before.x;
-            const double dy = tip.y - before.y;
-            const double length = std::hypot(dx, dy);
-            if (length > 0.0) {
-                const double ux = dx / length;
-                const double uy = dy / length;
-                const double s = 8.0 * k;
-                scene.add(graphics::Polygon{
-                    .points = {tip,
-                               {tip.x - ux * s - uy * s * 0.45, tip.y - uy * s + ux * s * 0.45},
-                               {tip.x - ux * s + uy * s * 0.45, tip.y - uy * s - ux * s * 0.45}},
-                    .style = Style::filled(colors.edge)});
-            }
-        }
-        if (!edge.label.empty()) {
-            Text text{.at = {}, .text = graphics::fit_text(edge.label, 11.0, 140.0), .size = 11.0 * k,
-                      .color = colors.ink, .anchor = graphics::Anchor::middle};
+            path.move_to(sheet.at(route.front()));
             if (edge.from == edge.to) {
-                // Right of the loop, which is three quarters of the way to its control points.
-                const Point p = sheet.at({0.25 * route[0].x + 0.75 * route[1].x, (route[0].y + route[3].y) / 2.0});
-                text.at = {p.x + 4.0 * k, p.y + 4.0 * k};
-                text.anchor = graphics::Anchor::start;
-                taken.push_back(graphics::text_bounds(text));
+                path.cubic_to(sheet.at(route[1]), sheet.at(route[2]), sheet.at(route[3]));
             } else {
-                text.at = free_place(sheet, route, text, taken);
-                taken.push_back(graphics::text_bounds(text));
+                for (const Point& p : route | std::views::drop(1)) {
+                    path.line_to(sheet.at(p));
+                }
             }
-            labels.push_back(std::move(text));
+            scene.add(std::move(path));
+            if (n.directed) {
+                const Point tip = sheet.at(route.back());
+                const Point before = sheet.at(*std::next(route.rbegin()));
+                const double dx = tip.x - before.x;
+                const double dy = tip.y - before.y;
+                const double length = std::hypot(dx, dy);
+                if (length > 0.0) {
+                    const double ux = dx / length;
+                    const double uy = dy / length;
+                    const double s = 8.0 * k;
+                    scene.add(graphics::Polygon{
+                        .points = {tip,
+                                   {tip.x - ux * s - uy * s * 0.45, tip.y - uy * s + ux * s * 0.45},
+                                   {tip.x - ux * s + uy * s * 0.45, tip.y - uy * s - ux * s * 0.45}},
+                        .style = Style::filled(colors.edge)});
+                }
+            }
+            if (!edge.label.empty()) {
+                Text text{.at = {}, .text = graphics::fit_text(edge.label, 11.0, 140.0), .size = 11.0 * k,
+                          .color = colors.ink, .anchor = graphics::Anchor::middle};
+                if (edge.from == edge.to) {
+                    // Right of the loop, which is three quarters of the way to its control points.
+                    const Point p = sheet.at({0.25 * route[0].x + 0.75 * route[1].x, (route[0].y + route[3].y) / 2.0});
+                    text.at = {p.x + 4.0 * k, p.y + 4.0 * k};
+                    text.anchor = graphics::Anchor::start;
+                    taken.push_back(graphics::text_bounds(text));
+                } else {
+                    text.at = free_place(sheet, route, text, taken);
+                    taken.push_back(graphics::text_bounds(text));
+                }
+                labels.push_back(std::move(text));
+            }
         }
-    }
-    for (const auto& [node, centre, size] : std::views::zip(n.nodes, placed->centres, placed->sizes)) {
-        const Point c = sheet.at(centre);
-        const double a = size.x * k / 2.0;
-        const double b = size.y * k / 2.0;
-        const Style style{.fill = colors.fill, .stroke = colors.ink, .width = 1.2 * k, .dash = {}};
-        switch (node.shape) {
-            case Shape::box:
-                scene.add(graphics::Polygon{
-                    .points = {{c.x - a, c.y - b}, {c.x + a, c.y - b}, {c.x + a, c.y + b}, {c.x - a, c.y + b}},
-                    .style = style});
-                break;
-            case Shape::rounded: {
-                const double r = std::min(8.0 * k, b);
-                Path p;
-                p.style = style;
-                p.move_to({c.x - a + r, c.y - b})
-                    .line_to({c.x + a - r, c.y - b})
-                    .quad_to({c.x + a, c.y - b}, {c.x + a, c.y - b + r})
-                    .line_to({c.x + a, c.y + b - r})
-                    .quad_to({c.x + a, c.y + b}, {c.x + a - r, c.y + b})
-                    .line_to({c.x - a + r, c.y + b})
-                    .quad_to({c.x - a, c.y + b}, {c.x - a, c.y + b - r})
-                    .line_to({c.x - a, c.y - b + r})
-                    .quad_to({c.x - a, c.y - b}, {c.x - a + r, c.y - b})
-                    .close();
-                scene.add(std::move(p));
-                break;
+        for (const auto& [node, centre, size] : std::views::zip(n.nodes, placed.centres, placed.sizes)) {
+            const Point c = sheet.at(centre);
+            const double a = size.x * k / 2.0;
+            const double b = size.y * k / 2.0;
+            const Style style{.fill = colors.fill, .stroke = colors.ink, .width = 1.2 * k, .dash = {}};
+            switch (node.shape) {
+                case Shape::box:
+                    scene.add(graphics::Polygon{
+                        .points = {{c.x - a, c.y - b}, {c.x + a, c.y - b}, {c.x + a, c.y + b}, {c.x - a, c.y + b}},
+                        .style = style});
+                    break;
+                case Shape::rounded: {
+                    const double r = std::min(8.0 * k, b);
+                    Path p;
+                    p.style = style;
+                    p.move_to({c.x - a + r, c.y - b})
+                        .line_to({c.x + a - r, c.y - b})
+                        .quad_to({c.x + a, c.y - b}, {c.x + a, c.y - b + r})
+                        .line_to({c.x + a, c.y + b - r})
+                        .quad_to({c.x + a, c.y + b}, {c.x + a - r, c.y + b})
+                        .line_to({c.x - a + r, c.y + b})
+                        .quad_to({c.x - a, c.y + b}, {c.x - a, c.y + b - r})
+                        .line_to({c.x - a, c.y - b + r})
+                        .quad_to({c.x - a, c.y - b}, {c.x - a + r, c.y - b})
+                        .close();
+                    scene.add(std::move(p));
+                    break;
+                }
+                case Shape::ellipse: {
+                    constexpr double h = 0.5522847498;  // a circle as four cubics
+                    Path p;
+                    p.style = style;
+                    p.move_to({c.x + a, c.y})
+                        .cubic_to({c.x + a, c.y + b * h}, {c.x + a * h, c.y + b}, {c.x, c.y + b})
+                        .cubic_to({c.x - a * h, c.y + b}, {c.x - a, c.y + b * h}, {c.x - a, c.y})
+                        .cubic_to({c.x - a, c.y - b * h}, {c.x - a * h, c.y - b}, {c.x, c.y - b})
+                        .cubic_to({c.x + a * h, c.y - b}, {c.x + a, c.y - b * h}, {c.x + a, c.y})
+                        .close();
+                    scene.add(std::move(p));
+                    break;
+                }
+                case Shape::circle: scene.add(graphics::Circle{c, a, style}); break;
+                case Shape::double_circle:
+                    scene.add(graphics::Circle{c, a, style});
+                    scene.add(graphics::Circle{c, std::max(a - 4.0 * k, 1.0), style});
+                    break;
+                case Shape::diamond:
+                    scene.add(graphics::Polygon{.points = {{c.x, c.y - b}, {c.x + a, c.y}, {c.x, c.y + b}, {c.x - a, c.y}},
+                                                .style = style});
+                    break;
+                case Shape::plain: break;
             }
-            case Shape::ellipse: {
-                constexpr double h = 0.5522847498;  // a circle as four cubics
-                Path p;
-                p.style = style;
-                p.move_to({c.x + a, c.y})
-                    .cubic_to({c.x + a, c.y + b * h}, {c.x + a * h, c.y + b}, {c.x, c.y + b})
-                    .cubic_to({c.x - a * h, c.y + b}, {c.x - a, c.y + b * h}, {c.x - a, c.y})
-                    .cubic_to({c.x - a, c.y - b * h}, {c.x - a * h, c.y - b}, {c.x, c.y - b})
-                    .cubic_to({c.x + a * h, c.y - b}, {c.x + a, c.y - b * h}, {c.x + a, c.y})
-                    .close();
-                scene.add(std::move(p));
-                break;
-            }
-            case Shape::circle: scene.add(graphics::Circle{c, a, style}); break;
-            case Shape::double_circle:
-                scene.add(graphics::Circle{c, a, style});
-                scene.add(graphics::Circle{c, std::max(a - 4.0 * k, 1.0), style});
-                break;
-            case Shape::diamond:
-                scene.add(graphics::Polygon{.points = {{c.x, c.y - b}, {c.x + a, c.y}, {c.x, c.y + b}, {c.x - a, c.y}},
-                                            .style = style});
-                break;
-            case Shape::plain: break;
+            put_label(scene, {.at = {c.x, c.y + 4.3 * k}, .text = graphics::fit_text(node.label, kSize, 200.0),
+                              .size = kSize * k, .color = colors.ink, .anchor = graphics::Anchor::middle});
         }
-        put_label(scene, {.at = {c.x, c.y + 4.3 * k}, .text = graphics::fit_text(node.label, kSize, 200.0),
-                          .size = kSize * k, .color = colors.ink, .anchor = graphics::Anchor::middle});
-    }
-    // Edge labels last, on a patch of background so that lines do not run through them.
-    for (Text& t : labels) {
-        const graphics::Rect box = graphics::text_bounds(t);
-        scene.add(graphics::Polygon{.points = {{box.x - 2, box.y}, {box.x + box.width + 2, box.y},
-                                               {box.x + box.width + 2, box.y + box.height}, {box.x - 2, box.y + box.height}},
-                                    .style = Style::filled(colors.background)});
-        put_label(scene, std::move(t));
-    }
-    return std::move(sheet.scene);
+        // Edge labels last, on a patch of background so that lines do not run through them.
+        for (Text& t : labels) {
+            const graphics::Rect box = graphics::text_bounds(t);
+            scene.add(graphics::Polygon{.points = {{box.x - 2, box.y}, {box.x + box.width + 2, box.y},
+                                                   {box.x + box.width + 2, box.y + box.height}, {box.x - 2, box.y + box.height}},
+                                        .style = Style::filled(colors.background)});
+            put_label(scene, std::move(t));
+        }
+        return std::move(sheet.scene);
+    });
 }
 
 // --- Sources of networks ---------------------------------------------------------

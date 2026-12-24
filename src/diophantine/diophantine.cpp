@@ -217,47 +217,43 @@ auto pell_solve(const BigInt& d, const BigInt& root, const BigInt& n) -> Result<
     // Lagrange-Matthews-Mollin: one class for each square factor f^2 of n and each square root z
     // of d modulo |n / f^2|.
     const BigInt size = n.abs();
-    for (BigInt f = one(); f * f <= size; f = f + one()) {
-        if (!divides(f * f, size)) {
-            continue;
-        }
-        const BigInt m = quotient(n, f * f);
-        const BigInt modulus = m.abs();
-        const auto roots = integers::square_roots_mod(d, modulus);
-        if (!roots) {
-            return std::unexpected(roots.error());
-        }
-        for (BigInt z : *roots) {
-            if (z + z > modulus) {
-                z = z - modulus;
-            }
-            std::optional<IntegerPoint> solution;
-            const auto done = expand(
-                d, root, z, modulus,
-                [&](std::size_t i, const BigInt& q, const BigInt& g, const BigInt& b) {
-                    if (q.abs() != one()) {
-                        return false;
-                    }
-                    const BigInt value = (i % 2 == 0 ? q : q.negate()) * modulus;
-                    if (value == m) {
-                        solution = IntegerPoint{g, b};
-                    } else if (least->second < 0) {
-                        solution = times_unit(d, {g, b}, least->first);
-                    }
-                    return true;
-                });
-            if (!done) {
-                return std::unexpected(done.error());
-            }
+    // The solution of the class of f and z, if there is one.
+    const auto seed = [&](const BigInt& f, const BigInt& m, const BigInt& modulus, const BigInt& z) {
+        std::optional<IntegerPoint> solution;
+        return expand(d, root, z + z > modulus ? z - modulus : z, modulus,
+                      [&](std::size_t i, const BigInt& q, const BigInt& g, const BigInt& b) {
+                          if (q.abs() != one()) {
+                              return false;
+                          }
+                          const BigInt value = (i % 2 == 0 ? q : q.negate()) * modulus;
+                          if (value == m) {
+                              solution = IntegerPoint{g, b};
+                          } else if (least->second < 0) {
+                              solution = times_unit(d, {g, b}, least->first);
+                          }
+                          return true;
+                      }).transform([&] {
             if (solution) {
                 out.seeds.push_back({f * solution->x, f * solution->y});
             }
+        });
+    };
+    BigInt f = one();
+    return try_repeat([&] { return f * f <= size; }, [&]() -> Result<void> {
+        const BigInt square = std::exchange(f, f + one());
+        if (!divides(square * square, size)) {
+            return {};
         }
-    }
-    std::ranges::sort(out.seeds, [](const IntegerPoint& a, const IntegerPoint& b) {
-        return std::tie(a.x, a.y) < std::tie(b.x, b.y);
+        const BigInt m = quotient(n, square * square);
+        return integers::square_roots_mod(d, m.abs()).and_then([&](const std::vector<BigInt>& roots) {
+            return try_for_each(roots, [&](const BigInt& z) { return seed(square, m, m.abs(), z); });
+        });
+    }).and_then([&]() -> Result<PellSolutions> {
+        std::ranges::sort(out.seeds, [](const IntegerPoint& a, const IntegerPoint& b) {
+            return std::tie(a.x, a.y) < std::tie(b.x, b.y);
+        });
+        return std::move(out);
     });
-    return out;
 }
 
 // ---- binary quadratic ------------------------------------------------------------------------
@@ -288,15 +284,13 @@ auto linear_equation(const BigInt& p, const BigInt& q, const BigInt& r, Quadrati
 
 // Every divisor of n != 0, of both signs.
 auto signed_divisors(const BigInt& n) -> Result<std::vector<BigInt>> {
-    auto positive = integers::all_divisors(n.abs());
-    if (!positive) {
+    return integers::all_divisors(n.abs()).and_then([&](auto positive) -> Result<std::vector<BigInt>> {
+        const std::size_t count = positive.size();
+        for (std::size_t i = 0; i < count; ++i) {
+            positive.push_back(positive[i].negate());
+        }
         return positive;
-    }
-    const std::size_t count = positive->size();
-    for (std::size_t i = 0; i < count; ++i) {
-        positive->push_back((*positive)[i].negate());
-    }
-    return positive;
+    });
 }
 
 auto solve_quadratic(const BigInt& a, const BigInt& b, const BigInt& c, const BigInt& d,
@@ -316,17 +310,15 @@ auto solve_quadratic(const BigInt& a, const BigInt& b, const BigInt& c, const Bi
             linear_equation(BigInt{}, b, d, out);
             return out;
         }
-        const auto divisors = signed_divisors(n);
-        if (!divisors) {
-            return std::unexpected(divisors.error());
-        }
-        for (const BigInt& g : *divisors) {
-            const BigInt h = quotient(n, g);
-            if (divides(b, g - e) && divides(b, h - d)) {
-                out.points.push_back({quotient(g - e, b), quotient(h - d, b)});
+        return signed_divisors(n).and_then([&](const auto& divisors) -> Result<QuadraticSolutions> {
+            for (const BigInt& g : divisors) {
+                const BigInt h = quotient(n, g);
+                if (divides(b, g - e) && divides(b, h - d)) {
+                    out.points.push_back({quotient(g - e, b), quotient(h - d, b)});
+                }
             }
-        }
-        return out;
+            return std::move(out);
+        });
     }
     if (a.is_zero()) {
         auto swapped = solve_quadratic(c, b, a, e, d, f);
@@ -434,75 +426,71 @@ auto solve_quadratic(const BigInt& a, const BigInt& b, const BigInt& c, const Bi
             }
             return out;
         }
-        const auto divisors = signed_divisors(product);
-        if (!divisors) {
-            return std::unexpected(divisors.error());
-        }
-        for (const BigInt& g : *divisors) {
-            const BigInt h = quotient(product, g);
-            if (!divides(two * k, g + h) || !divides(two, h - g)) {
-                continue;
+        return signed_divisors(product).and_then([&](const auto& divisors) -> Result<QuadraticSolutions> {
+            for (const BigInt& g : divisors) {
+                const BigInt h = quotient(product, g);
+                if (!divides(two * k, g + h) || !divides(two, h - g)) {
+                    continue;
+                }
+                const BigInt w = quotient(h - g, two);
+                if (divides(delta, w - beta)) {
+                    point(quotient(g + h, two * k), quotient(w - beta, delta));
+                }
             }
-            const BigInt w = quotient(h - g, two);
-            if (divides(delta, w - beta)) {
-                point(quotient(g + h, two * k), quotient(w - beta, delta));
-            }
-        }
-        return out;
+            return std::move(out);
+        });
     }
     if (delta > big(1000000000000LL) || n.abs() > big(1000000000000LL)) {
         return fail<QuadraticSolutions>(MathError::overflow);
     }
-    const auto pell = pell_solve(delta, k, n);
-    if (!pell) {
-        return std::unexpected(pell.error());
-    }
-    // y and x are integers according to (w, u) modulo 2 a delta, which the unit permutes: find
-    // the order of the unit there.
-    const BigInt modulus = (two * a * delta).abs();
-    IntegerPoint power{reduce(pell->unit.x, modulus), reduce(pell->unit.y, modulus)};
-    std::size_t period = 1;
-    while (power.x != reduce(one(), modulus) || !power.y.is_zero()) {
-        const IntegerPoint next = times_unit(delta, power, pell->unit);
-        power = {reduce(next.x, modulus), reduce(next.y, modulus)};
-        if (++period > 2000) {
-            return fail<QuadraticSolutions>(MathError::not_converged);
-        }
-    }
-    HyperbolicFamilies families{delta, {one(), BigInt{}}, {}, a, b, d, beta, false};
-    for (std::size_t i = 0; i < period; ++i) {
-        families.unit = times_unit(delta, families.unit, pell->unit);
-    }
-    const auto integral = [&](const IntegerPoint& p) {
-        if (!divides(delta, p.x - beta)) {
-            return false;
-        }
-        return divides(two * a, p.y - d - b * quotient(p.x - beta, delta));
-    };
-    for (const IntegerPoint& seed : pell->seeds) {
-        IntegerPoint current = seed;
-        for (std::size_t j = 0; j < (n.is_zero() ? 1 : period); ++j) {
-            const IntegerPoint negated{current.x.negate(), current.y.negate()};
-            for (const IntegerPoint& candidate : {current, negated}) {
-                if (integral(candidate) &&
-                    std::ranges::find(families.seeds, candidate) == families.seeds.end()) {
-                    families.seeds.push_back(candidate);
-                }
+    return pell_solve(delta, k, n).and_then([&](const auto& pell) -> Result<QuadraticSolutions> {
+        // y and x are integers according to (w, u) modulo 2 a delta, which the unit permutes: find
+        // the order of the unit there.
+        const BigInt modulus = (two * a * delta).abs();
+        IntegerPoint power{reduce(pell.unit.x, modulus), reduce(pell.unit.y, modulus)};
+        std::size_t period = 1;
+        while (power.x != reduce(one(), modulus) || !power.y.is_zero()) {
+            const IntegerPoint next = times_unit(delta, power, pell.unit);
+            power = {reduce(next.x, modulus), reduce(next.y, modulus)};
+            if (++period > 2000) {
+                return fail<QuadraticSolutions>(MathError::not_converged);
             }
-            current = times_unit(delta, current, pell->unit);
         }
-    }
-    if (n.is_zero()) {
+        HyperbolicFamilies families{delta, {one(), BigInt{}}, {}, a, b, d, beta, false};
+        for (std::size_t i = 0; i < period; ++i) {
+            families.unit = times_unit(delta, families.unit, pell.unit);
+        }
+        const auto integral = [&](const IntegerPoint& p) {
+            if (!divides(delta, p.x - beta)) {
+                return false;
+            }
+            return divides(two * a, p.y - d - b * quotient(p.x - beta, delta));
+        };
+        for (const IntegerPoint& seed : pell.seeds) {
+            IntegerPoint current = seed;
+            for (std::size_t j = 0; j < (n.is_zero() ? 1 : period); ++j) {
+                const IntegerPoint negated{current.x.negate(), current.y.negate()};
+                for (const IntegerPoint& candidate : {current, negated}) {
+                    if (integral(candidate) &&
+                        std::ranges::find(families.seeds, candidate) == families.seeds.end()) {
+                        families.seeds.push_back(candidate);
+                    }
+                }
+                current = times_unit(delta, current, pell.unit);
+            }
+        }
+        if (n.is_zero()) {
+            if (!families.seeds.empty()) {
+                const BigInt y = quotient(beta.negate(), delta);
+                out.points.push_back({quotient((d + b * y).negate(), two * a), y});
+            }
+            return std::move(out);
+        }
         if (!families.seeds.empty()) {
-            const BigInt y = quotient(beta.negate(), delta);
-            out.points.push_back({quotient((d + b * y).negate(), two * a), y});
+            out.hyperbolic = std::move(families);
         }
-        return out;
-    }
-    if (!families.seeds.empty()) {
-        out.hyperbolic = std::move(families);
-    }
-    return out;
+        return std::move(out);
+    });
 }
 
 // ---- sums of squares -------------------------------------------------------------------------
@@ -542,39 +530,37 @@ auto two_squares(const BigInt& n, const integers::Budget& budget)
     if (n.is_zero()) {
         return Answer{std::array<BigInt, 2>{}};
     }
-    const auto f = integers::factor(n, budget);
-    if (!f) {
-        return std::unexpected(f.error());
-    }
-    if (!f->complete()) {
-        return fail<std::optional<std::array<BigInt, 2>>>(MathError::not_converged);
-    }
-    BigInt x = one();
-    BigInt y;
-    const auto compose = [&](const BigInt& u, const BigInt& v) {
-        const BigInt next = x * u - y * v;
-        y = x * v + y * u;
-        x = next;
-    };
-    for (const auto& [p, e, proved] : f->primes) {
-        if (p == big(2)) {
-            for (std::uint32_t i = 0; i < e; ++i) {
-                compose(one(), one());
-            }
-        } else if (remainder(p, big(4)) == one()) {
-            const auto [u, v] = prime_as_two_squares(p);
-            for (std::uint32_t i = 0; i < e; ++i) {
-                compose(u, v);
-            }
-        } else if (e % 2 == 1) {
-            return Answer{std::nullopt};
-        } else {
-            compose(p.pow(e / 2), BigInt{});
+    return integers::factor(n, budget).and_then([&](const auto& f) -> Result<std::optional<std::array<BigInt, 2>>> {
+        if (!f.complete()) {
+            return fail<std::optional<std::array<BigInt, 2>>>(MathError::not_converged);
         }
-    }
-    std::array<BigInt, 2> out{x.abs(), y.abs()};
-    std::ranges::sort(out);
-    return Answer{out};
+        BigInt x = one();
+        BigInt y;
+        const auto compose = [&](const BigInt& u, const BigInt& v) {
+            const BigInt next = x * u - y * v;
+            y = x * v + y * u;
+            x = next;
+        };
+        for (const auto& [p, e, proved] : f.primes) {
+            if (p == big(2)) {
+                for (std::uint32_t i = 0; i < e; ++i) {
+                    compose(one(), one());
+                }
+            } else if (remainder(p, big(4)) == one()) {
+                const auto [u, v] = prime_as_two_squares(p);
+                for (std::uint32_t i = 0; i < e; ++i) {
+                    compose(u, v);
+                }
+            } else if (e % 2 == 1) {
+                return Answer{std::nullopt};
+            } else {
+                compose(p.pow(e / 2), BigInt{});
+            }
+        }
+        std::array<BigInt, 2> out{x.abs(), y.abs()};
+        std::ranges::sort(out);
+        return Answer{out};
+    });
 }
 
 // n = 4^a m with m not divisible by 4.
@@ -675,14 +661,13 @@ auto residues(const std::vector<std::uint64_t>& coins) -> Residues {
     return r;
 }
 auto coprime_coins(const std::vector<std::uint64_t>& coins) -> Result<Residues> {
-    if (auto ok = check_coins(coins); !ok) {
-        return std::unexpected(ok.error());
-    }
-    if (std::ranges::fold_left(coins, std::uint64_t{0},
-                               [](auto a, auto b) { return std::gcd(a, b); }) != 1) {
-        return fail<Residues>(MathError::domain_error);
-    }
-    return residues(coins);
+    return check_coins(coins).and_then([&]() -> Result<Residues> {
+        if (std::ranges::fold_left(coins, std::uint64_t{0},
+                                   [](auto a, auto b) { return std::gcd(a, b); }) != 1) {
+            return fail<Residues>(MathError::domain_error);
+        }
+        return residues(coins);
+    });
 }
 
 // ---- cyclotomic ------------------------------------------------------------------------------
@@ -969,83 +954,65 @@ auto reduce_basis(const IntegerMatrix& b, const Rat& delta) -> Result<IntegerMat
 }  // namespace
 
 auto hermite_normal_form(const IntegerMatrix& a) -> Result<HermiteForm> {
-    if (auto ok = matrix_fits(a, 60); !ok) {
-        return std::unexpected(ok.error());
-    }
-    return hermite(a);
+    return matrix_fits(a, 60).and_then([&]() -> Result<HermiteForm> { return hermite(a); });
 }
 
 auto solve_linear(const IntegerMatrix& a, const std::vector<BigInt>& b)
     -> Result<std::optional<LinearSolution>> {
     using Answer = Result<std::optional<LinearSolution>>;
-    if (auto ok = matrix_fits(a, 60); !ok) {
-        return std::unexpected(ok.error());
-    }
-    if (b.size() != a.size()) {
-        return fail<std::optional<LinearSolution>>(MathError::domain_error);
-    }
-    const std::size_t rows = a.size();
-    const std::size_t cols = a.front().size();
-    IntegerMatrix transposed(cols, std::vector<BigInt>(rows));
-    for (std::size_t i = 0; i < rows; ++i) {
-        for (std::size_t j = 0; j < cols; ++j) {
-            transposed[j][i] = a[i][j];
+    return matrix_fits(a, 60).and_then([&]() -> Result<std::optional<LinearSolution>> {
+        if (b.size() != a.size()) {
+            return fail<std::optional<LinearSolution>>(MathError::domain_error);
         }
-    }
-    // U A^T = H, so A U^T = H^T: solve H^T y = b and put x = U^T y.
-    const HermiteForm h = hermite(transposed);
-    std::vector<BigInt> residual = b;
-    LinearSolution out{std::vector<BigInt>(cols), {}};
-    for (std::size_t r = 0; r < h.rank; ++r) {
-        const auto lead = std::ranges::find_if(h.form[r], [](const BigInt& v) {
-            return !v.is_zero();
-        });
-        const auto at = static_cast<std::size_t>(lead - h.form[r].begin());
-        if (!divides(*lead, residual[at])) {
+        const std::size_t rows = a.size();
+        const std::size_t cols = a.front().size();
+        IntegerMatrix transposed(cols, std::vector<BigInt>(rows));
+        for (std::size_t i = 0; i < rows; ++i) {
+            for (std::size_t j = 0; j < cols; ++j) {
+                transposed[j][i] = a[i][j];
+            }
+        }
+        // U A^T = H, so A U^T = H^T: solve H^T y = b and put x = U^T y.
+        const HermiteForm h = hermite(transposed);
+        std::vector<BigInt> residual = b;
+        LinearSolution out{std::vector<BigInt>(cols), {}};
+        for (std::size_t r = 0; r < h.rank; ++r) {
+            const auto lead = std::ranges::find_if(h.form[r], [](const BigInt& v) {
+                return !v.is_zero();
+            });
+            const auto at = static_cast<std::size_t>(lead - h.form[r].begin());
+            if (!divides(*lead, residual[at])) {
+                return Answer{std::nullopt};
+            }
+            const BigInt y = quotient(residual[at], *lead);
+            subtract_row(residual, h.form[r], y);
+            subtract_row(out.particular, h.transform[r], y.negate());
+        }
+        if (std::ranges::any_of(residual, [](const BigInt& v) { return !v.is_zero(); })) {
             return Answer{std::nullopt};
         }
-        const BigInt y = quotient(residual[at], *lead);
-        subtract_row(residual, h.form[r], y);
-        subtract_row(out.particular, h.transform[r], y.negate());
-    }
-    if (std::ranges::any_of(residual, [](const BigInt& v) { return !v.is_zero(); })) {
-        return Answer{std::nullopt};
-    }
-    out.kernel.assign(h.transform.begin() + static_cast<std::ptrdiff_t>(h.rank),
-                      h.transform.end());
-    return Answer{std::move(out)};
+        out.kernel.assign(h.transform.begin() + static_cast<std::ptrdiff_t>(h.rank),
+                          h.transform.end());
+        return Answer{std::move(out)};
+    });
 }
 
 auto pell_fundamental(const BigInt& d) -> Result<IntegerPoint> {
-    const auto root = check_pell(d);
-    if (!root) {
-        return std::unexpected(root.error());
-    }
-    return positive_unit(d, *root);
+    return check_pell(d).and_then([&](const auto& root) -> Result<IntegerPoint> { return positive_unit(d, root); });
 }
 
 auto pell_negative(const BigInt& d) -> Result<std::optional<IntegerPoint>> {
     using Answer = Result<std::optional<IntegerPoint>>;
-    const auto root = check_pell(d);
-    if (!root) {
-        return std::unexpected(root.error());
-    }
-    const auto unit = first_unit(d, *root);
-    if (!unit) {
-        return std::unexpected(unit.error());
-    }
-    return unit->second < 0 ? Answer{unit->first} : Answer{std::nullopt};
+    return check_pell(d).and_then([&](const auto& root) { return first_unit(d, root); }).and_then([&](const auto& unit) -> Result<std::optional<IntegerPoint>> { return unit.second < 0 ? Answer{unit.first} : Answer{std::nullopt}; });
 }
 
 auto pell_general(const BigInt& d, const BigInt& n) -> Result<PellSolutions> {
-    const auto root = check_pell(d);
-    if (!root) {
-        return std::unexpected(root.error());
-    }
-    if (n.abs() > big(1000000000000LL)) {
-        return fail<PellSolutions>(MathError::overflow);
-    }
-    return pell_solve(d, *root, n);
+    return check_pell(d).and_then([&](const auto& root) -> Result<PellSolutions> {
+        if (n.abs() > big(1000000000000LL)) {
+            return fail<PellSolutions>(MathError::overflow);
+        }
+        return pell_solve(d, root, n);
+    });
 }
 
 auto ParametricFamily::at(const BigInt& t) const -> IntegerPoint {
@@ -1069,15 +1036,13 @@ auto HyperbolicFamilies::at(std::size_t seed, std::int64_t n) const -> Result<In
             square = times_unit(discriminant, square, square);
         }
     }
-    const auto y = (p.x - shift).divide(discriminant);
-    if (!y) {
-        return std::unexpected(y.error());
-    }
-    IntegerPoint out{quotient(p.y - d - b * *y, big(2) * a), *y};
-    if (swapped) {
-        std::swap(out.x, out.y);
-    }
-    return out;
+    return ((p.x - shift).divide(discriminant)).and_then([&](const auto& y) -> Result<IntegerPoint> {
+        IntegerPoint out{quotient(p.y - d - b * y, big(2) * a), y};
+        if (swapped) {
+            std::swap(out.x, out.y);
+        }
+        return std::move(out);
+    });
 }
 
 auto solve_binary_quadratic(const BigInt& a, const BigInt& b, const BigInt& c, const BigInt& d,
@@ -1100,78 +1065,71 @@ auto solve_binary_quadratic(const BigInt& a, const BigInt& b, const BigInt& c, c
 }
 
 auto sum_of_two_squares(const BigInt& n) -> Result<std::optional<std::array<BigInt, 2>>> {
-    if (auto ok = check_square_argument(n); !ok) {
-        return std::unexpected(ok.error());
-    }
-    return two_squares(n, {.trial_limit = 100000,
-                           .rho_iterations = 20000,
-                           .p1_bound = 5000,
-                           .ecm_bound = 500,
-                           .ecm_curves = 6});
+    return check_square_argument(n).and_then([&]() -> Result<std::optional<std::array<BigInt, 2>>> {
+        return two_squares(n, {.trial_limit = 100000,
+                               .rho_iterations = 20000,
+                               .p1_bound = 5000,
+                               .ecm_bound = 500,
+                               .ecm_curves = 6});
+    });
 }
 
 auto sum_of_three_squares(const BigInt& n) -> Result<std::optional<std::array<BigInt, 3>>> {
-    if (auto ok = check_square_argument(n); !ok) {
-        return std::unexpected(ok.error());
-    }
-    return three_squares(n);
+    return check_square_argument(n).and_then([&]() -> Result<std::optional<std::array<BigInt, 3>>> { return three_squares(n); });
 }
 
 auto sum_of_four_squares(const BigInt& n) -> Result<std::array<BigInt, 4>> {
-    if (auto ok = check_square_argument(n); !ok) {
-        return std::unexpected(ok.error());
-    }
-    // Three squares suffice except for 4^a (8 b + 7), where (2^a)^2 is set aside first.
-    const auto [a, m] = power_of_four(n);
-    const BigInt extra = remainder(m, big(8)) == big(7) ? big(2).pow(a) : BigInt{};
-    const auto three = three_squares(n - extra * extra);
-    if (!three || !*three) {
-        return fail<std::array<BigInt, 4>>(MathError::not_converged);
-    }
-    std::array<BigInt, 4> out{(**three)[0], (**three)[1], (**three)[2], extra};
-    std::ranges::sort(out);
-    return out;
+    return check_square_argument(n).and_then([&]() -> Result<std::array<BigInt, 4>> {
+        // Three squares suffice except for 4^a (8 b + 7), where (2^a)^2 is set aside first.
+        const auto [a, m] = power_of_four(n);
+        const BigInt extra = remainder(m, big(8)) == big(7) ? big(2).pow(a) : BigInt{};
+        const auto three = three_squares(n - extra * extra);
+        if (!three || !*three) {
+            return fail<std::array<BigInt, 4>>(MathError::not_converged);
+        }
+        std::array<BigInt, 4> out{(**three)[0], (**three)[1], (**three)[2], extra};
+        std::ranges::sort(out);
+        return std::move(out);
+    });
 }
 
 auto two_squares_count(const BigInt& n) -> Result<BigInt> {
     if (n.sign() <= 0) {
         return fail<BigInt>(MathError::domain_error);
     }
-    if (auto ok = check_square_argument(n); !ok) {
-        return std::unexpected(ok.error());
-    }
-    const auto f = integers::factor(n);
-    if (!f || !f->complete()) {
-        return fail<BigInt>(MathError::not_converged);
-    }
-    BigInt count = big(4);
-    for (const auto& [p, e, proved] : f->primes) {
-        const BigInt r = remainder(p, big(4));
-        if (r == one()) {
-            count = count * big(e + 1);
-        } else if (r == big(3) && e % 2 == 1) {
-            return BigInt{};
+    return check_square_argument(n).and_then([&]() -> Result<BigInt> {
+        const auto f = integers::factor(n);
+        if (!f || !f->complete()) {
+            return fail<BigInt>(MathError::not_converged);
         }
-    }
-    return count;
+        BigInt count = big(4);
+        for (const auto& [p, e, proved] : f->primes) {
+            const BigInt r = remainder(p, big(4));
+            if (r == one()) {
+                count = count * big(e + 1);
+            } else if (r == big(3) && e % 2 == 1) {
+                return BigInt{};
+            }
+        }
+        return std::move(count);
+    });
 }
 
 auto four_squares_count(const BigInt& n) -> Result<BigInt> {
     if (n.sign() <= 0) {
         return fail<BigInt>(MathError::domain_error);
     }
-    if (auto ok = check_square_argument(n); !ok) {
-        return std::unexpected(ok.error());
-    }
-    // 8 times the sum of the divisors not divisible by 4 (Jacobi).
-    BigInt odd = n;
-    bool even = false;
-    while (divides(big(2), odd)) {
-        odd = quotient(odd, big(2));
-        even = true;
-    }
-    return integers::divisor_sigma(odd, 1).transform([&](const BigInt& s) {
-        return big(even ? 24 : 8) * s;
+    return check_square_argument(n).and_then([&]() -> Result<BigInt> {
+        // 8 times the sum of the divisors not divisible by 4 (Jacobi).
+        BigInt odd = n;
+        bool even = false;
+        while (divides(big(2), odd)) {
+            odd = quotient(odd, big(2));
+            even = true;
+        }
+        return integers::divisor_sigma(odd, 1).transform([&](const BigInt& s) {
+            return big(even ? 24 : 8) * s;
+        });
     });
 }
 
@@ -1238,25 +1196,24 @@ auto frobenius_gaps(const std::vector<std::uint64_t>& coins) -> Result<BigInt> {
 auto coin_representation(const std::vector<std::uint64_t>& coins, std::uint64_t n)
     -> Result<std::optional<std::vector<std::uint64_t>>> {
     using Answer = Result<std::optional<std::vector<std::uint64_t>>>;
-    if (auto ok = check_coins(coins); !ok) {
-        return std::unexpected(ok.error());
-    }
-    const Residues r = residues(coins);
-    const std::uint64_t slot = n % r.base;
-    if (r.least[slot] > n) {
-        return Answer{std::nullopt};
-    }
-    std::vector<std::uint64_t> counts(coins.size());
-    const auto smallest =
-        static_cast<std::size_t>(std::ranges::min_element(coins) - coins.begin());
-    counts[smallest] = (n - r.least[slot]) / r.base;
-    for (std::uint64_t value = r.least[slot]; value != 0;) {
-        const std::uint64_t at = value % r.base;
-        const std::size_t coin = r.last[at];
-        ++counts[coin];
-        value -= coins[coin];
-    }
-    return Answer{std::move(counts)};
+    return check_coins(coins).and_then([&]() -> Result<std::optional<std::vector<std::uint64_t>>> {
+        const Residues r = residues(coins);
+        const std::uint64_t slot = n % r.base;
+        if (r.least[slot] > n) {
+            return Answer{std::nullopt};
+        }
+        std::vector<std::uint64_t> counts(coins.size());
+        const auto smallest =
+            static_cast<std::size_t>(std::ranges::min_element(coins) - coins.begin());
+        counts[smallest] = (n - r.least[slot]) / r.base;
+        for (std::uint64_t value = r.least[slot]; value != 0;) {
+            const std::uint64_t at = value % r.base;
+            const std::size_t coin = r.last[at];
+            ++counts[coin];
+            value -= coins[coin];
+        }
+        return Answer{std::move(counts)};
+    });
 }
 
 auto cyclotomic_polynomial(std::uint64_t n) -> Result<std::vector<BigInt>> {
@@ -1287,50 +1244,47 @@ auto cyclotomic_reduce(std::uint64_t order, const std::vector<BigInt>& values)
 
 auto cyclotomic_add(const CyclotomicInteger& a, const CyclotomicInteger& b)
     -> Result<CyclotomicInteger> {
-    if (auto ok = check_cyclotomic(a); !ok) {
-        return std::unexpected(ok.error());
-    }
-    if (a.order != b.order || a.coefficients.size() != b.coefficients.size()) {
-        return fail<CyclotomicInteger>(MathError::domain_error);
-    }
-    CyclotomicInteger out = a;
-    for (auto&& [x, y] : std::views::zip(out.coefficients, b.coefficients)) {
-        x = x + y;
-    }
-    return out;
+    return check_cyclotomic(a).and_then([&]() -> Result<CyclotomicInteger> {
+        if (a.order != b.order || a.coefficients.size() != b.coefficients.size()) {
+            return fail<CyclotomicInteger>(MathError::domain_error);
+        }
+        CyclotomicInteger out = a;
+        for (auto&& [x, y] : std::views::zip(out.coefficients, b.coefficients)) {
+            x = x + y;
+        }
+        return std::move(out);
+    });
 }
 
 auto cyclotomic_multiply(const CyclotomicInteger& a, const CyclotomicInteger& b)
     -> Result<CyclotomicInteger> {
-    if (auto ok = check_cyclotomic(a); !ok) {
-        return std::unexpected(ok.error());
-    }
-    if (a.order != b.order || a.coefficients.size() != b.coefficients.size()) {
-        return fail<CyclotomicInteger>(MathError::domain_error);
-    }
-    std::vector<BigInt> product(a.order);
-    for (std::size_t i = 0; i < a.coefficients.size(); ++i) {
-        if (a.coefficients[i].is_zero()) {
-            continue;
+    return check_cyclotomic(a).and_then([&]() -> Result<CyclotomicInteger> {
+        if (a.order != b.order || a.coefficients.size() != b.coefficients.size()) {
+            return fail<CyclotomicInteger>(MathError::domain_error);
         }
-        for (std::size_t j = 0; j < b.coefficients.size(); ++j) {
-            const std::size_t at = (i + j) % a.order;
-            product[at] = product[at] + a.coefficients[i] * b.coefficients[j];
+        std::vector<BigInt> product(a.order);
+        for (std::size_t i = 0; i < a.coefficients.size(); ++i) {
+            if (a.coefficients[i].is_zero()) {
+                continue;
+            }
+            for (std::size_t j = 0; j < b.coefficients.size(); ++j) {
+                const std::size_t at = (i + j) % a.order;
+                product[at] = product[at] + a.coefficients[i] * b.coefficients[j];
+            }
         }
-    }
-    return reduce_cyclotomic(a.order, std::move(product));
+        return reduce_cyclotomic(a.order, std::move(product));
+    });
 }
 
 auto cyclotomic_conjugate(const CyclotomicInteger& a) -> Result<CyclotomicInteger> {
-    if (auto ok = check_cyclotomic(a); !ok) {
-        return std::unexpected(ok.error());
-    }
-    std::vector<BigInt> mirrored(a.order);
-    for (std::size_t i = 0; i < a.coefficients.size(); ++i) {
-        const std::size_t at = (a.order - i) % a.order;
-        mirrored[at] = a.coefficients[i];
-    }
-    return reduce_cyclotomic(a.order, std::move(mirrored));
+    return check_cyclotomic(a).and_then([&]() -> Result<CyclotomicInteger> {
+        std::vector<BigInt> mirrored(a.order);
+        for (std::size_t i = 0; i < a.coefficients.size(); ++i) {
+            const std::size_t at = (a.order - i) % a.order;
+            mirrored[at] = a.coefficients[i];
+        }
+        return reduce_cyclotomic(a.order, std::move(mirrored));
+    });
 }
 
 namespace {
@@ -1385,64 +1339,60 @@ auto dirichlet_character(std::uint64_t q, std::uint64_t index) -> Result<Dirichl
 
 auto character_value(const DirichletCharacter& chi, const BigInt& n)
     -> Result<std::optional<std::uint64_t>> {
-    if (auto ok = check_character(chi); !ok) {
-        return std::unexpected(ok.error());
-    }
-    const std::uint64_t at = to_u64(reduce(n, BigInt::from_u64(chi.modulus)));
-    return chi.exponents[at];
+    return check_character(chi).and_then([&]() -> Result<std::optional<std::uint64_t>> {
+        const std::uint64_t at = to_u64(reduce(n, BigInt::from_u64(chi.modulus)));
+        return chi.exponents[at];
+    });
 }
 
 auto character_order(const DirichletCharacter& chi) -> Result<std::uint64_t> {
-    if (auto ok = check_character(chi); !ok) {
-        return std::unexpected(ok.error());
-    }
-    std::uint64_t common = chi.root_order;
-    for (const auto& e : chi.exponents) {
-        common = std::gcd(common, e.value_or(0));
-    }
-    return chi.root_order / common;
+    return check_character(chi).and_then([&]() -> Result<std::uint64_t> {
+        std::uint64_t common = chi.root_order;
+        for (const auto& e : chi.exponents) {
+            common = std::gcd(common, e.value_or(0));
+        }
+        return chi.root_order / common;
+    });
 }
 
 auto character_conductor(const DirichletCharacter& chi) -> Result<std::uint64_t> {
-    if (auto ok = check_character(chi); !ok) {
-        return std::unexpected(ok.error());
-    }
-    // chi comes from d | q when it is trivial on the units that are 1 modulo d.
-    for (std::uint64_t d = 1; d <= chi.modulus; ++d) {
-        if (chi.modulus % d != 0) {
-            continue;
+    return check_character(chi).and_then([&]() -> Result<std::uint64_t> {
+        // chi comes from d | q when it is trivial on the units that are 1 modulo d.
+        for (std::uint64_t d = 1; d <= chi.modulus; ++d) {
+            if (chi.modulus % d != 0) {
+                continue;
+            }
+            bool trivial = true;
+            for (std::uint64_t a = 1 % d; a < chi.modulus && trivial; a += d) {
+                trivial = chi.exponents[a].value_or(0) == 0;
+            }
+            if (trivial) {
+                return d;
+            }
         }
-        bool trivial = true;
-        for (std::uint64_t a = 1 % d; a < chi.modulus && trivial; a += d) {
-            trivial = chi.exponents[a].value_or(0) == 0;
-        }
-        if (trivial) {
-            return d;
-        }
-    }
-    return chi.modulus;
+        return chi.modulus;
+    });
 }
 
 auto gauss_sum(const DirichletCharacter& chi, const BigInt& n) -> Result<CyclotomicInteger> {
-    if (auto ok = check_character(chi); !ok) {
-        return std::unexpected(ok.error());
-    }
-    const std::uint64_t order = std::lcm(chi.root_order, chi.modulus);
-    if (order > kMaxOrder) {
-        return fail<CyclotomicInteger>(MathError::overflow);
-    }
-    const std::uint64_t shift = to_u64(reduce(n, BigInt::from_u64(chi.modulus)));
-    std::vector<BigInt> sum(order);
-    for (std::uint64_t a = 0; a < chi.modulus; ++a) {
-        if (!chi.exponents[a]) {
-            continue;
+    return check_character(chi).and_then([&]() -> Result<CyclotomicInteger> {
+        const std::uint64_t order = std::lcm(chi.root_order, chi.modulus);
+        if (order > kMaxOrder) {
+            return fail<CyclotomicInteger>(MathError::overflow);
         }
-        const std::uint64_t at = (*chi.exponents[a] * (order / chi.root_order) +
-                                  a * shift % chi.modulus * (order / chi.modulus)) %
-                                 order;
-        sum[at] = sum[at] + one();
-    }
-    return reduce_cyclotomic(order, std::move(sum));
+        const std::uint64_t shift = to_u64(reduce(n, BigInt::from_u64(chi.modulus)));
+        std::vector<BigInt> sum(order);
+        for (std::uint64_t a = 0; a < chi.modulus; ++a) {
+            if (!chi.exponents[a]) {
+                continue;
+            }
+            const std::uint64_t at = (*chi.exponents[a] * (order / chi.root_order) +
+                                      a * shift % chi.modulus * (order / chi.modulus)) %
+                                     order;
+            sum[at] = sum[at] + one();
+        }
+        return reduce_cyclotomic(order, std::move(sum));
+    });
 }
 
 auto lll_reduce(const IntegerMatrix& basis, const BigRational& delta) -> Result<IntegerMatrix> {

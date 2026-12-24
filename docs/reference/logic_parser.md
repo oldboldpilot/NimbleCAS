@@ -2,7 +2,7 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/logic_parser/logic_parser.cppm`
+Source: `src/logic_parser/logic_parser.cppm`, `src/logic_parser/logic_parser.cpp`
 
 A complete Prolog reader and writer for the first-order term language of
 [`nimblecas.logic`](logic.md): a tokenizer, an extensible ISO operator table, an

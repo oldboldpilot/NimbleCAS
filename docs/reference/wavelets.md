@@ -2,7 +2,7 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/wavelets/wavelets.cppm`
+Source: `src/wavelets/wavelets.cppm`, `src/wavelets/wavelets.cpp`
 
 Wavelet transforms across the modern family (ROADMAP §7 signal layer). The
 module carries a hard **honesty boundary** between what is exact and what is
