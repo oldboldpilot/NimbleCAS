@@ -3,6 +3,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.dense_matrix;
 import nimblecas.railway;
 import nimblecas.quantum_states;
 import nimblecas.fuzz;
@@ -122,6 +123,9 @@ auto rows_of(std::uint64_t seed, std::int64_t size) -> fuzz::Verdict {
         if (!std::ranges::equal(std::as_const(*m).row(i), given)) {
             return holds(false, std::format("row {}", i));
         }
+    }
+    if (StateMatrix::from_matrix(m->matrix()) != Result<StateMatrix>{*m} || StateMatrix::from_matrix(DenseMatrix(n, n + 1)).has_value()) {
+        return holds(false, "from_matrix");
     }
     m->row(n - 1).back() = cd{2.0, 3.0};
     return holds(std::as_const(*m).row(n - 1).back() == cd{2.0, 3.0} &&
@@ -470,6 +474,7 @@ auto main() -> int {
     using fuzz::reals;
     const auto seed = fuzz::Arbitrary<std::uint64_t>::make();
     return fuzz::Suite("fuzz: nimblecas.quantum_states", 60)
+        .function("StateMatrix::from_matrix", rows_of, seed, integers(1, 6))
         .function("StateMatrix::row", rows_of, seed, integers(1, 6))
         .function("add", algebra, seed, integers(1, 5))
         .function("multiply", algebra, seed, integers(1, 5))

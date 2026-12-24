@@ -29,7 +29,7 @@ auto norm2(std::span<const ComplexDouble> x) -> double {
     }
     return big * std::sqrt(sum);
 }
-auto frobenius(const DenseMatrix& a) -> double { return norm2(a.entries()); }
+auto frobenius(const DenseMatrix& a) -> double { return a.frobenius(); }
 
 auto hermitian_entries(const DenseMatrix& a) -> bool {
     const double slack = 64.0 * kEps * frobenius(a);
@@ -408,6 +408,30 @@ auto solve_linear(const DenseMatrix& a, std::span<const ComplexDouble> b) -> Res
     }
     auto x = lu->solve(b);
     return finite(x) ? Result<ComplexVector>{std::move(x)} : make_error<ComplexVector>(MathError::overflow);
+}
+
+auto solve_linear(const DenseMatrix& a, const DenseMatrix& b) -> Result<DenseMatrix> {
+    if (!square(a) || b.rows() != a.rows() || !b.finite()) {
+        return make_error<DenseMatrix>(MathError::domain_error);
+    }
+    return Lu::factor(a, false).and_then([&b](const Lu& lu) {
+        // Row by row, so that all right sides go through memory together.
+        const std::size_t n = b.rows();
+        DenseMatrix x(n, b.cols());
+        for (std::size_t i = 0; i < n; ++i) {
+            std::ranges::copy(b.row(lu.order[i]), x.row(i).begin());
+            for (std::size_t j = 0; j < i; ++j) {
+                axpy(-lu.lu(i, j), x.row(j), x.row(i));
+            }
+        }
+        for (std::size_t i = n; i-- > 0;) {
+            for (std::size_t j = i + 1; j < n; ++j) {
+                axpy(-lu.lu(i, j), x.row(j), x.row(i));
+            }
+            std::ranges::for_each(x.row(i), [pivot = lu.lu(i, i)](ComplexDouble& v) { v /= pivot; });
+        }
+        return x.finite() ? Result<DenseMatrix>{std::move(x)} : make_error<DenseMatrix>(MathError::overflow);
+    });
 }
 
 auto solve_conditioned(const DenseMatrix& a, std::span<const ComplexDouble> b) -> Result<ConditionedSolution> {

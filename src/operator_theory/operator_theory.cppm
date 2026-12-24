@@ -19,7 +19,7 @@ import nimblecas.core;
 import nimblecas.symbolic;
 import nimblecas.ratpoly;
 import nimblecas.matrix;
-import nimblecas.matrix_functions;
+import nimblecas.dense_matrix;
 import nimblecas.tensor_algebra.zero;
 
 export namespace nimblecas {

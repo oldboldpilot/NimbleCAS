@@ -154,6 +154,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_integrate.cpp
   src/standard_library/bind_inteq.cpp
   src/standard_library/bind_interpolation.cpp
+  src/standard_library/bind_interval_wavelets.cpp
   src/standard_library/bind_ipm.cpp
   src/standard_library/bind_jordan.cpp
   src/standard_library/bind_jump_calculus.cpp
@@ -201,6 +202,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_numbertheory.cpp
   src/standard_library/bind_numeigen.cpp
   src/standard_library/bind_numeric.cpp
+  src/standard_library/bind_numeric_forms.cpp
   src/standard_library/bind_octonion_symmetry.cpp
   src/standard_library/bind_odesolve.cpp
   src/standard_library/bind_operator_method.cpp
@@ -267,6 +269,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_risch.cpp
   src/standard_library/bind_riskextra.cpp
   src/standard_library/bind_rng.cpp
+  src/standard_library/bind_robust_statistics.cpp
   src/standard_library/bind_roots.cpp
   src/standard_library/bind_roots_real_roots.cpp
   src/standard_library/bind_rothstein.cpp
@@ -511,6 +514,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_integrate
   nimblecas_inteq
   nimblecas_interpolation
+  nimblecas_interval_wavelets
   nimblecas_ipm
   nimblecas_jordan
   nimblecas_jump_calculus
@@ -555,6 +559,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_numbertheory
   nimblecas_numeigen
   nimblecas_numeric
+  nimblecas_numeric_forms
   nimblecas_octonion_symmetry
   nimblecas_odesolve
   nimblecas_operator_method
@@ -622,6 +627,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_risch
   nimblecas_riskextra
   nimblecas_rng
+  nimblecas_robust_statistics
   nimblecas_root_arguments
   nimblecas_root_sums
   nimblecas_roots

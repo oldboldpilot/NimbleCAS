@@ -47,7 +47,7 @@ namespace {
 using std::views::iota;
 auto indices(std::size_t n) { return iota(std::size_t{0}, n); }
 auto require(bool condition, MathError error = MathError::domain_error) -> Result<void> { return condition ? Result<void>{} : std::unexpected(error); }
-auto finite(const ZMatrix& m, MathError error) -> Result<ZMatrix> { return require(m.is_finite(), error).transform([&] { return m; }); }
+auto finite(const ZMatrix& m, MathError error) -> Result<ZMatrix> { return require(m.finite(), error).transform([&] { return m; }); }
 
 auto nodes() -> const std::vector<double>& {
     static const std::vector<double> all = indices(kDegree + 1) | std::views::transform([](std::size_t j) { return -std::cos(std::numbers::pi * static_cast<double>(j) / kDegree); }) | std::ranges::to<std::vector<double>>();
@@ -59,16 +59,16 @@ auto integration() -> const Result<DenseMatrix>& {
 }
 
 auto put(ZMatrix& into, std::size_t row, std::size_t column, const ZMatrix& block) -> void {
-    for (const std::size_t i : indices(block.rows)) {
+    for (const std::size_t i : indices(block.rows())) {
         const std::size_t r = row + i;
-        for (const std::size_t j : indices(block.cols)) {
+        for (const std::size_t j : indices(block.cols())) {
             const std::size_t c = column + j;
             into(r, c) += block(i, j);
         }
     }
 }
 auto block_of(const ZMatrix& from, std::size_t row, std::size_t column, std::size_t rows, std::size_t cols) -> ZMatrix {
-    ZMatrix out = ZMatrix::zero(rows, cols);
+    ZMatrix out(rows, cols);
     for (const std::size_t i : indices(rows)) {
         const std::size_t r = row + i;
         for (const std::size_t j : indices(cols)) {
@@ -82,7 +82,7 @@ auto block_of(const ZMatrix& from, std::size_t row, std::size_t column, std::siz
 // The interpolant at t.
 auto interpolated(const Panel& p, const std::vector<ZMatrix>& values, double t) -> ZMatrix {
     const double x = (2.0 * t - p.from - p.to) / (p.to - p.from);
-    ZMatrix sum = ZMatrix::zero(values.front().rows, values.front().cols);
+    ZMatrix sum(values.front().rows(), values.front().cols());
     double weights = 0.0;
     double sign = 1.0;
     for (const auto& [j, pair] : std::views::enumerate(std::views::zip(nodes(), values))) {
@@ -105,7 +105,7 @@ auto resolved(const std::vector<ZMatrix>& values, double size = 0.0) -> bool {
         largest = std::max(largest, v.norm1());
     }
     const auto coefficient = [&](std::size_t k) {
-        ZMatrix sum = ZMatrix::zero(values.front().rows, values.front().cols);
+        ZMatrix sum(values.front().rows(), values.front().cols());
         for (const auto& [j, v] : std::views::enumerate(values)) {
             const double end = j == 0 || static_cast<std::size_t>(j) == kDegree ? 0.5 : 1.0;
             sum = sum.plus(v.scaled(end * std::cos(std::numbers::pi * static_cast<double>(k * static_cast<std::size_t>(j)) / kDegree)));
@@ -124,7 +124,7 @@ auto panel_on(const SystemProblem& problem, const std::optional<VectorOfTime>& f
     const double inside = half * 1e-14;
     const auto time = [&](double x) { return x == -1.0 ? from + inside : x == 1.0 ? to - inside : from + half * (x + 1.0); };
     const auto matrices = try_transform(nodes(), [&](double x) {
-        return problem.a(time(x)).and_then([&](const ZMatrix& a) { return require(a.rows == n && a.cols == n).and_then([&] { return finite(a, MathError::domain_error); }); });
+        return problem.a(time(x)).and_then([&](const ZMatrix& a) { return require(a.rows() == n && a.cols() == n).and_then([&] { return finite(a, MathError::domain_error); }); });
     });
     const auto loads = try_transform(nodes(), [&](double x) -> Result<ComplexVector> {
         return !f ? Result<ComplexVector>{ComplexVector(n)} : f.value_or(VectorOfTime{})(time(x)).and_then([&](const ComplexVector& v) {
@@ -133,10 +133,10 @@ auto panel_on(const SystemProblem& problem, const std::optional<VectorOfTime>& f
     });
     return zip_results(matrices, loads, integration()).and_then(unpacked([&](const std::vector<ZMatrix>& a, const std::vector<ComplexVector>& load, const DenseMatrix& s) {
         ZMatrix m = ZMatrix::identity(count * n);
-        ZMatrix right = ZMatrix::zero(count * n, n + 1);
+        ZMatrix right(count * n, n + 1);
         // From the right end: Y = 1 - the integral of A Y from t to that end.
         ZMatrix m_back = m;
-        ZMatrix ones = ZMatrix::zero(count * n, n);
+        ZMatrix ones(count * n, n);
         for (const std::size_t i : indices(count)) {
             for (const std::size_t j : indices(count)) {
                 const ComplexDouble w = half * s(i, j);
@@ -161,8 +161,8 @@ auto panel_on(const SystemProblem& problem, const std::optional<VectorOfTime>& f
             Panel out{.from = from, .to = to, .flow = {}, .back = {}, .load = {}};
             double growth = 0.0;
             for (const std::size_t i : indices(count)) {
-                ZMatrix y = ZMatrix::zero(n, n);
-                ZMatrix v = ZMatrix::zero(n, 1);
+                ZMatrix y(n, n);
+                ZMatrix v(n, 1);
                 for (const std::size_t p : indices(n)) {
                     const std::size_t row = i * n + p;
                     v(p, 0) = x(row, n);
@@ -177,7 +177,7 @@ auto panel_on(const SystemProblem& problem, const std::optional<VectorOfTime>& f
                 out.load.push_back(std::move(v));
             }
             const bool flat = std::ranges::all_of(out.load, [](const ZMatrix& v) { return v.norm1() == 0.0; });
-            const bool good = x.is_finite() && z.is_finite() && growth <= most_growth && resolved(out.flow) && resolved(out.back) && (flat || resolved(out.load, load_size));
+            const bool good = x.finite() && z.finite() && growth <= most_growth && resolved(out.flow) && resolved(out.back) && (flat || resolved(out.load, load_size));
             return good ? std::optional{std::move(out)} : std::nullopt;
         })).or_else([](MathError) { return Result<std::optional<Panel>>{std::nullopt}; });
     }));
@@ -237,7 +237,7 @@ auto panels_between(const SystemProblem& problem, const std::optional<VectorOfTi
 // Conditions first; then y(k + 1) - Y(end of k) y(k) = the load of the panel k.
 auto states_matrix(const SystemProblem& problem, const std::vector<Panel>& panels) -> ZMatrix {
     const std::size_t n = problem.dimension;
-    ZMatrix m = ZMatrix::zero((panels.size() + 1) * n, (panels.size() + 1) * n);
+    ZMatrix m((panels.size() + 1) * n, (panels.size() + 1) * n);
     for (const auto& [t, w] : std::views::zip(problem.points, problem.weights)) {
         const auto k = static_cast<std::size_t>(std::ranges::count_if(panels, [&](const Panel& p) { return p.to <= t + kSame * (problem.to - problem.from); }));
         put(m, 0, k * n, w);
@@ -253,7 +253,7 @@ auto states_matrix(const SystemProblem& problem, const std::vector<Panel>& panel
 auto check(const SystemProblem& p) -> Result<void> {
     const std::size_t n = p.dimension;
     const auto inside = [&](double t) { return t >= p.from && t <= p.to; };
-    const auto good_weight = [&](const ZMatrix& w) { return w.rows == n && w.cols == n && w.is_finite(); };
+    const auto good_weight = [&](const ZMatrix& w) { return w.rows() == n && w.cols() == n && w.finite(); };
     return require(p.a && n >= 1 && std::isfinite(p.from) && std::isfinite(p.to) && p.from < p.to && !p.points.empty() && p.points.size() == p.weights.size() && p.points.size() <= 50 && p.breaks.size() <= 200 &&
                    std::ranges::adjacent_find(p.points, std::ranges::greater_equal{}) == p.points.end() && std::ranges::all_of(p.points, inside) && std::ranges::all_of(p.breaks, inside) && std::ranges::all_of(p.weights, good_weight));
 }
@@ -289,15 +289,15 @@ struct Columns {
 };
 // x = q r with orthonormal columns by Gram and Schmidt, twice. domain_error when a column depends on those before it to about 11 digits.
 auto orthonormal_columns(const ZMatrix& x) -> Result<Columns> {
-    Columns out{.q = x, .r = ZMatrix::zero(x.cols, x.cols)};
-    return try_for_each(indices(x.cols), [&](std::size_t j) {
-               const auto size = [&] { return std::sqrt(std::ranges::fold_left(indices(x.rows), 0.0, [&](double s, std::size_t i) { return s + std::norm(out.q(i, j)); })); };
+    Columns out{.q = x, .r = ZMatrix(x.cols(), x.cols())};
+    return try_for_each(indices(x.cols()), [&](std::size_t j) {
+               const auto size = [&] { return std::sqrt(std::ranges::fold_left(indices(x.rows()), 0.0, [&](double s, std::size_t i) { return s + std::norm(out.q(i, j)); })); };
                const double before = size();
                for ([[maybe_unused]] const int pass : {1, 2}) {
                    for (const std::size_t k : indices(j)) {
-                       const ComplexDouble part = std::ranges::fold_left(indices(x.rows), ComplexDouble{}, [&](ComplexDouble s, std::size_t i) { return s + std::conj(out.q(i, k)) * out.q(i, j); });
+                       const ComplexDouble part = std::ranges::fold_left(indices(x.rows()), ComplexDouble{}, [&](ComplexDouble s, std::size_t i) { return s + std::conj(out.q(i, k)) * out.q(i, j); });
                        out.r(k, j) += part;
-                       for (const std::size_t i : indices(x.rows)) {
+                       for (const std::size_t i : indices(x.rows())) {
                            out.q(i, j) -= part * out.q(i, k);
                        }
                    }
@@ -305,38 +305,38 @@ auto orthonormal_columns(const ZMatrix& x) -> Result<Columns> {
                const double after = size();
                return require(after * kSingular > before && before > 0.0 && std::isfinite(before)).transform([&] {
                    out.r(j, j) = after;
-                   for (const std::size_t i : indices(x.rows)) {
+                   for (const std::size_t i : indices(x.rows())) {
                        out.q(i, j) /= after;
                    }
                });
            })
         .transform([&] { return std::move(out); });
 }
-auto solved(const ZMatrix& a, const ZMatrix& b) -> Result<ZMatrix> { return a.rows == 0 ? Result<ZMatrix>{ZMatrix::zero(0, b.cols)} : dense_solve(a, b); }
+auto solved(const ZMatrix& a, const ZMatrix& b) -> Result<ZMatrix> { return a.rows() == 0 ? Result<ZMatrix>{ZMatrix(0, b.cols())} : dense_solve(a, b); }
 auto beside(const ZMatrix& a, const ZMatrix& b) -> ZMatrix {
-    ZMatrix out = ZMatrix::zero(a.rows, a.cols + b.cols);
+    ZMatrix out(a.rows(), a.cols() + b.cols());
     put(out, 0, 0, a);
-    put(out, 0, a.cols, b);
+    put(out, 0, a.cols(), b);
     return out;
 }
 auto above(const ZMatrix& a, const ZMatrix& b) -> ZMatrix {
-    ZMatrix out = ZMatrix::zero(a.rows + b.rows, a.cols);
+    ZMatrix out(a.rows() + b.rows(), a.cols());
     put(out, 0, 0, a);
-    put(out, a.rows, 0, b);
+    put(out, a.rows(), 0, b);
     return out;
 }
 // The vectors in the space of the columns of k, orthonormal, that are nearest to those of v v^H: first `count` of them, then the others.
 auto nearest(const ZMatrix& k, const ZMatrix& v) -> Result<ZMatrix> {
-    if (k.cols == 0) {
+    if (k.cols() == 0) {
         return k;
     }
     const ZMatrix part = v.adjoint().times(k);
     const ZMatrix square = part.adjoint().times(part);
     return hermitian_eigen(square.plus(square.adjoint()).scaled(0.5)).transform([&](const HermitianEigen& e) {
-        ZMatrix turned = ZMatrix::zero(k.cols, k.cols);
-        for (const std::size_t i : indices(k.cols)) {
-            for (const std::size_t j : indices(k.cols)) {
-                turned(i, j) = e.vectors(i, k.cols - 1 - j);
+        ZMatrix turned(k.cols(), k.cols());
+        for (const std::size_t i : indices(k.cols())) {
+            for (const std::size_t j : indices(k.cols())) {
+                turned(i, j) = e.vectors(i, k.cols() - 1 - j);
             }
         }
         return k.times(turned);
@@ -344,11 +344,11 @@ auto nearest(const ZMatrix& k, const ZMatrix& v) -> Result<ZMatrix> {
 }
 // The vectors on which all rows are 0. domain_error for rows that depend on each other.
 auto kernel(const ZMatrix& rows) -> Result<ZMatrix> {
-    const ZMatrix one = ZMatrix::identity(rows.cols);
-    if (rows.rows == 0) {
+    const ZMatrix one = ZMatrix::identity(rows.cols());
+    if (rows.rows() == 0) {
         return one;
     }
-    return orthonormal_columns(rows.adjoint()).and_then([&](const Columns& c) { return hermitian_eigen(one.minus(c.q.times(c.q.adjoint()))); }).transform([&](const HermitianEigen& e) { return block_of(e.vectors, 0, rows.rows, rows.cols, rows.cols - rows.rows); });
+    return orthonormal_columns(rows.adjoint()).and_then([&](const Columns& c) { return hermitian_eigen(one.minus(c.q.times(c.q.adjoint()))); }).transform([&](const HermitianEigen& e) { return block_of(e.vectors, 0, rows.rows(), rows.cols(), rows.cols() - rows.rows()); });
 }
 
 // A solution by its coordinates at the ends of the panels, one column for each of several solutions.
@@ -378,12 +378,12 @@ struct Split {
 };
 
 auto zeros(const Split& s, std::size_t nodes, std::size_t columns) -> Coordinates {
-    const std::size_t n = s.falling_basis.front().rows;
-    return {.falling = std::vector<ZMatrix>(nodes, ZMatrix::zero(n - s.rising, columns)), .rising = std::vector<ZMatrix>(nodes, ZMatrix::zero(s.rising, columns))};
+    const std::size_t n = s.falling_basis.front().rows();
+    return {.falling = std::vector<ZMatrix>(nodes, ZMatrix(n - s.rising, columns)), .rising = std::vector<ZMatrix>(nodes, ZMatrix(s.rising, columns))};
 }
 // The solutions without a load for coordinates at the two ends.
 auto carried_from_ends(const Split& s, const ZMatrix& first, const ZMatrix& last) -> Coordinates {
-    Coordinates out = zeros(s, s.falling_basis.size(), first.cols);
+    Coordinates out = zeros(s, s.falling_basis.size(), first.cols());
     out.falling.front() = first;
     out.rising.back() = last;
     for (const auto& [k, step] : std::views::enumerate(s.falling_step)) {
@@ -398,16 +398,16 @@ auto carried_from_ends(const Split& s, const ZMatrix& first, const ZMatrix& last
 }
 auto state_at(const Split& s, const Coordinates& c, std::size_t node) -> ZMatrix { return s.falling_basis[node].times(c.falling[node]).plus(s.rising_basis[node].times(c.rising[node])); }
 auto coupled_values(const Split& s, const Coordinates& c) -> ZMatrix {
-    ZMatrix sum = ZMatrix::zero(s.coupled.size(), c.falling.front().cols);
+    ZMatrix sum(s.coupled.size(), c.falling.front().cols());
     for (const Condition& w : s.conditions) {
         sum = sum.plus(w.weight.times(state_at(s, c, w.node)));
     }
     return sum;
 }
 auto rows_of(const ZMatrix& m, const std::vector<std::size_t>& rows) -> ZMatrix {
-    ZMatrix out = ZMatrix::zero(rows.size(), m.cols);
+    ZMatrix out(rows.size(), m.cols());
     for (const auto& [i, row] : std::views::enumerate(rows)) {
-        for (const std::size_t j : indices(m.cols)) {
+        for (const std::size_t j : indices(m.cols())) {
             out(static_cast<std::size_t>(i), j) = m(row, j);
         }
     }
@@ -448,8 +448,8 @@ auto split_with(const SystemProblem& problem, const std::vector<Panel>& panels, 
             s.rising_basis = {block_of(left, 0, 0, n, rising)};
             std::vector<ZMatrix> backwards{block_of(right, 0, 0, n, falling)};
             // Conditions are chosen for the directions that the given ones leave open.
-            const ZMatrix all_left = above(rows_left, block_of(left, 0, rising, n, left.cols - rising).adjoint());
-            const ZMatrix all_right = above(rows_right, block_of(right, 0, falling, n, right.cols - falling).adjoint());
+            const ZMatrix all_left = above(rows_left, block_of(left, 0, rising, n, left.cols() - rising).adjoint());
+            const ZMatrix all_right = above(rows_right, block_of(right, 0, falling, n, right.cols() - falling).adjoint());
             return try_for_each(panels, [&](const Panel& p) {
                        return orthonormal_columns(p.flow.back().times(s.rising_basis.back())).and_then([&](Columns c) {
                            s.rising_basis.push_back(std::move(c.q));
@@ -481,8 +481,8 @@ auto split_with(const SystemProblem& problem, const std::vector<Panel>& panels, 
                     s.from_right = std::move(last);
                     const std::size_t chosen_left = falling - s.left.size();
                     const std::size_t chosen = chosen_left + rising - s.right.size();
-                    ZMatrix values_left = ZMatrix::zero(falling, chosen);
-                    ZMatrix values_right = ZMatrix::zero(rising, chosen);
+                    ZMatrix values_left(falling, chosen);
+                    ZMatrix values_right(rising, chosen);
                     for (const std::size_t i : indices(chosen)) {
                         if (i < chosen_left) {
                             values_left(s.left.size() + i, i) = 1.0;
@@ -505,7 +505,7 @@ auto split_of(const SystemProblem& problem, const std::vector<Panel>& panels) ->
         node_of.push_back(static_cast<std::size_t>(std::ranges::count_if(panels, [&](const Panel& p) { return p.to <= t + kSame * (problem.to - problem.from); })));
     }
     SystemProblem ends = problem;
-    ends.weights = {ZMatrix::zero(n, n), ZMatrix::zero(n, n)};
+    ends.weights = {ZMatrix(n, n), ZMatrix(n, n)};
     for (const std::size_t row : indices(n)) {
         const auto used = [&](const auto& where) {
             return std::ranges::any_of(std::views::zip(node_of, problem.weights), [&](const auto& pair) { return where(std::get<0>(pair)) && std::ranges::any_of(indices(n), [&](std::size_t j) { return std::get<1>(pair)(row, j) != 0.0; }); });
@@ -553,11 +553,11 @@ struct Parts {
     ZMatrix rising;
 };
 auto parts_of(const ZMatrix& falling, const ZMatrix& rising, const ZMatrix& x) -> Result<Parts> {
-    return dense_solve(beside(falling, rising.scaled(-1.0)), x).transform([&](const ZMatrix& c) { return Parts{.falling = block_of(c, 0, 0, falling.cols, x.cols), .rising = block_of(c, falling.cols, 0, rising.cols, x.cols)}; });
+    return dense_solve(beside(falling, rising.scaled(-1.0)), x).transform([&](const ZMatrix& c) { return Parts{.falling = block_of(c, 0, 0, falling.cols(), x.cols()), .rising = block_of(c, falling.cols(), 0, rising.cols(), x.cols())}; });
 }
 // Loads at one node, or in the panel before it.
 auto from_source(const Split& s, std::size_t panel, const Parts& parts) -> Coordinates {
-    Coordinates c = zeros(s, s.falling_basis.size(), parts.falling.cols);
+    Coordinates c = zeros(s, s.falling_basis.size(), parts.falling.cols());
     after(c.falling, panel) = parts.falling;
     c.rising[panel] = parts.rising;
     for (const auto& [k, step] : std::views::enumerate(s.falling_step) | std::views::drop(panel + 1)) {
@@ -582,10 +582,10 @@ auto condition_of(const SystemProblem& problem, const std::vector<Panel>& panels
     double largest = std::ranges::fold_left(panels, 0.0, [](double most, const Panel& p) { return std::max(most, 1.0 + p.flow.back().norm1()); });
     largest += std::ranges::fold_left(problem.weights, 0.0, [](double sum, const ZMatrix& w) { return sum + w.norm1(); });
     const auto column_sum = [&](const Coordinates& c, const ZMatrix& more) {
-        std::vector<double> sums(c.falling.front().cols);
+        std::vector<double> sums(c.falling.front().cols());
         for (const std::size_t k : indices(nodes)) {
             ZMatrix y = state_at(s, c, k);
-            if (more.cols > 0) {
+            if (more.cols() > 0) {
                 y = y.plus(state_at(s, s.chosen, k).times(more));
             }
             for (const std::size_t i : indices(n)) {
@@ -599,9 +599,9 @@ auto condition_of(const SystemProblem& problem, const std::vector<Panel>& panels
     const auto whole = [&](const Coordinates& c, const ZMatrix& wanted) { return corrected(s, c, wanted).transform([&](const ZMatrix& more) { return column_sum(c, more); }); };
     // Unit values of all conditions, with the coupled ones last.
     const std::size_t separate = s.left.size() + s.right.size();
-    ZMatrix values_left = ZMatrix::zero(n - s.rising, n);
-    ZMatrix values_right = ZMatrix::zero(s.rising, n);
-    ZMatrix wanted = ZMatrix::zero(s.coupled.size(), n);
+    ZMatrix values_left(n - s.rising, n);
+    ZMatrix values_right(s.rising, n);
+    ZMatrix wanted(s.coupled.size(), n);
     for (const std::size_t i : indices(n)) {
         (i < s.left.size() ? values_left(i, i) : i < separate ? values_right(i - s.left.size(), i) : wanted(i - separate, i)) = 1.0;
     }
@@ -613,7 +613,7 @@ auto condition_of(const SystemProblem& problem, const std::vector<Panel>& panels
             return try_fold(indices(panels.size()) | std::views::stride(static_cast<std::ptrdiff_t>(stride)), start, [&](double most, std::size_t k) {
                 return parts_of(after(s.falling_basis, k), after(s.rising_basis, k), ZMatrix::identity(n)).and_then([&](const Parts& parts) {
                     Coordinates c = from_source(s, k, {.falling = parts.falling, .rising = s.rising_step[k].times(parts.rising)});
-                    return whole(c, ZMatrix::zero(s.coupled.size(), n));
+                    return whole(c, ZMatrix(s.coupled.size(), n));
                 }).transform([&](double sum) { return std::max(most, sum); });
             });
         })
@@ -656,7 +656,7 @@ auto companion(const DifferentialOperator& op, double rate, std::size_t dimensio
         const std::size_t n = op.size() - 1;
         const ComplexDouble leading = op.back()(x);
         return require(std::abs(leading) > 0.0).transform([&] {
-            ZMatrix a = ZMatrix::zero(dimension, dimension);
+            ZMatrix a(dimension, dimension);
             for (std::size_t k = 0; k + 1 < n; ++k) {
                 const std::size_t next = k + 1;
                 a(k, next) = rate;
@@ -675,7 +675,7 @@ auto as_system(const NumericalProblem& p, double rate, std::size_t dimension) ->
     const std::vector<double> powers = powers_of(rate, p.op.size() - 1);
     std::vector<ZMatrix> weights;
     for (const std::size_t j : indices(p.points.size())) {
-        ZMatrix w = ZMatrix::zero(dimension, dimension);
+        ZMatrix w(dimension, dimension);
         for (const auto& [row, c] : std::views::enumerate(p.conditions)) {
             for (const auto& [k, pair] : std::views::enumerate(std::views::zip(c.weights[j], powers))) {
                 w(static_cast<std::size_t>(row), static_cast<std::size_t>(k)) = std::get<0>(pair) * std::get<1>(pair);
@@ -745,9 +745,9 @@ auto orthonormal(const std::vector<Function>& functions, const std::vector<Panel
 
 // The right singular vectors of singular values that are 0 to rounding.
 auto null_space(const ZMatrix& m) -> Result<std::vector<ComplexVector>> {
-    DenseMatrix a(m.rows, m.cols);
-    for (const std::size_t i : indices(m.rows)) {
-        for (const std::size_t j : indices(m.cols)) {
+    DenseMatrix a(m.rows(), m.cols());
+    for (const std::size_t i : indices(m.rows())) {
+        for (const std::size_t j : indices(m.cols())) {
             a(i, j) = m(i, j);
         }
     }
@@ -777,7 +777,7 @@ auto NumericalCurve::at(double t) const -> Result<ComplexVector> {
     const std::vector<Panel>& panels = curve_->panels;
     return require(t >= panels.front().from && t <= panels.back().to).transform([&] {
         const Panel& p = panels[panel_index(panels, t)];
-        return interpolated(p, p.flow, t).data;
+        return interpolated(p, p.flow, t).column(0);
     });
 }
 
@@ -811,7 +811,7 @@ auto NumericalSystemGreen::value(double t, double s) const -> Result<ZMatrix> {
         return parts_of(interpolated(q, q.back, s).times(falling), interpolated(q, q.flow, s).times(rising), ZMatrix::identity(n)).and_then([&](const Parts& parts) {
             const Coordinates c = from_source(split, source, parts);
             const ZMatrix direct = at != source ? inside_of(split, c, at, flow, back) : t >= s ? back.times(falling).times(parts.falling) : flow.times(rising).times(parts.rising);
-            return split.coupled.empty() ? Result<ZMatrix>{direct} : corrected(split, c, ZMatrix::zero(split.coupled.size(), n)).transform([&](const ZMatrix& more) { return direct.plus(inside_of(split, split.chosen, at, flow, back).times(more)); });
+            return split.coupled.empty() ? Result<ZMatrix>{direct} : corrected(split, c, ZMatrix(split.coupled.size(), n)).transform([&](const ZMatrix& more) { return direct.plus(inside_of(split, split.chosen, at, flow, back).times(more)); });
         }).and_then([](const ZMatrix& g) { return finite(g, MathError::overflow); });
     });
 }
@@ -825,12 +825,12 @@ auto NumericalSystemGreen::solve(const VectorOfTime& f, const ComplexVector& c, 
         return split_of(problem, panels).and_then([&](const Split& split) {
             // Each panel gives the load at its end; its falling part goes on to the right, the rising one to the left.
             return try_transform(indices(panels.size()), [&](std::size_t k) { return parts_of(after(split.falling_basis, k), after(split.rising_basis, k), panels[k].load.back()); }).and_then([&](const std::vector<Parts>& parts) {
-                const ZMatrix values{.rows = n, .cols = 1, .data = c};
+                const ZMatrix values(n, 1, c);
                 const std::size_t chosen_left = n - split.rising - split.left.size();
                 const std::size_t chosen_right = split.rising - split.right.size();
                 Coordinates all = zeros(split, panels.size() + 1, 1);
-                all.falling.front() = split.from_left.times(above(rows_of(values, split.left), ZMatrix::zero(chosen_left, 1)));
-                all.rising.back() = split.from_right.times(above(rows_of(values, split.right), ZMatrix::zero(chosen_right, 1)));
+                all.falling.front() = split.from_left.times(above(rows_of(values, split.left), ZMatrix(chosen_left, 1)));
+                all.rising.back() = split.from_right.times(above(rows_of(values, split.right), ZMatrix(chosen_right, 1)));
                 for (const auto& [k, part] : std::views::enumerate(parts)) {
                     const auto at = static_cast<std::size_t>(k);
                     after(all.falling, at) = split.falling_step[at].times(all.falling[at]).plus(part.falling);
@@ -849,7 +849,7 @@ auto NumericalSystemGreen::solve(const VectorOfTime& f, const ComplexVector& c, 
                 });
             });
         }).and_then([&]() -> Result<NumericalCurve> {
-            const bool good = std::ranges::all_of(panels, [](const Panel& p) { return std::ranges::all_of(p.flow, [](const ZMatrix& y) { return y.is_finite(); }); });
+            const bool good = std::ranges::all_of(panels, [](const Panel& p) { return std::ranges::all_of(p.flow, [](const ZMatrix& y) { return y.finite(); }); });
             return require(good, MathError::overflow).transform([&] { return NumericalCurve{std::make_shared<const Curve>(Curve{.panels = std::move(panels)})}; });
         });
     });
@@ -954,7 +954,7 @@ auto NumericalGreen::make_generalized(const NumericalProblem& problem) -> Result
             auto place = std::ranges::find(more.points, t);
             if (place == more.points.end()) {
                 place = more.points.insert(std::ranges::lower_bound(more.points, t), t);
-                more.weights.insert(std::next(more.weights.begin(), std::distance(more.points.begin(), place)), ZMatrix::zero(all, all));
+                more.weights.insert(std::next(more.weights.begin(), std::distance(more.points.begin(), place)), ZMatrix(all, all));
             }
             ZMatrix& weight = *std::next(more.weights.begin(), std::distance(more.points.begin(), place));
             for (const std::size_t i : indices(count)) {

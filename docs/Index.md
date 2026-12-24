@@ -171,6 +171,7 @@ The runtime and numeric chain (`core → simd → polynomial → {polyexpr, ratp
 | `nimblecas.numerical_limits` | [numerical_limits.md](reference/numerical_limits.md) | Infinite sums and products, limits and derivatives of functions given as code. |
 | `nimblecas.oscillatory` | [oscillatory.md](reference/oscillatory.md) | Integrals of oscillating functions, whose cost does not grow with the frequency. |
 | `nimblecas.interval_arithmetic` | [interval_arithmetic.md](reference/interval_arithmetic.md) | Intervals of real numbers with outward rounding, and derivatives over them. |
+| `nimblecas.interval_wavelets` | [interval_wavelets.md](reference/interval_wavelets.md) | Orthogonal wavelets on an interval with the edge filters of Cohen, Daubechies and Vial: no periodization, n numbers to n coefficients, no details for polynomials up to the ends. |
 | `nimblecas.dense_matrix` | [dense_matrix.md](reference/dense_matrix.md) | The dense matrix of doubles or complex doubles that the numerical modules share: entries, rows, products, transposes. |
 | `nimblecas.dense_solvers` | [dense_solvers.md](reference/dense_solvers.md) | LU and Bunch-Kaufman with refinement, least squares of any rank, with constraints and bounds. |
 | `nimblecas.grid_interpolation` | [grid_interpolation.md](reference/grid_interpolation.md) | Interpolation on grids in one to six variables: linear, spline and monotone. |
@@ -193,6 +194,7 @@ The runtime and numeric chain (`core → simd → polynomial → {polyexpr, ratp
 | `nimblecas.statbase` | [statbase.md](reference/statbase.md) | Real matrices, least squares, symmetric eigenvalues and tail probabilities for the statistics modules. |
 | `nimblecas.regression` | [regression.md](reference/regression.md) | Generalized linear models, analysis of variance, multiple comparisons, robust, quantile and penalized regression. |
 | `nimblecas.nonparametric` | [nonparametric.md](reference/nonparametric.md) | Rank tests, goodness of fit, exact tests, resampling, kernel density. |
+| `nimblecas.robust_statistics` | [robust_statistics.md](reference/robust_statistics.md) | Samples with outliers: trimmed means, Hodges-Lehmann, Huber's proposal 2, MAD, S_n, Q_n, medcouple, Yuen's test, minimum covariance determinant. |
 | `nimblecas.multivariate` | [multivariate.md](reference/multivariate.md) | Principal components, factor, canonical and discriminant analysis, MANOVA, clustering, mixtures, scaling. |
 | `nimblecas.timeseries` | [timeseries.md](reference/timeseries.md) | ARIMA by exact likelihood, GARCH, smoothing, unit root tests, vector autoregression, decomposition, structural models. |
 | `nimblecas.survival` | [survival.md](reference/survival.md) | Kaplan-Meier, log-rank, Cox, exponential and Weibull fits. |
