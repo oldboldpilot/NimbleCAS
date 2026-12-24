@@ -5,6 +5,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.fuzz;
 import nimblecas.taskdag;
 import nimblecas.task_batches;

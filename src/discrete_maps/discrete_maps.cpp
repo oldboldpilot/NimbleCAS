@@ -4,6 +4,7 @@ module nimblecas.discrete_maps;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigint;
 import nimblecas.floquet;
 

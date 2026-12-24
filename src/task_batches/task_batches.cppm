@@ -6,6 +6,7 @@ export module nimblecas.task_batches;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.taskdag;
 
 export namespace nimblecas {

@@ -3,6 +3,7 @@
 
 module nimblecas.lp;
 
+import nimblecas.railway;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;

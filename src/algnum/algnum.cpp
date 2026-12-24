@@ -8,6 +8,7 @@ module nimblecas.algnum;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.ratpoly;
 import nimblecas.factor;
 import nimblecas.matrix;

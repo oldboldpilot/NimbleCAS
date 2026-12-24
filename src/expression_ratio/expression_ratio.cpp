@@ -5,6 +5,7 @@ module nimblecas.expression_ratio;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.symbolic;
 import nimblecas.ratpoly;
 

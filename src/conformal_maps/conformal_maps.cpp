@@ -5,6 +5,7 @@ module nimblecas.conformal_maps;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.ratpoly;
 import nimblecas.complex;
 import nimblecas.symbolic;

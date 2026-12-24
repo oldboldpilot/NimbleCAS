@@ -4,6 +4,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.nuclear;
 import nimblecas.testing;
 

@@ -5,6 +5,7 @@ module nimblecas.fractional_brownian;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.diff;
 import nimblecas.evalnum;
 import nimblecas.expr_operators;

@@ -7,6 +7,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.clifford_algebra;

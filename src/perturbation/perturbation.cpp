@@ -5,6 +5,7 @@ module nimblecas.perturbation;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.ratpoly;
 import nimblecas.powerseries;
 

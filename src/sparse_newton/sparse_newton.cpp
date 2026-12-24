@@ -5,6 +5,7 @@ module nimblecas.sparse_newton;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.sparse_solvers;
 import nimblecas.stationary;
 

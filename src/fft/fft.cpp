@@ -5,6 +5,7 @@ module nimblecas.fft;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 
 namespace nimblecas {
 namespace {

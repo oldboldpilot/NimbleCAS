@@ -3,6 +3,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.distributions;
 import nimblecas.fuzz;
 import nimblecas.quadrature;

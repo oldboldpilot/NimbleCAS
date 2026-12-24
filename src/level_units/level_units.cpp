@@ -5,6 +5,7 @@ module nimblecas.level_units;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigrational;
 import nimblecas.quantities;
 import nimblecas.units;

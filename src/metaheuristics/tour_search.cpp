@@ -5,6 +5,7 @@ module nimblecas.metaheuristics;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.portable_math;
 import nimblecas.rng;
 

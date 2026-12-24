@@ -6,6 +6,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.fuzz;
 import nimblecas.fuzz_graphs;
 import nimblecas.graph;

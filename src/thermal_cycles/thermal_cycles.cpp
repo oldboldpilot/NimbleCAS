@@ -4,6 +4,7 @@ module nimblecas.thermal_cycles;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.scalar_root;
 import nimblecas.thermodynamics;
 

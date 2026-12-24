@@ -5,6 +5,7 @@ module nimblecas.analytics;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.special;
 import nimblecas.statbase;
 

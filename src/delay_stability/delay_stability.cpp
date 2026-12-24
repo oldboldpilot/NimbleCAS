@@ -5,6 +5,7 @@ module nimblecas.delay_stability;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.collocation;
 import nimblecas.contour_integrals;
 import nimblecas.eigensolve;

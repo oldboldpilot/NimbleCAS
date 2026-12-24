@@ -5,6 +5,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigalgnum;
 import nimblecas.bigalgpoly;
 import nimblecas.bigfactor;

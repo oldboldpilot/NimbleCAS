@@ -4,6 +4,7 @@ module nimblecas.tape;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.symbolic;
 
 namespace nimblecas::tape {

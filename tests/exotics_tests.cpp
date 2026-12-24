@@ -16,6 +16,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.pricing;
 import nimblecas.exotics;
 import nimblecas.testing;

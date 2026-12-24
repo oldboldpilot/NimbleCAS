@@ -5,6 +5,7 @@ module nimblecas.sparse_stiff;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.odesolve;
 import nimblecas.sparse_newton;
 import nimblecas.sparse_solvers;

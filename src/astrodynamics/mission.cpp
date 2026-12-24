@@ -5,6 +5,7 @@ module nimblecas.astrodynamics;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 
 namespace nimblecas::astro {
 namespace {

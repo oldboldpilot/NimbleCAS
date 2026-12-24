@@ -3,6 +3,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.int128;
 import nimblecas.ratpoly;
 import nimblecas.testing;

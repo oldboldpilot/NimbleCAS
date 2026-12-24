@@ -5,6 +5,7 @@ module nimblecas.fractional;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.doubledouble;
 import nimblecas.ratpoly;
 import :gamma;

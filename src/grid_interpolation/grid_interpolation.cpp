@@ -5,6 +5,7 @@ module nimblecas.grid_interpolation;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.sparse_solvers;
 import nimblecas.stationary;
 

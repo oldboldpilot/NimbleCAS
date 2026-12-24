@@ -5,6 +5,7 @@ module nimblecas.graph_widths;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bitset;
 import nimblecas.graph;
 

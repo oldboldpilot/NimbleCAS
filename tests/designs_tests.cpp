@@ -4,6 +4,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.coding_theory;
 import nimblecas.designs;
 import nimblecas.testing;

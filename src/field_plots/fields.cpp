@@ -5,6 +5,7 @@ module nimblecas.field_plots;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.graphics;
 import nimblecas.plot;
 import nimblecas.rng;

@@ -5,6 +5,7 @@ module nimblecas.collocation;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.quadrature;
 import nimblecas.eigensolve;
 import nimblecas.spectral;

@@ -5,6 +5,7 @@ module nimblecas.orbit_families;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.symbolic;
 import nimblecas.odesolve;
 import nimblecas.nlsolve;

@@ -3,6 +3,8 @@
 
 module nimblecas.mvpoly;
 
+import nimblecas.railway;
+
 namespace nimblecas {
 namespace {
 

@@ -3,6 +3,8 @@
 
 module nimblecas.limits;
 
+import nimblecas.railway;
+
 namespace nimblecas {
 namespace {
 

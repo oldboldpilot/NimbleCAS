@@ -6,6 +6,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.field_plots;
 import nimblecas.graphics;
 import nimblecas.plot;

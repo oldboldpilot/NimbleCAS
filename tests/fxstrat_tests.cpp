@@ -8,6 +8,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.fxstrat;
 import nimblecas.testing;
 

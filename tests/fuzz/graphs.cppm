@@ -5,6 +5,7 @@ export module nimblecas.fuzz_graphs;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.fuzz;
 import nimblecas.graph;
 
