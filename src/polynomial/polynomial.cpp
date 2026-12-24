@@ -126,20 +126,11 @@ auto Polynomial::primitive_part() const -> Result<Polynomial> {
     if (is_zero()) {
         return Polynomial{};
     }
-    auto c = content();
-    if (!c) {
-        return make_error<Polynomial>(c.error());
-    }
-    const std::int64_t g = *c;  // > 0 for a non-zero polynomial
-    std::vector<std::int64_t> r(coeffs_.size(), 0);
-    for (std::size_t i = 0; i < coeffs_.size(); ++i) {
-        r[i] = coeffs_[i] / g;  // exact: content divides every coefficient
-    }
-    Polynomial p{std::move(r)};
-    if (p.leading_coefficient() < 0) {
-        return p.scale(-1);  // sign-normalise to a positive leading coefficient
-    }
-    return p;
+    // g > 0 divides every coefficient.
+    return content().and_then([this](std::int64_t g) {
+        const Polynomial p{coeffs_ | std::views::transform([g](std::int64_t c) { return c / g; }) | std::ranges::to<std::vector>()};
+        return p.leading_coefficient() < 0 ? p.scale(-1) : Result<Polynomial>{p};
+    });
 }
 
 auto Polynomial::pseudo_remainder(const Polynomial& divisor) const -> Result<Polynomial> {
@@ -285,64 +276,33 @@ auto Polynomial::square_free_factorization() const
     if (degree() <= 0) {
         return factors;  // constants have no square-free factors
     }
-    auto prim = primitive_part();
-    if (!prim) {
-        return make_error<std::vector<std::pair<Polynomial, std::int64_t>>>(prim.error());
-    }
-    const Polynomial& f = *prim;
-
-    // Yun: a0 = gcd(f, f'); b1 = f/a0; c1 = f'/a0; d1 = c1 - b1'.
-    auto fp = f.derivative();
-    if (!fp) {
-        return make_error<std::vector<std::pair<Polynomial, std::int64_t>>>(fp.error());
-    }
-    auto a0 = f.gcd(*fp);
-    if (!a0) {
-        return make_error<std::vector<std::pair<Polynomial, std::int64_t>>>(a0.error());
-    }
-    auto b = f.divide_exact(*a0);
-    auto c = fp->divide_exact(*a0);
-    if (!b || !c) {
-        return make_error<std::vector<std::pair<Polynomial, std::int64_t>>>(
-            b ? c.error() : b.error());
-    }
-    auto bd = b->derivative();
-    if (!bd) {
-        return make_error<std::vector<std::pair<Polynomial, std::int64_t>>>(bd.error());
-    }
-    auto d = c->subtract(*bd);
-    if (!d) {
-        return make_error<std::vector<std::pair<Polynomial, std::int64_t>>>(d.error());
-    }
-
-    Polynomial bi = *b;
-    Polynomial di = *d;
-    for (std::int64_t i = 1; bi.degree() > 0; ++i) {
-        auto ai = bi.gcd(di);  // product of the factors of multiplicity exactly i
-        if (!ai) {
-            return make_error<std::vector<std::pair<Polynomial, std::int64_t>>>(ai.error());
-        }
-        if (ai->degree() > 0) {
-            factors.emplace_back(*ai, i);
-        }
-        auto bn = bi.divide_exact(*ai);
-        auto cn = di.divide_exact(*ai);
-        if (!bn || !cn) {
-            return make_error<std::vector<std::pair<Polynomial, std::int64_t>>>(
-                bn ? cn.error() : bn.error());
-        }
-        auto bnd = bn->derivative();
-        if (!bnd) {
-            return make_error<std::vector<std::pair<Polynomial, std::int64_t>>>(bnd.error());
-        }
-        auto dn = cn->subtract(*bnd);
-        if (!dn) {
-            return make_error<std::vector<std::pair<Polynomial, std::int64_t>>>(dn.error());
-        }
-        bi = *bn;
-        di = *dn;
-    }
-    return factors;
+    // Yun's method: b and d start from a = gcd(f, f') as f / a and f' / a - (f / a)'. Then gcd(b, d) is the product of
+    // the factors of multiplicity i, and both go on divided by it.
+    struct State {
+        Polynomial b;
+        Polynomial d;
+        std::int64_t i;
+    };
+    const auto divided = [](const Polynomial& b, const Polynomial& d, const Polynomial& g, std::int64_t i) {
+        return zip_results(b.divide_exact(g), d.divide_exact(g)).and_then(unpacked([i](Polynomial next, const Polynomial& c) {
+            return next.derivative().and_then([&](const Polynomial& slope) { return c.subtract(slope); }).transform([&](Polynomial rest) { return State{.b = std::move(next), .d = std::move(rest), .i = i}; });
+        }));
+    };
+    const auto start = [&](const Polynomial& f) {
+        return f.derivative().and_then([&](const Polynomial& slope) { return f.gcd(slope).and_then([&](const Polynomial& a) { return divided(f, slope, a, 1); }); });
+    };
+    const auto step = [&](State s) {
+        return s.b.gcd(s.d).and_then([&](const Polynomial& a) {
+            if (a.degree() > 0) {
+                factors.emplace_back(a, s.i);
+            }
+            return divided(s.b, s.d, a, s.i + 1);
+        });
+    };
+    return primitive_part()
+        .and_then(start)
+        .and_then([&](State s) { return try_while(std::move(s), [](const State& at) { return at.b.degree() > 0; }, step); })
+        .transform([&](const State&) { return std::move(factors); });
 }
 
 auto Polynomial::evaluate(std::int64_t x) const -> Result<std::int64_t> {

@@ -6,6 +6,9 @@ import std;
 import nimblecas.core;
 import nimblecas.planar_systems;
 
+// The orbits are the same on every platform: no fused multiply-add.
+#pragma STDC FP_CONTRACT OFF
+
 namespace nimblecas {
 namespace {
 

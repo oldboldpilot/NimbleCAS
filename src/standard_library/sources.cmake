@@ -18,6 +18,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_bernoulli_polynomials.cpp
   src/standard_library/bind_bessel_complex_order.cpp
   src/standard_library/bind_bifurcation.cpp
+  src/standard_library/bind_big_ball.cpp
   src/standard_library/bind_bigcombinatorics.cpp
   src/standard_library/bind_bigeigen.cpp
   src/standard_library/bind_bigfactor.cpp
@@ -79,6 +80,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_expand.cpp
   src/standard_library/bind_experiment.cpp
   src/standard_library/bind_expr_operators.cpp
+  src/standard_library/bind_expression_ratio.cpp
   src/standard_library/bind_extrapolation.cpp
   src/standard_library/bind_extremal_combinatorics.cpp
   src/standard_library/bind_factor.cpp
@@ -297,6 +299,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_bernoulli_polynomials
   nimblecas_bessel_complex_order
   nimblecas_bifurcation
+  nimblecas_big_ball
   nimblecas_bigalgnum
   nimblecas_bigcombinatorics
   nimblecas_bigeigen
@@ -361,6 +364,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_expand
   nimblecas_experiment
   nimblecas_expr_operators
+  nimblecas_expression_ratio
   nimblecas_extrapolation
   nimblecas_extremal_combinatorics
   nimblecas_factor

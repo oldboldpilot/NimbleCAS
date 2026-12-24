@@ -67,6 +67,10 @@ auto special_values(TestContext& t) -> void {
 auto refusals(TestContext& t) -> void {
     const auto domain = std::unexpected(MathError::domain_error);
     const auto missing = std::unexpected(MathError::not_implemented);
+    const auto began = std::chrono::steady_clock::now();
+    t.expect(matrix_hypergeometric(std::array{-0.734375, -0.5}, std::array{-3548673.2212124555, -1.09375}, std::array{0.390625, -0.21875, -0.28125}) == missing &&
+                 std::chrono::steady_clock::now() - began < std::chrono::seconds{2}, "a sum that cannot end is refused at once");
+    t.expect(matrix_hypergeometric(std::array{-2.0}, std::array{-1e6 - 0.3}, std::array{0.5, 0.25, 0.125}).has_value(), "one that stops is not");
     const double nan = std::nan("");
     const std::array two{1.0, 2.0};
     const std::span<const double> none{};

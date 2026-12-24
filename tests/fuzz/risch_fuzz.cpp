@@ -111,6 +111,84 @@ auto law_rde(const Codes& c_codes, const Codes& p_codes) -> fuzz::Verdict {
         .value_or(fuzz::Verdict{"differentiation failed"});
 }
 
+// A random rational function num(x)/den(x) with small integer coefficients; integrate and, if a
+// value comes back, check it differentiates to the integrand (exercises the real logarithmic part).
+auto law_rational(const Codes& num_codes, const Codes& den_codes) -> fuzz::Verdict {
+    const Expr x = Expr::symbol("x");
+    const auto poly = [&](const Codes& codes, std::size_t most) {
+        std::vector<Expr> terms;
+        std::size_t i = 0;
+        for (const std::int64_t v : codes | std::views::take(most)) {
+            if (v % 5 - 2 != 0) {
+                terms.push_back(Expr::product({Expr::integer(v % 5 - 2), Expr::power(x, Expr::integer(static_cast<std::int64_t>(i)))}));
+            }
+            ++i;
+        }
+        return terms.empty() ? Expr::integer(0) : Expr::sum(std::move(terms));
+    };
+    const Expr den = poly(den_codes, 4);
+    if (den == Expr::integer(0)) {
+        return fuzz::skip();  // a zero denominator is not a rational function
+    }
+    const Expr f = Expr::product({poly(num_codes, 3), Expr::power(den, Expr::integer(-1))});
+    const auto got = risch_integrate(f, "x");
+    if (!got) {
+        return fuzz::skip();  // a residue field beyond the real rendering (degree >= 3)
+    }
+    return holds(differentiates_to(*got, f), "the derivative is not the integrand");
+}
+
+// num(x) / (a + b x + c x^2): a denominator of degree <= 2 has residue fields of degree <= 2, so the
+// real logarithmic part ALWAYS renders -- a refusal here is a defect, and a wrong rendering is caught
+// because it must differentiate back. This positive invariant is what detects a Rioboo/sqrt mistake.
+auto law_rational_quadratic(const Codes& num_codes, std::int64_t a, std::int64_t b, std::int64_t c) -> fuzz::Verdict {
+    const Expr x = Expr::symbol("x");
+    const Expr den = Expr::sum({Expr::integer(a), Expr::product({Expr::integer(b), x}),
+                                Expr::product({Expr::integer(c), Expr::power(x, Expr::integer(2))})});
+    if (a == 0 && b == 0 && c == 0) {
+        return fuzz::skip();  // a zero denominator is not a rational function
+    }
+    std::vector<Expr> terms;
+    std::size_t i = 0;
+    for (const std::int64_t v : num_codes | std::views::take(4)) {
+        if (v % 5 - 2 != 0) {
+            terms.push_back(Expr::product({Expr::integer(v % 5 - 2), Expr::power(x, Expr::integer(static_cast<std::int64_t>(i)))}));
+        }
+        ++i;
+    }
+    const Expr num = terms.empty() ? Expr::integer(1) : Expr::sum(std::move(terms));
+    const Expr f = Expr::product({num, Expr::power(den, Expr::integer(-1))});
+    const auto got = risch_integrate(f, "x");
+    if (!got) {
+        return "a rational function with a quadratic denominator was refused";
+    }
+    return holds(differentiates_to(*got, f), "the derivative is not the integrand");
+}
+
+// int P(x) * (x^2 + c)^(half/2) dx with half = +-1 and c any small integer: the radicand has a > 0, so
+// the real logarithm form always applies -- a refusal is a defect, a wrong rendering fails to
+// differentiate back. This exercises the Euler square-root-of-a-quadratic path.
+auto law_algebraic(const Codes& num_codes, std::int64_t c, std::int64_t pick) -> fuzz::Verdict {
+    const Expr x = Expr::symbol("x");
+    const Expr q = Expr::sum({Expr::power(x, Expr::integer(2)), Expr::integer(c)});  // x^2 + c, leading a = 1 > 0
+    std::vector<Expr> terms;
+    std::size_t i = 0;
+    for (const std::int64_t v : num_codes | std::views::take(3)) {
+        if (v % 5 - 2 != 0) {
+            terms.push_back(Expr::product({Expr::integer(v % 5 - 2), Expr::power(x, Expr::integer(static_cast<std::int64_t>(i)))}));
+        }
+        ++i;
+    }
+    const Expr num = terms.empty() ? Expr::integer(1) : Expr::sum(std::move(terms));
+    const std::int64_t half = pick % 2 == 0 ? 1 : -1;  // sqrt(q) or 1/sqrt(q)
+    const Expr f = Expr::product({num, Expr::power(Expr::apply("sqrt", {q}), Expr::integer(half))});
+    const auto got = risch_integrate(f, "x");
+    if (!got) {
+        return "a P(x) * (x^2 + c)^(+-1/2) integrand was refused";
+    }
+    return holds(differentiates_to(*got, f), "the derivative is not the integrand");
+}
+
 // A named special-function integrand, so those branches are exercised.
 auto law_special(std::int64_t a, std::int64_t which) -> fuzz::Verdict {
     const std::int64_t slope = 1 + (a % 4 + 4) % 4;
@@ -145,6 +223,9 @@ auto main() -> int {
         .function("integral_class", law_integrate, trees())
         .function("exponential", law_exponential, codes(), small)
         .function("special_functions", law_special, small, small)
+        .function("rational", law_rational, codes(), codes())
+        .function("numerator", law_rational_quadratic, codes(), small, small, small)
+        .function("algebraic", law_algebraic, codes(), small, small)
         .function("solve_rde", law_rde, codes(), codes())
         .run();
 }

@@ -64,6 +64,24 @@ Depends on [`core`](core.md).
 | `operator<=>` | `auto operator<=>(const BigInt& o) const noexcept -> std::strong_ordering` | Total order: by sign first, then by magnitude (length, then most-significant limb down). Yields all of `<`, `<=`, `>`, `>=`. |
 | `operator==` | `auto operator==(const BigInt& o) const noexcept -> bool` | Field-wise equality; canonicalisation makes this exact (`-0 == 0`). |
 
+### Powers of two
+
+```cpp
+[[nodiscard]] auto bit_length() const noexcept -> std::int64_t;
+[[nodiscard]] auto trailing_zeros() const noexcept -> std::int64_t;
+[[nodiscard]] auto shifted_left(std::uint64_t n) const -> BigInt;
+[[nodiscard]] auto shifted_right(std::uint64_t n) const -> BigInt;
+```
+
+| Method | Behavior |
+| :--- | :--- |
+| `bit_length` | The number of significant bits of `\|x\|`, 0 for 0. |
+| `trailing_zeros` | The number of zero bits below the lowest one bit, 0 for 0. |
+| `shifted_left` | The value `x * 2^n`; the caller keeps `n` moderate. |
+| `shifted_right` | The value `x / 2^n` truncated toward zero (like `divide`). |
+
+These are **infallible** and return a `BigInt` by value.
+
 ### Arithmetic (infallible — arbitrary precision cannot overflow)
 
 ```cpp

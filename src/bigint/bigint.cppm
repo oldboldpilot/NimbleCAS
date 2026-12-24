@@ -81,6 +81,14 @@ public:
     [[nodiscard]] constexpr auto operator-(const BigInt& o) const -> BigInt { return subtract(o); }
     [[nodiscard]] constexpr auto operator*(const BigInt& o) const -> BigInt { return multiply(o); }
 
+    // --- Powers of two ------------------------------------------------------
+    // The number of significant bits of |x|, 0 for 0; and the number of zeros below the lowest one bit, 0 for 0.
+    [[nodiscard]] auto bit_length() const noexcept -> std::int64_t;
+    [[nodiscard]] auto trailing_zeros() const noexcept -> std::int64_t;
+    // x * 2^n, and x / 2^n truncated toward zero like divide. The caller keeps n moderate: the first has n more bits.
+    [[nodiscard]] auto shifted_left(std::uint64_t n) const -> BigInt;
+    [[nodiscard]] auto shifted_right(std::uint64_t n) const -> BigInt;
+
     // --- Division (the correctness-critical operation) ---------------------
     // Truncated division toward zero: quotient truncates and the remainder takes the
     // DIVIDEND's sign, so that a == q*divisor + r with |r| < |divisor| exactly. A zero
