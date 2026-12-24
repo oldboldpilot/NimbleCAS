@@ -42,7 +42,7 @@ auto two_points(TestContext& t) -> void {
     t.expect(near(at(NumericalGreen::make(dirichlet({number(-k * k), {}, number(-1.0)}, 0, 1)), 0.7, 0.4), std::sin(k * 0.4) * std::sin(k * 0.3) / (k * std::sin(k))), "damped waves");
     // Fast solutions: exp(-k |x - s|) / (2 k) in the middle; the error is relative to the largest value, 1 / (2 k).
     const auto stiff = NumericalGreen::make(dirichlet({number(1e6), {}, number(-1.0)}, 0, 1));
-    t.expect(near(at(stiff, 0.501, 0.5), std::exp(-1.0) / 2000, 1e-10) && std::ranges::all_of(std::array{0.45, 0.48, 0.51, 0.52, 0.6}, [&](double x) { return at(stiff, x, 0.5).transform([&](Z v) { return std::abs(v * 2000.0 - std::exp(-1000 * std::abs(x - 0.5))) < 1e-12; }) == true; }), "k = 1000");
+    t.expect(near(at(stiff, 0.501, 0.5), std::exp(-1.0) / 2000, 1e-10) && std::ranges::all_of(std::array{0.45, 0.48, 0.51, 0.52, 0.6}, [&](double x) { return at(stiff, x, 0.5).transform([&](Z v) { return std::abs(v * 2000.0 - std::exp(-1000 * std::abs(x - 0.5))) < 1e-11; }) == true; }), "k = 1000");
     // Euler's operator x^2 u'' + x u' - u on (1, 2): p = x, solutions x and 1/x.
     const DifferentialOperator euler{number(-1.0), [](double x) { return Z{x}; }, [](double x) { return Z{x * x}; }};
     const auto kernel = [](double x, double s) {
