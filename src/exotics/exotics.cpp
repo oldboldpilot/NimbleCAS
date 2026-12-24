@@ -385,12 +385,12 @@ auto fd_pde_price(const OptionSpec& spec, int n_space, int n_time, Exercise exer
         double b0 = 0.0;
         double bM = 0.0;
         if (call) {
-            b0 = 0.0;
-            bM = american ? std::max(s_max - spec.strike, 0.0)
-                          : std::max(s_max * std::exp(-q * tau) - spec.strike * std::exp(-r * tau), 0.0);
+            const double held = s_max * std::exp(-q * tau) - spec.strike * std::exp(-r * tau);
+            bM = std::max(american ? std::max(s_max - spec.strike, held) : held, 0.0);
         } else {
-            b0 = american ? spec.strike : spec.strike * std::exp(-r * tau);
-            bM = 0.0;
+            // With a negative rate the strike is worth more later: then nobody exercises.
+            const double held = spec.strike * std::exp(-r * tau);
+            b0 = american ? std::max(spec.strike, held) : held;
         }
 
         for (std::size_t j = 1; j <= n; ++j) {
