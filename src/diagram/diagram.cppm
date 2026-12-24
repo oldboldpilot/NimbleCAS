@@ -1,12 +1,13 @@
 // @author Olumuyiwa Oluwasanmi
 //
-// Diagrams as graphics::Scene values: graphs under five layouts, expression trees, state
+// Diagrams as graphics::Scene values: graphs under six layouts, expression trees, state
 // machines, commutative, block, Feynman and circuit diagrams, Venn, Gantt, tree map and Sankey
 // charts, and graphs written as Graphviz DOT or Mermaid text.
 //
 // GUARANTEED: in every layout of a network no two node boxes overlap; every route of an edge
 // starts on the outline of its first node and ends on the outline of its second; the wires of a
-// block diagram never pass through a block; the same input gives the same scene.
+// block diagram never pass through a block; in the planar layout no two edges cross and none touches a node that is not
+// its end; the same input gives the same scene.
 // HEURISTIC: the number of crossings; edges may pass behind nodes that are not their ends (force,
 // circular and grid layouts, and curved edges); edge labels may touch each other.
 
@@ -35,6 +36,7 @@ struct Edge {
     std::size_t to{};
     std::string label{};
     Dash dash{Dash::solid};
+    bool arrow{true};  // of a directed network; false for a line that has no direction
     [[nodiscard]] auto operator==(const Edge&) const -> bool = default;
 };
 struct Network {
@@ -44,7 +46,7 @@ struct Network {
     [[nodiscard]] auto operator==(const Network&) const -> bool = default;
 };
 
-enum class Layout : std::uint8_t { layered, force, tree, circular, grid };
+enum class Layout : std::uint8_t { layered, force, tree, circular, grid, planar };
 // Where everything goes, in pixels from the top left.
 struct Placement {
     std::vector<graphics::Point> centres;
@@ -61,8 +63,9 @@ struct Options {
 // layered: Sugiyama's steps (cycles reversed, longest-path layers, dummy vertices, barycentre
 // ordering). force: Fruchterman-Reingold from a fixed start, then spread until nothing overlaps.
 // tree: the Reingold-Tilford tidy tree; domain_error unless the edges form a forest. circular and
-// grid: in node order. domain_error for an edge to a missing node; not_implemented over the
-// limits.
+// grid: in node order. planar: from the drawing of de Fraysseix, Pach and Pollack, by forces whose steps are too short to make a
+// crossing (Bertault); parallel edges and loops have bends; domain_error for a graph that is not planar. domain_error for an edge to a
+// missing node; not_implemented over the limits, which are 400 nodes for force, and 1000 nodes and bends for planar.
 [[nodiscard]] auto place(const Network& network, Layout layout) -> Result<Placement>;
 // The drawing. A drawing larger than 4096 pixels is scaled down to fit.
 [[nodiscard]] auto draw(const Network& network, Layout layout = Layout::layered, const Options& options = {})
@@ -189,6 +192,10 @@ struct Page {
     }
 };
 [[nodiscard]] auto page(double width, double height, const Options& options) -> Page;
+// Centres for the nodes such that no two edges cross and no box meets another or an edge that does not end there. `bends` gets the
+// bends of parallel edges and loops.
+[[nodiscard]] auto planar_centres(const Network& network, std::span<const graphics::Point> sizes, std::vector<std::vector<graphics::Point>>& bends)
+    -> Result<std::vector<graphics::Point>>;
 // Layers along the arrows, cycles broken: 0 for sources.
 [[nodiscard]] auto layers_of(std::size_t nodes, std::span<const std::pair<std::size_t, std::size_t>> arrows)
     -> std::vector<std::size_t>;

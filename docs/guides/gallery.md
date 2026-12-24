@@ -675,6 +675,34 @@ control_plots.pole_zero_plot({num: [5, 2, 1], den: [13, 17, 5, 1]}, title = "pol
 control_plots.singular_value_plot({a: [[-1, 0], [0, -10]], b: [[1, 0], [0, 10]], c: [[1, 1], [0, 1]], d: [[0, 0], [0, 0]]}, title = "singular values")
 ```
 
+## Knots, phases and models
+
+A knot is a name such as `trefoil`, a planar diagram code or a braid:
+
+```nimblecas
+knot_diagrams.knot_diagram(borromean_rings, title = "Borromean rings")
+```
+
+```nimblecas
+knot_diagrams.knot_diagram({braid: [1, -2, 1, -2], strands: 3}, crossings = true, title = "figure eight")
+```
+
+```nimblecas
+phase_diagrams.substance_diagram({name: "water", triple_temperature: 273.16, triple_pressure: 611.657, critical_temperature: 647.096, critical_pressure: 22064000, sublimation_heat: 51059, melting_slope: -13500000, boiling_temperature: 373.124})
+```
+
+```nimblecas
+phase_diagrams.mixture_diagram([{name: "solid", interaction: 15000}, {name: "liquid", temperature: [600.6, 505.1], heat: [4770, 7030]}], ["Pb", "Sn"], title = "a eutectic system")
+```
+
+```nimblecas
+model_diagrams.model_diagram("source r time\ngain k 4\nintegrator y\nconnect r.y k.u\nconnect k.y y.u", title = "signals")
+```
+
+```nimblecas
+diagram.draw(diagram.network_of(cycle_graph(6)), planar, title = "a planar layout")
+```
+
 ## Figures that move
 
 `draw.animate(figure, variable, from, to)` draws the figure for 24 values of the variable, or for `frames` of them. The figure is written as it

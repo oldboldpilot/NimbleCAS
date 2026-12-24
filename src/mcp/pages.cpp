@@ -681,6 +681,9 @@ constexpr unsigned char page_jump_calculus[] = {
 constexpr unsigned char page_kalman[] = {
 #embed "../../docs/reference/kalman.md"
 };
+constexpr unsigned char page_knot_diagrams[] = {
+#embed "../../docs/reference/knot_diagrams.md"
+};
 constexpr unsigned char page_knots[] = {
 #embed "../../docs/reference/knots.md"
 };
@@ -815,6 +818,9 @@ constexpr unsigned char page_mixtures[] = {
 };
 constexpr unsigned char page_mmstrat[] = {
 #embed "../../docs/reference/mmstrat.md"
+};
+constexpr unsigned char page_model_diagrams[] = {
+#embed "../../docs/reference/model_diagrams.md"
 };
 constexpr unsigned char page_modelica[] = {
 #embed "../../docs/reference/modelica.md"
@@ -986,6 +992,9 @@ constexpr unsigned char page_perturbation[] = {
 };
 constexpr unsigned char page_pfd[] = {
 #embed "../../docs/reference/pfd.md"
+};
+constexpr unsigned char page_phase_diagrams[] = {
+#embed "../../docs/reference/phase_diagrams.md"
 };
 constexpr unsigned char page_physical_units[] = {
 #embed "../../docs/reference/physical_units.md"
@@ -1735,6 +1744,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/jordan.md", .bytes = page_jordan},
         {.path = "docs/reference/jump_calculus.md", .bytes = page_jump_calculus},
         {.path = "docs/reference/kalman.md", .bytes = page_kalman},
+        {.path = "docs/reference/knot_diagrams.md", .bytes = page_knot_diagrams},
         {.path = "docs/reference/knots.md", .bytes = page_knots},
         {.path = "docs/reference/kronprod.md", .bytes = page_kronprod},
         {.path = "docs/reference/krylov.md", .bytes = page_krylov},
@@ -1780,6 +1790,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/mittag_leffler.md", .bytes = page_mittag_leffler},
         {.path = "docs/reference/mixtures.md", .bytes = page_mixtures},
         {.path = "docs/reference/mmstrat.md", .bytes = page_mmstrat},
+        {.path = "docs/reference/model_diagrams.md", .bytes = page_model_diagrams},
         {.path = "docs/reference/modelica.md", .bytes = page_modelica},
         {.path = "docs/reference/modgcd.md", .bytes = page_modgcd},
         {.path = "docs/reference/modgcd_dist.md", .bytes = page_modgcd_dist},
@@ -1837,6 +1848,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/persistence.md", .bytes = page_persistence},
         {.path = "docs/reference/perturbation.md", .bytes = page_perturbation},
         {.path = "docs/reference/pfd.md", .bytes = page_pfd},
+        {.path = "docs/reference/phase_diagrams.md", .bytes = page_phase_diagrams},
         {.path = "docs/reference/physical_units.md", .bytes = page_physical_units},
         {.path = "docs/reference/planar_graphs.md", .bytes = page_planar_graphs},
         {.path = "docs/reference/planar_green.md", .bytes = page_planar_green},

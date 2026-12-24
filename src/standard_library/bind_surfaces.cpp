@@ -8,6 +8,8 @@ import nimblecas.library;
 import nimblecas.library.bigrational;
 import nimblecas.surfaces;
 import nimblecas.homology;
+import nimblecas.knots;
+import nimblecas.link_arguments;
 
 namespace nimblecas {
 template <>
@@ -27,6 +29,7 @@ namespace nimblecas::topology {
 static auto bind_surfaces_0(nimblecas::Library& library) -> void {
     library.add("surfaces", "classify_edge_word", [](const EdgeWord& a0) { return classify_edge_word(a0); });
     library.add("surfaces", "edge_word_group", [](const EdgeWord& a0) { return edge_word_group(a0); });
+    library.add("surfaces", "linking_matrix", [](const Link& a0, const std::vector<std::int64_t>& a1) { return linking_matrix(a0, a1); });
     library.add("surfaces", "e8_form", []() { return e8_form(); });
     library.add("surfaces", "hyperbolic_form", []() { return hyperbolic_form(); });
 }

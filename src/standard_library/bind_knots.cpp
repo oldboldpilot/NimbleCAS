@@ -8,16 +8,29 @@ import nimblecas.library;
 import nimblecas.library.bigrational;
 import nimblecas.knots;
 import nimblecas.homology;
+import nimblecas.link_arguments;
 
 namespace nimblecas {
+template <>
+struct Conversion<nimblecas::topology::GenusBounds> {
+    static inline auto to(const nimblecas::topology::GenusBounds& x) -> Value { return Value{Record{Field{"lower", Conversion<std::remove_cvref_t<decltype(x.lower)>>::to(x.lower)}, Field{"upper", Conversion<std::remove_cvref_t<decltype(x.upper)>>::to(x.upper)}}}; }
+};
 template <>
 struct Conversion<nimblecas::topology::IntMatrix> {
     static inline auto to(const nimblecas::topology::IntMatrix& x) -> Value { return Value{Record{Field{"rows", Conversion<std::remove_cvref_t<decltype(x.rows)>>::to(x.rows)}, Field{"cols", Conversion<std::remove_cvref_t<decltype(x.cols)>>::to(x.cols)}, Field{"data", Conversion<std::remove_cvref_t<decltype(x.data)>>::to(x.data)}}}; }
 };
+template <>
+struct Conversion<nimblecas::topology::KnotGroup> {
+    static inline auto to(const nimblecas::topology::KnotGroup& x) -> Value { return Value{Record{Field{"generators", Conversion<std::remove_cvref_t<decltype(x.generators)>>::to(x.generators)}, Field{"relators", Conversion<std::remove_cvref_t<decltype(x.relators)>>::to(x.relators)}}}; }
+};
 }  // namespace nimblecas
 namespace nimblecas::topology {
 static auto bind_knots_0(nimblecas::Library& library) -> void {
+    library.add("knots", "signature", [](const Link& a0) { return signature(a0); });
+    library.add("knots", "determinant", [](const Link& a0) { return determinant(a0); });
     library.add("knots", "seifert_matrix", [](const std::vector<int>& a0, const std::size_t& a1) { return seifert_matrix(a0, a1); });
+    library.add("knots", "genus_bounds", [](const Link& a0) { return genus_bounds(a0); });
+    library.add("knots", "wirtinger_presentation", [](const Link& a0) { return wirtinger_presentation(a0); });
 }
 }  // namespace nimblecas::topology
 namespace nimblecas {
