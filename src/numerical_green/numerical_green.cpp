@@ -825,7 +825,7 @@ auto NumericalSystemGreen::solve(const VectorOfTime& f, const ComplexVector& c, 
         return split_of(problem, panels).and_then([&](const Split& split) {
             // Each panel gives the load at its end; its falling part goes on to the right, the rising one to the left.
             return try_transform(indices(panels.size()), [&](std::size_t k) { return parts_of(after(split.falling_basis, k), after(split.rising_basis, k), panels[k].load.back()); }).and_then([&](const std::vector<Parts>& parts) {
-                const ZMatrix values{.rows = n, .cols = 1, .data = c};
+                const ZMatrix values(n, 1, c);
                 const std::size_t chosen_left = n - split.rising - split.left.size();
                 const std::size_t chosen_right = split.rising - split.right.size();
                 Coordinates all = zeros(split, panels.size() + 1, 1);
