@@ -40,7 +40,7 @@ export module nimblecas.wavelets;
 
 import std;
 import nimblecas.core;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 
 // ===========================================================================
 // Internal (module-linkage) helpers — not exported.

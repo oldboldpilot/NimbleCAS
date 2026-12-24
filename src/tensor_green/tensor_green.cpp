@@ -26,14 +26,14 @@ auto good_solid(const ElasticSolid& s) -> bool { return s.shear > 0.0 && std::is
 
 // f(i, j) in an n by n matrix.
 template <class F>
-auto tensor(std::size_t n, const F& f) -> Result<lti::RealMatrix> {
-    lti::RealMatrix m{n, n, {}};
-    for (const std::size_t i : indices(n)) {
-        for (const std::size_t j : indices(n)) {
-            m.values.push_back(f(i, j));
+auto tensor(std::size_t n, const F& f) -> Result<RealMatrix> {
+    RealMatrix m(n, n);
+    for (std::size_t i = 0; i < n; ++i) {
+        for (std::size_t j = 0; j < n; ++j) {
+            m.set(i, j, f(i, j));
         }
     }
-    return require(std::ranges::all_of(m.values, [](double v) { return std::isfinite(v); }), MathError::overflow).transform([&] { return m; });
+    return require(m.finite(), MathError::overflow).transform([&] { return m; });
 }
 template <class F>
 auto complex_tensor(std::size_t n, const F& f) -> Result<ZMatrix> {
@@ -48,7 +48,7 @@ auto complex_tensor(std::size_t n, const F& f) -> Result<ZMatrix> {
 auto same(std::size_t i, std::size_t j) -> double { return i == j ? 1.0 : 0.0; }
 
 // (F I + part Hessian(B)) / shear, with -Delta F = delta and Delta^2 B = delta. The Hessian of a kernel K_n is -2 pi K_(n+2) I + 4 pi^2 K_(n+4) x x.
-auto static_tensor(double shear, double part, Vector x) -> Result<lti::RealMatrix> {
+auto static_tensor(double shear, double part, Vector x) -> Result<RealMatrix> {
     const int n = static_cast<int>(x.size());
     const double r = length(x);
     return zip_results(laplace_free(n, r), biharmonic_free(n + 2, r), biharmonic_free(n + 4, r)).and_then(unpacked([&](double f, double b2, double b4) {
@@ -79,7 +79,7 @@ auto wake(double k, double s) -> std::pair<double, double> {
     return {part, (std::exp(-q) - part) / s};
 }
 
-auto oseen_in_space(double viscosity, double k, Vector direction, Vector x) -> Result<lti::RealMatrix> {
+auto oseen_in_space(double viscosity, double k, Vector direction, Vector x) -> Result<RealMatrix> {
     const double r = length(x);
     // r - x . e without cancellation in the wake.
     const double along = dot(x, direction);
@@ -98,7 +98,7 @@ auto oseen_in_space(double viscosity, double k, Vector direction, Vector x) -> R
         return (same(i, j) * laplacian - hessian) / (8.0 * kPi * viscosity);
     });
 }
-auto oseen_in_plane(double viscosity, double k, Vector direction, Vector x) -> Result<lti::RealMatrix> {
+auto oseen_in_plane(double viscosity, double k, Vector direction, Vector x) -> Result<RealMatrix> {
     const double r = length(x);
     const double along = dot(x, direction);
     // a = exp(k x_e) K_0(k r) / (2 pi), and the gradient of (F - a) / (2 k), F = -log(r) / (2 pi).
@@ -116,17 +116,17 @@ auto oseen_in_plane(double viscosity, double k, Vector direction, Vector x) -> R
 
 }  // namespace
 
-auto kelvin_tensor(const ElasticSolid& solid, Vector x) -> Result<lti::RealMatrix> {
+auto kelvin_tensor(const ElasticSolid& solid, Vector x) -> Result<RealMatrix> {
     return require(good_point(x) && good_solid(solid)).and_then([&] { return static_tensor(solid.shear, 1.0 / (2.0 * (1.0 - solid.poisson)), x); });
 }
-auto stokes_tensor(double viscosity, Vector x) -> Result<lti::RealMatrix> {
+auto stokes_tensor(double viscosity, Vector x) -> Result<RealMatrix> {
     return require(good_point(x) && viscosity > 0.0 && std::isfinite(viscosity)).and_then([&] { return static_tensor(viscosity, 1.0, x); });
 }
 auto stokes_pressure(Vector x) -> Result<std::vector<double>> {
     return require(good_point(x)).and_then([&] { return laplace_free(static_cast<int>(x.size()) + 2, length(x)); }).transform([&](double f) { return x | std::views::transform([&](double v) { return 2.0 * kPi * v * f; }) | std::ranges::to<std::vector<double>>(); });
 }
 
-auto traction_tensor(double poisson, Vector x, Vector normal) -> Result<lti::RealMatrix> {
+auto traction_tensor(double poisson, Vector x, Vector normal) -> Result<RealMatrix> {
     return require(good_point(x) && x.size() <= 3 && normal.size() == x.size() && poisson > -1.0 && poisson <= 0.5 && std::abs(length(normal) - 1.0) < 1e-9).and_then([&] {
         const double n = static_cast<double>(x.size());
         const double r = length(x);
@@ -157,7 +157,7 @@ auto brinkman_tensor(double viscosity, Z drag, Vector x) -> Result<ZMatrix> {
     });
 }
 
-auto oseen_tensor(double viscosity, double density, Vector stream, Vector x) -> Result<lti::RealMatrix> {
+auto oseen_tensor(double viscosity, double density, Vector stream, Vector x) -> Result<RealMatrix> {
     const double speed = length(stream);
     return require(good_point(x) && x.size() <= 3 && stream.size() == x.size() && viscosity > 0.0 && std::isfinite(viscosity) && density > 0.0 && std::isfinite(density) && speed > 0.0 && std::isfinite(speed)).and_then([&] {
         const auto direction = stream | std::views::transform([&](double v) { return v / speed; }) | std::ranges::to<std::vector<double>>();
@@ -166,7 +166,7 @@ auto oseen_tensor(double viscosity, double density, Vector stream, Vector x) -> 
     });
 }
 
-auto wall_stokes_tensor(double viscosity, Vector x, Vector source) -> Result<lti::RealMatrix> {
+auto wall_stokes_tensor(double viscosity, Vector x, Vector source) -> Result<RealMatrix> {
     return require(x.size() == 3 && source.size() == 3 && viscosity > 0.0 && std::isfinite(viscosity) && x.back() >= 0.0 && source.back() > 0.0 && std::isfinite(length(x)) && std::isfinite(length(source))).and_then([&] {
         const double h = source.back();
         std::array<double, 3> near{};
@@ -195,7 +195,7 @@ auto wall_stokes_tensor(double viscosity, Vector x, Vector source) -> Result<lti
     });
 }
 
-auto surface_load_tensor(const ElasticSolid& solid, Vector x) -> Result<lti::RealMatrix> {
+auto surface_load_tensor(const ElasticSolid& solid, Vector x) -> Result<RealMatrix> {
     return require(x.size() == 3 && good_point(x) && good_solid(solid) && x.back() >= 0.0).and_then([&] {
         const double r = length(x);
         const double z = x.back();

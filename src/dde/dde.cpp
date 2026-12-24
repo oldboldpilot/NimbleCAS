@@ -6,7 +6,7 @@ module nimblecas.dde;
 import std;
 import nimblecas.core;
 import nimblecas.railway;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 import nimblecas.powerseries;
 
 namespace nimblecas {

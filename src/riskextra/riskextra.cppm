@@ -107,7 +107,8 @@ struct FrontierPoint {
 // Draw `n` correlated Gaussian return vectors x = mean + L z (z ~ N(0, I), Sigma = L L' the
 // lower Cholesky factor), reproducible for a fixed `seed` via the counter-based RNG. Returns
 // an n x d matrix (rows are samples, columns are assets). A non-positive-definite covariance
-// is REJECTED (domain_error) rather than factored into garbage; non-finite entries, a
+// is REJECTED (domain_error) rather than factored into garbage; a matrix that is not symmetric, a
+// non-finite entry, a
 // dimension mismatch, dimension > 4096, or n > 100000 -> domain_error.
 [[nodiscard]] auto simulate_correlated_returns(std::span<const double> mean,
                                                std::span<const std::vector<double>> cov,
@@ -132,7 +133,8 @@ struct LinProgResult {
                            std::span<const double> b_eq) -> Result<LinProgResult>;
 
 // --- Box-constrained mean-variance optimisation (active-set QP) --------------
-// Global minimum-variance portfolio subject to a box (lower <= w <= upper, default lower 0)
+// Global minimum-variance portfolio subject to a box (lower <= w <= upper, default lower 0; below 0
+// it allows short positions)
 // and full investment (sum w = 1). `upper` sizes the problem (== cov dimension). Infeasible
 // box (e.g. sum of uppers < 1) or a singular/indefinite KKT -> domain_error / not_converged.
 // Dimension is capped at 512 (the QP builds an O(n)-constraint dense KKT system).
@@ -141,7 +143,8 @@ struct LinProgResult {
                                             std::span<const double> lower = {})
     -> Result<std::vector<double>>;
 // Minimum-variance box-constrained portfolio achieving `target_return` (adds the equality
-// mu . w = target_return). Infeasible target under the box -> domain_error.
+// mu . w = target_return). Infeasible target under the box -> domain_error. When all assets have
+// the same mean return, as one asset alone has, that is the only target.
 [[nodiscard]] auto constrained_efficient_portfolio(std::span<const std::vector<double>> cov,
                                                    std::span<const double> mean_returns,
                                                    double target_return,

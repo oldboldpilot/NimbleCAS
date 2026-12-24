@@ -302,6 +302,17 @@ auto main() -> int {
         .function("to_pdf", [](const Scene& s) { return to_pdf(s); }, scene)
         .function("rasterize", [](const Scene& s) { return rasterize(s); }, scene)
         .function("to_png", [](const Scene& s, double scale) { return to_png(s, scale); }, scene, fuzz::reals(-1.0, 3.0))
+        .law("png_rows",
+             [](std::int64_t width, std::int64_t height, std::int64_t seed) -> fuzz::Verdict {
+                 fuzz::Source s(static_cast<std::uint64_t>(seed));
+                 Bitmap bitmap{static_cast<std::size_t>(width), static_cast<std::size_t>(height), std::vector<Color>(static_cast<std::size_t>(width * height))};
+                 std::ranges::generate(bitmap.pixels, [&] { return Color{static_cast<std::uint8_t>(s.below(256)), 7, 9, 200}; });
+                 // Uncompressed there are a byte for the filter and 3 or 4 for each pixel in a row.
+                 const auto size = [&](bool alpha) { return png_rows(bitmap, alpha).transform([](const std::string& z) { return checks::inflate(z).value_or("").size(); }); };
+                 return size(false) == static_cast<std::size_t>(height * (3 * width + 1)) && size(true) == static_cast<std::size_t>(height * (4 * width + 1)) ? fuzz::pass() : fuzz::Verdict{"another size"};
+             },
+             fuzz::integers(1, 30), fuzz::integers(1, 30), fuzz::integers(0, 1'000'000))
+        .function("png_chunk", [](const std::string& data) { return png_chunk("teST", data).size() == data.size() + 12; }, fuzz::any_string(40))
         .function("encode_png",
                   [](std::int64_t w, std::int64_t h) {
                       return encode_png({static_cast<std::size_t>(w), static_cast<std::size_t>(h),

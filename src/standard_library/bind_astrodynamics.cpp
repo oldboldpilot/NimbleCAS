@@ -9,12 +9,24 @@ import nimblecas.astrodynamics;
 
 namespace nimblecas {
 template <>
+struct Conversion<nimblecas::astro::LambertSolution> {
+    static inline auto to(const nimblecas::astro::LambertSolution& x) -> Value { return Value{Record{Field{"revolutions", Conversion<std::remove_cvref_t<decltype(x.revolutions)>>::to(x.revolutions)}, Field{"branch", Conversion<std::remove_cvref_t<decltype(x.branch)>>::to(x.branch)}, Field{"v1", Conversion<std::remove_cvref_t<decltype(x.v1)>>::to(x.v1)}, Field{"v2", Conversion<std::remove_cvref_t<decltype(x.v2)>>::to(x.v2)}}}; }
+};
+template <>
+struct Conversion<nimblecas::astro::PoweredFlyby> {
+    static inline auto to(const nimblecas::astro::PoweredFlyby& x) -> Value { return Value{Record{Field{"periapsis", Conversion<std::remove_cvref_t<decltype(x.periapsis)>>::to(x.periapsis)}, Field{"delta_v", Conversion<std::remove_cvref_t<decltype(x.delta_v)>>::to(x.delta_v)}, Field{"turn", Conversion<std::remove_cvref_t<decltype(x.turn)>>::to(x.turn)}}}; }
+};
+template <>
 struct Conversion<nimblecas::astro::SecularRates> {
     static inline auto to(const nimblecas::astro::SecularRates& x) -> Value { return Value{Record{Field{"raan", Conversion<std::remove_cvref_t<decltype(x.raan)>>::to(x.raan)}, Field{"argp", Conversion<std::remove_cvref_t<decltype(x.argp)>>::to(x.argp)}, Field{"mean_anomaly", Conversion<std::remove_cvref_t<decltype(x.mean_anomaly)>>::to(x.mean_anomaly)}}}; }
 };
 template <>
 struct Conversion<nimblecas::astro::Stumpff> {
     static inline auto to(const nimblecas::astro::Stumpff& x) -> Value { return Value{Record{Field{"c0", Conversion<std::remove_cvref_t<decltype(x.c0)>>::to(x.c0)}, Field{"c1", Conversion<std::remove_cvref_t<decltype(x.c1)>>::to(x.c1)}, Field{"c2", Conversion<std::remove_cvref_t<decltype(x.c2)>>::to(x.c2)}, Field{"c3", Conversion<std::remove_cvref_t<decltype(x.c3)>>::to(x.c3)}}}; }
+};
+template <>
+struct Conversion<nimblecas::astro::SubPoint> {
+    static inline auto to(const nimblecas::astro::SubPoint& x) -> Value { return Value{Record{Field{"latitude", Conversion<std::remove_cvref_t<decltype(x.latitude)>>::to(x.latitude)}, Field{"longitude", Conversion<std::remove_cvref_t<decltype(x.longitude)>>::to(x.longitude)}, Field{"radius", Conversion<std::remove_cvref_t<decltype(x.radius)>>::to(x.radius)}}}; }
 };
 template <>
 struct Conversion<nimblecas::astro::Transfer> {
@@ -34,6 +46,7 @@ static auto bind_astrodynamics_0(nimblecas::Library& library) -> void {
     library.add("astrodynamics", "true_from_mean", [](const double& a0, const double& a1) { return true_from_mean(a0, a1); });
     library.add("astrodynamics", "mean_from_true", [](const double& a0, const double& a1) { return mean_from_true(a0, a1); });
     library.add("astrodynamics", "stumpff", [](const double& a0) { return stumpff(a0); });
+    library.add("astrodynamics", "lambert", [](const Vec3& a0, const Vec3& a1, const double& a2, const double& a3, const int& a4, const bool& a5) { return lambert(a0, a1, a2, a3, a4, a5); });
     library.add("astrodynamics", "hohmann", [](const double& a0, const double& a1, const double& a2) { return hohmann(a0, a1, a2); });
     library.add("astrodynamics", "bielliptic", [](const double& a0, const double& a1, const double& a2, const double& a3) { return bielliptic(a0, a1, a2, a3); });
     library.add("astrodynamics", "combined_maneuver", [](const double& a0, const double& a1, const double& a2) { return combined_maneuver(a0, a1, a2); });
@@ -42,8 +55,14 @@ static auto bind_astrodynamics_0(nimblecas::Library& library) -> void {
     library.add("astrodynamics", "sphere_of_influence", [](const double& a0, const double& a1, const double& a2) { return sphere_of_influence(a0, a1, a2); });
     library.add("astrodynamics", "hyperbolic_impulse", [](const double& a0, const double& a1, const double& a2, const double& a3) { return hyperbolic_impulse(a0, a1, a2, a3); });
     library.add("astrodynamics", "turn_angle", [](const double& a0, const double& a1, const double& a2) { return turn_angle(a0, a1, a2); });
+    library.add("astrodynamics", "flyby", [](const Vec3& a0, const double& a1, const double& a2, const Vec3& a3, const double& a4) { return flyby(a0, a1, a2, a3, a4); });
     library.add("astrodynamics", "synodic_period", [](const double& a0, const double& a1, const double& a2) { return synodic_period(a0, a1, a2); });
     library.add("astrodynamics", "hohmann_phase_angle", [](const double& a0, const double& a1) { return hohmann_phase_angle(a0, a1); });
+    library.add("astrodynamics", "powered_flyby", [](const Vec3& a0, const Vec3& a1, const double& a2) { return powered_flyby(a0, a1, a2); });
+    library.add("astrodynamics", "clohessy_wiltshire", [](const double& a0, const double& a1) { return clohessy_wiltshire(a0, a1); });
+    library.add("astrodynamics", "sub_point", [](const Vec3& a0, const double& a1) { return sub_point(a0, a1); });
+    library.add("astrodynamics", "shadow_fraction", [](const Vec3& a0, const Vec3& a1, const double& a2, const double& a3) { return shadow_fraction(a0, a1, a2, a3); });
+    library.add("astrodynamics", "line_of_sight", [](const Vec3& a0, const Vec3& a1, const double& a2) { return line_of_sight(a0, a1, a2); });
     library.add("astrodynamics", "coverage_angle", [](const double& a0, const double& a1, const double& a2) { return coverage_angle(a0, a1, a2); });
     library.add("astrodynamics", "j2_secular_rates", [](const double& a0, const double& a1, const double& a2, const double& a3, const double& a4, const double& a5) { return j2_secular_rates(a0, a1, a2, a3, a4, a5); });
     library.add("astrodynamics", "sun_synchronous_inclination", [](const double& a0, const double& a1, const double& a2, const double& a3, const double& a4, const double& a5) { return sun_synchronous_inclination(a0, a1, a2, a3, a4, a5); });

@@ -38,14 +38,15 @@ in space are in [`nimblecas.space_plot`](space_plot.md). A `Grid` is a table of 
 | `SampleOptions` | `initial` (intervals, 2 to 5000, default 200), `depth` (halvings of one interval, at most 16, default 9) and `exclusions` (points never joined across, at most 1000). |
 | `Grid` | A table with the range `x0`..`x1`, `y0`..`y1`, the `columns` and `rows` of points, and `values` read row by row from `y0`. Its methods `at(column, row)`, `x(column)` and `y(row)` read it. |
 | `Segment` | Two points, the ends of one line piece of a contour. |
-| `Options` | The page `width` and `height` (default 640 by 480), `title`, `x_label`, `y_label`, `x_scale`, `y_scale`, optional limits `x_min`, `x_max`, `y_min`, `y_max`, `dark`, `grid` (default true), `colormap` (default `viridis`), `x_ticks`, `y_ticks` (none: chosen from the range, or the names of the bars; those given here have no grid lines), `axes` (false: neither frame nor ticks nor grid, default true), `true_shape` (false: default; true: a unit is equally long on both axes, which must then be linear). |
+| `Options` | The page `width` and `height` (default 640 by 480), `title`, `x_label`, `y_label`, `x_scale`, `y_scale`, optional limits `x_min`, `x_max`, `y_min`, `y_max`, `dark`, `grid` (default true), `colormap` (default `viridis`), `x_ticks`, `y_ticks` (none: chosen from the range, or the names of the bars; those given here have no grid lines), `axes` (false: neither frame nor ticks nor grid, default true), `true_shape` (false: default; true: a unit is equally long on both axes, which must then be linear), `left_margin` (at least so many pixels to the left of the axes, so that several plots align). |
 | `Mark` | The shape of a series: `line`, `scatter`, `area`, `stem` or `step`. |
 | `XyLayer`, `BarLayer`, `HistogramLayer`, `SpreadLayer`, `ErrorLayer` | Layers of data: points, bars, a histogram, box or violin plots, error bars. |
 | `FunctionLayer`, `CurveLayer`, `ImplicitLayer`, `RegionLayer` | Layers of functions: a graph, a parametric curve, an implicit curve, a region. |
 | `HeatLayer`, `ContourLayer`, `FieldLayer`, `DomainLayer` | Layers of grids and fields: a heat map, contours, vector or stream fields, domain colouring. |
 | `FieldLayer` | Fields `u` and `v`, range `x0`, `x1`, `y0`, `y1`, `stream` (stream lines or arrows), optional `color`, `color_by` (what the colour map shows; none: one colour). |
 | `DataPolygon`, `DataDisc`, `DataText`, `DataImage` | Shapes at places in the coordinates of the data: a polygon or line, a disc, a text, an image on linear axes. Sizes, widths and shifts are in pixels. |
-| `DataShape` | A variant of `DataPolygon`, `DataDisc`, `DataText` or `DataImage`. |
+| `DataCross` | Two diagonal strokes at a point in the coordinates of the data. |
+| `DataShape` | A variant of `DataPolygon`, `DataDisc`, `DataCross`, `DataText` or `DataImage`. |
 | `ShapeLayer` | A list of `shapes`, drawn in their order, with texts above all layers; the entries of the `legend`, optional `values` (the range of a colour bar), `tight` (the axes end where the shapes do). For charts that have no layer here. |
 | `Note` | A text note at `(x, y)`. |
 | `Layer` | A variant of the layer types above. |

@@ -36,8 +36,14 @@ constexpr unsigned char page_analytics[] = {
 constexpr unsigned char page_angular_momentum[] = {
 #embed "../../docs/reference/angular_momentum.md"
 };
+constexpr unsigned char page_animation[] = {
+#embed "../../docs/reference/animation.md"
+};
 constexpr unsigned char page_appell_functions[] = {
 #embed "../../docs/reference/appell_functions.md"
+};
+constexpr unsigned char page_argument_readers[] = {
+#embed "../../docs/reference/argument_readers.md"
 };
 constexpr unsigned char page_arithmetic_algorithms[] = {
 #embed "../../docs/reference/arithmetic_algorithms.md"
@@ -276,6 +282,9 @@ constexpr unsigned char page_control[] = {
 constexpr unsigned char page_control_design[] = {
 #embed "../../docs/reference/control_design.md"
 };
+constexpr unsigned char page_control_plots[] = {
+#embed "../../docs/reference/control_plots.md"
+};
 constexpr unsigned char page_convex_gauge[] = {
 #embed "../../docs/reference/convex_gauge.md"
 };
@@ -317,6 +326,9 @@ constexpr unsigned char page_delay_stability[] = {
 };
 constexpr unsigned char page_delay_systems[] = {
 #embed "../../docs/reference/delay_systems.md"
+};
+constexpr unsigned char page_dense_matrix[] = {
+#embed "../../docs/reference/dense_matrix.md"
 };
 constexpr unsigned char page_dense_solvers[] = {
 #embed "../../docs/reference/dense_solvers.md"
@@ -434,6 +446,9 @@ constexpr unsigned char page_fft[] = {
 };
 constexpr unsigned char page_field_plots[] = {
 #embed "../../docs/reference/field_plots.md"
+};
+constexpr unsigned char page_field_propagators[] = {
+#embed "../../docs/reference/field_propagators.md"
 };
 constexpr unsigned char page_field_tower[] = {
 #embed "../../docs/reference/field_tower.md"
@@ -756,6 +771,9 @@ constexpr unsigned char page_matroids[] = {
 constexpr unsigned char page_matstruct[] = {
 #embed "../../docs/reference/matstruct.md"
 };
+constexpr unsigned char page_matsubara_sums[] = {
+#embed "../../docs/reference/matsubara_sums.md"
+};
 constexpr unsigned char page_maxsat[] = {
 #embed "../../docs/reference/maxsat.md"
 };
@@ -923,6 +941,9 @@ constexpr unsigned char page_parameter_integrals[] = {
 };
 constexpr unsigned char page_parametric_bvp[] = {
 #embed "../../docs/reference/parametric_bvp.md"
+};
+constexpr unsigned char page_particle_kernels[] = {
+#embed "../../docs/reference/particle_kernels.md"
 };
 constexpr unsigned char page_partition_functions[] = {
 #embed "../../docs/reference/partition_functions.md"
@@ -1260,6 +1281,9 @@ constexpr unsigned char page_spectra[] = {
 constexpr unsigned char page_spectral[] = {
 #embed "../../docs/reference/spectral.md"
 };
+constexpr unsigned char page_spectral_green[] = {
+#embed "../../docs/reference/spectral_green.md"
+};
 constexpr unsigned char page_spheroidal_functions[] = {
 #embed "../../docs/reference/spheroidal_functions.md"
 };
@@ -1443,6 +1467,9 @@ constexpr unsigned char page_guides_differential_equations[] = {
 constexpr unsigned char page_guides_financial_mathematics[] = {
 #embed "../../docs/guides/financial-mathematics.md"
 };
+constexpr unsigned char page_guides_gallery[] = {
+#embed "../../docs/guides/gallery.md"
+};
 constexpr unsigned char page_guides_geometry_and_topology[] = {
 #embed "../../docs/guides/geometry-and-topology.md"
 };
@@ -1481,7 +1508,9 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/analytic_continuation.md", .bytes = page_analytic_continuation},
         {.path = "docs/reference/analytics.md", .bytes = page_analytics},
         {.path = "docs/reference/angular_momentum.md", .bytes = page_angular_momentum},
+        {.path = "docs/reference/animation.md", .bytes = page_animation},
         {.path = "docs/reference/appell_functions.md", .bytes = page_appell_functions},
+        {.path = "docs/reference/argument_readers.md", .bytes = page_argument_readers},
         {.path = "docs/reference/arithmetic_algorithms.md", .bytes = page_arithmetic_algorithms},
         {.path = "docs/reference/arithmetic_functions.md", .bytes = page_arithmetic_functions},
         {.path = "docs/reference/askey_scheme.md", .bytes = page_askey_scheme},
@@ -1561,6 +1590,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/contour_integrals.md", .bytes = page_contour_integrals},
         {.path = "docs/reference/control.md", .bytes = page_control},
         {.path = "docs/reference/control_design.md", .bytes = page_control_design},
+        {.path = "docs/reference/control_plots.md", .bytes = page_control_plots},
         {.path = "docs/reference/convex_gauge.md", .bytes = page_convex_gauge},
         {.path = "docs/reference/core.md", .bytes = page_core},
         {.path = "docs/reference/coulomb_functions.md", .bytes = page_coulomb_functions},
@@ -1575,6 +1605,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/decomposition_methods.md", .bytes = page_decomposition_methods},
         {.path = "docs/reference/delay_stability.md", .bytes = page_delay_stability},
         {.path = "docs/reference/delay_systems.md", .bytes = page_delay_systems},
+        {.path = "docs/reference/dense_matrix.md", .bytes = page_dense_matrix},
         {.path = "docs/reference/dense_solvers.md", .bytes = page_dense_solvers},
         {.path = "docs/reference/designs.md", .bytes = page_designs},
         {.path = "docs/reference/diagram.md", .bytes = page_diagram},
@@ -1614,6 +1645,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/factor.md", .bytes = page_factor},
         {.path = "docs/reference/fft.md", .bytes = page_fft},
         {.path = "docs/reference/field_plots.md", .bytes = page_field_plots},
+        {.path = "docs/reference/field_propagators.md", .bytes = page_field_propagators},
         {.path = "docs/reference/field_tower.md", .bytes = page_field_tower},
         {.path = "docs/reference/fields.md", .bytes = page_fields},
         {.path = "docs/reference/filter.md", .bytes = page_filter},
@@ -1721,6 +1753,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/matrix_functions.md", .bytes = page_matrix_functions},
         {.path = "docs/reference/matroids.md", .bytes = page_matroids},
         {.path = "docs/reference/matstruct.md", .bytes = page_matstruct},
+        {.path = "docs/reference/matsubara_sums.md", .bytes = page_matsubara_sums},
         {.path = "docs/reference/maxsat.md", .bytes = page_maxsat},
         {.path = "docs/reference/mcmc.md", .bytes = page_mcmc},
         {.path = "docs/reference/mcp.md", .bytes = page_mcp},
@@ -1777,6 +1810,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/parallel.md", .bytes = page_parallel},
         {.path = "docs/reference/parameter_integrals.md", .bytes = page_parameter_integrals},
         {.path = "docs/reference/parametric_bvp.md", .bytes = page_parametric_bvp},
+        {.path = "docs/reference/particle_kernels.md", .bytes = page_particle_kernels},
         {.path = "docs/reference/partition_functions.md", .bytes = page_partition_functions},
         {.path = "docs/reference/pde.md", .bytes = page_pde},
         {.path = "docs/reference/pde_analysis.md", .bytes = page_pde_analysis},
@@ -1889,6 +1923,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/special.md", .bytes = page_special},
         {.path = "docs/reference/spectra.md", .bytes = page_spectra},
         {.path = "docs/reference/spectral.md", .bytes = page_spectral},
+        {.path = "docs/reference/spectral_green.md", .bytes = page_spectral_green},
         {.path = "docs/reference/spheroidal_functions.md", .bytes = page_spheroidal_functions},
         {.path = "docs/reference/splines.md", .bytes = page_splines},
         {.path = "docs/reference/splitfield.md", .bytes = page_splitfield},
@@ -1950,6 +1985,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/ztransform.md", .bytes = page_ztransform},
         {.path = "docs/guides/differential-equations.md", .bytes = page_guides_differential_equations},
         {.path = "docs/guides/financial-mathematics.md", .bytes = page_guides_financial_mathematics},
+        {.path = "docs/guides/gallery.md", .bytes = page_guides_gallery},
         {.path = "docs/guides/geometry-and-topology.md", .bytes = page_guides_geometry_and_topology},
         {.path = "docs/guides/graphs-and-optimization.md", .bytes = page_guides_graphs_and_optimization},
         {.path = "docs/guides/integrate-and-differentiate.md", .bytes = page_guides_integrate_and_differentiate},

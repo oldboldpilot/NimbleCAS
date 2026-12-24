@@ -10,7 +10,7 @@ expression has no real value, the plot has a gap at that point.
 
 ## API
 
-Every function returns `Result<graphics::Scene>`. `Expr` is a symbolic expression. `x`, `y`, `t` and `z` are the names of its variables.
+Every function returns `Result<graphics::Scene>`. `Expr` is a symbolic expression. `x`, `y`, `t` and `z` are the names of its variables. Every function has a last parameter `options` (of type `plot::Options` for most, `space_plot::Options3` for `surface_graph`, and `diagram::Options` for `treemap_plot`, `graph_plot` and `tree_plot`), which can be left out. The axes have the names of the variables unless the options name them.
 
 | Function | Arguments | Draws |
 | :--- | :--- | :--- |
@@ -36,7 +36,10 @@ Every function returns `Result<graphics::Scene>`. `Expr` is a symbolic expressio
 | `pie_plot(values, names)` | values and names of equal length | a pie chart. |
 | `treemap_plot(values, names)` | values and names of equal length | a tree map. |
 | `graph_plot(adjacency)` | a square matrix of at most 200 rows | the graph with an edge `i`-`j` for every non-zero entry. It is undirected when the matrix is symmetric. The entry is the label when it is not 1. |
+| `graph_plot(g)` | a [`Graph`](graph.md) of at most 200 vertices | the graph, with the weights that are not 1. |
 | `tree_plot(e)` | an expression | the tree of the expression. |
+
+`draw.overlay([figure, ...], options by name)` puts figures of `plot`, or of `space_plot`, on one page. It exists in text only: see [the gallery](../guides/gallery.md).
 
 ## Errors
 

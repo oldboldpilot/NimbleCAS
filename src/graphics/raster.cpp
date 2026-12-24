@@ -456,15 +456,17 @@ auto crc32(std::string_view bytes) -> std::uint32_t {
     return c ^ 0xFFFFFFFFU;
 }
 
-auto chunk(std::string& out, std::string_view type, std::string_view data) -> void {
+}  // namespace
+
+auto png_chunk(std::string_view type, std::string_view data) -> std::string {
+    std::string out;
     big_endian(out, static_cast<std::uint32_t>(data.size()));
     std::string body{type};
     body += data;
     out += body;
     big_endian(out, crc32(body));
+    return out;
 }
-
-}  // namespace
 
 auto zlib_compress(std::string_view bytes) -> std::string {
     constexpr std::size_t kWindow = 32'768;
@@ -554,7 +556,7 @@ auto base64(std::string_view bytes) -> std::string {
     return out;
 }
 
-auto encode_png(const Bitmap& bitmap) -> Result<std::string> {
+auto png_rows(const Bitmap& bitmap, bool alpha) -> Result<std::string> {
     if (bitmap.width == 0 || bitmap.height == 0 || bitmap.pixels.size() / bitmap.width != bitmap.height ||
         bitmap.pixels.size() % bitmap.width != 0) {
         return make_error<std::string>(MathError::domain_error);
@@ -562,8 +564,7 @@ auto encode_png(const Bitmap& bitmap) -> Result<std::string> {
     if (bitmap.pixels.size() > kMaxBitmapPixels) {
         return make_error<std::string>(MathError::not_implemented);
     }
-    const bool opaque = std::ranges::all_of(bitmap.pixels, [](const Color& c) { return c.a == 255; });
-    const std::size_t step = opaque ? 3 : 4;
+    const std::size_t step = alpha ? 4 : 3;
     std::string filtered;
     std::vector<std::uint8_t> above(bitmap.width * step);
     std::vector<std::uint8_t> row(bitmap.width * step);
@@ -573,7 +574,7 @@ auto encode_png(const Bitmap& bitmap) -> Result<std::string> {
             row[k++] = c.r;
             row[k++] = c.g;
             row[k++] = c.b;
-            if (!opaque) {
+            if (alpha) {
                 row[k++] = c.a;
             }
         }
@@ -599,17 +600,20 @@ auto encode_png(const Bitmap& bitmap) -> Result<std::string> {
         filtered += tries.at(kind);
         above = row;
     }
-    std::string out = "\x89PNG\r\n\x1a\n";
-    std::string header;
-    big_endian(header, static_cast<std::uint32_t>(bitmap.width));
-    big_endian(header, static_cast<std::uint32_t>(bitmap.height));
-    header.push_back(8);
-    header.push_back(opaque ? 2 : 6);
-    header.append(3, '\0');
-    chunk(out, "IHDR", header);
-    chunk(out, "IDAT", zlib_compress(filtered));
-    chunk(out, "IEND", {});
-    return out;
+    return zlib_compress(filtered);
+}
+
+auto encode_png(const Bitmap& bitmap) -> Result<std::string> {
+    const bool alpha = !std::ranges::all_of(bitmap.pixels, [](const Color& c) { return c.a == 255; });
+    return png_rows(bitmap, alpha).transform([&](const std::string& rows) {
+        std::string header;
+        big_endian(header, static_cast<std::uint32_t>(bitmap.width));
+        big_endian(header, static_cast<std::uint32_t>(bitmap.height));
+        header.push_back(8);
+        header.push_back(alpha ? 6 : 2);
+        header.append(3, '\0');
+        return "\x89PNG\r\n\x1a\n" + png_chunk("IHDR", header) + png_chunk("IDAT", rows) + png_chunk("IEND", {});
+    });
 }
 
 auto rasterize(const Scene& scene, double scale) -> Result<Bitmap> {

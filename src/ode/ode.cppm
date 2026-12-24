@@ -50,7 +50,7 @@ export module nimblecas.ode;
 
 import std;
 import nimblecas.core;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 import nimblecas.powerseries;
 
 export namespace nimblecas {

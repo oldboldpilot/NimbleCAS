@@ -82,6 +82,8 @@ arithmetic.
 
 ### `Date` — a serial-day calendar date
 
+`Date` and `DayCount` are in the small interface `nimblecas.finance.date`, to import beside `nimblecas.finance`.
+
 `struct Date { std::int64_t serial; }` — days since 1899-12-31, so `serial == 1`
 is 1900-01-01. Differences are exact integers. The calendar is **proleptic
 Gregorian throughout — the astronomical count, WITHOUT the legacy 1900-leap-year
@@ -92,6 +94,7 @@ systems treat 1900 as a leap year, this does not).
 | :--- | :--- | :--- |
 | `of` | `static auto of(int year, int month, int day) -> Result<Date>` | Validates the calendar; bad `y/m/d` → `domain_error`. |
 | `ymd` | `auto ymd() const -> std::tuple<int, int, int>` | Back to `(year, month, day)`. |
+| `on_calendar` | `auto on_calendar() const -> bool` | Whether the day lies in the years 1 to 9999, as every one that `of` makes does. |
 | `operator<=>` / `operator==` | compare on `serial` | Chronological order. |
 | `year_fraction` | `auto year_fraction(const Date& start, const Date& end, DayCount basis) -> Result<BigRational>` | Exact year-fraction between two dates under a day-count convention. `end < start` → `domain_error`. |
 | `actual_actual_icma` | `auto actual_actual_icma(const Date& start, const Date& end, const Date& period_start, const Date& period_end, std::int64_t frequency) -> Result<BigRational>` | ICMA (ISMA rule 251) within one coupon period: the days from `start` to `end` over `frequency` times the days of the period. `domain_error` unless `period_start ≤ start ≤ end ≤ period_end`, the period is not empty, both period dates are on the calendar and `frequency ≥ 1`. A long or short coupon is the sum of its pieces. |

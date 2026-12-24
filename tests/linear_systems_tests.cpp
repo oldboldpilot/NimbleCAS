@@ -12,6 +12,8 @@ import nimblecas.bigmatrix;
 import nimblecas.symbolic;
 import nimblecas.evalnum;
 import nimblecas.linear_systems;
+import nimblecas.linear_systems.exact;
+import nimblecas.linear_systems.symbolic;
 import nimblecas.testing;
 
 using namespace nimblecas;
@@ -33,9 +35,9 @@ auto matrix(const std::vector<std::vector<double>>& rows) -> RealMatrix {
 auto close(TestContext& t, const RealMatrix& a, const std::vector<std::vector<double>>& b,
            std::string_view what, double tol = 1e-12) -> void {
     const auto want = matrix(b);
-    bool ok = a.rows == want.rows && a.cols == want.cols;
-    for (std::size_t i = 0; ok && i < want.values.size(); ++i) {
-        ok = near(a.values[i], want.values[i], tol);
+    bool ok = a.rows() == want.rows() && a.cols() == want.cols();
+    for (std::size_t i = 0; ok && i < want.entries().size(); ++i) {
+        ok = near(a.entries()[i], want.entries()[i], tol);
     }
     t.expect(ok, what);
 }
@@ -179,7 +181,7 @@ auto structure(TestContext& t) -> void {
                                         matrix({{1, 0}, {-1, -1}, {0, 1}}),
                                         matrix({{0, 1, 1}, {0, 0, 0}}), zeros(2, 2)), "make_state_space gives a value", [&](const auto& noisy) {
         t.with(minimal_realization(noisy), "minimal_realization gives a value", [&](const auto& value) {
-            t.expect_eq(value.system.a.rows, std::size_t{1}, "noise");
+            t.expect_eq(value.system.a.rows(), std::size_t{1}, "noise");
         });
     });
     t.with(controllability_matrix(second_order()), "controllability_matrix gives a value", [&](const auto& value) {
@@ -220,7 +222,7 @@ auto connections(TestContext& t) -> void {
     t.with(make_state_space(matrix({{0.5}}), matrix({{1}}), matrix({{1}}), matrix({{0}}), 1.0), "make_state_space gives a value", [&](auto d) {
         d.input_delay = {2.0};
         t.with(absorb_delays(d), "absorb_delays gives a value", [&](const auto& a) {
-            t.expect_eq(a.a.rows, std::size_t{3}, "two more states");
+            t.expect_eq(a.a.rows(), std::size_t{3}, "two more states");
             const std::vector<double> at{0, 1, 2, 3, 4};
             t.with(zip_results(step_response(a, at), step_response(d, at)), "step_response gives a value", [&](const auto& made) {
                 const auto& [r, r2] = made;
@@ -312,7 +314,7 @@ auto responses(TestContext& t) -> void {
         });
         RealMatrix u = zeros(11, 1);
         for (std::size_t k = 0; k <= 10; ++k) {
-            u.ref(k, 0) = std::sin(0.1 * static_cast<double>(k));
+            u(k, 0) = std::sin(0.1 * static_cast<double>(k));
         }
         t.with(zip_results(simulate(second_order(), u, 0.1, {}, Hold::first_order), simulate(second_order(), u, 0.1)), "simulate gives a value", [&](const auto& made) {
             const auto& [foh, zoh] = made;
@@ -498,13 +500,13 @@ auto reduction(TestContext& t) -> void {
         });
         t.with(zip_results(hankel_singular_values(siso), hankel_reduction(siso, 1)), "hankel_singular_values and hankel_reduction give values", [&](const auto& made) {
             const auto& [hsv, h] = made;
-            t.expect_eq(h.system.a.rows, std::size_t{1}, "order 1");
+            t.expect_eq(h.system.a.rows(), std::size_t{1}, "order 1");
             // The error system's H-infinity norm lies between the Hankel norm and the bound.
             auto minus = h.system;
-            for (auto& v : minus.c.values) {
+            for (auto& v : minus.c.entries()) {
                 v = -v;
             }
-            for (auto& v : minus.d.values) {
+            for (auto& v : minus.d.entries()) {
                 v = -v;
             }
             t.with(parallel(siso, minus).and_then([&](const auto& value) { return hinf_norm(value); }), "parallel gives a value", [&](const auto& got) {

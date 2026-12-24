@@ -13,7 +13,10 @@ import nimblecas.railway;
 import nimblecas.bigrational;
 import nimblecas.bigdecimal;
 import nimblecas.finance;
+import nimblecas.finance.date;
 import nimblecas.finance.money;
+import nimblecas.library;
+import nimblecas.date_arguments;
 import nimblecas.testing;
 
 using nimblecas::BigRational;
@@ -264,6 +267,14 @@ auto main() -> int {
                                    std::unexpected(nimblecas::MathError::domain_error),
                                "a backward period");
                   });
+              })
+        .test("dates read from text",
+              [](TestContext& t) {
+                  using Reader = nimblecas::Conversion<Date>;
+                  using nimblecas::Value;
+                  t.expect(Reader::from(Value{std::string{"1900-01-01"}}) == Date{1}, "the first day");
+                  t.expect(Reader::from(Reader::to(Date{46379})) == Date{46379} && Reader::to(Date{1}) == Value{std::string{"1900-01-01"}}, "there and back");
+                  t.expect(!Reader::from(Value{std::string{"2025-02-29"}}), "2025 is no leap year");
               })
         .run();
 }

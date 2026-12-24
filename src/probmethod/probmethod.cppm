@@ -48,7 +48,7 @@ export module nimblecas.probmethod;
 
 import std;
 import nimblecas.core;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 import nimblecas.bigint;
 
 export namespace nimblecas {

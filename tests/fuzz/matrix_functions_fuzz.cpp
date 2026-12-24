@@ -7,11 +7,12 @@
 
 import std;
 import nimblecas.core;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 import nimblecas.matrix;
 import nimblecas.symbolic;
 import nimblecas.matexp;
 import nimblecas.matrix_functions;
+import nimblecas.matrix_functions.symbolic;
 import nimblecas.matrix_functions.lie;
 import nimblecas.bigrational;
 import nimblecas.fuzz;
@@ -228,6 +229,19 @@ auto components(const Matrix& a) -> fuzz::Verdict {
             *c.rotation.multiply(c.rotation) != *c.projector.scale(c.beta) ||
             *c.rotation.multiply(c.nilpotent) != *c.nilpotent.multiply(c.rotation)) {
             return "a component identity fails";
+        }
+        // (j + 1) times one power is the one before times N, and the last times N is zero.
+        const auto powers = nilpotent_powers(c);
+        if (!powers) {
+            return fuzz::skip();
+        }
+        if (powers->size() != std::max<std::size_t>(c.index, 1) || powers->front() != c.projector || powers->back().multiply(c.nilpotent) != Matrix::zero(n, n)) {
+            return "the powers of the nilpotent part";
+        }
+        for (std::size_t j = 1; j < powers->size(); ++j) {
+            if (powers->at(j).scale(Rational::from_int(static_cast<std::int64_t>(j))) != powers->at(j - 1).multiply(c.nilpotent)) {
+                return "a power of the nilpotent part";
+            }
         }
     }
     return holds(sum == Matrix::identity(n), "projectors do not sum to I");
@@ -801,6 +815,7 @@ auto main() -> int {
     const auto times = fuzz::reals(-2.0, 2.0);
     const auto entries = squares(2.0);
     suite.function("spectral_decomposition", spectral_decomposition, any);
+    suite.function("nilpotent_powers", [](const Matrix& a) { return spectral_decomposition(a).and_then([](const auto& parts) { return nilpotent_powers(parts.front()); }); }, any);
     suite.function("exponential_form", exponential_form, any);
     // The contract of each function: no throw, no non-finite success, the same answer twice.
     const auto integer_entries = fuzz::mixed(squares(3.0), squares(1e6), 0.1);

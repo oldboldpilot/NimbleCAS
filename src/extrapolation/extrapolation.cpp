@@ -6,7 +6,7 @@ module nimblecas.extrapolation;
 import std;
 import nimblecas.core;
 import nimblecas.railway;
-import nimblecas.ratpoly;   // Rational — exact reduced int64 fraction
+import nimblecas.ratpoly.rational;   // Rational — exact reduced int64 fraction
 
 namespace nimblecas {
 namespace {

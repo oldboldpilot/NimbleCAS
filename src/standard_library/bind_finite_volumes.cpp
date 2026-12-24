@@ -19,6 +19,7 @@ struct Conversion<nimblecas::CellReconstruction> {
 namespace nimblecas {
 static auto bind_finite_volumes_0(nimblecas::Library& library) -> void {
     library.add("finite_volumes", "limited_slope", [](const CellReconstruction& a0, const double& a1, const double& a2) { return limited_slope(a0, a1, a2); });
+    library.add("finite_volumes", "weno5_edge", [](const std::array<double, 5>& a0) { return weno5_edge(a0); });
 }
 }  // namespace nimblecas
 namespace nimblecas {

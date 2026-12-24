@@ -28,7 +28,7 @@ export module nimblecas.yieldcurve;
 
 import std;
 import nimblecas.core;
-import nimblecas.finance;      // Date, DayCount, year_fraction — reused, not reinvented
+import nimblecas.finance.date;
 
 export namespace nimblecas::yieldcurve {
 

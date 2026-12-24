@@ -226,8 +226,8 @@ auto frequency_response(const StateSpace& s, double omega) -> Result<std::vector
         return fail<std::vector<Complex>>();
     }
     const Complex z = s.dt == 0.0 ? Complex{0.0, omega} : std::polar(1.0, omega * s.dt);
-    const std::size_t n = s.a.rows;
-    const std::size_t m = s.b.cols;
+    const std::size_t n = s.a.rows();
+    const std::size_t m = s.b.cols();
     detail::ComplexRows left(n, std::vector<Complex>(n));
     detail::ComplexRows right(n, std::vector<Complex>(m));
     for (std::size_t i = 0; i < n; ++i) {
@@ -243,7 +243,7 @@ auto frequency_response(const StateSpace& s, double omega) -> Result<std::vector
         return fail<std::vector<Complex>>(MathError::undefined_value);
     }
     std::vector<Complex> out;
-    for (std::size_t i = 0; i < s.c.rows; ++i) {
+    for (std::size_t i = 0; i < s.c.rows(); ++i) {
         for (std::size_t j = 0; j < m; ++j) {
             Complex v = s.d.at(i, j);
             for (std::size_t k = 0; k < n; ++k) {

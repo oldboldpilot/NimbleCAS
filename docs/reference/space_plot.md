@@ -80,7 +80,7 @@ Dots are flat circles when `sorted` and shaded balls when `buffered`. A face see
 | `torus_mesh(centre, radius, thickness, sides)` | A torus around the vertical axis (default 48 sides). |
 | `tube_mesh(line, radius, sides)` | A pipe along 2 to 10000 points (default 24 sides). Closed when the last point is the first. |
 | `sector_mesh(centre, inner, outer, from, to, height)` | A pie slice or ring (outer radius - inner radius, angle `from` to `to` in radians, at most a turn). |
-| `polyhedron_mesh(solid)` | A polyhedron from `nimblecas.geometry`. |
+| `polyhedron_mesh(solid)` | A `geometry::Polyhedron` as a mesh. |
 | `triangulated_mesh(points)` | The Delaunay triangles of 3 to 20000 points as seen from above. Equal places taken once. |
 | `centre_slices(box)` | The three planes through the middle of a box. |
 | `slice_mesh(slice, box, n)` | The part of a slice inside the box, as an n by n grid (2 to 200). |

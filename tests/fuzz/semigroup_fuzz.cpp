@@ -8,10 +8,10 @@ import std;
 import nimblecas.core;
 import nimblecas.railway;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact.ratpoly;
+import nimblecas.fuzz_exact.rational;
 import nimblecas.matrix;
 import nimblecas.rational_tools;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 import nimblecas.semigroup;
 
 using namespace nimblecas;

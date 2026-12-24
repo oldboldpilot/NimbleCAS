@@ -6,12 +6,12 @@
 import std;
 import nimblecas.core;
 import nimblecas.railway;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 import nimblecas.bigrational;
 import nimblecas.angular_momentum;
 import nimblecas.fuzz;
 import nimblecas.fuzz_exact.bigrational;
-import nimblecas.fuzz_exact.ratpoly;
+import nimblecas.fuzz_exact.rational;
 
 using namespace nimblecas;
 

@@ -21,9 +21,15 @@ static auto bind_arithmetic_algorithms_0(nimblecas::Library& library) -> void {
     library.add("arithmetic_algorithms", "fast_divmod", [](const BigInt& a0, const BigInt& a1) { return fast_divmod(a0, a1); });
     library.add("arithmetic_algorithms", "binary_gcd", [](const BigInt& a0, const BigInt& a1) { return binary_gcd(a0, a1); });
     library.add("arithmetic_algorithms", "lehmer_gcd", [](const BigInt& a0, const BigInt& a1) { return lehmer_gcd(a0, a1); });
+    library.add("arithmetic_algorithms", "to_base", [](const BigInt& a0, const std::uint32_t& a1) { return to_base(a0, a1); });
     library.add("arithmetic_algorithms", "from_base", [](const std::span<const std::uint32_t>& a0, const std::uint32_t& a1) { return from_base(a0, a1); });
     library.add("arithmetic_algorithms", "to_decimal", [](const BigInt& a0) { return to_decimal(a0); });
     library.add("arithmetic_algorithms", "from_decimal", [](const std::string_view& a0) { return from_decimal(a0); });
+    library.add("arithmetic_algorithms", "to_balanced", [](const BigInt& a0, const std::int64_t& a1) { return to_balanced(a0, a1); });
+    library.add("arithmetic_algorithms", "to_balanced", [](const BigInt& a0) { return to_balanced(a0); });
+    library.add("arithmetic_algorithms", "to_negative_base", [](const BigInt& a0, const std::int64_t& a1) { return to_negative_base(a0, a1); });
+    library.add("arithmetic_algorithms", "to_negative_base", [](const BigInt& a0) { return to_negative_base(a0); });
+    library.add("arithmetic_algorithms", "nonadjacent_form", [](const BigInt& a0) { return nonadjacent_form(a0); });
     library.add("arithmetic_algorithms", "evaluate_digits", [](const std::span<const std::int64_t>& a0, const BigInt& a1) { return evaluate_digits(a0, a1); });
     library.add("arithmetic_algorithms", "to_mixed_radix", [](const BigInt& a0, const std::span<const BigInt>& a1) { return to_mixed_radix(a0, a1); });
     library.add("arithmetic_algorithms", "from_mixed_radix", [](const std::span<const BigInt>& a0, const std::span<const BigInt>& a1) { return from_mixed_radix(a0, a1); });
@@ -33,6 +39,11 @@ static auto bind_arithmetic_algorithms_0(nimblecas::Library& library) -> void {
     library.add("arithmetic_algorithms", "residues_of", [](const BigInt& a0, const std::span<const BigInt>& a1) { return residues_of(a0, a1); });
     library.add("arithmetic_algorithms", "garner_digits", [](const std::span<const BigInt>& a0, const std::span<const BigInt>& a1) { return garner_digits(a0, a1); });
     library.add("arithmetic_algorithms", "is_addition_chain", [](const std::span<const std::uint64_t>& a0) { return is_addition_chain(a0); });
+    library.add("arithmetic_algorithms", "binary_chain", [](const std::uint64_t& a0) { return binary_chain(a0); });
+    library.add("arithmetic_algorithms", "windowed_chain", [](const std::uint64_t& a0, const unsigned& a1) { return windowed_chain(a0, a1); });
+    library.add("arithmetic_algorithms", "power_tree_chain", [](const std::uint64_t& a0) { return power_tree_chain(a0); });
+    library.add("arithmetic_algorithms", "optimal_chain", [](const std::uint64_t& a0, const std::size_t& a1) { return optimal_chain(a0, a1); });
+    library.add("arithmetic_algorithms", "optimal_chain", [](const std::uint64_t& a0) { return optimal_chain(a0); });
 }
 }  // namespace nimblecas::arithmetic
 namespace nimblecas {

@@ -7,12 +7,13 @@
 
 import std;
 import nimblecas.core;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 import nimblecas.matrix;
 import nimblecas.symbolic;
 import nimblecas.evalnum;
 import nimblecas.matexp;
 import nimblecas.matrix_functions;
+import nimblecas.matrix_functions.symbolic;
 import nimblecas.matrix_functions.lie;
 import nimblecas.bigrational;
 import nimblecas.bigint;

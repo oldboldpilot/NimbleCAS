@@ -7,7 +7,7 @@ import std;
 import nimblecas.core;
 import nimblecas.bigmatrix;
 import nimblecas.pde_analysis;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 
 export namespace nimblecas {
 

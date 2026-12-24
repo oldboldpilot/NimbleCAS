@@ -102,7 +102,8 @@ auto add_layer(fuzz::Source& s, Plot& p) -> void {
             for (std::size_t i = 0; i < n; ++i) {
                 const double x = any_number(s, 6.0);
                 const double y = any_number(s, 6.0);
-                switch (s.below(4)) {
+                switch (s.below(5)) {
+                    case 3: layer.shapes.emplace_back(DataCross{{x, y}, any_number(s, 9.0), graphics::Style::stroked({9, 9, 9, 255})}); break;
                     case 0: layer.shapes.emplace_back(DataDisc{{x, y}, any_number(s, 9.0), graphics::Style::filled({9, 9, 9, 255})}); break;
                     case 1: layer.shapes.emplace_back(DataText{.at = {x, y}, .text = any_words(s), .color = {}}); break;
                     case 2: layer.shapes.emplace_back(DataImage{x, x + 1, y, y + 1, 2, 1, std::vector<graphics::Color>(s.chance(0.9) ? 2 : 3)}); break;

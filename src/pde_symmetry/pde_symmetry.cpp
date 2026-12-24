@@ -9,7 +9,7 @@ import nimblecas.railway;
 import nimblecas.symbolic;
 import nimblecas.simplify;
 import nimblecas.diff;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.mvpoly;

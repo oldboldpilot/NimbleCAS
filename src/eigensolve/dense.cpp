@@ -12,8 +12,7 @@ auto finite(ComplexDouble z) -> bool { return std::isfinite(z.real()) && std::is
 auto finite(std::span<const ComplexDouble> v) -> bool {
     return std::ranges::all_of(v, [](ComplexDouble z) { return finite(z); });
 }
-auto finite(const DenseMatrix& a) -> bool { return finite(a.entries()); }
-auto square(const DenseMatrix& a) -> bool { return a.rows() > 0 && a.rows() == a.cols() && finite(a); }
+auto square(const DenseMatrix& a) -> bool { return a.rows() > 0 && a.rows() == a.cols() && a.rows() <= 2 * kMaxDenseSize && a.finite(); }
 
 auto norm2(std::span<const ComplexDouble> x) -> double {
     // Scaled, so that neither tiny nor huge entries are lost.
@@ -60,25 +59,6 @@ auto scale(std::span<ComplexDouble> x, ComplexDouble s) -> void {
     for (ComplexDouble& z : x) {
         z *= s;
     }
-}
-
-auto product(const DenseMatrix& a, const DenseMatrix& b) -> DenseMatrix {
-    DenseMatrix c(a.rows(), b.cols());
-    for (std::size_t i = 0; i < a.rows(); ++i) {
-        for (std::size_t k = 0; k < a.cols(); ++k) {
-            axpy(a(i, k), b.row(k), c.row(i));
-        }
-    }
-    return c;
-}
-auto adjoint(const DenseMatrix& a) -> DenseMatrix {
-    DenseMatrix c(a.cols(), a.rows());
-    for (std::size_t i = 0; i < a.rows(); ++i) {
-        for (std::size_t j = 0; j < a.cols(); ++j) {
-            c(j, i) = std::conj(a(i, j));
-        }
-    }
-    return c;
 }
 
 auto Lu::factor(DenseMatrix a, bool perturb) -> Result<Lu> {
@@ -308,24 +288,8 @@ namespace nimblecas {
 
 using namespace eigen_detail;
 
-DenseMatrix::DenseMatrix(std::size_t rows, std::size_t cols) {
-    if (rows <= kMaxDenseSize * 2 && cols <= kMaxDenseSize * 2) {
-        rows_ = rows;
-        cols_ = cols;
-        data_.resize(rows * cols);
-    }
-}
-
-auto DenseMatrix::identity(std::size_t n) -> DenseMatrix {
-    DenseMatrix m(n, n);
-    for (std::size_t i = 0; i < m.rows(); ++i) {
-        m(i, i) = 1.0;
-    }
-    return m;
-}
-
 auto multiply(const DenseMatrix& a, std::span<const ComplexDouble> x) -> Result<ComplexVector> {
-    if (a.rows() == 0 || x.size() != a.cols() || !finite(a) || !finite(x)) {
+    if (a.rows() == 0 || x.size() != a.cols() || !a.finite() || !finite(x)) {
         return make_error<ComplexVector>(MathError::domain_error);
     }
     ComplexVector y(a.rows());
@@ -758,12 +722,12 @@ auto by_size(std::span<const double> sizes) -> std::vector<std::size_t> {
 }  // namespace
 
 auto jacobi_svd(const DenseMatrix& a, JacobiLimits limits) -> Result<Svd> {
-    if (a.rows() == 0 || a.cols() == 0 || !finite(a) || std::min(a.rows(), a.cols()) > kMaxDenseSize ||
+    if (a.rows() == 0 || a.cols() == 0 || !a.finite() || std::min(a.rows(), a.cols()) > kMaxDenseSize ||
         !(limits.tolerance >= 0.0)) {
         return make_error<Svd>(MathError::domain_error);
     }
     if (a.rows() < a.cols()) {
-        auto f = jacobi_svd(adjoint(a), limits);
+        auto f = jacobi_svd(a.adjoint(), limits);
         if (f) {
             std::swap(f->u, f->v);
         }

@@ -8,7 +8,7 @@ import std;
 import nimblecas.core;
 import nimblecas.free_green;
 import nimblecas.fuzz;
-import nimblecas.linear_systems;
+import nimblecas.dense_matrix;
 import nimblecas.quadrature;
 import nimblecas.railway;
 
@@ -88,7 +88,7 @@ auto turned(double r, double angle, double stretch, double sigma) -> fuzz::Verdi
     const double s = std::sin(angle);
     const double k = stretch * stretch;
     // A = R diag(k, 1) R^T, and x = R (r, 0).
-    const lti::RealMatrix a{2, 2, {k * c * c + s * s, (k - 1) * c * s, (k - 1) * c * s, k * s * s + c * c}};
+    const RealMatrix a{2, 2, {k * c * c + s * s, (k - 1) * c * s, (k - 1) * c * s, k * s * s + c * c}};
     if (const auto v = close(anisotropic_free(a, sigma, std::array{r * c, r * s}), helmholtz_free(2, sigma, r / stretch).transform([&](Z g) { return g / stretch; }), 1e-12, "a stretched plane")) {
         return v;
     }

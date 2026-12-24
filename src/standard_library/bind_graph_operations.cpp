@@ -7,6 +7,7 @@ import std;
 import nimblecas.library;
 import nimblecas.graph_operations;
 import nimblecas.graph;
+import nimblecas.graph_arguments;
 
 namespace nimblecas {
 template <>
@@ -17,13 +18,79 @@ struct Conversion<nimblecas::Directedness> {
     static inline auto to(nimblecas::Directedness x) -> Value { return enumerator_to(x, table); }
 };
 template <>
-struct Conversion<nimblecas::Graph> {
-    static inline auto to(const nimblecas::Graph& x) -> Value { return Value{x.to_string()}; }
+struct Conversion<nimblecas::graph_operations::Contraction> {
+    static inline auto to(const nimblecas::graph_operations::Contraction& x) -> Value { return Value{Record{Field{"graph", Conversion<std::remove_cvref_t<decltype(x.graph)>>::to(x.graph)}, Field{"image", Conversion<std::remove_cvref_t<decltype(x.image)>>::to(x.image)}, Field{"edges", Conversion<std::remove_cvref_t<decltype(x.edges)>>::to(x.edges)}}}; }
+};
+template <>
+struct Conversion<nimblecas::graph_operations::EdgeValue> {
+    static constexpr std::string_view name = "one of count, weight, as text";
+    static constexpr auto table = std::to_array<std::pair<std::string_view, nimblecas::graph_operations::EdgeValue>>({{"count", nimblecas::graph_operations::EdgeValue::count}, {"weight", nimblecas::graph_operations::EdgeValue::weight}});
+    static inline auto from(const Value& v) -> std::optional<nimblecas::graph_operations::EdgeValue> { return enumerator_from(v, table); }
+    static inline auto to(nimblecas::graph_operations::EdgeValue x) -> Value { return enumerator_to(x, table); }
+};
+template <>
+struct Conversion<nimblecas::graph_operations::FurtherProduct> {
+    static constexpr std::string_view name = "one of disjunctive, modular, as text";
+    static constexpr auto table = std::to_array<std::pair<std::string_view, nimblecas::graph_operations::FurtherProduct>>({{"disjunctive", nimblecas::graph_operations::FurtherProduct::disjunctive}, {"modular", nimblecas::graph_operations::FurtherProduct::modular}});
+    static inline auto from(const Value& v) -> std::optional<nimblecas::graph_operations::FurtherProduct> { return enumerator_from(v, table); }
+    static inline auto to(nimblecas::graph_operations::FurtherProduct x) -> Value { return enumerator_to(x, table); }
+};
+template <>
+struct Conversion<nimblecas::graph_operations::GraphPart> {
+    static inline auto to(const nimblecas::graph_operations::GraphPart& x) -> Value { return Value{Record{Field{"graph", Conversion<std::remove_cvref_t<decltype(x.graph)>>::to(x.graph)}, Field{"vertices", Conversion<std::remove_cvref_t<decltype(x.vertices)>>::to(x.vertices)}, Field{"edges", Conversion<std::remove_cvref_t<decltype(x.edges)>>::to(x.edges)}}}; }
+};
+template <>
+struct Conversion<nimblecas::graph_operations::MergedWeight> {
+    static constexpr std::string_view name = "one of first, sum, least, greatest, as text";
+    static constexpr auto table = std::to_array<std::pair<std::string_view, nimblecas::graph_operations::MergedWeight>>({{"first", nimblecas::graph_operations::MergedWeight::first}, {"sum", nimblecas::graph_operations::MergedWeight::sum}, {"least", nimblecas::graph_operations::MergedWeight::least}, {"greatest", nimblecas::graph_operations::MergedWeight::greatest}});
+    static inline auto from(const Value& v) -> std::optional<nimblecas::graph_operations::MergedWeight> { return enumerator_from(v, table); }
+    static inline auto to(nimblecas::graph_operations::MergedWeight x) -> Value { return enumerator_to(x, table); }
 };
 }  // namespace nimblecas
 namespace nimblecas::graph_operations {
 static auto bind_graph_operations_0(nimblecas::Library& library) -> void {
+    library.add("graph_operations", "induced_subgraph", [](const Graph& a0, const std::span<const Vertex>& a1) { return induced_subgraph(a0, a1); });
+    library.add("graph_operations", "edge_subgraph", [](const Graph& a0, const std::span<const EdgeId>& a1) { return edge_subgraph(a0, a1); });
+    library.add("graph_operations", "without_vertices", [](const Graph& a0, const std::span<const Vertex>& a1) { return without_vertices(a0, a1); });
+    library.add("graph_operations", "without_edges", [](const Graph& a0, const std::span<const EdgeId>& a1) { return without_edges(a0, a1); });
+    library.add("graph_operations", "neighbourhood_graph", [](const Graph& a0, const Vertex& a1, const std::size_t& a2) { return neighbourhood_graph(a0, a1, a2); });
+    library.add("graph_operations", "neighbourhood_graph", [](const Graph& a0, const Vertex& a1) { return neighbourhood_graph(a0, a1); });
+    library.add("graph_operations", "renamed_graph", [](const Graph& a0, const std::span<const Vertex>& a1) { return renamed_graph(a0, a1); });
+    library.add("graph_operations", "reversed_graph", [](const Graph& a0) { return reversed_graph(a0); });
+    library.add("graph_operations", "undirected_graph", [](const Graph& a0) { return undirected_graph(a0); });
+    library.add("graph_operations", "directed_graph", [](const Graph& a0) { return directed_graph(a0); });
+    library.add("graph_operations", "oriented_graph", [](const Graph& a0, const std::span<const Vertex>& a1) { return oriented_graph(a0, a1); });
+    library.add("graph_operations", "simple_graph", [](const Graph& a0, const MergedWeight& a1) { return simple_graph(a0, a1); });
+    library.add("graph_operations", "simple_graph", [](const Graph& a0) { return simple_graph(a0); });
+    library.add("graph_operations", "graph_union", [](const Graph& a0, const Graph& a1) { return graph_union(a0, a1); });
+    library.add("graph_operations", "graph_intersection", [](const Graph& a0, const Graph& a1) { return graph_intersection(a0, a1); });
+    library.add("graph_operations", "graph_difference", [](const Graph& a0, const Graph& a1) { return graph_difference(a0, a1); });
+    library.add("graph_operations", "graph_symmetric_difference", [](const Graph& a0, const Graph& a1) { return graph_symmetric_difference(a0, a1); });
+    library.add("graph_operations", "disjoint_union", [](const std::span<const Graph>& a0) { return disjoint_union(a0); });
+    library.add("graph_operations", "graph_join", [](const Graph& a0, const Graph& a1) { return graph_join(a0, a1); });
+    library.add("graph_operations", "corona_product", [](const Graph& a0, const Graph& a1) { return corona_product(a0, a1); });
+    library.add("graph_operations", "rooted_product", [](const Graph& a0, const Graph& a1, const Vertex& a2) { return rooted_product(a0, a1, a2); });
+    library.add("graph_operations", "further_product", [](const Graph& a0, const Graph& a1, const FurtherProduct& a2) { return further_product(a0, a1, a2); });
+    library.add("graph_operations", "quotient_graph", [](const Graph& a0, const std::span<const std::size_t>& a1, const bool& a2) { return quotient_graph(a0, a1, a2); });
+    library.add("graph_operations", "quotient_graph", [](const Graph& a0, const std::span<const std::size_t>& a1) { return quotient_graph(a0, a1); });
+    library.add("graph_operations", "contracted_graph", [](const Graph& a0, const std::span<const EdgeId>& a1) { return contracted_graph(a0, a1); });
+    library.add("graph_operations", "subdivided_graph", [](const Graph& a0, const std::span<const std::size_t>& a1) { return subdivided_graph(a0, a1); });
+    library.add("graph_operations", "subdivided_graph", [](const Graph& a0, const std::size_t& a1) { return subdivided_graph(a0, a1); });
+    library.add("graph_operations", "subdivided_graph", [](const Graph& a0) { return subdivided_graph(a0); });
+    library.add("graph_operations", "graph_power", [](const Graph& a0, const std::size_t& a1) { return graph_power(a0, a1); });
+    library.add("graph_operations", "mycielskian", [](const Graph& a0, const std::size_t& a1) { return mycielskian(a0, a1); });
+    library.add("graph_operations", "mycielskian", [](const Graph& a0) { return mycielskian(a0); });
+    library.add("graph_operations", "total_graph", [](const Graph& a0) { return total_graph(a0); });
+    library.add("graph_operations", "clique_graph", [](const Graph& a0) { return clique_graph(a0); });
     library.add("graph_operations", "intersection_graph", [](const std::span<const std::vector<std::size_t>>& a0) { return intersection_graph(a0); });
+    library.add("graph_operations", "switched_graph", [](const Graph& a0, const std::span<const Vertex>& a1) { return switched_graph(a0, a1); });
+    library.add("graph_operations", "locally_complemented_graph", [](const Graph& a0, const Vertex& a1) { return locally_complemented_graph(a0, a1); });
+    library.add("graph_operations", "adjacency_matrix", [](const Graph& a0, const EdgeValue& a1) { return adjacency_matrix(a0, a1); });
+    library.add("graph_operations", "adjacency_matrix", [](const Graph& a0) { return adjacency_matrix(a0); });
+    library.add("graph_operations", "laplacian_matrix", [](const Graph& a0, const EdgeValue& a1, const bool& a2) { return laplacian_matrix(a0, a1, a2); });
+    library.add("graph_operations", "laplacian_matrix", [](const Graph& a0, const EdgeValue& a1) { return laplacian_matrix(a0, a1); });
+    library.add("graph_operations", "laplacian_matrix", [](const Graph& a0) { return laplacian_matrix(a0); });
+    library.add("graph_operations", "incidence_matrix", [](const Graph& a0) { return incidence_matrix(a0); });
     library.add("graph_operations", "graph_from_adjacency", [](const std::span<const std::vector<std::int64_t>>& a0, const Directedness& a1) { return graph_from_adjacency(a0, a1); });
     library.add("graph_operations", "graph_from_adjacency", [](const std::span<const std::vector<std::int64_t>>& a0) { return graph_from_adjacency(a0); });
 }

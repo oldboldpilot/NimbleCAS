@@ -17,7 +17,7 @@ import nimblecas.bigratpoly.ratpoly;
 import nimblecas.roots.real_roots;
 import nimblecas.matrix;
 import nimblecas.semigroup;
-import nimblecas.linear_systems;
+import nimblecas.linear_systems.exact;
 import nimblecas.tensor_algebra.zero;
 
 namespace nimblecas {

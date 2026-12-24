@@ -25,7 +25,6 @@ computed-subscript 2 src/dsp/dsp.cpp
 computed-subscript 16 src/exotics/exotics.cpp
 computed-subscript 56 src/extrapolation/extrapolation.cpp
 computed-subscript 2 src/fft/fft.cpp
-computed-subscript 1 src/finance/finance.cpp
 computed-subscript 6 src/fixedincome/fixedincome.cpp
 computed-subscript 19 src/gpu/gpu.cppm
 computed-subscript 2 src/gpu/gpu_kernels.cu
@@ -172,7 +171,7 @@ error-by-hand 1 src/quadrature/quadrature.cpp
 error-by-hand 2 src/quaternion/quaternion.cpp
 error-by-hand 1 src/reader/reader.cpp
 error-by-hand 2 src/resultant/resultant.cpp
-error-by-hand 8 src/riskextra/riskextra.cpp
+error-by-hand 3 src/riskextra/riskextra.cpp
 error-by-hand 3 src/sat_compile/sat_compile.cpp
 error-by-hand 2 src/search/search.cpp
 error-by-hand 5 src/series/series.cpp
@@ -200,6 +199,7 @@ error-by-hand 30 src/yieldcurve/yieldcurve.cpp
 error-by-hand 3 tests/fuzz/gpu_fuzz.cpp
 error-by-hand 2 tests/fuzz/memo_postgres_fuzz.cpp
 error-by-hand 2 tests/modgcd_sgee_ops.h
+not-portable 2 src/plugin/plugin.cpp
 unchecked-value 1 examples/finance_showcase.cpp
 unchecked-value 2 tests/fuzz/algnum_fuzz.cpp
 unchecked-value 2 tests/fuzz/bigalgnum_fuzz.cpp

@@ -11,12 +11,12 @@ import nimblecas.bigrational;
 import nimblecas.bigratpoly;
 import nimblecas.fuzz;
 import nimblecas.fuzz_exact.matrix;
-import nimblecas.fuzz_exact.ratpoly;
+import nimblecas.fuzz_exact.rational;
 import nimblecas.bigfrobenius;
 import nimblecas.bigmatrix;
 import nimblecas.bigmatrix.matrix;
 import nimblecas.matrix;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 
 using namespace nimblecas;
 

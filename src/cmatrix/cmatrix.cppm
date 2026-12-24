@@ -27,7 +27,7 @@ export module nimblecas.cmatrix;
 
 import std;
 import nimblecas.core;
-import nimblecas.ratpoly;   // Rational (real/imag parts of a Complex)
+import nimblecas.ratpoly.rational;   // Rational (real/imag parts of a Complex)
 import nimblecas.complex;   // Complex — the entry type
 
 export namespace nimblecas {

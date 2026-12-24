@@ -58,7 +58,7 @@ catalogue and vector/matrix norms (ROADMAP §7.1):
 import nimblecas.special;
 ```
 
-Depends on [`core`](core.md) (`Result<T>` / `MathError`).
+Depends on [`core`](core.md) (`Result<T>` / `MathError`) and [`spheroidal_functions`](spheroidal_functions.md) for the spheroidal functions.
 
 ## Honesty boundary
 
@@ -71,7 +71,7 @@ and nothing returns a silent `NaN`.
 where the evaluation cancelled too far to certify. It says nothing about whether the function is
 defined there. A few regions worth knowing:
 
-- `oblate_angular` with `m = n = 0` is refused from about `c = 10`.
+- The spheroidal functions use doubles for c <= 20, m <= 10 and n - m <= 20 where they keep their digits, and `nimblecas.spheroidal_functions` with 512 bits for the rest, up to n = 300 and c = 316. Beyond that they return `not_implemented`.
 - The complex Bessel functions need `|nu| <= 50` and `|z| <= 1e8`, else `not_implemented`. `complex_zeta` needs `|Im s| <= 200` and `Re s >= -200`, else `not_implemented`.
 - Next to a zero of a function the result is accurate relative to the function's local size, not
   to the tiny value itself.

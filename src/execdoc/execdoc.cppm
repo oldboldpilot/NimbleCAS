@@ -46,7 +46,8 @@
 // CELL / SESSION SEMANTICS.
 // ---------------------------------------------------------------------------
 // A Session holds an ORDERED list of bindings (name -> Expr). A cell is a sequence of
-// statements, one per line; blank lines are ignored. Each statement is either:
+// statements, one per line; blank lines are ignored. A line that leaves a bracket open goes on
+// in the next ones. Each statement is either:
 //   * an ASSIGNMENT `name = <expr>` where `name` is an identifier
 //     ([A-Za-z_][A-Za-z0-9_]*) and `=` is a single '=' (not '=='/'<='/'>='/'!='):
 //     the RHS is parsed, all currently-bound names are substituted into it, the
@@ -101,6 +102,7 @@
 //   (2) a key hit is only accepted after VERIFYING the stored source text and the
 //       stored read-set bindings are equal/equivalent to the current ones — a mere
 //       structural_hash collision is treated as a miss and re-executed.
+// The order of the bindings counts too, because they are substituted one after the other.
 // With a library the key also holds its revision, so that results of one library are never
 // given for another; the functions of a library are assumed to depend only on their arguments.
 // The read-set is a sound over-approximation (every currently-bound name that appears
@@ -143,7 +145,7 @@ using Bindings = std::vector<std::pair<std::string, Value>>;
 
 // ---------------------------------------------------------------------------
 // A cached, previously-executed cell (public because it appears in DocumentCache's
-// interface). `read_bindings` is the verified read-set snapshot (sorted by name);
+// interface). `read_bindings` is the verified read-set snapshot (in the order of the session);
 // `delta` is the set of bindings the cell produced, replayed on a cache hit.
 // ---------------------------------------------------------------------------
 struct CachedCell {
@@ -154,7 +156,7 @@ struct CachedCell {
     std::uint64_t library_revision{0};  // 0 when run without a library
 
     // Exact-match guard against hash collisions: same source text, library and read-set (names
-    // and values equal). Both vectors are sorted by name, so compare them by position.
+    // and values equal, in the same order, since a value can depend on the order of substitution).
     [[nodiscard]] auto matches(std::string_view src, const Bindings& snap, std::uint64_t revision = 0) const
         -> bool;
 };
@@ -179,7 +181,7 @@ public:
     [[nodiscard]] auto execute_cell_tracked(std::string_view src)
         -> std::pair<CellResult, Bindings>;
 
-    // The currently-bound names the given cell source references (sorted by name) —
+    // The currently-bound names the given cell source references, in the order of the session —
     // the read-set used to key the incremental cache.
     [[nodiscard]] auto referenced_bindings(std::string_view src) const -> Bindings;
 

@@ -10,10 +10,9 @@ import nimblecas.exact_green;
 import nimblecas.expr_operators;
 import nimblecas.matrix;
 import nimblecas.pde_separation;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 import nimblecas.reader;
 import nimblecas.symbolic;
-import nimblecas.tensor_algebra;
 import nimblecas.testing;
 import nimblecas.tensor_algebra.zero;
 

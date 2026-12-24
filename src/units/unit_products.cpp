@@ -7,7 +7,7 @@ import std;
 import nimblecas.core;
 import nimblecas.railway;
 import nimblecas.bigrational;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 
 namespace nimblecas::units {
 namespace {
