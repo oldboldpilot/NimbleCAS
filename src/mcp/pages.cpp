@@ -63,6 +63,12 @@ constexpr unsigned char page_astro_time[] = {
 constexpr unsigned char page_astrodynamics[] = {
 #embed "../../docs/reference/astrodynamics.md"
 };
+constexpr unsigned char page_attitude[] = {
+#embed "../../docs/reference/attitude.md"
+};
+constexpr unsigned char page_attitude_control[] = {
+#embed "../../docs/reference/attitude_control.md"
+};
 constexpr unsigned char page_automata[] = {
 #embed "../../docs/reference/automata.md"
 };
@@ -167,6 +173,9 @@ constexpr unsigned char page_bondstrat[] = {
 };
 constexpr unsigned char page_boolean_functions[] = {
 #embed "../../docs/reference/boolean_functions.md"
+};
+constexpr unsigned char page_bounded_thrust[] = {
+#embed "../../docs/reference/bounded_thrust.md"
 };
 constexpr unsigned char page_byte_stream[] = {
 #embed "../../docs/reference/byte_stream.md"
@@ -296,6 +305,9 @@ constexpr unsigned char page_convex_gauge[] = {
 };
 constexpr unsigned char page_core[] = {
 #embed "../../docs/reference/core.md"
+};
+constexpr unsigned char page_cosimulation[] = {
+#embed "../../docs/reference/cosimulation.md"
 };
 constexpr unsigned char page_coulomb_functions[] = {
 #embed "../../docs/reference/coulomb_functions.md"
@@ -626,6 +638,9 @@ constexpr unsigned char page_homology[] = {
 };
 constexpr unsigned char page_homotopy[] = {
 #embed "../../docs/reference/homotopy.md"
+};
+constexpr unsigned char page_hybrid_automata[] = {
+#embed "../../docs/reference/hybrid_automata.md"
 };
 constexpr unsigned char page_hypercomplex[] = {
 #embed "../../docs/reference/hypercomplex.md"
@@ -1209,6 +1224,9 @@ constexpr unsigned char page_riskextra[] = {
 constexpr unsigned char page_rng[] = {
 #embed "../../docs/reference/rng.md"
 };
+constexpr unsigned char page_robust_control[] = {
+#embed "../../docs/reference/robust_control.md"
+};
 constexpr unsigned char page_robust_statistics[] = {
 #embed "../../docs/reference/robust_statistics.md"
 };
@@ -1580,6 +1598,8 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/association_rules.md", .bytes = page_association_rules},
         {.path = "docs/reference/astro_time.md", .bytes = page_astro_time},
         {.path = "docs/reference/astrodynamics.md", .bytes = page_astrodynamics},
+        {.path = "docs/reference/attitude.md", .bytes = page_attitude},
+        {.path = "docs/reference/attitude_control.md", .bytes = page_attitude_control},
         {.path = "docs/reference/automata.md", .bytes = page_automata},
         {.path = "docs/reference/backtracking.md", .bytes = page_backtracking},
         {.path = "docs/reference/backward_sde.md", .bytes = page_backward_sde},
@@ -1615,6 +1635,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/blocks.md", .bytes = page_blocks},
         {.path = "docs/reference/bondstrat.md", .bytes = page_bondstrat},
         {.path = "docs/reference/boolean_functions.md", .bytes = page_boolean_functions},
+        {.path = "docs/reference/bounded_thrust.md", .bytes = page_bounded_thrust},
         {.path = "docs/reference/byte_stream.md", .bytes = page_byte_stream},
         {.path = "docs/reference/cache.md", .bytes = page_cache},
         {.path = "docs/reference/calcvar.md", .bytes = page_calcvar},
@@ -1658,6 +1679,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/control_plots.md", .bytes = page_control_plots},
         {.path = "docs/reference/convex_gauge.md", .bytes = page_convex_gauge},
         {.path = "docs/reference/core.md", .bytes = page_core},
+        {.path = "docs/reference/cosimulation.md", .bytes = page_cosimulation},
         {.path = "docs/reference/coulomb_functions.md", .bytes = page_coulomb_functions},
         {.path = "docs/reference/cryptographic_protocols.md", .bytes = page_cryptographic_protocols},
         {.path = "docs/reference/csp.md", .bytes = page_csp},
@@ -1768,6 +1790,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/hmm.md", .bytes = page_hmm},
         {.path = "docs/reference/homology.md", .bytes = page_homology},
         {.path = "docs/reference/homotopy.md", .bytes = page_homotopy},
+        {.path = "docs/reference/hybrid_automata.md", .bytes = page_hybrid_automata},
         {.path = "docs/reference/hypercomplex.md", .bytes = page_hypercomplex},
         {.path = "docs/reference/hypercomplex_integers.md", .bytes = page_hypercomplex_integers},
         {.path = "docs/reference/hypercomplex_products.md", .bytes = page_hypercomplex_products},
@@ -1962,6 +1985,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/risch.md", .bytes = page_risch},
         {.path = "docs/reference/riskextra.md", .bytes = page_riskextra},
         {.path = "docs/reference/rng.md", .bytes = page_rng},
+        {.path = "docs/reference/robust_control.md", .bytes = page_robust_control},
         {.path = "docs/reference/robust_statistics.md", .bytes = page_robust_statistics},
         {.path = "docs/reference/root_sums.md", .bytes = page_root_sums},
         {.path = "docs/reference/roots.md", .bytes = page_roots},
