@@ -7,6 +7,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.symbolic;
 import nimblecas.simplify;
 import nimblecas.laplace;
@@ -18,12 +19,16 @@ using nimblecas::laplace_transform;
 using nimblecas::MathError;
 using nimblecas::testing::TestContext;
 using nimblecas::testing::TestSuite;
+using nimblecas::zip_results;
 
 namespace {
 
+// The fallback is no right answer, so a check that meets it fails.
+auto expr_ratio(std::int64_t n, std::int64_t d) -> Expr { return Expr::rational(n, d).value_or(Expr::symbol("missing")); }
+
 // Simplify an expression into its canonical form (transforms in these tests never
 // fail, so unwrapping the Result is safe).
-[[nodiscard]] auto simp(const Expr& e) -> Expr { return nimblecas::simplify(e).value(); }
+[[nodiscard]] auto simp(const Expr& e) -> Expr { return nimblecas::simplify(e).value_or(Expr::symbol("missing")); }
 
 }  // namespace
 
@@ -38,23 +43,29 @@ auto main() -> int {
                   auto result = laplace_transform(Expr::integer(1), "t", "s");
                   auto expected = simp(Expr::power(s, Expr::integer(-1)));
                   t_ctx.expect(result.has_value(), "L{1} is handled");
-                  t_ctx.expect(result.value().is_equivalent_to(expected),
-                               std::format("L{{1}} = {}", result.value().to_string()));
+                  t_ctx.with(result, "result has a value", [&](const auto& value) {
+                      t_ctx.expect(value.is_equivalent_to(expected),
+                                   std::format("L{{1}} = {}", value.to_string()));
+                  });
               })
         .test("power_of_t",
               [&](TestContext& t_ctx) {
                   // L{t} = 1/s^2
                   auto lt = laplace_transform(t, "t", "s");
                   auto lt_expected = simp(Expr::power(s, Expr::integer(-2)));
-                  t_ctx.expect(lt.has_value() && lt.value().is_equivalent_to(lt_expected),
-                               std::format("L{{t}} = {}", lt.value().to_string()));
+                  t_ctx.with(lt, "lt has a value", [&](const auto& value) {
+                      t_ctx.expect(lt.has_value() && value.is_equivalent_to(lt_expected),
+                                   std::format("L{{t}} = {}", value.to_string()));
+                  });
                   // L{t^2} = 2/s^3
                   const auto t2 = Expr::power(t, Expr::integer(2));
                   auto lt2 = laplace_transform(t2, "t", "s");
                   auto lt2_expected = simp(
                       Expr::product({Expr::integer(2), Expr::power(s, Expr::integer(-3))}));
-                  t_ctx.expect(lt2.has_value() && lt2.value().is_equivalent_to(lt2_expected),
-                               std::format("L{{t^2}} = {}", lt2.value().to_string()));
+                  t_ctx.with(lt2, "lt2 has a value", [&](const auto& value) {
+                      t_ctx.expect(lt2.has_value() && value.is_equivalent_to(lt2_expected),
+                                   std::format("L{{t^2}} = {}", value.to_string()));
+                  });
               })
         .test("exponential",
               [&](TestContext& t_ctx) {
@@ -64,8 +75,10 @@ auto main() -> int {
                   auto expected = simp(
                       Expr::power(Expr::sum({s, Expr::integer(-2)}), Expr::integer(-1)));
                   t_ctx.expect(result.has_value(), "L{exp(2t)} is handled");
-                  t_ctx.expect(result.value().is_equivalent_to(expected),
-                               std::format("L{{exp(2t)}} = {}", result.value().to_string()));
+                  t_ctx.with(result, "result has a value", [&](const auto& value) {
+                      t_ctx.expect(value.is_equivalent_to(expected),
+                                   std::format("L{{exp(2t)}} = {}", value.to_string()));
+                  });
               })
         .test("sine_and_cosine",
               [&](TestContext& t_ctx) {
@@ -77,8 +90,10 @@ auto main() -> int {
                        Expr::power(Expr::sum({Expr::power(s, Expr::integer(2)),
                                               Expr::integer(9)}),
                                    Expr::integer(-1))}));
-                  t_ctx.expect(lsin.has_value() && lsin.value().is_equivalent_to(lsin_expected),
-                               std::format("L{{sin(3t)}} = {}", lsin.value().to_string()));
+                  t_ctx.with(lsin, "lsin has a value", [&](const auto& value) {
+                      t_ctx.expect(lsin.has_value() && value.is_equivalent_to(lsin_expected),
+                                   std::format("L{{sin(3t)}} = {}", value.to_string()));
+                  });
                   // L{cos(t)} = s/(s^2 + 1)
                   const auto fcos = Expr::apply("cos", {t});
                   auto lcos = laplace_transform(fcos, "t", "s");
@@ -86,8 +101,10 @@ auto main() -> int {
                       {s, Expr::power(Expr::sum({Expr::power(s, Expr::integer(2)),
                                                  Expr::integer(1)}),
                                       Expr::integer(-1))}));
-                  t_ctx.expect(lcos.has_value() && lcos.value().is_equivalent_to(lcos_expected),
-                               std::format("L{{cos(t)}} = {}", lcos.value().to_string()));
+                  t_ctx.with(lcos, "lcos has a value", [&](const auto& value) {
+                      t_ctx.expect(lcos.has_value() && value.is_equivalent_to(lcos_expected),
+                                   std::format("L{{cos(t)}} = {}", value.to_string()));
+                  });
               })
         .test("linearity",
               [&](TestContext& t_ctx) {
@@ -98,8 +115,10 @@ auto main() -> int {
                       {Expr::product({Expr::integer(2), Expr::power(s, Expr::integer(-1))}),
                        Expr::product({Expr::integer(3), Expr::power(s, Expr::integer(-2))})}));
                   t_ctx.expect(result.has_value(), "L{2 + 3t} is handled");
-                  t_ctx.expect(result.value().is_equivalent_to(expected),
-                               std::format("L{{2 + 3t}} = {}", result.value().to_string()));
+                  t_ctx.with(result, "result has a value", [&](const auto& value) {
+                      t_ctx.expect(value.is_equivalent_to(expected),
+                                   std::format("L{{2 + 3t}} = {}", value.to_string()));
+                  });
               })
         .test("unhandled_is_not_implemented",
               [&](TestContext& t_ctx) {
@@ -121,29 +140,37 @@ auto main() -> int {
               [&](TestContext& t_ctx) {
                   // L{delta(t)} = 1
                   auto d0 = laplace_transform(Expr::apply("dirac", {t}), "t", "s");
-                  t_ctx.expect(d0.has_value() &&
-                                   d0.value().is_equivalent_to(simp(Expr::integer(1))),
-                               std::format("L{{delta(t)}} = {}", d0.value().to_string()));
+                  t_ctx.with(d0, "d0 has a value", [&](const auto& value) {
+                      t_ctx.expect(d0.has_value() &&
+                                       value.is_equivalent_to(simp(Expr::integer(1))),
+                                   std::format("L{{delta(t)}} = {}", value.to_string()));
+                  });
                   // L{delta(t - 3)} = e^(-3 s)
                   auto d3 = laplace_transform(
                       Expr::apply("dirac", {Expr::sum({t, Expr::integer(-3)})}), "t", "s");
                   auto d3_expected =
                       simp(Expr::apply("exp", {Expr::product({Expr::integer(-3), s})}));
-                  t_ctx.expect(d3.has_value() && d3.value().is_equivalent_to(d3_expected),
-                               std::format("L{{delta(t-3)}} = {}", d3.value().to_string()));
+                  t_ctx.with(d3, "d3 has a value", [&](const auto& value) {
+                      t_ctx.expect(d3.has_value() && value.is_equivalent_to(d3_expected),
+                                   std::format("L{{delta(t-3)}} = {}", value.to_string()));
+                  });
                   // L{u(t)} = 1/s
                   auto u0 = laplace_transform(Expr::apply("heaviside", {t}), "t", "s");
                   auto u0_expected = simp(Expr::power(s, Expr::integer(-1)));
-                  t_ctx.expect(u0.has_value() && u0.value().is_equivalent_to(u0_expected),
-                               std::format("L{{u(t)}} = {}", u0.value().to_string()));
+                  t_ctx.with(u0, "u0 has a value", [&](const auto& value) {
+                      t_ctx.expect(u0.has_value() && value.is_equivalent_to(u0_expected),
+                                   std::format("L{{u(t)}} = {}", value.to_string()));
+                  });
                   // L{u(t - 2)} = e^(-2 s)/s
                   auto u2 = laplace_transform(
                       Expr::apply("heaviside", {Expr::sum({t, Expr::integer(-2)})}), "t", "s");
                   auto u2_expected = simp(Expr::product(
                       {Expr::apply("exp", {Expr::product({Expr::integer(-2), s})}),
                        Expr::power(s, Expr::integer(-1))}));
-                  t_ctx.expect(u2.has_value() && u2.value().is_equivalent_to(u2_expected),
-                               std::format("L{{u(t-2)}} = {}", u2.value().to_string()));
+                  t_ctx.with(u2, "u2 has a value", [&](const auto& value) {
+                      t_ctx.expect(u2.has_value() && value.is_equivalent_to(u2_expected),
+                                   std::format("L{{u(t-2)}} = {}", value.to_string()));
+                  });
               })
         // --- Inverse transform: elementary table ----------------------------
         .test("inverse_exponential",
@@ -154,8 +181,10 @@ auto main() -> int {
                   auto expected =
                       simp(Expr::apply("exp", {Expr::product({Expr::integer(2), t})}));
                   t_ctx.expect(f.has_value(), "L^-1{1/(s-2)} is handled");
-                  t_ctx.expect(f.value().is_equivalent_to(expected),
-                               std::format("L^-1{{1/(s-2)}} = {}", f.value().to_string()));
+                  t_ctx.with(f, "f has a value", [&](const auto& value) {
+                      t_ctx.expect(value.is_equivalent_to(expected),
+                                   std::format("L^-1{{1/(s-2)}} = {}", value.to_string()));
+                  });
               })
         .test("inverse_sine_and_cosine",
               [&](TestContext& t_ctx) {
@@ -168,9 +197,11 @@ auto main() -> int {
                   auto fsin = inverse_laplace(Fsin, "s", "t");
                   auto sin_expected =
                       simp(Expr::apply("sin", {Expr::product({Expr::integer(3), t})}));
-                  t_ctx.expect(fsin.has_value() &&
-                                   fsin.value().is_equivalent_to(sin_expected),
-                               std::format("L^-1{{3/(s^2+9)}} = {}", fsin.value().to_string()));
+                  t_ctx.with(fsin, "fsin has a value", [&](const auto& value) {
+                      t_ctx.expect(fsin.has_value() &&
+                                       value.is_equivalent_to(sin_expected),
+                                   std::format("L^-1{{3/(s^2+9)}} = {}", value.to_string()));
+                  });
                   // L^{-1}{s/(s^2+1)} = cos(t)
                   const auto Fcos = Expr::product(
                       {s, Expr::power(Expr::sum({Expr::power(s, Expr::integer(2)),
@@ -178,24 +209,30 @@ auto main() -> int {
                                       Expr::integer(-1))});
                   auto fcos = inverse_laplace(Fcos, "s", "t");
                   auto cos_expected = simp(Expr::apply("cos", {t}));
-                  t_ctx.expect(fcos.has_value() &&
-                                   fcos.value().is_equivalent_to(cos_expected),
-                               std::format("L^-1{{s/(s^2+1)}} = {}", fcos.value().to_string()));
+                  t_ctx.with(fcos, "fcos has a value", [&](const auto& value) {
+                      t_ctx.expect(fcos.has_value() &&
+                                       value.is_equivalent_to(cos_expected),
+                                   std::format("L^-1{{s/(s^2+1)}} = {}", value.to_string()));
+                  });
               })
         .test("inverse_power_and_repeated_pole",
               [&](TestContext& t_ctx) {
                   // L^{-1}{1/s^2} = t
                   const auto Ft = Expr::power(s, Expr::integer(-2));
                   auto ft = inverse_laplace(Ft, "s", "t");
-                  t_ctx.expect(ft.has_value() && ft.value().is_equivalent_to(simp(t)),
-                               std::format("L^-1{{1/s^2}} = {}", ft.value().to_string()));
+                  t_ctx.with(ft, "ft has a value", [&](const auto& value) {
+                      t_ctx.expect(ft.has_value() && value.is_equivalent_to(simp(t)),
+                                   std::format("L^-1{{1/s^2}} = {}", value.to_string()));
+                  });
                   // L^{-1}{1/(s-1)^2} = t e^t
                   const auto Fte = Expr::power(Expr::sum({s, Expr::integer(-1)}), Expr::integer(-2));
                   auto fte = inverse_laplace(Fte, "s", "t");
                   auto te_expected = simp(Expr::product({t, Expr::apply("exp", {t})}));
-                  t_ctx.expect(fte.has_value() &&
-                                   fte.value().is_equivalent_to(te_expected),
-                               std::format("L^-1{{1/(s-1)^2}} = {}", fte.value().to_string()));
+                  t_ctx.with(fte, "fte has a value", [&](const auto& value) {
+                      t_ctx.expect(fte.has_value() &&
+                                       value.is_equivalent_to(te_expected),
+                                   std::format("L^-1{{1/(s-1)^2}} = {}", value.to_string()));
+                  });
               })
         .test("inverse_distinct_real_poles",
               [&](TestContext& t_ctx) {
@@ -207,21 +244,25 @@ auto main() -> int {
                   auto f = inverse_laplace(F, "s", "t");
                   auto expected = simp(Expr::sum(
                       {Expr::product(
-                           {Expr::rational(1, 2).value(), Expr::apply("exp", {t})}),
-                       Expr::product({Expr::rational(-1, 2).value(),
+                           {expr_ratio(1, 2), Expr::apply("exp", {t})}),
+                       Expr::product({expr_ratio(-1, 2),
                                       Expr::apply("exp", {Expr::product({Expr::integer(-1),
                                                                          t})})})}));
                   t_ctx.expect(f.has_value(), "L^-1{1/(s^2-1)} is handled");
-                  t_ctx.expect(f.value().is_equivalent_to(expected),
-                               std::format("L^-1{{1/(s^2-1)}} = {}", f.value().to_string()));
+                  t_ctx.with(f, "f has a value", [&](const auto& value) {
+                      t_ctx.expect(value.is_equivalent_to(expected),
+                                   std::format("L^-1{{1/(s^2-1)}} = {}", value.to_string()));
+                  });
               })
         .test("inverse_constant_is_dirac",
               [&](TestContext& t_ctx) {
                   // F(s) = 1 is improper (a constant excess): L^{-1}{1} = delta(t).
                   auto f = inverse_laplace(Expr::integer(1), "s", "t");
                   auto expected = simp(Expr::apply("dirac", {t}));
-                  t_ctx.expect(f.has_value() && f.value().is_equivalent_to(expected),
-                               std::format("L^-1{{1}} = {}", f.value().to_string()));
+                  t_ctx.with(f, "f has a value", [&](const auto& value) {
+                      t_ctx.expect(f.has_value() && value.is_equivalent_to(expected),
+                                   std::format("L^-1{{1}} = {}", value.to_string()));
+                  });
               })
         // --- Round trips: inverse_laplace inverts laplace_transform ----------
         .test("round_trip",
@@ -236,11 +277,16 @@ auto main() -> int {
                   for (const auto& [name, f] : cases) {
                       auto F = laplace_transform(f, "t", "s");
                       t_ctx.expect(F.has_value(), std::format("forward L{{{}}} handled", name));
-                      auto back = inverse_laplace(F.value(), "s", "t");
-                      t_ctx.expect(back.has_value() &&
-                                       back.value().is_equivalent_to(simp(f)),
-                                   std::format("round trip {} -> {} -> {}", name,
-                                               F.value().to_string(), back.value().to_string()));
+                      t_ctx.with(F, "F has a value", [&](const auto& value) {
+                          auto back = inverse_laplace(value, "s", "t");
+                          t_ctx.with(zip_results(back, F), "back has a value and F has a value", [&](const auto& made) {
+                              const auto& [first, second] = made;
+                              t_ctx.expect(back.has_value() &&
+                                               first.is_equivalent_to(simp(f)),
+                                           std::format("round trip {} -> {} -> {}", name,
+                                                       second.to_string(), first.to_string()));
+                          });
+                      });
                   }
               })
         // --- Honesty boundary: never a wrong inverse ------------------------

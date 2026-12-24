@@ -5,6 +5,7 @@ module nimblecas.painleve_transformations;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.painleve;
 import nimblecas.widefloat;
 

@@ -6,6 +6,7 @@ module nimblecas.simulation;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.symbolic;
 import nimblecas.diff;
 import nimblecas.evalnum;
@@ -110,9 +111,9 @@ auto nonlinear_in(Assembly& a, const Pending& p, std::size_t slot) -> bool {
 // Assigns one unknown that an equation has alone; false when there is none.
 auto assign_one(Assembly& a, Pending& p, const std::vector<std::vector<std::size_t>>& uses)
     -> Checked<bool> {
-    for (std::size_t e = 0; e < uses.size(); ++e) {
+    return try_find_first(std::views::iota(0UZ, uses.size()), [&](std::size_t e) -> Checked<std::optional<bool>> {
         if (uses[e].size() != 1) {
-            continue;
+            return {};
         }
         const std::size_t u = uses[e].front();
         const auto node = input(a, u);
@@ -121,7 +122,7 @@ auto assign_one(Assembly& a, Pending& p, const std::vector<std::vector<std::size
         }
         const auto value = solved_for(a, p.residuals.at(e), *node);
         if (!value) {
-            continue;
+            return {};
         }
         p.residuals.erase(p.residuals.begin() + static_cast<std::ptrdiff_t>(e));
         for (auto& other : p.residuals) {
@@ -133,8 +134,12 @@ auto assign_one(Assembly& a, Pending& p, const std::vector<std::vector<std::size
         p.assigned.emplace_back(u, *value);
         std::erase(p.open, u);
         return true;
-    }
-    return false;
+    }).and_then([&](auto decided) -> Checked<bool> {
+        if (decided) {
+            return *std::move(decided);
+        }
+        return false;
+    });
 }
 
 // Assign what has one unknown left; when nothing has, tear the busiest unknown.
@@ -801,35 +806,32 @@ private:
             Piece piece{.from = from, .to = to, .values = {}};
             const auto time = [&](double x) { return 0.5 * (from + to) + 0.5 * (to - from) * x; };
             std::size_t i = 0;
-            for (auto& values : piece.values) {
-                auto found = inputs(time(node(i++)));
-                if (!found) {
-                    return std::unexpected(found.error());
-                }
-                values = std::move(*found);
-            }
-            for (const double x : {-0.9, -0.5, 0.1, 0.7, 0.95}) {
-                const auto exact = inputs(time(x));
-                if (!exact) {
-                    return std::unexpected(exact.error());
-                }
-                std::size_t k = 0;
-                for (const double v : *exact) {
-                    const double miss = std::abs(interpolate(piece, k++, time(x)) - v);
-                    if (miss > 10.0 * (options_.relative * std::abs(v) + options_.absolute) &&
-                        depth < 24) {
-                        const double middle = 0.5 * (from + to);
-                        return fit(from, middle, depth + 1).and_then([&] {
-                            return fit(middle, to, depth + 1);
-                        });
+            return try_for_each(piece.values, [&](auto& values) -> Checked<void> {
+                return inputs(time(node(i++))).transform(assign_to(values));
+            }).and_then([&]() -> Checked<void> {
+                for (const double x : {-0.9, -0.5, 0.1, 0.7, 0.95}) {
+                    const auto exact = inputs(time(x));
+                    if (!exact) {
+                        return std::unexpected(exact.error());
+                    }
+                    std::size_t k = 0;
+                    for (const double v : *exact) {
+                        const double miss = std::abs(interpolate(piece, k++, time(x)) - v);
+                        if (miss > 10.0 * (options_.relative * std::abs(v) + options_.absolute) &&
+                            depth < 24) {
+                            const double middle = 0.5 * (from + to);
+                            return fit(from, middle, depth + 1).and_then([&] {
+                                return fit(middle, to, depth + 1);
+                            });
+                        }
                     }
                 }
-            }
-            history_.push_back(std::move(piece));
-            if (history_.size() > 200'000) {
-                return fail(MathError::not_converged, "the delayed inputs take too many pieces");
-            }
-            return {};
+                history_.push_back(std::move(piece));
+                if (history_.size() > 200'000) {
+                    return fail(MathError::not_converged, "the delayed inputs take too many pieces");
+                }
+                return {};
+            });
         };
         const auto kept = y_;
         return fit(now_, solved.final_time(), 0).transform([&] {

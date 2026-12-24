@@ -50,6 +50,19 @@ Measured on 2026-12-23 with Emscripten 7.0.5 and node 24.19 by `scripts/wasm_sur
   the same bytes as on Linux and on macOS.
 - **Build command:** `source emsdk/emsdk_env.sh; export EM_CACHE=<a folder>; embuilder build sysroot libc++; python3 scripts/wasm_survey.py <repo> <outdir> <jobs>`
 
+## Two engines for the browser
+
+| Engine | Entry | Modules | Size | With gzip | Where |
+| :--- | :--- | ---: | ---: | ---: | :--- |
+| slice | `src/wasm/wasm_entry.cpp` | 12 | 436 KB | 187 KB | committed in `web/` |
+| library | `src/wasm/library_entry.cpp` | 322 | 8.6 MB | 2.4 MB | to be built, 4 minutes with 4 jobs |
+
+`scripts/build-wasm-slice.sh <repository> <output> [slice|library]` builds either one. The library
+engine evaluates everything that `nimblecas.standard_library` offers, 2219 functions, and runs whole
+documents; `web/library.html` loads it in a worker while the slice already answers. A document has
+the same bytes there as in the native build: `tests/wasm/library_test.mjs` compares it with
+`tests/golden/document.html`. `scripts/wasm_modules.py` does the compiling, only of what has changed.
+
 ## Toolchain
 
 The slice builds with Emscripten 6.0.2, which is installed on the build server (`mgpu`) in
@@ -106,9 +119,9 @@ $EM_CACHE/sysroot/share/libc++/v1/std.cppm
 
 - CMake is not used for this build; `scripts/build-wasm-slice.sh` drives the recipe above.
 - The slice holds what its entry unit imports. To offer more in the browser, import the module in
-  `src/wasm/wasm_entry.cpp` and register its functions: the script finds what it needs. It does not
-  handle module partitions, which `special`, `distributions`, `processes`, `random_variables` and
-  `fractional` have.
+  `src/wasm/wasm_entry.cpp` and register its functions: the script finds what it needs and handles
+  module partitions (like those in `special`, `distributions`, `processes`, `random_variables` and
+  `fractional`).
 
 ## Status of the slice (DONE — symbolic core + numeric/linear-algebra chain)
 

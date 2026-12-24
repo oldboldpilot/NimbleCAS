@@ -426,15 +426,9 @@ auto spanning_tree_count(const Graph& g) -> Result<BigInt> {
             out.push_back(BigRational::from_int(value));
         }
     }
-    const auto matrix = BigMatrix::from_rows(std::move(rows));
-    if (!matrix) {
-        return make_error<BigInt>(matrix.error());
-    }
-    const auto determinant = matrix->determinant();
-    if (!determinant) {
-        return make_error<BigInt>(determinant.error());
-    }
-    return determinant->numerator();  // an integer matrix has an integer determinant
+    return BigMatrix::from_rows(std::move(rows)).and_then([&](const auto& matrix) { return matrix.determinant(); }).and_then([&](const auto& determinant) -> Result<BigInt> {
+        return determinant.numerator();  // an integer matrix has an integer determinant
+    });
 }
 
 auto chromatic_polynomial(const Graph& g) -> Result<std::vector<std::int64_t>> {

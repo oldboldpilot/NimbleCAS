@@ -695,7 +695,7 @@ private:
 
     // A word that is not in the index as two that are: "nullspace".
     [[nodiscard]] auto split(const std::string& word) const -> Phrase {
-        if (word.size() < 6 || find(word) || words().synonyms({word})) {
+        if (word.size() < 6 || settled(word)) {
             return {word};
         }
         std::size_t most = 0;
@@ -835,6 +835,11 @@ private:
     }
 
     // The question as parts, each with the phrases that mean the same.
+    // Whether a word is taken as it is, and not for a typing error.
+    [[nodiscard]] auto settled(const std::string& word) const -> bool {
+        return find(word) || words().synonyms({word}) || words().is_common(word);
+    }
+
     [[nodiscard]] auto segments(std::string_view query) const -> std::vector<Part> {
         // A typing error is corrected before phrases are looked up.
         Phrase plain;
@@ -842,9 +847,8 @@ private:
         for (const auto& asked : Words::parts(query.substr(0, 1000)) | std::views::take(kMaxWords)) {
             const auto pieces = split(words().stem(asked));
             for (const auto& word : pieces) {
-                auto close = find(word) || words().synonyms({word}) ? Phrase{}
-                                                                    : neighbours(word, pieces.size() == 1 ? asked : std::string{});
-                if (close.empty() && pieces.size() == 1 && !find(word) && !words().synonyms({word})) {
+                auto close = settled(word) ? Phrase{} : neighbours(word, pieces.size() == 1 ? asked : std::string{});
+                if (close.empty() && pieces.size() == 1 && !settled(word)) {
                     if (auto found = torn(asked)) {
                         plain.push_back(std::move(found->first));
                         corrections.emplace_back();
@@ -860,6 +864,7 @@ private:
         std::vector<Part> parts;
         std::span<const std::string> rest{plain};
         std::span<const Phrase> fixes{corrections};
+        std::string both;
         while (!rest.empty()) {
             std::size_t size = std::min(words().longest_phrase(), rest.size());
             while (size > 1 && !words().synonyms(rest.first(size) | std::ranges::to<Phrase>())) {
@@ -878,12 +883,16 @@ private:
                     forms.push_back({.phrase = other, .weight = kSynonym});
                 }
             }
-            // Two words that the library writes as one: "eigen values", "number theory".
+            // Two words that the library writes as one, which then stands for both: "eigen values", "number theory".
+            if (!both.empty()) {
+                forms.push_back({.phrase = {both}});
+            }
             const auto next = rest.subspan(size);
-            if (!next.empty()) {
-                if (auto joined = phrase.back() + next.front(); find(joined)) {
-                    forms.push_back({.phrase = {std::move(joined)}, .weight = 100U});
-                }
+            both = next.empty() ? std::string{} : rest.subspan(size - 1).front() + next.front();
+            if (both.empty() || !find(both)) {
+                both.clear();
+            } else {
+                forms.push_back({.phrase = {both}});
             }
             parts.push_back(std::move(forms));
             rest = next;

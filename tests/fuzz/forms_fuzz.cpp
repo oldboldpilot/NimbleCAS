@@ -177,16 +177,15 @@ auto built(const Codes& names, const std::vector<std::size_t>& indices, const Ex
     const auto scalar = DifferentialForm::scalar(coords, c);
     const auto listed = DifferentialForm::from_components(coords, degree, {{indices, c}});
     const DifferentialForm none = DifferentialForm::zero(coords, degree);
-    if (!scalar) {
-        return make_error<std::string>(scalar.error());
-    }
     const auto& form = basis ? *basis : none;
     const auto part = form.component(indices);
     const std::size_t counts = form.dimension() + form.degree() + form.coordinates().size() +
                                form.components().size() + (form.is_zero() ? 1 : 0) +
                                (form == none ? 1 : 0);
-    return std::format("{} {} {} {} {}", form.to_string(), scalar->to_string(),
-                       listed ? listed->to_string() : "-", part ? part->to_string() : "-", counts);
+    return scalar.transform([&](const DifferentialForm& constant) {
+        return std::format("{} {} {} {} {}", form.to_string(), constant.to_string(), listed ? listed->to_string() : "-",
+                           part ? part->to_string() : "-", counts);
+    });
 }
 
 // Zero forms of any degree keep it.

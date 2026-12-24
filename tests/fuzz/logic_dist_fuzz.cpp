@@ -6,6 +6,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.logic;
 import nimblecas.logic_dist;
 import nimblecas.taskdag;

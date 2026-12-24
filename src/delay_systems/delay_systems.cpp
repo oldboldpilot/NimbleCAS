@@ -5,6 +5,7 @@ module nimblecas.delay_systems;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.quadrature;
 
 namespace nimblecas {
@@ -98,46 +99,44 @@ public:
         std::size_t tries = 0;
         std::optional<int> arrives;  // the order of the breaking point at which the step ends
         std::size_t cuts = 0;
-        while (t < end_) {
+        return try_repeat([&] { return t < end_; }, [&]() -> Result<void> {
             if (++tries > o_.max_steps || !(h > 1e-14 * std::max(std::abs(t), 1e-3 * (end_ - p_.start)))) {
-                return make_error<DelaySolution>(MathError::not_converged);
+                return make_error<void>(MathError::not_converged);
             }
             const bool last = t + h >= end_ * (1.0 - 1e-15 * (end_ > 0 ? 1.0 : -1.0)) && !arrives;
             h = last ? end_ - t : h;
             Step step{.from = t, .width = h, .value = y, .slope = guess(t, h)};
-            const auto solved = collocate(step);
-            if (!solved) {
-                return make_error<DelaySolution>(solved.error());
-            }
-            const auto crossing = arrives && cuts > 6 ? Result<std::optional<BreakingPoint>>{std::nullopt} : first_crossing(step);
-            if (!crossing) {
-                return make_error<DelaySolution>(crossing.error());
-            }
-            if (*crossing && *solved != Outcome::diverged) {
-                h = (*crossing)->time - t;
-                arrives = (*crossing)->order;
-                ++cuts;
-                continue;
-            }
-            const double error = *solved == Outcome::solved ? step_error(step) : 1e10;
-            if (error > 1.0) {
-                h *= *solved == Outcome::solved ? std::clamp(0.9 * std::pow(error, -1.0 / 9.0), 0.1, 0.8) : 0.4;
-                arrives.reset();
-                cuts = 0;
-                continue;
-            }
-            y = value_in(step, t + h);
-            t = last ? end_ : t + h;
-            s_.steps_.push_back(std::move(step));
-            if (arrives && *arrives <= kLastOrder && t < end_) {
-                breaks_.push_back({t, *arrives});
-            }
-            arrives.reset();
-            cuts = 0;
-            h = std::min(o_.max_step, h * std::clamp(0.9 * std::pow(std::max(error, 1e-12), -1.0 / 9.0), 0.3, 4.0));
-        }
-        std::ranges::copy_if(breaks_, std::back_inserter(s_.breaks_), [&](const BreakingPoint& b) { return b.time >= p_.start; });
-        return std::move(s_);
+            return collocate(step).and_then([&](const auto& solved) -> Result<void> {
+                return (arrives && cuts > 6 ? Result<std::optional<BreakingPoint>>{std::nullopt} : first_crossing(step)).and_then([&](const auto& crossing) -> Result<void> {
+                    if (crossing && solved != Outcome::diverged) {
+                        h = crossing->time - t;
+                        arrives = crossing->order;
+                        ++cuts;
+                        return {};
+                    }
+                    const double error = solved == Outcome::solved ? step_error(step) : 1e10;
+                    if (error > 1.0) {
+                        h *= solved == Outcome::solved ? std::clamp(0.9 * std::pow(error, -1.0 / 9.0), 0.1, 0.8) : 0.4;
+                        arrives.reset();
+                        cuts = 0;
+                        return {};
+                    }
+                    y = value_in(step, t + h);
+                    t = last ? end_ : t + h;
+                    s_.steps_.push_back(std::move(step));
+                    if (arrives && *arrives <= kLastOrder && t < end_) {
+                        breaks_.push_back({t, *arrives});
+                    }
+                    arrives.reset();
+                    cuts = 0;
+                    h = std::min(o_.max_step, h * std::clamp(0.9 * std::pow(std::max(error, 1e-12), -1.0 / 9.0), 0.3, 4.0));
+                    return {};
+                });
+            });
+        }).and_then([&]() -> Result<DelaySolution> {
+            std::ranges::copy_if(breaks_, std::back_inserter(s_.breaks_), [&](const BreakingPoint& b) { return b.time >= p_.start; });
+            return std::move(s_);
+        });
     }
 
     static auto set_error(DelaySolution& s, double error) -> void { s.error_ = error; }
@@ -252,7 +251,7 @@ private:
     // Fixed-point iteration for the slopes at the Gauss points.
     auto collocate(Step& step) const -> Result<Outcome> {
         double last = std::numeric_limits<double>::infinity();
-        for (int round = 0; round < 60; ++round) {
+        return try_find_first(std::views::iota(0, 60), [&](int round) -> Result<std::optional<Outcome>> {
             const auto around = windows(step);
             if (!around) {
                 return round == 0 ? make_error<Outcome>(around.error()) : failed(around.error(), step);
@@ -281,8 +280,13 @@ private:
                 return change < 0.1 ? Outcome::solved : Outcome::diverged;
             }
             last = change;
-        }
-        return Outcome::diverged;
+            return {};
+        }).and_then([&](auto decided) -> Result<Outcome> {
+            if (decided) {
+                return *std::move(decided);
+            }
+            return Outcome::diverged;
+        });
     }
     // An iterate far from the solution may leave the domain: a shorter step is tried, unless it is short already.
     auto failed(MathError why, const Step& step) const -> Result<Outcome> {

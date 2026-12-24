@@ -266,7 +266,7 @@ auto expected_reference(const Shape& s, const GamePosition& p) -> BigRational {
         case PlayerTurn::minimizer: return *std::ranges::min_element(values);
         case PlayerTurn::chance: break;
     }
-    return sum.divide(BigRational::from_int(weights)).value();
+    return sum.divide(BigRational::from_int(weights)).value_or(BigRational::from_int(-987654321));
 }
 
 auto expectations(const Shape& s) -> fuzz::Verdict {
@@ -404,7 +404,9 @@ auto sum_of_games(const Longs& amounts, const Longs& heaps) -> fuzz::Verdict {
     const auto together = grundy_value(subtraction(amounts), heaps);
     Counts apart;
     for (const std::int64_t h : heaps) {
-        apart.push_back(grundy_value(subtraction(amounts), {h}).value());
+        const auto grundy_value_result = grundy_value(subtraction(amounts), {h});
+        if (!grundy_value_result) { return "grundy_value gives an error"; }
+        apart.push_back(*grundy_value_result);
     }
     return holds(together == nim_sum(apart), "not the nim sum of the parts");
 }
@@ -413,8 +415,8 @@ auto wins(const ImpartialMoves& moves, const GamePosition& p) -> bool {
 }
 auto grundy_decides(const Longs& amounts, std::int64_t heap) -> fuzz::Verdict {
     const auto moves = subtraction(amounts);
-    return holds((grundy_value(moves, {heap}).value() != 0) == wins(moves, {heap}),
-                 "the winner is wrong");
+    return grundy_value(moves, {heap}).transform([&](const auto& value) -> fuzz::Verdict { return holds((value != 0) == wins(moves, {heap}),
+                 "the winner is wrong"); }).value_or(fuzz::Verdict{"grundy_value gives an error"});
 }
 auto nim_play(const Counts& heaps) -> fuzz::Verdict {
     const auto move = nim_winning_move(heaps);
@@ -493,16 +495,16 @@ auto chain_of(const Longs& weights, const Longs& rewards, std::int64_t tenths) -
         rows.emplace_back();
         for (const std::int64_t v : row) {
             rows.back().push_back(
-                BigRational::from_int(v).divide(BigRational::from_int(sum)).value());
+                BigRational::from_int(v).divide(BigRational::from_int(sum)).value_or(BigRational::from_int(-987654321)));
         }
     }
     std::vector<BigRational> reward;
     for (const std::int64_t r : rewards) {
         reward.push_back(BigRational::from_int(r));
     }
-    return {n == 0 ? BigMatrix::zero(0, 0) : BigMatrix::from_rows(std::move(rows)).value(),
+    return {n == 0 ? BigMatrix::zero(0, 0) : BigMatrix::from_rows(std::move(rows)).value_or(BigMatrix{}),
             std::move(reward),
-            BigRational::from_int(tenths).divide(BigRational::from_int(10)).value()};
+            BigRational::from_int(tenths).divide(BigRational::from_int(10)).value_or(BigRational::from_int(-987654321))};
 }
 // The definition: the best ratio over every set of states in which play goes on, by iteration.
 auto gittins_by_sets(const Longs& weights, const Longs& rewards, std::int64_t tenths)

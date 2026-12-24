@@ -5,6 +5,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.confluent_heun;
 import nimblecas.hypergeometric_functions;
 import nimblecas.special;

@@ -5,6 +5,7 @@ module nimblecas.analytic_continuation;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.symbolic;
 import nimblecas.bigint;
 import nimblecas.bigrational;
@@ -24,6 +25,7 @@ using std::numbers::pi;
 constexpr int kMostSteps = 200'000;
 constexpr double kFirstStep = 1.0 / 32;
 constexpr double kLeastStep = 1e-13;
+constexpr double kResolution = kFirstStep / 1024;  // of a piece: crossings are told apart down to here
 
 auto num(std::int64_t n) -> Expr { return Expr::integer(n); }
 auto inverse(const Expr& e) -> Expr { return Expr::power(e, num(-1)); }
@@ -31,32 +33,37 @@ auto finite(C z) -> bool { return std::isfinite(z.real()) && std::isfinite(z.ima
 
 // --- Continuation of expressions -------------------------------------------------------------
 
-// The inverse functions by logarithms and roots, with the usual principal values.
+// Functions that only the rewritten expressions have. The first two come to their cut from below.
+const std::string kLogBelow = "logarithm from below";
+const std::string kRootBelow = "root from below";
+// a + b for a^2 - b^2 = 1.
+const std::string kSum = "sum";
+
+// The inverse functions by logarithms and roots, with the principal values of eval_complex.
 auto by_logarithms(const std::string& name, const Expr& u) -> std::optional<Expr> {
     const Expr i = Expr::symbol("i");
     const Expr half = inverse(num(2));
     const auto ln = [](const Expr& a) { return Expr::apply("ln", {a}); };
     const auto root = [](const Expr& a) { return Expr::apply("sqrt", {a}); };
-    const auto asin = [&] { return -i * ln(i * u + root(num(1) - u) * root(num(1) + u)); };
+    const auto sum = [](const Expr& a, const Expr& b) { return Expr::apply(kSum, {a, b}); };
+    const auto asin = [&](const Expr& a) { return -i * ln(sum(Expr::apply(kRootBelow, {num(1) - a}) * root(num(1) + a), i * a)); };
+    const auto atanh = [&](const Expr& a) { return half * (ln(num(1) + a) - Expr::apply(kLogBelow, {num(1) - a})); };
     if (name == "asin") {
-        return asin();
+        return asin(u);
     }
     if (name == "acos") {
-        return Expr::symbol("pi") * half - asin();
+        return Expr::symbol("pi") * half - asin(u);
     }
     if (name == "atan") {
-        return i * half * (ln(num(1) - i * u) - ln(num(1) + i * u));
+        return -i * atanh(i * u);
     }
     if (name == "asinh") {
-        return ln(u + root(u * u + num(1)));
+        return -i * asin(i * u);
     }
     if (name == "acosh") {
-        return ln(u + root(u - num(1)) * root(u + num(1)));
+        return ln(sum(u, root(u - num(1)) * root(u + num(1))));
     }
-    if (name == "atanh") {
-        return half * (ln(num(1) + u) - ln(num(1) - u));
-    }
-    return std::nullopt;
+    return name == "atanh" ? std::optional{atanh(u)} : std::nullopt;
 }
 auto rewritten(const Expr& e) -> Expr {
     const auto each = [](const std::vector<Expr>& items) { return items | std::views::transform(rewritten) | std::ranges::to<std::vector<Expr>>(); };
@@ -104,11 +111,11 @@ private:
         State now;
     };
 
-    [[nodiscard]] static auto logarithm(C u, Walk& walk) -> Result<C> {
+    [[nodiscard]] static auto logarithm(C u, Walk& walk, double side = 0.0) -> Result<C> {
         if (u == 0.0 || !finite(u)) {
             return make_error<C>(MathError::domain_error);
         }
-        const C principal = std::log(u.imag() == 0.0 ? C{u.real(), 0.0} : u);
+        const C principal = std::log(u.imag() == 0.0 ? C{u.real(), side} : u);
         const std::size_t k = walk.now.logs.size();
         const int turns = walk.before ? static_cast<int>(std::lround((walk.before->at(k).imag() - principal.imag()) / (2 * pi))) : 0;
         const C chosen{principal.real(), principal.imag() + 2 * pi * turns};
@@ -147,6 +154,12 @@ private:
                         return logarithm(b, walk).transform([&](C l) { return std::exp(c * l); });
                     });
                 } else {
+                    if (node.name == kSum) {
+                        return zip_results(value(node.args.front(), walk), value(node.args.back(), walk)).transform([](const auto& parts) {
+                            const auto& [a, b] = parts;
+                            return std::abs(a + b) < std::abs(a - b) ? 1.0 / (a - b) : a + b;
+                        });
+                    }
                     static const std::set<std::string, std::less<>> not_analytic{"abs", "conj", "re", "im", "arg"};
                     if (node.args.size() != 1 || not_analytic.contains(node.name)) {
                         return make_error<C>(MathError::not_implemented);
@@ -155,8 +168,11 @@ private:
                         if (node.name == "ln" || node.name == "log") {
                             return logarithm(a, walk);
                         }
-                        if (node.name == "sqrt") {
-                            return logarithm(a, walk).transform([](C l) { return std::exp(l / 2.0); });
+                        if (node.name == kLogBelow) {
+                            return logarithm(a, walk, -0.0);
+                        }
+                        if (node.name == "sqrt" || node.name == kRootBelow) {
+                            return logarithm(a, walk, node.name == "sqrt" ? 0.0 : -0.0).transform([](C l) { return std::exp(l / 2.0); });
                         }
                         return eval_complex(Expr::apply(node.name, {Expr::symbol("t")}), {{"t", a}});
                     });
@@ -173,48 +189,58 @@ auto near(const Values& a, const Values& b, double limit) -> bool {
     return std::ranges::all_of(std::views::zip(a, b), [&](const auto& p) { return std::abs(std::get<0>(p) - std::get<1>(p)) < limit; });
 }
 
-// Follows f, and calls `seen(piece, s0, state0, s1, state1)` for each step taken.
+// Whether no logarithm comes to its cut between two states that are near each other: its argument moves by less
+// than it is away, also when it bends as much as the logarithm moves.
+auto clear_of_cuts(const Follower::State& a, const Follower::State& b) -> bool {
+    return std::ranges::all_of(std::views::zip(a.logs, b.logs), [](const auto& p) {
+        const auto& [u, v] = p;
+        return pi - std::max(std::abs(u.imag()), std::abs(v.imag())) > 2.0 * std::abs(u.imag() - v.imag()) + std::norm(u - v);
+    });
+}
+
+// Follows f, or its principal value, and calls `seen(piece, s0, state0, s1)` for each step taken.
+enum class Branch : std::uint8_t { continued, principal };
 template <class Seen>
-auto followed(const Follower& f, const Contour& path, Seen seen) -> Result<std::pair<Follower::State, Follower::State>> {
+auto followed(const Follower& f, const Contour& path, Branch branch, Seen seen) -> Result<std::pair<Follower::State, Follower::State>> {
     using State = Follower::State;
     using Ends = std::pair<State, State>;
-    const auto begin = f.at(path.pieces().front().at(0.0), std::nullopt);
-    if (!begin) {
-        return make_error<Ends>(begin.error());
-    }
-    State now = *begin;
-    // A step moves the value by at most half of the largest one so far, which no step over a pole does.
-    double largest = std::max(1.0, std::abs(begin->value));
-    int steps = 0;
-    for (const Contour::Piece& piece : path.pieces()) {
-        double s = 0.0;
-        // A step in the angle of an arc is as large as one of a line.
-        const double most = kFirstStep / std::max(1.0, std::abs(piece.sweep));
-        double step = most;
-        while (s < 1.0) {
-            const double end = std::min(1.0, s + step);
-            const double middle = std::midpoint(s, end);
-            // Two half steps have to find the same sheets as the whole one.
-            const auto half = f.at(piece.at(middle), now.logs);
-            const auto two = half.and_then([&](const State& h) { return f.at(piece.at(end), h.logs); });
-            const auto one = f.at(piece.at(end), now.logs);
-            const bool good = half && two && one && one->sheets == two->sheets && near(half->logs, now.logs, 0.3) && near(two->logs, half->logs, 0.3) &&
-                              std::abs(half->value - now.value) <= largest / 2 && std::abs(two->value - half->value) <= largest / 2;
-            if (++steps > kMostSteps) {
-                return make_error<Ends>(MathError::not_converged);
-            }
-            if (good) {
-                seen(piece, s, now, end, *two);
-                now = *two;
-                largest = std::max(largest, std::abs(now.value));
-                s = end;
-                step = std::min(most, 2 * step);
-            } else if ((step /= 2) < kLeastStep) {
-                return make_error<Ends>(!two && two.error() == MathError::not_implemented ? MathError::not_implemented : MathError::domain_error);
-            }
-        }
-    }
-    return Ends{*begin, now};
+    return f.at(path.pieces().front().at(0.0), std::nullopt).and_then([&](const auto& begin) -> Result<Ends> {
+        State now = begin;
+        // A step moves the value by at most half of the largest one so far, which no step over a pole does.
+        double largest = std::max(1.0, std::abs(begin.value));
+        int steps = 0;
+        return try_for_each(path.pieces(), [&](const Contour::Piece& piece) -> Result<void> {
+            double s = 0.0;
+            // A step in the angle of an arc is as large as one of a line.
+            const double most = kFirstStep / std::max(1.0, std::abs(piece.sweep));
+            double step = most;
+            return try_repeat([&] { return s < 1.0; }, [&]() -> Result<void> {
+                const double end = std::min(1.0, s + step);
+                const double middle = std::midpoint(s, end);
+                // Two half steps have to find the same sheets as the whole one.
+                const auto half = f.at(piece.at(middle), now.logs);
+                const auto two = half.and_then([&](const State& h) { return f.at(piece.at(end), h.logs); });
+                const auto one = f.at(piece.at(end), now.logs);
+                // The principal value jumps at every cut, so each step near one is made short.
+                const bool alone = branch == Branch::continued || step <= kResolution || (half && two && clear_of_cuts(now, *half) && clear_of_cuts(*half, *two));
+                const bool good = alone && half && two && one && one->sheets == two->sheets && near(half->logs, now.logs, 0.3) && near(two->logs, half->logs, 0.3) &&
+                                  std::abs(half->value - now.value) <= largest / 2 && std::abs(two->value - half->value) <= largest / 2;
+                if (++steps > kMostSteps) {
+                    return make_error<void>(MathError::not_converged);
+                }
+                if (good) {
+                    seen(piece, s, now, end);
+                    now = branch == Branch::continued ? *two : f.at(piece.at(end), std::nullopt).value_or(*two);
+                    largest = std::max(largest, std::abs(now.value));
+                    s = end;
+                    step = std::min(most, 2 * step);
+                } else if ((step /= 2) < kLeastStep) {
+                    return make_error<void>(!two && two.error() == MathError::not_implemented ? MathError::not_implemented : MathError::domain_error);
+                }
+                return {};
+            });
+        }).and_then([&]() -> Result<Ends> { return Ends{begin, now}; });
+    });
 }
 
 // --- Algebraic functions ----------------------------------------------------------------------
@@ -401,26 +427,21 @@ auto discriminant_in_z(const Curve& curve) -> Result<BigRationalPoly> {
     BigRationalPoly sum;
     BigRationalPoly nodes = BigRationalPoly::constant(BigRational::from_int(1));
     std::size_t count = 0;
-    for (std::int64_t k = 0; count < needed; ++k) {
+    return try_for_each(std::views::iota(std::int64_t{0}) | std::views::take_while([&](std::int64_t k) { return count < needed; }), [&](std::int64_t k) -> Result<void> {
         const BigRational x = BigRational::from_int(k % 2 == 0 ? k / 2 : -(k + 1) / 2);
-        const auto values = try_transform(curve, [&](const BigRationalPoly& c) { return c.evaluate(x); });
-        if (!values) {
-            return make_error<BigRationalPoly>(values.error());
-        }
-        if (values->back().is_zero()) {
-            continue;
-        }
-        const auto next = discriminant(BigRationalPoly::from_coeffs(*values)).and_then([&](const BigRational& d) {
-            return zip_results(sum.evaluate(x), nodes.evaluate(x)).and_then([&](const auto& at) { return d.subtract(std::get<0>(at)).divide(std::get<1>(at)); });
+        return try_transform(curve, [&](const BigRationalPoly& c) { return c.evaluate(x); }).and_then([&](const auto& values) -> Result<void> {
+            if (values.back().is_zero()) {
+                return {};
+            }
+            return discriminant(BigRationalPoly::from_coeffs(values)).and_then([&](const BigRational& d) {
+                return zip_results(sum.evaluate(x), nodes.evaluate(x)).and_then([&](const auto& at) { return d.subtract(std::get<0>(at)).divide(std::get<1>(at)); });
+            }).transform([&](const auto& next) {
+                sum = sum.add(nodes.scale(next));
+                nodes = nodes.multiply(BigRationalPoly::from_coeffs({x.negate(), BigRational::from_int(1)}));
+                ++count;
+            });
         });
-        if (!next) {
-            return make_error<BigRationalPoly>(next.error());
-        }
-        sum = sum.add(nodes.scale(*next));
-        nodes = nodes.multiply(BigRationalPoly::from_coeffs({x.negate(), BigRational::from_int(1)}));
-        ++count;
-    }
-    return sum;
+    }).and_then([&]() -> Result<BigRationalPoly> { return std::move(sum); });
 }
 
 auto square_free(const BigRationalPoly& p) -> Result<BigRationalPoly> {
@@ -455,46 +476,40 @@ auto transitive(std::span<const BranchLoop> loops, std::size_t n) -> bool {
 }  // namespace
 
 auto continue_along(const Expr& f, std::string_view z, const Contour& path) -> Result<Continuation> {
-    return followed(Follower(f, z), path, [](const auto&...) {}).transform([](const auto& ends) { return Continuation{ends.first.value, ends.second.value, ends.second.sheets}; });
+    return followed(Follower(f, z), path, Branch::continued, [](const auto&...) {}).transform([](const auto& ends) { return Continuation{ends.first.value, ends.second.value, ends.second.sheets}; });
 }
 
 auto cut_crossings(const Expr& f, std::string_view z, const Contour& path) -> Result<std::vector<CutCrossing>> {
     const Follower follower(f, z);
     std::vector<CutCrossing> found;
     bool too_many = false;
-    const auto note = [&](const Contour::Piece& piece, double from, const Follower::State& before, double to, const Follower::State& after) {
-        // Each change of sheets between the ends is found by halving.
+    const auto stays = [](const Follower::State& s) { return std::ranges::all_of(s.sheets, [](int k) { return k == 0; }); };
+    const auto note = [&](const Contour::Piece& piece, double from, const Follower::State& before, double to) {
+        // From principal logarithms on, the first change of a sheet is where one of them jumps.
         double low = from;
         Follower::State state = before;
-        while (state.sheets != after.sheets && !too_many) {
-            double a = low;
+        while (!too_many && !follower.at(piece.at(to), state.logs).transform(stays).value_or(true)) {
             double b = to;
-            Follower::State last = state;
-            while (true) {
-                const double middle = std::midpoint(a, b);
-                if (middle <= a || middle >= b) {
-                    break;
-                }
+            for (double middle = std::midpoint(low, b); middle > low && middle < b; middle = std::midpoint(low, b)) {
                 const auto there = follower.at(piece.at(middle), state.logs);
-                if (there && there->sheets == state.sheets) {
-                    a = middle;
-                    last = *there;
+                if (there.transform(stays).value_or(false)) {
+                    low = middle;
+                    state = there.value_or(state);
                 } else {
                     b = middle;
                 }
             }
-            const auto beyond = follower.at(piece.at(b), last.logs);
-            const auto p = follower.at(piece.at(a), std::nullopt);
-            const auto q = follower.at(piece.at(b), std::nullopt);
-            if (beyond && p && q && std::abs(q->value - p->value) > 1e-9 * (std::abs(p->value) + std::abs(q->value))) {
-                found.push_back({piece.at(b), q->value - p->value});
+            const auto beyond = follower.at(piece.at(b), std::nullopt);
+            const C jump = beyond.value_or(state).value - state.value;
+            if (std::abs(jump) > 1e-9 * (2.0 * std::abs(state.value) + std::abs(jump))) {
+                found.push_back({piece.at(b), jump});
             }
-            too_many = !beyond || found.size() > 10'000 || (b >= to && beyond->sheets != after.sheets);
-            state = beyond.value_or(after);
+            too_many = !beyond || found.size() > 10'000;
+            state = beyond.value_or(state);
             low = b;
         }
     };
-    return followed(follower, path, note).and_then([&](const auto&) {
+    return followed(follower, path, Branch::principal, note).and_then([&](const auto&) {
         return too_many ? make_error<std::vector<CutCrossing>>(MathError::not_converged) : Result<std::vector<CutCrossing>>{std::move(found)};
     });
 }
@@ -520,61 +535,59 @@ auto root_permutation(const Expr& p, std::string_view z, std::string_view w, con
 
 auto algebraic_monodromy(const Expr& p, std::string_view z, std::string_view w) -> Result<AlgebraicMonodromy> {
     return curve_of(p, z, w).and_then([](const Curve& curve) -> Result<AlgebraicMonodromy> {
-        const auto special = discriminant_in_z(curve).and_then([&](const BigRationalPoly& d) {
+        return discriminant_in_z(curve).and_then([&](const BigRationalPoly& d) {
             return d.is_zero() ? make_error<BigRationalPoly>(MathError::domain_error) : square_free(d.multiply(curve.back()));
-        });
-        if (!special) {
-            return make_error<AlgebraicMonodromy>(special.error());
-        }
-        const auto points = special->degree() == 0 ? std::optional{Values{}} : all_roots(numbers(*special));
-        if (!points) {
-            return make_error<AlgebraicMonodromy>(MathError::not_converged);
-        }
-        const double reach = std::ranges::fold_left(*points, 1.0, [](double most, C c) { return std::max(most, std::abs(c)); });
-        // A base point outside, at an angle that no symmetric set of points prefers.
-        const C base = std::polar(2.0 * reach, 0.7390851);
-        const RootFollower roots(curve);
-        const auto start = roots.start(base);
-        if (!start) {
-            return make_error<AlgebraicMonodromy>(MathError::not_converged);
-        }
-        AlgebraicMonodromy out{.base = base, .values = *start, .branch_points = {}, .at_infinity = {}, .connected = false, .genus = std::nullopt};
-        auto ordered = *points;
-        std::ranges::sort(ordered, {}, [&](C c) { return std::arg((c - base) / -base); });
-        for (const C c : ordered) {
-            double nearest = std::abs(c - base);
-            for (const C other : *points) {
-                nearest = other == c ? nearest : std::min(nearest, std::abs(other - c));
-            }
-            if (nearest < 1e-9 * reach) {
+        }).and_then([&](const auto& special) -> Result<AlgebraicMonodromy> {
+            const auto points = special.degree() == 0 ? std::optional{Values{}} : all_roots(numbers(special));
+            if (!points) {
                 return make_error<AlgebraicMonodromy>(MathError::not_converged);
             }
-            const double radius = nearest / 3;
-            const C entry = c + (base - c) * (radius / std::abs(base - c));
-            const auto loop = Contour::line(base, entry).and_then([&](const Contour& in) {
-                return Contour::arc(c, radius, std::arg(base - c), 2 * pi).and_then([&](const Contour& round) { return in.then(round); }).and_then([&](const Contour& so_far) {
-                    return so_far.then(in.reversed());
+            const double reach = std::ranges::fold_left(*points, 1.0, [](double most, C c) { return std::max(most, std::abs(c)); });
+            // A base point outside, at an angle that no symmetric set of points prefers.
+            const C base = std::polar(2.0 * reach, 0.7390851);
+            const RootFollower roots(curve);
+            const auto start = roots.start(base);
+            if (!start) {
+                return make_error<AlgebraicMonodromy>(MathError::not_converged);
+            }
+            AlgebraicMonodromy out{.base = base, .values = *start, .branch_points = {}, .at_infinity = {}, .connected = false, .genus = std::nullopt};
+            auto ordered = *points;
+            std::ranges::sort(ordered, {}, [&](C c) { return std::arg((c - base) / -base); });
+            for (const C c : ordered) {
+                double nearest = std::abs(c - base);
+                for (const C other : *points) {
+                    nearest = other == c ? nearest : std::min(nearest, std::abs(other - c));
+                }
+                if (nearest < 1e-9 * reach) {
+                    return make_error<AlgebraicMonodromy>(MathError::not_converged);
+                }
+                const double radius = nearest / 3;
+                const C entry = c + (base - c) * (radius / std::abs(base - c));
+                const auto loop = Contour::line(base, entry).and_then([&](const Contour& in) {
+                    return Contour::arc(c, radius, std::arg(base - c), 2 * pi).and_then([&](const Contour& round) { return in.then(round); }).and_then([&](const Contour& so_far) {
+                        return so_far.then(in.reversed());
+                    });
                 });
-            });
-            const auto permutation = loop.and_then([&](const Contour& l) { return permutation_along(roots, *start, l); });
-            if (!permutation) {
+                const auto permutation = loop.and_then([&](const Contour& l) { return permutation_along(roots, *start, l); });
+                if (!permutation) {
+                    return make_error<AlgebraicMonodromy>(MathError::not_converged);
+                }
+                if (!is_identity(*permutation)) {
+                    out.branch_points.push_back({c, *permutation});
+                }
+            }
+            const auto large = Contour::arc(0.0, std::abs(base), std::arg(base), 2 * pi).and_then([&](const Contour& l) { return permutation_along(roots, *start, l); });
+            if (!large) {
                 return make_error<AlgebraicMonodromy>(MathError::not_converged);
             }
-            if (!is_identity(*permutation)) {
-                out.branch_points.push_back({c, *permutation});
+            out.at_infinity = *large;
+            out.connected = transitive(out.branch_points, start->size());
+            if (out.connected) {
+                const int total = std::ranges::fold_left(out.branch_points, ramification(*large), [](int sum, const BranchLoop& l) { return sum + ramification(l.permutation); });
+                out.genus = 1 - static_cast<int>(start->size()) + total / 2;
             }
-        }
-        const auto large = Contour::arc(0.0, std::abs(base), std::arg(base), 2 * pi).and_then([&](const Contour& l) { return permutation_along(roots, *start, l); });
-        if (!large) {
-            return make_error<AlgebraicMonodromy>(MathError::not_converged);
-        }
-        out.at_infinity = *large;
-        out.connected = transitive(out.branch_points, start->size());
-        if (out.connected) {
-            const int total = std::ranges::fold_left(out.branch_points, ramification(*large), [](int sum, const BranchLoop& l) { return sum + ramification(l.permutation); });
-            out.genus = 1 - static_cast<int>(start->size()) + total / 2;
-        }
-        return out;
+            return std::move(out);
+        });
     });
 }
 

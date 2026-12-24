@@ -4,6 +4,7 @@ module nimblecas.chaos;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.odesolve;
 import nimblecas.discrete_maps;
 
@@ -68,27 +69,30 @@ public:
         double share = std::min(1.0, 200.0 * share_);
         return quotient(g, x, v, share * widest).and_then([&](Quotient wide) -> Result<Vec> {
             std::optional<Vec> agreed;
-            for (int cut = 0; cut < 40; ++cut) {
-                auto next = quotient(g, x, v, share * widest / kCut);
-                if (!next) {
-                    return make_error<Vec>(next.error());
+            return try_find_first(std::views::iota(0, 40), [&](int cut) -> Result<std::optional<Vec>> {
+                return quotient(g, x, v, share * widest / kCut).and_then([&](auto next) -> Result<std::optional<Vec>> {
+                    Vec change = wide.value;
+                    std::ranges::transform(change, next.value, change.begin(), std::minus{});
+                    const double gap = std::sqrt(dot(change, change));
+                    if (gap > 1e-4 * std::sqrt(dot(wide.value, wide.value)) && gap * share * widest > 1e-10 * wide.image) {
+                        agreed.reset();
+                    } else if (agreed) {
+                        until_check_ = share_ == 1.0 ? 8 : 0;
+                        return std::move(*agreed);
+                    } else {
+                        agreed = std::move(wide.value);
+                        share_ = share;
+                    }
+                    share /= kCut;
+                    wide = std::move(next);
+                    return {};
+                });
+            }).and_then([&](auto decided) -> Result<Vec> {
+                if (decided) {
+                    return *std::move(decided);
                 }
-                Vec change = wide.value;
-                std::ranges::transform(change, next->value, change.begin(), std::minus{});
-                const double gap = std::sqrt(dot(change, change));
-                if (gap > 1e-4 * std::sqrt(dot(wide.value, wide.value)) && gap * share * widest > 1e-10 * wide.image) {
-                    agreed.reset();
-                } else if (agreed) {
-                    until_check_ = share_ == 1.0 ? 8 : 0;
-                    return std::move(*agreed);
-                } else {
-                    agreed = std::move(wide.value);
-                    share_ = share;
-                }
-                share /= kCut;
-                wide = std::move(*next);
-            }
-            return make_error<Vec>(MathError::not_converged);
+                return make_error<Vec>(MathError::not_converged);
+            });
         });
     }
 
@@ -249,38 +253,24 @@ auto map_lyapunov_spectrum(const DiscreteMap& f, std::span<const double> x0, std
         });
     };
     Vec x(x0.begin(), x0.end());
-    for (std::size_t k = 0; k < transient; ++k) {
-        auto next = g(x);
-        if (!next) {
-            return make_error<Out>(next.error());
-        }
-        x = std::move(*next);
-    }
-    Directional directional;
-    Points tangent = identity(n);
-    Vec sums(n, 0.0);
-    Vec half(n, 0.0);
-    for (std::size_t k = 0; k < iterations; ++k) {
-        for (Vec& v : tangent) {
-            auto image = directional(g, x, v);
-            if (!image) {
-                return make_error<Out>(image.error());
-            }
-            v = std::move(*image);
-        }
-        if (auto ok = factorise(tangent, sums); !ok) {
-            return make_error<Out>(ok.error());
-        }
-        auto next = g(x);
-        if (!next) {
-            return make_error<Out>(next.error());
-        }
-        x = std::move(*next);
-        if (k + 1 == iterations / 2) {
-            half = sums;
-        }
-    }
-    return spectrum_of(half, static_cast<double>(iterations / 2), sums, static_cast<double>(iterations));
+    return try_for_each(std::views::iota(0UZ, transient), [&](std::size_t k) -> Result<void> {
+        return g(x).transform(assign_to(x));
+    }).and_then([&]() -> Result<LyapunovSpectrum> {
+        Directional directional;
+        Points tangent = identity(n);
+        Vec sums(n, 0.0);
+        Vec half(n, 0.0);
+        return try_for_each(std::views::iota(0UZ, iterations), [&](std::size_t k) -> Result<void> {
+            return try_for_each(tangent, [&](Vec& v) -> Result<void> {
+                return directional(g, x, v).transform(assign_to(v));
+            }).and_then([&] { return factorise(tangent, sums); }).and_then([&] { return g(x); }).transform([&](auto next) {
+                x = std::move(next);
+                if (k + 1 == iterations / 2) {
+                    half = sums;
+                }
+            });
+        }).and_then([&]() -> Result<LyapunovSpectrum> { return spectrum_of(half, static_cast<double>(iterations / 2), sums, static_cast<double>(iterations)); });
+    });
 }
 
 auto flow_lyapunov_spectrum(const OdeRhs& f, std::span<const double> x0, double time,
@@ -318,7 +308,7 @@ auto flow_lyapunov_spectrum(const OdeRhs& f, std::span<const double> x0, double 
         Points totals = tangent;
         Vec slope(n, 0.0);
         Points slopes(tangent.size(), Vec(n, 0.0));
-        for (std::size_t stage = 0; stage < 4; ++stage) {
+        return try_for_each(std::views::iota(0UZ, 4UZ), [&](std::size_t stage) -> Result<void> {
             now = start + at.at(stage) * h;
             Vec y = x;
             Points w = tangent;
@@ -328,68 +318,60 @@ auto flow_lyapunov_spectrum(const OdeRhs& f, std::span<const double> x0, double 
                     w[j][i] += at.at(stage) * h * slopes[j][i];
                 }
             }
-            auto k = rate(y);
-            if (!k) {
-                return make_error<void>(k.error());
+            return rate(y).and_then([&](auto k) -> Result<void> {
+                return try_for_each(std::views::iota(0UZ, w.size()), [&](std::size_t j) -> Result<void> {
+                    const double size = std::sqrt(dot(w[j], w[j]));
+                    Vec unit = w[j];
+                    for (double& v : unit) {
+                        v /= size;
+                    }
+                    return directional(rate, y, unit).transform([&](auto image) {
+                        for (double& v : image) {
+                            v *= size;
+                        }
+                        slopes[j] = std::move(image);
+                    });
+                }).transform([&] {
+                    slope = std::move(k);
+                    for (std::size_t i = 0; i < n; ++i) {
+                        total[i] += weight.at(stage) * h / 6.0 * slope[i];
+                        for (std::size_t j = 0; j < w.size(); ++j) {
+                            totals[j][i] += weight.at(stage) * h / 6.0 * slopes[j][i];
+                        }
+                    }
+                });
+            });
+        }).and_then([&]() -> Result<void> {
+            now = start + h;
+            if (!finite(total)) {
+                return make_error<void>(MathError::undefined_value);
             }
-            for (std::size_t j = 0; j < w.size(); ++j) {
-                const double size = std::sqrt(dot(w[j], w[j]));
-                Vec unit = w[j];
-                for (double& v : unit) {
-                    v /= size;
-                }
-                auto image = directional(rate, y, unit);
-                if (!image) {
-                    return make_error<void>(image.error());
-                }
-                for (double& v : *image) {
-                    v *= size;
-                }
-                slopes[j] = std::move(*image);
-            }
-            slope = std::move(*k);
-            for (std::size_t i = 0; i < n; ++i) {
-                total[i] += weight.at(stage) * h / 6.0 * slope[i];
-                for (std::size_t j = 0; j < w.size(); ++j) {
-                    totals[j][i] += weight.at(stage) * h / 6.0 * slopes[j][i];
-                }
-            }
-        }
-        now = start + h;
-        if (!finite(total)) {
-            return make_error<void>(MathError::undefined_value);
-        }
-        x = std::move(total);
-        tangent = std::move(totals);
-        return {};
+            x = std::move(total);
+            tangent = std::move(totals);
+            return {};
+        });
     };
     Vec x(x0.begin(), x0.end());
     Points none;
-    for (double k = 0; k < skipped; ++k) {
-        if (auto ok = advance(x, none); !ok) {
-            return make_error<Out>(ok.error());
-        }
-    }
-    const auto steps = static_cast<std::size_t>(steps_wanted);
-    Points tangent = identity(n);
-    Vec sums(n, 0.0);
-    Vec half(n, 0.0);
-    double half_time = 0.0;
-    for (std::size_t k = 1; k <= steps; ++k) {
-        if (auto ok = advance(x, tangent); !ok) {
-            return make_error<Out>(ok.error());
-        }
-        if (k % options.renormalise == 0 || k == steps || k == steps / 2) {
-            if (auto ok = factorise(tangent, sums); !ok) {
-                return make_error<Out>(ok.error());
-            }
-        }
-        if (k == steps / 2) {
-            half = sums;
-            half_time = static_cast<double>(k) * h;
-        }
-    }
-    return spectrum_of(half, half_time, sums, static_cast<double>(steps) * h);
+    return try_for_each(std::views::iota(0UZ, static_cast<std::size_t>(skipped)), [&](std::size_t) -> Result<void> {
+        return advance(x, none);
+    }).and_then([&]() -> Result<LyapunovSpectrum> {
+        const auto steps = static_cast<std::size_t>(steps_wanted);
+        Points tangent = identity(n);
+        Vec sums(n, 0.0);
+        Vec half(n, 0.0);
+        double half_time = 0.0;
+        return try_for_each(std::views::iota(1UZ, std::max<std::size_t>(1, steps + 1)), [&](std::size_t k) -> Result<void> {
+            return advance(x, tangent).and_then([&]() -> Result<void> {
+                return ((k % options.renormalise == 0 || k == steps || k == steps / 2) ? factorise(tangent, sums) : Result<void>{}).transform([&] {
+                    if (k == steps / 2) {
+                        half = sums;
+                        half_time = static_cast<double>(k) * h;
+                    }
+                });
+            });
+        }).and_then([&]() -> Result<LyapunovSpectrum> { return spectrum_of(half, half_time, sums, static_cast<double>(steps) * h); });
+    });
 }
 
 auto kaplan_yorke_dimension(std::span<const double> exponents) -> Result<double> {

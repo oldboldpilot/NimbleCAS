@@ -6,6 +6,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.oscillatory;
 import nimblecas.quadrature;
 import nimblecas.fuzz;

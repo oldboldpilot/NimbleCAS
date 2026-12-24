@@ -2,7 +2,7 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/dde/dde.cppm`
+Source: `src/dde/dde.cppm`, `src/dde/dde.cpp`
 
 Exact delay differential equations by the classical **method of steps**. The
 module solves the scalar DDE

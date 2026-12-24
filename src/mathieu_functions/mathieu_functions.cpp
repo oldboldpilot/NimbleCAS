@@ -5,6 +5,7 @@ module nimblecas.mathieu_functions;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.widefloat;
 import nimblecas.hypergeometric_functions;
 import nimblecas.wide_tridiagonal;
@@ -74,7 +75,10 @@ auto moment(const Series& s, int power) -> WideReal {
 auto too_large(double order, double q) -> bool { return std::abs(order) > kMostOrder || std::abs(q) > kMostQ; }
 // Enough for the terms c_k e^(i k z) with |Im z| = height, which are largest near k = q^(1/2) e^height.
 auto rows_for(double order, const WideReal& q, double height) -> std::size_t {
-    return static_cast<std::size_t>(0.5 * std::abs(order) + std::min(1.4 * std::sqrt(std::abs(q.to_double())) * std::exp(height), 1e6)) + 50;
+    // q can be too small for a double, and the exponential too large.
+    const double root = 1.4 * std::sqrt(std::abs(q.to_double()));
+    const double terms = root == 0.0 ? 0.0 : std::min(root * std::exp(height), 1e6);
+    return static_cast<std::size_t>(0.5 * std::abs(order) + terms) + 50;
 }
 auto height_of(const WideComplex& z) -> double { return std::abs(z.im.to_double()); }
 
@@ -122,7 +126,9 @@ auto floquet_series(double nu, const WideReal& q, double height) -> Result<Serie
     const double centre = -2.0 * std::round(0.5 * nu);  // nu + centre is in [-1, 1]
     const auto failure = make_error<Series>(MathError::not_implemented);
     const double base = std::abs(nu);
-    for (std::size_t side = rows_for(nu, q, height); 2 * side + 1 <= kMostRows; side *= 2) {
+    std::size_t side = rows_for(nu, q, height);
+    std::optional<Result<Series>> decided;
+    return try_repeat([&] { return !decided && 2 * side + 1 <= kMostRows; }, [&]() -> Result<void> {
         const WideReal first = wide(nu) + wide(centre - 2.0 * static_cast<double>(side));
         const std::size_t rows = 2 * side + 1;
         WideTridiagonal m{std::vector<WideReal>(rows, q), {}, std::vector<WideReal>(rows, q)};
@@ -132,20 +138,25 @@ auto floquet_series(double nu, const WideReal& q, double height) -> Result<Serie
             m.diagonal.push_back(k * k);
             index += k.abs() < wide(base) ? 1 : 0;
         });
-        auto pair = tridiagonal_eigenpair(m, index);
-        if (!pair) {
-            return make_error<Series>(pair.error());
+        return tridiagonal_eigenpair(m, index).and_then([&](auto pair) -> Result<void> {
+            const std::int64_t edge = std::max(pair.vector.front().exponent(), pair.vector.back().exponent());
+            if (edge < -420) {
+                Series s{Kind::floquet, pair.value, first, std::move(pair.vector)};
+                const WideReal root = wide_sqrt(std::ranges::fold_left(s.c, WideReal{}, [](const WideReal& sum, const WideReal& c) { return sum + c * c; }));
+                const bool negative = moment(s, 0).negative();
+                s.c = scaled_by(std::move(s.c), wide(negative ? -1.0 : 1.0) / root);
+                decided = s;
+                return {};
+            }
+            side *= 2;
+            return {};
+        });
+    }).and_then([&]() -> Result<Series> {
+        if (decided) {
+            return *std::move(decided);
         }
-        const std::int64_t edge = std::max(pair->vector.front().exponent(), pair->vector.back().exponent());
-        if (edge < -420) {
-            Series s{Kind::floquet, pair->value, first, std::move(pair->vector)};
-            const WideReal root = wide_sqrt(std::ranges::fold_left(s.c, WideReal{}, [](const WideReal& sum, const WideReal& c) { return sum + c * c; }));
-            const bool negative = moment(s, 0).negative();
-            s.c = scaled_by(std::move(s.c), wide(negative ? -1.0 : 1.0) / root);
-            return s;
-        }
-    }
-    return failure;
+        return failure;
+    });
 }
 
 auto check(double nu, double q, Complex z) -> std::optional<MathError> {

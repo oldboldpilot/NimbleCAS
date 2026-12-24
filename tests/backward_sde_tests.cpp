@@ -18,7 +18,7 @@ using testing::expect_values;
 
 namespace {
 
-auto e(std::string_view text) -> Expr { return parse(text).value(); }
+auto e(std::string_view text) -> Expr { return parse(text).value_or(Expr::symbol("missing")); }
 
 auto linear(TestContext& t) -> void {
     // Under the measure of the pricing equation the discounted exp(X) is a martingale: the value of the stock is x.
@@ -48,15 +48,17 @@ auto cubic(TestContext& t) -> void {
                                   .terminal = [&](double x) { return logistic(x + 1.0); },
                                   .start = 0.0,
                                   .horizon = 1.0};
-    const auto grid = solve_backward_grid(problem, {}).value();
-    t.expect(std::abs(grid.value - 0.5) < 2e-4 && std::abs(grid.control - 0.25) < 1e-3, std::format("on the grid: {}, {}", grid.value, grid.control));
-    t.expect(std::abs(grid.value - 0.5) < grid.value_error && std::abs(grid.control - 0.25) < grid.control_error, "within the estimates");
+    t.with(solve_backward_grid(problem, {}), "solve_backward_grid gives a value", [&](const auto& grid) {
+        t.expect(std::abs(grid.value - 0.5) < 2e-4 && std::abs(grid.control - 0.25) < 1e-3, std::format("on the grid: {}, {}", grid.value, grid.control));
+        t.expect(std::abs(grid.value - 0.5) < grid.value_error && std::abs(grid.control - 0.25) < grid.control_error, "within the estimates");
+    });
     auto rng = Rng::seeded(3);
-    const auto sample = solve_backward_regression(problem, {.steps = 20}, rng).value();
-    // The bias of the time step is below 0.01 here.
-    t.expect(std::abs(sample.value - 0.5) < 0.01 + 4 * sample.value_error && std::abs(sample.control - 0.25) < 0.02 + 4 * sample.control_error,
-             std::format("by regression: {} +- {}, {} +- {}", sample.value, sample.value_error, sample.control, sample.control_error));
-    t.expect(sample.value_error < 0.005, "the standard error");
+    t.with(solve_backward_regression(problem, {.steps = 20}, rng), "solve_backward_regression gives a value", [&](const auto& sample) {
+        // The bias of the time step is below 0.01 here.
+        t.expect(std::abs(sample.value - 0.5) < 0.01 + 4 * sample.value_error && std::abs(sample.control - 0.25) < 0.02 + 4 * sample.control_error,
+                 std::format("by regression: {} +- {}, {} +- {}", sample.value, sample.value_error, sample.control, sample.control_error));
+        t.expect(sample.value_error < 0.005, "the standard error");
+    });
 }
 auto refusals(TestContext& t) -> void {
     BackwardProblem p{.drift = [](double, double) { return 0.0; }, .noise = [](double, double) { return 1.0; }, .driver = [](double, double, double, double) { return 0.0; },

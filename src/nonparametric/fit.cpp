@@ -4,6 +4,7 @@ module nimblecas.nonparametric;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.rng;
 import nimblecas.special;
 import nimblecas.statbase;
@@ -413,85 +414,89 @@ auto shapiro_wilk(std::span<const double> x) -> Result<RankTest> {
     const std::size_t half = n / 2;
     // a[0] belongs to the largest and smallest values.
     Values a(half, std::numbers::sqrt2 / 2.0);
-    if (n > 3) {
-        double squares = 0.0;
+    const auto branch = [&]() -> Result<void> {
+        if (n > 3) {
+            double squares = 0.0;
+            return try_for_each(std::views::iota(0UZ, half), [&](std::size_t i) -> Result<void> {
+                return normal_quantile((static_cast<double>(i) + 0.625) / (dn + 0.25)).transform([&](const auto& q) {
+                    a[i] = -q;  // positive, decreasing
+                    squares += 2.0 * q * q;
+                });
+            }).transform([&] {
+                const double length = std::sqrt(squares);
+                const double u = 1.0 / std::sqrt(dn);
+                constexpr std::array<double, 6> c1{0.0,       0.221157,  -0.147981,
+                                                   -2.071190, 4.434685,  -2.706056};
+                constexpr std::array<double, 6> c2{0.0,       0.042981,  -0.293762,
+                                                   -1.752461, 5.682633,  -3.582633};
+                const double first = polynomial_at(c1, u) + a.front() / length;
+                std::size_t outer = 1;
+                double removed = 2.0 * a.front() * a.front();
+                double weight = 2.0 * first * first;
+                double second = 0.0;
+                if (n > 5) {
+                    const std::size_t one = 1;
+                    second = polynomial_at(c2, u) + a[one] / length;
+                    removed += 2.0 * a[one] * a[one];
+                    weight += 2.0 * second * second;
+                    outer = 2;
+                }
+                const double factor = std::sqrt((squares - removed) / (1.0 - weight));
+                for (std::size_t i = outer; i < half; ++i) {
+                    a[i] /= factor;
+                }
+                a.front() = first;
+                if (outer == 2) {
+                    const std::size_t one = 1;
+                    a[one] = second;
+                }
+            });
+        }
+        return {};
+    };
+    return branch().and_then([&]() -> Result<RankTest> {
+        const double range = s.back() - s.front();
+        double numerator = 0.0;
         for (std::size_t i = 0; i < half; ++i) {
-            const auto q = normal_quantile((static_cast<double>(i) + 0.625) / (dn + 0.25));
-            if (!q) {
-                return make_error<RankTest>(q.error());
+            const std::size_t mirror = n - 1 - i;
+            numerator += a[i] * ((s[mirror] - s[i]) / range);
+        }
+        Values scaled = s;
+        for (double& v : scaled) {
+            v = (v - s.front()) / range;
+        }
+        const auto variance = real_variance(scaled, 0);
+        if (!variance || !(*variance > 0.0)) {
+            return make_error<RankTest>(MathError::overflow);
+        }
+        const double w = std::min(numerator * numerator / (*variance * dn), 1.0);
+        if (n == 3) {
+            const double p = 6.0 / std::numbers::pi *
+                             (std::asin(std::sqrt(w)) - std::asin(std::sqrt(0.75)));
+            return RankTest{w, std::clamp(p, 0.0, 1.0), true};
+        }
+        double y = std::log1p(-w);
+        double mu = 0.0;
+        double sigma = 1.0;
+        if (n <= 11) {
+            const double gamma = -2.273 + 0.459 * dn;
+            if (y >= gamma) {
+                return RankTest{w, 0.0, false};
             }
-            a[i] = -*q;  // positive, decreasing
-            squares += 2.0 * *q * *q;
+            y = -std::log(gamma - y);
+            constexpr std::array<double, 4> c3{0.544, -0.39978, 0.025054, -6.714e-4};
+            constexpr std::array<double, 4> c4{1.3822, -0.77857, 0.062767, -0.0020322};
+            mu = polynomial_at(c3, dn);
+            sigma = std::exp(polynomial_at(c4, dn));
+        } else {
+            const double logn = std::log(dn);
+            constexpr std::array<double, 4> c5{-1.5861, -0.31082, -0.083751, 0.0038915};
+            constexpr std::array<double, 3> c6{-0.4803, -0.082676, 0.0030302};
+            mu = polynomial_at(c5, logn);
+            sigma = std::exp(polynomial_at(c6, logn));
         }
-        const double length = std::sqrt(squares);
-        const double u = 1.0 / std::sqrt(dn);
-        constexpr std::array<double, 6> c1{0.0,       0.221157,  -0.147981,
-                                           -2.071190, 4.434685,  -2.706056};
-        constexpr std::array<double, 6> c2{0.0,       0.042981,  -0.293762,
-                                           -1.752461, 5.682633,  -3.582633};
-        const double first = polynomial_at(c1, u) + a.front() / length;
-        std::size_t outer = 1;
-        double removed = 2.0 * a.front() * a.front();
-        double weight = 2.0 * first * first;
-        double second = 0.0;
-        if (n > 5) {
-            const std::size_t one = 1;
-            second = polynomial_at(c2, u) + a[one] / length;
-            removed += 2.0 * a[one] * a[one];
-            weight += 2.0 * second * second;
-            outer = 2;
-        }
-        const double factor = std::sqrt((squares - removed) / (1.0 - weight));
-        for (std::size_t i = outer; i < half; ++i) {
-            a[i] /= factor;
-        }
-        a.front() = first;
-        if (outer == 2) {
-            const std::size_t one = 1;
-            a[one] = second;
-        }
-    }
-    const double range = s.back() - s.front();
-    double numerator = 0.0;
-    for (std::size_t i = 0; i < half; ++i) {
-        const std::size_t mirror = n - 1 - i;
-        numerator += a[i] * ((s[mirror] - s[i]) / range);
-    }
-    Values scaled = s;
-    for (double& v : scaled) {
-        v = (v - s.front()) / range;
-    }
-    const auto variance = real_variance(scaled, 0);
-    if (!variance || !(*variance > 0.0)) {
-        return make_error<RankTest>(MathError::overflow);
-    }
-    const double w = std::min(numerator * numerator / (*variance * dn), 1.0);
-    if (n == 3) {
-        const double p = 6.0 / std::numbers::pi *
-                         (std::asin(std::sqrt(w)) - std::asin(std::sqrt(0.75)));
-        return RankTest{w, std::clamp(p, 0.0, 1.0), true};
-    }
-    double y = std::log1p(-w);
-    double mu = 0.0;
-    double sigma = 1.0;
-    if (n <= 11) {
-        const double gamma = -2.273 + 0.459 * dn;
-        if (y >= gamma) {
-            return RankTest{w, 0.0, false};
-        }
-        y = -std::log(gamma - y);
-        constexpr std::array<double, 4> c3{0.544, -0.39978, 0.025054, -6.714e-4};
-        constexpr std::array<double, 4> c4{1.3822, -0.77857, 0.062767, -0.0020322};
-        mu = polynomial_at(c3, dn);
-        sigma = std::exp(polynomial_at(c4, dn));
-    } else {
-        const double logn = std::log(dn);
-        constexpr std::array<double, 4> c5{-1.5861, -0.31082, -0.083751, 0.0038915};
-        constexpr std::array<double, 3> c6{-0.4803, -0.082676, 0.0030302};
-        mu = polynomial_at(c5, logn);
-        sigma = std::exp(polynomial_at(c6, logn));
-    }
-    return RankTest{w, 0.5 * std::erfc((y - mu) / (sigma * std::numbers::sqrt2)), false};
+        return RankTest{w, 0.5 * std::erfc((y - mu) / (sigma * std::numbers::sqrt2)), false};
+    });
 }
 
 auto mean_difference(std::span<const double> x, std::span<const double> y) -> double {
@@ -528,49 +533,51 @@ auto permutation_test(std::span<const double> x, std::span<const double> y,
     const bool exact = relabellings <= static_cast<double>(resamples) * (1.0 + 1e-9);
     Values first(k);
     Values second(n - k);
-    if (exact) {
-        std::vector<bool> later(n, true);
-        std::fill_n(later.begin(), k, false);
-        do {
-            auto a = first.begin();
-            auto b = second.begin();
-            for (std::size_t i = 0; i < n; ++i) {
-                *(later[i] ? b++ : a++) = pool[i];
-            }
-            visit(first, second);
-        } while (std::ranges::next_permutation(later).found);
-    } else {
-        Rng rng = Rng::seeded(seed);
-        Values shuffled = pool;
-        for (std::size_t r = 0; r < resamples; ++r) {
-            // Fisher-Yates up to position k.
-            for (std::size_t i = 0; i < k; ++i) {
-                const auto j = rng.next_int(static_cast<std::int64_t>(i),
-                                            static_cast<std::int64_t>(n - 1));
-                if (!j) {
-                    return make_error<Out>(j.error());
+    const auto branch = [&]() -> Result<void> {
+        if (exact) {
+            std::vector<bool> later(n, true);
+            std::fill_n(later.begin(), k, false);
+            do {
+                auto a = first.begin();
+                auto b = second.begin();
+                for (std::size_t i = 0; i < n; ++i) {
+                    *(later[i] ? b++ : a++) = pool[i];
                 }
-                std::swap(shuffled[i], shuffled[static_cast<std::size_t>(*j)]);
-            }
-            const std::span<const double> all{shuffled};
-            visit(all.first(k), all.subspan(k));
+                visit(first, second);
+            } while (std::ranges::next_permutation(later).found);
+        } else {
+            Rng rng = Rng::seeded(seed);
+            Values shuffled = pool;
+            return try_for_each(std::views::iota(0UZ, resamples), [&](std::size_t r) -> Result<void> {
+                // Fisher-Yates up to position k.
+                return try_for_each(std::views::iota(0UZ, k), [&](std::size_t i) -> Result<void> {
+                    return rng.next_int(static_cast<std::int64_t>(i),
+                                                static_cast<std::int64_t>(n - 1)).transform([&](auto j) { std::swap(shuffled[i], shuffled[static_cast<std::size_t>(j)]); });
+                }).transform([&] {
+                    const std::span<const double> all{shuffled};
+                    visit(all.first(k), all.subspan(k));
+                });
+            });
         }
-    }
-    if (!defined) {
-        return make_error<Out>(MathError::undefined_value);
-    }
-    // Equal statistics differ by rounding, which has the scale of the largest ones.
-    const double largest = std::ranges::max(seen, {}, [](double v) { return std::abs(v); });
-    const double slack = 1e-12 * std::max(std::abs(largest), std::abs(observed));
-    const auto count = std::ranges::count_if(seen, [&](double v) {
-        return alternative == Alternative::two_sided ? std::abs(v) >= std::abs(observed) - slack
-               : alternative == Alternative::greater ? v >= observed - slack
-                                                     : v <= observed + slack;
+        return {};
+    };
+    return branch().and_then([&]() -> Result<Out> {
+        if (!defined) {
+            return make_error<Out>(MathError::undefined_value);
+        }
+        // Equal statistics differ by rounding, which has the scale of the largest ones.
+        const double largest = std::ranges::max(seen, {}, [](double v) { return std::abs(v); });
+        const double slack = 1e-12 * std::max(std::abs(largest), std::abs(observed));
+        const auto count = std::ranges::count_if(seen, [&](double v) {
+            return alternative == Alternative::two_sided ? std::abs(v) >= std::abs(observed) - slack
+                   : alternative == Alternative::greater ? v >= observed - slack
+                                                         : v <= observed + slack;
+        });
+        const std::size_t total = seen.size();
+        const double p = exact ? static_cast<double>(count) / static_cast<double>(total)
+                               : static_cast<double>(count + 1) / static_cast<double>(total + 1);
+        return Out{observed, p, exact, total};
     });
-    const std::size_t total = seen.size();
-    const double p = exact ? static_cast<double>(count) / static_cast<double>(total)
-                           : static_cast<double>(count + 1) / static_cast<double>(total + 1);
-    return Out{observed, p, exact, total};
 }
 
 auto bootstrap_interval(std::span<const double> x, const Statistic& statistic, std::uint64_t seed,
@@ -590,91 +597,90 @@ auto bootstrap_interval(std::span<const double> x, const Statistic& statistic, s
     Rng rng = Rng::seeded(seed);
     Values draw(n);
     Values values(resamples);
-    for (double& v : values) {
-        for (double& e : draw) {
-            const auto i = rng.next_int(0, static_cast<std::int64_t>(n - 1));
-            if (!i) {
-                return make_error<Out>(i.error());
+    return try_for_each(values, [&](double& v) -> Result<void> {
+        return try_for_each(draw, [&](double& e) -> Result<void> {
+            return rng.next_int(0, static_cast<std::int64_t>(n - 1)).transform([&](const auto& i) { e = x[static_cast<std::size_t>(i)]; });
+        }).and_then([&]() -> Result<void> {
+            v = statistic(draw);
+            if (!std::isfinite(v)) {
+                return make_error<void>(MathError::undefined_value);
             }
-            e = x[static_cast<std::size_t>(*i)];
+            return {};
+        });
+    }).and_then([&]() -> Result<Out> {
+        std::ranges::sort(values);
+        const auto variance = real_variance(values);
+        if (!variance) {
+            return make_error<Out>(MathError::overflow);
         }
-        v = statistic(draw);
-        if (!std::isfinite(v)) {
-            return make_error<Out>(MathError::undefined_value);
-        }
-    }
-    std::ranges::sort(values);
-    const auto variance = real_variance(values);
-    if (!variance) {
-        return make_error<Out>(MathError::overflow);
-    }
-    out.standard_error = std::sqrt(*variance);
-    const double alpha = 0.5 * (1.0 - confidence);
-    double low = alpha;
-    double high = 1.0 - alpha;
-    if (method == BootstrapMethod::bca) {
-        const auto below = std::ranges::lower_bound(values, out.estimate) - values.begin();
-        const auto through = std::ranges::upper_bound(values, out.estimate) - values.begin();
-        const double share =
-            static_cast<double>(below + through) / (2.0 * static_cast<double>(resamples));
-        const auto z0 = normal_quantile(share);
-        if (!(share > 0.0 && share < 1.0) || !z0) {
-            return make_error<Out>(MathError::undefined_value);
-        }
-        out.bias_correction = *z0;
-        Values jackknife;
-        Values rest(x.begin() + 1, x.end());
-        for (std::size_t i = 0; i < n; ++i) {
-            jackknife.push_back(statistic(rest));
-            if (i + 1 < n) {
-                rest[i] = x[i];
+        out.standard_error = std::sqrt(*variance);
+        const double alpha = 0.5 * (1.0 - confidence);
+        double low = alpha;
+        double high = 1.0 - alpha;
+        if (method == BootstrapMethod::bca) {
+            const auto below = std::ranges::lower_bound(values, out.estimate) - values.begin();
+            const auto through = std::ranges::upper_bound(values, out.estimate) - values.begin();
+            const double share =
+                static_cast<double>(below + through) / (2.0 * static_cast<double>(resamples));
+            const auto z0 = normal_quantile(share);
+            if (!(share > 0.0 && share < 1.0) || !z0) {
+                return make_error<Out>(MathError::undefined_value);
             }
-        }
-        const auto mean = real_mean(jackknife);
-        if (!mean) {
-            return make_error<Out>(MathError::undefined_value);
-        }
-        double cubes = 0.0;
-        double squares = 0.0;
-        for (const double v : jackknife) {
-            const double d = *mean - v;
-            cubes += d * d * d;
-            squares += d * d;
-        }
-        out.acceleration = squares > 0.0 ? cubes / (6.0 * std::pow(squares, 1.5)) : 0.0;
-        const auto adjust = [&](double p) -> std::optional<double> {
-            const auto z = normal_quantile(p);
-            if (!z) {
-                return std::nullopt;
+            out.bias_correction = *z0;
+            Values jackknife;
+            Values rest(x.begin() + 1, x.end());
+            for (std::size_t i = 0; i < n; ++i) {
+                jackknife.push_back(statistic(rest));
+                if (i + 1 < n) {
+                    rest[i] = x[i];
+                }
             }
-            const double sum = out.bias_correction + *z;
-            const double denominator = 1.0 - out.acceleration * sum;
-            if (!(denominator > 0.0)) {
-                return std::nullopt;
+            const auto mean = real_mean(jackknife);
+            if (!mean) {
+                return make_error<Out>(MathError::undefined_value);
             }
-            return 0.5 * std::erfc(-(out.bias_correction + sum / denominator) /
-                                   std::numbers::sqrt2);
-        };
-        const auto a = adjust(alpha);
-        const auto b = adjust(1.0 - alpha);
-        if (!a || !b) {
-            return make_error<Out>(MathError::undefined_value);
+            double cubes = 0.0;
+            double squares = 0.0;
+            for (const double v : jackknife) {
+                const double d = *mean - v;
+                cubes += d * d * d;
+                squares += d * d;
+            }
+            out.acceleration = squares > 0.0 ? cubes / (6.0 * std::pow(squares, 1.5)) : 0.0;
+            const auto adjust = [&](double p) -> std::optional<double> {
+                const auto z = normal_quantile(p);
+                if (!z) {
+                    return std::nullopt;
+                }
+                const double sum = out.bias_correction + *z;
+                const double denominator = 1.0 - out.acceleration * sum;
+                if (!(denominator > 0.0)) {
+                    return std::nullopt;
+                }
+                return 0.5 * std::erfc(-(out.bias_correction + sum / denominator) /
+                                       std::numbers::sqrt2);
+            };
+            const auto a = adjust(alpha);
+            const auto b = adjust(1.0 - alpha);
+            if (!a || !b) {
+                return make_error<Out>(MathError::undefined_value);
+            }
+            low = *a;
+            high = *b;
         }
-        low = *a;
-        high = *b;
-    }
-    out.lower = quantile_of(values, low);
-    out.upper = quantile_of(values, high);
-    if (method == BootstrapMethod::basic) {
-        const double reflected_low = 2.0 * out.estimate - out.upper;
-        out.upper = 2.0 * out.estimate - out.lower;
-        out.lower = reflected_low;
-    }
-    if (!std::isfinite(out.lower) || !std::isfinite(out.upper) ||
-        !std::isfinite(out.standard_error) || !std::isfinite(out.acceleration)) {
-        return make_error<Out>(MathError::overflow);
-    }
-    return out;
+        out.lower = quantile_of(values, low);
+        out.upper = quantile_of(values, high);
+        if (method == BootstrapMethod::basic) {
+            const double reflected_low = 2.0 * out.estimate - out.upper;
+            out.upper = 2.0 * out.estimate - out.lower;
+            out.lower = reflected_low;
+        }
+        if (!std::isfinite(out.lower) || !std::isfinite(out.upper) ||
+            !std::isfinite(out.standard_error) || !std::isfinite(out.acceleration)) {
+            return make_error<Out>(MathError::overflow);
+        }
+        return std::move(out);
+    });
 }
 
 auto kernel_bandwidth(std::span<const double> x, BandwidthRule rule) -> Result<double> {

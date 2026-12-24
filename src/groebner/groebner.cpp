@@ -5,6 +5,7 @@ module nimblecas.groebner;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
@@ -103,16 +104,7 @@ auto to_poly(const MvPoly& f, const Ring& ring) -> Result<Poly> {
 }
 
 auto to_polys(const std::vector<MvPoly>& fs, const Ring& ring) -> Result<std::vector<Poly>> {
-    std::vector<Poly> out;
-    out.reserve(fs.size());
-    for (const auto& f : fs) {
-        auto p = to_poly(f, ring);
-        if (!p) {
-            return make_error<std::vector<Poly>>(p.error());
-        }
-        out.push_back(std::move(*p));
-    }
-    return out;
+    return try_transform(fs, [&](const MvPoly& f) { return to_poly(f, ring); });
 }
 
 auto to_monomial(const Exponents& e, const Ring& ring) -> Monomial {
@@ -220,33 +212,23 @@ auto scale(Poly& p, const BigRational& c) -> void {
     }
 }
 
-auto make_monic(Element& e) -> Result<bool> {
-    const auto inverse = e.poly.back().coeff.reciprocal();
-    if (!inverse) {
-        return make_error<bool>(inverse.error());
-    }
-    scale(e.poly, *inverse);
-    for (auto& h : e.cofactors) {
-        scale(h, *inverse);
-    }
-    return true;
+auto make_monic(Element& e) -> Result<void> {
+    return e.poly.back().coeff.reciprocal().transform([&](const BigRational& inverse) {
+        scale(e.poly, inverse);
+        for (auto& h : e.cofactors) {
+            scale(h, inverse);
+        }
+    });
 }
 
 // target += c * x^m * source, componentwise.
 auto add_scaled_all(std::vector<Poly>& target, const std::vector<Poly>& source,
                     const BigRational& c, const Exponents& m, const Ring& ring, Budget& budget)
-    -> Result<bool> {
-    for (auto&& [t, s] : std::views::zip(target, source)) {
-        if (s.empty()) {
-            continue;
-        }
-        auto sum = add_scaled(t, s, c, m, ring, budget);
-        if (!sum) {
-            return make_error<bool>(sum.error());
-        }
-        t = std::move(*sum);
-    }
-    return true;
+    -> Result<void> {
+    return try_for_each(std::views::zip(target, source), [&](const auto& pair) {
+        auto& [t, s] = pair;
+        return s.empty() ? Result<void>{} : add_scaled(t, s, c, m, ring, budget).transform(assign_to(t));
+    });
 }
 
 // The full remainder of e.poly modulo `basis`, keeping e.poly_original - e.poly expressed in the
@@ -254,152 +236,130 @@ auto add_scaled_all(std::vector<Poly>& target, const std::vector<Poly>& source,
 // that are in the ideal. `skip` leaves one element out.
 auto reduce(Element e, const std::vector<Element>& basis, const Ring& ring, Budget& budget,
             std::optional<std::size_t> skip = std::nullopt) -> Result<Element> {
-    Poly remainder;  // collected from the leading term down
-    while (!e.poly.empty()) {
-        const Term lead = e.poly.back();
-        bool reduced = false;
-        for (std::size_t i = 0; i < basis.size(); ++i) {
-            const Element& g = basis[i];
-            if (skip == i || !divides_exponents(g.poly.back().exp, lead.exp)) {
-                continue;
-            }
-            const auto ratio = lead.coeff.divide(g.poly.back().coeff);
-            if (!ratio) {
-                return make_error<Element>(ratio.error());
-            }
-            const auto c = ratio->negate();
-            const auto m = quotient_of(lead.exp, g.poly.back().exp);
-            auto next = add_scaled(e.poly, g.poly, c, m, ring, budget);
-            if (!next) {
-                return make_error<Element>(next.error());
-            }
-            e.poly = std::move(*next);
-            if (auto ok = add_scaled_all(e.cofactors, g.cofactors, c, m, ring, budget); !ok) {
-                return make_error<Element>(ok.error());
-            }
-            reduced = true;
-            break;
+    // The first element whose leading monomial divides this one.
+    const auto divisor_of = [&](const Exponents& m) {
+        auto at = basis.begin();
+        for (std::size_t i = 0; at != basis.end() && (skip == i || !divides_exponents(at->poly.back().exp, m)); ++i) {
+            ++at;
         }
-        if (!reduced) {
+        return at;
+    };
+    Poly remainder;  // collected from the leading term down
+    const auto step = [&](Element now) -> Result<Element> {
+        Term& lead = now.poly.back();
+        const auto g = divisor_of(lead.exp);
+        if (g == basis.end()) {
             if (!budget.spend(1)) {
                 return make_error<Element>(MathError::not_converged);
             }
-            remainder.push_back(lead);
-            e.poly.pop_back();
+            remainder.push_back(std::move(lead));
+            now.poly.pop_back();
+            return now;
         }
-    }
-    std::ranges::reverse(remainder);
-    e.poly = std::move(remainder);
-    return e;
+        const Term& top = g->poly.back();
+        return lead.coeff.divide(top.coeff).and_then([&](const BigRational& ratio) {
+            const auto c = ratio.negate();
+            const auto m = quotient_of(lead.exp, top.exp);
+            return add_scaled(now.poly, g->poly, c, m, ring, budget)
+                .transform(assign_to(now.poly))
+                .and_then([&] { return add_scaled_all(now.cofactors, g->cofactors, c, m, ring, budget); })
+                .transform([&] { return std::move(now); });
+        });
+    };
+    return try_while(std::move(e), [](const Element& now) { return !now.poly.empty(); }, step).transform([&](Element done) {
+        std::ranges::reverse(remainder);
+        done.poly = std::move(remainder);
+        return done;
+    });
 }
 
 auto s_element(const Element& f, const Element& g, const Ring& ring, Budget& budget)
     -> Result<Element> {
-    const auto l = lcm_of(f.poly.back().exp, g.poly.back().exp);
-    const auto a = f.poly.back().coeff.reciprocal();
-    const auto b = g.poly.back().coeff.reciprocal();
-    if (!a || !b) {
-        return make_error<Element>(MathError::division_by_zero);
-    }
-    const auto mf = quotient_of(l, f.poly.back().exp);
-    const auto mg = quotient_of(l, g.poly.back().exp);
-    auto first = add_scaled({}, f.poly, *a, mf, ring, budget);
-    if (!first) {
-        return make_error<Element>(first.error());
-    }
-    auto both = add_scaled(*first, g.poly, b->negate(), mg, ring, budget);
-    if (!both) {
-        return make_error<Element>(both.error());
-    }
-    Element out{std::move(*both), std::vector<Poly>(f.cofactors.size())};
-    auto ok = add_scaled_all(out.cofactors, f.cofactors, *a, mf, ring, budget);
-    if (ok) {
-        ok = add_scaled_all(out.cofactors, g.cofactors, b->negate(), mg, ring, budget);
-    }
-    if (!ok) {
-        return make_error<Element>(ok.error());
-    }
-    return out;
+    const Term& lead_f = f.poly.back();
+    const Term& lead_g = g.poly.back();
+    const auto l = lcm_of(lead_f.exp, lead_g.exp);
+    const auto mf = quotient_of(l, lead_f.exp);
+    const auto mg = quotient_of(l, lead_g.exp);
+    Element out{{}, std::vector<Poly>(f.cofactors.size())};
+    // out += c x^m h
+    const auto add = [&](const Element& h, const BigRational& c, const Exponents& m) {
+        return add_scaled(out.poly, h.poly, c, m, ring, budget).transform(assign_to(out.poly)).and_then([&] { return add_scaled_all(out.cofactors, h.cofactors, c, m, ring, budget); });
+    };
+    return zip_results(lead_f.coeff.reciprocal(), lead_g.coeff.reciprocal())
+        .and_then(unpacked([&](const BigRational& a, const BigRational& b) { return add(f, a, mf).and_then([&] { return add(g, b.negate(), mg); }); }))
+        .transform([&] { return std::move(out); });
 }
 
-// Buchberger's algorithm: normal selection, the coprime and chain criteria, then reduction.
-auto buchberger(const std::vector<Poly>& generators, const Ring& ring, Budget& budget, bool track)
-    -> Result<std::vector<Element>> {
-    using Basis = std::vector<Element>;
+using Basis = std::vector<Element>;
+
+// The state of Buchberger's algorithm: normal selection, the coprime and the chain criterion.
+class Completion {
+public:
+    Completion(const Ring& ring, Budget& budget) : ring_(ring), budget_(budget) {}
+
+    auto insert(Element e) -> Result<void> {
+        return make_monic(e).transform([&] {
+            const auto n = basis_.size();
+            for (std::size_t i = 0; const Element& other : basis_) {
+                pairs_.push_back(Pair{i, n, lcm_of(other.poly.back().exp, e.poly.back().exp)});
+                pending_.emplace(i++, n);
+            }
+            basis_.push_back(std::move(e));
+        });
+    }
+    // Treats all pairs, those that arise on the way included.
+    auto run() -> Result<void> {
+        return try_while(true, [&](bool) { return !pairs_.empty(); }, [&](bool) { return treat(take()).transform([] { return true; }); }).transform([](bool) {});
+    }
+    [[nodiscard]] auto basis() -> Basis { return std::move(basis_); }
+
+private:
     struct Pair {
         std::size_t i;
         std::size_t j;
         Exponents lcm;
     };
-    Basis basis;
-    std::vector<Pair> pairs;
-    std::set<std::pair<std::size_t, std::size_t>> pending;
-    const auto insert = [&](Element e) -> Result<bool> {
-        if (auto ok = make_monic(e); !ok) {
-            return ok;
-        }
-        const auto n = basis.size();
-        for (std::size_t i = 0; i < n; ++i) {
-            pairs.push_back(Pair{i, n, lcm_of(basis[i].poly.back().exp, e.poly.back().exp)});
-            pending.emplace(i, n);
-        }
-        basis.push_back(std::move(e));
-        return true;
-    };
 
-    for (std::size_t i = 0; i < generators.size(); ++i) {
-        if (generators[i].empty()) {
-            continue;
+    // The pair with the least lcm.
+    auto take() -> Pair {
+        const auto next = std::ranges::min_element(pairs_, [&](const Pair& a, const Pair& b) { return ring_.compare(a.lcm, b.lcm) < 0; });
+        Pair pair = std::move(*next);
+        pairs_.erase(next);
+        pending_.erase({pair.i, pair.j});
+        return pair;
+    }
+    // Whether the S-polynomial is known to reduce to zero.
+    [[nodiscard]] auto is_redundant(const Pair& pair) const -> bool {
+        if (coprime(basis_[pair.i].poly.back().exp, basis_[pair.j].poly.back().exp)) {
+            return true;
         }
-        Element e{generators[i], {}};
-        if (track) {
-            e.cofactors.resize(generators.size());
-            e.cofactors[i] = Poly{Term{Exponents(ring.size(), 0), BigRational::from_int(1)}};
+        const auto links = [&](std::size_t k) {
+            return k != pair.i && k != pair.j && divides_exponents(basis_[k].poly.back().exp, pair.lcm) && !pending_.contains(std::minmax(pair.i, k)) &&
+                   !pending_.contains(std::minmax(pair.j, k));
+        };
+        return std::ranges::any_of(std::views::iota(0UZ, basis_.size()), links);
+    }
+    auto treat(const Pair& pair) -> Result<void> {
+        if (!budget_.spend(basis_.size() + 1)) {
+            return make_error<void>(MathError::not_converged);
         }
-        if (auto ok = insert(std::move(e)); !ok) {
-            return make_error<Basis>(ok.error());
+        if (is_redundant(pair)) {
+            return {};
         }
+        return s_element(basis_[pair.i], basis_[pair.j], ring_, budget_)
+            .and_then([&](Element s) { return reduce(std::move(s), basis_, ring_, budget_); })
+            .and_then([&](Element r) { return r.poly.empty() ? Result<void>{} : insert(std::move(r)); });
     }
 
-    while (!pairs.empty()) {
-        const auto next = std::ranges::min_element(pairs, [&](const Pair& a, const Pair& b) {
-            return ring.compare(a.lcm, b.lcm) < 0;
-        });
-        const Pair pair = std::move(*next);
-        pairs.erase(next);
-        pending.erase({pair.i, pair.j});
-        if (!budget.spend(basis.size() + 1)) {
-            return make_error<Basis>(MathError::not_converged);
-        }
-        if (coprime(basis[pair.i].poly.back().exp, basis[pair.j].poly.back().exp)) {
-            continue;
-        }
-        bool chain = false;
-        for (std::size_t k = 0; k < basis.size() && !chain; ++k) {
-            chain = k != pair.i && k != pair.j &&
-                    divides_exponents(basis[k].poly.back().exp, pair.lcm) &&
-                    !pending.contains(std::minmax(pair.i, k)) &&
-                    !pending.contains(std::minmax(pair.j, k));
-        }
-        if (chain) {
-            continue;
-        }
-        auto s = s_element(basis[pair.i], basis[pair.j], ring, budget);
-        if (!s) {
-            return make_error<Basis>(s.error());
-        }
-        auto r = reduce(std::move(*s), basis, ring, budget);
-        if (!r) {
-            return make_error<Basis>(r.error());
-        }
-        if (!r->poly.empty()) {
-            if (auto ok = insert(std::move(*r)); !ok) {
-                return make_error<Basis>(ok.error());
-            }
-        }
-    }
+    const Ring& ring_;
+    Budget& budget_;
+    Basis basis_;
+    std::vector<Pair> pairs_;
+    std::set<std::pair<std::size_t, std::size_t>> pending_;
+};
 
-    // Keep the elements whose leading monomial no other one divides, then reduce the tails.
+// Keeps the elements whose leading monomial no other one divides, and reduces their tails.
+auto reduced(Basis basis, const Ring& ring, Budget& budget) -> Result<Basis> {
     std::ranges::sort(basis, [&](const Element& a, const Element& b) {
         return ring.compare(a.poly.back().exp, b.poly.back().exp) < 0;
     });
@@ -411,15 +371,29 @@ auto buchberger(const std::vector<Poly>& generators, const Ring& ring, Budget& b
             minimal.push_back(std::move(e));
         }
     }
-    for (std::size_t i = 0; i < minimal.size(); ++i) {
-        auto r = reduce(minimal[i], minimal, ring, budget, i);
-        if (!r) {
-            return make_error<Basis>(r.error());
+    return try_for_each(std::views::iota(0UZ, minimal.size()), [&](std::size_t i) { return reduce(minimal[i], minimal, ring, budget, i).transform(assign_to(minimal[i])); }).transform([&] {
+        std::ranges::reverse(minimal);
+        return std::move(minimal);
+    });
+}
+
+// The reduced basis of the ideal. With `track` each element comes with its expression in the generators.
+auto buchberger(const std::vector<Poly>& generators, const Ring& ring, Budget& budget, bool track)
+    -> Result<Basis> {
+    Completion completion(ring, budget);
+    return try_for_each(std::views::iota(0UZ, generators.size()), [&](std::size_t i) -> Result<void> {
+        if (generators[i].empty()) {
+            return {};
         }
-        minimal[i] = std::move(*r);
-    }
-    std::ranges::reverse(minimal);
-    return minimal;
+        Element e{generators[i], {}};
+        if (track) {
+            e.cofactors.resize(generators.size());
+            e.cofactors[i] = Poly{Term{Exponents(ring.size(), 0), BigRational::from_int(1)}};
+        }
+        return completion.insert(std::move(e));
+    })
+        .and_then([&] { return completion.run(); })
+        .and_then([&] { return reduced(completion.basis(), ring, budget); });
 }
 
 auto polys_of(std::vector<Element> basis) -> std::vector<Poly> {
@@ -432,12 +406,8 @@ auto polys_of(std::vector<Element> basis) -> std::vector<Poly> {
 }
 
 auto basis_in(const std::vector<MvPoly>& generators, const Ring& ring, Budget& budget)
-    -> Result<std::vector<Element>> {
-    auto input = to_polys(generators, ring);
-    if (!input) {
-        return make_error<std::vector<Element>>(input.error());
-    }
-    return buchberger(*input, ring, budget, false);
+    -> Result<Basis> {
+    return to_polys(generators, ring).and_then([&](const std::vector<Poly>& input) { return buchberger(input, ring, budget, false); });
 }
 
 // A variable name that no ring variable has.
@@ -453,28 +423,20 @@ auto fresh(const std::vector<std::string>& used) -> std::string {
 auto eliminate_into(const std::vector<MvPoly>& generators,
                     const std::vector<std::string>& eliminated, const MonomialOrder& order,
                     Budget& budget) -> Result<std::vector<MvPoly>> {
-    using Out = std::vector<MvPoly>;
-    const auto block = make_ring(MonomialOrder::elimination(eliminated, order.variables));
-    const auto target = make_ring(order);
-    if (!block || !target) {
-        return make_error<Out>(MathError::domain_error);
-    }
-    auto basis = basis_in(generators, *block, budget);
-    if (!basis) {
-        return make_error<Out>(basis.error());
-    }
-    Out kept;
-    for (const auto& e : *basis) {
-        const std::span<const std::uint64_t> lead{e.poly.back().exp};
-        if (degree_of(lead.first(eliminated.size())) == 0) {
-            kept.push_back(to_mvpoly(e.poly, *block));
-        }
-    }
-    auto again = basis_in(kept, *target, budget);
-    if (!again) {
-        return make_error<Out>(again.error());
-    }
-    return to_mvpolys(polys_of(std::move(*again)), *target);
+    return zip_results(make_ring(MonomialOrder::elimination(eliminated, order.variables)), make_ring(order)).and_then(unpacked([&](const Ring& block, const Ring& target) {
+        return basis_in(generators, block, budget)
+            .and_then([&](const Basis& basis) {
+                std::vector<MvPoly> kept;
+                for (const auto& e : basis) {
+                    const std::span<const std::uint64_t> lead{e.poly.back().exp};
+                    if (degree_of(lead.first(eliminated.size())) == 0) {
+                        kept.push_back(to_mvpoly(e.poly, block));
+                    }
+                }
+                return basis_in(kept, target, budget);
+            })
+            .transform([&](Basis again) { return to_mvpolys(polys_of(std::move(again)), target); });
+    }));
 }
 
 auto intersect(const std::vector<MvPoly>& a, const std::vector<MvPoly>& b,
@@ -494,22 +456,10 @@ auto intersect(const std::vector<MvPoly>& a, const std::vector<MvPoly>& b,
 // a : g.
 auto quotient_by(const std::vector<MvPoly>& a, const MvPoly& g, const MonomialOrder& order,
                  Budget& budget) -> Result<std::vector<MvPoly>> {
-    using Out = std::vector<MvPoly>;
     if (g.is_zero()) {
-        return Out{MvPoly::one()};
+        return std::vector<MvPoly>{MvPoly::one()};
     }
-    auto common = intersect(a, {g}, order, budget);
-    if (!common) {
-        return common;
-    }
-    for (auto& f : *common) {
-        auto q = exact_divide(f, g);
-        if (!q) {
-            return make_error<Out>(q.error());
-        }
-        f = std::move(*q);
-    }
-    return common;
+    return intersect(a, {g}, order, budget).and_then([&](const std::vector<MvPoly>& common) { return try_transform(common, [&](const MvPoly& f) { return exact_divide(f, g); }); });
 }
 
 auto saturate_by(const std::vector<MvPoly>& a, const MvPoly& g, const MonomialOrder& order,
@@ -525,30 +475,14 @@ template <class Step>
 auto over_generators(const std::vector<MvPoly>& a, const std::vector<MvPoly>& b,
                      const MonomialOrder& order, Budget& budget, const Step& step)
     -> Result<std::vector<MvPoly>> {
-    const auto ring = make_ring(order);
-    if (!ring) {
-        return make_error<std::vector<MvPoly>>(ring.error());
-    }
-    // Reject foreign variables even when b is empty.
-    if (const auto check = to_polys(a, *ring); !check) {
-        return make_error<std::vector<MvPoly>>(check.error());
-    }
-    if (const auto check = to_polys(b, *ring); !check) {
-        return make_error<std::vector<MvPoly>>(check.error());
-    }
-    std::vector<MvPoly> result{MvPoly::one()};
-    for (const auto& g : b) {
-        auto part = step(a, g, order, budget);
-        if (!part) {
-            return part;
-        }
-        auto both = intersect(result, *part, order, budget);
-        if (!both) {
-            return both;
-        }
-        result = std::move(*both);
-    }
-    return result;
+    return make_ring(order)
+        // Reject foreign variables even when b is empty.
+        .and_then([&](const Ring& ring) { return zip_results(to_polys(a, ring), to_polys(b, ring)); })
+        .and_then([&](const auto&) {
+            return try_fold(b, std::vector<MvPoly>{MvPoly::one()}, [&](const std::vector<MvPoly>& so_far, const MvPoly& g) {
+                return step(a, g, order, budget).and_then([&](const std::vector<MvPoly>& part) { return intersect(so_far, part, order, budget); });
+            });
+        });
 }
 
 // --- Zero-dimensional ideals ----------------------------------------------------------------
@@ -611,169 +545,142 @@ struct Quotient {
 
 auto quotient_ring(const std::vector<MvPoly>& generators, const std::vector<std::string>& ring,
                    Budget& budget) -> Result<Quotient> {
-    const auto r = make_ring(MonomialOrder::grevlex(ring));
-    if (!r) {
-        return make_error<Quotient>(r.error());
-    }
-    auto basis = basis_in(generators, *r, budget);
-    if (!basis) {
-        return make_error<Quotient>(basis.error());
-    }
-    if (!zero_dimensional(*basis, *r)) {
-        return make_error<Quotient>(MathError::domain_error);
-    }
-    auto monomials = standard_monomials(*basis, *r, budget);
-    if (!monomials) {
-        return make_error<Quotient>(monomials.error());
-    }
-    return Quotient{*r, std::move(*basis), std::move(*monomials)};
+    return make_ring(MonomialOrder::grevlex(ring)).and_then([&](const Ring& r) {
+        return basis_in(generators, r, budget).and_then([&](Basis basis) {
+            return (zero_dimensional(basis, r) ? standard_monomials(basis, r, budget) : make_error<std::vector<Exponents>>(MathError::domain_error))
+                .transform([&](std::vector<Exponents> monomials) { return Quotient{r, std::move(basis), std::move(monomials)}; });
+        });
+    });
 }
 
 // The monic polynomial of least degree in variable v that lies in the ideal.
 auto minimal_polynomial(const Quotient& q, std::size_t v, Budget& budget)
     -> Result<BigRationalPoly> {
+    // value = the sum of powers[k] x^k modulo the ideal
     struct Row {
         Poly value;
-        std::vector<BigRational> powers;  // value = sum powers[k] x^k modulo the ideal
+        std::vector<BigRational> powers;
     };
     const Exponents one(q.ring.size(), 0);
     Exponents x = one;
     x[v] = 1;
-    std::vector<Row> rows;
-    Element power{{Term{one, BigRational::from_int(1)}}, {}};
-    for (std::size_t degree = 0; degree <= q.monomials.size(); ++degree) {
-        auto normal = reduce(power, q.basis, q.ring, budget);
-        if (!normal) {
-            return make_error<BigRationalPoly>(normal.error());
-        }
-        std::vector<BigRational> powers(degree + 1);
-        powers.back() = BigRational::from_int(1);
-        Poly value = normal->poly;
-        while (!value.empty()) {
-            const auto row = std::ranges::find_if(rows, [&](const Row& r) {
-                return r.value.back().exp == value.back().exp;
-            });
-            if (row == rows.end()) {
-                break;
-            }
-            const auto ratio = value.back().coeff.divide(row->value.back().coeff);
-            if (!ratio) {
-                return make_error<BigRationalPoly>(ratio.error());
-            }
-            const auto c = ratio->negate();
-            auto next = add_scaled(value, row->value, c, one, q.ring, budget);
-            if (!next) {
-                return make_error<BigRationalPoly>(next.error());
-            }
-            value = std::move(*next);
-            for (auto&& [mine, theirs] :
-                 std::views::zip(std::span{powers}.first(row->powers.size()), row->powers)) {
+    std::vector<Row> rows;  // with different leading monomials
+    const auto row_for = [&](const Poly& value) {
+        return value.empty() ? rows.end() : std::ranges::find_if(rows, [&](const Row& r) { return r.value.back().exp == value.back().exp; });
+    };
+    // Removes the leading term of `now`, for which there is a row.
+    const auto eliminated = [&](Row now) {
+        const Row& row = *row_for(now.value);
+        return now.value.back().coeff.divide(row.value.back().coeff).and_then([&](const BigRational& ratio) {
+            const auto c = ratio.negate();
+            for (const auto& [mine, theirs] : std::views::zip(now.powers, row.powers)) {
                 mine = mine.add(theirs.multiply(c));
             }
-        }
-        if (value.empty()) {
-            return BigRationalPoly::from_coeffs(std::move(powers));
-        }
-        rows.push_back(Row{std::move(value), std::move(powers)});
-        auto times_x = add_scaled({}, normal->poly, BigRational::from_int(1), x, q.ring, budget);
-        if (!times_x) {
-            return make_error<BigRationalPoly>(times_x.error());
-        }
-        power.poly = std::move(*times_x);
-    }
-    return make_error<BigRationalPoly>(MathError::domain_error);
+            return add_scaled(now.value, row.value, c, one, q.ring, budget).transform(assign_to(now.value)).transform([&] { return std::move(now); });
+        });
+    };
+    // The normal form of the next power; the polynomial once it depends on the lower ones.
+    Element power{{Term{one, BigRational::from_int(1)}}, {}};
+    const auto next = [&](std::size_t degree) {
+        using Found = std::optional<BigRationalPoly>;
+        return reduce(power, q.basis, q.ring, budget).and_then([&](const Element& normal) {
+            std::vector<BigRational> powers(degree + 1);
+            powers.back() = BigRational::from_int(1);
+            return try_while(Row{normal.poly, std::move(powers)}, [&](const Row& now) { return row_for(now.value) != rows.end(); }, eliminated).and_then([&](Row now) -> Result<Found> {
+                if (now.value.empty()) {
+                    return Found{BigRationalPoly::from_coeffs(std::move(now.powers))};
+                }
+                rows.push_back(std::move(now));
+                return add_scaled({}, normal.poly, BigRational::from_int(1), x, q.ring, budget).transform(assign_to(power.poly)).transform([] { return Found{}; });
+            });
+        });
+    };
+    return try_find_first(std::views::iota(0UZ, q.monomials.size() + 1), next).and_then([](std::optional<BigRationalPoly> found) {
+        return found ? Result<BigRationalPoly>{*std::move(found)} : make_error<BigRationalPoly>(MathError::domain_error);
+    });
 }
 
 auto floor_of(const BigRational& r) -> Result<BigInt> {
-    auto parts = r.numerator().divmod(r.denominator());
-    if (!parts) {
-        return make_error<BigInt>(parts.error());
-    }
     // divmod truncates toward zero.
-    return parts->second.is_negative() ? parts->first - BigInt::from_u64(1) : parts->first;
+    return r.numerator().divmod(r.denominator()).transform([](const auto& parts) { return parts.second.is_negative() ? parts.first - BigInt::from_u64(1) : parts.first; });
+}
+
+// The leading coefficient, without sign, of the primitive integer polynomial that is a multiple of p.
+auto primitive_leading(const BigRationalPoly& p) -> Result<BigInt> {
+    // the least common multiple of the denominators
+    return try_fold(p.coefficients(), BigInt::from_u64(1), [](const BigInt& lcm, const BigRational& c) {
+        return lcm.divide(BigInt::gcd(lcm, c.denominator())).transform([&](const BigInt& part) { return part * c.denominator(); });
+    }).and_then([&](const BigInt& lcm) {
+        const auto scaled = p.scale(BigRational::from_bigint(lcm));
+        BigInt content;
+        for (const auto& c : scaled.coefficients()) {
+            content = BigInt::gcd(content, c.numerator().abs());
+        }
+        return scaled.leading_coefficient().numerator().abs().divide(content);
+    });
+}
+
+// The root of p in the interval, if it is a multiple of 1 / l. p has one root there, a simple one.
+auto rational_root_in(const BigRationalPoly& p, const RootInterval& interval, const BigInt& l) -> Result<std::optional<BigRational>> {
+    using Root = std::optional<BigRational>;
+    struct Search {
+        BigRational lo;
+        BigRational hi;
+        Root root = std::nullopt;
+    };
+    const auto width = BigRational::make(BigInt::from_u64(1), l * BigInt::from_u64(2));
+    const auto half = BigRational::make(BigInt::from_u64(1), BigInt::from_u64(2));
+    // p keeps the sign of p(hi) from the root to hi: bisect on the sign alone, which is far cheaper than counting
+    // with the Sturm sequence again.
+    const auto bisected = [&](int sign_at_hi, Search s) {
+        return (half * s.lo.add(s.hi)).and_then([&](const BigRational& middle) {
+            return p.evaluate(middle).transform([&](const BigRational& value) {
+                if (value.is_zero()) {
+                    s.root = middle;
+                } else {
+                    (value.sign() == sign_at_hi ? s.hi : s.lo) = middle;
+                }
+                return std::move(s);
+            });
+        });
+    };
+    // The only multiple of 1 / l in an interval narrower than that.
+    const auto candidate = [&](Search s) -> Result<Root> {
+        if (s.root) {
+            return std::move(s.root);
+        }
+        return floor_of(s.hi.multiply(BigRational::from_bigint(l))).and_then([&](const BigInt& k) { return BigRational::make(k, l); }).and_then([&](const BigRational& c) {
+            return p.evaluate(c).transform([&](const BigRational& value) { return value.is_zero() && s.lo < c ? Root{c} : Root{}; });
+        });
+    };
+    return p.evaluate(interval.hi).and_then([&](const BigRational& at_hi) -> Result<Root> {
+        if (at_hi.is_zero()) {
+            return Root{interval.hi};
+        }
+        return width.and_then([&](const BigRational& narrow) {
+            return try_while(Search{interval.lo, interval.hi}, [&](const Search& s) { return !s.root && narrow < s.hi.subtract(s.lo); },
+                             [&](Search s) { return bisected(at_hi.sign(), std::move(s)); });
+        }).and_then(candidate);
+    });
 }
 
 // The distinct rational roots of the square-free p. A rational root of an integer polynomial with leading
 // coefficient L is k / L, so an isolating interval narrower than 1 / L holds one candidate.
 auto rational_roots_of(const BigRationalPoly& p) -> Result<std::vector<BigRational>> {
-    using Out = std::vector<BigRational>;
     if (p.degree() < 1) {
-        return Out{};
+        return std::vector<BigRational>{};
     }
-    BigInt lead = BigInt::from_u64(1);
-    for (const auto& c : p.coefficients()) {
-        const auto part = lead.divide(BigInt::gcd(lead, c.denominator()));
-        if (!part) {
-            return make_error<Out>(part.error());
-        }
-        lead = *part * c.denominator();
-    }
-    const auto scaled = p.scale(BigRational::from_bigint(lead));
-    BigInt content;
-    for (const auto& c : scaled.coefficients()) {
-        content = BigInt::gcd(content, c.numerator().abs());
-    }
-    const auto l = scaled.leading_coefficient().numerator().abs().divide(content);
-    if (!l) {
-        return make_error<Out>(l.error());
-    }
-    const auto width = BigRational::make(BigInt::from_u64(1), *l * BigInt::from_u64(2));
-    const auto half = *BigRational::from_int(1).divide(BigRational::from_int(2));
-    const auto intervals = isolate_real_roots(p);
-    if (!width || !intervals) {
-        return make_error<Out>(!width ? width.error() : intervals.error());
-    }
-    Out out;
-    for (const auto& interval : *intervals) {
-        // p is square-free, so it keeps the sign of p(hi) from the root to hi: bisect on the
-        // sign alone, which is far cheaper than counting with the Sturm sequence again.
-        BigRational lo = interval.lo;
-        BigRational hi = interval.hi;
-        const auto at_hi = p.evaluate(hi);
-        if (!at_hi) {
-            return make_error<Out>(at_hi.error());
-        }
-        if (at_hi->is_zero()) {
-            out.push_back(std::move(hi));
-            continue;
-        }
-        std::optional<BigRational> root;
-        while (!root && *width < hi.subtract(lo)) {
-            const auto middle = lo.add(hi).multiply(half);
-            const auto value = p.evaluate(middle);
-            if (!value) {
-                return make_error<Out>(value.error());
-            }
-            if (value->is_zero()) {
-                root = middle;
-            } else if (value->sign() == at_hi->sign()) {
-                hi = middle;
-            } else {
-                lo = middle;
+    return primitive_leading(p).and_then([&](const BigInt& l) {
+        return isolate_real_roots(p).and_then([&](const auto& intervals) { return try_transform(intervals, [&](const RootInterval& i) { return rational_root_in(p, i, l); }); });
+    }).transform([](const std::vector<std::optional<BigRational>>& found) {
+        std::vector<BigRational> roots;
+        for (const auto& root : found) {
+            if (root) {
+                roots.push_back(*root);
             }
         }
-        if (!root) {
-            const auto k = floor_of(hi.multiply(BigRational::from_bigint(*l)));
-            if (!k) {
-                return make_error<Out>(k.error());
-            }
-            const auto candidate = BigRational::make(*k, *l);
-            if (!candidate) {
-                return make_error<Out>(candidate.error());
-            }
-            const auto value = p.evaluate(*candidate);
-            if (!value) {
-                return make_error<Out>(value.error());
-            }
-            if (value->is_zero() && lo < *candidate) {
-                root = *candidate;
-            }
-        }
-        if (root) {
-            out.push_back(std::move(*root));
-        }
-    }
-    return out;
+        return roots;
+    });
 }
 
 auto as_mvpoly(const BigRationalPoly& p, const std::string& variable) -> MvPoly {
@@ -804,145 +711,93 @@ auto MonomialOrder::elimination(std::vector<std::string> eliminated,
 }
 
 auto leading_term(const MvPoly& f, const MonomialOrder& order) -> Result<MvTerm> {
-    const auto ring = make_ring(order);
-    if (!ring) {
-        return make_error<MvTerm>(ring.error());
-    }
-    const auto p = to_poly(f, *ring);
-    if (!p || p->empty()) {
-        return make_error<MvTerm>(!p ? p.error() : MathError::domain_error);
-    }
-    return MvTerm{to_monomial(p->back().exp, *ring), p->back().coeff};
+    return make_ring(order).and_then([&](const Ring& ring) {
+        return to_poly(f, ring).and_then([&](const Poly& p) {
+            return p.empty() ? make_error<MvTerm>(MathError::domain_error) : Result<MvTerm>{MvTerm{to_monomial(p.back().exp, ring), p.back().coeff}};
+        });
+    });
 }
 
 auto divide(const MvPoly& f, const std::vector<MvPoly>& divisors, const MonomialOrder& order,
             Limits limits) -> Result<Division> {
-    const auto ring = make_ring(order);
-    if (!ring) {
-        return make_error<Division>(ring.error());
-    }
-    auto dividend = to_poly(f, *ring);
-    auto input = to_polys(divisors, *ring);
-    if (!dividend || !input) {
-        return make_error<Division>(!dividend ? dividend.error() : input.error());
-    }
-    std::vector<Element> basis;
-    for (std::size_t i = 0; i < input->size(); ++i) {
-        if ((*input)[i].empty()) {
-            return make_error<Division>(MathError::division_by_zero);
-        }
-        // The cofactor of divisor i is minus one, so that reduction collects the quotients.
-        Element e{std::move((*input)[i]), std::vector<Poly>(input->size())};
-        e.cofactors[i] = Poly{Term{Exponents(ring->size(), 0), BigRational::from_int(-1)}};
-        basis.push_back(std::move(e));
-    }
-    Budget budget{limits.max_work};
-    auto r = reduce(Element{std::move(*dividend), std::vector<Poly>(basis.size())}, basis, *ring,
-                    budget);
-    if (!r) {
-        return make_error<Division>(r.error());
-    }
-    return Division{to_mvpolys(r->cofactors, *ring), to_mvpoly(r->poly, *ring)};
+    return make_ring(order).and_then([&](const Ring& ring) {
+        return zip_results(to_poly(f, ring), to_polys(divisors, ring)).and_then(unpacked([&](Poly dividend, std::vector<Poly> input) {
+            if (std::ranges::any_of(input, [](const Poly& p) { return p.empty(); })) {
+                return make_error<Division>(MathError::division_by_zero);
+            }
+            Basis basis;
+            for (std::size_t i = 0; Poly& divisor : input) {
+                // The cofactor of divisor i is minus one, so that reduction collects the quotients.
+                Element e{std::move(divisor), std::vector<Poly>(input.size())};
+                e.cofactors[i++] = Poly{Term{Exponents(ring.size(), 0), BigRational::from_int(-1)}};
+                basis.push_back(std::move(e));
+            }
+            Budget budget{limits.max_work};
+            return reduce(Element{std::move(dividend), std::vector<Poly>(basis.size())}, basis, ring, budget).transform([&](const Element& r) {
+                return Division{to_mvpolys(r.cofactors, ring), to_mvpoly(r.poly, ring)};
+            });
+        }));
+    });
 }
 
 auto s_polynomial(const MvPoly& f, const MvPoly& g, const MonomialOrder& order) -> Result<MvPoly> {
-    const auto ring = make_ring(order);
-    if (!ring) {
-        return make_error<MvPoly>(ring.error());
-    }
-    auto a = to_poly(f, *ring);
-    auto b = to_poly(g, *ring);
-    if (!a || !b) {
-        return make_error<MvPoly>(!a ? a.error() : b.error());
-    }
-    if (a->empty() || b->empty()) {
-        return make_error<MvPoly>(MathError::domain_error);
-    }
-    Budget budget{Limits{}.max_work};
-    auto s = s_element(Element{std::move(*a), {}}, Element{std::move(*b), {}}, *ring, budget);
-    if (!s) {
-        return make_error<MvPoly>(s.error());
-    }
-    return to_mvpoly(s->poly, *ring);
+    return make_ring(order).and_then([&](const Ring& ring) {
+        return zip_results(to_poly(f, ring), to_poly(g, ring)).and_then(unpacked([&](Poly a, Poly b) {
+            if (a.empty() || b.empty()) {
+                return make_error<MvPoly>(MathError::domain_error);
+            }
+            Budget budget{Limits{}.max_work};
+            return s_element(Element{std::move(a), {}}, Element{std::move(b), {}}, ring, budget).transform([&](const Element& s) { return to_mvpoly(s.poly, ring); });
+        }));
+    });
 }
 
 auto groebner_basis(const std::vector<MvPoly>& generators, const MonomialOrder& order,
                     Limits limits) -> Result<std::vector<MvPoly>> {
-    const auto ring = make_ring(order);
-    if (!ring) {
-        return make_error<std::vector<MvPoly>>(ring.error());
-    }
-    Budget budget{limits.max_work};
-    auto basis = basis_in(generators, *ring, budget);
-    if (!basis) {
-        return make_error<std::vector<MvPoly>>(basis.error());
-    }
-    return to_mvpolys(polys_of(std::move(*basis)), *ring);
+    return make_ring(order).and_then([&](const Ring& ring) {
+        Budget budget{limits.max_work};
+        return basis_in(generators, ring, budget).transform([&](Basis basis) { return to_mvpolys(polys_of(std::move(basis)), ring); });
+    });
 }
 
 auto ideal_member(const MvPoly& f, const std::vector<MvPoly>& generators,
                   const MonomialOrder& order, Limits limits) -> Result<bool> {
-    const auto ring = make_ring(order);
-    if (!ring) {
-        return make_error<bool>(ring.error());
-    }
-    auto p = to_poly(f, *ring);
-    if (!p) {
-        return make_error<bool>(p.error());
-    }
-    Budget budget{limits.max_work};
-    const auto basis = basis_in(generators, *ring, budget);
-    if (!basis) {
-        return make_error<bool>(basis.error());
-    }
-    const auto r = reduce(Element{std::move(*p), {}}, *basis, *ring, budget);
-    if (!r) {
-        return make_error<bool>(r.error());
-    }
-    return r->poly.empty();
+    return make_ring(order).and_then([&](const Ring& ring) {
+        return to_poly(f, ring).and_then([&](Poly p) {
+            Budget budget{limits.max_work};
+            return basis_in(generators, ring, budget)
+                .and_then([&](const Basis& basis) { return reduce(Element{std::move(p), {}}, basis, ring, budget); })
+                .transform([](const Element& r) { return r.poly.empty(); });
+        });
+    });
 }
 
 auto membership_certificate(const MvPoly& f, const std::vector<MvPoly>& generators,
                             const MonomialOrder& order, Limits limits)
     -> Result<std::optional<std::vector<MvPoly>>> {
-    using Out = std::optional<std::vector<MvPoly>>;
-    const auto ring = make_ring(order);
-    if (!ring) {
-        return make_error<Out>(ring.error());
-    }
-    auto p = to_poly(f, *ring);
-    auto input = to_polys(generators, *ring);
-    if (!p || !input) {
-        return make_error<Out>(!p ? p.error() : input.error());
-    }
-    Budget budget{limits.max_work};
-    const auto basis = buchberger(*input, *ring, budget, true);
-    if (!basis) {
-        return make_error<Out>(basis.error());
-    }
-    // Reduction subtracts multiples of the cofactors, so the certificate is their negation.
-    auto r = reduce(Element{std::move(*p), std::vector<Poly>(generators.size())}, *basis, *ring,
-                    budget);
-    if (!r) {
-        return make_error<Out>(r.error());
-    }
-    if (!r->poly.empty()) {
-        return Out{};
-    }
-    for (auto& h : r->cofactors) {
-        scale(h, BigRational::from_int(-1));
-    }
-    return Out{to_mvpolys(r->cofactors, *ring)};
+    using Certificate = std::optional<std::vector<MvPoly>>;
+    return make_ring(order).and_then([&](const Ring& ring) {
+        return zip_results(to_poly(f, ring), to_polys(generators, ring)).and_then(unpacked([&](Poly p, const std::vector<Poly>& input) {
+            Budget budget{limits.max_work};
+            return buchberger(input, ring, budget, true)
+                .and_then([&](const Basis& basis) { return reduce(Element{std::move(p), std::vector<Poly>(generators.size())}, basis, ring, budget); })
+                .transform([&](Element r) {
+                    if (!r.poly.empty()) {
+                        return Certificate{};
+                    }
+                    // Reduction subtracts multiples of the cofactors, so the certificate is their negation.
+                    for (auto& h : r.cofactors) {
+                        scale(h, BigRational::from_int(-1));
+                    }
+                    return Certificate{to_mvpolys(r.cofactors, ring)};
+                });
+        }));
+    });
 }
 
 auto ideal_equal(const std::vector<MvPoly>& a, const std::vector<MvPoly>& b,
                  const MonomialOrder& order, Limits limits) -> Result<bool> {
-    const auto first = groebner_basis(a, order, limits);
-    const auto second = groebner_basis(b, order, limits);
-    if (!first || !second) {
-        return make_error<bool>(!first ? first.error() : second.error());
-    }
-    return *first == *second;
+    return zip_results(groebner_basis(a, order, limits), groebner_basis(b, order, limits)).transform(unpacked(std::equal_to{}));
 }
 
 auto eliminate(const std::vector<MvPoly>& generators, const std::vector<std::string>& eliminated,
@@ -1004,30 +859,17 @@ auto radical_member(const MvPoly& f, const std::vector<MvPoly>& generators,
     extended.push_back(MvPoly::one() - MvPoly::variable(name) * f);
     auto variables = ring;
     variables.push_back(name);
-    const auto basis = groebner_basis(extended, MonomialOrder::grevlex(variables), limits);
-    if (!basis) {
-        return make_error<bool>(basis.error());
-    }
-    return basis->size() == 1 && basis->front() == MvPoly::one();
+    return groebner_basis(extended, MonomialOrder::grevlex(variables), limits).transform([](const std::vector<MvPoly>& basis) {
+        return basis.size() == 1 && basis.front() == MvPoly::one();
+    });
 }
 
-auto ideal_dimension(const std::vector<MvPoly>& generators, const std::vector<std::string>& ring,
-                     Limits limits) -> Result<std::int64_t> {
-    const auto r = make_ring(MonomialOrder::grevlex(ring));
-    if (!r) {
-        return make_error<std::int64_t>(r.error());
-    }
-    if (ring.size() > 20) {
-        return make_error<std::int64_t>(MathError::not_implemented);
-    }
-    Budget budget{limits.max_work};
-    const auto basis = basis_in(generators, *r, budget);
-    if (!basis) {
-        return make_error<std::int64_t>(basis.error());
-    }
-    // The largest set of variables that contains the support of no leading monomial.
+namespace {
+
+// The size of the largest set of variables that contains the support of no leading monomial; -1 when there is none.
+auto dimension_of(const Basis& basis, std::size_t variables) -> std::int64_t {
     std::vector<std::uint32_t> supports;
-    for (const auto& e : *basis) {
+    for (const auto& e : basis) {
         std::uint32_t support = 0;
         std::uint32_t bit = 1;
         for (const auto power : e.poly.back().exp) {
@@ -1037,7 +879,7 @@ auto ideal_dimension(const std::vector<MvPoly>& generators, const std::vector<st
         supports.push_back(support);
     }
     std::int64_t best = -1;
-    for (std::uint32_t set = 0; set < (std::uint32_t{1} << ring.size()); ++set) {
+    for (std::uint32_t set = 0; set < (std::uint32_t{1} << variables); ++set) {
         if (std::popcount(set) > best &&
             std::ranges::none_of(supports,
                                  [&](std::uint32_t s) { return (s & set) == s; })) {
@@ -1047,18 +889,24 @@ auto ideal_dimension(const std::vector<MvPoly>& generators, const std::vector<st
     return best;
 }
 
+}  // namespace
+
+auto ideal_dimension(const std::vector<MvPoly>& generators, const std::vector<std::string>& ring,
+                     Limits limits) -> Result<std::int64_t> {
+    return make_ring(MonomialOrder::grevlex(ring)).and_then([&](const Ring& r) {
+        Budget budget{limits.max_work};
+        return (ring.size() > 20 ? make_error<Basis>(MathError::not_implemented) : basis_in(generators, r, budget)).transform([&](const Basis& basis) {
+            return dimension_of(basis, ring.size());
+        });
+    });
+}
+
 auto quotient_basis(const std::vector<MvPoly>& generators, const std::vector<std::string>& ring,
                     Limits limits) -> Result<std::vector<MvPoly>> {
     Budget budget{limits.max_work};
-    const auto q = quotient_ring(generators, ring, budget);
-    if (!q) {
-        return make_error<std::vector<MvPoly>>(q.error());
-    }
-    std::vector<MvPoly> out;
-    for (const auto& m : q->monomials) {
-        out.push_back(to_mvpoly(Poly{Term{m, BigRational::from_int(1)}}, q->ring));
-    }
-    return out;
+    return quotient_ring(generators, ring, budget).transform([](const Quotient& q) {
+        return q.monomials | std::views::transform([&](const Exponents& m) { return to_mvpoly(Poly{Term{m, BigRational::from_int(1)}}, q.ring); }) | std::ranges::to<std::vector>();
+    });
 }
 
 auto multiplication_matrix(const std::string& variable, const std::vector<MvPoly>& generators,
@@ -1068,118 +916,117 @@ auto multiplication_matrix(const std::string& variable, const std::vector<MvPoly
     if (at == ring.end()) {
         return make_error<BigMatrix>(MathError::domain_error);
     }
-    Budget budget{limits.max_work};
-    const auto q = quotient_ring(generators, ring, budget);
-    if (!q) {
-        return make_error<BigMatrix>(q.error());
-    }
-    const auto n = q->monomials.size();
-    if (n == 0) {
-        return BigMatrix{};
-    }
-    if (!budget.spend(n * n)) {
-        return make_error<BigMatrix>(MathError::not_converged);
-    }
     Exponents x(ring.size(), 0);
     x[static_cast<std::size_t>(std::distance(ring.begin(), at))] = 1;
-    std::vector<std::vector<BigRational>> rows(n, std::vector<BigRational>(n));
-    std::size_t column = 0;
-    for (const auto& m : q->monomials) {
-        const auto image = reduce(Element{{Term{product_of(m, x), BigRational::from_int(1)}}, {}},
-                                  q->basis, q->ring, budget);
-        if (!image) {
-            return make_error<BigMatrix>(image.error());
+    Budget budget{limits.max_work};
+    return quotient_ring(generators, ring, budget).and_then([&](const Quotient& q) -> Result<BigMatrix> {
+        const auto n = q.monomials.size();
+        if (n == 0) {
+            return BigMatrix{};
         }
-        auto row = rows.begin();
-        auto term = image->poly.begin();
-        for (const auto& b : q->monomials) {
-            if (term != image->poly.end() && term->exp == b) {
-                (*row)[column] = (term++)->coeff;
-            }
-            ++row;
+        if (!budget.spend(n * n)) {
+            return make_error<BigMatrix>(MathError::not_converged);
         }
-        ++column;
-    }
-    return BigMatrix::from_rows(std::move(rows));
+        std::vector<std::vector<BigRational>> rows(n, std::vector<BigRational>(n));
+        // The coordinates of x times the monomial of a column. The terms and the monomials have the same order.
+        const auto fill = [&](std::size_t column) {
+            return reduce(Element{{Term{product_of(q.monomials[column], x), BigRational::from_int(1)}}, {}}, q.basis, q.ring, budget).transform([&](const Element& image) {
+                auto term = image.poly.begin();
+                for (const auto& [row, monomial] : std::views::zip(rows, q.monomials)) {
+                    if (term != image.poly.end() && term->exp == monomial) {
+                        row[column] = (term++)->coeff;
+                    }
+                }
+            });
+        };
+        return try_for_each(std::views::iota(0UZ, n), fill).and_then([&] { return BigMatrix::from_rows(std::move(rows)); });
+    });
 }
+
+namespace {
+
+// The polynomial in one variable that all solutions satisfy, without its repeated factors, and its rational roots.
+struct Coordinate {
+    BigRationalPoly eliminant;
+    BigRationalPoly square_free;
+    std::vector<BigRational> roots;
+};
+auto coordinate(const Quotient& q, std::size_t v, Budget& budget) -> Result<Coordinate> {
+    return minimal_polynomial(q, v, budget).and_then([](BigRationalPoly p) {
+        return p.gcd(p.derivative()).and_then([&](const BigRationalPoly& common) { return p.divide(common); }).and_then([&](auto division) {
+            return rational_roots_of(division.quotient).transform([&](std::vector<BigRational> roots) {
+                return Coordinate{std::move(p), std::move(division.quotient), std::move(roots)};
+            });
+        });
+    });
+}
+
+// The points with rational coordinates among the roots at which all generators vanish, tried one variable after the other.
+auto rational_points(const std::vector<MvPoly>& generators, const std::vector<std::string>& ring, const std::vector<Coordinate>& coordinates, Budget& budget)
+    -> Result<std::vector<std::vector<BigRational>>> {
+    using Point = std::unordered_map<std::string, BigRational>;
+    const auto vanish_so_far = [&](const Point& point) {
+        return std::ranges::none_of(generators, [&](const MvPoly& g) {
+            const auto at = g.evaluate(point);  // an error: not all variables are set yet
+            return at && !at->is_zero();
+        });
+    };
+    std::vector<Point> points(1);
+    for (const auto& [name, coordinate] : std::views::zip(ring, coordinates)) {
+        std::vector<Point> longer;
+        for (const Point& point : points) {
+            for (const BigRational& value : coordinate.roots) {
+                if (!budget.spend(generators.size() + 1)) {
+                    return make_error<std::vector<std::vector<BigRational>>>(MathError::not_converged);
+                }
+                auto next = point;
+                next.emplace(name, value);
+                if (vanish_so_far(next)) {
+                    longer.push_back(std::move(next));
+                }
+            }
+        }
+        points = std::move(longer);
+    }
+    auto out = points | std::views::transform([&](const Point& point) {
+                   return ring | std::views::transform([&](const std::string& name) { return point.at(name); }) | std::ranges::to<std::vector>();
+               }) |
+               std::ranges::to<std::vector>();
+    std::ranges::sort(out);
+    return out;
+}
+
+}  // namespace
 
 auto solve_system(const std::vector<MvPoly>& generators, const std::vector<std::string>& ring,
                   Limits limits) -> Result<ZeroDimensionalSolutions> {
     using Out = ZeroDimensionalSolutions;
     Budget budget{limits.max_work};
-    const auto q = quotient_ring(generators, ring, budget);
-    if (!q) {
-        return make_error<Out>(q.error());
-    }
-    Out out;
-    out.with_multiplicity = q->monomials.size();
-    if (q->monomials.empty()) {
-        out.eliminants.assign(ring.size(),
-                              BigRationalPoly::constant(BigRational::from_int(1)));
-        return out;
-    }
-    std::vector<std::vector<BigRational>> roots;
-    // Adding the square-free part of every eliminant gives the radical (Seidenberg), whose
-    // quotient dimension is the number of distinct solutions.
-    auto radical = generators;
-    for (std::size_t v = 0; v < ring.size(); ++v) {
-        auto p = minimal_polynomial(*q, v, budget);
-        if (!p) {
-            return make_error<Out>(p.error());
+    return quotient_ring(generators, ring, budget).and_then([&](const Quotient& q) -> Result<Out> {
+        Out out;
+        out.with_multiplicity = q.monomials.size();
+        if (q.monomials.empty()) {
+            out.eliminants.assign(ring.size(),
+                                  BigRationalPoly::constant(BigRational::from_int(1)));
+            return out;
         }
-        const auto common = p->gcd(p->derivative());
-        if (!common) {
-            return make_error<Out>(common.error());
-        }
-        const auto square_free = p->divide(*common);
-        if (!square_free) {
-            return make_error<Out>(square_free.error());
-        }
-        radical.push_back(as_mvpoly(square_free->quotient, ring[v]));
-        auto found = rational_roots_of(square_free->quotient);
-        if (!found) {
-            return make_error<Out>(found.error());
-        }
-        roots.push_back(std::move(*found));
-        out.eliminants.push_back(std::move(*p));
-    }
-    const auto reduced = quotient_ring(radical, ring, budget);
-    if (!reduced) {
-        return make_error<Out>(reduced.error());
-    }
-    out.distinct = reduced->monomials.size();
-
-    // Try the combinations of rational coordinates, one variable at a time.
-    std::vector<std::unordered_map<std::string, BigRational>> partial(1);
-    for (std::size_t v = 0; v < ring.size(); ++v) {
-        decltype(partial) longer;
-        for (const auto& point : partial) {
-            for (const auto& value : roots[v]) {
-                if (!budget.spend(generators.size() + 1)) {
-                    return make_error<Out>(MathError::not_converged);
-                }
-                auto next = point;
-                next.emplace(ring[v], value);
-                const bool fails = std::ranges::any_of(generators, [&](const MvPoly& g) {
-                    const auto at = g.evaluate(next);  // an error: not all variables are set yet
-                    return at && !at->is_zero();
-                });
-                if (!fails) {
-                    longer.push_back(std::move(next));
-                }
+        return try_transform(std::views::iota(0UZ, ring.size()), [&](std::size_t v) { return coordinate(q, v, budget); }).and_then([&](const std::vector<Coordinate>& coordinates) {
+            // Adding the square-free part of every eliminant gives the radical (Seidenberg), whose
+            // quotient dimension is the number of distinct solutions.
+            auto radical = generators;
+            for (const auto& [name, c] : std::views::zip(ring, coordinates)) {
+                radical.push_back(as_mvpoly(c.square_free, name));
+                out.eliminants.push_back(c.eliminant);
             }
-        }
-        partial = std::move(longer);
-    }
-    for (const auto& point : partial) {
-        std::vector<BigRational> coordinates;
-        for (const auto& name : ring) {
-            coordinates.push_back(point.at(name));
-        }
-        out.rational_points.push_back(std::move(coordinates));
-    }
-    std::ranges::sort(out.rational_points);
-    return out;
+            return quotient_ring(radical, ring, budget)
+                .and_then([&](const Quotient& simple) {
+                    out.distinct = simple.monomials.size();
+                    return rational_points(generators, ring, coordinates, budget);
+                })
+                .transform(assign_to(out.rational_points))
+                .transform([&] { return std::move(out); });
+        });
+    });
 }
 
 auto implicitize(const std::vector<MvPoly>& numerators, const std::vector<MvPoly>& denominators,

@@ -5,6 +5,8 @@ module nimblecas.dense_solvers;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
+import nimblecas.port.linear_solver;
 import nimblecas.statbase;
 
 namespace nimblecas {
@@ -167,6 +169,67 @@ auto refined(const RealMatrix& a, std::span<const double> b, const Solver& solve
 
 // --- LU --------------------------------------------------------------------------------------------------------
 
+auto solve_by_elimination(std::span<const double> a, std::span<const double> b) -> Result<ports::LinearSolution> {
+    const std::size_t n = b.size();
+    if (n == 0 || a.size() / n != n || a.size() % n != 0 || !finite(a) || !finite(b)) {
+        return make_error<ports::LinearSolution>(MathError::domain_error);
+    }
+    Vector work(a.begin(), a.end());
+    Vector x(b.begin(), b.end());
+    // By iterators, whose use is not checked: with a checked view of each row a system of 20 equations takes a third
+    // longer. `from(i, k)` is entry k of row i, for i and k below n.
+    const auto from = [&](std::size_t i, std::size_t k) { return work.begin() + static_cast<std::ptrdiff_t>(i * n + k); };
+    const auto width = static_cast<std::ptrdiff_t>(n);
+    Vector sizes;
+    sizes.reserve(n);
+    for (std::size_t i = 0; i < n; ++i) {
+        sizes.push_back(largest({from(i, 0), n}));
+    }
+    double smallest = std::numeric_limits<double>::infinity();
+    for (std::size_t k = 0; k < n; ++k) {
+        std::size_t best = k;
+        double size = 0.0;
+        for (std::size_t i = k; i < n; ++i) {
+            if (const double v = std::abs(*from(i, k)); v > size) {
+                best = i;
+                size = v;
+            }
+        }
+        if (!(size > 0.0) || !std::isfinite(size)) {
+            return make_error<ports::LinearSolution>(MathError::domain_error);
+        }
+        if (best != k) {
+            std::swap_ranges(from(k, 0), from(k, 0) + width, from(best, 0));
+            std::swap(x[k], x[best]);
+            std::swap(sizes[k], sizes[best]);
+        }
+        smallest = std::min(smallest, size / sizes[k]);
+        const auto top = from(k, k);
+        const auto end = from(k, 0) + width;
+        const double pivot = *top;
+        for (std::size_t i = k + 1; i < n; ++i) {
+            const auto below = from(i, k);
+            const double factor = *below / pivot;
+            if (factor != 0.0) {
+                std::transform(top, end, below, below, [factor](double t, double v) { return std::fma(-factor, t, v); });
+                x[i] = std::fma(-factor, x[k], x[i]);
+            }
+        }
+    }
+    for (std::size_t i = n; i-- > 0;) {
+        double sum = x[i];
+        auto entry = from(i, i) + 1;
+        for (std::size_t j = i + 1; j < n; ++j, ++entry) {
+            sum = std::fma(-*entry, x[j], sum);
+        }
+        x[i] = sum / *from(i, i);
+    }
+    if (!finite(x)) {
+        return make_error<ports::LinearSolution>(MathError::overflow);
+    }
+    return ports::LinearSolution{.x = std::move(x), .smallest_pivot = smallest};
+}
+
 auto RealLu::factorize(RealMatrix a) -> Result<RealLu> {
     if (!usable(a) || a.rows() != a.cols()) {
         return make_error<RealLu>(MathError::domain_error);
@@ -238,17 +301,12 @@ auto RealLu::solve_transposed(std::span<const double> b) const -> Result<DenseSo
 auto RealLu::inverse() const -> Result<RealMatrix> {
     const std::size_t n = a_.rows();
     RealMatrix rows(n, n);
-    for (std::size_t i = 0; i < n; ++i) {
+    return try_for_each(std::views::iota(0UZ, n), [&](std::size_t i) -> Result<void> {
         // Row i of the inverse solves a' x = e_i.
         Vector e(n);
         e[i] = 1.0;
-        const auto row = solve_transposed(e);
-        if (!row) {
-            return std::unexpected(row.error());
-        }
-        std::ranges::copy(row->x, rows.row(i).begin());
-    }
-    return rows;
+        return solve_transposed(e).transform([&](const auto& row) { std::ranges::copy(row.x, rows.row(i).begin()); });
+    }).and_then([&]() -> Result<RealMatrix> { return std::move(rows); });
 }
 auto RealLu::log_determinant() const -> std::pair<double, int> {
     double sum = 0.0;
@@ -660,32 +718,35 @@ auto equality_least_squares(const RealMatrix& a, std::span<const double> b, cons
         }
     }
     LeastSquares s{.x = std::move(x), .rank = qr.rank, .smallest_kept = qr.smallest_kept, .largest_dropped = qr.largest_dropped};
-    if (qr.rank < n) {
-        RealMatrix open(a.rows(), n - qr.rank);
-        for (std::size_t i = 0; i < a.rows(); ++i) {
-            Vector row(a.row(i).begin(), a.row(i).end());
-            qr.apply_transposed(row);
-            std::ranges::copy(row | std::views::drop(qr.rank), open.row(i).begin());
+    const auto branch = [&]() -> Result<void> {
+        if (qr.rank < n) {
+            RealMatrix open(a.rows(), n - qr.rank);
+            for (std::size_t i = 0; i < a.rows(); ++i) {
+                Vector row(a.row(i).begin(), a.row(i).end());
+                qr.apply_transposed(row);
+                std::ranges::copy(row | std::views::drop(qr.rank), open.row(i).begin());
+            }
+            Vector rest;
+            for (std::size_t i = 0; i < a.rows(); ++i) {
+                rest.push_back(residual_of(a.row(i), s.x, b[i]));
+            }
+            return minimum_norm_least_squares(open, rest, 0.0).transform([&](const auto& tail) {
+                std::ranges::copy(tail.x, std::next(y.begin(), static_cast<std::ptrdiff_t>(qr.rank)));
+                qr.apply_q(y);
+                s.x = std::move(y);
+                s.rank += tail.rank;
+                if (tail.rank > 0) {
+                    s.smallest_kept = qr.rank > 0 ? std::min(s.smallest_kept, tail.smallest_kept) : tail.smallest_kept;
+                }
+                s.largest_dropped = std::max(s.largest_dropped, tail.largest_dropped);
+            });
         }
-        Vector rest;
-        for (std::size_t i = 0; i < a.rows(); ++i) {
-            rest.push_back(residual_of(a.row(i), s.x, b[i]));
-        }
-        const auto tail = minimum_norm_least_squares(open, rest, 0.0);
-        if (!tail) {
-            return tail;
-        }
-        std::ranges::copy(tail->x, std::next(y.begin(), static_cast<std::ptrdiff_t>(qr.rank)));
-        qr.apply_q(y);
-        s.x = std::move(y);
-        s.rank += tail->rank;
-        if (tail->rank > 0) {
-            s.smallest_kept = qr.rank > 0 ? std::min(s.smallest_kept, tail->smallest_kept) : tail->smallest_kept;
-        }
-        s.largest_dropped = std::max(s.largest_dropped, tail->largest_dropped);
-    }
-    s.residual = residual_length(a, s.x, b);
-    return finite(s.x) && std::isfinite(s.residual) ? Result<LeastSquares>{std::move(s)} : make_error<LeastSquares>(MathError::overflow);
+        return {};
+    };
+    return branch().and_then([&]() -> Result<LeastSquares> {
+        s.residual = residual_length(a, s.x, b);
+        return finite(s.x) && std::isfinite(s.residual) ? Result<LeastSquares>{std::move(s)} : make_error<LeastSquares>(MathError::overflow);
+    });
 }
 
 auto bounded_least_squares(const RealMatrix& a, std::span<const double> b, const Bounds& bounds) -> Result<BoundedLeastSquares> {

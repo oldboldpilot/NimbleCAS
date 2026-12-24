@@ -4,6 +4,7 @@ module nimblecas.heat_conduction;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.scalar_root;
 import nimblecas.special;
 import nimblecas.pde_separation;
@@ -60,15 +61,14 @@ auto ring_efficiency(double m, double r1, double r2) -> Result<double> {
         return a > 600 ? checked(true, std::tanh(b - a) * 2 * a / (b - a) / (b + a)) : make_error<double>(MathError::not_implemented);
     }
     std::array<double, 6> v{};
-    for (const auto& [slot, value] : std::initializer_list<std::pair<std::reference_wrapper<double>, Result<double>>>{
-             {v.at(0), bessel_k(1, a)}, {v.at(1), bessel_i(1, b)}, {v.at(2), bessel_i(1, a)}, {v.at(3), bessel_k(1, b)}, {v.at(4), bessel_i(0, a)}, {v.at(5), bessel_k(0, a)}}) {
-        if (!value) {
-            return value;
-        }
-        slot.get() = *value;
-    }
-    const auto& [k1a, i1b, i1a, k1b, i0a, k0a] = v;
-    return checked(true, 2 * a / (b - a) / (b + a) * (k1a * i1b - i1a * k1b) / (i0a * k1b + k0a * i1b));
+    return try_for_each(std::initializer_list<std::pair<std::reference_wrapper<double>, Result<double>>>{
+             {v.at(0), bessel_k(1, a)}, {v.at(1), bessel_i(1, b)}, {v.at(2), bessel_i(1, a)}, {v.at(3), bessel_k(1, b)}, {v.at(4), bessel_i(0, a)}, {v.at(5), bessel_k(0, a)}}, [&](const auto& entry) -> Result<void> {
+        const auto& [slot, value] = entry;
+        return value.transform([&](const auto& value) { slot.get() = value; });
+    }).and_then([&]() -> Result<double> {
+        const auto& [k1a, i1b, i1a, k1b, i0a, k0a] = v;
+        return checked(true, 2 * a / (b - a) / (b + a) * (k1a * i1b - i1a * k1b) / (i0a * k1b + k0a * i1b));
+    });
 }
 
 // The function whose zeros are the roots, without poles.
@@ -97,44 +97,42 @@ auto root_interval(BodyShape shape, double biot, std::size_t k) -> Result<std::a
 }
 
 auto series(BodyShape shape, double biot, double fourier, double position, std::size_t terms) -> Result<TransientResponse> {
-    const auto roots = transient_roots(shape, biot, terms);
-    if (!roots) {
-        return make_error<TransientResponse>(roots.error());
-    }
-    TransientResponse out{.heat = 1};
-    for (const double z : *roots) {
-        double weight = 0;  // of the term in the temperature at the middle
-        double mean = 0;    // of its shape over the body
-        double here = 0;
-        const double s = std::sin(z);
-        const double c = std::cos(z);
-        const double x = z * position;
-        if (shape == BodyShape::plate) {
-            weight = 2 * s / (z + s * c);
-            mean = s / z;
-            here = std::cos(x);
-        } else if (shape == BodyShape::sphere) {
-            // sin z - z cos z = Bi sin z at a root, which keeps the digits for small ones.
-            const double rest = std::isinf(biot) ? s - z * c : biot * s;
-            weight = 2 * rest / (z - s * c);
-            mean = 3 * rest / (z * z * z);
-            here = x < 1e-4 ? 1 - x * x / 6 : std::sin(x) / x;
-        } else {
-            const auto j0 = bessel_j(0, z);
-            const auto j1 = bessel_j(1, z);
-            const auto jx = bessel_j(0, x);
-            if (!j0 || !j1 || !jx) {
-                return make_error<TransientResponse>(MathError::domain_error);
+    return transient_roots(shape, biot, terms).and_then([&](const auto& roots) -> Result<TransientResponse> {
+        TransientResponse out{.heat = 1};
+        for (const double z : roots) {
+            double weight = 0;  // of the term in the temperature at the middle
+            double mean = 0;    // of its shape over the body
+            double here = 0;
+            const double s = std::sin(z);
+            const double c = std::cos(z);
+            const double x = z * position;
+            if (shape == BodyShape::plate) {
+                weight = 2 * s / (z + s * c);
+                mean = s / z;
+                here = std::cos(x);
+            } else if (shape == BodyShape::sphere) {
+                // sin z - z cos z = Bi sin z at a root, which keeps the digits for small ones.
+                const double rest = std::isinf(biot) ? s - z * c : biot * s;
+                weight = 2 * rest / (z - s * c);
+                mean = 3 * rest / (z * z * z);
+                here = x < 1e-4 ? 1 - x * x / 6 : std::sin(x) / x;
+            } else {
+                const auto j0 = bessel_j(0, z);
+                const auto j1 = bessel_j(1, z);
+                const auto jx = bessel_j(0, x);
+                if (!j0 || !j1 || !jx) {
+                    return make_error<TransientResponse>(MathError::domain_error);
+                }
+                weight = 2 / z * *j1 / (*j0 * *j0 + *j1 * *j1);
+                mean = 2 * *j1 / z;
+                here = *jx;
             }
-            weight = 2 / z * *j1 / (*j0 * *j0 + *j1 * *j1);
-            mean = 2 * *j1 / z;
-            here = *jx;
+            const double decay = weight * std::exp(-z * z * fourier);
+            out.temperature += decay * here;
+            out.heat -= decay * mean;
         }
-        const double decay = weight * std::exp(-z * z * fourier);
-        out.temperature += decay * here;
-        out.heat -= decay * mean;
-    }
-    return std::isfinite(out.temperature) && std::isfinite(out.heat) ? Result<TransientResponse>{out} : make_error<TransientResponse>(MathError::domain_error);
+        return std::isfinite(out.temperature) && std::isfinite(out.heat) ? Result<TransientResponse>{out} : make_error<TransientResponse>(MathError::domain_error);
+    });
 }
 auto good_transient(BodyShape shape, double biot, double fourier, double position) -> bool {
     return good_shape(shape) && ((biot >= 1e-4 && biot <= 1e6) || biot == std::numeric_limits<double>::infinity()) && fourier >= 0 && std::isfinite(fourier) && position >= 0 && position <= 1;
@@ -210,12 +208,11 @@ auto fin_performance(const Fin& fin) -> Result<FinPerformance> {
             area = (fin.shape == FinShape::pin ? kPi * fin.thickness : 2) * longer;
             efficiency = std::tanh(ml) / ml;
         }
-        if (!efficiency) {
-            return make_error<FinPerformance>(efficiency.error());
-        }
-        const double heat = *efficiency * fin.coefficient * area;
-        const FinPerformance out{.area = area, .efficiency = *efficiency, .heat = heat, .effectiveness = heat / (fin.coefficient * c.base), .biot = c.biot};
-        return positive({out.efficiency, out.heat, out.effectiveness}) ? Result<FinPerformance>{out} : make_error<FinPerformance>(MathError::domain_error);
+        return efficiency.and_then([&](const auto& efficiency) -> Result<FinPerformance> {
+            const double heat = efficiency * fin.coefficient * area;
+            const FinPerformance out{.area = area, .efficiency = efficiency, .heat = heat, .effectiveness = heat / (fin.coefficient * c.base), .biot = c.biot};
+            return positive({out.efficiency, out.heat, out.effectiveness}) ? Result<FinPerformance>{out} : make_error<FinPerformance>(MathError::domain_error);
+        });
     });
 }
 auto finned_surface_efficiency(double fin_area, double total_area, double fin_efficiency) -> Result<double> {
@@ -299,17 +296,12 @@ auto transient_roots(BodyShape shape, double biot, std::size_t count) -> Result<
         return make_error<Out>(MathError::domain_error);
     }
     Out out;
-    for (std::size_t k = 1; k <= count; ++k) {
-        const auto root = root_interval(shape, biot, k).and_then([&](const std::array<double, 2>& ends) -> Result<double> {
+    return try_for_each(std::views::iota(1UZ, std::max<std::size_t>(1, count + 1)), [&](std::size_t k) -> Result<void> {
+        return root_interval(shape, biot, k).and_then([&](const std::array<double, 2>& ends) -> Result<double> {
             const auto& [lo, hi] = ends;
             return std::isinf(biot) ? Result<double>{hi} : bracketed_zero([&](double z) { return characteristic(shape, biot, z); }, lo, hi);
-        });
-        if (!root) {
-            return make_error<Out>(root.error());
-        }
-        out.push_back(*root);
-    }
-    return out;
+        }).transform([&](const auto& root) { out.push_back(root); });
+    }).and_then([&]() -> Result<Out> { return std::move(out); });
 }
 
 auto transient_response(BodyShape shape, double biot, double fourier, double position) -> Result<TransientResponse> {

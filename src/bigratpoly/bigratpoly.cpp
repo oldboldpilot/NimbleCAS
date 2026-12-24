@@ -8,6 +8,7 @@ module nimblecas.bigratpoly;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.ratpoly;
@@ -167,11 +168,7 @@ auto BigRationalPoly::monic() const -> Result<BigRationalPoly> {
     if (lc == BigRational::from_int(1)) {
         return *this;
     }
-    auto inv = lc.reciprocal();  // lc != 0 (non-zero polynomial), so this never fails
-    if (!inv) {
-        return make_error<BigRationalPoly>(inv.error());
-    }
-    return scale(*inv);
+    return lc.reciprocal().transform([this](const BigRational& inverse) { return scale(inverse); });
 }
 
 auto BigRationalPoly::divide(const BigRationalPoly& divisor) const -> Result<BigRatPolyDivMod> {
@@ -182,55 +179,36 @@ auto BigRationalPoly::divide(const BigRationalPoly& divisor) const -> Result<Big
         return BigRatPolyDivMod{.quotient = BigRationalPoly{}, .remainder = *this};
     }
     const BigRational lc_b = divisor.leading_coefficient();
-    const std::int64_t nb = divisor.degree();
-    std::vector<BigRational> quotient(static_cast<std::size_t>(degree() - nb) + 1);
-    BigRationalPoly r = *this;
-    while (!r.is_zero() && r.degree() >= nb) {
-        // t = (lc(r) / lc(divisor)) * x^(deg r - nb); r <- r - t * divisor.
-        auto q = r.leading_coefficient().divide(lc_b);  // lc_b != 0, so this never fails
-        if (!q) {
-            return make_error<BigRatPolyDivMod>(q.error());
+    std::vector<BigRational> quotient(coeffs_.size() - divisor.coeffs_.size() + 1);
+    std::vector<BigRational> r = coeffs_;
+    // From the highest power down: r -= q x^k divisor removes the coefficient at the end of the window.
+    return try_for_each(std::views::iota(0UZ, quotient.size()) | std::views::reverse, [&](std::size_t k) {
+        const std::span<BigRational> window = std::span{r}.subspan(k, divisor.coeffs_.size());
+        if (window.back().is_zero()) {
+            return Result<void>{};
         }
-        const std::size_t k = static_cast<std::size_t>(r.degree() - nb);
-        quotient[k] = *q;
-        // Infallible: monomial * divisor and the subtraction only combine magnitudes; the
-        // leading term cancels, so the degree strictly drops and the loop terminates.
-        r = r.subtract(BigRationalPoly::monomial(*q, k).multiply(divisor));
-    }
-    return BigRatPolyDivMod{.quotient = from_coeffs(std::move(quotient)), .remainder = r};
+        return window.back().divide(lc_b).transform([&](BigRational q) {
+            std::ranges::transform(window, divisor.coeffs_, window.begin(), [&](const BigRational& x, const BigRational& b) { return x.subtract(q.multiply(b)); });
+            quotient[k] = std::move(q);
+        });
+    }).transform([&] { return BigRatPolyDivMod{.quotient = from_coeffs(std::move(quotient)), .remainder = from_coeffs(std::move(r))}; });
 }
 
 auto BigRationalPoly::gcd(const BigRationalPoly& o) const -> Result<BigRationalPoly> {
-    BigRationalPoly a = *this;
-    BigRationalPoly b = o;
-    while (!b.is_zero()) {
-        auto dm = a.divide(b);
-        if (!dm) {
-            return make_error<BigRationalPoly>(dm.error());
-        }
-        a = b;
-        b = std::move(dm->remainder);
-    }
-    return a.monic();  // canonical (monic) representative, or 0 when both inputs were 0
+    using Pair = std::pair<BigRationalPoly, BigRationalPoly>;
+    const auto step = [](Pair p) {
+        return p.first.divide(p.second).transform([&](BigRatPolyDivMod d) { return Pair{std::move(p.second), std::move(d.remainder)}; });
+    };
+    // Monic, or 0 when both are 0.
+    return try_while(Pair{*this, o}, [](const Pair& p) { return !p.second.is_zero(); }, step).and_then([](const Pair& p) { return p.first.monic(); });
 }
 
 auto BigRationalPoly::to_ratpoly() const -> Result<RationalPoly> {
-    std::vector<Rational> c;
-    c.reserve(coeffs_.size());
-    for (const BigRational& q : coeffs_) {
+    return try_transform(coeffs_, [](const BigRational& q) {
         const auto num = bigint_to_i64(q.numerator());
         const auto den = bigint_to_i64(q.denominator());
-        if (!num || !den) {
-            return make_error<RationalPoly>(MathError::overflow);  // exceeds the int64 tier
-        }
-        // q is canonical (den > 0, reduced), so make() re-derives the same reduced form.
-        auto r = Rational::make(*num, *den);
-        if (!r) {
-            return make_error<RationalPoly>(r.error());
-        }
-        c.push_back(*r);
-    }
-    return RationalPoly::from_coeffs(std::move(c));
+        return num && den ? Rational::make(*num, *den) : make_error<Rational>(MathError::overflow);
+    }).transform(RationalPoly::from_coeffs);
 }
 
 auto BigRationalPoly::to_string(std::string_view var) const -> std::string {

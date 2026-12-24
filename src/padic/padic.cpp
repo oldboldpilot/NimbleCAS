@@ -5,6 +5,7 @@ module nimblecas.padic;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
@@ -224,19 +225,18 @@ auto Padic::subtract(const Padic& o) const -> Result<Padic> {
 }
 
 auto Padic::multiply(const Padic& o) const -> Result<Padic> {
-    if (auto ok = same_prime(*this, o); !ok) {
-        return std::unexpected(ok.error());
-    }
-    if (zero_ && o.zero_) {
-        return zero(prime_, valuation_ + o.valuation_);
-    }
-    if (zero_ || o.zero_) {
-        const Padic& z = zero_ ? *this : o;
-        const Padic& other = zero_ ? o : *this;
-        return zero(prime_, z.valuation_ + *other.valuation());
-    }
-    const std::uint64_t n = std::min(precision_, o.precision_);
-    return from_parts(prime_, valuation_ + o.valuation_, unit_.multiply(o.unit_), n);
+    return same_prime(*this, o).and_then([&]() -> Result<Padic> {
+        if (zero_ && o.zero_) {
+            return zero(prime_, valuation_ + o.valuation_);
+        }
+        if (zero_ || o.zero_) {
+            const Padic& z = zero_ ? *this : o;
+            const Padic& other = zero_ ? o : *this;
+            return zero(prime_, z.valuation_ + *other.valuation());
+        }
+        const std::uint64_t n = std::min(precision_, o.precision_);
+        return from_parts(prime_, valuation_ + o.valuation_, unit_.multiply(o.unit_), n);
+    });
 }
 
 auto Padic::negate() const -> Padic {
@@ -257,10 +257,7 @@ auto Padic::inverse() const -> Result<Padic> {
 }
 
 auto Padic::divide(const Padic& o) const -> Result<Padic> {
-    if (auto ok = same_prime(*this, o); !ok) {
-        return std::unexpected(ok.error());
-    }
-    return o.inverse().and_then([&](const Padic& r) { return multiply(r); });
+    return same_prime(*this, o).and_then([&]() -> Result<Padic> { return o.inverse().and_then([&](const Padic& r) { return multiply(r); }); });
 }
 
 auto Padic::pow(std::int64_t exponent) const -> Result<Padic> {
@@ -472,20 +469,18 @@ auto roots_in_zp(const Poly& f, std::uint64_t p, std::uint64_t precision)
         g.erase(g.begin());
         zero_root = true;
     }
-    if (g.size() > 1) {
-        if (auto ok = collect(ctx, g, BigInt{}, 0); !ok) {
-            return std::unexpected(ok.error());
-        }
-    } else if (g.size() == 1 && !zero_root) {
+    if (g.size() == 1 && !zero_root) {
         return std::vector<BigInt>{};
     }
-    if (zero_root) {
-        ctx.roots.push_back(BigInt{});
-    }
-    std::ranges::sort(ctx.roots);
-    const auto repeated = std::ranges::unique(ctx.roots);
-    ctx.roots.erase(repeated.begin(), repeated.end());
-    return std::move(ctx.roots);
+    return (g.size() > 1 ? collect(ctx, g, BigInt{}, 0) : Result<void>{}).transform([&] {
+        if (zero_root) {
+            ctx.roots.push_back(BigInt{});
+        }
+        std::ranges::sort(ctx.roots);
+        const auto repeated = std::ranges::unique(ctx.roots);
+        ctx.roots.erase(repeated.begin(), repeated.end());
+        return std::move(ctx.roots);
+    });
 }
 
 // f / gcd(f, f'), cleared of denominators and content: the same roots, all simple.
@@ -523,82 +518,65 @@ auto squarefree(const Poly& f) -> Poly {
 
 auto hensel_lift(const std::vector<BigInt>& f, std::uint64_t p, const BigInt& r0,
                  std::uint64_t precision) -> Result<Padic> {
-    if (auto ok = check_polynomial(f); !ok) {
-        return std::unexpected(ok.error());
-    }
-    if (!is_prime(p) || precision == 0) {
-        return fail<Padic>(MathError::domain_error);
-    }
-    if (precision > kMaxPrecision || r0.abs() > limit()) {
-        return fail<Padic>(MathError::overflow);
-    }
-    const BigInt prime = bigu(p);
-    const BigInt r = reduce(r0, prime);
-    if (!evaluate(f, r, prime).is_zero() || evaluate(derivative(f), r, prime).is_zero()) {
-        return fail<Padic>(MathError::domain_error);
-    }
-    return newton(f, p, r, precision).and_then([&](const BigInt& root) { return Padic::from_parts(p, 0, root, precision); });
+    return check_polynomial(f).and_then([&]() -> Result<Padic> {
+        if (!is_prime(p) || precision == 0) {
+            return fail<Padic>(MathError::domain_error);
+        }
+        if (precision > kMaxPrecision || r0.abs() > limit()) {
+            return fail<Padic>(MathError::overflow);
+        }
+        const BigInt prime = bigu(p);
+        const BigInt r = reduce(r0, prime);
+        if (!evaluate(f, r, prime).is_zero() || evaluate(derivative(f), r, prime).is_zero()) {
+            return fail<Padic>(MathError::domain_error);
+        }
+        return newton(f, p, r, precision).and_then([&](const BigInt& root) { return Padic::from_parts(p, 0, root, precision); });
+    });
 }
 
 auto padic_roots(const std::vector<BigInt>& f, std::uint64_t p, std::uint64_t precision)
     -> Result<std::vector<Padic>> {
-    if (auto ok = check_polynomial(f); !ok) {
-        return std::unexpected(ok.error());
-    }
-    if (!is_prime(p) || precision == 0) {
-        return fail<std::vector<Padic>>(MathError::domain_error);
-    }
-    if (precision > kMaxPrecision || p > 1000000) {
-        return fail<std::vector<Padic>>(MathError::overflow);
-    }
-    Poly g = squarefree(f);
-    const auto integral_part = roots_in_zp(g, p, precision);
-    if (!integral_part) {
-        return std::unexpected(integral_part.error());
-    }
-    std::vector<Padic> out;
-    const auto push = [&](const BigInt& root, std::uint64_t digits) -> Result<void> {
-        auto x = Padic::from_parts(p, 0, root, digits);
-        if (!x) {
-            return make_error<void>(x.error());
+    return check_polynomial(f).and_then([&]() -> Result<std::vector<Padic>> {
+        if (!is_prime(p) || precision == 0) {
+            return fail<std::vector<Padic>>(MathError::domain_error);
         }
-        out.push_back(std::move(*x));
-        return {};
-    };
-    for (const BigInt& r : *integral_part) {
-        if (auto ok = push(r, precision); !ok) {
-            return std::unexpected(ok.error());
-        }
-    }
-    // Roots with negative valuation are the inverses of the roots of the reversed polynomial that
-    // lie in p Z_p; they need B more digits, where B bounds their valuation.
-    Poly reversed(g.rbegin(), g.rend());
-    reversed = trimmed(reversed);
-    while (!reversed.empty() && reversed.front().is_zero()) {
-        reversed.erase(reversed.begin());
-    }
-    if (reversed.size() > 1) {
-        const auto extra = static_cast<std::uint64_t>(max_valuation(reversed, p));
-        if (precision + extra > kMaxPrecision) {
+        if (precision > kMaxPrecision || p > 1000000) {
             return fail<std::vector<Padic>>(MathError::overflow);
         }
-        const auto inverted = roots_in_zp(reversed, p, precision + extra);
-        if (!inverted) {
-            return std::unexpected(inverted.error());
-        }
-        for (const BigInt& y : *inverted) {
-            if (y.is_zero() || !divides(bigu(p), y)) {
-                continue;
-            }
-            const auto root = Padic::from_parts(p, 0, y, precision + extra).and_then(
-                [](const Padic& v) { return v.inverse(); });
-            if (!root) {
-                return std::unexpected(root.error());
-            }
-            out.push_back(*root);
-        }
-    }
-    return out;
+        Poly g = squarefree(f);
+        return roots_in_zp(g, p, precision).and_then([&](const auto& integral_part) -> Result<std::vector<Padic>> {
+            std::vector<Padic> out;
+            const auto push = [&](const BigInt& root, std::uint64_t digits) -> Result<void> {
+                return Padic::from_parts(p, 0, root, digits).transform([&](auto x) { out.push_back(std::move(x)); });
+            };
+            return try_for_each(integral_part, [&](const BigInt& r) -> Result<void> {
+                return push(r, precision);
+            }).and_then([&]() -> Result<std::vector<Padic>> {
+                // Roots with negative valuation are the inverses of the roots of the reversed polynomial that
+                // lie in p Z_p; they need B more digits, where B bounds their valuation.
+                Poly reversed(g.rbegin(), g.rend());
+                reversed = trimmed(reversed);
+                while (!reversed.empty() && reversed.front().is_zero()) {
+                    reversed.erase(reversed.begin());
+                }
+                if (reversed.size() <= 1) {
+                    return std::move(out);
+                }
+                const auto extra = static_cast<std::uint64_t>(max_valuation(reversed, p));
+                if (precision + extra > kMaxPrecision) {
+                    return fail<std::vector<Padic>>(MathError::overflow);
+                }
+                return roots_in_zp(reversed, p, precision + extra).and_then([&](const std::vector<BigInt>& inverted) {
+                    return try_for_each(inverted, [&](const BigInt& y) -> Result<void> {
+                        if (y.is_zero() || !divides(bigu(p), y)) {
+                            return {};
+                        }
+                        return Padic::from_parts(p, 0, y, precision + extra).and_then([](const Padic& v) { return v.inverse(); }).transform([&](const Padic& root) { out.push_back(root); });
+                    });
+                }).transform([&] { return std::move(out); });
+            });
+        });
+    });
 }
 
 namespace {
@@ -709,8 +687,9 @@ auto exp(const Padic& x) -> Result<Padic> {
     // The term i has valuation >= i (w - 1/(p-1)) >= i (w (p-1) - 1) / (p-1); it is below the
     // precision no longer once i reaches precision (p-1) / (w (p-1) - 1).
     const auto w = static_cast<std::uint64_t>(x.is_zero() ? k : *x.valuation());
+    // For a large p that product may not fit, and 1/(p-1) is less than the rounding up.
     const std::uint64_t terms =
-        precision * (p - 1) / (w * (p - 1) - 1) + 2;
+        p > (std::uint64_t{1} << 32U) ? precision / w + 3 : precision * (p - 1) / (w * (p - 1) - 1) + 2;
     const std::uint64_t extra = factorial_valuation(terms, p) + 1;
     const BigInt modulus = power_of(p, precision + extra);
     // sum of x^k / k!, with the p-part of k! divided out of x^k exactly.
@@ -923,165 +902,125 @@ auto isotropic_real(const std::vector<BigRational>& a) -> bool {
 auto bad_primes(const std::vector<std::vector<BigRational>>& forms)
     -> Result<std::vector<std::uint64_t>> {
     std::set<std::uint64_t> primes{2};
-    for (const auto& a : forms) {
-        for (const BigRational& x : a) {
-            const auto f = integers::factor(integer_class(x).abs());
-            if (!f) {
-                return std::unexpected(f.error());
-            }
-            if (!f->complete()) {
-                return fail<std::vector<std::uint64_t>>(MathError::not_converged);
-            }
-            for (const auto& [q, e, proved] : f->primes) {
-                if (q > bigu(std::numeric_limits<std::uint64_t>::max())) {
-                    return fail<std::vector<std::uint64_t>>(MathError::overflow);
+    return try_find_first(forms, [&](const auto& a) -> Result<std::optional<std::vector<std::uint64_t>>> {
+        return try_find_first(a, [&](const BigRational& x) -> Result<std::optional<std::optional<std::vector<std::uint64_t>>>> {
+            return integers::factor(integer_class(x).abs()).and_then([&](const auto& f) -> Result<std::optional<std::optional<std::vector<std::uint64_t>>>> {
+                if (!f.complete()) {
+                    return fail<std::vector<std::uint64_t>>(MathError::not_converged);
                 }
-                primes.insert(q.to_u64().value_or(0));
+                for (const auto& [q, e, proved] : f.primes) {
+                    if (q > bigu(std::numeric_limits<std::uint64_t>::max())) {
+                        return fail<std::vector<std::uint64_t>>(MathError::overflow);
+                    }
+                    primes.insert(q.to_u64().value_or(0));
+                }
+                return {};
+            });
+        }).and_then([&](auto settled) -> Result<std::optional<std::vector<std::uint64_t>>> {
+            if (settled) {
+                return *std::move(settled);
             }
+            return {};
+        });
+    }).and_then([&](auto decided) -> Result<std::vector<std::uint64_t>> {
+        if (decided) {
+            return *std::move(decided);
         }
-    }
-    return std::vector<std::uint64_t>(primes.begin(), primes.end());
+        return std::vector<std::uint64_t>(primes.begin(), primes.end());
+    });
 }
 
 }  // namespace
 
 auto hilbert_symbol(const BigRational& a, const BigRational& b, std::uint64_t p) -> Result<int> {
-    if (auto ok = check_rational(a); !ok) {
-        return std::unexpected(ok.error());
-    }
-    if (auto ok = check_rational(b); !ok) {
-        return std::unexpected(ok.error());
-    }
-    if (auto ok = check_prime(p); !ok) {
-        return std::unexpected(ok.error());
-    }
-    return hilbert(integer_class(a), integer_class(b), p);
+    return check_rational(a).and_then([&]() -> Result<int> {
+        return check_rational(b).and_then([&]() -> Result<int> { return check_prime(p).and_then([&]() -> Result<int> { return hilbert(integer_class(a), integer_class(b), p); }); });
+    });
 }
 
 auto hilbert_symbol_real(const BigRational& a, const BigRational& b) -> Result<int> {
-    if (auto ok = check_rational(a); !ok) {
-        return std::unexpected(ok.error());
-    }
-    if (auto ok = check_rational(b); !ok) {
-        return std::unexpected(ok.error());
-    }
-    return a.sign() < 0 && b.sign() < 0 ? -1 : 1;
+    return check_rational(a).and_then([&]() -> Result<int> { return check_rational(b).and_then([&]() -> Result<int> { return a.sign() < 0 && b.sign() < 0 ? -1 : 1; }); });
 }
 
 auto is_square_in_qp(const BigRational& x, std::uint64_t p) -> Result<bool> {
-    if (auto ok = check_rational(x); !ok) {
-        return std::unexpected(ok.error());
-    }
-    if (auto ok = check_prime(p); !ok) {
-        return std::unexpected(ok.error());
-    }
-    return square_class_in_qp(integer_class(x), p);
+    return check_rational(x).and_then([&]() -> Result<bool> { return check_prime(p).and_then([&]() -> Result<bool> { return square_class_in_qp(integer_class(x), p); }); });
 }
 
 auto form_discriminant(const std::vector<BigRational>& a) -> Result<BigRational> {
-    if (auto ok = check_form(a); !ok) {
-        return std::unexpected(ok.error());
-    }
-    return product_of(a);
+    return check_form(a).and_then([&]() -> Result<BigRational> { return product_of(a); });
 }
 
 auto form_signature(const std::vector<BigRational>& a)
     -> Result<std::pair<std::size_t, std::size_t>> {
-    if (auto ok = check_form(a); !ok) {
-        return std::unexpected(ok.error());
-    }
-    const auto positive = static_cast<std::size_t>(
-        std::ranges::count_if(a, [](const BigRational& x) { return x.sign() > 0; }));
-    return std::pair{positive, a.size() - positive};
+    return check_form(a).and_then([&]() -> Result<std::pair<std::size_t, std::size_t>> {
+        const auto positive = static_cast<std::size_t>(
+            std::ranges::count_if(a, [](const BigRational& x) { return x.sign() > 0; }));
+        return std::pair{positive, a.size() - positive};
+    });
 }
 
 auto hasse_invariant(const std::vector<BigRational>& a, std::uint64_t p) -> Result<int> {
-    if (auto ok = check_form(a); !ok) {
-        return std::unexpected(ok.error());
-    }
-    if (auto ok = check_prime(p); !ok) {
-        return std::unexpected(ok.error());
-    }
-    return hasse(a, p);
+    return check_form(a).and_then([&]() -> Result<int> { return check_prime(p).and_then([&]() -> Result<int> { return hasse(a, p); }); });
 }
 
 auto isotropic_over_qp(const std::vector<BigRational>& a, std::uint64_t p) -> Result<bool> {
-    if (auto ok = check_form(a); !ok) {
-        return std::unexpected(ok.error());
-    }
-    if (auto ok = check_prime(p); !ok) {
-        return std::unexpected(ok.error());
-    }
-    return isotropic_at(a, p);
+    return check_form(a).and_then([&]() -> Result<bool> { return check_prime(p).and_then([&]() -> Result<bool> { return isotropic_at(a, p); }); });
 }
 
 auto isotropic_over_r(const std::vector<BigRational>& a) -> Result<bool> {
-    if (auto ok = check_form(a); !ok) {
-        return std::unexpected(ok.error());
-    }
-    return isotropic_real(a);
+    return check_form(a).and_then([&]() -> Result<bool> { return isotropic_real(a); });
 }
 
 auto isotropic_over_q(const std::vector<BigRational>& a) -> Result<bool> {
-    if (auto ok = check_form(a); !ok) {
-        return std::unexpected(ok.error());
-    }
-    if (!isotropic_real(a)) {
-        return false;
-    }
-    if (a.size() >= 5) {
-        return true;
-    }
-    if (a.size() == 1) {
-        return false;
-    }
-    const auto primes = bad_primes({a});
-    if (!primes) {
-        return std::unexpected(primes.error());
-    }
-    return std::ranges::all_of(*primes, [&](std::uint64_t p) { return isotropic_at(a, p); });
+    return check_form(a).and_then([&]() -> Result<bool> {
+        if (!isotropic_real(a)) {
+            return false;
+        }
+        if (a.size() >= 5) {
+            return true;
+        }
+        if (a.size() == 1) {
+            return false;
+        }
+        return bad_primes({a}).and_then([&](const auto& primes) -> Result<bool> { return std::ranges::all_of(primes, [&](std::uint64_t p) { return isotropic_at(a, p); }); });
+    });
 }
 
 auto equivalent_over_qp(const std::vector<BigRational>& a, const std::vector<BigRational>& b,
                         std::uint64_t p) -> Result<bool> {
-    if (auto ok = check_form(a); !ok) {
-        return std::unexpected(ok.error());
-    }
-    if (auto ok = check_form(b); !ok) {
-        return std::unexpected(ok.error());
-    }
-    if (auto ok = check_prime(p); !ok) {
-        return std::unexpected(ok.error());
-    }
-    if (a.size() != b.size()) {
-        return false;
-    }
-    return product_of(a).divide(product_of(b)).transform([&](const BigRational& ratio) {
-        return square_class_in_qp(integer_class(ratio), p) && hasse(a, p) == hasse(b, p);
+    return check_form(a).and_then([&]() -> Result<bool> {
+        return check_form(b).and_then([&]() -> Result<bool> {
+            return check_prime(p).and_then([&]() -> Result<bool> {
+                if (a.size() != b.size()) {
+                    return false;
+                }
+                return product_of(a).divide(product_of(b)).transform([&](const BigRational& ratio) {
+                    return square_class_in_qp(integer_class(ratio), p) && hasse(a, p) == hasse(b, p);
+                });
+            });
+        });
     });
 }
 
 auto equivalent_over_q(const std::vector<BigRational>& a, const std::vector<BigRational>& b)
     -> Result<bool> {
-    if (auto ok = check_form(a); !ok) {
-        return std::unexpected(ok.error());
-    }
-    if (auto ok = check_form(b); !ok) {
-        return std::unexpected(ok.error());
-    }
-    if (a.size() != b.size() || form_signature(a) != form_signature(b)) {
-        return false;
-    }
-    return zip_results(bad_primes({a, b}), product_of(a).divide(product_of(b)))
-        .and_then(unpacked([&](const std::vector<std::uint64_t>& primes, const BigRational& ratio) -> Result<bool> {
-            if (ratio.numerator().sign() <= 0) {
+    return check_form(a).and_then([&]() -> Result<bool> {
+        return check_form(b).and_then([&]() -> Result<bool> {
+            if (a.size() != b.size() || form_signature(a) != form_signature(b)) {
                 return false;
             }
-            // The discriminants agree modulo squares at every prime when their ratio is a rational square.
-            return integers::integer_root(integer_class(ratio), 2).transform([&](const integers::IntegerRoot& root) {
-                return root.exact && std::ranges::all_of(primes, [&](std::uint64_t p) { return hasse(a, p) == hasse(b, p); });
-            });
-        }));
+            return zip_results(bad_primes({a, b}), product_of(a).divide(product_of(b)))
+                .and_then(unpacked([&](const std::vector<std::uint64_t>& primes, const BigRational& ratio) -> Result<bool> {
+                    if (ratio.numerator().sign() <= 0) {
+                        return false;
+                    }
+                    // The discriminants agree modulo squares at every prime when their ratio is a rational square.
+                    return integers::integer_root(integer_class(ratio), 2).transform([&](const integers::IntegerRoot& root) {
+                        return root.exact && std::ranges::all_of(primes, [&](std::uint64_t p) { return hasse(a, p) == hasse(b, p); });
+                    });
+                }));
+        });
+    });
 }
 
 }  // namespace nimblecas::padic

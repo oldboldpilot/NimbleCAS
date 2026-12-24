@@ -4,6 +4,7 @@ module nimblecas.bifurcation;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.symbolic;
 import nimblecas.diff;
 import nimblecas.evalnum;
@@ -201,14 +202,9 @@ template <class T, class F>
 auto collect(std::size_t count, F&& make) -> Result<std::vector<T>> {
     std::vector<T> out;
     out.reserve(count);
-    for (std::size_t i = 0; i < count; ++i) {
-        Result<T> item = make(i);
-        if (!item) {
-            return make_error<std::vector<T>>(item.error());
-        }
-        out.push_back(std::move(*item));
-    }
-    return out;
+    return try_for_each(std::views::iota(0UZ, count), [&](std::size_t i) -> Result<void> {
+        return make(i).transform([&](auto item) { out.push_back(std::move(item)); });
+    }).and_then([&]() -> Result<std::vector<T>> { return std::move(out); });
 }
 
 struct Model {
@@ -245,16 +241,11 @@ auto evaluate(const std::vector<Expr>& expressions, const Values& at) -> Result<
 
 auto derivatives(const std::vector<Expr>& of, const std::vector<std::string>& by) -> Result<std::vector<Expr>> {
     std::vector<Expr> out;
-    for (const Expr& e : of) {
-        for (const std::string& name : by) {
-            auto d = differentiate(e, name);
-            if (!d) {
-                return make_error<std::vector<Expr>>(d.error());
-            }
-            out.push_back(std::move(*d));
-        }
-    }
-    return out;
+    return try_for_each(of, [&](const Expr& e) -> Result<void> {
+        return try_for_each(by, [&](const std::string& name) -> Result<void> {
+            return differentiate(e, name).transform([&](auto d) { out.push_back(std::move(d)); });
+        });
+    }).and_then([&]() -> Result<std::vector<Expr>> { return std::move(out); });
 }
 
 // Adds the programs, which an integration evaluates some hundred times as fast as the trees.
@@ -573,33 +564,22 @@ auto derivative_table(const Model& m, std::size_t top) -> Result<std::vector<Der
     std::vector<unsigned> exponents(m.n, 0U);
     const auto walk = [&](this const auto& self, std::size_t component, const Expr& e, std::size_t from,
                           std::size_t depth, double factorials) -> Result<void> {
-        for (std::size_t v = from; v < m.n; ++v) {
-            auto derivative = differentiate(e, m.system.state[v]);
-            if (!derivative) {
-                return make_error<void>(derivative.error());
-            }
-            // A vanishing derivative adds nothing, and neither do its own derivatives.
-            if (*derivative == Expr::integer(0)) {
-                continue;
-            }
-            ++exponents[v];
-            const double f = factorials * exponents[v];
-            out.push_back({component, exponents, *derivative, f});
-            if (depth + 1 < top) {
-                if (auto r = self(component, *derivative, v, depth + 1, f); !r) {
-                    return r;
+        return try_for_each(std::views::iota(from, m.n), [&](std::size_t v) {
+            return differentiate(e, m.system.state.at(v)).and_then([&](const Expr& derivative) -> Result<void> {
+                // A vanishing derivative adds nothing, and neither do its own derivatives.
+                if (derivative == Expr::integer(0)) {
+                    return {};
                 }
-            }
-            --exponents[v];
-        }
-        return {};
+                ++exponents.at(v);
+                const double f = factorials * exponents.at(v);
+                out.push_back({component, exponents, derivative, f});
+                return (depth + 1 < top ? self(component, derivative, v, depth + 1, f) : Result<void>{}).transform([&] { --exponents.at(v); });
+            });
+        });
     };
-    for (std::size_t i = 0; i < m.n; ++i) {
-        if (auto r = walk(i, m.system.equations[i], 0, 0, 1.0); !r) {
-            return make_error<Out>(r.error());
-        }
-    }
-    return out;
+    return try_for_each(std::views::iota(0UZ, m.n), [&](std::size_t i) -> Result<void> {
+        return walk(i, m.system.equations[i], 0, 0, 1.0);
+    }).and_then([&]() -> Result<std::vector<Derivative>> { return std::move(out); });
 }
 
 auto taylor_terms(const std::vector<Derivative>& table, const Values& at) -> Result<std::vector<TaylorTerm>> {
@@ -853,12 +833,8 @@ auto split(const Vec& u, const Vec& parameters, std::size_t which) -> State {
 auto correct(const Model& m, const Vec& parameters, const Vec& anchor, const Vec& normal) -> Result<Vec> {
     Vec u = anchor;
     const std::size_t n = m.n;
-    for (int iteration = 0; iteration < 20; ++iteration) {
-        const State s = split(u, parameters, m.which);
-        const auto here = local(m, s.x, s.p);
-        if (!here) {
-            return make_error<Vec>(here.error());
-        }
+    // One step: what the iteration has settled on, or nothing yet.
+    const auto step = [&](const Local& here) -> Result<std::optional<Vec>> {
         Mat<double> j(n + 1, n + 1);
         Vec r(n + 1);
         double off = 0.0;
@@ -868,26 +844,30 @@ auto correct(const Model& m, const Vec& parameters, const Vec& anchor, const Vec
         }
         for (std::size_t i = 0; i < n; ++i) {
             for (std::size_t k = 0; k < n; ++k) {
-                j.at(i, k) = here->g.at(i, k);
+                j.at(i, k) = here.g.at(i, k);
             }
-            j.at(i, n) = here->fp.at(i);
-            r.at(i) = -here->residual.at(i);
+            j.at(i, n) = here.fp.at(i);
+            r.at(i) = -here.residual.at(i);
         }
         r.at(n) = -off;
-        const auto step = linear(std::move(j), std::move(r));
-        if (!step) {
-            // At a branch point the matrix is singular; a zero residual is still a solution.
-            return length(here->residual) < 1e-10 ? Result<Vec>{u} : make_error<Vec>(step.error());
-        }
-        std::ranges::transform(u, *step, u.begin(), std::plus{});
-        if (length(*step) <= 1e-10 * (1.0 + length(u))) {
-            return u;
-        }
-        if (!(length(u) < 1e12)) {
-            break;
-        }
-    }
-    return make_error<Vec>(MathError::not_converged);
+        // At a branch point the matrix is singular; a zero residual is still a solution.
+        return linear(std::move(j), std::move(r)).transform([](Vec change) { return std::optional{std::move(change)}; }).or_else([&](MathError e) {
+            return length(here.residual) < 1e-10 ? Result<std::optional<Vec>>{std::nullopt} : make_error<std::optional<Vec>>(e);
+        }).and_then([&](const std::optional<Vec>& change) -> Result<std::optional<Vec>> {
+            if (!change) {
+                return std::optional{u};
+            }
+            std::ranges::transform(u, *change, u.begin(), std::plus{});
+            if (length(*change) <= 1e-10 * (1.0 + length(u))) {
+                return std::optional{u};
+            }
+            return length(u) < 1e12 ? Result<std::optional<Vec>>{std::nullopt} : make_error<std::optional<Vec>>(MathError::not_converged);
+        });
+    };
+    return try_find_first(std::views::iota(0, 20), [&](int) {
+        const State s = split(u, parameters, m.which);
+        return local(m, s.x, s.p).and_then(step);
+    }).and_then([](std::optional<Vec> found) { return found ? Result<Vec>{*std::move(found)} : make_error<Vec>(MathError::not_converged); });
 }
 
 struct Sample {
@@ -1070,7 +1050,8 @@ auto continue_equilibria(const SymbolicSystem& system, std::span<const double> x
             Out out{{point(start_sample)}, {}, ContinuationStop::max_points};
             Sample current = start_sample;
             double step = std::min(options.step, options.max_step);
-            while (out.points.size() < options.max_points) {
+            bool done = false;
+            return try_repeat([&] { return !done && out.points.size() < options.max_points; }, [&]() -> Result<void> {
                 const double slope = current.tangent.back();
                 const double reach = options.arclength ? step : step / std::max(std::abs(slope), 1e-300);
                 Vec guess = current.u;
@@ -1099,24 +1080,26 @@ auto continue_equilibria(const SymbolicSystem& system, std::span<const double> x
                     step *= 0.5;
                     if (step < options.min_step) {
                         out.stop = ContinuationStop::step_failed;
-                        break;
+                        done = true;
+                    return {};
                     }
-                    continue;
+                    return {};
                 }
                 const double parameter = next->u.back();
                 if (parameter < options.parameter_low || parameter > options.parameter_high) {
                     out.stop = ContinuationStop::left_range;
-                    break;
+                    done = true;
+                    return {};
                 }
                 const auto changed = [&](std::size_t k) { return (current.test.at(k) > 0.0) != (next->test.at(k) > 0.0); };
-                for (std::size_t k = 0; k < 4; ++k) {
+                return try_for_each(std::views::iota(0UZ, 4UZ), [&](std::size_t k) -> Result<void> {
                     // On the side branch of a pitchfork the parameter turns where the branches cross.
                     if (!changed(k) || (k == 0 && changed(1))) {
-                        continue;
+                        return {};
                     }
                     const auto u = locate(m, base, current, *next, k);
                     if (!u) {
-                        continue;
+                        return {};
                     }
                     const State s = split(*u, base, which);
                     const auto form = normal_form(m, s.x, s.p);
@@ -1128,12 +1111,13 @@ auto continue_equilibria(const SymbolicSystem& system, std::span<const double> x
                                                    BifurcationType::neimark_sacker, BifurcationType::flip};
                         out.bifurcations.push_back({{kinds.at(k), 0.0, 0.0, 0.0, 0}, s.x, s.p[which]});
                     }
-                }
-                current = std::move(*next);
-                out.points.push_back(point(current));
-                step = std::min(options.max_step, step * 1.3);
-            }
-            return out;
+                    return {};
+                }).transform([&] {
+                    current = std::move(*next);
+                    out.points.push_back(point(current));
+                    step = std::min(options.max_step, step * 1.3);
+                });
+            }).and_then([&]() -> Result<Out> { return std::move(out); });
         });
     });
 }
@@ -1187,18 +1171,13 @@ auto switch_branch(const SymbolicSystem& system, std::span<const double> x,
                 }
                 const Vec origin = joined(state, base[which]);
                 Out out;
-                for (const double side : {1.0, -1.0}) {
+                return try_for_each(std::array{1.0, -1.0}, [&](const double side) -> Result<void> {
                     Vec guess = origin;
                     for (std::size_t i = 0; i < guess.size(); ++i) {
                         guess[i] += side * distance * best[i];
                     }
-                    const auto u = correct(d.model, base, guess, best);
-                    if (!u) {
-                        return make_error<Out>(u.error());
-                    }
-                    out.push_back({Vec(u->begin(), std::prev(u->end())), u->back()});
-                }
-                return out;
+                    return correct(d.model, base, guess, best).transform([&](const auto& u) { out.push_back({Vec(u.begin(), std::prev(u.end())), u.back()}); });
+                }).and_then([&]() -> Result<Out> { return std::move(out); });
             });
         });
     });
@@ -1299,58 +1278,57 @@ auto locate_codimension_two(const SymbolicSystem& system, std::span<const double
         u.push_back(parameters[first]);
         u.push_back(parameters[second]);
         bool converged = false;
-        for (int iteration = 0; iteration < 40 && !converged; ++iteration) {
-            const auto value = equations(u);
-            if (!value) {
-                return make_error<Out>(value.error());
-            }
-            Mat<double> jacobian(n + 2, n + 2);
-            for (std::size_t j = 0; j < n + 2; ++j) {
-                const double h = 6e-6 * (1.0 + std::abs(u[j]));
-                Vec high = u;
-                Vec low = u;
-                high[j] += h;
-                low[j] -= h;
-                const auto a = equations(high);
-                const auto b = equations(low);
-                if (!a || !b) {
-                    return make_error<Out>(!a ? a.error() : b.error());
-                }
-                for (std::size_t i = 0; i < n + 2; ++i) {
-                    jacobian.at(i, j) = (a->at(i) - b->at(i)) / (high[j] - low[j]);
-                }
-            }
-            const auto step = linear(std::move(jacobian), *value);
-            if (!step) {
-                return make_error<Out>(step.error());
-            }
-            std::ranges::transform(u, *step, u.begin(), std::minus{});
-            converged = length(*step) <= 1e-9 * (1.0 + length(u));
-            if (!(length(u) < 1e9)) {
-                break;
-            }
-        }
-        if (!converged) {
-            return make_error<Out>(MathError::not_converged);
-        }
-        const Vec state(u.begin(), u.begin() + static_cast<std::ptrdiff_t>(n));
-        const Vec p = parameters_at(u);
-        return gather(m, state, p).and_then([&](const Data& d) -> Result<Out> {
-            if (bautin) {
-                const auto omega = std::ranges::max(d.values, {}, [&](Complex z) {
-                    return std::abs(z.real()) < 1e-5 * d.scale ? z.imag() : 0.0;
-                }).imag();
-                return first_lyapunov(d, Complex{0.0, omega}).and_then([&](const FirstLyapunov& first_form) {
-                    return second_lyapunov(d, omega).transform([&](double l2) {
-                        return Out{{BifurcationType::bautin, l2, 0.0, omega, second_sign(l2, d, first_form.size)}, state, p};
-                    });
+        int iteration = 0;
+        bool done = false;
+        return try_repeat([&] { return !done && iteration < 40 && !converged; }, [&]() -> Result<void> {
+            return equations(u).and_then([&](const auto& value) -> Result<void> {
+                Mat<double> jacobian(n + 2, n + 2);
+                return try_for_each(std::views::iota(0UZ, n + 2), [&](std::size_t j) -> Result<void> {
+                    const double h = 6e-6 * (1.0 + std::abs(u[j]));
+                    Vec high = u;
+                    Vec low = u;
+                    high[j] += h;
+                    low[j] -= h;
+                    return zip_results(equations(high), equations(low)).and_then(unpacked([&](const auto& a, const auto& b) -> Result<void> {
+                        for (std::size_t i = 0; i < n + 2; ++i) {
+                            jacobian.at(i, j) = (a.at(i) - b.at(i)) / (high[j] - low[j]);
+                        }
+                        return {};
+                    }));
+                }).and_then([&] { return linear(std::move(jacobian), value); }).and_then([&](const auto& step) -> Result<void> {
+                    std::ranges::transform(u, step, u.begin(), std::minus{});
+                    converged = length(step) <= 1e-9 * (1.0 + length(u));
+                    if (!(length(u) < 1e9)) {
+                        done = true;
+                        return {};
+                    }
+                    ++iteration;
+                    return {};
                 });
+            });
+        }).and_then([&]() -> Result<Out> {
+            if (!converged) {
+                return make_error<Out>(MathError::not_converged);
             }
-            const auto form = cusp ? branching(d.model, d.at, d.tensors, d.mixed, d.fpp, d.place).transform([&](const Branching& b) {
-                                         return NormalForm{BifurcationType::cusp, b.cubic, b.fold_b, 0.0, b.cubic_sign};
-                                     })
-                                   : takens_form(d);
-            return form.transform([&](const NormalForm& f) { return Out{f, state, p}; });
+            const Vec state(u.begin(), u.begin() + static_cast<std::ptrdiff_t>(n));
+            const Vec p = parameters_at(u);
+            return gather(m, state, p).and_then([&](const Data& d) -> Result<Out> {
+                if (bautin) {
+                    const auto omega = std::ranges::max(d.values, {}, [&](Complex z) {
+                        return std::abs(z.real()) < 1e-5 * d.scale ? z.imag() : 0.0;
+                    }).imag();
+                    return first_lyapunov(d, Complex{0.0, omega}).and_then([&](const FirstLyapunov& first_form) {
+                        return second_lyapunov(d, omega).transform([&](double l2) {
+                            return Out{{BifurcationType::bautin, l2, 0.0, omega, second_sign(l2, d, first_form.size)}, state, p};
+                        });
+                    });
+                }
+                const auto form = cusp ? branching(d.model, d.at, d.tensors, d.mixed, d.fpp, d.place).transform([&](const Branching& b) {
+                                             return NormalForm{BifurcationType::cusp, b.cubic, b.fold_b, 0.0, b.cubic_sign};
+                                         })
+                                       : takens_form(d);
+                return form.transform([&](const NormalForm& f) { return Out{f, state, p}; });
+            });
         });
     });
 }
@@ -1773,136 +1751,130 @@ auto poincare_terms(const Model& m, const Vec& p, const Vec& point, double perio
     const Jets jets(dims);
     const std::size_t width = jets.size();
     Vec normal(n);
-    const auto slope = evaluate(m.system.equations, m.bindings(point, p));
-    if (!slope) {
-        return make_error<Out>(slope.error());
-    }
-    normal = *slope;
-    const double speed = length(normal);
-    if (!(speed > 0.0)) {
-        return make_error<Out>(MathError::domain_error);
-    }
-    for (double& v : normal) {
-        v /= speed;
-    }
-    const std::vector<Vec> section = complement(normal);
-    const auto made = derivative_table(m, 3);
-    if (!made) {
-        return make_error<Out>(made.error());
-    }
-    const std::vector<Derivative>& table = *made;
-    Vec y0(n * width, 0.0);
-    for (std::size_t i = 0; i < n; ++i) {
-        const std::size_t first = i * width;
-        y0.at(first) = point[i];
-        for (std::size_t v = 0; v < dims; ++v) {
-            const std::size_t linear = first + 1 + v;
-            y0.at(linear) = section[v][i];
+    return evaluate(m.system.equations, m.bindings(point, p)).and_then([&](const auto& slope) -> Result<Out> {
+        normal = slope;
+        const double speed = length(normal);
+        if (!(speed > 0.0)) {
+            return make_error<Out>(MathError::domain_error);
         }
-    }
-    const auto unpack = [n, width](std::span<const double> y) {
-        std::vector<Vec> x(n);
-        for (std::size_t i = 0; i < n; ++i) {
-            const auto part = y.subspan(i * width, width);
-            x[i].assign(part.begin(), part.end());
+        for (double& v : normal) {
+            v /= speed;
         }
-        return x;
-    };
-    const OdeRhs rhs = [&](double, std::span<const double> y, std::span<double> d) -> Result<void> {
-        return field_at(m, jets, table, p, unpack(y)).transform([&](const std::vector<Vec>& f) {
+        const std::vector<Vec> section = complement(normal);
+        return derivative_table(m, 3).and_then([&](const auto& made) -> Result<Out> {
+            const std::vector<Derivative>& table = made;
+            Vec y0(n * width, 0.0);
             for (std::size_t i = 0; i < n; ++i) {
-                std::ranges::copy(f[i], d.subspan(i * width, width).begin());
-            }
-        });
-    };
-    const OdeOptions options{.method = OdeMethod::dop853, .relative = 1e-11, .absolute = 1e-12,
-                             .max_steps = kOrbitSteps, .continuous = false};
-    const auto run = solve_ivp(rhs, 0.0, y0, period, options);
-    if (!run) {
-        return make_error<Out>(run.error());
-    }
-    const std::vector<Vec> x = unpack(run->final_state());
-    // The time to the section, tau(delta): x(T + tau) = x + y1 tau + y2 tau^2 + y3 tau^3.
-    return field_at(m, jets, table, p, x).and_then([&](const std::vector<Vec>& y1) -> Result<Out> {
-        // y2 = Df y1 / 2 and y3 = (Df y2 + D2f(y1, y1) / 2) / 3 at x, both read off the field along
-        // x + s y1 + s^2 y2 by differences in s.
-        const auto along = [&](const std::vector<Vec>& second, double h) {
-            std::vector<Vec> moved = x;
-            for (std::size_t i = 0; i < n; ++i) {
-                for (std::size_t k = 0; k < width; ++k) {
-                    moved[i][k] += h * y1[i][k] + h * h * second[i][k];
+                const std::size_t first = i * width;
+                y0.at(first) = point[i];
+                for (std::size_t v = 0; v < dims; ++v) {
+                    const std::size_t linear = first + 1 + v;
+                    y0.at(linear) = section[v][i];
                 }
             }
-            return field_at(m, jets, table, p, moved);
-        };
-        const double h = 1e-4;
-        const std::vector<Vec> none(n, Vec(width, 0.0));
-        return along(none, h).and_then([&](const std::vector<Vec>& up) {
-            return along(none, -h).and_then([&](const std::vector<Vec>& down) {
-                std::vector<Vec> y2 = none;
+            const auto unpack = [n, width](std::span<const double> y) {
+                std::vector<Vec> x(n);
                 for (std::size_t i = 0; i < n; ++i) {
-                    for (std::size_t k = 0; k < width; ++k) {
-                        y2[i][k] = (up[i][k] - down[i][k]) / (4.0 * h);
-                    }
+                    const auto part = y.subspan(i * width, width);
+                    x[i].assign(part.begin(), part.end());
                 }
-                return along(y2, h).and_then([&](const std::vector<Vec>& high) {
-                    return along(y2, -h).transform([&](const std::vector<Vec>& low) {
-                        std::vector<Vec> y3 = none;
+                return x;
+            };
+            const OdeRhs rhs = [&](double, std::span<const double> y, std::span<double> d) -> Result<void> {
+                return field_at(m, jets, table, p, unpack(y)).transform([&](const std::vector<Vec>& f) {
+                    for (std::size_t i = 0; i < n; ++i) {
+                        std::ranges::copy(f[i], d.subspan(i * width, width).begin());
+                    }
+                });
+            };
+            const OdeOptions options{.method = OdeMethod::dop853, .relative = 1e-11, .absolute = 1e-12,
+                                     .max_steps = kOrbitSteps, .continuous = false};
+            return solve_ivp(rhs, 0.0, y0, period, options).and_then([&](const auto& run) -> Result<Out> {
+                const std::vector<Vec> x = unpack(run.final_state());
+                // The time to the section, tau(delta): x(T + tau) = x + y1 tau + y2 tau^2 + y3 tau^3.
+                return field_at(m, jets, table, p, x).and_then([&](const std::vector<Vec>& y1) -> Result<Out> {
+                    // y2 = Df y1 / 2 and y3 = (Df y2 + D2f(y1, y1) / 2) / 3 at x, both read off the field along
+                    // x + s y1 + s^2 y2 by differences in s.
+                    const auto along = [&](const std::vector<Vec>& second, double h) {
+                        std::vector<Vec> moved = x;
                         for (std::size_t i = 0; i < n; ++i) {
                             for (std::size_t k = 0; k < width; ++k) {
-                                // f(x + s y1 + s^2 y2) = y1 + 2 y2 s + 3 y3 s^2 + ...
-                                y3[i][k] = (high[i][k] - 2.0 * y1[i][k] + low[i][k]) / (6.0 * h * h);
+                                moved[i][k] += h * y1[i][k] + h * h * second[i][k];
                             }
                         }
-                        const auto height = [&](const std::vector<Vec>& v, bool offset) {
-                            Vec out(width, 0.0);
+                        return field_at(m, jets, table, p, moved);
+                    };
+                    const double h = 1e-4;
+                    const std::vector<Vec> none(n, Vec(width, 0.0));
+                    return along(none, h).and_then([&](const std::vector<Vec>& up) {
+                        return along(none, -h).and_then([&](const std::vector<Vec>& down) {
+                            std::vector<Vec> y2 = none;
                             for (std::size_t i = 0; i < n; ++i) {
                                 for (std::size_t k = 0; k < width; ++k) {
-                                    out[k] += normal[i] * v[i][k];
+                                    y2[i][k] = (up[i][k] - down[i][k]) / (4.0 * h);
                                 }
-                                out[0] -= offset ? normal[i] * point[i] : 0.0;
                             }
-                            return out;
-                        };
-                        const Vec g0 = height(x, true);
-                        const Vec g1 = height(y1, false);
-                        const Vec g2 = height(y2, false);
-                        const Vec g3 = height(y3, false);
-                        Vec tau(width, 0.0);
-                        for (int iteration = 0; iteration < 8; ++iteration) {
-                            const Vec squared = jets.times(tau, tau);
-                            Vec value = g0;
-                            const Vec a = jets.times(g1, tau);
-                            const Vec b = jets.times(g2, squared);
-                            const Vec c = jets.times(g3, jets.times(squared, tau));
-                            for (std::size_t k = 0; k < width; ++k) {
-                                value[k] += a[k] + b[k] + c[k];
-                                tau[k] -= value[k] / g1[0];
-                            }
-                        }
-                        const Vec squared = jets.times(tau, tau);
-                        const Vec cubed = jets.times(squared, tau);
-                        Out out;
-                        std::vector<Vec> landed = x;
-                        for (std::size_t i = 0; i < n; ++i) {
-                            const Vec a = jets.times(y1[i], tau);
-                            const Vec b = jets.times(y2[i], squared);
-                            const Vec c = jets.times(y3[i], cubed);
-                            for (std::size_t k = 0; k < width; ++k) {
-                                landed[i][k] += a[k] + b[k] + c[k];
-                            }
-                            landed[i][0] -= point[i];
-                        }
-                        for (std::size_t v = 0; v < dims; ++v) {
-                            for (std::size_t k = 1; k < width; ++k) {
-                                double value = 0.0;
-                                for (std::size_t i = 0; i < n; ++i) {
-                                    value += section[v][i] * landed[i][k];
-                                }
-                                out.push_back({v, jets.monomials[k], value});
-                            }
-                        }
-                        return out;
+                            return along(y2, h).and_then([&](const std::vector<Vec>& high) {
+                                return along(y2, -h).transform([&](const std::vector<Vec>& low) {
+                                    std::vector<Vec> y3 = none;
+                                    for (std::size_t i = 0; i < n; ++i) {
+                                        for (std::size_t k = 0; k < width; ++k) {
+                                            // f(x + s y1 + s^2 y2) = y1 + 2 y2 s + 3 y3 s^2 + ...
+                                            y3[i][k] = (high[i][k] - 2.0 * y1[i][k] + low[i][k]) / (6.0 * h * h);
+                                        }
+                                    }
+                                    const auto height = [&](const std::vector<Vec>& v, bool offset) {
+                                        Vec out(width, 0.0);
+                                        for (std::size_t i = 0; i < n; ++i) {
+                                            for (std::size_t k = 0; k < width; ++k) {
+                                                out[k] += normal[i] * v[i][k];
+                                            }
+                                            out[0] -= offset ? normal[i] * point[i] : 0.0;
+                                        }
+                                        return out;
+                                    };
+                                    const Vec g0 = height(x, true);
+                                    const Vec g1 = height(y1, false);
+                                    const Vec g2 = height(y2, false);
+                                    const Vec g3 = height(y3, false);
+                                    Vec tau(width, 0.0);
+                                    for (int iteration = 0; iteration < 8; ++iteration) {
+                                        const Vec squared = jets.times(tau, tau);
+                                        Vec value = g0;
+                                        const Vec a = jets.times(g1, tau);
+                                        const Vec b = jets.times(g2, squared);
+                                        const Vec c = jets.times(g3, jets.times(squared, tau));
+                                        for (std::size_t k = 0; k < width; ++k) {
+                                            value[k] += a[k] + b[k] + c[k];
+                                            tau[k] -= value[k] / g1[0];
+                                        }
+                                    }
+                                    const Vec squared = jets.times(tau, tau);
+                                    const Vec cubed = jets.times(squared, tau);
+                                    Out out;
+                                    std::vector<Vec> landed = x;
+                                    for (std::size_t i = 0; i < n; ++i) {
+                                        const Vec a = jets.times(y1[i], tau);
+                                        const Vec b = jets.times(y2[i], squared);
+                                        const Vec c = jets.times(y3[i], cubed);
+                                        for (std::size_t k = 0; k < width; ++k) {
+                                            landed[i][k] += a[k] + b[k] + c[k];
+                                        }
+                                        landed[i][0] -= point[i];
+                                    }
+                                    for (std::size_t v = 0; v < dims; ++v) {
+                                        for (std::size_t k = 1; k < width; ++k) {
+                                            double value = 0.0;
+                                            for (std::size_t i = 0; i < n; ++i) {
+                                                value += section[v][i] * landed[i][k];
+                                            }
+                                            out.push_back({v, jets.monomials[k], value});
+                                        }
+                                    }
+                                    return out;
+                                });
+                            });
+                        });
                     });
                 });
             });

@@ -20,7 +20,7 @@ namespace {
 
 // Parse a decimal literal that is known-good in this test file.
 [[nodiscard]] auto bi(std::string_view s) -> BigInt {
-    return BigInt::from_string(s).value();
+    return BigInt::from_string(s).value_or(BigInt::from_i64(-987654321));
 }
 
 // The exact value of 100! (158 digits, 24 trailing zeros), written out in full.
@@ -85,9 +85,18 @@ auto main() -> int {
               })
         .test("limbs",
               [](TestContext& t) {
-                  const auto n = BigInt::from_string("-4294967298").value();  // -(2^32 + 2)
+                  const auto n = bi("-4294967298");  // -(2^32 + 2)
                   t.expect(n.limbs() == std::vector<std::uint32_t>{2, 1} && BigInt::from_limbs({2, 1, 0}, true) == n, "2^32 + 2");
                   t.expect(BigInt{}.limbs().empty() && BigInt::from_limbs({0, 0}, true).sign() == 0, "zero has no sign");
+              })
+        .test("powers_of_two",
+              [](TestContext& t) {
+                  const BigInt three = BigInt::from_i64(-3);
+                  const BigInt wide = BigInt::from_u64(2).pow(100).add(BigInt::from_i64(1));
+                  t.expect(three.shifted_left(1) == BigInt::from_i64(-6) && three.shifted_right(1) == BigInt::from_i64(-1) && three.shifted_right(2).is_zero(), "-3");
+                  t.expect(wide.shifted_right(100) == BigInt::from_i64(1) && wide.shifted_left(28).shifted_right(28) == wide && BigInt{}.shifted_left(99).is_zero(), "2^100 + 1");
+                  t.expect(BigInt{}.bit_length() == 0 && three.bit_length() == 2 && wide.bit_length() == 101 && BigInt::from_u64(~0ULL).bit_length() == 64, "bit_length");
+                  t.expect(BigInt{}.trailing_zeros() == 0 && wide.trailing_zeros() == 0 && BigInt::from_u64(2).pow(100).trailing_zeros() == 100 && BigInt::from_i64(-48).trailing_zeros() == 4, "trailing_zeros");
               })
         .test("string_malformed",
               [](TestContext& t) {
@@ -218,11 +227,13 @@ auto main() -> int {
                   check_divmod(t, bi("-17"), bi("-5"), "-17 / -5");
 
                   // |a| < |b| gives q == 0, r == a.
-                  const auto small = bi("3").divmod(bi("100")).value();
-                  t.expect(small.first.is_zero() && small.second == bi("3"), "3 / 100 = (0, 3)");
-                  const auto small_neg = bi("-3").divmod(bi("100")).value();
-                  t.expect(small_neg.first.is_zero() && small_neg.second == bi("-3"),
-                           "-3 / 100 = (0, -3)");
+                  t.with(bi("3").divmod(bi("100")), "divmod gives a value", [&](const auto& small) {
+                      t.expect(small.first.is_zero() && small.second == bi("3"), "3 / 100 = (0, 3)");
+                  });
+                  t.with(bi("-3").divmod(bi("100")), "divmod gives a value", [&](const auto& small_neg) {
+                      t.expect(small_neg.first.is_zero() && small_neg.second == bi("-3"),
+                               "-3 / 100 = (0, -3)");
+                  });
 
                   // Multi-limb divisors, large dividends, both signs.
                   check_divmod(t, bi("123456789012345678901234567890"), bi("987654321"),
@@ -237,26 +248,30 @@ auto main() -> int {
                                bi("18446744073709551616"), "(2^128-1) / 2^64");
 
                   // Explicit quotient/remainder anchors (hand-verified).
-                  const auto e1 = bi("123456789012345678901234567890").divmod(bi("987654321")).value();
-                  t.expect_eq(e1.first.to_string(), std::string("124999998873437499901"),
-                              "explicit quotient");
-                  t.expect_eq(e1.second.to_string(), std::string("574845669"),
-                              "explicit remainder");
+                  t.with(bi("123456789012345678901234567890").divmod(bi("987654321")), "divmod gives a value", [&](const auto& e1) {
+                      t.expect_eq(e1.first.to_string(), std::string("124999998873437499901"),
+                                  "explicit quotient");
+                      t.expect_eq(e1.second.to_string(), std::string("574845669"),
+                                  "explicit remainder");
+                  });
 
                   // Exact division: remainder is exactly zero.
-                  const auto exact =
-                      bi("98765432109876543210987654321098765432109876543210").divmod(bi("987654321"))
-                          .value();
-                  t.expect_eq(exact.first.to_string(),
-                              std::string("100000000010000000001000000000100000000010"),
-                              "exact quotient");
-                  t.expect(exact.second.is_zero(), "exact division has zero remainder");
+                  t.with(bi("98765432109876543210987654321098765432109876543210").divmod(bi("987654321")), "divmod gives a value", [&](const auto& exact) {
+                      t.expect_eq(exact.first.to_string(),
+                                  std::string("100000000010000000001000000000100000000010"),
+                                  "exact quotient");
+                      t.expect(exact.second.is_zero(), "exact division has zero remainder");
+                  });
 
                   // Truncated sign anchors.
-                  t.expect_eq(bi("-17").divmod(bi("5")).value().first.to_string(),
-                              std::string("-3"), "-17 / 5 quotient truncates to -3");
-                  t.expect_eq(bi("-17").divmod(bi("5")).value().second.to_string(),
-                              std::string("-2"), "-17 / 5 remainder is -2");
+                  t.with(bi("-17").divmod(bi("5")), "divmod gives a value", [&](const auto& value) {
+                      t.expect_eq(value.first.to_string(),
+                                  std::string("-3"), "-17 / 5 quotient truncates to -3");
+                  });
+                  t.with(bi("-17").divmod(bi("5")), "divmod gives a value", [&](const auto& value) {
+                      t.expect_eq(value.second.to_string(),
+                                  std::string("-2"), "-17 / 5 remainder is -2");
+                  });
 
                   // Division by zero is reported, not undefined.
                   auto dz = bi("42").divmod(BigInt{});
@@ -325,36 +340,32 @@ auto main() -> int {
         .test("modpow",
               [](TestContext& t) {
                   // Classic Carmichael example: 3^644 mod 645 = 36.
-                  t.expect_eq(BigInt::from_u64(3)
-                                  .modpow(BigInt::from_u64(644), BigInt::from_u64(645))
-                                  .value()
-                                  .to_string(),
-                              std::string("36"), "3^644 mod 645 = 36");
+                  t.with(BigInt::from_u64(3)
+                                  .modpow(BigInt::from_u64(644), BigInt::from_u64(645)), "modpow gives a value", [&](const auto& value) {
+                      t.expect_eq(value
+                                      .to_string(),
+                                  std::string("36"), "3^644 mod 645 = 36");
+                  });
 
                   // Fermat's little theorem: a^(p-1) mod p == 1 for prime p = 97.
                   const BigInt p = BigInt::from_u64(97);
                   const BigInt exp = BigInt::from_u64(96);
                   for (std::uint64_t base = 2; base <= 5; ++base) {
-                      t.expect(BigInt::from_u64(base).modpow(exp, p).value() ==
-                                   BigInt::from_u64(1),
-                               "a^(p-1) mod p = 1 (p = 97)");
+                      t.expect_that(BigInt::from_u64(base).modpow(exp, p), [&](const auto& value) { return value == BigInt::from_u64(1); }, "a^(p-1) mod p = 1 (p = 97)");
                   }
 
                   // Boundary reductions.
-                  t.expect(BigInt::from_u64(12345)
-                               .modpow(BigInt::from_u64(678), BigInt::from_u64(1))
-                               .value()
-                               .is_zero(),
-                           "anything mod 1 is 0");
-                  t.expect(BigInt::from_u64(12345)
-                               .modpow(BigInt{}, BigInt::from_u64(97))
-                               .value() == BigInt::from_u64(1),
-                           "exp 0 gives 1 mod m");
+                  t.expect_that(BigInt::from_u64(12345) .modpow(BigInt::from_u64(678), BigInt::from_u64(1)), [&](const auto& value) {
+                      return value.is_zero();
+                  }, "anything mod 1 is 0");
+                  t.expect_that(BigInt::from_u64(12345) .modpow(BigInt{}, BigInt::from_u64(97)), [&](const auto& value) {
+                      return value == BigInt::from_u64(1);
+                  }, "exp 0 gives 1 mod m");
 
                   // A negative base is reduced into [0, modulus).
-                  t.expect(bi("-2").modpow(BigInt::from_u64(3), BigInt::from_u64(7)).value() ==
-                               BigInt::from_u64(6),
-                           "(-2)^3 mod 7 = -8 mod 7 = 6");
+                  t.expect_that(bi("-2").modpow(BigInt::from_u64(3), BigInt::from_u64(7)), [&](const auto& value) {
+                      return value == BigInt::from_u64(6);
+                  }, "(-2)^3 mod 7 = -8 mod 7 = 6");
 
                   // Domain errors: negative exponent and non-positive modulus.
                   t.expect(BigInt::from_u64(2)
@@ -371,12 +382,13 @@ auto main() -> int {
                            "negative modulus is a domain error");
 
                   // A larger, multi-limb modular exponentiation stays exact.
-                  t.expect_eq(BigInt::from_u64(7)
-                                  .modpow(BigInt::from_u64(256), bi("1000000000000000000000"))
-                                  .value()
-                                  .to_string(),
-                              std::string("246243189632348313601"),
-                              "7^256 mod 10^21 exact");
+                  t.with(BigInt::from_u64(7)
+                                  .modpow(BigInt::from_u64(256), bi("1000000000000000000000")), "modpow gives a value", [&](const auto& value) {
+                      t.expect_eq(value
+                                      .to_string(),
+                                  std::string("246243189632348313601"),
+                                  "7^256 mod 10^21 exact");
+                  });
               })
         .run();
 }

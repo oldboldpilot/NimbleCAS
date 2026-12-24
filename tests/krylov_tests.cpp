@@ -28,8 +28,11 @@ using nimblecas::testing::TestSuite;
 
 namespace {
 
+// The fallback is no right answer, so a check that meets it fails.
+auto matrix_of_rows(std::vector<std::vector<Rational>> rows) -> Matrix { return Matrix::from_rows(std::move(rows)).value_or(Matrix::zero(0, 0)); }
+
 [[nodiscard]] auto rat(std::int64_t n, std::int64_t d) -> Rational {
-    return Rational::make(n, d).value();
+    return Rational::make(n, d).value_or(Rational::from_int(-987654321));
 }
 
 [[nodiscard]] auto ri(std::int64_t v) -> Rational {
@@ -48,7 +51,7 @@ namespace {
         }
         r.push_back(std::move(rr));
     }
-    return Matrix::from_rows(std::move(r)).value();
+    return Matrix::from_rows(std::move(r)).value_or(Matrix::zero(0, 0));
 }
 
 // A rational column vector (n x 1 Matrix) from integer entries.
@@ -58,7 +61,7 @@ namespace {
     for (const std::int64_t v : entries) {
         r.push_back(std::vector<Rational>{Rational::from_int(v)});
     }
-    return Matrix::from_rows(std::move(r)).value();
+    return Matrix::from_rows(std::move(r)).value_or(Matrix::zero(0, 0));
 }
 
 // A std::vector<Rational> from integer entries.
@@ -82,14 +85,14 @@ auto main() -> int {
                   auto b = col({1, 2});
                   auto x = nimblecas::conjugate_gradient(a, b);
                   t.expect(x.has_value(), "CG succeeds on an SPD system");
-                  const auto expected = Matrix::from_rows(
+                  const auto expected = matrix_of_rows(
                                       {{rat(1, 11)}, {rat(7, 11)}})
-                                      .value();
+                                      ;
                   t.expect(x.has_value() && *x == expected, "CG gives the exact rational solution");
                   // Cross-check A*x == b exactly.
-                  t.expect(x.has_value() && a.multiply(*x).value() == b, "A*x == b exactly");
+                  t.expect(x.has_value() && a.multiply(*x) == b, "A*x == b exactly");
                   // Cross-check against the direct exact solver.
-                  t.expect(x.has_value() && *x == a.solve(b).value(),
+                  t.expect(x.has_value() && *x == a.solve(b),
                            "CG agrees with Matrix::solve");
               })
         .test("exact_cg_terminates_within_n_steps",
@@ -100,7 +103,7 @@ auto main() -> int {
                   auto r = nimblecas::conjugate_gradient_steps(a, b);
                   t.expect(r.has_value(), "CG_steps succeeds on the 3x3 SPD system");
                   t.expect(r.has_value() && r->steps <= 3, "terminates within n = 3 steps");
-                  t.expect(r.has_value() && a.multiply(r->solution).value() == b,
+                  t.expect(r.has_value() && a.multiply(r->solution) == b,
                            "the returned solution is exact (A*x == b)");
               })
         .test("non_spd_is_rejected",

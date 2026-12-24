@@ -9,6 +9,7 @@ module nimblecas.graph_algorithms;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.graph;
 
 namespace nimblecas {
@@ -351,24 +352,24 @@ auto obstruction(const Graph& simple) -> Result<std::vector<EdgeId>> {
         }
         return planar(simple.vertex_count(), edges);
     };
-    while (true) {
+    std::optional<Result<std::vector<EdgeId>>> decided;
+    return try_repeat([&] { return !decided; }, [&]() -> Result<void> {
         std::size_t low = 0;
         std::size_t high = rest;  // not planar with so many
-        while (low < high) {
+        return try_repeat([&] { return low < high; }, [&]() -> Result<void> {
             const std::size_t middle = low + (high - low) / 2;
-            const auto p = with(middle);
-            if (!p) {
-                return std::unexpected(p.error());
+            return with(middle).transform([&](const auto& p) { (p ? low : high) = p ? middle + 1 : middle; });
+        }).and_then([&]() -> Result<void> {
+            if (high == 0) {
+                std::ranges::sort(taken);
+                decided = taken;
+                return {};
             }
-            (*p ? low : high) = *p ? middle + 1 : middle;
-        }
-        if (high == 0) {
-            std::ranges::sort(taken);
-            return taken;
-        }
-        rest = high - 1;
-        taken.push_back(rest);
-    }
+            rest = high - 1;
+            taken.push_back(rest);
+            return {};
+        });
+    }).and_then([&]() -> Result<std::vector<EdgeId>> { return *std::move(decided); });
 }
 
 }  // namespace

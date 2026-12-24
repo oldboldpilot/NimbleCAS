@@ -2,7 +2,7 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/fixedincome/fixedincome.cppm`
+Source: `src/fixedincome/fixedincome.cppm`, `src/fixedincome/fixedincome.cpp`
 
 A second-tier fixed-income analytics layer built **on top of** [`nimblecas.finance`](finance.md).
 It reuses that module's calendar and pricing primitives — `Date` / `DayCount` / `year_fraction`

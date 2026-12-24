@@ -6,16 +6,12 @@ compsense
 control
 dae
 exotics
-filter
 hyptest
 inteq
 mechanics
 optimize
 parallel
-pde
-pdenum
 planning
-planning_dist
 plugin
 port.distributed
 port.dsp
@@ -29,12 +25,7 @@ probmethod
 qmc
 quantum
 riskextra
-rng
-sat_dist
-sde
 search
-semigroup
-simd
 smc
 spectral
 splines
@@ -45,4 +36,3 @@ taskdag
 taskdag_sgee
 wavelets
 webexport
-yieldcurve

@@ -5,6 +5,7 @@ module nimblecas.quantum_stochastic;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.ratpoly;
 import nimblecas.complex;
 import nimblecas.cmatrix;
@@ -49,16 +50,11 @@ auto same_shape(const QuantumDifferential& f, const QuantumDifferential& g) -> b
 template <class F>
 auto block_of(std::size_t n, F f) -> Result<OperatorBlock> {
     OperatorBlock out(n);
-    for (std::size_t a = 0; a < n; ++a) {
-        for (std::size_t b = 0; b < n; ++b) {
-            Result<M> entry = f(a, b);
-            if (!entry) {
-                return make_error<OperatorBlock>(entry.error());
-            }
-            out.at(a).push_back(std::move(*entry));
-        }
-    }
-    return out;
+    return try_for_each(std::views::iota(0UZ, n), [&](std::size_t a) -> Result<void> {
+        return try_for_each(std::views::iota(0UZ, n), [&](std::size_t b) -> Result<void> {
+            return f(a, b).transform([&](auto entry) { out.at(a).push_back(std::move(entry)); });
+        });
+    }).and_then([&]() -> Result<OperatorBlock> { return std::move(out); });
 }
 auto differential(OperatorBlock block) -> QuantumDifferential { return {.coefficients = std::move(block)}; }
 
@@ -89,19 +85,27 @@ auto channel_sum(std::size_t channels, std::size_t size, F f) -> Result<M> {
     return sum;
 }
 auto is_unitary(const OperatorBlock& s, std::size_t size) -> Result<bool> {
-    for (std::size_t a = 0; a < s.size(); ++a) {
-        for (std::size_t b = 0; b < s.size(); ++b) {
+    return try_find_first(std::views::iota(0UZ, s.size()), [&](std::size_t a) -> Result<std::optional<bool>> {
+        return try_find_first(std::views::iota(0UZ, s.size()), [&](std::size_t b) -> Result<std::optional<std::optional<bool>>> {
             // Finite matrices, so one side is enough.
-            const auto product = channel_sum(s.size(), size, [&](std::size_t c) { return times(s.at(c).at(a).adjoint(), s.at(c).at(b)); });
-            if (!product) {
-                return make_error<bool>(product.error());
+            return channel_sum(s.size(), size, [&](std::size_t c) { return times(s.at(c).at(a).adjoint(), s.at(c).at(b)); }).and_then([&](const auto& product) -> Result<std::optional<std::optional<bool>>> {
+                if (product != (a == b ? M::identity(size) : M::zero(size, size))) {
+                    return false;
+                }
+                return {};
+            });
+        }).and_then([&](auto settled) -> Result<std::optional<bool>> {
+            if (settled) {
+                return *std::move(settled);
             }
-            if (*product != (a == b ? M::identity(size) : M::zero(size, size))) {
-                return false;
-            }
+            return {};
+        });
+    }).and_then([&](auto decided) -> Result<bool> {
+        if (decided) {
+            return *std::move(decided);
         }
-    }
-    return true;
+        return true;
+    });
 }
 // sum of L^+ L.
 auto rate(const OpenSystem& s, std::size_t size) -> Result<M> {
@@ -241,17 +245,15 @@ namespace {
 template <class F>
 auto generator_of(const OpenSystem& s, const M& x, std::int64_t sign, F jump) -> Result<M> {
     return system_size(s).and_then([&](std::size_t size) -> Result<M> {
-        const auto hermitian = s.hamiltonian.is_hermitian();
-        if (!hermitian) {
-            return make_error<M>(hermitian.error());
-        }
-        if (!*hermitian || x.rows() != size || x.cols() != size) {
-            return make_error<M>(MathError::domain_error);
-        }
-        const auto k = rate(s, size);
-        const auto turn = scaled(commutator(s.hamiltonian, x), constant(0, sign));
-        const auto loss = scaled(plus(times(k, x), times(x, k)), constant(-1, 0, 2));
-        return plus(plus(turn, loss), channel_sum(s.coupling.size(), size, [&](std::size_t i) { return jump(s.coupling.at(i)); }));
+        return s.hamiltonian.is_hermitian().and_then([&](const auto& hermitian) -> Result<M> {
+            if (!hermitian || x.rows() != size || x.cols() != size) {
+                return make_error<M>(MathError::domain_error);
+            }
+            const auto k = rate(s, size);
+            const auto turn = scaled(commutator(s.hamiltonian, x), constant(0, sign));
+            const auto loss = scaled(plus(times(k, x), times(x, k)), constant(-1, 0, 2));
+            return plus(plus(turn, loss), channel_sum(s.coupling.size(), size, [&](std::size_t i) { return jump(s.coupling.at(i)); }));
+        });
     });
 }
 

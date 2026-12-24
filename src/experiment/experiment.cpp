@@ -4,6 +4,7 @@ module nimblecas.experiment;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.rng;
 import nimblecas.special;
 import nimblecas.statbase;
@@ -244,33 +245,29 @@ struct Orbits {
     constexpr std::size_t limit = 10'000'000;
     std::size_t lo = least;  // below the answer unless it is the answer
     std::size_t hi = least;
-    for (;;) {
-        const auto v = power(hi);
-        if (!v) {
-            return make_error<std::size_t>(v.error());
-        }
-        if (*v >= target) {
-            break;
-        }
-        if (hi == limit) {
-            return make_error<std::size_t>(MathError::undefined_value);
-        }
-        lo = hi + 1;
-        hi = std::min(2 * hi, limit);
-    }
-    while (lo < hi) {
+    bool reached = false;
+    return try_repeat([&] { return !reached; }, [&] {
+        return power(hi).and_then([&](double v) -> Result<void> {
+            reached = v >= target;
+            if (!reached && hi == limit) {
+                return make_error<void>(MathError::undefined_value);
+            }
+            if (!reached) {
+                lo = hi + 1;
+                hi = std::min(2 * hi, limit);
+            }
+            return {};
+        });
+    }).and_then([&] { return try_repeat([&] { return lo < hi; }, [&]() -> Result<void> {
         const std::size_t mid = lo + (hi - lo) / 2;
-        const auto v = power(mid);
-        if (!v) {
-            return make_error<std::size_t>(v.error());
-        }
-        if (*v >= target) {
-            hi = mid;
-        } else {
-            lo = mid + 1;
-        }
-    }
-    return lo;
+        return power(mid).transform([&](const auto& v) {
+            if (v >= target) {
+                hi = mid;
+            } else {
+                lo = mid + 1;
+            }
+        });
+    }); }).transform([&] { return lo; });
 }
 
 }  // namespace
@@ -697,27 +694,30 @@ namespace {
     // The lower tail falls with j, the upper one rises. Each direction stops when what is left
     // cannot change the sum, so that small values keep their relative accuracy.
     double total = 0.0;
-    for (const std::int64_t step : {std::int64_t{1}, std::int64_t{-1}}) {
+    return try_for_each(std::array{std::int64_t{1}, std::int64_t{-1}}, [&](const std::int64_t step) -> Result<void> {
         const bool falls = upper == (step < 0);
-        for (std::int64_t j = step > 0 ? mode : mode - 1; j >= 0; j += step) {
+        std::int64_t j = step > 0 ? mode : mode - 1;
+        bool done = false;
+        return try_repeat([&] { return !done && j >= 0; }, [&]() -> Result<void> {
             const double w = weight(j);
-            const auto tails = betainc_ratio_tails(0.5 * df1 + static_cast<double>(j), 0.5 * df2,
-                                                   ratio, log_ratio);
-            if (!tails) {
-                return make_error<double>(tails.error());
-            }
-            const double v = upper ? tails->upper : tails->lower;
-            total += w * v;
-            const double count = step > 0 ? 1.0 + half : static_cast<double>(j);
-            if (w * count * (falls ? v : 1.0) <= 1e-17 * total && j != mode) {
-                break;
-            }
-            if (w < 1e-300 || (falls && v == 0.0)) {
-                break;
-            }
-        }
-    }
-    return std::clamp(total, 0.0, 1.0);
+            return betainc_ratio_tails(0.5 * df1 + static_cast<double>(j), 0.5 * df2,
+                                                   ratio, log_ratio).and_then([&](const auto& tails) -> Result<void> {
+                const double v = upper ? tails.upper : tails.lower;
+                total += w * v;
+                const double count = step > 0 ? 1.0 + half : static_cast<double>(j);
+                if (w * count * (falls ? v : 1.0) <= 1e-17 * total && j != mode) {
+                    done = true;
+                    return {};
+                }
+                if (w < 1e-300 || (falls && v == 0.0)) {
+                    done = true;
+                    return {};
+                }
+                j += step;
+                return {};
+            });
+        });
+    }).and_then([&]() -> Result<double> { return std::clamp(total, 0.0, 1.0); });
 }
 
 }  // namespace

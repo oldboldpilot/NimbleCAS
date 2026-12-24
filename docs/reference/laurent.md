@@ -2,7 +2,7 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/laurent/laurent.cppm`
+Source: `src/laurent/laurent.cppm`, `src/laurent/laurent.cpp`
 
 Truncated **Laurent series** over the rationals — elements of `Q((x))` carrying a
 *finite* principal part of negative-power terms plus a truncated Taylor tail. Where

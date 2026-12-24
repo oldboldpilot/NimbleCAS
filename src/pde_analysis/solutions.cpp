@@ -5,6 +5,7 @@ module nimblecas.pde_analysis;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.symbolic;
 import nimblecas.simplify;
 import nimblecas.expand;
@@ -56,14 +57,9 @@ auto constant_of(const Expr& e) -> std::optional<Rational> {
 // Replaces the derivatives of the unknown, and then other symbols, in F.
 auto reduced_text(const Pde& pde, const std::function<Expr(const DerivativeOrders&)>& value, std::vector<std::pair<std::string, Expr>> also)
     -> Result<Expr> {
-    for (const DerivativeOrders& orders : derivatives_in(pde, pde.equation)) {
-        const auto name = derivative_symbol(pde, orders);
-        if (!name) {
-            return name;
-        }
-        also.emplace_back(name->to_string(), value(orders));
-    }
-    return simplify(substitute_symbols(pde.equation, also));
+    return try_for_each(derivatives_in(pde, pde.equation), [&](const DerivativeOrders& orders) -> Result<void> {
+        return derivative_symbol(pde, orders).transform([&](const auto& name) { also.emplace_back(name.to_string(), value(orders)); });
+    }).and_then([&]() -> Result<Expr> { return simplify(substitute_symbols(pde.equation, also)); });
 }
 auto ordinary(const Expr& equation) -> Result<Pde> { return make_pde(equation, {"z"}, "f"); }
 auto function_derivative(std::size_t k) -> Expr { return Expr::symbol(k == 0 ? "f" : "f_" + std::string(k, 'z')); }
@@ -95,21 +91,19 @@ auto evolution_symbol(const Pde& pde) -> Result<OperatorSymbol> {
         }
         return {};
     };
-    const auto added = try_for_each(present, [&](const DerivativeOrders& orders) {
+    return try_for_each(present, [&](const DerivativeOrders& orders) {
         return derivative_symbol(pde, orders).and_then([&](const Expr& name) {
             return differentiate(pde.equation, name.to_string()).and_then(tidy).and_then([&](const Expr& slope) { return add_term(orders, name, slope); });
         });
+    }).and_then([&]() -> Result<OperatorSymbol> {
+        if (!time || time->is_zero() || !proved(Expr::sum(std::move(rest)))) {
+            return unsupported<OperatorSymbol>();
+        }
+        return time->negate()
+            .and_then([](const Rational& m) { return Rational::from_int(1).divide(m); })
+            .and_then([&](const Rational& factor) { return RationalPoly::from_coeffs(std::move(coefficients)).scale(factor); })
+            .and_then(symbol_of_operator);
     });
-    if (!added) {
-        return make_error<OperatorSymbol>(added.error());
-    }
-    if (!time || time->is_zero() || !proved(Expr::sum(std::move(rest)))) {
-        return unsupported<OperatorSymbol>();
-    }
-    return time->negate()
-        .and_then([](const Rational& m) { return Rational::from_int(1).divide(m); })
-        .and_then([&](const Rational& factor) { return RationalPoly::from_coeffs(std::move(coefficients)).scale(factor); })
-        .and_then(symbol_of_operator);
 }
 
 auto dalembert_solution(const Expr& displacement, const Expr& velocity, const Expr& c) -> Result<Expr> {
@@ -132,17 +126,14 @@ auto dalembert_solution(const Expr& displacement, const Expr& velocity, const Ex
     const Expr half = Expr::power(Expr::integer(2), Expr::integer(-1));
     const std::array waves{product(half, substitute(displacement, x, right)), product(half, substitute(displacement, x, left)),
                            over(product(half, substitute(*speed, x, right)), c), negative(over(product(half, substitute(*speed, x, left)), c))};
-    const auto u = simplify(Expr::sum({waves.begin(), waves.end()}));
-    const auto pde = make_pde(sum(Expr::symbol("u_tt"), negative(product(Expr::power(c, Expr::integer(2)), Expr::symbol("u_xx")))), {"x", "t"});
-    if (!u || !pde) {
-        return make_error<Expr>(u ? pde.error() : u.error());
-    }
-    const auto at_start = [&](const Expr& e) { return substitute(e, t, Expr::integer(0)); };
-    const auto rate = differentiate(*u, "t");
-    // The equation is linear: each wave alone is a solution, which is far cheaper to prove than for their sum.
-    const bool good = rate && std::ranges::all_of(waves, [&](const Expr& wave) { return verify_solution(*pde, wave) == Proof::yes; }) && proved(sum(at_start(*u), negative(displacement))) &&
-                      proved(sum(at_start(*rate), negative(velocity)));
-    return good ? u : unsupported<Expr>();
+    return zip_results(simplify(Expr::sum({waves.begin(), waves.end()})), make_pde(sum(Expr::symbol("u_tt"), negative(product(Expr::power(c, Expr::integer(2)), Expr::symbol("u_xx")))), {"x", "t"})).and_then(unpacked([&](auto u, const auto& pde) -> Result<Expr> {
+        const auto at_start = [&](const Expr& e) { return substitute(e, t, Expr::integer(0)); };
+        const auto rate = differentiate(u, "t");
+        // The equation is linear: each wave alone is a solution, which is far cheaper to prove than for their sum.
+        const bool good = rate && std::ranges::all_of(waves, [&](const Expr& wave) { return verify_solution(pde, wave) == Proof::yes; }) && proved(sum(at_start(u), negative(displacement))) &&
+                          proved(sum(at_start(*rate), negative(velocity)));
+        return good ? u : unsupported<Expr>();
+    }));
 }
 
 // --- Reduction --------------------------------------------------------------------------
@@ -178,71 +169,69 @@ namespace {
 // term: a row (one entry for each variable, then the unknown).
 auto term_weights(const Pde& pde) -> Result<std::vector<std::vector<Rational>>> {
     using Rows = std::vector<std::vector<Rational>>;
-    const auto flat = expand(pde.equation);
-    if (!flat) {
-        return make_error<Rows>(flat.error());
-    }
-    const std::size_t n = pde.variables.size();
-    const auto add = [](Rational& to, const Rational& what) -> bool {
-        const auto s = to.add(what);
-        to = s.value_or(to);
-        return s.has_value();
-    };
-    // Adds the weight of factor^exponent to the row; false when it is not a product of powers.
-    const auto weigh = [&](auto&& self, const Expr& factor, const Rational& exponent, std::vector<Rational>& row) -> bool {
-        return std::visit(
-            [&]<typename T>(const T& node) -> bool {
-                if constexpr (std::is_same_v<T, ConstantNode>) {
-                    return true;
-                } else if constexpr (std::is_same_v<T, SymbolNode>) {
-                    if (const auto at = std::ranges::find(pde.variables, node.name); at != pde.variables.end()) {
-                        return add(*std::next(row.begin(), std::distance(pde.variables.begin(), at)), exponent);
-                    }
-                    const auto orders = derivative_orders(pde, node.name);
-                    if (!orders) {
+    return expand(pde.equation).and_then([&](const auto& flat) -> Result<Rows> {
+        const std::size_t n = pde.variables.size();
+        const auto add = [](Rational& to, const Rational& what) -> bool {
+            const auto s = to.add(what);
+            to = s.value_or(to);
+            return s.has_value();
+        };
+        // Adds the weight of factor^exponent to the row; false when it is not a product of powers.
+        const auto weigh = [&](auto&& self, const Expr& factor, const Rational& exponent, std::vector<Rational>& row) -> bool {
+            return std::visit(
+                [&]<typename T>(const T& node) -> bool {
+                    if constexpr (std::is_same_v<T, ConstantNode>) {
                         return true;
-                    }
-                    for (const auto& [slot, k] : std::views::zip(row, *orders)) {
-                        const auto lost = exponent.multiply(Rational::from_int(-static_cast<std::int64_t>(k)));
-                        if (!lost || !add(slot, *lost)) {
-                            return false;
+                    } else if constexpr (std::is_same_v<T, SymbolNode>) {
+                        if (const auto at = std::ranges::find(pde.variables, node.name); at != pde.variables.end()) {
+                            return add(*std::next(row.begin(), std::distance(pde.variables.begin(), at)), exponent);
                         }
+                        const auto orders = derivative_orders(pde, node.name);
+                        if (!orders) {
+                            return true;
+                        }
+                        for (const auto& [slot, k] : std::views::zip(row, *orders)) {
+                            const auto lost = exponent.multiply(Rational::from_int(-static_cast<std::int64_t>(k)));
+                            if (!lost || !add(slot, *lost)) {
+                                return false;
+                            }
+                        }
+                        return add(row.back(), exponent);
+                    } else if constexpr (std::is_same_v<T, MulNode>) {
+                        return std::ranges::all_of(node.factors, [&](const Expr& f) { return self(self, f, exponent, row); });
+                    } else if constexpr (std::is_same_v<T, PowerNode>) {
+                        const auto k = constant_of(node.exponent);
+                        const auto both = k ? k->multiply(exponent) : unsupported<Rational>();
+                        return both && self(self, node.base, *both, row);
+                    } else if constexpr (std::is_same_v<T, FunctionNode>) {
+                        if (node.name == "sqrt" && node.args.size() == 1) {
+                            const auto half = exponent.divide(Rational::from_int(2));
+                            return half && self(self, node.args.front(), *half, row);
+                        }
+                        return derivatives_in(pde, factor).empty() &&
+                               std::ranges::all_of(pde.variables, [&](const std::string& v) { return free_of(factor, Expr::symbol(v)); });
+                    } else {
+                        // A sum counts only if it is a constant.
+                        return derivatives_in(pde, factor).empty() &&
+                               std::ranges::all_of(pde.variables, [&](const std::string& v) { return free_of(factor, Expr::symbol(v)); });
                     }
-                    return add(row.back(), exponent);
-                } else if constexpr (std::is_same_v<T, MulNode>) {
-                    return std::ranges::all_of(node.factors, [&](const Expr& f) { return self(self, f, exponent, row); });
-                } else if constexpr (std::is_same_v<T, PowerNode>) {
-                    const auto k = constant_of(node.exponent);
-                    const auto both = k ? k->multiply(exponent) : unsupported<Rational>();
-                    return both && self(self, node.base, *both, row);
-                } else if constexpr (std::is_same_v<T, FunctionNode>) {
-                    if (node.name == "sqrt" && node.args.size() == 1) {
-                        const auto half = exponent.divide(Rational::from_int(2));
-                        return half && self(self, node.args.front(), *half, row);
-                    }
-                    return derivatives_in(pde, factor).empty() &&
-                           std::ranges::all_of(pde.variables, [&](const std::string& v) { return free_of(factor, Expr::symbol(v)); });
-                } else {
-                    // A sum counts only if it is a constant.
-                    return derivatives_in(pde, factor).empty() &&
-                           std::ranges::all_of(pde.variables, [&](const std::string& v) { return free_of(factor, Expr::symbol(v)); });
-                }
-            },
-            factor.node().value);
-    };
-    std::vector<Expr> terms{*flat};
-    if (std::holds_alternative<AddNode>(flat->node().value)) {
-        terms = std::get<AddNode>(flat->node().value).terms;
-    }
-    Rows out;
-    for (const Expr& term : terms) {
-        std::vector<Rational> row(n + 1, Rational{});
-        if (!weigh(weigh, term, Rational::from_int(1), row)) {
-            return unsupported<Rows>();
+                },
+                factor.node().value);
+        };
+        std::vector<Expr> terms{flat};
+        if (std::holds_alternative<AddNode>(flat.node().value)) {
+            terms = std::get<AddNode>(flat.node().value).terms;
         }
-        out.push_back(std::move(row));
-    }
-    return out;
+        Rows out;
+        for (const Expr& term : terms) {
+            std::vector<Rational> row(n + 1, Rational{});
+            if (!weigh(weigh, term, Rational::from_int(1), row)) {
+                return unsupported<Rows>();
+            }
+            out.push_back(std::move(row));
+        }
+        return std::move(out);
+    });
 }
 auto to_big(const Rational& r) -> BigRational { return BigRationalPoly::from_ratpoly(RationalPoly::constant(r)).coefficient(0); }
 auto to_small(const BigRational& r) -> Result<Rational> {
@@ -256,34 +245,28 @@ auto scaling_symmetries(const Pde& pde) -> Result<std::vector<ScalingSymmetry>> 
     if (derivatives_in(pde, pde.equation).empty()) {
         return domain<Out>();
     }
-    const auto rows = term_weights(pde);
-    if (!rows) {
-        return make_error<Out>(rows.error());
-    }
-    std::vector<SparseRow> differences;
-    for (const auto& row : *rows) {
-        SparseRow d;
-        for (std::size_t i = 0; const auto& [a, b] : std::views::zip(row, rows->front())) {
-            d.emplace(i++, to_big(a).subtract(to_big(b)));
-        }
-        differences.push_back(std::move(d));
-    }
-    return rational_null_space(std::move(differences), pde.variables.size() + 1).and_then([&](const auto& basis) -> Result<Out> {
-        Out out;
-        for (const auto& v : basis) {
-            ScalingSymmetry s;
-            for (const BigRational& e : v) {
-                const auto small = to_small(e);
-                if (!small) {
-                    return make_error<Out>(small.error());
-                }
-                s.variables.push_back(*small);
+    return term_weights(pde).and_then([&](const auto& rows) -> Result<Out> {
+        std::vector<SparseRow> differences;
+        for (const auto& row : rows) {
+            SparseRow d;
+            for (std::size_t i = 0; const auto& [a, b] : std::views::zip(row, rows.front())) {
+                d.emplace(i++, to_big(a).subtract(to_big(b)));
             }
-            s.unknown = s.variables.back();
-            s.variables.pop_back();
-            out.push_back(std::move(s));
+            differences.push_back(std::move(d));
         }
-        return out;
+        return rational_null_space(std::move(differences), pde.variables.size() + 1).and_then([&](const auto& basis) -> Result<Out> {
+            Out out;
+            return try_for_each(basis, [&](const auto& v) -> Result<void> {
+                ScalingSymmetry s;
+                return try_for_each(v, [&](const BigRational& e) -> Result<void> {
+                    return to_small(e).transform([&](const auto& small) { s.variables.push_back(small); });
+                }).transform([&] {
+                    s.unknown = s.variables.back();
+                    s.variables.pop_back();
+                    out.push_back(std::move(s));
+                });
+            }).and_then([&]() -> Result<Out> { return std::move(out); });
+        });
     });
 }
 
@@ -293,57 +276,55 @@ auto similarity_reduction(const Pde& pde, const ScalingSymmetry& scaling) -> Res
         (!std::ranges::contains(pde.variables, "z") && !free_of(pde.equation, Expr::symbol("z")))) {
         return domain<ReducedEquation>();
     }
-    const auto rows = term_weights(pde);
-    if (!rows) {
-        return make_error<ReducedEquation>(rows.error());
-    }
-    std::optional<BigRational> common;
-    for (const auto& row : *rows) {
-        BigRational w = to_big(row.back()).multiply(to_big(scaling.unknown));
-        for (const auto& [e, a] : std::views::zip(row, scaling.variables)) {
-            w = w.add(to_big(e).multiply(to_big(a)));
+    return term_weights(pde).and_then([&](const auto& rows) -> Result<ReducedEquation> {
+        std::optional<BigRational> common;
+        for (const auto& row : rows) {
+            BigRational w = to_big(row.back()).multiply(to_big(scaling.unknown));
+            for (const auto& [e, a] : std::views::zip(row, scaling.variables)) {
+                w = w.add(to_big(e).multiply(to_big(a)));
+            }
+            if (common && *common != w) {
+                return domain<ReducedEquation>();
+            }
+            common = w;
         }
-        if (common && *common != w) {
-            return domain<ReducedEquation>();
-        }
-        common = w;
-    }
-    // By the symmetry F vanishes for all t when it vanishes at t = 1. There, with u = t^w g(x t^-a),
-    // D_x g has the exponent w - a, and D_t gives w g - a z g'.
-    const Expr z = Expr::symbol("z");
-    const auto a_over_b = scaling.variables.front().divide(scaling.variables.back());
-    return zip_results(scaling.unknown.divide(scaling.variables.back()), a_over_b, a_over_b.and_then([](const Rational& r) { return r.negate(); }), ordinary(Expr::integer(0)))
-        .and_then(unpacked([&](const Rational& c, const Rational& a, const Rational& minus_a, const Pde& ode) -> Result<ReducedEquation> {
-            std::optional<MathError> failed;
-            const auto value = [&](const DerivativeOrders& orders) -> Expr {
-                Expr weight = from_rational(c);
-                const Expr rate = from_rational(a);
-                Expr g = function_derivative(orders.front());
-                weight = sum(weight, product(Expr::integer(-static_cast<std::int64_t>(orders.front())), rate));
-                for (std::size_t k = 0; k < orders.back(); ++k) {
-                    const auto slope = jet_derivative(ode, g, 0);
-                    if (!slope) {
-                        failed = slope.error();
-                        return g;
+        // By the symmetry F vanishes for all t when it vanishes at t = 1. There, with u = t^w g(x t^-a),
+        // D_x g has the exponent w - a, and D_t gives w g - a z g'.
+        const Expr z = Expr::symbol("z");
+        const auto a_over_b = scaling.variables.front().divide(scaling.variables.back());
+        return zip_results(scaling.unknown.divide(scaling.variables.back()), a_over_b, a_over_b.and_then([](const Rational& r) { return r.negate(); }), ordinary(Expr::integer(0)))
+            .and_then(unpacked([&](const Rational& c, const Rational& a, const Rational& minus_a, const Pde& ode) -> Result<ReducedEquation> {
+                std::optional<MathError> failed;
+                const auto value = [&](const DerivativeOrders& orders) -> Expr {
+                    Expr weight = from_rational(c);
+                    const Expr rate = from_rational(a);
+                    Expr g = function_derivative(orders.front());
+                    weight = sum(weight, product(Expr::integer(-static_cast<std::int64_t>(orders.front())), rate));
+                    for (std::size_t k = 0; k < orders.back(); ++k) {
+                        const auto slope = jet_derivative(ode, g, 0);
+                        if (!slope) {
+                            failed = slope.error();
+                            return g;
+                        }
+                        g = sum(product(weight, g), negative(Expr::product({rate, z, *slope})));
+                        weight = sum(weight, Expr::integer(-1));
                     }
-                    g = sum(product(weight, g), negative(Expr::product({rate, z, *slope})));
-                    weight = sum(weight, Expr::integer(-1));
-                }
-                return g;
-            };
-            const Expr t = Expr::symbol(pde.variables.back());
-            return reduced_text(pde, value, {{pde.variables.front(), z}, {pde.variables.back(), Expr::integer(1)}})
-                .and_then(tidy)
-                .and_then(ordinary)
-                .and_then([&](const Pde& reduced) -> Result<ReducedEquation> {
-                    if (failed) {
-                        return make_error<ReducedEquation>(*failed);
-                    }
-                    return ReducedEquation{.equation = reduced,
-                                           .argument = product(Expr::symbol(pde.variables.front()), Expr::power(t, from_rational(minus_a))),
-                                           .amplitude = Expr::power(t, from_rational(c))};
-                });
-        }));
+                    return g;
+                };
+                const Expr t = Expr::symbol(pde.variables.back());
+                return reduced_text(pde, value, {{pde.variables.front(), z}, {pde.variables.back(), Expr::integer(1)}})
+                    .and_then(tidy)
+                    .and_then(ordinary)
+                    .and_then([&](const Pde& reduced) -> Result<ReducedEquation> {
+                        if (failed) {
+                            return make_error<ReducedEquation>(*failed);
+                        }
+                        return ReducedEquation{.equation = reduced,
+                                               .argument = product(Expr::symbol(pde.variables.front()), Expr::power(t, from_rational(minus_a))),
+                                               .amplitude = Expr::power(t, from_rational(c))};
+                    });
+            }));
+    });
 }
 
 auto lift_reduction(const ReducedEquation& reduced, const Expr& f) -> Expr {
@@ -433,56 +414,53 @@ auto fundamental_solution(FundamentalOperator which, std::size_t dimension) -> R
     const auto value = parse(steady ? radial : kernel);
     return pde_from(equation, variables).and_then([&](const Pde& pde) -> Result<FundamentalSolution> {
         const auto r = parse(std::format("({})^(1/2)", squares(dimension, "")));
-        if (!value || !r) {
-            return make_error<FundamentalSolution>(value ? r.error() : value.error());
-        }
-        FundamentalSolution out{.pde = pde, .value = *value};
-        if (steady) {
-            out.radial = *value;
-            out.value = substitute(*value, Expr::symbol("r"), *r);
-        }
-        return out;
+        return zip_results(value, r).and_then(unpacked([&](const auto& value, const auto& r) -> Result<FundamentalSolution> {
+            FundamentalSolution out{.pde = pde, .value = value};
+            if (steady) {
+                out.radial = value;
+                out.value = substitute(value, Expr::symbol("r"), r);
+            }
+            return std::move(out);
+        }));
     });
 }
 
 auto verify_fundamental_solution(FundamentalOperator which, std::size_t dimension) -> Result<Proof> {
-    const auto g = fundamental_solution(which, dimension);
-    if (!g) {
-        return make_error<Proof>(g.error());
-    }
-    const auto equation = verify_solution(g->pde, g->value);
-    if (equation != Proof::yes) {
-        return equation;
-    }
-    const Expr r = Expr::symbol("r");
-    if (!g->radial) {
-        // With x_i = s_i sqrt(4 D t) (+ v t) the kernel times the Jacobian is the product of the derivatives of
-        // erf(s_i)/2, which rise from -1/2 to 1/2.
-        const std::string shift = which == FundamentalOperator::heat ? "" : " + v*t";
-        std::vector<std::pair<std::string, Expr>> scaled;
-        const auto jacobian = parse(std::format("(4*D*t)^({}/2)", dimension));
-        std::vector<Expr> factors;
-        for (const std::string& v : axes(dimension)) {
-            auto x = parse(std::format("{}*(4*D*t)^(1/2){}", v, factors.empty() ? shift : ""));
-            auto factor = parse(std::format("erf({})/2", v)).and_then([&](const Expr& e) { return differentiate(e, v); });
-            if (!x || !factor || !jacobian) {
-                return make_error<Proof>(MathError::not_implemented);
+    return fundamental_solution(which, dimension).and_then([&](const auto& g) -> Result<Proof> {
+        const auto equation = verify_solution(g.pde, g.value);
+        if (equation != Proof::yes) {
+            return equation;
+        }
+        const Expr r = Expr::symbol("r");
+        if (!g.radial) {
+            // With x_i = s_i sqrt(4 D t) (+ v t) the kernel times the Jacobian is the product of the derivatives of
+            // erf(s_i)/2, which rise from -1/2 to 1/2.
+            const std::string shift = which == FundamentalOperator::heat ? "" : " + v*t";
+            std::vector<std::pair<std::string, Expr>> scaled;
+            const auto jacobian = parse(std::format("(4*D*t)^({}/2)", dimension));
+            std::vector<Expr> factors;
+            for (const std::string& v : axes(dimension)) {
+                auto x = parse(std::format("{}*(4*D*t)^(1/2){}", v, factors.empty() ? shift : ""));
+                auto factor = parse(std::format("erf({})/2", v)).and_then([&](const Expr& e) { return differentiate(e, v); });
+                if (!x || !factor || !jacobian) {
+                    return make_error<Proof>(MathError::not_implemented);
+                }
+                scaled.emplace_back(v, std::move(*x));
+                factors.push_back(std::move(*factor));
             }
-            scaled.emplace_back(v, std::move(*x));
-            factors.push_back(std::move(*factor));
+            return prove_zero(sum(Expr::product(std::move(factors)), negative(product(*jacobian, substitute_symbols(g.value, scaled)))));
         }
-        return prove_zero(sum(Expr::product(std::move(factors)), negative(product(*jacobian, substitute_symbols(g->value, scaled)))));
-    }
-    // The flux of -grad G, or of grad Delta G for the biharmonic operator, through the sphere of radius r.
-    const std::string area = choose(dimension, "2", "2*pi*r", "4*pi*r^2");
-    const std::string flux = which == FundamentalOperator::biharmonic
-                                 ? std::format("{}*(u_rrr + {}*(u_rr/r - u_r/r^2))", area, dimension - 1)
-                                 : std::format("-{}*u_r", area);
-    return pde_from(flux, {"r"}).and_then([&](const Pde& weight) { return pde_residual(weight, *g->radial); }).and_then([&](const Expr& w) {
-        if (which == FundamentalOperator::screened_laplace && dimension == 2) {  // q K_1(q) tends to 1 at q = 0
-            return parse("k*r*besselK(1, k*r)").and_then([&](const Expr& known) { return prove_zero(sum(w, negative(known))); });
-        }
-        return tidy(w).and_then([&](const Expr& t) { return prove_zero(sum(substitute(t, r, Expr::integer(0)), Expr::integer(-1))); });
+        // The flux of -grad G, or of grad Delta G for the biharmonic operator, through the sphere of radius r.
+        const std::string area = choose(dimension, "2", "2*pi*r", "4*pi*r^2");
+        const std::string flux = which == FundamentalOperator::biharmonic
+                                     ? std::format("{}*(u_rrr + {}*(u_rr/r - u_r/r^2))", area, dimension - 1)
+                                     : std::format("-{}*u_r", area);
+        return pde_from(flux, {"r"}).and_then([&](const Pde& weight) { return pde_residual(weight, *g.radial); }).and_then([&](const Expr& w) {
+            if (which == FundamentalOperator::screened_laplace && dimension == 2) {  // q K_1(q) tends to 1 at q = 0
+                return parse("k*r*besselK(1, k*r)").and_then([&](const Expr& known) { return prove_zero(sum(w, negative(known))); });
+            }
+            return tidy(w).and_then([&](const Expr& t) { return prove_zero(sum(substitute(t, r, Expr::integer(0)), Expr::integer(-1))); });
+        });
     });
 }
 
@@ -542,27 +520,27 @@ auto verify_green_function(GreenDomain where, std::size_t dimension) -> Result<P
         const Expr gap = sum(g.distance_squared, negative(g.image_squared));
         std::vector<std::pair<std::string, Expr>> boundary;
         std::vector<Expr> conditions;
-        if (where == GreenDomain::ball_dirichlet) {  // the rational parametrization, which misses one point
-            const auto read = [](std::string_view s) { return parse(s).value_or(Expr::symbol("x")); };
-            const std::string norm = dimension == 2 ? "(1 + p^2)" : "(1 + p^2 + q^2)";
-            boundary.emplace_back("x", read("2*R*p/" + norm));
-            if (dimension == 3) {
-                boundary.emplace_back("y", read("2*R*q/" + norm));
-            }
-            boundary.emplace_back(g.variables.back(), read(dimension == 2 ? "R*(1 - p^2)/" + norm : "R*(1 - p^2 - q^2)/" + norm));
-            conditions.push_back(substitute_symbols(gap, boundary));
-        } else {
-            boundary.emplace_back(g.variables.back(), Expr::integer(0));
-            conditions.push_back(substitute_symbols(gap, boundary));
-            if (where == GreenDomain::half_space_neumann) {  // equal distances, opposite normal slopes
-                const auto slope = differentiate(sum(g.distance_squared, g.image_squared), g.variables.back());
-                if (!slope) {
-                    return make_error<Proof>(slope.error());
+        const auto branch = [&]() -> Result<void> {
+            if (where == GreenDomain::ball_dirichlet) {  // the rational parametrization, which misses one point
+                const auto read = [](std::string_view s) { return parse(s).value_or(Expr::symbol("x")); };
+                const std::string norm = dimension == 2 ? "(1 + p^2)" : "(1 + p^2 + q^2)";
+                boundary.emplace_back("x", read("2*R*p/" + norm));
+                if (dimension == 3) {
+                    boundary.emplace_back("y", read("2*R*q/" + norm));
                 }
-                conditions.push_back(substitute_symbols(*slope, boundary));
+                boundary.emplace_back(g.variables.back(), read(dimension == 2 ? "R*(1 - p^2)/" + norm : "R*(1 - p^2 - q^2)/" + norm));
+                conditions.push_back(substitute_symbols(gap, boundary));
+            } else {
+                boundary.emplace_back(g.variables.back(), Expr::integer(0));
+                conditions.push_back(substitute_symbols(gap, boundary));
+                if (where == GreenDomain::half_space_neumann) {  // equal distances, opposite normal slopes
+                    return differentiate(sum(g.distance_squared, g.image_squared), g.variables.back()).transform([&](const auto& slope) { conditions.push_back(substitute_symbols(slope, boundary)); });
+                }
+                return {};
             }
-        }
-        return prove_all_zero(conditions);
+            return {};
+        };
+        return branch().and_then([&]() -> Result<Proof> { return prove_all_zero(conditions); });
     });
 }
 
@@ -603,21 +581,20 @@ auto exact_solution(ExactSolution which) -> Result<NamedSolution> {
             });
         });
     });
-    if (!pde || !solution) {
-        return make_error<NamedSolution>(pde ? solution.error() : pde.error());
-    }
-    auto proof = verify_solution(*pde, *solution);
-    if (which == ExactSolution::porous_medium) {
-        // The zero test does not handle cube roots; the equation for u = t^(-1/3) f(x t^(-1/3)) has none.
-        proof = parse("C - z^2/12").and_then([&](const Expr& f) {
-            const Rational one = Rational::from_int(1);
-            const Rational three = Rational::from_int(3);
-            return similarity_reduction(*pde, {.variables = {one, three}, .unknown = Rational::from_int(-1)}).and_then([&](const ReducedEquation& r) {
-                return verify_solution(r.equation, f);
+    return zip_results(pde, solution).and_then(unpacked([&](const auto& pde, const auto& solution) -> Result<NamedSolution> {
+        auto proof = verify_solution(pde, solution);
+        if (which == ExactSolution::porous_medium) {
+            // The zero test does not handle cube roots; the equation for u = t^(-1/3) f(x t^(-1/3)) has none.
+            proof = parse("C - z^2/12").and_then([&](const Expr& f) {
+                const Rational one = Rational::from_int(1);
+                const Rational three = Rational::from_int(3);
+                return similarity_reduction(pde, {.variables = {one, three}, .unknown = Rational::from_int(-1)}).and_then([&](const ReducedEquation& r) {
+                    return verify_solution(r.equation, f);
+                });
             });
-        });
-    }
-    return proof == Proof::yes ? Result<NamedSolution>{{.pde = *pde, .solution = *solution}} : unsupported<NamedSolution>();
+        }
+        return proof == Proof::yes ? Result<NamedSolution>{{.pde = pde, .solution = solution}} : unsupported<NamedSolution>();
+    }));
 }
 
 }  // namespace nimblecas

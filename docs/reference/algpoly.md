@@ -2,7 +2,7 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/algpoly/algpoly.cppm`
+Source: `src/algpoly/algpoly.cppm`, `src/algpoly/algpoly.cpp`
 
 Dense **univariate polynomials over a single algebraic extension field** `L =
 Q(alpha) = Q[t]/(m(t))`, for a monic irreducible `m` (see

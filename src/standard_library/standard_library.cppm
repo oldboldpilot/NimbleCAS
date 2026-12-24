@@ -7,9 +7,6 @@
 export module nimblecas.standard_library;
 
 import std;
-import nimblecas.core;
-import nimblecas.symbolic;
-import nimblecas.evalnum;
 import nimblecas.library;
 
 export namespace nimblecas {

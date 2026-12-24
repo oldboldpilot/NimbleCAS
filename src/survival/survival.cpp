@@ -4,6 +4,7 @@ module nimblecas.survival;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.special;
 import nimblecas.statbase;
 
@@ -318,12 +319,10 @@ auto log_rank(std::span<const double> times, std::span<const int> events,
         return make_error<Out>(MathError::undefined_value);
     }
     out.chi_square = std::inner_product(u.begin(), u.end(), solved->begin(), 0.0);
-    const auto p = chi_square_sf(std::max(out.chi_square, 0.0), out.df);
-    if (!p) {
-        return make_error<Out>(p.error());
-    }
-    out.p_value = *p;
-    return out;
+    return chi_square_sf(std::max(out.chi_square, 0.0), out.df).and_then([&](const auto& p) -> Result<Out> {
+        out.p_value = p;
+        return std::move(out);
+    });
 }
 
 auto cox_log_likelihood(std::span<const double> times, std::span<const int> events,
@@ -406,35 +405,34 @@ auto fit_cox(std::span<const double> times, std::span<const int> events,
         return make_error<Out>(MathError::undefined_value);
     }
     double shift = 0.0;
-    for (std::size_t j = 0; j < p; ++j) {
+    return try_for_each(std::views::iota(0UZ, p), [&](std::size_t j) -> Result<void> {
         const double b = beta[j] / centred->scales[j];
         const double se = std::sqrt(inverse->at(j, j)) / centred->scales[j];
         // Information that has all but vanished: the estimate is at infinity.
         if (!(std::sqrt(inverse->at(j, j)) < 1e3) || !std::isfinite(b) || !(se > 0.0)) {
-            return make_error<Out>(MathError::undefined_value);
+            return make_error<void>(MathError::undefined_value);
         }
         out.coefficients.push_back(b);
         out.standard_errors.push_back(se);
-        const auto tail = normal_two_sided(b / se);
-        if (!tail) {
-            return make_error<Out>(tail.error());
+        return normal_two_sided(b / se).transform([&](const auto& tail) {
+            out.p_values.push_back(tail);
+            shift += b * centred->means[j];
+        });
+    }).and_then([&]() -> Result<Out> {
+        out.log_likelihood = at.value;
+        out.null_log_likelihood = null;
+        out.likelihood_ratio = 2.0 * (at.value - null);
+        out.event_times = at.times;
+        double total = 0.0;
+        for (const double h : at.hazard) {
+            total += h * std::exp(-shift);
+            out.baseline_hazard.push_back(total);
         }
-        out.p_values.push_back(*tail);
-        shift += b * centred->means[j];
-    }
-    out.log_likelihood = at.value;
-    out.null_log_likelihood = null;
-    out.likelihood_ratio = 2.0 * (at.value - null);
-    out.event_times = at.times;
-    double total = 0.0;
-    for (const double h : at.hazard) {
-        total += h * std::exp(-shift);
-        out.baseline_hazard.push_back(total);
-    }
-    if (!std::isfinite(total)) {
-        return make_error<Out>(MathError::overflow);
-    }
-    return out;
+        if (!std::isfinite(total)) {
+            return make_error<Out>(MathError::overflow);
+        }
+        return std::move(out);
+    });
 }
 
 auto fit_exponential_survival(std::span<const double> times, std::span<const int> events)

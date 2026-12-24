@@ -4,6 +4,7 @@ module nimblecas.implicit;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.bigpowerseries;
@@ -92,12 +93,10 @@ auto accumulate_term(MultiPoly& p, const Monomial& m, const BigRational& c) -> v
             const Monomial one(variables.size(), 0);
             MultiPoly out;
             if constexpr (std::is_same_v<T, ConstantNode>) {
-                const auto value = constant_value(node);
-                if (!value) {
-                    return make_error<MultiPoly>(value.error());
-                }
-                accumulate_term(out, one, *value);
-                return out;
+                return constant_value(node).and_then([&](const auto& value) -> Result<MultiPoly> {
+                    accumulate_term(out, one, value);
+                    return std::move(out);
+                });
             } else if constexpr (std::is_same_v<T, SymbolNode>) {
                 const auto it = std::ranges::find(variables, node.name);
                 if (it == variables.end()) {
@@ -108,61 +107,40 @@ auto accumulate_term(MultiPoly& p, const Monomial& m, const BigRational& c) -> v
                 accumulate_term(out, m, BigRational::from_int(1));
                 return out;
             } else if constexpr (std::is_same_v<T, AddNode>) {
-                for (const auto& term : node.terms) {
-                    const auto p = to_poly(term, variables);
-                    if (!p) {
-                        return p;
-                    }
-                    for (const auto& [m, c] : *p) {
-                        accumulate_term(out, m, c);
-                    }
-                }
-                return out;
+                return try_for_each(node.terms, [&](const auto& term) -> Result<void> {
+                    return to_poly(term, variables).transform([&](const auto& p) {
+                        for (const auto& [m, c] : p) {
+                            accumulate_term(out, m, c);
+                        }
+                    });
+                }).and_then([&]() -> Result<MultiPoly> { return std::move(out); });
             } else if constexpr (std::is_same_v<T, MulNode>) {
                 accumulate_term(out, one, BigRational::from_int(1));
-                for (const auto& factor : node.factors) {
-                    const auto p = to_poly(factor, variables);
-                    if (!p) {
-                        return p;
-                    }
-                    auto product = multiply(out, *p);
-                    if (!product) {
-                        return product;
-                    }
-                    out = std::move(*product);
-                }
-                return out;
+                return try_for_each(node.factors, [&](const auto& factor) -> Result<void> {
+                    return to_poly(factor, variables).and_then([&](const auto& p) { return multiply(out, p); }).transform(assign_to(out));
+                }).and_then([&]() -> Result<MultiPoly> { return std::move(out); });
             } else if constexpr (std::is_same_v<T, PowerNode>) {
                 const auto n = integer_of(node.exponent);
-                const auto base = to_poly(node.base, variables);
-                if (!base) {
-                    return base;
-                }
-                if (!n || *n < -static_cast<std::int64_t>(max_total_degree) ||
-                    *n > static_cast<std::int64_t>(max_total_degree)) {
-                    return refuse;
-                }
-                if (*n < 0) {
-                    // Only a nonzero constant can be divided by.
-                    if (base->size() != 1 || degree_of(base->begin()->first) != 0) {
+                return to_poly(node.base, variables).and_then([&](const auto& base) -> Result<MultiPoly> {
+                    if (!n || *n < -static_cast<std::int64_t>(max_total_degree) ||
+                        *n > static_cast<std::int64_t>(max_total_degree)) {
                         return refuse;
                     }
-                    const auto value = base->begin()->second.pow(*n);
-                    if (!value) {
-                        return make_error<MultiPoly>(value.error());
+                    if (*n < 0) {
+                        // Only a nonzero constant can be divided by.
+                        if (base.size() != 1 || degree_of(base.begin()->first) != 0) {
+                            return refuse;
+                        }
+                        return base.begin()->second.pow(*n).and_then([&](const auto& value) -> Result<MultiPoly> {
+                            accumulate_term(out, one, value);
+                            return std::move(out);
+                        });
                     }
-                    accumulate_term(out, one, *value);
-                    return out;
-                }
-                accumulate_term(out, one, BigRational::from_int(1));
-                for (std::int64_t i = 0; i < *n; ++i) {
-                    auto product = multiply(out, *base);
-                    if (!product) {
-                        return product;
-                    }
-                    out = std::move(*product);
-                }
-                return out;
+                    accumulate_term(out, one, BigRational::from_int(1));
+                    return try_for_each(std::views::iota(std::int64_t{0}, std::max<std::int64_t>(0, *n)), [&](std::int64_t i) -> Result<void> {
+                        return multiply(out, base).transform(assign_to(out));
+                    }).and_then([&]() -> Result<MultiPoly> { return std::move(out); });
+                });
             } else {
                 return refuse;
             }
@@ -269,126 +247,98 @@ auto accumulate_term(MultiPoly& p, const Monomial& m, const BigRational& c) -> v
     using Out = std::vector<BigPowerSeries>;
     const auto unknowns = start.size();
     Out values;
-    const auto x = independent(x0, 1);
-    if (!x) {
-        return make_error<Out>(x.error());
-    }
-    values.push_back(*x);
-    for (const auto& y0 : start) {
-        const auto s = BigPowerSeries::constant(y0, 1);
-        if (!s) {
-            return make_error<Out>(s.error());
-        }
-        values.push_back(*s);
-    }
-    std::vector<std::vector<MultiPoly>> jacobian;
-    for (const auto& f : equations) {
-        const auto value = at_series(f, values);
-        if (!value) {
-            return make_error<Out>(value.error());
-        }
-        if (!is_zero_series(*value)) {
-            return make_error<Out>(MathError::domain_error);  // not a point of the curve
-        }
-        auto& row = jacobian.emplace_back();
-        for (std::size_t j = 1; j <= unknowns; ++j) {
-            row.push_back(partial(f, j));
-        }
-    }
-    // J^{-1} F at the current series. A vanishing constant term of det J is a singular point.
-    const auto correction = [&]() -> Result<Out> {
-        Out f;
-        std::vector<Out> j;
-        for (const auto& equation : equations) {
-            const auto value = at_series(equation, values);
-            if (!value) {
-                return make_error<Out>(value.error());
-            }
-            f.push_back(*value);
-        }
-        for (const auto& row : jacobian) {
-            auto& out = j.emplace_back();
-            for (const auto& entry : row) {
-                const auto value = at_series(entry, values);
-                if (!value) {
-                    return make_error<Out>(value.error());
-                }
-                out.push_back(*value);
-            }
-        }
-        if (unknowns == 1) {
-            const auto step = f.front().divide(j.front().front());
-            if (!step) {
-                return make_error<Out>(MathError::domain_error);
-            }
-            return Out{*step};
-        }
-        const auto& a = j.front().front();
-        const auto& b = j.front().back();
-        const auto& c = j.back().front();
-        const auto& d = j.back().back();
-        const auto ad = a.multiply(d);
-        const auto bc = b.multiply(c);
-        const auto fd = f.front().multiply(d);
-        const auto gb = f.back().multiply(b);
-        const auto ga = f.back().multiply(a);
-        const auto fc = f.front().multiply(c);
-        if (!ad || !bc || !fd || !gb || !ga || !fc) {
-            return make_error<Out>(MathError::domain_error);
-        }
-        const auto det = ad->subtract(*bc);
-        const auto du = fd->subtract(*gb);
-        const auto dv = ga->subtract(*fc);
-        if (!det || !du || !dv) {
-            return make_error<Out>(MathError::domain_error);
-        }
-        const auto u = du->divide(*det);
-        const auto v = dv->divide(*det);
-        if (!u || !v) {
-            return make_error<Out>(MathError::domain_error);
-        }
-        return Out{*u, *v};
-    };
-    // The singular test must not depend on the requested order.
-    if (const auto probe = correction(); !probe) {
-        return make_error<Out>(probe.error());
-    }
-    for (std::size_t precision = 1; precision < order;) {
-        precision = std::min(2 * precision, order);
-        const auto longer_x = independent(x0, precision);
-        if (!longer_x) {
-            return make_error<Out>(longer_x.error());
-        }
-        values.front() = *longer_x;
-        for (auto& v : values | std::views::drop(1)) {
-            const auto longer = resized(v, precision);
-            if (!longer) {
-                return make_error<Out>(longer.error());
-            }
-            v = *longer;
-        }
-        const auto step = correction();
-        if (!step) {
-            return step;
-        }
-        auto delta = step->begin();
-        for (auto& v : values | std::views::drop(1)) {
-            const auto next = v.subtract(*delta);
-            if (!next) {
-                return make_error<Out>(next.error());
-            }
-            v = *next;
-            ++delta;
-        }
-    }
-    for (const auto& f : equations) {
-        const auto residual = at_series(f, values);
-        if (!residual || !is_zero_series(*residual)) {
-            return make_error<Out>(MathError::undefined_value);
-        }
-    }
-    values.erase(values.begin());
-    return values;
+    return independent(x0, 1).and_then([&](const auto& x) -> Result<Out> {
+        values.push_back(x);
+        return try_for_each(start, [&](const auto& y0) -> Result<void> {
+            return BigPowerSeries::constant(y0, 1).transform([&](const auto& s) { values.push_back(s); });
+        }).and_then([&]() -> Result<Out> {
+            std::vector<std::vector<MultiPoly>> jacobian;
+            return try_for_each(equations, [&](const auto& f) -> Result<void> {
+                return at_series(f, values).and_then([&](const auto& value) -> Result<void> {
+                    if (!is_zero_series(value)) {
+                        return make_error<void>(MathError::domain_error);  // not a point of the curve
+                    }
+                    auto& row = jacobian.emplace_back();
+                    for (std::size_t j = 1; j <= unknowns; ++j) {
+                        row.push_back(partial(f, j));
+                    }
+                    return {};
+                });
+            }).and_then([&]() -> Result<Out> {
+                // J^{-1} F at the current series. A vanishing constant term of det J is a singular point.
+                const auto correction = [&]() -> Result<Out> {
+                    Out f;
+                    std::vector<Out> j;
+                    return try_for_each(equations, [&](const auto& equation) -> Result<void> {
+                        return at_series(equation, values).transform([&](const auto& value) { f.push_back(value); });
+                    }).and_then([&]() -> Result<Out> {
+                        return try_for_each(jacobian, [&](const auto& row) -> Result<void> {
+                            auto& out = j.emplace_back();
+                            return try_for_each(row, [&](const auto& entry) -> Result<void> {
+                                return at_series(entry, values).transform([&](const auto& value) { out.push_back(value); });
+                            });
+                        }).and_then([&]() -> Result<Out> {
+                            if (unknowns == 1) {
+                                const auto step = f.front().divide(j.front().front());
+                                if (!step) {
+                                    return make_error<Out>(MathError::domain_error);
+                                }
+                                return Out{*step};
+                            }
+                            const auto& a = j.front().front();
+                            const auto& b = j.front().back();
+                            const auto& c = j.back().front();
+                            const auto& d = j.back().back();
+                            const auto ad = a.multiply(d);
+                            const auto bc = b.multiply(c);
+                            const auto fd = f.front().multiply(d);
+                            const auto gb = f.back().multiply(b);
+                            const auto ga = f.back().multiply(a);
+                            const auto fc = f.front().multiply(c);
+                            if (!ad || !bc || !fd || !gb || !ga || !fc) {
+                                return make_error<Out>(MathError::domain_error);
+                            }
+                            const auto det = ad->subtract(*bc);
+                            const auto du = fd->subtract(*gb);
+                            const auto dv = ga->subtract(*fc);
+                            if (!det || !du || !dv) {
+                                return make_error<Out>(MathError::domain_error);
+                            }
+                            const auto u = du->divide(*det);
+                            const auto v = dv->divide(*det);
+                            if (!u || !v) {
+                                return make_error<Out>(MathError::domain_error);
+                            }
+                            return Out{*u, *v};
+                        });
+                    });
+                };
+                // The singular test must not depend on the requested order.
+                std::size_t precision = 1;
+                const auto doubled = [&]() -> Result<void> {
+                    precision = std::min(2 * precision, order);
+                    return independent(x0, precision).transform(assign_to(values.front())).and_then([&] {
+                        return try_for_each(values | std::views::drop(1), [&](auto& v) { return resized(v, precision).transform(assign_to(v)); });
+                    }).and_then(correction).and_then([&](const Out& step) {
+                        return try_for_each(std::views::zip(values | std::views::drop(1), step), [](auto entry) {
+                            auto& [v, delta] = entry;
+                            return v.subtract(delta).transform(assign_to(v));
+                        });
+                    });
+                };
+                return correction().and_then([&](const auto&) { return try_repeat([&] { return precision < order; }, doubled); }).and_then([&]() -> Result<Out> {
+                    for (const auto& f : equations) {
+                        const auto residual = at_series(f, values);
+                        if (!residual || !is_zero_series(*residual)) {
+                            return make_error<Out>(MathError::undefined_value);
+                        }
+                    }
+                    values.erase(values.begin());
+                    return std::move(values);
+                });
+            });
+        });
+    });
 }
 
 // The coefficients of a series solution grow like (digits of the data) * order, and it takes
@@ -490,20 +440,14 @@ auto implicit_series(const Expr& f, std::string_view x, std::string_view y, cons
         return make_error<BigPowerSeries>(MathError::domain_error);
     }
     const std::vector<std::string> variables{std::string{x}, std::string{y}};
-    const auto p = to_poly(f, variables);
-    if (!p) {
-        return make_error<BigPowerSeries>(p.error());
-    }
-    const std::array equations{*p};
-    const std::array start{y0};
-    if (!affordable(all_coefficients(equations, std::array{x0, y0}), order)) {
-        return make_error<BigPowerSeries>(MathError::not_implemented);
-    }
-    const auto solution = newton(equations, x0, start, order);
-    if (!solution) {
-        return make_error<BigPowerSeries>(solution.error());
-    }
-    return solution->front();
+    return to_poly(f, variables).and_then([&](const auto& p) -> Result<BigPowerSeries> {
+        const std::array equations{p};
+        const std::array start{y0};
+        if (!affordable(all_coefficients(equations, std::array{x0, y0}), order)) {
+            return make_error<BigPowerSeries>(MathError::not_implemented);
+        }
+        return newton(equations, x0, start, order).and_then([&](const auto& solution) -> Result<BigPowerSeries> { return solution.front(); });
+    });
 }
 
 auto implicit_series_system(const ImplicitSystem& system, const ImplicitPoint& at,
@@ -515,22 +459,15 @@ auto implicit_series_system(const ImplicitSystem& system, const ImplicitPoint& a
         return make_error<SeriesPair>(MathError::domain_error);
     }
     const std::vector<std::string> variables{system.x, system.u, system.v};
-    const auto f = to_poly(system.f, variables);
-    const auto g = to_poly(system.g, variables);
-    if (!f || !g) {
-        return make_error<SeriesPair>(f ? g.error() : f.error());
-    }
-    const std::array equations{*f, *g};
-    const std::array start{at.u, at.v};
-    if (!affordable(all_coefficients(equations, std::array{at.x, at.u, at.v}), order,
-                    max_work / max_system_factor)) {
-        return make_error<SeriesPair>(MathError::not_implemented);
-    }
-    const auto solution = newton(equations, at.x, start, order);
-    if (!solution) {
-        return make_error<SeriesPair>(solution.error());
-    }
-    return SeriesPair{solution->front(), solution->back()};
+    return zip_results(to_poly(system.f, variables), to_poly(system.g, variables)).and_then(unpacked([&](const auto& f, const auto& g) -> Result<SeriesPair> {
+        const std::array equations{f, g};
+        const std::array start{at.u, at.v};
+        if (!affordable(all_coefficients(equations, std::array{at.x, at.u, at.v}), order,
+                        max_work / max_system_factor)) {
+            return make_error<SeriesPair>(MathError::not_implemented);
+        }
+        return newton(equations, at.x, start, order).and_then([&](const auto& solution) -> Result<SeriesPair> { return SeriesPair{solution.front(), solution.back()}; });
+    }));
 }
 
 auto lagrange_inversion(const BigPowerSeries& phi, const BigPowerSeries& h)
@@ -550,31 +487,23 @@ auto lagrange_inversion(const BigPowerSeries& phi, const BigPowerSeries& h)
         return make_error<BigPowerSeries>(MathError::not_implemented);
     }
     std::vector<BigRational> out{h.coefficient(0)};
-    if (order > 1) {
-        const auto base = resized(phi, order - 1);
-        const auto derivative = h.derivative();
-        if (!base || !derivative) {
-            return make_error<BigPowerSeries>(MathError::domain_error);
-        }
-        auto product = resized(*derivative, order - 1);  // H' phi^0
-        if (!product) {
-            return product;
-        }
-        // [x^n] H(w(x)) = [w^(n-1)] (H'(w) phi(w)^n) / n.
-        for (std::size_t n = 1; n < order; ++n) {
-            product = product->multiply(*base);
-            if (!product) {
-                return product;
-            }
-            const auto c = product->coefficient(n - 1).divide(
-                BigRational::from_int(static_cast<std::int64_t>(n)));
-            if (!c) {
-                return make_error<BigPowerSeries>(c.error());
-            }
-            out.push_back(*c);
-        }
+    if (order <= 1) {
+        return BigPowerSeries::from_coeffs(std::move(out), order);
     }
-    return BigPowerSeries::from_coeffs(std::move(out), order);
+    const auto base = resized(phi, order - 1);
+    const auto derivative = h.derivative();
+    if (!base || !derivative) {
+        return make_error<BigPowerSeries>(MathError::domain_error);
+    }
+    // From H' phi^0 on, [x^n] H(w(x)) = [w^(n-1)] (H'(w) phi(w)^n) / n.
+    return resized(*derivative, order - 1).and_then([&](BigPowerSeries product) {
+        return try_for_each(std::views::iota(1UZ, order), [&](std::size_t n) {
+            return product.multiply(*base).and_then([&](BigPowerSeries next) {
+                product = std::move(next);
+                return product.coefficient(n - 1).divide(BigRational::from_int(static_cast<std::int64_t>(n)));
+            }).transform([&](const BigRational& c) { out.push_back(c); });
+        });
+    }).and_then([&] { return BigPowerSeries::from_coeffs(std::move(out), order); });
 }
 
 }  // namespace nimblecas

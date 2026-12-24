@@ -3,6 +3,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.thermodynamics;
 import nimblecas.thermal_cycles;
 import nimblecas.fuzz;
@@ -12,7 +13,7 @@ using namespace nimblecas;
 namespace {
 
 auto holds(bool condition, std::string_view what) -> fuzz::Verdict { return condition ? fuzz::pass() : fuzz::Verdict{std::string{what}}; }
-auto near(double a, double b, double relative) -> bool { return std::abs(a - b) <= relative * std::max(std::abs(a), std::abs(b)); }
+auto near(double a, const Result<double>& b, double relative) -> bool { return b.transform([&](double value) { return std::abs(a - value) <= relative * std::max(std::abs(a), std::abs(value)); }).value_or(false); }
 auto real(fuzz::Source& s, double least, double greatest) -> double { return least + (greatest - least) * static_cast<double>(s.below(100001)) / 100000; }
 auto random_gas(fuzz::Source& s) -> PerfectGas {
     const double k = real(s, 1.05, 1.67);
@@ -27,9 +28,12 @@ auto bounds(double hot, double cold) -> fuzz::Verdict {
         return holds(eta == -1 && !curzon_ahlborn_efficiency(hot, cold) && !carnot_refrigeration(hot, cold) && !carnot_heat_pump(hot, cold), "heat uphill");
     }
     // The engine run backwards is the heat pump; 1 - eta = (1 - eta_CA)^2.
-    const double ca = curzon_ahlborn_efficiency(hot, cold).value();
-    const bool pumps = hot == cold || (near(carnot_heat_pump(hot, cold).value() * eta, 1, 1e-12) && near(carnot_refrigeration(hot, cold).value() + 1, carnot_heat_pump(hot, cold).value(), 1e-9));
-    return holds(near(1 - eta, (1 - ca) * (1 - ca), 1e-12) && ca <= eta + 1e-15 && pumps, "the bounds");
+    const auto ca = curzon_ahlborn_efficiency(hot, cold);
+    if (!ca) { return "curzon_ahlborn_efficiency gives an error"; }
+    const bool pumps = hot == cold || zip_results(carnot_heat_pump(hot, cold), carnot_refrigeration(hot, cold)).transform(unpacked([&](double pump, double cooling) {
+        return near(pump * eta, 1, 1e-12) && near(cooling + 1, pump, 1e-9);
+    })).value_or(false);
+    return holds(near(1 - eta, (1 - *ca) * (1 - *ca), 1e-12) && *ca <= eta + 1e-15 && pumps, "the bounds");
 }
 // Balances of a gas cycle: the heats from the states, T ds along each path, and the efficiency below Carnot's.
 auto sound_engine(const ThermalCycle& c) -> bool {
@@ -58,9 +62,10 @@ auto piston(std::uint64_t seed) -> fuzz::Verdict {
         return std::format("the area {} and the work {}", area, work);
     }
     if (a == 1) {
-        return holds(near(diesel_cycle(gas, r, c).value().work, work, 1e-12), "Diesel");
+        return diesel_cycle(gas, r, c).transform([&](const auto& value) -> fuzz::Verdict { return holds(near(value.work, work, 1e-12), "Diesel"); }).value_or(fuzz::Verdict{"diesel_cycle gives an error"});
     }
-    return holds(c > 1 || near(otto_cycle(gas, r, in).value().work, work, 1e-9), "Otto");
+    if (c > 1) { return fuzz::pass(); }
+    return otto_cycle(gas, r, in).transform([&](const auto& value) -> fuzz::Verdict { return holds(near(value.work, work, 1e-9), "Otto"); }).value_or(fuzz::Verdict{"otto_cycle gives an error"});
 }
 auto turbine(std::uint64_t seed) -> fuzz::Verdict {
     fuzz::Source s(seed);
@@ -88,12 +93,15 @@ auto turbine(std::uint64_t seed) -> fuzz::Verdict {
     // Better parts do not make it worse. With perfect parts and many stages it is Ericsson's cycle.
     auto better = options;
     better.regenerator = 1;
-    if (brayton_cycle(gas, r, hot, better).value().performance < cycle->performance - 1e-12) {
+    const auto brayton_cycle_result = brayton_cycle(gas, r, hot, better);
+    if (!brayton_cycle_result) { return "brayton_cycle gives an error"; }
+    if (brayton_cycle_result->performance < cycle->performance - 1e-12) {
         return "the regenerator";
     }
-    const auto many = brayton_cycle(gas, r, hot, {.regenerator = 1, .stages = 100}).value();
-    const auto ericsson = ericsson_cycle(gas, r, hot).value();
-    return holds(near(many.performance, ericsson.performance, 0.03) && many.performance <= ericsson.performance, "the limit");
+    const auto many = brayton_cycle(gas, r, hot, {.regenerator = 1, .stages = 100});
+    const auto ericsson = ericsson_cycle(gas, r, hot);
+    if (!many || !ericsson) { return "brayton_cycle or ericsson_cycle gives an error"; }
+    return holds(near(many->performance, ericsson->performance, 0.03) && many->performance <= ericsson->performance, "the limit");
 }
 auto isotherms(std::uint64_t seed) -> fuzz::Verdict {
     fuzz::Source s(seed);
@@ -130,17 +138,20 @@ auto inversion(std::uint64_t seed) -> fuzz::Verdict {
     const RealFluid fluid = random_fluid(s);
     const double t = fluid.equation.critical_temperature * real(s, 0.5, 2);
     const double p = fluid.equation.critical_pressure * (s.chance(0.5) ? real(s, 0.01, 0.95) : real(s, 1.2, 4));
-    const FluidState state = fluid_state(fluid, t, p).value();
-    const auto a = state_from_entropy(fluid, p, state.entropy);
-    const auto b = state_from_enthalpy(fluid, p, state.enthalpy);
-    if (!a || !b || a->quality || b->quality || !near(a->state.temperature, t, 1e-7) || !near(b->state.temperature, t, 1e-7) || !near(a->state.volume, state.volume, 1e-5)) {
+    const auto state = fluid_state(fluid, t, p);
+    if (!state) { return "fluid_state gives an error"; }
+    const auto a = state_from_entropy(fluid, p, state->entropy);
+    const auto b = state_from_enthalpy(fluid, p, state->enthalpy);
+    if (!a || !b || a->quality || b->quality || !near(a->state.temperature, t, 1e-7) || !near(b->state.temperature, t, 1e-7) || !near(a->state.volume, state->volume, 1e-5)) {
         return "one phase";
     }
-    const auto pair = saturation_at(fluid.equation, fluid.equation.critical_temperature * real(s, 0.5, 0.98)).value();
-    const auto liquid = fluid_state(fluid, pair.temperature, pair.pressure, FluidPhase::liquid).value();
+    const auto pair = saturation_at(fluid.equation, fluid.equation.critical_temperature * real(s, 0.5, 0.98));
+    if (!pair) { return "saturation_at gives an error"; }
+    const auto liquid = fluid_state(fluid, pair->temperature, pair->pressure, FluidPhase::liquid);
+    if (!liquid) { return "fluid_state gives an error"; }
     const double q = real(s, 0.01, 0.99);
-    const auto wet = state_from_enthalpy(fluid, pair.pressure, liquid.enthalpy + q * pair.latent_heat);
-    const auto same = state_from_entropy(fluid, pair.pressure, liquid.entropy + q * pair.latent_heat / pair.temperature);
+    const auto wet = state_from_enthalpy(fluid, pair->pressure, liquid->enthalpy + q * pair->latent_heat);
+    const auto same = state_from_entropy(fluid, pair->pressure, liquid->entropy + q * pair->latent_heat / pair->temperature);
     return holds(wet && same && std::abs(wet->quality.value_or(-1) - q) < 1e-6 && std::abs(same->quality.value_or(-1) - q) < 1e-6, "two phases");
 }
 auto plant(std::uint64_t seed) -> fuzz::Verdict {

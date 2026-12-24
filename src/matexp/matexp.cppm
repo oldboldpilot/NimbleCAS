@@ -35,7 +35,6 @@ export module nimblecas.matexp;
 
 import std;
 import nimblecas.core;
-import nimblecas.ratpoly;
 import nimblecas.matrix;
 
 export namespace nimblecas {

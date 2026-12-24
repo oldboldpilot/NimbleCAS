@@ -374,36 +374,34 @@ auto dew_point(double pressure, double ratio) -> Result<double> {
 
 auto wet_bulb(double temperature, double pressure, double ratio) -> Result<double> {
     // Saturating adiabatically: h(T, w) + (ws - w) h_water(Tw) = h(Tw, ws), h_water = 4186 t.
-    const auto there = relative_humidity(temperature, pressure, ratio);
-    if (!there) {
-        return std::unexpected(there.error());
-    }
-    const double dry = 1006.0 * (temperature - 273.15) +
-                       ratio * (2'501'000.0 + 1860.0 * (temperature - 273.15));
-    // Where saturation exceeds the total pressure there is no value: that is above the answer.
-    const auto excess = [&](double wet) -> std::optional<double> {
-        const auto ws = humidity_ratio(wet, pressure, 1.0);
-        if (!ws) {
-            return std::nullopt;
+    return relative_humidity(temperature, pressure, ratio).and_then([&](const auto&) -> Result<double> {
+        const double dry = 1006.0 * (temperature - 273.15) +
+                           ratio * (2'501'000.0 + 1860.0 * (temperature - 273.15));
+        // Where saturation exceeds the total pressure there is no value: that is above the answer.
+        const auto excess = [&](double wet) -> std::optional<double> {
+            const auto ws = humidity_ratio(wet, pressure, 1.0);
+            if (!ws) {
+                return std::nullopt;
+            }
+            const double t = wet - 273.15;
+            return 1006.0 * t + *ws * (2'501'000.0 + 1860.0 * t) - (*ws - ratio) * 4186.0 * t - dry;
+        };
+        double low = 273.15;
+        double high = temperature;
+        const auto start = excess(low);
+        if (!start || *start > 0.0) {
+            return refused();  // below freezing
         }
-        const double t = wet - 273.15;
-        return 1006.0 * t + *ws * (2'501'000.0 + 1860.0 * t) - (*ws - ratio) * 4186.0 * t - dry;
-    };
-    double low = 273.15;
-    double high = temperature;
-    const auto start = excess(low);
-    if (!start || *start > 0.0) {
-        return refused();  // below freezing
-    }
-    for (int i = 0; i < 200; ++i) {
-        const double middle = 0.5 * (low + high);
-        if (middle <= low || middle >= high) {
-            break;
+        for (int i = 0; i < 200; ++i) {
+            const double middle = 0.5 * (low + high);
+            if (middle <= low || middle >= high) {
+                break;
+            }
+            const auto value = excess(middle);
+            (value && *value <= 0.0 ? low : high) = middle;
         }
-        const auto value = excess(middle);
-        (value && *value <= 0.0 ? low : high) = middle;
-    }
-    return low;
+        return std::move(low);
+    });
 }
 
 auto heat_exchanger_effectiveness(double ntu, double ratio, Arrangement arrangement)

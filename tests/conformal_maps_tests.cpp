@@ -4,6 +4,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.ratpoly;
 import nimblecas.complex;
 import nimblecas.symbolic;
@@ -18,14 +19,17 @@ using testing::TestSuite;
 
 namespace {
 
+// The fallback is no right answer, so a check that meets it fails.
+auto expression_of(std::string_view text) -> Expr { return parse(text).value_or(Expr::symbol("missing")); }
+
 using C = std::complex<double>;
 using Points = std::array<SpherePoint, 3>;
 
-auto q(std::int64_t n, std::int64_t d = 1) -> Rational { return Rational::make(n, d).value(); }
+auto q(std::int64_t n, std::int64_t d = 1) -> Rational { return Rational::make(n, d).value_or(Rational::from_int(-987654321)); }
 auto z(std::int64_t re, std::int64_t im = 0) -> Complex { return Complex::make(q(re), q(im)); }
 const SpherePoint infinity{};
 
-auto map(const Complex& a, const Complex& b, const Complex& c, const Complex& d) -> MoebiusMap { return MoebiusMap::make(a, b, c, d).value(); }
+auto map(const Complex& a, const Complex& b, const Complex& c, const Complex& d) -> Result<MoebiusMap> { return MoebiusMap::make(a, b, c, d); }
 auto near(const Result<C>& r, C want, double tolerance = 1e-9) -> bool { return r && std::abs(*r - want) <= tolerance; }
 
 auto sphere(TestContext& t) -> void {
@@ -50,30 +54,43 @@ auto sphere(TestContext& t) -> void {
 auto moebius(TestContext& t) -> void {
     // The Cayley map (z - i)/(z + i): 0, 1, infinity to -1, -i, 1; the real line to the unit circle.
     const auto cayley = MoebiusMap::through(Points{z(0), z(1), infinity}, Points{z(-1), z(0, -1), z(1)});
-    t.expect(cayley && cayley->same_map(map(z(1), z(0, -1), z(1), z(0, 1))) == true, "through three points");
+    t.expect_that(map(z(1), z(0, -1), z(1), z(0, 1)), [&](const auto& value) { return cayley && cayley->same_map(value) == true; }, "through three points");
     const auto circle = cayley.and_then([](const MoebiusMap& m) { return m.image({q(0), z(0, 1), q(0)}); });
-    t.expect(circle && circle->b.is_zero() && circle->a.numerator() != 0 && circle->c == circle->a.negate().value(), "the unit circle");
+    t.expect(circle && circle->b.is_zero() && circle->a.numerator() != 0 && circle->c == circle->a.negate(), "the unit circle");
     t.expect(!MoebiusMap::make(z(1), z(2), z(2), z(4)) && !MoebiusMap::through(Points{z(0), z(0), z(1)}, Points{z(0), z(1), z(2)}), "no maps");
-    t.expect(map(z(1), z(0), z(0), z(1)).image({q(1), z(0), q(1)}).has_value() == false, "an empty circle");
-    const auto pole = map(z(1), z(0), z(1), z(-1)).apply(z(1));
-    t.expect(pole && !*pole, "a pole");
+    t.expect_that(map(z(1), z(0), z(0), z(1)), [&](const auto& value) { return value.image({q(1), z(0), q(1)}).has_value() == false; }, "an empty circle");
+    t.with(map(z(1), z(0), z(1), z(-1)), "map gives a value", [&](const auto& value) {
+        const auto pole = value.apply(z(1));
+        t.expect(pole && !*pole, "a pole");
+    });
 
-    t.expect(map(z(3), z(0), z(0), z(3)).kind() == MoebiusKind::identity, "identity");
-    t.expect(map(z(1), z(1), z(0), z(1)).kind() == MoebiusKind::parabolic, "z + 1");
-    t.expect(map(z(0), z(-1), z(1), z(0)).kind() == MoebiusKind::elliptic, "-1/z");
-    t.expect(map(z(0, 1), z(0), z(0), z(1)).kind() == MoebiusKind::elliptic, "i z");
-    t.expect(map(z(2), z(1), z(1), z(1)).kind() == MoebiusKind::hyperbolic, "(2z + 1)/(z + 1)");
-    t.expect(map(z(1, 1), z(0), z(0), z(1)).kind() == MoebiusKind::loxodromic && map(z(-2), z(0), z(0), z(1)).kind() == MoebiusKind::loxodromic, "(1 + i) z, -2 z");
+    t.expect_that(map(z(3), z(0), z(0), z(3)), [&](const auto& value) { return value.kind() == MoebiusKind::identity; }, "identity");
+    t.expect_that(map(z(1), z(1), z(0), z(1)), [&](const auto& value) { return value.kind() == MoebiusKind::parabolic; }, "z + 1");
+    t.expect_that(map(z(0), z(-1), z(1), z(0)), [&](const auto& value) { return value.kind() == MoebiusKind::elliptic; }, "-1/z");
+    t.expect_that(map(z(0, 1), z(0), z(0), z(1)), [&](const auto& value) { return value.kind() == MoebiusKind::elliptic; }, "i z");
+    t.expect_that(map(z(2), z(1), z(1), z(1)), [&](const auto& value) { return value.kind() == MoebiusKind::hyperbolic; }, "(2z + 1)/(z + 1)");
+    t.expect_that(zip_results(map(z(1, 1), z(0), z(0), z(1)), map(z(-2), z(0), z(0), z(1))), [&](const auto& made) {
+        const auto& [first, second] = made;
+        return first.kind() == MoebiusKind::loxodromic && second.kind() == MoebiusKind::loxodromic;
+    }, "(1 + i) z, -2 z");
     t.expect(to_string(MoebiusKind::elliptic) == "elliptic", "names");
 
-    const auto golden = map(z(2), z(1), z(1), z(1)).fixed_points();
-    t.expect(golden && golden->size() == 2 && golden->front() && prove_complex_zero(Expr::sum({*golden->front(), parse("-(1 + sqrt(5))/2").value()})).has_value(), "two fixed points");
-    t.expect(golden && std::abs(eval_complex(*golden->front(), {}).value() - (1 + std::sqrt(5.0)) / 2) < 1e-14 &&
-                 std::abs(eval_complex(*golden->back(), {}).value() - (1 - std::sqrt(5.0)) / 2) < 1e-14, "the golden section");
-    t.expect(near(map(z(2), z(1), z(1), z(1)).multiplier(), std::pow((3 - std::sqrt(5.0)) / 2, 2), 1e-14), "its multiplier");
-    const auto shift = map(z(1), z(1), z(0), z(1)).fixed_points();
-    t.expect(shift && shift->size() == 1 && !shift->front(), "z + 1 fixes infinity");
-    t.expect(map(z(1), z(0), z(0), z(1)).fixed_points().transform([](const auto& p) { return p.size(); }) == std::size_t{0}, "identity: no list");
+    t.with(map(z(2), z(1), z(1), z(1)), "map gives a value", [&](const auto& value) {
+        const auto golden = value.fixed_points();
+        t.expect(golden && golden->size() == 2 && golden->front() && prove_complex_zero(Expr::sum({*golden->front(), expression_of("-(1 + sqrt(5))/2")})).has_value(), "two fixed points");
+        t.expect_that(golden, [&](const auto& got) { return std::abs(eval_complex(*got.front(), {}).value_or(std::complex<double>{std::nan("")}) - (1 + std::sqrt(5.0)) / 2) < 1e-14 &&
+                     std::abs(eval_complex(*got.back(), {}).value_or(std::complex<double>{std::nan("")}) - (1 - std::sqrt(5.0)) / 2) < 1e-14; }, "the golden section");
+    });
+    t.expect_that(map(z(2), z(1), z(1), z(1)), [&](const auto& value) {
+        return near(value.multiplier(), std::pow((3 - std::sqrt(5.0)) / 2, 2), 1e-14);
+    }, "its multiplier");
+    t.with(map(z(1), z(1), z(0), z(1)), "map gives a value", [&](const auto& value) {
+        const auto shift = value.fixed_points();
+        t.expect(shift && shift->size() == 1 && !shift->front(), "z + 1 fixes infinity");
+    });
+    t.expect_that(map(z(1), z(0), z(0), z(1)), [&](const auto& value) {
+        return value.fixed_points().transform([](const auto& p) { return p.size(); }) == std::size_t{0};
+    }, "identity: no list");
 }
 
 auto wing(TestContext& t) -> void {

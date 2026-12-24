@@ -5,6 +5,7 @@ module nimblecas.elliptic_functions;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.special;
 import nimblecas.widefloat;
 import nimblecas.theta_functions;

@@ -5,6 +5,7 @@ module nimblecas.adaptive;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.special;
 import nimblecas.transforms;
 
@@ -128,17 +129,15 @@ auto neyman_pearson(double false_alarm, double signal_energy, double sigma) -> R
     if (!(false_alarm > 0.0 && false_alarm < 1.0) || !positive(signal_energy) || !positive(sigma)) {
         return make_error<Detector>(MathError::domain_error);
     }
-    const auto quantile = nimblecas::normal_quantile(false_alarm);
-    if (!quantile) {
-        return make_error<Detector>(quantile.error());
-    }
-    const double root = std::sqrt(signal_energy);
-    const Detector out{.threshold = -*quantile * sigma * root,
-                       .detection_probability = tail(-*quantile - root / sigma)};
-    if (!std::isfinite(out.threshold) || !std::isfinite(out.detection_probability)) {
-        return make_error<Detector>(MathError::overflow);
-    }
-    return out;
+    return nimblecas::normal_quantile(false_alarm).and_then([&](const auto& quantile) -> Result<Detector> {
+        const double root = std::sqrt(signal_energy);
+        const Detector out{.threshold = -quantile * sigma * root,
+                           .detection_probability = tail(-quantile - root / sigma)};
+        if (!std::isfinite(out.threshold) || !std::isfinite(out.detection_probability)) {
+            return make_error<Detector>(MathError::overflow);
+        }
+        return out;
+    });
 }
 
 auto energy_detector(double false_alarm, std::size_t samples, double snr) -> Result<Detector> {
@@ -153,35 +152,33 @@ auto energy_detector(double false_alarm, std::size_t samples, double snr) -> Res
     // Bisection on the upper tail, which keeps its relative accuracy for small probabilities.
     double low = 0.0;
     double high = a + 1.0;
-    for (int i = 0; i < 64; ++i) {
-        const auto q = nimblecas::gammainc_q(a, high);
-        if (!q) {
-            return make_error<Detector>(q.error());
-        }
-        if (*q < false_alarm) {
-            break;
-        }
-        low = high;
-        high *= 2.0;
-    }
-    for (int i = 0; i < 200 && high - low > 1e-15 * high; ++i) {
-        const double mid = 0.5 * (low + high);
-        const auto q = nimblecas::gammainc_q(a, mid);
-        if (!q) {
-            return make_error<Detector>(q.error());
-        }
-        (*q > false_alarm ? low : high) = mid;
-    }
-    const auto check = nimblecas::gammainc_q(a, high);
-    const auto detect = nimblecas::gammainc_q(a, high / (1.0 + snr));
-    if (!check || !detect) {
-        return make_error<Detector>(!check ? check.error() : detect.error());
-    }
-    // gammainc_q must reproduce the request, or the threshold means nothing.
-    if (!(std::abs(*check - false_alarm) <= 1e-6 * false_alarm)) {
-        return make_error<Detector>(MathError::not_converged);
-    }
-    return Detector{.threshold = 2.0 * high, .detection_probability = *detect};
+    return try_find_first(std::views::iota(0, 64), [&](int i) -> Result<std::optional<bool>> {
+        return nimblecas::gammainc_q(a, high).and_then([&](const auto& q) -> Result<std::optional<bool>> {
+            if (q < false_alarm) {
+                return true;
+            }
+            low = high;
+            high *= 2.0;
+            return {};
+        });
+    }).and_then([&](const auto&) -> Result<Detector> {
+        int i = 0;
+        return try_repeat([&] { return i < 200 && high - low > 1e-15 * high; }, [&]() -> Result<void> {
+            const double mid = 0.5 * (low + high);
+            return nimblecas::gammainc_q(a, mid).transform([&](const auto& q) {
+                (q > false_alarm ? low : high) = mid;
+                ++i;
+            });
+        }).and_then([&]() -> Result<Detector> {
+            return zip_results(nimblecas::gammainc_q(a, high), nimblecas::gammainc_q(a, high / (1.0 + snr))).and_then(unpacked([&](const auto& check, const auto& detect) -> Result<Detector> {
+                // gammainc_q must reproduce the request, or the threshold means nothing.
+                if (!(std::abs(check - false_alarm) <= 1e-6 * false_alarm)) {
+                    return make_error<Detector>(MathError::not_converged);
+                }
+                return Detector{.threshold = 2.0 * high, .detection_probability = detect};
+            }));
+        });
+    });
 }
 
 auto am_modulate(std::span<const double> message, double carrier, double depth) -> Result<RVector> {
@@ -207,19 +204,17 @@ auto am_demodulate(std::span<const double> signal, double depth) -> Result<RVect
     if (!positive(depth)) {
         return make_error<RVector>(MathError::domain_error);
     }
-    const auto z = transforms::analytic_signal(signal);
-    if (!z) {
-        return make_error<RVector>(z.error());
-    }
-    RVector out;
-    for (const Complex& v : *z) {
-        const double m = (std::abs(v) - 1.0) / depth;
-        if (!std::isfinite(m)) {
-            return make_error<RVector>(MathError::overflow);
+    return transforms::analytic_signal(signal).and_then([&](const auto& z) -> Result<RVector> {
+        RVector out;
+        for (const Complex& v : z) {
+            const double m = (std::abs(v) - 1.0) / depth;
+            if (!std::isfinite(m)) {
+                return make_error<RVector>(MathError::overflow);
+            }
+            out.push_back(m);
         }
-        out.push_back(m);
-    }
-    return out;
+        return std::move(out);
+    });
 }
 
 auto fm_modulate(std::span<const double> message, double deviation) -> Result<CVector> {
@@ -334,58 +329,54 @@ auto constellation(Scheme scheme, std::size_t m) -> Result<CVector> {
 }
 
 auto modulate(std::span<const std::uint8_t> bits, Scheme scheme, std::size_t m) -> Result<CVector> {
-    const auto points = constellation(scheme, m);
-    if (!points) {
-        return make_error<CVector>(points.error());
-    }
-    const auto width = static_cast<std::size_t>(std::countr_zero(m));
-    if (bits.size() > kMaxSamples) {
-        return make_error<CVector>(MathError::not_implemented);
-    }
-    if (bits.empty() || bits.size() % width != 0 ||
-        !std::ranges::all_of(bits, [](std::uint8_t b) { return b <= 1; })) {
-        return make_error<CVector>(MathError::domain_error);
-    }
-    CVector out;
-    for (std::size_t i = 0; i < bits.size(); i += width) {
-        std::size_t label = 0;
-        for (std::uint8_t b : bits.subspan(i, width)) {
-            label = (label << 1U) | b;
+    return constellation(scheme, m).and_then([&](const auto& points) -> Result<CVector> {
+        const auto width = static_cast<std::size_t>(std::countr_zero(m));
+        if (bits.size() > kMaxSamples) {
+            return make_error<CVector>(MathError::not_implemented);
         }
-        out.push_back(points->at(label));
-    }
-    return out;
+        if (bits.empty() || bits.size() % width != 0 ||
+            !std::ranges::all_of(bits, [](std::uint8_t b) { return b <= 1; })) {
+            return make_error<CVector>(MathError::domain_error);
+        }
+        CVector out;
+        for (std::size_t i = 0; i < bits.size(); i += width) {
+            std::size_t label = 0;
+            for (std::uint8_t b : bits.subspan(i, width)) {
+                label = (label << 1U) | b;
+            }
+            out.push_back(points.at(label));
+        }
+        return std::move(out);
+    });
 }
 
 auto demodulate(std::span<const Complex> symbols, Scheme scheme, std::size_t m)
     -> Result<std::vector<std::uint8_t>> {
     using Bits = std::vector<std::uint8_t>;
-    const auto points = constellation(scheme, m);
-    if (!points) {
-        return make_error<Bits>(points.error());
-    }
-    if (auto bad = admit(symbols)) {
-        return make_error<Bits>(*bad);
-    }
-    if (symbols.size() > (std::size_t{1} << 26U) / m) {
-        return make_error<Bits>(MathError::not_implemented);
-    }
-    const auto width = static_cast<std::size_t>(std::countr_zero(m));
-    Bits out;
-    for (const Complex& y : symbols) {
-        // Far outside the points every distance rounds alike, so compare in a bounded box.
-        const Complex clipped{std::clamp(y.real(), -8.0, 8.0), std::clamp(y.imag(), -8.0, 8.0)};
-        const Complex probe = scheme == Scheme::psk && y != Complex{}
-                                  ? std::polar(1.0, std::arg(y))
-                                  : clipped;
-        const auto best = std::ranges::min_element(
-            *points, {}, [probe](Complex p) { return std::norm(p - probe); });
-        const auto label = static_cast<std::size_t>(best - points->begin());
-        for (std::size_t b = width; b-- > 0;) {
-            out.push_back(static_cast<std::uint8_t>((label >> b) & 1U));
+    return constellation(scheme, m).and_then([&](const auto& points) -> Result<Bits> {
+        if (auto bad = admit(symbols)) {
+            return make_error<Bits>(*bad);
         }
-    }
-    return out;
+        if (symbols.size() > (std::size_t{1} << 26U) / m) {
+            return make_error<Bits>(MathError::not_implemented);
+        }
+        const auto width = static_cast<std::size_t>(std::countr_zero(m));
+        Bits out;
+        for (const Complex& y : symbols) {
+            // Far outside the points every distance rounds alike, so compare in a bounded box.
+            const Complex clipped{std::clamp(y.real(), -8.0, 8.0), std::clamp(y.imag(), -8.0, 8.0)};
+            const Complex probe = scheme == Scheme::psk && y != Complex{}
+                                      ? std::polar(1.0, std::arg(y))
+                                      : clipped;
+            const auto best = std::ranges::min_element(
+                points, {}, [probe](Complex p) { return std::norm(p - probe); });
+            const auto label = static_cast<std::size_t>(best - points.begin());
+            for (std::size_t b = width; b-- > 0;) {
+                out.push_back(static_cast<std::uint8_t>((label >> b) & 1U));
+            }
+        }
+        return std::move(out);
+    });
 }
 
 auto bit_error_rate(Scheme scheme, std::size_t m, double ebn0_db) -> Result<double> {
@@ -416,19 +407,19 @@ auto ofdm_modulate(std::span<const Complex> symbols, std::size_t carriers, std::
     }
     const double scale = std::sqrt(static_cast<double>(carriers));
     CVector out;
-    for (std::size_t start = 0; start < symbols.size(); start += carriers) {
-        auto block = transforms::inverse_dft(symbols.subspan(start, carriers));
-        if (!block) {
-            return make_error<CVector>(block.error());
-        }
-        std::ranges::for_each(*block, [scale](Complex& v) { v *= scale; });
-        if (!std::ranges::all_of(*block, [](Complex v) { return finite(v); })) {
-            return make_error<CVector>(MathError::overflow);
-        }
-        out.insert(out.end(), block->end() - static_cast<std::ptrdiff_t>(prefix), block->end());
-        out.insert(out.end(), block->begin(), block->end());
-    }
-    return out;
+    std::size_t start = 0;
+    return try_repeat([&] { return start < symbols.size(); }, [&]() -> Result<void> {
+        return transforms::inverse_dft(symbols.subspan(start, carriers)).and_then([&](auto block) -> Result<void> {
+            std::ranges::for_each(block, [scale](Complex& v) { v *= scale; });
+            if (!std::ranges::all_of(block, [](Complex v) { return finite(v); })) {
+                return make_error<void>(MathError::overflow);
+            }
+            out.insert(out.end(), block.end() - static_cast<std::ptrdiff_t>(prefix), block.end());
+            out.insert(out.end(), block.begin(), block.end());
+            start += carriers;
+            return {};
+        });
+    }).and_then([&]() -> Result<CVector> { return std::move(out); });
 }
 
 auto ofdm_demodulate(std::span<const Complex> signal, std::size_t carriers, std::size_t prefix,
@@ -449,33 +440,31 @@ auto ofdm_demodulate(std::span<const Complex> signal, std::size_t carriers, std:
     }
     CVector padded(channel.begin(), channel.end());
     padded.resize(carriers);
-    const auto response = transforms::dft(padded);
-    if (!response) {
-        return make_error<CVector>(response.error());
-    }
-    double peak = 0.0;
-    for (const Complex& v : *response) {
-        peak = std::max(peak, std::abs(v));
-    }
-    const double scale = 1.0 / std::sqrt(static_cast<double>(carriers));
-    CVector out;
-    for (std::size_t start = 0; start < signal.size(); start += block) {
-        const auto spectrum = transforms::dft(signal.subspan(start + prefix, carriers));
-        if (!spectrum) {
-            return make_error<CVector>(spectrum.error());
+    return transforms::dft(padded).and_then([&](const auto& response) -> Result<CVector> {
+        double peak = 0.0;
+        for (const Complex& v : response) {
+            peak = std::max(peak, std::abs(v));
         }
-        for (std::size_t k = 0; k < carriers; ++k) {
-            if (!(std::abs((*response)[k]) > 1e-12 * peak)) {
-                return make_error<CVector>(MathError::undefined_value);
-            }
-            const Complex v = (*spectrum)[k] * scale / (*response)[k];
-            if (!finite(v)) {
-                return make_error<CVector>(MathError::overflow);
-            }
-            out.push_back(v);
-        }
-    }
-    return out;
+        const double scale = 1.0 / std::sqrt(static_cast<double>(carriers));
+        CVector out;
+        std::size_t start = 0;
+        return try_repeat([&] { return start < signal.size(); }, [&]() -> Result<void> {
+            return transforms::dft(signal.subspan(start + prefix, carriers)).and_then([&](const auto& spectrum) -> Result<void> {
+                for (std::size_t k = 0; k < carriers; ++k) {
+                    if (!(std::abs(response[k]) > 1e-12 * peak)) {
+                        return make_error<void>(MathError::undefined_value);
+                    }
+                    const Complex v = spectrum[k] * scale / response[k];
+                    if (!finite(v)) {
+                        return make_error<void>(MathError::overflow);
+                    }
+                    out.push_back(v);
+                }
+                start += block;
+                return {};
+            });
+        }).and_then([&]() -> Result<CVector> { return std::move(out); });
+    });
 }
 
 }  // namespace nimblecas::adaptive

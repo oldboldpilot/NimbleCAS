@@ -5,6 +5,7 @@ module nimblecas.nuclear;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 
 namespace nimblecas {
 
@@ -54,17 +55,14 @@ auto most_bound_charge(std::int64_t a, const MassFormula& c) -> Result<std::int6
     }
     std::int64_t best = 0;
     double most = -std::numeric_limits<double>::infinity();
-    for (std::int64_t z = 0; z <= a; ++z) {
-        const auto b = binding_energy(a, z, c);
-        if (!b) {
-            return make_error<std::int64_t>(b.error());
-        }
-        if (*b > most) {
-            most = *b;
-            best = z;
-        }
-    }
-    return best;
+    return try_for_each(std::views::iota(std::int64_t{0}, std::max<std::int64_t>(0, a + 1)), [&](std::int64_t z) -> Result<void> {
+        return binding_energy(a, z, c).transform([&](const auto& b) {
+            if (b > most) {
+                most = b;
+                best = z;
+            }
+        });
+    }).and_then([&]() -> Result<std::int64_t> { return std::move(best); });
 }
 auto nuclear_radius(std::int64_t a) -> Result<double> {
     return is_nuclide(a, 0) ? Result<double>{1.2 * std::cbrt(static_cast<double>(a))} : domain();

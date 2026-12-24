@@ -2,7 +2,7 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/cmatrix/cmatrix.cppm`
+Source: `src/cmatrix/cmatrix.cppm`, `src/cmatrix/cmatrix.cpp`
 
 Dense matrices whose entries are exact complex numbers over the rationals — the
 **Gaussian rationals** `Q + Qi` (ROADMAP §7.2), the complex analogue of

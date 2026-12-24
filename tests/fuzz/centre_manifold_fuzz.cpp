@@ -291,10 +291,7 @@ auto units_of_measurement(const Ints& c, std::int64_t w, std::int64_t states, co
 
 template <class T>
 auto count(const Result<T>& r) -> Result<std::size_t> {
-    if (!r) {
-        return make_error<std::size_t>(r.error());
-    }
-    return std::size_t{1};
+    return r.transform([](const auto&) { return std::size_t{1}; });
 }
 
 }  // namespace

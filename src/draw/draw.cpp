@@ -11,6 +11,7 @@ import nimblecas.ratpoly;
 import nimblecas.matrix;
 import nimblecas.graphics;
 import nimblecas.plot;
+import nimblecas.space_plot;
 import nimblecas.diagram;
 
 namespace nimblecas::draw {
@@ -105,6 +106,13 @@ auto labelled(std::string_view x, std::string_view y) -> plot::Options {
     return o;
 }
 
+auto space_labels(std::string_view x, std::string_view y) -> space_plot::Options3 {
+    space_plot::Options3 o;
+    o.x_label = std::string{x};
+    o.y_label = std::string{y};
+    return o;
+}
+
 auto functions_plot(const std::vector<Expr>& fs, std::string_view x, double a, double b, plot::Options o)
     -> Result<Scene> {
     if (fs.empty() || fs.size() > 16) {
@@ -135,16 +143,14 @@ auto field_plot(Field2 kind, const Expr& f, std::string_view x, double x0, doubl
         return plot::Plot(labelled(x, y)).implicit(field, x0, x1, y0, y1).render();
     }
     const std::size_t points = kind == Field2::surface ? 41 : kind == Field2::density ? 201 : 101;
-    const auto grid = plot::sample_grid(field, x0, x1, y0, y1, points, points);
-    if (!grid) {
-        return make_error<Scene>(grid.error());
-    }
-    switch (kind) {
-        case Field2::surface: return plot::surface_plot(*grid, {}, labelled(x, y));
-        case Field2::contour: return plot::Plot(labelled(x, y)).contour(*grid).render();
-        case Field2::filled: return plot::Plot(labelled(x, y)).filled_contour(*grid).render();
-        default: return plot::Plot(labelled(x, y)).heat_map(*grid).render();
-    }
+    return plot::sample_grid(field, x0, x1, y0, y1, points, points).and_then([&](const auto& grid) -> Result<Scene> {
+        switch (kind) {
+            case Field2::surface: return space_plot::Plot3(space_labels(x, y)).surface(grid).render();
+            case Field2::contour: return plot::Plot(labelled(x, y)).contour(grid).render();
+            case Field2::filled: return plot::Plot(labelled(x, y)).filled_contour(grid).render();
+            default: return plot::Plot(labelled(x, y)).heat_map(grid).render();
+        }
+    });
 }
 
 auto flow_plot(bool stream, const Expr& u, const Expr& v, std::string_view x, double x0, double x1,
@@ -367,11 +373,7 @@ auto graph_plot(const Matrix& adjacency) -> Result<Scene> {
 }
 
 auto tree_plot(const Expr& e) -> Result<Scene> {
-    const auto network = diagram::expression_tree(e);
-    if (!network) {
-        return make_error<Scene>(network.error());
-    }
-    return diagram::draw(*network, diagram::Layout::tree);
+    return diagram::expression_tree(e).and_then([&](const auto& network) -> Result<Scene> { return diagram::draw(network, diagram::Layout::tree); });
 }
 
 }  // namespace nimblecas::draw

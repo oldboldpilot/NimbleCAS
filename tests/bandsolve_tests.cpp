@@ -22,12 +22,15 @@ using nimblecas::testing::TestSuite;
 
 namespace {
 
+// The fallback is no right answer, so a check that meets it fails.
+auto matrix_of_rows(std::vector<std::vector<nimblecas::Rational>> rows) -> nimblecas::Matrix { return nimblecas::Matrix::from_rows(std::move(rows)).value_or(nimblecas::Matrix::zero(0, 0)); }
+
 [[nodiscard]] auto ri(std::int64_t v) -> Rational {
     return Rational::from_int(v);
 }
 
 [[nodiscard]] auto rq(std::int64_t n, std::int64_t d) -> Rational {
-    return Rational::make(n, d).value();
+    return Rational::make(n, d).value_or(Rational::from_int(-987654321));
 }
 
 // A vector<Rational> from integer entries.
@@ -52,7 +55,7 @@ namespace {
         }
         r.push_back(std::move(rr));
     }
-    return Matrix::from_rows(std::move(r)).value();
+    return Matrix::from_rows(std::move(r)).value_or(Matrix::zero(0, 0));
 }
 
 // An n x 1 column matrix from integer entries.
@@ -101,9 +104,9 @@ auto main() -> int {
                   const std::vector<nimblecas::Rational> rhs{r(a + 1), r(a + 1)};
                   const auto x = nimblecas::solve_tridiagonal(off, diag, off, rhs);
                   t.expect(x && *x == std::vector<nimblecas::Rational>{r(1), r(1)}, "Thomas");
-                  const auto m = nimblecas::Matrix::from_rows({{r(1), r(a)}, {r(a), r(1)}}).value();
-                  const auto b = nimblecas::Matrix::from_rows({{r(a + 1)}, {r(a + 1)}}).value();
-                  const auto one = nimblecas::Matrix::from_rows({{r(1)}, {r(1)}}).value();
+                  const auto m = matrix_of_rows({{r(1), r(a)}, {r(a), r(1)}});
+                  const auto b = matrix_of_rows({{r(a + 1)}, {r(a + 1)}});
+                  const auto one = matrix_of_rows({{r(1)}, {r(1)}});
                   const auto banded = nimblecas::solve_banded(m, 1, 1, b);
                   t.expect(banded && *banded == one, "banded");
                   const auto batch = nimblecas::solve_tridiagonal_batch(off, diag, off, b);
@@ -112,12 +115,12 @@ auto main() -> int {
         .test("a_bandwidth_past_the_matrix_means_all_of_it",
               [](nimblecas::testing::TestContext& t) {
                   const auto r = [](std::int64_t v) { return nimblecas::Rational::from_int(v); };
-                  const auto a = nimblecas::Matrix::from_rows({{r(2), r(1)}, {r(1), r(1)}}).value();
-                  const auto b = nimblecas::Matrix::from_rows({{r(3)}, {r(2)}}).value();
+                  const auto a = matrix_of_rows({{r(2), r(1)}, {r(1), r(1)}});
+                  const auto b = matrix_of_rows({{r(3)}, {r(2)}});
                   const auto x = nimblecas::solve_banded(
                       a, std::numeric_limits<std::size_t>::max(),
                       std::numeric_limits<std::size_t>::max(), b);
-                  t.expect(x && *x == nimblecas::Matrix::from_rows({{r(1)}, {r(1)}}).value(),
+                  t.expect(x && *x == nimblecas::Matrix::from_rows({{r(1)}, {r(1)}}),
                            "x = (1, 1)");
               })
         .test("tridiagonal_known_solution",

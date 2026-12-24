@@ -48,10 +48,8 @@ auto main() -> int {
                       t.expect(r->chain.size() == 200000, "retains exactly `samples` draws");
                       auto m = chain_mean(r->chain);
                       auto v = chain_variance(r->chain);
-                      t.expect(m.has_value() && std::abs(m.value()) < 0.15,
-                               "chain_mean ≈ 0 (tol 0.15)");
-                      t.expect(v.has_value() && std::abs(v.value() - 1.0) < 0.3,
-                               "chain_variance ≈ 1 (tol 0.3)");
+                      t.expect_that(m, [&](const auto& value) { return std::abs(value) < 0.15; }, "chain_mean ≈ 0 (tol 0.15)");
+                      t.expect_that(v, [&](const auto& value) { return std::abs(value - 1.0) < 0.3; }, "chain_variance ≈ 1 (tol 0.3)");
                   }
               })
         .test("uniform01_support_and_mean",
@@ -70,8 +68,7 @@ auto main() -> int {
                       }
                       t.expect(in_support, "all samples lie in [0, 1]");
                       auto m = chain_mean(r->chain);
-                      t.expect(m.has_value() && std::abs(m.value() - 0.5) < 0.1,
-                               "chain_mean ≈ 0.5 (tol 0.1)");
+                      t.expect_that(m, [&](const auto& value) { return std::abs(value - 0.5) < 0.1; }, "chain_mean ≈ 0.5 (tol 0.1)");
                   }
               })
         .test("determinism_bit_identical",

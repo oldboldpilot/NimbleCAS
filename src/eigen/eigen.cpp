@@ -5,12 +5,14 @@ module nimblecas.eigen;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.ratpoly;
 import nimblecas.matrix;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
 import nimblecas.bigmatrix;
 import nimblecas.bigeigen;
+import nimblecas.roots;
 
 namespace nimblecas {
 namespace {
@@ -31,33 +33,30 @@ using Rows = std::vector<std::vector<BigRational>>;
     using Out = std::vector<std::size_t>;
     Out pivots;
     auto top = m.begin();
-    for (std::size_t col = 0; col < n && top != m.end(); ++col) {
+    return try_for_each(std::views::iota(0UZ) | std::views::take_while([&](std::size_t col) { return col < n && top != m.end(); }), [&](std::size_t col) -> Result<void> {
         const auto found = std::ranges::find_if(
             top, m.end(), [&](const auto& row) { return !row.at(col).is_zero(); });
         if (found == m.end()) {
-            continue;  // free column
+            return {};  // free column
         }
         std::ranges::iter_swap(found, top);
-        const auto inverse = top->at(col).reciprocal();
-        if (!inverse) {
-            return make_error<Out>(inverse.error());
-        }
-        for (BigRational& v : *top) {
-            v = v.multiply(*inverse);
-        }
-        for (auto row = m.begin(); row != m.end(); ++row) {
-            if (row == top || row->at(col).is_zero()) {
-                continue;
+        return top->at(col).reciprocal().transform([&](const auto& inverse) {
+            for (BigRational& v : *top) {
+                v = v.multiply(inverse);
             }
-            const BigRational factor = row->at(col);
-            for (auto&& [to, from] : std::views::zip(*row, *top)) {
-                to = to.subtract(factor.multiply(from));
+            for (auto row = m.begin(); row != m.end(); ++row) {
+                if (row == top || row->at(col).is_zero()) {
+                    continue;
+                }
+                const BigRational factor = row->at(col);
+                for (auto&& [to, from] : std::views::zip(*row, *top)) {
+                    to = to.subtract(factor.multiply(from));
+                }
             }
-        }
-        pivots.push_back(col);
-        ++top;
-    }
-    return pivots;
+            pivots.push_back(col);
+            ++top;
+        });
+    }).and_then([&]() -> Result<Out> { return std::move(pivots); });
 }
 
 }  // namespace
@@ -102,29 +101,21 @@ auto eigenvectors_for(const Matrix& a, const Rational& eigenvalue)
         }
         ++i;
     }
-    auto pivots = row_reduce(b, n);
-    if (!pivots) {
-        return make_error<Out>(pivots.error());
-    }
-    Out basis;
-    for (std::size_t free = 0; free < n; ++free) {
-        if (std::ranges::contains(*pivots, free)) {
-            continue;
-        }
-        // x_free = 1, the other free variables 0; each pivot row gives its pivot variable.
-        std::vector<Rational> v(n, Rational::from_int(0));
-        v.at(free) = Rational::from_int(1);
-        auto row = b.begin();
-        for (const std::size_t p : *pivots) {
-            auto entry = narrow((row++)->at(free).negate());
-            if (!entry) {
-                return make_error<Out>(entry.error());
+    return row_reduce(b, n).and_then([&](const auto& pivots) -> Result<Out> {
+        Out basis;
+        return try_for_each(std::views::iota(0UZ, n), [&](std::size_t free) -> Result<void> {
+            if (std::ranges::contains(pivots, free)) {
+                return {};
             }
-            v.at(p) = *entry;
-        }
-        basis.push_back(std::move(v));
-    }
-    return basis;
+            // x_free = 1, the other free variables 0; each pivot row gives its pivot variable.
+            std::vector<Rational> v(n, Rational::from_int(0));
+            v.at(free) = Rational::from_int(1);
+            auto row = b.begin();
+            return try_for_each(pivots, [&](const std::size_t p) -> Result<void> {
+                return narrow((row++)->at(free).negate()).transform([&](const auto& entry) { v.at(p) = entry; });
+            }).transform([&] { basis.push_back(std::move(v)); });
+        }).and_then([&]() -> Result<Out> { return std::move(basis); });
+    });
 }
 
 }  // namespace nimblecas

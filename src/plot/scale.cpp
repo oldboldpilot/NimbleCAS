@@ -5,6 +5,7 @@ module nimblecas.plot;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.graphics;
 
 namespace nimblecas::plot {
@@ -119,6 +120,7 @@ auto short_number(double v, int digits) -> std::string {
     if (v == 0.0) {
         return "0";
     }
+    digits = std::clamp(digits, 1, 17);
     const int k = exponent_of(std::abs(v)) - digits + 1;
     const double scaled = std::abs(v) / power_of_ten(k);
     auto n = static_cast<std::int64_t>(std::floor(scaled + 0.5000003));
@@ -280,6 +282,36 @@ auto colormap(std::string_view name, double t) -> Result<graphics::Color> {
         return make_error<graphics::Color>(MathError::domain_error);
     }
     return between(found->second, std::clamp(t, 0.0, 1.0));
+}
+
+auto day_number(std::string_view date) -> Result<double> {
+    // Digits stand where the pattern has a 0, and all else as it is.
+    constexpr std::string_view pattern = "0000-00-00 00:00:00";
+    const bool fits = (date.size() == 10 || date.size() == 16 || date.size() == 19) &&
+                      std::ranges::equal(date, pattern.substr(0, date.size()), [](char c, char p) { return p == '0' ? c >= '0' && c <= '9' : c == p; });
+    if (!fits) {
+        return make_error<double>(MathError::syntax_error);
+    }
+    const auto number = [date](std::size_t at, std::size_t length) {
+        int out = 0;
+        for (const char c : at < date.size() ? date.substr(at, length) : std::string_view{}) {
+            out = 10 * out + (c - '0');
+        }
+        return out;
+    };
+    using namespace std::chrono;
+    const year_month_day day{year{number(0, 4)}, month{static_cast<unsigned>(number(5, 2))}, std::chrono::day{static_cast<unsigned>(number(8, 2))}};
+    const int hour = number(11, 2);
+    const int minute = number(14, 2);
+    const int second = number(17, 2);
+    if (!day.ok() || hour > 23 || minute > 59 || second > 59) {
+        return make_error<double>(MathError::domain_error);
+    }
+    return static_cast<double>(sys_days{day}.time_since_epoch().count()) + (3600 * hour + 60 * minute + second) / 86400.0;
+}
+
+auto day_numbers(std::span<const std::string> dates) -> Result<std::vector<double>> {
+    return try_transform(dates, [](const std::string& date) { return day_number(date); });
 }
 
 auto series_color(std::size_t index) -> graphics::Color {

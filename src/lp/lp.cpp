@@ -3,6 +3,7 @@
 
 module nimblecas.lp;
 
+import nimblecas.railway;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
@@ -72,78 +73,68 @@ auto maximize(const std::vector<std::vector<Rational>>& A, const std::vector<Rat
     }
     reduced.resize(n + m + 1);
 
-    for (std::size_t pivots = 0;; ++pivots) {
-        // Entering column: the first with a positive reduced cost.
-        const auto last = std::prev(reduced.end());
-        const auto enter = std::find_if(reduced.begin(), last,
-                                        [](const BigRational& v) { return v.sign() > 0; });
-        if (enter == last) {
-            break;
-        }
+    // Entering column: the first with a positive reduced cost.
+    const auto last = std::prev(reduced.end());
+    const auto entering_column = [&] { return std::find_if(reduced.begin(), last, [](const BigRational& v) { return v.sign() > 0; }); };
+    auto enter = entering_column();
+    std::size_t pivots = 0;
+    bool unbounded = false;
+    const auto pivot_step = [&]() -> Result<void> {
         const auto entering = static_cast<std::size_t>(enter - reduced.begin());
 
         // Leaving row: the least ratio, then the least basic variable.
         std::size_t leaving = m;
         BigRational best;
-        for (std::size_t i = 0; i < m; ++i) {
+        return try_for_each(std::views::iota(0UZ, m), [&](std::size_t i) -> Result<void> {
             const BigRational& entry = rows.at(i).at(entering);
             if (entry.sign() <= 0) {
-                continue;
+                return {};
             }
-            auto ratio = rows.at(i).back().divide(entry);
-            if (!ratio) {
-                return make_error<LpSolution>(ratio.error());
+            return rows.at(i).back().divide(entry).transform([&](BigRational ratio) {
+                const int order = leaving == m ? -1 : ratio.subtract(best).sign();
+                if (order < 0 || (order == 0 && basis.at(i) < basis.at(leaving))) {
+                    leaving = i;
+                    best = std::move(ratio);
+                }
+            });
+        }).and_then([&]() -> Result<void> {
+            unbounded = leaving == m;
+            if (unbounded) {
+                return {};
             }
-            const int order = leaving == m ? -1 : ratio->subtract(best).sign();
-            if (order < 0 || (order == 0 && basis.at(i) < basis.at(leaving))) {
-                leaving = i;
-                best = *std::move(ratio);
+            Row pivot_row = rows.at(leaving);
+            const BigRational pivot = pivot_row.at(entering);
+            if (pivots++ >= kMaxLpPivots || too_long(pivot) || too_long(best)) {
+                return make_error<void>(MathError::not_implemented);
             }
-        }
-        if (leaving == m) {
-            return LpSolution{.status = LpStatus::unbounded, .value = {}, .solution = {}};
-        }
-
-        Row pivot_row = rows.at(leaving);
-        const BigRational pivot = pivot_row.at(entering);
-        if (pivots >= kMaxLpPivots || too_long(pivot) || too_long(best)) {
-            return make_error<LpSolution>(MathError::not_implemented);
-        }
-        for (BigRational& entry : pivot_row) {
-            auto quotient = entry.divide(pivot);
-            if (!quotient) {
-                return make_error<LpSolution>(quotient.error());
-            }
-            entry = *std::move(quotient);
-        }
-        for (Row& row : rows) {
-            const BigRational factor = row.at(entering);
-            if (!factor.is_zero()) {
-                reduce(row, pivot_row, factor);
-            }
-        }
-        reduce(reduced, pivot_row, BigRational{reduced.at(entering)});
-        rows.at(leaving) = std::move(pivot_row);
-        basis.at(leaving) = entering;
-    }
+            return try_for_each(pivot_row, [&](BigRational& entry) { return entry.divide(pivot).transform(assign_to(entry)); }).transform([&] {
+                for (Row& row : rows) {
+                    const BigRational factor = row.at(entering);
+                    if (!factor.is_zero()) {
+                        reduce(row, pivot_row, factor);
+                    }
+                }
+                reduce(reduced, pivot_row, BigRational{reduced.at(entering)});
+                rows.at(leaving) = std::move(pivot_row);
+                basis.at(leaving) = entering;
+                enter = entering_column();
+            });
+        });
+    };
 
     // A basic variable has its row's right-hand side; the others are zero.
     std::vector<Rational> solution(n);
-    for (std::size_t i = 0; i < m; ++i) {
-        if (basis.at(i) < n) {
-            auto value = narrow(rows.at(i).back());
-            if (!value) {
-                return make_error<LpSolution>(value.error());
-            }
-            solution.at(basis.at(i)) = *value;
+    return try_repeat([&] { return !unbounded && enter != last; }, pivot_step).and_then([&]() -> Result<LpSolution> {
+        if (unbounded) {
+            return LpSolution{.status = LpStatus::unbounded, .value = {}, .solution = {}};
         }
-    }
-    auto value = narrow(reduced.back().negate());
-    if (!value) {
-        return make_error<LpSolution>(value.error());
-    }
-    return LpSolution{.status = LpStatus::optimal, .value = *value,
-                      .solution = std::move(solution)};
+        return try_for_each(std::views::iota(0UZ, m), [&](std::size_t i) -> Result<void> {
+            return basis.at(i) < n ? narrow(rows.at(i).back()).transform([&](const auto& value) { solution.at(basis.at(i)) = value; }) : Result<void>{};
+        }).and_then([&] { return narrow(reduced.back().negate()); }).transform([&](const Rational& value) {
+            return LpSolution{.status = LpStatus::optimal, .value = value,
+                              .solution = std::move(solution)};
+        });
+    });
 }
 
 }  // namespace nimblecas

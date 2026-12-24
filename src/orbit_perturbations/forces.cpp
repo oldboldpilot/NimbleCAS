@@ -212,14 +212,12 @@ auto drag(const State& state, double ballistic, const Atmosphere& air) -> Result
         !positive(air.body_radius) || !finite(air.rotation_rate)) {
         return make_error<Vec3>(MathError::domain_error);
     }
-    const auto density = air_density(air, length(state.r) - air.body_radius);
-    if (!density) {
-        return make_error<Vec3>(density.error());
-    }
-    const Vec3 wind = cross({0.0, 0.0, air.rotation_rate}, state.r);
-    const Vec3 v{state.v[0] - wind[0], state.v[1] - wind[1], state.v[2] - wind[2]};
-    const double k = -0.5 * ballistic * *density * length(v);
-    return checked({k * v[0], k * v[1], k * v[2]});
+    return air_density(air, length(state.r) - air.body_radius).and_then([&](const auto& density) -> Result<Vec3> {
+        const Vec3 wind = cross({0.0, 0.0, air.rotation_rate}, state.r);
+        const Vec3 v{state.v[0] - wind[0], state.v[1] - wind[1], state.v[2] - wind[2]};
+        const double k = -0.5 * ballistic * density * length(v);
+        return checked({k * v[0], k * v[1], k * v[2]});
+    });
 }
 
 auto solar_pressure(const Vec3& r, const Vec3& sun, double coefficient, const Radiation& radiation)
@@ -228,15 +226,13 @@ auto solar_pressure(const Vec3& r, const Vec3& sun, double coefficient, const Ra
         radiation.pressure < 0.0 || !positive(radiation.unit_distance)) {
         return make_error<Vec3>(MathError::domain_error);
     }
-    const auto hidden = shadow_fraction(r, sun, radiation.body_radius, radiation.sun_radius);
-    if (!hidden) {
-        return make_error<Vec3>(hidden.error());
-    }
-    const Vec3 d{r[0] - sun[0], r[1] - sun[1], r[2] - sun[2]};
-    const double distance = length(d);
-    const double ratio = radiation.unit_distance / distance;
-    const double k = radiation.pressure * coefficient * ratio * ratio * (1.0 - *hidden) / distance;
-    return checked({k * d[0], k * d[1], k * d[2]});
+    return shadow_fraction(r, sun, radiation.body_radius, radiation.sun_radius).and_then([&](const auto& hidden) -> Result<Vec3> {
+        const Vec3 d{r[0] - sun[0], r[1] - sun[1], r[2] - sun[2]};
+        const double distance = length(d);
+        const double ratio = radiation.unit_distance / distance;
+        const double k = radiation.pressure * coefficient * ratio * ratio * (1.0 - hidden) / distance;
+        return checked({k * d[0], k * d[1], k * d[2]});
+    });
 }
 
 auto relativity(const State& state, double mu, double light_speed) -> Result<Vec3> {

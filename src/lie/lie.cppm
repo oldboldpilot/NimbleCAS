@@ -45,7 +45,6 @@ import std;
 import nimblecas.core;
 import nimblecas.ratpoly;   // Rational
 import nimblecas.matrix;    // Matrix (exact dense linear algebra over Q)
-import nimblecas.matexp;    // matrix_exp_taylor — the exponential map (honest contract)
 
 export namespace nimblecas {
 

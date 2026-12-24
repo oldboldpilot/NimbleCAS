@@ -5,6 +5,7 @@ module nimblecas.finite_differences;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
 import nimblecas.roots;
@@ -57,27 +58,29 @@ auto negative_point(const BigRationalPoly& p) -> Result<std::optional<BigRationa
     const BigRationalPoly q = p.multiply(ends);
     return isolate_real_roots(q).and_then([&](std::vector<RootInterval> roots) -> Result<Out> {
         std::optional<BigRational> before;
-        for (RootInterval& root : roots) {
-            while (before && !(root.lo > *before)) {
-                auto finer = refine_root(q, root, (root.hi - root.lo) * part(1, 2));
-                if (!finer) {
-                    return make_error<Out>(finer.error());
+        return try_find_first(roots, [&](RootInterval& root) -> Result<std::optional<Out>> {
+            return try_repeat([&] { return before && !(root.lo > *before); }, [&]() -> Result<void> {
+                return refine_root(q, root, (root.hi - root.lo) * part(1, 2)).transform(assign_to(root));
+            }).and_then([&]() -> Result<std::optional<Out>> {
+                if (before) {
+                    const BigRational middle = (*before + root.lo) * part(1, 2);
+                    const auto value = p.evaluate(middle);
+                    if (!value) {
+                        return make_error<std::optional<Out>>(value.error());
+                    }
+                    if (middle > whole(-1) && middle < whole(1) && value->sign() < 0) {
+                        return Out{middle};
+                    }
                 }
-                root = *finer;
+                before = root.hi;
+                return {};
+            });
+        }).and_then([&](auto settled) -> Result<Out> {
+            if (settled) {
+                return *std::move(settled);
             }
-            if (before) {
-                const BigRational middle = (*before + root.lo) * part(1, 2);
-                const auto value = p.evaluate(middle);
-                if (!value) {
-                    return make_error<Out>(value.error());
-                }
-                if (middle > whole(-1) && middle < whole(1) && value->sign() < 0) {
-                    return Out{middle};
-                }
-            }
-            before = root.hi;
-        }
-        return Out{};
+            return Out{};
+        });
     });
 }
 
@@ -170,26 +173,26 @@ auto differentiate_samples(std::span<const double> values, double h, std::size_t
     }
     // The weights for the node at each place of the window.
     std::vector<std::vector<double>> tables;
-    for (std::size_t place = 0; place < width; ++place) {
+    return try_for_each(std::views::iota(0UZ, width), [&](std::size_t place) -> Result<void> {
         std::vector<BigRational> offsets;
         for (std::size_t k = 0; k < width; ++k) {
             offsets.push_back(whole(static_cast<std::int64_t>(k) - static_cast<std::int64_t>(place)));
         }
-        const auto exact = stencil_weights(offsets, order);
-        if (!exact) {
-            return make_error<Out>(exact.error());
+        return stencil_weights(offsets, order).and_then([&](auto exact) -> Result<void> {
+            std::vector<double>& table = tables.emplace_back();
+            std::ranges::transform(exact, std::back_inserter(table), [](const BigRational& w) { return w.to_double(); });
+            return {};
+        });
+    }).and_then([&]() -> Result<Out> {
+        const double scale = std::pow(h, static_cast<double>(order));
+        Out out;
+        for (std::size_t i = 0; i < values.size(); ++i) {
+            const std::size_t first = std::min(i - std::min(i, width / 2), values.size() - width);
+            const std::vector<double>& table = tables.at(i - first);
+            out.push_back(std::transform_reduce(table.begin(), table.end(), values.subspan(first).begin(), 0.0) / scale);
         }
-        std::vector<double>& table = tables.emplace_back();
-        std::ranges::transform(*exact, std::back_inserter(table), [](const BigRational& w) { return w.to_double(); });
-    }
-    const double scale = std::pow(h, static_cast<double>(order));
-    Out out;
-    for (std::size_t i = 0; i < values.size(); ++i) {
-        const std::size_t first = std::min(i - std::min(i, width / 2), values.size() - width);
-        const std::vector<double>& table = tables.at(i - first);
-        out.push_back(std::transform_reduce(table.begin(), table.end(), values.subspan(first).begin(), 0.0) / scale);
-    }
-    return std::ranges::all_of(out, [](double v) { return std::isfinite(v); }) ? Result<Out>{std::move(out)} : domain<Out>();
+        return std::ranges::all_of(out, [](double v) { return std::isfinite(v); }) ? Result<Out>{std::move(out)} : domain<Out>();
+    });
 }
 
 auto advection_scheme(AdvectionScheme kind, const BigRational& ratio) -> Result<OneStepScheme> {
@@ -312,21 +315,24 @@ auto scheme_order(const OneStepScheme& scheme, std::size_t derivative, const Big
         return domain<std::size_t>();
     }
     // The first coefficient that differs from the equation is nearly always an early one.
-    for (const std::size_t count : {8UZ, 20UZ}) {
-        auto c = modified_equation(scheme, count);
-        if (!c) {
-            return make_error<std::size_t>(c.error());
+    return try_find_first(std::array{8UZ, 20UZ}, [&](const std::size_t count) -> Result<std::optional<std::size_t>> {
+        return modified_equation(scheme, count).and_then([&](auto c) -> Result<std::optional<std::size_t>> {
+            c.at(derivative) = c.at(derivative) - coefficient;
+            const auto first = static_cast<std::size_t>(std::ranges::distance(c.begin(), std::ranges::find_if(c, [](const BigRational& v) { return !v.is_zero(); })));
+            if (first <= derivative) {
+                return domain<std::size_t>();
+            }
+            if (first <= count) {
+                return first - derivative;
+            }
+            return {};
+        });
+    }).and_then([&](auto decided) -> Result<std::size_t> {
+        if (decided) {
+            return *std::move(decided);
         }
-        c->at(derivative) = c->at(derivative) - coefficient;
-        const auto first = static_cast<std::size_t>(std::ranges::distance(c->begin(), std::ranges::find_if(*c, [](const BigRational& v) { return !v.is_zero(); })));
-        if (first <= derivative) {
-            return domain<std::size_t>();
-        }
-        if (first <= count) {
-            return first - derivative;
-        }
-    }
-    return 20 - derivative;
+        return 20 - derivative;
+    });
 }
 
 auto march_scheme(const OneStepScheme& scheme, std::vector<double> u, std::size_t steps, bool periodic) -> Result<std::vector<double>> {
@@ -363,21 +369,22 @@ auto march_scheme(const OneStepScheme& scheme, std::vector<double> u, std::size_
     if (!left || !right) {
         return domain<Out>();
     }
-    const auto solver = SparseLu::factorize(*left);
-    if (!solver) {
-        return make_error<Out>(solver.error());
-    }
-    for (std::size_t k = 0; k < steps; ++k) {
-        auto next = apply_rows(*right, u).and_then([&](const Out& b) { return solver->solve(b); });
-        if (!next) {
-            return next;
-        }
-        if (!std::ranges::all_of(*next, [](double v) { return std::isfinite(v); })) {
-            return domain<Out>();
-        }
-        u = std::move(*next);
-    }
-    return u;
+    return SparseLu::factorize(*left).and_then([&](const auto& solver) -> Result<Out> {
+        return try_find_first(std::views::iota(0UZ, steps), [&](std::size_t k) -> Result<std::optional<Out>> {
+            return apply_rows(*right, u).and_then([&](const Out& b) { return solver.solve(b); }).and_then([&](auto next) -> Result<std::optional<Out>> {
+                if (!std::ranges::all_of(next, [](double v) { return std::isfinite(v); })) {
+                    return domain<Out>();
+                }
+                u = std::move(next);
+                return {};
+            });
+        }).and_then([&](auto decided) -> Result<Out> {
+            if (decided) {
+                return *std::move(decided);
+            }
+            return u;
+        });
+    });
 }
 
 }  // namespace nimblecas

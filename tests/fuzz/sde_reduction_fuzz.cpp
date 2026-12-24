@@ -19,6 +19,9 @@ using testing::same_values;
 
 namespace {
 
+// The fallback is no right answer, so a check that meets it fails.
+auto expr_ratio(std::int64_t n, std::int64_t d) -> Expr { return Expr::rational(n, d).value_or(Expr::symbol("missing")); }
+
 auto holds(bool condition, const std::string& what) -> fuzz::Verdict { return condition ? fuzz::pass() : fuzz::Verdict{what}; }
 auto n(std::int64_t v) -> Expr { return Expr::integer(v); }
 auto s(std::string_view name) -> Expr { return Expr::symbol(std::string{name}); }
@@ -26,18 +29,18 @@ auto call(std::string_view name, const Expr& e) -> Expr { return Expr::apply(std
 
 auto transform(std::int64_t which) -> Expr {
     const Expr x = s("x");
-    const auto power = [&](std::int64_t p, std::int64_t q) { return Expr::power(x, Expr::rational(p, q).value()); };
+    const auto power = [&](std::int64_t p, std::int64_t q) { return Expr::power(x, expr_ratio(p, q)); };
     return std::vector<Expr>{x, power(1, 2), power(1, 3), Expr::power(x, n(-1)), Expr::power(x, n(2)), call("ln", x),
                              call("exp", x), call("atan", x)}
         .at(static_cast<std::size_t>(which));
 }
 // The equation of x for which U(t, x) has this drift and noise.
 auto pulled_back(const Expr& u, const Expr& drift, const Expr& noise) -> Sde {
-    const Expr slope = differentiate(u, "x").value();
-    const Expr b = elementary_form(noise / slope).value();
-    const Expr bend = differentiate(slope, "x").value();
-    const Expr a = (drift - differentiate(u, "t").value() - b * b * bend / n(2)) / slope;
-    return {.variables = {"x"}, .drift = {elementary_form(a).value()}, .noise = {{b}}};
+    const Expr slope = differentiate(u, "x").value_or(Expr::symbol("missing"));
+    const Expr b = elementary_form(noise / slope).value_or(Expr::symbol("missing"));
+    const Expr bend = differentiate(slope, "x").value_or(Expr::symbol("missing"));
+    const Expr a = (drift - differentiate(u, "t").value_or(Expr::symbol("missing")) - b * b * bend / n(2)) / slope;
+    return {.variables = {"x"}, .drift = {elementary_form(a).value_or(Expr::symbol("missing"))}, .noise = {{b}}};
 }
 // Whether the transform has the equation that is claimed.
 auto confirmed(const Sde& sde, const SdeReduction& r) -> bool {

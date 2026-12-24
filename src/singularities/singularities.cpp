@@ -5,6 +5,7 @@ module nimblecas.singularities;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.ratpoly;
 import nimblecas.symbolic;
 import nimblecas.simplify;
@@ -146,14 +147,9 @@ auto cut(Series s, std::size_t most) -> Series {
 template <class F>
 auto grown(std::size_t count, const Coef& first, F next) -> Attempt<Coefs> {
     Coefs out{first};
-    for (std::size_t n = 1; n < count; ++n) {
-        const auto c = next(std::as_const(out), static_cast<std::int64_t>(n));
-        if (!c) {
-            return std::unexpected(c.error());
-        }
-        out.push_back(*c);
-    }
-    return out;
+    return try_for_each(std::views::iota(1UZ, std::max<std::size_t>(1, count)), [&](std::size_t n) -> Attempt<void> {
+        return next(std::as_const(out), static_cast<std::int64_t>(n)).transform([&](const auto& c) { out.push_back(c); });
+    }).and_then([&]() -> Attempt<Coefs> { return std::move(out); });
 }
 
 auto added(const Series& a, const Series& b, std::size_t most) -> Attempt<Series> {
@@ -168,14 +164,9 @@ auto added(const Series& a, const Series& b, std::size_t most) -> Attempt<Series
     end = a.exact ? end : std::min(end, a.end());
     end = b.exact ? end : std::min(end, b.end());
     Series out{.low = std::min(low, end), .c = {}, .exact = a.exact && b.exact};
-    for (std::int64_t n = low; n < end; ++n) {
-        auto c = plus(a.at(n), b.at(n));
-        if (!c) {
-            return std::unexpected(c.error());
-        }
-        out.c.push_back(*std::move(c));
-    }
-    return cut(std::move(out), most);
+    return try_for_each(std::views::iota(std::int64_t{low}, std::max<std::int64_t>(low, end)), [&](std::int64_t n) -> Attempt<void> {
+        return plus(a.at(n), b.at(n)).transform([&](auto c) { out.c.push_back(std::move(c)); });
+    }).and_then([&]() -> Attempt<Series> { return cut(std::move(out), most); });
 }
 
 auto multiplied(const Series& a, const Series& b, std::size_t most) -> Attempt<Series> {
@@ -190,18 +181,13 @@ auto multiplied(const Series& a, const Series& b, std::size_t most) -> Attempt<S
         count = static_cast<std::int64_t>(most);
         out.exact = false;
     }
-    for (std::int64_t n = 0; n < count; ++n) {
+    return try_for_each(std::views::iota(std::int64_t{0}, std::max<std::int64_t>(0, count)), [&](std::int64_t n) -> Attempt<void> {
         Sum s;
         for (std::int64_t k = std::max<std::int64_t>(0, n - std::ssize(b.c) + 1); k <= n && k < std::ssize(a.c); ++k) {
             s.add(a.at(a.low + k), b.at(b.low + n - k));
         }
-        auto c = s.over(1);
-        if (!c) {
-            return std::unexpected(c.error());
-        }
-        out.c.push_back(*std::move(c));
-    }
-    return out;
+        return s.over(1).transform([&](auto c) { out.c.push_back(std::move(c)); });
+    }).and_then([&]() -> Attempt<Series> { return std::move(out); });
 }
 
 // Without the leading zeros: c is empty for the zero function, and otherwise c[0] is proved nonzero.
@@ -237,30 +223,22 @@ auto from_start(Coefs c, bool exact) -> Series { return {.low = 0, .c = std::mov
 auto powered(const Series& s, const Coef& r, std::int64_t new_low, std::size_t most) -> Attempt<Series> {
     const std::size_t count = s.exact ? most : std::min(most, s.c.size());
     const Coef lead = s.c.front();
-    const auto first = lift(complex_parts(Expr::power(as_expr(lead), as_expr(r))));
-    const auto down = lift(complex_parts(inverse(as_expr(lead))));
-    if (!first || !down) {
-        return std::unexpected(first ? down.error() : first.error());
-    }
-    if (s.exact && s.c.size() == 1) {
-        return Series{.low = new_low, .c = {*first}, .exact = true};
-    }
-    return grown(count, *first,
-                 [&](const Coefs& p, std::int64_t n) -> Attempt<Coef> {
-                     Sum sum;
-                     for (std::int64_t k = 1; k <= n && k < std::ssize(s.c); ++k) {
-                         const Coef weight{num(k) * r.re - num(n - k), num(k) * r.im};
-                         Sum term;
-                         term.add(weight, s.at(s.low + k));
-                         const auto w = term.over(1);
-                         if (!w) {
-                             return w;
-                         }
-                         sum.add(*w, p.at(static_cast<std::size_t>(n - k)));
-                     }
-                     return sum.over(n).and_then([&](const Coef& c) { return times(c, *down); });
-                 })
-        .transform([&](Coefs c) { return Series{.low = new_low, .c = std::move(c), .exact = false}; });
+    return zip_results(lift(complex_parts(Expr::power(as_expr(lead), as_expr(r)))), lift(complex_parts(inverse(as_expr(lead))))).and_then(unpacked([&](const auto& first, const auto& down) -> Attempt<Series> {
+        if (s.exact && s.c.size() == 1) {
+            return Series{.low = new_low, .c = {first}, .exact = true};
+        }
+        return grown(count, first,
+                     [&](const Coefs& p, std::int64_t n) -> Attempt<Coef> {
+                         Sum sum;
+                         return try_for_each(std::views::iota(std::int64_t{1}) | std::views::take_while([&](std::int64_t k) { return k <= n && k < std::ssize(s.c); }), [&](std::int64_t k) -> Attempt<void> {
+                             const Coef weight{num(k) * r.re - num(n - k), num(k) * r.im};
+                             Sum term;
+                             term.add(weight, s.at(s.low + k));
+                             return term.over(1).transform([&](const auto& w) { sum.add(w, p.at(static_cast<std::size_t>(n - k))); });
+                         }).and_then([&]() -> Attempt<Coef> { return sum.over(n).and_then([&](const Coef& c) { return times(c, down); }); });
+                     })
+            .transform([&](Coefs c) { return Series{.low = new_low, .c = std::move(c), .exact = false}; });
+    }));
 }
 
 // sum over k of k s_k y_(n - k), over n: the coefficient of y s' integrated.
@@ -284,26 +262,20 @@ auto exponential(const Series& s, std::size_t most) -> Attempt<Series> {
 
 // The pair (sin s, cos s), or (sinh s, cosh s).
 auto wave_pair(const Series& s, bool circular, std::size_t most) -> Attempt<std::pair<Series, Series>> {
-    const auto a = constant_function(circular ? "sin" : "sinh", s.at(0));
-    const auto b = constant_function(circular ? "cos" : "cosh", s.at(0));
-    if (!a || !b) {
-        return std::unexpected(a ? b.error() : a.error());
-    }
-    if (is_constant(s)) {
-        return std::pair{constant_series(*a), constant_series(*b)};
-    }
-    Coefs sine{*a};
-    Coefs cosine{*b};
-    for (std::int64_t n = 1; n < static_cast<std::int64_t>(known(s, most)); ++n) {
-        const auto up = chained(s, cosine, n);
-        const auto down = chained(s, sine, n, num(circular ? -1 : 1));
-        if (!up || !down) {
-            return std::unexpected(up ? down.error() : up.error());
+    return zip_results(constant_function(circular ? "sin" : "sinh", s.at(0)), constant_function(circular ? "cos" : "cosh", s.at(0))).and_then(unpacked([&](const auto& a, const auto& b) -> Attempt<std::pair<Series, Series>> {
+        if (is_constant(s)) {
+            return std::pair{constant_series(a), constant_series(b)};
         }
-        sine.push_back(*up);
-        cosine.push_back(*down);
-    }
-    return std::pair{from_start(std::move(sine), false), from_start(std::move(cosine), false)};
+        Coefs sine{a};
+        Coefs cosine{b};
+        return try_for_each(std::views::iota(std::int64_t{1}, std::max<std::int64_t>(1, static_cast<std::int64_t>(known(s, most)))), [&](std::int64_t n) -> Attempt<void> {
+            return zip_results(chained(s, cosine, n), chained(s, sine, n, num(circular ? -1 : 1))).and_then(unpacked([&](const auto& up, const auto& down) -> Attempt<void> {
+                sine.push_back(up);
+                cosine.push_back(down);
+                return {};
+            }));
+        }).and_then([&]() -> Attempt<std::pair<Series, Series>> { return std::pair{from_start(std::move(sine), false), from_start(std::move(cosine), false)}; });
+    }));
 }
 
 // The function with this value at 0 and the derivative s' g.
@@ -353,38 +325,44 @@ using Germ = std::vector<Term>;
 auto regular(Series s) -> Germ { return Germ{{{}, std::move(s)}}; }
 
 auto same_polar(const Coefs& a, const Coefs& b) -> Attempt<bool> {
-    for (std::size_t k = 0; k < std::max(a.size(), b.size()); ++k) {
+    return try_find_first(std::views::iota(0UZ, std::max(a.size(), b.size())), [&](std::size_t k) -> Attempt<std::optional<bool>> {
         const Coef u = k < a.size() ? a[k] : coef(0);
         const Coef v = k < b.size() ? b[k] : coef(0);
-        const auto zero = formed(u.re - v.re, u.im - v.im).transform(decided_zero);
-        if (!zero) {
-            return std::unexpected(zero.error());
+        return formed(u.re - v.re, u.im - v.im).transform(decided_zero).and_then([&](const auto& zero) -> Attempt<std::optional<bool>> {
+            if (!zero) {
+                return refuse();
+            }
+            if (!*zero) {
+                return false;
+            }
+            return {};
+        });
+    }).and_then([&](auto decided) -> Attempt<bool> {
+        if (decided) {
+            return *std::move(decided);
         }
-        if (!*zero) {
-            return refuse();
-        }
-        if (!**zero) {
-            return false;
-        }
-    }
-    return true;
+        return true;
+    });
 }
 
 auto merged(Germ g, const Term& t, std::size_t most) -> Attempt<Germ> {
-    for (Term& old : g) {
-        const auto same = same_polar(old.polar, t.polar);
-        if (!same) {
-            return std::unexpected(same.error());
+    return try_find_first(g, [&](Term& old) -> Attempt<std::optional<Germ>> {
+        return same_polar(old.polar, t.polar).and_then([&](const auto& same) -> Attempt<std::optional<Germ>> {
+            if (same) {
+                return added(old.m, t.m, most).transform([&](Series s) {
+                    old.m = std::move(s);
+                    return std::move(g);
+                });
+            }
+            return {};
+        });
+    }).and_then([&](auto decided) -> Attempt<Germ> {
+        if (decided) {
+            return *std::move(decided);
         }
-        if (*same) {
-            return added(old.m, t.m, most).transform([&](Series s) {
-                old.m = std::move(s);
-                return std::move(g);
-            });
-        }
-    }
-    g.push_back(t);
-    return g;
+        g.push_back(t);
+        return g;
+    });
 }
 
 auto sum_of(const Germ& a, const Germ& b, std::size_t most) -> Attempt<Germ> {
@@ -393,24 +371,14 @@ auto sum_of(const Germ& a, const Germ& b, std::size_t most) -> Attempt<Germ> {
 
 auto product_of(const Germ& a, const Germ& b, std::size_t most) -> Attempt<Germ> {
     Germ out;
-    for (const Term& s : a) {
-        for (const Term& t : b) {
+    return try_for_each(a, [&](const Term& s) -> Attempt<void> {
+        return try_for_each(b, [&](const Term& t) -> Attempt<void> {
             Coefs polar;
-            for (std::size_t k = 0; k < std::max(s.polar.size(), t.polar.size()); ++k) {
-                const auto c = plus(k < s.polar.size() ? s.polar[k] : coef(0), k < t.polar.size() ? t.polar[k] : coef(0));
-                if (!c) {
-                    return std::unexpected(c.error());
-                }
-                polar.push_back(*c);
-            }
-            auto next = multiplied(s.m, t.m, most).and_then([&](Series m) { return merged(std::move(out), {std::move(polar), std::move(m)}, most); });
-            if (!next) {
-                return next;
-            }
-            out = *std::move(next);
-        }
-    }
-    return out;
+            return try_for_each(std::views::iota(0UZ, std::max(s.polar.size(), t.polar.size())), [&](std::size_t k) -> Attempt<void> {
+                return plus(k < s.polar.size() ? s.polar[k] : coef(0), k < t.polar.size() ? t.polar[k] : coef(0)).transform([&](const auto& c) { polar.push_back(c); });
+            }).and_then([&] { return multiplied(s.m, t.m, most).and_then([&](Series m) { return merged(std::move(out), {std::move(polar), std::move(m)}, most); }); }).transform(assign_to(out));
+        });
+    }).and_then([&]() -> Attempt<Germ> { return std::move(out); });
 }
 
 // The only term, which must have no polar part.
@@ -473,14 +441,9 @@ auto integer_power(const Germ& g, std::int64_t n, std::size_t most) -> Attempt<G
             return refuse(MathError::division_by_zero);
         }
         Coefs polar;
-        for (const Coef& c : g.front().polar) {
-            const auto scaled = times(c, coef(n));
-            if (!scaled) {
-                return std::unexpected(scaled.error());
-            }
-            polar.push_back(*scaled);
-        }
-        return powered(s, coef(n), s.low * n, most).transform([&](Series m) { return Germ{{std::move(polar), std::move(m)}}; });
+        return try_for_each(g.front().polar, [&](const Coef& c) -> Attempt<void> {
+            return times(c, coef(n)).transform([&](const auto& scaled) { polar.push_back(scaled); });
+        }).and_then([&]() -> Attempt<Germ> { return powered(s, coef(n), s.low * n, most).transform([&](Series m) { return Germ{{std::move(polar), std::move(m)}}; }); });
     });
 }
 
@@ -606,21 +569,19 @@ auto power_of(const Expr& base, const Expr& exponent, const Context& at) -> Atte
         // b^g = exp(g ln b)
         return germ_of(Expr::apply("exp", {exponent * Expr::apply("ln", {base})}), at);
     }
-    const auto simple = lift(simplify(exponent));
-    if (!simple) {
-        return std::unexpected(simple.error());
-    }
-    if (const auto n = small_integer(*simple)) {
-        return germ_of(base, at).and_then([&](const Germ& g) { return integer_power(g, *n, at.most); });
-    }
-    return germ_of(base, at).and_then(meromorphic).and_then(stripped).and_then([&](const Series& s) -> Attempt<Germ> {
-        if (s.c.empty() || s.low != 0) {
-            return refuse();
+    return lift(simplify(exponent)).and_then([&](const auto& simple) -> Attempt<Germ> {
+        if (const auto n = small_integer(simple)) {
+            return germ_of(base, at).and_then([&](const Germ& g) { return integer_power(g, *n, at.most); });
         }
-        return value_off_cut("ln", s.c.front())
-            .and_then([&](const Coef&) { return lift(complex_parts(*simple)); })
-            .and_then([&](const Coef& r) { return powered(s, r, 0, at.most); })
-            .transform(regular);
+        return germ_of(base, at).and_then(meromorphic).and_then(stripped).and_then([&](const Series& s) -> Attempt<Germ> {
+            if (s.c.empty() || s.low != 0) {
+                return refuse();
+            }
+            return value_off_cut("ln", s.c.front())
+                .and_then([&](const Coef&) { return lift(complex_parts(simple)); })
+                .and_then([&](const Coef& r) { return powered(s, r, 0, at.most); })
+                .transform(regular);
+        });
     });
 }
 
@@ -656,16 +617,13 @@ auto germ_of(const Expr& e, const Context& at) -> Attempt<Germ> {
 // Without the terms that are 0, and with a proved leading coefficient in the others.
 auto settled(const Germ& g) -> Attempt<Germ> {
     Germ out;
-    for (const Term& t : g) {
-        const auto s = stripped(t.m);
-        if (!s) {
-            return std::unexpected(s.error());
-        }
-        if (!s->c.empty()) {
-            out.push_back({t.polar, *s});
-        }
-    }
-    return out;
+    return try_for_each(g, [&](const Term& t) -> Attempt<void> {
+        return stripped(t.m).transform([&](const auto& s) {
+            if (!s.c.empty()) {
+                out.push_back({t.polar, s});
+            }
+        });
+    }).and_then([&]() -> Attempt<Germ> { return std::move(out); });
 }
 auto has_essential(const Germ& g) -> bool {
     return std::ranges::any_of(g, [](const Term& t) { return !std::ranges::all_of(t.polar, is_zero); });
@@ -673,13 +631,13 @@ auto has_essential(const Germ& g) -> bool {
 
 auto coefficient(const Germ& g, std::int64_t n) -> Attempt<Coef> {
     Sum sum;
-    for (const Term& t : g) {
+    return try_find_first(g, [&](const Term& t) -> Attempt<std::optional<Coef>> {
         if (std::ranges::all_of(t.polar, is_zero)) {
             if (!t.m.knows(n)) {
                 return more_terms();
             }
             sum.add(t.m.at(n));
-            continue;
+            return {};
         }
         if (!t.m.exact) {
             return refuse();  // an infinite sum
@@ -688,20 +646,23 @@ auto coefficient(const Germ& g, std::int64_t n) -> Attempt<Coef> {
             return refuse();
         }
         if (t.m.end() <= n) {
-            continue;
+            return {};
         }
         // The exponential in u = 1/w.
         Coefs polar{coef(0)};
         polar.append_range(t.polar);
-        const auto e = exponential({.low = 0, .c = std::move(polar), .exact = true}, static_cast<std::size_t>(t.m.end() - n));
-        if (!e) {
-            return std::unexpected(e.error());
+        return exponential({.low = 0, .c = std::move(polar), .exact = true}, static_cast<std::size_t>(t.m.end() - n)).and_then([&](const auto& e) -> Attempt<std::optional<Coef>> {
+            for (std::int64_t k = std::max(t.m.low, n); k < t.m.end(); ++k) {
+                sum.add(t.m.at(k), e.at(k - n));
+            }
+            return {};
+        });
+    }).and_then([&](auto decided) -> Attempt<Coef> {
+        if (decided) {
+            return *std::move(decided);
         }
-        for (std::int64_t k = std::max(t.m.low, n); k < t.m.end(); ++k) {
-            sum.add(t.m.at(k), e->at(k - n));
-        }
-    }
-    return sum.over(1);
+        return sum.over(1);
+    });
 }
 
 // Runs `read` on the germ of f, with more terms until they suffice.
@@ -716,21 +677,28 @@ auto with_germ(const Expr& f, std::string_view z, const Expr& point, std::size_t
     if (f.size() > 2000) {
         return make_error<T>(MathError::not_implemented);
     }
-    const auto simple = simplify(f);
-    if (!simple) {
-        return make_error<T>(simple.error());
-    }
-    return complex_parts(point).and_then([&](const Coef& a) -> Result<T> {
-        for (std::size_t most = start; most <= 2 * kMostTerms; most *= 2) {
-            auto out = germ_of(*simple, {std::string{z}, symbol, a, std::min(most, kMostTerms)}).and_then(read);
-            if (out) {
-                return *std::move(out);
-            }
-            if (!out.error().precision) {
-                return make_error<T>(out.error().error);
-            }
-        }
-        return make_error<T>(MathError::not_implemented);
+    return simplify(f).and_then([&](const auto& simple) -> Result<typename std::invoke_result_t<F, const Germ&>::value_type> {
+        return complex_parts(point).and_then([&](const Coef& a) -> Result<T> {
+            std::size_t most = start;
+            std::optional<Result<T>> decided;
+            return try_repeat([&] { return !decided && most <= 2 * kMostTerms; }, [&]() -> Result<void> {
+                auto out = germ_of(simple, {std::string{z}, symbol, a, std::min(most, kMostTerms)}).and_then(read);
+                if (out) {
+                    decided = *std::move(out);
+                    return {};
+                }
+                if (!out.error().precision) {
+                    return make_error<void>(out.error().error);
+                }
+                most *= 2;
+                return {};
+            }).and_then([&]() -> Result<T> {
+                if (decided) {
+                    return *std::move(decided);
+                }
+                return make_error<T>(MathError::not_implemented);
+            });
+        });
     });
 }
 
@@ -818,32 +786,22 @@ auto polynomial_roots(Coefs c) -> Attempt<Coefs> {
         }
         const Expr size = Expr::power(Expr::apply("abs", {as_expr(*q)}), inverse(num(static_cast<std::int64_t>(degree))));
         const Expr angle = Expr::apply("arg", {as_expr(*q)});
-        for (std::int64_t k = 0; k < static_cast<std::int64_t>(degree); ++k) {
+        return try_for_each(std::views::iota(std::int64_t{0}, std::max<std::int64_t>(0, static_cast<std::int64_t>(degree))), [&](std::int64_t k) -> Attempt<void> {
             const Expr turn = (angle + num(2 * k) * Expr::symbol("pi")) * inverse(num(static_cast<std::int64_t>(degree)));
-            const auto kept = keep(size * Expr::apply("exp", {Expr::symbol("i") * turn}));
-            if (!kept) {
-                return std::unexpected(kept.error());
-            }
-        }
-        return out;
+            return keep(size * Expr::apply("exp", {Expr::symbol("i") * turn})).transform([](const auto&) {});
+        }).and_then([&]() -> Attempt<Coefs> { return std::move(out); });
     }
     if (degree == 2) {
         const Expr b = as_expr(c[1]);
-        const auto root = lift(complex_parts(Expr::apply("sqrt", {b * b - num(4) * lead * as_expr(c[0])})));
-        if (!root) {
-            return std::unexpected(root.error());
-        }
-        const auto zero = decided_zero(*root);
-        if (!zero) {
-            return refuse();
-        }
-        for (const std::int64_t sign : *zero ? std::vector<std::int64_t>{1} : std::vector<std::int64_t>{1, -1}) {
-            const auto kept = keep((-b + num(sign) * as_expr(*root)) * inverse(num(2) * lead));
-            if (!kept) {
-                return std::unexpected(kept.error());
+        return lift(complex_parts(Expr::apply("sqrt", {b * b - num(4) * lead * as_expr(c[0])}))).and_then([&](const auto& root) -> Attempt<Coefs> {
+            const auto zero = decided_zero(root);
+            if (!zero) {
+                return refuse();
             }
-        }
-        return out;
+            return try_for_each(*zero ? std::vector<std::int64_t>{1} : std::vector<std::int64_t>{1, -1}, [&](const std::int64_t sign) -> Attempt<void> {
+                return keep((-b + num(sign) * as_expr(root)) * inverse(num(2) * lead)).transform([](const auto&) {});
+            }).and_then([&]() -> Attempt<Coefs> { return std::move(out); });
+        });
     }
     // Rational coefficients: p, or p times its conjugate, whose further roots are then sorted out.
     std::vector<Rational> re;
@@ -863,25 +821,22 @@ auto polynomial_roots(Coefs c) -> Attempt<Coefs> {
                                        : p.multiply(p).and_then([&](const RationalPoly& a) {
                                              return q.multiply(q).and_then([&](const RationalPoly& b) { return a.add(b); });
                                          }));
-    const auto roots = real.and_then([](const RationalPoly& r) { return lift(solve_poly(r)); });
-    if (!roots) {
-        return std::unexpected(roots.error());
-    }
-    for (const Root& r : *roots) {
-        const auto x = r.exact ? lift(complex_parts(r.value)) : Attempt<Coef>{refuse()};
-        const auto zero = x.and_then([&](const Coef& v) { return polynomial_value(c, v); }).transform(decided_zero);
-        if (!zero) {
-            return std::unexpected(zero.error());
-        }
-        if (!*zero) {
-            return refuse();
-        }
-        const auto inserted = **zero ? lift(insert_point(out, *x)) : Attempt<bool>{false};
-        if (!inserted) {
-            return std::unexpected(inserted.error());
-        }
-    }
-    return out;
+    return real.and_then([](const RationalPoly& r) { return lift(solve_poly(r)); }).and_then([&](const auto& roots) -> Attempt<Coefs> {
+        return try_find_first(roots, [&](const Root& r) -> Attempt<std::optional<Coefs>> {
+            const auto x = r.exact ? lift(complex_parts(r.value)) : Attempt<Coef>{refuse()};
+            return x.and_then([&](const Coef& v) { return polynomial_value(c, v); }).transform(decided_zero).and_then([&](const auto& zero) -> Attempt<std::optional<Coefs>> {
+                if (!zero) {
+                    return refuse();
+                }
+                return (*zero ? lift(insert_point(out, *x)) : Attempt<bool>{false}).and_then([&](const auto&) -> Attempt<std::optional<Coefs>> { return {}; });
+            });
+        }).and_then([&](auto decided) -> Attempt<Coefs> {
+            if (decided) {
+                return *std::move(decided);
+            }
+            return std::move(out);
+        });
+    });
 }
 
 // e as numerator over denominator; functions are taken as they are.
@@ -1038,160 +993,147 @@ public:
 private:
     static auto coefficients_of(const PolynomialTerms& terms) -> Attempt<Coefs> {
         Coefs out;
-        for (const auto& [exponents, c] : terms) {
-            const auto value = lift(complex_parts(c));
-            if (!value) {
-                return std::unexpected(value.error());
-            }
-            out.resize(std::max(out.size(), exponents.front() + 1), coef(0));
-            out.at(exponents.front()) = *value;
-        }
-        return out;
+        return try_for_each(terms, [&](const auto& entry) -> Attempt<void> {
+            const auto& [exponents, c] = entry;
+            return lift(complex_parts(c)).transform([&](const auto& value) {
+                out.resize(std::max(out.size(), exponents.front() + 1), coef(0));
+                out.at(exponents.front()) = value;
+            });
+        }).and_then([&]() -> Attempt<Coefs> { return std::move(out); });
     }
 
     auto keep(const Coefs& roots) -> Attempt<bool> {
-        for (const Coef& r : roots) {
-            const auto v = lift(value_at(r));
-            if (!v) {
-                return std::unexpected(v.error());
-            }
-            if (disc_.holds(*v)) {
-                if (points_.size() >= kMostPoints) {
-                    return refuse();
+        return try_find_first(roots, [&](const Coef& r) -> Attempt<std::optional<bool>> {
+            return lift(value_at(r)).and_then([&](const auto& v) -> Attempt<std::optional<bool>> {
+                if (disc_.holds(v)) {
+                    if (points_.size() >= kMostPoints) {
+                        return refuse();
+                    }
+                    if (const auto done = insert_point(points_, r); !done) {
+                        return refuse(done.error());
+                    }
                 }
-                if (const auto done = insert_point(points_, r); !done) {
-                    return refuse(done.error());
-                }
+                return {};
+            });
+        }).and_then([&](auto decided) -> Attempt<bool> {
+            if (decided) {
+                return *std::move(decided);
             }
-        }
-        return true;
+            return true;
+        });
     }
 
     // The zeros of a sum of c z^p exp(r z) with one p and rates that are whole multiples of one number.
     auto exponential_zeros(const Expr& g) -> Attempt<bool> {
-        const auto terms = lift(exponential_terms(g, z_)).transform_error([](Failure f) {
+        return lift(exponential_terms(g, z_)).transform_error([](Failure f) {
             return f.error == MathError::domain_error ? Failure{MathError::not_implemented} : f;
-        });
-        if (!terms) {
-            return std::unexpected(terms.error());
-        }
-        struct Mode {
-            Coef c;
-            Coef rate;
-        };
-        std::vector<Mode> modes;
-        std::optional<std::size_t> power;
-        for (const PolynomialExponential& t : *terms) {
-            const auto c = lift(complex_parts(t.coefficient));
-            const auto r = lift(complex_parts(t.rate));
-            if (!c || !r) {
-                return std::unexpected(c ? r.error() : c.error());
-            }
-            if (is_zero(*c)) {
-                continue;
-            }
-            if (power && *power != t.power) {
-                return refuse();
-            }
-            power = t.power;
-            modes.push_back({*c, *r});
-        }
-        if (modes.empty()) {
-            return refuse(MathError::division_by_zero);
-        }
-        if (*power > 0) {
-            if (const auto done = keep({coef(0)}); !done) {
-                return done;
-            }
-        }
-        // The rates relative to the first, as multiples of the first difference that is not 0.
-        const auto difference = [&](const Mode& m) { return formed(m.rate.re - modes.front().rate.re, m.rate.im - modes.front().rate.im); };
-        std::optional<Coef> step;
-        std::vector<std::pair<std::int64_t, std::int64_t>> ratios;
-        for (const Mode& m : modes) {
-            const auto d = difference(m);
-            const auto zero = d ? decided_zero(*d) : std::nullopt;
-            if (!zero) {
-                return refuse();
-            }
-            if (*zero) {
-                ratios.emplace_back(0, 1);
-                continue;
-            }
-            step = step ? step : std::optional{*d};
-            const auto x = value_at(*d);
-            const auto y = value_at(*step);
-            const auto guess = x && y && std::abs((*x / *y).imag()) < 1e-9 ? simple_ratio((*x / *y).real()) : std::nullopt;
-            if (!guess) {
-                return refuse();
-            }
-            const auto rest = formed(num(guess->second) * d->re - num(guess->first) * step->re, num(guess->second) * d->im - num(guess->first) * step->im);
-            if (!rest || decided_zero(*rest) != std::optional{true}) {
-                return refuse();
-            }
-            ratios.push_back(*guess);
-        }
-        if (!step) {
-            return true;  // one exponential, which has no zeros
-        }
-        std::int64_t common = 1;
-        for (const auto& [p, q] : ratios) {
-            common = std::lcm(common, q);
-        }
-        std::vector<std::int64_t> exponents;
-        for (const auto& [p, q] : ratios) {
-            exponents.push_back(p * (common / q));
-        }
-        const std::int64_t least = std::ranges::min(exponents);
-        const std::int64_t divisor = std::ranges::fold_left(exponents, std::int64_t{0}, [&](std::int64_t g0, std::int64_t e) { return std::gcd(g0, e - least); });
-        if (divisor == 0 || (std::ranges::max(exponents) - least) / divisor > 64) {
-            return refuse();
-        }
-        Coefs polynomial;
-        for (const auto& [m, e] : std::views::zip(modes, exponents)) {
-            const auto k = static_cast<std::size_t>((e - least) / divisor);
-            polynomial.resize(std::max(polynomial.size(), k + 1), coef(0));
-            const auto sum = plus(polynomial.at(k), m.c);
-            if (!sum) {
-                return std::unexpected(sum.error());
-            }
-            polynomial.at(k) = *sum;
-        }
-        // U = exp(a z) with a = step * divisor / common.
-        const Expr rate = as_expr(*step) * num(divisor) * inverse(num(common));
-        return polynomial_roots(std::move(polynomial)).and_then([&](const Coefs& roots) {
-            return try_fold(roots, true, [&](bool, const Coef& u) { return is_zero(u) ? Attempt<bool>{true} : logarithms(u, rate); });
+        }).and_then([&](const auto& terms) -> Attempt<bool> {
+            struct Mode {
+                Coef c;
+                Coef rate;
+            };
+            std::vector<Mode> modes;
+            std::optional<std::size_t> power;
+            return try_find_first(terms, [&](const PolynomialExponential& t) -> Attempt<std::optional<bool>> {
+                return zip_results(lift(complex_parts(t.coefficient)), lift(complex_parts(t.rate))).and_then(unpacked([&](const auto& c, const auto& r) -> Attempt<std::optional<bool>> {
+                    if (is_zero(c)) {
+                        return {};
+                    }
+                    if (power && *power != t.power) {
+                        return refuse();
+                    }
+                    power = t.power;
+                    modes.push_back({c, r});
+                    return {};
+                }));
+            }).and_then([&](auto decided) -> Attempt<bool> {
+                if (decided) {
+                    return *std::move(decided);
+                }
+                if (modes.empty()) {
+                    return refuse(MathError::division_by_zero);
+                }
+                if (*power > 0) {
+                    if (const auto done = keep({coef(0)}); !done) {
+                        return done;
+                    }
+                }
+                // The rates relative to the first, as multiples of the first difference that is not 0.
+                const auto difference = [&](const Mode& m) { return formed(m.rate.re - modes.front().rate.re, m.rate.im - modes.front().rate.im); };
+                std::optional<Coef> step;
+                std::vector<std::pair<std::int64_t, std::int64_t>> ratios;
+                for (const Mode& m : modes) {
+                    const auto d = difference(m);
+                    const auto zero = d ? decided_zero(*d) : std::nullopt;
+                    if (!zero) {
+                        return refuse();
+                    }
+                    if (*zero) {
+                        ratios.emplace_back(0, 1);
+                        continue;
+                    }
+                    step = step ? step : std::optional{*d};
+                    const auto x = value_at(*d);
+                    const auto y = value_at(*step);
+                    const auto guess = x && y && std::abs((*x / *y).imag()) < 1e-9 ? simple_ratio((*x / *y).real()) : std::nullopt;
+                    if (!guess) {
+                        return refuse();
+                    }
+                    const auto rest = formed(num(guess->second) * d->re - num(guess->first) * step->re, num(guess->second) * d->im - num(guess->first) * step->im);
+                    if (!rest || decided_zero(*rest) != std::optional{true}) {
+                        return refuse();
+                    }
+                    ratios.push_back(*guess);
+                }
+                if (!step) {
+                    return true;  // one exponential, which has no zeros
+                }
+                std::int64_t common = 1;
+                for (const auto& [p, q] : ratios) {
+                    common = std::lcm(common, q);
+                }
+                std::vector<std::int64_t> exponents;
+                for (const auto& [p, q] : ratios) {
+                    exponents.push_back(p * (common / q));
+                }
+                const std::int64_t least = std::ranges::min(exponents);
+                const std::int64_t divisor = std::ranges::fold_left(exponents, std::int64_t{0}, [&](std::int64_t g0, std::int64_t e) { return std::gcd(g0, e - least); });
+                if (divisor == 0 || (std::ranges::max(exponents) - least) / divisor > 64) {
+                    return refuse();
+                }
+                Coefs polynomial;
+                return try_for_each(std::views::zip(modes, exponents), [&](const auto& entry) -> Attempt<void> {
+                    const auto& [m, e] = entry;
+                    const auto k = static_cast<std::size_t>((e - least) / divisor);
+                    polynomial.resize(std::max(polynomial.size(), k + 1), coef(0));
+                    return plus(polynomial.at(k), m.c).transform([&](const auto& sum) { polynomial.at(k) = sum; });
+                }).and_then([&]() -> Attempt<bool> {
+                    // U = exp(a z) with a = step * divisor / common.
+                    const Expr rate = as_expr(*step) * num(divisor) * inverse(num(common));
+                    return polynomial_roots(std::move(polynomial)).and_then([&](const Coefs& roots) {
+                        return try_fold(roots, true, [&](bool, const Coef& u) { return is_zero(u) ? Attempt<bool>{true} : logarithms(u, rate); });
+                    });
+                });
+            });
         });
     }
 
     // The points (ln u + 2 pi i k) / rate in the disc.
     auto logarithms(const Coef& u, const Expr& rate) -> Attempt<bool> {
-        const auto base = lift(complex_parts(Expr::apply("ln", {as_expr(u)}) * inverse(rate)));
-        const auto period = lift(complex_parts(num(2) * Expr::symbol("pi") * Expr::symbol("i") * inverse(rate)));
-        if (!base || !period) {
-            return std::unexpected(base ? period.error() : base.error());
-        }
-        const auto b = lift(value_at(*base));
-        const auto p = lift(value_at(*period));
-        if (!b || !p) {
-            return std::unexpected(b ? p.error() : b.error());
-        }
-        const double middle = ((disc_.centre - *b) / *p).real();
-        const double reach = disc_.radius / std::abs(*p) + 1.0;
-        if (reach > static_cast<double>(kMostPoints) || std::abs(middle) > 1e9) {
-            return refuse();
-        }
-        Coefs found;
-        for (auto k = static_cast<std::int64_t>(std::floor(middle - reach)); k <= static_cast<std::int64_t>(std::ceil(middle + reach)); ++k) {
-            if (disc_.holds(*b + static_cast<double>(k) * *p)) {
-                const auto point = formed(base->re + num(k) * period->re, base->im + num(k) * period->im);
-                if (!point) {
-                    return std::unexpected(point.error());
+        return zip_results(lift(complex_parts(Expr::apply("ln", {as_expr(u)}) * inverse(rate))), lift(complex_parts(num(2) * Expr::symbol("pi") * Expr::symbol("i") * inverse(rate)))).and_then(unpacked([&](const auto& base, const auto& period) -> Attempt<bool> {
+            return zip_results(lift(value_at(base)), lift(value_at(period))).and_then(unpacked([&](const auto& b, const auto& p) -> Attempt<bool> {
+                const double middle = ((disc_.centre - b) / p).real();
+                const double reach = disc_.radius / std::abs(p) + 1.0;
+                if (reach > static_cast<double>(kMostPoints) || std::abs(middle) > 1e9) {
+                    return refuse();
                 }
-                found.push_back(*point);
-            }
-        }
-        return keep(found);
+                Coefs found;
+                auto k = static_cast<std::int64_t>(std::floor(middle - reach));
+                return try_repeat([&] { return k <= static_cast<std::int64_t>(std::ceil(middle + reach)); }, [&]() -> Attempt<void> {
+                    return (disc_.holds(b + static_cast<double>(k) * p) ? formed(base.re + num(k) * period.re, base.im + num(k) * period.im).transform([&](const auto& point) { found.push_back(point); }) : Attempt<void>{}).transform([&] { ++k; });
+                }).and_then([&]() -> Attempt<bool> { return keep(found); });
+            }));
+        }));
     }
 
     std::string z_;

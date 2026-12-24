@@ -2,7 +2,7 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/hmm/hmm.cppm`
+Source: `src/hmm/hmm.cppm`, `src/hmm/hmm.cpp`
 
 Discrete-emission **hidden Markov models**, exact over the rationals (ROADMAP §7.8).
 It complements [`stochastic.md`](stochastic.md) (the *structure* of an observed

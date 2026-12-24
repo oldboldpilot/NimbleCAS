@@ -35,12 +35,13 @@ auto build() -> CatalogTables {
                 out.starts.push_back(out.entries.size());
                 out.page_words.push_back(words);
                 feature = {.area = area, .module_name = name, .title = {}, .summary = summary, .reference = page, .anchor = {},
-                           .limits = limits, .tests = tests, .declarations = {}};
+                           .limits = limits, .tests = tests, .everyday = {}, .declarations = {}};
                 first = false;
             } else if (line.starts_with('\t')) {
-                const auto [none, title, anchor] = fields<3>(line);
+                const auto [none, title, anchor, everyday] = fields<4>(line);
                 feature.title = title;
                 feature.anchor = anchor;
+                feature.everyday = everyday;
                 out.features.push_back(feature);
             } else {
                 const auto [name, signature, description, number, words] = fields<5>(line);

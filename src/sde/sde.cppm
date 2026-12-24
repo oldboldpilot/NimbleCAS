@@ -30,6 +30,10 @@
 // is determinism: every draw is a pure function of a seed, so equal seeds reproduce bit-identical
 // paths. None of these schemes is exact; none claims exactness over ℚ.
 //
+// LIMITS. A path that leaves the range of a double, as an explicit scheme does for a stiff drift with
+// large steps, is the error overflow: no path holds an infinity or a NaN. More than 10^8 steps or
+// paths are a domain_error.
+//
 // PARALLELISM. Each path is generated from the STATELESS counter core counter_u64(key, i)
 // of nimblecas.rng: for a fixed key, increment i of the driving Brownian motion is a pure
 // function of i alone, and each path index p in an ensemble is seeded independently via

@@ -75,7 +75,7 @@ are `N + 1` nodes. The spacing `h = (b − a)/N` is exact over `Q`.
 | Member | Signature | Behavior |
 | :--- | :--- | :--- |
 | fields | `Rational a; Rational b; std::size_t n_intervals;` | Endpoints and interval count. |
-| `make` | `static auto make(Rational a, Rational b, std::size_t n_intervals) -> Result<Grid1D>` | Requires `N ≥ 1` and `b > a`, else `domain_error`. |
+| `make` | `static auto make(Rational a, Rational b, std::size_t n_intervals) -> Result<Grid1D>` | Requires `N ≥ 1`, `N ≤ 1,000,000`, and `b > a`, else `domain_error`. |
 | `num_nodes` | `auto num_nodes() const noexcept -> std::size_t` | `n_intervals + 1`. |
 | `spacing` | `auto spacing() const -> Result<Rational>` | The exact spacing `h = (b − a)/N`. |
 | `node` | `auto node(std::size_t i) const -> Result<Rational>` | The exact node `a + i·h`; `i > N` is `domain_error`. |
@@ -88,7 +88,7 @@ nodes.
 | Member | Signature | Behavior |
 | :--- | :--- | :--- |
 | fields | `Rational ax, bx, ay, by; std::size_t nx, ny;` | Rectangle corners and interval counts. |
-| `make` | `static auto make(Rational ax, Rational bx, Rational ay, Rational by, std::size_t nx, std::size_t ny) -> Result<Grid2D>` | Requires `nx, ny ≥ 1` and `bx > ax`, `by > ay`, else `domain_error`. |
+| `make` | `static auto make(Rational ax, Rational bx, Rational ay, Rational by, std::size_t nx, std::size_t ny) -> Result<Grid2D>` | Requires `nx, ny ≥ 1`, `nx, ny ≤ 1,000,000`, and `bx > ax`, `by > ay`, else `domain_error`. |
 | `hx` / `hy` | `auto hx() const -> Result<Rational>` / `auto hy() const -> Result<Rational>` | The exact spacings `(bx − ax)/nx`, `(by − ay)/ny`. |
 | `node_x` / `node_y` | `auto node_x(std::size_t i) const -> Result<Rational>` / `auto node_y(std::size_t j) const -> Result<Rational>` | The exact nodes `ax + i·hx`, `ay + j·hy`; index past the boundary is `domain_error`. |
 
@@ -117,7 +117,7 @@ matrices and solves are exact over `Q`.
 | `fdm_d2_matrix` | `[[nodiscard]] auto fdm_d2_matrix(std::size_t n, const Rational& h) -> Result<Matrix>` | The `n × n` central second-derivative matrix `tridiag(1, −2, 1)/h²` (interior operator; homogeneous-Dirichlet boundaries implied by truncation at the first/last row). Requires `n ≥ 1` and `h ≠ 0`, else `domain_error`. |
 | `solve_poisson_1d` | `[[nodiscard]] auto solve_poisson_1d(const Grid1D& grid, std::span<const Rational> f_nodal, const BoundaryCondition& left, const BoundaryCondition& right) -> Result<std::vector<Rational>>` | Solves `−u'' = f` on `[a, b]` by the 3-point stencil, **exactly over `Q`**. `f_nodal` holds `f` at *every* grid node (`num_nodes()` entries; values at Dirichlet nodes are ignored). Dirichlet and Neumann ends are supported (the Neumann value is `u'(a)` at the left / `u'(b)` at the right, imposed by the 2nd-order ghost-node relation that keeps the system tridiagonal). Solved by the exact Thomas algorithm ([`bandsolve`](bandsolve.md)). Returns the full nodal solution (boundary nodes included). Wrong `f_nodal` length is `domain_error`; a singular system (e.g. pure Neumann/Neumann, defined only up to a constant) surfaces as `domain_error` from the solver. |
 | `poisson_2d_laplacian` | `[[nodiscard]] auto poisson_2d_laplacian(std::size_t nx, std::size_t ny, const Rational& hx, const Rational& hy) -> Result<Matrix>` | The 5-point Laplacian matrix for `−Δu` on the interior of an `(nx × ny)`-interval rectangle (homogeneous-Dirichlet coupling only; size `(nx−1)(ny−1)` square, lexicographic `x`-fastest ordering). Requires `nx, ny ≥ 2` and `hx, hy ≠ 0`. |
-| `solve_poisson_2d` | `[[nodiscard]] auto solve_poisson_2d(const Grid2D& grid, const RationalField2D& f, const RationalField2D& boundary) -> Result<Matrix>` | Solves `−Δu = f` on the rectangle with Dirichlet data `boundary`, **exactly over `Q`**, via the 5-point stencil and the exact rational dense solver ([`matrix`](matrix.md)). `f` and `boundary` are sampled exactly at rational points. Returns the interior nodal values as a `(ny−1) × (nx−1)` matrix (row `j`, column `i` ⇒ node `(i+1, j+1)`). Requires `nx, ny ≥ 2` (a non-empty interior), else `domain_error`; any sampler error propagates. |
+| `solve_poisson_2d` | `[[nodiscard]] auto solve_poisson_2d(const Grid2D& grid, const RationalField2D& f, const RationalField2D& boundary) -> Result<Matrix>` | Solves `−Δu = f` on the rectangle with Dirichlet data `boundary`, **exactly over `Q`**, via the 5-point stencil and the exact rational dense solver ([`matrix`](matrix.md)). `f` and `boundary` are sampled exactly at rational points. Returns the interior nodal values as a `(ny−1) × (nx−1)` matrix (row `j`, column `i` ⇒ node `(i+1, j+1)`). Requires `nx, ny ≥ 2` (a non-empty interior), and the dense matrix must have no more than 2,000 rows, else `domain_error`; any sampler error propagates. |
 
 ## Finite element (FEM)
 
@@ -160,8 +160,9 @@ nothing throws (Rule 32).
 
 | Condition | Error |
 | :--- | :--- |
-| `Grid1D::make` with `n_intervals == 0`, or `b ≤ a` | `MathError::domain_error` |
-| `Grid2D::make` with `nx == 0` or `ny == 0`, or `bx ≤ ax` or `by ≤ ay` | `MathError::domain_error` |
+| `Grid1D::make` with `n_intervals == 0`, `n_intervals > 1,000,000`, or `b ≤ a` | `MathError::domain_error` |
+| `Grid2D::make` with `nx == 0` or `ny == 0`, `nx > 1,000,000` or `ny > 1,000,000`, or `bx ≤ ax` or `by ≤ ay` | `MathError::domain_error` |
+| A dense matrix with more than 2,000 rows (`fdm_d1_matrix`, `fdm_d2_matrix`, `poisson_2d_laplacian`, `solve_poisson_2d`, `fem_p1_stiffness`, `fem_p1_mass`, `fem_p1_solve`, the `mol_` operators) | `MathError::domain_error` |
 | `Mesh1D::from_nodes` with fewer than 2 nodes, or a non-strictly-increasing sequence | `MathError::domain_error` |
 | `Grid1D::node` / `Grid2D::node_x` / `node_y` / `Mesh1D::element_length` with an out-of-range index | `MathError::domain_error` |
 | `fdm_d1_matrix` with `n < 2` or `h == 0` | `MathError::domain_error` |

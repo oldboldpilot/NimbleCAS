@@ -10,15 +10,19 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.futures;
 import nimblecas.testing;
 
 using namespace nimblecas::futures;
 using nimblecas::testing::TestContext;
 using nimblecas::testing::TestSuite;
+using nimblecas::Result;
+using nimblecas::unpacked;
+using nimblecas::zip_results;
 
 namespace {
-[[nodiscard]] auto close(double a, double b, double tol) -> bool { return std::abs(a - b) < tol; }
+[[nodiscard]] auto close(const Result<double>& a, const Result<double>& b, double tol) -> bool { return zip_results(a, b).transform(unpacked([&](double x, double y) { return std::abs(x - y) < tol; })).value_or(false); }
 }  // namespace
 
 auto main() -> int {
@@ -28,19 +32,19 @@ auto main() -> int {
                   // S=100, r=5%, T=1 -> F = 100·e^0.05 = 105.1271096.
                   const auto eq = FuturesSpec{}.with_spot(100).with_rate(0.05).with_expiry(1.0);
                   t.expect(close(eq.carry_rate(), 0.05, 1e-12), "carry == r with no other terms");
-                  t.expect(close(forward_price(eq).value(), 105.12710964, 1e-6), "F == S·e^{rT}");
-                  t.expect(close(futures_price(eq).value(), forward_price(eq).value(), 1e-12),
+                  t.expect(close(forward_price(eq), 105.12710964, 1e-6), "F == S·e^{rT}");
+                  t.expect(close(futures_price(eq), forward_price(eq), 1e-12),
                            "futures == forward under deterministic rates");
                   // Dividend yield q=2% lowers carry to 3%.
                   const auto div = eq.with_dividend(0.02);
                   t.expect(close(div.carry_rate(), 0.03, 1e-12), "carry == r − q");
-                  t.expect(close(forward_price(div).value(), 103.04545340, 1e-6), "F with dividend");
+                  t.expect(close(forward_price(div), 103.04545340, 1e-6), "F with dividend");
                   // Commodity: r=5%, u=1%, y=3% -> carry 3%, same F as the q=2% case.
                   const auto comm = eq.with_storage(0.01).with_convenience(0.03);
                   t.expect(close(comm.carry_rate(), 0.03, 1e-12), "carry == r + u − y");
-                  t.expect(close(forward_price(comm).value(), 103.04545340, 1e-6), "commodity F");
+                  t.expect(close(forward_price(comm), 103.04545340, 1e-6), "commodity F");
                   // Convergence: at T=0, F == S.
-                  t.expect(close(forward_price(eq.with_expiry(0.0)).value(), 100.0, 1e-12),
+                  t.expect(close(forward_price(eq.with_expiry(0.0)), 100.0, 1e-12),
                            "F -> S as T -> 0");
                   // Bad spec.
                   t.expect(!forward_price(eq.with_spot(-1)).has_value(), "S<=0 -> domain_error");
@@ -48,7 +52,7 @@ auto main() -> int {
         .test("discrete-income forward, basis, market state",
               [](TestContext& t) {
                   // (S − I)·e^{rT} = 95·e^0.05 = 99.87075410.
-                  t.expect(close(forward_price_discrete_income(100.0, 5.0, 0.05, 1.0).value(),
+                  t.expect(close(forward_price_discrete_income(100.0, 5.0, 0.05, 1.0),
                                  99.87075410, 1e-6), "discrete-income forward");
                   t.expect(!forward_price_discrete_income(5.0, 10.0, 0.05, 1.0).has_value(),
                            "S − I <= 0 -> domain_error");
@@ -60,20 +64,21 @@ auto main() -> int {
         .test("implied carry, implied convenience yield, forward value",
               [](TestContext& t) {
                   // ln(105.1271096/100)/1 == 0.05.
-                  t.expect(close(implied_cost_of_carry(100.0, 105.12710964, 1.0).value(), 0.05, 1e-8),
+                  t.expect(close(implied_cost_of_carry(100.0, 105.12710964, 1.0), 0.05, 1e-8),
                            "implied cost of carry recovers r");
                   // From F=103.0454534 with r=5%, q=u=0: y = 0.05 − ln(1.030454534) = 0.02.
                   const auto spec = FuturesSpec{}.with_spot(100).with_rate(0.05).with_expiry(1.0);
-                  t.expect(close(implied_convenience_yield(spec, 103.04545340).value(), 0.02, 1e-8),
+                  t.expect(close(implied_convenience_yield(spec, 103.04545340), 0.02, 1e-8),
                            "implied convenience yield");
                   t.expect(!implied_cost_of_carry(100.0, -1.0, 1.0).has_value(), "F<=0 -> domain_error");
                   // Long forward struck at K=100: value = S − K·e^{−rT} = 100 − 95.1229424 = 4.8770576.
-                  t.expect(close(forward_contract_value(spec, 100.0).value(), 4.87705760, 1e-6),
+                  t.expect(close(forward_contract_value(spec, 100.0), 4.87705760, 1e-6),
                            "long forward value = S − K·e^{−rT}");
                   // Struck exactly at the fair forward -> zero value.
-                  const double fair = forward_price(spec).value();
-                  t.expect(close(forward_contract_value(spec, fair).value(), 0.0, 1e-9),
-                           "forward struck at fair value is worth 0");
+                  t.with(forward_price(spec), "forward_price gives a value", [&](double fair) {
+                      t.expect(close(forward_contract_value(spec, fair), 0.0, 1e-9),
+                               "forward struck at fair value is worth 0");
+                  });
               })
         .test("mark-to-market P&L, notional and tick value",
               [](TestContext& t) {
@@ -105,7 +110,7 @@ auto main() -> int {
                   t.expect(cal.size() == 2, "two legs");
                   // Different settlements: near 4510, far 4525 -> 50·10 − 50·5 = 250.
                   const std::array<double, 2> px{4510.0, 4525.0};
-                  t.expect(close(cal.pnl_at(px).value(), 250.0, 1e-9), "spread P&L at distinct settles");
+                  t.expect(close(cal.pnl_at(px), 250.0, 1e-9), "spread P&L at distinct settles");
                   // Net exposure is zero; the flat P&L is the captured spread (far−near)·mult = 1000.
                   const auto pl = cal.profile();
                   t.expect(!pl.unbounded_profit && !pl.unbounded_loss, "spread P&L is bounded");
@@ -123,7 +128,7 @@ auto main() -> int {
                   const auto crack = inter_commodity_spread("CL", 80.0, 3.0, "RB", 95.0, 2.0, 1.0);
                   const std::array<double, 2> px{85.0, 97.0};
                   // 3·(85−80) − 2·(97−95) = 15 − 4 = 11.
-                  t.expect(close(crack.pnl_at(px).value(), 11.0, 1e-9), "crack spread P&L");
+                  t.expect(close(crack.pnl_at(px), 11.0, 1e-9), "crack spread P&L");
                   t.expect(close(crack.net_quantity(), 1.0, 1e-9), "net 3 long − 2 short = 1");
                   // Cash-and-carry: long spot @100, short futures @105 -> locks basis of 5.
                   const auto cc = cash_and_carry("SPOT", 100.0, "FUT", 105.0, 1.0, 1.0);
@@ -132,7 +137,7 @@ auto main() -> int {
                            "cash-and-carry locks the 5-point basis");
                   // At common delivery price 103, both legs settle there -> still 5.
                   const std::array<double, 2> conv{103.0, 103.0};
-                  t.expect(close(cc.pnl_at(conv).value(), 5.0, 1e-9), "basis locked at convergence");
+                  t.expect(close(cc.pnl_at(conv), 5.0, 1e-9), "basis locked at convergence");
               })
         .run();
 }

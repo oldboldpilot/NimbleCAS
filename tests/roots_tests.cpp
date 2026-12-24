@@ -27,7 +27,7 @@ namespace {
 }
 
 [[nodiscard]] auto rat(std::int64_t n, std::int64_t d) -> Rational {
-    return Rational::make(n, d).value();
+    return Rational::make(n, d).value_or(Rational::from_int(-987654321));
 }
 
 // Order of the returned roots is unspecified, so search for an expected pair.
@@ -57,48 +57,54 @@ auto main() -> int {
         .test("three_simple_roots",
               [](TestContext& t) {
                   // (x-1)(x-2)(x+3) = x^3 - 7x + 6
-                  const auto roots = rational_roots(ipoly({6, -7, 0, 1})).value();
-                  t.expect(roots.size() == 3, "three distinct roots");
-                  t.expect(has_root(roots, Rational::from_int(1), 1), "root 1 (mult 1)");
-                  t.expect(has_root(roots, Rational::from_int(2), 1), "root 2 (mult 1)");
-                  t.expect(has_root(roots, Rational::from_int(-3), 1), "root -3 (mult 1)");
+                  t.with(rational_roots(ipoly({6, -7, 0, 1})), "rational_roots gives a value", [&](const auto& roots) {
+                      t.expect(roots.size() == 3, "three distinct roots");
+                      t.expect(has_root(roots, Rational::from_int(1), 1), "root 1 (mult 1)");
+                      t.expect(has_root(roots, Rational::from_int(2), 1), "root 2 (mult 1)");
+                      t.expect(has_root(roots, Rational::from_int(-3), 1), "root -3 (mult 1)");
+                  });
               })
         .test("repeated_root_multiplicity",
               [](TestContext& t) {
                   // (x-1)^2 (x+2) = x^3 - 3x + 2  (coeffs low degree first: 2, -3, 0, 1)
-                  const auto roots = rational_roots(ipoly({2, -3, 0, 1})).value();
-                  t.expect(roots.size() == 2, "two distinct roots");
-                  t.expect(has_root(roots, Rational::from_int(1), 2), "root 1 has multiplicity 2");
-                  t.expect(has_root(roots, Rational::from_int(-2), 1), "root -2 (mult 1)");
+                  t.with(rational_roots(ipoly({2, -3, 0, 1})), "rational_roots gives a value", [&](const auto& roots) {
+                      t.expect(roots.size() == 2, "two distinct roots");
+                      t.expect(has_root(roots, Rational::from_int(1), 2), "root 1 has multiplicity 2");
+                      t.expect(has_root(roots, Rational::from_int(-2), 1), "root -2 (mult 1)");
+                  });
               })
         .test("irrational_has_no_rational_roots",
               [](TestContext& t) {
                   // x^2 + 1: complex roots, none rational
-                  const auto roots = rational_roots(ipoly({1, 0, 1})).value();
-                  t.expect(roots.empty(), "x^2 + 1 has no rational roots");
+                  t.with(rational_roots(ipoly({1, 0, 1})), "rational_roots gives a value", [&](const auto& roots) {
+                      t.expect(roots.empty(), "x^2 + 1 has no rational roots");
+                  });
               })
         .test("common_factor_cleared",
               [](TestContext& t) {
                   // 2x^2 - 2 = 2(x-1)(x+1)
-                  const auto roots = rational_roots(ipoly({-2, 0, 2})).value();
-                  t.expect(roots.size() == 2, "two roots after clearing the factor 2");
-                  t.expect(has_root(roots, Rational::from_int(1), 1), "root 1 (mult 1)");
-                  t.expect(has_root(roots, Rational::from_int(-1), 1), "root -1 (mult 1)");
+                  t.with(rational_roots(ipoly({-2, 0, 2})), "rational_roots gives a value", [&](const auto& roots) {
+                      t.expect(roots.size() == 2, "two roots after clearing the factor 2");
+                      t.expect(has_root(roots, Rational::from_int(1), 1), "root 1 (mult 1)");
+                      t.expect(has_root(roots, Rational::from_int(-1), 1), "root -1 (mult 1)");
+                  });
               })
         .test("fractional_root",
               [](TestContext& t) {
                   // 2x - 1: root 1/2
-                  const auto roots = rational_roots(ipoly({-1, 2})).value();
-                  t.expect(roots.size() == 1, "one root");
-                  t.expect(has_root(roots, rat(1, 2), 1), "root 1/2 (mult 1)");
+                  t.with(rational_roots(ipoly({-1, 2})), "rational_roots gives a value", [&](const auto& roots) {
+                      t.expect(roots.size() == 1, "one root");
+                      t.expect(has_root(roots, rat(1, 2), 1), "root 1/2 (mult 1)");
+                  });
               })
         .test("zero_root_with_multiplicity",
               [](TestContext& t) {
                   // x^2 (x - 1): roots 0 (mult 2) and 1
-                  const auto roots = rational_roots(ipoly({0, 0, -1, 1})).value();
-                  t.expect(roots.size() == 2, "two distinct roots");
-                  t.expect(has_root(roots, Rational{}, 2), "root 0 has multiplicity 2");
-                  t.expect(has_root(roots, Rational::from_int(1), 1), "root 1 (mult 1)");
+                  t.with(rational_roots(ipoly({0, 0, -1, 1})), "rational_roots gives a value", [&](const auto& roots) {
+                      t.expect(roots.size() == 2, "two distinct roots");
+                      t.expect(has_root(roots, Rational{}, 2), "root 0 has multiplicity 2");
+                      t.expect(has_root(roots, Rational::from_int(1), 1), "root 1 (mult 1)");
+                  });
               })
         .test("degenerate_inputs",
               [](TestContext& t) {
@@ -106,8 +112,9 @@ auto main() -> int {
                   t.expect(rational_roots(RationalPoly{}) == std::unexpected(MathError::domain_error),
                            "zero polynomial is a domain error");
                   // nonzero constant: no roots
-                  const auto roots = rational_roots(ipoly({5})).value();
-                  t.expect(roots.empty(), "nonzero constant has no roots");
+                  t.with(rational_roots(ipoly({5})), "rational_roots gives a value", [&](const auto& roots) {
+                      t.expect(roots.empty(), "nonzero constant has no roots");
+                  });
               })
         .test("sturm_isolates_sqrt2_and_refines",
               [&](TestContext& t) {
@@ -122,19 +129,21 @@ auto main() -> int {
                       return;
                   }
                   t.expect((*iv)[0].hi <= (*iv)[1].lo, "intervals are increasing and disjoint");
-                  auto fine = nimblecas::refine_root(
-                      p, (*iv)[1], BigRational::make(nimblecas::BigInt::from_i64(1),
-                                                     nimblecas::BigInt::from_i64(1000000)).value());
-                  t.expect(fine.has_value(), "refinement succeeds");
-                  if (fine) {
-                      // 1.414213 < sqrt 2 <= 1.414214 must be consistent with the interval.
-                      t.expect(fine->lo.to_double() < 1.4142136 && fine->hi.to_double() > 1.4142135,
-                               "refined interval brackets sqrt 2");
-                      // Exactness: lo^2 < 2 <= hi^2.
-                      t.expect(fine->lo.multiply(fine->lo) < bq(2) &&
-                                   !(fine->hi.multiply(fine->hi) < bq(2)),
-                               "lo^2 < 2 <= hi^2 exactly");
-                  }
+                  t.with(BigRational::make(nimblecas::BigInt::from_i64(1),
+                                                     nimblecas::BigInt::from_i64(1000000)), "make gives a value", [&](const auto& value) {
+                      auto fine = nimblecas::refine_root(
+                          p, (*iv)[1], value);
+                      t.expect(fine.has_value(), "refinement succeeds");
+                      if (fine) {
+                          // 1.414213 < sqrt 2 <= 1.414214 must be consistent with the interval.
+                          t.expect(fine->lo.to_double() < 1.4142136 && fine->hi.to_double() > 1.4142135,
+                                   "refined interval brackets sqrt 2");
+                          // Exactness: lo^2 < 2 <= hi^2.
+                          t.expect(fine->lo.multiply(fine->lo) < bq(2) &&
+                                       !(fine->hi.multiply(fine->hi) < bq(2)),
+                                   "lo^2 < 2 <= hi^2 exactly");
+                      }
+                  });
                   // Multiplicity is ignored (distinct roots): (x-1)^2 (x+3) has 2 roots.
                   const auto sq = BigRationalPoly::from_ratpoly(ipoly({3, -5, 1, 1}));
                   auto c = nimblecas::count_real_roots(sq, bq(-10), bq(10));
@@ -166,13 +175,14 @@ auto main() -> int {
                   t.expect(rational_roots(p).has_value(), "63-bit coefficients are searched");
                   // (x - M)(x - 1) with M = 2^62: roots 1 and M.
                   constexpr std::int64_t m = std::int64_t{1} << 62;
-                  const auto roots = rational_roots(ipoly({m, -m - 1, 1})).value();
-                  t.expect(roots.size() == 2 && has_root(roots, Rational::from_int(m), 1) &&
-                               has_root(roots, Rational::from_int(1), 1),
-                           "a root of 2^62");
+                  t.with(rational_roots(ipoly({m, -m - 1, 1})), "rational_roots gives a value", [&](const auto& roots) {
+                      t.expect(roots.size() == 2 && has_root(roots, Rational::from_int(m), 1) &&
+                                   has_root(roots, Rational::from_int(1), 1),
+                               "a root of 2^62");
+                  });
                   // At x = M the intermediate x^2 overflows and the value is 0.
                   t.expect(nimblecas::evaluate(ipoly({m, -m - 1, 1}), Rational::from_int(m))
-                                   .value() == Rational{},
+                                    == Rational{},
                            "value 0 through a large intermediate");
               })
         .run();

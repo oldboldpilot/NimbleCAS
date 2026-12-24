@@ -152,6 +152,55 @@ auto boxes(TestContext& t) -> void {
     refused(t, integrate_box(product, std::vector{0.0}, std::vector{1.0}), MathError::domain_error, "one dimension");
     refused(t, integrate_box(product, zero, std::vector{1.0, 1.0}), MathError::domain_error, "unequal sizes");
 }
+// Integrals whose true error was above the claimed one, by the factor given: two rules, or two steps, agree by accident.
+auto accidental_agreement(TestContext& t) -> void {
+    const auto covered = [&t](const Result<QuadratureResult>& r, double expected, std::string_view what) {
+        t.expect_that(r, [expected](const QuadratureResult& q) { return std::abs(q.value - expected) <= q.error; }, what);
+    };
+    constexpr double width = 9.1256057;
+    const double bell = width * std::sqrt(pi);
+    covered(integrate_adaptive([](double x) { return std::exp(-(x / width) * (x / width)); }, -kInf, kInf,
+                               {.absolute = 1e-11 * bell, .breakpoints = {0.0}}),
+            bell, "a Gaussian on the line, 1.2");
+    const auto lorentz = [](double c, double w) { return [=](double x) { return 1.0 / ((x - c) * (x - c) + w * w); }; };
+    const auto area = [](double c, double w) { return (std::atan((1.0 - c) / w) + std::atan(c / w)) / w; };
+    constexpr double centre = 0.0868037650686926;
+    constexpr double narrow = 0.0004217198678172816;
+    covered(integrate_adaptive(lorentz(centre, narrow), 0.0, 1.0, {.absolute = 0.0846 * area(centre, narrow), .relative = 0.0}),
+            area(centre, narrow), "a peak, 23000");
+    covered(integrate_adaptive([](double x) { return std::pow(x, 1.0776191413068317) * std::log(x); }, 0.0, 0.0030700302937788438,
+                               {.absolute = 1e-15, .relative = 0.0}),
+            std::pow(0.0030700302937788438, 2.0776191413068317) / 2.0776191413068317 *
+                (std::log(0.0030700302937788438) - 1.0 / 2.0776191413068317),
+            "x^p log x");
+    for (const double rate : {15.0, 38.0, 53.9, 57.7}) {
+        for (const double tolerance : {1e-2, 1e-4, 1e-6}) {
+            covered(integrate_endpoint_singular([rate](double x) { return std::cos(rate * x); }, 0.0, 1.0,
+                                                {.absolute = tolerance, .relative = 0.0}),
+                    std::sin(rate) / rate, "a wave by tanh-sinh, 7700");
+        }
+    }
+    const auto oblique = [](std::span<const double> x) {
+        return std::exp(std::inner_product(x.begin(), x.end(), std::array{0.5, -1.3, 1.4, 2.0}.begin(), 0.0));
+    };
+    covered(integrate_box(oblique, std::vector(4, -0.5), std::vector{-1.0, 1.0, 1.0, 1.0}, {.absolute = 1e-5, .relative = 1e-5}),
+            -3.8857011230234684, "an exponential over a box, 1.1");
+    const auto corner = [](std::span<const double> x) {
+        return std::pow(1.0 + std::inner_product(x.begin(), x.end(), std::array{4.5, 5.0, 0.7, 5.0, 0.2}.begin(), 0.0), -6.0);
+    };
+    covered(integrate_box(corner, std::vector(5, 0.0), std::vector(5, 1.0), {.absolute = 0.0, .relative = 0.08}), 5.389042341832778e-05,
+            "a peak in the corner of five dimensions");
+    // The parts of a sum meet the relative tolerance, but a thousandth of them is left.
+    const double hill = std::atan(50.0) / 0.01 * 2.0;  // over [1, 2]
+    const auto right_of_1 = [](double x) { return x < 1.0 ? 0.0 : 1.0 / ((x - 1.5) * (x - 1.5) + 1e-4); };
+    const double share = -0.999 * hill;
+    covered(integrate_principal_value([&](double x) { return x * right_of_1(x) + share / ln2; }, -1.0, 2.0, 0.0,
+                                      {.absolute = 0.0, .relative = 1e-4}),
+            0.001 * hill, "a principal value whose parts cancel");
+    covered(integrate_endpoint_singular([&](double x) { return x < 1.0 ? 0.5 * share / std::sqrt(x) : right_of_1(x); }, 0.0, 2.0,
+                                        {.absolute = 0.0, .relative = 1e-4, .breakpoints = {1.0}}),
+            0.001 * hill, "two pieces that cancel");
+}
 auto rules(TestContext& t) -> void {
     // Abramowitz and Stegun, Tables 25.4, 25.9 and 25.10.
     const auto legendre = gauss_legendre(5);
@@ -202,6 +251,7 @@ auto main() -> int {
         .test("boundary_layers", boundary_layers)
         .test("principal_values", principal_values)
         .test("boxes", boxes)
+        .test("accidental_agreement", accidental_agreement)
         .test("rules", rules)
         .test("refusals", refusals)
         .run();

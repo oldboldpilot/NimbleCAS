@@ -5,6 +5,7 @@ module nimblecas.weyl_algebra;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigrational;
 
 namespace nimblecas {

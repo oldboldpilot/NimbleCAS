@@ -19,8 +19,11 @@ using nimblecas::testing::TestSuite;
 
 namespace {
 
+// The fallback is no right answer, so a check that meets it fails.
+auto exact_number(std::string_view text) -> BigRational { return BigRational::from_string(text).value_or(BigRational::from_int(-987654321)); }
+
 auto q(std::int64_t n, std::int64_t d = 1) -> BigRational {
-    return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value();
+    return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value_or(BigRational::from_int(-987654321));
 }
 
 auto poly(std::initializer_list<std::int64_t> low_first) -> BigRationalPoly {
@@ -90,23 +93,24 @@ auto main() -> int {
         .test("fibonacci",
               [](TestContext& t) {
                   const auto r = recurrence({1, 1}, {0, 1});
-                  const auto f100 = linear_nth_term(r, 100);
-                  t.expect(f100 && f100->to_string() == "354224848179261915075", "F_100");
-                  check(t, r,
-                        [](std::int64_t n) {
-                            const double s = std::sqrt(5.0);
-                            return std::round((std::pow((1 + s) / 2, static_cast<double>(n)) -
-                                               std::pow((1 - s) / 2, static_cast<double>(n))) /
-                                              s);
-                        },
-                        "binet");
-                  const auto closed = solve_linear_recurrence(r);
-                  t.expect(closed && closed->terms.size() == 1 && closed->terms[0].radicand == q(5) &&
-                               closed->terms[0].u == q(1, 2) && closed->terms[0].v == q(1, 2) &&
-                               closed->terms[0].s == q(0) && closed->terms[0].t == q(1, 5),
-                           "Binet: c = sqrt5 / 5");
-                  t.expect(closed && closed->value(100) && *closed->value(100) == *f100,
-                           "closed form of F_100");
+                  t.with(linear_nth_term(r, 100), "F_100", [&](const auto& f100) {
+                      t.expect(f100.to_string() == "354224848179261915075", "F_100");
+                      check(t, r,
+                            [](std::int64_t n) {
+                                const double s = std::sqrt(5.0);
+                                return std::round((std::pow((1 + s) / 2, static_cast<double>(n)) -
+                                                   std::pow((1 - s) / 2, static_cast<double>(n))) /
+                                                  s);
+                            },
+                            "binet");
+                      const auto closed = solve_linear_recurrence(r);
+                      t.expect(closed && closed->terms.size() == 1 && closed->terms[0].radicand == q(5) &&
+                                   closed->terms[0].u == q(1, 2) && closed->terms[0].v == q(1, 2) &&
+                                   closed->terms[0].s == q(0) && closed->terms[0].t == q(1, 5),
+                               "Binet: c = sqrt5 / 5");
+                      t.expect(closed && closed->value(100) && *closed->value(100) == f100,
+                               "closed form of F_100");
+                  });
               })
         .test("inhomogeneous_and_resonance",
               [](TestContext& t) {
@@ -178,7 +182,7 @@ auto main() -> int {
                   // Each of these ran for more than five seconds before it was refused.
                   LinearRecurrence r = recurrence({1, 1, 1, 1, 1, 1}, {1, 1, 1, 1, 1, 1});
                   for (auto& c : r.coefficients) {
-                      c = BigRational::from_string("1/123456789012345678901").value();
+                      c = exact_number("1/123456789012345678901");
                   }
                   t.expect(linear_iterate(r, 200) == std::unexpected(MathError::not_implemented),
                            "fraction iteration");
@@ -199,15 +203,14 @@ auto main() -> int {
         .test("first_order",
               [](TestContext& t) {
                   // OEIS A000522: a(n) = n a(n-1) + 1: 1, 2, 5, 16, 65, 326, 1957.
-                  const auto s = solve_first_order(
-                      {poly({1, 1}), poly({1}), poly({1}), poly({1}), 0, q(1)});
-                  t.expect(s.has_value(), "solved");
-                  std::int64_t n = 0;
-                  for (const std::int64_t want : {1, 2, 5, 16, 65, 326, 1957}) {
-                      const auto a = s->term(n++);
-                      t.expect(a && *a == q(want), std::format("a({})", n - 1));
-                  }
-                  t.expect(s->term(-1) == std::unexpected(MathError::domain_error), "before start");
+                  t.with(solve_first_order({poly({1, 1}), poly({1}), poly({1}), poly({1}), 0, q(1)}), "solved", [&](const auto& s) {
+                      std::int64_t n = 0;
+                      for (const std::int64_t want : {1, 2, 5, 16, 65, 326, 1957}) {
+                          const auto a = s.term(n++);
+                          t.expect(a && *a == q(want), std::format("a({})", n - 1));
+                      }
+                      t.expect(s.term(-1) == std::unexpected(MathError::domain_error), "before start");
+                  });
                   t.expect(solve_first_order(
                                {poly({1}), poly({-3, 1}), poly({1}), poly({1}), 0, q(1)})
                                     == std::unexpected(MathError::domain_error),
@@ -215,18 +218,20 @@ auto main() -> int {
               })
         .test("system",
               [](TestContext& t) {
-                  const auto a = BigMatrix::from_rows({{q(1), q(1)}, {q(1), q(0)}}).value();
-                  const std::vector<BigRational> zero{q(0), q(0)};
-                  const std::vector<BigRational> initial{q(1), q(0)};
-                  const auto x = linear_system_term(a, zero, initial, 100);
-                  t.expect(x && x->at(1).to_string() == "354224848179261915075", "F_100");
-                  // x' = x/2 + 1, x_0 = 0: 2 - 2^(1-n).
-                  const auto half = BigMatrix::from_rows({{q(1, 2)}}).value();
-                  const auto y = linear_system_term(half, std::vector{q(1)}, std::vector{q(0)}, 10);
-                  t.expect(y && y->at(0) == q(1023, 512), "affine");
-                  t.expect(linear_system_term(a, std::vector{q(0)}, initial, 1) ==
-                               std::unexpected(MathError::domain_error),
-                           "shape");
+                  t.with(BigMatrix::from_rows({{q(1), q(1)}, {q(1), q(0)}}), "from_rows gives a value", [&](const auto& a) {
+                      const std::vector<BigRational> zero{q(0), q(0)};
+                      const std::vector<BigRational> initial{q(1), q(0)};
+                      const auto x = linear_system_term(a, zero, initial, 100);
+                      t.expect(x && x->at(1).to_string() == "354224848179261915075", "F_100");
+                      // x' = x/2 + 1, x_0 = 0: 2 - 2^(1-n).
+                      t.with(BigMatrix::from_rows({{q(1, 2)}}), "from_rows gives a value", [&](const auto& half) {
+                          const auto y = linear_system_term(half, std::vector{q(1)}, std::vector{q(0)}, 10);
+                          t.expect(y && y->at(0) == q(1023, 512), "affine");
+                      });
+                      t.expect(linear_system_term(a, std::vector{q(0)}, initial, 1) ==
+                                   std::unexpected(MathError::domain_error),
+                               "shape");
+                  });
               })
         .test("master_theorem",
               [](TestContext& t) {

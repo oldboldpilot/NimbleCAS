@@ -379,16 +379,14 @@ auto ofdm_round_trips(const CV& data, std::size_t carriers, std::size_t prefix, 
 
 auto smoothed_numbers(const kalman::KalmanState& initial, const std::vector<RV>& z, const RV& f,
                       const RV& h, const RV& q, const RV& r) -> Result<std::vector<RV>> {
-    const auto states = kalman_smoother(initial, z, f, h, q, r);
-    if (!states) {
-        return make_error<std::vector<RV>>(states.error());
-    }
-    std::vector<RV> out;
-    for (const kalman::KalmanState& s : *states) {
-        out.push_back(s.x);
-        out.push_back(s.P);
-    }
-    return out;
+    return kalman_smoother(initial, z, f, h, q, r).and_then([&](const auto& states) -> Result<std::vector<RV>> {
+        std::vector<RV> out;
+        for (const kalman::KalmanState& s : states) {
+            out.push_back(s.x);
+            out.push_back(s.P);
+        }
+        return out;
+    });
 }
 struct Model {
     kalman::KalmanState state;

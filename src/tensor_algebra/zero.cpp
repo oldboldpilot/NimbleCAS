@@ -6,6 +6,7 @@ module nimblecas.tensor_algebra;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.symbolic;
 import nimblecas.simplify;
 import nimblecas.mvpoly;
@@ -182,53 +183,29 @@ auto enclose(const Expr& e, const Bindings& bindings) -> Result<Enclosure> {
                 return make_error<Enclosure>(MathError::domain_error);
             } else if constexpr (std::is_same_v<T, AddNode>) {
                 Enclosure sum{0.0, 0.0};
-                for (const Expr& term : n.terms) {
-                    const auto v = enclose(term, bindings);
-                    if (!v) {
-                        return v;
-                    }
-                    const auto next = bounded(sum.value + v->value, sum.radius + v->radius);
-                    if (!next) {
-                        return next;
-                    }
-                    sum = *next;
-                }
-                return sum;
+                return try_for_each(n.terms, [&](const Expr& term) -> Result<void> {
+                    return enclose(term, bindings).and_then([&](const auto& v) { return bounded(sum.value + v.value, sum.radius + v.radius); }).transform(assign_to(sum));
+                }).and_then([&]() -> Result<Enclosure> { return std::move(sum); });
             } else if constexpr (std::is_same_v<T, MulNode>) {
                 Enclosure product{1.0, 0.0};
-                for (const Expr& factor : n.factors) {
-                    const auto v = enclose(factor, bindings);
-                    if (!v) {
-                        return v;
-                    }
-                    const auto next = times(product, *v);
-                    if (!next) {
-                        return next;
-                    }
-                    product = *next;
-                }
-                return product;
+                return try_for_each(n.factors, [&](const Expr& factor) -> Result<void> {
+                    return enclose(factor, bindings).and_then([&](const auto& v) { return times(product, v); }).transform(assign_to(product));
+                }).and_then([&]() -> Result<Enclosure> { return std::move(product); });
             } else if constexpr (std::is_same_v<T, PowerNode>) {
-                const auto base = enclose(n.base, bindings);
-                if (!base) {
-                    return base;
-                }
-                if (const auto k = exact_integer(n.exponent)) {
-                    if (*k > 4096 || *k < -4096) {
-                        return make_error<Enclosure>(MathError::not_implemented);
+                return enclose(n.base, bindings).and_then([&](const auto& base) -> Result<Enclosure> {
+                    if (const auto k = exact_integer(n.exponent)) {
+                        if (*k > 4096 || *k < -4096) {
+                            return make_error<Enclosure>(MathError::not_implemented);
+                        }
+                        return integer_power(base, *k);
                     }
-                    return integer_power(*base, *k);
-                }
-                const auto exponent = enclose(n.exponent, bindings);
-                if (!exponent) {
-                    return exponent;
-                }
-                const auto lg = logarithm(*base);
-                if (!lg) {
-                    return lg;
-                }
-                const auto scaled = times(*exponent, *lg);
-                return scaled ? exponential(*scaled) : scaled;
+                    return enclose(n.exponent, bindings).and_then([&](const auto& exponent) -> Result<Enclosure> {
+                        return logarithm(base).and_then([&](const auto& lg) -> Result<Enclosure> {
+                            const auto scaled = times(exponent, lg);
+                            return scaled ? exponential(*scaled) : scaled;
+                        });
+                    });
+                });
             } else {
                 if (n.args.size() != 1) {
                     return make_error<Enclosure>(MathError::not_implemented);
@@ -301,14 +278,9 @@ struct Atom {
 [[nodiscard]] auto power_poly(const MvPoly& a, std::int64_t n, std::size_t& spent)
     -> Result<MvPoly> {
     MvPoly out = MvPoly::one();
-    for (std::int64_t i = 0; i < n; ++i) {
-        auto next = multiply_polys(out, a, spent);
-        if (!next) {
-            return next;
-        }
-        out = std::move(*next);
-    }
-    return out;
+    return try_for_each(std::views::iota(std::int64_t{0}, std::max<std::int64_t>(0, n)), [&](std::int64_t i) -> Result<void> {
+        return multiply_polys(out, a, spent).transform(assign_to(out));
+    }).and_then([&]() -> Result<MvPoly> { return std::move(out); });
 }
 
 class Normaliser {
@@ -325,32 +297,14 @@ public:
                     return atom(e, std::nullopt);
                 } else if constexpr (std::is_same_v<T, AddNode>) {
                     Fraction out{};
-                    for (const Expr& term : n.terms) {
-                        auto value = normal(term);
-                        if (!value) {
-                            return value;
-                        }
-                        auto next = add(out, *value);
-                        if (!next) {
-                            return next;
-                        }
-                        out = std::move(*next);
-                    }
-                    return out;
+                    return try_for_each(n.terms, [&](const Expr& term) -> Result<void> {
+                        return normal(term).and_then([&](const auto& value) { return add(out, value); }).transform(assign_to(out));
+                    }).and_then([&]() -> Result<Fraction> { return std::move(out); });
                 } else if constexpr (std::is_same_v<T, MulNode>) {
                     Fraction out{MvPoly::one(), {}};
-                    for (const Expr& factor : n.factors) {
-                        auto value = normal(factor);
-                        if (!value) {
-                            return value;
-                        }
-                        auto next = multiply(out, *value);
-                        if (!next) {
-                            return next;
-                        }
-                        out = std::move(*next);
-                    }
-                    return out;
+                    return try_for_each(n.factors, [&](const Expr& factor) -> Result<void> {
+                        return normal(factor).and_then([&](const auto& value) { return multiply(out, value); }).transform(assign_to(out));
+                    }).and_then([&]() -> Result<Fraction> { return std::move(out); });
                 } else if constexpr (std::is_same_v<T, PowerNode>) {
                     return power(e, n);
                 } else {
@@ -374,21 +328,17 @@ private:
     }
 
     [[nodiscard]] auto write(const Fraction& f, bool names) const -> Result<Expr> {
-        auto top = write(f.num, names);
-        if (!top) {
-            return top;
-        }
-        std::vector<Expr> factors{std::move(*top)};
-        for (const auto& [poly, k] : f.den) {
-            auto base = write(poly, names);
-            if (!base) {
-                return base;
-            }
-            factors.push_back(Expr::power(std::move(*base), Expr::integer(-k)));
-        }
-        const Expr product = Expr::product(std::move(factors));
-        auto out = simplify(product);
-        return out || !names ? out : product;
+        return write(f.num, names).and_then([&](auto top) -> Result<Expr> {
+            std::vector<Expr> factors{std::move(top)};
+            return try_for_each(f.den, [&](const auto& entry) -> Result<void> {
+                const auto& [poly, k] = entry;
+                return write(poly, names).transform([&](auto base) { factors.push_back(Expr::power(std::move(base), Expr::integer(-k))); });
+            }).and_then([&]() -> Result<Expr> {
+                const Expr product = Expr::product(std::move(factors));
+                auto out = simplify(product);
+                return out || !names ? out : product;
+            });
+        });
     }
 
     [[nodiscard]] auto write(const MvPoly& p, bool names) const -> Result<Expr> {
@@ -427,11 +377,7 @@ private:
                             {}};
         }
         const auto [num, den] = std::get<std::pair<std::int64_t, std::int64_t>>(c.value);
-        const auto value = rational_of(num, den);
-        if (!value) {
-            return std::unexpected{value.error()};
-        }
-        return Fraction{MvPoly::constant(*value), {}};
+        return rational_of(num, den).and_then([&](const auto& value) -> Result<Fraction> { return Fraction{MvPoly::constant(value), {}}; });
     }
 
     // The variable standing for `e`, created on first use with the given square.
@@ -445,38 +391,42 @@ private:
     }
 
     [[nodiscard]] auto reduce(MvPoly p) const -> Result<MvPoly> {
-        for (const Atom& a : atoms_ | std::views::reverse) {
+        return try_find_first(atoms_ | std::views::reverse, [&](const Atom& a) -> Result<std::optional<MvPoly>> {
             if (!a.square || p.degree_in(a.name) < 2) {
-                continue;
+                return {};
             }
             MvPoly out;
             std::vector<MvTerm> low;
-            for (const auto& term : p.terms()) {
+            return try_find_first(p.terms(), [&](const auto& term) -> Result<std::optional<std::optional<MvPoly>>> {
                 const std::size_t k = term.mon.degree_in(a.name);
                 if (k < 2) {
                     low.push_back(term);
-                    continue;
+                    return {};
                 }
                 Monomial rest = term.mon.without_var(a.name);
                 if (k % 2 == 1) {
                     rest = rest.multiply(Monomial{{{a.name, 1}}});
                 }
-                auto sq = power_poly(*a.square, static_cast<std::int64_t>(k / 2), spent_);
-                if (!sq) {
-                    return sq;
+                return power_poly(*a.square, static_cast<std::int64_t>(k / 2), spent_).and_then([&](const auto& sq) { return multiply_polys(MvPoly::from_terms({MvTerm{rest, term.coeff}}), sq, spent_); }).and_then([&](const auto& part) -> Result<std::optional<std::optional<MvPoly>>> {
+                    out = out + part;
+                    if (out.terms().size() > kMaxTerms) {
+                        return too_big();
+                    }
+                    return {};
+                });
+            }).and_then([&](auto settled) -> Result<std::optional<MvPoly>> {
+                if (settled) {
+                    return *std::move(settled);
                 }
-                auto part = multiply_polys(MvPoly::from_terms({MvTerm{rest, term.coeff}}), *sq, spent_);
-                if (!part) {
-                    return part;
-                }
-                out = out + *part;
-                if (out.terms().size() > kMaxTerms) {
-                    return too_big();
-                }
+                p = out + MvPoly::from_terms(std::move(low));
+                return {};
+            });
+        }).and_then([&](auto decided) -> Result<MvPoly> {
+            if (decided) {
+                return *std::move(decided);
             }
-            p = out + MvPoly::from_terms(std::move(low));
-        }
-        return p;
+            return p;
+        });
     }
 
     [[nodiscard]] auto product(const MvPoly& a, const MvPoly& b) const -> Result<MvPoly> {
@@ -539,16 +489,14 @@ private:
     }
 
     [[nodiscard]] auto multiply(const Fraction& a, const Fraction& b) const -> Result<Fraction> {
-        auto num = product(a.num, b.num);
-        if (!num) {
-            return std::unexpected{num.error()};
-        }
-        Fraction out{std::move(*num), a.den};
-        for (const auto& [f, k] : b.den) {
-            raise_factor(out.den, f, k);
-        }
-        cancel(out);
-        return out;
+        return product(a.num, b.num).and_then([&](auto num) -> Result<Fraction> {
+            Fraction out{std::move(num), a.den};
+            for (const auto& [f, k] : b.den) {
+                raise_factor(out.den, f, k);
+            }
+            cancel(out);
+            return std::move(out);
+        });
     }
 
     [[nodiscard]] auto add(const Fraction& a, const Fraction& b) const -> Result<Fraction> {
@@ -559,25 +507,26 @@ private:
             }
         }
         MvPoly num;
-        for (const Fraction& part : {std::cref(a), std::cref(b)}) {
+        return try_for_each(std::array{std::cref(a), std::cref(b)}, [&](const Fraction& part) -> Result<void> {
             MvPoly scaled = part.num;
-            for (const auto& [f, k] : common) {
-                for (auto i = exponent_of(part.den, f); i < k; ++i) {
-                    auto next = product(scaled, f);
-                    if (!next) {
-                        return std::unexpected{next.error()};
-                    }
-                    scaled = std::move(*next);
-                }
+            return try_for_each(common, [&](const auto& entry) -> Result<void> {
+                const auto& [f, k] = entry;
+                auto i = exponent_of(part.den, f);
+                return try_repeat([&] { return i < k; }, [&]() -> Result<void> {
+                    return product(scaled, f).transform([&](auto next) {
+                        scaled = std::move(next);
+                        ++i;
+                    });
+                });
+            }).transform([&] { num = num + scaled; });
+        }).and_then([&]() -> Result<Fraction> {
+            if (num.terms().size() > kMaxTerms) {
+                return too_big();
             }
-            num = num + scaled;
-        }
-        if (num.terms().size() > kMaxTerms) {
-            return too_big();
-        }
-        Fraction out{std::move(num), std::move(common)};
-        cancel(out);
-        return out;
+            Fraction out{std::move(num), std::move(common)};
+            cancel(out);
+            return std::move(out);
+        });
     }
 
     [[nodiscard]] auto invert(const Fraction& f) const -> Result<Fraction> {
@@ -585,45 +534,41 @@ private:
             return std::unexpected{MathError::division_by_zero};
         }
         MvPoly top = MvPoly::one();
-        for (const auto& [factor, k] : f.den) {
-            for (std::int64_t i = 0; i < k; ++i) {
-                auto next = product(top, factor);
-                if (!next) {
-                    return std::unexpected{next.error()};
+        return try_for_each(f.den, [&](const auto& entry) -> Result<void> {
+            const auto& [factor, k] = entry;
+            return try_for_each(std::views::iota(std::int64_t{0}, std::max<std::int64_t>(0, k)), [&](std::int64_t i) -> Result<void> {
+                return product(top, factor).transform(assign_to(top));
+            });
+        }).and_then([&]() -> Result<Fraction> {
+            // Split the numerator into its constant, the powers of atoms common to all terms and
+            // the rest, so that later common denominators can match them one by one.
+            Monomial common = f.num.leading_monomial();
+            for (const auto& term : f.num.terms()) {
+                Monomial next;
+                for (const auto& [name, k] : common.powers) {
+                    if (const auto have = std::min(k, term.mon.degree_in(name)); have > 0) {
+                        next.powers.emplace_back(name, have);
+                    }
                 }
-                top = std::move(*next);
+                common = std::move(next);
             }
-        }
-        // Split the numerator into its constant, the powers of atoms common to all terms and
-        // the rest, so that later common denominators can match them one by one.
-        Monomial common = f.num.leading_monomial();
-        for (const auto& term : f.num.terms()) {
-            Monomial next;
-            for (const auto& [name, k] : common.powers) {
-                if (const auto have = std::min(k, term.mon.degree_in(name)); have > 0) {
-                    next.powers.emplace_back(name, have);
+            std::vector<MvTerm> rest;
+            for (const auto& term : f.num.terms()) {
+                rest.push_back(MvTerm{term.mon.divide_exact(common).value_or(term.mon), term.coeff});
+            }
+            const MvPoly remainder = MvPoly::from_terms(std::move(rest));
+            return remainder.leading_coeff().reciprocal().and_then([&](const auto& scale) -> Result<Fraction> {
+                Fraction out{top.scalar_mul(scale), {}};
+                for (const auto& [name, k] : common.powers) {
+                    out.den.emplace_back(MvPoly::variable(name), static_cast<std::int64_t>(k));
                 }
-            }
-            common = std::move(next);
-        }
-        std::vector<MvTerm> rest;
-        for (const auto& term : f.num.terms()) {
-            rest.push_back(MvTerm{term.mon.divide_exact(common).value_or(term.mon), term.coeff});
-        }
-        const MvPoly remainder = MvPoly::from_terms(std::move(rest));
-        const auto scale = remainder.leading_coeff().reciprocal();
-        if (!scale) {
-            return std::unexpected{scale.error()};
-        }
-        Fraction out{top.scalar_mul(*scale), {}};
-        for (const auto& [name, k] : common.powers) {
-            out.den.emplace_back(MvPoly::variable(name), static_cast<std::int64_t>(k));
-        }
-        if (const MvPoly monic = remainder.monic(); !monic.is_constant()) {
-            out.den.emplace_back(monic, 1);
-        }
-        cancel(out);
-        return out;
+                if (const MvPoly monic = remainder.monic(); !monic.is_constant()) {
+                    out.den.emplace_back(monic, 1);
+                }
+                cancel(out);
+                return std::move(out);
+            });
+        });
     }
 
     [[nodiscard]] auto integer_power(const Fraction& base, std::int64_t n) const
@@ -632,74 +577,50 @@ private:
             return too_big();
         }
         Fraction step = base;
-        if (n < 0) {
-            auto inverse = invert(base);
-            if (!inverse) {
-                return inverse;
-            }
-            step = std::move(*inverse);
-        }
-        Fraction out{MvPoly::one(), {}};
-        for (std::int64_t i = 0; i < (n < 0 ? -n : n); ++i) {
-            auto next = multiply(out, step);
-            if (!next) {
-                return next;
-            }
-            out = std::move(*next);
-        }
-        return out;
+        return (n < 0 ? invert(base).transform(assign_to(step)) : Result<void>{}).and_then([&]() -> Result<Fraction> {
+            Fraction out{MvPoly::one(), {}};
+            return try_for_each(std::views::iota(std::int64_t{0}) | std::views::take_while([&](std::int64_t i) { return i < (n < 0 ? -n : n); }), [&](std::int64_t i) -> Result<void> {
+                return multiply(out, step).transform(assign_to(out));
+            }).and_then([&]() -> Result<Fraction> { return std::move(out); });
+        });
     }
 
     // sqrt(N / D): with D S'^2 = S^2, this is sqrt(N S') / |S|.
     [[nodiscard]] auto square_root(const Fraction& q) -> Result<Fraction> {
         MvPoly radicand = q.num;
         MvPoly divisor = MvPoly::one();
-        for (const auto& [factor, k] : q.den) {
-            if (k % 2 == 1) {
-                auto next = product(radicand, factor);
-                if (!next) {
-                    return std::unexpected{next.error()};
+        return try_for_each(q.den, [&](const auto& entry) -> Result<void> {
+            const auto& [factor, k] = entry;
+            return (k % 2 == 1 ? product(radicand, factor).transform(assign_to(radicand)) : Result<void>{}).and_then([&]() -> Result<void> {
+                return try_for_each(std::views::iota(std::int64_t{0}, std::max<std::int64_t>(0, (k + 1) / 2)), [&](std::int64_t i) -> Result<void> {
+                    return product(divisor, factor).transform(assign_to(divisor));
+                });
+            });
+        }).and_then([&]() -> Result<Fraction> {
+            Fraction root{};
+            const auto exact = constant_root(radicand);
+            const auto branch = [&]() -> Result<void> {
+                if (exact) {
+                    root.num = MvPoly::constant(*exact);
+                } else {
+                    return zip_results(argument(radicand), Expr::rational(1, 2)).and_then(unpacked([&](Expr inside, const Expr& half) {
+                        return atom(Expr::power(std::move(inside), half), radicand);
+                    })).transform(assign_to(root));
                 }
-                radicand = std::move(*next);
-            }
-            for (std::int64_t i = 0; i < (k + 1) / 2; ++i) {
-                auto next = product(divisor, factor);
-                if (!next) {
-                    return std::unexpected{next.error()};
+                return {};
+            };
+            return branch().and_then([&]() -> Result<Fraction> {
+                if (divisor == MvPoly::one()) {
+                    return std::move(root);
                 }
-                divisor = std::move(*next);
-            }
-        }
-        Fraction root{};
-        const auto exact = constant_root(radicand);
-        if (exact) {
-            root.num = MvPoly::constant(*exact);
-        } else {
-            auto w = zip_results(argument(radicand), Expr::rational(1, 2)).and_then(unpacked([&](Expr inside, const Expr& half) {
-                return atom(Expr::power(std::move(inside), half), radicand);
-            }));
-            if (!w) {
-                return w;
-            }
-            root = std::move(*w);
-        }
-        if (divisor == MvPoly::one()) {
-            return root;
-        }
-        auto size = absolute(Fraction{divisor, {}});
-        if (!size) {
-            return size;
-        }
-        auto squared = product(divisor, divisor);
-        if (!squared) {
-            return std::unexpected{squared.error()};
-        }
-        auto inverse = invert(Fraction{std::move(*squared), {}});
-        if (!inverse) {
-            return inverse;
-        }
-        auto scaled = multiply(root, *size);
-        return scaled ? multiply(*scaled, *inverse) : scaled;
+                return absolute(Fraction{divisor, {}}).and_then([&](const auto& size) -> Result<Fraction> {
+                    return product(divisor, divisor).and_then([&](auto squared) { return invert(Fraction{std::move(squared), {}}); }).and_then([&](const auto& inverse) -> Result<Fraction> {
+                        auto scaled = multiply(root, size);
+                        return scaled ? multiply(*scaled, inverse) : scaled;
+                    });
+                });
+            });
+        });
     }
 
     // The square root of a constant that is a perfect square.
@@ -723,19 +644,13 @@ private:
     }
 
     [[nodiscard]] auto absolute(const Fraction& u) -> Result<Fraction> {
-        auto inside = argument(u);
-        if (!inside) {
-            return std::unexpected{inside.error()};
-        }
-        const Expr call = Expr::apply("abs", {std::move(*inside)});
-        if (!u.den.empty()) {
-            return atom(call, std::nullopt);
-        }
-        auto squared = product(u.num, u.num);
-        if (!squared) {
-            return std::unexpected{squared.error()};
-        }
-        return atom(call, std::move(*squared));
+        return argument(u).and_then([&](auto inside) -> Result<Fraction> {
+            const Expr call = Expr::apply("abs", {std::move(inside)});
+            if (!u.den.empty()) {
+                return atom(call, std::nullopt);
+            }
+            return product(u.num, u.num).and_then([&](auto squared) -> Result<Fraction> { return atom(call, std::move(squared)); });
+        });
     }
 
     // base^k, expanded where that is small, and otherwise an atom: the same one for equal bases.
@@ -802,45 +717,28 @@ private:
     // exp(sum c_i m_i) = product exp(m_i / q_i)^(p_i), so that exponentials multiply.
     [[nodiscard]] auto exponential(const Fraction& u) -> Result<Fraction> {
         const auto opaque = [&]() -> Result<Fraction> {
-            auto inside = argument(u);
-            if (!inside) {
-                return std::unexpected{inside.error()};
-            }
-            return atom(Expr::apply("exp", {std::move(*inside)}), std::nullopt);
+            return argument(u).and_then([&](auto inside) -> Result<Fraction> { return atom(Expr::apply("exp", {std::move(inside)}), std::nullopt); });
         };
         if (!u.den.empty()) {
             return opaque();
         }
         Fraction out{MvPoly::one(), {}};
-        for (const auto& term : u.num.terms()) {
+        return try_find_first(u.num.terms(), [&](const auto& term) -> Result<std::optional<Fraction>> {
             const auto p = to_i64(term.coeff.numerator());
             const auto q = to_i64(term.coeff.denominator());
             if (!p || !q || *p > kMaxExponent || *p < -kMaxExponent) {
                 return opaque();
             }
-            const auto unit = rational_of(1, *q);
-            if (!unit) {
-                return std::unexpected{unit.error()};
+            return rational_of(1, *q).and_then([&](const auto& unit) { return argument(MvPoly::from_terms({MvTerm{term.mon, unit}})); }).and_then([&](auto inside) { return atom(Expr::apply("exp", {std::move(inside)}), std::nullopt); }).and_then([&](const auto& base) { return integer_power(base, *p); }).and_then([&](const auto& raised) { return multiply(out, raised); }).and_then([&](auto next) -> Result<std::optional<Fraction>> {
+                out = std::move(next);
+                return {};
+            });
+        }).and_then([&](auto decided) -> Result<Fraction> {
+            if (decided) {
+                return *std::move(decided);
             }
-            auto inside = argument(MvPoly::from_terms({MvTerm{term.mon, *unit}}));
-            if (!inside) {
-                return std::unexpected{inside.error()};
-            }
-            auto base = atom(Expr::apply("exp", {std::move(*inside)}), std::nullopt);
-            if (!base) {
-                return base;
-            }
-            auto raised = integer_power(*base, *p);
-            if (!raised) {
-                return raised;
-            }
-            auto next = multiply(out, *raised);
-            if (!next) {
-                return next;
-            }
-            out = std::move(*next);
-        }
-        return out;
+            return std::move(out);
+        });
     }
 
     // The pair (sin u, cos u) or (sinh u, cosh u) of one sign-normalised argument. The first
@@ -854,27 +752,21 @@ private:
         if (u.num.is_zero()) {
             return std::pair{Fraction{}, Fraction{MvPoly::one(), {}}};
         }
-        auto inside = argument(u);
-        if (!inside) {
-            return std::unexpected{inside.error()};
-        }
-        // sin^2 = 1 - cos^2 and cosh^2 = 1 + sinh^2.
-        auto base = atom(Expr::apply(circular ? "cos" : "sinh", {*inside}), std::nullopt);
-        if (!base) {
-            return std::unexpected{base.error()};
-        }
-        const MvPoly square = base->num * base->num;
-        auto other = atom(Expr::apply(circular ? "sin" : "cosh", {*inside}),
-                          circular ? MvPoly::one() - square : MvPoly::one() + square);
-        if (!other) {
-            return std::unexpected{other.error()};
-        }
-        Fraction& odd = circular ? *other : *base;
-        Fraction& even = circular ? *base : *other;
-        if (negated) {
-            odd.num = -odd.num;
-        }
-        return std::pair{std::move(odd), std::move(even)};
+        return argument(u).and_then([&](const auto& inside) -> Result<std::pair<Fraction, Fraction>> {
+            // sin^2 = 1 - cos^2 and cosh^2 = 1 + sinh^2.
+            return atom(Expr::apply(circular ? "cos" : "sinh", {inside}), std::nullopt).and_then([&](auto base) -> Result<std::pair<Fraction, Fraction>> {
+                const MvPoly square = base.num * base.num;
+                return atom(Expr::apply(circular ? "sin" : "cosh", {inside}),
+                                  circular ? MvPoly::one() - square : MvPoly::one() + square).and_then([&](auto other) -> Result<std::pair<Fraction, Fraction>> {
+                    Fraction& odd = circular ? other : base;
+                    Fraction& even = circular ? base : other;
+                    if (negated) {
+                        odd.num = -odd.num;
+                    }
+                    return std::pair{std::move(odd), std::move(even)};
+                });
+            });
+        });
     }
 
     [[nodiscard]] auto circular(Fraction u) -> Result<std::pair<Fraction, Fraction>> {
@@ -890,64 +782,54 @@ private:
         if (n.args.size() != 1 || name == "Derivative") {
             return atom(whole, std::nullopt);
         }
-        auto u = normal(n.args.front());
-        if (!u) {
-            return u;
-        }
-        const auto over = [&](const Fraction& top, const Fraction& bottom) -> Result<Fraction> {
-            auto inverse = invert(bottom);
-            return inverse ? multiply(top, *inverse) : inverse;
-        };
-        const Fraction unit{MvPoly::one(), {}};
-        if (name == "sin" || name == "cos" || name == "tan" || name == "cot" || name == "sec" ||
-            name == "csc") {
-            auto sc = circular(*u);
-            if (!sc) {
-                return std::unexpected{sc.error()};
+        return normal(n.args.front()).and_then([&](const auto& u) -> Result<Fraction> {
+            const auto over = [&](const Fraction& top, const Fraction& bottom) -> Result<Fraction> {
+                auto inverse = invert(bottom);
+                return inverse ? multiply(top, *inverse) : inverse;
+            };
+            const Fraction unit{MvPoly::one(), {}};
+            if (name == "sin" || name == "cos" || name == "tan" || name == "cot" || name == "sec" ||
+                name == "csc") {
+                return circular(u).and_then([&](const auto& sc) -> Result<Fraction> {
+                    const auto& [s, c] = sc;
+                    if (name == "sin") {
+                        return s;
+                    }
+                    if (name == "cos") {
+                        return c;
+                    }
+                    if (name == "tan") {
+                        return over(s, c);
+                    }
+                    if (name == "cot") {
+                        return over(c, s);
+                    }
+                    return over(unit, name == "sec" ? c : s);
+                });
             }
-            const auto& [s, c] = *sc;
-            if (name == "sin") {
-                return s;
+            if (name == "exp") {
+                return exponential(u);
             }
-            if (name == "cos") {
-                return c;
+            if (name == "sinh" || name == "cosh" || name == "tanh" || name == "sech") {
+                return hyperbolic(u).and_then([&](const auto& hc) -> Result<Fraction> {
+                    const auto& [s, c] = hc;
+                    if (name == "sinh") {
+                        return s;
+                    }
+                    if (name == "cosh") {
+                        return c;
+                    }
+                    return name == "tanh" ? over(s, c) : over(unit, c);
+                });
             }
-            if (name == "tan") {
-                return over(s, c);
+            if (name == "sqrt") {
+                return square_root(u);
             }
-            if (name == "cot") {
-                return over(c, s);
+            if (name == "abs") {
+                return absolute(u);
             }
-            return over(unit, name == "sec" ? c : s);
-        }
-        if (name == "exp") {
-            return exponential(*u);
-        }
-        if (name == "sinh" || name == "cosh" || name == "tanh" || name == "sech") {
-            auto hc = hyperbolic(*u);
-            if (!hc) {
-                return std::unexpected{hc.error()};
-            }
-            const auto& [s, c] = *hc;
-            if (name == "sinh") {
-                return s;
-            }
-            if (name == "cosh") {
-                return c;
-            }
-            return name == "tanh" ? over(s, c) : over(unit, c);
-        }
-        if (name == "sqrt") {
-            return square_root(*u);
-        }
-        if (name == "abs") {
-            return absolute(*u);
-        }
-        auto inside = argument(*u);
-        if (!inside) {
-            return std::unexpected{inside.error()};
-        }
-        return atom(Expr::apply(name == "log" ? "ln" : name, {std::move(*inside)}), std::nullopt);
+            return argument(u).and_then([&](auto inside) -> Result<Fraction> { return atom(Expr::apply(name == "log" ? "ln" : name, {std::move(inside)}), std::nullopt); });
+        });
     }
 
     std::vector<Atom> atoms_;
@@ -1019,23 +901,21 @@ auto to_string_view(Proof p) -> std::string_view {
 }
 
 auto tidy(const Expr& e) -> Result<Expr> {
-    auto plain = simplify(e);
-    if (!plain) {
-        return plain;
-    }
-    Normaliser normaliser;
-    const auto value = normaliser.normal(*plain);
-    if (!value) {
-        return plain;
-    }
-    if (value->num.is_zero()) {
-        return Expr::integer(0);
-    }
-    const auto rebuilt = normaliser.to_expr(*value);
-    if (!rebuilt || rebuilt->size() >= plain->size()) {
-        return plain;
-    }
-    return *rebuilt;
+    return simplify(e).and_then([&](auto plain) -> Result<Expr> {
+        Normaliser normaliser;
+        const auto value = normaliser.normal(plain);
+        if (!value) {
+            return plain;
+        }
+        if (value->num.is_zero()) {
+            return Expr::integer(0);
+        }
+        const auto rebuilt = normaliser.to_expr(*value);
+        if (!rebuilt || rebuilt->size() >= plain.size()) {
+            return plain;
+        }
+        return *rebuilt;
+    });
 }
 
 auto prove_zero(const Expr& e) -> Result<Proof> {
@@ -1052,19 +932,22 @@ auto prove_zero(const Expr& e) -> Result<Proof> {
 
 auto prove_all_zero(std::span<const Expr> es) -> Result<Proof> {
     Proof out = Proof::yes;
-    for (const Expr& e : es) {
-        const auto p = prove_zero(e);
-        if (!p) {
-            return p;
+    return try_find_first(es, [&](const Expr& e) -> Result<std::optional<Proof>> {
+        return prove_zero(e).and_then([&](const auto& p) -> Result<std::optional<Proof>> {
+            if (p == Proof::no) {
+                return Proof::no;
+            }
+            if (p == Proof::undecided) {
+                out = Proof::undecided;
+            }
+            return {};
+        });
+    }).and_then([&](auto decided) -> Result<Proof> {
+        if (decided) {
+            return *std::move(decided);
         }
-        if (*p == Proof::no) {
-            return Proof::no;
-        }
-        if (*p == Proof::undecided) {
-            out = Proof::undecided;
-        }
-    }
-    return out;
+        return std::move(out);
+    });
 }
 
 auto substitute_symbols(const Expr& e, std::span<const std::pair<std::string, Expr>> values)

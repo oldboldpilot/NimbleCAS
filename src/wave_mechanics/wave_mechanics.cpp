@@ -5,6 +5,7 @@ module nimblecas.wave_mechanics;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.special;
 import nimblecas.quadrature;
 
@@ -137,34 +138,41 @@ template <class F>
 auto extrapolate(F f, std::int64_t pieces, double accuracy, bool absolute_only = false) -> Result<Limit> {
     std::vector<double> row;
     double before = 0.0;  // the change that the previous refinement made
-    for (std::int64_t n = 32; n * pieces <= max_steps; n *= 2) {
-        const Result<double> first = f(n);
-        if (!first) {
-            return make_error<Limit>(first.error());
-        }
-        std::vector<double> next{*first};
-        double factor = 4.0;
-        for (const double old : row) {
-            if (next.size() > 4) {
-                break;
+    std::int64_t n = 32;
+    std::optional<Result<Limit>> decided;
+    return try_repeat([&] { return !decided && n * pieces <= max_steps; }, [&]() -> Result<void> {
+        return f(n).and_then([&](const auto& first) -> Result<void> {
+            std::vector<double> next{first};
+            double factor = 4.0;
+            for (const double old : row) {
+                if (next.size() > 4) {
+                    break;
+                }
+                next.push_back(next.back() + (next.back() - old) / (factor - 1));
+                factor *= 4;
             }
-            next.push_back(next.back() + (next.back() - old) / (factor - 1));
-            factor *= 4;
-        }
-        if (!row.empty()) {
-            // The error may cross 0 on the way, where two values agree by chance: one refinement gains less than this factor.
-            constexpr double kMostGain = 100.0;
-            const double change = std::max(std::abs(next.back() - next.at(next.size() - 2)), std::abs(next.back() - row.back()));
-            const double error = std::max(change, before / kMostGain);
-            before = change;
-            if (row.size() >= 2 && !(error > accuracy * (absolute_only ? 1.0 : std::max(1.0, std::abs(next.back()))))) {
-                return std::isfinite(next.back()) ? Result<Limit>{Limit{.value = next.back(), .error = error}}
-                                                  : make_error<Limit>(MathError::overflow);
+            if (!row.empty()) {
+                // The error may cross 0 on the way, where two values agree by chance: one refinement gains less than this factor.
+                constexpr double kMostGain = 100.0;
+                const double change = std::max(std::abs(next.back() - next.at(next.size() - 2)), std::abs(next.back() - row.back()));
+                const double error = std::max(change, before / kMostGain);
+                before = change;
+                if (row.size() >= 2 && !(error > accuracy * (absolute_only ? 1.0 : std::max(1.0, std::abs(next.back()))))) {
+                    decided = std::isfinite(next.back()) ? Result<Limit>{Limit{.value = next.back(), .error = error}}
+                                                      : make_error<Limit>(MathError::overflow);
+                    return {};
+                }
             }
+            row = std::move(next);
+            n *= 2;
+            return {};
+        });
+    }).and_then([&]() -> Result<Limit> {
+        if (decided) {
+            return *std::move(decided);
         }
-        row = std::move(next);
-    }
-    return make_error<Limit>(MathError::not_converged);
+        return make_error<Limit>(MathError::not_converged);
+    });
 }
 
 auto levels(const Coefficients& f, const std::vector<double>& points, double start, std::int64_t count, double accuracy)
@@ -177,43 +185,32 @@ auto levels(const Coefficients& f, const std::vector<double>& points, double sta
         if (const auto found = grids.find(n); found != grids.end()) {
             return std::cref(found->second);
         }
-        auto steps = discretize(f, points, n);
-        if (!steps) {
-            return make_error<std::reference_wrapper<const Steps>>(steps.error());
-        }
-        return std::cref(grids.emplace(n, std::move(*steps)).first->second);
+        return discretize(f, points, n).and_then([&](auto steps) -> Result<std::reference_wrapper<const Steps>> { return std::cref(grids.emplace(n, std::move(steps)).first->second); });
     };
     Out out;
-    for (std::int64_t i = 0; i < count; ++i) {
+    return try_for_each(std::views::iota(std::int64_t{0}, std::max<std::int64_t>(0, count)), [&](std::int64_t i) -> Result<void> {
         std::optional<double> before;
         double width = 0.0;
-        const auto value = extrapolate(
+        return extrapolate(
             [&](std::int64_t n) -> Result<double> {
-                const auto steps = grid(n);
-                if (!steps) {
-                    return make_error<double>(steps.error());
-                }
-                double low = 0.0;
-                double high = 0.0;
-                if (before) {
-                    low = *before - width;
-                    high = *before + width;
-                } else {
-                    low = std::ranges::min(steps->get() | std::views::transform([](const Step& s) { return s.bias / s.weight; }));
-                    high = low + 1;
-                }
-                const double e = level(*steps, start, i, low, high);
-                width = before ? std::abs(e - *before) : 0.01 * (1 + std::abs(e));
-                before = e;
-                return e;
+                return grid(n).and_then([&](const auto& steps) -> Result<double> {
+                    double low = 0.0;
+                    double high = 0.0;
+                    if (before) {
+                        low = *before - width;
+                        high = *before + width;
+                    } else {
+                        low = std::ranges::min(steps.get() | std::views::transform([](const Step& s) { return s.bias / s.weight; }));
+                        high = low + 1;
+                    }
+                    const double e = level(steps, start, i, low, high);
+                    width = before ? std::abs(e - *before) : 0.01 * (1 + std::abs(e));
+                    before = e;
+                    return e;
+                });
             },
-            pieces, accuracy);
-        if (!value) {
-            return make_error<Out>(value.error());
-        }
-        out.push_back({.energy = value->value, .error = value->error});
-    }
-    return out;
+            pieces, accuracy).transform([&](const auto& value) { out.push_back({.energy = value.value, .error = value.error}); });
+    }).and_then([&]() -> Result<Out> { return std::move(out); });
 }
 
 // The radial equation in x = ln r for u = sqrt(r) w: w'' = ((l + 1/2)^2 + 2 m r^2 (V - E)) w. Nothing is
@@ -275,64 +272,62 @@ auto wave_function(const Potential& v, double a, double b, double energy, std::i
     }
     constexpr std::int64_t fine = 8;
     const double w = 2 * options.mass;
-    const auto steps = discretize([&](double x) { return std::pair{w, w * v(x)}; }, {a, b}, intervals * fine);
-    if (!steps) {
-        return make_error<WaveFunction>(steps.error());
-    }
-    // The solution that is 0 at one end, as sign and logarithm at the grid points.
-    struct Point {
-        double value = 0.0;  // of size at most 1
-        double log = -std::numeric_limits<double>::infinity();
-        auto size() const -> double { return value == 0.0 ? -std::numeric_limits<double>::infinity() : log + std::log(std::abs(value)); }
-    };
-    const auto shoot = [&](auto&& order) {
-        std::vector<Point> out{Point{}};
-        double y = 0.0;
-        double dy = 1.0;
-        double log = 0.0;
-        std::int64_t i = 0;
-        for (const Step& s : order) {
-            const Turn t = turn(s.weight * energy - s.bias, s.h);
-            const double next = t.c * y + t.s * dy;
-            dy = t.d * y + t.c * dy;
-            const double size = std::hypot(next, dy);
-            y = next / size;
-            dy /= size;
-            log += t.log_scale + std::log(size);
-            if (++i % fine == 0) {
-                out.push_back({.value = y, .log = log});
+    return discretize([&](double x) { return std::pair{w, w * v(x)}; }, {a, b}, intervals * fine).and_then([&](const auto& steps) -> Result<WaveFunction> {
+        // The solution that is 0 at one end, as sign and logarithm at the grid points.
+        struct Point {
+            double value = 0.0;  // of size at most 1
+            double log = -std::numeric_limits<double>::infinity();
+            auto size() const -> double { return value == 0.0 ? -std::numeric_limits<double>::infinity() : log + std::log(std::abs(value)); }
+        };
+        const auto shoot = [&](auto&& order) {
+            std::vector<Point> out{Point{}};
+            double y = 0.0;
+            double dy = 1.0;
+            double log = 0.0;
+            std::int64_t i = 0;
+            for (const Step& s : order) {
+                const Turn t = turn(s.weight * energy - s.bias, s.h);
+                const double next = t.c * y + t.s * dy;
+                dy = t.d * y + t.c * dy;
+                const double size = std::hypot(next, dy);
+                y = next / size;
+                dy /= size;
+                log += t.log_scale + std::log(size);
+                if (++i % fine == 0) {
+                    out.push_back({.value = y, .log = log});
+                }
             }
+            return std::move(out);
+        };
+        const auto left = shoot(steps);
+        auto right = shoot(steps | std::views::reverse);
+        std::ranges::reverse(right);
+        // Each is accurate until it has decayed again. They are joined where both are large.
+        const auto joint = std::views::zip_transform([](const Point& p, const Point& q) { return p.size() + q.size(); }, left, right);
+        const auto at = std::ranges::distance(joint.begin(), std::ranges::max_element(joint));
+        const Point& pl = *std::next(left.begin(), at);
+        const Point& pr = *std::next(right.begin(), at);
+        const double sign = (pl.value < 0) == (pr.value < 0) ? 1.0 : -1.0;
+        WaveFunction out;
+        const double h = (b - a) / static_cast<double>(intervals);
+        double sum = 0.0;
+        std::int64_t i = 0;
+        for (const auto& [p, q] : std::views::zip(left, right)) {
+            const double value = i <= at ? p.value * std::exp(p.log - pl.size()) : sign * q.value * std::exp(q.log - pr.size());
+            out.x.push_back(i == intervals ? b : a + static_cast<double>(i) * h);
+            out.psi.push_back(value);
+            sum += value * value;
+            ++i;
         }
-        return out;
-    };
-    const auto left = shoot(*steps);
-    auto right = shoot(*steps | std::views::reverse);
-    std::ranges::reverse(right);
-    // Each is accurate until it has decayed again. They are joined where both are large.
-    const auto joint = std::views::zip_transform([](const Point& p, const Point& q) { return p.size() + q.size(); }, left, right);
-    const auto at = std::ranges::distance(joint.begin(), std::ranges::max_element(joint));
-    const Point& pl = *std::next(left.begin(), at);
-    const Point& pr = *std::next(right.begin(), at);
-    const double sign = (pl.value < 0) == (pr.value < 0) ? 1.0 : -1.0;
-    WaveFunction out;
-    const double h = (b - a) / static_cast<double>(intervals);
-    double sum = 0.0;
-    std::int64_t i = 0;
-    for (const auto& [p, q] : std::views::zip(left, right)) {
-        const double value = i <= at ? p.value * std::exp(p.log - pl.size()) : sign * q.value * std::exp(q.log - pr.size());
-        out.x.push_back(i == intervals ? b : a + static_cast<double>(i) * h);
-        out.psi.push_back(value);
-        sum += value * value;
-        ++i;
-    }
-    const double scale = 1 / std::sqrt(sum * h);
-    if (!positive(scale)) {
-        return make_error<WaveFunction>(MathError::overflow);
-    }
-    for (double& p : out.psi) {
-        p *= scale;
-    }
-    return out;
+        const double scale = 1 / std::sqrt(sum * h);
+        if (!positive(scale)) {
+            return make_error<WaveFunction>(MathError::overflow);
+        }
+        for (double& p : out.psi) {
+            p *= scale;
+        }
+        return std::move(out);
+    });
 }
 auto expectation_value(const WaveFunction& wave, const std::function<double(double)>& f) -> Result<double> {
     if (!f || wave.x.size() != wave.psi.size() || wave.x.size() < 2) {
@@ -462,35 +457,30 @@ auto scatter(const Potential& v, double a, double b, double energy, const WaveOp
     // From the outgoing wave at b back to a, where the incoming part is A and the reflected one B.
     // Backwards the solution grows inside a barrier, so this is stable.
     const auto amplitudes = [&](std::int64_t n) -> Result<std::pair<double, double>> {  // ln T and R
-        const auto steps = discretize([&](double x) { return std::pair{w, w * v(x)}; }, points, n);
-        if (!steps) {
-            return make_error<std::pair<double, double>>(steps.error());
-        }
-        cd y = 1.0;
-        cd dy{0.0, std::sqrt(right)};
-        double log = 0.0;
-        for (const Step& s : *steps | std::views::reverse) {
-            const Turn t = turn(s.weight * energy - s.bias, s.h);
-            const cd next = t.c * y - t.s * dy;
-            dy = -t.d * y + t.c * dy;
-            const double size = std::abs(next) + std::abs(dy);
-            y = next / size;
-            dy /= size;
-            log += t.log_scale + std::log(size);
-        }
-        const double k = std::sqrt(left);
-        const cd in = (y + dy / cd{0.0, k}) / 2.0;
-        const cd back = (y - dy / cd{0.0, k}) / 2.0;
-        return std::pair{(std::log(right) - std::log(left)) / 2 - 2 * (log + std::log(std::abs(in))), std::norm(back) / std::norm(in)};
+        return discretize([&](double x) { return std::pair{w, w * v(x)}; }, points, n).and_then([&](const auto& steps) -> Result<std::pair<double, double>> {
+            cd y = 1.0;
+            cd dy{0.0, std::sqrt(right)};
+            double log = 0.0;
+            for (const Step& s : steps | std::views::reverse) {
+                const Turn t = turn(s.weight * energy - s.bias, s.h);
+                const cd next = t.c * y - t.s * dy;
+                dy = -t.d * y + t.c * dy;
+                const double size = std::abs(next) + std::abs(dy);
+                y = next / size;
+                dy /= size;
+                log += t.log_scale + std::log(size);
+            }
+            const double k = std::sqrt(left);
+            const cd in = (y + dy / cd{0.0, k}) / 2.0;
+            const cd back = (y - dy / cd{0.0, k}) / 2.0;
+            return std::pair{(std::log(right) - std::log(left)) / 2 - 2 * (log + std::log(std::abs(in))), std::norm(back) / std::norm(in)};
+        });
     };
     const auto pieces = static_cast<std::int64_t>(points.size()) - 1;
-    const auto log_t = extrapolate([&](std::int64_t n) { return amplitudes(n).transform([](const auto& p) { return p.first; }); }, pieces, options.accuracy, true);
-    const auto r = extrapolate([&](std::int64_t n) { return amplitudes(n).transform([](const auto& p) { return p.second; }); }, pieces, options.accuracy, true);
-    if (!log_t || !r) {
-        return make_error<Scattering>(!log_t ? log_t.error() : r.error());
-    }
-    return Scattering{.transmission = std::min(1.0, std::exp(log_t->value)), .reflection = std::clamp(r->value, 0.0, 1.0),
-                      .error = std::max(log_t->error, r->error)};
+    return zip_results(extrapolate([&](std::int64_t n) { return amplitudes(n).transform([](const auto& p) { return p.first; }); }, pieces, options.accuracy, true), extrapolate([&](std::int64_t n) { return amplitudes(n).transform([](const auto& p) { return p.second; }); }, pieces, options.accuracy, true)).and_then(unpacked([&](const auto& log_t, const auto& r) -> Result<Scattering> {
+        return Scattering{.transmission = std::min(1.0, std::exp(log_t.value)), .reflection = std::clamp(r.value, 0.0, 1.0),
+                          .error = std::max(log_t.error, r.error)};
+    }));
 }
 auto phase_shift(const Potential& v, std::int64_t l, double k, double radius, double core, const WaveOptions& options) -> Result<double> {
     if (!v || l < 0 || l > 500 || !positive(k) || !positive(radius) || !std::isfinite(core) || core < 0 || core > radius || !good_options(options)) {
@@ -500,39 +490,34 @@ auto phase_shift(const Potential& v, std::int64_t l, double k, double radius, do
     const double angular = static_cast<double>(l) + 0.5;
     const double x = k * radius;
     const int order = static_cast<int>(l);
-    const auto j = sph_bessel_j(order, x);
-    const auto y = sph_bessel_y(order, x);
-    const auto j1 = sph_bessel_j(order + 1, x);
-    const auto y1 = sph_bessel_y(order + 1, x);
-    if (!j || !y || !j1 || !y1) {
-        return make_error<double>(!j ? j.error() : !y ? y.error() : !j1 ? j1.error() : y1.error());
-    }
-    // w = sqrt(r) R, so r w' / w = 1/2 + r R'/R. For the free solutions r f' = l f_l - x f_(l+1).
-    // With (sin, cos) of the angle of (w, r w') no division by a zero of w is needed.
-    const auto from = [&](double angle) {
-        const double s = std::sin(angle);
-        const double c = std::cos(angle) - s / 2;
-        const double ld = static_cast<double>(l);
-        // tan(shift) = (s (x j)' - c j) / (s (x y)' - c y), and the pair is defined up to its sign.
-        double top = s * (ld * *j - x * *j1) - c * *j;
-        double bottom = s * (ld * *y - x * *y1) - c * *y;
-        if (bottom < 0 || (bottom == 0 && top < 0)) {
-            top = -top;
-            bottom = -bottom;
+    return zip_results(sph_bessel_j(order, x), sph_bessel_y(order, x), sph_bessel_j(order + 1, x), sph_bessel_y(order + 1, x)).and_then(unpacked([&](const auto& j, const auto& y, const auto& j1, const auto& y1) -> Result<double> {
+        // w = sqrt(r) R, so r w' / w = 1/2 + r R'/R. For the free solutions r f' = l f_l - x f_(l+1).
+        // With (sin, cos) of the angle of (w, r w') no division by a zero of w is needed.
+        const auto from = [&](double angle) {
+            const double s = std::sin(angle);
+            const double c = std::cos(angle) - s / 2;
+            const double ld = static_cast<double>(l);
+            // tan(shift) = (s (x j)' - c j) / (s (x y)' - c y), and the pair is defined up to its sign.
+            double top = s * (ld * j - x * j1) - c * j;
+            double bottom = s * (ld * y - x * y1) - c * y;
+            if (bottom < 0 || (bottom == 0 && top < 0)) {
+                top = -top;
+                bottom = -bottom;
+            }
+            return std::atan2(top, bottom);
+        };
+        if (core == radius) {
+            return from(0.0);
         }
-        return std::atan2(top, bottom);
-    };
-    if (core == radius) {
-        return from(0.0);
-    }
-    const double inner = core > 0 ? core : radius * 1e-10 / std::max(1.0, x);
-    const double start = core > 0 ? 0.0 : std::atan2(1.0, angular);
-    const auto points = logs(edges(inner, radius, options.breakpoints));
-    const Coefficients f = radial(v, l, options.mass);
-    const auto angle = extrapolate(
-        [&](std::int64_t n) { return discretize(f, points, n).transform([&](const Steps& s) { return total_angle(s, energy, start); }); },
-        static_cast<std::int64_t>(points.size()) - 1, options.accuracy);
-    return angle ? Result<double>{from(angle->value)} : make_error<double>(angle.error());
+        const double inner = core > 0 ? core : radius * 1e-10 / std::max(1.0, x);
+        const double start = core > 0 ? 0.0 : std::atan2(1.0, angular);
+        const auto points = logs(edges(inner, radius, options.breakpoints));
+        const Coefficients f = radial(v, l, options.mass);
+        const auto angle = extrapolate(
+            [&](std::int64_t n) { return discretize(f, points, n).transform([&](const Steps& s) { return total_angle(s, energy, start); }); },
+            static_cast<std::int64_t>(points.size()) - 1, options.accuracy);
+        return angle ? Result<double>{from(angle->value)} : make_error<double>(angle.error());
+    }));
 }
 auto total_cross_section(std::span<const double> phase_shifts, double k) -> Result<double> {
     if (!positive(k) || !std::ranges::all_of(phase_shifts, [](double d) { return std::isfinite(d); })) {
@@ -616,38 +601,36 @@ auto wkb_level(const Potential& v, double a, double b, std::int64_t n, const Wav
         return domain<double>();
     }
     const double target = (static_cast<double>(n) + 0.5) * pi;
-    const auto steps = discretize([&](double x) { return std::pair{1.0, v(x)}; }, {a, b}, 1024);
-    if (!steps) {
-        return make_error<double>(steps.error());
-    }
-    double low = std::ranges::min(*steps, {}, &Step::bias).bias;
-    double width = 1.0;
-    double high = low;
-    for (;; width *= 2) {
-        high = low + width;
-        const auto action = wkb_action(v, a, b, high, true, options);
-        if (!action) {
-            return action;
+    return discretize([&](double x) { return std::pair{1.0, v(x)}; }, {a, b}, 1024).and_then([&](const auto& steps) -> Result<double> {
+        double low = std::ranges::min(steps, {}, &Step::bias).bias;
+        double width = 1.0;
+        double high = low;
+        for (;; width *= 2) {
+            high = low + width;
+            const auto action = wkb_action(v, a, b, high, true, options);
+            if (!action) {
+                return action;
+            }
+            if (*action > target) {
+                break;
+            }
+            if (!(width < 1e150)) {
+                return make_error<double>(MathError::overflow);
+            }
         }
-        if (*action > target) {
-            break;
+        while (high - low > options.accuracy * std::max(1.0, std::abs(high))) {
+            const double middle = std::midpoint(low, high);
+            if (middle <= low || middle >= high) {
+                break;
+            }
+            const auto action = wkb_action(v, a, b, middle, true, options);
+            if (!action) {
+                return action;
+            }
+            (*action < target ? low : high) = middle;
         }
-        if (!(width < 1e150)) {
-            return make_error<double>(MathError::overflow);
-        }
-    }
-    while (high - low > options.accuracy * std::max(1.0, std::abs(high))) {
-        const double middle = std::midpoint(low, high);
-        if (middle <= low || middle >= high) {
-            break;
-        }
-        const auto action = wkb_action(v, a, b, middle, true, options);
-        if (!action) {
-            return action;
-        }
-        (*action < target ? low : high) = middle;
-    }
-    return std::midpoint(low, high);
+        return std::midpoint(low, high);
+    });
 }
 auto perturbation_series(std::span<const double> levels, const std::vector<std::vector<double>>& w, std::int64_t n, std::int64_t order)
     -> Result<std::vector<double>> {

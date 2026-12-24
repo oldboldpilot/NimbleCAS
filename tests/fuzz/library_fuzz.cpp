@@ -100,10 +100,11 @@ auto numbers(const BigRational& q, std::int64_t n, std::uint64_t u, double x) ->
                  "the range of an integer type");
 }
 auto containers(const BigRationalPoly& p, const std::vector<double>& v, const BigRational& q) -> fuzz::Verdict {
-    const auto m = BigMatrix::from_rows({{q, q.negate()}, {p.coefficient(0), p.coefficient(1)}}).value();
-    const auto back = Conversion<BigMatrix>::from(Conversion<BigMatrix>::to(m));
+    const auto m = BigMatrix::from_rows({{q, q.negate()}, {p.coefficient(0), p.coefficient(1)}});
+    if (!m) { return "from_rows gives an error"; }
+    const auto back = Conversion<BigMatrix>::from(Conversion<BigMatrix>::to(*m));
     const bool finite = std::ranges::all_of(v, [](double x) { return x == x; });
-    return holds(converts(p) && (!finite || converts(v)) && back && back->to_string() == m.to_string(),
+    return holds(converts(p) && (!finite || converts(v)) && back && back->to_string() == m->to_string(),
                  "a polynomial, a list or a matrix is changed");
 }
 auto expression(const Expr& e) -> fuzz::Verdict {

@@ -5,6 +5,7 @@ module nimblecas.sat;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.rng;
 import nimblecas.parallel;
 
@@ -691,22 +692,21 @@ namespace {
 
 [[nodiscard]] auto merge_results(const std::vector<Result<SatResult>>& results)
     -> Result<SatResult> {
-    for (const auto& r : results) {
-        if (!r) {
-            return make_error<SatResult>(r.error());
+    return try_for_each(results, [&](const auto& r) -> Result<void> {
+        return r.transform([](const auto&) {});
+    }).and_then([&]() -> Result<SatResult> {
+        for (const auto& r : results) {
+            if (r->verdict == SatVerdict::unsatisfiable) {
+                return SatResult{SatVerdict::unsatisfiable, {}};
+            }
         }
-    }
-    for (const auto& r : results) {
-        if (r->verdict == SatVerdict::unsatisfiable) {
-            return SatResult{SatVerdict::unsatisfiable, {}};
+        for (const auto& r : results) {
+            if (r->verdict == SatVerdict::satisfiable) {
+                return *r;  // lowest index wins
+            }
         }
-    }
-    for (const auto& r : results) {
-        if (r->verdict == SatVerdict::satisfiable) {
-            return *r;  // lowest index wins
-        }
-    }
-    return SatResult{SatVerdict::unknown, {}};
+        return SatResult{SatVerdict::unknown, {}};
+    });
 }
 
 }  // namespace

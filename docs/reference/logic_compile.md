@@ -2,7 +2,7 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/logic_compile/logic_compile.cppm`
+Source: `src/logic_compile/logic_compile.cppm`, `src/logic_compile/logic_compile.cpp`
 
 A Prolog-to-source compiler that translates deterministic, moded Horn clauses over
 integers into high-performance source code for **C++23**, **CUDA**, and **Triton**.

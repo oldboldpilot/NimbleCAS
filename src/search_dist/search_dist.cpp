@@ -5,9 +5,11 @@ module nimblecas.search_dist;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.byte_stream;
 import nimblecas.search;
 import nimblecas.taskdag;
+import nimblecas.task_batches;
 
 namespace nimblecas::search_dist {
 
@@ -828,25 +830,6 @@ auto register_ops(TaskRegistry& reg) -> Result<void> {
 
 namespace {
 
-[[nodiscard]] auto add_task(TaskGraph& graph, const TaskRegistry& reg, std::string_view op, std::vector<Payload> args) -> Result<void> {
-    return graph.add_named_task(reg, OpId{op}, std::move(args)).transform([](const auto&) {});
-}
-
-// Runs the graph and hands the payload of each task, in order, to consume, which returns a Result<void>.
-template <typename Consume>
-[[nodiscard]] auto run_tasks(const TaskGraph& graph, Executor& exec, const Consume& consume) -> Result<void> {
-    return exec.run(graph).and_then([&](const TaskRunResult& run) {
-        return try_for_each(run.outputs, [&](const Result<Payload>& outcome) { return outcome.and_then(consume); });
-    });
-}
-
-// What f returns for a registry with the operations of this module.
-template <typename F>
-[[nodiscard]] auto with_ops(const F& f) -> std::invoke_result_t<const F&, const TaskRegistry&> {
-    TaskRegistry reg;
-    return register_ops(reg).and_then([&] { return f(std::as_const(reg)); });
-}
-
 // The graph has to be valid and the other arguments `good`.
 [[nodiscard]] auto admitted(const WireGraph& g, bool good) -> Result<void> {
     return validate(g).and_then([good] { return good ? Result<void>{} : make_error<void>(MathError::domain_error); });
@@ -1085,7 +1068,7 @@ auto distributed_sssp(const WireGraph& g, std::int64_t start, std::size_t shard_
                       Executor& exec) -> Result<std::vector<std::optional<std::int64_t>>> {
     return admitted(g, shard_count > 0 && is_node(g, start))
         .and_then([&] {
-            return with_ops([&](const TaskRegistry& reg) { return run_rounds(reg, g, start, std::nullopt, 1, 1, shard_count, exec); });
+            return with_operations(register_ops, [&](const TaskRegistry& reg) { return run_rounds(reg, g, start, std::nullopt, 1, 1, shard_count, exec); });
         })
         .transform([](RoundOutcome rounds) { return std::move(rounds.dist); });
 }
@@ -1102,7 +1085,7 @@ namespace {
         }
         const std::optional<std::int64_t> goal =
             use_heuristic ? std::optional<std::int64_t>{goal_node} : std::nullopt;
-        return with_ops([&](const TaskRegistry& reg) {
+        return with_operations(register_ops, [&](const TaskRegistry& reg) {
             return run_rounds(reg, g, start, goal, weight_num, weight_den, shard_count, exec);
         }).and_then([&](const RoundOutcome& rounds) { return route_in(rounds, start, goal_node); });
     });
@@ -1156,7 +1139,7 @@ auto distributed_multistart_tabu(const WireGraph& g, std::span<const std::int64_
             shipped.heuristic = g.landscape;
             return encode_slice(shipped, 0, n);
         })
-        .and_then([&](const Payload& slice) { return with_ops([&](const TaskRegistry& reg) { return fan_out(reg, slice); }); })
+        .and_then([&](const Payload& slice) { return with_operations(register_ops, [&](const TaskRegistry& reg) { return fan_out(reg, slice); }); })
         .and_then([&](const TaskGraph& graph) {
             return run_tasks(graph, exec, [&](const Payload& payload) { return decode_tabu_result(payload, g).transform(keep_lower); });
         })
@@ -1202,7 +1185,7 @@ auto distributed_bfs(const WireGraph& g, std::int64_t start, std::span<const std
             if (std::ranges::contains(goals, start)) {
                 return Path{start};
             }
-            return with_ops([&](const TaskRegistry& reg) {
+            return with_operations(register_ops, [&](const TaskRegistry& reg) {
                 return run_rounds(reg, unit_weighted(g), start, std::nullopt, 1, 1, shard_count, exec);
             }).and_then([&](const RoundOutcome& rounds) {
                 const auto best = nearest(rounds);
@@ -1215,7 +1198,7 @@ auto distributed_reachable_set(const WireGraph& g, std::int64_t start, std::size
                                Executor& exec) -> Result<std::vector<std::int64_t>> {
     return admitted(g, shard_count > 0 && is_node(g, start))
         .and_then([&] {
-            return with_ops([&](const TaskRegistry& reg) {
+            return with_operations(register_ops, [&](const TaskRegistry& reg) {
                 return run_rounds(reg, unit_weighted(g), start, std::nullopt, 1, 1, shard_count, exec);
             });
         })
@@ -1294,7 +1277,7 @@ auto distributed_iterative_deepening(const WireGraph& g, std::int64_t start,
             // stopping at the first success is what preserves it.
             return encode_slice(g, 0, g.adjacency.size())
                 .and_then([&](const Payload& whole) {
-                    return with_ops([&](const TaskRegistry& reg) {
+                    return with_operations(register_ops, [&](const TaskRegistry& reg) {
                         return try_find_first(std::views::iota(std::int64_t{0}, max_depth),
                                               [&](std::int64_t depth) { return at_depth(reg, whole, depth); });
                     });
@@ -1380,7 +1363,7 @@ auto distributed_floyd_warshall(const WireGraph& g, std::size_t shard_count, Exe
                 }
             }
         }
-        return with_ops([&](const TaskRegistry& reg) { return shorten_by_pivots(reg, n, dist, shard_count, exec); }).transform([&] {
+        return with_operations(register_ops, [&](const TaskRegistry& reg) { return shorten_by_pivots(reg, n, dist, shard_count, exec); }).transform([&] {
             Matrix out(n, std::vector<std::optional<std::int64_t>>(n, std::nullopt));
             for (const std::size_t i : std::views::iota(std::size_t{0}, n)) {
                 const auto row = std::span{dist}.subspan(i * n, n);
@@ -1416,7 +1399,7 @@ auto distributed_connected_components(const WireGraph& g, std::size_t shard_coun
             initial[u] = id;
             frontier.push_back(FrontierEntry{.node = id, .distance = id});
         }
-        return with_ops([&](const TaskRegistry& reg) {
+        return with_operations(register_ops, [&](const TaskRegistry& reg) {
             return run_rounds_seeded(reg, zero, std::move(initial), std::move(frontier),
                                      std::nullopt, 1, 1, Semiring::min_plus, shard_count, exec);
         }).and_then([](const RoundOutcome& rounds) {
@@ -1495,7 +1478,7 @@ auto distributed_topological_order(const WireGraph& g, std::size_t shard_count, 
             }
             return next;
         };
-        return with_ops([&](const TaskRegistry& reg) { return peel(reg, g, std::move(level), shard_count, exec, next_level); })
+        return with_operations(register_ops, [&](const TaskRegistry& reg) { return peel(reg, g, std::move(level), shard_count, exec, next_level); })
             .and_then([&] {
                 // Nodes that remain with a non-zero in-degree lie on a cycle or behind one.
                 return order.size() == n ? Result<Order>{std::move(order)} : make_error<Order>(MathError::undefined_value);
@@ -1540,7 +1523,7 @@ auto distributed_k_core(const WireGraph& g, std::int64_t k, std::size_t shard_co
             std::ranges::sort(next, {}, &FrontierEntry::node);
             return next;
         };
-        return with_ops([&](const TaskRegistry& reg) { return peel(reg, view, std::move(wave), shard_count, exec, next_wave); })
+        return with_operations(register_ops, [&](const TaskRegistry& reg) { return peel(reg, view, std::move(wave), shard_count, exec, next_wave); })
             .transform([&] {
                 Nodes core;
                 for (const std::size_t u : std::views::iota(std::size_t{0}, n)) {
@@ -1588,7 +1571,7 @@ auto distributed_triangle_counts(const WireGraph& g, std::size_t shard_count, Ex
         }
         Counts counts(n, 0);
         return encode_slice(simple_view(g), 0, n)
-            .and_then([&](const Payload& whole) { return with_ops([&](const TaskRegistry& reg) { return fan_out(reg, whole); }); })
+            .and_then([&](const Payload& whole) { return with_operations(register_ops, [&](const TaskRegistry& reg) { return fan_out(reg, whole); }); })
             .and_then([&](const TaskGraph& graph) {
                 return run_tasks(graph, exec, [&](const Payload& payload) { return store_counts(payload, counts); });
             })
@@ -1608,7 +1591,7 @@ auto distributed_widest_path(const WireGraph& g, std::int64_t start, std::int64_
         std::vector<std::optional<std::int64_t>> initial(g.adjacency.size(), std::nullopt);
         initial[static_cast<std::size_t>(start)] = unlimited;
         std::vector<FrontierEntry> frontier{FrontierEntry{.node = start, .distance = unlimited}};
-        return with_ops([&](const TaskRegistry& reg) {
+        return with_operations(register_ops, [&](const TaskRegistry& reg) {
             return run_rounds_seeded(reg, g, std::move(initial), std::move(frontier), std::nullopt,
                                      1, 1, Semiring::max_min, shard_count, exec);
         }).and_then([&](const RoundOutcome& rounds) { return route_in(rounds, start, goal_node); });
@@ -1724,7 +1707,7 @@ auto distributed_minimum_spanning_forest(const WireGraph& g, std::size_t shard_c
         }
         const WireGraph view = undirected_view(g, false);
         ForestBuilder builder(view, shard_count, exec);
-        return with_ops([&](const TaskRegistry& reg) { return builder.run(reg); }).transform([&] { return builder.forest(); });
+        return with_operations(register_ops, [&](const TaskRegistry& reg) { return builder.run(reg); }).transform([&] { return builder.forest(); });
     });
 }
 }  // namespace nimblecas::search_dist

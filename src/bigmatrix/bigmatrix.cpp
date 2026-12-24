@@ -8,6 +8,7 @@ module nimblecas.bigmatrix;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.ratpoly;
@@ -29,14 +30,15 @@ auto swap_rows(std::vector<BigRational>& m, std::size_t total, std::size_t a, st
     }
 }
 
+// a / b for a b that is not zero.
+[[nodiscard]] auto quotient(const BigRational& a, const BigRational& b) -> BigRational { return a.divide(b).value_or(BigRational{}); }
+
 // Reduce the leading n columns of a row-major augmented matrix (n rows, `total` columns,
 // total >= n) to the identity via Gauss-Jordan elimination, selecting the first nonzero
 // pivot at or below the diagonal (exact BigRational arithmetic needs no numerical
 // pivoting). Any trailing columns are carried along, so on success they hold A^{-1} times
 // the original trailing block. A pivot column with no nonzero entry means the leading block
-// is singular, reported as division_by_zero. Over Q every division is exact and the pivot
-// is always nonzero, so the divide never actually fails — the Result is threaded only for a
-// uniform, defensive surface.
+// is singular, reported as division_by_zero.
 [[nodiscard]] auto gauss_jordan(std::vector<BigRational>& m, std::size_t n, std::size_t total)
     -> Result<void> {
     for (std::size_t col = 0; col < n; ++col) {
@@ -59,11 +61,7 @@ auto swap_rows(std::vector<BigRational>& m, std::size_t total, std::size_t a, st
         // Normalise the pivot row so the pivot becomes 1.
         const BigRational pivot = m[col * total + col];
         for (std::size_t j = col; j < total; ++j) {
-            auto q = m[col * total + j].divide(pivot);  // exact; pivot is nonzero
-            if (!q) {
-                return make_error<void>(q.error());
-            }
-            m[col * total + j] = std::move(*q);
+            m[col * total + j] = quotient(m[col * total + j], pivot);
         }
         // Clear the pivot column in every other row.
         for (std::size_t r = 0; r < n; ++r) {
@@ -126,22 +124,10 @@ auto BigMatrix::zero(std::size_t rows, std::size_t cols) -> BigMatrix {
 auto BigMatrix::from_matrix(const Matrix& a) -> Result<BigMatrix> {
     const std::size_t nrows = a.rows();
     const std::size_t ncols = a.cols();
-    std::vector<BigRational> data;
-    data.reserve(nrows * ncols);
-    for (std::size_t i = 0; i < nrows; ++i) {
-        for (std::size_t j = 0; j < ncols; ++j) {
-            const Rational& e = a.at(i, j);
-            // Rational is canonical (den >= 1), so make() cannot divide by zero here; the
-            // Result is threaded through only for a uniform, defensive surface.
-            auto promoted =
-                BigRational::make(BigInt::from_i64(e.numerator()), BigInt::from_i64(e.denominator()));
-            if (!promoted) {
-                return make_error<BigMatrix>(promoted.error());
-            }
-            data.push_back(std::move(*promoted));
-        }
-    }
-    return BigMatrix{nrows, ncols, std::move(data)};
+    return try_transform(std::views::iota(0UZ, nrows * ncols), [&](std::size_t k) {
+        const Rational& e = a.at(k / ncols, k % ncols);
+        return BigRational::make(BigInt::from_i64(e.numerator()), BigInt::from_i64(e.denominator()));
+    }).transform([&](std::vector<BigRational> data) { return BigMatrix{nrows, ncols, std::move(data)}; });
 }
 
 // --- arithmetic -------------------------------------------------------------
@@ -247,11 +233,7 @@ auto BigMatrix::determinant() const -> Result<BigRational> {
                 // numerator = pivot*M[i][j] - M[i][k]*M[k][j]; both terms are infallible.
                 const BigRational numerator =
                     pivot.multiply(m[i * n + j]).subtract(m[i * n + k].multiply(m[k * n + j]));
-                auto quotient = numerator.divide(prev);  // exact; prev is a nonzero pivot
-                if (!quotient) {
-                    return make_error<BigRational>(quotient.error());
-                }
-                m[i * n + j] = std::move(*quotient);
+                m[i * n + j] = quotient(numerator, prev);
             }
             m[i * n + k] = BigRational{};  // the column below the pivot is now cleared
         }
@@ -281,18 +263,16 @@ auto BigMatrix::solve(const BigMatrix& b) const -> Result<BigMatrix> {
             m[i * total + n + j] = b.data_[i * b.cols_ + j];
         }
     }
-    auto reduced = gauss_jordan(m, n, total);  // singular => division_by_zero
-    if (!reduced) {
-        return make_error<BigMatrix>(reduced.error());
-    }
-    // The trailing rhs columns now hold the solution X.
-    std::vector<BigRational> data(n * rhs);
-    for (std::size_t i = 0; i < n; ++i) {
-        for (std::size_t j = 0; j < rhs; ++j) {
-            data[i * rhs + j] = m[i * total + n + j];
+    return gauss_jordan(m, n, total).transform([&] {
+        // The last columns are the solution.
+        std::vector<BigRational> data(n * rhs);
+        for (std::size_t i = 0; i < n; ++i) {
+            for (std::size_t j = 0; j < rhs; ++j) {
+                data[i * rhs + j] = std::move(m[i * total + n + j]);
+            }
         }
-    }
-    return BigMatrix{n, rhs, std::move(data)};
+        return BigMatrix{n, rhs, std::move(data)};
+    });
 }
 
 auto BigMatrix::rank() const -> std::int64_t {
@@ -324,8 +304,7 @@ auto BigMatrix::rank() const -> std::int64_t {
             if (below.is_zero()) {
                 continue;
             }
-            // pivot is a found-nonzero entry, so the quotient always exists.
-            const BigRational factor = below.divide(pivot).value_or(BigRational{});
+            const BigRational factor = quotient(below, pivot);
             for (std::size_t j = col; j < cols_; ++j) {
                 const BigRational prod = m[rank * cols_ + j].multiply(factor);  // infallible
                 m[r * cols_ + j] = m[r * cols_ + j].subtract(prod);             // infallible

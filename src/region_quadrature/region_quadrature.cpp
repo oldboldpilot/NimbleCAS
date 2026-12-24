@@ -5,6 +5,7 @@ module nimblecas.region_quadrature;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.quadrature;
 
 namespace nimblecas {
@@ -247,65 +248,68 @@ auto integrate_simplices(const FieldIntegrand& f, std::span<const IntegrationSim
     SimplexIntegrator integrator(f, vertices);
     std::vector<Cell> cells;
     const auto smaller = [](const Cell& a, const Cell& b) { return a.error < b.error; };
-    for (const auto& simplex : simplices) {
-        const auto volume = simplex_volume(simplex);
-        if (!volume) {
-            return std::unexpected(volume.error());
-        }
-        if (simplex.size() != vertices || simplex.front().size() != simplices.front().front().size()) {
-            return bad;
-        }
-        Cell cell{.simplex = simplex, .volume = *volume};
-        if (cell.volume == 0.0) {
-            continue;
-        }
-        if (integrator.evaluations() + integrator.points() > options.max_evaluations) {
-            return make_error<QuadratureResult>(MathError::not_converged);
-        }
-        if (const auto done = integrator.estimate(cell); !done) {
-            return std::unexpected(done.error());
-        }
-        cells.push_back(std::move(cell));
-    }
-    std::ranges::make_heap(cells, smaller);
-    // Running sums for the decision when to add up again, which has no rounding from the way.
-    double error = std::ranges::fold_left(cells, 0.0, [](double s, const Cell& c) { return s + c.error; });
-    double value = std::ranges::fold_left(cells, 0.0, [](double s, const Cell& c) { return s + c.value; });
-    while (true) {
-        if (!std::isfinite(value) || !std::isfinite(error)) {
-            return make_error<QuadratureResult>(MathError::not_converged);
-        }
-        if (error <= std::max(options.absolute, options.relative * std::abs(value))) {
-            const double sum = std::ranges::fold_left(cells, 0.0, [](double s, const Cell& c) { return s + c.value; });
-            error = std::ranges::fold_left(cells, 0.0, [](double s, const Cell& c) { return s + c.error; });
-            if (error <= std::max(options.absolute, options.relative * std::abs(sum))) {
-                return QuadratureResult{.value = sum, .error = error, .evaluations = integrator.evaluations()};
+    return try_find_first(simplices, [&](const auto& simplex) -> Result<std::optional<QuadratureResult>> {
+        return simplex_volume(simplex).and_then([&](const auto& volume) -> Result<std::optional<QuadratureResult>> {
+            if (simplex.size() != vertices || simplex.front().size() != simplices.front().front().size()) {
+                return bad;
             }
-            value = sum;
-        }
-        if (cells.empty() || integrator.evaluations() + 2 * integrator.points() > options.max_evaluations) {
-            return make_error<QuadratureResult>(MathError::not_converged);
-        }
-        std::ranges::pop_heap(cells, smaller);
-        Cell first = std::move(cells.back());
-        cells.pop_back();
-        error -= first.error;
-        value -= first.value;
-        Cell second;
-        if (!bisect(first, second)) {
-            return make_error<QuadratureResult>(MathError::not_converged);
-        }
-        for (auto half : {std::ref(first), std::ref(second)}) {
-            Cell& cell = half.get();
-            if (const auto done = integrator.estimate(cell); !done) {
-                return std::unexpected(done.error());
+            Cell cell{.simplex = simplex, .volume = volume};
+            if (cell.volume == 0.0) {
+                return {};
             }
-            error += cell.error;
-            value += cell.value;
-            cells.push_back(std::move(cell));
-            std::ranges::push_heap(cells, smaller);
+            if (integrator.evaluations() + integrator.points() > options.max_evaluations) {
+                return make_error<std::optional<QuadratureResult>>(MathError::not_converged);
+            }
+            return integrator.estimate(cell).and_then([&]() -> Result<std::optional<QuadratureResult>> {
+                cells.push_back(std::move(cell));
+                return {};
+            });
+        });
+    }).and_then([&](auto decided) -> Result<QuadratureResult> {
+        if (decided) {
+            return *std::move(decided);
         }
-    }
+        std::ranges::make_heap(cells, smaller);
+        // Running sums for the decision when to add up again, which has no rounding from the way.
+        double error = std::ranges::fold_left(cells, 0.0, [](double s, const Cell& c) { return s + c.error; });
+        double value = std::ranges::fold_left(cells, 0.0, [](double s, const Cell& c) { return s + c.value; });
+        std::optional<Result<QuadratureResult>> settled;
+        return try_repeat([&] { return !settled; }, [&]() -> Result<void> {
+            if (!std::isfinite(value) || !std::isfinite(error)) {
+                return make_error<void>(MathError::not_converged);
+            }
+            if (error <= std::max(options.absolute, options.relative * std::abs(value))) {
+                const double sum = std::ranges::fold_left(cells, 0.0, [](double s, const Cell& c) { return s + c.value; });
+                error = std::ranges::fold_left(cells, 0.0, [](double s, const Cell& c) { return s + c.error; });
+                if (error <= std::max(options.absolute, options.relative * std::abs(sum))) {
+                    settled = QuadratureResult{.value = sum, .error = error, .evaluations = integrator.evaluations()};
+                    return {};
+                }
+                value = sum;
+            }
+            if (cells.empty() || integrator.evaluations() + 2 * integrator.points() > options.max_evaluations) {
+                return make_error<void>(MathError::not_converged);
+            }
+            std::ranges::pop_heap(cells, smaller);
+            Cell first = std::move(cells.back());
+            cells.pop_back();
+            error -= first.error;
+            value -= first.value;
+            Cell second;
+            if (!bisect(first, second)) {
+                return make_error<void>(MathError::not_converged);
+            }
+            return try_for_each(std::array{std::ref(first), std::ref(second)}, [&](auto half) -> Result<void> {
+                Cell& cell = half.get();
+                return integrator.estimate(cell).transform([&] {
+                    error += cell.error;
+                    value += cell.value;
+                    cells.push_back(std::move(cell));
+                    std::ranges::push_heap(cells, smaller);
+                });
+            });
+        }).and_then([&]() -> Result<QuadratureResult> { return *std::move(settled); });
+    });
 }
 
 namespace {
@@ -317,25 +321,28 @@ auto over_box(const FieldIntegrand& f, std::span<const double> lower, std::span<
         return integrate_adaptive([&f](double x) { return f(std::array{x}); }, lower.front(), upper.front(), options);
     }
     // Maps of an infinite range are flat at one end and steep near the other, where the estimate of a coarse subdivision can
-    // be too small. So the value for a stricter tolerance has to confirm it.
+    // be too small. So the value has to confirm the one for a tolerance ten times as large.
     QuadratureOptions stricter = options;
+    stricter.absolute *= 10.0;
+    stricter.relative *= 10.0;
     std::optional<double> before;
     std::size_t evaluations = 0;
-    while (true) {
+    std::optional<Result<QuadratureResult>> decided;
+    return try_repeat([&] { return !decided; }, [&]() -> Result<void> {
         stricter.max_evaluations = options.max_evaluations - std::min(options.max_evaluations, evaluations);
-        auto r = integrate_box(f, lower, upper, stricter);
-        if (!r) {
-            return r;
-        }
-        evaluations += r->evaluations;
-        const double error = before ? std::max(3.0 * r->error, std::abs(r->value - *before)) : std::numeric_limits<double>::infinity();
-        if (error <= std::max(options.absolute, options.relative * std::abs(r->value))) {
-            return QuadratureResult{.value = r->value, .error = error, .evaluations = evaluations};
-        }
-        before = r->value;
-        stricter.absolute *= 0.1;
-        stricter.relative *= 0.1;
-    }
+        return integrate_box(f, lower, upper, stricter).and_then([&](const auto& r) -> Result<void> {
+            evaluations += r.evaluations;
+            const double error = before ? std::max(r.error, std::abs(r.value - *before)) : std::numeric_limits<double>::infinity();
+            if (error <= std::max(options.absolute, options.relative * std::abs(r.value))) {
+                decided = QuadratureResult{.value = r.value, .error = error, .evaluations = evaluations};
+                return {};
+            }
+            before = r.value;
+            stricter.absolute *= 0.1;
+            stricter.relative *= 0.1;
+            return {};
+        });
+    }).and_then([&]() -> Result<QuadratureResult> { return *std::move(decided); });
 }
 
 // Sums over directions with weights that integrate every polynomial of degree up to 2 points - 1 over the sphere
@@ -346,15 +353,14 @@ public:
         Directions d;
         d.points_ = points;
         // The cosine t of the angle to one of m remaining axes has the density (1 - t^2)^((m - 3) / 2).
-        for (std::size_t m = dimensions; m > 2; --m) {
+        std::size_t m = dimensions;
+        return try_repeat([&] { return m > 2; }, [&]() -> Result<void> {
             const double power = 0.5 * (static_cast<double>(m) - 3.0);
-            auto rule = gauss_jacobi(points, power, power);
-            if (!rule) {
-                return std::unexpected(rule.error());
-            }
-            d.rules_.push_back(std::move(*rule));
-        }
-        return d;
+            return gauss_jacobi(points, power, power).transform([&](auto rule) {
+                d.rules_.push_back(std::move(rule));
+                --m;
+            });
+        }).and_then([&]() -> Result<Directions> { return std::move(d); });
     }
     [[nodiscard]] auto count() const -> double {
         return 2.0 * static_cast<double>(points_) * std::pow(static_cast<double>(points_), static_cast<double>(rules_.size()));
@@ -366,30 +372,26 @@ public:
         const auto visit = [&](this const auto& self, std::size_t depth, double rest, double weight) -> Result<void> {
             if (depth == rules_.size()) {
                 const double step = std::numbers::pi / static_cast<double>(points_);
-                for (std::size_t k = 0; k < 2 * points_; ++k) {
+                return try_for_each(std::views::iota(0UZ, 2 * points_), [&](std::size_t k) -> Result<void> {
                     // Off the axes, where many functions have more symmetry than elsewhere.
                     const double angle = (static_cast<double>(k) + 0.3) * step;
                     unit.push_back(rest * std::cos(angle));
                     unit.push_back(rest * std::sin(angle));
                     const auto value = f(unit);
                     unit.resize(depth);
-                    if (!value) {
-                        return make_error<void>(value.error());
-                    }
-                    total.first += weight * step * *value;
-                    total.second += weight * step * std::abs(*value);
-                }
-                return {};
+                    return value.transform([&](const auto& value) {
+                        total.first += weight * step * value;
+                        total.second += weight * step * std::abs(value);
+                    });
+                });
             }
-            for (const auto [t, w] : std::views::zip(rules_[depth].nodes, rules_[depth].weights)) {
+            return try_for_each(std::views::zip(rules_[depth].nodes, rules_[depth].weights), [&](const auto entry) -> Result<void> {
+                const auto [t, w] = entry;
                 unit.push_back(rest * t);
                 const auto done = self(depth + 1, rest * std::sqrt((1.0 - t) * (1.0 + t)), weight * w);
                 unit.resize(depth);
-                if (!done) {
-                    return done;
-                }
-            }
-            return {};
+                return done;
+            });
         };
         return visit(0, 1.0, 1.0).transform([&] { return total; });
     }
@@ -404,36 +406,37 @@ auto over_directions(std::size_t dimensions, const std::function<Result<double>(
                      const QuadratureOptions& options) -> Result<QuadratureResult> {
     double before = 0.0;
     double change_before = 0.0;
-    for (std::size_t points = 4; points <= kMaxGaussPoints; points += points / 2) {
-        const auto directions = Directions::make(dimensions, points);
-        if (!directions) {
-            return std::unexpected(directions.error());
+    std::size_t points = 4;
+    std::optional<QuadratureResult> settled;
+    const auto refused = [] { return make_error<void>(MathError::not_converged); };
+    return try_repeat([&] { return !settled; }, [&]() -> Result<void> {
+        if (points > kMaxGaussPoints) {
+            return refused();
         }
-        if (static_cast<double>(count) + directions->count() > static_cast<double>(options.max_evaluations)) {
-            break;
-        }
-        const auto sums = directions->sum(f);
-        if (!sums) {
-            return std::unexpected(sums.error());
-        }
-        const auto [value, size] = *sums;
-        if (!std::isfinite(size)) {
-            break;
-        }
-        const double change = std::abs(value - before);
-        if (points > 6) {
-            // Three times the change covers a function that is only bounded. A change can be small by chance, but then
-            // the one before is not. The last term is rounding.
-            const double cautious = size > 0.0 ? change_before * (change_before / size) : 0.0;
-            const double error = 3.0 * std::max(change, cautious) + 16.0 * kEpsilon * size;
-            if (error <= std::max(options.absolute, options.relative * std::abs(value))) {
-                return QuadratureResult{.value = value, .error = error, .evaluations = count};
+        return Directions::make(dimensions, points).and_then([&](const Directions& directions) {
+            const bool affordable = static_cast<double>(count) + directions.count() <= static_cast<double>(options.max_evaluations);
+            return affordable ? directions.sum(f) : make_error<std::pair<double, double>>(MathError::not_converged);
+        }).and_then([&](const std::pair<double, double>& sums) -> Result<void> {
+            const auto& [value, size] = sums;
+            if (!std::isfinite(size)) {
+                return refused();
             }
-        }
-        before = value;
-        change_before = change;
-    }
-    return make_error<QuadratureResult>(MathError::not_converged);
+            const double change = std::abs(value - before);
+            if (points > 6) {
+                // Three times the change covers a function that is only bounded. A change can be small by chance, but then
+                // the one before is not. The last term is rounding.
+                const double cautious = size > 0.0 ? change_before * (change_before / size) : 0.0;
+                const double error = 3.0 * std::max(change, cautious) + 16.0 * kEpsilon * size;
+                if (error <= std::max(options.absolute, options.relative * std::abs(value))) {
+                    settled = QuadratureResult{.value = value, .error = error, .evaluations = count};
+                }
+            }
+            before = value;
+            change_before = change;
+            points += points / 2;
+            return {};
+        });
+    }).transform([&] { return *settled; });
 }
 auto valid(const Ball& ball, const QuadratureOptions& options) -> bool {
     return usable(options) && !ball.centre.empty() && ball.centre.size() <= kMostDimensions && finite(ball.centre) && ball.radius > 0.0 &&
@@ -530,10 +533,15 @@ auto integrate_unbounded_box(const FieldIntegrand& f, std::span<const double> lo
             RegionPoint x;
             double density = 1.0;
             for (const auto [v, a, b] : std::views::zip(t, lower, upper)) {
-                const double rest = 1.0 - std::abs(v);
+                const double rest = 1.0 - v;
                 if (a == -kInfinity && b == kInfinity) {
-                    x.push_back(v / rest);
-                } else if (a == -kInfinity) {
+                    // Without a kink at 0, which v / (1 - |v|) has: the estimates are for smooth functions.
+                    const double both = rest * (1.0 + v);
+                    x.push_back(v / both);
+                    density *= (1.0 + v * v) / (both * both);
+                    continue;
+                }
+                if (a == -kInfinity) {
                     x.push_back(b - v / rest);
                 } else if (b == kInfinity) {
                     x.push_back(a + v / rest);

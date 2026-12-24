@@ -72,27 +72,30 @@ auto main() -> int {
         .test("fft_constant_vector",
               [](TestContext& t) {
                   const std::vector<cd> x = {cd{1, 0}, cd{1, 0}, cd{1, 0}, cd{1, 0}};
-                  const auto X = nimblecas::fft(x).value();
-                  const std::vector<cd> expect = {cd{4, 0}, cd{0, 0}, cd{0, 0}, cd{0, 0}};
-                  t.expect(approx_vec(X, expect), "fft({1,1,1,1}) == {4,0,0,0}");
+                  t.with(nimblecas::fft(x), "fft gives a value", [&](const auto& X) {
+                      const std::vector<cd> expect = {cd{4, 0}, cd{0, 0}, cd{0, 0}, cd{0, 0}};
+                      t.expect(approx_vec(X, expect), "fft({1,1,1,1}) == {4,0,0,0}");
+                  });
               })
         // fft of a unit impulse at index 0: a flat all-ones spectrum.
         .test("fft_impulse",
               [](TestContext& t) {
                   const std::vector<cd> x = {cd{1, 0}, cd{0, 0}, cd{0, 0}, cd{0, 0}};
-                  const auto X = nimblecas::fft(x).value();
-                  const std::vector<cd> expect = {cd{1, 0}, cd{1, 0}, cd{1, 0}, cd{1, 0}};
-                  t.expect(approx_vec(X, expect), "fft({1,0,0,0}) == {1,1,1,1}");
+                  t.with(nimblecas::fft(x), "fft gives a value", [&](const auto& X) {
+                      const std::vector<cd> expect = {cd{1, 0}, cd{1, 0}, cd{1, 0}, cd{1, 0}};
+                      t.expect(approx_vec(X, expect), "fft({1,0,0,0}) == {1,1,1,1}");
+                  });
               })
         // fft agrees with a hand-computed / naive DFT on a length-4 example.
         .test("fft_matches_naive_dft_len4",
               [](TestContext& t) {
                   const std::vector<cd> x = {cd{1, 0}, cd{2, -1}, cd{0, -1}, cd{-1, 2}};
-                  const auto X = nimblecas::fft(x).value();
-                  const auto ref = naive_dft(x);
-                  t.expect(approx_vec(X, ref), "fft == naive DFT on a length-4 complex vector");
-                  // Hand-computed X_0 is the plain sum of the samples = 2 + 0i.
-                  t.expect(approx(X[0], cd{2, 0}), "X[0] == sum of samples == 2+0i");
+                  t.with(nimblecas::fft(x), "fft gives a value", [&](const auto& X) {
+                      const auto ref = naive_dft(x);
+                      t.expect(approx_vec(X, ref), "fft == naive DFT on a length-4 complex vector");
+                      // Hand-computed X_0 is the plain sum of the samples = 2 + 0i.
+                      t.expect(approx(X[0], cd{2, 0}), "X[0] == sum of samples == 2+0i");
+                  });
               })
         // ifft(fft(x)) round-trips a fixed length-8 vector.
         .test("ifft_fft_roundtrip_len8",
@@ -100,28 +103,33 @@ auto main() -> int {
                   const std::vector<cd> x = {cd{0.5, -1.0}, cd{2.0, 0.3},  cd{-1.5, 0.7},
                                              cd{3.1, -2.2}, cd{0.0, 1.0},  cd{-0.4, -0.9},
                                              cd{1.7, 0.2},  cd{-2.3, 1.1}};
-                  const auto X = nimblecas::fft(x).value();
-                  const auto y = nimblecas::ifft(X).value();
-                  t.expect(approx_vec(x, y), "ifft(fft(x)) == x for a length-8 vector");
+                  t.with(nimblecas::fft(x), "fft gives a value", [&](const auto& X) {
+                      t.with(nimblecas::ifft(X), "ifft gives a value", [&](const auto& y) {
+                          t.expect(approx_vec(x, y), "ifft(fft(x)) == x for a length-8 vector");
+                      });
+                  });
               })
         // Bluestein path: non-power-of-two lengths must still round-trip and match naive DFT.
         .test("fft_non_power_of_two_len6",
               [](TestContext& t) {
                   const std::vector<cd> x = {cd{1, 0},  cd{2, 1}, cd{-1, 0},
                                              cd{0, -2}, cd{3, 1}, cd{-2, 0}};
-                  const auto X = nimblecas::fft(x).value();
-                  const auto ref = naive_dft(x);
-                  t.expect(approx_vec(X, ref), "fft (Bluestein, n=6) matches naive DFT");
-                  const auto y = nimblecas::ifft(X).value();
-                  t.expect(approx_vec(x, y), "ifft(fft(x)) == x for n=6 (Bluestein)");
+                  t.with(nimblecas::fft(x), "fft gives a value", [&](const auto& X) {
+                      const auto ref = naive_dft(x);
+                      t.expect(approx_vec(X, ref), "fft (Bluestein, n=6) matches naive DFT");
+                      t.with(nimblecas::ifft(X), "ifft gives a value", [&](const auto& y) {
+                          t.expect(approx_vec(x, y), "ifft(fft(x)) == x for n=6 (Bluestein)");
+                      });
+                  });
               })
         // Bluestein on a prime length (n=5) — exercises the general-length path again.
         .test("fft_prime_length_len5",
               [](TestContext& t) {
                   const std::vector<cd> x = {cd{1, 0}, cd{0, 1}, cd{-1, 0}, cd{0, -1}, cd{2, 2}};
-                  const auto X = nimblecas::fft(x).value();
-                  const auto ref = naive_dft(x);
-                  t.expect(approx_vec(X, ref), "fft (Bluestein, n=5) matches naive DFT");
+                  t.with(nimblecas::fft(x), "fft gives a value", [&](const auto& X) {
+                      const auto ref = naive_dft(x);
+                      t.expect(approx_vec(X, ref), "fft (Bluestein, n=5) matches naive DFT");
+                  });
               })
         // fft_real embeds real samples and agrees with the naive DFT.
         .test("fft_real_matches_naive",
@@ -131,52 +139,55 @@ auto main() -> int {
                   for (std::size_t i = 0; i < r.size(); ++i) {
                       embed[i] = cd{r[i], 0.0};
                   }
-                  const auto X = nimblecas::fft_real(r).value();
-                  const auto ref = naive_dft(embed);
-                  t.expect(approx_vec(X, ref), "fft_real matches naive DFT of the embedded samples");
+                  t.with(nimblecas::fft_real(r), "fft_real gives a value", [&](const auto& X) {
+                      const auto ref = naive_dft(embed);
+                      t.expect(approx_vec(X, ref), "fft_real matches naive DFT of the embedded samples");
+                  });
               })
         // Linear convolution via FFT: {1,2,3} * {1,1} == {1,3,5,3}.
         .test("convolve_linear_example",
               [](TestContext& t) {
                   const std::vector<double> a = {1.0, 2.0, 3.0};
                   const std::vector<double> b = {1.0, 1.0};
-                  const auto c = nimblecas::convolve(a, b).value();
-                  const std::vector<double> expect = {1.0, 3.0, 5.0, 3.0};
-                  t.expect(approx_real(c, expect), "convolve({1,2,3},{1,1}) == {1,3,5,3}");
-                  t.expect(c.size() == 4, "linear convolution length == la + lb - 1");
+                  t.with(nimblecas::convolve(a, b), "convolve gives a value", [&](const auto& c) {
+                      const std::vector<double> expect = {1.0, 3.0, 5.0, 3.0};
+                      t.expect(approx_real(c, expect), "convolve({1,2,3},{1,1}) == {1,3,5,3}");
+                      t.expect(c.size() == 4, "linear convolution length == la + lb - 1");
+                  });
               })
         // Cross-check convolve against a direct O(n*m) computation on a larger example.
         .test("convolve_matches_direct",
               [](TestContext& t) {
                   const std::vector<double> a = {2.0, -1.0, 0.5, 3.0, 1.0};
                   const std::vector<double> b = {1.0, 4.0, -2.0};
-                  const auto c = nimblecas::convolve(a, b).value();
-                  std::vector<double> direct(a.size() + b.size() - 1, 0.0);
-                  for (std::size_t i = 0; i < a.size(); ++i) {
-                      for (std::size_t j = 0; j < b.size(); ++j) {
-                          direct[i + j] += a[i] * b[j];
+                  t.with(nimblecas::convolve(a, b), "convolve gives a value", [&](const auto& c) {
+                      std::vector<double> direct(a.size() + b.size() - 1, 0.0);
+                      for (std::size_t i = 0; i < a.size(); ++i) {
+                          for (std::size_t j = 0; j < b.size(); ++j) {
+                              direct[i + j] += a[i] * b[j];
+                          }
                       }
-                  }
-                  t.expect(approx_real(c, direct), "FFT convolution matches direct convolution");
+                      t.expect(approx_real(c, direct), "FFT convolution matches direct convolution");
+                  });
               })
         // Empty-input contract: fft / ifft / fft_real / convolve all return empty, not error.
         .test("empty_inputs_yield_empty",
               [](TestContext& t) {
                   const std::vector<cd> ec{};
                   const std::vector<double> er{};
-                  t.expect(nimblecas::fft(ec).value().empty(), "fft of empty is empty");
-                  t.expect(nimblecas::ifft(ec).value().empty(), "ifft of empty is empty");
-                  t.expect(nimblecas::fft_real(er).value().empty(), "fft_real of empty is empty");
-                  t.expect(nimblecas::convolve(er, er).value().empty(),
-                           "convolve of empty is empty");
+                  t.expect_that(nimblecas::fft(ec), [&](const auto& value) { return value.empty(); }, "fft of empty is empty");
+                  t.expect_that(nimblecas::ifft(ec), [&](const auto& value) { return value.empty(); }, "ifft of empty is empty");
+                  t.expect_that(nimblecas::fft_real(er), [&](const auto& value) { return value.empty(); }, "fft_real of empty is empty");
+                  t.expect_that(nimblecas::convolve(er, er), [&](const auto& value) { return value.empty(); }, "convolve of empty is empty");
               })
         // A single element transforms to itself (both radix-2 and the length-1 trivial case).
         .test("fft_length_one_identity",
               [](TestContext& t) {
                   const std::vector<cd> x = {cd{3.5, -1.25}};
-                  const auto X = nimblecas::fft(x).value();
-                  t.expect(X.size() == 1 && approx(X[0], cd{3.5, -1.25}),
-                           "fft of a single sample is that sample");
+                  t.with(nimblecas::fft(x), "fft gives a value", [&](const auto& X) {
+                      t.expect(X.size() == 1 && approx(X[0], cd{3.5, -1.25}),
+                               "fft of a single sample is that sample");
+                  });
               })
         .test("non_finite_samples_and_results_are_refused",
               [](TestContext& t) {

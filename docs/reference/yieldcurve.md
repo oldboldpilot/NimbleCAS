@@ -123,9 +123,9 @@ resulting zero rates. `par2zero` and `zero2par` are exact inverses. `couponfreq`
 ### Parametric fits — Nelson-Siegel and Svensson
 
 Both fits are **linear in the loadings once the decay(s) are fixed**, so each nests a linear
-least-squares solve (via normal equations with a small Gaussian-elimination dense solve)
-inside a bounded search over the decay parameter(s): a coarse log-spaced grid plus
-golden-section refine. A configuration that yields no solvable, finite least-squares system
+least-squares solve (Householder QR) inside a bounded search over the decay parameter(s): a
+coarse log-spaced grid, then Levenberg-Marquardt from its best points. A configuration that
+yields no solvable, finite least-squares system
 anywhere in the search → `not_converged`.
 
 | Function | Signature | Behavior |
@@ -245,7 +245,7 @@ kMaxJmax    =   2'000;   // Hull-White lattice: guard on the derived tree half-w
 | `par2zero` / `zero2par`: a non-positive discount factor or annuity along the recursion | `MathError::domain_error` |
 | Nelson-Siegel / Svensson evaluation with `t < 0`, non-finite `t`, or non-positive decay; too few points or bad times for a fit | `MathError::domain_error` |
 | Hull-White: `a ≤ 0`, `sigma ≤ 0`, `dt ≤ 0`, `steps ∉ [1, kMaxSteps]`, `jmax ∉ [1, kMaxJmax]`, a negative branch probability, or a node/time off the built grid | `MathError::domain_error` |
-| A fit whose bounded search finds no solvable, finite least-squares system (singular normal equations everywhere, or a non-finite fitted loading) | `MathError::not_converged` |
+| A fit whose bounded search finds no solvable, finite least-squares system (loadings that depend on each other everywhere, or a non-finite fitted loading) | `MathError::not_converged` |
 
 Every numerical `Result<double>` / `Result<Curve>` is a genuine finite value on success; a NaN
 or inf is never surfaced as a result.

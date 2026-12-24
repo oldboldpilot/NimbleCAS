@@ -5,6 +5,7 @@ module nimblecas.transforms;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.fft;
 
 namespace nimblecas::transforms {
@@ -66,11 +67,10 @@ template <class T>
 }
 
 [[nodiscard]] auto scaled(Result<CVector> v, double factor) -> Result<CVector> {
-    if (!v) {
-        return v;
-    }
-    std::ranges::for_each(*v, [factor](Complex& z) { z *= factor; });
-    return checked(std::move(*v));
+    return std::move(v).and_then([&](auto v) -> Result<CVector> {
+        std::ranges::for_each(v, [factor](Complex& z) { z *= factor; });
+        return checked(std::move(v));
+    });
 }
 
 [[nodiscard]] auto shape_fits(std::size_t size, std::span<const std::size_t> shape) -> bool {
@@ -188,16 +188,14 @@ struct Extension {
         return make_error<RVector>(MathError::not_implemented);
     }
     Extension e = extend(x, type, sine);
-    auto spectrum = transform(std::move(e.signal), -1);
-    if (!spectrum) {
-        return make_error<RVector>(spectrum.error());
-    }
-    RVector y(x.size());
-    for (std::size_t k = 0; k < y.size(); ++k) {
-        const Complex v = spectrum->at(e.first + k * e.step);
-        y[k] = sine ? -v.imag() : v.real();
-    }
-    return checked(std::move(y));
+    return transform(std::move(e.signal), -1).and_then([&](const auto& spectrum) -> Result<RVector> {
+        RVector y(x.size());
+        for (std::size_t k = 0; k < y.size(); ++k) {
+            const Complex v = spectrum.at(e.first + k * e.step);
+            y[k] = sine ? -v.imag() : v.real();
+        }
+        return checked(std::move(y));
+    });
 }
 
 [[nodiscard]] auto inverse_trig(std::span<const double> y, TrigType type, bool sine)
@@ -205,16 +203,14 @@ struct Extension {
     const auto dual = type == TrigType::two     ? TrigType::three
                       : type == TrigType::three ? TrigType::two
                                                 : type;
-    auto x = trig(y, dual, sine);
-    if (!x) {
+    return trig(y, dual, sine).and_then([&](auto x) -> Result<RVector> {
+        const auto n = static_cast<double>(y.size());
+        const double period = type != TrigType::one ? 2.0 * n
+                              : sine                ? 2.0 * (n + 1.0)
+                                                    : 2.0 * (n - 1.0);
+        std::ranges::for_each(x, [period](double& v) { v /= period; });
         return x;
-    }
-    const auto n = static_cast<double>(y.size());
-    const double period = type != TrigType::one ? 2.0 * n
-                          : sine                ? 2.0 * (n + 1.0)
-                                                : 2.0 * (n - 1.0);
-    std::ranges::for_each(*x, [period](double& v) { v /= period; });
-    return x;
+    });
 }
 
 // theta * q to twice the working precision, as a unit complex number.
@@ -252,15 +248,13 @@ struct Extension {
         return make_error<CVector>(MathError::overflow);
     }
     std::ranges::transform(*fu, *fv, fu->begin(), std::multiplies{});
-    auto conv = ifft(*fu);
-    if (!conv) {
-        return conv;
-    }
-    CVector out(m);
-    for (std::size_t k = 0; k < m; ++k) {
-        out[k] = chirp(k) * (*conv)[k];
-    }
-    return checked(std::move(out));
+    return ifft(*fu).and_then([&](const auto& conv) -> Result<CVector> {
+        CVector out(m);
+        for (std::size_t k = 0; k < m; ++k) {
+            out[k] = chirp(k) * conv[k];
+        }
+        return checked(std::move(out));
+    });
 }
 
 [[nodiscard]] auto mod_pow(std::uint64_t base, std::uint64_t exponent, std::uint64_t p)
@@ -657,12 +651,10 @@ auto real_dft(std::span<const double> x) -> Result<CVector> {
     if (auto bad = admit(x)) {
         return make_error<CVector>(*bad);
     }
-    auto full = transform(padded(x, x.size()), -1);
-    if (!full) {
-        return full;
-    }
-    full->resize(x.size() / 2 + 1);
-    return checked(std::move(*full));
+    return transform(padded(x, x.size()), -1).and_then([&](auto full) -> Result<CVector> {
+        full.resize(x.size() / 2 + 1);
+        return checked(std::move(full));
+    });
 }
 
 auto inverse_real_dft(std::span<const Complex> half, std::size_t n) -> Result<RVector> {
@@ -687,11 +679,7 @@ auto inverse_real_dft(std::span<const Complex> half, std::size_t n) -> Result<RV
     if (n % 2 == 0) {
         full.at(n / 2) = half.back().real() * scale;
     }
-    auto x = transform(std::move(full), 1);
-    if (!x) {
-        return make_error<RVector>(x.error());
-    }
-    return checked(real_parts(*x, n));
+    return transform(std::move(full), 1).and_then([&](const auto& x) -> Result<RVector> { return checked(real_parts(x, n)); });
 }
 
 auto dct(std::span<const double> x, TrigType type) -> Result<RVector> {
@@ -709,13 +697,11 @@ auto hartley(std::span<const double> x) -> Result<RVector> {
     if (auto bad = admit(x)) {
         return make_error<RVector>(*bad);
     }
-    auto spectrum = transform(padded(x, x.size()), -1);
-    if (!spectrum) {
-        return make_error<RVector>(spectrum.error());
-    }
-    RVector out(x.size());
-    std::ranges::transform(*spectrum, out.begin(), [](Complex z) { return z.real() - z.imag(); });
-    return checked(std::move(out));
+    return transform(padded(x, x.size()), -1).and_then([&](auto spectrum) -> Result<RVector> {
+        RVector out(x.size());
+        std::ranges::transform(spectrum, out.begin(), [](Complex z) { return z.real() - z.imag(); });
+        return checked(std::move(out));
+    });
 }
 
 auto chirp_z(std::span<const Complex> x, std::size_t m, Complex w, Complex a) -> Result<CVector> {
@@ -794,27 +780,28 @@ auto sliding_dft(std::span<const double> x, std::size_t window) -> Result<std::v
     }
     Frames frames;
     frames.reserve(count);
-    for (std::size_t t = 0; t < count; ++t) {
+    return try_for_each(std::views::iota(0UZ, count), [&](std::size_t t) -> Result<void> {
         CVector next;
-        if (t % window == 0) {
-            auto direct = transform(padded(x.subspan(t, window), window), -1);
-            if (!direct) {
-                return make_error<Frames>(direct.error());
+        const auto branch = [&]() -> Result<void> {
+            if (t % window == 0) {
+                return transform(padded(x.subspan(t, window), window), -1).transform(assign_to(next));
+            } else {
+                next = frames.back();
+                const auto span = x.subspan(t - 1, window + 1);
+                const double change = span.back() - span.front();
+                std::ranges::transform(next, twiddle, next.begin(),
+                                       [change](Complex v, Complex w) { return w * (v + change); });
             }
-            next = std::move(*direct);
-        } else {
-            next = frames.back();
-            const auto span = x.subspan(t - 1, window + 1);
-            const double change = span.back() - span.front();
-            std::ranges::transform(next, twiddle, next.begin(),
-                                   [change](Complex v, Complex w) { return w * (v + change); });
-        }
-        if (!all_finite(next)) {
-            return make_error<Frames>(MathError::overflow);
-        }
-        frames.push_back(std::move(next));
-    }
-    return frames;
+            return {};
+        };
+        return branch().and_then([&]() -> Result<void> {
+            if (!all_finite(next)) {
+                return make_error<void>(MathError::overflow);
+            }
+            frames.push_back(std::move(next));
+            return {};
+        });
+    }).and_then([&]() -> Result<Frames> { return std::move(frames); });
 }
 
 auto analytic_signal(std::span<const double> x) -> Result<CVector> {
@@ -822,26 +809,22 @@ auto analytic_signal(std::span<const double> x) -> Result<CVector> {
         return make_error<CVector>(*bad);
     }
     const std::size_t n = x.size();
-    auto spectrum = transform(padded(x, n), -1);
-    if (!spectrum) {
-        return spectrum;
-    }
-    const double scale = 1.0 / static_cast<double>(n);
-    for (std::size_t k = 0; k < n; ++k) {
-        const double keep = k == 0 || 2 * k == n ? 1.0 : 2 * k < n ? 2.0 : 0.0;
-        (*spectrum)[k] *= keep * scale;
-    }
-    return scaled(transform(std::move(*spectrum), 1), 1.0);
+    return transform(padded(x, n), -1).and_then([&](auto spectrum) -> Result<CVector> {
+        const double scale = 1.0 / static_cast<double>(n);
+        for (std::size_t k = 0; k < n; ++k) {
+            const double keep = k == 0 || 2 * k == n ? 1.0 : 2 * k < n ? 2.0 : 0.0;
+            spectrum[k] *= keep * scale;
+        }
+        return scaled(transform(std::move(spectrum), 1), 1.0);
+    });
 }
 
 auto hilbert_transform(std::span<const double> x) -> Result<RVector> {
-    auto z = analytic_signal(x);
-    if (!z) {
-        return make_error<RVector>(z.error());
-    }
-    RVector out(z->size());
-    std::ranges::transform(*z, out.begin(), [](Complex v) { return v.imag(); });
-    return out;
+    return analytic_signal(x).and_then([&](auto z) -> Result<RVector> {
+        RVector out(z.size());
+        std::ranges::transform(z, out.begin(), [](Complex v) { return v.imag(); });
+        return std::move(out);
+    });
 }
 
 auto ntt(std::span<const std::uint64_t> x, std::uint64_t p) -> Result<std::vector<std::uint64_t>> {
@@ -876,22 +859,20 @@ auto exact_convolution(std::span<const std::int64_t> a, std::span<const std::int
     const std::size_t terms = a.size() + b.size() - 1;
     const std::size_t length = std::bit_ceil(terms);
     std::array<std::vector<std::uint64_t>, 3> residue;
-    for (auto&& [out, p] : std::views::zip(residue, kPrimes)) {
-        auto done = residues_of_product(a, b, length, p);
-        if (!done) {
-            return make_error<Out>(done.error());
+    return try_for_each(std::views::zip(residue, kPrimes), [&](auto&& entry) -> Result<void> {
+        auto&& [out, p] = entry;
+        return residues_of_product(a, b, length, p).transform(assign_to(out));
+    }).and_then([&]() -> Result<Out> {
+        Out out(terms);
+        for (std::size_t i = 0; i < terms; ++i) {
+            auto v = from_residues(residue[0][i], residue[1][i], residue[2][i]);
+            if (!v) {
+                return make_error<Out>(MathError::overflow);
+            }
+            out[i] = *v;
         }
-        out = std::move(*done);
-    }
-    Out out(terms);
-    for (std::size_t i = 0; i < terms; ++i) {
-        auto v = from_residues(residue[0][i], residue[1][i], residue[2][i]);
-        if (!v) {
-            return make_error<Out>(MathError::overflow);
-        }
-        out[i] = *v;
-    }
-    return out;
+        return std::move(out);
+    });
 }
 
 auto walsh_hadamard(std::span<const double> x) -> Result<RVector> {
@@ -942,37 +923,37 @@ auto fractional_fourier(std::span<const Complex> x, double order) -> Result<CVec
     const double unit = 1.0 / std::sqrt(static_cast<double>(n));
     CVector out(n);
     std::size_t used = 0;
-    for (std::size_t k = 0; k < vectors.size(); ++k) {
+    return try_for_each(std::views::iota(0UZ, vectors.size()), [&](std::size_t k) -> Result<void> {
         const RVector& v = vectors[k];
         if (v.empty()) {
-            continue;
+            return {};
         }
         ++used;
         // The order assigned to an eigenvector must be its eigenvalue under the dft.
         CVector as_complex(n);
         std::ranges::copy(v, as_complex.begin());
-        auto image = transform(std::move(as_complex), -1);
-        if (!image) {
-            return image;
-        }
-        for (std::size_t j = 0; j < n; ++j) {
-            if (std::abs((*image)[j] * unit - quarter_power(k) * v[j]) > 1e-8) {
-                return make_error<CVector>(MathError::not_implemented);
+        return transform(std::move(as_complex), -1).and_then([&](const auto& image) -> Result<void> {
+            for (std::size_t j = 0; j < n; ++j) {
+                if (std::abs(image[j] * unit - quarter_power(k) * v[j]) > 1e-8) {
+                    return make_error<void>(MathError::not_implemented);
+                }
             }
+            Complex projection{};
+            for (std::size_t j = 0; j < n; ++j) {
+                projection += v[j] * x[j];
+            }
+            projection *= std::polar(1.0, -0.5 * std::numbers::pi * a * static_cast<double>(k));
+            for (std::size_t j = 0; j < n; ++j) {
+                out[j] += projection * v[j];
+            }
+            return {};
+        });
+    }).and_then([&]() -> Result<CVector> {
+        if (used != n) {
+            return make_error<CVector>(MathError::not_implemented);
         }
-        Complex projection{};
-        for (std::size_t j = 0; j < n; ++j) {
-            projection += v[j] * x[j];
-        }
-        projection *= std::polar(1.0, -0.5 * std::numbers::pi * a * static_cast<double>(k));
-        for (std::size_t j = 0; j < n; ++j) {
-            out[j] += projection * v[j];
-        }
-    }
-    if (used != n) {
-        return make_error<CVector>(MathError::not_implemented);
-    }
-    return checked(std::move(out));
+        return checked(std::move(out));
+    });
 }
 
 auto nufft_type1(std::span<const double> points, std::span<const Complex> strengths,
@@ -992,27 +973,26 @@ auto nufft_type1(std::span<const double> points, std::span<const Complex> streng
     CVector factor(modes, Complex{1.0, 0.0});
     const auto lowest = -static_cast<std::int64_t>(modes / 2);
     const auto size = static_cast<std::int64_t>(g.size);
-    for (std::size_t p = 0; p < g.terms; ++p) {
+    return try_for_each(std::views::iota(0UZ, g.terms), [&](std::size_t p) -> Result<void> {
         CVector grid(g.size);
         for (std::size_t j = 0; j < points.size(); ++j) {
             grid.at(g.nearest[j]) += weighted[j];
             weighted[j] *= g.offset[j] / static_cast<double>(p + 1);
         }
-        auto spectrum = transform(std::move(grid), -1);
-        if (!spectrum) {
-            return make_error<NonUniformResult>(spectrum.error());
+        return transform(std::move(grid), -1).transform([&](const auto& spectrum) {
+            for (std::size_t i = 0; i < modes; ++i) {
+                const std::int64_t m = lowest + static_cast<std::int64_t>(i);
+                out.values[i] += factor[i] * spectrum.at(static_cast<std::size_t>((m + size) % size));
+                factor[i] *= Complex{0.0, -static_cast<double>(m) / g.half};
+            }
+        });
+    }).and_then([&]() -> Result<NonUniformResult> {
+        out.error_bound = nufft_bound(g, modes, magnitude_sum(strengths));
+        if (!all_finite(out.values) || !finite(out.error_bound)) {
+            return make_error<NonUniformResult>(MathError::overflow);
         }
-        for (std::size_t i = 0; i < modes; ++i) {
-            const std::int64_t m = lowest + static_cast<std::int64_t>(i);
-            out.values[i] += factor[i] * spectrum->at(static_cast<std::size_t>((m + size) % size));
-            factor[i] *= Complex{0.0, -static_cast<double>(m) / g.half};
-        }
-    }
-    out.error_bound = nufft_bound(g, modes, magnitude_sum(strengths));
-    if (!all_finite(out.values) || !finite(out.error_bound)) {
-        return make_error<NonUniformResult>(MathError::overflow);
-    }
-    return out;
+        return std::move(out);
+    });
 }
 
 auto nufft_type2(std::span<const Complex> coefficients, std::span<const double> points)
@@ -1033,27 +1013,26 @@ auto nufft_type2(std::span<const Complex> coefficients, std::span<const double> 
     RVector power(points.size(), 1.0);
     const auto lowest = -static_cast<std::int64_t>(modes / 2);
     const auto size = static_cast<std::int64_t>(g.size);
-    for (std::size_t p = 0; p < g.terms; ++p) {
+    return try_for_each(std::views::iota(0UZ, g.terms), [&](std::size_t p) -> Result<void> {
         CVector grid(g.size);
         for (std::size_t i = 0; i < modes; ++i) {
             const std::int64_t m = lowest + static_cast<std::int64_t>(i);
             grid.at(static_cast<std::size_t>((m + size) % size)) = weighted[i];
             weighted[i] *= Complex{0.0, static_cast<double>(m) / g.half};
         }
-        auto values = transform(std::move(grid), 1);
-        if (!values) {
-            return make_error<NonUniformResult>(values.error());
+        return transform(std::move(grid), 1).transform([&](const auto& values) {
+            for (std::size_t j = 0; j < points.size(); ++j) {
+                out.values[j] += power[j] * values.at(g.nearest[j]);
+                power[j] *= g.offset[j] / static_cast<double>(p + 1);
+            }
+        });
+    }).and_then([&]() -> Result<NonUniformResult> {
+        out.error_bound = nufft_bound(g, modes, magnitude_sum(coefficients));
+        if (!all_finite(out.values) || !finite(out.error_bound)) {
+            return make_error<NonUniformResult>(MathError::overflow);
         }
-        for (std::size_t j = 0; j < points.size(); ++j) {
-            out.values[j] += power[j] * values->at(g.nearest[j]);
-            power[j] *= g.offset[j] / static_cast<double>(p + 1);
-        }
-    }
-    out.error_bound = nufft_bound(g, modes, magnitude_sum(coefficients));
-    if (!all_finite(out.values) || !finite(out.error_bound)) {
-        return make_error<NonUniformResult>(MathError::overflow);
-    }
-    return out;
+        return std::move(out);
+    });
 }
 
 auto circular_convolution(std::span<const double> a, std::span<const double> b) -> Result<RVector> {
@@ -1063,11 +1042,7 @@ auto circular_convolution(std::span<const double> a, std::span<const double> b) 
     if (a.size() != b.size()) {
         return make_error<RVector>(MathError::domain_error);
     }
-    auto c = cyclic(a, b, a.size(), false);
-    if (!c) {
-        return make_error<RVector>(c.error());
-    }
-    return real_parts(*c, a.size());
+    return cyclic(a, b, a.size(), false).and_then([&](const auto& c) -> Result<RVector> { return real_parts(c, a.size()); });
 }
 
 auto circular_correlation(std::span<const double> a, std::span<const double> b) -> Result<RVector> {
@@ -1077,11 +1052,7 @@ auto circular_correlation(std::span<const double> a, std::span<const double> b) 
     if (a.size() != b.size()) {
         return make_error<RVector>(MathError::domain_error);
     }
-    auto c = cyclic(a, b, a.size(), true);
-    if (!c) {
-        return make_error<RVector>(c.error());
-    }
-    return real_parts(*c, a.size());
+    return cyclic(a, b, a.size(), true).and_then([&](const auto& c) -> Result<RVector> { return real_parts(c, a.size()); });
 }
 
 auto correlation(std::span<const double> a, std::span<const double> b) -> Result<RVector> {
@@ -1089,11 +1060,7 @@ auto correlation(std::span<const double> a, std::span<const double> b) -> Result
         return make_error<RVector>(*bad);
     }
     const RVector reversed(b.rbegin(), b.rend());
-    auto c = convolve(a, reversed);
-    if (!c) {
-        return c;
-    }
-    return checked(std::move(*c));
+    return convolve(a, reversed).and_then([&](auto c) -> Result<RVector> { return checked(std::move(c)); });
 }
 
 auto overlap_add(std::span<const double> x, std::span<const double> h, std::size_t block)
