@@ -406,6 +406,7 @@ multiple_gamma: Algebra
 euler_products: Number theory
 mittag_leffler: Complex analysis
 blaschke_maps: Complex analysis
+entire_growth: Complex analysis
 clifford_calculus: Algebra
 clifford_versors: Algebra
 weyl_algebra: Algebra

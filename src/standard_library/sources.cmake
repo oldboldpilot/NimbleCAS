@@ -70,6 +70,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_eigensolve.cpp
   src/standard_library/bind_elliptic_functions.cpp
   src/standard_library/bind_elliptic_integrals.cpp
+  src/standard_library/bind_entire_growth.cpp
   src/standard_library/bind_error_integrals.cpp
   src/standard_library/bind_eta_quotients.cpp
   src/standard_library/bind_euler_products.cpp
@@ -351,6 +352,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_eigensolve
   nimblecas_elliptic_functions
   nimblecas_elliptic_integrals
+  nimblecas_entire_growth
   nimblecas_error_integrals
   nimblecas_eta_quotients
   nimblecas_euler_products

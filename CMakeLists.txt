@@ -544,6 +544,15 @@ target_link_libraries(nimblecas_blaschke_maps
   PUBLIC  nimblecas_core std_module
   PRIVATE nimblecas_certified_roots)
 
+# ---- nimblecas.entire_growth : the order, type, genus and exponent of convergence of an entire function, exactly ----
+add_library(nimblecas_entire_growth ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_entire_growth PUBLIC
+  FILE_SET CXX_MODULES FILES src/entire_growth/entire_growth.cppm)
+target_sources(nimblecas_entire_growth PRIVATE src/entire_growth/entire_growth.cpp)
+target_link_libraries(nimblecas_entire_growth
+  PUBLIC nimblecas_bigrational nimblecas_bigratpoly nimblecas_symbolic nimblecas_core std_module
+  PRIVATE nimblecas_bigint nimblecas_simplify nimblecas_expr_operators)
+
 # ---- nimblecas.quantum : exact non-commutative operator algebra (§7.15) ----
 add_library(nimblecas_quantum ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_quantum PUBLIC
@@ -3947,6 +3956,12 @@ target_link_libraries(cayley_dickson_tests
           nimblecas_core nimblecas_testing std_module)
 add_test(NAME cayley_dickson_tests COMMAND cayley_dickson_tests)
 
+add_executable(entire_growth_tests tests/entire_growth_tests.cpp)
+target_link_libraries(entire_growth_tests
+  PRIVATE nimblecas_entire_growth nimblecas_bigint nimblecas_bigrational nimblecas_bigratpoly nimblecas_symbolic nimblecas_expr_operators
+          nimblecas_core nimblecas_testing std_module)
+add_test(NAME entire_growth_tests COMMAND entire_growth_tests)
+
 add_executable(blaschke_maps_tests tests/blaschke_maps_tests.cpp)
 target_link_libraries(blaschke_maps_tests
   PRIVATE nimblecas_blaschke_maps 
@@ -6423,6 +6438,7 @@ nimblecas_add_fuzz(multiple_gamma nimblecas_special)
 nimblecas_add_fuzz(euler_products nimblecas_special)
 nimblecas_add_fuzz(mittag_leffler )
 nimblecas_add_fuzz(blaschke_maps )
+nimblecas_add_fuzz(entire_growth nimblecas_bigint nimblecas_bigrational nimblecas_bigratpoly nimblecas_symbolic nimblecas_expr_operators)
 nimblecas_add_fuzz(cayley_dickson nimblecas_fuzz_exact nimblecas_quaternion nimblecas_ratpoly nimblecas_bigrational nimblecas_bigint nimblecas_symbolic)
 nimblecas_add_fuzz(diffgeom nimblecas_tensor_algebra nimblecas_tensor nimblecas_diff
                    nimblecas_evalnum nimblecas_quadrature nimblecas_symbolic)
