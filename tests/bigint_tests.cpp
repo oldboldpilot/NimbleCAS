@@ -89,6 +89,15 @@ auto main() -> int {
                   t.expect(n.limbs() == std::vector<std::uint32_t>{2, 1} && BigInt::from_limbs({2, 1, 0}, true) == n, "2^32 + 2");
                   t.expect(BigInt{}.limbs().empty() && BigInt::from_limbs({0, 0}, true).sign() == 0, "zero has no sign");
               })
+        .test("powers_of_two",
+              [](TestContext& t) {
+                  const BigInt three = BigInt::from_i64(-3);
+                  const BigInt wide = BigInt::from_u64(2).pow(100).add(BigInt::from_i64(1));
+                  t.expect(three.shifted_left(1) == BigInt::from_i64(-6) && three.shifted_right(1) == BigInt::from_i64(-1) && three.shifted_right(2).is_zero(), "-3");
+                  t.expect(wide.shifted_right(100) == BigInt::from_i64(1) && wide.shifted_left(28).shifted_right(28) == wide && BigInt{}.shifted_left(99).is_zero(), "2^100 + 1");
+                  t.expect(BigInt{}.bit_length() == 0 && three.bit_length() == 2 && wide.bit_length() == 101 && BigInt::from_u64(~0ULL).bit_length() == 64, "bit_length");
+                  t.expect(BigInt{}.trailing_zeros() == 0 && wide.trailing_zeros() == 0 && BigInt::from_u64(2).pow(100).trailing_zeros() == 100 && BigInt::from_i64(-48).trailing_zeros() == 4, "trailing_zeros");
+              })
         .test("string_malformed",
               [](TestContext& t) {
                   const auto is_syntax = [&](std::string_view s, std::string_view what) {

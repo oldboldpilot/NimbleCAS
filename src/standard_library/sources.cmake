@@ -18,6 +18,8 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_bernoulli_polynomials.cpp
   src/standard_library/bind_bessel_complex_order.cpp
   src/standard_library/bind_bifurcation.cpp
+  src/standard_library/bind_big_ball.cpp
+  src/standard_library/bind_big_elementary.cpp
   src/standard_library/bind_bigcombinatorics.cpp
   src/standard_library/bind_bigeigen.cpp
   src/standard_library/bind_bigfactor.cpp
@@ -70,6 +72,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_eigensolve.cpp
   src/standard_library/bind_elliptic_functions.cpp
   src/standard_library/bind_elliptic_integrals.cpp
+  src/standard_library/bind_entire_growth.cpp
   src/standard_library/bind_error_integrals.cpp
   src/standard_library/bind_eta_quotients.cpp
   src/standard_library/bind_euler_products.cpp
@@ -272,6 +275,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_wavelet_design.cpp
   src/standard_library/bind_wavelets.cpp
   src/standard_library/bind_yieldcurve.cpp
+  src/standard_library/bind_zero_test.cpp
   src/standard_library/bind_zeta_functions.cpp
   src/standard_library/bind_ztransform.cpp
   src/standard_library/bindings.cpp
@@ -297,6 +301,8 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_bernoulli_polynomials
   nimblecas_bessel_complex_order
   nimblecas_bifurcation
+  nimblecas_big_ball
+  nimblecas_big_elementary
   nimblecas_bigalgnum
   nimblecas_bigcombinatorics
   nimblecas_bigeigen
@@ -352,6 +358,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_eigensolve
   nimblecas_elliptic_functions
   nimblecas_elliptic_integrals
+  nimblecas_entire_growth
   nimblecas_error_integrals
   nimblecas_eta_quotients
   nimblecas_euler_products
@@ -558,6 +565,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_wavelet_design
   nimblecas_wavelets
   nimblecas_yieldcurve
+  nimblecas_zero_test
   nimblecas_zeta_functions
   nimblecas_ztransform
 )

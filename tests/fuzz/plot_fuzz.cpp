@@ -274,6 +274,7 @@ auto contours_separate(std::int64_t seed, double level) -> fuzz::Verdict {
         return "refused";
     }
     std::size_t expected = 0;
+    std::size_t fewer = 0;  // the most lines of the cells with a saddle, which can only touch a corner
     for (std::size_t j = 0; j + 1 < g.rows; ++j) {
         for (std::size_t i = 0; i + 1 < g.columns; ++i) {
             const std::array<std::array<std::size_t, 2>, 4> c{{{i, j}, {i + 1, j}, {i + 1, j + 1}, {i, j + 1}}};
@@ -281,6 +282,7 @@ auto contours_separate(std::int64_t seed, double level) -> fuzz::Verdict {
                 continue;
             }
             std::size_t changes = 0;
+            std::vector<std::array<double, 2>> places;
             for (std::size_t k = 0; k < 4; ++k) {
                 const auto a = c.at(k);
                 const auto b = c.at((k + 1) % 4);
@@ -293,19 +295,50 @@ auto contours_separate(std::int64_t seed, double level) -> fuzz::Verdict {
                 const double t = (level - za) / (zb - za);
                 const double x = std::lerp(static_cast<double>(a[0]), static_cast<double>(b[0]), t);
                 const double y = std::lerp(static_cast<double>(a[1]), static_cast<double>(b[1]), t);
-                const bool found = std::ranges::any_of(*lines, [&](const Segment& line) {
-                    return std::ranges::any_of(line, [&](auto p) {
-                        return std::abs(p.x - x) < 1e-9 && std::abs(p.y - y) < 1e-9;
-                    });
-                });
-                if (!found) {
-                    return "a side that changes has no crossing";
-                }
+                places.push_back({x, y});
             }
-            expected += changes / 2;
+            // Two crossings at one corner, which is on the level, are no line.
+            if (changes == 2 && places.front() == places.back()) {
+                continue;
+            }
+            const auto crossed = [&](const std::array<double, 2>& place) {
+                return std::ranges::any_of(*lines, [&](const Segment& line) {
+                    return std::ranges::any_of(line, [&](auto p) { return std::abs(p.x - place[0]) < 1e-9 && std::abs(p.y - place[1]) < 1e-9; });
+                });
+            };
+            if (changes == 2 && !std::ranges::all_of(places, crossed)) {
+                return "a side that changes has no crossing";
+            }
+            expected += changes == 2 ? 1 : 0;
+            fewer += changes == 4 ? 2 : 0;
         }
     }
-    return holds(lines->size() == expected, "lines that no sides account for");
+    return holds(lines->size() >= expected && lines->size() <= expected + fewer, "lines that no sides account for");
+}
+
+// The last bits of the values do not change a byte of the picture, also where values are on a level.
+auto last_bits_do_not_count(std::int64_t seed) -> fuzz::Verdict {
+    fuzz::Source s(static_cast<std::uint64_t>(seed));
+    std::array<double, 5> c{};
+    std::ranges::generate(c, [&] { return static_cast<double>(s.below(5)) - 2.0; });
+    if (std::ranges::all_of(c, [](double v) { return v == 0.0; })) {
+        return fuzz::skip();  // nothing but 0: then values of 1e-16 are not small
+    }
+    // On this grid the values are multiples of 1/16, so that many are on the levels.
+    const auto f = [&](double x, double y) { return c[0] * x * x + c[1] * y * y + c[2] * x * y + c[3] * x + c[4]; };
+    const Grid g = sample_grid(f, -2, 2, -1, 1.5, 17, 11).value_or(Grid{});
+    Grid other = g;
+    std::ranges::for_each(other.values, [&](double& v) { v += (static_cast<double>(s.below(3)) - 1.0) * 2e-16 * std::max(1.0, std::abs(v)); });
+    const std::vector<double> levels{-2.0, -1.0, 0.0, 0.25, 1.0, 2.0};
+    const bool filled = s.chance(0.5);
+    const auto drawn = [&](const Grid& grid) {
+        Plot p({.width = 300, .height = 200});
+        return (filled ? p.filled_contour(grid, levels) : p.contour(grid, levels)).render().and_then([](const Scene& scene) { return graphics::to_svg(scene); });
+    };
+    const std::string a = drawn(g).value_or("");
+    const std::string b = drawn(other).value_or("");
+    const auto from = static_cast<std::size_t>(std::max<std::ptrdiff_t>(std::ranges::mismatch(a, b).in1 - a.begin() - 40, 0));
+    return a == b ? fuzz::pass() : fuzz::Verdict{std::format("{}: {} and {}", filled ? "bands" : "lines", a.substr(from, 80), b.substr(from, 80))};
 }
 
 auto curves(std::int64_t seed, double a, double width) -> fuzz::Verdict {
@@ -408,11 +441,22 @@ auto main() -> int {
                           .transform([](const Grid& g) { return g.values.size(); });
                   },
                   reals, reals, fuzz::integers(0, 500))
+        .law("last_bits_do_not_count", last_bits_do_not_count, seeds)
         .function("contour_lines",
                   [](double level) {
                       return contour_lines(Grid{0, 1, 0, 1, 2, 2, {1, -1, -1, 1}}, level).transform([](auto l) { return l.size(); });
                   },
                   fuzz::any_real())
+        .function("day_number",
+                  [](std::int64_t day) {
+                      // The day after the day before, by the calendar of the standard library.
+                      const std::chrono::year_month_day d{std::chrono::sys_days{std::chrono::days{day}}};
+                      const auto text = std::format("{:04}-{:02}-{:02}", static_cast<int>(d.year()), static_cast<unsigned>(d.month()), static_cast<unsigned>(d.day()));
+                      return holds(day_number(text) == static_cast<double>(day), text);
+                  },
+                  fuzz::integers(-700'000, 2'900'000))
+        .function("day_numbers", [](const std::string& s) { return day_numbers(std::vector{s, std::string{"2000-01-01"}}).transform([](const auto& v) { return v.size(); }); },
+                  fuzz::mixed(fuzz::any_string(20), fuzz::one_of(std::vector<std::string>{"1999-12-31", "2024-02-29 23:59"}), 0.3))
         .function("polar_page",
                   [](double reach, double width) {
                       return polar_page(reach, {.width = width}).transform([](const PolarPage& p) { return p.at(1.0, p.outer).x; });

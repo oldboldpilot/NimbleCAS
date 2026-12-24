@@ -56,7 +56,7 @@ The symbolic chain (`core → symbolic → {simplify, cache} → diff → vector
 | Module | Reference | Summary |
 | :--- | :--- | :--- |
 | `nimblecas.core` | [core.md](reference/core.md) | `MathError`/`Result`, `make_error`, the helpers `try_transform`, `try_fold` and `zip_results`, `CowPtr<T>`, `cache_line_size`. |
-| `nimblecas.filter` | [filter.md](reference/filter.md) | Binary Fuse Filters (`BinaryFuse8`, `BinaryFuse16`) for $O(1)$ negative rejection and `predefined_function_filter()`. |
+| `nimblecas.filter` | [filter.md](reference/filter.md) | Membership filters: binary fuse and xor filters for fixed sets, a cuckoo filter for sets that change. |
 | `nimblecas.mvpoly` | [mvpoly.md](reference/mvpoly.md) | Sparse multivariate polynomials over $\mathbb{Q}[x_1,\dots,x_n]$ (`MvPoly`), exact division, and recursive Primitive PRS `mvgcd`. |
 | `nimblecas.mvresultant` | [mvresultant.md](reference/mvresultant.md) | Multivariate polynomials in one chosen variable: coefficient lists, pseudo-division, contents, Ducos subresultants, resultants and discriminants over $\mathbb{Q}$. |
 | `nimblecas.plugin` | [plugin.md](reference/plugin.md) | Thread-safe Dependency Injection (`PluginRegistry`, `IPlugin`) and RAII dynamic shared-library loader (`DynamicPlugin`) for decoupled, dynamically linked module plugins. |
@@ -218,6 +218,8 @@ The wide-arithmetic tower — lifting the `int64` overflow ceiling (`int64 Ratio
 | `nimblecas.bigrational` | [bigrational.md](reference/bigrational.md) | Exact unbounded rational `num`/`den` over `BigInt`, gcd-reduced with `den > 0`; infallible add/sub/mul, guarded divide/reciprocal/pow. |
 | `nimblecas.bigdecimal` | [bigdecimal.md](reference/bigdecimal.md) | Exact base-10 scaled decimal (`BigInt` unscaled + `int32` scale) — the money type & boundary quantizer: semantic scale (`2.50` ≠ `2.5` by representation, `==` by value), seven explicit `Rounding` modes, no ambient context, `divide_exact` → `inexact` on non-terminating quotients. |
 | `nimblecas.bigfloat` | [bigfloat.md](reference/bigfloat.md) | Arbitrary-precision software binary float on a `BigInt` mantissa; correctly-rounded add/mul/div/sqrt with guard/round/sticky ties-to-even. |
+| `nimblecas.big_ball` | [big_ball.md](reference/big_ball.md) | Real numbers of any precision with a bound of their error, and the elementary functions of them. |
+| `nimblecas.big_elementary` | [big_elementary.md](reference/big_elementary.md) | The elementary functions of a complex number, powers, products and quotients to any number of bits, each part correctly rounded. |
 | `nimblecas.fixed_integer` | [fixed_integer.md](reference/fixed_integer.md) | Unsigned integers of a fixed number of 64-bit words, without heap memory. |
 | `nimblecas.widefloat` | [widefloat.md](reference/widefloat.md) | Real and complex numbers of 512 bits with elementary functions and Gamma. |
 | `nimblecas.doubledouble` | [doubledouble.md](reference/doubledouble.md) | ~106-bit extended-precision float via error-free transforms; SIMD-batched `dd_sum`/`dd_dot`/`dd_poly` with bit-identical scalar == SIMD. |
@@ -317,6 +319,7 @@ Reasoning & algorithmics (search / logic / constraints on the `parallel` runtime
 | `nimblecas.thermofluid` | [thermofluid.md](reference/thermofluid.md) | Thermofluid properties (ideal gases and mixtures, saturated water and steam, moist air, heat exchanger effectiveness) and lumped gas, water, tank and exchanger components on `nimblecas.simulation`; saturation only for water, no choking or condensation. |
 | `nimblecas.modelica` | [modelica.md](reference/modelica.md) | Import of a small stated subset of Modelica (connectors, models with parameters, variables, equations and `connect`) into `nimblecas.simulation` models; everything else is refused with its line. |
 | `nimblecas.tensor_algebra` | [tensor_algebra.md](reference/tensor_algebra.md) | Tensor fields of any rank: algebra, curvature, covariant and Lie derivatives, changes of coordinates, three-valued zero test. |
+| `nimblecas.zero_test` | [zero_test.md](reference/zero_test.md) | A three-valued (zero / nonzero / undecided) exact-or-rigorous zero test for expressions: a normal-form proof over the square-root, trigonometric and exponential tower (radicals canonicalised, multiple angles folded), a rigorous-enclosure proof of nonzero, and numerical evidence when undecided. |
 | `nimblecas.diffgeom` | [diffgeom.md](reference/diffgeom.md) | Differential geometry of parametrized curves and surfaces. |
 | `nimblecas.angular_momentum` | [angular_momentum.md](reference/angular_momentum.md) | Exact Clebsch-Gordan, 3j, 6j and 9j coefficients, Gaunt integrals, rotation matrices, Lande factors. |
 | `nimblecas.quantum_states` | [quantum_states.md](reference/quantum_states.md) | Quantum states of finite dimension: density matrices, entropies, channels, entanglement measures, Lindblad evolution, fermions and bosons on modes, Dirac matrices and relativistic hydrogen. |
@@ -421,6 +424,7 @@ Additional linear algebra, numerics & simulation:
 | `nimblecas.conformal_maps` | [conformal_maps.md](reference/conformal_maps.md) | Moebius maps and the Riemann sphere, exact; the maps of Joukowski and of Schwarz and Christoffel. |
 | `nimblecas.analytic_continuation` | [analytic_continuation.md](reference/analytic_continuation.md) | Continuation along paths, branch cuts, monodromy of algebraic functions. |
 | `nimblecas.infinite_products` | [infinite_products.md](reference/infinite_products.md) | Infinite products: closed forms, values, the products of Euler, Weierstrass and Blaschke. |
+| `nimblecas.entire_growth` | [entire_growth.md](reference/entire_growth.md) | Order, type, genus and exponent of convergence of entire functions, decided exactly from an expression, its coefficients or its zeros. |
 | `nimblecas.euler_products` | [euler_products.md](reference/euler_products.md) | Euler products over the primes: the prime zeta function, constants of Mertens, twin primes, Artin, Landau-Ramanujan. |
 | `nimblecas.mittag_leffler` | [mittag_leffler.md](reference/mittag_leffler.md) | Partial-fraction expansions of meromorphic functions with given principal parts. |
 | `nimblecas.blaschke_maps` | [blaschke_maps.md](reference/blaschke_maps.md) | Finite Blaschke products as maps of the disc, the Pick matrix, the theorem of Nevanlinna and Pick. |

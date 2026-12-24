@@ -56,7 +56,7 @@ auto widen(double lo, double hi, ScaleKind scale) -> std::pair<double, double> {
         return {lo, hi};
     }
     const double middle = 0.5 * lo + 0.5 * hi;
-    const double pad = std::max(std::abs(middle) * (hi == lo ? 0.5 : 1e-8), 1e-290);
+    const double pad = std::max(std::abs(middle) * (hi - lo <= 1e-12 * size ? 0.5 : 1e-8), 1e-290);
     const double half = std::abs(middle) < 1e-290 ? 1.0 : pad;
     return {std::max(middle - half, -1e300), std::min(middle + half, 1e300)};
 }
@@ -883,10 +883,12 @@ public:
             return;
         }
         std::vector<double> edges{bar_.lo};
-        std::ranges::copy_if(levels, std::back_inserter(edges), [&](double v) { return v > bar_.lo && v < bar_.hi; });
+        const double slack = 1e-12 * (bar_.hi - bar_.lo);  // a level at an end of the range, up to rounding, is no edge of its own
+        std::ranges::copy_if(levels, std::back_inserter(edges), [&](double v) { return v > bar_.lo + slack && v < bar_.hi - slack; });
         edges.push_back(bar_.hi);
+        const Grid grid = settled(l.grid, edges);
         for (const auto& [low, high] : edges | std::views::adjacent<2>) {
-            band(l.grid, low, high);
+            band(grid, low, high);
         }
     }
     auto band(const Grid& g, double low, double high) -> void {
@@ -929,8 +931,14 @@ public:
                     add({c.begin(), c.end()});
                     continue;
                 }
-                const Corner centre{{0.5 * c[0].at.x + 0.5 * c[2].at.x, 0.5 * c[0].at.y + 0.5 * c[2].at.y},
-                                    0.25 * c[0].z + 0.25 * c[1].z + 0.25 * c[2].z + 0.25 * c[3].z};
+                Corner centre{{0.5 * c[0].at.x + 0.5 * c[2].at.x, 0.5 * c[0].at.y + 0.5 * c[2].at.y},
+                              0.25 * c[0].z + 0.25 * c[1].z + 0.25 * c[2].z + 0.25 * c[3].z};
+                for (const double level : {low, high}) {
+                    // On the level up to rounding, as settled() has it for the corners.
+                    if (std::abs(centre.z - level) <= 1e-12 * (most.z - least.z) + 1e-15 * std::abs(level)) {
+                        centre.z = level;
+                    }
+                }
                 for (std::size_t k = 0; k < 4; ++k) {
                     const std::size_t n = (k + 1) % 4;
                     add({c.at(k), c.at(n), centre});

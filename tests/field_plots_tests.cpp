@@ -74,6 +74,15 @@ auto field_sheet() -> Sheet {
     return out;
 }
 
+// Not z * z: the libraries round a product of complex numbers differently, and on the diagonals, where the real part is
+// 0, the lines of the net then join in another order. Each square is rounded on its own, so that they cancel.
+auto square(Complex z) -> Complex {
+    const double a = z.real() * z.real();
+    const double b = z.imag() * z.imag();
+    const double c = z.real() * z.imag();
+    return {a - b, c + c};
+}
+
 auto complex_sheet() -> Sheet {
     const ComplexFunction f = [](Complex z) { return (z * z - 1.0) / (z * z + 1.0); };
     // Not symmetric: on a grid point where f is 0 or 1 by symmetry the last bit would choose the side of a line.
@@ -100,7 +109,7 @@ auto complex_sheet() -> Sheet {
     out.emplace_back("array", complex_array_plot(table, page("a table of complex numbers")));
     out.emplace_back("modulus", complex_contour_plot(f, around, ComplexPart::log_modulus, {}, true, page("bands of log |f|")));
     out.emplace_back("argument", complex_contour_plot(f, around, ComplexPart::argument, {-2.5, -2, -1.5, -1, -0.5, 0, 0.5, 1, 1.5, 2, 2.5, 3}, false, page("lines of arg f")));
-    out.emplace_back("net", conformal_net_plot([](Complex z) { return z * z; }, around, 16, page("lines of Re z^2 and Im z^2")));
+    out.emplace_back("net", conformal_net_plot(square, around, 16, page("lines of Re z^2 and Im z^2")));
     auto map = page("a net under exp");
     map.true_shape = true;
     out.emplace_back("map", conformal_map_plot([](Complex z) { return std::exp(z); }, {-1, 1, -2.5, 2.5}, 13, map));
