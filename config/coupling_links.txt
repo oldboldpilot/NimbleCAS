@@ -6,7 +6,7 @@ nimblecas.bigfloat nimblecas.bigint the mantissa is a BigInt
 nimblecas.bigrational nimblecas.bigint numerator and denominator are BigInt, as members and as results
 nimblecas.clifford_algebra nimblecas.hypercomplex.signature an algebra is made from a Signature; that interface is this one struct and imports nothing
 nimblecas.complex_expressions nimblecas.tensor_algebra.zero its functions give a Proof; that interface knows no tensors
-nimblecas.distributions nimblecas.rng to split
+nimblecas.distributions nimblecas.rng every distribution draws with a member function, a virtual one, that takes an Rng
 nimblecas.fuzz_exact.ratpoly nimblecas.fuzz_exact.rational exported again: a polynomial is drawn from its coefficients
 nimblecas.fuzz_graphs nimblecas.railway its template `checked` is made of the railway; a part for it was tried and compiles more, not less
 nimblecas.library.bigrational nimblecas.bigrational the part exists to convert this type; only those who convert it import the part
