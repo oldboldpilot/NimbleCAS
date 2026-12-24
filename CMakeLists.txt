@@ -1490,6 +1490,15 @@ target_link_libraries(nimblecas_control_design
   PRIVATE nimblecas_bigrational nimblecas_bigratpoly nimblecas_simplify nimblecas_expand
           nimblecas_diff nimblecas_evalnum nimblecas_odesolve)
 
+# ---- nimblecas.robust_control : H2 and H-infinity design with direct terms, structured singular value ----
+add_library(nimblecas_robust_control ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_robust_control PUBLIC
+  FILE_SET CXX_MODULES FILES src/robust_control/robust_control.cppm)
+target_sources(nimblecas_robust_control PRIVATE src/robust_control/synthesis.cpp src/robust_control/mu.cpp)
+target_link_libraries(nimblecas_robust_control
+  PUBLIC nimblecas_linear_systems nimblecas_dense_matrix nimblecas_core std_module
+  PRIVATE nimblecas_railway nimblecas_control_design nimblecas_eigensolve nimblecas_conic_programming)
+
 # ---- nimblecas.simulation : component and block models, index reduction, events ----
 add_library(nimblecas_tape ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_tape PUBLIC FILE_SET CXX_MODULES FILES src/tape/tape.cppm)
@@ -7537,6 +7546,10 @@ add_test(NAME linear_systems_tests COMMAND linear_systems_tests)
 nimblecas_add_fuzz(linear_systems nimblecas_evalnum nimblecas_bigrational nimblecas_bigratpoly
                    nimblecas_bigmatrix nimblecas_symbolic)
 
+add_executable(robust_control_tests tests/robust_control_tests.cpp)
+target_link_libraries(robust_control_tests
+  PRIVATE nimblecas_robust_control nimblecas_linear_systems nimblecas_dense_matrix nimblecas_railway nimblecas_core nimblecas_testing std_module)
+add_test(NAME robust_control_tests COMMAND robust_control_tests)
 add_executable(control_design_tests tests/control_design_tests.cpp)
 target_link_libraries(control_design_tests
   PRIVATE nimblecas_control_design nimblecas_linear_systems nimblecas_evalnum nimblecas_symbolic
@@ -7555,6 +7568,7 @@ nimblecas_add_fuzz(jit nimblecas_symbolic nimblecas_evalnum)
 nimblecas_add_fuzz(qr_updates nimblecas_qr_updates nimblecas_dense_matrix)
 nimblecas_add_fuzz(hybrid_automata nimblecas_hybrid_automata nimblecas_simulation nimblecas_symbolic nimblecas_railway)
 nimblecas_add_fuzz(cosimulation nimblecas_cosimulation nimblecas_simulation nimblecas_symbolic nimblecas_linear_systems nimblecas_railway)
+nimblecas_add_fuzz(robust_control nimblecas_robust_control nimblecas_linear_systems nimblecas_dense_matrix nimblecas_railway)
 nimblecas_add_fuzz(celestial nimblecas_symbolic nimblecas_ratpoly nimblecas_powerseries nimblecas_vectorcalc nimblecas_bigrational nimblecas_dynamics nimblecas_mechanics nimblecas_evalnum nimblecas_railway)
 nimblecas_add_fuzz(probdist nimblecas_symbolic nimblecas_complex_expressions nimblecas_evalnum nimblecas_quadrature nimblecas_railway)
 nimblecas_add_fuzz(exotics nimblecas_pricing nimblecas_quadrature nimblecas_railway)
