@@ -51,14 +51,16 @@ auto same(const Equation& e, const Point& start, double z, const Equation& other
     }
     const Point u = back(b->end);
     const Point v = back(c->end);
-    // The way back may enlarge the rounding of the end too.
-    const Point r = back({b->end.z, b->end.value * (1.0 + kChange), b->end.derivative * (1.0 - kChange)});
+    // The way back may enlarge the rounding of the end too. Of the value and of the slope alone, because the effects
+    // of both together can cancel.
+    const Point r = back({b->end.z, b->end.value * (1.0 + kChange), b->end.derivative});
+    const Point q = back({b->end.z, b->end.value, b->end.derivative * (1.0 + kChange)});
     const double loss = 0x1p-19;
-    const double value_error = loss * (std::abs(u.value - v.value) + std::abs(u.value - r.value)) + 1e-13 * std::abs(u.value);
-    const double slope_error = loss * (std::abs(u.derivative - v.derivative) + std::abs(u.derivative - r.derivative)) + 1e-13 * std::abs(u.derivative) + 1e-13 * u.value * u.value;
+    const double value_error = loss * (std::abs(u.value - v.value) + std::abs(u.value - r.value) + std::abs(u.value - q.value)) + 1e-13 * std::abs(u.value);
+    const double slope_error = loss * (std::abs(u.derivative - v.derivative) + std::abs(u.derivative - r.derivative) + std::abs(u.derivative - q.derivative)) + 1e-13 * std::abs(u.derivative) + 1e-13 * u.value * u.value;
     // When the change of the start changes the end by more than a little, twice the change is not twice the effect: the
     // start is next to a pole, and its rounding has lost the solution.
-    if (std::abs(u.value - v.value) > 0x1p-7 * (1.0 + std::abs(u.value)) || std::abs(u.value - r.value) > 0x1p-7 * (1.0 + std::abs(u.value))) {
+    if (std::abs(u.value - v.value) > 0x1p-7 * (1.0 + std::abs(u.value)) || std::abs(u.value - r.value) + std::abs(u.value - q.value) > 0x1p-7 * (1.0 + std::abs(u.value))) {
         return fuzz::skip();
     }
     const bool close = std::abs(a->end.value - u.value) <= value_error && std::abs(a->end.derivative - u.derivative) <= slope_error;
@@ -103,20 +105,22 @@ auto second(double alpha, double z0, double w, double slope, double z) -> fuzz::
     const Equation e{2, alpha, 0.0, 0.0, 0.0};
     const Point p{z0, w, slope};
     const auto minus = [&] { return same(e, p, z, {2, -alpha, 0.0, 0.0, 0.0}, negated(p), z, negated, "-alpha"); };
-    // T^- of the solution for alpha + 1 is the solution for alpha.
-    const auto up = [](double a, const Point& q) {
-        const double d = 2.0 * q.value * q.value + 2.0 * q.derivative + q.z;
-        const double second_derivative = 2.0 * q.value * q.value * q.value + q.z * q.value + a;
-        const double c = 2.0 * a + 1.0;
-        return Point{q.z, -q.value - c / d, -q.derivative + c * (4.0 * q.value * q.derivative + 2.0 * second_derivative + 1.0) / (d * d)};
+    // T^- of the solution for alpha + 1 is the solution for alpha. With side = 1 the way up from a, with side = -1
+    // the way down. In wide numbers, because next to a pole terms of w^3 cancel.
+    const auto turned = [](double a, double side, const Point& q) {
+        const WideReal z_{q.z};
+        const WideReal w_{q.value};
+        const WideReal slope_{q.derivative};
+        const WideReal sign{side};
+        const WideReal twice{2.0};
+        const WideReal d = twice * w_ * w_ + sign * twice * slope_ + z_;
+        const WideReal second_derivative = twice * w_ * w_ * w_ + z_ * w_ + WideReal{a};
+        const WideReal c = twice * WideReal{a} + sign;
+        const WideReal numerator = twice * twice * w_ * slope_ + sign * twice * second_derivative + WideReal{1.0};
+        return Point{q.z, (-w_ - c / d).to_double(), (-slope_ + c * numerator / (d * d)).to_double()};
     };
-    const auto down = [&](const Point& q) {
-        const double a = alpha + 1.0;
-        const double d = 2.0 * q.value * q.value - 2.0 * q.derivative + q.z;
-        const double second_derivative = 2.0 * q.value * q.value * q.value + q.z * q.value + a;
-        const double c = 2.0 * a - 1.0;
-        return Point{q.z, -q.value - c / d, -q.derivative + c * (4.0 * q.value * q.derivative - 2.0 * second_derivative + 1.0) / (d * d)};
-    };
+    const auto up = [&](double a, const Point& q) { return turned(a, 1.0, q); };
+    const auto down = [&](const Point& q) { return turned(alpha + 1.0, -1.0, q); };
     const auto shifted = [&] { return same(e, p, z, {2, alpha + 1.0, 0.0, 0.0, 0.0}, up(alpha, p), z, down, "alpha + 1"); };
     return one_of(slope, [&] { return composed(e, p, z); }, minus, shifted);
 }

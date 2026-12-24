@@ -2,7 +2,7 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/laplace/laplace.cppm`
+Source: `src/laplace/laplace.cppm`, `src/laplace/laplace.cpp`
 
 A **table-driven** symbolic Laplace transform (ROADMAP §7.6). Given `f(t)`,
 `laplace_transform` computes the image `F(s) = L{f(t)}` by recognising a small

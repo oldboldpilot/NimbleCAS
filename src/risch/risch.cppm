@@ -38,7 +38,12 @@ export namespace nimblecas {
 enum class IntegralKind : std::uint8_t {
     elementary,        // an elementary antiderivative was found and verified
     special_function,  // no elementary one, but one using erf/erfi/Ei/li/Si/Ci/Shi/Chi/dilog, verified
-    nonelementary,     // proved to have no antiderivative among the elementary and the above functions
+    // PROVED (by Liouville's theorem, through the polynomial Risch differential equation) to have no
+    // antiderivative that is an elementary function. It may still have one of the named special
+    // functions -- e.g. int e^{x^2} is non-elementary yet equals (sqrt(pi)/2) erfi(x) -- in which
+    // case `integrate` returns that special-function form and `integral_class` says special_function;
+    // nonelementary is reported only when no special-function form was found either.
+    nonelementary,
     unknown,           // outside the scope above; neither built nor refuted
 };
 
@@ -49,10 +54,12 @@ enum class IntegralKind : std::uint8_t {
 [[nodiscard]] auto risch_integrate(const Expr& f, std::string_view var) -> Result<Expr>;
 
 // How f integrates: `elementary` / `special_function` when `integrate` builds and verifies an
-// antiderivative of that kind, `nonelementary` for the recognised non-elementary forms
-// (int e^{q} with q a polynomial of degree >= 2 and no polynomial solution of the Risch equation
-// that is not a quadratic error-function case, int e^{a x}/(x - r), int 1/ln(x), int sin(a x)/x and
-// the like), and `unknown` otherwise. Errors only on a malformed integrand.
+// antiderivative of that kind; `nonelementary` when f is an exponential int p(x) e^{q(x)} with q a
+// polynomial for which the polynomial Risch differential equation proves no elementary antiderivative
+// exists and no special-function form was found (so int e^{x^3} is nonelementary, while int e^{x^2}
+// is special_function because the erfi form is found); and `unknown` otherwise. This is a decision
+// only over the class the module covers, not over all elementary functions. Errors only on a
+// malformed integrand (an empty variable).
 [[nodiscard]] auto integral_class(const Expr& f, std::string_view var) -> Result<IntegralKind>;
 
 // The polynomial solution y of the Risch differential equation y' + coefficient * y = rhs, where

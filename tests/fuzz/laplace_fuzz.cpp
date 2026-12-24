@@ -160,20 +160,23 @@ auto defining(const Ints& v) -> fuzz::Verdict {
         return fuzz::skip();
     }
     double want = 0.0;
+    double size = 1e-3;  // the errors of the parts add up, also where the parts cancel
+    const auto add = [&](double part) {
+        want += part;
+        size += std::abs(part);
+    };
     for (const Term& term : terms) {
         const auto start = static_cast<double>(std::max<std::int64_t>(term.k, 0));
         if (term.kind == 8) {
-            want += term.k >= 0 ? static_cast<double>(term.c) *
-                                      std::exp(-10.0 * static_cast<double>(term.k))
-                                : 0.0;
+            add(term.k >= 0 ? static_cast<double>(term.c) * std::exp(-10.0 * static_cast<double>(term.k)) : 0.0);
         } else if (term.kind == 7) {
-            want += integral(term, start);
+            add(integral(term, start));
         } else {
-            want += integral(term, 0.0);
+            add(integral(term, 0.0));
         }
     }
     const auto at = value(*got, "s", 10.0);
-    if (!at || std::abs(*at - want) > 1e-7 * (1e-3 + std::abs(want))) {
+    if (!at || std::abs(*at - want) > 1e-7 * size) {
         return std::format("transform {} and integral {}", at.value_or(0.0), want);
     }
     return fuzz::pass();

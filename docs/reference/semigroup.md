@@ -2,7 +2,7 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/semigroup/semigroup.cppm`
+Source: `src/semigroup/semigroup.cppm`, `src/semigroup/semigroup.cpp`
 
 Functional analysis and one-parameter operator semigroups, realized in the
 tractable **finite-dimensional** (matrix-operator) setting over the exact
@@ -128,7 +128,7 @@ each decided **exactly**.
 | :--- | :--- | :--- |
 | `sylvester_solve` | `auto sylvester_solve(const Matrix& a, const Matrix& b, const Matrix& c) -> Result<Matrix>` | Solves the Sylvester equation `A X + X B = C` exactly over `Q` by vectorization: with column-stacking `vec`, `(Iₙ ⊗ A + Bᵀ ⊗ Iₘ) vec(X) = vec(C)`, an `(mn)×(mn)` exact rational linear system. Requires `A` square (`m×m`), `B` square (`n×n`), and `C` of shape `m×n` (else `domain_error`). The system is singular — propagated as `domain_error` from the solve — **iff** `A` and `−B` share an eigenvalue (no unique solution). Overflow propagated. |
 | `lyapunov_equation` | `auto lyapunov_equation(const Matrix& a, const Matrix& c) -> Result<Matrix>` | The Lyapunov special case `B = Aᵀ`: solves `A X + X Aᵀ = C` exactly over `Q`. Requires `A` square (`n×n`) and `C` of shape `n×n` (else `domain_error`). Singular iff `A` and `−Aᵀ` share an eigenvalue (i.e. `λᵢ + λⱼ = 0` for some eigenvalues), propagated as `domain_error`. |
-| `variation_of_constants` | `auto variation_of_constants(const Matrix& a, const Matrix& u0, const std::vector<Matrix>& forcing, const Rational& t, std::int64_t terms) -> Result<Matrix>` | Variation of constants for `u' = A u + f(s), u(0) = u0` with polynomial forcing `f(s) = Σⱼ forcing[j] · sʲ` (each `forcing[j]` an `n×1` vector; an empty list means the homogeneous problem `f = 0`). Returns the closed form `u(t) = T(t) u0 + ∫₀^t T(t−s) f(s) ds`, every operator series truncated at `terms` terms. Exact **iff** `A` is nilpotent and `terms ≥` its index (then every series is finite and the integral is closed-form over `Q`); otherwise the honest exact-rational truncation. Requires `A` square (`n×n`), `u0` and each `forcing[j]` of shape `n×1`, and `terms ≥ 1` (else `domain_error`). Overflow propagated. (Exponential and other non-polynomial forcing are out of scope here — pass a polynomial or use the unevaluated form.) |
+| `variation_of_constants` | `auto variation_of_constants(const Matrix& a, const Matrix& u0, const std::vector<Matrix>& forcing, const Rational& t, std::int64_t terms) -> Result<Matrix>` | Variation of constants for `u' = A u + f(s), u(0) = u0` with polynomial forcing `f(s) = Σⱼ forcing[j] · sʲ` (each `forcing[j]` an `n×1` vector; an empty list means the homogeneous problem `f = 0`). Returns the closed form `u(t) = T(t) u0 + ∫₀^t T(t−s) f(s) ds`, every operator series truncated at `terms` terms. Exact **iff** `A` is nilpotent and `terms ≥` its index (then every series is finite, ends at its first zero term, and the integral is closed-form over `Q`); otherwise the honest exact-rational truncation. Requires `A` square (`n×n`), `u0` and each `forcing[j]` of shape `n×1`, and `terms ≥ 1` (else `domain_error`). Overflow propagated. (Exponential and other non-polynomial forcing are out of scope here — pass a polynomial or use the unevaluated form.) |
 
 ## Error model
 

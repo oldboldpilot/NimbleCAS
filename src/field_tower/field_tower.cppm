@@ -17,9 +17,10 @@ import nimblecas.core;
 
 export namespace nimblecas::field_tower {
 
-// a b, for nonnegative numbers.
+// a b, nullopt when it does not fit.
 [[nodiscard]] constexpr auto degree_product(std::int64_t a, std::int64_t b) -> std::optional<std::int64_t> {
-    return b != 0 && a > std::numeric_limits<std::int64_t>::max() / b ? std::nullopt : std::optional{a * b};
+    std::int64_t product = 0;
+    return __builtin_mul_overflow(a, b, &product) ? std::nullopt : std::optional{product};
 }
 
 // 0, 1, -1, 2, -2, ... for k = 0, 1, ...
@@ -51,9 +52,9 @@ template <typename T>
             return (value * one.divide(p.below)).and_then([&](const Number& c) -> Result<Polynomial> { return p.above.scale(c); });
         });
     };
-    return try_fold(std::views::zip(nodes, values), Polynomial{}, [&](const Polynomial& sum, const auto& point) -> Result<Polynomial> {
-        const auto& [node, value] = point;
-        return value.is_zero() ? Result<Polynomial>{sum} : sum + term(node, value);
+    // An index and not views::zip, on which clang 23 crashes on Windows in an interface.
+    return try_fold(std::views::iota(0UZ, std::min(nodes.size(), values.size())), Polynomial{}, [&](const Polynomial& sum, std::size_t i) -> Result<Polynomial> {
+        return values[i].is_zero() ? Result<Polynomial>{sum} : sum + term(nodes[i], values[i]);
     });
 }
 
@@ -100,10 +101,10 @@ template <typename T>
         return try_for_each(std::views::iota(1UZ, g.coefficients().size()), [&](std::size_t) {
             return Result<Number>{powers.back().multiply(x)}.transform([&](Number next) { powers.push_back(std::move(next)); });
         }).and_then([&] {
-            return try_fold(std::views::zip(g.coefficients(), powers), Polynomial{}, [](const Polynomial& sum, const auto& term) -> Result<Polynomial> {
-                const auto& [c, power] = term;
+            return try_fold(std::views::iota(0UZ, std::min(g.coefficients().size(), powers.size())), Polynomial{}, [&](const Polynomial& sum, std::size_t i) -> Result<Polynomial> {
+                const auto& c = g.coefficients()[i];
                 const Polynomial& residue = c.value();
-                return sum + Result<Polynomial>{residue.scale(power)};
+                return sum + Result<Polynomial>{residue.scale(powers[i])};
             });
         }).and_then([&](const Polynomial& p) { return T::resultant(g.field().modulus(), p); });
     };
@@ -191,8 +192,8 @@ template <typename T>
 [[nodiscard]] auto from_columns(const std::vector<std::vector<typename T::Number>>& columns) -> Result<typename T::MatrixType> {
     std::vector<std::vector<typename T::Number>> rows(columns.front().size());
     for (const auto& column : columns) {
-        for (const auto& [row, x] : std::views::zip(rows, column)) {
-            row.push_back(x);
+        for (std::size_t i = 0; i < std::min(rows.size(), column.size()); ++i) {
+            rows[i].push_back(column[i]);
         }
     }
     return T::MatrixType::from_rows(std::move(rows));
@@ -306,8 +307,9 @@ template <typename Polynomial, typename Less>
 // Each polynomial with its roots, of which there have to be as many as its degree and no two the same.
 template <typename Polynomial, typename Element>
 [[nodiscard]] auto with_all_roots(std::span<const Polynomial> polynomials, std::vector<std::vector<Element>> roots) -> Result<std::vector<std::pair<Polynomial, std::vector<Element>>>> {
-    return try_transform(std::views::zip(polynomials, roots), [](auto&& entry) -> Result<std::pair<Polynomial, std::vector<Element>>> {
-        auto& [p, found] = entry;
+    return try_transform(std::views::iota(0UZ, std::min(polynomials.size(), roots.size())), [&](std::size_t i) -> Result<std::pair<Polynomial, std::vector<Element>>> {
+        const Polynomial& p = polynomials[i];
+        std::vector<Element>& found = roots[i];
         bool distinct = std::cmp_equal(found.size(), p.degree());
         for (std::span<const Element> rest{found}; distinct && !rest.empty(); rest = rest.subspan(1)) {
             distinct = std::ranges::none_of(rest.subspan(1), [&](const Element& x) { return x.is_equal(rest.front()); });

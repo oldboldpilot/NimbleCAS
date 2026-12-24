@@ -16,11 +16,17 @@ import nimblecas.library;
 import nimblecas.rational_tools;
 
 namespace nimblecas {
+template <>
+struct Conversion<nimblecas::RationalPole> {
+    static inline auto to(const nimblecas::RationalPole& x) -> Value { return Value{Record{Field{"at", Conversion<std::remove_cvref_t<decltype(x.at)>>::to(x.at)}, Field{"residue", Conversion<std::remove_cvref_t<decltype(x.residue)>>::to(x.residue)}}}; }
+};
 }  // namespace nimblecas
 namespace nimblecas {
 static auto bind_rational_tools_0(nimblecas::Library& library) -> void {
     library.add("rational_tools", "evaluate_at", [](const RationalPoly& a0, const Rational& a1) { return evaluate_at(a0, a1); });
     library.add("rational_tools", "rational_power", [](const Rational& a0, const std::size_t& a1) { return rational_power(a0, a1); });
+    library.add("rational_tools", "exact_square_root", [](const Rational& a0) { return exact_square_root(a0); });
+    library.add("rational_tools", "simple_poles", [](const RationalPoly& a0, const RationalPoly& a1) { return simple_poles(a0, a1); });
     library.add("rational_tools", "row_of", [](const Matrix& a0, const std::size_t& a1) { return row_of(a0, a1); });
     library.add("rational_tools", "column_of", [](const Matrix& a0, const std::size_t& a1) { return column_of(a0, a1); });
     library.add("rational_tools", "solve_vector", [](const Matrix& a0, const std::span<const Rational>& a1) { return solve_vector(a0, a1); });

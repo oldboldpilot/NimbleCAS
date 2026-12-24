@@ -278,5 +278,14 @@ auto main() -> int {
                       }
                   }
               })
+        .test("dates_as_text",
+              [](TestContext& t) {
+                  // Unix time 951782400 is 2000-02-29 00:00:00 UTC, which is 11016 days.
+                  t.expect(day_number("1970-01-01") == 0.0 && day_number("2000-02-29") == 11016.0 && day_number("1969-12-31 18:00") == -0.25, "days");
+                  t.expect(day_number("1970-01-02 00:00:54") == 1.0 + 54.0 / 86400.0, "seconds");
+                  t.expect(day_number("2001-02-29") == std::unexpected(MathError::domain_error), "no such day");
+                  t.expect(day_number("1970-1-1") == std::unexpected(MathError::syntax_error), "other text");
+                  t.expect(day_numbers(std::vector<std::string>{"1970-01-01", "1970-01-03"}) == std::vector{0.0, 2.0}, "a list");
+              })
         .run();
 }

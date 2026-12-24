@@ -20,9 +20,9 @@ export namespace nimblecas::fuzz {
         bytes.resize(static_cast<std::size_t>(start));
         return bytes;
     }
-    for (const auto& [b, change] : std::views::zip(bytes | std::views::drop(start), std::bit_cast<std::array<std::byte, 8>>(bits))) {
-        b ^= change;
-    }
+    // Not views::zip: clang 23 crashes on Windows when it compiles an importer of this function.
+    const auto change = std::bit_cast<std::array<std::byte, 8>>(bits);
+    std::ranges::transform(bytes | std::views::drop(start), change, bytes.begin() + start, [](std::byte a, std::byte b) { return a ^ b; });
     return bytes;
 }
 
