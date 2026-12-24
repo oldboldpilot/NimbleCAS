@@ -239,6 +239,7 @@ auto bind_plane_geometry(Library& library) -> void;
 auto bind_plane_maps(Library& library) -> void;
 auto bind_planning(Library& library) -> void;
 auto bind_plot(Library& library) -> void;
+auto bind_point_interactions(Library& library) -> void;
 auto bind_polyexpr(Library& library) -> void;
 auto bind_polygon_geometry(Library& library) -> void;
 auto bind_polyhedra(Library& library) -> void;
@@ -586,6 +587,7 @@ auto bind_all(Library& library) -> void {
     bind_plane_maps(library);
     bind_planning(library);
     bind_plot(library);
+    bind_point_interactions(library);
     bind_polyexpr(library);
     bind_polygon_geometry(library);
     bind_polyhedra(library);

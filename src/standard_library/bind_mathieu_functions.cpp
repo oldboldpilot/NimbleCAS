@@ -33,6 +33,15 @@ static auto bind_mathieu_functions_0(nimblecas::Library& library) -> void {
     library.add("mathieu_functions", "mathieu_joining_go", [](const int& a0, const double& a1) { return mathieu_joining_go(a0, a1); });
     library.add("mathieu_functions", "mathieu_joining_fe", [](const int& a0, const double& a1) { return mathieu_joining_fe(a0, a1); });
     library.add("mathieu_functions", "mathieu_joining_fo", [](const int& a0, const double& a1) { return mathieu_joining_fo(a0, a1); });
+    library.add("mathieu_functions", "complex_mathieu_lambda", [](const double& a0, const std::complex<double>& a1) { return complex_mathieu_lambda(a0, a1); });
+    library.add("mathieu_functions", "complex_mathieu_me", [](const double& a0, const std::complex<double>& a1, const std::complex<double>& a2) { return complex_mathieu_me(a0, a1, a2); });
+    library.add("mathieu_functions", "complex_mathieu_ce", [](const double& a0, const std::complex<double>& a1, const std::complex<double>& a2) { return complex_mathieu_ce(a0, a1, a2); });
+    library.add("mathieu_functions", "complex_mathieu_se", [](const double& a0, const std::complex<double>& a1, const std::complex<double>& a2) { return complex_mathieu_se(a0, a1, a2); });
+    library.add("mathieu_functions", "complex_mathieu_fe", [](const int& a0, const std::complex<double>& a1, const std::complex<double>& a2) { return complex_mathieu_fe(a0, a1, a2); });
+    library.add("mathieu_functions", "complex_mathieu_ge", [](const int& a0, const std::complex<double>& a1, const std::complex<double>& a2) { return complex_mathieu_ge(a0, a1, a2); });
+    library.add("mathieu_functions", "complex_mathieu_m", [](const int& a0, const double& a1, const std::complex<double>& a2, const std::complex<double>& a3) { return complex_mathieu_m(a0, a1, a2, a3); });
+    library.add("mathieu_functions", "complex_mathieu_mc", [](const int& a0, const int& a1, const std::complex<double>& a2, const std::complex<double>& a3) { return complex_mathieu_mc(a0, a1, a2, a3); });
+    library.add("mathieu_functions", "complex_mathieu_ms", [](const int& a0, const int& a1, const std::complex<double>& a2, const std::complex<double>& a3) { return complex_mathieu_ms(a0, a1, a2, a3); });
 }
 }  // namespace nimblecas
 namespace nimblecas {

@@ -108,6 +108,7 @@ The symbolic chain (`core → symbolic → {simplify, cache} → diff → vector
 | `nimblecas.painleve_rational` | [painleve_rational.md](reference/painleve_rational.md) | Exact rational solutions of Painleve II and IV and their polynomials. |
 | `nimblecas.wide_linear_ode` | [wide_linear_ode.md](reference/wide_linear_ode.md) | Continuation of solutions of second-order linear equations with polynomial coefficients, in 512 bits. |
 | `nimblecas.wide_tridiagonal` | [wide_tridiagonal.md](reference/wide_tridiagonal.md) | Eigenvalues and eigenvectors of real tridiagonal matrices, in 512 bits. |
+| `nimblecas.wide_pencil` | [wide_pencil.md](reference/wide_pencil.md) | Eigenvalues of D + p M followed from p = 0 to a complex p, for the functions of DLMF 28 to 30 with complex parameters. |
 | `nimblecas.modular_functions` | [modular_functions.md](reference/modular_functions.md) | The elliptic modular function, Klein's invariant and Dedekind's eta function (DLMF 23.15). |
 | `nimblecas.eta_quotients` | [eta_quotients.md](reference/eta_quotients.md) | Eta quotients: weight, level, character, orders at the cusps, expansions. |
 | `nimblecas.hypergeometric_functions` | [hypergeometric_functions.md](reference/hypergeometric_functions.md) | Kummer, Tricomi and Gauss hypergeometric functions and convergent pFq with complex parameters, in 512 bits with error bounds (DLMF 13, 15, 16). |
@@ -235,6 +236,7 @@ The wide-arithmetic tower — lifting the `int64` overflow ceiling (`int64 Ratio
 | `nimblecas.field_propagators` | [field_propagators.md](reference/field_propagators.md) | Propagators of a free real scalar field: retarded, advanced, Feynman, Dyson, Wightman and Keldysh, in the vacuum and at a temperature. |
 | `nimblecas.matsubara_sums` | [matsubara_sums.md](reference/matsubara_sums.md) | Exact symbolic sums over the frequencies of Matsubara, by residues. |
 | `nimblecas.spectral_green` | [spectral_green.md](reference/spectral_green.md) | Green functions of many particles in equilibrium: spectral functions, densities of states, sums over frequencies, the components of Keldysh. |
+| `nimblecas.point_interactions` | [point_interactions.md](reference/point_interactions.md) | Delta potentials on the line and centers of range zero in the plane and in space: Green functions, T-matrix, levels, scattering, the kernel of time. |
 | `nimblecas.big_ball` | [big_ball.md](reference/big_ball.md) | Real numbers of any precision with a bound of their error, and the elementary functions of them. |
 | `nimblecas.big_complex` | [big_complex.md](reference/big_complex.md) | Complex numbers of any precision with a proved bound of their error: arithmetic, exponential, logarithm, roots, powers, sine and cosine of multiples of pi, roots of unity. |
 | `nimblecas.big_zeta` | [big_zeta.md](reference/big_zeta.md) | Gamma, log gamma, polygamma, and the zeta functions of Hurwitz (with derivatives), Riemann and Dirichlet, eta, beta, L-functions and the constants of Stieltjes, for complex arguments with any number of digits and a proved bound. |
