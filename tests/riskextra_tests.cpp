@@ -204,6 +204,13 @@ auto main() -> int {
                                 "two assets of equal return");
                   t.expect(constrained_efficient_portfolio(cov, mu, 0.11, box) == std::unexpected(nimblecas::MathError::domain_error), "another return than theirs");
               })
+        .test("amorlinc writes off no more than cost less salvage",
+              [](TestContext& t) {
+                  // 100 to write off at 500 a year: all of it in the first year, and nothing after.
+                  for (std::int64_t period = 0; period < 4; ++period) {
+                      t.expect_that(amorlinc(1000.0, 900.0, period, 0.5, 1.0), [&](double v) { return v == (period == 0 ? 100.0 : 0.0); }, std::format("period {}", period));
+                  }
+              })
         .test("linprog in any units",
               [](TestContext& t) {
                   // min -3x - 5y with x <= 4, 2y <= 12, 3x + 2y <= 18 and x + y + z = 10. The third and the

@@ -902,8 +902,9 @@ auto amorlinc(double cost, double salvage, std::int64_t period, double rate,
     }
     const double one_rate = cost * rate;                 // full-period depreciation
     const double cost_delta = cost - salvage;            // total depreciable base
-    const double f0 = first_period_fraction * rate * cost;  // prorated first period
-    if (one_rate <= 0.0) { return make_error<double>(MathError::domain_error); }
+    // The prorated first period, but no more than there is to write off.
+    const double f0 = std::min(first_period_fraction * rate * cost, cost_delta);
+    if (!(one_rate > 0.0) || !std::isfinite(one_rate)) { return make_error<double>(MathError::domain_error); }
     const double full = (cost - salvage - f0) / one_rate;
     if (!std::isfinite(full)) {
         // Individually-finite hostile inputs can overflow `one_rate`/`f0` to +inf, making
