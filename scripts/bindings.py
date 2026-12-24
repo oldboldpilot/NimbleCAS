@@ -28,14 +28,14 @@ from fuzz_tests import EXEMPT, ROOT, interfaces, split_parameters, whole  # noqa
 OUT = ROOT / "src" / "standard_library"
 # Modules that act outside the program, start threads or devices, or are this machinery itself.
 READERS = {f"{area}_arguments" for area in (
-    "function", "color", "chart", "space", "graph", "unit", "system", "date", "tensor", "root", "solid")}
+    "function", "color", "chart", "space", "graph", "unit", "system", "date", "tensor", "root", "solid", "link")}
 EXCLUDED = EXEMPT | READERS | {
     "cache", "catalog", "core", "csp_compile", "execdoc", "gpu", "jit", "library", "logic_compile",
     "logic_index", "marketdata", "mcp", "memo", "memo_dist", "memo_postgres", "parallel", "plugin", "sat_compile",
     "standard_library", "wasm",
 }
 TYPES_ONLY = {"graphics"}  # of which no function is bound
-FIGURES = {"animation", "plot", "charts", "field_plots", "space_plot", "diagram", "draw", "control_plots"}
+FIGURES = {"animation", "plot", "charts", "field_plots", "space_plot", "diagram", "draw", "control_plots", "knot_diagrams", "phase_diagrams", "model_diagrams"}
 # Classes with a render() and member functions that return the object: class -> the struct of options of the page.
 BUILDERS = {"nimblecas::plot::Plot": "nimblecas::plot::Options", "nimblecas::space_plot::Plot3": "nimblecas::space_plot::Options3"}
 # Structs of other modules that text may give. Their functions check what they are given.
@@ -59,7 +59,7 @@ HAND = {f"nimblecas::{name}": reader for name, reader in {
     "graphics::Color": "color_arguments", "charts::Interval": "chart_arguments", "Graph": "graph_arguments",
     "units::Quantity": "unit_arguments", "units::Unit": "unit_arguments",
     "lti::TransferFunction": "system_arguments", "finance::Date": "date_arguments",
-    "Tensor": "tensor_arguments", "RootSum": "root_arguments", "geometry::Polyhedron": "solid_arguments"}.items()}
+    "Tensor": "tensor_arguments", "RootSum": "root_arguments", "geometry::Polyhedron": "solid_arguments", "topology::Link": "link_arguments"}.items()}
 # These functions only for figures: their arguments have names there.
 FIGURE_FUNCTIONS = {f"std::function<{kind}>": reader for kind, reader in {
     "double(double, double)": "function_arguments", "std::complex<double>(std::complex<double>)": "function_arguments",

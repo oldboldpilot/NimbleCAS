@@ -6,6 +6,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.dense_matrix;
 import nimblecas.fuzz;
 import nimblecas.point_interactions;
 import nimblecas.railway;
@@ -129,10 +130,11 @@ auto probability(std::uint64_t seed) -> fuzz::Verdict {
     const Point in = direction(s, n, k);
     const Point out = direction(s, n, k);
     return zip_results(point_transition(p, in, in), point_transition(p, out, in), point_t_matrix(p, k * k / (2 * p.mass)))
-        .transform(unpacked([&](Z forward, Z other, const std::vector<std::vector<Z>>& t) {
+        .transform(unpacked([&](Z forward, Z other, const DenseMatrix& t) {
             const auto wave = [&](const Point& q, const Point& a) { return std::polar(1.0, std::inner_product(q.begin(), q.end(), a.begin(), 0.0)); };
             std::vector<Z> source;
-            for (const auto& row : t) {
+            for (const std::size_t i : std::views::iota(std::size_t{0}, t.rows())) {
+                const auto row = t.row(i);
                 source.push_back(std::transform_reduce(row.begin(), row.end(), p.centers.begin(), Z{}, std::plus{}, [&](Z v, const Point& a) { return v * wave(in, a); }));
             }
             const auto amplitude = [&](const Point& q) { return std::transform_reduce(source.begin(), source.end(), p.centers.begin(), Z{}, std::plus{}, [&](Z v, const Point& a) { return v * std::conj(wave(q, a)); }); };
@@ -173,11 +175,7 @@ auto poles(std::uint64_t seed) -> fuzz::Verdict {
     const PointInteractions p = centers(s, 1 + s.below(3));
     const auto trace = [&](double e) {
         return point_t_matrix(p, e).transform([](const auto& t) {
-            double sum = 0.0;
-            for (const auto& [i, row] : std::views::enumerate(t)) {
-                sum += row[static_cast<std::size_t>(i)].real();
-            }
-            return sum;
+            return std::ranges::fold_left(std::views::iota(std::size_t{0}, t.rows()), 0.0, [&](double sum, std::size_t i) { return sum + t(i, i).real(); });
         });
     };
     return point_levels(p)
