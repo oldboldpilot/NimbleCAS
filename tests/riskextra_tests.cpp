@@ -217,6 +217,11 @@ auto main() -> int {
                   t.expect_that(pay_per(1e-8, 360, 100000.0), [](double v) { return close(v, 277.77827916696666, 1e-12); }, "1e-8 a month");
                   t.expect_that(pay_per(1e-20, 10, 1000.0), [](double v) { return close(v, 100.0, 1e-12); }, "a rate that 1 + r loses");
               })
+        .test("pay_odd compounded at small rates",
+              [](TestContext& t) {
+                  // pv ((1 + r)^f - 1) with mpmath at 40 digits.
+                  t.expect_that(pay_odd(1e-9, 1.5, 1e6, false), [](double v) { return close(v, 0.0015000000003750001, 1e-17); }, "one and a half periods at 1e-9");
+              })
         .test("linprog in any units",
               [](TestContext& t) {
                   // min -3x - 5y with x <= 4, 2y <= 12, 3x + 2y <= 18 and x + y + z = 10. The third and the

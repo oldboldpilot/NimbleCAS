@@ -994,7 +994,7 @@ auto pay_odd(double rate, double odd_period_fraction, double pv, bool simple) ->
         return make_error<double>(MathError::domain_error);
     }
     const double factor = simple ? rate * odd_period_fraction
-                                 : std::pow(1.0 + rate, odd_period_fraction) - 1.0;
+                                 : std::expm1(odd_period_fraction * std::log1p(rate));
     const double interest = pv * factor;
     if (!std::isfinite(interest)) { return make_error<double>(MathError::overflow); }
     return interest;
