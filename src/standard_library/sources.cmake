@@ -265,6 +265,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_risch.cpp
   src/standard_library/bind_riskextra.cpp
   src/standard_library/bind_rng.cpp
+  src/standard_library/bind_robust_statistics.cpp
   src/standard_library/bind_roots.cpp
   src/standard_library/bind_roots_real_roots.cpp
   src/standard_library/bind_rothstein.cpp
@@ -617,6 +618,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_risch
   nimblecas_riskextra
   nimblecas_rng
+  nimblecas_robust_statistics
   nimblecas_root_arguments
   nimblecas_root_sums
   nimblecas_roots

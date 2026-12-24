@@ -1149,6 +1149,9 @@ constexpr unsigned char page_riskextra[] = {
 constexpr unsigned char page_rng[] = {
 #embed "../../docs/reference/rng.md"
 };
+constexpr unsigned char page_robust_statistics[] = {
+#embed "../../docs/reference/robust_statistics.md"
+};
 constexpr unsigned char page_root_sums[] = {
 #embed "../../docs/reference/root_sums.md"
 };
@@ -1867,6 +1870,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/risch.md", .bytes = page_risch},
         {.path = "docs/reference/riskextra.md", .bytes = page_riskextra},
         {.path = "docs/reference/rng.md", .bytes = page_rng},
+        {.path = "docs/reference/robust_statistics.md", .bytes = page_robust_statistics},
         {.path = "docs/reference/root_sums.md", .bytes = page_root_sums},
         {.path = "docs/reference/roots.md", .bytes = page_roots},
         {.path = "docs/reference/rothstein.md", .bytes = page_rothstein},
