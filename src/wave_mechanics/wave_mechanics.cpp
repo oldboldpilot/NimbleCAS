@@ -8,6 +8,7 @@ import nimblecas.core;
 import nimblecas.railway;
 import nimblecas.special;
 import nimblecas.quadrature;
+import nimblecas.scalar_root;
 
 namespace nimblecas {
 
@@ -579,57 +580,166 @@ auto bloch_cosine(const Potential& v, double a, double b, double energy, const W
 
 // --- Approximations ----------------------------------------------------------
 
+namespace {
+
+// Points strictly inside (low, high): evenly spaced ones, and towards each end the distances 1/2, 1/4, .. of the length, so
+// that a part at a breakpoint is seen on every scale.
+auto probes(double low, double high) -> std::vector<double> {
+    std::vector<double> out;
+    const double length = high - low;
+    for (int i = 1; i < 256; ++i) {
+        out.push_back(low + length * i / 256);
+    }
+    for (int k = 9; k <= 50; ++k) {
+        out.push_back(low + std::ldexp(length, -k));
+        out.push_back(high - std::ldexp(length, -k));
+    }
+    std::ranges::sort(out);
+    const auto repeated = std::ranges::unique(out);
+    out.erase(repeated.begin(), repeated.end());
+    std::erase_if(out, [&](double x) { return !(x > low && x < high); });
+    return out;
+}
+
+struct Sample {
+    double x = 0.0;
+    double value = 0.0;
+};
+using Parts = std::vector<std::pair<double, double>>;
+
+// The highest point of g between left and right by the golden section, or the first point met where g > 0.
+auto summit(const Potential& g, double left, double right) -> double {
+    constexpr double share = std::numbers::phi - 1;
+    double x = right - share * (right - left);
+    double y = left + share * (right - left);
+    double gx = g(x);
+    double gy = g(y);
+    for (int i = 0; i < 80 && !(gx > 0) && !(gy > 0) && x < y; ++i) {
+        if (gx < gy) {
+            left = std::exchange(x, y);
+            gx = gy;
+            y = left + share * (right - left);
+            gy = g(y);
+        } else {
+            right = std::exchange(y, x);
+            gy = gx;
+            x = right - share * (right - left);
+            gx = g(x);
+        }
+    }
+    return gx > gy ? x : y;
+}
+
+// The intervals inside (low, high) where g > 0. Their ends are turning points, found by bisection down to neighbouring numbers.
+auto parts_above(const Potential& g, double low, double high) -> Result<Parts> {
+    std::vector<Sample> samples;
+    for (const double x : probes(low, high)) {
+        samples.push_back({.x = x, .value = g(x)});
+    }
+    // A part that lies between two samples has a summit of g there, and a gap one of -g.
+    std::vector<Sample> hidden;
+    for (std::span<const Sample> rest{samples}; rest.size() >= 3; rest = rest.subspan(1)) {
+        const double before = rest.front().value;
+        const double here = rest.subspan(1).front().value;
+        const Sample& after = rest.subspan(2).front();
+        const double sign = here > 0 ? -1.0 : 1.0;
+        if (sign * here >= sign * before && sign * here >= sign * after.value) {
+            const double x = summit([&](double at) { return sign * g(at); }, rest.front().x, after.x);
+            hidden.push_back({.x = x, .value = g(x)});
+        }
+    }
+    samples.append_range(hidden);
+    if (samples.empty() || std::ranges::any_of(samples, [](const Sample& s) { return std::isnan(s.value); })) {
+        return samples.empty() ? Result<Parts>{Parts{}} : domain<Parts>();
+    }
+    std::ranges::sort(samples, {}, &Sample::x);
+    Parts out;
+    double start = low;
+    Sample last = samples.front();
+    for (const Sample& next : samples | std::views::drop(1)) {
+        const bool inside = last.value > 0;
+        if ((next.value > 0) != inside) {
+            double x = last.x;
+            double y = next.x;
+            for (double middle = std::midpoint(x, y); middle > x && middle < y; middle = std::midpoint(x, y)) {
+                ((g(middle) > 0) == inside ? x : y) = middle;
+            }
+            if (inside) {
+                out.emplace_back(start, x);
+            }
+            start = y;
+        }
+        last = next;
+    }
+    if (last.value > 0) {
+        out.emplace_back(start, high);
+    }
+    std::erase_if(out, [](const auto& part) { return !(part.first < part.second); });
+    return out;
+}
+
+}  // namespace
+
 auto wkb_action(const Potential& v, double a, double b, double energy, bool allowed, const WaveOptions& options) -> Result<double> {
     if (!v || !good_interval(a, b) || !std::isfinite(energy) || !good_options(options)) {
         return domain<double>();
     }
-    QuadratureOptions quadrature;
-    quadrature.breakpoints = edges(a, b, options.breakpoints);
-    std::erase_if(quadrature.breakpoints, [&](double x) { return x == a || x == b; });
-    quadrature.absolute = options.accuracy;
-    quadrature.relative = options.accuracy;
-    return integrate_adaptive(
-               [&](double x) {
-                   const double q = 2 * options.mass * (energy - v(x));
-                   return std::isnan(q) ? q : std::sqrt(std::max(0.0, allowed ? q : -q));
-               },
-               a, b, quadrature)
-        .transform([](const QuadratureResult& r) { return r.value; });
+    const auto above = [&](double x) { return allowed ? energy - v(x) : v(x) - energy; };
+    const auto momentum = [&](double x) {
+        const double q = 2 * options.mass * above(x);
+        return std::isnan(q) ? q : std::sqrt(std::max(0.0, q));
+    };
+    const QuadratureOptions quadrature{.absolute = options.accuracy / 8, .relative = options.accuracy / 2};
+    double sum = 0.0;
+    return try_for_each(edges(a, b, options.breakpoints) | std::views::adjacent<2>, [&](const auto& piece) {
+        const auto& [low, high] = piece;
+        return parts_above(above, low, high).and_then([&](const Parts& parts) {
+            return try_for_each(parts, [&](const auto& part) {
+                // The double exponential rule is made for the root at a turning point, and the other one is for a kink that is not listed.
+                return integrate_endpoint_singular(momentum, part.first, part.second, quadrature)
+                    .or_else([&](MathError e) {
+                        return e == MathError::not_converged ? integrate_adaptive(momentum, part.first, part.second, quadrature) : make_error<QuadratureResult>(e);
+                    })
+                    .transform([&](const QuadratureResult& r) { sum += r.value; });
+            });
+        });
+    }).transform([&] { return sum; });
 }
 auto wkb_level(const Potential& v, double a, double b, std::int64_t n, const WaveOptions& options) -> Result<double> {
     if (!v || !good_interval(a, b) || n < 0 || !good_options(options)) {
         return domain<double>();
     }
     const double target = (static_cast<double>(n) + 0.5) * pi;
-    return discretize([&](double x) { return std::pair{1.0, v(x)}; }, {a, b}, 1024).and_then([&](const auto& steps) -> Result<double> {
-        double low = std::ranges::min(steps, {}, &Step::bias).bias;
+    WaveOptions finer = options;
+    finer.accuracy = std::max(options.accuracy / 4, 1e-15);
+    const auto missing = [&](double energy) { return wkb_action(v, a, b, energy, true, finer).transform([&](double action) { return action - target; }); };
+    double bottom = std::numeric_limits<double>::infinity();
+    for (const auto& [low, high] : edges(a, b, options.breakpoints) | std::views::adjacent<2>) {
+        for (const double x : probes(low, high)) {
+            bottom = std::min(bottom, v(x));
+        }
+    }
+    if (!std::isfinite(bottom)) {
+        return domain<double>();
+    }
+    // From the lowest value that was seen, by steps that double, towards the level.
+    return missing(bottom).and_then([&](double first) {
+        const double way = first < 0 ? 1.0 : -1.0;
+        double before = bottom;
+        double beyond = bottom;
+        double value = first;
         double width = 1.0;
-        double high = low;
-        for (;; width *= 2) {
-            high = low + width;
-            const auto action = wkb_action(v, a, b, high, true, options);
-            if (!action) {
-                return action;
-            }
-            if (*action > target) {
-                break;
-            }
+        return try_repeat([&] { return (value < 0) == (first < 0); }, [&]() -> Result<void> {
             if (!(width < 1e150)) {
-                return make_error<double>(MathError::overflow);
+                return make_error<void>(MathError::overflow);
             }
-        }
-        while (high - low > options.accuracy * std::max(1.0, std::abs(high))) {
-            const double middle = std::midpoint(low, high);
-            if (middle <= low || middle >= high) {
-                break;
-            }
-            const auto action = wkb_action(v, a, b, middle, true, options);
-            if (!action) {
-                return action;
-            }
-            (*action < target ? low : high) = middle;
-        }
-        return std::midpoint(low, high);
+            before = std::exchange(beyond, bottom + way * width);
+            width *= 2;
+            return missing(beyond).transform(assign_to(value));
+        }).and_then([&] {
+            const double least = (before < 0) == (beyond < 0) ? std::min(std::abs(before), std::abs(beyond)) : 0.0;
+            return bracketed_zero(missing, std::min(before, beyond), std::max(before, beyond), options.accuracy / 2 * std::max(1.0, least));
+        });
     });
 }
 auto perturbation_series(std::span<const double> levels, const std::vector<std::vector<double>>& w, std::int64_t n, std::int64_t order)

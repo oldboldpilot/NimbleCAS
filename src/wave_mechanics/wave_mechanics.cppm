@@ -91,10 +91,13 @@ struct Scattering {
 
 // --- Approximations ----------------------------------------------------------
 
-// The integral of sqrt(2 mass |E - V|) over the part of [a, b] where E > V (`allowed`) or E < V.
+// The integral of sqrt(2 mass |E - V|) over the part of [a, b] where E > V (`allowed`) or E < V, 0 where there is none. The error is
+// below options.accuracy, absolute or relative to the action, whichever is larger. The turning points are searched for between samples of V: 256
+// evenly spaced ones between any two breakpoints and closer ones at their ends. A well is seen between two samples as well, unless V has several
+// extrema there. A V that jumps or has a pole at a place that is not listed is allowed.
 [[nodiscard]] auto wkb_action(const Potential& v, double a, double b, double energy, bool allowed, const WaveOptions& options = {})
     -> Result<double>;
-// The energy with the action (n + 1/2) pi in [a, b]: for a potential with one well and two turning points.
+// The energy with the action (n + 1/2) pi in [a, b], within options.accuracy: for a potential with one well and two turning points.
 [[nodiscard]] auto wkb_level(const Potential& v, double a, double b, std::int64_t n, const WaveOptions& options = {})
     -> Result<double>;
 

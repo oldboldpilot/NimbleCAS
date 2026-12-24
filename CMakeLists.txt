@@ -5779,6 +5779,20 @@ target_link_libraries(thermodynamics_tests
 add_test(NAME thermodynamics_tests COMMAND thermodynamics_tests)
 nimblecas_add_fuzz(thermodynamics nimblecas_symbolic nimblecas_reader nimblecas_evalnum)
 
+# ---- nimblecas.grand_canonical : open systems, independent particles, fixed particle number (BL-025b) ----
+add_library(nimblecas_grand_canonical ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_grand_canonical PUBLIC
+  FILE_SET CXX_MODULES FILES src/grand_canonical/grand_canonical.cppm)
+target_sources(nimblecas_grand_canonical PRIVATE src/grand_canonical/grand_canonical.cpp)
+target_link_libraries(nimblecas_grand_canonical
+  PUBLIC nimblecas_statistical_mechanics nimblecas_symbolic nimblecas_core std_module
+  PRIVATE nimblecas_railway nimblecas_diff nimblecas_simplify nimblecas_scalar_root)
+add_executable(grand_canonical_tests tests/grand_canonical_tests.cpp)
+target_link_libraries(grand_canonical_tests
+  PRIVATE nimblecas_grand_canonical nimblecas_statistical_mechanics nimblecas_symbolic nimblecas_reader nimblecas_evalnum nimblecas_testing nimblecas_core std_module)
+add_test(NAME grand_canonical_tests COMMAND grand_canonical_tests)
+nimblecas_add_fuzz(grand_canonical nimblecas_statistical_mechanics nimblecas_symbolic nimblecas_evalnum)
+
 # ---- nimblecas.mixtures : activity models, vapour-liquid and chemical equilibrium (BL-025c) ----
 add_library(nimblecas_mixtures ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_mixtures PUBLIC
@@ -5874,7 +5888,7 @@ target_sources(nimblecas_wave_mechanics PUBLIC
   FILE_SET CXX_MODULES FILES src/wave_mechanics/wave_mechanics.cppm)
 target_sources(nimblecas_wave_mechanics PRIVATE src/wave_mechanics/wave_mechanics.cpp)
 target_link_libraries(nimblecas_wave_mechanics
-  PUBLIC nimblecas_railway nimblecas_core std_module PRIVATE nimblecas_special nimblecas_quadrature)
+  PUBLIC nimblecas_railway nimblecas_core std_module PRIVATE nimblecas_special nimblecas_quadrature nimblecas_scalar_root)
 add_executable(wave_mechanics_tests tests/wave_mechanics_tests.cpp)
 target_link_libraries(wave_mechanics_tests PRIVATE nimblecas_wave_mechanics nimblecas_testing std_module)
 add_test(NAME wave_mechanics_tests COMMAND wave_mechanics_tests)

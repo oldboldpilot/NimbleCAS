@@ -130,6 +130,17 @@ auto approximations(TestContext& t) -> void {
     near(t, wkb_level(harmonic, -12, 12, 3), 3.5, 1e-7, "exact for the oscillator");
     near(t, wkb_action(harmonic, 0, 5, 2, true), pi, 1e-8, "a quarter of an ellipse");
     near(t, wkb_action([](double) { return 3.0; }, 0, 2, 1, false), 4, 1e-9, "a barrier");
+    near(t, wkb_action([](double) { return 3.0; }, 0, 2, 1, true), 0, 0, "no part where E > V");
+    // V = |x|^p: 2 sqrt 2 times the integral of sqrt(E - x^p) to E^(1/p), by mpmath. The rule once saw neither a well that is narrow against
+    // the interval nor a turning point at the end of a panel.
+    const auto power_well = [](double p) { return [p](double x) { return std::pow(std::abs(x), p); }; };
+    near(t, wkb_action(power_well(1.4789297), -40, 40, 5, true, {.breakpoints = {0}}), 13.835160324464572, 1e-8, "a turning point at the end of a panel");
+    near(t, wkb_action(power_well(0.5), -40, 40, 0.0625, true, {.breakpoints = {0}}), std::numbers::sqrt2 * 16 / 15 * std::pow(0.0625, 2.5), 1e-12, "a narrow well");
+    near(t, wkb_action(harmonic, -40, 40, 1e-6, true), pi * 1e-6, 1e-14, "a well between two samples");
+    // The rule of Bohr and Sommerfeld is exact for Morse's potential: E = w (n + 1/2) - w^2 (n + 1/2)^2 / (4 D), w = sqrt(2 D).
+    near(t, wkb_level([](double x) { return 50 * std::pow(-std::expm1(-x), 2); }, -5, 60, 4), 45 - 10.125, 1e-8, "Morse");
+    // -1/|x| on both sides of 0, by hand: the action is 2 pi / sqrt(-2 E).
+    near(t, wkb_level([](double x) { return -1 / std::abs(x); }, -200, 200, 1, {.breakpoints = {0}}), -2 / 2.25, 1e-8, "a pole");
     // (e1 + e2)/2 - sqrt(1/4 + g^2) = -g^2 + g^4 - 2 g^6.
     t.with(perturbation_series(std::array{0.0, 1.0}, {{0, 1}, {1, 0}}, 0, 6), "perturbation_series gives a value", [&](const auto& e) {
         t.expect(e == std::vector{0.0, -1.0, 0.0, 1.0, 0.0, -2.0}, "two levels");

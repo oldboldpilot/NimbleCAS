@@ -32,6 +32,9 @@ For the radial equation the variable is ln r, in which 1/r and the centrifugal t
   `not_converged` is returned after 2^18 steps.
 - `phase_shift` needs a potential that is 0 beyond `radius`. It is not for the Coulomb potential.
 - `wkb_level` assumes one well. Its error is that of the approximation, except for the oscillator, where it is exact.
+- `wkb_action` finds the turning points first and integrates between them, so its error is below `accuracy`, absolute or relative. It samples V at
+  256 even places between two breakpoints and closer at their ends, and looks for an extremum between samples. Two extrema closer together than that
+  can hide a well: put a breakpoint there.
 - `perturbation_series` often diverges as a series; the terms are exact up to rounding.
 - One particle, no spin, no magnetic field.
 

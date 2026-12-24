@@ -251,7 +251,10 @@ auto semiclassical(double p, double energy, std::int64_t n) -> fuzz::Verdict {
     const auto action = wkb_action(v, -40, 40, energy, true, {.breakpoints = {0}});
     const auto level = wkb_level(v, -40, 40, n, {.breakpoints = {0}});
     const auto none = wkb_action(v, -40, 40, energy, false, {.breakpoints = {0}});
-    return holds(action && close(*action, closed(energy), 1e-6, 1e-6) && level && close(closed(*level), (count(n) + 0.5) * pi, 1e-5, 1e-5) && none && *none > 0,
+    // Within the accuracy of 1e-9, and that of an energy times dS/dE = (1/2 + 1/p) S / E.
+    const double target = (count(n) + 0.5) * pi;
+    const double slope = level ? (0.5 + 1 / p) * target / *level * 1e-9 * std::max(1.0, *level) : 0.0;
+    return holds(action && close(*action, closed(energy), 1e-9, 1e-9) && level && close(closed(*level), target, 1e-12, 2e-9 + slope) && none && *none > 0,
                  show(action.value_or(0), closed(energy)));
 }
 // Against the exact root of the characteristic polynomial of a 3 x 3 matrix.
@@ -326,8 +329,8 @@ auto main() -> int {
         .function("total_cross_section", sections, reals(-3, 3), reals(-3, 3), reals(-3, 3), reals(0.1, 5))
         .function("differential_cross_section", sections, reals(-3, 3), reals(-3, 3), reals(-3, 3), reals(0.1, 5))
         .function("bloch_cosine", bloch, reals(-20, 20), reals(0, 1), reals(-10, 40))
-        .function("wkb_action", semiclassical, reals(1, 6), reals(0.5, 8), integers(0, 6))
-        .function("wkb_level", semiclassical, reals(1, 6), reals(0.5, 8), integers(0, 6))
+        .function("wkb_action", semiclassical, reals(0.6, 12), fuzz::magnitudes(-6, 0.8), integers(0, 6))
+        .function("wkb_level", semiclassical, reals(0.6, 12), reals(0.5, 8), integers(0, 6))
         .function("perturbation_series", perturbation, reals(-1, 1), reals(-1, 1), reals(-1, 1), reals(-1, 1))
         .function("evolve_wave", evolution, reals(-50, 50), reals(0.001, 0.1), integers(0, 40), integers(1, 40))
         .law("any numbers", hostile, wild, wild, wild)
