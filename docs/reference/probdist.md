@@ -113,8 +113,7 @@ expression from `Expr::symbol/integer/sum/product/power` and `Expr::apply`:
 - **`raw_moment(M, k)`** returns the `k`-th raw moment
   `E[X^k] = [ d^k/dt^k M_X(t) ]_{t=0}`. It differentiates `M` `k` times with
   respect to `t` via [`differentiate`](diff.md), substitutes `t = 0` with
-  [`substitute`](symbolic.md), and runs [`simplify`](simplify.md). `k = 0` yields
-  `M_X(0) = 1`.
+  [`substitute`](symbolic.md), and runs [`simplify`](simplify.md). When the result has the form 0/0 (as the uniform distributions do: their MGF is a quotient with numerator and denominator both zero at t = 0), `raw_moment` expands the quotient in a series and returns `k!` times the coefficient of order `k`. `k = 0` yields `M_X(0) = 1`.
 - **`cumulant(M, k)`** returns the `k`-th cumulant
   `kappa_k = [ d^k/dt^k log M_X(t) ]_{t=0}`, taking the cumulant generating
   function as `ln(M_X(t))`. Then `kappa_1` is the mean and `kappa_2` is the

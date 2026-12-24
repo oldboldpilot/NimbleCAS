@@ -19,7 +19,6 @@ port.mvpoly
 port.sched
 port.sde
 port.special
-probdist
 probmethod
 qmc
 quantum
