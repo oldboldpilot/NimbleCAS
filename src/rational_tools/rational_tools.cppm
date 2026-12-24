@@ -91,7 +91,7 @@ template <typename F>
     }).and_then([&] { return Matrix::from_entries(rows, cols, std::move(entries)); });
 }
 
-// Row i and column j of m; without elements when m has no such row or column.
+// Row i and column j of m; without elements when m has no such row or column (never an out-of-range access).
 [[nodiscard]] auto row_of(const Matrix& m, std::size_t i) -> std::vector<Rational>;
 [[nodiscard]] auto column_of(const Matrix& m, std::size_t j) -> std::vector<Rational>;
 
