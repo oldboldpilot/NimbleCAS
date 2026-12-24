@@ -148,6 +148,15 @@ def store_test(compiler, flags, expect):
                            "-MF", "part.o.d", "-o", "part.o", "-c", str(two / "part.cpp")], cwd=second,
                           env={**os.environ, "NIMBLECAS_BUILD_STORE": str(store)}, stderr=subprocess.DEVNULL, check=False)
     expect("an error stays an error", done.returncode != 0)
+    # A source that changes while it is compiled: this compiler puts another text into it first.
+    early, late = PART + "int number();\n", PART + "int number() { return 1; }\n"
+    (two / "part.cpp").write_text(early)
+    plain_compiler = real.read_text()
+    real.write_text(f"import sys\nif '-c' in sys.argv: open({str(two / 'part.cpp')!r}, 'w').write({late!r})\n" + plain_compiler)
+    build(two, "a source that changes while it is compiled", ["part.cpp"])
+    real.write_text(plain_compiler)
+    (two / "part.cpp").write_text(early)
+    build(two, "its first text again: not from the store", ["part.cpp"])
     environment = {**os.environ, "NIMBLECAS_BUILD_STORE": str(store)}
     subprocess.run([sys.executable, str(LAUNCHER), "--prune", "0"], env=environment, stdout=subprocess.DEVNULL, check=False)
     expect("--prune 0 empties the store", not list(store.rglob("*.o")))
