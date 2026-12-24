@@ -422,6 +422,7 @@ Additional linear algebra, numerics & simulation:
 | `nimblecas.conformal_maps` | [conformal_maps.md](reference/conformal_maps.md) | Moebius maps and the Riemann sphere, exact; the maps of Joukowski and of Schwarz and Christoffel. |
 | `nimblecas.analytic_continuation` | [analytic_continuation.md](reference/analytic_continuation.md) | Continuation along paths, branch cuts, monodromy of algebraic functions. |
 | `nimblecas.infinite_products` | [infinite_products.md](reference/infinite_products.md) | Infinite products: closed forms, values, the products of Euler, Weierstrass and Blaschke. |
+| `nimblecas.entire_growth` | [entire_growth.md](reference/entire_growth.md) | Order, type, genus and exponent of convergence of entire functions, decided exactly from an expression, its coefficients or its zeros. |
 | `nimblecas.euler_products` | [euler_products.md](reference/euler_products.md) | Euler products over the primes: the prime zeta function, constants of Mertens, twin primes, Artin, Landau-Ramanujan. |
 | `nimblecas.mittag_leffler` | [mittag_leffler.md](reference/mittag_leffler.md) | Partial-fraction expansions of meromorphic functions with given principal parts. |
 | `nimblecas.blaschke_maps` | [blaschke_maps.md](reference/blaschke_maps.md) | Finite Blaschke products as maps of the disc, the Pick matrix, the theorem of Nevanlinna and Pick. |
