@@ -102,6 +102,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_floquet.cpp
   src/standard_library/bind_fractals.cpp
   src/standard_library/bind_fractional_brownian.cpp
+  src/standard_library/bind_free_green.cpp
   src/standard_library/bind_free_probability.cpp
   src/standard_library/bind_frobenius.cpp
   src/standard_library/bind_futures.cpp
@@ -203,6 +204,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_probdist.cpp
   src/standard_library/bind_probmethod.cpp
   src/standard_library/bind_processes.cpp
+  src/standard_library/bind_product_green.cpp
   src/standard_library/bind_q_functions.cpp
   src/standard_library/bind_q_polynomials.cpp
   src/standard_library/bind_q_products.cpp
@@ -229,6 +231,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_roots.cpp
   src/standard_library/bind_roots_real_roots.cpp
   src/standard_library/bind_rothstein.cpp
+  src/standard_library/bind_round_green.cpp
   src/standard_library/bind_rsolve.cpp
   src/standard_library/bind_scorer.cpp
   src/standard_library/bind_sde.cpp
@@ -242,6 +245,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_simplify.cpp
   src/standard_library/bind_simulation.cpp
   src/standard_library/bind_singpert.cpp
+  src/standard_library/bind_singular_green.cpp
   src/standard_library/bind_singularities.cpp
   src/standard_library/bind_smc.cpp
   src/standard_library/bind_solve.cpp
@@ -396,6 +400,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_floquet
   nimblecas_fractals
   nimblecas_fractional_brownian
+  nimblecas_free_green
   nimblecas_free_probability
   nimblecas_frobenius
   nimblecas_futures
@@ -498,6 +503,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_probdist
   nimblecas_probmethod
   nimblecas_processes
+  nimblecas_product_green
   nimblecas_q_functions
   nimblecas_q_polynomials
   nimblecas_q_products
@@ -524,6 +530,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_root_sums
   nimblecas_roots
   nimblecas_rothstein
+  nimblecas_round_green
   nimblecas_rsolve
   nimblecas_scorer
   nimblecas_sde
@@ -537,6 +544,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_simplify
   nimblecas_simulation
   nimblecas_singpert
+  nimblecas_singular_green
   nimblecas_singularities
   nimblecas_smc
   nimblecas_solve

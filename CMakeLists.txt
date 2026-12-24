@@ -6356,6 +6356,123 @@ target_link_libraries(level_units_tests
   PRIVATE nimblecas_level_units nimblecas_bigrational nimblecas_quantities nimblecas_units nimblecas_core nimblecas_testing std_module)
 add_test(NAME level_units_tests COMMAND level_units_tests)
 nimblecas_add_fuzz(level_units nimblecas_bigrational nimblecas_quantities nimblecas_units)
+# ---- nimblecas.exact_green : Green functions of linear ordinary differential equations, exactly ----
+add_library(nimblecas_exact_green ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_exact_green PUBLIC
+  FILE_SET CXX_MODULES FILES src/exact_green/exact_green.cppm)
+target_sources(nimblecas_exact_green PRIVATE src/exact_green/exact_green.cpp src/exact_green/waves.cpp)
+target_link_libraries(nimblecas_exact_green
+  PUBLIC nimblecas_symbolic nimblecas_matrix nimblecas_pde_separation nimblecas_tensor_algebra nimblecas_core std_module
+  PRIVATE nimblecas_railway nimblecas_bigint nimblecas_bigrational nimblecas_bigratpoly nimblecas_diff nimblecas_evalnum nimblecas_expand nimblecas_expr_operators nimblecas_matrix_functions nimblecas_operator_method nimblecas_ratpoly nimblecas_simplify nimblecas_symint)
+add_executable(exact_green_tests tests/exact_green_tests.cpp)
+target_link_libraries(exact_green_tests
+  PRIVATE nimblecas_exact_green nimblecas_evalnum nimblecas_expr_operators nimblecas_matrix nimblecas_pde_separation nimblecas_ratpoly nimblecas_reader nimblecas_symbolic nimblecas_tensor_algebra nimblecas_core nimblecas_testing std_module)
+add_test(NAME exact_green_tests COMMAND exact_green_tests)
+nimblecas_add_fuzz(exact_green nimblecas_evalnum nimblecas_expr_operators nimblecas_matrix nimblecas_ratpoly nimblecas_reader nimblecas_symbolic nimblecas_tensor_algebra)
+# ---- nimblecas.numerical_green : Green functions of linear ordinary differential equations with variable coefficients ----
+add_library(nimblecas_numerical_green ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_numerical_green PUBLIC
+  FILE_SET CXX_MODULES FILES src/numerical_green/numerical_green.cppm)
+target_sources(nimblecas_numerical_green PRIVATE src/numerical_green/numerical_green.cpp)
+target_link_libraries(nimblecas_numerical_green
+  PUBLIC nimblecas_collocation nimblecas_eigensolve nimblecas_matrix_functions nimblecas_pde_separation nimblecas_core std_module
+  PRIVATE nimblecas_railway nimblecas_diff nimblecas_evalnum nimblecas_quadrature nimblecas_symbolic)
+add_executable(numerical_green_tests tests/numerical_green_tests.cpp)
+target_link_libraries(numerical_green_tests
+  PRIVATE nimblecas_numerical_green nimblecas_collocation nimblecas_eigensolve nimblecas_matrix_functions nimblecas_pde_separation nimblecas_symbolic nimblecas_core nimblecas_railway nimblecas_testing std_module)
+add_test(NAME numerical_green_tests COMMAND numerical_green_tests)
+nimblecas_add_fuzz(numerical_green nimblecas_quadrature nimblecas_collocation nimblecas_eigensolve nimblecas_matrix_functions nimblecas_pde_separation nimblecas_symbolic)
+# ---- nimblecas.singular_green : Green functions of equations of the second order with infinite or singular ends ----
+add_library(nimblecas_singular_green ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_singular_green PUBLIC
+  FILE_SET CXX_MODULES FILES src/singular_green/singular_green.cppm)
+target_sources(nimblecas_singular_green PRIVATE src/singular_green/singular_green.cpp)
+target_link_libraries(nimblecas_singular_green
+  PUBLIC  nimblecas_core std_module
+  PRIVATE nimblecas_railway nimblecas_bessel_complex_order nimblecas_hypergeometric_functions nimblecas_legendre_general nimblecas_special nimblecas_widefloat)
+add_executable(singular_green_tests tests/singular_green_tests.cpp)
+target_link_libraries(singular_green_tests
+  PRIVATE nimblecas_singular_green nimblecas_numerical_green nimblecas_core nimblecas_railway nimblecas_testing std_module)
+add_test(NAME singular_green_tests COMMAND singular_green_tests)
+nimblecas_add_fuzz(singular_green )
+# ---- nimblecas.free_green : Green functions of partial differential equations in all of space ----
+add_library(nimblecas_free_green ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_free_green PUBLIC
+  FILE_SET CXX_MODULES FILES src/free_green/free_green.cppm)
+target_sources(nimblecas_free_green PRIVATE src/free_green/free_green.cpp)
+target_link_libraries(nimblecas_free_green
+  PUBLIC nimblecas_linear_systems nimblecas_core std_module
+  PRIVATE nimblecas_railway nimblecas_bessel_complex_order nimblecas_hypergeometric_functions nimblecas_quadrature nimblecas_special nimblecas_widefloat)
+add_executable(free_green_tests tests/free_green_tests.cpp)
+target_link_libraries(free_green_tests
+  PRIVATE nimblecas_free_green nimblecas_linear_systems nimblecas_core nimblecas_testing std_module)
+add_test(NAME free_green_tests COMMAND free_green_tests)
+nimblecas_add_fuzz(free_green nimblecas_linear_systems nimblecas_quadrature)
+# ---- nimblecas.product_green : Green functions on products of lines, half lines, intervals and circles ----
+add_library(nimblecas_product_green ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_product_green PUBLIC
+  FILE_SET CXX_MODULES FILES src/product_green/product_green.cppm)
+target_sources(nimblecas_product_green PRIVATE src/product_green/factors.cpp src/product_green/product_green.cpp src/product_green/solutions.cpp)
+target_link_libraries(nimblecas_product_green
+  PUBLIC nimblecas_free_green nimblecas_core std_module
+  PRIVATE nimblecas_railway nimblecas_quadrature nimblecas_special)
+add_executable(product_green_tests tests/product_green_tests.cpp)
+target_link_libraries(product_green_tests
+  PRIVATE nimblecas_product_green nimblecas_free_green nimblecas_core nimblecas_testing std_module)
+add_test(NAME product_green_tests COMMAND product_green_tests)
+nimblecas_add_fuzz(product_green nimblecas_free_green nimblecas_quadrature)
+# ---- nimblecas.planar_green : Green functions of the Laplacian in the plane by conformal maps ----
+add_library(nimblecas_planar_green ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_planar_green PUBLIC
+  FILE_SET CXX_MODULES FILES src/planar_green/planar_green.cppm)
+target_sources(nimblecas_planar_green PRIVATE src/planar_green/planar_green.cpp)
+target_link_libraries(nimblecas_planar_green
+  PUBLIC nimblecas_conformal_maps nimblecas_core std_module
+  PRIVATE nimblecas_railway nimblecas_quadrature)
+add_executable(planar_green_tests tests/planar_green_tests.cpp)
+target_link_libraries(planar_green_tests
+  PRIVATE nimblecas_planar_green nimblecas_product_green nimblecas_core nimblecas_railway nimblecas_testing std_module)
+add_test(NAME planar_green_tests COMMAND planar_green_tests)
+nimblecas_add_fuzz(planar_green )
+# ---- nimblecas.tensor_green : Green tensors of elasticity and of slow flow ----
+add_library(nimblecas_tensor_green ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_tensor_green PUBLIC
+  FILE_SET CXX_MODULES FILES src/tensor_green/tensor_green.cppm)
+target_sources(nimblecas_tensor_green PRIVATE src/tensor_green/tensor_green.cpp)
+target_link_libraries(nimblecas_tensor_green
+  PUBLIC nimblecas_linear_systems nimblecas_matrix_functions nimblecas_core std_module
+  PRIVATE nimblecas_railway nimblecas_free_green nimblecas_special)
+add_executable(tensor_green_tests tests/tensor_green_tests.cpp)
+target_link_libraries(tensor_green_tests
+  PRIVATE nimblecas_tensor_green nimblecas_linear_systems nimblecas_matrix_functions nimblecas_core nimblecas_railway nimblecas_testing std_module)
+add_test(NAME tensor_green_tests COMMAND tensor_green_tests)
+nimblecas_add_fuzz(tensor_green nimblecas_linear_systems nimblecas_matrix_functions)
+# ---- nimblecas.round_green : Green functions on discs, balls, shells, wedges, cylinders and spheres ----
+add_library(nimblecas_round_green ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_round_green PUBLIC
+  FILE_SET CXX_MODULES FILES src/round_green/round_green.cppm)
+target_sources(nimblecas_round_green PRIVATE src/round_green/round_green.cpp src/round_green/wedge.cpp)
+target_link_libraries(nimblecas_round_green
+  PUBLIC nimblecas_product_green nimblecas_core std_module
+  PRIVATE nimblecas_railway nimblecas_free_green nimblecas_legendre_general nimblecas_quadrature nimblecas_singular_green nimblecas_special)
+add_executable(round_green_tests tests/round_green_tests.cpp)
+target_link_libraries(round_green_tests
+  PRIVATE nimblecas_round_green nimblecas_free_green nimblecas_product_green nimblecas_core nimblecas_railway nimblecas_testing std_module)
+add_test(NAME round_green_tests COMMAND round_green_tests)
+nimblecas_add_fuzz(round_green nimblecas_free_green nimblecas_product_green nimblecas_quadrature)
+# ---- nimblecas.layer_potentials : layer potentials and boundary integral equations in the plane ----
+add_library(nimblecas_layer_potentials ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_layer_potentials PUBLIC
+  FILE_SET CXX_MODULES FILES src/layer_potentials/layer_potentials.cppm)
+target_sources(nimblecas_layer_potentials PRIVATE src/layer_potentials/layer_potentials.cpp)
+target_link_libraries(nimblecas_layer_potentials
+  PUBLIC nimblecas_product_green nimblecas_core std_module
+  PRIVATE nimblecas_railway nimblecas_free_green nimblecas_matrix_functions nimblecas_special)
+add_executable(layer_potentials_tests tests/layer_potentials_tests.cpp)
+target_link_libraries(layer_potentials_tests
+  PRIVATE nimblecas_layer_potentials nimblecas_planar_green nimblecas_product_green nimblecas_round_green nimblecas_core nimblecas_railway nimblecas_testing std_module)
+add_test(NAME layer_potentials_tests COMMAND layer_potentials_tests)
+nimblecas_add_fuzz(layer_potentials nimblecas_free_green nimblecas_product_green)
 # ---- nimblecas.connecting_orbits : homoclinic and heteroclinic orbits ----
 add_library(nimblecas_connecting_orbits ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_connecting_orbits PUBLIC
