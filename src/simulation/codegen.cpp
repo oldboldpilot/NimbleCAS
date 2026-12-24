@@ -8,6 +8,7 @@ import nimblecas.core;
 import nimblecas.railway;
 import nimblecas.symbolic;
 import nimblecas.tape;
+import :solver;
 
 namespace nimblecas::sim {
 

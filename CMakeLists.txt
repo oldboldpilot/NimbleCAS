@@ -1447,6 +1447,8 @@ add_library(nimblecas_simulation ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_simulation PUBLIC
   FILE_SET CXX_MODULES FILES src/simulation/simulation.cppm)
 target_sources(nimblecas_simulation PRIVATE
+  FILE_SET simulation_internal TYPE CXX_MODULES FILES src/simulation/solver.cppm)
+target_sources(nimblecas_simulation PRIVATE
   src/simulation/model.cpp
   src/simulation/structure.cpp
   src/simulation/simulate.cpp src/simulation/codegen.cpp src/simulation/scales.cpp

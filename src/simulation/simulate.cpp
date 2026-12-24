@@ -11,6 +11,7 @@ import nimblecas.symbolic;
 import nimblecas.odesolve;
 import nimblecas.linear_systems;
 import nimblecas.tape;
+import :solver;
 
 namespace nimblecas::sim {
 
