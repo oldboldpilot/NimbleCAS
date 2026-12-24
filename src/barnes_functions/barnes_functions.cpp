@@ -138,6 +138,7 @@ auto remainder(const Expansion& x, std::size_t level, const ComplexBall& w, cons
         return std::nullopt;
     }
     // (K + 1) 12^j R^-K Gamma(sigma + K - j) (Re w)^-(sigma + K - j), by logarithms.
+    // The factors K + 1 and 12^j belong to the proof; the true remainder is so much smaller that no example shows them.
     const Ball radius = r.divide(scaled(whole(kReachHalves), -1), largest(x, level));
     Ball sum = r.add(r.log(whole(x.terms + 1)), r.multiply(whole(j), r.log(whole(kFactorBound))));
     sum = r.subtract(sum, r.multiply(whole(x.terms), r.log(radius)));
@@ -263,8 +264,9 @@ auto log_multiple_gamma(const ComplexArithmetic& outer, const ComplexBall& w, co
         return *no;
     }
     const auto r = static_cast<double>(periods.size());
+    // The series are cut for an error of about 2^-(the bits asked for), and all else has 64 more: the radius is mostly the bound of the remainder.
     const ComplexArithmetic a{outer.bits() + 64};
-    const double reach = 0.127 * static_cast<double>(a.bits()) + r + 2.0;
+    const double reach = 0.127 * static_cast<double>(outer.bits()) + r + 2.0;
     if (too_much(reach, w, periods, periods.size() - 1)) {
         return complex_failure(MathError::not_implemented);
     }
@@ -286,7 +288,7 @@ auto log_multiple_gamma(const ComplexArithmetic& outer, const ComplexBall& w, co
     const auto value = [&](this const auto& self, std::size_t level, const ComplexBall& at) -> ComplexBall {
         return level == 1 ? first(at) : moved(a, *x, level, at, [&](std::size_t below, const ComplexBall& v) { return self(below, v); }, far);
     };
-    return outer.add(value(periods.size(), w), ComplexBall{});
+    return value(periods.size(), w);
 }
 
 auto multiple_zeta(const ComplexArithmetic& outer, const ComplexBall& s, const ComplexBall& w, const std::vector<Ball>& periods) -> ComplexBall {
@@ -309,7 +311,7 @@ auto multiple_zeta(const ComplexArithmetic& outer, const ComplexBall& s, const C
         return x ? outer.add(zeta_polynomial(a, *x, *polynomial, w), ComplexBall{}) : complex_failure(MathError::not_implemented);
     }
     const double size = std::abs(rough(s.re)) + 2.0 * std::abs(rough(s.im));
-    const double reach = 0.127 * static_cast<double>(a.bits()) + static_cast<double>(r) + 2.0 + 0.4 * size;
+    const double reach = 0.127 * static_cast<double>(outer.bits()) + static_cast<double>(r) + 2.0 + 0.4 * size;
     if (too_much(reach, w, periods, periods.size())) {
         return complex_failure(MathError::not_implemented);
     }
@@ -322,7 +324,7 @@ auto multiple_zeta(const ComplexArithmetic& outer, const ComplexBall& s, const C
     const auto value = [&](this const auto& self, std::size_t level, const ComplexBall& at) -> ComplexBall {
         return level == 0 ? a.pow(at, -s) : moved(a, *x, level, at, [&](std::size_t below, const ComplexBall& v) { return self(below, v); }, far);
     };
-    return outer.add(value(periods.size(), w), ComplexBall{});
+    return value(periods.size(), w);
 }
 
 auto multiple_sine(const ComplexArithmetic& outer, const ComplexBall& w, const std::vector<Ball>& periods) -> ComplexBall {
