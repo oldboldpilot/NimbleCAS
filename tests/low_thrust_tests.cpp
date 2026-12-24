@@ -61,6 +61,9 @@ auto integrator(TestContext& t) -> void {
         t.expect(worst <= 1e-7, "control and path");
     }
     t.expect(!minimum_energy_control(f, std::array{0.0, 0.0}, std::array{1.0}, 1.0, 1), "sizes");
+    t.expect(minimum_energy_control(f, std::array{0.0, 0.0}, std::array{1.0, 0.0}, 1.0, 1, {.iterations = 10'000}).has_value(), "the most iterations");
+    t.expect_error(minimum_energy_control(f, std::array{0.0, 0.0}, std::array{1.0, 0.0}, 1.0, 1, {.iterations = std::numeric_limits<std::size_t>::max()}),
+                   MathError::domain_error, "too many iterations");
 }
 
 auto transfer(TestContext& t) -> void {

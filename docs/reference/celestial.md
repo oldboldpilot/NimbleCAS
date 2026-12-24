@@ -75,7 +75,7 @@ exactly in `e`. Every coefficient through `e^order` is an exact rational
 (`E − M = e sin M + e²/2 sin 2M + e³/8 (3 sin 3M − sin M) + …`,
 `ν − M = 2e sin M + 5/4 e² sin 2M + e³(13/12 sin 3M − 1/4 sin M) + …`); the dropped tail is
 `O(e^{order+1})`. The e-power series converge uniformly in M exactly for e below the
-**Laplace limit 0.6627434193…** (root of `x exp(√(1+x²)) = 1 + √(1+x²)`).
+**Laplace limit 0.6627434193…** (root of `x exp(√(1+x²)) = 1 + √(1+x²)`). Series above order 1000 return `not_implemented`; the coefficients reach `int64` limits before that.
 
 `eccentric_anomaly_remainder_bound` is **NUMERIC**: it evaluates in `double` the exact bound
 `Σ_{s≤N} (2/s) T_s + (2/(N+1)) q^{N+1}/(1−q)`, `q = e exp(√(1−e²))/(1+√(1−e²))`, where
@@ -83,7 +83,7 @@ exactly in `e`. Every coefficient through `e^order` is an exact rational
 premise is checked, `not_implemented` if it fails) and `|J_s(se)| ≤ q^s` (Kapteyn) bounds
 the omitted harmonics. Valid for `0 ≤ e < 1` (`domain_error` otherwise); past the Laplace
 limit it stays true but grows with N. Int64 rational coefficients surface
-`MathError::overflow` at high orders rather than wrap.
+`MathError::overflow` at high orders rather than wrap. `not_implemented` for order above 1000000.
 
 ## 3. f and g series; Stumpff functions
 
@@ -100,11 +100,11 @@ auto stumpff_s(const Expr& z, StumpffBranch) -> Expr;
 `q = v0²/r0² − u`, from `F_{n+1} = D F_n − u G_n`, `G_{n+1} = F_n + D G_n` with the
 derivation `Du = −3up`, `Dp = q − 2p²`, `Dq = −p(u + 2q)` (via
 `vectorcalc::directional_derivative`). `f = Σ F_n tⁿ/n!` is **truncated** after `t^order`
-(`f = 1 − u t²/2 + u p t³/2 + u(u − 15p² + 3q) t⁴/24 + …`, `g = t − u t³/6 + u p t⁴/4 + …`).
+(`f = 1 − u t²/2 + u p t³/2 + u(u − 15p² + 3q) t⁴/24 + …`, `g = t − u t³/6 + u p t⁴/4 + …`). `fg_series` returns `not_implemented` for order above 1000.
 `c_k(z) = Σ_j (−z)^j/(2j+k)!` is exact per term; `C = c₂`, `S = c₃`. The closed forms
 (`C = (1 − cos√z)/z`, `S = (√z − sin√z)/z^{3/2}`; hyperbolic with `cosh`, `sinh` of
 `√(−z)`) are **exact**; the tests check `c_k = 1/k! − z c_{k+2}` exactly and the closed
-forms against the series numerically.
+forms against the series numerically. `stumpff_series` returns `not_implemented` for order above 1000 and `overflow` for `k > 20`.
 
 ## 4. Elements ↔ state — exact
 
@@ -269,6 +269,8 @@ the three J2 secular rates, `E − M` and `ν − M` through `e⁴`), each with 
 | Condition | Error |
 | :--- | :--- |
 | `e ≥ 1` or `e < 0` for the remainder bound; `μ` outside `(0, 1/2]`; axis > 2; `n = 0` | `domain_error` |
+| `bessel_j_series`, `eccentric_anomaly_series`, `equation_of_centre_series`, `radius_series`, `inverse_radius_series`, `fg_series`, `stumpff_series` with order > 1000; `eccentric_anomaly_remainder_bound` with order > 1000000 | `not_implemented` |
+| `stumpff_series` with `k > 20` | `overflow` |
 | an identity or average the normal form cannot decide; a failed alternating-tail premise | `not_implemented` |
 | int64 rational coefficient growth (high series orders) | `overflow` |
 | a crossover whose root is not unique in its interval | `domain_error` |

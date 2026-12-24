@@ -45,7 +45,7 @@ import nimblecas.low_thrust;   // namespace nimblecas::astro
 | `ElementTargets` | optional `a`, `e`, `i`, `raan`, `argp`; the empty ones are free |
 | `QLawOptions` | `tolerance` 1e-3, `max_time` (required, above 0), `weights` (of `a, e, i, raan, argp`, all 1), `max_steps` 20 000 |
 | `LowThrustArrival` | `state`, `elements`, `time`, `delta_v` |
-| `TranscriptionOptions` | `segments` 4 (1 to 40), `degree` 5 (2 to 12), `iterations` 60, `tolerance` 1e-9 |
+| `TranscriptionOptions` | `segments` 4 (1 to 40), `degree` 5 (2 to 12), `iterations` 60 (at most 10000), `tolerance` 1e-9 |
 | `ControlSolution` | `times` (of the collocation points, then the end), `states`, `controls`, `cost`, `defect`, `iterations` |
 | `ControlDynamics` | `dx/dt = f(t, x, u)`, returning `Result<void>` |
 
@@ -58,7 +58,7 @@ integral of `|u|²`, by quadrature over the collocation weights.
 
 | Error | Meaning |
 | :--- | :--- |
-| `domain_error` | bad input; no target, or a target out of range; a non-positive acceleration or `max_time`; a tolerance outside (0, 1); elements where the law is singular or the target itself; for the collocation, sizes, segments, degree or duration out of range, more than 2000 unknowns and equations, a guess of the wrong size |
+| `domain_error` | bad input; no target, or a target out of range; a non-positive acceleration or `max_time`; a tolerance outside (0, 1); elements where the law is singular or the target itself; for the collocation, sizes, segments, degree, duration out of range or `iterations` above 10000, more than 2000 unknowns and equations, a guess of the wrong size |
 | `not_converged` | the target was not reached in time or steps; the collocation iteration did not settle within `iterations`, or its defect was too large at the end |
 | `undefined_value` | the collocation's dynamics gave a non-finite residual |
 | `overflow` | a result is not finite |
