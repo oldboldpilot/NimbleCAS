@@ -4,16 +4,17 @@
 // Convention: L G(x, s) = delta(x - s) with L = c_n D^n + ... + c_0 as it is given, as in nimblecas.exact_green; for a system
 // y' = A(t) y + f it is G' = A G + delta(t - s) I, so that G jumps by the unit matrix. At x = s the value is that for x > s.
 //
-// Method: the interval is cut into panels on which 25 Chebyshev points resolve the solutions and where no solution grows by more than
-// about 10000 (multiple shooting, Ascher, Mattheij and Russell, chapter 4). So problems with fast growing and decaying solutions are safe as long as the
-// problem itself is. The error is about 1e-12 times the condition of the problem, relative to the largest |G(x, s)| over x, for
-// coefficients that are smooth between the `breaks`; that is an experience with the tests and no bound. A value that is much smaller
-// than the largest one, as far from the source of a stiff problem, has fewer right digits. The functions are not evaluated at the ends
-// and the breaks.
+// Method: the interval is cut into panels on which 25 Chebyshev points resolve the solutions and where none grows by more than 100 in either direction. The
+// solutions that obey the conditions on the left and those that obey the ones on the right are carried over the panels with orthonormal bases, each in the
+// direction in which it is stable (Ascher, Mattheij and Russell, chapters 4 and 7), and G is a product of small matrices. So for conditions at the two
+// ends of the interval the relative error of G(x, s), against the size of the state (u, u', .., scaled) at x, is about 1e-12 times the condition of the problem,
+// however small the value is, down to 1e-300; for coefficients that are smooth between the `breaks`. That is an experience with the tests and no bound.
+// Conditions that couple points, periodic and multipoint ones, add a solution without a source: there the error is relative to the larger one of the two. The
+// functions are not evaluated at the ends and the breaks.
 //
 // Errors: domain_error for sizes that do not agree, an order above 8 or a system of more than 24 functions, points that do not increase or lie outside, values that
-// are not finite, and for conditions that do not determine the solution to about 11 digits; not_converged when 512 numbers for the states at the
-// ends of the panels do not suffice, as with a singular coefficient at an end; overflow for a result beyond double.
+// are not finite, and for conditions that do not determine the solution to about 11 digits; not_converged when 4096 numbers for the states at the
+// ends of the panels do not suffice (512 for a generalized Green function), as with a singular coefficient at an end; overflow for a result beyond double.
 
 export module nimblecas.numerical_green;
 
