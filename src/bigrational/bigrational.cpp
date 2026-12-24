@@ -70,11 +70,9 @@ auto BigRational::make(BigInt num, BigInt den) -> Result<BigRational> {
 auto BigRational::from_string(std::string_view s) -> Result<BigRational> {
     const auto slash = s.find('/');
     if (slash == std::string_view::npos) {
-        auto n = BigInt::from_string(s);  // bare integer
-        if (!n) {
-            return make_error<BigRational>(n.error());  // syntax_error
-        }
-        return from_bigint(*n);
+        // bare integer
+        // syntax_error
+        return BigInt::from_string(s).and_then([&](const auto& n) -> Result<BigRational> { return from_bigint(n); });
     }
     // "num/den": both sides must parse; a trailing/leading empty side or a second '/'
     // (which would land in the denominator substring) fails BigInt::from_string.

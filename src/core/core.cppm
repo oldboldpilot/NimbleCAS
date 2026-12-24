@@ -156,6 +156,20 @@ template <typename T, std::predicate<const T&> P, typename F>
     return state;
 }
 
+// Calls step() while again() holds, for its effect on what both refer to; the first error ends the run. step returns
+// a Result<void>. For a loop whose end does not follow from a range: a work list, or a search until something is found.
+template <std::predicate P, typename F>
+constexpr auto try_repeat(P again, F step) -> std::remove_cvref_t<std::invoke_result_t<F&>> {
+    static_assert(std::is_void_v<typename std::remove_cvref_t<std::invoke_result_t<F&>>::value_type>, "step returns a Result<void>");
+    while (std::invoke(again)) {
+        auto done = std::invoke(step);
+        if (!done) {
+            return done;
+        }
+    }
+    return {};
+}
+
 // The values of several results as a tuple, or the error of the first that failed. The arguments
 // have all been computed: where a later one must not run after an error, use and_then.
 template <typename E, typename... Ts>

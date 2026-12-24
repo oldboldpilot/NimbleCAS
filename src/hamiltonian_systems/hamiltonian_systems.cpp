@@ -48,19 +48,14 @@ auto symplectic_integrate(const ForceField& force, const PhaseState& start, doub
     const Vec parts = method == SymplecticMethod::yoshida4 ? Vec{outer, 1.0 - 2.0 * outer, outer} : Vec{1.0};
     PhaseState s = start;
     Vec f(n);
-    if (auto first = force(s.q, f); !first) {
-        return make_error<Out>(first.error());
-    }
-    Out out{start};
-    for (std::size_t k = 0; k < count; ++k) {
-        for (const double part : parts) {
-            if (auto ok = verlet(force, s, f, part * h); !ok) {
-                return make_error<Out>(ok.error());
-            }
-        }
-        out.push_back(s);
-    }
-    return out;
+    return force(s.q, f).and_then([&]() -> Result<Out> {
+        Out out{start};
+        return try_for_each(std::views::iota(0UZ, count), [&](std::size_t k) -> Result<void> {
+            return try_for_each(parts, [&](const double part) -> Result<void> {
+                return verlet(force, s, f, part * h);
+            }).transform([&] { out.push_back(s); });
+        }).and_then([&]() -> Result<Out> { return std::move(out); });
+    });
 }
 
 auto gauss_legendre_integrate(const OdeRhs& f, std::span<const double> y0, double h, std::size_t count)
@@ -82,10 +77,11 @@ auto gauss_legendre_integrate(const OdeRhs& f, std::span<const double> y0, doubl
     Out out{y};
     Vec k1(n, 0.0);
     Vec k2(n, 0.0);
-    for (std::size_t step = 0; step < count; ++step) {
+    return try_for_each(std::views::iota(0UZ, count), [&](std::size_t step) -> Result<void> {
         const double t = static_cast<double>(step) * h;
         bool settled = false;
-        for (int iteration = 0; iteration < 100 && !settled; ++iteration) {
+        int iteration = 0;
+        return try_repeat([&] { return iteration < 100 && !settled; }, [&]() -> Result<void> {
             Vec first = y;
             add_scaled(first, 0.25 * h, k1);
             add_scaled(first, a12 * h, k2);
@@ -94,34 +90,35 @@ auto gauss_legendre_integrate(const OdeRhs& f, std::span<const double> y0, doubl
             add_scaled(second, 0.25 * h, k2);
             Vec n1(n);
             Vec n2(n);
-            const auto evaluated = f(t + c1 * h, first, n1).and_then([&] { return f(t + c2 * h, second, n2); });
-            if (!evaluated) {
-                return make_error<Out>(evaluated.error());
+            return f(t + c1 * h, first, n1).and_then([&] { return f(t + c2 * h, second, n2); }).and_then([&]() -> Result<void> {
+                if (!finite(n1) || !finite(n2)) {
+                    return make_error<void>(MathError::undefined_value);
+                }
+                double change = 0.0;
+                double size = 0.0;
+                for (std::size_t i = 0; i < n; ++i) {
+                    change = std::max({change, std::abs(n1[i] - k1[i]), std::abs(n2[i] - k2[i])});
+                    size = std::max(size, std::abs(y[i]));
+                }
+                k1 = std::move(n1);
+                k2 = std::move(n2);
+                settled = std::abs(h) * change <= 1e-14 * (1.0 + size);
+                ++iteration;
+                return {};
+            });
+        }).and_then([&]() -> Result<void> {
+            if (!settled) {
+                return make_error<void>(MathError::not_converged);
             }
-            if (!finite(n1) || !finite(n2)) {
-                return make_error<Out>(MathError::undefined_value);
+            add_scaled(y, 0.5 * h, k1);
+            add_scaled(y, 0.5 * h, k2);
+            if (!finite(y)) {
+                return make_error<void>(MathError::undefined_value);
             }
-            double change = 0.0;
-            double size = 0.0;
-            for (std::size_t i = 0; i < n; ++i) {
-                change = std::max({change, std::abs(n1[i] - k1[i]), std::abs(n2[i] - k2[i])});
-                size = std::max(size, std::abs(y[i]));
-            }
-            k1 = std::move(n1);
-            k2 = std::move(n2);
-            settled = std::abs(h) * change <= 1e-14 * (1.0 + size);
-        }
-        if (!settled) {
-            return make_error<Out>(MathError::not_converged);
-        }
-        add_scaled(y, 0.5 * h, k1);
-        add_scaled(y, 0.5 * h, k2);
-        if (!finite(y)) {
-            return make_error<Out>(MathError::undefined_value);
-        }
-        out.push_back(y);
-    }
-    return out;
+            out.push_back(y);
+            return {};
+        });
+    }).and_then([&]() -> Result<Out> { return std::move(out); });
 }
 
 auto melnikov_function(const PlanarOrbit& orbit, const PlanarField& field, const PlanarForcing& forcing,

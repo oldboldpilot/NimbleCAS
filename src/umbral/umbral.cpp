@@ -49,24 +49,21 @@ auto series_reversion(const BigPowerSeries& f) -> Result<BigPowerSeries> {
         return make_error<BigPowerSeries>(MathError::domain_error);
     }
     // [t^n] h = [t^(n-1)] (t / f)^n / n.
-    const auto ratio = divided_by_t(f).and_then([](const auto& s) { return s.inverse(); });
-    if (!ratio) {
-        return ratio;
-    }
-    std::vector<BigRational> h{BigRational{}};
-    BigPowerSeries power = *ratio;
-    while (h.size() < f.order()) {
-        const auto n = h.size();
-        const auto coefficient = power.coefficient(n - 1).divide(integer(n));
-        const auto next = power.multiply(*ratio);
-        if (!coefficient || !next) {
-            return make_error<BigPowerSeries>(coefficient ? next.error() : coefficient.error());
-        }
-        h.push_back(*coefficient);
-        power = *next;
-    }
-    const std::size_t order = h.size();
-    return BigPowerSeries::from_coeffs(std::move(h), order);
+    return divided_by_t(f).and_then([](const auto& s) { return s.inverse(); }).and_then([&](const auto& ratio) -> Result<BigPowerSeries> {
+        std::vector<BigRational> h{BigRational{}};
+        BigPowerSeries power = ratio;
+        return try_repeat([&] { return h.size() < f.order(); }, [&]() -> Result<void> {
+            const auto n = h.size();
+            return zip_results(power.coefficient(n - 1).divide(integer(n)), power.multiply(ratio)).and_then(unpacked([&](const auto& coefficient, const auto& next) -> Result<void> {
+                h.push_back(coefficient);
+                power = next;
+                return {};
+            }));
+        }).and_then([&]() -> Result<BigPowerSeries> {
+            const std::size_t order = h.size();
+            return BigPowerSeries::from_coeffs(std::move(h), order);
+        });
+    });
 }
 
 auto derivative_delta(std::size_t order) -> Result<BigPowerSeries> {
@@ -143,17 +140,12 @@ auto RiordanArray::make(BigPowerSeries d, BigPowerSeries h) -> Result<RiordanArr
 auto RiordanArray::rows() const -> Result<std::vector<std::vector<BigRational>>> {
     std::vector<std::vector<BigRational>> out(order());
     BigPowerSeries column = d_;
-    for (std::size_t k = 0; k < order(); ++k) {
+    return try_for_each(std::views::iota(0UZ, order()), [&](std::size_t k) -> Result<void> {
         for (const auto& [row, entry] : std::views::zip(out, column.coefficients()) | std::views::drop(k)) {
             row.push_back(entry);
         }
-        auto next = column.multiply(h_);
-        if (!next) {
-            return make_error<std::vector<std::vector<BigRational>>>(next.error());
-        }
-        column = std::move(*next);
-    }
-    return out;
+        return column.multiply(h_).transform(assign_to(column));
+    }).and_then([&]() -> Result<std::vector<std::vector<BigRational>>> { return std::move(out); });
 }
 
 auto RiordanArray::multiply(const RiordanArray& other) const -> Result<RiordanArray> {
@@ -201,54 +193,48 @@ auto ShefferSequence::recognise(std::span<const BigRationalPoly> polynomials) ->
     // The constant terms generate d, and the coefficients of x generate d h.
     std::vector<BigRational> constants;
     std::vector<BigRational> linear;
-    for (const auto& [p, factorial] : std::views::zip(polynomials, factorials(polynomials.size()))) {
-        const auto scale = factorial.reciprocal();
-        if (!scale) {
-            return make_error<ShefferSequence>(scale.error());
+    return try_for_each(std::views::zip(polynomials, factorials(polynomials.size())), [&](const auto& entry) -> Result<void> {
+        const auto& [p, factorial] = entry;
+        return factorial.reciprocal().transform([&](const auto& scale) {
+            constants.push_back(p.coefficient(0).multiply(scale));
+            linear.push_back(p.coefficient(1).multiply(scale));
+        });
+    }).and_then([&]() -> Result<ShefferSequence> {
+        const auto d = BigPowerSeries::from_coeffs(std::move(constants), polynomials.size());
+        const auto dh = BigPowerSeries::from_coeffs(std::move(linear), polynomials.size());
+        if (!d || !dh || d->coefficient(0).is_zero()) {
+            return make_error<ShefferSequence>(MathError::domain_error);
         }
-        constants.push_back(p.coefficient(0).multiply(*scale));
-        linear.push_back(p.coefficient(1).multiply(*scale));
-    }
-    const auto d = BigPowerSeries::from_coeffs(std::move(constants), polynomials.size());
-    const auto dh = BigPowerSeries::from_coeffs(std::move(linear), polynomials.size());
-    if (!d || !dh || d->coefficient(0).is_zero()) {
-        return make_error<ShefferSequence>(MathError::domain_error);
-    }
-    auto found = dh->divide(*d)
-                     .and_then([&d](const auto& h) { return RiordanArray::make(*d, h); })
-                     .and_then(from_generating);
-    if (!found) {
-        return found;
-    }
-    // Those two columns determine the rest, which must be what was given.
-    const auto expected = found->polynomials();
-    if (!expected) {
-        return make_error<ShefferSequence>(expected.error());
-    }
-    const bool same = std::ranges::equal(polynomials, *expected,
-                                         [](const auto& p, const auto& q) { return p.is_equal(q); });
-    return same ? found : make_error<ShefferSequence>(MathError::domain_error);
+        return dh->divide(*d)
+                         .and_then([&d](const auto& h) { return RiordanArray::make(*d, h); })
+                         .and_then(from_generating).and_then([&](auto found) -> Result<ShefferSequence> {
+            // Those two columns determine the rest, which must be what was given.
+            return found.polynomials().and_then([&](const auto& expected) -> Result<ShefferSequence> {
+                const bool same = std::ranges::equal(polynomials, expected,
+                                                     [](const auto& p, const auto& q) { return p.is_equal(q); });
+                return same ? found : make_error<ShefferSequence>(MathError::domain_error);
+            });
+        });
+    });
 }
 
 auto ShefferSequence::polynomials() const -> Result<std::vector<BigRationalPoly>> {
-    auto rows = generating_.rows();
-    if (!rows) {
-        return make_error<std::vector<BigRationalPoly>>(rows.error());
-    }
-    // The coefficient of x^k is n! / k! times the entry of the array.
-    const auto factorial = factorials(order());
-    std::vector<BigRationalPoly> out;
-    for (auto&& [row, up] : std::views::zip(*rows, factorial)) {
-        for (auto&& [entry, down] : std::views::zip(row, factorial)) {
-            const auto scaled = entry.multiply(up).divide(down);
-            if (!scaled) {
-                return make_error<std::vector<BigRationalPoly>>(scaled.error());
+    return generating_.rows().and_then([&](auto rows) -> Result<std::vector<BigRationalPoly>> {
+        // The coefficient of x^k is n! / k! times the entry of the array.
+        const auto factorial = factorials(order());
+        std::vector<BigRationalPoly> out;
+        for (auto&& [row, up] : std::views::zip(rows, factorial)) {
+            for (auto&& [entry, down] : std::views::zip(row, factorial)) {
+                const auto scaled = entry.multiply(up).divide(down);
+                if (!scaled) {
+                    return make_error<std::vector<BigRationalPoly>>(scaled.error());
+                }
+                entry = *scaled;
             }
-            entry = *scaled;
+            out.push_back(BigRationalPoly::from_coeffs(std::move(row)));
         }
-        out.push_back(BigRationalPoly::from_coeffs(std::move(row)));
-    }
-    return out;
+        return std::move(out);
+    });
 }
 
 auto ShefferSequence::compose(const ShefferSequence& other) const -> Result<ShefferSequence> {
@@ -294,19 +280,17 @@ auto laguerre_sequence(const BigRational& alpha, std::size_t order) -> Result<Sh
         return make_error<ShefferSequence>(MathError::domain_error);
     }
     // The generating function is (1 - t)^(-alpha - 1) exp(x t / (t - 1)).
-    const auto one_minus_t = BigPowerSeries::from_coeffs({integer(1), BigRational::from_int(-1)}, order);
-    if (!one_minus_t) {
-        return make_error<ShefferSequence>(one_minus_t.error());
-    }
-    // t / (t - 1) is its own compositional inverse, so f = h; and 1 - f = 1 / (1 - t), so
-    // g = (1 - t)^(-alpha - 1) as well.
-    const auto g = one_minus_t->log()
-                       .and_then([&](const auto& s) { return s.scale(alpha.add(integer(1)).negate()); })
-                       .and_then([](const auto& s) { return s.exp(); });
-    const auto f = BigPowerSeries::from_coeffs({BigRational{}, BigRational::from_int(-1)}, order)
-                       .and_then([&](const auto& s) { return s.divide(*one_minus_t); });
-    return g && f ? ShefferSequence::make(*g, *f)
-                  : make_error<ShefferSequence>(g ? f.error() : g.error());
+    return BigPowerSeries::from_coeffs({integer(1), BigRational::from_int(-1)}, order).and_then([&](const auto& one_minus_t) -> Result<ShefferSequence> {
+        // t / (t - 1) is its own compositional inverse, so f = h; and 1 - f = 1 / (1 - t), so
+        // g = (1 - t)^(-alpha - 1) as well.
+        const auto g = one_minus_t.log()
+                           .and_then([&](const auto& s) { return s.scale(alpha.add(integer(1)).negate()); })
+                           .and_then([](const auto& s) { return s.exp(); });
+        const auto f = BigPowerSeries::from_coeffs({BigRational{}, BigRational::from_int(-1)}, order)
+                           .and_then([&](const auto& s) { return s.divide(one_minus_t); });
+        return g && f ? ShefferSequence::make(*g, *f)
+                      : make_error<ShefferSequence>(g ? f.error() : g.error());
+    });
 }
 
 // --- Umbrae ------------------------------------------------------------------

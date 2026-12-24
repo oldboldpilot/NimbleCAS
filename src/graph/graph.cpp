@@ -521,13 +521,11 @@ auto minimum_spanning_forest(const Graph& g) -> Result<SpanningForest> {
             total += e.weight;
         }
     }
-    const auto weight = graph_detail::narrow(total);
-    if (!weight) {
-        return make_error<SpanningForest>(weight.error());
-    }
-    forest.weight = *weight;
-    std::ranges::sort(forest.edges);
-    return forest;
+    return graph_detail::narrow(total).and_then([&](const auto& weight) -> Result<SpanningForest> {
+        forest.weight = weight;
+        std::ranges::sort(forest.edges);
+        return std::move(forest);
+    });
 }
 
 }  // namespace nimblecas

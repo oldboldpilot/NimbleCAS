@@ -337,66 +337,63 @@ auto kalman_smoother(const kalman::KalmanState& initial,
     States predicted;
     States filtered;
     kalman::KalmanState state = initial;
-    for (const RVector& z : measurements) {
-        auto next = kalman::kalman_predict(state, f, q);
-        if (!next) {
-            return make_error<States>(next.error());
-        }
-        auto updated = kalman::kalman_update(*next, z, h, r);
-        if (!updated) {
-            return make_error<States>(updated.error());
-        }
-        predicted.push_back(std::move(*next));
-        filtered.push_back(updated->state);
-        state = std::move(updated->state);
-    }
-    const Matrix transition = square(f, n);
-    const Matrix noise = square(q, n);
-    States out = filtered;
-    for (std::size_t k = out.size() - 1; k-- > 0;) {
-        const kalman::KalmanState& ahead = predicted.at(k + 1);
-        const Matrix p = square(filtered[k].P, n);
-        // C^T = P_pred^-1 F P, one column of F P at a time.
-        const Matrix fp = transposed(product(transition, p));
-        const Matrix later = square(ahead.P, n);
-        Matrix gain;
-        for (const RVector& column : fp) {
-            auto solved = cholesky_solve(later, column);
-            if (!solved) {
-                return make_error<States>(MathError::not_converged);
+    return try_for_each(measurements, [&](const RVector& z) -> Result<void> {
+        return kalman::kalman_predict(state, f, q).and_then([&](auto next) -> Result<void> {
+            return kalman::kalman_update(next, z, h, r).transform([&](auto updated) {
+                predicted.push_back(std::move(next));
+                filtered.push_back(updated.state);
+                state = std::move(updated.state);
+            });
+        });
+    }).and_then([&]() -> Result<States> {
+        const Matrix transition = square(f, n);
+        const Matrix noise = square(q, n);
+        States out = filtered;
+        for (std::size_t k = out.size() - 1; k-- > 0;) {
+            const kalman::KalmanState& ahead = predicted.at(k + 1);
+            const Matrix p = square(filtered[k].P, n);
+            // C^T = P_pred^-1 F P, one column of F P at a time.
+            const Matrix fp = transposed(product(transition, p));
+            const Matrix later = square(ahead.P, n);
+            Matrix gain;
+            for (const RVector& column : fp) {
+                auto solved = cholesky_solve(later, column);
+                if (!solved) {
+                    return make_error<States>(MathError::not_converged);
+                }
+                gain.push_back(std::move(*solved));
             }
-            gain.push_back(std::move(*solved));
-        }
-        for (std::size_t i = 0; i < n; ++i) {
-            for (std::size_t j = 0; j < n; ++j) {
-                out[k].x[i] += gain[i][j] * (out.at(k + 1).x[j] - ahead.x[j]);
+            for (std::size_t i = 0; i < n; ++i) {
+                for (std::size_t j = 0; j < n; ++j) {
+                    out[k].x[i] += gain[i][j] * (out.at(k + 1).x[j] - ahead.x[j]);
+                }
+            }
+            Matrix keep = product(gain, transition);
+            for (std::size_t i = 0; i < n; ++i) {
+                for (std::size_t j = 0; j < n; ++j) {
+                    keep[i][j] = (i == j ? 1.0 : 0.0) - keep[i][j];
+                }
+            }
+            Matrix inner = square(out.at(k + 1).P, n);
+            for (std::size_t i = 0; i < n; ++i) {
+                for (std::size_t j = 0; j < n; ++j) {
+                    inner[i][j] += noise[i][j];
+                }
+            }
+            const Matrix first = product(product(keep, p), transposed(keep));
+            const Matrix second = product(product(gain, inner), transposed(gain));
+            for (std::size_t i = 0; i < n; ++i) {
+                for (std::size_t j = 0; j < n; ++j) {
+                    out[k].P.at(i * n + j) =
+                        0.5 * (first[i][j] + first[j][i] + second[i][j] + second[j][i]);
+                }
+            }
+            if (!all_finite(out[k].x) || !all_finite(out[k].P)) {
+                return make_error<States>(MathError::overflow);
             }
         }
-        Matrix keep = product(gain, transition);
-        for (std::size_t i = 0; i < n; ++i) {
-            for (std::size_t j = 0; j < n; ++j) {
-                keep[i][j] = (i == j ? 1.0 : 0.0) - keep[i][j];
-            }
-        }
-        Matrix inner = square(out.at(k + 1).P, n);
-        for (std::size_t i = 0; i < n; ++i) {
-            for (std::size_t j = 0; j < n; ++j) {
-                inner[i][j] += noise[i][j];
-            }
-        }
-        const Matrix first = product(product(keep, p), transposed(keep));
-        const Matrix second = product(product(gain, inner), transposed(gain));
-        for (std::size_t i = 0; i < n; ++i) {
-            for (std::size_t j = 0; j < n; ++j) {
-                out[k].P.at(i * n + j) =
-                    0.5 * (first[i][j] + first[j][i] + second[i][j] + second[j][i]);
-            }
-        }
-        if (!all_finite(out[k].x) || !all_finite(out[k].P)) {
-            return make_error<States>(MathError::overflow);
-        }
-    }
-    return out;
+        return std::move(out);
+    });
 }
 
 }  // namespace nimblecas::adaptive

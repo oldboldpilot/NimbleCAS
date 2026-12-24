@@ -2,7 +2,7 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/perturbation/perturbation.cppm`
+Source: `src/perturbation/perturbation.cppm`, `src/perturbation/perturbation.cpp`
 
 Semi-analytical perturbation solvers for the first-order autonomous initial
 value problem `u'(x) = f(u)`, `u(0) = u0` (ROADMAP §7.5): the **Adomian

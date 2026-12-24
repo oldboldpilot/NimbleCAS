@@ -2,7 +2,7 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/daenl/daenl.cppm`
+Source: `src/daenl/daenl.cppm`, `src/daenl/daenl.cpp`
 
 `nimblecas.daenl` is the **nonlinear / higher-index** companion to
 [`nimblecas.dae`](dae.md) (which is scoped to *linear, constant-coefficient*

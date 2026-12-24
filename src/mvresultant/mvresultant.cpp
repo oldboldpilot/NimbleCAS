@@ -99,40 +99,42 @@ auto chain(const Coefficients& first, const Coefficients& second, Worker& w) -> 
     }
     Coefficients a = second;
     Coefficients b = std::move(step->second);
-    while (!b.empty()) {
+    bool done = false;
+    return try_repeat([&] { return !done && !b.empty(); }, [&]() -> Result<void> {
         const std::size_t d = a.size() - 1;
         const std::size_t e = b.size() - 1;
         const std::size_t gap = d - e;
         out.at(d - 1) = b;
         Coefficients c = b;
-        if (gap > 1) {
-            // lc(b)^(gap - 1) b / s^(gap - 1), divided at each step to keep the numbers small.
-            Result<MvPoly> factor = b.back();
-            for (std::size_t i = 2; i < gap && factor; ++i) {
-                factor = w.times(*factor, b.back()).and_then([&](const MvPoly& x) { return exact_divide(x, *s); });
+        const auto branch = [&]() -> Result<void> {
+            if (gap > 1) {
+                // lc(b)^(gap - 1) b / s^(gap - 1), divided at each step to keep the numbers small.
+                Result<MvPoly> factor = b.back();
+                for (std::size_t i = 2; i < gap && factor; ++i) {
+                    factor = w.times(*factor, b.back()).and_then([&](const MvPoly& x) { return exact_divide(x, *s); });
+                }
+                return factor.and_then([&](const MvPoly& f) { return scaled(b, f, w); }).and_then([&](const Coefficients& x) { return quotient(x, *s); }).transform([&](auto next) {
+                    c = std::move(next);
+                    out.at(e) = c;
+                });
             }
-            auto next = factor.and_then([&](const MvPoly& f) { return scaled(b, f, w); }).and_then([&](const Coefficients& x) { return quotient(x, *s); });
-            if (!next) {
-                return make_error<Chain>(next.error());
+            return {};
+        };
+        return branch().and_then([&]() -> Result<void> {
+            if (e == 0) {
+                done = true;
+                return {};
             }
-            c = *std::move(next);
-            out.at(e) = c;
-        }
-        if (e == 0) {
-            break;
-        }
-        const auto divisor = w.power(*s, gap).and_then([&](const MvPoly& x) { return w.times(x, a.back()); });
-        auto next = divided(a, negated(b), w).and_then([&](const auto& pair) {
-            return divisor.and_then([&](const MvPoly& x) { return quotient(pair.second, x); });
+            const auto divisor = w.power(*s, gap).and_then([&](const MvPoly& x) { return w.times(x, a.back()); });
+            return divided(a, negated(b), w).and_then([&](const auto& pair) {
+                return divisor.and_then([&](const MvPoly& x) { return quotient(pair.second, x); });
+            }).transform([&](auto next) {
+                b = std::move(next);
+                a = std::move(c);
+                s = a.back();
+            });
         });
-        if (!next) {
-            return make_error<Chain>(next.error());
-        }
-        b = *std::move(next);
-        a = std::move(c);
-        s = a.back();
-    }
-    return out;
+    }).and_then([&]() -> Result<Chain> { return std::move(out); });
 }
 
 }  // namespace

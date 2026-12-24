@@ -573,14 +573,13 @@ auto check_positive(const BigInt& n) -> Result<void> {
 
 // The complete factorization of n >= 1.
 auto factored(const BigInt& n, const Budget& budget) -> Result<std::map<BigInt, std::uint32_t>> {
-    if (auto ok = check_positive(n); !ok) {
-        return std::unexpected(ok.error());
-    }
-    Splitting s = split(n, budget);
-    if (!s.unfactored.empty()) {
-        return make_error<std::map<BigInt, std::uint32_t>>(MathError::not_converged);
-    }
-    return std::move(s.primes);
+    return check_positive(n).and_then([&]() -> Result<std::map<BigInt, std::uint32_t>> {
+        Splitting s = split(n, budget);
+        if (!s.unfactored.empty()) {
+            return make_error<std::map<BigInt, std::uint32_t>>(MathError::not_converged);
+        }
+        return std::move(s.primes);
+    });
 }
 
 using Primes = std::map<BigInt, std::uint32_t>;
@@ -613,38 +612,36 @@ struct UnitOrder {
 };
 
 auto unit_order(const BigInt& a, const BigInt& m, const Budget& budget) -> Result<UnitOrder> {
-    const auto modulus = factored(m, budget);
-    if (!modulus) {
-        return std::unexpected(modulus.error());
-    }
-    // The group exponent is a product over the prime powers, so their factorizations suffice.
-    Primes multiple;
-    for (const auto& [p, e] : *modulus) {
-        const auto below = factored(p.subtract(one()), budget);
-        if (!below) {
-            return std::unexpected(below.error());
-        }
-        Primes local = *below;
-        if (e > 1) {
-            local[p] += e - 1;
-        }
-        for (const auto& [q, f] : local) {
-            multiple[q] = std::max(multiple[q], f);
-        }
-    }
-    BigInt exponent = one();
-    for (const auto& [q, f] : multiple) {
-        exponent = exponent.multiply(q.pow(f));
-    }
-    UnitOrder out{order_from(a, m, exponent, multiple), {}};
-    for (const auto& [q, f] : multiple) {
-        BigInt rest = out.order;
-        while (divides(q, rest)) {
-            rest = quotient(rest, q);
-            ++out.primes[q];
-        }
-    }
-    return out;
+    return factored(m, budget).and_then([&](const auto& modulus) -> Result<UnitOrder> {
+        // The group exponent is a product over the prime powers, so their factorizations suffice.
+        Primes multiple;
+        return try_for_each(modulus, [&](const auto& entry) -> Result<void> {
+            const auto& [p, e] = entry;
+            return factored(p.subtract(one()), budget).transform([&](const auto& below) {
+                Primes local = below;
+                if (e > 1) {
+                    local[p] += e - 1;
+                }
+                for (const auto& [q, f] : local) {
+                    multiple[q] = std::max(multiple[q], f);
+                }
+            });
+        }).and_then([&]() -> Result<UnitOrder> {
+            BigInt exponent = one();
+            for (const auto& [q, f] : multiple) {
+                exponent = exponent.multiply(q.pow(f));
+            }
+            UnitOrder out{order_from(a, m, exponent, multiple), {}};
+            for (const auto& [q, f] : multiple) {
+                BigInt rest = out.order;
+                while (divides(q, rest)) {
+                    rest = quotient(rest, q);
+                    ++out.primes[q];
+                }
+            }
+            return std::move(out);
+        });
+    });
 }
 
 // x with x = a (mod m) and x = b (mod n) for coprime m and n.
@@ -683,23 +680,21 @@ auto prime_power_log(const BigInt& g, const BigInt& h, const BigInt& m, const Bi
     if (!machine || *machine > kMaxSubgroup) {
         return make_error<std::optional<BigInt>>(MathError::not_converged);
     }
-    const auto inverse = mod_inverse(g, m);
-    if (!inverse) {
-        return std::unexpected(inverse.error());
-    }
-    const BigInt generator = power(g, q.pow(e - 1), m);
-    BigInt x;
-    BigInt place = one();
-    for (std::uint32_t k = 0; k < e; ++k) {
-        const BigInt target = power(times(h, power(*inverse, x, m), m), q.pow(e - 1 - k), m);
-        const auto digit = baby_giant(generator, target, m, *machine);
-        if (!digit) {
-            return Answer{std::nullopt};
+    return mod_inverse(g, m).and_then([&](const auto& inverse) -> Result<std::optional<BigInt>> {
+        const BigInt generator = power(g, q.pow(e - 1), m);
+        BigInt x;
+        BigInt place = one();
+        for (std::uint32_t k = 0; k < e; ++k) {
+            const BigInt target = power(times(h, power(inverse, x, m), m), q.pow(e - 1 - k), m);
+            const auto digit = baby_giant(generator, target, m, *machine);
+            if (!digit) {
+                return Answer{std::nullopt};
+            }
+            x = x.add(place.multiply(big(*digit)));
+            place = place.multiply(q);
         }
-        x = x.add(place.multiply(big(*digit)));
-        place = place.multiply(q);
-    }
-    return Answer{x};
+        return Answer{x};
+    });
 }
 
 // The x in [0, order) with g^x = h, g and h units modulo m.
@@ -1098,48 +1093,45 @@ auto divisor_sigma(const BigInt& n, std::uint32_t k, const Budget& budget) -> Re
 }
 
 auto all_divisors(const BigInt& n, const Budget& budget) -> Result<std::vector<BigInt>> {
-    const auto primes = factored(n, budget);
-    if (!primes) {
-        return std::unexpected(primes.error());
-    }
-    std::uint64_t count = 1;
-    for (const auto& [p, e] : *primes) {
-        count *= e + 1;
-        if (count > kMaxList) {
-            return make_error<std::vector<BigInt>>(MathError::overflow);
-        }
-    }
-    std::vector<BigInt> out{one()};
-    for (const auto& [p, e] : *primes) {
-        std::vector<BigInt> next;
-        BigInt q = one();
-        for (std::uint32_t i = 0; i <= e; ++i, q = q.multiply(p)) {
-            for (const BigInt& d : out) {
-                next.push_back(d.multiply(q));
+    return factored(n, budget).and_then([&](const auto& primes) -> Result<std::vector<BigInt>> {
+        std::uint64_t count = 1;
+        for (const auto& [p, e] : primes) {
+            count *= e + 1;
+            if (count > kMaxList) {
+                return make_error<std::vector<BigInt>>(MathError::overflow);
             }
         }
-        out = std::move(next);
-    }
-    std::ranges::sort(out);
-    return out;
+        std::vector<BigInt> out{one()};
+        for (const auto& [p, e] : primes) {
+            std::vector<BigInt> next;
+            BigInt q = one();
+            for (std::uint32_t i = 0; i <= e; ++i, q = q.multiply(p)) {
+                for (const BigInt& d : out) {
+                    next.push_back(d.multiply(q));
+                }
+            }
+            out = std::move(next);
+        }
+        std::ranges::sort(out);
+        return std::move(out);
+    });
 }
 
 auto ramanujan_sum(const BigInt& q, const BigInt& n, const Budget& budget) -> Result<BigInt> {
-    if (auto ok = check_positive(q); !ok) {
-        return std::unexpected(ok.error());
-    }
-    if (too_large(n)) {
-        return make_error<BigInt>(MathError::overflow);
-    }
-    // Hoelder: c_q(n) = mu(q/g) phi(q) / phi(q/g) with g = gcd(q, n).
-    const BigInt reduced = quotient(q, BigInt::gcd(q, n));
-    const auto whole = totient(q, budget);
-    const auto part = totient(reduced, budget);
-    const auto mu = moebius(reduced, budget);
-    if (!whole || !part || !mu) {
-        return make_error<BigInt>(MathError::not_converged);
-    }
-    return BigInt::from_i64(*mu).multiply(quotient(*whole, *part));
+    return check_positive(q).and_then([&]() -> Result<BigInt> {
+        if (too_large(n)) {
+            return make_error<BigInt>(MathError::overflow);
+        }
+        // Hoelder: c_q(n) = mu(q/g) phi(q) / phi(q/g) with g = gcd(q, n).
+        const BigInt reduced = quotient(q, BigInt::gcd(q, n));
+        const auto whole = totient(q, budget);
+        const auto part = totient(reduced, budget);
+        const auto mu = moebius(reduced, budget);
+        if (!whole || !part || !mu) {
+            return make_error<BigInt>(MathError::not_converged);
+        }
+        return BigInt::from_i64(*mu).multiply(quotient(*whole, *part));
+    });
 }
 
 auto dirichlet_convolution(const std::vector<BigInt>& f, const std::vector<BigInt>& g)
@@ -1244,53 +1236,51 @@ auto nth_prime(std::uint64_t n) -> Result<std::uint64_t> {
     const double x = static_cast<double>(n);
     const double estimate = n < 6 ? 15.0 : x * (std::log(x) + std::log(std::log(x)) - 1.0);
     auto start = static_cast<std::uint64_t>(estimate);
-    auto below = prime_count(start);
-    if (!below) {
-        return below;
-    }
-    constexpr std::uint64_t kSegment = 1 << 18;
-    static const std::vector<std::uint64_t> bases = sieve(1 << 18);
-    const auto primes_in = [](std::uint64_t first, std::uint64_t last) {
-        std::vector<bool> composite(last - first + 1);
-        for (const std::uint64_t p : bases) {
-            if (p > last / p) {
-                break;
+    return prime_count(start).and_then([&](const auto& below) -> Result<std::uint64_t> {
+        constexpr std::uint64_t kSegment = 1 << 18;
+        static const std::vector<std::uint64_t> bases = sieve(1 << 18);
+        const auto primes_in = [](std::uint64_t first, std::uint64_t last) {
+            std::vector<bool> composite(last - first + 1);
+            for (const std::uint64_t p : bases) {
+                if (p > last / p) {
+                    break;
+                }
+                for (std::uint64_t m = std::max(p * p, (first + p - 1) / p * p); m <= last; m += p) {
+                    const std::uint64_t at = m - first;
+                    composite[at] = true;
+                }
             }
-            for (std::uint64_t m = std::max(p * p, (first + p - 1) / p * p); m <= last; m += p) {
-                const std::uint64_t at = m - first;
-                composite[at] = true;
+            std::vector<std::uint64_t> out;
+            for (std::uint64_t at = 0; at < composite.size(); ++at) {
+                if (!composite[at] && first + at >= 2) {
+                    out.push_back(first + at);
+                }
+            }
+            return out;
+        };
+        std::uint64_t count = below;  // the primes up to `start`
+        if (count >= n) {
+            while (true) {
+                const std::uint64_t first = start >= kSegment ? start - kSegment + 1 : 0;
+                const auto found = primes_in(first, start);
+                if (count - found.size() < n) {
+                    const std::uint64_t at = n - (count - found.size()) - 1;
+                    return found[at];
+                }
+                count -= found.size();
+                start = first - 1;
             }
         }
-        std::vector<std::uint64_t> out;
-        for (std::uint64_t at = 0; at < composite.size(); ++at) {
-            if (!composite[at] && first + at >= 2) {
-                out.push_back(first + at);
-            }
-        }
-        return out;
-    };
-    std::uint64_t count = *below;  // the primes up to `start`
-    if (count >= n) {
         while (true) {
-            const std::uint64_t first = start >= kSegment ? start - kSegment + 1 : 0;
-            const auto found = primes_in(first, start);
-            if (count - found.size() < n) {
-                const std::uint64_t at = n - (count - found.size()) - 1;
+            const auto found = primes_in(start + 1, start + kSegment);
+            if (count + found.size() >= n) {
+                const std::uint64_t at = n - count - 1;
                 return found[at];
             }
-            count -= found.size();
-            start = first - 1;
+            count += found.size();
+            start += kSegment;
         }
-    }
-    while (true) {
-        const auto found = primes_in(start + 1, start + kSegment);
-        if (count + found.size() >= n) {
-            const std::uint64_t at = n - count - 1;
-            return found[at];
-        }
-        count += found.size();
-        start += kSegment;
-    }
+    });
 }
 
 auto kronecker_symbol(const BigInt& a, const BigInt& n) -> Result<int> {
@@ -1316,125 +1306,110 @@ auto kronecker_symbol(const BigInt& a, const BigInt& n) -> Result<int> {
             sign = -sign;
         }
     }
-    const auto j = jacobi_symbol(a, odd);
-    if (!j) {
-        return std::unexpected(j.error());
-    }
-    return sign * *j;
+    return jacobi_symbol(a, odd).and_then([&](const auto& j) -> Result<int> { return sign * j; });
 }
 
 auto multiplicative_order(const BigInt& a, const BigInt& m, const Budget& budget)
     -> Result<BigInt> {
-    if (auto ok = check_positive(m); !ok) {
-        return std::unexpected(ok.error());
-    }
-    if (too_large(a)) {
-        return make_error<BigInt>(MathError::overflow);
-    }
-    if (BigInt::gcd(a, m) != one()) {
-        return make_error<BigInt>(MathError::domain_error);
-    }
-    return unit_order(a, m, budget).transform([](const UnitOrder& u) { return u.order; });
+    return check_positive(m).and_then([&]() -> Result<BigInt> {
+        if (too_large(a)) {
+            return make_error<BigInt>(MathError::overflow);
+        }
+        if (BigInt::gcd(a, m) != one()) {
+            return make_error<BigInt>(MathError::domain_error);
+        }
+        return unit_order(a, m, budget).transform([](const UnitOrder& u) { return u.order; });
+    });
 }
 
 auto is_primitive_root(const BigInt& g, const BigInt& m, const Budget& budget) -> Result<bool> {
-    if (auto ok = check_positive(m); !ok) {
-        return std::unexpected(ok.error());
-    }
-    if (too_large(g)) {
-        return make_error<bool>(MathError::overflow);
-    }
-    if (BigInt::gcd(g, m) != one()) {
-        return false;
-    }
-    const auto phi = totient(m, budget);
-    if (!phi) {
-        return std::unexpected(phi.error());
-    }
-    return multiplicative_order(g, m, budget).transform([&](const BigInt& order) {
-        return order == *phi;
+    return check_positive(m).and_then([&]() -> Result<bool> {
+        if (too_large(g)) {
+            return make_error<bool>(MathError::overflow);
+        }
+        if (BigInt::gcd(g, m) != one()) {
+            return false;
+        }
+        return totient(m, budget).and_then([&](const auto& phi) -> Result<bool> {
+            return multiplicative_order(g, m, budget).transform([&](const BigInt& order) {
+                return order == phi;
+            });
+        });
     });
 }
 
 auto primitive_root(const BigInt& m, const Budget& budget) -> Result<std::optional<BigInt>> {
     using Answer = Result<std::optional<BigInt>>;
-    const auto primes = factored(m, budget);
-    if (!primes) {
-        return std::unexpected(primes.error());
-    }
-    if (m <= big(2)) {
-        return Answer{m.subtract(one())};
-    }
-    const auto two = primes->find(big(2));
-    const std::uint32_t twos = two == primes->end() ? 0 : two->second;
-    const std::size_t odd = primes->size() - (twos > 0 ? 1 : 0);
-    if (!(m == big(4) || (odd == 1 && twos <= 1))) {
-        return Answer{std::nullopt};
-    }
-    const BigInt phi = totient_of(*primes);
-    const auto divisors = factored(phi, budget);
-    if (!divisors) {
-        return std::unexpected(divisors.error());
-    }
-    // The least primitive root is small; the bound only guards the loop.
-    for (std::uint64_t g = 2; g < 1000000; ++g) {
-        const BigInt candidate = big(g);
-        if (BigInt::gcd(candidate, m) != one()) {
-            continue;
+    return factored(m, budget).and_then([&](const auto& primes) -> Result<std::optional<BigInt>> {
+        if (m <= big(2)) {
+            return Answer{m.subtract(one())};
         }
-        const bool generates = std::ranges::all_of(*divisors, [&](const auto& pe) {
-            return power(candidate, quotient(phi, pe.first), m) != one();
+        const auto two = primes.find(big(2));
+        const std::uint32_t twos = two == primes.end() ? 0 : two->second;
+        const std::size_t odd = primes.size() - (twos > 0 ? 1 : 0);
+        if (!(m == big(4) || (odd == 1 && twos <= 1))) {
+            return Answer{std::nullopt};
+        }
+        const BigInt phi = totient_of(primes);
+        return factored(phi, budget).and_then([&](const auto& divisors) -> Result<std::optional<BigInt>> {
+            // The least primitive root is small; the bound only guards the loop.
+            for (std::uint64_t g = 2; g < 1000000; ++g) {
+                const BigInt candidate = big(g);
+                if (BigInt::gcd(candidate, m) != one()) {
+                    continue;
+                }
+                const bool generates = std::ranges::all_of(divisors, [&](const auto& pe) {
+                    return power(candidate, quotient(phi, pe.first), m) != one();
+                });
+                if (generates) {
+                    return Answer{candidate};
+                }
+            }
+            return make_error<std::optional<BigInt>>(MathError::not_converged);
         });
-        if (generates) {
-            return Answer{candidate};
-        }
-    }
-    return make_error<std::optional<BigInt>>(MathError::not_converged);
+    });
 }
 
 auto discrete_log(const BigInt& g, const BigInt& h, const BigInt& m, const Budget& budget)
     -> Result<std::optional<BigInt>> {
     using Answer = Result<std::optional<BigInt>>;
-    if (auto ok = check_positive(m); !ok) {
-        return std::unexpected(ok.error());
-    }
-    if (too_large(g) || too_large(h)) {
-        return make_error<std::optional<BigInt>>(MathError::overflow);
-    }
-    const BigInt base = reduce(g, m);
-    const BigInt target = reduce(h, m);
-    // Strip from m the primes it shares with g. From the exponent k0 on, g^x vanishes modulo the
-    // stripped part, and only the coprime part remains to be solved.
-    BigInt coprime = m;
-    for (BigInt d = BigInt::gcd(coprime, base); d != one(); d = BigInt::gcd(coprime, base)) {
-        coprime = quotient(coprime, d);
-    }
-    const BigInt stripped = quotient(m, coprime);
-    BigInt value = reduce(one(), m);
-    std::uint64_t k0 = 0;
-    while (!divides(stripped, value) || (k0 == 0 && stripped != one())) {
-        if (value == target) {
-            return Answer{big(k0)};
+    return check_positive(m).and_then([&]() -> Result<std::optional<BigInt>> {
+        if (too_large(g) || too_large(h)) {
+            return make_error<std::optional<BigInt>>(MathError::overflow);
         }
-        value = times(value, base, m);
-        ++k0;
-    }
-    if (!divides(stripped, target)) {
-        return Answer{std::nullopt};
-    }
-    if (coprime == one()) {
-        return value == target ? Answer{big(k0)} : Answer{std::nullopt};
-    }
-    const auto order = unit_order(reduce(base, coprime), coprime, budget);
-    if (!order) {
-        return std::unexpected(order.error());
-    }
-    const auto log = unit_log(reduce(base, coprime), reduce(target, coprime), coprime, *order);
-    if (!log || !*log) {
-        return log;
-    }
-    const BigInt start = big(k0);
-    return Answer{start.add(reduce((**log).subtract(start), order->order))};
+        const BigInt base = reduce(g, m);
+        const BigInt target = reduce(h, m);
+        // Strip from m the primes it shares with g. From the exponent k0 on, g^x vanishes modulo the
+        // stripped part, and only the coprime part remains to be solved.
+        BigInt coprime = m;
+        for (BigInt d = BigInt::gcd(coprime, base); d != one(); d = BigInt::gcd(coprime, base)) {
+            coprime = quotient(coprime, d);
+        }
+        const BigInt stripped = quotient(m, coprime);
+        BigInt value = reduce(one(), m);
+        std::uint64_t k0 = 0;
+        while (!divides(stripped, value) || (k0 == 0 && stripped != one())) {
+            if (value == target) {
+                return Answer{big(k0)};
+            }
+            value = times(value, base, m);
+            ++k0;
+        }
+        if (!divides(stripped, target)) {
+            return Answer{std::nullopt};
+        }
+        if (coprime == one()) {
+            return value == target ? Answer{big(k0)} : Answer{std::nullopt};
+        }
+        return unit_order(reduce(base, coprime), coprime, budget).and_then([&](const auto& order) -> Result<std::optional<BigInt>> {
+            const auto log = unit_log(reduce(base, coprime), reduce(target, coprime), coprime, order);
+            if (!log || !*log) {
+                return log;
+            }
+            const BigInt start = big(k0);
+            return Answer{start.add(reduce((**log).subtract(start), order.order))};
+        });
+    });
 }
 
 auto roots_mod(const BigInt& a, std::uint64_t k, const BigInt& m, const Budget& budget)
@@ -1445,51 +1420,55 @@ auto roots_mod(const BigInt& a, std::uint64_t k, const BigInt& m, const Budget& 
     if (k > kMaxSubgroup || too_large(a)) {
         return make_error<std::vector<BigInt>>(MathError::overflow);
     }
-    const auto primes = factored(m, budget);
-    if (!primes) {
-        return std::unexpected(primes.error());
-    }
-    std::vector<BigInt> out{BigInt{}};
-    BigInt modulus = one();
-    bool overflow = false;
-    for (const auto& [p, e] : *primes) {
-        const auto local = prime_power_roots(a, k, p, e, budget);
-        if (!local) {
-            // Another prime power may still have no root at all, which settles the question.
-            if (local.error() != MathError::overflow) {
-                return local;
+    return factored(m, budget).and_then([&](const auto& primes) -> Result<std::vector<BigInt>> {
+        std::vector<BigInt> out{BigInt{}};
+        BigInt modulus = one();
+        bool overflow = false;
+        return try_find_first(primes, [&](const auto& entry) -> Result<std::optional<std::vector<BigInt>>> {
+            const auto& [p, e] = entry;
+            const auto local = prime_power_roots(a, k, p, e, budget);
+            if (!local) {
+                // Another prime power may still have no root at all, which settles the question.
+                if (local.error() != MathError::overflow) {
+                    return local;
+                }
+                overflow = true;
+                return {};
             }
-            overflow = true;
-            continue;
-        }
-        if (local->empty()) {
-            return std::vector<BigInt>{};
-        }
-        if (out.size() * local->size() > kMaxList) {
-            overflow = true;
-        }
-        if (overflow) {
-            continue;
-        }
-        const BigInt part = p.pow(e);
-        // One inverse serves every pair; there can be 10^5 of them.
-        const BigInt inverse = mod_inverse(reduce(modulus, part), part).value_or(BigInt{});
-        std::vector<BigInt> next;
-        next.reserve(out.size() * local->size());
-        for (const BigInt& x : out) {
-            for (const BigInt& y : *local) {
-                const BigInt t = times(reduce(y.subtract(x), part), inverse, part);
-                next.push_back(x.add(modulus.multiply(t)));
+            if (local->empty()) {
+                return std::vector<BigInt>{};
             }
-        }
-        out = std::move(next);
-        modulus = modulus.multiply(part);
-    }
-    if (overflow) {
-        return make_error<std::vector<BigInt>>(MathError::overflow);
-    }
-    std::ranges::sort(out);
-    return out;
+            if (out.size() * local->size() > kMaxList) {
+                overflow = true;
+            }
+            if (overflow) {
+                return {};
+            }
+            const BigInt part = p.pow(e);
+            // One inverse serves every pair; there can be 10^5 of them.
+            const BigInt inverse = mod_inverse(reduce(modulus, part), part).value_or(BigInt{});
+            std::vector<BigInt> next;
+            next.reserve(out.size() * local->size());
+            for (const BigInt& x : out) {
+                for (const BigInt& y : *local) {
+                    const BigInt t = times(reduce(y.subtract(x), part), inverse, part);
+                    next.push_back(x.add(modulus.multiply(t)));
+                }
+            }
+            out = std::move(next);
+            modulus = modulus.multiply(part);
+            return {};
+        }).and_then([&](auto decided) -> Result<std::vector<BigInt>> {
+            if (decided) {
+                return *std::move(decided);
+            }
+            if (overflow) {
+                return make_error<std::vector<BigInt>>(MathError::overflow);
+            }
+            std::ranges::sort(out);
+            return std::move(out);
+        });
+    });
 }
 
 auto square_roots_mod(const BigInt& a, const BigInt& m, const Budget& budget)

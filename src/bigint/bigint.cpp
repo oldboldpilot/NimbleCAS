@@ -662,19 +662,11 @@ auto BigInt::divmod(const BigInt& divisor) const -> Result<std::pair<BigInt, Big
 }
 
 auto BigInt::divide(const BigInt& divisor) const -> Result<BigInt> {
-    auto dm = divmod(divisor);
-    if (!dm) {
-        return make_error<BigInt>(dm.error());
-    }
-    return std::move(dm->first);
+    return divmod(divisor).and_then([&](auto dm) -> Result<BigInt> { return std::move(dm.first); });
 }
 
 auto BigInt::mod(const BigInt& divisor) const -> Result<BigInt> {
-    auto dm = divmod(divisor);
-    if (!dm) {
-        return make_error<BigInt>(dm.error());
-    }
-    return std::move(dm->second);
+    return divmod(divisor).and_then([&](auto dm) -> Result<BigInt> { return std::move(dm.second); });
 }
 
 // --- Number theory ----------------------------------------------------------
