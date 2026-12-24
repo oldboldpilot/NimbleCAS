@@ -11,6 +11,7 @@ import nimblecas.diff;
 import nimblecas.latex;
 import nimblecas.reader;
 import nimblecas.graphics;
+import nimblecas.animation;
 import nimblecas.library;
 import nimblecas.library.graphics;
 import nimblecas.library.symbolic;
@@ -308,7 +309,7 @@ constexpr std::size_t kMaxShown = 100'000;  // bytes of a value shown as text
     } else if (const auto graphic = cell.output ? cell.output->get<Graphic>() : std::nullopt;
                graphic && graphic->scene) {
         // The SVG writer escapes all text and uses no identifiers, so several stand in one page.
-        const auto svg = graphics::to_svg(*graphic->scene);
+        const auto svg = graphic->animation ? animation::to_svg(*graphic->animation) : graphics::to_svg(*graphic->scene);
         s += svg ? "<figure class=\"ncas-figure\">" + *svg + "</figure>"
                  : std::string{"<div class=\"ncas-error\">Error: the graphic cannot be drawn</div>"};
     } else if (cell.value) {

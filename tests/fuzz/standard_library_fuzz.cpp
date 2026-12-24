@@ -283,6 +283,18 @@ auto main() -> int {
         .function("standard_library", complete, fuzz::integers(0, 1'000'000))
         .function("add_layer", layers, fuzz::integers(0, 6), fuzz::integers(10, 500), fuzz::integers(1, 9))
         .function("bind_overlay", layers, fuzz::integers(0, 6), fuzz::integers(10, 500), fuzz::integers(1, 9))
+        .function("bind_animate",
+                  [](std::int64_t frames, double to) {
+                      static const Library library = [] {
+                          Library out = stamps();
+                          bind_animate(out);
+                          return out;
+                      }();
+                      const auto made = library.evaluate(std::format("draw.animate(stamps.disc(t), t, 0, {}, frames = {})", to, frames));
+                      const auto graphic = made ? made->get<Graphic>() : std::nullopt;
+                      return frames == 0 ? !made : graphic && graphic->animation && graphic->animation->frames.size() == static_cast<std::size_t>(frames);
+                  },
+                  fuzz::integers(0, 8), fuzz::reals(0, 90))
         .law("every function returns a value or an error", call_any, seeds, fuzz::integers(0, 1'000'000))
         .run();
 }

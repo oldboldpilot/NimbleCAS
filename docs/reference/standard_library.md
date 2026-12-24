@@ -74,10 +74,14 @@ member function of `Plot` or `Plot3` that adds a layer is bound under the name o
 figure of its own, and `draw.overlay([figure, figure], title = "both")` puts several on one page. The guide
 [A gallery of figures](../guides/gallery.md) explains the syntax and has an example of every figure function.
 
+`draw.animate(figure, variable, from, to, frames = 24, periodic = false, seconds = 2, loop = true, back_and_forth = false)` draws a figure for
+many values of a variable: `draw.animate(plot.function(sin(x + t), 0, 6), t, 0, 1)`. Its first two arguments are taken as text, and the figure is
+evaluated anew for each frame, with the names that hold where the call stands. See [`animation`](animation.md).
+
 The interface `nimblecas.standard_library.figures` has what these layers need, for a builder of your own: `LayerForm<Builder>` says which
 parameters a member function takes, how many are needed, and how it reads them and adds the layer; `add_layer<Builder, Page>(library, module,
 class, name, form, kinds, options)` registers it, where `Page` is the struct of options that the builder is made from; `bind_overlay(library)`
-registers `draw.overlay`. The test `layers` in `tests/standard_library_tests.cpp` has a small builder.
+registers `draw.overlay`, and `bind_animate(library)` registers `draw.animate`. The test `layers` in `tests/standard_library_tests.cpp` has a small builder.
 
 ## Limits
 

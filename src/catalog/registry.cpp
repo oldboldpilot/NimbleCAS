@@ -315,9 +315,10 @@ public:
                 out.push_back({.entry = entries.subspan(b.entry).front(), .likeness = likeness});
             }
         }
-        std::ranges::sort(out, [](const CatalogLikeness& x, const CatalogLikeness& y) {
-            return x.likeness != y.likeness ? x.likeness > y.likeness
-                                            : std::tie(x.entry.module_name, x.entry.name) < std::tie(y.entry.module_name, y.entry.name);
+        // By the full name on a tie, as scripts/catalog_similar.py does: linear_systems.exact.f comes before linear_systems.g.
+        const auto full = [](const CatalogLikeness& x) { return std::format("{}.{}", x.entry.module_name, x.entry.name); };
+        std::ranges::sort(out, [&](const CatalogLikeness& x, const CatalogLikeness& y) {
+            return x.likeness != y.likeness ? x.likeness > y.likeness : full(x) < full(y);
         });
         return out;
     }

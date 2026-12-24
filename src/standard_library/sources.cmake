@@ -6,6 +6,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_analytic_continuation.cpp
   src/standard_library/bind_analytics.cpp
   src/standard_library/bind_angular_momentum.cpp
+  src/standard_library/bind_animation.cpp
   src/standard_library/bind_appell_functions.cpp
   src/standard_library/bind_arithmetic_algorithms.cpp
   src/standard_library/bind_arithmetic_functions.cpp
@@ -100,6 +101,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_factor.cpp
   src/standard_library/bind_fft.cpp
   src/standard_library/bind_field_plots.cpp
+  src/standard_library/bind_field_propagators.cpp
   src/standard_library/bind_field_tower.cpp
   src/standard_library/bind_filter.cpp
   src/standard_library/bind_filters.cpp
@@ -298,6 +300,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_special.cpp
   src/standard_library/bind_spectra.cpp
   src/standard_library/bind_spectral.cpp
+  src/standard_library/bind_spectral_green.cpp
   src/standard_library/bind_spheroidal_functions.cpp
   src/standard_library/bind_splitfield.cpp
   src/standard_library/bind_square_roots.cpp
@@ -353,6 +356,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_analytic_continuation
   nimblecas_analytics
   nimblecas_angular_momentum
+  nimblecas_animation
   nimblecas_appell_functions
   nimblecas_arithmetic_algorithms
   nimblecas_arithmetic_functions
@@ -453,6 +457,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_factor
   nimblecas_fft
   nimblecas_field_plots
+  nimblecas_field_propagators
   nimblecas_field_tower
   nimblecas_filter
   nimblecas_filters
@@ -654,6 +659,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_special
   nimblecas_spectra
   nimblecas_spectral
+  nimblecas_spectral_green
   nimblecas_spheroidal_functions
   nimblecas_splitfield
   nimblecas_square_roots

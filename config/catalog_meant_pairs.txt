@@ -59,6 +59,9 @@ big_zeta.* zeta_functions.* any number of digits with a proved bound, for comple
 big_complex.complex_ball homology.* a complex number with a bound of its error, not a ball of topology
 big_complex.ComplexArithmetic big_ball.Arithmetic the same operations for complex balls, made of the real ones
 euler_constants.big_prime_zeta euler_products.prime_zeta any number of digits with a proved bound; the other is fast, in double precision
+animation.to_svg graphics.to_svg the same format, of an animation
 semigroup.adjoint dense_matrix.RowMatrix::adjoint of an exact matrix of rational numbers
 linear_systems.from_rows dense_matrix.RowMatrix::row* makes a matrix; the others read its rows
 quantum_states.StateMatrix::*matrix matrix_functions.real_matrix the entries of a state as they are; the other takes the real parts of a matrix
+matsubara_sums.matsubara_time_exact spectral_green.matsubara_time the exact expression in symbolic poles and temperature, not the value for given numbers
+matsubara_sums.matsubara_sum_exact spectral_green.matsubara_sum the exact expression in symbolic poles and temperature, not the value for given numbers

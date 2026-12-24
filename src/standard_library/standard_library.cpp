@@ -15,6 +15,7 @@ auto standard_library() -> const Library& {
         Library out;
         bind_all(out);
         bind_overlay(out);
+        bind_animate(out);
         return out;
     }();
     return library;

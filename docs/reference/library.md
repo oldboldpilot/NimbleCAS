@@ -24,7 +24,7 @@ those whose types your functions take or return:
 | `nimblecas.library.matrix` | `Matrix` |
 | `nimblecas.library.bigmatrix` | `BigMatrix` |
 | `nimblecas.library.dense_matrix` | `RealMatrix`, `DenseMatrix` |
-| `nimblecas.library.graphics` | `Graphic`, `graphics::Scene` |
+| `nimblecas.library.graphics` | `Graphic`, `graphics::Scene`, `graphics::Animation` |
 
 Without the import, `Library::add` does not compile for such a function: "a parameter type has no Conversion".
 
@@ -74,6 +74,7 @@ alone, in a list or as an argument, not for one inside an expression such as `1 
 | `has_member` | `auto has_member(const Value& v, std::string_view name) -> bool`: whether `v` is a record with this member. `has_only_members(v, names)`: whether it is a record without members but these. |
 | `describe_members` | `auto describe_members<T>(std::vector<std::string>& out) -> void`: fills `out` with `"name: description"` for each member of a `Described` type `T`. |
 | `LibraryFunction::options` | What can be given by name, as `"name: what it must be"`. A function with options gets expressions of `pi` and `e` alone, such as `2*pi`, as numbers. |
+| `LibraryFunction::held`, `LibraryFunction::invoke_held` | For a function that evaluates arguments itself, more than once and with names of its own: the first `held` arguments reach `invoke_held` as their text, with the library and the names that hold where the call stands. `draw.animate` is one. |
 | `LibraryFunction::class_name` | The name of the class of a member function. |
 | `Library::add(LibraryFunction)` | Registers a function that handles its own argument reading and error reporting, in addition to the template overload. |
 | `Owner<T>`, `OwnerOf<T>` | The type that owns an argument: `std::span<const T>` is owned as `std::vector<T>`, and `std::string_view` as `std::string`. |
@@ -84,7 +85,9 @@ alone, in a list or as an argument, not for one inside an expression such as `1 
 | `Library::contains(name)` | True when a call finds this name. |
 | `Library::call(name, arguments)` | Calls `name` or `module.name` with a list of values. |
 | `Library::evaluate(text)` | Reads text such as `gamma(5) / 2` and replaces each call by its result. |
-| `Library::evaluate(text, names)` | The same, with names bound to values. `Library::Names` is a map from name to value. |
+| `Library::call(name, arguments, names)` | The same with the names that a function with held arguments sees. |
+| `Library::held(name)` | How many arguments the functions of this name take as text; 0 when there is none. |
+| `Library::evaluate(text, names)` | The same, with names bound to values. `Library::Names`, or `BoundNames`, is a map from name to value. |
 | `Library::revision()` | A number that changes whenever a function is added. Zero for a library without functions. Two libraries never share a revision, except copies. |
 | `ResultConversion<R>` | How a function's result is made into a `Value`. A `Result<T>` result is converted, and its error is passed on. |
 

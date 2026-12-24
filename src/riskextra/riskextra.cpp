@@ -369,6 +369,10 @@ struct LinCon {
         const auto sol = linear.solve(K, rhs).and_then(&ports::LinearSolution::unless_singular);
         if (!sol) { return make_error<std::vector<double>>(MathError::not_converged); }
         std::vector<double> p((*sol).begin(), (*sol).begin() + static_cast<std::ptrdiff_t>(n));
+        // What the working set forbids is 0 and not a rounding error: a face added because of one would
+        // depend on those that are there.
+        for (const std::size_t fi : ws_face) { p[faces[fi].idx] = 0.0; }
+        if (m_a >= n) { std::ranges::fill(p, 0.0); }
         double pnorm = 0.0;
         for (const double v : p) { pnorm += v * v; }
         pnorm = std::sqrt(pnorm);
@@ -432,7 +436,7 @@ struct LinCon {
 
 // Build the box vectors, validate, find a feasible point with a linear program, and run the QP.
 [[nodiscard]] auto solve_box_qp(std::span<const std::vector<double>> cov,
-                                const std::vector<LinCon>& eqs, std::span<const double> upper,
+                                std::vector<LinCon> eqs, std::span<const double> upper,
                                 std::span<const double> lower)
     -> Result<std::vector<double>> {
     if (!is_covariance(cov)) { return make_error<std::vector<double>>(MathError::domain_error); }
@@ -454,7 +458,19 @@ struct LinCon {
         }
         hi[i] = upper[i];
     }
-    const std::vector<std::vector<double>> G(cov.begin(), cov.end());
+    // The tolerances of the active-set method are for numbers near 1. Neither scale moves the minimum,
+    // and powers of 2 round nothing.
+    const auto inverse_power = [](double size) { return size > 0.0 ? std::ldexp(1.0, -std::clamp(std::ilogb(size), -1000, 1000)) : 1.0; };
+    const double shrink = inverse_power(std::ranges::fold_left(cov, 0.0, [](double m, const auto& row) { return std::max(m, largest(row)); }));
+    std::vector<std::vector<double>> G(cov.begin(), cov.end());
+    for (auto& row : G) {
+        for (double& v : row) { v *= shrink; }
+    }
+    for (LinCon& e : eqs) {
+        const double s = inverse_power(largest(e.a));
+        for (double& v : e.a) { v *= s; }
+        e.b *= s;
+    }
     const std::vector<double> any(n, 0.0);
     return lowest_cost_in_box(any, eqs, lo, hi)
         .and_then([&](const std::vector<double>& start) {
@@ -526,6 +542,7 @@ auto corr2cov(std::span<const std::vector<double>> corr, std::span<const double>
     for (std::size_t i = 0; i < n; ++i) {
         for (std::size_t j = 0; j < n; ++j) { cov[i][j] = corr[i][j] * stddevs[i] * stddevs[j]; }
     }
+    if (!is_square_finite(cov)) { return make_error<std::vector<std::vector<double>>>(MathError::overflow); }
     return cov;
 }
 

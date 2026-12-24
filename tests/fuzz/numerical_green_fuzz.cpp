@@ -161,6 +161,27 @@ auto any_modes() -> const Result<std::vector<SturmLiouvilleMode>>& {
     return modes;
 }
 
+// -u'' + k^2 u with u'(0) = h u(0), u'(1) = -g u(1): the kernel from exponentials, compared relative to its own size, which goes down to exp(-600).
+auto small_values(std::uint64_t seed) -> fuzz::Verdict {
+    fuzz::Source source{seed};
+    const auto between = [&](double low, double high) { return low + (high - low) * (static_cast<double>(source.below(1'000'000)) + 0.5) / 1'000'000.0; };
+    const double k = std::exp(between(0.0, std::log(600.0)));
+    const double h = between(0.0, 5.0);
+    const double g = between(0.0, 5.0);
+    const double x = between(0.0, 1.0);
+    const double s = between(0.0, 1.0);
+    const NumericalProblem problem{.op = {[k](double) { return ComplexDouble{k * k}; }, {}, [](double) { return ComplexDouble{-1.0}; }}, .from = 0, .to = 1, .points = {0, 1}, .conditions = {{.weights = {{-h, 1.0}, {}}}, {.weights = {{}, {g, 1.0}}}}, .breaks = {}};
+    const double low = std::min(x, s);
+    const double high = std::max(x, s);
+    const double left = (1 + h / k) + (1 - h / k) * std::exp(-2 * k * low);
+    const double right = (1 + g / k) + (1 - g / k) * std::exp(-2 * k * (1 - high));
+    const double want = std::exp(k * (low - high)) * left * right / (2 * k * ((1 + h / k) * (1 + g / k) - (1 - h / k) * (1 - g / k) * std::exp(-2 * k)));
+    return NumericalGreen::make(problem)
+        .and_then([&](const NumericalGreen& n) { return n.value(x, s); })
+        .transform([&](ComplexDouble v) { return std::abs(v / want - 1.0) <= 1e-11 ? fuzz::pass() : fuzz::Verdict{std::format("k = {}: {} and not {} at {}, {}", k, v.real(), want, x, s)}; })
+        .value_or(fuzz::Verdict{"no kernel"});
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -193,5 +214,6 @@ auto main() -> int {
         .law("chosen_solution", chosen_solution, seeds)
         .law("symmetric", symmetric, seeds)
         .law("resonant", resonant, seeds)
+        .law("small_values", small_values, seeds)
         .run();
 }
