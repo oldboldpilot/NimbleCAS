@@ -164,13 +164,14 @@ def show(messages):
     sys.stderr.flush()
 
 
-def compiled(command, values, key):
-    """Compiles, and puts the result into the store when there is a key."""
+def compiled(command, values, key, key_now=None):
+    """Compiles, and puts the result into the store when there is a key and when key_now() is still the same: a source that
+    changed while it was compiled (a change of the branch) gives an object that does not belong to the key."""
     if key is None:
         return subprocess.run(command, check=False).returncode
     result = subprocess.run(command, stderr=subprocess.PIPE, check=False)
     show(result.stderr)
-    if result.returncode == 0:
+    if result.returncode == 0 and key_now() == key:
         dependencies = read(values["-MF"]) if "-MF" in values else None
         try:
             put(key, ".txt", neutral(result.stderr))
@@ -181,14 +182,14 @@ def compiled(command, values, key):
     return result.returncode
 
 
-def compile_interface(command, values, bmi, key, stored):
+def compile_interface(command, values, bmi, key, stored, stored_now):
     key_file, old = bmi + ".key", bmi + ".old"
     same = key is not None and read(key_file) == key.encode() and os.path.exists(bmi)
     if same and stored and fetch(stored, values):
         return 0
     # A copy: the BMI stays in its place in case another compilation reads it now.
     kept = os.path.exists(bmi) and shutil.copy2(bmi, old)
-    code = compiled(command, values, stored)
+    code = compiled(command, values, stored, stored_now)
     if kept and (same or code != 0):
         os.replace(old, bmi)  # with its old time
     elif kept:
@@ -228,15 +229,19 @@ def main(command):
     output = re.search(r'-fmodule-output="?([^"\n]+)', module_map)
     plain, values = split(command)
     storing = STORE and "-c" in command and "-o" in values
+    language = ("-x", "c++-module") if output else ()
+
+    def key_now():
+        return object_key(command, plain, module_map, *language)
+
+    key = key_now() if storing else None
     if output:
-        stored = object_key(command, plain, module_map, "-x", "c++-module") if storing else None
-        return compile_interface(command, values, output[1], interface_key(command, plain, module_map), stored)
-    key = object_key(command, plain, module_map) if storing else None
+        return compile_interface(command, values, output[1], interface_key(command, plain, module_map), key, key_now)
     if key and fetch(key, values):
         return 0
     if key is None and os.name == "posix":
         os.execvp(command[0], command)
-    return compiled(command, values, key)
+    return compiled(command, values, key, key_now)
 
 
 if __name__ == "__main__":

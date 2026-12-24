@@ -115,9 +115,14 @@ struct Con {
     return 2;  // budget exhausted
 }
 
-// Solves min c.x s.t. the (already sign-normalised) constraint list, x >= 0, via two phases.
-[[nodiscard]] auto solve_lp(std::size_t n, const std::vector<Con>& cons,
-                            std::span<const double> c) -> Result<LinProgResult> {
+[[nodiscard]] auto largest(std::span<const double> v) -> double {
+    return std::ranges::fold_left(v, 0.0, [](double m, double x) { return std::max(m, std::abs(x)); });
+}
+
+// Solves min c.x s.t. the (already sign-normalised) constraint list, x >= 0, via two phases. The
+// tolerances below are for numbers near 1.
+[[nodiscard]] auto solve_scaled(std::size_t n, const std::vector<Con>& cons,
+                                std::span<const double> c) -> Result<LinProgResult> {
     const std::size_t m = cons.size();
     // No constraints: the feasible region is just x >= 0. Any strictly-negative objective
     // coefficient lets that variable grow without bound; otherwise the optimum is x = 0.
@@ -143,6 +148,8 @@ struct Con {
     std::vector<std::size_t> basis(m, 0);
     std::vector<bool> is_art(total, false);
     std::size_t col = n;
+    // Phases 1 and 2 pivot on the tableau; the columns that are the unit matrix here hold the inverse of
+    // the basis at the end, and the equations as they are here show the error that has gathered.
     for (std::size_t i = 0; i < m; ++i) {
         for (std::size_t j = 0; j < n; ++j) { tab[i][j] = cons[i].a[j]; }
         rhs[i] = cons[i].rhs;
@@ -155,6 +162,8 @@ struct Con {
             tab[i][col] = 1.0; is_art[col] = true; basis[i] = col; ++col;
         }
     }
+    const std::vector<std::vector<double>> equations = tab;
+    const std::vector<std::size_t> unit_columns = basis;
     // Phase 1: minimise the sum of artificials.
     std::vector<double> cost1(total, 0.0);
     for (std::size_t j = 0; j < total; ++j) { if (is_art[j]) { cost1[j] = 1.0; } }
@@ -165,7 +174,7 @@ struct Con {
     }
     double phase1_obj = 0.0;
     for (std::size_t i = 0; i < m; ++i) { phase1_obj += cost1[basis[i]] * rhs[i]; }
-    if (phase1_obj > 1e-7) {
+    if (phase1_obj > 1e-9) {
         return LinProgResult{LinProgStatus::infeasible, 0.0, {}};
     }
     // Drive any basic artificials out of the basis where the row permits it (keeps a stray
@@ -194,13 +203,89 @@ struct Con {
     const int status = simplex_run(tab, rhs, basis, cost2, is_art, budget);
     if (status == 2) { return make_error<LinProgResult>(MathError::not_converged); }
     if (status == 1) { return LinProgResult{LinProgStatus::unbounded, 0.0, {}}; }
+    // Two steps of iterative refinement for the values of the basis.
+    std::vector<double> all(total, 0.0);
+    for (int pass = 0; pass < 2; ++pass) {
+        for (std::size_t i = 0; i < m; ++i) { all[basis[i]] = rhs[i]; }
+        std::vector<double> missing(m);
+        for (std::size_t i = 0; i < m; ++i) {
+            missing[i] = cons[i].rhs - std::inner_product(all.begin(), all.end(), equations[i].begin(), 0.0);
+        }
+        for (std::size_t i = 0; i < m; ++i) {
+            for (std::size_t k = 0; k < m; ++k) { rhs[i] += tab[i][unit_columns[k]] * missing[k]; }
+        }
+    }
     std::vector<double> x(n, 0.0);
     for (std::size_t i = 0; i < m; ++i) {
-        if (basis[i] < n) { x[basis[i]] = rhs[i]; }
+        if (basis[i] < n) { x[basis[i]] = rhs[i] > -1e-9 ? std::max(rhs[i], 0.0) : rhs[i]; }  // a zero but for rounding
     }
     double obj = 0.0;
     for (std::size_t j = 0; j < n; ++j) { obj += c[j] * x[j]; }
     return LinProgResult{LinProgStatus::optimal, obj, std::move(x)};
+}
+
+// The same for data of any size. The table of the constraints, with the right-hand sides as one more
+// column and the costs as one more row, is brought near 1: each row and each column is divided by the
+// geometric mean of its nonzero entries until that changes nothing (Curtis and Reid's scaling). To
+// balance the largest entries instead could leave a coefficient tiny between a large side and a large cost.
+[[nodiscard]] auto solve_lp(std::size_t n, std::vector<Con> cons, std::span<const double> c)
+    -> Result<LinProgResult> {
+    constexpr int kNone = std::numeric_limits<int>::min();
+    const auto size_of = [](double v) { return v == 0.0 ? kNone : std::ilogb(v); };
+    std::vector<std::vector<int>> table;  // binary exponents; the last row holds the costs
+    for (const Con& con : cons) {
+        table.emplace_back();
+        std::ranges::transform(con.a, std::back_inserter(table.back()), size_of);
+        table.back().push_back(size_of(con.rhs));
+    }
+    table.emplace_back();
+    std::ranges::transform(c, std::back_inserter(table.back()), size_of);
+    table.back().push_back(kNone);
+    std::vector<double> down(table.size(), 0.0);  // exponents of the factors of the rows
+    std::vector<double> across(n + 1, 0.0);       // and of the columns
+    for (int pass = 0; pass < 100; ++pass) {
+        double change = 0.0;
+        std::vector<double> sums(n + 1, 0.0);
+        std::vector<int> counts(n + 1, 0);
+        const auto settle = [&](double& factor, double sum, int count) {
+            const double next = count == 0 ? factor : -sum / count;
+            change = std::max(change, std::abs(next - factor));
+            factor = next;
+        };
+        for (std::size_t i = 0; i < table.size(); ++i) {
+            double sum = 0.0;
+            int count = 0;
+            for (std::size_t j = 0; j <= n; ++j) {
+                if (table[i][j] != kNone) { sum += table[i][j] + across[j]; ++count; }
+            }
+            settle(down[i], sum, count);
+            for (std::size_t j = 0; j <= n; ++j) {
+                if (table[i][j] != kNone) { sums[j] += table[i][j] + down[i]; ++counts[j]; }
+            }
+        }
+        for (std::size_t j = 0; j <= n; ++j) { settle(across[j], sums[j], counts[j]); }
+        if (change < 0.01) { break; }
+    }
+    // Powers of 2, which round nothing.
+    const auto power = [](double e) { return std::ldexp(1.0, static_cast<int>(std::clamp(std::nearbyint(e), -1000.0, 1000.0))); };
+    std::vector<double> column(n);
+    std::ranges::transform(across | std::views::take(n), column.begin(), power);
+    const double sides = power(across.back());
+    const double costs = power(down.back());
+    for (std::size_t i = 0; i < cons.size(); ++i) {
+        const double row = power(down[i]);
+        for (std::size_t j = 0; j < n; ++j) { cons[i].a[j] *= row * column[j]; }
+        cons[i].rhs *= row * sides;
+    }
+    std::vector<double> cost(n);
+    for (std::size_t j = 0; j < n; ++j) { cost[j] = c[j] * column[j] * costs; }
+    return solve_scaled(n, cons, cost).and_then([&](LinProgResult r) -> Result<LinProgResult> {
+        if (r.status != LinProgStatus::optimal) { return r; }
+        std::ranges::transform(r.x, column, r.x.begin(), [sides](double y, double s) { return y * s / sides; });
+        r.objective = std::inner_product(r.x.begin(), r.x.end(), c.begin(), 0.0);
+        if (!std::isfinite(r.objective) || !std::isfinite(largest(r.x))) { return make_error<LinProgResult>(MathError::overflow); }
+        return r;
+    });
 }
 
 // --- active-set box QP ------------------------------------------------------
