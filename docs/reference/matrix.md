@@ -2,7 +2,7 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/matrix/matrix.cppm`
+Source: `src/matrix/matrix.cppm`, `src/matrix/matrix.cpp`
 
 Dense linear algebra done **exactly** over the rationals, `Q^{m x n}` (ROADMAP
 §7.2). Entries are [`Rational`](ratpoly.md) — a reduced `int64` fraction — so
@@ -39,6 +39,7 @@ valid, if degenerate, value whose determinant is the empty product `1`.
 | :--- | :--- | :--- |
 | default | `Matrix()` | The empty 0×0 matrix (determinant `1`). |
 | `from_rows` | `static auto from_rows(std::vector<std::vector<Rational>> rows) -> Result<Matrix>` | Build from a list of rows. Every row must have the same length, else `domain_error` (ragged). An empty list yields the 0×0 matrix; a list of empty rows yields an `r × 0` matrix. |
+| `from_entries` | `static auto from_entries(std::size_t rows, std::size_t cols, std::vector<Rational> entries) -> Result<Matrix>` | The matrix with these entries, row by row; `domain_error` for another number of them. The vector becomes the matrix, so a moved argument is not copied. |
 | `identity` | `static auto identity(std::size_t n) -> Matrix` | The `n × n` identity (`1` on the diagonal, `0` elsewhere). `identity(0)` is the 0×0 matrix. |
 | `zero` | `static auto zero(std::size_t rows, std::size_t cols) -> Matrix` | The `rows × cols` all-zero matrix. |
 

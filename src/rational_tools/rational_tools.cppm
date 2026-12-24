@@ -78,12 +78,17 @@ struct RationalPole {
 // most 1 and exactly 2, not_implemented unless the poles are rational and different.
 [[nodiscard]] auto simple_poles(const RationalPoly& numerator, const RationalPoly& quadratic) -> Result<std::array<RationalPole, 2>>;
 
-// The matrix with the entries f(i, j), which is a Rational or a Result<Rational>.
+// The matrix with the entries f(i, j), which is a Rational or a Result<Rational>; without rows it is 0 x 0.
 template <typename F>
 [[nodiscard]] auto matrix_of(std::size_t rows, std::size_t cols, F f) -> Result<Matrix> {
-    return try_transform(std::views::iota(0UZ, rows), [&](std::size_t i) {
-        return try_transform(std::views::iota(0UZ, cols), [&](std::size_t j) -> Result<Rational> { return f(i, j); });
-    }).and_then([](std::vector<std::vector<Rational>> grid) { return Matrix::from_rows(std::move(grid)); });
+    if (rows == 0 || cols > std::numeric_limits<std::size_t>::max() / rows) {
+        return rows == 0 ? Result<Matrix>{Matrix{}} : make_error<Matrix>(MathError::overflow);
+    }
+    std::vector<Rational> entries;
+    entries.reserve(rows * cols);
+    return try_for_each(std::views::iota(0UZ, rows), [&](std::size_t i) {
+        return try_for_each(std::views::iota(0UZ, cols), [&](std::size_t j) { return Result<Rational>{f(i, j)}.transform([&](const Rational& x) { entries.push_back(x); }); });
+    }).and_then([&] { return Matrix::from_entries(rows, cols, std::move(entries)); });
 }
 
 // Row i and column j of m; without elements when m has no such row or column.
