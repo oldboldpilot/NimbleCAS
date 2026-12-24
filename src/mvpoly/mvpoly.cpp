@@ -226,16 +226,13 @@ auto MvPoly::constant_value() const -> BigRational {
 }
 
 auto MvPoly::variables() const -> std::vector<std::string> {
-    std::vector<std::string> vars;
+    std::set<std::string> vars;
     for (const auto& t : terms_) {
         for (const auto& [v, _] : t.mon.powers) {
-            vars.push_back(v);
+            vars.insert(v);
         }
     }
-    std::ranges::sort(vars);
-    const auto [f, l] = std::ranges::unique(vars);
-    vars.erase(f, l);
-    return vars;
+    return vars | std::ranges::to<std::vector>();
 }
 
 auto MvPoly::total_degree() const noexcept -> std::size_t {
@@ -709,9 +706,10 @@ struct Exponents {
 // p with each exponent k of a variable replaced by to(name, k).
 [[nodiscard]] auto with_exponents(const MvPoly& p, const auto& to) -> MvPoly {
     std::vector<MvTerm> terms = p.terms();
+    const std::vector<std::string> names = p.variables();
     for (MvTerm& t : terms) {
         std::map<std::string, std::size_t> powers;
-        for (const std::string& name : p.variables()) {
+        for (const std::string& name : names) {
             powers[name] = to(name, t.mon.degree_in(name));
         }
         t.mon.powers.assign_range(powers | std::views::filter([](const auto& power) { return power.second != 0; }));
