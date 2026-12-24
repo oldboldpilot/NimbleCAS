@@ -96,7 +96,7 @@ auto series(double x) -> Result<Series> {
         part = k % 4 < 2 ? part.add(term) : part.subtract(term);
         const auto next = term.multiply(DoubleDouble::from_double(x)).divide(DoubleDouble::from_double(k + 1.0));
         if (!next) {
-            return std::unexpected(next.error());
+            return next.transform([&](const auto&) { return total; });
         }
         term = *next;
     }

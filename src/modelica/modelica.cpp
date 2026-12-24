@@ -198,18 +198,23 @@ public:
 
     auto classes() -> Checked<std::vector<Class>> {
         std::vector<Class> out;
-        while (peek().kind != Token::Kind::end) {
-            auto one = a_class();
-            if (!one) {
-                return std::unexpected(one.error());
+        std::optional<Checked<std::vector<Class>>> decided;
+        return try_repeat([&] { return !decided && peek().kind != Token::Kind::end; }, [&]() -> Checked<void> {
+            return a_class().and_then([&](auto one) -> Checked<void> {
+                if (std::ranges::contains(out, one.name, &Class::name)) {
+                    decided = wrong(one.line, "a second class named " + one.name);
+                    return {};
+                }
+                out.push_back(one);
+                done_.push_back(std::move(one));
+                return {};
+            });
+        }).and_then([&]() -> Checked<std::vector<Class>> {
+            if (decided) {
+                return *std::move(decided);
             }
-            if (std::ranges::contains(out, one->name, &Class::name)) {
-                return wrong(one->line, "a second class named " + one->name);
-            }
-            out.push_back(*one);
-            done_.push_back(std::move(*one));
-        }
-        return out;
+            return std::move(out);
+        });
     }
 
 private:
@@ -304,29 +309,27 @@ private:
         -> Checked<Expr> {
         auto out = power(known, derivatives, depth);
         int factors = 0;
-        while (out && (peek().word == "*" || peek().word == "/")) {
+        std::optional<Checked<Expr>> decided;
+        return try_repeat([&] { return !decided && (out && (peek().word == "*" || peek().word == "/")); }, [&]() -> Checked<void> {
             if (++factors > kMaxDepth) {
-                return outside(peek().line, "a product of this many factors");
+                decided = outside(peek().line, "a product of this many factors");
+                return {};
             }
             const bool divide = next().word == "/";
-            auto more = power(known, derivatives, depth);
-            if (!more) {
-                return more;
+            return power(known, derivatives, depth).transform([&](const auto& more) { out = out->mul(divide ? Expr::power(more, Expr::integer(-1)) : more); });
+        }).and_then([&]() -> Checked<Expr> {
+            if (decided) {
+                return *std::move(decided);
             }
-            out = out->mul(divide ? Expr::power(*more, Expr::integer(-1)) : *more);
-        }
-        return out;
+            return std::move(out);
+        });
     }
     auto power(const std::set<std::string>& known, bool derivatives, int depth) -> Checked<Expr> {
         auto base = primary(known, derivatives, depth);
         if (!base || !accept("^")) {
             return base;
         }
-        auto exponent = primary(known, derivatives, depth);
-        if (!exponent) {
-            return exponent;
-        }
-        return Expr::power(*base, *exponent);
+        return primary(known, derivatives, depth).and_then([&](const auto& exponent) -> Checked<Expr> { return Expr::power(*base, exponent); });
     }
     auto primary(const std::set<std::string>& known, bool derivatives, int depth)
         -> Checked<Expr> {
@@ -337,11 +340,7 @@ private:
             return whole ? Expr::integer(static_cast<long long>(t.value)) : Expr::real(t.value);
         }
         if (t.word == "(") {
-            auto inner = sum(known, derivatives, depth + 1);
-            if (!inner) {
-                return inner;
-            }
-            return expect(")").transform([&] { return *inner; });
+            return sum(known, derivatives, depth + 1).and_then([&](auto inner) -> Checked<Expr> { return expect(")").transform([&] { return inner; }); });
         }
         if (t.kind != Token::Kind::name) {
             return wrong(t.line, "expected an expression and found '" + t.word + "'");
@@ -373,12 +372,10 @@ private:
         }
         if (kFunctions.contains(t.word)) {
             return expect("(").and_then([&]() -> Checked<Expr> {
-                auto inner = sum(known, derivatives, depth + 1);
-                if (!inner) {
-                    return inner;
-                }
-                return expect(")").transform(
-                    [&] { return Expr::apply(t.word, {*inner}); });
+                return sum(known, derivatives, depth + 1).and_then([&](const auto& inner) -> Checked<Expr> {
+                    return expect(")").transform(
+                        [&] { return Expr::apply(t.word, {inner}); });
+                });
             });
         }
         if (kReserved.contains(t.word)) {
@@ -411,31 +408,33 @@ private:
         }
         next();
         std::vector<Expr> given;
-        if (!accept(")")) {
-            do {
-                auto one = sum(known, derivatives, depth + 1);
-                if (!one) {
-                    return one;
+        const auto branch = [&]() -> Checked<void> {
+            if (!accept(")")) {
+                bool more = true;
+                return try_repeat([&] { return more; }, [&]() -> Checked<void> {
+                    return sum(known, derivatives, depth + 1).transform([&](const auto& one) {
+                        given.push_back(one);
+                        more = accept(",");
+                    });
+                }).and_then([&] { return expect(")"); });
+            }
+            return {};
+        };
+        return branch().and_then([&]() -> Checked<Expr> {
+            if (given.size() != f->arguments.size()) {
+                return wrong(t.line, std::format("{} takes {} arguments", t.word,
+                                                 f->arguments.size()));
+            }
+            Expr out = f->result;
+            auto value = given.begin();
+            for (const std::string& argument : f->arguments) {
+                out = substitute(out, Expr::symbol("%" + argument), *value++);
+                if (out.size() > kMaxTerms) {
+                    return outside(t.line, "functions that make an expression this large");
                 }
-                given.push_back(*one);
-            } while (accept(","));
-            if (auto close = expect(")"); !close) {
-                return std::unexpected(close.error());
             }
-        }
-        if (given.size() != f->arguments.size()) {
-            return wrong(t.line, std::format("{} takes {} arguments", t.word,
-                                             f->arguments.size()));
-        }
-        Expr out = f->result;
-        auto value = given.begin();
-        for (const std::string& argument : f->arguments) {
-            out = substitute(out, Expr::symbol("%" + argument), *value++);
-            if (out.size() > kMaxTerms) {
-                return outside(t.line, "functions that make an expression this large");
-            }
-        }
-        return out;
+            return std::move(out);
+        });
     }
 
     // A whole number from numbers, parameters, constants and loop variables.
@@ -449,18 +448,17 @@ private:
         auto e = sum(known, false, ++indexing_);
         --indexing_;
         --computing_;
-        if (!e) {
-            return std::unexpected(e.error());
-        }
-        Expr with = *e;
-        for (const auto& [n, v] : constants_) {
-            with = substitute(with, Expr::symbol(n), Expr::real(v));
-        }
-        const auto v = eval_double(with, {});
-        if (!v || !(*v >= low && *v <= high) || std::floor(*v) != *v) {
-            return wrong(line, std::format("expected a whole number in [{}, {}]", low, high));
-        }
-        return static_cast<int>(*v);
+        return e.and_then([&](const auto& e) -> Checked<int> {
+            Expr with = e;
+            for (const auto& [n, v] : constants_) {
+                with = substitute(with, Expr::symbol(n), Expr::real(v));
+            }
+            const auto v = eval_double(with, {});
+            if (!v || !(*v >= low && *v <= high) || std::floor(*v) != *v) {
+                return wrong(line, std::format("expected a whole number in [{}, {}]", low, high));
+            }
+            return static_cast<int>(*v);
+        });
     }
 
     // The name, or the element of it that a subscript says.
@@ -485,20 +483,19 @@ private:
         ++computing_;
         auto e = sum(known, false, 0);
         --computing_;
-        if (!e) {
-            return std::unexpected(e.error());
-        }
-        Expr with = *e;
-        for (const auto& [n, v] : in.parameters) {
-            if (v) {
-                with = substitute(with, Expr::symbol(n), Expr::real(*v));
+        return e.and_then([&](const auto& e) -> Checked<double> {
+            Expr with = e;
+            for (const auto& [n, v] : in.parameters) {
+                if (v) {
+                    with = substitute(with, Expr::symbol(n), Expr::real(*v));
+                }
             }
-        }
-        const auto v = eval_double(with, {});
-        if (!v || !std::isfinite(*v)) {
-            return wrong(line, "a value that is not a finite number");
-        }
-        return *v;
+            const auto v = eval_double(with, {});
+            if (!v || !std::isfinite(*v)) {
+                return wrong(line, "a value that is not a finite number");
+            }
+            return *v;
+        });
     }
 
     // --- Declarations ------------------------------------------------------------------------
@@ -524,73 +521,74 @@ private:
         });
     }
 
+    // step, and once more after each comma.
+    auto separated(auto step) -> Checked<void> {
+        bool more = true;
+        return try_repeat([&] { return more; }, [&] { return step().transform([&] { more = accept(","); }); });
+    }
+
     // ( start = ..., fixed = ..., unit = ... ) of a variable, or of each element of an array,
     // whose start may also be given as { ... }.
     auto modifiers(const Class& c, std::vector<Real>& out, bool array) -> Checked<void> {
         if (!accept("(")) {
             return {};
         }
-        do {
+        return separated([&] {
             const bool each = accept("each");
             const Token& key = next();
-            if (auto equal = expect("="); !equal) {
-                return equal;
-            }
-            if (key.word == "start" && array && !each) {
-                auto values = list_of(c, out.size(), key.line);
-                if (!values) {
-                    return std::unexpected(values.error());
-                }
-                auto value = values->begin();
+            return expect("=").and_then([&] { return modifier(c, out, array, each, key); });
+        }).and_then([&] { return expect(")"); });
+    }
+    auto modifier(const Class& c, std::vector<Real>& out, bool array, bool each, const Token& key) -> Checked<void> {
+        if (key.word == "start" && array && !each) {
+            return list_of(c, out.size(), key.line).transform([&](const std::vector<double>& values) {
+                auto value = values.begin();
                 for (Real& r : out) {
                     r.start = *value++;
                 }
-            } else if (each != array) {
-                return wrong(key.line, array ? "each is needed for all elements of an array"
-                                             : "each on a variable that is not an array");
-            } else if (key.word == "start") {
-                const auto v = value_of(c);
-                if (!v) {
-                    return std::unexpected(v.error());
-                }
+            });
+        }
+        if (each != array) {
+            return wrong(key.line, array ? "each is needed for all elements of an array"
+                                         : "each on a variable that is not an array");
+        }
+        if (key.word == "start") {
+            return value_of(c).transform([&](double v) {
                 for (Real& r : out) {
-                    r.start = *v;
+                    r.start = v;
                 }
-            } else if (key.word == "fixed" && (peek().word == "true" || peek().word == "false")) {
-                const bool fixed = next().word == "true";
-                for (Real& r : out) {
-                    r.fixed = fixed;
-                }
-            } else if (key.word == "unit" && peek().kind == Token::Kind::text) {
-                next();
-            } else {
-                return outside(key.line, "the modification " + key.word);
+            });
+        }
+        if (key.word == "fixed" && (peek().word == "true" || peek().word == "false")) {
+            const bool fixed = next().word == "true";
+            for (Real& r : out) {
+                r.fixed = fixed;
             }
-        } while (accept(","));
-        return expect(")");
+            return {};
+        }
+        if (key.word == "unit" && peek().kind == Token::Kind::text) {
+            next();
+            return {};
+        }
+        return outside(key.line, "the modification " + key.word);
     }
 
     // { a, b, c } of the given length.
     auto list_of(const Class& c, std::size_t length, std::size_t line)
         -> Checked<std::vector<double>> {
-        if (auto open = expect("{"); !open) {
-            return std::unexpected(open.error());
-        }
-        std::vector<double> out;
-        do {
-            const auto v = value_of(c);
-            if (!v) {
-                return std::unexpected(v.error());
-            }
-            out.push_back(*v);
-        } while (accept(","));
-        if (auto close = expect("}"); !close) {
-            return std::unexpected(close.error());
-        }
-        if (out.size() != length) {
-            return wrong(line, std::format("{} values are needed", length));
-        }
-        return out;
+        return expect("{").and_then([&]() -> Checked<std::vector<double>> {
+            std::vector<double> out;
+            return separated([&] {
+                return value_of(c).transform([&](double v) { out.push_back(v); });
+            }).and_then([&] {
+                return expect("}").and_then([&]() -> Checked<std::vector<double>> {
+                    if (out.size() != length) {
+                        return wrong(line, std::format("{} values are needed", length));
+                    }
+                    return std::move(out);
+                });
+            });
+        });
     }
 
     // [n] after a name being declared: the names of the elements, or the name itself.
@@ -613,128 +611,107 @@ private:
 
     // `Real x(...), y[3];` into the list.
     auto reals(Class& c, std::vector<Real>& into) -> Checked<void> {
-        do {
+        return separated([&] {
             const std::size_t line = peek().line;
-            auto name = declared(c);
-            if (!name) {
-                return std::unexpected(name.error());
-            }
-            auto names = elements(c, *name);
-            if (!names) {
-                return std::unexpected(names.error());
-            }
-            std::vector<Real> made;
-            for (const std::string& one : *names) {
-                made.push_back({.name = one, .start = {}, .fixed = false, .line = line});
-            }
-            if (auto done = modifiers(c, made, names->front() != *name); !done) {
-                return done;
-            }
-            skip_text();
-            into.append_range(made);
-        } while (accept(","));
-        return tail();
+            return declared(c).and_then([&](const std::string& name) {
+                return elements(c, name).and_then([&](const std::vector<std::string>& names) {
+                    std::vector<Real> made;
+                    for (const std::string& one : names) {
+                        made.push_back({.name = one, .start = {}, .fixed = false, .line = line});
+                    }
+                    return modifiers(c, made, names.front() != name).transform([&] {
+                        skip_text();
+                        into.append_range(made);
+                    });
+                });
+            });
+        }).and_then([&] { return tail(); });
     }
 
     auto parameter(Class& c, bool constant) -> Checked<void> {
-        if (auto real = expect("Real"); !real) {
+        if (!expect("Real")) {
             return outside(peek().line, "a parameter of type " + peek().word);
         }
-        do {
+        return separated([&] {
             const std::size_t line = peek().line;
-            auto name = declared(c);
-            if (!name) {
-                return std::unexpected(name.error());
-            }
-            auto names = elements(c, *name);
-            if (!names) {
-                return std::unexpected(names.error());
-            }
-            if (peek().word == "(") {
-                return outside(line, "a modification of a parameter");
-            }
-            std::vector<std::optional<double>> values(names->size());
-            if (accept("=")) {
-                if (names->front() == *name) {
-                    const auto v = value_of(c);
-                    if (!v) {
-                        return std::unexpected(v.error());
-                    }
-                    values.front() = *v;
-                } else {
-                    const auto all = list_of(c, names->size(), line);
-                    if (!all) {
-                        return std::unexpected(all.error());
-                    }
-                    std::ranges::copy(*all, values.begin());
-                }
-            } else if (constant) {
-                return wrong(line, "a constant without a value");
-            }
-            skip_text();
-            auto value = values.begin();
-            for (const std::string& one : *names) {
-                if (*value) {
-                    constants_.emplace_back(one, **value);
-                }
-                c.parameters.emplace_back(one, *value++);
-            }
-        } while (accept(","));
-        return tail();
+            return declared(c).and_then([&](const std::string& name) {
+                return elements(c, name).and_then([&](const std::vector<std::string>& names) {
+                    return values_of(c, name, names, constant, line).transform([&](const std::vector<std::optional<double>>& values) {
+                        skip_text();
+                        auto value = values.begin();
+                        for (const std::string& one : names) {
+                            if (*value) {
+                                constants_.emplace_back(one, **value);
+                            }
+                            c.parameters.emplace_back(one, *value++);
+                        }
+                    });
+                });
+            });
+        }).and_then([&] { return tail(); });
+    }
+    // The values of a parameter or of the elements of an array of parameters, as far as they are given.
+    auto values_of(const Class& c, const std::string& name, const std::vector<std::string>& names, bool constant, std::size_t line)
+        -> Checked<std::vector<std::optional<double>>> {
+        using Values = std::vector<std::optional<double>>;
+        if (peek().word == "(") {
+            return outside(line, "a modification of a parameter");
+        }
+        if (!accept("=")) {
+            return constant ? Checked<Values>{wrong(line, "a constant without a value")} : Values(names.size());
+        }
+        if (names.front() == name) {
+            return value_of(c).transform([](double v) { return Values{v}; });
+        }
+        return list_of(c, names.size(), line).transform([](const std::vector<double>& all) { return Values(all.begin(), all.end()); });
     }
 
     // `R r, s;` of a record R: its fields become variables of the class.
     auto record_instances(Class& c, const Class& type) -> Checked<void> {
-        do {
-            auto name = declared(c);
-            if (!name) {
-                return std::unexpected(name.error());
+        return separated([&] {
+            return declared(c).and_then([&](const std::string& name) -> Checked<void> {
+                if (peek().word == "(" || peek().word == "[") {
+                    return outside(peek().line, "a modification or an array of a record");
+                }
+                skip_text();
+                c.records.push_back(name);
+                for (Real field : type.variables) {
+                    field.name = name + "." + field.name;
+                    c.variables.push_back(std::move(field));
+                }
+                return {};
+            });
+        }).and_then([&] { return tail(); });
+    }
+
+    // ( r = 2, c = 3 ) of a component.
+    auto changes_of(const Class& c, Instance& out) -> Checked<void> {
+        if (!accept("(")) {
+            return {};
+        }
+        return separated([&]() -> Checked<void> {
+            const Token& key = next();
+            if (key.kind != Token::Kind::name) {
+                return wrong(key.line, "expected a parameter name");
             }
-            if (peek().word == "(" || peek().word == "[") {
-                return outside(peek().line, "a modification or an array of a record");
+            if (peek().word != "=") {
+                return outside(key.line, "a modification of " + key.word);
             }
-            skip_text();
-            c.records.push_back(*name);
-            for (Real field : type.variables) {
-                field.name = *name + "." + field.name;
-                c.variables.push_back(std::move(field));
-            }
-        } while (accept(","));
-        return tail();
+            next();
+            return value_of(c).transform([&](double v) { out.changes.emplace_back(key.word, v); });
+        }).and_then([&] { return expect(")"); });
     }
 
     auto instances(Class& c, const std::string& type, std::size_t type_line) -> Checked<void> {
-        do {
-            auto name = declared(c);
-            if (!name) {
-                return std::unexpected(name.error());
-            }
-            Instance out{.name = *name, .type = type, .changes = {}, .line = type_line};
-            if (accept("(")) {
-                do {
-                    const Token& key = next();
-                    if (key.kind != Token::Kind::name) {
-                        return wrong(key.line, "expected a parameter name");
-                    }
-                    const std::string parameter_name = key.word;
-                    if (peek().word != "=") {
-                        return outside(key.line, "a modification of " + parameter_name);
-                    }
-                    next();
-                    const auto v = value_of(c);
-                    if (!v) {
-                        return std::unexpected(v.error());
-                    }
-                    out.changes.emplace_back(parameter_name, *v);
-                } while (accept(","));
-                if (auto close = expect(")"); !close) {
-                    return close;
-                }
-            }
-            skip_text();
-            c.instances.push_back(std::move(out));
-        } while (accept(","));
-        return tail();
+        return separated([&] {
+            return declared(c).and_then([&](const std::string& name) {
+                Instance out{.name = name, .type = type, .changes = {}, .line = type_line};
+                return changes_of(c, out).transform([&] {
+                    skip_text();
+                    c.instances.push_back(std::move(out));
+                });
+            });
+        }).and_then([&] { return tail(); });
     }
 
     auto declaration(Class& c) -> Checked<void> {
@@ -746,10 +723,7 @@ private:
             return reals(c, c.variables);
         }
         if (t.word == "input" || t.word == "output") {
-            if (auto real = expect("Real"); !real) {
-                return real;
-            }
-            return reals(c, t.word == "input" ? c.inputs : c.outputs);
+            return expect("Real").and_then([&] { return reals(c, t.word == "input" ? c.inputs : c.outputs); });
         }
         if (t.kind != Token::Kind::name || kReserved.contains(t.word)) {
             return outside(t.line, t.word);
@@ -767,48 +741,51 @@ private:
         return instances(c, t.word, t.line);
     }
 
+    // step up to `end`.
+    auto until_end(auto step) -> Checked<void> {
+        return try_repeat([&] { return !accept("end"); }, step);
+    }
+
     auto connector_body(Class& c) -> Checked<void> {
-        while (!accept("end")) {
+        return until_end([&]() -> Checked<void> {
             const bool flow = accept("flow");
             if (!accept("Real")) {
                 return outside(peek().line, "'" + peek().word + "' in a connector");
             }
-            auto name = fresh();
-            if (!name) {
-                return std::unexpected(name.error());
+            return fresh().and_then([&](const std::string& name) -> Checked<void> {
+                std::string& into = flow ? c.flow : c.potential;
+                if (!into.empty() || name == c.flow || name == c.potential) {
+                    return outside(c.line,
+                                   "a connector with other than one Real and one flow Real");
+                }
+                into = name;
+                return tail();
+            });
+        }).and_then([&]() -> Checked<void> {
+            if (c.flow.empty() || c.potential.empty()) {
+                return outside(c.line, "a connector with other than one Real and one flow Real");
             }
-            std::string& into = flow ? c.flow : c.potential;
-            if (!into.empty() || *name == c.flow || *name == c.potential) {
-                return outside(c.line,
-                               "a connector with other than one Real and one flow Real");
-            }
-            into = *name;
-            if (auto done = tail(); !done) {
-                return done;
-            }
-        }
-        if (c.flow.empty() || c.potential.empty()) {
-            return outside(c.line, "a connector with other than one Real and one flow Real");
-        }
-        return {};
+            return {};
+        });
     }
 
     auto record_body(Class& c) -> Checked<void> {
-        while (!accept("end")) {
+        return until_end([&]() -> Checked<void> {
             if (!accept("Real")) {
                 return outside(peek().line, "'" + peek().word + "' in a record");
             }
-            if (auto done = reals(c, c.variables); !done) {
-                return done;
+            return reals(c, c.variables).and_then([&]() -> Checked<void> {
+                if (!c.arrays.empty()) {
+                    return outside(c.line, "an array in a record");
+                }
+                return {};
+            });
+        }).and_then([&]() -> Checked<void> {
+            if (c.variables.empty()) {
+                return wrong(c.line, "a record without a field");
             }
-            if (!c.arrays.empty()) {
-                return outside(c.line, "an array in a record");
-            }
-        }
-        if (c.variables.empty()) {
-            return wrong(c.line, "a record without a field");
-        }
-        return {};
+            return {};
+        });
     }
 
     // input Real a; output Real y; [protected Real t;] algorithm y := expression; end. The
@@ -818,99 +795,85 @@ private:
         std::vector<std::string> outputs;
         std::vector<std::string> locals;
         bool hidden = false;
-        while (!accept("algorithm")) {
+        return try_repeat([&] { return !accept("algorithm"); }, [&]() -> Checked<void> {
             const Token t = next();
             if (t.word == "protected") {
                 hidden = true;
-                continue;
+                return {};
             }
             const bool in = t.word == "input";
             const bool out = t.word == "output";
             if ((in || out) == hidden || (hidden ? t.word != "Real" : !(in || out))) {
                 return outside(t.line, "'" + t.word + "' here in a function");
             }
-            if (!hidden) {
-                if (auto real = expect("Real"); !real) {
-                    return real;
-                }
+            std::vector<std::string>& into = in ? c.arguments : out ? outputs : locals;
+            return (hidden ? Checked<void>{} : expect("Real")).and_then([&] {
+                return separated([&] {
+                    return declared(c).and_then([&](const std::string& name) -> Checked<void> {
+                        if (peek().word == "[" || peek().word == "(" || peek().word == "=") {
+                            return outside(t.line, "an array, a modification or a default in a function");
+                        }
+                        skip_text();
+                        c.variables.push_back({.name = name, .start = {}, .fixed = false});
+                        into.push_back(name);
+                        return {};
+                    });
+                });
+            }).and_then([&] { return tail(); });
+        }).and_then([&]() -> Checked<void> {
+            if (outputs.size() != 1) {
+                return outside(c.line, "a function with other than one output");
             }
-            do {
-                auto name = declared(c);
-                if (!name) {
-                    return std::unexpected(name.error());
-                }
-                if (peek().word == "[" || peek().word == "(" || peek().word == "=") {
-                    return outside(t.line, "an array, a modification or a default in a function");
-                }
-                skip_text();
-                c.variables.push_back({.name = *name, .start = {}, .fixed = false});
-                if (in) {
-                    c.arguments.push_back(*name);
-                } else if (out) {
-                    outputs.push_back(*name);
-                } else {
-                    locals.push_back(*name);
-                }
-            } while (accept(","));
-            if (auto done = tail(); !done) {
-                return done;
-            }
-        }
-        if (outputs.size() != 1) {
-            return outside(c.line, "a function with other than one output");
-        }
+            return statements(c, outputs.front(), locals);
+        });
+    }
+
+    // y := expression; of a function, up to its `end`.
+    auto statements(Class& c, const std::string& output, const std::vector<std::string>& locals) -> Checked<void> {
         // What each assigned name holds, in the arguments written "%name".
         std::vector<std::pair<std::string, Expr>> held;
         std::set<std::string> known(c.arguments.begin(), c.arguments.end());
-        std::size_t statements = 0;
-        while (!accept("end")) {
+        std::size_t count = 0;
+        return until_end([&]() -> Checked<void> {
             const Token t = next();
-            if (!std::ranges::contains(outputs, t.word) &&
-                !std::ranges::contains(locals, t.word)) {
+            if (t.word != output && !std::ranges::contains(locals, t.word)) {
                 return outside(t.line, "'" + t.word + "' as a statement of a function");
             }
-            if (++statements > kMaxStatements) {
+            if (++count > kMaxStatements) {
                 return outside(t.line, "a function this long");
             }
-            if (auto colon = expect(":").and_then([&] { return expect("="); }); !colon) {
-                return colon;
-            }
-            auto value = sum(known, false, 0);
-            if (!value) {
-                return std::unexpected(value.error());
-            }
-            Expr with = *value;
-            for (const std::string& a : c.arguments) {
-                with = substitute(with, Expr::symbol(a), Expr::symbol("%" + a));
-            }
-            for (const auto& [n, v] : held) {
-                with = substitute(with, Expr::symbol(n), v);
-                if (with.size() > kMaxTerms) {
-                    return outside(t.line, "a function whose result is this large");
+            return expect(":").and_then([&] { return expect("="); }).and_then([&] { return sum(known, false, 0); }).and_then([&](Expr with) -> Checked<void> {
+                for (const std::string& a : c.arguments) {
+                    with = substitute(with, Expr::symbol(a), Expr::symbol("%" + a));
                 }
-            }
-            const auto before = std::ranges::find(held, t.word, [](const auto& h) {
+                for (const auto& [n, v] : held) {
+                    with = substitute(with, Expr::symbol(n), v);
+                    if (with.size() > kMaxTerms) {
+                        return outside(t.line, "a function whose result is this large");
+                    }
+                }
+                const auto before = std::ranges::find(held, t.word, [](const auto& h) {
+                    return h.first;
+                });
+                if (before == held.end()) {
+                    held.emplace_back(t.word, with);
+                } else {
+                    before->second = with;
+                }
+                known.insert(t.word);
+                return tail();
+            });
+        }).and_then([&]() -> Checked<void> {
+            const auto result = std::ranges::find(held, output, [](const auto& h) {
                 return h.first;
             });
-            if (before == held.end()) {
-                held.emplace_back(t.word, with);
-            } else {
-                before->second = with;
+            if (result == held.end()) {
+                return wrong(c.line, "the output " + output + " is not assigned");
             }
-            known.insert(t.word);
-            if (auto done = tail(); !done) {
-                return done;
-            }
-        }
-        const auto result = std::ranges::find(held, outputs.front(), [](const auto& h) {
-            return h.first;
+            c.result = result->second;
+            c.variables.clear();
+            return {};
         });
-        if (result == held.end()) {
-            return wrong(c.line, "the output " + outputs.front() + " is not assigned");
-        }
-        c.result = result->second;
-        c.variables.clear();
-        return {};
     }
 
     // The names equations may use.
@@ -950,40 +913,23 @@ private:
 
     auto connect(Class& c) -> Checked<void> {
         const std::size_t line = peek().line;
-        if (auto open = expect("("); !open) {
-            return open;
-        }
-        auto one = reference();
-        if (!one) {
-            return std::unexpected(one.error());
-        }
-        if (auto comma = expect(","); !comma) {
-            return comma;
-        }
-        auto two = reference();
-        if (!two) {
-            return std::unexpected(two.error());
-        }
-        c.connections.emplace_back(*one, *two);
-        c.connection_lines.push_back(line);
-        return expect(")").and_then([&] { return tail(); });
+        return expect("(").and_then([&] { return reference(); }).and_then([&](const auto& one) -> Checked<void> {
+            return expect(",").and_then([&] { return reference(); }).and_then([&](const auto& two) -> Checked<void> {
+                c.connections.emplace_back(one, two);
+                c.connection_lines.push_back(line);
+                return expect(")").and_then([&] { return tail(); });
+            });
+        });
     }
 
     // Potential and flow of each pin are used in equations as pin.member: written p.v.
     auto equation(Class& c, const std::set<std::string>& known) -> Checked<void> {
-        auto left = sum(known, true, 0);
-        if (!left) {
-            return std::unexpected(left.error());
-        }
-        if (auto equal = expect("="); !equal) {
-            return equal;
-        }
-        auto right = sum(known, true, 0);
-        if (!right) {
-            return std::unexpected(right.error());
-        }
-        c.equations.push_back(left->add(Expr::integer(-1).mul(*right)));
-        return tail();
+        return sum(known, true, 0).and_then([&](const auto& left) -> Checked<void> {
+            return expect("=").and_then([&] { return sum(known, true, 0); }).and_then([&](const auto& right) -> Checked<void> {
+                c.equations.push_back(left.add(Expr::integer(-1).mul(right)));
+                return tail();
+            });
+        });
     }
 
     // In a component model, `p.v` for a connector p is one name in equations. connect is left
@@ -1024,47 +970,45 @@ private:
         in_function_ = c.function;
         used_.clear();
         c.line = t.line;
-        auto name = fresh();
-        if (!name) {
-            return std::unexpected(name.error());
-        }
-        c.name = *name;
-        skip_text();
-        const auto body = [&]() -> Checked<void> {
-            if (c.connector) {
-                return connector_body(c);
-            }
-            if (c.record) {
-                return record_body(c);
-            }
-            if (c.function) {
-                return function_body(c);
-            }
-            while (peek().word != "equation" && peek().word != "end" &&
-                   peek().word != "annotation") {
-                if (auto done = declaration(c); !done) {
-                    return done;
+        return fresh().and_then([&](const auto& name) -> Checked<Class> {
+            c.name = name;
+            skip_text();
+            const auto body = [&]() -> Checked<void> {
+                if (c.connector) {
+                    return connector_body(c);
                 }
-            }
-            if (accept("equation")) {
-                if (auto done = equations(c); !done) {
-                    return done;
+                if (c.record) {
+                    return record_body(c);
                 }
-            }
-            if (peek().word == "annotation") {
-                if (auto done = skip_annotation().and_then([&] { return expect(";"); }); !done) {
-                    return done;
+                if (c.function) {
+                    return function_body(c);
                 }
-            }
-            return expect("end");
-        };
-        return body()
-            .and_then([&] { return expect(c.name); })
-            .and_then([&] { return expect(";"); })
-            .transform([&] {
-                c.used = used_;
-                return std::move(c);
-            });
+                while (peek().word != "equation" && peek().word != "end" &&
+                       peek().word != "annotation") {
+                    if (auto done = declaration(c); !done) {
+                        return done;
+                    }
+                }
+                if (accept("equation")) {
+                    if (auto done = equations(c); !done) {
+                        return done;
+                    }
+                }
+                if (peek().word == "annotation") {
+                    if (auto done = skip_annotation().and_then([&] { return expect(";"); }); !done) {
+                        return done;
+                    }
+                }
+                return expect("end");
+            };
+            return body()
+                .and_then([&] { return expect(c.name); })
+                .and_then([&] { return expect(";"); })
+                .transform([&] {
+                    c.used = used_;
+                    return std::move(c);
+                });
+        });
     }
 
     auto equations(Class& c) -> Checked<void> {
@@ -1112,42 +1056,31 @@ private:
             return wrong(line, "a loop needs a variable of its own");
         }
         const std::string name = variable.word;
-        if (auto in = expect("in"); !in) {
-            return in;
-        }
-        const auto low = whole(1, kMaxElements);
-        if (!low) {
-            return std::unexpected(low.error());
-        }
-        if (auto colon = expect(":"); !colon) {
-            return colon;
-        }
-        const auto high = whole(0, kMaxElements);
-        if (!high) {
-            return std::unexpected(high.error());
-        }
-        if (auto open = expect("loop"); !open) {
-            return open;
-        }
-        const std::size_t body = at_;
-        if (*high < *low) {
-            return outside(line, "a loop over an empty range");
-        }
-        for (int k = *low; k <= *high; ++k) {
-            at_ = body;
-            loops_.emplace_back(name, k);
-            Checked<void> done;
-            while (done && !(peek().word == "end")) {
-                done = statement(c, known, depth + 1);
-            }
-            loops_.pop_back();
-            if (!done) {
-                return done;
-            }
-        }
-        return expect("end")
-            .and_then([&] { return expect("for"); })
-            .and_then([&] { return expect(";"); });
+        return expect("in").and_then([&] { return whole(1, kMaxElements); }).and_then([&](const auto& low) -> Checked<void> {
+            return expect(":").and_then([&] { return whole(0, kMaxElements); }).and_then([&](const auto& high) -> Checked<void> {
+                return expect("loop").and_then([&]() -> Checked<void> {
+                    const std::size_t body = at_;
+                    if (high < low) {
+                        return outside(line, "a loop over an empty range");
+                    }
+                    for (int k = low; k <= high; ++k) {
+                        at_ = body;
+                        loops_.emplace_back(name, k);
+                        Checked<void> done;
+                        while (done && !(peek().word == "end")) {
+                            done = statement(c, known, depth + 1);
+                        }
+                        loops_.pop_back();
+                        if (!done) {
+                            return std::move(done);
+                        }
+                    }
+                    return expect("end")
+                        .and_then([&] { return expect("for"); })
+                        .and_then([&] { return expect(";"); });
+                });
+            });
+        });
     }
 
     std::vector<Class> done_;  // the classes read so far
@@ -1275,85 +1208,81 @@ auto assemble(std::vector<Class> classes, std::string_view name) -> Checked<Mode
         return wrong(1, "there is no model " + std::string(name));
     }
     const std::string chosen = top->name;
-    if (auto done = sort_members(classes); !done) {
-        return std::unexpected(done.error());
-    }
-    const Class& main = *std::ranges::find(classes, chosen, &Class::name);
-    if (!main.pins.empty() || !main.inputs.empty() || !main.outputs.empty()) {
-        return outside(main.line, "a connector, input or output of the imported model itself");
-    }
-    Model out;
-    // Every pin, by "instance.pin": the connector's name, or input or output.
-    struct End {
-        std::string kind;
-        std::size_t uses = 0;
-    };
-    std::map<std::string, End> ends;
-    if (!main.variables.empty() || !main.equations.empty()) {
-        auto own = component_of(main, main.name, {}, classes, main.line);
-        if (!own) {
-            return std::unexpected(own.error());
+    return sort_members(classes).and_then([&]() -> Checked<Model> {
+        const Class& main = *std::ranges::find(classes, chosen, &Class::name);
+        if (!main.pins.empty() || !main.inputs.empty() || !main.outputs.empty()) {
+            return outside(main.line, "a connector, input or output of the imported model itself");
         }
-        out.components.push_back(std::move(*own));
-    } else {
-        for (const auto& [n, v] : main.parameters) {
-            if (!v) {
-                return wrong(main.line, "parameter " + n + " has no value");
+        Model out;
+        // Every pin, by "instance.pin": the connector's name, or input or output.
+        struct End {
+            std::string kind;
+            std::size_t uses = 0;
+        };
+        std::map<std::string, End> ends;
+        const auto own = [&]() -> Checked<void> {
+            if (!main.variables.empty() || !main.equations.empty()) {
+                return component_of(main, main.name, {}, classes, main.line).transform([&](auto made) { out.components.push_back(std::move(made)); });
             }
-        }
-    }
-    for (const Instance& i : main.instances) {
-        const Class& type = *std::ranges::find(classes, i.type, &Class::name);
-        if (!type.instances.empty()) {
-            return outside(i.line, "a component with components of its own");
-        }
-        if (!type.connections.empty()) {
-            return outside(type.line, "connect in a model used as a component");
-        }
-        auto made = component_of(type, i.name, i.changes, classes, i.line);
-        if (!made) {
-            return std::unexpected(made.error());
-        }
-        out.components.push_back(std::move(*made));
-        for (const Member& m : type.pins) {
-            ends[i.name + "." + m.name] = {.kind = m.type};
-        }
-        for (const Real& r : type.inputs) {
-            ends[i.name + "." + r.name] = {.kind = "input"};
-        }
-        for (const Real& r : type.outputs) {
-            ends[i.name + "." + r.name] = {.kind = "output"};
-        }
-    }
-    auto line = main.connection_lines.begin();
-    for (const auto& [one, two] : main.connections) {
-        const std::size_t at = *line++;
-        const auto a = ends.find(one);
-        const auto b = ends.find(two);
-        if (a == ends.end() || b == ends.end()) {
-            return wrong(at, "there is no pin " + (a == ends.end() ? one : two));
-        }
-        const bool causal = a->second.kind == "input" || a->second.kind == "output" ||
-                            b->second.kind == "input" || b->second.kind == "output";
-        const bool fits = causal ? (a->second.kind == "input" && b->second.kind == "output") ||
-                                       (a->second.kind == "output" && b->second.kind == "input")
-                                 : a->second.kind == b->second.kind;
-        if (!fits) {
-            return wrong(at, one + " and " + two + " are not of one connector type");
-        }
-        ++a->second.uses;
-        ++b->second.uses;
-        out.connections.emplace_back(one, two);
-    }
-    for (const auto& [pin, end] : ends) {
-        if (end.uses == 0 && end.kind != "input" && end.kind != "output") {
-            out.open.push_back(pin);
-        }
-    }
-    if (out.components.empty()) {
-        return wrong(main.line, "the model has neither variables nor components");
-    }
-    return out;
+            const auto open = std::ranges::find_if(main.parameters, [](const auto& p) { return !p.second; });
+            if (open != main.parameters.end()) {
+                return wrong(main.line, "parameter " + open->first + " has no value");
+            }
+            return {};
+        };
+        const auto attach = [&](const Instance& i) -> Checked<void> {
+            const Class& type = *std::ranges::find(classes, i.type, &Class::name);
+            if (!type.instances.empty()) {
+                return outside(i.line, "a component with components of its own");
+            }
+            if (!type.connections.empty()) {
+                return outside(type.line, "connect in a model used as a component");
+            }
+            return component_of(type, i.name, i.changes, classes, i.line).transform([&](auto made) {
+                out.components.push_back(std::move(made));
+                for (const Member& m : type.pins) {
+                    ends[i.name + "." + m.name] = {.kind = m.type};
+                }
+                for (const Real& r : type.inputs) {
+                    ends[i.name + "." + r.name] = {.kind = "input"};
+                }
+                for (const Real& r : type.outputs) {
+                    ends[i.name + "." + r.name] = {.kind = "output"};
+                }
+            });
+        };
+        return own().and_then([&] { return try_for_each(main.instances, attach); }).and_then([&]() -> Checked<Model> {
+            auto line = main.connection_lines.begin();
+            for (const auto& [one, two] : main.connections) {
+                const std::size_t at = *line++;
+                const auto a = ends.find(one);
+                const auto b = ends.find(two);
+                if (a == ends.end() || b == ends.end()) {
+                    return wrong(at, "there is no pin " + (a == ends.end() ? one : two));
+                }
+                const bool causal = a->second.kind == "input" || a->second.kind == "output" ||
+                                    b->second.kind == "input" || b->second.kind == "output";
+                const bool fits = causal ? (a->second.kind == "input" && b->second.kind == "output") ||
+                                               (a->second.kind == "output" && b->second.kind == "input")
+                                         : a->second.kind == b->second.kind;
+                if (!fits) {
+                    return wrong(at, one + " and " + two + " are not of one connector type");
+                }
+                ++a->second.uses;
+                ++b->second.uses;
+                out.connections.emplace_back(one, two);
+            }
+            for (const auto& [pin, end] : ends) {
+                if (end.uses == 0 && end.kind != "input" && end.kind != "output") {
+                    out.open.push_back(pin);
+                }
+            }
+            if (out.components.empty()) {
+                return wrong(main.line, "the model has neither variables nor components");
+            }
+            return std::move(out);
+        });
+    });
 }
 
 }  // namespace
@@ -1362,12 +1291,10 @@ auto import_modelica(std::string_view source, std::string_view name) -> Checked<
     if (source.size() > kMaxSource) {
         return outside(1, "a source this long");
     }
-    auto list = tokens(source);
-    if (!list) {
-        return std::unexpected(list.error());
-    }
-    return Parser(std::move(*list)).classes().and_then([name](std::vector<Class> classes) {
-        return assemble(std::move(classes), name);
+    return tokens(source).and_then([&](auto list) -> Checked<Model> {
+        return Parser(std::move(list)).classes().and_then([name](std::vector<Class> classes) {
+            return assemble(std::move(classes), name);
+        });
     });
 }
 

@@ -45,8 +45,7 @@ auto searches(auto search, auto bound) {
 
 // Each step inserts or erases a key; `extra` is asked after it.
 auto sets(auto make, bool sorted, auto extra) {
-    return [=](const Program& program) -> fuzz::Verdict {
-        auto set = make();
+    const auto obeys = [=](auto set, const Program& program) -> fuzz::Verdict {
         std::set<i64> model;
         for (const i64 step : program) {
             const i64 key = step / 2;
@@ -80,6 +79,14 @@ auto sets(auto make, bool sorted, auto extra) {
                          std::ranges::sort(again);
                          return again;
                      }()), "elements");
+    };
+    return [=](const Program& program) -> fuzz::Verdict {
+        auto made = make();
+        if constexpr (requires { made.has_value(); }) {
+            return made.transform([&](const auto& set) { return obeys(set, program); }).value_or(fuzz::Verdict{"no structure of this order"});
+        } else {
+            return obeys(std::move(made), program);
+        }
     };
 }
 const auto kNothing = [](auto&, const auto&, i64) { return fuzz::pass(); };
@@ -288,12 +295,16 @@ auto plans(i64 keys, double rate) -> fuzz::Verdict {
         return holds(plan == std::unexpected(MathError::overflow), "error");
     }
     const std::size_t inserted = std::max<std::size_t>(n, 1);
-    if (*bloom_error_rate(*plan, inserted) > rate * (1 + 1e-9)) {
+    const auto bloom_error_rate_result = bloom_error_rate(*plan, inserted);
+    if (!bloom_error_rate_result) { return "bloom_error_rate gives an error"; }
+    if (*bloom_error_rate_result > rate * (1 + 1e-9)) {
         return "the plan misses its rate";
     }
     // One bit less is not enough, however many hash functions there are.
     for (std::size_t hashes = 1; plan->bits > 1 && hashes <= 2 * plan->hashes + 2; ++hashes) {
-        if (*bloom_error_rate({.bits = plan->bits - 1, .hashes = hashes}, inserted) < rate * (1 - 1e-9)) {
+        const auto bloom_error_rate_result_2 = bloom_error_rate({.bits = plan->bits - 1, .hashes = hashes}, inserted);
+        if (!bloom_error_rate_result_2) { return "bloom_error_rate gives an error"; }
+        if (*bloom_error_rate_result_2 < rate * (1 - 1e-9)) {
             return "a smaller filter would do";
         }
     }
@@ -314,38 +325,39 @@ auto costs(double load) -> fuzz::Verdict {
 
 auto disjoint(i64 n, const Program& program) -> fuzz::Verdict {
     const auto size = static_cast<std::size_t>(n);
-    auto sets = DisjointSets::make(size).value();
+    auto sets = DisjointSets::make(size);
+    if (!sets) { return "make gives an error"; }
     std::vector<std::size_t> colour(size);
     std::iota(colour.begin(), colour.end(), std::size_t{0});
     for (const i64 step : program) {
         const auto a = static_cast<std::size_t>(step / 20);
         const auto b = static_cast<std::size_t>(step % 20);
         if (a >= size || b >= size) {
-            if (sets.unite(a, b) || sets.together(b, a)) {
+            if (sets->unite(a, b) || sets->together(b, a)) {
                 return "accepted an element out of range";
             }
             continue;
         }
         const bool apart = colour[a] != colour[b];
-        if (sets.together(a, b) == apart || sets.unite(a, b) != apart || !sets.valid()) {
+        if (sets->together(a, b) == apart || sets->unite(a, b) != apart || !sets->valid()) {
             return "unite";
         }
         std::ranges::replace(colour, std::size_t{colour[a]}, std::size_t{colour[b]});
-        if (sets.set_size(a) != static_cast<std::size_t>(std::ranges::count(colour, colour[a])) ||
-            sets.representative(a) != sets.representative(b)) {
+        if (sets->set_size(a) != static_cast<std::size_t>(std::ranges::count(colour, colour[a])) ||
+            sets->representative(a) != sets->representative(b)) {
             return "size or representative";
         }
     }
     std::size_t members = 0;
-    for (const auto& set : sets.sets()) {
+    for (const auto& set : sets->sets()) {
         members += set.size();
         if (!std::ranges::all_of(set, [&](std::size_t i) { return colour.at(i) == colour.at(set.front()); }) ||
             !std::ranges::is_sorted(set)) {
             return "sets";
         }
     }
-    return holds(members == size && sets.sets().size() == sets.set_count() &&
-                     std::set<std::size_t>(colour.begin(), colour.end()).size() == sets.set_count(), "count");
+    return holds(members == size && sets->sets().size() == sets->set_count() &&
+                     std::set<std::size_t>(colour.begin(), colour.end()).size() == sets->set_count(), "count");
 }
 auto fenwick(const Keys& start, const Program& program) -> fuzz::Verdict {
     auto tree = FenwickTree::from(start);
@@ -648,9 +660,9 @@ auto main() -> int {
         .law("Treap", sets([] { return Treap<i64>{3}; }, true, kNothing), program)
         .law("SkipList", sets([] { return SkipList<i64>{3}; }, true, kNothing), program)
         .law("depth_of_random_structures", depth_of_random_structures, fuzz::integers(1, 400), fuzz::integers(0, 1000000))
-        .law("BTree_3", sets([] { return BTree<i64>::make(3).value(); }, true, kNothing), program)
-        .law("BTree_4", sets([] { return BTree<i64>::make(4).value(); }, true, kNothing), program)
-        .law("BTree_7", sets([] { return BTree<i64>::make(7).value(); }, true,
+        .law("BTree_3", sets([] { return BTree<i64>::make(3); }, true, kNothing), program)
+        .law("BTree_4", sets([] { return BTree<i64>::make(4); }, true, kNothing), program)
+        .law("BTree_7", sets([] { return BTree<i64>::make(7); }, true,
                              [](auto& t, const auto&, i64) { return holds(t.order() == 7 && t.height() < 5, "height"); }), program)
         .law("ChainedHashSet", sets([] { return ChainedHashSet<i64>{}; }, false,
                                     [](auto& t, const auto&, i64) { return holds(t.longest_chain() <= t.size(), "chain"); }), program)

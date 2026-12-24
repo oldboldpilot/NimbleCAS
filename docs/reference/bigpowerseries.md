@@ -2,7 +2,7 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/bigpowerseries/bigpowerseries.cppm`
+Source: `src/bigpowerseries/bigpowerseries.cppm`, `src/bigpowerseries/bigpowerseries.cpp`
 
 Truncated formal power series over the rationals — an element of `Q[[x]] / (x^N)`
 (ROADMAP §7.3). A `BigPowerSeries` retains a fixed number of coefficients

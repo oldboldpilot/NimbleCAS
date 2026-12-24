@@ -49,43 +49,47 @@ auto discrete_quantile(const Law& law, const Level& level) -> Result<double> {
     double miss = lowest - 1.0;
     double hit = highest;
     double step = 1.0;
-    if (!std::isfinite(lowest)) {
-        const auto at_zero = tails_at(law, 0.0);
-        if (!at_zero) {
-            return std::unexpected(at_zero.error());
+    const auto branch = [&]() -> Result<void> {
+        if (!std::isfinite(lowest)) {
+            return tails_at(law, 0.0).and_then([&](const auto& at_zero) -> Result<void> {
+                miss = hit = 0.0;
+                const bool falling = reached(at_zero, level);
+                bool done = false;
+                return try_repeat([&] { return !done && falling; }, [&]() -> Result<void> {
+                    miss = hit - step;
+                    return tails_at(law, miss).and_then([&](const auto& t) -> Result<void> {
+                        if (!reached(t, level)) {
+                            done = true;
+                            return {};
+                        }
+                        hit = miss;
+                        step *= 2.0;
+                        return {};
+                    });
+                }).transform([&] {
+                    if (miss == 0.0) {
+                        hit = highest;
+                        step = 1.0;
+                    }
+                });
+            });
         }
-        miss = hit = 0.0;
-        for (const bool falling = reached(*at_zero, level); falling; step *= 2.0) {
-            miss = hit - step;
-            const auto t = tails_at(law, miss);
-            if (!t) {
-                return std::unexpected(t.error());
+        return {};
+    };
+    return branch().and_then([&]() -> Result<double> {
+        // Doubling from below finds a bracket near the answer; then halve it.
+        return try_repeat([&] { return hit - miss > 1.0; }, [&]() -> Result<void> {
+            const bool galloping = hit == highest && miss + step < hit;
+            const double x = galloping ? miss + step : std::floor(std::midpoint(miss, hit));
+            if (std::abs(x) > 0x1p53) {
+                return make_error<void>(MathError::overflow);
             }
-            if (!reached(*t, level)) {
-                break;
-            }
-            hit = miss;
-        }
-        if (miss == 0.0) {
-            hit = highest;
-            step = 1.0;
-        }
-    }
-    // Doubling from below finds a bracket near the answer; then halve it.
-    while (hit - miss > 1.0) {
-        const bool galloping = hit == highest && miss + step < hit;
-        const double x = galloping ? miss + step : std::floor(std::midpoint(miss, hit));
-        if (std::abs(x) > 0x1p53) {
-            return make_error<double>(MathError::overflow);
-        }
-        const auto t = tails_at(law, x);
-        if (!t) {
-            return std::unexpected(t.error());
-        }
-        (reached(*t, level) ? hit : miss) = x;
-        step *= 2.0;
-    }
-    return hit;
+            return tails_at(law, x).transform([&](const auto& t) {
+                (reached(t, level) ? hit : miss) = x;
+                step *= 2.0;
+            });
+        }).and_then([&]() -> Result<double> { return std::move(hit); });
+    });
 }
 
 // The same without a lattice, by halving the doubles between the ends.
@@ -97,14 +101,13 @@ auto scattered_quantile(const Law& law, const Level& level) -> Result<double> {
     if (!at_lowest || reached(*at_lowest, level)) {
         return at_lowest.transform([=](const Tails&) { return miss; });
     }
-    for (double x = middle(miss, hit); x > miss && x < hit; x = middle(miss, hit)) {
-        const auto t = tails_at(law, x);
-        if (!t) {
-            return std::unexpected(t.error());
-        }
-        (reached(*t, level) ? hit : miss) = x;
-    }
-    return hit;
+    double x = middle(miss, hit);
+    return try_repeat([&] { return x > miss && x < hit; }, [&]() -> Result<void> {
+        return tails_at(law, x).transform([&](const auto& t) {
+            (reached(t, level) ? hit : miss) = x;
+            x = middle(miss, hit);
+        });
+    }).and_then([&]() -> Result<double> { return std::move(hit); });
 }
 
 auto continuous_quantile(const Law& law, const Level& level) -> Result<double> {
@@ -810,14 +813,9 @@ auto Distribution::sample(Rng& rng) const -> Result<double> { return law_->draw(
 auto Distribution::samples(std::size_t count, std::uint64_t seed) const -> Result<std::vector<double>> {
     Rng rng = Rng::seeded(seed);
     std::vector<double> all;
-    for (std::size_t i = 0; i < count; ++i) {
-        const auto x = sample(rng);
-        if (!x) {
-            return std::unexpected(x.error());
-        }
-        all.push_back(*x);
-    }
-    return all;
+    return try_for_each(std::views::iota(0UZ, count), [&](std::size_t i) -> Result<void> {
+        return sample(rng).transform([&](const auto& x) { all.push_back(x); });
+    }).and_then([&]() -> Result<std::vector<double>> { return std::move(all); });
 }
 
 auto Distribution::log_likelihood(std::span<const double> data) const -> Result<double> {
@@ -825,14 +823,9 @@ auto Distribution::log_likelihood(std::span<const double> data) const -> Result<
         return make_error<double>(MathError::domain_error);
     }
     Accumulator sum;
-    for (const double x : data) {
-        const auto v = log_density(x);
-        if (!v) {
-            return v;
-        }
-        sum.add(*v);
-    }
-    return finite_result(sum.total());
+    return try_for_each(data, [&](const double x) -> Result<void> {
+        return log_density(x).transform([&](const auto& v) { sum.add(v); });
+    }).and_then([&]() -> Result<double> { return finite_result(sum.total()); });
 }
 
 }  // namespace nimblecas

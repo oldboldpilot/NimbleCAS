@@ -613,36 +613,20 @@ auto Session::execute_cell_tracked(std::string_view src) -> std::pair<CellResult
 // --- free functions --------------------------------------------------------
 
 auto run_cells(std::string_view markdown) -> Result<std::vector<CellResult>> {
-    auto blocks = execute_document(markdown, std::nullopt, std::nullopt);
-    if (!blocks) {
-        return make_error<std::vector<CellResult>>(blocks.error());
-    }
-    return cells_of(*blocks);
+    return execute_document(markdown, std::nullopt, std::nullopt).and_then([&](const auto& blocks) -> Result<std::vector<CellResult>> { return cells_of(blocks); });
 }
 
 auto run_cells(std::string_view markdown, DocumentCache& cache)
     -> Result<std::vector<CellResult>> {
-    auto blocks = execute_document(markdown, cache, std::nullopt);
-    if (!blocks) {
-        return make_error<std::vector<CellResult>>(blocks.error());
-    }
-    return cells_of(*blocks);
+    return execute_document(markdown, cache, std::nullopt).and_then([&](const auto& blocks) -> Result<std::vector<CellResult>> { return cells_of(blocks); });
 }
 
 auto run_document(std::string_view markdown) -> Result<std::string> {
-    auto blocks = execute_document(markdown, std::nullopt, std::nullopt);
-    if (!blocks) {
-        return make_error<std::string>(blocks.error());
-    }
-    return render_html(*blocks);
+    return execute_document(markdown, std::nullopt, std::nullopt).and_then([&](const auto& blocks) -> Result<std::string> { return render_html(blocks); });
 }
 
 auto run_document(std::string_view markdown, DocumentCache& cache) -> Result<std::string> {
-    auto blocks = execute_document(markdown, cache, std::nullopt);
-    if (!blocks) {
-        return make_error<std::string>(blocks.error());
-    }
-    return render_html(*blocks);
+    return execute_document(markdown, cache, std::nullopt).and_then([&](const auto& blocks) -> Result<std::string> { return render_html(blocks); });
 }
 
 auto run_cells(std::string_view markdown, const Library& library) -> Result<std::vector<CellResult>> {

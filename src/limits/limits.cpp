@@ -230,15 +230,9 @@ inline constexpr std::int64_t kExpandDegreeCap = 64;
     }
 
     // 0/0 -> differentiate numerator and denominator and retry.
-    auto dnum = differentiate(num, var);
-    if (!dnum) {
-        return dnum;
-    }
-    auto dden = differentiate(den, var);
-    if (!dden) {
-        return dden;
-    }
-    return lhopital(*dnum, *dden, var, point, depth + 1);
+    return differentiate(num, var).and_then([&](const auto& dnum) -> Result<Expr> {
+        return differentiate(den, var).and_then([&](const auto& dden) -> Result<Expr> { return lhopital(dnum, dden, var, point, depth + 1); });
+    });
 }
 
 // --- dense univariate polynomial extraction (for the at-infinity path) -----
@@ -258,16 +252,11 @@ using Coefficients = std::vector<Expr>;
 // Each group of terms summed and simplified.
 [[nodiscard]] auto collected(std::vector<std::vector<Expr>> groups) -> Result<Coefficients> {
     Coefficients out;
-    for (std::vector<Expr>& terms : groups) {
-        auto sum = terms.empty()       ? Result<Expr>{Expr::integer(0)}
+    return try_for_each(groups, [&](std::vector<Expr>& terms) -> Result<void> {
+        return (terms.empty()       ? Result<Expr>{Expr::integer(0)}
                    : terms.size() == 1 ? simplify(terms.front())
-                                       : simplify(Expr::sum(std::move(terms)));
-        if (!sum) {
-            return make_error<Coefficients>(sum.error());
-        }
-        out.push_back(*std::move(sum));
-    }
-    return trimmed(std::move(out));
+                                       : simplify(Expr::sum(std::move(terms)))).transform([&](auto sum) { out.push_back(std::move(sum)); });
+    }).and_then([&]() -> Result<Coefficients> { return trimmed(std::move(out)); });
 }
 
 [[nodiscard]] auto poly_add(const Coefficients& a, const Coefficients& b) -> Result<Coefficients> {
@@ -313,15 +302,10 @@ using Coefficients = std::vector<Expr>;
     }
     const auto fold = [&](const std::vector<Expr>& parts, Coefficients acc,
                           auto combine) -> Result<Coefficients> {
-        for (const Expr& part : parts) {
-            auto next = poly_in_var(part, var).and_then(
-                [&](const Coefficients& c) { return combine(acc, c); });
-            if (!next) {
-                return next;
-            }
-            acc = *std::move(next);
-        }
-        return acc;
+        return try_for_each(parts, [&](const Expr& part) -> Result<void> {
+            return poly_in_var(part, var).and_then(
+                [&](const Coefficients& c) { return combine(acc, c); }).transform(assign_to(acc));
+        }).and_then([&]() -> Result<Coefficients> { return acc; });
     };
     if (auto a = as<AddNode>(e.node().value)) {
         return fold((*a)->terms, {}, poly_add);
@@ -351,14 +335,12 @@ struct Lead {
 using MaybeLead = std::optional<Lead>;
 
 [[nodiscard]] auto lead_of(std::int64_t degree, const Expr& coefficient) -> Result<MaybeLead> {
-    auto s = simplify(coefficient);
-    if (!s) {
-        return make_error<MaybeLead>(s.error());
-    }
-    if (is_zero_const(*s)) {
-        return MaybeLead{};
-    }
-    return MaybeLead{Lead{.degree = degree, .coefficient = *s}};
+    return simplify(coefficient).and_then([&](const auto& s) -> Result<MaybeLead> {
+        if (is_zero_const(s)) {
+            return MaybeLead{};
+        }
+        return MaybeLead{Lead{.degree = degree, .coefficient = s}};
+    });
 }
 
 [[nodiscard]] auto leading(const Expr& e, std::string_view var) -> Result<MaybeLead> {
@@ -373,79 +355,75 @@ using MaybeLead = std::optional<Lead>;
         std::int64_t degree = 0;
         std::vector<Expr> coefficients;
         bool zero = false;
-        for (const Expr& factor : (*m)->factors) {
-            auto part = leading(factor, var);
-            if (!part) {
-                return part;
-            }
-            if (!*part) {
-                zero = true;
-                continue;
-            }
-            degree += (*part)->degree;
-            if (degree > kPolyDegreeCap) {
-                return make_error<MaybeLead>(MathError::not_implemented);
-            }
-            coefficients.push_back((*part)->coefficient);
-        }
-        return zero ? Result<MaybeLead>{MaybeLead{}}
-                    : lead_of(degree, Expr::product(std::move(coefficients)));
+        return try_for_each((*m)->factors, [&](const Expr& factor) -> Result<void> {
+            return leading(factor, var).and_then([&](const auto& part) -> Result<void> {
+                if (!part) {
+                    zero = true;
+                    return {};
+                }
+                degree += part->degree;
+                if (degree > kPolyDegreeCap) {
+                    return make_error<void>(MathError::not_implemented);
+                }
+                coefficients.push_back(part->coefficient);
+                return {};
+            });
+        }).and_then([&]() -> Result<MaybeLead> {
+            return zero ? Result<MaybeLead>{MaybeLead{}}
+                        : lead_of(degree, Expr::product(std::move(coefficients)));
+        });
     }
     if (auto p = as<PowerNode>(e.node().value)) {
         auto exp = nonneg_int((*p)->exponent);
         if (!exp) {
             return make_error<MaybeLead>(MathError::not_implemented);
         }
-        auto base = leading((*p)->base, var);
-        if (!base) {
-            return base;
-        }
-        if (*exp == 0) {
-            return lead_of(0, Expr::integer(1));
-        }
-        if (!*base) {
-            return MaybeLead{};
-        }
-        if ((*base)->degree > 0 && *exp > kPolyDegreeCap / (*base)->degree) {
-            return make_error<MaybeLead>(MathError::not_implemented);
-        }
-        return lead_of((*base)->degree * *exp,
-                       Expr::power((*base)->coefficient, Expr::integer(*exp)));
+        return leading((*p)->base, var).and_then([&](const auto& base) -> Result<MaybeLead> {
+            if (*exp == 0) {
+                return lead_of(0, Expr::integer(1));
+            }
+            if (!base) {
+                return MaybeLead{};
+            }
+            if (base->degree > 0 && *exp > kPolyDegreeCap / base->degree) {
+                return make_error<MaybeLead>(MathError::not_implemented);
+            }
+            return lead_of(base->degree * *exp,
+                           Expr::power(base->coefficient, Expr::integer(*exp)));
+        });
     }
     if (auto a = as<AddNode>(e.node().value)) {
         std::int64_t degree = -1;
         std::vector<Expr> highest;
-        for (const Expr& term : (*a)->terms) {
-            auto part = leading(term, var);
-            if (!part) {
-                return part;
+        return try_for_each((*a)->terms, [&](const Expr& term) -> Result<void> {
+            return leading(term, var).and_then([&](const auto& part) -> Result<void> {
+                if (!part || part->degree < degree) {
+                    return {};
+                }
+                if (part->degree > degree) {
+                    degree = part->degree;
+                    highest.clear();
+                }
+                highest.push_back(part->coefficient);
+                return {};
+            });
+        }).and_then([&]() -> Result<MaybeLead> {
+            if (highest.empty()) {
+                return MaybeLead{};
             }
-            if (!*part || (*part)->degree < degree) {
-                continue;
+            auto top = lead_of(degree, Expr::sum(std::move(highest)));
+            if (!top || *top) {
+                return std::move(top);
             }
-            if ((*part)->degree > degree) {
-                degree = (*part)->degree;
-                highest.clear();
-            }
-            highest.push_back((*part)->coefficient);
-        }
-        if (highest.empty()) {
-            return MaybeLead{};
-        }
-        auto top = lead_of(degree, Expr::sum(std::move(highest)));
-        if (!top || *top) {
-            return top;
-        }
-        // The leading terms cancel: only the full expansion says what is left.
-        auto all = poly_in_var(e, var);
-        if (!all) {
-            return make_error<MaybeLead>(all.error());
-        }
-        if (all->empty()) {
-            return MaybeLead{};
-        }
-        return MaybeLead{Lead{.degree = static_cast<std::int64_t>(all->size()) - 1,
-                              .coefficient = all->back()}};
+            // The leading terms cancel: only the full expansion says what is left.
+            return poly_in_var(e, var).and_then([&](const auto& all) -> Result<MaybeLead> {
+                if (all.empty()) {
+                    return MaybeLead{};
+                }
+                return MaybeLead{Lead{.degree = static_cast<std::int64_t>(all.size()) - 1,
+                                      .coefficient = all.back()}};
+            });
+        });
     }
     // FunctionNode (or anything else) containing var: not a polynomial.
     return make_error<MaybeLead>(MathError::not_implemented);
@@ -513,29 +491,32 @@ using MaybeLead = std::optional<Lead>;
                 return false;  // boundary (0), outside (<0), or non-constant -> unsafe
             }
         }
-        for (const Expr& child : {(*p)->base, (*p)->exponent}) {
-            auto r = continuity_safe(child, var, point);
-            if (!r) {
-                return r;
+        return try_find_first(std::array{(*p)->base, (*p)->exponent}, [&](const Expr& child) -> Result<std::optional<bool>> {
+            return continuity_safe(child, var, point).and_then([&](const auto& r) -> Result<std::optional<bool>> {
+                if (!r) {
+                    return false;
+                }
+                return {};
+            });
+        }).and_then([&](auto decided) -> Result<bool> {
+            if (decided) {
+                return *std::move(decided);
             }
-            if (!*r) {
-                return false;
-            }
-        }
-        return true;
+            return true;
+        });
     }
 
     if (auto fn = as<FunctionNode>(n.value)) {
         const std::string& name = (*fn)->name;
-        for (const Expr& arg : (*fn)->args) {
+        return try_find_first((*fn)->args, [&](const Expr& arg) -> Result<std::optional<bool>> {
             if (free_of(arg, vsym)) {
-                continue;
+                return {};
             }
             if (is_positive_domain_fn(name)) {
                 auto av = value_at(arg, var, point);
                 if (!av) {
                     if (av.error() == MathError::overflow) {
-                        return make_error<bool>(MathError::overflow);
+                        return make_error<std::optional<bool>>(MathError::overflow);
                     }
                     return false;
                 }
@@ -546,43 +527,57 @@ using MaybeLead = std::optional<Lead>;
             } else if (is_bounded_domain_fn(name)) {
                 return false;  // bounded-interval domain we cannot cheaply verify
             }
-        }
-        for (const Expr& arg : (*fn)->args) {
-            auto r = continuity_safe(arg, var, point);
-            if (!r) {
-                return r;
+            return {};
+        }).and_then([&](auto settled) -> Result<bool> {
+            if (settled) {
+                return *std::move(settled);
             }
-            if (!*r) {
-                return false;
-            }
-        }
-        return true;
+            return try_find_first((*fn)->args, [&](const Expr& arg) -> Result<std::optional<bool>> {
+                return continuity_safe(arg, var, point).and_then([&](const auto& r) -> Result<std::optional<bool>> {
+                    if (!r) {
+                        return false;
+                    }
+                    return {};
+                });
+            }).and_then([&](auto concluded) -> Result<bool> {
+                if (concluded) {
+                    return *std::move(concluded);
+                }
+                return true;
+            });
+        });
     }
 
     if (auto a = as<AddNode>(n.value)) {
-        for (const Expr& t : (*a)->terms) {
-            auto r = continuity_safe(t, var, point);
-            if (!r) {
-                return r;
+        return try_find_first((*a)->terms, [&](const Expr& t) -> Result<std::optional<bool>> {
+            return continuity_safe(t, var, point).and_then([&](const auto& r) -> Result<std::optional<bool>> {
+                if (!r) {
+                    return false;
+                }
+                return {};
+            });
+        }).and_then([&](auto resolved) -> Result<bool> {
+            if (resolved) {
+                return *std::move(resolved);
             }
-            if (!*r) {
-                return false;
-            }
-        }
-        return true;
+            return true;
+        });
     }
 
     if (auto m = as<MulNode>(n.value)) {
-        for (const Expr& factor : (*m)->factors) {
-            auto r = continuity_safe(factor, var, point);
-            if (!r) {
-                return r;
+        return try_find_first((*m)->factors, [&](const Expr& factor) -> Result<std::optional<bool>> {
+            return continuity_safe(factor, var, point).and_then([&](const auto& r) -> Result<std::optional<bool>> {
+                if (!r) {
+                    return false;
+                }
+                return {};
+            });
+        }).and_then([&](auto resolved) -> Result<bool> {
+            if (resolved) {
+                return *std::move(resolved);
             }
-            if (!*r) {
-                return false;
-            }
-        }
-        return true;
+            return true;
+        });
     }
 
     // SymbolNode / ConstantNode: always continuity-safe.
@@ -606,105 +601,85 @@ auto limit(const Expr& f, std::string_view var, const Expr& point,
         return make_error<Expr>(MathError::not_implemented);
     }
 
-    auto sf = simplify(f);
-    if (!sf) {
-        return sf;
-    }
+    return simplify(f).and_then([&](const auto& sf) -> Result<Expr> {
 
-    // 1. Continuity: direct substitution to a finite constant is the answer — but only
-    //    at an INTERIOR point of the real domain. A root or logarithm evaluated at its
-    //    domain boundary folds to a finite value that is one-sided-only or undefined, so
-    //    we must not trust it (nor fall through to L'Hopital, which would recompute the
-    //    same num/den value); we admit not_implemented instead.
-    auto direct = value_at(*sf, var, point);
-    if (direct && is_finite_const(*direct)) {
-        auto safe = continuity_safe(*sf, var, point);
-        if (!safe) {
-            return make_error<Expr>(safe.error());
+        // 1. Continuity: direct substitution to a finite constant is the answer — but only
+        //    at an INTERIOR point of the real domain. A root or logarithm evaluated at its
+        //    domain boundary folds to a finite value that is one-sided-only or undefined, so
+        //    we must not trust it (nor fall through to L'Hopital, which would recompute the
+        //    same num/den value); we admit not_implemented instead.
+        auto direct = value_at(sf, var, point);
+        if (direct && is_finite_const(*direct)) {
+            return continuity_safe(sf, var, point).and_then([&](const auto& safe) -> Result<Expr> {
+                if (safe) {
+                    return *direct;
+                }
+                return make_error<Expr>(MathError::not_implemented);
+            });
         }
-        if (*safe) {
-            return *direct;
+        if (!direct && direct.error() == MathError::overflow) {
+            return make_error<Expr>(MathError::overflow);
         }
-        return make_error<Expr>(MathError::not_implemented);
-    }
-    if (!direct && direct.error() == MathError::overflow) {
-        return make_error<Expr>(MathError::overflow);
-    }
 
-    // 2. Indeterminate / non-constant: split into a quotient and apply L'Hopital.
-    auto frac = as_fraction(*sf);
-    if (!frac) {
-        return make_error<Expr>(frac.error());
-    }
-    return lhopital(frac->first, frac->second, var, point, 0);
+        // 2. Indeterminate / non-constant: split into a quotient and apply L'Hopital.
+        return as_fraction(sf).and_then([&](const auto& frac) -> Result<Expr> { return lhopital(frac.first, frac.second, var, point, 0); });
+    });
 }
 
 auto limit_at_infinity(const Expr& f, std::string_view var, bool positive) -> Result<Expr> {
-    auto sf = simplify(f);
-    if (!sf) {
-        return sf;
-    }
-    auto frac = as_fraction(*sf);
-    if (!frac) {
-        return make_error<Expr>(frac.error());
-    }
-    const auto& [num, den] = *frac;
+    return simplify(f).and_then([&](const auto& sf) { return as_fraction(sf); }).and_then([&](const auto& frac) -> Result<Expr> {
+        const auto& [num, den] = frac;
 
-    auto top = leading(num, var);
-    if (!top) {
-        return make_error<Expr>(top.error());
-    }
-    auto bottom = leading(den, var);
-    if (!bottom) {
-        return make_error<Expr>(bottom.error());
-    }
-    if (!*bottom) {
-        return make_error<Expr>(MathError::domain_error);  // denominator identically zero
-    }
-    if (!*top) {
-        return Expr::integer(0);  // numerator identically zero
-    }
+        return leading(num, var).and_then([&](const auto& top) -> Result<Expr> {
+            return leading(den, var).and_then([&](const auto& bottom) -> Result<Expr> {
+                if (!bottom) {
+                    return make_error<Expr>(MathError::domain_error);  // denominator identically zero
+                }
+                if (!top) {
+                    return Expr::integer(0);  // numerator identically zero
+                }
 
-    const auto [degP, leadP] = **top;
-    const auto [degQ, leadQ] = **bottom;
+                const auto [degP, leadP] = *top;
+                const auto [degQ, leadQ] = *bottom;
 
-    // Soundness guard: the degree comparison is valid only when the denominator's
-    // leading coefficient is a DEFINITE nonzero constant. A symbolic leadQ (e.g. `a` in
-    // a*x^2 + x) could vanish, dropping the denominator's true degree and flipping the
-    // comparison, so emitting a value on that locus would be wrong (x/(a*x^2+x) is 0 for
-    // a!=0 but 1 at a=0). Return an honest not_implemented instead. (a leading coefficient is never
-    // provably zero, so a constant leadQ is necessarily
-    // nonzero.) A symbolic leadP is safe: degP can only drop, and the degP==degQ result
-    // leadP/leadQ still equals the true limit 0 on the leadP==0 locus; the degP>degQ
-    // branch is separately guarded by const_sign below.
-    if (!is_finite_const(leadQ)) {
-        return make_error<Expr>(MathError::not_implemented);
-    }
+                // Soundness guard: the degree comparison is valid only when the denominator's
+                // leading coefficient is a DEFINITE nonzero constant. A symbolic leadQ (e.g. `a` in
+                // a*x^2 + x) could vanish, dropping the denominator's true degree and flipping the
+                // comparison, so emitting a value on that locus would be wrong (x/(a*x^2+x) is 0 for
+                // a!=0 but 1 at a=0). Return an honest not_implemented instead. (a leading coefficient is never
+                // provably zero, so a constant leadQ is necessarily
+                // nonzero.) A symbolic leadP is safe: degP can only drop, and the degP==degQ result
+                // leadP/leadQ still equals the true limit 0 on the leadP==0 locus; the degP>degQ
+                // branch is separately guarded by const_sign below.
+                if (!is_finite_const(leadQ)) {
+                    return make_error<Expr>(MathError::not_implemented);
+                }
 
-    if (degP < degQ) {
-        return Expr::integer(0);
-    }
+                if (degP < degQ) {
+                    return Expr::integer(0);
+                }
 
-    // ratio of leading coefficients (exact over Q).
-    auto ratio = simplify(Expr::product({leadP, Expr::power(leadQ, Expr::integer(-1))}));
-    if (!ratio) {
-        return ratio;
-    }
-    if (degP == degQ) {
-        return *ratio;  // finite: leadP / leadQ
-    }
+                // ratio of leading coefficients (exact over Q).
+                return simplify(Expr::product({leadP, Expr::power(leadQ, Expr::integer(-1))})).and_then([&](auto ratio) -> Result<Expr> {
+                    if (degP == degQ) {
+                        return ratio;  // finite: leadP / leadQ
+                    }
 
-    // degP > degQ: diverges to a signed infinity. Sign at +inf is sign(leadP/leadQ);
-    // at -inf it additionally flips when the degree gap is odd.
-    auto s = const_sign(*ratio);
-    if (!s) {
-        return make_error<Expr>(MathError::not_implemented);  // indeterminate sign
-    }
-    int sign = *s;
-    if (!positive && ((degP - degQ) % 2 == 1)) {
-        sign = -sign;
-    }
-    return sign >= 0 ? pos_inf() : neg_inf();
+                    // degP > degQ: diverges to a signed infinity. Sign at +inf is sign(leadP/leadQ);
+                    // at -inf it additionally flips when the degree gap is odd.
+                    auto s = const_sign(ratio);
+                    if (!s) {
+                        return make_error<Expr>(MathError::not_implemented);  // indeterminate sign
+                    }
+                    int sign = *s;
+                    if (!positive && ((degP - degQ) % 2 == 1)) {
+                        sign = -sign;
+                    }
+                    return sign >= 0 ? pos_inf() : neg_inf();
+                });
+            });
+        });
+    });
 }
 
 }  // namespace nimblecas

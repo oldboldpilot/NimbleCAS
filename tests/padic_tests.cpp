@@ -20,7 +20,7 @@ namespace {
 
 auto n64(std::int64_t v) -> BigInt { return BigInt::from_i64(v); }
 auto q(std::int64_t num, std::int64_t den = 1) -> BigRational {
-    return BigRational::make(n64(num), n64(den)).value();
+    return BigRational::make(n64(num), n64(den)).value_or(BigRational::from_int(-987654321));
 }
 auto form(std::initializer_list<std::int64_t> values) -> std::vector<BigRational> {
     std::vector<BigRational> out;
@@ -74,100 +74,118 @@ auto main() -> int {
               })
         .test("precision_tracking",
               [](TestContext& t) {
-                  const auto a = Padic::from_integer(5, n64(1), 6).value();    // 1 + O(5^6)
-                  const auto b = Padic::from_integer(5, n64(-1), 3).value();   // -1 + O(5^3)
-                  const auto s = a.add(b);
-                  // 1 + (-1) cancels to zero, known only to the smaller precision.
-                  t.expect(s && s->is_zero() && s->absolute_precision() == 3, "cancellation");
-                  const auto c = Padic::from_integer(5, n64(26), 6).value();  // 26 = 1 + 5^2 + ...
-                  const auto d = c.subtract(a);
-                  t.expect(d && d->valuation() == 2 && d->relative_precision() == 4 &&
-                               d->absolute_precision() == 6,
-                           "26 - 1 = 25");
-                  const auto m = Padic::from_integer(5, n64(25), 4).value().multiply(
-                      Padic::from_integer(5, n64(10), 7).value());
-                  t.expect(m && m->valuation() == 3 && m->relative_precision() == 4 &&
-                               m->unit() == n64(2),
-                           "precision of a product is the smaller");
-                  const auto z = Padic::zero(5, 4).value().add(Padic::from_integer(5, n64(1), 9).value());
-                  t.expect(z && z->absolute_precision() == 4 && z->is_zero() == false &&
-                               z->relative_precision() == 4,
-                           "O(5^4) + 1");
-                  t.expect(Padic::zero(5, 4).value().inverse() ==
-                               std::unexpected(MathError::division_by_zero),
-                           "1/O(5^4)");
-                  t.expect(Padic::from_integer(5, n64(1), 3).value().add(
-                               Padic::from_integer(7, n64(1), 3).value()) ==
-                               std::unexpected(MathError::domain_error),
-                           "two primes");
-                  const auto inverse = Padic::from_integer(5, n64(10), 5).value().inverse();
-                  t.expect(inverse && inverse->valuation() == -1 && inverse->relative_precision() == 5,
-                           "1/10");
-                  const auto power = Padic::from_integer(3, n64(6), 4).value().pow(-2);
-                  t.expect(power && power->valuation() == -2, "6^-2");
-                  t.expect(Padic::from_integer(3, n64(6), 4).value().pow(2000000000) ==
-                               std::unexpected(MathError::overflow),
-                           "huge exponent");
+                  t.with(Padic::from_integer(5, n64(1), 6), "from_integer gives a value", [&](const auto& a) {  // 1 + O(5^6)
+                      t.with(Padic::from_integer(5, n64(-1), 3), "from_integer gives a value", [&](const auto& b) {  // -1 + O(5^3)
+                          const auto s = a.add(b);
+                          // 1 + (-1) cancels to zero, known only to the smaller precision.
+                          t.expect(s && s->is_zero() && s->absolute_precision() == 3, "cancellation");
+                      });
+                      t.with(Padic::from_integer(5, n64(26), 6), "from_integer gives a value", [&](const auto& c) {  // 26 = 1 + 5^2 + ...
+                          const auto d = c.subtract(a);
+                          t.expect(d && d->valuation() == 2 && d->relative_precision() == 4 &&
+                                       d->absolute_precision() == 6,
+                                   "26 - 1 = 25");
+                      });
+                  });
+                  t.with(zip_results(Padic::from_integer(5, n64(25), 4), Padic::from_integer(5, n64(10), 7)), "from_integer gives a value", [&](const auto& made) {
+                      const auto& [first, second] = made;
+                      const auto m = first.multiply(
+                          second);
+                      t.expect(m && m->valuation() == 3 && m->relative_precision() == 4 &&
+                                   m->unit() == n64(2),
+                               "precision of a product is the smaller");
+                  });
+                  t.with(zip_results(Padic::zero(5, 4), Padic::from_integer(5, n64(1), 9)), "zero and from_integer give values", [&](const auto& made) {
+                      const auto& [first, second] = made;
+                      const auto z = first.add(second);
+                      t.expect(z && z->absolute_precision() == 4 && z->is_zero() == false &&
+                                   z->relative_precision() == 4,
+                               "O(5^4) + 1");
+                  });
+                  t.expect_that(Padic::zero(5, 4), [&](const auto& value) { return value.inverse() == std::unexpected(MathError::division_by_zero); }, "1/O(5^4)");
+                  t.expect_that(zip_results(Padic::from_integer(5, n64(1), 3), Padic::from_integer(7, n64(1), 3)), [&](const auto& made) {
+                      const auto& [first, second] = made;
+                      return first.add(second) == std::unexpected(MathError::domain_error);
+                  }, "two primes");
+                  t.with(Padic::from_integer(5, n64(10), 5), "from_integer gives a value", [&](const auto& value) {
+                      const auto inverse = value.inverse();
+                      t.expect(inverse && inverse->valuation() == -1 && inverse->relative_precision() == 5,
+                               "1/10");
+                  });
+                  t.with(Padic::from_integer(3, n64(6), 4), "from_integer gives a value", [&](const auto& value) {
+                      const auto power = value.pow(-2);
+                      t.expect(power && power->valuation() == -2, "6^-2");
+                  });
+                  t.expect_that(Padic::from_integer(3, n64(6), 4), [&](const auto& value) {
+                      return value.pow(2000000000) == std::unexpected(MathError::overflow);
+                  }, "huge exponent");
               })
         .test("square_roots",
               [](TestContext& t) {
-                  const auto r = square_root(Padic::from_integer(7, n64(2), 10).value());
-                  t.expect(r && *r && (*r)->relative_precision() == 10 &&
-                               ((*r)->unit() == n64(15491487) || (*r)->unit() == n64(266983762)),
-                           "sqrt 2 in Z_7");
-                  const auto i = square_root(Padic::from_integer(5, n64(-1), 8).value());
-                  t.expect(i && *i && ((*i)->unit() == n64(110443) || (*i)->unit() == n64(280182)),
-                           "sqrt -1 in Z_5");
-                  const auto s = square_root(Padic::from_integer(2, n64(17), 12).value());
-                  t.expect(s && *s && (*s)->relative_precision() == 11 &&
-                               ((*s)->unit() == n64(279) || (*s)->unit() == n64(1769)),
-                           "sqrt 17 in Z_2, one digit lost");
-                  t.expect(square_root(Padic::from_integer(2, n64(3), 12).value()) ==
-                               Result<std::optional<Padic>>{std::nullopt},
-                           "3 is not a square in Z_2");
-                  t.expect(square_root(Padic::from_integer(7, n64(3), 5).value()) ==
-                               Result<std::optional<Padic>>{std::nullopt},
-                           "3 is not a square mod 7");
-                  t.expect(square_root(Padic::from_integer(7, n64(7), 5).value()) ==
-                               Result<std::optional<Padic>>{std::nullopt},
-                           "odd valuation");
-                  t.expect(square_root(Padic::from_integer(2, n64(1), 2).value()) ==
-                               std::unexpected(MathError::not_converged),
-                           "too few digits to decide mod 8");
-                  const auto even = square_root(Padic::from_integer(7, n64(98), 6).value());
-                  t.expect(even && *even && (*even)->valuation() == 1, "98 = 7^2 * 2: valuation 1");
+                  t.with(Padic::from_integer(7, n64(2), 10), "from_integer gives a value", [&](const auto& value) {
+                      const auto r = square_root(value);
+                      t.expect(r && *r && (*r)->relative_precision() == 10 &&
+                                   ((*r)->unit() == n64(15491487) || (*r)->unit() == n64(266983762)),
+                               "sqrt 2 in Z_7");
+                  });
+                  t.with(Padic::from_integer(5, n64(-1), 8), "from_integer gives a value", [&](const auto& value) {
+                      const auto i = square_root(value);
+                      t.expect(i && *i && ((*i)->unit() == n64(110443) || (*i)->unit() == n64(280182)),
+                               "sqrt -1 in Z_5");
+                  });
+                  t.with(Padic::from_integer(2, n64(17), 12), "from_integer gives a value", [&](const auto& value) {
+                      const auto s = square_root(value);
+                      t.expect(s && *s && (*s)->relative_precision() == 11 &&
+                                   ((*s)->unit() == n64(279) || (*s)->unit() == n64(1769)),
+                               "sqrt 17 in Z_2, one digit lost");
+                  });
+                  t.expect_that(Padic::from_integer(2, n64(3), 12), [&](const auto& value) {
+                      return square_root(value) == Result<std::optional<Padic>>{std::nullopt};
+                  }, "3 is not a square in Z_2");
+                  t.expect_that(Padic::from_integer(7, n64(3), 5), [&](const auto& value) {
+                      return square_root(value) == Result<std::optional<Padic>>{std::nullopt};
+                  }, "3 is not a square mod 7");
+                  t.expect_that(Padic::from_integer(7, n64(7), 5), [&](const auto& value) {
+                      return square_root(value) == Result<std::optional<Padic>>{std::nullopt};
+                  }, "odd valuation");
+                  t.expect_that(Padic::from_integer(2, n64(1), 2), [&](const auto& value) {
+                      return square_root(value) == std::unexpected(MathError::not_converged);
+                  }, "too few digits to decide mod 8");
+                  t.with(Padic::from_integer(7, n64(98), 6), "from_integer gives a value", [&](const auto& value) {
+                      const auto even = square_root(value);
+                      t.expect(even && *even && (*even)->valuation() == 1, "98 = 7^2 * 2: valuation 1");
+                  });
               })
         .test("teichmuller",
               [](TestContext& t) {
-                  t.expect(has_unit(teichmuller(Padic::from_integer(5, n64(2), 6).value()), 14557, 6),
-                           "omega(2) in Z_5");
-                  t.expect(has_unit(teichmuller(Padic::from_integer(5, n64(1), 4).value()), 1, 4),
-                           "omega(1) = 1");
-                  t.expect(teichmuller(Padic::from_integer(5, n64(5), 4).value()) ==
-                               std::unexpected(MathError::domain_error),
-                           "a non-unit");
+                  t.expect_that(Padic::from_integer(5, n64(2), 6), [&](const auto& value) { return has_unit(teichmuller(value), 14557, 6); }, "omega(2) in Z_5");
+                  t.expect_that(Padic::from_integer(5, n64(1), 4), [&](const auto& value) { return has_unit(teichmuller(value), 1, 4); }, "omega(1) = 1");
+                  t.expect_that(Padic::from_integer(5, n64(5), 4), [&](const auto& value) {
+                      return teichmuller(value) == std::unexpected(MathError::domain_error);
+                  }, "a non-unit");
               })
         .test("exp_and_log",
               [](TestContext& t) {
-                  t.expect(has_unit(exp(Padic::from_integer(7, n64(7), 7).value()), 3580781, 8),
-                           "exp(7) in Z_7");
-                  t.expect(has_unit(log(Padic::from_integer(5, n64(6), 8).value()), 65986, 7, 1),
-                           "log(6) = 329930 mod 5^8");
-                  t.expect(has_unit(log(Padic::from_integer(5, n64(3), 8).value()), 27919, 7, 1),
-                           "log(3) = 139595 mod 5^8");
-                  t.expect(exp(Padic::from_integer(3, n64(1), 5).value()) ==
-                               std::unexpected(MathError::domain_error),
-                           "exp outside its disc");
-                  t.expect(exp(Padic::from_integer(2, n64(2), 5).value()) ==
-                               std::unexpected(MathError::domain_error),
-                           "exp(2) diverges in Q_2");
-                  t.expect(log(Padic::from_integer(5, n64(5), 5).value()) ==
-                               std::unexpected(MathError::domain_error),
-                           "log of a non-unit");
-                  const auto one = log(Padic::from_integer(5, n64(1), 5).value());
-                  t.expect(one && one->is_zero(), "log 1 = 0");
-                  const auto two = log(Padic::from_integer(2, n64(3), 6).value());
-                  t.expect(two && two->absolute_precision() == 5, "log loses a digit for p = 2");
+                  t.expect_that(Padic::from_integer(7, n64(7), 7), [&](const auto& value) { return has_unit(exp(value), 3580781, 8); }, "exp(7) in Z_7");
+                  t.expect_that(Padic::from_integer(5, n64(6), 8), [&](const auto& value) { return has_unit(log(value), 65986, 7, 1); }, "log(6) = 329930 mod 5^8");
+                  t.expect_that(Padic::from_integer(5, n64(3), 8), [&](const auto& value) { return has_unit(log(value), 27919, 7, 1); }, "log(3) = 139595 mod 5^8");
+                  t.expect_that(Padic::from_integer(3, n64(1), 5), [&](const auto& value) {
+                      return exp(value) == std::unexpected(MathError::domain_error);
+                  }, "exp outside its disc");
+                  t.expect_that(Padic::from_integer(2, n64(2), 5), [&](const auto& value) {
+                      return exp(value) == std::unexpected(MathError::domain_error);
+                  }, "exp(2) diverges in Q_2");
+                  t.expect_that(Padic::from_integer(5, n64(5), 5), [&](const auto& value) {
+                      return log(value) == std::unexpected(MathError::domain_error);
+                  }, "log of a non-unit");
+                  t.with(Padic::from_integer(5, n64(1), 5), "from_integer gives a value", [&](const auto& value) {
+                      const auto one = log(value);
+                      t.expect(one && one->is_zero(), "log 1 = 0");
+                  });
+                  t.with(Padic::from_integer(2, n64(3), 6), "from_integer gives a value", [&](const auto& value) {
+                      const auto two = log(value);
+                      t.expect(two && two->absolute_precision() == 5, "log loses a digit for p = 2");
+                  });
               })
         .test("hensel_and_roots",
               [](TestContext& t) {

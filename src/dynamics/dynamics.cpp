@@ -40,11 +40,7 @@ auto fixed_point_affine(const Matrix& a, const Matrix& b) -> Result<Matrix> {
     // Solve (I - A) x = b. A singular (I - A) -- a non-isolated equilibrium -- surfaces as
     // domain_error from solve, which we simply propagate.
     const Matrix id = Matrix::identity(a.rows());
-    auto shifted = id.subtract(a);
-    if (!shifted) {
-        return make_error<Matrix>(shifted.error());
-    }
-    return shifted->solve(b);
+    return id.subtract(a).and_then([&](const auto& shifted) -> Result<Matrix> { return shifted.solve(b); });
 }
 
 // ---------------------------------------------------------------------------
@@ -146,194 +142,174 @@ auto classify_phase_portrait(const Matrix& a) -> Result<PhasePortrait> {
         return make_error<PhasePortrait>(MathError::domain_error);
     }
 
-    auto tr = a.trace();
-    if (!tr) {
-        return make_error<PhasePortrait>(tr.error());
-    }
-    auto det = a.determinant();
-    if (!det) {
-        return make_error<PhasePortrait>(det.error());
-    }
-    const Rational t = *tr;
-    const Rational d = *det;
+    return a.trace().and_then([&](const auto& tr) -> Result<PhasePortrait> {
+        return a.determinant().and_then([&](const auto& det) -> Result<PhasePortrait> {
+            const Rational t = tr;
+            const Rational d = det;
 
-    // delta = t^2 - 4 d, all exact over Q.
-    auto t2 = t.multiply(t);
-    if (!t2) {
-        return make_error<PhasePortrait>(t2.error());
-    }
-    auto four_d = d.multiply(Rational::from_int(4));
-    if (!four_d) {
-        return make_error<PhasePortrait>(four_d.error());
-    }
-    auto delta_r = t2->subtract(*four_d);
-    if (!delta_r) {
-        return make_error<PhasePortrait>(delta_r.error());
-    }
-    const Rational delta = *delta_r;
+            // delta = t^2 - 4 d, all exact over Q.
+            return t.multiply(t).and_then([&](const auto& t2) -> Result<PhasePortrait> {
+                return d.multiply(Rational::from_int(4)).and_then([&](const auto& four_d) { return t2.subtract(four_d); }).and_then([&](const auto& delta_r) -> Result<PhasePortrait> {
+                    const Rational delta = delta_r;
 
-    const int s_t = sign_of(t);
-    const int s_d = sign_of(d);
-    const int s_delta = sign_of(delta);
+                    const int s_t = sign_of(t);
+                    const int s_d = sign_of(d);
+                    const int s_delta = sign_of(delta);
 
-    PhasePortrait p{};
-    p.trace = t;
-    p.determinant = d;
-    p.discriminant = delta;
-    p.complex_eigenvalues = (s_delta < 0);
-    p.repeated_eigenvalue = (s_delta == 0);
-    p.eigenvalues_rational = false;
+                    PhasePortrait p{};
+                    p.trace = t;
+                    p.determinant = d;
+                    p.discriminant = delta;
+                    p.complex_eigenvalues = (s_delta < 0);
+                    p.repeated_eigenvalue = (s_delta == 0);
+                    p.eigenvalues_rational = false;
 
-    const Rational two = Rational::from_int(2);
-    if (s_delta >= 0) {
-        // Real eigenvalues (t +/- sqrt(delta)) / 2 -- exact only when delta is a square.
-        if (auto root = exact_sqrt(delta)) {
-            auto lo_num = t.subtract(*root);
-            if (!lo_num) {
-                return make_error<PhasePortrait>(lo_num.error());
-            }
-            auto hi_num = t.add(*root);
-            if (!hi_num) {
-                return make_error<PhasePortrait>(hi_num.error());
-            }
-            auto l1 = lo_num->divide(two);
-            if (!l1) {
-                return make_error<PhasePortrait>(l1.error());
-            }
-            auto l2 = hi_num->divide(two);
-            if (!l2) {
-                return make_error<PhasePortrait>(l2.error());
-            }
-            p.lambda1 = *l1;
-            p.lambda2 = *l2;
-            p.eigenvalues_rational = true;
-        }
-    } else {
-        // Complex pair t/2 +/- sqrt(-delta)/2 * i. The real part is always exact; the
-        // imaginary magnitude is exact only when -delta is a perfect square.
-        auto rp = t.divide(two);
-        if (!rp) {
-            return make_error<PhasePortrait>(rp.error());
-        }
-        p.real_part = *rp;
-        auto neg_delta = delta.negate();  // -delta > 0
-        if (!neg_delta) {
-            return make_error<PhasePortrait>(neg_delta.error());
-        }
-        if (auto root = exact_sqrt(*neg_delta)) {
-            auto ip = root->divide(two);
-            if (!ip) {
-                return make_error<PhasePortrait>(ip.error());
-            }
-            p.imag_part = *ip;
-            p.eigenvalues_rational = true;
-        }
-    }
+                    const Rational two = Rational::from_int(2);
+                    const auto branch = [&]() -> Result<void> {
+                        if (s_delta >= 0) {
+                            // Real eigenvalues (t +/- sqrt(delta)) / 2 -- exact only when delta is a square.
+                            if (auto root = exact_sqrt(delta)) {
+                                return t.subtract(*root).and_then([&](const auto& lo_num) -> Result<void> {
+                                    return t.add(*root).and_then([&](const auto& hi_num) -> Result<void> {
+                                        return lo_num.divide(two).and_then([&](const auto& l1) -> Result<void> {
+                                            return hi_num.divide(two).transform([&](const auto& l2) {
+                                                p.lambda1 = l1;
+                                                p.lambda2 = l2;
+                                                p.eigenvalues_rational = true;
+                                            });
+                                        });
+                                    });
+                                });
+                            }
+                            return {};
+                        } else {
+                            // Complex pair t/2 +/- sqrt(-delta)/2 * i. The real part is always exact; the
+                            // imaginary magnitude is exact only when -delta is a perfect square.
+                            return t.divide(two).and_then([&](const auto& rp) -> Result<void> {
+                                p.real_part = rp;
+                                // -delta > 0
+                                return delta.negate().and_then([&](const auto& neg_delta) -> Result<void> {
+                                    if (auto root = exact_sqrt(neg_delta)) {
+                                        return root->divide(two).transform([&](const auto& ip) {
+                                            p.imag_part = ip;
+                                            p.eigenvalues_rational = true;
+                                        });
+                                    }
+                                    return {};
+                                });
+                            });
+                        }
+                        return {};
+                    };
+                    return branch().and_then([&]() -> Result<PhasePortrait> {
 
-    if (s_d < 0) {
-        // det A < 0: eigenvalues real of opposite sign (delta = t^2 - 4d > 0 automatically).
-        p.type = PhaseType::saddle;
-        p.stability = Stability::unstable;
-    } else if (s_d == 0) {
-        // det A == 0: a zero eigenvalue, so the equilibrium is non-isolated (a line, or a
-        // plane when A == 0). The eigenvalues are 0 and t; the stability of the line splits
-        // three ways, all decided exactly over Q:
-        //   - t > 0: a genuinely growing direction (the eigenvalue t > 0) -- UNSTABLE.
-        //   - t < 0: eigenvalues 0 and t are distinct, so A is diagonalizable; solutions are
-        //            bounded and relax onto the line of equilibria -- MARGINAL.
-        //   - t == 0: both eigenvalues are 0. If A == 0 every point is a fixed point and the
-        //            flow is trivially bounded (MARGINAL). Otherwise A is a defective
-        //            nilpotent Jordan block: the flow is x(t) = x0 + t*(A x0), which grows
-        //            linearly WITHOUT BOUND for any A x0 != 0, so the origin is Lyapunov
-        //            UNSTABLE. Reporting "bounded/marginal" here would be a claim the
-        //            classifier cannot justify (Rule 32), so a defective nilpotent is unstable.
-        p.type = PhaseType::non_isolated;
-        if (s_t > 0) {
-            p.stability = Stability::unstable;
-        } else if (s_t < 0) {
-            p.stability = Stability::marginal;
-        } else {
-            const bool zero_matrix = a.at(0, 0).is_zero() && a.at(0, 1).is_zero() &&
-                                     a.at(1, 0).is_zero() && a.at(1, 1).is_zero();
-            p.stability = zero_matrix ? Stability::marginal : Stability::unstable;
-        }
-    } else if (s_delta > 0) {
-        // det A > 0, delta > 0: real distinct eigenvalues of a common sign (that of t,
-        // which cannot be zero here since t^2 > 4d > 0).
-        p.type = PhaseType::node;
-        p.stability = (s_t < 0) ? Stability::stable : Stability::unstable;
-    } else if (s_delta < 0) {
-        // det A > 0, delta < 0: a complex pair with real part t/2.
-        if (s_t == 0) {
-            p.type = PhaseType::center;
-            p.stability = Stability::neutrally_stable;
-        } else {
-            p.type = PhaseType::spiral;
-            p.stability = (s_t < 0) ? Stability::stable : Stability::unstable;
-        }
-    } else {
-        // det A > 0, delta == 0: a repeated real eigenvalue t/2 (nonzero, since d > 0). A
-        // star (proper node) exactly when A is the scalar matrix lambda*I -- both
-        // off-diagonals zero and the two diagonal entries equal; otherwise A is defective
-        // (one eigenvector) and the origin is an improper/degenerate node.
-        const bool scalar = a.at(0, 1).is_zero() && a.at(1, 0).is_zero() &&
-                            (a.at(0, 0) == a.at(1, 1));
-        p.type = scalar ? PhaseType::star : PhaseType::degenerate_node;
-        p.stability = (s_t < 0) ? Stability::stable : Stability::unstable;
-    }
+                        if (s_d < 0) {
+                            // det A < 0: eigenvalues real of opposite sign (delta = t^2 - 4d > 0 automatically).
+                            p.type = PhaseType::saddle;
+                            p.stability = Stability::unstable;
+                        } else if (s_d == 0) {
+                            // det A == 0: a zero eigenvalue, so the equilibrium is non-isolated (a line, or a
+                            // plane when A == 0). The eigenvalues are 0 and t; the stability of the line splits
+                            // three ways, all decided exactly over Q:
+                            //   - t > 0: a genuinely growing direction (the eigenvalue t > 0) -- UNSTABLE.
+                            //   - t < 0: eigenvalues 0 and t are distinct, so A is diagonalizable; solutions are
+                            //            bounded and relax onto the line of equilibria -- MARGINAL.
+                            //   - t == 0: both eigenvalues are 0. If A == 0 every point is a fixed point and the
+                            //            flow is trivially bounded (MARGINAL). Otherwise A is a defective
+                            //            nilpotent Jordan block: the flow is x(t) = x0 + t*(A x0), which grows
+                            //            linearly WITHOUT BOUND for any A x0 != 0, so the origin is Lyapunov
+                            //            UNSTABLE. Reporting "bounded/marginal" here would be a claim the
+                            //            classifier cannot justify (Rule 32), so a defective nilpotent is unstable.
+                            p.type = PhaseType::non_isolated;
+                            if (s_t > 0) {
+                                p.stability = Stability::unstable;
+                            } else if (s_t < 0) {
+                                p.stability = Stability::marginal;
+                            } else {
+                                const bool zero_matrix = a.at(0, 0).is_zero() && a.at(0, 1).is_zero() &&
+                                                         a.at(1, 0).is_zero() && a.at(1, 1).is_zero();
+                                p.stability = zero_matrix ? Stability::marginal : Stability::unstable;
+                            }
+                        } else if (s_delta > 0) {
+                            // det A > 0, delta > 0: real distinct eigenvalues of a common sign (that of t,
+                            // which cannot be zero here since t^2 > 4d > 0).
+                            p.type = PhaseType::node;
+                            p.stability = (s_t < 0) ? Stability::stable : Stability::unstable;
+                        } else if (s_delta < 0) {
+                            // det A > 0, delta < 0: a complex pair with real part t/2.
+                            if (s_t == 0) {
+                                p.type = PhaseType::center;
+                                p.stability = Stability::neutrally_stable;
+                            } else {
+                                p.type = PhaseType::spiral;
+                                p.stability = (s_t < 0) ? Stability::stable : Stability::unstable;
+                            }
+                        } else {
+                            // det A > 0, delta == 0: a repeated real eigenvalue t/2 (nonzero, since d > 0). A
+                            // star (proper node) exactly when A is the scalar matrix lambda*I -- both
+                            // off-diagonals zero and the two diagonal entries equal; otherwise A is defective
+                            // (one eigenvector) and the origin is an improper/degenerate node.
+                            const bool scalar = a.at(0, 1).is_zero() && a.at(1, 0).is_zero() &&
+                                                (a.at(0, 0) == a.at(1, 1));
+                            p.type = scalar ? PhaseType::star : PhaseType::degenerate_node;
+                            p.stability = (s_t < 0) ? Stability::stable : Stability::unstable;
+                        }
 
-    // A human-readable one-liner.
-    switch (p.type) {
-        case PhaseType::saddle:
-            p.description = "saddle (unstable)";
-            break;
-        case PhaseType::center:
-            p.description = "center (neutrally stable)";
-            break;
-        case PhaseType::non_isolated:
-            p.description = (p.stability == Stability::unstable)
-                                ? "non-isolated equilibrium (unbounded growth, unstable)"
-                                : "non-isolated equilibrium (bounded, marginal)";
-            break;
-        default:
-            p.description = std::string(to_string(p.stability)) + " " +
-                            std::string(phase_type_name(p.type));
-            break;
-    }
+                        // A human-readable one-liner.
+                        switch (p.type) {
+                            case PhaseType::saddle:
+                                p.description = "saddle (unstable)";
+                                break;
+                            case PhaseType::center:
+                                p.description = "center (neutrally stable)";
+                                break;
+                            case PhaseType::non_isolated:
+                                p.description = (p.stability == Stability::unstable)
+                                                    ? "non-isolated equilibrium (unbounded growth, unstable)"
+                                                    : "non-isolated equilibrium (bounded, marginal)";
+                                break;
+                            default:
+                                p.description = std::string(to_string(p.stability)) + " " +
+                                                std::string(phase_type_name(p.type));
+                                break;
+                        }
 
-    return p;
+                        return std::move(p);
+                    });
+                });
+            });
+        });
+    });
 }
 
 auto classify_linear_stability(const Matrix& a) -> Result<StabilityClassification> {
     if (!a.is_square() || a.rows() < 1) {
         return make_error<StabilityClassification>(MathError::domain_error);
     }
-    auto rc = routh_rhp_count(a);
-    if (!rc) {
-        return make_error<StabilityClassification>(rc.error());
-    }
+    return routh_rhp_count(a).and_then([&](const auto& rc) -> Result<StabilityClassification> {
 
-    StabilityClassification out{};
-    out.dimension = a.rows();
-    if (!rc->regular) {
-        out.verdict = LinearStability::borderline;
-        out.rhp_count = -1;
-        out.asymptotically_stable = false;
-        return out;
-    }
+        StabilityClassification out{};
+        out.dimension = a.rows();
+        if (!rc.regular) {
+            out.verdict = LinearStability::borderline;
+            out.rhp_count = -1;
+            out.asymptotically_stable = false;
+            return std::move(out);
+        }
 
-    const std::int64_t k = rc->rhp;
-    const std::int64_t n = static_cast<std::int64_t>(a.rows());
-    out.rhp_count = k;
-    if (k == 0) {
-        out.verdict = LinearStability::sink;
-    } else if (k == n) {
-        out.verdict = LinearStability::source;
-    } else {
-        out.verdict = LinearStability::saddle;
-    }
-    out.asymptotically_stable = (out.verdict == LinearStability::sink);
-    return out;
+        const std::int64_t k = rc.rhp;
+        const std::int64_t n = static_cast<std::int64_t>(a.rows());
+        out.rhp_count = k;
+        if (k == 0) {
+            out.verdict = LinearStability::sink;
+        } else if (k == n) {
+            out.verdict = LinearStability::source;
+        } else {
+            out.verdict = LinearStability::saddle;
+        }
+        out.asymptotically_stable = (out.verdict == LinearStability::sink);
+        return std::move(out);
+    });
 }
 
 }  // namespace nimblecas
@@ -376,53 +352,44 @@ auto classify_even_spectrum(const RationalPoly& charpoly) -> Result<EvenSpectrum
 
     // Cauchy bound: every root of q lies in (-B, B).
     BigRational bound = BigRational::from_int(0);
-    for (std::int64_t i = 0; i < m; ++i) {
-        auto r = q.coefficient(static_cast<std::size_t>(i)).divide(q.leading_coefficient());
-        if (!r) {
-            return make_error<EvenSpectrum>(r.error());
-        }
-        const BigRational a = r->sign() < 0 ? r->negate() : *r;
-        if (a > bound) {
-            bound = a;
-        }
-    }
-    bound = bound.add(BigRational::from_int(1));
+    return try_for_each(std::views::iota(std::int64_t{0}, std::max<std::int64_t>(0, m)), [&](std::int64_t i) -> Result<void> {
+        return q.coefficient(static_cast<std::size_t>(i)).divide(q.leading_coefficient()).transform([&](const auto& r) {
+            const BigRational a = r.sign() < 0 ? r.negate() : r;
+            if (a > bound) {
+                bound = a;
+            }
+        });
+    }).and_then([&]() -> Result<EvenSpectrum> {
+        bound = bound.add(BigRational::from_int(1));
 
-    auto sqf = q.gcd(q.derivative());
-    if (!sqf) {
-        return make_error<EvenSpectrum>(sqf.error());
-    }
-    out.square_free = sqf->degree() == 0;
-    const std::int64_t distinct = m - sqf->degree();  // degree of the square-free part
+        return q.gcd(q.derivative()).and_then([&](const auto& sqf) -> Result<EvenSpectrum> {
+            out.square_free = sqf.degree() == 0;
+            const std::int64_t distinct = m - sqf.degree();  // degree of the square-free part
 
-    // Distinct roots in (-B, 0]; a root AT zero (q(0) == 0) is a zero eigenvalue.
-    auto upto_zero = count_real_roots(q, bound.negate(), BigRational::from_int(0));
-    if (!upto_zero) {
-        return make_error<EvenSpectrum>(upto_zero.error());
-    }
-    const bool zero_root = out.reduced.coefficient(0).is_zero();
-    out.negative_roots = *upto_zero - (zero_root ? 1U : 0U);
+            // Distinct roots in (-B, 0]; a root AT zero (q(0) == 0) is a zero eigenvalue.
+            return count_real_roots(q, bound.negate(), BigRational::from_int(0)).and_then([&](const auto& upto_zero) -> Result<EvenSpectrum> {
+                const bool zero_root = out.reduced.coefficient(0).is_zero();
+                out.negative_roots = upto_zero - (zero_root ? 1U : 0U);
 
-    const auto on_axis = static_cast<std::int64_t>(*upto_zero);  // roots s <= 0: λ on iR
-    if (on_axis < distinct) {
-        out.verdict = SpectralStability::unstable;  // some s > 0 or complex: Re λ > 0
-    } else if (out.square_free && !zero_root) {
-        out.verdict = SpectralStability::stable;
-    } else {
-        out.verdict = SpectralStability::degenerate;
-    }
-    return out;
+                const auto on_axis = static_cast<std::int64_t>(upto_zero);  // roots s <= 0: λ on iR
+                if (on_axis < distinct) {
+                    out.verdict = SpectralStability::unstable;  // some s > 0 or complex: Re λ > 0
+                } else if (out.square_free && !zero_root) {
+                    out.verdict = SpectralStability::stable;
+                } else {
+                    out.verdict = SpectralStability::degenerate;
+                }
+                return std::move(out);
+            });
+        });
+    });
 }
 
 auto classify_hamiltonian_linearisation(const Matrix& a) -> Result<EvenSpectrum> {
     if (!a.is_square() || a.rows() < 2) {
         return make_error<EvenSpectrum>(MathError::domain_error);
     }
-    auto p = characteristic_polynomial_int64(a);
-    if (!p) {
-        return make_error<EvenSpectrum>(p.error());
-    }
-    return classify_even_spectrum(*p);
+    return characteristic_polynomial_int64(a).and_then([&](const auto& p) -> Result<EvenSpectrum> { return classify_even_spectrum(p); });
 }
 
 auto to_string(SpectralStability s) -> std::string_view {

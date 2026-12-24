@@ -19,12 +19,20 @@ using nimblecas::Matrix;
 using nimblecas::Rational;
 using nimblecas::testing::TestContext;
 using nimblecas::testing::TestSuite;
+using nimblecas::zip_results;
 
 namespace {
 
+auto exact_number(std::string_view text) -> BigRational { return BigRational::from_string(text).value_or(BigRational::from_int(-987654321)); }
+
+auto matrix_of_rows(std::vector<std::vector<Rational>> rows) -> Matrix { return Matrix::from_rows(std::move(rows)).value_or(Matrix::zero(0, 0)); }
+
+// The fallback is no right answer, so a check that meets it fails.
+auto ratio(std::int64_t n, std::int64_t d) -> Rational { return Rational::make(n, d).value_or(Rational::from_int(-987654321)); }
+
 // Exact BigRational fraction n/d (denominator known non-zero at each call site).
 [[nodiscard]] auto brat(std::int64_t n, std::int64_t d) -> BigRational {
-    return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value();
+    return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value_or(BigRational::from_int(-987654321));
 }
 
 // The integer n lifted into Q as n/1.
@@ -44,7 +52,7 @@ namespace {
         }
         r.push_back(std::move(rr));
     }
-    return BigMatrix::from_rows(std::move(r)).value();
+    return BigMatrix::from_rows(std::move(r)).value_or(BigMatrix{});
 }
 
 // Build an int64-Rational Matrix from integer rows (for promotion / cross-check tests).
@@ -59,13 +67,13 @@ namespace {
         }
         r.push_back(std::move(rr));
     }
-    return Matrix::from_rows(std::move(r)).value();
+    return Matrix::from_rows(std::move(r)).value_or(Matrix::zero(0, 0));
 }
 
 // Promote an int64 Rational into a BigRational the same way BigMatrix::from_matrix does.
 [[nodiscard]] auto promote(const Rational& r) -> BigRational {
     return BigRational::make(BigInt::from_i64(r.numerator()), BigInt::from_i64(r.denominator()))
-        .value();
+        .value_or(BigRational::from_int(-987654321));
 }
 
 // 10^p as an exact BigRational integer.
@@ -110,18 +118,19 @@ auto main() -> int {
 
                   // A * I == A
                   auto a = bmat({{1, 2, 3}, {4, 5, 6}, {7, 8, 10}});
-                  t.expect(a.multiply(BigMatrix::identity(3)).value() == a, "A * I == A");
+                  t.expect(a.multiply(BigMatrix::identity(3)) == a, "A * I == A");
               })
         .test("arithmetic_add_subtract_scale",
               [](TestContext& t) {
                   auto a = bmat({{1, 2}, {3, 4}});
                   auto b = bmat({{5, 6}, {7, 8}});
-                  t.expect(a.add(b).value() == bmat({{6, 8}, {10, 12}}), "entrywise add");
-                  t.expect(b.subtract(a).value() == bmat({{4, 4}, {4, 4}}), "entrywise subtract");
-                  t.expect(a.scale(bi(2)).value() == bmat({{2, 4}, {6, 8}}), "scale by 2");
+                  t.expect(a.add(b) == bmat({{6, 8}, {10, 12}}), "entrywise add");
+                  t.expect(b.subtract(a) == bmat({{4, 4}, {4, 4}}), "entrywise subtract");
+                  t.expect(a.scale(bi(2)) == bmat({{2, 4}, {6, 8}}), "scale by 2");
                   // scaling by 1/2 stays exact
-                  const auto half = a.scale(brat(1, 2)).value();
-                  t.expect(half.at(0, 0) == brat(1, 2) && half.at(1, 1) == bi(2), "scale by 1/2");
+                  t.with(a.scale(brat(1, 2)), "scale gives a value", [&](const auto& half) {
+                      t.expect(half.at(0, 0) == brat(1, 2) && half.at(1, 1) == bi(2), "scale by 1/2");
+                  });
 
                   t.expect(a.add(bmat({{1, 2, 3}})) == std::unexpected(MathError::domain_error),
                            "add with mismatched shape -> domain_error");
@@ -131,12 +140,14 @@ auto main() -> int {
         .test("multiply_and_transpose",
               [](TestContext& t) {
                   // [[1,2],[3,4]] * [[5,6],[7,8]] = [[19,22],[43,50]]
-                  const auto prod = bmat({{1, 2}, {3, 4}}).multiply(bmat({{5, 6}, {7, 8}})).value();
-                  t.expect(prod == bmat({{19, 22}, {43, 50}}), "2x2 product matches hand result");
+                  t.with(bmat({{1, 2}, {3, 4}}).multiply(bmat({{5, 6}, {7, 8}})), "multiply gives a value", [&](const auto& prod) {
+                      t.expect(prod == bmat({{19, 22}, {43, 50}}), "2x2 product matches hand result");
+                  });
 
                   // transpose of a 2x3
-                  const auto tr = bmat({{1, 2, 3}, {4, 5, 6}}).transpose().value();
-                  t.expect(tr == bmat({{1, 4}, {2, 5}, {3, 6}}), "transpose is 3x2");
+                  t.with(bmat({{1, 2, 3}, {4, 5, 6}}).transpose(), "transpose gives a value", [&](const auto& tr) {
+                      t.expect(tr == bmat({{1, 4}, {2, 5}, {3, 6}}), "transpose is 3x2");
+                  });
 
                   // dimension-mismatch multiply -> domain_error (2x3 * 2x2)
                   auto bad = bmat({{1, 2, 3}, {4, 5, 6}}).multiply(bmat({{1, 2}, {3, 4}}));
@@ -146,27 +157,27 @@ auto main() -> int {
         .test("determinant_small_and_edge_cases",
               [](TestContext& t) {
                   // det [[1,2],[3,4]] = 1*4 - 2*3 = -2
-                  t.expect(bmat({{1, 2}, {3, 4}}).determinant().value() == bi(-2), "det 2x2 = -2");
+                  t.expect(bmat({{1, 2}, {3, 4}}).determinant() == bi(-2), "det 2x2 = -2");
 
                   // det [[6,1,1],[4,-2,5],[2,8,7]] = -306 (by hand)
-                  t.expect(bmat({{6, 1, 1}, {4, -2, 5}, {2, 8, 7}}).determinant().value() ==
+                  t.expect(bmat({{6, 1, 1}, {4, -2, 5}, {2, 8, 7}}).determinant() ==
                                bi(-306),
                            "det 3x3 = -306");
 
                   // determinant of the identity is 1
-                  t.expect(BigMatrix::identity(4).determinant().value() == bi(1), "det I_4 = 1");
+                  t.expect(BigMatrix::identity(4).determinant() == bi(1), "det I_4 = 1");
 
                   // a singular matrix (two equal rows) has determinant 0
-                  t.expect(bmat({{1, 2, 3}, {1, 2, 3}, {4, 5, 6}}).determinant().value() == bi(0),
+                  t.expect(bmat({{1, 2, 3}, {1, 2, 3}, {4, 5, 6}}).determinant() == bi(0),
                            "two equal rows -> det 0");
-                  t.expect(bmat({{1, 2}, {2, 4}}).determinant().value() == bi(0),
+                  t.expect(bmat({{1, 2}, {2, 4}}).determinant() == bi(0),
                            "rank-1 2x2 -> det 0");
 
                   // the 0x0 determinant is the empty product 1
-                  t.expect(BigMatrix::identity(0).determinant().value() == bi(1), "det of 0x0 = 1");
+                  t.expect(BigMatrix::identity(0).determinant() == bi(1), "det of 0x0 = 1");
 
                   // a 1x1 determinant is the sole entry
-                  t.expect(bmat({{7}}).determinant().value() == bi(7), "det 1x1 = entry");
+                  t.expect(bmat({{7}}).determinant() == bi(7), "det 1x1 = entry");
 
                   // non-square determinant -> domain_error
                   t.expect(bmat({{1, 2, 3}}).determinant() == std::unexpected(MathError::domain_error),
@@ -176,10 +187,10 @@ auto main() -> int {
               [](TestContext& t) {
                   // A zero leading pivot forces the Bareiss row swap (and a sign flip).
                   // det [[0,1],[1,0]] = 0*0 - 1*1 = -1
-                  t.expect(bmat({{0, 1}, {1, 0}}).determinant().value() == bi(-1),
+                  t.expect(bmat({{0, 1}, {1, 0}}).determinant() == bi(-1),
                            "det [[0,1],[1,0]] = -1 (row swap)");
                   // det [[0,2,1],[1,0,0],[0,1,3]] = -5 (hand-checked); needs a swap at col 0
-                  t.expect(bmat({{0, 2, 1}, {1, 0, 0}, {0, 1, 3}}).determinant().value() == bi(-5),
+                  t.expect(bmat({{0, 2, 1}, {1, 0, 0}, {0, 1, 3}}).determinant() == bi(-5),
                            "det 3x3 with leading-zero pivot = -5");
               })
         .test("determinant_cross_check_int64_matrix",
@@ -187,15 +198,21 @@ auto main() -> int {
                   // For small entries both tiers agree: promote the int64 Matrix and compare
                   // the BigMatrix determinant against the promoted Rational determinant.
                   auto a = imat({{1, 2}, {3, 4}});
-                  const auto big = BigMatrix::from_matrix(a).value();
-                  t.expect(big.determinant().value() == promote(a.determinant().value()),
-                           "2x2 det agrees with int64 Matrix");
+                  t.with(BigMatrix::from_matrix(a), "from_matrix gives a value", [&](const auto& big) {
+                      t.expect_that(zip_results(big.determinant(), a.determinant()), [&](const auto& made) {
+                          const auto& [first, second] = made;
+                          return first == promote(second);
+                      }, "2x2 det agrees with int64 Matrix");
+                  });
 
                   auto b = imat({{6, 1, 1}, {4, -2, 5}, {2, 8, 7}});
-                  const auto bigb = BigMatrix::from_matrix(b).value();
-                  t.expect(bigb.determinant().value() == promote(b.determinant().value()),
-                           "3x3 det agrees with int64 Matrix");
-                  t.expect(bigb.determinant().value() == bi(-306), "cross-checked value is -306");
+                  t.with(BigMatrix::from_matrix(b), "from_matrix gives a value", [&](const auto& bigb) {
+                      t.expect_that(zip_results(bigb.determinant(), b.determinant()), [&](const auto& made) {
+                          const auto& [first, second] = made;
+                          return first == promote(second);
+                      }, "3x3 det agrees with int64 Matrix");
+                      t.expect(bigb.determinant() == bi(-306), "cross-checked value is -306");
+                  });
               })
         .test("determinant_overflows_int64_diagonal",
               [](TestContext& t) {
@@ -204,7 +221,7 @@ auto main() -> int {
                   // exact.
                   const std::int64_t k = 10000000000LL;  // 10^10 (fits int64)
                   auto d = bmat({{k, 0, 0}, {0, k, 0}, {0, 0, k}});
-                  t.expect(d.determinant().value() == pow10(30), "det diag(10^10)^3 = 10^30");
+                  t.expect(d.determinant() == pow10(30), "det diag(10^10)^3 = 10^30");
 
                   // The int64 tier really does overflow on the same matrix: even a 2x2
                   // diag(10^10, 10^10) has det 10^20 > int64 max, surfacing as overflow.
@@ -212,7 +229,7 @@ auto main() -> int {
                   t.expect(small.determinant() == std::unexpected(MathError::overflow),
                            "int64 Matrix det overflows on diag(10^10, 10^10)");
                   // BigMatrix computes the same 2x2 exactly: 10^20.
-                  t.expect(bmat({{k, 0}, {0, k}}).determinant().value() == pow10(20),
+                  t.expect(bmat({{k, 0}, {0, k}}).determinant() == pow10(20),
                            "BigMatrix det diag(10^10)^2 = 10^20 (exact)");
               })
         .test("determinant_overflows_int64_dense_4x4",
@@ -229,60 +246,66 @@ auto main() -> int {
                                  {1, 20, 400, 8000},
                                  {1, 30, 900, 27000},
                                  {1, 40, 1600, 64000}});
-                  t.expect(v.determinant().value() == bi(12000000), "4x4 Vandermonde det");
+                  t.expect(v.determinant() == bi(12000000), "4x4 Vandermonde det");
 
                   // A diagonal 4x4 with 10^6 entries: det = 10^24, well past int64.
                   const std::int64_t m = 1000000LL;  // 10^6
                   auto big = bmat({{m, 0, 0, 0}, {0, m, 0, 0}, {0, 0, m, 0}, {0, 0, 0, m}});
-                  t.expect(big.determinant().value() == pow10(24), "det diag(10^6)^4 = 10^24");
+                  t.expect(big.determinant() == pow10(24), "det diag(10^6)^4 = 10^24");
               })
         .test("determinant_multiplicativity_and_transpose",
               [](TestContext& t) {
                   // det(A*B) == det(A)*det(B) on a concrete pair.
                   auto a = bmat({{1, 2}, {3, 4}});     // det -2
                   auto b = bmat({{5, 6}, {7, 8}});     // det -2
-                  const auto da = a.determinant().value();
-                  const auto db = b.determinant().value();
-                  const auto dab = a.multiply(b).value().determinant().value();
-                  t.expect(dab == da.multiply(db), "det(A*B) == det(A)*det(B)");
-                  t.expect(dab == bi(4), "det(A*B) == 4 (hand-checked)");
+                  t.with(zip_results(a.determinant(), b.determinant()), "determinant gives a value", [&](const auto& made) {
+                      const auto& [da, db] = made;
+                      t.with(a.multiply(b).and_then([&](const auto& value) { return value.determinant(); }), "multiply gives a value", [&](const auto& dab) {
+                          t.expect(dab == da.multiply(db), "det(A*B) == det(A)*det(B)");
+                          t.expect(dab == bi(4), "det(A*B) == 4 (hand-checked)");
+                      });
+                  });
 
                   // det(transpose) == det on a 3x3.
                   auto c = bmat({{6, 1, 1}, {4, -2, 5}, {2, 8, 7}});
-                  t.expect(c.transpose().value().determinant().value() == c.determinant().value(),
-                           "det(A^T) == det(A)");
+                  t.expect_that(zip_results(c.transpose().and_then([&](const auto& value) { return value.determinant(); }), c.determinant()), [&](const auto& made) {
+                      const auto& [first, second] = made;
+                      return first == second;
+                  }, "det(A^T) == det(A)");
               })
         .test("determinant_rational_entries",
               [](TestContext& t) {
                   // [[1/2, 1/3],[1/4, 1/5]]: det = 1/2*1/5 - 1/3*1/4 = 1/10 - 1/12 = 1/60.
-                  const auto m = BigMatrix::from_rows({{brat(1, 2), brat(1, 3)},
-                                                 {brat(1, 4), brat(1, 5)}})
-                               .value();
-                  t.expect(m.determinant().value() == brat(1, 60),
-                           "det of a 1/2,1/3,1/4,1/5 matrix = 1/60");
+                  t.with(BigMatrix::from_rows({{brat(1, 2), brat(1, 3)},
+                                                 {brat(1, 4), brat(1, 5)}}), "from_rows gives a value", [&](const auto& m) {
+                      t.expect(m.determinant() == brat(1, 60),
+                               "det of a 1/2,1/3,1/4,1/5 matrix = 1/60");
+                  });
 
                   // [[2/3, 1/6],[1/2, 3/4]]: det = 2/3*3/4 - 1/6*1/2 = 1/2 - 1/12 = 5/12.
-                  const auto m2 = BigMatrix::from_rows({{brat(2, 3), brat(1, 6)},
-                                                  {brat(1, 2), brat(3, 4)}})
-                                .value();
-                  t.expect(m2.determinant().value() == brat(5, 12), "det = 5/12 (exact fraction)");
+                  t.with(BigMatrix::from_rows({{brat(2, 3), brat(1, 6)},
+                                                  {brat(1, 2), brat(3, 4)}}), "from_rows gives a value", [&](const auto& m2) {
+                      t.expect(m2.determinant() == brat(5, 12), "det = 5/12 (exact fraction)");
+                  });
               })
         .test("from_matrix_promotion_round_trip",
               [](TestContext& t) {
                   // Integer + fractional entries survive promotion value-for-value.
-                  const auto a = Matrix::from_rows({{Rational::from_int(3), Rational::make(1, 2).value()},
-                                              {Rational::make(-5, 4).value(), Rational::from_int(0)}})
-                               .value();
-                  const auto big = BigMatrix::from_matrix(a).value();
-                  t.expect(big.rows() == 2 && big.cols() == 2, "promotion preserves shape");
-                  t.expect(big.at(0, 0) == bi(3), "entry 3 round-trips");
-                  t.expect(big.at(0, 1) == brat(1, 2), "entry 1/2 round-trips");
-                  t.expect(big.at(1, 0) == brat(-5, 4), "entry -5/4 round-trips");
-                  t.expect(big.at(1, 1) == bi(0), "entry 0 round-trips");
+                  const auto a = matrix_of_rows({{Rational::from_int(3), ratio(1, 2)},
+                                              {ratio(-5, 4), Rational::from_int(0)}})
+                               ;
+                  t.with(BigMatrix::from_matrix(a), "from_matrix gives a value", [&](const auto& big) {
+                      t.expect(big.rows() == 2 && big.cols() == 2, "promotion preserves shape");
+                      t.expect(big.at(0, 0) == bi(3), "entry 3 round-trips");
+                      t.expect(big.at(0, 1) == brat(1, 2), "entry 1/2 round-trips");
+                      t.expect(big.at(1, 0) == brat(-5, 4), "entry -5/4 round-trips");
+                      t.expect(big.at(1, 1) == bi(0), "entry 0 round-trips");
+                  });
 
                   // A non-square Matrix promotes fine (from_matrix imposes no square rule).
-                  const auto wide = BigMatrix::from_matrix(imat({{1, 2, 3}})).value();
-                  t.expect(wide.rows() == 1 && wide.cols() == 3, "1x3 promotion shape");
+                  t.with(BigMatrix::from_matrix(imat({{1, 2, 3}})), "from_matrix gives a value", [&](const auto& wide) {
+                      t.expect(wide.rows() == 1 && wide.cols() == 3, "1x3 promotion shape");
+                  });
               })
         .test("solve_small_exact",
               [](TestContext& t) {
@@ -303,7 +326,7 @@ auto main() -> int {
                   t.expect(x.at(1, 0) == brat(3, 5), "x1 == 3/5 (exact)");
 
                   // Cross-check: A * X reproduces B exactly.
-                  t.expect(a.multiply(x).value() == b, "A * X == B");
+                  t.expect(a.multiply(x) == b, "A * X == B");
               })
         .test("solve_int64_overflowing_system",
               [](TestContext& t) {
@@ -324,8 +347,8 @@ auto main() -> int {
                   }
                   const auto& x = *r;
                   // Exact oracles via decimal-string BigRational construction.
-                  const auto x0 = BigRational::from_string("10000000000/99999999999999999999").value();
-                  const auto x1 = BigRational::from_string("-1/99999999999999999999").value();
+                  const auto x0 = exact_number("10000000000/99999999999999999999");
+                  const auto x1 = exact_number("-1/99999999999999999999");
                   t.expect(x.at(0, 0) == x0, "x0 == 10^10/(10^20-1) exactly");
                   t.expect(x.at(1, 0) == x1, "x1 == -1/(10^20-1) exactly");
 
@@ -336,7 +359,7 @@ auto main() -> int {
                            "solution denominator exceeds the int64 ceiling");
 
                   // Cross-check: A * X reproduces B exactly.
-                  t.expect(a.multiply(x).value() == b, "A * X == B (exact residue)");
+                  t.expect(a.multiply(x) == b, "A * X == B (exact residue)");
               })
         .test("solve_singular_and_domain_errors",
               [](TestContext& t) {

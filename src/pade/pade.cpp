@@ -21,38 +21,38 @@ using Row = std::vector<BigRational>;
 
 // Gauss-Jordan on an n x (n + 1) augmented system; the last column becomes the solution.
 [[nodiscard]] auto solve(std::vector<Row> rows) -> Result<Row> {
-    for (std::size_t column = 0; column < rows.size(); ++column) {
+    return try_for_each(std::views::iota(0UZ, rows.size()), [&](std::size_t column) -> Result<void> {
         const auto here = rows.begin() + static_cast<std::ptrdiff_t>(column);
         const auto pivot = std::find_if(here, rows.end(), [column](const Row& row) {
             return !row.at(column).is_zero();
         });
         if (pivot == rows.end()) {
-            return make_error<Row>(MathError::domain_error);  // singular
+            return make_error<void>(MathError::domain_error);  // singular
         }
         std::iter_swap(here, pivot);
-        auto inverse = here->at(column).reciprocal();
-        if (!inverse) {
-            return make_error<Row>(inverse.error());
-        }
-        for (BigRational& v : *here) {
-            v = v.multiply(*inverse);
-        }
-        for (auto row = rows.begin(); row != rows.end(); ++row) {
-            const BigRational factor = row->at(column);
-            if (row == here || factor.is_zero()) {
-                continue;
+        return here->at(column).reciprocal().and_then([&](const auto& inverse) -> Result<void> {
+            for (BigRational& v : *here) {
+                v = v.multiply(inverse);
             }
-            std::ranges::transform(*row, *here, row->begin(),
-                                   [&](const BigRational& v, const BigRational& p) {
-                                       return v.subtract(factor.multiply(p));
-                                   });
+            for (auto row = rows.begin(); row != rows.end(); ++row) {
+                const BigRational factor = row->at(column);
+                if (row == here || factor.is_zero()) {
+                    continue;
+                }
+                std::ranges::transform(*row, *here, row->begin(),
+                                       [&](const BigRational& v, const BigRational& p) {
+                                           return v.subtract(factor.multiply(p));
+                                       });
+            }
+            return {};
+        });
+    }).and_then([&]() -> Result<Row> {
+        Row out;
+        for (const Row& row : rows) {
+            out.push_back(row.back());
         }
-    }
-    Row out;
-    for (const Row& row : rows) {
-        out.push_back(row.back());
-    }
-    return out;
+        return std::move(out);
+    });
 }
 
 [[nodiscard]] auto narrow(Row coeffs) -> Result<RationalPoly> {
@@ -89,30 +89,28 @@ auto pade(const PowerSeries& s, std::size_t m, std::size_t n)
         row.push_back(c.at(k).negate());
         rows.push_back(std::move(row));
     }
-    auto tail = solve(std::move(rows));
-    if (!tail) {
-        return make_error<Pair>(tail.error());
-    }
-    Row q{BigRational::from_int(1)};
-    q.append_range(*tail);
+    return solve(std::move(rows)).and_then([&](const auto& tail) -> Result<Pair> {
+        Row q{BigRational::from_int(1)};
+        q.append_range(tail);
 
-    // P is the part of Q s up to degree m.
-    Row p(m + 1);
-    auto shift = p.begin();
-    for (const BigRational& qj : q | std::views::take(m + 1)) {
-        std::ranges::transform(std::ranges::subrange(shift, p.end()), c, shift,
-                               [&](const BigRational& acc, const BigRational& v) {
-                                   return acc.add(qj.multiply(v));
-                               });
-        ++shift;
-    }
+        // P is the part of Q s up to degree m.
+        Row p(m + 1);
+        auto shift = p.begin();
+        for (const BigRational& qj : q | std::views::take(m + 1)) {
+            std::ranges::transform(std::ranges::subrange(shift, p.end()), c, shift,
+                                   [&](const BigRational& acc, const BigRational& v) {
+                                       return acc.add(qj.multiply(v));
+                                   });
+            ++shift;
+        }
 
-    auto numerator = narrow(std::move(p));
-    auto denominator = narrow(std::move(q));
-    if (!numerator || !denominator) {
-        return make_error<Pair>(MathError::overflow);
-    }
-    return Pair{*std::move(numerator), *std::move(denominator)};
+        auto numerator = narrow(std::move(p));
+        auto denominator = narrow(std::move(q));
+        if (!numerator || !denominator) {
+            return make_error<Pair>(MathError::overflow);
+        }
+        return Pair{*std::move(numerator), *std::move(denominator)};
+    });
 }
 
 }  // namespace nimblecas

@@ -1,4 +1,4 @@
-// The named functions of nimblecas.evalnum, and expressions made ready for many points.
+// Implementation of nimblecas.evalnum: the values of expressions, at one point or made ready for many.
 // @author Olumuyiwa Oluwasanmi
 
 module nimblecas.evalnum;
@@ -8,6 +8,9 @@ import nimblecas.core;
 import nimblecas.symbolic;
 
 namespace nimblecas {
+
+// The functions of one argument that expressions know by name.
+auto named_function(std::string_view name) -> std::optional<std::reference_wrapper<const std::function<double(double)>>>;
 
 namespace {
 
@@ -61,6 +64,58 @@ auto table() -> const std::map<std::string, Real, std::less<>>& {
     return functions;
 }
 
+// Numeric value of a ConstantNode: int64 as-is, double as-is, rational num/den
+// computed in double.
+auto eval_constant(const ConstantNode& c) -> double {
+    return std::visit(
+        []<typename V>(const V& v) -> double {
+            if constexpr (std::is_same_v<V, std::int64_t>) {
+                return static_cast<double>(v);
+            } else if constexpr (std::is_same_v<V, double>) {
+                return v;
+            } else {  // std::pair<std::int64_t, std::int64_t>
+                return static_cast<double>(v.first) / static_cast<double>(v.second);
+            }
+        },
+        c.value);
+}
+
+auto finite(double v) -> Result<double> { return std::isfinite(v) ? Result<double>{v} : make_error<double>(MathError::domain_error); }
+
+auto eval_node(const Expr& e, const std::unordered_map<std::string, double>& bindings) -> Result<double> {
+    const auto at = [&](const Expr& part) { return eval_node(part, bindings); };
+    return std::visit(
+               [&]<class T>(const T& n) -> Result<double> {
+                   if constexpr (std::same_as<T, ConstantNode>) {
+                       return eval_constant(n);
+                   } else if constexpr (std::same_as<T, SymbolNode>) {
+                       if (const auto it = bindings.find(n.name); it != bindings.end()) {
+                           return it->second;
+                       }
+                       return n.name == "pi"  ? Result<double>{std::numbers::pi}
+                              : n.name == "e" ? Result<double>{std::numbers::e}
+                                              : make_error<double>(MathError::domain_error);
+                   } else if constexpr (std::same_as<T, AddNode>) {
+                       return try_fold(n.terms, 0.0, [&](double sum, const Expr& term) { return at(term).transform([sum](double v) { return sum + v; }); });
+                   } else if constexpr (std::same_as<T, MulNode>) {
+                       return try_fold(n.factors, 1.0, [&](double product, const Expr& factor) { return at(factor).transform([product](double v) { return product * v; }); });
+                   } else if constexpr (std::same_as<T, PowerNode>) {
+                       return zip_results(at(n.base), at(n.exponent)).transform(unpacked([](double base, double exponent) { return std::pow(base, exponent); }));
+                   } else {
+                       if (n.args.size() == 2 && n.name == "atan2") {
+                           return zip_results(at(n.args.front()), at(n.args.back())).transform(unpacked([](double y, double x) { return std::atan2(y, x); }));
+                       }
+                       const auto known = named_function(n.name);
+                       if (n.args.size() != 1 || !known) {
+                           return make_error<double>(MathError::domain_error);
+                       }
+                       return at(n.args.front()).transform([&](double v) { return known->get()(v); });
+                   }
+               },
+               e.node().value)
+        .and_then(finite);
+}
+
 auto compiled(const Expr& e, std::span<const std::string_view> variables) -> Result<AtPoint>;
 
 auto compiled_all(std::span<const Expr> parts, std::span<const std::string_view> variables) -> Result<std::vector<AtPoint>> {
@@ -68,14 +123,14 @@ auto compiled_all(std::span<const Expr> parts, std::span<const std::string_view>
 }
 
 auto constant(double v) -> Result<AtPoint> {
-    return std::isfinite(v) ? Result<AtPoint>{[v](std::span<const double>) { return v; }} : make_error<AtPoint>(MathError::domain_error);
+    return finite(v).transform([](double value) -> AtPoint { return [value](std::span<const double>) { return value; }; });
 }
 
 auto compiled(const Expr& e, std::span<const std::string_view> variables) -> Result<AtPoint> {
     return std::visit(
         [&]<class T>(const T& n) -> Result<AtPoint> {
             if constexpr (std::same_as<T, ConstantNode>) {
-                return eval_double(e, std::unordered_map<std::string, double>{}).and_then(constant);
+                return constant(eval_constant(n));
             } else if constexpr (std::same_as<T, SymbolNode>) {
                 const auto found = std::ranges::find(variables, std::string_view{n.name});
                 if (found != variables.end()) {
@@ -141,6 +196,12 @@ auto compiled(const Expr& e, std::span<const std::string_view> variables) -> Res
 auto named_function(std::string_view name) -> std::optional<std::reference_wrapper<const Real>> {
     const auto found = table().find(name);
     return found == table().end() ? std::nullopt : std::optional{std::cref(found->second)};
+}
+
+auto eval_double(const Expr& e, const std::unordered_map<std::string, double>& bindings) -> Result<double> { return eval_node(e, bindings); }
+
+auto eval_double(const Expr& e, std::string_view var, double x) -> Result<double> {
+    return eval_node(e, std::unordered_map<std::string, double>{{std::string{var}, x}});
 }
 
 auto compile_double(const Expr& e, std::span<const std::string_view> variables)

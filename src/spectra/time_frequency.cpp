@@ -69,60 +69,55 @@ template <class Range>
     if (n > 2048) {
         return make_error<Table>(MathError::not_implemented);
     }
-    const auto z = transforms::analytic_signal(x);
-    if (!z) {
-        return make_error<Table>(z.error());
-    }
-    const auto size = static_cast<std::int64_t>(n);
-    const auto at = [&](std::int64_t i) {
-        return i >= 0 && i < size ? (*z)[static_cast<std::size_t>(i)] : Complex{};
-    };
-    // Windows are centred; an absent lag window passes every lag.
-    const std::int64_t half_time =
-        time_window.empty() ? 0 : static_cast<std::int64_t>(time_window.size() / 2);
-    const std::int64_t half_lag =
-        lag_window.empty() ? size - 1 : static_cast<std::int64_t>(lag_window.size() / 2);
-    double weight = 0.0;
-    for (double g : time_window) {
-        weight += g;
-    }
-    if (!time_window.empty() && !(std::abs(weight) > 0.0)) {
-        return make_error<Table>(MathError::domain_error);
-    }
-    if ((2 * half_time + 1) > static_cast<std::int64_t>(kMaxCells / (n * n) + 1)) {
-        return make_error<Table>(MathError::not_implemented);
-    }
-    Table out;
-    for (std::int64_t t = 0; t < size; ++t) {
-        CVector kernel(n);
-        const std::int64_t reach = std::min(half_lag, size - 1);
-        for (std::int64_t tau = -reach; tau <= reach; ++tau) {
-            Complex value{};
-            if (time_window.empty()) {
-                value = at(t + tau) * std::conj(at(t - tau));
-            } else {
-                for (std::int64_t m = -half_time; m <= half_time; ++m) {
-                    value += time_window.subspan(static_cast<std::size_t>(m + half_time), 1).front() *
-                             at(t + m + tau) * std::conj(at(t + m - tau));
+    return transforms::analytic_signal(x).and_then([&](const auto& z) -> Result<Table> {
+        const auto size = static_cast<std::int64_t>(n);
+        const auto at = [&](std::int64_t i) {
+            return i >= 0 && i < size ? z[static_cast<std::size_t>(i)] : Complex{};
+        };
+        // Windows are centred; an absent lag window passes every lag.
+        const std::int64_t half_time =
+            time_window.empty() ? 0 : static_cast<std::int64_t>(time_window.size() / 2);
+        const std::int64_t half_lag =
+            lag_window.empty() ? size - 1 : static_cast<std::int64_t>(lag_window.size() / 2);
+        double weight = 0.0;
+        for (double g : time_window) {
+            weight += g;
+        }
+        if (!time_window.empty() && !(std::abs(weight) > 0.0)) {
+            return make_error<Table>(MathError::domain_error);
+        }
+        if ((2 * half_time + 1) > static_cast<std::int64_t>(kMaxCells / (n * n) + 1)) {
+            return make_error<Table>(MathError::not_implemented);
+        }
+        Table out;
+        return try_for_each(std::views::iota(std::int64_t{0}, std::max<std::int64_t>(0, size)), [&](std::int64_t t) -> Result<void> {
+            CVector kernel(n);
+            const std::int64_t reach = std::min(half_lag, size - 1);
+            for (std::int64_t tau = -reach; tau <= reach; ++tau) {
+                Complex value{};
+                if (time_window.empty()) {
+                    value = at(t + tau) * std::conj(at(t - tau));
+                } else {
+                    for (std::int64_t m = -half_time; m <= half_time; ++m) {
+                        value += time_window.subspan(static_cast<std::size_t>(m + half_time), 1).front() *
+                                 at(t + m + tau) * std::conj(at(t + m - tau));
+                    }
+                    value /= weight;
                 }
-                value /= weight;
+                if (!lag_window.empty()) {
+                    value *= lag_window.subspan(static_cast<std::size_t>(tau + half_lag), 1).front();
+                }
+                kernel.at(static_cast<std::size_t>((tau + size) % size)) += value;
             }
-            if (!lag_window.empty()) {
-                value *= lag_window.subspan(static_cast<std::size_t>(tau + half_lag), 1).front();
-            }
-            kernel.at(static_cast<std::size_t>((tau + size) % size)) += value;
-        }
-        const auto row = transforms::dft(kernel);
-        if (!row) {
-            return make_error<Table>(row.error());
-        }
-        RVector real;
-        for (const Complex& v : *row) {
-            real.push_back(v.real());
-        }
-        out.push_back(std::move(real));
-    }
-    return out;
+            return transforms::dft(kernel).transform([&](const auto& row) {
+                RVector real;
+                for (const Complex& v : row) {
+                    real.push_back(v.real());
+                }
+                out.push_back(std::move(real));
+            });
+        }).and_then([&]() -> Result<Table> { return std::move(out); });
+    });
 }
 
 // --- Line spectra ---------------------------------------------------------------
@@ -209,7 +204,7 @@ auto stft(std::span<const double> x, std::span<const double> window, std::size_t
         return make_error<Stft>(MathError::not_implemented);
     }
     Stft out{.frames = {}, .window_length = length, .hop = hop, .signal_length = x.size()};
-    for (std::size_t m = 0; m < frame_count(x.size(), length, hop); ++m) {
+    return try_for_each(std::views::iota(0UZ, frame_count(x.size(), length, hop)), [&](std::size_t m) -> Result<void> {
         RVector frame(length, 0.0);
         for (std::size_t n = 0; n < length; ++n) {
             const std::size_t position = n + m * hop;  // index into x, plus length - 1
@@ -217,13 +212,8 @@ auto stft(std::span<const double> x, std::span<const double> window, std::size_t
                 frame[n] = window[n] * x.subspan(position - (length - 1), 1).front();
             }
         }
-        auto spectrum = transforms::real_dft(frame);
-        if (!spectrum) {
-            return make_error<Stft>(spectrum.error());
-        }
-        out.frames.push_back(std::move(*spectrum));
-    }
-    return out;
+        return transforms::real_dft(frame).transform([&](auto spectrum) { out.frames.push_back(std::move(spectrum)); });
+    }).and_then([&]() -> Result<Stft> { return std::move(out); });
 }
 
 auto inverse_stft(const Stft& transform, std::span<const double> window) -> Result<RVector> {
@@ -247,26 +237,25 @@ auto inverse_stft(const Stft& transform, std::span<const double> window) -> Resu
     }
     RVector sum(samples, 0.0);
     RVector weight(samples, 0.0);
-    for (std::size_t m = 0; m < transform.frames.size(); ++m) {
-        const auto frame = transforms::inverse_real_dft(transform.frames[m], length);
-        if (!frame) {
-            return make_error<RVector>(frame.error());
-        }
-        for (std::size_t n = 0; n < length; ++n) {
-            const std::size_t position = n + m * hop;
-            if (position >= length - 1 && position - (length - 1) < samples) {
-                sum.at(position - (length - 1)) += window[n] * (*frame)[n];
-                weight.at(position - (length - 1)) += window[n] * window[n];
+    return try_for_each(std::views::iota(0UZ, transform.frames.size()), [&](std::size_t m) -> Result<void> {
+        return transforms::inverse_real_dft(transform.frames[m], length).transform([&](const auto& frame) {
+            for (std::size_t n = 0; n < length; ++n) {
+                const std::size_t position = n + m * hop;
+                if (position >= length - 1 && position - (length - 1) < samples) {
+                    sum.at(position - (length - 1)) += window[n] * frame[n];
+                    weight.at(position - (length - 1)) += window[n] * window[n];
+                }
             }
+        });
+    }).and_then([&]() -> Result<RVector> {
+        for (std::size_t i = 0; i < samples; ++i) {
+            if (!(weight[i] > 1e-20 * peak * peak)) {
+                return make_error<RVector>(MathError::undefined_value);
+            }
+            sum[i] /= weight[i];
         }
-    }
-    for (std::size_t i = 0; i < samples; ++i) {
-        if (!(weight[i] > 1e-20 * peak * peak)) {
-            return make_error<RVector>(MathError::undefined_value);
-        }
-        sum[i] /= weight[i];
-    }
-    return checked(std::move(sum));
+        return checked(std::move(sum));
+    });
 }
 
 auto overlap_add_sums(std::span<const double> window, std::size_t hop) -> Result<OverlapSum> {
@@ -388,30 +377,26 @@ auto real_cepstrum(std::span<const double> x) -> Result<RVector> {
         return make_error<RVector>(*bad);
     }
     const CVector input(x.begin(), x.end());
-    const auto spectrum = transforms::dft(input);
-    if (!spectrum) {
-        return make_error<RVector>(spectrum.error());
-    }
-    double peak = 0.0;
-    for (const Complex& v : *spectrum) {
-        peak = std::max(peak, std::abs(v));
-    }
-    CVector logs;
-    for (const Complex& v : *spectrum) {
-        if (!(std::abs(v) > 1e-13 * peak)) {
-            return make_error<RVector>(MathError::undefined_value);
+    return transforms::dft(input).and_then([&](const auto& spectrum) -> Result<RVector> {
+        double peak = 0.0;
+        for (const Complex& v : spectrum) {
+            peak = std::max(peak, std::abs(v));
         }
-        logs.emplace_back(std::log(std::abs(v)), 0.0);
-    }
-    const auto back = transforms::inverse_dft(logs);
-    if (!back) {
-        return make_error<RVector>(back.error());
-    }
-    RVector out;
-    for (const Complex& v : *back) {
-        out.push_back(v.real());
-    }
-    return checked(std::move(out));
+        CVector logs;
+        for (const Complex& v : spectrum) {
+            if (!(std::abs(v) > 1e-13 * peak)) {
+                return make_error<RVector>(MathError::undefined_value);
+            }
+            logs.emplace_back(std::log(std::abs(v)), 0.0);
+        }
+        return transforms::inverse_dft(logs).and_then([&](const auto& back) -> Result<RVector> {
+            RVector out;
+            for (const Complex& v : back) {
+                out.push_back(v.real());
+            }
+            return checked(std::move(out));
+        });
+    });
 }
 
 auto complex_cepstrum(std::span<const double> x) -> Result<Cepstrum> {
@@ -420,60 +405,56 @@ auto complex_cepstrum(std::span<const double> x) -> Result<Cepstrum> {
     }
     const std::size_t n = x.size();
     const CVector input(x.begin(), x.end());
-    const auto spectrum = transforms::dft(input);
-    if (!spectrum) {
-        return make_error<Cepstrum>(spectrum.error());
-    }
-    double peak = 0.0;
-    for (const Complex& v : *spectrum) {
-        peak = std::max(peak, std::abs(v));
-    }
-    if (!std::ranges::all_of(*spectrum, [peak](Complex v) { return std::abs(v) > 1e-13 * peak; })) {
-        return make_error<Cepstrum>(MathError::undefined_value);
-    }
-    if (!(spectrum->front().real() > 0.0)) {
-        return make_error<Cepstrum>(MathError::domain_error);
-    }
-    // Unwrap over half the circle and use the odd symmetry of the phase of a real signal.
-    const std::size_t half = n / 2;
-    RVector phase(half + 1, 0.0);
-    for (std::size_t k = 1; k <= half; ++k) {
-        const double raw = std::arg((*spectrum)[k]);
-        const double step = std::remainder(raw - phase.at(k - 1), kTau);
-        if (std::abs(step) > 0.9 * kPi) {
-            return make_error<Cepstrum>(MathError::not_converged);
+    return transforms::dft(input).and_then([&](const auto& spectrum) -> Result<Cepstrum> {
+        double peak = 0.0;
+        for (const Complex& v : spectrum) {
+            peak = std::max(peak, std::abs(v));
         }
-        phase[k] = phase.at(k - 1) + step;
-    }
-    Cepstrum out;
-    if (n >= 2) {
-        // The linear part, in whole samples, from the phase at (or next to) Nyquist.
-        const double end = n % 2 == 0 ? phase.back()
-                                      : phase.back() * static_cast<double>(n) / static_cast<double>(n - 1);
-        out.delay = -std::llround(end / kPi);
-    }
-    CVector logs(n);
-    for (std::size_t k = 0; k <= half; ++k) {
-        const double linear = -kTau * static_cast<double>(out.delay) * static_cast<double>(k) /
-                              static_cast<double>(n);
-        logs[k] = {std::log(std::abs((*spectrum)[k])), phase[k] - linear};
-        if (k != 0 && 2 * k != n) {
-            logs.at(n - k) = std::conj(logs[k]);
-        } else {
-            logs[k] = {logs[k].real(), 0.0};
+        if (!std::ranges::all_of(spectrum, [peak](Complex v) { return std::abs(v) > 1e-13 * peak; })) {
+            return make_error<Cepstrum>(MathError::undefined_value);
         }
-    }
-    const auto back = transforms::inverse_dft(logs);
-    if (!back) {
-        return make_error<Cepstrum>(back.error());
-    }
-    for (const Complex& v : *back) {
-        out.values.push_back(v.real());
-    }
-    if (!all_finite(out.values)) {
-        return make_error<Cepstrum>(MathError::overflow);
-    }
-    return out;
+        if (!(spectrum.front().real() > 0.0)) {
+            return make_error<Cepstrum>(MathError::domain_error);
+        }
+        // Unwrap over half the circle and use the odd symmetry of the phase of a real signal.
+        const std::size_t half = n / 2;
+        RVector phase(half + 1, 0.0);
+        for (std::size_t k = 1; k <= half; ++k) {
+            const double raw = std::arg(spectrum[k]);
+            const double step = std::remainder(raw - phase.at(k - 1), kTau);
+            if (std::abs(step) > 0.9 * kPi) {
+                return make_error<Cepstrum>(MathError::not_converged);
+            }
+            phase[k] = phase.at(k - 1) + step;
+        }
+        Cepstrum out;
+        if (n >= 2) {
+            // The linear part, in whole samples, from the phase at (or next to) Nyquist.
+            const double end = n % 2 == 0 ? phase.back()
+                                          : phase.back() * static_cast<double>(n) / static_cast<double>(n - 1);
+            out.delay = -std::llround(end / kPi);
+        }
+        CVector logs(n);
+        for (std::size_t k = 0; k <= half; ++k) {
+            const double linear = -kTau * static_cast<double>(out.delay) * static_cast<double>(k) /
+                                  static_cast<double>(n);
+            logs[k] = {std::log(std::abs(spectrum[k])), phase[k] - linear};
+            if (k != 0 && 2 * k != n) {
+                logs.at(n - k) = std::conj(logs[k]);
+            } else {
+                logs[k] = {logs[k].real(), 0.0};
+            }
+        }
+        return transforms::inverse_dft(logs).and_then([&](const auto& back) -> Result<Cepstrum> {
+            for (const Complex& v : back) {
+                out.values.push_back(v.real());
+            }
+            if (!all_finite(out.values)) {
+                return make_error<Cepstrum>(MathError::overflow);
+            }
+            return std::move(out);
+        });
+    });
 }
 
 auto inverse_complex_cepstrum(const Cepstrum& c) -> Result<RVector> {
@@ -482,24 +463,22 @@ auto inverse_complex_cepstrum(const Cepstrum& c) -> Result<RVector> {
     }
     const std::size_t n = c.values.size();
     const CVector input(c.values.begin(), c.values.end());
-    auto logs = transforms::dft(input);
-    if (!logs) {
-        return make_error<RVector>(logs.error());
-    }
-    for (std::size_t k = 0; k < n; ++k) {
-        const auto turns = static_cast<double>(c.delay % static_cast<std::int64_t>(n)) *
-                           static_cast<double>(k) / static_cast<double>(n);
-        (*logs)[k] = std::exp((*logs)[k]) * std::polar(1.0, -kTau * turns);
-    }
-    const auto back = transforms::inverse_dft(*logs);
-    if (!back) {
-        return make_error<RVector>(MathError::overflow);
-    }
-    RVector out;
-    for (const Complex& v : *back) {
-        out.push_back(v.real());
-    }
-    return checked(std::move(out));
+    return transforms::dft(input).and_then([&](auto logs) -> Result<RVector> {
+        for (std::size_t k = 0; k < n; ++k) {
+            const auto turns = static_cast<double>(c.delay % static_cast<std::int64_t>(n)) *
+                               static_cast<double>(k) / static_cast<double>(n);
+            logs[k] = std::exp(logs[k]) * std::polar(1.0, -kTau * turns);
+        }
+        const auto back = transforms::inverse_dft(logs);
+        if (!back) {
+            return make_error<RVector>(MathError::overflow);
+        }
+        RVector out;
+        for (const Complex& v : *back) {
+            out.push_back(v.real());
+        }
+        return checked(std::move(out));
+    });
 }
 
 auto hertz_to_mel(double hertz) -> Result<double> {
@@ -535,30 +514,27 @@ auto mel_filterbank(std::size_t filters, std::size_t length, double rate, double
         return make_error<Table>(MathError::overflow);
     }
     RVector centres;
-    for (std::size_t i = 0; i < filters + 2; ++i) {
-        const auto f = mel_to_hertz(*bottom + (*top - *bottom) * static_cast<double>(i) /
-                                                  static_cast<double>(filters + 1));
-        if (!f) {
-            return make_error<Table>(f.error());
+    return try_for_each(std::views::iota(0UZ, filters + 2), [&](std::size_t i) -> Result<void> {
+        return mel_to_hertz(*bottom + (*top - *bottom) * static_cast<double>(i) /
+                                                  static_cast<double>(filters + 1)).transform([&](const auto& f) { centres.push_back(f); });
+    }).and_then([&]() -> Result<Table> {
+        Table out;
+        for (std::size_t i = 0; i < filters; ++i) {
+            const double left = centres[i];
+            const double mid = centres.at(i + 1);
+            const double right = centres.at(i + 2);
+            if (!(left < mid && mid < right)) {
+                return make_error<Table>(MathError::domain_error);
+            }
+            RVector row;
+            for (std::size_t k = 0; k <= length / 2; ++k) {
+                const double f = static_cast<double>(k) * (rate / static_cast<double>(length));
+                row.push_back(std::max(0.0, std::min((f - left) / (mid - left), (right - f) / (right - mid))));
+            }
+            out.push_back(std::move(row));
         }
-        centres.push_back(*f);
-    }
-    Table out;
-    for (std::size_t i = 0; i < filters; ++i) {
-        const double left = centres[i];
-        const double mid = centres.at(i + 1);
-        const double right = centres.at(i + 2);
-        if (!(left < mid && mid < right)) {
-            return make_error<Table>(MathError::domain_error);
-        }
-        RVector row;
-        for (std::size_t k = 0; k <= length / 2; ++k) {
-            const double f = static_cast<double>(k) * (rate / static_cast<double>(length));
-            row.push_back(std::max(0.0, std::min((f - left) / (mid - left), (right - f) / (right - mid))));
-        }
-        out.push_back(std::move(row));
-    }
-    return out;
+        return std::move(out);
+    });
 }
 
 auto mel_cepstrum(std::span<const double> frame, std::size_t filters, std::size_t coefficients,
@@ -569,28 +545,23 @@ auto mel_cepstrum(std::span<const double> frame, std::size_t filters, std::size_
     if (coefficients == 0 || coefficients > filters) {
         return make_error<RVector>(MathError::domain_error);
     }
-    const auto bank = mel_filterbank(filters, frame.size(), rate, 0.0, 0.5 * rate);
-    const auto spectrum = transforms::real_dft(frame);
-    if (!bank || !spectrum) {
-        return make_error<RVector>(!bank ? bank.error() : spectrum.error());
-    }
-    RVector logs;
-    for (const RVector& row : *bank) {
-        double energy = 0.0;
-        for (std::size_t k = 0; k < row.size(); ++k) {
-            energy += row[k] * std::norm((*spectrum)[k]);
+    return zip_results(mel_filterbank(filters, frame.size(), rate, 0.0, 0.5 * rate), transforms::real_dft(frame)).and_then(unpacked([&](const auto& bank, const auto& spectrum) -> Result<RVector> {
+        RVector logs;
+        for (const RVector& row : bank) {
+            double energy = 0.0;
+            for (std::size_t k = 0; k < row.size(); ++k) {
+                energy += row[k] * std::norm(spectrum[k]);
+            }
+            if (!(energy > 0.0) || !std::isfinite(energy)) {
+                return make_error<RVector>(energy > 0.0 ? MathError::overflow : MathError::undefined_value);
+            }
+            logs.push_back(std::log(energy));
         }
-        if (!(energy > 0.0) || !std::isfinite(energy)) {
-            return make_error<RVector>(energy > 0.0 ? MathError::overflow : MathError::undefined_value);
-        }
-        logs.push_back(std::log(energy));
-    }
-    auto out = transforms::dct(logs, transforms::TrigType::two);
-    if (!out) {
-        return out;
-    }
-    out->resize(coefficients);
-    return out;
+        return transforms::dct(logs, transforms::TrigType::two).and_then([&](auto out) -> Result<RVector> {
+            out.resize(coefficients);
+            return out;
+        });
+    }));
 }
 
 auto line_spectral_frequencies(std::span<const double> a) -> Result<RVector> {

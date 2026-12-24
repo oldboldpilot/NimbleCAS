@@ -23,7 +23,7 @@ namespace {
 
 // Exact rational from a fraction, unwrapped for terse test data.
 [[nodiscard]] auto rat(std::int64_t n, std::int64_t d) -> Rational {
-    return Rational::make(n, d).value();
+    return Rational::make(n, d).value_or(Rational::from_int(-987654321));
 }
 [[nodiscard]] auto ri(std::int64_t v) -> Rational { return Rational::from_int(v); }
 
@@ -151,11 +151,9 @@ auto main() -> int {
                   // p(x) = x^3, p'(1) = 3. Central diff has a pure h^2 error; one Richardson
                   // level (2 rows) recovers 3 EXACTLY over Q.
                   const auto cube = [](const Rational& x) -> Result<Rational> {
-                      auto x2 = x.multiply(x);
-                      if (!x2) {
-                          return make_error<Rational>(x2.error());
-                      }
-                      return x2->multiply(x);
+                      return x.multiply(x).and_then([&](const auto& x2) -> Result<Rational> {
+                          return x2.multiply(x);
+                      });
                   };
                   auto tab = nx::richardson_derivative_exact(cube, ri(1), ri(1), 1);
                   t.expect(tab.has_value(), "exact derivative tableau builds");

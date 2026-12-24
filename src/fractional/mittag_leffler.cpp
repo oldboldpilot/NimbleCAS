@@ -297,14 +297,12 @@ auto mittag_leffler_estimate(MittagLefflerOrder order, double x) -> Result<Mitta
     if (alpha > 64.0) {
         return make_error<Value>(MathError::not_converged);
     }
-    const auto c = by_contour(order, x, radius);
-    if (!c) {
-        return make_error<Value>(c.error());
-    }
-    if (!acceptable(*c)) {
-        return make_error<Value>(MathError::not_converged);
-    }
-    return Value{c->value, c->error};
+    return by_contour(order, x, radius).and_then([&](const auto& c) -> Result<Value> {
+        if (!acceptable(c)) {
+            return make_error<Value>(MathError::not_converged);
+        }
+        return Value{c.value, c.error};
+    });
 }
 
 auto mittag_leffler(MittagLefflerOrder order, double x) -> Result<double> {

@@ -767,15 +767,7 @@ auto Library::evaluate_text(std::string_view source, int depth, const Names& nam
         if (!items) {
             return failure(MathError::syntax_error, "brackets or quotes do not match");
         }
-        List out;
-        for (const auto item : *items) {
-            auto value = evaluate_text(item, depth + 1, names);
-            if (!value) {
-                return std::unexpected(value.error());
-            }
-            out.push_back(std::move(*value));
-        }
-        return out;
+        return try_transform(*items, [&](const auto item) { return evaluate_text(item, depth + 1, names); });
     };
     if (const auto body = inside(text, '[')) {
         return evaluated(*body).transform([](List items) { return Value{std::move(items)}; });
@@ -819,25 +811,23 @@ auto Library::evaluate_text(std::string_view source, int depth, const Names& nam
                                          text | std::views::take_while(is_name_char))));
     const auto body = inside(text.substr(name.size()), '(');
     if (!name.empty() && body && (contains(name) || name.contains('.'))) {
-        const auto arguments = given(*body);
-        if (!arguments) {
-            return std::unexpected(arguments.error());
-        }
-        auto result = call(name, *arguments);
-        const bool symbolic = std::ranges::any_of(*arguments, [](const Value& v) { return v.get<Expr>().has_value(); });
-        if (result || !result.error().unfit || !symbolic || name.contains('.')) {
-            return result;
-        }
-        // f(x) with a symbol where a number is needed: an expression.
-        std::vector<Expr> parts;
-        for (const Value& argument : *arguments) {
-            const auto part = as_expression(argument);
-            if (!part) {
+        return given(*body).and_then([&](const List& arguments) -> CallResult<Value> {
+            auto result = call(name, arguments);
+            const bool symbolic = std::ranges::any_of(arguments, [](const Value& v) { return v.get<Expr>().has_value(); });
+            if (result || !result.error().unfit || !symbolic || name.contains('.')) {
                 return result;
             }
-            parts.push_back(*part);
-        }
-        return Value{Expr::apply(std::string{name}, std::move(parts))};
+            // f(x) with a symbol where a number is needed: an expression.
+            std::vector<Expr> parts;
+            for (const Value& argument : arguments) {
+                const auto part = as_expression(argument);
+                if (!part) {
+                    return result;
+                }
+                parts.push_back(*part);
+            }
+            return Value{Expr::apply(std::string{name}, std::move(parts))};
+        });
     }
     return read_expression(text).and_then([&](const Expr& e) { return evaluate_expression(e, names); });
 }
@@ -845,24 +835,20 @@ auto Library::evaluate_text(std::string_view source, int depth, const Names& nam
 auto Library::evaluate_expression(const Expr& e, const Names& names) const -> CallResult<Value> {
     // The tree with every call and every bound name replaced.
     const auto rebuilt = [this, &names](const std::vector<Expr>& parts) -> CallResult<std::vector<Expr>> {
-        std::vector<Expr> out;
-        for (const Expr& part : parts) {
-            const auto value = evaluate_expression(part, names);
-            if (!value) {
-                return std::unexpected(value.error());
-            }
-            const auto one = as_expression(*value);
-            if (!one && !value->get<BigRational>()) {
-                return failure(MathError::domain_error,
-                               std::format("{} cannot be part of an expression", value->kind()));
-            }
-            if (!one) {
-                return failure(MathError::overflow,
-                               std::format("{} cannot be part of an expression", value->to_string().substr(0, 80)));
-            }
-            out.push_back(*one);
-        }
-        return out;
+        return try_transform(parts, [&](const Expr& part) {
+            return evaluate_expression(part, names).and_then([](const Value& value) -> CallResult<Expr> {
+                const auto one = as_expression(value);
+                if (!one && !value.get<BigRational>()) {
+                    return failure(MathError::domain_error,
+                                   std::format("{} cannot be part of an expression", value.kind()));
+                }
+                if (!one) {
+                    return failure(MathError::overflow,
+                                   std::format("{} cannot be part of an expression", value.to_string().substr(0, 80)));
+                }
+                return *one;
+            });
+        });
     };
     const auto finish = [](const Expr& whole) -> CallResult<Value> {
         const auto simple = simplify(whole);

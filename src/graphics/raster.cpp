@@ -616,29 +616,27 @@ auto rasterize(const Scene& scene, double scale) -> Result<Bitmap> {
     if (!(scale >= 0.1 && scale <= 8.0)) {
         return make_error<Bitmap>(MathError::domain_error);
     }
-    const auto list = flatten(scene);
-    if (!list) {
-        return make_error<Bitmap>(list.error());
-    }
-    const auto side = [scale](std::int64_t hundredths) {
-        return static_cast<std::size_t>(std::max(1.0, std::floor(static_cast<double>(hundredths) * scale / 100.0 + 0.5)));
-    };
-    const std::size_t width = side(list->width);
-    const std::size_t height = side(list->height);
-    if (width > kMaxBitmapPixels / height) {
-        return make_error<Bitmap>(MathError::not_implemented);
-    }
-    Canvas canvas{{width, height, std::vector<Color>(width * height, list->background.value_or(Color{0, 0, 0, 0}))}};
-    for (const Item& item : list->items) {
-        if (const auto path = get_ref<PathItem>(item)) {
-            draw_path(canvas, path->get(), scale);
-        } else if (const auto text = get_ref<TextItem>(item)) {
-            draw_text(canvas, text->get(), scale);
-        } else {
-            draw_image(canvas, std::get<ImageItem>(item), scale);
+    return flatten(scene).and_then([&](const auto& list) -> Result<Bitmap> {
+        const auto side = [scale](std::int64_t hundredths) {
+            return static_cast<std::size_t>(std::max(1.0, std::floor(static_cast<double>(hundredths) * scale / 100.0 + 0.5)));
+        };
+        const std::size_t width = side(list.width);
+        const std::size_t height = side(list.height);
+        if (width > kMaxBitmapPixels / height) {
+            return make_error<Bitmap>(MathError::not_implemented);
         }
-    }
-    return std::move(canvas.bitmap);
+        Canvas canvas{{width, height, std::vector<Color>(width * height, list.background.value_or(Color{0, 0, 0, 0}))}};
+        for (const Item& item : list.items) {
+            if (const auto path = get_ref<PathItem>(item)) {
+                draw_path(canvas, path->get(), scale);
+            } else if (const auto text = get_ref<TextItem>(item)) {
+                draw_text(canvas, text->get(), scale);
+            } else {
+                draw_image(canvas, std::get<ImageItem>(item), scale);
+            }
+        }
+        return std::move(canvas.bitmap);
+    });
 }
 
 auto to_png(const Scene& scene, double scale) -> Result<std::string> {

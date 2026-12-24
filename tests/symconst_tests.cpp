@@ -13,14 +13,18 @@ using nimblecas::Expr;
 using nimblecas::MathError;
 using nimblecas::testing::TestContext;
 using nimblecas::testing::TestSuite;
+using nimblecas::Result;
 
 namespace {
+
+// The fallback is no right answer, so a check that meets it fails.
+auto expr_ratio(std::int64_t n, std::int64_t d) -> Expr { return Expr::rational(n, d).value_or(Expr::symbol("missing")); }
 
 // Absolute-error comparison for the rounded numeric-bridge values. 1e-9 is far coarser
 // than the ~29 significant digits evaluate_constant_double carries, so it only guards
 // against a wrong constant or a broken operator, never against last-ULP rounding.
-[[nodiscard]] auto near(double actual, double expected) -> bool {
-    return std::abs(actual - expected) < 1e-9;
+[[nodiscard]] auto near(const Result<double>& actual, double expected) -> bool {
+    return actual.transform([&](double value) { return std::abs(value - expected) < 1e-9; }).value_or(false);
 }
 
 // Reference values (IEEE double) of the four constants.
@@ -61,43 +65,42 @@ auto main() -> int {
         .test("numeric_bridge_single_leaves",
               [](TestContext& t) {
                   // pi ~ 3.14159..., e ~ 2.71828..., phi ~ 1.61803..., gamma ~ 0.57721...
-                  t.expect(near(nimblecas::evaluate_constant_double(nimblecas::pi()).value(), kPi),
+                  t.expect(near(nimblecas::evaluate_constant_double(nimblecas::pi()), kPi),
                            "pi ~ 3.14159265");
-                  t.expect(near(nimblecas::evaluate_constant_double(nimblecas::e()).value(), kE),
+                  t.expect(near(nimblecas::evaluate_constant_double(nimblecas::e()), kE),
                            "e ~ 2.71828183");
-                  t.expect(near(nimblecas::evaluate_constant_double(nimblecas::golden_ratio()).value(),
+                  t.expect(near(nimblecas::evaluate_constant_double(nimblecas::golden_ratio()),
                                 kPhi),
                            "phi ~ 1.61803399");
-                  t.expect(near(nimblecas::evaluate_constant_double(nimblecas::euler_gamma()).value(),
+                  t.expect(near(nimblecas::evaluate_constant_double(nimblecas::euler_gamma()),
                                 kGamma),
                            "gamma ~ 0.57721566");
                   // The BigFloat path (evaluate_constant at an explicit precision) agrees.
                   auto bf = nimblecas::evaluate_constant(nimblecas::pi(), 128);
-                  t.expect(bf.has_value() && near(bf.value().to_double(), kPi),
-                           "evaluate_constant(pi, 128) ~ 3.14159265");
+                  t.expect_that(bf, [&](const auto& value) { return near(value.to_double(), kPi); }, "evaluate_constant(pi, 128) ~ 3.14159265");
               })
         .test("numeric_bridge_compound",
               [](TestContext& t) {
                   // 2 * pi
                   const Expr two_pi = Expr::product({Expr::integer(2), nimblecas::pi()});
-                  t.expect(near(nimblecas::evaluate_constant_double(two_pi).value(), 2.0 * kPi),
+                  t.expect(near(nimblecas::evaluate_constant_double(two_pi), 2.0 * kPi),
                            "2*pi ~ 6.28318531");
                   // pi^2 (integer power)
                   const Expr pi_sq = Expr::power(nimblecas::pi(), Expr::integer(2));
-                  t.expect(near(nimblecas::evaluate_constant_double(pi_sq).value(), kPi * kPi),
+                  t.expect(near(nimblecas::evaluate_constant_double(pi_sq), kPi * kPi),
                            "pi^2 ~ 9.86960440");
                   // pi^(-1) (negative integer power -> reciprocal)
                   const Expr inv_pi = Expr::power(nimblecas::pi(), Expr::integer(-1));
-                  t.expect(near(nimblecas::evaluate_constant_double(inv_pi).value(), 1.0 / kPi),
+                  t.expect(near(nimblecas::evaluate_constant_double(inv_pi), 1.0 / kPi),
                            "pi^-1 ~ 0.31830989");
                   // (1/2) * pi with an exact rational literal
                   const Expr half_pi =
-                      Expr::product({Expr::rational(1, 2).value(), nimblecas::pi()});
-                  t.expect(near(nimblecas::evaluate_constant_double(half_pi).value(), kPi / 2.0),
+                      Expr::product({expr_ratio(1, 2), nimblecas::pi()});
+                  t.expect(near(nimblecas::evaluate_constant_double(half_pi), kPi / 2.0),
                            "(1/2)*pi ~ 1.57079633");
                   // e + phi mixes two different constants under addition
                   const Expr e_plus_phi = Expr::sum({nimblecas::e(), nimblecas::golden_ratio()});
-                  t.expect(near(nimblecas::evaluate_constant_double(e_plus_phi).value(), kE + kPhi),
+                  t.expect(near(nimblecas::evaluate_constant_double(e_plus_phi), kE + kPhi),
                            "e + phi ~ 4.33631582");
               })
         .test("diff_of_constant_is_zero",
@@ -105,20 +108,18 @@ auto main() -> int {
                   // A constant leaf is free of every variable, so d(pi)/dx = 0 falls straight
                   // out of the existing differentiation engine with no special-casing.
                   auto d_pi = nimblecas::differentiate(nimblecas::pi(), "x");
-                  t.expect(d_pi.has_value() && d_pi.value().is_equivalent_to(Expr::integer(0)),
-                           "d(pi)/dx = 0");
+                  t.expect_that(d_pi, [&](const auto& value) { return value.is_equivalent_to(Expr::integer(0)); }, "d(pi)/dx = 0");
                   // d(x*e)/dx = e (the constant factor is carried through unchanged).
                   auto d_xe = nimblecas::differentiate(
                       Expr::product({Expr::symbol("x"), nimblecas::e()}), "x");
-                  t.expect(d_xe.has_value() && d_xe.value().is_equivalent_to(nimblecas::e()),
-                           "d(x*e)/dx = e");
+                  t.expect_that(d_xe, [&](const auto& value) { return value.is_equivalent_to(nimblecas::e()); }, "d(x*e)/dx = e");
               })
         .test("reserved_name_and_errors",
               [](TestContext& t) {
                   // Documented aliasing caveat: a user symbol spelled "pi" IS the constant pi.
                   t.expect(nimblecas::is_named_constant(Expr::symbol("pi")),
                            "Expr::symbol(\"pi\") aliases the constant");
-                  t.expect(near(nimblecas::evaluate_constant_double(Expr::symbol("pi")).value(), kPi),
+                  t.expect(near(nimblecas::evaluate_constant_double(Expr::symbol("pi")), kPi),
                            "Expr::symbol(\"pi\") evaluates to 3.14159265");
                   // A free variable has no numeric value.
                   t.expect(nimblecas::evaluate_constant(Expr::symbol("x"), 64) ==
@@ -130,7 +131,7 @@ auto main() -> int {
                            "sin(pi) -> not_implemented");
                   // A non-integer (rational) exponent is not numerically tractable here.
                   t.expect(nimblecas::evaluate_constant(
-                                   Expr::power(nimblecas::pi(), Expr::rational(1, 2).value()), 64)
+                                   Expr::power(nimblecas::pi(), expr_ratio(1, 2)), 64)
                                     == std::unexpected(MathError::not_implemented),
                            "pi^(1/2) -> not_implemented");
                   // Non-positive precision is a domain error.

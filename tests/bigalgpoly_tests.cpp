@@ -62,16 +62,9 @@ auto poly_x2_minus_2() -> BigRationalPoly { return poly({-2, 0, 1}); }
 // from_coeffs. Returns Result so callers can guard on failure.
 auto apoly(const BigNumberField& f, const std::vector<BigRationalPoly>& residues)
     -> Result<BigAlgebraicPoly> {
-    std::vector<BigAlgebraicNumber> cs;
-    cs.reserve(residues.size());
-    for (const BigRationalPoly& r : residues) {
-        auto e = f.from_poly(r);
-        if (!e) {
-            return make_error<BigAlgebraicPoly>(e.error());
-        }
-        cs.push_back(std::move(*e));
-    }
-    return BigAlgebraicPoly::from_coeffs(f, std::move(cs));
+    return nimblecas::try_transform(residues, [&](const BigRationalPoly& r) { return f.from_poly(r); }).and_then([&](const std::vector<BigAlgebraicNumber>& cs) {
+        return BigAlgebraicPoly::from_coeffs(f, cs);
+    });
 }
 
 // The decimal literal "10000000000" is 10^10; -2e20 = -2*(10^10)^2 overflows int64.

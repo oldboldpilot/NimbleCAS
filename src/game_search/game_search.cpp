@@ -176,18 +176,17 @@ private:
         const Window window = absolute.seen(turn);
         std::optional<Found> best = std::move(floor);
         bool proven = !best || best->proven;
-        for (const GameMove move : moves) {
+        return try_find_first(moves, [&](const GameMove move) -> Result<std::optional<bool>> {
             const GamePosition next = game_.play(p, move);
             const std::int64_t reached =
                 best ? std::max(window.low, seen_by(turn, best->value)) : window.low;
             if (method_ != Method::exhaustive && best && reached >= window.high) {
-                break;
+                return true;
             }
             const Window open = method_ == Method::exhaustive ? Window{}
                                                               : Window{reached, window.high};
             const bool ask = method_ == Method::scout && best && open.low + 1 < open.high;
-            const auto step =
-                child(next, (ask ? Window{open.low, open.low + 1} : open).seen(turn))
+            return child(next, (ask ? Window{open.low, open.low + 1} : open).seen(turn))
                     .and_then([&](Found found) -> Result<Found> {
                         const std::int64_t v = seen_by(turn, found.value);
                         // Better, but how much better was not asked.
@@ -201,13 +200,11 @@ private:
                             found.line.insert(found.line.begin(), move);
                             best = std::move(found);
                         }
-                    });
-            if (!step) {
-                return std::unexpected(step.error());
-            }
-        }
-        best->proven = proven;  // the caller passes a floor or at least one move
-        return *std::move(best);
+                    }).and_then([&]() -> Result<std::optional<bool>> { return {}; });
+        }).and_then([&](const auto&) -> Result<Found> {
+            best->proven = proven;  // the caller passes a floor or at least one move
+            return *std::move(best);
+        });
     }
 
     [[nodiscard]] auto ordered(const GamePosition& p, std::vector<GameMove> moves,
@@ -495,23 +492,21 @@ private:
                 BigRational sum = BigRational::from_int(0);
                 BigRational total = BigRational::from_int(0);
                 bool proven = true;
-                for (const ChanceOutcome& c : outcomes) {
+                return try_for_each(outcomes, [&](const ChanceOutcome& c) -> Result<void> {
                     const BigRational weight = BigRational::from_int(c.weight);
-                    const auto step = visit(game_.play(p, c.move), depth - 1)
+                    return visit(game_.play(p, c.move), depth - 1)
                                           .transform([&](const ExpectedGameValue& v) {
                                               sum = sum.add(v.value.multiply(weight));
                                               total = total.add(weight);
                                               proven = proven && v.proven;
                                           });
-                    if (!step) {
-                        return std::unexpected(step.error());
-                    }
-                }
-                return sum.divide(total).transform([&](BigRational mean) {
-                    return ExpectedGameValue{.value = std::move(mean),
-                                             .move = std::nullopt,
-                                             .proven = proven,
-                                             .nodes = nodes_};
+                }).and_then([&]() -> Result<ExpectedGameValue> {
+                    return sum.divide(total).transform([&](BigRational mean) {
+                        return ExpectedGameValue{.value = std::move(mean),
+                                                 .move = std::nullopt,
+                                                 .proven = proven,
+                                                 .nodes = nodes_};
+                    });
                 });
             });
     }
@@ -522,9 +517,8 @@ private:
             [&](const std::vector<GameMove>& moves) -> Result<ExpectedGameValue> {
                 std::optional<ExpectedGameValue> best;
                 bool proven = true;
-                for (const GameMove move : moves) {
-                    const auto step =
-                        visit(game_.play(p, move), depth - 1).transform([&](ExpectedGameValue v) {
+                return try_for_each(moves, [&](const GameMove move) -> Result<void> {
+                    return visit(game_.play(p, move), depth - 1).transform([&](ExpectedGameValue v) {
                             proven = proven && v.proven;
                             if (!best || (turn == PlayerTurn::maximizer ? v.value > best->value
                                                                         : v.value < best->value)) {
@@ -532,12 +526,10 @@ private:
                                 best->move = move;
                             }
                         });
-                    if (!step) {
-                        return std::unexpected(step.error());
-                    }
-                }
-                best->proven = proven;  // there was at least one move
-                return *std::move(best);
+                }).and_then([&]() -> Result<ExpectedGameValue> {
+                    best->proven = proven;  // there was at least one move
+                    return *std::move(best);
+                });
             });
     }
 

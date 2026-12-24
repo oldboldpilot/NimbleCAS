@@ -150,7 +150,9 @@ auto connections(TestContext& t) -> void {
         const auto there = cr3bp_transition(first->state, join->departure.phase, kMu);
         PeriodicOrbit moved = *first;
         moved.state = there->state;
-        moved.monodromy = cr3bp_transition(moved.state, moved.period, kMu)->transition;
+        t.with(cr3bp_transition(moved.state, moved.period, kMu), "cr3bp_transition gives a value", [&](const auto& value) {
+            moved.monodromy = value.transition;
+        });
         double nearest = 1.0;
         for (const double offset : {-1e-4, 1e-4}) {
             const auto met = manifold_section(moved, kMu, Manifold::unstable, offset, 1, SectionAxis::x, 1.0 - kMu);

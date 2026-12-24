@@ -44,6 +44,7 @@ using nimblecas::testing::TestContext;
 using nimblecas::testing::TestSuite;
 using nimblecas::tf_to_ss;
 using nimblecas::TransferFunction;
+using nimblecas::Result;
 
 namespace {
 
@@ -51,7 +52,7 @@ namespace {
     return Rational::from_int(v);
 }
 [[nodiscard]] auto rq(std::int64_t n, std::int64_t d) -> Rational {
-    return Rational::make(n, d).value();
+    return Rational::make(n, d).value_or(Rational::from_int(-987654321));
 }
 
 // A RationalPoly from integer coefficients, ascending (index i is the coeff of x^i).
@@ -75,8 +76,8 @@ namespace {
     return RationalPoly::from_coeffs(std::move(r));
 }
 
-[[nodiscard]] auto TF(RationalPoly num, RationalPoly den) -> TransferFunction {
-    return TransferFunction::make(std::move(num), std::move(den)).value();
+[[nodiscard]] auto TF(RationalPoly num, RationalPoly den) -> Result<TransferFunction> {
+    return TransferFunction::make(std::move(num), std::move(den));
 }
 
 // A Matrix from integer rows (low-index row first).
@@ -91,7 +92,7 @@ namespace {
         }
         r.push_back(std::move(rr));
     }
-    return Matrix::from_rows(std::move(r)).value();
+    return Matrix::from_rows(std::move(r)).value_or(Matrix::zero(0, 0));
 }
 
 }  // namespace
@@ -101,83 +102,89 @@ auto main() -> int {
         .test("poles_second_order_rational",
               [](TestContext& t) {
                   // H = 1/(s^2 + 3s + 2): poles at s = -1 and s = -2, fully rational.
-                  const auto h = TF(rp({1}), rp({2, 3, 1}));
-                  auto p = h.poles();
-                  t.expect(p.has_value(), "poles computed");
-                  if (p) {
-                      t.expect(p->fully_extracted(), "spectrum fully rational (unextracted == 0)");
-                      t.expect(p->rational.size() == 2, "two distinct rational poles");
-                      bool has_m1 = false;
-                      bool has_m2 = false;
-                      for (const auto& [value, mult] : p->rational) {
-                          if (value == ri(-1) && mult == 1) has_m1 = true;
-                          if (value == ri(-2) && mult == 1) has_m2 = true;
+                  t.with(TF(rp({1}), rp({2, 3, 1})), "TF gives a value", [&](const auto& h) {
+                      auto p = h.poles();
+                      t.expect(p.has_value(), "poles computed");
+                      if (p) {
+                          t.expect(p->fully_extracted(), "spectrum fully rational (unextracted == 0)");
+                          t.expect(p->rational.size() == 2, "two distinct rational poles");
+                          bool has_m1 = false;
+                          bool has_m2 = false;
+                          for (const auto& [value, mult] : p->rational) {
+                              if (value == ri(-1) && mult == 1) has_m1 = true;
+                              if (value == ri(-2) && mult == 1) has_m2 = true;
+                          }
+                          t.expect(has_m1 && has_m2, "poles are exactly {-1, -2}");
                       }
-                      t.expect(has_m1 && has_m2, "poles are exactly {-1, -2}");
-                  }
+                  });
               })
         .test("poles_irrational_not_fully_extracted",
               [](TestContext& t) {
                   // H = 1/(s^2 - 2): poles at +/- sqrt(2), irrational -> not extracted over Q.
-                  const auto h = TF(rp({1}), rp({-2, 0, 1}));
-                  auto p = h.poles();
-                  t.expect(p.has_value(), "poles computed");
-                  if (p) {
-                      t.expect(p->rational.empty(), "no rational poles");
-                      t.expect(!p->fully_extracted() && p->unextracted == 2,
-                               "two poles reported as not fully extracted");
-                  }
+                  t.with(TF(rp({1}), rp({-2, 0, 1})), "TF gives a value", [&](const auto& h) {
+                      auto p = h.poles();
+                      t.expect(p.has_value(), "poles computed");
+                      if (p) {
+                          t.expect(p->rational.empty(), "no rational poles");
+                          t.expect(!p->fully_extracted() && p->unextracted == 2,
+                                   "two poles reported as not fully extracted");
+                      }
+                  });
               })
         .test("dc_gain_and_properness",
               [](TestContext& t) {
                   // H = (2s + 4)/(s^2 + 3s + 2): H(0) = 4/2 = 2, strictly proper.
-                  const auto h = TF(rp({4, 2}), rp({2, 3, 1}));
-                  const auto g = h.dc_gain();
-                  t.expect(g.has_value() && g.value_or(ri(0)) == ri(2), "dc gain is 2");
-                  t.expect(h.is_proper() && h.is_strictly_proper(), "strictly proper");
-                  t.expect(h.relative_degree() == 1, "relative degree 1");
+                  t.with(TF(rp({4, 2}), rp({2, 3, 1})), "TF gives a value", [&](const auto& h) {
+                      const auto g = h.dc_gain();
+                      t.expect(g.has_value() && g.value_or(ri(0)) == ri(2), "dc gain is 2");
+                      t.expect(h.is_proper() && h.is_strictly_proper(), "strictly proper");
+                      t.expect(h.relative_degree() == 1, "relative degree 1");
+                  });
               })
         .test("tf_to_ss_then_ss_to_tf_roundtrip_strictly_proper",
               [](TestContext& t) {
                   // H = (s + 1)/(s^2 + 3s + 2). Round-trip must be exactly equivalent.
-                  const auto h = TF(rp({1, 1}), rp({2, 3, 1}));
-                  auto ss = tf_to_ss(h);
-                  t.expect(ss.has_value(), "tf_to_ss succeeds");
-                  if (ss) {
-                      t.expect(ss->n_states() == 2, "two states");
-                      auto back = ss_to_tf(*ss);
-                      t.expect(back.has_value(), "ss_to_tf succeeds");
-                      if (back) {
-                          const auto eq = h.equivalent(*back);
-                          t.expect(eq.has_value() && eq.value_or(false),
-                                   "round-trip is exactly equivalent");
+                  t.with(TF(rp({1, 1}), rp({2, 3, 1})), "TF gives a value", [&](const auto& h) {
+                      auto ss = tf_to_ss(h);
+                      t.expect(ss.has_value(), "tf_to_ss succeeds");
+                      if (ss) {
+                          t.expect(ss->n_states() == 2, "two states");
+                          auto back = ss_to_tf(*ss);
+                          t.expect(back.has_value(), "ss_to_tf succeeds");
+                          if (back) {
+                              const auto eq = h.equivalent(*back);
+                              t.expect(eq.has_value() && eq.value_or(false),
+                                       "round-trip is exactly equivalent");
+                          }
                       }
-                  }
+                  });
               })
         .test("tf_to_ss_then_ss_to_tf_roundtrip_with_feedthrough",
               [](TestContext& t) {
                   // H = (s^2 + 1)/(s^2 + 3s + 2): proper but not strictly (feedthrough D = 1).
-                  const auto h = TF(rp({1, 0, 1}), rp({2, 3, 1}));
-                  auto ss = tf_to_ss(h);
-                  t.expect(ss.has_value(), "tf_to_ss succeeds for a proper (non-strict) plant");
-                  if (ss) {
-                      t.expect(ss->d().at(0, 0) == ri(1), "feedthrough D = 1");
-                      auto back = ss_to_tf(*ss);
-                      t.expect(back.has_value(), "ss_to_tf succeeds");
-                      if (back) {
-                          const auto eq = h.equivalent(*back);
-                          t.expect(eq.has_value() && eq.value_or(false),
-                                   "round-trip is exactly equivalent");
+                  t.with(TF(rp({1, 0, 1}), rp({2, 3, 1})), "TF gives a value", [&](const auto& h) {
+                      auto ss = tf_to_ss(h);
+                      t.expect(ss.has_value(), "tf_to_ss succeeds for a proper (non-strict) plant");
+                      if (ss) {
+                          t.expect(ss->d().at(0, 0) == ri(1), "feedthrough D = 1");
+                          auto back = ss_to_tf(*ss);
+                          t.expect(back.has_value(), "ss_to_tf succeeds");
+                          if (back) {
+                              const auto eq = h.equivalent(*back);
+                              t.expect(eq.has_value() && eq.value_or(false),
+                                       "round-trip is exactly equivalent");
+                          }
                       }
-                  }
+                  });
               })
         .test("tf_to_ss_rejects_improper",
               [](TestContext& t) {
                   // deg(num) > deg(den): not realisable without differentiators.
-                  const auto h = TF(rp({0, 0, 1}), rp({1, 1}));
-                  auto ss = tf_to_ss(h);
-                  t.expect(!ss.has_value() && ss == std::unexpected(MathError::domain_error),
-                           "improper plant => domain_error");
+                  t.with(TF(rp({0, 0, 1}), rp({1, 1})), "TF gives a value", [&](const auto& h) {
+                      auto ss = tf_to_ss(h);
+                      t.expect(!ss.has_value() && ss == std::unexpected(MathError::domain_error),
+                               "improper plant => domain_error");
+                  });
               })
         .test("controllability_kalman_rank",
               [](TestContext& t) {
@@ -224,93 +231,118 @@ auto main() -> int {
         .test("routh_hurwitz_stable_vs_unstable",
               [](TestContext& t) {
                   // Stable: s^2 + 3s + 2 (roots -1, -2).
-                  const auto s1 = is_stable_continuous(TF(rp({1}), rp({2, 3, 1})));
-                  t.expect(s1.has_value() && s1.value_or(false), "s^2+3s+2 is Hurwitz-stable");
+                  t.with(TF(rp({1}), rp({2, 3, 1})), "TF gives a value", [&](const auto& value) {
+                      const auto s1 = is_stable_continuous(value);
+                      t.expect(s1.has_value() && s1.value_or(false), "s^2+3s+2 is Hurwitz-stable");
+                  });
                   // Unstable: s^2 - 1 (roots +/- 1).
-                  const auto s2 = is_stable_continuous(TF(rp({1}), rp({-1, 0, 1})));
-                  t.expect(s2.has_value() && !s2.value_or(true), "s^2-1 is not stable");
+                  t.with(TF(rp({1}), rp({-1, 0, 1})), "TF gives a value", [&](const auto& value) {
+                      const auto s2 = is_stable_continuous(value);
+                      t.expect(s2.has_value() && !s2.value_or(true), "s^2-1 is not stable");
+                  });
                   // Marginal: s^2 + 1 (roots +/- i) -> not asymptotically stable.
-                  const auto s3 = is_stable_continuous(TF(rp({1}), rp({1, 0, 1})));
-                  t.expect(s3.has_value() && !s3.value_or(true), "s^2+1 (imag axis) is not stable");
+                  t.with(TF(rp({1}), rp({1, 0, 1})), "TF gives a value", [&](const auto& value) {
+                      const auto s3 = is_stable_continuous(value);
+                      t.expect(s3.has_value() && !s3.value_or(true), "s^2+1 (imag axis) is not stable");
+                  });
               })
         .test("discrete_schur_stability",
               [](TestContext& t) {
                   // Pole at z = 1/2 (inside the unit circle): stable.
-                  const auto in = is_stable_discrete(TF(rp({1}), rpq({{-1, 2}, {1, 1}})));
-                  t.expect(in.has_value() && in.value_or(false), "pole at 1/2 is Schur-stable");
+                  t.with(TF(rp({1}), rpq({{-1, 2}, {1, 1}})), "TF gives a value", [&](const auto& value) {
+                      const auto in = is_stable_discrete(value);
+                      t.expect(in.has_value() && in.value_or(false), "pole at 1/2 is Schur-stable");
+                  });
                   // Pole at z = 2 (outside the unit circle): not stable.
-                  const auto out = is_stable_discrete(TF(rp({1}), rp({-2, 1})));
-                  t.expect(out.has_value() && !out.value_or(true), "pole at 2 is not Schur-stable");
+                  t.with(TF(rp({1}), rp({-2, 1})), "TF gives a value", [&](const auto& value) {
+                      const auto out = is_stable_discrete(value);
+                      t.expect(out.has_value() && !out.value_or(true), "pole at 2 is not Schur-stable");
+                  });
                   // Boundary pole at z = -1: not strictly inside -> not stable.
-                  const auto edge = is_stable_discrete(TF(rp({1}), rp({1, 1})));
-                  t.expect(edge.has_value() && !edge.value_or(true),
-                           "pole at -1 (unit circle) is not Schur-stable");
+                  t.with(TF(rp({1}), rp({1, 1})), "TF gives a value", [&](const auto& value) {
+                      const auto edge = is_stable_discrete(value);
+                      t.expect(edge.has_value() && !edge.value_or(true),
+                               "pole at -1 (unit circle) is not Schur-stable");
+                  });
               })
         .test("series_and_feedback_algebra",
               [](TestContext& t) {
                   // Series of 1/s and 1/(s+1) equals 1/(s^2 + s).
-                  const auto g1 = TF(rp({1}), rp({0, 1}));      // 1/s
-                  const auto g2 = TF(rp({1}), rp({1, 1}));      // 1/(s+1)
-                  auto cascade = g1.series(g2);
-                  t.expect(cascade.has_value(), "series computed");
-                  if (cascade) {
-                      const auto eq = cascade->equivalent(TF(rp({1}), rp({0, 1, 1})));
-                      t.expect(eq.has_value() && eq.value_or(false), "1/s * 1/(s+1) = 1/(s^2+s)");
-                  }
-                  // Unity negative feedback of G = 1/s: G/(1+G) = 1/(s+1).
-                  auto cl = g1.unity_feedback();
-                  t.expect(cl.has_value(), "unity feedback computed");
-                  if (cl) {
-                      const auto eq = cl->equivalent(TF(rp({1}), rp({1, 1})));
-                      t.expect(eq.has_value() && eq.value_or(false),
-                               "(1/s)/(1 + 1/s) = 1/(s+1)");
-                  }
-                  // Parallel of 1/s and 1/(s+1) = (2s+1)/(s^2+s).
-                  auto par = g1.parallel(g2);
-                  t.expect(par.has_value(), "parallel computed");
-                  if (par) {
-                      const auto eq = par->equivalent(TF(rp({1, 2}), rp({0, 1, 1})));
-                      t.expect(eq.has_value() && eq.value_or(false),
-                               "1/s + 1/(s+1) = (2s+1)/(s^2+s)");
-                  }
+                  t.with(TF(rp({1}), rp({0, 1})), "TF gives a value", [&](const auto& g1) {  // 1/s
+                      t.with(TF(rp({1}), rp({1, 1})), "TF gives a value", [&](const auto& g2) {  // 1/(s+1)
+                          auto cascade = g1.series(g2);
+                          t.expect(cascade.has_value(), "series computed");
+                          if (cascade) {
+                              t.with(TF(rp({1}), rp({0, 1, 1})), "TF gives a value", [&](const auto& value) {
+                                  const auto eq = cascade->equivalent(value);
+                                  t.expect(eq.has_value() && eq.value_or(false), "1/s * 1/(s+1) = 1/(s^2+s)");
+                              });
+                          }
+                          // Unity negative feedback of G = 1/s: G/(1+G) = 1/(s+1).
+                          auto cl = g1.unity_feedback();
+                          t.expect(cl.has_value(), "unity feedback computed");
+                          if (cl) {
+                              t.with(TF(rp({1}), rp({1, 1})), "TF gives a value", [&](const auto& value) {
+                                  const auto eq = cl->equivalent(value);
+                                  t.expect(eq.has_value() && eq.value_or(false),
+                                           "(1/s)/(1 + 1/s) = 1/(s+1)");
+                              });
+                          }
+                          // Parallel of 1/s and 1/(s+1) = (2s+1)/(s^2+s).
+                          auto par = g1.parallel(g2);
+                          t.expect(par.has_value(), "parallel computed");
+                          if (par) {
+                              t.with(TF(rp({1, 2}), rp({0, 1, 1})), "TF gives a value", [&](const auto& value) {
+                                  const auto eq = par->equivalent(value);
+                                  t.expect(eq.has_value() && eq.value_or(false),
+                                           "1/s + 1/(s+1) = (2s+1)/(s^2+s)");
+                              });
+                          }
+                      });
+                  });
               })
         .test("bode_magnitude_and_phase_numeric",
               [](TestContext& t) {
                   // H = 1/(s+1). At omega = 1: |H(i)| = 1/sqrt(2) -> -3.0103 dB, phase -45 deg.
-                  const auto h = TF(rp({1}), rp({1, 1}));
-                  const std::array<double, 1> w{1.0};
-                  const auto data = bode(h, w);
-                  t.expect(data.size() == 1, "one Bode sample");
-                  if (!data.empty()) {
-                      t.expect(std::abs(data[0].magnitude_db - (-3.010299957)) < 1e-6,
-                               "magnitude ~ -3.0103 dB at omega=1");
-                      t.expect(std::abs(data[0].phase_deg - (-45.0)) < 1e-6,
-                               "phase ~ -45 deg at omega=1");
-                  }
+                  t.with(TF(rp({1}), rp({1, 1})), "TF gives a value", [&](const auto& h) {
+                      const std::array<double, 1> w{1.0};
+                      const auto data = bode(h, w);
+                      t.expect(data.size() == 1, "one Bode sample");
+                      if (!data.empty()) {
+                          t.expect(std::abs(data[0].magnitude_db - (-3.010299957)) < 1e-6,
+                                   "magnitude ~ -3.0103 dB at omega=1");
+                          t.expect(std::abs(data[0].phase_deg - (-45.0)) < 1e-6,
+                                   "phase ~ -45 deg at omega=1");
+                      }
+                  });
               })
         .test("evaluate_exact_gaussian_rational",
               [](TestContext& t) {
                   // H = 1/(s+1) at s = i: exact value (1 - i)/2, staying in Q + Qi.
-                  const auto h = TF(rp({1}), rp({1, 1}));
-                  auto v = evaluate_exact(h, Complex::i());
-                  t.expect(v.has_value(), "exact evaluation succeeds");
-                  if (v) {
-                      t.expect(v->real() == rq(1, 2) && v->imag() == rq(-1, 2),
-                               "H(i) = 1/2 - (1/2) i exactly");
-                  }
+                  t.with(TF(rp({1}), rp({1, 1})), "TF gives a value", [&](const auto& h) {
+                      auto v = evaluate_exact(h, Complex::i());
+                      t.expect(v.has_value(), "exact evaluation succeeds");
+                      if (v) {
+                          t.expect(v->real() == rq(1, 2) && v->imag() == rq(-1, 2),
+                                   "H(i) = 1/2 - (1/2) i exactly");
+                      }
+                  });
               })
         .test("bilinear_tustin_transform",
               [](TestContext& t) {
                   // H(s) = 1/(s+1), T = 2 (=> 2/T = 1), s = (z-1)/(z+1).
                   // H(z) = (z+1)/(2z).
-                  const auto h = TF(rp({1}), rp({1, 1}));
-                  auto hz = bilinear_c2d(h, ri(2));
-                  t.expect(hz.has_value(), "bilinear transform computed");
-                  if (hz) {
-                      const auto eq = hz->equivalent(TF(rp({1, 1}), rp({0, 2})));  // (z+1)/(2z)
-                      t.expect(eq.has_value() && eq.value_or(false),
-                               "Tustin of 1/(s+1) with T=2 is (z+1)/(2z)");
-                  }
+                  t.with(TF(rp({1}), rp({1, 1})), "TF gives a value", [&](const auto& h) {
+                      auto hz = bilinear_c2d(h, ri(2));
+                      t.expect(hz.has_value(), "bilinear transform computed");
+                      if (hz) {
+                          t.with(TF(rp({1, 1}), rp({0, 2})), "TF gives a value", [&](const auto& value) {
+                              const auto eq = hz->equivalent(value);  // (z+1)/(2z)
+                              t.expect(eq.has_value() && eq.value_or(false),
+                                       "Tustin of 1/(s+1) with T=2 is (z+1)/(2z)");
+                          });
+                      }
+                  });
               })
         .test("hurwitz_determinant_agrees_with_routh",
               [](TestContext& t) {
@@ -323,11 +355,13 @@ auto main() -> int {
                       rp({8, 2, 1, 1})};  // s^3+s^2+2s+8  (unstable: a2*a1 < a0)
                   for (const auto& p : polys) {
                       const auto det_stable = is_hurwitz_stable(p);
-                      const auto routh_stable = is_stable_continuous(TF(rp({1}), p));
-                      t.expect(det_stable.has_value() && routh_stable.has_value(),
-                               "both stability tests computed");
-                      t.expect(det_stable.value_or(false) == routh_stable.value_or(true),
-                               "Hurwitz determinant verdict matches Routh-Hurwitz");
+                      t.with(TF(rp({1}), p), "TF gives a value", [&](const auto& value) {
+                          const auto routh_stable = is_stable_continuous(value);
+                          t.expect(det_stable.has_value() && routh_stable.has_value(),
+                                   "both stability tests computed");
+                          t.expect(det_stable.value_or(false) == routh_stable.value_or(true),
+                                   "Hurwitz determinant verdict matches Routh-Hurwitz");
+                      });
                   }
                   // The leading minors of a stable poly are all strictly positive.
                   auto minors = hurwitz_minors(rp({2, 3, 1}));
@@ -401,44 +435,56 @@ auto main() -> int {
         .test("nyquist_criterion_is_undefined_with_a_pole_on_the_axis",
               [](TestContext& t) {
                   // 1 / (s^2 + 1) has a pole at i, and L = -1 / (s^2 + 2) is -1 there.
-                  t.expect_error(nyquist_criterion(TF(rp({1}), rp({1, 0, 1})), std::vector<double>{0.5, 1.0, 2.0}), MathError::undefined_value, "an open-loop pole at a grid point");
-                  t.expect_error(nyquist_criterion(TF(rp({-1}), rp({2, 0, 1})), std::vector<double>{0.5, 1.0, 1.2}), MathError::undefined_value, "a closed-loop pole at a grid point");
-                  t.expect(nyquist_criterion(TF(rp({1}), rp({1, 0, 1})), std::vector<double>{0.5, 0.9, 2.0}).has_value(), "a grid beside the pole");
+                  t.with(TF(rp({1}), rp({1, 0, 1})), "TF gives a value", [&](const auto& value) {
+                      t.expect_error(nyquist_criterion(value, std::vector<double>{0.5, 1.0, 2.0}), MathError::undefined_value, "an open-loop pole at a grid point");
+                  });
+                  t.with(TF(rp({-1}), rp({2, 0, 1})), "TF gives a value", [&](const auto& value) {
+                      t.expect_error(nyquist_criterion(value, std::vector<double>{0.5, 1.0, 1.2}), MathError::undefined_value, "a closed-loop pole at a grid point");
+                  });
+                  t.expect_that(TF(rp({1}), rp({1, 0, 1})), [&](const auto& value) {
+                      return nyquist_criterion(value, std::vector<double>{0.5, 0.9, 2.0}).has_value();
+                  }, "a grid beside the pole");
               })
         .test("nyquist_criterion_simple_loop",
               [](TestContext& t) {
                   const auto grid = logspace(1e-2, 1e2, 2000);
                   // Stable loop: L = 1/(s+1). No open-loop RHP poles, no encirclement of -1.
-                  auto r1 = nyquist_criterion(TF(rp({1}), rp({1, 1})), grid);
-                  t.expect(r1.has_value(), "Nyquist result computed");
-                  if (r1) {
-                      t.expect(r1->open_loop_rhp_poles == 0 && r1->p_exact,
-                               "P = 0 (exact) for 1/(s+1)");
-                      t.expect(r1->encirclements == 0 && r1->closed_loop_stable,
-                               "no encirclement => closed loop stable");
-                  }
+                  t.with(TF(rp({1}), rp({1, 1})), "TF gives a value", [&](const auto& value) {
+                      auto r1 = nyquist_criterion(value, grid);
+                      t.expect(r1.has_value(), "Nyquist result computed");
+                      if (r1) {
+                          t.expect(r1->open_loop_rhp_poles == 0 && r1->p_exact,
+                                   "P = 0 (exact) for 1/(s+1)");
+                          t.expect(r1->encirclements == 0 && r1->closed_loop_stable,
+                                   "no encirclement => closed loop stable");
+                      }
+                  });
                   // Unstable loop: L = 16/(s+1)^3 encircles -1 (|L| = 2 at the -180 crossing).
-                  auto r2 = nyquist_criterion(TF(rp({16}), rp({1, 3, 3, 1})), grid);
-                  t.expect(r2.has_value(), "Nyquist result computed");
-                  if (r2) {
-                      t.expect(r2->encirclements != 0 && !r2->closed_loop_stable,
-                               "encirclement of -1 => closed loop unstable");
-                  }
+                  t.with(TF(rp({16}), rp({1, 3, 3, 1})), "TF gives a value", [&](const auto& value) {
+                      auto r2 = nyquist_criterion(value, grid);
+                      t.expect(r2.has_value(), "Nyquist result computed");
+                      if (r2) {
+                          t.expect(r2->encirclements != 0 && !r2->closed_loop_stable,
+                                   "encirclement of -1 => closed loop unstable");
+                      }
+                  });
               })
         .test("gain_and_phase_margins_numeric",
               [](TestContext& t) {
                   // L = 2/(s+1)^3. Known margins: GM = 4 (12.04 dB) at omega_pc = sqrt(3),
                   // PM ~ 67.64 deg at omega_gc ~ 0.7664.
                   const auto grid = logspace(1e-2, 1e2, 4000);
-                  const auto m = stability_margins(TF(rp({2}), rp({1, 3, 3, 1})), grid);
-                  t.expect(m.has_gain_margin && m.has_phase_margin, "both crossovers found");
-                  t.expect(std::abs(m.gain_margin_db - 12.0412) < 0.1,
-                           "gain margin ~ 12.04 dB");
-                  t.expect(std::abs(m.phase_crossover - 1.73205) < 0.02,
-                           "phase crossover ~ sqrt(3)");
-                  t.expect(std::abs(m.phase_margin - 67.6418) < 0.3, "phase margin ~ 67.64 deg");
-                  t.expect(std::abs(m.gain_crossover - 0.76642) < 0.01,
-                           "gain crossover ~ 0.7664");
+                  t.with(TF(rp({2}), rp({1, 3, 3, 1})), "TF gives a value", [&](const auto& value) {
+                      const auto m = stability_margins(value, grid);
+                      t.expect(m.has_gain_margin && m.has_phase_margin, "both crossovers found");
+                      t.expect(std::abs(m.gain_margin_db - 12.0412) < 0.1,
+                               "gain margin ~ 12.04 dB");
+                      t.expect(std::abs(m.phase_crossover - 1.73205) < 0.02,
+                               "phase crossover ~ sqrt(3)");
+                      t.expect(std::abs(m.phase_margin - 67.6418) < 0.3, "phase margin ~ 67.64 deg");
+                      t.expect(std::abs(m.gain_crossover - 0.76642) < 0.01,
+                               "gain crossover ~ 0.7664");
+                  });
               })
         .test("parallel_bode_matches_serial_bit_identical",
               [](TestContext& t) {
@@ -446,38 +492,39 @@ auto main() -> int {
                   // per-ω evaluations: they must equal the serial sweep element-for-element and
                   // BIT-for-BIT (same double arithmetic), regardless of thread count. Use a grid
                   // well past the parallel grain size so the parallel path is actually exercised.
-                  const auto h = TF(rp({1, 2}), rp({2, 3, 1}));  // (2s + 1)/(s^2 + 3s + 2)
-                  const auto grid = logspace(1e-3, 1e3, 5000);
+                  t.with(TF(rp({1, 2}), rp({2, 3, 1})), "TF gives a value", [&](const auto& h) {  // (2s + 1)/(s^2 + 3s + 2)
+                      const auto grid = logspace(1e-3, 1e3, 5000);
 
-                  const auto serial_b = bode(h, grid);
-                  const auto par_b = parallel_bode(h, grid);
-                  t.expect(par_b.size() == serial_b.size(),
-                           "parallel_bode size matches serial bode");
-                  bool bode_identical = par_b.size() == serial_b.size();
-                  for (std::size_t i = 0; i < par_b.size() && bode_identical; ++i) {
-                      // Exact equality: same ω order, and each field the identical double bit
-                      // pattern (NaN-free here because none of these ω hit an imaginary-axis pole).
-                      if (par_b[i].omega != serial_b[i].omega ||
-                          par_b[i].magnitude_db != serial_b[i].magnitude_db ||
-                          par_b[i].phase_deg != serial_b[i].phase_deg) {
-                          bode_identical = false;
+                      const auto serial_b = bode(h, grid);
+                      const auto par_b = parallel_bode(h, grid);
+                      t.expect(par_b.size() == serial_b.size(),
+                               "parallel_bode size matches serial bode");
+                      bool bode_identical = par_b.size() == serial_b.size();
+                      for (std::size_t i = 0; i < par_b.size() && bode_identical; ++i) {
+                          // Exact equality: same ω order, and each field the identical double bit
+                          // pattern (NaN-free here because none of these ω hit an imaginary-axis pole).
+                          if (par_b[i].omega != serial_b[i].omega ||
+                              par_b[i].magnitude_db != serial_b[i].magnitude_db ||
+                              par_b[i].phase_deg != serial_b[i].phase_deg) {
+                              bode_identical = false;
+                          }
                       }
-                  }
-                  t.expect(bode_identical, "parallel_bode == serial bode element-for-element");
+                      t.expect(bode_identical, "parallel_bode == serial bode element-for-element");
 
-                  const auto serial_n = nyquist(h, grid);
-                  const auto par_n = parallel_nyquist(h, grid);
-                  t.expect(par_n.size() == serial_n.size(),
-                           "parallel_nyquist size matches serial nyquist");
-                  bool nyq_identical = par_n.size() == serial_n.size();
-                  for (std::size_t i = 0; i < par_n.size() && nyq_identical; ++i) {
-                      if (par_n[i].omega != serial_n[i].omega ||
-                          par_n[i].re != serial_n[i].re || par_n[i].im != serial_n[i].im) {
-                          nyq_identical = false;
+                      const auto serial_n = nyquist(h, grid);
+                      const auto par_n = parallel_nyquist(h, grid);
+                      t.expect(par_n.size() == serial_n.size(),
+                               "parallel_nyquist size matches serial nyquist");
+                      bool nyq_identical = par_n.size() == serial_n.size();
+                      for (std::size_t i = 0; i < par_n.size() && nyq_identical; ++i) {
+                          if (par_n[i].omega != serial_n[i].omega ||
+                              par_n[i].re != serial_n[i].re || par_n[i].im != serial_n[i].im) {
+                              nyq_identical = false;
+                          }
                       }
-                  }
-                  t.expect(nyq_identical,
-                           "parallel_nyquist == serial nyquist element-for-element");
+                      t.expect(nyq_identical,
+                               "parallel_nyquist == serial nyquist element-for-element");
+                  });
               })
         .test("bode_shard_reduction_reconstructs_full_sweep",
               [](TestContext& t) {
@@ -485,36 +532,37 @@ auto main() -> int {
                   // must reconstruct the full serial bode sweep exactly, for any shard count
                   // (partition independence + ordering). 4001 points -> uneven blocks, so the
                   // balanced-partition arithmetic is exercised, not just clean divisions.
-                  const auto h = TF(rp({1, 2}), rp({2, 3, 1}));
-                  const auto grid = logspace(1e-2, 1e2, 4001);
-                  const auto full = bode(h, grid);
+                  t.with(TF(rp({1, 2}), rp({2, 3, 1})), "TF gives a value", [&](const auto& h) {
+                      const auto grid = logspace(1e-2, 1e2, 4001);
+                      const auto full = bode(h, grid);
 
-                  for (const std::size_t num_shards : {std::size_t{1}, std::size_t{2},
-                                                       std::size_t{3}}) {
-                      std::vector<BodePoint> reduced;
-                      reduced.reserve(full.size());
-                      for (std::size_t s = 0; s < num_shards; ++s) {
-                          const auto part = bode_shard(h, grid, s, num_shards);
-                          reduced.insert(reduced.end(), part.begin(), part.end());
-                      }
-                      t.expect(reduced.size() == full.size(),
-                               "concatenated shards cover every frequency exactly once");
-                      bool identical = reduced.size() == full.size();
-                      for (std::size_t i = 0; i < reduced.size() && identical; ++i) {
-                          if (reduced[i].omega != full[i].omega ||
-                              reduced[i].magnitude_db != full[i].magnitude_db ||
-                              reduced[i].phase_deg != full[i].phase_deg) {
-                              identical = false;
+                      for (const std::size_t num_shards : {std::size_t{1}, std::size_t{2},
+                                                           std::size_t{3}}) {
+                          std::vector<BodePoint> reduced;
+                          reduced.reserve(full.size());
+                          for (std::size_t s = 0; s < num_shards; ++s) {
+                              const auto part = bode_shard(h, grid, s, num_shards);
+                              reduced.insert(reduced.end(), part.begin(), part.end());
                           }
+                          t.expect(reduced.size() == full.size(),
+                                   "concatenated shards cover every frequency exactly once");
+                          bool identical = reduced.size() == full.size();
+                          for (std::size_t i = 0; i < reduced.size() && identical; ++i) {
+                              if (reduced[i].omega != full[i].omega ||
+                                  reduced[i].magnitude_db != full[i].magnitude_db ||
+                                  reduced[i].phase_deg != full[i].phase_deg) {
+                                  identical = false;
+                              }
+                          }
+                          t.expect(identical,
+                                   "bode_shard reduction is bit-identical to the full serial sweep");
                       }
-                      t.expect(identical,
-                               "bode_shard reduction is bit-identical to the full serial sweep");
-                  }
 
-                  // Out-of-range / empty-work shards contribute nothing.
-                  t.expect(bode_shard(h, grid, 0, 0).empty(), "num_shards == 0 => empty shard");
-                  t.expect(bode_shard(h, grid, 3, 3).empty(),
-                           "shard_index >= num_shards => empty shard");
+                      // Out-of-range / empty-work shards contribute nothing.
+                      t.expect(bode_shard(h, grid, 0, 0).empty(), "num_shards == 0 => empty shard");
+                      t.expect(bode_shard(h, grid, 3, 3).empty(),
+                               "shard_index >= num_shards => empty shard");
+                  });
               })
         .run();
 }

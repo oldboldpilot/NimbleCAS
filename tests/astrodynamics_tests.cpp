@@ -300,8 +300,8 @@ auto lambert_values(TestContext& t) -> void {
     t.expect(!lambert({7000.0, 0.0, 0.0}, {8000.0, 0.0, 0.0}, 3000.0, kMu, 0, false), "0 degrees");
     t.expect(!lambert({7000.0, 0.0, 0.0}, {0.0, 8000.0, 0.0}, -1.0, kMu, 0, false), "negative time");
     const auto fast = lambert({7000.0, 0.0, 0.0}, {0.0, 8000.0, 0.0}, 1.0, kMu, 0, false);
-    t.expect(fast && near(propagate({{7000.0, 0.0, 0.0}, fast->front().v1}, 1.0, kMu)->r,
-                          {0.0, 8000.0, 0.0}, 1e-8),
+    t.expect_that(fast, [&](const auto& got) { return propagate({{7000.0, 0.0, 0.0}, got.front().v1}, 1.0, kMu).transform([&](const auto& value) { return near(value.r,
+                          {0.0, 8000.0, 0.0}, 1e-8); }).value_or(false); },
              "a very short time of flight");
 }
 

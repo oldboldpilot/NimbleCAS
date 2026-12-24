@@ -42,10 +42,18 @@ Pi are m in [1, inf), and their values there are those from below (Im m approach
 
 ## Limits and accuracy
 
-The integrals are computed with 512-bit arithmetic by Carlson's duplication and then rounded. Where the duplication
-is not proved for R_J, that is for arguments with a negative real part, R_J is integrated from its definition by Taylor
-series, which takes up to some tens of milliseconds. So so each
-part of a result has a relative error of a few units of 2^-53. Measured against mpmath at 70 random
+The integrals are computed by Carlson's duplication and then rounded. Where the duplication is not proved for R_J, that
+is for arguments with a negative real part, R_J is integrated from its definition by Gauss rules, which takes about a
+millisecond.
+
+The first computation gives 100 right bits. Pi, E, R_G, principal values and the integrals of Bulirsch are sums whose parts
+can cancel. The bits that cancel are counted, and when fewer than 60 are left the integral is computed again with 460 right
+bits. Only when more than 400 bits cancel is the result `not_implemented`: `bulirsch_cel` for |p| above about 1e240. Of
+10000 random arguments with parts between -2 and 2, none needed the second computation, for each of Pi, the incomplete Pi,
+E, R_G and `bulirsch_cel`. With sizes between 1e-20 and 1e20, `bulirsch_cel` needed it for 4 %, the incomplete Pi for 1 %
+and the others never.
+
+So each part of a result has a relative error of a few units of 2^-53. Measured against mpmath at 70 random
 points per function, the worst relative error is 1.3e-16 over all functions except `carlson_r`, whose
 worst is 1.8e-15. Its documented bound is 1e-13.
 
@@ -58,7 +66,7 @@ than 200, or when a z_j is outside 1e-100 .. 1e100.
 |---|---|
 | `domain_error` | an argument is not finite, is outside the stated domain, or is a singular point (z = 0 for R_D, m = 1 for K, D and Pi, n = 1 for Pi), or there is no finite inverse in `inverse_jacobi` |
 | `overflow` | the value is above the range of double |
-| `not_implemented` | an argument where the algorithm is not proved to give the principal value, too many digits cancel, as for Pi with a huge complex n, or a range of `carlson_r` listed above |
+| `not_implemented` | an argument where the algorithm is not proved to give the principal value, more than 400 bits cancel, as for `bulirsch_cel` with |p| above about 1e240, or a range of `carlson_r` listed above |
 
 ## Example
 
@@ -74,16 +82,16 @@ The value is 0.8428751774062980214 - 1.078257823749821618 i.
 
 ## Tests
 
-`tests/elliptic_integrals_tests.cpp` has six suites: symmetric integrals, R_G and R_{-a}, D, complex
-Legendre integrals, Bulirsch, and refusals. The reference values are the tables of Carlson (1995) for
+`tests/elliptic_integrals_tests.cpp` has eight suites: symmetric integrals, R_G and R_{-a}, D, complex
+Legendre integrals, inverse functions of Jacobi, Bulirsch, cancellation, and refusals. The reference values are the tables of Carlson (1995) for
 the symmetric integrals, and mpmath 1.3 at 40 digits for the elliptic functions, for R_{-a}, for D, and
 for the integrals of Bulirsch (quadrature of the definitions, around the pole for a principal value).
 A value is accepted when its relative difference from the reference is at most 4e-16, or 1e-13 for
 `carlson_r`. The refusals suite checks each domain_error and not_implemented case in the table above.
 
-`tests/fuzz/elliptic_integrals_fuzz.cpp` runs six laws, 150 cases each, and passes random arguments to
+`tests/fuzz/elliptic_integrals_fuzz.cpp` runs its laws with 150 cases each, and passes random arguments to
 each public function. The laws are: the symmetry, reflection and homogeneity of the symmetric integrals,
 with 19.21.9, 19.21.10 and R_C(x, y) = R_F(x, y, y); the real integrals against adaptive quadrature of
 their definitions, and against `nimblecas.special`; the principal values by 19.21.12; Legendre's
-relation and 19.7.9; the incomplete integrals against quadrature along a segment; and the integrals of
+relation and 19.7.9; Pi beside its cut and beside its pole, down to a distance of 1e-200; the incomplete integrals against quadrature along a segment; and the integrals of
 Bulirsch against quadrature.

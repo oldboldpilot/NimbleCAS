@@ -53,7 +53,7 @@ namespace {
 }
 
 [[nodiscard]] auto rr(std::int64_t n, std::int64_t d) -> Rational {
-    return Rational::make(n, d).value();
+    return Rational::make(n, d).value_or(Rational::from_int(-987654321));
 }
 
 // Build a Matrix from integer rows.
@@ -68,12 +68,12 @@ namespace {
         }
         r.push_back(std::move(rr));
     }
-    return Matrix::from_rows(std::move(r)).value();
+    return Matrix::from_rows(std::move(r)).value_or(Matrix::zero(0, 0));
 }
 
 // Build a Matrix from Rational rows.
 [[nodiscard]] auto matq(std::vector<std::vector<Rational>> rows) -> Matrix {
-    return Matrix::from_rows(std::move(rows)).value();
+    return Matrix::from_rows(std::move(rows)).value_or(Matrix::zero(0, 0));
 }
 
 // 2^n as an int64 (n small).
@@ -83,10 +83,10 @@ namespace {
 
 // Reconstruct A^T P + P A exactly.
 [[nodiscard]] auto lyap_residual(const Matrix& a, const Matrix& p) -> Matrix {
-    const Matrix at = a.transpose().value();
-    const Matrix atp = at.multiply(p).value();
-    const Matrix pa = p.multiply(a).value();
-    return atp.add(pa).value();
+    const Matrix at = a.transpose().value_or(Matrix::zero(0, 0));
+    const Matrix atp = at.multiply(p).value_or(Matrix::zero(0, 0));
+    const Matrix pa = p.multiply(a).value_or(Matrix::zero(0, 0));
+    return atp.add(pa).value_or(Matrix::zero(0, 0));
 }
 
 }  // namespace
@@ -101,8 +101,8 @@ auto main() -> int {
                   const Matrix a = mat({{1, -2}, {3, 4}});
                   auto n1 = matrix_norm_1(a);
                   auto ninf = matrix_norm_inf(a);
-                  t.expect(n1.has_value() && n1.value() == ri(6), "||A||_1 = 6 (max col abs sum)");
-                  t.expect(ninf.has_value() && ninf.value() == ri(7),
+                  t.expect(n1.has_value() && n1 == ri(6), "||A||_1 = 6 (max col abs sum)");
+                  t.expect(ninf.has_value() && ninf == ri(7),
                            "||A||_inf = 7 (max row abs sum)");
               })
         .test("condition_1_hand_value",
@@ -358,15 +358,16 @@ auto main() -> int {
                   // verify the residual equals -Q exactly.
                   const Matrix a = mat({{-1, 1}, {0, -1}});
                   const Matrix q = Matrix::identity(2);
-                  const Matrix neg_q = q.scale(ri(-1)).value();
-                  auto p = lyapunov_solve(a, q);
-                  t.expect(p.has_value(), "Lyapunov solve succeeds for a Hurwitz A");
-                  if (p) {
-                      const Matrix residual = lyap_residual(a, *p);
-                      t.expect(residual == neg_q, "A^T P + P A == -Q exactly");
-                      const auto pd = is_positive_definite(*p);
-                      t.expect(pd.value_or(false), "the Lyapunov solution P is positive definite");
-                  }
+                  t.with(q.scale(ri(-1)), "scale gives a value", [&](const Matrix& neg_q) {
+                      auto p = lyapunov_solve(a, q);
+                      t.expect(p.has_value(), "Lyapunov solve succeeds for a Hurwitz A");
+                      if (p) {
+                          const Matrix residual = lyap_residual(a, *p);
+                          t.expect(residual == neg_q, "A^T P + P A == -Q exactly");
+                          const auto pd = is_positive_definite(*p);
+                          t.expect(pd.value_or(false), "the Lyapunov solution P is positive definite");
+                      }
+                  });
               })
         .test("lyapunov_solve_singular_rotation",
               [](TestContext& t) {
@@ -381,15 +382,19 @@ auto main() -> int {
                   // Discrete Stein A^T P A - P = -Q for a Schur-stable A = diag(1/2, 1/3).
                   const Matrix a = matq({{rr(1, 2), ri(0)}, {ri(0), rr(1, 3)}});
                   const Matrix q = Matrix::identity(2);
-                  const Matrix neg_q = q.scale(ri(-1)).value();
-                  auto p = stein_solve(a, q);
-                  t.expect(p.has_value(), "Stein solve succeeds");
-                  if (p) {
-                      const Matrix at = a.transpose().value();
-                      const Matrix atpa = at.multiply(*p).value().multiply(a).value();
-                      const Matrix residual = atpa.subtract(*p).value();
-                      t.expect(residual == neg_q, "A^T P A - P == -Q exactly");
-                  }
+                  t.with(q.scale(ri(-1)), "scale gives a value", [&](const Matrix& neg_q) {
+                      auto p = stein_solve(a, q);
+                      t.expect(p.has_value(), "Stein solve succeeds");
+                      if (p) {
+                          t.with(a.transpose(), "transpose gives a value", [&](const Matrix& at) {
+                              t.with(at.multiply(*p) * a, "the product gives a value", [&](const Matrix& atpa) {
+                                  t.with(atpa.subtract(*p), "subtract gives a value", [&](const Matrix& residual) {
+                                      t.expect(residual == neg_q, "A^T P A - P == -Q exactly");
+                                  });
+                              });
+                          });
+                      }
+                  });
               })
         // --- Sylvester positive-definiteness --------------------------------
         .test("is_positive_definite_sylvester",

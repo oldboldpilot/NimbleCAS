@@ -221,11 +221,11 @@ auto main() -> int {
     return fuzz::Suite("fuzz: nimblecas.risch", 200)
         .function("risch_integrate", law_integrate, trees())
         .function("integral_class", law_integrate, trees())
-        .function("exponential", law_exponential, codes(), small)
-        .function("special_functions", law_special, small, small)
-        .function("rational", law_rational, codes(), codes())
-        .function("numerator", law_rational_quadratic, codes(), small, small, small)
-        .function("algebraic", law_algebraic, codes(), small, small)
+        .law("polynomial_times_exponential", law_exponential, codes(), small)
+        .law("special_integrands", law_special, small, small)
+        .law("rational_integrand", law_rational, codes(), codes())
+        .law("quadratic_denominator_is_never_refused", law_rational_quadratic, codes(), small, small, small)
+        .law("root_of_quadratic_is_never_refused", law_algebraic, codes(), small, small)
         .function("solve_rde", law_rde, codes(), codes())
         .run();
 }

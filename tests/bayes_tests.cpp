@@ -15,8 +15,8 @@ using nimblecas::testing::TestSuite;
 
 namespace {
 
-auto close(double a, double b, double tolerance = 1e-10) -> bool {
-    return std::abs(a - b) <= tolerance * std::abs(b) + 1e-12;
+auto close(const Result<double>& a, double b, double tolerance = 1e-10) -> bool {
+    return a.transform([&](double value) { return std::abs(value - b) <= tolerance * std::abs(b) + 1e-12; }).value_or(false);
 }
 
 const std::vector<double> kData{1.2, 0.4, 2.5, 1.9, 0.7};
@@ -28,75 +28,83 @@ auto main() -> int {
     return TestSuite("nimblecas.bayes")
         .test("beta_binomial",
               [](TestContext& t) {
-                  const auto post = beta_binomial_posterior({2, 3}, 7, 20).value();
-                  t.expect(post.a == 9 && post.b == 16, "posterior");
-                  const auto i = beta_credible_interval({9, 17}, 0.95).value();
-                  t.expect(close(i.lower, 0.17971682058365537) &&
-                               close(i.upper, 0.5350007174973723),
-                           "interval");
-                  t.expect(close(beta_binomial_log_marginal({2, 3}, 7, 20).value(),
+                  t.with(beta_binomial_posterior({2, 3}, 7, 20), "beta_binomial_posterior gives a value", [&](const auto& post) {
+                      t.expect(post.a == 9 && post.b == 16, "posterior");
+                  });
+                  t.with(beta_credible_interval({9, 17}, 0.95), "beta_credible_interval gives a value", [&](const auto& i) {
+                      t.expect(close(i.lower, 0.17971682058365537) &&
+                                   close(i.upper, 0.5350007174973723),
+                               "interval");
+                  });
+                  t.expect(close(beta_binomial_log_marginal({2, 3}, 7, 20),
                                  -2.5376572151735277),
                            "marginal");
-                  const auto p = beta_binomial_predictive({9, 17}, 4).value();
-                  t.expect(close(p[0], 0.2039914108879627) && close(p[4], 0.020841227737779442),
-                           "predictive");
+                  t.with(beta_binomial_predictive({9, 17}, 4), "beta_binomial_predictive gives a value", [&](const auto& p) {
+                      t.expect(close(p[0], 0.2039914108879627) && close(p[4], 0.020841227737779442),
+                               "predictive");
+                  });
                   t.expect(!beta_binomial_posterior({0, 1}, 0, 1) &&
                                !beta_binomial_posterior({1, 1}, 2, 1),
                            "domain");
               })
         .test("gamma_families",
               [](TestContext& t) {
-                  const auto post = gamma_poisson_posterior({2, 1.5}, kCounts).value();
-                  t.expect(post.shape == 16 && post.rate == 6.5, "Poisson posterior");
-                  t.expect(close(gamma_poisson_log_marginal({2, 1.5}, kCounts).value(),
-                                 -11.689085453287476),
-                           "Poisson marginal");
-                  t.expect(close(gamma_poisson_predictive(post, 3).value(), 0.1959475603246316),
-                           "negative binomial");
-                  const auto e = gamma_exponential_posterior({2, 1.5}, kData).value();
-                  t.expect(e.shape == 7 && close(e.rate, 8.2), "exponential posterior");
-                  t.expect(close(gamma_exponential_log_marginal({2, 1.5}, kData).value(),
-                                 -7.338757651665022),
-                           "exponential marginal");
-                  t.expect(close(gamma_exponential_predictive(e, 0.8).value(),
-                                 0.40537310471888416),
-                           "Lomax");
-                  const auto i = gamma_credible_interval(e, 0.9).value();
-                  t.expect(close(i.lower, 0.4006482551091062) &&
-                               close(i.upper, 1.444194591758572),
-                           "interval");
+                  t.with(gamma_poisson_posterior({2, 1.5}, kCounts), "gamma_poisson_posterior gives a value", [&](const auto& post) {
+                      t.expect(post.shape == 16 && post.rate == 6.5, "Poisson posterior");
+                      t.expect(close(gamma_poisson_log_marginal({2, 1.5}, kCounts),
+                                     -11.689085453287476),
+                               "Poisson marginal");
+                      t.expect(close(gamma_poisson_predictive(post, 3), 0.1959475603246316),
+                               "negative binomial");
+                  });
+                  t.with(gamma_exponential_posterior({2, 1.5}, kData), "gamma_exponential_posterior gives a value", [&](const auto& e) {
+                      t.expect(e.shape == 7 && close(e.rate, 8.2), "exponential posterior");
+                      t.expect(close(gamma_exponential_log_marginal({2, 1.5}, kData),
+                                     -7.338757651665022),
+                               "exponential marginal");
+                      t.expect(close(gamma_exponential_predictive(e, 0.8),
+                                     0.40537310471888416),
+                               "Lomax");
+                      t.with(gamma_credible_interval(e, 0.9), "gamma_credible_interval gives a value", [&](const auto& i) {
+                          t.expect(close(i.lower, 0.4006482551091062) &&
+                                       close(i.upper, 1.444194591758572),
+                                   "interval");
+                      });
+                  });
               })
         .test("normal_families",
               [](TestContext& t) {
-                  t.expect(close(normal_mean_log_marginal({1, 0.5}, 2.0, kData).value(),
+                  t.expect(close(normal_mean_log_marginal({1, 0.5}, 2.0, kData),
                                  -7.540247947753612),
                            "known variance marginal");
-                  const auto m = normal_mean_posterior({1, 0.5}, 2.0, kData).value();
-                  // precision 1/0.5 + 5/2 = 4.5
-                  t.expect(close(m.variance, 1 / 4.5) && close(m.mean, (2 + 6.7 / 2) / 4.5),
-                           "posterior");
-                  t.expect(close(normal_mean_predictive(m, 2.0)->variance, 2 + 1 / 4.5),
-                           "predictive");
+                  t.with(normal_mean_posterior({1, 0.5}, 2.0, kData), "normal_mean_posterior gives a value", [&](const auto& m) {
+                      // precision 1/0.5 + 5/2 = 4.5
+                      t.expect(close(m.variance, 1 / 4.5) && close(m.mean, (2 + 6.7 / 2) / 4.5),
+                               "posterior");
+                      t.expect_that(normal_mean_predictive(m, 2.0), [&](const auto& value) { return close(value.variance, 2 + 1 / 4.5); }, "predictive");
+                  });
                   const NormalInverseGamma prior{0.5, 2, 3, 4};
-                  t.expect(close(normal_inverse_gamma_log_marginal(prior, kData).value(),
+                  t.expect(close(normal_inverse_gamma_log_marginal(prior, kData),
                                  -7.643027046553074),
                            "multivariate t");
-                  const auto p = normal_inverse_gamma_posterior(prior, kData).value();
-                  t.expect(close(p.mean, 1.1) && p.kappa == 7 && p.shape == 5.5 &&
-                               close(p.scale, 5.99),
-                           "normal inverse gamma");
-                  const auto s = normal_inverse_gamma_predictive(p).value();
-                  const auto i = student_credible_interval(s, 0.95).value();
-                  t.expect(close(i.lower, -1.3555294905578092) &&
-                               close(i.upper, 3.5555294905578094),
-                           "Student interval");
-                  t.expect(close(normal_inverse_gamma_mean(p)->scale,
-                                 std::sqrt(5.99 / 5.5 / 7)),
-                           "mean marginal");
-                  const auto n = normal_credible_interval({1, 4}, 0.99).value();
-                  t.expect(close(n.lower, -4.151658607097802) &&
-                               close(n.upper, 6.151658607097801),
-                           "normal interval");
+                  t.with(normal_inverse_gamma_posterior(prior, kData), "normal_inverse_gamma_posterior gives a value", [&](const auto& p) {
+                      t.expect(close(p.mean, 1.1) && p.kappa == 7 && p.shape == 5.5 &&
+                                   close(p.scale, 5.99),
+                               "normal inverse gamma");
+                      t.with(normal_inverse_gamma_predictive(p), "normal_inverse_gamma_predictive gives a value", [&](const auto& s) {
+                          t.with(student_credible_interval(s, 0.95), "student_credible_interval gives a value", [&](const auto& i) {
+                              t.expect(close(i.lower, -1.3555294905578092) &&
+                                           close(i.upper, 3.5555294905578094),
+                                       "Student interval");
+                          });
+                      });
+                      t.expect_that(normal_inverse_gamma_mean(p), [&](const auto& value) { return close(value.scale, std::sqrt(5.99 / 5.5 / 7)); }, "mean marginal");
+                  });
+                  t.with(normal_credible_interval({1, 4}, 0.99), "normal_credible_interval gives a value", [&](const auto& n) {
+                      t.expect(close(n.lower, -4.151658607097802) &&
+                                   close(n.upper, 6.151658607097801),
+                               "normal interval");
+                  });
               })
         .test("large_parameters",
               [](TestContext& t) {
@@ -130,10 +138,10 @@ auto main() -> int {
               [](TestContext& t) {
                   const std::vector<double> prior{1, 2, 0.5};
                   const std::vector<std::int64_t> counts{2, 3, 1};
-                  t.expect(dirichlet_multinomial_posterior(prior, counts).value() ==
+                  t.expect(dirichlet_multinomial_posterior(prior, counts) ==
                                std::vector<double>{3, 5, 1.5},
                            "posterior");
-                  t.expect(close(dirichlet_multinomial_log_marginal(prior, counts).value(),
+                  t.expect(close(dirichlet_multinomial_log_marginal(prior, counts),
                                  -3.215961425880147),
                            "marginal");
               })

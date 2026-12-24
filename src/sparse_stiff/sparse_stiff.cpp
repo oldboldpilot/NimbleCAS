@@ -58,10 +58,7 @@ public:
     auto slope(double t, std::span<const double> y) -> Result<Vector> {
         Vector k(y.size());
         ++statistics.evaluations;
-        if (const auto done = f_(t, y, k); !done) {
-            return std::unexpected(done.error());
-        }
-        return finite(k) ? Result<Vector>{std::move(k)} : make_error<Vector>(MathError::domain_error);
+        return f_(t, y, k).and_then([&]() -> Result<Vector> { return finite(k) ? Result<Vector>{std::move(k)} : make_error<Vector>(MathError::domain_error); });
     }
     auto refresh(double t, const Vector& y, const Vector& k) -> Result<void> {
         ++statistics.jacobians;
@@ -71,14 +68,13 @@ public:
                                    : differences_.evaluate([&](std::span<const double> x, std::span<double> fx) { return f_(t, x, fx); }, y, k,
                                                            std::max(1e-3, options_.absolute / std::max(options_.relative, 1e-12)));
         statistics.evaluations += options_.jacobian ? 0 : differences_.groups();
-        if (!j) {
-            return std::unexpected(j.error());
-        }
-        if (j->rows.size() != y.size()) {
-            return make_error<void>(MathError::domain_error);
-        }
-        jacobian_ = std::move(*j);
-        return {};
+        return std::move(j).and_then([&](auto j) -> Result<void> {
+            if (j.rows.size() != y.size()) {
+                return make_error<void>(MathError::domain_error);
+            }
+            jacobian_ = std::move(j);
+            return {};
+        });
     }
     [[nodiscard]] auto fresh() const -> bool { return fresh_; }
     auto aged() -> void { fresh_ = false; }
@@ -91,71 +87,68 @@ public:
     };
     // Nothing when a stage has no solution within reach.
     auto step(double t, double h, const Vector& y, const Vector& k0) -> Result<std::optional<Trial>> {
-        if (!lu_ || std::abs(h / matrix_step_ - 1.0) > 0.2) {
-            if (const auto done = factorize(h); !done) {
-                return std::unexpected(done.error());
-            }
-        }
-        // The matrix belongs to another step nearby: this makes up for most of it.
-        const double relaxation = 2.0 / (1.0 + h / matrix_step_);
-        std::vector<Vector> k{k0};
-        Trial trial;
-        for (const auto& [row, node] : std::views::zip(kTableau, kNodes)) {
-            Vector base = y;
-            for (const auto& [a, slope_before] : std::views::zip(row, k)) {
-                add(base, h * a, slope_before);
-            }
-            Vector z = base;
-            add(z, h * kGamma, k.back());
-            double before = 0.0;
-            bool solved = false;
-            for (int round = 0; round < 8 && !solved; ++round) {
-                const auto value = slope(t + node * h, z);
-                if (!value) {
+        return ((!lu_ || std::abs(h / matrix_step_ - 1.0) > 0.2) ? factorize(h) : Result<void>{}).and_then([&]() -> Result<std::optional<Trial>> {
+            // The matrix belongs to another step nearby: this makes up for most of it.
+            const double relaxation = 2.0 / (1.0 + h / matrix_step_);
+            std::vector<Vector> k{k0};
+            Trial trial;
+            for (const auto& [row, node] : std::views::zip(kTableau, kNodes)) {
+                Vector base = y;
+                for (const auto& [a, slope_before] : std::views::zip(row, k)) {
+                    add(base, h * a, slope_before);
+                }
+                Vector z = base;
+                add(z, h * kGamma, k.back());
+                double before = 0.0;
+                bool solved = false;
+                for (int round = 0; round < 8 && !solved; ++round) {
+                    const auto value = slope(t + node * h, z);
+                    if (!value) {
+                        return std::nullopt;
+                    }
+                    Vector miss = base;
+                    add(miss, h * kGamma, *value);
+                    add(miss, -1.0, z);
+                    auto change = lu_->solve(miss);
+                    if (!change || !finite(*change)) {
+                        return std::nullopt;
+                    }
+                    add(z, relaxation, *change);
+                    const double size = norm(*change, y);
+                    const double rate = round == 0 ? 0.0 : size / before;
+                    if (round > 0 && rate >= 0.9) {
+                        return std::nullopt;
+                    }
+                    trial.slow = trial.slow || rate > 0.4;
+                    solved = size == 0.0 || (round > 0 ? size * rate / (1.0 - rate) <= 0.01 : size <= 1e-4);
+                    before = size;
+                }
+                if (!solved) {
                     return std::nullopt;
                 }
-                Vector miss = base;
-                add(miss, h * kGamma, *value);
-                add(miss, -1.0, z);
-                auto change = lu_->solve(miss);
-                if (!change || !finite(*change)) {
-                    return std::nullopt;
+                Vector next = z;
+                add(next, -1.0, base);
+                for (double& v : next) {
+                    v /= h * kGamma;
                 }
-                add(z, relaxation, *change);
-                const double size = norm(*change, y);
-                const double rate = round == 0 ? 0.0 : size / before;
-                if (round > 0 && rate >= 0.9) {
-                    return std::nullopt;
-                }
-                trial.slow = trial.slow || rate > 0.4;
-                solved = size == 0.0 || (round > 0 ? size * rate / (1.0 - rate) <= 0.01 : size <= 1e-4);
-                before = size;
+                k.push_back(std::move(next));
+                trial.y = std::move(z);
             }
-            if (!solved) {
+            Vector error(y.size());
+            for (const auto& [weight, slope_there] : std::views::zip(kError, k)) {
+                add(error, h * weight, slope_there);
+            }
+            // Filtered by the matrix, so that very stiff components do not count beyond their error.
+            const auto filtered = lu_->solve(error);
+            if (!filtered || !finite(trial.y)) {
                 return std::nullopt;
             }
-            Vector next = z;
-            add(next, -1.0, base);
-            for (double& v : next) {
-                v /= h * kGamma;
-            }
-            k.push_back(std::move(next));
-            trial.y = std::move(z);
-        }
-        Vector error(y.size());
-        for (const auto& [weight, slope_there] : std::views::zip(kError, k)) {
-            add(error, h * weight, slope_there);
-        }
-        // Filtered by the matrix, so that very stiff components do not count beyond their error.
-        const auto filtered = lu_->solve(error);
-        if (!filtered || !finite(trial.y)) {
-            return std::nullopt;
-        }
-        Vector size = y;
-        std::ranges::transform(size, trial.y, size.begin(), [](double a, double b) { return std::max(std::abs(a), std::abs(b)); });
-        trial.error = norm(*filtered, size);
-        trial.slope = std::move(k.back());
-        return trial;
+            Vector size = y;
+            std::ranges::transform(size, trial.y, size.begin(), [](double a, double b) { return std::max(std::abs(a), std::abs(b)); });
+            trial.error = norm(*filtered, size);
+            trial.slope = std::move(k.back());
+            return std::move(trial);
+        });
     }
 
 private:
@@ -224,9 +217,11 @@ auto solve_sparse_stiff(const OdeRhs& f, std::span<const double> times, std::spa
     double size = options.initial_step > 0.0 ? options.initial_step : 0.01 / std::max(integrator.norm(k, y), 0.01 / most);
     std::size_t attempts = 0;
     bool grows = true;  // not right after a rejection
-    while (!wanted.empty()) {
+    std::optional<Result<SparseStiffSolution>> decided;
+    return try_repeat([&] { return !decided && !wanted.empty(); }, [&]() -> Result<void> {
         if (++attempts > options.max_steps) {
-            return Failure{MathError::not_converged};
+            decided = Failure{MathError::not_converged};
+            return {};
         }
         // The steps end at every time asked for: between them only the states at the ends are controlled.
         size = std::min(size, most);
@@ -236,25 +231,28 @@ auto solve_sparse_stiff(const OdeRhs& f, std::span<const double> times, std::spa
             size = left;
         }
         if (!(size > 16.0 * std::numeric_limits<double>::epsilon() * std::abs(t))) {
-            return Failure{MathError::not_converged};
+            decided = Failure{MathError::not_converged};
+            return {};
         }
         const double h = direction * size;
         const auto tried = integrator.step(t, h, y, k);
         if (!tried) {
-            return Failure{tried.error()};
+            decided = Failure{tried.error()};
+            return {};
         }
         const auto& trial = *tried;
         if (!trial || !(trial->error <= 1.0)) {
             ++integrator.statistics.rejected;
             if (!trial && !integrator.fresh()) {
                 if (const auto done = integrator.refresh(t, y, k); !done) {
-                    return Failure{done.error()};
+                    decided = Failure{done.error()};
+                    return {};
                 }
-                continue;
+                return {};
             }
             size *= trial && std::isfinite(trial->error) ? std::clamp(0.9 * std::pow(trial->error, -0.25), 0.1, 0.9) : 0.25;
             grows = false;
-            continue;
+            return {};
         }
         ++integrator.statistics.steps;
         t += h;
@@ -268,7 +266,8 @@ auto solve_sparse_stiff(const OdeRhs& f, std::span<const double> times, std::spa
         integrator.aged();
         if (trial->slow && !wanted.empty()) {
             if (const auto done = integrator.refresh(t, y, k); !done) {
-                return Failure{done.error()};
+                decided = Failure{done.error()};
+                return {};
             }
         }
         // A step a little longer is not worth another factorization.
@@ -276,9 +275,14 @@ auto solve_sparse_stiff(const OdeRhs& f, std::span<const double> times, std::spa
         size *= factor < 1.0 ? std::max(factor, 0.3) : factor > 1.2 && grows ? std::min(factor, 5.0) : 1.0;
         size = std::max(size, factor < 1.0 ? 0.0 : planned);
         grows = true;
-    }
-    solution.statistics = integrator.statistics;
-    return solution;
+        return {};
+    }).and_then([&]() -> Result<SparseStiffSolution> {
+        if (decided) {
+            return *std::move(decided);
+        }
+        solution.statistics = integrator.statistics;
+        return std::move(solution);
+    });
 }
 
 }  // namespace nimblecas

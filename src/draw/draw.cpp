@@ -143,15 +143,13 @@ auto field_plot(Field2 kind, const Expr& f, std::string_view x, double x0, doubl
         return plot::Plot(labelled(options, x, y)).implicit(field, x0, x1, y0, y1).render();
     }
     const std::size_t points = kind == Field2::density ? 201 : 101;
-    const auto grid = plot::sample_grid(field, x0, x1, y0, y1, points, points);
-    if (!grid) {
-        return make_error<Scene>(grid.error());
-    }
-    switch (kind) {
-        case Field2::contour: return plot::Plot(labelled(options, x, y)).contour(*grid).render();
-        case Field2::filled: return plot::Plot(labelled(options, x, y)).filled_contour(*grid).render();
-        default: return plot::Plot(labelled(options, x, y)).heat_map(*grid).render();
-    }
+    return plot::sample_grid(field, x0, x1, y0, y1, points, points).and_then([&](const plot::Grid& grid) -> Result<Scene> {
+        switch (kind) {
+            case Field2::contour: return plot::Plot(labelled(options, x, y)).contour(grid).render();
+            case Field2::filled: return plot::Plot(labelled(options, x, y)).filled_contour(grid).render();
+            default: return plot::Plot(labelled(options, x, y)).heat_map(grid).render();
+        }
+    });
 }
 
 auto flow_plot(bool stream, const Expr& u, const Expr& v, std::string_view x, double x0, double x1,

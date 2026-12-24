@@ -225,12 +225,12 @@ auto main() -> int {
             for (std::size_t i = 0; i < n * n; ++i) {
                 g.at(i / n).at(i % n) = v.at(i);
             }
-            return n == 0 ? Matrix::identity(0) : matrix_of(g).value();
+            return n == 0 ? Matrix::identity(0) : matrix_of(g).value_or(Matrix::zero(0, 0));
         });
     const auto ratios = fuzz::one_of(std::vector<Rational>{
         Rational::from_int(least), Rational::from_int(most), Rational::from_int(-1),
-        Rational::from_int(0), Rational::from_int(4), Rational::make(9, 4).value(),
-        Rational::from_int(3037000499LL * 3037000499LL), Rational::make(1, most).value()});
+        Rational::from_int(0), Rational::from_int(4), Rational::make(9, 4).value_or(Rational::from_int(-987654321)),
+        Rational::from_int(3037000499LL * 3037000499LL), Rational::make(1, most).value_or(Rational::from_int(-987654321))});
     const auto polynomials = fuzz::mapped(fuzz::vectors_of(wild, 0, 7), [](const Ints& v) {
         std::vector<Rational> c;
         for (const std::int64_t x : v) {

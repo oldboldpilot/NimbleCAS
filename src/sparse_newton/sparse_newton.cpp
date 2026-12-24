@@ -41,28 +41,21 @@ auto find_pattern(const SparseField& f, std::span<const double> x, std::size_t r
     if (rows == 0 || x.empty() || !finite(x)) {
         return make_error<SparsityPattern>(MathError::domain_error);
     }
-    if (const auto done = f(x, values); !done) {
-        return std::unexpected(done.error());
-    }
-    if (!finite(values)) {
-        return make_error<SparsityPattern>(MathError::domain_error);
-    }
     SparsityPattern pattern(rows);
     std::vector<double> probe(x.begin(), x.end());
-    for (const auto [j, v] : probe | std::views::enumerate) {
+    return f(x, values).and_then([&] { return finite(values) ? Result<void>{} : make_error<void>(MathError::domain_error); }).and_then([&] { return try_for_each(probe | std::views::enumerate, [&](const auto entry) -> Result<void> {
+        const auto [j, v] = entry;
         const double kept = std::exchange(v, std::numeric_limits<double>::quiet_NaN());
         const auto done = f(probe, values);
         v = kept;
-        if (!done) {
-            return std::unexpected(done.error());
-        }
-        for (auto [row, value] : std::views::zip(pattern, values)) {
-            if (!std::isfinite(value)) {
-                row.push_back(static_cast<std::size_t>(j));
+        return done.transform([&] {
+            for (auto [row, value] : std::views::zip(pattern, values)) {
+                if (!std::isfinite(value)) {
+                    row.push_back(static_cast<std::size_t>(j));
+                }
             }
-        }
-    }
-    return pattern;
+        });
+    }); }).and_then([&]() -> Result<SparsityPattern> { return std::move(pattern); });
 }
 
 auto SparseJacobian::make(SparsityPattern pattern, std::size_t columns) -> Result<SparseJacobian> {
@@ -118,7 +111,7 @@ auto SparseJacobian::evaluate(const SparseField& f, std::span<const double> x, s
         steps.push_back(there - v);
     }
     std::vector<std::vector<double>> values;
-    for (const auto& group : groups_) {
+    return try_for_each(groups_, [&](const auto& group) -> Result<void> {
         for (const std::size_t j : group) {
             moved[j] = x[j] + steps[j];
         }
@@ -127,22 +120,23 @@ auto SparseJacobian::evaluate(const SparseField& f, std::span<const double> x, s
         for (const std::size_t j : group) {
             moved[j] = x[j];
         }
-        if (!done) {
-            return std::unexpected(done.error());
+        return done.and_then([&]() -> Result<void> {
+            if (!finite(values.back())) {
+                return make_error<void>(MathError::domain_error);
+            }
+            return {};
+        });
+    }).and_then([&]() -> Result<SparseRows> {
+        SparseRows a;
+        for (const auto [i, row] : pattern_ | std::views::enumerate) {
+            const auto k = static_cast<std::size_t>(i);
+            a.rows.push_back(row | std::views::transform([&](std::size_t j) {
+                                 return SparseRows::Entry{j, (values[group_of_[j]][k] - fx[k]) / steps[j]};
+                             }) |
+                             std::ranges::to<std::vector>());
         }
-        if (!finite(values.back())) {
-            return make_error<SparseRows>(MathError::domain_error);
-        }
-    }
-    SparseRows a;
-    for (const auto [i, row] : pattern_ | std::views::enumerate) {
-        const auto k = static_cast<std::size_t>(i);
-        a.rows.push_back(row | std::views::transform([&](std::size_t j) {
-                             return SparseRows::Entry{j, (values[group_of_[j]][k] - fx[k]) / steps[j]};
-                         }) |
-                         std::ranges::to<std::vector>());
-    }
-    return a;
+        return std::move(a);
+    });
 }
 
 auto solve_sparse_newton(const SparseField& f, std::span<const double> start, const SparsityPattern& pattern, const SparseNewtonOptions& options)

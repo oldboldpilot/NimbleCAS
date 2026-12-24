@@ -62,18 +62,16 @@ auto sample_autocovariance(std::span<const double> x, std::size_t max_lag) -> Re
 }
 
 auto sample_acf(std::span<const double> x, std::size_t max_lag) -> Result<Values> {
-    auto g = sample_autocovariance(x, max_lag);
-    if (!g) {
+    return sample_autocovariance(x, max_lag).and_then([&](auto g) -> Result<Values> {
+        const double g0 = g.front();
+        if (!(g0 > 0.0)) {
+            return make_error<Values>(MathError::undefined_value);
+        }
+        for (double& v : g) {
+            v /= g0;
+        }
         return g;
-    }
-    const double g0 = g->front();
-    if (!(g0 > 0.0)) {
-        return make_error<Values>(MathError::undefined_value);
-    }
-    for (double& v : *g) {
-        v /= g0;
-    }
-    return g;
+    });
 }
 
 auto levinson_durbin(std::span<const double> r) -> Result<LevinsonDurbin> {
@@ -106,28 +104,24 @@ auto levinson_durbin(std::span<const double> r) -> Result<LevinsonDurbin> {
 }
 
 auto sample_pacf(std::span<const double> x, std::size_t max_lag) -> Result<Values> {
-    const auto r = sample_acf(x, max_lag);
-    if (!r) {
-        return r;
-    }
-    const auto solved = levinson_durbin(*r);
-    if (!solved) {
-        return make_error<Values>(MathError::undefined_value);
-    }
-    Values out{1.0};
-    out.insert(out.end(), solved->reflection.begin(), solved->reflection.end());
-    return out;
+    return sample_acf(x, max_lag).and_then([&](const auto& r) -> Result<Values> {
+        const auto solved = levinson_durbin(r);
+        if (!solved) {
+            return make_error<Values>(MathError::undefined_value);
+        }
+        Values out{1.0};
+        out.insert(out.end(), solved->reflection.begin(), solved->reflection.end());
+        return std::move(out);
+    });
 }
 
 auto yule_walker_fit(std::span<const double> x, std::size_t p) -> Result<LevinsonDurbin> {
-    const auto g = sample_autocovariance(x, p);
-    if (!g) {
-        return make_error<LevinsonDurbin>(g.error());
-    }
-    if (!(g->front() > 0.0)) {
-        return make_error<LevinsonDurbin>(MathError::undefined_value);
-    }
-    return levinson_durbin(*g);
+    return sample_autocovariance(x, p).and_then([&](const auto& g) -> Result<LevinsonDurbin> {
+        if (!(g.front() > 0.0)) {
+            return make_error<LevinsonDurbin>(MathError::undefined_value);
+        }
+        return levinson_durbin(g);
+    });
 }
 
 auto ljung_box(std::span<const double> x, std::size_t lags, std::size_t fitted)
@@ -135,22 +129,16 @@ auto ljung_box(std::span<const double> x, std::size_t lags, std::size_t fitted)
     if (lags == 0 || fitted >= lags) {
         return make_error<PortmanteauTest>(MathError::domain_error);
     }
-    const auto r = sample_acf(x, lags);
-    if (!r) {
-        return make_error<PortmanteauTest>(r.error());
-    }
-    const double n = static_cast<double>(x.size());
-    double q = 0.0;
-    for (std::size_t k = 1; k <= lags; ++k) {
-        q += (*r)[k] * (*r)[k] / (n - static_cast<double>(k));
-    }
-    q *= n * (n + 2.0);
-    const double df = static_cast<double>(lags - fitted);
-    const auto p = chi_square_sf(q, df);
-    if (!p) {
-        return make_error<PortmanteauTest>(p.error());
-    }
-    return PortmanteauTest{q, df, *p};
+    return sample_acf(x, lags).and_then([&](const auto& r) -> Result<PortmanteauTest> {
+        const double n = static_cast<double>(x.size());
+        double q = 0.0;
+        for (std::size_t k = 1; k <= lags; ++k) {
+            q += r[k] * r[k] / (n - static_cast<double>(k));
+        }
+        q *= n * (n + 2.0);
+        const double df = static_cast<double>(lags - fitted);
+        return chi_square_sf(q, df).and_then([&](const auto& p) -> Result<PortmanteauTest> { return PortmanteauTest{q, df, p}; });
+    });
 }
 
 // --- Exponential smoothing ----------------------------------------------------------
@@ -477,51 +465,46 @@ auto fit_var(const RealMatrix& data, std::size_t lags) -> Result<VarFit> {
     out.lags = lags;
     out.coefficients.assign(lags, RealMatrix(k, k));
     out.residuals = RealMatrix(t, k);
-    for (std::size_t e = 0; e < k; ++e) {
+    return try_for_each(std::views::iota(0UZ, k), [&](std::size_t e) -> Result<void> {
         const Values y = tail_of(data, lags, e);
-        const auto fit = householder_least_squares(x, y);
-        if (!fit) {
-            return make_error<VarFit>(fit.error());
-        }
-        out.intercept.push_back(fit->coefficients.front());
-        std::size_t c = 1;
-        for (auto& a : out.coefficients) {
+        return householder_least_squares(x, y).transform([&](const auto& fit) {
+            out.intercept.push_back(fit.coefficients.front());
+            std::size_t c = 1;
+            for (auto& a : out.coefficients) {
+                for (std::size_t j = 0; j < k; ++j) {
+                    a.set(e, j, fit.coefficients[c++]);
+                }
+            }
+            for (std::size_t r = 0; r < t; ++r) {
+                const auto row = x.row(r);
+                out.residuals.set(r, e,
+                                  y[r] - std::inner_product(row.begin(), row.end(),
+                                                            fit.coefficients.begin(), 0.0));
+            }
+        });
+    }).and_then([&] { return real_product(real_transpose(out.residuals), out.residuals); }).and_then([&](const auto& cross) -> Result<VarFit> {
+        out.covariance = cross;
+        RealMatrix ml = cross;
+        const double rows = static_cast<double>(t);
+        for (std::size_t i = 0; i < k; ++i) {
             for (std::size_t j = 0; j < k; ++j) {
-                a.set(e, j, fit->coefficients[c++]);
+                out.covariance.set(i, j,
+                                   cross.at(i, j) / static_cast<double>(t - x.cols()));
+                ml.set(i, j, cross.at(i, j) / rows);
             }
         }
-        for (std::size_t r = 0; r < t; ++r) {
-            const auto row = x.row(r);
-            out.residuals.set(r, e,
-                              y[r] - std::inner_product(row.begin(), row.end(),
-                                                        fit->coefficients.begin(), 0.0));
+        const auto determinant = spd_log_determinant(ml);
+        if (!determinant) {
+            return make_error<VarFit>(MathError::undefined_value);
         }
-    }
-    const auto cross = real_product(real_transpose(out.residuals), out.residuals);
-    if (!cross) {
-        return make_error<VarFit>(cross.error());
-    }
-    out.covariance = *cross;
-    RealMatrix ml = *cross;
-    const double rows = static_cast<double>(t);
-    for (std::size_t i = 0; i < k; ++i) {
-        for (std::size_t j = 0; j < k; ++j) {
-            out.covariance.set(i, j,
-                               cross->at(i, j) / static_cast<double>(t - x.cols()));
-            ml.set(i, j, cross->at(i, j) / rows);
-        }
-    }
-    const auto determinant = spd_log_determinant(ml);
-    if (!determinant) {
-        return make_error<VarFit>(MathError::undefined_value);
-    }
-    const double dk = static_cast<double>(k);
-    const double m = dk * static_cast<double>(x.cols());
-    out.log_likelihood =
-        -0.5 * rows * (dk * std::log(2.0 * std::numbers::pi) + *determinant + dk);
-    out.aic = *determinant + 2.0 * m / rows;
-    out.bic = *determinant + std::log(rows) * m / rows;
-    return out;
+        const double dk = static_cast<double>(k);
+        const double m = dk * static_cast<double>(x.cols());
+        out.log_likelihood =
+            -0.5 * rows * (dk * std::log(2.0 * std::numbers::pi) + *determinant + dk);
+        out.aic = *determinant + 2.0 * m / rows;
+        out.bic = *determinant + std::log(rows) * m / rows;
+        return std::move(out);
+    });
 }
 
 auto var_forecast(const RealMatrix& data, const VarFit& fit, std::size_t horizon)
@@ -543,7 +526,7 @@ auto var_forecast(const RealMatrix& data, const VarFit& fit, std::size_t horizon
     out.mean = RealMatrix(horizon, k);
     std::vector<RealMatrix> psi;
     RealMatrix total(k, k);
-    for (std::size_t h = 0; h < horizon; ++h) {
+    return try_for_each(std::views::iota(0UZ, horizon), [&](std::size_t h) -> Result<void> {
         Values next = fit.intercept;
         for (std::size_t i = 0; i < p; ++i) {
             const Values& past = history.at(history.size() - 1 - i);
@@ -561,37 +544,28 @@ auto var_forecast(const RealMatrix& data, const VarFit& fit, std::size_t horizon
                 now.set(i, i, 1.0);
             }
         }
-        for (std::size_t j = 1; j <= std::min(h, p); ++j) {
-            const auto term = real_product(psi.at(h - j), fit.coefficients.at(j - 1));
-            if (!term) {
-                return make_error<VarForecast>(term.error());
-            }
+        return try_for_each(std::views::iota(1UZ, std::max<std::size_t>(1, std::min(h, p) + 1)), [&](std::size_t j) -> Result<void> {
+            return real_product(psi.at(h - j), fit.coefficients.at(j - 1)).transform([&](const auto& term) {
+                for (std::size_t a = 0; a < k; ++a) {
+                    for (std::size_t b = 0; b < k; ++b) {
+                        now.set(a, b, now.at(a, b) + term.at(a, b));
+                    }
+                }
+            });
+        }).and_then([&] { return real_product(now, fit.covariance); }).and_then([&](const auto& left) { return real_product(left, real_transpose(now)); }).and_then([&](const auto& both) -> Result<void> {
             for (std::size_t a = 0; a < k; ++a) {
                 for (std::size_t b = 0; b < k; ++b) {
-                    now.set(a, b, now.at(a, b) + term->at(a, b));
+                    total.set(a, b, total.at(a, b) + both.at(a, b));
                 }
             }
-        }
-        const auto left = real_product(now, fit.covariance);
-        if (!left) {
-            return make_error<VarForecast>(left.error());
-        }
-        const auto both = real_product(*left, real_transpose(now));
-        if (!both) {
-            return make_error<VarForecast>(both.error());
-        }
-        for (std::size_t a = 0; a < k; ++a) {
-            for (std::size_t b = 0; b < k; ++b) {
-                total.set(a, b, total.at(a, b) + both->at(a, b));
+            psi.push_back(std::move(now));
+            out.mean_square.push_back(total);
+            if (!out.mean.finite() || !total.finite()) {
+                return make_error<void>(MathError::overflow);
             }
-        }
-        psi.push_back(std::move(now));
-        out.mean_square.push_back(total);
-        if (!out.mean.finite() || !total.finite()) {
-            return make_error<VarForecast>(MathError::overflow);
-        }
-    }
-    return out;
+            return {};
+        });
+    }).and_then([&]() -> Result<VarForecast> { return std::move(out); });
 }
 
 auto granger_causality(const RealMatrix& data, std::size_t lags, std::size_t caused,
@@ -613,29 +587,24 @@ auto granger_causality(const RealMatrix& data, std::size_t lags, std::size_t cau
     }
     const Values y = tail_of(moved, lags, caused);
     const RealMatrix full = var_design(moved, lags, {});
-    const auto with = householder_least_squares(full, y);
-    const auto without = householder_least_squares(var_design(moved, lags, causing), y);
-    if (!with || !without) {
-        return make_error<GrangerTest>(with ? without.error() : with.error());
-    }
-    double total = 0.0;
-    for (const double v : y) {
-        total += v * v;
-    }
-    if (!(with->residual_sum_squares > 1e-24 * total)) {
-        return make_error<GrangerTest>(MathError::undefined_value);
-    }
-    GrangerTest out;
-    out.df1 = static_cast<double>(lags * causing.size());
-    out.df2 = static_cast<double>(full.rows() - full.cols());
-    out.f = std::max(without->residual_sum_squares - with->residual_sum_squares, 0.0) / out.df1 /
-            (with->residual_sum_squares / out.df2);
-    const auto p = f_sf(out.f, out.df1, out.df2);
-    if (!p) {
-        return make_error<GrangerTest>(p.error());
-    }
-    out.p_value = *p;
-    return out;
+    return zip_results(householder_least_squares(full, y), householder_least_squares(var_design(moved, lags, causing), y)).and_then(unpacked([&](const auto& with, const auto& without) -> Result<GrangerTest> {
+        double total = 0.0;
+        for (const double v : y) {
+            total += v * v;
+        }
+        if (!(with.residual_sum_squares > 1e-24 * total)) {
+            return make_error<GrangerTest>(MathError::undefined_value);
+        }
+        GrangerTest out;
+        out.df1 = static_cast<double>(lags * causing.size());
+        out.df2 = static_cast<double>(full.rows() - full.cols());
+        out.f = std::max(without.residual_sum_squares - with.residual_sum_squares, 0.0) / out.df1 /
+                (with.residual_sum_squares / out.df2);
+        return f_sf(out.f, out.df1, out.df2).and_then([&](const auto& p) -> Result<GrangerTest> {
+            out.p_value = p;
+            return std::move(out);
+        });
+    }));
 }
 
 // --- Decomposition ------------------------------------------------------------------

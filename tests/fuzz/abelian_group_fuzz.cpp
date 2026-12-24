@@ -62,7 +62,7 @@ auto listing(const AbelianGroup& g) -> std::vector<Vector> {
         all = std::move(next);
     }
     return std::ranges::to<std::vector<Vector>>(
-        all | std::views::transform([&](const Vector& c) { return g.element(c).value(); }));
+        all | std::views::transform([&](const Vector& c) { return g.element(c).value_or(Vector{}); }));
 }
 auto add(Vector a, const Vector& b) -> Vector {
     for (auto&& [x, y] : std::views::zip(a, b)) {
@@ -74,7 +74,7 @@ auto add(Vector a, const Vector& b) -> Vector {
 auto span_of(const AbelianGroup& g, const std::vector<Vector>& gens) -> std::set<std::string> {
     const auto key = [&](const Vector& x) {
         std::string out;
-        const auto coordinates = g.coordinates(x).value();
+        const auto coordinates = g.coordinates(x).value_or(Vector{big(-1), big(-1), big(-1)});  // of no element
         for (const BigInt& c : coordinates) {
             out += c.to_string() + " ";
         }
@@ -94,14 +94,14 @@ auto span_of(const AbelianGroup& g, const std::vector<Vector>& gens) -> std::set
 }
 
 // A finite group on n generators: n relations from the picks and m times each generator.
-auto finite_group(std::size_t n, const Picks& picks, i64 m) -> AbelianGroup {
+auto finite_group(std::size_t n, const Picks& picks, i64 m) -> Result<AbelianGroup> {
     auto relations = rows_of(picks, 1, n);
     for (std::size_t i = 0; i < n; ++i) {
         Vector row(n);
         row.at(i) = big(m);
         relations.push_back(std::move(row));
     }
-    return AbelianGroup::from_relations(n, std::move(relations)).value();
+    return AbelianGroup::from_relations(n, std::move(relations));
 }
 
 auto decomposition(i64 n, i64 m, const Picks& picks) -> fuzz::Verdict {
@@ -113,7 +113,12 @@ auto decomposition(i64 n, i64 m, const Picks& picks) -> fuzz::Verdict {
     }
     BigInt previous = big(1);
     for (const BigInt& d : g->invariant_factors()) {
-        if (d <= big(1) || !d.mod(previous).value().is_zero()) {
+        if (d <= big(1)) {
+            return "not a divisor chain";
+        }
+        const auto mod_result = d.mod(previous);
+        if (!mod_result) { return "mod gives an error"; }
+        if (!mod_result->is_zero()) {
             return "not a divisor chain";
         }
         previous = d;
@@ -125,8 +130,15 @@ auto decomposition(i64 n, i64 m, const Picks& picks) -> fuzz::Verdict {
     }
     const auto x = vector_of(picks, 1, un);
     const auto c = g->coordinates(x);
-    if (!c || c->size() != g->invariant_factors().size() + g->rank() ||
-        g->equal(g->element(*c).value(), x) != true) {
+    if (!c) {
+        return "coordinates";
+    }
+    if (c->size() != g->invariant_factors().size() + g->rank()) {
+        return "coordinates";
+    }
+    const auto element_result = g->element(*c);
+    if (!element_result) { return "element gives an error"; }
+    if (g->equal(*element_result, x) != true) {
         return "coordinates";
     }
     // The order annihilates, and no proper divisor of it does.
@@ -140,14 +152,20 @@ auto decomposition(i64 n, i64 m, const Picks& picks) -> fuzz::Verdict {
             for (BigInt& e : y) {
                 e = e.multiply(k);
             }
-            return g->is_zero(y).value();
+            return g->is_zero(y);
         };
-        if (!times(**order)) {
+        if (times(**order) != true) {
             return "the order does not annihilate";
         }
         for (i64 p = 2; p <= small_value(**order) && p < 1000; ++p) {
-            if ((**order).mod(big(p)).value().is_zero() && times((**order).divide(big(p)).value())) {
-                return "the order is not least";
+            const auto mod_result_2 = (**order).mod(big(p));
+            if (!mod_result_2) { return "mod gives an error"; }
+            if (mod_result_2->is_zero()) {
+                const auto divide_result = (**order).divide(big(p));
+                if (!divide_result) { return "divide gives an error"; }
+                if (times(*divide_result) != false) {
+                    return "the order is not least";
+                }
             }
         }
     }
@@ -175,20 +193,21 @@ auto decomposition(i64 n, i64 m, const Picks& picks) -> fuzz::Verdict {
 auto subgroups(i64 n, i64 m, const Picks& picks, const Picks& more) -> fuzz::Verdict {
     const auto un = static_cast<std::size_t>(n);
     const auto g = finite_group(un, picks, m);
+    if (!g) { return "finite_group gives an error"; }
     const auto gens = rows_of(more, 2, un);
-    const auto all = listing(g);
-    const auto sub = span_of(g, gens);
-    const auto s = g.subgroup(gens);
-    const auto q = g.quotient(gens);
+    const auto all = listing(*g);
+    const auto sub = span_of(*g, gens);
+    const auto s = g->subgroup(gens);
+    const auto q = g->quotient(gens);
     if (!s || !q) {
         return "refused";
     }
     // The order of an element is the size of the subgroup it generates.
-    const auto order = g.element_order(gens.front());
-    if (!order || *order != std::optional{big(static_cast<i64>(span_of(g, {gens.front()}).size()))}) {
+    const auto order = g->element_order(gens.front());
+    if (!order || *order != std::optional{big(static_cast<i64>(span_of(*g, {gens.front()}).size()))}) {
         return "element_order";
     }
-    return holds(g.order() == big(static_cast<i64>(all.size())) &&
+    return holds(g->order() == big(static_cast<i64>(all.size())) &&
                      s->order() == big(static_cast<i64>(sub.size())) &&
                      q->order() == big(static_cast<i64>(all.size() / sub.size())),
                  "wrong subgroup or quotient");
@@ -198,8 +217,9 @@ auto homomorphisms(i64 n, i64 m, const Picks& picks, const Picks& images) -> fuz
     const auto un = static_cast<std::size_t>(n);
     const auto g = finite_group(un, picks, m);
     const auto h = finite_group(2, images, m);
+    if (!g || !h) { return "finite_group gives an error"; }
     const auto rows = rows_of(images, un, 2);
-    const auto f = Homomorphism::make(g, h, rows);
+    const auto f = Homomorphism::make(*g, *h, rows);
     const auto image_of = [&](const Vector& x) {
         Vector y(2);
         for (auto&& [c, row] : std::views::zip(x, rows)) {
@@ -210,17 +230,17 @@ auto homomorphisms(i64 n, i64 m, const Picks& picks, const Picks& images) -> fuz
         return y;
     };
     const bool defined = std::ranges::all_of(
-        g.relations(), [&](const Vector& r) { return h.is_zero(image_of(r)).value(); });
+        g->relations(), [&](const Vector& r) { return h->is_zero(image_of(r)).transform([&](const auto& value) { return value; }).value_or(false); });
     if (f.has_value() != defined) {
         return "well-definedness";
     }
     if (!f) {
         return fuzz::skip();
     }
-    const auto all = listing(g);
+    const auto all = listing(*g);
     const auto kernel = std::ranges::count_if(
-        all, [&](const Vector& x) { return h.is_zero(image_of(x)).value(); });
-    const auto image = span_of(h, rows).size();
+        all, [&](const Vector& x) { return h->is_zero(image_of(x)) == true; });
+    const auto image = span_of(*h, rows).size();
     const auto k = f->kernel();
     const auto i = f->image();
     const auto c = f->cokernel();
@@ -229,12 +249,12 @@ auto homomorphisms(i64 n, i64 m, const Picks& picks, const Picks& images) -> fuz
         return "refused";
     }
     if (k->order() != big(kernel) || i->order() != big(static_cast<i64>(image)) ||
-        c->order()->multiply(*i->order()) != *h.order() ||
-        span_of(g, *gens).size() != static_cast<std::size_t>(kernel)) {
+        c->order()->multiply(*i->order()) != *h->order() ||
+        span_of(*g, *gens).size() != static_cast<std::size_t>(kernel)) {
         return "kernel, image or cokernel";
     }
     const bool injective = kernel == 1;
-    const bool surjective = big(static_cast<i64>(image)) == *h.order();
+    const bool surjective = big(static_cast<i64>(image)) == *h->order();
     if (f->is_injective() != injective || f->is_surjective() != surjective ||
         f->is_isomorphism() != (injective && surjective)) {
         return "injective or surjective";
@@ -242,10 +262,10 @@ auto homomorphisms(i64 n, i64 m, const Picks& picks, const Picks& images) -> fuz
     const auto y = vector_of(images, 1, 2);
     const auto x = f->preimage(y);
     const bool reached = std::ranges::any_of(
-        all, [&](const Vector& a) { return h.equal(image_of(a), y).value(); });
-    return holds(x && x->has_value() == reached &&
-                     (!reached || h.equal(f->apply(**x).value(), y) == true) &&
-                     f->source().is_isomorphic_to(g) && f->target().is_isomorphic_to(h),
+        all, [&](const Vector& a) { return h->equal(image_of(a), y) == true; });
+    return holds(x.transform([&](const auto& got) { return got.has_value() == reached &&
+                     (!reached || f->apply(*got).and_then([&](const auto& back) { return h->equal(back, y); }) == true) &&
+                     f->source().is_isomorphic_to(*g) && f->target().is_isomorphic_to(*h); }).value_or(false),
                  "preimage");
 }
 
@@ -273,9 +293,10 @@ auto sums(const Picks& a, const Picks& b, i64 rank) -> fuzz::Verdict {
 }
 
 auto matrix_modules(const Matrix& a, const Matrix& change) -> fuzz::Verdict {
-    const auto m = BigMatrix::from_matrix(a).value();
-    const auto module = PolynomialModule::from_matrix(m);
-    const auto reference = invariant_factors(m);
+    const auto m = BigMatrix::from_matrix(a);
+    if (!m) { return "from_matrix gives an error"; }
+    const auto module = PolynomialModule::from_matrix(*m);
+    const auto reference = invariant_factors(*m);
     if (!module || !reference) {
         return fuzz::skip();
     }
@@ -289,16 +310,18 @@ auto matrix_modules(const Matrix& a, const Matrix& change) -> fuzz::Verdict {
                             [](const auto& x, const auto& y) { return x.is_equal(y); })) {
         return "disagrees with bigfrobenius";
     }
-    const auto canonical = rational_canonical(m);
-    if (!canonical || are_similar(m, *canonical) != true ||
+    const auto canonical = rational_canonical(*m);
+    if (!canonical || are_similar(*m, *canonical) != true ||
         rational_canonical(*canonical) != *canonical) {
         return "canonical form";
     }
     // P^-1 A P is similar to A.
-    const auto p = BigMatrix::from_matrix(change).value();
-    if (p.rows() == m.rows() && p.cols() == m.cols() && p.rank() == static_cast<i64>(m.rows())) {
-        const auto conjugate = p.solve(m.multiply(p).value()).value();
-        if (are_similar(m, conjugate) != true || rational_canonical(conjugate) != *canonical) {
+    const auto p = BigMatrix::from_matrix(change);
+    if (!p) { return "from_matrix gives an error"; }
+    if (p->rows() == m->rows() && p->cols() == m->cols() && p->rank() == static_cast<i64>(m->rows())) {
+        const auto conjugate = m->multiply(*p).and_then([&](const auto& value) { return p->solve(value); });
+        if (!conjugate) { return "multiply gives an error"; }
+        if (are_similar(*m, *conjugate) != true || rational_canonical(*conjugate) != *canonical) {
             return "not invariant under a change of basis";
         }
     }
@@ -306,8 +329,8 @@ auto matrix_modules(const Matrix& a, const Matrix& change) -> fuzz::Verdict {
     for (const auto& f : nontrivial) {
         characteristic = characteristic.multiply(f);
     }
-    return holds(characteristic.degree() == static_cast<i64>(m.rows()) &&
-                     module->dimension() == m.rows() && module->rank() == 0 &&
+    return holds(characteristic.degree() == static_cast<i64>(m->rows()) &&
+                     module->dimension() == m->rows() && module->rank() == 0 &&
                      module->is_isomorphic_to(*module) &&
                      module->annihilator().is_equal(nontrivial.empty()
                                                         ? BigRationalPoly::constant(
@@ -319,7 +342,9 @@ auto matrix_modules(const Matrix& a, const Matrix& change) -> fuzz::Verdict {
 // Small integer matrices only: the factorization over Q that this uses (nimblecas.bigfactor,
 // Kronecker's method) takes seconds on larger coefficients.
 auto elementary(const Matrix& a) -> fuzz::Verdict {
-    const auto module = PolynomialModule::from_matrix(BigMatrix::from_matrix(a).value());
+    const auto from_matrix_result = BigMatrix::from_matrix(a);
+    if (!from_matrix_result) { return "from_matrix gives an error"; }
+    const auto module = PolynomialModule::from_matrix(*from_matrix_result);
     if (!module) {
         return fuzz::skip();
     }
@@ -372,7 +397,9 @@ auto presentations(const std::vector<BigRationalPoly>& a, const BigRationalPoly&
     for (auto i = module->invariant_factors().begin();
          i != module->invariant_factors().end() && std::next(i) != module->invariant_factors().end();
          ++i) {
-        if (!std::next(i)->divide(*i).value().remainder.is_zero()) {
+        const auto divide_result = std::next(i)->divide(*i);
+        if (!divide_result) { return "divide gives an error"; }
+        if (!divide_result->remainder.is_zero()) {
             return "not a divisor chain";
         }
     }
@@ -407,21 +434,21 @@ auto main() -> int {
         .law("presentations", presentations, fuzz::vectors_of(low, 0, 6), low, n)
         .function("direct_sum",
                   [](i64 a, i64 b) {
-                      return direct_sum(AbelianGroup::from_orders({big(a)}).value(),
-                                        AbelianGroup::from_orders({big(b)}).value())
+                      return zip_results(AbelianGroup::from_orders({big(a)}), AbelianGroup::from_orders({big(b)}))
+                          .and_then(unpacked([](const AbelianGroup& x, const AbelianGroup& y) { return direct_sum(x, y); }))
                           .transform([](const AbelianGroup& g) { return g.to_string(); });
                   },
                   fuzz::integers(1, 100), fuzz::integers(1, 100))
         .function("rational_canonical", rational_canonical,
                   fuzz::mapped(square, [](const Matrix& a) {
-                      return BigMatrix::from_matrix(a).value();
+                      return BigMatrix::from_matrix(a).value_or(BigMatrix{});
                   }))
         .function("are_similar", are_similar,
                   fuzz::mapped(square, [](const Matrix& a) {
-                      return BigMatrix::from_matrix(a).value();
+                      return BigMatrix::from_matrix(a).value_or(BigMatrix{});
                   }),
                   fuzz::mapped(square, [](const Matrix& a) {
-                      return BigMatrix::from_matrix(a).value();
+                      return BigMatrix::from_matrix(a).value_or(BigMatrix{});
                   }))
         .run();
 }

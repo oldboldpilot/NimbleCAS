@@ -129,22 +129,23 @@ auto show(const Rational& r) -> std::string { return r.to_string(); }
 auto PowerSum::collect(std::vector<FractionalTerm> terms) -> Result<PowerSum> {
     std::ranges::sort(terms, {}, [](const FractionalTerm& t) { return key(t); });
     PowerSum out;
-    for (const FractionalTerm& term : terms) {
-        if (!out.terms_.empty() && out.terms_.back().exponent == term.exponent &&
-            out.terms_.back().gamma == term.gamma) {
-            const auto sum = out.terms_.back().coefficient.add(term.coefficient);
-            if (!sum) {
-                return make_error<PowerSum>(sum.error());
+    return try_for_each(terms, [&](const FractionalTerm& term) -> Result<void> {
+        const auto branch = [&]() -> Result<void> {
+            if (!out.terms_.empty() && out.terms_.back().exponent == term.exponent &&
+                out.terms_.back().gamma == term.gamma) {
+                return out.terms_.back().coefficient.add(term.coefficient).transform([&](const auto& sum) {
+                    out.terms_.back().coefficient = sum;
+                    if (sum.is_zero()) {
+                        out.terms_.pop_back();
+                    }
+                });
+            } else if (!term.coefficient.is_zero()) {
+                out.terms_.push_back(term);
             }
-            out.terms_.back().coefficient = *sum;
-            if (sum->is_zero()) {
-                out.terms_.pop_back();
-            }
-        } else if (!term.coefficient.is_zero()) {
-            out.terms_.push_back(term);
-        }
-    }
-    return out;
+            return {};
+        };
+        return branch();
+    }).and_then([&]() -> Result<PowerSum> { return std::move(out); });
 }
 
 auto PowerSum::make(std::span<const PowerTerm> terms) -> Result<PowerSum> {
@@ -164,14 +165,9 @@ auto PowerSum::add(const PowerSum& other) const -> Result<PowerSum> {
 
 auto PowerSum::scale(const Rational& factor) const -> Result<PowerSum> {
     std::vector<FractionalTerm> all = terms_;
-    for (FractionalTerm& t : all) {
-        const auto c = t.coefficient.multiply(factor);
-        if (!c) {
-            return make_error<PowerSum>(c.error());
-        }
-        t.coefficient = *c;
-    }
-    return collect(std::move(all));
+    return try_for_each(all, [&](FractionalTerm& t) -> Result<void> {
+        return t.coefficient.multiply(factor).transform(assign_to(t.coefficient));
+    }).and_then([&]() -> Result<PowerSum> { return collect(std::move(all)); });
 }
 
 auto PowerSum::apply(Rule rule, const Rational& order) const -> Result<PowerSum> {
@@ -192,14 +188,14 @@ auto PowerSum::apply(Rule rule, const Rational& order) const -> Result<PowerSum>
                            (order.numerator() % order.denominator() != 0 ? 1 : 0);
     std::vector<FractionalTerm> out;
     out.reserve(terms_.size());
-    for (const FractionalTerm& term : terms_) {
+    return try_find_first(terms_, [&](const FractionalTerm& term) -> Result<std::optional<PowerSum>> {
         const Rational p = term.exponent;
         if (p.numerator() <= -p.denominator()) {
             return fail(MathError::domain_error);
         }
         if (rule == Rule::caputo) {
             if (p.is_integer() && p.numerator() >= 0 && p.numerator() < n) {
-                continue;
+                return {};
             }
             const auto above = p.subtract(Rational::from_int(n - 1));
             if (!above) {
@@ -219,7 +215,7 @@ auto PowerSum::apply(Rule rule, const Rational& order) const -> Result<PowerSum>
             return fail(denominator.error());
         }
         if (is_pole(*denominator)) {
-            continue;
+            return {};
         }
         // The term's own ratio is Gamma(u) / Gamma(v) with v = p + 1, possibly reduced, so
         // Gamma(p+1) cancels it.
@@ -240,8 +236,13 @@ auto PowerSum::apply(Rule rule, const Rational& order) const -> Result<PowerSum>
             }
         }
         out.push_back(canonical(coefficient, top, *denominator, *exponent));
-    }
-    return collect(std::move(out));
+        return {};
+    }).and_then([&](auto decided) -> Result<PowerSum> {
+        if (decided) {
+            return *std::move(decided);
+        }
+        return collect(std::move(out));
+    });
 }
 
 auto PowerSum::integral(const Rational& order) const -> Result<PowerSum> {
@@ -263,42 +264,42 @@ auto PowerSum::evaluate(double x) const -> Result<double> {
     DoubleDouble sum{};
     double absolute = 0.0;
     bool lost = false;
-    for (const FractionalTerm& term : terms_) {
+    return try_for_each(terms_, [&](const FractionalTerm& term) -> Result<void> {
         if (x == 0.0 && term.exponent.numerator() < 0) {
-            return make_error<double>(MathError::domain_error);
+            return make_error<void>(MathError::domain_error);
         }
         if (x == 0.0 && !term.exponent.is_zero()) {
-            continue;
+            return {};
         }
-        const auto c = constant(term);
-        if (!c) {
-            return make_error<double>(c.error());
+        return constant(term).and_then([&](const auto& c) -> Result<void> {
+            DoubleDouble exponent = c.log_abs;
+            if (x != 0.0) {
+                exponent = exponent.add(dd::log(DoubleDouble::from_double(x))
+                                            .multiply(to_dd(term.exponent)));
+            }
+            if (!(exponent.hi < 709.7)) {
+                return make_error<void>(MathError::overflow);
+            }
+            DoubleDouble value = dd::exp(exponent);
+            lost = lost || value.hi < std::numeric_limits<double>::min();
+            absolute += value.hi;
+            sum = sum.add(c.sign < 0 ? value.negate() : value);
+            return {};
+        });
+    }).and_then([&]() -> Result<double> {
+        // Double-double carries these logarithms to about 1e-24 relative in the worst case.
+        if (sum.hi != 0.0 && 1e-24 * absolute > 1e-13 * std::abs(sum.hi)) {
+            return make_error<double>(MathError::not_converged);
         }
-        DoubleDouble exponent = c->log_abs;
-        if (x != 0.0) {
-            exponent = exponent.add(dd::log(DoubleDouble::from_double(x))
-                                        .multiply(to_dd(term.exponent)));
-        }
-        if (!(exponent.hi < 709.7)) {
+        // A term below the normal range is harmless only beside a much larger sum.
+        if (lost && std::abs(sum.hi) < 1e-290) {
             return make_error<double>(MathError::overflow);
         }
-        DoubleDouble value = dd::exp(exponent);
-        lost = lost || value.hi < std::numeric_limits<double>::min();
-        absolute += value.hi;
-        sum = sum.add(c->sign < 0 ? value.negate() : value);
-    }
-    // Double-double carries these logarithms to about 1e-24 relative in the worst case.
-    if (sum.hi != 0.0 && 1e-24 * absolute > 1e-13 * std::abs(sum.hi)) {
-        return make_error<double>(MathError::not_converged);
-    }
-    // A term below the normal range is harmless only beside a much larger sum.
-    if (lost && std::abs(sum.hi) < 1e-290) {
-        return make_error<double>(MathError::overflow);
-    }
-    if (!std::isfinite(sum.hi)) {
-        return make_error<double>(MathError::overflow);
-    }
-    return sum.hi;
+        if (!std::isfinite(sum.hi)) {
+            return make_error<double>(MathError::overflow);
+        }
+        return sum.hi;
+    });
 }
 
 auto PowerSum::to_string() const -> std::string {

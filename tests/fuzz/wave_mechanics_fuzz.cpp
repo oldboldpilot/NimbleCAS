@@ -85,9 +85,10 @@ auto radial(double z, std::int64_t n, std::int64_t l) -> fuzz::Verdict {
     }
     const double radius = (4 * count(n * n) + 30 * count(n)) / z;
     const auto found = radial_bound_states([z](double r) { return -z / r; }, l, radius, n - l, {.accuracy = 1e-8});
-    const double exact = hydrogen_level(z, n).value();
-    if (!found || !close(found->back().energy, exact, 1e-6, 1e-6)) {
-        return std::format("hydrogen: {} and {}", found ? found->back().energy : 0, exact);
+    const auto exact = hydrogen_level(z, n);
+    if (!exact) { return "hydrogen_level gives an error"; }
+    if (!found || !close(found->back().energy, *exact, 1e-6, 1e-6)) {
+        return std::format("hydrogen: {} and {}", found ? found->back().energy : 0, *exact);
     }
     // The function is normalized and <1/r> = Z / n^2.
     double norm = 0.0;
@@ -96,7 +97,9 @@ auto radial(double z, std::int64_t n, std::int64_t l) -> fuzz::Verdict {
     const double h = radius / steps;
     for (int i = 1; i < steps; ++i) {
         const double r = i * h;
-        const double value = hydrogen_radial(z, n, l, r).value() * r;
+        const auto hydrogen_radial_result = hydrogen_radial(z, n, l, r);
+        if (!hydrogen_radial_result) { return "hydrogen_radial gives an error"; }
+        const double value = *hydrogen_radial_result * r;
         norm += value * value * h;
         inverse += value * value / r * h;
     }
@@ -137,7 +140,9 @@ auto oscillator(std::int64_t n, double x) -> fuzz::Verdict {
     double norm = 0.0;
     const double reach = std::sqrt(2 * count(n) + 1) + 6;
     for (double y = -reach; y < reach; y += 0.02) {
-        norm += 0.02 * std::pow(at(y).value(), 2);
+        const auto at_result = at(y);
+        if (!at_result) { return "at gives an error"; }
+        norm += 0.02 * std::pow(*at_result, 2);
     }
     return holds(close(norm, 1, 1e-10) && std::abs(*p) <= 0.7512, std::format("norm {}", norm));
 }
@@ -221,7 +226,9 @@ auto sections(double a, double b, double c, double k) -> fuzz::Verdict {
     double sum = 0.0;
     for (int i = 0; i <= steps; ++i) {
         const double theta = pi * i / steps;
-        sum += (i == 0 || i == steps ? 1 : i % 2 == 0 ? 2 : 4) * std::sin(theta) * differential_cross_section(d, k, theta).value();
+        const auto differential_cross_section_result = differential_cross_section(d, k, theta);
+        if (!differential_cross_section_result) { return "differential_cross_section gives an error"; }
+        sum += (i == 0 || i == steps ? 1 : i % 2 == 0 ? 2 : 4) * std::sin(theta) * *differential_cross_section_result;
     }
     sum *= 2 * pi * pi / steps / 3;
     return holds(total && close(*total, sum, 1e-12, 1e-6), show(total.value_or(0), sum));

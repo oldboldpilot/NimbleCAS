@@ -22,7 +22,7 @@ namespace {
 
 auto sym(std::string n) -> Expr { return Expr::symbol(std::move(n)); }
 auto num(std::int64_t n) -> Expr { return Expr::integer(n); }
-auto ratio(std::int64_t n, std::int64_t d) -> Expr { return Expr::rational(n, d).value(); }
+auto ratio(std::int64_t n, std::int64_t d) -> Expr { return Expr::rational(n, d).value_or(Expr::symbol("missing")); }
 auto fn(std::string name, const Expr& a) -> Expr { return Expr::apply(std::move(name), {a}); }
 auto mul(std::vector<Expr> f) -> Expr { return Expr::product(std::move(f)); }
 auto plus(std::vector<Expr> t) -> Expr { return Expr::sum(std::move(t)); }

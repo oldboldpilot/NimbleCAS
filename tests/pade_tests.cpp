@@ -177,12 +177,13 @@ auto main() -> int {
                   std::vector<nimblecas::Rational> c{nimblecas::Rational::from_int(1),
                                                      nimblecas::Rational::from_int(a),
                                                      nimblecas::Rational::from_int(a * a)};
-                  const auto s = nimblecas::PowerSeries::from_coeffs(c, 3).value();
-                  const auto r = nimblecas::pade(s, 1, 1);
-                  t.expect(r.has_value() &&
-                               r->second.coefficient(1) == nimblecas::Rational::from_int(-a) &&
-                               r->first.degree() == 0,
-                           "1 / (1 - a x)");
+                  t.with(nimblecas::PowerSeries::from_coeffs(c, 3), "from_coeffs gives a value", [&](const auto& s) {
+                      const auto r = nimblecas::pade(s, 1, 1);
+                      t.expect(r.has_value() &&
+                                   r->second.coefficient(1) == nimblecas::Rational::from_int(-a) &&
+                                   r->first.degree() == 0,
+                               "1 / (1 - a x)");
+                  });
               })
         .run();
 }

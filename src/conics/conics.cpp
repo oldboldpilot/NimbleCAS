@@ -358,8 +358,16 @@ auto conic_tangents(const PlaneConic& k, const PlanePoint& p) -> Result<std::vec
     });
 }
 auto conic_meets_conic(const PlaneConic& k, const PlaneConic& m) -> Result<std::vector<PlanePoint>> {
-    if (!quadratic(k) || !quadratic(m) || same_conic(k, m)) {
+    if (!quadratic(k) || !quadratic(m)) {
         return outside_domain<Points>();
+    }
+    if (same_conic(k, m)) {
+        switch (kind_of(k)) {
+            case ConicKind::no_real_point:
+            case ConicKind::no_real_line: return Points{};
+            case ConicKind::point: return centre_of(k).transform([](const PlanePoint& p) { return Points{p}; });
+            default: return outside_domain<Points>();
+        }
     }
     return degenerate_member(k, m).and_then([&](const PlaneConic& member) -> Result<Points> {
         const PlaneConic& other = same_conic(member, k) ? m : k;

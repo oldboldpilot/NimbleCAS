@@ -23,12 +23,13 @@ auto holds(bool condition, std::string_view what) -> fuzz::Verdict {
     return condition ? fuzz::pass() : fuzz::Verdict{std::string{what}};
 }
 // A function of `n` variables whose values repeat the bits.
-auto table(i64 n, const Bits& bits) -> TruthTable {
-    auto f = TruthTable::make(static_cast<std::size_t>(n)).value();
-    for (std::size_t x = 0; x < f.points() && !bits.empty(); ++x) {
-        f.set(x, bits.at(x % bits.size()) == 1);
-    }
-    return f;
+auto table(i64 n, const Bits& bits) -> Result<TruthTable> {
+    return TruthTable::make(static_cast<std::size_t>(n)).and_then([&](auto f) -> Result<TruthTable> {
+        for (std::size_t x = 0; x < f.points() && !bits.empty(); ++x) {
+            f.set(x, bits.at(x % bits.size()) == 1);
+        }
+        return f;
+    });
 }
 auto points(const TruthTable& f) { return std::views::iota(std::size_t{0}, f.points()); }
 auto every(const TruthTable& f, auto condition) -> bool { return std::ranges::all_of(points(f), condition); }
@@ -39,57 +40,61 @@ auto to_index(i64 n) -> std::size_t { return static_cast<std::size_t>(n); }
 auto tables(i64 n, const Bits& a, const Bits& b, i64 op_code) -> fuzz::Verdict {
     const auto f = table(n, a);
     const auto g = table(n, b);
+    if (!f || !g) { return "table gives an error"; }
     const auto op = static_cast<Operation>(op_code);
-    const auto h = combine(op, f, g).value();
-    if (!every(f, [&](std::size_t x) { return h.at(x) == ((op_code >> (2 * int{f.at(x)} + int{g.at(x)}) & 1) == 1) && apply(op, f.at(x), g.at(x)) == h.at(x); })) {
+    const auto h = combine(op, *f, *g);
+    if (!h) { return "combine gives an error"; }
+    if (!every(*f, [&](std::size_t x) { return h->at(x) == ((op_code >> (2 * int{f->at(x)} + int{g->at(x)}) & 1) == 1) && apply(op, f->at(x), g->at(x)) == h->at(x); })) {
         return "combine";
     }
-    const auto terms = algebraic_normal_form(f);
-    if (algebraic_normal_form(terms) != f || !every(f, [&](std::size_t x) {
-            return std::ranges::count_if(points(f), [&](std::size_t m) { return (m & x) == m && terms.at(m); }) % 2 == int{f.at(x)};
+    const auto terms = algebraic_normal_form(*f);
+    if (algebraic_normal_form(terms) != *f || !every(*f, [&](std::size_t x) {
+            return std::ranges::count_if(points(*f), [&](std::size_t m) { return (m & x) == m && terms.at(m); }) % 2 == int{f->at(x)};
         })) {
         return "normal form";
     }
-    if (TruthTable::parse(f.to_string()) != f || complement(complement(f)) != f || complement(f).count() + f.count() != f.points() || dual(dual(f)) != f) {
+    if (TruthTable::parse(f->to_string()) != *f || complement(complement(*f)) != *f || complement(*f).count() + f->count() != f->points() || dual(dual(*f)) != *f) {
         return "text, complement or dual";
     }
     // The dual exchanges and and or.
-    return holds(dual(combine(Operation::both, f, g).value()) == combine(Operation::either, dual(f), dual(g)) &&
-                     !combine(op, f, table(n + 1, b)), "De Morgan");
+    return zip_results(combine(Operation::both, *f, *g), table(n + 1, b)).transform(unpacked([&](const auto& first, const auto& second) -> fuzz::Verdict { return holds(dual(first) == combine(Operation::either, dual(*f), dual(*g)) &&
+                     !combine(op, *f, second), "De Morgan"); })).value_or(fuzz::Verdict{"combine or table gives an error"});
 }
 auto classes(i64 n, const Bits& bits) -> fuzz::Verdict {
     const auto f = table(n, bits);
-    const auto pairs = [&](auto condition) { return every(f, [&](std::size_t x) { return every(f, [&](std::size_t y) { return condition(x, y); }); }); };
-    if (is_monotone(f) != pairs([&](std::size_t x, std::size_t y) { return (x & y) != x || f.at(x) <= f.at(y); })) {
+    if (!f) { return "table gives an error"; }
+    const auto pairs = [&](auto condition) { return every(*f, [&](std::size_t x) { return every(*f, [&](std::size_t y) { return condition(x, y); }); }); };
+    if (is_monotone(*f) != pairs([&](std::size_t x, std::size_t y) { return (x & y) != x || f->at(x) <= f->at(y); })) {
         return "monotone";
     }
-    if (is_symmetric(f) != pairs([&](std::size_t x, std::size_t y) { return std::popcount(x) != std::popcount(y) || f.at(x) == f.at(y); })) {
+    if (is_symmetric(*f) != pairs([&](std::size_t x, std::size_t y) { return std::popcount(x) != std::popcount(y) || f->at(x) == f->at(y); })) {
         return "symmetric";
     }
-    if (is_affine(f) != pairs([&](std::size_t x, std::size_t y) { return (f.at(x) != f.at(y)) == (f.at(x ^ y) != f.at(0)); })) {
+    if (is_affine(*f) != pairs([&](std::size_t x, std::size_t y) { return (f->at(x) != f->at(y)) == (f->at(x ^ y) != f->at(0)); })) {
         return "affine";
     }
-    if (is_horn(f) != pairs([&](std::size_t x, std::size_t y) { return !f.at(x) || !f.at(y) || f.at(x & y); })) {
+    if (is_horn(*f) != pairs([&](std::size_t x, std::size_t y) { return !f->at(x) || !f->at(y) || f->at(x & y); })) {
         return "Horn";
     }
-    if (is_krom(f) != pairs([&](std::size_t x, std::size_t y) {
-            return !f.at(x) || !f.at(y) || every(f, [&](std::size_t z) { return !f.at(z) || f.at((x & y) | (x & z) | (y & z)); });
+    if (is_krom(*f) != pairs([&](std::size_t x, std::size_t y) {
+            return !f->at(x) || !f->at(y) || every(*f, [&](std::size_t z) { return !f->at(z) || f->at((x & y) | (x & z) | (y & z)); });
         })) {
         return "Krom";
     }
-    if (is_self_dual(f) != every(f, [&](std::size_t x) { return f.at(x) != f.at(f.points() - 1 - x); })) {
+    if (is_self_dual(*f) != every(*f, [&](std::size_t x) { return f->at(x) != f->at(f->points() - 1 - x); })) {
         return "self-dual";
     }
-    for (std::size_t i = 0; i < f.variables(); ++i) {
-        if (depends_on(f, i) != !every(f, [&](std::size_t x) { return f.at(x) == f.at(x ^ (std::size_t{1} << i)); })) {
+    for (std::size_t i = 0; i < f->variables(); ++i) {
+        if (depends_on(*f, i) != !every(*f, [&](std::size_t x) { return f->at(x) == f->at(x ^ (std::size_t{1} << i)); })) {
             return "dependence";
         }
     }
-    return holds(!depends_on(f, f.variables()), "dependence on no variable");
+    return holds(!depends_on(*f, f->variables()), "dependence on no variable");
 }
 auto symmetric(i64 n, const Bits& values) -> fuzz::Verdict {
-    const auto f = TruthTable::symmetric(to_index(n), values | std::views::transform(to_index) | std::ranges::to<Indices>()).value();
-    return holds(is_symmetric(f) && every(f, [&](std::size_t x) { return f.at(x) == std::ranges::contains(values, i64{std::popcount(x)}); }), "values");
+    const auto f = TruthTable::symmetric(to_index(n), values | std::views::transform(to_index) | std::ranges::to<Indices>());
+    if (!f) { return "symmetric gives an error"; }
+    return holds(is_symmetric(*f) && every(*f, [&](std::size_t x) { return f->at(x) == std::ranges::contains(values, i64{std::popcount(x)}); }), "values");
 }
 auto weighs(const Threshold& form, const TruthTable& f) -> bool {
     return form.weights.size() == f.variables() && every(f, [&](std::size_t x) {
@@ -101,35 +106,38 @@ auto weighs(const Threshold& form, const TruthTable& f) -> bool {
     });
 }
 auto threshold(const std::vector<i64>& weights, i64 bound) -> fuzz::Verdict {
-    auto f = TruthTable::make(weights.size()).value();
-    for (const std::size_t x : points(f)) {
+    auto f = TruthTable::make(weights.size());
+    if (!f) { return "make gives an error"; }
+    for (const std::size_t x : points(*f)) {
         i64 sum = 0;
         for (std::size_t i = 0; i < weights.size(); ++i) {
             sum += (x >> i & 1) != 0 ? weights[i] : 0;
         }
-        f.set(x, sum >= bound);
+        f->set(x, sum >= bound);
     }
-    const auto form = threshold_form(f);
-    return holds(form && *form && weighs(**form, f), "a threshold function without weights");
+    const auto form = threshold_form(*f);
+    return holds(form && *form && weighs(**form, *f), "a threshold function without weights");
 }
 // If f is no threshold function then some equal numbers of true and false points, with repetitions,
 // have the same sum; for up to four variables two of each are enough.
 auto no_threshold(i64 n, const Bits& bits) -> fuzz::Verdict {
     const auto f = table(n, bits);
-    const auto form = threshold_form(f).value();
-    if (form) {
-        return holds(weighs(*form, f), "wrong weights");
+    if (!f) { return "table gives an error"; }
+    const auto form = threshold_form(*f);
+    if (!form) { return "threshold_form gives an error"; }
+    if (*form) {
+        return holds(weighs(**form, *f), "wrong weights");
     }
     std::set<std::pair<std::size_t, std::size_t>> sums;
     const auto sum = [](std::size_t x, std::size_t y) { return std::pair{x & y, x | y}; };
-    for (const std::size_t x : points(f)) {
-        for (const std::size_t y : points(f)) {
-            if (f.at(x) && f.at(y)) {
+    for (const std::size_t x : points(*f)) {
+        for (const std::size_t y : points(*f)) {
+            if (f->at(x) && f->at(y)) {
                 sums.insert(sum(x, y));
             }
         }
     }
-    return holds(!every(f, [&](std::size_t x) { return every(f, [&](std::size_t y) { return f.at(x) || f.at(y) || !sums.contains(sum(x, y)); }); }),
+    return holds(!every(*f, [&](std::size_t x) { return every(*f, [&](std::size_t y) { return f->at(x) || f->at(y) || !sums.contains(sum(x, y)); }); }),
                  "weights not found");
 }
 auto horn_model(const std::vector<std::vector<i64>>& raw) -> fuzz::Verdict {
@@ -152,7 +160,8 @@ auto horn_model(const std::vector<std::vector<i64>>& raw) -> fuzz::Verdict {
             meet = meet.value_or(x) & x;
         }
     }
-    const auto model = least_model(kVariables, clauses).value();
+    const auto model = least_model(kVariables, clauses);
+    if (!model) { return "least_model gives an error"; }
     const auto want = meet.transform([](std::size_t x) {
         std::vector<bool> bits;
         for (std::size_t v = 0; v < kVariables; ++v) {
@@ -160,18 +169,19 @@ auto horn_model(const std::vector<std::vector<i64>>& raw) -> fuzz::Verdict {
         }
         return bits;
     });
-    return holds(model == want, "not the intersection of the models");
+    return holds(*model == want, "not the intersection of the models");
 }
 
 // ---- Covers and chains -------------------------------------------------------------------------
 
 auto primes(i64 n, const Bits& bits) -> fuzz::Verdict {
     const auto f = table(n, bits);
+    if (!f) { return "table gives an error"; }
     std::vector<Cube> inside;
-    for (std::uint32_t care = 0; care < f.points(); ++care) {
-        for (std::uint32_t value = 0; value < f.points(); ++value) {
+    for (std::uint32_t care = 0; care < f->points(); ++care) {
+        for (std::uint32_t value = 0; value < f->points(); ++value) {
             const Cube c{.care = care, .value = value};
-            if ((value & ~care) == 0 && every(f, [&](std::size_t x) { return !covers(c, x) || f.at(x); })) {
+            if ((value & ~care) == 0 && every(*f, [&](std::size_t x) { return !covers(c, x) || f->at(x); })) {
                 inside.push_back(c);
             }
         }
@@ -180,12 +190,13 @@ auto primes(i64 n, const Bits& bits) -> fuzz::Verdict {
     std::ranges::copy_if(inside, std::back_inserter(want), [&](const Cube& c) {
         return std::ranges::none_of(inside, [&](const Cube& d) { return d != c && (d.care & c.care) == d.care && (c.value & d.care) == d.value; });
     });
-    return holds(prime_implicants(f) == want && table_of(f.variables(), want) == f, "not the prime implicants");
+    return holds(prime_implicants(*f) == want && table_of(f->variables(), want) == *f, "not the prime implicants");
 }
 auto cover(i64 n, const Bits& bits, const Bits& free_bits) -> fuzz::Verdict {
     const auto f = table(n, bits);
     const auto free = table(n, free_bits);
-    const auto best = minimal_cover(f, free);
+    if (!f || !free) { return "table gives an error"; }
+    const auto best = minimal_cover(*f, *free);
     if (!best) {
         return "no answer";
     }
@@ -193,21 +204,23 @@ auto cover(i64 n, const Bits& bits, const Bits& free_bits) -> fuzz::Verdict {
         return std::ranges::fold_left(cubes, 0, [](int sum, const Cube& c) { return sum + std::popcount(c.care); });
     };
     const auto fits = [&](const std::vector<Cube>& cubes) {
-        const auto g = table_of(f.variables(), cubes).value();
-        return every(f, [&](std::size_t x) { return free.at(x) || g.at(x) == f.at(x); });
+        return table_of(f->variables(), cubes).transform([&](const TruthTable& g) {
+            return every(*f, [&](std::size_t x) { return free->at(x) || g.at(x) == f->at(x); });
+        }).value_or(false);
     };
     if (!fits(*best)) {
         return "no cover";
     }
     // All smaller sets of primes, and those of the same size.
-    const auto candidates = prime_implicants(combine(Operation::either, f, free).value()).value();
+    const auto candidates = combine(Operation::either, *f, *free).and_then([&](const auto& value) { return prime_implicants(value); });
+    if (!candidates) { return "combine gives an error"; }
     std::vector<Cube> chosen;
     const auto cheaper = [&](const auto& self, std::size_t from) -> bool {
         if (fits(chosen) && std::pair{chosen.size(), literals(chosen)} < std::pair{best->size(), literals(*best)}) {
             return true;
         }
-        for (std::size_t i = from; i < candidates.size() && chosen.size() < best->size(); ++i) {
-            chosen.push_back(candidates[i]);
+        for (std::size_t i = from; i < candidates->size() && chosen.size() < best->size(); ++i) {
+            chosen.push_back((*candidates)[i]);
             const bool found = self(self, i + 1);
             chosen.pop_back();
             if (found) {
@@ -226,14 +239,15 @@ auto chains(const Bits& bits, const std::vector<i64>& gates) -> fuzz::Verdict {
         chain.steps.push_back({.op = static_cast<Operation>(g % 16), .first = to_index(g / 16) % lines, .second = to_index(g / 1600) % lines});
         chain.output = lines;
     }
-    const auto f = evaluate(chain).value();
-    const auto best = optimum_chain(f);
-    if (!best || evaluate(*best) != f || best->steps.size() > chain.steps.size()) {
+    const auto f = evaluate(chain);
+    if (!f) { return "evaluate gives an error"; }
+    const auto best = optimum_chain(*f);
+    if (!best || evaluate(*best) != *f || best->steps.size() > chain.steps.size()) {
         return "longer than a known chain, or another function";
     }
     std::size_t support = 0;
     for (std::size_t i = 0; i < 4; ++i) {
-        support += depends_on(f, i) ? 1 : 0;
+        support += depends_on(*f, i) ? 1 : 0;
     }
     if (best->steps.size() + 1 < support) {
         return "too short to use all variables";
@@ -265,89 +279,98 @@ auto diagrams(i64 n, const Bits& a, const Bits& b, const Bits& c, i64 op_code) -
     const auto f = table(n, a);
     const auto g = table(n, b);
     const auto h = table(n, c);
+    if (!f || !g || !h) { return "table gives an error"; }
     const auto op = static_cast<Operation>(op_code);
-    const Bdd df = Bdd::from_table(f);
-    const Bdd dg = Bdd::from_table(g);
-    const Bdd dh = Bdd::from_table(h);
-    if (!sound(df) || df.to_table() != f || df.size() + 2 != df.nodes().size()) {
+    const Bdd df = Bdd::from_table(*f);
+    const Bdd dg = Bdd::from_table(*g);
+    const Bdd dh = Bdd::from_table(*h);
+    if (!sound(df) || df.to_table() != *f || df.size() + 2 != df.nodes().size()) {
         return "from_table";
     }
     const auto both = Bdd::apply(op, df, dg);
-    if (!both || !sound(*both) || *both != Bdd::from_table(combine(op, f, g).value())) {
+    if (!both || !sound(*both)) {
         return "apply";
     }
-    if (!sound(df.negated()) || df.negated() != Bdd::from_table(complement(f))) {
+    const auto combine_result = combine(op, *f, *g);
+    if (!combine_result) { return "combine gives an error"; }
+    if (*both != Bdd::from_table(*combine_result)) {
+        return "apply";
+    }
+    if (!sound(df.negated()) || df.negated() != Bdd::from_table(complement(*f))) {
         return "negated";
     }
-    auto chosen = f;
-    for (const std::size_t x : points(f)) {
-        chosen.set(x, f.at(x) ? g.at(x) : h.at(x));
+    auto chosen = *f;
+    for (const std::size_t x : points(*f)) {
+        chosen.set(x, f->at(x) ? g->at(x) : h->at(x));
     }
     if (Bdd::if_then_else(df, dg, dh) != Bdd::from_table(chosen)) {
         return "if_then_else";
     }
-    if (df.count_solutions() != BigInt::from_u64(f.count()) || (df == dg) != (f == g)) {
+    if (df.count_solutions() != BigInt::from_u64(f->count()) || (df == dg) != (*f == *g)) {
         return "count or equality";
     }
-    return holds(!Bdd::apply(op, df, Bdd::constant(f.variables() + 1, true).value()) && Bdd::constant(f.variables(), true)->root() == 1, "variables differ");
+    return Bdd::constant(f->variables() + 1, true).transform([&](const auto& value) -> fuzz::Verdict { return holds(!Bdd::apply(op, df, value) && Bdd::constant(f->variables(), true)->root() == 1, "variables differ"); }).value_or(fuzz::Verdict{"constant gives an error"});
 }
 auto substitutions(i64 n, const Bits& a, const Bits& b, i64 raw, i64 set) -> fuzz::Verdict {
     const auto f = table(n, a);
     const auto g = table(n, b);
+    if (!f || !g) { return "table gives an error"; }
     const auto i = to_index(raw);
-    const Bdd df = Bdd::from_table(f);
+    const Bdd df = Bdd::from_table(*f);
     const std::size_t mask = std::size_t{1} << i;
-    if (i >= f.variables()) {
-        return holds(!df.restricted(i, true) && !df.composed(i, df) && !df.exists(Indices{i}) && !Bdd::variable(f.variables(), i), "accepted no variable");
+    if (i >= f->variables()) {
+        return holds(!df.restricted(i, true) && !df.composed(i, df) && !df.exists(Indices{i}) && !Bdd::variable(f->variables(), i), "accepted no variable");
     }
     const auto changed = [&](auto value) {
-        auto out = f;
-        for (const std::size_t x : points(f)) {
+        auto out = *f;
+        for (const std::size_t x : points(*f)) {
             out.set(x, value(x));
         }
         return Bdd::from_table(out);
     };
-    if (df.restricted(i, true) != changed([&](std::size_t x) { return f.at(x | mask); }) || df.restricted(i, false) != changed([&](std::size_t x) { return f.at(x & ~mask); })) {
+    if (df.restricted(i, true) != changed([&](std::size_t x) { return f->at(x | mask); }) || df.restricted(i, false) != changed([&](std::size_t x) { return f->at(x & ~mask); })) {
         return "restricted";
     }
-    if (df.composed(i, Bdd::from_table(g)) != changed([&](std::size_t x) { return g.at(x) ? f.at(x | mask) : f.at(x & ~mask); })) {
+    if (df.composed(i, Bdd::from_table(*g)) != changed([&](std::size_t x) { return g->at(x) ? f->at(x | mask) : f->at(x & ~mask); })) {
         return "composed";
     }
-    if (Bdd::variable(f.variables(), i) != changed([&](std::size_t x) { return (x & mask) != 0; })) {
+    if (Bdd::variable(f->variables(), i) != changed([&](std::size_t x) { return (x & mask) != 0; })) {
         return "variable";
     }
     Indices bound;
     std::size_t bound_mask = 0;
-    for (std::size_t v = 0; v < f.variables(); ++v) {
+    for (std::size_t v = 0; v < f->variables(); ++v) {
         if ((set >> v & 1) != 0) {
             bound.push_back(v);
             bound_mask |= std::size_t{1} << v;
         }
     }
     const auto same = [&](std::size_t x, std::size_t y) { return ((x ^ y) & ~bound_mask) == 0; };
-    return holds(df.exists(bound) == changed([&](std::size_t x) { return !every(f, [&](std::size_t y) { return !same(x, y) || !f.at(y); }); }) &&
-                     df.for_all(bound) == changed([&](std::size_t x) { return every(f, [&](std::size_t y) { return !same(x, y) || f.at(y); }); }), "quantifiers");
+    return holds(df.exists(bound) == changed([&](std::size_t x) { return !every(*f, [&](std::size_t y) { return !same(x, y) || !f->at(y); }); }) &&
+                     df.for_all(bound) == changed([&](std::size_t x) { return every(*f, [&](std::size_t y) { return !same(x, y) || f->at(y); }); }), "quantifiers");
 }
 auto orders(i64 n, const Bits& bits, std::uint64_t seed) -> fuzz::Verdict {
     const auto f = table(n, bits);
-    const Bdd natural = Bdd::from_table(f);
+    if (!f) { return "table gives an error"; }
+    const Bdd natural = Bdd::from_table(*f);
     Indices order = natural.order() | std::ranges::to<Indices>();
     std::ranges::shuffle(order, std::mt19937_64{seed});
     const auto other = natural.reordered(order);
-    if (!other || !sound(*other) || other->to_table() != f || !std::ranges::equal(other->order(), order)) {
+    if (!other || !sound(*other) || other->to_table() != *f || !std::ranges::equal(other->order(), order)) {
         return "reordered";
     }
     // The least size for a level is the number of different subfunctions that depend on it.
-    if (other->reordered(natural.order()) != natural || other->count_solutions() != BigInt::from_u64(f.count())) {
+    if (other->reordered(natural.order()) != natural || other->count_solutions() != BigInt::from_u64(f->count())) {
         return "back again, or the count";
     }
     const Bdd sifted = other->sifted();
-    return holds(sound(sifted) && sifted.to_table() == f && sifted.size() <= other->size(), "sifted");
+    return holds(sound(sifted) && sifted.to_table() == *f && sifted.size() <= other->size(), "sifted");
 }
 auto sums(i64 n, const Bits& bits, const std::vector<i64>& raw) -> fuzz::Verdict {
     const auto f = table(n, bits);
+    if (!f) { return "table gives an error"; }
     std::vector<i64> weights = raw;
-    weights.resize(f.variables(), -1);
+    weights.resize(f->variables(), -1);
     std::vector<double> p;
     for (const i64 w : weights) {
         p.push_back(static_cast<double>(w + 20) / 40);
@@ -361,30 +384,31 @@ auto sums(i64 n, const Bits& bits, const std::vector<i64>& raw) -> fuzz::Verdict
         }
         return sum;
     };
-    const Bdd df = Bdd::from_table(f).sifted();
-    for (const std::size_t x : points(f)) {
+    const Bdd df = Bdd::from_table(*f).sifted();
+    for (const std::size_t x : points(*f)) {
         std::vector<bool> point;
         double q = 1;
         for (std::size_t i = 0; i < weights.size(); ++i) {
             point.push_back((x >> i & 1) != 0);
             q *= point.back() ? p[i] : 1 - p[i];
         }
-        if (df.evaluate(point) != f.at(x)) {
+        if (df.evaluate(point) != f->at(x)) {
             return "evaluate";
         }
-        if (f.at(x)) {
+        if (f->at(x)) {
             best = std::max(best, std::optional{weigh(x)});
             chance += q;
         }
     }
-    const auto solution = df.best_solution(weights).value();
+    const auto solution = df.best_solution(weights);
+    if (!solution) { return "best_solution gives an error"; }
     std::size_t at = 0;
-    for (std::size_t i = 0; solution && i < weights.size(); ++i) {
-        at |= solution->at(i) ? std::size_t{1} << i : 0;
+    for (std::size_t i = 0; *solution && i < weights.size(); ++i) {
+        at |= (*solution)->at(i) ? std::size_t{1} << i : 0;
     }
-    return holds(solution.has_value() == best.has_value() && (!best || (f.at(at) && weigh(at) == *best)) && std::abs(df.probability(p).value() - chance) < 1e-12 &&
+    return df.probability(p).transform([&](const auto& value) -> fuzz::Verdict { return holds(solution->has_value() == best.has_value() && (!best || (f->at(at) && weigh(at) == *best)) && std::abs(value - chance) < 1e-12 &&
                      !df.evaluate(std::vector<bool>(weights.size() + 1)) && !df.probability(std::vector<double>(weights.size() + 1)) &&
-                     !df.best_solution(std::vector<i64>(weights.size() + 1)), "best solution or probability");
+                     !df.best_solution(std::vector<i64>(weights.size() + 1)), "best solution or probability"); }).value_or(fuzz::Verdict{"probability gives an error"});
 }
 
 // ---- Families ----------------------------------------------------------------------------------
@@ -405,27 +429,30 @@ auto model_of(const std::vector<i64>& masks) -> Model {
     }
     return m;
 }
-auto family_of(const Model& m) -> Family {
-    return Family::from_sets(kElements, std::vector<ElementSet>(m.begin(), m.end())).value();
+auto family_of(const Model& m) -> Result<Family> {
+    return Family::from_sets(kElements, std::vector<ElementSet>(m.begin(), m.end()));
 }
 auto within(const ElementSet& a, const ElementSet& b) -> bool { return std::ranges::includes(b, a); }
 auto families(const std::vector<i64>& a, const std::vector<i64>& b) -> fuzz::Verdict {
     const Model f = model_of(a);
     const Model g = model_of(b);
-    const Family df = family_of(f);
-    const Family dg = family_of(g);
-    if (!std::ranges::equal(df.sets().value(), f) || df.count() != BigInt::from_u64(f.size()) || df.elements() != kElements) {
+    const auto df = family_of(f);
+    const auto dg = family_of(g);
+    if (!df || !dg) { return "family_of gives an error"; }
+    const auto sets_result = df->sets();
+    if (!sets_result) { return "sets gives an error"; }
+    if (!std::ranges::equal(*sets_result, f) || df->count() != BigInt::from_u64(f.size()) || df->elements() != kElements) {
         return "sets";
     }
     // A canonical diagram: whatever has the right sets has the right nodes.
     std::set<std::tuple<std::size_t, std::size_t, std::size_t>> seen;
-    for (std::size_t i = 2; i < df.nodes().size(); ++i) {
-        const auto node = df.nodes()[i];
+    for (std::size_t i = 2; i < df->nodes().size(); ++i) {
+        const auto node = df->nodes()[i];
         if (node.high == 0 || std::max(node.low, node.high) >= i || !seen.insert({node.variable, node.low, node.high}).second) {
             return "nodes";
         }
     }
-    if (df.size() != seen.size() || df.root() >= df.nodes().size()) {
+    if (df->size() != seen.size() || df->root() >= df->nodes().size()) {
         return "size";
     }
     const Model all = model_of(std::views::iota(i64{0}, i64{1} << kElements) | std::ranges::to<std::vector<i64>>());
@@ -435,7 +462,7 @@ auto families(const std::vector<i64>& a, const std::vector<i64>& b) -> fuzz::Ver
         return got && *got == family_of(want);
     };
     for (const ElementSet& s : all) {
-        if (df.contains(s) != f.contains(s)) {
+        if (df->contains(s) != f.contains(s)) {
             return "contains";
         }
     }
@@ -449,8 +476,8 @@ auto families(const std::vector<i64>& a, const std::vector<i64>& b) -> fuzz::Ver
         }
         return out;
     };
-    if (!check(df.united(dg), [&](const auto& s) { return f.contains(s) || g.contains(s); }) || !check(df.common(dg), [&](const auto& s) { return f.contains(s) && g.contains(s); }) ||
-        !check(df.without(dg), [&](const auto& s) { return f.contains(s) && !g.contains(s); })) {
+    if (!check(df->united(*dg), [&](const auto& s) { return f.contains(s) || g.contains(s); }) || !check(df->common(*dg), [&](const auto& s) { return f.contains(s) && g.contains(s); }) ||
+        !check(df->without(*dg), [&](const auto& s) { return f.contains(s) && !g.contains(s); })) {
         return "set operations";
     }
     Model joins;
@@ -461,24 +488,24 @@ auto families(const std::vector<i64>& a, const std::vector<i64>& b) -> fuzz::Ver
             meets.insert(combined(x, y, false));
         }
     }
-    if (df.joined(dg) != family_of(joins) || df.met(dg) != family_of(meets)) {
+    if (df->joined(*dg) != family_of(joins) || df->met(*dg) != family_of(meets)) {
         return "join or meet";
     }
-    const auto quotient = df.divided(dg);
+    const auto quotient = df->divided(*dg);
     if (g.empty() ? quotient.has_value() : !check(quotient, [&](const auto& s) {
             return std::ranges::all_of(g, [&](const auto& y) { return combined(s, y, false).empty() && f.contains(combined(s, y, true)); });
         })) {
         return "quotient";
     }
-    if (!check(df.not_containing(dg), [&](const auto& s) { return f.contains(s) && !some(g, [&](const auto& y) { return within(y, s); }); }) ||
-        !check(df.not_within(dg), [&](const auto& s) { return f.contains(s) && !some(g, [&](const auto& y) { return within(s, y); }); })) {
+    if (!check(df->not_containing(*dg), [&](const auto& s) { return f.contains(s) && !some(g, [&](const auto& y) { return within(y, s); }); }) ||
+        !check(df->not_within(*dg), [&](const auto& s) { return f.contains(s) && !some(g, [&](const auto& y) { return within(s, y); }); })) {
         return "containment";
     }
     const auto hits = [&](const ElementSet& s) { return std::ranges::none_of(f, [&](const auto& x) { return combined(s, x, false).empty(); }); };
-    return holds(check(df.minimal(), [&](const auto& s) { return f.contains(s) && !some(f, [&](const auto& y) { return y != s && within(y, s); }); }) &&
-                     check(df.maximal(), [&](const auto& s) { return f.contains(s) && !some(f, [&](const auto& y) { return y != s && within(s, y); }); }) &&
-                     check(df.hitting_sets(), [&](const auto& s) { return hits(s) && !some(all, [&](const auto& y) { return y != s && within(y, s) && hits(y); }); }) &&
-                     Family::all_subsets(kElements) == family_of(all) && Family::none(kElements) == family_of({}), "minimal, maximal or hitting sets");
+    return family_of(all).transform([&](const auto& value) -> fuzz::Verdict { return holds(check(df->minimal(), [&](const auto& s) { return f.contains(s) && !some(f, [&](const auto& y) { return y != s && within(y, s); }); }) &&
+                     check(df->maximal(), [&](const auto& s) { return f.contains(s) && !some(f, [&](const auto& y) { return y != s && within(s, y); }); }) &&
+                     check(df->hitting_sets(), [&](const auto& s) { return hits(s) && !some(all, [&](const auto& y) { return y != s && within(y, s) && hits(y); }); }) &&
+                     Family::all_subsets(kElements) == value && Family::none(kElements) == family_of({}), "minimal, maximal or hitting sets"); }).value_or(fuzz::Verdict{"family_of gives an error"});
 }
 
 // ---- Words -------------------------------------------------------------------------------------
@@ -562,10 +589,11 @@ auto any_size(std::uint64_t raw, std::uint64_t other) -> fuzz::Verdict {
     const auto n = static_cast<std::size_t>(raw);
     const auto i = static_cast<std::size_t>(other);
     auto f = table(static_cast<i64>(raw % 6), Bits{1, 0, 1});
-    const auto before = f;
-    const bool inside = i < f.points();
-    const bool was = f.at(i);
-    if (f.set(i, !was) != inside || f.at(i) != (inside && !was) || (f == before) == inside || (was && !inside)) {
+    if (!f) { return "table gives an error"; }
+    const auto before = *f;
+    const bool inside = i < f->points();
+    const bool was = f->at(i);
+    if (f->set(i, !was) != inside || f->at(i) != (inside && !was) || (*f == before) == inside || (was && !inside)) {
         return "a point outside";
     }
     if (TruthTable::make(n).has_value() != (n <= TruthTable::kMostVariables) || TruthTable::variable(n, i).has_value() != (n <= TruthTable::kMostVariables && i < n) ||
@@ -574,10 +602,10 @@ auto any_size(std::uint64_t raw, std::uint64_t other) -> fuzz::Verdict {
     }
     const bool fits = n <= Bdd::kMostVariables;
     const std::vector<ElementSet> one{{i}};
-    return holds(Bdd::constant(n, true).has_value() == fits && Bdd::variable(n, i).has_value() == (fits && i < n) &&
+    return Family::all_subsets(3).transform([&](const auto& value) -> fuzz::Verdict { return holds(Bdd::constant(n, true).has_value() == fits && Bdd::variable(n, i).has_value() == (fits && i < n) &&
                      Family::none(n).has_value() == fits && Family::all_subsets(n).has_value() == fits &&
-                     Family::from_sets(n, one).has_value() == (fits && i < n) && !Family::all_subsets(3)->contains({i | 4}) &&
-                     least_model(n, std::vector<HornClause>{{.body = {}, .head = i}}).has_value() == (n <= std::size_t{1} << 22 && i < n), "sizes");
+                     Family::from_sets(n, one).has_value() == (fits && i < n) && !value.contains({i | 4}) &&
+                     least_model(n, std::vector<HornClause>{{.body = {}, .head = i}}).has_value() == (n <= std::size_t{1} << 22 && i < n), "sizes"); }).value_or(fuzz::Verdict{"all_subsets gives an error"});
 }
 
 }  // namespace

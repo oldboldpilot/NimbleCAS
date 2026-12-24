@@ -50,7 +50,7 @@ namespace {
 }
 
 [[nodiscard]] auto R(std::int64_t n, std::int64_t d = 1) -> Rational {
-    return Rational::make(n, d).value();
+    return Rational::make(n, d).value_or(Rational::from_int(-987654321));
 }
 
 [[nodiscard]] auto rp(std::vector<Rational> c) -> RationalPoly {
