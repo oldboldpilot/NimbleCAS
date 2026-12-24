@@ -6492,6 +6492,19 @@ target_link_libraries(field_propagators_tests
   PRIVATE nimblecas_field_propagators nimblecas_free_green nimblecas_core nimblecas_testing std_module)
 add_test(NAME field_propagators_tests COMMAND field_propagators_tests)
 nimblecas_add_fuzz(field_propagators nimblecas_railway)
+# ---- nimblecas.spectral_green : spectral functions, sums over frequencies and components of Keldysh ----
+add_library(nimblecas_spectral_green ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_spectral_green PUBLIC
+  FILE_SET CXX_MODULES FILES src/spectral_green/spectral_green.cppm)
+target_sources(nimblecas_spectral_green PRIVATE src/spectral_green/spectral_green.cpp)
+target_link_libraries(nimblecas_spectral_green
+  PUBLIC  nimblecas_core std_module
+  PRIVATE nimblecas_quadrature nimblecas_railway)
+add_executable(spectral_green_tests tests/spectral_green_tests.cpp)
+target_link_libraries(spectral_green_tests
+  PRIVATE nimblecas_spectral_green  nimblecas_core nimblecas_testing std_module)
+add_test(NAME spectral_green_tests COMMAND spectral_green_tests)
+nimblecas_add_fuzz(spectral_green nimblecas_railway)
 # ---- nimblecas.connecting_orbits : homoclinic and heteroclinic orbits ----
 add_library(nimblecas_connecting_orbits ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_connecting_orbits PUBLIC
