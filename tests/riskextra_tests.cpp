@@ -250,6 +250,36 @@ auto main() -> int {
                   t.expect(simulate_correlated_returns(std::array{0.0, 0.0}, skew, 5, 1) == std::unexpected(nimblecas::MathError::domain_error), "simulation");
                   t.expect(constrained_min_variance(skew, std::array{1.0, 1.0}) == std::unexpected(nimblecas::MathError::domain_error), "least variance");
               })
+        .test("least variance for covariances of any size",
+              [](TestContext& t) {
+                  const std::array<std::array<double, 4>, 4> base{{{4, 1, -1, 0}, {1, 3, 1, 1}, {-1, 1, 5, 2}, {0, 1, 2, 6}}};
+                  struct Case {
+                      std::array<double, 4> low, high, best;
+                  };
+                  // By trying every choice of bounds in fractions.
+                  const std::array<Case, 2> cases{Case{{}, {0.3, 0.3, 0.3, 0.3}, {0.3, 0.3, 19.0 / 70.0, 9.0 / 70.0}},
+                                                  Case{{0.1, 0.1, 0.1, 0.1}, {0.5, 0.2, 0.5, 1.0}, {24.0 / 61.0, 0.2, 88.0 / 305.0, 36.0 / 305.0}}};
+                  for (int k = -16; k <= 12; ++k) {
+                      const double size = std::pow(10.0, k);
+                      std::vector<std::vector<double>> cov;
+                      for (const auto& row : base) {
+                          cov.emplace_back();
+                          for (const double v : row) { cov.back().push_back(v * size); }
+                      }
+                      for (const Case& c : cases) {
+                          t.expect_that(constrained_min_variance(cov, c.high, c.low),
+                                        [&](const std::vector<double>& w) { return std::ranges::equal(w, c.best, [](double a, double b) { return close(a, b, 1e-12); }); },
+                                        std::format("covariances of 1e{}", k));
+                      }
+                  }
+              })
+        .test("corr2cov refuses a covariance beyond the range of a double",
+              [](TestContext& t) {
+                  const std::vector<std::vector<double>> one{{1.0, 1e-200}, {1e-200, 1.0}};
+                  t.expect(corr2cov(one, std::array{1e200, 1.0}) == std::unexpected(nimblecas::MathError::overflow), "a variance of 1e400");
+                  t.expect_that(corr2cov(std::vector<std::vector<double>>{{1.0}}, std::array{1e150}),
+                                [](const std::vector<std::vector<double>>& c) { return close(c.at(0).at(0) / 1e300, 1.0, 1e-15); }, "1e300 fits");
+              })
         .test("linprog in any units",
               [](TestContext& t) {
                   // min -3x - 5y with x <= 4, 2y <= 12, 3x + 2y <= 18 and x + y + z = 10. The third and the

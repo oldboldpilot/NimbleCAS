@@ -24,7 +24,6 @@ probdist
 probmethod
 qmc
 quantum
-riskextra
 search
 smc
 spectral
