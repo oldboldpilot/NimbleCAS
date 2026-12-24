@@ -37,13 +37,13 @@ auto tensor(std::size_t n, const F& f) -> Result<RealMatrix> {
 }
 template <class F>
 auto complex_tensor(std::size_t n, const F& f) -> Result<ZMatrix> {
-    ZMatrix m = ZMatrix::zero(n, n);
+    ZMatrix m(n, n);
     for (const std::size_t i : indices(n)) {
         for (const std::size_t j : indices(n)) {
             m(i, j) = f(i, j);
         }
     }
-    return require(m.is_finite(), MathError::overflow).transform([&] { return m; });
+    return require(m.finite(), MathError::overflow).transform([&] { return m; });
 }
 auto same(std::size_t i, std::size_t j) -> double { return i == j ? 1.0 : 0.0; }
 

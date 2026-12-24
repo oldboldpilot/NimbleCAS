@@ -58,4 +58,25 @@ export namespace nimblecas {
 [[nodiscard]] auto mathieu_joining_fe(int n, double h) -> Result<double>;
 [[nodiscard]] auto mathieu_joining_fo(int n, double h) -> Result<double>;
 
+// The same functions for complex q, or complex h with Re h > 0 and q = h^2. The eigenvalues are the branches of one function (DLMF
+// 28.7): a_n and b_n are continued from q = 0 along the straight line to q, so that their cuts run outwards from the branch
+// points, for a_0 and a_2 from q = +-1.4688 i. On a cut the value is that of the points with a smaller |arg q|. The functions follow
+// their eigenvalue and keep the normalizations above, which hold without conjugates: int_0^(2 pi) ce_n^2 = pi. So they agree with
+// those above for real q and h, and the value for the conjugate arguments is the conjugate.
+//
+// The signs are those by continuation from q = 0: ce_n -> cos(n z), se_n -> sin(n z), C_n f_n -> sin(n z) and S_n g_n -> cos(n z), and
+// C_0 f_0 -> sin(2 z) for Re q >= 0, -sin(2 z) for Re q < 0.
+//
+// not_implemented also within about 1e-7 |q| of a branch point, where the functions have no normalization.
+// The modified functions are Ce_nu(z) = ce_nu(iz) and so on, as above.
+[[nodiscard]] auto complex_mathieu_lambda(double nu, std::complex<double> q) -> Result<std::complex<double>>;
+[[nodiscard]] auto complex_mathieu_me(double nu, std::complex<double> q, std::complex<double> z) -> Result<std::complex<double>>;
+[[nodiscard]] auto complex_mathieu_ce(double nu, std::complex<double> q, std::complex<double> z) -> Result<std::complex<double>>;
+[[nodiscard]] auto complex_mathieu_se(double nu, std::complex<double> q, std::complex<double> z) -> Result<std::complex<double>>;
+[[nodiscard]] auto complex_mathieu_fe(int n, std::complex<double> q, std::complex<double> z) -> Result<std::complex<double>>;
+[[nodiscard]] auto complex_mathieu_ge(int n, std::complex<double> q, std::complex<double> z) -> Result<std::complex<double>>;
+[[nodiscard]] auto complex_mathieu_m(int kind, double nu, std::complex<double> h, std::complex<double> z) -> Result<std::complex<double>>;
+[[nodiscard]] auto complex_mathieu_mc(int kind, int n, std::complex<double> h, std::complex<double> z) -> Result<std::complex<double>>;
+[[nodiscard]] auto complex_mathieu_ms(int kind, int n, std::complex<double> h, std::complex<double> z) -> Result<std::complex<double>>;
+
 }  // namespace nimblecas

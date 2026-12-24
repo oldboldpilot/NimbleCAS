@@ -90,7 +90,7 @@ namespace {
     -> Result<std::vector<std::complex<double>>> {
     const auto c = monic.coefficients() | std::views::transform([](const BigRational& v) { return v.to_double(); }) | std::ranges::to<std::vector>();
     const std::size_t n = c.size() - 1;
-    ZMatrix companion = ZMatrix::zero(n, n);
+    ZMatrix companion(n, n);
     for (std::size_t i = 0; i < n; ++i) {
         companion(i, n - 1) = -c.at(i);
         if (i + 1 < n) {

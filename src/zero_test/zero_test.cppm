@@ -1,66 +1,48 @@
-// A three-valued, exact-or-rigorous zero test for expressions, built over the engines that already
-// decide pieces of the question so there is one answer and no duplicate.
+// Is an expression identically 0? Yes and no are proofs, and the third answer carries the evidence.
 // @author Olumuyiwa Oluwasanmi
 //
-// decide_zero(e) returns one of three verdicts, never a guess:
-//   * `zero`      -- a PROOF that e is identically 0 wherever it is defined, from an exact normal form
-//                    over a tower of fields: the numeric square-root numbers of nimblecas.square_roots,
-//                    the rational / trigonometric / hyperbolic / square-root normal form of
-//                    nimblecas.tensor_algebra::prove_zero, strengthened here by first canonicalising the
-//                    radicals (pulling the rational square factor out of every square root so that two
-//                    roots whose radicands differ by a rational square -- sqrt(8) and 2*sqrt(2), or
-//                    sqrt((2 - x^2)/2) and sqrt(2 - x^2)/sqrt(2) -- become the SAME element and cancel);
-//   * `nonzero`   -- a PROOF that e is not 0: either the normal form refutes it at a sample point, or a
-//                    rigorous enclosure of e at a rational point excludes 0 (the enclosure rounds
-//                    outward, so an excluded 0 is a genuine proof);
-//   * `undecided` -- neither was reached. The decision then carries NUMERICAL EVIDENCE: the value of e
-//                    at a sample point and the half-width of its rigorous enclosure there. Agreement
-//                    with 0 to many digits is evidence, not a proof, and is reported as such.
+// zero: the expression is read into a field in which every relation of its exponentials, logarithms, circular functions,
+//   arctangents and roots is known (nimblecas.elementary_tower), and is the element 0 there. Where an absolute value |s| comes up,
+//   s and -s are both tried, and both have to give 0.
+// nonzero: at a rational point the value has a proved sign (nimblecas.ball_evaluation, up to 4096 bits). Where no point can be
+//   evaluated, an element other than 0 of a field whose generators are proved to be independent serves as well.
+// undecided: neither. Then `digits` says to how many decimal digits the value was found to be 0, at `points` points. That is
+//   evidence, not a proof.
 //
-// HONESTY. `zero` and `nonzero` are proofs; `undecided` is explicitly not. The exact normal form is a
-// decision only over the class it covers (the Risch structure theorem for independent exponentials and
-// logarithms, and half/multiple angles as one element, are not yet in it -- those stay `undecided`);
-// the rigorous enclosure separates a value from 0 only down to the working precision (double here, a
-// higher precision when nimblecas.big_elementary is available). division_by_zero when a denominator of
-// e is identically zero.
+// "Identically" refers to the real points at which the expression is defined: a logarithm has a positive argument, a root and a
+// power with an exponent that is not a whole number a base that is not negative. So exp(log(x)) = x, while sqrt(x^2) = x is
+// false, and true on an interval of positive numbers. What stays undecided: relations of functions that are not known here, of roots
+// of roots, of logarithms of algebraic numbers, and of several numbers such as pi and exp(1), for which independence is an open question.
 
 export module nimblecas.zero_test;
 
 import std;
 import nimblecas.core;
 import nimblecas.symbolic;
+import nimblecas.bigrational;
 
 export namespace nimblecas {
 
-enum class ZeroVerdict : std::uint8_t {
-    zero,       // proved identically zero
-    nonzero,    // proved not identically zero
-    undecided,  // neither proved; see the evidence
-};
+enum class ZeroVerdict : std::uint8_t { zero, nonzero, undecided };
 [[nodiscard]] auto to_string_view(ZeroVerdict v) -> std::string_view;
 
-// The outcome of a zero test. For `nonzero` and `undecided`, `sample_value` and `sample_radius` hold a
-// rigorous enclosure [sample_value - sample_radius, sample_value + sample_radius] of e at one sample
-// point (when one could be evaluated); for `undecided` that is the numerical evidence. For `zero` they
-// are 0. `proved` is true exactly for `zero` and `nonzero`.
 struct ZeroDecision {
     ZeroVerdict verdict{ZeroVerdict::undecided};
-    bool proved{false};
-    double sample_value{0.0};
+    bool proved{false};        // for zero and nonzero
+    std::int64_t digits{0};    // undecided: |e| < 10^-digits is proved at each of the points
+    std::size_t points{0};     // undecided: at which e has a value
+    double sample_value{0.0};  // the value at the last point and a bound of its error
     double sample_radius{0.0};
 };
 
-// Decide whether e is identically zero. Never throws; never returns a guess.
+// division_by_zero when a denominator is identically 0, domain_error for an expression that is defined nowhere, such as log(-1 - x^2).
 [[nodiscard]] auto decide_zero(const Expr& e) -> Result<ZeroDecision>;
 
-// Convenience: true only when decide_zero PROVES e is zero (a sound `is zero?`), false otherwise
-// (including undecided). The counterpart to the honest three-valued decide_zero for callers that only
-// act on a proof.
-[[nodiscard]] auto is_zero_proved(const Expr& e) -> bool;
+// The same for lower < symbol < upper. Signs are those on the interval where that is proved, and an arctangent has its branch there:
+// sqrt(x^2) - x is 0 on (0, 1), and atan(x) + atan(1/x) - pi/2 as well. domain_error unless lower < upper.
+[[nodiscard]] auto decide_zero_on(const Expr& e, const std::string& symbol, const BigRational& lower, const BigRational& upper) -> Result<ZeroDecision>;
 
-// Canonicalise the square roots in e by pulling the rational square factor out of every radicand, so
-// that roots proportional by a rational square share one radical. Exact: an equal expression on the
-// principal branch. Exposed because it is the step that lets a later exact comparison succeed.
-[[nodiscard]] auto canonical_radicals(const Expr& e) -> Expr;
+// Whether decide_zero proves that e is 0.
+[[nodiscard]] auto is_zero_proved(const Expr& e) -> bool;
 
 }  // namespace nimblecas

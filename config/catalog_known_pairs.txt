@@ -131,7 +131,6 @@ dde.evaluate_series ode.evaluate
 designs.derived numerical_limits.numerical_derivative
 diagram.treemap draw.treemap_plot
 diff.differentiate pde_analysis.derivatives_in
-diophantine.frobenius_number matrix_functions.ZMatrix::frobenius
 diophantine.solve_linear eigensolve.solve_linear
 draw.line_plot svgplot.plot_line
 draw.plot svgplot.plot_function
@@ -222,7 +221,6 @@ linear_systems.identity bigmatrix.BigMatrix::identity
 linear_systems.identity cmatrix.ComplexMatrix::identity
 linear_systems.identity homology.IntMatrix::identity
 linear_systems.identity matrix.Matrix::identity
-linear_systems.identity matrix_functions.ZMatrix::identity
 linear_systems.identity normal_forms.PolyMatrix::identity
 linear_systems.identity quantum_states.StateMatrix::identity
 linear_systems.lyapunov semigroup.lyapunov_equation
@@ -241,7 +239,6 @@ linear_systems.transpose bigmatrix.BigMatrix::transpose
 linear_systems.transpose cmatrix.ComplexMatrix::transpose
 linear_systems.transpose homology.IntMatrix::transposed
 linear_systems.transpose matrix.Matrix::transpose
-linear_systems.transpose matrix_functions.ZMatrix::transposed
 linear_systems.transpose statbase.real_transpose
 linear_systems.zeros bigdecimal.BigDecimal::is_zero
 linear_systems.zeros bigfloat.BigFloat::is_zero
@@ -253,7 +250,6 @@ linear_systems.zeros complex.Complex::is_zero
 linear_systems.zeros doubledouble.DoubleDouble::is_zero
 linear_systems.zeros homology.IntMatrix::zero
 linear_systems.zeros matrix.Matrix::zero
-linear_systems.zeros matrix_functions.ZMatrix::zero
 linear_systems.zeros normal_forms.PolyMatrix::zero
 linear_systems.zeros ratpoly.rational.Rational::is_zero
 linear_systems.zeros singularities.complex_zeros
@@ -327,7 +323,6 @@ quantum.scale bigmatrix.BigMatrix::scale
 quantum.scale bigratpoly.BigRationalPoly::scale
 quantum.scale cmatrix.ComplexMatrix::scale
 quantum.scale matrix.Matrix::scale
-quantum.scale matrix_functions.ZMatrix::scaled
 quantum.scale polynomial.Polynomial::scale
 quantum.scale ratpoly.RationalPoly::scale
 quantum_states.add bigmatrix.BigMatrix::add
@@ -340,7 +335,6 @@ quantum_states.multiply matrix.Matrix::multiply
 rng.uniform_int complex.Complex::from_int
 roots.evaluate bigratpoly.BigRationalPoly::evaluate
 roots.evaluate polynomial.Polynomial::evaluate
-semigroup.adjoint matrix_functions.ZMatrix::adjoint
 semigroup.adjoint quantum_states.StateMatrix::adjoint
 simulation.integrator symint.integrate
 singularities.complex_zeros bigdecimal.BigDecimal::is_zero
@@ -353,7 +347,6 @@ singularities.complex_zeros complex.Complex::is_zero
 singularities.complex_zeros doubledouble.DoubleDouble::is_zero
 singularities.complex_zeros homology.IntMatrix::zero
 singularities.complex_zeros matrix.Matrix::zero
-singularities.complex_zeros matrix_functions.ZMatrix::zero
 singularities.complex_zeros normal_forms.PolyMatrix::zero
 singularities.complex_zeros ratpoly.rational.Rational::is_zero
 special.matrix_frobenius_norm svd.matrix_norm_2
@@ -366,7 +359,6 @@ statbase.real_transpose bigmatrix.BigMatrix::transpose
 statbase.real_transpose cmatrix.ComplexMatrix::transpose
 statbase.real_transpose homology.IntMatrix::transposed
 statbase.real_transpose matrix.Matrix::transpose
-statbase.real_transpose matrix_functions.ZMatrix::transposed
 statbase.real_variance stats.variance
 statbase.sample_median stats.median
 stats.mode bigint.BigInt::mod

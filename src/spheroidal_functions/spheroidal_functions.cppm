@@ -1,6 +1,7 @@
 // Spheroidal wave functions in the normalization of DLMF 30, for the equation
 //   ((1 - z^2) w')' + (lambda + gamma^2 (1 - z^2) - m^2 / (1 - z^2)) w = 0
-// with integers 0 <= m <= n and real gamma^2: positive for the prolate and negative for the oblate case. nimblecas.special
+// with integers 0 <= m <= n. gamma^2 > 0 is the prolate and gamma^2 < 0 the oblate case; complex gamma^2 occur for waves in
+// absorbing media. nimblecas.special
 // has a faster path for those in the normalization of Flammer.
 //
 // Accuracy: within 4 units of the last place of the modulus of the result, near the zeros too. not_implemented for
@@ -26,12 +27,20 @@ export namespace nimblecas {
 [[nodiscard]] auto spheroidal_ps(int n, int m, double gamma2, double x) -> Result<double>;
 [[nodiscard]] auto spheroidal_qs(int n, int m, double gamma2, double x) -> Result<double>;
 
+// For complex gamma^2. The eigenvalues are the branches of one function: lambda_n^m is continued from gamma = 0 along the straight
+// line to gamma^2, so that its cuts run outwards from the branch points, where two eigenvalues are equal. On a cut the value is that
+// of the points with a smaller |arg gamma^2|. The functions follow their eigenvalue from the Ferrers functions at gamma = 0 on, with
+// the norm 30.4.6 without conjugates. not_implemented within about 1e-7 |gamma^2| of a branch point, where they have no norm.
+[[nodiscard]] auto complex_spheroidal_lambda(int n, int m, std::complex<double> gamma2) -> Result<std::complex<double>>;
+[[nodiscard]] auto spheroidal_ps_of_complex_gamma(int n, int m, std::complex<double> gamma2, double x) -> Result<std::complex<double>>;
+[[nodiscard]] auto spheroidal_qs_of_complex_gamma(int n, int m, std::complex<double> gamma2, double x) -> Result<std::complex<double>>;
+
 // The functions of 30.6 for complex z off the cut (-inf, 1], which are P_n^m(z) and Q_n^m(z) at gamma = 0. domain_error for real
 // z <= 1. Qs falls and Ps grows with |z|, so that Qs is not_implemented for large n and |z|.
-[[nodiscard]] auto complex_spheroidal_ps(int n, int m, double gamma2, std::complex<double> z) -> Result<std::complex<double>>;
-[[nodiscard]] auto complex_spheroidal_qs(int n, int m, double gamma2, std::complex<double> z) -> Result<std::complex<double>>;
+[[nodiscard]] auto complex_spheroidal_ps(int n, int m, std::complex<double> gamma2, std::complex<double> z) -> Result<std::complex<double>>;
+[[nodiscard]] auto complex_spheroidal_qs(int n, int m, std::complex<double> gamma2, std::complex<double> z) -> Result<std::complex<double>>;
 
-// The radial functions S_n^(m(kind))(z, gamma) of 30.11, kind = 1 to 4, for gamma real or imaginary but not 0, and
+// The radial functions S_n^(m(kind))(z, gamma) of 30.11, kind = 1 to 4, for gamma not 0, and
 // z not in [-1, 1], where the factor (1 - 1 / z^2)^(m/2) has its cut. For large z they behave as the spherical Bessel
 // functions j_n, y_n, h_n^(1), h_n^(2) of gamma z. The oblate functions of a real variable x have z = i x and
 // gamma = -i c.

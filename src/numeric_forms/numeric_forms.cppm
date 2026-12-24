@@ -10,7 +10,7 @@ export module nimblecas.numeric_forms;
 
 import std;
 import nimblecas.core;
-import nimblecas.matrix_functions;
+import nimblecas.dense_matrix;
 
 export namespace nimblecas {
 

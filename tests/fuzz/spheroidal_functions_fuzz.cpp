@@ -109,10 +109,9 @@ auto angular(std::int64_t order, std::int64_t above, double gamma2, double x) ->
     return both(parity, both(both(equation(x, rate, p), equation(x, rate, q)), near(wronskian(x, p, q), wronskian(0.25, p_0, q_0), 1e-10 * (size(rate, p, q) + size(rate_0, p_0, q_0)), "the Wronskian")));
 }
 // 30.11.6 and 30.11.7, the Wronskian 30.11.9 and the reflection z -> -z.
-auto radial(std::int64_t order, std::int64_t above, double c, bool oblate, Complex z) -> fuzz::Verdict {
+auto radial_of(std::int64_t order, std::int64_t above, Complex gamma, Complex z) -> fuzz::Verdict {
     const int m = static_cast<int>(order);
     const int n = m + static_cast<int>(above);
-    const Complex gamma = oblate ? Complex{0.0, -c} : Complex{c};
     if (std::abs(z.imag()) < 0.1 && std::abs(z.real()) < 1.1) {
         z += Complex{0.0, 0.5};
     }
@@ -126,12 +125,55 @@ auto radial(std::int64_t order, std::int64_t above, double c, bool oblate, Compl
     const double sign = n % 2 == 0 ? 1.0 : -1.0;
     const auto reflected = both(near(s(1)(-z), sign * one, 2e-15 * std::abs(one), "S^(1)(-z)"), near(s(3)(-z), sign * four, 2e-15 * std::abs(four), "S^(3)(-z)"));
     const double distance = std::min(std::abs(z - 1.0), std::abs(z + 1.0));
-    const double rate = (3.0 + n) / distance + c;
+    const double rate = (3.0 + n) / distance + std::abs(gamma);
     const auto a = differences(s(1), z, 0.05 / rate);
     const auto b = differences(s(2), z, 0.05 / rate);
     const Complex wronskian = a.front() * b.at(1) - a.at(1) * b.front();
     const auto w = near(wronskian, 1.0 / (gamma * (z * z - 1.0)), 1e-10 * rate * (std::abs(a.front()) + std::abs(a.at(1)) / rate) * (std::abs(b.front()) + std::abs(b.at(1)) / rate), "the Wronskian");
     return both(sums, both(reflected, std::abs(z.imag()) < 0.3 && std::abs(z.real()) < 1.3 ? fuzz::skip() : w));
+}
+
+auto radial(std::int64_t order, std::int64_t above, double c, bool oblate, Complex z) -> fuzz::Verdict { return radial_of(order, above, oblate ? Complex{0.0, -c} : Complex{c}, z); }
+
+// For complex gamma^2: 30.2.1 and the Wronskian of Ps and Qs, the conjugates, and the values beside the real axis.
+auto complex_angular_law(std::int64_t order, std::int64_t above, Complex gamma2, double x) -> fuzz::Verdict {
+    const int m = static_cast<int>(order);
+    const int n = m + static_cast<int>(above);
+    const Complex lambda = value(complex_spheroidal_lambda(n, m, gamma2));
+    const auto ps = [&](Complex t) { return value(spheroidal_ps_of_complex_gamma(n, m, gamma2, t.real())); };
+    const auto qs = [&](Complex t) { return value(spheroidal_qs_of_complex_gamma(n, m, gamma2, t.real())); };
+    struct Local {
+        double rate;
+        std::array<Complex, 3> p;
+        std::array<Complex, 3> q;
+    };
+    const auto at = [&](double y) {
+        const double rate = rate_at(std::abs(lambda), std::abs(gamma2), m, y);
+        return Local{rate, differences(ps, y, 0.03 / rate), differences(qs, y, 0.03 / rate)};
+    };
+    const auto equation = [&](double y, double rate, const std::array<Complex, 3>& w) {
+        const auto& [here, slope, curve] = w;
+        const double s = 1.0 - y * y;
+        const Complex rest = s * curve - 2.0 * y * slope + (lambda + gamma2 * s - m * m / s) * here;
+        return near(rest, 0.0, 1e-10 * s * rate * rate * (std::abs(here) + std::abs(slope) / rate), "the equation for complex gamma");
+    };
+    const Local a = at(x);
+    const Local b = at(0.25);
+    const auto wronskian = [](double y, const Local& l) { return (1.0 - y * y) * (l.p.front() * l.q.at(1) - l.p.at(1) * l.q.front()); };
+    const auto size = [](const Local& l) { return l.rate * (std::abs(l.p.front()) + std::abs(l.p.at(1)) / l.rate) * (std::abs(l.q.front()) + std::abs(l.q.at(1)) / l.rate); };
+    const auto conjugate = both(near(std::conj(value(spheroidal_ps_of_complex_gamma(n, m, std::conj(gamma2), x))), ps(x), 0.0, "the conjugate of Ps"), near(std::conj(value(complex_spheroidal_lambda(n, m, std::conj(gamma2)))), lambda, 0.0, "the conjugate of lambda"));
+    return both(conjugate, both(both(equation(x, a.rate, a.p), equation(x, a.rate, a.q)), near(wronskian(x, a), wronskian(0.25, b), 1e-10 * (size(a) + size(b)), "the Wronskian for complex gamma")));
+}
+auto beside_the_axis(std::int64_t order, std::int64_t above, double gamma2, double x, Complex z) -> fuzz::Verdict {
+    const int m = static_cast<int>(order);
+    const int n = m + static_cast<int>(above);
+    const Complex g{gamma2, 1e-9};
+    const auto same = [](const Result<Complex>& a, const auto& b, std::string_view what) {
+        const Complex other = b.transform([](auto v) { return Complex{v}; }).value_or(Complex{std::nan("")});
+        return near(value(a), other, 1e-6 * (1.0 + std::abs(other)), what);
+    };
+    const auto values = both(same(complex_spheroidal_lambda(n, m, g), spheroidal_lambda(n, m, gamma2), "lambda beside the axis"), same(spheroidal_ps_of_complex_gamma(n, m, g, x), spheroidal_ps(n, m, gamma2, x), "Ps beside the axis"));
+    return both(both(values, same(spheroidal_qs_of_complex_gamma(n, m, g, x), spheroidal_qs(n, m, gamma2, x), "Qs beside the axis")), same(complex_spheroidal_ps(n, m, g, z), complex_spheroidal_ps(n, m, gamma2, z), "Ps(z) beside the axis"));
 }
 
 // The values on the cut (30.6.4, 30.6.5) from the real functions, Qs real on (1, inf), and the parity.
@@ -156,11 +198,11 @@ auto off_the_cut(std::int64_t order, std::int64_t above, double gamma2, double x
     return both(cut, both(beyond, parity));
 }
 // S^(1) is a multiple of Ps (30.11.8), and S^(2) is one of Qs (30.11.9): the ratio is the same at two points.
-auto radial_ratio(std::int64_t order, std::int64_t above, double c, bool oblate, Complex z) -> fuzz::Verdict {
+auto ratio_of(std::int64_t order, std::int64_t above, Complex gamma, Complex z) -> fuzz::Verdict {
     const int m = static_cast<int>(order);
     const int n = m + static_cast<int>(above);
-    const Complex gamma = oblate ? Complex{0.0, c} : Complex{c};
-    const double gamma2 = oblate ? -c * c : c * c;
+    // Exact: gamma is a multiple of 1/64.
+    const Complex gamma2 = gamma * gamma;
     const Complex other = z * 1.25;
     const auto ratio = [&](int kind, const auto& f) {
         return zip_results(f(n, m, gamma2, z), f(n, m, gamma2, other), spheroidal_radial(kind, n, m, gamma, z), spheroidal_radial(kind, n, m, gamma, other)).transform([&](const auto& v) {
@@ -170,6 +212,7 @@ auto radial_ratio(std::int64_t order, std::int64_t above, double c, bool oblate,
     };
     return both(ratio(1, complex_spheroidal_ps), ratio(2, complex_spheroidal_qs));
 }
+auto radial_ratio(std::int64_t order, std::int64_t above, double c, bool oblate, Complex z) -> fuzz::Verdict { return ratio_of(order, above, oblate ? Complex{0.0, c} : Complex{c}, z); }
 
 // Flammer's functions are multiples of Ps, which is a sum and not a solution from 0 on.
 auto flammer_multiple(std::int64_t order, std::int64_t above, double c, bool oblate, double x, double y) -> fuzz::Verdict {
@@ -216,6 +259,8 @@ auto main() -> int {
     const auto c = fuzz::mapped(fuzz::integers(1, 640), [](std::int64_t n) { return static_cast<double>(n) / 64.0; });
     const auto large = fuzz::mixed(c, fuzz::mapped(fuzz::integers(1, 100), [](std::int64_t n) { return static_cast<double>(n); }), 0.4);
     const auto z = fuzz::complex_of(grid(260), grid(130));
+    const auto any_gamma2 = fuzz::complex_of(grid(1600), grid(1600));
+    const auto any_gamma = fuzz::complex_of(c, grid(320));
     const auto oblate = fuzz::mapped(fuzz::integers(0, 1), [](std::int64_t n) { return n == 1; });
     const auto degree = fuzz::mixed(fuzz::integers(-1, 20), fuzz::integers(-1, 320), 0.2);
     const auto wild = fuzz::mixed(grid(640), fuzz::any_real(), 0.3);
@@ -233,6 +278,12 @@ auto main() -> int {
         .function("spheroidal_radial", radial, m, above, c, oblate, z)
         .function("complex_spheroidal_qs", off_the_cut, m, above, gamma2, x, z)
         .function("complex_spheroidal_ps", radial_ratio, m, above, c, oblate, z)
+        .law("complex_spheroidal_lambda", complex_angular_law, m, above, any_gamma2, x)
+        .law("spheroidal_ps_of_complex_gamma", complex_angular_law, m, above, any_gamma2, x)
+        .law("spheroidal_qs_of_complex_gamma", beside_the_axis, m, above, gamma2, x, z)
+        .law("spheroidal_radial_of_complex_gamma", radial_of, m, above, any_gamma, z)
+        .law("complex_spheroidal_qs_of_complex_gamma", ratio_of, m, above, any_gamma, z)
+        .function("spheroidal_qs_of_complex_gamma", spheroidal_qs_of_complex_gamma, degree, m, fuzz::mixed(any_gamma2, any, 0.2), near_unit)
         .function("complex_spheroidal_ps", complex_spheroidal_ps, degree, degree, wild, fuzz::mixed(z, any, 0.2))
         .function("complex_spheroidal_qs", complex_spheroidal_qs, degree, degree, wild, fuzz::mixed(z, any, 0.2))
         .function("spheroidal_lambda", spheroidal_lambda, degree, degree, wild)

@@ -81,6 +81,28 @@ auto space(const Sides& sides, std::uint64_t seed) -> fuzz::Verdict {
     if (a.plus(b, factor).times(c) != a.times(c).plus(b.times(c), factor)) {
         return "(a + f b) c is not a c + f b c";
     }
+    if (a.minus(b) != a.plus(b, -1.0) || RowMatrix<T>::from_entries(a.rows(), a.cols(), {a.entries().begin(), a.entries().end()}) != Result<RowMatrix<T>>{a}) {
+        return "a difference, or the matrix of its entries";
+    }
+    // Norms: the triangle, the product, and |a|_F^2 = tr a* a.
+    if (a.plus(b).norm1() > (a.norm1() + b.norm1()) * (1 + 1e-14) || a.times(c).norm1() > a.norm1() * c.norm1() * (1 + 1e-14)) {
+        return "norm1 is no matrix norm";
+    }
+    const auto gram = a.adjoint().times(a);
+    double trace = 0.0;
+    for (std::size_t i = 0; i < gram.rows(); ++i) {
+        trace += std::real(gram.at(i, i));
+    }
+    if (std::abs(a.frobenius() * a.frobenius() - trace) > 1e-12 * trace) {
+        return "frobenius";
+    }
+    if constexpr (!std::same_as<T, double>) {
+        const auto real = drawn<double>(source, a.rows(), a.cols());
+        const auto complex = RowMatrix<T>::from_real(a.rows(), a.cols(), real.entries());
+        if (!complex.transform([&](const RowMatrix<T>& m) { return std::ranges::equal(m.entries(), real.entries(), [](T z, double x) { return z == T{x}; }); }).value_or(false)) {
+            return "from_real";
+        }
+    }
     const auto line = a.reshaped(1, a.rows() * a.cols());
     const std::vector<T> all(a.entries().begin(), a.entries().end());
     return holds(line.reshaped(a.rows(), a.cols()) == a && std::ranges::equal(line.entries(), all) && RowMatrix<T>(a.rows(), a.cols(), all) == a &&
@@ -131,8 +153,8 @@ auto main() -> int {
     return fuzz::Suite("fuzz: nimblecas.dense_matrix", 400)
         .law("RowMatrix::operator() times identity transposed adjoint finite", ring<double>, sides, seeds)
         .law("RowMatrix times identity transposed adjoint finite, complex", ring<std::complex<double>>, sides, seeds)
-        .law("RowMatrix plus scaled reshaped", space<double>, sides, seeds)
-        .law("RowMatrix plus scaled reshaped, complex", space<std::complex<double>>, sides, seeds)
+        .law("RowMatrix plus minus scaled reshaped norm1 frobenius from_entries", space<double>, sides, seeds)
+        .law("RowMatrix::from_real plus minus scaled reshaped, complex", space<std::complex<double>>, sides, seeds)
         .law("RowMatrix from_rows rows cols row column at set entries", entries<double>, sides, seeds)
         .law("RowMatrix from_rows rows cols row column at set entries, complex", entries<std::complex<double>>, sides, seeds)
         .law("RowMatrix of any shape", any_shape, lengths, lengths)

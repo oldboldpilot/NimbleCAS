@@ -33,7 +33,7 @@ auto holds(bool condition, std::string_view what) -> fuzz::Verdict {
 auto distance(const ZMatrix& a, const ZMatrix& b) -> double { return a.minus(b).norm1(); }
 auto number(const Rational& r) -> double { return static_cast<double>(r.numerator()) / static_cast<double>(r.denominator()); }
 auto numeric(const Matrix& a) -> ZMatrix {
-    ZMatrix out = ZMatrix::zero(a.rows(), a.cols());
+    ZMatrix out(a.rows(), a.cols());
     for (std::size_t i = 0; i < a.rows(); ++i) {
         for (std::size_t j = 0; j < a.cols(); ++j) {
             out(i, j) = number(a.at(i, j));
@@ -48,8 +48,8 @@ auto norm(const ZMatrix& a, OperatorNorm which) -> double {
 }
 auto random_matrix(std::uint64_t seed, std::size_t n, double size) -> ZMatrix {
     fuzz::Source s(seed);
-    ZMatrix a = ZMatrix::zero(n, n);
-    for (C& e : a.data) {
+    ZMatrix a(n, n);
+    for (C& e : a.entries()) {
         const double re = 2 * s.unit() - 1;
         const double im = s.chance(0.3) ? 2 * s.unit() - 1 : 0.0;
         e = size * C{re, im};
@@ -57,8 +57,8 @@ auto random_matrix(std::uint64_t seed, std::size_t n, double size) -> ZMatrix {
     return a;
 }
 auto random_unit(fuzz::Source& s, std::size_t n) -> ZMatrix {
-    ZMatrix v = ZMatrix::zero(n, 1);
-    for (C& e : v.data) {
+    ZMatrix v(n, 1);
+    for (C& e : v.entries()) {
         const double re = 2 * s.unit() - 1;
         const double im = 2 * s.unit() - 1;
         e = {re, im};
@@ -377,11 +377,11 @@ auto range(std::uint64_t seed, std::int64_t size, std::int64_t angles) -> fuzz::
 }
 // Nothing gives NaN, whatever the numbers.
 auto hostile(double x, double y, double z, std::int64_t n) -> fuzz::Verdict {
-    ZMatrix a = ZMatrix::zero(2, 2);
+    ZMatrix a(2, 2);
     a(0, 0) = x;
     a(0, 1) = y;
     a(1, 1) = z;
-    const auto sound = [](const auto& r) { return !r || r->is_finite(); };
+    const auto sound = [](const auto& r) { return !r || r->finite(); };
     const auto product = lie_trotter_product(a, a.transposed(), z, n);
     const auto better = strang_product(a, a.transposed(), z, n);
     const auto wave = cosine_family(a, y);
@@ -391,9 +391,9 @@ auto hostile(double x, double y, double z, std::int64_t n) -> fuzz::Verdict {
     const auto determinant = fredholm_determinant([](double u, double v) { return u + v; }, x, y, z, 4);
     const auto defect = chernoff_defect([&](double) -> Result<ZMatrix> { return a; }, a, y);
     const auto bound = semigroup_perturbation_bound(a, a, x);
-    return holds(sound(fractional_power(a, x)) && sound(subordinate_semigroup(a, y, x)) && (!product || product->value.is_finite()) &&
-                     (!better || better->value.is_finite()) && (!wave || (wave->cosine.is_finite() && wave->sine.is_finite())) &&
-                     (!contour || contour->value.is_finite()) && (!radius || (std::isfinite(radius->upper) && radius->lower >= 0)) &&
+    return holds(sound(fractional_power(a, x)) && sound(subordinate_semigroup(a, y, x)) && (!product || product->value.finite()) &&
+                     (!better || better->value.finite()) && (!wave || (wave->cosine.finite() && wave->sine.finite())) &&
+                     (!contour || contour->value.finite()) && (!radius || (std::isfinite(radius->upper) && radius->lower >= 0)) &&
                      (!angle || std::isfinite(*angle)) && (!determinant || std::isfinite(determinant->value)) && (!defect || std::isfinite(*defect)) &&
                      (!bound || std::isfinite(*bound)) && !lie_trotter_product({}, {}, 1, 1) && !numerical_range({}, 8) && !dunford_integral(a, {}, 0, 1, 8) &&
                      !chernoff_product({}, 1, 1) && !fredholm_determinant({}, 0, 1, 1, 4),
