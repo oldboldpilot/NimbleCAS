@@ -17,6 +17,7 @@ import nimblecas.evalnum;
 import nimblecas.tensor_algebra;
 import nimblecas.tensor_algebra.zero;
 import nimblecas.pde_analysis;
+import nimblecas.pde_analysis.type;
 import nimblecas.pde_analysis.evolution;
 import nimblecas.fuzz;
 import nimblecas.fuzz_exact.ratpoly;
@@ -131,6 +132,13 @@ auto types(std::uint64_t seed, std::int64_t size) -> fuzz::Verdict {
         for (const Expr& entry : row) {
             rows.back().push_back(exact_number(entry.to_string()));
         }
+    }
+    const auto exact = principal_part_at(*pde, {});
+    const auto as_text = [](const auto& all) {
+        return all | std::views::join | std::views::transform([](const auto& x) { return x.to_string(); }) | std::ranges::to<std::vector>();
+    };
+    if (!exact || as_text(*exact) != as_text(rows)) {
+        return "the exact principal part";
     }
     const auto a = BigMatrix::from_rows(rows);
     const auto d = type->transform.transpose().and_then([&](const BigMatrix& t) { return t.multiply(*a); }).and_then([&](const BigMatrix& m) { return m.multiply(type->transform); });
@@ -446,6 +454,7 @@ auto main() -> int {
         .function("verify_solution", solutions, seeds)
         .function("verify_implicit_solution", solutions, seeds)
         .function("principal_part", types, seeds, integers(1, 4))
+        .function("principal_part_at", types, seeds, integers(1, 4))
         .function("classify_pde", types, seeds, integers(1, 4))
         .function("characteristic_slopes", types, seeds, integers(2, 2))
         .function("characteristic_system", characteristics, seeds)

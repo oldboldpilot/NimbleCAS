@@ -12,6 +12,7 @@ import nimblecas.evalnum;
 import nimblecas.tensor_algebra.zero;
 import nimblecas.operator_theory;
 import nimblecas.pde_analysis;
+import nimblecas.pde_analysis.type;
 import nimblecas.pde_analysis.evolution;
 import nimblecas.testing;
 
@@ -111,6 +112,15 @@ auto first_order(TestContext& t) -> void {
     t.with(breaking_time(e("u"), e("exp(-x^2)"), -4, 4), "a breaking time of a Gaussian", [&](const std::optional<double>& at) { near(t, at.value_or(std::nan("")), std::sqrt(std::numbers::e / 2), 1e-9, "a Gaussian"); });
     t.expect_that(breaking_time(e("u"), e("tanh(x)"), -4, 4), [&](const auto& value) { return value == std::nullopt; }, "a rarefaction");
 }
+auto principal_part_values(TestContext& t) -> void {
+    const auto at = [](std::string_view equation, const std::vector<std::pair<std::string, Rational>>& point) {
+        return pde(equation, {"x", "y"}).and_then([&](const Pde& p) { return principal_part_at(p, point); });
+    };
+    const auto whole = [](std::int64_t n) { return Rational::from_int(n); };
+    t.expect(at("u_xx + 3*x*u_xy + x*u_yy", {{"x", whole(-2)}}) == std::vector<std::vector<Rational>>{{whole(1), whole(-3)}, {whole(-3), whole(-2)}}, "values at x = -2");
+    t.expect_error(at("u_xx + x*u_yy", {}), MathError::domain_error, "x has no value");
+    t.expect_error(at("u_xx + sin(x)*u_yy", {{"x", whole(1)}}), MathError::not_implemented, "sin(1) is not rational");
+}
 auto constant_coefficients(TestContext& t) -> void {
     const auto posed = [](std::string_view s) {
         return pde(s, {"x", "t"}).and_then([&](const auto& value) { return evolution_symbol(value); }).and_then([&](const auto& got) { return classify_symbol(got, SymbolDomain::reals); });
@@ -190,6 +200,7 @@ auto main() -> int {
         .test("equations", equations)
         .test("types", types)
         .test("first order", first_order)
+        .test("the principal part at a point", principal_part_values)
         .test("constant coefficients", constant_coefficients)
         .test("reductions", reductions)
         .test("point sources", point_sources)

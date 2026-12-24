@@ -5336,7 +5336,9 @@ nimblecas_add_fuzz(rational_null_space nimblecas_bigmatrix nimblecas_bigrational
 add_library(nimblecas_pde_analysis ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_pde_analysis PUBLIC
   FILE_SET CXX_MODULES FILES src/pde_analysis/pde_analysis.cppm
-  src/pde_analysis/evolution.cppm)
+  src/pde_analysis/evolution.cppm
+  src/pde_analysis/type.cppm)
+target_sources(nimblecas_pde_analysis PRIVATE src/pde_analysis/type.cpp)
 target_sources(nimblecas_pde_analysis PRIVATE src/pde_analysis/evolution.cpp)
 target_sources(nimblecas_pde_analysis PRIVATE
   src/pde_analysis/equations.cpp src/pde_analysis/solutions.cpp)

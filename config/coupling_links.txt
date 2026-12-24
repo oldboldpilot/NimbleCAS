@@ -4,7 +4,6 @@
 nimblecas.algnum nimblecas.matrix to split
 nimblecas.big_elementary nimblecas.bigfloat its functions take and give BigFloat
 nimblecas.bigfloat nimblecas.bigint the mantissa is a BigInt
-nimblecas.bigmatrix nimblecas.bigrational the entries of the matrix are BigRational
 nimblecas.bigrational nimblecas.bigint to split
 nimblecas.cayley_dickson nimblecas.quaternion to split
 nimblecas.cayley_dickson nimblecas.symbolic to split
@@ -18,7 +17,6 @@ nimblecas.library.bigrational nimblecas.bigrational the part exists to convert t
 nimblecas.linear_systems nimblecas.bigmatrix to split
 nimblecas.linear_systems nimblecas.bigratpoly to split
 nimblecas.matrix nimblecas.ratpoly to split
-nimblecas.pde_analysis nimblecas.bigmatrix to split
 nimblecas.polyhedra nimblecas.computational_geometry.place gives a Place; that interface is this one enumeration and imports nothing
 nimblecas.port.linear_solver nimblecas.plugin to split
 nimblecas.simulation nimblecas.linear_systems to split
