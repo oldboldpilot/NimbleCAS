@@ -213,8 +213,8 @@ auto backstepping(const StrictFeedback& system, std::span<const double> gains)
 
 auto simulate_mrac(const Mrac& design, const std::function<double(double)>& reference, double end,
                    std::size_t samples) -> Result<MracResult> {
-    const std::size_t n = design.a.rows;
-    const std::size_t m = design.b.cols;
+    const std::size_t n = design.a.rows();
+    const std::size_t m = design.b.cols();
     if (n == 0 || m == 0 || !good(design.a, n, n) || !good(design.b, n, m) ||
         !good(design.am, n, n) || !good(design.bm, n, 1) || !good(design.q, n, n) ||
         !definite(design.q) || !(design.state_rate > 0.0) || !(design.reference_rate > 0.0) ||
@@ -303,11 +303,11 @@ auto simulate_mrac(const Mrac& design, const std::function<double(double)>& refe
         }
         out.times.push_back(t);
         for (std::size_t i = 0; i < n; ++i) {
-            out.states.ref(k, i) = y->at(i);
-            out.model_states.ref(k, i) = y->at(n + i);
+            out.states(k, i) = y->at(i);
+            out.model_states(k, i) = y->at(n + i);
         }
         for (std::size_t i = 0; i < m * n + m; ++i) {
-            out.gains.ref(k, i) = y->at(2 * n + i);
+            out.gains(k, i) = y->at(2 * n + i);
         }
     }
     double error = 0.0;

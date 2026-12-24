@@ -28,7 +28,7 @@ using lti::RealMatrix;
 auto mm(const RealMatrix& a, const RealMatrix& b) -> RealMatrix;
 auto ms(const RealMatrix& a, const RealMatrix& b, double f) -> RealMatrix;  // a + f b
 auto tr(const RealMatrix& a) -> RealMatrix;
-auto scaled(RealMatrix a, double f) -> RealMatrix;
+auto scaled(const RealMatrix& a, double f) -> RealMatrix;
 auto norm(const RealMatrix& a) -> double;
 auto good(const RealMatrix& a, std::size_t rows, std::size_t cols) -> bool;  // that shape, finite
 auto part(const RealMatrix& a, std::size_t row, std::size_t col, std::size_t rows, std::size_t cols)

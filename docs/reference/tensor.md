@@ -9,6 +9,9 @@ extending the vector calculus of §7.19). Everything is **exact symbolic** via
 `diff` + `simplify` — no floating point, no tolerance; the only failure channel
 is the railway (`Result<T>` / `MathError`).
 
+`Metric` and the arrays `ExprVector`, `ExprMatrix`, `ExprRank3` and `ExprRank4` are in the small interface
+`nimblecas.tensor.metric`, which this module exports again. [`nimblecas.tensor_algebra`](tensor_algebra.md) needs only that one.
+
 ## Representation
 
 Tensor/metric components are symbolic `Expr` (e.g. the 2-sphere metric is

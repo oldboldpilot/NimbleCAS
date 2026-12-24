@@ -385,8 +385,8 @@ auto nyquist_plot(const TransferFunction& g, const Options& options) -> Result<S
 }
 
 auto singular_value_plot(const StateSpace& system, const FrequencyOptions& how, const Options& options) -> Result<Scene> {
-    const std::size_t rows = system.c.rows;
-    const std::size_t columns = system.b.cols;
+    const std::size_t rows = system.c.rows();
+    const std::size_t columns = system.b.cols();
     return demand(!how.asymptotes, MathError::not_implemented)
         .and_then([&] { return lti::validate(system); })
         .and_then([&] { return demand(rows > 0 && columns > 0); })
@@ -404,10 +404,10 @@ auto singular_value_plot(const StateSpace& system, const FrequencyOptions& how, 
                         for (std::size_t i = 0; i < rows; ++i) {
                             for (std::size_t j = 0; j < columns; ++j) {
                                 const Complex v = h.at(i * columns + j);
-                                both.ref(i, j) = v.real();
-                                both.ref(i + rows, j + columns) = v.real();
-                                both.ref(i, j + columns) = -v.imag();
-                                both.ref(i + rows, j) = v.imag();
+                                both(i, j) = v.real();
+                                both(i + rows, j + columns) = v.real();
+                                both(i, j + columns) = -v.imag();
+                                both(i + rows, j) = v.imag();
                             }
                         }
                         return lti::thin_svd(both);

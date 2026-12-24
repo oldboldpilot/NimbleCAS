@@ -8,7 +8,7 @@ import std;
 import nimblecas.core;
 import nimblecas.symbolic;
 import nimblecas.reader;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 import nimblecas.matrix;
 import nimblecas.graphics;
 import nimblecas.draw;

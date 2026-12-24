@@ -10,7 +10,7 @@ import nimblecas.matrix;
 import nimblecas.qrschur;
 import nimblecas.fuzz;
 import nimblecas.fuzz_exact.matrix;
-import nimblecas.fuzz_exact.ratpoly;
+import nimblecas.fuzz_exact.rational;
 
 using namespace nimblecas;
 

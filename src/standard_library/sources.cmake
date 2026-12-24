@@ -167,6 +167,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_lie.cpp
   src/standard_library/bind_limits.cpp
   src/standard_library/bind_linear_systems.cpp
+  src/standard_library/bind_linear_systems_exact.cpp
   src/standard_library/bind_linear_systems_symbolic.cpp
   src/standard_library/bind_logic.cpp
   src/standard_library/bind_logic_parser.cpp
@@ -211,6 +212,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_painleve_rational.cpp
   src/standard_library/bind_painleve_transformations.cpp
   src/standard_library/bind_parabolic_cylinder_w.cpp
+  src/standard_library/bind_particle_kernels.cpp
   src/standard_library/bind_partition_functions.cpp
   src/standard_library/bind_pde.cpp
   src/standard_library/bind_pde_analysis.cpp
@@ -528,7 +530,6 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_matexp
   nimblecas_mathieu_functions
   nimblecas_matrix_argument_functions
-  nimblecas_matrix_arguments
   nimblecas_matrix_functions
   nimblecas_matstruct
   nimblecas_maxsat
@@ -563,6 +564,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_painleve_rational
   nimblecas_painleve_transformations
   nimblecas_parabolic_cylinder_w
+  nimblecas_particle_kernels
   nimblecas_partition_functions
   nimblecas_pde
   nimblecas_pde_analysis

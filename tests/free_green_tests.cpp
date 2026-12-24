@@ -5,7 +5,7 @@
 import std;
 import nimblecas.core;
 import nimblecas.free_green;
-import nimblecas.linear_systems;
+import nimblecas.dense_matrix;
 import nimblecas.testing;
 
 using namespace nimblecas;

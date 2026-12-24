@@ -285,7 +285,7 @@ auto main() -> int {
                   const std::vector<std::string> in{"r.R"};
                   const std::vector<std::string> out{"c.v"};
                   t.with(linearize(rc(), {}, out), "linearize gives a value", [&](const auto& lin) {
-                      t.expect(lin.a.rows == 1 && std::abs(lin.a.at(0, 0) + 1) < 1e-12 &&
+                      t.expect(lin.a.rows() == 1 && std::abs(lin.a.at(0, 0) + 1) < 1e-12 &&
                                    std::abs(lin.c.at(0, 0) - 1) < 1e-12,
                                "x' = -x");
                   });

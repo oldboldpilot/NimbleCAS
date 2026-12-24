@@ -17,7 +17,7 @@ import nimblecas.complex;
 import nimblecas.gamma_matrices;
 import nimblecas.hypercomplex;
 import nimblecas.hypercomplex.signature;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 import nimblecas.symbolic;
 import nimblecas.testing;
 

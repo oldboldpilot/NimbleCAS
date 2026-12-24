@@ -11,6 +11,7 @@ import nimblecas.symbolic;
 import nimblecas.odesolve;
 import nimblecas.linear_systems;
 import nimblecas.tape;
+import :solver;
 
 namespace nimblecas::sim {
 
@@ -298,15 +299,15 @@ auto newton(const Stage& stage, std::vector<double>& values, std::vector<double>
         auto rhs = lti::zeros(n, 1);
         auto jacobian = lti::zeros(n, n);
         const auto residuals = std::span(out).subspan(stage.assigned.size(), n);
-        std::ranges::transform(residuals, rhs.values.begin(), std::negate<>{});
-        std::ranges::copy(std::span(out).last(n * n), jacobian.values.begin());
+        std::ranges::transform(residuals, rhs.entries().begin(), std::negate<>{});
+        std::ranges::copy(std::span(out).last(n * n), jacobian.entries().begin());
         return lti::solve(jacobian, rhs)
             .transform_error([&](MathError) {
                 return ModelError{.code = MathError::domain_error,
                                   .message = "singular equations in " + stage.origins};
             })
             .and_then([&](const lti::RealMatrix& step) -> Checked<bool> {
-                return search(stage, values, work, out, step.values, size_of(rhs.values));
+                return search(stage, values, work, out, step.entries(), size_of(rhs.entries()));
             });
     });
 }
@@ -1479,7 +1480,7 @@ auto linear_about(System& s, std::span<const std::string> inputs,
                         .and_then([&](tape::Node by) { return builder.derivative(residual, by); })
                         .and_then([&](tape::Node d) { return builder.evaluate(d, s.values); })
                         .transform_error(what)
-                        .transform([&](double v) { into.ref(row, col++) = v; });
+                        .transform([&](double v) { into(row, col++) = v; });
                 });
             });
     };
@@ -1499,10 +1500,10 @@ auto linear_about(System& s, std::span<const std::string> inputs,
                 }
                 if (largest > 0.0) {
                     for (std::size_t j = 0; j < n; ++j) {
-                        fz.ref(i, j) /= largest;
+                        fz(i, j) /= largest;
                     }
                     for (std::size_t j = 0; j < by.size(); ++j) {
-                        fb.ref(i, j) /= largest;
+                        fb(i, j) /= largest;
                     }
                 }
             }
@@ -1535,9 +1536,9 @@ auto linear_about(System& s, std::span<const std::string> inputs,
                 std::size_t j = 0;
                 for (const double v : values) {
                     if (j < states) {
-                        left.ref(i, j) = v;
+                        left(i, j) = v;
                     } else {
-                        right.ref(i, j - states) = v;
+                        right(i, j - states) = v;
                     }
                     ++j;
                 }
@@ -1600,7 +1601,7 @@ auto rest_step(System& s, std::vector<double>& y) -> Checked<bool> {
                     auto right = lti::zeros(y.size(), 1);
                     std::size_t row = 0;
                     for (const double v : f) {
-                        right.ref(row++, 0) = -v;
+                        right(row++, 0) = -v;
                     }
                     return lti::solve(local.a, right)
                         .transform_error(about("no isolated rest point: the Jacobian is singular"))

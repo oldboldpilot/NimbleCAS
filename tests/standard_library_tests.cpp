@@ -178,7 +178,7 @@ auto animations(TestContext& t) -> void {
 }
 auto complete(TestContext& t) -> void {
     const auto functions = standard_library().functions();
-    t.expect(functions.size() > 3000, std::format("{} forms are bound", functions.size()));
+    t.expect(functions.size() > 3490, std::format("{} forms are bound", functions.size()));
     t.expect(std::ranges::all_of(functions, [](const auto& f) {
                  return standard_library().contains(f.module_name + "." + f.name);
              }),

@@ -9,6 +9,7 @@ import nimblecas.core;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
 import nimblecas.linear_systems;
+import nimblecas.linear_systems.exact;
 
 namespace nimblecas::design {
 
@@ -540,10 +541,10 @@ auto embed(const Square& m) -> RealMatrix {
     auto out = lti::zeros(2 * n, 2 * n);
     for (std::size_t i = 0; i < n; ++i) {
         for (std::size_t j = 0; j < n; ++j) {
-            out.ref(i, j) = m[i][j].real();
-            out.ref(i + n, j + n) = m[i][j].real();
-            out.ref(i + n, j) = m[i][j].imag();
-            out.ref(i, j + n) = -m[i][j].imag();
+            out(i, j) = m[i][j].real();
+            out(i + n, j + n) = m[i][j].real();
+            out(i + n, j) = m[i][j].imag();
+            out(i, j + n) = -m[i][j].imag();
         }
     }
     return out;
@@ -811,7 +812,7 @@ auto scheduled_gain(const GainSchedule& schedule, double at) -> Result<RealMatri
     const auto k = static_cast<std::size_t>(std::ranges::upper_bound(p, at) - p.begin());
     const auto& low = schedule.gains.at(k - 1);
     const auto& high = schedule.gains.at(k);
-    if (low.rows != high.rows || low.cols != high.cols) {
+    if (low.rows() != high.rows() || low.cols() != high.cols()) {
         return fail<RealMatrix>();
     }
     const double t = (at - p.at(k - 1)) / (p.at(k) - p.at(k - 1));

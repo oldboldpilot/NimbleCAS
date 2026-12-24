@@ -22,22 +22,6 @@ constexpr std::size_t kMaxSize = 2000;  // nodes of an expression
 
 }  // namespace
 
-auto Conversion<lti::RealMatrix>::from(const Value& v) -> std::optional<lti::RealMatrix> {
-    const auto rows = Conversion<std::vector<std::vector<double>>>::from(v);
-    const auto out = rows ? lti::from_rows(*rows) : make_error<lti::RealMatrix>(MathError::domain_error);
-    return out ? std::optional{*out} : std::nullopt;
-}
-auto Conversion<lti::RealMatrix>::to(const lti::RealMatrix& x) -> Value {
-    std::vector<std::vector<double>> rows;
-    for (std::size_t i = 0; i < x.rows; ++i) {
-        rows.emplace_back();
-        for (std::size_t j = 0; j < x.cols; ++j) {
-            rows.back().push_back(x.at(i, j));
-        }
-    }
-    return Conversion<std::vector<std::vector<double>>>::to(rows);
-}
-
 auto Conversion<lti::TransferFunction>::from(const Value& v) -> std::optional<lti::TransferFunction> {
     const auto kept = [](const Result<lti::TransferFunction>& g) { return g ? std::optional{*g} : std::nullopt; };
     if (has_only_members(v, {"num", "den", "dt", "delay"})) {

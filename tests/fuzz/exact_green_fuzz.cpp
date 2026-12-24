@@ -12,10 +12,9 @@ import nimblecas.expr_operators;
 import nimblecas.fuzz;
 import nimblecas.matrix;
 import nimblecas.railway;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 import nimblecas.reader;
 import nimblecas.symbolic;
-import nimblecas.tensor_algebra;
 import nimblecas.tensor_algebra.zero;
 
 using namespace nimblecas;

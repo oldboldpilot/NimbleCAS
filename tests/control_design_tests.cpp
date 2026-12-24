@@ -31,9 +31,9 @@ auto matrix(const std::vector<std::vector<double>>& rows) -> RealMatrix {
 auto close(TestContext& t, const RealMatrix& a, const std::vector<std::vector<double>>& b,
            std::string_view what, double tol = 1e-10) -> void {
     const auto want = matrix(b);
-    bool ok = a.rows == want.rows && a.cols == want.cols && a.values.size() == want.values.size();
+    bool ok = a.rows() == want.rows() && a.cols() == want.cols() && a.entries().size() == want.entries().size();
     if (ok) {
-        ok = std::ranges::equal(a.values, want.values,
+        ok = std::ranges::equal(a.entries(), want.entries(),
                                 [tol](double x, double y) { return near(x, y, tol); });
     }
     t.expect(ok, what);
@@ -44,7 +44,7 @@ auto plant(const std::vector<std::vector<double>>& a, const std::vector<std::vec
     const auto am = matrix(a);
     const auto bm = matrix(b);
     const auto cm = matrix(c);
-    return lti::make_state_space(am, bm, cm, lti::zeros(cm.rows, bm.cols), dt).value_or(StateSpace{});
+    return lti::make_state_space(am, bm, cm, lti::zeros(cm.rows(), bm.cols()), dt).value_or(StateSpace{});
 }
 
 auto at(const Expr& e, const std::unordered_map<std::string, double>& values) -> double {
@@ -122,7 +122,7 @@ auto main() -> int {
                       close(t, f.gain, {{2.208037191512776}, {2.437714119551811}}, "kalman (scipy)");
                   });
                   t.with(lqi(p, lti::identity(3), matrix({{1}})), "lqi gives a value", [&](const auto& i) {
-                      t.expect_eq(i.gain.cols, std::size_t{3}, "integrator state");
+                      t.expect_eq(i.gain.cols(), std::size_t{3}, "integrator state");
                   });
                   // The separation principle: the LQG loop has the poles of both designs.
                   t.with(lqg(p, lti::identity(2), matrix({{1}}), lti::identity(2),
@@ -296,6 +296,50 @@ auto main() -> int {
                   const std::vector<double> before{0.0};
                   t.expect_that(mpc(problem, x, before), [&](const auto& value) { return near(value.input.at(0), -0.05, 1e-7); }, "rate");
               })
+        // Almost unobservable along an unstable direction. The covariance is from the stable eigenvectors of the Hamiltonian
+        // matrix, with 60 digits.
+        .test("a filter with a covariance of 1e8",
+              [](TestContext& t) {
+                  const auto found = kalman_gain(matrix({{0, -1.5, 0.5}, {-2, 0.75, 1.5}, {0.5, 0.5, 0.75}}), matrix({{2, 1.5, -1.25}}), lti::identity(3),
+                                                 matrix({{2.375, -0.0625, 2}, {-0.0625, 0.625, 0.3125}, {2, 0.3125, 4.375}}), matrix({{3.5625}}), false);
+                  t.with(found, "refused", [&](const KalmanGain& k) {
+                      t.expect(near(k.covariance.at(0, 0) / 104165163.017, 1.0, 1e-7) && near(k.covariance.at(1, 2) / -36896219.2724, 1.0, 1e-7) &&
+                                   near(k.covariance.at(2, 2) / 166392552.721, 1.0, 1e-7),
+                               "covariance");
+                  });
+              })
+        // Unstable plants on which the correction of the interior point method goes round in circles. The inputs come from
+        // the optimality conditions in rational numbers, over all combinations of active limits.
+        .test("predictive control on which the correction cycles",
+              [](TestContext& t) {
+                  struct Case {
+                      std::vector<std::vector<double>> a;
+                      std::vector<std::vector<double>> b;
+                      std::vector<double> x;
+                      double limit;
+                      std::vector<double> inputs;
+                      double cost;
+                  };
+                  const std::vector<Case> cases{
+                      {{{2, 2.5}, {1, 2.5}}, {{2}, {0}}, {-0.25, 0.25}, 0.375,
+                       {-0.375, -0.1637845570924616, 0.10222536196554236, 0.05975504819331464, 0.022581781527210493, 0.003225968789601499},
+                       1.472904033043307},
+                      {{{-1.5, -3}, {0.5, 3}}, {{1}, {3}}, {-0.75, -0.5}, 0.5,
+                       {0.3271031858743358, 0.5, -0.19306777300916714, 0.19062196381695048, -0.009102379013200101, 0.002982480724219176},
+                       13.130727170869802},
+                      {{{2.5, -3}, {-0.5, -1}}, {{2}, {-2}}, {0.25, -0.5}, 0.625,
+                       {-0.3259500227482546, -0.625, 0.2809207765399295, -0.23148571928694664, 0.0387689181533316, -0.011256949975861005},
+                       5.171326759484583}};
+                  for (const auto& c : cases) {
+                      const MpcProblem problem{.model = plant(c.a, c.b, {{1, 0}}, 1.0), .q = lti::identity(2), .r = lti::identity(1),
+                                               .terminal = lti::identity(2), .horizon = 6,
+                                               .input = {.lower = {-c.limit}, .upper = {c.limit}}, .state = {}};
+                      t.with(mpc(problem, c.x), std::format("limit {}", c.limit), [&](const MpcStep& step) {
+                          t.expect(std::ranges::equal(step.inputs.entries(), c.inputs, [](double x, double y) { return near(x, y, 1e-9); }), "inputs");
+                          t.expect(near(step.cost, c.cost, 1e-9 * c.cost), "cost");
+                      });
+                  }
+              })
         .test("nonlinear design (closed forms)",
               [](TestContext& t) {
                   const auto x = Expr::symbol("x");
@@ -434,7 +478,7 @@ auto main() -> int {
                                "armax");
                   });
                   const auto column = [](const std::vector<double>& v) {
-                      return RealMatrix{.rows = v.size(), .cols = 1, .values = v};
+                      return RealMatrix(v.size(), 1, v);
                   };
                   t.with(subspace_identify(column(u), column(y), 2, 6), "subspace_identify gives a value", [&](const auto& s) {
                       t.with(lti::to_transfer(s.system), "to_transfer gives a value", [&](const auto& value) {

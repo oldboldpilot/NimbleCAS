@@ -8,6 +8,9 @@ continuous and discrete, with several inputs and outputs and with delays. Namesp
 module has its own types, adds double precision models and uses rationals of any size for the
 exact ones.
 
+The exact models and the exact root counts are in the interface `nimblecas.linear_systems.exact`, the Routh and Jury tables in
+`nimblecas.linear_systems.symbolic`, so that only their users depend on the exact numbers and on [`nimblecas.symbolic`](symbolic.md).
+
 ## Conventions
 
 - Polynomials are coefficient lists in **ascending** powers: `{2, 3, 1}` is `2 + 3s + s^2`.
@@ -20,7 +23,7 @@ exact ones.
 
 | Name | Meaning |
 |---|---|
-| `RealMatrix` | A dense matrix in row-major order: `rows`, `cols`, `values`. |
+| `RealMatrix` | The matrix of [`dense_matrix`](dense_matrix.md): `rows()`, `cols()`, `at(i, j)`, `a(i, j) = x`, `entries()`. |
 | `SingularValues` | `u`, `v` and `s` (decreasing), with a = u diag(s) v'. |
 | `RankDecision` | `rank`, the `threshold` used, and the `smallest_kept` and `largest_dropped` values (0 if none). |
 | `StateSpace` | `a`, `b`, `c`, `d`, the time step `dt` (0 for continuous time), and optional `input_delay` and `output_delay`. |
@@ -47,7 +50,7 @@ exact ones.
 | `PhaseCrossover`, `GainCrossover` | A crossover frequency with its gain factor, or its phase margin in degrees. |
 | `Margins` | `closed_loop_stable`, the crossovers, and the optional `gain_margin`, `lower_gain_margin`, `phase_margin_deg` and `delay_margin`. |
 
-The `RealMatrix` member `ref(i, j)` returns a reference to entry (i, j), for writing. `at(i, j)` returns the value.
+`zeros`, `identity`, `from_rows`, `multiply`, `add` and `transpose` are short forms of its members, with errors where they can fail.
 
 ## Honesty boundary
 

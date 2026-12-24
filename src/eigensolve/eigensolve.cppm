@@ -22,41 +22,13 @@ export module nimblecas.eigensolve;
 
 import std;
 import nimblecas.core;
+export import nimblecas.dense_matrix;
 
 export namespace nimblecas {
 
-using ComplexDouble = std::complex<double>;
-using ComplexVector = std::vector<ComplexDouble>;
-
-// The largest dense matrix accepted.
+// The most rows of a dense matrix. A few functions say that they take more. DenseMatrix is that of
+// nimblecas.dense_matrix.
 constexpr std::size_t kMaxDenseSize = 2000;
-
-// A dense complex matrix, row by row. Indices are checked by the hardened library.
-class DenseMatrix {
-public:
-    DenseMatrix() = default;
-    // Zeros. Sizes above kMaxDenseSize give an empty matrix, which every function refuses.
-    DenseMatrix(std::size_t rows, std::size_t cols);
-
-    [[nodiscard]] static auto identity(std::size_t n) -> DenseMatrix;
-
-    [[nodiscard]] auto rows() const -> std::size_t { return rows_; }
-    [[nodiscard]] auto cols() const -> std::size_t { return cols_; }
-    [[nodiscard]] auto row(std::size_t i) -> std::span<ComplexDouble> {
-        return std::span(data_).subspan(i * cols_, cols_);
-    }
-    [[nodiscard]] auto row(std::size_t i) const -> std::span<const ComplexDouble> {
-        return std::span(data_).subspan(i * cols_, cols_);
-    }
-    [[nodiscard]] auto operator()(std::size_t i, std::size_t j) -> ComplexDouble& { return row(i)[j]; }
-    [[nodiscard]] auto operator()(std::size_t i, std::size_t j) const -> ComplexDouble { return row(i)[j]; }
-    [[nodiscard]] auto entries() const -> std::span<const ComplexDouble> { return data_; }
-
-private:
-    std::size_t rows_ = 0;
-    std::size_t cols_ = 0;
-    std::vector<ComplexDouble> data_;
-};
 
 // x -> A x.
 using LinearMap = std::function<ComplexVector(std::span<const ComplexDouble>)>;
@@ -325,16 +297,13 @@ constexpr double kEps = std::numeric_limits<double>::epsilon();
 
 [[nodiscard]] auto finite(ComplexDouble z) -> bool;
 [[nodiscard]] auto finite(std::span<const ComplexDouble> v) -> bool;
-[[nodiscard]] auto finite(const DenseMatrix& a) -> bool;
-[[nodiscard]] auto square(const DenseMatrix& a) -> bool;  // square, non-empty and finite
+[[nodiscard]] auto square(const DenseMatrix& a) -> bool;  // square, finite, with 1 to 2 kMaxDenseSize rows
 [[nodiscard]] auto frobenius(const DenseMatrix& a) -> double;
 [[nodiscard]] auto hermitian_entries(const DenseMatrix& a) -> bool;
 [[nodiscard]] auto dot(std::span<const ComplexDouble> x, std::span<const ComplexDouble> y) -> ComplexDouble;  // x^* y
 [[nodiscard]] auto norm2(std::span<const ComplexDouble> x) -> double;
 auto axpy(ComplexDouble s, std::span<const ComplexDouble> x, std::span<ComplexDouble> y) -> void;  // y += s x
 auto scale(std::span<ComplexDouble> x, ComplexDouble s) -> void;
-[[nodiscard]] auto product(const DenseMatrix& a, const DenseMatrix& b) -> DenseMatrix;
-[[nodiscard]] auto adjoint(const DenseMatrix& a) -> DenseMatrix;
 
 // PA = LU. With `perturb`, a zero pivot is replaced by a tiny one, as inverse iteration wants.
 struct Lu {

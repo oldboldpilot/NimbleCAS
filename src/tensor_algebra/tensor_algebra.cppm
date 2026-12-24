@@ -14,7 +14,7 @@ export module nimblecas.tensor_algebra;
 import std;
 import nimblecas.core;
 import nimblecas.symbolic;
-import nimblecas.tensor;
+import nimblecas.tensor.metric;
 import nimblecas.tensor_algebra.zero;
 
 export namespace nimblecas {

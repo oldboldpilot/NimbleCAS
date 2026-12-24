@@ -23,6 +23,7 @@ those whose types your functions take or return:
 | `nimblecas.library.bigratpoly` | `BigRationalPoly` |
 | `nimblecas.library.matrix` | `Matrix` |
 | `nimblecas.library.bigmatrix` | `BigMatrix` |
+| `nimblecas.library.dense_matrix` | `RealMatrix`, `DenseMatrix` |
 | `nimblecas.library.graphics` | `Graphic`, `graphics::Scene`, `graphics::Animation` |
 
 Without the import, `Library::add` does not compile for such a function: "a parameter type has no Conversion".

@@ -1,7 +1,7 @@
-// Exact models, exact root counts and symbolic stability tables for nimblecas.linear_systems.
+// Implementation of nimblecas.linear_systems.exact.
 // @author Olumuyiwa Oluwasanmi
 
-module nimblecas.linear_systems;
+module nimblecas.linear_systems.exact;
 
 import std;
 import nimblecas.core;
@@ -9,6 +9,7 @@ import nimblecas.railway;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
 import nimblecas.bigmatrix;
+import nimblecas.linear_systems;
 
 namespace nimblecas::lti {
 
@@ -222,7 +223,7 @@ auto to_double(const ExactStateSpace& s) -> Result<StateSpace> {
         auto out = zeros(m.rows(), m.cols());
         for (std::size_t i = 0; i < m.rows(); ++i) {
             for (std::size_t j = 0; j < m.cols(); ++j) {
-                out.ref(i, j) = m.at(i, j).to_double();
+                out(i, j) = m.at(i, j).to_double();
             }
         }
         return out;
@@ -418,21 +419,6 @@ auto root_distribution(const BigRationalPoly& given) -> Result<RootDistribution>
                 });
             });
     });
-}
-
-auto mobius_coefficients(std::size_t n, std::size_t k) -> std::vector<std::int64_t> {
-    if (k > n || n > 60) {
-        return {};
-    }
-    std::vector<std::int64_t> term{1};
-    for (std::size_t f = 0; f < n; ++f) {
-        const std::int64_t c = f < k ? 1 : -1;
-        term.push_back(0);
-        for (std::size_t i = term.size() - 1; i > 0; --i) {
-            term.at(i) += c * term.at(i - 1);
-        }
-    }
-    return term;
 }
 
 auto unit_circle_distribution(const BigRationalPoly& p) -> Result<RootDistribution> {

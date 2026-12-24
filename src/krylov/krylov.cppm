@@ -50,7 +50,7 @@ export module nimblecas.krylov;
 import std;
 import nimblecas.core;
 import nimblecas.krylov.iteration;
-import nimblecas.ratpoly;   // Rational
+import nimblecas.ratpoly.rational;   // Rational
 import nimblecas.matrix;    // Matrix (exact dense linear algebra over Q)
 
 // ===========================================================================

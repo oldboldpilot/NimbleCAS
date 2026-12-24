@@ -7,6 +7,7 @@ import nimblecas.railway;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
 import nimblecas.bigratpoly.ratpoly;
+import nimblecas.ratpoly;
 
 namespace nimblecas {
 namespace {

@@ -31,11 +31,11 @@ struct Weighted {
 };
 
 auto checked(const GeneralizedPlant& p) -> std::optional<Weighted> {
-    const std::size_t n = p.a.rows;
-    const std::size_t m1 = p.b1.cols;
-    const std::size_t m2 = p.b2.cols;
-    const std::size_t p1 = p.c1.rows;
-    const std::size_t p2 = p.c2.rows;
+    const std::size_t n = p.a.rows();
+    const std::size_t m1 = p.b1.cols();
+    const std::size_t m2 = p.b2.cols();
+    const std::size_t p1 = p.c1.rows();
+    const std::size_t p2 = p.c2.rows();
     if (n == 0 || m1 == 0 || m2 == 0 || p1 == 0 || p2 == 0 || !good(p.a, n, n) || !good(p.b1, n, m1) ||
         !good(p.b2, n, m2) || !good(p.c1, p1, n) || !good(p.c2, p2, n) || !good(p.d12, p1, m2) ||
         !good(p.d21, p2, m1)) {
@@ -56,28 +56,28 @@ auto checked(const GeneralizedPlant& p) -> std::optional<Weighted> {
 
 // The loop from w to z with the controller (ak, bk, ck).
 auto close_loop(const GeneralizedPlant& p, StateSpace controller) -> Synthesis {
-    const std::size_t n = p.a.rows;
-    const std::size_t k = controller.a.rows;
+    const std::size_t n = p.a.rows();
+    const std::size_t k = controller.a.rows();
     auto a = lti::zeros(n + k, n + k);
     put(a, 0, 0, p.a);
     put(a, 0, n, mm(p.b2, controller.c));
     put(a, n, 0, mm(controller.b, p.c2));
     put(a, n, n, controller.a);
-    auto b = lti::zeros(n + k, p.b1.cols);
+    auto b = lti::zeros(n + k, p.b1.cols());
     put(b, 0, 0, p.b1);
     put(b, n, 0, mm(controller.b, p.d21));
-    auto c = lti::zeros(p.c1.rows, n + k);
+    auto c = lti::zeros(p.c1.rows(), n + k);
     put(c, 0, 0, p.c1);
     put(c, 0, n, mm(p.d12, controller.c));
     return Synthesis{.controller = std::move(controller),
                      .closed_loop = StateSpace{.a = std::move(a),
                                                .b = std::move(b),
                                                .c = std::move(c),
-                                               .d = lti::zeros(p.c1.rows, p.b1.cols)}};
+                                               .d = lti::zeros(p.c1.rows(), p.b1.cols())}};
 }
 
 auto controller_of(RealMatrix a, RealMatrix b, RealMatrix c) -> StateSpace {
-    auto d = lti::zeros(c.rows, b.cols);
+    auto d = lti::zeros(c.rows(), b.cols());
     return StateSpace{.a = std::move(a), .b = std::move(b), .c = std::move(c), .d = std::move(d)};
 }
 
@@ -85,12 +85,12 @@ auto controller_of(RealMatrix a, RealMatrix b, RealMatrix c) -> StateSpace {
 
 auto observer_controller(const StateSpace& plant, const RealMatrix& k, const RealMatrix& l)
     -> Result<StateSpace> {
-    if (!plain(plant) || !good(k, plant.b.cols, plant.a.rows) || !good(l, plant.a.rows, plant.c.rows)) {
+    if (!plain(plant) || !good(k, plant.b.cols(), plant.a.rows()) || !good(l, plant.a.rows(), plant.c.rows())) {
         return fail<StateSpace>();
     }
     auto a = ms(ms(plant.a, mm(plant.b, k), -1.0), mm(l, plant.c), -1.0);
     a = ms(a, mm(l, mm(plant.d, k)), 1.0);
-    return lti::make_state_space(std::move(a), l, scaled(k, -1.0), lti::zeros(k.rows, l.cols),
+    return lti::make_state_space(std::move(a), l, scaled(k, -1.0), lti::zeros(k.rows(), l.cols()),
                                  plant.dt);
 }
 
@@ -104,8 +104,8 @@ auto lqr(const StateSpace& plant, const RealMatrix& q, const RealMatrix& r)
 
 auto kalman_gain(const RealMatrix& a, const RealMatrix& c, const RealMatrix& g, const RealMatrix& w,
                  const RealMatrix& v, bool discrete) -> Result<KalmanGain> {
-    if (!good(a, a.rows, a.rows) || !good(c, c.rows, a.rows) || !good(g, a.rows, g.cols) ||
-        !good(w, g.cols, g.cols) || !semidefinite(w)) {
+    if (!good(a, a.rows(), a.rows()) || !good(c, c.rows(), a.rows()) || !good(g, a.rows(), g.cols()) ||
+        !good(w, g.cols(), g.cols()) || !semidefinite(w)) {
         return fail<KalmanGain>();
     }
     const auto noise = symmetric(mm(g, mm(w, tr(g))));
@@ -121,9 +121,9 @@ auto lqi(const StateSpace& plant, const RealMatrix& q, const RealMatrix& r)
     if (!plain(plant)) {
         return fail<RiccatiSolution>();
     }
-    const std::size_t n = plant.a.rows;
-    const std::size_t p = plant.c.rows;
-    const std::size_t m = plant.b.cols;
+    const std::size_t n = plant.a.rows();
+    const std::size_t p = plant.c.rows();
+    const std::size_t m = plant.b.cols();
     const bool discrete = plant.dt > 0.0;
     const double h = discrete ? plant.dt : 1.0;
     auto a = lti::zeros(n + p, n + p);
@@ -147,7 +147,7 @@ auto lqg(const StateSpace& plant, const RealMatrix& q, const RealMatrix& r, cons
     if (!feedback) {
         return fail<StateSpace>(feedback.error());
     }
-    const auto filter = kalman_gain(plant.a, plant.c, lti::identity(plant.a.rows), w, v,
+    const auto filter = kalman_gain(plant.a, plant.c, lti::identity(plant.a.rows()), w, v,
                                     plant.dt > 0.0);
     if (!filter) {
         return fail<StateSpace>(filter.error());
@@ -186,7 +186,7 @@ auto hinf_central(const GeneralizedPlant& p, double gamma) -> Result<Synthesis> 
     if (!w || !(gamma > 0.0) || !std::isfinite(gamma)) {
         return fail<Synthesis>();
     }
-    const std::size_t n = p.a.rows;
+    const std::size_t n = p.a.rows();
     const double g2 = 1.0 / (gamma * gamma);
     const auto& i2 = w->r2_inverse;
     const auto& i1 = w->r1_inverse;

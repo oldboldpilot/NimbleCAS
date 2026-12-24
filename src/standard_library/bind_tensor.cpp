@@ -8,6 +8,7 @@ import nimblecas.symbolic;
 import nimblecas.library;
 import nimblecas.library.symbolic;
 import nimblecas.tensor;
+import nimblecas.tensor.metric;
 import nimblecas.vectorcalc;
 
 namespace nimblecas {

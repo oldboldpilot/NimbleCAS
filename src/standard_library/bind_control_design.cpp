@@ -4,8 +4,10 @@
 module nimblecas.standard_library;
 
 import std;
+import nimblecas.dense_matrix;
 import nimblecas.symbolic;
 import nimblecas.library;
+import nimblecas.library.dense_matrix;
 import nimblecas.library.symbolic;
 import nimblecas.control_design;
 import nimblecas.function_arguments;

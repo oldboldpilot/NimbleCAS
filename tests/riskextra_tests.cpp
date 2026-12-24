@@ -171,6 +171,84 @@ auto main() -> int {
                       t.expect(r4.status == LinProgStatus::unbounded, "descent with no bound -> unbounded");
                   });
               })
+        .test("a frontier with short positions reaches the highest return",
+              [](TestContext& t) {
+                  const std::vector<std::vector<double>> cov{{0.04, 0.01}, {0.01, 0.09}};
+                  const std::array<double, 2> mu{0.05, 0.15};
+                  // Weights from -1/2 to 3/2. The most is (-1/2, 3/2): return 0.2 and variance
+                  // 0.25 * 0.04 - 1.5 * 0.01 + 2.25 * 0.09 = 0.1975.
+                  t.expect_that(constrained_frontier(cov, mu, 5, std::array{1.5, 1.5}, std::array{-0.5, -0.5}),
+                                [](const std::vector<FrontierPoint>& f) {
+                                    return close(f.back().ret, 0.2, 1e-9) && close(f.back().risk, std::sqrt(0.1975), 1e-9) &&
+                                           close(f.back().weights.at(0), -0.5, 1e-9);
+                                },
+                                "the highest return needs a short position");
+                  // The first asset at most -1/2, where the variance falls towards 8/11.
+                  t.expect_that(constrained_min_variance(cov, std::array{-0.5, 2.0}, std::array{-1.0, 0.0}),
+                                [](const std::vector<double>& w) { return close(w.at(0), -0.5, 1e-9) && close(w.at(1), 1.5, 1e-9); },
+                                "a box that allows only a short position");
+              })
+        .test("portfolios whose assets all return the same",
+              [](TestContext& t) {
+                  t.expect_that(constrained_efficient_portfolio(std::vector<std::vector<double>>{{0.04}}, std::array{0.07}, 0.07, std::array{1.0}),
+                                [](const FrontierPoint& p) { return close(p.weights.at(0), 1.0, 1e-12) && close(p.risk, 0.2, 1e-12) && close(p.ret, 0.07, 1e-12); },
+                                "one asset");
+                  // Only the variance decides: 0.08/0.11 = 8/11 of the first.
+                  const std::vector<std::vector<double>> cov{{0.04, 0.01}, {0.01, 0.09}};
+                  const std::array<double, 2> mu{0.1, 0.1};
+                  const std::array<double, 2> box{1.0, 1.0};
+                  t.expect_that(constrained_frontier(cov, mu, 3, box),
+                                [](const std::vector<FrontierPoint>& f) {
+                                    return f.size() == 3 && std::ranges::all_of(f, [](const FrontierPoint& p) { return close(p.weights.at(0), 8.0 / 11.0, 1e-9); });
+                                },
+                                "two assets of equal return");
+                  t.expect(constrained_efficient_portfolio(cov, mu, 0.11, box) == std::unexpected(nimblecas::MathError::domain_error), "another return than theirs");
+              })
+        .test("linprog in any units",
+              [](TestContext& t) {
+                  // min -3x - 5y with x <= 4, 2y <= 12, 3x + 2y <= 18 and x + y + z = 10. The third and the
+                  // second limit hold: y = 6, x = 2, z = 2, cost -36. The same in other units: unknown j is
+                  // counted in 2^-u_j, constraint i is multiplied by 2^r_i, all amounts by 2^a, costs by 2^p.
+                  const std::vector<std::vector<double>> rows{{1.0, 0.0, 0.0}, {0.0, 2.0, 0.0}, {3.0, 2.0, 0.0}, {1.0, 1.0, 1.0}};
+                  const std::array<double, 4> limits{4.0, 12.0, 18.0, 10.0};
+                  const std::array<double, 3> costs{-3.0, -5.0, 0.0};
+                  const std::array<double, 3> best{2.0, 6.0, 2.0};
+                  for (int k = 0; k < 400; ++k) {
+                      const auto power = [k](int which) { return std::ldexp(1.0, (k * (7 * which + 3) + 11 * which) % 61 - 30); };
+                      const double amount = power(7);
+                      const double price = power(8);
+                      std::vector<std::vector<double>> a;
+                      std::vector<double> b;
+                      for (std::size_t i = 0; i < rows.size(); ++i) {
+                          const double r = power(static_cast<int>(i) + 3);
+                          a.emplace_back();
+                          for (std::size_t j = 0; j < 3; ++j) { a.back().push_back(rows.at(i).at(j) * r * power(static_cast<int>(j))); }
+                          b.push_back(limits.at(i) * r * amount);
+                      }
+                      std::vector<double> c;
+                      for (std::size_t j = 0; j < 3; ++j) { c.push_back(costs.at(j) * power(static_cast<int>(j)) * price); }
+                      const std::span<const std::vector<double>> all{a};
+                      const std::span<const double> sides{b};
+                      t.expect_that(linprog(c, all.first(3), sides.first(3), all.last(1), sides.last(1)),
+                                    [&](const LinProgResult& r) {
+                                        bool same = r.status == LinProgStatus::optimal && close(r.objective / price / amount, -36.0, 1e-11);
+                                        for (std::size_t j = 0; same && j < 3; ++j) {
+                                            same = close(r.x.at(j) * power(static_cast<int>(j)) / amount, best.at(j), 1e-11);
+                                        }
+                                        return same;
+                                    },
+                                    std::format("units {}", k));
+                      // z = x + y + 9 and x + y + z = 8 have no solution; without a limit on y there is no least cost.
+                      std::vector<std::vector<double>> apart{a.back()};
+                      for (std::size_t j = 0; j < 2; ++j) { apart.back().at(j) = -apart.back().at(j); }
+                      apart.push_back(a.back());
+                      const std::array<double, 2> both{b.back() * 0.9, b.back() * 0.8};
+                      t.expect_that(linprog(c, {}, {}, apart, both), [](const LinProgResult& r) { return r.status == LinProgStatus::infeasible; },
+                                    std::format("no solution, units {}", k));
+                      t.expect_that(linprog(c, all.first(1), sides.first(1), {}, {}), [](const LinProgResult& r) { return r.status == LinProgStatus::unbounded; },
+                                    std::format("no least cost, units {}", k));
+                  }
+              })
         .test("box-constrained mean-variance QP",
               [](TestContext& t) {
                   const std::vector<std::vector<double>> cov{{0.01, 0.0}, {0.0, 0.04}};

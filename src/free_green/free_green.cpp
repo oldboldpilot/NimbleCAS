@@ -214,13 +214,10 @@ auto advection_free(double diffusivity, std::span<const double> velocity, double
     });
 }
 
-auto anisotropic_free(const lti::RealMatrix& a, Z sigma, std::span<const double> x) -> Result<Z> {
+auto anisotropic_free(const RealMatrix& a, Z sigma, std::span<const double> x) -> Result<Z> {
     const std::size_t n = x.size();
-    return require(n >= 1 && n <= 100 && a.rows == n && a.cols == n && a.values.size() == n * n).and_then([&] {
-        const auto entry = [&](std::size_t i, std::size_t j) {
-            const std::size_t at = i * n + j;
-            return a.values[at];
-        };
+    return require(n >= 1 && n <= 100 && a.rows() == n && a.cols() == n).and_then([&] {
+        const auto entry = [&](std::size_t i, std::size_t j) { return a.at(i, j); };
         // A = l l^T, and y = l^-1 x has the length that replaces r.
         std::vector<std::vector<double>> l;
         std::vector<double> y;

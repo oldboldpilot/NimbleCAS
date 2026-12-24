@@ -290,7 +290,7 @@ auto evolution(const RationalPoly& p, double k) -> fuzz::Verdict {
         return out;
     };
     const double scale = 1e-11 * (1 + std::pow(std::abs(k), 5)) * 10;
-    const auto back = make_pde(Expr::sum(terms), {"x", "t"}).and_then(evolution_operator);
+    const auto back = make_pde(Expr::sum(terms), {"x", "t"}).and_then(evolution_operator).transform(RationalPoly::from_coeffs);
     if (!back || !back->is_equal(p)) {
         return "the operator";
     }

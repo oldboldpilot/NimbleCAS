@@ -327,6 +327,9 @@ constexpr unsigned char page_delay_stability[] = {
 constexpr unsigned char page_delay_systems[] = {
 #embed "../../docs/reference/delay_systems.md"
 };
+constexpr unsigned char page_dense_matrix[] = {
+#embed "../../docs/reference/dense_matrix.md"
+};
 constexpr unsigned char page_dense_solvers[] = {
 #embed "../../docs/reference/dense_solvers.md"
 };
@@ -932,6 +935,9 @@ constexpr unsigned char page_parameter_integrals[] = {
 };
 constexpr unsigned char page_parametric_bvp[] = {
 #embed "../../docs/reference/parametric_bvp.md"
+};
+constexpr unsigned char page_particle_kernels[] = {
+#embed "../../docs/reference/particle_kernels.md"
 };
 constexpr unsigned char page_partition_functions[] = {
 #embed "../../docs/reference/partition_functions.md"
@@ -1590,6 +1596,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/decomposition_methods.md", .bytes = page_decomposition_methods},
         {.path = "docs/reference/delay_stability.md", .bytes = page_delay_stability},
         {.path = "docs/reference/delay_systems.md", .bytes = page_delay_systems},
+        {.path = "docs/reference/dense_matrix.md", .bytes = page_dense_matrix},
         {.path = "docs/reference/dense_solvers.md", .bytes = page_dense_solvers},
         {.path = "docs/reference/designs.md", .bytes = page_designs},
         {.path = "docs/reference/diagram.md", .bytes = page_diagram},
@@ -1792,6 +1799,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/parallel.md", .bytes = page_parallel},
         {.path = "docs/reference/parameter_integrals.md", .bytes = page_parameter_integrals},
         {.path = "docs/reference/parametric_bvp.md", .bytes = page_parametric_bvp},
+        {.path = "docs/reference/particle_kernels.md", .bytes = page_particle_kernels},
         {.path = "docs/reference/partition_functions.md", .bytes = page_partition_functions},
         {.path = "docs/reference/pde.md", .bytes = page_pde},
         {.path = "docs/reference/pde_analysis.md", .bytes = page_pde_analysis},

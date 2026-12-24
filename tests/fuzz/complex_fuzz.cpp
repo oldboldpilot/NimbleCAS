@@ -10,8 +10,8 @@ import nimblecas.bigrational;
 import nimblecas.complex;
 import nimblecas.fuzz;
 import nimblecas.fuzz_exact;
-import nimblecas.fuzz_exact.ratpoly;
-import nimblecas.ratpoly;
+import nimblecas.fuzz_exact.rational;
+import nimblecas.ratpoly.rational;
 
 using namespace nimblecas;
 

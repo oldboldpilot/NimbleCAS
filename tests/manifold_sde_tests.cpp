@@ -4,7 +4,7 @@
 import std;
 import nimblecas.core;
 import nimblecas.linear_systems;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 import nimblecas.rng;
 import nimblecas.stochastic_calculus;
 import nimblecas.symbolic;

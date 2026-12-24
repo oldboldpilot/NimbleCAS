@@ -10,7 +10,7 @@ import nimblecas.bigrational;
 import nimblecas.core;
 import nimblecas.railway;
 import nimblecas.fuzz;
-import nimblecas.ratpoly;
+import nimblecas.ratpoly.rational;
 import nimblecas.units;
 
 using namespace nimblecas;

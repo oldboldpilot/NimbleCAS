@@ -10,71 +10,25 @@ import nimblecas.numeigen;
 
 namespace nimblecas::lti {
 
-auto zeros(std::size_t rows, std::size_t cols) -> RealMatrix {
-    return {.rows = rows, .cols = cols, .values = std::vector<double>(rows * cols, 0.0)};
-}
-
-auto identity(std::size_t n) -> RealMatrix {
-    auto m = zeros(n, n);
-    for (std::size_t i = 0; i < n; ++i) {
-        m.ref(i, i) = 1.0;
-    }
-    return m;
-}
-
-auto from_rows(const std::vector<std::vector<double>>& rows) -> Result<RealMatrix> {
-    RealMatrix m{.rows = rows.size(), .cols = rows.empty() ? 0 : rows.front().size(), .values = {}};
-    for (const auto& row : rows) {
-        if (row.size() != m.cols) {
-            return make_error<RealMatrix>(MathError::domain_error);
-        }
-        m.values.insert(m.values.end(), row.begin(), row.end());
-    }
-    return m;
-}
+auto zeros(std::size_t rows, std::size_t cols) -> RealMatrix { return {rows, cols}; }
+auto identity(std::size_t n) -> RealMatrix { return RealMatrix::identity(n); }
+auto from_rows(const std::vector<std::vector<double>>& rows) -> Result<RealMatrix> { return RealMatrix::from_rows(rows); }
 
 namespace {
 
-auto shaped(const RealMatrix& a) -> bool { return a.values.size() == a.rows * a.cols; }
-
-auto all_finite(const RealMatrix& a) -> bool {
-    return std::ranges::all_of(a.values, [](double v) { return std::isfinite(v); });
-}
-
 auto finished(RealMatrix m) -> Result<RealMatrix> {
-    if (!all_finite(m)) {
-        return make_error<RealMatrix>(MathError::overflow);
-    }
-    return m;
-}
-
-auto detail_sum(const RealMatrix& a, RealMatrix b) -> RealMatrix {
-    std::ranges::transform(a.values, b.values, b.values.begin(), std::plus<>{});
-    return b;
+    return m.finite() ? Result<RealMatrix>{std::move(m)} : make_error<RealMatrix>(MathError::overflow);
 }
 
 }  // namespace
 
 auto multiply(const RealMatrix& a, const RealMatrix& b) -> Result<RealMatrix> {
-    if (a.cols != b.rows || !shaped(a) || !shaped(b)) {
-        return make_error<RealMatrix>(MathError::domain_error);
-    }
-    return finished(detail::mul(a, b));
+    return a.cols() == b.rows() ? finished(a.times(b)) : make_error<RealMatrix>(MathError::domain_error);
 }
-
 auto add(const RealMatrix& a, const RealMatrix& b, double factor) -> Result<RealMatrix> {
-    if (a.rows != b.rows || a.cols != b.cols || !shaped(a) || !shaped(b)) {
-        return make_error<RealMatrix>(MathError::domain_error);
-    }
-    return finished(detail::sum(a, b, factor));
+    return a.rows() == b.rows() && a.cols() == b.cols() ? finished(a.plus(b, factor)) : make_error<RealMatrix>(MathError::domain_error);
 }
-
-auto transpose(const RealMatrix& a) -> Result<RealMatrix> {
-    if (!shaped(a)) {
-        return make_error<RealMatrix>(MathError::domain_error);
-    }
-    return detail::flipped(a);
-}
+auto transpose(const RealMatrix& a) -> Result<RealMatrix> { return a.transposed(); }
 
 }  // namespace nimblecas::lti
 
@@ -82,67 +36,31 @@ namespace nimblecas::lti {
 
 // The library's one Jacobi kernel, in the shape of this module's matrices.
 auto thin_svd(const RealMatrix& a) -> Result<SingularValues> {
-    if (a.values.size() != a.rows * a.cols) {
-        return make_error<SingularValues>(MathError::domain_error);
+    if (a.rows() == 0 || a.cols() == 0) {
+        const std::size_t r = std::min(a.rows(), a.cols());
+        return SingularValues{.u = zeros(a.rows(), r), .v = zeros(a.cols(), r), .s = {}};
     }
-    if (a.rows == 0 || a.cols == 0) {
-        const std::size_t r = std::min(a.rows, a.cols);
-        return SingularValues{.u = zeros(a.rows, r), .v = zeros(a.cols, r), .s = {}};
-    }
-    return real_jacobi_svd(a.rows, a.cols, a.values).and_then([&](auto f) -> Result<SingularValues> {
+    return real_jacobi_svd(a.rows(), a.cols(), a.entries()).and_then([&](auto f) -> Result<SingularValues> {
         const std::size_t r = f.values.size();
-        return SingularValues{.u = RealMatrix{a.rows, r, std::move(f.u)},
-                              .v = RealMatrix{a.cols, r, std::move(f.v)},
+        return SingularValues{.u = RealMatrix{a.rows(), r, std::move(f.u)},
+                              .v = RealMatrix{a.cols(), r, std::move(f.v)},
                               .s = std::move(f.values)};
     });
 }
 
 }  // namespace nimblecas::lti
 
-namespace nimblecas::lti::detail {
-
-auto mul(const RealMatrix& a, const RealMatrix& b) -> RealMatrix {
-    auto out = zeros(a.rows, b.cols);
-    for (std::size_t i = 0; i < a.rows; ++i) {
-        for (std::size_t k = 0; k < a.cols; ++k) {
-            for (std::size_t j = 0; j < b.cols; ++j) {
-                out.ref(i, j) += a.at(i, k) * b.at(k, j);
-            }
-        }
-    }
-    return out;
-}
-
-auto sum(const RealMatrix& a, const RealMatrix& b, double f) -> RealMatrix {
-    auto out = a;
-    std::ranges::transform(a.values, b.values, out.values.begin(),
-                           [f](double x, double y) { return x + f * y; });
-    return out;
-}
-
-auto flipped(const RealMatrix& a) -> RealMatrix {
-    auto out = zeros(a.cols, a.rows);
-    for (std::size_t i = 0; i < a.rows; ++i) {
-        for (std::size_t j = 0; j < a.cols; ++j) {
-            out.ref(j, i) = a.at(i, j);
-        }
-    }
-    return out;
-}
-
-}  // namespace nimblecas::lti::detail
-
 namespace nimblecas::lti {
 
 auto solve(const RealMatrix& a, const RealMatrix& b) -> Result<RealMatrix> {
-    const std::size_t n = a.rows;
-    if (a.cols != n || b.rows != n || !shaped(a) || !shaped(b) || !all_finite(a) || !all_finite(b)) {
+    const std::size_t n = a.rows();
+    if (a.cols() != n || b.rows() != n || !a.finite() || !b.finite()) {
         return make_error<RealMatrix>(MathError::domain_error);
     }
     auto lu = a;
     auto x = b;
     double largest = 0.0;
-    for (const double v : a.values) {
+    for (const double v : a.entries()) {
         largest = std::max(largest, std::abs(v));
     }
     const double tiny = static_cast<double>(n) * std::numeric_limits<double>::epsilon() * largest;
@@ -157,36 +75,36 @@ auto solve(const RealMatrix& a, const RealMatrix& b) -> Result<RealMatrix> {
             return make_error<RealMatrix>(MathError::domain_error);
         }
         for (std::size_t j = 0; j < n; ++j) {
-            std::swap(lu.ref(k, j), lu.ref(pivot, j));
+            std::swap(lu(k, j), lu(pivot, j));
         }
-        for (std::size_t j = 0; j < x.cols; ++j) {
-            std::swap(x.ref(k, j), x.ref(pivot, j));
+        for (std::size_t j = 0; j < x.cols(); ++j) {
+            std::swap(x(k, j), x(pivot, j));
         }
         for (std::size_t i = k + 1; i < n; ++i) {
             const double f = lu.at(i, k) / lu.at(k, k);
             for (std::size_t j = k + 1; j < n; ++j) {
-                lu.ref(i, j) -= f * lu.at(k, j);
+                lu(i, j) -= f * lu.at(k, j);
             }
-            for (std::size_t j = 0; j < x.cols; ++j) {
-                x.ref(i, j) -= f * x.at(k, j);
+            for (std::size_t j = 0; j < x.cols(); ++j) {
+                x(i, j) -= f * x.at(k, j);
             }
         }
     }
     for (std::size_t k = n; k-- > 0;) {
-        for (std::size_t j = 0; j < x.cols; ++j) {
+        for (std::size_t j = 0; j < x.cols(); ++j) {
             double v = x.at(k, j);
             for (std::size_t i = k + 1; i < n; ++i) {
                 v -= lu.at(k, i) * x.at(i, j);
             }
-            x.ref(k, j) = v / lu.at(k, k);
+            x(k, j) = v / lu.at(k, k);
         }
     }
     return finished(std::move(x));
 }
 
 auto expm(const RealMatrix& a) -> Result<RealMatrix> {
-    const std::size_t n = a.rows;
-    if (a.cols != n || !shaped(a) || !all_finite(a)) {
+    const std::size_t n = a.rows();
+    if (a.cols() != n || !a.finite()) {
         return make_error<RealMatrix>(MathError::domain_error);
     }
     double norm = 0.0;
@@ -202,7 +120,7 @@ auto expm(const RealMatrix& a) -> Result<RealMatrix> {
     }
     const int squarings = norm > 5.37 ? static_cast<int>(std::ceil(std::log2(norm / 5.37))) : 0;
     auto s = a;
-    for (double& v : s.values) {
+    for (double& v : s.entries()) {
         v = std::ldexp(v, -squarings);
     }
     constexpr std::array<double, 14> c{64764752532480000.0, 32382376266240000.0,
@@ -212,24 +130,20 @@ auto expm(const RealMatrix& a) -> Result<RealMatrix> {
                                        1323241920.0,        40840800.0,
                                        960960.0,            16380.0,
                                        182.0,               1.0};
-    const auto times = [](const RealMatrix& x, const RealMatrix& y) { return detail::mul(x, y); };
-    const auto s2 = times(s, s);
-    const auto s4 = times(s2, s2);
-    const auto s6 = times(s4, s2);
+    const auto s2 = s.times(s);
+    const auto s4 = s2.times(s2);
+    const auto s6 = s4.times(s2);
     const auto combine = [&](double k6, double k4, double k2, double k0) {
-        auto out = zeros(n, n);
-        for (std::size_t i = 0; i < out.values.size(); ++i) {
-            out.values[i] = k6 * s6.values[i] + k4 * s4.values[i] + k2 * s2.values[i];
-        }
+        auto out = s6.scaled(k6).plus(s4, k4).plus(s2, k2);
         for (std::size_t i = 0; i < n; ++i) {
-            out.ref(i, i) += k0;
+            out(i, i) += k0;
         }
         return out;
     };
-    const auto high = [&](double k6, double k4, double k2) { return times(s6, combine(k6, k4, k2, 0.0)); };
-    const auto u = times(s, detail_sum(high(c[13], c[11], c[9]), combine(c[7], c[5], c[3], c[1])));
-    const auto v = detail_sum(high(c[12], c[10], c[8]), combine(c[6], c[4], c[2], c[0]));
-    auto x = solve(detail::sum(v, u, -1.0), detail::sum(v, u));
+    const auto high = [&](double k6, double k4, double k2) { return s6.times(combine(k6, k4, k2, 0.0)); };
+    const auto u = s.times(high(c[13], c[11], c[9]).plus(combine(c[7], c[5], c[3], c[1])));
+    const auto v = high(c[12], c[10], c[8]).plus(combine(c[6], c[4], c[2], c[0]));
+    auto x = solve(v.plus(u, -1.0), v.plus(u));
     for (int i = 0; x && i < squarings; ++i) {
         x = multiply(*x, *x);
     }
@@ -237,8 +151,8 @@ auto expm(const RealMatrix& a) -> Result<RealMatrix> {
 }
 
 auto eigenvalues(const RealMatrix& a) -> Result<std::vector<Complex>> {
-    const std::size_t n = a.rows;
-    if (a.cols != n || !shaped(a) || !all_finite(a)) {
+    const std::size_t n = a.rows();
+    if (a.cols() != n || !a.finite()) {
         return make_error<std::vector<Complex>>(MathError::domain_error);
     }
     // A diagonal similarity by powers of 2 first: the QR iteration is accurate relative to the norm.
@@ -261,10 +175,10 @@ auto eigenvalues(const RealMatrix& a) -> Result<std::vector<Complex>> {
             if (e != 0) {
                 changed = true;
                 for (std::size_t j = 0; j < n; ++j) {
-                    m.ref(j, i) = std::ldexp(m.at(j, i), e);
+                    m(j, i) = std::ldexp(m.at(j, i), e);
                 }
                 for (std::size_t j = 0; j < n; ++j) {
-                    m.ref(i, j) = std::ldexp(m.at(i, j), -e);
+                    m(i, j) = std::ldexp(m.at(i, j), -e);
                 }
             }
         }
@@ -272,15 +186,15 @@ auto eigenvalues(const RealMatrix& a) -> Result<std::vector<Complex>> {
             break;
         }
     }
-    auto found = eigenvalues_qr(m.values, n, 1e-15, 2000);
+    auto found = eigenvalues_qr(m.entries(), n, 1e-15, 2000);
     if (!found) {
-        found = eigenvalues_qr(m.values, n, 1e-12, 4000);
+        found = eigenvalues_qr(m.entries(), n, 1e-12, 4000);
     }
     return found;
 }
 
 auto rank_of(const RealMatrix& a, double tolerance) -> Result<RankDecision> {
-    if (!shaped(a) || !all_finite(a) || !(tolerance >= 0.0)) {
+    if (!a.finite() || !(tolerance >= 0.0)) {
         return make_error<RankDecision>(MathError::domain_error);
     }
     return detail::range_basis(a, tolerance * std::max(1.0, detail::frobenius(a))).decision;
@@ -335,7 +249,7 @@ auto solve_complex(ComplexRows a, ComplexRows b) -> std::optional<ComplexRows> {
 
 auto frobenius(const RealMatrix& a) -> double {
     double sum = 0.0;
-    for (const double v : a.values) {
+    for (const double v : a.entries()) {
         sum = std::hypot(sum, v);
     }
     return sum;
@@ -346,24 +260,24 @@ auto block(const RealMatrix& a, std::size_t row, std::size_t col, std::size_t ro
     auto out = zeros(rows, cols);
     for (std::size_t i = 0; i < rows; ++i) {
         for (std::size_t j = 0; j < cols; ++j) {
-            out.ref(i, j) = a.at(row + i, col + j);
+            out(i, j) = a.at(row + i, col + j);
         }
     }
     return out;
 }
 
 auto put(RealMatrix& into, std::size_t row, std::size_t col, const RealMatrix& a) -> void {
-    for (std::size_t i = 0; i < a.rows; ++i) {
-        for (std::size_t j = 0; j < a.cols; ++j) {
-            into.ref(row + i, col + j) = a.at(i, j);
+    for (std::size_t i = 0; i < a.rows(); ++i) {
+        for (std::size_t j = 0; j < a.cols(); ++j) {
+            into(row + i, col + j) = a.at(i, j);
         }
     }
 }
 
 // Householder QR with column pivoting.
 auto range_basis(const RealMatrix& a, double threshold) -> RangeBasis {
-    const std::size_t m = a.rows;
-    const std::size_t n = a.cols;
+    const std::size_t m = a.rows();
+    const std::size_t n = a.cols();
     auto work = a;
     auto q = identity(m);
     RankDecision decision{.threshold = threshold};
@@ -387,7 +301,7 @@ auto range_basis(const RealMatrix& a, double threshold) -> RangeBasis {
         decision.rank = k + 1;
         decision.smallest_kept = norm;
         for (std::size_t i = 0; i < m; ++i) {
-            std::swap(work.ref(i, k), work.ref(i, best));
+            std::swap(work(i, k), work(i, best));
         }
         std::vector<double> v(m, 0.0);
         for (std::size_t i = k; i < m; ++i) {
@@ -404,7 +318,7 @@ auto range_basis(const RealMatrix& a, double threshold) -> RangeBasis {
                 dot += v.at(i) * work.at(i, j);
             }
             for (std::size_t i = k; i < m; ++i) {
-                work.ref(i, j) -= 2.0 * dot / vv * v.at(i);
+                work(i, j) -= 2.0 * dot / vv * v.at(i);
             }
         }
         for (std::size_t r = 0; r < m; ++r) {
@@ -413,7 +327,7 @@ auto range_basis(const RealMatrix& a, double threshold) -> RangeBasis {
                 dot += q.at(r, i) * v.at(i);
             }
             for (std::size_t i = k; i < m; ++i) {
-                q.ref(r, i) -= 2.0 * dot / vv * v.at(i);
+                q(r, i) -= 2.0 * dot / vv * v.at(i);
             }
         }
     }
@@ -460,10 +374,10 @@ auto roots(Poly p) -> Result<std::vector<Complex>> {
     }
     auto companion = zeros(n, n);
     for (std::size_t j = 0; j < n; ++j) {
-        companion.ref(0, j) = -p.at(n - 1 - j) / p.back();
+        companion(0, j) = -p.at(n - 1 - j) / p.back();
     }
     for (std::size_t i = 1; i < n; ++i) {
-        companion.ref(i, i - 1) = 1.0;
+        companion(i, i - 1) = 1.0;
     }
     return eigenvalues(companion).and_then([&](const auto& rest) -> Result<std::vector<Complex>> {
         found.insert(found.end(), rest.begin(), rest.end());
@@ -480,10 +394,10 @@ auto largest_singular_value(const ComplexRows& m) -> double {
     auto real = zeros(2 * rows, 2 * cols);
     for (std::size_t i = 0; i < rows; ++i) {
         for (std::size_t j = 0; j < cols; ++j) {
-            real.ref(i, j) = m.at(i).at(j).real();
-            real.ref(i + rows, j + cols) = m.at(i).at(j).real();
-            real.ref(i + rows, j) = m.at(i).at(j).imag();
-            real.ref(i, j + cols) = -m.at(i).at(j).imag();
+            real(i, j) = m.at(i).at(j).real();
+            real(i + rows, j + cols) = m.at(i).at(j).real();
+            real(i + rows, j) = m.at(i).at(j).imag();
+            real(i, j + cols) = -m.at(i).at(j).imag();
         }
     }
     return thin_svd(real)->s.front();

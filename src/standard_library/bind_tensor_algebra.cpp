@@ -8,7 +8,7 @@ import nimblecas.symbolic;
 import nimblecas.library;
 import nimblecas.library.symbolic;
 import nimblecas.tensor_algebra;
-import nimblecas.tensor;
+import nimblecas.tensor.metric;
 import nimblecas.tensor_algebra.zero;
 import nimblecas.tensor_arguments;
 
