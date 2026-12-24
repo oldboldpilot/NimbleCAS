@@ -8,7 +8,6 @@ import nimblecas.core;
 import nimblecas.railway;
 import nimblecas.polynomial;
 import nimblecas.bigint;
-import nimblecas.numbertheory;
 import nimblecas.taskdag;
 import nimblecas.modgcd;
 

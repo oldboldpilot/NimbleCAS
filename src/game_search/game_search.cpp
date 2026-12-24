@@ -9,7 +9,6 @@ import nimblecas.railway;
 import nimblecas.bigint;
 import nimblecas.bigmatrix;
 import nimblecas.bigrational;
-import nimblecas.rng;
 
 namespace nimblecas {
 

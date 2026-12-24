@@ -6,7 +6,6 @@ import std;
 import nimblecas.core;
 import nimblecas.symbolic;
 import nimblecas.simulation;
-import nimblecas.blocks;
 
 #include "step_model.inc"
 

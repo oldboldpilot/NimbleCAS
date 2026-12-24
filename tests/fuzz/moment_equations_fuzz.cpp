@@ -7,7 +7,6 @@ import nimblecas.ratpoly;
 import nimblecas.bigrational;
 import nimblecas.symbolic;
 import nimblecas.diff;
-import nimblecas.simplify;
 import nimblecas.stochastic_calculus;
 import nimblecas.moment_equations;
 import nimblecas.expr_operators;

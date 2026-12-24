@@ -7,7 +7,6 @@ import std;
 import nimblecas.core;
 import nimblecas.railway;
 import nimblecas.symbolic;
-import nimblecas.simplify;
 import nimblecas.diff;
 import nimblecas.reader;
 import nimblecas.bigint;

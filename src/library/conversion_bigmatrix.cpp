@@ -4,7 +4,6 @@
 module nimblecas.library.bigmatrix;
 
 import std;
-import nimblecas.core;
 import nimblecas.bigrational;
 import nimblecas.bigmatrix;
 import nimblecas.library;

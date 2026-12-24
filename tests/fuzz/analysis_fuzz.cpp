@@ -9,7 +9,6 @@ import std;
 import nimblecas.core;
 import nimblecas.ratpoly;
 import nimblecas.matrix;
-import nimblecas.dynamics;
 import nimblecas.analysis;
 import nimblecas.fuzz;
 import nimblecas.fuzz_exact;

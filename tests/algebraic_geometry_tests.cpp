@@ -11,7 +11,6 @@ import nimblecas.core;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.mvpoly;
-import nimblecas.groebner;
 import nimblecas.algebraic_geometry;
 import nimblecas.testing;
 

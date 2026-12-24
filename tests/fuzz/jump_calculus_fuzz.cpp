@@ -5,7 +5,6 @@ import std;
 import nimblecas.core;
 import nimblecas.rng;
 import nimblecas.symbolic;
-import nimblecas.diff;
 import nimblecas.evalnum;
 import nimblecas.jump_calculus;
 import nimblecas.expr_operators;

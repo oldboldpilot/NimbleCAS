@@ -10,7 +10,6 @@ import nimblecas.symbolic;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
-import nimblecas.quadrature;
 import nimblecas.reader;
 import nimblecas.expr_operators;
 import nimblecas.complex_expressions;

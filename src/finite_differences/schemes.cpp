@@ -9,7 +9,6 @@ import nimblecas.railway;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
 import nimblecas.roots;
-import nimblecas.stationary;
 import nimblecas.sparse_solvers;
 
 namespace nimblecas {

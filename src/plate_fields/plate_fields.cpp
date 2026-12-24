@@ -7,7 +7,6 @@ import nimblecas.core;
 import nimblecas.railway;
 import nimblecas.symbolic;
 import nimblecas.simulation;
-import nimblecas.sparse_solvers;
 import nimblecas.stationary;
 import nimblecas.finite_elements;
 import nimblecas.eigensolve;

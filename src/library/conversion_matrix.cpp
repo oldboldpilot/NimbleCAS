@@ -4,7 +4,6 @@
 module nimblecas.library.matrix;
 
 import std;
-import nimblecas.core;
 import nimblecas.ratpoly;
 import nimblecas.matrix;
 import nimblecas.library;

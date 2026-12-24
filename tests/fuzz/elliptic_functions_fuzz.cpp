@@ -7,7 +7,6 @@ import std;
 import nimblecas.core;
 import nimblecas.railway;
 import nimblecas.special;
-import nimblecas.quadrature;
 import nimblecas.elliptic_integrals;
 import nimblecas.elliptic_functions;
 import nimblecas.fuzz;

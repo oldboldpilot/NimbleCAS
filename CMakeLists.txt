@@ -5002,6 +5002,7 @@ nimblecas_add_fuzz(stochastic_calculus nimblecas_symbolic nimblecas_ratpoly nimb
 add_library(nimblecas_expr_points STATIC)
 target_sources(nimblecas_expr_points PUBLIC
   FILE_SET CXX_MODULES FILES tests/expr_points.cppm)
+target_sources(nimblecas_expr_points PRIVATE tests/expr_points.cpp)
 target_link_libraries(nimblecas_expr_points
   PUBLIC nimblecas_core nimblecas_symbolic std_module
   PUBLIC nimblecas_reader nimblecas_evalnum nimblecas_testing)

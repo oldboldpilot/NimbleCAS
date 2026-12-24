@@ -17,7 +17,6 @@ import nimblecas.bigratpoly;
 import nimblecas.roots;
 import nimblecas.dynamics;
 import nimblecas.mechanics;
-import nimblecas.diff;
 import nimblecas.matrix;
 import nimblecas.latex;
 import nimblecas.celestial;

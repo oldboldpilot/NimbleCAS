@@ -14,7 +14,6 @@ import nimblecas.polynomial;
 import nimblecas.ratpoly;
 import nimblecas.resultant;
 import nimblecas.pfd;
-import nimblecas.ratint;
 import nimblecas.rothstein;
 import nimblecas.integrate;
 import nimblecas.roots;

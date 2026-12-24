@@ -4,7 +4,6 @@
 module nimblecas.library.bigrational;
 
 import std;
-import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.library;
 

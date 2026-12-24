@@ -15,7 +15,6 @@ import nimblecas.bigmatrix;
 import nimblecas.reader;
 import nimblecas.evalnum;
 import nimblecas.tensor_algebra;
-import nimblecas.operator_theory;
 import nimblecas.pde_analysis;
 import nimblecas.fuzz;
 import nimblecas.fuzz_exact;

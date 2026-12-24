@@ -8,14 +8,12 @@ import nimblecas.core;
 import nimblecas.railway;
 import nimblecas.symbolic;
 import nimblecas.simplify;
-import nimblecas.expand;
 import nimblecas.expr_operators;
 import nimblecas.mvpoly;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.ratpoly;
 import nimblecas.bigratpoly;
-import nimblecas.pfd;
 import nimblecas.factor;
 import nimblecas.complex_expressions;
 

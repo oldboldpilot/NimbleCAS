@@ -2,7 +2,6 @@
 // @author Olumuyiwa Oluwasanmi
 
 import std;
-import nimblecas.core;
 import nimblecas.plugin;
 
 namespace {
