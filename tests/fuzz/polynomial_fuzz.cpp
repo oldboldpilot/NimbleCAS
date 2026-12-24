@@ -23,7 +23,7 @@ auto holds(bool condition, std::string_view what) -> fuzz::Verdict {
 }
 
 auto widen(const Polynomial& p) -> BigRationalPoly {
-    return BigRationalPoly::from_ratpoly(RationalPoly::from_polynomial(p));
+    return BigRationalPoly::from_ratpoly(RationalPoly::from_integers(p.coefficients()));
 }
 
 auto value(std::int64_t v) -> BigRational { return BigRational::from_int(v); }

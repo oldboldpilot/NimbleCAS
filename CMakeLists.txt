@@ -187,7 +187,7 @@ target_sources(nimblecas_ratpoly PUBLIC
   FILE_SET CXX_MODULES FILES src/ratpoly/ratpoly.cppm)
 target_sources(nimblecas_ratpoly PRIVATE src/ratpoly/ratpoly.cpp)
 target_link_libraries(nimblecas_ratpoly
-  PUBLIC nimblecas_polynomial nimblecas_railway nimblecas_core std_module)
+  PUBLIC nimblecas_railway nimblecas_core std_module)
 
 # ---- nimblecas.wavelets : wavelet transforms (Haar exact over Q; db/sym/coif/bior numerical) ----
 add_library(nimblecas_wavelets ${NIMBLECAS_MODULE_LINK_TYPE})

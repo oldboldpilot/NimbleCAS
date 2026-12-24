@@ -16,7 +16,6 @@ export module nimblecas.ratpoly;
 
 import std;
 import nimblecas.core;
-import nimblecas.polynomial;
 
 export namespace nimblecas {
 
@@ -73,8 +72,8 @@ public:
     RationalPoly() = default;  // the zero polynomial
     // Coefficients are trimmed on construction; a zero Rational tail is dropped.
     [[nodiscard]] static auto from_coeffs(std::vector<Rational> coeffs) -> RationalPoly;
-    // Lift an integer polynomial into Q[x] (each coefficient over denominator 1).
-    [[nodiscard]] static auto from_polynomial(const Polynomial& p) -> RationalPoly;
+    // The polynomial with these integer coefficients, the constant first: p.coefficients() of a Polynomial.
+    [[nodiscard]] static auto from_integers(std::span<const std::int64_t> coeffs) -> RationalPoly;
     [[nodiscard]] static auto constant(const Rational& c) -> RationalPoly;
     [[nodiscard]] static auto monomial(const Rational& coeff, std::size_t degree) -> RationalPoly;
 
@@ -112,9 +111,9 @@ public:
     // Formal derivative d/dx.
     [[nodiscard]] auto derivative() const -> Result<RationalPoly>;
 
-    // Convert back to an integer polynomial when every coefficient is integral;
-    // fails with domain_error otherwise.
-    [[nodiscard]] auto to_polynomial() const -> Result<Polynomial>;
+    // The coefficients when all are integers, the constant first, for a Polynomial;
+    // domain_error otherwise.
+    [[nodiscard]] auto to_integers() const -> Result<std::vector<std::int64_t>>;
 
     [[nodiscard]] constexpr auto is_equal(const RationalPoly& o) const noexcept -> bool {
         return coeffs_ == o.coeffs_;

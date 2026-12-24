@@ -7,7 +7,6 @@
 import std;
 import nimblecas.core;
 import nimblecas.railway;
-import nimblecas.polynomial;
 import nimblecas.ratpoly;
 import nimblecas.ratint;
 import nimblecas.testing;
@@ -15,7 +14,6 @@ import nimblecas.testing;
 using nimblecas::hermite_reduce;
 using nimblecas::HermiteReduction;
 using nimblecas::MathError;
-using nimblecas::Polynomial;
 using nimblecas::RationalPoly;
 using nimblecas::testing::TestContext;
 using nimblecas::testing::TestSuite;
@@ -26,7 +24,7 @@ using nimblecas::zip_results;
 namespace {
 
 [[nodiscard]] auto ipoly(std::vector<std::int64_t> c) -> RationalPoly {
-    return RationalPoly::from_polynomial(Polynomial{std::move(c)});
+    return RationalPoly::from_integers(c);
 }
 
 // d/dx(g) + h == A/D, checked exactly via cross-multiplication (L_num*D == A*L_den).

@@ -105,7 +105,7 @@ using namespace nimblecas;
 
 // Build x^k-style inputs from integer coefficients (low degree first).
 auto ipoly = [](std::vector<std::int64_t> c) {
-    return RationalPoly::from_polynomial(Polynomial{std::move(c)});
+    return RationalPoly::from_integers(c);
 };
 
 // Linear pairs: res(x - 2, x - 5) = -3 (the Sylvester determinant).

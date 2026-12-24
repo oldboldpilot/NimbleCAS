@@ -332,8 +332,8 @@ namespace {
     if (!num_poly || !den_poly) {
         return make_error<Expr>(MathError::not_implemented);  // not a ratio of polynomials
     }
-    const RationalPoly num_rp = RationalPoly::from_polynomial(*num_poly);
-    const RationalPoly den_rp = RationalPoly::from_polynomial(*den_poly);
+    const RationalPoly num_rp = RationalPoly::from_integers(num_poly->coefficients());
+    const RationalPoly den_rp = RationalPoly::from_integers(den_poly->coefficients());
     auto integral = integrate_rational(num_rp, den_rp);
     if (!integral) {
         return make_error<Expr>(integral.error());  // e.g. not_implemented (complex residue)
