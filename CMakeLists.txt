@@ -1398,6 +1398,15 @@ target_link_libraries(nimblecas_attitude
   PUBLIC nimblecas_astrodynamics nimblecas_core std_module
   PRIVATE nimblecas_quaternion nimblecas_railway nimblecas_statbase)
 
+# ---- nimblecas.attitude_control : the rotation of a spacecraft with wheels and its control ----
+add_library(nimblecas_attitude_control ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_attitude_control PUBLIC
+  FILE_SET CXX_MODULES FILES src/attitude_control/attitude_control.cppm)
+target_sources(nimblecas_attitude_control PRIVATE src/attitude_control/attitude_control.cpp)
+target_link_libraries(nimblecas_attitude_control
+  PUBLIC nimblecas_attitude nimblecas_core std_module
+  PRIVATE nimblecas_railway nimblecas_odesolve nimblecas_statbase)
+
 # ---- nimblecas.bounded_thrust : transfers of least fuel or time with bounded thrust ----
 add_library(nimblecas_bounded_thrust ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_bounded_thrust PUBLIC
@@ -4091,6 +4100,10 @@ add_executable(attitude_tests tests/attitude_tests.cpp)
 target_link_libraries(attitude_tests
   PRIVATE nimblecas_attitude nimblecas_core nimblecas_testing std_module)
 add_test(NAME attitude_tests COMMAND attitude_tests)
+add_executable(attitude_control_tests tests/attitude_control_tests.cpp)
+target_link_libraries(attitude_control_tests
+  PRIVATE nimblecas_attitude_control nimblecas_attitude nimblecas_core nimblecas_testing std_module)
+add_test(NAME attitude_control_tests COMMAND attitude_control_tests)
 add_executable(bounded_thrust_tests tests/bounded_thrust_tests.cpp)
 target_link_libraries(bounded_thrust_tests
   PRIVATE nimblecas_bounded_thrust nimblecas_astrodynamics nimblecas_core nimblecas_testing std_module)
@@ -7592,6 +7605,7 @@ add_test(NAME simulation_tests COMMAND simulation_tests)
 nimblecas_add_fuzz(simulation nimblecas_linear_systems nimblecas_symbolic)
 nimblecas_add_fuzz(jit nimblecas_symbolic nimblecas_evalnum)
 nimblecas_add_fuzz(bounded_thrust nimblecas_bounded_thrust nimblecas_astrodynamics)
+nimblecas_add_fuzz(attitude_control nimblecas_attitude_control nimblecas_attitude)
 nimblecas_add_fuzz(attitude nimblecas_attitude)
 nimblecas_add_fuzz(qr_updates nimblecas_qr_updates nimblecas_dense_matrix)
 nimblecas_add_fuzz(hybrid_automata nimblecas_hybrid_automata nimblecas_simulation nimblecas_symbolic nimblecas_railway)

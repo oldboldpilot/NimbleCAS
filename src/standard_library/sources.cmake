@@ -14,6 +14,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_association_rules.cpp
   src/standard_library/bind_astro_time.cpp
   src/standard_library/bind_astrodynamics.cpp
+  src/standard_library/bind_attitude_control.cpp
   src/standard_library/bind_backtracking.cpp
   src/standard_library/bind_bandsolve.cpp
   src/standard_library/bind_bayes.cpp
@@ -373,6 +374,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_association_rules
   nimblecas_astro_time
   nimblecas_astrodynamics
+  nimblecas_attitude_control
   nimblecas_backtracking
   nimblecas_bandsolve
   nimblecas_bayes
