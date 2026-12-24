@@ -1403,6 +1403,33 @@ target_sources(nimblecas_dense_solvers PRIVATE src/dense_solvers/dense_solvers.c
 target_link_libraries(nimblecas_dense_solvers
   PUBLIC nimblecas_port_linear_solver nimblecas_statbase nimblecas_railway nimblecas_core std_module)
 
+# ---- nimblecas.attitude : the attitude of a spacecraft from directions, at one time and filtered ----
+add_library(nimblecas_attitude ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_attitude PUBLIC
+  FILE_SET CXX_MODULES FILES src/attitude/attitude.cppm)
+target_sources(nimblecas_attitude PRIVATE src/attitude/attitude.cpp)
+target_link_libraries(nimblecas_attitude
+  PUBLIC nimblecas_astrodynamics nimblecas_core std_module
+  PRIVATE nimblecas_quaternion nimblecas_railway nimblecas_statbase)
+
+# ---- nimblecas.attitude_control : the rotation of a spacecraft with wheels and its control ----
+add_library(nimblecas_attitude_control ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_attitude_control PUBLIC
+  FILE_SET CXX_MODULES FILES src/attitude_control/attitude_control.cppm)
+target_sources(nimblecas_attitude_control PRIVATE src/attitude_control/attitude_control.cpp)
+target_link_libraries(nimblecas_attitude_control
+  PUBLIC nimblecas_attitude nimblecas_core std_module
+  PRIVATE nimblecas_railway nimblecas_odesolve nimblecas_statbase)
+
+# ---- nimblecas.bounded_thrust : transfers of least fuel or time with bounded thrust ----
+add_library(nimblecas_bounded_thrust ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_bounded_thrust PUBLIC
+  FILE_SET CXX_MODULES FILES src/bounded_thrust/bounded_thrust.cppm)
+target_sources(nimblecas_bounded_thrust PRIVATE src/bounded_thrust/bounded_thrust.cpp)
+target_link_libraries(nimblecas_bounded_thrust
+  PUBLIC nimblecas_astrodynamics nimblecas_core std_module
+  PRIVATE nimblecas_dense_solvers nimblecas_odesolve nimblecas_railway nimblecas_statbase)
+
 # ---- nimblecas.scattered_interpolation : radial functions through scattered data, with smoothing and cross-validation ----
 add_library(nimblecas_scattered_interpolation ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_scattered_interpolation PUBLIC
@@ -1504,6 +1531,15 @@ target_link_libraries(nimblecas_control_design
   PRIVATE nimblecas_bigrational nimblecas_bigratpoly nimblecas_simplify nimblecas_expand
           nimblecas_diff nimblecas_evalnum nimblecas_odesolve)
 
+# ---- nimblecas.robust_control : H2 and H-infinity design with direct terms, structured singular value ----
+add_library(nimblecas_robust_control ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_robust_control PUBLIC
+  FILE_SET CXX_MODULES FILES src/robust_control/robust_control.cppm)
+target_sources(nimblecas_robust_control PRIVATE src/robust_control/synthesis.cpp src/robust_control/mu.cpp)
+target_link_libraries(nimblecas_robust_control
+  PUBLIC nimblecas_linear_systems nimblecas_dense_matrix nimblecas_core std_module
+  PRIVATE nimblecas_railway nimblecas_control_design nimblecas_eigensolve nimblecas_conic_programming)
+
 # ---- nimblecas.simulation : component and block models, index reduction, events ----
 add_library(nimblecas_tape ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_tape PUBLIC FILE_SET CXX_MODULES FILES src/tape/tape.cppm)
@@ -1562,19 +1598,47 @@ target_link_libraries(model_diagrams_tests
 add_test(NAME model_diagrams_tests COMMAND model_diagrams_tests)
 
 # The generated step of one model, compiled into the test.
+# ---- nimblecas.cosimulation : units that exchange signals at communication points ----
+add_library(nimblecas_cosimulation ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_cosimulation PUBLIC
+  FILE_SET CXX_MODULES FILES src/cosimulation/cosimulation.cppm)
+target_sources(nimblecas_cosimulation PRIVATE src/cosimulation/cosimulation.cpp)
+target_link_libraries(nimblecas_cosimulation
+  PUBLIC nimblecas_simulation nimblecas_core std_module
+  PRIVATE nimblecas_railway)
+
+add_executable(cosimulation_tests tests/cosimulation_tests.cpp)
+target_link_libraries(cosimulation_tests
+  PRIVATE nimblecas_cosimulation nimblecas_simulation nimblecas_symbolic nimblecas_railway nimblecas_core nimblecas_testing std_module)
+add_test(NAME cosimulation_tests COMMAND cosimulation_tests)
+# ---- nimblecas.hybrid_automata : modes, guards and resets, composition, runs ----
+add_library(nimblecas_hybrid_automata ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_hybrid_automata PUBLIC
+  FILE_SET CXX_MODULES FILES src/hybrid_automata/hybrid_automata.cppm)
+target_sources(nimblecas_hybrid_automata PRIVATE src/hybrid_automata/hybrid_automata.cpp)
+target_link_libraries(nimblecas_hybrid_automata
+  PUBLIC nimblecas_simulation nimblecas_symbolic nimblecas_core std_module
+  PRIVATE nimblecas_railway nimblecas_odesolve nimblecas_tape)
+
+add_executable(hybrid_automata_tests tests/hybrid_automata_tests.cpp)
+target_link_libraries(hybrid_automata_tests
+  PRIVATE nimblecas_hybrid_automata nimblecas_simulation nimblecas_symbolic nimblecas_core nimblecas_testing std_module)
+add_test(NAME hybrid_automata_tests COMMAND hybrid_automata_tests)
 add_executable(step_generator tests/step_generator.cpp)
 target_link_libraries(step_generator
   PRIVATE nimblecas_blocks nimblecas_simulation nimblecas_symbolic nimblecas_core std_module)
 add_custom_command(
   OUTPUT ${CMAKE_BINARY_DIR}/generated/plant_step.inc
          ${CMAKE_BINARY_DIR}/generated/plant_hybrid.inc
+         ${CMAKE_BINARY_DIR}/generated/plant_loop.inc
   COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/generated
   COMMAND $<TARGET_FILE:step_generator>
   WORKING_DIRECTORY ${CMAKE_BINARY_DIR}/generated
   DEPENDS step_generator
   VERBATIM)
 add_executable(blocks_tests tests/blocks_tests.cpp ${CMAKE_BINARY_DIR}/generated/plant_step.inc
-                            ${CMAKE_BINARY_DIR}/generated/plant_hybrid.inc)
+                            ${CMAKE_BINARY_DIR}/generated/plant_hybrid.inc
+                            ${CMAKE_BINARY_DIR}/generated/plant_loop.inc)
 target_include_directories(blocks_tests PRIVATE ${CMAKE_BINARY_DIR}/generated tests)
 target_link_libraries(blocks_tests
   PRIVATE nimblecas_blocks nimblecas_simulation nimblecas_linear_systems nimblecas_symbolic
@@ -4058,6 +4122,18 @@ add_executable(qr_updates_tests tests/qr_updates_tests.cpp)
 target_link_libraries(qr_updates_tests
   PRIVATE nimblecas_qr_updates nimblecas_dense_matrix nimblecas_core nimblecas_testing std_module)
 add_test(NAME qr_updates_tests COMMAND qr_updates_tests)
+add_executable(attitude_tests tests/attitude_tests.cpp)
+target_link_libraries(attitude_tests
+  PRIVATE nimblecas_attitude nimblecas_core nimblecas_testing std_module)
+add_test(NAME attitude_tests COMMAND attitude_tests)
+add_executable(attitude_control_tests tests/attitude_control_tests.cpp)
+target_link_libraries(attitude_control_tests
+  PRIVATE nimblecas_attitude_control nimblecas_attitude nimblecas_core nimblecas_testing std_module)
+add_test(NAME attitude_control_tests COMMAND attitude_control_tests)
+add_executable(bounded_thrust_tests tests/bounded_thrust_tests.cpp)
+target_link_libraries(bounded_thrust_tests
+  PRIVATE nimblecas_bounded_thrust nimblecas_astrodynamics nimblecas_core nimblecas_testing std_module)
+add_test(NAME bounded_thrust_tests COMMAND bounded_thrust_tests)
 add_executable(grid_interpolation_tests tests/grid_interpolation_tests.cpp)
 target_link_libraries(grid_interpolation_tests
   PRIVATE nimblecas_grid_interpolation nimblecas_core nimblecas_testing std_module)
@@ -7000,6 +7076,45 @@ target_link_libraries(lattice_green_tests
   PRIVATE nimblecas_lattice_green  nimblecas_core nimblecas_testing std_module)
 add_test(NAME lattice_green_tests COMMAND lattice_green_tests)
 nimblecas_add_fuzz(lattice_green nimblecas_railway)
+# ---- nimblecas.graph_green : Green functions of graphs, exactly ----
+add_library(nimblecas_graph_green ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_graph_green PUBLIC
+  FILE_SET CXX_MODULES FILES src/graph_green/graph_green.cppm)
+target_sources(nimblecas_graph_green PRIVATE src/graph_green/graph_green.cpp)
+target_link_libraries(nimblecas_graph_green
+  PUBLIC nimblecas_bigrational nimblecas_graph nimblecas_graph_operations nimblecas_core std_module
+  PRIVATE nimblecas_bigmatrix nimblecas_railway)
+add_executable(graph_green_tests tests/graph_green_tests.cpp)
+target_link_libraries(graph_green_tests
+  PRIVATE nimblecas_graph_green nimblecas_bigrational nimblecas_graph nimblecas_railway nimblecas_core nimblecas_testing std_module)
+add_test(NAME graph_green_tests COMMAND graph_green_tests)
+nimblecas_add_fuzz(graph_green nimblecas_bigrational nimblecas_graph nimblecas_graph_operations nimblecas_graph_spectra nimblecas_railway)
+# ---- nimblecas.difference_green : Green functions of difference equations, exactly ----
+add_library(nimblecas_difference_green ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_difference_green PUBLIC
+  FILE_SET CXX_MODULES FILES src/difference_green/difference_green.cppm)
+target_sources(nimblecas_difference_green PRIVATE src/difference_green/difference_green.cpp)
+target_link_libraries(nimblecas_difference_green
+  PUBLIC nimblecas_bigrational nimblecas_rsolve nimblecas_core std_module
+  PRIVATE nimblecas_bigmatrix nimblecas_railway)
+add_executable(difference_green_tests tests/difference_green_tests.cpp)
+target_link_libraries(difference_green_tests
+  PRIVATE nimblecas_difference_green nimblecas_bigrational nimblecas_railway nimblecas_rsolve nimblecas_core nimblecas_testing std_module)
+add_test(NAME difference_green_tests COMMAND difference_green_tests)
+nimblecas_add_fuzz(difference_green nimblecas_bigrational nimblecas_railway nimblecas_rsolve)
+# ---- nimblecas.walk_potentials : potentials of random walks ----
+add_library(nimblecas_walk_potentials ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_walk_potentials PUBLIC
+  FILE_SET CXX_MODULES FILES src/walk_potentials/walk_potentials.cppm)
+target_sources(nimblecas_walk_potentials PRIVATE src/walk_potentials/walk_potentials.cpp)
+target_link_libraries(nimblecas_walk_potentials
+  PUBLIC nimblecas_bigrational nimblecas_matrix nimblecas_core std_module
+  PRIVATE nimblecas_bigfloat nimblecas_constants nimblecas_lattice_green nimblecas_railway nimblecas_ratpoly nimblecas_stochastic)
+add_executable(walk_potentials_tests tests/walk_potentials_tests.cpp)
+target_link_libraries(walk_potentials_tests
+  PRIVATE nimblecas_walk_potentials nimblecas_bigrational nimblecas_matrix nimblecas_ratpoly nimblecas_core nimblecas_testing std_module)
+add_test(NAME walk_potentials_tests COMMAND walk_potentials_tests)
+nimblecas_add_fuzz(walk_potentials nimblecas_bigrational nimblecas_matrix nimblecas_railway nimblecas_ratpoly nimblecas_stochastic)
 # ---- nimblecas.connecting_orbits : homoclinic and heteroclinic orbits ----
 add_library(nimblecas_connecting_orbits ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_connecting_orbits PUBLIC
@@ -7554,6 +7669,10 @@ add_test(NAME linear_systems_tests COMMAND linear_systems_tests)
 nimblecas_add_fuzz(linear_systems nimblecas_evalnum nimblecas_bigrational nimblecas_bigratpoly
                    nimblecas_bigmatrix nimblecas_symbolic)
 
+add_executable(robust_control_tests tests/robust_control_tests.cpp)
+target_link_libraries(robust_control_tests
+  PRIVATE nimblecas_robust_control nimblecas_linear_systems nimblecas_dense_matrix nimblecas_railway nimblecas_core nimblecas_testing std_module)
+add_test(NAME robust_control_tests COMMAND robust_control_tests)
 add_executable(control_design_tests tests/control_design_tests.cpp)
 target_link_libraries(control_design_tests
   PRIVATE nimblecas_control_design nimblecas_linear_systems nimblecas_evalnum nimblecas_symbolic
@@ -7569,7 +7688,13 @@ target_link_libraries(simulation_tests
 add_test(NAME simulation_tests COMMAND simulation_tests)
 nimblecas_add_fuzz(simulation nimblecas_linear_systems nimblecas_symbolic)
 nimblecas_add_fuzz(jit nimblecas_symbolic nimblecas_evalnum)
+nimblecas_add_fuzz(bounded_thrust nimblecas_bounded_thrust nimblecas_astrodynamics)
+nimblecas_add_fuzz(attitude_control nimblecas_attitude_control nimblecas_attitude)
+nimblecas_add_fuzz(attitude nimblecas_attitude)
 nimblecas_add_fuzz(qr_updates nimblecas_qr_updates nimblecas_dense_matrix)
+nimblecas_add_fuzz(hybrid_automata nimblecas_hybrid_automata nimblecas_simulation nimblecas_symbolic nimblecas_railway)
+nimblecas_add_fuzz(cosimulation nimblecas_cosimulation nimblecas_simulation nimblecas_symbolic nimblecas_linear_systems nimblecas_railway)
+nimblecas_add_fuzz(robust_control nimblecas_robust_control nimblecas_linear_systems nimblecas_dense_matrix nimblecas_railway)
 nimblecas_add_fuzz(celestial nimblecas_symbolic nimblecas_ratpoly nimblecas_powerseries nimblecas_vectorcalc nimblecas_bigrational nimblecas_dynamics nimblecas_mechanics nimblecas_evalnum nimblecas_railway)
 nimblecas_add_fuzz(probdist nimblecas_symbolic nimblecas_complex_expressions nimblecas_evalnum nimblecas_quadrature nimblecas_railway)
 nimblecas_add_fuzz(exotics nimblecas_pricing nimblecas_quadrature nimblecas_railway)

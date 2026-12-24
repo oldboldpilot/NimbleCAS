@@ -128,10 +128,10 @@ by `flatten`. The delay is not linearized, and no code is generated for it.
   energy that left in jumps made by events and samples, such as a bounce, so far. Then
   `stored(t) - stored(0) = supplied - lost - jumped`.
 - Events that pile up, as those of a ball coming to rest, are an error that names the component.
-- `step_source` writes C++ for a model with no events, samplers or equations solved by iteration.
+- `step_source` writes C++ for a model with no events, samplers, delays or equations solved by iteration.
   The step is fixed and classical Runge-Kutta, so it has no error estimate, and the parameters are
-  compiled in.
-- `model_source` writes C++ for a model with events and samplers (see below). Its limits are those
+  compiled in. It refuses events, samplers, delays and iteration.
+- `model_source` writes C++ for a model with events and samplers (see below). Equations that need iteration are solved by Newton's method, and delayed inputs are kept as cubic pieces, one for each step. Its limits are those
   of its contract: events are found by halving the step, so two changes within one step are
   missed; `advance` returns false once more than 1000 events occur in one call, or when a value is
   not finite. The test "generated code with events and samplers against the simulation" in
@@ -181,10 +181,12 @@ occur in one call, or when a value is not finite. The source needs what `step_so
 | `Equation` | A `residual` (an expression that equals zero) and its `origin`. |
 | `FlatModel` | The flattened model: `variables`, `equations`, and the parameters, discrete values, initial values, guesses, events, samplers and energy terms. |
 | `Block`, `Choice`, `Structure` | The analysis: blocks of equations with their unknowns and tearing variables, the choices of dummy derivatives, the differentiation counts, the `index`, the `states`, `unknowns` and the sorted `system`. |
-| `SimulationOptions` | `relative` (1e-8), `absolute` (1e-10), `samples` (101), `max_events` (1000) and `max_step` (0, meaning the scale the inputs ask for, not unbounded). |
+| `SimulationOptions` | `relative` (1e-8), `absolute` (1e-10), `samples` (101), `max_events` (1000), `max_step` (0, meaning the scale the inputs ask for, not unbounded), and `dense` (default false; keep the solution between samples for `values_between`). |
+| `DensePiece` | All variables over `[from, to]` where nothing jumps: their values at the 9 Chebyshev points, by point and then by name. |
 | `EventRecord` | The `time` and `origin` of an event. |
-| `Trajectory` | `times`, `names`, `values` (one row per time), the energy accounts `stored`, `supplied`, `lost` and `jumped`, the `reselections` count, the `events` and the `structure`. |
+| `Trajectory` | `times`, `names` (every variable, derivative and discrete one), `values` (one row per time), the energy accounts `stored`, `supplied`, `lost` and `jumped`, the `reselections` count, the `events`, the `structure`, and `pieces` (dense output if requested). |
 | `OperatingPoint` | The `states` at the rest point and the linear model `linear` about it. |
+| `SteppedSimulation` | A model simulated in pieces, one state at a time, with inputs the caller sets for each piece. `start` creates one; `time`, `value`, and `advanced` read and advance it. |
 
 ## API
 
@@ -198,7 +200,7 @@ occur in one call, or when a value is not finite. The source needs what `step_so
 | Fluid | `tank`, `pipe`, `pump`, `reservoir` |
 | Blocks | `source`, `gain`, `sum_block`, `product_block`, `integrator`, `function_block`, `sampled_block`, `unit_delay`, `transport_delay`, `linear_block`, `matrix_gain` |
 | Vector signals | `bus` |
-| Use | `flatten`, `analyze`, `simulate`, `series`, `repeated_simulation` |
+| Use | `flatten`, `analyze`, `simulate`, `series`, `values_between`, `repeated_simulation`, `SteppedSimulation` |
 | Linearisation and code | `linearize`, `linearize_at`, `operating_point`, `step_source`, `model_source` |
 
 ## Errors
@@ -215,12 +217,14 @@ the component or pin.
 | `not_converged` (`operating_point`) | no rest point found in 50 steps |
 | `domain_error` (`operating_point`) | the Jacobian at the rest point is singular: no isolated rest point |
 | `domain_error` (`step_source`) | a name that is not an identifier |
+| `not_implemented` (`step_source`) | events, samplers, delays, or equations solved by iteration |
 | `domain_error` (`model_source`) | a name that is not an identifier |
-| `not_implemented` (`step_source`) | events, samplers, or equations solved by iteration |
-| `not_implemented` (`model_source`) | equations solved by iteration |
 | `domain_error` (`linear_block`) | a model with a delay or `dt` not zero, or without 1 to 64 inputs and outputs |
 | `domain_error` (`matrix_gain`) | an empty matrix, an entry that is not finite, or more than 64 rows or columns |
 | `domain_error` (`repeated_simulation`) | a named parameter the model does not have; in a call, a number of values that does not match the parameters given or a value that is not finite |
+| `domain_error` (`SteppedSimulation::start`) | an input that is not a parameter |
+| `domain_error` (`SteppedSimulation::advanced`) | another number of inputs or a time out of range |
+| `domain_error` (`values_between`) | requested without `SimulationOptions::dense` or at a time outside the run |
 
 ## See also
 
@@ -228,6 +232,8 @@ Three pages build on this one. [`nimblecas.multiphysics`](multiphysics.md) has c
 for coupled physics. [`nimblecas.fields`](fields.md) has spatially distributed components.
 [`nimblecas.blocks`](blocks.md) has lookup tables, fixed-point quantisation, state machines,
 enabled and triggered subsystems, models read from text, sweeps and a local optimiser.
+
+[`nimblecas.cosimulation`](cosimulation.md) couples independent simulation units by signal exchange at communication points. [`nimblecas.hybrid_automata`](hybrid_automata.md) adds modes with guards and transitions, and can run standalone or as a component.
 
 ## Example
 

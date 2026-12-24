@@ -37,6 +37,8 @@ struct Source {
     std::string body;   // the stage functions
     std::string calls;  // their use inside rates
     std::size_t stages = 0;
+    bool iterate = false;  // whether the code keeps the last solution, from which an iteration can start
+    bool solves = false;   // whether a stage needs linear equations
 };
 
 // What every variable starts from: parameters, held values, guesses and initial conditions.
@@ -56,19 +58,61 @@ auto start_of(const FlatModel& flat) -> detail::Values {
     return out;
 }
 
+// Newton's method for the torn unknowns of a stage, from where they are, as detail::solve does it: a step is
+// halved while the residuals grow. Where it fails every value becomes a NaN, which advance reports.
+auto iteration(const Source& out, const detail::Stage& stage, const std::string& function) -> std::string {
+    const std::size_t n = stage.torn.size();
+    const std::size_t before = stage.assigned.size();
+    std::string torn;
+    for (const std::size_t slot : stage.torn) {
+        torn += std::format("{}, ", slot);
+    }
+    return std::format(
+        "    {{\n        constexpr std::array<std::size_t, {0}> torn{{{{{1}}}}};\n"
+        "        std::array<double, {2}> o{{}};\n        bool done = false;\n"
+        "        for (int it = 0; it < 200 && !done; ++it) {{\n            {3}(v, o);\n"
+        "            std::array<double, {0}> step{{}};\n            std::array<double, {4}> slope{{}};\n"
+        "            std::copy_n(o.begin() + {5}, {4}, slope.begin());\n"
+        "            double before = 0.0;\n            std::array<double, {0}> from{{}};\n"
+        "            for (std::size_t i = 0; i < {0}; ++i) {{\n"
+        "                step[i] = -o[{6} + i];\n                before = std::max(before, std::abs(o[{6} + i]));\n"
+        "                from[i] = v[torn[i]];\n            }}\n"
+        "            if (!std::isfinite(before) || !{7}_linear(slope, step)) {{\n                break;\n            }}\n"
+        "            bool moved = false;\n            double part = 1.0;\n"
+        "            for (int halving = 0; halving < 40 && !moved; ++halving, part *= 0.5) {{\n"
+        "                done = true;\n                for (std::size_t i = 0; i < {0}; ++i) {{\n"
+        "                    v[torn[i]] = from[i] + part * step[i];\n"
+        "                    done = done && std::abs(step[i]) <= 1e-10 * (1.0 + std::abs(v[torn[i]]));\n"
+        "                }}\n                if (done) {{\n                    break;\n                }}\n"
+        "                {3}(v, o);\n                moved = true;\n"
+        "                for (std::size_t i = 0; i < {0}; ++i) {{\n"
+        "                    moved = moved && std::abs(o[{6} + i]) <= before;\n                }}\n            }}\n"
+        "            if (!moved && !done) {{\n                break;\n            }}\n{8}        }}\n"
+        "        {3}(v, o);\n        if (!done) {{\n"
+        "            v.fill(std::numeric_limits<double>::quiet_NaN());\n        }}\n",
+        n, torn, stage.program.output_count(), function, n * n, before + n, before, out.name,
+        stage.linear ? "            done = true;\n" : "");
+}
+
 auto add_stage(Source& out, const detail::Stage& stage) -> Checked<void> {
-    if (!stage.torn.empty()) {
+    if (!stage.torn.empty() && !out.iterate) {
         return fail(MathError::not_implemented,
-                    "the equations of " + stage.origins + " are solved by iteration");
+                    "the equations of " + stage.origins +
+                        " are solved by iteration, for which model_source keeps the last solution");
     }
     const auto function = std::format("{}_stage{}", out.name, out.stages++);
     return stage.program.to_cpp(function)
         .transform_error(detail::about("cannot write " + function))
         .transform([&](const std::string& code) {
             out.body += code;
-            out.calls += std::format("    {{\n        std::array<double, {}> o{{}};\n",
-                                     stage.assigned.size());
-            out.calls += std::format("        {}(v, o);\n", function);
+            if (stage.torn.empty()) {
+                out.calls += std::format("    {{\n        std::array<double, {}> o{{}};\n",
+                                         stage.assigned.size());
+                out.calls += std::format("        {}(v, o);\n", function);
+            } else {
+                out.solves = true;
+                out.calls += iteration(out, stage, function);
+            }
             std::size_t i = 0;
             for (const std::size_t slot : stage.assigned) {
                 out.calls += std::format("        v[{}] = o[{}];\n", slot, i++);
@@ -129,6 +173,26 @@ auto rates_and_step(Source& out, const std::string& rates_function) -> std::stri
         "    }}\n}}\n",
         name, n);
     return text;
+}
+
+// x with a x = x by elimination with partial pivoting, as {name}_linear.
+auto linear_text(const std::string& name) -> std::string {
+    return std::format(
+        "template <std::size_t N, std::size_t M>\n"
+        "inline auto {0}_linear(std::array<double, M>& a, std::array<double, N>& x) -> bool {{\n"
+        "    for (std::size_t c = 0; c < N; ++c) {{\n        std::size_t best = c;\n"
+        "        for (std::size_t r = c + 1; r < N; ++r) {{\n"
+        "            if (std::abs(a[r * N + c]) > std::abs(a[best * N + c])) {{\n                best = r;\n            }}\n        }}\n"
+        "        if (!(std::abs(a[best * N + c]) > 0.0)) {{\n            return false;\n        }}\n"
+        "        for (std::size_t k = 0; k < N; ++k) {{\n            std::swap(a[c * N + k], a[best * N + k]);\n        }}\n"
+        "        std::swap(x[c], x[best]);\n"
+        "        for (std::size_t r = c + 1; r < N; ++r) {{\n            const double f = a[r * N + c] / a[c * N + c];\n"
+        "            for (std::size_t k = c; k < N; ++k) {{\n                a[r * N + k] -= f * a[c * N + k];\n            }}\n"
+        "            x[r] -= f * x[c];\n        }}\n    }}\n"
+        "    for (std::size_t c = N; c-- > 0;) {{\n        for (std::size_t k = c + 1; k < N; ++k) {{\n"
+        "            x[c] -= a[c * N + k] * x[k];\n        }}\n        x[c] /= a[c * N + c];\n    }}\n"
+        "    return std::ranges::all_of(x, [](double y) {{ return std::isfinite(y); }});\n}}\n",
+        name);
 }
 
 // The body of a model with events and samplers.
@@ -258,13 +322,79 @@ auto samplers_of(Hybrid& h, std::string& periods) -> Checked<std::string> {
     });
 }
 
+// The history of the delayed inputs as cubic pieces, one for each step, and what reads and keeps it. With
+// it steps end where a delayed input can jump or bend: `breaks`, each with the number of delays behind it.
+struct DelayCode {
+    std::string types;    // before the model
+    std::string members;  // of the model
+    std::string functions;
+};
+auto delays_of(Hybrid& h) -> Checked<DelayCode> {
+    const std::string& name = h.out.name;
+    const std::vector<Delay>& delays = h.flat.delays;
+    DelayCode out;
+    if (delays.empty()) {
+        out.functions = std::format(
+            "inline void {0}_delayed(const {0}_model&, std::array<double, {1}>&, bool) {{}}\n", name, h.out.solver.names.size());
+        return out;
+    }
+    std::vector<Expr> inputs;
+    std::string table;
+    double longest = 0.0;
+    for (const Delay& d : delays) {
+        inputs.push_back(d.input);
+        const auto slot = h.out.solver.slot.find(d.variable);
+        if (slot == h.out.solver.slot.end()) {
+            return fail(MathError::domain_error, "no variable to delay: " + d.variable);
+        }
+        longest = std::max(longest, d.tau);
+        table += std::format("    {{{}, {}, {}}},\n", literal(static_cast<double>(slot->second)), literal(d.tau), literal(d.history));
+    }
+    return compiled(h, inputs, name + "_inputs").transform([&] {
+        const std::size_t n = delays.size();
+        out.types = std::format(
+            "struct {0}_piece {{\n    double from = 0.0;\n    double to = 0.0;\n"
+            "    std::array<std::array<double, {1}>, 4> values{{}};\n}};\n",
+            name, n);
+        out.members = std::format("    std::vector<{0}_piece> history;\n    std::vector<std::pair<double, int>> breaks;\n", name);
+        out.functions = std::format(
+            "// By delay: the variable, the time and the value before there is any.\n"
+            "inline constexpr std::array<std::array<double, 3>, {1}> {0}_delays{{{{\n{2}}}}};\n"
+            "// The delayed variables at the time v[0], at a joint of two pieces from the later one if `after`.\n"
+            "inline void {0}_delayed(const {0}_model& m, std::array<double, {3}>& v, bool after) {{\n"
+            "    for (std::size_t k = 0; k < {1}; ++k) {{\n        const double t = v[0] - {0}_delays[k][1];\n"
+            "        const double slack = 1e-11 * (1.0 + std::abs(v[0]));\n"
+            "        const double when = after ? t + slack : t - slack;\n"
+            "        double value = {0}_delays[k][2];\n"
+            "        if (when >= 0.0 && !m.history.empty()) {{\n"
+            "            auto p = std::ranges::lower_bound(m.history, when, {{}}, &{0}_piece::to);\n"
+            "            if (p == m.history.end()) {{\n                --p;\n            }}\n"
+            "            const double x = 3.0 * (t - p->from) / (p->to - p->from);\n"
+            "            const std::array<double, 4> w{{-(x - 1.0) * (x - 2.0) * (x - 3.0) / 6.0, x * (x - 2.0) * (x - 3.0) / 2.0,\n"
+            "                                        -x * (x - 1.0) * (x - 3.0) / 2.0, x * (x - 1.0) * (x - 2.0) / 6.0}};\n"
+            "            value = 0.0;\n            for (std::size_t i = 0; i < 4; ++i) {{\n"
+            "                value += w[i] * p->values[i][k];\n            }}\n        }}\n"
+            "        v[static_cast<std::size_t>({0}_delays[k][0])] = value;\n    }}\n}}\n"
+            "// What jumps or bends at t does so again after each delay.\n"
+            "inline void {0}_note({0}_model& m, double t, int depth) {{\n"
+            "    for (const auto& d : {0}_delays) {{\n        const double when = t + d[1];\n"
+            "        const bool known = std::ranges::any_of(m.breaks, [when](const auto& b) {{\n"
+            "            return std::abs(b.first - when) <= 1e-9 * (1.0 + when);\n        }});\n"
+            "        if (depth < 5 && !known) {{\n            m.breaks.emplace_back(when, depth + 1);\n        }}\n    }}\n}}\n",
+            name, n, table, h.out.solver.names.size());
+        return out;
+    });
+}
+
 auto model_text(Hybrid& h, const std::vector<std::size_t>& states,
                 const std::vector<std::size_t>& rate_slots) -> Checked<std::string> {
     const std::string& name = h.out.name;
     const std::size_t n = h.out.solver.names.size();
     std::string periods;
+    return delays_of(h).and_then([&](const DelayCode& delays) -> Checked<std::string> {
     return events_of(h).and_then([&](const auto& actions) -> Checked<std::string> {
         return samplers_of(h, periods).and_then([&](const auto& samples) -> Checked<std::string> {
+            const bool delayed = !h.flat.delays.empty();
             std::string names;
             std::string start;
             for (const auto& variable : h.out.solver.names) {
@@ -282,12 +412,12 @@ auto model_text(Hybrid& h, const std::vector<std::size_t>& states,
             }
             const std::size_t events = std::max<std::size_t>(h.flat.events.size(), 1);
             const std::size_t samplers = h.flat.samplers.size();
-            std::string text = std::format(
+            std::string text = delays.types + std::format(
                 "inline constexpr std::array<std::string_view, {0}> {1}_names{{{{{2}}}}};\n"
                 "struct {1}_model {{\n    double time = 0.0;\n    std::array<double, {0}> v{{{{{3}}}}};\n"
-                "    std::array<std::uint64_t, {4}> ticks{{}};\n}};\n",
-                n, name, names, start, samplers);
-            text += h.out.body + h.programs;
+                "    std::array<std::uint64_t, {4}> ticks{{}};\n{5}}};\n",
+                n, name, names, start, samplers, delays.members);
+            text += (h.out.solves ? linear_text(name) : std::string{}) + h.out.body + h.programs + delays.functions;
             text += std::format("inline void {}_solve(std::array<double, {}>& v) {{\n{}}}\n", name, n,
                                 h.out.calls);
             text += std::format(
@@ -296,7 +426,7 @@ auto model_text(Hybrid& h, const std::vector<std::size_t>& states,
                 states.size(), name, state_list, rate_list);
             // One Runge-Kutta step of h from the solved point a.
             text += std::format(
-                "inline auto {0}_stepped(const std::array<double, {1}>& a, double h) "
+                "inline auto {0}_stepped(const {0}_model& m, const std::array<double, {1}>& a, double h) "
                 "-> std::array<double, {1}> {{\n"
                 "    std::array<std::array<double, {2}>, 4> k{{}};\n"
                 "    std::array<double, {1}> at = a;\n"
@@ -306,13 +436,13 @@ auto model_text(Hybrid& h, const std::vector<std::size_t>& states,
                 "            at = a;\n            at[0] = a[0] + part;\n"
                 "            for (std::size_t i = 0; i < {2}; ++i) {{\n"
                 "                at[{0}_state_slots[i]] += part * k[s - 1][i];\n            }}\n"
-                "            {0}_solve(at);\n        }}\n"
+                "            {0}_delayed(m, at, false);\n            {0}_solve(at);\n        }}\n"
                 "        for (std::size_t i = 0; i < {2}; ++i) {{\n"
                 "            k[s][i] = at[{0}_rate_slots[i]];\n        }}\n    }}\n"
                 "    at = a;\n    at[0] = a[0] + h;\n"
                 "    for (std::size_t i = 0; i < {2}; ++i) {{\n"
                 "        at[{0}_state_slots[i]] += h / 6.0 * (k[0][i] + 2.0 * k[1][i] + 2.0 * k[2][i] + "
-                "k[3][i]);\n    }}\n    {0}_solve(at);\n    return at;\n}}\n",
+                "k[3][i]);\n    }}\n    {0}_delayed(m, at, false);\n    {0}_solve(at);\n    return at;\n}}\n",
                 name, n, states.size());
             text += std::format(
                 "inline auto {0}_crossed(const std::array<double, {1}>& a, "
@@ -353,8 +483,29 @@ auto model_text(Hybrid& h, const std::vector<std::size_t>& states,
                     "        const auto at = m.v;\n        static_cast<void>(at);\n        next = m.v;\n{4}"
                     "        m.v = next;\n        {0}_solve(m.v);\n    }}\n"
                     "    for (std::size_t i = 0; i < {1}; ++i) {{\n        if (due[i]) {{\n"
-                    "            ++m.ticks[i];\n        }}\n    }}\n}}\n",
-                    name, samplers, samples, events, actions);
+                    "            ++m.ticks[i];\n        }}\n    }}\n{5}}}\n",
+                    name, samplers, samples, events, actions, delayed ? std::format("    {}_note(m, m.time, 0);\n", name) : std::string{});
+            }
+            if (delayed) {
+                // After a step: what the delays read later, and past a break the values from its other side.
+                text += std::format(
+                    "inline void {0}_remember({0}_model& m, const std::array<double, {1}>& a, const std::array<double, {1}>& b, double h) {{\n"
+                    "    {0}_piece p{{.from = a[0], .to = a[0] + h, .values = {{}}}};\n    {0}_inputs(a, p.values[0]);\n"
+                    "    {0}_inputs({0}_stepped(m, a, h / 3.0), p.values[1]);\n    {0}_inputs({0}_stepped(m, a, 2.0 * h / 3.0), p.values[2]);\n"
+                    "    {0}_inputs(b, p.values[3]);\n    m.history.push_back(p);\n"
+                    "    std::erase_if(m.history, [&](const {0}_piece& q) {{ return q.to < p.to - 1.001 * {2} - h; }});\n}}\n"
+                    "inline void {0}_arrive({0}_model& m) {{\n    std::array<double, {3}> before{{}};\n    {0}_conditions(m.v, before);\n"
+                    "    const double slack = 1e-11 * (1.0 + m.time);\n    for (std::size_t i = 0; i < m.breaks.size(); ++i) {{\n"
+                    "        if (m.breaks[i].first <= m.time + slack) {{\n            const int depth = m.breaks[i].second;\n"
+                    "            m.breaks.erase(m.breaks.begin() + static_cast<std::ptrdiff_t>(i--));\n            {0}_note(m, m.time, depth);\n        }}\n    }}\n"
+                    "    m.v[0] = m.time;\n    {0}_delayed(m, m.v, true);\n    {0}_solve(m.v);\n"
+                    "    std::array<double, {3}> after{{}};\n    {0}_conditions(m.v, after);\n    std::array<bool, {3}> hit{{}};\n"
+                    "    for (std::size_t i = 0; i < {3}; ++i) {{\n        const bool up = before[i] <= 0.0 && after[i] > 0.0;\n"
+                    "        const bool down = before[i] >= 0.0 && after[i] < 0.0;\n"
+                    "        hit[i] = ({0}_directions[i] >= 0 && up) || ({0}_directions[i] <= 0 && down);\n    }}\n"
+                    "    if (std::ranges::find(hit, true) != hit.end()) {{\n        const auto at = m.v;\n        static_cast<void>(at);\n"
+                    "        auto next = m.v;\n{4}        m.v = next;\n        {0}_solve(m.v);\n        {0}_note(m, m.time, 0);\n    }}\n}}\n",
+                    name, n, literal(std::ranges::max(h.flat.delays, {}, &Delay::tau).tau), events, actions);
             }
             const std::string sample = samplers != 0 ? name + "_sample(m, slack);\n" : "\n";
             const std::string limit =
@@ -365,38 +516,47 @@ auto model_text(Hybrid& h, const std::vector<std::size_t>& states,
                                     samplers, name)
                               : std::string();
             text += std::format(
-                "inline auto {0}_init() -> {0}_model {{\n    {0}_model m;\n    {0}_solve(m.v);\n"
+                "inline auto {0}_init() -> {0}_model {{\n    {0}_model m;\n    {0}_delayed(m, m.v, true);\n    {0}_solve(m.v);\n{2}"
                 "    const double slack = 1e-12;\n    static_cast<void>(slack);\n    {1}"
                 "    return m;\n}}\n",
-                name, sample);
+                name, sample, delayed ? std::format("    {}_note(m, 0.0, 0);\n", name) : std::string{});
             text += std::format(
                 "inline auto {0}_advance({0}_model& m, double dt) -> bool {{\n"
                 "    const double end = m.time + dt;\n    const double slack = 1e-9 * dt;\n"
                 "    int events = 0;\n"
                 "    while (m.time < end - slack) {{\n        double until = end;\n{1}"
-                "        const double h = until - m.time;\n        m.v[0] = m.time;\n"
-                "        const auto a = m.v;\n        auto b = {0}_stepped(a, h);\n"
+                "{4}        const double h = until - m.time;\n        m.v[0] = m.time;\n"
+                "        const auto a = m.v;\n        auto b = {0}_stepped(m, a, h);\n"
                 "        const auto whole = {0}_crossed(a, b);\n"
                 "        if (std::ranges::find(whole, true) == whole.end()) {{\n"
-                "            m.v = b;\n            m.time = until;\n        }} else {{\n"
+                "{5}            m.v = b;\n            m.time = until;\n        }} else {{\n"
                 "            double low = 0.0;\n            double high = h;\n"
                 "            for (int i = 0; i < 60; ++i) {{\n"
                 "                const double middle = 0.5 * (low + high);\n"
-                "                const auto there = {0}_crossed(a, {0}_stepped(a, middle));\n"
+                "                const auto there = {0}_crossed(a, {0}_stepped(m, a, middle));\n"
                 "                if (std::ranges::find(there, true) == there.end()) {{\n"
                 "                    low = middle;\n                }} else {{\n"
                 "                    high = middle;\n                }}\n            }}\n"
-                "            const auto at = {0}_stepped(a, high);\n"
+                "            const auto at = {0}_stepped(m, a, high);\n{6}"
                 "            const auto hit = {0}_crossed(a, at);\n            auto next = at;\n{2}"
                 "            static_cast<void>(hit);\n"
-                "            m.v = next;\n            m.time += high;\n            {0}_solve(m.v);\n"
+                "            m.v = next;\n            m.time += high;\n            {0}_solve(m.v);\n{7}"
                 "            if (++events > 1000) {{\n                return false;\n            }}\n"
-                "        }}\n        {3}"
+                "        }}\n{8}        {3}"
                 "        if (!std::ranges::all_of(m.v, [](double x) {{ return std::isfinite(x); }})) {{\n"
                 "            return false;\n        }}\n    }}\n    return true;\n}}\n",
-                name, limit, actions, sample);
+                name, limit, actions, sample,
+                delayed ? std::format("        until = std::min(until, m.time + {1});\n        for (const auto& b : m.breaks) {{\n"
+                                      "            if (b.first > m.time + slack) {{\n                until = std::min(until, b.first);\n            }}\n        }}\n",
+                                      name, literal(std::ranges::min(h.flat.delays, {}, &Delay::tau).tau))
+                        : std::string{},
+                delayed ? std::format("            {}_remember(m, a, b, h);\n", name) : std::string{},
+                delayed ? std::format("            {}_remember(m, a, at, high);\n", name) : std::string{},
+                delayed ? std::format("            {}_note(m, m.time, 0);\n", name) : std::string{},
+                delayed ? std::format("        {}_arrive(m);\n", name) : std::string{});
             return std::move(text);
         });
+    });
     });
 }
 
@@ -408,7 +568,7 @@ auto step_source(const Model& model, std::string_view name) -> Checked<std::stri
     }
     return flatten(model).and_then([&](const FlatModel& flat) -> Checked<std::string> {
         if (!flat.events.empty() || !flat.samplers.empty() || !flat.delays.empty()) {
-            return fail(MathError::not_implemented, "events and samplers are not generated");
+            return fail(MathError::not_implemented, "events, samplers and delays need model_source");
         }
         return analyze(flat).and_then([&](const Structure& structure) {
             return detail::prepare(flat, structure).and_then([&](detail::Solver solver) {
@@ -439,15 +599,12 @@ auto model_source(const Model& model, std::string_view name) -> Checked<std::str
         return fail(MathError::domain_error, "not an identifier: " + std::string(name));
     }
     return flatten(model).and_then([&](const FlatModel& flat) -> Checked<std::string> {
-        if (!flat.delays.empty()) {
-            return fail(MathError::not_implemented, "a transport delay is not generated");
-        }
         return analyze(flat).and_then([&](const Structure& structure) {
             return detail::prepare(flat, structure)
                 .and_then([&](detail::Solver solver) -> Checked<std::string> {
                     Source out{.name = std::string(name), .solver = std::move(solver),
                                .states = structure.states, .start = start_of(flat), .body = {},
-                               .calls = {}};
+                               .calls = {}, .iterate = true};
                     std::vector<std::size_t> states;
                     std::vector<std::size_t> rates;
                     for (const auto& state : out.states) {

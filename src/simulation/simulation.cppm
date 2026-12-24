@@ -22,6 +22,21 @@ struct ModelError {
 template <class T>
 using Checked = std::expected<T, ModelError>;
 
+}  // namespace nimblecas::sim
+
+// Internal: what SteppedSimulation holds. simulate.cpp has the one implementation.
+namespace nimblecas::sim::detail {
+struct SteppedRun {
+    virtual ~SteppedRun() = default;
+    [[nodiscard]] virtual auto time() const -> double = 0;
+    [[nodiscard]] virtual auto value(std::string_view name) const -> Result<double> = 0;
+    [[nodiscard]] virtual auto advanced(double to, std::span<const std::vector<double>> inputs) const
+        -> Checked<std::shared_ptr<const SteppedRun>> = 0;
+};
+}  // namespace nimblecas::sim::detail
+
+export namespace nimblecas::sim {
+
 // --- Components --------------------------------------------------------------------------
 
 // The derivative in time of a variable: the symbol with a prime appended. u must be a symbol.
@@ -291,11 +306,21 @@ struct SimulationOptions {
     // Lorentzian, a function of the states) can be stepped over, and so can an event that such a
     // function makes: give max_step then. A value above 0 limits the steps besides.
     double max_step = 0.0;
+    // Keep the solution between the samples too, for values_between.
+    bool dense = false;
 };
 
 struct EventRecord {
     double time = 0.0;
     std::string origin;
+};
+
+// All variables over [from, to], where nothing jumps: their values at the 9 Chebyshev points
+// (from + to)/2 + (to - from)/2 cos((2 i + 1) pi/18), i = 0 .. 8, by point and then by name.
+struct DensePiece {
+    double from = 0.0;
+    double to = 0.0;
+    std::array<std::vector<double>, 9> values;
 };
 
 struct Trajectory {
@@ -311,6 +336,7 @@ struct Trajectory {
     std::size_t reselections = 0;  // times the states were chosen again
     std::vector<EventRecord> events;
     Structure structure;
+    std::vector<DensePiece> pieces;  // with SimulationOptions::dense, in the order of time
 };
 
 // From time 0 to end. Chattering (more than max_events events, or events that pile up at one
@@ -319,6 +345,13 @@ struct Trajectory {
     -> Checked<Trajectory>;
 // The values of one variable.
 [[nodiscard]] auto series(const Trajectory& trajectory, std::string_view name)
+    -> Result<std::vector<double>>;
+// Every variable, in the order of Trajectory::names, at any time from 0 to the end of a simulation
+// with SimulationOptions::dense; domain_error without it and at other times. Between the steps the
+// solver's own interpolation is followed to 10 times its tolerances; derivatives of states, which
+// that interpolation has with fewer digits, as closely as it gives them. Where a variable jumps,
+// `before` chooses the value ahead of the jump.
+[[nodiscard]] auto values_between(const Trajectory& trajectory, double time, bool before = false)
     -> Result<std::vector<double>>;
 
 // The same model simulated again and again with other values of some of its parameters
@@ -332,6 +365,33 @@ using Repeated = std::function<Checked<Trajectory>(std::span<const double>)>;
 [[nodiscard]] auto repeated_simulation(const Model& model,
                                        std::span<const std::string> parameters, double end,
                                        const SimulationOptions& options = {}) -> Checked<Repeated>;
+
+// A model simulated in pieces, with inputs that the caller sets for each piece. A value of this
+// type is one state of the simulation: advanced() gives another and leaves this one as it was, so
+// that a piece can be done again.
+class SteppedSimulation {
+public:
+    // The inputs are parameters ("component.name"). `horizon` is a time that no piece goes beyond;
+    // the options as for simulate, without samples. The simulation starts with the parameters'
+    // own values.
+    [[nodiscard]] static auto start(const Model& model, std::span<const std::string> inputs,
+                                    double horizon, const SimulationOptions& options = {})
+        -> Checked<SteppedSimulation>;
+    [[nodiscard]] auto time() const -> double;
+    // The state at `to`, from time() on. inputs holds for each input the coefficients of a polynomial
+    // in t - time(), the constant first, 1 to 4 of them. An input that jumps at time() can cause
+    // events, and with to = time() that is all that happens. domain_error for another number of
+    // inputs or a time out of range.
+    [[nodiscard]] auto advanced(double to, std::span<const std::vector<double>> inputs) const
+        -> Checked<SteppedSimulation>;
+    // A variable, derivative or parameter at time(); domain_error for another name.
+    [[nodiscard]] auto value(std::string_view name) const -> Result<double>;
+
+private:
+    explicit SteppedSimulation(std::shared_ptr<const detail::SteppedRun> run)
+        : run_(std::move(run)) {}
+    std::shared_ptr<const detail::SteppedRun> run_;
+};
 
 // x' = A x + B u, y = C x + D u about the initial point: x the states, u the named parameters,
 // y the named variables.
@@ -360,7 +420,7 @@ struct OperatingPoint {
 // std::span<double, S> x)`, one classical Runge-Kutta step, with the states in the order
 // <name>_states and their start in <name>_start. Parameters are compiled in. It needs <algorithm>,
 // <array>, <cmath>, <numbers>, <span> and <string_view>, or import std. not_implemented for a
-// model with events, samplers or equations solved by iteration.
+// model with events, samplers, delays or equations solved by iteration: model_source does those.
 [[nodiscard]] auto step_source(const Model& model, std::string_view name) -> Checked<std::string>;
 
 // C++23 source of a model with events and samplers: `struct <name>_model` holding the time and
@@ -369,8 +429,11 @@ struct OperatingPoint {
 // steps no longer than dt that end on the sampling instants; an event is found by halving the step
 // in which its condition changes sign, so two changes within one step are missed, and dt has to
 // be short against that. advance returns false after 1000 events in one call, or when a value is
-// not finite. It needs what step_source needs, and <cstdint>. not_implemented for equations
-// solved by iteration.
+// not finite. Equations that need iteration are solved by Newton's method from the last solution,
+// and make all values NaN where it fails. A delayed input is kept as one cubic piece for each step, and steps
+// also end one delay after each jump, up to 5 delays later; then the model holds a std::vector and is
+// not for places without a heap. It needs what step_source needs, <cstdint> and <limits>, with
+// delays also <utility> and <vector>.
 [[nodiscard]] auto model_source(const Model& model, std::string_view name) -> Checked<std::string>;
 
 }  // namespace nimblecas::sim

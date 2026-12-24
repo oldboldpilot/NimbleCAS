@@ -86,3 +86,7 @@ collocation is checked against the closed-form double integrator: its cost match
 and its control and path match the closed form to `1e-7`. For the planar orbit transfer, the
 control is interpolated between the nodes and flown with [`odesolve`](odesolve.md) DOP853. It
 arrives within `1e-5` of the target.
+
+## See also
+
+[`bounded_thrust`](bounded_thrust.md)

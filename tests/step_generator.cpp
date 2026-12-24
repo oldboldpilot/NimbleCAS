@@ -1,4 +1,4 @@
-// Writes the code of the models in tests/step_model.inc to plant_step.inc and plant_hybrid.inc
+// Writes the code of the models in tests/step_model.inc to plant_step.inc, plant_hybrid.inc and plant_loop.inc
 // in the working directory.
 // @author Olumuyiwa Oluwasanmi
 
@@ -21,9 +21,16 @@ auto main() -> int {
         std::println("{}", hybrid.error().message);
         return 1;
     }
+    const auto loop = nimblecas::sim::model_source(loop_model(), "loops");
+    if (!loop) {
+        std::println("{}", loop.error().message);
+        return 1;
+    }
     std::ofstream out("plant_step.inc", std::ios::binary);
     out << *source;
     std::ofstream second("plant_hybrid.inc", std::ios::binary);
     second << *hybrid;
-    return out && second ? 0 : 1;
+    std::ofstream third("plant_loop.inc", std::ios::binary);
+    third << *loop;
+    return out && second && third ? 0 : 1;
 }
