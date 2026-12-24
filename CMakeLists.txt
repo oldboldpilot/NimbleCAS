@@ -1502,6 +1502,19 @@ add_executable(cosimulation_tests tests/cosimulation_tests.cpp)
 target_link_libraries(cosimulation_tests
   PRIVATE nimblecas_cosimulation nimblecas_simulation nimblecas_symbolic nimblecas_railway nimblecas_core nimblecas_testing std_module)
 add_test(NAME cosimulation_tests COMMAND cosimulation_tests)
+# ---- nimblecas.hybrid_automata : modes, guards and resets, composition, runs ----
+add_library(nimblecas_hybrid_automata ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_hybrid_automata PUBLIC
+  FILE_SET CXX_MODULES FILES src/hybrid_automata/hybrid_automata.cppm)
+target_sources(nimblecas_hybrid_automata PRIVATE src/hybrid_automata/hybrid_automata.cpp)
+target_link_libraries(nimblecas_hybrid_automata
+  PUBLIC nimblecas_simulation nimblecas_symbolic nimblecas_core std_module
+  PRIVATE nimblecas_railway nimblecas_odesolve nimblecas_tape)
+
+add_executable(hybrid_automata_tests tests/hybrid_automata_tests.cpp)
+target_link_libraries(hybrid_automata_tests
+  PRIVATE nimblecas_hybrid_automata nimblecas_simulation nimblecas_symbolic nimblecas_core nimblecas_testing std_module)
+add_test(NAME hybrid_automata_tests COMMAND hybrid_automata_tests)
 add_executable(step_generator tests/step_generator.cpp)
 target_link_libraries(step_generator
   PRIVATE nimblecas_blocks nimblecas_simulation nimblecas_symbolic nimblecas_core std_module)
@@ -7365,6 +7378,7 @@ add_test(NAME simulation_tests COMMAND simulation_tests)
 nimblecas_add_fuzz(simulation nimblecas_linear_systems nimblecas_symbolic)
 nimblecas_add_fuzz(jit nimblecas_symbolic nimblecas_evalnum)
 nimblecas_add_fuzz(qr_updates nimblecas_qr_updates nimblecas_dense_matrix)
+nimblecas_add_fuzz(hybrid_automata nimblecas_hybrid_automata nimblecas_simulation nimblecas_symbolic nimblecas_railway)
 nimblecas_add_fuzz(cosimulation nimblecas_cosimulation nimblecas_simulation nimblecas_symbolic nimblecas_linear_systems nimblecas_railway)
 nimblecas_add_fuzz(celestial nimblecas_symbolic nimblecas_ratpoly nimblecas_powerseries nimblecas_vectorcalc nimblecas_bigrational nimblecas_dynamics nimblecas_mechanics nimblecas_evalnum nimblecas_railway)
 nimblecas_add_fuzz(probdist nimblecas_symbolic nimblecas_complex_expressions nimblecas_evalnum nimblecas_quadrature nimblecas_railway)
