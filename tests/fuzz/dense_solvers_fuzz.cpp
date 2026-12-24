@@ -7,6 +7,7 @@
 import std;
 import nimblecas.core;
 import nimblecas.dense_solvers;
+import nimblecas.port.linear_solver;
 import nimblecas.fuzz;
 import nimblecas.statbase;
 
@@ -340,6 +341,35 @@ auto contract(const Vector& data, std::int64_t rows, std::int64_t cols, const Ve
                : fuzz::Verdict{"not finite"};
 }
 
+// The plain elimination: the residual is that of rounding, whatever the condition and the unit of the numbers.
+auto eliminates(const std::vector<double>& elements, std::int64_t order, std::int64_t scale) -> fuzz::Verdict {
+    const auto n = static_cast<std::size_t>(order);
+    const double unit = std::pow(10.0, static_cast<double>(scale));
+    std::vector<double> a;
+    for (std::size_t i = 0; i < n * n; ++i) {
+        a.push_back(unit * (elements.at(i % elements.size()) + 0.37 * static_cast<double>((7 * i + i / n) % 11)));
+    }
+    const std::vector<double> b(n, unit);
+    const auto largest = [](std::span<const double> v) {
+        return std::ranges::fold_left(v, 0.0, [](double m, double e) { return std::max(m, std::abs(e)); });
+    };
+    const auto check = [&](const ports::LinearSolution& s) -> fuzz::Verdict {
+        // The growth of the entries is far below its bound 2^(n - 1) in practice.
+        const double allowed = 1e-13 * static_cast<double>(n * n) * largest(a) * largest(s.x);
+        for (std::size_t i = 0; i < n; ++i) {
+            const auto row = std::span<const double>{a}.subspan(i * n, n);
+            const double miss = std::inner_product(row.begin(), row.end(), s.x.begin(), -unit);
+            if (std::abs(miss) > allowed) {
+                return std::format("an equation is off by {}, allowed is {}", miss, allowed);
+            }
+        }
+        const bool regular = s.smallest_pivot > 8.0 * static_cast<double>(n) * std::numeric_limits<double>::epsilon();
+        return regular == s.unless_singular().has_value() ? fuzz::pass() : fuzz::Verdict{"regular or not"};
+    };
+    const auto verdict = solve_by_elimination(a, b).transform(check);
+    return verdict == std::unexpected(MathError::domain_error) ? fuzz::skip() : verdict.value_or(fuzz::Verdict{"refused"});
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -349,6 +379,7 @@ auto main() -> int {
     const auto elements = vectors_of(reals(-5.0, 5.0), 1, 40);
     return fuzz::Suite("fuzz: nimblecas.dense_solvers", 300)
         .law("solves", solves, elements, integers(1, 20), integers(-200, 200), fuzz::one_of(std::vector{false, true}))
+        .function("solve_by_elimination", eliminates, elements, integers(1, 20), integers(-150, 150))
         .law("the estimated error", estimate, vectors_of(integers(-9, 9), 12, 12))
         .law("inverts", inverts, elements, integers(1, 12))
         .law("cholesky_update", updates, elements, integers(1, 12), vectors_of(reals(-5.0, 5.0), 1, 12))
