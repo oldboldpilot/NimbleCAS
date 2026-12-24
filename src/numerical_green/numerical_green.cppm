@@ -6,8 +6,10 @@
 //
 // Method: the interval is cut into panels on which 25 Chebyshev points resolve the solutions and where no solution grows by more than
 // about 10000 (multiple shooting, Ascher, Mattheij and Russell, chapter 4). So problems with fast growing and decaying solutions are safe as long as the
-// problem itself is. The relative error is about 1e-12 times the condition of the problem, for coefficients that are smooth between the
-// `breaks`; that is an experience with the tests and no bound. The functions are not evaluated at the ends and the breaks.
+// problem itself is. The error is about 1e-12 times the condition of the problem, relative to the largest |G(x, s)| over x, for
+// coefficients that are smooth between the `breaks`; that is an experience with the tests and no bound. A value that is much smaller
+// than the largest one, as far from the source of a stiff problem, has fewer right digits. The functions are not evaluated at the ends
+// and the breaks.
 //
 // Errors: domain_error for sizes that do not agree, an order above 8 or a system of more than 24 functions, points that do not increase or lie outside, values that
 // are not finite, and for conditions that do not determine the solution to about 11 digits; not_converged when 512 numbers for the states at the
