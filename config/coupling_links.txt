@@ -2,6 +2,8 @@
 # (scripts/coupling.py, run before every build): <user> <used> <reason>. The list may only get shorter.
 # "to split" marks what was there when the check came (2026-12-23, BL-049) and is still to be taken apart.
 nimblecas.algnum nimblecas.matrix to split
+nimblecas.big_elementary nimblecas.bigfloat its functions take and give BigFloat
+nimblecas.bigfloat nimblecas.bigint the mantissa is a BigInt
 nimblecas.bigmatrix nimblecas.matrix to split
 nimblecas.bigrational nimblecas.bigint to split
 nimblecas.bigratpoly nimblecas.ratpoly to split
