@@ -40,3 +40,4 @@ big_ball.from_double * an exact ball of a double, or a failure in the ball; the 
 big_ball.power_of_two quantities.* a bound 2^e of an error, not a power of a unit
 big_ball.scaled * a ball times 2^n with its bound, not the decimal places of a number
 mittag_leffler.mittag_leffler fractional.mittag_leffler the sum of given principal parts, not the function E_(a,b)
+q_products.product_exponents units.product_exponents the exponents of a q-product of a series; the other writes a dimension as a product of others
