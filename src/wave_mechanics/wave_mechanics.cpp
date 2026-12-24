@@ -443,21 +443,39 @@ auto oscillator_function(std::int64_t n, double x) -> Result<double> {
 
 // --- Scattering --------------------------------------------------------------
 
-auto scatter(const Potential& v, double a, double b, double energy, const WaveOptions& options) -> Result<Scattering> {
+namespace {
+
+// The outgoing wave at b, where it is 1, carried back to a: there it is exp(log) (in exp(i k x) + back exp(-i k x)) with x from a.
+struct Carried {
+    double log = 0.0;
+    cd in;
+    cd back;
+};
+struct Barrier {
+    double left = 0.0;  // the squares of the wave numbers at both sides
+    double right = 0.0;
+    std::int64_t pieces = 1;
+    std::function<Result<Carried>(std::int64_t)> carried;  // with n steps in each piece
+};
+auto barrier_of(const Potential& v, double a, double b, double energy, const WaveOptions& options) -> Result<Barrier> {
     if (!v || !good_interval(a, b) || !std::isfinite(energy) || !good_options(options)) {
-        return domain<Scattering>();
+        return domain<Barrier>();
     }
     const double w = 2 * options.mass;
     const double left = w * (energy - v(a));
     const double right = w * (energy - v(b));
     if (!positive(left) || !positive(right)) {
-        return domain<Scattering>();
+        return domain<Barrier>();
     }
     const auto points = edges(a, b, options.breakpoints);
-    // From the outgoing wave at b back to a, where the incoming part is A and the reflected one B.
+    // Several numbers are extrapolated from the same steps.
+    const auto known = std::make_shared<std::map<std::int64_t, Carried>>();
     // Backwards the solution grows inside a barrier, so this is stable.
-    const auto amplitudes = [&](std::int64_t n) -> Result<std::pair<double, double>> {  // ln T and R
-        return discretize([&](double x) { return std::pair{w, w * v(x)}; }, points, n).and_then([&](const auto& steps) -> Result<std::pair<double, double>> {
+    const auto carried = [=](std::int64_t n) -> Result<Carried> {
+        if (const auto found = known->find(n); found != known->end()) {
+            return found->second;
+        }
+        return discretize([&](double x) { return std::pair{w, w * v(x)}; }, points, n).transform([&](const auto& steps) {
             cd y = 1.0;
             cd dy{0.0, std::sqrt(right)};
             double log = 0.0;
@@ -471,15 +489,42 @@ auto scatter(const Potential& v, double a, double b, double energy, const WaveOp
                 log += t.log_scale + std::log(size);
             }
             const double k = std::sqrt(left);
-            const cd in = (y + dy / cd{0.0, k}) / 2.0;
-            const cd back = (y - dy / cd{0.0, k}) / 2.0;
-            return std::pair{(std::log(right) - std::log(left)) / 2 - 2 * (log + std::log(std::abs(in))), std::norm(back) / std::norm(in)};
+            const Carried c{.log = log, .in = (y + dy / cd{0.0, k}) / 2.0, .back = (y - dy / cd{0.0, k}) / 2.0};
+            known->emplace(n, c);
+            return c;
         });
     };
-    const auto pieces = static_cast<std::int64_t>(points.size()) - 1;
-    return zip_results(extrapolate([&](std::int64_t n) { return amplitudes(n).transform([](const auto& p) { return p.first; }); }, pieces, options.accuracy, true), extrapolate([&](std::int64_t n) { return amplitudes(n).transform([](const auto& p) { return p.second; }); }, pieces, options.accuracy, true)).and_then(unpacked([&](const auto& log_t, const auto& r) -> Result<Scattering> {
-        return Scattering{.transmission = std::min(1.0, std::exp(log_t.value)), .reflection = std::clamp(r.value, 0.0, 1.0),
-                          .error = std::max(log_t.error, r.error)};
+    return Barrier{.left = left, .right = right, .pieces = static_cast<std::int64_t>(points.size()) - 1, .carried = carried};
+}
+
+}  // namespace
+
+auto scatter(const Potential& v, double a, double b, double energy, const WaveOptions& options) -> Result<Scattering> {
+    return barrier_of(v, a, b, energy, options).and_then([&](const Barrier& wall) {
+        const double flux = (std::log(wall.right) - std::log(wall.left)) / 2;
+        const auto log_t = extrapolate([&](std::int64_t n) { return wall.carried(n).transform([&](const Carried& c) { return flux - 2 * (c.log + std::log(std::abs(c.in))); }); }, wall.pieces, options.accuracy, true);
+        const auto reflected = extrapolate([&](std::int64_t n) { return wall.carried(n).transform([](const Carried& c) { return std::norm(c.back) / std::norm(c.in); }); }, wall.pieces, options.accuracy, true);
+        return zip_results(log_t, reflected);
+    }).transform(unpacked([](const Limit& log_t, const Limit& r) {
+        return Scattering{.transmission = std::min(1.0, std::exp(log_t.value)), .reflection = std::clamp(r.value, 0.0, 1.0), .error = std::max(log_t.error, r.error)};
+    }));
+}
+auto scatter_amplitudes(const Potential& v, double a, double b, double energy, const WaveOptions& options) -> Result<ScatteringAmplitudes> {
+    return barrier_of(v, a, b, energy, options).and_then([&](const Barrier& wall) {
+        const double left = std::sqrt(wall.left);
+        const double right = std::sqrt(wall.right);
+        const auto transmitted = [&](const Carried& c) { return std::polar(std::exp(-c.log), left * a - right * b) / c.in; };
+        const auto reflected = [&](const Carried& c) { return c.back / c.in * std::polar(1.0, 2 * left * a); };
+        const auto part = [&](const auto& amplitude, bool real) {
+            return extrapolate([&](std::int64_t n) { return wall.carried(n).transform([&](const Carried& c) { return real ? amplitude(c).real() : amplitude(c).imag(); }); }, wall.pieces, options.accuracy, true);
+        };
+        return zip_results(part(transmitted, true), part(transmitted, false), part(reflected, true), part(reflected, false));
+    }).transform(unpacked([](const Limit& t_re, const Limit& t_im, const Limit& r_re, const Limit& r_im) {
+        const cd t{t_re.value, t_im.value};
+        const cd r{r_re.value, r_im.value};
+        // The wave that is turned in time is a solution too, since V is real.
+        const cd other = t == 0.0 ? cd{} : -std::conj(r) * t / std::conj(t);
+        return ScatteringAmplitudes{.transmitted = t, .reflected_left = r, .reflected_right = other, .error = std::max({t_re.error, t_im.error, r_re.error, r_im.error})};
     }));
 }
 auto phase_shift(const Potential& v, std::int64_t l, double k, double radius, double core, const WaveOptions& options) -> Result<double> {

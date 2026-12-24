@@ -62,6 +62,8 @@ auto main() -> int {
                   // At the zero 1/2 of I the outer function has a value: (3/2)(-5/2)(5/4).
                   t.expect_that(inner_outer_values(f, balls::complex_ball({0.5, 0.0}), 100), [](const InnerOuterValues& v) { return holds_number(v.inner, 0, 1) && holds_number(v.outer, -75, 16); }, "at the zero");
                   t.expect_error(inner_outer_values(f, balls::complex_ball(2), 100), MathError::domain_error, "the pole 2 of I");
+                  // (2 z - 1)^2 at 1/4: I = (-2/7)^2 and F = (7/4)^2.
+                  t.expect_that(inner_outer_values({poly({-1, 2}) * poly({-1, 2}), poly({1})}, balls::complex_ball({0.25, 0.0}), 100), [](const InnerOuterValues& v) { return holds_number(v.inner, 4, 49) && holds_number(v.outer, 49, 16); }, "a double zero");
               })
         .test("schwarz_integral",
               [](TestContext& t) {

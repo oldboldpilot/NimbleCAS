@@ -83,6 +83,34 @@ auto known(const std::vector<std::int64_t>& roots, std::int64_t prec) -> fuzz::V
     return holds(inside_factor(p).transform([&](const std::optional<ExactComplexPoly>& f) { return f == inside; }) == true, "inside_factor");
 }
 
+// Points near different zeros, moved by about 2^-far: each disc holds its zero, or the answer is that they are too close.
+auto discs(const std::vector<std::int64_t>& roots, std::int64_t far, std::int64_t turn) -> fuzz::Verdict {
+    std::vector<ExactComplex> zeros;
+    for (const std::int64_t n : roots) {
+        if (!std::ranges::contains(zeros, number(n))) {
+            zeros.push_back(number(n));
+        }
+    }
+    const ExactComplexPoly p = std::ranges::fold_left(zeros, ExactComplexPoly{{exact_complex(2, -3)}}, [](const ExactComplexPoly& q, const ExactComplex& z) { return q * linear(z); });
+    std::vector<ComplexBall> points;
+    double angle = static_cast<double>(turn);
+    for (const ExactComplex& z : zeros) {
+        const double r = std::exp2(static_cast<double>(-far));
+        points.push_back(kA.add(exact_ball(z), balls::complex_ball({r * std::cos(angle), r * std::sin(angle)})));
+        angle += 2.0;
+    }
+    const auto found = zero_discs(p, points);
+    if (zeros.empty()) {
+        return holds(found == std::unexpected(MathError::domain_error), "a constant");
+    }
+    if (!found) {
+        return holds(far < 32 && found == std::unexpected(MathError::not_converged), "good points are refused");
+    }
+    return holds(found.transform([&](const std::vector<ComplexBall>& v) {
+        return std::ranges::equal(v, zeros, [](const ComplexBall& a, const ExactComplex& b) { return overlap(a, exact_ball(b)); });
+    }) == true, "a disc without its zero");
+}
+
 auto whole(const std::vector<std::int64_t>& c, std::int64_t prec) -> fuzz::Verdict {
     const ExactComplexPoly p{c | std::views::transform([](std::int64_t v) { return exact_complex(v); }) | std::ranges::to<std::vector>()};
     const auto zeros = polynomial_zeros(p, prec);
@@ -136,5 +164,6 @@ auto main() -> int {
         .law("polynomial_zeros", known, fuzz::vectors_of(fuzz::integers(0, 24), 0, 7), fuzz::integers(2, 200))
         .law("zeros_by_circle", whole, fuzz::vectors_of(fuzz::integers(-4, 4), 1, 12), fuzz::integers(2, 200))
         .law("inside_factor", whole, fuzz::vectors_of(fuzz::integers(-1, 1), 1, 9), fuzz::integers(2, 100))
+        .law("zero_discs", discs, fuzz::vectors_of(fuzz::integers(0, 24), 0, 6), fuzz::integers(1, 60), fuzz::integers(0, 6))
         .run();
 }

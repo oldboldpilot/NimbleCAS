@@ -381,6 +381,9 @@ constexpr unsigned char page_dsp[] = {
 constexpr unsigned char page_dynamics[] = {
 #embed "../../docs/reference/dynamics.md"
 };
+constexpr unsigned char page_dyson_series[] = {
+#embed "../../docs/reference/dyson_series.md"
+};
 constexpr unsigned char page_eigen[] = {
 #embed "../../docs/reference/eigen.md"
 };
@@ -711,6 +714,9 @@ constexpr unsigned char page_laplace[] = {
 constexpr unsigned char page_latex[] = {
 #embed "../../docs/reference/latex.md"
 };
+constexpr unsigned char page_lattice_green[] = {
+#embed "../../docs/reference/lattice_green.md"
+};
 constexpr unsigned char page_laurent[] = {
 #embed "../../docs/reference/laurent.md"
 };
@@ -734,6 +740,9 @@ constexpr unsigned char page_limits[] = {
 };
 constexpr unsigned char page_linear_systems[] = {
 #embed "../../docs/reference/linear_systems.md"
+};
+constexpr unsigned char page_lippmann_schwinger[] = {
+#embed "../../docs/reference/lippmann_schwinger.md"
 };
 constexpr unsigned char page_logic[] = {
 #embed "../../docs/reference/logic.md"
@@ -1665,6 +1674,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/draw.md", .bytes = page_draw},
         {.path = "docs/reference/dsp.md", .bytes = page_dsp},
         {.path = "docs/reference/dynamics.md", .bytes = page_dynamics},
+        {.path = "docs/reference/dyson_series.md", .bytes = page_dyson_series},
         {.path = "docs/reference/eigen.md", .bytes = page_eigen},
         {.path = "docs/reference/eigensolve.md", .bytes = page_eigensolve},
         {.path = "docs/reference/elementary.md", .bytes = page_elementary},
@@ -1775,6 +1785,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/lame_functions.md", .bytes = page_lame_functions},
         {.path = "docs/reference/laplace.md", .bytes = page_laplace},
         {.path = "docs/reference/latex.md", .bytes = page_latex},
+        {.path = "docs/reference/lattice_green.md", .bytes = page_lattice_green},
         {.path = "docs/reference/laurent.md", .bytes = page_laurent},
         {.path = "docs/reference/layer_potentials.md", .bytes = page_layer_potentials},
         {.path = "docs/reference/legendre_general.md", .bytes = page_legendre_general},
@@ -1783,6 +1794,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/lie.md", .bytes = page_lie},
         {.path = "docs/reference/limits.md", .bytes = page_limits},
         {.path = "docs/reference/linear_systems.md", .bytes = page_linear_systems},
+        {.path = "docs/reference/lippmann_schwinger.md", .bytes = page_lippmann_schwinger},
         {.path = "docs/reference/logic.md", .bytes = page_logic},
         {.path = "docs/reference/logic_compile.md", .bytes = page_logic_compile},
         {.path = "docs/reference/logic_dist.md", .bytes = page_logic_dist},

@@ -53,6 +53,7 @@ The times may ascend or descend. The last of them is where the solve ends.
 | `max_step` | `0.0` | `0` means no limit. |
 | `max_steps` | `100000` | The number of attempted steps allowed. |
 | `jacobian` | empty | `df/dy` at `(t, y)`, with the pattern given or less. When empty, differences are used. |
+| `mass` | empty | M for M y' = f(t, y), square and constant. The columns of a row ascend. No rows stand for the unit matrix. If singular, some equations have no derivative (a differential-algebraic system). They must determine the rest of y once the other part is given (index 1), and y0 must satisfy them: domain_error when it is further from that than the tolerances. |
 
 `SparseStiffSolution`
 
@@ -70,14 +71,13 @@ The times may ascend or descend. The last of them is where the solve ends.
 
 ## Limits
 
-- There is no mass matrix.
 - There are no events.
 - There is no output between the times asked for.
 - The tolerance holds for the local error. The error at the end can be larger.
 - `statistics.method_switches` is always 0.
 - The direct factorization fills in for problems in three dimensions.
-- For small or dense systems, and for events, continuous output or mass matrices, use
-  [`odesolve`](odesolve.md).
+- With a singular mass matrix, the system is differential-algebraic of index 1. The algebraic equations must determine the remaining components once the others are given, and y0 must satisfy them. A row of the mass matrix without entries is an equation without a derivative.
+- For small or dense systems, and for events, continuous output, use [`odesolve`](odesolve.md).
 
 ## Example
 

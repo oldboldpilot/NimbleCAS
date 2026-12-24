@@ -272,7 +272,9 @@ auto gamow_factor(double energy, double z1, double z2, double reduced_mass) -> R
     if (!finite({energy, z1, z2, reduced_mass}) || !(energy > 0) || !(reduced_mass > 0) || z1 * z2 < 0) {
         return domain();
     }
-    return std::exp(-2 * std::numbers::pi * z1 * z2 * k::fine_structure * std::sqrt(reduced_mass / 2 / energy));
+    // The roots apart: the ratio of the energies may be beyond a double, and 0 times infinity is no exponent.
+    return std::exp(-2 * std::numbers::pi * z1 * z2 * k::fine_structure * (std::sqrt(reduced_mass) / std::numbers::sqrt2) /
+                    std::sqrt(energy));
 }
 
 // --- Cross sections ----------------------------------------------------------

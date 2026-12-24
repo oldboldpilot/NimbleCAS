@@ -5,6 +5,7 @@ module nimblecas.point_interactions;
 
 import std;
 import nimblecas.core;
+import nimblecas.dense_matrix;
 import nimblecas.bessel_complex_order;
 import nimblecas.hypergeometric_functions;
 import nimblecas.railway;
@@ -227,7 +228,7 @@ auto point_green(const PointInteractions& p, Z energy, Point x, Point y) -> Resu
     });
 }
 
-auto point_t_matrix(const PointInteractions& p, Z energy) -> Result<std::vector<std::vector<Z>>> {
+auto point_t_matrix(const PointInteractions& p, Z energy) -> Result<DenseMatrix> {
     return acting(p).and_then([&](const Centers& c) {
         return require(is_finite(energy) && (c.dimension == 3 || energy != 0.0)).and_then([&] {
             WideMatrix m = inverse_t(c, kappa_of(c, energy));
@@ -241,20 +242,12 @@ auto point_t_matrix(const PointInteractions& p, Z energy) -> Result<std::vector<
             return try_transform(t, [](const WideRow& row) { return try_transform(row, rounded); });
         }).transform([&](const std::vector<std::vector<Z>>& t) {
             // A center that does nothing has a row and a column of zeros.
-            std::vector<std::vector<Z>> all;
-            auto next = t.begin();
-            for (const double strength : p.strengths) {
-                std::vector<Z> row(p.strengths.size());
-                if (strength != 0.0) {
-                    auto value = next->begin();
-                    for (auto&& [target, other] : std::views::zip(row, p.strengths)) {
-                        if (other != 0.0) {
-                            target = *value++;
-                        }
-                    }
-                    ++next;
+            const auto places = std::views::iota(std::size_t{0}, p.strengths.size()) | std::views::filter([&](std::size_t i) { return p.strengths[i] != 0.0; }) | std::ranges::to<std::vector<std::size_t>>();
+            DenseMatrix all(p.strengths.size(), p.strengths.size());
+            for (const auto& [i, row] : std::views::zip(places, t)) {
+                for (const auto& [j, value] : std::views::zip(places, row)) {
+                    all.set(i, j, value);
                 }
-                all.push_back(std::move(row));
             }
             return all;
         });
