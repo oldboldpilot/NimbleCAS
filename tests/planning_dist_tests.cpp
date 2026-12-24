@@ -13,6 +13,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.byte_stream;
 import nimblecas.planning;
 import nimblecas.planning_dist;
 import nimblecas.taskdag;
@@ -120,6 +121,27 @@ namespace {
     return {corridor(6), corridor(9), switches(3), switches(4), shared_prefix(3),
             shared_prefix(4)};
 }
+
+// Answers every task with one successor of these numbers, whose state has the given values.
+class FixedAnswer final : public nimblecas::Executor {
+public:
+    FixedAnswer(const std::vector<std::int64_t>& state, const std::array<std::int64_t, 5>& rest) {
+        nimblecas::append_u64(answer_, 0x4e43535f50535543ULL);
+        nimblecas::append_u64(answer_, 1);
+        nimblecas::append_u64(answer_, state.size());
+        nimblecas::append_i64s(answer_, state);
+        nimblecas::append_i64s(answer_, rest);
+    }
+    [[nodiscard]] auto name() const noexcept -> std::string_view override { return "fixed"; }
+    [[nodiscard]] auto run(const nimblecas::TaskGraph& g) -> nimblecas::Result<nimblecas::TaskRunResult> override {
+        nimblecas::TaskRunResult out;
+        out.outputs.assign(g.size(), nimblecas::Result<nimblecas::Payload>{answer_});
+        return out;
+    }
+
+private:
+    nimblecas::Payload answer_;
+};
 
 }  // namespace
 
@@ -566,6 +588,27 @@ auto main() -> int {
                   t.expect(!no_plan.has_value() &&
                                no_plan == std::unexpected(MathError::undefined_value),
                            "and an unsolvability proof survives the round trip through the broker");
+              })
+        .test("an_answer_that_does_not_fit_the_task_is_a_syntax_error",
+              [](TestContext& t) {
+                  const Task task = corridor(3);
+                  const auto width = task.num_vars();
+                  const std::vector<std::int64_t> state(width, 0);
+                  // The rest: parent, operator, cost, heuristic, preferred.
+                  const auto with = [&](const std::vector<std::int64_t>& values, const std::array<std::int64_t, 5>& rest) {
+                      FixedAnswer exec{values, rest};
+                      return distributed_astar_plan(task, 10, 1, exec);
+                  };
+                  constexpr std::int64_t most = std::numeric_limits<std::int64_t>::max();
+                  t.expect_error(with(std::vector<std::int64_t>(width + 1, 0), {0, 0, 1, 1, 0}), MathError::syntax_error, "a state with another number of variables");
+                  t.expect_error(with({}, {0, 0, 1, 1, 0}), MathError::syntax_error, "a state without variables");
+                  t.expect_error(with(std::vector<std::int64_t>(width, 1'000), {0, 0, 1, 1, 0}), MathError::syntax_error, "a value outside the domain");
+                  t.expect_error(with(std::vector<std::int64_t>(width, std::int64_t{1} << 32), {0, 0, 1, 1, 0}), MathError::syntax_error, "a value of more than 32 bits");
+                  t.expect_error(with(state, {1, 0, 1, 1, 0}), MathError::syntax_error, "a parent outside the batch");
+                  t.expect_error(with(state, {-1, 0, 1, 1, 0}), MathError::syntax_error, "a parent that wraps around");
+                  t.expect_error(with(state, {0, most, 1, 1, 0}), MathError::syntax_error, "an operator that the task has not");
+                  t.expect_error(with(state, {0, 0, 1, 1, 2}), MathError::syntax_error, "a flag that is neither 0 nor 1");
+                  t.expect_error(with(state, {0, 0, 1, 1, 0}), MathError::undefined_value, "the initial state again, which is no progress");
               })
         .run();
 }

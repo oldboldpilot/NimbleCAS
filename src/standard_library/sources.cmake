@@ -70,6 +70,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_elliptic_functions.cpp
   src/standard_library/bind_elliptic_integrals.cpp
   src/standard_library/bind_error_integrals.cpp
+  src/standard_library/bind_eta_quotients.cpp
   src/standard_library/bind_evalnum.cpp
   src/standard_library/bind_exotics.cpp
   src/standard_library/bind_expand.cpp
@@ -79,6 +80,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_extremal_combinatorics.cpp
   src/standard_library/bind_factor.cpp
   src/standard_library/bind_fft.cpp
+  src/standard_library/bind_field_tower.cpp
   src/standard_library/bind_filter.cpp
   src/standard_library/bind_filters.cpp
   src/standard_library/bind_finance.cpp
@@ -151,6 +153,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_mmstrat.cpp
   src/standard_library/bind_modular_functions.cpp
   src/standard_library/bind_montecarlo.cpp
+  src/standard_library/bind_multiple_gamma.cpp
   src/standard_library/bind_named_graphs.cpp
   src/standard_library/bind_nonparametric.cpp
   src/standard_library/bind_normal_forms.cpp
@@ -188,6 +191,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_processes.cpp
   src/standard_library/bind_q_functions.cpp
   src/standard_library/bind_q_polynomials.cpp
+  src/standard_library/bind_q_products.cpp
   src/standard_library/bind_qmc.cpp
   src/standard_library/bind_qrschur.cpp
   src/standard_library/bind_quadrature.cpp
@@ -196,6 +200,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_random_tests.cpp
   src/standard_library/bind_random_variables.cpp
   src/standard_library/bind_ratint.cpp
+  src/standard_library/bind_rational_tools.cpp
   src/standard_library/bind_reader.cpp
   src/standard_library/bind_recurrence.cpp
   src/standard_library/bind_reduction_formulae.cpp
@@ -343,6 +348,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_elliptic_functions
   nimblecas_elliptic_integrals
   nimblecas_error_integrals
+  nimblecas_eta_quotients
   nimblecas_evalnum
   nimblecas_exotics
   nimblecas_expand
@@ -352,6 +358,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_extremal_combinatorics
   nimblecas_factor
   nimblecas_fft
+  nimblecas_field_tower
   nimblecas_filter
   nimblecas_filters
   nimblecas_finance
@@ -424,6 +431,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_mmstrat
   nimblecas_modular_functions
   nimblecas_montecarlo
+  nimblecas_multiple_gamma
   nimblecas_named_graphs
   nimblecas_nonparametric
   nimblecas_normal_forms
@@ -463,6 +471,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_processes
   nimblecas_q_functions
   nimblecas_q_polynomials
+  nimblecas_q_products
   nimblecas_qmc
   nimblecas_qrschur
   nimblecas_quadrature
@@ -471,6 +480,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_random_tests
   nimblecas_random_variables
   nimblecas_ratint
+  nimblecas_rational_tools
   nimblecas_reader
   nimblecas_recurrence
   nimblecas_reduction_formulae

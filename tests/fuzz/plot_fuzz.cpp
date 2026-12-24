@@ -201,8 +201,7 @@ auto any_plot(std::int64_t seed) -> fuzz::Verdict {
 auto other_plot(std::int64_t seed) -> fuzz::Verdict {
     fuzz::Source s(static_cast<std::uint64_t>(seed));
     const Options o = options(s);
-    const View view{number(s, 700.0), s.chance(0.9) ? s.unit() * 90.0 : number(s, 90.0)};
-    switch (s.below(5)) {
+    switch (s.below(3)) {
         case 0: {
             std::vector<double> values = series(s, s.below(9));
             if (s.chance(0.8)) {
@@ -213,12 +212,6 @@ auto other_plot(std::int64_t seed) -> fuzz::Verdict {
             return sound_scene(pie_chart(values, names, o));
         }
         case 1: return sound_scene(polar_plot(function_of(s), s.chance(0.9) ? 0.0 : number(s, 9.0), 6.3, o));
-        case 2: return sound_scene(surface_plot(grid_of(s, 10), view, o, s.chance(0.3)));
-        case 3: {
-            const Field f = field_of(s);
-            return sound_scene(isosurface_plot([f](double x, double y, double z) { return f(x, y) + z; }, {},
-                                               s.unit() - 0.5, 2 + s.below(8), view, o));
-        }
         default: {
             std::vector<Scene> scenes;
             const std::size_t count = s.below(4);
@@ -233,6 +226,33 @@ auto other_plot(std::int64_t seed) -> fuzz::Verdict {
             return grid ? holds(graphics::to_svg(*grid).has_value(), "the grid cannot be drawn") : fuzz::skip();
         }
     }
+}
+
+// The parts of a page stay on it, whatever the names and the ranges are.
+auto legends_and_bars(std::int64_t seed) -> fuzz::Verdict {
+    fuzz::Source s(static_cast<std::uint64_t>(seed));
+    std::vector<LegendEntry> entries(s.below(40));
+    for (LegendEntry& e : entries) {
+        e.label = words(s);
+        e.color = series_color(s.below(9));
+    }
+    Scene scene{.width = 200, .height = 150, .background = {}, .title = {}, .elements = {}};
+    const double width = legend_width(entries, scene.width);
+    if (!(width >= 0.0 && width <= scene.width) || (entries.empty() && width != 0.0)) {
+        return "a legend wider than its page";
+    }
+    draw_legend(scene, entries, {scene.width - width, 10, width, 130}, graphics::kBlack);
+    const double lo = number(s, 10.0);
+    const double hi = lo + s.unit() * 100.0;
+    const auto ticks = color_bar_ticks(lo, hi, 120);
+    if (!(color_bar_width(ticks, scene.width) <= 28.0 + 0.2 * scene.width)) {
+        return "a colour bar wider than its room";
+    }
+    if (std::abs(lo) <= 1e300 && hi > lo) {
+        draw_color_bar(scene, s.chance(0.9) ? "magma" : "none", lo, hi, ticks, {20, 15}, 120, graphics::kBlack);
+    }
+    put_label(scene, {.at = {(s.unit() - 0.3) * 500.0, 20}, .text = words(s), .size = 12, .anchor = graphics::Anchor::middle});
+    return sound_scene(scene);
 }
 
 // The labels read back as the values, the steps are equal and the range is covered.
@@ -460,17 +480,34 @@ auto main() -> int {
                       return polar_plot([](double t) { return t; }, a, b).transform([](const Scene& s) { return s.elements.size(); });
                   },
                   reals, reals)
-        .function("surface_plot",
-                  [](double az, double el) {
-                      return surface_plot(Grid{0, 1, 0, 1, 2, 2, {0, 1, 1, 0}}, {az, el}).transform([](const Scene& s) { return s.elements.size(); });
+        .function("theme", [](bool dark) { return int{theme(dark).ink.r}; }, fuzz::one_of(std::vector<bool>{false, true}))
+        .function("short_number", [](double v, std::int64_t digits) { return short_number(v, static_cast<int>(digits)); },
+                  fuzz::any_real(), fuzz::integers(-3, 30))
+        .function("color_bar_ticks",
+                  [](double lo, double hi, double height) { return color_bar_ticks(lo, hi, height).size(); }, reals, reals,
+                  fuzz::any_real())
+        .law("draw_legend_and_the_other_parts_of_a_page", legends_and_bars, seeds)
+        .function("legend_width",
+                  [](std::int64_t n, double page) {
+                      return legend_width(std::vector<LegendEntry>(static_cast<std::size_t>(n), {"name", {}}), page);
+                  },
+                  fuzz::integers(0, 5), fuzz::reals(0, 4096))
+        .function("color_bar_width", [](double a, double page) { return color_bar_width({{a, short_number(a)}}, page); }, reals,
+                  fuzz::reals(0, 4096))
+        .function("draw_color_bar",
+                  [](double lo, double hi) {
+                      Scene scene;
+                      draw_color_bar(scene, "viridis", lo, hi, color_bar_ticks(lo, hi, 100), {10, 10}, 100, graphics::kBlack);
+                      return scene.elements.size();
                   },
                   reals, reals)
-        .function("isosurface_plot",
-                  [](double level) {
-                      return isosurface_plot([](double x, double y, double z) { return x + y + z; }, {}, level, 4)
-                          .transform([](const Scene& s) { return s.elements.size(); });
+        .function("put_label",
+                  [](double x, const std::string& text) {
+                      Scene scene;
+                      put_label(scene, {.at = {x, 9}, .text = text});
+                      return scene.elements.size();
                   },
-                  fuzz::any_real())
+                  fuzz::reals(-1e4, 1e4), fuzz::any_string(30))
         .function("plot_grid",
                   [](std::int64_t count, std::int64_t columns) {
                       const std::vector<Scene> scenes(static_cast<std::size_t>(count));

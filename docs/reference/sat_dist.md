@@ -2,7 +2,7 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/sat_dist/sat_dist.cppm`
+Source: `src/sat_dist/sat_dist.cppm`, `src/sat_dist/sat_dist.cpp`
 
 Distributed Boolean satisfiability solving over [`nimblecas.taskdag`](taskdag.md) task graphs.
 While [`nimblecas.sat`](sat.md) provides single-node in-process solvers (`cdcl`, `dpll`, `solve_portfolio`)
@@ -55,9 +55,9 @@ The module adheres strictly to the **honesty boundary** (Code Policy Rule 32):
 import nimblecas.sat_dist;
 ```
 
-Depends on [`core`](core.md) (`Result`, `MathError`, `Payload`), [`sat`](sat.md) (`Cnf`, `SatResult`,
-`SatVerdict`, `verify_assignment`, `cdcl`, `solve_shard`), and [`taskdag`](taskdag.md) (`TaskGraph`,
-`TaskRegistry`, `Executor`).
+Depends on [`core`](core.md) (`Result`, `MathError`, `Payload`), [`byte_stream`](byte_stream.md),
+[`sat`](sat.md) (`Cnf`, `SatResult`, `SatVerdict`, `verify_assignment`, `cdcl`, `solve_shard`),
+[`task_batches`](task_batches.md), and [`taskdag`](taskdag.md) (`TaskGraph`, `TaskRegistry`, `Executor`).
 
 ## Wire format and registered operations
 
@@ -82,6 +82,8 @@ inline constexpr std::size_t max_cube_vars = 20;
 | `portfolio_op_id` | Operation name `"nimblecas.sat.portfolio_shard/v1"` registered in the task registry. |
 | `cube_op_id` | Operation name `"nimblecas.sat.cube_shard/v1"` registered in the task registry. |
 | `max_cube_vars` | Maximum number of variables a cube split may fix (20, yielding up to $2^{20}$ tasks). |
+| `max_wire_vars` | Maximum number of variables in a formula ($2^{26} = 67{,}108{,}864$). A formula with more variables is a `domain_error` in `encode_cnf` and a `syntax_error` in `decode_cnf`. |
+| `max_portfolio_shards` | Maximum number of shards in a portfolio ($2^{16} = 65{,}536$). A larger portfolio is a `domain_error`. |
 | `encode_cnf` / `decode_cnf` | Binary serialization for `Cnf` using magic header `0x4e43535f434e4631ULL` (`NCS_CNF1`). |
 | `encode_result` / `decode_result` | Binary serialization for `SatResult` using magic header `0x4e43535f52455331ULL` (`NCS_RES1`). |
 | `register_ops` | Registers both `portfolio_shard` and `cube_shard` task handlers into a `TaskRegistry`. Must be called on both coordinator and remote workers. |

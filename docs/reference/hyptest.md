@@ -2,7 +2,7 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/hyptest/hyptest.cppm`
+Source: `src/hyptest/hyptest.cppm`, `src/hyptest/hyptest.cpp`
 
 Exact **hypothesis-test statistics** and **maximum-likelihood estimation** over the
 rationals and the symbolic engine (ROADMAP §7.7.7). Two deliverables:

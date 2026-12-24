@@ -2,7 +2,7 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/jordan/jordan.cppm`
+Source: `src/jordan/jordan.cppm`, `src/jordan/jordan.cpp`
 
 The **Jordan canonical form** `J` of a square matrix `A` **together with the
 transforming matrix `P`** such that

@@ -2,7 +2,7 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/csp_dist/csp_dist.cppm`
+Source: `src/csp_dist/csp_dist.cppm`, `src/csp_dist/csp_dist.cpp`
 
 Distributed finite-domain constraint satisfaction over [`nimblecas.taskdag`](taskdag.md) task graphs.
 While [`nimblecas.csp`](csp.md) provides in-process solvers (`backtracking_search`, `backtracking_search_fc`,
@@ -65,8 +65,9 @@ The module adheres strictly to the **honesty boundary** (Code Policy Rule 32):
 import nimblecas.csp_dist;
 ```
 
-Depends on [`core`](core.md) (`Result`, `MathError`, `Payload`), [`csp`](csp.md) (`Csp`, `WireCsp`, `as_csp`,
-`backtracking_search_fc`, `solution_count`, `prefix_count`, `prefix_assignment`, `restrict_prefix`, `holds`), and
+Depends on [`core`](core.md) (`Result`, `MathError`, `Payload`), [`byte_stream`](byte_stream.md),
+[`csp`](csp.md) (`Csp`, `WireCsp`, `as_csp`, `backtracking_search_fc`, `solution_count`, `prefix_count`,
+`prefix_assignment`, `restrict_prefix`, `holds`), [`task_batches`](task_batches.md), and
 [`taskdag`](taskdag.md) (`TaskGraph`, `TaskRegistry`, `Executor`).
 
 ## Operation identifiers and constants

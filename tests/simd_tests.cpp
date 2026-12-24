@@ -76,6 +76,28 @@ auto main() -> int {
                       t.expect(all_bit_equal(acc, acc_ref), std::format("horner_step n={}", n));
                   }
               })
+        .test("exp_into has a value for every argument",
+              [](TestContext& t) {
+                  constexpr double inf = std::numeric_limits<double>::infinity();
+                  // Seventeen values: the vector path takes sixteen and the scalar path one.
+                  const std::vector<double> x{-inf, -1e300, -1154.0, -800.0, -746.0, -745.2, -745.1, -740.0, -709.0,
+                                              709.0, 709.78, 709.79, 710.0, 800.0, 1e300, inf, -745.1};
+                  std::vector<double> y(x.size());
+                  simd::exp_into(x, y);
+                  for (const auto& [argument, value] : std::views::zip(x, y)) {
+                      const double expected = std::exp(argument);
+                      t.expect(value == expected || std::abs(value - expected) <= 5e-16 * expected + 5e-324,
+                               std::format("exp({}) = {} instead of {}", argument, value, expected));
+                      const std::array one{argument};
+                      std::array<double, 1> alone{};
+                      simd::exp_into(one, alone);
+                      t.expect(alone.front() == value, "the scalar path has the same bits");
+                  }
+                  const std::vector<double> undefined(9, std::numeric_limits<double>::quiet_NaN());
+                  std::vector<double> z(9);
+                  simd::exp_into(undefined, z);
+                  t.expect(std::ranges::all_of(z, [](double v) { return std::isnan(v); }), "NaN stays");
+              })
         .test("exp_into matches libm to ~1 ulp and is deterministic (double)",
               [](TestContext& t) {
                   // Dense sweep over the full useful exp domain, incl. ragged tails.

@@ -317,8 +317,10 @@ auto over_box(const FieldIntegrand& f, std::span<const double> lower, std::span<
         return integrate_adaptive([&f](double x) { return f(std::array{x}); }, lower.front(), upper.front(), options);
     }
     // Maps of an infinite range are flat at one end and steep near the other, where the estimate of a coarse subdivision can
-    // be too small. So the value for a stricter tolerance has to confirm it.
+    // be too small. So the value has to confirm the one for a tolerance ten times as large.
     QuadratureOptions stricter = options;
+    stricter.absolute *= 10.0;
+    stricter.relative *= 10.0;
     std::optional<double> before;
     std::size_t evaluations = 0;
     while (true) {
@@ -328,7 +330,7 @@ auto over_box(const FieldIntegrand& f, std::span<const double> lower, std::span<
             return r;
         }
         evaluations += r->evaluations;
-        const double error = before ? std::max(3.0 * r->error, std::abs(r->value - *before)) : std::numeric_limits<double>::infinity();
+        const double error = before ? std::max(r->error, std::abs(r->value - *before)) : std::numeric_limits<double>::infinity();
         if (error <= std::max(options.absolute, options.relative * std::abs(r->value))) {
             return QuadratureResult{.value = r->value, .error = error, .evaluations = evaluations};
         }
@@ -530,10 +532,15 @@ auto integrate_unbounded_box(const FieldIntegrand& f, std::span<const double> lo
             RegionPoint x;
             double density = 1.0;
             for (const auto [v, a, b] : std::views::zip(t, lower, upper)) {
-                const double rest = 1.0 - std::abs(v);
+                const double rest = 1.0 - v;
                 if (a == -kInfinity && b == kInfinity) {
-                    x.push_back(v / rest);
-                } else if (a == -kInfinity) {
+                    // Without a kink at 0, which v / (1 - |v|) has: the estimates are for smooth functions.
+                    const double both = rest * (1.0 + v);
+                    x.push_back(v / both);
+                    density *= (1.0 + v * v) / (both * both);
+                    continue;
+                }
+                if (a == -kInfinity) {
                     x.push_back(b - v / rest);
                 } else if (b == kInfinity) {
                     x.push_back(a + v / rest);

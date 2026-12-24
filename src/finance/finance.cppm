@@ -1405,30 +1405,40 @@ auto yield_disc(const Date& settlement, const Date& maturity, double price, doub
     return finite_result((redemption - price) / price / t);
 }
 
+namespace {
+// The days that a bill runs, 1 to 366.
+auto bill_days(const Date& settlement, const Date& maturity) -> Result<double> {
+    if (!on_calendar(settlement) || !on_calendar(maturity)) {
+        return make_error<double>(MathError::domain_error);
+    }
+    const std::int64_t days = maturity.serial - settlement.serial;
+    return days > 0 && days <= 366 ? Result<double>{static_cast<double>(days)} : make_error<double>(MathError::domain_error);
+}
+}  // namespace
+
 auto tbill_price(const Date& settlement, const Date& maturity, double discount_rate)
     -> Result<double> {
-    const double dsm = static_cast<double>(maturity.serial - settlement.serial);
-    if (!on_calendar(settlement) || !on_calendar(maturity) || dsm <= 0.0 || dsm > 366.0) { return make_error<double>(MathError::domain_error); }
-    return finite_result(100.0 * (1.0 - discount_rate * dsm / 360.0));  // actual/360 discount
+    return bill_days(settlement, maturity).and_then([&](double dsm) {
+        return finite_result(100.0 * (1.0 - discount_rate * dsm / 360.0));  // actual/360 discount
+    });
 }
 
 auto tbill_yield(const Date& settlement, const Date& maturity, double price) -> Result<double> {
-    const double dsm = static_cast<double>(maturity.serial - settlement.serial);
-    if (!on_calendar(settlement) || !on_calendar(maturity) || dsm <= 0.0 || dsm > 366.0 || price <= 0.0) {
-        return make_error<double>(MathError::domain_error);
-    }
-    return finite_result((100.0 - price) / price * 360.0 / dsm);
+    return bill_days(settlement, maturity).and_then([&](double dsm) {
+        return price <= 0.0 ? make_error<double>(MathError::domain_error)
+                            : finite_result((100.0 - price) / price * 360.0 / dsm);
+    });
 }
 
 auto tbill_eq(const Date& settlement, const Date& maturity, double discount_rate) -> Result<double> {
-    const double dsm = static_cast<double>(maturity.serial - settlement.serial);
-    if (!on_calendar(settlement) || !on_calendar(maturity) || dsm <= 0.0 || dsm > 366.0) { return make_error<double>(MathError::domain_error); }
     // Bond-equivalent yield. Excel's exact form is piecewise (>182 days uses a quadratic);
     // this uses the ≤182-day simple form, which diverges from Excel for longer bills — a
     // documented convention divergence (see docs/reference/finance.md).
-    const double den = 360.0 - discount_rate * dsm;
-    if (den == 0.0) { return make_error<double>(MathError::division_by_zero); }
-    return finite_result(365.0 * discount_rate / den);
+    return bill_days(settlement, maturity).and_then([&](double dsm) {
+        const double den = 360.0 - discount_rate * dsm;
+        return den == 0.0 ? make_error<double>(MathError::division_by_zero)
+                          : finite_result(365.0 * discount_rate / den);
+    });
 }
 
 // --- Swaps (numerical, discount-factor based) -------------------------------
