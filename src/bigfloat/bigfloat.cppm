@@ -77,6 +77,9 @@ public:
     [[nodiscard]] static auto from_string(std::string_view text, std::int64_t prec)
         -> Result<BigFloat>;
 
+    // m * 2^e rounded to `prec` bits.
+    [[nodiscard]] static auto from_parts(const BigInt& m, std::int64_t e, std::int64_t prec) -> Result<BigFloat>;
+
     // Re-round this value to a new precision (widen: exact; narrow: round-to-nearest-even).
     [[nodiscard]] auto with_precision(std::int64_t prec) const -> Result<BigFloat>;
 
@@ -91,6 +94,10 @@ public:
         }
         return mant_.is_negative() ? -1 : 1;
     }
+
+    // The odd mantissa m and the exponent e with *this == m * 2^e; 0 and 0 for zero.
+    [[nodiscard]] auto mantissa() const noexcept -> const BigInt& { return mant_; }
+    [[nodiscard]] auto exponent() const noexcept -> std::int64_t { return exp_; }
 
     // Nearest double (may overflow to +-inf / underflow to 0 for out-of-range exponents).
     [[nodiscard]] auto to_double() const -> double;
@@ -160,7 +167,6 @@ namespace {
 
 [[nodiscard]] auto bi_zero() -> BigInt { return BigInt::from_i64(0); }
 [[nodiscard]] auto bi_one() -> BigInt { return BigInt::from_i64(1); }
-[[nodiscard]] auto bi_two() -> BigInt { return BigInt::from_i64(2); }
 [[nodiscard]] auto bi_five() -> BigInt { return BigInt::from_i64(5); }
 [[nodiscard]] auto bi_ten() -> BigInt { return BigInt::from_i64(10); }
 
@@ -190,43 +196,13 @@ namespace {
     return std::strong_ordering::equal;
 }
 
-// floor(x / 2) for x >= 0 (2 is never zero, so divmod always yields a value).
-[[nodiscard]] auto bi_half(const BigInt& x) -> BigInt {
-    auto dm = x.divmod(bi_two());
-    return dm ? dm->first : bi_zero();
-}
+// floor(x / 2) for x >= 0.
+[[nodiscard]] auto bi_half(const BigInt& x) -> BigInt { return x.shifted_right(1); }
 
-// Least-significant bit of |x| (works for any sign: divmod truncates toward zero).
-[[nodiscard]] auto bi_is_odd(const BigInt& x) -> bool {
-    auto dm = x.divmod(bi_two());
-    return dm && !dm->second.is_zero();
-}
+// Least-significant bit of |x|.
+[[nodiscard]] auto bi_is_odd(const BigInt& x) -> bool { return !x.is_zero() && x.trailing_zeros() == 0; }
 
-// --- bit length, powers of two/five/ten, and shifts (all local to BigFloat) -----------
-
-// Number of significant bits of |x| (0 for x == 0): a binary search over the powers
-// 2^(2^i), so the number of big operations is logarithmic in the answer.
-[[nodiscard]] auto bit_length(const BigInt& x) -> std::int64_t {
-    BigInt v = x.abs();
-    if (v.is_zero()) {
-        return 0;
-    }
-    std::vector<BigInt> powers;
-    for (BigInt p = bi_two(); bi_cmp(p, v) != std::strong_ordering::greater; p = p.multiply(p)) {
-        powers.push_back(p);
-    }
-    std::int64_t k = 0;
-    std::int64_t step = std::int64_t{1} << static_cast<std::int64_t>(powers.size());
-    for (const BigInt& p : powers | std::views::reverse) {
-        step /= 2;
-        if (bi_cmp(p, v) != std::strong_ordering::greater) {
-            auto dm = v.divmod(p);
-            v = dm ? dm->first : bi_zero();
-            k += step;
-        }
-    }
-    return k + 1;
-}
+[[nodiscard]] auto bit_length(const BigInt& x) -> std::int64_t { return x.bit_length(); }
 
 // base^exp by exponentiation-by-squaring, using only BigInt::multiply.
 [[nodiscard]] auto bi_pow(BigInt base, std::uint64_t exp) -> BigInt {
@@ -243,28 +219,23 @@ namespace {
     return result;
 }
 
-[[nodiscard]] auto pow2(std::uint64_t k) -> BigInt { return bi_pow(bi_two(), k); }
+[[nodiscard]] auto pow2(std::uint64_t k) -> BigInt { return bi_one().shifted_left(k); }
 [[nodiscard]] auto pow5(std::uint64_t k) -> BigInt { return bi_pow(bi_five(), k); }
 [[nodiscard]] auto pow10(std::uint64_t k) -> BigInt { return bi_pow(bi_ten(), k); }
 
-// x * 2^k for k >= 0 (multiply by 2^k, per the module contract's shift_left helper).
+// x * 2^k for k >= 0.
 [[nodiscard]] auto shift_left(const BigInt& x, std::int64_t k) -> BigInt {
     assert(k >= 0 && "shift_left with negative amount");
-    return x.multiply(pow2(static_cast<std::uint64_t>(k)));
+    return x.shifted_left(static_cast<std::uint64_t>(k));
+}
+// x / 2^k and the rest for x >= 0.
+[[nodiscard]] auto split(const BigInt& x, std::uint64_t k) -> std::pair<BigInt, BigInt> {
+    BigInt above = x.shifted_right(k);
+    BigInt below = x.subtract(above.shifted_left(k));
+    return {std::move(above), std::move(below)};
 }
 
-// --- BigInt <-> int64 and integer square root -----------------------------------------
-
-// Exact conversion for a BigInt already known to fit in an int64 (via to_string).
-[[nodiscard]] auto bigint_to_i64(const BigInt& x) -> std::optional<std::int64_t> {
-    const std::string s = x.to_string();
-    std::int64_t out = 0;
-    const auto res = parse_number(s, out);
-    if (res.ec != std::errc{} || res.length != s.size()) {
-        return std::nullopt;
-    }
-    return out;
-}
+// --- integer square root -----------------------------------------
 
 // floor(sqrt(n)) for n >= 0 via integer Newton iteration (all BigInt arithmetic).
 [[nodiscard]] auto isqrt(const BigInt& n) -> BigInt {
@@ -314,9 +285,7 @@ auto BigFloat::normalize(const BigInt& m, std::int64_t e, std::int64_t prec, boo
         // Discard the low s bits with round-to-nearest, ties-to-even. rem holds every
         // discarded bit exactly; `sticky` adds sub-LSB content strictly below the round bit.
         const std::int64_t s = b - prec;
-        auto dm = mag.divmod(pow2(static_cast<std::uint64_t>(s)));
-        BigInt q = dm ? dm->first : bi_zero();   // mag >> s
-        const BigInt r = dm ? dm->second : bi_zero();  // low s bits
+        auto [q, r] = split(mag, static_cast<std::uint64_t>(s));
         const BigInt half = pow2(static_cast<std::uint64_t>(s - 1));
         const auto c = bi_cmp(r, half);
         bool round_up = false;
@@ -335,16 +304,11 @@ auto BigFloat::normalize(const BigInt& m, std::int64_t e, std::int64_t prec, boo
     }
     // Absorb trailing zero bits into the exponent so the mantissa is the minimal odd form
     // (a rounding carry to a power of two collapses here to mantissa 1 with a raised exp).
-    for (;;) {
-        auto dm = mag.divmod(bi_two());
-        if (!dm || !dm->second.is_zero() || dm->first.is_zero()) {
-            break;  // odd (or fully reduced): canonical
-        }
-        mag = dm->first;
-        if (e == std::numeric_limits<std::int64_t>::max()) {
-            break;  // refuse to overflow the exponent; leaving a trailing zero is still correct
-        }
-        ++e;
+    // Not beyond the largest exponent: leaving a trailing zero is still correct.
+    const std::int64_t zeros = mag.trailing_zeros();
+    if (std::int64_t raised = 0; !add_ov(e, zeros, raised)) {
+        mag = mag.shifted_right(static_cast<std::uint64_t>(zeros));
+        e = raised;
     }
     return BigFloat{neg ? mag.negate() : mag, e, prec};
 }
@@ -505,6 +469,10 @@ auto BigFloat::from_string(std::string_view text, std::int64_t prec) -> Result<B
     return ratio(n_int, pow5(static_cast<std::uint64_t>(-p)), p, prec);
 }
 
+auto BigFloat::from_parts(const BigInt& m, std::int64_t e, std::int64_t prec) -> Result<BigFloat> {
+    return prec > 0 ? normalize(m, e, prec, false) : make_error<BigFloat>(MathError::domain_error);
+}
+
 auto BigFloat::with_precision(std::int64_t prec) const -> Result<BigFloat> {
     if (prec <= 0) {
         return make_error<BigFloat>(MathError::domain_error);
@@ -535,16 +503,15 @@ auto BigFloat::to_double() const -> double {
     const std::int64_t s = std::max({b - 53, -1074 - exp_, std::int64_t{0}});
     BigInt top = mag;
     if (s > 0) {
-        auto dm = mag.divmod(pow2(static_cast<std::uint64_t>(s)));
-        top = dm ? dm->first : bi_zero();
-        const BigInt rem = dm ? dm->second : bi_zero();
+        auto [above, rem] = split(mag, static_cast<std::uint64_t>(s));
+        top = std::move(above);
         const auto cmp = bi_cmp(rem, pow2(static_cast<std::uint64_t>(s - 1)));
         if (cmp == std::strong_ordering::greater ||
             (cmp == std::strong_ordering::equal && bi_is_odd(top))) {
             top = top.add(bi_one());  // may carry to 2^53, still an exact double
         }
     }
-    const auto ti = bigint_to_i64(top);  // <= 2^53
+    const auto ti = top.to_i64();  // <= 2^53
     const double value = std::ldexp(ti ? static_cast<double>(*ti) : 0.0,
                                     static_cast<int>(exp_ + s));
     return neg ? -value : value;
@@ -562,9 +529,7 @@ auto BigFloat::to_string(std::size_t decimal_digits) const -> std::string {
         scaled = num.multiply(pow2(static_cast<std::uint64_t>(exp_)));  // exact
     } else {
         const auto k = static_cast<std::uint64_t>(-(exp_ + 1)) + 1U;  // = -exp_, overflow-safe
-        auto dm = num.divmod(pow2(k));
-        BigInt q = dm ? dm->first : bi_zero();
-        const BigInt r = dm ? dm->second : bi_zero();
+        auto [q, r] = split(num, k);
         const BigInt half = pow2(k - 1);
         const auto c = bi_cmp(r, half);
         if (c == std::strong_ordering::greater ||

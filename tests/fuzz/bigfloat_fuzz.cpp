@@ -343,6 +343,18 @@ auto floats() -> fuzz::Domain<BigFloat> {
     }};
 }
 
+// The parts of a number make it again, and m 2^e from any parts is what the exact number rounds to.
+auto parts(const BigFloat& a, const BigInt& m, std::int64_t e, std::int64_t prec) -> fuzz::Verdict {
+    if (value(a) != BigRational::from_bigint(a.mantissa()).multiply(two_to(a.exponent())) || (!a.is_zero() && a.mantissa().trailing_zeros() != 0)) {
+        return "not the odd mantissa and its exponent";
+    }
+    if (BigFloat::from_parts(a.mantissa(), a.exponent(), a.precision()) != a) {
+        return "the parts do not make the number";
+    }
+    const auto whole = BigFloat::from_bigint(m, prec);
+    return holds(BigFloat::from_parts(m, e, prec).transform([](const BigFloat& v) { return value(v); }) == whole.transform([e](const BigFloat& v) { return value(v).multiply(two_to(e)); }), "m 2^e");
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -384,6 +396,7 @@ auto main() -> int {
         .law("root", root, f, prec)
         .law("construction", construction, fuzz::coefficients(), fuzz::big_integers(5), doubles,
              prec)
+        .law("parts", parts, f, fuzz::big_integers(40), fuzz::integers(-300, 300), prec)
         .law("no_precision", no_precision, f,
              fuzz::one_of(std::vector<std::int64_t>{
                  0, -1, std::numeric_limits<std::int64_t>::min()}))

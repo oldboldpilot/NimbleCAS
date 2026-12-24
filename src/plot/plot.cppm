@@ -67,6 +67,11 @@ enum class ScaleKind : std::uint8_t { linear, logarithmic, date };
 // minutes. domain_error for a span under one minute or dates beyond the years -9999 to 9999.
 [[nodiscard]] auto date_ticks(double lo, double hi, std::size_t target = 6) -> Result<std::vector<Tick>>;
 
+// The days since 1970-01-01 at "2026-12-23", "2026-12-23 18:30" or "2026-12-23 18:30:15": what an axis of dates and the
+// charts over time take. domain_error for a day that is none, and syntax_error for other text. A year has four digits.
+[[nodiscard]] auto day_number(std::string_view date) -> Result<double>;
+[[nodiscard]] auto day_numbers(std::span<const std::string> dates) -> Result<std::vector<double>>;
+
 // --- Colour maps -------------------------------------------------------------
 
 // "viridis", "magma", "inferno", "plasma" (perceptually uniform, from the control points published
@@ -142,7 +147,9 @@ struct Grid {
                                std::size_t rows = 101) -> Result<Grid>;
 using Segment = std::array<graphics::Point, 2>;
 // Marching squares, the two crossings of a saddle cell chosen by the value of the bilinear
-// interpolant at its saddle point. A point counts as above when its value is at least the level.
+// interpolant at its saddle point. A point counts as above when its value is at least the level, and a
+// value that differs from the level by rounding alone, 1e-12 of the differences to the points around it, as equal to it:
+// so the lines do not depend on the last bits of the values. A piece without length is left out.
 // Cells with a corner that is not finite are skipped. domain_error for a grid with a side outside
 // 2 to kMaxGrid (401) or with values of the wrong count.
 [[nodiscard]] auto contour_lines(const Grid& grid, double level) -> Result<std::vector<Segment>>;
@@ -392,5 +399,7 @@ namespace nimblecas::plot {
 
 // Shared by the implementation units.
 [[nodiscard]] auto usable(double v) -> bool;  // finite and at most 1e300 in magnitude
+// The grid with the values that differ from one of the levels, which ascend, by rounding alone put on it. For a sound grid.
+[[nodiscard]] auto settled(Grid grid, std::span<const double> levels) -> Grid;
 
 }  // namespace nimblecas::plot
