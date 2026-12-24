@@ -42,6 +42,7 @@ struct NevanlinnaPick {
     std::size_t degree = 0;  // its degree when unique: the rank of the Pick matrix
 };
 // Pick's theorem: whether the points can be sent to the values by a function of the disc into itself, and when the solution is unique.
+// Decided within rounding. nimblecas.schur_interpolation decides it exactly for rational data, and has the functions themselves.
 [[nodiscard]] auto nevanlinna_pick(std::span<const std::complex<double>> points, std::span<const std::complex<double>> values) -> Result<NevanlinnaPick>;
 
 }  // namespace nimblecas

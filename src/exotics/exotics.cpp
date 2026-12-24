@@ -159,6 +159,25 @@ auto crr_binomial_discrete_div(const OptionSpec& spec, int steps, Exercise exerc
     return lattice_price(spec.with_spot(escrowed_spot).with_dividend(0.0), steps, exercise, later);
 }
 
+namespace {
+
+// The value of 1 paid when the logarithm of the price, with drift nu a year, first moves by h, if
+// that is within T: the integral of exp(-r t) over the density of that time. In v = 1/sqrt(t) the
+// integrand is smooth and falls like exp(-(h v / vol)^2 / 2).
+[[nodiscard]] auto cash_at_hit(double h, double nu, double vol, double r, double T) -> Result<double> {
+    const auto density = [=](double v) {
+        const double t = 1.0 / (v * v);
+        const double z = (h - nu * t) / (vol * std::sqrt(t));
+        return 2.0 * std::abs(h) / vol * std::exp(-r * t - 0.5 * z * z) / std::sqrt(2.0 * std::numbers::pi);
+    };
+    const double from = 1.0 / std::sqrt(T);
+    return integrate_adaptive(density, from, std::numeric_limits<double>::infinity(),
+                              {.breakpoints = {from + vol / std::abs(h), from + 4.0 * vol / std::abs(h)}})
+        .transform([](const QuadratureResult& q) { return q.value; });
+}
+
+}  // namespace
+
 auto barrier_analytic(const OptionSpec& spec, double barrier, Barrier side, bool knock_in,
                       double rebate) -> Result<double> {
     const double S = spec.spot;
@@ -183,7 +202,8 @@ auto barrier_analytic(const OptionSpec& spec, double barrier, Barrier side, bool
     const double sqrtT = std::sqrt(T);
     const double sst = sig * sqrtT;
     const double mu = (b - 0.5 * sig * sig) / (sig * sig);
-    const double lam = std::sqrt(std::max(mu * mu + 2.0 * r / (sig * sig), 0.0));
+    const double lam2 = mu * mu + 2.0 * r / (sig * sig);
+    const double lam = std::sqrt(std::max(lam2, 0.0));
     const double hs = H / S;
 
     const double x1 = std::log(S / K) / sst + (1.0 + mu) * sst;
@@ -207,8 +227,11 @@ auto barrier_analytic(const OptionSpec& spec, double barrier, Barrier side, bool
                      phi * K * dr * p2mu * norm_cdf(eta * y2 - eta * sst);
     const double E = rebate * dr *
                      (norm_cdf(eta * x2 - eta * sst) - p2mu * norm_cdf(eta * y2 - eta * sst));
-    const double F = rebate * (std::pow(hs, mu + lam) * norm_cdf(eta * z) +
-                               std::pow(hs, mu - lam) * norm_cdf(eta * z - 2.0 * eta * lam * sst));
+    // At a very negative rate lam is imaginary, and the value of the cash comes from the integral.
+    const double F = rebate == 0.0 || knock_in ? 0.0
+                     : lam2 < 0.0 ? rebate * cash_at_hit(std::log(hs), b - 0.5 * sig * sig, sig, r, T).value_or(std::numeric_limits<double>::quiet_NaN())
+                                  : rebate * (std::pow(hs, mu + lam) * norm_cdf(eta * z) +
+                                       std::pow(hs, mu - lam) * norm_cdf(eta * z - 2.0 * eta * lam * sst));
 
     const bool kge = K >= H;  // strike at or above the barrier
     double value = 0.0;
@@ -237,28 +260,18 @@ auto barrier_analytic(const OptionSpec& spec, double barrier, Barrier side, bool
         // would pass a NaN straight through (NaN<0 is false), so refuse on the railway (Rule 32).
         return make_error<double>(MathError::overflow);
     }
-    return std::max(value, 0.0);
+    return rebate < 0.0 ? value : std::max(value, 0.0);
 }
 
-auto lookback_price(const OptionSpec& spec, double running_extremum) -> Result<double> {
+namespace {
+
+// The closed form for the extremum m and a cost of carry b that is not 0.
+[[nodiscard]] auto lookback_with_carry(const OptionSpec& spec, double m, double b) -> double {
     const double S = spec.spot;
     const double r = spec.rate;
     const double sig = spec.volatility;
     const double T = spec.time_to_expiry;
-    if (!usable(spec.with_strike(1.0)) || !std::isfinite(running_extremum)) {
-        return make_error<double>(MathError::domain_error);
-    }
-    const double b = r - spec.dividend_yield;
-    if (std::abs(b) < 1e-8) {
-        // Removable singularity of the sig^2/(2b) term; the b -> 0 limit is // deferred:.
-        return make_error<double>(MathError::domain_error);
-    }
     const bool call = spec.type == OptionType::call;
-    double m = running_extremum;
-    if (m <= 0.0) { m = S; }  // fresh lookback: extremum starts at the current spot
-    if (call && m > S) { return make_error<double>(MathError::domain_error); }
-    if (!call && m < S) { return make_error<double>(MathError::domain_error); }
-
     const double sqrtT = std::sqrt(T);
     const double sst = sig * sqrtT;
     const double dq = std::exp((b - r) * T);
@@ -269,27 +282,48 @@ auto lookback_price(const OptionSpec& spec, double running_extremum) -> Result<d
     if (call) {
         const double a1 = (std::log(S / m) + (b + 0.5 * sig * sig) * T) / sst;
         const double a2 = a1 - sst;
-        const double value = S * dq * norm_cdf(a1) - m * dr * norm_cdf(a2) +
-                             S * dr * coeff *
-                                 (std::pow(S / m, power) * norm_cdf(-a1 + 2.0 * b * sqrtT / sig) -
-                                  std::exp(b * T) * norm_cdf(-a1));
-        if (!std::isfinite(value)) {
-            // Small vol / adverse carry overflows (S/m)^power while a companion norm_cdf
-            // underflows to 0 (inf*0 = NaN); refuse rather than leak the NaN through std::max.
-            return make_error<double>(MathError::overflow);
-        }
-        return std::max(value, 0.0);
+        return S * dq * norm_cdf(a1) - m * dr * norm_cdf(a2) +
+               S * dr * coeff *
+                   (std::pow(S / m, power) * norm_cdf(-a1 + 2.0 * b * sqrtT / sig) -
+                    std::exp(b * T) * norm_cdf(-a1));
     }
     const double b1 = (std::log(S / m) + (b + 0.5 * sig * sig) * T) / sst;
     const double b2 = b1 - sst;
-    const double value = m * dr * norm_cdf(-b2) - S * dq * norm_cdf(-b1) +
-                         S * dr * coeff *
-                             (-std::pow(S / m, power) * norm_cdf(b1 - 2.0 * b * sqrtT / sig) +
-                              std::exp(b * T) * norm_cdf(b1));
-    if (!std::isfinite(value)) {
-        return make_error<double>(MathError::overflow);
+    return m * dr * norm_cdf(-b2) - S * dq * norm_cdf(-b1) +
+           S * dr * coeff *
+               (-std::pow(S / m, power) * norm_cdf(b1 - 2.0 * b * sqrtT / sig) +
+                std::exp(b * T) * norm_cdf(b1));
+}
+
+}  // namespace
+
+auto lookback_price(const OptionSpec& spec, double running_extremum) -> Result<double> {
+    const double m = running_extremum <= 0.0 ? spec.spot : running_extremum;  // 0: starts at the current spot
+    const bool call = spec.type == OptionType::call;
+    if (!usable(spec.with_strike(1.0)) || !std::isfinite(m) || (call ? m > spec.spot : m < spec.spot)) {
+        return make_error<double>(MathError::domain_error);
     }
-    return std::max(value, 0.0);
+    const double b = spec.rate - spec.dividend_yield;
+    const double sig = spec.volatility;
+    const double T = spec.time_to_expiry;
+    // The formula divides by b, though the value is smooth there. Near b = 0 the value is that of the
+    // polynomial through the values at six b around 0, a fraction of the scale on which it changes.
+    const double scale = std::min({sig / std::sqrt(T), 1.0 / T, sig * sig / (1.0 + std::abs(std::log(spec.spot / m)))});
+    const double h = 0.004 * scale;
+    double value = 0.0;
+    if (std::abs(b) < h) {
+        constexpr std::array nodes{-3.0, -2.0, -1.0, 1.0, 2.0, 3.0};
+        for (const double node : nodes) {
+            const double weight = std::ranges::fold_left(nodes, 1.0, [&](double w, double other) {
+                return other == node ? w : w * (b / h - other) / (node - other);
+            });
+            value += weight * lookback_with_carry(spec, m, node * h);
+        }
+    } else {
+        value = lookback_with_carry(spec, m, b);
+    }
+    // A small volatility with a large carry overflows the power of S/m.
+    return finite_price(value).transform([](double v) { return std::max(v, 0.0); });
 }
 
 auto fd_pde_price(const OptionSpec& spec, int n_space, int n_time, Exercise exercise)
