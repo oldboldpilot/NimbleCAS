@@ -105,7 +105,10 @@ auto refusals(TestContext& t) -> void {
     t.expect(path_signature(Points{}, 2) == bad && path_signature(Points{{}}, 2) == bad && path_signature(path({{"1"}, {"1", "2"}}), 2) == bad, "points");
     t.expect(TensorSeries::unit(17, 1) == large && TensorSeries::unit(2, 13) == large && TensorSeries::unit(16, 5) == large, "sizes");
     t.expect(TensorSeries::make(2, 1, {{{2}, q("1")}}) == bad && TensorSeries::make(2, 1, {{{0, 0}, q("1")}}) == bad, "words");
-    t.expect(TensorSeries::unit(2, 2)->exponential() == bad && TensorSeries::make(2, 2, {})->inverse() == bad && TensorSeries::make(2, 2, {})->logarithm() == bad, "constants");
+    t.expect_that(zip_results(TensorSeries::unit(2, 2), TensorSeries::make(2, 2, {})), [&](const auto& made) {
+        const auto& [first, second] = made;
+        return first.exponential() == bad && second.inverse() == bad && second.logarithm() == bad;
+    }, "constants");
     const RoughEquation root{.variables = {"y"}, .fields = {{e("ln(y)")}}};
     t.expect(!solve_rough_equation(root, std::vector<double>{-1.0}, path({{"0"}, {"1"}}), {}), "a field that is not defined there");
     t.expect(!solve_rough_equation(root, std::vector<double>{1.0}, path({{"0"}, {"1"}}), {.depth = 2, .window = 0}), "no window");

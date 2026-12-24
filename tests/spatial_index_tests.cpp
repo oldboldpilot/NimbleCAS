@@ -45,7 +45,9 @@ auto main() -> int {
                       }, "how many");
                       t.expect(!KdTree::make({{1, 2}, {1}}) && !KdTree::make({{}}) && !KdTree::make({{kNaN}}) && !tree.nearest({1}) && !tree.within_distance({1, 1}, -1) && !tree.within({.low = {0, 0}, .high = {kInfinity, 1}}), "refused");
                   });
-                  t.expect_that(KdTree::make({})->nearest({1, 2, 3}), [&](const auto& value) { return value.empty(); }, "no points");
+                  t.with(KdTree::make({}), "make gives a value", [&](const auto& got) {
+                      t.expect_that(got.nearest({1, 2, 3}), [&](const auto& value) { return value.empty(); }, "no points");
+                  });
               })
         .test("counting",
               [](TestContext& t) {

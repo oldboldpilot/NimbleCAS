@@ -222,7 +222,9 @@ auto main() -> int {
         .test("limits",
               [](TestContext& t) {
                   constexpr std::size_t kHuge = std::numeric_limits<std::size_t>::max();
-                  t.expect(!DisjointSets::make(kHuge) && !FenwickTree::make(kHuge) && FenwickTree::make(3)->prefix_sum(3) == 0, "elements");
+                  t.expect_that(FenwickTree::make(3), [&](const auto& value) {
+                      return !DisjointSets::make(kHuge) && !FenwickTree::make(kHuge) && value.prefix_sum(3) == 0;
+                  }, "elements");
                   // 57.5e9 bits, more than 32 bits count.
                   t.expect(bloom_plan(4'000'000'000, 0.001).has_value() == (sizeof(std::size_t) > 4), "plan");
                   t.expect(!BloomFilter<int>::make({.bits = kHuge, .hashes = 1}) && !BloomFilter<int>::make({.bits = 1, .hashes = kHuge}), "filter");

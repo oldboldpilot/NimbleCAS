@@ -87,7 +87,7 @@ auto main() -> int {
                   t.with(Montgomery::make(2305843009213693951), "make gives a value", [&](const auto& field) {
                       t.expect(field.power(3, 2305843009213693950) == 1 && field.decode(field.multiply(field.encode(1ULL << 60), field.encode(4))) == 2, "modulo 2^61 - 1");
                   });
-                  t.expect(!Montgomery::make(10) && Montgomery::make(1)->power(5, 5) == 0, "modulus");
+                  t.expect_that(Montgomery::make(1), [&](const auto& value) { return !Montgomery::make(10) && value.power(5, 5) == 0; }, "modulus");
               })
         .test("addition chains",
               [](TestContext& t) {

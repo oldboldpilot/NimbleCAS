@@ -331,13 +331,13 @@ auto main() -> int {
                   // The literals are the doubles nearest to the decimal values they spell.
                   const auto ten30 = BigInt::from_u64(10).pow(30);
                   const auto one = BigInt::from_u64(1);
-                  t.expect(BigRational::make(one, ten30)->to_double() == 1e-30, "10^-30");
+                  t.expect_that(BigRational::make(one, ten30), [&](const auto& value) { return value.to_double() == 1e-30; }, "10^-30");
                   t.expect(BigRational::from_bigint(BigInt::from_u64(10).pow(400)).to_double() ==
                                std::numeric_limits<double>::infinity(),
                            "10^400 is infinite");
-                  t.expect(BigRational::make(one, BigInt::from_u64(2).pow(1074))->to_double() ==
-                               std::numeric_limits<double>::denorm_min(),
-                           "the smallest subnormal");
+                  t.expect_that(BigRational::make(one, BigInt::from_u64(2).pow(1074)), [&](const auto& value) {
+                      return value.to_double() == std::numeric_limits<double>::denorm_min();
+                  }, "the smallest subnormal");
                   // 2^53 + 1 is halfway between two doubles; the excess rounds it up.
                   const auto above = BigRational::make(
                       BigInt::from_u64((1ULL << 53U) + 1).multiply(ten30).add(one), ten30);

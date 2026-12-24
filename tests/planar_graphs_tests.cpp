@@ -100,7 +100,7 @@ auto genus(TestContext& t) -> void {
                 around[v].push_back(id.at({v, (v + d) % 5}));
             }
         }
-        t.expect(faces(k5, around)->size() == 5 && rotation_genus(k5, around) == std::size_t{1}, "K5 on the torus");
+        t.expect_that(faces(k5, around), [&](const auto& value) { return value.size() == 5 && rotation_genus(k5, around) == std::size_t{1}; }, "K5 on the torus");
     });
     t.expect(rotation_genus(graph(3, {}), Rotation(3)) == std::size_t{0} && rotation_genus(Graph{}, {}) == std::size_t{0}, "no edges");
 }

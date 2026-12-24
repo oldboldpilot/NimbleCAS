@@ -427,7 +427,9 @@ auto models(TestContext& t) -> void {
     int apart = 0;
     for (std::uint64_t seed = 0; seed < 1000; ++seed) {
         t.with(random_regular_graph(6, 2, seed), "random_regular_graph gives a value", [&](const auto& value) {
-            apart += connected_components(value)->count == 2 ? 1 : 0;
+            t.with(connected_components(value), "connected_components gives a value", [&](const auto& got) {
+                apart += got.count == 2 ? 1 : 0;
+            });
         });
     }
     t.expect(apart > 143 - 55 && apart < 143 + 55, "two triangles one time in seven");
@@ -444,7 +446,9 @@ auto moving(TestContext& t) -> void {
                 t.expect_eq(first.length, 58, "corner to corner");
                 const auto before = planner.expansions();
                 t.expect(planner.set_weight(first.edges.at(5), std::nullopt).has_value(), "an edge is closed");
-                t.expect_eq(planner.route()->length, 58, "there is another way");
+                t.with(planner.route(), "route gives a value", [&](const auto& value) {
+                    t.expect_eq(value.length, 58, "there is another way");
+                });
                 t.expect(planner.expansions() - before < 100, "found with little work");
             });
             t.expect(refused(planner.set_weight(0, 0), MathError::domain_error), "a weight of 0");
@@ -452,7 +456,8 @@ auto moving(TestContext& t) -> void {
     });
     t.with(RoutePlanner::make(graph(2, {{0, 1}}), 0, 1), "make gives a value", [&](auto cut) {
         t.expect(cut.set_weight(0, std::nullopt).has_value() && !cut.route(), "no way left");
-        t.expect(cut.set_weight(0, 7).has_value() && cut.route()->length == 7, "open again");
+        t.expect(cut.set_weight(0, 7).has_value(), "open again");
+        t.expect_that(cut.route(), [](const auto& route) { return route.length == 7; }, "open again");
     });
 
     // To and fro over a long edge: what the moves add up to must not overflow.

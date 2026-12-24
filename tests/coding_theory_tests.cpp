@@ -42,7 +42,9 @@ auto main() -> int {
                           t.expect(code.dimension() == 2 && code.generator() == std::vector<Word>{{1, 0, 1, 1}, {0, 1, 0, 1}} && code.dual().dual() == code && code.minimum_distance() == 2U, "the third word is a sum");
                           t.expect(code.encode(Word{1, 1}) == Word{1, 1, 1, 0} && code.message_of(Word{1, 1, 1, 0}) == Word{1, 1} && !code.message_of(Word{1, 0, 0, 0}) && code.contains(Word{1, 0, 0, 0}) == false && !code.contains(Word{2, 0, 0, 0}), "words");
                       });
-                      t.expect(!LinearCode::make(two, 0, {}) && !LinearCode::make(two, 2, {{0, 2}}) && !LinearCode::make(two, 2, {{0}}) && !LinearCode::make(two, 5000, {}) && !LinearCode::make(two, 3, {})->minimum_distance(), "refused");
+                      t.expect_that(LinearCode::make(two, 3, {}), [&](const auto& value) {
+                          return !LinearCode::make(two, 0, {}) && !LinearCode::make(two, 2, {{0, 2}}) && !LinearCode::make(two, 2, {{0}}) && !LinearCode::make(two, 5000, {}) && !value.minimum_distance();
+                      }, "refused");
                   });
                   t.expect(hamming_distance(Word{1, 2, 3}, Word{1, 3, 2}) == 2U && !hamming_distance(Word{1}, Word{}), "distance");
               })
@@ -52,7 +54,9 @@ auto main() -> int {
                       t.expect_that(hamming.extended(), [&](const auto& value) {
                           return hamming.length() == 7 && hamming.dimension() == 4 && weights(hamming) == Weights{{0, 1}, {3, 7}, {4, 7}, {7, 1}} && weights(value) == Weights{{0, 1}, {4, 14}, {8, 1}};
                       }, "[7, 4, 3]");
-                      t.expect(weights(hamming.dual()) == Weights{{0, 1}, {4, 7}} && SyndromeDecoder::make(hamming)->covering_radius() == 1, "its dual");
+                      t.expect_that(SyndromeDecoder::make(hamming), [&](const auto& value) {
+                          return weights(hamming.dual()) == Weights{{0, 1}, {4, 7}} && value.covering_radius() == 1;
+                      }, "its dual");
                   });
                   t.with(hamming_code(4, 2), "hamming_code gives a value", [&](const auto& quaternary) {
                       t.expect(quaternary.length() == 5 && quaternary.dimension() == 3 && quaternary.minimum_distance() == 3U && quaternary.dual().minimum_distance() == 4U, "[5, 3, 3] over GF(4)");
@@ -65,7 +69,9 @@ auto main() -> int {
                               return weights(extended) == Weights{{0, 1}, {8, 759}, {12, 2576}, {16, 759}, {24, 1}} && extended.dual() == extended && first.minimum_distance() == 7U && second.dimension() == 11;
                           }, "[24, 12, 8]");
                       });
-                      t.expect(SyndromeDecoder::make(golay)->covering_radius() == 3 && hamming_bound(2, 23, 7) == big(4096), "it is perfect");
+                      t.expect_that(SyndromeDecoder::make(golay), [&](const auto& value) {
+                          return value.covering_radius() == 3 && hamming_bound(2, 23, 7) == big(4096);
+                      }, "it is perfect");
                   });
                   t.with(golay_code_ternary(), "golay_code_ternary gives a value", [&](const auto& ternary) {
                       t.expect(ternary.dimension() == 6 && weights(ternary) == Weights{{0, 1}, {5, 132}, {6, 132}, {8, 330}, {9, 110}, {11, 24}} && hamming_bound(3, 11, 5) == big(729), "[11, 6, 5]");
@@ -97,7 +103,7 @@ auto main() -> int {
                   });
                   // (n, d, k) from the table of primitive codes of Lin and Costello.
                   for (const auto& [n, d, k] : std::vector<std::array<std::size_t, 3>>{{31, 5, 21}, {31, 7, 16}, {31, 11, 11}, {31, 15, 6}, {63, 7, 45}, {63, 21, 18}, {255, 37, 131}}) {
-                      t.expect(BchCode::make(2, n, d)->dimension() == k, std::format("{} {}", n, d));
+                      t.expect_that(BchCode::make(2, n, d), [&](const auto& value) { return value.dimension() == k; }, std::format("{} {}", n, d));
                   }
                   t.expect(!BchCode::make(2, 14, 3) && !BchCode::make(2, 15, 1) && !BchCode::make(2, 15, 16) && !BchCode::make(2, 37, 3), "refused");
               })

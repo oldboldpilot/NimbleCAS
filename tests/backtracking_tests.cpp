@@ -54,7 +54,7 @@ auto general(TestContext& t) -> void {
     t.with(backtrack(permutations(3), {.nodes = 15}), "backtrack gives a value", [&](const auto& cut) {
         t.expect(cut.stop == SearchStop::budget_spent && cut.count == 5, "one node short");
     });
-    t.expect(backtrack(permutations(3), {.nodes = 16})->stop == SearchStop::exhausted, "just enough");
+    t.expect_that(backtrack(permutations(3), {.nodes = 16}), [&](const auto& value) { return value.stop == SearchStop::exhausted; }, "just enough");
     t.with(backtrack(permutations(7), {.keep = false}), "backtrack gives a value", [&](const auto& counted) {
         t.expect(counted.count == 5040 && counted.solutions.empty(), "counting only");
     });

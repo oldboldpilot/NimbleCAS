@@ -69,7 +69,7 @@ auto main() -> int {
         const PolyMatrix d = polys(2, 2, {{0, 1}, {}, {}, {-1, 1}});  // diag(x, x - 1)
         const auto s = polynomial_smith_form(d);
         t.expect(s && s->form == polys(2, 2, {{1}, {}, {}, {0, -1, 1}}), "diag(1, x^2 - x)");
-        t.expect(s && *s->left.times(d)->times(s->right) == s->form, "Smith certificate");
+        t.expect_that(s, [&](const auto& got) { return got.left.times(d).transform([&](const auto& value) { return *value.times(got.right) == got.form; }).value_or(false); }, "Smith certificate");
         t.expect(s && *s->left.is_unimodular() && *s->right.is_unimodular(), "unimodular");
         t.expect(!*d.is_unimodular(), "diag(x, x - 1) is not");
 
@@ -166,15 +166,15 @@ auto main() -> int {
         const PolyMatrix x = polys(2, 2, {{0, 1}, {}, {}, {-1, 1}});
         const PolyMatrix y = polys(2, 2, {{1}, {}, {}, {0, -1, 1}});
         const auto p = polynomial_equivalence(x, y);
-        t.expect(p && *p && *(*p)->left.times(x)->times((*p)->right) == y, "polynomial");
+        t.expect_that(p, [&](const auto& got) { return got && *(got)->left.times(x)->times((got)->right) == y; }, "polynomial");
     });
 
     suite.test("pencils", [](TestContext& t) {
         const auto check = [&](const BigMatrix& a, const BigMatrix& b, const KroneckerForm& k) {
-            t.expect(product(product(k.left, a), k.right) == k.a &&
-                         product(product(k.left, b), k.right) == k.b &&
-                         !k.left.determinant()->is_zero() && !k.right.determinant()->is_zero(),
-                     "certificate");
+            t.expect_that(zip_results(k.left.determinant(), k.right.determinant()), [&](const auto& made) {
+                const auto& [first, second] = made;
+                return product(product(k.left, a), k.right) == k.a && product(product(k.left, b), k.right) == k.b && !first.is_zero() && !second.is_zero();
+            }, "certificate");
         };
         const BigMatrix a = big({{0, 1}});
         const BigMatrix b = big({{1, 0}});

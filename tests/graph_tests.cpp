@@ -64,8 +64,10 @@ auto values(TestContext& t) -> void {
 auto structure(TestContext& t) -> void {
     // Two triangles 0-1-2 and 3-4-5 joined by the edge 2-3, and an isolated vertex 6.
     const Graph g = undirected(7, {{0, 1}, {1, 2}, {2, 0}, {2, 3}, {3, 4}, {4, 5}, {5, 3}});
-    t.expect_eq(connected_components(g)->label, std::vector<std::size_t>{0, 0, 0, 0, 0, 0, 1},
-                "components");
+    t.with(connected_components(g), "connected_components gives a value", [&](const auto& value) {
+        t.expect_eq(value.label, std::vector<std::size_t>{0, 0, 0, 0, 0, 0, 1},
+                    "components");
+    });
     t.with(cut_structure(g), "cut_structure gives a value", [&](const auto& value) {
         t.expect_eq(value.bridges, Ids{3}, "bridge");
     });
@@ -381,7 +383,9 @@ auto long_paths(TestContext& t) -> void {
     t.with(path_graph(kLength), "path_graph gives a value", [&](const Graph& g) {
         std::vector<Edge> arcs(g.edges().begin(), g.edges().end());
         const Graph d = directed(kLength, std::move(arcs));
-        t.expect_eq(connected_components(g)->count, 1U, "components");
+        t.with(connected_components(g), "connected_components gives a value", [&](const auto& value) {
+            t.expect_eq(value.count, 1U, "components");
+        });
         t.with(strongly_connected_components(d), "strongly_connected_components gives a value", [&](const auto& value) {
             t.expect_eq(value.count, kLength, "Tarjan");
         });

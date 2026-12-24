@@ -38,7 +38,9 @@ auto main() -> int {
         .test("generators",
               [](TestContext& t) {
                   t.with(LinearCongruential::make(2147483647, 16807, 0, 1), "make gives a value", [&](auto minimal) {
-                      t.expect_eq(take(minimal, 10000)->back(), std::uint64_t{1043618065}, "Park and Miller");
+                      t.with(take(minimal, 10000), "take gives a value", [&](const auto& value) {
+                          t.expect_eq(value.back(), std::uint64_t{1043618065}, "Park and Miller");
+                      });
                   });
                   t.with(LinearCongruential::make(2147483647, 16807, 0, 1), "make gives a value", [&](auto jump) {
                       jump.skip(10000);
@@ -48,12 +50,16 @@ auto main() -> int {
                       t.with(take(seeder, 24), "take gives a value", [&](std::vector<std::uint64_t> first) {
                           std::ranges::for_each(first, [](std::uint64_t& x) { x %= 1U << 24; });
                           t.with(SubtractWithBorrow::make(1U << 24, 10, first, first.back() == 0), "make gives a value", [&](auto borrow) {
-                              t.expect_eq(take(borrow, 10000)->back(), std::uint64_t{7937952}, "ranlux24_base");
+                              t.with(take(borrow, 10000), "take gives a value", [&](const auto& value) {
+                                  t.expect_eq(value.back(), std::uint64_t{7937952}, "ranlux24_base");
+                              });
                           });
                       });
                   });
                   t.with(LaggedFibonacci::make(LaggedOperation::add, 1, 63, {0, 1}), "make gives a value", [&](auto fibonacci) {
-                      t.expect_eq(take(fibonacci, 80)->back(), std::uint64_t{37889062373143906}, "Fibonacci number 81");
+                      t.with(take(fibonacci, 80), "take gives a value", [&](const auto& value) {
+                          t.expect_eq(value.back(), std::uint64_t{37889062373143906}, "Fibonacci number 81");
+                      });
                   });
                   t.expect(!LinearCongruential::make(1, 0, 0, 0) && !LaggedFibonacci::make(LaggedOperation::add, 1, 8, {2, 4}) &&
                                !SubtractWithBorrow::make(10, 2, {1, 2}), "refused");

@@ -242,9 +242,9 @@ auto main() -> int {
                       t.expect_that(k.element(ints({0, 0})), [&](const auto& value) { return !k.ideal({value}); }, "zero ideal");
                       t.expect(!k.element(ints({1})), "length");
                   });
-                  t.expect(Field::make(ints({-1, -1, 0, 0, 0, 1}))->torsion_order() ==
-                               std::size_t{2},
-                           "torsion with a real place");
+                  t.expect_that(Field::make(ints({-1, -1, 0, 0, 0, 1})), [&](const auto& value) {
+                      return value.torsion_order() == std::size_t{2};
+                  }, "torsion with a real place");
               })
         .run();
 }

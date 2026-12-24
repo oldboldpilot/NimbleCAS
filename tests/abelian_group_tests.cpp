@@ -103,7 +103,7 @@ auto main() -> int {
                       const auto c = g.coordinates(vec({1, 1}));
                       t.expect_that(c, [&](const auto& got) { return g.element(got).transform([&](const auto& value) { return g.equal(value, vec({1, 1})) == true; }).value_or(false); }, "round trip");
                       t.expect(!g.coordinates(vec({1})) && !g.element(vec({1})), "lengths");
-                      t.expect(g.quotient({vec({1, 0})})->to_string() == "Z/6", "quotient");
+                      t.expect_that(g.quotient({vec({1, 0})}), [&](const auto& value) { return value.to_string() == "Z/6"; }, "quotient");
                       t.expect_that(g.subgroup({vec({0, 2})}), [&](const auto& value) { return value.to_string() == "Z/3"; }, "subgroup");
                       t.expect_that(g.subgroup({vec({2, 3}), vec({0, 6})}), [&](const auto& value) { return value.to_string() == "Z/2"; }, "dependent");
                       t.expect_that(group(1, {}).and_then([&](const auto& value) { return direct_sum(g, value); }), [&](const auto& got) {
@@ -118,8 +118,8 @@ auto main() -> int {
                       t.with(Homomorphism::make(z12, z18, {vec({3})}), "1 -> 3 is well defined", [&](const auto& f) {
                           t.expect(!Homomorphism::make(z12, z18, {vec({1})}), "1 -> 1 is not");
                           t.expect(f.apply(vec({5})) == vec({15}), "apply");
-                          t.expect(f.kernel()->to_string() == "Z/2", "kernel");
-                          t.expect(f.image()->to_string() == "Z/6", "image");
+                          t.expect_that(f.kernel(), [&](const auto& value) { return value.to_string() == "Z/2"; }, "kernel");
+                          t.expect_that(f.image(), [&](const auto& value) { return value.to_string() == "Z/6"; }, "image");
                           t.expect_that(f.cokernel(), [&](const auto& value) { return value.to_string() == "Z/3"; }, "cokernel");
                           t.expect(f.is_injective() == false && f.is_surjective() == false &&
                                        f.is_isomorphism() == false,

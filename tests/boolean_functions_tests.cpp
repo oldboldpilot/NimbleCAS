@@ -153,14 +153,16 @@ auto main() -> int {
                           t.expect(best.at(1) && std::ranges::count(best, true) == 6, "10 and five ones");
                       });
                   });
-                  t.expect(Bdd::constant(100, true)->count_solutions() == BigInt::from_i64(2).pow(100), "2^100");
+                  t.expect_that(Bdd::constant(100, true), [&](const auto& value) { return value.count_solutions() == BigInt::from_i64(2).pow(100); }, "2^100");
               })
         .test("families of sets",
               [](TestContext& t) {
                   t.with(Family::from_sets(3, std::vector<ElementSet>{{0, 1}, {1, 2}, {0, 2}}), "from_sets gives a value", [&](const auto& edges) {
                       t.expect(edges.hitting_sets() == edges, "vertex covers of a triangle");
                       t.expect(Family::all_subsets(3).and_then([&](const auto& value) { return value.without(edges); }).and_then([&](const auto& got) { return got.maximal()->sets(); }) == std::vector<ElementSet>{{0, 1, 2}}, "maximal");
-                      t.expect(edges.joined(edges)->sets() == std::vector<ElementSet>{{0, 1}, {0, 1, 2}, {0, 2}, {1, 2}}, "join");
+                      t.expect_that(edges.joined(edges), [&](const auto& value) {
+                          return value.sets() == std::vector<ElementSet>{{0, 1}, {0, 1, 2}, {0, 2}, {1, 2}};
+                      }, "join");
                       t.expect(Family::from_sets(3, std::vector<ElementSet>{{0}}).and_then([&](const auto& value) { return edges.divided(value); }).and_then([&](const auto& got) { return got.sets(); }) ==
                                    std::vector<ElementSet>{{1}, {2}}, "quotient");
                       t.expect_that(Family::all_subsets(70), [&](const auto& value) {
@@ -195,7 +197,10 @@ auto main() -> int {
                       });
                   });
                   t.with(Family::all_subsets(kMost), "all_subsets gives a value", [&](const auto& subsets) {
-                      t.expect(subsets.met(subsets) == subsets && subsets.minimal()->size() == 0 && subsets.maximal()->size() == kMost, "deep families");
+                      t.expect_that(zip_results(subsets.minimal(), subsets.maximal()), [&](const auto& made) {
+                          const auto& [first, second] = made;
+                          return subsets.met(subsets) == subsets && first.size() == 0 && second.size() == kMost;
+                      }, "deep families");
                   });
                   // A set that meets {i, i + 40} for each i has a choice for each: 2^40 in this order.
                   std::vector<ElementSet> pairs;

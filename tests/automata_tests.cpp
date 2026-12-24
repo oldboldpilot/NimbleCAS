@@ -93,8 +93,12 @@ auto main() -> int {
                   t.with(Grammar::make('S', {{'S', "S"}, {'S', "a"}, {'S', "SS"}, {'T', "T"}}), "make gives a value", [&](const auto& circle) {
                       t.expect(circle.derives("aa") == true && circle.count_parses("aa") == std::unexpected(MathError::undefined_value) && circle.count_parses("b") == big(0), "circles");
                   });
-                  t.expect(Grammar::make('S', {{'S', "ZB"}, {'Z', ""}, {'B', "C"}, {'C', ""}})->count_parses("") == big(1), "two empty parts, one found late");
-                  t.expect(Grammar::make('S', {{'S', "aS"}, {'S', "T"}, {'T', "bT"}})->is_empty() && !Grammar::make('S', {{'T', "a"}}), "nothing is derived");
+                  t.expect_that(Grammar::make('S', {{'S', "ZB"}, {'Z', ""}, {'B', "C"}, {'C', ""}}), [&](const auto& value) {
+                      return value.count_parses("") == big(1);
+                  }, "two empty parts, one found late");
+                  t.expect_that(Grammar::make('S', {{'S', "aS"}, {'S', "T"}, {'T', "bT"}}), [&](const auto& value) {
+                      return value.is_empty() && !Grammar::make('S', {{'T', "a"}});
+                  }, "nothing is derived");
               })
         .test("Turing machines",
               [](TestContext& t) {
@@ -107,8 +111,12 @@ auto main() -> int {
                       t.expect(four.halted && four.steps == 107 && std::ranges::count(four.tape, '1') == 13, std::format("four states: {}", four.steps));
                   });
                   t.with(TuringMachine::make(std::vector<TuringRule>{{0, '0', '0', 1, 0}, {0, '1', '1', 1, 0}, {0, '_', '_', -1, 1}, {1, '1', '0', -1, 1}, {1, '0', '1', 0, 2}, {1, '_', '1', 0, 2}}), "make gives a value", [&](const auto& add_one) {
-                      t.expect(add_one.run("1011")->tape == "1100" && add_one.run("111") == TuringResult{.halted = true, .state = 2, .steps = 8, .tape = "1000", .head = -1}, "add one");
-                      t.expect(!add_one.run("1011", 3)->halted && !add_one.run("1", std::uint64_t{1} << 30) && !TuringMachine::make(std::vector<TuringRule>{{0, 'a', 'a', 0, 0}, {0, 'a', 'b', 0, 0}}) && !TuringMachine::make(std::vector<TuringRule>{{0, 'a', 'a', 2, 0}}), "budget and refusals");
+                      t.expect_that(add_one.run("1011"), [&](const auto& value) {
+                          return value.tape == "1100" && add_one.run("111") == TuringResult{.halted = true, .state = 2, .steps = 8, .tape = "1000", .head = -1};
+                      }, "add one");
+                      t.expect_that(add_one.run("1011", 3), [&](const auto& value) {
+                          return !value.halted && !add_one.run("1", std::uint64_t{1} << 30) && !TuringMachine::make(std::vector<TuringRule>{{0, 'a', 'a', 0, 0}, {0, 'a', 'b', 0, 0}}) && !TuringMachine::make(std::vector<TuringRule>{{0, 'a', 'a', 2, 0}});
+                      }, "budget and refusals");
                   });
               })
         .run();

@@ -82,7 +82,7 @@ auto main() -> int {
                       const auto& [a, b] = made;
                       t.expect(a.image(0) == Point{1}, "0 -> 1");
                       t.expect(!a.image(5), "out of range");
-                      t.expect(a.then(b)->to_string() == "(0 1 3 2)", "left to right");
+                      t.expect_that(a.then(b), [&](const auto& value) { return value.to_string() == "(0 1 3 2)"; }, "left to right");
                       t.expect(a.inverse().to_string() == "(0 2 1)", "inverse");
                       t.expect(a.power(-1) == a.inverse() && a.power(3).is_identity(), "powers");
                       t.expect(a.power(std::numeric_limits<std::int64_t>::min()) == a, "huge power");
@@ -91,7 +91,7 @@ auto main() -> int {
                       t.expect(a.cycle_type() == std::map<std::size_t, std::size_t>{{1, 2}, {3, 1}},
                                "type");
                       t.expect(a.cycles() == std::vector<std::vector<Point>>{{0, 1, 2}}, "cycles");
-                      t.expect(Permutation::identity(3)->to_string() == "()", "identity");
+                      t.expect_that(Permutation::identity(3), [&](const auto& value) { return value.to_string() == "()"; }, "identity");
                       t.expect(!Permutation::make({0, 0}), "not injective");
                       t.expect(!Permutation::make({1, 2}), "out of range");
                       t.expect(!Permutation::from_cycles(3, {{0, 1}, {1, 2}}), "overlap");
@@ -157,7 +157,7 @@ auto main() -> int {
                           t.expect(word == std::vector<std::size_t>{1, 2}, "(0 1) then (0 1 2)");
                       });
                       t.expect_that(perm(4, {}), [&](const auto& value) { return !s3.word(value); }, "not in the group");
-                      t.expect(s3.elements()->size() == 6, "elements");
+                      t.expect_that(s3.elements(), [&](const auto& value) { return value.size() == 6; }, "elements");
                       t.expect(s3.contains(s3.random_element(1)), "random");
                   });
                   t.expect_that(symmetric_group(9), [&](const auto& value) {

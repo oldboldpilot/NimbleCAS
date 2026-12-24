@@ -119,7 +119,7 @@ auto discs(TestContext& t) -> void {
     t.expect(refused("1/(z^5 - z + 1)", 5.0) == std::unexpected(MathError::not_implemented), "no radicals");
     t.expect(refused("ln(z)", 1.0) == std::unexpected(MathError::not_implemented), "a branch point");
     t.expect(refused("1/z", -1.0) == std::unexpected(MathError::domain_error), "a negative radius");
-    t.expect(in("exp(z) + z^2", 9.0)->empty(), "an entire function");
+    t.expect_that(in("exp(z) + z^2", 9.0), [&](const auto& value) { return value.empty(); }, "an entire function");
     const auto zeros = complex_zeros(read("z^3*(z - 1)^2*sin(z)/(z + 1)"), "z", {}, 2.0);
     t.expect(zeros && zeros->size() == 2 && zeros->front().multiplicity == 4 && zeros->back().multiplicity == 2, "zeros");
     // An exponent that is not simplified.
