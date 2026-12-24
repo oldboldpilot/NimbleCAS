@@ -5832,6 +5832,19 @@ target_link_libraries(singular_green_tests
   PRIVATE nimblecas_singular_green nimblecas_numerical_green nimblecas_core nimblecas_testing std_module)
 add_test(NAME singular_green_tests COMMAND singular_green_tests)
 nimblecas_add_fuzz(singular_green )
+# ---- nimblecas.free_green : Green functions of partial differential equations in all of space ----
+add_library(nimblecas_free_green ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_free_green PUBLIC
+  FILE_SET CXX_MODULES FILES src/free_green/free_green.cppm)
+target_sources(nimblecas_free_green PRIVATE src/free_green/free_green.cpp)
+target_link_libraries(nimblecas_free_green
+  PUBLIC nimblecas_linear_systems nimblecas_core std_module
+  PRIVATE nimblecas_bessel_complex_order nimblecas_hypergeometric_functions nimblecas_quadrature nimblecas_special nimblecas_widefloat)
+add_executable(free_green_tests tests/free_green_tests.cpp)
+target_link_libraries(free_green_tests
+  PRIVATE nimblecas_free_green nimblecas_linear_systems nimblecas_core nimblecas_testing std_module)
+add_test(NAME free_green_tests COMMAND free_green_tests)
+nimblecas_add_fuzz(free_green nimblecas_linear_systems nimblecas_quadrature)
 # ---- nimblecas.connecting_orbits : homoclinic and heteroclinic orbits ----
 add_library(nimblecas_connecting_orbits ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_connecting_orbits PUBLIC
