@@ -6,6 +6,7 @@ import fastjson;
 import nimblecas.core;
 import nimblecas.bigint;
 import nimblecas.library;
+import nimblecas.library.bigrational;
 import nimblecas.catalog;
 import nimblecas.mcp;
 import nimblecas.fuzz;

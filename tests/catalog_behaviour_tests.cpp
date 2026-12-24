@@ -27,6 +27,7 @@ import nimblecas.library.bigmatrix;
 import nimblecas.library.bigrational;
 import nimblecas.library.bigratpoly;
 import nimblecas.library.matrix;
+import nimblecas.library.ratpoly;
 import nimblecas.library.symbolic;
 import nimblecas.standard_library;
 import nimblecas.fuzz;
