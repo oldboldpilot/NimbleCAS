@@ -72,6 +72,9 @@ constexpr unsigned char page_backtracking[] = {
 constexpr unsigned char page_backward_sde[] = {
 #embed "../../docs/reference/backward_sde.md"
 };
+constexpr unsigned char page_ball_evaluation[] = {
+#embed "../../docs/reference/ball_evaluation.md"
+};
 constexpr unsigned char page_bandsolve[] = {
 #embed "../../docs/reference/bandsolve.md"
 };
@@ -383,6 +386,9 @@ constexpr unsigned char page_eigensolve[] = {
 };
 constexpr unsigned char page_elementary[] = {
 #embed "../../docs/reference/elementary.md"
+};
+constexpr unsigned char page_elementary_tower[] = {
+#embed "../../docs/reference/elementary_tower.md"
 };
 constexpr unsigned char page_elliptic_functions[] = {
 #embed "../../docs/reference/elliptic_functions.md"
@@ -1523,6 +1529,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/automata.md", .bytes = page_automata},
         {.path = "docs/reference/backtracking.md", .bytes = page_backtracking},
         {.path = "docs/reference/backward_sde.md", .bytes = page_backward_sde},
+        {.path = "docs/reference/ball_evaluation.md", .bytes = page_ball_evaluation},
         {.path = "docs/reference/bandsolve.md", .bytes = page_bandsolve},
         {.path = "docs/reference/bayes.md", .bytes = page_bayes},
         {.path = "docs/reference/bernoulli_polynomials.md", .bytes = page_bernoulli_polynomials},
@@ -1627,6 +1634,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/eigen.md", .bytes = page_eigen},
         {.path = "docs/reference/eigensolve.md", .bytes = page_eigensolve},
         {.path = "docs/reference/elementary.md", .bytes = page_elementary},
+        {.path = "docs/reference/elementary_tower.md", .bytes = page_elementary_tower},
         {.path = "docs/reference/elliptic_functions.md", .bytes = page_elliptic_functions},
         {.path = "docs/reference/elliptic_integrals.md", .bytes = page_elliptic_integrals},
         {.path = "docs/reference/entire_growth.md", .bytes = page_entire_growth},

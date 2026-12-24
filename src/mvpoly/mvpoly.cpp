@@ -603,6 +603,122 @@ namespace {
     }));
 }
 
+// --- the heuristic gcd (B. Char, K. Geddes, G. Gonnet, J. Symbolic Comput. 7 (1989) 31) -----------------------
+// The variables are replaced by great numbers one after the other, the gcd of the numbers is taken, and its digits in the base
+// of these numbers are the coefficients. A result that divides both is the gcd, because the base is above twice the
+// smaller one of the two greatest coefficients.
+
+// Numbers of more bits than this are left to the modular gcd.
+constexpr std::int64_t kMaxHeuristicBits = 20'000;
+constexpr int kHeuristicTrials = 4;
+
+// For polynomials with whole coefficients.
+[[nodiscard]] auto content_of(const MvPoly& p) -> BigInt {
+    return std::ranges::fold_left(p.terms(), BigInt{}, [](const BigInt& g, const MvTerm& t) { return BigInt::gcd(g, t.coeff.numerator()); });
+}
+[[nodiscard]] auto greatest_coefficient(const MvPoly& p) -> BigInt {
+    return std::ranges::fold_left(p.terms(), BigInt{}, [](const BigInt& m, const MvTerm& t) { return std::max(m, t.coeff.numerator().abs()); });
+}
+[[nodiscard]] auto divided_by(const MvPoly& p, const BigInt& c) -> Result<MvPoly> {
+    return BigRational::from_bigint(c).reciprocal().transform([&](const BigRational& q) { return p.scalar_mul(q); });
+}
+// The digits of p in the base xi, from -xi/2 to xi/2, as the coefficients of a polynomial in var.
+[[nodiscard]] auto from_digits(MvPoly p, const std::string& var, const BigInt& xi) -> Result<MvPoly> {
+    struct State {
+        MvPoly rest;
+        std::size_t power = 0;
+        std::vector<MvTerm> terms;
+    };
+    return try_while(State{std::move(p), 0, {}}, [](const State& s) { return !s.rest.is_zero(); }, [&](State s) {
+        std::vector<MvTerm> rest;
+        return try_for_each(s.rest.terms(), [&](const MvTerm& t) {
+            return t.coeff.numerator().divmod(xi).transform([&](const auto& qr) {
+                auto [quotient, digit] = qr;
+                if (const BigInt twice = digit.add(digit); twice.abs() > xi) {
+                    const BigInt one = BigInt::from_i64(twice.is_negative() ? -1 : 1);
+                    digit = digit.subtract(one.multiply(xi));
+                    quotient = quotient.add(one);
+                }
+                if (!digit.is_zero()) {
+                    s.terms.push_back({t.mon.multiply(MvPoly::variable(var, s.power).leading_monomial()), BigRational::from_bigint(digit)});
+                }
+                if (!quotient.is_zero()) {
+                    rest.push_back({t.mon, BigRational::from_bigint(quotient)});
+                }
+            });
+        }).transform([&] { return State{MvPoly::from_terms(std::move(rest)), s.power + 1, std::move(s.terms)}; });
+    }).transform([](State s) { return MvPoly::from_terms(std::move(s.terms)); });
+}
+// The gcd of two polynomials with whole coefficients that are not 0, overflow when the numbers get too long, or not_converged.
+[[nodiscard]] auto heuristic_gcd(const MvPoly& a, const MvPoly& b) -> Result<MvPoly> {
+    const BigInt in_a = content_of(a);
+    const BigInt in_b = content_of(b);
+    const MvPoly number = MvPoly::constant(BigRational::from_bigint(BigInt::gcd(in_a, in_b)));
+    std::vector<std::string> names = a.variables();
+    if (names.empty() || b.is_constant()) {
+        return number;
+    }
+    const std::string var = names.front();
+    return zip_results(divided_by(a, in_a), divided_by(b, in_b)).and_then(unpacked([&](const MvPoly& f, const MvPoly& g) -> Result<MvPoly> {
+        const std::vector<MvPoly> in_f = coeffs_in_var(f, var);
+        const std::vector<MvPoly> in_g = coeffs_in_var(g, var);
+        BigInt xi = std::min(greatest_coefficient(f), greatest_coefficient(g)).multiply(BigInt::from_i64(2)).add(BigInt::from_i64(29));
+        for (int trial = 0; trial < kHeuristicTrials; ++trial) {
+            if (static_cast<double>(xi.bit_length()) * static_cast<double>(std::max(in_f.size(), in_g.size())) > static_cast<double>(kMaxHeuristicBits)) {
+                return make_error<MvPoly>(MathError::overflow);
+            }
+            const auto at = [&](const std::vector<MvPoly>& c) {
+                const BigRational x = BigRational::from_bigint(xi);
+                return std::ranges::fold_left(c | std::views::reverse, MvPoly::zero(), [&](const MvPoly& sum, const MvPoly& next) { return sum.scalar_mul(x) + next; });
+            };
+            const MvPoly f_at = at(in_f);
+            const MvPoly g_at = at(in_g);
+            if (!f_at.is_zero() && !g_at.is_zero()) {
+                const auto found = heuristic_gcd(f_at, g_at).and_then([&](const MvPoly& h) { return from_digits(h, var, xi); }).transform(make_int_primitive);
+                if (found == std::unexpected(MathError::overflow)) {
+                    return found;  // greater numbers do not help
+                }
+                if (found.transform([&](const MvPoly& h) { return divides(f, h) && divides(g, h); }).value_or(false)) {
+                    return found.transform([&](const MvPoly& h) { return h * number; });
+                }
+            }
+            // Another number without a pattern.
+            xi = xi.multiply(BigInt::from_i64(73794)).divide(BigInt::from_i64(27011)).value_or(xi);
+        }
+        return make_error<MvPoly>(MathError::not_converged);
+    }));
+}
+
+// The exponents of a variable in a polynomial: the least one and the greatest common divisor of the distances from it.
+struct Exponents {
+    std::size_t least = 0;
+    std::size_t step = 0;
+};
+[[nodiscard]] auto exponents_of(const MvPoly& p) -> std::map<std::string, Exponents> {
+    std::map<std::string, Exponents> out;
+    for (const std::string& name : p.variables()) {
+        const auto all = p.terms() | std::views::transform([&](const MvTerm& t) { return t.mon.degree_in(name); });
+        const std::size_t least = std::ranges::min(all);
+        out[name] = {least, std::ranges::fold_left(all, 0UZ, [&](std::size_t g, std::size_t k) { return std::gcd(g, k - least); })};
+    }
+    return out;
+}
+[[nodiscard]] auto homogeneous(const MvPoly& p) -> bool {
+    return std::ranges::all_of(p.terms(), [d = p.total_degree()](const MvTerm& t) { return t.mon.total_degree() == d; });
+}
+// p with each exponent k of a variable replaced by to(name, k).
+[[nodiscard]] auto with_exponents(const MvPoly& p, const auto& to) -> MvPoly {
+    std::vector<MvTerm> terms = p.terms();
+    for (MvTerm& t : terms) {
+        std::map<std::string, std::size_t> powers;
+        for (const std::string& name : p.variables()) {
+            powers[name] = to(name, t.mon.degree_in(name));
+        }
+        t.mon.powers.assign_range(powers | std::views::filter([](const auto& power) { return power.second != 0; }));
+    }
+    return MvPoly::from_terms(std::move(terms));
+}
+
 }  // namespace
 
 auto mvgcd(const MvPoly& a, const MvPoly& b) -> Result<MvPoly> {
@@ -610,17 +726,57 @@ auto mvgcd(const MvPoly& a, const MvPoly& b) -> Result<MvPoly> {
     if (a.is_zero()) return b.monic();
     if (b.is_zero()) return a.monic();
 
-    if (a.total_degree() > kMaxMvGcdDegree || b.total_degree() > kMaxMvGcdDegree) {
-        return make_error<MvPoly>(MathError::not_implemented);
+    // A monomial is taken out of each, and x^s replaced by x where only powers of x^s are left in both.
+    const auto in_a = exponents_of(a);
+    const auto in_b = exponents_of(b);
+    std::map<std::string, std::size_t> steps;
+    const auto note = [&](const std::map<std::string, Exponents>& all) {
+        std::ranges::for_each(all, [&](const auto& entry) { steps[entry.first] = std::gcd(steps[entry.first], entry.second.step); });
+    };
+    note(in_a);
+    note(in_b);
+    MvPoly shared = MvPoly::one();
+    for (const auto& [name, e] : in_a) {
+        if (in_b.contains(name)) {
+            shared = shared * MvPoly::variable(name, std::min(e.least, in_b.at(name).least));
+        }
     }
-
-    std::size_t work = 0;
-    return mvgcd_impl(a, b, work).and_then([&](const auto& g) -> Result<MvPoly> {
-        MvPoly monic_g = g.monic();
-        if (!divides(a, monic_g) || !divides(b, monic_g)) {
+    const auto small = [&](const MvPoly& p, const std::map<std::string, Exponents>& e) {
+        return with_exponents(p, [&](const std::string& name, std::size_t k) { return steps.at(name) == 0 ? 0 : (k - e.at(name).least) / steps.at(name); });
+    };
+    const MvPoly f = small(a, in_a);
+    const MvPoly g = small(b, in_b);
+    if (f.is_constant() || g.is_constant()) {
+        return shared;
+    }
+    if (f.variables().size() > 1 && homogeneous(f) && homogeneous(g)) {
+        // One variable is set to 1 and put back in by the degree.
+        const std::string last = f.variables().back();
+        const auto without = [&](const MvPoly& p) { return with_exponents(p, [&](const std::string& name, std::size_t k) { return name == last ? 0 : k; }); };
+        return mvgcd(without(f), without(g)).transform([&](const MvPoly& part) {
+            const std::size_t degree = part.total_degree();
+            std::vector<MvTerm> terms = part.terms();
+            for (MvTerm& t : terms) {
+                t.mon = t.mon.multiply(MvPoly::variable(last, degree - t.mon.total_degree()).leading_monomial());
+            }
+            return (shared * with_exponents(MvPoly::from_terms(std::move(terms)), [&](const std::string& name, std::size_t k) { return k * steps.at(name); })).monic();
+        });
+    }
+    // Powers of one polynomial are the usual denominators.
+    if (divides(f, g) || divides(g, f)) {
+        return (shared * with_exponents(f.total_degree() < g.total_degree() ? f : g, [&](const std::string& name, std::size_t k) { return k * steps.at(name); })).monic();
+    }
+    return heuristic_gcd(make_int_primitive(f), make_int_primitive(g)).or_else([&](MathError) { return sparse_modular_gcd(f, g); }).or_else([&](MathError) -> Result<MvPoly> {
+        if (f.total_degree() > kMaxMvGcdDegree || g.total_degree() > kMaxMvGcdDegree) {
+            return make_error<MvPoly>(MathError::not_implemented);
+        }
+        std::size_t work = 0;
+        return mvgcd_impl(f, g, work);
+    }).and_then([&](const MvPoly& common) -> Result<MvPoly> {
+        if (!divides(f, common) || !divides(g, common)) {
             return make_error<MvPoly>(MathError::domain_error);
         }
-        return std::move(monic_g);
+        return (shared * with_exponents(common, [&](const std::string& name, std::size_t k) { return k * steps.at(name); })).monic();
     });
 }
 
