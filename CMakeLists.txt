@@ -5884,6 +5884,19 @@ target_link_libraries(tensor_green_tests
   PRIVATE nimblecas_tensor_green nimblecas_linear_systems nimblecas_matrix_functions nimblecas_core nimblecas_testing std_module)
 add_test(NAME tensor_green_tests COMMAND tensor_green_tests)
 nimblecas_add_fuzz(tensor_green nimblecas_linear_systems nimblecas_matrix_functions)
+# ---- nimblecas.round_green : Green functions on discs, balls, shells, wedges, cylinders and spheres ----
+add_library(nimblecas_round_green ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_round_green PUBLIC
+  FILE_SET CXX_MODULES FILES src/round_green/round_green.cppm)
+target_sources(nimblecas_round_green PRIVATE src/round_green/round_green.cpp src/round_green/wedge.cpp)
+target_link_libraries(nimblecas_round_green
+  PUBLIC nimblecas_product_green nimblecas_core std_module
+  PRIVATE nimblecas_free_green nimblecas_legendre_general nimblecas_quadrature nimblecas_singular_green nimblecas_special)
+add_executable(round_green_tests tests/round_green_tests.cpp)
+target_link_libraries(round_green_tests
+  PRIVATE nimblecas_round_green nimblecas_free_green nimblecas_product_green nimblecas_core nimblecas_testing std_module)
+add_test(NAME round_green_tests COMMAND round_green_tests)
+nimblecas_add_fuzz(round_green nimblecas_free_green nimblecas_product_green nimblecas_quadrature)
 # ---- nimblecas.connecting_orbits : homoclinic and heteroclinic orbits ----
 add_library(nimblecas_connecting_orbits ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_connecting_orbits PUBLIC

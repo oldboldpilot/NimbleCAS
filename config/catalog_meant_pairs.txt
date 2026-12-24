@@ -31,3 +31,4 @@ knots.determinant * the determinant of a knot, an invariant, not that of a matri
 control.*bode* linear_systems.bode exact transfer functions at any frequencies, against numbers with delay, continuous phase and errors
 expand.expand rewrite.expand_complex one distributes products over sums; the other gives the real and imaginary parts
 quantities.quantity_of blocks.quantizer a number with its unit, not a component that rounds a signal
+round_green.round_poisson_kernel product_green.product_poisson_kernel balls, shells and their outsides, not products of lines and intervals
