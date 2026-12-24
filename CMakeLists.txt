@@ -2542,6 +2542,29 @@ target_link_libraries(nimblecas_random_matrices
   PUBLIC nimblecas_dense_matrix nimblecas_rng nimblecas_core std_module
   PRIVATE nimblecas_railway nimblecas_portable_math nimblecas_eigensolve nimblecas_statbase nimblecas_special nimblecas_quadrature nimblecas_widefloat)
 
+# ---- nimblecas.spatial_statistics : variograms, kriging, autocorrelation, point patterns ----
+add_library(nimblecas_spatial_statistics ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_spatial_statistics PUBLIC
+  FILE_SET CXX_MODULES FILES src/spatial_statistics/spatial_statistics.cppm)
+target_sources(nimblecas_spatial_statistics PRIVATE
+  src/spatial_statistics/kriging.cpp
+  src/spatial_statistics/autocorrelation.cpp
+  src/spatial_statistics/patterns.cpp)
+target_link_libraries(nimblecas_spatial_statistics
+  PUBLIC nimblecas_dense_matrix nimblecas_rng nimblecas_core std_module
+  PRIVATE nimblecas_railway nimblecas_dense_solvers nimblecas_spatial_index nimblecas_statbase nimblecas_special nimblecas_distributions)
+
+# ---- nimblecas.reliability : systems of events, fault trees, repairable systems, demonstration ----
+add_library(nimblecas_reliability ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_reliability PUBLIC
+  FILE_SET CXX_MODULES FILES src/reliability/reliability.cppm)
+target_sources(nimblecas_reliability PRIVATE
+  src/reliability/systems.cpp
+  src/reliability/repair.cpp)
+target_link_libraries(nimblecas_reliability
+  PUBLIC nimblecas_core std_module
+  PRIVATE nimblecas_railway nimblecas_boolean_functions nimblecas_special nimblecas_statbase)
+
 # ---- nimblecas.timeseries : ARIMA, GARCH, smoothing, unit roots, VAR, decomposition ----
 add_library(nimblecas_timeseries ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_timeseries PUBLIC
@@ -6475,6 +6498,18 @@ target_link_libraries(random_matrices_tests
   PRIVATE nimblecas_random_matrices nimblecas_dense_matrix nimblecas_rng nimblecas_core nimblecas_testing std_module)
 add_test(NAME random_matrices_tests COMMAND random_matrices_tests)
 nimblecas_add_fuzz(random_matrices nimblecas_dense_matrix nimblecas_railway nimblecas_rng)
+
+add_executable(spatial_statistics_tests tests/spatial_statistics_tests.cpp)
+target_link_libraries(spatial_statistics_tests
+  PRIVATE nimblecas_spatial_statistics nimblecas_dense_matrix nimblecas_rng nimblecas_core nimblecas_testing std_module)
+add_test(NAME spatial_statistics_tests COMMAND spatial_statistics_tests)
+nimblecas_add_fuzz(spatial_statistics nimblecas_dense_matrix nimblecas_railway nimblecas_rng)
+
+add_executable(reliability_tests tests/reliability_tests.cpp)
+target_link_libraries(reliability_tests
+  PRIVATE nimblecas_reliability nimblecas_core nimblecas_testing std_module)
+add_test(NAME reliability_tests COMMAND reliability_tests)
+nimblecas_add_fuzz(reliability nimblecas_railway)
 
 # ---- nimblecas.planar_systems : planar autonomous systems ----
 add_library(nimblecas_planar_systems ${NIMBLECAS_MODULE_LINK_TYPE})

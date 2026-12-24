@@ -198,6 +198,7 @@ The runtime and numeric chain (`core → simd → polynomial → {polyexpr, ratp
 | `nimblecas.robust_statistics` | [robust_statistics.md](reference/robust_statistics.md) | Samples with outliers: trimmed means, Hodges-Lehmann, Huber's proposal 2, MAD, S_n, Q_n, medcouple, Yuen's test, minimum covariance determinant. |
 | `nimblecas.multivariate` | [multivariate.md](reference/multivariate.md) | Principal components, factor, canonical and discriminant analysis, MANOVA, clustering, mixtures, scaling. |
 | `nimblecas.random_matrices` | [random_matrices.md](reference/random_matrices.md) | Random matrices: Gaussian, Wishart and Haar samples, eigenvalues for any beta, Tracy-Widom laws, level spacings, semicircle, Marchenko-Pastur, test of the largest eigenvalue. |
+| `nimblecas.spatial_statistics` | [spatial_statistics.md](reference/spatial_statistics.md) | Data with places: variograms, kriging, Moran, Geary, hot spots; point patterns: Ripley, quadrats, nearest neighbours, tests for randomness. |
 | `nimblecas.timeseries` | [timeseries.md](reference/timeseries.md) | ARIMA by exact likelihood, GARCH, smoothing, unit root tests, vector autoregression, decomposition, structural models. |
 | `nimblecas.survival` | [survival.md](reference/survival.md) | Kaplan-Meier, log-rank, Cox, exponential and Weibull fits. |
 | `nimblecas.bayes` | [bayes.md](reference/bayes.md) | Conjugate posteriors, predictive distributions, marginal likelihoods, credible intervals. |
