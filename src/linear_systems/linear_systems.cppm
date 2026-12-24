@@ -22,7 +22,6 @@ import nimblecas.core;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
 import nimblecas.bigmatrix;
-import nimblecas.symbolic;
 
 export namespace nimblecas::lti {
 
@@ -436,18 +435,9 @@ struct RootDistribution {
 // The Schur-Cohn-Jury question, through z = (1 + w) / (1 - w).
 [[nodiscard]] auto unit_circle_distribution(const BigRationalPoly& p) -> Result<RootDistribution>;
 
-// --- Symbolic stability tables ------------------------------------------------------
-
-struct RouthTable {
-    std::vector<std::vector<Expr>> rows;
-    std::vector<Expr> first_column;  // all of one sign exactly when the polynomial is stable
-};
-// Coefficients in ascending powers; they may contain parameters. A pivot that simplifies to zero
-// is undefined_value: use root_distribution for numbers. A pivot that is zero but does not
-// simplify to it gives a table that cannot be evaluated there.
-[[nodiscard]] auto routh_table(std::span<const Expr> coefficients) -> Result<RouthTable>;
-// The table of (1 - w)^n p((1 + w) / (1 - w)): stable in the unit disc.
-[[nodiscard]] auto jury_table(std::span<const Expr> coefficients) -> Result<RouthTable>;
+// The coefficients of (1 + w)^k (1 - w)^(n - k), the constant term first: what z^k becomes under z = (1 + w) / (1 - w), times
+// (1 - w)^n. Empty for k > n and for n > 60.
+[[nodiscard]] auto mobius_coefficients(std::size_t n, std::size_t k) -> std::vector<std::int64_t>;
 
 }  // namespace nimblecas::lti
 

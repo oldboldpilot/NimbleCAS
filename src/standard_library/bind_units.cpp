@@ -4,9 +4,13 @@
 module nimblecas.standard_library;
 
 import std;
+import nimblecas.bigrational;
+import nimblecas.ratpoly;
 import nimblecas.library;
 import nimblecas.library.bigrational;
+import nimblecas.library.ratpoly;
 import nimblecas.units;
+import nimblecas.unit_arguments;
 
 namespace nimblecas {
 template <>
@@ -20,10 +24,23 @@ template <>
 struct Conversion<nimblecas::units::MeasuredValue> {
     static inline auto to(const nimblecas::units::MeasuredValue& x) -> Value { return Value{Record{Field{"name", Conversion<std::remove_cvref_t<decltype(x.name)>>::to(x.name)}, Field{"value", Conversion<std::remove_cvref_t<decltype(x.value)>>::to(x.value)}, Field{"uncertainty", Conversion<std::remove_cvref_t<decltype(x.uncertainty)>>::to(x.uncertainty)}}}; }
 };
+template <>
+struct Conversion<nimblecas::units::UnitScale> {
+    static inline auto to(const nimblecas::units::UnitScale& x) -> Value { return Value{x.to_string()}; }
+};
 }  // namespace nimblecas
 namespace nimblecas::units {
 static auto bind_units_0(nimblecas::Library& library) -> void {
     library.add("units", "measured_value", [](const MeasuredConstant& a0) { return measured_value(a0); });
+    library.add("units", "dimension_text", [](const Dimension& a0) { return dimension_text(a0); });
+    library.add("units", "multiply_units", [](const Unit& a0, const Unit& a1) { return multiply_units(a0, a1); });
+    library.add("units", "power_of_unit", [](const Unit& a0, const Rational& a1) { return power_of_unit(a0, a1); });
+    library.add("units", "are_compatible", [](const Unit& a0, const Unit& a1) { return are_compatible(a0, a1); });
+    library.add("units", "unit_ratio", [](const Unit& a0, const Unit& a1) { return unit_ratio(a0, a1); });
+    library.add("units", "convert_value", [](const double& a0, const Unit& a1, const Unit& a2) { return convert_value(a0, a1, a2); });
+    library.add("units", "convert_exactly", [](const BigRational& a0, const Unit& a1, const Unit& a2) { return convert_exactly(a0, a1, a2); });
+    library.add("units", "independent_groups", [](const std::span<const Dimension>& a0) { return independent_groups(a0); });
+    library.add("units", "product_exponents", [](const Dimension& a0, const std::span<const Dimension>& a1) { return product_exponents(a0, a1); });
     library.add("units", "read_number", [](const std::string_view& a0) { return read_number(a0); });
     library.add("units", "exact_number_of", [](const double& a0) { return exact_number_of(a0); });
 }

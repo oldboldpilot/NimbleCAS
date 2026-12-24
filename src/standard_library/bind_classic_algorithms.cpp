@@ -9,6 +9,14 @@ import nimblecas.classic_algorithms;
 
 namespace nimblecas {
 template <>
+struct Conversion<nimblecas::classic::BinaryTree> {
+    static inline auto to(const nimblecas::classic::BinaryTree& x) -> Value { return Value{Record{Field{"left", Conversion<std::remove_cvref_t<decltype(x.left)>>::to(x.left)}, Field{"right", Conversion<std::remove_cvref_t<decltype(x.right)>>::to(x.right)}, Field{"root", Conversion<std::remove_cvref_t<decltype(x.root)>>::to(x.root)}}}; }
+};
+template <>
+struct Conversion<nimblecas::classic::PrefixCode> {
+    static inline auto to(const nimblecas::classic::PrefixCode& x) -> Value { return Value{Record{Field{"words", Conversion<std::remove_cvref_t<decltype(x.words)>>::to(x.words)}, Field{"cost", Conversion<std::remove_cvref_t<decltype(x.cost)>>::to(x.cost)}}}; }
+};
+template <>
 struct Conversion<nimblecas::classic::Shuffle> {
     static constexpr std::string_view name = "one of out, in, as text";
     static constexpr auto table = std::to_array<std::pair<std::string_view, nimblecas::classic::Shuffle>>({{"out", nimblecas::classic::Shuffle::out}, {"in", nimblecas::classic::Shuffle::in}});
@@ -18,9 +26,22 @@ struct Conversion<nimblecas::classic::Shuffle> {
 }  // namespace nimblecas
 namespace nimblecas::classic {
 static auto bind_classic_algorithms_0(nimblecas::Library& library) -> void {
+    library.add("classic_algorithms", "tree_from_orders", [](const std::span<const Index>& a0, const std::span<const Index>& a1) { return tree_from_orders(a0, a1); });
+    library.add("classic_algorithms", "free_tree_isomorphism", [](const std::size_t& a0, const Edges& a1, const Edges& a2) { return free_tree_isomorphism(a0, a1, a2); });
+    library.add("classic_algorithms", "huffman_code", [](const std::span<const std::uint64_t>& a0, const std::size_t& a1) { return huffman_code(a0, a1); });
+    library.add("classic_algorithms", "huffman_code", [](const std::span<const std::uint64_t>& a0) { return huffman_code(a0); });
+    library.add("classic_algorithms", "josephus_order", [](const std::size_t& a0, const std::uint64_t& a1) { return josephus_order(a0, a1); });
     library.add("classic_algorithms", "josephus_survivor", [](const std::uint64_t& a0, const std::uint64_t& a1) { return josephus_survivor(a0, a1); });
+    library.add("classic_algorithms", "perfect_shuffle", [](const std::size_t& a0, const Shuffle& a1) { return perfect_shuffle(a0, a1); });
     library.add("classic_algorithms", "shuffle_order", [](const std::size_t& a0, const Shuffle& a1) { return shuffle_order(a0, a1); });
     library.add("classic_algorithms", "shuffles_to_place", [](const std::size_t& a0, const std::size_t& a1) { return shuffles_to_place(a0, a1); });
+    library.add("classic_algorithms", "magic_square", [](const std::size_t& a0) { return magic_square(a0); });
+    library.add("classic_algorithms", "is_magic_square", [](const Square& a0) { return is_magic_square(a0); });
+    library.add("classic_algorithms", "is_latin", [](const Square& a0) { return is_latin(a0); });
+    library.add("classic_algorithms", "are_orthogonal", [](const Square& a0, const Square& a1) { return are_orthogonal(a0, a1); });
+    library.add("classic_algorithms", "orthogonal_latin_squares", [](const std::size_t& a0) { return orthogonal_latin_squares(a0); });
+    library.add("classic_algorithms", "orthogonal_mate", [](const Square& a0, const std::size_t& a1) { return orthogonal_mate(a0, a1); });
+    library.add("classic_algorithms", "orthogonal_mate", [](const Square& a0) { return orthogonal_mate(a0); });
 }
 }  // namespace nimblecas::classic
 namespace nimblecas {

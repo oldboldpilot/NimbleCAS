@@ -143,14 +143,41 @@ auto same_value(const Value& a, const Value& b) -> bool {
     return x && y ? x->is_equivalent_to(*y) : a == b;
 }
 
-// The non-blank, trimmed statement lines of a cell source.
+// How many brackets a text leaves open; those in quotes do not count.
+[[nodiscard]] auto open_brackets(std::string_view text) -> std::ptrdiff_t {
+    std::ptrdiff_t open = 0;
+    bool quoted = false;
+    bool escaped = false;
+    for (const char c : text) {
+        if (quoted) {
+            quoted = escaped || c != '"';
+            escaped = !escaped && c == '\\';
+        } else if (c == '"') {
+            quoted = true;
+        } else {
+            open += std::string_view{"([{"}.contains(c) ? 1 : std::string_view{")]}"}.contains(c) ? -1 : 0;
+        }
+    }
+    return open;
+}
+
+// The statements of a cell source: its trimmed lines, one that leaves a bracket open together with those after it up to
+// the one that closes it.
 [[nodiscard]] auto split_statements(std::string_view src) -> std::vector<std::string> {
     std::vector<std::string> out;
+    std::ptrdiff_t open = 0;
     for (std::string_view line : split_lines(src)) {
         const std::string_view t = trim(line);
-        if (!t.empty()) {
+        if (t.empty()) {
+            continue;
+        }
+        if (open > 0) {
+            out.back() += ' ';
+            out.back() += t;
+        } else {
             out.emplace_back(t);
         }
+        open = open_brackets(out.back());
     }
     return out;
 }
@@ -474,7 +501,6 @@ auto Session::referenced_bindings(std::string_view src) const -> Bindings {
             out.push_back(binding);
         }
     }
-    std::ranges::sort(out, {}, &Bindings::value_type::first);
     return out;
 }
 

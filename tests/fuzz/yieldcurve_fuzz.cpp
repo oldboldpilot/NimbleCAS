@@ -10,6 +10,7 @@ import nimblecas.core;
 import nimblecas.railway;
 import nimblecas.bigrational;
 import nimblecas.finance;
+import nimblecas.finance.date;
 import nimblecas.widefloat;
 import nimblecas.yieldcurve;
 import nimblecas.fuzz;

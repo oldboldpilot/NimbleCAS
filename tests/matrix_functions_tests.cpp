@@ -13,6 +13,7 @@ import nimblecas.symbolic;
 import nimblecas.evalnum;
 import nimblecas.matexp;
 import nimblecas.matrix_functions;
+import nimblecas.matrix_functions.symbolic;
 import nimblecas.matrix_functions.lie;
 import nimblecas.bigrational;
 import nimblecas.bigint;

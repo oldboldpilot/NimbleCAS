@@ -7,6 +7,7 @@ import std;
 import nimblecas.library;
 import nimblecas.library.bigrational;
 import nimblecas.discrete_maps;
+import nimblecas.function_arguments;
 
 namespace nimblecas {
 template <>

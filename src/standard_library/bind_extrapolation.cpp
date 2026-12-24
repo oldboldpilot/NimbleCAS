@@ -8,6 +8,7 @@ import nimblecas.ratpoly;
 import nimblecas.library;
 import nimblecas.library.ratpoly;
 import nimblecas.extrapolation;
+import nimblecas.function_arguments;
 
 namespace nimblecas {
 template <>
@@ -25,6 +26,8 @@ static auto bind_extrapolation_0(nimblecas::Library& library) -> void {
     library.add("extrapolation", "richardson_step", [](const double& a0, const double& a1, const double& a2, const double& a3) { return richardson_step(a0, a1, a2, a3); });
     library.add("extrapolation", "richardson_tableau", [](const std::span<const Rational>& a0, const std::int64_t& a1, const std::int64_t& a2) { return richardson_tableau(a0, a1, a2); });
     library.add("extrapolation", "richardson_tableau", [](const std::span<const double>& a0, const double& a1, const double& a2) { return richardson_tableau(a0, a1, a2); });
+    library.add("extrapolation", "richardson_derivative", [](const RealFunction& a0, const double& a1, const double& a2, const std::size_t& a3) { return richardson_derivative(a0, a1, a2, a3); });
+    library.add("extrapolation", "romberg", [](const RealFunction& a0, const double& a1, const double& a2, const std::size_t& a3) { return romberg(a0, a1, a2, a3); });
     library.add("extrapolation", "aitken", [](const std::span<const Rational>& a0) { return aitken(a0); });
     library.add("extrapolation", "aitken", [](const std::span<const double>& a0) { return aitken(a0); });
     library.add("extrapolation", "wynn_epsilon", [](const std::span<const Rational>& a0) { return wynn_epsilon(a0); });

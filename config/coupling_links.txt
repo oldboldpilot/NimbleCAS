@@ -14,7 +14,6 @@ nimblecas.fuzz_graphs nimblecas.railway its template `checked` is made of the ra
 nimblecas.library.bigrational nimblecas.bigrational the part exists to convert this type; only those who convert it import the part
 nimblecas.linear_systems nimblecas.bigmatrix to split
 nimblecas.linear_systems nimblecas.bigratpoly to split
-nimblecas.linear_systems nimblecas.symbolic to split (goes with the one dense matrix type, BL-044)
 nimblecas.matrix nimblecas.ratpoly to split
 nimblecas.matrix_functions nimblecas.matrix to split (goes with the one dense matrix type, BL-044)
 nimblecas.polyhedra nimblecas.computational_geometry.place gives a Place; that interface is this one enumeration and imports nothing

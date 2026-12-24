@@ -176,6 +176,7 @@ struct Options {
     std::vector<Tick> y_ticks;
     bool axes{true};         // false: neither frame nor ticks nor grid
     bool true_shape{false};  // a unit is equally long on both axes, which must then be linear
+    double left_margin{0.0};  // at least so many pixels to the left of the axes, so that several plots align
 };
 
 enum class Mark : std::uint8_t { line, scatter, area, stem, step };
@@ -267,6 +268,11 @@ struct DataDisc {
     double radius{3.0};
     graphics::Style style;
 };
+struct DataCross {  // two diagonal strokes
+    graphics::Point at;
+    double radius{4.0};
+    graphics::Style style;
+};
 struct DataText {
     graphics::Point at;
     std::string text;
@@ -285,7 +291,7 @@ struct DataImage {  // on linear axes only
     std::size_t rows{0};
     std::vector<graphics::Color> pixels;  // row by row from the top, which is y1
 };
-using DataShape = std::variant<DataPolygon, DataDisc, DataText, DataImage>;
+using DataShape = std::variant<DataPolygon, DataDisc, DataCross, DataText, DataImage>;
 struct LegendEntry {
     std::string label;
     graphics::Color color;

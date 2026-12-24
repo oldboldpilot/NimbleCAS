@@ -12,6 +12,7 @@ import nimblecas.railway;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.bigdecimal;
+import nimblecas.finance.date;
 
 namespace nimblecas::finance {
 namespace {
@@ -183,70 +184,9 @@ template <typename F>
 
 // --- Date helpers -----------------------------------------------------------
 
-[[nodiscard]] auto is_leap(int y) -> bool { return (y % 4 == 0 && y % 100 != 0) || y % 400 == 0; }
-
-[[nodiscard]] auto days_in_month(int y, int m) -> int {
-    static constexpr std::array<int, 12> base{31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
-    if (m == 2 && is_leap(y)) { return 29; }
-    return base[static_cast<std::size_t>(m - 1)];
-}
-
-// Days since 1899-12-31 (serial 1 == 1900-01-01), proleptic Gregorian throughout — this is
-// the astronomical count, WITHOUT Excel's 1900-leap-year bug (documented divergence).
-[[nodiscard]] auto to_serial(int y, int m, int d) -> std::int64_t {
-    long long days = 0;
-    if (y >= 1900) {
-        for (int yy = 1900; yy < y; ++yy) { days += is_leap(yy) ? 366 : 365; }
-    } else {
-        for (int yy = y; yy < 1900; ++yy) { days -= is_leap(yy) ? 366 : 365; }
-    }
-    for (int mm = 1; mm < m; ++mm) { days += days_in_month(y, mm); }
-    days += d;  // serial(1900-01-01) = 1
-    return days;
-}
-
-// Whether a serial lies in the years 1 to 9999, which is what Date::of produces.
-[[nodiscard]] auto on_calendar(const Date& d) -> bool {
-    return d.serial >= to_serial(1, 1, 1) && d.serial <= to_serial(9999, 12, 31);
-}
+[[nodiscard]] auto on_calendar(const Date& d) -> bool { return d.on_calendar(); }
 
 }  // namespace
-
-auto Date::of(int year, int month, int day) -> Result<Date> {
-    // Bound the year to the proleptic-Gregorian spreadsheet range. to_serial walks year-by-year
-    // from the 1900 epoch, so an unbounded year (e.g. 2'000'000'000) is a ~2-billion-iteration
-    // CPU-exhaustion DoS. 1..9999 also keeps the 360*(y2-y1) day-count products within int.
-    if (year < 1 || year > 9999 || month < 1 || month > 12 || day < 1 ||
-        day > days_in_month(year, month)) {
-        return make_error<Date>(MathError::domain_error);
-    }
-    return Date{to_serial(year, month, day)};
-}
-
-auto Date::ymd() const -> std::tuple<int, int, int> {
-    // Walk the calendar from the 1900 epoch. For serial <= 0 (pre-1900 dates, which
-    // to_serial supports) step BACKWARD first so `rem` lands in [1, days_in_year] before the
-    // forward month walk — otherwise the forward loop exits immediately and yields day 0.
-    std::int64_t rem = serial;
-    int y = 1900;
-    // `serial` is a public field, so a hostile out-of-range value (bypassing Date::of) could
-    // otherwise drive the year walk for billions of iterations. Years 1..9999 span serials
-    // roughly [-693593, 2958465]; clamp beyond that to keep the walk bounded.
-    constexpr std::int64_t kMinSerial = -700'000;
-    constexpr std::int64_t kMaxSerial = 3'000'000;
-    if (rem < kMinSerial) { rem = kMinSerial; } else if (rem > kMaxSerial) { rem = kMaxSerial; }
-    while (rem <= 0) { --y; rem += is_leap(y) ? 366 : 365; }
-    while (true) {
-        const std::int64_t yd = is_leap(y) ? 366 : 365;
-        if (rem > yd) { rem -= yd; ++y; } else { break; }
-    }
-    int m = 1;
-    while (true) {
-        const int md = days_in_month(y, m);
-        if (rem > md) { rem -= md; ++m; } else { break; }
-    }
-    return {y, m, static_cast<int>(rem)};
-}
 
 auto year_fraction(const Date& start, const Date& end, DayCount basis) -> Result<BigRational> {
     if (!on_calendar(start) || !on_calendar(end) || end.serial < start.serial) { return make_error<BigRational>(MathError::domain_error); }
@@ -261,13 +201,14 @@ auto year_fraction(const Date& start, const Date& end, DayCount basis) -> Result
         case DayCount::actual_365:
             return rat(end.serial - start.serial, 365);
         case DayCount::actual_actual_isda: {
-            const auto length = [](int year) -> std::int64_t { return is_leap(year) ? 366 : 365; };
+            const auto new_year = [](int year) { return Date::of(year, 1, 1).value_or(Date{}).serial; };  // both years are on the calendar
+            const auto length = [](int year) -> std::int64_t { return std::chrono::year{year}.is_leap() ? 366 : 365; };
             if (y1 == y2) {
                 return rat(end.serial - start.serial, length(y1));
             }
             // The rest of the first year, the whole years between, the start of the last.
-            const auto head = rat(to_serial(y1 + 1, 1, 1) - start.serial, length(y1));
-            const auto tail = rat(end.serial - to_serial(y2, 1, 1), length(y2));
+            const auto head = rat(new_year(y1 + 1) - start.serial, length(y1));
+            const auto tail = rat(end.serial - new_year(y2), length(y2));
             if (!head || !tail) {
                 return head ? tail : head;
             }
@@ -905,7 +846,7 @@ namespace {
     int ny = total / 12;
     int nm = total % 12;
     if (nm < 0) { nm += 12; --ny; }
-    const int clamped = std::min(day, days_in_month(ny, nm + 1));
+    const int clamped = std::min(day, static_cast<int>(static_cast<unsigned>((std::chrono::year{ny} / (nm + 1) / std::chrono::last).day())));
     return Date::of(ny, nm + 1, clamped).value_or(Date{d.serial});
 }
 }  // namespace

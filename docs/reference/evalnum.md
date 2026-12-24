@@ -2,7 +2,7 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/evalnum/evalnum.cppm`
+Source: `src/evalnum/evalnum.cppm`, `src/evalnum/evalnum.cpp`
 
 The **numerical sampling counterpart** to the exact symbolic engine: evaluates
 a `nimblecas.symbolic` `Expr` to an IEEE-754 `double` at a point, or under a
@@ -62,6 +62,7 @@ All entry points are free functions in namespace `nimblecas`, `[[nodiscard]]`.
 | :--- | :--- | :--- |
 | `eval_double` (single var) | `auto eval_double(const Expr& e, std::string_view var, double x) -> Result<double>` | Evaluate `e` to a `double`, substituting `x` for every occurrence of the symbol named `var`. Delegates to the map overload with a single binding. |
 | `eval_double` (bindings) | `auto eval_double(const Expr& e, const std::unordered_map<std::string, double>& bindings) -> Result<double>` | Evaluate `e` using `bindings` to resolve symbols. `"pi"`/`"e"` resolve to `std::numbers::pi`/`std::numbers::e` when not shadowed by an explicit binding of the same name. Any other unbound symbol, or a function outside the whitelist, is `domain_error`; any non-finite intermediate is `domain_error`. |
+| `compile_double` | `auto compile_double(const Expr& e, std::span<const std::string_view> variables) -> Result<std::function<double(std::span<const double>)>>` | The same for many points: a function of the values of the variables, in their order, that returns what `eval_double` does, and a NaN where that has no value or the count is wrong. `domain_error` for a symbol that is no variable and neither `pi` nor `e`, and for an unknown function. |
 
 `ConstantNode` values are evaluated directly: an `int64_t` constant converts
 to `double` as-is, a `double` constant passes through, and a rational

@@ -6,6 +6,8 @@ module nimblecas.standard_library;
 import std;
 import nimblecas.library;
 import nimblecas.backtracking;
+import nimblecas.graph;
+import nimblecas.graph_arguments;
 
 namespace nimblecas {
 template <>
@@ -14,6 +16,14 @@ struct Conversion<nimblecas::SearchStop> {
     static constexpr auto table = std::to_array<std::pair<std::string_view, nimblecas::SearchStop>>({{"exhausted", nimblecas::SearchStop::exhausted}, {"limit_reached", nimblecas::SearchStop::limit_reached}, {"budget_spent", nimblecas::SearchStop::budget_spent}});
     static inline auto from(const Value& v) -> std::optional<nimblecas::SearchStop> { return enumerator_from(v, table); }
     static inline auto to(nimblecas::SearchStop x) -> Value { return enumerator_to(x, table); }
+};
+template <>
+struct Conversion<nimblecas::HamiltonianResult> {
+    static inline auto to(const nimblecas::HamiltonianResult& x) -> Value { return Value{Record{Field{"order", Conversion<std::remove_cvref_t<decltype(x.order)>>::to(x.order)}, Field{"stop", Conversion<std::remove_cvref_t<decltype(x.stop)>>::to(x.stop)}, Field{"nodes", Conversion<std::remove_cvref_t<decltype(x.nodes)>>::to(x.nodes)}}}; }
+};
+template <>
+struct Conversion<nimblecas::Optimum> {
+    static inline auto to(const nimblecas::Optimum& x) -> Value { return Value{Record{Field{"solution", Conversion<std::remove_cvref_t<decltype(x.solution)>>::to(x.solution)}, Field{"cost", Conversion<std::remove_cvref_t<decltype(x.cost)>>::to(x.cost)}, Field{"lower_bound", Conversion<std::remove_cvref_t<decltype(x.lower_bound)>>::to(x.lower_bound)}, Field{"stop", Conversion<std::remove_cvref_t<decltype(x.stop)>>::to(x.stop)}, Field{"nodes", Conversion<std::remove_cvref_t<decltype(x.nodes)>>::to(x.nodes)}}}; }
 };
 template <>
 struct Conversion<nimblecas::TourCertificate> {
@@ -26,6 +36,14 @@ struct Conversion<nimblecas::TourResult> {
 }  // namespace nimblecas
 namespace nimblecas {
 static auto bind_backtracking_0(nimblecas::Library& library) -> void {
+    library.add("backtracking", "minimum_set_cover", [](const std::size_t& a0, const std::span<const std::vector<std::size_t>>& a1, const std::span<const std::int64_t>& a2, const std::uint64_t& a3) { return minimum_set_cover(a0, a1, a2, a3); });
+    library.add("backtracking", "minimum_set_cover", [](const std::size_t& a0, const std::span<const std::vector<std::size_t>>& a1, const std::span<const std::int64_t>& a2) { return minimum_set_cover(a0, a1, a2); });
+    library.add("backtracking", "hamiltonian_path", [](const Graph& a0, const std::optional<Vertex>& a1, const std::optional<Vertex>& a2, const std::uint64_t& a3) { return hamiltonian_path(a0, a1, a2, a3); });
+    library.add("backtracking", "hamiltonian_path", [](const Graph& a0, const std::optional<Vertex>& a1, const std::optional<Vertex>& a2) { return hamiltonian_path(a0, a1, a2); });
+    library.add("backtracking", "hamiltonian_path", [](const Graph& a0, const std::optional<Vertex>& a1) { return hamiltonian_path(a0, a1); });
+    library.add("backtracking", "hamiltonian_path", [](const Graph& a0) { return hamiltonian_path(a0); });
+    library.add("backtracking", "hamiltonian_cycle", [](const Graph& a0, const std::uint64_t& a1) { return hamiltonian_cycle(a0, a1); });
+    library.add("backtracking", "hamiltonian_cycle", [](const Graph& a0) { return hamiltonian_cycle(a0); });
     library.add("backtracking", "travelling_salesman_held_karp", [](const std::span<const std::vector<std::int64_t>>& a0) { return travelling_salesman_held_karp(a0); });
     library.add("backtracking", "travelling_salesman_branch_and_bound", [](const std::span<const std::vector<std::int64_t>>& a0, const std::uint64_t& a1) { return travelling_salesman_branch_and_bound(a0, a1); });
     library.add("backtracking", "travelling_salesman_branch_and_bound", [](const std::span<const std::vector<std::int64_t>>& a0) { return travelling_salesman_branch_and_bound(a0); });

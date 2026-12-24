@@ -19,7 +19,71 @@ using namespace nimblecas;
 using testing::TestContext;
 using testing::TestSuite;
 
+// A struct of public data as the generated bindings describe one.
+struct Style {
+    double width{1.0};
+    std::string color;
+    std::optional<double> x_min;
+    std::optional<double> x_max;
+};
+struct Spot {
+    double x{0.0};
+    double y{0.0};
+};
+namespace nimblecas {
+template <>
+struct Conversion<Style> {
+    static constexpr std::string_view name = "a record of width, color, x_min, x_max";
+    static constexpr auto members = std::to_array<std::string_view>({"width", "color", "x_min", "x_max"});
+    static constexpr bool flat = false;
+    static auto visit(auto& x, auto& f) -> void {
+        f("width", x.width, false);
+        f("color", x.color, false);
+        f("x_min", x.x_min, false);
+        f("x_max", x.x_max, false);
+    }
+    static auto from(const Value& v) -> std::optional<Style> { return read_struct<Style>(v); }
+};
+template <>
+struct Conversion<Spot> {
+    static constexpr std::string_view name = "a record of x, y";
+    static constexpr auto members = std::to_array<std::string_view>({"x", "y"});
+    static constexpr bool flat = true;
+    static auto visit(auto& x, auto& f) -> void {
+        f("x", x.x, true);
+        f("y", x.y, true);
+    }
+    static auto from(const Value& v) -> std::optional<Spot> { return read_struct<Spot>(v); }
+};
+}  // namespace nimblecas
+
 namespace {
+
+// show(spot, times = 1, style = {}), as text.
+auto with_options() -> Library {
+    Library library;
+    library.add(LibraryFunction{
+        .module_name = "demo",
+        .name = "show",
+        .parameters = {Conversion<Spot>::name},
+        .invoke = [](std::span<const Value> given) -> CallResult<Value> {
+            static constexpr std::array<std::string_view, 3> names{"spot", "times", "style"};
+            CallReader in(given, names, 1);
+            const auto style = in.spread<Style>(2);
+            const auto spot = in.take<Spot>(0);
+            const auto times = in.take<int>(1, 1);
+            if (auto bad = in.problem()) {
+                return std::unexpected(*std::move(bad));
+            }
+            return Value{std::format("({}, {}) x{} {} {} {}..{}", spot.x, spot.y, times, style.width, style.color, style.x_min.value_or(0.0), style.x_max.value_or(0.0))};
+        },
+        .options = [] {
+            std::vector<std::string> out;
+            describe_members<Style>(out);
+            return out;
+        }()});
+    return library;
+}
 
 auto sample() -> Library {
     Library library;
@@ -54,6 +118,35 @@ auto values(TestContext& t) -> void {
         const auto value = parse_value(bad);
         t.expect(!value && !value.error().message.empty(), std::format("refused: {}", bad));
     }
+}
+auto records(TestContext& t) -> void {
+    shows(t, parse_value("{a: 1, b: [2, {c: \"x: y\"}], }"), "error: a record has items such as name: value, not \"\"", "an empty item");
+    shows(t, parse_value("{a: 1, b: [2, {c: \"x: y\"}]}"), "{a: 1, b: [2, {c: \"x: y\"}]}", "a record in a list in a record");
+    shows(t, parse_value("{}"), "{}", "no member");
+    shows(t, parse_value("{a: 1, a: 2}"), "error: a is given twice", "a name twice");
+    shows(t, parse_value("{1}"), "error: a record has items such as name: value, not \"1\"", "no name");
+}
+auto names(TestContext& t) -> void {
+    const Library library = with_options();
+    const auto is = [&](std::string_view text, std::string_view expected) { shows(t, library.evaluate(text), expected, text); };
+    is("show([1, 2])", "\"(1, 2) x1 1  0..0\"");
+    is("show([1, 2], 3, {width: 2, color: red})", "\"(1, 2) x3 2 red 0..0\"");
+    is("show([1, 2], width = 2, times = 3, colour = \"red\", x_range = [-1, 4])", "\"(1, 2) x3 2 red -1..4\"");
+    is("show([1, 2], style = {width: 2}, color = blue)", "\"(1, 2) x1 2 blue 0..0\"");
+    is("show({x: 1, y: 2})", "\"(1, 2) x1 1  0..0\"");
+    is("show(spot = [1, 2])", "\"(1, 2) x1 1  0..0\"");
+    is("show([pi, 2*pi])", "\"(3.141592653589793, 6.283185307179586) x1 1  0..0\"");
+    is("show([1, 2], size = 2)", "error: show: there is no argument size; the names are spot, times, style, width, color, x_min, x_max");
+    is("show([1, 2], times = 1, times = 2)", "error: times is given twice");
+    is("show([1, 2], 5, times = 1)", "error: show: times is given twice");
+    is("show([1, 2], times = 1, 5)", "error: \"5\" stands after arguments by name");
+    is("show([1])", "error: show: argument 1 (spot) must be a record of x, y, not a list");
+    is("show({x: 1})", "error: show: argument 1 (spot) must be a record of x, y, not a record");
+    is("show([1, 2], width = \"a\")", "error: show: width must be a real number, not text");
+    is("show(width = 1)", "error: show: needs argument 1, spot");
+    is("show([1, 2], 1, {}, 4)", "error: show: takes at most 3 arguments, not 4");
+    t.expect(library.functions().front().options == std::vector<std::string>{"width: a real number", "color: text, or a symbol", "x_min: a real number", "x_max: a real number"}, "the options");
+    shows(t, sample().evaluate("half(5, x = 1)"), "error: half: takes 1 arguments, not 2", "a function without names");
 }
 auto calls(TestContext& t) -> void {
     const Library library = sample();
@@ -134,6 +227,8 @@ auto hostile(TestContext& t) -> void {
 auto main() -> int {
     return TestSuite("nimblecas.library")
         .test("values", values)
+        .test("records", records)
+        .test("names", names)
         .test("calls", calls)
         .test("errors", errors)
         .test("expressions", expressions)

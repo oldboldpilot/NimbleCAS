@@ -13,6 +13,7 @@ import std;
 import nimblecas.core;
 import nimblecas.railway;
 import nimblecas.finance;
+import nimblecas.finance.date;
 import nimblecas.fixedincome;
 import nimblecas.testing;
 

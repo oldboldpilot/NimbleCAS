@@ -12,6 +12,7 @@ namespace nimblecas {
 namespace nimblecas {
 static auto bind_quantum_states_0(nimblecas::Library& library) -> void {
     library.add("quantum_states", "schmidt_coefficients", [](const std::span<const std::complex<double>>& a0, const std::size_t& a1, const std::size_t& a2) { return schmidt_coefficients(a0, a1, a2); });
+    library.add("quantum_states", "dirac_spinor", [](const double& a0, const std::array<double, 3>& a1, const bool& a2) { return dirac_spinor(a0, a1, a2); });
     library.add("quantum_states", "dirac_hydrogen_level", [](const double& a0, const std::int64_t& a1, const std::int64_t& a2, const double& a3) { return dirac_hydrogen_level(a0, a1, a2, a3); });
     library.add("quantum_states", "dirac_hydrogen_level", [](const double& a0, const std::int64_t& a1, const std::int64_t& a2) { return dirac_hydrogen_level(a0, a1, a2); });
 }

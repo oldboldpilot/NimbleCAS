@@ -278,6 +278,24 @@ auto main() -> int {
                       }
                   }
               })
+        .test("curves_that_pass_quickly_are_whole",
+              [](TestContext& t) {
+                  // r = sin(4 a) goes through the centre eight times, fast and nearly straight there, and has no gap.
+                  t.with(polar_plot([](double a) { return std::sin(4 * a); }, 0, 6.283185307179586), "a rose", [&](const Scene& s) {
+                      const auto data = s.elements.empty() ? std::nullopt : get_ref<graphics::Group>(s.elements.back().shape);
+                      t.expect(data && data->get().elements.size() == 1, "one piece");
+                  });
+                  // A step function stays in two pieces.
+                  t.with(Plot().parametric([](double a) { return a; }, [](double a) { return a < 0.3 ? 0.0 : 1.0; }, 0, 1).render(), "a jump", [&](const Scene& s) {
+                      std::size_t pieces = 0;
+                      for (const auto& e : s.elements) {
+                          if (const auto group = get_ref<graphics::Group>(e.shape)) {
+                              pieces = group->get().elements.size();
+                          }
+                      }
+                      t.expect(pieces == 2, "two pieces");
+                  });
+              })
         .test("dates_as_text",
               [](TestContext& t) {
                   // Unix time 951782400 is 2000-02-29 00:00:00 UTC, which is 11016 days.
