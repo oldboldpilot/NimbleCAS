@@ -31,6 +31,7 @@ import nimblecas.vectorcalc;
 import nimblecas.tensor;
 import nimblecas.bigrational;
 import nimblecas.roots;
+import nimblecas.roots.real_roots;
 import nimblecas.dynamics;
 import nimblecas.mechanics;
 

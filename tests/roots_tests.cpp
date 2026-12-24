@@ -10,6 +10,7 @@ import nimblecas.bigrational;
 import nimblecas.bigratpoly;
 import nimblecas.bigratpoly.ratpoly;
 import nimblecas.roots;
+import nimblecas.roots.real_roots;
 import nimblecas.testing;
 
 using nimblecas::MathError;

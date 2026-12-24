@@ -12,7 +12,7 @@ import nimblecas.eigen;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
 import nimblecas.bigratpoly.ratpoly;
-import nimblecas.roots;
+import nimblecas.roots.real_roots;
 
 namespace nimblecas {
 namespace {

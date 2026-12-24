@@ -14,7 +14,7 @@ import nimblecas.bigrational;
 import nimblecas.ratpoly;
 import nimblecas.bigratpoly;
 import nimblecas.bigratpoly.ratpoly;
-import nimblecas.roots;
+import nimblecas.roots.real_roots;
 import nimblecas.matrix;
 import nimblecas.semigroup;
 import nimblecas.linear_systems;

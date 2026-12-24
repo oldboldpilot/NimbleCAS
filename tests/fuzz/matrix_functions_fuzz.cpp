@@ -12,6 +12,7 @@ import nimblecas.matrix;
 import nimblecas.symbolic;
 import nimblecas.matexp;
 import nimblecas.matrix_functions;
+import nimblecas.matrix_functions.lie;
 import nimblecas.bigrational;
 import nimblecas.fuzz;
 import nimblecas.fuzz_exact;

@@ -4,28 +4,17 @@
 module nimblecas.standard_library;
 
 import std;
-import nimblecas.bigrational;
-import nimblecas.bigratpoly;
 import nimblecas.ratpoly;
 import nimblecas.library;
-import nimblecas.library.bigrational;
-import nimblecas.library.bigratpoly;
 import nimblecas.library.ratpoly;
 import nimblecas.roots;
 
 namespace nimblecas {
-template <>
-struct Conversion<nimblecas::RootInterval> {
-    static inline auto to(const nimblecas::RootInterval& x) -> Value { return Value{Record{Field{"lo", Conversion<std::remove_cvref_t<decltype(x.lo)>>::to(x.lo)}, Field{"hi", Conversion<std::remove_cvref_t<decltype(x.hi)>>::to(x.hi)}}}; }
-};
 }  // namespace nimblecas
 namespace nimblecas {
 static auto bind_roots_0(nimblecas::Library& library) -> void {
     library.add("roots", "evaluate", [](const RationalPoly& a0, const Rational& a1) { return evaluate(a0, a1); });
     library.add("roots", "rational_roots", [](const RationalPoly& a0) { return rational_roots(a0); });
-    library.add("roots", "sturm_sequence", [](const BigRationalPoly& a0) { return sturm_sequence(a0); });
-    library.add("roots", "count_real_roots", [](const BigRationalPoly& a0, const BigRational& a1, const BigRational& a2) { return count_real_roots(a0, a1, a2); });
-    library.add("roots", "isolate_real_roots", [](const BigRationalPoly& a0) { return isolate_real_roots(a0); });
 }
 }  // namespace nimblecas
 namespace nimblecas {

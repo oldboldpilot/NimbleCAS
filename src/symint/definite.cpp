@@ -7,7 +7,7 @@ module nimblecas.symint;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
-import nimblecas.roots;
+import nimblecas.roots.real_roots;
 
 namespace nimblecas {
 namespace {

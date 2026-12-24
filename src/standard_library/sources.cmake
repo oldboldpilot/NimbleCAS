@@ -152,6 +152,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_mathieu_functions.cpp
   src/standard_library/bind_matrix_argument_functions.cpp
   src/standard_library/bind_matrix_functions.cpp
+  src/standard_library/bind_matrix_functions_lie.cpp
   src/standard_library/bind_matstruct.cpp
   src/standard_library/bind_maxsat.cpp
   src/standard_library/bind_mcmc.cpp
@@ -223,6 +224,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_riskextra.cpp
   src/standard_library/bind_rng.cpp
   src/standard_library/bind_roots.cpp
+  src/standard_library/bind_roots_real_roots.cpp
   src/standard_library/bind_rothstein.cpp
   src/standard_library/bind_rsolve.cpp
   src/standard_library/bind_scorer.cpp

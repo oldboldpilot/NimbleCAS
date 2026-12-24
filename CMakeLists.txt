@@ -350,7 +350,9 @@ target_link_libraries(nimblecas_wavelet_design
 # ---- nimblecas.roots : rational-root finding over Q[x] (§7.21) ----
 add_library(nimblecas_roots ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_roots PUBLIC
-  FILE_SET CXX_MODULES FILES src/roots/roots.cppm)
+  FILE_SET CXX_MODULES FILES src/roots/roots.cppm
+  src/roots/real_roots.cppm)
+target_sources(nimblecas_roots PRIVATE src/roots/real_roots.cpp)
 target_sources(nimblecas_roots PRIVATE src/roots/roots.cpp)
 target_link_libraries(nimblecas_roots
   PUBLIC nimblecas_bigratpoly nimblecas_bigrational nimblecas_bigint nimblecas_ratpoly
@@ -4917,7 +4919,9 @@ nimblecas_add_fuzz(evolutionary_trees nimblecas_bigint nimblecas_bigrational)
 # ---- nimblecas.matrix_functions : exp(tA) and f(A), exact over Q and numeric over C (BL-035a) ----
 add_library(nimblecas_matrix_functions ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_matrix_functions PUBLIC
-  FILE_SET CXX_MODULES FILES src/matrix_functions/matrix_functions.cppm)
+  FILE_SET CXX_MODULES FILES src/matrix_functions/matrix_functions.cppm
+  src/matrix_functions/lie.cppm)
+target_sources(nimblecas_matrix_functions PRIVATE src/matrix_functions/lie.cpp)
 target_sources(nimblecas_matrix_functions PRIVATE
   src/matrix_functions/matrix_functions.cpp src/matrix_functions/numeric.cpp)
 target_link_libraries(nimblecas_matrix_functions

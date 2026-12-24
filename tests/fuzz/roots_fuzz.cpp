@@ -14,6 +14,7 @@ import nimblecas.fuzz;
 import nimblecas.fuzz_exact;
 import nimblecas.ratpoly;
 import nimblecas.roots;
+import nimblecas.roots.real_roots;
 
 using namespace nimblecas;
 

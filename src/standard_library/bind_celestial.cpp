@@ -15,7 +15,7 @@ import nimblecas.celestial;
 import nimblecas.dynamics;
 import nimblecas.mechanics;
 import nimblecas.powerseries;
-import nimblecas.roots;
+import nimblecas.roots.real_roots;
 
 namespace nimblecas {
 template <>
