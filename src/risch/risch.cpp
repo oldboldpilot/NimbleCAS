@@ -615,6 +615,26 @@ struct SqrtSplit {
     });
 }
 
+// int rest q^(half/2) dx for a square q = a s^2 with s = x + h: sqrt(q)/s is constant on both sides of -h, so that
+// it is sqrt(q)/s times the integral of the rational function rest s q^((half - 1)/2).
+[[nodiscard]] auto integrate_root_of_square(const Poly& rest, const Poly& q, std::int64_t half, std::string_view var) -> Result<Expr> {
+    const std::int64_t whole = (half - 1) / 2;
+    Poly power = Poly::constant(big(1));
+    for (std::int64_t k = 0; k < std::abs(whole); ++k) {
+        power = power.multiply(q);
+    }
+    return q.coefficient(1).divide(q.coefficient(2).multiply(big(2))).and_then([&](const BigRational& h) {
+        const Poly s = Poly::from_coeffs({h, big(1)});
+        const Poly top = rest.multiply(s);
+        return zip_results((whole > 0 ? top.multiply(power) : top).to_ratpoly(), (whole > 0 ? Poly::constant(big(1)) : power).to_ratpoly()).and_then([&](const auto& nd) {
+            return zip_results(integrate_rational_real(std::get<0>(nd), std::get<1>(nd), var), poly_expr(q, var), poly_expr(s, var));
+        });
+    }).transform([](const auto& parts) {
+        const auto& [integral, radicand, linear] = parts;
+        return Expr::apply("sqrt", {radicand}) * Expr::power(linear, Expr::integer(-1)) * integral;
+    });
+}
+
 // int (rational factor) * q^(half/2) dx reduced to int P/sqrt(q): for half == -1 the numerator is the
 // rational factor; for half == +1 it is that factor times q (since P sqrt(q) = P q / sqrt(q)). The
 // rational factor must be a polynomial in var (a genuine denominator is not handled here).
@@ -624,6 +644,10 @@ struct SqrtSplit {
         return make_error<Expr>(MathError::not_implemented);
     }
     return poly_in(split->rest, var).and_then([&](const Poly& rest) -> Result<Expr> {
+        const Poly& q = split->q;
+        if (q.coefficient(1).multiply(q.coefficient(1)) == q.coefficient(0).multiply(q.coefficient(2)).multiply(big(4))) {
+            return integrate_root_of_square(rest, q, split->half, var);
+        }
         if (split->half == -1) {
             return integrate_over_sqrt(rest, split->q, var);  // rest / sqrt(q)
         }
