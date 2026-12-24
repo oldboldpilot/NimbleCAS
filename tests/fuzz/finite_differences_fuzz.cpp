@@ -16,10 +16,10 @@ auto near(double a, double b, double tolerance) -> bool { return std::abs(a - b)
 auto real(fuzz::Source& s) -> double { return static_cast<double>(s.below(2001)) / 1000 - 1; }
 auto fraction(fuzz::Source& s, std::uint64_t reach) -> BigRational {
     const auto top = static_cast<std::int64_t>(s.below(2 * reach + 1)) - static_cast<std::int64_t>(reach);
-    return BigRational::from_int(top).divide(BigRational::from_int(1 + static_cast<std::int64_t>(s.below(6)))).value();
+    return BigRational::from_int(top).divide(BigRational::from_int(1 + static_cast<std::int64_t>(s.below(6)))).value_or(BigRational::from_int(-987654321));
 }
-auto close(const std::vector<double>& a, const std::vector<double>& b, double tolerance) -> bool {
-    return std::ranges::equal(a, b, [&](double x, double y) { return near(x, y, tolerance); });
+auto close(const std::vector<double>& a, const Result<std::vector<double>>& b, double tolerance) -> bool {
+    return b.transform([&](const std::vector<double>& value) { return std::ranges::equal(a, value, [&](double x, double y) { return near(x, y, tolerance); }); }).value_or(false);
 }
 
 auto stencil(std::uint64_t seed) -> fuzz::Verdict {
@@ -99,11 +99,11 @@ auto random_scheme(fuzz::Source& s) -> OneStepScheme {
 }
 auto named_scheme(fuzz::Source& s) -> OneStepScheme {
     if (s.chance(0.5)) {
-        return advection_scheme(static_cast<AdvectionScheme>(s.below(8)), fraction(s, 8)).value();
+        return advection_scheme(static_cast<AdvectionScheme>(s.below(8)), fraction(s, 8)).value_or(OneStepScheme{});
     }
     const auto kind = static_cast<DiffusionScheme>(s.below(4));
     const BigRational root = fraction(s, 3);
-    return diffusion_scheme(kind, root.multiply(root).add(BigRational::from_int(1).divide(BigRational::from_int(5)).value())).value();
+    return BigRational::from_int(1).divide(BigRational::from_int(5)).and_then([&](const auto& value) { return diffusion_scheme(kind, root.multiply(root).add(value)); }).transform([&](const auto& got) -> OneStepScheme { return got; }).value_or(OneStepScheme{});
 }
 // The exact answer against a scan of g over theta.
 auto stability(std::uint64_t seed) -> fuzz::Verdict {
@@ -137,25 +137,32 @@ auto modified(std::uint64_t seed) -> fuzz::Verdict {
     for (const BigRational& slot : *c | std::views::reverse) {
         sum = sum * std::complex<double>{0, theta} + slot.to_double();
     }
-    const auto g = std::log(amplification_factor(scheme, theta).value());
+    const auto amplification_factor_result = amplification_factor(scheme, theta);
+    if (!amplification_factor_result) { return "amplification_factor gives an error"; }
+    const auto g = std::log(*amplification_factor_result);
     OneStepScheme unbalanced = scheme;
     unbalanced.known.front().weight = unbalanced.known.front().weight.add(BigRational::from_int(1));
     return holds(std::abs(sum - g) < 1e-12 && !modified_equation(unbalanced, 3) && !modified_equation(scheme, 21), std::format("the logarithm {} {}", sum.real() - g.real(), sum.imag() - g.imag()));
 }
 auto orders(std::uint64_t seed) -> fuzz::Verdict {
     fuzz::Source s(seed);
-    const BigRational r = BigRational::from_int(1).divide(BigRational::from_int(3 + static_cast<std::int64_t>(s.below(20)))).value();
+    const auto r = BigRational::from_int(1).divide(BigRational::from_int(3 + static_cast<std::int64_t>(s.below(20))));
+    if (!r) { return "divide gives an error"; }
     const auto kind = static_cast<AdvectionScheme>(s.below(8));
-    const BigRational signed_r = s.chance(0.5) ? r : r.negate();
-    const auto order = scheme_order(advection_scheme(kind, signed_r).value(), 1, signed_r.negate());
+    const BigRational signed_r = s.chance(0.5) ? *r : r->negate();
+    const auto advection_scheme_result = advection_scheme(kind, signed_r);
+    if (!advection_scheme_result) { return "advection_scheme gives an error"; }
+    const auto order = scheme_order(*advection_scheme_result, 1, signed_r.negate());
     using enum AdvectionScheme;
     const bool second = kind == lax_wendroff || kind == beam_warming || kind == fromm || kind == crank_nicolson;
     const auto heat = static_cast<DiffusionScheme>(s.below(4));
-    const auto heat_order = scheme_order(diffusion_scheme(heat, r).value(), 2, r);
-    const bool lucky = heat == DiffusionScheme::forward_euler && r == BigRational::from_int(6).reciprocal().value();
-    return holds(order.value_or(0) == (second ? 2UZ : 1UZ) && heat_order.value_or(0) == (heat == DiffusionScheme::crandall || lucky ? 4UZ : 2UZ) &&
-                     !scheme_order(advection_scheme(kind, signed_r).value(), 1, r.multiply(BigRational::from_int(2))),
-                 "the order");
+    const auto diffusion_scheme_result = diffusion_scheme(heat, *r);
+    if (!diffusion_scheme_result) { return "diffusion_scheme gives an error"; }
+    const auto heat_order = scheme_order(*diffusion_scheme_result, 2, *r);
+    const bool lucky = heat == DiffusionScheme::forward_euler && BigRational::from_int(6).reciprocal() == *r;
+    return advection_scheme(kind, signed_r).transform([&](const auto& value) -> fuzz::Verdict { return holds(order.value_or(0) == (second ? 2UZ : 1UZ) && heat_order.value_or(0) == (heat == DiffusionScheme::crandall || lucky ? 4UZ : 2UZ) &&
+                     !scheme_order(value, 1, r->multiply(BigRational::from_int(2))),
+                 "the order"); }).value_or(fuzz::Verdict{"advection_scheme gives an error"});
 }
 auto march(std::uint64_t seed) -> fuzz::Verdict {
     fuzz::Source s(seed);
@@ -186,7 +193,9 @@ auto march(std::uint64_t seed) -> fuzz::Verdict {
     for (std::size_t j = 0; j < n; ++j) {
         line.push_back(1 + 0.5 * static_cast<double>(j));
     }
-    const auto kept = march_scheme(diffusion_scheme(DiffusionScheme::crandall, BigRational::from_int(2)).value(), line, 3, false);
+    const auto diffusion_scheme_result = diffusion_scheme(DiffusionScheme::crandall, BigRational::from_int(2));
+    if (!diffusion_scheme_result) { return "diffusion_scheme gives an error"; }
+    const auto kept = march_scheme(*diffusion_scheme_result, line, 3, false);
     return holds(close(*after, want, 1e-9 * (1 + std::abs(factor))) && kept && close(*kept, line, 1e-11), "a wave");
 }
 
@@ -221,7 +230,7 @@ auto poisson(std::uint64_t seed) -> fuzz::Verdict {
     square.upper = {square.lower.front() + 1, square.lower.back() + 1};
     const auto quintic = [](double x, double y) { return x * x * x * x * y - y * y * y; };
     const auto found = solve_poisson_grid(square, [](double x, double y) { return -12 * x * x * y + 6 * y; }, quintic, 4);
-    return holds(found && close(*found, sample_plane(square, quintic).value(), 1e-10) && !solve_poisson_grid(u.grid, u, u, 3), "a quintic");
+    return holds(found && close(*found, sample_plane(square, quintic), 1e-10) && !solve_poisson_grid(u.grid, u, u, 3), "a quintic");
 }
 auto heat(std::uint64_t seed) -> fuzz::Verdict {
     fuzz::Source s(seed);
@@ -231,7 +240,7 @@ auto heat(std::uint64_t seed) -> fuzz::Verdict {
     const PlaneProblem problem{.coefficient = d, .source = [&](double x, double y, double t) { return u(x, y) - d * (1 + t) * 2 * (u.c.at(3) + u.c.at(5)); },
                                .boundary = [&](double x, double y, double t) { return (1 + t) * u(x, y); }};
     const auto after = solve_heat_grid(u.grid, problem, u, 1, 1 + s.below(5));
-    return holds(after && close(*after, sample_plane(u.grid, [&](double x, double y) { return 2 * u(x, y); }).value(), 1e-9), "growth of a parabola");
+    return holds(after && close(*after, sample_plane(u.grid, [&](double x, double y) { return 2 * u(x, y); }), 1e-9), "growth of a parabola");
 }
 auto waves(std::uint64_t seed) -> fuzz::Verdict {
     fuzz::Source s(seed);
@@ -247,7 +256,7 @@ auto waves(std::uint64_t seed) -> fuzz::Verdict {
     if (0.5 / static_cast<double>(steps) * std::hypot(1 / hx, 1 / hy) > 1) {
         return holds(!after, "an unstable step");
     }
-    return holds(after && close(*after, sample_plane(u.grid, [&](double x, double y) { return 3 * u(x, y); }).value(), 1e-9), "growth of a parabola");
+    return holds(after && close(*after, sample_plane(u.grid, [&](double x, double y) { return 3 * u(x, y); }), 1e-9), "growth of a parabola");
 }
 auto reactions(std::uint64_t seed) -> fuzz::Verdict {
     fuzz::Source s(seed);

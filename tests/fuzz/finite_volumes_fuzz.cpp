@@ -64,15 +64,18 @@ auto gas_balance(double r1, double u1, double p1, double r2, double u2, double p
     constexpr int n = 4000;
     FvState sum{};
     for (int k = 0; k < n; ++k) {
-        const FvState q = gas_state(sample_gas_riemann(l, r, 1.4, reach * ((2 * k + 1.0) / n - 1)).value(), 1.4);
+        const auto sample_gas_riemann_result = sample_gas_riemann(l, r, 1.4, reach * ((2 * k + 1.0) / n - 1));
+        if (!sample_gas_riemann_result) { return "sample_gas_riemann gives an error"; }
+        const FvState q = gas_state(*sample_gas_riemann_result, 1.4);
         for (const auto& [slot, v] : std::views::zip(sum, q)) {
             slot += v * 2 * reach / n;
         }
     }
-    const auto euler = euler_system(1.4).value();
+    const auto euler = euler_system(1.4);
+    if (!euler) { return "euler_system gives an error"; }
     const FvState a = gas_state(l, 1.4);
     const FvState b = gas_state(r, 1.4);
-    for (const auto& [got, x, y, fx, fy] : std::views::zip(sum, a, b, euler.flux(a, 0), euler.flux(b, 0))) {
+    for (const auto& [got, x, y, fx, fy] : std::views::zip(sum, a, b, euler->flux(a, 0), euler->flux(b, 0))) {
         // Three jumps, each misplaced by at most half a step.
         if (std::abs(got - (reach * (x + y) + fx - fy)) > 0.05 * (1 + std::abs(x) + std::abs(y) + std::abs(fx) + std::abs(fy))) {
             return "the balance";
@@ -94,9 +97,9 @@ auto water(double h1, double u1, double h2, double u2, double g) -> fuzz::Verdic
     };
     const auto mirrored = sample_water_riemann({h2, -u2}, {h1, -u1}, g, -0.3);
     const auto at = sample_water_riemann({h1, u1}, {h2, u2}, g, 0.3);
-    return holds(wave(h1, u1, star->depth, star->velocity) && wave(h2, -u2, star->depth, -star->velocity) && mirrored && at && near(at->depth, mirrored->depth, 1e-9) &&
-                     near(at->velocity, -mirrored->velocity, 1e-9) && sample_water_riemann({h1, u1}, {h2, u2}, g, -1e4)->depth == h1,
-                 "the waves");
+    return sample_water_riemann({h1, u1}, {h2, u2}, g, -1e4).transform([&](const auto& value) -> fuzz::Verdict { return holds(wave(h1, u1, star->depth, star->velocity) && wave(h2, -u2, star->depth, -star->velocity) && mirrored && at && near(at->depth, mirrored->depth, 1e-9) &&
+                     near(at->velocity, -mirrored->velocity, 1e-9) && value.depth == h1,
+                 "the waves"); }).value_or(fuzz::Verdict{"sample_water_riemann gives an error"});
 }
 
 struct System {
@@ -107,13 +110,13 @@ auto system_of(std::size_t which, fuzz::Source& s) -> System {
     using enum RiemannFlux;
     switch (which) {
         case 0:
-            return {advection_system({real(s) * 2, real(s)}).value(), {rusanov, hll, roe, godunov}};
+            return {advection_system({real(s) * 2, real(s)}).value_or(FluxSystem{}), {rusanov, hll, roe, godunov}};
         case 1:
-            return {convex_system([](double q) { return std::exp(q) - q; }, [](double q) { return std::exp(q) - 1; }, 0).value(), {rusanov, hll, roe, godunov}};
+            return {convex_system([](double q) { return std::exp(q) - q; }, [](double q) { return std::exp(q) - 1; }, 0).value_or(FluxSystem{}), {rusanov, hll, roe, godunov}};
         case 2:
-            return {shallow_water_system(1 + std::abs(real(s))).value(), {rusanov, hll, hllc, roe, godunov}};
+            return {shallow_water_system(1 + std::abs(real(s))).value_or(FluxSystem{}), {rusanov, hll, hllc, roe, godunov}};
         default:
-            return {euler_system(1.2 + std::abs(real(s)) / 2).value(), {rusanov, hll, hllc, roe, godunov}};
+            return {euler_system(1.2 + std::abs(real(s)) / 2).value_or(FluxSystem{}), {rusanov, hll, hllc, roe, godunov}};
     }
 }
 auto random_state(std::size_t which, fuzz::Source& s) -> FvState {
@@ -188,9 +191,9 @@ auto limiter(double a, double b, std::int64_t which) -> fuzz::Verdict {
     // Harten's region: between 0 and twice the smaller slope; symmetric, and equal slopes are kept.
     const double bound = (a > 0 && b > 0) || (a < 0 && b < 0) ? 2 * std::min(std::abs(a), std::abs(b)) : 0;
     const auto same = limited_slope(kind, a, a);
-    return holds(std::abs(*slope) <= bound * (1 + 1e-15) && *slope * a >= 0 && *slope == limited_slope(kind, b, a).value() && *slope == -limited_slope(kind, -a, -b).value() &&
+    return limited_slope(kind, -a, -b).transform([&](const auto& value) -> fuzz::Verdict { return holds(std::abs(*slope) <= bound * (1 + 1e-15) && *slope * a >= 0 && *slope == limited_slope(kind, b, a) && *slope == -value &&
                      (!same || near(*same / 2, a / 2, 1e-15)),
-                 "a limited slope");
+                 "a limited slope"); }).value_or(fuzz::Verdict{"limited_slope gives an error"});
 }
 auto edge(std::uint64_t seed) -> fuzz::Verdict {
     fuzz::Source s(seed);
@@ -202,7 +205,9 @@ auto edge(std::uint64_t seed) -> fuzz::Verdict {
     const auto exact = weno5_edge({average(-2), average(-1), average(0), average(1), average(2)});
     std::array<double, 5> any{};
     std::ranges::generate(any, [&] { return real(s); });
-    const double moved = weno5_edge(any).value() + 3;
+    const auto weno5_edge_result = weno5_edge(any);
+    if (!weno5_edge_result) { return "weno5_edge gives an error"; }
+    const double moved = *weno5_edge_result + 3;
     std::ranges::for_each(any, [](double& v) { v += 3; });
     return holds(near(exact.value(), a + b / 2 + c / 4, 1e-13) && near(weno5_edge(any).value(), moved, 1e-9) && !weno5_edge({0, 0, std::numeric_limits<double>::infinity(), 0, 0}), "an edge value");
 }
@@ -218,7 +223,9 @@ auto grids(std::uint64_t seed) -> fuzz::Verdict {
         const auto [u, v] = x;
         return FvState{a * std::pow(u, 5) + b * u * u * v * v, 1, u, v};
     });
-    const auto [first, one, u, v] = total_content(grid, q.value()).value();
+    const auto q_result = q.and_then([&](const auto& value) { return total_content(grid, value); });
+    if (!q_result) { return "q gives an error"; }
+    const auto& [first, one, u, v] = *q_result;
     const auto part = [](double p, double l, double h) { return (std::pow(h, p) - std::pow(l, p)) / p; };
     const std::size_t i = s.below(8);
     const std::size_t j = s.below(8);
@@ -253,7 +260,13 @@ auto solution(std::uint64_t seed) -> fuzz::Verdict {
         // Unlimited or weakly dissipative schemes may leave the admissible gases; that must not happen at first order.
         return holds(which >= 1 && options.reconstruction != CellReconstruction::constant && after.error_or(MathError::overflow) == MathError::not_converged, "no solution");
     }
-    if (after->time != 0.2 || !near(total_content(grid, start).value(), total_content(grid, after->averages).value(), 1e-11)) {
+    if (after->time != 0.2) {
+        return "the conserved quantities";
+    }
+    const auto total_content_result = total_content(grid, start);
+    const auto total_content_result_2 = total_content(grid, after->averages);
+    if (!total_content_result || !total_content_result_2) { return "total_content gives an error"; }
+    if (!near(*total_content_result, *total_content_result_2, 1e-11)) {
         return "the conserved quantities";
     }
     // Harten's theorem needs one dimension, a limiter and forward Euler steps that keep the variation.
@@ -273,7 +286,7 @@ auto solution(std::uint64_t seed) -> fuzz::Verdict {
 auto axes(std::uint64_t seed) -> fuzz::Verdict {
     fuzz::Source s(seed);
     const bool gas = s.chance(0.5);
-    const auto system = gas ? euler_system(1.4).value() : shallow_water_system(1).value();
+    const auto system = (gas ? euler_system(1.4) : shallow_water_system(1)).value_or(FluxSystem{});
     const FvGrid grid{.cells = {5, 3}};
     const FvGrid turned{.cells = {3, 5}};
     std::vector<FvState> start(15);

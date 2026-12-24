@@ -12,6 +12,9 @@ using namespace nimblecas;
 
 namespace {
 
+// The fallback is no right answer, so a check that meets it fails.
+auto expr_ratio(std::int64_t n, std::int64_t d) -> Expr { return Expr::rational(n, d).value_or(Expr::symbol("missing")); }
+
 using fuzz::Verdict;
 using Vec = std::vector<double>;
 using Type = BifurcationType;
@@ -207,7 +210,7 @@ auto conjugate_flip(std::int64_t k, std::int64_t d) -> Verdict {
     if (k == 0) {
         return fuzz::skip();
     }
-    const Expr x = mul({add({s("y"), n(-d)}), Expr::rational(1, k).value()});
+    const Expr x = mul({add({s("y"), n(-d)}), expr_ratio(1, k)});
     const SymbolicSystem f{{add({mul({n(k), s("p"), x, add({n(1), neg(x)})}), n(d)})}, {"y"}, {"p"}};
     const Vec at{static_cast<double>(k) * 0.6 + static_cast<double>(d)};
     const auto branch = continue_equilibria(f, at, Vec{2.5}, 0,
@@ -366,7 +369,7 @@ auto twisted(std::int64_t k) -> SymbolicSystem {
     const Expr y = s("y");
     const Expr u = s("u");
     const Expr v = s("v");
-    const Expr half = Expr::rational(1, 2).value();
+    const Expr half = Expr::rational(1, 2).value_or(Expr::symbol("missing"));
     const Expr unit = add({n(1), neg(pw(x, 2)), neg(pw(y, 2))});
     const Expr rho = add({pw(u, 2), pw(v, 2)});
     const Expr sum = mul({half, add({s("p"), n(1)})});

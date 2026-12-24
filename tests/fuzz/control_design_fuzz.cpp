@@ -33,7 +33,7 @@ struct Random {
     auto size(std::int64_t lo, std::int64_t hi) -> std::size_t {
         return static_cast<std::size_t>(integer(lo, hi));
     }
-    auto value() -> double { return static_cast<double>(integer(-8, 8)) / 4.0; }
+    auto quarters() -> double { return static_cast<double>(integer(-8, 8)) / 4.0; }
     auto unit() -> double { return static_cast<double>(below(1000001)) / 1000000.0; }
     auto between(double lo, double hi) -> double { return lo + (hi - lo) * unit(); }
     std::mt19937_64 engine;
@@ -42,13 +42,13 @@ struct Random {
 auto random_matrix(Random& r, std::size_t rows, std::size_t cols) -> RealMatrix {
     auto m = lti::zeros(rows, cols);
     for (double& v : m.values) {
-        v = r.value();
+        v = r.quarters();
     }
     return m;
 }
 
 auto mul(const RealMatrix& a, const RealMatrix& b) -> RealMatrix {
-    return lti::multiply(a, b).value();
+    return lti::multiply(a, b).transform([&](const auto& value) -> RealMatrix { return value; }).value_or(RealMatrix{});
 }
 
 auto plus(const RealMatrix& a, const RealMatrix& b, double f = 1.0) -> RealMatrix {
@@ -58,7 +58,7 @@ auto plus(const RealMatrix& a, const RealMatrix& b, double f = 1.0) -> RealMatri
     return out;
 }
 
-auto tr(const RealMatrix& a) -> RealMatrix { return lti::transpose(a).value(); }
+auto tr(const RealMatrix& a) -> RealMatrix { return lti::transpose(a).transform([&](const auto& value) -> RealMatrix { return value; }).value_or(RealMatrix{}); }
 
 auto size_of(const RealMatrix& a) -> double {
     double sum = 0.0;
@@ -80,7 +80,7 @@ auto positive_matrix(Random& r, std::size_t n, double shift) -> RealMatrix {
 
 auto top_real(const RealMatrix& a) -> double {
     double top = -1e300;
-    for (const Complex& z : lti::eigenvalues(a).value()) {
+    for (const Complex& z : lti::eigenvalues(a).value_or(std::vector<Complex>{std::numeric_limits<double>::infinity()})) {
         top = std::max(top, z.real());
     }
     return top;
@@ -88,7 +88,7 @@ auto top_real(const RealMatrix& a) -> double {
 
 auto radius(const RealMatrix& a) -> double {
     double top = 0.0;
-    for (const Complex& z : lti::eigenvalues(a).value()) {
+    for (const Complex& z : lti::eigenvalues(a).value_or(std::vector<Complex>{std::numeric_limits<double>::infinity()})) {
         top = std::max(top, std::abs(z));
     }
     return top;
@@ -112,7 +112,7 @@ auto lq(Random& r, double dt = 0.0) -> Lq {
     if (r.below(2) == 0) {
         // s = c' d with q = c' c + ..., which keeps q - s r^-1 s' positive.
         for (double& v : out.s.values) {
-            v = 0.05 * r.value();
+            v = 0.05 * r.quarters();
         }
     }
     out.system = StateSpace{.a = out.a, .b = out.b, .c = lti::identity(n), .d = lti::zeros(n, m),
@@ -310,7 +310,7 @@ auto lqr_law(std::int64_t seed) -> Verdict {
     // The cost of any other stabilizing gain is not smaller: x(0)' s x(0) with s from Lyapunov.
     auto other = best->gain;
     for (double& v : other.values) {
-        v += 0.01 * r.value();
+        v += 0.01 * r.quarters();
     }
     const auto closed = plus(p.a, mul(p.b, other), -1.0);
     const auto weight = plus(p.q, mul(tr(other), mul(p.r, other)));
@@ -388,8 +388,9 @@ auto lqi_law(std::int64_t seed) -> Verdict {
     for (std::size_t j = 0; j < n; ++j) {
         c.ref(0, j) = p.c.at(0, j);
     }
-    const auto loop = lti::make_state_space(a, b, c, lti::zeros(1, 1), dt).value();
-    const auto gain = lti::dc_gain(loop);
+    const auto loop = lti::make_state_space(a, b, c, lti::zeros(1, 1), dt);
+    if (!loop) { return "make_state_space gives an error"; }
+    const auto gain = lti::dc_gain(*loop);
     if (!gain) {
         return "the loop is not stable";
     }
@@ -454,7 +455,7 @@ auto sampled_peak(const StateSpace& s) -> double {
                     real.ref(i, j + s.b.cols) = -z.imag();
                 }
             }
-            peak = std::max(peak, lti::thin_svd(real).value().s.front());
+            peak = std::max(peak, lti::thin_svd(real).transform([](const auto& parts) { return parts.s.front(); }).value_or(std::numeric_limits<double>::infinity()));
         }
     }
     return peak;
@@ -604,9 +605,10 @@ auto tune_step_law(std::int64_t seed) -> Verdict {
     Fopdt slow = model;
     slow.time *= 3;
     slow.delay *= 3;
-    const auto other = tune_step(slow, rule, kind).value();
+    const auto other = tune_step(slow, rule, kind);
+    if (!other) { return "tune_step gives an error"; }
     const auto close = [](double a, double b) { return std::abs(a - b) <= 1e-9 * (1 + std::abs(a)); };
-    if (!close(other.kp, pid->kp) || !close(other.ki, pid->ki / 3) || !close(other.kd, pid->kd * 3)) {
+    if (!close(other->kp, pid->kp) || !close(other->ki, pid->ki / 3) || !close(other->kd, pid->kd * 3)) {
         return "time scaling";
     }
     return holds(stable_loop(model, *pid), "the tuned loop is unstable");
@@ -631,16 +633,19 @@ auto design_pid_law(std::int64_t seed) -> Verdict {
     Random r(seed);
     const double top = r.between(0.2, 5);
     const double lead = r.between(0.2, 2);
-    const auto g = lti::make_transfer({top}, {lead, 2.0, 1.0}).value();
+    const auto g = lti::make_transfer({top}, {lead, 2.0, 1.0});
+    if (!g) { return "make_transfer gives an error"; }
     const double w = r.between(0.2, 5);
     const double margin = r.between(20, 80);
     const auto kind = static_cast<PidKind>(1 + r.below(2));
-    const auto c = design_pid(g, w, margin, kind);
+    const auto c = design_pid(*g, w, margin, kind);
     if (!c) {
         return fuzz::skip();
     }
     const Complex s{0, w};
-    const Complex loop = (c->kp + c->ki / s + c->kd * s) * lti::evaluate(g, s).value();
+    const auto evaluate_result = lti::evaluate(*g, s);
+    if (!evaluate_result) { return "evaluate gives an error"; }
+    const Complex loop = (c->kp + c->ki / s + c->kd * s) * *evaluate_result;
     return holds(std::abs(loop + std::polar(1.0, margin * pi / 180)) <= 1e-9, "margin");
 }
 
@@ -661,17 +666,19 @@ auto smith_predictor_law(std::int64_t seed) -> Verdict {
     Random r(seed);
     const double top = r.between(0.5, 3);
     const double lead = r.between(0.5, 3);
-    auto g = lti::make_transfer({top}, {lead, 1.0}).value();
-    g.delay = r.between(0.0, 0.5);
-    const auto c = pid_transfer({.kp = r.between(0.2, 3), .ki = r.between(0.0, 2)}).value();
-    const auto s = smith_predictor(g, c, 6);
+    auto g = lti::make_transfer({top}, {lead, 1.0});
+    if (!g) { return "make_transfer gives an error"; }
+    g->delay = r.between(0.0, 0.5);
+    const auto c = pid_transfer({.kp = r.between(0.2, 3), .ki = r.between(0.0, 2)});
+    if (!c) { return "pid_transfer gives an error"; }
+    const auto s = smith_predictor(*g, *c, 6);
     if (!s) {
         return "refused";
     }
     // With the delay of the plant replaced by the same Pade model, r to y is the nominal one.
     const double w = r.between(0.05, 3);
     const auto k = lti::frequency_response(s->controller, w);
-    const auto plant = lti::evaluate(g, {0, w});
+    const auto plant = lti::evaluate(*g, {0, w});
     const auto want = lti::evaluate(s->nominal, {0, w});
     if (!k || !plant || !want) {
         return fuzz::skip();
@@ -882,7 +889,7 @@ auto relative_degree_law(std::int64_t seed) -> Verdict {
 auto feedback_linearization_law(std::int64_t seed) -> Verdict {
     Random r(seed);
     const auto s = random_affine(r);
-    const double v = r.value();
+    const double v = r.quarters();
     const auto u = feedback_linearization(s, Expr::real(v));
     const auto first = lie_derivative(s.h, s.f, s.states);
     if (!u || !first) {
@@ -984,9 +991,9 @@ auto simulate_mrac_law(std::int64_t seed) -> Verdict {
 // Odd polynomials: n(a) = c1 + 3 c3 a^2 / 4 + 5 c5 a^4 / 8.
 auto describing_function_law(std::int64_t seed) -> Verdict {
     Random r(seed);
-    const double c1 = r.value();
-    const double c3 = r.value();
-    const double c5 = r.value();
+    const double c1 = r.quarters();
+    const double c3 = r.quarters();
+    const double c5 = r.quarters();
     const double a = r.between(0.1, 3);
     const auto n = describing_function(
         [=](double v) { return c1 * v + c3 * v * v * v + c5 * v * v * v * v * v; }, a);
@@ -1012,13 +1019,17 @@ auto df_law(std::int64_t seed) -> Verdict {
     if (!one || !two || !three) {
         return "refused";
     }
-    if (!close(*one, df_saturation(slope, width, a).value())) {
+    const auto df_saturation_result = df_saturation(slope, width, a);
+    if (!df_saturation_result) { return "df_saturation gives an error"; }
+    if (!close(*one, *df_saturation_result)) {
         return "saturation";
     }
-    if (!close(*two, df_dead_zone(slope, width, a).value())) {
+    const auto df_dead_zone_result = df_dead_zone(slope, width, a);
+    if (!df_dead_zone_result) { return "df_dead_zone gives an error"; }
+    if (!close(*two, *df_dead_zone_result)) {
         return "dead zone";
     }
-    return holds(close(*three, df_relay(slope, a).value()), "relay");
+    return df_relay(slope, a).transform([&](const auto& value) -> fuzz::Verdict { return holds(close(*three, value), "relay"); }).value_or(fuzz::Verdict{"df_relay gives an error"});
 }
 
 auto df_hysteresis_relay_law(std::int64_t seed) -> Verdict {
@@ -1045,8 +1056,9 @@ auto limit_cycles_law(std::int64_t seed) -> Verdict {
     // 1 / (s (s+1) (s+c)) crosses at w = sqrt c with gain c (c+1); relay: a = 4 m / (pi c (c+1)).
     const double c = r.between(0.3, 4);
     const double m = r.between(0.2, 3);
-    const auto g = lti::make_transfer({1}, {0, c, 1 + c, 1}).value();
-    const auto out = limit_cycles(g, [m](double a) { return df_relay(m, a); }, 1e-4, 1e3);
+    const auto g = lti::make_transfer({1}, {0, c, 1 + c, 1});
+    if (!g) { return "make_transfer gives an error"; }
+    const auto out = limit_cycles(*g, [m](double a) { return df_relay(m, a); }, 1e-4, 1e3);
     if (!out || out->size() != 1) {
         return "one cycle expected";
     }
@@ -1056,20 +1068,21 @@ auto limit_cycles_law(std::int64_t seed) -> Verdict {
                  "amplitude and frequency");
 }
 
-auto random_stable_transfer(Random& r) -> TransferFunction {
+auto random_stable_transfer(Random& r) -> Result<TransferFunction> {
     const double a = static_cast<double>(r.integer(1, 8)) / 4;
     const double b = static_cast<double>(r.integer(1, 8)) / 4;
     const double k = static_cast<double>(r.integer(-4, 8)) / 2;
-    return lti::make_transfer({k == 0 ? 1.0 : k, r.below(2) == 0 ? 0.0 : 0.5}, {b, a, 1.0}).value();
+    return lti::make_transfer({k == 0 ? 1.0 : k, r.below(2) == 0 ? 0.0 : 0.5}, {b, a, 1.0});
 }
 
 // Proven stable for the sector means stable for every constant gain in it.
 auto circle_criterion_law(std::int64_t seed) -> Verdict {
     Random r(seed);
     const auto g = random_stable_transfer(r);
+    if (!g) { return "random_stable_transfer gives an error"; }
     const double low = static_cast<double>(r.integer(0, 4)) / 4;
     const double high = low + static_cast<double>(r.integer(1, 20)) / 4;
-    const auto ok = circle_criterion(g, low, high);
+    const auto ok = circle_criterion(*g, low, high);
     if (!ok) {
         return "refused";
     }
@@ -1079,8 +1092,8 @@ auto circle_criterion_law(std::int64_t seed) -> Verdict {
     for (int i = 0; i <= 8; ++i) {
         const double k = low + (high - low) * i / 8;
         // s^2 + (a + k n1) s + b + k n0
-        const double n1 = g.num.size() > 1 ? g.num.at(1) : 0.0;
-        if (!(g.den.at(1) + k * n1 > 0) || !(g.den.at(0) + k * g.num.at(0) > 0)) {
+        const double n1 = g->num.size() > 1 ? g->num.at(1) : 0.0;
+        if (!(g->den.at(1) + k * n1 > 0) || !(g->den.at(0) + k * g->num.at(0) > 0)) {
             return std::format("gain {} in the sector is unstable", k);
         }
     }
@@ -1090,9 +1103,10 @@ auto circle_criterion_law(std::int64_t seed) -> Verdict {
 auto popov_criterion_law(std::int64_t seed) -> Verdict {
     Random r(seed);
     const auto g = random_stable_transfer(r);
+    if (!g) { return "random_stable_transfer gives an error"; }
     const double high = static_cast<double>(r.integer(1, 40)) / 4;
-    const auto out = popov_criterion(g, high);
-    const auto circle = circle_criterion(g, 0, high);
+    const auto out = popov_criterion(*g, high);
+    const auto circle = circle_criterion(*g, 0, high);
     if (!out || !circle) {
         return "refused";
     }
@@ -1102,17 +1116,17 @@ auto popov_criterion_law(std::int64_t seed) -> Verdict {
     if (!out->satisfied) {
         return fuzz::skip();
     }
-    const double n1 = g.num.size() > 1 ? g.num.at(1) : 0.0;
+    const double n1 = g->num.size() > 1 ? g->num.at(1) : 0.0;
     for (int i = 0; i <= 8; ++i) {
         const double k = high * i / 8;
-        if (!(g.den.at(1) + k * n1 > 0) || !(g.den.at(0) + k * g.num.at(0) > 0)) {
+        if (!(g->den.at(1) + k * n1 > 0) || !(g->den.at(0) + k * g->num.at(0) > 0)) {
             return std::format("gain {} in the sector is unstable", k);
         }
     }
     // The inequality itself at sampled frequencies.
     for (int k = -20; k <= 20; ++k) {
         const double w = std::pow(10.0, k / 8.0);
-        const auto v = lti::evaluate(g, {0, w});
+        const auto v = lti::evaluate(*g, {0, w});
         if (v && !(((1.0 + Complex(0, w * out->multiplier)) * *v).real() + 1 / high > -1e-9)) {
             return "the multiplier does not satisfy the inequality";
         }
@@ -1126,7 +1140,7 @@ auto mu_bounds_law(std::int64_t seed) -> Verdict {
     std::vector<std::vector<Complex>> m(n, std::vector<Complex>(n));
     for (auto& row : m) {
         for (auto& z : row) {
-            z = {r.value(), r.value()};
+            z = {r.quarters(), r.quarters()};
         }
     }
     std::vector<std::size_t> blocks;
@@ -1164,7 +1178,7 @@ auto scalar_plant(double p) -> Result<StateSpace> {
 
 auto schedule_lqr_law(std::int64_t seed) -> Verdict {
     Random r(seed);
-    std::vector<double> points{r.value()};
+    std::vector<double> points{r.quarters()};
     for (std::size_t k = r.size(0, 3); k > 0; --k) {
         points.push_back(points.back() + 0.25 * static_cast<double>(r.integer(1, 8)));
     }
@@ -1205,7 +1219,7 @@ auto data(Random& r) -> Data {
     d.a = {-(p + q), p * q};
     d.b = {static_cast<double>(r.integer(1, 8)) / 4, static_cast<double>(r.integer(-8, 8)) / 4};
     for (std::size_t k = 0; k < 120; ++k) {
-        d.u.push_back(r.value());
+        d.u.push_back(r.quarters());
         const auto lag = [k](const std::vector<double>& v, std::size_t i) {
             return k >= i ? v.at(k - i) : 0.0;
         };
@@ -1281,7 +1295,7 @@ auto subspace_identify_law(std::int64_t seed) -> Verdict {
 auto fit_frequency_response_law(std::int64_t seed) -> Verdict {
     Random r(seed);
     const std::vector<double> den{r.between(0.5, 5), r.between(0.5, 4)};
-    const std::vector<double> num{r.value(), r.value()};
+    const std::vector<double> num{r.quarters(), r.quarters()};
     std::vector<double> w;
     std::vector<Complex> h;
     for (int k = -6; k <= 6; ++k) {

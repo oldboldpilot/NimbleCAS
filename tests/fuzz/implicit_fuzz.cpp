@@ -69,21 +69,21 @@ auto value(const std::vector<Term>& terms, std::span<const BigRational> at) -> B
 }
 
 auto series_value(const std::vector<Term>& terms, std::span<const BigPowerSeries> at)
-    -> BigPowerSeries {
+    -> Result<BigPowerSeries> {
     const auto order = at.front().order();
-    auto total = BigPowerSeries::zero(order).value();
-    for (const auto& t : terms) {
-        auto product = BigPowerSeries::constant(q(t.c), order).value();
-        auto e = t.e.begin();
-        for (const auto& v : at) {
-            for (std::int64_t i = 0; i < *e; ++i) {
-                product = product.multiply(v).value();
+    auto total = BigPowerSeries::zero(order);
+        for (const auto& t : terms) {
+            auto product = BigPowerSeries::constant(q(t.c), order);
+            auto e = t.e.begin();
+            for (const auto& v : at) {
+                for (std::int64_t i = 0; i < *e; ++i) {
+                    product = product * v;
+                }
+                ++e;
             }
-            ++e;
+            total = total + product;
         }
-        total = total.add(product).value();
-    }
-    return total;
+        return total;
 }
 
 auto is_zero(const BigPowerSeries& s) -> bool {
@@ -114,19 +114,23 @@ auto series_solves(const std::vector<Term>& p, std::int64_t x0, std::int64_t y0,
         auto slope = BigRational{};
         for (const auto& t : terms) {
             if (t.e.at(1) > 0) {
+                const auto pow_result = q(x0).pow(t.e.at(0));
+                const auto pow_result_2 = q(y0).pow(t.e.at(1) - 1);
+                if (!pow_result || !pow_result_2) { return "pow gives an error"; }
                 slope = slope.add(q(t.c * t.e.at(1))
-                                      .multiply(q(x0).pow(t.e.at(0)).value())
-                                      .multiply(q(y0).pow(t.e.at(1) - 1).value()));
+                                      .multiply(*pow_result)
+                                      .multiply(*pow_result_2));
             }
         }
         return holds(y == std::unexpected(MathError::domain_error) && slope.is_zero(),
                      std::format("refused: {}", to_expr(terms, xy).to_string()));
     }
     const auto x = BigPowerSeries::from_coeffs({q(x0), q(1)},
-                                               static_cast<std::size_t>(order)).value();
-    const std::array values{x, *y};
-    return holds(y->coefficient(0) == q(y0) && is_zero(series_value(terms, values)),
-                 y->to_string());
+                                               static_cast<std::size_t>(order));
+    if (!x) { return "from_coeffs gives an error"; }
+    const std::array values{*x, *y};
+    return series_value(terms, values).transform([&](const auto& value) -> fuzz::Verdict { return holds(y->coefficient(0) == q(y0) && is_zero(value),
+                 y->to_string()); }).value_or(fuzz::Verdict{"series_value gives an error"});
 }
 
 // Two independent routes: differentiating the equation, and solving it as a series.
@@ -168,27 +172,29 @@ auto system_solves(const std::vector<Term>& p, const std::vector<Term>& r, std::
         return s == std::unexpected(MathError::domain_error) ? fuzz::skip() : fuzz::Verdict{"refused"};
     }
     const auto x = BigPowerSeries::from_coeffs({q(x0), q(1)},
-                                               static_cast<std::size_t>(order)).value();
-    const std::array values{x, s->u, s->v};
-    return holds(is_zero(series_value(f, values)) && is_zero(series_value(g, values)),
-                 "does not solve the system");
+                                               static_cast<std::size_t>(order));
+    if (!x) { return "from_coeffs gives an error"; }
+    const std::array values{*x, s->u, s->v};
+    return zip_results(series_value(f, values), series_value(g, values)).transform(unpacked([&](const auto& first, const auto& second) -> fuzz::Verdict { return holds(is_zero(first) && is_zero(second),
+                 "does not solve the system"); })).value_or(fuzz::Verdict{"series_value gives an error"});
 }
 
-auto series_of(std::vector<std::int64_t> c, std::int64_t first) -> BigPowerSeries {
+auto series_of(std::vector<std::int64_t> c, std::int64_t first) -> Result<BigPowerSeries> {
     std::vector<BigRational> out{q(first)};
     for (const auto v : c) {
         out.push_back(q(v));
     }
     const auto n = out.size();
-    return BigPowerSeries::from_coeffs(std::move(out), n).value();
+    return BigPowerSeries::from_coeffs(std::move(out), n);
 }
 
 auto lagrange_solves(const std::vector<std::int64_t>& tail, std::int64_t phi0,
                      const std::vector<std::int64_t>& h_tail, std::int64_t h0) -> fuzz::Verdict {
     const auto phi = series_of(tail, phi0);
     const auto h = series_of(h_tail, h0);
-    const auto identity = BigPowerSeries::variable(phi.order() + 1);
-    const auto w = identity ? lagrange_inversion(phi, *identity)
+    if (!phi || !h) { return "series_of gives an error"; }
+    const auto identity = BigPowerSeries::variable(phi->order() + 1);
+    const auto w = identity ? lagrange_inversion(*phi, *identity)
                             : make_error<BigPowerSeries>(MathError::domain_error);
     if (phi0 == 0) {
         return holds(!w, "accepted phi(0) = 0");
@@ -197,22 +203,25 @@ auto lagrange_solves(const std::vector<std::int64_t>& tail, std::int64_t phi0,
         return std::string{"refused"};
     }
     // w = x phi(w), at the order of w.
-    const auto c = phi.coefficients();
-    const auto longer = BigPowerSeries::from_coeffs({c.begin(), c.end()}, w->order()).value();
-    const auto right = identity->multiply(longer.compose(*w).value()).value();
-    if (!right.is_equal(*w)) {
+    const auto c = phi->coefficients();
+    const auto longer = BigPowerSeries::from_coeffs({c.begin(), c.end()}, w->order());
+    if (!longer) { return "from_coeffs gives an error"; }
+    const auto right = longer->compose(*w).and_then([&](const auto& value) { return identity->multiply(value); });
+    if (!right) { return "compose gives an error"; }
+    if (!right->is_equal(*w)) {
         return std::format("w != x phi(w): {}", w->to_string());
     }
-    const auto composed = lagrange_inversion(phi, h);
+    const auto composed = lagrange_inversion(*phi, *h);
     if (!composed) {
         return std::string{"refused H"};
     }
     const auto n = composed->order();
-    const auto hc = h.coefficients();
+    const auto hc = h->coefficients();
     const auto wc = w->coefficients();
-    const auto direct = BigPowerSeries::from_coeffs({hc.begin(), hc.end()}, n)
-                            .value()
-                            .compose(BigPowerSeries::from_coeffs({wc.begin(), wc.end()}, n).value());
+    const auto from_coeffs_result = BigPowerSeries::from_coeffs({hc.begin(), hc.end()}, n);
+    const auto from_coeffs_result_2 = BigPowerSeries::from_coeffs({wc.begin(), wc.end()}, n);
+    if (!from_coeffs_result || !from_coeffs_result_2) { return "from_coeffs gives an error"; }
+    const auto direct = from_coeffs_result->compose(*from_coeffs_result_2);
     return holds(direct && direct->is_equal(*composed), composed->to_string());
 }
 

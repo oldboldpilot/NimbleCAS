@@ -60,7 +60,7 @@ auto pattern(const std::vector<BigInt>& f, std::uint64_t p, const gf::Polynomial
     const BigInt modulus = BigInt::from_u64(p);
     gf::FieldPoly reduced;
     for (const BigInt& c : f) {
-        BigInt r = c.mod(modulus).value();
+        BigInt r = c.mod(modulus).value_or(BigInt::from_i64(-987654321));
         r = r.is_negative() ? r.add(modulus) : r;
         reduced.push_back({std::stoull(r.to_string())});
     }
@@ -78,8 +78,9 @@ auto pattern(const std::vector<BigInt>& f, std::uint64_t p, const gf::Polynomial
 
 auto chebotarev(const std::vector<BigInt>& f, const GaloisGroup& g) -> fuzz::Verdict {
     std::set<Type> allowed;
-    const auto elements = g.group.elements().value();
-    for (const auto& x : elements) {
+    const auto elements = g.group.elements();
+    if (!elements) { return "elements gives an error"; }
+    for (const auto& x : *elements) {
         allowed.insert(x.cycle_type());
     }
     std::set<Type> seen;
@@ -109,7 +110,7 @@ auto judged(const std::vector<BigInt>& f) -> fuzz::Verdict {
     }
     if (g->order != g->group.order() || g->solvable != g->group.is_solvable() ||
         !g->group.is_transitive() ||
-        g->discriminant != discriminant(g->polynomial).value()) {
+        g->discriminant != discriminant(g->polynomial)) {
         return "inconsistent";
     }
     return chebotarev(g->polynomial, *g);
@@ -212,12 +213,13 @@ auto form(const Picks& numerators, const Picks& denominators) -> fuzz::Verdict {
         return "not monic of the same degree";
     }
     // g(k x) is k^n times monic f for some integer k >= 1.
-    const auto m = f.monic().value();
+    const auto m = f.monic();
+    if (!m) { return "monic gives an error"; }
     for (i64 k = 1; k <= 3600; ++k) {
         bool same = true;
         BigRational scale = BigRational::from_int(1);
         for (std::size_t i = static_cast<std::size_t>(f.degree()) + 1; i-- > 0;) {
-            same = same && BigRational::from_bigint(g->at(i)) == m.coefficient(i).multiply(scale);
+            same = same && BigRational::from_bigint(g->at(i)) == m->coefficient(i).multiply(scale);
             scale = scale.multiply(BigRational::from_int(k));
         }
         if (same) {

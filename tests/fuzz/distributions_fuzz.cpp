@@ -398,8 +398,8 @@ auto reflection(const Distribution& d, double p) -> Verdict {
         return "survival: " + *v;
     }
     if (d.is_discrete()) {
-        return image->median().has_value() && known(image->density(*image->median())) > 0.0 ? fuzz::pass()
-                                                                                       : Verdict{"no median"};
+        return image->median().transform([&](const auto& value) -> fuzz::Verdict { return image->median().has_value() && known(image->density(value)) > 0.0 ? fuzz::pass()
+                                                                                       : Verdict{"no median"}; }).value_or(fuzz::Verdict{"median gives an error"});
     }
     return agree(image->quantile(p), d.survival_quantile(p).transform([](double v) { return -2.0 * v; }), 1e-9,
                  std::abs(2.0 * *x) + std::abs(2.0 * d.survival_quantile(p).value_or(0.0)));

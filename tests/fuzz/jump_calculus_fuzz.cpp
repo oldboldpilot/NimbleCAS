@@ -20,12 +20,12 @@ namespace {
 
 auto holds(bool condition, const std::string& what) -> fuzz::Verdict { return condition ? fuzz::pass() : fuzz::Verdict{what}; }
 auto n(std::int64_t v) -> Expr { return Expr::integer(v); }
-auto r(std::int64_t p, std::int64_t q) -> Expr { return Expr::rational(p, q).value(); }
+auto r(std::int64_t p, std::int64_t q) -> Expr { return Expr::rational(p, q).value_or(Expr::symbol("missing")); }
 auto s(std::string_view name) -> Expr { return Expr::symbol(std::string{name}); }
 auto is_domain(const auto& result) -> bool { return result == std::unexpected(MathError::domain_error); }
 
 // A model whose strip contains [-1, 1] at least.
-auto model(fuzz::Source& source) -> LevyModel {
+auto model(fuzz::Source& source) -> Result<LevyModel> {
     const auto small = [&](std::int64_t lo, std::int64_t hi) { return fuzz::integers(lo, hi).draw(source); };
     const auto a = small(1, 4);
     const auto b = small(1, 4);
@@ -41,10 +41,10 @@ auto model(fuzz::Source& source) -> LevyModel {
         default: return levy_tempered_stable(n(a), source.chance(0.5) ? r(1, 2) : r(3, 2), n(3 + b)).value();
     }
 }
-auto with_diffusion(const LevyModel& a, fuzz::Source& source) -> LevyModel {
+auto with_diffusion(const LevyModel& a, fuzz::Source& source) -> Result<LevyModel> {
     const auto drift = fuzz::integers(-2, 2).draw(source);
     const auto variance = fuzz::integers(0, 3).draw(source);
-    return levy_sum(a, levy_brownian(n(drift), n(variance)).value()).value();
+    return levy_brownian(n(drift), n(variance)).and_then([&](const auto& value) { return levy_sum(a, value); });
 }
 auto polynomial(fuzz::Source& source) -> Expr {
     Expr p = n(0);
@@ -59,7 +59,7 @@ auto equation(fuzz::Source& source) -> LevySde {
     const auto which = fuzz::integers(0, 3).draw(source);
     const Expr drift = polynomial(source);
     const Expr noise = polynomial(source);
-    return {.variable = "x", .drift = drift, .noise = noise, .jump = jumps.at(static_cast<std::size_t>(which)), .driver = model(source)};
+    return {.variable = "x", .drift = drift, .noise = noise, .jump = jumps.at(static_cast<std::size_t>(which)), .driver = model(source).value()};
 }
 
 // When all jumps are atoms: kappa(s) = drift s + variance s^2 / 2 + the sum of rate (exp(size s) - 1).
@@ -79,73 +79,81 @@ auto atoms_agree(const LevyModel& a) -> bool {
 // Moments of the measure from three sides: cumulants, the Esscher transform, and the compensator.
 auto measures(std::uint64_t seed) -> fuzz::Verdict {
     fuzz::Source source(seed);
-    const LevyModel a = with_diffusion(model(source), source);
+    const auto a = model(source).and_then([&](const auto& value) { return with_diffusion(value, source); });
+    if (!a) { return "model gives an error"; }
     const Expr k = r(fuzz::integers(-3, 3).draw(source), 4);
     const Expr z = s("z");
-    const auto tilted = esscher_transform(a, k);
+    const auto tilted = esscher_transform(*a, k);
     if (!tilted) {
         return "no Esscher transform";
     }
-    if (!atoms_agree(a) || !tilted.transform(atoms_agree).value_or(false) || !tilted.and_then(levy_reflected).transform(atoms_agree).value_or(false) ||
-        !tilted.and_then([&](const LevyModel& m) { return levy_sum(a, m); }).transform(atoms_agree).value_or(false)) {
+    if (!atoms_agree(*a) || !tilted.transform(atoms_agree).value_or(false) || !tilted.and_then(levy_reflected).transform(atoms_agree).value_or(false) ||
+        !tilted.and_then([&](const LevyModel& m) { return levy_sum(*a, m); }).transform(atoms_agree).value_or(false)) {
         return "the atoms are not those of the exponent";
     }
     for (std::size_t order = 2; order <= 4; ++order) {
         // The integral of z^n exp(k z) nu(dz) is the cumulant of the transformed process.
-        const auto direct = jump_compensator(a, Expr::power(z, n(static_cast<std::int64_t>(order))) * exp_of(k * z));
+        const auto direct = jump_compensator(*a, Expr::power(z, n(static_cast<std::int64_t>(order))) * exp_of(k * z));
         const auto moved = levy_cumulant(*tilted, order);
-        if (!direct || !moved || !same_values(*direct, order == 2 ? *moved - a.gaussian : *moved)) {
+        if (!direct || !moved || !same_values(*direct, order == 2 ? *moved - a->gaussian : *moved)) {
             return std::format("order {}", order);
         }
     }
     // The representation of Levy and Khinchine: kappa(k) from the mean, the variance and the measure.
-    const auto rest = jump_compensator(a, exp_of(k * z) - n(1) - k * z);
-    const auto mean = levy_cumulant(a, 1);
-    if (!rest || !mean || !same_values(substitute(a.exponent, s("s"), k), k * *mean + a.gaussian * k * k / n(2) + *rest)) {
+    const auto rest = jump_compensator(*a, exp_of(k * z) - n(1) - k * z);
+    const auto mean = levy_cumulant(*a, 1);
+    if (!rest || !mean || !same_values(substitute(a->exponent, s("s"), k), k * *mean + a->gaussian * k * k / n(2) + *rest)) {
         return "the formula of Levy and Khinchine";
     }
     // Two transforms are one with the sum of the parameters.
     const auto back = esscher_transform(*tilted, -k);
-    return holds(back && same_values(back->exponent, a.exponent, 0.2) && (!a.drift || same_values(*back->drift, *a.drift)) &&
-                     (!a.intensity || same_values(*back->intensity, *a.intensity)),
+    return holds(back && same_values(back->exponent, a->exponent, 0.2) && (!a->drift || same_values(*back->drift, *a->drift)) &&
+                     (!a->intensity || same_values(*back->intensity, *a->intensity)),
                  "the transform does not go back");
 }
 // X + Y, -X and X at an independent time, by their cumulants: for the last, kappa'' = m_T'' m^2 + m_T' v.
 auto algebra(std::uint64_t seed) -> fuzz::Verdict {
     fuzz::Source source(seed);
-    const LevyModel a = with_diffusion(model(source), source);
-    const LevyModel b = model(source);
+    const auto a = model(source).and_then([&](const auto& value) { return with_diffusion(value, source); });
+    const auto b = model(source);
+    if (!a || !b) { return "model gives an error"; }
     const auto k = [](const Result<LevyModel>& m, std::size_t order) { return m.and_then([&](const LevyModel& v) { return levy_cumulant(v, order); }).value_or(s("none")); };
-    const auto sum = levy_sum(a, b);
-    const auto minus = levy_reflected(a);
+    const auto sum = levy_sum(*a, *b);
+    const auto minus = levy_reflected(*a);
     for (std::size_t order = 1; order <= 3; ++order) {
-        if (!same_values(k(sum, order), k(a, order) + k(b, order)) || !same_values(k(minus, order), order % 2 == 0 ? k(a, order) : -k(a, order))) {
+        if (!same_values(k(sum, order), k(*a, order) + k(*b, order)) || !same_values(k(minus, order), order % 2 == 0 ? k(*a, order) : -k(*a, order))) {
             return "a sum or a reflection";
         }
     }
     const Expr z = s("z");
     const auto g = z * z * z;
     const auto side = jump_compensator(*minus, g);
-    if (!side || !same_values(*side, -jump_compensator(a, g).value())) {
+    if (!side) {
+        return "the reflected measure";
+    }
+    const auto jump_compensator_result = jump_compensator(*a, g);
+    if (!jump_compensator_result) { return "jump_compensator gives an error"; }
+    if (!same_values(*side, -*jump_compensator_result)) {
         return "the reflected measure";
     }
     const auto clock = levy_gamma(n(2), n(3));
-    const auto moved = levy_subordinate(a, *clock);
-    return holds(same_values(k(moved, 1), k(clock, 1) * k(a, 1)) &&
-                     same_values(k(moved, 2), k(clock, 2) * k(a, 1) * k(a, 1) + k(clock, 1) * k(a, 2)),
+    const auto moved = levy_subordinate(*a, *clock);
+    return holds(same_values(k(moved, 1), k(clock, 1) * k(*a, 1)) &&
+                     same_values(k(moved, 2), k(clock, 2) * k(*a, 1) * k(*a, 1) + k(clock, 1) * k(*a, 2)),
                  "a random time");
 }
 auto parameter(std::uint64_t seed) -> fuzz::Verdict {
     fuzz::Source source(seed);
-    const LevyModel a = with_diffusion(model(source), source);
+    const auto a = model(source).and_then([&](const auto& value) { return with_diffusion(value, source); });
+    if (!a) { return "model gives an error"; }
     const double rate = fuzz::reals(-3, 3).draw(source);
-    const auto theta = esscher_martingale_parameter(a, rate);
+    const auto theta = esscher_martingale_parameter(*a, rate);
     if (!theta) {
         return theta == std::unexpected(MathError::undefined_value) ? fuzz::Verdict{std::string{fuzz::Suite::kSkipped}} : fuzz::Verdict{"a wrong error"};
     }
     // Under the transform the exponent at 1 is r.
-    const auto up = eval_double(a.exponent, "s", *theta + 1.0);
-    const auto here = eval_double(a.exponent, "s", *theta);
+    const auto up = eval_double(a->exponent, "s", *theta + 1.0);
+    const auto here = eval_double(a->exponent, "s", *theta);
     return holds(up && here && std::abs(*up - *here - rate) <= 1e-7 * (1.0 + std::abs(*up) + std::abs(*here)), std::format("theta {}", *theta));
 }
 
@@ -207,19 +215,22 @@ auto logarithms(std::uint64_t seed) -> fuzz::Verdict {
     fuzz::Source source(seed);
     const auto a = fuzz::integers(1, 5).draw(source);
     const auto b = fuzz::integers(1, 5).draw(source);
-    const LevyModel x = with_diffusion(levy_jumps({{r(a, 2), n(b)}, {r(-1, 1 + b), n(a)}}).value(), source);
-    const auto l = log_of_stochastic_exponential(x);
+    const auto x = levy_jumps({{r(a, 2), n(b)}, {r(-1, 1 + b), n(a)}}).and_then([&](const auto& value) { return with_diffusion(value, source); });
+    if (!x) { return "levy_jumps gives an error"; }
+    const auto l = log_of_stochastic_exponential(*x);
     const auto back = l.and_then(stochastic_logarithm);
-    if (!back || !same_values(back->exponent, x.exponent)) {
+    if (!back || !same_values(back->exponent, x->exponent)) {
         return "the two are not inverse";
     }
     for (std::int64_t order = 0; order <= 3; ++order) {
-        if (!same_values(stochastic_exponential_growth(x, static_cast<std::size_t>(order)), substitute(l->exponent, s("s"), n(order)))) {
+        if (!same_values(stochastic_exponential_growth(*x, static_cast<std::size_t>(order)), substitute(l->exponent, s("s"), n(order)))) {
             return "the moments of the exponential";
         }
     }
-    const auto refused = log_of_stochastic_exponential(levy_gamma(n(a), n(b)).value());
-    return holds(!stochastic_exponential_growth(x, 13) && refused == std::unexpected(MathError::not_implemented), "limits");
+    const auto levy_gamma_result = levy_gamma(n(a), n(b));
+    if (!levy_gamma_result) { return "levy_gamma gives an error"; }
+    const auto refused = log_of_stochastic_exponential(*levy_gamma_result);
+    return holds(!stochastic_exponential_growth(*x, 13) && refused == std::unexpected(MathError::not_implemented), "limits");
 }
 auto draws(double alpha, double beta, double time, std::uint64_t seed) -> fuzz::Verdict {
     auto rng = Rng::seeded(seed);
@@ -260,15 +271,15 @@ auto main() -> int {
         .function("levy_normal_inverse_gaussian", two([](const Expr& a, const Expr& b) { return levy_normal_inverse_gaussian(a, n(0), b); }), small, small)
         .function("levy_tempered_stable", two([](const Expr& a, const Expr& b) { return levy_tempered_stable(a, r(1, 3), b - n(0)).and_then([&](const LevyModel& m) { return vanishes(b) ? make_error<LevyModel>(MathError::domain_error) : Result<LevyModel>{m}; }); }), small, small)
         .function("levy_sum", [](std::uint64_t seed) { return algebra(seed); }, seeds)
-        .function("levy_reflected", [](std::uint64_t seed) { fuzz::Source source(seed); const auto a = model(source); return holds(same_values(levy_reflected(levy_reflected(a).value()).value().exponent, a.exponent, 0.2), "twice"); }, seeds)
-        .function("levy_subordinate", [](std::uint64_t seed) { fuzz::Source source(seed); const auto a = model(source); return holds(is_domain(levy_subordinate(a, levy_brownian(n(1), n(1)).value())), "a clock that goes back"); }, seeds)
-        .function("levy_cumulant", [](std::int64_t k) { return holds(levy_cumulant(levy_gamma(n(1), n(1)).value(), static_cast<std::size_t>(k)).has_value() == (k >= 1 && k <= 12), "orders"); }, fuzz::integers(0, 14))
-        .function("esscher_transform", [](std::int64_t k) { return holds(esscher_transform(levy_gamma(n(1), n(2)).value(), n(k)).has_value() == (k < 2), "the strip"); }, small)
+        .function("levy_reflected", [](std::uint64_t seed) { fuzz::Source source(seed); const auto a = model(source); if (!a) { return fuzz::Verdict{"model gives an error"}; } return levy_reflected(*a).and_then([&](const auto& value) { return levy_reflected(value); }).transform([&](const auto& got) -> fuzz::Verdict { return holds(same_values(got.exponent, a->exponent, 0.2), "twice"); }).value_or(fuzz::Verdict{"levy_reflected gives an error"}); }, seeds)
+        .function("levy_subordinate", [](std::uint64_t seed) { fuzz::Source source(seed); const auto a = model(source); if (!a) { return fuzz::Verdict{"model gives an error"}; } return levy_brownian(n(1), n(1)).transform([&](const auto& value) -> fuzz::Verdict { return holds(is_domain(levy_subordinate(*a, value)), "a clock that goes back"); }).value_or(fuzz::Verdict{"levy_brownian gives an error"}); }, seeds)
+        .function("levy_cumulant", [](std::int64_t k) { return levy_gamma(n(1), n(1)).transform([&](const auto& value) -> fuzz::Verdict { return holds(levy_cumulant(value, static_cast<std::size_t>(k)).has_value() == (k >= 1 && k <= 12), "orders"); }).value_or(fuzz::Verdict{"levy_gamma gives an error"}); }, fuzz::integers(0, 14))
+        .function("esscher_transform", [](std::int64_t k) { return levy_gamma(n(1), n(2)).transform([&](const auto& value) -> fuzz::Verdict { return holds(esscher_transform(value, n(k)).has_value() == (k < 2), "the strip"); }).value_or(fuzz::Verdict{"levy_gamma gives an error"}); }, small)
         .function("esscher_martingale_parameter", parameter, seeds)
         .function("jump_compensator", [](const Expr& g) { return jump_compensator(levy_gamma(n(1), n(2)).value(), substitute(g, s("x"), s("z"))); }, fuzz::expressions(2))
         .function("stochastic_exponential", yor, fuzz::vectors_of(small, 0, 4), fuzz::vectors_of(small, 0, 4), small, small)
         .function("log_of_stochastic_exponential", logarithms, seeds)
-        .function("stochastic_logarithm", [](std::uint64_t seed) { fuzz::Source source(seed); return holds(!stochastic_logarithm(levy_gamma(n(1), n(2)).value()), "a density"); }, seeds)
+        .function("stochastic_logarithm", [](std::uint64_t seed) { fuzz::Source source(seed); return levy_gamma(n(1), n(2)).transform([&](const auto& value) -> fuzz::Verdict { return holds(!stochastic_logarithm(value), "a density"); }).value_or(fuzz::Verdict{"levy_gamma gives an error"}); }, seeds)
         .function("stochastic_exponential_growth", [](std::int64_t k) { return stochastic_exponential_growth(levy_gamma(n(1), n(2)).value(), static_cast<std::size_t>(k)); }, fuzz::integers(0, 14))
         .function("ito_levy_formula", product_rule, seeds)
         .function("levy_generator", [](std::uint64_t seed) { fuzz::Source source(seed); return holds(same_values(levy_generator(equation(source), n(7)), n(0)), "a constant"); }, seeds)
