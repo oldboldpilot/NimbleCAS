@@ -401,15 +401,12 @@ auto scalars_are_invariant(const Space& s, const Fields& f, const Change& change
     if (!h || !v2 || !w2 || !t2) {
         return "change refused";
     }
-    // nimblecas.tensor takes a minute on the curvature of a changed non-diagonal metric, and
-    // seconds in three dimensions, so the curvature scalar is compared for diagonal 2D ones.
-    const bool curved = s.dim == 2 && s.family % 6 != 5;
-    const auto invariants = [curved](const Metric& m, const Tensor& a, const Tensor& b, const Tensor& c)
+    const auto invariants = [](const Metric& m, const Tensor& a, const Tensor& b, const Tensor& c)
         -> std::optional<std::vector<Expr>> {
         const auto low = lower_index(a, m, 0);
         const auto pair = outer(a, b).and_then([](const auto& both) { return contract(both, 0, 1); });
         const auto trace = contract(c, 0, 1);
-        const auto k = curved ? kretschmann_scalar(m) : Result<Expr>{num(0)};
+        const auto k = kretschmann_scalar(m);
         if (!low || !pair || !trace || !k) {
             return std::nullopt;
         }
