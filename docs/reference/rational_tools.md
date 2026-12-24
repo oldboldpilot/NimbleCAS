@@ -17,9 +17,13 @@ import nimblecas.rational_tools;
 | `evaluate_at(p, x)` | Evaluate the polynomial `p` at the rational point `x` |
 | `rational_sum(values)` | The sum of a range of `Rational` |
 | `rational_dot(a, b)` | The sum of the products of two ranges of `Rational`, as far as the shorter one goes |
+| `sum_over_pairs(a, b, f)` | The sum of `f(x, y)`, a `Result<Rational>`, for the pairs of two ranges, as far as the shorter one goes |
 | `squared_distance(a, b)` | The sum of the squares of the differences of two ranges, as far as the shorter one goes. With `std::views::repeat(c)` as the second it is the sum of the squares about `c` |
 | `exact_power(base, unit, e)` | `base^e` by repeated squaring, for a type `T` with a member `multiply` that returns `Result<T>`; `unit` is `base^0` |
 | `rational_power(base, e)` | `base^e` for a `Rational` and exponent `std::size_t` |
+| `exact_square_root(r)` | The square root of `r` when it is rational, or none |
+| `SimplePole` | The term `residue / (x - at)` of a partial fraction |
+| `simple_poles(numerator, quadratic)` | The two terms of `numerator / quadratic`, the one with the larger pole first |
 | `matrix_of(rows, cols, f)` | The matrix with entries `f(i, j)`, which is a `Rational` or `Result<Rational>` |
 | `row_of(m, i)` | Row `i` of matrix `m`; empty when there is no such row |
 | `column_of(m, j)` | Column `j` of matrix `m` |
@@ -31,7 +35,8 @@ import nimblecas.rational_tools;
 | :--- | :--- |
 | `overflow` | An `int64` numerator or denominator overflows during exact arithmetic |
 | `division_by_zero` | Division by zero (e.g., in `matrix_of` or `solve_vector`) |
-| `domain_error` | `solve_vector` given a singular matrix or a right-hand side of another length |
+| `domain_error` | `solve_vector` given a singular matrix or a right-hand side of another length, or `simple_poles` when the numerator degree is above 1 or the quadratic degree is not 2 |
+| `not_implemented` | `simple_poles` when the poles are not rational or not different |
 
 ## Example
 

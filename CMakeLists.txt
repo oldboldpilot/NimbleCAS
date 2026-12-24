@@ -244,8 +244,10 @@ target_link_libraries(nimblecas_stochastic
 add_library(nimblecas_hmm ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_hmm PUBLIC
   FILE_SET CXX_MODULES FILES src/hmm/hmm.cppm)
+target_sources(nimblecas_hmm PRIVATE src/hmm/hmm.cpp)
 target_link_libraries(nimblecas_hmm
-  PUBLIC nimblecas_matrix nimblecas_ratpoly nimblecas_polynomial nimblecas_core std_module)
+  PUBLIC nimblecas_matrix nimblecas_ratpoly nimblecas_polynomial nimblecas_core std_module
+  PRIVATE nimblecas_rational_tools)
 
 # ---- nimblecas.combinatorics : factorial/binomial/Bernoulli/Stirling (§7.18) ----
 add_library(nimblecas_combinatorics ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -718,7 +720,7 @@ target_sources(nimblecas_semigroup PRIVATE src/semigroup/semigroup.cpp)
 target_link_libraries(nimblecas_semigroup
   PUBLIC nimblecas_matexp nimblecas_dynamics nimblecas_eigen nimblecas_matrix
          nimblecas_roots nimblecas_ratpoly nimblecas_polynomial nimblecas_core std_module
-  PRIVATE nimblecas_bigeigen nimblecas_bigmatrix nimblecas_bigrational)
+  PRIVATE nimblecas_rational_tools nimblecas_bigeigen nimblecas_bigmatrix nimblecas_bigrational)
 
 # ---- nimblecas.control : linear control systems (TF/SS, stability criteria, Bode) ----
 add_library(nimblecas_control ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -1646,6 +1648,13 @@ target_sources(nimblecas_rational_tools PUBLIC
 target_sources(nimblecas_rational_tools PRIVATE src/rational_tools/rational_tools.cpp)
 target_link_libraries(nimblecas_rational_tools PUBLIC nimblecas_matrix nimblecas_ratpoly nimblecas_core std_module)
 
+# ---- nimblecas.expression_ratio : expressions as rational numbers, linear forms and ratios of polynomials ----
+add_library(nimblecas_expression_ratio ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_expression_ratio PUBLIC
+  FILE_SET CXX_MODULES FILES src/expression_ratio/expression_ratio.cppm)
+target_sources(nimblecas_expression_ratio PRIVATE src/expression_ratio/expression_ratio.cpp)
+target_link_libraries(nimblecas_expression_ratio PUBLIC nimblecas_symbolic nimblecas_ratpoly nimblecas_core std_module)
+
 # ---- nimblecas.pdenum : numerical PDE methods — FDM/FEM/FVM/method-of-lines (§7.2) ----
 add_library(nimblecas_pdenum ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_pdenum PUBLIC
@@ -2060,17 +2069,21 @@ target_link_libraries(nimblecas_series
 add_library(nimblecas_laplace ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_laplace PUBLIC
   FILE_SET CXX_MODULES FILES src/laplace/laplace.cppm)
+target_sources(nimblecas_laplace PRIVATE src/laplace/laplace.cpp)
 target_link_libraries(nimblecas_laplace
   PUBLIC nimblecas_pfd nimblecas_ratpoly nimblecas_simplify nimblecas_symbolic
-         nimblecas_core std_module)
+         nimblecas_core std_module
+  PRIVATE nimblecas_expression_ratio nimblecas_rational_tools)
 
 # ---- nimblecas.ztransform : symbolic unilateral Z-transform & rational inverse ----
 add_library(nimblecas_ztransform ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_ztransform PUBLIC
   FILE_SET CXX_MODULES FILES src/ztransform/ztransform.cppm)
+target_sources(nimblecas_ztransform PRIVATE src/ztransform/ztransform.cpp)
 target_link_libraries(nimblecas_ztransform
   PUBLIC nimblecas_pfd nimblecas_ratpoly nimblecas_simplify nimblecas_symbolic
-         nimblecas_core std_module)
+         nimblecas_core std_module
+  PRIVATE nimblecas_expression_ratio nimblecas_rational_tools)
 
 # ---- nimblecas.kalman : Linear KF, Extended KF (EKF), Unscented KF (UKF) ----
 add_library(nimblecas_kalman ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -3673,6 +3686,10 @@ add_executable(rational_tools_tests tests/rational_tools_tests.cpp)
 target_link_libraries(rational_tools_tests PRIVATE nimblecas_rational_tools nimblecas_matrix nimblecas_ratpoly nimblecas_core nimblecas_testing std_module)
 add_test(NAME rational_tools_tests COMMAND rational_tools_tests)
 
+add_executable(expression_ratio_tests tests/expression_ratio_tests.cpp)
+target_link_libraries(expression_ratio_tests PRIVATE nimblecas_expression_ratio nimblecas_symbolic nimblecas_ratpoly nimblecas_core nimblecas_testing std_module)
+add_test(NAME expression_ratio_tests COMMAND expression_ratio_tests)
+
 add_executable(field_tower_tests tests/field_tower_tests.cpp)
 target_link_libraries(field_tower_tests PRIVATE nimblecas_field_tower nimblecas_splitfield nimblecas_bigsplitfield nimblecas_algnum nimblecas_algpoly
   nimblecas_bigalgnum nimblecas_bigrational nimblecas_bigratpoly nimblecas_ratpoly nimblecas_core nimblecas_testing std_module)
@@ -4136,6 +4153,8 @@ nimblecas_add_fuzz(byte_stream)
 nimblecas_add_fuzz(field_tower nimblecas_bigalgnum nimblecas_bigrational nimblecas_bigratpoly nimblecas_bigalgpoly nimblecas_bigfactor nimblecas_bigfrobenius nimblecas_bigmatrix nimblecas_bigresultant)
 nimblecas_add_fuzz(rational_tools nimblecas_matrix nimblecas_ratpoly nimblecas_fuzz_exact)
 nimblecas_add_fuzz(search_dist nimblecas_search nimblecas_taskdag nimblecas_fuzz_damage)
+nimblecas_add_fuzz(expression_ratio nimblecas_rational_tools nimblecas_symbolic nimblecas_ratpoly nimblecas_fuzz_exact)
+nimblecas_add_fuzz(semigroup nimblecas_rational_tools nimblecas_matrix nimblecas_ratpoly nimblecas_fuzz_exact)
 nimblecas_add_fuzz(sat_dist nimblecas_sat nimblecas_taskdag nimblecas_fuzz_damage)
 nimblecas_add_fuzz(planning_dist nimblecas_planning nimblecas_taskdag nimblecas_fuzz_damage)
 nimblecas_add_fuzz(task_batches nimblecas_taskdag)
