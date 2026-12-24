@@ -642,6 +642,15 @@ target_link_libraries(nimblecas_exact_complex
   PUBLIC nimblecas_bigrational nimblecas_core std_module
   PRIVATE nimblecas_bigint)
 
+# ---- nimblecas.barnes_functions : multiple zeta, gamma and sine functions of Barnes with any number of digits ----
+add_library(nimblecas_barnes_functions ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_barnes_functions PUBLIC
+  FILE_SET CXX_MODULES FILES src/barnes_functions/barnes_functions.cppm)
+target_sources(nimblecas_barnes_functions PRIVATE src/barnes_functions/barnes_functions.cpp)
+target_link_libraries(nimblecas_barnes_functions
+  PUBLIC nimblecas_big_ball nimblecas_big_complex nimblecas_core std_module
+  PRIVATE nimblecas_bigint nimblecas_bigrational nimblecas_bernoulli_polynomials nimblecas_big_zeta)
+
 # ---- nimblecas.polynomial_zeros : all complex zeros of a polynomial with a proof for each, and their sides of the unit circle ----
 add_library(nimblecas_polynomial_zeros ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_polynomial_zeros PUBLIC
@@ -4252,6 +4261,12 @@ target_link_libraries(polynomial_zeros_tests
           nimblecas_core nimblecas_testing std_module)
 add_test(NAME polynomial_zeros_tests COMMAND polynomial_zeros_tests)
 
+add_executable(barnes_functions_tests tests/barnes_functions_tests.cpp)
+target_link_libraries(barnes_functions_tests
+  PRIVATE nimblecas_barnes_functions nimblecas_railway nimblecas_bigfloat nimblecas_big_ball nimblecas_big_complex nimblecas_big_zeta
+          nimblecas_core nimblecas_testing std_module)
+add_test(NAME barnes_functions_tests COMMAND barnes_functions_tests)
+
 add_executable(exact_complex_tests tests/exact_complex_tests.cpp)
 target_link_libraries(exact_complex_tests
   PRIVATE nimblecas_exact_complex nimblecas_bigint nimblecas_bigrational
@@ -7102,6 +7117,7 @@ nimblecas_add_fuzz(hadamard_products nimblecas_symbolic nimblecas_expr_operators
 nimblecas_add_fuzz(euler_constants nimblecas_bigint nimblecas_bigfloat nimblecas_bigrational nimblecas_big_ball nimblecas_big_complex nimblecas_big_zeta nimblecas_euler_products)
 nimblecas_add_fuzz(schur_interpolation nimblecas_bigint nimblecas_bigrational nimblecas_exact_complex)
 nimblecas_add_fuzz(exact_complex nimblecas_bigint nimblecas_bigrational)
+nimblecas_add_fuzz(barnes_functions nimblecas_bigfloat nimblecas_big_ball nimblecas_big_complex)
 nimblecas_add_fuzz(polynomial_zeros nimblecas_bigint nimblecas_bigrational nimblecas_bigratpoly nimblecas_big_ball nimblecas_big_complex nimblecas_exact_complex nimblecas_linear_systems)
 nimblecas_add_fuzz(cayley_dickson nimblecas_fuzz_exact nimblecas_quaternion nimblecas_ratpoly nimblecas_bigrational nimblecas_bigint nimblecas_symbolic)
 nimblecas_add_fuzz(diffgeom nimblecas_tensor_algebra nimblecas_tensor nimblecas_diff
