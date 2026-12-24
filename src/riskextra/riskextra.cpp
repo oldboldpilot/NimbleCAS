@@ -393,21 +393,47 @@ struct LinCon {
     return make_error<std::vector<double>>(MathError::not_converged);  // budget exhausted
 }
 
-// Build the box vectors, validate, seed a feasible point via linprog, and run the QP.
+// The point of lo <= x <= hi with the equalities `eqs` where cost.x is least; domain_error when there
+// is none. The unknowns of the linear program are x - lo, since they cannot be negative and x can.
+[[nodiscard]] auto lowest_cost_in_box(std::span<const double> cost, const std::vector<LinCon>& eqs,
+                                      std::span<const double> lo, std::span<const double> hi) -> Result<std::vector<double>> {
+    const std::size_t n = lo.size();
+    std::vector<Con> cons;
+    for (std::size_t i = 0; i < n; ++i) {
+        std::vector<double> row(n, 0.0);
+        row[i] = 1.0;
+        cons.push_back({.a = std::move(row), .rel = 0, .rhs = hi[i] - lo[i]});
+    }
+    for (const LinCon& e : eqs) {
+        Con con{.a = e.a, .rel = 1, .rhs = e.b - std::inner_product(lo.begin(), lo.end(), e.a.begin(), 0.0)};
+        if (con.rhs < 0.0) {
+            for (double& v : con.a) { v = -v; }
+            con.rhs = -con.rhs;
+        }
+        cons.push_back(std::move(con));
+    }
+    return solve_lp(n, std::move(cons), cost).and_then([&](LinProgResult r) -> Result<std::vector<double>> {
+        if (r.status != LinProgStatus::optimal) { return make_error<std::vector<double>>(MathError::domain_error); }
+        std::ranges::transform(r.x, lo, r.x.begin(), std::plus{});
+        return std::move(r.x);
+    });
+}
+
+// Build the box vectors, validate, find a feasible point with a linear program, and run the QP.
 [[nodiscard]] auto solve_box_qp(std::span<const std::vector<double>> cov,
                                 const std::vector<LinCon>& eqs, std::span<const double> upper,
                                 std::span<const double> lower)
     -> Result<std::vector<double>> {
     if (!is_square_finite(cov)) { return make_error<std::vector<double>>(MathError::domain_error); }
     const std::size_t n = cov.size();
-    if (n > kMaxQpDim || upper.size() != n) {
+    if (n > kMaxQpDim || upper.size() != n || (!lower.empty() && lower.size() != n)) {
         return make_error<std::vector<double>>(MathError::domain_error);
     }
     std::vector<double> lo(n, 0.0);
     std::vector<double> hi(n);
     for (std::size_t i = 0; i < n; ++i) {
         if (!lower.empty()) {
-            if (i >= lower.size() || !std::isfinite(lower[i])) {
+            if (!std::isfinite(lower[i])) {
                 return make_error<std::vector<double>>(MathError::domain_error);
             }
             lo[i] = lower[i];
@@ -417,49 +443,22 @@ struct LinCon {
         }
         hi[i] = upper[i];
     }
-    // Feasibility LP: minimise 0 s.t. box (via <= and >= rows) and the equalities.
-    std::vector<double> zero_c(n, 0.0);
-    std::vector<std::vector<double>> A_le;
-    std::vector<double> b_le;
-    for (std::size_t i = 0; i < n; ++i) {
-        std::vector<double> row(n, 0.0); row[i] = 1.0;  // x_i <= hi_i
-        A_le.push_back(row); b_le.push_back(hi[i]);
-        if (lo[i] != 0.0) {                              // x_i >= lo_i
-            std::vector<double> rl(n, 0.0); rl[i] = -1.0;
-            A_le.push_back(rl); b_le.push_back(-lo[i]);
-        }
-    }
-    std::vector<std::vector<double>> A_eq;
-    std::vector<double> b_eq;
-    for (const auto& e : eqs) { A_eq.push_back(e.a); b_eq.push_back(e.b); }
-    auto feas = solve_lp(n, [&] {
-        std::vector<Con> cons;
-        for (std::size_t i = 0; i < A_le.size(); ++i) {
-            double r = b_le[i]; std::vector<double> a = A_le[i]; int rel = 0;
-            if (r < 0.0) { for (double& v : a) { v = -v; } r = -r; rel = 2; }
-            cons.push_back({std::move(a), rel, r});
-        }
-        for (std::size_t i = 0; i < A_eq.size(); ++i) {
-            double r = b_eq[i]; std::vector<double> a = A_eq[i];
-            if (r < 0.0) { for (double& v : a) { v = -v; } r = -r; }
-            cons.push_back({std::move(a), 1, r});
-        }
-        return cons;
-    }(), zero_c);
-    if (!feas) { return make_error<std::vector<double>>(feas.error()); }
-    if (feas->status != LinProgStatus::optimal) {
-        return make_error<std::vector<double>>(MathError::domain_error);  // infeasible box/target
-    }
     const std::vector<std::vector<double>> G(cov.begin(), cov.end());
-    auto w = service<ports::ILinearSolver>().and_then(
-        [&](const std::shared_ptr<ports::ILinearSolver>& linear) { return active_set_box_qp(*linear, G, eqs, lo, hi, feas->x); });
-    if (!w) { return w; }
-    // Clamp tiny box excursions from round-off back into [lo, hi].
-    for (std::size_t i = 0; i < n; ++i) {
-        (*w)[i] = std::min(std::max((*w)[i], lo[i]), hi[i]);
-        if (!std::isfinite((*w)[i])) { return make_error<std::vector<double>>(MathError::not_converged); }
-    }
-    return *w;
+    const std::vector<double> any(n, 0.0);
+    return lowest_cost_in_box(any, eqs, lo, hi)
+        .and_then([&](const std::vector<double>& start) {
+            return service<ports::ILinearSolver>().and_then([&](const std::shared_ptr<ports::ILinearSolver>& linear) {
+                return active_set_box_qp(*linear, G, eqs, lo, hi, start);
+            });
+        })
+        .and_then([&](std::vector<double> w) -> Result<std::vector<double>> {
+            // Clamp tiny box excursions from round-off back into [lo, hi].
+            for (std::size_t i = 0; i < n; ++i) {
+                w[i] = std::min(std::max(w[i], lo[i]), hi[i]);
+                if (!std::isfinite(w[i])) { return make_error<std::vector<double>>(MathError::not_converged); }
+            }
+            return w;
+        });
 }
 
 [[nodiscard]] auto quad_form(std::span<const double> w, std::span<const std::vector<double>> cov)
@@ -769,47 +768,31 @@ auto constrained_frontier(std::span<const std::vector<double>> cov,
         return make_error<std::vector<FrontierPoint>>(MathError::domain_error);
     }
     const std::size_t n = cov.size();
-    if (points < 2 || mean_returns.size() != n) {
+    if (points < 2 || mean_returns.size() != n ||
+        !std::ranges::all_of(mean_returns, [](double v) { return std::isfinite(v); })) {
         return make_error<std::vector<FrontierPoint>>(MathError::domain_error);
     }
-    // Low end: return of the box-constrained global-min-variance portfolio.
-    auto gmv = constrained_min_variance(cov, upper, lower);
-    if (!gmv) { return make_error<std::vector<FrontierPoint>>(gmv.error()); }
-    double ret_lo = 0.0;
-    for (std::size_t i = 0; i < n; ++i) { ret_lo += (*gmv)[i] * mean_returns[i]; }
-    // High end: maximum feasible return under the box (LP: maximise mu . w == minimise -mu . w).
-    std::vector<double> neg_mu(n);
-    for (std::size_t i = 0; i < n; ++i) { neg_mu[i] = -mean_returns[i]; }
-    std::vector<std::vector<double>> A_le;
-    std::vector<double> b_le;
-    std::vector<double> lo(n, 0.0);
-    for (std::size_t i = 0; i < n; ++i) {
-        if (!lower.empty() && i < lower.size()) { lo[i] = lower[i]; }
-        if (i >= upper.size()) { return make_error<std::vector<FrontierPoint>>(MathError::domain_error); }
-        std::vector<double> ru(n, 0.0); ru[i] = 1.0;
-        A_le.push_back(ru); b_le.push_back(upper[i]);
-        if (lo[i] != 0.0) { std::vector<double> rl(n, 0.0); rl[i] = -1.0; A_le.push_back(rl); b_le.push_back(-lo[i]); }
-    }
-    std::vector<std::vector<double>> A_eq{std::vector<double>(n, 1.0)};
-    std::vector<double> b_eq{1.0};
-    auto hi_lp = linprog(neg_mu, A_le, b_le, A_eq, b_eq);
-    if (!hi_lp) { return make_error<std::vector<FrontierPoint>>(hi_lp.error()); }
-    if (hi_lp->status != LinProgStatus::optimal) {
-        return make_error<std::vector<FrontierPoint>>(MathError::domain_error);
-    }
-    const double ret_hi = -hi_lp->objective;
-    std::vector<FrontierPoint> frontier;
-    frontier.reserve(static_cast<std::size_t>(points));
-    for (int i = 0; i < points; ++i) {
-        double t = ret_lo;
-        if (ret_hi > ret_lo) {
-            t = ret_lo + (ret_hi - ret_lo) * static_cast<double>(i) / static_cast<double>(points - 1);
-        }
-        auto pt = constrained_efficient_portfolio(cov, mean_returns, t, upper, lower);
-        if (!pt) { return make_error<std::vector<FrontierPoint>>(pt.error()); }
-        frontier.push_back(std::move(*pt));
-    }
-    return frontier;
+    const auto return_of = [&](std::span<const double> w) { return std::inner_product(w.begin(), w.end(), mean_returns.begin(), 0.0); };
+    std::vector<double> cost(n);
+    std::ranges::transform(mean_returns, cost.begin(), std::negate{});
+    const std::vector<double> lo = lower.empty() ? std::vector<double>(n, 0.0) : std::vector<double>(lower.begin(), lower.end());
+    // The low end is the return of the portfolio of least variance, which also checks the box; the
+    // high end is the largest return in the box, found by a linear program.
+    return constrained_min_variance(cov, upper, lower).and_then([&](const std::vector<double>& safest) {
+        return lowest_cost_in_box(cost, {{std::vector<double>(n, 1.0), 1.0}}, lo, upper)
+            .and_then([&](const std::vector<double>& richest) {
+                const double from = return_of(safest);
+                const double to = std::max(return_of(richest), from);
+                std::vector<FrontierPoint> frontier;
+                Result<void> state;
+                for (int i = 0; i < points && state; ++i) {
+                    const double target = from + (to - from) * static_cast<double>(i) / static_cast<double>(points - 1);
+                    state = constrained_efficient_portfolio(cov, mean_returns, target, upper, lower)
+                                .transform([&](FrontierPoint p) { frontier.push_back(std::move(p)); });
+                }
+                return state.transform([&] { return std::move(frontier); });
+            });
+    });
 }
 
 // --- CVaR (Rockafellar-Uryasev LP) ------------------------------------------
