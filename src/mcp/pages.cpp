@@ -84,8 +84,14 @@ constexpr unsigned char page_bifurcation[] = {
 constexpr unsigned char page_big_ball[] = {
 #embed "../../docs/reference/big_ball.md"
 };
+constexpr unsigned char page_big_complex[] = {
+#embed "../../docs/reference/big_complex.md"
+};
 constexpr unsigned char page_big_elementary[] = {
 #embed "../../docs/reference/big_elementary.md"
+};
+constexpr unsigned char page_big_zeta[] = {
+#embed "../../docs/reference/big_zeta.md"
 };
 constexpr unsigned char page_bigalgnum[] = {
 #embed "../../docs/reference/bigalgnum.md"
@@ -381,6 +387,9 @@ constexpr unsigned char page_error_integrals[] = {
 constexpr unsigned char page_eta_quotients[] = {
 #embed "../../docs/reference/eta_quotients.md"
 };
+constexpr unsigned char page_euler_constants[] = {
+#embed "../../docs/reference/euler_constants.md"
+};
 constexpr unsigned char page_euler_products[] = {
 #embed "../../docs/reference/euler_products.md"
 };
@@ -551,6 +560,9 @@ constexpr unsigned char page_grid_interpolation[] = {
 };
 constexpr unsigned char page_groebner[] = {
 #embed "../../docs/reference/groebner.md"
+};
+constexpr unsigned char page_hadamard_products[] = {
+#embed "../../docs/reference/hadamard_products.md"
 };
 constexpr unsigned char page_hamiltonian_systems[] = {
 #embed "../../docs/reference/hamiltonian_systems.md"
@@ -1458,7 +1470,9 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/bessel_complex_order.md", .bytes = page_bessel_complex_order},
         {.path = "docs/reference/bifurcation.md", .bytes = page_bifurcation},
         {.path = "docs/reference/big_ball.md", .bytes = page_big_ball},
+        {.path = "docs/reference/big_complex.md", .bytes = page_big_complex},
         {.path = "docs/reference/big_elementary.md", .bytes = page_big_elementary},
+        {.path = "docs/reference/big_zeta.md", .bytes = page_big_zeta},
         {.path = "docs/reference/bigalgnum.md", .bytes = page_bigalgnum},
         {.path = "docs/reference/bigalgpoly.md", .bytes = page_bigalgpoly},
         {.path = "docs/reference/bigcombinatorics.md", .bytes = page_bigcombinatorics},
@@ -1557,6 +1571,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/entire_growth.md", .bytes = page_entire_growth},
         {.path = "docs/reference/error_integrals.md", .bytes = page_error_integrals},
         {.path = "docs/reference/eta_quotients.md", .bytes = page_eta_quotients},
+        {.path = "docs/reference/euler_constants.md", .bytes = page_euler_constants},
         {.path = "docs/reference/euler_products.md", .bytes = page_euler_products},
         {.path = "docs/reference/evalnum.md", .bytes = page_evalnum},
         {.path = "docs/reference/evolutionary_trees.md", .bytes = page_evolutionary_trees},
@@ -1614,6 +1629,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/graphics.md", .bytes = page_graphics},
         {.path = "docs/reference/grid_interpolation.md", .bytes = page_grid_interpolation},
         {.path = "docs/reference/groebner.md", .bytes = page_groebner},
+        {.path = "docs/reference/hadamard_products.md", .bytes = page_hadamard_products},
         {.path = "docs/reference/hamiltonian_systems.md", .bytes = page_hamiltonian_systems},
         {.path = "docs/reference/heat_conduction.md", .bytes = page_heat_conduction},
         {.path = "docs/reference/heat_convection.md", .bytes = page_heat_convection},
