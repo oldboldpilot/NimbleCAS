@@ -5858,6 +5858,19 @@ target_link_libraries(product_green_tests
   PRIVATE nimblecas_product_green nimblecas_free_green nimblecas_core nimblecas_testing std_module)
 add_test(NAME product_green_tests COMMAND product_green_tests)
 nimblecas_add_fuzz(product_green nimblecas_free_green nimblecas_quadrature)
+# ---- nimblecas.planar_green : Green functions of the Laplacian in the plane by conformal maps ----
+add_library(nimblecas_planar_green ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_planar_green PUBLIC
+  FILE_SET CXX_MODULES FILES src/planar_green/planar_green.cppm)
+target_sources(nimblecas_planar_green PRIVATE src/planar_green/planar_green.cpp)
+target_link_libraries(nimblecas_planar_green
+  PUBLIC nimblecas_conformal_maps nimblecas_core std_module
+  PRIVATE nimblecas_quadrature)
+add_executable(planar_green_tests tests/planar_green_tests.cpp)
+target_link_libraries(planar_green_tests
+  PRIVATE nimblecas_planar_green nimblecas_product_green nimblecas_core nimblecas_testing std_module)
+add_test(NAME planar_green_tests COMMAND planar_green_tests)
+nimblecas_add_fuzz(planar_green )
 # ---- nimblecas.connecting_orbits : homoclinic and heteroclinic orbits ----
 add_library(nimblecas_connecting_orbits ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_connecting_orbits PUBLIC
