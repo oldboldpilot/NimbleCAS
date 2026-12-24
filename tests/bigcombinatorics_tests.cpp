@@ -46,6 +46,7 @@ using nimblecas::catalan_int64;
 using nimblecas::fibonacci_int64;
 using nimblecas::stirling_second_int64;
 using nimblecas::stirling_first_int64;
+using nimblecas::zip_results;
 
 namespace {
 
@@ -58,8 +59,8 @@ namespace {
 // decimal text, which is how the cross-check is specified).
 [[nodiscard]] auto matches_i64(const Result<BigInt>& big,
                                const Result<std::int64_t>& small) -> bool {
-    return big.has_value() && small.has_value() &&
-           big->to_string() == std::to_string(small.value());
+    return small.transform([&](const auto& value) -> bool { return big.has_value() && small.has_value() &&
+           big->to_string() == std::to_string(value); }).value_or(false);
 }
 
 }  // namespace
@@ -98,13 +99,15 @@ auto main() -> int {
                                   "100891344545564193334812497256"),
                            "C(100, 50) = 100891344545564193334812497256");
                   // Symmetry C(n, k) == C(n, n-k) on a large, beyond-int64 case.
-                  t.expect(binomial(100, 30).value() == binomial(100, 70).value(),
-                           "C(100, 30) == C(100, 70) (symmetry)");
+                  t.expect_that(zip_results(binomial(100, 30), binomial(100, 70)), [&](const auto& made) {
+                      const auto& [first, second] = made;
+                      return first == second;
+                  }, "C(100, 30) == C(100, 70) (symmetry)");
                   // Pascal's rule C(n, k) == C(n-1, k-1) + C(n-1, k) on large n.
-                  t.expect(binomial(200, 100).value() ==
-                               binomial(199, 99).value().add(
-                                   binomial(199, 100).value()),
-                           "C(200, 100) == C(199, 99) + C(199, 100) (Pascal)");
+                  t.expect_that(zip_results(binomial(200, 100), binomial(199, 99), binomial(199, 100)), [&](const auto& made) {
+                      const auto& [first, second, third] = made;
+                      return first == second.add(third);
+                  }, "C(200, 100) == C(199, 99) + C(199, 100) (Pascal)");
                   t.expect(binomial(-1, 0) == std::unexpected(MathError::domain_error),
                            "negative n is a domain error");
               })
@@ -121,8 +124,10 @@ auto main() -> int {
                            "multinomial() = 1 (empty product)");
                   // Two-part multinomial reduces to a binomial: (30+70)!/(30!70!)==C(100,30).
                   const std::array<std::int64_t, 2> two{30, 70};
-                  t.expect(multinomial(two).value() == binomial(100, 30).value(),
-                           "multinomial(30,70) == C(100, 30)");
+                  t.expect_that(zip_results(multinomial(two), binomial(100, 30)), [&](const auto& made) {
+                      const auto& [first, second] = made;
+                      return first == second;
+                  }, "multinomial(30,70) == C(100, 30)");
                   const std::array<std::int64_t, 2> bad{-1, 2};
                   t.expect(multinomial(bad) == std::unexpected(MathError::domain_error),
                            "a negative multiplicity is a domain error");
@@ -138,10 +143,10 @@ auto main() -> int {
                   t.expect(big_is(catalan(20), "6564120420"),
                            "Catalan(20) = 6564120420");
                   // Cross-identity: C_n == C(2n, n) - C(2n, n+1).
-                  t.expect(catalan(25).value() ==
-                               binomial(50, 25).value().subtract(
-                                   binomial(50, 26).value()),
-                           "Catalan(25) == C(50,25) - C(50,26)");
+                  t.expect_that(zip_results(catalan(25), binomial(50, 25), binomial(50, 26)), [&](const auto& made) {
+                      const auto& [first, second, third] = made;
+                      return first == second.subtract(third);
+                  }, "Catalan(25) == C(50,25) - C(50,26)");
                   t.expect(catalan(-1) == std::unexpected(MathError::domain_error),
                            "negative index is a domain error");
               })
@@ -163,9 +168,10 @@ auto main() -> int {
                   t.expect(big_is(rising_factorial(1, 6), "720"),
                            "rising(1, 6) = 6! = 720");
                   // Identity rising(n, k) == falling(n+k-1, k).
-                  t.expect(rising_factorial(7, 5).value() ==
-                               falling_factorial(11, 5).value(),
-                           "rising(7,5) == falling(7+5-1, 5)");
+                  t.expect_that(zip_results(rising_factorial(7, 5), falling_factorial(11, 5)), [&](const auto& made) {
+                      const auto& [first, second] = made;
+                      return first == second;
+                  }, "rising(7,5) == falling(7+5-1, 5)");
                   t.expect(falling_factorial(5, -1) == std::unexpected(MathError::domain_error),
                            "falling with k < 0 is a domain error");
                   t.expect(rising_factorial(5, -1) == std::unexpected(MathError::domain_error),
@@ -206,10 +212,12 @@ auto main() -> int {
                   }
                   bool all_match = true;
                   for (std::int64_t i = 0; i <= 50; ++i) {
-                      if (fibonacci(i).value().to_string() !=
-                          naive[static_cast<std::size_t>(i)].to_string()) {
-                          all_match = false;
-                      }
+                      t.with(fibonacci(i), "fibonacci gives a value", [&](const auto& value) {
+                          if (value.to_string() !=
+                              naive[static_cast<std::size_t>(i)].to_string()) {
+                              all_match = false;
+                          }
+                      });
                   }
                   t.expect(all_match,
                            "fast-doubling F(n) matches naive iterative F(n) for n in 0..50");
@@ -224,10 +232,10 @@ auto main() -> int {
                   t.expect(big_is(lucas(10), "123"), "L(10) = 123");
                   t.expect(big_is(lucas(50), "28143753123"), "L(50) = 28143753123");
                   // Identity L(n) == F(n-1) + F(n+1) == 2 F(n+1) - F(n).
-                  t.expect(lucas(40).value() ==
-                               fibonacci(41).value().add(fibonacci(41).value())
-                                   .subtract(fibonacci(40).value()),
-                           "L(40) == 2 F(41) - F(40)");
+                  t.expect_that(zip_results(lucas(40), fibonacci(41), fibonacci(40)), [&](const auto& made) {
+                      const auto& [first, second, third] = made;
+                      return first == second.add(second) .subtract(third);
+                  }, "L(40) == 2 F(41) - F(40)");
                   t.expect(lucas(-1) == std::unexpected(MathError::domain_error),
                            "negative index is a domain error");
               })
@@ -242,9 +250,11 @@ auto main() -> int {
                   // Row sum: sum_k S(n, k) == Bell(n).
                   BigInt row_sum{};
                   for (std::int64_t k = 0; k <= 10; ++k) {
-                      row_sum = row_sum.add(stirling_second(10, k).value());
+                      t.with(stirling_second(10, k), "stirling_second gives a value", [&](const auto& value) {
+                          row_sum = row_sum.add(value);
+                      });
                   }
-                  t.expect(row_sum == bell(10).value(),
+                  t.expect(row_sum == bell(10),
                            "sum_k S(10, k) == Bell(10)");
                   t.expect(stirling_second(-1, 0) == std::unexpected(MathError::domain_error),
                            "negative n is a domain error");
@@ -261,9 +271,11 @@ auto main() -> int {
                   // Row sum: sum_k c(n, k) == n!.
                   BigInt row_sum{};
                   for (std::int64_t k = 0; k <= 6; ++k) {
-                      row_sum = row_sum.add(stirling_first_unsigned(6, k).value());
+                      t.with(stirling_first_unsigned(6, k), "stirling_first_unsigned gives a value", [&](const auto& value) {
+                          row_sum = row_sum.add(value);
+                      });
                   }
-                  t.expect(row_sum == factorial(6).value(),
+                  t.expect(row_sum == factorial(6),
                            "sum_k c(6, k) == 6! = 720");
                   t.expect(stirling_first_unsigned(-1, 0) == std::unexpected(MathError::domain_error),
                            "negative n is a domain error");
@@ -320,10 +332,13 @@ auto main() -> int {
                   // Identity n! == sum_k C(n,k) !k, exercised at n = 25 (25! is beyond int64).
                   BigInt s{};
                   for (std::int64_t k = 0; k <= 25; ++k) {
-                      s = s.add(binomial(25, k).value().multiply(
-                          subfactorial(k).value()));
+                      t.with(zip_results(binomial(25, k), subfactorial(k)), "binomial and subfactorial give values", [&](const auto& made) {
+                          const auto& [first, second] = made;
+                          s = s.add(first.multiply(
+                              second));
+                      });
                   }
-                  t.expect(s == factorial(25).value(),
+                  t.expect(s == factorial(25),
                            "sum_k C(25,k) !k == 25! (exact beyond int64)");
                   t.expect(subfactorial(-1) == std::unexpected(MathError::domain_error),
                            "negative index is a domain error");
@@ -345,14 +360,18 @@ auto main() -> int {
                                "<4,0..3> = 1,11,11,1");
                   }
                   // Symmetry <n,k> == <n,n-1-k>.
-                  t.expect(eulerian_number(5, 1).value() == eulerian_number(5, 3).value(),
-                           "<5,1> == <5,3> (symmetry)");
+                  t.expect_that(zip_results(eulerian_number(5, 1), eulerian_number(5, 3)), [&](const auto& made) {
+                      const auto& [first, second] = made;
+                      return first == second;
+                  }, "<5,1> == <5,3> (symmetry)");
                   // Row sum: sum_k <n,k> == n!.
                   BigInt row_sum{};
                   for (std::int64_t k = 0; k <= 5; ++k) {
-                      row_sum = row_sum.add(eulerian_number(6, k).value());
+                      t.with(eulerian_number(6, k), "eulerian_number gives a value", [&](const auto& value) {
+                          row_sum = row_sum.add(value);
+                      });
                   }
-                  t.expect(row_sum == factorial(6).value(),
+                  t.expect(row_sum == factorial(6),
                            "sum_k <6,k> == 6! = 720");
                   t.expect(big_is(eulerian_number(3, 5), "0"), "<3,5> = 0 (k >= n)");
                   t.expect(eulerian_number(-1, 0) == std::unexpected(MathError::domain_error),

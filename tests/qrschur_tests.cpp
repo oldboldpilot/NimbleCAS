@@ -29,6 +29,7 @@ using nimblecas::schur_residual;
 using nimblecas::eigenvalues_qr;
 using nimblecas::testing::TestContext;
 using nimblecas::testing::TestSuite;
+using nimblecas::zip_results;
 
 using cd = std::complex<double>;
 
@@ -39,11 +40,11 @@ namespace {
 }
 
 [[nodiscard]] auto rat(std::int64_t n, std::int64_t d) -> Rational {
-    return Rational::make(n, d).value();
+    return Rational::make(n, d).value_or(Rational::from_int(-987654321));
 }
 
 [[nodiscard]] auto mat(std::vector<std::vector<Rational>> rows) -> Matrix {
-    return Matrix::from_rows(std::move(rows)).value();
+    return Matrix::from_rows(std::move(rows)).value_or(Matrix::zero(0, 0));
 }
 
 // Row-major double buffer of an m×n rational Matrix (for the numeric entry points).
@@ -84,16 +85,18 @@ namespace {
 
 // Is `q` (m×n rational Matrix) column-orthogonal, i.e. Qᵀ·Q diagonal? Exact over Q.
 [[nodiscard]] auto gram_is_diagonal(const Matrix& q) -> bool {
-    const auto qt = q.transpose().value();
-    const auto g = qt.multiply(q).value();  // n×n, exact
-    for (std::size_t i = 0; i < g.rows(); ++i) {
-        for (std::size_t j = 0; j < g.cols(); ++j) {
-            if (i != j && !g.at(i, j).is_zero()) {
-                return false;
+    return q.transpose().transform([&](const auto& qt) -> bool {
+        return qt.multiply(q).transform([&](const auto& g) -> bool {  // n×n, exact
+            for (std::size_t i = 0; i < g.rows(); ++i) {
+                for (std::size_t j = 0; j < g.cols(); ++j) {
+                    if (i != j && !g.at(i, j).is_zero()) {
+                        return false;
+                    }
+                }
             }
-        }
-    }
-    return true;
+            return true;
+        }).value_or(false);
+    }).value_or(false);
 }
 
 }  // namespace
@@ -105,35 +108,39 @@ auto main() -> int {
                   // A = [[2,1],[1,1]]. By hand: q1=(2,1), ⟨q1,q1⟩=5; r12=⟨a2,q1⟩/5=3/5;
                   // q2 = a2 - (3/5)q1 = (-1/5, 2/5), ⟨q2,q2⟩=1/5.
                   const auto a = mat({{ri(2), ri(1)}, {ri(1), ri(1)}});
-                  const auto d = exact_orthogonal_qr(a).value();
-                  // R is upper-triangular with unit diagonal, r12 = 3/5.
-                  t.expect(d.r.at(0, 0) == ri(1) && d.r.at(1, 1) == ri(1), "R unit diagonal");
-                  t.expect(d.r.at(1, 0) == ri(0), "R strictly lower entry is 0");
-                  t.expect(d.r.at(0, 1) == rat(3, 5), "r12 = 3/5 exactly");
-                  // Q columns as computed by hand.
-                  t.expect(d.q.at(0, 0) == ri(2) && d.q.at(1, 0) == ri(1), "q1 = (2,1)");
-                  t.expect(d.q.at(0, 1) == rat(-1, 5) && d.q.at(1, 1) == rat(2, 5),
-                           "q2 = (-1/5, 2/5)");
-                  // Qᵀ·Q is diagonal (columns orthogonal) with the exact pseudo-norms 5, 1/5.
-                  const auto g = d.q.transpose().value().multiply(d.q).value();
-                  t.expect(gram_is_diagonal(d.q), "QᵀQ is diagonal");
-                  t.expect(g.at(0, 0) == ri(5) && g.at(1, 1) == rat(1, 5),
-                           "diagonal pseudo-norms = 5, 1/5");
-                  // Q·R reconstructs A identically over Q.
-                  t.expect(d.q.multiply(d.r).value().is_equal(a), "Q·R == A exactly");
+                  t.with(exact_orthogonal_qr(a), "exact_orthogonal_qr gives a value", [&](const auto& d) {
+                      // R is upper-triangular with unit diagonal, r12 = 3/5.
+                      t.expect(d.r.at(0, 0) == ri(1) && d.r.at(1, 1) == ri(1), "R unit diagonal");
+                      t.expect(d.r.at(1, 0) == ri(0), "R strictly lower entry is 0");
+                      t.expect(d.r.at(0, 1) == rat(3, 5), "r12 = 3/5 exactly");
+                      // Q columns as computed by hand.
+                      t.expect(d.q.at(0, 0) == ri(2) && d.q.at(1, 0) == ri(1), "q1 = (2,1)");
+                      t.expect(d.q.at(0, 1) == rat(-1, 5) && d.q.at(1, 1) == rat(2, 5),
+                               "q2 = (-1/5, 2/5)");
+                      // Qᵀ·Q is diagonal (columns orthogonal) with the exact pseudo-norms 5, 1/5.
+                      t.with(d.q.transpose() * d.q, "the product gives a value", [&](const auto& g) {
+                          t.expect(gram_is_diagonal(d.q), "QᵀQ is diagonal");
+                          t.expect(g.at(0, 0) == ri(5) && g.at(1, 1) == rat(1, 5),
+                                   "diagonal pseudo-norms = 5, 1/5");
+                      });
+                      // Q·R reconstructs A identically over Q.
+                      t.expect_that(d.q.multiply(d.r), [&](const auto& value) { return value.is_equal(a); }, "Q·R == A exactly");
+                  });
               })
         .test("exact_gram_schmidt_tall_matrix",
               [](TestContext& t) {
                   // A = [[1,0],[0,1],[1,1]] (3×2). q1=(1,0,1), ⟨q1,q1⟩=2; r12=1/2;
                   // q2 = a2 - (1/2)q1 = (-1/2, 1, 1/2), ⟨q2,q2⟩=3/2.
                   const auto a = mat({{ri(1), ri(0)}, {ri(0), ri(1)}, {ri(1), ri(1)}});
-                  const auto d = exact_orthogonal_qr(a).value();
-                  t.expect(d.r.at(0, 1) == rat(1, 2), "r12 = 1/2 exactly");
-                  t.expect(gram_is_diagonal(d.q), "QᵀQ diagonal for the tall case");
-                  const auto g = d.q.transpose().value().multiply(d.q).value();
-                  t.expect(g.at(0, 0) == ri(2) && g.at(1, 1) == rat(3, 2),
-                           "pseudo-norms = 2, 3/2");
-                  t.expect(d.q.multiply(d.r).value().is_equal(a), "Q·R == A exactly (3×2)");
+                  t.with(exact_orthogonal_qr(a), "exact_orthogonal_qr gives a value", [&](const auto& d) {
+                      t.expect(d.r.at(0, 1) == rat(1, 2), "r12 = 1/2 exactly");
+                      t.expect(gram_is_diagonal(d.q), "QᵀQ diagonal for the tall case");
+                      t.with(d.q.transpose() * d.q, "the product gives a value", [&](const auto& g) {
+                          t.expect(g.at(0, 0) == ri(2) && g.at(1, 1) == rat(3, 2),
+                                   "pseudo-norms = 2, 3/2");
+                      });
+                      t.expect_that(d.q.multiply(d.r), [&](const auto& value) { return value.is_equal(a); }, "Q·R == A exactly (3×2)");
+                  });
               })
         .test("exact_gram_schmidt_rank_deficient_is_domain_error",
               [](TestContext& t) {
@@ -155,20 +162,20 @@ auto main() -> int {
                                       {ri(6), ri(167), ri(-68)},
                                       {ri(-4), ri(24), ri(-41)}});
                   const auto ad = to_doubles(a);
-                  const auto d = numeric_qr(ad, 3, 3).value();
-                  t.expect(qr_residual(d, ad).value() < 1e-9, "‖Q·R − A‖_F < 1e-9");
-                  t.expect(orthonormality_defect(d.q, 3, 3).value() < 1e-9,
-                           "‖QᵀQ − I‖_F < 1e-9");
-                  // R is upper-triangular (strictly-lower entries are exactly zero).
-                  t.expect(d.r[1 * 3 + 0] == 0.0 && d.r[2 * 3 + 0] == 0.0 && d.r[2 * 3 + 1] == 0.0,
-                           "R strictly-lower triangle is exactly 0");
+                  t.with(numeric_qr(ad, 3, 3), "numeric_qr gives a value", [&](const auto& d) {
+                      t.expect_that(qr_residual(d, ad), [&](const auto& value) { return value < 1e-9; }, "‖Q·R − A‖_F < 1e-9");
+                      t.expect_that(orthonormality_defect(d.q, 3, 3), [&](const auto& value) { return value < 1e-9; }, "‖QᵀQ − I‖_F < 1e-9");
+                      // R is upper-triangular (strictly-lower entries are exactly zero).
+                      t.expect(d.r[1 * 3 + 0] == 0.0 && d.r[2 * 3 + 0] == 0.0 && d.r[2 * 3 + 1] == 0.0,
+                               "R strictly-lower triangle is exactly 0");
+                  });
                   // A tall 3×2 QR also reconstructs and stays orthonormal.
                   const auto b = mat({{ri(1), ri(2)}, {ri(3), ri(4)}, {ri(5), ri(6)}});
                   const auto bd = to_doubles(b);
-                  const auto db = numeric_qr(bd, 3, 2).value();
-                  t.expect(qr_residual(db, bd).value() < 1e-9, "tall ‖Q·R − A‖_F < 1e-9");
-                  t.expect(orthonormality_defect(db.q, 3, 3).value() < 1e-9,
-                           "tall Q orthonormal");
+                  t.with(numeric_qr(bd, 3, 2), "numeric_qr gives a value", [&](const auto& db) {
+                      t.expect_that(qr_residual(db, bd), [&](const auto& value) { return value < 1e-9; }, "tall ‖Q·R − A‖_F < 1e-9");
+                      t.expect_that(orthonormality_defect(db.q, 3, 3), [&](const auto& value) { return value < 1e-9; }, "tall Q orthonormal");
+                  });
                   // Dimension mismatch is an honest domain_error (not a silent guess).
                   t.expect(numeric_qr(ad, 2, 2) == std::unexpected(MathError::domain_error),
                            "wrong dimensions => domain_error");
@@ -180,39 +187,42 @@ auto main() -> int {
                                       {ri(1), ri(2), ri(0)},
                                       {ri(0), ri(0), ri(3)}});
                   const auto ad = to_doubles(a);
-                  const auto s = real_schur(ad, 3).value();
-                  t.expect(schur_residual(s, ad).value() < 1e-9, "‖Q·T·Qᵀ − A‖_F < 1e-9");
-                  t.expect(orthonormality_defect(s.q, 3, 3).value() < 1e-9,
-                           "Schur Q is orthogonal");
-                  const auto got = schur_eigenvalues(s).value();
-                  const auto ref = eigenvalues_qr(ad, 3).value();
-                  t.expect(approx_set(got, ref, 1e-6),
-                           "T's eigenvalues match numeigen::eigenvalues_qr");
-                  const std::vector<cd> expected = {cd{3.0, 0.0}, cd{2.0, 1.0}, cd{2.0, -1.0}};
-                  t.expect(approx_set(got, expected, 1e-6), "eigenvalues are {3, 2±i}");
+                  t.with(real_schur(ad, 3), "real_schur gives a value", [&](const auto& s) {
+                      t.expect_that(schur_residual(s, ad), [&](const auto& value) { return value < 1e-9; }, "‖Q·T·Qᵀ − A‖_F < 1e-9");
+                      t.expect_that(orthonormality_defect(s.q, 3, 3), [&](const auto& value) { return value < 1e-9; }, "Schur Q is orthogonal");
+                      t.with(zip_results(schur_eigenvalues(s), eigenvalues_qr(ad, 3)), "schur_eigenvalues and eigenvalues_qr give values", [&](const auto& made) {
+                          const auto& [got, ref] = made;
+                          t.expect(approx_set(got, ref, 1e-6),
+                                   "T's eigenvalues match numeigen::eigenvalues_qr");
+                          const std::vector<cd> expected = {cd{3.0, 0.0}, cd{2.0, 1.0}, cd{2.0, -1.0}};
+                          t.expect(approx_set(got, expected, 1e-6), "eigenvalues are {3, 2±i}");
+                      });
+                  });
               })
         .test("real_schur_rotation_and_symmetric",
               [](TestContext& t) {
                   // Pure rotation [[0,-1],[1,0]] has eigenvalues ± i; the 2×2 block stays.
                   const auto rot = mat({{ri(0), ri(-1)}, {ri(1), ri(0)}});
                   const auto rd = to_doubles(rot);
-                  const auto sr = real_schur(rd, 2).value();
-                  t.expect(schur_residual(sr, rd).value() < 1e-9, "rotation ‖Q·T·Qᵀ − A‖ small");
-                  const std::vector<cd> pmi = {cd{0.0, 1.0}, cd{0.0, -1.0}};
-                  t.expect(approx_set(schur_eigenvalues(sr).value(), pmi, 1e-9),
-                           "rotation eigenvalues = ± i");
+                  t.with(real_schur(rd, 2), "real_schur gives a value", [&](const auto& sr) {
+                      t.expect_that(schur_residual(sr, rd), [&](const auto& value) { return value < 1e-9; }, "rotation ‖Q·T·Qᵀ − A‖ small");
+                      const std::vector<cd> pmi = {cd{0.0, 1.0}, cd{0.0, -1.0}};
+                      t.expect_that(schur_eigenvalues(sr), [&](const auto& value) { return approx_set(value, pmi, 1e-9); }, "rotation eigenvalues = ± i");
+                  });
                   // Symmetric [[2,1],[1,2]] => real eigenvalues 1, 3; T is upper-triangular.
                   const auto sym = mat({{ri(2), ri(1)}, {ri(1), ri(2)}});
                   const auto sd = to_doubles(sym);
-                  const auto ss = real_schur(sd, 2).value();
-                  t.expect(schur_residual(ss, sd).value() < 1e-9, "symmetric residual small");
-                  const std::vector<cd> real13 = {cd{1.0, 0.0}, cd{3.0, 0.0}};
-                  const auto se = schur_eigenvalues(ss).value();
-                  t.expect(approx_set(se, real13, 1e-9), "symmetric eigenvalues = {1,3}");
-                  // Real Schur form of a symmetric matrix is (numerically) diagonal: the
-                  // subdiagonal deflated, so schur_eigenvalues sees two 1×1 blocks.
-                  t.expect(std::abs(se[0].imag()) < 1e-12 && std::abs(se[1].imag()) < 1e-12,
-                           "symmetric spectrum is real");
+                  t.with(real_schur(sd, 2), "real_schur gives a value", [&](const auto& ss) {
+                      t.expect_that(schur_residual(ss, sd), [&](const auto& value) { return value < 1e-9; }, "symmetric residual small");
+                      const std::vector<cd> real13 = {cd{1.0, 0.0}, cd{3.0, 0.0}};
+                      t.with(schur_eigenvalues(ss), "schur_eigenvalues gives a value", [&](const auto& se) {
+                          t.expect(approx_set(se, real13, 1e-9), "symmetric eigenvalues = {1,3}");
+                          // Real Schur form of a symmetric matrix is (numerically) diagonal: the
+                          // subdiagonal deflated, so schur_eigenvalues sees two 1×1 blocks.
+                          t.expect(std::abs(se[0].imag()) < 1e-12 && std::abs(se[1].imag()) < 1e-12,
+                                   "symmetric spectrum is real");
+                      });
+                  });
               })
         .test("real_schur_larger_general_matrix",
               [](TestContext& t) {
@@ -225,15 +235,16 @@ auto main() -> int {
                                       {ri(0), ri(0), ri(2), ri(-1)},
                                       {ri(0), ri(0), ri(1), ri(2)}});
                   const auto ad = to_doubles(a);
-                  const auto s = real_schur(ad, 4).value();
-                  t.expect(schur_residual(s, ad).value() < 1e-9, "4×4 ‖Q·T·Qᵀ − A‖_F < 1e-9");
-                  t.expect(orthonormality_defect(s.q, 4, 4).value() < 1e-9, "4×4 Q orthogonal");
-                  const auto got = schur_eigenvalues(s).value();
-                  t.expect(approx_set(got, eigenvalues_qr(ad, 4).value(), 1e-6),
-                           "4×4 Schur spectrum matches numeigen");
-                  const std::vector<cd> expected = {cd{1.0, 2.0}, cd{1.0, -2.0}, cd{2.0, 1.0},
-                                                    cd{2.0, -1.0}};
-                  t.expect(approx_set(got, expected, 1e-6), "spectrum = {1±2i, 2±i}");
+                  t.with(real_schur(ad, 4), "real_schur gives a value", [&](const auto& s) {
+                      t.expect_that(schur_residual(s, ad), [&](const auto& value) { return value < 1e-9; }, "4×4 ‖Q·T·Qᵀ − A‖_F < 1e-9");
+                      t.expect_that(orthonormality_defect(s.q, 4, 4), [&](const auto& value) { return value < 1e-9; }, "4×4 Q orthogonal");
+                      t.with(schur_eigenvalues(s), "schur_eigenvalues gives a value", [&](const auto& got) {
+                          t.expect_that(eigenvalues_qr(ad, 4), [&](const auto& value) { return approx_set(got, value, 1e-6); }, "4×4 Schur spectrum matches numeigen");
+                          const std::vector<cd> expected = {cd{1.0, 2.0}, cd{1.0, -2.0}, cd{2.0, 1.0},
+                                                            cd{2.0, -1.0}};
+                          t.expect(approx_set(got, expected, 1e-6), "spectrum = {1±2i, 2±i}");
+                      });
+                  });
               })
         .test("schur_form_holds_nothing_below_the_subdiagonal",
               [](TestContext& t) {
@@ -263,7 +274,7 @@ auto main() -> int {
                   t.expect(real_schur(three, 2) == std::unexpected(MathError::domain_error),
                            "size != n·n => domain_error");
                   // Empty matrix is a valid empty decomposition, not an error.
-                  t.expect(real_schur({}, 0).value().n == 0, "0×0 => empty decomposition");
+                  t.expect_that(real_schur({}, 0), [&](const auto& value) { return value.n == 0; }, "0×0 => empty decomposition");
               })
         .run();
 }

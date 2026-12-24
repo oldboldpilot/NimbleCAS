@@ -28,7 +28,7 @@ using nimblecas::testing::TestSuite;
 namespace {
 
 [[nodiscard]] auto rat(std::int64_t n, std::int64_t d) -> Rational {
-    return Rational::make(n, d).value();
+    return Rational::make(n, d).value_or(Rational::from_int(-987654321));
 }
 [[nodiscard]] auto ri(std::int64_t v) -> Rational {
     return Rational::from_int(v);
@@ -269,31 +269,36 @@ auto main() -> int {
                   auto full = parallel_omp_batch(A, 4, 5, measurements, 2, 1e-9);
 
                   // num_shards = 1: the single shard is the whole batch.
-                  auto s0 = recover_batch_shard(A, 4, 5, measurements, 0, 1, 2, 1e-9);
-                  t.expect(s0.has_value() && s0->size() == total, "shard 0/1 covers all signals");
-                  std::vector<std::vector<Result<std::vector<double>>>> one;
-                  one.push_back(std::move(*s0));
-                  auto joined1 = concat_shards<double>(total, 1, std::move(one));
-                  bool ok1 = joined1.has_value() && joined1->size() == total;
-                  for (std::size_t i = 0; ok1 && i < total; ++i) {
-                      ok1 = ok1 && same((*joined1)[i], full[i]);
-                  }
-                  t.expect(ok1, "num_shards=1 reconstruction == full batch, in order");
+                  t.with(recover_batch_shard(A, 4, 5, measurements, 0, 1, 2, 1e-9), "shard 0/1 covers all signals", [&](auto s0) {
+                      t.expect(s0.size() == total, "shard 0/1 covers all signals");
+                      std::vector<std::vector<Result<std::vector<double>>>> one;
+                      one.push_back(std::move(s0));
+                      auto joined1 = concat_shards<double>(total, 1, std::move(one));
+                      bool ok1 = joined1.has_value() && joined1->size() == total;
+                      for (std::size_t i = 0; ok1 && i < total; ++i) {
+                          ok1 = ok1 && same((*joined1)[i], full[i]);
+                      }
+                      t.expect(ok1, "num_shards=1 reconstruction == full batch, in order");
+                  });
 
                   // num_shards = 2: shard 0 owns {0,2,4}, shard 1 owns {1,3}.
                   auto sh0 = recover_batch_shard(A, 4, 5, measurements, 0, 2, 2, 1e-9);
                   auto sh1 = recover_batch_shard(A, 4, 5, measurements, 1, 2, 2, 1e-9);
-                  t.expect(sh0.has_value() && sh0->size() == 3, "shard 0/2 owns indices 0,2,4");
-                  t.expect(sh1.has_value() && sh1->size() == 2, "shard 1/2 owns indices 1,3");
-                  std::vector<std::vector<Result<std::vector<double>>>> two;
-                  two.push_back(std::move(*sh0));
-                  two.push_back(std::move(*sh1));
-                  auto joined2 = concat_shards<double>(total, 2, std::move(two));
-                  bool ok2 = joined2.has_value() && joined2->size() == total;
-                  for (std::size_t i = 0; ok2 && i < total; ++i) {
-                      ok2 = ok2 && same((*joined2)[i], full[i]);
-                  }
-                  t.expect(ok2, "num_shards=2 reconstruction == full batch, in order");
+                  t.with(sh0, "shard 0/2 owns indices 0,2,4", [&](const auto& sh0_value) {
+                      t.expect(sh0_value.size() == 3, "shard 0/2 owns indices 0,2,4");
+                      t.with(sh1, "shard 1/2 owns indices 1,3", [&](const auto& sh1_value) {
+                          t.expect(sh1_value.size() == 2, "shard 1/2 owns indices 1,3");
+                          std::vector<std::vector<Result<std::vector<double>>>> two;
+                          two.push_back(std::move(sh0_value));
+                          two.push_back(std::move(sh1_value));
+                          auto joined2 = concat_shards<double>(total, 2, std::move(two));
+                          bool ok2 = joined2.has_value() && joined2->size() == total;
+                          for (std::size_t i = 0; ok2 && i < total; ++i) {
+                              ok2 = ok2 && same((*joined2)[i], full[i]);
+                          }
+                          t.expect(ok2, "num_shards=2 reconstruction == full batch, in order");
+                      });
+                  });
               })
         .test("basis_pursuit_shard_reduction_reconstructs_full_batch",
               [](TestContext& t) {
@@ -306,17 +311,21 @@ auto main() -> int {
 
                   auto sh0 = basis_pursuit_batch_shard(A, measurements, 0, 2);
                   auto sh1 = basis_pursuit_batch_shard(A, measurements, 1, 2);
-                  t.expect(sh0.has_value() && sh0->size() == 2, "exact shard 0/2 owns 0,2");
-                  t.expect(sh1.has_value() && sh1->size() == 2, "exact shard 1/2 owns 1,3");
-                  std::vector<std::vector<Result<std::vector<Rational>>>> two;
-                  two.push_back(std::move(*sh0));
-                  two.push_back(std::move(*sh1));
-                  auto joined = concat_shards<Rational>(total, 2, std::move(two));
-                  bool ok = joined.has_value() && joined->size() == total;
-                  for (std::size_t i = 0; ok && i < total; ++i) {
-                      ok = ok && same((*joined)[i], full[i]);
-                  }
-                  t.expect(ok, "exact sharded reconstruction == full batch, in order");
+                  t.with(sh0, "exact shard 0/2 owns 0,2", [&](const auto& sh0_value) {
+                      t.expect(sh0_value.size() == 2, "exact shard 0/2 owns 0,2");
+                      t.with(sh1, "exact shard 1/2 owns 1,3", [&](const auto& sh1_value) {
+                          t.expect(sh1_value.size() == 2, "exact shard 1/2 owns 1,3");
+                          std::vector<std::vector<Result<std::vector<Rational>>>> two;
+                          two.push_back(std::move(sh0_value));
+                          two.push_back(std::move(sh1_value));
+                          auto joined = concat_shards<Rational>(total, 2, std::move(two));
+                          bool ok = joined.has_value() && joined->size() == total;
+                          for (std::size_t i = 0; ok && i < total; ++i) {
+                              ok = ok && same((*joined)[i], full[i]);
+                          }
+                          t.expect(ok, "exact sharded reconstruction == full batch, in order");
+                      });
+                  });
               })
         .test("shard_and_concat_domain_errors",
               [](TestContext& t) {

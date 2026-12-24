@@ -41,7 +41,7 @@ auto smaller(const Graph& g) -> std::vector<Graph> {
     for (std::size_t i = 0; i < edges.size(); ++i) {
         auto fewer = edges;
         fewer.erase(std::next(fewer.begin(), static_cast<std::ptrdiff_t>(i)));
-        out.push_back(Graph::make(n, std::move(fewer), direction(g)).value());
+        out.push_back(Graph::make(n, std::move(fewer), direction(g)).value_or(Graph{}));
     }
     if (n > 0) {
         if (auto less = Graph::make(n - 1, edges, direction(g))) {
@@ -52,7 +52,7 @@ auto smaller(const Graph& g) -> std::vector<Graph> {
         if (edges[i].weight != 1) {
             auto plainer = edges;
             plainer[i].weight = 1;
-            out.push_back(Graph::make(n, std::move(plainer), direction(g)).value());
+            out.push_back(Graph::make(n, std::move(plainer), direction(g)).value_or(Graph{}));
         }
     }
     return out;
@@ -82,8 +82,7 @@ auto graphs(std::size_t max_n, std::size_t max_m, Shape shape, Weights weights =
                     const bool directed = shape == Shape::directed || shape == Shape::acyclic ||
                                           (shape == Shape::either && s.chance(0.5));
                     return Graph::make(n, std::move(edges),
-                                       directed ? Directedness::directed : Directedness::undirected)
-                        .value();
+                                       directed ? Directedness::directed : Directedness::undirected).value_or(Graph{});
                 },
             .simpler = smaller};
 }
@@ -200,7 +199,9 @@ auto shortest(const Graph& g, std::int64_t a, std::int64_t b) -> fuzz::Verdict {
     const Vertex from = index(a) % g.vertex_count();
     const Vertex to = index(b) % g.vertex_count();
     const auto plain = shortest_route(g, from, to);
-    const auto all = floyd_warshall(g).value().distance;
+    const auto floyd_warshall_result = floyd_warshall(g);
+    if (!floyd_warshall_result) { return "floyd_warshall gives an error"; }
+    const auto all = floyd_warshall_result->distance;
     const auto guided = shortest_route(g, from, to, [&](Vertex v) { return all[v][to].value_or(0) * 2 / 3; });
     const auto expected = all[from][to];
     for (const auto& r : {plain, guided}) {
@@ -335,7 +336,9 @@ auto widest(const Graph& g) -> fuzz::Verdict {
     for (Edge& e : ones) {
         e.weight = 1;
     }
-    const auto all = floyd_warshall(Graph::make(g.vertex_count(), ones, direction(g)).value()).value().distance;
+    const auto make_result = Graph::make(g.vertex_count(), ones, direction(g)).and_then([&](const auto& value) { return floyd_warshall(value); });
+    if (!make_result) { return "make gives an error"; }
+    const auto all = make_result->distance;
     bool everywhere = true;
     std::int64_t most = 0;
     for (const auto& row : all) {
@@ -373,7 +376,9 @@ auto global_cut(const Graph& g) -> fuzz::Verdict {
     }
     std::int64_t least = kMax;
     for (Vertex v = 1; v < g.vertex_count(); ++v) {
-        least = std::min(least, max_flow(g, 0, v).value().value);
+        const auto max_flow_result = max_flow(g, 0, v);
+        if (!max_flow_result) { return "max_flow gives an error"; }
+        least = std::min(least, max_flow_result->value);
     }
     return holds(cut->weight == least, "minimum cut and maximum flow differ");
 }
@@ -391,7 +396,9 @@ auto cut_tree(const Graph& g) -> fuzz::Verdict {
                 for (const EdgeId e : r.edges) {
                     least = std::min(least, tree->edges()[e].weight);
                 }
-                if (least != max_flow(g, u, v).value().value) {
+                const auto max_flow_result = max_flow(g, u, v);
+                if (!max_flow_result) { return "max_flow gives an error"; }
+                if (least != max_flow_result->value) {
                     return "the tree gives another flow";
                 }
             }
@@ -400,9 +407,10 @@ auto cut_tree(const Graph& g) -> fuzz::Verdict {
     for (EdgeId id = 0; id < tree->edge_count(); ++id) {
         std::vector<Edge> rest(tree->edges().begin(), tree->edges().end());
         rest.erase(std::next(rest.begin(), static_cast<std::ptrdiff_t>(id)));
-        const auto parts = connected_components(Graph::make(n, rest).value()).value();
+        const auto parts = Graph::make(n, rest).and_then([&](const auto& value) { return connected_components(value); });
+        if (!parts) { return "make gives an error"; }
         std::vector<std::uint8_t> side;
-        for (const std::size_t label : parts.label) {
+        for (const std::size_t label : parts->label) {
             side.push_back(label == 0 ? 1 : 0);
         }
         if (weight(g, crossing(g, side)) != tree->edges()[id].weight) {
@@ -419,7 +427,7 @@ auto without(const Graph& g, Vertex v) -> Graph {
             rest.push_back(e);
         }
     }
-    return Graph::make(g.vertex_count(), rest, direction(g)).value();
+    return Graph::make(g.vertex_count(), rest, direction(g)).value_or(Graph{});
 }
 auto reaches(const Graph& g, Vertex from) -> std::vector<bool> {
     std::vector<Edge> ones(g.edges().begin(), g.edges().end());
@@ -427,7 +435,7 @@ auto reaches(const Graph& g, Vertex from) -> std::vector<bool> {
         e.weight = 1;  // no negative cycles
     }
     std::vector<bool> out;
-    for (const auto& d : bellman_ford(Graph::make(g.vertex_count(), ones, direction(g)).value(), from)->distance) {
+    for (const auto& d : Graph::make(g.vertex_count(), ones, direction(g)).and_then([&](const auto& value) { return bellman_ford(value, from); }).transform([](const auto& found) { return found.distance; }).value_or(std::vector<std::optional<std::int64_t>>{})) {
         out.push_back(d.has_value());
     }
     return out;
@@ -488,9 +496,11 @@ auto reduced(const Graph& g) -> fuzz::Verdict {
                 edges.push_back(g.edges()[id]);
             }
         }
-        return transitive_closure(Graph::make(g.vertex_count(), edges, Directedness::directed).value()).value();
+        return Graph::make(g.vertex_count(), edges, Directedness::directed).and_then([&](const auto& value) { return transitive_closure(value); });
     };
-    if (closure_without(std::nullopt) != transitive_closure(g).value()) {
+    const auto transitive_closure_result = transitive_closure(g);
+    if (!transitive_closure_result) { return "transitive_closure gives an error"; }
+    if (closure_without(std::nullopt) != *transitive_closure_result) {
         return "the closure changed";
     }
     return holds(std::ranges::none_of(*kept, [&](EdgeId e) {
@@ -521,7 +531,7 @@ auto subgraph(const Graph& g, const EdgeIds& edges) -> Graph {
     for (const EdgeId e : edges) {
         chosen.push_back(g.edges()[e]);
     }
-    return Graph::make(g.vertex_count(), chosen, direction(g)).value();
+    return Graph::make(g.vertex_count(), chosen, direction(g)).value_or(Graph{});
 }
 auto arborescence(const Graph& g, std::int64_t r) -> fuzz::Verdict {
     const Vertex root = index(r) % g.vertex_count();
@@ -544,14 +554,18 @@ auto steiner(const Graph& g, const Longs& picks) -> fuzz::Verdict {
         terminals.push_back(index(p) % g.vertex_count());
     }
     const auto joins = [&](const EdgeIds& edges) {
-        const auto label = connected_components(subgraph(g, edges)).value().label;
-        return std::ranges::all_of(terminals, [&](Vertex t) { return label[t] == label[terminals.front()]; });
+        return connected_components(subgraph(g, edges)).transform([&](const auto& found) {
+            return std::ranges::all_of(terminals, [&](Vertex t) { return found.label[t] == found.label[terminals.front()]; });
+        }).value_or(false);
     };
     const auto is_tree = [&](const SpanningForest& f) {
-        const auto parts = connected_components(subgraph(g, f.edges)).value();
-        const bool acyclic = parts.count + f.edges.size() == g.vertex_count();
+        const auto parts = connected_components(subgraph(g, f.edges));
+        if (!parts) {
+            return false;
+        }
+        const bool acyclic = parts->count + f.edges.size() == g.vertex_count();
         const bool together = std::ranges::all_of(f.edges, [&](EdgeId e) {
-            return parts.label[g.edges()[e].from] == parts.label[terminals.front()];
+            return parts->label[g.edges()[e].from] == parts->label[terminals.front()];
         });
         for (Vertex v = 0; v < g.vertex_count(); ++v) {
             const auto degree = std::ranges::count_if(
@@ -638,14 +652,15 @@ auto between(const Graph& g, bool weighted) -> fuzz::Verdict {
     for (Edge& e : edges) {
         e.weight = weighted ? e.weight : 1;
     }
-    const Graph h = Graph::make(g.vertex_count(), edges, direction(g)).value();
+    const auto h = Graph::make(g.vertex_count(), edges, direction(g));
+    if (!h) { return "make gives an error"; }
     const RouteLength by = weighted ? RouteLength::weights : RouteLength::hops;
     const std::size_t n = g.vertex_count();
     Scores expected(n, 0.0);
     Scores sum(n, 0.0);
     Scores reaching(n, 0.0);
     for (Vertex s = 0; s < n; ++s) {
-        const auto routes = simple_routes(h, s);
+        const auto routes = simple_routes(*h, s);
         for (Vertex t = 0; t < n; ++t) {
             std::int64_t least = kMax;
             for (const GraphRoute& r : routes) {
@@ -891,7 +906,9 @@ auto settled(const Graph& g, std::int64_t seed) -> fuzz::Verdict {
             return "another label is more frequent";
         }
     }
-    const auto parts = connected_components(g).value().label;
+    const auto connected_components_result = connected_components(g);
+    if (!connected_components_result) { return "connected_components gives an error"; }
+    const auto parts = connected_components_result->label;
     for (Vertex v = 0; v < g.vertex_count(); ++v) {
         for (Vertex w = 0; w < g.vertex_count(); ++w) {
             if (found->label[v] == found->label[w] && parts[v] != parts[w]) {
@@ -946,8 +963,8 @@ auto is_planar_drawing(const Graph& g, const std::vector<EdgeIds>& rotation) -> 
         }
         isolated += expected[v].empty() ? 1 : 0;
     }
-    const std::size_t parts = connected_components(g).value().count;
-    return faces(g, rotation) + g.vertex_count() + isolated == 2 * parts + g.edge_count();
+    const auto parts = connected_components(g).transform([](const auto& found) { return found.count; });
+    return parts && faces(g, rotation) + g.vertex_count() + isolated == 2 * *parts + g.edge_count();
 }
 // Contracting the vertices of degree 2 must leave K5 or K3,3.
 auto is_kuratowski(const Graph& g, const EdgeIds& edges) -> bool {
@@ -986,16 +1003,17 @@ auto is_kuratowski(const Graph& g, const EdgeIds& edges) -> bool {
             }
         }
     }
-    const Graph core = Graph::make(number.size(), left).value();
-    const auto simple = [&] {
-        std::set<std::pair<Vertex, Vertex>> pairs;
-        for (const Edge& e : left) {
-            pairs.emplace(e.from, e.to);
-        }
-        return pairs.size() == left.size();
-    };
-    return simple() && ((four == 5 && number.size() == 5) ||
-                        (three == 6 && number.size() == 6 && !bipartition(core)->side.empty()));
+    return Graph::make(number.size(), left).transform([&](const Graph& core) -> bool {
+        const auto simple = [&] {
+            std::set<std::pair<Vertex, Vertex>> pairs;
+            for (const Edge& e : left) {
+                pairs.emplace(e.from, e.to);
+            }
+            return pairs.size() == left.size();
+        };
+        return simple() && ((four == 5 && number.size() == 5) ||
+                            (three == 6 && number.size() == 6 && !bipartition(core).transform([](const auto& sides) { return sides.side.empty(); }).value_or(true)));
+    }).value_or(false);
 }
 auto drawn(const Graph& g) -> fuzz::Verdict {
     const auto p = planarity(g);
@@ -1036,7 +1054,7 @@ auto planar_graphs(std::size_t max_n) -> fuzz::Domain<Graph> {
                     for (Edge& e : edges) {
                         e = {name[e.from], name[e.to]};
                     }
-                    return Graph::make(n, std::move(edges)).value();
+                    return Graph::make(n, std::move(edges)).value_or(Graph{});
                 },
             .simpler = smaller};
 }
@@ -1174,9 +1192,10 @@ auto vertex_sets(const Graph& g, std::int64_t budget) -> fuzz::Verdict {
                 rest.push_back(e);
             }
         }
-        const Graph h = Graph::make(n, rest, direction(g)).value();
-        return g.is_directed() ? topological_order(h)->cycle.empty()
-                               : connected_components(h)->count + rest.size() == n;
+        return Graph::make(n, rest, direction(g)).and_then([&](const Graph& h) {
+            return g.is_directed() ? topological_order(h).transform([](const auto& found) { return found.cycle.empty(); })
+                                   : connected_components(h).transform([&](const auto& found) { return found.count + rest.size() == n; });
+        }).value_or(false);
     };
     const auto fits = [&](const Result<VertexSubset>& s, auto good, bool most, bool limited) {
         const auto all = subsets(n, good);
@@ -1238,17 +1257,23 @@ auto weighted_matching(const Graph& g) -> fuzz::Verdict {
         weight(g, any->edges) != any->weight || weight(g, largest->edges) != largest->weight) {
         return "not a matching of that weight";
     }
-    if (std::pair{largest->edges.size(), largest->weight} != most ||
-        most.first != maximum_matching(g)->edges.size()) {
+    if (std::pair{largest->edges.size(), largest->weight} != most) {
+        return "not the heaviest of the largest";
+    }
+    const auto maximum_matching_result = maximum_matching(g);
+    if (!maximum_matching_result) { return "maximum_matching gives an error"; }
+    if (most.first != maximum_matching_result->edges.size()) {
         return "not the heaviest of the largest";
     }
     return holds(any->weight == heaviest, "not the heaviest");
 }
 auto postman(const Graph& g) -> fuzz::Verdict {
     const auto walk = chinese_postman(g);
-    const auto labels = g.is_directed() ? strongly_connected_components(g)->label : connected_components(g)->label;
+    const auto label_of = [](const auto& found) { return found.label; };
+    const auto labels = g.is_directed() ? strongly_connected_components(g).transform(label_of) : connected_components(g).transform(label_of);
+    if (!labels) { return "the components give an error"; }
     const bool possible = std::ranges::all_of(g.edges(), [&](const Edge& e) {
-        return labels[e.from] == labels[g.edges().front().from] && labels[e.to] == labels[e.from];
+        return labels->at(e.from) == labels->at(g.edges().front().from) && labels->at(e.to) == labels->at(e.from);
     });
     if (walk.has_value() != possible) {
         return "found where there is none, or missed";
@@ -1331,10 +1356,11 @@ auto derived(const Graph& g, const Graph& other) -> fuzz::Verdict {
         })) {
         return "not the line graph";
     }
-    const Graph h = Graph::make(other.vertex_count(), std::vector<Edge>(other.edges().begin(), other.edges().end()),
-                                direction(g)).value();
-    const auto by = near_of(h);
-    const std::size_t m = h.vertex_count();
+    const auto h = Graph::make(other.vertex_count(), std::vector<Edge>(other.edges().begin(), other.edges().end()),
+                                direction(g));
+    if (!h) { return "make gives an error"; }
+    const auto by = near_of(*h);
+    const std::size_t m = h->vertex_count();
     using enum GraphProduct;
     for (const GraphProduct kind : {cartesian, tensor, strong, lexicographic}) {
         const auto joined = [&](Vertex a, Vertex b) {
@@ -1349,7 +1375,7 @@ auto derived(const Graph& g, const Graph& other) -> fuzz::Verdict {
                    : kind == strong  ? one || both
                                      : at[u].contains(v) || (u == v && by[x].contains(y));
         };
-        if (!is_graph_of(graph_product(g, h, kind), n * m, g.is_directed(), joined)) {
+        if (!is_graph_of(graph_product(g, *h, kind), n * m, g.is_directed(), joined)) {
             return "not the product";
         }
     }
@@ -1408,8 +1434,17 @@ auto models(std::int64_t size, std::int64_t k, double p, std::int64_t s) -> fuzz
     const std::size_t d = index(k);
     const auto seed = static_cast<std::uint64_t>(s);
     const auto er = erdos_renyi_graph(n, p, seed);
-    if (!er || !is_simple(*er) || erdos_renyi_graph(n, 0.0, seed)->edge_count() != 0 ||
-        erdos_renyi_graph(n, 1.0, seed)->edge_count() != n * (n - 1) / 2) {
+    if (!er || !is_simple(*er)) {
+        return "Erdos-Renyi";
+    }
+    const auto erdos_renyi_graph_result = erdos_renyi_graph(n, 0.0, seed);
+    if (!erdos_renyi_graph_result) { return "erdos_renyi_graph gives an error"; }
+    if (erdos_renyi_graph_result->edge_count() != 0) {
+        return "Erdos-Renyi";
+    }
+    const auto erdos_renyi_graph_result_2 = erdos_renyi_graph(n, 1.0, seed);
+    if (!erdos_renyi_graph_result_2) { return "erdos_renyi_graph gives an error"; }
+    if (erdos_renyi_graph_result_2->edge_count() != n * (n - 1) / 2) {
         return "Erdos-Renyi";
     }
     const auto ba = barabasi_albert_graph(n, d, seed);
@@ -1436,10 +1471,16 @@ auto models(std::int64_t size, std::int64_t k, double p, std::int64_t s) -> fuzz
     if (ws) {
         std::vector<std::size_t> offsets(d / 2);
         std::iota(offsets.begin(), offsets.end(), std::size_t{1});
-        const auto lattice = near_of(circulant_graph(n, offsets).value());
+        const auto circulant_graph_result = circulant_graph(n, offsets);
+        if (!circulant_graph_result) { return "circulant_graph gives an error"; }
+        const auto lattice = near_of(*circulant_graph_result);
         // Each vertex keeps one end of the d / 2 edges that it started.
-        if (!is_simple(*ws) || ws->edge_count() != n * d / 2 ||
-            near_of(watts_strogatz_graph(n, d, 0.0, seed).value()) != lattice ||
+        if (!is_simple(*ws) || ws->edge_count() != n * d / 2) {
+            return "Watts-Strogatz";
+        }
+        const auto watts_strogatz_graph_result = watts_strogatz_graph(n, d, 0.0, seed);
+        if (!watts_strogatz_graph_result) { return "watts_strogatz_graph gives an error"; }
+        if (near_of(*watts_strogatz_graph_result) != lattice ||
             std::ranges::any_of(vertex_degrees(*ws).out, [&](std::size_t x) { return x < d / 2; })) {
             return "Watts-Strogatz";
         }
@@ -1497,13 +1538,14 @@ auto replanned(const Graph& g, bool grid, std::int64_t seed) -> fuzz::Verdict {
                 open.push_back({g.edges()[e].from, g.edges()[e].to, *weights[e]});
             }
         }
-        const auto fresh = shortest_route(Graph::make(n, open, direction(g)).value(), from, to).value();
+        const auto fresh = Graph::make(n, open, direction(g)).and_then([&](const auto& value) { return shortest_route(value, from, to); });
+        if (!fresh) { return "make gives an error"; }
         const auto kept = planner->route();
         const std::uint64_t work = planner->expansions();
         if (planner->route() != kept || planner->expansions() != work) {
             return "asking again without a change was work";
         }
-        if (kept.has_value() != fresh.has_value()) {
+        if (kept.has_value() != fresh->has_value()) {
             return "found where there is none, or missed";
         }
         if (kept) {
@@ -1513,7 +1555,7 @@ auto replanned(const Graph& g, bool grid, std::int64_t seed) -> fuzz::Verdict {
             }
             GraphRoute plain = *kept;
             plain.length = weight(g, plain.edges);
-            if (sum != kept->length || kept->length != fresh->length || !is_route(g, plain) ||
+            if (sum != kept->length || kept->length != (*fresh)->length || !is_route(g, plain) ||
                 kept->vertices.front() != from || kept->vertices.back() != to) {
                 return "not a shortest route after the changes";
             }
@@ -1565,13 +1607,15 @@ auto jumped(std::int64_t rows, const Longs& cells, std::int64_t a, std::int64_t 
             }
         }
     }
-    const Graph g = Graph::make(index(rows * columns), edges).value();
-    const auto expected = shortest_route(g, index(from.row * columns + from.column),
-                                         index(to.row * columns + to.column)).value();
-    if (!route || route->has_value() != expected.has_value()) {
+    const auto g = Graph::make(index(rows * columns), edges);
+    if (!g) { return "make gives an error"; }
+    const auto expected = shortest_route(*g, index(from.row * columns + from.column),
+                                         index(to.row * columns + to.column));
+    if (!expected) { return "shortest_route gives an error"; }
+    if (!route || route->has_value() != expected->has_value()) {
         return "found where there is none, or missed";
     }
-    if (!expected) {
+    if (!*expected) {
         return fuzz::pass();
     }
     const auto& way = (*route)->cells;
@@ -1585,7 +1629,7 @@ auto jumped(std::int64_t rows, const Longs& cells, std::int64_t a, std::int64_t 
         length += dr + dc == 2 ? 14 : 10;
     }
     return holds(way.front() == from && way.back() == to && length == (*route)->length &&
-                     length == expected->length,
+                     length == (*expected)->length,
                  "not a shortest route");
 }
 
@@ -1608,7 +1652,7 @@ auto main() -> int {
     const auto degree = integers(-1, 14);
     const PowerOptions brief{.tolerance = 1e-9, .iterations = 200};
     const auto parameter = fuzz::mixed(fuzz::reals(0.0, 1.0), fuzz::any_real(), 0.2);
-    return fuzz::Suite("graph_algorithms_fuzz", 400)
+    return grid_graph(4, 4).transform([&](const auto& value) -> int { return fuzz::Suite("graph_algorithms_fuzz", 400)
         .function("shortest_route",
                   [](const Graph& g, std::int64_t a, std::int64_t b) { return shortest_route(g, index(a), index(b)); },
                   any, vertex, vertex)
@@ -1746,8 +1790,8 @@ auto main() -> int {
         .law("paired", paired, vectors_of(integers(0, 5), 0, 7), integers(0, 999))
         .law("replanned", replanned, graphs(8, 16, Shape::either, integers(1, 9)), fuzz::one_of(std::vector<bool>{false}),
              integers(0, 999'999))
-        .law("replanned_grid", replanned, fuzz::one_of(std::vector<Graph>{grid_graph(4, 4).value()}),
+        .law("replanned_grid", replanned, fuzz::one_of(std::vector<Graph>{value}),
              fuzz::one_of(std::vector<bool>{true}), integers(0, 999'999))
         .law("jumped", jumped, integers(1, 7), vectors_of(integers(0, 9), 7, 63), integers(0, 999), integers(0, 999))
-        .run();
+        .run(); }).value_or(std::numeric_limits<int>::min());
 }

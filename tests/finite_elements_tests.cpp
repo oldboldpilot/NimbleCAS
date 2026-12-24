@@ -16,8 +16,8 @@ using std::numbers::pi;
 
 namespace {
 
-auto near(TestContext& t, double got, double want, double absolute, std::string_view what) -> void {
-    t.expect(std::abs(got - want) <= absolute, std::format("{}: {}, not {}", what, got, want));
+auto near(TestContext& t, const Result<double>& got, double want, double absolute, std::string_view what) -> void {
+    t.expect_that(got, [&](double value) { return std::abs(value - want) <= absolute; }, std::format("{}: {}, not {}", what, got.value_or(std::nan("")), want));
 }
 auto order(TestContext& t, double coarse, double fine, double want, std::string_view what) -> void {
     const double seen = std::log2(coarse / fine);
@@ -32,35 +32,56 @@ auto largest(const FeSpace& space, const std::vector<double>& u, const FeScalar&
 }
 
 auto meshes(TestContext& t) -> void {
-    const auto square = check_mesh(rectangle_mesh(2, 1, 4, 3).value()).value();
-    t.expect(square.boundary_facets == 14, "boundary edges");
-    near(t, square.measure, 2, 1e-14, "area");
-    const auto box = check_mesh(box_mesh({1, 2, 3}, {2, 2, 2}).value()).value();
-    t.expect(box.boundary_facets == 48, "boundary triangles");
-    near(t, box.measure, 6, 1e-13, "volume");
-    const auto disk = disk_mesh(1, 8).value();
-    t.expect(disk.cells.size() == 384, "6 n^2 cells");
-    near(t, check_mesh(disk).value().measure, 24 * std::sin(pi / 24), 1e-13, "a polygon with 48 corners");
-    const auto corner = select_cells(rectangle_mesh(2, 2, 4, 4).value(), [](const FePoint& p) { return p.front() < 1 || p.at(1) < 1; }).value();
-    near(t, check_mesh(corner).value().measure, 3, 1e-13, "an L");
+    t.with(rectangle_mesh(2, 1, 4, 3).and_then([&](const auto& value) { return check_mesh(value); }), "rectangle_mesh gives a value", [&](const auto& square) {
+        t.expect(square.boundary_facets == 14, "boundary edges");
+        near(t, square.measure, 2, 1e-14, "area");
+    });
+    t.with(box_mesh({1, 2, 3}, {2, 2, 2}).and_then([&](const auto& value) { return check_mesh(value); }), "box_mesh gives a value", [&](const auto& box) {
+        t.expect(box.boundary_facets == 48, "boundary triangles");
+        near(t, box.measure, 6, 1e-13, "volume");
+    });
+    t.with(disk_mesh(1, 8), "disk_mesh gives a value", [&](const auto& disk) {
+        t.expect(disk.cells.size() == 384, "6 n^2 cells");
+        t.with(check_mesh(disk), "check_mesh gives a value", [&](const auto& value) {
+            near(t, value.measure, 24 * std::sin(pi / 24), 1e-13, "a polygon with 48 corners");
+        });
+    });
+    t.with(rectangle_mesh(2, 2, 4, 4).and_then([&](const auto& value) { return select_cells(value, [](const FePoint& p) { return p.front() < 1 || p.at(1) < 1; }); }), "rectangle_mesh gives a value", [&](const auto& corner) {
+        t.with(check_mesh(corner), "check_mesh gives a value", [&](const auto& value) {
+            near(t, value.measure, 3, 1e-13, "an L");
+        });
+    });
     // The shape of an equilateral triangle: 2 r / s with r = s / (2 sqrt 3).
-    near(t, check_mesh({.vertices = {{0, 0, 0}, {1, 0, 0}, {0.5, std::sqrt(0.75), 0}}, .cells = {{0, 1, 2}}}).value().shape, 1 / std::sqrt(3.0), 1e-14, "equilateral");
+    t.with(check_mesh({.vertices = {{0, 0, 0}, {1, 0, 0}, {0.5, std::sqrt(0.75), 0}}, .cells = {{0, 1, 2}}}), "check_mesh gives a value", [&](const auto& value) {
+        near(t, value.shape, 1 / std::sqrt(3.0), 1e-14, "equilateral");
+    });
     t.expect(check_mesh({.vertices = {{0, 0, 0}, {1, 0, 0}, {2, 0, 0}}, .cells = {{0, 1, 2}}}).error_or(MathError::overflow) == MathError::domain_error, "a flat cell");
     // Repeated bisection at a corner and Bey's refinement keep the shapes.
-    auto mesh = rectangle_mesh(1, 1, 2, 2).value();
-    for (int k = 0; k < 12; ++k) {
-        mesh = bisect_cells(mesh, std::array{0UZ}).value().mesh;
-    }
-    const auto fine = check_mesh(mesh).value();
-    t.expect(fine.shape > 0.2 && fine.boundary_facets > 8, "bisection");
-    near(t, fine.measure, 1, 1e-13, "bisection keeps the area");
-    auto cubes = box_mesh({1, 1, 1}, {1, 1, 1}).value();
-    const double shape = check_mesh(cubes).value().shape;
-    for (int k = 0; k < 3; ++k) {
-        cubes = refine_mesh(cubes).value().mesh;
-    }
-    t.expect(cubes.cells.size() == 6 * 512, "eight for each");
-    near(t, check_mesh(cubes).value().shape, shape, 1e-12, "Kuhn's tetrahedra are kept");
+    t.with(rectangle_mesh(1, 1, 2, 2), "rectangle_mesh gives a value", [&](auto mesh) {
+        for (int k = 0; k < 12; ++k) {
+            t.with(bisect_cells(mesh, std::array{0UZ}), "bisect_cells gives a value", [&](const auto& value) {
+                mesh = value.mesh;
+            });
+        }
+        t.with(check_mesh(mesh), "check_mesh gives a value", [&](const auto& fine) {
+            t.expect(fine.shape > 0.2 && fine.boundary_facets > 8, "bisection");
+            near(t, fine.measure, 1, 1e-13, "bisection keeps the area");
+        });
+    });
+    t.with(box_mesh({1, 1, 1}, {1, 1, 1}), "box_mesh gives a value", [&](auto cubes) {
+        t.with(check_mesh(cubes), "check_mesh gives a value", [&](const auto& value) {
+            const double shape = value.shape;
+            for (int k = 0; k < 3; ++k) {
+                t.with(refine_mesh(cubes), "refine_mesh gives a value", [&](const auto& value) {
+                    cubes = value.mesh;
+                });
+            }
+            t.expect(cubes.cells.size() == 6 * 512, "eight for each");
+            t.with(check_mesh(cubes), "check_mesh gives a value", [&](const auto& value) {
+                near(t, value.shape, shape, 1e-12, "Kuhn's tetrahedra are kept");
+            });
+        });
+    });
 }
 
 struct Manufactured {
@@ -106,8 +127,11 @@ auto elliptic(TestContext& t) -> void {
             std::vector<FeError> errors;
             for (const std::size_t n : dimension == 2 ? std::array{8UZ, 16UZ} : std::array{3UZ, 6UZ}) {
                 const auto mesh = dimension == 2 ? rectangle_mesh(1, 1, n, n) : box_mesh({1, 1, 1}, {n, n, n});
-                const auto space = make_space(*mesh, degree).value();
-                errors.push_back(fe_error(space, solve_elliptic(space, m.problem).value(), m.u, m.gradient).value());
+                t.with(make_space(*mesh, degree), "make_space gives a value", [&](const auto& space) {
+                    t.with(solve_elliptic(space, m.problem).and_then([&](const auto& value) { return fe_error(space, value, m.u, m.gradient); }), "solve_elliptic gives a value", [&](const auto& got) {
+                        errors.push_back(got);
+                    });
+                });
             }
             const auto p = static_cast<double>(degree);
             order(t, errors.front().l2, errors.back().l2, p + 1, std::format("L2, degree {} in dimension {}", degree, dimension));
@@ -115,82 +139,97 @@ auto elliptic(TestContext& t) -> void {
         }
     }
     // -Delta u = 1 on the unit square: u(1/2, 1/2) = 0.0736713532... (Timoshenko, torsion of a square bar).
-    const auto space = make_space(rectangle_mesh(1, 1, 24, 24).value(), 2).value();
-    EllipticProblem torsion{.source = [](const FePoint&) { return 1.0; }, .dirichlet = [](const FePoint&) { return std::optional{0.0}; }};
-    const auto u = solve_elliptic(space, torsion).value();
-    near(t, evaluate_fe(space, u, {0.5, 0.5, 0}).value(), 0.0736713532, 2e-7, "torsion");
-    torsion.dirichlet = {};
-    t.expect(solve_elliptic(space, torsion).error_or(MathError::overflow) == MathError::domain_error, "pure Neumann");
+    t.with(rectangle_mesh(1, 1, 24, 24).and_then([&](const auto& value) { return make_space(value, 2); }), "rectangle_mesh gives a value", [&](const auto& space) {
+        EllipticProblem torsion{.source = [](const FePoint&) { return 1.0; }, .dirichlet = [](const FePoint&) { return std::optional{0.0}; }};
+        t.with(solve_elliptic(space, torsion), "solve_elliptic gives a value", [&](const auto& u) {
+            near(t, evaluate_fe(space, u, {0.5, 0.5, 0}), 0.0736713532, 2e-7, "torsion");
+        });
+        torsion.dirichlet = {};
+        t.expect(solve_elliptic(space, torsion).error_or(MathError::overflow) == MathError::domain_error, "pure Neumann");
+    });
 }
 auto upwinding(TestContext& t) -> void {
     // A boundary layer at x = 1 much thinner than a cell. In one dimension this tau gives the exact values at the
     // nodes, and so it does here for a solution that depends on x only, when all diagonals have the same direction.
-    auto mesh = rectangle_mesh(1, 1, 10, 10).value();
-    mesh.cells.clear();
-    for (std::size_t j = 0; j < 10; ++j) {
-        for (std::size_t i = 0; i < 10; ++i) {
-            const std::size_t a = i + 11 * j;
-            mesh.cells.push_back({a, a + 1, a + 12});
-            mesh.cells.push_back({a, a + 12, a + 11});
+    t.with(rectangle_mesh(1, 1, 10, 10), "rectangle_mesh gives a value", [&](auto mesh) {
+        mesh.cells.clear();
+        for (std::size_t j = 0; j < 10; ++j) {
+            for (std::size_t i = 0; i < 10; ++i) {
+                const std::size_t a = i + 11 * j;
+                mesh.cells.push_back({a, a + 1, a + 12});
+                mesh.cells.push_back({a, a + 12, a + 11});
+            }
         }
-    }
-    const auto space = make_space(mesh, 1).value();
-    const auto exact = [](const FePoint& p) { return std::expm1((p.front() - 1) / 1e-3) / std::expm1(-1 / 1e-3); };
-    EllipticProblem layer{.diffusion = [](const FePoint&) { return 1e-3; }, .velocity = [](const FePoint&) { return FePoint{1, 0, 0}; },
-                          .dirichlet = [&](const FePoint& p) { return std::optional{exact(p)}; }};
-    const double wild = largest(space, solve_elliptic(space, layer).value(), exact);
-    layer.streamline = true;
-    const double calm = largest(space, solve_elliptic(space, layer).value(), exact);
-    t.expect(wild > 0.2 && calm < 1e-9, std::format("errors {} and {}", wild, calm));
+        t.with(make_space(mesh, 1), "make_space gives a value", [&](const auto& space) {
+            const auto exact = [](const FePoint& p) { return std::expm1((p.front() - 1) / 1e-3) / std::expm1(-1 / 1e-3); };
+            EllipticProblem layer{.diffusion = [](const FePoint&) { return 1e-3; }, .velocity = [](const FePoint&) { return FePoint{1, 0, 0}; },
+                                  .dirichlet = [&](const FePoint& p) { return std::optional{exact(p)}; }};
+            t.with(solve_elliptic(space, layer), "solve_elliptic gives a value", [&](const auto& value) {
+                const double wild = largest(space, value, exact);
+                layer.streamline = true;
+                t.with(solve_elliptic(space, layer), "solve_elliptic gives a value", [&](const auto& value) {
+                    const double calm = largest(space, value, exact);
+                    t.expect(wild > 0.2 && calm < 1e-9, std::format("errors {} and {}", wild, calm));
+                });
+            });
+        });
+    });
 }
 auto evolution(TestContext& t) -> void {
     // u = (1 + x^2 + y) sin t is held exactly in space by degree 2, so the error is that of the time step.
-    const auto space = make_space(rectangle_mesh(1, 1, 2, 2).value(), 2).value();
-    const auto shape = [](const FePoint& p) { return 1 + p.front() * p.front() + p.at(1); };
-    const auto at = [=](double time, double rate) {
-        return EllipticProblem{.source = [=](const FePoint& p) { return shape(p) * rate - 2 * std::sin(time); },
-                               .dirichlet = [=](const FePoint& p) { return std::optional{shape(p) * std::sin(time)}; }};
-    };
-    for (const auto& [theta, want] : {std::pair{0.5, 2.0}, std::pair{1.0, 1.0}}) {
+    t.with(rectangle_mesh(1, 1, 2, 2).and_then([&](const auto& value) { return make_space(value, 2); }), "rectangle_mesh gives a value", [&](const auto& space) {
+        const auto shape = [](const FePoint& p) { return 1 + p.front() * p.front() + p.at(1); };
+        const auto at = [=](double time, double rate) {
+            return EllipticProblem{.source = [=](const FePoint& p) { return shape(p) * rate - 2 * std::sin(time); },
+                                   .dirichlet = [=](const FePoint& p) { return std::optional{shape(p) * std::sin(time)}; }};
+        };
+        for (const auto& [theta, want] : {std::pair{0.5, 2.0}, std::pair{1.0, 1.0}}) {
+            std::vector<double> errors;
+            for (const std::size_t steps : {10UZ, 20UZ}) {
+                t.with(solve_parabolic(space, {.at = [&](double s) { return at(s, std::cos(s)); }}, {}, {.end = 1, .steps = steps, .theta = theta}), "solve_parabolic gives a value", [&](const auto& u) {
+                    errors.push_back(largest(space, u, [&](const FePoint& p) { return shape(p) * std::sin(1.0); }));
+                });
+            }
+            order(t, errors.front(), errors.back(), want, std::format("theta = {}", theta));
+        }
         std::vector<double> errors;
         for (const std::size_t steps : {10UZ, 20UZ}) {
-            const auto u = solve_parabolic(space, {.at = [&](double s) { return at(s, std::cos(s)); }}, {}, {.end = 1, .steps = steps, .theta = theta}).value();
-            errors.push_back(largest(space, u, [&](const FePoint& p) { return shape(p) * std::sin(1.0); }));
+            t.with(solve_wave(space, [&](double s) { return at(s, -std::sin(s)); }, {}, shape, {.end = 1, .steps = steps}), "solve_wave gives a value", [&](const auto& u) {
+                errors.push_back(largest(space, u.displacement, [&](const FePoint& p) { return shape(p) * std::sin(1.0); }));
+                near(t, largest(space, u.velocity, [&](const FePoint& p) { return shape(p) * std::cos(1.0); }), 0, 0.05, "the velocity");
+            });
         }
-        order(t, errors.front(), errors.back(), want, std::format("theta = {}", theta));
-    }
-    std::vector<double> errors;
-    for (const std::size_t steps : {10UZ, 20UZ}) {
-        const auto u = solve_wave(space, [&](double s) { return at(s, -std::sin(s)); }, {}, shape, {.end = 1, .steps = steps}).value();
-        errors.push_back(largest(space, u.displacement, [&](const FePoint& p) { return shape(p) * std::sin(1.0); }));
-        near(t, largest(space, u.velocity, [&](const FePoint& p) { return shape(p) * std::cos(1.0); }), 0, 0.05, "the velocity");
-    }
-    order(t, errors.front(), errors.back(), 2, "waves");
-    // Without diffusion of a constant: the logistic equation.
-    const auto logistic = solve_parabolic(space, {.at = [](double) { return EllipticProblem{}; }, .rate = [](double u) { return u * (1 - u); },
-                                                  .rate_slope = [](double u) { return 1 - 2 * u; }},
-                                          [](const FePoint&) { return 0.1; }, {.end = 2, .steps = 100}).value();
-    near(t, logistic.front(), 1 / (1 + 9 * std::exp(-2.0)), 1e-5, "logistic growth");
+        order(t, errors.front(), errors.back(), 2, "waves");
+        // Without diffusion of a constant: the logistic equation.
+        t.with(solve_parabolic(space, {.at = [](double) { return EllipticProblem{}; }, .rate = [](double u) { return u * (1 - u); },
+                                                      .rate_slope = [](double u) { return 1 - 2 * u; }},
+                                              [](const FePoint&) { return 0.1; }, {.end = 2, .steps = 100}), "solve_parabolic gives a value", [&](const auto& logistic) {
+            near(t, logistic.front(), 1 / (1 + 9 * std::exp(-2.0)), 1e-5, "logistic growth");
+        });
+    });
     // Fisher's front 1 / (1 + exp(x/sqrt 6 - 5t/6))^2.
-    const auto strip = make_space(rectangle_mesh(20, 1, 60, 2).value(), 2).value();
-    const auto front = [](double x, double s) { return std::pow(1 + std::exp((x - 10) / std::sqrt(6.0) - 5 * s / 6), -2); };
-    const auto moved = solve_parabolic(strip, {.at = [&](double s) { return EllipticProblem{.dirichlet = [&front, s](const FePoint& p) {
-                                                   return p.front() == 0 || p.front() == 20 ? std::optional{front(p.front(), s)} : std::nullopt; }}; },
-                                               .rate = [](double u) { return u * (1 - u); }, .rate_slope = [](double u) { return 1 - 2 * u; }},
-                                       [&](const FePoint& p) { return front(p.front(), 0); }, {.end = 2, .steps = 40}).value();
-    near(t, largest(strip, moved, [&](const FePoint& p) { return front(p.front(), 2); }), 0, 2e-4, "Fisher's front");
+    t.with(rectangle_mesh(20, 1, 60, 2).and_then([&](const auto& value) { return make_space(value, 2); }), "rectangle_mesh gives a value", [&](const auto& strip) {
+        const auto front = [](double x, double s) { return std::pow(1 + std::exp((x - 10) / std::sqrt(6.0) - 5 * s / 6), -2); };
+        t.with(solve_parabolic(strip, {.at = [&](double s) { return EllipticProblem{.dirichlet = [&front, s](const FePoint& p) {
+                                                       return p.front() == 0 || p.front() == 20 ? std::optional{front(p.front(), s)} : std::nullopt; }}; },
+                                                   .rate = [](double u) { return u * (1 - u); }, .rate_slope = [](double u) { return 1 - 2 * u; }},
+                                           [&](const FePoint& p) { return front(p.front(), 0); }, {.end = 2, .steps = 40}), "solve_parabolic gives a value", [&](const auto& moved) {
+            near(t, largest(strip, moved, [&](const FePoint& p) { return front(p.front(), 2); }), 0, 2e-4, "Fisher's front");
+        });
+    });
 }
 auto stokes(TestContext& t) -> void {
     // Poiseuille flow is in the space: u = (y (1 - y), 0), p = 1 - 2 x with mu = 1.
-    const auto pipe = solve_stokes(rectangle_mesh(1, 1, 3, 3).value(), {.boundary = [](const FePoint& p) { return FePoint{p.at(1) * (1 - p.at(1)), 0, 0}; }}).value();
-    double error = 0;
-    for (const auto& [x, v] : std::views::zip(pipe.velocity_space.nodes, pipe.velocity)) {
-        error = std::max({error, std::abs(v.front() - x.at(1) * (1 - x.at(1))), std::abs(v.at(1))});
-    }
-    for (const auto& [x, p] : std::views::zip(pipe.velocity_space.mesh.vertices, pipe.pressure)) {
-        error = std::max(error, std::abs(p - (1 - 2 * x.front())));
-    }
-    near(t, error, 0, 1e-11, "Poiseuille");
+    t.with(rectangle_mesh(1, 1, 3, 3).and_then([&](const auto& value) { return solve_stokes(value, {.boundary = [](const FePoint& p) { return FePoint{p.at(1) * (1 - p.at(1)), 0, 0}; }}); }), "rectangle_mesh gives a value", [&](const auto& pipe) {
+        double error = 0;
+        for (const auto& [x, v] : std::views::zip(pipe.velocity_space.nodes, pipe.velocity)) {
+            error = std::max({error, std::abs(v.front() - x.at(1) * (1 - x.at(1))), std::abs(v.at(1))});
+        }
+        for (const auto& [x, p] : std::views::zip(pipe.velocity_space.mesh.vertices, pipe.pressure)) {
+            error = std::max(error, std::abs(p - (1 - 2 * x.front())));
+        }
+        near(t, error, 0, 1e-11, "Poiseuille");
+    });
     // u = curl of sin(pi x) sin(pi y) / pi, p = cos(pi x) sin(pi y), mu = 2.
     const auto u = [](const FePoint& p) { return FePoint{std::sin(pi * p.front()) * std::cos(pi * p.at(1)), -std::cos(pi * p.front()) * std::sin(pi * p.at(1)), 0}; };
     const auto force = [u](const FePoint& p) {
@@ -200,63 +239,79 @@ auto stokes(TestContext& t) -> void {
     std::vector<double> errors;
     std::vector<double> pressures;
     for (const std::size_t n : {4UZ, 8UZ}) {
-        const auto flow = solve_stokes(rectangle_mesh(1, 1, n, n).value(), {.viscosity = 2, .force = force, .boundary = u}).value();
-        std::vector<double> first;
-        std::ranges::transform(flow.velocity, std::back_inserter(first), [](const FePoint& v) { return v.front(); });
-        errors.push_back(fe_error(flow.velocity_space, first, [&](const FePoint& p) { return u(p).front(); },
-                                  [](const FePoint& p) { return FePoint{pi * std::cos(pi * p.front()) * std::cos(pi * p.at(1)), -pi * std::sin(pi * p.front()) * std::sin(pi * p.at(1)), 0}; })
-                             .value().l2);
-        const auto linear = make_space(flow.velocity_space.mesh, 1).value();
-        pressures.push_back(fe_error(linear, flow.pressure, [](const FePoint& p) { return std::cos(pi * p.front()) * std::sin(pi * p.at(1)); }, [](const FePoint&) { return FePoint{}; })
-                                .value().l2);
+        t.with(rectangle_mesh(1, 1, n, n).and_then([&](const auto& value) { return solve_stokes(value, {.viscosity = 2, .force = force, .boundary = u}); }), "rectangle_mesh gives a value", [&](const auto& flow) {
+            std::vector<double> first;
+            std::ranges::transform(flow.velocity, std::back_inserter(first), [](const FePoint& v) { return v.front(); });
+            t.with(fe_error(flow.velocity_space, first, [&](const FePoint& p) { return u(p).front(); },
+                                      [](const FePoint& p) { return FePoint{pi * std::cos(pi * p.front()) * std::cos(pi * p.at(1)), -pi * std::sin(pi * p.front()) * std::sin(pi * p.at(1)), 0}; }), "fe_error gives a value", [&](const auto& value) {
+                errors.push_back(value.l2);
+            });
+            t.with(make_space(flow.velocity_space.mesh, 1), "make_space gives a value", [&](const auto& linear) {
+                t.with(fe_error(linear, flow.pressure, [](const FePoint& p) { return std::cos(pi * p.front()) * std::sin(pi * p.at(1)); }, [](const FePoint&) { return FePoint{}; }), "fe_error gives a value", [&](const auto& value) {
+                    pressures.push_back(value.l2);
+                });
+            });
+        });
     }
     order(t, errors.front(), errors.back(), 3, "velocity");
     t.expect(std::log2(pressures.front() / pressures.back()) > 1.75, "pressure");
     // One cube has no free velocity but on its diagonals, too few for eight pressures. A few cubes are enough:
     // u = (y, z, x) is a flow without pressure.
-    t.expect(solve_stokes(box_mesh({1, 1, 1}, {1, 1, 1}).value(), {}).error_or(MathError::overflow) == MathError::division_by_zero, "an undetermined pressure");
+    t.expect_that(box_mesh({1, 1, 1}, {1, 1, 1}), [&](const auto& value) {
+        return solve_stokes(value, {}).error_or(MathError::overflow) == MathError::division_by_zero;
+    }, "an undetermined pressure");
     const auto turning = [](const FePoint& p) { return FePoint{p.at(1), p.back(), p.front()}; };
-    const auto box = solve_stokes(box_mesh({1, 1, 1}, {2, 2, 2}).value(), {.viscosity = 1e-3, .boundary = turning}).value();
-    double miss = 0;
-    for (const auto& [x, v] : std::views::zip(box.velocity_space.nodes, box.velocity)) {
-        for (const auto& [got, want] : std::views::zip(v, turning(x))) {
-            miss = std::max(miss, std::abs(got - want));
+    t.with(box_mesh({1, 1, 1}, {2, 2, 2}).and_then([&](const auto& value) { return solve_stokes(value, {.viscosity = 1e-3, .boundary = turning}); }), "box_mesh gives a value", [&](const auto& box) {
+        double miss = 0;
+        for (const auto& [x, v] : std::views::zip(box.velocity_space.nodes, box.velocity)) {
+            for (const auto& [got, want] : std::views::zip(v, turning(x))) {
+                miss = std::max(miss, std::abs(got - want));
+            }
         }
-    }
-    near(t, miss, 0, 1e-12, "a flow in space");
-    t.expect(solve_stokes(rectangle_mesh(1, 1, 2, 2).value(), {.boundary = [](const FePoint& p) { return p; }}).error_or(MathError::overflow) == MathError::domain_error, "a source inside");
+        near(t, miss, 0, 1e-12, "a flow in space");
+    });
+    t.expect_that(rectangle_mesh(1, 1, 2, 2), [&](const auto& value) {
+        return solve_stokes(value, {.boundary = [](const FePoint& p) { return p; }}).error_or(MathError::overflow) == MathError::domain_error;
+    }, "a source inside");
 }
 auto elasticity(TestContext& t) -> void {
     // A bar under tension T along x, free on the sides, E = 1, nu = 1/4: lambda = mu = 0.4. Uniaxial in space:
     // u = T (x, -y/4, -z/4).
-    const auto bar = make_space(box_mesh({2, 1, 1}, {2, 1, 1}).value(), 1).value();
-    const auto exact = [](const FePoint& p) { return FePoint{p.front(), -p.at(1) / 4, -p.back() / 4}; };
-    const auto pulled = solve_elasticity(bar, {.lame_lambda = 0.4, .lame_mu = 0.4,
-                                               .dirichlet = [&](const FePoint& p) { return p.front() == 0 ? std::optional{exact(p)} : std::nullopt; },
-                                               .traction = [](const FePoint& p) { return FePoint{p.front() == 2 ? 1.0 : 0.0, 0, 0}; }}).value();
-    double error = 0;
-    for (const auto& [x, v] : std::views::zip(bar.nodes, pulled)) {
-        for (const auto& [a, b] : std::views::zip(exact(x), v)) {
-            error = std::max(error, std::abs(a - b));
+    t.with(box_mesh({2, 1, 1}, {2, 1, 1}).and_then([&](const auto& value) { return make_space(value, 1); }), "box_mesh gives a value", [&](const auto& bar) {
+        const auto exact = [](const FePoint& p) { return FePoint{p.front(), -p.at(1) / 4, -p.back() / 4}; };
+        t.with(solve_elasticity(bar, {.lame_lambda = 0.4, .lame_mu = 0.4,
+                                                   .dirichlet = [&](const FePoint& p) { return p.front() == 0 ? std::optional{exact(p)} : std::nullopt; },
+                                                   .traction = [](const FePoint& p) { return FePoint{p.front() == 2 ? 1.0 : 0.0, 0, 0}; }}), "solve_elasticity gives a value", [&](const auto& pulled) {
+            double error = 0;
+            for (const auto& [x, v] : std::views::zip(bar.nodes, pulled)) {
+                for (const auto& [a, b] : std::views::zip(exact(x), v)) {
+                    error = std::max(error, std::abs(a - b));
+                }
+            }
+            near(t, error, 0, 1e-10, "tension");
+        });
+        // Plane strain, u = (sin(pi x) sin(pi y), 0): f_x = pi^2 (lambda + 3 mu) u_x, f_y = -(lambda + mu) pi^2 cos cos.
+        const auto ux = [](const FePoint& p) { return std::sin(pi * p.front()) * std::sin(pi * p.at(1)); };
+        const ElasticityProblem plate{.lame_lambda = 2, .lame_mu = 1,
+                                      .force = [&](const FePoint& p) { return FePoint{5 * pi * pi * ux(p), -3 * pi * pi * std::cos(pi * p.front()) * std::cos(pi * p.at(1)), 0}; },
+                                      .dirichlet = [](const FePoint&) { return std::optional{FePoint{}}; }};
+        for (const std::size_t degree : {1UZ, 2UZ}) {
+            std::vector<double> errors;
+            for (const std::size_t n : {8UZ, 16UZ}) {
+                t.with(rectangle_mesh(1, 1, n, n).and_then([&](const auto& value) { return make_space(value, degree); }), "rectangle_mesh gives a value", [&](const auto& space) {
+                    std::vector<double> first;
+                    t.with(solve_elasticity(space, plate), "solve_elasticity gives a value", [&](const auto& value) {
+                        std::ranges::transform(value, std::back_inserter(first), [](const FePoint& v) { return v.front(); });
+                    });
+                    t.with(fe_error(space, first, ux, [](const FePoint&) { return FePoint{}; }), "fe_error gives a value", [&](const auto& value) {
+                        errors.push_back(value.l2);
+                    });
+                });
+            }
+            order(t, errors.front(), errors.back(), static_cast<double>(degree) + 1, "plane strain");
         }
-    }
-    near(t, error, 0, 1e-10, "tension");
-    // Plane strain, u = (sin(pi x) sin(pi y), 0): f_x = pi^2 (lambda + 3 mu) u_x, f_y = -(lambda + mu) pi^2 cos cos.
-    const auto ux = [](const FePoint& p) { return std::sin(pi * p.front()) * std::sin(pi * p.at(1)); };
-    const ElasticityProblem plate{.lame_lambda = 2, .lame_mu = 1,
-                                  .force = [&](const FePoint& p) { return FePoint{5 * pi * pi * ux(p), -3 * pi * pi * std::cos(pi * p.front()) * std::cos(pi * p.at(1)), 0}; },
-                                  .dirichlet = [](const FePoint&) { return std::optional{FePoint{}}; }};
-    for (const std::size_t degree : {1UZ, 2UZ}) {
-        std::vector<double> errors;
-        for (const std::size_t n : {8UZ, 16UZ}) {
-            const auto space = make_space(rectangle_mesh(1, 1, n, n).value(), degree).value();
-            std::vector<double> first;
-            std::ranges::transform(solve_elasticity(space, plate).value(), std::back_inserter(first), [](const FePoint& v) { return v.front(); });
-            errors.push_back(fe_error(space, first, ux, [](const FePoint&) { return FePoint{}; }).value().l2);
-        }
-        order(t, errors.front(), errors.back(), static_cast<double>(degree) + 1, "plane strain");
-    }
-    t.expect(solve_elasticity(bar, {}).error_or(MathError::overflow) == MathError::domain_error, "nothing held");
+        t.expect(solve_elasticity(bar, {}).error_or(MathError::overflow) == MathError::domain_error, "nothing held");
+    });
 }
 auto adaptivity(TestContext& t) -> void {
     // Elements of degree 2 with a = 1 + x y and u = sin(2 x) exp(y): the estimate falls with h^2, as the error does.
@@ -280,57 +335,71 @@ auto adaptivity(TestContext& t) -> void {
     });
     t.expect_that(great, [](const AdaptiveSolution& s) { return std::isfinite(s.history.back().second) && s.history.back().second > 1e153; }, "a great source");
     // The corner singularity r^(2/3) sin(2 phi / 3) on the L-shaped domain.
-    const auto ell = select_cells(rectangle_mesh(2, 2, 4, 4).value(), [](const FePoint& p) { return p.front() < 1 || p.at(1) > 1; }).value();
-    const auto exact = [](const FePoint& p) {
-        const double x = p.front() - 1;
-        const double y = p.at(1) - 1;
-        double phi = std::atan2(y, x);  // the domain is 0 < phi < 3 pi / 2
-        phi += phi < -1e-9 ? 2 * pi : 0;
-        return std::pow(std::hypot(x, y), 2.0 / 3) * std::sin(2 * phi / 3);
-    };
-    const auto gradient = [](const FePoint& p) {
-        const double x = p.front() - 1;
-        const double y = p.at(1) - 1;
-        double phi = std::atan2(y, x);
-        phi += phi < -1e-9 ? 2 * pi : 0;
-        const double size = 2.0 / 3 * std::pow(std::hypot(x, y), -1.0 / 3);
-        return FePoint{-size * std::sin(phi / 3), size * std::cos(phi / 3), 0};
-    };
-    const EllipticProblem problem{.dirichlet = [&](const FePoint& p) { return std::optional{exact(p)}; }};
-    const auto adapted = solve_adaptively(ell, problem, {.tolerance = 0, .max_nodes = 2000}).value();
-    const double error = fe_error(adapted.space, adapted.u, exact, gradient).value().gradient;
-    // The estimate falls like nodes^(-1/2), as for smooth solutions; uniform refinement gives nodes^(-1/3).
-    const auto& [n0, e0] = adapted.history.at(adapted.history.size() / 2);
-    const auto& [n1, e1] = adapted.history.back();
-    const double rate = std::log(e0 / e1) / std::log(static_cast<double>(n1) / static_cast<double>(n0));
-    t.expect(rate > 0.45, std::format("rate {}", rate));
-    t.expect(error < e1 && e1 < 12 * error, std::format("the estimate {} of {}", e1, error));
-    auto fine = ell;
-    for (int k = 0; k < 4; ++k) {
-        fine = refine_mesh(fine).value().mesh;
-    }
-    const auto uniform = make_space(fine, 1).value();
-    const double plain = fe_error(uniform, solve_elliptic(uniform, problem).value(), exact, gradient).value().gradient;
-    t.expect(uniform.nodes.size() > adapted.space.nodes.size() && plain > error,
-             std::format("uniform refinement: {} with {} nodes against {} with {}", plain, uniform.nodes.size(), error, adapted.space.nodes.size()));
-    t.expect(mark_cells(std::array{1.0, 3.0, 2.0}, 0.9).value() == std::vector{1UZ, 2UZ}, "9 + 4 of 14");
+    t.with(rectangle_mesh(2, 2, 4, 4).and_then([&](const auto& value) { return select_cells(value, [](const FePoint& p) { return p.front() < 1 || p.at(1) > 1; }); }), "rectangle_mesh gives a value", [&](const auto& ell) {
+        const auto exact = [](const FePoint& p) {
+            const double x = p.front() - 1;
+            const double y = p.at(1) - 1;
+            double phi = std::atan2(y, x);  // the domain is 0 < phi < 3 pi / 2
+            phi += phi < -1e-9 ? 2 * pi : 0;
+            return std::pow(std::hypot(x, y), 2.0 / 3) * std::sin(2 * phi / 3);
+        };
+        const auto gradient = [](const FePoint& p) {
+            const double x = p.front() - 1;
+            const double y = p.at(1) - 1;
+            double phi = std::atan2(y, x);
+            phi += phi < -1e-9 ? 2 * pi : 0;
+            const double size = 2.0 / 3 * std::pow(std::hypot(x, y), -1.0 / 3);
+            return FePoint{-size * std::sin(phi / 3), size * std::cos(phi / 3), 0};
+        };
+        const EllipticProblem problem{.dirichlet = [&](const FePoint& p) { return std::optional{exact(p)}; }};
+        t.with(solve_adaptively(ell, problem, {.tolerance = 0, .max_nodes = 2000}), "solve_adaptively gives a value", [&](const auto& adapted) {
+            t.with(fe_error(adapted.space, adapted.u, exact, gradient), "fe_error gives a value", [&](const auto& value) {
+                const double error = value.gradient;
+                // The estimate falls like nodes^(-1/2), as for smooth solutions; uniform refinement gives nodes^(-1/3).
+                const auto& [n0, e0] = adapted.history.at(adapted.history.size() / 2);
+                const auto& [n1, e1] = adapted.history.back();
+                const double rate = std::log(e0 / e1) / std::log(static_cast<double>(n1) / static_cast<double>(n0));
+                t.expect(rate > 0.45, std::format("rate {}", rate));
+                t.expect(error < e1 && e1 < 12 * error, std::format("the estimate {} of {}", e1, error));
+                auto fine = ell;
+                for (int k = 0; k < 4; ++k) {
+                    t.with(refine_mesh(fine), "refine_mesh gives a value", [&](const auto& value) {
+                        fine = value.mesh;
+                    });
+                }
+                t.with(make_space(fine, 1), "make_space gives a value", [&](const auto& uniform) {
+                    t.with(solve_elliptic(uniform, problem).and_then([&](const auto& value) { return fe_error(uniform, value, exact, gradient); }), "solve_elliptic gives a value", [&](const auto& got) {
+                        const double plain = got.gradient;
+                        t.expect(uniform.nodes.size() > adapted.space.nodes.size() && plain > error,
+                                 std::format("uniform refinement: {} with {} nodes against {} with {}", plain, uniform.nodes.size(), error, adapted.space.nodes.size()));
+                    });
+                });
+            });
+        });
+    });
+    t.expect(mark_cells(std::array{1.0, 3.0, 2.0}, 0.9) == std::vector{1UZ, 2UZ}, "9 + 4 of 14");
     // Geometric multigrid from the prolongations of refinement.
-    auto mesh = rectangle_mesh(1, 1, 4, 4).value();
-    std::vector<Prolongation> down;
-    // The number of cycles does not grow with the number of levels.
-    std::vector<std::size_t> cycles;
-    for (int k = 0; k < 5; ++k) {
-        auto finer = refine_mesh(mesh).value();
-        down.insert(down.begin(), finer.prolongation);
-        mesh = std::move(finer.mesh);
-        const auto space = make_space(mesh, 1).value();
-        const auto system = assemble_elliptic(space, {.reaction = [](const FePoint&) { return 1.0; }, .source = [](const FePoint&) { return 1.0; }}).value();
-        const auto x = solve_multigrid(system.matrix, Multigrid::make(system.matrix, down).value(), system.load).value();
-        t.expect(x.converged, "multigrid");
-        near(t, x.x.at(7), 1, 1e-8, "u = 1");
-        cycles.push_back(x.iterations);
-    }
-    t.expect(cycles.back() <= cycles.at(2) + 2, std::format("{} cycles, then {}", cycles.at(2), cycles.back()));
+    t.with(rectangle_mesh(1, 1, 4, 4), "rectangle_mesh gives a value", [&](auto mesh) {
+        std::vector<Prolongation> down;
+        // The number of cycles does not grow with the number of levels.
+        std::vector<std::size_t> cycles;
+        for (int k = 0; k < 5; ++k) {
+            t.with(refine_mesh(mesh), "refine_mesh gives a value", [&](auto finer) {
+                down.insert(down.begin(), finer.prolongation);
+                mesh = std::move(finer.mesh);
+            });
+            t.with(make_space(mesh, 1), "make_space gives a value", [&](const auto& space) {
+                t.with(assemble_elliptic(space, {.reaction = [](const FePoint&) { return 1.0; }, .source = [](const FePoint&) { return 1.0; }}), "assemble_elliptic gives a value", [&](const auto& system) {
+                    t.with(Multigrid::make(system.matrix, down).and_then([&](const auto& value) { return solve_multigrid(system.matrix, value, system.load); }), "make gives a value", [&](const auto& x) {
+                        t.expect(x.converged, "multigrid");
+                        near(t, x.x.at(7), 1, 1e-8, "u = 1");
+                        cycles.push_back(x.iterations);
+                    });
+                });
+            });
+        }
+        t.expect(cycles.back() <= cycles.at(2) + 2, std::format("{} cycles, then {}", cycles.at(2), cycles.back()));
+    });
 }
 
 }  // namespace

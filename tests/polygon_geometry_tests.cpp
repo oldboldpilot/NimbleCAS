@@ -20,9 +20,9 @@ namespace {
 
 using Points = std::vector<PlanePoint>;
 
-auto q(std::int64_t n, std::int64_t d = 1) -> BigRational { return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value(); }
+auto q(std::int64_t n, std::int64_t d = 1) -> BigRational { return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value_or(BigRational::from_int(-987654321)); }
 auto z(std::int64_t n, std::int64_t d = 1) -> RootSum { return RootSum::from_rational(q(n, d)); }
-auto root(std::int64_t n) -> RootSum { return RootSum::root_of(q(n)).value(); }
+auto root(std::int64_t n) -> RootSum { return RootSum::root_of(q(n)).value_or(RootSum::from_int(-987654321)); }
 auto at(std::int64_t x, std::int64_t y) -> PlanePoint { return plane_point(q(x), q(y)); }
 constexpr auto kDomain = std::unexpected(MathError::domain_error);
 constexpr auto kOverflow = std::unexpected(MathError::overflow);
@@ -44,7 +44,10 @@ auto main() -> int {
                   t.expect(tidy_outline(Points{at(2, 2), at(2, 1), at(2, 0), at(2, 0), at(1, 0), at(0, 0), at(0, 2)}) == Points{at(0, 0), at(2, 0), at(2, 2), at(0, 2)} && tidy_outline(bow) == kDomain, "tidy");
                   const auto v = inner_angles(Points{at(0, 0), at(2, 0), at(2, 2), at(1, 1), at(0, 2)});
                   t.expect(v && v->size() == 5 && (*v)[0] == angle_of_steps(6) && (*v)[2] == angle_of_steps(3) && (*v)[3] == angle_of_steps(18) && inner_angles(bow) == kDomain, "angles");
-                  t.expect(inner_angles(backwards)->front() == inner_angles(pentagon)->back(), "the other sense");
+                  t.expect_that(zip_results(inner_angles(backwards), inner_angles(pentagon)), [&](const auto& made) {
+                      const auto& [first, second] = made;
+                      return first.front() == second.back();
+                  }, "the other sense");
               })
         .test("winding",
               [&](TestContext& t) {
@@ -61,13 +64,18 @@ auto main() -> int {
                   t.expect(polygon_moment(pentagon, 2, 0) == z(599, 3) && polygon_moment(pentagon, 1, 1) == z(218, 3) && polygon_moment(backwards, 0, 2) == z(173, 3) && polygon_moment(pentagon, 3, 2) == z(48713, 15) && polygon_moment(pentagon, 5, 0) == z(516493, 21), "moments");
                   t.expect(polygon_moment(pentagon, 20, 5) == kOverflow && polygon_moment(pentagon, std::numeric_limits<std::size_t>::max(), 1) == kOverflow && polygon_moment(bow, 1, 0) == kDomain, "limits");
                   // b h^3 / 12 for a rectangle about its centre.
-                  t.expect(second_moments(Points{at(1, 1), at(7, 1), at(7, 3), at(1, 3)}, at(4, 2)) == SecondMoments{.about_x = z(4), .about_y = z(36), .product = z(0)} && second_moments(pentagon, plane_point(q(145, 48), q(25, 16)))->about_x == z(893, 48), "second moments");
+                  t.expect_that(second_moments(pentagon, plane_point(q(145, 48), q(25, 16))), [&](const auto& value) {
+                      return second_moments(Points{at(1, 1), at(7, 1), at(7, 3), at(1, 3)}, at(4, 2)) == SecondMoments{.about_x = z(4), .about_y = z(36), .product = z(0)} && value.about_x == z(893, 48);
+                  }, "second moments");
               })
         .test("regular",
               [&](TestContext& t) {
                   t.expect(regular_outline(at(0, 0), at(1, 0), 4) == Points{at(1, 0), at(0, 1), at(-1, 0), at(0, -1)}, "square");
                   // n sin(2 pi / n) / 2: 3 sqrt(3) / 2, 2 sqrt(2) and 3 for 6, 8 and 12 corners.
-                  t.expect(polygon_area(*regular_outline(at(2, 1), at(3, 1), 6)) == root(3).scale(q(3, 2)) && polygon_area(*regular_outline(at(0, 0), at(0, 1), 8)) == root(8) && polygon_area(*regular_outline(at(0, 0), at(0, 1), 12)) == z(3), "areas");
+                  t.expect_that(zip_results(regular_outline(at(2, 1), at(3, 1), 6), regular_outline(at(0, 0), at(0, 1), 8), regular_outline(at(0, 0), at(0, 1), 12)), [&](const auto& made) {
+                      const auto& [first, second, third] = made;
+                      return polygon_area(first) == root(3).scale(q(3, 2)) && polygon_area(second) == root(8) && polygon_area(third) == z(3);
+                  }, "areas");
                   t.expect(regular_outline(at(0, 0), at(1, 0), 5) == std::unexpected(MathError::not_implemented) && regular_outline(at(0, 0), at(1, 0), 2) == kDomain && regular_outline(at(0, 0), at(0, 0), 3) == kDomain && regular_outline(at(0, 0), at(1, 0), std::numeric_limits<std::size_t>::max()) == std::unexpected(MathError::not_implemented), "limits");
               })
         .test("enclosing",

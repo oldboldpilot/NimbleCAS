@@ -30,7 +30,7 @@ namespace {
 
 // Assemble a ComplexMatrix from rows of Complex entries (unwrapping the Result).
 [[nodiscard]] auto cm(std::vector<std::vector<Complex>> rows) -> ComplexMatrix {
-    return ComplexMatrix::from_rows(std::move(rows)).value();
+    return ComplexMatrix::from_rows(std::move(rows)).value_or(ComplexMatrix{});
 }
 
 // --- fixtures: the Pauli matrices and friends ---

@@ -35,7 +35,7 @@ auto laplacian(std::size_t n) -> SparseRows {
             }
         }
     }
-    return assemble_rows(n * n, n * n, entries).value();
+    return assemble_rows(n * n, n * n, entries).value_or(SparseRows{});
 }
 // Bilinear interpolation from (n - 1)/2 to n points in each direction.
 auto bilinear(std::size_t n) -> Prolongation {
@@ -50,7 +50,7 @@ auto bilinear(std::size_t n) -> Prolongation {
             }
         }
     }
-    return {.rows = assemble_rows(n * n, m * m, entries).value(), .columns = m * m};
+    return assemble_rows(n * n, m * m, entries).transform([&](const auto& value) -> Prolongation { return {.rows = value, .columns = m * m}; }).value_or(Prolongation{});
 }
 auto wave(std::size_t n) -> std::vector<double> {
     std::vector<double> out;
@@ -68,13 +68,15 @@ auto eigenvalue(std::size_t n) -> double {
 }
 
 auto products(TestContext& t) -> void {
-    const auto a = assemble_rows(2, 3, std::array{MatrixEntry{1, 2, 5}, MatrixEntry{0, 0, 1}, MatrixEntry{0, 0, 2}, MatrixEntry{0, 1, -1}}).value();
-    t.expect(a.rows.front().size() == 2 && a.rows.front().front().value == 3, "equal places are added");
-    t.expect(apply_rows(a, std::array{1.0, 2.0, 3.0}).value() == std::vector{1.0, 15.0}, "A x");
-    const auto square = multiply_rows(a, transpose_rows(a, 3).value(), 2).value();  // [[10, 0], [0, 25]]
-    t.expect(square.rows.front().front().value == 10 && square.rows.back().back().value == 25, "A A^T");
-    t.expect(assemble_rows(2, 2, std::array{MatrixEntry{2, 0, 1}}).error_or(MathError::overflow) == MathError::domain_error, "a row outside");
-    t.expect(apply_rows(add_rows(2, a, -1, a, 3).value(), std::array{1.0, 0.0, 1.0}).value() == std::vector{3.0, 5.0}, "2 A - A");
+    t.with(assemble_rows(2, 3, std::array{MatrixEntry{1, 2, 5}, MatrixEntry{0, 0, 1}, MatrixEntry{0, 0, 2}, MatrixEntry{0, 1, -1}}), "assemble_rows gives a value", [&](const auto& a) {
+        t.expect(a.rows.front().size() == 2 && a.rows.front().front().value == 3, "equal places are added");
+        t.expect(apply_rows(a, std::array{1.0, 2.0, 3.0}) == std::vector{1.0, 15.0}, "A x");
+        t.with(transpose_rows(a, 3).and_then([&](const auto& value) { return multiply_rows(a, value, 2); }), "transpose_rows gives a value", [&](const auto& square) {  // [[10, 0], [0, 25]]
+            t.expect(square.rows.front().front().value == 10 && square.rows.back().back().value == 25, "A A^T");
+        });
+        t.expect(assemble_rows(2, 2, std::array{MatrixEntry{2, 0, 1}}).error_or(MathError::overflow) == MathError::domain_error, "a row outside");
+        t.expect(add_rows(2, a, -1, a, 3).and_then([&](const auto& value) { return apply_rows(value, std::array{1.0, 0.0, 1.0}); }) == std::vector{3.0, 5.0}, "2 A - A");
+    });
 }
 auto direct(TestContext& t) -> void {
     // A path whose nodes are shuffled: the order brings the bandwidth back to 1.
@@ -84,41 +86,56 @@ auto direct(TestContext& t) -> void {
         entries.push_back({i, j, 1});
         entries.push_back({j, i, 1});
     }
-    const auto order = bandwidth_order(assemble_rows(6, 6, entries).value()).value();
-    t.expect(std::ranges::equal(order, shuffled) || std::ranges::equal(order, shuffled | std::views::reverse), "a path");
+    t.with(assemble_rows(6, 6, entries).and_then([&](const auto& value) { return bandwidth_order(value); }), "assemble_rows gives a value", [&](const auto& order) {
+        t.expect(std::ranges::equal(order, shuffled) || std::ranges::equal(order, shuffled | std::views::reverse), "a path");
+    });
     // No nonzero on the diagonal.
-    const auto swap = assemble_rows(2, 2, std::array{MatrixEntry{0, 1, 2}, MatrixEntry{1, 0, 4}}).value();
-    t.expect(solve_sparse(swap, std::array{2.0, 4.0}).value() == std::vector{1.0, 1.0}, "pivoting");
-    const auto singular = assemble_rows(2, 2, std::array{MatrixEntry{0, 0, 1}, MatrixEntry{0, 1, 1}, MatrixEntry{1, 0, 1}, MatrixEntry{1, 1, 1}}).value();
-    t.expect(solve_sparse(singular, std::array{1.0, 2.0}).error_or(MathError::overflow) == MathError::division_by_zero, "singular");
+    t.with(assemble_rows(2, 2, std::array{MatrixEntry{0, 1, 2}, MatrixEntry{1, 0, 4}}), "assemble_rows gives a value", [&](const auto& swap) {
+        t.expect(solve_sparse(swap, std::array{2.0, 4.0}) == std::vector{1.0, 1.0}, "pivoting");
+    });
+    t.with(assemble_rows(2, 2, std::array{MatrixEntry{0, 0, 1}, MatrixEntry{0, 1, 1}, MatrixEntry{1, 0, 1}, MatrixEntry{1, 1, 1}}), "assemble_rows gives a value", [&](const auto& singular) {
+        t.expect(solve_sparse(singular, std::array{1.0, 2.0}).error_or(MathError::overflow) == MathError::division_by_zero, "singular");
+    });
     const std::size_t n = 31;
     const auto b = wave(n);
-    const auto x = solve_sparse(laplacian(n), b).value();
-    near(t, x.at(40), b.at(40) / eigenvalue(n), 1e-10, "an eigenvector of the Laplacian");
+    t.with(solve_sparse(laplacian(n), b), "solve_sparse gives a value", [&](const auto& x) {
+        near(t, x.at(40), b.at(40) / eigenvalue(n), 1e-10, "an eigenvector of the Laplacian");
+    });
 }
 auto krylov(TestContext& t) -> void {
     const std::size_t n = 31;
     const auto a = laplacian(n);
     std::vector<double> b(n * n, 1.0);
-    const auto plain = preconditioned_cg(a, b, [](std::span<const double> r, std::span<double> z) { std::ranges::copy(r, z.begin()); }).value();
-    const auto ssor = preconditioned_cg(a, b, ssor_preconditioner(a, 1.8).value()).value();
-    const auto ilu = preconditioned_cg(a, b, ilu0_preconditioner(a).value()).value();
-    const auto amg = Multigrid::algebraic(a).value();
-    const auto multigrid = preconditioned_cg(a, b, amg.preconditioner()).value();
-    t.expect(plain.converged && ssor.converged && ilu.converged && multigrid.converged, "converged");
-    t.expect(ssor.iterations * 3 < plain.iterations * 2 && ilu.iterations * 3 < plain.iterations * 2 && multigrid.iterations <= 14,
-             std::format("{} {} {} {}", plain.iterations, ssor.iterations, ilu.iterations, multigrid.iterations));
-    const auto exact = solve_sparse(a, b).value();
-    near(t, multigrid.x.at(480), exact.at(480), 1e-6, "against the direct solution");
+    t.with(preconditioned_cg(a, b, [](std::span<const double> r, std::span<double> z) { std::ranges::copy(r, z.begin()); }), "preconditioned_cg gives a value", [&](const auto& plain) {
+        t.with(ssor_preconditioner(a, 1.8).and_then([&](const auto& value) { return preconditioned_cg(a, b, value); }), "ssor_preconditioner gives a value", [&](const auto& ssor) {
+            t.with(zip_results(ilu0_preconditioner(a).and_then([&](const auto& value) { return preconditioned_cg(a, b, value); }), Multigrid::algebraic(a)), "ilu0_preconditioner and algebraic give values", [&](const auto& made) {
+                const auto& [ilu, amg] = made;
+                t.with(preconditioned_cg(a, b, amg.preconditioner()), "preconditioned_cg gives a value", [&](const auto& multigrid) {
+                    t.expect(plain.converged && ssor.converged && ilu.converged && multigrid.converged, "converged");
+                    t.expect(ssor.iterations * 3 < plain.iterations * 2 && ilu.iterations * 3 < plain.iterations * 2 && multigrid.iterations <= 14,
+                             std::format("{} {} {} {}", plain.iterations, ssor.iterations, ilu.iterations, multigrid.iterations));
+                    t.with(solve_sparse(a, b), "solve_sparse gives a value", [&](const auto& exact) {
+                        near(t, multigrid.x.at(480), exact.at(480), 1e-6, "against the direct solution");
+                    });
+                });
+            });
+        });
+    });
     // ILU(0) of a tridiagonal matrix is its LU factorization: one application solves.
-    const auto line = assemble_rows(3, 3, std::array{MatrixEntry{0, 0, 2}, MatrixEntry{0, 1, 1}, MatrixEntry{1, 0, 4}, MatrixEntry{1, 1, 5}, MatrixEntry{1, 2, 1},
-                                                     MatrixEntry{2, 1, 6}, MatrixEntry{2, 2, 9}}).value();
-    std::vector<double> z(3);
-    ilu0_preconditioner(line).value()(std::array{3.0, 10.0, 15.0}, z);  // from (1, 1, 1)
-    near(t, std::abs(z.front() - 1) + std::abs(z.at(1) - 1) + std::abs(z.back() - 1), 0, 1e-14, "tridiagonal");
-    const auto one = preconditioned_gmres(line, std::array{3.0, 10.0, 15.0}, ilu0_preconditioner(line).value()).value();
-    t.expect(one.converged && one.iterations <= 2, "GMRES with the exact inverse");
-    t.expect(preconditioned_bicgstab(line, std::array{3.0, 10.0, 15.0}, jacobi_preconditioner(line).value()).value().converged, "BiCGSTAB");
+    t.with(assemble_rows(3, 3, std::array{MatrixEntry{0, 0, 2}, MatrixEntry{0, 1, 1}, MatrixEntry{1, 0, 4}, MatrixEntry{1, 1, 5}, MatrixEntry{1, 2, 1},
+                                                     MatrixEntry{2, 1, 6}, MatrixEntry{2, 2, 9}}), "assemble_rows gives a value", [&](const auto& line) {
+        std::vector<double> z(3);
+        t.with(ilu0_preconditioner(line), "ilu0_preconditioner gives a value", [&](const auto& value) {
+            value(std::array{3.0, 10.0, 15.0}, z);  // from (1, 1, 1)
+        });
+        near(t, std::abs(z.front() - 1) + std::abs(z.at(1) - 1) + std::abs(z.back() - 1), 0, 1e-14, "tridiagonal");
+        t.with(ilu0_preconditioner(line).and_then([&](const auto& value) { return preconditioned_gmres(line, std::array{3.0, 10.0, 15.0}, value); }), "ilu0_preconditioner gives a value", [&](const auto& one) {
+            t.expect(one.converged && one.iterations <= 2, "GMRES with the exact inverse");
+        });
+        t.expect_that(jacobi_preconditioner(line).and_then([&](const auto& value) { return preconditioned_bicgstab(line, std::array{3.0, 10.0, 15.0}, value); }), [&](const auto& got) {
+            return got.converged;
+        }, "BiCGSTAB");
+    });
 }
 auto multigrid(TestContext& t) -> void {
     // Cycles do not depend on the grid.
@@ -129,15 +146,18 @@ auto multigrid(TestContext& t) -> void {
             down.push_back(bilinear(m));
         }
         const auto a = laplacian(n);
-        const auto v = Multigrid::make(a, down).value();
-        const auto b = wave(n);
-        const auto x = solve_multigrid(a, v, b).value();
-        t.expect(x.converged, "converged");
-        near(t, x.x.at(n + 2), b.at(n + 2) / eigenvalue(n), 1e-6, "the eigenvector");
-        cycles.push_back(x.iterations);
-        t.expect(v.operator_complexity() > 1 && v.operator_complexity() < 1.8, "complexity");
-        const auto w = Multigrid::make(a, down, {.recursion = 2}).value();
-        t.expect(solve_multigrid(a, w, b).value().iterations <= x.iterations, "W cycles");
+        t.with(Multigrid::make(a, down), "make gives a value", [&](const auto& v) {
+            const auto b = wave(n);
+            t.with(solve_multigrid(a, v, b), "solve_multigrid gives a value", [&](const auto& x) {
+                t.expect(x.converged, "converged");
+                near(t, x.x.at(n + 2), b.at(n + 2) / eigenvalue(n), 1e-6, "the eigenvector");
+                cycles.push_back(x.iterations);
+                t.expect(v.operator_complexity() > 1 && v.operator_complexity() < 1.8, "complexity");
+                t.with(Multigrid::make(a, down, {.recursion = 2}), "make gives a value", [&](const auto& w) {
+                    t.expect_that(solve_multigrid(a, w, b), [&](const auto& value) { return value.iterations <= x.iterations; }, "W cycles");
+                });
+            });
+        });
     }
     t.expect(cycles.back() <= 14 && cycles.back() <= cycles.front() + 2, std::format("{} and {} cycles", cycles.front(), cycles.back()));
     t.expect(Multigrid::make(laplacian(3), {bilinear(7)}).error_or(MathError::overflow) == MathError::domain_error, "sizes");

@@ -64,9 +64,10 @@ auto main() -> int {
                   std::vector<double> ys{0.0, 1.0, 0.0};
                   auto r = plot_line(xs, ys, tiny());
                   t.expect(r.has_value(), "plot_line succeeds on valid tiny series");
-                  const std::string& s = r.value();
-                  t.expect(has(s, "points=\"10.000,90.000 50.000,10.000 90.000,90.000\""),
-                           "polyline points carry the exact hand-computed pixels");
+                  t.with(r, "r has a value", [&](const std::string& s) {
+                      t.expect(has(s, "points=\"10.000,90.000 50.000,10.000 90.000,90.000\""),
+                               "polyline points carry the exact hand-computed pixels");
+                  });
               })
         .test("document_shape_and_attributes",
               [](TestContext& t) {
@@ -74,15 +75,16 @@ auto main() -> int {
                   std::vector<double> ys{0.0, 1.0, 0.0};
                   auto r = plot_line(xs, ys, tiny());
                   t.expect(r.has_value(), "plot_line succeeds");
-                  const std::string& s = r.value();
-                  t.expect(s.starts_with("<svg"), "output starts with <svg");
-                  t.expect(s.ends_with("</svg>"), "output ends with </svg>");
-                  t.expect(has(s, "xmlns=\"http://www.w3.org/2000/svg\""),
-                           "carries the SVG namespace");
-                  t.expect(has(s, "width=\"100\""), "canvas width attribute");
-                  t.expect(has(s, "height=\"100\""), "canvas height attribute");
-                  t.expect(has(s, "viewBox=\"0 0 100 100\""), "viewBox matches canvas");
-                  t.expect(has(s, "<polyline"), "contains a polyline element");
+                  t.with(r, "r has a value", [&](const std::string& s) {
+                      t.expect(s.starts_with("<svg"), "output starts with <svg");
+                      t.expect(s.ends_with("</svg>"), "output ends with </svg>");
+                      t.expect(has(s, "xmlns=\"http://www.w3.org/2000/svg\""),
+                               "carries the SVG namespace");
+                      t.expect(has(s, "width=\"100\""), "canvas width attribute");
+                      t.expect(has(s, "height=\"100\""), "canvas height attribute");
+                      t.expect(has(s, "viewBox=\"0 0 100 100\""), "viewBox matches canvas");
+                      t.expect(has(s, "<polyline"), "contains a polyline element");
+                  });
               })
         .test("axes_on_emit_frame_and_lines",
               [](TestContext& t) {
@@ -90,10 +92,11 @@ auto main() -> int {
                   std::vector<double> ys{0.0, 1.0, 0.0};
                   auto r = plot_line(xs, ys, tiny());  // axes default = true
                   t.expect(r.has_value(), "plot_line succeeds");
-                  const std::string& s = r.value();
-                  t.expect(has(s, "<rect"), "axes on -> framing rect present");
-                  t.expect_eq(count(s, "<line"), std::size_t{2},
-                              "axes on -> two axis lines (x and y)");
+                  t.with(r, "r has a value", [&](const std::string& s) {
+                      t.expect(has(s, "<rect"), "axes on -> framing rect present");
+                      t.expect_eq(count(s, "<line"), std::size_t{2},
+                                  "axes on -> two axis lines (x and y)");
+                  });
               })
         .test("axes_off_suppresses_axis_elements",
               [](TestContext& t) {
@@ -103,10 +106,11 @@ auto main() -> int {
                   std::vector<double> ys{0.0, 1.0, 0.0};
                   auto r = plot_line(xs, ys, o);
                   t.expect(r.has_value(), "plot_line succeeds with axes off");
-                  const std::string& s = r.value();
-                  t.expect(!has(s, "<rect"), "axes off -> no framing rect");
-                  t.expect(!has(s, "<line"), "axes off -> no axis lines");
-                  t.expect(has(s, "<polyline"), "the data polyline is still emitted");
+                  t.with(r, "r has a value", [&](const std::string& s) {
+                      t.expect(!has(s, "<rect"), "axes off -> no framing rect");
+                      t.expect(!has(s, "<line"), "axes off -> no axis lines");
+                      t.expect(has(s, "<polyline"), "the data polyline is still emitted");
+                  });
               })
         .test("horizontal_line_renders_at_mid_height",
               [](TestContext& t) {
@@ -117,11 +121,12 @@ auto main() -> int {
                   std::vector<double> ys{5.0, 5.0, 5.0};
                   auto r = plot_line(xs, ys, tiny());
                   t.expect(r.has_value(), "flat series is a valid plot");
-                  const std::string& s = r.value();
-                  t.expect(has(s, "points=\"10.000,50.000 50.000,50.000 90.000,50.000\""),
-                           "flat line maps to mid-height py=50 at every point");
-                  t.expect(!has(s, "nan") && !has(s, "inf"),
-                           "no non-finite coordinates leak into the output");
+                  t.with(r, "r has a value", [&](const std::string& s) {
+                      t.expect(has(s, "points=\"10.000,50.000 50.000,50.000 90.000,50.000\""),
+                               "flat line maps to mid-height py=50 at every point");
+                      t.expect(!has(s, "nan") && !has(s, "inf"),
+                               "no non-finite coordinates leak into the output");
+                  });
               })
         .test("scatter_emits_one_circle_per_point",
               [](TestContext& t) {
@@ -129,14 +134,15 @@ auto main() -> int {
                   std::vector<double> ys{0.0, 1.0, 0.0};
                   auto r = plot_scatter(xs, ys, tiny());
                   t.expect(r.has_value(), "plot_scatter succeeds");
-                  const std::string& s = r.value();
-                  t.expect_eq(count(s, "<circle"), std::size_t{3},
-                              "one <circle> per data point");
-                  // Centres reuse the same mapping as the line plot.
-                  t.expect(has(s, "cx=\"10.000\" cy=\"90.000\""),
-                           "first circle centred at the mapped (0,0)");
-                  t.expect(has(s, "cx=\"90.000\" cy=\"90.000\""),
-                           "last circle centred at the mapped (2,0)");
+                  t.with(r, "r has a value", [&](const std::string& s) {
+                      t.expect_eq(count(s, "<circle"), std::size_t{3},
+                                  "one <circle> per data point");
+                      // Centres reuse the same mapping as the line plot.
+                      t.expect(has(s, "cx=\"10.000\" cy=\"90.000\""),
+                               "first circle centred at the mapped (0,0)");
+                      t.expect(has(s, "cx=\"90.000\" cy=\"90.000\""),
+                               "last circle centred at the mapped (2,0)");
+                  });
               })
         .test("function_samples_expected_count",
               [](TestContext& t) {
@@ -144,10 +150,11 @@ auto main() -> int {
                   // commas in the points list.
                   auto r = plot_function([](double x) { return x; }, 0.0, 4.0, 5, tiny());
                   t.expect(r.has_value(), "plot_function succeeds");
-                  const std::string& s = r.value();
-                  t.expect(has(s, "<polyline"), "delegates to a polyline");
-                  t.expect_eq(count(s, ","), std::size_t{5},
-                              "5 samples -> 5 coordinate pairs");
+                  t.with(r, "r has a value", [&](const std::string& s) {
+                      t.expect(has(s, "<polyline"), "delegates to a polyline");
+                      t.expect_eq(count(s, ","), std::size_t{5},
+                                  "5 samples -> 5 coordinate pairs");
+                  });
               })
         .test("function_drops_non_finite_samples",
               [](TestContext& t) {
@@ -156,11 +163,12 @@ auto main() -> int {
                   auto r = plot_function([](double x) { return 1.0 / x; }, -2.0, 2.0, 5,
                                          tiny());
                   t.expect(r.has_value(), "plot_function succeeds after dropping inf");
-                  const std::string& s = r.value();
-                  t.expect_eq(count(s, ","), std::size_t{4},
-                              "the non-finite sample at x=0 is dropped");
-                  t.expect(!has(s, "inf") && !has(s, "nan"),
-                           "no non-finite value survives into the SVG");
+                  t.with(r, "r has a value", [&](const std::string& s) {
+                      t.expect_eq(count(s, ","), std::size_t{4},
+                                  "the non-finite sample at x=0 is dropped");
+                      t.expect(!has(s, "inf") && !has(s, "nan"),
+                               "no non-finite value survives into the SVG");
+                  });
               })
         .test("function_all_dropped_is_domain_error",
               [](TestContext& t) {
@@ -179,14 +187,15 @@ auto main() -> int {
                   std::vector<double> ys{0.0, 1.0};
                   auto r = plot_line(xs, ys, o);
                   t.expect(r.has_value(), "titled plot succeeds");
-                  const std::string& s = r.value();
-                  t.expect(has(s, "&amp;"), "ampersand escaped");
-                  t.expect(has(s, "&lt;"), "less-than escaped");
-                  t.expect(has(s, "&gt;"), "greater-than escaped");
-                  t.expect(has(s, "&quot;"), "double-quote escaped");
-                  t.expect(has(s, "<title>"), "accessible <title> element present");
-                  // The raw unescaped ampersand text must not appear.
-                  t.expect(!has(s, "a & b"), "no raw unescaped ampersand leaks through");
+                  t.with(r, "r has a value", [&](const std::string& s) {
+                      t.expect(has(s, "&amp;"), "ampersand escaped");
+                      t.expect(has(s, "&lt;"), "less-than escaped");
+                      t.expect(has(s, "&gt;"), "greater-than escaped");
+                      t.expect(has(s, "&quot;"), "double-quote escaped");
+                      t.expect(has(s, "<title>"), "accessible <title> element present");
+                      // The raw unescaped ampersand text must not appear.
+                      t.expect(!has(s, "a & b"), "no raw unescaped ampersand leaks through");
+                  });
               })
         .test("domain_error_length_mismatch",
               [](TestContext& t) {

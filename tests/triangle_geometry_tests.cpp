@@ -18,9 +18,9 @@ using nimblecas::testing::TestSuite;
 
 namespace {
 
-auto q(std::int64_t n, std::int64_t d = 1) -> BigRational { return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value(); }
+auto q(std::int64_t n, std::int64_t d = 1) -> BigRational { return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value_or(BigRational::from_int(-987654321)); }
 auto z(std::int64_t n, std::int64_t d = 1) -> RootSum { return RootSum::from_rational(q(n, d)); }
-auto root(std::int64_t n) -> RootSum { return RootSum::root_of(q(n)).value(); }
+auto root(std::int64_t n) -> RootSum { return RootSum::root_of(q(n)).value_or(RootSum::from_int(-987654321)); }
 auto at(std::int64_t x, std::int64_t y) -> PlanePoint { return plane_point(q(x), q(y)); }
 constexpr auto kDomain = std::unexpected(MathError::domain_error);
 
@@ -42,14 +42,22 @@ auto main() -> int {
                   t.expect(triangle_from_one_side(a, z(14), b) == t0 && triangle_from_two_angles(a, b, z(15)) == t0 && triangle_from_one_side(angle_of_steps(8), z(1), angle_of_steps(4)) == kDomain && triangle_from_two_angles(angle_of_steps(8), angle_of_steps(4), z(1)) == kDomain, "one side");
                   const auto two = triangles_from_opposite_angle(z(7), z(8), angle_of_steps(4));  // b = 3 and 5
                   t.expect(two && two->size() == 2 && squared_distance(two->front()[0], two->front()[2]) == z(9) && squared_distance(two->back()[0], two->back()[2]) == z(25), "two triangles");
-                  t.expect(triangles_from_opposite_angle(z(1), z(2), angle_of_steps(2))->size() == 1 && triangles_from_opposite_angle(z(1), z(3), angle_of_steps(2))->empty() && triangles_from_opposite_angle(z(3), z(2), angle_of_steps(2))->size() == 1 && triangles_from_opposite_angle(z(0), z(2), angle_of_steps(2)) == kDomain, "one or none");
+                  t.expect_that(zip_results(triangles_from_opposite_angle(z(1), z(2), angle_of_steps(2)), triangles_from_opposite_angle(z(1), z(3), angle_of_steps(2)), triangles_from_opposite_angle(z(3), z(2), angle_of_steps(2))), [&](const auto& made) {
+                      const auto& [first, second, third] = made;
+                      return first.size() == 1 && second.empty() && third.size() == 1 && triangles_from_opposite_angle(z(0), z(2), angle_of_steps(2)) == kDomain;
+                  }, "one or none");
               })
         .test("measures",
               [&](TestContext& t) {
                   const auto m = triangle_measures(t0);
                   t.expect(m && m->sides == std::array{z(15), z(13), z(14)} && m->perimeter == z(42) && m->area == z(84) && m->inradius == z(4) && m->circumradius == z(65, 8), "13, 14, 15");
-                  t.expect(triangle_measures(equal)->area == root(3) && triangle_measures(flat) == kDomain && triangle_measures({t0[1], t0[0], t0[2]})->area == z(84), "area");
-                  t.expect(triangle_kind(t0) == TriangleKind{.angle = LargestAngle::acute, .equal_sides = 1} && triangle_kind({at(0, 0), at(1, 0), at(0, 1)}) == TriangleKind{.angle = LargestAngle::right, .equal_sides = 2} && triangle_kind(equal) == TriangleKind{.angle = LargestAngle::acute, .equal_sides = 3} && triangle_kind({at(0, 0), at(5, 1), at(9, 0)})->angle == LargestAngle::obtuse, "kinds");
+                  t.expect_that(zip_results(triangle_measures(equal), triangle_measures({t0[1], t0[0], t0[2]})), [&](const auto& made) {
+                      const auto& [first, second] = made;
+                      return first.area == root(3) && triangle_measures(flat) == kDomain && second.area == z(84);
+                  }, "area");
+                  t.expect_that(triangle_kind({at(0, 0), at(5, 1), at(9, 0)}), [&](const auto& value) {
+                      return triangle_kind(t0) == TriangleKind{.angle = LargestAngle::acute, .equal_sides = 1} && triangle_kind({at(0, 0), at(1, 0), at(0, 1)}) == TriangleKind{.angle = LargestAngle::right, .equal_sides = 2} && triangle_kind(equal) == TriangleKind{.angle = LargestAngle::acute, .equal_sides = 3} && value.angle == LargestAngle::obtuse;
+                  }, "kinds");
                   const PlaneTriangle mirrored{at(0, 0), at(5, -12), at(14, 0)};
                   t.expect(congruent_triangles(t0, mirrored) == true && congruent_triangles(t0, equal) == false && similar_triangles({at(0, 0), at(28, 0), at(10, 24)}, mirrored) == true && congruent_triangles({at(0, 0), at(28, 0), at(10, 24)}, t0) == false && similar_triangles(t0, equal) == false && similar_triangles(t0, flat) == kDomain, "relations");
               })
@@ -77,8 +85,13 @@ auto main() -> int {
                   using enum TriangleCircle;
                   t.expect(triangle_circle(t0, circumcircle) == PlaneCircle{.centre = plane_point(q(7), q(33, 8)), .squared_radius = z(4225, 64)} && triangle_circle(t0, incircle) == PlaneCircle{.centre = at(6, 4), .squared_radius = z(16)} && triangle_circle(t0, nine_point_circle) == PlaneCircle{.centre = plane_point(q(6), q(63, 16)), .squared_radius = z(4225, 256)}, "three circles");
                   // Radii 84 / (s - a) = 14, 84 / (s - b) = 21 / 2 and 84 / (s - c) = 12.
-                  t.expect(triangle_circle(t0, excircle_a) == PlaneCircle{.centre = at(21, 14), .squared_radius = z(196)} && triangle_circle(t0, excircle_b)->squared_radius == z(441, 4) && triangle_circle(t0, excircle_c)->squared_radius == z(144) && triangle_circle(flat, incircle) == kDomain, "excircles");
-                  t.expect(side_of_line(*euler_line(t0), plane_point(q(7), q(33, 8))) == 0 && !euler_line(equal) && !euler_line(flat), "Euler's line");
+                  t.expect_that(zip_results(triangle_circle(t0, excircle_b), triangle_circle(t0, excircle_c)), [&](const auto& made) {
+                      const auto& [first, second] = made;
+                      return triangle_circle(t0, excircle_a) == PlaneCircle{.centre = at(21, 14), .squared_radius = z(196)} && first.squared_radius == z(441, 4) && second.squared_radius == z(144) && triangle_circle(flat, incircle) == kDomain;
+                  }, "excircles");
+                  t.expect_that(euler_line(t0), [&](const auto& value) {
+                      return side_of_line(value, plane_point(q(7), q(33, 8))) == 0 && !euler_line(equal) && !euler_line(flat);
+                  }, "Euler's line");
               })
         .run();
 }

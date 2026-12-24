@@ -31,7 +31,7 @@ namespace {
 }
 
 [[nodiscard]] auto rq(std::int64_t n, std::int64_t d) -> Rational {
-    return Rational::make(n, d).value();
+    return Rational::make(n, d).value_or(Rational::from_int(-987654321));
 }
 
 [[nodiscard]] auto vec(const std::vector<std::int64_t>& entries) -> std::vector<Rational> {

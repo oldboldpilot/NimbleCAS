@@ -17,12 +17,14 @@ import nimblecas.testing;
 
 using nimblecas::testing::TestContext;
 using nimblecas::testing::TestSuite;
+using nimblecas::Result;
+using nimblecas::zip_results;
 namespace fin = nimblecas::finance;
 namespace fi = nimblecas::fixedincome;
 
 namespace {
 
-[[nodiscard]] auto D(int y, int m, int d) -> fin::Date { return fin::Date::of(y, m, d).value(); }
+[[nodiscard]] auto D(int y, int m, int d) -> Result<fin::Date> { return fin::Date::of(y, m, d); }
 [[nodiscard]] auto close(double a, double b, double tol = 1e-7) -> bool { return std::abs(a - b) < tol; }
 
 }  // namespace
@@ -31,176 +33,186 @@ auto main() -> int {
     return TestSuite("nimblecas.fixedincome")
         .test("par bond, DV01/PV01 and effective duration match modified duration",
               [](TestContext& t) {
-                  const auto s = D(2020, 1, 1);
-                  const auto m = D(2030, 1, 1);
-                  const double c = 0.05;
-                  // Par bond: coupon == yield priced on a coupon date == 100.
-                  const auto price_r = fin::bond_price(s, m, c, c, 100.0, 2, fin::DayCount::thirty_360);
-                  t.expect(price_r.has_value(), "price has a value");
-                  if (!price_r) { return; }
-                  const auto price = *price_r;
-                  t.expect(close(price, 100.0, 1e-9), "par bond prices at 100");
-                  const auto mdur_r = fin::bond_mduration(s, m, c, c, 2, fin::DayCount::thirty_360);
-                  t.expect(mdur_r.has_value(), "mdur has a value");
-                  if (!mdur_r) { return; }
-                  const auto mdur = *mdur_r;
-                  const auto dv_r = fi::dv01(s, m, c, c, 100.0, 2, fin::DayCount::thirty_360);
-                  t.expect(dv_r.has_value(), "dv has a value");
-                  if (!dv_r) { return; }
-                  const auto dv = *dv_r;
-                  const auto pv_r = fi::pv01(s, m, c, c, 100.0, 2, fin::DayCount::thirty_360);
-                  t.expect(pv_r.has_value(), "pv has a value");
-                  if (!pv_r) { return; }
-                  const auto pv = *pv_r;
-                  // DV01/PV01 ≈ modified_duration * price * 1e-4.
-                  t.expect(close(dv, mdur * price * 1e-4, 5e-4), "DV01 ~ mdur*price*1e-4");
-                  t.expect(close(pv, mdur * price * 1e-4, 5e-4), "PV01 ~ mdur*price*1e-4");
-                  t.expect(dv > 0.0, "DV01 positive for an ordinary bond");
-                  const auto eff_r = fi::duration_from_price(s, m, c, c, 100.0, 2, fin::DayCount::thirty_360);
-                  t.expect(eff_r.has_value(), "eff has a value");
-                  if (!eff_r) { return; }
-                  const auto eff = *eff_r;
-                  t.expect(close(eff, mdur, 1e-3), "effective duration ~ modified duration");
+                  t.with(zip_results(D(2020, 1, 1), D(2030, 1, 1)), "D gives a value", [&](const auto& made) {
+                      const auto& [s, m] = made;
+                      const double c = 0.05;
+                      // Par bond: coupon == yield priced on a coupon date == 100.
+                      const auto price_r = fin::bond_price(s, m, c, c, 100.0, 2, fin::DayCount::thirty_360);
+                      t.expect(price_r.has_value(), "price has a value");
+                      if (!price_r) { return; }
+                      const auto price = *price_r;
+                      t.expect(close(price, 100.0, 1e-9), "par bond prices at 100");
+                      const auto mdur_r = fin::bond_mduration(s, m, c, c, 2, fin::DayCount::thirty_360);
+                      t.expect(mdur_r.has_value(), "mdur has a value");
+                      if (!mdur_r) { return; }
+                      const auto mdur = *mdur_r;
+                      const auto dv_r = fi::dv01(s, m, c, c, 100.0, 2, fin::DayCount::thirty_360);
+                      t.expect(dv_r.has_value(), "dv has a value");
+                      if (!dv_r) { return; }
+                      const auto dv = *dv_r;
+                      const auto pv_r = fi::pv01(s, m, c, c, 100.0, 2, fin::DayCount::thirty_360);
+                      t.expect(pv_r.has_value(), "pv has a value");
+                      if (!pv_r) { return; }
+                      const auto pv = *pv_r;
+                      // DV01/PV01 ≈ modified_duration * price * 1e-4.
+                      t.expect(close(dv, mdur * price * 1e-4, 5e-4), "DV01 ~ mdur*price*1e-4");
+                      t.expect(close(pv, mdur * price * 1e-4, 5e-4), "PV01 ~ mdur*price*1e-4");
+                      t.expect(dv > 0.0, "DV01 positive for an ordinary bond");
+                      const auto eff_r = fi::duration_from_price(s, m, c, c, 100.0, 2, fin::DayCount::thirty_360);
+                      t.expect(eff_r.has_value(), "eff has a value");
+                      if (!eff_r) { return; }
+                      const auto eff = *eff_r;
+                      t.expect(close(eff, mdur, 1e-3), "effective duration ~ modified duration");
+                  });
               })
         .test("cfdates / cfamounts schedule",
               [](TestContext& t) {
-                  const auto s = D(2020, 1, 1);
-                  const auto m = D(2022, 1, 1);
-                  const auto dates_r = fi::cfdates(s, m, 2);
-                  t.expect(dates_r.has_value(), "dates has a value");
-                  if (!dates_r) { return; }
-                  const auto dates = *dates_r;
-                  t.expect(dates.size() == 4, "semiannual 2y schedule has 4 payment dates");
-                  t.expect(fin::coupon_num(s, m, 2) == 4, "matches COUPNUM");
-                  t.expect(dates.back() == m, "last payment is at maturity");
-                  const auto cf_r = fi::cfamounts(s, m, 0.06, 2, fin::DayCount::thirty_360, 100.0);
-                  t.expect(cf_r.has_value(), "cf has a value");
-                  if (!cf_r) { return; }
-                  const auto cf = *cf_r;
-                  t.expect(cf.amounts.size() == 4 && cf.dates.size() == 4, "4 parallel cashflows");
-                  t.expect(close(cf.amounts[0], 3.0) && close(cf.amounts[1], 3.0), "regular coupon == 3");
-                  t.expect(close(cf.amounts.back(), 103.0), "final = coupon + redemption");
-                  double sum = 0.0;
-                  for (const double a : cf.amounts) { sum += a; }
-                  t.expect(close(sum, 112.0), "total cashflow == 4*3 + 100");
-                  // Short first stub: an issue mid-period prorates the first coupon below the regular.
-                  const auto stub_r = fi::cfamounts(s, m, 0.06, 2, fin::DayCount::thirty_360, 100.0, 100.0,
-                                            D(2020, 5, 1));
-                  t.expect(stub_r.has_value(), "stub has a value");
-                  if (!stub_r) { return; }
-                  const auto stub = *stub_r;
-                  t.expect(stub.amounts[0] < 3.0 && stub.amounts[0] > 0.0, "short stub coupon < regular");
+                  t.with(zip_results(D(2020, 1, 1), D(2022, 1, 1)), "D gives a value", [&](const auto& made) {
+                      const auto& [s, m] = made;
+                      const auto dates_r = fi::cfdates(s, m, 2);
+                      t.expect(dates_r.has_value(), "dates has a value");
+                      if (!dates_r) { return; }
+                      const auto dates = *dates_r;
+                      t.expect(dates.size() == 4, "semiannual 2y schedule has 4 payment dates");
+                      t.expect(fin::coupon_num(s, m, 2) == 4, "matches COUPNUM");
+                      t.expect(dates.back() == m, "last payment is at maturity");
+                      const auto cf_r = fi::cfamounts(s, m, 0.06, 2, fin::DayCount::thirty_360, 100.0);
+                      t.expect(cf_r.has_value(), "cf has a value");
+                      if (!cf_r) { return; }
+                      const auto cf = *cf_r;
+                      t.expect(cf.amounts.size() == 4 && cf.dates.size() == 4, "4 parallel cashflows");
+                      t.expect(close(cf.amounts[0], 3.0) && close(cf.amounts[1], 3.0), "regular coupon == 3");
+                      t.expect(close(cf.amounts.back(), 103.0), "final = coupon + redemption");
+                      double sum = 0.0;
+                      for (const double a : cf.amounts) { sum += a; }
+                      t.expect(close(sum, 112.0), "total cashflow == 4*3 + 100");
+                      // Short first stub: an issue mid-period prorates the first coupon below the regular.
+                      t.with(D(2020, 5, 1), "D gives a value", [&](const auto& value) {
+                          const auto stub_r = fi::cfamounts(s, m, 0.06, 2, fin::DayCount::thirty_360, 100.0, 100.0,
+                                                    value);
+                          t.expect(stub_r.has_value(), "stub has a value");
+                          if (!stub_r) { return; }
+                          const auto stub = *stub_r;
+                          t.expect(stub.amounts[0] < 3.0 && stub.amounts[0] > 0.0, "short stub coupon < regular");
+                      });
+                  });
               })
         .test("coupon-date functions (exact integer days)",
               [](TestContext& t) {
-                  const auto s = D(2020, 3, 15);
-                  const auto m = D(2025, 1, 1);
-                  t.expect(fi::coup_pcd(s, m, 2) == D(2020, 1, 1), "COUPPCD == 2020-01-01");
-                  t.expect(fi::coup_ncd(s, m, 2) == D(2020, 7, 1), "COUPNCD == 2020-07-01");
-                  const auto bs_r = fi::coup_days_bs(s, m, 2, fin::DayCount::thirty_360);
-                  t.expect(bs_r.has_value(), "bs has a value");
-                  if (!bs_r) { return; }
-                  const auto bs = *bs_r;
-                  const auto nc_r = fi::coup_days_nc(s, m, 2, fin::DayCount::thirty_360);
-                  t.expect(nc_r.has_value(), "nc has a value");
-                  if (!nc_r) { return; }
-                  const auto nc = *nc_r;
-                  const auto full_r = fi::coup_days(s, m, 2, fin::DayCount::thirty_360);
-                  t.expect(full_r.has_value(), "full has a value");
-                  if (!full_r) { return; }
-                  const auto full = *full_r;
-                  t.expect(full == 180, "COUPDAYS 30/360 semiannual == 180");
-                  t.expect(bs == 74, "COUPDAYBS == 74");
-                  t.expect(nc == 106, "COUPDAYSNC == 106");
-                  t.expect(bs + nc == full, "days_bs + days_nc == days");
-                  // Actual/365 reports true calendar days for the period around settlement.
-                  const auto full_act_r = fi::coup_days(s, m, 2, fin::DayCount::actual_365);
-                  t.expect(full_act_r.has_value(), "full_act has a value");
-                  if (!full_act_r) { return; }
-                  const auto full_act = *full_act_r;
-                  t.expect(full_act == D(2020, 7, 1).serial - D(2020, 1, 1).serial,
-                           "COUPDAYS actual == calendar days");
+                  t.with(zip_results(D(2020, 3, 15), D(2025, 1, 1)), "D gives a value", [&](const auto& made) {
+                      const auto& [s, m] = made;
+                      t.expect_that(D(2020, 1, 1), [&](const auto& value) { return fi::coup_pcd(s, m, 2) == value; }, "COUPPCD == 2020-01-01");
+                      t.expect_that(D(2020, 7, 1), [&](const auto& value) { return fi::coup_ncd(s, m, 2) == value; }, "COUPNCD == 2020-07-01");
+                      const auto bs_r = fi::coup_days_bs(s, m, 2, fin::DayCount::thirty_360);
+                      t.expect(bs_r.has_value(), "bs has a value");
+                      if (!bs_r) { return; }
+                      const auto bs = *bs_r;
+                      const auto nc_r = fi::coup_days_nc(s, m, 2, fin::DayCount::thirty_360);
+                      t.expect(nc_r.has_value(), "nc has a value");
+                      if (!nc_r) { return; }
+                      const auto nc = *nc_r;
+                      const auto full_r = fi::coup_days(s, m, 2, fin::DayCount::thirty_360);
+                      t.expect(full_r.has_value(), "full has a value");
+                      if (!full_r) { return; }
+                      const auto full = *full_r;
+                      t.expect(full == 180, "COUPDAYS 30/360 semiannual == 180");
+                      t.expect(bs == 74, "COUPDAYBS == 74");
+                      t.expect(nc == 106, "COUPDAYSNC == 106");
+                      t.expect(bs + nc == full, "days_bs + days_nc == days");
+                      // Actual/365 reports true calendar days for the period around settlement.
+                      const auto full_act_r = fi::coup_days(s, m, 2, fin::DayCount::actual_365);
+                      t.expect(full_act_r.has_value(), "full_act has a value");
+                      if (!full_act_r) { return; }
+                      const auto full_act = *full_act_r;
+                      t.expect_that(zip_results(D(2020, 7, 1), D(2020, 1, 1)), [&](const auto& made) {
+                          const auto& [first, second] = made;
+                          return full_act == first.serial - second.serial;
+                      }, "COUPDAYS actual == calendar days");
+                  });
               })
         .test("ODDFPRICE with a regular first period equals the standard bond price",
               [](TestContext& t) {
-                  const auto s = D(2020, 4, 1);
-                  const auto m = D(2025, 1, 1);
-                  const auto issue = D(2020, 1, 1);         // == first_coupon - one period (regular)
-                  const auto first = D(2020, 7, 1);
-                  const auto std_price_r = fin::bond_price(s, m, 0.06, 0.05, 100.0, 2, fin::DayCount::thirty_360);
-                  t.expect(std_price_r.has_value(), "std_price has a value");
-                  if (!std_price_r) { return; }
-                  const auto std_price = *std_price_r;
-                  const auto oddf_r = fi::odd_first_price(s, m, issue, first, 0.06, 0.05, 100.0, 2,
-                                          fin::DayCount::thirty_360);
-                  t.expect(oddf_r.has_value(), "oddf has a value");
-                  if (!oddf_r) { return; }
-                  const auto oddf = *oddf_r;
-                  t.expect(close(oddf, std_price, 1e-6), "ODDFPRICE(regular stub) == bond_price");
-                  // Odd (short) first stub round-trips through ODDFYIELD.
-                  const auto issue2 = D(2020, 3, 1);        // 4-month short stub to first coupon
-                  const auto p_r = fi::odd_first_price(s, m, issue2, first, 0.06, 0.05, 100.0, 2,
-                                                       fin::DayCount::thirty_360);
-                  t.expect(p_r.has_value(), "p has a value");
-                  if (!p_r) { return; }
-                  const auto p = *p_r;
-                  const auto y_r = fi::odd_first_yield(s, m, issue2, first, 0.06, p, 100.0, 2,
-                                                       fin::DayCount::thirty_360);
-                  t.expect(y_r.has_value(), "y has a value");
-                  if (!y_r) { return; }
-                  const auto y = *y_r;
-                  t.expect(close(y, 0.05, 1e-7), "ODDFYIELD inverts ODDFPRICE");
+                  t.with(zip_results(D(2020, 4, 1), D(2025, 1, 1), D(2020, 1, 1)), "D gives a value", [&](const auto& made) {  // == first_coupon - one period (regular)
+                      const auto& [s, m, issue] = made;
+                      t.with(D(2020, 7, 1), "D gives a value", [&](const auto& first) {
+                          const auto std_price_r = fin::bond_price(s, m, 0.06, 0.05, 100.0, 2, fin::DayCount::thirty_360);
+                          t.expect(std_price_r.has_value(), "std_price has a value");
+                          if (!std_price_r) { return; }
+                          const auto std_price = *std_price_r;
+                          const auto oddf_r = fi::odd_first_price(s, m, issue, first, 0.06, 0.05, 100.0, 2,
+                                                  fin::DayCount::thirty_360);
+                          t.expect(oddf_r.has_value(), "oddf has a value");
+                          if (!oddf_r) { return; }
+                          const auto oddf = *oddf_r;
+                          t.expect(close(oddf, std_price, 1e-6), "ODDFPRICE(regular stub) == bond_price");
+                          // Odd (short) first stub round-trips through ODDFYIELD.
+                          t.with(D(2020, 3, 1), "D gives a value", [&](const auto& issue2) {  // 4-month short stub to first coupon
+                              const auto p_r = fi::odd_first_price(s, m, issue2, first, 0.06, 0.05, 100.0, 2,
+                                                                   fin::DayCount::thirty_360);
+                              t.expect(p_r.has_value(), "p has a value");
+                              if (!p_r) { return; }
+                              const auto p = *p_r;
+                              const auto y_r = fi::odd_first_yield(s, m, issue2, first, 0.06, p, 100.0, 2,
+                                                                   fin::DayCount::thirty_360);
+                              t.expect(y_r.has_value(), "y has a value");
+                              if (!y_r) { return; }
+                              const auto y = *y_r;
+                              t.expect(close(y, 0.05, 1e-7), "ODDFYIELD inverts ODDFPRICE");
+                          });
+                      });
+                  });
               })
         .test("ODDLPRICE with a regular last period equals the standard bond price",
               [](TestContext& t) {
-                  const auto s = D(2020, 4, 1);
-                  const auto m = D(2025, 1, 1);
-                  const auto last_int = D(2024, 7, 1);      // == maturity - one period (regular last)
-                  const auto std_price_r = fin::bond_price(s, m, 0.06, 0.05, 100.0, 2, fin::DayCount::thirty_360);
-                  t.expect(std_price_r.has_value(), "std_price has a value");
-                  if (!std_price_r) { return; }
-                  const auto std_price = *std_price_r;
-                  const auto oddl_r = fi::odd_last_price(s, m, last_int, 0.06, 0.05, 100.0, 2,
-                                                         fin::DayCount::thirty_360);
-                  t.expect(oddl_r.has_value(), "oddl has a value");
-                  if (!oddl_r) { return; }
-                  const auto oddl = *oddl_r;
-                  t.expect(close(oddl, std_price, 1e-6), "ODDLPRICE(regular stub) == bond_price");
-                  // Odd (short) last stub round-trips through ODDLYIELD.
-                  const auto m2 = D(2025, 4, 1);
-                  const auto last2 = D(2025, 1, 1);          // 3-month final stub
-                  const auto p_r = fi::odd_last_price(s, m2, last2, 0.06, 0.05, 100.0, 2,
-                                                      fin::DayCount::thirty_360);
-                  t.expect(p_r.has_value(), "p has a value");
-                  if (!p_r) { return; }
-                  const auto p = *p_r;
-                  const auto y_r = fi::odd_last_yield(s, m2, last2, 0.06, p, 100.0, 2,
-                                                      fin::DayCount::thirty_360);
-                  t.expect(y_r.has_value(), "y has a value");
-                  if (!y_r) { return; }
-                  const auto y = *y_r;
-                  t.expect(close(y, 0.05, 1e-7), "ODDLYIELD inverts ODDLPRICE");
+                  t.with(zip_results(D(2020, 4, 1), D(2025, 1, 1), D(2024, 7, 1)), "D gives a value", [&](const auto& made) {  // == maturity - one period (regular last)
+                      const auto& [s, m, last_int] = made;
+                      const auto std_price_r = fin::bond_price(s, m, 0.06, 0.05, 100.0, 2, fin::DayCount::thirty_360);
+                      t.expect(std_price_r.has_value(), "std_price has a value");
+                      if (!std_price_r) { return; }
+                      const auto std_price = *std_price_r;
+                      const auto oddl_r = fi::odd_last_price(s, m, last_int, 0.06, 0.05, 100.0, 2,
+                                                             fin::DayCount::thirty_360);
+                      t.expect(oddl_r.has_value(), "oddl has a value");
+                      if (!oddl_r) { return; }
+                      const auto oddl = *oddl_r;
+                      t.expect(close(oddl, std_price, 1e-6), "ODDLPRICE(regular stub) == bond_price");
+                      // Odd (short) last stub round-trips through ODDLYIELD.
+                      t.with(zip_results(D(2025, 4, 1), D(2025, 1, 1)), "D gives a value", [&](const auto& made) {  // 3-month final stub
+                          const auto& [m2, last2] = made;
+                          const auto p_r = fi::odd_last_price(s, m2, last2, 0.06, 0.05, 100.0, 2,
+                                                              fin::DayCount::thirty_360);
+                          t.expect(p_r.has_value(), "p has a value");
+                          if (!p_r) { return; }
+                          const auto p = *p_r;
+                          const auto y_r = fi::odd_last_yield(s, m2, last2, 0.06, p, 100.0, 2,
+                                                              fin::DayCount::thirty_360);
+                          t.expect(y_r.has_value(), "y has a value");
+                          if (!y_r) { return; }
+                          const auto y = *y_r;
+                          t.expect(close(y, 0.05, 1e-7), "ODDLYIELD inverts ODDLPRICE");
+                      });
+                  });
               })
         .test("maturity-paying securities: PRICEMAT / YIELDMAT / ACCRINTM",
               [](TestContext& t) {
-                  const auto issue = D(2020, 1, 1);
-                  const auto s = D(2020, 7, 1);
-                  const auto m = D(2021, 1, 1);
-                  const auto price_r = fi::price_mat(s, m, issue, 0.05, 0.06, fin::DayCount::thirty_360);
-                  t.expect(price_r.has_value(), "price has a value");
-                  if (!price_r) { return; }
-                  const auto price = *price_r;
-                  t.expect(close(price, 99.44174757, 1e-6), "PRICEMAT hand value");
-                  const auto y_r = fi::yield_mat(s, m, issue, 0.05, price, fin::DayCount::thirty_360);
-                  t.expect(y_r.has_value(), "y has a value");
-                  if (!y_r) { return; }
-                  const auto y = *y_r;
-                  t.expect(close(y, 0.06, 1e-9), "YIELDMAT inverts PRICEMAT");
-                  const auto ai_r = fi::accrint_mat(issue, s, 0.05, fin::DayCount::thirty_360);
-                  t.expect(ai_r.has_value(), "ai has a value");
-                  if (!ai_r) { return; }
-                  const auto ai = *ai_r;
-                  t.expect(close(ai, 2.5), "ACCRINTM == 100*rate*yearfrac == 2.5");
+                  t.with(zip_results(D(2020, 1, 1), D(2020, 7, 1), D(2021, 1, 1)), "D gives a value", [&](const auto& made) {
+                      const auto& [issue, s, m] = made;
+                      const auto price_r = fi::price_mat(s, m, issue, 0.05, 0.06, fin::DayCount::thirty_360);
+                      t.expect(price_r.has_value(), "price has a value");
+                      if (!price_r) { return; }
+                      const auto price = *price_r;
+                      t.expect(close(price, 99.44174757, 1e-6), "PRICEMAT hand value");
+                      const auto y_r = fi::yield_mat(s, m, issue, 0.05, price, fin::DayCount::thirty_360);
+                      t.expect(y_r.has_value(), "y has a value");
+                      if (!y_r) { return; }
+                      const auto y = *y_r;
+                      t.expect(close(y, 0.06, 1e-9), "YIELDMAT inverts PRICEMAT");
+                      const auto ai_r = fi::accrint_mat(issue, s, 0.05, fin::DayCount::thirty_360);
+                      t.expect(ai_r.has_value(), "ai has a value");
+                      if (!ai_r) { return; }
+                      const auto ai = *ai_r;
+                      t.expect(close(ai, 2.5), "ACCRINTM == 100*rate*yearfrac == 2.5");
+                  });
               })
         .test("z-spread against the bond's own flat curve is ~0, and key-rate durations sum",
               [](TestContext& t) {
@@ -314,14 +326,14 @@ auto main() -> int {
               [](TestContext& t) {
                   // A deeply negative yield drives 1 + yield*t_to_maturity <= 0; the old code
                   // returned a large negative "price" as a valid value. It must now be refused.
-                  const auto s = D(2020, 6, 1);
-                  const auto m = D(2021, 1, 1);
-                  const auto iss = D(2020, 1, 1);
-                  const auto bad = fi::price_mat(s, m, iss, 0.06, -3.0, fin::DayCount::thirty_360);
-                  t.expect(!bad.has_value(), "price_mat(den <= 0) -> error, not a negative price");
-                  // A normal yield still prices fine.
-                  const auto ok = fi::price_mat(s, m, iss, 0.06, 0.05, fin::DayCount::thirty_360);
-                  t.expect(ok.has_value() && ok.value() > 0.0, "price_mat(normal yield) prices > 0");
+                  t.with(zip_results(D(2020, 6, 1), D(2021, 1, 1), D(2020, 1, 1)), "D gives a value", [&](const auto& made) {
+                      const auto& [s, m, iss] = made;
+                      const auto bad = fi::price_mat(s, m, iss, 0.06, -3.0, fin::DayCount::thirty_360);
+                      t.expect(!bad.has_value(), "price_mat(den <= 0) -> error, not a negative price");
+                      // A normal yield still prices fine.
+                      const auto ok = fi::price_mat(s, m, iss, 0.06, 0.05, fin::DayCount::thirty_360);
+                      t.expect_that(ok, [&](const auto& value) { return value > 0.0; }, "price_mat(normal yield) prices > 0");
+                  });
               })
         .test("a_long_loan_at_a_high_rate_keeps_its_balance",
               [](TestContext& t) {

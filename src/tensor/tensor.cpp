@@ -699,18 +699,16 @@ auto einstein_tensor(const Metric& m) -> Result<ExprMatrix> {
             return ricci_numerators(m, c).and_then([&](auto ricci) -> Result<ExprMatrix> {
                 return scalar_numerator(c, ricci).and_then([&](auto s) -> Result<ExprMatrix> {
                     // G = (2 det N - S g) / (8 det^3).
-                    for (auto&& [row, metric_row] : std::views::zip(ricci, m.g)) {
-                        for (auto&& [entry, g] : std::views::zip(row, metric_row)) {
-                            auto value = simp_to_fixed_point(
+                    return try_for_each(std::views::zip(ricci, m.g), [&](auto rows) {
+                        auto& [row, metric_row] = rows;
+                        return try_for_each(std::views::zip(row, metric_row), [&](auto entries) {
+                            auto& [entry, g] = entries;
+                            return simp_to_fixed_point(
                                 Expr::sum({Expr::product({Expr::integer(2), c.det, entry}),
-                                           Expr::product({Expr::integer(-1), s, g})}));
-                            if (!value) {
-                                return make_error<ExprMatrix>(value.error());
-                            }
-                            entry = over(*value, c.det, 3, fraction(1, 8));
-                        }
-                    }
-                    return ricci;
+                                           Expr::product({Expr::integer(-1), s, g})}))
+                                .transform([&](const Expr& value) { entry = over(value, c.det, 3, fraction(1, 8)); });
+                        });
+                    }).transform([&] { return ricci; });
                 });
             });
         }

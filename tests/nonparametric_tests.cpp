@@ -20,8 +20,8 @@ namespace {
 
 using Values = std::vector<double>;
 
-auto close(double a, double b, double tolerance = 1e-9) -> bool {
-    return std::abs(a - b) <= tolerance * std::abs(b);
+auto close(const Result<double>& a, double b, double tolerance = 1e-9) -> bool {
+    return a.transform([&](double value) { return std::abs(value - b) <= tolerance * std::abs(b); }).value_or(false);
 }
 
 auto is(TestContext& t, const Result<RankTest>& r, double statistic, double p,
@@ -89,15 +89,15 @@ auto main() -> int {
                      "kruskal");
                   is(t, kruskal_wallis({{1, 2, 3}, {4, 5}, {6, 7}}), 5.357142857142854,
                      0.02857142857142857, "kruskal exact");
-                  const auto b = RealMatrix::from_rows({{31, 27, 24},
+                  t.with(RealMatrix::from_rows({{31, 27, 24},
                                                         {31, 28, 18},
                                                         {45, 29, 46},
                                                         {21, 18, 48},
                                                         {42, 36, 24},
-                                                        {32, 17, 40}})
-                                     .value();
-                  is(t, friedman(b, asymptotic), 3.0, 0.22313016014842982, "friedman");
-                  is(t, friedman(b), 3.0, 0.25218621399176955, "friedman exact");
+                                                        {32, 17, 40}}), "from_rows gives a value", [&](const auto& b) {
+                      is(t, friedman(b, asymptotic), 3.0, 0.22313016014842982, "friedman");
+                      is(t, friedman(b), 3.0, 0.25218621399176955, "friedman exact");
+                  });
               })
         .test("runs",
               [](TestContext& t) {
@@ -282,41 +282,47 @@ auto main() -> int {
                                                     Alternative::two_sided, 2000, 7);
                   const auto exact = permutation_test(kX, kY, mean_difference,
                                                       Alternative::two_sided, 100000);
-                  t.expect(one && !one->exact && one->p_value == two->p_value, "reproducible");
-                  t.expect(exact && exact->exact && exact->permutations == 48620 &&
-                               std::abs(exact->p_value - one->p_value) < 0.03,
-                           "Monte Carlo near exact");
+                  t.with(one, "reproducible", [&](const auto& one_value) {
+                      t.expect(!one_value.exact && one_value.p_value == two->p_value, "reproducible");
+                      t.expect(exact && exact->exact && exact->permutations == 48620 &&
+                                   std::abs(exact->p_value - one_value.p_value) < 0.03,
+                               "Monte Carlo near exact");
+                  });
                   const Statistic mean = [](std::span<const double> v) {
-                      return real_mean(v).value();
+                      return real_mean(v).value_or(std::nan(""));
                   };
                   const auto b = bootstrap_interval(kZ, mean, 11);
                   const auto again = bootstrap_interval(kZ, mean, 11);
                   t.expect(b && again && b->lower == again->lower && b->upper == again->upper,
                            "reproducible bootstrap");
                   // The standard error of a mean is s sqrt((n-1)/n) / sqrt(n).
-                  const double se = std::sqrt(real_variance(kZ, 0).value() / 20.0);
-                  t.expect(b && std::abs(b->standard_error - se) < 0.03 * se, "standard error");
-                  const auto pct =
-                      bootstrap_interval(kZ, mean, 11, 0.95, BootstrapMethod::percentile);
-                  const auto basic =
-                      bootstrap_interval(kZ, mean, 11, 0.95, BootstrapMethod::basic);
-                  t.expect(pct && basic &&
-                               close(basic->lower, 2 * pct->estimate - pct->upper) &&
-                               close(basic->upper, 2 * pct->estimate - pct->lower),
-                           "basic reflects percentile");
-                  t.expect(pct && std::abs(pct->lower - (pct->estimate - 1.96 * se)) < 0.25 * se,
-                           "near the normal interval");
+                  t.with(real_variance(kZ, 0), "real_variance gives a value", [&](const auto& value) {
+                      const double se = std::sqrt(value / 20.0);
+                      t.expect(b && std::abs(b->standard_error - se) < 0.03 * se, "standard error");
+                      const auto pct =
+                          bootstrap_interval(kZ, mean, 11, 0.95, BootstrapMethod::percentile);
+                      const auto basic =
+                          bootstrap_interval(kZ, mean, 11, 0.95, BootstrapMethod::basic);
+                      t.expect(pct && basic &&
+                                   close(basic->lower, 2 * pct->estimate - pct->upper) &&
+                                   close(basic->upper, 2 * pct->estimate - pct->lower),
+                               "basic reflects percentile");
+                      t.expect(pct && std::abs(pct->lower - (pct->estimate - 1.96 * se)) < 0.25 * se,
+                               "near the normal interval");
+                  });
               })
         .test("density_and_distribution",
               [](TestContext& t) {
                   const Values x{1, 2, 3, 4, 10};
-                  const double sd = std::sqrt(real_variance(x).value());
-                  const auto h = kernel_bandwidth(x, BandwidthRule::silverman);
-                  t.expect(h && close(*h, 0.9 * std::min(sd, 2.0 / 1.34) * std::pow(5.0, -0.2)),
-                           "silverman");
-                  t.expect(close(*kernel_bandwidth(x, BandwidthRule::scott),
-                                 sd * std::pow(5.0, -0.2)),
-                           "scott");
+                  t.with(real_variance(x), "real_variance gives a value", [&](const auto& value) {
+                      const double sd = std::sqrt(value);
+                      const auto h = kernel_bandwidth(x, BandwidthRule::silverman);
+                      t.expect(h && close(*h, 0.9 * std::min(sd, 2.0 / 1.34) * std::pow(5.0, -0.2)),
+                               "silverman");
+                      t.expect(close(kernel_bandwidth(x, BandwidthRule::scott),
+                                     sd * std::pow(5.0, -0.2)),
+                               "scott");
+                  });
                   const auto f = kernel_density(Values{0.0}, Values{0.0, 1.0}, 2.0);
                   const double peak = 1.0 / (2.0 * std::sqrt(2.0 * std::numbers::pi));
                   t.expect(f && close((*f)[0], peak) && close((*f)[1], peak * std::exp(-0.125)),

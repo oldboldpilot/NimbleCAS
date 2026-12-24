@@ -94,10 +94,10 @@ auto rotation(TestContext& t) -> void {
 }
 
 auto order(TestContext& t) -> void {
-    t.expect(sharkovskii_precedes(3, 5).value() && sharkovskii_precedes(5, 6).value() &&
-                 sharkovskii_precedes(6, 12).value() && sharkovskii_precedes(12, 8).value() &&
-                 sharkovskii_precedes(8, 4).value() && sharkovskii_precedes(2, 1).value() &&
-                 !sharkovskii_precedes(4, 3).value() && !sharkovskii_precedes(7, 7).value(),
+    t.expect(sharkovskii_precedes(3, 5) == true && sharkovskii_precedes(5, 6) == true &&
+                 sharkovskii_precedes(6, 12) == true && sharkovskii_precedes(12, 8) == true &&
+                 sharkovskii_precedes(8, 4) == true && sharkovskii_precedes(2, 1) == true &&
+                 sharkovskii_precedes(4, 3) == false && sharkovskii_precedes(7, 7) == false,
              "order");
     const auto forced = sharkovskii_forced(6, 12);
     t.expect(forced && *forced == std::vector<std::uint64_t>({1, 2, 4, 6, 8, 10, 12}), "period 6 forces");

@@ -18,7 +18,10 @@ using testing::TestSuite;
 
 namespace {
 
-auto q(std::int64_t n, std::int64_t d = 1) -> Rational { return Rational::make(n, d).value(); }
+// The fallback is no right answer, so a check that meets it fails.
+auto matrix_of_rows(std::vector<std::vector<Rational>> rows) -> Matrix { return Matrix::from_rows(std::move(rows)).value_or(Matrix::zero(0, 0)); }
+
+auto q(std::int64_t n, std::int64_t d = 1) -> Rational { return Rational::make(n, d).value_or(Rational::from_int(-987654321)); }
 auto v(std::initializer_list<std::int64_t> numbers) -> RationalVector { return numbers | std::views::transform(Rational::from_int) | std::ranges::to<RationalVector>(); }
 auto is(const Result<std::optional<Expr>>& r, std::string_view want) -> bool {
     return r && *r && real_form(**r) == parse(want).and_then([](const Expr& e) { return real_form(e); });
@@ -54,15 +57,15 @@ auto polytopes(TestContext& t) -> void {
 }
 
 auto round_bodies(TestContext& t) -> void {
-    const QuadricBody ellipse{Matrix::from_rows({v({2, 1}), v({1, 3})}).value()};
+    const QuadricBody ellipse{matrix_of_rows({v({2, 1}), v({1, 3})})};
     t.expect(is(minkowski_gauge(ellipse, v({1, 1})), "sqrt(7)") && is(support_value(ellipse, v({1, 1})), "sqrt(3/5)"), "an ellipse");
     t.expect(is(minkowski_gauge(NormBall{3, q(3)}, v({3, -4, 5})), "6"), "the 3-norm");
     t.expect(is(support_value(NormBall{2, q(3)}, v({1, 1})), "2^(2/3)"), "its dual, the 3/2-norm");
     t.expect(is(minkowski_gauge(NormBall{2, std::nullopt}, v({3, -4})), "4") && is(support_value(NormBall{2, std::nullopt}, v({3, -4})), "7"), "the maximum norm");
     t.expect(is(minkowski_gauge(NormBall{2, q(2)}, v({3, -4})), "5") && is(minkowski_gauge(NormBall{2, q(3)}, v({0, 0})), "0"), "Euclid's norm, and 0");
     const auto refused = [](const ConvexBody& b, const RationalVector& x) { return minkowski_gauge(b, x).error_or(MathError::overflow) == MathError::domain_error; };
-    t.expect(refused(NormBall{2, q(1, 2)}, v({1, 1})) && refused(QuadricBody{Matrix::from_rows({v({1, 2}), v({2, 1})}).value()}, v({1, 1})) &&
-                 refused(QuadricBody{Matrix::from_rows({v({2, 1}), v({0, 2})}).value()}, v({1, 1})) && refused(kCube, v({1, 1})) && refused(HalfSpaces{{v({1})}, v({-1})}, v({1})) &&
+    t.expect(refused(NormBall{2, q(1, 2)}, v({1, 1})) && refused(QuadricBody{matrix_of_rows({v({1, 2}), v({2, 1})})}, v({1, 1})) &&
+                 refused(QuadricBody{matrix_of_rows({v({2, 1}), v({0, 2})})}, v({1, 1})) && refused(kCube, v({1, 1})) && refused(HalfSpaces{{v({1})}, v({-1})}, v({1})) &&
                  refused(PointHull{{v({1}), v({1, 2})}}, v({1})),
              "no convex body");
 }

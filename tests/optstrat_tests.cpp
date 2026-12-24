@@ -115,12 +115,14 @@ auto main() -> int {
                   const auto market = OptionSpec{}.with_spot(100).with_strike(100).with_rate(0.05)
                                           .with_volatility(0.2).with_expiry(1.0);
                   // Long straddle delta == call delta (0.6368) + put delta (0.6368 − 1) == 0.2736.
-                  const auto g = long_straddle(100.0, 10.45, 5.57).aggregate_greeks(market).value();
-                  t.expect(close(g.delta, 0.27366, 1e-4), "straddle delta == N(d1) + (N(d1)−1)");
-                  t.expect(g.vega > 0.0, "long straddle is long vega");
+                  t.with(long_straddle(100.0, 10.45, 5.57).aggregate_greeks(market), "aggregate_greeks gives a value", [&](const auto& g) {
+                      t.expect(close(g.delta, 0.27366, 1e-4), "straddle delta == N(d1) + (N(d1)−1)");
+                      t.expect(g.vega > 0.0, "long straddle is long vega");
+                  });
                   // A short call's delta is negative.
-                  const auto gc = short_call(100.0, 10.45).aggregate_greeks(market).value();
-                  t.expect(gc.delta < 0.0, "short call delta < 0");
+                  t.with(short_call(100.0, 10.45).aggregate_greeks(market), "aggregate_greeks gives a value", [&](const auto& gc) {
+                      t.expect(gc.delta < 0.0, "short call delta < 0");
+                  });
               })
         .test("box spread locks the strike width; net premium is a debit",
               [](TestContext& t) {

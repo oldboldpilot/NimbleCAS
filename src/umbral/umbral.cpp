@@ -219,21 +219,16 @@ auto ShefferSequence::recognise(std::span<const BigRationalPoly> polynomials) ->
 }
 
 auto ShefferSequence::polynomials() const -> Result<std::vector<BigRationalPoly>> {
-    return generating_.rows().and_then([&](auto rows) -> Result<std::vector<BigRationalPoly>> {
+    return generating_.rows().and_then([&](auto rows) {
         // The coefficient of x^k is n! / k! times the entry of the array.
         const auto factorial = factorials(order());
-        std::vector<BigRationalPoly> out;
-        for (auto&& [row, up] : std::views::zip(rows, factorial)) {
-            for (auto&& [entry, down] : std::views::zip(row, factorial)) {
-                const auto scaled = entry.multiply(up).divide(down);
-                if (!scaled) {
-                    return make_error<std::vector<BigRationalPoly>>(scaled.error());
-                }
-                entry = *scaled;
-            }
-            out.push_back(BigRationalPoly::from_coeffs(std::move(row)));
-        }
-        return std::move(out);
+        return try_transform(std::views::zip(rows, factorial), [&](auto line) {
+            auto& [row, up] = line;
+            return try_for_each(std::views::zip(row, factorial), [&](auto pair) {
+                auto& [entry, down] = pair;
+                return entry.multiply(up).divide(down).transform(assign_to(entry));
+            }).transform([&] { return BigRationalPoly::from_coeffs(std::move(row)); });
+        });
     });
 }
 

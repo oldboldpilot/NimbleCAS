@@ -70,10 +70,11 @@ auto activities(std::uint64_t seed) -> fuzz::Verdict {
     if (!g) {
         return "no coefficients";
     }
-    const double excess = excess_gibbs(model, x).value();
-    const double mixing = mixing_gibbs(model, x).value();
+    const auto excess = excess_gibbs(model, x);
+    const auto mixing = mixing_gibbs(model, x);
+    if (!excess || !mixing) { return "excess_gibbs or mixing_gibbs gives an error"; }
     const double ideal = std::ranges::fold_left(x, 0.0, [](double sum, double v) { return sum + v * std::log(v); });
-    if (std::abs(excess + ideal - mixing) > 1e-12) {
+    if (std::abs(*excess + ideal - *mixing) > 1e-12) {
         return "the energy of mixing";
     }
     // log gamma_i - log gamma_j is the slope of G^E from j to i, and Gibbs-Duhem holds.
@@ -84,10 +85,14 @@ auto activities(std::uint64_t seed) -> fuzz::Verdict {
     Values down = x;
     down.front() -= h;
     down.back() += h;
-    const double slope = (excess_gibbs(model, up).value() - excess_gibbs(model, down).value()) / (2 * h);
+    const auto excess_gibbs_result = excess_gibbs(model, up);
+    const auto excess_gibbs_result_2 = excess_gibbs(model, down);
+    if (!excess_gibbs_result || !excess_gibbs_result_2) { return "excess_gibbs gives an error"; }
+    const double slope = (*excess_gibbs_result - *excess_gibbs_result_2) / (2 * h);
     const ActivityFunction f = [&](std::span<const double> at) { return log_activity_coefficients(model, at); };
-    const double defect = gibbs_duhem_defect(f, x, 0, n - 1, 1e-4).value();
-    return holds(std::abs(slope - (g->front() - g->back())) < 1e-6 && std::abs(defect) < 1e-4, std::format("Gibbs and Duhem: {} {}", slope - (g->front() - g->back()), defect));
+    const auto defect = gibbs_duhem_defect(f, x, 0, n - 1, 1e-4);
+    if (!defect) { return "gibbs_duhem_defect gives an error"; }
+    return holds(std::abs(slope - (g->front() - g->back())) < 1e-6 && std::abs(*defect) < 1e-4, std::format("Gibbs and Duhem: {} {}", slope - (g->front() - g->back()), *defect));
 }
 auto low_pressure(std::uint64_t seed) -> fuzz::Verdict {
     fuzz::Source s(seed);
@@ -101,8 +106,9 @@ auto low_pressure(std::uint64_t seed) -> fuzz::Verdict {
         return "bubble and dew";
     }
     // The first drop has this vapour above it.
-    const auto back = bubble_pressure(model, dew->liquid, saturation).value();
-    if (!near(back.pressure, dew->pressure, 1e-10) || !near(back.vapour.front(), z.front(), 1e-10)) {
+    const auto back = bubble_pressure(model, dew->liquid, saturation);
+    if (!back) { return "bubble_pressure gives an error"; }
+    if (!near(back->pressure, dew->pressure, 1e-10) || !near(back->vapour.front(), z.front(), 1e-10)) {
         return "the dew point";
     }
     const double pressure = dew->pressure + real(s, -0.2, 1.2) * (bubble->pressure - dew->pressure);
@@ -118,7 +124,9 @@ auto low_pressure(std::uint64_t seed) -> fuzz::Verdict {
     if (!split->two_phases) {
         return holds(split->vapour_fraction == (pressure > bubble->pressure ? 0 : 1) || !outside, "which phase");
     }
-    const Values p = partial(split->liquid, log_activity_coefficients(model, split->liquid).value(), saturation);
+    const auto log_activity_coefficients_result = log_activity_coefficients(model, split->liquid);
+    if (!log_activity_coefficients_result) { return "log_activity_coefficients gives an error"; }
+    const Values p = partial(split->liquid, *log_activity_coefficients_result, saturation);
     for (const auto& [zi, xi, yi, pi] : std::views::zip(z, split->liquid, split->vapour, p)) {
         if (std::abs(xi + split->vapour_fraction * (yi - xi) - zi) > 1e-10 || !near(yi * pressure, pi, 1e-9)) {
             return "balance and equilibrium";
@@ -161,14 +169,19 @@ auto azeotrope(std::uint64_t seed) -> fuzz::Verdict {
     }
     for (const double x : *places) {
         // There the bubble pressure has an extremum and the phases are equal.
-        const auto here = bubble_pressure(model, Values{x, 1 - x}, saturation).value();
-        if (std::abs(here.vapour.front() - x) > 1e-10) {
+        const auto here = bubble_pressure(model, Values{x, 1 - x}, saturation);
+        if (!here) { return "bubble_pressure gives an error"; }
+        if (std::abs(here->vapour.front() - x) > 1e-10) {
             return "equal phases";
         }
     }
     // One sign change at least when the ends differ in sign.
-    const double left = log_activity_coefficients(model, Values{0, 1})->front() + std::log(saturation.front() / saturation.back());
-    const double right = -log_activity_coefficients(model, Values{1, 0})->back() + std::log(saturation.front() / saturation.back());
+    const auto log_activity_coefficients_result = log_activity_coefficients(model, Values{0, 1});
+    if (!log_activity_coefficients_result) { return "log_activity_coefficients gives an error"; }
+    const double left = log_activity_coefficients_result->front() + std::log(saturation.front() / saturation.back());
+    const auto log_activity_coefficients_result_2 = log_activity_coefficients(model, Values{1, 0});
+    if (!log_activity_coefficients_result_2) { return "log_activity_coefficients gives an error"; }
+    const double right = -log_activity_coefficients_result_2->back() + std::log(saturation.front() / saturation.back());
     return holds(left * right >= 0 ? places->size() % 2 == 0 : places->size() % 2 == 1, "the number");
 }
 
@@ -205,8 +218,9 @@ auto fugacities(std::uint64_t seed) -> fuzz::Verdict {
         return "the properties";
     }
     if (n == 1) {
-        const auto pure = residual_properties(mixture.components.front(), t, p).value();
-        return holds(std::abs(pure.log_fugacity - here->log_fugacity.front()) < 1e-10 * (1 + std::abs(pure.log_fugacity)), "one component");
+        const auto pure = residual_properties(mixture.components.front(), t, p);
+        if (!pure) { return "residual_properties gives an error"; }
+        return holds(std::abs(pure->log_fugacity - here->log_fugacity.front()) < 1e-10 * (1 + std::abs(pure->log_fugacity)), "one component");
     }
     // sum x_i d log phi_i = 0 along the composition, in the same phase.
     const double h = 1e-5;
@@ -214,16 +228,17 @@ auto fugacities(std::uint64_t seed) -> fuzz::Verdict {
         Values y = x;
         y.front() -= step;
         y.back() += step;
-        return mixture_properties(mixture, y, t, p).value();
+        return mixture_properties(mixture, y, t, p);
     };
     const auto up = moved(h);
     const auto down = moved(-h);
-    if (!near(up.volume, down.volume, 1e-2)) {
+    if (!up || !down) { return "mixture_properties gives an error"; }
+    if (!near(up->volume, down->volume, 1e-2)) {
         return fuzz::skip();
     }
     double sum = 0;
     double size = 1;
-    for (const auto& [xi, a, b] : std::views::zip(x, up.log_fugacity, down.log_fugacity)) {
+    for (const auto& [xi, a, b] : std::views::zip(x, up->log_fugacity, down->log_fugacity)) {
         sum += xi * (a - b) / (2 * h);
         size += std::abs(a - b) / (2 * h);
     }
@@ -242,13 +257,15 @@ auto cubic_flash(std::uint64_t seed) -> fuzz::Verdict {
     }
     if (!split->two_phases) {
         // Trials near the pure components have no lower energy.
-        const auto feed = mixture_properties(mixture, z, t, p).value();
+        const auto feed = mixture_properties(mixture, z, t, p);
+        if (!feed) { return "mixture_properties gives an error"; }
         for (std::size_t i = 0; n > 1 && i < n; ++i) {
             Values w(n, 0.02 / static_cast<double>(n - 1));
             w.at(i) = 0.98;
-            const auto trial = mixture_properties(mixture, w, t, p).value();
+            const auto trial = mixture_properties(mixture, w, t, p);
+            if (!trial) { return "mixture_properties gives an error"; }
             double energy = 0;
-            for (const auto& [wi, zi, a, b] : std::views::zip(w, z, trial.log_fugacity, feed.log_fugacity)) {
+            for (const auto& [wi, zi, a, b] : std::views::zip(w, z, trial->log_fugacity, feed->log_fugacity)) {
                 energy += wi * (std::log(wi / zi) + a - b);
             }
             if (energy < -1e-9) {
@@ -257,12 +274,13 @@ auto cubic_flash(std::uint64_t seed) -> fuzz::Verdict {
         }
         return fuzz::pass();
     }
-    const auto liquid = mixture_properties(mixture, split->liquid, t, p).value();
-    const auto vapour = mixture_properties(mixture, split->vapour, t, p).value();
-    if (liquid.volume > vapour.volume) {
+    const auto liquid = mixture_properties(mixture, split->liquid, t, p);
+    const auto vapour = mixture_properties(mixture, split->vapour, t, p);
+    if (!liquid || !vapour) { return "mixture_properties gives an error"; }
+    if (liquid->volume > vapour->volume) {
         return "the denser phase";
     }
-    for (const auto& [zi, xi, yi, a, b] : std::views::zip(z, split->liquid, split->vapour, liquid.log_fugacity, vapour.log_fugacity)) {
+    for (const auto& [zi, xi, yi, a, b] : std::views::zip(z, split->liquid, split->vapour, liquid->log_fugacity, vapour->log_fugacity)) {
         if (std::abs(xi + split->vapour_fraction * (yi - xi) - zi) > 1e-9 || std::abs(std::log(xi / yi) + a - b) > 1e-6) {
             return "balance and equilibrium";
         }
@@ -399,10 +417,11 @@ auto one_reaction(std::uint64_t seed) -> fuzz::Verdict {
     return fuzz::pass();
 }
 auto constants(double g, double t0, double h, double t) -> fuzz::Verdict {
-    const double k = log_equilibrium_constant(g, t0).value();
+    const auto k = log_equilibrium_constant(g, t0);
+    if (!k) { return "log_equilibrium_constant gives an error"; }
     // With dG = dH - T dS both constant.
     const double entropy = (h - g) / t0;
-    return holds(std::abs(van_t_hoff(k, t0, h, t).value() - log_equilibrium_constant(h - t * entropy, t).value()) < 1e-10 * (1 + std::abs(g) + std::abs(h)) / 100, "van 't Hoff");
+    return zip_results(van_t_hoff(*k, t0, h, t), log_equilibrium_constant(h - t * entropy, t)).transform(unpacked([&](const auto& first, const auto& second) -> fuzz::Verdict { return holds(std::abs(first - second) < 1e-10 * (1 + std::abs(g) + std::abs(h)) / 100, "van 't Hoff"); })).value_or(fuzz::Verdict{"van_t_hoff or log_equilibrium_constant gives an error"});
 }
 auto hostile(double a, double b, std::uint64_t seed) -> fuzz::Verdict {
     fuzz::Source s(seed);

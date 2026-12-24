@@ -48,7 +48,7 @@ auto special_values(TestContext& t) -> void {
     near(t, klein_invariant({1.0, 2.0}), 287496.0 / 1728.0, "J(1 + 2i)");
     near(t, dedekind_eta({0.0, 1.0}), std::tgamma(0.25) / (2.0 * std::pow(std::numbers::pi, 0.75)), "eta(i)", 1e-15);
     // Near the triple zero exp(2 pi i / 3) the rounding of tau decides.
-    t.expect(std::abs(klein_invariant({-0.5, std::sqrt(3.0) / 2.0}).value()) < 1e-40, "J at the corner");
+    t.expect_that(klein_invariant({-0.5, std::sqrt(3.0) / 2.0}), [&](const auto& value) { return std::abs(value) < 1e-40; }, "J at the corner");
     // Near a cusp: eta is below the range of double.
     t.expect(dedekind_eta({0.0, 1e-4}) == Complex{} && modular_lambda({0.0, 1e-4}) == Complex{1.0}, "near the cusp 0");
 }

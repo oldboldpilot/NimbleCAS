@@ -23,7 +23,7 @@ namespace {
 
 // Convenience: an exact rational Expr (tests only use valid denominators).
 [[nodiscard]] auto rat(std::int64_t p, std::int64_t q) -> Expr {
-    return Expr::rational(p, q).value();
+    return Expr::rational(p, q).value_or(Expr::symbol("missing"));
 }
 
 }  // namespace
@@ -38,7 +38,7 @@ auto main() -> int {
                   t.expect(nimblecas::to_latex(nimblecas::Expr::product(
                                {two, nimblecas::Expr::power(two, x)})) == "2 \\cdot 2^{x}",
                            "cdot before a digit");
-                  const auto quarter = nimblecas::Expr::rational(1, 4).value();
+                  const auto quarter = rat(1, 4);
                   t.expect(nimblecas::to_latex(nimblecas::Expr::product({quarter, quarter})) ==
                                "\\frac{1}{4 \\cdot 4}",
                            "cdot in the denominator");
@@ -163,9 +163,9 @@ auto main() -> int {
                   // sqrt(mu / x^3) * sin(x) - 1/2
                   const Expr u = Expr::sum(
                       {Expr::product({Expr::power(Expr::product({mu, Expr::power(x, Expr::integer(-3))}),
-                                                  Expr::rational(1, 2).value()),
+                                                  rat(1, 2)),
                                       Expr::apply("sin", {x})}),
-                       Expr::rational(-1, 2).value()});
+                       rat(-1, 2)});
                   auto got = to_cpp(u);
                   t.expect(got.has_value() &&
                                *got == "((std::sqrt((mu * std::pow(x, (-3.0)))) * std::sin(x)) + (-1.0 / 2.0))",

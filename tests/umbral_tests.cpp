@@ -19,7 +19,7 @@ namespace {
 auto poly(std::string_view text) -> BigRationalPoly {
     std::vector<BigRational> out;
     for (const auto word : text | std::views::split(' ')) {
-        out.push_back(BigRational::from_string(std::string_view{word}).value());
+        out.push_back(BigRational::from_string(std::string_view{word}).value_or(BigRational::from_int(-987654321)));
     }
     return BigRationalPoly::from_coeffs(std::move(out));
 }
@@ -69,7 +69,7 @@ auto riordan(TestContext& t) -> void {
     shifted.front() = number(0);
     const auto d = BigPowerSeries::from_coeffs(ones, 6);
     const auto h = BigPowerSeries::from_coeffs(shifted, 6);
-    const auto pascal = RiordanArray::make(d.value(), h.value());
+    const auto pascal = zip_results(d, h).and_then(unpacked([](const auto& first, const auto& second) { return RiordanArray::make(first, second); }));
     const auto rows = pascal ? pascal->rows() : make_error<std::vector<std::vector<BigRational>>>(pascal.error());
     t.expect(rows && rows->at(4) == std::vector{number(1), number(4), number(6), number(4), number(1)}, "Pascal");
     const auto square = pascal.and_then([](const auto& p) { return p.multiply(p); }).and_then([](const auto& p) {
@@ -91,13 +91,13 @@ auto operators(TestContext& t) -> void {
     const auto newton = derivative_delta(5).and_then([](const auto& d) {
         return forward_delta(5).and_then([&d](const auto& delta) { return expand_operator(d, delta); });
     });
-    t.expect(newton && newton->to_string() == touchard_delta(5)->to_string(), "D in powers of the difference");
+    t.expect_that(touchard_delta(5), [&](const auto& value) { return newton && newton->to_string() == value.to_string(); }, "D in powers of the difference");
     t.expect(!apply_operator(*shift, poly("0 0 0 0 0 1")), "a degree beyond the order is refused");
 }
 auto recognition(TestContext& t) -> void {
     const std::vector hermite{poly("1"), poly("0 1"), poly("-1 0 1"), poly("0 -3 0 1")};
     const auto found = ShefferSequence::recognise(hermite);
-    t.expect(found && *found == *hermite_sequence(4), "He_0 .. He_3");
+    t.expect(found && *found == hermite_sequence(4), "He_0 .. He_3");
     // Legendre polynomials are not a Sheffer sequence, under any scaling of this kind.
     const std::vector legendre{poly("1"), poly("0 1"), poly("-1/2 0 3/2"), poly("0 -3/2 0 5/2")};
     t.expect(!ShefferSequence::recognise(legendre), "Legendre is refused");
@@ -121,11 +121,12 @@ auto umbrae(TestContext& t) -> void {
     t.expect(catalan && std::ranges::equal(catalan->coefficients(), std::array{0, 1, 1, 2, 5, 14}, {}, {}, number), "Catalan numbers");
 }
 auto refusals(TestContext& t) -> void {
-    const auto one = BigPowerSeries::one(4).value();
-    const auto x = BigPowerSeries::variable(4).value();
-    t.expect(!ShefferSequence::make(one, one) && !ShefferSequence::make(x, x) && !ShefferSequence::basic(one) &&
-                 !series_reversion(one) && !RiordanArray::make(x, x) && !RiordanArray::make(one, *derivative_delta(5)),
-             "not delta series");
+    t.with(zip_results(BigPowerSeries::one(4), BigPowerSeries::variable(4)), "one and variable give values", [&](const auto& made) {
+        const auto& [one, x] = made;
+        t.expect_that(derivative_delta(5), [&](const auto& value) {
+            return !ShefferSequence::make(one, one) && !ShefferSequence::make(x, x) && !ShefferSequence::basic(one) && !series_reversion(one) && !RiordanArray::make(x, x) && !RiordanArray::make(one, value);
+        }, "not delta series");
+    });
     t.expect(!forward_delta(1) && !hermite_sequence(129) && !bernoulli_sequence(0), "orders out of range");
 }
 
