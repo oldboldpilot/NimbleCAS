@@ -89,8 +89,8 @@ auto angular(std::int64_t order, std::int64_t above, double gamma2, double x) ->
     const auto qs = [&](Complex t) { return Complex{real(spheroidal_qs(n, m, gamma2, t.real()))}; };
     const auto checked = [&](double y) {
         const double rate = rate_at(lambda, gamma2, m, y);
-        const auto p = differences(ps, y, 0.05 / rate);
-        const auto q = differences(qs, y, 0.05 / rate);
+        const auto p = differences(ps, y, 0.03 / rate);
+        const auto q = differences(qs, y, 0.03 / rate);
         return std::tuple{rate, p, q};
     };
     const auto equation = [&](double y, double rate, const std::array<Complex, 3>& w) {
