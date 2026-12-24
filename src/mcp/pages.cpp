@@ -363,6 +363,9 @@ constexpr unsigned char page_eigen[] = {
 constexpr unsigned char page_eigensolve[] = {
 #embed "../../docs/reference/eigensolve.md"
 };
+constexpr unsigned char page_elementary[] = {
+#embed "../../docs/reference/elementary.md"
+};
 constexpr unsigned char page_elliptic_functions[] = {
 #embed "../../docs/reference/elliptic_functions.md"
 };
@@ -1548,6 +1551,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/dynamics.md", .bytes = page_dynamics},
         {.path = "docs/reference/eigen.md", .bytes = page_eigen},
         {.path = "docs/reference/eigensolve.md", .bytes = page_eigensolve},
+        {.path = "docs/reference/elementary.md", .bytes = page_elementary},
         {.path = "docs/reference/elliptic_functions.md", .bytes = page_elliptic_functions},
         {.path = "docs/reference/elliptic_integrals.md", .bytes = page_elliptic_integrals},
         {.path = "docs/reference/entire_growth.md", .bytes = page_entire_growth},

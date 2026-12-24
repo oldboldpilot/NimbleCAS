@@ -40,7 +40,6 @@
 
 import std;
 import nimblecas.core;
-import nimblecas.polynomial;
 import nimblecas.ratpoly;
 import nimblecas.matrix;
 import nimblecas.pde;
@@ -52,7 +51,6 @@ using nimblecas::heat_operator;
 using nimblecas::MathError;
 using nimblecas::Matrix;
 using nimblecas::Mesh1D;
-using nimblecas::Polynomial;
 using nimblecas::Rational;
 using nimblecas::RationalPoly;
 using nimblecas::reaction_diffusion_quadratic;
@@ -64,7 +62,7 @@ using nimblecas::testing::TestSuite;
 namespace {
 
 [[nodiscard]] auto ipoly(std::vector<std::int64_t> c) -> RationalPoly {
-    return RationalPoly::from_polynomial(Polynomial{std::move(c)});
+    return RationalPoly::from_integers(c);
 }
 
 [[nodiscard]] auto R(std::int64_t n, std::int64_t d = 1) -> Rational {

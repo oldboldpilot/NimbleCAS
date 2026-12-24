@@ -208,7 +208,7 @@ auto rats = [](std::vector<std::int64_t> xs) {
 };
 // A RationalPoly from integer coefficients (low degree first).
 auto ipoly = [](std::vector<std::int64_t> c) {
-    return RationalPoly::from_polynomial(Polynomial{std::move(c)});
+    return RationalPoly::from_integers(c);
 };
 
 // --- Recover a known polynomial exactly ---

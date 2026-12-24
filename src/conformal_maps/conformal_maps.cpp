@@ -11,6 +11,7 @@ import nimblecas.complex;
 import nimblecas.symbolic;
 import nimblecas.quadrature;
 import nimblecas.nlsolve;
+import nimblecas.expr_operators;
 import nimblecas.expr_operators.exact;
 import nimblecas.complex_expressions;
 

@@ -7,7 +7,6 @@
 import std;
 import nimblecas.core;
 import nimblecas.railway;
-import nimblecas.polynomial;
 import nimblecas.ratpoly;
 import nimblecas.rothstein;
 import nimblecas.testing;
@@ -18,7 +17,6 @@ using nimblecas::LogarithmicPart;
 using nimblecas::log_part;
 using nimblecas::log_part_extended;
 using nimblecas::MathError;
-using nimblecas::Polynomial;
 using nimblecas::Rational;
 using nimblecas::RationalPoly;
 using nimblecas::testing::TestContext;
@@ -29,7 +27,7 @@ using nimblecas::zip_results;
 namespace {
 
 [[nodiscard]] auto ipoly(std::vector<std::int64_t> c) -> RationalPoly {
-    return RationalPoly::from_polynomial(Polynomial{std::move(c)});
+    return RationalPoly::from_integers(c);
 }
 
 [[nodiscard]] auto rat(std::int64_t n, std::int64_t d) -> Rational {

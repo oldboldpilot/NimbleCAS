@@ -485,7 +485,7 @@ namespace {
 // t^power e^(alpha t), times the cosine or the sine over w for w = sqrt(|beta|).
 [[nodiscard]] auto scalar_of(const ExponentialTerm& term, const Expr& t) -> Result<Expr> {
     const bool circular = term.beta.numerator() < 0;
-    const auto frequency = (circular ? term.beta.negate() : Result<Rational>{term.beta}).and_then(exact_expr);
+    const auto frequency = (circular ? term.beta.negate() : Result<Rational>{term.beta}).and_then([](const Rational& r) { return exact_expr(r); });
     return zip_results(exact_expr(term.alpha), frequency, Expr::rational(1, 2)).transform(unpacked([&](const Expr& alpha, const Expr& square, const Expr& half) {
         std::vector<Expr> factors;
         if (term.power > 0) {

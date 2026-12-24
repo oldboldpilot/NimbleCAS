@@ -3,12 +3,10 @@
 
 import std;
 import nimblecas.core;
-import nimblecas.polynomial;
 import nimblecas.ratpoly;
 import nimblecas.testing;
 
 using nimblecas::MathError;
-using nimblecas::Polynomial;
 using nimblecas::Rational;
 using nimblecas::RationalPoly;
 using nimblecas::testing::TestContext;
@@ -18,7 +16,7 @@ namespace {
 
 // Build a RationalPoly from integer coefficients (low degree first).
 [[nodiscard]] auto ipoly(std::vector<std::int64_t> c) -> RationalPoly {
-    return RationalPoly::from_polynomial(Polynomial{std::move(c)});
+    return RationalPoly::from_integers(c);
 }
 
 [[nodiscard]] auto rat(std::int64_t n, std::int64_t d) -> Rational {
@@ -120,14 +118,17 @@ auto main() -> int {
                   });
 
                   // round-trip Z[x] -> Q[x] -> Z[x]
-                  Polynomial p{{3, -5, 7}};
-                  t.with(RationalPoly::from_polynomial(p).to_polynomial(), "to_polynomial gives a value", [&](const auto& back) {
-                      t.expect(back.is_equal(p), "integer polynomial round-trips");
+                  const std::vector<std::int64_t> p{3, -5, 7};
+                  t.with(RationalPoly::from_integers(p).to_integers(), "to_integers gives a value", [&](const auto& back) {
+                      t.expect(back == p, "integer polynomial round-trips");
                   });
+                  t.expect(RationalPoly::from_integers(std::vector<std::int64_t>{0, 4, 0, 0}).is_equal(RationalPoly::from_coeffs({rat(0, 1), rat(4, 1)})),
+                           "zeros at the end are dropped");
+                  t.expect(RationalPoly::from_integers({}).is_zero(), "no coefficients give 0");
 
                   // a genuinely fractional polynomial cannot convert back to Z[x]
                   const auto frac = RationalPoly::from_coeffs({rat(1, 2)});
-                  t.expect(frac.to_polynomial() == std::unexpected(MathError::domain_error),
+                  t.expect(frac.to_integers() == std::unexpected(MathError::domain_error),
                            "1/2 is not an integer polynomial");
               })
         .run();

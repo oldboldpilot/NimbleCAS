@@ -182,12 +182,12 @@ auto poly_from_coefficients(std::vector<Rational> c, std::int64_t zeros) -> fuzz
 }
 // Clearing denominators and back gives a scalar multiple.
 auto poly_to_integer(const RationalPoly& p) -> fuzz::Verdict {
-    const auto integer = p.to_polynomial();
+    const auto integer = p.to_integers();
     if (!integer) {
         return fuzz::skip();
     }
-    return holds(widen(RationalPoly::from_polynomial(*integer)).is_equal(widen(p)),
-                 "changed by to_polynomial");
+    return holds(widen(RationalPoly::from_integers(*integer)).is_equal(widen(p)),
+                 "changed by to_integers");
 }
 
 }  // namespace

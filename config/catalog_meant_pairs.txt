@@ -5,7 +5,6 @@
 # A `*` stands for any text. The reason says why both are needed. A pair that is not meant is not
 # entered here: one of the two goes, or becomes a call of the other. A comment that says so, with the name of
 # the function and nimblecas.<module>, is enough: the pair needs no entry then.
-
 gpu.* * the CUDA version, for batches
 *_dist.* * the distributed version, over an executor
 port.* * the interface of a plugin
@@ -46,3 +45,10 @@ zero_test.is_zero_proved tensor_algebra.zero.prove_zero the boolean front of the
 q_products.product_exponents units.product_exponents the exponents of the factors of a q-series, not the powers of physical quantities
 complex_expressions.prove_complex_zero tensor_algebra.zero.prove_all_zero one complex expression through its two real parts; the other takes a list of real ones
 complex_expressions.prove_complex_zero tensor_algebra.zero.prove_zero zero for all complex values of the symbols, decided by prove_zero for the real and the imaginary part
+elementary.* bigdecimal.* functions of doubles; the others belong to numbers of any length
+elementary.* bigint.* functions of doubles; the others belong to numbers of any length
+elementary.* bigrational.* functions of doubles; the others belong to numbers of any length
+elementary.* bigfloat.* functions of doubles; the others belong to numbers of any length
+elementary.* doubledouble.* functions of doubles; the others belong to numbers of 106 bits
+elementary.a* special.complex_a* those of special are for real and complex series and become calls of these when the other modules move to elementary
+elementary.log simd.log_one the one of simd becomes a call of this when the other modules move to elementary

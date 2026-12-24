@@ -79,6 +79,7 @@ auto bind_dsp(Library& library) -> void;
 auto bind_dynamics(Library& library) -> void;
 auto bind_eigen(Library& library) -> void;
 auto bind_eigensolve(Library& library) -> void;
+auto bind_elementary(Library& library) -> void;
 auto bind_elliptic_functions(Library& library) -> void;
 auto bind_elliptic_integrals(Library& library) -> void;
 auto bind_entire_growth(Library& library) -> void;
@@ -363,6 +364,7 @@ auto bind_all(Library& library) -> void {
     bind_dynamics(library);
     bind_eigen(library);
     bind_eigensolve(library);
+    bind_elementary(library);
     bind_elliptic_functions(library);
     bind_elliptic_integrals(library);
     bind_entire_growth(library);

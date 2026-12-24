@@ -7,6 +7,7 @@ import std;
 import nimblecas.core;
 import nimblecas.symbolic;
 import nimblecas.simplify;
+import nimblecas.expr_operators;
 import nimblecas.expr_operators.exact;
 import nimblecas.square_roots;
 import nimblecas.tensor_algebra;

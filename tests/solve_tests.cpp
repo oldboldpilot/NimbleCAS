@@ -4,7 +4,6 @@
 
 import std;
 import nimblecas.core;
-import nimblecas.polynomial;
 import nimblecas.ratpoly;
 import nimblecas.symbolic;
 import nimblecas.solve;
@@ -15,7 +14,6 @@ using nimblecas::ConstantNode;
 using nimblecas::Expr;
 using nimblecas::MathError;
 using nimblecas::MulNode;
-using nimblecas::Polynomial;
 using nimblecas::PowerNode;
 using nimblecas::RationalPoly;
 using nimblecas::Root;
@@ -28,7 +26,7 @@ namespace {
 
 // Build a RationalPoly from integer coefficients (low degree first).
 [[nodiscard]] auto ipoly(std::vector<std::int64_t> c) -> RationalPoly {
-    return RationalPoly::from_polynomial(Polynomial{std::move(c)});
+    return RationalPoly::from_integers(c);
 }
 
 [[nodiscard]] auto mul(const RationalPoly& a, const RationalPoly& b) -> RationalPoly {

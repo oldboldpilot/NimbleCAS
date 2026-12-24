@@ -14,6 +14,9 @@ import nimblecas.reader;
 import nimblecas.library.bigrational;
 import nimblecas.library.graphics;
 import nimblecas.library.symbolic;
+import nimblecas.bigmatrix;
+import nimblecas.matrix;
+import nimblecas.ratpoly;
 
 namespace nimblecas {
 

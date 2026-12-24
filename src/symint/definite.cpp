@@ -8,6 +8,7 @@ import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
 import nimblecas.roots.real_roots;
+import nimblecas.simplify;
 
 namespace nimblecas {
 namespace {
