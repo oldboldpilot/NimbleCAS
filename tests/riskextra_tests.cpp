@@ -171,6 +171,23 @@ auto main() -> int {
                       t.expect(r4.status == LinProgStatus::unbounded, "descent with no bound -> unbounded");
                   });
               })
+        .test("a frontier with short positions reaches the highest return",
+              [](TestContext& t) {
+                  const std::vector<std::vector<double>> cov{{0.04, 0.01}, {0.01, 0.09}};
+                  const std::array<double, 2> mu{0.05, 0.15};
+                  // Weights from -1/2 to 3/2. The most is (-1/2, 3/2): return 0.2 and variance
+                  // 0.25 * 0.04 - 1.5 * 0.01 + 2.25 * 0.09 = 0.1975.
+                  t.expect_that(constrained_frontier(cov, mu, 5, std::array{1.5, 1.5}, std::array{-0.5, -0.5}),
+                                [](const std::vector<FrontierPoint>& f) {
+                                    return close(f.back().ret, 0.2, 1e-9) && close(f.back().risk, std::sqrt(0.1975), 1e-9) &&
+                                           close(f.back().weights.at(0), -0.5, 1e-9);
+                                },
+                                "the highest return needs a short position");
+                  // The first asset at most -1/2, where the variance falls towards 8/11.
+                  t.expect_that(constrained_min_variance(cov, std::array{-0.5, 2.0}, std::array{-1.0, 0.0}),
+                                [](const std::vector<double>& w) { return close(w.at(0), -0.5, 1e-9) && close(w.at(1), 1.5, 1e-9); },
+                                "a box that allows only a short position");
+              })
         .test("linprog in any units",
               [](TestContext& t) {
                   // min -3x - 5y with x <= 4, 2y <= 12, 3x + 2y <= 18 and x + y + z = 10. The third and the
