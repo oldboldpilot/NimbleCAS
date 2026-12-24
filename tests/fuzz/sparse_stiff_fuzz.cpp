@@ -9,6 +9,7 @@ import nimblecas.fuzz;
 import nimblecas.odesolve;
 import nimblecas.sparse_newton;
 import nimblecas.sparse_stiff;
+import nimblecas.stationary;
 
 using namespace nimblecas;
 
@@ -47,6 +48,47 @@ auto follows(const std::vector<double>& rates, double from, double length, bool 
             if (std::abs(state.at(i) - g(t, i)) > 2e-5) {
                 return std::format("{} instead of {}", state.at(i), g(t, i));
             }
+        }
+    }
+    return fuzz::pass();
+}
+// The same solutions with a mass matrix: some of the equations lose their derivative and say that y_i is off g_i
+// by half of what its neighbour is, and to each equation half of the one before is added.
+auto weighted(const std::vector<double>& rates, const std::vector<bool>& without, double length) -> fuzz::Verdict {
+    const std::size_t n = rates.size();
+    const auto g = [](double t, std::size_t i) { return std::sin(t + static_cast<double>(i)); };
+    const auto algebraic = [&](std::size_t i) { return i < without.size() && without[i]; };
+    const OdeRhs f = [&](double t, In y, Out d) -> Result<void> {
+        double before = 0.0;
+        double equation = 0.0;
+        for (std::size_t i = 0; i < n; ++i) {
+            const double off = y[i] - g(t, i);
+            const double own = -rates[i] * (off - 0.5 * before) + (algebraic(i) ? 0.0 : std::cos(t + static_cast<double>(i)));
+            d[i] = own + 0.5 * equation;
+            equation = own;
+            before = off;
+        }
+        return {};
+    };
+    SparseRows m;
+    std::vector<double> start;
+    for (std::size_t i = 0; i < n; ++i) {
+        auto& row = m.rows.emplace_back();
+        if (i > 0 && !algebraic(i - 1)) {
+            row.push_back({i - 1, 0.5});
+        }
+        if (!algebraic(i)) {
+            row.push_back({i, 1.0});
+        }
+        start.push_back(g(0.0, i));
+    }
+    const auto s = solve_sparse_stiff(f, std::vector{0.0, 0.4 * length, length}, start, *banded_pattern(n, 2, 0), {.relative = 1e-7, .absolute = 1e-7, .mass = m});
+    if (!s || s->states.size() != 3) {
+        return "refused";
+    }
+    for (std::size_t i = 0; i < n; ++i) {
+        if (!(std::abs(s->states.back().at(i) - g(length, i)) <= 5e-5)) {
+            return std::format("{} instead of {}", s->states.back().at(i), g(length, i));
         }
     }
     return fuzz::pass();
@@ -92,6 +134,7 @@ auto main() -> int {
     using fuzz::vectors_of;
     return fuzz::Suite("fuzz: nimblecas.sparse_stiff", 200)
         .law("follows", follows, vectors_of(fuzz::magnitudes(-3.0, 20.0), 1, 8), reals(-5.0, 5.0), reals(0.1, 6.0), fuzz::one_of(std::vector{false, true}))
+        .law("weighted", weighted, vectors_of(fuzz::magnitudes(-1.0, 8.0), 1, 8), vectors_of(fuzz::one_of(std::vector{false, true}), 0, 8), reals(0.1, 6.0))
         .law("logistic", logistic, vectors_of(reals(0.01, 2.0), 1, 6), reals(0.1, 5.0), reals(0.1, 5.0))
         .law("contract", contract, vectors_of(fuzz::any_real(), 0, 4), vectors_of(fuzz::any_real(), 0, 3), fuzz::any_real(), fuzz::any_real(), fuzz::any_real())
         .excluded("solve_sparse_stiff", "all of the laws")
