@@ -5871,6 +5871,19 @@ target_link_libraries(planar_green_tests
   PRIVATE nimblecas_planar_green nimblecas_product_green nimblecas_core nimblecas_testing std_module)
 add_test(NAME planar_green_tests COMMAND planar_green_tests)
 nimblecas_add_fuzz(planar_green )
+# ---- nimblecas.tensor_green : Green tensors of elasticity and of slow flow ----
+add_library(nimblecas_tensor_green ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_tensor_green PUBLIC
+  FILE_SET CXX_MODULES FILES src/tensor_green/tensor_green.cppm)
+target_sources(nimblecas_tensor_green PRIVATE src/tensor_green/tensor_green.cpp)
+target_link_libraries(nimblecas_tensor_green
+  PUBLIC nimblecas_linear_systems nimblecas_matrix_functions nimblecas_core std_module
+  PRIVATE nimblecas_free_green nimblecas_special)
+add_executable(tensor_green_tests tests/tensor_green_tests.cpp)
+target_link_libraries(tensor_green_tests
+  PRIVATE nimblecas_tensor_green nimblecas_linear_systems nimblecas_matrix_functions nimblecas_core nimblecas_testing std_module)
+add_test(NAME tensor_green_tests COMMAND tensor_green_tests)
+nimblecas_add_fuzz(tensor_green nimblecas_linear_systems nimblecas_matrix_functions)
 # ---- nimblecas.connecting_orbits : homoclinic and heteroclinic orbits ----
 add_library(nimblecas_connecting_orbits ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_connecting_orbits PUBLIC
