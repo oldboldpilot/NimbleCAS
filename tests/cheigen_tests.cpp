@@ -30,6 +30,9 @@ using cd = std::complex<double>;
 
 namespace {
 
+// The fallback is no right answer, so a check that meets it fails.
+auto ratio(std::int64_t n, std::int64_t d) -> Rational { return Rational::make(n, d).value_or(Rational::from_int(-987654321)); }
+
 // The Gaussian-rational complex number re + im*i (integer parts).
 auto cx(std::int64_t re, std::int64_t im) -> Complex {
     return Complex::make(Rational::from_int(re), Rational::from_int(im));
@@ -37,7 +40,7 @@ auto cx(std::int64_t re, std::int64_t im) -> Complex {
 
 // Build a ComplexMatrix from a list of rows; asserts construction succeeded.
 auto mat(std::vector<std::vector<Complex>> rows) -> ComplexMatrix {
-    return ComplexMatrix::from_rows(std::move(rows)).value();
+    return ComplexMatrix::from_rows(std::move(rows)).transform([&](const auto& value) -> ComplexMatrix { return value; }).value_or(ComplexMatrix{});
 }
 
 // Do the multisets `got` and `expected` coincide up to ordering and tolerance `tol`?
@@ -209,7 +212,7 @@ auto main() -> int {
                   // spectrum {i, (3+4i)/5} has NO real eigenvalue and is not conjugate-closed, so
                   // the general path recovers it cleanly; both eigenvalues lie on |lambda| = 1.
                   const auto e35 =
-                      Complex::make(Rational::make(3, 5).value(), Rational::make(4, 5).value());
+                      Complex::make(ratio(3, 5), ratio(4, 5));
                   const auto m = mat({{cx(0, 1), cx(0, 0)}, {cx(0, 0), e35}});
                   auto uni = m.is_unitary();
                   t.expect(uni.has_value() && *uni, "diag(i, (3+4i)/5) is unitary (exact)");

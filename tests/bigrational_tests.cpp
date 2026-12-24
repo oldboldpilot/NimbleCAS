@@ -23,34 +23,38 @@ using nimblecas::MathError;
 using nimblecas::Rational;
 using nimblecas::testing::TestContext;
 using nimblecas::testing::TestSuite;
+using nimblecas::Result;
+using nimblecas::zip_results;
 
 namespace {
 
+// The fallback is no right answer, so a check that meets it fails.
+auto ratio_value(std::int64_t n, std::int64_t d) -> Rational { return Rational::make(n, d).value_or(Rational::from_int(-987654321)); }
+
 // Parse a fraction literal that is known-good in this test file.
 [[nodiscard]] auto br(std::string_view s) -> BigRational {
-    return BigRational::from_string(s).value();
+    return BigRational::from_string(s).value_or(BigRational::from_int(-987654321));
 }
 
 // Parse a decimal integer literal that is known-good in this test file.
 [[nodiscard]] auto bi(std::string_view s) -> BigInt {
-    return BigInt::from_string(s).value();
+    return BigInt::from_string(s).value_or(BigInt::from_i64(-987654321));
 }
 
 // Confirm a BigRational equals the fraction num/den (both given as decimal literals),
 // checking numerator and denominator separately so a mis-signed or unreduced result is
 // caught even if it happened to compare equal.
-auto expect_fraction(TestContext& t, const BigRational& r, std::string_view num,
+auto expect_fraction(TestContext& t, const Result<BigRational>& r, std::string_view num,
                      std::string_view den, std::string_view what) -> void {
-    t.expect(r.numerator() == bi(num) && r.denominator() == bi(den), what);
+    t.expect_that(r, [&](const BigRational& value) { return value.numerator() == bi(num) && value.denominator() == bi(den); }, what);
 }
 
 // Cross-check a small BigRational against the int64 Rational computation of the same
 // value: their numerators and denominators must match exactly (via BigInt::from_i64).
-auto expect_matches_rational(TestContext& t, const BigRational& b, const Rational& r,
+auto expect_matches_rational(TestContext& t, const Result<BigRational>& b, const Result<Rational>& r,
                              std::string_view what) -> void {
-    t.expect(b.numerator() == BigInt::from_i64(r.numerator()) &&
-                 b.denominator() == BigInt::from_i64(r.denominator()),
-             what);
+    t.expect_that(zip_results(b, r), [&](const auto& both) { const auto& [x, y] = both; return x.numerator() == BigInt::from_i64(y.numerator()) &&
+                 x.denominator() == BigInt::from_i64(y.denominator()); }, what);
 }
 
 }  // namespace
@@ -60,20 +64,21 @@ auto main() -> int {
         .test("canonicalisation",
               [](TestContext& t) {
                   // Sign migrates to the numerator; denominator is always positive.
-                  expect_fraction(t, BigRational::make(bi("2"), bi("-4")).value(), "-1", "2",
+                  expect_fraction(t, BigRational::make(bi("2"), bi("-4")), "-1", "2",
                                   "make(2, -4) -> -1/2 (sign on numerator)");
-                  t.expect(BigRational::make(bi("2"), bi("-4")).value() ==
-                               BigRational::make(bi("-1"), bi("2")).value(),
-                           "make(2,-4) == make(-1,2)");
+                  t.expect_that(zip_results(BigRational::make(bi("2"), bi("-4")), BigRational::make(bi("-1"), bi("2"))), [&](const auto& made) {
+                      const auto& [first, second] = made;
+                      return first == second;
+                  }, "make(2,-4) == make(-1,2)");
                   // Reduction by gcd.
-                  expect_fraction(t, BigRational::make(bi("6"), bi("4")).value(), "3", "2",
+                  expect_fraction(t, BigRational::make(bi("6"), bi("4")), "3", "2",
                                   "6/4 reduces to 3/2");
-                  expect_fraction(t, BigRational::make(bi("-6"), bi("-4")).value(), "3", "2",
+                  expect_fraction(t, BigRational::make(bi("-6"), bi("-4")), "3", "2",
                                   "-6/-4 reduces to 3/2 (both signs cancel)");
                   // Canonical zero is 0/1 regardless of the incoming denominator.
-                  expect_fraction(t, BigRational::make(bi("0"), bi("5")).value(), "0", "1",
+                  expect_fraction(t, BigRational::make(bi("0"), bi("5")), "0", "1",
                                   "0/5 canonicalises to 0/1");
-                  expect_fraction(t, BigRational::make(bi("0"), bi("-5")).value(), "0", "1",
+                  expect_fraction(t, BigRational::make(bi("0"), bi("-5")), "0", "1",
                                   "0/-5 canonicalises to 0/1");
                   // Integers keep denominator 1 and render without a slash.
                   const BigRational seven = BigRational::from_int(7);
@@ -101,9 +106,8 @@ auto main() -> int {
                   is_dbz(BigRational{}.pow(-3), "negative power of zero fails");
                   // A non-zero divisor and a non-negative power of zero are fine.
                   t.expect(br("5/7").divide(br("2/3")).has_value(), "nonzero divide succeeds");
-                  t.expect(BigRational{}.pow(3).value().is_zero(), "0^3 = 0");
-                  t.expect(BigRational{}.pow(0).value() == BigRational::from_int(1),
-                           "0^0 = 1 by convention");
+                  t.expect_that(BigRational{}.pow(3), [&](const auto& value) { return value.is_zero(); }, "0^3 = 0");
+                  t.expect_that(BigRational{}.pow(0), [&](const auto& value) { return value == BigRational::from_int(1); }, "0^0 = 1 by convention");
               })
         .test("field_axioms",
               [](TestContext& t) {
@@ -118,7 +122,7 @@ auto main() -> int {
                   t.expect(a.add(a.negate()).is_zero(), "a + (-a) == 0");
                   // Multiplicative identity and inverse.
                   t.expect(a.multiply(one) == a, "a * 1 == a");
-                  t.expect(a.multiply(a.reciprocal().value()) == one, "a * (1/a) == 1");
+                  t.expect_that(a.reciprocal(), [&](const auto& value) { return a.multiply(value) == one; }, "a * (1/a) == 1");
                   // Associativity of + and *.
                   t.expect(a.add(b).add(c) == a.add(b.add(c)), "(a+b)+c == a+(b+c)");
                   t.expect(a.multiply(b).multiply(c) == a.multiply(b.multiply(c)),
@@ -131,8 +135,10 @@ auto main() -> int {
                            "a*(b+c) == a*b + a*c");
                   // subtract agrees with add-of-negate; divide agrees with multiply-by-reciprocal.
                   t.expect(a.subtract(b) == a.add(b.negate()), "a-b == a+(-b)");
-                  t.expect(a.divide(b).value() == a.multiply(b.reciprocal().value()),
-                           "a/b == a*(1/b)");
+                  t.expect_that(zip_results(a.divide(b), b.reciprocal()), [&](const auto& made) {
+                      const auto& [first, second] = made;
+                      return first == a.multiply(second);
+                  }, "a/b == a*(1/b)");
                   // Concrete anchor: 3/4 - 5/6 = 9/12 - 10/12 = -1/12.
                   expect_fraction(t, br("3/4").subtract(br("5/6")), "-1", "12", "3/4 - 5/6 = -1/12");
               })
@@ -149,20 +155,19 @@ auto main() -> int {
                       {{-11, 12}, {13, 14}}, {{100, 7}, {3, 50}},
                   };
                   for (const auto& [pa, pb] : cases) {
-                      const Rational ra = Rational::make(pa.n, pa.d).value();
-                      const Rational rb = Rational::make(pb.n, pb.d).value();
-                      const BigRational ba =
-                          BigRational::make(BigInt::from_i64(pa.n), BigInt::from_i64(pa.d)).value();
-                      const BigRational bb =
-                          BigRational::make(BigInt::from_i64(pb.n), BigInt::from_i64(pb.d)).value();
-                      expect_matches_rational(t, ba.add(bb), ra.add(rb).value(), "add matches");
-                      expect_matches_rational(t, ba.subtract(bb), ra.subtract(rb).value(),
-                                              "subtract matches");
-                      expect_matches_rational(t, ba.multiply(bb), ra.multiply(rb).value(),
-                                              "multiply matches");
-                      expect_matches_rational(t, ba.divide(bb).value(), ra.divide(rb).value(),
-                                              "divide matches");
-                      expect_matches_rational(t, ba.negate(), ra.negate().value(), "negate matches");
+                      const Rational ra = ratio_value(pa.n, pa.d);
+                      const Rational rb = ratio_value(pb.n, pb.d);
+                      t.with(zip_results(BigRational::make(BigInt::from_i64(pa.n), BigInt::from_i64(pa.d)), BigRational::make(BigInt::from_i64(pb.n), BigInt::from_i64(pb.d))), "make gives a value", [&](const auto& made) {
+                          const auto& [ba, bb] = made;
+                          expect_matches_rational(t, ba.add(bb), ra.add(rb), "add matches");
+                          expect_matches_rational(t, ba.subtract(bb), ra.subtract(rb),
+                                                  "subtract matches");
+                          expect_matches_rational(t, ba.multiply(bb), ra.multiply(rb),
+                                                  "multiply matches");
+                          expect_matches_rational(t, ba.divide(bb), ra.divide(rb),
+                                                  "divide matches");
+                          expect_matches_rational(t, ba.negate(), ra.negate(), "negate matches");
+                      });
                   }
               })
         .test("exactness_beyond_int64_identity",
@@ -170,17 +175,19 @@ auto main() -> int {
                   // 10^40/(10^40+1) + 1/(10^40+1) == 1 exactly. Both denominators (10^40 + 1)
                   // are ~41 digits, far past the int64/int128 overflow ceiling.
                   const BigInt p = BigInt::from_u64(10).pow(40).add(bi("1"));  // 10^40 + 1
-                  const BigRational a = BigRational::make(BigInt::from_u64(10).pow(40), p).value();
-                  const BigRational b = BigRational::make(bi("1"), p).value();
-                  t.expect(a.add(b) == BigRational::from_int(1),
-                           "10^40/(10^40+1) + 1/(10^40+1) == 1");
-                  // a is already reduced (10^40 and 10^40+1 are coprime), so its denominator
-                  // genuinely exceeds int64 — this is not a value the int64 tier could hold.
-                  t.expect(a.denominator() > BigInt::from_i64(std::numeric_limits<std::int64_t>::max()),
-                           "the reduced denominator exceeds INT64_MAX");
-                  // a * (1/a) == 1 with the big denominators cancelling exactly.
-                  t.expect(a.multiply(a.reciprocal().value()) == BigRational::from_int(1),
-                           "a * (1/a) == 1 across 41-digit terms");
+                  t.with(zip_results(BigRational::make(BigInt::from_u64(10).pow(40), p), BigRational::make(bi("1"), p)), "make gives a value", [&](const auto& made) {
+                      const auto& [a, b] = made;
+                      t.expect(a.add(b) == BigRational::from_int(1),
+                               "10^40/(10^40+1) + 1/(10^40+1) == 1");
+                      // a is already reduced (10^40 and 10^40+1 are coprime), so its denominator
+                      // genuinely exceeds int64 — this is not a value the int64 tier could hold.
+                      t.expect(a.denominator() > BigInt::from_i64(std::numeric_limits<std::int64_t>::max()),
+                               "the reduced denominator exceeds INT64_MAX");
+                      // a * (1/a) == 1 with the big denominators cancelling exactly.
+                      t.expect_that(a.reciprocal(), [&](const auto& value) {
+                          return a.multiply(value) == BigRational::from_int(1);
+                      }, "a * (1/a) == 1 across 41-digit terms");
+                  });
               })
         .test("exactness_harmonic_sum",
               [](TestContext& t) {
@@ -190,7 +197,9 @@ auto main() -> int {
                   //   13943237577224054960759 / 3099044504245996706400.
                   BigRational h = BigRational{};
                   for (std::int64_t k = 1; k <= 50; ++k) {
-                      h = h.add(BigRational::make(bi("1"), BigInt::from_i64(k)).value());
+                      t.with(BigRational::make(bi("1"), BigInt::from_i64(k)), "make gives a value", [&](const auto& value) {
+                          h = h.add(value);
+                      });
                   }
                   expect_fraction(t, h, "13943237577224054960759", "3099044504245996706400",
                                   "H_50 equals its known reduced fraction");
@@ -206,31 +215,34 @@ auto main() -> int {
         .test("pow",
               [](TestContext& t) {
                   // (2/3)^10 = 1024/59049.
-                  expect_fraction(t, br("2/3").pow(10).value(), "1024", "59049", "(2/3)^10");
+                  expect_fraction(t, br("2/3").pow(10), "1024", "59049", "(2/3)^10");
                   // Negative exponent inverts: (2/3)^-2 = 9/4.
-                  expect_fraction(t, br("2/3").pow(-2).value(), "9", "4", "(2/3)^-2 = 9/4");
+                  expect_fraction(t, br("2/3").pow(-2), "9", "4", "(2/3)^-2 = 9/4");
                   // (-3/5)^3 = -27/125 (odd power keeps the sign).
-                  expect_fraction(t, br("-3/5").pow(3).value(), "-27", "125", "(-3/5)^3");
+                  expect_fraction(t, br("-3/5").pow(3), "-27", "125", "(-3/5)^3");
                   // (-3/5)^2 = 9/25 (even power is positive).
-                  expect_fraction(t, br("-3/5").pow(2).value(), "9", "25", "(-3/5)^2");
+                  expect_fraction(t, br("-3/5").pow(2), "9", "25", "(-3/5)^2");
                   // x^1 == x and x^0 == 1.
-                  t.expect(br("7/11").pow(1).value() == br("7/11"), "x^1 == x");
-                  t.expect(br("7/11").pow(0).value() == BigRational::from_int(1), "x^0 == 1");
+                  t.expect(br("7/11").pow(1) == br("7/11"), "x^1 == x");
+                  t.expect_that(br("7/11").pow(0), [&](const auto& value) { return value == BigRational::from_int(1); }, "x^0 == 1");
                   // A large exact power well beyond int64: 2^100 / 3^100, reduced (coprime).
-                  const BigRational big = br("2/3").pow(100).value();
-                  t.expect(big.numerator() == BigInt::from_u64(2).pow(100), "(2/3)^100 numerator");
-                  t.expect(big.denominator() == BigInt::from_u64(3).pow(100),
-                           "(2/3)^100 denominator");
+                  t.with(br("2/3").pow(100), "pow gives a value", [&](const BigRational& big) {
+                      t.expect(big.numerator() == BigInt::from_u64(2).pow(100), "(2/3)^100 numerator");
+                      t.expect(big.denominator() == BigInt::from_u64(3).pow(100),
+                               "(2/3)^100 denominator");
+                  });
                   // pow then reciprocal-power round-trips to the original.
                   // ((x^5)^-1)^-5 = x^(5 * -1 * -5) = x^25 (NOT x): exercises the negative-power
                   // path, cross-checked against the direct positive power x^25.
-                  t.expect(br("4/9").pow(5).value().pow(-1).value().pow(-5).value() ==
-                               br("4/9").pow(25).value(),
-                           "((x^5)^-1)^-5 == x^25");
+                  t.expect_that(zip_results(br("4/9").pow(5).and_then([&](const auto& value) { return value.pow(-1); }).and_then([&](const auto& got) { return got.pow(-5); }), br("4/9").pow(25)), [&](const auto& made) {
+                      const auto& [first, second] = made;
+                      return first == second;
+                  }, "((x^5)^-1)^-5 == x^25");
                   // A genuine round-trip: reciprocating twice is the identity.
-                  t.expect(br("4/9").pow(3).value().reciprocal().value().reciprocal().value() ==
-                               br("4/9").pow(3).value(),
-                           "reciprocal twice of x^3 == x^3");
+                  t.expect_that(zip_results(br("4/9").pow(3).and_then([&](const auto& value) { return value.reciprocal(); }).and_then([&](const auto& got) { return got.reciprocal(); }), br("4/9").pow(3)), [&](const auto& made) {
+                      const auto& [first, second] = made;
+                      return first == second;
+                  }, "reciprocal twice of x^3 == x^3");
               })
         .test("from_string_roundtrip",
               [](TestContext& t) {
@@ -310,9 +322,9 @@ auto main() -> int {
                   t.expect(close(br("1/3").to_double(), 1.0 / 3.0), "1/3 ~ 0.333...");
                   // A huge-numerator, huge-denominator ratio near 1 still approximates well.
                   const BigInt p = BigInt::from_u64(10).pow(40).add(bi("1"));
-                  const BigRational near_one =
-                      BigRational::make(BigInt::from_u64(10).pow(40), p).value();
-                  t.expect(close(near_one.to_double(), 1.0), "10^40/(10^40+1) ~ 1.0");
+                  t.with(BigRational::make(BigInt::from_u64(10).pow(40), p), "make gives a value", [&](const BigRational& near_one) {
+                      t.expect(close(near_one.to_double(), 1.0), "10^40/(10^40+1) ~ 1.0");
+                  });
               })
         .test("to_double_is_nearest",
               [](TestContext& t) {
@@ -337,8 +349,8 @@ auto main() -> int {
                   t.expect(br("-3/11").pow(std::int64_t{1} << 40) == std::unexpected(MathError::overflow),
                            "a power too large to hold is refused");
                   t.expect(br("2").pow(low) == std::unexpected(MathError::overflow), "2^INT64_MIN");
-                  t.expect(br("-1").pow(low).value() == br("1"), "(-1)^INT64_MIN");
-                  t.expect(br("0").pow(std::int64_t{1} << 62).value().is_zero(), "0^huge");
+                  t.expect(br("-1").pow(low) == br("1"), "(-1)^INT64_MIN");
+                  t.expect_that(br("0").pow(std::int64_t{1} << 62), [&](const auto& value) { return value.is_zero(); }, "0^huge");
               })
         .run();
 }

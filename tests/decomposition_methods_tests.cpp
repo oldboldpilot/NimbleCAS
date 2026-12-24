@@ -21,16 +21,18 @@ namespace {
 
 using Method = DecompositionMethod;
 
-auto q(std::int64_t n, std::int64_t d = 1) -> BigRational { return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value(); }
-auto f(std::string_view text) -> Expr { return parse(text).value(); }
+auto q(std::int64_t n, std::int64_t d = 1) -> BigRational { return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value_or(BigRational::from_int(-987654321)); }
+auto f(std::string_view text) -> Expr { return parse(text).value_or(Expr::symbol("missing")); }
 auto at(std::size_t derivative, BigRational point, BigRational value) -> PointCondition { return {.terms = {{derivative, point}}, .value = value}; }
 auto poly(std::vector<BigRational> c) -> BigRationalPoly { return BigRationalPoly::from_coeffs(std::move(c)); }
 auto value(const Result<DecompositionSolution>& s, double x, std::size_t unknown = 0) -> double {
-    double sum = 0.0;
-    for (const BigRational& c : s.value().sums.at(unknown).coefficients() | std::views::reverse) {
-        sum = sum * x + c.to_double();
-    }
-    return sum;
+    return s.transform([&](const DecompositionSolution& solution) {
+        double sum = 0.0;
+        for (const BigRational& c : solution.sums.at(unknown).coefficients() | std::views::reverse) {
+            sum = sum * x + c.to_double();
+        }
+        return sum;
+    }).value_or(std::nan(""));
 }
 auto starts_with(const Result<DecompositionSolution>& s, const std::vector<BigRational>& want, std::size_t unknown = 0) -> bool {
     return s && std::ranges::all_of(std::views::zip(std::views::iota(0UZ), want), [&](const auto& item) { return s->sums.at(unknown).coefficient(std::get<0>(item)) == std::get<1>(item); });
@@ -69,7 +71,7 @@ auto boundary_values(TestContext& t) -> void {
     // u'' = u, u(0) + u'(0) = 2, u(1) - u'(1) = 0: e^x.
     const DecompositionProblem robin{"x", {{.names = {"u"}, .order = 2, .rhs = f("u"), .conditions = {{.terms = {{0, q(0)}, {1, q(0)}}, .value = q(2)}, {.terms = {{0, q(1)}, {1, q(1), q(-1)}}, .value = q(0)}}}}};
     const auto divergent = solve_by_decomposition(robin, {.terms = 6});
-    t.expect(divergent && std::abs(decomposition_residual(robin, divergent->sums, q(1, 2)).value().front()) > 1e-3, "conditions of the third kind, a series that does not converge");
+    t.expect_that(divergent, [&](const auto& got) { return decomposition_residual(robin, got.sums, q(1, 2)).transform([&](const auto& value) { return std::abs(value.front()) > 1e-3; }).value_or(false); }, "conditions of the third kind, a series that does not converge");
     const DecompositionProblem free{"x", {{.names = {"u"}, .order = 2, .rhs = f("u"), .conditions = {at(1, q(0), q(0)), at(1, q(1), q(1))}}}};
     t.expect(solve_by_decomposition(free).transform([](const auto&) { return 0; }) == std::unexpected(MathError::domain_error), "conditions on the slope only");
 }

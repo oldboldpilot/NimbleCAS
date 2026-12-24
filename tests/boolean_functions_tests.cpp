@@ -17,14 +17,23 @@ using nimblecas::testing::TestSuite;
 
 namespace {
 
+// The value in a result that may also be "none", which is an error here.
+auto present(const auto& result) {
+    return result.and_then([](const auto& found) {
+        using Found = std::remove_cvref_t<decltype(*found)>;
+        return found ? Result<Found>{*found} : make_error<Found>(MathError::undefined_value);
+    });
+}
+
 using Counts = std::vector<std::size_t>;
 
-auto function(std::size_t variables, std::size_t number) -> TruthTable {
-    auto f = TruthTable::make(variables).value();
-    for (std::size_t x = 0; x < f.points(); ++x) {
-        f.set(x, (number >> x & 1) != 0);
-    }
-    return f;
+auto function(std::size_t variables, std::size_t number) -> Result<TruthTable> {
+    return TruthTable::make(variables).and_then([&](auto f) -> Result<TruthTable> {
+        for (std::size_t x = 0; x < f.points(); ++x) {
+            f.set(x, (number >> x & 1) != 0);
+        }
+        return f;
+    });
 }
 // How many functions of 0, 1, 2, ... variables have the property.
 auto census(auto property, std::size_t most) -> Counts {
@@ -32,7 +41,7 @@ auto census(auto property, std::size_t most) -> Counts {
     for (std::size_t n = 0; n <= most; ++n) {
         std::size_t count = 0;
         for (std::size_t number = 0; number < std::size_t{1} << (std::size_t{1} << n); ++number) {
-            count += property(function(n, number)) ? 1 : 0;
+            count += function(n, number).transform([&](const TruthTable& f) { return property(f); }).value_or(false) ? 1 : 0;
         }
         out.push_back(count);
     }
@@ -45,10 +54,11 @@ auto main() -> int {
     return TestSuite("nimblecas.boolean_functions")
         .test("truth tables",
               [](TestContext& t) {
-                  const auto median = TruthTable::parse("00010111").value();
-                  t.expect(TruthTable::symmetric(3, Counts{2, 3}).value() == median && median.count() == 4, "median");
-                  t.expect(algebraic_normal_form(median).to_string() == "00010110", "xy + xz + yz");
-                  t.expect(is_self_dual(median) && dual(TruthTable::parse("0111").value()).to_string() == "0001", "dual");
+                  t.with(TruthTable::parse("00010111"), "parse gives a value", [&](const auto& median) {
+                      t.expect_that(TruthTable::symmetric(3, Counts{2, 3}), [&](const auto& value) { return value == median && median.count() == 4; }, "median");
+                      t.expect(algebraic_normal_form(median).to_string() == "00010110", "xy + xz + yz");
+                      t.expect_that(TruthTable::parse("0111"), [&](const auto& value) { return is_self_dual(median) && dual(value).to_string() == "0001"; }, "dual");
+                  });
                   t.expect(!TruthTable::parse("001") && !TruthTable::parse("0x") && !TruthTable::parse(""), "parse");
                   t.expect(TruthTable::make(21) == std::unexpected(MathError::overflow) && !TruthTable::variable(2, 2), "refused");
               })
@@ -60,103 +70,139 @@ auto main() -> int {
                   t.expect(census(is_self_dual, 4) == Counts{0, 2, 4, 16, 256}, "self-dual");
                   t.expect(census(is_symmetric, 4) == Counts{2, 4, 8, 16, 32}, "symmetric");
                   t.expect(census(is_affine, 4) == Counts{2, 4, 8, 16, 32}, "affine");
-                  t.expect(census([](const TruthTable& f) { return threshold_form(f).value().has_value(); }, 3) == Counts{2, 4, 14, 104}, "A000609");
+                  t.expect(census([](const TruthTable& f) { return threshold_form(f).transform([](const auto& form) { return form.has_value(); }).value_or(false); }, 3) == Counts{2, 4, 14, 104}, "A000609");
               })
         .test("threshold and Horn clauses",
               [](TestContext& t) {
-                  const auto form = threshold_form(TruthTable::parse("00010111").value()).value();
-                  t.expect(form == Threshold{.weights = {1, 1, 1}, .threshold = 2}, "median");
+                  t.with(TruthTable::parse("00010111").and_then([&](const auto& value) { return threshold_form(value); }), "parse gives a value", [&](const auto& form) {
+                      t.expect(form == Threshold{.weights = {1, 1, 1}, .threshold = 2}, "median");
+                  });
                   const std::vector<HornClause> clauses{{{}, 0}, {{0}, 2}, {{0, 1}, 3}, {{3}, std::nullopt}};
-                  t.expect(least_model(4, clauses).value() == std::vector<bool>{true, false, true, false}, "chain of conclusions");
-                  t.expect(!least_model(1, std::vector<HornClause>{{{}, 0}, {{0}, std::nullopt}}).value(), "contradiction");
+                  t.expect_that(least_model(4, clauses), [&](const auto& value) { return value == std::vector<bool>{true, false, true, false}; }, "chain of conclusions");
+                  t.expect_that(least_model(1, std::vector<HornClause>{{{}, 0}, {{0}, std::nullopt}}), [&](const auto& value) { return !value; }, "contradiction");
                   t.expect(!least_model(1, std::vector<HornClause>{{{}, 1}}), "out of range");
               })
         .test("covers",
               [](TestContext& t) {
                   // The cyclic example: six primes, no essential one, three suffice.
-                  auto f = TruthTable::make(3).value();
-                  for (const std::size_t x : {0U, 1U, 2U, 5U, 6U, 7U}) {
-                      f.set(x, true);
-                  }
-                  t.expect(prime_implicants(f)->size() == 6 && minimal_cover(f)->size() == 3, "cyclic");
-                  t.expect(table_of(3, minimal_cover(f).value()).value() == f, "covers");
-                  t.expect(minimal_cover(function(2, 0b1000), function(2, 0b0110)).value() ==
-                               std::vector<Cube>{{.care = 1, .value = 1}}, "free points");
-                  t.expect(minimal_cover(function(2, 0b1111)).value() == std::vector<Cube>{{}} && minimal_cover(function(2, 0))->empty(), "constants");
-                  t.expect(minimal_cover(f, 2) == std::unexpected(MathError::not_converged), "budget");
+                  t.with(TruthTable::make(3), "make gives a value", [&](auto f) {
+                      for (const std::size_t x : {0U, 1U, 2U, 5U, 6U, 7U}) {
+                          f.set(x, true);
+                      }
+                      t.expect_that(zip_results(prime_implicants(f), minimal_cover(f)), [&](const auto& made) {
+                          const auto& [first, second] = made;
+                          return first.size() == 6 && second.size() == 3;
+                      }, "cyclic");
+                      t.expect(minimal_cover(f).and_then([&](const auto& value) { return table_of(3, value); }) == f, "covers");
+                      t.expect(zip_results(function(2, 0b1000), function(2, 0b0110)).and_then(unpacked([](const TruthTable& on, const TruthTable& free) { return minimal_cover(on, free); })) ==
+                                   std::vector<Cube>{{.care = 1, .value = 1}}, "free points");
+                      t.expect_that(function(2, 0).and_then([&](const auto& value) { return minimal_cover(value); }), [&](const auto& got) {
+                          return function(2, 0b1111).and_then([&](const auto& value) { return minimal_cover(value); }) == std::vector<Cube>{{}} && got.empty();
+                      }, "constants");
+                      t.expect(minimal_cover(f, 2) == std::unexpected(MathError::not_converged), "budget");
+                  });
               })
         .test("optimum chains",
               [](TestContext& t) {
                   Counts by_size(5);
                   for (std::size_t number = 0; number < 256; ++number) {
-                      const auto chain = optimum_chain(function(3, number)).value();
-                      ++by_size.at(chain.steps.size());
-                      t.expect(evaluate(chain).value() == function(3, number), "computes the function");
+                      t.with(function(3, number).and_then([&](const auto& value) { return optimum_chain(value); }), "function gives a value", [&](const auto& chain) {
+                          ++by_size.at(chain.steps.size());
+                          t.expect_that(function(3, number), [&](const TruthTable& f) { return evaluate(chain) == f; }, "computes the function");
+                      });
                   }
                   t.expect(by_size == Counts{8, 30, 114, 80, 24}, "all functions of three variables");
-                  t.expect_eq(optimum_chain(TruthTable::parse("00010111").value())->steps.size(), 4U, "median");
-                  t.expect(optimum_chain(TruthTable::symmetric(4, Counts{2}).value(), 10) == std::unexpected(MathError::not_converged), "budget");
+                  t.with(TruthTable::parse("00010111").and_then([&](const auto& value) { return optimum_chain(value); }), "parse gives a value", [&](const auto& got) {
+                      t.expect_eq(got.steps.size(), 4U, "median");
+                  });
+                  t.expect_that(TruthTable::symmetric(4, Counts{2}), [&](const auto& value) {
+                      return optimum_chain(value, 10) == std::unexpected(MathError::not_converged);
+                  }, "budget");
               })
         .test("decision diagrams",
               [](TestContext& t) {
-                  const auto f = Bdd::from_table(TruthTable::parse("00010111").value());
-                  t.expect(f.size() == 4 && f.count_solutions() == BigInt::from_i64(4), "median");
+                  t.with(TruthTable::parse("00010111"), "parse gives a value", [&](const auto& value) {
+                      const auto f = Bdd::from_table(value);
+                      t.expect(f.size() == 4 && f.count_solutions() == BigInt::from_i64(4), "median");
+                  });
                   // x0 x1 | x2 x3 | x4 x5
-                  auto sum = Bdd::constant(6, false).value();
-                  for (const std::size_t i : {0U, 2U, 4U}) {
-                      const auto pair = Bdd::apply(Operation::both, Bdd::variable(6, i).value(), Bdd::variable(6, i + 1).value()).value();
-                      sum = Bdd::apply(Operation::either, sum, pair).value();
-                  }
-                  t.expect_eq(sum.size(), 6U, "good order");
-                  const auto bad = sum.reordered(Counts{0, 2, 4, 1, 3, 5}).value();
-                  t.expect_eq(bad.size(), 14U, "bad order");
-                  t.expect_eq(bad.sifted().size(), 6U, "sifting finds a good one");
-                  t.expect(!Bdd::apply(Operation::both, sum, bad) && !sum.reordered(Counts{0, 1}), "orders differ");
+                  t.with(Bdd::constant(6, false), "constant gives a value", [&](auto sum) {
+                      for (const std::size_t i : {0U, 2U, 4U}) {
+                          t.with(zip_results(Bdd::variable(6, i), Bdd::variable(6, i + 1)).and_then(unpacked([&](const auto& first, const auto& second) { return Bdd::apply(Operation::both, first, second); })), "zip_results gives a value", [&](const auto& pair) {
+                              t.with(Bdd::apply(Operation::either, sum, pair), "apply gives a value", [&](const auto& value) {
+                                  sum = value;
+                              });
+                          });
+                      }
+                      t.expect_eq(sum.size(), 6U, "good order");
+                      t.with(sum.reordered(Counts{0, 2, 4, 1, 3, 5}), "reordered gives a value", [&](const auto& bad) {
+                          t.expect_eq(bad.size(), 14U, "bad order");
+                          t.expect_eq(bad.sifted().size(), 6U, "sifting finds a good one");
+                          t.expect(!Bdd::apply(Operation::both, sum, bad) && !sum.reordered(Counts{0, 1}), "orders differ");
+                      });
+                  });
                   // No two neighbours on a cycle of 12.
-                  auto free = Bdd::constant(12, true).value();
-                  for (std::size_t i = 0; i < 12; ++i) {
-                      free = Bdd::apply(Operation::both, free, Bdd::apply(Operation::nand, Bdd::variable(12, i).value(), Bdd::variable(12, (i + 1) % 12).value()).value()).value();
-                  }
-                  t.expect(free.count_solutions() == BigInt::from_i64(322), "Lucas number 12");
-                  const auto best = free.best_solution(std::vector<std::int64_t>{5, 10, 5, 1, 1, 1, 1, 1, 1, 1, 1, 1}).value().value();
-                  t.expect(best.at(1) && std::ranges::count(best, true) == 6, "10 and five ones");
+                  t.with(Bdd::constant(12, true), "constant gives a value", [&](auto free) {
+                      for (std::size_t i = 0; i < 12; ++i) {
+                          t.with(zip_results(Bdd::variable(12, i), Bdd::variable(12, (i + 1) % 12)).and_then(unpacked([&](const auto& first, const auto& second) { return Bdd::apply(Operation::nand, first, second); })).and_then([&](const auto& value) { return Bdd::apply(Operation::both, free, value); }), "zip_results gives a value", [&](const auto& got) {
+                              free = got;
+                          });
+                      }
+                      t.expect(free.count_solutions() == BigInt::from_i64(322), "Lucas number 12");
+                      t.with(present(free.best_solution(std::vector<std::int64_t>{5, 10, 5, 1, 1, 1, 1, 1, 1, 1, 1, 1})), "best_solution gives a value", [&](const auto& best) {
+                          t.expect(best.at(1) && std::ranges::count(best, true) == 6, "10 and five ones");
+                      });
+                  });
                   t.expect(Bdd::constant(100, true)->count_solutions() == BigInt::from_i64(2).pow(100), "2^100");
               })
         .test("families of sets",
               [](TestContext& t) {
-                  const auto edges = Family::from_sets(3, std::vector<ElementSet>{{0, 1}, {1, 2}, {0, 2}}).value();
-                  t.expect(edges.hitting_sets() == edges, "vertex covers of a triangle");
-                  t.expect(Family::all_subsets(3)->without(edges)->maximal()->sets().value() == std::vector<ElementSet>{{0, 1, 2}}, "maximal");
-                  t.expect(edges.joined(edges)->sets().value() == std::vector<ElementSet>{{0, 1}, {0, 1, 2}, {0, 2}, {1, 2}}, "join");
-                  t.expect(edges.divided(Family::from_sets(3, std::vector<ElementSet>{{0}}).value())->sets().value() ==
-                               std::vector<ElementSet>{{1}, {2}}, "quotient");
-                  t.expect(Family::all_subsets(70)->count() == BigInt::from_i64(2).pow(70) && Family::all_subsets(70)->sets() == std::unexpected(MathError::overflow), "2^70");
-                  t.expect(!edges.divided(Family::none(3).value()) && !edges.united(Family::none(4).value()) && !Family::from_sets(1, std::vector<ElementSet>{{1}}), "refused");
+                  t.with(Family::from_sets(3, std::vector<ElementSet>{{0, 1}, {1, 2}, {0, 2}}), "from_sets gives a value", [&](const auto& edges) {
+                      t.expect(edges.hitting_sets() == edges, "vertex covers of a triangle");
+                      t.expect(Family::all_subsets(3).and_then([&](const auto& value) { return value.without(edges); }).and_then([&](const auto& got) { return got.maximal()->sets(); }) == std::vector<ElementSet>{{0, 1, 2}}, "maximal");
+                      t.expect(edges.joined(edges)->sets() == std::vector<ElementSet>{{0, 1}, {0, 1, 2}, {0, 2}, {1, 2}}, "join");
+                      t.expect(Family::from_sets(3, std::vector<ElementSet>{{0}}).and_then([&](const auto& value) { return edges.divided(value); }).and_then([&](const auto& got) { return got.sets(); }) ==
+                                   std::vector<ElementSet>{{1}, {2}}, "quotient");
+                      t.expect_that(Family::all_subsets(70), [&](const auto& value) {
+                          return value.count() == BigInt::from_i64(2).pow(70) && value.sets() == std::unexpected(MathError::overflow);
+                      }, "2^70");
+                      t.expect_that(zip_results(Family::none(3), Family::none(4)), [&](const auto& made) {
+                          const auto& [first, second] = made;
+                          return !edges.divided(first) && !edges.united(second) && !Family::from_sets(1, std::vector<ElementSet>{{1}});
+                      }, "refused");
+                  });
               })
         .test("limits",
               [](TestContext& t) {
-                  auto f = TruthTable::make(2).value();
-                  t.expect(!f.at(4) && !f.set(4, true) && f.set(3, true) && f.at(3) && f.count() == 1, "a point outside");
+                  t.with(TruthTable::make(2), "make gives a value", [&](auto f) {
+                      t.expect(!f.at(4) && !f.set(4, true) && f.set(3, true) && f.at(3) && f.count() == 1, "a point outside");
+                  });
                   constexpr std::size_t kMost = Bdd::kMostVariables;
                   const auto refused = std::unexpected(MathError::overflow);
                   t.expect(Bdd::constant(kMost + 1, true) == refused && Bdd::variable(kMost + 1, 0) == refused && Family::none(kMost + 1) == refused &&
                                Family::all_subsets(kMost + 1) == refused && Family::from_sets(kMost + 1, {}) == refused &&
                                least_model((std::size_t{1} << 22) + 1, {}) == refused, "too many variables");
                   // The recursion goes through every level.
-                  std::array<Bdd, 2> half{Bdd::constant(kMost, true).value(), Bdd::constant(kMost, true).value()};
-                  for (std::size_t i = kMost; i-- > 0;) {
-                      half.at(i % 2) = Bdd::apply(Operation::both, Bdd::variable(kMost, i).value(), half.at(i % 2)).value();
-                  }
-                  const auto all = Bdd::apply(Operation::both, half.front(), half.back()).value();
-                  t.expect(all.size() == kMost && all.count_solutions() == BigInt::from_i64(1), "deep");
-                  const auto subsets = Family::all_subsets(kMost).value();
-                  t.expect(subsets.met(subsets) == subsets && subsets.minimal()->size() == 0 && subsets.maximal()->size() == kMost, "deep families");
+                  t.with(Bdd::constant(kMost, true), "constant gives a value", [&](const auto& value) {
+                      std::array<Bdd, 2> half{value, value};
+                      for (std::size_t i = kMost; i-- > 0;) {
+                          t.with(Bdd::variable(kMost, i).and_then([&](const auto& value) { return Bdd::apply(Operation::both, value, half.at(i % 2)); }), "variable gives a value", [&](const auto& got) {
+                              half.at(i % 2) = got;
+                          });
+                      }
+                      t.with(Bdd::apply(Operation::both, half.front(), half.back()), "apply gives a value", [&](const auto& all) {
+                          t.expect(all.size() == kMost && all.count_solutions() == BigInt::from_i64(1), "deep");
+                      });
+                  });
+                  t.with(Family::all_subsets(kMost), "all_subsets gives a value", [&](const auto& subsets) {
+                      t.expect(subsets.met(subsets) == subsets && subsets.minimal()->size() == 0 && subsets.maximal()->size() == kMost, "deep families");
+                  });
                   // A set that meets {i, i + 40} for each i has a choice for each: 2^40 in this order.
                   std::vector<ElementSet> pairs;
                   for (std::size_t i = 0; i < 40; ++i) {
                       pairs.push_back({i, i + 40});
                   }
-                  t.expect(Family::from_sets(80, pairs)->hitting_sets() == refused, "too many nodes");
+                  t.expect_that(Family::from_sets(80, pairs), [&](const auto& value) { return value.hitting_sets() == refused; }, "too many nodes");
               })
         .test("words",
               [](TestContext& t) {
@@ -165,7 +211,7 @@ auto main() -> int {
                   t.expect(ruler(96) == 5 && ruler(0) == 64 && sideways_sum(255) == 8 && reversed_bits(1) == 1ULL << 63, "basic");
                   t.expect(gathered(0b101100, 0b110101) == 0b1010 && scattered(0b1010, 0b110101) == 0b100100, "gather");
                   t.expect(zipped(0x00000001'00000001) == 3 && unzipped(3) == 0x00000001'00000001, "zip");
-                  t.expect(next_same_weight(0b0110).value() == 0b1001 && !next_same_weight(0) && !next_same_weight(1ULL << 63), "Gosper");
+                  t.expect(next_same_weight(0b0110) == 0b1001 && !next_same_weight(0) && !next_same_weight(1ULL << 63), "Gosper");
                   t.expect(select_one(0b10110, 2) == 4 && !select_one(0b10110, 3), "select");
                   t.expect(zero_bytes(0xFFFFFFFFFF0001FF) == 0x0000000000800000, "zero bytes");
                   t.expect(!PermutationNetwork::make(Counts(64, 0)), "no permutation");

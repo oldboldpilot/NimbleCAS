@@ -116,14 +116,18 @@ auto special_values(TestContext& t) -> void {
     // The lemniscatic lattice: g2 = Gamma(1/4)^8 / (256 pi^2 omega^4), g3 = 0 (23.5.4).
     const WeierstrassLattice square{{1.0, 0.0}, {0.0, 1.0}};
     near(t, part(lattice_invariants(square), [](const auto& v) { return v.g2; }), std::pow(std::tgamma(0.25), 8) / (256.0 * kPi * kPi), "g2 of the square", 1e-14);
-    t.expect(std::abs(lattice_invariants(square).value().g3) < 1e-100, "g3 of the square");
+    t.expect_that(lattice_invariants(square), [&](const auto& value) { return std::abs(value.g3) < 1e-100; }, "g3 of the square");
     // Legendre: eta1 omega3 - eta3 omega1 = i pi / 2.
-    near(t, complex_weierstrass_zeta(1.0, square).value() * Complex{0.0, 1.0} - complex_weierstrass_zeta({0.0, 1.0}, square).value(), Complex{0.0, kPi / 2.0},
-         "Legendre's relation", 1e-15);
-    const auto lattice = lattice_from_invariants({4.0, 0.0}).value();
-    near(t, part(lattice_invariants(lattice), [](const auto& v) { return v.g2; }), 4.0, "back to g2", 1e-15);
-    // omega = Gamma(1/4)^2 / (4 sqrt(2 pi)) for g2 = 1 scales by g2^(-1/4), up to a quarter turn.
-    near(t, std::abs(lattice.omega1), std::pow(std::tgamma(0.25), 2) / (4.0 * std::sqrt(2.0 * kPi)), "the half period", 2e-15);
+    t.with(zip_results(complex_weierstrass_zeta(1.0, square), complex_weierstrass_zeta({0.0, 1.0}, square)), "complex_weierstrass_zeta gives a value", [&](const auto& made) {
+        const auto& [first, second] = made;
+        near(t, first * Complex{0.0, 1.0} - second, Complex{0.0, kPi / 2.0},
+             "Legendre's relation", 1e-15);
+    });
+    t.with(lattice_from_invariants({4.0, 0.0}), "lattice_from_invariants gives a value", [&](const auto& lattice) {
+        near(t, part(lattice_invariants(lattice), [](const auto& v) { return v.g2; }), 4.0, "back to g2", 1e-15);
+        // omega = Gamma(1/4)^2 / (4 sqrt(2 pi)) for g2 = 1 scales by g2^(-1/4), up to a quarter turn.
+        near(t, std::abs(lattice.omega1), std::pow(std::tgamma(0.25), 2) / (4.0 * std::sqrt(2.0 * kPi)), "the half period", 2e-15);
+    });
 }
 
 auto refusals(TestContext& t) -> void {

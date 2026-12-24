@@ -23,7 +23,7 @@ namespace {
 
 // Exact rational from a fraction, unwrapped for terse test data.
 [[nodiscard]] auto rat(std::int64_t n, std::int64_t d) -> Rational {
-    return Rational::make(n, d).value();
+    return Rational::make(n, d).value_or(Rational::from_int(-987654321));
 }
 [[nodiscard]] auto ri(std::int64_t v) -> Rational { return Rational::from_int(v); }
 

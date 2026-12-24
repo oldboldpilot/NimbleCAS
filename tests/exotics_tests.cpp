@@ -28,6 +28,7 @@ using nimblecas::pricing::black_scholes_price;
 using nimblecas::pricing::barrier_option_mc;
 using nimblecas::testing::TestContext;
 using nimblecas::testing::TestSuite;
+using nimblecas::zip_results;
 
 namespace {
 [[nodiscard]] auto close(double a, double b, double tol) -> bool { return std::abs(a - b) < tol; }
@@ -43,39 +44,43 @@ auto main() -> int {
         .test("CRR binomial converges to Black-Scholes; American vs European",
               [](TestContext& t) {
                   const auto call = atm();
-                  const double bs = black_scholes_price(call).value();
-                  // Even/odd oscillation of the ATM CRR tree is damped by averaging
-                  // consecutive step counts -> ~1e-3 accuracy against Black-Scholes.
-                  const double c1000 = crr_binomial(call, 1000, Exercise::european).value();
-                  const double c1001 = crr_binomial(call, 1001, Exercise::european).value();
-                  t.expect(close(0.5 * (c1000 + c1001), bs, 0.01),
-                           "CRR European call (averaged) ~ BS");
-                  t.expect(close(c1000, bs, 0.1), "single CRR European call within envelope");
-                  // No dividend: American call == European call.
-                  const double amc = crr_binomial(call, 1000, Exercise::american).value();
-                  t.expect(close(amc, c1000, 1e-9), "American call (no div) == European call");
+                  t.with(black_scholes_price(call), "black_scholes_price gives a value", [&](double bs) {
+                      // Even/odd oscillation of the ATM CRR tree is damped by averaging
+                      // consecutive step counts -> ~1e-3 accuracy against Black-Scholes.
+                      t.with(zip_results(crr_binomial(call, 1000, Exercise::european), crr_binomial(call, 1001, Exercise::european)), "crr_binomial gives a value", [&](const auto& made) {
+                          const auto& [c1000, c1001] = made;
+                          t.expect(close(0.5 * (c1000 + c1001), bs, 0.01),
+                                   "CRR European call (averaged) ~ BS");
+                          t.expect(close(c1000, bs, 0.1), "single CRR European call within envelope");
+                          // No dividend: American call == European call.
+                          t.with(crr_binomial(call, 1000, Exercise::american), "crr_binomial gives a value", [&](double amc) {
+                              t.expect(close(amc, c1000, 1e-9), "American call (no div) == European call");
+                          });
+                      });
+                  });
                   // American put carries an early-exercise premium over the European put.
                   const auto put = atm().with_type(OptionType::put);
-                  const double eup = crr_binomial(put, 1000, Exercise::european).value();
-                  const double amp = crr_binomial(put, 1000, Exercise::american).value();
-                  t.expect(amp >= eup - 1e-9, "American put >= European put");
-                  t.expect(amp > eup + 1e-4, "American put strictly above European (r>0)");
+                  t.with(zip_results(crr_binomial(put, 1000, Exercise::european), crr_binomial(put, 1000, Exercise::american)), "crr_binomial gives a value", [&](const auto& made) {
+                      const auto& [eup, amp] = made;
+                      t.expect(amp >= eup - 1e-9, "American put >= European put");
+                      t.expect(amp > eup + 1e-4, "American put strictly above European (r>0)");
+                  });
               })
         .test("CRR discrete dividends (escrowed spot)",
               [](TestContext& t) {
                   const auto call = atm();
                   // An empty dividend schedule reproduces the plain CRR price exactly.
                   const std::array<CashDividend, 0> none{};
-                  const double plain = crr_binomial(call, 500, Exercise::european).value();
-                  const double via_div =
-                      crr_binomial_discrete_div(call, 500, Exercise::european, none).value();
-                  t.expect(close(plain, via_div, 1e-12), "no dividends == plain CRR");
-                  // A mid-life cash dividend lowers a call (escrowed spot drops).
-                  const std::array<CashDividend, 1> divs{CashDividend{0.5, 5.0}};
-                  const double with_div =
-                      crr_binomial_discrete_div(call, 500, Exercise::european, divs).value();
-                  t.expect(with_div < plain, "cash dividend lowers the call");
-                  t.expect(with_div > 0.0, "dividend-adjusted call stays positive");
+                  t.with(zip_results(crr_binomial(call, 500, Exercise::european), crr_binomial_discrete_div(call, 500, Exercise::european, none)), "crr_binomial and crr_binomial_discrete_div give values", [&](const auto& made) {
+                      const auto& [plain, via_div] = made;
+                      t.expect(close(plain, via_div, 1e-12), "no dividends == plain CRR");
+                      // A mid-life cash dividend lowers a call (escrowed spot drops).
+                      const std::array<CashDividend, 1> divs{CashDividend{0.5, 5.0}};
+                      t.with(crr_binomial_discrete_div(call, 500, Exercise::european, divs), "crr_binomial_discrete_div gives a value", [&](double with_div) {
+                          t.expect(with_div < plain, "cash dividend lowers the call");
+                          t.expect(with_div > 0.0, "dividend-adjusted call stays positive");
+                      });
+                  });
                   // Escrowing more than the whole spot is a domain error.
                   const std::array<CashDividend, 1> huge{CashDividend{0.5, 200.0}};
                   t.expect(!crr_binomial_discrete_div(call, 500, Exercise::european, huge)
@@ -86,23 +91,25 @@ auto main() -> int {
               [](TestContext& t) {
                   const auto call = atm();
                   const auto put = atm().with_type(OptionType::put);
-                  const double bc = black_scholes_price(call).value();
-                  const double bp = black_scholes_price(put).value();
-                  // Down-barrier at 90 (< spot), up-barrier at 110 (> spot).
-                  const double dn = 90.0;
-                  const double up = 110.0;
-                  const auto parity = [&](const OptionSpec& s, double h, Barrier side, double vanilla,
-                                    std::string_view label) {
-                      const double in = barrier_analytic(s, h, side, true).value();
-                      const double out = barrier_analytic(s, h, side, false).value();
-                      t.expect(close(in + out, vanilla, 1e-8), label);
-                      t.expect(out <= vanilla + 1e-9 && out >= -1e-12, "knock-out in [0, vanilla]");
-                      t.expect(in >= -1e-12, "knock-in >= 0");
-                  };
-                  parity(call, dn, Barrier::down, bc, "down call in+out == vanilla");
-                  parity(call, up, Barrier::up, bc, "up call in+out == vanilla");
-                  parity(put, dn, Barrier::down, bp, "down put in+out == vanilla");
-                  parity(put, up, Barrier::up, bp, "up put in+out == vanilla");
+                  t.with(zip_results(black_scholes_price(call), black_scholes_price(put)), "black_scholes_price gives a value", [&](const auto& made) {
+                      const auto& [bc, bp] = made;
+                      // Down-barrier at 90 (< spot), up-barrier at 110 (> spot).
+                      const double dn = 90.0;
+                      const double up = 110.0;
+                      const auto parity = [&](const OptionSpec& s, double h, Barrier side, double vanilla,
+                                        std::string_view label) {
+                          t.with(zip_results(barrier_analytic(s, h, side, true), barrier_analytic(s, h, side, false)), "barrier_analytic gives a value", [&](const auto& made) {
+                              const auto& [in, out] = made;
+                              t.expect(close(in + out, vanilla, 1e-8), label);
+                              t.expect(out <= vanilla + 1e-9 && out >= -1e-12, "knock-out in [0, vanilla]");
+                              t.expect(in >= -1e-12, "knock-in >= 0");
+                          });
+                      };
+                      parity(call, dn, Barrier::down, bc, "down call in+out == vanilla");
+                      parity(call, up, Barrier::up, bc, "up call in+out == vanilla");
+                      parity(put, dn, Barrier::down, bp, "down put in+out == vanilla");
+                      parity(put, up, Barrier::up, bp, "up put in+out == vanilla");
+                  });
                   // Spot on the wrong side of the barrier is a domain error.
                   t.expect(!barrier_analytic(call, 120.0, Barrier::down, false).has_value(),
                            "down barrier above spot -> error");
@@ -112,26 +119,26 @@ auto main() -> int {
                   // A far down-and-out call (barrier 80, spot 100): knock-out is rare, so the
                   // continuous closed form and the discretely-monitored MC nearly coincide.
                   const auto call = atm();
-                  const double analytic =
-                      barrier_analytic(call, 80.0, Barrier::down, false).value();
-                  const auto mc = barrier_option_mc(call, 80.0, false, 200000, 1000, 4242).value();
-                  t.expect(std::abs(analytic - mc.price) < 5.0 * mc.std_error + 0.15,
-                           "analytic down-out call ~ MC (within error + monitoring bias)");
-                  t.expect(analytic > 0.0, "analytic barrier price positive");
+                  t.with(zip_results(barrier_analytic(call, 80.0, Barrier::down, false), barrier_option_mc(call, 80.0, false, 200000, 1000, 4242)), "barrier_analytic and barrier_option_mc give values", [&](const auto& made) {
+                      const auto& [analytic, mc] = made;
+                      t.expect(std::abs(analytic - mc.price) < 5.0 * mc.std_error + 0.15,
+                               "analytic down-out call ~ MC (within error + monitoring bias)");
+                      t.expect(analytic > 0.0, "analytic barrier price positive");
+                  });
               })
         .test("Crank-Nicolson PDE matches Black-Scholes; American put premium",
               [](TestContext& t) {
                   const auto call = atm();
                   const auto put = atm().with_type(OptionType::put);
-                  const double bc = black_scholes_price(call).value();
-                  const double bp = black_scholes_price(put).value();
-                  const double fdc = fd_pde_price(call, 400, 400, Exercise::european).value();
-                  const double fdp = fd_pde_price(put, 400, 400, Exercise::european).value();
-                  t.expect(close(fdc, bc, 0.05), "CN European call ~ BS");
-                  t.expect(close(fdp, bp, 0.05), "CN European put ~ BS");
-                  // American put priced by PSOR is at least the European put.
-                  const double amp = fd_pde_price(put, 400, 400, Exercise::american).value();
-                  t.expect(amp >= fdp - 0.02, "PSOR American put >= European put");
+                  t.with(zip_results(black_scholes_price(call), black_scholes_price(put), fd_pde_price(call, 400, 400, Exercise::european), fd_pde_price(put, 400, 400, Exercise::european)), "black_scholes_price and fd_pde_price give values", [&](const auto& made) {
+                      const auto& [bc, bp, fdc, fdp] = made;
+                      t.expect(close(fdc, bc, 0.05), "CN European call ~ BS");
+                      t.expect(close(fdp, bp, 0.05), "CN European put ~ BS");
+                      // American put priced by PSOR is at least the European put.
+                      t.with(fd_pde_price(put, 400, 400, Exercise::american), "fd_pde_price gives a value", [&](double amp) {
+                          t.expect(amp >= fdp - 0.02, "PSOR American put >= European put");
+                      });
+                  });
                   // Grid bounds are enforced.
                   t.expect(!fd_pde_price(call, 3, 10, Exercise::european).has_value(),
                            "too-small grid -> error");
@@ -140,21 +147,20 @@ auto main() -> int {
               [](TestContext& t) {
                   // Exchange with asset 2 deterministic (vol2 = 0) and its yield equal to the
                   // risk-free rate reproduces a Black-Scholes call on asset 1.
-                  const double bs = black_scholes_price(atm()).value();
-                  const double mg =
-                      margrabe_exchange(100.0, 100.0, 0.0, 0.05, 0.2, 0.0, 0.0, 1.0).value();
-                  t.expect(close(mg, bs, 1e-9), "Margrabe (vol2=0, q2=r) == BS call");
-                  t.expect(mg > 0.0, "Margrabe value positive");
+                  t.with(zip_results(black_scholes_price(atm()), margrabe_exchange(100.0, 100.0, 0.0, 0.05, 0.2, 0.0, 0.0, 1.0)), "black_scholes_price and margrabe_exchange give values", [&](const auto& made) {
+                      const auto& [bs, mg] = made;
+                      t.expect(close(mg, bs, 1e-9), "Margrabe (vol2=0, q2=r) == BS call");
+                      t.expect(mg > 0.0, "Margrabe value positive");
+                  });
                   // Kirk with zero strike is exactly a Margrabe exchange.
-                  const double kirk0 =
-                      kirk_spread(100.0, 90.0, 0.0, 0.05, 0.0, 0.0, 0.2, 0.3, 0.5, 1.0).value();
-                  const double marg =
-                      margrabe_exchange(100.0, 90.0, 0.0, 0.0, 0.2, 0.3, 0.5, 1.0).value();
-                  t.expect(close(kirk0, marg, 1e-9), "Kirk (K=0) == Margrabe");
-                  // Kirk with a positive strike is worth less than the zero-strike spread.
-                  const double kirkK =
-                      kirk_spread(100.0, 90.0, 10.0, 0.05, 0.0, 0.0, 0.2, 0.3, 0.5, 1.0).value();
-                  t.expect(kirkK < kirk0 && kirkK > 0.0, "Kirk decreases with strike");
+                  t.with(zip_results(kirk_spread(100.0, 90.0, 0.0, 0.05, 0.0, 0.0, 0.2, 0.3, 0.5, 1.0), margrabe_exchange(100.0, 90.0, 0.0, 0.0, 0.2, 0.3, 0.5, 1.0)), "kirk_spread and margrabe_exchange give values", [&](const auto& made) {
+                      const auto& [kirk0, marg] = made;
+                      t.expect(close(kirk0, marg, 1e-9), "Kirk (K=0) == Margrabe");
+                      // Kirk with a positive strike is worth less than the zero-strike spread.
+                      t.with(kirk_spread(100.0, 90.0, 10.0, 0.05, 0.0, 0.0, 0.2, 0.3, 0.5, 1.0), "kirk_spread gives a value", [&](double kirkK) {
+                          t.expect(kirkK < kirk0 && kirkK > 0.0, "Kirk decreases with strike");
+                      });
+                  });
                   // |rho| > 1 is a domain error.
                   t.expect(!margrabe_exchange(100.0, 100.0, 0.0, 0.0, 0.2, 0.2, 1.5, 1.0)
                                 .has_value(),
@@ -190,29 +196,34 @@ auto main() -> int {
         .test("Geske compound collapses to the underlying call",
               [](TestContext& t) {
                   const auto spec = atm();  // T2 = 1
-                  const double inner = black_scholes_price(spec).value();
-                  // A zero-premium compound option is exactly the underlying call.
-                  const double zero = geske_compound(spec, 0.0, 100.0, 0.5).value();
-                  t.expect(close(zero, inner, 1e-9), "strike1=0 compound == underlying call");
-                  // A tiny first premium is still close to the underlying call (exercises the
-                  // bivariate-normal path and the critical-price root).
-                  const double tiny = geske_compound(spec, 0.01, 100.0, 0.5).value();
-                  t.expect(close(tiny, inner, 0.3), "tiny strike1 ~ underlying call");
-                  // A meaningful first premium is worth strictly less than the underlying call.
-                  const double comp = geske_compound(spec, 5.0, 100.0, 0.5).value();
-                  t.expect(comp > 0.0 && comp < inner, "compound in (0, underlying call)");
+                  t.with(black_scholes_price(spec), "black_scholes_price gives a value", [&](double inner) {
+                      // A zero-premium compound option is exactly the underlying call.
+                      t.with(geske_compound(spec, 0.0, 100.0, 0.5), "geske_compound gives a value", [&](double zero) {
+                          t.expect(close(zero, inner, 1e-9), "strike1=0 compound == underlying call");
+                      });
+                      // A tiny first premium is still close to the underlying call (exercises the
+                      // bivariate-normal path and the critical-price root).
+                      t.with(geske_compound(spec, 0.01, 100.0, 0.5), "geske_compound gives a value", [&](double tiny) {
+                          t.expect(close(tiny, inner, 0.3), "tiny strike1 ~ underlying call");
+                      });
+                      // A meaningful first premium is worth strictly less than the underlying call.
+                      t.with(geske_compound(spec, 5.0, 100.0, 0.5), "geske_compound gives a value", [&](double comp) {
+                          t.expect(comp > 0.0 && comp < inner, "compound in (0, underlying call)");
+                      });
+                  });
               })
         .test("floating-strike lookback dominates the vanilla",
               [](TestContext& t) {
                   const auto call = atm();
                   const auto put = atm().with_type(OptionType::put);
-                  const double bc = black_scholes_price(call).value();
-                  const double bp = black_scholes_price(put).value();
-                  const double lc = lookback_price(call).value();  // fresh: min = spot
-                  const double lp = lookback_price(put).value();   // fresh: max = spot
-                  t.expect(lc >= bc - 1e-9, "lookback call >= vanilla call");
-                  t.expect(lp >= bp - 1e-9, "lookback put >= vanilla put");
-                  t.expect(std::isfinite(lc) && lc > 0.0, "lookback call finite & positive");
+                  t.with(zip_results(black_scholes_price(call), black_scholes_price(put), lookback_price(call)), "black_scholes_price and lookback_price give values", [&](const auto& made) {  // fresh: min = spot
+                      const auto& [bc, bp, lc] = made;
+                      t.with(lookback_price(put), "lookback_price gives a value", [&](double lp) {  // fresh: max = spot
+                          t.expect(lc >= bc - 1e-9, "lookback call >= vanilla call");
+                          t.expect(lp >= bp - 1e-9, "lookback put >= vanilla put");
+                      });
+                      t.expect(std::isfinite(lc) && lc > 0.0, "lookback call finite & positive");
+                  });
                   // b == 0 (r == q) is the removable-singularity case -> domain error.
                   const auto zerocarry = atm().with_dividend(0.05);
                   t.expect(!lookback_price(zerocarry).has_value(), "b=0 lookback -> error");
@@ -221,31 +232,33 @@ auto main() -> int {
               [](TestContext& t) {
                   const auto call = atm();
                   const auto put = atm().with_type(OptionType::put);
-                  const double c = black_scholes_price(call).value();
-                  const double p = black_scholes_price(put).value();
-                  const double ch = chooser_price(call, 0.5).value();
-                  t.expect(ch >= std::max(c, p) - 1e-9, "chooser >= max(call, put)");
-                  t.expect(ch <= c + p + 1e-9, "chooser <= straddle (call + put)");
-                  // Choosing later (t1 -> T2) is worth more (approaches the straddle).
-                  const double ch_late = chooser_price(call, 0.99).value();
-                  t.expect(ch_late >= ch - 1e-9, "later choice is worth at least as much");
+                  t.with(zip_results(black_scholes_price(call), black_scholes_price(put), chooser_price(call, 0.5)), "black_scholes_price and chooser_price give values", [&](const auto& made) {
+                      const auto& [c, p, ch] = made;
+                      t.expect(ch >= std::max(c, p) - 1e-9, "chooser >= max(call, put)");
+                      t.expect(ch <= c + p + 1e-9, "chooser <= straddle (call + put)");
+                      // Choosing later (t1 -> T2) is worth more (approaches the straddle).
+                      t.with(chooser_price(call, 0.99), "chooser_price gives a value", [&](double ch_late) {
+                          t.expect(ch_late >= ch - 1e-9, "later choice is worth at least as much");
+                      });
+                  });
               })
         .test("basket Monte Carlo: single asset matches Black-Scholes; reproducible",
               [](TestContext& t) {
-                  const double bs = black_scholes_price(atm()).value();
-                  const std::array<BasketAsset, 1> one{
-                      BasketAsset{100.0, 0.2, 0.0, 1.0}};
-                  const std::array<double, 1> corr{1.0};
-                  const auto mc = basket_mc(one, corr, 100.0, 0.05, 1.0, OptionType::call,
-                                            200000, 20260718)
-                                      .value();
-                  t.expect(std::abs(mc.price - bs) < 4.0 * mc.std_error + 1e-6,
-                           "one-asset basket call within 4 std errors of BS");
-                  // Bit-reproducible under a fixed seed.
-                  const auto mc2 = basket_mc(one, corr, 100.0, 0.05, 1.0, OptionType::call,
-                                             200000, 20260718)
-                                       .value();
-                  t.expect(mc.price == mc2.price, "basket MC is bit-reproducible");
+                  t.with(black_scholes_price(atm()), "black_scholes_price gives a value", [&](double bs) {
+                      const std::array<BasketAsset, 1> one{
+                          BasketAsset{100.0, 0.2, 0.0, 1.0}};
+                      const std::array<double, 1> corr{1.0};
+                      t.with(basket_mc(one, corr, 100.0, 0.05, 1.0, OptionType::call,
+                                                200000, 20260718), "basket_mc gives a value", [&](const auto& mc) {
+                          t.expect(std::abs(mc.price - bs) < 4.0 * mc.std_error + 1e-6,
+                                   "one-asset basket call within 4 std errors of BS");
+                          // Bit-reproducible under a fixed seed.
+                          t.with(basket_mc(one, corr, 100.0, 0.05, 1.0, OptionType::call,
+                                                     200000, 20260718), "basket_mc gives a value", [&](const auto& mc2) {
+                              t.expect(mc.price == mc2.price, "basket MC is bit-reproducible");
+                          });
+                      });
+                  });
                   // A non-positive-definite correlation is rejected.
                   const std::array<BasketAsset, 2> two{
                       BasketAsset{100.0, 0.2, 0.0, 0.5}, BasketAsset{100.0, 0.3, 0.0, 0.5}};
@@ -255,10 +268,10 @@ auto main() -> int {
                            "non-PD correlation -> error");
                   // A well-formed two-asset basket prices positively.
                   const std::array<double, 4> good{1.0, 0.5, 0.5, 1.0};
-                  const auto mcb = basket_mc(two, good, 100.0, 0.05, 1.0, OptionType::call,
-                                             50000, 99)
-                                       .value();
-                  t.expect(mcb.price > 0.0 && std::isfinite(mcb.price), "two-asset basket positive");
+                  t.with(basket_mc(two, good, 100.0, 0.05, 1.0, OptionType::call,
+                                             50000, 99), "basket_mc gives a value", [&](const auto& mcb) {
+                      t.expect(mcb.price > 0.0 && std::isfinite(mcb.price), "two-asset basket positive");
+                  });
               })
         .test("adversarial inputs are refused on the railway, never a NaN/inf value",
               [](TestContext& t) {
@@ -266,20 +279,20 @@ auto main() -> int {
                   // slips through std::max (NaN < 0 is false). Regression for the honesty audit.
                   const auto tiny_vol_up = atm().with_volatility(0.001);
                   const auto ba = barrier_analytic(tiny_vol_up, 150.0, Barrier::up, false);
-                  t.expect(!ba.has_value() || std::isfinite(ba.value()),
+                  t.expect(ba.transform([](double x) { return std::isfinite(x); }).value_or(true),
                            "barrier_analytic: extreme params -> error or finite, never NaN");
 
                   const auto lb_spec = atm().with_volatility(0.01).with_rate(0.0).with_dividend(0.05);
                   const auto lb = lookback_price(lb_spec, 50.0);
-                  t.expect(!lb.has_value() || std::isfinite(lb.value()),
+                  t.expect(lb.transform([](double x) { return std::isfinite(x); }).value_or(true),
                            "lookback_price: small vol/adverse carry -> error or finite");
 
                   const auto huge_vol = atm().with_volatility(1000.0);
                   const auto cr = crr_binomial(huge_vol, 1, Exercise::european);
-                  t.expect(!cr.has_value() || std::isfinite(cr.value()),
+                  t.expect(cr.transform([](double x) { return std::isfinite(x); }).value_or(true),
                            "crr_binomial: overflowing up-factor -> error, never NaN");
                   const auto fd = fd_pde_price(huge_vol, 100, 100, Exercise::european);
-                  t.expect(!fd.has_value() || std::isfinite(fd.value()),
+                  t.expect(fd.transform([](double x) { return std::isfinite(x); }).value_or(true),
                            "fd_pde_price: overflowing grid ceiling -> error, never NaN");
 
                   // A non-finite correlation entry must be rejected before the Cholesky pivot.

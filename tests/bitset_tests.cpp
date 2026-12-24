@@ -101,12 +101,10 @@ auto main() -> int {
                   auto a_andnot = a.andnot_with(b);
                   t.expect(a_and && a_or && a_xor && a_andnot, "all combinators succeed");
 
-                  t.expect(a_and.value().set_bits() == Indices({2, 3}), "AND = {2,3}");
-                  t.expect(a_or.value().set_bits() == Indices({0, 1, 2, 3, 4, 5}),
-                           "OR = {0,1,2,3,4,5}");
-                  t.expect(a_xor.value().set_bits() == Indices({0, 1, 4, 5}), "XOR = {0,1,4,5}");
-                  t.expect(a_andnot.value().set_bits() == Indices({0, 1}),
-                           "ANDNOT (a & ~b) = {0,1}");
+                  t.expect_that(a_and, [&](const auto& value) { return value.set_bits() == Indices({2, 3}); }, "AND = {2,3}");
+                  t.expect_that(a_or, [&](const auto& value) { return value.set_bits() == Indices({0, 1, 2, 3, 4, 5}); }, "OR = {0,1,2,3,4,5}");
+                  t.expect_that(a_xor, [&](const auto& value) { return value.set_bits() == Indices({0, 1, 4, 5}); }, "XOR = {0,1,4,5}");
+                  t.expect_that(a_andnot, [&](const auto& value) { return value.set_bits() == Indices({0, 1}); }, "ANDNOT (a & ~b) = {0,1}");
 
                   // Operands are left untouched by the Result forms.
                   t.expect(a.set_bits() == Indices({0, 1, 2, 3}), "AND-with leaves a unchanged");
@@ -134,7 +132,7 @@ auto main() -> int {
                   t.expect(w.set_bits() == Indices({0, 1}), "andnot_inplace = a minus b");
 
                   // In-place agrees with the Result form.
-                  t.expect(x == a.and_with(b).value(), "in-place AND == Result AND");
+                  t.expect(x == a.and_with(b), "in-place AND == Result AND");
               })
         .test("equality",
               [](TestContext& t) {

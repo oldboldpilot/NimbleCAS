@@ -25,7 +25,10 @@ using nimblecas::testing::TestSuite;
 
 namespace {
 
-[[nodiscard]] auto bd(std::string_view s) -> BigDecimal { return BigDecimal::from_string(s).value(); }
+// The fallback is no right answer, so a check that meets it fails.
+auto exact_number(std::string_view text) -> BigRational { return BigRational::from_string(text).value_or(BigRational::from_int(-987654321)); }
+
+[[nodiscard]] auto bd(std::string_view s) -> BigDecimal { return BigDecimal::from_string(s).transform([&](const auto& value) -> BigDecimal { return value; }).value_or(BigDecimal{}); }
 
 }  // namespace
 
@@ -69,10 +72,14 @@ auto main() -> int {
                   t.expect_eq(bd("0.30").subtract(bd("0.10")).to_string(), std::string{"0.20"},
                               "0.30 - 0.10 -> 0.20 exact");
                   // Multiply adds scales.
-                  t.expect_eq(bd("1.5").multiply(bd("1.5")).value().to_string(),
-                              std::string{"2.25"}, "1.5 * 1.5 -> 2.25 (scale 2)");
-                  t.expect_eq(bd("2").pow(10).value().to_string(), std::string{"1024"},
-                              "2^10 == 1024");
+                  t.with(bd("1.5").multiply(bd("1.5")), "multiply gives a value", [&](const auto& value) {
+                      t.expect_eq(value.to_string(),
+                                  std::string{"2.25"}, "1.5 * 1.5 -> 2.25 (scale 2)");
+                  });
+                  t.with(bd("2").pow(10), "pow gives a value", [&](const auto& value) {
+                      t.expect_eq(value.to_string(), std::string{"1024"},
+                                  "2^10 == 1024");
+                  });
               })
         .test("rounding modes are exact and explicit",
               [](TestContext& t) {
@@ -100,38 +107,48 @@ auto main() -> int {
         .test("division: exact-or-refuse, and controlled-scale rounding",
               [](TestContext& t) {
                   // Terminating quotient: exact.
-                  t.expect_eq(bd("1").divide_exact(bd("8")).value().to_string(),
-                              std::string{"0.125"}, "1/8 == 0.125 exactly");
-                  t.expect_eq(bd("1").divide_exact(bd("4")).value().to_string(),
-                              std::string{"0.25"}, "1/4 == 0.25 exactly");
+                  t.with(bd("1").divide_exact(bd("8")), "divide_exact gives a value", [&](const auto& value) {
+                      t.expect_eq(value.to_string(),
+                                  std::string{"0.125"}, "1/8 == 0.125 exactly");
+                  });
+                  t.with(bd("1").divide_exact(bd("4")), "divide_exact gives a value", [&](const auto& value) {
+                      t.expect_eq(value.to_string(),
+                                  std::string{"0.25"}, "1/4 == 0.25 exactly");
+                  });
                   // Non-terminating quotient: REFUSE with inexact, never a silent round.
                   t.expect(bd("1").divide_exact(bd("3")) == std::unexpected(MathError::inexact),
                            "1/3 divide_exact -> inexact");
                   t.expect(bd("1").divide_exact(bd("0")) == std::unexpected(MathError::division_by_zero),
                            "1/0 -> division_by_zero");
                   // With an explicit scale + mode, rounding is exact.
-                  t.expect_eq(bd("1").divide(bd("3"), 4, Rounding::half_even).value().to_string(),
-                              std::string{"0.3333"}, "1/3 @4 half_even -> 0.3333");
-                  t.expect_eq(bd("2").divide(bd("3"), 4, Rounding::half_even).value().to_string(),
-                              std::string{"0.6667"}, "2/3 @4 half_even -> 0.6667");
+                  t.with(bd("1").divide(bd("3"), 4, Rounding::half_even), "divide gives a value", [&](const auto& value) {
+                      t.expect_eq(value.to_string(),
+                                  std::string{"0.3333"}, "1/3 @4 half_even -> 0.3333");
+                  });
+                  t.with(bd("2").divide(bd("3"), 4, Rounding::half_even), "divide gives a value", [&](const auto& value) {
+                      t.expect_eq(value.to_string(),
+                                  std::string{"0.6667"}, "2/3 @4 half_even -> 0.6667");
+                  });
               })
         .test("conversions to/from BigRational and double",
               [](TestContext& t) {
-                  t.expect(bd("1.50").to_bigrational() == BigRational::from_string("3/2").value(),
+                  t.expect(bd("1.50").to_bigrational() == BigRational::from_string("3/2"),
                            "1.50 -> 3/2");
                   t.expect(BigDecimal::from_bigrational_exact(
-                               BigRational::from_string("3/8").value())
-                               .value() == bd("0.375"),
+                               exact_number("3/8"))
+                                == bd("0.375"),
                            "3/8 -> 0.375 exact");
                   t.expect(BigDecimal::from_bigrational_exact(
-                               BigRational::from_string("1/3").value())
+                               exact_number("1/3"))
                                 == std::unexpected(MathError::inexact),
                            "1/3 -> inexact (non-terminating)");
                   // from_double quantizes on entry: 0.1 -> 0.10 (no binary artifact leaks).
-                  t.expect_eq(BigDecimal::from_double(0.1, 2, Rounding::half_even).value().to_string(),
-                              std::string{"0.10"}, "from_double(0.1)@2 -> 0.10");
+                  t.with(BigDecimal::from_double(0.1, 2, Rounding::half_even), "from_double gives a value", [&](const auto& value) {
+                      t.expect_eq(value.to_string(),
+                                  std::string{"0.10"}, "from_double(0.1)@2 -> 0.10");
+                  });
                   t.expect_eq(BigDecimal::from_bigrational(
-                                  BigRational::from_string("22/7").value(), 5, Rounding::half_even)
+                                  exact_number("22/7"), 5, Rounding::half_even)
                                   .to_string(),
                               std::string{"3.14286"}, "22/7 @5 -> 3.14286");
               })

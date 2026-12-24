@@ -20,6 +20,9 @@ using nimblecas::testing::TestSuite;
 
 namespace {
 
+// The fallback is no right answer, so a check that meets it fails.
+auto expr_ratio(std::int64_t n, std::int64_t d) -> Expr { return Expr::rational(n, d).value_or(Expr::symbol("missing")); }
+
 auto sym(std::string n) -> Expr { return Expr::symbol(std::move(n)); }
 auto num(std::int64_t n) -> Expr { return Expr::integer(n); }
 auto fn(std::string name, const Expr& a) -> Expr { return Expr::apply(std::move(name), {a}); }
@@ -58,11 +61,11 @@ auto sphere() -> ParametricSurface {
 // Profile angle u, axis angle v.
 auto torus() -> ParametricSurface {
     const Expr rho = plus({sym("R"), mul({sym("r"), fn("cos", u)})});
-    return surface_of_revolution(rho, mul({sym("r"), fn("sin", u)}), "u", "v").value();
+    return surface_of_revolution(rho, mul({sym("r"), fn("sin", u)}), "u", "v").transform([&](const auto& value) -> ParametricSurface { return value; }).value_or(ParametricSurface{});
 }
 
 auto catenoid() -> ParametricSurface {
-    return surface_of_revolution(fn("cosh", u), u, "u", "v").value();
+    return surface_of_revolution(fn("cosh", u), u, "u", "v").transform([&](const auto& value) -> ParametricSurface { return value; }).value_or(ParametricSurface{});
 }
 
 auto helicoid() -> ParametricSurface {
@@ -70,7 +73,7 @@ auto helicoid() -> ParametricSurface {
 }
 
 auto pseudosphere() -> ParametricSurface {
-    return surface_of_revolution(fn("sech", u), plus({u, neg(fn("tanh", u))}), "u", "v").value();
+    return surface_of_revolution(fn("sech", u), plus({u, neg(fn("tanh", u))}), "u", "v").transform([&](const auto& value) -> ParametricSurface { return value; }).value_or(ParametricSurface{});
 }
 
 auto helix() -> ParametricCurve {
@@ -122,7 +125,7 @@ auto main() -> int {
                   // Evolute of the parabola: (-4 t^3, 1/2 + 3 t^2).
                   const auto e = evolute(parabola());
                   t.expect(e && equals(e->at(0), mul({num(-4), pow(t_, 3)})) &&
-                               equals(e->at(1), plus({Expr::rational(1, 2).value(),
+                               equals(e->at(1), plus({expr_ratio(1, 2),
                                                       mul({num(3), pow(t_, 2)})})),
                            "evolute");
                   const auto circle = osculating_circle(parabola());
@@ -243,7 +246,7 @@ auto main() -> int {
                       "u", "v",
                       {mul({fn("sin", u), fn("cos", v)}), mul({fn("sin", u), fn("sin", v)}),
                        fn("cos", u)}};
-                  const auto half_pi = mul({Expr::rational(1, 2).value(), sym("pi")});
+                  const auto half_pi = mul({expr_ratio(1, 2), sym("pi")});
                   for (const SurfaceCurve& c :
                        {SurfaceCurve{"s", half_pi, s}, SurfaceCurve{"s", s, num(1)}}) {
                       const auto eq = geodesic_equations(unit, c);
