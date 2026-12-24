@@ -42,29 +42,34 @@ auto permutations(std::int64_t n) -> BacktrackProblem {
 }
 
 auto general(TestContext& t) -> void {
-    const auto all = backtrack(permutations(3)).value();
-    t.expect_eq(all.solutions, std::vector<Longs>{{1, 2, 3}, {1, 3, 2}, {2, 1, 3}, {2, 3, 1}, {3, 1, 2}, {3, 2, 1}},
-                "permutations in order");
-    t.expect(all.stop == SearchStop::exhausted && all.nodes == 16, "1 + 3 + 6 + 6 nodes");
-    const auto first = backtrack(permutations(30), {.solutions = 1}).value();
-    t.expect(first.count == 1 && first.stop == SearchStop::limit_reached && first.nodes == 31,
-             "the first of 30!");
-    const auto cut = backtrack(permutations(3), {.nodes = 15}).value();
-    t.expect(cut.stop == SearchStop::budget_spent && cut.count == 5, "one node short");
-    t.expect(backtrack(permutations(3), {.nodes = 16})->stop == SearchStop::exhausted, "just enough");
-    const auto counted = backtrack(permutations(7), {.keep = false}).value();
-    t.expect(counted.count == 5040 && counted.solutions.empty(), "counting only");
+    t.with(backtrack(permutations(3)), "backtrack gives a value", [&](const auto& all) {
+        t.expect_eq(all.solutions, std::vector<Longs>{{1, 2, 3}, {1, 3, 2}, {2, 1, 3}, {2, 3, 1}, {3, 1, 2}, {3, 2, 1}},
+                    "permutations in order");
+        t.expect(all.stop == SearchStop::exhausted && all.nodes == 16, "1 + 3 + 6 + 6 nodes");
+    });
+    t.with(backtrack(permutations(30), {.solutions = 1}), "backtrack gives a value", [&](const auto& first) {
+        t.expect(first.count == 1 && first.stop == SearchStop::limit_reached && first.nodes == 31,
+                 "the first of 30!");
+    });
+    t.with(backtrack(permutations(3), {.nodes = 15}), "backtrack gives a value", [&](const auto& cut) {
+        t.expect(cut.stop == SearchStop::budget_spent && cut.count == 5, "one node short");
+    });
+    t.expect_that(backtrack(permutations(3), {.nodes = 16}), [&](const auto& value) { return value.stop == SearchStop::exhausted; }, "just enough");
+    t.with(backtrack(permutations(7), {.keep = false}), "backtrack gives a value", [&](const auto& counted) {
+        t.expect(counted.count == 5040 && counted.solutions.empty(), "counting only");
+    });
     t.expect(refused(backtrack({}), MathError::domain_error), "no problem");
 
     // 3 1 2 departs from the first choice once (3 for 1); 3 2 1 twice.
     auto wanted = permutations(3);
     wanted.accepts = [](const PartialSolution& p) { return p == Longs{3, 2, 1}; };
-    const auto found = limited_discrepancy_search(wanted, 5).value();
-    t.expect(found.solution == Longs{3, 2, 1} && found.discrepancies == 2, "two discrepancies");
-    t.expect(limited_discrepancy_search(wanted, 1)->stop == SearchStop::limit_reached, "one is not enough");
+    t.with(limited_discrepancy_search(wanted, 5), "limited_discrepancy_search gives a value", [&](const auto& found) {
+        t.expect(found.solution == Longs{3, 2, 1} && found.discrepancies == 2, "two discrepancies");
+    });
+    t.expect_that(limited_discrepancy_search(wanted, 1), [&](const auto& value) { return value.stop == SearchStop::limit_reached; }, "one is not enough");
     wanted.accepts = [](const PartialSolution&) { return false; };
-    t.expect(limited_discrepancy_search(wanted, 5)->stop == SearchStop::exhausted, "there is none");
-    t.expect(limited_discrepancy_search(wanted, 5, 9)->stop == SearchStop::budget_spent, "or unknown");
+    t.expect_that(limited_discrepancy_search(wanted, 5), [&](const auto& value) { return value.stop == SearchStop::exhausted; }, "there is none");
+    t.expect_that(limited_discrepancy_search(wanted, 5, 9), [&](const auto& value) { return value.stop == SearchStop::budget_spent; }, "or unknown");
 }
 
 // Choose one number from each row, all in different columns, of least sum: 1 + 2 + 2 = 5.
@@ -94,11 +99,13 @@ auto bounds(TestContext& t) -> void {
     for (const auto& r : {branch_and_bound_depth_first(problem), branch_and_bound_best_first(problem)}) {
         t.expect(r->solution == Longs{1, 0, 2} && r->cost == 5 && r->lower_bound == 5, "5");
     }
-    const auto none = branch_and_bound_best_first(problem, {.below = 5}).value();
-    t.expect(!none.solution && none.stop == SearchStop::exhausted, "nothing below 5");
-    const auto early = branch_and_bound_best_first(problem, {.nodes = 4}).value();
-    t.expect(!early.solution && early.stop == SearchStop::budget_spent && early.lower_bound == 1,
-             "a spent budget leaves a bound");
+    t.with(branch_and_bound_best_first(problem, {.below = 5}), "branch_and_bound_best_first gives a value", [&](const auto& none) {
+        t.expect(!none.solution && none.stop == SearchStop::exhausted, "nothing below 5");
+    });
+    t.with(branch_and_bound_best_first(problem, {.nodes = 4}), "branch_and_bound_best_first gives a value", [&](const auto& early) {
+        t.expect(!early.solution && early.stop == SearchStop::budget_spent && early.lower_bound == 1,
+                 "a spent budget leaves a bound");
+    });
 }
 
 // Stamps of 1, 5 and 8 for an amount: 10 = 5 + 5, where the greedy choice 8 needs three.
@@ -117,12 +124,17 @@ auto states(TestContext& t) -> void {
                 }
                 return steps;
             }};
-    const auto plan = memoised_search(stamps, {10}).value();
-    t.expect(plan && plan->cost == 2 && plan->labels == Longs{5, 5}, "10 = 5 + 5");
+    t.with(memoised_search(stamps, {10}), "memoised_search gives a value", [&](const auto& plan) {
+        t.expect(plan && plan->cost == 2 && plan->labels == Longs{5, 5}, "10 = 5 + 5");
+    });
     // Compositions of 10 into 1, 5, 8: 1 + 6 + 1 + 3, by the number of fives and eights.
-    t.expect_eq(memoised_path_count(stamps, {10}).value(), 11U, "11 orders");
+    t.with(memoised_path_count(stamps, {10}), "memoised_path_count gives a value", [&](const auto& value) {
+        t.expect_eq(value, 11U, "11 orders");
+    });
     t.expect(refused(memoised_path_count(stamps, {10}, 10), MathError::not_converged), "11 states");
-    t.expect_eq(memoised_path_count(stamps, {10}, 11).value(), 11U, "just enough");
+    t.with(memoised_path_count(stamps, {10}, 11), "memoised_path_count gives a value", [&](const auto& value) {
+        t.expect_eq(value, 11U, "just enough");
+    });
     t.expect(refused(memoised_path_count(stamps, {1000}), MathError::overflow), "too many ways");
     StateProblem circle = stamps;
     circle.steps = [](const SearchState& s) {
@@ -136,18 +148,28 @@ auto covers(TestContext& t) -> void {
     const ExactCoverProblem knuth{
         .primary = 7,
         .options = {{2, 4, 5}, {0, 3, 6}, {1, 2, 5}, {0, 3}, {1, 6}, {3, 4, 6}}};
-    t.expect_eq(exact_cover(knuth)->solutions, std::vector<Sizes>{{0, 3, 4}}, "Knuth's example");
+    t.with(exact_cover(knuth), "exact_cover gives a value", [&](const auto& value) {
+        t.expect_eq(value.solutions, std::vector<Sizes>{{0, 3, 4}}, "Knuth's example");
+    });
     const ExactCoverProblem loose{.primary = 1, .secondary = 1, .options = {{0, 1}, {0}, {1}}};
-    t.expect_eq(exact_cover(loose)->solutions, std::vector<Sizes>{{0}, {1}}, "a secondary item");
-    t.expect_eq(exact_cover({})->solutions, std::vector<Sizes>{{}}, "nothing to cover");
+    t.with(exact_cover(loose), "exact_cover gives a value", [&](const auto& value) {
+        t.expect_eq(value.solutions, std::vector<Sizes>{{0}, {1}}, "a secondary item");
+    });
+    t.with(exact_cover({}), "exact_cover gives a value", [&](const auto& value) {
+        t.expect_eq(value.solutions, std::vector<Sizes>{{}}, "nothing to cover");
+    });
     t.expect(refused(exact_cover({.primary = 1, .options = {{1}}}), MathError::domain_error), "no item 1");
     t.expect(refused(exact_cover({.primary = 1, .options = {{0, 0}}}), MathError::domain_error), "twice");
 
     const std::array<std::uint64_t, 11> queens{1, 1, 0, 0, 2, 10, 4, 40, 92, 352, 724};
     for (std::size_t n = 0; n < queens.size(); ++n) {
-        t.expect_eq(n_queens(n, {.keep = false})->count, queens[n], std::format("{} queens", n));
+        t.with(n_queens(n, {.keep = false}), "n_queens gives a value", [&](const auto& value) {
+            t.expect_eq(value.count, queens[n], std::format("{} queens", n));
+        });
     }
-    t.expect_eq(n_queens(30, {.solutions = 1})->count, 1U, "30 queens");
+    t.with(n_queens(30, {.solutions = 1}), "n_queens gives a value", [&](const auto& value) {
+        t.expect_eq(value.count, 1U, "30 queens");
+    });
 }
 
 auto grids(TestContext& t) -> void {
@@ -157,13 +179,16 @@ auto grids(TestContext& t) -> void {
     const Longs answer{5, 3, 4, 6, 7, 8, 9, 1, 2, 6, 7, 2, 1, 9, 5, 3, 4, 8, 1, 9, 8, 3, 4, 2, 5, 6, 7,
                        8, 5, 9, 7, 6, 1, 4, 2, 3, 4, 2, 6, 8, 5, 3, 7, 9, 1, 7, 1, 3, 9, 2, 4, 8, 5, 6,
                        9, 6, 1, 5, 3, 7, 2, 8, 4, 2, 8, 7, 4, 1, 9, 6, 3, 5, 3, 4, 5, 2, 8, 6, 1, 7, 9};
-    const auto solved = sudoku(puzzle).value();
-    t.expect(solved.solutions == std::vector<Longs>{answer} && solved.stop == SearchStop::exhausted,
-             "one solution");
+    t.with(sudoku(puzzle), "sudoku gives a value", [&](const auto& solved) {
+        t.expect(solved.solutions == std::vector<Longs>{answer} && solved.stop == SearchStop::exhausted,
+                 "one solution");
+    });
     Longs wrong = puzzle;
     wrong[2] = 5;
-    t.expect(sudoku(wrong)->count == 0, "two fives in a row");
-    t.expect_eq(sudoku(Longs(16, 0), 2, 2, {.keep = false})->count, 288U, "4 x 4 grids");
+    t.expect_that(sudoku(wrong), [&](const auto& value) { return value.count == 0; }, "two fives in a row");
+    t.with(sudoku(Longs(16, 0), 2, 2, {.keep = false}), "sudoku gives a value", [&](const auto& value) {
+        t.expect_eq(value.count, 288U, "4 x 4 grids");
+    });
     t.expect(refused(sudoku(Longs(80, 0)), MathError::domain_error), "80 cells");
     wrong[2] = 10;
     t.expect(refused(sudoku(wrong), MathError::domain_error), "a clue of 10");
@@ -182,16 +207,24 @@ auto board(std::int64_t rows, std::int64_t columns) -> Cells {
 auto tilings(TestContext& t) -> void {
     const std::vector<TilingPiece> domino{{.cells = {{0, 0}, {0, 1}}, .use = PieceUse::any_number}};
     const auto count = [&](const Cells& region) {
-        return polyomino_tilings(region, domino, {.keep = false})->count;
+        return polyomino_tilings(region, domino, {.keep = false}).transform([&](const auto& value) { return value.count; });
     };
-    t.expect_eq(count(board(2, 2)), 2U, "2 x 2");
-    t.expect_eq(count(board(4, 4)), 36U, "4 x 4");
-    t.expect_eq(count(board(6, 6)), 6728U, "6 x 6");
+    t.with(count(board(2, 2)), "count gives a value", [&](const auto& value) {
+        t.expect_eq(value, 2U, "2 x 2");
+    });
+    t.with(count(board(4, 4)), "count gives a value", [&](const auto& value) {
+        t.expect_eq(value, 36U, "4 x 4");
+    });
+    t.with(count(board(6, 6)), "count gives a value", [&](const auto& value) {
+        t.expect_eq(value, 6728U, "6 x 6");
+    });
     Cells mutilated = board(4, 4);
     std::erase_if(mutilated, [](const LatticeCell& c) {
         return c == LatticeCell{0, 0} || c == LatticeCell{3, 3};
     });
-    t.expect_eq(count(mutilated), 0U, "two corners of one colour missing");
+    t.with(count(mutilated), "count gives a value", [&](const auto& value) {
+        t.expect_eq(value, 0U, "two corners of one colour missing");
+    });
 
     std::vector<TilingPiece> pentominoes;
     for (const std::vector<std::string_view>& picture : std::initializer_list<std::vector<std::string_view>>{
@@ -210,33 +243,44 @@ auto tilings(TestContext& t) -> void {
         }
         pentominoes.push_back(std::move(piece));
     }
-    const auto box = polyomino_tilings(board(3, 20), pentominoes).value();
-    t.expect(box.count == 8 && box.stop == SearchStop::exhausted, "2 tilings, 4 symmetries each");
+    t.with(polyomino_tilings(board(3, 20), pentominoes), "polyomino_tilings gives a value", [&](const auto& box) {
+        t.expect(box.count == 8 && box.stop == SearchStop::exhausted, "2 tilings, 4 symmetries each");
+    });
     // The L tetromino without reflections or rotations has one placement in a 3 x 2 box.
     const TilingPiece ell{.cells = {{0, 0}, {1, 0}, {2, 0}, {2, 1}}, .rotations = false, .reflections = false};
     const Cells region{{0, 0}, {1, 0}, {2, 0}, {2, 1}};
-    t.expect_eq(polyomino_tilings(region, std::array{ell})->solutions.front().front().cells, region, "itself");
+    t.with(polyomino_tilings(region, std::array{ell}), "polyomino_tilings gives a value", [&](const auto& value) {
+        t.expect_eq(value.solutions.front().front().cells, region, "itself");
+    });
     // Found by fuzzing: without rotations the piece used to be turned all the same.
     const TilingPiece bar{.cells = {{0, 0}, {0, 1}}, .use = PieceUse::any_number, .rotations = false};
-    t.expect_eq(polyomino_tilings(board(1, 2), std::array{bar})->count, 1U, "a flat bar lies flat");
-    t.expect_eq(polyomino_tilings(board(2, 1), std::array{bar})->count, 0U, "and does not stand");
+    t.with(polyomino_tilings(board(1, 2), std::array{bar}), "polyomino_tilings gives a value", [&](const auto& value) {
+        t.expect_eq(value.count, 1U, "a flat bar lies flat");
+    });
+    t.with(polyomino_tilings(board(2, 1), std::array{bar}), "polyomino_tilings gives a value", [&](const auto& value) {
+        t.expect_eq(value.count, 0U, "and does not stand");
+    });
     t.expect(refused(polyomino_tilings(region, std::array{TilingPiece{}}), MathError::domain_error), "empty");
 }
 
 auto subsets(TestContext& t) -> void {
-    const auto found = subset_sum(Longs{3, 34, 4, 12, 5, 2}, 9).value();
-    t.expect_eq(found.solutions, std::vector<Sizes>{{0, 2, 5}, {2, 4}}, "3 + 4 + 2 and 4 + 5");
-    t.expect(subset_sum(Longs{3, 34, 4, 12, 5, 2}, 30)->count == 0, "30 is not a sum");
-    t.expect_eq(subset_sum(Longs{-1, 1, 0}, 0)->count, 4U, "negative values and zero");
+    t.with(subset_sum(Longs{3, 34, 4, 12, 5, 2}, 9), "subset_sum gives a value", [&](const auto& found) {
+        t.expect_eq(found.solutions, std::vector<Sizes>{{0, 2, 5}, {2, 4}}, "3 + 4 + 2 and 4 + 5");
+    });
+    t.expect_that(subset_sum(Longs{3, 34, 4, 12, 5, 2}, 30), [&](const auto& value) { return value.count == 0; }, "30 is not a sum");
+    t.with(subset_sum(Longs{-1, 1, 0}, 0), "subset_sum gives a value", [&](const auto& value) {
+        t.expect_eq(value.count, 4U, "negative values and zero");
+    });
     constexpr auto kMax = std::numeric_limits<std::int64_t>::max();
     t.expect(refused(subset_sum(Longs{kMax, 1}, 0), MathError::overflow), "the sums do not fit");
 
     // The greedy choice takes the largest set first and needs three.
     const std::vector<Sizes> sets{{0, 1, 2, 3}, {0, 1, 4}, {2, 3, 5}};
-    const auto cover = minimum_set_cover(6, sets, Longs{1, 1, 1}).value();
-    t.expect(cover.solution == Longs{1, 2} && cover.cost == 2, "two sets");
-    t.expect(!minimum_set_cover(7, sets, Longs{1, 1, 1})->solution, "element 6 is in no set");
-    t.expect(minimum_set_cover(0, {}, {})->solution == Longs{}, "nothing to cover");
+    t.with(minimum_set_cover(6, sets, Longs{1, 1, 1}), "minimum_set_cover gives a value", [&](const auto& cover) {
+        t.expect(cover.solution == Longs{1, 2} && cover.cost == 2, "two sets");
+    });
+    t.expect_that(minimum_set_cover(7, sets, Longs{1, 1, 1}), [&](const auto& value) { return !value.solution; }, "element 6 is in no set");
+    t.expect_that(minimum_set_cover(0, {}, {}), [&](const auto& value) { return value.solution == Longs{}; }, "nothing to cover");
 }
 
 auto knights(std::int64_t rows, std::int64_t columns) -> Graph {
@@ -250,24 +294,38 @@ auto knights(std::int64_t rows, std::int64_t columns) -> Graph {
             }
         }
     }
-    return Graph::make(static_cast<std::size_t>(rows * columns), std::move(edges)).value();
+    return Graph::make(static_cast<std::size_t>(rows * columns), std::move(edges)).value_or(Graph{});
 }
 
 auto hamiltonian(TestContext& t) -> void {
-    const Graph petersen = petersen_graph().value();
-    t.expect_eq(hamiltonian_path(petersen)->order.size(), 10U, "Petersen has a path");
-    const auto none = hamiltonian_cycle(petersen).value();
-    t.expect(none.order.empty() && none.stop == SearchStop::exhausted, "but no cycle");
-    t.expect(hamiltonian_cycle(petersen, 5)->stop == SearchStop::budget_spent, "unknown after 5 nodes");
-    t.expect_eq(hamiltonian_path(knights(5, 5), 0)->order.size(), 25U, "5 x 5 knight's tour");
-    const auto odd = hamiltonian_path(knights(5, 5), 1).value();
-    t.expect(odd.order.empty() && odd.stop == SearchStop::exhausted, "never from the minority colour");
-    t.expect_eq(hamiltonian_cycle(knights(6, 6))->order.size(), 36U, "6 x 6 closed tour");
-    t.expect_eq(hamiltonian_cycle(complete_graph(1).value())->order.size(), 1U, "K1");
-    t.expect(hamiltonian_cycle(complete_graph(2).value())->order.empty(), "K2");
-    const auto one_way = Graph::make(3, {{0, 1}, {1, 2}}, Directedness::directed).value();
-    t.expect_eq(hamiltonian_path(one_way)->order, std::vector<Vertex>{0, 1, 2}, "one way");
-    t.expect(hamiltonian_path(one_way, 2)->order.empty(), "not backwards");
+    t.with(petersen_graph(), "petersen_graph gives a value", [&](const Graph& petersen) {
+        t.with(hamiltonian_path(petersen), "hamiltonian_path gives a value", [&](const auto& value) {
+            t.expect_eq(value.order.size(), 10U, "Petersen has a path");
+        });
+        t.with(hamiltonian_cycle(petersen), "hamiltonian_cycle gives a value", [&](const auto& none) {
+            t.expect(none.order.empty() && none.stop == SearchStop::exhausted, "but no cycle");
+        });
+        t.expect_that(hamiltonian_cycle(petersen, 5), [&](const auto& value) { return value.stop == SearchStop::budget_spent; }, "unknown after 5 nodes");
+    });
+    t.with(hamiltonian_path(knights(5, 5), 0), "hamiltonian_path gives a value", [&](const auto& value) {
+        t.expect_eq(value.order.size(), 25U, "5 x 5 knight's tour");
+    });
+    t.with(hamiltonian_path(knights(5, 5), 1), "hamiltonian_path gives a value", [&](const auto& odd) {
+        t.expect(odd.order.empty() && odd.stop == SearchStop::exhausted, "never from the minority colour");
+    });
+    t.with(hamiltonian_cycle(knights(6, 6)), "hamiltonian_cycle gives a value", [&](const auto& value) {
+        t.expect_eq(value.order.size(), 36U, "6 x 6 closed tour");
+    });
+    t.with(complete_graph(1).and_then([&](const auto& value) { return hamiltonian_cycle(value); }), "complete_graph gives a value", [&](const auto& got) {
+        t.expect_eq(got.order.size(), 1U, "K1");
+    });
+    t.expect_that(complete_graph(2).and_then([&](const auto& value) { return hamiltonian_cycle(value); }), [&](const auto& got) { return got.order.empty(); }, "K2");
+    t.with(Graph::make(3, {{0, 1}, {1, 2}}, Directedness::directed), "make gives a value", [&](const auto& one_way) {
+        t.with(hamiltonian_path(one_way), "hamiltonian_path gives a value", [&](const auto& value) {
+            t.expect_eq(value.order, std::vector<Vertex>{0, 1, 2}, "one way");
+        });
+        t.expect_that(hamiltonian_path(one_way, 2), [&](const auto& value) { return value.order.empty(); }, "not backwards");
+    });
 }
 
 auto burma14() -> std::vector<Longs> {
@@ -296,16 +354,23 @@ auto burma14() -> std::vector<Longs> {
 
 auto salesman(TestContext& t) -> void {
     const auto burma = burma14();
-    const auto program = travelling_salesman_held_karp(burma).value();
-    const auto branch = travelling_salesman_branch_and_bound(burma).value();
-    t.expect_eq(program.cost, 3323, "burma14 by dynamic programming");
-    t.expect(branch.cost == 3323 && branch.lower_bound == 3323 && branch.stop == SearchStop::exhausted,
-             "burma14 by branch and bound");
+    t.with(zip_results(travelling_salesman_held_karp(burma), travelling_salesman_branch_and_bound(burma)), "travelling_salesman_held_karp and travelling_salesman_branch_and_bound give values", [&](const auto& made) {
+        const auto& [program, branch] = made;
+        t.expect_eq(program.cost, 3323, "burma14 by dynamic programming");
+        t.expect(branch.cost == 3323 && branch.lower_bound == 3323 && branch.stop == SearchStop::exhausted,
+                 "burma14 by branch and bound");
+    });
     // Going round costs 3, every other way more; the reverse direction costs 30.
     const std::vector<Longs> circle{{0, 1, 10}, {10, 0, 1}, {1, 10, 0}};
-    t.expect_eq(travelling_salesman_held_karp(circle)->tour, Sizes{0, 1, 2}, "one way round");
-    t.expect_eq(travelling_salesman_branch_and_bound(circle)->cost, 3, "one way round");
-    t.expect_eq(travelling_salesman_held_karp(std::vector<Longs>{{7}})->cost, 0, "one city");
+    t.with(travelling_salesman_held_karp(circle), "travelling_salesman_held_karp gives a value", [&](const auto& value) {
+        t.expect_eq(value.tour, Sizes{0, 1, 2}, "one way round");
+    });
+    t.with(travelling_salesman_branch_and_bound(circle), "travelling_salesman_branch_and_bound gives a value", [&](const auto& value) {
+        t.expect_eq(value.cost, 3, "one way round");
+    });
+    t.with(travelling_salesman_held_karp(std::vector<Longs>{{7}}), "travelling_salesman_held_karp gives a value", [&](const auto& value) {
+        t.expect_eq(value.cost, 0, "one city");
+    });
     t.expect(refused(travelling_salesman_held_karp(std::vector<Longs>{{0, 1}}), MathError::domain_error),
              "not square");
     // 30 cities on a circle, in a shuffled order: the best tour of points in convex position is
@@ -328,11 +393,13 @@ auto salesman(TestContext& t) -> void {
     for (const auto [a, b] : order | std::views::adjacent<2>) {
         perimeter += round[a][b];
     }
-    const auto ring = travelling_salesman_branch_and_bound(round).value();
-    t.expect(ring.cost == perimeter && ring.lower_bound == perimeter, "30 cities on a circle");
-    const auto stopped = travelling_salesman_branch_and_bound(round, 0).value();
-    t.expect(stopped.stop == SearchStop::budget_spent || stopped.lower_bound == stopped.cost,
-             "without a budget only the certificate speaks");
+    t.with(travelling_salesman_branch_and_bound(round), "travelling_salesman_branch_and_bound gives a value", [&](const auto& ring) {
+        t.expect(ring.cost == perimeter && ring.lower_bound == perimeter, "30 cities on a circle");
+    });
+    t.with(travelling_salesman_branch_and_bound(round, 0), "travelling_salesman_branch_and_bound gives a value", [&](const auto& stopped) {
+        t.expect(stopped.stop == SearchStop::budget_spent || stopped.lower_bound == stopped.cost,
+                 "without a budget only the certificate speaks");
+    });
 }
 
 }  // namespace

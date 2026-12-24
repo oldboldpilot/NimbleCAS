@@ -36,6 +36,9 @@ using nimblecas::testing::TestSuite;
 
 namespace {
 
+// The fallback is no right answer, so a check that meets it fails.
+auto expr_ratio(std::int64_t n, std::int64_t d) -> Expr { return Expr::rational(n, d).value_or(Expr::symbol("missing")); }
+
 // A unary function application, mirroring the helper the diff tests use.
 auto fn(std::string name, const Expr& arg) -> Expr {
     return Expr::apply(std::move(name), {arg});
@@ -64,7 +67,9 @@ auto equiv_result(TestContext& t, const R& actual, const Expr& expected, std::st
         t.expect(false, std::format("{}: producer returned an error", what));
         return;
     }
-    equiv(t, actual.value(), expected, what);
+    t.with(actual, "actual has a value", [&](const auto& value) {
+        equiv(t, value, expected, what);
+    });
 }
 
 // Numeric probe: substitute var := value and simplify to a concrete constant. Used to
@@ -363,7 +368,7 @@ auto main() -> int {
         .test("latex_exact_rendering",
               [&](TestContext& t) {
                   t.expect_eq(to_latex(Expr::power(x, two)), std::string{"x^{2}"}, "x^2 -> x^{2}");
-                  t.expect_eq(to_latex(Expr::rational(1, 2).value()), std::string{"\\frac{1}{2}"},
+                  t.expect_eq(to_latex(expr_ratio(1, 2)), std::string{"\\frac{1}{2}"},
                               "1/2 -> \\frac{1}{2}");
                   t.expect_eq(to_latex(Expr::product({x, Expr::power(y, neg_one)})),
                               std::string{"\\frac{x}{y}"}, "x*y^-1 -> \\frac{x}{y}");

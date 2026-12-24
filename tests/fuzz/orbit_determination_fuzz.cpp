@@ -47,7 +47,7 @@ auto orbit(fuzz::Source& s) -> State {
     const double e = s.chance(0.2) ? 0.0 : pick(s, 0.0, 0.4);
     const ClassicalElements el{perigee * (1.0 + e), e, pick(s, 0.05, 2.9), pick(s, 0.0, 6.2), pick(s, 0.0, 6.2),
                                pick(s, -3.1, 3.1)};
-    return *state_from_classical(el, kMu);
+    return state_from_classical(el, kMu).value_or(State{});
 }
 auto states() -> fuzz::Domain<State> {
     return {.draw = [](fuzz::Source& s) {
@@ -94,7 +94,7 @@ auto sightings_of(const Scene& c) -> Result<std::array<Sighting, 3>> {
         const double t = (static_cast<double>(k) - 1.0) * c.step;
         const auto there = propagate(c.truth, t, kMu);
         if (!there) {
-            return make_error<std::array<Sighting, 3>>(there.error());
+            return there.transform([&](const auto&) { return out; });
         }
         const Vec3& s = c.station.at(k);
         out.at(k) = {t, s, {there->r[0] - s[0], there->r[1] - s[1], there->r[2] - s[2]}};

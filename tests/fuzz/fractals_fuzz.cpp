@@ -16,10 +16,7 @@ using Vec = std::vector<double>;
 
 template <class T>
 auto count(const Result<T>& r) -> Result<std::size_t> {
-    if (!r) {
-        return make_error<std::size_t>(r.error());
-    }
-    return std::size_t{1};
+    return r.transform([](const auto&) { return std::size_t{1}; });
 }
 
 // n copies of the ratio r: the dimension is log n / log (1 / r).

@@ -16,6 +16,9 @@ using namespace nimblecas::integers;
 
 namespace {
 
+// The fallback is no right answer, so a check that meets it fails.
+auto whole_number(std::string_view text) -> BigInt { return BigInt::from_string(text).value_or(BigInt::from_i64(-987654321)); }
+
 using i64 = std::int64_t;
 using u64 = std::uint64_t;
 
@@ -105,7 +108,7 @@ auto certificates(const BigInt& a) -> fuzz::Verdict {
 }
 // A random number made prime by search, so that the proof is exercised above the bound.
 auto certificates_of_primes(const BigInt& a) -> fuzz::Verdict {
-    BigInt n = a.abs() * big(2) + BigInt::from_string("10000000000000000000000001").value();
+    BigInt n = a.abs() * big(2) + whole_number("10000000000000000000000001");
     while (!passes_baillie_psw(n).value_or(false)) {
         n = n + big(2);
     }
@@ -113,7 +116,7 @@ auto certificates_of_primes(const BigInt& a) -> fuzz::Verdict {
 }
 // A certificate whose numbers were replaced proves nothing about a composite.
 auto forged(const BigInt& n, i64 prime, i64 base) -> fuzz::Verdict {
-    const BigInt m = n.abs() * big(2) + BigInt::from_string("10000000000000000000000001").value();
+    const BigInt m = n.abs() * big(2) + whole_number("10000000000000000000000001");
     if (passes_baillie_psw(m).value_or(true)) {
         return fuzz::skip();
     }
@@ -160,7 +163,7 @@ auto single_method(const Result<std::optional<BigInt>>& g, i64 n) -> fuzz::Verdi
     if (!*g) {
         return fuzz::skip();
     }
-    return holds(**g > big(1) && **g < big(n) && big(n).mod(**g)->is_zero(), "not a factor");
+    return big(n).mod(**g).transform([&](const auto& value) -> fuzz::Verdict { return holds(**g > big(1) && **g < big(n) && value.is_zero(), "not a factor"); }).value_or(fuzz::Verdict{"mod gives an error"});
 }
 auto roots_of_integers(const BigInt& n, i64 degree) -> fuzz::Verdict {
     const auto k = static_cast<std::uint32_t>(degree);
@@ -371,13 +374,14 @@ auto logarithms(i64 g, i64 h, i64 m) -> fuzz::Verdict {
     return holds(x && *x == want, "not the least exponent");
 }
 auto large_logarithms(i64 g, i64 e, i64 m) -> fuzz::Verdict {
-    const BigInt h = big(g).modpow(big(e), big(m)).value();
-    const auto x = discrete_log(big(g), h, big(m), kQuick);
+    const auto h = big(g).modpow(big(e), big(m));
+    if (!h) { return "modpow gives an error"; }
+    const auto x = discrete_log(big(g), *h, big(m), kQuick);
     if (!x) {
         return x == std::unexpected(MathError::not_converged) ? fuzz::skip()
                                                      : fuzz::Verdict{"refused"};
     }
-    return holds(*x && **x <= big(e) && big(g).modpow(**x, big(m)) == h, "wrong logarithm");
+    return holds(*x && **x <= big(e) && big(g).modpow(**x, big(m)) == *h, "wrong logarithm");
 }
 auto roots_by_trial(i64 a, i64 degree, i64 m) -> fuzz::Verdict {
     const auto k = static_cast<u64>(degree);
@@ -396,8 +400,9 @@ auto roots_by_trial(i64 a, i64 degree, i64 m) -> fuzz::Verdict {
 auto large_roots(i64 x, i64 degree, i64 m) -> fuzz::Verdict {
     const auto k = static_cast<u64>(degree);
     const BigInt M = big(m);
-    const BigInt a = big(x).modpow(big(degree), M).value();
-    const auto got = roots_mod(a, k, M, kQuick);
+    const auto a = big(x).modpow(big(degree), M);
+    if (!a) { return "modpow gives an error"; }
+    const auto got = roots_mod(*a, k, M, kQuick);
     if (!got) {
         return got == std::unexpected(MathError::overflow) || got == std::unexpected(MathError::not_converged)
                    ? fuzz::skip()
@@ -407,7 +412,7 @@ auto large_roots(i64 x, i64 degree, i64 m) -> fuzz::Verdict {
     // Substituting every one of 10^5 roots back takes too long; a spread of them is checked.
     const std::size_t stride = got->size() / 500 + 1;
     for (std::size_t i = 0; i < got->size(); i += stride) {
-        if ((*got)[i].modpow(big(degree), M) != a) {
+        if ((*got)[i].modpow(big(degree), M) != *a) {
             return "a listed root is wrong";
         }
     }

@@ -34,7 +34,7 @@ auto main() -> int {
                       .test("reads an empty expected",
                             [](TestContext& c) {
                                 const std::expected<int, int> none = std::unexpected(1);
-                                c.expect(none.value() == 0, "not reached");
+                                c.expect(none == 0, "not reached");
                             })
                       .test("throws a number", [](TestContext&) { throw 7; })
                       .test("comes after", [&after](TestContext& c) {

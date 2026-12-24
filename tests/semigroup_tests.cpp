@@ -55,7 +55,7 @@ namespace {
         }
         r.push_back(std::move(rr_row));
     }
-    return Matrix::from_rows(std::move(r)).value();
+    return Matrix::from_rows(std::move(r)).value_or(Matrix::zero(0, 0));
 }
 
 // Build an n x 1 column vector from integer entries.

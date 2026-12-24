@@ -20,8 +20,8 @@ using std::numbers::pi;
 namespace {
 
 auto holds(bool condition, std::string_view what) -> fuzz::Verdict { return condition ? fuzz::pass() : fuzz::Verdict{std::string{what}}; }
-auto close(double a, double b, double tolerance) -> bool { return std::abs(a - b) <= tolerance; }
-auto e(std::string_view s) -> Expr { return parse(s).value(); }
+auto close(const Result<double>& a, const Result<double>& b, double tolerance) -> bool { return zip_results(a, b).transform(unpacked([&](double x, double y) { return std::abs(x - y) <= tolerance; })).value_or(false); }
+auto e(std::string_view s) -> Expr { return parse(s).value_or(Expr::symbol("missing")); }
 
 // The left sides of the two factors, divided by f_i and added, are a multiple of F[f_1 f_2] / (f_1 f_2) that
 // does not depend on the functions nor on the constant k1.
@@ -45,10 +45,10 @@ auto separation(std::uint64_t seed) -> fuzz::Verdict {
         double sum = 0;
         for (const Pde& factor : parts->factors) {
             const Expr f = e(factor.variables.front() == "x" ? fx : ft);
-            sum += pde_residual(factor, f).and_then([&](const Expr& r) { return eval_double(r, at); }).value() / eval_double(f, at).value();
+            sum += pde_residual(factor, f).and_then([&](const Expr& r) { return eval_double(r, at); }).value_or(std::nan("")) / eval_double(f, at).value_or(std::nan(""));
         }
         const Expr u = e(std::format("({})*({})", fx, ft));
-        return sum / (pde_residual(*pde, u).and_then([&](const Expr& r) { return eval_double(r, at); }).value() / eval_double(u, at).value());
+        return sum / (pde_residual(*pde, u).and_then([&](const Expr& r) { return eval_double(r, at); }).value_or(std::nan("")) / eval_double(u, at).value_or(std::nan("")));
     };
     const double first = ratio("x^3 + 2", "t^2 + 1", 0.6);
     const double second = ratio("exp(x)", "exp(2*t)", -3);
@@ -82,8 +82,8 @@ auto sturm(std::int64_t q, std::int64_t w, double end, std::int64_t kind) -> fuz
                         Sample s{.x = std::min(end, end * k / points),
                                  .weight = (k == 0 || k == points ? 1 : k % 2 == 1 ? 4 : 2) * end / (3 * points)};
                         for (std::size_t i = 0; i < 3; ++i) {
-                            s.value.at(i) = evaluate_solution(modes->at(i).function, s.x, 0)->real();
-                            s.slope.at(i) = evaluate_solution(modes->at(i).function, s.x, 1)->real();
+                            s.value.at(i) = evaluate_solution(modes->at(i).function, s.x, 0).transform([](const auto& u) { return u.real(); }).value_or(std::nan(""));
+                            s.slope.at(i) = evaluate_solution(modes->at(i).function, s.x, 1).transform([](const auto& u) { return u.real(); }).value_or(std::nan(""));
                         }
                         return s;
                     }) |
@@ -125,7 +125,7 @@ auto bessel(double nu, std::int64_t k) -> fuzz::Verdict {
     const auto above = nu + 1 <= 100 ? bessel_j_zero(nu + 1, n) : bessel_j_zero(nu, n + 1);
     const auto next = bessel_j_zero(nu, n + 1);
     const double step = 1e-9 * *z;
-    return holds(*z > nu && above && next && *z < *above && *above <= *next && bessel_j(nu, *z - step).value() * bessel_j(nu, *z + step).value() < 0, "a zero");
+    return zip_results(bessel_j(nu, *z - step), bessel_j(nu, *z + step)).transform(unpacked([&](const auto& first, const auto& second) -> fuzz::Verdict { return holds(*z > nu && above && next && *z < *above && *above <= *next && first * second < 0, "a zero"); })).value_or(fuzz::Verdict{"bessel_j gives an error"});
 }
 // On the span of the modes everything is explicit.
 auto boxes(std::uint64_t seed) -> fuzz::Verdict {
@@ -149,7 +149,7 @@ auto boxes(std::uint64_t seed) -> fuzz::Verdict {
     for (EigenMode& mode : series->modes) {
         mode.coefficient = static_cast<double>(s.below(7)) - 3;
     }
-    const auto back = expand_in_modes(box, [&](std::span<const double> y) { return evaluate_modes(*series, y).value(); }, n);
+    const auto back = expand_in_modes(box, [&](std::span<const double> y) { return evaluate_modes(*series, y).value_or(std::nan("")); }, n);
     for (const auto& [a, b] : std::views::zip(back->modes, series->modes)) {
         if (!close(a.coefficient, b.coefficient, 1e-11)) {
             return "the coefficients of a series";
@@ -158,7 +158,7 @@ auto boxes(std::uint64_t seed) -> fuzz::Verdict {
     // Two steps are one; the wave equation conserves its energy.
     const auto once = diffuse_modes(*series, 0.3, 0.5);
     const auto twice = diffuse_modes(*series, 0.3, 0.2).and_then([](const EigenSeries& u) { return diffuse_modes(u, 0.3, 0.3); });
-    if (!close(evaluate_modes(*once, x).value(), evaluate_modes(*twice, x).value(), 1e-11)) {
+    if (!close(evaluate_modes(*once, x), evaluate_modes(*twice, x), 1e-11)) {
         return "diffusion";
     }
     const auto u = oscillate_modes(*series, *series, 1.5, 0.7);
@@ -179,16 +179,20 @@ auto boxes(std::uint64_t seed) -> fuzz::Verdict {
     double laplacian = 0;
     std::vector<double> y;
     std::ranges::transform(box.lengths, std::back_inserter(y), [](double length) { return 0.4 * length; });
-    const double centre = evaluate_modes(*solution, y).value();
+    const auto centre = evaluate_modes(*solution, y);
+    if (!centre) { return "evaluate_modes gives an error"; }
     for (double& v : y) {
         constexpr double h = 1e-3;
         v += h;
-        const double right = evaluate_modes(*solution, y).value();
+        const auto right = evaluate_modes(*solution, y);
+        if (!right) { return "evaluate_modes gives an error"; }
         v -= 2 * h;
-        laplacian += (right - 2 * centre + evaluate_modes(*solution, y).value()) / (h * h);
+        const auto evaluate_modes_result = evaluate_modes(*solution, y);
+        if (!evaluate_modes_result) { return "evaluate_modes gives an error"; }
+        laplacian += (*right - 2 * *centre + *evaluate_modes_result) / (h * h);
         v += h;
     }
-    return holds(close(centre - laplacian, evaluate_modes(*series, y).value(), 2e-2), "Poisson");
+    return holds(close(*centre - laplacian, evaluate_modes(*series, y), 2e-2), "Poisson");
 }
 auto disks(std::uint64_t seed) -> fuzz::Verdict {
     fuzz::Source s(seed);
@@ -200,7 +204,7 @@ auto disks(std::uint64_t seed) -> fuzz::Verdict {
     for (EigenMode& mode : series->modes) {
         mode.coefficient = static_cast<double>(s.below(7)) - 3;
     }
-    const auto back = expand_in_modes(disk, [&](std::span<const double> y) { return evaluate_modes(*series, y).value(); }, 2);
+    const auto back = expand_in_modes(disk, [&](std::span<const double> y) { return evaluate_modes(*series, y).value_or(std::nan("")); }, 2);
     for (const auto& [a, b] : std::views::zip(back->modes, series->modes)) {
         if (!close(a.coefficient, b.coefficient, 1e-11)) {
             return "the coefficients of a series";
@@ -208,25 +212,25 @@ auto disks(std::uint64_t seed) -> fuzz::Verdict {
     }
     const double angle = static_cast<double>(s.below(12)) / 2;
     const std::array rim{disk.radius * (1 - 1e-12) * std::cos(angle), disk.radius * (1 - 1e-12) * std::sin(angle)};
-    return holds(close(evaluate_modes(*series, rim).value(), 0, 1e-9) && !evaluate_modes(*series, std::array{disk.radius, disk.radius}), "the rim");
+    return holds(close(evaluate_modes(*series, rim), 0, 1e-9) && !evaluate_modes(*series, std::array{disk.radius, disk.radius}), "the rim");
 }
 auto harmonic(std::int64_t m, double r, double theta, double shift) -> fuzz::Verdict {
     const auto k = static_cast<double>(m);
     const double radius = 2;
     const auto u = disk_harmonic([&](double s) { return std::cos(k * s + shift) + 1; }, radius, r, theta);
     const double c = std::cos(theta);
-    const auto v = ball_harmonic([&](double x) { return assoc_legendre_p(static_cast<int>(m), 0, x).value() - shift; }, radius, r, c);
+    const auto v = ball_harmonic([&](double x) { return assoc_legendre_p(static_cast<int>(m), 0, x).value_or(std::nan("")) - shift; }, radius, r, c);
     if (r >= radius) {
         return holds(!u && !v, "outside");
     }
     const double power = std::pow(r / radius, k);
     if (r > 1.95) {  // near the circle the rule may be refused, but not wrong
-        return holds((!u || close(*u, power * std::cos(k * theta + shift) + 1, 1e-9)) && (!v || close(*v, power * assoc_legendre_p(static_cast<int>(m), 0, c).value() - shift, 1e-9)),
+        return holds((!u || close(*u, power * std::cos(k * theta + shift) + 1, 1e-9)) && (!v || close(*v, power * assoc_legendre_p(static_cast<int>(m), 0, c).value_or(std::nan("")) - shift, 1e-9)),
                      "near the circle");
     }
-    return holds(u && close(*u, power * std::cos(k * theta + shift) + 1, 1e-10) && v &&
-                     close(*v, power * assoc_legendre_p(static_cast<int>(m), 0, c).value() - shift, 1e-10),
-                 "a harmonic function");
+    return assoc_legendre_p(static_cast<int>(m), 0, c).transform([&](const auto& value) -> fuzz::Verdict { return holds(u && close(*u, power * std::cos(k * theta + shift) + 1, 1e-10) && v &&
+                     close(*v, power * value - shift, 1e-10),
+                 "a harmonic function"); }).value_or(fuzz::Verdict{"assoc_legendre_p gives an error"});
 }
 auto hostile(double a, double b, const Expr& f, const Expr& g) -> fuzz::Verdict {
     const auto one = [](std::span<const double>) { return 1.0; };

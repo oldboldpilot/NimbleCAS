@@ -93,7 +93,7 @@ auto ring_axioms(const Rats& a, const Rats& b, const Rats& c) -> fuzz::Verdict {
     if (p.multiply(q)->conjugate() != *q.conjugate().multiply(p.conjugate())) {
         return "conj(pq) != conj(q) conj(p)";
     }
-    return holds(p.subtract(q)->add(q).value() == p && p.add(p.negate())->is_zero(), "inverse of +");
+    return p.subtract(q)->add(q).transform([&](const auto& value) -> fuzz::Verdict { return holds(value == p && p.add(p.negate())->is_zero(), "inverse of +"); }).value_or(fuzz::Verdict{"add gives an error"});
 }
 
 auto exact_norm(const Rats& a, const Rats& b) -> fuzz::Verdict {
@@ -103,10 +103,10 @@ auto exact_norm(const Rats& a, const Rats& b) -> fuzz::Verdict {
     if (*n != p.norm_squared()->multiply(*q.norm_squared())) {
         return "|pq|^2 != |p|^2 |q|^2";
     }
-    return holds(*p.dot(q) == *p.multiply(q.conjugate())->add(*q.multiply(p.conjugate()))
-                                   ->scale(*BigRational::from_int(2).reciprocal())
+    return BigRational::from_int(2).reciprocal().transform([&](const auto& value) -> fuzz::Verdict { return holds(*p.dot(q) == *p.multiply(q.conjugate())->add(*q.multiply(p.conjugate()))
+                                   ->scale(value)
                                    ->dot(*E::make(BigRational::from_int(1), {}, {}, {})),
-                 "p.q != Re(p conj q)");
+                 "p.q != Re(p conj q)"); }).value_or(fuzz::Verdict{"reciprocal gives an error"});
 }
 
 auto exact_division(const Rats& a, const Rats& b) -> fuzz::Verdict {
@@ -119,8 +119,8 @@ auto exact_division(const Rats& a, const Rats& b) -> fuzz::Verdict {
     if (*d.multiply(*d.inverse()) != one || *d.inverse()->multiply(d) != one) {
         return "d d^-1 != 1";
     }
-    return holds(*d.multiply(*p.divide_left(d)) == p && *p.divide_right(d)->multiply(d) == p,
-                 "a quotient does not solve its equation");
+    return zip_results(p.divide_left(d), p.divide_right(d)).transform(unpacked([&](const auto& first, const auto& second) -> fuzz::Verdict { return holds(*d.multiply(first) == p && *second.multiply(d) == p,
+                 "a quotient does not solve its equation"); })).value_or(fuzz::Verdict{"divide_left or divide_right gives an error"});
 }
 
 auto exact_powers(const Rats& a, std::int64_t m, std::int64_t n) -> fuzz::Verdict {
@@ -166,9 +166,9 @@ auto octonion_division(const Rats& a, const Rats& b) -> fuzz::Verdict {
     if (d.is_zero()) {
         return holds(!d.inverse() && !x.divide_left(d) && !x.divide_right(d), "divided by zero");
     }
-    return holds(d.multiply(*x.divide_left(d)) == x && x.divide_right(d)->multiply(d) == x &&
+    return zip_results(x.divide_left(d), x.divide_right(d)).transform(unpacked([&](const auto& first, const auto& second) -> fuzz::Verdict { return holds(d.multiply(first) == x && second.multiply(d) == x &&
                      d.multiply(*d.inverse()) == *Octonion::basis(0),
-                 "a quotient does not solve its equation");
+                 "a quotient does not solve its equation"); })).value_or(fuzz::Verdict{"divide_left or divide_right gives an error"});
 }
 
 // --- Doubles against the exact operations ---------------------------------------

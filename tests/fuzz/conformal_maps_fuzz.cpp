@@ -75,13 +75,22 @@ auto group(const Codes& c) -> Verdict {
         return "composition";
     }
     const auto one = f->inverse().and_then([&](const MoebiusMap& i) { return i.compose(*f); });
-    if (!one || one->kind() != MoebiusKind::identity || one->same_map(MoebiusMap::make(small(25), small(24), small(24), small(25)).value()) != true) {
+    if (!one || one->kind() != MoebiusKind::identity) {
+        return "inverse";
+    }
+    const auto make_result = MoebiusMap::make(small(25), small(24), small(24), small(25));
+    if (!make_result) { return "make gives an error"; }
+    if (one->same_map(*make_result) != true) {
         return "inverse";
     }
     // The kind does not change by conjugation, and a circle through a point goes to one through its image.
     const auto other = g->inverse().and_then([&](const MoebiusMap& i) { return fg->compose(i).and_then([&](const MoebiusMap& m) { return i.compose(m).and_then([&](const MoebiusMap& k) { return k.compose(*g); }); }); });
-    if (other && other->kind() != f->compose(*f->inverse()).and_then([&](const MoebiusMap& e) { return e.compose(*f); })->kind()) {
-        return "kind";
+    if (other) {
+        const auto compose_result = f->compose(*f->inverse()).and_then([&](const MoebiusMap& e) { return e.compose(*f); });
+        if (!compose_result) { return "compose gives an error"; }
+        if (other->kind() != compose_result->kind()) {
+            return "kind";
+        }
     }
     const auto coefficients = f->coefficients();
     return check(coefficients[0] == small(c.at(0)) && coefficients[3] == small(c.at(3)), "coefficients");
@@ -187,12 +196,15 @@ auto polygon_map(const Doubles& radii, double r, double angle) -> Verdict {
     const auto w = f->map(z);
     const auto slope = f->derivative(z);
     const double h = 1e-4 * (1 - r);
-    const C difference = (f->map(z + h).value() - f->map(z - h).value()) / (2 * h);
+    const auto map_result = f->map(z + h);
+    const auto map_result_2 = f->map(z - h);
+    if (!map_result || !map_result_2) { return "map gives an error"; }
+    const C difference = (*map_result - *map_result_2) / (2 * h);
     if (!w || !slope || !near(difference, *slope, 1e-5 * (1 + std::abs(*slope)))) {
         return "derivative";
     }
     const auto back = f->inverse(*w);
-    return check(back && near(f->map(*back).value(), *w, 1e-9), "inverse");
+    return check(back.and_then([&](const auto& z) { return f->map(z); }).transform([&](const auto& again) { return near(again, *w, 1e-9); }).value_or(false), "inverse");
 }
 
 }  // namespace

@@ -18,6 +18,9 @@ using nimblecas::RationalIntegral;
 using nimblecas::RationalPoly;
 using nimblecas::testing::TestContext;
 using nimblecas::testing::TestSuite;
+using nimblecas::Rational;
+using nimblecas::unpacked;
+using nimblecas::zip_results;
 
 namespace {
 
@@ -29,18 +32,16 @@ namespace {
 [[nodiscard]] auto integrates_to(const RationalPoly& a, const RationalPoly& d,
                                  const RationalIntegral& ri) -> bool {
     // g' = (rn' * rd - rn * rd') / rd^2.
-    RationalPoly num = ri.rational_num.derivative().value().multiply(ri.rational_den).value()
-                           .subtract(ri.rational_num.multiply(
-                               ri.rational_den.derivative().value()).value())
-                           .value();
-    RationalPoly den = ri.rational_den.multiply(ri.rational_den).value();
+    RationalPoly num = ((ri.rational_num.derivative() * ri.rational_den) - (ri.rational_num * ri.rational_den.derivative()))
+                           .value_or(RationalPoly::constant(Rational::from_int(-987654321)));
+    RationalPoly den = ri.rational_den.multiply(ri.rational_den).value_or(RationalPoly::constant(Rational::from_int(-987654321)));
     // Add each c_i * V_i'/V_i.
     for (const auto& term : ri.log_terms) {
-        const RationalPoly cn = term.argument.derivative().value().scale(term.coefficient).value();
-        num = num.multiply(term.argument).value().add(cn.multiply(den).value()).value();
-        den = den.multiply(term.argument).value();
+        const RationalPoly cn = term.argument.derivative().and_then([&](const auto& value) { return value.scale(term.coefficient); }).value_or(RationalPoly::constant(Rational::from_int(-987654321)));
+        num = (num.multiply(term.argument) + cn.multiply(den)).value_or(RationalPoly::constant(Rational::from_int(-987654321)));
+        den = den.multiply(term.argument).value_or(RationalPoly::constant(Rational::from_int(-987654321)));
     }
-    return num.multiply(d).value().is_equal(a.multiply(den).value());
+    return zip_results(num.multiply(d), a.multiply(den)).transform(unpacked([&](const auto& first, const auto& second) -> bool { return first.is_equal(second); })).value_or(false);
 }
 
 }  // namespace
@@ -69,20 +70,22 @@ auto main() -> int {
                   // int 1/(x-1)^2 dx = -1/(x-1): rational part only, no logs.
                   auto a = ipoly({1});
                   auto d = ipoly({1, -2, 1});  // (x - 1)^2
-                  const auto ri = integrate_rational(a, d).value();
-                  t.expect(ri.log_terms.empty(), "no logarithmic terms");
-                  t.expect(!ri.rational_num.is_zero(), "a rational part is present");
-                  t.expect(integrates_to(a, d, ri), "d/dx of the result == A/D");
+                  t.with(integrate_rational(a, d), "integrate_rational gives a value", [&](const auto& ri) {
+                      t.expect(ri.log_terms.empty(), "no logarithmic terms");
+                      t.expect(!ri.rational_num.is_zero(), "a rational part is present");
+                      t.expect(integrates_to(a, d, ri), "d/dx of the result == A/D");
+                  });
               })
         .test("pure_logarithmic",
               [](TestContext& t) {
                   // int 1/(x^2 - 1) dx = (1/2)log(x-1) - (1/2)log(x+1): logs only.
                   auto a = ipoly({1});
                   auto d = ipoly({-1, 0, 1});
-                  const auto ri = integrate_rational(a, d).value();
-                  t.expect(ri.rational_num.is_zero(), "no rational part");
-                  t.expect(ri.log_terms.size() == 2, "two logarithmic terms");
-                  t.expect(integrates_to(a, d, ri), "d/dx of the result == A/D");
+                  t.with(integrate_rational(a, d), "integrate_rational gives a value", [&](const auto& ri) {
+                      t.expect(ri.rational_num.is_zero(), "no rational part");
+                      t.expect(ri.log_terms.size() == 2, "two logarithmic terms");
+                      t.expect(integrates_to(a, d, ri), "d/dx of the result == A/D");
+                  });
               })
         .test("improper_rational_plus_log",
               [](TestContext& t) {
@@ -90,10 +93,11 @@ auto main() -> int {
                   // rational part plus a single merged logarithm.
                   auto a = ipoly({0, 0, 0, 1});
                   auto d = ipoly({-1, 0, 1});
-                  const auto ri = integrate_rational(a, d).value();
-                  t.expect(!ri.rational_num.is_zero(), "rational part present");
-                  t.expect(ri.log_terms.size() == 1, "one merged logarithm");
-                  t.expect(integrates_to(a, d, ri), "d/dx of the result == A/D");
+                  t.with(integrate_rational(a, d), "integrate_rational gives a value", [&](const auto& ri) {
+                      t.expect(!ri.rational_num.is_zero(), "rational part present");
+                      t.expect(ri.log_terms.size() == 1, "one merged logarithm");
+                      t.expect(integrates_to(a, d, ri), "d/dx of the result == A/D");
+                  });
               })
         .test("proper_rational_plus_logs",
               [](TestContext& t) {
@@ -101,20 +105,22 @@ auto main() -> int {
                   // rational part; the simple poles give two logs.
                   auto a = ipoly({1});
                   auto d = ipoly({0, 0, -1, 1});  // x^2 (x - 1)
-                  const auto ri = integrate_rational(a, d).value();
-                  t.expect(!ri.rational_num.is_zero(), "rational part present");
-                  t.expect(ri.log_terms.size() == 2, "two logarithmic terms");
-                  t.expect(integrates_to(a, d, ri), "d/dx of the result == A/D");
+                  t.with(integrate_rational(a, d), "integrate_rational gives a value", [&](const auto& ri) {
+                      t.expect(!ri.rational_num.is_zero(), "rational part present");
+                      t.expect(ri.log_terms.size() == 2, "two logarithmic terms");
+                      t.expect(integrates_to(a, d, ri), "d/dx of the result == A/D");
+                  });
               })
         .test("purely_polynomial",
               [](TestContext& t) {
                   // int (2x)/1 dx = x^2: constant denominator, no poles.
                   auto a = ipoly({0, 2});
                   auto d = ipoly({1});
-                  const auto ri = integrate_rational(a, d).value();
-                  t.expect(ri.log_terms.empty(), "no logarithmic terms");
-                  t.expect(ri.rational_num.is_equal(ipoly({0, 0, 1})), "antiderivative is x^2");
-                  t.expect(integrates_to(a, d, ri), "d/dx of the result == A/D");
+                  t.with(integrate_rational(a, d), "integrate_rational gives a value", [&](const auto& ri) {
+                      t.expect(ri.log_terms.empty(), "no logarithmic terms");
+                      t.expect(ri.rational_num.is_equal(ipoly({0, 0, 1})), "antiderivative is x^2");
+                      t.expect(integrates_to(a, d, ri), "d/dx of the result == A/D");
+                  });
               })
         .test("not_implemented_and_errors",
               [](TestContext& t) {

@@ -24,10 +24,7 @@ auto sizes(const std::vector<std::int64_t>& n) -> Sizes {
 
 template <class T>
 auto count(const Result<T>& r) -> Result<std::size_t> {
-    if (!r) {
-        return make_error<std::size_t>(r.error());
-    }
-    return std::size_t{1};
+    return r.transform([](const auto&) { return std::size_t{1}; });
 }
 
 // The image of every point of a box lies in the enclosure.

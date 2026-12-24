@@ -18,7 +18,7 @@ using nimblecas::testing::TestSuite;
 namespace {
 
 [[nodiscard]] auto rat(std::int64_t n, std::int64_t d) -> Rational {
-    return Rational::make(n, d).value();
+    return Rational::make(n, d).value_or(Rational::from_int(-987654321));
 }
 
 [[nodiscard]] auto ri(std::int64_t v) -> Rational {
@@ -36,7 +36,7 @@ namespace {
 }
 
 [[nodiscard]] auto mat(std::vector<std::vector<Rational>> rows) -> Matrix {
-    return Matrix::from_rows(std::move(rows)).value();
+    return Matrix::from_rows(std::move(rows)).value_or(Matrix::zero(0, 0));
 }
 
 [[nodiscard]] auto sp(const std::vector<Rational>& v) -> std::span<const Rational> {
@@ -52,13 +52,14 @@ auto main() -> int {
                   // y = 2x + 1 at x = 0,1,2  =>  y = 1,3,5. Design [1, x] with intercept.
                   const auto X = mat({{ri(1), ri(0)}, {ri(1), ri(1)}, {ri(1), ri(2)}});
                   const auto y = ints({1, 3, 5});
-                  auto beta = nimblecas::ols(X, sp(y)).value();
-                  t.expect(beta.size() == 2, "beta has 2 coefficients");
-                  t.expect(beta[0] == ri(1), "intercept = 1");
-                  t.expect(beta[1] == ri(2), "slope = 2");
-                  // Perfect fit => R^2 = 1.
-                  t.expect(nimblecas::r_squared(X, sp(y), sp(beta)).value() == ri(1),
-                           "R^2 of exact line = 1");
+                  t.with(nimblecas::ols(X, sp(y)), "ols gives a value", [&](auto beta) {
+                      t.expect(beta.size() == 2, "beta has 2 coefficients");
+                      t.expect(beta[0] == ri(1), "intercept = 1");
+                      t.expect(beta[1] == ri(2), "slope = 2");
+                      // Perfect fit => R^2 = 1.
+                      t.expect(nimblecas::r_squared(X, sp(y), sp(beta)) == ri(1),
+                               "R^2 of exact line = 1");
+                  });
               })
         .test("ols_nontrivial_rational_fit",
               [](TestContext& t) {
@@ -67,9 +68,10 @@ auto main() -> int {
                   // Sxx = 2, slope = 1; intercept = 2/3 - 1*1 = -1/3.
                   const auto X = mat({{ri(1), ri(0)}, {ri(1), ri(1)}, {ri(1), ri(2)}});
                   const auto y = ints({0, 0, 2});
-                  auto beta = nimblecas::ols(X, sp(y)).value();
-                  t.expect(beta[0] == rat(-1, 3), "intercept = -1/3");
-                  t.expect(beta[1] == ri(1), "slope = 1");
+                  t.with(nimblecas::ols(X, sp(y)), "ols gives a value", [&](auto beta) {
+                      t.expect(beta[0] == rat(-1, 3), "intercept = -1/3");
+                      t.expect(beta[1] == ri(1), "slope = 1");
+                  });
               })
         .test("ridge_shrinks_slope",
               [](TestContext& t) {
@@ -78,14 +80,17 @@ auto main() -> int {
                   const auto X = mat({{ri(-1)}, {ri(0)}, {ri(1)}});
                   const auto y = ints({-1, 0, 1});
                   // OLS: X^T X = 2, X^T y = 2 => slope 1.
-                  auto ols_beta = nimblecas::ols(X, sp(y)).value();
-                  t.expect(ols_beta[0] == ri(1), "unpenalised slope = 1");
+                  t.with(nimblecas::ols(X, sp(y)), "ols gives a value", [&](auto ols_beta) {
+                      t.expect(ols_beta[0] == ri(1), "unpenalised slope = 1");
+                  });
                   // Ridge lambda = 2: (2 + 2) b = 2 => b = 1/2, exact.
-                  auto ridge_beta = nimblecas::ridge(X, sp(y), ri(2)).value();
-                  t.expect(ridge_beta[0] == rat(1, 2), "ridge(lambda=2) slope = 1/2");
+                  t.with(nimblecas::ridge(X, sp(y), ri(2)), "ridge gives a value", [&](auto ridge_beta) {
+                      t.expect(ridge_beta[0] == rat(1, 2), "ridge(lambda=2) slope = 1/2");
+                  });
                   // lambda = 0 reduces to OLS.
-                  auto ridge0 = nimblecas::ridge(X, sp(y), ri(0)).value();
-                  t.expect(ridge0[0] == ri(1), "ridge(lambda=0) == OLS");
+                  t.with(nimblecas::ridge(X, sp(y), ri(0)), "ridge gives a value", [&](auto ridge0) {
+                      t.expect(ridge0[0] == ri(1), "ridge(lambda=0) == OLS");
+                  });
                   // Negative lambda is a domain error.
                   t.expect(nimblecas::ridge(X, sp(y), ri(-1)) == std::unexpected(MathError::domain_error),
                            "negative lambda is domain_error");
@@ -99,13 +104,15 @@ auto main() -> int {
                   const auto X = mat({{ri(1)}, {ri(1)}, {ri(2)}});
                   const auto y = ints({1, 3, 2});
                   const auto w = ints({1, 1, 2});
-                  auto beta = nimblecas::weighted_ols(X, sp(y), sp(w)).value();
-                  t.expect(beta[0] == rat(6, 5), "weighted slope = 6/5");
+                  t.with(nimblecas::weighted_ols(X, sp(y), sp(w)), "weighted_ols gives a value", [&](auto beta) {
+                      t.expect(beta[0] == rat(6, 5), "weighted slope = 6/5");
+                  });
                   // A zero weight drops an observation: weights 1,1,0 => uses only x=1,1.
                   // X^T W X = 2, X^T W y = 1 + 3 = 4, slope = 2.
                   const auto w0 = ints({1, 1, 0});
-                  auto beta0 = nimblecas::weighted_ols(X, sp(y), sp(w0)).value();
-                  t.expect(beta0[0] == ri(2), "zero weight drops the third point, slope = 2");
+                  t.with(nimblecas::weighted_ols(X, sp(y), sp(w0)), "weighted_ols gives a value", [&](auto beta0) {
+                      t.expect(beta0[0] == ri(2), "zero weight drops the third point, slope = 2");
+                  });
                   // Negative weight is a domain error.
                   const auto wneg = ints({1, 1, -1});
                   t.expect(nimblecas::weighted_ols(X, sp(y), sp(wneg)) ==
@@ -118,10 +125,11 @@ auto main() -> int {
                   // SS_res = SS_tot => R^2 = 0.
                   const auto X = mat({{ri(1)}, {ri(1)}, {ri(1)}});
                   const auto y = ints({1, 2, 6});  // ybar = 3
-                  auto beta = nimblecas::ols(X, sp(y)).value();
-                  t.expect(beta[0] == ri(3), "mean-only fit = ybar = 3");
-                  t.expect(nimblecas::r_squared(X, sp(y), sp(beta)).value() == ri(0),
-                           "R^2 of mean-only model = 0");
+                  t.with(nimblecas::ols(X, sp(y)), "ols gives a value", [&](auto beta) {
+                      t.expect(beta[0] == ri(3), "mean-only fit = ybar = 3");
+                      t.expect(nimblecas::r_squared(X, sp(y), sp(beta)) == ri(0),
+                               "R^2 of mean-only model = 0");
+                  });
               })
         .test("r_squared_partial_fit_exact_fraction",
               [](TestContext& t) {
@@ -131,18 +139,20 @@ auto main() -> int {
                   // R^2 = 1 - (2/3)/(8/3) = 1 - 1/4 = 3/4.
                   const auto X = mat({{ri(1), ri(0)}, {ri(1), ri(1)}, {ri(1), ri(2)}});
                   const auto y = ints({0, 0, 2});
-                  const auto beta = nimblecas::ols(X, sp(y)).value();
-                  t.expect(nimblecas::r_squared(X, sp(y), sp(beta)).value() == rat(3, 4),
-                           "R^2 = 3/4 exactly");
+                  t.with(nimblecas::ols(X, sp(y)), "ols gives a value", [&](const auto& beta) {
+                      t.expect(nimblecas::r_squared(X, sp(y), sp(beta)) == rat(3, 4),
+                               "R^2 = 3/4 exactly");
+                  });
               })
         .test("r_squared_constant_response_is_domain_error",
               [](TestContext& t) {
                   const auto X = mat({{ri(1), ri(0)}, {ri(1), ri(1)}, {ri(1), ri(2)}});
                   const auto y = ints({4, 4, 4});  // SS_tot = 0
-                  const auto beta = nimblecas::ols(X, sp(y)).value();
-                  t.expect(nimblecas::r_squared(X, sp(y), sp(beta)) ==
-                               std::unexpected(MathError::domain_error),
-                           "constant response => R^2 undefined => domain_error");
+                  t.with(nimblecas::ols(X, sp(y)), "ols gives a value", [&](const auto& beta) {
+                      t.expect(nimblecas::r_squared(X, sp(y), sp(beta)) ==
+                                   std::unexpected(MathError::domain_error),
+                               "constant response => R^2 undefined => domain_error");
+                  });
               })
         .test("singular_design_is_domain_error",
               [](TestContext& t) {
@@ -167,10 +177,11 @@ auto main() -> int {
                   //     = [[5/9, -1/3], [-1/3, 1/3]].
                   const auto X = mat({{ri(1), ri(0)}, {ri(1), ri(1)}, {ri(1), ri(2)}});
                   const auto y = ints({0, 0, 2});
-                  const auto cov = nimblecas::coefficient_covariance(X, sp(y)).value();
-                  auto expected = mat({{rat(5, 9), rat(-1, 3)}, {rat(-1, 3), rat(1, 3)}});
-                  t.expect(cov.is_equal(expected), "Cov(beta) = [[5/9,-1/3],[-1/3,1/3]] exactly");
-                  t.expect(cov.at(0, 1) == cov.at(1, 0), "covariance matrix is symmetric");
+                  t.with(nimblecas::coefficient_covariance(X, sp(y)), "coefficient_covariance gives a value", [&](const auto& cov) {
+                      auto expected = mat({{rat(5, 9), rat(-1, 3)}, {rat(-1, 3), rat(1, 3)}});
+                      t.expect(cov.is_equal(expected), "Cov(beta) = [[5/9,-1/3],[-1/3,1/3]] exactly");
+                      t.expect(cov.at(0, 1) == cov.at(1, 0), "covariance matrix is symmetric");
+                  });
                   // m <= n has no residual dof => domain_error.
                   const auto Xsq = mat({{ri(1), ri(0)}, {ri(1), ri(1)}});
                   const auto ysq = ints({1, 2});
@@ -182,19 +193,19 @@ auto main() -> int {
               [](TestContext& t) {
                   // Bernoulli / Poisson: E[X] = theta (a=1,b=0,c=0,d=1) => theta = mbar.
                   t.expect(nimblecas::method_of_moments(rat(3, 7), ri(1), ri(0), ri(0), ri(1))
-                                   .value() == rat(3, 7),
+                                    == rat(3, 7),
                            "Bernoulli MoM: theta = mbar");
                   // Uniform(0,theta): E[X] = theta/2 (a=1/2) => theta = 2*mbar.
                   t.expect(nimblecas::method_of_moments(ri(3), rat(1, 2), ri(0), ri(0), ri(1))
-                                   .value() == ri(6),
+                                    == ri(6),
                            "Uniform(0,theta) MoM: theta = 2*mbar");
                   // Binomial(N=5, p): E[X] = 5p (a=5) => p = mbar/5.
                   t.expect(nimblecas::method_of_moments(ri(2), ri(5), ri(0), ri(0), ri(1))
-                                   .value() == rat(2, 5),
+                                    == rat(2, 5),
                            "Binomial(5,p) MoM: p = mbar/5");
                   // Exponential rate: E[X] = 1/lambda (a=0,b=1,c=1,d=0) => lambda = 1/mbar.
                   t.expect(nimblecas::method_of_moments(rat(1, 4), ri(0), ri(1), ri(1), ri(0))
-                                   .value() == ri(4),
+                                    == ri(4),
                            "Exponential MoM: lambda = 1/mbar");
                   // Degenerate: mbar*c - a = 0 (e.g. a=1,c=0 gives -1 != 0, so pick a=0,c=0
                   // => denom 0) => domain_error.

@@ -58,9 +58,11 @@ auto main() -> int {
                   auto g = nimblecas::polynomial_gcd(x2m1, xm1, "x");
                   t.expect(g.has_value(), "gcd computed");
                   // verify via round-trip to Polynomial: gcd == x - 1
-                  auto gp = to_polynomial(g.value(), "x");
-                  t.expect(gp.has_value() && gp->is_equal(Polynomial{{-1, 1}}),
-                           "gcd(x^2-1, x-1) = x-1");
+                  t.with(g, "g has a value", [&](const auto& value) {
+                      auto gp = to_polynomial(value, "x");
+                      t.expect(gp.has_value() && gp->is_equal(Polynomial{{-1, 1}}),
+                               "gcd(x^2-1, x-1) = x-1");
+                  });
               })
         .test("symbolic_square_free_factor",
               [&](TestContext& t) {

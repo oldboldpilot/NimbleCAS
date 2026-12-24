@@ -19,7 +19,7 @@ using nimblecas::testing::TestSuite;
 namespace {
 
 auto q(std::int64_t n, std::int64_t d = 1) -> BigRational {
-    return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value();
+    return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value_or(BigRational::from_int(-987654321));
 }
 
 auto poly(std::initializer_list<std::int64_t> low_first) -> BigRationalPoly {
@@ -124,9 +124,10 @@ auto main() -> int {
                   // x e^(2x) + sin 3x: (D-2)^2 (D^2+9).
                   const auto f = to_exp_polynomial(Expr::sum(
                       {x().mul(call("exp", num(2).mul(x()))), call("sin", num(3).mul(x()))}));
-                  const auto a = f ? annihilator(*f) : make_error<BigRationalPoly>(f.error());
-                  t.expect(a && a->is_equal(poly({4, -4, 1}).multiply(poly({9, 0, 1}))), "A(D)");
-                  t.expect(f && apply_operator(*a, *f)->empty(), "A(D) f = 0");
+                  t.with(f ? annihilator(*f) : make_error<BigRationalPoly>(f.error()), "A(D)", [&](const auto& a) {
+                      t.expect(a.is_equal(poly({4, -4, 1}).multiply(poly({9, 0, 1}))), "A(D)");
+                      t.expect_that(f, [&](const auto& got) { return apply_operator(a, got).transform([&](const auto& value) { return value.empty(); }).value_or(false); }, "A(D) f = 0");
+                  });
                   // sin^2 x = 1/2 - cos(2x)/2.
                   const auto square = to_exp_polynomial(call("sin", x()).pow(num(2)));
                   t.expect(square && square->size() == 2 &&

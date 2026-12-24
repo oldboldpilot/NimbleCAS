@@ -29,6 +29,8 @@ using nimblecas::Rational;
 using nimblecas::RationalPoly;
 using nimblecas::testing::TestContext;
 using nimblecas::testing::TestSuite;
+using nimblecas::Result;
+using nimblecas::zip_results;
 
 namespace {
 
@@ -37,7 +39,7 @@ namespace {
 }
 
 [[nodiscard]] auto mat(std::vector<std::vector<Rational>> rows) -> Matrix {
-    return Matrix::from_rows(std::move(rows)).value();
+    return Matrix::from_rows(std::move(rows)).value_or(Matrix::zero(0, 0));
 }
 
 // A polynomial from integer coefficients in ascending order (constant term first).
@@ -76,11 +78,14 @@ using AlgMat = std::vector<std::vector<AlgebraicNumber>>;
     AlgMat out(n, std::vector<AlgebraicNumber>(n, zero));
     for (std::size_t i = 0; i < n; ++i) {
         for (std::size_t j = 0; j < n; ++j) {
-            AlgebraicNumber acc = zero;
+            Result<AlgebraicNumber> acc = zero;
             for (std::size_t k = 0; k < n; ++k) {
-                acc = acc.add(x[i][k].multiply(y[k][j]).value()).value();
+                acc = acc + x[i][k].multiply(y[k][j]);
             }
-            out[i][j] = acc;
+            if (!acc) {
+                return {};  // equal to no product
+            }
+            out[i][j] = *acc;
         }
     }
     return out;
@@ -132,9 +137,9 @@ using AlgMat = std::vector<std::vector<AlgebraicNumber>>;
 using BigAlgMat = std::vector<std::vector<BigAlgebraicNumber>>;
 
 [[nodiscard]] auto big_from_rational(const Rational& q, const BigNumberField& field)
-    -> BigAlgebraicNumber {
-    return field.from_bigrational(
-        BigRational::make(BigInt::from_i64(q.numerator()), BigInt::from_i64(q.denominator())).value());
+    -> Result<BigAlgebraicNumber> {
+    return BigRational::make(BigInt::from_i64(q.numerator()), BigInt::from_i64(q.denominator())).and_then([&](const auto& value) -> Result<BigAlgebraicNumber> { return field.from_bigrational(
+        value); });
 }
 
 [[nodiscard]] auto big_embed(const Matrix& a, const BigNumberField& field) -> BigAlgMat {
@@ -144,7 +149,11 @@ using BigAlgMat = std::vector<std::vector<BigAlgebraicNumber>>;
         std::vector<BigAlgebraicNumber> row;
         row.reserve(a.cols());
         for (std::size_t j = 0; j < a.cols(); ++j) {
-            row.push_back(big_from_rational(a.at(i, j), field));
+            const auto entry = big_from_rational(a.at(i, j), field);
+            if (!entry) {
+                return {};  // equal to no product
+            }
+            row.push_back(*entry);
         }
         out.push_back(std::move(row));
     }
@@ -157,11 +166,14 @@ using BigAlgMat = std::vector<std::vector<BigAlgebraicNumber>>;
     BigAlgMat out(n, std::vector<BigAlgebraicNumber>(n, zero));
     for (std::size_t i = 0; i < n; ++i) {
         for (std::size_t j = 0; j < n; ++j) {
-            BigAlgebraicNumber acc = zero;
+            Result<BigAlgebraicNumber> acc = zero;
             for (std::size_t k = 0; k < n; ++k) {
-                acc = acc.add(x[i][k].multiply(y[k][j]).value()).value();
+                acc = acc + x[i][k].multiply(y[k][j]);
             }
-            out[i][j] = acc;
+            if (!acc) {
+                return {};  // equal to no product
+            }
+            out[i][j] = *acc;
         }
     }
     return out;
@@ -227,16 +239,18 @@ auto main() -> int {
                   // A = [[2,1],[0,2]] is a single 2x2 Jordan block (eigenvalue 2, defective).
                   // Its Jordan form is itself and P is the identity.
                   const auto A = mat({{ri(2), ri(1)}, {ri(0), ri(2)}});
-                  const auto r = nimblecas::rational_jordan_form(A).value();
-                  t.expect(r.jordan.is_equal(mat({{ri(2), ri(1)}, {ri(0), ri(2)}})),
-                           "J = [[2,1],[0,2]]");
-                  // The correctness property, re-derived: A*P == P*J. P itself is only
-                  // defined up to a valid change of Jordan basis, so we assert invertibility
-                  // rather than a specific representative.
-                  t.expect(A.multiply(r.transform).value().is_equal(
-                               r.transform.multiply(r.jordan).value()),
-                           "A*P == P*J");
-                  t.expect(r.transform.determinant().value() != ri(0), "P invertible");
+                  t.with(nimblecas::rational_jordan_form(A), "rational_jordan_form gives a value", [&](const auto& r) {
+                      t.expect(r.jordan.is_equal(mat({{ri(2), ri(1)}, {ri(0), ri(2)}})),
+                               "J = [[2,1],[0,2]]");
+                      // The correctness property, re-derived: A*P == P*J. P itself is only
+                      // defined up to a valid change of Jordan basis, so we assert invertibility
+                      // rather than a specific representative.
+                      t.expect_that(zip_results(A.multiply(r.transform), r.transform.multiply(r.jordan)), [&](const auto& made) {
+                          const auto& [first, second] = made;
+                          return first.is_equal(second);
+                      }, "A*P == P*J");
+                      t.expect_that(r.transform.determinant(), [&](const auto& value) { return value != ri(0); }, "P invertible");
+                  });
               })
         .test("defective_2x2_nontrivial_transform",
               [](TestContext& t) {
@@ -244,19 +258,20 @@ auto main() -> int {
                   // eigenspace of 4 is 1-dimensional). Hand-derived chain: eigenvector
                   // [1,-1], generalized vector [0,1]. So P = [[1,0],[-1,1]], J = [[4,1],[0,4]].
                   const auto A = mat({{ri(5), ri(1)}, {ri(-1), ri(3)}});
-                  const auto r = nimblecas::rational_jordan_form(A).value();
-                  t.expect(r.jordan.is_equal(mat({{ri(4), ri(1)}, {ri(0), ri(4)}})),
-                           "J = [[4,1],[0,4]]");
-                  t.expect(A.multiply(r.transform).value().is_equal(
-                               r.transform.multiply(r.jordan).value()),
-                           "A*P == P*J");
-                  // P^{-1} A P == J (basis-independent): requires P invertible and holds for
-                  // any valid Jordan basis, so it certifies correctness without pinning the
-                  // (non-canonical) generalized-eigenvector representative.
-                  const auto pinv = r.transform.inverse().value();
-                  t.expect(pinv.multiply(A).value().multiply(r.transform).value().is_equal(
-                               r.jordan),
-                           "P^{-1} A P == J");
+                  t.with(nimblecas::rational_jordan_form(A), "rational_jordan_form gives a value", [&](const auto& r) {
+                      t.expect(r.jordan.is_equal(mat({{ri(4), ri(1)}, {ri(0), ri(4)}})),
+                               "J = [[4,1],[0,4]]");
+                      t.expect_that(zip_results(A.multiply(r.transform), r.transform.multiply(r.jordan)), [&](const auto& made) {
+                          const auto& [first, second] = made;
+                          return first.is_equal(second);
+                      }, "A*P == P*J");
+                      // P^{-1} A P == J (basis-independent): requires P invertible and holds for
+                      // any valid Jordan basis, so it certifies correctness without pinning the
+                      // (non-canonical) generalized-eigenvector representative.
+                      t.with(r.transform.inverse(), "inverse gives a value", [&](const auto& pinv) {
+                          t.expect_that(pinv.multiply(A) * r.transform, [&](const auto& value) { return value.is_equal(r.jordan); }, "P^{-1} A P == J");
+                      });
+                  });
               })
         .test("defective_3x3_block2_plus_block1",
               [](TestContext& t) {
@@ -266,12 +281,14 @@ auto main() -> int {
                   const auto A = mat({{ri(2), ri(1), ri(0)},
                                       {ri(0), ri(2), ri(0)},
                                       {ri(0), ri(0), ri(3)}});
-                  const auto r = nimblecas::rational_jordan_form(A).value();
-                  t.expect(r.jordan.is_equal(A), "J == A (already Jordan)");
-                  t.expect(A.multiply(r.transform).value().is_equal(
-                               r.transform.multiply(r.jordan).value()),
-                           "A*P == P*J");
-                  t.expect(r.transform.determinant().value() != ri(0), "P invertible");
+                  t.with(nimblecas::rational_jordan_form(A), "rational_jordan_form gives a value", [&](const auto& r) {
+                      t.expect(r.jordan.is_equal(A), "J == A (already Jordan)");
+                      t.expect_that(zip_results(A.multiply(r.transform), r.transform.multiply(r.jordan)), [&](const auto& made) {
+                          const auto& [first, second] = made;
+                          return first.is_equal(second);
+                      }, "A*P == P*J");
+                      t.expect_that(r.transform.determinant(), [&](const auto& value) { return value != ri(0); }, "P invertible");
+                  });
               })
         .test("diagonalizable_two_eigenvalues",
               [](TestContext& t) {
@@ -280,24 +297,28 @@ auto main() -> int {
                   // eigenvectors — hence P — are only defined up to a nonzero scale, so we
                   // assert J and A*P == P*J and that P is invertible, not a specific P.
                   const auto A = mat({{ri(1), ri(2)}, {ri(2), ri(1)}});
-                  const auto r = nimblecas::rational_jordan_form(A).value();
-                  t.expect(r.jordan.is_equal(mat({{ri(-1), ri(0)}, {ri(0), ri(3)}})),
-                           "J = diag(-1, 3)");
-                  t.expect(A.multiply(r.transform).value().is_equal(
-                               r.transform.multiply(r.jordan).value()),
-                           "A*P == P*J");
-                  t.expect(r.transform.determinant().value() != ri(0), "P invertible");
+                  t.with(nimblecas::rational_jordan_form(A), "rational_jordan_form gives a value", [&](const auto& r) {
+                      t.expect(r.jordan.is_equal(mat({{ri(-1), ri(0)}, {ri(0), ri(3)}})),
+                               "J = diag(-1, 3)");
+                      t.expect_that(zip_results(A.multiply(r.transform), r.transform.multiply(r.jordan)), [&](const auto& made) {
+                          const auto& [first, second] = made;
+                          return first.is_equal(second);
+                      }, "A*P == P*J");
+                      t.expect_that(r.transform.determinant(), [&](const auto& value) { return value != ri(0); }, "P invertible");
+                  });
               })
         .test("identity_is_its_own_jordan_form",
               [](TestContext& t) {
                   // I_3: eigenvalue 1 with three 1-blocks; J == I, P == I.
                   const auto I = Matrix::identity(3);
-                  const auto r = nimblecas::rational_jordan_form(I).value();
-                  t.expect(r.jordan.is_equal(I), "J == I_3");
-                  t.expect(I.multiply(r.transform).value().is_equal(
-                               r.transform.multiply(r.jordan).value()),
-                           "A*P == P*J");
-                  t.expect(r.transform.determinant().value() != ri(0), "P invertible");
+                  t.with(nimblecas::rational_jordan_form(I), "rational_jordan_form gives a value", [&](const auto& r) {
+                      t.expect(r.jordan.is_equal(I), "J == I_3");
+                      t.expect_that(zip_results(I.multiply(r.transform), r.transform.multiply(r.jordan)), [&](const auto& made) {
+                          const auto& [first, second] = made;
+                          return first.is_equal(second);
+                      }, "A*P == P*J");
+                      t.expect_that(r.transform.determinant(), [&](const auto& value) { return value != ri(0); }, "P invertible");
+                  });
               })
         .test("nilpotent_two_size2_blocks",
               [](TestContext& t) {
@@ -309,16 +330,18 @@ auto main() -> int {
                                       {ri(0), ri(0), ri(0), ri(1)},
                                       {ri(0), ri(0), ri(0), ri(0)},
                                       {ri(0), ri(0), ri(0), ri(0)}});
-                  const auto r = nimblecas::rational_jordan_form(A).value();
-                  t.expect(r.jordan.is_equal(mat({{ri(0), ri(1), ri(0), ri(0)},
-                                                  {ri(0), ri(0), ri(0), ri(0)},
-                                                  {ri(0), ri(0), ri(0), ri(1)},
-                                                  {ri(0), ri(0), ri(0), ri(0)}})),
-                           "J = two size-2 blocks at 0");
-                  t.expect(A.multiply(r.transform).value().is_equal(
-                               r.transform.multiply(r.jordan).value()),
-                           "A*P == P*J");
-                  t.expect(r.transform.determinant().value() != ri(0), "P invertible");
+                  t.with(nimblecas::rational_jordan_form(A), "rational_jordan_form gives a value", [&](const auto& r) {
+                      t.expect(r.jordan.is_equal(mat({{ri(0), ri(1), ri(0), ri(0)},
+                                                      {ri(0), ri(0), ri(0), ri(0)},
+                                                      {ri(0), ri(0), ri(0), ri(1)},
+                                                      {ri(0), ri(0), ri(0), ri(0)}})),
+                               "J = two size-2 blocks at 0");
+                      t.expect_that(zip_results(A.multiply(r.transform), r.transform.multiply(r.jordan)), [&](const auto& made) {
+                          const auto& [first, second] = made;
+                          return first.is_equal(second);
+                      }, "A*P == P*J");
+                      t.expect_that(r.transform.determinant(), [&](const auto& value) { return value != ri(0); }, "P invertible");
+                  });
               })
         .test("nilpotent_block_sizes_3_and_1",
               [](TestContext& t) {
@@ -329,12 +352,14 @@ auto main() -> int {
                                       {ri(0), ri(0), ri(1), ri(0)},
                                       {ri(0), ri(0), ri(0), ri(0)},
                                       {ri(0), ri(0), ri(0), ri(0)}});
-                  const auto r = nimblecas::rational_jordan_form(A).value();
-                  t.expect(r.jordan.is_equal(A), "J = J_3(0) (+) J_1(0) == A");
-                  t.expect(A.multiply(r.transform).value().is_equal(
-                               r.transform.multiply(r.jordan).value()),
-                           "A*P == P*J");
-                  t.expect(r.transform.determinant().value() != ri(0), "P invertible");
+                  t.with(nimblecas::rational_jordan_form(A), "rational_jordan_form gives a value", [&](const auto& r) {
+                      t.expect(r.jordan.is_equal(A), "J = J_3(0) (+) J_1(0) == A");
+                      t.expect_that(zip_results(A.multiply(r.transform), r.transform.multiply(r.jordan)), [&](const auto& made) {
+                          const auto& [first, second] = made;
+                          return first.is_equal(second);
+                      }, "A*P == P*J");
+                      t.expect_that(r.transform.determinant(), [&](const auto& value) { return value != ri(0); }, "P invertible");
+                  });
               })
         .test("nilpotent_2_1_non_axis_aligned",
               [](TestContext& t) {
@@ -345,15 +370,17 @@ auto main() -> int {
                   const auto A = mat({{ri(1), ri(-1), ri(0)},
                                       {ri(1), ri(-1), ri(0)},
                                       {ri(0), ri(0), ri(0)}});
-                  const auto r = nimblecas::rational_jordan_form(A).value();
-                  t.expect(r.jordan.is_equal(mat({{ri(0), ri(1), ri(0)},
-                                                  {ri(0), ri(0), ri(0)},
-                                                  {ri(0), ri(0), ri(0)}})),
-                           "J = one size-2 block + one size-1 block at 0");
-                  t.expect(A.multiply(r.transform).value().is_equal(
-                               r.transform.multiply(r.jordan).value()),
-                           "A*P == P*J");
-                  t.expect(r.transform.determinant().value() != ri(0), "P invertible");
+                  t.with(nimblecas::rational_jordan_form(A), "rational_jordan_form gives a value", [&](const auto& r) {
+                      t.expect(r.jordan.is_equal(mat({{ri(0), ri(1), ri(0)},
+                                                      {ri(0), ri(0), ri(0)},
+                                                      {ri(0), ri(0), ri(0)}})),
+                               "J = one size-2 block + one size-1 block at 0");
+                      t.expect_that(zip_results(A.multiply(r.transform), r.transform.multiply(r.jordan)), [&](const auto& made) {
+                          const auto& [first, second] = made;
+                          return first.is_equal(second);
+                      }, "A*P == P*J");
+                      t.expect_that(r.transform.determinant(), [&](const auto& value) { return value != ri(0); }, "P invertible");
+                  });
               })
         .test("single_size3_jordan_block",
               [](TestContext& t) {
@@ -362,12 +389,14 @@ auto main() -> int {
                   const auto A = mat({{ri(2), ri(1), ri(0)},
                                       {ri(0), ri(2), ri(1)},
                                       {ri(0), ri(0), ri(2)}});
-                  const auto r = nimblecas::rational_jordan_form(A).value();
-                  t.expect(r.jordan.is_equal(A), "J = single size-3 block == A");
-                  t.expect(A.multiply(r.transform).value().is_equal(
-                               r.transform.multiply(r.jordan).value()),
-                           "A*P == P*J");
-                  t.expect(r.transform.determinant().value() != ri(0), "P invertible");
+                  t.with(nimblecas::rational_jordan_form(A), "rational_jordan_form gives a value", [&](const auto& r) {
+                      t.expect(r.jordan.is_equal(A), "J = single size-3 block == A");
+                      t.expect_that(zip_results(A.multiply(r.transform), r.transform.multiply(r.jordan)), [&](const auto& made) {
+                          const auto& [first, second] = made;
+                          return first.is_equal(second);
+                      }, "A*P == P*J");
+                      t.expect_that(r.transform.determinant(), [&](const auto& value) { return value != ri(0); }, "P invertible");
+                  });
               })
         // ------------------------------------------------------- Tier 1 refusals ----
         .test("rational_form_refuses_nonsplitting_and_nonsquare",
@@ -389,34 +418,35 @@ auto main() -> int {
                   // form is diag(i, -i). Hand-derived eigenvectors: for i, [i,1]; for -i,
                   // [-i,1]. So P = [[i,-i],[1,1]], J = diag(i,-i).
                   const auto A = mat({{ri(0), ri(-1)}, {ri(1), ri(0)}});
-                  auto r = nimblecas::jordan_form(A).value();
-                  t.expect(r.field.degree() == 2, "extension degree 2");
-                  t.expect(r.field.modulus().is_equal(poly({1, 0, 1})), "field Q[x]/(x^2+1)");
+                  t.with(nimblecas::jordan_form(A), "jordan_form gives a value", [&](auto r) {
+                      t.expect(r.field.degree() == 2, "extension degree 2");
+                      t.expect(r.field.modulus().is_equal(poly({1, 0, 1})), "field Q[x]/(x^2+1)");
 
-                  const AlgebraicNumber alpha = r.field.generator().value();  // i
-                  const AlgebraicNumber conj = alpha.negate().value();        // -i
-                  const AlgebraicNumber zero = r.field.zero();
+                      t.with(r.field.generator(), "generator gives a value", [&](const AlgebraicNumber& alpha) {  // i
+                          t.with(alpha.negate(), "negate gives a value", [&](const AlgebraicNumber& conj) {  // -i
+                              const AlgebraicNumber zero = r.field.zero();
 
-                  // J = diag(i, -i) is canonical (the block order follows the eigenvalue
-                  // order alpha, conj). The eigenvectors that form P are only defined up to
-                  // a nonzero scale, so P itself is not pinned.
-                  t.expect(r.jordan[0][0].is_equal(alpha) && r.jordan[1][1].is_equal(conj),
-                           "J diagonal = (i, -i)");
-                  t.expect(r.jordan[0][1].is_equal(zero) && r.jordan[1][0].is_equal(zero),
-                           "J off-diagonal zero");
-                  // The correctness property over Q(i): A*P == P*J, re-derived here.
-                  const AlgMat ap = alg_mul(embed(A, r.field), r.transform);
-                  const AlgMat pj = alg_mul(r.transform, r.jordan);
-                  t.expect(alg_eq(ap, pj), "A*P == P*J over Q(i)");
-                  // P invertible over Q(i): each column is a NONZERO eigenvector (A*P == P*J
-                  // gives the eigenvector relation), and nonzero eigenvectors for the distinct
-                  // eigenvalues i, -i are automatically independent.
-                  t.expect(columns_all_nonzero(r.transform),
-                           "P columns are nonzero eigenvectors (P invertible over Q(i))");
-                  // alpha is genuinely i: alpha^2 == -1.
-                  t.expect(alpha.multiply(alpha).value().is_equal(
-                               r.field.from_rational(ri(-1))),
-                           "alpha^2 == -1");
+                              // J = diag(i, -i) is canonical (the block order follows the eigenvalue
+                              // order alpha, conj). The eigenvectors that form P are only defined up to
+                              // a nonzero scale, so P itself is not pinned.
+                              t.expect(r.jordan[0][0].is_equal(alpha) && r.jordan[1][1].is_equal(conj),
+                                       "J diagonal = (i, -i)");
+                              t.expect(r.jordan[0][1].is_equal(zero) && r.jordan[1][0].is_equal(zero),
+                                       "J off-diagonal zero");
+                          });
+                          // The correctness property over Q(i): A*P == P*J, re-derived here.
+                          const AlgMat ap = alg_mul(embed(A, r.field), r.transform);
+                          const AlgMat pj = alg_mul(r.transform, r.jordan);
+                          t.expect(alg_eq(ap, pj), "A*P == P*J over Q(i)");
+                          // P invertible over Q(i): each column is a NONZERO eigenvector (A*P == P*J
+                          // gives the eigenvector relation), and nonzero eigenvectors for the distinct
+                          // eigenvalues i, -i are automatically independent.
+                          t.expect(columns_all_nonzero(r.transform),
+                                   "P columns are nonzero eigenvectors (P invertible over Q(i))");
+                          // alpha is genuinely i: alpha^2 == -1.
+                          t.expect_that(alpha.multiply(alpha), [&](const auto& value) { return value.is_equal(r.field.from_rational(ri(-1))); }, "alpha^2 == -1");
+                      });
+                  });
               })
         .test("real_2x2_complex_conjugate_pair",
               [](TestContext& t) {
@@ -424,33 +454,37 @@ auto main() -> int {
                   // in Q(alpha) = Q[x]/(x^2-4x+5). J is diagonal with the conjugate pair; we
                   // verify structure and the exact A*P == P*J property over the field.
                   const auto A = mat({{ri(2), ri(-1)}, {ri(1), ri(2)}});
-                  auto r = nimblecas::jordan_form(A).value();
-                  t.expect(r.field.degree() == 2, "extension degree 2");
-                  t.expect(r.field.modulus().is_equal(poly({5, -4, 1})),
-                           "field Q[x]/(x^2 - 4x + 5)");
+                  t.with(nimblecas::jordan_form(A), "jordan_form gives a value", [&](auto r) {
+                      t.expect(r.field.degree() == 2, "extension degree 2");
+                      t.expect(r.field.modulus().is_equal(poly({5, -4, 1})),
+                               "field Q[x]/(x^2 - 4x + 5)");
 
-                  const AlgebraicNumber alpha = r.field.generator().value();  // 2 + i
-                  // conjugate = 4 - alpha (the two roots of x^2-4x+5 sum to 4).
-                  const AlgebraicNumber conj =
-                      r.field.from_rational(ri(4)).subtract(alpha).value();
-                  const AlgebraicNumber zero = r.field.zero();
+                      t.with(r.field.generator(), "generator gives a value", [&](const AlgebraicNumber& alpha) {  // 2 + i
+                          // conjugate = 4 - alpha (the two roots of x^2-4x+5 sum to 4).
+                          t.with(r.field.from_rational(ri(4)).subtract(alpha), "subtract gives a value", [&](const AlgebraicNumber& conj) {
+                              const AlgebraicNumber zero = r.field.zero();
 
-                  t.expect(r.jordan[0][1].is_equal(zero) && r.jordan[1][0].is_equal(zero),
-                           "J diagonal");
-                  t.expect(r.jordan[0][0].is_equal(alpha) && r.jordan[1][1].is_equal(conj),
-                           "J = diag(alpha, 4-alpha)");
-                  const AlgMat ap = alg_mul(embed(A, r.field), r.transform);
-                  const AlgMat pj = alg_mul(r.transform, r.jordan);
-                  t.expect(alg_eq(ap, pj), "A*P == P*J over Q(alpha)");
-                  // P invertible: nonzero eigenvectors for the distinct eigenvalues
-                  // alpha, 4-alpha are automatically independent.
-                  t.expect(columns_all_nonzero(r.transform),
-                           "P columns are nonzero eigenvectors (P invertible)");
-                  // alpha satisfies its minimal polynomial: alpha^2 - 4 alpha + 5 == 0.
-                  const auto a2 = alpha.multiply(alpha).value();
-                  const auto minus4a = alpha.multiply(r.field.from_rational(ri(-4))).value();
-                  const auto sum = a2.add(minus4a).value().add(r.field.from_rational(ri(5))).value();
-                  t.expect(sum.is_zero(), "alpha^2 - 4 alpha + 5 == 0");
+                              t.expect(r.jordan[0][1].is_equal(zero) && r.jordan[1][0].is_equal(zero),
+                                       "J diagonal");
+                              t.expect(r.jordan[0][0].is_equal(alpha) && r.jordan[1][1].is_equal(conj),
+                                       "J = diag(alpha, 4-alpha)");
+                          });
+                          const AlgMat ap = alg_mul(embed(A, r.field), r.transform);
+                          const AlgMat pj = alg_mul(r.transform, r.jordan);
+                          t.expect(alg_eq(ap, pj), "A*P == P*J over Q(alpha)");
+                          // P invertible: nonzero eigenvectors for the distinct eigenvalues
+                          // alpha, 4-alpha are automatically independent.
+                          t.expect(columns_all_nonzero(r.transform),
+                                   "P columns are nonzero eigenvectors (P invertible)");
+                          // alpha satisfies its minimal polynomial: alpha^2 - 4 alpha + 5 == 0.
+                          t.with(zip_results(alpha.multiply(alpha), alpha.multiply(r.field.from_rational(ri(-4)))), "multiply gives a value", [&](const auto& made) {
+                              const auto& [a2, minus4a] = made;
+                              t.with(a2.add(minus4a) + r.field.from_rational(ri(5)), "the sum gives a value", [&](const auto& sum) {
+                                  t.expect(sum.is_zero(), "alpha^2 - 4 alpha + 5 == 0");
+                              });
+                          });
+                      });
+                  });
               })
         .test("defective_repeated_complex_pair_4x4",
               [](TestContext& t) {
@@ -462,25 +496,28 @@ auto main() -> int {
                                       {ri(1), ri(0), ri(0), ri(1)},
                                       {ri(0), ri(0), ri(0), ri(-1)},
                                       {ri(0), ri(0), ri(1), ri(0)}});
-                  auto r = nimblecas::jordan_form(A).value();
-                  t.expect(r.field.modulus().is_equal(poly({1, 0, 1})), "field Q[x]/(x^2+1)");
-                  t.expect(r.jordan.size() == 4 && r.transform.size() == 4, "4x4 J and P");
+                  t.with(nimblecas::jordan_form(A), "jordan_form gives a value", [&](auto r) {
+                      t.expect(r.field.modulus().is_equal(poly({1, 0, 1})), "field Q[x]/(x^2+1)");
+                      t.expect(r.jordan.size() == 4 && r.transform.size() == 4, "4x4 J and P");
 
-                  const AlgebraicNumber alpha = r.field.generator().value();  // i
-                  const AlgebraicNumber conj = alpha.negate().value();        // -i
-                  const AlgebraicNumber one = r.field.one();
+                      t.with(r.field.generator(), "generator gives a value", [&](const AlgebraicNumber& alpha) {  // i
+                          t.with(alpha.negate(), "negate gives a value", [&](const AlgebraicNumber& conj) {  // -i
+                              const AlgebraicNumber one = r.field.one();
 
-                  // i-block occupies rows/cols 0..1, -i-block rows/cols 2..3.
-                  t.expect(r.jordan[0][0].is_equal(alpha) && r.jordan[1][1].is_equal(alpha),
-                           "diagonal of first block = i");
-                  t.expect(r.jordan[0][1].is_equal(one), "superdiagonal 1 in i-block (defective)");
-                  t.expect(r.jordan[2][2].is_equal(conj) && r.jordan[3][3].is_equal(conj),
-                           "diagonal of second block = -i");
-                  t.expect(r.jordan[2][3].is_equal(one), "superdiagonal 1 in -i-block (defective)");
+                              // i-block occupies rows/cols 0..1, -i-block rows/cols 2..3.
+                              t.expect(r.jordan[0][0].is_equal(alpha) && r.jordan[1][1].is_equal(alpha),
+                                       "diagonal of first block = i");
+                              t.expect(r.jordan[0][1].is_equal(one), "superdiagonal 1 in i-block (defective)");
+                              t.expect(r.jordan[2][2].is_equal(conj) && r.jordan[3][3].is_equal(conj),
+                                       "diagonal of second block = -i");
+                              t.expect(r.jordan[2][3].is_equal(one), "superdiagonal 1 in -i-block (defective)");
+                          });
+                      });
 
-                  const AlgMat ap = alg_mul(embed(A, r.field), r.transform);
-                  const AlgMat pj = alg_mul(r.transform, r.jordan);
-                  t.expect(alg_eq(ap, pj), "A*P == P*J over Q(i)");
+                      const AlgMat ap = alg_mul(embed(A, r.field), r.transform);
+                      const AlgMat pj = alg_mul(r.transform, r.jordan);
+                      t.expect(alg_eq(ap, pj), "A*P == P*J over Q(i)");
+                  });
               })
         .test("mixed_rational_and_complex_pair",
               [](TestContext& t) {
@@ -492,51 +529,53 @@ auto main() -> int {
                   const auto A = mat({{ri(1), ri(0), ri(0)},
                                       {ri(0), ri(0), ri(-1)},
                                       {ri(0), ri(1), ri(0)}});
-                  auto r = nimblecas::jordan_form(A).value();
-                  t.expect(r.field.degree() == 2, "extension degree 2");
-                  t.expect(r.field.modulus().is_equal(poly({1, 0, 1})), "field Q[x]/(x^2+1)");
+                  t.with(nimblecas::jordan_form(A), "jordan_form gives a value", [&](auto r) {
+                      t.expect(r.field.degree() == 2, "extension degree 2");
+                      t.expect(r.field.modulus().is_equal(poly({1, 0, 1})), "field Q[x]/(x^2+1)");
 
-                  const AlgebraicNumber emb1 = r.field.from_rational(ri(1));  // 1
-                  const AlgebraicNumber alpha = r.field.generator().value();  // i
-                  const AlgebraicNumber conj = alpha.negate().value();        // -i
+                      const AlgebraicNumber emb1 = r.field.from_rational(ri(1));  // 1
+                      t.with(r.field.generator(), "generator gives a value", [&](const AlgebraicNumber& alpha) {  // i
+                          t.with(alpha.negate(), "negate gives a value", [&](const AlgebraicNumber& conj) {  // -i
+                              // J is diagonal, and its diagonal is a permutation of { 1, i, -i } (checked
+                              // by membership, so the test does not depend on the block order).
+                              bool off_zero = true;
+                              for (std::size_t i = 0; i < 3; ++i) {
+                                  for (std::size_t j = 0; j < 3; ++j) {
+                                      if (i != j && !r.jordan[i][j].is_zero()) {
+                                          off_zero = false;
+                                      }
+                                  }
+                              }
+                              t.expect(off_zero, "J is diagonal (all eigenvalues simple)");
+                              int c1 = 0;
+                              int ci = 0;
+                              int cc = 0;
+                              int cother = 0;
+                              for (std::size_t k = 0; k < 3; ++k) {
+                                  const AlgebraicNumber& d = r.jordan[k][k];
+                                  if (d.is_equal(emb1)) {
+                                      ++c1;
+                                  } else if (d.is_equal(alpha)) {
+                                      ++ci;
+                                  } else if (d.is_equal(conj)) {
+                                      ++cc;
+                                  } else {
+                                      ++cother;
+                                  }
+                              }
+                              t.expect(c1 == 1 && ci == 1 && cc == 1 && cother == 0,
+                                       "J diagonal multiset == { 1, i, -i }");
+                          });
+                      });
 
-                  // J is diagonal, and its diagonal is a permutation of { 1, i, -i } (checked
-                  // by membership, so the test does not depend on the block order).
-                  bool off_zero = true;
-                  for (std::size_t i = 0; i < 3; ++i) {
-                      for (std::size_t j = 0; j < 3; ++j) {
-                          if (i != j && !r.jordan[i][j].is_zero()) {
-                              off_zero = false;
-                          }
-                      }
-                  }
-                  t.expect(off_zero, "J is diagonal (all eigenvalues simple)");
-                  int c1 = 0;
-                  int ci = 0;
-                  int cc = 0;
-                  int cother = 0;
-                  for (std::size_t k = 0; k < 3; ++k) {
-                      const AlgebraicNumber& d = r.jordan[k][k];
-                      if (d.is_equal(emb1)) {
-                          ++c1;
-                      } else if (d.is_equal(alpha)) {
-                          ++ci;
-                      } else if (d.is_equal(conj)) {
-                          ++cc;
-                      } else {
-                          ++cother;
-                      }
-                  }
-                  t.expect(c1 == 1 && ci == 1 && cc == 1 && cother == 0,
-                           "J diagonal multiset == { 1, i, -i }");
-
-                  const AlgMat ap = alg_mul(embed(A, r.field), r.transform);
-                  const AlgMat pj = alg_mul(r.transform, r.jordan);
-                  t.expect(alg_eq(ap, pj), "A*P == P*J over Q(i)");
-                  // P invertible: nonzero eigenvectors for the three DISTINCT eigenvalues
-                  // 1, i, -i are automatically independent.
-                  t.expect(columns_all_nonzero(r.transform),
-                           "P columns are nonzero eigenvectors (P invertible over Q(i))");
+                      const AlgMat ap = alg_mul(embed(A, r.field), r.transform);
+                      const AlgMat pj = alg_mul(r.transform, r.jordan);
+                      t.expect(alg_eq(ap, pj), "A*P == P*J over Q(i)");
+                      // P invertible: nonzero eigenvectors for the three DISTINCT eigenvalues
+                      // 1, i, -i are automatically independent.
+                      t.expect(columns_all_nonzero(r.transform),
+                               "P columns are nonzero eigenvectors (P invertible over Q(i))");
+                  });
               })
         // ---------------------------------------------------------------- Tier 3 ----
         .test("degree_three_factor_not_implemented",
@@ -595,14 +634,14 @@ auto main() -> int {
                           auto left = jf->field.zero();
                           auto right = jf->field.zero();
                           for (std::size_t k = 0; k < 3; ++k) {
-                              left = left.add(am.at(i).at(k).multiply(jf->transform.at(k).at(j))
-                                                  .value())
-                                         .value();
-                              right = right.add(jf->transform.at(i)
+                              t.with(left + am.at(i).at(k).multiply(jf->transform.at(k).at(j)), "the sum gives a value", [&](const auto& value) {
+                                  left = value;
+                              });
+                              t.with(right + jf->transform.at(i)
                                                     .at(k)
-                                                    .multiply(jf->jordan.at(k).at(j))
-                                                    .value())
-                                          .value();
+                                                    .multiply(jf->jordan.at(k).at(j)), "the sum gives a value", [&](const auto& value) {
+                                  right = value;
+                              });
                           }
                           t.expect(left.is_equal(right), "A P == P J");
                       }
@@ -633,22 +672,24 @@ auto main() -> int {
                   }
 
                   // J is diagonal (three simple eigenvalues) and each diagonal entry cubes to 2.
-                  const BigAlgebraicNumber two = big_from_rational(ri(2), r.field);
-                  bool off_zero = true;
-                  bool diag_cubes_to_two = true;
-                  for (std::size_t i = 0; i < 3; ++i) {
-                      for (std::size_t j = 0; j < 3; ++j) {
-                          if (i != j && !r.jordan[i][j].is_zero()) {
-                              off_zero = false;
+                  t.with(big_from_rational(ri(2), r.field), "big_from_rational gives a value", [&](const BigAlgebraicNumber& two) {
+                      bool off_zero = true;
+                      bool diag_cubes_to_two = true;
+                      for (std::size_t i = 0; i < 3; ++i) {
+                          for (std::size_t j = 0; j < 3; ++j) {
+                              if (i != j && !r.jordan[i][j].is_zero()) {
+                                  off_zero = false;
+                              }
                           }
+                          t.with(r.jordan[i][i].pow(3), "pow gives a value", [&](const BigAlgebraicNumber& cube) {
+                              if (!cube.is_equal(two)) {
+                                  diag_cubes_to_two = false;
+                              }
+                          });
                       }
-                      const BigAlgebraicNumber cube = r.jordan[i][i].pow(3).value();
-                      if (!cube.is_equal(two)) {
-                          diag_cubes_to_two = false;
-                      }
-                  }
-                  t.expect(off_zero, "J is diagonal (all eigenvalues simple)");
-                  t.expect(diag_cubes_to_two, "each diagonal eigenvalue cubes to 2");
+                      t.expect(off_zero, "J is diagonal (all eigenvalues simple)");
+                      t.expect(diag_cubes_to_two, "each diagonal eigenvalue cubes to 2");
+                  });
 
                   // The three eigenvalues are pairwise distinct (the three genuine cube roots).
                   t.expect(!r.jordan[0][0].is_equal(r.jordan[1][1]) &&
@@ -716,14 +757,15 @@ auto main() -> int {
                               off_zero = false;
                           }
                       }
-                      const AlgebraicNumber sq = r.jordan[i][i].multiply(r.jordan[i][i]).value();
-                      if (sq.is_equal(two)) {
-                          ++c2;
-                      } else if (sq.is_equal(three)) {
-                          ++c3;
-                      } else {
-                          ++cother;
-                      }
+                      t.with(r.jordan[i][i].multiply(r.jordan[i][i]), "multiply gives a value", [&](const AlgebraicNumber& sq) {
+                          if (sq.is_equal(two)) {
+                              ++c2;
+                          } else if (sq.is_equal(three)) {
+                              ++c3;
+                          } else {
+                              ++cother;
+                          }
+                      });
                   }
                   t.expect(off_zero, "J is diagonal (all eigenvalues simple)");
                   t.expect(c2 == 2 && c3 == 2 && cother == 0,
@@ -764,16 +806,17 @@ auto main() -> int {
                   const auto A = mat({{ri(0), ri(0), ri(2)},
                                       {ri(1), ri(0), ri(0)},
                                       {ri(0), ri(1), ri(0)}});
-                  auto r = nimblecas::jordan_structure(A).value();
-                  t.expect(r.factors.size() == 1, "one irreducible factor");
-                  if (r.factors.size() != 1) {
-                      return;
-                  }
-                  const auto& f = r.factors.front();
-                  t.expect(f.factor.is_equal(poly({-2, 0, 0, 1})), "factor == x^3 - 2");
-                  t.expect(f.degree == 3, "degree 3");
-                  t.expect(f.multiplicity == 1, "multiplicity 1");
-                  t.expect(f.block_sizes == std::vector<std::int64_t>{1}, "block_sizes {1}");
+                  t.with(nimblecas::jordan_structure(A), "jordan_structure gives a value", [&](auto r) {
+                      t.expect(r.factors.size() == 1, "one irreducible factor");
+                      if (r.factors.size() != 1) {
+                          return;
+                      }
+                      const auto& f = r.factors.front();
+                      t.expect(f.factor.is_equal(poly({-2, 0, 0, 1})), "factor == x^3 - 2");
+                      t.expect(f.degree == 3, "degree 3");
+                      t.expect(f.multiplicity == 1, "multiplicity 1");
+                      t.expect(f.block_sizes == std::vector<std::int64_t>{1}, "block_sizes {1}");
+                  });
               })
         .test("structure_companion_x3_minus_3x_minus_1_diagonalizable",
               [](TestContext& t) {
@@ -785,16 +828,17 @@ auto main() -> int {
                   const auto A = mat({{ri(0), ri(0), ri(1)},
                                       {ri(1), ri(0), ri(3)},
                                       {ri(0), ri(1), ri(0)}});
-                  auto r = nimblecas::jordan_structure(A).value();
-                  t.expect(r.factors.size() == 1, "one irreducible factor");
-                  if (r.factors.size() != 1) {
-                      return;
-                  }
-                  const auto& f = r.factors.front();
-                  t.expect(f.factor.is_equal(poly({-1, -3, 0, 1})), "factor == x^3 - 3x - 1");
-                  t.expect(f.degree == 3, "degree 3");
-                  t.expect(f.multiplicity == 1, "multiplicity 1");
-                  t.expect(f.block_sizes == std::vector<std::int64_t>{1}, "block_sizes {1}");
+                  t.with(nimblecas::jordan_structure(A), "jordan_structure gives a value", [&](auto r) {
+                      t.expect(r.factors.size() == 1, "one irreducible factor");
+                      if (r.factors.size() != 1) {
+                          return;
+                      }
+                      const auto& f = r.factors.front();
+                      t.expect(f.factor.is_equal(poly({-1, -3, 0, 1})), "factor == x^3 - 3x - 1");
+                      t.expect(f.degree == 3, "degree 3");
+                      t.expect(f.multiplicity == 1, "multiplicity 1");
+                      t.expect(f.block_sizes == std::vector<std::int64_t>{1}, "block_sizes {1}");
+                  });
               })
         .test("structure_defective_6x6_repeated_cubic_factor",
               [](TestContext& t) {
@@ -812,16 +856,17 @@ auto main() -> int {
                                       {ri(0), ri(0), ri(0), ri(0), ri(0), ri(1)},
                                       {ri(0), ri(0), ri(0), ri(1), ri(0), ri(3)},
                                       {ri(0), ri(0), ri(0), ri(0), ri(1), ri(0)}});
-                  auto r = nimblecas::jordan_structure(A).value();
-                  t.expect(r.factors.size() == 1, "one irreducible factor");
-                  if (r.factors.size() != 1) {
-                      return;
-                  }
-                  const auto& f = r.factors.front();
-                  t.expect(f.factor.is_equal(poly({-1, -3, 0, 1})), "factor == x^3 - 3x - 1");
-                  t.expect(f.degree == 3, "degree 3");
-                  t.expect(f.multiplicity == 2, "multiplicity 2");
-                  t.expect(f.block_sizes == std::vector<std::int64_t>{2}, "block_sizes {2}");
+                  t.with(nimblecas::jordan_structure(A), "jordan_structure gives a value", [&](auto r) {
+                      t.expect(r.factors.size() == 1, "one irreducible factor");
+                      if (r.factors.size() != 1) {
+                          return;
+                      }
+                      const auto& f = r.factors.front();
+                      t.expect(f.factor.is_equal(poly({-1, -3, 0, 1})), "factor == x^3 - 3x - 1");
+                      t.expect(f.degree == 3, "degree 3");
+                      t.expect(f.multiplicity == 2, "multiplicity 2");
+                      t.expect(f.block_sizes == std::vector<std::int64_t>{2}, "block_sizes {2}");
+                  });
               })
         .test("structure_diag_2_2_3_rational_eigenvalues",
               [](TestContext& t) {
@@ -832,33 +877,34 @@ auto main() -> int {
                   const auto A = mat({{ri(2), ri(0), ri(0)},
                                       {ri(0), ri(2), ri(0)},
                                       {ri(0), ri(0), ri(3)}});
-                  auto r = nimblecas::jordan_structure(A).value();
-                  t.expect(r.factors.size() == 2, "two irreducible factors");
-                  if (r.factors.size() != 2) {
-                      return;
-                  }
-                  // Canonical order: both factors are degree 1, ordered coefficient-lex
-                  // by (constant term) descending significance from the top coefficient
-                  // down -- x^1 coefficients tie (both 1), so the constant term -2 vs
-                  // -3 breaks the tie; verify each factor by content rather than
-                  // assuming which index it lands at.
-                  const auto f2 = find_factor(r, poly({-2, 1}));  // x - 2
-                  const auto f3 = find_factor(r, poly({-3, 1}));  // x - 3
-                  t.expect(f2.has_value(), "factor x - 2 present");
-                  t.expect(f3.has_value(), "factor x - 3 present");
-                  if (!f2 || !f3) {
-                      return;
-                  }
-                  t.expect(f2->get().degree == 1 && f2->get().multiplicity == 2 &&
-                               f2->get().block_sizes == std::vector<std::int64_t>{1, 1},
-                           "x - 2: degree 1, multiplicity 2, block_sizes {1,1}");
-                  t.expect(f3->get().degree == 1 && f3->get().multiplicity == 1 &&
-                               f3->get().block_sizes == std::vector<std::int64_t>{1},
-                           "x - 3: degree 1, multiplicity 1, block_sizes {1}");
-                  // Canonical order is deterministic: verify it directly too.
-                  t.expect(r.factors[0].factor.is_equal(poly({-3, 1})) &&
-                               r.factors[1].factor.is_equal(poly({-2, 1})),
-                           "canonical order: coefficient-lex among equal-degree factors");
+                  t.with(nimblecas::jordan_structure(A), "jordan_structure gives a value", [&](auto r) {
+                      t.expect(r.factors.size() == 2, "two irreducible factors");
+                      if (r.factors.size() != 2) {
+                          return;
+                      }
+                      // Canonical order: both factors are degree 1, ordered coefficient-lex
+                      // by (constant term) descending significance from the top coefficient
+                      // down -- x^1 coefficients tie (both 1), so the constant term -2 vs
+                      // -3 breaks the tie; verify each factor by content rather than
+                      // assuming which index it lands at.
+                      const auto f2 = find_factor(r, poly({-2, 1}));  // x - 2
+                      const auto f3 = find_factor(r, poly({-3, 1}));  // x - 3
+                      t.expect(f2.has_value(), "factor x - 2 present");
+                      t.expect(f3.has_value(), "factor x - 3 present");
+                      if (!f2 || !f3) {
+                          return;
+                      }
+                      t.expect(f2->get().degree == 1 && f2->get().multiplicity == 2 &&
+                                   f2->get().block_sizes == std::vector<std::int64_t>{1, 1},
+                               "x - 2: degree 1, multiplicity 2, block_sizes {1,1}");
+                      t.expect(f3->get().degree == 1 && f3->get().multiplicity == 1 &&
+                                   f3->get().block_sizes == std::vector<std::int64_t>{1},
+                               "x - 3: degree 1, multiplicity 1, block_sizes {1}");
+                      // Canonical order is deterministic: verify it directly too.
+                      t.expect(r.factors[0].factor.is_equal(poly({-3, 1})) &&
+                                   r.factors[1].factor.is_equal(poly({-2, 1})),
+                               "canonical order: coefficient-lex among equal-degree factors");
+                  });
               })
         .test("structure_defective_2x2_single_rational_eigenvalue",
               [](TestContext& t) {
@@ -866,16 +912,17 @@ auto main() -> int {
                   // char poly (x-4)^2, a single rational eigenvalue 4 with a single 2x2
                   // defective block (the eigenspace of 4 is 1-dimensional).
                   const auto A = mat({{ri(5), ri(1)}, {ri(-1), ri(3)}});
-                  auto r = nimblecas::jordan_structure(A).value();
-                  t.expect(r.factors.size() == 1, "one irreducible factor");
-                  if (r.factors.size() != 1) {
-                      return;
-                  }
-                  const auto& f = r.factors.front();
-                  t.expect(f.factor.is_equal(poly({-4, 1})), "factor == x - 4");
-                  t.expect(f.degree == 1, "degree 1");
-                  t.expect(f.multiplicity == 2, "multiplicity 2");
-                  t.expect(f.block_sizes == std::vector<std::int64_t>{2}, "block_sizes {2}");
+                  t.with(nimblecas::jordan_structure(A), "jordan_structure gives a value", [&](auto r) {
+                      t.expect(r.factors.size() == 1, "one irreducible factor");
+                      if (r.factors.size() != 1) {
+                          return;
+                      }
+                      const auto& f = r.factors.front();
+                      t.expect(f.factor.is_equal(poly({-4, 1})), "factor == x - 4");
+                      t.expect(f.degree == 1, "degree 1");
+                      t.expect(f.multiplicity == 2, "multiplicity 2");
+                      t.expect(f.block_sizes == std::vector<std::int64_t>{2}, "block_sizes {2}");
+                  });
               })
         .test("structure_rotation_irrational_pair_no_field_built",
               [](TestContext& t) {
@@ -884,16 +931,17 @@ auto main() -> int {
                   // over Q alone: one degree-2 factor, multiplicity 1, block_sizes {1}
                   // (the two conjugate eigenvalues i, -i are each simple).
                   const auto A = mat({{ri(0), ri(-1)}, {ri(1), ri(0)}});
-                  auto r = nimblecas::jordan_structure(A).value();
-                  t.expect(r.factors.size() == 1, "one irreducible factor");
-                  if (r.factors.size() != 1) {
-                      return;
-                  }
-                  const auto& f = r.factors.front();
-                  t.expect(f.factor.is_equal(poly({1, 0, 1})), "factor == x^2 + 1");
-                  t.expect(f.degree == 2, "degree 2");
-                  t.expect(f.multiplicity == 1, "multiplicity 1");
-                  t.expect(f.block_sizes == std::vector<std::int64_t>{1}, "block_sizes {1}");
+                  t.with(nimblecas::jordan_structure(A), "jordan_structure gives a value", [&](auto r) {
+                      t.expect(r.factors.size() == 1, "one irreducible factor");
+                      if (r.factors.size() != 1) {
+                          return;
+                      }
+                      const auto& f = r.factors.front();
+                      t.expect(f.factor.is_equal(poly({1, 0, 1})), "factor == x^2 + 1");
+                      t.expect(f.degree == 2, "degree 2");
+                      t.expect(f.multiplicity == 1, "multiplicity 1");
+                      t.expect(f.block_sizes == std::vector<std::int64_t>{1}, "block_sizes {1}");
+                  });
               })
         .test("structure_non_square_is_domain_error",
               [](TestContext& t) {

@@ -13,8 +13,11 @@ using namespace nimblecas;
 
 namespace {
 
+// The fallback is no right answer, so a check that meets it fails.
+auto expression_of(std::string_view text) -> Expr { return parse(text).value_or(Expr::symbol("missing")); }
+
 auto holds(bool condition, std::string_view what) -> fuzz::Verdict { return condition ? fuzz::pass() : fuzz::Verdict{std::string{what}}; }
-auto near(double a, double b, double relative) -> bool { return std::abs(a - b) <= relative * std::max(std::abs(a), std::abs(b)); }
+auto near(const Result<double>& a, double b, double relative) -> bool { return a.transform([&](double value) { return std::abs(value - b) <= relative * std::max(std::abs(value), std::abs(b)); }).value_or(false); }
 auto real(fuzz::Source& s, double least, double greatest) -> double { return least + (greatest - least) * static_cast<double>(s.below(100001)) / 100000; }
 
 // The chain rules: (A/B)_C (B/A)_C = 1, (A/B)_C (B/C)_A (C/A)_B = -1 and (A/D)_C = (A/B)_C (B/D)_C, at numbers.
@@ -38,10 +41,19 @@ auto chain(std::int64_t i, std::int64_t j, std::int64_t k, std::int64_t l) -> fu
     if (a == b) {
         return holds(*ab == 1, "itself");
     }
-    if (!near(*ab * value(b, a, c).value(), 1, 1e-10) || !near(*ab * value(b, c, a).value() * value(c, a, b).value(), -1, 1e-10)) {
+    const auto value_result = value(b, a, c);
+    if (!value_result) { return "value gives an error"; }
+    if (!near(*ab * *value_result, 1, 1e-10)) {
         return "a chain rule";
     }
-    return holds(d == c || near(value(a, d, c).value() + 1, *ab * value(b, d, c).value() + 1, 1e-10), "the chain rule");
+    const auto value_result_2 = value(b, c, a);
+    const auto value_result_3 = value(c, a, b);
+    if (!value_result_2 || !value_result_3) { return "value gives an error"; }
+    if (!near(*ab * *value_result_2 * *value_result_3, -1, 1e-10)) {
+        return "a chain rule";
+    }
+    if (d == c) { return fuzz::pass(); }
+    return zip_results(value(a, d, c), value(b, d, c)).transform(unpacked([&](const auto& first, const auto& second) -> fuzz::Verdict { return holds(near(first + 1, *ab * second + 1, 1e-10), "the chain rule"); })).value_or(fuzz::Verdict{"value gives an error"});
 }
 // Maxwell's relations for a quadratic U, whose derivatives are linear equations.
 auto maxwell(std::int64_t count, std::int64_t mask, bool negative) -> fuzz::Verdict {
@@ -99,12 +111,12 @@ auto maxwell(std::int64_t count, std::int64_t mask, bool negative) -> fuzz::Verd
 }
 // Each property against numerical derivatives of others.
 auto helmholtz(std::int64_t a, std::int64_t b, std::int64_t c) -> fuzz::Verdict {
-    const Expr f = parse(std::format("-T*log(V) - {}*T*log(T) - {}/V + {}*T^2/V", c, a, b)).value();
+    const Expr f = expression_of(std::format("-T*log(V) - {}*T*log(T) - {}/V + {}*T^2/V", c, a, b));
     const auto h = helmholtz_properties(f);
     if (!h) {
         return "no properties";
     }
-    const auto at = [&](const Expr& e, double t, double v) { return eval_double(e, std::unordered_map<std::string, double>{{"T", t}, {"V", v}}).value(); };
+    const auto at = [&](const Expr& e, double t, double v) { return eval_double(e, std::unordered_map<std::string, double>{{"T", t}, {"V", v}}).value_or(std::nan("")); };
     constexpr double t = 1.3;
     constexpr double v = 40;
     constexpr double s = 1e-4;
@@ -139,7 +151,7 @@ auto isotherms(std::uint64_t seed) -> fuzz::Verdict {
     }
     for (const double v : *volumes) {
         // The error of P from that of v, near b as large as v / (v - b) in units of the last place.
-        if (!near(cubic_pressure(fluid, t, v).value(), p, 1e-13 * v / (v - c->b) * (1 + kGasConstant * t / (v - c->b) / p))) {
+        if (!near(cubic_pressure(fluid, t, v), p, 1e-13 * v / (v - c->b) * (1 + kGasConstant * t / (v - c->b) / p))) {
             return "a volume";
         }
     }
@@ -166,20 +178,29 @@ auto virial(std::uint64_t seed) -> fuzz::Verdict {
     fuzz::Source s(seed);
     const CubicFluid fluid = random_fluid(s);
     const double t = fluid.critical_temperature * real(s, 0.5, 3);
-    const auto c = cubic_parameters(fluid, t).value();
-    const double v = 3000 * c.b;
-    const auto two = cubic_virial(fluid, t).value();
-    const double z = cubic_pressure(fluid, t, v).value() * v / (kGasConstant * t);
-    if (std::abs(virial_factor(two, v).value() - z) > 1e-7) {
+    const auto c = cubic_parameters(fluid, t);
+    if (!c) { return "cubic_parameters gives an error"; }
+    const double v = 3000 * c->b;
+    const auto two = cubic_virial(fluid, t);
+    if (!two) { return "cubic_virial gives an error"; }
+    const auto cubic_pressure_result = cubic_pressure(fluid, t, v);
+    if (!cubic_pressure_result) { return "cubic_pressure gives an error"; }
+    const double z = *cubic_pressure_result * v / (kGasConstant * t);
+    const auto virial_factor_result = virial_factor(*two, v);
+    if (!virial_factor_result) { return "virial_factor gives an error"; }
+    if (std::abs(*virial_factor_result - z) > 1e-7) {
         return "the density series";
     }
     // Both series agree up to P^4.
-    const auto& [b0, c0] = two;
+    const auto& [b0, c0] = *two;
     const std::array three{b0, c0, 0.0};
-    const auto [b1, c1, d1] = virial_pressure_series(three, t).value();
-    const double factor = virial_factor(three, v).value();
-    const double p = factor * kGasConstant * t / v;
-    return holds(std::abs(1 + p * (b1 + p * (c1 + p * d1)) - factor) < 1e-8, "the pressure series");
+    const auto virial_pressure_series_result = virial_pressure_series(three, t);
+    if (!virial_pressure_series_result) { return "virial_pressure_series gives an error"; }
+    const auto& [b1, c1, d1] = *virial_pressure_series_result;
+    const auto factor = virial_factor(three, v);
+    if (!factor) { return "virial_factor gives an error"; }
+    const double p = *factor * kGasConstant * t / v;
+    return holds(std::abs(1 + p * (b1 + p * (c1 + p * d1)) - *factor) < 1e-8, "the pressure series");
 }
 auto saturation(std::uint64_t seed) -> fuzz::Verdict {
     fuzz::Source s(seed);
@@ -199,12 +220,17 @@ auto saturation(std::uint64_t seed) -> fuzz::Verdict {
     const auto above = saturation_at(fluid, t * (1 + h));
     const auto below = saturation_at(fluid, t * (1 - h));
     const double slope = (above->pressure - below->pressure) / (2 * h * t);
-    const double clapeyron = clapeyron_slope(state->latent_heat, t, state->vapour_volume - state->liquid_volume).value();
-    if (!near(slope, clapeyron, 1e-5)) {
-        return std::format("Clapeyron: {} and {}", slope, clapeyron);
+    const auto clapeyron = clapeyron_slope(state->latent_heat, t, state->vapour_volume - state->liquid_volume);
+    if (!clapeyron) { return "clapeyron_slope gives an error"; }
+    if (!near(slope, *clapeyron, 1e-5)) {
+        return std::format("Clapeyron: {} and {}", slope, *clapeyron);
     }
-    if (s.chance(0.2) && !near(saturation_at_pressure(fluid, state->pressure)->temperature, t, 1e-9)) {
-        return "the temperature";
+    if (s.chance(0.2)) {
+        const auto saturation_at_pressure_result = saturation_at_pressure(fluid, state->pressure);
+        if (!saturation_at_pressure_result) { return "saturation_at_pressure gives an error"; }
+        if (!near(saturation_at_pressure_result->temperature, t, 1e-9)) {
+            return "the temperature";
+        }
     }
     // Between the two pressures around saturation the stable phase changes.
     const auto dense = residual_properties(fluid, t, state->pressure * 1.001);
@@ -217,11 +243,18 @@ auto states(std::uint64_t seed) -> fuzz::Verdict {
     const double t = fluid.equation.critical_temperature * real(s, 1.1, 3);
     const double p = fluid.equation.critical_pressure * real(s, 0.01, 5);
     // dh = T ds + v dp along each of the two directions.
-    const auto at = [&](double dt, double dp) { return fluid_state(fluid, t * (1 + dt), p * (1 + dp)).value(); };
+    const auto at = [&](double dt, double dp) { return fluid_state(fluid, t * (1 + dt), p * (1 + dp)); };
     const double h = 1e-4;
     const auto here = at(0, 0);
-    const double by_t = at(h, 0).enthalpy - at(-h, 0).enthalpy - t * (at(h, 0).entropy - at(-h, 0).entropy);
-    const double by_p = at(0, h).enthalpy - at(0, -h).enthalpy - t * (at(0, h).entropy - at(0, -h).entropy) - here.volume * 2 * h * p;
+    if (!here) { return "at gives an error"; }
+    const auto at_result = at(h, 0);
+    const auto at_result_2 = at(-h, 0);
+    if (!at_result || !at_result_2) { return "at gives an error"; }
+    const double by_t = at_result->enthalpy - at_result_2->enthalpy - t * (at_result->entropy - at_result_2->entropy);
+    const auto at_result_3 = at(0, h);
+    const auto at_result_4 = at(0, -h);
+    if (!at_result_3 || !at_result_4) { return "at gives an error"; }
+    const double by_p = at_result_3->enthalpy - at_result_4->enthalpy - t * (at_result_3->entropy - at_result_4->entropy) - here->volume * 2 * h * p;
     return holds(std::abs(by_t) < 1e-5 * h * kGasConstant * t * 100 && std::abs(by_p) < 1e-5 * h * kGasConstant * t * 100, std::format("dh = T ds + v dp: {} {}", by_t, by_p));
 }
 auto clausius(double p0, double t0, double l, double t) -> fuzz::Verdict {

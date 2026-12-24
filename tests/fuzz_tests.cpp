@@ -59,9 +59,8 @@ auto catches_planted_defects(TestContext& t) -> void {
     caught(fuzz::Suite("s").function("hides_infinity", hides_infinity), "non-finite");
     caught(fuzz::Suite("s").function("throws", throws), "threw");
     // A domain whose drawing throws is reported with the seed, not left to end the program.
-    const auto no_argument = fuzz::mapped(fuzz::integers(0, 3), [](std::int64_t) {
-        const std::expected<double, int> none = std::unexpected(1);
-        return none.value();
+    const auto no_argument = fuzz::mapped(fuzz::integers(0, 3), [](std::int64_t) -> double {
+        throw std::runtime_error("nothing to draw");
     });
     caught(fuzz::Suite("s").function("honest_sqrt", honest_sqrt, no_argument), "[seed");
     caught(fuzz::Suite("s").function("always_refuses", always_refuses), "reached a value");
