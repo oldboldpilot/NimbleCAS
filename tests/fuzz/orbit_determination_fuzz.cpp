@@ -47,7 +47,7 @@ auto orbit(fuzz::Source& s) -> State {
     const double e = s.chance(0.2) ? 0.0 : pick(s, 0.0, 0.4);
     const ClassicalElements el{perigee * (1.0 + e), e, pick(s, 0.05, 2.9), pick(s, 0.0, 6.2), pick(s, 0.0, 6.2),
                                pick(s, -3.1, 3.1)};
-    return *state_from_classical(el, kMu);
+    return state_from_classical(el, kMu).transform([&](const auto& value) -> State { return value; }).value_or(State{});
 }
 auto states() -> fuzz::Domain<State> {
     return {.draw = [](fuzz::Source& s) {

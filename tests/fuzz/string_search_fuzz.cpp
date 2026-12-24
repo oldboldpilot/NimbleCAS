@@ -237,7 +237,9 @@ auto approximate(const std::string& text, const std::string& pattern, i64 most) 
     for (std::size_t end = 0; end <= text.size(); ++end) {
         i64 best = std::numeric_limits<i64>::max();
         for (std::size_t from = 0; from <= end; ++from) {
-            best = std::min(best, *edit_distance(std::string_view{text}.substr(from, end - from), pattern));
+            const auto edit_distance_result = edit_distance(std::string_view{text}.substr(from, end - from), pattern);
+            if (!edit_distance_result) { return "edit_distance gives an error"; }
+            best = std::min(best, *edit_distance_result);
         }
         if (best <= most) {
             want.push_back({.end = end, .distance = static_cast<std::size_t>(best)});
@@ -261,7 +263,7 @@ auto long_patterns(const std::string& text, i64 length) -> fuzz::Verdict {
                  }) && other.back().distance == [&] {
                      std::size_t best = longer.size();
                      for (std::size_t from = 0; from <= text.size(); ++from) {
-                         best = std::min(best, static_cast<std::size_t>(*edit_distance(std::string_view{text}.substr(from), longer)));
+                         best = std::min(best, static_cast<std::size_t>(edit_distance(std::string_view{text}.substr(from), longer).value_or(std::numeric_limits<std::int64_t>::min())));
                      }
                      return best;
                  }(), "the two methods disagree");
@@ -320,7 +322,7 @@ auto main() -> int {
         .function("boyer_moore", finds([](const auto& t, const auto& p, i64) { return boyer_moore(t, p); }), text, pattern, cut)
         .function("horspool", finds([](const auto& t, const auto& p, i64) { return horspool(t, p); }), text, pattern, cut)
         .function("rabin_karp", finds([](const auto& t, const auto& p, i64 s) { return rabin_karp(t, p, static_cast<std::uint64_t>(s) * 0x123456789ABCDEFU); }), text, pattern, cut)
-        .function("shift_and", finds([](const auto& t, const auto& p, i64) { return shift_and(t, p).value(); }), text, pattern, cut)
+        .function("shift_and", finds([](const auto& t, const auto& p, i64) { return shift_and(t, p).value_or(Positions{std::numeric_limits<std::size_t>::max()}); }), text, pattern, cut)
         .function("border_lengths", borders, text)
         .function("z_function", borders, text)
         .function("smallest_period", borders, text)

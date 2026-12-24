@@ -54,7 +54,9 @@ auto parsing(std::uint64_t seed) -> fuzz::Verdict {
     const auto unit = parse_unit(a.text);
     const auto nested = parse_unit(std::format("m/({})", a.text));
     const auto again = parse_unit(dimension_name(a.powers));
-    const UnitPowers inverse = times(parse_unit("m")->powers, a.powers, -1);
+    const auto parse_unit_result = parse_unit("m");
+    if (!parse_unit_result) { return "parse_unit gives an error"; }
+    const UnitPowers inverse = times(parse_unit_result->powers, a.powers, -1);
     return holds(unit && unit->powers == a.powers && unit->factor == a.factor && nested && nested->powers == inverse && nested->factor.multiply(a.factor) == BigRational::from_int(1) && again && again->powers == a.powers &&
                      again->factor == BigRational::from_int(1),
                  a.text);
@@ -68,11 +70,14 @@ auto conversion(std::uint64_t seed, double value) -> fuzz::Verdict {
     if (!there || !back || *there != a.factor || there->multiply(*back) != BigRational::from_int(1)) {
         return a.text;
     }
-    const double x = convert_unit(value, a.text, base).value();
-    const double y = convert_unit(x, base, a.text).value();
+    const auto x = convert_unit(value, a.text, base);
+    if (!x) { return "convert_unit gives an error"; }
+    const auto y = convert_unit(*x, base, a.text);
+    if (!y) { return "convert_unit gives an error"; }
     // Temperature scales by the definition of Fahrenheit's.
-    const double f = convert_unit(value, "degC", "degF").value();
-    return holds(std::abs(y - value) <= 1e-13 * std::abs(value) && std::abs(f - (1.8 * value + 32)) <= 1e-12 * (500 + std::abs(value)) && !conversion_factor(a.text, std::format("({}) m^50", a.text)), "a value");
+    const auto f = convert_unit(value, "degC", "degF");
+    if (!f) { return "convert_unit gives an error"; }
+    return holds(std::abs(*y - value) <= 1e-13 * std::abs(value) && std::abs(*f - (1.8 * value + 32)) <= 1e-12 * (500 + std::abs(value)) && !conversion_factor(a.text, std::format("({}) m^50", a.text)), "a value");
 }
 
 auto powers_of(fuzz::Source& s) -> UnitPowers {
@@ -80,7 +85,7 @@ auto powers_of(fuzz::Source& s) -> UnitPowers {
     for (Rational& p : out | std::views::take(1 + s.below(4))) {
         const std::int64_t n = static_cast<std::int64_t>(s.below(7)) - 3;
         const std::int64_t d = s.below(4) == 0 ? 2 : 1;
-        p = Rational::make(n, d).value();
+        p = Rational::make(n, d).value_or(Rational::from_int(-987654321));
     }
     return out;
 }
@@ -101,7 +106,9 @@ auto monomials(std::uint64_t seed) -> fuzz::Verdict {
     const Expr a = Expr::product(factors);
     const Expr b = Expr::product(others);
     const Expr wrong = a.mul(Expr::symbol("m"));
-    table.emplace("m", parse_unit("mol")->powers);
+    const auto parse_unit_result = parse_unit("mol");
+    if (!parse_unit_result) { return "parse_unit gives an error"; }
+    table.emplace("m", parse_unit_result->powers);
     return holds(dimension_of(a, table) == want && dimension_of(a.add(b), table) == want && dimension_of(Expr::apply("sin", {a.mul(b.pow(Expr::integer(-1)))}), table) == UnitPowers{} &&
                      dimension_of(a.add(wrong), table) == std::unexpected(MathError::domain_error) && !dimension_of(Expr::symbol("x").pow(wrong), table),
                  "the dimension of a product");
@@ -119,7 +126,7 @@ auto rank_of(std::vector<std::vector<BigRational>> rows) -> std::size_t {
         ++rank;
         const auto column = lead - pivot.begin();
         for (auto& row : rows) {
-            const BigRational f = row.at(static_cast<std::size_t>(column)).divide(*lead).value();
+            const BigRational f = row.at(static_cast<std::size_t>(column)).divide(*lead).value_or(BigRational::from_int(-987654321));
             for (const auto& [x, p] : std::views::zip(row, pivot)) {
                 x = x.subtract(f.multiply(p));
             }
@@ -183,11 +190,13 @@ auto hostile(const std::string& text, double value, const Expr& e, std::uint64_t
     }
     const auto fine = [&](const std::string& a) {
         const auto r = convert_unit(value, a, "m");
-        return (!r || std::isfinite(*r)) && (!parse_unit(a) || !parse_unit(a)->factor.is_zero());
+        return (!r || std::isfinite(*r)) && (!parse_unit(a) || !parse_unit(a).value().factor.is_zero());
     };
     UnitPowers large;
     large.front() = Rational::from_int(std::numeric_limits<std::int64_t>::max());
-    const std::map<std::string, UnitPowers> table{{"x", large}, {"y", parse_unit("m")->powers}};
+    const auto parse_unit_result = parse_unit("m");
+    if (!parse_unit_result) { return "parse_unit gives an error"; }
+    const std::map<std::string, UnitPowers> table{{"x", large}, {"y", parse_unit_result->powers}};
     (void)dimension_of(e, table);
     (void)dimension_of(e, {});
     (void)dimensionless_groups(std::array{large, large});

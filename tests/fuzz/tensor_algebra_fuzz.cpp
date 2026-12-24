@@ -18,6 +18,9 @@ using namespace nimblecas;
 
 namespace {
 
+// The fallback is no right answer, so a check that meets it fails.
+auto expr_ratio(std::int64_t n, std::int64_t d) -> Expr { return Expr::rational(n, d).value_or(Expr::symbol("missing")); }
+
 using enum Position;
 
 auto sym(std::string n) -> Expr { return Expr::symbol(std::move(n)); }
@@ -252,11 +255,11 @@ auto metric_is_parallel(const Space& s) -> fuzz::Verdict {
     if (!low || !high || !volume) {
         return "refused";
     }
-    return first_of({vanishes(covariant_derivative(*low, g), s.at(), 1.0, "nabla g"),
+    return outer(*high, *low).transform([&](const auto& value) -> fuzz::Verdict { return first_of({vanishes(covariant_derivative(*low, g), s.at(), 1.0, "nabla g"),
                      vanishes(covariant_derivative(*high, g), s.at(), 1.0, "nabla g^-1"),
                      vanishes(covariant_derivative(*volume, g), s.at(), 1.0, "nabla eps"),
-                     same(contract(*outer(*high, *low), 1, 2), kronecker_delta(s.coords()), s.at(),
-                          "g^-1 g")});
+                     same(contract(value, 1, 2), kronecker_delta(s.coords()), s.at(),
+                          "g^-1 g")}); }).value_or(fuzz::Verdict{"outer gives an error"});
 }
 
 auto bianchi_identities(const Space& s) -> fuzz::Verdict {
@@ -319,7 +322,9 @@ auto ricci_and_weyl(const Space& s) -> fuzz::Verdict {
     if (!a || !b) {
         return "not evaluable";
     }
-    const auto traceless = contract(*outer(*inverse, *weyl), 0, 2);
+    const auto outer_result = outer(*inverse, *weyl);
+    if (!outer_result) { return "outer gives an error"; }
+    const auto traceless = contract(*outer_result, 0, 2);
     // In three dimensions the Weyl tensor vanishes identically.
     return first_of({near(*a, *b, 0.0, "Ricci"), vanishes(weyl, s.at(), largest(*a), "Weyl in 3D"),
                      traceless ? vanishes(contract(*traceless, 0, 1), s.at(), largest(*a), "trace")
@@ -339,7 +344,7 @@ struct Change {
         const Expr v = sym("v");
         CoordinateMap out{{"u", "v"},
                           shear ? std::vector<Expr>{plus({u, mul({num(q), pow(v, 2),
-                                                                  Expr::rational(1, 4).value()})}),
+                                                                  Expr::rational(1, 4).value_or(Expr::symbol("missing"))})}),
                                                     v}
                                 : std::vector<Expr>{plus({mul({num(p), u}), mul({num(q), v})}),
                                                     plus({mul({num(r), u}), mul({num(w), v})})}};
@@ -396,13 +401,13 @@ auto scalars_are_invariant(const Space& s, const Fields& f, const Change& change
     const auto invariants = [curved](const Metric& m, const Tensor& a, const Tensor& b, const Tensor& c)
         -> std::optional<std::vector<Expr>> {
         const auto low = lower_index(a, m, 0);
-        const auto pair = contract(*outer(a, b), 0, 1);
+        const auto pair = outer(a, b).and_then([](const auto& both) { return contract(both, 0, 1); });
         const auto trace = contract(c, 0, 1);
         const auto k = curved ? kretschmann_scalar(m) : Result<Expr>{num(0)};
         if (!low || !pair || !trace || !k) {
             return std::nullopt;
         }
-        const auto norm = contract(*outer(a, *low), 0, 1);
+        const auto norm = outer(a, *low).and_then([](const auto& both) { return contract(both, 0, 1); });
         if (!norm) {
             return std::nullopt;
         }
@@ -430,10 +435,10 @@ auto raising_and_lowering(const Space& s, const Fields& f) -> fuzz::Verdict {
     if (!low || !high || !once) {
         return "refused";
     }
-    return first_of({same(contract(*outer(v, w), 0, 1), contract(*outer(*high, *low), 0, 1), s.at(),
+    return zip_results(outer(v, w), outer(*high, *low)).transform(unpacked([&](const auto& first, const auto& second) -> fuzz::Verdict { return first_of({same(contract(first, 0, 1), contract(second, 0, 1), s.at(),
                           "v^a w_a"),
                      same(raise_index(*low, g, 0), v, s.at(), "raise lower"),
-                     same(lower_index(*once, g, 1), t, s.at(), "lower raise")});
+                     same(lower_index(*once, g, 1), t, s.at(), "lower raise")}); })).value_or(fuzz::Verdict{"outer gives an error"});
 }
 
 auto algebra_identities(const Space& s, const Fields& f, const std::vector<Position>& p)
@@ -484,7 +489,9 @@ auto epsilon_identity(const Space& s) -> fuzz::Verdict {
     }
     auto lowered = *up_tensor;
     for (std::size_t i = 0; i < s.dim; ++i) {
-        lowered = *lower_index(lowered, g, i);
+        const auto lower_index_result = lower_index(lowered, g, i);
+        if (!lower_index_result) { return "lower_index gives an error"; }
+        lowered = *lower_index_result;
     }
     return first_of({near({*x, *y}, {factorial, factorial}, 1.0, "eps eps"),
                      same(lowered, *down_tensor, s.at(), "lowered volume form")});
@@ -495,7 +502,9 @@ auto lie_laws(const Space& s, const Fields& f) -> fuzz::Verdict {
     const auto x = f.list(s.dim, 7);
     const Tensor v = f.tensor(s.coords(), {up});
     const Tensor w = f.tensor(s.coords(), {down}, 1);
-    const auto low = lower_index(Tensor::make(s.coords(), {up}, x).value(), g, 0);
+    const auto make_result = Tensor::make(s.coords(), {up}, x);
+    if (!make_result) { return "make gives an error"; }
+    const auto low = lower_index(*make_result, g, 0);
     if (!low) {
         return "refused";
     }
@@ -504,14 +513,16 @@ auto lie_laws(const Space& s, const Fields& f) -> fuzz::Verdict {
     const auto twice = gradient ? scale(*symmetrize(*gradient, both), num(2)) : gradient;
     const auto dv = lie_derivative(v, x);
     const auto dw = lie_derivative(w, x);
-    const auto dvw = lie_derivative(*outer(v, w), x);
+    const auto outer_result = outer(v, w);
+    if (!outer_result) { return "outer gives an error"; }
+    const auto dvw = lie_derivative(*outer_result, x);
     if (!dv || !dw || !dvw) {
         return "refused";
     }
-    return first_of({same(killing_residual(g, x), twice, s.at(), "L_X g = 2 sym nabla X"),
-                     same(dvw, add(*outer(*dv, w), *outer(v, *dw)), s.at(), "Leibniz"),
-                     same(contract(*dvw, 0, 1), lie_derivative(*contract(*outer(v, w), 0, 1), x),
-                          s.at(), "commutes with contraction")});
+    return zip_results(outer(*dv, w), outer(v, *dw), outer(v, w).and_then([&](const auto& value) { return contract(value, 0, 1); })).transform(unpacked([&](const auto& first, const auto& second, const auto& third) -> fuzz::Verdict { return first_of({same(killing_residual(g, x), twice, s.at(), "L_X g = 2 sym nabla X"),
+                     same(dvw, add(first, second), s.at(), "Leibniz"),
+                     same(contract(*dvw, 0, 1), lie_derivative(third, x),
+                          s.at(), "commutes with contraction")}); })).value_or(fuzz::Verdict{"outer gives an error"});
 }
 
 auto killing_proofs_are_true(const Space& s, const Fields& f) -> fuzz::Verdict {
@@ -549,7 +560,7 @@ auto transport_keeps_products(const Space& s, const Fields& f) -> fuzz::Verdict 
         const auto k = static_cast<std::int64_t>(2 + ((f.seed >> i) % 5));
         // x^i = c_i + t / k passes through the drawn point at t = 1/4.
         point.push_back(plus({Expr::real(s.point.at(i) - 0.25 / static_cast<double>(k)),
-                              mul({t, Expr::rational(1, k).value()})}));
+                              mul({t, expr_ratio(1, k)})}));
         v.push_back(plus({num(k), mul({num(static_cast<std::int64_t>(i) - 1), pow(t, 2)})}));
         w.push_back(plus({mul({num(k - 3), t}), num(1)}));
     }

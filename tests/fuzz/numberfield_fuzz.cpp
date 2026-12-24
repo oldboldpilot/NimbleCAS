@@ -53,15 +53,17 @@ auto rings(const Picks& c, i64 shift) -> fuzz::Verdict {
         slope.at(i) = rat(k->polynomial().at(above).multiply(big(static_cast<i64>(above))));
     }
     const std::size_t n = k->degree();
-    const BigRational norm = k->norm(slope).value();
-    const BigRational poly_disc = (n * (n - 1) / 2) % 2 == 0 ? norm : norm.negate();
+    const auto norm = k->norm(slope);
+    if (!norm) { return "norm gives an error"; }
+    const BigRational poly_disc = (n * (n - 1) / 2) % 2 == 0 ? *norm : norm->negate();
     if (rat(k->discriminant().multiply(k->index()).multiply(k->index())) != poly_disc) {
         return "disc times index squared";
     }
     // Stickelberger, and Brill's sign.
     const BigInt four = big(4);
-    const BigInt residue = k->discriminant().mod(four).value().add(four).mod(four).value();
-    if ((residue != big(0) && residue != big(1)) ||
+    const auto residue = k->discriminant().mod(four).and_then([&](const auto& value) { return value.add(four).mod(four); });
+    if (!residue) { return "mod gives an error"; }
+    if ((*residue != big(0) && *residue != big(1)) ||
         (k->discriminant().sign() < 0) != (k->signature().complex_pairs % 2 == 1)) {
         return "Stickelberger or Brill";
     }
@@ -101,7 +103,9 @@ auto primes(const Picks& c, i64 which) -> fuzz::Verdict {
     std::map<std::size_t, std::size_t> degrees;
     for (const auto& q : *above) {
         for (std::size_t i = 0; i < q.ramification; ++i) {
-            product = k->product(product, q.ideal).value();
+            const auto product_result = k->product(product, q.ideal);
+            if (!product_result) { return "product gives an error"; }
+            product = *product_result;
         }
         total += q.ramification * q.residue_degree;
         degrees[q.residue_degree] += q.ramification;
@@ -116,22 +120,30 @@ auto primes(const Picks& c, i64 which) -> fuzz::Verdict {
     // p divides the discriminant exactly when it ramifies.
     const bool ramified = std::ranges::any_of(
         *above, [](const PrimeIdeal& q) { return q.ramification > 1; });
-    if (ramified != k->discriminant().mod(big(p)).value().is_zero()) {
+    const auto mod_result = k->discriminant().mod(big(p));
+    if (!mod_result) { return "mod gives an error"; }
+    if (ramified != mod_result->is_zero()) {
         return "ramification and discriminant";
     }
     // Dedekind: away from the index the primes follow the factors of f modulo p.
-    if (k->index().mod(big(p)).value().is_zero()) {
+    const auto mod_result_2 = k->index().mod(big(p));
+    if (!mod_result_2) { return "mod gives an error"; }
+    if (mod_result_2->is_zero()) {
         return fuzz::pass();
     }
-    const gf::PolynomialRing ring(gf::Field::extension(static_cast<std::uint64_t>(p), 1).value());
+    const auto extension_result = gf::Field::extension(static_cast<std::uint64_t>(p), 1);
+    if (!extension_result) { return "extension gives an error"; }
+    const gf::PolynomialRing ring(*extension_result);
     gf::FieldPoly f;
     for (const BigInt& a : k->polynomial()) {
-        const BigInt r = a.mod(big(p)).value().add(big(p)).mod(big(p)).value();
-        f.push_back({std::stoull(r.to_string())});
+        const auto r = a.mod(big(p)).and_then([&](const auto& value) { return value.add(big(p)).mod(big(p)); });
+        if (!r) { return "mod gives an error"; }
+        f.push_back({std::stoull(r->to_string())});
     }
     std::map<std::size_t, std::size_t> expected;
-    const auto factors = ring.factor(f).value();
-    for (const auto& [g, multiplicity] : factors.factors) {
+    const auto factors = ring.factor(f);
+    if (!factors) { return "factor gives an error"; }
+    for (const auto& [g, multiplicity] : factors->factors) {
         const std::size_t degree = g.size() - 1;
         expected[degree] += multiplicity;
     }
@@ -149,23 +161,40 @@ auto ideals(const Picks& c, const Picks& x, const Picks& y, const Picks& z) -> f
     if (is_zero(a) || is_zero(b) || is_zero(d)) {
         return fuzz::skip();
     }
-    const auto i = k->ideal({a, b}).value();
-    const auto j = k->ideal({d}).value();
-    const auto ij = k->product(i, j).value();
-    const BigRational norm_d = k->norm(d).value();
-    if (k->norm(j) != (norm_d.sign() < 0 ? norm_d.negate() : norm_d)) {
+    const auto i = k->ideal({a, b});
+    const auto j = k->ideal({d});
+    if (!i || !j) { return "ideal gives an error"; }
+    const auto ij = k->product(*i, *j);
+    const auto norm_d = k->norm(d);
+    if (!ij || !norm_d) { return "product or norm gives an error"; }
+    if (k->norm(*j) != (norm_d->sign() < 0 ? norm_d->negate() : *norm_d)) {
         return "norm of a principal ideal";
     }
-    if (k->norm(ij) != k->norm(i).value().multiply(k->norm(j).value())) {
+    const auto norm_result = k->norm(*i);
+    const auto norm_result_2 = k->norm(*j);
+    if (!norm_result || !norm_result_2) { return "norm gives an error"; }
+    if (k->norm(*ij) != norm_result->multiply(*norm_result_2)) {
         return "the norm is not multiplicative";
     }
-    const auto inverse = k->inverse(i);
-    if (!inverse || k->product(i, *inverse) != k->unit_ideal()) {
+    const auto inverse = k->inverse(*i);
+    if (!inverse || k->product(*i, *inverse) != k->unit_ideal()) {
         return "inverse";
     }
-    const auto sum = k->sum(i, j).value();
-    if (!k->contains(sum, a).value() || !k->contains(sum, d).value() ||
-        !k->contains(i, b).value() || k->sum(i, i) != i || k->product(j, i) != ij) {
+    const auto sum = k->sum(*i, *j);
+    if (!sum) { return "sum gives an error"; }
+    const auto contains_result = k->contains(*sum, a);
+    if (!contains_result) { return "contains gives an error"; }
+    if (!*contains_result) {
+        return "sum, membership or commutativity";
+    }
+    const auto contains_result_2 = k->contains(*sum, d);
+    if (!contains_result_2) { return "contains gives an error"; }
+    if (!*contains_result_2) {
+        return "sum, membership or commutativity";
+    }
+    const auto contains_result_3 = k->contains(*i, b);
+    if (!contains_result_3) { return "contains gives an error"; }
+    if (!*contains_result_3 || k->sum(*i, *i) != *i || k->product(*j, *i) != *ij) {
         return "sum, membership or commutativity";
     }
     const auto factors = k->factor(*inverse);
@@ -177,7 +206,9 @@ auto ideals(const Picks& c, const Picks& x, const Picks& y, const Picks& z) -> f
     for (const auto& [prime, exponent] : *factors) {
         const Ideal step = exponent > 0 ? prime.ideal : k->inverse(prime.ideal).value();
         for (i64 t = 0; t < std::abs(exponent); ++t) {
-            rebuilt = k->product(rebuilt, step).value();
+            const auto product_result = k->product(rebuilt, step);
+            if (!product_result) { return "product gives an error"; }
+            rebuilt = *product_result;
         }
     }
     return holds(rebuilt == *inverse, "the factors do not multiply back");
@@ -190,24 +221,36 @@ auto elements(const Picks& c, const Picks& x, const Picks& y) -> fuzz::Verdict {
     }
     const Element a = element_of(*k, x);
     const Element b = element_of(*k, y);
-    const auto product = k->multiply(a, b).value();
-    if (k->norm(product) != k->norm(a).value().multiply(k->norm(b).value())) {
+    const auto product = k->multiply(a, b);
+    if (!product) { return "multiply gives an error"; }
+    const auto norm_result = k->norm(a);
+    const auto norm_result_2 = k->norm(b);
+    if (!norm_result || !norm_result_2) { return "norm gives an error"; }
+    if (k->norm(*product) != norm_result->multiply(*norm_result_2)) {
         return "norm";
     }
     // Cayley and Hamilton.
-    const auto p = k->characteristic_polynomial(a).value();
+    const auto p = k->characteristic_polynomial(a);
+    if (!p) { return "characteristic_polynomial gives an error"; }
     Element value = element_of(*k, {});
-    for (const BigRational& coefficient : p | std::views::reverse) {
-        value = k->multiply(value, a).value();
+    for (const BigRational& coefficient : *p | std::views::reverse) {
+        const auto multiply_result = k->multiply(value, a);
+        if (!multiply_result) { return "multiply gives an error"; }
+        value = *multiply_result;
         value.front() = value.front().add(coefficient);
     }
-    if (!is_zero(value) || *std::next(p.rbegin()) != k->trace(a).value().negate()) {
+    if (!is_zero(value)) {
+        return "characteristic polynomial";
+    }
+    const auto trace_result = k->trace(a);
+    if (!trace_result) { return "trace gives an error"; }
+    if (*std::next(p->rbegin()) != trace_result->negate()) {
         return "characteristic polynomial";
     }
     if (is_zero(a)) {
         return holds(!k->inverse(a), "inverse of 0");
     }
-    return holds(k->multiply(a, k->inverse(a).value()) == element_of(*k, {1}), "inverse");
+    return k->inverse(a).transform([&](const auto& value) -> fuzz::Verdict { return holds(k->multiply(a, value) == element_of(*k, {1}), "inverse"); }).value_or(fuzz::Verdict{"inverse gives an error"});
 }
 
 // ---- Quadratic fields against the analytic class number formula ---------------------------------
@@ -254,7 +297,12 @@ auto quadratic(i64 m) -> fuzz::Verdict {
     BigInt order = big(1);
     BigInt previous = big(1);
     for (const BigInt& v : group->invariant_factors) {
-        if (v == big(1) || !v.mod(previous).value().is_zero()) {
+        if (v == big(1)) {
+            return "not invariant factors";
+        }
+        const auto mod_result = v.mod(previous);
+        if (!mod_result) { return "mod gives an error"; }
+        if (!mod_result->is_zero()) {
             return "not invariant factors";
         }
         previous = v;
@@ -298,14 +346,16 @@ auto invariants(const Picks& c, const Picks& x) -> fuzz::Verdict {
     if (!k) {
         return fuzz::skip();
     }
-    const auto size = k->norm(k->different().value()).value();
-    if (size != rat(k->discriminant().abs())) {
+    const auto size = k->different().and_then([&](const auto& value) { return k->norm(value); });
+    if (!size) { return "different gives an error"; }
+    if (*size != rat(k->discriminant().abs())) {
         return "the norm of the different is |disc|";
     }
     const Element a = element_of(*k, x);
-    const auto coordinates = k->coordinates(a).value();
+    const auto coordinates = k->coordinates(a);
+    if (!coordinates) { return "coordinates gives an error"; }
     Element rebuilt = element_of(*k, {});
-    for (auto&& [value, w] : std::views::zip(coordinates, k->integral_basis())) {
+    for (auto&& [value, w] : std::views::zip(*coordinates, k->integral_basis())) {
         for (auto&& [out, v] : std::views::zip(rebuilt, w)) {
             out = out.add(value.multiply(v));
         }

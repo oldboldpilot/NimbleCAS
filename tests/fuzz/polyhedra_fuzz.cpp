@@ -25,7 +25,7 @@ using i64 = std::int64_t;
 using Numbers = std::vector<i64>;
 
 auto holds(bool condition, std::string_view what) -> fuzz::Verdict { return condition ? fuzz::pass() : fuzz::Verdict{std::string{what}}; }
-auto q(i64 n, i64 d = 1) -> BigRational { return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value(); }
+auto q(i64 n, i64 d = 1) -> BigRational { return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value_or(BigRational::from_int(-987654321)); }
 auto z(i64 n, i64 d = 1) -> RootSum { return RootSum::from_rational(q(n, d)); }
 constexpr auto kDomain = std::unexpected(MathError::domain_error);
 
@@ -65,7 +65,7 @@ auto centre_of(const Polyhedron& p) -> SpacePoint {
 auto side_in(const Polyhedron& p, const SpacePoint& at) -> Place {
     int most = -1;
     for (const auto& face : p.faces) {
-        most = std::max(most, side_of_plane(*plane_through(p.corners.at(face.at(0)), p.corners.at(face.at(1)), p.corners.at(face.at(2))), at).value());
+        most = std::max(most, plane_through(p.corners.at(face.at(0)), p.corners.at(face.at(1)), p.corners.at(face.at(2))).and_then([&](const auto& value) { return side_of_plane(value, at); }).value());
     }
     return most < 0 ? Place::inside : most == 0 ? Place::boundary : Place::outside;
 }
@@ -80,8 +80,14 @@ auto hull(const Numbers& raw, i64 probe) -> fuzz::Verdict {
     if (!p || is_convex_polyhedron(*p) != true || !std::ranges::all_of(p->corners, [&](const SpacePoint& c) { return std::ranges::contains(points, c); }) || !std::ranges::all_of(points, [&](const SpacePoint& c) { return side_in(*p, c) != Place::outside; })) {
         return "hull";
     }
-    const auto edges = polyhedron_edges(*p).value();
-    if (p->corners.size() + p->faces.size() != edges.size() + 2 || polyhedron_volume(*p)->sign() <= 0) {
+    const auto edges = polyhedron_edges(*p);
+    if (!edges) { return "polyhedron_edges gives an error"; }
+    if (p->corners.size() + p->faces.size() != edges->size() + 2) {
+        return "Euler";
+    }
+    const auto polyhedron_volume_result = polyhedron_volume(*p);
+    if (!polyhedron_volume_result) { return "polyhedron_volume gives an error"; }
+    if (polyhedron_volume_result->sign() <= 0) {
         return "Euler";
     }
     const SpacePoint at = space(Numbers{probe}).front();
@@ -92,15 +98,20 @@ auto hull(const Numbers& raw, i64 probe) -> fuzz::Verdict {
     // Gram: the parts of a turn at the corners less those at the edges and half the faces make 1.
     double sum = -1;
     for (std::size_t c = 0; c < p->corners.size(); ++c) {
-        sum += corner_angle(*p, c).value() / (4 * std::numbers::pi);
+        const auto corner_angle_result = corner_angle(*p, c);
+        if (!corner_angle_result) { return "corner_angle gives an error"; }
+        sum += *corner_angle_result / (4 * std::numbers::pi);
     }
-    for (const PolyhedronEdge& e : edges) {
-        const PlaneAngle angle = edge_angle(*p, e.corners[0], e.corners[1]).value();
+    for (const PolyhedronEdge& e : *edges) {
+        const auto angle = edge_angle(*p, e.corners[0], e.corners[1]);
+        if (!angle) { return "edge_angle gives an error"; }
         const auto other = [&](std::size_t f) { return p->corners.at(*std::ranges::find_if(p->faces.at(e.faces.at(f)), [&](std::size_t c) { return c != e.corners[0] && c != e.corners[1]; })); };
-        if (angle.sine.sign() <= 0 || angle.cosine != dihedral_cosine(p->corners.at(e.corners[0]), p->corners.at(e.corners[1]), other(0), other(1))) {
+        if (angle->sine.sign() <= 0 || angle->cosine != dihedral_cosine(p->corners.at(e.corners[0]), p->corners.at(e.corners[1]), other(0), other(1))) {
             return "angle at an edge";
         }
-        sum -= angle_in_radians(angle).value() / (2 * std::numbers::pi);
+        const auto angle_in_radians_result = angle_in_radians(*angle);
+        if (!angle_in_radians_result) { return "angle_in_radians gives an error"; }
+        sum -= *angle_in_radians_result / (2 * std::numbers::pi);
     }
     return holds(std::abs(sum + static_cast<double>(p->faces.size()) / 2) < 1e-11, "Gram");
 }
@@ -111,10 +122,20 @@ auto derived(const Numbers& raw, i64 n) -> fuzz::Verdict {
     }
     const SpacePoint centre = centre_of(*p);
     const auto dual = dual_polyhedron(*p, centre);
-    if (!dual || is_convex_polyhedron(*dual) != true || dual->corners.size() != p->faces.size() || dual->faces.size() != p->corners.size() || dual_polyhedron(*dual, centre)->corners != p->corners || dual_polyhedron(*p, p->corners.front()) != kDomain) {
+    if (!dual) {
         return "dual";
     }
-    const std::size_t edges = polyhedron_edges(*p)->size();
+    if (is_convex_polyhedron(*dual) != true || dual->corners.size() != p->faces.size() || dual->faces.size() != p->corners.size()) {
+        return "dual";
+    }
+    const auto dual_polyhedron_result = dual_polyhedron(*dual, centre);
+    if (!dual_polyhedron_result) { return "dual_polyhedron gives an error"; }
+    if (dual_polyhedron_result->corners != p->corners || dual_polyhedron(*p, p->corners.front()) != kDomain) {
+        return "dual";
+    }
+    const auto polyhedron_edges_result = polyhedron_edges(*p);
+    if (!polyhedron_edges_result) { return "polyhedron_edges gives an error"; }
+    const std::size_t edges = polyhedron_edges_result->size();
     const auto cut = truncated_polyhedron(*p, z(n, 10));
     if (n < 1 || n > 5) {
         return holds(cut == kDomain, "no truncation");
@@ -124,21 +145,29 @@ auto derived(const Numbers& raw, i64 n) -> fuzz::Verdict {
     }
     const std::array t{p->corners.at(0), p->corners.at(1), p->corners.at(2), p->corners.at(3)};
     const auto small = convex_polyhedron(t);
-    return holds(!small || polyhedron_volume(*truncated_polyhedron(*small, z(n, 10))) == polyhedron_volume(*small)->scale(q(1000 - 4 * n * n * n, 1000)), "a truncated tetrahedron");
+    return holds(!small || polyhedron_volume(truncated_polyhedron(*small, z(n, 10)).value()) == polyhedron_volume(*small).value().scale(q(1000 - 4 * n * n * n, 1000)), "a truncated tetrahedron");
 }
 auto prisms(const Numbers& raw, i64 h, i64 probe, i64 up, i64 power) -> fuzz::Verdict {
     const auto base = star(raw);
     if (base.empty() || h == 0) {
         return holds(prism_over(base, z(h)) == kDomain, "no prism");
     }
-    const Polyhedron p = prism_over(base, z(h)).value();
+    const auto p = prism_over(base, z(h));
+    if (!p) { return "prism_over gives an error"; }
     const RootSum tall = z(std::abs(h));
-    const RootSum area = polygon_moment(base, 0, 0).value();
-    if (polyhedron_volume(p) != area * tall || polyhedron_surface(p) != area + area + *polygon_perimeter(base) * tall || is_convex_polyhedron(p) != is_convex_outline(base)) {
+    const auto area = polygon_moment(base, 0, 0);
+    if (!area) { return "polygon_moment gives an error"; }
+    if (polyhedron_volume(*p) != *area * tall) {
         return "volume or surface";
     }
-    const PlanePoint flat = *polygon_centroid(base);
-    if (polyhedron_centroid(p) != SpacePoint{.x = flat.x, .y = flat.y, .z = z(h, 2)}) {
+    const auto polygon_perimeter_result = polygon_perimeter(base);
+    if (!polygon_perimeter_result) { return "polygon_perimeter gives an error"; }
+    if (polyhedron_surface(*p) != *area + *area + *polygon_perimeter_result * tall || is_convex_polyhedron(*p) != is_convex_outline(base)) {
+        return "volume or surface";
+    }
+    const auto flat = polygon_centroid(base);
+    if (!flat) { return "polygon_centroid gives an error"; }
+    if (polyhedron_centroid(*p) != SpacePoint{.x = flat->x, .y = flat->y, .z = z(h, 2)}) {
         return "centroid";
     }
     // The integral of x^2 y z^k is a product.
@@ -147,7 +176,9 @@ auto prisms(const Numbers& raw, i64 h, i64 probe, i64 up, i64 power) -> fuzz::Ve
     for (i64 i = 0; i <= power; ++i) {
         top *= h;
     }
-    if (polyhedron_moment(p, 2, 1, k) != *polygon_moment(base, 2, 1) * z(h > 0 ? top : -top, power + 1)) {
+    const auto polygon_moment_result = polygon_moment(base, 2, 1);
+    if (!polygon_moment_result) { return "polygon_moment gives an error"; }
+    if (polyhedron_moment(*p, 2, 1, k) != *polygon_moment_result * z(h > 0 ? top : -top, power + 1)) {
         return "moment";
     }
     // Places from the plane, and from the height in halves.
@@ -159,17 +190,26 @@ auto prisms(const Numbers& raw, i64 h, i64 probe, i64 up, i64 power) -> fuzz::Ve
     const i64 high = std::max<i64>(0, 2 * h);
     const bool out = up < low || up > high || (counts && counts->turns == 0);
     const Place want = out ? Place::outside : !counts || up == low || up == high ? Place::boundary : Place::inside;
-    if (place_in_polyhedron(p, {.x = foot.x, .y = foot.y, .z = z(up, 2)}) != want) {
+    if (place_in_polyhedron(*p, {.x = foot.x, .y = foot.y, .z = z(up, 2)}) != want) {
         return "place";
     }
     // Angles from the plane at the upright edges, and at the corners.
     auto outline = base;
-    if (polygon_area(base)->sign() < 0) {
+    const auto polygon_area_result = polygon_area(base);
+    if (!polygon_area_result) { return "polygon_area gives an error"; }
+    if (polygon_area_result->sign() < 0) {
         std::ranges::reverse(outline);
     }
-    const auto angles = inner_angles(outline).value();
-    for (std::size_t i = 0; i < angles.size(); ++i) {
-        if (edge_angle(p, i, i + angles.size()) != angles.at(i) || edge_angle(p, i, (i + 1) % angles.size()) != angle_of_steps(6) || std::abs(corner_angle(p, i).value() - angle_in_radians(angles.at(i)).value()) > 1e-12) {
+    const auto angles = inner_angles(outline);
+    if (!angles) { return "inner_angles gives an error"; }
+    for (std::size_t i = 0; i < angles->size(); ++i) {
+        if (edge_angle(*p, i, i + angles->size()) != angles->at(i) || edge_angle(*p, i, (i + 1) % angles->size()) != angle_of_steps(6)) {
+            return "angles";
+        }
+        const auto corner_angle_result = corner_angle(*p, i);
+        const auto angle_in_radians_result = angle_in_radians(angles->at(i));
+        if (!corner_angle_result || !angle_in_radians_result) { return "corner_angle or angle_in_radians gives an error"; }
+        if (std::abs(*corner_angle_result - *angle_in_radians_result) > 1e-12) {
             return "angles";
         }
     }
@@ -182,22 +222,35 @@ auto pyramids(const Numbers& raw, i64 x, i64 y, i64 h, i64 cut) -> fuzz::Verdict
     if (base.empty() || h == 0) {
         return holds(p == kDomain, "no pyramid");
     }
-    const RootSum volume = polygon_moment(base, 0, 0)->scale(q(std::abs(h), 3));
-    const PlanePoint flat = *polygon_centroid(base);
-    const SpacePoint centroid = space_point_between({.x = flat.x, .y = flat.y, .z = {}}, apex, z(1, 4));
+    const auto polygon_moment_result = polygon_moment(base, 0, 0);
+    if (!polygon_moment_result) { return "polygon_moment gives an error"; }
+    const RootSum volume = polygon_moment_result->scale(q(std::abs(h), 3));
+    const auto flat = polygon_centroid(base);
+    if (!flat) { return "polygon_centroid gives an error"; }
+    const SpacePoint centroid = space_point_between({.x = flat->x, .y = flat->y, .z = {}}, apex, z(1, 4));
     if (polyhedron_volume(*p) != volume || polyhedron_centroid(*p) != centroid || polyhedron_moment(*p, 0, 0, 0) != volume) {
         return "volume or centroid";
     }
     // Steiner: about another point the tensor grows by that of the mass in the centroid. Its trace is
     // twice the integral of the squared distance.
-    const auto own = polyhedron_inertia(*p, centroid).value();
-    const auto about = polyhedron_inertia(*p, apex).value();
+    const auto own = polyhedron_inertia(*p, centroid);
+    const auto about = polyhedron_inertia(*p, apex);
+    if (!own || !about) { return "polyhedron_inertia gives an error"; }
     const SpacePoint d{.x = centroid.x - apex.x, .y = centroid.y - apex.y, .z = centroid.z - apex.z};
-    if (about[0].x != own[0].x + volume * (d.y * d.y + d.z * d.z) || about[0].y != own[0].y - volume * d.x * d.y || about[1].z != own[1].z - volume * d.y * d.z || about[2].x != about[0].z || about[1].x != about[0].y || about[2].y != about[1].z || about[2].z != own[2].z + volume * (d.x * d.x + d.y * d.y)) {
+    if ((*about)[0].x != (*own)[0].x + volume * (d.y * d.y + d.z * d.z) || (*about)[0].y != (*own)[0].y - volume * d.x * d.y || (*about)[1].z != (*own)[1].z - volume * d.y * d.z || (*about)[2].x != (*about)[0].z || (*about)[1].x != (*about)[0].y || (*about)[2].y != (*about)[1].z || (*about)[2].z != (*own)[2].z + volume * (d.x * d.x + d.y * d.y)) {
         return "inertia";
     }
-    const auto at_origin = polyhedron_inertia(*p, {}).value();
-    if (at_origin[1].y != *polyhedron_moment(*p, 2, 0, 0) + *polyhedron_moment(*p, 0, 0, 2) || at_origin[0].z != -*polyhedron_moment(*p, 1, 0, 1)) {
+    const auto at_origin = polyhedron_inertia(*p, {});
+    if (!at_origin) { return "polyhedron_inertia gives an error"; }
+    const auto polyhedron_moment_result = polyhedron_moment(*p, 2, 0, 0);
+    const auto polyhedron_moment_result_2 = polyhedron_moment(*p, 0, 0, 2);
+    if (!polyhedron_moment_result || !polyhedron_moment_result_2) { return "polyhedron_moment gives an error"; }
+    if ((*at_origin)[1].y != *polyhedron_moment_result + *polyhedron_moment_result_2) {
+        return "inertia and moments";
+    }
+    const auto polyhedron_moment_result_3 = polyhedron_moment(*p, 1, 0, 1);
+    if (!polyhedron_moment_result_3) { return "polyhedron_moment gives an error"; }
+    if ((*at_origin)[0].z != -*polyhedron_moment_result_3) {
         return "inertia and moments";
     }
     // A surface with a face less, or one turned, is not closed.
@@ -220,10 +273,12 @@ auto boxes(const Numbers& raw) -> fuzz::Verdict {
 }
 auto solids(i64 index) -> fuzz::Verdict {
     // All corners are at the same distance from the centre, and all edges are equal.
-    const Polyhedron p = uniform_solid(static_cast<UniformSolid>(index)).value();
-    const auto edges = polyhedron_edges(p).value();
-    const auto length = [&](const PolyhedronEdge& e) { return squared_space_distance(p.corners.at(e.corners[0]), p.corners.at(e.corners[1])); };
-    return holds(std::ranges::all_of(p.corners, [&](const SpacePoint& c) { return space_dot(c, c) == space_dot(p.corners.front(), p.corners.front()); }) && std::ranges::all_of(edges, [&](const PolyhedronEdge& e) { return length(e) == length(edges.front()); }) && p.corners.size() + p.faces.size() == edges.size() + 2 && polyhedron_centroid(p) == SpacePoint{}, "uniform");
+    const auto p = uniform_solid(static_cast<UniformSolid>(index));
+    if (!p) { return "uniform_solid gives an error"; }
+    const auto edges = polyhedron_edges(*p);
+    if (!edges) { return "polyhedron_edges gives an error"; }
+    const auto length = [&](const PolyhedronEdge& e) { return squared_space_distance(p->corners.at(e.corners[0]), p->corners.at(e.corners[1])); };
+    return holds(std::ranges::all_of(p->corners, [&](const SpacePoint& c) { return space_dot(c, c) == space_dot(p->corners.front(), p->corners.front()); }) && std::ranges::all_of(*edges, [&](const PolyhedronEdge& e) { return length(e) == length(edges->front()); }) && p->corners.size() + p->faces.size() == edges->size() + 2 && polyhedron_centroid(*p) == SpacePoint{}, "uniform");
 }
 
 }  // namespace

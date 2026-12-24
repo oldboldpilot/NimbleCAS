@@ -26,7 +26,7 @@ using i64 = std::int64_t;
 using Numbers = std::vector<i64>;
 
 auto holds(bool condition, std::string_view what) -> fuzz::Verdict { return condition ? fuzz::pass() : fuzz::Verdict{std::string{what}}; }
-auto q(i64 n, i64 d = 1) -> BigRational { return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value(); }
+auto q(i64 n, i64 d = 1) -> BigRational { return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value_or(BigRational::from_int(-987654321)); }
 auto z(i64 n, i64 d = 1) -> RootSum { return RootSum::from_rational(q(n, d)); }
 auto point(const Numbers& n, std::size_t i) -> SpacePoint { return space_point(q(n.at(3 * i)), q(n.at(3 * i + 1)), q(n.at(3 * i + 2))); }
 auto plus(const SpacePoint& p, const SpacePoint& r) -> SpacePoint { return {.x = p.x + r.x, .y = p.y + r.y, .z = p.z + r.z}; }
@@ -50,7 +50,9 @@ auto nine_points(const Numbers& n, i64 a, i64 b) -> fuzz::Verdict {
         rows.push_back({q(x * x), q(y * y), q(w * w), q(x * y), q(x * w), q(y * w), q(x), q(y), q(w), q(1)});
     }
     const auto k = quadric_through(p);
-    if (BigMatrix::from_rows(rows)->rank() != 9) {
+    const auto from_rows_result = BigMatrix::from_rows(rows);
+    if (!from_rows_result) { return "from_rows gives an error"; }
+    if (from_rows_result->rank() != 9) {
         return holds(refused(k), "more than one quadric");
     }
     if (!k) {
@@ -61,7 +63,9 @@ auto nine_points(const Numbers& n, i64 a, i64 b) -> fuzz::Verdict {
     }
     // On the line of two of the points there are no others, or it is on the quadric.
     const SpacePoint third = space_point_between(p[0], p[1], z(a, b));
-    const auto common = line_meets_quadric(*space_line_through(p[0], p[1]), *k);
+    const auto space_line_through_result = space_line_through(p[0], p[1]);
+    if (!space_line_through_result) { return "space_line_through gives an error"; }
+    const auto common = line_meets_quadric(*space_line_through_result, *k);
     return holds(common ? common->size() == 2 && common->at(0) == p[0] && common->at(1) == p[1] : on(*k, third), "a line through two");
 }
 struct Simple {
@@ -100,11 +104,14 @@ auto kinds(const Numbers& n, i64 which, i64 scale) -> fuzz::Verdict {
         return holds(refused(k), "no map");
     }
     const SpacePoint p = point(n, 4);
-    if (quadric_value(*k, *map_space_point(f, p)) != quadric_value(first, p)) {
+    const auto map_space_point_result = map_space_point(f, p);
+    if (!map_space_point_result) { return "map_space_point gives an error"; }
+    if (quadric_value(*k, *map_space_point_result) != quadric_value(first, p)) {
         return "value";
     }
-    const QuadricKind kind = quadric_kind(*k).value();
-    if (kind != form.kind && !(form.kind == QuadricKind::ellipsoid && kind == QuadricKind::sphere)) {
+    const auto kind = quadric_kind(*k);
+    if (!kind) { return "quadric_kind gives an error"; }
+    if (*kind != form.kind && !(form.kind == QuadricKind::ellipsoid && *kind == QuadricKind::sphere)) {
         return "kind";
     }
     const bool centred = which < 3 || which == 5 || which == 13;
@@ -115,7 +122,9 @@ auto kinds(const Numbers& n, i64 which, i64 scale) -> fuzz::Verdict {
         return "axes";
     }
     // The volume of the image of the ball.
-    const RootSum grown = volume_factor(f)->scale(q(4, 3));
+    const auto volume_factor_result = volume_factor(f);
+    if (!volume_factor_result) { return "volume_factor gives an error"; }
+    const RootSum grown = volume_factor_result->scale(q(4, 3));
     return holds(which == 0 ? ellipsoid_volume_over_pi(*k) == (grown.sign() > 0 ? grown : -grown) : ellipsoid_volume_over_pi(*k) == kDomain, "volume");
 }
 auto axes(const Numbers& n, i64 a, i64 b, i64 c, i64 steps) -> fuzz::Verdict {
@@ -129,27 +138,31 @@ auto axes(const Numbers& n, i64 a, i64 b, i64 c, i64 steps) -> fuzz::Verdict {
     if (!turn) {
         return fuzz::skip();
     }
-    const SpaceQuadric k = map_quadric(*turn, first).value();
-    const auto found = quadric_axes(k);
+    const auto k = map_quadric(*turn, first);
+    if (!k) { return "map_quadric gives an error"; }
+    const auto found = quadric_axes(*k);
     if (!found) {
         // The matrix has roots if the length of the axis is one.
         return holds(found.transform([](const auto&) { return 0; }) == std::unexpected(MathError::not_implemented) && steps % 2 != 0 && !space_dot(u, u).root()->rational(), "axes");
     }
     std::array want{a, b, c};
     std::ranges::sort(want, std::greater{});
-    const SpacePoint centre = quadric_centre(k).value();
+    const auto centre = quadric_centre(*k);
+    if (!centre) { return "quadric_centre gives an error"; }
     for (std::size_t i = 0; i < 3; ++i) {
         const auto& [direction, square] = found->at(i);
         if (square != z(want.at(i)) || !space_dot(direction, found->at((i + 1) % 3).direction).is_zero() || direction == SpacePoint{}) {
             return "squares or right angles";
         }
         // Where the axis meets it the tangent plane is across the axis; at the pole of a plane across too.
-        const SpacePlane across{.normal = direction, .d = z(1) - space_dot(direction, centre)};
-        if (space_cross(minus(*quadric_pole(k, across), centre), direction) != SpacePoint{}) {
+        const SpacePlane across{.normal = direction, .d = z(1) - space_dot(direction, *centre)};
+        const auto quadric_pole_result = quadric_pole(*k, across);
+        if (!quadric_pole_result) { return "quadric_pole gives an error"; }
+        if (space_cross(minus(*quadric_pole_result, *centre), direction) != SpacePoint{}) {
             return "direction";
         }
-        const auto ends = line_meets_quadric({.origin = centre, .direction = direction}, k);
-        if (square.sign() < 0 ? !ends || !ends->empty() : ends && (ends->size() != 2 || squared_space_distance(ends->front(), centre) != square)) {
+        const auto ends = line_meets_quadric({.origin = *centre, .direction = direction}, *k);
+        if (square.sign() < 0 ? !ends || !ends->empty() : ends && (ends->size() != 2 || squared_space_distance(ends->front(), *centre) != square)) {
             return "ends";
         }
     }
@@ -166,8 +179,9 @@ auto incidence(const Numbers& coefficients, const Numbers& n, i64 s, i64 t) -> f
     const auto polar = quadric_polar_plane(k, p);
     if (polar) {
         // The polar plane of each of its points goes through p.
-        const SpacePoint r = foot_on_plane(*polar, l.origin).value();
-        const auto back = quadric_polar_plane(k, r);
+        const auto r = foot_on_plane(*polar, l.origin);
+        if (!r) { return "foot_on_plane gives an error"; }
+        const auto back = quadric_polar_plane(k, *r);
         if (back && side_of_plane(*back, p) != 0) {
             return "polar planes";
         }
@@ -175,8 +189,9 @@ auto incidence(const Numbers& coefficients, const Numbers& n, i64 s, i64 t) -> f
         if (pole ? *pole != p : pole != kDomain) {
             return "pole";
         }
-        const QuadricKind kind = quadric_kind(k).value();
-        if (kind <= QuadricKind::hyperbolic_paraboloid && !pole) {
+        const auto kind = quadric_kind(k);
+        if (!kind) { return "quadric_kind gives an error"; }
+        if (*kind <= QuadricKind::hyperbolic_paraboloid && !pole) {
             return "no pole";
         }
     } else if (!refused(polar)) {
@@ -198,9 +213,10 @@ auto incidence(const Numbers& coefficients, const Numbers& n, i64 s, i64 t) -> f
     if (common && !square.is_zero() && common->size() != static_cast<std::size_t>(1 + (linear * linear - z(4) * square * at_0).sign())) {
         return "how many points";
     }
-    const QuadricSection cut = quadric_section(k, e).value();
-    const auto place = [&](i64 a, i64 b) { return plus(cut.origin, plus(times(cut.u, z(a)), times(cut.v, z(b)))); };
-    if (side_of_plane(e, place(s, t)) != 0 || !space_dot(cut.u, cut.v).is_zero() || space_dot(cut.u, cut.u) != space_dot(cut.v, cut.v) || cut.u == SpacePoint{} || conic_value(cut.conic, plane_point(q(s), q(t))) != quadric_value(k, place(s, t)) || conic_value(cut.conic, plane_point(q(1), q(-2))) != quadric_value(k, place(1, -2))) {
+    const auto cut = quadric_section(k, e);
+    if (!cut) { return "quadric_section gives an error"; }
+    const auto place = [&](i64 a, i64 b) { return plus(cut->origin, plus(times(cut->u, z(a)), times(cut->v, z(b)))); };
+    if (side_of_plane(e, place(s, t)) != 0 || !space_dot(cut->u, cut->v).is_zero() || space_dot(cut->u, cut->u) != space_dot(cut->v, cut->v) || cut->u == SpacePoint{} || conic_value(cut->conic, plane_point(q(s), q(t))) != quadric_value(k, place(s, t)) || conic_value(cut->conic, plane_point(q(1), q(-2))) != quadric_value(k, place(1, -2))) {
         return "section";
     }
     // Now through p.
@@ -213,11 +229,12 @@ auto incidence(const Numbers& coefficients, const Numbers& n, i64 s, i64 t) -> f
         return holds(refused(lines), "no tangent plane");
     }
     using enum QuadricKind;
-    const QuadricKind kind = quadric_kind(k).value();
-    if (kind == crossing_planes || kind == parallel_planes) {
+    const auto kind = quadric_kind(k);
+    if (!kind) { return "quadric_kind gives an error"; }
+    if (*kind == crossing_planes || *kind == parallel_planes) {
         return holds(refused(lines), "a plane");
     }
-    const std::size_t want = kind == one_sheet_hyperboloid || kind == hyperbolic_paraboloid ? 2 : kind == cone || kind == elliptic_cylinder || kind == hyperbolic_cylinder || kind == parabolic_cylinder ? 1 : 0;
+    const std::size_t want = *kind == one_sheet_hyperboloid || *kind == hyperbolic_paraboloid ? 2 : *kind == cone || *kind == elliptic_cylinder || *kind == hyperbolic_cylinder || *kind == parabolic_cylinder ? 1 : 0;
     return holds(lines && lines->size() == want && std::ranges::all_of(*lines, [&](const SpaceLine& r) { return r.origin == p && line_meets_quadric(r, k) == kDomain; }) && (want < 2 || space_cross(lines->at(0).direction, lines->at(1).direction) != SpacePoint{}), "lines on it");
 }
 auto round(const Numbers& n, i64 s, i64 t) -> fuzz::Verdict {
@@ -235,7 +252,7 @@ auto round(const Numbers& n, i64 s, i64 t) -> fuzz::Verdict {
         return "planes";
     }
     const bool line = axis.direction != SpacePoint{};
-    if (!line || s < 0 ? !refused(tube) : quadric_value(*tube, p).sign() != (squared_space_distance(p, *foot_on_space_line(axis, p)) - z(s)).sign()) {
+    if (!line || s < 0 ? !refused(tube) : quadric_value(*tube, p).sign() != (squared_space_distance(p, foot_on_space_line(axis, p).value_or(p)) - z(s)).sign()) {
         return "cylinder";
     }
     if (!line || s <= 0 || s >= t) {

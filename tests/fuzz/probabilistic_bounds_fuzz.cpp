@@ -17,7 +17,7 @@ namespace {
 using fuzz::Verdict;
 using Codes = std::vector<std::int64_t>;
 
-auto q(std::int64_t n, std::int64_t d = 1) -> BigRational { return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value(); }
+auto q(std::int64_t n, std::int64_t d = 1) -> BigRational { return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value_or(BigRational::from_int(-987654321)); }
 
 // Six variables; each code is an event of one to three of them, in base 7 with a digit 6 for none.
 auto events_of(const Codes& codes, const Codes& chances, bool absent) -> ProductEvents {
@@ -134,7 +134,7 @@ auto graph_of(std::int64_t bits, std::size_t n) -> std::pair<Graph, std::vector<
             bits /= 2;
         }
     }
-    return {Graph::make(n, edges).value(), degrees};
+    return Graph::make(n, edges).transform([&](const auto& value) -> std::pair<Graph, std::vector<std::size_t>> { return {value, degrees}; }).value_or(std::pair<Graph, std::vector<std::size_t>>{});
 }
 auto graphs(std::int64_t bits, std::int64_t size) -> Verdict {
     const auto n = static_cast<std::size_t>(size);

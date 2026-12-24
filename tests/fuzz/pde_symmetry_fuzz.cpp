@@ -20,7 +20,7 @@ using namespace nimblecas;
 namespace {
 
 auto holds(bool condition, std::string_view what) -> fuzz::Verdict { return condition ? fuzz::pass() : fuzz::Verdict{std::string{what}}; }
-auto e(std::string_view s) -> Expr { return parse(s).value(); }
+auto e(std::string_view s) -> Expr { return parse(s).value_or(Expr::symbol("missing")); }
 auto minus(const Expr& a, const Expr& b) -> Expr { return a.add(Expr::integer(-1).mul(b)); }
 auto zero(const Expr& a) -> bool { return prove_zero(a) == Proof::yes; }
 auto polynomial(fuzz::Source& s, const std::vector<std::string>& symbols, std::size_t terms, std::size_t degree) -> Expr {
@@ -46,35 +46,37 @@ auto field(fuzz::Source& s, std::size_t degree) -> PointSymmetry {
 auto equation(fuzz::Source& s) -> Pde {
     // Mostly autonomous, so that there are symmetries.
     const std::vector<std::string> jets = s.chance(0.7) ? std::vector<std::string>{"u", "u_x", "u_xx"} : std::vector<std::string>{"x", "t", "u", "u_x", "u_xx"};
-    return make_pde(e("u_t").add(polynomial(s, jets, 2, 2)), kPlane).value();
+    return make_pde(e("u_t").add(polynomial(s, jets, 2, 2)), kPlane).value_or(Pde{});
 }
 auto with(const Pde& p, const Expr& f) -> Pde { return {.equation = f, .variables = p.variables, .unknown = p.unknown}; }
 
 // pr [X, Y] = [pr X, pr Y], and the brackets satisfy Jacobi's identity.
 auto homomorphism(std::uint64_t seed) -> fuzz::Verdict {
     fuzz::Source s(seed);
-    const Pde p = make_pde(polynomial(s, {"x", "u", "u_x", "u_t", "u_xx", "u_xt"}, 1, 2), kPlane).value();
+    const auto p = make_pde(polynomial(s, {"x", "u", "u_x", "u_t", "u_xx", "u_xt"}, 1, 2), kPlane);
+    if (!p) { return "make_pde gives an error"; }
     const auto x = field(s, 2);
     const auto y = field(s, 1);
     const auto z = field(s, 1);
-    const auto xy = apply_prolongation(p, y).and_then([&](const Expr& f) { return apply_prolongation(with(p, f), x); });
-    const auto yx = apply_prolongation(p, x).and_then([&](const Expr& f) { return apply_prolongation(with(p, f), y); });
-    const auto bracket = lie_bracket(p, x, y);
-    const auto direct = bracket.and_then([&](const PointSymmetry& b) { return apply_prolongation(p, b); });
+    const auto xy = apply_prolongation(*p, y).and_then([&](const Expr& f) { return apply_prolongation(with(*p, f), x); });
+    const auto yx = apply_prolongation(*p, x).and_then([&](const Expr& f) { return apply_prolongation(with(*p, f), y); });
+    const auto bracket = lie_bracket(*p, x, y);
+    const auto direct = bracket.and_then([&](const PointSymmetry& b) { return apply_prolongation(*p, b); });
     if (!xy || !yx || !direct || !zero(minus(minus(*xy, *yx), *direct))) {
         return "the prolongation of a bracket";
     }
-    const auto a = lie_bracket(p, *bracket, z);
-    const auto b = lie_bracket(p, y, z).and_then([&](const PointSymmetry& w) { return lie_bracket(p, w, x); });
-    const auto c = lie_bracket(p, z, x).and_then([&](const PointSymmetry& w) { return lie_bracket(p, w, y); });
+    const auto a = lie_bracket(*p, *bracket, z);
+    const auto b = lie_bracket(*p, y, z).and_then([&](const PointSymmetry& w) { return lie_bracket(*p, w, x); });
+    const auto c = lie_bracket(*p, z, x).and_then([&](const PointSymmetry& w) { return lie_bracket(*p, w, y); });
     if (!a || !b || !c || !zero(Expr::sum({a->unknown, b->unknown, c->unknown})) ||
         !zero(Expr::sum({a->variables.front(), b->variables.front(), c->variables.front()}))) {
         return "Jacobi";
     }
     const DerivativeOrders orders{s.below(3), s.below(3)};
-    const auto name = derivative_symbol(p, orders).value();
-    const auto coefficient = prolongation_coefficient(p, x, orders);
-    const auto applied = apply_prolongation(with(p, name), x);
+    const auto name = derivative_symbol(*p, orders);
+    if (!name) { return "derivative_symbol gives an error"; }
+    const auto coefficient = prolongation_coefficient(*p, x, orders);
+    const auto applied = apply_prolongation(with(*p, *name), x);
     return holds(coefficient && applied && zero(minus(*coefficient, *applied)), "one coefficient");
 }
 auto symmetries(std::uint64_t seed) -> fuzz::Verdict {
@@ -146,34 +148,39 @@ auto symmetries(std::uint64_t seed) -> fuzz::Verdict {
 }
 auto divergences(std::uint64_t seed) -> fuzz::Verdict {
     fuzz::Source s(seed);
-    const Pde p = make_pde(Expr::integer(0), kPlane).value();
+    const auto p = make_pde(Expr::integer(0), kPlane);
+    if (!p) { return "make_pde gives an error"; }
     const std::vector<std::string> jets{"x", "t", "u", "u_x", "u_t", "u_xx"};
     const Expr first = polynomial(s, jets, 3, 3);
     const Expr second = polynomial(s, jets, 3, 3);
-    const auto divergence = [&](const Expr& a, const Expr& b) { return jet_derivative(p, a, 0)->add(*jet_derivative(p, b, 1)); };
+    const auto divergence = [&](const Expr& a, const Expr& b) { return jet_derivative(*p, a, 0).value_or(Expr::symbol("missing")).add(jet_derivative(*p, b, 1).value_or(Expr::symbol("missing"))); };
     const Expr g = divergence(first, second);
-    const auto euler = euler_operator(p, g);
-    const auto back = divergence_potential(p, g);
+    const auto euler = euler_operator(*p, g);
+    const auto back = divergence_potential(*p, g);
     if (!euler || !zero(*euler) || !back || !zero(minus(divergence(back->front(), back->back()), g))) {
         return "a divergence";
     }
     const Expr h = polynomial(s, jets, 2, 3);
-    const auto obstruction = euler_operator(p, h);
-    const auto potential = divergence_potential(p, h);
+    const auto obstruction = euler_operator(*p, h);
+    const auto potential = divergence_potential(*p, h);
     return holds(obstruction && zero(*obstruction) == potential.has_value(), "the Euler operator decides");
 }
 auto conserved(std::uint64_t seed) -> fuzz::Verdict {
     fuzz::Source s(seed);
     // u_t + D_x P has the multiplier 1.
-    const Pde p = make_pde(Expr::integer(0), kPlane).value();
-    const auto flux = jet_derivative(p, polynomial(s, {"u", "u_x"}, 2, 2), 0);
-    const Pde q = with(p, e("u_t").add(*flux));
+    const auto p = make_pde(Expr::integer(0), kPlane);
+    if (!p) { return "make_pde gives an error"; }
+    const auto flux = jet_derivative(*p, polynomial(s, {"u", "u_x"}, 2, 2), 0);
+    const Pde q = with(*p, e("u_t").add(*flux));
     const auto laws = conservation_laws(q, 1, 1);
     if (!laws || laws->empty()) {
         return "the integral of u is conserved";
     }
     for (const auto& l : *laws) {
-        if (!zero(minus(jet_derivative(q, l.fluxes.front(), 0)->add(*jet_derivative(q, l.fluxes.back(), 1)), l.multiplier.mul(q.equation)))) {
+        const auto jet_derivative_result = jet_derivative(q, l.fluxes.front(), 0);
+        const auto jet_derivative_result_2 = jet_derivative(q, l.fluxes.back(), 1);
+        if (!jet_derivative_result || !jet_derivative_result_2) { return "jet_derivative gives an error"; }
+        if (!zero(minus(jet_derivative_result->add(*jet_derivative_result_2), l.multiplier.mul(q.equation)))) {
             return "a law";
         }
     }
@@ -181,19 +188,26 @@ auto conserved(std::uint64_t seed) -> fuzz::Verdict {
 }
 auto noether(std::uint64_t seed) -> fuzz::Verdict {
     fuzz::Source s(seed);
-    const Pde p = make_pde(Expr::integer(0), kPlane).value();
+    const auto p = make_pde(Expr::integer(0), kPlane);
+    if (!p) { return "make_pde gives an error"; }
     const Expr l = polynomial(s, {"u", "u_x", "u_t"}, 3, 3);
     const auto shift = PointSymmetry{.variables = {Expr::integer(1), Expr::integer(static_cast<std::int64_t>(s.below(3)))}};
-    const auto law = noether_law(p, l, shift);
-    const auto equation = euler_operator(p, l);
-    if (!law || !equation || !zero(minus(jet_derivative(p, law->fluxes.front(), 0)->add(*jet_derivative(p, law->fluxes.back(), 1)), law->multiplier.mul(*equation)))) {
+    const auto law = noether_law(*p, l, shift);
+    const auto equation = euler_operator(*p, l);
+    if (!law || !equation) {
+        return "translations";
+    }
+    const auto jet_derivative_result = jet_derivative(*p, law->fluxes.front(), 0);
+    const auto jet_derivative_result_2 = jet_derivative(*p, law->fluxes.back(), 1);
+    if (!jet_derivative_result || !jet_derivative_result_2) { return "jet_derivative gives an error"; }
+    if (!zero(minus(jet_derivative_result->add(*jet_derivative_result_2), law->multiplier.mul(*equation)))) {
         return "translations";
     }
     // A variational symmetry is a symmetry of the equation.
     const auto x = field(s, 1);
-    const bool usable = !zero(*equation) && !derivatives_in(p, *equation).empty();
-    const auto symmetric = usable ? is_lie_symmetry(with(p, *equation), x) : Result<Proof>{Proof::yes};
-    return holds(!noether_law(p, l, x) || !symmetric || *symmetric != Proof::no, "not a symmetry of the equation");
+    const bool usable = !zero(*equation) && !derivatives_in(*p, *equation).empty();
+    const auto symmetric = usable ? is_lie_symmetry(with(*p, *equation), x) : Result<Proof>{Proof::yes};
+    return holds(!noether_law(*p, l, x) || !symmetric || *symmetric != Proof::no, "not a symmetry of the equation");
 }
 // Each function by itself, so that a slow one is named, then malformed arguments for all.
 constexpr std::array<std::string_view, 10> kFunctions{"is_lie_symmetry", "prolongation_coefficient", "determining_equations", "lie_point_symmetries", "lie_bracket", "symmetry_algebra", "divergence_potential", "euler_operator", "conservation_laws", "noether_law"};

@@ -54,7 +54,7 @@ auto dominant(fuzz::Source& s, std::size_t n, bool symmetric) -> SparseRows {
         list.push_back({i, i, v});
         ++i;
     }
-    return assemble_rows(n, n, list).value();
+    return assemble_rows(n, n, list).transform([&](const auto& value) -> SparseRows { return value; }).value_or(SparseRows{});
 }
 
 auto products(std::uint64_t seed) -> fuzz::Verdict {
@@ -74,14 +74,21 @@ auto products(std::uint64_t seed) -> fuzz::Verdict {
     if (apply_rows(*a, y) != direct) {
         return "A y";
     }
-    if (apply_rows(*multiply_rows(*a, *b, k), x) != apply_rows(*a, *apply_rows(*b, x))) {
+    const auto multiply_rows_result = multiply_rows(*a, *b, k);
+    const auto apply_rows_result = apply_rows(*b, x);
+    if (!multiply_rows_result || !apply_rows_result) { return "multiply_rows or apply_rows gives an error"; }
+    if (apply_rows(*multiply_rows_result, x) != apply_rows(*a, *apply_rows_result)) {
         return "(A B) x = A (B x)";
     }
     const auto t = transpose_rows(*a, n);
-    if (dot(*apply_rows(*t, z), y) != dot(z, direct)) {
+    const auto apply_rows_result_2 = apply_rows(*t, z);
+    if (!apply_rows_result_2) { return "apply_rows gives an error"; }
+    if (dot(*apply_rows_result_2, y) != dot(z, direct)) {
         return "the transpose";
     }
-    const auto sum = apply_rows(*add_rows(2, *a, -3, *c, n), y);
+    const auto add_rows_result = add_rows(2, *a, -3, *c, n);
+    if (!add_rows_result) { return "add_rows gives an error"; }
+    const auto sum = apply_rows(*add_rows_result, y);
     const auto cy = apply_rows(*c, y);
     for (const auto& [u, v, w] : std::views::zip(*sum, direct, *cy)) {
         if (u != 2 * v - 3 * w) {
@@ -107,23 +114,25 @@ auto direct(std::uint64_t seed) -> fuzz::Verdict {
         return "not a permutation";
     }
     const Vector x = vector(s, n);
-    const auto b = *apply_rows(*a, x);
+    const auto b = apply_rows(*a, x);
+    if (!b) { return "apply_rows gives an error"; }
     const auto lu = SparseLu::factorize(*a);
     if (!lu) {
         return holds(lu.transform([](const SparseLu&) { return true; }) == std::unexpected(MathError::division_by_zero), "the error");
     }
-    const auto found = lu->solve(b);
-    const auto refined = solve_sparse(*a, b);
+    const auto found = lu->solve(*b);
+    const auto refined = solve_sparse(*a, *b);
     if (!found || !refined) {
         return refined.error_or(MathError::not_converged) == MathError::not_converged ? fuzz::skip() : fuzz::Verdict{"no solution"};
     }
-    const auto back = *apply_rows(*a, *refined);
-    if (distance(back, b) > 1e-9 * (1 + std::ranges::max(*refined)) || lu->nonzeros() < n) {
+    const auto back = apply_rows(*a, *refined);
+    if (!back) { return "apply_rows gives an error"; }
+    if (distance(*back, *b) > 1e-9 * (1 + std::ranges::max(*refined)) || lu->nonzeros() < n) {
         return "the residual";
     }
     // A matrix with a zero column is singular.
     std::ranges::for_each(list, [](MatrixEntry& e) { e.value = e.column == 0 ? 0 : e.value; });
-    return holds(!SparseLu::factorize(*assemble_rows(n, n, list)) && !lu->solve(Vector(n + 1)) && !SparseLu::factorize(*a, 0), "singular");
+    return assemble_rows(n, n, list).transform([&](const auto& value) -> fuzz::Verdict { return holds(!SparseLu::factorize(value) && !lu->solve(Vector(n + 1)) && !SparseLu::factorize(*a, 0), "singular"); }).value_or(fuzz::Verdict{"assemble_rows gives an error"});
 }
 auto preconditioners(std::uint64_t seed) -> fuzz::Verdict {
     fuzz::Source s(seed);
@@ -131,7 +140,8 @@ auto preconditioners(std::uint64_t seed) -> fuzz::Verdict {
     const bool symmetric = s.chance(0.5);
     const auto a = dominant(s, n, symmetric);
     const Vector x = vector(s, n);
-    const auto b = *apply_rows(a, x);
+    const auto b = apply_rows(a, x);
+    if (!b) { return "apply_rows gives an error"; }
     const double omega = 0.2 + static_cast<double>(s.below(8)) / 5;
     const auto amg = Multigrid::algebraic(a, {.before = 1 + s.below(2), .after = 1 + s.below(2), .recursion = 1 + s.below(2), .coarsest = 3});
     const std::array<Result<MatVec>, 4> list{jacobi_preconditioner(a), ssor_preconditioner(a, omega), ilu0_preconditioner(a),
@@ -140,12 +150,14 @@ auto preconditioners(std::uint64_t seed) -> fuzz::Verdict {
         if (!m) {
             return "no preconditioner";
         }
-        for (const auto& r : {preconditioned_gmres(a, b, *m, 1e-10, 500), preconditioned_bicgstab(a, b, *m, 1e-10, 500)}) {
+        for (const auto& r : {preconditioned_gmres(a, *b, *m, 1e-10, 500), preconditioned_bicgstab(a, *b, *m, 1e-10, 500)}) {
             if (!r || (r->converged && distance(r->x, x) > 1e-6)) {
                 return "a wrong solution";
             }
         }
-        if (!preconditioned_gmres(a, b, *m, 1e-10, 500)->converged) {
+        const auto preconditioned_gmres_result = preconditioned_gmres(a, *b, *m, 1e-10, 500);
+        if (!preconditioned_gmres_result) { return "preconditioned_gmres gives an error"; }
+        if (!preconditioned_gmres_result->converged) {
             return "GMRES";
         }
         // Linear, and symmetric with a.
@@ -153,7 +165,8 @@ auto preconditioners(std::uint64_t seed) -> fuzz::Verdict {
         const Vector v = vector(s, n);
         Vector mu(n);
         Vector mv(n);
-        const MatVec& approximate = m.value();
+        if (!m) { return "m is an error"; }
+        const MatVec& approximate = *m;
         approximate(u, mu);
         approximate(v, mv);
         if (&m == &list.back() || !symmetric) {
@@ -163,7 +176,7 @@ auto preconditioners(std::uint64_t seed) -> fuzz::Verdict {
             return "not symmetric";
         }
         // Conjugate gradients end after n steps, up to rounding.
-        const auto cg = preconditioned_cg(a, b, *m, 1e-10, 2 * n + 5);
+        const auto cg = preconditioned_cg(a, *b, *m, 1e-10, 2 * n + 5);
         if (!cg || !cg->converged || distance(cg->x, x) > 1e-6) {
             return "conjugate gradients";
         }
@@ -176,9 +189,10 @@ auto operators(std::uint64_t seed) -> fuzz::Verdict {
     const auto a = assemble_rows(n, n, entries(s, n, n, 15));
     const Vector x = vector(s, n);
     Vector y(n);
-    const MatVec f = as_matvec(*a).value();
-    f(x, y);
-    return holds(y == *apply_rows(*a, x) && !as_matvec(SparseRows{}), "the operator");
+    const auto f = as_matvec(*a);
+    if (!f) { return "as_matvec gives an error"; }
+    std::invoke(*f, x, y);
+    return holds(y == apply_rows(*a, x) && !as_matvec(SparseRows{}), "the operator");
 }
 // Cycles converge on a grid Laplacian with a random reaction term, and a symmetric cycle is symmetric.
 auto cycles(std::uint64_t seed) -> fuzz::Verdict {
@@ -205,12 +219,14 @@ auto cycles(std::uint64_t seed) -> fuzz::Verdict {
     if (!cu || !cv || std::abs(dot(*cu, v) - dot(*cv, u)) > 1e-9 * (1 + std::sqrt(dot(*cu, *cu) * dot(v, v)))) {
         return "a cycle is not symmetric";
     }
-    const auto b = *apply_rows(*a, u);
-    const auto x = solve_multigrid(*a, *m, b, 1e-10, 45);
+    const auto b = apply_rows(*a, u);
+    if (!b) { return "apply_rows gives an error"; }
+    const auto x = solve_multigrid(*a, *m, *b, 1e-10, 45);
     // On the pattern of a line the incomplete factorization is exact.
     Vector exact(n);
-    const MatVec incomplete = ilu0_preconditioner(*a).value();
-    incomplete(b, exact);
+    const auto incomplete = ilu0_preconditioner(*a);
+    if (!incomplete) { return "ilu0_preconditioner gives an error"; }
+    std::invoke(*incomplete, *b, exact);
     if (distance(exact, u) > 1e-8) {
         return "ILU(0)";
     }

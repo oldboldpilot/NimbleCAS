@@ -25,7 +25,7 @@ auto holds(bool condition, std::string_view what) -> fuzz::Verdict {
 auto size_of(const BigInt& v) -> std::size_t { return std::stoull(v.to_string()); }
 
 // The permutation of n points of a given rank (the factorial number system).
-auto unrank(std::size_t n, i64 rank) -> Permutation {
+auto unrank(std::size_t n, i64 rank) -> Result<Permutation> {
     std::vector<Point> left;
     for (Point i = 0; i < n; ++i) {
         left.push_back(i);
@@ -38,23 +38,24 @@ auto unrank(std::size_t n, i64 rank) -> Permutation {
         images.push_back(*at);
         left.erase(at);
     }
-    return Permutation::make(std::move(images)).value();
+    return Permutation::make(std::move(images));
 }
-auto times(const Permutation& a, const Permutation& b) -> Permutation { return a.then(b).value(); }
+auto times(const Permutation& a, const Permutation& b) -> Result<Permutation> { return a.then(b); }
 
 auto closure(std::size_t n, const std::vector<Permutation>& generators) -> Set {
-    const auto id = Permutation::identity(n).value();
-    Set seen{id};
-    std::vector<Permutation> queue{id};
-    for (std::size_t head = 0; head < queue.size(); ++head) {
-        for (const auto& g : generators) {
-            auto next = times(queue[head], g);
-            if (seen.insert(next).second) {
-                queue.push_back(std::move(next));
+    return Permutation::identity(n).transform([&](const auto& id) -> Set {
+        Set seen{id};
+        std::vector<Permutation> queue{id};
+        for (std::size_t head = 0; head < queue.size(); ++head) {
+            for (const auto& g : generators) {
+                auto next = times(queue[head], g).value_or(id);
+                if (seen.insert(next).second) {
+                    queue.push_back(std::move(next));
+                }
             }
         }
-    }
-    return seen;
+        return seen;
+    }).value_or(Set{});
 }
 auto list_of(const Group& g) -> Set { return closure(g.degree(), g.generators()); }
 
@@ -66,7 +67,9 @@ auto sample(i64 degree, const Picks& picks) -> Sample {
     const auto n = static_cast<std::size_t>(degree);
     std::vector<Permutation> generators;
     for (const i64 p : picks) {
-        generators.push_back(unrank(n, p));
+        if (auto made = unrank(n, p)) {
+            generators.push_back(*std::move(made));
+        }
     }
     Set all = closure(n, generators);
     return {Group::make(n, std::move(generators)).value(), std::move(all)};
@@ -80,7 +83,7 @@ auto commutators(const Set& a, const Set& b, std::size_t n) -> Set {
     Set seen;
     for (const auto& x : a) {
         for (const auto& y : b) {
-            const auto c = times(times(x.inverse(), y.inverse()), times(x, y));
+            const auto c = zip_results(times(x.inverse(), y.inverse()), times(x, y)).and_then(unpacked([&](const auto& first, const auto& second) { return times(first, second); })).value_or(x);
             if (seen.insert(c).second) {
                 list.push_back(c);
             }
@@ -91,7 +94,7 @@ auto commutators(const Set& a, const Set& b, std::size_t n) -> Set {
 auto is_normal_in(const Set& sub, const Set& all) -> bool {
     return std::ranges::all_of(sub, [&](const Permutation& x) {
         return std::ranges::all_of(all, [&](const Permutation& g) {
-            return sub.contains(x.conjugate_by(g).value());
+            return x.conjugate_by(g).transform([&](const auto& value) { return sub.contains(value); }).value_or(false);
         });
     });
 }
@@ -99,7 +102,8 @@ auto is_normal_in(const Set& sub, const Set& all) -> bool {
 auto elements_and_orbits(i64 n, const Picks& picks, i64 other, i64 point) -> fuzz::Verdict {
     const auto [g, all] = sample(n, picks);
     const auto h = unrank(static_cast<std::size_t>(n), other);
-    if (size_of(g.order()) != all.size() || g.contains(h) != all.contains(h)) {
+    if (!h) { return "unrank gives an error"; }
+    if (size_of(g.order()) != all.size() || g.contains(*h) != all.contains(*h)) {
         return "order or membership";
     }
     const auto elements = g.elements();
@@ -139,18 +143,22 @@ auto elements_and_orbits(i64 n, const Picks& picks, i64 other, i64 point) -> fuz
 auto words(i64 n, const Picks& picks, i64 other) -> fuzz::Verdict {
     const auto [g, all] = sample(n, picks);
     const auto h = unrank(static_cast<std::size_t>(n), other);
-    const auto word = g.word(h);
-    if (!all.contains(h)) {
+    if (!h) { return "unrank gives an error"; }
+    const auto word = g.word(*h);
+    if (!all.contains(*h)) {
         return holds(!word, "a word for an element outside");
     }
     if (!word) {
         return "no word";
     }
-    auto product = Permutation::identity(g.degree()).value();
+    auto product = Permutation::identity(g.degree());
+    if (!product) { return "identity gives an error"; }
     for (const std::size_t letter : *word) {
-        product = times(product, g.generators().at(letter - 1));
+        const auto times_result = times(*product, g.generators().at(letter - 1));
+        if (!times_result) { return "times gives an error"; }
+        *product = *times_result;
     }
-    return holds(product == h, "the word does not give the element");
+    return holds(*product == *h, "the word does not give the element");
 }
 
 auto subgroups(i64 n, const Picks& picks, const Picks& others) -> fuzz::Verdict {
@@ -161,20 +169,20 @@ auto subgroups(i64 n, const Picks& picks, const Picks& others) -> fuzz::Verdict 
         return "is_subgroup";
     }
     const auto commute = [](const Permutation& a, const Permutation& b) {
-        return times(a, b) == times(b, a);
+        return zip_results(times(a, b), times(b, a)).transform(unpacked([&](const auto& first, const auto& second) { return first == second; }));
     };
     if (!equals(g.centralizer(h), filter(all, [&](const Permutation& x) {
-                    return std::ranges::all_of(sub, [&](const auto& y) { return commute(x, y); });
+                    return std::ranges::all_of(sub, [&](const auto& y) { return commute(x, y).transform([&](const auto& value) { return value; }).value_or(false); });
                 })) ||
         !equals(g.normalizer(h), filter(all, [&](const Permutation& x) {
                     return std::ranges::all_of(sub, [&](const auto& y) {
-                        return sub.contains(y.conjugate_by(x).value());
+                        return y.conjugate_by(x).transform([&](const auto& value) { return sub.contains(value); }).value_or(false);
                     });
                 }))) {
         return "centralizer or normalizer";
     }
     if (!equals(g.center(), filter(all, [&](const Permutation& x) {
-                    return std::ranges::all_of(all, [&](const auto& y) { return commute(x, y); });
+                    return std::ranges::all_of(all, [&](const auto& y) { return commute(x, y).transform([&](const auto& value) { return value; }).value_or(false); });
                 }))) {
         return "center";
     }
@@ -187,7 +195,9 @@ auto subgroups(i64 n, const Picks& picks, const Picks& others) -> fuzz::Verdict 
     std::vector<Permutation> conjugates;
     for (const auto& y : sub) {
         for (const auto& x : all) {
-            conjugates.push_back(y.conjugate_by(x).value());
+            const auto conjugate_by_result = y.conjugate_by(x);
+            if (!conjugate_by_result) { return "conjugate_by gives an error"; }
+            conjugates.push_back(*conjugate_by_result);
         }
     }
     const Set distinct(conjugates.begin(), conjugates.end());
@@ -287,7 +297,9 @@ auto classes(i64 n, const Picks& picks) -> fuzz::Verdict {
     for (const auto& x : all) {
         Set orbit;
         for (const auto& h : all) {
-            orbit.insert(x.conjugate_by(h).value());
+            const auto conjugate_by_result = x.conjugate_by(h);
+            if (!conjugate_by_result) { return "conjugate_by gives an error"; }
+            orbit.insert(*conjugate_by_result);
         }
         want.insert(std::move(orbit));
     }
@@ -319,7 +331,9 @@ auto characters(i64 n, const Picks& picks) -> fuzz::Verdict {
     for (const auto& row : table->characters) {
         std::vector<std::complex<double>> values;
         for (const auto& v : row) {
-            values.push_back(approximate(v, table->exponent).value());
+            const auto approximate_result = approximate(v, table->exponent);
+            if (!approximate_result) { return "approximate gives an error"; }
+            values.push_back(*approximate_result);
         }
         rows.push_back(std::move(values));
     }
@@ -417,40 +431,45 @@ auto permutations(i64 n, i64 a, i64 b, i64 e) -> fuzz::Verdict {
     const auto size = static_cast<std::size_t>(n);
     const auto x = unrank(size, a);
     const auto y = unrank(size, b);
-    const auto id = Permutation::identity(size).value();
-    auto power = id;
+    const auto id = Permutation::identity(size);
+    if (!x || !y || !id) { return "unrank or identity gives an error"; }
+    auto power = *id;
     for (i64 i = 0; i < std::abs(e); ++i) {
-        power = times(power, e < 0 ? x.inverse() : x);
+        const auto times_result = times(power, e < 0 ? x->inverse() : *x);
+        if (!times_result) { return "times gives an error"; }
+        power = *times_result;
     }
-    if (x.power(e) != power || times(x, x.inverse()) != id) {
+    if (x->power(e) != power || times(*x, x->inverse()) != *id) {
         return "power or inverse";
     }
     for (Point i = 0; i < size; ++i) {
-        if (times(x, y).image(i).value() != y.images().at(x.images().at(i))) {
+        if (times(*x, *y).and_then([&](const auto& value) { return value.image(i); }) != y->images().at(x->images().at(i))) {
             return "then";
         }
     }
-    if (x.conjugate_by(y) != times(times(y.inverse(), x), y)) {
+    const auto times_result_2 = times(y->inverse(), *x).and_then([&](const auto& value) { return times(value, *y); });
+    if (!times_result_2) { return "times gives an error"; }
+    if (x->conjugate_by(*y) != *times_result_2) {
         return "conjugate_by";
     }
     i64 order = 1;
-    for (auto z = x; !z.is_identity(); z = times(z, x)) {
+    for (auto z = *x; !z.is_identity(); z = times(z, *x).value_or(x->inverse().is_identity() ? *x : x->inverse())) {
         ++order;
     }
     std::size_t inversions = 0;
     for (std::size_t i = 0; i < size; ++i) {
         for (std::size_t j = i + 1; j < size; ++j) {
-            inversions += x.images().at(i) > x.images().at(j) ? 1U : 0U;
+            inversions += x->images().at(i) > x->images().at(j) ? 1U : 0U;
         }
     }
     std::size_t points = 0;
-    for (const auto& [length, count] : x.cycle_type()) {
+    for (const auto& [length, count] : x->cycle_type()) {
         points += length * count;
     }
-    return holds(x.order() == BigInt::from_i64(order) &&
-                     x.sign() == (inversions % 2 == 0 ? 1 : -1) && points == size &&
-                     Permutation::from_cycles(size, x.cycles()) == x && x.degree() == size &&
-                     Permutation::make(x.images()) == x && !x.to_string().empty(),
+    return holds(x->order() == BigInt::from_i64(order) &&
+                     x->sign() == (inversions % 2 == 0 ? 1 : -1) && points == size &&
+                     Permutation::from_cycles(size, x->cycles()) == *x && x->degree() == size &&
+                     Permutation::make(x->images()) == *x && !x->to_string().empty(),
                  "order, sign or cycles");
 }
 
@@ -475,7 +494,7 @@ auto named(i64 n, i64 m) -> fuzz::Verdict {
     const auto q = quaternion_group();
     const auto mathieu = mathieu_group(size);
     return holds(s->order() == factorial(n) &&
-                     a->order() == (n < 2 ? factorial(n) : factorial(n).divide(BigInt::from_i64(2)).value()) &&
+                     a->order() == (n < 2 ? factorial(n) : factorial(n).divide(BigInt::from_i64(2)).value_or(BigInt{})) &&
                      c->order() == BigInt::from_i64(m) && d->order() == BigInt::from_i64(2 * m) &&
                      product && product->order() == factorial(n).multiply(BigInt::from_i64(m)) &&
                      q && q->order() == BigInt::from_i64(8) &&
