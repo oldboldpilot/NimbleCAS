@@ -4,7 +4,9 @@
 module nimblecas.standard_library;
 
 import std;
+import nimblecas.dense_matrix;
 import nimblecas.library;
+import nimblecas.library.dense_matrix;
 import nimblecas.free_green;
 
 namespace nimblecas {
@@ -19,6 +21,7 @@ static auto bind_free_green_0(nimblecas::Library& library) -> void {
     library.add("free_green", "heat_free", [](const int& a0, const double& a1, const double& a2, const double& a3) { return heat_free(a0, a1, a2, a3); });
     library.add("free_green", "schroedinger_free", [](const int& a0, const double& a1, const double& a2, const double& a3) { return schroedinger_free(a0, a1, a2, a3); });
     library.add("free_green", "advection_free", [](const double& a0, const std::span<const double>& a1, const double& a2, const std::span<const double>& a3) { return advection_free(a0, a1, a2, a3); });
+    library.add("free_green", "anisotropic_free", [](const RealMatrix& a0, const std::complex<double>& a1, const std::span<const double>& a2) { return anisotropic_free(a0, a1, a2); });
 }
 }  // namespace nimblecas::green
 namespace nimblecas {

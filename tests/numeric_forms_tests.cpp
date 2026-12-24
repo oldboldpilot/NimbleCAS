@@ -22,13 +22,13 @@ auto dense(std::size_t rows, std::vector<double> v) -> ZMatrix {
 }
 
 auto close(const ZMatrix& a, const ZMatrix& b, double tol = 1e-12) -> bool {
-    return a.rows == b.rows && a.cols == b.cols && a.minus(b).frobenius() <= tol * (1 + b.frobenius());
+    return a.rows() == b.rows() && a.cols() == b.cols() && a.minus(b).frobenius() <= tol * (1 + b.frobenius());
 }
 
 auto unitary(const ZMatrix& q) -> bool { return *unitarity_defect(q) < 1e-12; }
 
 auto diag(const std::vector<double>& d) -> ZMatrix {
-    ZMatrix m = ZMatrix::zero(d.size(), d.size());
+    ZMatrix m(d.size(), d.size());
     for (std::size_t i = 0; i < d.size(); ++i) {
         m(i, i) = d.at(i);
     }
@@ -65,7 +65,7 @@ auto main() -> int {
                      close(r->u.times(diag(r->values)).times(r->v.adjoint()), low),
                  "rank deficient");
         const auto wide = complex_svd(low.transposed());
-        t.expect(wide && wide->u.rows == 2 && wide->v.rows == 3, "wide");
+        t.expect(wide && wide->u.rows() == 2 && wide->v.rows() == 3, "wide");
         const auto p = complex_polar(dense(2, {0, -2, 3, 0}));
         t.expect(p && close(p->positive, dense(2, {3, 0, 0, 2})) &&
                      close(p->unitary, dense(2, {0, -1, 1, 0})),
@@ -76,8 +76,8 @@ auto main() -> int {
         const ZMatrix a = dense(4, {1, 2, 3, 4, 5, 6, 7, 8, 2, 0, 1, 3});
         const auto b = bidiagonal_form(a);
         bool shape = b.has_value();
-        for (std::size_t i = 0; shape && i < b->b.rows; ++i) {
-            for (std::size_t j = 0; j < b->b.cols; ++j) {
+        for (std::size_t i = 0; shape && i < b->b.rows(); ++i) {
+            for (std::size_t j = 0; j < b->b.cols(); ++j) {
                 const C z = b->b(i, j);
                 shape = shape && (j == i || j == i + 1 ? z.imag() == 0 && z.real() >= 0 : z == C{});
             }
@@ -140,7 +140,7 @@ auto main() -> int {
         // Found by fuzzing: a repeated cosine came out an ulp out of order.
         const auto repeated = generalized_svd(
             dense(2, {0, 1, 1, 1}),
-            *ZMatrix::from_complex(2, 2, {C{-1, -1}, C{-1, -1}, C{0, 0}, C{1, 1}}));
+            *ZMatrix::from_entries(2, 2, {C{-1, -1}, C{-1, -1}, C{0, 0}, C{1, 1}}));
         t.expect(repeated && std::ranges::is_sorted(repeated->c, std::greater<>{}) &&
                      near(repeated->c, {1 / std::sqrt(3.0), 1 / std::sqrt(3.0)}),
                  "repeated cosine");
@@ -208,15 +208,15 @@ auto main() -> int {
         // [[0, 1], [1, 0]] has a repeated singular value; [[1, i], [i, -1]] has rank one.
         for (const ZMatrix& a :
              {dense(2, {0, 1, 1, 0}),
-              *ZMatrix::from_complex(2, 2, {C{1, 0}, C{0, 1}, C{0, 1}, C{-1, 0}}),
-              ZMatrix::zero(2, 2)}) {
+              *ZMatrix::from_entries(2, 2, {C{1, 0}, C{0, 1}, C{0, 1}, C{-1, 0}}),
+              ZMatrix(2, 2)}) {
             const auto f = takagi_factorization(a);
             t.expect(f && unitary(f->u) &&
                          close(f->u.times(diag(f->values)).times(f->u.transposed()), a),
                      "Takagi");
         }
         const auto rank_one = takagi_factorization(
-            *ZMatrix::from_complex(2, 2, {C{1, 0}, C{0, 1}, C{0, 1}, C{-1, 0}}));
+            *ZMatrix::from_entries(2, 2, {C{1, 0}, C{0, 1}, C{0, 1}, C{-1, 0}}));
         t.expect(rank_one && near(rank_one->values, {2, 0}), "values");
 
         const ZMatrix k = dense(3, {0, 1, 2, -1, 0, 2, -2, -2, 0});  // frequency 3

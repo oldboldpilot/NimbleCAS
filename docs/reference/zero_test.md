@@ -2,104 +2,88 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/zero_test/zero_test.cppm` · Tests: `tests/zero_test_tests.cpp`
+Is an expression identically 0? Yes and no are proofs, and the third answer carries the evidence.
+Zero and nonzero are proved decisions. Undecided carries digits and points, which is evidence and no proof. Identically refers to the real points at which the expression is defined: a logarithm has a positive argument, a root and a power with a non-integer exponent have a non-negative base. A negative constant there has the principal value. So exp(log(x)) = x is true identically, sqrt(x^2) = x is false identically, and is true on (0, 1).
 
-A three-valued, exact-or-rigorous zero test for expressions, returning one of three verdicts—a proof of zero, a proof of nonzero, or an honest `undecided` with numerical evidence when the exact normal form does not apply.
+## Limits
+
+- Zero is determined by reading the expression into a field where every relation of its exponentials, logarithms, circular functions, arctangents and roots is known (nimblecas.elementary_tower). Where an absolute value |s| appears, both s and -s are tried, and both have to give 0.
+- Nonzero is determined by evaluating the expression at a rational point with a proved sign (nimblecas.ball_evaluation, up to 4096 bits). When no point can be evaluated, an element other than 0 of a field with proved independent generators serves as proof.
+- Undecided means the expression was not proved 0 or nonzero. Then `digits` says to how many decimal digits the value was found to be 0, at `points` points. That is evidence, not a proof.
+- Rational multiples of pi with a common denominator up to 120 are exact numbers. Relations of functions that are not known, of roots of roots, of logarithms of algebraic numbers, and of several numbers such as pi and exp(1) remain undecided.
+- An interval given to `decide_zero_on` restricts the domain: the signs are those where the expression is proved on the interval, and an arctangent has its branch there.
+
+## Types and enums
+
+| Name | Purpose |
+| :--- | :--- |
+| `ZeroVerdict` | An enum of the three answers: zero, nonzero, undecided. |
+| `ZeroDecision` | The result of `decide_zero` or `decide_zero_on`: verdict, proof status, digits, points, and approximate value. |
+
+## ZeroVerdict enum enumerators
+
+| Enumerator | Purpose |
+| :--- | :--- |
+| `zero` | The expression is identically 0. |
+| `nonzero` | The expression is not identically 0: it has another value at some point. It can still be 0 at others. |
+| `undecided` | Neither proof was obtained. Evidence is in digits and points. |
+
+## ZeroDecision struct members
+
+| Member | Purpose |
+| :--- | :--- |
+| `verdict` | The result: zero, nonzero, or undecided. |
+| `proved` | True when `verdict` is zero or nonzero. False when `verdict` is undecided. |
+| `digits` | For undecided: decimal digits to which the value was found to be 0 at each of the points. |
+| `points` | For undecided: the number of points at which the value was evaluated. |
+| `sample_value` | The value at the last point tested, as a double. |
+| `sample_radius` | A bound of the error at that point, as a double. |
+
+## Functions
+
+| Name | Purpose |
+| :--- | :--- |
+| `to_string_view` | The string representation of a ZeroVerdict. |
+| `decide_zero` | Whether an expression is identically 0. |
+| `decide_zero_on` | The same, restricted to an open interval for one symbol. |
+| `is_zero_proved` | Whether `decide_zero` proves that the expression is 0. |
+
+## Errors
+
+| Error | When |
+| :--- | :--- |
+| `division_by_zero` | A denominator is identically 0. |
+| `domain_error` | An expression is defined nowhere, such as log(-1 - x^2). The interval is not strictly ordered (lower >= upper) for `decide_zero_on`. |
+
+## Example
+
+These lines from the `circular and hyperbolic functions` test prove various identities by reading them into a field where the relations are known.
 
 ```cpp
-import nimblecas.zero_test;
-```
+auto expect = [&](TestContext& t, ZeroVerdict want, std::initializer_list<std::string_view> all) -> void {
+    for (const std::string_view s : all) {
+        const auto d = decide_zero(p(s));
+        t.expect_that(d, [&](const ZeroDecision& z) { return z.verdict == want && z.proved == (want != ZeroVerdict::undecided); }, s);
+    }
+};
 
-Depends on [`core`](core.md) and [`symbolic`](symbolic.md).
+expect(t, ZeroVerdict::zero,
+       {"sin(x)^2 + cos(x)^2 - 1", "sin(2*x) - 2*sin(x)*cos(x)", "tan(x/2) - sin(x)/(1 + cos(x))", 
+        "cosh(x)^2 - sinh(x)^2 - 1", "tanh(x) - (exp(2*x) - 1)/(exp(2*x) + 1)"});
 
-## Honesty boundary
+const auto on = [&](std::string_view s, const BigRational& a, const BigRational& b, ZeroVerdict want) {
+    t.expect_that(decide_zero_on(p(s), "x", a, b), [&](const ZeroDecision& z) { return z.verdict == want; }, s);
+};
 
-`decide_zero(e)` returns one of three verdicts, never a guess:
-
-- **`zero`**: a PROOF that e is identically 0 wherever it is defined. The proof comes from an exact normal form over a tower of fields: the numeric square-root numbers of `nimblecas.square_roots`, combined with the rational, trigonometric, hyperbolic, and square-root normal form of `nimblecas.tensor_algebra::prove_zero`. The proof is strengthened by first canonicalising the radicals—pulling the rational square factor out of every square root so that two roots whose radicands differ by a rational square (like sqrt(8) and 2*sqrt(2), or sqrt((2 - x²)/2) and sqrt(2 - x²)/sqrt(2)) become the same element and cancel—and by folding integer multiple and sum angles through `rewrite::expand_trig` (so cos(2x) = cos²x - sin²x is decided).
-
-- **`nonzero`**: a PROOF that e is not identically 0. The proof is either a refutation from the normal form at a sample point, or a rigorous enclosure of e at a rational point that excludes 0 (the enclosure rounds outward, so an excluded 0 is a genuine proof).
-
-- **`undecided`**: neither proof was reached. The decision carries NUMERICAL EVIDENCE: the value of e at a sample point and the half-width of its rigorous enclosure there. Agreement with 0 to many digits is evidence, never a proof, and is reported as such. This outcome is honest: expressions outside the current tower—including the Risch structure theorem for independent exponentials and logarithms, and half-angles as a single element—stay `undecided`. The rigorous enclosure separates a value from 0 only down to the working precision (double here; higher precision when `nimblecas.big_elementary` is available).
-
-The only error condition is `division_by_zero` when a denominator of e is identically zero; otherwise `decide_zero` returns a verdict.
-
-## API
-
-| Name | Signature | Meaning |
-| :--- | :--- | :--- |
-| `decide_zero` | `(const Expr& e) -> Result<ZeroDecision>` | Returns a three-valued verdict on whether e is identically zero: a proof of `zero` or `nonzero`, or an honest `undecided` with numerical evidence. Never throws; never returns a guess. |
-| `is_zero_proved` | `(const Expr& e) -> bool` | Returns true only when `decide_zero` proves e is identically zero (verdict == `zero`). False otherwise, including for `undecided`. The honest three-valued `decide_zero` is the primary API; this is a convenience for callers that act only on a proof. |
-| `canonical_radicals` | `(const Expr& e) -> Expr` | Canonicalises the square roots in e by pulling the rational square factor out of every radicand, so that roots proportional by a rational square share one radical. The result is an equal expression on the principal branch. This is the step that enables later exact comparison to succeed; exposed because it is part of the zero-test strategy. |
-| `to_string_view` | `(ZeroVerdict v) -> std::string_view` | Returns a string representation of the verdict: "zero", "nonzero", or "undecided". |
-
-### Enum: ZeroVerdict
-
-| Value | Meaning |
-| :--- | :--- |
-| `zero` | Proved identically zero by exact normal form. |
-| `nonzero` | Proved not identically zero by normal form refutation or rigorous enclosure. |
-| `undecided` | Neither proved; carries numerical evidence (sample value and enclosure radius) rather than a proof. |
-
-### Struct: ZeroDecision
-
-The result of `decide_zero`:
-
-| Field | Type | Meaning |
-| :--- | :--- | :--- |
-| `verdict` | `ZeroVerdict` | One of `zero`, `nonzero`, or `undecided`. |
-| `proved` | `bool` | True exactly for `zero` and `nonzero`; false for `undecided`. |
-| `sample_value` | `double` | For `nonzero` and `undecided`, a value of e at a sample point (rounded inward). For `zero`, this is 0. |
-| `sample_radius` | `double` | For `nonzero` and `undecided`, the half-width of a rigorous outward-rounded enclosure at the sample point. For `zero`, this is 0. |
-
-## Error model
-
-| Condition | Error |
-| :--- | :--- |
-| A denominator of e is identically zero | `MathError::division_by_zero` |
-| (all other cases) | Returns a `ZeroDecision` verdict; never fails |
-
-## Worked examples
-
-```cpp
-import nimblecas.zero_test;
-import nimblecas.reader;
-using namespace nimblecas;
-
-auto p(std::string_view s) -> Expr { 
-    return parse(s).value_or(Expr::symbol("PARSE_ERROR")); 
-}
-
-// Scaled radicals recombine: sqrt(8) = 2 sqrt(2).
-auto d1 = decide_zero(p("sqrt(8) - 2*sqrt(2)"));
-// d1.verdict == ZeroVerdict::zero, d1.proved == true
-
-// Pythagorean identity with expanded angles.
-auto d2 = decide_zero(p("sin(x)^2 + cos(x)^2 - 1"));
-// d2.verdict == ZeroVerdict::zero, d2.proved == true
-
-// Nonzero polynomial.
-auto d3 = decide_zero(p("x + 1"));
-// d3.verdict == ZeroVerdict::nonzero, d3.proved == true
-
-// Half-angle identity outside the current tower: honest undecided.
-auto d4 = decide_zero(p("sin(x/2)^2 - (1 - cos(x))/2"));
-// d4.verdict == ZeroVerdict::undecided, d4.proved == false
-// d4.sample_value and d4.sample_radius give numerical evidence near 0
-
-// Convenience: test for proof of zero only.
-bool is_zero = is_zero_proved(p("sin(x)^2 + cos(x)^2 - 1"));  // true
-bool not_zero = is_zero_proved(p("x + 1"));  // false
-
-// Radical canonicalisation as a separate step.
-auto canonical = canonical_radicals(p("sqrt(8)"));
-// canonical is equivalent to 2*sqrt(2) as an expression
+on("sqrt(x^2) - x", q(0), q(1), ZeroVerdict::zero);
+on("sqrt(x^2) + x", q(-1), q(0), ZeroVerdict::zero);
+on("sqrt(x^2) - x", q(-1), q(1), ZeroVerdict::nonzero);
+on("atan(x) + atan(1/x) - pi/2", q(0), q(1), ZeroVerdict::zero);
+on("atan(x) + atan(1/x) + pi/2", q(-9), q(-1), ZeroVerdict::zero);
 ```
 
 ## See also
 
-- [`nimblecas.tensor_algebra`](tensor_algebra.md) — The exact normal form for rational, trigonometric, and square-root identities.
-- [`nimblecas.square_roots`](square_roots.md) — Numeric square-root numbers in the tower.
-- [`nimblecas.rewrite`](rewrite.md) — Trigonometric rewriting, including angle expansion.
-- [`nimblecas.reader`](reader.md) — Parsing expressions from strings.
+- [ball_evaluation.md](ball_evaluation.md)
+- [elementary_tower.md](elementary_tower.md)
 - [Documentation hub](../Index.md)

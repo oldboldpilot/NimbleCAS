@@ -6,6 +6,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_analytic_continuation.cpp
   src/standard_library/bind_analytics.cpp
   src/standard_library/bind_angular_momentum.cpp
+  src/standard_library/bind_animation.cpp
   src/standard_library/bind_appell_functions.cpp
   src/standard_library/bind_arithmetic_algorithms.cpp
   src/standard_library/bind_arithmetic_functions.cpp
@@ -63,6 +64,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_dae.cpp
   src/standard_library/bind_daenl.cpp
   src/standard_library/bind_decomposition_methods.cpp
+  src/standard_library/bind_dense_solvers.cpp
   src/standard_library/bind_designs.cpp
   src/standard_library/bind_diagram.cpp
   src/standard_library/bind_diff.cpp
@@ -100,6 +102,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_factor.cpp
   src/standard_library/bind_fft.cpp
   src/standard_library/bind_field_plots.cpp
+  src/standard_library/bind_field_propagators.cpp
   src/standard_library/bind_field_tower.cpp
   src/standard_library/bind_filter.cpp
   src/standard_library/bind_filters.cpp
@@ -152,6 +155,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_integrate.cpp
   src/standard_library/bind_inteq.cpp
   src/standard_library/bind_interpolation.cpp
+  src/standard_library/bind_interval_wavelets.cpp
   src/standard_library/bind_ipm.cpp
   src/standard_library/bind_jordan.cpp
   src/standard_library/bind_jump_calculus.cpp
@@ -199,6 +203,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_numbertheory.cpp
   src/standard_library/bind_numeigen.cpp
   src/standard_library/bind_numeric.cpp
+  src/standard_library/bind_numeric_forms.cpp
   src/standard_library/bind_octonion_symmetry.cpp
   src/standard_library/bind_odesolve.cpp
   src/standard_library/bind_operator_method.cpp
@@ -265,6 +270,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_risch.cpp
   src/standard_library/bind_riskextra.cpp
   src/standard_library/bind_rng.cpp
+  src/standard_library/bind_robust_statistics.cpp
   src/standard_library/bind_roots.cpp
   src/standard_library/bind_roots_real_roots.cpp
   src/standard_library/bind_rothstein.cpp
@@ -296,6 +302,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_special.cpp
   src/standard_library/bind_spectra.cpp
   src/standard_library/bind_spectral.cpp
+  src/standard_library/bind_spectral_green.cpp
   src/standard_library/bind_spheroidal_functions.cpp
   src/standard_library/bind_splitfield.cpp
   src/standard_library/bind_square_roots.cpp
@@ -351,6 +358,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_analytic_continuation
   nimblecas_analytics
   nimblecas_angular_momentum
+  nimblecas_animation
   nimblecas_appell_functions
   nimblecas_arithmetic_algorithms
   nimblecas_arithmetic_functions
@@ -415,6 +423,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_daenl
   nimblecas_date_arguments
   nimblecas_decomposition_methods
+  nimblecas_dense_solvers
   nimblecas_designs
   nimblecas_diagram
   nimblecas_diff
@@ -451,6 +460,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_factor
   nimblecas_fft
   nimblecas_field_plots
+  nimblecas_field_propagators
   nimblecas_field_tower
   nimblecas_filter
   nimblecas_filters
@@ -506,6 +516,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_integrate
   nimblecas_inteq
   nimblecas_interpolation
+  nimblecas_interval_wavelets
   nimblecas_ipm
   nimblecas_jordan
   nimblecas_jump_calculus
@@ -550,6 +561,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_numbertheory
   nimblecas_numeigen
   nimblecas_numeric
+  nimblecas_numeric_forms
   nimblecas_octonion_symmetry
   nimblecas_odesolve
   nimblecas_operator_method
@@ -617,6 +629,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_risch
   nimblecas_riskextra
   nimblecas_rng
+  nimblecas_robust_statistics
   nimblecas_root_arguments
   nimblecas_root_sums
   nimblecas_roots
@@ -650,6 +663,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_special
   nimblecas_spectra
   nimblecas_spectral
+  nimblecas_spectral_green
   nimblecas_spheroidal_functions
   nimblecas_splitfield
   nimblecas_square_roots

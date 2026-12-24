@@ -352,6 +352,19 @@ auto complex_angular(int n, int m, double gamma2, Complex z, bool second) -> Res
         .transform([&](Complex v) { return z.imag() == 0.0 ? Complex{v.real()} : z.imag() < 0.0 ? std::conj(v) : v; });
 }
 
+// S^(k) and its derivative at `target`, from the series at `from`.
+auto radial_jet(const Expansion& e, int kind, const WideComplex& gamma, const WideComplex& from, const WideComplex& target) -> Result<BallJet> {
+    const double rate = 1.0 + std::sqrt(std::abs(e.lambda.to_double())) + wide_abs(gamma).to_double() + e.m;
+    const bool there = from == target;
+    return radial_series(e, radial_coefficients(e), kind, gamma, from).and_then([&](const BallJet& start) { return there ? Result<BallJet>{start} : ode_continued(equation(e), from, start, target, 20.0 / rate); });
+}
+
+auto squared(Spheroid kind, double c) -> WideReal {
+    const WideReal square = wide(c) * wide(c);
+    return kind == Spheroid::oblate ? -square : square;
+}
+auto usable(double c) -> bool { return std::isfinite(c) && c >= 0.0; }
+
 }  // namespace
 
 auto spheroidal_lambda(int n, int m, double gamma2) -> Result<double> {
@@ -400,13 +413,52 @@ auto spheroidal_radial(int kind, int n, int m, Complex gamma, Complex z) -> Resu
     const WideComplex target{z};
     const double length = std::abs(z);
     const bool direct = kind == 1 || length >= 3.0;
-    return expansion(n, m, (g * g).re, kind == 1 ? 0 : 150).and_then([&](const Expansion& e) -> Result<Complex> {
-        const Radial r = radial_coefficients(e);
-        const WideComplex from = direct ? target : target * WideComplex{3.0 / length};
-        const double rate = 1.0 + std::sqrt(std::abs(e.lambda.to_double())) + std::abs(gamma) + m;
-        return radial_series(e, r, kind, g, from)
-            .and_then([&](const BallJet& start) { return direct ? Result<BallJet>{start} : ode_continued(equation(e), from, start, target, 20.0 / rate); })
-            .and_then([](const BallJet& j) { return j.value.rounded(); });
+    const WideComplex from = direct ? target : target * WideComplex{3.0 / length};
+    return expansion(n, m, (g * g).re, kind == 1 ? 0 : 150).and_then([&](const Expansion& e) { return radial_jet(e, kind, g, from, target); }).and_then([](const BallJet& j) { return j.value.rounded(); });
+}
+
+auto flammer_lambda(Spheroid kind, int n, int m, double c) -> Result<double> {
+    if (!usable(c)) {
+        return make_error<double>(MathError::domain_error);
+    }
+    return expansion(n, m, squared(kind, c), 0).and_then([](const Expansion& e) {
+        return ball(e.lambda + e.gamma2, std::max({e.lambda.exponent(), e.gamma2.exponent(), std::int64_t{0}}) + 20).rounded_real();
+    });
+}
+
+auto flammer_angular(Spheroid kind, int n, int m, double c, double eta) -> Result<double> {
+    if (!usable(c) || !(std::abs(eta) < 1.0)) {
+        return make_error<double>(MathError::domain_error);
+    }
+    return expansion(n, m, squared(kind, c), 0).and_then([&](const Expansion& e) -> Result<double> {
+        const bool odd = (n - m) % 2 != 0;
+        // (-1)^m P_n^m(0) or its derivative, from the function of norm 1.
+        const Ferrers zero = ferrers(m, WideReal{}, static_cast<std::size_t>(n - m) + 1);
+        const WideReal last = (odd ? zero.slope : zero.value).back() * wide_sqrt(e.ratio / wide(n + 0.5));
+        const WideBall given = ball(m % 2 == 0 ? last : -last, last.exponent());
+        const BallJet start = odd ? BallJet{WideBall{0.0}, given} : BallJet{given, WideBall{0.0}};
+        if (eta == 0.0) {
+            return start.value.rounded_real();
+        }
+        return ode_continued(equation(e), WideComplex{}, start, WideComplex{eta}, longest_step(e)).and_then([](const BallJet& j) { return j.value.rounded_real(); });
+    });
+}
+
+auto flammer_radial(Spheroid kind, int k, int n, int m, double c, double xi) -> Result<double> {
+    const bool oblate = kind == Spheroid::oblate;
+    if (k < 1 || k > 2 || m < 0 || m > n || !usable(c) || c == 0.0 || !std::isfinite(xi) || !(oblate ? xi >= 0.0 : xi > 1.0)) {
+        return make_error<double>(MathError::domain_error);
+    }
+    if (c * std::max(xi, 3.0) > 1e5) {
+        return make_error<double>(MathError::not_implemented);
+    }
+    // gamma z = c xi for both.
+    const auto along = [oblate](double v) { return oblate ? WideComplex{WideReal{}, wide(v)} : WideComplex{wide(v)}; };
+    const WideComplex gamma = oblate ? WideComplex{WideReal{}, wide(-c)} : WideComplex{wide(c)};
+    // The series needs z away from 0, that of the second kind |z| >= 3.
+    const double from = k == 2 ? std::max(xi, 3.0) : std::max(xi, 0.5);
+    return expansion(n, m, squared(kind, c), k == 1 ? 0 : 150).and_then([&](const Expansion& e) { return radial_jet(e, k, gamma, along(from), along(xi)); }).and_then([](const BallJet& j) {
+        return j.value.rounded().transform([](Complex v) { return v.real(); });
     });
 }
 

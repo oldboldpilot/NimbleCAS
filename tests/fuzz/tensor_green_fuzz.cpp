@@ -27,7 +27,7 @@ auto verdict(bool condition, std::string_view what) -> fuzz::Verdict { return co
 auto indices(std::size_t n) { return std::views::iota(std::size_t{0}, n); }
 auto length(const Point& x) -> double { return std::sqrt(std::inner_product(x.begin(), x.end(), x.begin(), 0.0)); }
 auto column(const RealMatrix& m, std::size_t j) -> Field { return indices(m.rows()) | std::views::transform([&](std::size_t i) { return Z{m.at(i, j)}; }) | std::ranges::to<Field>(); }
-auto column(const ZMatrix& m, std::size_t j) -> Field { return indices(m.rows) | std::views::transform([&](std::size_t i) { return m(i, j); }) | std::ranges::to<Field>(); }
+auto column(const ZMatrix& m, std::size_t j) -> Field { return indices(m.rows()) | std::views::transform([&](std::size_t i) { return m(i, j); }) | std::ranges::to<Field>(); }
 template <class F>
 auto flow(const F& tensor, std::size_t j) -> Flow {
     return [=](const Point& x) { return tensor(x).transform([&](const auto& m) { return column(m, j); }); };

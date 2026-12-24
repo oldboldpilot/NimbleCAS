@@ -5,6 +5,7 @@ module nimblecas.standard_library;
 
 import std;
 import nimblecas.library;
+import nimblecas.library.dense_matrix;
 import nimblecas.library.graphics;
 import nimblecas.control_plots;
 import nimblecas.linear_systems;
@@ -29,6 +30,15 @@ struct Conversion<nimblecas::control_plots::LocusOptions> {
     static inline auto visit(auto& x, auto& f) -> void { f("gain_max", x.gain_max, false); f("damping", x.damping, false); }
     static inline auto from(const Value& v) -> std::optional<nimblecas::control_plots::LocusOptions> { return read_struct<nimblecas::control_plots::LocusOptions>(v); }
     static inline auto to(const nimblecas::control_plots::LocusOptions& x) -> Value { return Value{Record{Field{"gain_max", Conversion<std::remove_cvref_t<decltype(x.gain_max)>>::to(x.gain_max)}, Field{"damping", Conversion<std::remove_cvref_t<decltype(x.damping)>>::to(x.damping)}}}; }
+};
+template <>
+struct Conversion<nimblecas::lti::StateSpace> {
+    static constexpr std::string_view name = "a record of a, b, c, d, dt";
+    static constexpr auto members = std::to_array<std::string_view>({"a", "b", "c", "d", "dt"});
+    static constexpr bool flat = false;
+    static inline auto visit(auto& x, auto& f) -> void { f("a", x.a, true); f("b", x.b, true); f("c", x.c, true); f("d", x.d, true); f("dt", x.dt, false); }
+    static inline auto from(const Value& v) -> std::optional<nimblecas::lti::StateSpace> { return read_struct<nimblecas::lti::StateSpace>(v); }
+    static inline auto to(const nimblecas::lti::StateSpace& x) -> Value { return Value{Record{Field{"a", Conversion<std::remove_cvref_t<decltype(x.a)>>::to(x.a)}, Field{"b", Conversion<std::remove_cvref_t<decltype(x.b)>>::to(x.b)}, Field{"c", Conversion<std::remove_cvref_t<decltype(x.c)>>::to(x.c)}, Field{"d", Conversion<std::remove_cvref_t<decltype(x.d)>>::to(x.d)}, Field{"dt", Conversion<std::remove_cvref_t<decltype(x.dt)>>::to(x.dt)}}}; }
 };
 template <>
 struct Conversion<nimblecas::plot::ScaleKind> {
@@ -87,6 +97,16 @@ static auto bind_control_plots_0(nimblecas::Library& library) -> void {
             if (auto bad = in.problem()) { return std::unexpected(*std::move(bad)); }
             return nimblecas::to_result(nyquist_plot(a0, a1));
         }, .options = [] { std::vector<std::string> out; nimblecas::describe_members<Options>(out); return out; }()});
+    library.add(nimblecas::LibraryFunction{.module_name = "control_plots", .name = "singular_value_plot", .parameters = {nimblecas::Conversion<nimblecas::OwnerOf<StateSpace>>::name},
+        .invoke = [](std::span<const nimblecas::Value> given) -> nimblecas::CallResult<nimblecas::Value> {
+            static constexpr std::array<std::string_view, 3> names{"system", "how", "options"};
+            nimblecas::CallReader in(given, names, 1);
+            const auto a2 = in.spread<Options>(2);
+            const auto a0 = in.take<nimblecas::OwnerOf<StateSpace>>(0);
+            const auto a1 = in.spread<FrequencyOptions>(1);
+            if (auto bad = in.problem()) { return std::unexpected(*std::move(bad)); }
+            return nimblecas::to_result(singular_value_plot(a0, a1, a2));
+        }, .options = [] { std::vector<std::string> out; nimblecas::describe_members<FrequencyOptions>(out); nimblecas::describe_members<Options>(out); return out; }()});
     library.add(nimblecas::LibraryFunction{.module_name = "control_plots", .name = "root_locus_plot", .parameters = {nimblecas::Conversion<nimblecas::OwnerOf<TransferFunction>>::name},
         .invoke = [](std::span<const nimblecas::Value> given) -> nimblecas::CallResult<nimblecas::Value> {
             static constexpr std::array<std::string_view, 3> names{"g", "how", "options"};

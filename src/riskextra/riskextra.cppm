@@ -107,7 +107,8 @@ struct FrontierPoint {
 // Draw `n` correlated Gaussian return vectors x = mean + L z (z ~ N(0, I), Sigma = L L' the
 // lower Cholesky factor), reproducible for a fixed `seed` via the counter-based RNG. Returns
 // an n x d matrix (rows are samples, columns are assets). A non-positive-definite covariance
-// is REJECTED (domain_error) rather than factored into garbage; non-finite entries, a
+// is REJECTED (domain_error) rather than factored into garbage; a matrix that is not symmetric, a
+// non-finite entry, a
 // dimension mismatch, dimension > 4096, or n > 100000 -> domain_error.
 [[nodiscard]] auto simulate_correlated_returns(std::span<const double> mean,
                                                std::span<const std::vector<double>> cov,

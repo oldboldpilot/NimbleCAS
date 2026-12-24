@@ -4,6 +4,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.dense_matrix;
 import nimblecas.railway;
 import nimblecas.quantum_states;
 import nimblecas.testing;
@@ -38,6 +39,16 @@ auto matrices(TestContext& t) -> void {
         near(t, value.at(0, 3).real(), -1, 0, "y x y");
     });
     t.expect(!hermitian_spectrum(matrix({{0, 1}, {0, 0}})), "not Hermitian");
+    // To the shared matrix and back.
+    t.expect(StateMatrix::from_matrix(y.matrix()) == Result<StateMatrix>{y} && y.matrix() == DenseMatrix(2, 2, {0, -i_unit, i_unit, 0}), "the same entries");
+    t.expect_error(StateMatrix::from_matrix(DenseMatrix(2, 3)), MathError::domain_error, "not square");
+    t.expect_error(StateMatrix::from_matrix(DenseMatrix(513, 513)), MathError::overflow, "dimension 513");
+    t.expect_error(StateMatrix::from_rows({{1, 2}, {3}}), MathError::domain_error, "rows of unequal length");
+    // The state (|01> + 2 |10>) / sqrt 5 has the coefficients 2 / sqrt 5 and 1 / sqrt 5.
+    t.with(schmidt_coefficients(std::array<cd, 4>{0, 1 / std::sqrt(5.0), 2 / std::sqrt(5.0), 0}, 2, 2), "schmidt_coefficients gives a value", [&](const auto& c) {
+        near(t, c.at(0), 2 / std::sqrt(5.0), 1e-15, "the larger coefficient");
+        near(t, c.at(1), 1 / std::sqrt(5.0), 1e-15, "the smaller one");
+    });
 }
 auto states(TestContext& t) -> void {
     const auto rho = matrix({{0.75, 0}, {0, 0.25}});

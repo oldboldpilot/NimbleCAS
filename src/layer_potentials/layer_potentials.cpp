@@ -204,7 +204,7 @@ auto boundary_matrices(const Medium& m, const std::vector<CurvePoint>& nodes, bo
     const std::size_t n = nodes.size();
     const std::vector<double> logs = logarithm_weights(n);
     const double step = 2.0 * kPi / static_cast<double>(n);
-    Boundary b{.single = ZMatrix::zero(n, n), .twofold = ZMatrix::zero(n, n)};
+    Boundary b{.single = ZMatrix(n, n), .twofold = ZMatrix(n, n)};
     return try_for_each(indices(n), [&](std::size_t i) {
                const CurvePoint& x = nodes[i];
                return try_for_each(indices(n), [&](std::size_t j) -> Result<void> {
@@ -265,7 +265,7 @@ auto solved_density(const CurveProblem& p, const Medium& m, std::size_t n, bool 
                     }
                 }
             }
-            ZMatrix g = ZMatrix::zero(n, 1);
+            ZMatrix g(n, 1);
             Z total;
             for (const auto& [j, node] : std::views::enumerate(nodes)) {
                 const auto at = static_cast<std::size_t>(j);
@@ -277,11 +277,11 @@ auto solved_density(const CurveProblem& p, const Medium& m, std::size_t n, bool 
                     g(j, 0) -= total / perimeter(nodes);
                 }
             }
-            const auto good = require(g.is_finite()).and_then([&]() -> Result<void> {
+            const auto good = require(g.finite()).and_then([&]() -> Result<void> {
                 return !checked ? Result<void>{} : dense_solve(a, ZMatrix::identity(n)).and_then([&](const ZMatrix& inverse) { return require(inverse.norm1() * a.norm1() < 1e11); });
             });
             return good.and_then([&] { return dense_solve(a, g); }).transform([&](const ZMatrix& q) {
-                Density d{.values = q.data, .shift = {}, .defect = open ? total : Z{}};
+                Density d{.values = q.column(0), .shift = {}, .defect = open ? total : Z{}};
                 if (open) {
                     const ZMatrix u = b.single.times(q);
                     Z mean;

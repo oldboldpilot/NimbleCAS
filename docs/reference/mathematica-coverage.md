@@ -34,8 +34,8 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 | Logic | 9 | 3 | 2 | 12 | 26 |
 | Finance | 13 | 0 | 1 | 8 | 22 |
 | Units | 16 | 2 | 2 | 6 | 26 |
-| Visualization | 90 | 0 | 1 | 50 | 141 |
-| **All** | **1183** | **242** | **532** | **499** | **2456** |
+| Visualization | 91 | 0 | 0 | 50 | 141 |
+| **All** | **1184** | **242** | **531** | **499** | **2456** |
 
 ## Numerical analysis
 
@@ -871,10 +871,7 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 | ComplexArrayPlot, ComplexContourPlot, ComplexListPlot, ComplexRegionPlot, ComplexStreamPlot, ComplexVectorPlot | [field_plots](field_plots.md): `complex_array_plot`, `complex_contour_plot`, `complex_list_plot`, `complex_region_plot`, `plane_field_of`, `field_plot` |  |
 | LineIntegralConvolutionPlot, ListLineIntegralConvolutionPlot, StreamDensityPlot, ListStreamDensityPlot, VectorDensityPlot, ListVectorDensityPlot, VectorDisplacementPlot, ListVectorDisplacementPlot | [field_plots](field_plots.md): `convolution_plot`, `field_plot`, `displacement_plot`, `sampled_plane_field` |  |
 | ListFitPlot | [charts](charts.md): `fit_chart` | Polynomials |
-
-**Missing**
-
-- Animate (BL-028a)
+| Animate | [animation](animation.md): `animate`, `of_frames`; from text `draw.animate` | No controls to stop it |
 
 **Outside the scope**
 
