@@ -95,6 +95,93 @@ auto rc_law(std::int64_t seed) -> Verdict {
                    {{"c.v", [=](double t) { return v + (v0 - v) * std::exp(-t / tau); }}});
 }
 
+// The solution between the samples, on both sides of the jump of a held value.
+auto between_law(std::int64_t seed) -> Verdict {
+    Random x(seed);
+    const double v = x.between(-10, 10);
+    const double tau = x.between(0.05, 2);
+    const double v0 = x.between(-5, 5);
+    const double period = x.between(0.2, 0.7);
+    Model m = rc_circuit(v, 100 * tau, 0.01, v0);
+    m.components.push_back(source("t", time_symbol()));
+    m.components.push_back(sampled_block("held", u(), period));
+    m.connections.push_back({"t.y", "held.u"});
+    const auto run = simulate(m, 2.0, {.samples = 2, .dense = true});
+    if (!run) {
+        return run.error().message;
+    }
+    const auto slot = [&](const std::string& name) { return static_cast<std::size_t>(std::ranges::find(run->names, name) - run->names.begin()); };
+    const std::size_t voltage = slot("c.v");
+    const std::size_t held = slot("held.y");
+    for (int k = 0; k < 20; ++k) {
+        const double t = x.between(0, 2);
+        const auto all = values_between(*run, t);
+        const double want = v + (v0 - v) * std::exp(-t / tau);
+        const double last = period * std::floor(t / period);
+        const bool near = std::abs(t - last) < 1e-6 || std::abs(t - last - period) < 1e-6;
+        if (!all || !(std::abs(all->at(voltage) - want) <= 1e-5 * (1.0 + std::abs(want))) || (!near && !(std::abs(all->at(held) - last) <= 1e-9))) {
+            return std::format("another value than {} and {} at {}", want, last, t);
+        }
+    }
+    const auto before = values_between(*run, period, true);
+    const auto after = values_between(*run, period);
+    if (!before || !after || !(std::abs(before->at(held)) <= 1e-9) || !(std::abs(after->at(held) - period) <= 1e-9)) {
+        return "the two sides of a jump";
+    }
+    return values_between(*run, 2.1) || values_between(*run, -0.1) || values_between(*run, std::nan("")) ? Verdict{"a time outside"} : fuzz::pass();
+}
+
+// A mass pushed by a force that the caller gives in pieces: x'' = f(t), a cubic in each piece.
+auto stepped_law(std::int64_t seed) -> Verdict {
+    Random x(seed);
+    Component c;
+    c.name = "m";
+    c.variables = {"x", "w"};
+    c.parameters = {{"f", 0.0}};
+    c.equations = {der(Expr::symbol("x")).add(num(-1).mul(Expr::symbol("w"))), der(Expr::symbol("w")).add(num(-1).mul(Expr::symbol("f")))};
+    double at = x.between(-1, 1);
+    double speed = x.between(-1, 1);
+    c.initial = {{"x", at}, {"w", speed}};
+    const std::vector<std::string> inputs{"m.f"};
+    auto run = SteppedSimulation::start({.components = {c}}, inputs, 4.0);
+    const std::size_t pieces = 1 + x.below(4);
+    double time = 0.0;
+    for (std::size_t k = 0; k < pieces; ++k) {
+        if (!run) {
+            return run.error().message;
+        }
+        std::vector<double> f(1 + x.below(4));
+        std::ranges::generate(f, [&] { return x.between(-2, 2); });
+        const double h = x.between(0.1, 1);
+        double power = h;
+        double order = 1.0;
+        double next = at + speed * h;
+        double faster = speed;
+        for (const double a : f) {
+            faster += a * power / order;
+            next += a * power * h / (order * (order + 1.0));
+            power *= h;
+            order += 1.0;
+        }
+        const std::vector<std::vector<double>> given{f};
+        // The value from which a piece starts stays as it was.
+        const auto old = run->value("m.x");
+        const auto then = run->advanced(time + h, given);
+        if (run->value("m.x") != old || run->time() != time) {
+            return "advanced changed the state it began from";
+        }
+        run = then;
+        time += h;
+        at = next;
+        speed = faster;
+        if (!run || !(std::abs(run->value("m.x").value_or(1e9) - at) <= 1e-5) || !(std::abs(run->value("m.w").value_or(1e9) - speed) <= 1e-5) || run->time() != time) {
+            return std::format("piece {}: x = {} and w = {} expected at {}", k, at, speed, time);
+        }
+    }
+    const std::vector<std::vector<double>> one{{0.0}};
+    return run->value("m.y") || run->advanced(time - 0.05, one) || run->advanced(4.1, one) || run->advanced(time, {}) ? Verdict{"a name, a time or inputs out of range"} : fuzz::pass();
+}
+
 // A current source into a resistor beside an inductor.
 // A capacitor straight across a source: its current is the derivative of the voltage.
 auto constraint_law(std::int64_t seed) -> Verdict {
@@ -947,6 +1034,11 @@ auto main() -> int {
         .function("transport_delay", delay_law, seed)
         .function("simulate", short_input_law, seed)
         .function("repeated_simulation", repeated_law, seed)
+        .function("values_between", between_law, seed)
+        .function("SteppedSimulation::start", stepped_law, seed)
+        .function("SteppedSimulation::advanced", stepped_law, seed)
+        .function("SteppedSimulation::time", stepped_law, seed)
+        .function("SteppedSimulation::value", stepped_law, seed)
         .function("matrix_gain", matrix_law, seed)
         .function("bus", matrix_law, seed)
         .run();

@@ -70,3 +70,25 @@ inline auto event_model() -> nimblecas::sim::Model {
                             {"clock.y", "held.u"}, {"held.y", "m.level"}, {"copy.y", "twice.u"}},
             .open = {}};
 }
+
+// A tank fed through a delay that follows a chain of two loops solved by iteration: y + y^3 / 4 = x for the
+// drive, and a diode with its resistor. The held value jumps, and so the delayed one does 0.25 and 0.5 later.
+inline auto loop_model() -> nimblecas::sim::Model {
+    using namespace nimblecas;
+    using namespace nimblecas::sim;
+    const auto s = [](const std::string& name) { return Expr::symbol(name); };
+    const auto num = [](double v) { return Expr::real(v); };
+    Component cubic;
+    cubic.name = "cubic";
+    cubic.variables = {"y"};
+    cubic.equations = {s("y").add(num(0.25).mul(s("y").mul(s("y")).mul(s("y")))).add(num(-1).mul(Expr::apply("sin", {Expr::integer(2).mul(time_symbol())})))};
+    cubic.pins = {{"y", Domain::output, "y", ""}};
+    return {.components = {cubic, sampled_block("held", Expr::symbol("u"), 0.3), transport_delay("pipe", 0.25, 0.5),
+                           transport_delay("second", 0.25), integrator("tank", 0.1), sum_block("net", 1, -2),
+                           voltage_source("s", Expr::apply("sin", {Expr::integer(5).mul(time_symbol())})), resistor("r", 10),
+                           diode("d", 1e-6, 0.05), capacitor("c", 0.01), ground("g")},
+            .connections = {{"cubic.y", "held.u"}, {"held.y", "pipe.u"}, {"pipe.y", "net.u1"}, {"tank.y", "second.u"},
+                            {"second.y", "net.u2"}, {"net.y", "tank.u"}, {"s.p", "r.p"}, {"r.n", "d.p"}, {"d.n", "c.p"},
+                            {"c.n", "s.n"}, {"g.p", "s.n"}},
+            .open = {}};
+}

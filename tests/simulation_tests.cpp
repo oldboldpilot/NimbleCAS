@@ -257,7 +257,7 @@ auto main() -> int {
                            area && seen ? std::format("{} {}", area->back(), seen->back())
                                         : "none");
                   t.expect(!linearize(loop, {}, {}).has_value() &&
-                               !model_source(loop, "m").has_value() &&
+                               model_source(loop, "m").has_value() && !step_source(loop, "m").has_value() &&
                                !simulate(Model{.components = {transport_delay("d", 0.0),
                                                               source("s", Expr::real(1))},
                                                .connections = {{"s.y", "d.u"}},
@@ -645,6 +645,80 @@ auto main() -> int {
                       t.expect(!source && source.error().code == MathError::domain_error,
                                "model_source");
                   }
+              })
+        .test("the solution between the samples",
+              [](TestContext& t) {
+                  // The ball of the events test: x = 1 - 5 t^2 until sqrt(0.2), then it leaves with 0.8 of
+                  // its speed 10 sqrt(0.2), and between two bounces x is the parabola through 0.
+                  auto ball = mass("m", 1, 1.0, 0.0);
+                  ball.events = {{.when = Expr::symbol("x"), .direction = -1,
+                                  .assign = {{"v", num(-0.8).mul(Expr::symbol("v"))}}}};
+                  const Model fall{.components = {ball, force("g", num(-10))},
+                                   .connections = {{"m.flange", "g.flange"}}};
+                  const double first = std::sqrt(0.2);
+                  t.with(simulate(fall, 1.0, {.samples = 2, .dense = true}), "a run", [&](const Trajectory& a) {
+                      const auto of = [&](std::string_view name, double time, bool before = false) {
+                          return values_between(a, time, before).transform([&](const std::vector<double>& v) {
+                              return v.at(static_cast<std::size_t>(std::ranges::find(a.names, name) - a.names.begin()));
+                          }).value_or(std::numeric_limits<double>::quiet_NaN());
+                      };
+                      double miss = 0.0;
+                      for (int k = 0; k <= 1000; ++k) {
+                          const double s = k / 1000.0;
+                          const double u = s - first;
+                          miss = std::max(miss, std::abs(of("m.x", s) - (u < 0 ? 1 - 5 * s * s : 8 * first * u - 5 * u * u)));
+                      }
+                      t.expect(miss < 1e-6, std::format("positions between two samples: {}", miss));
+                      const double hit = a.events.empty() ? 0.0 : a.events.front().time;
+                      t.expect(std::abs(of("m.v", hit, true) + 10 * first) < 1e-6 && std::abs(of("m.v", hit) - 8 * first) < 1e-6,
+                               "both sides of the bounce");
+                      t.expect_error(values_between(a, 1.5), MathError::domain_error, "after the end");
+                  });
+                  t.with(simulate(fall, 1.0), "a run without it", [&](const Trajectory& a) {
+                      t.expect(a.pieces.empty(), "nothing kept that was not asked for");
+                      t.expect_error(values_between(a, 0.5), MathError::domain_error, "no dense output");
+                  });
+              })
+        .test("a model in pieces with inputs",
+              [](TestContext& t) {
+                  // x'' = f with f a parameter, from rest at 0; a counter goes up when x passes 1.
+                  const auto s = [](const std::string& n) { return Expr::symbol(n); };
+                  Component c;
+                  c.name = "m";
+                  c.variables = {"x", "v"};
+                  c.parameters = {{"f", 0.0}};
+                  c.discrete = {{"passed", 0.0}};
+                  c.equations = {der(s("x")).add(num(-1).mul(s("v"))), der(s("v")).add(num(-1).mul(s("f")))};
+                  c.initial = {{"x", 0.0}, {"v", 0.0}};
+                  c.events = {{.when = s("x").add(num(-1)), .direction = 1, .assign = {{"passed", s("passed").add(num(1))}}}};
+                  const std::vector<std::string> inputs{"m.f"};
+                  const auto value = [](const SteppedSimulation& a, std::string_view name) {
+                      return a.value(name).value_or(std::numeric_limits<double>::quiet_NaN());
+                  };
+                  const auto near = [](double a, double b) { return std::abs(a - b) < 1e-8; };
+                  const auto begin = SteppedSimulation::start({.components = {c}}, inputs, 10.0);
+                  t.with(begin, "start", [&](const SteppedSimulation& a) {
+                      t.expect(a.time() == 0.0 && value(a, "m.f") == 0.0, "the parameter's own value at first");
+                      // f = 1 + 2 t - 3 t^2: v = t + t^2 - t^3 and x = t^2/2 + t^3/3 - t^4/4.
+                      t.with(a.advanced(1.0, std::vector<std::vector<double>>{{1.0, 2.0, -3.0}}), "first piece", [&](const SteppedSimulation& b) {
+                          t.expect(near(value(b, "m.v"), 1.0) && near(value(b, "m.x"), 7.0 / 12.0) && near(value(b, "m.f"), 0.0), "a parabola");
+                          t.expect(a.time() == 0.0 && value(a, "m.x") == 0.0, "the state it came from is as it was");
+                          // From there f = 2 since the piece begins: x = 7/12 + u + u^2.
+                          t.with(b.advanced(1.5, std::vector<std::vector<double>>{{2.0}}), "second piece", [&](const SteppedSimulation& d) {
+                              t.expect(near(value(d, "m.x"), 7.0 / 12.0 + 0.75) && value(d, "m.passed") == 1.0, "a constant, and the event on the way");
+                              const auto again = b.advanced(1.25, std::vector<std::vector<double>>{{2.0}}).and_then([](const SteppedSimulation& half) {
+                                  return half.advanced(1.5, std::vector<std::vector<double>>{{2.0}});
+                              });
+                              t.expect_that(again, [&](const SteppedSimulation& e) { return near(value(e, "m.x"), value(d, "m.x")) && value(e, "m.passed") == 1.0; },
+                                            "the same piece in two halves");
+                          });
+                          t.expect(!b.advanced(0.5, std::vector<std::vector<double>>{{0.0}}) && !b.advanced(11.0, std::vector<std::vector<double>>{{0.0}}) &&
+                                       !b.advanced(2.0, {}) && !b.advanced(2.0, std::vector<std::vector<double>>{{1.0, 1.0, 1.0, 1.0, 1.0}}),
+                                   "a time that is past or beyond the horizon, and wrong inputs");
+                      });
+                      t.expect_error(a.value("m.nothing"), MathError::domain_error, "no such variable");
+                  });
+                  t.expect(!SteppedSimulation::start({.components = {c}}, std::vector<std::string>{"m.x"}, 1.0), "an input that is no parameter");
               })
         .test("a trial step outside the domain",
               [](TestContext& t) {

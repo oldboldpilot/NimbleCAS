@@ -1495,13 +1495,15 @@ target_link_libraries(step_generator
 add_custom_command(
   OUTPUT ${CMAKE_BINARY_DIR}/generated/plant_step.inc
          ${CMAKE_BINARY_DIR}/generated/plant_hybrid.inc
+         ${CMAKE_BINARY_DIR}/generated/plant_loop.inc
   COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/generated
   COMMAND $<TARGET_FILE:step_generator>
   WORKING_DIRECTORY ${CMAKE_BINARY_DIR}/generated
   DEPENDS step_generator
   VERBATIM)
 add_executable(blocks_tests tests/blocks_tests.cpp ${CMAKE_BINARY_DIR}/generated/plant_step.inc
-                            ${CMAKE_BINARY_DIR}/generated/plant_hybrid.inc)
+                            ${CMAKE_BINARY_DIR}/generated/plant_hybrid.inc
+                            ${CMAKE_BINARY_DIR}/generated/plant_loop.inc)
 target_include_directories(blocks_tests PRIVATE ${CMAKE_BINARY_DIR}/generated tests)
 target_link_libraries(blocks_tests
   PRIVATE nimblecas_blocks nimblecas_simulation nimblecas_linear_systems nimblecas_symbolic

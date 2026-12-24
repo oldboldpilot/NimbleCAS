@@ -174,7 +174,6 @@ error-by-hand 3 src/riskextra/riskextra.cpp
 error-by-hand 3 src/sat_compile/sat_compile.cpp
 error-by-hand 2 src/search/search.cpp
 error-by-hand 5 src/series/series.cpp
-error-by-hand 1 src/simulation/simulate.cpp
 error-by-hand 8 src/singpert/singpert.cpp
 error-by-hand 1 src/solve/solve.cppm
 error-by-hand 1 src/sparse_solvers/sparse_solvers.cpp
