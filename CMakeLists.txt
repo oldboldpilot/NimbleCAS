@@ -1489,6 +1489,19 @@ target_link_libraries(nimblecas_blocks
   PRIVATE nimblecas_reader nimblecas_evalnum nimblecas_optimize)
 
 # The generated step of one model, compiled into the test.
+# ---- nimblecas.cosimulation : units that exchange signals at communication points ----
+add_library(nimblecas_cosimulation ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_cosimulation PUBLIC
+  FILE_SET CXX_MODULES FILES src/cosimulation/cosimulation.cppm)
+target_sources(nimblecas_cosimulation PRIVATE src/cosimulation/cosimulation.cpp)
+target_link_libraries(nimblecas_cosimulation
+  PUBLIC nimblecas_simulation nimblecas_core std_module
+  PRIVATE nimblecas_railway)
+
+add_executable(cosimulation_tests tests/cosimulation_tests.cpp)
+target_link_libraries(cosimulation_tests
+  PRIVATE nimblecas_cosimulation nimblecas_simulation nimblecas_symbolic nimblecas_railway nimblecas_core nimblecas_testing std_module)
+add_test(NAME cosimulation_tests COMMAND cosimulation_tests)
 add_executable(step_generator tests/step_generator.cpp)
 target_link_libraries(step_generator
   PRIVATE nimblecas_blocks nimblecas_simulation nimblecas_symbolic nimblecas_core std_module)
@@ -7352,6 +7365,7 @@ add_test(NAME simulation_tests COMMAND simulation_tests)
 nimblecas_add_fuzz(simulation nimblecas_linear_systems nimblecas_symbolic)
 nimblecas_add_fuzz(jit nimblecas_symbolic nimblecas_evalnum)
 nimblecas_add_fuzz(qr_updates nimblecas_qr_updates nimblecas_dense_matrix)
+nimblecas_add_fuzz(cosimulation nimblecas_cosimulation nimblecas_simulation nimblecas_symbolic nimblecas_linear_systems nimblecas_railway)
 nimblecas_add_fuzz(celestial nimblecas_symbolic nimblecas_ratpoly nimblecas_powerseries nimblecas_vectorcalc nimblecas_bigrational nimblecas_dynamics nimblecas_mechanics nimblecas_evalnum nimblecas_railway)
 nimblecas_add_fuzz(probdist nimblecas_symbolic nimblecas_complex_expressions nimblecas_evalnum nimblecas_quadrature nimblecas_railway)
 nimblecas_add_fuzz(exotics nimblecas_pricing nimblecas_quadrature nimblecas_railway)
