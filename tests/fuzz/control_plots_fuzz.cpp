@@ -80,6 +80,10 @@ auto any_plot(std::int64_t seed) -> fuzz::Verdict {
     if (made != draw(second, kind)) {
         return "the same input gave two scenes";
     }
+    // What the page allows for coefficients near the ends of a double.
+    if (made == std::unexpected(MathError::overflow) || made == std::unexpected(MathError::undefined_value)) {
+        return fuzz::skip();
+    }
     return sound_scene(made);
 }
 

@@ -91,6 +91,15 @@ auto frequencies_of(const TransferFunction& g, const FrequencyOptions& how) -> R
     });
 }
 
+// The frequencies at which the system has a size: not those that meet a pole or a zero on the axis.
+auto with_a_size(const TransferFunction& g, std::vector<double> omegas) -> Result<std::vector<double>> {
+    const TransferFunction prompt{g.num, g.den, g.dt};
+    std::erase_if(omegas, [&](double w) {
+        return lti::evaluate(prompt, g.dt > 0.0 ? std::polar(1.0, w * g.dt) : Complex{0.0, w}).value_or(Complex{}) == Complex{};
+    });
+    return demand(omegas.size() >= 2, MathError::undefined_value).transform([&] { return std::move(omegas); });
+}
+
 auto line_of(plot::Points points, Style style) -> plot::DataPolygon { return {std::move(points), std::move(style), false}; }
 
 // Every 45 or 90 degrees, as the range needs it.
@@ -157,7 +166,7 @@ auto bode_plot(const TransferFunction& g, const FrequencyOptions& how, const Opt
     return demand(!how.asymptotes || g.dt == 0.0, MathError::not_implemented)
         .and_then([&] { return zip_results(roots_of(g), frequencies_of(g, how)); })
         .and_then(unpacked([&](const Roots& roots, const std::vector<double>& omegas) {
-            return lti::bode(g, omegas).and_then([&](const std::vector<lti::BodePoint>& points) {
+            return with_a_size(g, omegas).and_then([&](const auto& seen) { return lti::bode(g, seen); }).and_then([&](const std::vector<lti::BodePoint>& points) {
                 plot::ShapeLayer size;
                 plot::ShapeLayer turn;
                 plot::Points magnitudes;
@@ -235,6 +244,7 @@ auto bode_plot(const TransferFunction& g, const FrequencyOptions& how, const Opt
 
 auto nichols_plot(const TransferFunction& g, const FrequencyOptions& how, const Options& options) -> Result<Scene> {
     return frequencies_of(g, how)
+        .and_then([&](const std::vector<double>& omegas) { return with_a_size(g, omegas); })
         .and_then([&](const std::vector<double>& omegas) { return lti::nichols(g, omegas); })
         .and_then([&](const std::vector<lti::NicholsPoint>& points) {
             plot::Points curve;
@@ -407,7 +417,9 @@ auto singular_value_plot(const StateSpace& system, const FrequencyOptions& how, 
                                 lines.at(k).push_back({omega, 20.0 * std::log10(s.s.at(2 * k))});
                             }
                         }
-                    });
+                    })
+                    // A pole at this frequency: the line goes on at the next one.
+                    .or_else([](MathError why) { return demand(why == MathError::undefined_value, why); });
             };
             return try_for_each(omegas, at).and_then([&] {
                 plot::ShapeLayer layer;

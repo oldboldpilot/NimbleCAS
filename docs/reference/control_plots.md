@@ -32,6 +32,8 @@ Plots of control theory: Bode, Nyquist, Nichols and singular value plots, root l
 | Error | When |
 | :--- | :--- |
 | `domain_error` | Those of `nimblecas.linear_systems` and of `nimblecas.plot`, or a range of frequencies that is empty or not positive, or in discrete time one that begins beyond π / dt. |
+| `undefined_value` | The system has a pole, a zero or no finite value at nearly all frequencies of the range. A single frequency that meets a pole or a zero on the axis is left out. |
+| `overflow` | That of `nimblecas.linear_systems`: a result does not fit a double. |
 | `not_implemented` | Those of `nimblecas.linear_systems` or `nimblecas.plot`, asymptotes in discrete time or for singular values, or more than 12 inputs or outputs in `singular_value_plot`. |
 
 ## Examples

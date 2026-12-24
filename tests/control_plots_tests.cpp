@@ -104,6 +104,17 @@ auto main() -> int {
                   // 1 / (s + 1) has the size 1 at 0 only: no crossover.
                   t.expect_that(bode_plot(system({1}, {1, 1})), [](const Scene& s) { return !has_text(s, "margin"); }, "none for a lag");
               })
+        .test("a_pole_on_the_axis_is_passed",
+              [](TestContext& t) {
+                  // 1 / (s^2 + 1) has no value at 1, where the range begins.
+                  const TransferFunction g = system({1}, {1, 0, 1});
+                  const auto matrix = [](std::vector<std::vector<double>> rows) { return lti::from_rows(rows).value_or(lti::RealMatrix{}); };
+                  const StateSpace same{matrix({{0, 1}, {-1, 0}}), matrix({{0}, {1}}), matrix({{1, 0}}), matrix({{0}})};
+                  const FrequencyOptions from_one{.omega_min = 1.0, .omega_max = 100.0};
+                  t.expect(bode_plot(g, from_one).has_value(), "Bode");
+                  t.expect(nichols_plot(g, from_one).has_value(), "Nichols");
+                  t.expect(singular_value_plot(same, from_one).has_value(), "singular values");
+              })
         .test("a_long_dead_time_is_drawn",
               [](TestContext& t) {
                   // At 1e20 the phase is about -1.7e21 degrees, where another turn is lost in the rounding.
