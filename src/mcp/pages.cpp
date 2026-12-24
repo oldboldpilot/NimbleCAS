@@ -1383,6 +1383,9 @@ constexpr unsigned char page_widefloat[] = {
 constexpr unsigned char page_yieldcurve[] = {
 #embed "../../docs/reference/yieldcurve.md"
 };
+constexpr unsigned char page_zero_test[] = {
+#embed "../../docs/reference/zero_test.md"
+};
 constexpr unsigned char page_zeta_functions[] = {
 #embed "../../docs/reference/zeta_functions.md"
 };
@@ -1882,6 +1885,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/wide_tridiagonal.md", .bytes = page_wide_tridiagonal},
         {.path = "docs/reference/widefloat.md", .bytes = page_widefloat},
         {.path = "docs/reference/yieldcurve.md", .bytes = page_yieldcurve},
+        {.path = "docs/reference/zero_test.md", .bytes = page_zero_test},
         {.path = "docs/reference/zeta_functions.md", .bytes = page_zeta_functions},
         {.path = "docs/reference/ztransform.md", .bytes = page_ztransform},
         {.path = "docs/guides/differential-equations.md", .bytes = page_guides_differential_equations},

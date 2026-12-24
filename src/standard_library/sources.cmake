@@ -275,6 +275,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_wavelet_design.cpp
   src/standard_library/bind_wavelets.cpp
   src/standard_library/bind_yieldcurve.cpp
+  src/standard_library/bind_zero_test.cpp
   src/standard_library/bind_zeta_functions.cpp
   src/standard_library/bind_ztransform.cpp
   src/standard_library/bindings.cpp
@@ -564,6 +565,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_wavelet_design
   nimblecas_wavelets
   nimblecas_yieldcurve
+  nimblecas_zero_test
   nimblecas_zeta_functions
   nimblecas_ztransform
 )

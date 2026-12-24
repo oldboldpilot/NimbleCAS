@@ -2288,7 +2288,7 @@ target_sources(nimblecas_risch PRIVATE src/risch/risch.cpp)
 target_link_libraries(nimblecas_risch
   PUBLIC nimblecas_core nimblecas_symbolic std_module
   PRIVATE nimblecas_simplify nimblecas_diff nimblecas_expr_operators nimblecas_symint
-          nimblecas_rewrite nimblecas_bigint nimblecas_bigrational nimblecas_bigratpoly
+          nimblecas_rewrite nimblecas_zero_test nimblecas_evalnum nimblecas_bigint nimblecas_bigrational nimblecas_bigratpoly
           nimblecas_ratpoly nimblecas_integrate nimblecas_rothstein nimblecas_algnum nimblecas_algpoly)
 add_executable(risch_tests tests/risch_tests.cpp)
 target_link_libraries(risch_tests
@@ -2492,6 +2492,20 @@ target_link_libraries(nimblecas_diffgeom
   PUBLIC nimblecas_tensor_algebra nimblecas_quadrature nimblecas_tensor nimblecas_symbolic
          nimblecas_core std_module
   PRIVATE nimblecas_diff nimblecas_evalnum)
+# ---- nimblecas.zero_test : three-valued exact-or-rigorous zero test for expressions ----
+add_library(nimblecas_zero_test ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_zero_test PUBLIC
+  FILE_SET CXX_MODULES FILES src/zero_test/zero_test.cppm)
+target_sources(nimblecas_zero_test PRIVATE src/zero_test/zero_test.cpp)
+target_link_libraries(nimblecas_zero_test
+  PUBLIC nimblecas_core nimblecas_symbolic std_module
+  PRIVATE nimblecas_simplify nimblecas_expr_operators nimblecas_square_roots nimblecas_tensor_algebra
+          nimblecas_rewrite nimblecas_bigint nimblecas_bigrational)
+add_executable(zero_test_tests tests/zero_test_tests.cpp)
+target_link_libraries(zero_test_tests
+  PRIVATE nimblecas_zero_test nimblecas_reader nimblecas_symbolic nimblecas_core nimblecas_testing std_module)
+add_test(NAME zero_test_tests COMMAND zero_test_tests)
+
 # ---- nimblecas.rewrite : rational normal form, collection, selected expansion and assumptions on expressions ----
 add_library(nimblecas_rewrite ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_rewrite PUBLIC
@@ -4161,6 +4175,7 @@ function(nimblecas_add_fuzz module)
   set_tests_properties(${module}_fuzz PROPERTIES LABELS fuzz TIMEOUT 300)
 endfunction()
 nimblecas_add_fuzz(risch nimblecas_symint nimblecas_diff nimblecas_expr_operators nimblecas_simplify nimblecas_symbolic nimblecas_evalnum nimblecas_rewrite nimblecas_ratpoly nimblecas_integrate nimblecas_rothstein nimblecas_algnum nimblecas_algpoly nimblecas_bigint nimblecas_bigrational nimblecas_bigratpoly nimblecas_fuzz_exact)
+nimblecas_add_fuzz(zero_test nimblecas_symbolic nimblecas_evalnum nimblecas_fuzz_exact)
 nimblecas_add_fuzz(rewrite nimblecas_expr_operators nimblecas_symbolic nimblecas_bigrational nimblecas_bigint nimblecas_evalnum nimblecas_complex_expressions nimblecas_fuzz_exact)
 nimblecas_add_fuzz(mvresultant nimblecas_mvpoly nimblecas_bigrational nimblecas_bigint nimblecas_bigratpoly nimblecas_bigresultant nimblecas_bigmatrix)
 nimblecas_add_fuzz(core)

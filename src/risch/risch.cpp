@@ -11,6 +11,8 @@ import nimblecas.diff;
 import nimblecas.expr_operators;
 import nimblecas.symint;
 import nimblecas.rewrite;
+import nimblecas.zero_test;
+import nimblecas.evalnum;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
@@ -128,13 +130,72 @@ using Poly = BigRationalPoly;
 
 // --- verification ----------------------------------------------------------
 
-// F is an antiderivative of f with respect to var iff differentiate(F) - f vanishes identically.
-[[nodiscard]] auto verified(const Expr& candidate, const Expr& f, std::string_view var) -> std::optional<Expr> {
+// The free symbols of e, for numeric sampling.
+auto collect_symbols(const Expr& e, std::set<std::string>& out) -> void {
+    std::visit(
+        [&]<typename T>(const T& n) {
+            if constexpr (std::is_same_v<T, SymbolNode>) {
+                if (n.name != "pi" && n.name != "e" && n.name != "i") {
+                    out.insert(n.name);
+                }
+            } else if constexpr (std::is_same_v<T, AddNode>) {
+                for (const Expr& t : n.terms) { collect_symbols(t, out); }
+            } else if constexpr (std::is_same_v<T, MulNode>) {
+                for (const Expr& t : n.factors) { collect_symbols(t, out); }
+            } else if constexpr (std::is_same_v<T, PowerNode>) {
+                collect_symbols(n.base, out);
+                collect_symbols(n.exponent, out);
+            } else if constexpr (std::is_same_v<T, FunctionNode>) {
+                for (const Expr& a : n.args) { collect_symbols(a, out); }
+            }
+        },
+        e.node().value);
+}
+
+// Whether `difference` is ~0 at several real sample points where it evaluates: strong numerical
+// evidence (not a proof). Returns false when it disagrees anywhere, or never evaluates.
+[[nodiscard]] auto numerically_vanishes(const Expr& difference) -> bool {
+    static constexpr std::array<double, 6> values{0.3137, 0.7071, 1.2345, 1.8312, 0.5772, 2.6457};
+    std::set<std::string> names;
+    collect_symbols(difference, names);
+    bool evaluated = false;
+    for (std::size_t point = 0; point < values.size(); ++point) {
+        std::unordered_map<std::string, double> binds;
+        std::size_t next = point;
+        for (const std::string& name : names) {
+            binds.emplace(name, values.at(next % values.size()));
+            next += 3;
+        }
+        const auto v = eval_double(difference, binds);
+        if (v) {
+            evaluated = true;
+            if (std::abs(*v) > 1e-9) {
+                return false;  // disagrees at a point
+            }
+        }
+    }
+    return evaluated;
+}
+
+// F is an antiderivative of f when differentiate(F) - f is zero. nimblecas.zero_test decides: a proof
+// of zero gives Certainty::proved, a proof of nonzero rejects the candidate, and an undecided outcome
+// is accepted as Certainty::numerical only if the difference agrees with 0 numerically at several
+// points. Nothing (reject) otherwise.
+[[nodiscard]] auto verified(const Expr& candidate, const Expr& f, std::string_view var) -> std::optional<Antiderivative> {
     const auto slope = differentiate(candidate, var);
     if (!slope) {
         return std::nullopt;
     }
-    return vanishes(Expr::sum({*slope, Expr::product({Expr::integer(-1), f})})) ? std::optional{candidate} : std::nullopt;
+    const Expr difference = Expr::sum({*slope, Expr::product({Expr::integer(-1), f})});
+    const auto decision = decide_zero(difference);
+    if (decision && decision->verdict == ZeroVerdict::zero) {
+        return Antiderivative{.value = candidate, .certainty = Certainty::proved};
+    }
+    if (decision && decision->verdict == ZeroVerdict::nonzero) {
+        return std::nullopt;  // proved not an antiderivative
+    }
+    return numerically_vanishes(difference) ? std::optional{Antiderivative{.value = candidate, .certainty = Certainty::numerical}}
+                                            : std::nullopt;
 }
 
 // --- the exponential case --------------------------------------------------
@@ -629,7 +690,7 @@ struct SqrtSplit {
 }
 
 // The antiderivative and its class, trying each strategy and verifying every candidate.
-[[nodiscard]] auto integrate_classified(const Expr& f, std::string_view var) -> std::pair<Result<Expr>, IntegralKind> {
+[[nodiscard]] auto integrate_classified(const Expr& f, std::string_view var) -> std::pair<Result<Antiderivative>, IntegralKind> {
     // Elementary first (the class of nimblecas.symint, itself verified by construction).
     if (const auto elementary = integrate(f, var)) {
         if (const auto ok = verified(*elementary, f, var)) {
@@ -673,9 +734,9 @@ struct SqrtSplit {
                 if (const auto ok = verified(*value, f, var)) {
                     return {*ok, kind};
                 }
-                return {make_error<Expr>(MathError::not_implemented), IntegralKind::unknown};
+                return {make_error<Antiderivative>(MathError::not_implemented), IntegralKind::unknown};
             }
-            return {std::move(value), kind};  // nonelementary / unknown, nothing to verify
+            return {make_error<Antiderivative>(value.error()), kind};  // nonelementary / unknown, no candidate
         }
     }
     // The named special functions.
@@ -684,7 +745,7 @@ struct SqrtSplit {
             return {*ok, IntegralKind::special_function};
         }
     }
-    return {make_error<Expr>(MathError::not_implemented), IntegralKind::unknown};
+    return {make_error<Antiderivative>(MathError::not_implemented), IntegralKind::unknown};
 }
 
 }  // namespace
@@ -699,9 +760,9 @@ auto solve_rde(const Expr& coefficient, const Expr& rhs, std::string_view var) -
     });
 }
 
-auto risch_integrate(const Expr& f, std::string_view var) -> Result<Expr> {
+auto risch_integrate(const Expr& f, std::string_view var) -> Result<Antiderivative> {
     if (var.empty()) {
-        return make_error<Expr>(MathError::domain_error);
+        return make_error<Antiderivative>(MathError::domain_error);
     }
     return simplify(f).and_then([&](const Expr& g) { return integrate_classified(g, var).first; });
 }
