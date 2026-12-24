@@ -1148,8 +1148,7 @@ target_sources(nimblecas_library PRIVATE src/library/library.cpp
   src/library/conversion_ratpoly.cpp
   src/library/conversion_bigratpoly.cpp
   src/library/conversion_matrix.cpp
-  src/library/conversion_bigmatrix.cpp
-  src/library/conversion_graphics.cpp)
+  src/library/conversion_bigmatrix.cpp)
 target_link_libraries(nimblecas_library
   PUBLIC nimblecas_bigmatrix nimblecas_matrix nimblecas_bigratpoly nimblecas_ratpoly nimblecas_bigrational
          nimblecas_bigint nimblecas_reader nimblecas_simplify nimblecas_symbolic nimblecas_graphics nimblecas_railway nimblecas_core
@@ -2727,7 +2726,10 @@ target_link_libraries(nimblecas_currency
 # ---- nimblecas.pricing : options/instrument pricing (trinomial trees, MC, LSM, plotting) ----
 add_library(nimblecas_pricing ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_pricing PUBLIC
-  FILE_SET CXX_MODULES FILES src/pricing/pricing.cppm)
+  FILE_SET CXX_MODULES FILES src/pricing/pricing.cppm
+  src/pricing/plots.cppm)
+target_sources(nimblecas_pricing PRIVATE src/pricing/plots.cpp)
+target_sources(nimblecas_pricing PRIVATE src/pricing/pricing.cpp)
 target_sources(nimblecas_pricing PRIVATE src/pricing/normal.cpp)
 target_link_libraries(nimblecas_pricing
   PUBLIC nimblecas_svgplot nimblecas_rng nimblecas_parallel nimblecas_simd nimblecas_core std_module
