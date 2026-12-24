@@ -5,6 +5,7 @@ module nimblecas.standard_library;
 
 import std;
 import nimblecas.library;
+import nimblecas.library.dense_matrix;
 import nimblecas.library.rational;
 import nimblecas.library.symbolic;
 import nimblecas.manifold_sde;
@@ -24,6 +25,7 @@ namespace nimblecas {
 static auto bind_manifold_sde_0(nimblecas::Library& library) -> void {
     library.add("manifold_sde", "sphere_brownian_motion", [](const std::vector<std::string>& a0) { return sphere_brownian_motion(a0); });
     library.add("manifold_sde", "sphere_decay_rate", [](const std::size_t& a0, const std::size_t& a1) { return sphere_decay_rate(a0, a1); });
+    library.add("manifold_sde", "rotation_generators", [](const std::size_t& a0) { return rotation_generators(a0); });
 }
 }  // namespace nimblecas
 namespace nimblecas {

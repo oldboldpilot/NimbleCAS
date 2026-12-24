@@ -161,6 +161,14 @@ auto layers(TestContext& t) -> void {
     t.expect(discs(library, "draw.overlay([disc(20, width = 300)], width = 50)") == std::pair{Discs{{20.0, 5.0}}, 50.0}, "what overlay says counts first");
     t.expect(!library.evaluate("draw.overlay([1])") && !library.evaluate("disc(20, breadth = 3)"), "no figure, and no such option");
 }
+// A function for each kind of argument that has a conversion. The generator leaves out what it cannot convert without a word, so
+// a change of a type can take all its functions away.
+auto each_kind(TestContext& t) -> void {
+    for (const std::string_view name : {"statbase.spd_solve", "eigensolve.schur_decomposition", "linear_systems.lyapunov", "linear_systems.make_state_space",
+                                        "linear_systems.root_distribution", "bigmatrix.to_bigmatrix", "multivariate.k_means"}) {
+        t.expect(standard_library().contains(name), std::format("{} can be called", name));
+    }
+}
 auto complete(TestContext& t) -> void {
     const auto functions = standard_library().functions();
     t.expect(functions.size() > 3000, std::format("{} forms are bound", functions.size()));
@@ -181,6 +189,7 @@ auto main() -> int {
         .test("objects", objects)
         .test("functions", functions)
         .test("layers", layers)
+        .test("each kind of argument", each_kind)
         .test("complete", complete)
         .run();
 }

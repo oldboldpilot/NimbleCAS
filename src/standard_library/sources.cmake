@@ -63,6 +63,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_dae.cpp
   src/standard_library/bind_daenl.cpp
   src/standard_library/bind_decomposition_methods.cpp
+  src/standard_library/bind_dense_solvers.cpp
   src/standard_library/bind_designs.cpp
   src/standard_library/bind_diagram.cpp
   src/standard_library/bind_diff.cpp
@@ -414,6 +415,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_daenl
   nimblecas_date_arguments
   nimblecas_decomposition_methods
+  nimblecas_dense_solvers
   nimblecas_designs
   nimblecas_diagram
   nimblecas_diff

@@ -70,6 +70,7 @@ auto bind_currency(Library& library) -> void;
 auto bind_dae(Library& library) -> void;
 auto bind_daenl(Library& library) -> void;
 auto bind_decomposition_methods(Library& library) -> void;
+auto bind_dense_solvers(Library& library) -> void;
 auto bind_designs(Library& library) -> void;
 auto bind_diagram(Library& library) -> void;
 auto bind_diff(Library& library) -> void;
@@ -410,6 +411,7 @@ auto bind_all(Library& library) -> void {
     bind_dae(library);
     bind_daenl(library);
     bind_decomposition_methods(library);
+    bind_dense_solvers(library);
     bind_designs(library);
     bind_diagram(library);
     bind_diff(library);

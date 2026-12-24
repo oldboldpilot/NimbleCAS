@@ -4,7 +4,9 @@
 module nimblecas.standard_library;
 
 import std;
+import nimblecas.dense_matrix;
 import nimblecas.library;
+import nimblecas.library.dense_matrix;
 import nimblecas.regression;
 
 namespace nimblecas {
@@ -21,6 +23,24 @@ struct Conversion<nimblecas::ContrastResult> {
     static inline auto to(const nimblecas::ContrastResult& x) -> Value { return Value{Record{Field{"estimate", Conversion<std::remove_cvref_t<decltype(x.estimate)>>::to(x.estimate)}, Field{"standard_error", Conversion<std::remove_cvref_t<decltype(x.standard_error)>>::to(x.standard_error)}, Field{"t", Conversion<std::remove_cvref_t<decltype(x.t)>>::to(x.t)}, Field{"df", Conversion<std::remove_cvref_t<decltype(x.df)>>::to(x.df)}, Field{"p_value", Conversion<std::remove_cvref_t<decltype(x.p_value)>>::to(x.p_value)}, Field{"p_value_scheffe", Conversion<std::remove_cvref_t<decltype(x.p_value_scheffe)>>::to(x.p_value_scheffe)}}}; }
 };
 template <>
+struct Conversion<nimblecas::ElasticNetFit> {
+    static inline auto to(const nimblecas::ElasticNetFit& x) -> Value { return Value{Record{Field{"intercept", Conversion<std::remove_cvref_t<decltype(x.intercept)>>::to(x.intercept)}, Field{"coefficients", Conversion<std::remove_cvref_t<decltype(x.coefficients)>>::to(x.coefficients)}, Field{"objective", Conversion<std::remove_cvref_t<decltype(x.objective)>>::to(x.objective)}, Field{"duality_gap", Conversion<std::remove_cvref_t<decltype(x.duality_gap)>>::to(x.duality_gap)}, Field{"sweeps", Conversion<std::remove_cvref_t<decltype(x.sweeps)>>::to(x.sweeps)}}}; }
+};
+template <>
+struct Conversion<nimblecas::GlmFamily> {
+    static constexpr std::string_view name = "one of gaussian, binomial, poisson, gamma, negative_binomial, as text";
+    static constexpr auto table = std::to_array<std::pair<std::string_view, nimblecas::GlmFamily>>({{"gaussian", nimblecas::GlmFamily::gaussian}, {"binomial", nimblecas::GlmFamily::binomial}, {"poisson", nimblecas::GlmFamily::poisson}, {"gamma", nimblecas::GlmFamily::gamma}, {"negative_binomial", nimblecas::GlmFamily::negative_binomial}});
+    static inline auto from(const Value& v) -> std::optional<nimblecas::GlmFamily> { return enumerator_from(v, table); }
+    static inline auto to(nimblecas::GlmFamily x) -> Value { return enumerator_to(x, table); }
+};
+template <>
+struct Conversion<nimblecas::GlmLink> {
+    static constexpr std::string_view name = "one of identity, log, logit, probit, cloglog, inverse, as text";
+    static constexpr auto table = std::to_array<std::pair<std::string_view, nimblecas::GlmLink>>({{"identity", nimblecas::GlmLink::identity}, {"log", nimblecas::GlmLink::log}, {"logit", nimblecas::GlmLink::logit}, {"probit", nimblecas::GlmLink::probit}, {"cloglog", nimblecas::GlmLink::cloglog}, {"inverse", nimblecas::GlmLink::inverse}});
+    static inline auto from(const Value& v) -> std::optional<nimblecas::GlmLink> { return enumerator_from(v, table); }
+    static inline auto to(nimblecas::GlmLink x) -> Value { return enumerator_to(x, table); }
+};
+template <>
 struct Conversion<nimblecas::PAdjust> {
     static constexpr std::string_view name = "one of bonferroni, holm, hochberg, benjamini_hochberg, benjamini_yekutieli, as text";
     static constexpr auto table = std::to_array<std::pair<std::string_view, nimblecas::PAdjust>>({{"bonferroni", nimblecas::PAdjust::bonferroni}, {"holm", nimblecas::PAdjust::holm}, {"hochberg", nimblecas::PAdjust::hochberg}, {"benjamini_hochberg", nimblecas::PAdjust::benjamini_hochberg}, {"benjamini_yekutieli", nimblecas::PAdjust::benjamini_yekutieli}});
@@ -32,13 +52,35 @@ struct Conversion<nimblecas::PairComparison> {
     static inline auto to(const nimblecas::PairComparison& x) -> Value { return Value{Record{Field{"first", Conversion<std::remove_cvref_t<decltype(x.first)>>::to(x.first)}, Field{"second", Conversion<std::remove_cvref_t<decltype(x.second)>>::to(x.second)}, Field{"difference", Conversion<std::remove_cvref_t<decltype(x.difference)>>::to(x.difference)}, Field{"standard_error", Conversion<std::remove_cvref_t<decltype(x.standard_error)>>::to(x.standard_error)}, Field{"p_value", Conversion<std::remove_cvref_t<decltype(x.p_value)>>::to(x.p_value)}, Field{"lower", Conversion<std::remove_cvref_t<decltype(x.lower)>>::to(x.lower)}, Field{"upper", Conversion<std::remove_cvref_t<decltype(x.upper)>>::to(x.upper)}}}; }
 };
 template <>
+struct Conversion<nimblecas::QuantileFit> {
+    static inline auto to(const nimblecas::QuantileFit& x) -> Value { return Value{Record{Field{"coefficients", Conversion<std::remove_cvref_t<decltype(x.coefficients)>>::to(x.coefficients)}, Field{"objective", Conversion<std::remove_cvref_t<decltype(x.objective)>>::to(x.objective)}, Field{"duality_gap", Conversion<std::remove_cvref_t<decltype(x.duality_gap)>>::to(x.duality_gap)}, Field{"iterations", Conversion<std::remove_cvref_t<decltype(x.iterations)>>::to(x.iterations)}}}; }
+};
+template <>
+struct Conversion<nimblecas::RepeatedMeasuresAnova> {
+    static inline auto to(const nimblecas::RepeatedMeasuresAnova& x) -> Value { return Value{Record{Field{"table", Conversion<std::remove_cvref_t<decltype(x.table)>>::to(x.table)}, Field{"epsilon_greenhouse_geisser", Conversion<std::remove_cvref_t<decltype(x.epsilon_greenhouse_geisser)>>::to(x.epsilon_greenhouse_geisser)}, Field{"epsilon_huynh_feldt", Conversion<std::remove_cvref_t<decltype(x.epsilon_huynh_feldt)>>::to(x.epsilon_huynh_feldt)}, Field{"p_greenhouse_geisser", Conversion<std::remove_cvref_t<decltype(x.p_greenhouse_geisser)>>::to(x.p_greenhouse_geisser)}, Field{"p_huynh_feldt", Conversion<std::remove_cvref_t<decltype(x.p_huynh_feldt)>>::to(x.p_huynh_feldt)}}}; }
+};
+template <>
+struct Conversion<nimblecas::RobustFit> {
+    static inline auto to(const nimblecas::RobustFit& x) -> Value { return Value{Record{Field{"coefficients", Conversion<std::remove_cvref_t<decltype(x.coefficients)>>::to(x.coefficients)}, Field{"standard_errors", Conversion<std::remove_cvref_t<decltype(x.standard_errors)>>::to(x.standard_errors)}, Field{"weights", Conversion<std::remove_cvref_t<decltype(x.weights)>>::to(x.weights)}, Field{"scale", Conversion<std::remove_cvref_t<decltype(x.scale)>>::to(x.scale)}, Field{"iterations", Conversion<std::remove_cvref_t<decltype(x.iterations)>>::to(x.iterations)}}}; }
+};
+template <>
+struct Conversion<nimblecas::RobustLoss> {
+    static constexpr std::string_view name = "one of huber, bisquare, as text";
+    static constexpr auto table = std::to_array<std::pair<std::string_view, nimblecas::RobustLoss>>({{"huber", nimblecas::RobustLoss::huber}, {"bisquare", nimblecas::RobustLoss::bisquare}});
+    static inline auto from(const Value& v) -> std::optional<nimblecas::RobustLoss> { return enumerator_from(v, table); }
+    static inline auto to(nimblecas::RobustLoss x) -> Value { return enumerator_to(x, table); }
+};
+template <>
 struct Conversion<nimblecas::TheilSenFit> {
     static inline auto to(const nimblecas::TheilSenFit& x) -> Value { return Value{Record{Field{"slope", Conversion<std::remove_cvref_t<decltype(x.slope)>>::to(x.slope)}, Field{"intercept", Conversion<std::remove_cvref_t<decltype(x.intercept)>>::to(x.intercept)}}}; }
 };
 }  // namespace nimblecas
 namespace nimblecas {
 static auto bind_regression_0(nimblecas::Library& library) -> void {
+    library.add("regression", "glm_separated", [](const RealMatrix& a0, const std::span<const double>& a1, const GlmFamily& a2) { return glm_separated(a0, a1, a2); });
+    library.add("regression", "glm_predict", [](const RealMatrix& a0, const std::span<const double>& a1, const GlmLink& a2) { return glm_predict(a0, a1, a2); });
     library.add("regression", "anova_one_way", [](const SampleGroups& a0) { return anova_one_way(a0); });
+    library.add("regression", "anova_repeated_measures", [](const RealMatrix& a0) { return anova_repeated_measures(a0); });
     library.add("regression", "linear_contrast", [](const SampleGroups& a0, const std::span<const double>& a1) { return linear_contrast(a0, a1); });
     library.add("regression", "adjust_p_values", [](const std::span<const double>& a0, const PAdjust& a1) { return adjust_p_values(a0, a1); });
     library.add("regression", "studentized_range_cdf", [](const double& a0, const std::size_t& a1, const double& a2) { return studentized_range_cdf(a0, a1, a2); });
@@ -49,7 +91,18 @@ static auto bind_regression_0(nimblecas::Library& library) -> void {
     library.add("regression", "dunnett", [](const SampleGroups& a0, const std::size_t& a1, const double& a2) { return dunnett(a0, a1, a2); });
     library.add("regression", "dunnett", [](const SampleGroups& a0, const std::size_t& a1) { return dunnett(a0, a1); });
     library.add("regression", "dunnett", [](const SampleGroups& a0) { return dunnett(a0); });
+    library.add("regression", "robust_regression", [](const RealMatrix& a0, const std::span<const double>& a1, const RobustLoss& a2, const double& a3) { return robust_regression(a0, a1, a2, a3); });
+    library.add("regression", "robust_regression", [](const RealMatrix& a0, const std::span<const double>& a1, const RobustLoss& a2) { return robust_regression(a0, a1, a2); });
+    library.add("regression", "quantile_regression", [](const RealMatrix& a0, const std::span<const double>& a1, const double& a2) { return quantile_regression(a0, a1, a2); });
+    library.add("regression", "least_absolute_deviations", [](const RealMatrix& a0, const std::span<const double>& a1) { return least_absolute_deviations(a0, a1); });
     library.add("regression", "theil_sen", [](const std::span<const double>& a0, const std::span<const double>& a1) { return theil_sen(a0, a1); });
+    library.add("regression", "elastic_net", [](const RealMatrix& a0, const std::span<const double>& a1, const double& a2, const double& a3, const bool& a4, const double& a5) { return elastic_net(a0, a1, a2, a3, a4, a5); });
+    library.add("regression", "elastic_net", [](const RealMatrix& a0, const std::span<const double>& a1, const double& a2, const double& a3, const bool& a4) { return elastic_net(a0, a1, a2, a3, a4); });
+    library.add("regression", "elastic_net", [](const RealMatrix& a0, const std::span<const double>& a1, const double& a2, const double& a3) { return elastic_net(a0, a1, a2, a3); });
+    library.add("regression", "elastic_net", [](const RealMatrix& a0, const std::span<const double>& a1, const double& a2) { return elastic_net(a0, a1, a2); });
+    library.add("regression", "elastic_net_lambda_max", [](const RealMatrix& a0, const std::span<const double>& a1, const double& a2, const bool& a3) { return elastic_net_lambda_max(a0, a1, a2, a3); });
+    library.add("regression", "elastic_net_lambda_max", [](const RealMatrix& a0, const std::span<const double>& a1, const double& a2) { return elastic_net_lambda_max(a0, a1, a2); });
+    library.add("regression", "elastic_net_lambda_max", [](const RealMatrix& a0, const std::span<const double>& a1) { return elastic_net_lambda_max(a0, a1); });
 }
 }  // namespace nimblecas
 namespace nimblecas {
