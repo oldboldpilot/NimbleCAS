@@ -6,6 +6,7 @@ module nimblecas.quantum_states;
 import std;
 import nimblecas.cmatrix;
 import nimblecas.core;
+import nimblecas.dense_matrix;
 import nimblecas.railway;
 import nimblecas.eigensolve;
 import nimblecas.gamma_matrices;
@@ -35,32 +36,15 @@ auto plus(StateMatrix a, const StateMatrix& b, cd factor = 1.0) -> StateMatrix {
     return a;
 }
 auto times(const StateMatrix& a, const StateMatrix& b) -> StateMatrix {
+    const DenseMatrix product = a.matrix().times(b.matrix());
     StateMatrix out(a.dimension());
-    for (std::size_t i = 0; i < a.dimension(); ++i) {
-        const auto to = out.row(i);
-        for (const auto& [k, x] : std::views::zip(std::views::iota(std::size_t{0}), a.row(i))) {
-            if (x == 0.0) {
-                continue;
-            }
-            for (auto&& [sum, y] : std::views::zip(to, b.row(k))) {
-                sum += x * y;
-            }
-        }
+    for (std::size_t i = 0; i < out.dimension(); ++i) {
+        std::ranges::copy(product.row(i), out.row(i).begin());
     }
     return out;
 }
 auto difference(const StateMatrix& a, const StateMatrix& b) -> double { return plus(a, b, -1.0).size(); }
-auto good(const StateMatrix& a) -> bool {
-    if (a.dimension() == 0) {
-        return false;
-    }
-    for (std::size_t i = 0; i < a.dimension(); ++i) {
-        if (!std::ranges::all_of(a.row(i), finite)) {
-            return false;
-        }
-    }
-    return true;
-}
+auto good(const StateMatrix& a) -> bool { return a.dimension() > 0 && a.matrix().finite(); }
 auto hermitian(const StateMatrix& a) -> bool { return good(a) && difference(a, a.adjoint()) <= tolerance * std::max(1e-300, a.size()); }
 auto sum_of_squares(std::span<const cd> v) -> double {
     return std::transform_reduce(v.begin(), v.end(), 0.0, std::plus{}, [](cd z) { return std::norm(z); });
@@ -94,51 +78,9 @@ auto spectrum_of_state(const StateMatrix& rho) -> std::optional<HermitianSpectru
     }
     return *std::move(s);
 }
-// The singular values of `a`, by rotations that make its rows orthogonal (Hestenes). Square roots of the
-// eigenvalues of A A+ would lose half of the digits.
-auto singular_values(StateMatrix a) -> Result<std::vector<double>> {
-    const std::size_t n = a.dimension();
-    // A row below 1e-16 of the whole is rounding, and has no direction that could be orthogonal.
-    double negligible = 0.0;
-    for (std::size_t i = 0; i < n; ++i) {
-        negligible += 1e-32 * sum_of_squares(a.row(i));
-    }
-    bool done = false;
-    for (int sweep = 0; sweep < 60 && !done; ++sweep) {
-        done = true;
-        for (std::size_t p = 0; p < n; ++p) {
-            for (std::size_t q = p + 1; q < n; ++q) {
-                cd overlap = 0.0;
-                for (const auto& [u, w] : std::views::zip(a.row(p), a.row(q))) {
-                    overlap += u * std::conj(w);
-                }
-                const double alpha = sum_of_squares(a.row(p));
-                const double beta = sum_of_squares(a.row(q));
-                const double size = std::abs(overlap);
-                if (std::min(alpha, beta) <= negligible || size <= 1e-15 * std::sqrt(alpha) * std::sqrt(beta)) {
-                    continue;
-                }
-                done = false;
-                const double theta = (beta - alpha) / (2 * size);
-                const double t = (theta < 0 ? -1.0 : 1.0) / (std::abs(theta) + std::hypot(theta, 1.0));
-                const double c = 1 / std::hypot(t, 1.0);
-                const cd phase = overlap / size;
-                for (auto&& [u, w] : std::views::zip(a.row(p), a.row(q))) {
-                    const cd old = u;
-                    u = c * (old - t * phase * w);
-                    w = c * (t * old + phase * w);
-                }
-            }
-        }
-    }
-    if (!done) {
-        return make_error<std::vector<double>>(MathError::not_converged);
-    }
-    std::vector<double> out;
-    for (std::size_t i = 0; i < n; ++i) {
-        out.push_back(std::sqrt(sum_of_squares(a.row(i))));
-    }
-    return out;
+// Square roots of the eigenvalues of A A+ would lose half of the digits.
+auto singular_values(const StateMatrix& a) -> Result<std::vector<double>> {
+    return jacobi_svd(a.matrix()).transform([](Svd s) { return std::move(s.values); });
 }
 auto root_of(const HermitianSpectrum& s) -> StateMatrix {
     std::vector<cd> f;
@@ -173,13 +115,7 @@ struct Generator {
     }
     // A bound for its norm as a map, for the norm of the rows.
     auto bound() const -> double {
-        const auto norm = [](const StateMatrix& a) {
-            double most = 0.0;
-            for (std::size_t i = 0; i < a.dimension(); ++i) {
-                most = std::max(most, std::transform_reduce(a.row(i).begin(), a.row(i).end(), 0.0, std::plus{}, [](cd z) { return std::abs(z); }));
-            }
-            return most;
-        };
+        const auto norm = [](const StateMatrix& a) { return a.matrix().adjoint().norm1(); };
         double sum = norm(k) + norm(k.adjoint());
         for (const auto& [l, a] : std::views::zip(jumps, adjoints)) {
             sum += norm(l) * norm(a);
@@ -204,25 +140,23 @@ auto generator(const StateMatrix& h, std::span<const StateMatrix> jumps) -> std:
 // --- StateMatrix -------------------------------------------------------------
 
 auto StateMatrix::from_rows(const std::vector<std::vector<Scalar>>& rows) -> Result<StateMatrix> {
-    if (rows.size() > largest) {
+    return rows.size() > largest ? make_error<StateMatrix>(MathError::overflow) : DenseMatrix::from_rows(rows).and_then(from_matrix);
+}
+auto StateMatrix::from_matrix(DenseMatrix matrix) -> Result<StateMatrix> {
+    if (matrix.rows() != matrix.cols() || !matrix.finite()) {
+        return domain();
+    }
+    if (matrix.rows() > largest) {
         return make_error<StateMatrix>(MathError::overflow);
     }
-    StateMatrix out(rows.size());
-    for (const auto& [i, row] : std::views::zip(std::views::iota(std::size_t{0}), rows)) {
-        if (row.size() != rows.size() || !std::ranges::all_of(row, finite)) {
-            return domain();
-        }
-        std::ranges::copy(row, out.row(i).begin());
-    }
+    return of_square(std::move(matrix));
+}
+auto StateMatrix::of_square(DenseMatrix entries) -> StateMatrix {
+    StateMatrix out;
+    out.entries_ = std::move(entries);
     return out;
 }
-auto StateMatrix::identity(std::size_t dimension) -> StateMatrix {
-    StateMatrix out(dimension);
-    for (std::size_t i = 0; i < dimension; ++i) {
-        out.set(i, i, 1.0);
-    }
-    return out;
-}
+auto StateMatrix::identity(std::size_t dimension) -> StateMatrix { return of_square(DenseMatrix::identity(dimension)); }
 auto StateMatrix::outer(std::span<const Scalar> a, std::span<const Scalar> b) -> Result<StateMatrix> {
     if (a.size() != b.size() || !std::ranges::all_of(a, finite) || !std::ranges::all_of(b, finite)) {
         return domain();
@@ -236,38 +170,20 @@ auto StateMatrix::outer(std::span<const Scalar> a, std::span<const Scalar> b) ->
     }
     return out;
 }
-auto StateMatrix::at(std::size_t i, std::size_t j) const -> Scalar {
-    return row(i)[j];
-}
-auto StateMatrix::set(std::size_t i, std::size_t j, Scalar value) -> void {
-    row(i)[j] = value;
-}
 auto StateMatrix::trace() const -> Scalar {
     Scalar sum = 0.0;
-    for (std::size_t i = 0; i < n_; ++i) {
+    for (std::size_t i = 0; i < dimension(); ++i) {
         sum += at(i, i);
     }
     return sum;
 }
-auto StateMatrix::adjoint() const -> StateMatrix {
-    StateMatrix out(n_);
-    for (std::size_t i = 0; i < n_; ++i) {
-        for (const auto& [j, x] : std::views::zip(std::views::iota(std::size_t{0}), row(i))) {
-            out.set(j, i, std::conj(x));
-        }
-    }
-    return out;
-}
-auto StateMatrix::scaled(Scalar factor) const -> StateMatrix {
-    StateMatrix out = *this;
-    for (Scalar& x : out.entries_) {
-        x *= factor;
-    }
-    return out;
-}
+auto StateMatrix::adjoint() const -> StateMatrix { return of_square(entries_.adjoint()); }
+auto StateMatrix::scaled(Scalar factor) const -> StateMatrix { return of_square(entries_.scaled(factor)); }
 auto StateMatrix::size() const -> double {
-    return std::transform_reduce(entries_.begin(), entries_.end(), 0.0, [](double a, double b) { return a < b || std::isnan(b) ? b : a; },
-                                 [](Scalar z) { return std::abs(z); });
+    return std::ranges::fold_left(entries_.entries(), 0.0, [](double most, Scalar z) {
+        const double here = std::abs(z);
+        return most < here || std::isnan(here) ? here : most;
+    });
 }
 auto add(const StateMatrix& a, const StateMatrix& b) -> Out { return a.dimension() == b.dimension() ? Out{plus(a, b)} : domain(); }
 auto multiply(const StateMatrix& a, const StateMatrix& b) -> Out { return a.dimension() == b.dimension() ? Out{times(a, b)} : domain(); }
@@ -294,12 +210,7 @@ auto hermitian_spectrum(const StateMatrix& a) -> Result<HermitianSpectrum> {
         return domain<HermitianSpectrum>();
     }
     const std::size_t n = a.dimension();
-    const StateMatrix even = plus(a, a.adjoint()).scaled(0.5);
-    DenseMatrix dense(n, n);
-    for (std::size_t i = 0; i < n; ++i) {
-        std::ranges::copy(even.row(i), dense.row(i).begin());
-    }
-    return jacobi_eigen(dense).transform([n](const EigenSpectrum& found) {
+    return jacobi_eigen(plus(a, a.adjoint()).scaled(0.5).matrix()).transform([n](const EigenSpectrum& found) {
         HermitianSpectrum out{.values = {}, .vectors = StateMatrix(n)};
         for (std::size_t j = 0; j < n; ++j) {
             const EigenPair& pair = found.pairs.at(j);
@@ -327,50 +238,7 @@ namespace {
 // The error that lindblad_steady_state may have.
 constexpr double steady_state_accuracy = 1e-7;
 
-auto largest_row_sum(const StateMatrix& a) -> double {
-    double out = 0.0;
-    for (std::size_t i = 0; i < a.dimension(); ++i) {
-        out = std::max(out, std::transform_reduce(a.row(i).begin(), a.row(i).end(), 0.0, std::plus{}, [](cd z) { return std::abs(z); }));
-    }
-    return out;
-}
-// Gauss-Jordan elimination with row exchanges; nothing when a pivot is 0.
-auto inverse(const StateMatrix& a) -> std::optional<StateMatrix> {
-    const std::size_t n = a.dimension();
-    std::vector<std::vector<cd>> rows;
-    for (std::size_t i = 0; i < n; ++i) {
-        std::vector<cd> row(a.row(i).begin(), a.row(i).end());
-        row.resize(2 * n);
-        row.at(n + i) = 1.0;
-        rows.push_back(std::move(row));
-    }
-    for (std::size_t k = 0; k < n; ++k) {
-        const auto size_at_k = [k](const std::vector<cd>& row) { return std::abs(row.at(k)); };
-        const auto best = std::ranges::max_element(rows | std::views::drop(k), {}, size_at_k);
-        std::ranges::swap(rows.at(k), *best);
-        const std::vector<cd>& head = rows.at(k);
-        const cd pivot = head.at(k);
-        if (!(std::abs(pivot) > 0)) {
-            return std::nullopt;
-        }
-        for (const auto& [i, row] : std::views::zip(std::views::iota(std::size_t{0}), rows)) {
-            const cd factor = row.at(k) / pivot;
-            if (i == k || factor == 0.0) {
-                continue;
-            }
-            for (const auto& [x, y] : std::views::zip(row, head) | std::views::drop(k)) {
-                x -= factor * y;
-            }
-        }
-    }
-    StateMatrix out(n);
-    for (const auto& [i, row] : std::views::zip(std::views::iota(std::size_t{0}), rows)) {
-        for (const auto& [j, x] : std::views::zip(std::views::iota(std::size_t{0}), row | std::views::drop(n))) {
-            out.set(i, j, x / row.at(i));
-        }
-    }
-    return out;
-}
+auto largest_row_sum(const DenseMatrix& a) -> double { return a.adjoint().norm1(); }
 
 }  // namespace
 
@@ -664,7 +532,7 @@ auto lindblad_steady_state(const StateMatrix& hamiltonian, std::span<const State
     // scale |1><1|, where |1> is the unit matrix as a vector, therefore gives a matrix that is
     // regular exactly when the steady state is unique, and that maps it to scale |1>. This keeps
     // the condition of M itself, where M+ M would square it.
-    const double norm = largest_row_sum(m);
+    const double norm = largest_row_sum(m.matrix());
     const double scale = norm > 0 ? norm / static_cast<double>(n) : 1.0;
     for (std::size_t i = 0; i < n; ++i) {
         for (std::size_t j = 0; j < n; ++j) {
@@ -673,10 +541,10 @@ auto lindblad_steady_state(const StateMatrix& hamiltonian, std::span<const State
             m.set(row, column, m.at(row, column) + scale);
         }
     }
-    const auto inverted = inverse(m);
+    const auto inverted = solve_linear(m.matrix(), DenseMatrix::identity(size));
     // The entries of M carry rounding errors, which the condition number magnifies.
     constexpr double epsilon = std::numeric_limits<double>::epsilon();
-    if (!inverted || !(epsilon * largest_row_sum(m) * largest_row_sum(*inverted) <= steady_state_accuracy)) {
+    if (!inverted || !(epsilon * largest_row_sum(m.matrix()) * largest_row_sum(*inverted) <= steady_state_accuracy)) {
         return domain();
     }
     StateMatrix rho(n);

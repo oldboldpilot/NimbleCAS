@@ -6074,12 +6074,12 @@ add_library(nimblecas_quantum_states ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_quantum_states PUBLIC
   FILE_SET CXX_MODULES FILES src/quantum_states/quantum_states.cppm)
 target_sources(nimblecas_quantum_states PRIVATE src/quantum_states/quantum_states.cpp)
-target_link_libraries(nimblecas_quantum_states PUBLIC nimblecas_railway nimblecas_core std_module
+target_link_libraries(nimblecas_quantum_states PUBLIC nimblecas_dense_matrix nimblecas_railway nimblecas_core std_module
   PRIVATE nimblecas_eigensolve nimblecas_gamma_matrices nimblecas_cmatrix nimblecas_complex nimblecas_ratpoly)
 add_executable(quantum_states_tests tests/quantum_states_tests.cpp)
-target_link_libraries(quantum_states_tests PRIVATE nimblecas_quantum_states nimblecas_testing std_module)
+target_link_libraries(quantum_states_tests PRIVATE nimblecas_quantum_states nimblecas_dense_matrix nimblecas_testing std_module)
 add_test(NAME quantum_states_tests COMMAND quantum_states_tests)
-nimblecas_add_fuzz(quantum_states)
+nimblecas_add_fuzz(quantum_states nimblecas_dense_matrix)
 # ---- nimblecas.floquet : periodic linear systems, Hill, Mathieu, periodic orbits ----
 add_library(nimblecas_floquet ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_floquet PUBLIC
