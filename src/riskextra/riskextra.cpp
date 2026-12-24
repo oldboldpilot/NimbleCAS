@@ -982,10 +982,8 @@ auto pay_per(double rate, std::int64_t nper, double pv) -> Result<double> {
         return make_error<double>(MathError::domain_error);
     }
     if (rate == 0.0) { return pv / static_cast<double>(nper); }
-    const double disc = std::pow(1.0 + rate, -static_cast<double>(nper));
-    const double denom = 1.0 - disc;
-    if (denom == 0.0) { return make_error<double>(MathError::division_by_zero); }
-    const double p = pv * rate / denom;
+    // 1 - (1 + rate)^-nper, without the digits that 1 + rate loses for a small rate.
+    const double p = pv * (rate / -std::expm1(-static_cast<double>(nper) * std::log1p(rate)));
     if (!std::isfinite(p)) { return make_error<double>(MathError::overflow); }
     return p;
 }

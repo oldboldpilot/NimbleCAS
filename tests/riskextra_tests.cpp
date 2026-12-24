@@ -211,6 +211,12 @@ auto main() -> int {
                       t.expect_that(amorlinc(1000.0, 900.0, period, 0.5, 1.0), [&](double v) { return v == (period == 0 ? 100.0 : 0.0); }, std::format("period {}", period));
                   }
               })
+        .test("pay_per at small rates",
+              [](TestContext& t) {
+                  // pv r / (1 - (1 + r)^-n) with mpmath at 40 digits.
+                  t.expect_that(pay_per(1e-8, 360, 100000.0), [](double v) { return close(v, 277.77827916696666, 1e-12); }, "1e-8 a month");
+                  t.expect_that(pay_per(1e-20, 10, 1000.0), [](double v) { return close(v, 100.0, 1e-12); }, "a rate that 1 + r loses");
+              })
         .test("linprog in any units",
               [](TestContext& t) {
                   // min -3x - 5y with x <= 4, 2y <= 12, 3x + 2y <= 18 and x + y + z = 10. The third and the
