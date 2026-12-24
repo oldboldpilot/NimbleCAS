@@ -297,6 +297,9 @@ constexpr unsigned char page_convex_gauge[] = {
 constexpr unsigned char page_core[] = {
 #embed "../../docs/reference/core.md"
 };
+constexpr unsigned char page_cosimulation[] = {
+#embed "../../docs/reference/cosimulation.md"
+};
 constexpr unsigned char page_coulomb_functions[] = {
 #embed "../../docs/reference/coulomb_functions.md"
 };
@@ -626,6 +629,9 @@ constexpr unsigned char page_homology[] = {
 };
 constexpr unsigned char page_homotopy[] = {
 #embed "../../docs/reference/homotopy.md"
+};
+constexpr unsigned char page_hybrid_automata[] = {
+#embed "../../docs/reference/hybrid_automata.md"
 };
 constexpr unsigned char page_hypercomplex[] = {
 #embed "../../docs/reference/hypercomplex.md"
@@ -1658,6 +1664,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/control_plots.md", .bytes = page_control_plots},
         {.path = "docs/reference/convex_gauge.md", .bytes = page_convex_gauge},
         {.path = "docs/reference/core.md", .bytes = page_core},
+        {.path = "docs/reference/cosimulation.md", .bytes = page_cosimulation},
         {.path = "docs/reference/coulomb_functions.md", .bytes = page_coulomb_functions},
         {.path = "docs/reference/cryptographic_protocols.md", .bytes = page_cryptographic_protocols},
         {.path = "docs/reference/csp.md", .bytes = page_csp},
@@ -1768,6 +1775,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/hmm.md", .bytes = page_hmm},
         {.path = "docs/reference/homology.md", .bytes = page_homology},
         {.path = "docs/reference/homotopy.md", .bytes = page_homotopy},
+        {.path = "docs/reference/hybrid_automata.md", .bytes = page_hybrid_automata},
         {.path = "docs/reference/hypercomplex.md", .bytes = page_hypercomplex},
         {.path = "docs/reference/hypercomplex_integers.md", .bytes = page_hypercomplex_integers},
         {.path = "docs/reference/hypercomplex_products.md", .bytes = page_hypercomplex_products},

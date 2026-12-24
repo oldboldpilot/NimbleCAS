@@ -18,6 +18,7 @@ using testing::TestSuite;
 #include "step_model.inc"
 #include "plant_step.inc"
 #include "plant_hybrid.inc"
+#include "plant_loop.inc"
 
 namespace {
 
@@ -650,6 +651,31 @@ auto main() -> int {
                   t.expect(at("m.state") == 1.0, "the event at a jump");
                   t.expect(at("twice.held") == 2 * at("copy.held"), "in the order of dependence");
                   t.expect(!model_source(event_model(), "a b").has_value(), "name");
+              })
+        .test("generated code with loops that need iteration and with delays",
+              [](TestContext& t) {
+                  // Halving the step divides the error by 16 or so, down to the tolerance of the reference.
+                  const auto reference = run(t, loop_model(), 2, 9);
+                  std::array<double, 2> worst{};
+                  auto error = worst.begin();
+                  for (const double dt : {0.01, 0.0025}) {
+                      auto m = loops_init();
+                      std::size_t row = 0;
+                      for (const double time : reference.times) {
+                          while (m.time < time - 1e-9) {
+                              t.expect(loops_advance(m, std::min(dt, time - m.time)), "advance");
+                          }
+                          for (const std::string name : {"cubic.y", "tank.y", "pipe.y", "second.y", "c.v", "d.i"}) {
+                              const auto values = column(reference, name);
+                              const auto found = std::ranges::find(loops_names, name);
+                              const double have = found == loops_names.end() ? std::nan("") : m.v.at(static_cast<std::size_t>(found - loops_names.begin()));
+                              *error = std::max(*error, std::abs(have - (row < values.size() ? values.at(row) : 0)));
+                          }
+                          ++row;
+                      }
+                      ++error;
+                  }
+                  t.expect(worst.front() < 2e-3 && worst.back() < 2e-6, std::format("errors {} and {}", worst.front(), worst.back()));
               })
         .test("generated step against the simulation",
               [](TestContext& t) {

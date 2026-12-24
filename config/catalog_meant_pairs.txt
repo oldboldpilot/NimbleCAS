@@ -69,3 +69,4 @@ matsubara_sums.matsubara_sum_exact spectral_green.matsubara_sum the exact expres
 quantum_states.StateMatrix::*matrix matrix_functions.real_matrix the entries of a state as they are; the other takes the real parts of a matrix
 mathieu_functions.complex_mathieu_ce special.mathieu_ce for complex q and real order; the other is for real q in doubles
 mathieu_functions.complex_mathieu_se special.mathieu_se for complex q and real order; the other is for real q in doubles
+cosimulation.series simulation.series the first reads the result of a co-simulation, the second a trajectory
