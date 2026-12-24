@@ -3,7 +3,7 @@
 # "to split" marks what was there when the check came (2026-12-23, BL-049) and is still to be taken apart.
 nimblecas.big_elementary nimblecas.bigfloat its functions take and give BigFloat
 nimblecas.bigfloat nimblecas.bigint the mantissa is a BigInt
-nimblecas.bigrational nimblecas.bigint to split
+nimblecas.bigrational nimblecas.bigint numerator and denominator are BigInt, as members and as results
 nimblecas.clifford_algebra nimblecas.hypercomplex.signature an algebra is made from a Signature; that interface is this one struct and imports nothing
 nimblecas.complex_expressions nimblecas.tensor_algebra.zero its functions give a Proof; that interface knows no tensors
 nimblecas.distributions nimblecas.rng to split
@@ -15,13 +15,13 @@ nimblecas.linear_systems nimblecas.bigmatrix to split
 nimblecas.linear_systems nimblecas.bigratpoly to split
 nimblecas.matrix nimblecas.ratpoly.rational the entries of the matrix are Rational
 nimblecas.polyhedra nimblecas.computational_geometry.place gives a Place; that interface is this one enumeration and imports nothing
-nimblecas.port.linear_solver nimblecas.plugin to split
+nimblecas.port.linear_solver nimblecas.plugin a port is an IPlugin
 nimblecas.ratpoly nimblecas.ratpoly.rational the coefficients are Rational; exported again for the users of polynomials
 nimblecas.simulation nimblecas.linear_systems to split
 nimblecas.simulation nimblecas.tape to split
 nimblecas.sparse_solvers nimblecas.krylov.iteration takes MatVec and gives IterativeResult; that interface is these two types and imports nothing
 nimblecas.taskdag_sgee nimblecas.memo_dist to split
 nimblecas.taskdag_sgee nimblecas.taskdag_sched to split
-nimblecas.tensor_algebra nimblecas.tensor to split
+nimblecas.tensor_algebra nimblecas.tensor.metric its functions take a Metric; that interface is the type and its arrays
 nimblecas.thermodynamics nimblecas.symbolic its functions take and give Expr
-nimblecas.widefloat nimblecas.fixed_integer to split
+nimblecas.widefloat nimblecas.fixed_integer the fraction is a FixedInteger member, and the operations on it are inlined

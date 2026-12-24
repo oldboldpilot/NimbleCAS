@@ -1827,7 +1827,8 @@ target_link_libraries(nimblecas_limits
 # ---- nimblecas.tensor : tensor calculus / differential geometry (§7, extends 7.19) ----
 add_library(nimblecas_tensor ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_tensor PUBLIC
-  FILE_SET CXX_MODULES FILES src/tensor/tensor.cppm)
+  FILE_SET CXX_MODULES FILES src/tensor/tensor.cppm
+  src/tensor/metric.cppm)
 target_sources(nimblecas_tensor PRIVATE src/tensor/tensor.cpp)
 target_link_libraries(nimblecas_tensor
   PUBLIC nimblecas_diff nimblecas_simplify nimblecas_symbolic nimblecas_railway nimblecas_core std_module)
