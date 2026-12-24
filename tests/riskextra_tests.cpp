@@ -204,6 +204,52 @@ auto main() -> int {
                                 "two assets of equal return");
                   t.expect(constrained_efficient_portfolio(cov, mu, 0.11, box) == std::unexpected(nimblecas::MathError::domain_error), "another return than theirs");
               })
+        .test("amorlinc writes off no more than cost less salvage",
+              [](TestContext& t) {
+                  // 100 to write off at 500 a year: all of it in the first year, and nothing after.
+                  for (std::int64_t period = 0; period < 4; ++period) {
+                      t.expect_that(amorlinc(1000.0, 900.0, period, 0.5, 1.0), [&](double v) { return v == (period == 0 ? 100.0 : 0.0); }, std::format("period {}", period));
+                  }
+              })
+        .test("pay_per at small rates",
+              [](TestContext& t) {
+                  // pv r / (1 - (1 + r)^-n) with mpmath at 40 digits.
+                  t.expect_that(pay_per(1e-8, 360, 100000.0), [](double v) { return close(v, 277.77827916696666, 1e-12); }, "1e-8 a month");
+                  t.expect_that(pay_per(1e-20, 10, 1000.0), [](double v) { return close(v, 100.0, 1e-12); }, "a rate that 1 + r loses");
+              })
+        .test("pay_odd compounded at small rates",
+              [](TestContext& t) {
+                  // pv ((1 + r)^f - 1) with mpmath at 40 digits.
+                  t.expect_that(pay_odd(1e-9, 1.5, 1e6, false), [](double v) { return close(v, 0.0015000000003750001, 1e-17); }, "one and a half periods at 1e-9");
+              })
+        .test("amortize keeps its balances over many payments",
+              [](TestContext& t) {
+                  // Before the last payment P what is owed is P/(1 + r), so here a third: P = 1/2 but for
+                  // 1.5^-148. A rounding error in an early balance would grow by 1.5 in every period.
+                  t.expect_that(amortize(0.5, 148, 1.0),
+                                [](const AmortSchedule& s) {
+                                    bool split = true;
+                                    for (std::size_t k = 0; k < 148; ++k) { split = split && close(s.interest.at(k) + s.principal.at(k), s.payment, 1e-15); }
+                                    return split && close(s.balance.at(146), 1.0 / 3.0, 1e-15) && s.balance.at(147) == 0.0 &&
+                                           close(std::ranges::fold_left(s.principal, 0.0, std::plus{}), 1.0, 1e-14);
+                                },
+                                "148 payments at one half");
+              })
+        .test("weighted covariance with a small decay",
+              [](TestContext& t) {
+                  const std::array<double, 3> x{1.0, 2.0, 4.0};
+                  const std::array<double, 3> y{3.0, 5.0, -1.0};
+                  // The definition with mpmath at 40 digits. For a decay near 0 only the newest pair and
+                  // the one before count: (4 - 2)(-1 - 5)/2 = -6.
+                  t.expect_that(ew_cov(x, y, 1e-9), [](double v) { return close(v, -6.0, 1e-14); }, "decay 1e-9");
+                  t.expect_that(ew_cov(x, y, 1e-17), [](double v) { return close(v, -6.0, 1e-14); }, "decay 1e-17");
+              })
+        .test("a matrix that is not symmetric is no covariance",
+              [](TestContext& t) {
+                  const std::vector<std::vector<double>> skew{{1.0, 0.9}, {0.1, 1.0}};
+                  t.expect(simulate_correlated_returns(std::array{0.0, 0.0}, skew, 5, 1) == std::unexpected(nimblecas::MathError::domain_error), "simulation");
+                  t.expect(constrained_min_variance(skew, std::array{1.0, 1.0}) == std::unexpected(nimblecas::MathError::domain_error), "least variance");
+              })
         .test("linprog in any units",
               [](TestContext& t) {
                   // min -3x - 5y with x <= 4, 2y <= 12, 3x + 2y <= 18 and x + y + z = 10. The third and the

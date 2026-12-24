@@ -36,6 +36,17 @@ constexpr std::int64_t kMaxPeriods = 100'000; // amortisation period cap
     return true;
 }
 
+// A square matrix of finite entries that is symmetric but for rounding.
+[[nodiscard]] auto is_covariance(std::span<const std::vector<double>> m) -> bool {
+    if (!is_square_finite(m)) { return false; }
+    for (std::size_t i = 0; i < m.size(); ++i) {
+        for (std::size_t j = 0; j < i; ++j) {
+            if (std::abs(m[i][j] - m[j][i]) > 1e-9 * (std::abs(m[i][j]) + std::abs(m[j][i]))) { return false; }
+        }
+    }
+    return true;
+}
+
 // --- lower Cholesky (robust relative pivot floor; rejects non-PD/non-finite) -
 // Matches the honesty contract of the analytics Cholesky: refuses a positive-SEMI-definite
 // (collinear) matrix whose Schur pivot is a tiny positive float, and refuses a NaN pivot.
@@ -424,7 +435,7 @@ struct LinCon {
                                 const std::vector<LinCon>& eqs, std::span<const double> upper,
                                 std::span<const double> lower)
     -> Result<std::vector<double>> {
-    if (!is_square_finite(cov)) { return make_error<std::vector<double>>(MathError::domain_error); }
+    if (!is_covariance(cov)) { return make_error<std::vector<double>>(MathError::domain_error); }
     const std::size_t n = cov.size();
     if (n > kMaxQpDim || upper.size() != n || (!lower.empty() && lower.size() != n)) {
         return make_error<std::vector<double>>(MathError::domain_error);
@@ -589,26 +600,33 @@ auto ew_cov(std::span<const double> x, std::span<const double> y, double lambda)
     if (n < 2 || y.size() != n || !(lambda > 0.0 && lambda <= 1.0)) {
         return make_error<double>(MathError::domain_error);
     }
-    auto mx = ew_mean(x, lambda);
-    auto my = ew_mean(y, lambda);
-    if (!mx || !my) { return make_error<double>(MathError::domain_error); }
-    double w1 = 0.0;   // sum of weights
-    double w2 = 0.0;   // sum of squared weights
+    // From the newest pair to the oldest, with the means of the ones before (Welford). A small lambda
+    // leaves almost all the weight on the newest pair: the deviations from the final means and
+    // W1 - W2/W1 would be differences of nearly equal numbers.
+    double w1 = 0.0;     // sum of weights
+    double cross = 0.0;  // sum of w_i w_j over i < j, which is (W1^2 - W2)/2
     double acc = 0.0;
+    double mean_x = 0.0;
+    double mean_y = 0.0;
     double w = 1.0;
     for (std::size_t k = 0; k < n; ++k) {
         const std::size_t t = n - 1 - k;
         if (!std::isfinite(x[t]) || !std::isfinite(y[t])) {
             return make_error<double>(MathError::domain_error);
         }
-        acc += w * (x[t] - *mx) * (y[t] - *my);
+        const double before = w1;
         w1 += w;
-        w2 += w * w;
+        cross += w * before;
+        const double dx = x[t] - mean_x;
+        const double dy = y[t] - mean_y;
+        acc += w * (before / w1) * dx * dy;
+        mean_x += dx * (w / w1);
+        mean_y += dy * (w / w1);
         w *= lambda;
     }
-    // Unbiased reliability-weights denominator; == n-1 when every weight is 1 (lambda == 1),
-    // so the estimator reduces to the ordinary sample covariance in that limit.
-    const double denom = w1 - w2 / w1;
+    // W1 - W2/W1, the unbiased denominator for reliability weights; n - 1 when every weight is 1, so
+    // the estimator is then the ordinary sample covariance.
+    const double denom = 2.0 * cross / w1;
     if (!(denom > 0.0)) { return make_error<double>(MathError::division_by_zero); }
     const double c = acc / denom;
     if (!std::isfinite(c)) { return make_error<double>(MathError::overflow); }
@@ -645,7 +663,7 @@ auto simulate_correlated_returns(std::span<const double> mean,
                                  std::span<const std::vector<double>> cov, std::size_t n,
                                  std::uint64_t seed)
     -> Result<std::vector<std::vector<double>>> {
-    if (!is_square_finite(cov)) {
+    if (!is_covariance(cov)) {
         return make_error<std::vector<std::vector<double>>>(MathError::domain_error);
     }
     const std::size_t d = cov.size();
@@ -902,8 +920,9 @@ auto amorlinc(double cost, double salvage, std::int64_t period, double rate,
     }
     const double one_rate = cost * rate;                 // full-period depreciation
     const double cost_delta = cost - salvage;            // total depreciable base
-    const double f0 = first_period_fraction * rate * cost;  // prorated first period
-    if (one_rate <= 0.0) { return make_error<double>(MathError::domain_error); }
+    // The prorated first period, but no more than there is to write off.
+    const double f0 = std::min(first_period_fraction * rate * cost, cost_delta);
+    if (!(one_rate > 0.0) || !std::isfinite(one_rate)) { return make_error<double>(MathError::domain_error); }
     const double full = (cost - salvage - f0) / one_rate;
     if (!std::isfinite(full)) {
         // Individually-finite hostile inputs can overflow `one_rate`/`f0` to +inf, making
@@ -981,10 +1000,8 @@ auto pay_per(double rate, std::int64_t nper, double pv) -> Result<double> {
         return make_error<double>(MathError::domain_error);
     }
     if (rate == 0.0) { return pv / static_cast<double>(nper); }
-    const double disc = std::pow(1.0 + rate, -static_cast<double>(nper));
-    const double denom = 1.0 - disc;
-    if (denom == 0.0) { return make_error<double>(MathError::division_by_zero); }
-    const double p = pv * rate / denom;
+    // 1 - (1 + rate)^-nper, without the digits that 1 + rate loses for a small rate.
+    const double p = pv * (rate / -std::expm1(-static_cast<double>(nper) * std::log1p(rate)));
     if (!std::isfinite(p)) { return make_error<double>(MathError::overflow); }
     return p;
 }
@@ -995,7 +1012,7 @@ auto pay_odd(double rate, double odd_period_fraction, double pv, bool simple) ->
         return make_error<double>(MathError::domain_error);
     }
     const double factor = simple ? rate * odd_period_fraction
-                                 : std::pow(1.0 + rate, odd_period_fraction) - 1.0;
+                                 : std::expm1(odd_period_fraction * std::log1p(rate));
     const double interest = pv * factor;
     if (!std::isfinite(interest)) { return make_error<double>(MathError::overflow); }
     return interest;
@@ -1013,24 +1030,27 @@ auto amortize(double rate, std::int64_t nper, double principal) -> Result<AmortS
         principal <= 0.0 || rate <= -1.0) {
         return make_error<AmortSchedule>(MathError::domain_error);
     }
-    auto pmt = pay_per(rate, nper, principal);
-    if (!pmt) { return make_error<AmortSchedule>(pmt.error()); }
-    AmortSchedule sch;
-    sch.payment = *pmt;
-    sch.interest.reserve(static_cast<std::size_t>(nper));
-    sch.principal.reserve(static_cast<std::size_t>(nper));
-    sch.balance.reserve(static_cast<std::size_t>(nper));
-    double bal = principal;
-    for (std::int64_t p = 0; p < nper; ++p) {
-        const double interest = bal * rate;
-        double princ = *pmt - interest;
-        if (p == nper - 1) { princ = bal; }  // absorb residual round-off into the last payment
-        bal -= princ;
-        sch.interest.push_back(interest);
-        sch.principal.push_back(princ);
-        sch.balance.push_back(bal);
-    }
-    return sch;
+    return pay_per(rate, nper, principal).and_then([&](double payment) -> Result<AmortSchedule> {
+        AmortSchedule sch{.payment = payment, .interest = {}, .principal = {}, .balance = {}};
+        const double growth = std::log1p(rate);
+        // What is owed with k payments left is their value now. Taking each payment off the balance
+        // instead would multiply every rounding error by 1 + rate in each of the periods after it.
+        const auto owed = [&](std::int64_t k) {
+            const auto left = static_cast<double>(k);
+            return rate == 0.0 ? payment * left : payment * (-std::expm1(-left * growth) / rate);
+        };
+        double balance = principal;
+        for (std::int64_t left = nper; left > 0; --left) {
+            sch.interest.push_back(balance * rate);
+            sch.principal.push_back(payment * std::exp(-static_cast<double>(left) * growth));
+            balance = owed(left - 1);
+            sch.balance.push_back(balance);
+            if (!std::isfinite(balance) || !std::isfinite(sch.principal.back())) {
+                return make_error<AmortSchedule>(MathError::overflow);
+            }
+        }
+        return sch;
+    });
 }
 
 }  // namespace nimblecas::riskextra
