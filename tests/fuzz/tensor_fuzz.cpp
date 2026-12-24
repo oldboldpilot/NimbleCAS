@@ -11,6 +11,7 @@ import nimblecas.bigrational;
 import nimblecas.diff;
 import nimblecas.fuzz;
 import nimblecas.fuzz_exact.symbolic;
+import nimblecas.fuzz_exact.values;
 import nimblecas.symbolic;
 import nimblecas.tensor;
 

@@ -15,6 +15,7 @@ import nimblecas.fuzz;
 import nimblecas.fuzz_exact.matrix;
 import nimblecas.fuzz_exact.ratpoly;
 import nimblecas.fuzz_exact.symbolic;
+import nimblecas.fuzz_exact.values;
 import nimblecas.quaternion;
 import nimblecas.ratpoly;
 import nimblecas.symbolic;

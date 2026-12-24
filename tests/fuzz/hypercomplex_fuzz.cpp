@@ -17,6 +17,7 @@ import nimblecas.hypercomplex;
 import nimblecas.fuzz;
 import nimblecas.fuzz_exact.ratpoly;
 import nimblecas.fuzz_exact.symbolic;
+import nimblecas.fuzz_exact.values;
 
 using namespace nimblecas;
 

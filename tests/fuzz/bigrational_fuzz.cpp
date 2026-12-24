@@ -11,6 +11,7 @@ import nimblecas.bigrational;
 import nimblecas.fuzz;
 import nimblecas.fuzz_exact.bigrational;
 import nimblecas.fuzz_exact.symbolic;
+import nimblecas.fuzz_exact.values;
 
 using namespace nimblecas;
 

@@ -14,6 +14,7 @@ import nimblecas.clifford_algebra;
 import nimblecas.fuzz;
 import nimblecas.fuzz_exact.ratpoly;
 import nimblecas.fuzz_exact.symbolic;
+import nimblecas.fuzz_exact.values;
 import nimblecas.hypercomplex;
 import nimblecas.ratpoly;
 import nimblecas.symbolic;

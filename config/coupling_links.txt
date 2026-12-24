@@ -13,7 +13,6 @@ nimblecas.clifford_algebra nimblecas.symbolic to split
 nimblecas.complex_expressions nimblecas.tensor_algebra.zero its functions give a Proof; that interface knows no tensors
 nimblecas.distributions nimblecas.rng to split
 nimblecas.finance nimblecas.bigdecimal to split
-nimblecas.fuzz_exact.symbolic nimblecas.bigrational to split
 nimblecas.fuzz_graphs nimblecas.railway to split
 nimblecas.library.bigrational nimblecas.bigrational the part exists to convert this type; only those who convert it import the part
 nimblecas.linear_systems nimblecas.bigmatrix to split

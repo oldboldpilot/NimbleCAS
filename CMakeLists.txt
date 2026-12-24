@@ -4410,12 +4410,14 @@ target_sources(nimblecas_fuzz_exact PUBLIC
   tests/fuzz/exact_bigratpoly.cppm
   tests/fuzz/exact_matrix.cppm
   tests/fuzz/exact_symbolic.cppm
+  tests/fuzz/exact_values.cppm
   tests/fuzz/exact_bigmatrix.cppm)
 target_sources(nimblecas_fuzz_exact PRIVATE tests/fuzz/exact.cpp
   tests/fuzz/exact_bigrational.cpp
   tests/fuzz/exact_ratpoly.cpp
   tests/fuzz/exact_matrix.cpp
   tests/fuzz/exact_symbolic.cpp
+  tests/fuzz/exact_values.cpp
   tests/fuzz/exact_bigmatrix.cpp)
 target_link_libraries(nimblecas_fuzz_exact
   PUBLIC nimblecas_fuzz nimblecas_bigmatrix nimblecas_matrix nimblecas_bigratpoly nimblecas_ratpoly

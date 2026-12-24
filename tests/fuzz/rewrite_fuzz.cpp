@@ -22,6 +22,7 @@ import nimblecas.evalnum;
 import nimblecas.complex_expressions;
 import nimblecas.fuzz;
 import nimblecas.fuzz_exact.symbolic;
+import nimblecas.fuzz_exact.values;
 
 using namespace nimblecas;
 
