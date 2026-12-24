@@ -188,6 +188,22 @@ auto main() -> int {
                                 [](const std::vector<double>& w) { return close(w.at(0), -0.5, 1e-9) && close(w.at(1), 1.5, 1e-9); },
                                 "a box that allows only a short position");
               })
+        .test("portfolios whose assets all return the same",
+              [](TestContext& t) {
+                  t.expect_that(constrained_efficient_portfolio(std::vector<std::vector<double>>{{0.04}}, std::array{0.07}, 0.07, std::array{1.0}),
+                                [](const FrontierPoint& p) { return close(p.weights.at(0), 1.0, 1e-12) && close(p.risk, 0.2, 1e-12) && close(p.ret, 0.07, 1e-12); },
+                                "one asset");
+                  // Only the variance decides: 0.08/0.11 = 8/11 of the first.
+                  const std::vector<std::vector<double>> cov{{0.04, 0.01}, {0.01, 0.09}};
+                  const std::array<double, 2> mu{0.1, 0.1};
+                  const std::array<double, 2> box{1.0, 1.0};
+                  t.expect_that(constrained_frontier(cov, mu, 3, box),
+                                [](const std::vector<FrontierPoint>& f) {
+                                    return f.size() == 3 && std::ranges::all_of(f, [](const FrontierPoint& p) { return close(p.weights.at(0), 8.0 / 11.0, 1e-9); });
+                                },
+                                "two assets of equal return");
+                  t.expect(constrained_efficient_portfolio(cov, mu, 0.11, box) == std::unexpected(nimblecas::MathError::domain_error), "another return than theirs");
+              })
         .test("linprog in any units",
               [](TestContext& t) {
                   // min -3x - 5y with x <= 4, 2y <= 12, 3x + 2y <= 18 and x + y + z = 10. The third and the
