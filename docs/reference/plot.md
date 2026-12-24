@@ -90,6 +90,8 @@ in space are in [`nimblecas.space_plot`](space_plot.md). A `Grid` is a table of 
 | `linear_ticks(lo, hi, target)` | Tick values with steps of 1, 2, 2.5 or 5 times a power of ten. The first tick is at or below `lo`, the last at or above `hi`. `target` (default 6) is the about number of ticks, from 2 to 100. Refused unless `lo < hi`, both are at most 1e300 in magnitude, and they differ by at least 1e-9 of the larger magnitude (and by at least 1e-300). |
 | `log_ticks(lo, hi, target)` | Powers of ten covering `[lo, hi]`, thinned to about `target` (2 to 100). Within less than one decade the ticks are the positive linear ones. Refused unless `lo < hi` and both lie in [1e-300, 1e300]. |
 | `date_ticks(lo, hi, target)` | Calendar ticks inside `[lo, hi]` for values in days since 1970-01-01: years, months, days, hours or minutes. Refused for a span under one minute, or for dates outside the years -9999 to 9999. |
+| `day_number(date)` | The days since 1970-01-01 at `"2026-12-23"`, `"2026-12-23 18:30"` or `"2026-12-23 18:30:15"`, for an axis of dates. `domain_error` for a day that is none, `syntax_error` for other text. |
+| `day_numbers(dates)` | The same for a list of dates. |
 | `colormap(name, t)` | The colour at `t` (clamped to 0 to 1) of the named map: `viridis`, `magma`, `inferno`, `plasma`, `rdbu` (diverging), `gray` or `hsv` (cyclic). |
 | `domain_color(value)` | The colour for domain colouring: hue for the argument, brightness rising through each doubling of the modulus, dark near 0 and pale for large values; grey for what is not finite. |
 | `series_color(index)` | The colour of the series with that index, from the Okabe-Ito palette, repeating. |
@@ -97,7 +99,7 @@ in space are in [`nimblecas.space_plot`](space_plot.md). A `Grid` is a table of 
 | `box_stats(values)` | Quartiles by linear interpolation between order statistics, and the outliers. |
 | `sample_function(f, a, b, options)` | The graph of `f` over `[a, b]` as pieces that may be drawn as polylines. |
 | `sample_grid(f, x0, x1, y0, y1, columns, rows)` | The values of `f` at `columns` by `rows` points of a rectangle. |
-| `contour_lines(grid, level)` | Marching squares: the line pieces where the grid crosses `level`. |
+| `contour_lines(grid, level)` | Marching squares: the line pieces where the grid crosses `level`. A value that differs from the level by rounding alone (1e-12 of the differences to the points around it) counts as on it, so the lines do not depend on the last bits. A piece without length is left out. |
 
 Binning rules: Sturges gives `ceil(log2 n) + 1` bins. Scott gives a width of `3.49 s n^(-1/3)`.
 Freedman-Diaconis gives a width of `2 IQR n^(-1/3)`, where IQR is the interquartile range (the
