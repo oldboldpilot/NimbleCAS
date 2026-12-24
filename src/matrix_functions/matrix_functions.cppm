@@ -24,7 +24,6 @@ import std;
 import nimblecas.core;
 import nimblecas.ratpoly.rational;
 import nimblecas.matrix;
-import nimblecas.symbolic;
 
 export namespace nimblecas {
 
@@ -49,6 +48,9 @@ struct SpectralComponent {
 
 // The components of a square rational matrix. The projectors sum to the identity.
 [[nodiscard]] auto spectral_decomposition(const Matrix& a) -> Result<std::vector<SpectralComponent>>;
+// N^j P / j! for j below the index of the component: the matrices that belong to the derivatives of a function there.
+// domain_error for an index above the size, which no component has.
+[[nodiscard]] auto nilpotent_powers(const SpectralComponent& c) -> Result<std::vector<Matrix>>;
 
 // The time factor of one term of exp(tA). With w = sqrt(|beta|):
 //   plain    1
@@ -89,20 +91,6 @@ struct ExponentialForm {
 [[nodiscard]] auto value_at_zero(const ExponentialForm& f) -> Result<Matrix>;
 // The value at t in double precision, row-major.
 [[nodiscard]] auto evaluate_form(const ExponentialForm& f, double t) -> Result<std::vector<double>>;
-// The entries as expressions in the symbol `t`, using exp, cos, sin, cosh and sinh.
-[[nodiscard]] auto form_to_expr(const ExponentialForm& f, const std::string& t)
-    -> Result<std::vector<std::vector<Expr>>>;
-
-// f^(order)(point) as an expression.
-using SymbolicDerivatives =
-    std::function<Result<Expr>(std::size_t order, const Expr& point)>;
-
-// f(A) by Hermite interpolation on the spectrum: the sum over components of
-// f^(j)(lambda) N^j / j!. `f` is assumed analytic at the eigenvalues. Rational and real quadratic
-// eigenvalues (written with sqrt(beta) = beta^(1/2)); a complex pair is not_implemented, since
-// Expr has no imaginary unit.
-[[nodiscard]] auto primary_matrix_function(const Matrix& a, const SymbolicDerivatives& f)
-    -> Result<std::vector<std::vector<Expr>>>;
 
 // --- Dense complex matrices ----------------------------------------------------
 

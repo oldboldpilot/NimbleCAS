@@ -10,13 +10,11 @@ import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.symbolic;
 import nimblecas.simplify;
+import nimblecas.evalnum;
 import nimblecas.reader;
 import nimblecas.library.bigrational;
 import nimblecas.library.graphics;
 import nimblecas.library.symbolic;
-import nimblecas.bigmatrix;
-import nimblecas.matrix;
-import nimblecas.ratpoly.rational;
 
 namespace nimblecas {
 
@@ -54,12 +52,12 @@ public:
             quoted_ = true;
             return false;
         }
-        if (c == '(' || c == '[') {
-            open_.push_back(c == '(' ? ')' : ']');
+        if (c == '(' || c == '[' || c == '{') {
+            open_.push_back(c == '(' ? ')' : c == '[' ? ']' : '}');
             deepest_ = std::max(deepest_, open_.size());
             return false;
         }
-        if (c == ')' || c == ']') {
+        if (c == ')' || c == ']' || c == '}') {
             broken_ = broken_ || open_.empty() || open_.back() != c;
             if (!open_.empty()) {
                 open_.pop_back();
@@ -112,6 +110,43 @@ auto inside(std::string_view text, char open) -> std::optional<std::string_view>
         }
     }
     return scan.balanced() && position == text.size() ? std::optional{text.substr(1, text.size() - 2)} : std::nullopt;
+}
+
+// "name = value" or "name: value" as its two parts; nullopt when the text does not begin like that.
+auto split_name(std::string_view source, char sign) -> std::optional<std::pair<std::string, std::string_view>> {
+    const auto text = trim(source);
+    const auto length = static_cast<std::size_t>(std::ranges::distance(text | std::views::take_while([](char c) { return is_name_char(c) && c != '.'; })));
+    const auto rest = trim(text.substr(length));
+    if (length == 0 || is_digit(text.front()) || !rest.starts_with(sign) || rest.substr(1).starts_with('=')) {
+        return std::nullopt;
+    }
+    return std::pair{std::string{text.substr(0, length)}, trim(rest.substr(1))};
+}
+
+// A record from the items between its braces, each value read by `read`.
+template <class Read>
+auto read_record(std::string_view body, const Read& read) -> CallResult<Value> {
+    const auto items = split_items(body);
+    if (!items) {
+        return failure(MathError::syntax_error, "brackets or quotes do not match");
+    }
+    return try_transform(*items,
+                         [&](std::string_view item) -> CallResult<Field> {
+                             const auto parts = split_name(item, ':');
+                             if (!parts) {
+                                 return failure(MathError::syntax_error, std::format("a record has items such as name: value, not \"{}\"", trim(item).substr(0, 80)));
+                             }
+                             return read(parts->second).transform([&](Value v) { return Field{parts->first, std::move(v)}; });
+                         })
+        .and_then([](Record fields) -> CallResult<Value> {
+            std::set<std::string_view> names;
+            for (const Field& f : fields) {
+                if (!names.insert(f.name).second) {
+                    return failure(MathError::syntax_error, std::format("{} is given twice", f.name));
+                }
+            }
+            return Value{std::move(fields)};
+        });
 }
 
 auto unquote(std::string_view text) -> std::optional<std::string> {
@@ -266,6 +301,9 @@ auto read_value(std::string_view source, int depth) -> CallResult<Value> {
         }
         return Value{std::move(out)};
     }
+    if (const auto body = inside(text, '{')) {
+        return read_record(*body, [&](std::string_view item) { return read_value(item, depth + 1); });
+    }
     return read_expression(text).transform([](const Expr& e) { return Conversion<Expr>::to(e); });
 }
 
@@ -275,6 +313,7 @@ auto print_double(double x) -> std::string { return std::format("{}", x); }
 
 // --- Values ------------------------------------------------------------------
 
+auto NamedArguments::operator==(const NamedArguments& other) const -> bool { return fields == other.fields; }
 auto Value::holds() const noexcept -> ValueKind {
     return std::visit(
         []<class T>(const T& x) -> ValueKind {
@@ -303,6 +342,7 @@ auto Value::operator==(const Value& other) const -> bool {
         case ValueKind::list: return std::get<List>(storage_) == std::get<List>(other.storage_);
         case ValueKind::record: return std::get<Record>(storage_) == std::get<Record>(other.storage_);
         case ValueKind::graphic: return same(std::type_identity<Graphic>{});
+        case ValueKind::named: return same(std::type_identity<NamedArguments>{});
     }
     return false;
 }
@@ -319,6 +359,7 @@ auto Value::kind() const -> std::string_view {
         case ValueKind::list: return "a list";
         case ValueKind::record: return "a record";
         case ValueKind::graphic: return "a graphic";
+        case ValueKind::named: return "arguments by name";
     }
     return "nothing";
 }
@@ -358,6 +399,8 @@ auto Value::to_string() const -> std::string {
                 return "[" + joined(x, [](const Value& v) { return v.to_string(); }) + "]";
             } else if constexpr (std::same_as<T, Record>) {
                 return "{" + joined(x, [](const Field& f) { return f.name + ": " + f.value.to_string(); }) + "}";
+            } else if constexpr (std::same_as<T, NamedArguments>) {
+                return joined(x.fields, [](const Field& f) { return f.name + " = " + f.value.to_string(); });
             } else {
                 return foreign();
             }
@@ -400,6 +443,180 @@ auto Conversion<std::complex<double>>::from(const Value& v) -> std::optional<std
                                        : std::nullopt;
 }
 
+// --- Structs of public data --------------------------------------------------
+
+namespace {
+
+// The spelling of the members.
+auto american(std::string name) -> std::string {
+    const auto at = name.find("colour");
+    return at == std::string::npos ? name : name.replace(at, 6, "color");
+}
+
+// Named values with x_range = [a, b] as x_min and x_max, where `members` has these.
+auto settled(const Record& given, std::span<const std::string_view> members) -> Record {
+    Record out;
+    for (const Field& f : given) {
+        const std::string name = american(f.name);
+        const auto pair = f.value.get<List>();
+        if (name.ends_with("_range") && !std::ranges::contains(members, std::string_view{name}) && pair && pair->size() == 2) {
+            const std::string stem = name.substr(0, name.size() - 5);
+            out.push_back({stem + "min", pair->front()});
+            out.push_back({stem + "max", pair->back()});
+        } else {
+            out.push_back({name, f.value});
+        }
+    }
+    return out;
+}
+
+auto listed(std::span<const std::string_view> names) -> std::string {
+    std::string out;
+    for (const std::string_view name : names) {
+        out += (out.empty() ? "" : ", ") + std::string{name};
+    }
+    return out;
+}
+
+}  // namespace
+
+auto member_value(const Value& v, std::string_view name) -> std::optional<Value> {
+    const auto named = v.get<NamedArguments>();
+    const auto fields = named ? std::optional{named->fields} : v.get<Record>();
+    if (!fields) {
+        return std::nullopt;
+    }
+    const auto found = std::ranges::find(*fields, name, &Field::name);
+    return found == fields->end() ? std::nullopt : std::optional{found->value};
+}
+auto has_member(const Value& v, std::string_view name) -> bool {
+    const auto fields = v.get<Record>();
+    return fields && std::ranges::contains(*fields, name, &Field::name);
+}
+auto has_only_members(const Value& v, std::initializer_list<std::string_view> names) -> bool {
+    const auto fields = v.get<Record>();
+    return fields && std::ranges::all_of(*fields, [&](const Field& f) { return std::ranges::contains(names, std::string_view{f.name}); });
+}
+
+MemberReader::MemberReader(const Value& v, std::span<const std::string_view> members, bool flat) {
+    const auto named = v.get<NamedArguments>();
+    if (const auto record = named ? std::optional{named->fields} : v.get<Record>()) {
+        by_name_ = true;
+        fields_ = settled(*record, members);
+        std::set<std::string_view> seen;
+        for (const Field& f : fields_) {
+            if (!std::ranges::contains(members, std::string_view{f.name})) {
+                note(std::format("there is no {} among {}", f.name, listed(members)));
+            } else if (!seen.insert(f.name).second) {
+                note(std::format("{} is given twice", f.name));
+            }
+        }
+    } else if (auto items = v.get<List>()) {
+        items_ = std::move(*items);
+        if (items_.size() > members.size() || (flat && items_.size() != members.size())) {
+            note(std::format("a list of {}{} values is needed here: {}", flat ? "" : "at most ", members.size(), listed(members)));
+        }
+    } else if (Conversion<std::string>::from(v)) {
+        items_.push_back(v);
+    } else {
+        note(std::format("a record or list of {} is needed here, not {}", listed(members), v.kind()));
+    }
+}
+
+auto MemberReader::next(std::string_view name, bool needed) -> std::optional<std::reference_wrapper<const Value>> {
+    if (by_name_) {
+        const auto found = std::ranges::find(fields_, name, &Field::name);
+        if (found != fields_.end()) {
+            return std::cref(found->value);
+        }
+    } else if (used_ < items_.size()) {
+        return std::cref(items_.at(used_++));
+    }
+    if (needed) {
+        note(std::format("{} is missing", name));
+    }
+    return std::nullopt;
+}
+
+auto MemberReader::note(std::string problem) -> void {
+    if (problem_.empty()) {
+        problem_ = std::move(problem);
+    }
+}
+
+CallReader::CallReader(std::span<const Value> given, std::span<const std::string_view> parameters, std::size_t needed)
+    : places_(given), parameters_(parameters), needed_(needed), known_(parameters.begin(), parameters.end()) {
+    if (!given.empty()) {
+        if (auto named = given.back().get<NamedArguments>()) {
+            places_ = given.first(given.size() - 1);
+            for (Field& f : named->fields) {
+                named_.push_back({american(std::move(f.name)), std::move(f.value)});
+            }
+            taken_.resize(named_.size(), false);
+        }
+    }
+    if (places_.size() > parameters.size()) {
+        note(std::format("takes at most {} arguments, not {}", parameters.size(), places_.size()));
+    }
+}
+
+auto CallReader::argument(std::size_t i) -> std::optional<std::reference_wrapper<const Value>> {
+    const std::string_view name = parameters_[i];
+    const auto found = std::ranges::find(named_, name, &Field::name);
+    if (found != named_.end()) {
+        taken_.at(static_cast<std::size_t>(found - named_.begin())) = true;
+    }
+    if (i < places_.size()) {
+        if (found != named_.end()) {
+            note(std::format("{} is given twice", name));
+        }
+        return std::cref(places_[i]);
+    }
+    if (found != named_.end()) {
+        return std::cref(found->value);
+    }
+    if (i < needed_) {
+        note(std::format("needs argument {}, {}", i + 1, name));
+    }
+    return std::nullopt;
+}
+
+auto CallReader::members(std::span<const std::string_view> names) -> Value {
+    known_.insert(known_.end(), names.begin(), names.end());
+    Record out;
+    auto taken = taken_.begin();
+    for (const Field& f : named_) {
+        const Record parts = settled({f}, names);
+        const bool ours = !*taken && !std::ranges::contains(parameters_, std::string_view{f.name}) &&
+                          std::ranges::all_of(parts, [&](const Field& part) { return std::ranges::contains(names, std::string_view{part.name}); });
+        if (ours) {
+            *taken = true;
+            out.insert(out.end(), parts.begin(), parts.end());
+            spread_.push_back(f);
+        }
+        ++taken;
+    }
+    return Value{std::move(out)};
+}
+
+auto CallReader::unfit(std::size_t i, std::string_view wanted, std::string_view kind) -> void {
+    note(std::format("argument {} ({}) must be {}, not {}", i + 1, parameters_[i], wanted, kind));
+}
+
+auto CallReader::note(std::string problem) -> void {
+    if (problem_.empty()) {
+        problem_ = std::move(problem);
+    }
+}
+
+auto CallReader::problem() const -> std::optional<CallError> {
+    std::string problem = problem_;
+    if (const auto left = std::ranges::find(taken_, false); problem.empty() && left != taken_.end()) {
+        problem = std::format("there is no argument {}; the names are {}", named_.at(static_cast<std::size_t>(left - taken_.begin())).name, listed(known_));
+    }
+    return problem.empty() ? std::nullopt : std::optional{CallError{MathError::domain_error, std::move(problem), true}};
+}
+
 // --- The library -------------------------------------------------------------
 
 auto Library::insert(LibraryFunction function) -> void {
@@ -415,6 +632,32 @@ auto Library::candidates(std::string_view name) const -> std::span<const std::si
     return found == index_.end() ? std::span<const std::size_t>{} : std::span{found->second};
 }
 auto Library::contains(std::string_view name) const -> bool { return !candidates(name).empty(); }
+
+namespace {
+
+// Numbers in place of expressions of pi and e alone, such as 2*pi, also within lists and records.
+auto with_numbers(const Value& v) -> Value {
+    const auto each = [](Record fields) {
+        std::ranges::for_each(fields, [](Field& f) { f.value = with_numbers(f.value); });
+        return fields;
+    };
+    switch (v.holds()) {
+        case ValueKind::expression:
+            return v.get<Expr>()
+                .and_then([](const Expr& x) -> std::optional<Value> {
+                    const bool e = std::holds_alternative<SymbolNode>(x.node().value) && std::get<SymbolNode>(x.node().value).name == "e";
+                    const auto number = e ? make_error<double>(MathError::domain_error) : eval_double(x, std::unordered_map<std::string, double>{});
+                    return number ? std::optional{Value{*number}} : std::nullopt;
+                })
+                .value_or(v);
+        case ValueKind::list: return Value{v.get<List>().value_or(List{}) | std::views::transform(with_numbers) | std::ranges::to<List>()};
+        case ValueKind::record: return Value{each(v.get<Record>().value_or(Record{}))};
+        case ValueKind::named: return Value{NamedArguments{each(v.get<NamedArguments>().value_or(NamedArguments{}).fields)}};
+        default: return v;
+    }
+}
+
+}  // namespace
 
 auto Library::call(std::string_view name, std::span<const Value> arguments) const -> CallResult<Value> {
     const auto unfit = [](std::string message) {
@@ -437,7 +680,8 @@ auto Library::call(std::string_view name, std::span<const Value> arguments) cons
     }
     std::string problems;
     for (const std::size_t i : found) {
-        auto result = functions_.at(i).invoke(arguments);
+        const LibraryFunction& f = functions_.at(i);
+        auto result = f.options.empty() ? f.invoke(arguments) : f.invoke(arguments | std::views::transform([](const Value& one) { return with_numbers(one); }) | std::ranges::to<List>());
         if (result) {
             return result;
         }
@@ -475,11 +719,46 @@ auto evaluate_text(const Library& library, std::string_view source, int depth, c
     if (const auto body = inside(text, '[')) {
         return evaluated(*body).transform([](List items) { return Value{std::move(items)}; });
     }
+    if (const auto body = inside(text, '{')) {
+        return read_record(*body, [&](std::string_view item) { return evaluate_text(library, item, depth + 1, names); });
+    }
+    // The arguments of a call: those by name come last and become one value.
+    const auto given = [&](std::string_view body) -> CallResult<List> {
+        const auto items = split_items(body);
+        if (!items) {
+            return failure(MathError::syntax_error, "brackets or quotes do not match");
+        }
+        const auto first = std::ranges::find_if(*items, [](std::string_view item) { return split_name(item, '=').has_value(); });
+        if (first == items->end()) {
+            return evaluated(body);
+        }
+        return try_transform(std::ranges::subrange(items->begin(), first), [&](std::string_view item) { return evaluate_text(library, item, depth + 1, names); })
+            .and_then([&](List out) {
+                return try_fold(std::ranges::subrange(first, items->end()), NamedArguments{},
+                                [&](NamedArguments named, std::string_view item) -> CallResult<NamedArguments> {
+                                    const auto parts = split_name(item, '=');
+                                    if (!parts) {
+                                        return failure(MathError::syntax_error, std::format("\"{}\" stands after arguments by name", trim(item).substr(0, 80)));
+                                    }
+                                    if (std::ranges::contains(named.fields, parts->first, &Field::name)) {
+                                        return failure(MathError::syntax_error, std::format("{} is given twice", parts->first));
+                                    }
+                                    return evaluate_text(library, parts->second, depth + 1, names).transform([&](Value v) {
+                                        named.fields.push_back({parts->first, std::move(v)});
+                                        return std::move(named);
+                                    });
+                                })
+                    .transform([&](NamedArguments named) {
+                        out.push_back(Value{std::move(named)});
+                        return std::move(out);
+                    });
+            });
+    };
     const auto name = text.substr(0, static_cast<std::size_t>(std::ranges::distance(
                                          text | std::views::take_while(is_name_char))));
     const auto body = inside(text.substr(name.size()), '(');
     if (!name.empty() && body && (library.contains(name) || name.contains('.'))) {
-        return evaluated(*body).and_then([&](const List& arguments) -> CallResult<Value> {
+        return given(*body).and_then([&](const List& arguments) -> CallResult<Value> {
             auto result = library.call(name, arguments);
             const bool symbolic = std::ranges::any_of(arguments, [](const Value& v) { return v.get<Expr>().has_value(); });
             if (result || !result.error().unfit || !symbolic || name.contains('.')) {

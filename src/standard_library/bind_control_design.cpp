@@ -4,12 +4,13 @@
 module nimblecas.standard_library;
 
 import std;
-import nimblecas.dense_matrix;
 import nimblecas.symbolic;
 import nimblecas.library;
-import nimblecas.library.dense_matrix;
 import nimblecas.library.symbolic;
 import nimblecas.control_design;
+import nimblecas.function_arguments;
+import nimblecas.linear_systems;
+import nimblecas.system_arguments;
 
 namespace nimblecas {
 template <>
@@ -17,8 +18,8 @@ struct Conversion<nimblecas::design::Fopdt> {
     static inline auto to(const nimblecas::design::Fopdt& x) -> Value { return Value{Record{Field{"gain", Conversion<std::remove_cvref_t<decltype(x.gain)>>::to(x.gain)}, Field{"time", Conversion<std::remove_cvref_t<decltype(x.time)>>::to(x.time)}, Field{"delay", Conversion<std::remove_cvref_t<decltype(x.delay)>>::to(x.delay)}}}; }
 };
 template <>
-struct Conversion<nimblecas::design::KalmanGain> {
-    static inline auto to(const nimblecas::design::KalmanGain& x) -> Value { return Value{Record{Field{"gain", Conversion<std::remove_cvref_t<decltype(x.gain)>>::to(x.gain)}, Field{"covariance", Conversion<std::remove_cvref_t<decltype(x.covariance)>>::to(x.covariance)}}}; }
+struct Conversion<nimblecas::design::MuBounds> {
+    static inline auto to(const nimblecas::design::MuBounds& x) -> Value { return Value{Record{Field{"lower", Conversion<std::remove_cvref_t<decltype(x.lower)>>::to(x.lower)}, Field{"upper", Conversion<std::remove_cvref_t<decltype(x.upper)>>::to(x.upper)}}}; }
 };
 template <>
 struct Conversion<nimblecas::design::Pid> {
@@ -36,6 +37,10 @@ struct Conversion<nimblecas::design::PolynomialModel> {
     static inline auto to(const nimblecas::design::PolynomialModel& x) -> Value { return Value{Record{Field{"a", Conversion<std::remove_cvref_t<decltype(x.a)>>::to(x.a)}, Field{"b", Conversion<std::remove_cvref_t<decltype(x.b)>>::to(x.b)}, Field{"c", Conversion<std::remove_cvref_t<decltype(x.c)>>::to(x.c)}, Field{"residual_variance", Conversion<std::remove_cvref_t<decltype(x.residual_variance)>>::to(x.residual_variance)}}}; }
 };
 template <>
+struct Conversion<nimblecas::design::Popov> {
+    static inline auto to(const nimblecas::design::Popov& x) -> Value { return Value{Record{Field{"satisfied", Conversion<std::remove_cvref_t<decltype(x.satisfied)>>::to(x.satisfied)}, Field{"multiplier", Conversion<std::remove_cvref_t<decltype(x.multiplier)>>::to(x.multiplier)}}}; }
+};
+template <>
 struct Conversion<nimblecas::design::UltimateRule> {
     static constexpr std::string_view name = "one of ziegler_nichols, tyreus_luyben, as text";
     static constexpr auto table = std::to_array<std::pair<std::string_view, nimblecas::design::UltimateRule>>({{"ziegler_nichols", nimblecas::design::UltimateRule::ziegler_nichols}, {"tyreus_luyben", nimblecas::design::UltimateRule::tyreus_luyben}});
@@ -45,19 +50,25 @@ struct Conversion<nimblecas::design::UltimateRule> {
 }  // namespace nimblecas
 namespace nimblecas::design {
 static auto bind_control_design_0(nimblecas::Library& library) -> void {
-    library.add("control_design", "riccati", [](const RealMatrix& a0, const RealMatrix& a1, const RealMatrix& a2) { return riccati(a0, a1, a2); });
-    library.add("control_design", "kalman_gain", [](const RealMatrix& a0, const RealMatrix& a1, const RealMatrix& a2, const RealMatrix& a3, const RealMatrix& a4, const bool& a5) { return kalman_gain(a0, a1, a2, a3, a4, a5); });
-    library.add("control_design", "kalman_gain", [](const RealMatrix& a0, const RealMatrix& a1, const RealMatrix& a2, const RealMatrix& a3, const RealMatrix& a4) { return kalman_gain(a0, a1, a2, a3, a4); });
     library.add("control_design", "fit_fopdt", [](const std::span<const double>& a0, const std::span<const double>& a1, const double& a2) { return fit_fopdt(a0, a1, a2); });
     library.add("control_design", "tune_ultimate", [](const double& a0, const double& a1, const UltimateRule& a2, const PidKind& a3) { return tune_ultimate(a0, a1, a2, a3); });
+    library.add("control_design", "design_pid", [](const TransferFunction& a0, const double& a1, const double& a2, const PidKind& a3) { return design_pid(a0, a1, a2, a3); });
+    library.add("control_design", "lead_lag", [](const double& a0, const double& a1, const double& a2) { return lead_lag(a0, a1, a2); });
+    library.add("control_design", "lead_lag", [](const double& a0, const double& a1) { return lead_lag(a0, a1); });
     library.add("control_design", "lie_derivative", [](const Expr& a0, const std::span<const Expr>& a1, const std::span<const std::string>& a2) { return lie_derivative(a0, a1, a2); });
+    library.add("control_design", "describing_function", [](const std::function<double(double)>& a0, const double& a1) { return describing_function(a0, a1); });
     library.add("control_design", "df_saturation", [](const double& a0, const double& a1, const double& a2) { return df_saturation(a0, a1, a2); });
     library.add("control_design", "df_dead_zone", [](const double& a0, const double& a1, const double& a2) { return df_dead_zone(a0, a1, a2); });
     library.add("control_design", "df_relay", [](const double& a0, const double& a1) { return df_relay(a0, a1); });
+    library.add("control_design", "df_hysteresis_relay", [](const double& a0, const double& a1, const double& a2) { return df_hysteresis_relay(a0, a1, a2); });
+    library.add("control_design", "circle_criterion", [](const TransferFunction& a0, const double& a1, const double& a2) { return circle_criterion(a0, a1, a2); });
+    library.add("control_design", "popov_criterion", [](const TransferFunction& a0, const double& a1) { return popov_criterion(a0, a1); });
+    library.add("control_design", "mu_bounds", [](const std::vector<std::vector<Complex>>& a0, const std::span<const std::size_t>& a1) { return mu_bounds(a0, a1); });
     library.add("control_design", "arx", [](const std::span<const double>& a0, const std::span<const double>& a1, const std::size_t& a2, const std::size_t& a3, const std::size_t& a4) { return arx(a0, a1, a2, a3, a4); });
     library.add("control_design", "arx", [](const std::span<const double>& a0, const std::span<const double>& a1, const std::size_t& a2, const std::size_t& a3) { return arx(a0, a1, a2, a3); });
     library.add("control_design", "armax", [](const std::span<const double>& a0, const std::span<const double>& a1, const std::size_t& a2, const std::size_t& a3, const std::size_t& a4, const std::size_t& a5) { return armax(a0, a1, a2, a3, a4, a5); });
     library.add("control_design", "armax", [](const std::span<const double>& a0, const std::span<const double>& a1, const std::size_t& a2, const std::size_t& a3, const std::size_t& a4) { return armax(a0, a1, a2, a3, a4); });
+    library.add("control_design", "fit_frequency_response", [](const std::span<const double>& a0, const std::span<const Complex>& a1, const std::size_t& a2, const std::size_t& a3) { return fit_frequency_response(a0, a1, a2, a3); });
 }
 }  // namespace nimblecas::design
 namespace nimblecas {

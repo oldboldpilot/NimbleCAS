@@ -8,11 +8,23 @@ import nimblecas.symbolic;
 import nimblecas.library;
 import nimblecas.library.symbolic;
 import nimblecas.calcvar;
+import nimblecas.vectorcalc;
 
 namespace nimblecas {
 template <>
+struct Conversion<nimblecas::ConstraintClass> {
+    static constexpr std::string_view name = "one of holonomic, non_holonomic, not_determinable, as text";
+    static constexpr auto table = std::to_array<std::pair<std::string_view, nimblecas::ConstraintClass>>({{"holonomic", nimblecas::ConstraintClass::holonomic}, {"non_holonomic", nimblecas::ConstraintClass::non_holonomic}, {"not_determinable", nimblecas::ConstraintClass::not_determinable}});
+    static inline auto from(const Value& v) -> std::optional<nimblecas::ConstraintClass> { return enumerator_from(v, table); }
+    static inline auto to(nimblecas::ConstraintClass x) -> Value { return enumerator_to(x, table); }
+};
+template <>
 struct Conversion<nimblecas::Coordinate> {
     static inline auto to(const nimblecas::Coordinate& x) -> Value { return Value{Record{Field{"value", Conversion<std::remove_cvref_t<decltype(x.value)>>::to(x.value)}, Field{"velocity", Conversion<std::remove_cvref_t<decltype(x.velocity)>>::to(x.velocity)}, Field{"acceleration", Conversion<std::remove_cvref_t<decltype(x.acceleration)>>::to(x.acceleration)}}}; }
+};
+template <>
+struct Conversion<nimblecas::MultiplierSystem> {
+    static inline auto to(const nimblecas::MultiplierSystem& x) -> Value { return Value{Record{Field{"stationarity", Conversion<std::remove_cvref_t<decltype(x.stationarity)>>::to(x.stationarity)}, Field{"constraints", Conversion<std::remove_cvref_t<decltype(x.constraints)>>::to(x.constraints)}}}; }
 };
 }  // namespace nimblecas
 namespace nimblecas {
@@ -20,6 +32,8 @@ static auto bind_calcvar_0(nimblecas::Library& library) -> void {
     library.add("calcvar", "coordinate", [](const std::string_view& a0) { return coordinate(a0); });
     library.add("calcvar", "euler_lagrange", [](const Expr& a0, const std::string_view& a1, const std::string_view& a2, const std::string_view& a3, const std::string_view& a4) { return euler_lagrange(a0, a1, a2, a3, a4); });
     library.add("calcvar", "beltrami_identity", [](const Expr& a0, const std::string_view& a1, const std::string_view& a2, const std::string_view& a3) { return beltrami_identity(a0, a1, a2, a3); });
+    library.add("calcvar", "lagrange_multipliers", [](const Expr& a0, const std::vector<std::string>& a1, const ExprVector& a2, const std::vector<std::string>& a3) { return lagrange_multipliers(a0, a1, a2, a3); });
+    library.add("calcvar", "classify_pfaffian", [](const ExprVector& a0, const std::vector<std::string>& a1) { return classify_pfaffian(a0, a1); });
 }
 }  // namespace nimblecas
 namespace nimblecas {

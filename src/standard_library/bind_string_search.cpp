@@ -26,7 +26,16 @@ static auto bind_string_search_0(nimblecas::Library& library) -> void {
     library.add("string_search", "border_lengths", [](const std::string_view& a0) { return border_lengths(a0); });
     library.add("string_search", "smallest_period", [](const std::string_view& a0) { return smallest_period(a0); });
     library.add("string_search", "z_function", [](const std::string_view& a0) { return z_function(a0); });
+    library.add("string_search", "knuth_morris_pratt", [](const std::string_view& a0, const std::string_view& a1) { return knuth_morris_pratt(a0, a1); });
+    library.add("string_search", "z_search", [](const std::string_view& a0, const std::string_view& a1) { return z_search(a0, a1); });
+    library.add("string_search", "boyer_moore", [](const std::string_view& a0, const std::string_view& a1) { return boyer_moore(a0, a1); });
+    library.add("string_search", "horspool", [](const std::string_view& a0, const std::string_view& a1) { return horspool(a0, a1); });
+    library.add("string_search", "rabin_karp", [](const std::string_view& a0, const std::string_view& a1, const std::uint64_t& a2) { return rabin_karp(a0, a1, a2); });
+    library.add("string_search", "rabin_karp", [](const std::string_view& a0, const std::string_view& a1) { return rabin_karp(a0, a1); });
+    library.add("string_search", "shift_and", [](const std::string_view& a0, const std::string_view& a1) { return shift_and(a0, a1); });
+    library.add("string_search", "suffix_array", [](const std::string_view& a0) { return suffix_array(a0); });
     library.add("string_search", "common_prefixes", [](const std::string_view& a0, const std::span<const std::size_t>& a1) { return common_prefixes(a0, a1); });
+    library.add("string_search", "suffix_array_search", [](const std::string_view& a0, const std::span<const std::size_t>& a1, const std::string_view& a2) { return suffix_array_search(a0, a1, a2); });
     library.add("string_search", "longest_repeated", [](const std::string_view& a0) { return longest_repeated(a0); });
     library.add("string_search", "burrows_wheeler", [](const std::string_view& a0) { return burrows_wheeler(a0); });
     library.add("string_search", "palindromes", [](const std::string_view& a0) { return palindromes(a0); });
@@ -35,6 +44,7 @@ static auto bind_string_search_0(nimblecas::Library& library) -> void {
     library.add("string_search", "least_rotation", [](const std::string_view& a0) { return least_rotation(a0); });
     library.add("string_search", "common_subsequence", [](const std::string_view& a0, const std::string_view& a1) { return common_subsequence(a0, a1); });
     library.add("string_search", "approximate_search", [](const std::string_view& a0, const std::string_view& a1, const std::size_t& a2) { return approximate_search(a0, a1, a2); });
+    library.add("string_search", "mismatch_search", [](const std::string_view& a0, const std::string_view& a1, const std::size_t& a2) { return mismatch_search(a0, a1, a2); });
 }
 }  // namespace nimblecas::strings
 namespace nimblecas {

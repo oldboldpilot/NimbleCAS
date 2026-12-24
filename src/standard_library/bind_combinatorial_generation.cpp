@@ -19,9 +19,17 @@ namespace nimblecas::generation {
 static auto bind_combinatorial_generation_0(nimblecas::Library& library) -> void {
     library.add("combinatorial_generation", "gray_code", [](const std::uint64_t& a0) { return gray_code(a0); });
     library.add("combinatorial_generation", "gray_rank", [](const std::uint64_t& a0) { return gray_rank(a0); });
+    library.add("combinatorial_generation", "balanced_gray_code", [](const std::size_t& a0) { return balanced_gray_code(a0); });
+    library.add("combinatorial_generation", "de_bruijn_sequence", [](const std::size_t& a0, const std::size_t& a1) { return de_bruijn_sequence(a0, a1); });
+    library.add("combinatorial_generation", "permutation_rank", [](const Tuple& a0) { return permutation_rank(a0); });
+    library.add("combinatorial_generation", "permutation_unrank", [](const Tuple& a0, const BigInt& a1) { return permutation_unrank(a0, a1); });
+    library.add("combinatorial_generation", "combination_rank", [](const std::size_t& a0, const Tuple& a1) { return combination_rank(a0, a1); });
+    library.add("combinatorial_generation", "combination_unrank", [](const std::size_t& a0, const std::size_t& a1, const BigInt& a2) { return combination_unrank(a0, a1, a2); });
+    library.add("combinatorial_generation", "blocks_of", [](const Tuple& a0) { return blocks_of(a0); });
     library.add("combinatorial_generation", "parentheses_rank", [](const std::string_view& a0) { return parentheses_rank(a0); });
     library.add("combinatorial_generation", "parentheses_unrank", [](const std::size_t& a0, const BigInt& a1) { return parentheses_unrank(a0, a1); });
     library.add("combinatorial_generation", "tree_of_parentheses", [](const std::string_view& a0) { return tree_of_parentheses(a0); });
+    library.add("combinatorial_generation", "parents_of", [](const Tuple& a0) { return parents_of(a0); });
 }
 }  // namespace nimblecas::generation
 namespace nimblecas {

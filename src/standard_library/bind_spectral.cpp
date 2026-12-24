@@ -10,6 +10,7 @@ import nimblecas.library;
 import nimblecas.library.rational;
 import nimblecas.library.ratpoly;
 import nimblecas.spectral;
+import nimblecas.function_arguments;
 
 namespace nimblecas {
 }  // namespace nimblecas

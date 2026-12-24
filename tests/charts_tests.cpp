@@ -155,6 +155,7 @@ auto statistics_sheet() -> Sheet {
     out.emplace_back("hexagons", hexagon_histogram(a, b, 16, page("counts in hexagons")));
     const auto wave = sample(0, 200, [](int i) { return std::sin(0.5 * i) + 0.5 * bell(i); });
     out.emplace_back("lag", lag_plot(wave, 1, page("each value against the next")));
+    out.emplace_back("paired smooth", paired_smooth_histogram({"first", a}, {"second", b}, page("two densities back to back")));
     out.emplace_back("correlogram", correlogram(wave, 40, page("autocorrelation")));
     std::vector<std::vector<double>> places;
     for (int i = 0; i < 14; ++i) {

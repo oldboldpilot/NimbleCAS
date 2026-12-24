@@ -88,6 +88,10 @@ struct Conversion<nimblecas::celestial::StumpffBranch> {
     static inline auto from(const Value& v) -> std::optional<nimblecas::celestial::StumpffBranch> { return enumerator_from(v, table); }
     static inline auto to(nimblecas::celestial::StumpffBranch x) -> Value { return enumerator_to(x, table); }
 };
+template <>
+struct Conversion<nimblecas::celestial::TriangularPoints> {
+    static inline auto to(const nimblecas::celestial::TriangularPoints& x) -> Value { return Value{Record{Field{"l4", Conversion<std::remove_cvref_t<decltype(x.l4)>>::to(x.l4)}, Field{"l5", Conversion<std::remove_cvref_t<decltype(x.l5)>>::to(x.l5)}}}; }
+};
 }  // namespace nimblecas
 namespace nimblecas::celestial {
 static auto bind_celestial_0(nimblecas::Library& library) -> void {
@@ -97,13 +101,17 @@ static auto bind_celestial_0(nimblecas::Library& library) -> void {
     library.add("celestial", "stumpff_series", [](const std::size_t& a0, const std::size_t& a1) { return stumpff_series(a0, a1); });
     library.add("celestial", "stumpff_c", [](const Expr& a0, const StumpffBranch& a1) { return stumpff_c(a0, a1); });
     library.add("celestial", "stumpff_s", [](const Expr& a0, const StumpffBranch& a1) { return stumpff_s(a0, a1); });
+    library.add("celestial", "perifocal_to_inertial", [](const Expr& a0, const Expr& a1, const Expr& a2) { return perifocal_to_inertial(a0, a1, a2); });
     library.add("celestial", "verify_elements_round_trip", []() { return verify_elements_round_trip(); });
     library.add("celestial", "cr3bp_potential", [](const Expr& a0) { return cr3bp_potential(a0); });
     library.add("celestial", "cr3bp_jacobi", [](const Expr& a0) { return cr3bp_jacobi(a0); });
+    library.add("celestial", "cr3bp_vector_field", [](const Expr& a0) { return cr3bp_vector_field(a0); });
     library.add("celestial", "cr3bp_jacobi_conserved", [](const Expr& a0) { return cr3bp_jacobi_conserved(a0); });
+    library.add("celestial", "cr3bp_triangular_points", [](const Expr& a0) { return cr3bp_triangular_points(a0); });
     library.add("celestial", "cr3bp_verify_triangular", [](const Expr& a0) { return cr3bp_verify_triangular(a0); });
     library.add("celestial", "cr3bp_collinear_polynomial", [](const Rational& a0, const CollinearPoint& a1) { return cr3bp_collinear_polynomial(a0, a1); });
     library.add("celestial", "cr3bp_collinear_point", [](const Rational& a0, const CollinearPoint& a1, const BigRational& a2) { return cr3bp_collinear_point(a0, a1, a2); });
+    library.add("celestial", "cr3bp_l4_linearisation", [](const Expr& a0) { return cr3bp_l4_linearisation(a0); });
     library.add("celestial", "cr3bp_l4_characteristic_polynomial", [](const Expr& a0, const std::string_view& a1) { return cr3bp_l4_characteristic_polynomial(a0, a1); });
     library.add("celestial", "cr3bp_l4_characteristic_polynomial", [](const Expr& a0) { return cr3bp_l4_characteristic_polynomial(a0); });
     library.add("celestial", "cr3bp_routh_discriminant", [](const Expr& a0) { return cr3bp_routh_discriminant(a0); });
@@ -115,6 +123,8 @@ static auto bind_celestial_0(nimblecas::Library& library) -> void {
     library.add("celestial", "delaunay_actions", []() { return delaunay_actions(); });
     library.add("celestial", "delaunay_j2_hamiltonian", []() { return delaunay_j2_hamiltonian(); });
     library.add("celestial", "delaunay_coordinates", []() { return delaunay_coordinates(); });
+    library.add("celestial", "clohessy_wiltshire_matrix", [](const Expr& a0) { return clohessy_wiltshire_matrix(a0); });
+    library.add("celestial", "clohessy_wiltshire_stm", [](const Expr& a0, const Expr& a1) { return clohessy_wiltshire_stm(a0, a1); });
     library.add("celestial", "verify_clohessy_wiltshire", [](const Rational& a0, const Rational& a1, const std::int64_t& a2) { return verify_clohessy_wiltshire(a0, a1, a2); });
     library.add("celestial", "cw_along_track_drift", [](const Expr& a0) { return cw_along_track_drift(a0); });
     library.add("celestial", "hohmann_delta_v", [](const Expr& a0) { return hohmann_delta_v(a0); });
@@ -124,9 +134,11 @@ static auto bind_celestial_0(nimblecas::Library& library) -> void {
     library.add("celestial", "tsiolkovsky_delta_v", [](const Expr& a0, const Expr& a1, const Expr& a2) { return tsiolkovsky_delta_v(a0, a1, a2); });
     library.add("celestial", "hohmann_biparabolic_crossover", [](const BigRational& a0) { return hohmann_biparabolic_crossover(a0); });
     library.add("celestial", "hohmann_bielliptic_crossover", [](const BigRational& a0) { return hohmann_bielliptic_crossover(a0); });
+    library.add("celestial", "euler_rates", [](const Expr& a0, const Expr& a1, const Expr& a2) { return euler_rates(a0, a1, a2); });
     library.add("celestial", "rigid_body_energy", [](const Expr& a0, const Expr& a1, const Expr& a2) { return rigid_body_energy(a0, a1, a2); });
     library.add("celestial", "rigid_body_momentum_squared", [](const Expr& a0, const Expr& a1, const Expr& a2) { return rigid_body_momentum_squared(a0, a1, a2); });
     library.add("celestial", "rigid_body_integrals_conserved", []() { return rigid_body_integrals_conserved(); });
+    library.add("celestial", "spin_linearisation", [](const std::size_t& a0) { return spin_linearisation(a0); });
     library.add("celestial", "spin_characteristic_polynomial", [](const std::size_t& a0, const std::string_view& a1) { return spin_characteristic_polynomial(a0, a1); });
     library.add("celestial", "spin_characteristic_polynomial", [](const std::size_t& a0) { return spin_characteristic_polynomial(a0); });
     library.add("celestial", "spin_stability", [](const std::size_t& a0, const Rational& a1, const Rational& a2, const Rational& a3, const Rational& a4) { return spin_stability(a0, a1, a2, a3, a4); });

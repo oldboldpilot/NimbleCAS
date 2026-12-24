@@ -10,8 +10,8 @@ import nimblecas.core;
 import nimblecas.fuzz;
 import nimblecas.graphics;
 import nimblecas.plot;
-import nimblecas.polyhedra;
 import nimblecas.render_checks;
+import nimblecas.polyhedra;
 import nimblecas.space_plot;
 import nimblecas.space_plot.solids;
 
@@ -689,11 +689,18 @@ auto main() -> int {
         .function("torus_mesh", [=](double r, double t) { return torus_mesh({}, r, t, 9).transform(count_of); }, reals, reals)
         .function("tube_mesh", [=](double r, double h) { return tube_mesh(std::array{Vec3{}, Vec3{h, 1, 0}, Vec3{}}, r, 5).transform(count_of); }, reals, reals)
         .function("sector_mesh", [=](double a, double b, double r) { return sector_mesh({}, 0.5, r, a, b, 1).transform(count_of); }, reals, reals, reals)
-        .function("polyhedron_mesh",
-                  [=](std::int64_t n) {
-                      return geometry::uniform_solid(static_cast<geometry::UniformSolid>(n)).and_then(polyhedron_mesh).transform(count_of);
-                  },
-                  fuzz::integers(0, 7))  // the larger ones take exact arithmetic of seconds
+        .law("polyhedron_mesh",
+             [](std::int64_t n, std::int64_t broken) -> fuzz::Verdict {
+                 return geometry::uniform_solid(static_cast<geometry::UniformSolid>(n))
+                     .transform([&](geometry::Polyhedron solid) -> fuzz::Verdict {
+                         const bool good = polyhedron_mesh(solid).transform([&](const Mesh& m) { return m.vertices.size() == solid.corners.size() && m.faces == solid.faces; }).value_or(false);
+                         // A face with a corner that is not there is refused.
+                         solid.faces.at(static_cast<std::size_t>(broken) % solid.faces.size()).front() = solid.corners.size();
+                         return good && !polyhedron_mesh(solid) ? fuzz::pass() : fuzz::Verdict{"another mesh"};
+                     })
+                     .value_or("no solid");
+             },
+             fuzz::integers(0, 7), fuzz::integers(0, 1000))  // the larger ones take exact arithmetic of seconds
         .function("mesh_problem",
                   [](std::int64_t n, std::int64_t k) {
                       return mesh_problem({std::vector<Vec3>(3), {{0, 1, static_cast<std::size_t>(n)}}, std::vector<double>(static_cast<std::size_t>(k)), {}}).has_value();

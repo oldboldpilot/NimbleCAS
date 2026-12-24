@@ -17,7 +17,7 @@ export module nimblecas.multivariate;
 
 import std;
 import nimblecas.core;
-import nimblecas.statbase;
+import nimblecas.dense_matrix;
 
 export namespace nimblecas {
 

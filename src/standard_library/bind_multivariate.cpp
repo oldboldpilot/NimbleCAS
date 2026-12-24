@@ -4,89 +4,23 @@
 module nimblecas.standard_library;
 
 import std;
-import nimblecas.dense_matrix;
 import nimblecas.library;
-import nimblecas.library.dense_matrix;
 import nimblecas.multivariate;
 
 namespace nimblecas {
 template <>
-struct Conversion<nimblecas::CanonicalCorrelation> {
-    static inline auto to(const nimblecas::CanonicalCorrelation& x) -> Value { return Value{Record{Field{"correlations", Conversion<std::remove_cvref_t<decltype(x.correlations)>>::to(x.correlations)}, Field{"x_weights", Conversion<std::remove_cvref_t<decltype(x.x_weights)>>::to(x.x_weights)}, Field{"y_weights", Conversion<std::remove_cvref_t<decltype(x.y_weights)>>::to(x.y_weights)}, Field{"wilks_lambda", Conversion<std::remove_cvref_t<decltype(x.wilks_lambda)>>::to(x.wilks_lambda)}, Field{"p_values", Conversion<std::remove_cvref_t<decltype(x.p_values)>>::to(x.p_values)}}}; }
-};
-template <>
 struct Conversion<nimblecas::ClusterMerge> {
+    static constexpr std::string_view name = "a record of first, second, distance, size";
+    static constexpr auto members = std::to_array<std::string_view>({"first", "second", "distance", "size"});
+    static constexpr bool flat = false;
+    static inline auto visit(auto& x, auto& f) -> void { f("first", x.first, false); f("second", x.second, false); f("distance", x.distance, false); f("size", x.size, false); }
+    static inline auto from(const Value& v) -> std::optional<nimblecas::ClusterMerge> { return read_struct<nimblecas::ClusterMerge>(v); }
     static inline auto to(const nimblecas::ClusterMerge& x) -> Value { return Value{Record{Field{"first", Conversion<std::remove_cvref_t<decltype(x.first)>>::to(x.first)}, Field{"second", Conversion<std::remove_cvref_t<decltype(x.second)>>::to(x.second)}, Field{"distance", Conversion<std::remove_cvref_t<decltype(x.distance)>>::to(x.distance)}, Field{"size", Conversion<std::remove_cvref_t<decltype(x.size)>>::to(x.size)}}}; }
-};
-template <>
-struct Conversion<nimblecas::CovarianceSummary> {
-    static inline auto to(const nimblecas::CovarianceSummary& x) -> Value { return Value{Record{Field{"means", Conversion<std::remove_cvref_t<decltype(x.means)>>::to(x.means)}, Field{"covariance", Conversion<std::remove_cvref_t<decltype(x.covariance)>>::to(x.covariance)}}}; }
-};
-template <>
-struct Conversion<nimblecas::FactorModel> {
-    static inline auto to(const nimblecas::FactorModel& x) -> Value { return Value{Record{Field{"loadings", Conversion<std::remove_cvref_t<decltype(x.loadings)>>::to(x.loadings)}, Field{"uniquenesses", Conversion<std::remove_cvref_t<decltype(x.uniquenesses)>>::to(x.uniquenesses)}, Field{"discrepancy", Conversion<std::remove_cvref_t<decltype(x.discrepancy)>>::to(x.discrepancy)}, Field{"chi_square", Conversion<std::remove_cvref_t<decltype(x.chi_square)>>::to(x.chi_square)}, Field{"df", Conversion<std::remove_cvref_t<decltype(x.df)>>::to(x.df)}, Field{"p_value", Conversion<std::remove_cvref_t<decltype(x.p_value)>>::to(x.p_value)}, Field{"iterations", Conversion<std::remove_cvref_t<decltype(x.iterations)>>::to(x.iterations)}}}; }
-};
-template <>
-struct Conversion<nimblecas::GaussianMixture> {
-    static inline auto to(const nimblecas::GaussianMixture& x) -> Value { return Value{Record{Field{"weights", Conversion<std::remove_cvref_t<decltype(x.weights)>>::to(x.weights)}, Field{"means", Conversion<std::remove_cvref_t<decltype(x.means)>>::to(x.means)}, Field{"covariances", Conversion<std::remove_cvref_t<decltype(x.covariances)>>::to(x.covariances)}, Field{"responsibilities", Conversion<std::remove_cvref_t<decltype(x.responsibilities)>>::to(x.responsibilities)}, Field{"log_likelihood", Conversion<std::remove_cvref_t<decltype(x.log_likelihood)>>::to(x.log_likelihood)}, Field{"aic", Conversion<std::remove_cvref_t<decltype(x.aic)>>::to(x.aic)}, Field{"bic", Conversion<std::remove_cvref_t<decltype(x.bic)>>::to(x.bic)}, Field{"iterations", Conversion<std::remove_cvref_t<decltype(x.iterations)>>::to(x.iterations)}}}; }
-};
-template <>
-struct Conversion<nimblecas::HotellingResult> {
-    static inline auto to(const nimblecas::HotellingResult& x) -> Value { return Value{Record{Field{"t_square", Conversion<std::remove_cvref_t<decltype(x.t_square)>>::to(x.t_square)}, Field{"f", Conversion<std::remove_cvref_t<decltype(x.f)>>::to(x.f)}, Field{"df1", Conversion<std::remove_cvref_t<decltype(x.df1)>>::to(x.df1)}, Field{"df2", Conversion<std::remove_cvref_t<decltype(x.df2)>>::to(x.df2)}, Field{"p_value", Conversion<std::remove_cvref_t<decltype(x.p_value)>>::to(x.p_value)}}}; }
-};
-template <>
-struct Conversion<nimblecas::KMeansResult> {
-    static inline auto to(const nimblecas::KMeansResult& x) -> Value { return Value{Record{Field{"labels", Conversion<std::remove_cvref_t<decltype(x.labels)>>::to(x.labels)}, Field{"centers", Conversion<std::remove_cvref_t<decltype(x.centers)>>::to(x.centers)}, Field{"inertia", Conversion<std::remove_cvref_t<decltype(x.inertia)>>::to(x.inertia)}, Field{"iterations", Conversion<std::remove_cvref_t<decltype(x.iterations)>>::to(x.iterations)}}}; }
-};
-template <>
-struct Conversion<nimblecas::Linkage> {
-    static constexpr std::string_view name = "one of single, complete, average, weighted, centroid, median, ward, as text";
-    static constexpr auto table = std::to_array<std::pair<std::string_view, nimblecas::Linkage>>({{"single", nimblecas::Linkage::single}, {"complete", nimblecas::Linkage::complete}, {"average", nimblecas::Linkage::average}, {"weighted", nimblecas::Linkage::weighted}, {"centroid", nimblecas::Linkage::centroid}, {"median", nimblecas::Linkage::median}, {"ward", nimblecas::Linkage::ward}});
-    static inline auto from(const Value& v) -> std::optional<nimblecas::Linkage> { return enumerator_from(v, table); }
-    static inline auto to(nimblecas::Linkage x) -> Value { return enumerator_to(x, table); }
-};
-template <>
-struct Conversion<nimblecas::MultivariateTest> {
-    static inline auto to(const nimblecas::MultivariateTest& x) -> Value { return Value{Record{Field{"statistic", Conversion<std::remove_cvref_t<decltype(x.statistic)>>::to(x.statistic)}, Field{"f", Conversion<std::remove_cvref_t<decltype(x.f)>>::to(x.f)}, Field{"df1", Conversion<std::remove_cvref_t<decltype(x.df1)>>::to(x.df1)}, Field{"df2", Conversion<std::remove_cvref_t<decltype(x.df2)>>::to(x.df2)}, Field{"p_value", Conversion<std::remove_cvref_t<decltype(x.p_value)>>::to(x.p_value)}}}; }
-};
-template <>
-struct Conversion<nimblecas::ManovaResult> {
-    static inline auto to(const nimblecas::ManovaResult& x) -> Value { return Value{Record{Field{"eigenvalues", Conversion<std::remove_cvref_t<decltype(x.eigenvalues)>>::to(x.eigenvalues)}, Field{"wilks", Conversion<std::remove_cvref_t<decltype(x.wilks)>>::to(x.wilks)}, Field{"pillai", Conversion<std::remove_cvref_t<decltype(x.pillai)>>::to(x.pillai)}, Field{"hotelling_lawley", Conversion<std::remove_cvref_t<decltype(x.hotelling_lawley)>>::to(x.hotelling_lawley)}, Field{"roy", Conversion<std::remove_cvref_t<decltype(x.roy)>>::to(x.roy)}}}; }
-};
-template <>
-struct Conversion<nimblecas::PrincipalComponents> {
-    static inline auto to(const nimblecas::PrincipalComponents& x) -> Value { return Value{Record{Field{"means", Conversion<std::remove_cvref_t<decltype(x.means)>>::to(x.means)}, Field{"scales", Conversion<std::remove_cvref_t<decltype(x.scales)>>::to(x.scales)}, Field{"variances", Conversion<std::remove_cvref_t<decltype(x.variances)>>::to(x.variances)}, Field{"explained", Conversion<std::remove_cvref_t<decltype(x.explained)>>::to(x.explained)}, Field{"components", Conversion<std::remove_cvref_t<decltype(x.components)>>::to(x.components)}, Field{"scores", Conversion<std::remove_cvref_t<decltype(x.scores)>>::to(x.scores)}}}; }
-};
-template <>
-struct Conversion<nimblecas::Scaling> {
-    static inline auto to(const nimblecas::Scaling& x) -> Value { return Value{Record{Field{"coordinates", Conversion<std::remove_cvref_t<decltype(x.coordinates)>>::to(x.coordinates)}, Field{"eigenvalues", Conversion<std::remove_cvref_t<decltype(x.eigenvalues)>>::to(x.eigenvalues)}, Field{"stress", Conversion<std::remove_cvref_t<decltype(x.stress)>>::to(x.stress)}}}; }
-};
-template <>
-struct Conversion<nimblecas::Silhouette> {
-    static inline auto to(const nimblecas::Silhouette& x) -> Value { return Value{Record{Field{"values", Conversion<std::remove_cvref_t<decltype(x.values)>>::to(x.values)}, Field{"mean", Conversion<std::remove_cvref_t<decltype(x.mean)>>::to(x.mean)}}}; }
 };
 }  // namespace nimblecas
 namespace nimblecas {
 static auto bind_multivariate_0(nimblecas::Library& library) -> void {
-    library.add("multivariate", "covariance_summary", [](const RealMatrix& a0, const std::size_t& a1) { return covariance_summary(a0, a1); });
-    library.add("multivariate", "covariance_summary", [](const RealMatrix& a0) { return covariance_summary(a0); });
-    library.add("multivariate", "principal_components", [](const RealMatrix& a0, const bool& a1) { return principal_components(a0, a1); });
-    library.add("multivariate", "principal_components", [](const RealMatrix& a0) { return principal_components(a0); });
-    library.add("multivariate", "factor_analysis", [](const RealMatrix& a0, const std::size_t& a1, const bool& a2) { return factor_analysis(a0, a1, a2); });
-    library.add("multivariate", "factor_analysis", [](const RealMatrix& a0, const std::size_t& a1) { return factor_analysis(a0, a1); });
-    library.add("multivariate", "varimax", [](const RealMatrix& a0) { return varimax(a0); });
-    library.add("multivariate", "canonical_correlation", [](const RealMatrix& a0, const RealMatrix& a1) { return canonical_correlation(a0, a1); });
-    library.add("multivariate", "hotelling_one_sample", [](const RealMatrix& a0, const std::span<const double>& a1) { return hotelling_one_sample(a0, a1); });
-    library.add("multivariate", "hotelling_two_sample", [](const RealMatrix& a0, const RealMatrix& a1) { return hotelling_two_sample(a0, a1); });
-    library.add("multivariate", "manova", [](const std::vector<RealMatrix>& a0) { return manova(a0); });
-    library.add("multivariate", "k_means", [](const RealMatrix& a0, const std::size_t& a1, const std::uint64_t& a2, const std::size_t& a3) { return k_means(a0, a1, a2, a3); });
-    library.add("multivariate", "k_means", [](const RealMatrix& a0, const std::size_t& a1, const std::uint64_t& a2) { return k_means(a0, a1, a2); });
-    library.add("multivariate", "hierarchical_clustering", [](const RealMatrix& a0, const Linkage& a1) { return hierarchical_clustering(a0, a1); });
-    library.add("multivariate", "gaussian_mixture", [](const RealMatrix& a0, const std::size_t& a1, const std::uint64_t& a2, const std::size_t& a3) { return gaussian_mixture(a0, a1, a2, a3); });
-    library.add("multivariate", "gaussian_mixture", [](const RealMatrix& a0, const std::size_t& a1, const std::uint64_t& a2) { return gaussian_mixture(a0, a1, a2); });
-    library.add("multivariate", "dbscan", [](const RealMatrix& a0, const double& a1, const std::size_t& a2) { return dbscan(a0, a1, a2); });
-    library.add("multivariate", "silhouette", [](const RealMatrix& a0, const std::span<const int>& a1) { return silhouette(a0, a1); });
-    library.add("multivariate", "classical_scaling", [](const RealMatrix& a0, const std::size_t& a1) { return classical_scaling(a0, a1); });
+    library.add("multivariate", "cut_dendrogram", [](const std::span<const ClusterMerge>& a0, const std::size_t& a1) { return cut_dendrogram(a0, a1); });
 }
 }  // namespace nimblecas
 namespace nimblecas {

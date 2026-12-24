@@ -4,19 +4,13 @@
 module nimblecas.standard_library;
 
 import std;
-import nimblecas.dense_matrix;
 import nimblecas.library;
-import nimblecas.library.dense_matrix;
 import nimblecas.experiment;
 
 namespace nimblecas {
 template <>
 struct Conversion<nimblecas::BlockDesign> {
     static inline auto to(const nimblecas::BlockDesign& x) -> Value { return Value{Record{Field{"blocks", Conversion<std::remove_cvref_t<decltype(x.blocks)>>::to(x.blocks)}, Field{"replications", Conversion<std::remove_cvref_t<decltype(x.replications)>>::to(x.replications)}, Field{"lambda", Conversion<std::remove_cvref_t<decltype(x.lambda)>>::to(x.lambda)}}}; }
-};
-template <>
-struct Conversion<nimblecas::OptimalDesign> {
-    static inline auto to(const nimblecas::OptimalDesign& x) -> Value { return Value{Record{Field{"runs", Conversion<std::remove_cvref_t<decltype(x.runs)>>::to(x.runs)}, Field{"log_determinant", Conversion<std::remove_cvref_t<decltype(x.log_determinant)>>::to(x.log_determinant)}}}; }
 };
 template <>
 struct Conversion<nimblecas::TDesign> {
@@ -28,11 +22,8 @@ struct Conversion<nimblecas::TDesign> {
 }  // namespace nimblecas
 namespace nimblecas {
 static auto bind_experiment_0(nimblecas::Library& library) -> void {
-    library.add("experiment", "full_factorial", [](const std::span<const std::size_t>& a0) { return full_factorial(a0); });
+    library.add("experiment", "latin_square", [](const std::size_t& a0, const std::uint64_t& a1) { return latin_square(a0, a1); });
     library.add("experiment", "balanced_incomplete_blocks", [](const std::size_t& a0, const std::size_t& a1) { return balanced_incomplete_blocks(a0, a1); });
-    library.add("experiment", "box_behnken", [](const std::size_t& a0, const std::size_t& a1) { return box_behnken(a0, a1); });
-    library.add("experiment", "d_optimal", [](const RealMatrix& a0, const std::size_t& a1, const std::uint64_t& a2, const std::size_t& a3) { return d_optimal(a0, a1, a2, a3); });
-    library.add("experiment", "d_optimal", [](const RealMatrix& a0, const std::size_t& a1, const std::uint64_t& a2) { return d_optimal(a0, a1, a2); });
     library.add("experiment", "noncentral_t_cdf", [](const double& a0, const double& a1, const double& a2) { return noncentral_t_cdf(a0, a1, a2); });
     library.add("experiment", "noncentral_f_cdf", [](const double& a0, const double& a1, const double& a2, const double& a3) { return noncentral_f_cdf(a0, a1, a2, a3); });
     library.add("experiment", "power_t_test", [](const double& a0, const std::size_t& a1, const double& a2, const TDesign& a3, const bool& a4) { return power_t_test(a0, a1, a2, a3, a4); });

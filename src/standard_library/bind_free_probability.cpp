@@ -18,7 +18,18 @@ struct Conversion<nimblecas::BigPowerSeries> {
 }  // namespace nimblecas
 namespace nimblecas {
 static auto bind_free_probability_0(nimblecas::Library& library) -> void {
+    library.add("free_probability", "noncrossing_partitions", [](const std::size_t& a0) { return noncrossing_partitions(a0); });
+    library.add("free_probability", "kreweras_complement", [](const SetPartition& a0) { return kreweras_complement(a0); });
+    library.add("free_probability", "free_cumulants", [](const std::span<const BigRational>& a0) { return free_cumulants(a0); });
+    library.add("free_probability", "moments_from_free_cumulants", [](const std::span<const BigRational>& a0) { return moments_from_free_cumulants(a0); });
     library.add("free_probability", "r_transform", [](const std::span<const BigRational>& a0) { return r_transform(a0); });
+    library.add("free_probability", "free_s_transform", [](const std::span<const BigRational>& a0) { return free_s_transform(a0); });
+    library.add("free_probability", "moments_from_free_s_transform", [](const std::span<const BigRational>& a0) { return moments_from_free_s_transform(a0); });
+    library.add("free_probability", "semicircle_moments", [](const BigRational& a0, const BigRational& a1, const std::size_t& a2) { return semicircle_moments(a0, a1, a2); });
+    library.add("free_probability", "free_poisson_moments", [](const BigRational& a0, const BigRational& a1, const std::size_t& a2) { return free_poisson_moments(a0, a1, a2); });
+    library.add("free_probability", "free_additive_convolution", [](const std::span<const BigRational>& a0, const std::span<const BigRational>& a1) { return free_additive_convolution(a0, a1); });
+    library.add("free_probability", "free_multiplicative_convolution", [](const std::span<const BigRational>& a0, const std::span<const BigRational>& a1) { return free_multiplicative_convolution(a0, a1); });
+    library.add("free_probability", "free_convolution_power", [](const std::span<const BigRational>& a0, const BigRational& a1) { return free_convolution_power(a0, a1); });
 }
 }  // namespace nimblecas
 namespace nimblecas {

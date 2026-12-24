@@ -1,4 +1,4 @@
-// Exact models, exact root counts and symbolic stability tables of linear systems. The numbers are rationals of any size.
+// Exact models and exact root counts of linear systems. The numbers are rationals of any size.
 // @author Olumuyiwa Oluwasanmi
 
 export module nimblecas.linear_systems.exact;
@@ -9,7 +9,6 @@ import nimblecas.bigrational;
 import nimblecas.bigratpoly;
 import nimblecas.bigmatrix;
 import nimblecas.linear_systems;
-import nimblecas.symbolic;
 
 export namespace nimblecas::lti {
 
@@ -52,18 +51,5 @@ struct RootDistribution {
 [[nodiscard]] auto root_distribution(const BigRationalPoly& p) -> Result<RootDistribution>;
 // The Schur-Cohn-Jury question, through z = (1 + w) / (1 - w).
 [[nodiscard]] auto unit_circle_distribution(const BigRationalPoly& p) -> Result<RootDistribution>;
-
-// --- Symbolic stability tables ------------------------------------------------------
-
-struct RouthTable {
-    std::vector<std::vector<Expr>> rows;
-    std::vector<Expr> first_column;  // all of one sign exactly when the polynomial is stable
-};
-// Coefficients in ascending powers; they may contain parameters. A pivot that simplifies to zero
-// is undefined_value: use root_distribution for numbers. A pivot that is zero but does not
-// simplify to it gives a table that cannot be evaluated there.
-[[nodiscard]] auto routh_table(std::span<const Expr> coefficients) -> Result<RouthTable>;
-// The table of (1 - w)^n p((1 + w) / (1 - w)): stable in the unit disc.
-[[nodiscard]] auto jury_table(std::span<const Expr> coefficients) -> Result<RouthTable>;
 
 }  // namespace nimblecas::lti

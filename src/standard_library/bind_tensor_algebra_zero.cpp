@@ -24,6 +24,7 @@ static auto bind_tensor_algebra_zero_0(nimblecas::Library& library) -> void {
     library.add("tensor_algebra", "tidy", [](const Expr& a0) { return tidy(a0); });
     library.add("tensor_algebra", "prove_zero", [](const Expr& a0) { return prove_zero(a0); });
     library.add("tensor_algebra", "prove_all_zero", [](const std::span<const Expr>& a0) { return prove_all_zero(a0); });
+    library.add("tensor_algebra", "substitute_symbols", [](const Expr& a0, const std::span<const std::pair<std::string, Expr>>& a1) { return substitute_symbols(a0, a1); });
 }
 }  // namespace nimblecas
 namespace nimblecas {

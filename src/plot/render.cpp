@@ -179,8 +179,9 @@ private:
             const auto pm = at_(m);
             ++samples_;
             const bool mixed = (pl || pm || pr) && !(pl && pm && pr);
+            // A long step along a straight piece is no jump yet: halving shows it.
             if (mixed || (pl && pm && pr &&
-                          apart(*pm, {0.5 * (pl->x + pr->x), 0.5 * (pl->y + pr->y)}) > 0.3)) {
+                          (apart(*pl, *pr) > reach_ || apart(*pm, {0.5 * (pl->x + pr->x), 0.5 * (pl->y + pr->y)}) > 0.3))) {
                 step(l, pl, m, pm, level + 1);
                 step(m, pm, r, pr, level + 1);
                 return;
@@ -544,6 +545,10 @@ public:
                              [&](const DataDisc& d) {
                                  good = good && d.radius >= 0.0 && d.radius <= 1e4;
                                  take(d.at.x, d.at.y);
+                             },
+                             [&](const DataCross& c) {
+                                 good = good && c.radius >= 0.0 && c.radius <= 1e4;
+                                 take(c.at.x, c.at.y);
                              },
                              [&](const DataText& w) { take(w.at.x, w.at.y); },
                              [&](const DataImage& p) {
@@ -966,6 +971,14 @@ public:
                              },
                              [&](const DataDisc& d) {
                                  canvas_.draw(Circle{canvas_.at(d.at.x, d.at.y).value_or(Point{}), d.radius, d.style});
+                             },
+                             [&](const DataCross& c) {
+                                 const Point p = canvas_.at(c.at.x, c.at.y).value_or(Point{});
+                                 const double r = c.radius * 0.7071067811865476;
+                                 Path strokes;
+                                 strokes.style = c.style;
+                                 strokes.move_to({p.x - r, p.y - r}).line_to({p.x + r, p.y + r}).move_to({p.x - r, p.y + r}).line_to({p.x + r, p.y - r});
+                                 canvas_.draw(std::move(strokes));
                              },
                              [](const DataText&) {},  // above the frame, by render()
                              [&](const DataImage& p) {
@@ -1455,8 +1468,8 @@ auto Plot::render() const -> Result<Scene> {
         canvas.y.lo = o.y_min ? canvas.y.lo : std::min(canvas.y.lo, y_ticks.front().value);
         canvas.y.hi = o.y_max ? canvas.y.hi : std::max(canvas.y.hi, y_ticks.back().value);
     }
-    double left = kPad + (o.y_label.empty() ? 0.0 : 18.0) +
-                  (o.axes ? std::min(widest(y_ticks), o.width * 0.25) + 8.0 : 0.0);
+    double left = std::max(kPad + (o.y_label.empty() ? 0.0 : 18.0) + (o.axes ? std::min(widest(y_ticks), o.width * 0.25) + 8.0 : 0.0),
+                           std::min(o.left_margin, o.width * 0.5));
 
     std::vector<Tick> z_ticks;
     double bar_width = 0.0;

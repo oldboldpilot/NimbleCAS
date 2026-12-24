@@ -32,10 +32,16 @@ export namespace nimblecas {
 // Evaluate expression `e` to a double using `bindings` to resolve symbols. Symbols
 // "pi" and "e" resolve to std::numbers::pi / std::numbers::e when not shadowed by an
 // explicit binding of the same name. Any other unbound symbol, or a function whose
-// name is not in the elementary-function whitelist (sin, cos, tan, cot, sec, csc,
-// sinh, cosh, tanh, exp, log, sqrt, abs), yields MathError::domain_error. Any
+// name is not known (the trigonometric and hyperbolic ones and their inverses, exp, log,
+// ln, log10, log2, sqrt, abs, sign, erf, erfc, gamma, lgamma, and atan2 of two), yields MathError::domain_error. Any
 // non-finite intermediate result also yields MathError::domain_error.
 [[nodiscard]] auto eval_double(const Expr& e, const std::unordered_map<std::string, double>& bindings)
     -> Result<double>;
+
+// The same for many points: a function of the values of the variables, in their order, that returns what
+// eval_double does, and a NaN where that has no value or the count is wrong. domain_error for a symbol that is
+// no variable and neither pi nor e, and for an unknown function.
+[[nodiscard]] auto compile_double(const Expr& e, std::span<const std::string_view> variables)
+    -> Result<std::function<double(std::span<const double>)>>;
 
 }  // namespace nimblecas

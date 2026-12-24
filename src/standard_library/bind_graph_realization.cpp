@@ -8,11 +8,12 @@ import nimblecas.library;
 import nimblecas.library.bigrational;
 import nimblecas.graph_realization;
 import nimblecas.graph;
+import nimblecas.graph_arguments;
 
 namespace nimblecas {
 template <>
-struct Conversion<nimblecas::Graph> {
-    static inline auto to(const nimblecas::Graph& x) -> Value { return Value{x.to_string()}; }
+struct Conversion<nimblecas::graph_realization::EdgeColouring> {
+    static inline auto to(const nimblecas::graph_realization::EdgeColouring& x) -> Value { return Value{Record{Field{"colours", Conversion<std::remove_cvref_t<decltype(x.colours)>>::to(x.colours)}, Field{"count", Conversion<std::remove_cvref_t<decltype(x.count)>>::to(x.count)}, Field{"is_optimal", Conversion<std::remove_cvref_t<decltype(x.is_optimal)>>::to(x.is_optimal)}}}; }
 };
 }  // namespace nimblecas
 namespace nimblecas::graph_realization {
@@ -20,7 +21,12 @@ static auto bind_graph_realization_0(nimblecas::Library& library) -> void {
     library.add("graph_realization", "is_degree_sequence", [](const std::span<const std::size_t>& a0) { return is_degree_sequence(a0); });
     library.add("graph_realization", "graph_with_degrees", [](const std::span<const std::size_t>& a0) { return graph_with_degrees(a0); });
     library.add("graph_realization", "bipartite_with_degrees", [](const std::span<const std::size_t>& a0, const std::span<const std::size_t>& a1) { return bipartite_with_degrees(a0, a1); });
+    library.add("graph_realization", "tree_code", [](const Graph& a0) { return tree_code(a0); });
+    library.add("graph_realization", "tree_from_code", [](const std::span<const Vertex>& a0) { return tree_from_code(a0); });
     library.add("graph_realization", "count_trees_with_degrees", [](const std::span<const std::size_t>& a0) { return count_trees_with_degrees(a0); });
+    library.add("graph_realization", "edge_colouring", [](const Graph& a0) { return edge_colouring(a0); });
+    library.add("graph_realization", "fewest_edge_colours", [](const Graph& a0, const std::uint64_t& a1) { return fewest_edge_colours(a0, a1); });
+    library.add("graph_realization", "fewest_edge_colours", [](const Graph& a0) { return fewest_edge_colours(a0); });
 }
 }  // namespace nimblecas::graph_realization
 namespace nimblecas {

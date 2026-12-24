@@ -383,6 +383,10 @@ struct Reduction {
 [[nodiscard]] auto moment_matching(const StateSpace& system, std::size_t order)
     -> Result<StateSpace>;
 
+// The coefficients of (1 + w)^k (1 - w)^(n - k), the constant term first: what z^k becomes under z = (1 + w) / (1 - w), times
+// (1 - w)^n. Empty for k > n and for n > 60.
+[[nodiscard]] auto mobius_coefficients(std::size_t n, std::size_t k) -> std::vector<std::int64_t>;
+
 }  // namespace nimblecas::lti
 
 // Shared by the implementation units of this module.

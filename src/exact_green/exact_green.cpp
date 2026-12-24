@@ -13,6 +13,7 @@ import nimblecas.evalnum;
 import nimblecas.expr_operators;
 import nimblecas.matrix;
 import nimblecas.matrix_functions;
+import nimblecas.matrix_functions.symbolic;
 import nimblecas.operator_method;
 import nimblecas.pde_separation;
 import nimblecas.railway;

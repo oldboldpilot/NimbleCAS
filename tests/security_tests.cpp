@@ -18,6 +18,7 @@ import std;
 import nimblecas.bigrational;
 import nimblecas.bigdecimal;
 import nimblecas.finance;
+import nimblecas.finance.date;
 import nimblecas.pricing;
 import nimblecas.analytics;
 import nimblecas.portfolio;
