@@ -1455,6 +1455,9 @@ constexpr unsigned char page_weyl_algebra[] = {
 constexpr unsigned char page_wide_linear_ode[] = {
 #embed "../../docs/reference/wide_linear_ode.md"
 };
+constexpr unsigned char page_wide_pencil[] = {
+#embed "../../docs/reference/wide_pencil.md"
+};
 constexpr unsigned char page_wide_tridiagonal[] = {
 #embed "../../docs/reference/wide_tridiagonal.md"
 };
@@ -1993,6 +1996,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/webkernel.md", .bytes = page_webkernel},
         {.path = "docs/reference/weyl_algebra.md", .bytes = page_weyl_algebra},
         {.path = "docs/reference/wide_linear_ode.md", .bytes = page_wide_linear_ode},
+        {.path = "docs/reference/wide_pencil.md", .bytes = page_wide_pencil},
         {.path = "docs/reference/wide_tridiagonal.md", .bytes = page_wide_tridiagonal},
         {.path = "docs/reference/widefloat.md", .bytes = page_widefloat},
         {.path = "docs/reference/yieldcurve.md", .bytes = page_yieldcurve},

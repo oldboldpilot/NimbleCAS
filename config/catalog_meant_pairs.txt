@@ -65,3 +65,5 @@ linear_systems.from_rows dense_matrix.RowMatrix::row* makes a matrix; the others
 matsubara_sums.matsubara_time_exact spectral_green.matsubara_time the exact expression in symbolic poles and temperature, not the value for given numbers
 matsubara_sums.matsubara_sum_exact spectral_green.matsubara_sum the exact expression in symbolic poles and temperature, not the value for given numbers
 quantum_states.StateMatrix::*matrix matrix_functions.real_matrix the entries of a state as they are; the other takes the real parts of a matrix
+mathieu_functions.complex_mathieu_ce special.mathieu_ce for complex q and real order; the other is for real q in doubles
+mathieu_functions.complex_mathieu_se special.mathieu_se for complex q and real order; the other is for real q in doubles

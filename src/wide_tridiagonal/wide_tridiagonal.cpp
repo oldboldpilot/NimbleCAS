@@ -10,59 +10,68 @@ import nimblecas.widefloat;
 namespace nimblecas {
 namespace {
 
-auto valid(const WideTridiagonal& t) -> bool {
-    const auto defined = [](const std::vector<WideReal>& v) { return std::ranges::all_of(v, [](const WideReal& x) { return x.defined(); }); };
+template <class Number>
+auto valid(const Tridiagonal<Number>& t) -> bool {
+    const auto defined = [](const std::vector<Number>& v) { return std::ranges::all_of(v, [](const Number& x) { return x.defined(); }); };
     return !t.diagonal.empty() && t.below.size() == t.diagonal.size() && t.above.size() == t.diagonal.size() && defined(t.below) && defined(t.diagonal) && defined(t.above);
 }
 
+auto size_of(const WideReal& v) -> WideReal { return v.abs(); }
+auto size_of(const WideComplex& v) -> WideReal { return v.re.abs() + v.im.abs(); }
+
 // The scale of the matrix: a bound for all eigenvalues.
-auto bound(const WideTridiagonal& t) -> WideReal {
-    return std::ranges::fold_left(std::views::zip_transform([](const WideReal& a, const WideReal& b, const WideReal& c) { return a.abs() + b.abs() + c.abs(); }, t.below, t.diagonal, t.above),
+template <class Number>
+auto bound(const Tridiagonal<Number>& t) -> WideReal {
+    return std::ranges::fold_left(std::views::zip_transform([](const Number& a, const Number& b, const Number& c) { return size_of(a) + size_of(b) + size_of(c); }, t.below, t.diagonal, t.above),
                                   WideReal{1.0}, [](const WideReal& m, const WideReal& v) { return m < v ? v : m; });
 }
 
 // above_(i-1) below_i, with 0 first.
-auto products(const WideTridiagonal& t) -> std::vector<WideReal> {
-    std::vector<WideReal> out{WideReal{}};
-    out.append_range(std::views::zip_transform([](const WideReal& a, const WideReal& b) { return a * b; }, t.above, t.below | std::views::drop(1)));
+template <class Number>
+auto products(const Tridiagonal<Number>& t) -> std::vector<Number> {
+    std::vector<Number> out{Number{}};
+    out.append_range(std::views::zip_transform([](const Number& a, const Number& b) { return a * b; }, t.above, t.below | std::views::drop(1)));
     return out;
 }
 
 // The pivots of the elimination from the first row of T - x; an exact 0 becomes a number far below rounding.
-auto pivots(const auto& diagonal, const auto& product, const WideReal& x, const WideReal& tiny) -> std::vector<WideReal> {
-    std::vector<WideReal> out;
-    WideReal last{1.0};
+template <class Number>
+auto pivots(const auto& diagonal, const auto& product, const Number& x, const WideReal& tiny) -> std::vector<Number> {
+    std::vector<Number> out;
+    Number last{1.0};
     for (const auto& [d, p] : std::views::zip(diagonal, product)) {
         last = d - x - p / last;
         if (last.is_zero()) {
-            last = tiny;
+            last = Number{tiny};
         }
         out.push_back(last);
     }
     return out;
 }
 
+template <class Number>
 struct Twisted {
-    WideReal correction;  // of the eigenvalue
-    std::vector<WideReal> vector;
+    Number correction;  // of the eigenvalue
+    std::vector<Number> vector;
 };
 
 // The solution of (T - x) z = gamma e_j for the row j with the smallest gamma, and the Newton step for gamma(x).
-auto twisted(const WideTridiagonal& t, const std::vector<WideReal>& product, const WideReal& x, const WideReal& tiny) -> Twisted {
+template <class Number>
+auto twisted(const Tridiagonal<Number>& t, const std::vector<Number>& product, const Number& x, const WideReal& tiny) -> Twisted<Number> {
     const auto down = pivots(t.diagonal, product, x, tiny);
     auto reversed = product | std::views::drop(1) | std::ranges::to<std::vector>();
-    reversed.push_back(WideReal{});
+    reversed.push_back(Number{});
     auto up = pivots(t.diagonal | std::views::reverse, reversed | std::views::reverse, x, tiny);
     std::ranges::reverse(up);
-    const auto gamma = std::views::zip_transform([&](const WideReal& a, const WideReal& b, const WideReal& d) { return a + b - (d - x); }, down, up, t.diagonal) | std::ranges::to<std::vector>();
-    const auto best = std::ranges::min_element(gamma, {}, [](const WideReal& v) { return v.exponent(); });
+    const auto gamma = std::views::zip_transform([&](const Number& a, const Number& b, const Number& d) { return a + b - (d - x); }, down, up, t.diagonal) | std::ranges::to<std::vector>();
+    const auto best = std::ranges::min_element(gamma, {}, [](const Number& v) { return v.exponent(); });
     const auto row = best - gamma.begin();
-    std::vector<WideReal> z(gamma.size());
+    std::vector<Number> z(gamma.size());
     const auto at = z.begin() + row;
-    *at = WideReal{1.0};
-    WideReal right{1.0};
-    WideReal left{1.0};
-    WideReal sum{1.0};
+    *at = Number{1.0};
+    Number right{1.0};
+    Number left{1.0};
+    Number sum{1.0};
     // z_(i-1) = -above_(i-1) / down_(i-1) z_i, and the same with below for the left eigenvector.
     for (auto [target, a, b, d] : std::views::zip(z, t.above, t.below | std::views::drop(1), down) | std::views::take(row) | std::views::reverse) {
         right = -(a / d) * right;
@@ -70,8 +79,8 @@ auto twisted(const WideTridiagonal& t, const std::vector<WideReal>& product, con
         target = right;
         sum += right * left;
     }
-    right = WideReal{1.0};
-    left = WideReal{1.0};
+    right = Number{1.0};
+    left = Number{1.0};
     for (auto [target, b, a, u] : std::views::zip(z | std::views::drop(1), t.below | std::views::drop(1), t.above, up | std::views::drop(1)) | std::views::drop(row)) {
         right = -(b / u) * right;
         left = -(a / u) * left;
@@ -85,21 +94,22 @@ auto count(const WideTridiagonal& t, const std::vector<WideReal>& product, const
     return static_cast<std::size_t>(std::ranges::count_if(pivots(t.diagonal, product, x, tiny), [](const WideReal& p) { return p.negative(); }));
 }
 
-auto newton(const WideTridiagonal& t, const std::vector<WideReal>& product, WideReal x, const WideReal& scale) -> Result<WideEigenpair> {
+template <class Number>
+auto newton(const Tridiagonal<Number>& t, const std::vector<Number>& product, Number x, const WideReal& scale) -> Result<TridiagonalEigenpair<Number>> {
     const WideReal tiny = scale.scaled(-700);
     for (int k = 0; k < 40; ++k) {
-        Twisted step = twisted(t, product, x, tiny);
+        Twisted<Number> step = twisted(t, product, x, tiny);
         if (!step.correction.defined()) {
             break;
         }
         x += step.correction;
         if (step.correction.exponent() < scale.exponent() - 470) {
-            const auto largest = std::ranges::max(step.vector | std::views::transform([](const WideReal& v) { return v.exponent(); }));
-            std::ranges::for_each(step.vector, [&](WideReal& v) { v = v.scaled(1 - largest); });
-            return WideEigenpair{x, std::move(step.vector)};
+            const auto largest = std::ranges::max(step.vector | std::views::transform([](const Number& v) { return v.exponent(); }));
+            std::ranges::for_each(step.vector, [&](Number& v) { v = v.scaled(1 - largest); });
+            return TridiagonalEigenpair<Number>{x, std::move(step.vector)};
         }
     }
-    return make_error<WideEigenpair>(MathError::not_implemented);
+    return make_error<TridiagonalEigenpair<Number>>(MathError::not_implemented);
 }
 
 auto symmetrizable(const std::vector<WideReal>& product) -> bool {
@@ -150,6 +160,13 @@ auto tridiagonal_count_below(const WideTridiagonal& t, const WideReal& x) -> Res
 auto tridiagonal_refined(const WideTridiagonal& t, const WideReal& approximation) -> Result<WideEigenpair> {
     if (!valid(t) || !approximation.defined()) {
         return make_error<WideEigenpair>(MathError::domain_error);
+    }
+    return newton(t, products(t), approximation, bound(t));
+}
+
+auto tridiagonal_refined(const WideComplexTridiagonal& t, const WideComplex& approximation) -> Result<WideComplexEigenpair> {
+    if (!valid(t) || !approximation.defined()) {
+        return make_error<WideComplexEigenpair>(MathError::domain_error);
     }
     return newton(t, products(t), approximation, bound(t));
 }
