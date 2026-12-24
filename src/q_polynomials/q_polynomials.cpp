@@ -75,15 +75,12 @@ template <class F>
 auto recurrence(std::int64_t n, F step) -> Result<Poly> {
     Poly before;
     Poly current = Poly::constant(num(1));
-    for (std::int64_t k = 0; k < n; ++k) {
-        const Result<Step> s = step(k);
-        if (!s) {
-            return make_error<Poly>(s.error());
-        }
-        const auto& [constant, slope, back] = *s;
-        before = std::exchange(current, linear(constant, slope).multiply(current).subtract(before.scale(back)));
-    }
-    return current;
+    return try_for_each(std::views::iota(std::int64_t{0}, std::max<std::int64_t>(0, n)), [&](std::int64_t k) -> Result<void> {
+        return step(k).transform([&](const auto& s) {
+            const auto& [constant, slope, back] = s;
+            before = std::exchange(current, linear(constant, slope).multiply(current).subtract(before.scale(back)));
+        });
+    }).and_then([&]() -> Result<Poly> { return std::move(current); });
 }
 
 // (q; q)_n = 0: the terms of a sum that ends by q^(-n) are then 0 / 0.
@@ -169,17 +166,14 @@ auto alternating(std::int64_t m, std::int64_t s, std::int64_t top, const Q& q) -
     const Q unit = num(1) - q;
     Q sum;
     Q weight = num(1);
-    for (std::int64_t j = 0; j <= s; ++j) {
+    return try_for_each(std::views::iota(std::int64_t{0}, std::max<std::int64_t>(0, s + 1)), [&](std::int64_t j) -> Result<void> {
         const auto rest = static_cast<std::size_t>(s - j);
-        const auto term = zip_results(q_binomial(top, j, q), (num(1) - power[rest]).divide(unit).and_then([&](const Q& v) { return v.pow(m); }));
-        if (!term) {
-            return make_error<Q>(term.error());
-        }
-        const auto& [binomial, bracket] = *term;
-        sum = sum + weight * binomial * bracket;
-        weight = (weight * power[static_cast<std::size_t>(j)]).negate();
-    }
-    return sum;
+        return zip_results(q_binomial(top, j, q), (num(1) - power[rest]).divide(unit).and_then([&](const Q& v) { return v.pow(m); })).transform([&](const auto& term) {
+            const auto& [binomial, bracket] = term;
+            sum = sum + weight * binomial * bracket;
+            weight = (weight * power[static_cast<std::size_t>(j)]).negate();
+        });
+    }).and_then([&]() -> Result<Q> { return std::move(sum); });
 }
 auto pairs(std::int64_t n) -> std::int64_t { return n * (n - 1) / 2; }
 

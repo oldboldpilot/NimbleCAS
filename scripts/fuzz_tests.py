@@ -13,10 +13,11 @@ function, with argument domains deduced from the parameter types by nimblecas.fu
 starting point: narrow the domains, and add laws. It never overwrites a file.
 
 `check` fails when a module has an exported function, or a public member function of an exported
-class, that its fuzz file does not name. Modules not fuzzed yet are listed in tests/fuzz/PENDING.txt;
+class, that its fuzz file does not name, or names in .function("...") without calling it: a law about
+something else belongs into .law("..."). Modules not fuzzed yet are listed in tests/fuzz/PENDING.txt;
 the list may only shrink, and a listed module that is complete must be removed from it.
 
-The parser is textual. It proves that a test names a function, not that the test is good.
+The parser is textual. It proves that a test names and calls a function, not that the test is good.
 """
 
 import re
@@ -145,6 +146,25 @@ def missing(module, path):
     ]
 
 
+def uncalled(module, path):
+    """Exported functions that .function("name", ...) names and the file never calls or passes on."""
+    target = fuzz_file(module)
+    if not target.exists():
+        return []
+    text = target.read_text("utf-8")
+    code = strip(text)
+    functions, classes = exports(path)
+    members = set(classes).union(*classes.values())  # called on an object, which missing() looks for
+    names = dict.fromkeys(re.findall(r'\.function(?:<[^"]*>)?\(\s*"(\w+)', text))
+    return [
+        n
+        for n in names
+        if n in functions
+        and n not in members
+        and not re.search(rf"(?<![.\w>]){n}\s*(?:<[^;(){{}}]*>)?\s*\(|[,(]\s*(?:\w+::)*{n}\s*[,)]", code)
+    ]
+
+
 def generate(module, path):
     target = fuzz_file(module)
     if target.exists():
@@ -209,6 +229,8 @@ def check(modules):
         if f"import nimblecas.{module};" not in written:
             problems.append(f"{module} has no test with known answers in tests/")
         absent = missing(module, path)
+        if idle := uncalled(module, path):
+            problems.append(f"{module} names functions in its fuzz tests that it never calls: {', '.join(idle)}")
         if module in pending and not absent:
             problems.append(f"{module} is fully fuzzed: remove it from PENDING.txt")
         elif module not in pending and absent:

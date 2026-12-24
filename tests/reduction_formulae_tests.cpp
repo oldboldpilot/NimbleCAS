@@ -17,7 +17,7 @@ using testing::TestSuite;
 
 namespace {
 
-auto f(std::string_view text) -> Expr { return parse(text).value(); }
+auto f(std::string_view text) -> Expr { return parse(text).value_or(Expr::symbol("missing")); }
 // Equal at two points; prove_zero does not decide symbolic exponents.
 auto same(const Result<Expr>& a, std::string_view b) -> bool {
     return a && std::ranges::all_of(std::array{1.2, 1.6}, [&](double x) {

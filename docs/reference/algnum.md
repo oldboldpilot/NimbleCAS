@@ -2,7 +2,7 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/algnum/algnum.cppm`
+Source: `src/algnum/algnum.cppm`, `src/algnum/algnum.cpp`
 
 Exact arithmetic in a **simple algebraic number field**
 `Q(alpha) = Q[x]/(m(x))`, where `m` is a **monic irreducible** polynomial over

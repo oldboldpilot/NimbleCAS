@@ -22,7 +22,7 @@ using Numbers = std::vector<i64>;
 using Whole = std::array<i64, 3>;
 
 auto holds(bool condition, std::string_view what) -> fuzz::Verdict { return condition ? fuzz::pass() : fuzz::Verdict{std::string{what}}; }
-auto q(i64 n, i64 d = 1) -> BigRational { return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value(); }
+auto q(i64 n, i64 d = 1) -> BigRational { return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value_or(BigRational::from_int(-987654321)); }
 auto z(i64 n) -> RootSum { return RootSum::from_int(n); }
 auto whole(const Numbers& n, std::size_t i) -> Whole { return {n.at(3 * i), n.at(3 * i + 1), n.at(3 * i + 2)}; }
 auto exact(const Whole& p) -> SpacePoint { return space_point(q(p[0]), q(p[1]), q(p[2])); }
@@ -92,9 +92,10 @@ auto planes(const Numbers& n) -> fuzz::Verdict {
     if (turn(less(whole(n, 1), whole(n, 0)), less(whole(n, 2), whole(n, 0))) == kNone) {
         return holds(refused(e), "a plane through points of a line");
     }
-    const SpacePoint foot = foot_on_plane(*e, p[3]).value();
-    const SpacePoint image = mirror_in_plane(*e, p[3]).value();
-    return holds(on(*e, p[0]) && on(*e, p[1]) && on(*e, p[2]) && side_of_plane(*e, p[3]) == sign(det(whole(n, 0), whole(n, 1), whole(n, 2), whole(n, 3))) && on(*e, foot) && parallel(minus(foot, p[3]), e->normal) && squared_space_distance(image, p[0]) == squared_space_distance(p[3], p[0]) && squared_space_distance(image, p[1]) == squared_space_distance(p[3], p[1]) && side_of_plane(*e, image) == -*side_of_plane(*e, p[3]) && mirror_in_plane(*e, image) == p[3], "a plane");
+    const auto foot = foot_on_plane(*e, p[3]);
+    const auto image = mirror_in_plane(*e, p[3]);
+    if (!foot || !image) { return "foot_on_plane or mirror_in_plane gives an error"; }
+    return side_of_plane(*e, p[3]).transform([&](const auto& value) -> fuzz::Verdict { return holds(on(*e, p[0]) && on(*e, p[1]) && on(*e, p[2]) && side_of_plane(*e, p[3]) == sign(det(whole(n, 0), whole(n, 1), whole(n, 2), whole(n, 3))) && on(*e, *foot) && parallel(minus(*foot, p[3]), e->normal) && squared_space_distance(*image, p[0]) == squared_space_distance(p[3], p[0]) && squared_space_distance(*image, p[1]) == squared_space_distance(p[3], p[1]) && side_of_plane(*e, *image) == -value && mirror_in_plane(*e, *image) == p[3], "a plane"); }).value_or(fuzz::Verdict{"side_of_plane gives an error"});
 }
 auto two_planes(const Numbers& n, i64 k) -> fuzz::Verdict {
     const SpacePoint a = point(n, 0);
@@ -124,18 +125,20 @@ auto lines(const Numbers& n, i64 k) -> fuzz::Verdict {
         const SpaceLine any{.origin = p[0], .direction = exact({1, 0, 0})};
         return holds(refused(p[0] == p[1] ? l : m) && refused(space_line_meets_line(no, any)) && refused(space_line_meets_line(any, no)) && refused(nearest_points_of_lines(any, no)) && refused(foot_on_space_line(no, p[1])) && refused(line_meets_plane(no, {.normal = exact({1, 0, 0}), .d = {}})) && refused(line_meets_plane(any, {})), "no line");
     }
-    const auto near = nearest_points_of_lines(*l, *m).value();
-    const SpacePoint gap = minus(near[1], near[0]);
-    if (!on(*l, p[0]) || !on(*l, p[1]) || !on(*l, near[0]) || !on(*m, near[1]) || !space_dot(gap, l->direction).is_zero() || !space_dot(gap, m->direction).is_zero()) {
+    const auto near = nearest_points_of_lines(*l, *m);
+    if (!near) { return "nearest_points_of_lines gives an error"; }
+    const SpacePoint gap = minus((*near)[1], (*near)[0]);
+    if (!on(*l, p[0]) || !on(*l, p[1]) || !on(*l, (*near)[0]) || !on(*m, (*near)[1]) || !space_dot(gap, l->direction).is_zero() || !space_dot(gap, m->direction).is_zero()) {
         return "nearest points";
     }
     const auto meet = space_line_meets_line(*l, *m);
-    const bool touch = near[0] == near[1];
-    if (parallel(l->direction, m->direction) ? !(touch ? refused(meet) : meet && !meet->has_value()) : !(meet && meet->has_value() == touch && (!touch || (*meet)->x == near[0].x))) {
+    const bool touch = (*near)[0] == (*near)[1];
+    if (parallel(l->direction, m->direction) ? !(touch ? refused(meet) : meet && !meet->has_value()) : !(meet && meet->has_value() == touch && (!touch || (*meet)->x == (*near)[0].x))) {
         return "common point";
     }
-    const SpacePoint foot = foot_on_space_line(*l, p[3]).value();
-    if (!on(*l, foot) || !space_dot(minus(p[3], foot), l->direction).is_zero()) {
+    const auto foot = foot_on_space_line(*l, p[3]);
+    if (!foot) { return "foot_on_space_line gives an error"; }
+    if (!on(*l, *foot) || !space_dot(minus(p[3], *foot), l->direction).is_zero()) {
         return "foot on a line";
     }
     const SpacePlane e{.normal = m->direction, .d = -space_dot(m->direction, p[3])};
@@ -162,15 +165,18 @@ auto angles(const Numbers& n) -> fuzz::Verdict {
     }
     // The angle between the perpendiculars to the edge.
     const SpaceLine l{.origin = p[0], .direction = minus(p[1], p[0])};
-    if (edge != cosine_between(minus(p[2], *foot_on_space_line(l, p[2])), minus(p[3], *foot_on_space_line(l, p[3])))) {
+    const auto foot_on_space_line_result = foot_on_space_line(l, p[2]);
+    const auto foot_on_space_line_result_2 = foot_on_space_line(l, p[3]);
+    if (!foot_on_space_line_result || !foot_on_space_line_result_2) { return "foot_on_space_line gives an error"; }
+    if (edge != cosine_between(minus(p[2], *foot_on_space_line_result), minus(p[3], *foot_on_space_line_result_2))) {
         return "dihedral angle";
     }
     if (on_one_plane(p)) {
         return holds(solid == kDomain, "a flat corner");
     }
     // Girard: the solid angle is the sum of the three dihedral angles less pi.
-    const auto at = [&](std::size_t i, std::size_t j, std::size_t k) { return std::acos(dihedral_cosine(p[0], p.at(i), p.at(j), p.at(k))->approximate().value()); };
-    return holds(std::abs(at(1, 2, 3) + at(2, 1, 3) + at(3, 1, 2) - std::numbers::pi - *solid) < 1e-11, "solid angle");
+    const auto at = [&](std::size_t i, std::size_t j, std::size_t k) { return dihedral_cosine(p[0], p.at(i), p.at(j), p.at(k)).and_then([&](const auto& value) { return value.approximate(); }).transform([&](const auto& got) { return std::acos(got); }); };
+    return zip_results(at(1, 2, 3), at(2, 1, 3), at(3, 1, 2)).transform(unpacked([&](const auto& first, const auto& second, const auto& third) -> fuzz::Verdict { return holds(std::abs(first + second + third - std::numbers::pi - *solid) < 1e-11, "solid angle"); })).value_or(fuzz::Verdict{"at gives an error"});
 }
 auto cuts(const Numbers& n, i64 r, i64 t) -> fuzz::Verdict {
     const SpaceSphere s{.centre = point(n, 0), .squared_radius = z(r * r)};
@@ -181,14 +187,19 @@ auto cuts(const Numbers& n, i64 r, i64 t) -> fuzz::Verdict {
     }
     const SpaceLine l{.origin = point(n, 3), .direction = exact(u)};
     const auto points = line_meets_sphere(l, s);
-    const int near = (squared_space_distance(*foot_on_space_line(l, s.centre), s.centre) - s.squared_radius).sign();
+    const auto foot_on_space_line_result = foot_on_space_line(l, s.centre);
+    if (!foot_on_space_line_result) { return "foot_on_space_line gives an error"; }
+    const int near = (squared_space_distance(*foot_on_space_line_result, s.centre) - s.squared_radius).sign();
     if (!points || points->size() != static_cast<std::size_t>(1 - near) || !std::ranges::all_of(*points, [&](const SpacePoint& p) { return on(l, p) && squared_space_distance(p, s.centre) == s.squared_radius; }) || (near < 0 && space_dot(minus(points->at(1), points->at(0)), l.direction).sign() <= 0)) {
         return "a line and a sphere";
     }
-    const SpacePlane e = plane_across(exact(u), point(n, 3)).value();
-    const auto k = plane_meets_sphere(e, s);
-    const RootSum gap = squared_space_distance(*foot_on_plane(e, s.centre), s.centre);
-    if (!k || k->has_value() != (gap <= s.squared_radius) || (k->has_value() && ((*k)->squared_radius + gap != s.squared_radius || !on(e, (*k)->centre) || !parallel((*k)->normal, e.normal)))) {
+    const auto e = plane_across(exact(u), point(n, 3));
+    if (!e) { return "plane_across gives an error"; }
+    const auto k = plane_meets_sphere(*e, s);
+    const auto foot_on_plane_result = foot_on_plane(*e, s.centre);
+    if (!foot_on_plane_result) { return "foot_on_plane gives an error"; }
+    const RootSum gap = squared_space_distance(*foot_on_plane_result, s.centre);
+    if (!k || k->has_value() != (gap <= s.squared_radius) || (k->has_value() && ((*k)->squared_radius + gap != s.squared_radius || !on(*e, (*k)->centre) || !parallel((*k)->normal, e->normal)))) {
         return "a plane and a sphere";
     }
     const auto c = sphere_meets_sphere(s, other);
@@ -207,8 +218,9 @@ auto cuts(const Numbers& n, i64 r, i64 t) -> fuzz::Verdict {
         return holds(refused(polar), "no polar plane");
     }
     // Its distance from the centre times that of p is the squared radius, on the same side.
-    const SpacePoint foot = foot_on_plane(*polar, s.centre).value();
-    return holds(space_dot(minus(foot, s.centre), minus(p, s.centre)) == s.squared_radius && parallel(minus(foot, s.centre), minus(p, s.centre)), "polar plane");
+    const auto foot = foot_on_plane(*polar, s.centre);
+    if (!foot) { return "foot_on_plane gives an error"; }
+    return holds(space_dot(minus(*foot, s.centre), minus(p, s.centre)) == s.squared_radius && parallel(minus(*foot, s.centre), minus(p, s.centre)), "polar plane");
 }
 auto tetrahedra(const Numbers& n) -> fuzz::Verdict {
     const SpaceTetrahedron t{point(n, 0), point(n, 1), point(n, 2), point(n, 3)};
@@ -222,17 +234,30 @@ auto tetrahedra(const Numbers& n) -> fuzz::Verdict {
     if (six == 0) {
         return holds(refused(m) && in == kDomain, "flat");
     }
-    if (!m || !in || m->volume.scale(q(6)) != z(std::abs(six)) || m->squared_circumradius != sphere_through(t[0], t[1], t[2], t[3])->squared_radius || m->inradius * m->inradius != in->squared_radius) {
+    if (!m || !in || m->volume.scale(q(6)) != z(std::abs(six))) {
+        return "measures";
+    }
+    const auto sphere_through_result = sphere_through(t[0], t[1], t[2], t[3]);
+    if (!sphere_through_result) { return "sphere_through gives an error"; }
+    if (m->squared_circumradius != sphere_through_result->squared_radius || m->inradius * m->inradius != in->squared_radius) {
         return "measures";
     }
     // The centre is inside, at the inradius from each face, whose area is 3 V / height.
     RootSum surface;
     for (std::size_t i = 0; i < 4; ++i) {
-        const SpacePlane face = plane_through(t.at((i + 1) % 4), t.at((i + 2) % 4), t.at((i + 3) % 4)).value();
-        const RootSum height = squared_space_distance(t.at(i), *foot_on_plane(face, t.at(i)));
+        const auto face = plane_through(t.at((i + 1) % 4), t.at((i + 2) % 4), t.at((i + 3) % 4));
+        if (!face) { return "plane_through gives an error"; }
+        const auto foot_on_plane_result = foot_on_plane(*face, t.at(i));
+        if (!foot_on_plane_result) { return "foot_on_plane gives an error"; }
+        const RootSum height = squared_space_distance(t.at(i), *foot_on_plane_result);
         const RootSum area = m->faces.at(i);
         surface = surface + area;
-        if (area.sign() <= 0 || area * area * height != (m->volume * m->volume).scale(q(9)) || side_of_plane(face, in->centre) != side_of_plane(face, t.at(i)) || squared_space_distance(in->centre, *foot_on_plane(face, in->centre)) != in->squared_radius) {
+        if (area.sign() <= 0 || area * area * height != (m->volume * m->volume).scale(q(9)) || side_of_plane(*face, in->centre) != side_of_plane(*face, t.at(i))) {
+            return "a face";
+        }
+        const auto foot_on_plane_result_2 = foot_on_plane(*face, in->centre);
+        if (!foot_on_plane_result_2) { return "foot_on_plane gives an error"; }
+        if (squared_space_distance(in->centre, *foot_on_plane_result_2) != in->squared_radius) {
             return "a face";
         }
     }

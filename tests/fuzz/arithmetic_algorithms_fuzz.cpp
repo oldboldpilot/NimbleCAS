@@ -111,12 +111,14 @@ auto systems(u64 seed, i64 words, bool negative, i64 b) -> fuzz::Verdict {
     const auto no_zero = [](const SignedDigits& d) { return d.empty() || d.back() != 0; };
     const auto within = [](const SignedDigits& d, i64 low, i64 high) { return std::ranges::all_of(d, [&](i64 x) { return x >= low && x <= high; }); };
     const i64 odd = 2 * b + 1;
-    const auto balanced = to_balanced(n, odd).value();
-    if (evaluate_digits(balanced, big(odd)) != n || !no_zero(balanced) || !within(balanced, -b, b) || to_balanced(n, 2 * b)) {
+    const auto balanced = to_balanced(n, odd);
+    if (!balanced) { return "to_balanced gives an error"; }
+    if (evaluate_digits(*balanced, big(odd)) != n || !no_zero(*balanced) || !within(*balanced, -b, b) || to_balanced(n, 2 * b)) {
         return "balanced";
     }
-    const auto negabase = to_negative_base(n, b + 1).value();
-    if (evaluate_digits(negabase, big(-b - 1)) != n || !no_zero(negabase) || !within(negabase, 0, b) || to_negative_base(n, 1)) {
+    const auto negabase = to_negative_base(n, b + 1);
+    if (!negabase) { return "to_negative_base gives an error"; }
+    if (evaluate_digits(*negabase, big(-b - 1)) != n || !no_zero(*negabase) || !within(*negabase, 0, b) || to_negative_base(n, 1)) {
         return "negative base";
     }
     const auto sparse = nonadjacent_form(n);
@@ -200,9 +202,13 @@ auto montgomery(u64 m, u64 x, u64 y) -> fuzz::Verdict {
     if (field.has_value() != (m % 2 == 1 && m < 1ULL << 63)) {
         return "modulus misjudged";
     }
-    const auto f = field ? *field : Montgomery::make(m >> 1 | 1).value();
+    const auto odd = field ? field : Montgomery::make(m >> 1 | 1);
+    if (!odd) {
+        return "an odd modulus was refused";
+    }
+    const auto& f = *odd;
     const BigInt modulus = BigInt::from_u64(f.modulus());
-    const auto reduced = [&](const BigInt& v) { return v.mod(modulus).value(); };
+    const auto reduced = [&](const BigInt& v) { return v.mod(modulus).value_or(BigInt::from_i64(-987654321)); };
     const u64 product = f.decode(f.multiply(f.encode(x), f.encode(y)));
     return holds(BigInt::from_u64(product) == reduced(BigInt::from_u64(x).multiply(BigInt::from_u64(y))) && BigInt::from_u64(f.decode(f.encode(x))) == reduced(BigInt::from_u64(x)) &&
                      BigInt::from_u64(f.power(x, y)) == BigInt::from_u64(x).modpow(BigInt::from_u64(y), modulus), "product or power");
@@ -234,7 +240,12 @@ auto tree_chains(u64 n) -> fuzz::Verdict {
     if (n == 0 || n > 1ULL << 22) {
         return holds(!chain, "accepted 0 or a large number");
     }
-    if (!is_addition_chain(*chain) || chain->back() != n || chain->size() > binary_chain(n)->size()) {
+    if (!is_addition_chain(*chain) || chain->back() != n) {
+        return "power tree";
+    }
+    const auto binary_chain_result = binary_chain(n);
+    if (!binary_chain_result) { return "binary_chain gives an error"; }
+    if (chain->size() > binary_chain_result->size()) {
         return "power tree";
     }
     // The way to a node leads through its parent.
@@ -244,8 +255,9 @@ auto tree_chains(u64 n) -> fuzz::Verdict {
 }
 // The set of all numbers that chains with r steps can end in, for small r.
 auto shortest(i64 n) -> fuzz::Verdict {
-    const auto got = optimal_chain(static_cast<u64>(n)).value();
-    if (!is_addition_chain(got) || got.back() != static_cast<u64>(n)) {
+    const auto got = optimal_chain(static_cast<u64>(n));
+    if (!got) { return "optimal_chain gives an error"; }
+    if (!is_addition_chain(*got) || got->back() != static_cast<u64>(n)) {
         return "no chain";
     }
     std::vector<i64> chain{1};
@@ -268,7 +280,7 @@ auto shortest(i64 n) -> fuzz::Verdict {
         }
         return false;
     };
-    return holds(got.size() < 2 || !reaches(reaches, got.size() - 2), "a shorter chain exists");
+    return holds(got->size() < 2 || !reaches(reaches, got->size() - 2), "a shorter chain exists");
 }
 auto any_chain(const std::vector<i64>& raw) -> fuzz::Verdict {
     AdditionChain chain{1};

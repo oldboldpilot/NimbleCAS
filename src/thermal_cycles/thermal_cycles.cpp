@@ -212,50 +212,48 @@ auto rankine_cycle(const RealFluid& fluid, double low, double high, const Rankin
     if (!(low < high) || !(low < critical) || !part(pump) || !part(turbine) || (!superheat && (reheat || high >= critical)) || (reheat && !(*reheat > low && *reheat < high))) {
         return domain<ThermalCycle>();
     }
-    const auto bottom = pair_at_pressure(fluid, low);
-    if (!bottom) {
-        return make_error<ThermalCycle>(bottom.error());
-    }
-    // Vapour at this pressure and the greatest temperature, which has to be above that of boiling.
-    const auto heated = [&](double pressure) -> Result<FluidState> {
-        if (pressure >= critical) {
-            return fluid_state(fluid, *superheat, pressure);
-        }
-        return pair_at_pressure(fluid, pressure).and_then([&](const SaturatedPair& s) -> Result<FluidState> {
-            if (!superheat) {
-                return s.vapour;
+    return pair_at_pressure(fluid, low).and_then([&](const auto& bottom) -> Result<ThermalCycle> {
+        // Vapour at this pressure and the greatest temperature, which has to be above that of boiling.
+        const auto heated = [&](double pressure) -> Result<FluidState> {
+            if (pressure >= critical) {
+                return fluid_state(fluid, *superheat, pressure);
             }
-            return *superheat >= s.vapour.temperature ? fluid_state(fluid, *superheat, pressure, FluidPhase::vapour) : domain<FluidState>();
-        });
-    };
-    ThermalCycle out;
-    const auto add = [&](const Result<FluidState>& s) {
-        if (s) {
-            out.states.push_back(*s);
-        }
-        return s;
-    };
-    return add(bottom->liquid)
-        .and_then([&](const FluidState& s) { return add(machine(fluid, s, high, pump)); })
-        .and_then([&](const FluidState& pumped) {
-            return add(heated(high)).and_then([&](const FluidState& hot) {
-                out.heat_in = hot.enthalpy - pumped.enthalpy;
-                return add(machine(fluid, hot, reheat.value_or(low), turbine));
+            return pair_at_pressure(fluid, pressure).and_then([&](const SaturatedPair& s) -> Result<FluidState> {
+                if (!superheat) {
+                    return s.vapour;
+                }
+                return *superheat >= s.vapour.temperature ? fluid_state(fluid, *superheat, pressure, FluidPhase::vapour) : domain<FluidState>();
             });
-        })
-        .and_then([&](const FluidState& s) -> Result<FluidState> {
-            if (!reheat) {
-                return s;
+        };
+        ThermalCycle out;
+        const auto add = [&](const Result<FluidState>& s) {
+            if (s) {
+                out.states.push_back(*s);
             }
-            return add(heated(*reheat)).and_then([&](const FluidState& hot) {
-                out.heat_in += hot.enthalpy - s.enthalpy;
-                return add(machine(fluid, hot, low, turbine));
+            return s;
+        };
+        return add(bottom.liquid)
+            .and_then([&](const FluidState& s) { return add(machine(fluid, s, high, pump)); })
+            .and_then([&](const FluidState& pumped) {
+                return add(heated(high)).and_then([&](const FluidState& hot) {
+                    out.heat_in = hot.enthalpy - pumped.enthalpy;
+                    return add(machine(fluid, hot, reheat.value_or(low), turbine));
+                });
+            })
+            .and_then([&](const FluidState& s) -> Result<FluidState> {
+                if (!reheat) {
+                    return s;
+                }
+                return add(heated(*reheat)).and_then([&](const FluidState& hot) {
+                    out.heat_in += hot.enthalpy - s.enthalpy;
+                    return add(machine(fluid, hot, low, turbine));
+                });
+            })
+            .and_then([&](const FluidState& last) {
+                out.heat_out = last.enthalpy - bottom.liquid.enthalpy;
+                return closed(std::move(out), true);
             });
-        })
-        .and_then([&](const FluidState& last) {
-            out.heat_out = last.enthalpy - bottom->liquid.enthalpy;
-            return closed(std::move(out), true);
-        });
+    });
 }
 
 auto vapour_compression_cycle(const RealFluid& fluid, double cold, double hot, const CompressionOptions& options) -> Result<ThermalCycle> {
@@ -263,21 +261,17 @@ auto vapour_compression_cycle(const RealFluid& fluid, double cold, double hot, c
     if (!(cold < hot) || !within(superheat, 0, 1e6) || !within(subcooling, 0, 1e6) || !part(compressor)) {
         return domain<ThermalCycle>();
     }
-    const auto evaporator = saturation_at(fluid.equation, cold);
-    const auto condenser = saturation_at(fluid.equation, hot);
-    if (!evaporator || !condenser) {
-        return make_error<ThermalCycle>(evaporator ? condenser.error() : evaporator.error());
-    }
-    const auto suction = fluid_state(fluid, cold + superheat, evaporator->pressure, FluidPhase::vapour);
-    const auto liquid = fluid_state(fluid, hot - subcooling, condenser->pressure, FluidPhase::liquid);
-    if (!suction || !liquid) {
-        return make_error<ThermalCycle>(suction ? liquid.error() : suction.error());
-    }
-    return machine(fluid, *suction, condenser->pressure, compressor).and_then([&](const FluidState& compressed) {
-        return state_from_enthalpy(fluid, evaporator->pressure, liquid->enthalpy).and_then([&](const WetState& throttled) {
-            return closed({.states = {*suction, compressed, *liquid, throttled.state}, .heat_in = suction->enthalpy - throttled.state.enthalpy, .heat_out = compressed.enthalpy - liquid->enthalpy}, false);
-        });
-    });
+    return zip_results(saturation_at(fluid.equation, cold), saturation_at(fluid.equation, hot)).and_then(unpacked([&](const auto& evaporator, const auto& condenser) -> Result<ThermalCycle> {
+        const auto suction = fluid_state(fluid, cold + superheat, evaporator.pressure, FluidPhase::vapour);
+        const auto liquid = fluid_state(fluid, hot - subcooling, condenser.pressure, FluidPhase::liquid);
+        return zip_results(suction, liquid).and_then(unpacked([&](const auto& suction, const auto& liquid) -> Result<ThermalCycle> {
+            return machine(fluid, suction, condenser.pressure, compressor).and_then([&](const FluidState& compressed) {
+                return state_from_enthalpy(fluid, evaporator.pressure, liquid.enthalpy).and_then([&](const WetState& throttled) {
+                    return closed({.states = {suction, compressed, liquid, throttled.state}, .heat_in = suction.enthalpy - throttled.state.enthalpy, .heat_out = compressed.enthalpy - liquid.enthalpy}, false);
+                });
+            });
+        }));
+    }));
 }
 
 }  // namespace nimblecas

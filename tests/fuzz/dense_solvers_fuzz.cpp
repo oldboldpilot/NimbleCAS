@@ -379,8 +379,8 @@ auto main() -> int {
     const auto elements = vectors_of(reals(-5.0, 5.0), 1, 40);
     return fuzz::Suite("fuzz: nimblecas.dense_solvers", 300)
         .law("solves", solves, elements, integers(1, 20), integers(-200, 200), fuzz::one_of(std::vector{false, true}))
-        .law("the estimated error", estimate, vectors_of(integers(-9, 9), 12, 12))
         .function("solve_by_elimination", eliminates, elements, integers(1, 20), integers(-150, 150))
+        .law("the estimated error", estimate, vectors_of(integers(-9, 9), 12, 12))
         .law("inverts", inverts, elements, integers(1, 12))
         .law("cholesky_update", updates, elements, integers(1, 12), vectors_of(reals(-5.0, 5.0), 1, 12))
         .law("minimum_norm_least_squares", minimum_norm, elements, integers(1, 12), integers(1, 12), integers(1, 12), elements)

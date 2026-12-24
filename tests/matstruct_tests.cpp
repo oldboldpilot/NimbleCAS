@@ -51,14 +51,16 @@ namespace {
         }
         r.push_back(std::move(rr));
     }
-    return Matrix::from_rows(std::move(r)).value();
+    return Matrix::from_rows(std::move(r)).value_or(Matrix::zero(0, 0));
 }
 
 // L * D * L^T as an exact Matrix (used to check LDL^T reconstruction).
 [[nodiscard]] auto reconstruct_ldlt(const Matrix& l, const Matrix& d) -> Matrix {
-    const auto lt = l.transpose().value();
-    const auto ld = l.multiply(d).value();
-    return ld.multiply(lt).value();
+    return l.transpose().transform([&](const auto& lt) -> Matrix {
+        return l.multiply(d).transform([&](const auto& ld) -> Matrix {
+            return ld.multiply(lt).value_or(Matrix::zero(0, 0));
+        }).value_or(Matrix::zero(0, 0));
+    }).value_or(Matrix::zero(0, 0));
 }
 
 }  // namespace

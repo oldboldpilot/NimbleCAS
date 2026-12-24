@@ -16,12 +16,15 @@ using namespace nimblecas;
 
 namespace {
 
+// The fallback is no right answer, so a check that meets it fails.
+auto expr_ratio(std::int64_t n, std::int64_t d) -> Expr { return Expr::rational(n, d).value_or(Expr::symbol("missing")); }
+
 using fuzz::Verdict;
 using Codes = std::vector<std::int64_t>;
 using Poly = BigRationalPoly;
 
 auto num(std::int64_t n) -> Expr { return Expr::integer(n); }
-auto q(std::int64_t n, std::int64_t d = 1) -> BigRational { return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value(); }
+auto q(std::int64_t n, std::int64_t d = 1) -> BigRational { return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value_or(BigRational::from_int(-987654321)); }
 const Expr kX = Expr::symbol("x");
 const Expr kU = Expr::symbol("u");
 const Expr kSlope = Expr::symbol("du");
@@ -103,7 +106,7 @@ auto identities(std::int64_t kind, std::int64_t a, std::int64_t b, std::int64_t 
                            std::pair{call("exp", call("ln", w)), w},
                            std::pair{squared(call("sqrt", w)), w},
                            std::pair{Expr::power(w, num(-2)) * w * w, num(1)},
-                           std::pair{Expr::power(w, Expr::rational(-2, 3).value()) * Expr::power(w, Expr::rational(5, 3).value()), w}};
+                           std::pair{Expr::power(w, expr_ratio(-2, 3)) * Expr::power(w, expr_ratio(5, 3)), w}};
     const auto& [left, right] = pairs.at(static_cast<std::size_t>(kind));
     const auto solved = [&](const Expr& rhs) {
         const DecompositionProblem p{"x", {{.names = {"u"}, .order = 2, .rhs = num(a) + rhs, .conditions = {{.terms = {{0, q(0)}}, .value = q(0)}, {.terms = {{1, q(1)}, {0, q(1), q(2)}}, .value = q(0)}}}}};
@@ -120,7 +123,7 @@ auto identities(std::int64_t kind, std::int64_t a, std::int64_t b, std::int64_t 
 
 // Two-point problems: every partial sum meets the conditions, and the residual of small equations shrinks.
 auto polynomial_boundary(std::int64_t a, std::int64_t b, std::int64_t left, std::int64_t right, std::int64_t end) -> Verdict {
-    const Expr rhs = Expr::rational(a, 9).value() * kU * kU + num(b) * kX;
+    const Expr rhs = expr_ratio(a, 9) * kU * kU + num(b) * kX;
     const std::vector<PointCondition> conditions{{.terms = {{0, q(0)}}, .value = q(left, 3)}, {.terms = {{static_cast<std::size_t>(end), q(1)}, {0, q(1), q(1, 3)}}, .value = q(right, 3)}};
     const DecompositionProblem p{"x", {{.names = {"u"}, .order = 2, .rhs = rhs, .conditions = conditions}}};
     std::vector<double> size;
@@ -130,7 +133,10 @@ auto polynomial_boundary(std::int64_t a, std::int64_t b, std::int64_t left, std:
             return "refused";
         }
         const Poly& u = s->sums.front();
-        const auto far = derivative(u, static_cast<std::size_t>(end)).evaluate(q(1)).value().add(u.evaluate(q(1)).value().multiply(q(1, 3)));
+        const auto evaluate_result = derivative(u, static_cast<std::size_t>(end)).evaluate(q(1));
+        const auto evaluate_result_2 = u.evaluate(q(1));
+        if (!evaluate_result || !evaluate_result_2) { return "evaluate gives an error"; }
+        const auto far = evaluate_result->add(evaluate_result_2->multiply(q(1, 3)));
         if (u.coefficient(0) != q(left, 3) || far != q(right, 3)) {
             return "the conditions";
         }

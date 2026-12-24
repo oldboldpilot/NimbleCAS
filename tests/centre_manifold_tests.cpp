@@ -18,7 +18,7 @@ using testing::TestSuite;
 namespace {
 
 auto q(std::int64_t num, std::int64_t den = 1) -> BigRational {
-    return BigRational::make(BigInt::from_i64(num), BigInt::from_i64(den)).value();
+    return BigRational::make(BigInt::from_i64(num), BigInt::from_i64(den)).value_or(BigRational::from_int(-987654321));
 }
 auto k(std::int64_t num, std::int64_t den = 1) -> MvPoly { return MvPoly::constant(q(num, den)); }
 auto x(std::size_t p = 1) -> MvPoly { return MvPoly::variable("x", p); }

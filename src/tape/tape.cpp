@@ -184,14 +184,9 @@ auto Tape::compile(std::span<const Expr> outputs, std::span<const std::string> i
     -> Result<Tape> {
     Builder builder(inputs);
     std::vector<Node> nodes;
-    for (const auto& e : outputs) {
-        const auto node = builder.compile(e);
-        if (!node) {
-            return std::unexpected(node.error());
-        }
-        nodes.push_back(*node);
-    }
-    return builder.finish(nodes);
+    return try_for_each(outputs, [&](const auto& e) -> Result<void> {
+        return builder.compile(e).transform([&](const auto& node) { nodes.push_back(node); });
+    }).and_then([&]() -> Result<Tape> { return builder.finish(nodes); });
 }
 
 Builder::Builder(std::span<const std::string> inputs) : inputs_(inputs.size()) {
@@ -255,14 +250,9 @@ auto Builder::bind(const std::string& name, Node node) -> void {
 auto Builder::compile(const Expr& e) -> Result<Node> {
     const auto all = [this](const std::vector<Expr>& list) -> Result<std::vector<Node>> {
         std::vector<Node> out;
-        for (const auto& item : list) {
-            const auto node = compile(item);
-            if (!node) {
-                return std::unexpected(node.error());
-            }
-            out.push_back(*node);
-        }
-        return out;
+        return try_for_each(list, [&](const auto& item) -> Result<void> {
+            return compile(item).transform([&](const auto& node) { out.push_back(node); });
+        }).and_then([&]() -> Result<std::vector<Node>> { return std::move(out); });
     };
     const auto join = [this](Op op, double empty) {
         return [this, op, empty](const std::vector<Node>& list) {

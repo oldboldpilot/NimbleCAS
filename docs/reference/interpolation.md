@@ -2,7 +2,7 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/interpolation/interpolation.cppm`
+Source: `src/interpolation/interpolation.cppm`, `src/interpolation/interpolation.cpp`
 
 Exact polynomial interpolation over the **rationals** `Q` (ROADMAP §7). Given
 distinct nodes `x_0,...,x_{n-1}` and values `y_0,...,y_{n-1}` in `Q`, there is a

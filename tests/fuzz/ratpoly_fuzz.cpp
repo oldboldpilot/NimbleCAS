@@ -60,9 +60,11 @@ auto arithmetic(const Rational& a, const Rational& b) -> fuzz::Verdict {
     // Products and quotients overflow only when their reduced value does not fit. from_int alone gives
     // the numerator -2^63, which has no negative, and which the others may refuse.
     const auto regular = fits(x) && fits(y);
-    if (regular && (a.multiply(b).has_value() != fits(x.multiply(y)) ||
-        (!b.is_zero() && a.divide(b).has_value() != fits(x.divide(y).value())))) {
-        return "an overflow that is not real, or one that is missed";
+    if (regular) {
+        if ((a.multiply(b).has_value() != fits(x.multiply(y)) ||
+        (!b.is_zero() && a.divide(b).has_value() != x.divide(y).transform([&](const auto& ratio) { return fits(ratio); })))) {
+            return "an overflow that is not real, or one that is missed";
+        }
     }
     // Equal denominators, or a difference that is 0, never overflow for a reason of their own.
     if (regular && (!a.subtract(a) || !a.subtract(a)->is_zero())) {

@@ -307,7 +307,9 @@ auto scales_and_shifts(OdeMethod m, double a, double b, std::int64_t power, doub
 auto halving_the_step(OdeMethod m, double a, double b) -> fuzz::Verdict {
     const Linear system{a, b, -b, a};
     const Vector y0{1.0, 0.0};
-    const auto order = static_cast<double>(butcher_tableau(m)->order);
+    const auto butcher_tableau_result = butcher_tableau(m);
+    if (!butcher_tableau_result) { return "butcher_tableau gives an error"; }
+    const auto order = static_cast<double>(butcher_tableau_result->order);
     const double h = m == gauss6 ? 0.5 : m == implicit_midpoint ? 0.02 : 0.2;
     const auto error = [&](double step) {
         const auto s = solve_ivp(system.rhs(), 0.0, y0, 2.0, {.method = m, .initial_step = step});
@@ -619,7 +621,9 @@ auto sensitivity_at_any_scale(double scale, double position, bool shifted, doubl
         return "refused";
     }
     const double want = -2.0 * u / ((1.0 + u * u) * (1.0 + u * u)) / scale;
-    const double got = s->sensitivity(1.0).value().at(0);
+    const auto sensitivity_result = s->sensitivity(1.0);
+    if (!sensitivity_result) { return "sensitivity gives an error"; }
+    const double got = sensitivity_result->at(0);
     // Relative to the largest slope; f / h rounds, with h at least about 1e-5 of the scale or 6e-9.
     const double allowed = 1e-5 / scale + 1e-7;
     return std::abs(got - want) <= allowed ? fuzz::pass() : fuzz::Verdict{std::format("{} instead of {}", got, want)};
@@ -650,7 +654,9 @@ auto near_resonance(double distance, double tolerance) -> fuzz::Verdict {
     }
     const double w = std::sqrt(square);
     const double want = (1.0 - 1.0 / std::cos(0.5 * w)) / square;
-    const double got = s->at(0.5).value().at(0);
+    const auto at_result = s->at(0.5);
+    if (!at_result) { return "at gives an error"; }
+    const double got = at_result->at(0);
     return std::abs(got - want) <= 0.5 * std::abs(want) + 1e-3 ? fuzz::pass() : fuzz::Verdict{std::format("{} instead of {}", got, want)};
 }
 

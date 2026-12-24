@@ -25,12 +25,15 @@ using nimblecas::testing::TestSuite;
 
 namespace {
 
+// The fallback is no right answer, so a check that meets it fails.
+auto matrix_of_rows(std::vector<std::vector<Rational>> rows) -> Matrix { return Matrix::from_rows(std::move(rows)).value_or(Matrix::zero(0, 0)); }
+
 [[nodiscard]] auto ri(std::int64_t v) -> Rational {
     return Rational::from_int(v);
 }
 
 [[nodiscard]] auto rr(std::int64_t n, std::int64_t d) -> Rational {
-    return Rational::make(n, d).value();
+    return Rational::make(n, d).value_or(Rational::from_int(-987654321));
 }
 
 // Build a Matrix from integer rows (low-index row first).
@@ -45,7 +48,7 @@ namespace {
         }
         r.push_back(std::move(rr_row));
     }
-    return Matrix::from_rows(std::move(r)).value();
+    return Matrix::from_rows(std::move(r)).value_or(Matrix::zero(0, 0));
 }
 
 }  // namespace
@@ -122,7 +125,7 @@ auto main() -> int {
                       {ri(0), ri(1), ri(1)},
                       {ri(0), ri(0), ri(1)},
                   };
-                  const Matrix expected = Matrix::from_rows(std::move(exp_rows)).value();
+                  const Matrix expected = matrix_of_rows(std::move(exp_rows));
 
                   auto taylor3 = matrix_exp_taylor(j, 3);
                   t.expect(taylor3 && taylor3->is_equal(expected),

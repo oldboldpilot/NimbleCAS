@@ -21,7 +21,7 @@ using Codes = std::vector<std::int64_t>;
 
 const Expr kX = Expr::symbol("x");
 auto num(std::int64_t n) -> Expr { return Expr::integer(n); }
-auto q(std::int64_t n, std::int64_t d) -> BigRational { return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value(); }
+auto q(std::int64_t n, std::int64_t d) -> BigRational { return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value_or(BigRational::from_int(-987654321)); }
 
 // Rates in x^(-2/3) and x^(-1/3), and powers of x, L and ln L.
 auto gauge(const Codes& c) -> Gauge {

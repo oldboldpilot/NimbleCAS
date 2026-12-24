@@ -253,15 +253,13 @@ auto dpss_is_orthonormal(std::size_t n, double fraction, std::size_t k) -> Verdi
 // --- IIR design ------------------------------------------------------------------
 
 auto response_of(const Zpk& f, const RV& omega) -> Result<CV> {
-    auto s = zpk_to_sections(f);
-    if (!s) {
-        return std::unexpected(s.error());
-    }
-    const auto stable = sections_stable(*s);
-    if (!stable || !*stable) {
-        return std::unexpected(MathError::undefined_value);
-    }
-    return sections_response(*s, omega);
+    return zpk_to_sections(f).and_then([&](const auto& s) -> Result<CV> {
+        const auto stable = sections_stable(s);
+        if (!stable || !*stable) {
+            return std::unexpected(MathError::undefined_value);
+        }
+        return sections_response(s, omega);
+    });
 }
 
 // A filter of the estimated order meets the specification it was estimated for, and is stable.

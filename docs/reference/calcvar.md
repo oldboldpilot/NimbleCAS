@@ -2,7 +2,7 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/calcvar/calcvar.cppm`
+Source: `src/calcvar/calcvar.cppm`, `src/calcvar/calcvar.cpp`
 
 Calculus of variations — Euler–Lagrange equations (functional and mechanics
 forms), the Beltrami first integral, holonomic / non-holonomic (Pfaffian)

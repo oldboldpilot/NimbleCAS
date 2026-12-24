@@ -2,7 +2,7 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/bigalgpoly/bigalgpoly.cppm`
+Source: `src/bigalgpoly/bigalgpoly.cppm`, `src/bigalgpoly/bigalgpoly.cpp`
 
 The **unbounded, overflow-free** counterpart to [`nimblecas.algpoly`](algpoly.md).
 A `BigAlgebraicPoly` is a polynomial in `x` whose coefficients are elements of

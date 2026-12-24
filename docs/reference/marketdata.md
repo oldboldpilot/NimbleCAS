@@ -2,7 +2,7 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/marketdata/marketdata.cppm`
+Source: `src/marketdata/marketdata.cppm`, `src/marketdata/marketdata.cpp`
 
 A **provider-agnostic market-data feed**. It defines one normalised model —
 `Quote`, `Bar`/`BarSeries`, `OptionQuote`/`OptionChain`, `RateQuote` — and a thin

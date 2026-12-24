@@ -339,19 +339,17 @@ auto delta_at(int year, int month, int day) -> Result<int> {
 }
 
 auto utc_to_tai(const CalendarTime& utc) -> Result<JulianDate> {
-    const auto offset = delta_at(utc.year, utc.month, utc.day);
-    if (!offset) {
-        return make_error<JulianDate>(offset.error());
-    }
-    const long long number = day_number(utc.year, utc.month, utc.day, CalendarKind::gregorian);
-    const bool last_minute = utc.hour == 23 && utc.minute == 59;
-    const double limit = last_minute ? 60.0 + (day_length(number) - kDay) : 60.0;
-    if (utc.hour < 0 || utc.hour > 23 || utc.minute < 0 || utc.minute > 59 || !(utc.second >= 0.0) ||
-        !(utc.second < limit)) {
-        return make_error<JulianDate>(MathError::domain_error);
-    }
-    const double seconds = 3600.0 * utc.hour + 60.0 * utc.minute + utc.second + *offset;
-    return JulianDate{static_cast<double>(number) - 0.5, seconds / kDay};
+    return delta_at(utc.year, utc.month, utc.day).and_then([&](const auto& offset) -> Result<JulianDate> {
+        const long long number = day_number(utc.year, utc.month, utc.day, CalendarKind::gregorian);
+        const bool last_minute = utc.hour == 23 && utc.minute == 59;
+        const double limit = last_minute ? 60.0 + (day_length(number) - kDay) : 60.0;
+        if (utc.hour < 0 || utc.hour > 23 || utc.minute < 0 || utc.minute > 59 || !(utc.second >= 0.0) ||
+            !(utc.second < limit)) {
+            return make_error<JulianDate>(MathError::domain_error);
+        }
+        const double seconds = 3600.0 * utc.hour + 60.0 * utc.minute + utc.second + offset;
+        return JulianDate{static_cast<double>(number) - 0.5, seconds / kDay};
+    });
 }
 
 auto tai_to_utc(const JulianDate& tai) -> Result<CalendarTime> {
@@ -386,19 +384,17 @@ auto tt_to_tai(const JulianDate& tt) -> Result<JulianDate> { return add_seconds(
 namespace {
 
 auto tdb_minus_tt(const JulianDate& date) -> Result<double> {
-    const auto t = centuries(date);
-    if (!t) {
-        return make_error<double>(t.error());
-    }
-    // 1600 to 2200
-    if (!(*t >= -4.01 && *t <= 2.01)) {
-        return make_error<double>(MathError::not_implemented);
-    }
-    const double c = *t;
-    return 0.001657 * std::sin(628.3076 * c + 6.2401) + 0.000022 * std::sin(575.3385 * c + 4.2970) +
-           0.000014 * std::sin(1256.6152 * c + 6.1969) + 0.000005 * std::sin(606.9777 * c + 4.0212) +
-           0.000005 * std::sin(52.9691 * c + 0.4444) + 0.000002 * std::sin(21.3299 * c + 5.5431) +
-           0.000010 * c * std::sin(628.3076 * c + 4.2490);
+    return centuries(date).and_then([&](const auto& t) -> Result<double> {
+        // 1600 to 2200
+        if (!(t >= -4.01 && t <= 2.01)) {
+            return make_error<double>(MathError::not_implemented);
+        }
+        const double c = t;
+        return 0.001657 * std::sin(628.3076 * c + 6.2401) + 0.000022 * std::sin(575.3385 * c + 4.2970) +
+               0.000014 * std::sin(1256.6152 * c + 6.1969) + 0.000005 * std::sin(606.9777 * c + 4.0212) +
+               0.000005 * std::sin(52.9691 * c + 0.4444) + 0.000002 * std::sin(21.3299 * c + 5.5431) +
+               0.000010 * c * std::sin(628.3076 * c + 4.2490);
+    });
 }
 
 }  // namespace
@@ -415,12 +411,10 @@ auto utc_to_ut1(const CalendarTime& utc, double dut1) -> Result<JulianDate> {
     if (!finite(dut1) || std::abs(dut1) > 1.0) {
         return make_error<JulianDate>(MathError::domain_error);
     }
-    const auto tai = utc_to_tai(utc);
-    if (!tai) {
-        return tai;
-    }
-    const auto offset = delta_at(utc.year, utc.month, utc.day);
-    return add_seconds(*tai, dut1 - offset.value_or(0));
+    return utc_to_tai(utc).and_then([&](const auto& tai) -> Result<JulianDate> {
+        const auto offset = delta_at(utc.year, utc.month, utc.day);
+        return add_seconds(tai, dut1 - offset.value_or(0));
+    });
 }
 
 auto earth_rotation_angle(const JulianDate& ut1) -> Result<double> {
@@ -436,15 +430,13 @@ auto mean_sidereal_time(const JulianDate& ut1, const JulianDate& tt) -> Result<d
 }
 
 auto apparent_sidereal_time(const JulianDate& ut1, const JulianDate& tt) -> Result<double> {
-    const auto mean = mean_sidereal_time(ut1, tt);
-    if (!mean) {
-        return mean;
-    }
-    const double t = *centuries(tt);
-    const Nutation n = nutation_at(t);
-    const double node = std::fmod(450160.398036 - 6962890.5431 * t, 1296000.0) * kArcsec;
-    const double complementary = (2640.96e-6 * std::sin(node) + 63.52e-6 * std::sin(2.0 * node)) * kArcsec;
-    return turn(*mean + n.longitude * std::cos(obliquity_at(t)) + complementary);
+    return mean_sidereal_time(ut1, tt).and_then([&](const auto& mean) -> Result<double> {
+        const double t = *centuries(tt);
+        const Nutation n = nutation_at(t);
+        const double node = std::fmod(450160.398036 - 6962890.5431 * t, 1296000.0) * kArcsec;
+        const double complementary = (2640.96e-6 * std::sin(node) + 63.52e-6 * std::sin(2.0 * node)) * kArcsec;
+        return turn(mean + n.longitude * std::cos(obliquity_at(t)) + complementary);
+    });
 }
 
 auto mean_obliquity(const JulianDate& tt) -> Result<double> {
@@ -481,13 +473,7 @@ auto polar_motion_matrix(double xp, double yp, const JulianDate& tt) -> Result<M
 
 auto terrestrial_matrix(const JulianDate& tt, const JulianDate& ut1, double xp, double yp)
     -> Result<Matrix3> {
-    const auto pole = polar_motion_matrix(xp, yp, tt);
-    const auto theta = apparent_sidereal_time(ut1, tt);
-    const auto npb = precession_nutation_matrix(tt);
-    if (!pole || !theta || !npb) {
-        return make_error<Matrix3>(!pole ? pole.error() : (!theta ? theta.error() : npb.error()));
-    }
-    return product(*pole, product(frame_rotation(2, *theta), *npb));
+    return zip_results(polar_motion_matrix(xp, yp, tt), apparent_sidereal_time(ut1, tt), precession_nutation_matrix(tt)).and_then(unpacked([&](const auto& pole, const auto& theta, const auto& npb) -> Result<Matrix3> { return product(pole, product(frame_rotation(2, theta), npb)); }));
 }
 
 auto rotate_vector(const Matrix3& m, const Vec3& v) -> Result<Vec3> {

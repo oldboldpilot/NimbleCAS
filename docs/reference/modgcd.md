@@ -2,7 +2,7 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/modgcd/modgcd.cppm`
+Source: `src/modgcd/modgcd.cppm`, `src/modgcd/modgcd.cpp`
 
 Brown's modular GCD algorithm for univariate polynomials over $\mathbb{Z}[x]$ with
 exact `int64` coefficients (ROADMAP §6.2). The algorithm reduces polynomial GCD

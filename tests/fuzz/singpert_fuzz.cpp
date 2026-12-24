@@ -17,9 +17,12 @@ using namespace nimblecas;
 
 namespace {
 
+// The fallback is no right answer, so a check that meets it fails.
+auto ratio(std::int64_t n, std::int64_t d) -> Rational { return Rational::make(n, d).value_or(Rational::from_int(-987654321)); }
+
 auto matched(std::int64_t a, std::int64_t b, std::int64_t alpha, std::int64_t beta,
              std::int64_t at) -> fuzz::Verdict {
-    const auto quarter = [](std::int64_t v) { return Rational::make(v, 4).value(); };
+    const auto quarter = [](std::int64_t v) { return ratio(v, 4); };
     const auto y = matched_asymptotic(quarter(a), quarter(b), quarter(alpha), quarter(beta));
     if (!y) {
         return "refused";

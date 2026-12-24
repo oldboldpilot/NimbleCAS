@@ -34,8 +34,8 @@ public:
     // the roots are linearly independent, and the value is 0 only without terms. The rational part has
     // radicand 1. A radicand has no square factor p^2 for a prime p < 1000; for a larger p one can
     // stay, and then equal numbers can have different terms. operator== compares the values.
-    [[nodiscard]] auto terms() const noexcept -> const std::vector<RootTerm>& { return terms_; }
-    [[nodiscard]] auto is_zero() const noexcept -> bool { return terms_.empty(); }
+    [[nodiscard]] constexpr auto terms() const noexcept -> const std::vector<RootTerm>& { return terms_; }
+    [[nodiscard]] constexpr auto is_zero() const noexcept -> bool { return terms_.empty(); }
     // The value if it is rational.
     [[nodiscard]] auto rational() const -> std::optional<BigRational>;
     [[nodiscard]] auto sign() const -> int;
@@ -53,12 +53,12 @@ public:
     // not a number of this kind, or this was not decided; overflow as for reciprocal().
     [[nodiscard]] auto root() const -> Result<RootSum>;
 
-    [[nodiscard]] auto operator+(const RootSum& o) const -> RootSum { return add(o); }
-    [[nodiscard]] auto operator-(const RootSum& o) const -> RootSum { return subtract(o); }
-    [[nodiscard]] auto operator*(const RootSum& o) const -> RootSum { return multiply(o); }
-    [[nodiscard]] auto operator-() const -> RootSum { return negate(); }
-    [[nodiscard]] auto operator==(const RootSum& o) const -> bool { return subtract(o).is_zero(); }
-    [[nodiscard]] auto operator<=>(const RootSum& o) const -> std::strong_ordering { return subtract(o).sign() <=> 0; }
+    [[nodiscard]] constexpr auto operator+(const RootSum& o) const -> RootSum { return add(o); }
+    [[nodiscard]] constexpr auto operator-(const RootSum& o) const -> RootSum { return subtract(o); }
+    [[nodiscard]] constexpr auto operator*(const RootSum& o) const -> RootSum { return multiply(o); }
+    [[nodiscard]] constexpr auto operator-() const -> RootSum { return negate(); }
+    [[nodiscard]] constexpr auto operator==(const RootSum& o) const -> bool { return subtract(o).is_zero(); }
+    [[nodiscard]] constexpr auto operator<=>(const RootSum& o) const -> std::strong_ordering { return subtract(o).sign() <=> 0; }
 
     // Rational bounds low <= x <= high with high - low <= 2^-bits. overflow for more than 16384 bits.
     [[nodiscard]] auto enclosure(std::size_t bits) const -> Result<std::pair<BigRational, BigRational>>;
@@ -69,7 +69,7 @@ public:
     [[nodiscard]] auto to_string() const -> std::string;
 
 private:
-    explicit RootSum(std::vector<RootTerm> terms) : terms_(std::move(terms)) {}
+    constexpr explicit RootSum(std::vector<RootTerm> terms) : terms_(std::move(terms)) {}
     std::vector<RootTerm> terms_;
 };
 

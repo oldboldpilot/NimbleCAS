@@ -164,6 +164,24 @@ auto main() -> int {
                   t.expect_error(nimblecas::try_find_first(std::array{1.0, 0.0, 6.0}, small), MathError::division_by_zero,
                                  "an error before the find");
               })
+        .test("try_repeat_runs_until_the_condition_fails_or_a_step_does",
+              [](TestContext& t) {
+                  std::vector<int> work{3, 2, 1};
+                  int sum = 0;
+                  const auto empty_it = [&](int refused) {
+                      return nimblecas::try_repeat([&] { return !work.empty(); }, [&]() -> Result<void> {
+                          const int last = work.back();
+                          work.pop_back();
+                          sum += last;
+                          return last == refused ? make_error<void>(MathError::domain_error) : Result<void>{};
+                      });
+                  };
+                  t.expect(empty_it(0).has_value() && work.empty() && sum == 6, "every item once");
+                  t.expect(empty_it(0).has_value() && sum == 6, "no step when the condition is false at the start");
+                  work = {3, 2, 1};
+                  t.expect_error(empty_it(2), MathError::domain_error, "the error of a step");
+                  t.expect(work == std::vector{3} && sum == 9, "nothing runs after it");
+              })
         .test("try_while_iterates_to_the_end_or_an_error",
               [](TestContext& t) {
                   // Newton for the square root of 2, from 1: 3/2, 17/12, 577/408.

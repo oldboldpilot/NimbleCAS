@@ -56,7 +56,7 @@ auto special_values(TestContext& t) -> void {
     // theta_3(0 | i) = pi^(1/4) / Gamma(3/4), theta_1'(0) = theta_2 theta_3 theta_4 (20.4.6).
     near(t, complex_theta(3, 0.0, {0.0, 1.0}), std::pow(std::numbers::pi, 0.25) / std::tgamma(0.75), "pi^(1/4) / Gamma(3/4)", 1e-15);
     const Complex tau{0.25, 0.75};
-    const auto at = [&](int j) { return complex_theta(j, 0.0, tau).value(); };
+    const auto at = [&](int j) { return complex_theta(j, 0.0, tau).value_or(std::complex<double>{std::nan("")}); };
     near(t, complex_theta(1, 0.0, tau, 1), at(2) * at(3) * at(4), "the derivative of theta_1", 1e-15);
     t.expect(complex_theta(1, 0.0, tau) == Complex{} && complex_theta(3, 0.0, tau, 5) == Complex{}, "exact zeros at 0");
     t.expect(complex_theta_nome(1, 0.5, 0.0) == Complex{} && complex_theta_nome(4, 0.5, 0.0) == Complex{1.0} &&

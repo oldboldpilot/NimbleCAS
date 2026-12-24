@@ -97,28 +97,32 @@ private:
     [[nodiscard]] auto playout() -> Result<void> {
         std::vector<std::size_t> path{0};
         std::vector<Ply> plies;
-        while (true) {
+        bool done = false;
+        return try_repeat([&] { return !done; }, [&]() -> Result<void> {
             const std::size_t at = path.back();
             if (nodes_[at].outcome) {
-                break;
+                done = true;
+                return {};
             }
-            const auto step = descend(at);
-            if (!step) {
-                return std::unexpected(step.error());
-            }
-            if (!*step) {
-                break;  // the tree is full
-            }
-            const TreeNode& next = nodes_[(*step)->node];
-            plies.push_back({nodes_[at].turn, next.move});
-            path.push_back((*step)->node);
-            if ((*step)->grown) {
-                break;
-            }
-        }
-        return simulate(nodes_[path.back()], plies)
-            .and_then([&](std::int64_t outcome) { return reward(outcome); })
-            .transform([&](double r) { learn(path, plies, r); });
+            return descend(at).and_then([&](const auto& step) -> Result<void> {
+                if (!step) {
+                    done = true;
+                    return {};  // the tree is full
+                }
+                const TreeNode& next = nodes_[step->node];
+                plies.push_back({nodes_[at].turn, next.move});
+                path.push_back(step->node);
+                if (step->grown) {
+                    done = true;
+                    return {};
+                }
+                return {};
+            });
+        }).and_then([&]() -> Result<void> {
+            return simulate(nodes_[path.back()], plies)
+                .and_then([&](std::int64_t outcome) { return reward(outcome); })
+                .transform([&](double r) { learn(path, plies, r); });
+        });
     }
 
     struct Step {
@@ -228,23 +232,25 @@ private:
             return *from.outcome;
         }
         GamePosition p = from.position;
-        for (std::size_t depth = 0; depth < options_.playout_depth; ++depth) {
+        return try_find_first(std::views::iota(0UZ, options_.playout_depth), [&](std::size_t depth) -> Result<std::optional<std::int64_t>> {
             const PlayerTurn turn = game_.turn(p);
-            const auto move =
-                turn == PlayerTurn::chance
+            return (turn == PlayerTurn::chance
                     ? chances_of(game_, p).transform([&](const auto& c) { return draw(c); })
-                    : moves_of(game_, p).and_then([&](const auto& moves) { return choose(p, moves); });
-            if (!move) {
-                return std::unexpected(move.error());
+                    : moves_of(game_, p).and_then([&](const auto& moves) { return choose(p, moves); })).and_then([&](const auto& move) -> Result<std::optional<std::int64_t>> {
+                plies.push_back({turn, move});
+                p = game_.play(p, move);
+                if (const auto outcome = game_.outcome(p)) {
+                    return *outcome;
+                }
+                return {};
+            });
+        }).and_then([&](auto decided) -> Result<std::int64_t> {
+            if (decided) {
+                return *std::move(decided);
             }
-            plies.push_back({turn, *move});
-            p = game_.play(p, *move);
-            if (const auto outcome = game_.outcome(p)) {
-                return *outcome;
-            }
-        }
-        return options_.estimate ? Result<std::int64_t>{options_.estimate(p)}
-                                 : make_error<std::int64_t>(MathError::not_converged);
+            return options_.estimate ? Result<std::int64_t>{options_.estimate(p)}
+                                     : make_error<std::int64_t>(MathError::not_converged);
+        });
     }
 
     [[nodiscard]] auto choose(const GamePosition& p, const std::vector<GameMove>& moves)

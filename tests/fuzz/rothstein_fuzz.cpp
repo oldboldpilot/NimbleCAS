@@ -98,12 +98,13 @@ struct Problem {
 auto reduce(const RationalPoly& a, const RationalPoly& b) -> Problem {
     const auto g = *big(a).gcd(big(b));
     const auto d = big(b).divide(g)->quotient;
-    const auto unit = *d.leading_coefficient().reciprocal();
-    Problem out{.a = big(a).divide(g)->quotient.scale(unit), .d = d.scale(unit),
-                .square_free = false, .proper = false};
-    out.square_free = out.d.degree() < 1 || out.d.gcd(out.d.derivative())->degree() == 0;
-    out.proper = out.a.degree() < out.d.degree();
-    return out;
+    return d.leading_coefficient().reciprocal().transform([&](const auto& unit) -> Problem {
+        Problem out{.a = big(a).divide(g)->quotient.scale(unit), .d = d.scale(unit),
+                    .square_free = false, .proper = false};
+        out.square_free = out.d.degree() < 1 || out.d.gcd(out.d.derivative())->degree() == 0;
+        out.proper = out.a.degree() < out.d.degree();
+        return out;
+    }).value_or(Problem{});
 }
 
 auto integrates(const RationalPoly& a, const RationalPoly& b) -> fuzz::Verdict {

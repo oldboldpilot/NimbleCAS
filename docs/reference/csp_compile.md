@@ -2,7 +2,7 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/csp_compile/csp_compile.cppm`
+Source: `src/csp_compile/csp_compile.cppm`, `src/csp_compile/csp_compile.cpp`
 
 Ahead-of-time source code compilation for finite-domain constraint satisfaction problems. This module transforms
 a declarative problem into standalone, parallel source code targeted at modern execution environments: C++23
