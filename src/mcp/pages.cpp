@@ -930,6 +930,9 @@ constexpr unsigned char page_parameter_integrals[] = {
 constexpr unsigned char page_parametric_bvp[] = {
 #embed "../../docs/reference/parametric_bvp.md"
 };
+constexpr unsigned char page_particle_kernels[] = {
+#embed "../../docs/reference/particle_kernels.md"
+};
 constexpr unsigned char page_partition_functions[] = {
 #embed "../../docs/reference/partition_functions.md"
 };
@@ -1788,6 +1791,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/parallel.md", .bytes = page_parallel},
         {.path = "docs/reference/parameter_integrals.md", .bytes = page_parameter_integrals},
         {.path = "docs/reference/parametric_bvp.md", .bytes = page_parametric_bvp},
+        {.path = "docs/reference/particle_kernels.md", .bytes = page_particle_kernels},
         {.path = "docs/reference/partition_functions.md", .bytes = page_partition_functions},
         {.path = "docs/reference/pde.md", .bytes = page_pde},
         {.path = "docs/reference/pde_analysis.md", .bytes = page_pde_analysis},
