@@ -290,6 +290,39 @@ auto main() -> int {
                       t.expect(mcb.price > 0.0 && std::isfinite(mcb.price), "two-asset basket positive");
                   });
               })
+        .test("an argument that is not a finite number is refused",
+              [](TestContext& t) {
+                  for (const double bad : {std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()}) {
+                      const std::array specs{atm().with_spot(bad), atm().with_strike(bad), atm().with_rate(bad), atm().with_dividend(bad),
+                                             atm().with_volatility(bad), atm().with_expiry(bad)};
+                      for (std::size_t i = 0; i < specs.size(); ++i) {
+                          const OptionSpec& s = specs.at(i);
+                          const auto refused = [&](const nimblecas::Result<double>& r, std::string_view what) {
+                              t.expect(r == std::unexpected(nimblecas::MathError::domain_error), std::format("{}, field {}, {}", what, i, bad));
+                          };
+                          refused(crr_binomial(s, 10, Exercise::american), "crr_binomial");
+                          refused(barrier_analytic(s, 90.0, Barrier::down, false), "barrier_analytic");
+                          refused(fd_pde_price(s, 20, 5, Exercise::european), "fd_pde_price");
+                          refused(chooser_price(s, 0.5), "chooser_price");
+                          if (i != 1) { refused(lookback_price(s), "lookback_price"); refused(geske_compound(s, 5.0, 100.0, 0.5), "geske_compound"); }
+                      }
+                      t.expect(margrabe_exchange(bad, 90.0, 0.0, 0.0, 0.2, 0.3, 0.5, 1.0) == std::unexpected(nimblecas::MathError::domain_error), "margrabe_exchange");
+                      t.expect(kirk_spread(100.0, 90.0, bad, 0.05, 0.0, 0.0, 0.2, 0.3, 0.5, 1.0) == std::unexpected(nimblecas::MathError::domain_error), "kirk_spread");
+                  }
+              })
+        .test("bivariate normal and compound options near full correlation",
+              [](TestContext& t) {
+                  // The integral of n(x) N((b - rho x)/sqrt(1 - rho^2)) up to a, with mpmath at 30 digits, for
+                  // the doubles that the arguments are: 1e-8 in 1 - rho counts.
+                  t.expect(close(bivariate_normal_cdf(0.5, 0.3, 0.5), 0.499488100819142215, 3e-15), "0.5");
+                  t.expect(close(bivariate_normal_cdf(0.3, -0.2, -0.95), 0.0706886473336829323, 3e-15), "-0.95");
+                  t.expect(close(bivariate_normal_cdf(1.0, 1.2, 0.9999), 0.841344746068542949, 3e-15), "0.9999");
+                  t.expect(close(bivariate_normal_cdf(1.0, 1.0001, 0.99999999), 0.841339915576785541, 3e-15), "0.99999999");
+                  t.expect(std::isnan(bivariate_normal_cdf(1.0, 1.0, 1.5)), "no correlation");
+                  // The mean over the price at the first date of max(call - premium, 0), with mpmath too.
+                  t.expect_that(geske_compound(atm(), 5.0, 100.0, 0.5), [](double v) { return close(v, 6.54741928876757779, 1e-11); }, "half way");
+                  t.expect_that(geske_compound(atm(), 2.0, 100.0, 0.9999), [](double v) { return close(v, 9.42297351437071392, 1e-10); }, "just before expiry");
+              })
         .test("adversarial inputs are refused on the railway, never a NaN/inf value",
               [](TestContext& t) {
                   // Extreme-parameter overflow must surface as an error, not a NaN price that

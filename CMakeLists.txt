@@ -2960,7 +2960,8 @@ target_sources(nimblecas_exotics PUBLIC
   FILE_SET CXX_MODULES FILES src/exotics/exotics.cppm)
 target_sources(nimblecas_exotics PRIVATE src/exotics/exotics.cpp)
 target_link_libraries(nimblecas_exotics
-  PUBLIC nimblecas_pricing nimblecas_rng nimblecas_core std_module)
+  PUBLIC nimblecas_pricing nimblecas_core std_module
+  PRIVATE nimblecas_quadrature nimblecas_rng)
 
 # ---- nimblecas.yieldcurve : term-structure toolkit (Curve, conversions, bootstrap, NS/Svensson, Hull-White) ----
 add_library(nimblecas_yieldcurve ${NIMBLECAS_MODULE_LINK_TYPE})
