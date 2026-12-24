@@ -194,8 +194,8 @@ target_link_libraries(nimblecas_ratpoly
 # ---- nimblecas.wavelets : wavelet transforms (Haar exact over Q; db/sym/coif/bior numerical) ----
 add_library(nimblecas_wavelets ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_wavelets PUBLIC
-  FILE_SET CXX_MODULES FILES src/wavelets/wavelets.cppm)
-target_sources(nimblecas_wavelets PRIVATE src/wavelets/wavelets.cpp)
+  FILE_SET CXX_MODULES FILES src/wavelets/filters.cppm src/wavelets/wavelets.cppm)
+target_sources(nimblecas_wavelets PRIVATE src/wavelets/filters.cpp src/wavelets/wavelets.cpp)
 target_link_libraries(nimblecas_wavelets
   PUBLIC nimblecas_ratpoly nimblecas_polynomial nimblecas_parallel nimblecas_railway nimblecas_core std_module)
 
@@ -365,7 +365,21 @@ target_sources(nimblecas_interval_wavelets PUBLIC
 target_sources(nimblecas_interval_wavelets PRIVATE src/interval_wavelets/interval_wavelets.cpp)
 target_link_libraries(nimblecas_interval_wavelets
   PUBLIC nimblecas_wavelet_design nimblecas_dense_matrix nimblecas_core std_module
-  PRIVATE nimblecas_widefloat nimblecas_railway)
+  PRIVATE nimblecas_wavelets nimblecas_wide_dense nimblecas_widefloat nimblecas_railway)
+
+# ---- nimblecas.dual_tree : dual-tree complex wavelets, Hilbert pairs of wavelet bases ----
+add_library(nimblecas_dual_tree ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_dual_tree PUBLIC
+  FILE_SET CXX_MODULES FILES src/dual_tree/dual_tree.cppm)
+target_sources(nimblecas_dual_tree PRIVATE
+  src/dual_tree/dual_tree.cpp)
+target_link_libraries(nimblecas_dual_tree
+  PUBLIC nimblecas_dense_matrix nimblecas_core std_module
+  PRIVATE nimblecas_wavelets nimblecas_wide_dense nimblecas_widefloat nimblecas_railway)
+add_executable(dual_tree_tests tests/dual_tree_tests.cpp)
+target_link_libraries(dual_tree_tests
+  PRIVATE nimblecas_dual_tree nimblecas_wavelets nimblecas_dense_matrix nimblecas_core nimblecas_testing std_module)
+add_test(NAME dual_tree_tests COMMAND dual_tree_tests)
 
 # ---- nimblecas.roots : rational-root finding over Q[x] (§7.21) ----
 add_library(nimblecas_roots ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -2531,6 +2545,18 @@ target_link_libraries(nimblecas_robust_statistics
   PRIVATE nimblecas_railway nimblecas_statbase nimblecas_multivariate nimblecas_random_sampling nimblecas_rng
           nimblecas_special)
 
+# ---- nimblecas.random_matrices : ensembles, Tracy-Widom, level spacing, semicircle, Marchenko-Pastur ----
+add_library(nimblecas_random_matrices ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_random_matrices PUBLIC
+  FILE_SET CXX_MODULES FILES src/random_matrices/random_matrices.cppm)
+target_sources(nimblecas_random_matrices PRIVATE
+  src/random_matrices/sampling.cpp
+  src/random_matrices/laws.cpp
+  src/random_matrices/determinants.cpp)
+target_link_libraries(nimblecas_random_matrices
+  PUBLIC nimblecas_dense_matrix nimblecas_rng nimblecas_core std_module
+  PRIVATE nimblecas_railway nimblecas_portable_math nimblecas_eigensolve nimblecas_statbase nimblecas_special nimblecas_quadrature nimblecas_widefloat)
+
 # ---- nimblecas.timeseries : ARIMA, GARCH, smoothing, unit roots, VAR, decomposition ----
 add_library(nimblecas_timeseries ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_timeseries PUBLIC
@@ -4028,6 +4054,10 @@ target_link_libraries(dense_solvers_tests
   PRIVATE nimblecas_dense_solvers nimblecas_statbase nimblecas_core nimblecas_testing std_module)
 add_test(NAME dense_solvers_tests COMMAND dense_solvers_tests)
 
+add_executable(qr_updates_tests tests/qr_updates_tests.cpp)
+target_link_libraries(qr_updates_tests
+  PRIVATE nimblecas_qr_updates nimblecas_dense_matrix nimblecas_core nimblecas_testing std_module)
+add_test(NAME qr_updates_tests COMMAND qr_updates_tests)
 add_executable(grid_interpolation_tests tests/grid_interpolation_tests.cpp)
 target_link_libraries(grid_interpolation_tests
   PRIVATE nimblecas_grid_interpolation nimblecas_core nimblecas_testing std_module)
@@ -4681,7 +4711,9 @@ target_link_libraries(nimblecas_fuzz_graphs
 nimblecas_add_fuzz(bigint nimblecas_fuzz_exact)
 nimblecas_add_fuzz(ratpoly nimblecas_fuzz_exact)
 nimblecas_add_fuzz(sat)
+nimblecas_add_fuzz(wavelets nimblecas_ratpoly nimblecas_fuzz_exact)
 nimblecas_add_fuzz(wavelet_design)
+nimblecas_add_fuzz(dual_tree nimblecas_wavelets nimblecas_dense_matrix)
 nimblecas_add_fuzz(interval_wavelets nimblecas_wavelet_design nimblecas_wavelets nimblecas_dense_matrix)
 nimblecas_add_fuzz(adaptive)
 nimblecas_add_fuzz(spectra)
@@ -5336,6 +5368,13 @@ target_sources(nimblecas_chart_arguments PRIVATE src/chart_arguments/chart_argum
 target_link_libraries(nimblecas_chart_arguments
   PUBLIC nimblecas_library nimblecas_charts std_module
   PRIVATE nimblecas_symbolic)
+# ---- nimblecas.qr_updates : a QR factorization that follows changes of its matrix ----
+add_library(nimblecas_qr_updates ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_qr_updates PUBLIC
+  FILE_SET CXX_MODULES FILES src/qr_updates/qr_updates.cppm)
+target_sources(nimblecas_qr_updates PRIVATE src/qr_updates/qr_updates.cpp)
+target_link_libraries(nimblecas_qr_updates
+  PUBLIC nimblecas_dense_matrix nimblecas_core std_module)
 add_library(nimblecas_graph_arguments ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_graph_arguments PUBLIC
   FILE_SET CXX_MODULES FILES src/graph_arguments/graph_arguments.cppm)
@@ -6129,6 +6168,18 @@ target_link_libraries(legendre_general_tests PRIVATE nimblecas_legendre_general 
 add_test(NAME legendre_general_tests COMMAND legendre_general_tests)
 nimblecas_add_fuzz(legendre_general nimblecas_hypergeometric_functions nimblecas_widefloat)
 
+# ---- nimblecas.wide_dense : small dense matrices in 512 bits ----
+add_library(nimblecas_wide_dense ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_wide_dense PUBLIC
+  FILE_SET CXX_MODULES FILES src/wide_dense/wide_dense.cppm)
+target_sources(nimblecas_wide_dense PRIVATE src/wide_dense/wide_dense.cpp)
+target_link_libraries(nimblecas_wide_dense
+  PUBLIC nimblecas_widefloat nimblecas_dense_matrix nimblecas_core std_module PRIVATE nimblecas_railway)
+add_executable(wide_dense_tests tests/wide_dense_tests.cpp)
+target_link_libraries(wide_dense_tests PRIVATE nimblecas_wide_dense nimblecas_widefloat nimblecas_dense_matrix nimblecas_core nimblecas_testing std_module)
+add_test(NAME wide_dense_tests COMMAND wide_dense_tests)
+nimblecas_add_fuzz(wide_dense nimblecas_widefloat nimblecas_dense_matrix)
+
 # ---- nimblecas.wide_tridiagonal : eigenpairs of tridiagonal matrices in 512 bits ----
 add_library(nimblecas_wide_tridiagonal ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_wide_tridiagonal PUBLIC
@@ -6460,6 +6511,12 @@ target_link_libraries(robust_statistics_tests
   PRIVATE nimblecas_robust_statistics nimblecas_dense_matrix nimblecas_core nimblecas_testing std_module)
 add_test(NAME robust_statistics_tests COMMAND robust_statistics_tests)
 nimblecas_add_fuzz(robust_statistics nimblecas_dense_matrix nimblecas_railway)
+
+add_executable(random_matrices_tests tests/random_matrices_tests.cpp)
+target_link_libraries(random_matrices_tests
+  PRIVATE nimblecas_random_matrices nimblecas_dense_matrix nimblecas_rng nimblecas_core nimblecas_testing std_module)
+add_test(NAME random_matrices_tests COMMAND random_matrices_tests)
+nimblecas_add_fuzz(random_matrices nimblecas_dense_matrix nimblecas_railway nimblecas_rng)
 
 # ---- nimblecas.planar_systems : planar autonomous systems ----
 add_library(nimblecas_planar_systems ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -7512,6 +7569,7 @@ target_link_libraries(simulation_tests
 add_test(NAME simulation_tests COMMAND simulation_tests)
 nimblecas_add_fuzz(simulation nimblecas_linear_systems nimblecas_symbolic)
 nimblecas_add_fuzz(jit nimblecas_symbolic nimblecas_evalnum)
+nimblecas_add_fuzz(qr_updates nimblecas_qr_updates nimblecas_dense_matrix)
 nimblecas_add_fuzz(celestial nimblecas_symbolic nimblecas_ratpoly nimblecas_powerseries nimblecas_vectorcalc nimblecas_bigrational nimblecas_dynamics nimblecas_mechanics nimblecas_evalnum nimblecas_railway)
 nimblecas_add_fuzz(probdist nimblecas_symbolic nimblecas_complex_expressions nimblecas_evalnum nimblecas_quadrature nimblecas_railway)
 nimblecas_add_fuzz(exotics nimblecas_pricing nimblecas_quadrature nimblecas_railway)

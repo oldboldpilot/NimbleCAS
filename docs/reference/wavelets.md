@@ -2,7 +2,8 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/wavelets/wavelets.cppm`, `src/wavelets/wavelets.cpp`
+Source: `src/wavelets/` (`nimblecas.wavelets`, and `nimblecas.wavelets.filters` with the filters alone) · Tests:
+`tests/wavelets_tests.cpp`, `tests/fuzz/wavelets_fuzz.cpp`
 
 Wavelet transforms across the modern family (ROADMAP §7 signal layer). The
 module carries a hard **honesty boundary** between what is exact and what is
@@ -16,8 +17,8 @@ CDF 5/3 lifting; and the continuous wavelets (Morlet, Ricker, Meyer, Shannon,
 complex Gaussian) with the CWT are numerical quadratures. Perfect reconstruction
 for the numerical paths holds **to floating-point round-off, not exactly** (the
 CDF 5/3, whose lifting weights are dyadic, is bit-exact as a happy accident of
-its weights). The directional multiscale systems — **curvelets** and
-**shearlets** — are **honest `not_implemented` stubs**, not faked.
+its weights). The directional transforms split an image by the direction of its
+frequencies into bands that add up to the image.
 
 ```cpp
 import nimblecas.wavelets;   // namespace nimblecas::wavelets
@@ -274,7 +275,7 @@ correlates a signal against dilated/translated conjugates of one.
 | `ricker` | Ricker / Mexican-hat, the negative second derivative of a Gaussian: `ψ(t) = 2/(√(3σ) π^{1/4}) (1 − (t/σ)²) e^{−t²/(2σ²)}`. |
 | `shannon` | Shannon (sinc / band-pass): `ψ(t) = (sin 2πt − sin πt)/(πt)`, with the removable singularity `ψ(0) = 1`. |
 | `meyer_hat` | The Meyer frequency-domain magnitude window `|ψ̂(ω)|` (ν-smoothed band on `[2π/3, 8π/3]`; the `e^{iω/2}` phase is dropped). Exposed for spectral inspection. |
-| `meyer` | Meyer `ψ(t)` by a bounded numerical quadrature of the inverse Fourier transform of the window: `ψ(t) = (1/π) ∫₀^{8π/3} M(ω) cos(ω(t + ½)) dω`. A quadrature approximation, not a closed form. |
+| `meyer` | Meyer `ψ(t)` by a bounded numerical quadrature of the inverse Fourier transform of the window: `ψ(t) = (1/π) ∫₀^{8π/3} M(ω) cos(ω(t + ½)) dω`. A quadrature approximation, not a closed form. It is 0 for `|t| >= 1e4`, where the wavelet is below 1e-18. |
 | `complex_gaussian` | First-order complex Gaussian `cgau1`, the normalised first derivative of `g(t) = e^{−t²} e^{−it}`, i.e. `√2 π^{−1/4} (−i − 2t) e^{−t²} e^{−it}`. |
 
 `cwt` computes `W(a, b) = (1/√a) Σ_t x[t] · conj(ψ((t − b)/a))` at integer
@@ -283,7 +284,7 @@ columns. Requires a non-empty signal and a non-empty `scales`, and **every scale
 must be positive** — a non-positive (or non-empty-but-`≤ 0`) scale →
 `domain_error`.
 
-## Directional multiscale systems — honest `not_implemented`
+## Directional bands of an image
 
 ```cpp
 [[nodiscard]] auto curvelet_transform_2d(std::span<const double> data,
@@ -294,11 +295,11 @@ must be positive** — a non-positive (or non-empty-but-`≤ 0`) scale →
     -> Result<std::vector<std::vector<double>>>;
 ```
 
-Curvelets and shearlets need a genuine 2D framing (parabolic scaling,
-shear/rotation, and a wedge tiling of the frequency plane) beyond this first
-1D-centric module. They are declared so the API is discoverable, `data` being a
-row-major `rows × cols` image, but **always** return `MathError::not_implemented`
-rather than a fabricated result. They are not faked.
+Both take a row-major image and return five images of the same size: the low frequencies (up to a quarter of the
+sampling rate), and four bands of the higher ones. `curvelet_transform_2d` divides these by the angle of the
+frequency into four quarters, `shearlet_transform_2d` into two cones by the larger component, and each by the
+sign of the slope. The bands are cut sharply on the frequency grid and add up to the image. They have one scale;
+curvelets and shearlets with a scale for each octave are not here.
 
 ## Error model
 
@@ -310,7 +311,10 @@ rather than a fabricated result. They are not faked.
 | Empty signal, or `level` out of `1 … 30` (`swt`) | `MathError::domain_error` |
 | `cwt` with an empty signal, empty `scales`, or a non-positive scale | `MathError::domain_error` |
 | Unknown wavelet order (`daubechies` / `symlet` / `coiflet` / `orthogonal_filters`), or an unsupported `biorthogonal_filters` pair | `MathError::not_implemented` |
-| Any call to `curvelet_transform_2d` / `shearlet_transform_2d` | `MathError::not_implemented` |
+| An image whose length is not `rows * cols`, or without rows or columns | `MathError::domain_error` |
+| A signal, band, filter or scale with a number that is not finite; low-pass and high-pass filters of different lengths; an empty `psi` | `MathError::domain_error` |
+| `psi` gives a number that is not finite (`cwt`, `parallel_cwt`) | `MathError::undefined_value` |
+| A coefficient exceeds the range of `double` | `MathError::overflow` |
 | A `Rational` add / subtract / multiply / divide overflowing `int64` inside a Haar path | `MathError::overflow` (propagated from `Rational`) |
 
 The diagnostics (`lowpass_sum`, `lowpass_alternating_moment`, `highpass_moment`,
@@ -404,10 +408,6 @@ auto coeffs = wl::cwt(spike, scales,
 wl::cwt(spike, std::vector<double>{1.0, 0.0},
         [](double tt) { return std::complex<double>{wl::ricker(tt), 0.0}; }).error();  // domain_error
 
-// --- Directional systems are honestly not_implemented ---
-std::vector<double> img(16, 0.0);
-wl::curvelet_transform_2d(img, 4, 4).error();               // MathError::not_implemented
-wl::shearlet_transform_2d(img, 4, 4).error();               // MathError::not_implemented
 ```
 
 ## See also

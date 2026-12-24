@@ -108,6 +108,7 @@ The symbolic chain (`core → symbolic → {simplify, cache} → diff → vector
 | `nimblecas.painleve_rational` | [painleve_rational.md](reference/painleve_rational.md) | Exact rational solutions of Painleve II and IV and their polynomials. |
 | `nimblecas.wide_linear_ode` | [wide_linear_ode.md](reference/wide_linear_ode.md) | Continuation of solutions of second-order linear equations with polynomial coefficients, in 512 bits. |
 | `nimblecas.wide_tridiagonal` | [wide_tridiagonal.md](reference/wide_tridiagonal.md) | Eigenvalues and eigenvectors of real tridiagonal matrices, in 512 bits. |
+| `nimblecas.wide_dense` | [wide_dense.md](reference/wide_dense.md) | Small dense matrices of 512 bits: products, solutions, the Cholesky factor, rounding to doubles. |
 | `nimblecas.wide_pencil` | [wide_pencil.md](reference/wide_pencil.md) | Eigenvalues of D + p M followed from p = 0 to a complex p, for the functions of DLMF 28 to 30 with complex parameters. |
 | `nimblecas.modular_functions` | [modular_functions.md](reference/modular_functions.md) | The elliptic modular function, Klein's invariant and Dedekind's eta function (DLMF 23.15). |
 | `nimblecas.eta_quotients` | [eta_quotients.md](reference/eta_quotients.md) | Eta quotients: weight, level, character, orders at the cusps, expansions. |
@@ -173,6 +174,7 @@ The runtime and numeric chain (`core → simd → polynomial → {polyexpr, ratp
 | `nimblecas.oscillatory` | [oscillatory.md](reference/oscillatory.md) | Integrals of oscillating functions, whose cost does not grow with the frequency. |
 | `nimblecas.interval_arithmetic` | [interval_arithmetic.md](reference/interval_arithmetic.md) | Intervals of real numbers with outward rounding, and derivatives over them. |
 | `nimblecas.interval_wavelets` | [interval_wavelets.md](reference/interval_wavelets.md) | Orthogonal wavelets on an interval with the edge filters of Cohen, Daubechies and Vial: no periodization, n numbers to n coefficients, no details for polynomials up to the ends. |
+| `nimblecas.dual_tree` | [dual_tree.md](reference/dual_tree.md) | The dual-tree complex wavelet transform of signals and images, nearly unchanged by shifts, with six directions; the pairs of wavelet filters of Selesnick for any moments and flatness up to 12. |
 | `nimblecas.dense_matrix` | [dense_matrix.md](reference/dense_matrix.md) | The dense matrix of doubles or complex doubles that the numerical modules share: entries, rows, products, transposes. |
 | `nimblecas.dense_solvers` | [dense_solvers.md](reference/dense_solvers.md) | LU and Bunch-Kaufman with refinement, least squares of any rank, with constraints and bounds. |
 | `nimblecas.grid_interpolation` | [grid_interpolation.md](reference/grid_interpolation.md) | Interpolation on grids in one to six variables: linear, spline and monotone. |
@@ -197,6 +199,7 @@ The runtime and numeric chain (`core → simd → polynomial → {polyexpr, ratp
 | `nimblecas.nonparametric` | [nonparametric.md](reference/nonparametric.md) | Rank tests, goodness of fit, exact tests, resampling, kernel density. |
 | `nimblecas.robust_statistics` | [robust_statistics.md](reference/robust_statistics.md) | Samples with outliers: trimmed means, Hodges-Lehmann, Huber's proposal 2, MAD, S_n, Q_n, medcouple, Yuen's test, minimum covariance determinant. |
 | `nimblecas.multivariate` | [multivariate.md](reference/multivariate.md) | Principal components, factor, canonical and discriminant analysis, MANOVA, clustering, mixtures, scaling. |
+| `nimblecas.random_matrices` | [random_matrices.md](reference/random_matrices.md) | Random matrices: Gaussian, Wishart and Haar samples, eigenvalues for any beta, Tracy-Widom laws, level spacings, semicircle, Marchenko-Pastur, test of the largest eigenvalue. |
 | `nimblecas.timeseries` | [timeseries.md](reference/timeseries.md) | ARIMA by exact likelihood, GARCH, smoothing, unit root tests, vector autoregression, decomposition, structural models. |
 | `nimblecas.survival` | [survival.md](reference/survival.md) | Kaplan-Meier, log-rank, Cox, exponential and Weibull fits. |
 | `nimblecas.bayes` | [bayes.md](reference/bayes.md) | Conjugate posteriors, predictive distributions, marginal likelihoods, credible intervals. |
@@ -240,6 +243,7 @@ The wide-arithmetic tower — lifting the `int64` overflow ceiling (`int64 Ratio
 | `nimblecas.lattice_green` | [lattice_green.md](reference/lattice_green.md) | Tight-binding lattices in 1 to 3 dimensions with any hopping, graphene and diamond, closed forms by elliptic integrals, densities of states, the recursion of Haydock. |
 | `nimblecas.lippmann_schwinger` | [lippmann_schwinger.md](reference/lippmann_schwinger.md) | Scattering by partial waves in momentum space, for nonlocal potentials and off the energy shell; amplitudes; the series of Born in space and on the line. |
 | `nimblecas.dyson_series` | [dyson_series.md](reference/dyson_series.md) | Equations of Dyson and of Lippmann and Schwinger for matrices, the T-matrix, their series with the radius of convergence, and the series ordered in time. |
+| `nimblecas.qr_updates` | [qr_updates.md](reference/qr_updates.md) | A QR factorization of doubles that follows changes of its matrix: rows and columns added or taken out, a change of rank one, without computing it anew. |
 | `nimblecas.big_ball` | [big_ball.md](reference/big_ball.md) | Real numbers of any precision with a bound of their error, and the elementary functions of them. |
 | `nimblecas.big_complex` | [big_complex.md](reference/big_complex.md) | Complex numbers of any precision with a proved bound of their error: arithmetic, exponential, logarithm, roots, powers, sine and cosine of multiples of pi, roots of unity. |
 | `nimblecas.big_zeta` | [big_zeta.md](reference/big_zeta.md) | Gamma, log gamma, polygamma, and the zeta functions of Hurwitz (with derivatives), Riemann and Dirichlet, eta, beta, L-functions and the constants of Stieltjes, for complex arguments with any number of digits and a proved bound. |

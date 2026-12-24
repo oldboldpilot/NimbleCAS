@@ -7,7 +7,7 @@ import nimblecas.dense_matrix;
 import nimblecas.fuzz;
 import nimblecas.interval_wavelets;
 import nimblecas.wavelet_design;
-import nimblecas.wavelets;
+import nimblecas.wavelets.filters;
 
 using namespace nimblecas;
 using namespace nimblecas::interval_wavelets;
@@ -193,7 +193,7 @@ auto main() -> int {
         .law("interval_reconstruct: inverse and energy", inverse_and_energy, choice, fuzz::integers(0, 9), fuzz::integers(1, 4), seed)
         .law("interval_decompose: polynomials up to the ends", polynomials_up_to_the_ends, choice, fuzz::integers(0, 9), fuzz::vectors_of(fuzz::reals(-3.0, 3.0), 1, 10))
         .law("interval_decompose: mirrored", mirrored, choice, fuzz::integers(0, 9), seed)
-        .law("interval_bank: rounded taps", rounded_taps, choice, seed, fuzz::magnitudes(1e-16, 1e-2))
+        .law("interval_bank: rounded taps", rounded_taps, choice, seed, fuzz::magnitudes(-16.0, -2.0))
         .law("interval_levels: any arguments", any_arguments, wild, choice, wild, count, fuzz::vectors_of(wild, 0, 3), wild, fuzz::vectors_of(count, 0, 3), seed)
         .run();
 }
