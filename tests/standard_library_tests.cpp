@@ -64,6 +64,11 @@ auto objects(TestContext& t) -> void {
              100.0 - 105.0 * std::exp(-0.01));
     shows(t, "linear_systems.make_transfer([1], [2, 1])", "{num: [1], den: [2, 1], dt: 0, delay: 0}");
     shows(t, "linear_systems.poles((s + 1)/((s - 9/4)*(s + 1)))", "[2.25 + 0i]");  // in lowest terms
+    // The payoff of a call from 90 to 110 with the strike 100: 0 up to the middle, then up to 10.
+    t.expect(standard_library().evaluate("pricing.payoff_diagram_svg({spot: 100, strike: 100, rate: 0, volatility: 0.2, time_to_expiry: 1, type: call}, 90, 110, 3, {width: 120, height: 120, margin: 10})")
+                 .transform([](const Value& v) { return v.to_string().contains("10.000,110.000 60.000,110.000 110.000,10.000"); })
+                 .value_or(false),
+             "a payoff as SVG");
     shows(t, "plot.day_numbers([\"1970-01-02\", \"1969-12-31\"])", "[1, -1]");
 }
 // Functions as arguments: which variable is which, and what has no value.

@@ -38,7 +38,7 @@ FIGURES = {"plot", "charts", "field_plots", "space_plot", "diagram", "draw", "co
 BUILDERS = {"nimblecas::plot::Plot": "nimblecas::plot::Options", "nimblecas::space_plot::Plot3": "nimblecas::space_plot::Options3"}
 # Structs of other modules that text may give. Their functions check what they are given.
 READ = {f"nimblecas::{name}" for name in (
-    "graphics::Point", "graphics::Rect", "graphics::Style", "pricing::OptionSpec", "futures::FuturesSpec", "futures::FuturesLeg", "lti::StateSpace",
+    "graphics::Point", "graphics::Rect", "graphics::Style", "PlotOptions", "pricing::OptionSpec", "futures::FuturesSpec", "futures::FuturesLeg", "lti::StateSpace",
     "lti::ZeroPoleGain", "ClusterMerge", "Metric", "geometry::PlanePoint", "geometry::SpacePoint", "geometry::PlaneLine",
     "geometry::PlaneCircle", "geometry::SpacePlane", "geometry::SpaceLine")}
 EXCLUDED_PREFIXES = ("port.", "taskdag", "plugin")

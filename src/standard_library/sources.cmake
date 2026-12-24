@@ -293,6 +293,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_surfaces.cpp
   src/standard_library/bind_survival.cpp
   src/standard_library/bind_svd.cpp
+  src/standard_library/bind_svgplot.cpp
   src/standard_library/bind_symbolic.cpp
   src/standard_library/bind_symconst.cpp
   src/standard_library/bind_symint.cpp
@@ -625,6 +626,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_surfaces
   nimblecas_survival
   nimblecas_svd
+  nimblecas_svgplot
   nimblecas_symbolic
   nimblecas_symconst
   nimblecas_symint

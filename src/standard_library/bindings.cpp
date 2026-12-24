@@ -300,6 +300,7 @@ auto bind_subgraphs(Library& library) -> void;
 auto bind_surfaces(Library& library) -> void;
 auto bind_survival(Library& library) -> void;
 auto bind_svd(Library& library) -> void;
+auto bind_svgplot(Library& library) -> void;
 auto bind_symbolic(Library& library) -> void;
 auto bind_symconst(Library& library) -> void;
 auto bind_symint(Library& library) -> void;
@@ -619,6 +620,7 @@ auto bind_all(Library& library) -> void {
     bind_surfaces(library);
     bind_survival(library);
     bind_svd(library);
+    bind_svgplot(library);
     bind_symbolic(library);
     bind_symconst(library);
     bind_symint(library);

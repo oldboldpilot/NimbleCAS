@@ -39,6 +39,7 @@ A parameter with a default may be left out.
 | `units::Quantity`, `units::Unit` | `"12.5 km/h"`, `"km/h"`, as [`units`](units.md) reads them. A number is a quantity without a unit. |
 | `finance::Date` | `"2026-12-23"` or `[2026, 12, 23]` |
 | `pricing::OptionSpec`, `futures::FuturesSpec`, `futures::FuturesLeg` | A record of the members that differ from their defaults: `{spot: 100, strike: 105, type: put}` |
+| `PlotOptions` of [`svgplot`](svgplot.md) | A record such as `{width: 400, title: "payoff"}`. The functions that take it, such as `pricing.payoff_diagram_svg`, give the text of an SVG file and not a figure. |
 | `RealMatrix`, `lti::RealMatrix` | A list of rows |
 | `lti::TransferFunction` | An expression in `s`, which is reduced to lowest terms, or `{num: [1], den: [2, 1], dt: 0, delay: 0}` with the constant terms first |
 | `lti::StateSpace`, `lti::ZeroPoleGain`, `Metric`, `ClusterMerge` | A record of their members |
