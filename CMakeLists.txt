@@ -6505,6 +6505,19 @@ target_link_libraries(spectral_green_tests
   PRIVATE nimblecas_spectral_green  nimblecas_core nimblecas_testing std_module)
 add_test(NAME spectral_green_tests COMMAND spectral_green_tests)
 nimblecas_add_fuzz(spectral_green nimblecas_railway)
+# ---- nimblecas.matsubara_sums : exact sums over the frequencies of Matsubara ----
+add_library(nimblecas_matsubara_sums ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_matsubara_sums PUBLIC
+  FILE_SET CXX_MODULES FILES src/matsubara_sums/matsubara_sums.cppm)
+target_sources(nimblecas_matsubara_sums PRIVATE src/matsubara_sums/matsubara_sums.cpp)
+target_link_libraries(nimblecas_matsubara_sums
+  PUBLIC nimblecas_spectral_green nimblecas_symbolic nimblecas_core std_module
+  PRIVATE nimblecas_diff nimblecas_expr_operators nimblecas_railway nimblecas_simplify)
+add_executable(matsubara_sums_tests tests/matsubara_sums_tests.cpp)
+target_link_libraries(matsubara_sums_tests
+  PRIVATE nimblecas_matsubara_sums nimblecas_evalnum nimblecas_expr_operators nimblecas_spectral_green nimblecas_symbolic nimblecas_core nimblecas_testing std_module)
+add_test(NAME matsubara_sums_tests COMMAND matsubara_sums_tests)
+nimblecas_add_fuzz(matsubara_sums nimblecas_evalnum nimblecas_railway nimblecas_spectral_green nimblecas_symbolic)
 # ---- nimblecas.connecting_orbits : homoclinic and heteroclinic orbits ----
 add_library(nimblecas_connecting_orbits ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_connecting_orbits PUBLIC
