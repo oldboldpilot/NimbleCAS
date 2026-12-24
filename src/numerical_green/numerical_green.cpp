@@ -777,7 +777,7 @@ auto NumericalCurve::at(double t) const -> Result<ComplexVector> {
     const std::vector<Panel>& panels = curve_->panels;
     return require(t >= panels.front().from && t <= panels.back().to).transform([&] {
         const Panel& p = panels[panel_index(panels, t)];
-        return interpolated(p, p.flow, t).data;
+        return interpolated(p, p.flow, t).column(0);
     });
 }
 
