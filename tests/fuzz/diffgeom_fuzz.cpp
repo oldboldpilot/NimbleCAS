@@ -519,9 +519,7 @@ auto main() -> int {
                       components, real)
             .function("unit_normal",
                       [](const SurfaceCase& c) { return unit_normal(c.surface()); }, surface)
-            .function("first_form",
-                      [&](const std::vector<Expr>& v) { return first_form(surface_of(v)); },
-                      components)
+            .function("first_form", [](const SurfaceCase& c) { return first_form(c.surface()); }, surface)
             .function("induced_metric",
                       [](const SurfaceCase& c) { return induced_metric(c.surface()); }, surface)
             .function("second_form",
