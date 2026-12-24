@@ -7,6 +7,9 @@ or similar) working in this repository. Read it before making changes. It is a g
 not the policy itself — the authoritative policy documents it points to always win in
 case of conflict.
 
+To take up the work where it was left, read **[docs/agentic/HANDOFF.md](docs/agentic/HANDOFF.md)** first: the state of `main`,
+the unfinished branches, the next steps and the decisions of the owner.
+
 ## What this project is
 
 NimbleCAS is an exact **Computer Algebra System** in C++23: symbolic algebra (Cohen's
