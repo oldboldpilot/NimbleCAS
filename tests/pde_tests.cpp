@@ -3,13 +3,11 @@
 
 import std;
 import nimblecas.core;
-import nimblecas.polynomial;
 import nimblecas.ratpoly;
 import nimblecas.pde;
 import nimblecas.testing;
 
 using nimblecas::MathError;
-using nimblecas::Polynomial;
 using nimblecas::Rational;
 using nimblecas::RationalPoly;
 using nimblecas::testing::TestContext;
@@ -19,7 +17,7 @@ namespace {
 
 // Build a RationalPoly from integer coefficients (low degree first).
 [[nodiscard]] auto ipoly(std::vector<std::int64_t> c) -> RationalPoly {
-    return RationalPoly::from_polynomial(Polynomial{std::move(c)});
+    return RationalPoly::from_integers(c);
 }
 
 [[nodiscard]] auto rat(std::int64_t n, std::int64_t d) -> Rational {

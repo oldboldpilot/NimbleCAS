@@ -3,7 +3,6 @@
 // @author Olumuyiwa Oluwasanmi
 
 import std;
-import nimblecas.core;
 import nimblecas.interval_arithmetic;
 import nimblecas.testing;
 

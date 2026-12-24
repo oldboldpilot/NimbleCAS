@@ -6,10 +6,11 @@ import std;
 import nimblecas.core;
 import nimblecas.symbolic;
 import nimblecas.reader;
-import nimblecas.tensor_algebra;
+import nimblecas.tensor_algebra.zero;
 import nimblecas.collocation;
 import nimblecas.pde_analysis;
 import nimblecas.pde_separation;
+import nimblecas.pde_separation.equations;
 import nimblecas.testing;
 
 using namespace nimblecas;

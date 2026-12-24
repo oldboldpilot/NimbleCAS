@@ -9,7 +9,7 @@ import nimblecas.core;
 import nimblecas.bigint;
 import nimblecas.integers;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.bigrational;
 
 using namespace nimblecas;
 using namespace nimblecas::integers;

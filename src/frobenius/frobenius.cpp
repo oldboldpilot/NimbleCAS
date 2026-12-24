@@ -9,7 +9,9 @@ import nimblecas.railway;
 import nimblecas.ratpoly;
 import nimblecas.matrix;
 import nimblecas.bigratpoly;
+import nimblecas.bigratpoly.ratpoly;
 import nimblecas.bigmatrix;
+import nimblecas.bigmatrix.matrix;
 import nimblecas.bigfrobenius;
 
 namespace nimblecas {
@@ -40,17 +42,17 @@ auto companion_matrix(const RationalPoly& p) -> Result<Matrix> {
 }
 
 auto invariant_factors_int64(const Matrix& a) -> Result<std::vector<RationalPoly>> {
-    return BigMatrix::from_matrix(a)
+    return to_bigmatrix(a)
         .and_then([](const BigMatrix& wide) { return invariant_factors(wide); })
         .and_then([](const std::vector<BigRationalPoly>& factors) {
-            return try_transform(factors, [](const BigRationalPoly& f) { return f.to_ratpoly(); });
+            return try_transform(factors, [](const BigRationalPoly& f) { return to_ratpoly(f); });
         });
 }
 
 auto minimal_polynomial_int64(const Matrix& a) -> Result<RationalPoly> {
-    return BigMatrix::from_matrix(a)
+    return to_bigmatrix(a)
         .and_then([](const BigMatrix& wide) { return minimal_polynomial(wide); })
-        .and_then([](const BigRationalPoly& p) { return p.to_ratpoly(); });
+        .and_then([](const BigRationalPoly& p) { return to_ratpoly(p); });
 }
 
 auto rational_canonical_form_int64(const Matrix& a) -> Result<Matrix> {

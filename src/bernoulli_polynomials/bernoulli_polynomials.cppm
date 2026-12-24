@@ -22,6 +22,8 @@ export namespace nimblecas {
 [[nodiscard]] auto bernoulli_polynomial(std::int64_t n) -> Result<BigRationalPoly>;
 [[nodiscard]] auto euler_polynomial(std::int64_t n) -> Result<BigRationalPoly>;
 [[nodiscard]] auto bernoulli_number(std::int64_t n) -> Result<BigRational>;
+// B_0 .. B_n together; not_implemented for n > 5000.
+[[nodiscard]] auto bernoulli_numbers(std::int64_t n) -> Result<std::vector<BigRational>>;
 // B_n^(l)(x) and E_n^(l)(x) for whole l of either sign, from (t / (e^t - 1))^l e^(xt) and (2 / (e^t + 1))^l e^(xt)
 // (24.16(i)).
 [[nodiscard]] auto generalized_bernoulli_polynomial(std::int64_t n, std::int64_t l) -> Result<BigRationalPoly>;

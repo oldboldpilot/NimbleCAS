@@ -10,6 +10,10 @@ Clifford algebras of any quadratic form over the rationals, with coefficients th
 import nimblecas.clifford_algebra;
 ```
 
+Symbolic coefficients need `import nimblecas.clifford_algebra.symbolic;`, and `as_clifford_element` and `as_multivector` are in
+`nimblecas.clifford_algebra.multivector`. So only their users depend on [`nimblecas.symbolic`](symbolic.md) and
+[`nimblecas.hypercomplex`](hypercomplex.md). The concept `CliffordScalar` asks `kCliffordScalar`.
+
 ## What is exact and what is not
 
 All `BigRational` computations are exact. `Expr` coefficients are expanded. `double` computations are finite: a NaN or infinity from the caller is `domain_error`; a result out of range is `overflow`. The error of `exp()` for `double` coefficients is a few units in the last place of the exponential of the sum of the absolute values of the coefficients.

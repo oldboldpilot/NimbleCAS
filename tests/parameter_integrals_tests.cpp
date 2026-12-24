@@ -8,7 +8,6 @@ import nimblecas.ratpoly;
 import nimblecas.symbolic;
 import nimblecas.evalnum;
 import nimblecas.reader;
-import nimblecas.quadrature;
 import nimblecas.parameter_integrals;
 import nimblecas.testing;
 

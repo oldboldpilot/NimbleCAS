@@ -6,6 +6,7 @@
 import std;
 import nimblecas.core;
 import nimblecas.computational_geometry;
+import nimblecas.computational_geometry.place;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.fuzz;

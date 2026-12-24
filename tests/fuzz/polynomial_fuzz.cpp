@@ -9,8 +9,10 @@ import nimblecas.core;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
+import nimblecas.bigratpoly.ratpoly;
 import nimblecas.fuzz;
 import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.polynomial;
 import nimblecas.polynomial;
 import nimblecas.ratpoly;
 
@@ -23,7 +25,7 @@ auto holds(bool condition, std::string_view what) -> fuzz::Verdict {
 }
 
 auto widen(const Polynomial& p) -> BigRationalPoly {
-    return BigRationalPoly::from_ratpoly(RationalPoly::from_polynomial(p));
+    return to_bigratpoly(RationalPoly::from_integers(p.coefficients()));
 }
 
 auto value(std::int64_t v) -> BigRational { return BigRational::from_int(v); }

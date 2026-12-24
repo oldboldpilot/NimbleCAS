@@ -7,7 +7,6 @@ import std;
 import nimblecas.core;
 import nimblecas.fuzz;
 import nimblecas.sparse_newton;
-import nimblecas.stationary;
 
 using namespace nimblecas;
 

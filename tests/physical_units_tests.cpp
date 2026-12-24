@@ -5,7 +5,6 @@
 import std;
 import nimblecas.core;
 import nimblecas.symbolic;
-import nimblecas.ratpoly;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.reader;

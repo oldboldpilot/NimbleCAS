@@ -6,13 +6,14 @@
 
 import std;
 import nimblecas.core;
-import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
 import nimblecas.diff;
 import nimblecas.evalnum;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.bigrational;
+import nimblecas.fuzz_exact.bigratpoly;
+import nimblecas.fuzz_exact.symbolic;
 import nimblecas.operator_method;
 import nimblecas.simplify;
 import nimblecas.symbolic;

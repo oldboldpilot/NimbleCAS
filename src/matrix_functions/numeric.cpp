@@ -7,6 +7,7 @@ import std;
 import nimblecas.core;
 import nimblecas.railway;
 import nimblecas.eigensolve;
+import nimblecas.bigrational;
 
 namespace nimblecas {
 namespace {

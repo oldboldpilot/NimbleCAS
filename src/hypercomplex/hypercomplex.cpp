@@ -8,6 +8,7 @@ import nimblecas.core;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.hypercomplex_products;
+import nimblecas.hypercomplex.signature;
 
 namespace nimblecas {
 namespace {

@@ -11,9 +11,11 @@ import nimblecas.ratpoly;
 import nimblecas.matrix;
 import nimblecas.matrix_functions;
 import nimblecas.tensor_algebra;
+import nimblecas.tensor_algebra.zero;
 import nimblecas.operator_theory;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.matrix;
+import nimblecas.fuzz_exact.ratpoly;
 
 using namespace nimblecas;
 

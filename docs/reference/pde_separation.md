@@ -31,6 +31,9 @@ interface says what bounds or estimates the error. A truncated series is exact o
 | Boundary values | `disk_harmonic` | The harmonic function in \|x\| < R with the values g(theta) on the circle, at polar (r, theta) with 0 <= r < R. g is sampled at 64, 128, .. 65536 points until two values agree to 1e-12 |
 | Boundary values | `ball_harmonic` | The harmonic function in the ball with values g(cos theta) that depend on the polar angle only, at (r, cos theta), as a series of Legendre polynomials. Rules of 16, 32, .. 512 points |
 
+`separate_variables` and `SeparatedEquations` are in the small interface `nimblecas.pde_separation.equations`, so that only their
+users depend on [`nimblecas.pde_analysis`](pde_analysis.md).
+
 ## Limits
 
 - `separate_variables` is exact. The equation has to be linear and homogeneous for the split to be found.

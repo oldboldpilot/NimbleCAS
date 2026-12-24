@@ -13,7 +13,6 @@ export module nimblecas.maxsat;
 
 import std;
 import nimblecas.core;
-import nimblecas.sat;
 
 export namespace nimblecas {
 

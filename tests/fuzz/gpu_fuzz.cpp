@@ -11,6 +11,7 @@ import nimblecas.control;
 import nimblecas.fft;
 import nimblecas.futures;
 import nimblecas.krylov;
+import nimblecas.krylov.iteration;
 import nimblecas.logic_index;
 import nimblecas.optstrat;
 import nimblecas.pricing;

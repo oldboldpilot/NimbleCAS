@@ -9,7 +9,7 @@ import nimblecas.bigrational;
 import nimblecas.bigratpoly;
 import nimblecas.diff;
 import nimblecas.expr_operators;
-import nimblecas.roots;
+import nimblecas.roots.real_roots;
 import nimblecas.special;
 import nimblecas.symbolic;
 

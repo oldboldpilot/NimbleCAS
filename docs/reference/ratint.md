@@ -133,7 +133,7 @@ using namespace nimblecas;
 
 // Build x^k-style inputs from integer coefficients (low degree first).
 auto ipoly = [](std::vector<std::int64_t> c) {
-    return RationalPoly::from_polynomial(Polynomial{std::move(c)});
+    return RationalPoly::from_integers(c);
 };
 
 // Pure rational — a double pole with no logarithmic part:

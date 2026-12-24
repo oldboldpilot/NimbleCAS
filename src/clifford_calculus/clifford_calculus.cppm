@@ -14,9 +14,11 @@ import std;
 import nimblecas.core;
 import nimblecas.bigrational;
 import nimblecas.clifford_algebra;
+import nimblecas.clifford_algebra.symbolic;
 import nimblecas.forms;
 import nimblecas.symbolic;
 import nimblecas.tensor_algebra;
+import nimblecas.tensor_algebra.zero;
 
 export namespace nimblecas {
 

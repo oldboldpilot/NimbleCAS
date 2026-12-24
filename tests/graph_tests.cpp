@@ -8,6 +8,7 @@ import std;
 import nimblecas.core;
 import nimblecas.bigint;
 import nimblecas.graph;
+import nimblecas.graph.spanning_trees;
 import nimblecas.testing;
 
 using namespace nimblecas;

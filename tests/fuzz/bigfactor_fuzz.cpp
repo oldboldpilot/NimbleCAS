@@ -10,8 +10,11 @@ import nimblecas.bigfactor;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
+import nimblecas.bigratpoly.ratpoly;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.bigrational;
+import nimblecas.fuzz_exact.bigratpoly;
+import nimblecas.fuzz_exact.ratpoly;
 import nimblecas.ratpoly;
 
 using namespace nimblecas;
@@ -130,7 +133,7 @@ auto main() -> int {
     const auto any = fuzz::Arbitrary<BigRationalPoly>::make();
     const auto small = fuzz::mapped(
         fuzz::rational_polys(6, fuzz::small_rationals(9)),
-        [](const RationalPoly& p) { return BigRationalPoly::from_ratpoly(p); });
+        [](const RationalPoly& p) { return to_bigratpoly(p); });
     const auto both = fuzz::mixed(small, any, 0.4);
     return fuzz::Suite("fuzz: nimblecas.bigfactor", 100)
         .function("factor_over_Q", factor_text, both)

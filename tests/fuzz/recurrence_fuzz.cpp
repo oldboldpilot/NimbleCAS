@@ -9,8 +9,11 @@ import std;
 import nimblecas.core;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
+import nimblecas.bigratpoly.ratpoly;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.ratpoly;
+import nimblecas.fuzz_exact.symbolic;
+import nimblecas.fuzz_exact.values;
 import nimblecas.ratpoly;
 import nimblecas.recurrence;
 import nimblecas.symbolic;
@@ -22,7 +25,7 @@ namespace {
 using Values = std::vector<Rational>;
 
 auto widen(const Rational& r) -> BigRational {
-    return BigRationalPoly::from_ratpoly(RationalPoly::constant(r)).coefficient(0);
+    return to_bigratpoly(RationalPoly::constant(r)).coefficient(0);
 }
 
 auto terms(const Values& c, const Values& initial, std::size_t count) -> std::vector<BigRational> {
@@ -52,7 +55,7 @@ auto from_roots(const Values& roots) -> std::optional<Values> {
     }
     Values c;
     for (const BigRational& v : poly | std::views::drop(1)) {
-        auto narrow = BigRationalPoly::constant(v.negate()).to_ratpoly();
+        auto narrow = to_ratpoly(BigRationalPoly::constant(v.negate()));
         if (!narrow) {
             return std::nullopt;
         }

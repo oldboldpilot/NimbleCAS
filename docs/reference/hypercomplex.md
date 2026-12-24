@@ -12,6 +12,8 @@ multicomplex-step differentiation, and Clifford algebras `Cl(p, q, r)`. Depends 
 import nimblecas.hypercomplex;
 ```
 
+`Signature` is in the small interface `nimblecas.hypercomplex.signature`, which the Clifford algebras use without this module.
+
 ## What is exact and what is not
 
 - `Dual<BigRational>`, `SplitComplex`, `Multicomplex<BigRational>` and `Multivector` are exact.
