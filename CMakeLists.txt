@@ -5806,6 +5806,19 @@ target_link_libraries(exact_green_tests
   PRIVATE nimblecas_exact_green nimblecas_expr_operators nimblecas_matrix nimblecas_pde_separation nimblecas_ratpoly nimblecas_reader nimblecas_symbolic nimblecas_tensor_algebra nimblecas_core nimblecas_testing std_module)
 add_test(NAME exact_green_tests COMMAND exact_green_tests)
 nimblecas_add_fuzz(exact_green nimblecas_evalnum nimblecas_expr_operators nimblecas_matrix nimblecas_ratpoly nimblecas_reader nimblecas_symbolic nimblecas_tensor_algebra)
+# ---- nimblecas.numerical_green : Green functions of linear ordinary differential equations with variable coefficients ----
+add_library(nimblecas_numerical_green ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_numerical_green PUBLIC
+  FILE_SET CXX_MODULES FILES src/numerical_green/numerical_green.cppm)
+target_sources(nimblecas_numerical_green PRIVATE src/numerical_green/numerical_green.cpp)
+target_link_libraries(nimblecas_numerical_green
+  PUBLIC nimblecas_collocation nimblecas_eigensolve nimblecas_matrix_functions nimblecas_pde_separation nimblecas_core std_module
+  PRIVATE nimblecas_diff nimblecas_evalnum nimblecas_quadrature nimblecas_symbolic)
+add_executable(numerical_green_tests tests/numerical_green_tests.cpp)
+target_link_libraries(numerical_green_tests
+  PRIVATE nimblecas_numerical_green nimblecas_collocation nimblecas_eigensolve nimblecas_matrix_functions nimblecas_pde_separation nimblecas_symbolic nimblecas_core nimblecas_testing std_module)
+add_test(NAME numerical_green_tests COMMAND numerical_green_tests)
+nimblecas_add_fuzz(numerical_green nimblecas_quadrature nimblecas_collocation nimblecas_eigensolve nimblecas_matrix_functions nimblecas_pde_separation nimblecas_symbolic)
 # ---- nimblecas.connecting_orbits : homoclinic and heteroclinic orbits ----
 add_library(nimblecas_connecting_orbits ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_connecting_orbits PUBLIC
