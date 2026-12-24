@@ -5819,6 +5819,19 @@ target_link_libraries(numerical_green_tests
   PRIVATE nimblecas_numerical_green nimblecas_collocation nimblecas_eigensolve nimblecas_matrix_functions nimblecas_pde_separation nimblecas_symbolic nimblecas_core nimblecas_testing std_module)
 add_test(NAME numerical_green_tests COMMAND numerical_green_tests)
 nimblecas_add_fuzz(numerical_green nimblecas_quadrature nimblecas_collocation nimblecas_eigensolve nimblecas_matrix_functions nimblecas_pde_separation nimblecas_symbolic)
+# ---- nimblecas.singular_green : Green functions of equations of the second order with infinite or singular ends ----
+add_library(nimblecas_singular_green ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_singular_green PUBLIC
+  FILE_SET CXX_MODULES FILES src/singular_green/singular_green.cppm)
+target_sources(nimblecas_singular_green PRIVATE src/singular_green/singular_green.cpp)
+target_link_libraries(nimblecas_singular_green
+  PUBLIC  nimblecas_core std_module
+  PRIVATE nimblecas_bessel_complex_order nimblecas_hypergeometric_functions nimblecas_legendre_general nimblecas_special nimblecas_widefloat)
+add_executable(singular_green_tests tests/singular_green_tests.cpp)
+target_link_libraries(singular_green_tests
+  PRIVATE nimblecas_singular_green nimblecas_numerical_green nimblecas_core nimblecas_testing std_module)
+add_test(NAME singular_green_tests COMMAND singular_green_tests)
+nimblecas_add_fuzz(singular_green )
 # ---- nimblecas.connecting_orbits : homoclinic and heteroclinic orbits ----
 add_library(nimblecas_connecting_orbits ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_connecting_orbits PUBLIC
