@@ -1830,6 +1830,7 @@ target_sources(nimblecas_special PUBLIC
   FILE_SET CXX_MODULES FILES src/special/special.cppm src/special/special_dd.cppm)
 # Implementation units of the BL-002 catalogue completions (Code Policy Rule 72).
 target_sources(nimblecas_special PRIVATE
+  src/special/special.cpp
   src/special/special_real.cpp
   src/special/special_families.cpp
   src/special/special_complex.cpp
@@ -2358,6 +2359,7 @@ target_link_libraries(nimblecas_experiment
 add_library(nimblecas_symint ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_symint PUBLIC
   FILE_SET CXX_MODULES FILES src/symint/symint.cppm)
+target_sources(nimblecas_symint PRIVATE src/symint/symint.cpp)
 target_sources(nimblecas_symint PRIVATE src/symint/definite.cpp)
 target_link_libraries(nimblecas_symint
   PUBLIC nimblecas_integrate nimblecas_rothstein nimblecas_polyexpr nimblecas_polynomial
@@ -2470,6 +2472,7 @@ target_link_libraries(nimblecas_algpoly
 add_library(nimblecas_svd ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_svd PUBLIC
   FILE_SET CXX_MODULES FILES src/svd/svd.cppm)
+target_sources(nimblecas_svd PRIVATE src/svd/svd.cpp)
 target_sources(nimblecas_svd PRIVATE src/svd/svd_norms.cpp)
 target_link_libraries(nimblecas_svd
   PUBLIC nimblecas_eigensolve nimblecas_eigen nimblecas_matrix nimblecas_ratpoly nimblecas_core
