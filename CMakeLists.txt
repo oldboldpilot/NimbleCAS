@@ -6697,6 +6697,19 @@ target_link_libraries(point_interactions_tests
   PRIVATE nimblecas_point_interactions  nimblecas_core nimblecas_testing std_module)
 add_test(NAME point_interactions_tests COMMAND point_interactions_tests)
 nimblecas_add_fuzz(point_interactions nimblecas_railway)
+# ---- nimblecas.dyson_series : equations of Dyson and of Lippmann and Schwinger for matrices ----
+add_library(nimblecas_dyson_series ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_dyson_series PUBLIC
+  FILE_SET CXX_MODULES FILES src/dyson_series/dyson_series.cppm)
+target_sources(nimblecas_dyson_series PRIVATE src/dyson_series/dyson_series.cpp)
+target_link_libraries(nimblecas_dyson_series
+  PUBLIC  nimblecas_core std_module
+  PRIVATE nimblecas_matrix_functions nimblecas_railway)
+add_executable(dyson_series_tests tests/dyson_series_tests.cpp)
+target_link_libraries(dyson_series_tests
+  PRIVATE nimblecas_dyson_series nimblecas_point_interactions nimblecas_core nimblecas_testing std_module)
+add_test(NAME dyson_series_tests COMMAND dyson_series_tests)
+nimblecas_add_fuzz(dyson_series nimblecas_railway)
 # ---- nimblecas.connecting_orbits : homoclinic and heteroclinic orbits ----
 add_library(nimblecas_connecting_orbits ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_connecting_orbits PUBLIC
