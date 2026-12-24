@@ -15,8 +15,11 @@ using nimblecas::testing::TestSuite;
 
 namespace {
 
+// The fallback is no right answer, so a check that meets it fails.
+auto matrix_of_rows(std::vector<std::vector<Rational>> rows) -> Matrix { return Matrix::from_rows(std::move(rows)).value_or(Matrix::zero(0, 0)); }
+
 [[nodiscard]] auto rat(std::int64_t n, std::int64_t d) -> Rational {
-    return Rational::make(n, d).value();
+    return Rational::make(n, d).value_or(Rational::from_int(-987654321));
 }
 
 [[nodiscard]] auto ri(std::int64_t v) -> Rational {
@@ -35,7 +38,7 @@ namespace {
         }
         r.push_back(std::move(rr));
     }
-    return Matrix::from_rows(std::move(r)).value();
+    return Matrix::from_rows(std::move(r)).value_or(Matrix::zero(0, 0));
 }
 
 }  // namespace
@@ -65,17 +68,19 @@ auto main() -> int {
 
                   // A * I == A
                   auto a = mat({{1, 2, 3}, {4, 5, 6}, {7, 8, 10}});
-                  t.expect(a.multiply(Matrix::identity(3)).value() == a, "A * I == A");
+                  t.expect(a.multiply(Matrix::identity(3)) == a, "A * I == A");
               })
         .test("multiply_and_transpose",
               [](TestContext& t) {
                   // [[1,2],[3,4]] * [[5,6],[7,8]] = [[19,22],[43,50]]
-                  const auto prod = mat({{1, 2}, {3, 4}}).multiply(mat({{5, 6}, {7, 8}})).value();
-                  t.expect(prod == mat({{19, 22}, {43, 50}}), "2x2 product matches hand result");
+                  t.with(mat({{1, 2}, {3, 4}}).multiply(mat({{5, 6}, {7, 8}})), "multiply gives a value", [&](const auto& prod) {
+                      t.expect(prod == mat({{19, 22}, {43, 50}}), "2x2 product matches hand result");
+                  });
 
                   // transpose of a 2x3
-                  const auto tr = mat({{1, 2, 3}, {4, 5, 6}}).transpose().value();
-                  t.expect(tr == mat({{1, 4}, {2, 5}, {3, 6}}), "transpose is 3x2");
+                  t.with(mat({{1, 2, 3}, {4, 5, 6}}).transpose(), "transpose gives a value", [&](const auto& tr) {
+                      t.expect(tr == mat({{1, 4}, {2, 5}, {3, 6}}), "transpose is 3x2");
+                  });
 
                   // dimension-mismatch multiply -> domain_error (2x3 * 2x2)
                   auto bad = mat({{1, 2, 3}, {4, 5, 6}}).multiply(mat({{1, 2}, {3, 4}}));
@@ -85,10 +90,10 @@ auto main() -> int {
               [](TestContext& t) {
                   auto a = mat({{1, 2}, {3, 4}});
                   auto b = mat({{5, 6}, {7, 8}});
-                  t.expect(a.add(b).value() == mat({{6, 8}, {10, 12}}), "entrywise add");
-                  t.expect(b.subtract(a).value() == mat({{4, 4}, {4, 4}}), "entrywise subtract");
-                  t.expect(a.scale(ri(2)).value() == mat({{2, 4}, {6, 8}}), "scale by 2");
-                  t.expect(a.trace().value() == ri(5), "trace [[1,2],[3,4]] = 5");
+                  t.expect(a.add(b) == mat({{6, 8}, {10, 12}}), "entrywise add");
+                  t.expect(b.subtract(a) == mat({{4, 4}, {4, 4}}), "entrywise subtract");
+                  t.expect(a.scale(ri(2)) == mat({{2, 4}, {6, 8}}), "scale by 2");
+                  t.expect(a.trace() == ri(5), "trace [[1,2],[3,4]] = 5");
                   t.expect(a.add(mat({{1, 2, 3}})) == std::unexpected(MathError::domain_error),
                            "add with mismatched shape -> domain_error");
                   t.expect(mat({{1, 2, 3}}).trace() == std::unexpected(MathError::domain_error),
@@ -97,18 +102,18 @@ auto main() -> int {
         .test("determinant",
               [](TestContext& t) {
                   // det [[1,2],[3,4]] = 1*4 - 2*3 = -2
-                  t.expect(mat({{1, 2}, {3, 4}}).determinant().value() == ri(-2),
+                  t.expect(mat({{1, 2}, {3, 4}}).determinant() == ri(-2),
                            "det 2x2 = -2");
 
                   // det [[6,1,1],[4,-2,5],[2,8,7]] = -306 (by hand)
-                  t.expect(mat({{6, 1, 1}, {4, -2, 5}, {2, 8, 7}}).determinant().value() == ri(-306),
+                  t.expect(mat({{6, 1, 1}, {4, -2, 5}, {2, 8, 7}}).determinant() == ri(-306),
                            "det 3x3 = -306");
 
                   // determinant of the identity is 1
-                  t.expect(Matrix::identity(4).determinant().value() == ri(1), "det I_4 = 1");
+                  t.expect(Matrix::identity(4).determinant() == ri(1), "det I_4 = 1");
 
                   // a singular matrix has determinant 0
-                  t.expect(mat({{1, 2}, {2, 4}}).determinant().value() == ri(0),
+                  t.expect(mat({{1, 2}, {2, 4}}).determinant() == ri(0),
                            "singular det = 0");
 
                   // non-square determinant -> domain_error
@@ -120,16 +125,18 @@ auto main() -> int {
                   // 2x2: 2x + y = 3, x - y = 0  => x = y = 1
                   auto a2 = mat({{2, 1}, {1, -1}});
                   auto b2 = mat({{3}, {0}});
-                  const auto x2 = a2.solve(b2).value();
-                  t.expect(x2 == mat({{1}, {1}}), "2x2 solution is (1,1)");
-                  t.expect(a2.multiply(x2).value() == b2, "A*x == b (2x2)");
+                  t.with(a2.solve(b2), "solve gives a value", [&](const auto& x2) {
+                      t.expect(x2 == mat({{1}, {1}}), "2x2 solution is (1,1)");
+                      t.expect(a2.multiply(x2) == b2, "A*x == b (2x2)");
+                  });
 
                   // 3x3 classic system with solution (2, 3, -1)
                   auto a3 = mat({{2, 1, -1}, {-3, -1, 2}, {-2, 1, 2}});
                   auto b3 = mat({{8}, {-11}, {-3}});
-                  const auto x3 = a3.solve(b3).value();
-                  t.expect(x3 == mat({{2}, {3}, {-1}}), "3x3 solution is (2,3,-1)");
-                  t.expect(a3.multiply(x3).value() == b3, "A*x == b (3x3)");
+                  t.with(a3.solve(b3), "solve gives a value", [&](const auto& x3) {
+                      t.expect(x3 == mat({{2}, {3}, {-1}}), "3x3 solution is (2,3,-1)");
+                      t.expect(a3.multiply(x3) == b3, "A*x == b (3x3)");
+                  });
 
                   // singular system -> domain_error
                   auto sing = mat({{1, 2}, {2, 4}});
@@ -143,18 +150,18 @@ auto main() -> int {
               [](TestContext& t) {
                   // inverse of [[1,2],[3,4]] is [[-2,1],[3/2,-1/2]]
                   auto a = mat({{1, 2}, {3, 4}});
-                  const auto inv = a.inverse().value();
-                  const auto expected = Matrix::from_rows(
-                                      {{rat(-2, 1), rat(1, 1)}, {rat(3, 2), rat(-1, 2)}})
-                                      .value();
-                  t.expect(inv == expected, "explicit 2x2 inverse");
-                  t.expect(a.multiply(inv).value() == Matrix::identity(2), "A * A^-1 == I");
-                  t.expect(inv.multiply(a).value() == Matrix::identity(2), "A^-1 * A == I");
+                  t.with(a.inverse(), "inverse gives a value", [&](const auto& inv) {
+                      const auto expected = matrix_of_rows(
+                                          {{rat(-2, 1), rat(1, 1)}, {rat(3, 2), rat(-1, 2)}})
+                                          ;
+                      t.expect(inv == expected, "explicit 2x2 inverse");
+                      t.expect_that(a.multiply(inv), [&](const auto& value) { return value == Matrix::identity(2); }, "A * A^-1 == I");
+                      t.expect_that(inv.multiply(a), [&](const auto& value) { return value == Matrix::identity(2); }, "A^-1 * A == I");
+                  });
 
                   // 3x3 inverse verified against identity
                   auto b = mat({{2, 1, -1}, {-3, -1, 2}, {-2, 1, 2}});
-                  t.expect(b.multiply(b.inverse().value()).value() == Matrix::identity(3),
-                           "3x3 A * A^-1 == I");
+                  t.expect_that(b * b.inverse(), [&](const auto& value) { return value == Matrix::identity(3); }, "3x3 A * A^-1 == I");
 
                   // singular inverse -> domain_error
                   t.expect(mat({{1, 2}, {2, 4}}).inverse() == std::unexpected(MathError::domain_error),
@@ -174,7 +181,7 @@ auto main() -> int {
         .test("overflow_is_reported",
               [](TestContext& t) {
                   const std::int64_t big = std::numeric_limits<std::int64_t>::max();
-                  const auto a = Matrix::from_rows({{ri(big), ri(big)}, {ri(big), ri(big)}}).value();
+                  const auto a = matrix_of_rows({{ri(big), ri(big)}, {ri(big), ri(big)}});
                   // big + big overflows int64 during the entrywise sum.
                   t.expect(a.add(a) == std::unexpected(MathError::overflow),
                            "int64 overflow surfaces as MathError::overflow");

@@ -20,11 +20,11 @@ namespace {
 
 using Values = std::vector<double>;
 
-auto close(double a, double b, double tolerance = 1e-9) -> bool {
-    return std::abs(a - b) <= tolerance * std::abs(b) + 1e-12;
+auto close(const Result<double>& a, double b, double tolerance = 1e-9) -> bool {
+    return a.transform([&](double value) { return std::abs(value - b) <= tolerance * std::abs(b) + 1e-12; }).value_or(false);
 }
 
-auto matrix(std::vector<Values> rows) -> RealMatrix { return RealMatrix::from_rows(rows).value(); }
+auto matrix(std::vector<Values> rows) -> RealMatrix { return RealMatrix::from_rows(rows).transform([&](const auto& value) -> RealMatrix { return value; }).value_or(RealMatrix{}); }
 
 const std::vector<Values> kFlowers{
     {4.0, 2.0, 0.60}, {4.2, 2.1, 0.59}, {3.9, 2.0, 0.58}, {4.3, 2.1, 0.62}, {4.1, 2.2, 0.63},
@@ -262,21 +262,24 @@ auto main() -> int {
     return TestSuite("nimblecas.multivariate")
         .test("principal_components",
               [](TestContext& t) {
-                  const auto s = covariance_summary(matrix({{1, 2}, {3, 4}, {5, 9}})).value();
-                  t.expect(s.means == Values{3, 5} && s.covariance.at(0, 0) == 4 &&
-                               s.covariance.at(0, 1) == 7 && s.covariance.at(1, 1) == 13,
-                           "covariance by hand");
-                  const auto p = principal_components(flowers(0, 10)).value();
-                  t.expect(close(p.variances[0], 0.5639313499747354) &&
-                               close(p.variances[1], 0.013479087519134013, 1e-8) &&
-                               close(p.variances[2], 0.0007328958394636984, 1e-7),
-                           "eigenvalues");
-                  t.expect(close(real_variance(p.scores.column(0)).value(), p.variances[0]),
-                           "score variance");
-                  const auto r = principal_components(flowers(0, 10), true).value();
-                  t.expect(close(r.variances[0], 2.930877178818843) &&
-                               close(r.variances[1], 0.052237798596474816, 1e-8),
-                           "correlation eigenvalues");
+                  t.with(covariance_summary(matrix({{1, 2}, {3, 4}, {5, 9}})), "covariance_summary gives a value", [&](const auto& s) {
+                      t.expect(s.means == Values{3, 5} && s.covariance.at(0, 0) == 4 &&
+                                   s.covariance.at(0, 1) == 7 && s.covariance.at(1, 1) == 13,
+                               "covariance by hand");
+                  });
+                  t.with(principal_components(flowers(0, 10)), "principal_components gives a value", [&](const auto& p) {
+                      t.expect(close(p.variances[0], 0.5639313499747354) &&
+                                   close(p.variances[1], 0.013479087519134013, 1e-8) &&
+                                   close(p.variances[2], 0.0007328958394636984, 1e-7),
+                               "eigenvalues");
+                      t.expect(close(real_variance(p.scores.column(0)), p.variances[0]),
+                               "score variance");
+                  });
+                  t.with(principal_components(flowers(0, 10), true), "principal_components gives a value", [&](const auto& r) {
+                      t.expect(close(r.variances[0], 2.930877178818843) &&
+                                   close(r.variances[1], 0.052237798596474816, 1e-8),
+                               "correlation eigenvalues");
+                  });
                   t.expect(!principal_components(matrix({{1, 1}, {1, 2}}), true),
                            "constant variable");
               })
@@ -296,38 +299,41 @@ auto main() -> int {
                                close(f->chi_square, 3.9856868450327125, 1e-7) &&
                                close(f->p_value, 0.40794639028313184, 1e-7),
                            "fit statistics");
-                  const auto turned = factor_analysis(matrix(kSimulated), 2, true).value();
-                  for (std::size_t i = 0; i < 6; ++i) {
-                      const auto row = turned.loadings.row(i);
-                      t.expect(close(row[0] * row[0] + row[1] * row[1], 1.0 - psi[i], 1e-5),
-                               "communality survives rotation");
-                  }
-                  // The data came from two nearly separate factors.
-                  t.expect(std::abs(turned.loadings.at(0, 0)) > 0.8 &&
-                               std::abs(turned.loadings.at(0, 1)) < 0.3,
-                           "simple structure");
+                  t.with(factor_analysis(matrix(kSimulated), 2, true), "factor_analysis gives a value", [&](const auto& turned) {
+                      for (std::size_t i = 0; i < 6; ++i) {
+                          const auto row = turned.loadings.row(i);
+                          t.expect(close(row[0] * row[0] + row[1] * row[1], 1.0 - psi[i], 1e-5),
+                                   "communality survives rotation");
+                      }
+                      // The data came from two nearly separate factors.
+                      t.expect(std::abs(turned.loadings.at(0, 0)) > 0.8 &&
+                                   std::abs(turned.loadings.at(0, 1)) < 0.3,
+                               "simple structure");
+                  });
                   t.expect(!factor_analysis(matrix(kSimulated), 4), "too many factors");
                   // Rotating a rotated simple structure back.
                   const double c = std::cos(0.4);
                   const double s = std::sin(0.4);
-                  const auto v = varimax(matrix({{c, -s}, {c, -s}, {s, c}, {s, c}})).value();
-                  t.expect(close(std::abs(v.at(0, 0)), 1.0) && std::abs(v.at(0, 1)) < 1e-9 &&
-                               close(std::abs(v.at(2, 1)), 1.0),
-                           "varimax");
+                  t.with(varimax(matrix({{c, -s}, {c, -s}, {s, c}, {s, c}})), "varimax gives a value", [&](const auto& v) {
+                      t.expect(close(std::abs(v.at(0, 0)), 1.0) && std::abs(v.at(0, 1)) < 1e-9 &&
+                                   close(std::abs(v.at(2, 1)), 1.0),
+                               "varimax");
+                  });
               })
         .test("canonical_correlation",
               [](TestContext& t) {
                   const auto y = matrix({{4.1, -1.25}, {4.01, -1.73}, {3.66, -0.0}, {4.06, 1.21},
                                          {4.51, 0.76}, {4.66, 0.22}, {5.12, -0.32}, {4.9, 0.29},
                                          {5.27, -0.24}, {5.07, 0.82}});
-                  const auto c = canonical_correlation(flowers(0, 10), y).value();
-                  t.expect(close(c.correlations[0], 0.9236416783447975) &&
-                               close(c.correlations[1], 0.15886211513291768, 1e-8),
-                           "correlations");
-                  t.expect(close(c.wilks_lambda[0], 0.14317906157069424) &&
-                               close(c.p_values[0], 0.07682646403742567, 1e-8) &&
-                               close(c.p_values[1], 0.9261831556923856, 1e-8),
-                           "Rao's F");
+                  t.with(canonical_correlation(flowers(0, 10), y), "canonical_correlation gives a value", [&](const auto& c) {
+                      t.expect(close(c.correlations[0], 0.9236416783447975) &&
+                                   close(c.correlations[1], 0.15886211513291768, 1e-8),
+                               "correlations");
+                      t.expect(close(c.wilks_lambda[0], 0.14317906157069424) &&
+                                   close(c.p_values[0], 0.07682646403742567, 1e-8) &&
+                                   close(c.p_values[1], 0.9261831556923856, 1e-8),
+                               "Rao's F");
+                  });
               })
         .test("discriminants",
               [](TestContext& t) {
@@ -340,30 +346,33 @@ auto main() -> int {
                       t.expect(false, "fit");
                       return;
                   }
-                  const auto a = classify_discriminant(*l, points).value();
-                  t.expect(close(a.probabilities.at(0, 0), 0.9806040949117446) &&
-                               close(a.probabilities.at(1, 1), 6.387674606670294e-21, 1e-7),
-                           "linear");
-                  const auto b = classify_discriminant(*q, points).value();
-                  t.expect(close(b.probabilities.at(0, 0), 3.284570672988443e-06, 1e-7) &&
-                               b.labels == std::vector<std::size_t>{1, 0},
-                           "quadratic");
+                  t.with(classify_discriminant(*l, points), "classify_discriminant gives a value", [&](const auto& a) {
+                      t.expect(close(a.probabilities.at(0, 0), 0.9806040949117446) &&
+                                   close(a.probabilities.at(1, 1), 6.387674606670294e-21, 1e-7),
+                               "linear");
+                  });
+                  t.with(classify_discriminant(*q, points), "classify_discriminant gives a value", [&](const auto& b) {
+                      t.expect(close(b.probabilities.at(0, 0), 3.284570672988443e-06, 1e-7) &&
+                                   b.labels == std::vector<std::size_t>{1, 0},
+                               "quadratic");
+                  });
                   t.expect(!fit_discriminant(flowers(0, 10), std::vector<std::size_t>(10, 0),
                                              DiscriminantKind::linear),
                            "one class");
               })
         .test("hotelling_and_manova",
               [](TestContext& t) {
-                  const auto one =
-                      hotelling_one_sample(flowers(0, 10), Values{4.5, 2.5, 0.75}).value();
-                  t.expect(close(one.t_square, 3.8496461654380103) &&
-                               close(one.f, 0.9980564132617064) &&
-                               close(one.p_value, 0.4478271650091774),
-                           "one sample");
-                  const auto two = hotelling_two_sample(flowers(0, 5), flowers(5, 5)).value();
-                  t.expect(close(two.t_square, 217.63586865936986) &&
-                               close(two.p_value, 9.619189386541706e-05, 1e-8),
-                           "two samples");
+                  t.with(hotelling_one_sample(flowers(0, 10), Values{4.5, 2.5, 0.75}), "hotelling_one_sample gives a value", [&](const auto& one) {
+                      t.expect(close(one.t_square, 3.8496461654380103) &&
+                                   close(one.f, 0.9980564132617064) &&
+                                   close(one.p_value, 0.4478271650091774),
+                               "one sample");
+                  });
+                  t.with(hotelling_two_sample(flowers(0, 5), flowers(5, 5)), "hotelling_two_sample gives a value", [&](const auto& two) {
+                      t.expect(close(two.t_square, 217.63586865936986) &&
+                                   close(two.p_value, 9.619189386541706e-05, 1e-8),
+                               "two samples");
+                  });
                   const std::vector<RealMatrix> g{
                       matrix({{2.04, -2.56, 0.42}, {-0.57, -0.45, -0.22}, {-2.02, -0.23, -0.87},
                               {3.32, 0.23, -0.35}, {-0.28, -0.67, -1.06}, {-0.39, 0.48, -0.24},
@@ -376,35 +385,37 @@ auto main() -> int {
                       matrix({{0.96, -1.83, -0.71}, {0.91, 1.36, -1.96}, {-0.3, 0.53, -0.41},
                               {1.79, -0.99, 0.55}, {-0.85, 1.61, 0.18}, {-0.17, -1.52, 1.88},
                               {0.95, 0.95, 1.34}})};
-                  const auto m = manova(g).value();
-                  t.expect(close(m.eigenvalues[0], 1.4641324278139403) &&
-                               close(m.wilks.statistic, 0.39056135585382495) &&
-                               close(m.wilks.f, 2.8131260802307847) &&
-                               close(m.wilks.df2, 53.69282499378075) &&
-                               close(m.wilks.p_value, 0.008787957550287898),
-                           "Wilks");
-                  t.expect(close(m.pillai.statistic, 0.6318414448248091) &&
-                               close(m.pillai.p_value, 0.03720563661077457),
-                           "Pillai");
-                  t.expect(close(m.hotelling_lawley.statistic, 1.503145941056591) &&
-                               close(m.hotelling_lawley.p_value, 0.0016685444413770832),
-                           "Hotelling-Lawley");
-                  t.expect(close(m.roy.f, 11.713059422511522) &&
-                               close(m.roy.p_value, 6.356942881749247e-05),
-                           "Roy");
+                  t.with(manova(g), "manova gives a value", [&](const auto& m) {
+                      t.expect(close(m.eigenvalues[0], 1.4641324278139403) &&
+                                   close(m.wilks.statistic, 0.39056135585382495) &&
+                                   close(m.wilks.f, 2.8131260802307847) &&
+                                   close(m.wilks.df2, 53.69282499378075) &&
+                                   close(m.wilks.p_value, 0.008787957550287898),
+                               "Wilks");
+                      t.expect(close(m.pillai.statistic, 0.6318414448248091) &&
+                                   close(m.pillai.p_value, 0.03720563661077457),
+                               "Pillai");
+                      t.expect(close(m.hotelling_lawley.statistic, 1.503145941056591) &&
+                                   close(m.hotelling_lawley.p_value, 0.0016685444413770832),
+                               "Hotelling-Lawley");
+                      t.expect(close(m.roy.f, 11.713059422511522) &&
+                                   close(m.roy.p_value, 6.356942881749247e-05),
+                               "Roy");
+                  });
               })
         .test("levels_and_correlations_near_one",
               [](TestContext& t) {
                   // y = x + 1e-8 e with e orthogonal to x: 1 - r^2 = 1e-16 |e|^2 / (|x|^2 + ...).
-                  const auto x = RealMatrix::from_rows({{-2}, {-1}, {0}, {1}, {2}}).value();
-                  RealMatrix y = x;
-                  y.set(0, 0, -2 + 0x1p-27);
-                  y.set(1, 0, -1 - 0x1p-26);
-                  y.set(3, 0, 1 + 0x1p-26);
-                  y.set(4, 0, 2 - 0x1p-27);
-                  const auto c = canonical_correlation(x, y);
-                  t.expect(c && std::abs(c->wilks_lambda.front() / 0x1p-54 - 1.0) < 1e-7,
-                           "1 - r^2 = 2^-54");
+                  t.with(RealMatrix::from_rows({{-2}, {-1}, {0}, {1}, {2}}), "from_rows gives a value", [&](const auto& x) {
+                      RealMatrix y = x;
+                      y.set(0, 0, -2 + 0x1p-27);
+                      y.set(1, 0, -1 - 0x1p-26);
+                      y.set(3, 0, 1 + 0x1p-26);
+                      y.set(4, 0, 2 - 0x1p-27);
+                      const auto c = canonical_correlation(x, y);
+                      t.expect(c && std::abs(c->wilks_lambda.front() / 0x1p-54 - 1.0) < 1e-7,
+                               "1 - r^2 = 2^-54");
+                  });
                   const double level = 0x1p50;
                   const auto up = [level](std::vector<double> v) {
                       RealMatrix m(v.size(), 1);
@@ -422,10 +433,12 @@ auto main() -> int {
               })
         .test("dbscan_scales",
               [](TestContext& t) {
-                  const auto d = RealMatrix::from_rows({{0}, {1e-170}, {3e-170}, {1}}).value();
-                  t.expect(dbscan(d, 1.5e-170, 2) == std::vector<int>{0, 0, -1, -1}, "tiny eps");
-                  const auto w = RealMatrix::from_rows({{0}, {1e200}, {3e200}}).value();
-                  t.expect(dbscan(w, 1.5e200, 2) == std::vector<int>{0, 0, -1}, "huge eps");
+                  t.with(RealMatrix::from_rows({{0}, {1e-170}, {3e-170}, {1}}), "from_rows gives a value", [&](const auto& d) {
+                      t.expect(dbscan(d, 1.5e-170, 2) == std::vector<int>{0, 0, -1, -1}, "tiny eps");
+                  });
+                  t.with(RealMatrix::from_rows({{0}, {1e200}, {3e200}}), "from_rows gives a value", [&](const auto& w) {
+                      t.expect(dbscan(w, 1.5e200, 2) == std::vector<int>{0, 0, -1}, "huge eps");
+                  });
               })
         .test("linkages",
               [](TestContext& t) {
@@ -476,34 +489,37 @@ auto main() -> int {
                          {2, 9, 1.460593486680443, 3}, {8, 13, 3.4988093212786926, 4},
                          {11, 12, 10.884423120527183, 5}, {14, 15, 14.661245210114695, 9}},
                         "ward");
-                  const auto merges = hierarchical_clustering(x, Linkage::average).value();
-                  t.expect(cut_dendrogram(merges, 3).value() ==
-                               std::vector<std::size_t>{0, 0, 0, 1, 1, 1, 2, 2, 0},
-                           "three clusters");
-                  t.expect(!cut_dendrogram(merges, 10), "too many");
+                  t.with(hierarchical_clustering(x, Linkage::average), "hierarchical_clustering gives a value", [&](const auto& merges) {
+                      t.expect(cut_dendrogram(merges, 3) ==
+                                   std::vector<std::size_t>{0, 0, 0, 1, 1, 1, 2, 2, 0},
+                               "three clusters");
+                      t.expect(!cut_dendrogram(merges, 10), "too many");
+                  });
               })
         .test("kmeans_mixture_dbscan_silhouette",
               [](TestContext& t) {
                   const auto x = matrix({{0, 0}, {0, 1}, {1, 0}, {1, 1}, {10, 10}, {10, 11},
                                          {11, 10}, {11, 11}});
-                  const auto k = k_means(x, 2, 5).value();
-                  // Each square has inertia 4 (1/4 + 1/4) = 2.
-                  t.expect(close(k.inertia, 4.0) && k.labels[0] == k.labels[3] &&
-                               k.labels[4] == k.labels[7] && k.labels[0] != k.labels[4],
-                           "k-means");
-                  t.expect(k_means(x, 2, 5).value().labels == k.labels, "reproducible");
+                  t.with(k_means(x, 2, 5), "k_means gives a value", [&](const auto& k) {
+                      // Each square has inertia 4 (1/4 + 1/4) = 2.
+                      t.expect(close(k.inertia, 4.0) && k.labels[0] == k.labels[3] &&
+                                   k.labels[4] == k.labels[7] && k.labels[0] != k.labels[4],
+                               "k-means");
+                      t.expect_that(k_means(x, 2, 5), [&](const auto& value) { return value.labels == k.labels; }, "reproducible");
+                  });
                   t.expect(!k_means(x, 9, 1), "k too large");
-                  const auto g = gaussian_mixture(x, 2, 3).value();
-                  // Two well separated squares: means at the centres, variance 1/4.
-                  const std::size_t low = g.means.at(0, 0) < g.means.at(1, 0) ? 0 : 1;
-                  t.expect(close(g.means.at(low, 0), 0.5) && close(g.weights[low], 0.5) &&
-                               close(g.covariances[low].at(0, 0), 0.25) &&
-                               std::abs(g.covariances[low].at(0, 1)) < 1e-9,
-                           "mixture");
-                  // 8 [log(1/2) - log(2 pi) - log(1/4) - 1]
-                  const double ll = 8.0 * (std::log(2.0) - std::log(2.0 * std::numbers::pi) - 1.0);
-                  t.expect(close(g.log_likelihood, ll) && close(g.bic, -2 * ll + 11 * std::log(8.0)),
-                           "likelihood");
+                  t.with(gaussian_mixture(x, 2, 3), "gaussian_mixture gives a value", [&](const auto& g) {
+                      // Two well separated squares: means at the centres, variance 1/4.
+                      const std::size_t low = g.means.at(0, 0) < g.means.at(1, 0) ? 0 : 1;
+                      t.expect(close(g.means.at(low, 0), 0.5) && close(g.weights[low], 0.5) &&
+                                   close(g.covariances[low].at(0, 0), 0.25) &&
+                                   std::abs(g.covariances[low].at(0, 1)) < 1e-9,
+                               "mixture");
+                      // 8 [log(1/2) - log(2 pi) - log(1/4) - 1]
+                      const double ll = 8.0 * (std::log(2.0) - std::log(2.0 * std::numbers::pi) - 1.0);
+                      t.expect(close(g.log_likelihood, ll) && close(g.bic, -2 * ll + 11 * std::log(8.0)),
+                               "likelihood");
+                  });
                   const auto labels = dbscan(
                       matrix({{0, 0}, {0, 1}, {1, 0}, {5, 5}, {5, 6}, {6, 5}, {20, 20}}), 1.5, 3);
                   t.expect(labels == std::vector<int>{0, 0, 0, 1, 1, 1, -1}, "dbscan");
@@ -519,10 +535,11 @@ auto main() -> int {
                   // A 3 by 4 rectangle is recovered exactly.
                   const auto d = matrix(
                       {{0, 3, 5, 4}, {3, 0, 4, 5}, {5, 4, 0, 3}, {4, 5, 3, 0}});
-                  const auto s = classical_scaling(d, 2).value();
-                  t.expect(close(s.eigenvalues[0], 16.0) && close(s.eigenvalues[1], 9.0) &&
-                               s.stress < 1e-12,
-                           "rectangle");
+                  t.with(classical_scaling(d, 2), "classical_scaling gives a value", [&](const auto& s) {
+                      t.expect(close(s.eigenvalues[0], 16.0) && close(s.eigenvalues[1], 9.0) &&
+                                   s.stress < 1e-12,
+                               "rectangle");
+                  });
                   t.expect(!classical_scaling(d, 3), "no third dimension");
                   t.expect(!classical_scaling(matrix({{0, 1}, {2, 0}}), 1), "not symmetric");
               })

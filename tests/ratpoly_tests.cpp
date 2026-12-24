@@ -22,7 +22,7 @@ namespace {
 }
 
 [[nodiscard]] auto rat(std::int64_t n, std::int64_t d) -> Rational {
-    return Rational::make(n, d).value();
+    return Rational::make(n, d).value_or(Rational::from_int(-987654321));
 }
 
 }  // namespace
@@ -41,78 +41,89 @@ auto main() -> int {
         .test("rational_arithmetic",
               [](TestContext& t) {
                   // 1/2 + 1/3 = 5/6
-                  t.expect(rat(1, 2).add(rat(1, 3)).value() == rat(5, 6), "1/2 + 1/3 = 5/6");
+                  t.expect(rat(1, 2).add(rat(1, 3)) == rat(5, 6), "1/2 + 1/3 = 5/6");
                   // 1/2 - 1/3 = 1/6
-                  t.expect(rat(1, 2).subtract(rat(1, 3)).value() == rat(1, 6), "1/2 - 1/3 = 1/6");
+                  t.expect(rat(1, 2).subtract(rat(1, 3)) == rat(1, 6), "1/2 - 1/3 = 1/6");
                   // 2/3 * 3/4 = 1/2
-                  t.expect(rat(2, 3).multiply(rat(3, 4)).value() == rat(1, 2), "2/3 * 3/4 = 1/2");
+                  t.expect(rat(2, 3).multiply(rat(3, 4)) == rat(1, 2), "2/3 * 3/4 = 1/2");
                   // (2/3) / (4/9) = 3/2
-                  t.expect(rat(2, 3).divide(rat(4, 9)).value() == rat(3, 2), "(2/3)/(4/9) = 3/2");
+                  t.expect(rat(2, 3).divide(rat(4, 9)) == rat(3, 2), "(2/3)/(4/9) = 3/2");
                   t.expect(!rat(1, 2).divide(Rational{}).has_value(), "divide by zero fails");
                   // Results that fit do not overflow on the way.
                   const Rational tiny = rat(1, 1'307'674'368'000);  // 1 / 15!
-                  t.expect(tiny.subtract(tiny).value().is_zero(), "1/15! - 1/15! = 0");
-                  t.expect(tiny.add(tiny).value() == rat(1, 653'837'184'000), "1/15! + 1/15! = 2/15!");
-                  t.expect(tiny.multiply(Rational::from_int(1'307'674'368'000)).value() == rat(1, 1), "15! / 15! = 1");
-                  t.expect(tiny.divide(tiny).value() == rat(1, 1), "(1/15!) / (1/15!) = 1");
+                  t.expect_that(tiny.subtract(tiny), [&](const auto& value) { return value.is_zero(); }, "1/15! - 1/15! = 0");
+                  t.expect(tiny.add(tiny) == rat(1, 653'837'184'000), "1/15! + 1/15! = 2/15!");
+                  t.expect(tiny.multiply(Rational::from_int(1'307'674'368'000)) == rat(1, 1), "15! / 15! = 1");
+                  t.expect(tiny.divide(tiny) == rat(1, 1), "(1/15!) / (1/15!) = 1");
                   // overflow is reported, not wrapped
                   const std::int64_t big = std::numeric_limits<std::int64_t>::max();
-                  t.expect(Rational::make(big, 1).value().multiply(Rational::from_int(2)) ==
-                               std::unexpected(MathError::overflow),
-                           "int64 overflow in multiply is reported");
+                  t.expect_that(Rational::make(big, 1), [&](const auto& value) {
+                      return value.multiply(Rational::from_int(2)) == std::unexpected(MathError::overflow);
+                  }, "int64 overflow in multiply is reported");
               })
         .test("division_with_remainder",
               [](TestContext& t) {
                   // (x^2 - 1) / (x - 1) = x + 1, remainder 0
-                  const auto dm = ipoly({-1, 0, 1}).divide(ipoly({-1, 1})).value();
-                  t.expect(dm.quotient.is_equal(ipoly({1, 1})), "quotient is x + 1");
-                  t.expect(dm.remainder.is_zero(), "remainder is 0");
+                  t.with(ipoly({-1, 0, 1}).divide(ipoly({-1, 1})), "divide gives a value", [&](const auto& dm) {
+                      t.expect(dm.quotient.is_equal(ipoly({1, 1})), "quotient is x + 1");
+                      t.expect(dm.remainder.is_zero(), "remainder is 0");
+                  });
 
                   // (x^2 + 1) / (2x) : non-integer coefficients appear in the quotient.
                   // x^2 + 1 = (1/2 x)(2x) + 1  =>  quotient 1/2 x, remainder 1
-                  const auto dm2 = ipoly({1, 0, 1}).divide(ipoly({0, 2})).value();
-                  t.expect(dm2.quotient.is_equal(
-                               RationalPoly::from_coeffs({Rational{}, rat(1, 2)})),
-                           "quotient is (1/2) x");
-                  t.expect(dm2.remainder.is_equal(ipoly({1})), "remainder is 1");
+                  t.with(ipoly({1, 0, 1}).divide(ipoly({0, 2})), "divide gives a value", [&](const auto& dm2) {
+                      t.expect(dm2.quotient.is_equal(
+                                   RationalPoly::from_coeffs({Rational{}, rat(1, 2)})),
+                               "quotient is (1/2) x");
+                      t.expect(dm2.remainder.is_equal(ipoly({1})), "remainder is 1");
+                  });
 
                   // reconstruction a == q*b + r for a non-trivial pair
                   auto a = ipoly({-4, 0, -2, 1});  // x^3 - 2x^2 - 4
                   auto b = ipoly({-3, 1});         // x - 3
-                  const auto d = a.divide(b).value();
-                  const auto qb = d.quotient.multiply(b).value();
-                  const auto recon = qb.add(d.remainder).value();
-                  t.expect(recon.is_equal(a), "a == q*b + r");
-                  t.expect(d.remainder.degree() < b.degree(), "deg(r) < deg(b)");
+                  t.with(a.divide(b), "divide gives a value", [&](const auto& d) {
+                      t.with(d.quotient.multiply(b), "multiply gives a value", [&](const auto& qb) {
+                          t.with(qb.add(d.remainder), "add gives a value", [&](const auto& recon) {
+                              t.expect(recon.is_equal(a), "a == q*b + r");
+                          });
+                      });
+                      t.expect(d.remainder.degree() < b.degree(), "deg(r) < deg(b)");
+                  });
               })
         .test("gcd_is_monic",
               [](TestContext& t) {
                   // gcd(x^2 - 1, x - 1) = x - 1 (already monic)
-                  const auto g = ipoly({-1, 0, 1}).gcd(ipoly({-1, 1})).value();
-                  t.expect(g.is_equal(ipoly({-1, 1})), "gcd(x^2-1, x-1) = x - 1");
+                  t.with(ipoly({-1, 0, 1}).gcd(ipoly({-1, 1})), "gcd gives a value", [&](const auto& g) {
+                      t.expect(g.is_equal(ipoly({-1, 1})), "gcd(x^2-1, x-1) = x - 1");
+                  });
 
                   // gcd(2x^2 - 2, 2x - 2) = x - 1 (monic normalisation divides out the 2)
-                  const auto g2 = ipoly({-2, 0, 2}).gcd(ipoly({-2, 2})).value();
-                  t.expect(g2.is_equal(ipoly({-1, 1})), "gcd is normalised to monic x - 1");
+                  t.with(ipoly({-2, 0, 2}).gcd(ipoly({-2, 2})), "gcd gives a value", [&](const auto& g2) {
+                      t.expect(g2.is_equal(ipoly({-1, 1})), "gcd is normalised to monic x - 1");
+                  });
 
                   // coprime -> gcd is the constant 1
-                  const auto g3 = ipoly({1, 1}).gcd(ipoly({-1, 1})).value();  // gcd(x+1, x-1)
-                  t.expect(g3.is_equal(ipoly({1})), "gcd(x+1, x-1) = 1");
+                  t.with(ipoly({1, 1}).gcd(ipoly({-1, 1})), "gcd gives a value", [&](const auto& g3) {  // gcd(x+1, x-1)
+                      t.expect(g3.is_equal(ipoly({1})), "gcd(x+1, x-1) = 1");
+                  });
 
                   // gcd with zero returns the monic other operand
-                  const auto g4 = RationalPoly{}.gcd(ipoly({-2, 0, 2})).value();  // gcd(0, 2x^2-2)
-                  t.expect(g4.is_equal(ipoly({-1, 0, 1})), "gcd(0, 2x^2-2) = x^2 - 1 (monic)");
+                  t.with(RationalPoly{}.gcd(ipoly({-2, 0, 2})), "gcd gives a value", [&](const auto& g4) {  // gcd(0, 2x^2-2)
+                      t.expect(g4.is_equal(ipoly({-1, 0, 1})), "gcd(0, 2x^2-2) = x^2 - 1 (monic)");
+                  });
               })
         .test("derivative_and_conversions",
               [](TestContext& t) {
                   // d/dx (x^3 + 2x + 1) = 3x^2 + 2
-                  const auto d = ipoly({1, 2, 0, 1}).derivative().value();
-                  t.expect(d.is_equal(ipoly({2, 0, 3})), "derivative is 3x^2 + 2");
+                  t.with(ipoly({1, 2, 0, 1}).derivative(), "derivative gives a value", [&](const auto& d) {
+                      t.expect(d.is_equal(ipoly({2, 0, 3})), "derivative is 3x^2 + 2");
+                  });
 
                   // round-trip Z[x] -> Q[x] -> Z[x]
                   Polynomial p{{3, -5, 7}};
-                  const auto back = RationalPoly::from_polynomial(p).to_polynomial().value();
-                  t.expect(back.is_equal(p), "integer polynomial round-trips");
+                  t.with(RationalPoly::from_polynomial(p).to_polynomial(), "to_polynomial gives a value", [&](const auto& back) {
+                      t.expect(back.is_equal(p), "integer polynomial round-trips");
+                  });
 
                   // a genuinely fractional polynomial cannot convert back to Z[x]
                   const auto frac = RationalPoly::from_coeffs({rat(1, 2)});

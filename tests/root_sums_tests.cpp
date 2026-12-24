@@ -15,9 +15,9 @@ using nimblecas::testing::TestSuite;
 
 namespace {
 
-auto q(std::int64_t n, std::int64_t d = 1) -> BigRational { return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value(); }
+auto q(std::int64_t n, std::int64_t d = 1) -> BigRational { return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value_or(BigRational::from_int(-987654321)); }
 auto z(std::int64_t n) -> RootSum { return RootSum::from_int(n); }
-auto root(std::int64_t n, std::int64_t d = 1) -> RootSum { return RootSum::root_of(q(n, d)).value(); }
+auto root(std::int64_t n, std::int64_t d = 1) -> RootSum { return RootSum::root_of(q(n, d)).transform([&](const auto& value) -> RootSum { return value; }).value_or(RootSum{}); }
 auto near(const Result<double>& x, double want) -> bool { return x && std::abs(*x - want) <= 4e-16 * std::abs(want); }
 
 }  // namespace
@@ -39,7 +39,9 @@ auto main() -> int {
         .test("arithmetic",
               [](TestContext& t) {
                   t.expect(root(2) * root(6) == root(12) && root(6) * root(10) == z(2) * root(15) && (z(1) + root(2)) * (z(1) - root(2)) == z(-1), "products");
-                  t.expect((z(1) + root(2) + root(3)).reciprocal()->to_string() == "1/2 + 1/4*sqrt(2) - 1/4*sqrt(6)", "three terms");
+                  t.expect_that((z(1) + root(2) + root(3)).reciprocal(), [&](const auto& value) {
+                      return value.to_string() == "1/2 + 1/4*sqrt(2) - 1/4*sqrt(6)";
+                  }, "three terms");
                   const auto r = (z(1) + root(2) + root(3) + root(5)).reciprocal();
                   t.expect(r->to_string() == "93/71 - 61/71*sqrt(2) - 55/71*sqrt(3) + 53/71*sqrt(5) + 46/71*sqrt(6) - 34/71*sqrt(10) - 26/71*sqrt(15) + 14/71*sqrt(30)", "four terms");
                   t.expect(near(r->approximate(), 0.1566825332123030547), "its value");
@@ -59,7 +61,7 @@ auto main() -> int {
                       small = small * (root(2) - z(1));
                   }
                   t.expect(small.sign() == 1 && (-small).sign() == -1 && near(small.approximate(), 1.080087350210932592271832e-23), "small");
-                  t.expect(small.reciprocal()->rational() == std::nullopt && *small.reciprocal() * small == z(1), "its reciprocal");
+                  t.expect_that(small.reciprocal(), [&](const auto& value) { return value.rational() == std::nullopt && value * small == z(1); }, "its reciprocal");
               })
         .test("roots",
               [](TestContext& t) {
@@ -71,10 +73,16 @@ auto main() -> int {
         .test("bounds",
               [](TestContext& t) {
                   const auto e = root(2).enclosure(100);
-                  t.expect(e && e->first.multiply(e->first) < q(2) && e->second.multiply(e->second) > q(2) && e->second.subtract(e->first) <= BigRational::make(BigInt::from_i64(1), BigInt::from_i64(2).pow(100)).value(), "sqrt(2)");
-                  t.expect(root(2).enclosure(16385) == std::unexpected(MathError::overflow) && z(3).enclosure(5)->first == q(3), "limits");
+                  t.expect_that(BigRational::make(BigInt::from_i64(1), BigInt::from_i64(2).pow(100)), [&](const auto& value) {
+                      return e && e->first.multiply(e->first) < q(2) && e->second.multiply(e->second) > q(2) && e->second.subtract(e->first) <= value;
+                  }, "sqrt(2)");
+                  t.expect_that(z(3).enclosure(5), [&](const auto& value) {
+                      return root(2).enclosure(16385) == std::unexpected(MathError::overflow) && value.first == q(3);
+                  }, "limits");
                   const RootSum huge = RootSum::from_rational(BigRational::from_bigint(BigInt::from_i64(10).pow(400)));
-                  t.expect(huge.approximate() == std::unexpected(MathError::overflow) && huge.reciprocal()->approximate() == 0.0, "range");
+                  t.expect_that(huge.reciprocal(), [&](const auto& value) {
+                      return huge.approximate() == std::unexpected(MathError::overflow) && value.approximate() == 0.0;
+                  }, "range");
               })
         .run();
 }
