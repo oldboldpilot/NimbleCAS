@@ -36,3 +36,6 @@ rational_tools.row_of * nimblecas.matrix has no such member; the others belong t
 rational_tools.column_of * nimblecas.matrix has no such member; the others belong to matrices of other numbers
 rational_tools.matrix_of * a matrix of Rational from rows of BigRational, or overflow; the other goes the other way
 fractional.mittag_leffler mittag_leffler.mittag_leffler the function E_a(x); the other sums the principal parts of the theorem
+big_ball.from_double * an exact ball of a double, or a failure in the ball; the others make other numbers
+big_ball.power_of_two quantities.* a bound 2^e of an error, not a power of a unit
+big_ball.scaled * a ball times 2^n with its bound, not the decimal places of a number
