@@ -13,6 +13,7 @@ import nimblecas.fuzz;
 import nimblecas.fuzz_exact;
 import nimblecas.bigfrobenius;
 import nimblecas.bigmatrix;
+import nimblecas.bigmatrix.matrix;
 import nimblecas.matrix;
 import nimblecas.ratpoly;
 
@@ -199,7 +200,7 @@ auto planted(const std::vector<std::vector<std::int64_t>>& steps,
 }
 
 auto any_matrix(const Matrix& m) -> fuzz::Verdict {
-    const auto wide = BigMatrix::from_matrix(m);
+    const auto wide = to_bigmatrix(m);
     if (!wide) {
         return fuzz::skip();
     }
@@ -241,11 +242,11 @@ auto text(const Result<std::vector<BigRationalPoly>>& r) -> Result<std::vector<s
 }
 
 auto factors_text(const Matrix& m) -> Result<std::vector<std::string>> {
-    return BigMatrix::from_matrix(m).and_then(
+    return to_bigmatrix(m).and_then(
         [](const BigMatrix& a) { return text(invariant_factors(a)); });
 }
 auto minimal_text(const Matrix& m) -> Result<std::string> {
-    return BigMatrix::from_matrix(m)
+    return to_bigmatrix(m)
         .and_then([](const BigMatrix& a) { return minimal_polynomial(a); })
         .transform([](const BigRationalPoly& p) { return p.to_string(); });
 }

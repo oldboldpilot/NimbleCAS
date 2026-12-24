@@ -8,6 +8,7 @@ import std;
 import nimblecas.core;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
+import nimblecas.bigratpoly.ratpoly;
 import nimblecas.fuzz;
 import nimblecas.orthopoly;
 import nimblecas.ratpoly;
@@ -74,11 +75,11 @@ auto checked(Family family, const Result<RationalPoly>& got, std::int64_t n) -> 
     }
     const BigRationalPoly expected = solution(family, n);
     if (!got) {
-        return got == std::unexpected(MathError::overflow) && !expected.to_ratpoly()
+        return got == std::unexpected(MathError::overflow) && !to_ratpoly(expected)
                    ? fuzz::pass()
                    : fuzz::Verdict{"refused a polynomial that fits"};
     }
-    return BigRationalPoly::from_ratpoly(*got).is_equal(expected)
+    return to_bigratpoly(*got).is_equal(expected)
                ? fuzz::pass()
                : fuzz::Verdict{std::format("wrong polynomial {}", got->to_string())};
 }

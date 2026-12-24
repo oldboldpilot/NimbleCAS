@@ -5,7 +5,6 @@
 
 import std;
 import nimblecas.core;
-import nimblecas.ratpoly;
 import nimblecas.symbolic;
 import nimblecas.reader;
 import nimblecas.stochastic_calculus;

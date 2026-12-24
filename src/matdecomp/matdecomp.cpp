@@ -10,6 +10,7 @@ import nimblecas.ratpoly;
 import nimblecas.matrix;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
+import nimblecas.bigratpoly.ratpoly;
 
 namespace nimblecas {
 
@@ -31,7 +32,7 @@ auto lu_decompose(const Matrix& a) -> Result<LuDecomposition> {
     for (Row& row : m) {
         std::size_t j = 0;
         for (BigRational& v : row) {
-            v = BigRationalPoly::from_ratpoly(RationalPoly::constant(a.at(i, j++))).coefficient(0);
+            v = to_bigratpoly(RationalPoly::constant(a.at(i, j++))).coefficient(0);
         }
         ++i;
     }
@@ -66,7 +67,7 @@ auto lu_decompose(const Matrix& a) -> Result<LuDecomposition> {
         return try_for_each(m, [&](const Row& row) -> Result<void> {
             std::size_t j = 0;
             return try_for_each(row, [&](const BigRational& v) -> Result<void> {
-                return BigRationalPoly::constant(v).to_ratpoly().transform([&](const auto& small) {
+                return to_ratpoly(BigRationalPoly::constant(v)).transform([&](const auto& small) {
                     (i > j ? lower : upper).at(i).at(j) = small.coefficient(0);
                     ++j;
                 });

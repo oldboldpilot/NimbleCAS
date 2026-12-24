@@ -2,6 +2,9 @@
 
 Plots and charts in space as scenes of `nimblecas.graphics`. A `Plot3` collects layers in one box with axes and renders them to a `Scene`. The same input gives the same scene on every platform.
 
+`polyhedron_mesh` is in the small interface `nimblecas.space_plot.solids`, so that only its users depend on
+[`nimblecas.polyhedra`](polyhedra.md).
+
 ## Hidden surfaces
 
 A `Plot3` can paint surfaces with two methods, chosen by `HiddenSurfaces` in the options.

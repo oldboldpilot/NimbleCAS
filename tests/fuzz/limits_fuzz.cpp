@@ -7,7 +7,6 @@
 
 import std;
 import nimblecas.core;
-import nimblecas.bigint;
 import nimblecas.bigratpoly;
 import nimblecas.bigrational;
 import nimblecas.fuzz;

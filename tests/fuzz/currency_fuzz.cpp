@@ -6,7 +6,6 @@
 
 import std;
 import nimblecas.core;
-import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.bigdecimal;
 import nimblecas.currency;

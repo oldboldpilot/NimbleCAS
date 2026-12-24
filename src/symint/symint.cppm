@@ -32,7 +32,6 @@ import nimblecas.core;
 import nimblecas.symbolic;
 import nimblecas.simplify;
 import nimblecas.diff;
-import nimblecas.polynomial;
 import nimblecas.polyexpr;
 import nimblecas.ratpoly;
 import nimblecas.rothstein;

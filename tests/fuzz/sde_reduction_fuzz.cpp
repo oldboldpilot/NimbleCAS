@@ -4,7 +4,6 @@
 
 import std;
 import nimblecas.core;
-import nimblecas.ratpoly;
 import nimblecas.symbolic;
 import nimblecas.diff;
 import nimblecas.stochastic_calculus;

@@ -15,7 +15,6 @@
 //   F7  finance     depreciation life-loop cap (db/ddb/vdb)
 
 import std;
-import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.bigdecimal;
 import nimblecas.finance;

@@ -8,7 +8,6 @@ import nimblecas.core;
 import nimblecas.finance;
 import nimblecas.nlsolve;
 import nimblecas.statbase;
-import nimblecas.bigrational;
 
 namespace nimblecas::yieldcurve {
 namespace {

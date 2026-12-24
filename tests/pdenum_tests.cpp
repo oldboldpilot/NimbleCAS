@@ -10,7 +10,6 @@
 import std;
 import nimblecas.core;
 import nimblecas.ratpoly;
-import nimblecas.matrix;
 import nimblecas.pdenum;
 import nimblecas.testing;
 

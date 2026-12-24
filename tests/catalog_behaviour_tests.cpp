@@ -17,7 +17,6 @@ import nimblecas.core;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
-import nimblecas.ratpoly;
 import nimblecas.matrix;
 import nimblecas.bigmatrix;
 import nimblecas.homology;

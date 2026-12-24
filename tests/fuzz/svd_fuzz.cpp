@@ -7,7 +7,6 @@
 import std;
 import nimblecas.core;
 import nimblecas.matrix;
-import nimblecas.ratpoly;
 import nimblecas.svd;
 import nimblecas.eigensolve;
 import nimblecas.fuzz;

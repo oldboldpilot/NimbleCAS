@@ -3,7 +3,6 @@
 
 import std;
 import nimblecas.core;
-import nimblecas.ratpoly;
 import nimblecas.bigrational;
 import nimblecas.symbolic;
 import nimblecas.diff;

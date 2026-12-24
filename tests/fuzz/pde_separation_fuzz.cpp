@@ -8,10 +8,11 @@ import nimblecas.symbolic;
 import nimblecas.reader;
 import nimblecas.evalnum;
 import nimblecas.special;
-import nimblecas.tensor_algebra;
+import nimblecas.tensor_algebra.zero;
 import nimblecas.collocation;
 import nimblecas.pde_analysis;
 import nimblecas.pde_separation;
+import nimblecas.pde_separation.equations;
 import nimblecas.fuzz;
 import nimblecas.fuzz_exact;
 

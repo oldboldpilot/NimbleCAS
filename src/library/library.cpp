@@ -11,7 +11,6 @@ import nimblecas.bigrational;
 import nimblecas.symbolic;
 import nimblecas.simplify;
 import nimblecas.reader;
-import nimblecas.graphics;
 import nimblecas.library.bigrational;
 import nimblecas.library.graphics;
 import nimblecas.library.symbolic;

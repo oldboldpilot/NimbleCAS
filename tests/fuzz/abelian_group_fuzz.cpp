@@ -11,7 +11,9 @@ import nimblecas.railway;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
+import nimblecas.bigratpoly.ratpoly;
 import nimblecas.bigmatrix;
+import nimblecas.bigmatrix.matrix;
 import nimblecas.bigfrobenius;
 import nimblecas.abelian_group;
 import nimblecas.fuzz;
@@ -294,8 +296,8 @@ auto sums(const Picks& a, const Picks& b, i64 rank) -> fuzz::Verdict {
 }
 
 auto matrix_modules(const Matrix& a, const Matrix& change) -> fuzz::Verdict {
-    const auto m = BigMatrix::from_matrix(a);
-    if (!m) { return "from_matrix gives an error"; }
+    const auto m = to_bigmatrix(a);
+    if (!m) { return "to_bigmatrix gives an error"; }
     const auto module = PolynomialModule::from_matrix(*m);
     const auto reference = invariant_factors(*m);
     if (!module || !reference) {
@@ -317,8 +319,8 @@ auto matrix_modules(const Matrix& a, const Matrix& change) -> fuzz::Verdict {
         return "canonical form";
     }
     // P^-1 A P is similar to A.
-    const auto p = BigMatrix::from_matrix(change);
-    if (!p) { return "from_matrix gives an error"; }
+    const auto p = to_bigmatrix(change);
+    if (!p) { return "to_bigmatrix gives an error"; }
     if (p->rows() == m->rows() && p->cols() == m->cols() && p->rank() == static_cast<i64>(m->rows())) {
         const auto conjugate = m->multiply(*p).and_then([&](const auto& value) { return p->solve(value); });
         if (!conjugate) { return "multiply gives an error"; }
@@ -343,8 +345,8 @@ auto matrix_modules(const Matrix& a, const Matrix& change) -> fuzz::Verdict {
 // Small integer matrices only: the factorization over Q that this uses (nimblecas.bigfactor,
 // Kronecker's method) takes seconds on larger coefficients.
 auto elementary(const Matrix& a) -> fuzz::Verdict {
-    const auto from_matrix_result = BigMatrix::from_matrix(a);
-    if (!from_matrix_result) { return "from_matrix gives an error"; }
+    const auto from_matrix_result = to_bigmatrix(a);
+    if (!from_matrix_result) { return "to_bigmatrix gives an error"; }
     const auto module = PolynomialModule::from_matrix(*from_matrix_result);
     if (!module) {
         return fuzz::skip();
@@ -419,7 +421,7 @@ auto main() -> int {
     const auto square = fuzz::square_matrices(4, fuzz::small_rationals(2));
     const auto low = fuzz::mapped(
         fuzz::rational_polys(2, fuzz::small_rationals(3)),
-        [](const RationalPoly& p) { return BigRationalPoly::from_ratpoly(p); });
+        [](const RationalPoly& p) { return to_bigratpoly(p); });
     return fuzz::Suite("fuzz: nimblecas.abelian_group", 300)
         .law("decomposition", decomposition, fuzz::integers(1, 5), fuzz::integers(0, 5),
              fuzz::vectors_of(entry, 0, 25))
@@ -442,14 +444,14 @@ auto main() -> int {
                   fuzz::integers(1, 100), fuzz::integers(1, 100))
         .function("rational_canonical", rational_canonical,
                   fuzz::mapped(square, [](const Matrix& a) {
-                      return BigMatrix::from_matrix(a).value_or(BigMatrix{});
+                      return to_bigmatrix(a).value_or(BigMatrix{});
                   }))
         .function("are_similar", are_similar,
                   fuzz::mapped(square, [](const Matrix& a) {
-                      return BigMatrix::from_matrix(a).value_or(BigMatrix{});
+                      return to_bigmatrix(a).value_or(BigMatrix{});
                   }),
                   fuzz::mapped(square, [](const Matrix& a) {
-                      return BigMatrix::from_matrix(a).value_or(BigMatrix{});
+                      return to_bigmatrix(a).value_or(BigMatrix{});
                   }))
         .run();
 }

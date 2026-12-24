@@ -9,11 +9,13 @@ import nimblecas.railway;
 import nimblecas.symbolic;
 import nimblecas.simplify;
 import nimblecas.expr_operators;
+import nimblecas.expr_operators.exact;
 import nimblecas.mvpoly;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.ratpoly;
 import nimblecas.bigratpoly;
+import nimblecas.bigratpoly.ratpoly;
 import nimblecas.factor;
 import nimblecas.complex_expressions;
 
@@ -392,7 +394,7 @@ struct BigExtGcd {
         std::vector<std::pair<BigRationalPoly, std::int64_t>> factors;
         BigRationalPoly product;
     };
-    return zip_results(numerator.divide(denominator), denominator.to_ratpoly())  // the int64 factorer
+    return zip_results(numerator.divide(denominator), to_ratpoly(denominator))  // the int64 factorer
         .and_then([&](const auto& dr) -> Result<std::pair<BigRatPolyDivMod, Factored>> {
             const auto& [divmod, ratpoly] = dr;
             return factor_over_Q_int64(ratpoly)
@@ -401,7 +403,7 @@ struct BigExtGcd {
                     // Monic factors q_i^{e_i}; P = prod of them (the leftover constant folds into the numerator).
                     return try_fold(parts, Factored{.factors = {}, .product = one},
                                     [](Factored acc, const std::pair<RationalPoly, std::int64_t>& fm) -> Result<Factored> {
-                                        return BigRationalPoly::from_ratpoly(fm.first).monic().transform([&](BigRationalPoly monic) {
+                                        return to_bigratpoly(fm.first).monic().transform([&](BigRationalPoly monic) {
                                             for (std::int64_t k = 0; k < fm.second; ++k) {
                                                 acc.product = acc.product.multiply(monic);
                                             }

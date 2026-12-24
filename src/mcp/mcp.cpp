@@ -6,7 +6,6 @@ module nimblecas.mcp;
 import std;
 import fastjson;
 import nimblecas.core;
-import nimblecas.bigrational;
 import nimblecas.symbolic;
 import nimblecas.library;
 import nimblecas.library.graphics;

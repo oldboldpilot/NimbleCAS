@@ -5,6 +5,7 @@ import std;
 import nimblecas.core;
 import nimblecas.symbolic;
 import nimblecas.tensor_algebra;
+import nimblecas.tensor_algebra.zero;
 import nimblecas.evalnum;
 import nimblecas.expr_operators;
 import nimblecas.fuzz;

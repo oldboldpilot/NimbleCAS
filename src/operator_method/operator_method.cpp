@@ -4,6 +4,7 @@ module nimblecas.operator_method;
 
 import std;
 import nimblecas.core;
+import nimblecas.expr_operators.exact;
 import nimblecas.railway;
 import nimblecas.bigint;
 import nimblecas.bigrational;
@@ -325,8 +326,8 @@ struct Writer {
     [[nodiscard]] auto write(const ExpPolynomial& f) const -> Result<Expr> {
         std::vector<Expr> out;
         return try_for_each(f, [&](const auto& term) -> Result<void> {
-            const auto a = rational_expr(term.a);
-            const auto b = rational_expr(term.b);
+            const auto a = exact_expr(term.a);
+            const auto b = exact_expr(term.b);
             if (!a || !b) {
                 return make_error<void>(MathError::overflow);
             }
@@ -335,7 +336,7 @@ struct Writer {
                 std::vector<Expr> powers;
                 std::size_t j = 0;
                 return try_for_each(part.coefficients(), [&](const auto& c) -> Result<void> {
-                    return (!c.is_zero() ? rational_expr(c).transform([&](const auto& constant) { powers.push_back(j == 0 ? constant : constant.mul(monomial(j))); }) : Result<void>{}).transform([&] { ++j; });
+                    return (!c.is_zero() ? exact_expr(c).transform([&](const auto& constant) { powers.push_back(j == 0 ? constant : constant.mul(monomial(j))); }) : Result<void>{}).transform([&] { ++j; });
                 }).and_then([&]() -> Result<void> {
                     if (powers.empty()) {
                         return {};
@@ -512,9 +513,9 @@ struct Gauss {
             }
             covered += power.degree();
 
-            const auto u = rational_expr(f.u);
-            const auto v = rational_expr(f.v);
-            const auto d = rational_expr(f.radicand.sign() < 0 ? f.radicand.negate() : f.radicand);
+            const auto u = exact_expr(f.u);
+            const auto v = exact_expr(f.v);
+            const auto d = exact_expr(f.radicand.sign() < 0 ? f.radicand.negate() : f.radicand);
             const auto half = Expr::rational(1, 2);
             if (!u || !v || !d || !half) {
                 return make_error<Out>(MathError::overflow);

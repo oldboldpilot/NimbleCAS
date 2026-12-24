@@ -6,10 +6,11 @@
 
 import std;
 import nimblecas.bigeigen;
-import nimblecas.bigint;
 import nimblecas.bigmatrix;
+import nimblecas.bigmatrix.matrix;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
+import nimblecas.bigratpoly.ratpoly;
 import nimblecas.core;
 import nimblecas.fuzz;
 import nimblecas.fuzz_exact;
@@ -29,7 +30,7 @@ auto holds(bool condition, std::string_view what) -> fuzz::Verdict {
 auto integer(std::int64_t v) -> BigRational { return BigRational::from_int(v); }
 
 auto wide(const Rational& r) -> BigRational {
-    return BigRationalPoly::from_ratpoly(RationalPoly::constant(r)).coefficient(0);
+    return to_bigratpoly(RationalPoly::constant(r)).coefficient(0);
 }
 
 auto entries(const Matrix& m) -> Grid {
@@ -259,7 +260,7 @@ auto main() -> int {
     const auto square = fuzz::square_matrices(4, fuzz::small_rationals(5));
     const auto matrices = fuzz::mixed(square, fuzz::Arbitrary<Matrix>::make(), 0.3);
     const auto wide_matrices = fuzz::mapped(matrices, [](const Matrix& m) {
-        return BigMatrix::from_matrix(m).value_or(BigMatrix::identity(1));
+        return to_bigmatrix(m).value_or(BigMatrix::identity(1));
     });
     const auto scales = fuzz::mixed(fuzz::integers(1, 3),
                                     fuzz::integers(1'000'000'000, 1'000'000'000'000), 0.3);

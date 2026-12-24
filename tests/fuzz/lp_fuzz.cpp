@@ -9,7 +9,7 @@
 import std;
 import nimblecas.core;
 import nimblecas.bigrational;
-import nimblecas.bigratpoly;
+import nimblecas.bigratpoly.ratpoly;
 import nimblecas.fuzz;
 import nimblecas.fuzz_exact;
 import nimblecas.lp;
@@ -23,7 +23,7 @@ using Vec = std::vector<Rational>;
 using Big = std::vector<BigRational>;
 
 auto widen(const Rational& r) -> BigRational {
-    return BigRationalPoly::from_ratpoly(RationalPoly::constant(r)).coefficient(0);
+    return to_bigratpoly(RationalPoly::constant(r)).coefficient(0);
 }
 
 // a . x <= rhs

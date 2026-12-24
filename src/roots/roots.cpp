@@ -10,6 +10,7 @@ import nimblecas.ratpoly;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
+import nimblecas.bigratpoly.ratpoly;
 import nimblecas.bigfactor;
 
 namespace nimblecas {
@@ -32,7 +33,7 @@ namespace {
 }
 
 [[nodiscard]] auto narrow(const BigRational& v) -> Result<Rational> {
-    return BigRationalPoly::constant(v).to_ratpoly().and_then([&](const auto& p) -> Result<Rational> { return p.coefficient(0); });
+    return to_ratpoly(BigRationalPoly::constant(v)).and_then([&](const auto& p) -> Result<Rational> { return p.coefficient(0); });
 }
 
 // A positive multiple of q with integer coefficients and no common factor: it has the signs of q,
@@ -301,8 +302,8 @@ auto evaluate(const RationalPoly& p, const Rational& x) -> Result<Rational> {
     if (p.degree() > 4096) {
         return make_error<Rational>(MathError::not_implemented);
     }
-    return BigRationalPoly::from_ratpoly(p).evaluate(
-        BigRationalPoly::from_ratpoly(RationalPoly::constant(x)).coefficient(0)).and_then([&](const auto& value) -> Result<Rational> { return narrow(value); });
+    return to_bigratpoly(p).evaluate(
+        to_bigratpoly(RationalPoly::constant(x)).coefficient(0)).and_then([&](const auto& value) -> Result<Rational> { return narrow(value); });
 }
 
 auto rational_roots(const RationalPoly& p)
@@ -320,7 +321,7 @@ auto rational_roots(const RationalPoly& p)
 
     // The linear factors over Q are the rational roots. Modular factorization keeps its
     // numbers small, which a Sturm chain of high degree does not.
-    return factor_over_Q(BigRationalPoly::from_ratpoly(p)).and_then([&](const auto& factors) -> Result<Roots> {
+    return factor_over_Q(to_bigratpoly(p)).and_then([&](const auto& factors) -> Result<Roots> {
         std::vector<std::pair<BigRational, std::int64_t>> found;
         return try_for_each(factors, [&](const auto& entry) -> Result<void> {
             const auto& [factor, multiplicity] = entry;

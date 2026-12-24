@@ -234,7 +234,7 @@ def check(modules):
     for module, path in modules.items():
         if module in EXEMPT:
             continue
-        if f"import nimblecas.{module};" not in written:
+        if f"import nimblecas.{module};" not in written and (whole(module) == module or exports(path)[0]):
             problems.append(f"{module} has no test with known answers in tests/")
         absent = missing(module, path)
         if idle := uncalled(module, path):

@@ -9,7 +9,7 @@ import nimblecas.railway;
 import nimblecas.symbolic;
 import nimblecas.simplify;
 import nimblecas.diff;
-import nimblecas.expr_operators;
+import nimblecas.expr_operators.exact;
 import nimblecas.symint;
 import nimblecas.rewrite;
 import nimblecas.zero_test;
@@ -17,11 +17,11 @@ import nimblecas.evalnum;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
+import nimblecas.bigratpoly.ratpoly;
 import nimblecas.ratpoly;
 import nimblecas.integrate;
 import nimblecas.rothstein;
 import nimblecas.algnum;
-import nimblecas.algpoly;
 
 namespace nimblecas {
 namespace {
@@ -436,7 +436,7 @@ struct ExpSplit {
 
 // A RationalPoly rebuilt as an Expr in var.
 [[nodiscard]] auto ratpoly_expr(const RationalPoly& p, std::string_view var) -> Result<Expr> {
-    return poly_expr(BigRationalPoly::from_ratpoly(p), var);
+    return poly_expr(to_bigratpoly(p), var);
 }
 
 // ln(argument).
@@ -702,7 +702,7 @@ struct SqrtSplit {
         if (num && den) {
             const auto rational = zip_results(poly_in(*num, var), poly_in(*den, var))
                                       .and_then([](const auto& nd) {
-                                          return zip_results(std::get<0>(nd).to_ratpoly(), std::get<1>(nd).to_ratpoly());
+                                          return zip_results(to_ratpoly(std::get<0>(nd)), to_ratpoly(std::get<1>(nd)));
                                       })
                                       .and_then([&](const auto& nd) {
                                           return integrate_rational_real(std::get<0>(nd), std::get<1>(nd), var);

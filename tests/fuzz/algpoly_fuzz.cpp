@@ -7,8 +7,6 @@
 
 import std;
 import nimblecas.core;
-import nimblecas.bigint;
-import nimblecas.bigrational;
 import nimblecas.algnum;
 import nimblecas.algpoly;
 import nimblecas.ratpoly;

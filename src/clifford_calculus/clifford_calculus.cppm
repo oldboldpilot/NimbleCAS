@@ -17,6 +17,7 @@ import nimblecas.clifford_algebra;
 import nimblecas.forms;
 import nimblecas.symbolic;
 import nimblecas.tensor_algebra;
+import nimblecas.tensor_algebra.zero;
 
 export namespace nimblecas {
 

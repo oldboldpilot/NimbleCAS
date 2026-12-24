@@ -7,7 +7,7 @@ import std;
 import nimblecas.symbolic;
 import nimblecas.library;
 import nimblecas.library.symbolic;
-import nimblecas.tensor_algebra;
+import nimblecas.tensor_algebra.zero;
 
 namespace nimblecas {
 template <>
@@ -19,7 +19,7 @@ struct Conversion<nimblecas::Proof> {
 };
 }  // namespace nimblecas
 namespace nimblecas {
-static auto bind_tensor_algebra_0(nimblecas::Library& library) -> void {
+static auto bind_tensor_algebra_zero_0(nimblecas::Library& library) -> void {
     library.add("tensor_algebra", "to_string_view", [](const Proof& a0) { return to_string_view(a0); });
     library.add("tensor_algebra", "tidy", [](const Expr& a0) { return tidy(a0); });
     library.add("tensor_algebra", "prove_zero", [](const Expr& a0) { return prove_zero(a0); });
@@ -27,7 +27,7 @@ static auto bind_tensor_algebra_0(nimblecas::Library& library) -> void {
 }
 }  // namespace nimblecas
 namespace nimblecas {
-auto bind_tensor_algebra(Library& library) -> void {
-    nimblecas::bind_tensor_algebra_0(library);
+auto bind_tensor_algebra_zero(Library& library) -> void {
+    nimblecas::bind_tensor_algebra_zero_0(library);
 }
 }  // namespace nimblecas

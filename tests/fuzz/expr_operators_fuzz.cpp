@@ -9,6 +9,7 @@ import nimblecas.ratpoly;
 import nimblecas.symbolic;
 import nimblecas.evalnum;
 import nimblecas.expr_operators;
+import nimblecas.expr_operators.exact;
 import nimblecas.expr_points;
 import nimblecas.diff;
 import nimblecas.fuzz;

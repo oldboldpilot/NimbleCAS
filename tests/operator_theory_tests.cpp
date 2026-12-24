@@ -9,7 +9,7 @@ import nimblecas.symbolic;
 import nimblecas.ratpoly;
 import nimblecas.matrix;
 import nimblecas.matrix_functions;
-import nimblecas.tensor_algebra;
+import nimblecas.tensor_algebra.zero;
 import nimblecas.evalnum;
 import nimblecas.operator_theory;
 import nimblecas.testing;

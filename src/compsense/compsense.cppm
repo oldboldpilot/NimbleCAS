@@ -85,8 +85,6 @@ export module nimblecas.compsense;
 import std;
 import nimblecas.core;
 import nimblecas.ratpoly;
-import nimblecas.matrix;
-import nimblecas.parallel;
 
 export namespace nimblecas {
 

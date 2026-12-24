@@ -9,6 +9,7 @@ import std;
 import nimblecas.core;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
+import nimblecas.bigratpoly.ratpoly;
 import nimblecas.fuzz;
 import nimblecas.fuzz_exact;
 import nimblecas.frobenius;
@@ -93,7 +94,7 @@ auto annihilates(const BigRationalPoly& p, const Grid& a) -> bool {
 }
 
 auto entry(const BigRational& v) -> Rational {
-    return BigRationalPoly::constant(v).to_ratpoly()->coefficient(0);
+    return to_ratpoly(BigRationalPoly::constant(v))->coefficient(0);
 }
 auto narrow(const Grid& a) -> Matrix {
     if (a.empty()) {
@@ -109,21 +110,21 @@ auto factors_of(const Grid& a) -> Result<std::vector<BigRationalPoly>> {
     return invariant_factors_int64(narrow(a)).transform([](const std::vector<RationalPoly>& list) {
         std::vector<BigRationalPoly> out;
         for (const auto& f : list) {
-            out.push_back(BigRationalPoly::from_ratpoly(f));
+            out.push_back(to_bigratpoly(f));
         }
         return out;
     });
 }
 auto minimal_of(const Grid& a) -> Result<BigRationalPoly> {
     return minimal_polynomial_int64(narrow(a)).transform(
-        [](const RationalPoly& p) { return BigRationalPoly::from_ratpoly(p); });
+        [](const RationalPoly& p) { return to_bigratpoly(p); });
 }
 auto widen(const Matrix& m) -> Grid {
     Grid a(m.rows(), std::vector<BigRational>(m.cols()));
     for (std::size_t i = 0; i < m.rows(); ++i) {
         for (std::size_t j = 0; j < m.cols(); ++j) {
             a.at(i).at(j) =
-                BigRationalPoly::from_ratpoly(RationalPoly::constant(m.at(i, j))).coefficient(0);
+                to_bigratpoly(RationalPoly::constant(m.at(i, j))).coefficient(0);
         }
     }
     return a;
@@ -236,7 +237,7 @@ auto any_matrix(const Matrix& m) -> fuzz::Verdict {
     }
     std::vector<BigRationalPoly> factors;
     for (const auto& f : *got) {
-        factors.push_back(BigRationalPoly::from_ratpoly(f));
+        factors.push_back(to_bigratpoly(f));
     }
     const auto verdict = check_factors(widen(m), factors);
     if (verdict) {
@@ -289,8 +290,8 @@ auto companion_is_right(const RationalPoly& p) -> fuzz::Verdict {
     if (!c) {
         return holds(c == std::unexpected(MathError::overflow), "unexpected error");
     }
-    const auto monic = BigRationalPoly::from_ratpoly(p).divide(
-        BigRationalPoly::constant(BigRationalPoly::from_ratpoly(p).leading_coefficient()));
+    const auto monic = to_bigratpoly(p).divide(
+        BigRationalPoly::constant(to_bigratpoly(p).leading_coefficient()));
     return holds(characteristic(widen(*c)).is_equal(monic->quotient), "not the characteristic");
 }
 

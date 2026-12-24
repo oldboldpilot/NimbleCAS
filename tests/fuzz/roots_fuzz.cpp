@@ -9,6 +9,7 @@ import nimblecas.core;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
+import nimblecas.bigratpoly.ratpoly;
 import nimblecas.fuzz;
 import nimblecas.fuzz_exact;
 import nimblecas.ratpoly;
@@ -29,7 +30,7 @@ auto widen(const Rational& r) -> BigRational {
 }
 
 auto fits(const BigRational& v) -> bool {
-    return BigRationalPoly::constant(v).to_ratpoly().has_value();
+    return to_ratpoly(BigRationalPoly::constant(v)).has_value();
 }
 
 // The product of (x - r) over `roots`, times x^2 - 2 and x^2 + 1 as often as asked, times `lead`.
@@ -81,7 +82,7 @@ auto planted_roots(const std::vector<Rational>& roots, std::int64_t surd, std::i
         return fuzz::skip();
     }
     const Planted p = plant(roots, surd, imaginary, lead);
-    const auto narrow = p.poly.to_ratpoly();
+    const auto narrow = to_ratpoly(p.poly);
     if (!narrow) {
         return fuzz::skip();
     }

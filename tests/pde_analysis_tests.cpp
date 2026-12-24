@@ -7,13 +7,12 @@ import nimblecas.core;
 import nimblecas.railway;
 import nimblecas.symbolic;
 import nimblecas.ratpoly;
-import nimblecas.bigrational;
-import nimblecas.bigmatrix;
 import nimblecas.reader;
 import nimblecas.evalnum;
-import nimblecas.tensor_algebra;
+import nimblecas.tensor_algebra.zero;
 import nimblecas.operator_theory;
 import nimblecas.pde_analysis;
+import nimblecas.pde_analysis.evolution;
 import nimblecas.testing;
 
 using namespace nimblecas;

@@ -8,11 +8,11 @@ import std;
 import nimblecas.core;
 import nimblecas.bigint;
 import nimblecas.bigmatrix;
+import nimblecas.bigmatrix.matrix;
 import nimblecas.bigrational;
 import nimblecas.fuzz;
 import nimblecas.fuzz_exact;
 import nimblecas.matrix;
-import nimblecas.ratpoly;
 
 using namespace nimblecas;
 
@@ -208,7 +208,7 @@ auto constants(std::int64_t rows, std::int64_t cols) -> fuzz::Verdict {
 }
 
 auto promotion(const Matrix& a) -> fuzz::Verdict {
-    const auto big = BigMatrix::from_matrix(a);
+    const auto big = to_bigmatrix(a);
     if (!big || big->rows() != a.rows() || big->cols() != a.cols()) {
         return "refused";
     }
@@ -273,7 +273,7 @@ auto main() -> int {
         .law("arithmetic", arithmetic, a, a, fuzz::big_rationals(20))
         .law("shape", shape, a)
         .law("constants", constants, fuzz::integers(0, 6), fuzz::integers(0, 6))
-        .law("promotion", promotion, fuzz::Arbitrary<Matrix>::make())
+        .law("to_bigmatrix", promotion, fuzz::Arbitrary<Matrix>::make())
         .law("ragged", ragged, fuzz::vectors_of(fuzz::integers(0, 3), 0, 4))
         .law("determinant_and_rank", determinant_and_rank, a)
         .law("solution", solution, a, a)

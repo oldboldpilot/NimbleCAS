@@ -23,7 +23,7 @@ The one fallible boundary that remains is the bridge back **down** to the
 `RationalPoly` and fails with `MathError::overflow` when any coefficient's
 numerator or denominator no longer fits an `int64` — an honest admission that
 the value genuinely exceeds what the `int64` tier can hold, not a silent
-truncation. `from_ratpoly()`, the widening direction, is always exact and
+truncation. `to_bigratpoly()`, the widening direction, is always exact and
 infallible: every `int64` `Rational` is already canonical, so lifting it into
 `BigRational` cannot fail. Coefficients are stored low-degree-first and
 trimmed (`back() != 0`) so the degree is unambiguous.
@@ -32,8 +32,11 @@ trimmed (`back() != 0`) so the degree is unambiguous.
 import nimblecas.bigratpoly;
 ```
 
+`to_bigratpoly` and `to_ratpoly` are in the small interface `nimblecas.bigratpoly.ratpoly`, so that only their users depend on
+[`nimblecas.ratpoly`](ratpoly.md).
+
 Depends on [`core`](core.md), `bigint`, `bigrational`, and
-[`ratpoly`](ratpoly.md) (for the `from_ratpoly` / `to_ratpoly` bridge).
+[`ratpoly`](ratpoly.md) (for the `to_bigratpoly` / `to_ratpoly` bridge).
 
 ## The honesty boundary
 
@@ -54,7 +57,7 @@ Depends on [`core`](core.md), `bigint`, `bigrational`, and
 [[nodiscard]] static auto constant(const BigRational& c) -> BigRationalPoly;
 [[nodiscard]] static auto monomial(const BigRational& coeff, std::size_t degree) -> BigRationalPoly;
 [[nodiscard]] static auto zero() -> BigRationalPoly;
-[[nodiscard]] static auto from_ratpoly(const RationalPoly& p) -> BigRationalPoly;
+[[nodiscard]] auto to_bigratpoly(const RationalPoly& p) -> BigRationalPoly;  // a free function
 
 [[nodiscard]] auto is_zero() const noexcept -> bool;
 [[nodiscard]] auto degree() const noexcept -> std::int64_t;
@@ -78,7 +81,7 @@ Depends on [`core`](core.md), `bigint`, `bigrational`, and
 [[nodiscard]] auto gcd(const BigRationalPoly& o) const -> Result<BigRationalPoly>;
 
 // Narrow back to the int64 tier: fails with MathError::overflow if a coefficient no longer fits.
-[[nodiscard]] auto to_ratpoly() const -> Result<RationalPoly>;
+[[nodiscard]] auto to_ratpoly(const BigRationalPoly& p) -> Result<RationalPoly>;  // a free function
 
 [[nodiscard]] auto is_equal(const BigRationalPoly& o) const -> bool;
 [[nodiscard]] auto to_string(std::string_view var = "x") const -> std::string;
@@ -123,15 +126,15 @@ const BigRationalPoly prod = p.multiply(p);
 prod.coefficient(1) == big("200000000000000000000");  // exactly 2e20
 
 // Proof it truly exceeds the int64 tier: narrowing back must overflow.
-auto narrow = prod.to_ratpoly();
+auto narrow = to_ratpoly(prod);
 narrow.has_value();                        // false
 narrow.error() == MathError::overflow;     // to_ratpoly on a 2e20 coefficient
 
-// The from_ratpoly / to_ratpoly bridge round-trips values that DO fit int64.
+// The to_bigratpoly / to_ratpoly bridge round-trips values that DO fit int64.
 const RationalPoly rp = RationalPoly::from_coeffs(
     {Rational::from_int(-1), Rational::from_int(0), Rational::from_int(1)});  // x^2 - 1
-const BigRationalPoly wide = BigRationalPoly::from_ratpoly(rp);
-auto back = wide.to_ratpoly();
+const BigRationalPoly wide = to_bigratpoly(rp);
+auto back = to_ratpoly(wide);
 back.has_value() && back->is_equal(rp);    // true — exact round-trip
 ```
 

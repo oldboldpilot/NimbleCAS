@@ -5,6 +5,7 @@ module nimblecas.matrix_functions;
 
 import std;
 import nimblecas.core;
+import nimblecas.expr_operators.exact;
 import nimblecas.railway;
 import nimblecas.ratpoly;
 import nimblecas.matrix;
@@ -14,6 +15,7 @@ import nimblecas.eigen;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
+import nimblecas.bigratpoly.ratpoly;
 import nimblecas.rational_tools;
 
 namespace nimblecas {
@@ -57,7 +59,7 @@ namespace {
 
 [[nodiscard]] auto at_matrix(const BigRationalPoly& p, const Matrix& a) -> Result<Matrix> {
     const Matrix one = Matrix::identity(a.rows());
-    return p.to_ratpoly().and_then([&](const RationalPoly& exact) {
+    return to_ratpoly(p).and_then([&](const RationalPoly& exact) {
         return try_fold(exact.coefficients() | std::views::reverse, Matrix::zero(a.rows(), a.rows()), [&](const Matrix& sum, const Rational& c) { return sum.multiply(a) + one.scale(c); });
     });
 }
@@ -243,7 +245,7 @@ namespace {
             .and_then([&] {
                 out.quadratic = true;
                 // A square: the roots were missed.
-                return is_square_rational(out.beta) ? make_error<BigRationalPoly>(MathError::not_implemented) : root_modulo(BigRationalPoly::from_ratpoly(monic), power, multiplicity);
+                return is_square_rational(out.beta) ? make_error<BigRationalPoly>(MathError::not_implemented) : root_modulo(to_bigratpoly(monic), power, multiplicity);
             });
     }).and_then([&](const BigRationalPoly& root) {
         return zip_results(at_matrix(root, a) * out.projector, out.projector.scale(out.alpha)).and_then(unpacked([&](const Matrix& semisimple, const Matrix& shift) {
@@ -267,14 +269,14 @@ namespace {
 
 [[nodiscard]] auto component_of(const Matrix& a, const RationalPoly& chi, const RationalPoly& factor,
                                 std::int64_t multiplicity) -> Result<SpectralComponent> {
-    const auto p = BigRationalPoly::from_ratpoly(factor);
+    const auto p = to_bigratpoly(factor);
     auto power = BigRationalPoly::constant(BigRational::from_int(1));
     for (std::int64_t i = 0; i < multiplicity; ++i) {
         power = power.multiply(p);
     }
     SpectralComponent out;
     // The idempotent: 1 modulo p^m and 0 modulo chi / p^m.
-    return BigRationalPoly::from_ratpoly(chi)
+    return to_bigratpoly(chi)
         .divide(power)
         .and_then([&](const BigRatPolyDivMod& cofactor) {
             return inverse_mod(cofactor.quotient, power).and_then([&](const BigRationalPoly& u) { return at_matrix(u.multiply(cofactor.quotient), a); });
@@ -353,10 +355,6 @@ private:
     std::map<Key, Matrix, KeyLess> terms_;
 };
 
-[[nodiscard]] auto rational_expr(const Rational& r) -> Result<Expr> {
-    return Expr::rational(r.numerator(), r.denominator());
-}
-
 [[nodiscard]] auto to_real(const Rational& r) -> double {
     return static_cast<double>(r.numerator()) / static_cast<double>(r.denominator());
 }
@@ -372,7 +370,7 @@ private:
                            const Expr& scalar) -> Result<void> {
     return try_for_each(std::views::iota(0UZ, m.rows() * m.cols()), [&](std::size_t k) {
         const Rational& value = m.at(k / m.cols(), k % m.cols());
-        return value.is_zero() ? Result<void>{} : rational_expr(value).transform([&](Expr c) { entries.at(k).push_back(Expr::product({std::move(c), scalar})); });
+        return value.is_zero() ? Result<void>{} : exact_expr(value).transform([&](Expr c) { entries.at(k).push_back(Expr::product({std::move(c), scalar})); });
     });
 }
 
@@ -412,9 +410,9 @@ auto spectral_decomposition(const Matrix& a) -> Result<std::vector<SpectralCompo
         return make_error<std::vector<SpectralComponent>>(MathError::domain_error);
     }
     return characteristic_polynomial_int64(a).and_then([&](const RationalPoly& chi) {
-        return small_factors(BigRationalPoly::from_ratpoly(chi)).and_then([&](const std::vector<std::pair<BigRationalPoly, std::int64_t>>& factors) {
+        return small_factors(to_bigratpoly(chi)).and_then([&](const std::vector<std::pair<BigRationalPoly, std::int64_t>>& factors) {
             return try_transform(factors, [&](const auto& factor) {
-                return factor.first.to_ratpoly().and_then([&](const RationalPoly& f) { return component_of(a, chi, f, factor.second); });
+                return to_ratpoly(factor.first).and_then([&](const RationalPoly& f) { return component_of(a, chi, f, factor.second); });
             });
         });
     });
@@ -516,8 +514,8 @@ namespace {
 // t^power e^(alpha t), times the cosine or the sine over w for w = sqrt(|beta|).
 [[nodiscard]] auto scalar_of(const ExponentialTerm& term, const Expr& t) -> Result<Expr> {
     const bool circular = term.beta.numerator() < 0;
-    const auto frequency = (circular ? term.beta.negate() : Result<Rational>{term.beta}).and_then(rational_expr);
-    return zip_results(rational_expr(term.alpha), frequency, Expr::rational(1, 2)).transform(unpacked([&](const Expr& alpha, const Expr& square, const Expr& half) {
+    const auto frequency = (circular ? term.beta.negate() : Result<Rational>{term.beta}).and_then(exact_expr);
+    return zip_results(exact_expr(term.alpha), frequency, Expr::rational(1, 2)).transform(unpacked([&](const Expr& alpha, const Expr& square, const Expr& half) {
         std::vector<Expr> factors;
         if (term.power > 0) {
             factors.push_back(Expr::power(t, Expr::integer(static_cast<std::int64_t>(term.power))));
@@ -568,7 +566,7 @@ auto primary_matrix_function(const Matrix& a, const SymbolicDerivatives& f)
             }));
     };
     const auto add_component = [&](const SpectralComponent& c) {
-        return zip_results(nilpotent_powers(c), rational_expr(c.alpha), rational_expr(c.beta), Expr::rational(1, 2)).and_then(unpacked([&](const std::vector<Matrix>& powers, const Expr& alpha, const Expr& beta, const Expr& half) {
+        return zip_results(nilpotent_powers(c), exact_expr(c.alpha), exact_expr(c.beta), Expr::rational(1, 2)).and_then(unpacked([&](const std::vector<Matrix>& powers, const Expr& alpha, const Expr& beta, const Expr& half) {
             if (c.quadratic && c.beta.numerator() < 0) {
                 return make_error<void>(MathError::not_implemented);
             }
@@ -652,7 +650,7 @@ auto bch_matrices(const Matrix& x, const Matrix& y, std::size_t max_degree)
             return memo.contains(suffix) ? Result<void>{} : bracket(suffix.front() == 'X' ? x : y, memo.at(suffix.substr(1))).transform([&](Matrix m) { memo.emplace(suffix, std::move(m)); });
         }).transform([&] { return memo.at(word); });
     };
-    const auto coefficient = [](const LieTerm& term) { return BigRationalPoly::constant(term.coefficient).to_ratpoly().transform([](const RationalPoly& c) { return c.coefficient(0); }); };
+    const auto coefficient = [](const LieTerm& term) { return to_ratpoly(BigRationalPoly::constant(term.coefficient)).transform([](const RationalPoly& c) { return c.coefficient(0); }); };
     return bch_series(max_degree).and_then([&](const std::vector<std::vector<LieTerm>>& series) {
         return try_transform(series, [&](const std::vector<LieTerm>& degree) {
             return try_fold(degree, Matrix::zero(x.rows(), x.rows()), [&](const Matrix& sum, const LieTerm& term) {

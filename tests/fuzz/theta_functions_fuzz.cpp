@@ -5,7 +5,6 @@
 
 import std;
 import nimblecas.core;
-import nimblecas.widefloat;
 import nimblecas.theta_functions;
 import nimblecas.fuzz;
 

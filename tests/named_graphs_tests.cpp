@@ -4,7 +4,6 @@
 // @author Olumuyiwa Oluwasanmi
 
 import std;
-import nimblecas.bigint;
 import nimblecas.core;
 import nimblecas.railway;
 import nimblecas.graph;

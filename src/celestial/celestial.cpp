@@ -17,9 +17,9 @@ import nimblecas.series;
 import nimblecas.tensor;
 import nimblecas.matrix;
 import nimblecas.matexp;
-import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
+import nimblecas.bigratpoly.ratpoly;
 import nimblecas.roots;
 import nimblecas.factor;
 import nimblecas.algnum;
@@ -705,7 +705,7 @@ namespace {
 // The root of p in the region (a, b], which must be the only one there.
 [[nodiscard]] auto isolated_root(const RationalPoly& p, bool irreducible, const RootInterval& region,
                                  const BigRational& width) -> Result<RealAlgebraic> {
-    const BigRationalPoly bp = BigRationalPoly::from_ratpoly(p);
+    const BigRationalPoly bp = to_bigratpoly(p);
     return count_real_roots(bp, region.lo, region.hi)
         .and_then([&](std::size_t count) {
             return count == 1 ? refine_root(bp, region, width) : make_error<RootInterval>(MathError::domain_error);
@@ -719,7 +719,7 @@ namespace {
 [[nodiscard]] auto factor_with_root(const RationalPoly& p, const RootInterval& region) -> std::optional<RationalPoly> {
     return factor_over_Q_int64(p).transform([&](const auto& factors) -> std::optional<RationalPoly> {
         for (const auto& [f, mult] : factors) {
-            if (count_real_roots(BigRationalPoly::from_ratpoly(f), region.lo, region.hi) == std::size_t{1}) {
+            if (count_real_roots(to_bigratpoly(f), region.lo, region.hi) == std::size_t{1}) {
                 return f;
             }
         }
@@ -943,7 +943,7 @@ namespace {
                                   const BigRational& width) -> Result<Crossover> {
     const RootInterval region{BigRational::from_int(lo), BigRational::from_int(hi)};
     const auto roots_of = [&](const RationalPoly& p) {
-        return count_real_roots(BigRationalPoly::from_ratpoly(p), region.lo, region.hi);
+        return count_real_roots(to_bigratpoly(p), region.lo, region.hi);
     };
     return radical_norm(condition).and_then([&](const RationalPoly& norm) {
         return zip_results(norm.divide(claimed), roots_of(claimed), roots_of(norm))

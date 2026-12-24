@@ -10,7 +10,6 @@
 import std;
 import nimblecas.core;
 import nimblecas.symbolic;
-import nimblecas.bigrational;
 import nimblecas.diff;
 import nimblecas.expr_operators;
 import nimblecas.risch;

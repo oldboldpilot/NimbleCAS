@@ -12,6 +12,7 @@ import std;
 import nimblecas.core;
 import nimblecas.bigint;
 import nimblecas.bigmatrix;
+import nimblecas.bigmatrix.matrix;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
 import nimblecas.fuzz;
@@ -92,7 +93,7 @@ template <>
 struct Arbitrary<BigMatrix> {
     static auto make() -> Domain<BigMatrix> {
         return mapped(square_matrices(4, small_rationals()), [](const Matrix& m) {
-            return BigMatrix::from_matrix(m).value_or(BigMatrix::identity(1));
+            return to_bigmatrix(m).value_or(BigMatrix::identity(1));
         });
     }
 };

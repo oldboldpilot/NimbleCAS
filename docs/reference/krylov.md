@@ -23,6 +23,9 @@ contract, and it is stated on every entry below.
 import nimblecas.krylov;
 ```
 
+`MatVec` and `IterativeResult` are in the small interface `nimblecas.krylov.iteration`, which
+[`nimblecas.sparse_solvers`](sparse_solvers.md) uses without the exact matrices of this module.
+
 Depends on [`core`](core.md), [`ratpoly`](ratpoly.md) (`Rational`), and
 [`matrix`](matrix.md) (exact dense linear algebra over `Q`).
 

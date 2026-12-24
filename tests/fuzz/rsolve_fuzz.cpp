@@ -8,7 +8,9 @@ import nimblecas.core;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
+import nimblecas.bigratpoly.ratpoly;
 import nimblecas.bigmatrix;
+import nimblecas.bigmatrix.matrix;
 import nimblecas.evalnum;
 import nimblecas.fuzz;
 import nimblecas.fuzz_exact;
@@ -34,7 +36,7 @@ auto close(double a, double b) -> bool { return std::abs(a - b) <= 1e-6 * (1.0 +
 auto small_polys(std::size_t max_size) -> fuzz::Domain<BigRationalPoly> {
     return fuzz::mapped(fuzz::vectors_of(fuzz::small_rationals(4), 0, max_size),
                         [](const std::vector<Rational>& c) {
-                            return BigRationalPoly::from_ratpoly(RationalPoly::from_coeffs(c));
+                            return to_bigratpoly(RationalPoly::from_coeffs(c));
                         });
 }
 
@@ -43,7 +45,7 @@ auto split_polys() -> fuzz::Domain<BigRationalPoly> {
     const auto factor = fuzz::mapped(
         fuzz::vectors_of(fuzz::small_rationals(3), 1, 2), [](std::vector<Rational> c) {
             c.push_back(Rational::from_int(1));
-            return BigRationalPoly::from_ratpoly(RationalPoly::from_coeffs(c));
+            return to_bigratpoly(RationalPoly::from_coeffs(c));
         });
     return fuzz::mapped(fuzz::vectors_of(factor, 1, 3),
                         [](const std::vector<BigRationalPoly>& factors) {
@@ -60,7 +62,7 @@ auto forcings() -> fuzz::Domain<std::vector<ForcingTerm>> {
     return fuzz::vectors_of(
         fuzz::Domain<ForcingTerm>{[polys = small_polys(3), bases](fuzz::Source& s) {
             const auto p = polys.draw(s);
-            const auto b = BigRationalPoly::from_ratpoly(
+            const auto b = to_bigratpoly(
                                RationalPoly::constant(bases.draw(s)))
                                .coefficient(0);
             return ForcingTerm{p, b};
@@ -75,7 +77,7 @@ auto recurrences() -> fuzz::Domain<LinearRecurrence> {
         LinearRecurrence r;
         for (const auto& c : p.coefficients() | std::views::reverse | std::views::drop(1)) {
             r.coefficients.push_back(c.negate());
-            r.initial.push_back(BigRationalPoly::from_ratpoly(
+            r.initial.push_back(to_bigratpoly(
                                     RationalPoly::constant(values.draw(s)))
                                     .coefficient(0));
         }
@@ -193,15 +195,6 @@ auto spectral_factors_rebuild(const BigRationalPoly& p) -> fuzz::Verdict {
     return holds(product.is_equal(p), product.to_string());
 }
 
-auto rational_expr_value(const BigRational& v) -> fuzz::Verdict {
-    const auto e = rational_expr(v);
-    if (!e) {
-        return fuzz::skip();
-    }
-    const auto x = eval_double(*e, "n", 0.0);
-    return holds(x && close(*x, v.to_double()), e->to_string());
-}
-
 // The value of an expression holding Sum and Product over an integer index.
 auto evaluate(const Expr& e) -> std::optional<double> {
     return std::visit(
@@ -284,12 +277,12 @@ auto first_order_law(const BigRationalPoly& p, const BigRationalPoly& d, const B
 
 auto system_law(const Matrix& a, const std::vector<Rational>& b, const std::vector<Rational>& x0,
                 std::int64_t n) -> fuzz::Verdict {
-    const auto big = BigMatrix::from_matrix(a);
+    const auto big = to_bigmatrix(a);
     if (!big) {
         return fuzz::skip();
     }
     const auto widen = [&a](const std::vector<Rational>& v) {
-        const auto p = BigRationalPoly::from_ratpoly(RationalPoly::from_coeffs(v));
+        const auto p = to_bigratpoly(RationalPoly::from_coeffs(v));
         std::vector<BigRational> out;
         for (std::size_t i = 0; i < a.rows(); ++i) {
             out.push_back(p.coefficient(i));
@@ -466,7 +459,6 @@ auto main() -> int {
         .function("solve_linear_recurrence", solve_linear_recurrence, any_recurrences())
         .function("spectral_factors", spectral_factors,
                   fuzz::Arbitrary<BigRationalPoly>::make())
-        .function("rational_expr", rational_expr, fuzz::big_rationals(30))
         .function("solve_first_order", solve_first_order, first_order_recurrences())
         .function("linear_system_term",
                   [](const BigMatrix& a, const std::vector<BigRational>& b,
@@ -484,7 +476,6 @@ auto main() -> int {
              fuzz::integers(0, 40))
         .law("to_expr_matches", expression_matches_iteration, r, fuzz::integers(0, 8))
         .law("spectral_factors_rebuild", spectral_factors_rebuild, split_polys())
-        .law("rational_expr_value", rational_expr_value, fuzz::big_rationals(12))
         .law("solve_first_order_term", first_order_law, small_polys(3), small_polys(2),
              small_polys(3), fuzz::integers(0, 3), fuzz::integers(0, 6))
         .law("linear_system_term_iterates", system_law,

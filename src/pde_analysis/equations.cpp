@@ -16,7 +16,7 @@ import nimblecas.bigrational;
 import nimblecas.bigmatrix;
 import nimblecas.normal_forms;
 import nimblecas.odesolve;
-import nimblecas.tensor_algebra;
+import nimblecas.tensor_algebra.zero;
 
 namespace nimblecas {
 namespace {

@@ -21,8 +21,7 @@ import nimblecas.core;
 import nimblecas.symbolic;
 import nimblecas.ratpoly;
 import nimblecas.bigmatrix;
-import nimblecas.tensor_algebra;
-import nimblecas.operator_theory;
+import nimblecas.tensor_algebra.zero;
 
 export namespace nimblecas {
 
@@ -143,9 +142,9 @@ struct TransportProblem {
 
 // --- Constant coefficients: evolution and waves ---------------------------------------------
 
-// The operator P of a linear equation u_t = P(d/dx) u with rational constants in the variables (x, t), as its
-// Fourier symbol; classify_symbol then decides whether the initial value problem on the line is well posed in L^2.
-[[nodiscard]] auto evolution_symbol(const Pde& pde) -> Result<OperatorSymbol>;
+// The coefficients of the operator P of a linear equation u_t = P(d/dx) u with rational constants in the variables (x, t).
+// evolution_symbol gives its Fourier symbol.
+[[nodiscard]] auto evolution_operator(const Pde& pde) -> Result<RationalPoly>;
 
 // d'Alembert: u_tt = c^2 u_xx with u = displacement(x), u_t = velocity(x) at t = 0. not_implemented when the
 // velocity has no antiderivative that nimblecas.symint finds.

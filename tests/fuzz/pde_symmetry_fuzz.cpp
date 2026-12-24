@@ -7,9 +7,8 @@
 import std;
 import nimblecas.core;
 import nimblecas.symbolic;
-import nimblecas.ratpoly;
 import nimblecas.reader;
-import nimblecas.tensor_algebra;
+import nimblecas.tensor_algebra.zero;
 import nimblecas.pde_analysis;
 import nimblecas.pde_symmetry;
 import nimblecas.fuzz;

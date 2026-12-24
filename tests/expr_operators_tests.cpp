@@ -3,13 +3,13 @@
 
 import std;
 import nimblecas.core;
-import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.ratpoly;
 import nimblecas.symbolic;
 import nimblecas.reader;
 import nimblecas.evalnum;
 import nimblecas.expr_operators;
+import nimblecas.expr_operators.exact;
 import nimblecas.expr_points;
 import nimblecas.testing;
 

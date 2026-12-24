@@ -8,6 +8,7 @@ import std;
 import nimblecas.core;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
+import nimblecas.bigratpoly.ratpoly;
 import nimblecas.fuzz;
 import nimblecas.fuzz_exact;
 import nimblecas.pfd;
@@ -21,7 +22,7 @@ auto holds(bool condition, std::string_view what) -> fuzz::Verdict {
     return condition ? fuzz::pass() : fuzz::Verdict{std::string{what}};
 }
 
-auto big(const RationalPoly& p) -> BigRationalPoly { return BigRationalPoly::from_ratpoly(p); }
+auto big(const RationalPoly& p) -> BigRationalPoly { return to_bigratpoly(p); }
 
 auto one() -> BigRationalPoly { return BigRationalPoly::constant(BigRational::from_int(1)); }
 
@@ -41,7 +42,7 @@ auto product(const std::vector<std::int64_t>& roots, std::int64_t quadratics, co
         out = out.multiply(BigRationalPoly::from_coeffs(
             {BigRational::from_int(1), BigRational::from_int(1), BigRational::from_int(1)}));
     }
-    return out.to_ratpoly();
+    return to_ratpoly(out);
 }
 
 auto square_free(const RationalPoly& f) -> fuzz::Verdict {

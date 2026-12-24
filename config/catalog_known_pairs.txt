@@ -107,8 +107,6 @@ collocation.to_coefficients polynomial.Polynomial::coefficients
 collocation.to_coefficients ratpoly.RationalPoly::coefficients
 combinatorial_generation.permutations_of combinatorics.permutations
 complex_expressions.eval_complex numeric.eval
-complex_expressions.prove_complex_zero tensor_algebra.prove_all_zero
-complex_expressions.prove_complex_zero tensor_algebra.prove_zero
 constants.e elliptic_integrals.complex_elliptic_e
 constants.e special.elliptic_e
 control.evaluate_exact bigratpoly.BigRationalPoly::evaluate
@@ -160,7 +158,6 @@ elliptic_integrals.complex_carlson_rd special.carlson_rd
 elliptic_integrals.complex_carlson_rf special.carlson_rf
 elliptic_integrals.elliptic_d_inc special.elliptic_e_inc
 elliptic_integrals.elliptic_d_inc special.elliptic_pi_inc
-expr_operators.exact_expr rsolve.rational_expr
 expr_operators.exp_of padic.exp
 expr_operators.exp_of probdist.exponential
 extrapolation.theta theta_functions.complex_theta

@@ -92,9 +92,6 @@ struct SpectralFactor {
 [[nodiscard]] auto spectral_factors(const BigRationalPoly& p)
     -> Result<std::vector<SpectralFactor>>;
 
-// value as an Expr constant; overflow when numerator or denominator exceeds int64.
-[[nodiscard]] auto rational_expr(const BigRational& value) -> Result<Expr>;
-
 // a_{n+1} = p(n) a_n + q(n) for n >= start, a_start = initial, p = p_num/p_den and
 // q = q_num/q_den.
 struct FirstOrderRecurrence {

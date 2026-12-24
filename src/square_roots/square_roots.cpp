@@ -12,7 +12,7 @@ import nimblecas.root_sums;
 import nimblecas.symbolic;
 import nimblecas.simplify;
 import nimblecas.expand;
-import nimblecas.expr_operators;
+import nimblecas.expr_operators.exact;
 
 namespace nimblecas {
 namespace {

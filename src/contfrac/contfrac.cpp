@@ -9,6 +9,7 @@ import nimblecas.railway;
 import nimblecas.ratpoly;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
+import nimblecas.bigratpoly.ratpoly;
 
 namespace nimblecas {
 namespace {
@@ -43,11 +44,11 @@ __extension__ typedef __int128 Wide;
 }
 
 [[nodiscard]] auto big_rational(const Rational& r) -> BigRational {
-    return BigRationalPoly::from_ratpoly(RationalPoly::constant(r)).coefficient(0);
+    return to_bigratpoly(RationalPoly::constant(r)).coefficient(0);
 }
 
 [[nodiscard]] auto narrow(const BigRational& v) -> Result<Rational> {
-    return BigRationalPoly::constant(v).to_ratpoly().and_then([&](const auto& p) -> Result<Rational> { return p.coefficient(0); });
+    return to_ratpoly(BigRationalPoly::constant(v)).and_then([&](const auto& p) -> Result<Rational> { return p.coefficient(0); });
 }
 
 }  // namespace

@@ -11,7 +11,7 @@ import nimblecas.library.matrix;
 import nimblecas.library.ratpoly;
 import nimblecas.library.symbolic;
 import nimblecas.operator_theory;
-import nimblecas.tensor_algebra;
+import nimblecas.tensor_algebra.zero;
 
 namespace nimblecas {
 template <>

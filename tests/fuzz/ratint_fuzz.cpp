@@ -7,6 +7,7 @@ import std;
 import nimblecas.core;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
+import nimblecas.bigratpoly.ratpoly;
 import nimblecas.fuzz;
 import nimblecas.fuzz_exact;
 import nimblecas.ratint;
@@ -20,7 +21,7 @@ auto holds(bool condition, std::string_view what) -> fuzz::Verdict {
     return condition ? fuzz::pass() : fuzz::Verdict{std::string{what}};
 }
 
-auto big(const RationalPoly& p) -> BigRationalPoly { return BigRationalPoly::from_ratpoly(p); }
+auto big(const RationalPoly& p) -> BigRationalPoly { return to_bigratpoly(p); }
 
 auto checked(const RationalPoly& a, const RationalPoly& b) -> fuzz::Verdict {
     const auto got = hermite_reduce(a, b);
@@ -59,7 +60,7 @@ auto repeated(const RationalPoly& a, const std::vector<std::int64_t>& roots, std
         b = b.multiply(BigRationalPoly::from_coeffs(
             {BigRational::from_int(1), BigRational::from_int(0), BigRational::from_int(1)}));
     }
-    const auto narrow = b.to_ratpoly();
+    const auto narrow = to_ratpoly(b);
     return narrow ? checked(a, *narrow) : fuzz::skip();
 }
 

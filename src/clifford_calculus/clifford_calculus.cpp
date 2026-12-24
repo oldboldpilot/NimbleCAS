@@ -6,7 +6,6 @@ module nimblecas.clifford_calculus;
 import std;
 import nimblecas.core;
 import nimblecas.railway;
-import nimblecas.bigint;
 import nimblecas.bigmatrix;
 import nimblecas.bigrational;
 import nimblecas.clifford_algebra;
@@ -14,7 +13,7 @@ import nimblecas.diff;
 import nimblecas.forms;
 import nimblecas.integers;
 import nimblecas.symbolic;
-import nimblecas.tensor_algebra;
+import nimblecas.tensor_algebra.zero;
 
 namespace nimblecas {
 namespace {
