@@ -11,6 +11,7 @@ import nimblecas.evalnum;
 import nimblecas.rewrite;
 import nimblecas.expr_operators;
 import nimblecas.library;
+import nimblecas.library.symbolic;
 import nimblecas.linear_systems;
 
 namespace nimblecas {

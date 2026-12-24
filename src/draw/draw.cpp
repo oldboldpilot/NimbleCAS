@@ -7,7 +7,6 @@ import std;
 import nimblecas.core;
 import nimblecas.symbolic;
 import nimblecas.evalnum;
-import nimblecas.ratpoly;
 import nimblecas.matrix;
 import nimblecas.graph;
 import nimblecas.graphics;

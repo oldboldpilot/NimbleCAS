@@ -8,6 +8,7 @@ import nimblecas.core;
 import nimblecas.symbolic;
 import nimblecas.tensor_algebra;
 import nimblecas.library;
+import nimblecas.library.symbolic;
 import nimblecas.tensor_arguments;
 import nimblecas.fuzz;
 import nimblecas.value_fuzz;

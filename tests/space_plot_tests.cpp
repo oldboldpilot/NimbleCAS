@@ -10,8 +10,8 @@ import nimblecas.graphics;
 import nimblecas.plot;
 import nimblecas.polyhedra;
 import nimblecas.render_checks;
-import nimblecas.solid_meshes;
 import nimblecas.space_plot;
+import nimblecas.space_plot.solids;
 import nimblecas.testing;
 
 using namespace nimblecas;

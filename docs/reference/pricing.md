@@ -51,6 +51,9 @@ All failure rides the railway (`Result<T>` / `MathError`); nothing throws.
 import nimblecas.pricing;
 ```
 
+The functions that draw (`terminal_density_svg`, `payoff_diagram_svg`, `portfolio_pnl_svg`, `price_vs_spot_svg`) are in the small
+interface `nimblecas.pricing.plots`, so that only their users depend on [`nimblecas.svgplot`](svgplot.md).
+
 Depends on [`core`](core.md), [`rng`](rng.md) (`splitmix64`, `counter_u64`,
 `uniform_unit` — the reproducible draw substrate), and [`svgplot`](svgplot.md)
 (`PlotOptions`, `plot_function` for the diagrams). Everything lives in namespace

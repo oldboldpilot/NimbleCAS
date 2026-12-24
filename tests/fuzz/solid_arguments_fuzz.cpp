@@ -10,6 +10,7 @@ import nimblecas.root_sums;
 import nimblecas.space_geometry;
 import nimblecas.polyhedra;
 import nimblecas.library;
+import nimblecas.library.bigrational;
 import nimblecas.solid_arguments;
 import nimblecas.fuzz;
 import nimblecas.value_fuzz;

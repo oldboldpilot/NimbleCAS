@@ -7,6 +7,8 @@ import std;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
 import nimblecas.library;
+import nimblecas.library.bigrational;
+import nimblecas.library.bigratpoly;
 import nimblecas.umbral;
 import nimblecas.bigpowerseries;
 

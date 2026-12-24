@@ -8,7 +8,6 @@ import nimblecas.quadrics;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.conics;
-import nimblecas.plane_geometry;
 import nimblecas.root_sums;
 import nimblecas.space_geometry;
 import nimblecas.space_maps;

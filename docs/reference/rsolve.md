@@ -57,7 +57,6 @@ determine the sequence. Gosper's telescoping identity is checked as a polynomial
 | `ClosedForm::value(n)` | The exact value of the formula at `n`. Domain error for n below `valid_from`. |
 | `ClosedForm::to_expr(variable)` | The formula as an expression in the symbol `variable` (default "n"). A complex pair is written with cos, sin and acos. |
 | `spectral_factors(p)` | The roots of the polynomial `p` as rational and quadratic factors, each with its multiplicity. |
-| `rational_expr(value)` | A `BigRational` as an `Expr` constant. |
 
 ### First-order and matrix recurrences
 
@@ -85,7 +84,7 @@ determine the sequence. Gosper's telescoping identity is checked as a polynomial
 | :--- | :--- |
 | `domain_error` | Order 0; sizes that do not match; a negative index; a zero denominator, or a pole of `p` or `q` at an index; `a < 1`, `b <= 1`, or `c < 0` in the master theorem; a zero term ratio; `value(n)` with n below `valid_from`. |
 | `not_implemented` | A factor of degree 3 or more; the limits above; `k < 0` in the balanced case of the master theorem. |
-| `overflow` | A constant of an `Expr` does not fit in 64 bits (`to_expr`, `rational_expr`). |
+| `overflow` | A constant of an `Expr` does not fit in 64 bits (`to_expr`). |
 
 ## Example
 

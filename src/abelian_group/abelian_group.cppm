@@ -11,7 +11,6 @@ export module nimblecas.abelian_group;
 import std;
 import nimblecas.core;
 import nimblecas.bigint;
-import nimblecas.bigrational;
 import nimblecas.bigratpoly;
 import nimblecas.bigmatrix;
 

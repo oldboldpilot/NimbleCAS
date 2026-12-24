@@ -4,11 +4,13 @@
 module nimblecas.standard_library;
 
 import std;
+import nimblecas.graphics;
 import nimblecas.library;
+import nimblecas.library.graphics;
 import nimblecas.plot;
 import nimblecas.function_arguments;
-import nimblecas.graphics;
 import nimblecas.color_arguments;
+import nimblecas.standard_library.figures;
 
 namespace nimblecas {
 template <>

@@ -7,6 +7,7 @@ import nimblecas.core;
 import nimblecas.railway;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
+import nimblecas.bigratpoly.ratpoly;
 import nimblecas.orthopoly;
 import nimblecas.q_polynomials;
 import nimblecas.testing;
@@ -85,7 +86,7 @@ auto identities(TestContext& t) -> void {
     // beta = q gives U_n.
     t.expect_that(zip_results(continuous_q_ultraspherical(5, rational("1/3"), rational("1/3")), chebyshev_u(5)), [&](const auto& made) {
         const auto& [first, second] = made;
-        return first.is_equal(BigRationalPoly::from_ratpoly(second));
+        return first.is_equal(to_bigratpoly(second));
     }, "U_5");
     const auto f = BigRationalPoly::from_coeffs({rational("0"), rational("1"), rational("2"), rational("3")});
     const auto d = q_derivative(f, rational("2"));

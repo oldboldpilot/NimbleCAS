@@ -8,6 +8,10 @@ import nimblecas.bigmatrix;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
 import nimblecas.library;
+import nimblecas.library.bigmatrix;
+import nimblecas.library.bigrational;
+import nimblecas.library.bigratpoly;
+import nimblecas.library.symbolic;
 import nimblecas.rsolve;
 
 namespace nimblecas {
@@ -34,7 +38,6 @@ struct Conversion<nimblecas::SpectralFactor> {
 namespace nimblecas {
 static auto bind_rsolve_0(nimblecas::Library& library) -> void {
     library.add("rsolve", "spectral_factors", [](const BigRationalPoly& a0) { return spectral_factors(a0); });
-    library.add("rsolve", "rational_expr", [](const BigRational& a0) { return rational_expr(a0); });
     library.add("rsolve", "linear_system_term", [](const BigMatrix& a0, const std::span<const BigRational>& a1, const std::span<const BigRational>& a2, const std::int64_t& a3) { return linear_system_term(a0, a1, a2, a3); });
     library.add("rsolve", "master_theorem", [](const BigRational& a0, const BigRational& a1, const BigRational& a2, const std::int64_t& a3) { return master_theorem(a0, a1, a2, a3); });
     library.add("rsolve", "gosper", [](const BigRationalPoly& a0, const BigRationalPoly& a1) { return gosper(a0, a1); });

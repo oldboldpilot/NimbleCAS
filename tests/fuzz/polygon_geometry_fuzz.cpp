@@ -10,6 +10,7 @@ import nimblecas.polygon_geometry;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.computational_geometry;
+import nimblecas.computational_geometry.place;
 import nimblecas.plane_geometry;
 import nimblecas.root_sums;
 import nimblecas.fuzz;

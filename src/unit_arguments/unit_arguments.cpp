@@ -7,6 +7,7 @@ import std;
 import nimblecas.core;
 import nimblecas.bigrational;
 import nimblecas.library;
+import nimblecas.library.bigrational;
 import nimblecas.units;
 import nimblecas.quantities;
 

@@ -7,6 +7,7 @@ import std;
 import nimblecas.core;
 import nimblecas.symbolic;
 import nimblecas.library;
+import nimblecas.library.symbolic;
 import nimblecas.tensor_algebra;
 
 namespace nimblecas {

@@ -8,6 +8,9 @@ import nimblecas.bigrational;
 import nimblecas.bigratpoly;
 import nimblecas.symbolic;
 import nimblecas.library;
+import nimblecas.library.bigrational;
+import nimblecas.library.bigratpoly;
+import nimblecas.library.symbolic;
 import nimblecas.operator_method;
 
 namespace nimblecas {

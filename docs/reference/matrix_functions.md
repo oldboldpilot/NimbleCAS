@@ -14,6 +14,9 @@ Baker-Campbell-Hausdorff formula.
 import nimblecas.matrix_functions;
 ```
 
+`bch_series`, `bch_matrices` and `LieTerm` are in the small interface `nimblecas.matrix_functions.lie`, so that only their users depend
+on [`nimblecas.bigrational`](bigrational.md).
+
 Depends on [`matrix`](matrix.md), [`ratpoly`](ratpoly.md), [`eigen`](eigen.md), [`symbolic`](symbolic.md)
 and the big-number modules. Exact series and Pade exponentials over the rationals are in
 [`matexp`](matexp.md). Jordan forms are in [`jordan`](jordan.md).

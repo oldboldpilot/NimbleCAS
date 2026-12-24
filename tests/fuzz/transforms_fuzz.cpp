@@ -4,7 +4,6 @@
 import std;
 import nimblecas.core;
 import nimblecas.bigint;
-import nimblecas.fft;
 import nimblecas.fuzz;
 import nimblecas.transforms;
 

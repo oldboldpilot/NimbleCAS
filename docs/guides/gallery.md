@@ -577,7 +577,7 @@ space_plot.sectors([[3, 1, 1], [2, 1.4, 0.6], [4, 0.8, 1.5]], names = ["a", "b",
 ```
 
 ```nimblecas
-draw.overlay([space_plot.mesh(solid_meshes.polyhedron_mesh(icosahedron), color = teal),
+draw.overlay([space_plot.mesh(space_plot.polyhedron_mesh(icosahedron), color = teal),
               space_plot.mesh(space_plot.torus_mesh([4, 0, 0], 1.2, 0.5), color = gold),
               space_plot.mesh(space_plot.tube_mesh([[-3, -2, -1], [-3, 0, 1], [-3, 2, -1]], 0.4))], title = "solids", true_shape = true)
 ```

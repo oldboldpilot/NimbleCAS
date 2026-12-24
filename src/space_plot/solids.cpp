@@ -1,13 +1,11 @@
-// Implementation of nimblecas.solid_meshes.
+// Implementation of nimblecas.space_plot.solids.
 // @author Olumuyiwa Oluwasanmi
 
-module nimblecas.solid_meshes;
+module nimblecas.space_plot.solids;
 
 import std;
 import nimblecas.core;
 import nimblecas.railway;
-import nimblecas.root_sums;
-import nimblecas.space_geometry;
 import nimblecas.polyhedra;
 import nimblecas.space_plot;
 

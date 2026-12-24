@@ -6,7 +6,7 @@ module nimblecas.standard_library;
 import std;
 import nimblecas.library;
 import nimblecas.polyhedra;
-import nimblecas.computational_geometry;
+import nimblecas.computational_geometry.place;
 import nimblecas.plane_geometry;
 import nimblecas.root_sums;
 import nimblecas.space_geometry;

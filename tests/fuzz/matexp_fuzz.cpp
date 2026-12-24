@@ -6,10 +6,11 @@
 
 import std;
 import nimblecas.bigrational;
-import nimblecas.bigratpoly;
+import nimblecas.bigratpoly.ratpoly;
 import nimblecas.core;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.matrix;
+import nimblecas.fuzz_exact.ratpoly;
 import nimblecas.matexp;
 import nimblecas.matrix;
 import nimblecas.ratpoly;
@@ -27,7 +28,7 @@ auto holds(bool condition, std::string_view what) -> fuzz::Verdict {
 auto integer(std::int64_t v) -> BigRational { return BigRational::from_int(v); }
 
 auto wide(const Rational& r) -> BigRational {
-    return BigRationalPoly::from_ratpoly(RationalPoly::constant(r)).coefficient(0);
+    return to_bigratpoly(RationalPoly::constant(r)).coefficient(0);
 }
 
 auto entries(const Matrix& m) -> Grid {

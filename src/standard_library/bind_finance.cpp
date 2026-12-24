@@ -6,7 +6,9 @@ module nimblecas.standard_library;
 import std;
 import nimblecas.bigrational;
 import nimblecas.library;
+import nimblecas.library.bigrational;
 import nimblecas.finance;
+import nimblecas.finance.date;
 import nimblecas.date_arguments;
 
 namespace nimblecas {

@@ -11,6 +11,7 @@ import nimblecas.fuzz;
 import nimblecas.bigint;
 import nimblecas.symbolic;
 import nimblecas.library;
+import nimblecas.library.bigrational;
 import nimblecas.execdoc;
 
 using namespace nimblecas;

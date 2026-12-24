@@ -12,6 +12,7 @@ import nimblecas.bigmatrix;
 import nimblecas.symbolic;
 import nimblecas.evalnum;
 import nimblecas.linear_systems;
+import nimblecas.linear_systems.symbolic;
 import nimblecas.fuzz;
 
 using namespace nimblecas;
@@ -2093,6 +2094,20 @@ auto main() -> int {
         .function("observability_rank", rank_exact_law, seed)
         .function("root_distribution", root_distribution_law, seed)
         .function("unit_circle_distribution", unit_circle_law, seed)
+        .law("mobius_coefficients",
+             [](std::int64_t n, std::int64_t k, double w) -> fuzz::Verdict {
+                 const auto c = mobius_coefficients(static_cast<std::size_t>(n), static_cast<std::size_t>(k));
+                 if (k > n) {
+                     return c.empty() ? fuzz::pass() : fuzz::Verdict{"a power above n"};
+                 }
+                 double value = 0.0;
+                 for (const std::int64_t a : c | std::views::reverse) {
+                     value = value * w + static_cast<double>(a);
+                 }
+                 const double expected = std::pow(1.0 + w, static_cast<double>(k)) * std::pow(1.0 - w, static_cast<double>(n - k));
+                 return std::abs(value - expected) <= 1e-9 * std::pow(1.0 + std::abs(w), static_cast<double>(n)) ? fuzz::pass() : fuzz::Verdict{std::format("{}, not {}", value, expected)};
+             },
+             fuzz::integers(0, 20), fuzz::integers(0, 21), fuzz::reals(-1, 1))
         .function("routh_table", routh_law, seed)
         .function("jury_table", jury_law, seed)
         .run();

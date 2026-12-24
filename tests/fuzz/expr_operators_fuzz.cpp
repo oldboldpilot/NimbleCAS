@@ -9,10 +9,14 @@ import nimblecas.ratpoly;
 import nimblecas.symbolic;
 import nimblecas.evalnum;
 import nimblecas.expr_operators;
+import nimblecas.expr_operators.exact;
 import nimblecas.expr_points;
 import nimblecas.diff;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.bigrational;
+import nimblecas.fuzz_exact.ratpoly;
+import nimblecas.fuzz_exact.symbolic;
+import nimblecas.fuzz_exact.values;
 
 using namespace nimblecas;
 

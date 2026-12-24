@@ -13,7 +13,7 @@ import nimblecas.bigalgpoly;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.bigrational;
 import nimblecas.bigsplitfield;
 
 using namespace nimblecas;

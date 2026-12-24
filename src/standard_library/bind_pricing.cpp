@@ -6,18 +6,8 @@ module nimblecas.standard_library;
 import std;
 import nimblecas.library;
 import nimblecas.pricing;
-import nimblecas.svgplot;
 
 namespace nimblecas {
-template <>
-struct Conversion<nimblecas::PlotOptions> {
-    static constexpr std::string_view name = "a record of width, height, margin, stroke, title, axes";
-    static constexpr auto members = std::to_array<std::string_view>({"width", "height", "margin", "stroke", "title", "axes"});
-    static constexpr bool flat = false;
-    static inline auto visit(auto& x, auto& f) -> void { f("width", x.width, false); f("height", x.height, false); f("margin", x.margin, false); f("stroke", x.stroke, false); f("title", x.title, false); f("axes", x.axes, false); }
-    static inline auto from(const Value& v) -> std::optional<nimblecas::PlotOptions> { return read_struct<nimblecas::PlotOptions>(v); }
-    static inline auto to(const nimblecas::PlotOptions& x) -> Value { return Value{Record{Field{"width", Conversion<std::remove_cvref_t<decltype(x.width)>>::to(x.width)}, Field{"height", Conversion<std::remove_cvref_t<decltype(x.height)>>::to(x.height)}, Field{"margin", Conversion<std::remove_cvref_t<decltype(x.margin)>>::to(x.margin)}, Field{"stroke", Conversion<std::remove_cvref_t<decltype(x.stroke)>>::to(x.stroke)}, Field{"title", Conversion<std::remove_cvref_t<decltype(x.title)>>::to(x.title)}, Field{"axes", Conversion<std::remove_cvref_t<decltype(x.axes)>>::to(x.axes)}}}; }
-};
 template <>
 struct Conversion<nimblecas::pricing::Exercise> {
     static constexpr std::string_view name = "one of european, american, bermudan, as text";
@@ -77,10 +67,6 @@ static auto bind_pricing_0(nimblecas::Library& library) -> void {
     library.add("pricing", "monte_carlo_asian", [](const OptionSpec& a0, const std::uint64_t& a1, const int& a2, const std::uint64_t& a3) { return monte_carlo_asian(a0, a1, a2, a3); });
     library.add("pricing", "geometric_asian_price", [](const OptionSpec& a0, const int& a1) { return geometric_asian_price(a0, a1); });
     library.add("pricing", "longstaff_schwartz_american", [](const OptionSpec& a0, const std::uint64_t& a1, const int& a2, const std::uint64_t& a3) { return longstaff_schwartz_american(a0, a1, a2, a3); });
-    library.add("pricing", "terminal_density_svg", [](const OptionSpec& a0, const double& a1, const double& a2, const int& a3, const PlotOptions& a4) { return terminal_density_svg(a0, a1, a2, a3, a4); });
-    library.add("pricing", "payoff_diagram_svg", [](const OptionSpec& a0, const double& a1, const double& a2, const int& a3, const PlotOptions& a4, const double& a5) { return payoff_diagram_svg(a0, a1, a2, a3, a4, a5); });
-    library.add("pricing", "payoff_diagram_svg", [](const OptionSpec& a0, const double& a1, const double& a2, const int& a3, const PlotOptions& a4) { return payoff_diagram_svg(a0, a1, a2, a3, a4); });
-    library.add("pricing", "price_vs_spot_svg", [](const OptionSpec& a0, const double& a1, const double& a2, const int& a3, const PlotOptions& a4) { return price_vs_spot_svg(a0, a1, a2, a3, a4); });
 }
 }  // namespace nimblecas::pricing
 namespace nimblecas {

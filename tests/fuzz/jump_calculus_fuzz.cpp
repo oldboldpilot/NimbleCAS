@@ -5,13 +5,12 @@ import std;
 import nimblecas.core;
 import nimblecas.rng;
 import nimblecas.symbolic;
-import nimblecas.diff;
 import nimblecas.evalnum;
 import nimblecas.jump_calculus;
 import nimblecas.expr_operators;
 import nimblecas.expr_points;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.symbolic;
 
 using namespace nimblecas;
 using testing::same_values;

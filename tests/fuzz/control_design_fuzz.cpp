@@ -6,7 +6,6 @@
 import std;
 import nimblecas.core;
 import nimblecas.symbolic;
-import nimblecas.diff;
 import nimblecas.evalnum;
 import nimblecas.linear_systems;
 import nimblecas.control_design;

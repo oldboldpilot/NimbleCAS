@@ -7,6 +7,8 @@ import std;
 import nimblecas.bigrational;
 import nimblecas.ratpoly;
 import nimblecas.library;
+import nimblecas.library.bigrational;
+import nimblecas.library.ratpoly;
 import nimblecas.units;
 import nimblecas.unit_arguments;
 

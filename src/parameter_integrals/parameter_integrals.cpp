@@ -14,7 +14,8 @@ import nimblecas.diff;
 import nimblecas.evalnum;
 import nimblecas.quadrature;
 import nimblecas.expr_operators;
-import nimblecas.tensor_algebra;
+import nimblecas.expr_operators.exact;
+import nimblecas.tensor_algebra.zero;
 import nimblecas.complex_expressions;
 import nimblecas.reduction_formulae;
 

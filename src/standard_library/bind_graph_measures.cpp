@@ -5,6 +5,7 @@ module nimblecas.standard_library;
 
 import std;
 import nimblecas.library;
+import nimblecas.library.bigrational;
 import nimblecas.graph_measures;
 import nimblecas.graph;
 import nimblecas.graph_algorithms;

@@ -84,9 +84,6 @@ auto objects(TestContext& t) -> void {
 
     gives<lti::TransferFunction>(t, "(s + 1)/((s - 9/4)*(s + 1))", [](const auto& g) { return g.den.size() == 2 && g.den.at(0) == -2.25 * g.num.at(0); });
 
-    gives<finance::Date>(t, "[1900, 1, 1]", [](const auto& d) { return d.serial == 1; });
-    refuses<finance::Date>(t, "\"2025-02-29\"");
-
     gives<Tensor>(t, "{coordinates: [t, x], positions: [up, down], components: [[1, 2], [3, 4]]}", [](const Tensor& a) { return a.rank() == 2 && a.components().size() == 4 && a.components().back().to_string() == "4"; });
 
     gives<RootSum>(t, "sqrt(8)", [](const RootSum& r) { return r.multiply(r) == RootSum::from_int(8); });
@@ -102,4 +99,4 @@ This is the test `objects`, shortened. The test `functions` has the functions an
 
 - [`nimblecas.library`](library.md): `Value`, `Conversion`, and `MemberReader` for structs that `scripts/bindings.py` describes
 - [`nimblecas.standard_library`](standard_library.md): what a user writes for each type
-- [`nimblecas.solid_meshes`](space_plot.md): the mesh of a polyhedron
+- [`nimblecas.space_plot`](space_plot.md): `polyhedron_mesh`, which makes a drawing of a solid

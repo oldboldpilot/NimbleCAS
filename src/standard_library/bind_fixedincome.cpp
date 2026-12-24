@@ -6,7 +6,7 @@ module nimblecas.standard_library;
 import std;
 import nimblecas.library;
 import nimblecas.fixedincome;
-import nimblecas.finance;
+import nimblecas.finance.date;
 import nimblecas.function_arguments;
 import nimblecas.date_arguments;
 

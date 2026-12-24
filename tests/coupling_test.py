@@ -64,6 +64,13 @@ def main():
         put("src/d.cppm", module("d", ["a"], '// Apple\nexport struct Date { const char* s = "Apple"; };\n'))
         code, text = run(root)
         expect(code == 1 and "nimblecas.d imports nimblecas.a and uses nothing of it" in text, "an unused import fails")
+        # e only adds a case for Apple; f names Apple and nothing else that e declares.
+        put("src/e.cppm", module("e", ["a"], "export template <>\ninline constexpr bool kKnown<Apple> = true;\n"))
+        put("src/f.cppm", module("f", ["a", "e"], "export auto g(Known<Apple> x) -> int;\n"))
+        text = run(root)[1]
+        expect("nimblecas.f imports nimblecas.e and uses nothing" not in text, "a specialization is used by its argument")
+        for name in ("e", "f"):
+            (root / "src" / f"{name}.cppm").unlink()
         put("src/d.cppm", module("d", ["a"], "export auto eat(const Apple& x) -> int;\n"))
         expect(run(root)[0] == 0, "a used one passes")
 

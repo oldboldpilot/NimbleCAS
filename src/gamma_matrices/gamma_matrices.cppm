@@ -18,6 +18,7 @@ import nimblecas.clifford_algebra;
 import nimblecas.cmatrix;
 import nimblecas.complex;
 import nimblecas.hypercomplex;
+import nimblecas.hypercomplex.signature;
 
 export namespace nimblecas {
 

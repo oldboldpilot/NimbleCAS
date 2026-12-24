@@ -86,7 +86,6 @@ static auto bind_graph_0(nimblecas::Library& library) -> void {
     library.add("graph", "optimal_colouring", [](const Graph& a0) { return optimal_colouring(a0); });
     library.add("graph", "maximum_clique", [](const Graph& a0, const std::uint64_t& a1) { return maximum_clique(a0, a1); });
     library.add("graph", "maximum_clique", [](const Graph& a0) { return maximum_clique(a0); });
-    library.add("graph", "spanning_tree_count", [](const Graph& a0) { return spanning_tree_count(a0); });
     library.add("graph", "chromatic_polynomial", [](const Graph& a0) { return chromatic_polynomial(a0); });
     library.add("graph", "find_isomorphism", [](const Graph& a0, const Graph& a1, const std::uint64_t& a2) { return find_isomorphism(a0, a1, a2); });
     library.add("graph", "find_isomorphism", [](const Graph& a0, const Graph& a1) { return find_isomorphism(a0, a1); });

@@ -9,8 +9,6 @@
 import std;
 import nimblecas.core;
 import nimblecas.polynomial;
-import nimblecas.bigint;
-import nimblecas.numbertheory;
 import nimblecas.modgcd;
 import nimblecas.taskdag;
 import nimblecas.taskdag_sgee;

@@ -9,6 +9,7 @@ import nimblecas.latex;
 import nimblecas.execdoc;
 import nimblecas.render_checks;
 import nimblecas.library;
+import nimblecas.library.symbolic;
 import nimblecas.standard_library;
 import nimblecas.testing;
 

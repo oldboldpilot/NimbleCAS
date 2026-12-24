@@ -6,6 +6,7 @@ module nimblecas.standard_library;
 import std;
 import nimblecas.bigrational;
 import nimblecas.library;
+import nimblecas.library.bigrational;
 import nimblecas.free_probability;
 import nimblecas.bigpowerseries;
 

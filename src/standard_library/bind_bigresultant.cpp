@@ -6,6 +6,8 @@ module nimblecas.standard_library;
 import std;
 import nimblecas.bigratpoly;
 import nimblecas.library;
+import nimblecas.library.bigrational;
+import nimblecas.library.bigratpoly;
 import nimblecas.bigresultant;
 
 namespace nimblecas {

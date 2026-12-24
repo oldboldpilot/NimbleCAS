@@ -9,14 +9,79 @@
 import std;
 import nimblecas.core;
 import nimblecas.bigrational;
+import nimblecas.graphics;
 import nimblecas.library;
+import nimblecas.library.graphics;
+import nimblecas.library.bigrational;
 import nimblecas.standard_library;
+import nimblecas.standard_library.figures;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
 
 using namespace nimblecas;
 
+// A builder of its own, with the options of its page: each layer is a disc.
+struct StampPage {
+    double width{100.0};
+    double height{100.0};
+};
+class Stamps {
+public:
+    explicit Stamps(StampPage page) { scene_.width = page.width, scene_.height = page.height; }
+    auto disc(double x, double radius) -> Stamps& {
+        scene_.add(graphics::Circle{.centre = {x, 50.0}, .radius = radius, .style = {}});
+        return *this;
+    }
+    [[nodiscard]] auto render() const -> Result<graphics::Scene> { return scene_; }
+
+private:
+    graphics::Scene scene_;
+};
+namespace nimblecas {
+template <>
+struct Conversion<StampPage> {
+    static constexpr std::string_view name = "a record of width, height";
+    static constexpr auto members = std::to_array<std::string_view>({"width", "height"});
+    static constexpr bool flat = true;
+    static auto visit(auto& x, auto& f) -> void {
+        f("width", x.width, false);
+        f("height", x.height, false);
+    }
+    static auto from(const Value& v) -> std::optional<StampPage> { return read_struct<StampPage>(v); }
+};
+}  // namespace nimblecas
+
 namespace {
+
+auto stamps() -> Library {
+    Library out;
+    add_layer<Stamps, StampPage>(out, "stamps", "Stamps", "disc",
+                                 {.parameters = {"x", "radius"},
+                                  .needed = 1,
+                                  .add = [](Stamps& builder, CallReader& in) {
+                                      const double x = in.take<double>(0);
+                                      const double radius = in.take<double>(1, 5.0);
+                                      if (!in.problem()) {
+                                          builder.disc(x, radius);
+                                      }
+                                  }},
+                                 {"a real number"}, {"radius: a real number"});
+    bind_overlay(out);
+    return out;
+}
+// The circles of a figure as (place, radius), and the width of its page.
+auto discs(const Library& library, std::string_view text) -> std::optional<std::pair<std::vector<std::pair<double, double>>, double>> {
+    const auto figure = library.evaluate(text).transform([](const Value& v) { return v.get<Graphic>(); }).value_or(std::nullopt);
+    if (!figure || !figure->scene) {
+        return std::nullopt;
+    }
+    std::vector<std::pair<double, double>> out;
+    for (const auto& e : figure->scene->elements) {
+        if (const auto c = get_ref<graphics::Circle>(e.shape)) {
+            out.emplace_back(c->get().centre.x, c->get().radius);
+        }
+    }
+    return std::pair{out, figure->scene->width};
+}
 
 auto pick(fuzz::Source& source, std::int64_t low, std::int64_t high) -> std::int64_t {
     return fuzz::integers(low, high).draw(source);
@@ -185,6 +250,20 @@ auto call_any(std::uint64_t seed, std::int64_t position) -> fuzz::Verdict {
     }
     return fuzz::pass();
 }
+// Figures laid over each other have the layers of all in their order, on the page of the first that says one.
+auto layers(std::int64_t count, std::int64_t width, std::int64_t radius) -> fuzz::Verdict {
+    static const Library library = stamps();
+    std::vector<std::pair<double, double>> expected;
+    std::string list;
+    for (std::int64_t i = 0; i < count; ++i) {
+        list += std::format("{}disc({}, radius = {}, width = {})", list.empty() ? "" : ", ", 10 * i, radius + i, width + i);
+        expected.emplace_back(10.0 * static_cast<double>(i), static_cast<double>(radius + i));
+    }
+    const auto all = discs(library, "draw.overlay([" + list + "])");
+    return count == 0 ? (all ? fuzz::Verdict{"a figure of nothing"} : fuzz::pass())
+                      : (all == std::pair{expected, static_cast<double>(width)} ? fuzz::pass() : fuzz::Verdict{"other layers"});
+}
+
 // The library is the same object for everyone, and every function is found by its full name.
 auto complete(std::int64_t position) -> fuzz::Verdict {
     const auto functions = standard_library().functions();
@@ -202,6 +281,8 @@ auto main() -> int {
     const auto seeds = fuzz::Arbitrary<std::uint64_t>::make();
     return fuzz::Suite("fuzz: nimblecas.standard_library", 4000)
         .function("standard_library", complete, fuzz::integers(0, 1'000'000))
+        .function("add_layer", layers, fuzz::integers(0, 6), fuzz::integers(10, 500), fuzz::integers(1, 9))
+        .function("bind_overlay", layers, fuzz::integers(0, 6), fuzz::integers(10, 500), fuzz::integers(1, 9))
         .law("every function returns a value or an error", call_any, seeds, fuzz::integers(0, 1'000'000))
         .run();
 }

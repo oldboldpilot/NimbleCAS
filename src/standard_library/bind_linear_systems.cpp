@@ -5,8 +5,8 @@ module nimblecas.standard_library;
 
 import std;
 import nimblecas.bigratpoly;
-import nimblecas.symbolic;
 import nimblecas.library;
+import nimblecas.library.bigratpoly;
 import nimblecas.linear_systems;
 import nimblecas.system_arguments;
 
@@ -101,10 +101,6 @@ struct Conversion<nimblecas::lti::RootDistribution> {
 template <>
 struct Conversion<nimblecas::lti::RootLocus> {
     static inline auto to(const nimblecas::lti::RootLocus& x) -> Value { return Value{Record{Field{"gains", Conversion<std::remove_cvref_t<decltype(x.gains)>>::to(x.gains)}, Field{"branches", Conversion<std::remove_cvref_t<decltype(x.branches)>>::to(x.branches)}, Field{"breakaway", Conversion<std::remove_cvref_t<decltype(x.breakaway)>>::to(x.breakaway)}, Field{"asymptote_angles_deg", Conversion<std::remove_cvref_t<decltype(x.asymptote_angles_deg)>>::to(x.asymptote_angles_deg)}, Field{"asymptote_centroid", Conversion<std::remove_cvref_t<decltype(x.asymptote_centroid)>>::to(x.asymptote_centroid)}}}; }
-};
-template <>
-struct Conversion<nimblecas::lti::RouthTable> {
-    static inline auto to(const nimblecas::lti::RouthTable& x) -> Value { return Value{Record{Field{"rows", Conversion<std::remove_cvref_t<decltype(x.rows)>>::to(x.rows)}, Field{"first_column", Conversion<std::remove_cvref_t<decltype(x.first_column)>>::to(x.first_column)}}}; }
 };
 template <>
 struct Conversion<nimblecas::lti::SingularValues> {
@@ -215,8 +211,7 @@ static auto bind_linear_systems_0(nimblecas::Library& library) -> void {
     library.add("linear_systems", "moment_matching", [](const StateSpace& a0, const std::size_t& a1) { return moment_matching(a0, a1); });
     library.add("linear_systems", "root_distribution", [](const BigRationalPoly& a0) { return root_distribution(a0); });
     library.add("linear_systems", "unit_circle_distribution", [](const BigRationalPoly& a0) { return unit_circle_distribution(a0); });
-    library.add("linear_systems", "routh_table", [](const std::span<const Expr>& a0) { return routh_table(a0); });
-    library.add("linear_systems", "jury_table", [](const std::span<const Expr>& a0) { return jury_table(a0); });
+    library.add("linear_systems", "mobius_coefficients", [](const std::size_t& a0, const std::size_t& a1) { return mobius_coefficients(a0, a1); });
 }
 }  // namespace nimblecas::lti
 namespace nimblecas {

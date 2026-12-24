@@ -8,6 +8,7 @@ import nimblecas.core;
 import nimblecas.bigrational;
 import nimblecas.root_sums;
 import nimblecas.library;
+import nimblecas.library.bigrational;
 import nimblecas.root_arguments;
 import nimblecas.fuzz;
 import nimblecas.value_fuzz;

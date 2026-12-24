@@ -7,6 +7,9 @@ import std;
 import nimblecas.matrix;
 import nimblecas.ratpoly;
 import nimblecas.library;
+import nimblecas.library.matrix;
+import nimblecas.library.ratpoly;
+import nimblecas.library.symbolic;
 import nimblecas.hyptest;
 
 namespace nimblecas {

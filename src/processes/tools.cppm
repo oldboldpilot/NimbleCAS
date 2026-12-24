@@ -5,7 +5,6 @@ module nimblecas.processes:tools;
 
 import std;
 import nimblecas.core;
-import nimblecas.distributions;
 import nimblecas.rng;
 
 namespace nimblecas {

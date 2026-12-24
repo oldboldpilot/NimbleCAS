@@ -11,7 +11,8 @@ import nimblecas.matrix;
 import nimblecas.eigen;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
-import nimblecas.roots;
+import nimblecas.bigratpoly.ratpoly;
+import nimblecas.roots.real_roots;
 
 namespace nimblecas {
 namespace {
@@ -348,7 +349,7 @@ auto classify_even_spectrum(const RationalPoly& charpoly) -> Result<EvenSpectrum
     }
     EvenSpectrum out{};
     out.reduced = RationalPoly::from_coeffs(std::move(qc));
-    const BigRationalPoly q = BigRationalPoly::from_ratpoly(out.reduced);
+    const BigRationalPoly q = to_bigratpoly(out.reduced);
     const std::int64_t m = q.degree();
 
     // Cauchy bound: every root of q lies in (-B, B).

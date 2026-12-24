@@ -32,6 +32,8 @@ DECLARED = (
     re.compile(r"\b(?:class|struct|concept|using|enum class|enum|namespace)\s+(\w+)"),
     re.compile(r"\b(\w+)\s*\([^;{]*\)\s*(?:const)?\s*(?:noexcept)?\s*(?:->|\{)"),
     re.compile(r"\bconstexpr\s+[\w:<>, ]+?\s(\w+)\s*[={]"),
+    # What a specialization is for: an interface that names A<T> needs the module with `struct A<T>` or `k<T> = ..`.
+    re.compile(r"\btemplate\s*<>\s*[^;{=]*<\s*(?:\w+::)*(\w+)\s*>\s*(?:=|\{)"),
 )
 
 

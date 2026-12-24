@@ -4,15 +4,80 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.graphics;
 import nimblecas.library;
+import nimblecas.library.graphics;
 import nimblecas.standard_library;
+import nimblecas.standard_library.figures;
 import nimblecas.testing;
 
 using namespace nimblecas;
 using testing::TestContext;
 using testing::TestSuite;
 
+// A builder of its own, with the options of its page: each layer is a disc.
+struct StampPage {
+    double width{100.0};
+    double height{100.0};
+};
+class Stamps {
+public:
+    explicit Stamps(StampPage page) { scene_.width = page.width, scene_.height = page.height; }
+    auto disc(double x, double radius) -> Stamps& {
+        scene_.add(graphics::Circle{.centre = {x, 50.0}, .radius = radius, .style = {}});
+        return *this;
+    }
+    [[nodiscard]] auto render() const -> Result<graphics::Scene> { return scene_; }
+
+private:
+    graphics::Scene scene_;
+};
+namespace nimblecas {
+template <>
+struct Conversion<StampPage> {
+    static constexpr std::string_view name = "a record of width, height";
+    static constexpr auto members = std::to_array<std::string_view>({"width", "height"});
+    static constexpr bool flat = true;
+    static auto visit(auto& x, auto& f) -> void {
+        f("width", x.width, false);
+        f("height", x.height, false);
+    }
+    static auto from(const Value& v) -> std::optional<StampPage> { return read_struct<StampPage>(v); }
+};
+}  // namespace nimblecas
+
 namespace {
+
+auto stamps() -> Library {
+    Library out;
+    add_layer<Stamps, StampPage>(out, "stamps", "Stamps", "disc",
+                                 {.parameters = {"x", "radius"},
+                                  .needed = 1,
+                                  .add = [](Stamps& builder, CallReader& in) {
+                                      const double x = in.take<double>(0);
+                                      const double radius = in.take<double>(1, 5.0);
+                                      if (!in.problem()) {
+                                          builder.disc(x, radius);
+                                      }
+                                  }},
+                                 {"a real number"}, {"radius: a real number"});
+    bind_overlay(out);
+    return out;
+}
+// The circles of a figure as (place, radius), and the width of its page.
+auto discs(const Library& library, std::string_view text) -> std::optional<std::pair<std::vector<std::pair<double, double>>, double>> {
+    const auto figure = library.evaluate(text).transform([](const Value& v) { return v.get<Graphic>(); }).value_or(std::nullopt);
+    if (!figure || !figure->scene) {
+        return std::nullopt;
+    }
+    std::vector<std::pair<double, double>> out;
+    for (const auto& e : figure->scene->elements) {
+        if (const auto c = get_ref<graphics::Circle>(e.shape)) {
+            out.emplace_back(c->get().centre.x, c->get().radius);
+        }
+    }
+    return std::pair{out, figure->scene->width};
+}
 
 auto shows(TestContext& t, std::string_view text, std::string_view expected) -> void {
     const auto value = standard_library().evaluate(text);
@@ -86,6 +151,16 @@ auto functions(TestContext& t) -> void {
     refused("plot.region(\"x + y\", 0, 1, 0, 1)", "a condition on x and y");
     refused("plot.region(\"x < 1 and\", 0, 1, 0, 1)", "a condition on x and y");
 }
+// A layer is a figure of its own, and draw.overlay draws the layers of several on one page.
+auto layers(TestContext& t) -> void {
+    using Discs = std::vector<std::pair<double, double>>;
+    const Library library = stamps();
+    t.expect(discs(library, "disc(20)") == std::pair{Discs{{20.0, 5.0}}, 100.0}, "one layer");
+    t.expect(discs(library, "disc(20, radius = 7, width = 300)") == std::pair{Discs{{20.0, 7.0}}, 300.0}, "options by name");
+    t.expect(discs(library, "draw.overlay([disc(20, width = 300), disc(40, 9)])") == std::pair{Discs{{20.0, 5.0}, {40.0, 9.0}}, 300.0}, "two layers in their order");
+    t.expect(discs(library, "draw.overlay([disc(20, width = 300)], width = 50)") == std::pair{Discs{{20.0, 5.0}}, 50.0}, "what overlay says counts first");
+    t.expect(!library.evaluate("draw.overlay([1])") && !library.evaluate("disc(20, breadth = 3)"), "no figure, and no such option");
+}
 auto complete(TestContext& t) -> void {
     const auto functions = standard_library().functions();
     t.expect(functions.size() > 3000, std::format("{} forms are bound", functions.size()));
@@ -105,6 +180,7 @@ auto main() -> int {
         .test("symbolic", symbolic)
         .test("objects", objects)
         .test("functions", functions)
+        .test("layers", layers)
         .test("complete", complete)
         .run();
 }

@@ -6,8 +6,9 @@ module nimblecas.standard_library;
 import std;
 import nimblecas.symbolic;
 import nimblecas.library;
+import nimblecas.library.symbolic;
 import nimblecas.complex_expressions;
-import nimblecas.tensor_algebra;
+import nimblecas.tensor_algebra.zero;
 
 namespace nimblecas {
 template <>

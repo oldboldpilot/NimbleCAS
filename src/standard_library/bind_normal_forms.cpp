@@ -7,6 +7,10 @@ import std;
 import nimblecas.bigmatrix;
 import nimblecas.matrix;
 import nimblecas.library;
+import nimblecas.library.bigmatrix;
+import nimblecas.library.bigrational;
+import nimblecas.library.bigratpoly;
+import nimblecas.library.matrix;
 import nimblecas.normal_forms;
 
 namespace nimblecas {

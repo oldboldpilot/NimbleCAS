@@ -86,8 +86,8 @@ The `RealMatrix` member `ref(i, j)` returns a reference to entry (i, j), for wri
 | Equations and norms | `sylvester`, `lyapunov`, `discrete_lyapunov`, `gramians`, `hankel_singular_values`, `h2_norm`, `hinf_norm` |
 | Sampling | `c2d` (zero-order hold, first-order hold, Tustin with prewarping, matched), `d2c` (Tustin) |
 | Reduction | `balanced_truncation`, `singular_perturbation`, `hankel_reduction`, `moments`, `moment_matching` |
-| Exact | `to_double`, `reduce`, `series`, `parallel`, `feedback`, `to_state_space`, `to_transfer`, `controllability_rank`, `observability_rank`, `minimal_realization`, `root_distribution`, `unit_circle_distribution` |
-| Symbolic | `routh_table`, `jury_table` |
+| Exact | `to_double`, `reduce`, `series`, `parallel`, `feedback`, `to_state_space`, `to_transfer`, `controllability_rank`, `observability_rank`, `minimal_realization`, `root_distribution`, `unit_circle_distribution`, `mobius_coefficients` |
+| Symbolic | `routh_table`, `jury_table`, which give a `RouthTable`; in the interface `nimblecas.linear_systems.symbolic` |
 
 `thin_svd(a)` returns the `SingularValues` of a real matrix, computed by the one-sided Jacobi kernel
 `real_jacobi_svd` of [`eigensolve`](eigensolve.md). The columns of `u` (of `v` when `a` has fewer rows

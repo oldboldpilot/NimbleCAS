@@ -9,6 +9,7 @@ import nimblecas.evalnum;
 import nimblecas.complex_expressions;
 import nimblecas.reader;
 import nimblecas.library;
+import nimblecas.library.symbolic;
 import nimblecas.plot;
 import nimblecas.field_plots;
 

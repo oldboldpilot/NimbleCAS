@@ -6,6 +6,7 @@ module nimblecas.standard_library;
 import std;
 import nimblecas.symbolic;
 import nimblecas.library;
+import nimblecas.library.symbolic;
 import nimblecas.control_design;
 import nimblecas.function_arguments;
 import nimblecas.linear_systems;

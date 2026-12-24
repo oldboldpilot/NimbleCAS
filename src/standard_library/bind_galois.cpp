@@ -7,6 +7,8 @@ import std;
 import nimblecas.bigint;
 import nimblecas.bigratpoly;
 import nimblecas.library;
+import nimblecas.library.bigrational;
+import nimblecas.library.bigratpoly;
 import nimblecas.galois;
 
 namespace nimblecas {

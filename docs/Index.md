@@ -500,7 +500,6 @@ Additional linear algebra, numerics & simulation:
 | `nimblecas.graphics` | [graphics.md](reference/graphics.md) | Scenes of primitives (paths, text, images, groups, clips) written as SVG, PNG, PDF and TikZ without a library; the same bytes on every platform. |
 | `nimblecas.plot` | [plot.md](reference/plot.md) | Charts and function plots: scales and ticks, statistical charts, contour, field, complex, polar; poles and jumps are breaks. |
 | `nimblecas.space_plot` | [space_plot.md](reference/space_plot.md) | Plots and charts in space with hidden surfaces: surfaces, curves, level sets, fields, solids, bars. |
-| `nimblecas.solid_meshes` | [space_plot.md](reference/space_plot.md) | The surfaces of exact solids as meshes that `space_plot` draws. |
 | `nimblecas.charts` | [charts.md](reference/charts.md) | Charts of data: bars, waterfall, bubbles, rings, radar, ternary, fits, quantiles, densities, dendrograms, tables, calendars, prices, word clouds. |
 | `nimblecas.field_plots` | [field_plots.md](reference/field_plots.md) | Plots of vector fields and complex functions: stream lines, line integral convolution, moved nets, conformal nets, Mandelbrot and Julia sets. |
 | `nimblecas.control_plots` | [control_plots.md](reference/control_plots.md) | The figures of control theory: Bode plots with margins and asymptotes, Nyquist and Nichols plots, singular values, root loci with asymptotes and damping lines, poles and zeros; in continuous and discrete time. |

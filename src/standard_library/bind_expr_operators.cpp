@@ -4,10 +4,9 @@
 module nimblecas.standard_library;
 
 import std;
-import nimblecas.bigrational;
-import nimblecas.ratpoly;
 import nimblecas.symbolic;
 import nimblecas.library;
+import nimblecas.library.symbolic;
 import nimblecas.expr_operators;
 
 namespace nimblecas {
@@ -18,8 +17,6 @@ struct Conversion<nimblecas::PolynomialExponential> {
 }  // namespace nimblecas
 namespace nimblecas {
 static auto bind_expr_operators_0(nimblecas::Library& library) -> void {
-    library.add("expr_operators", "exact_expr", [](const Rational& a0) { return exact_expr(a0); });
-    library.add("expr_operators", "exact_expr", [](const BigRational& a0) { return exact_expr(a0); });
     library.add("expr_operators", "exp_of", [](const Expr& a0) { return exp_of(a0); });
     library.add("expr_operators", "elementary_form", [](const Expr& a0) { return elementary_form(a0); });
     library.add("expr_operators", "vanishes", [](const Expr& a0) { return vanishes(a0); });

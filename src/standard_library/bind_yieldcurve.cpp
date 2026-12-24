@@ -6,7 +6,7 @@ module nimblecas.standard_library;
 import std;
 import nimblecas.library;
 import nimblecas.yieldcurve;
-import nimblecas.finance;
+import nimblecas.finance.date;
 import nimblecas.date_arguments;
 
 namespace nimblecas {

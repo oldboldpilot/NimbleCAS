@@ -6,8 +6,10 @@ module nimblecas.standard_library;
 import std;
 import nimblecas.symbolic;
 import nimblecas.library;
+import nimblecas.library.symbolic;
 import nimblecas.tensor_algebra;
 import nimblecas.tensor;
+import nimblecas.tensor_algebra.zero;
 import nimblecas.tensor_arguments;
 
 namespace nimblecas {
@@ -44,11 +46,6 @@ struct Conversion<nimblecas::Proof> {
 }  // namespace nimblecas
 namespace nimblecas {
 static auto bind_tensor_algebra_0(nimblecas::Library& library) -> void {
-    library.add("tensor_algebra", "to_string_view", [](const Proof& a0) { return to_string_view(a0); });
-    library.add("tensor_algebra", "tidy", [](const Expr& a0) { return tidy(a0); });
-    library.add("tensor_algebra", "prove_zero", [](const Expr& a0) { return prove_zero(a0); });
-    library.add("tensor_algebra", "prove_all_zero", [](const std::span<const Expr>& a0) { return prove_all_zero(a0); });
-    library.add("tensor_algebra", "substitute_symbols", [](const Expr& a0, const std::span<const std::pair<std::string, Expr>>& a1) { return substitute_symbols(a0, a1); });
     library.add("tensor_algebra", "add", [](const Tensor& a0, const Tensor& a1) { return add(a0, a1); });
     library.add("tensor_algebra", "subtract", [](const Tensor& a0, const Tensor& a1) { return subtract(a0, a1); });
     library.add("tensor_algebra", "scale", [](const Tensor& a0, const Expr& a1) { return scale(a0, a1); });

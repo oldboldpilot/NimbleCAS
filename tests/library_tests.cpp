@@ -7,7 +7,12 @@ import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.symbolic;
 import nimblecas.matrix;
+import nimblecas.graphics;
 import nimblecas.library;
+import nimblecas.library.bigrational;
+import nimblecas.library.graphics;
+import nimblecas.library.matrix;
+import nimblecas.library.symbolic;
 import nimblecas.testing;
 
 using namespace nimblecas;
@@ -187,6 +192,27 @@ auto expressions(TestContext& t) -> void {
     t.expect(library.contains("half") && library.contains("demo.half") && !library.contains("x"), "contains");
     t.expect(library.functions().size() == 10 && library.functions().front().parameters.size() == 1, "functions");
 }
+// Each kind by its name, equality by content and not by identity, and get only as the type that is held.
+auto kinds(TestContext& t) -> void {
+    const auto half = to_value(BigRational::from_int(1).divide(BigRational::from_int(2)).value_or(BigRational{}));
+    const auto x = Conversion<Expr>::to(Expr::symbol("x"));
+    const auto scene = [](double width) { return Conversion<graphics::Scene>::to(graphics::Scene{.width = width, .height = 480.0}); };
+    const std::vector<std::pair<Value, ValueKind>> all{
+        {Value{}, ValueKind::nothing},    {Value{true}, ValueKind::truth},   {half, ValueKind::exact},
+        {Value{0.5}, ValueKind::real},    {Value{std::complex{0.5, 1.0}}, ValueKind::complex}, {Value{std::string{"x"}}, ValueKind::text},
+        {x, ValueKind::expression},       {Value{List{half}}, ValueKind::list}, {Value{Record{{"a", half}}}, ValueKind::record},
+        {scene(640.0), ValueKind::graphic}};
+    for (const auto& [value, kind] : all) {
+        t.expect(value.holds() == kind, std::format("the kind of {}", value.kind()));
+        t.expect(std::ranges::count_if(all, [&](const auto& other) { return other.first == value; }) == 1, std::format("only itself equals {}", value.to_string()));
+    }
+    t.expect(half == to_value(BigRational::from_int(2).divide(BigRational::from_int(4)).value_or(BigRational{})) && x == Conversion<Expr>::to(Expr::symbol("x")) &&
+                 scene(640.0) == scene(640.0) && scene(640.0) != scene(641.0),
+             "values that are made apart are equal");
+    t.expect(scene(640.0).to_string() == "graphic(640x480)" && Conversion<graphics::Scene>::from(scene(640.0)).has_value() && !Conversion<graphics::Scene>::from(half),
+             "a graphic");
+    t.expect(!half.get<double>() && !half.get<Expr>() && !x.get<BigRational>() && !x.get<Graphic>() && as_expression(half).has_value(), "get as another type");
+}
 auto hostile(TestContext& t) -> void {
     const Library library = sample();
     const auto nested = [](std::size_t n, char open, char close) { return std::string(n, open) + "1" + std::string(n, close); };
@@ -206,6 +232,7 @@ auto main() -> int {
         .test("calls", calls)
         .test("errors", errors)
         .test("expressions", expressions)
+        .test("kinds", kinds)
         .test("hostile", hostile)
         .run();
 }

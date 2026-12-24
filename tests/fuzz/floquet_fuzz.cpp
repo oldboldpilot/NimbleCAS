@@ -5,7 +5,6 @@ import std;
 import nimblecas.core;
 import nimblecas.fuzz;
 import nimblecas.odesolve;
-import nimblecas.special;
 import nimblecas.floquet;
 
 using namespace nimblecas;

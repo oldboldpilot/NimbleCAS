@@ -5,6 +5,8 @@ module nimblecas.standard_library;
 
 import std;
 import nimblecas.library;
+import nimblecas.library.ratpoly;
+import nimblecas.library.symbolic;
 import nimblecas.manifold_sde;
 import nimblecas.linear_systems;
 import nimblecas.stochastic_calculus;

@@ -10,7 +10,7 @@ export module nimblecas.plane_regions;
 
 import std;
 import nimblecas.core;
-import nimblecas.computational_geometry;
+import nimblecas.computational_geometry.place;
 import nimblecas.plane_geometry;
 import nimblecas.root_sums;
 

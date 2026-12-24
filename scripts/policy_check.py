@@ -104,7 +104,7 @@ ACCESSORS = {
     "src/odesolve/geometric.cpp": ("TableauEntry", r"tableau\.\w+\.at\([^()]+\)", 4),
     "src/oscillatory/oscillatory.cpp": ("Panel", r"p", 1),
     "src/parabolic_cylinder_w/parabolic_cylinder_w.cpp": ("WideBall", r"v|quotient", 2),
-    "src/pricing/pricing.cppm": ("Portfolio, which makes a result", r"book", 1),
+    "src/pricing/plots.cpp": ("Portfolio, which makes a result", r"book", 1),
     "src/q_functions/q_functions.cpp": ("Total, which makes a result", r"total", 7),
     "src/risch/risch.cpp": ("AlgebraicNumber, the residue as a polynomial in the generator", r"c", 2),
     "src/riemann_theta/riemann_theta.cpp": ("Sum", r"sum", 1),

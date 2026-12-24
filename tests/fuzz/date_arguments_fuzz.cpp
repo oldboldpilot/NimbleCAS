@@ -6,6 +6,7 @@
 import std;
 import nimblecas.core;
 import nimblecas.finance;
+import nimblecas.finance.date;
 import nimblecas.library;
 import nimblecas.date_arguments;
 import nimblecas.fuzz;

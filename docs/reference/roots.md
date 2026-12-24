@@ -16,6 +16,9 @@ integer. A confirmed root `r` is **deflated** out by dividing `(x - r)` repeated
 import nimblecas.roots;
 ```
 
+The functions for real roots (`isolate_real_roots`, `refine_root`, `count_real_roots`, `sturm_sequence`, `RootInterval`) are in the interface
+`nimblecas.roots.real_roots`, those for rational roots in `nimblecas.roots`.
+
 Depends on [`core`](core.md), [`ratpoly`](ratpoly.md), [`bigfactor`](bigfactor.md),
 and the big-integer, big-rational and big-polynomial modules it builds on.
 

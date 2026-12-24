@@ -5,6 +5,7 @@ module nimblecas.standard_library;
 
 import std;
 import nimblecas.library;
+import nimblecas.library.graphics;
 import nimblecas.charts;
 import nimblecas.function_arguments;
 import nimblecas.graphics;

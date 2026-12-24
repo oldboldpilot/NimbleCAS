@@ -74,6 +74,11 @@ member function of `Plot` or `Plot3` that adds a layer is bound under the name o
 figure of its own, and `draw.overlay([figure, figure], title = "both")` puts several on one page. The guide
 [A gallery of figures](../guides/gallery.md) explains the syntax and has an example of every figure function.
 
+The interface `nimblecas.standard_library.figures` has what these layers need, for a builder of your own: `LayerForm<Builder>` says which
+parameters a member function takes, how many are needed, and how it reads them and adds the layer; `add_layer<Builder, Page>(library, module,
+class, name, form, kinds, options)` registers it, where `Page` is the struct of options that the builder is made from; `bind_overlay(library)`
+registers `draw.overlay`. The test `layers` in `tests/standard_library_tests.cpp` has a small builder.
+
 ## Limits
 
 - `python scripts/bindings.py missing` lists the functions that are not bound, and why. Most take or return an

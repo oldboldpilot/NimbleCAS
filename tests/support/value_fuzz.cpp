@@ -7,6 +7,7 @@ import std;
 import nimblecas.bigrational;
 import nimblecas.fuzz;
 import nimblecas.library;
+import nimblecas.library.bigrational;
 
 namespace nimblecas::value_fuzz {
 

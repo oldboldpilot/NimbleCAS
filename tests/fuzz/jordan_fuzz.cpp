@@ -7,12 +7,12 @@
 
 import std;
 import nimblecas.core;
-import nimblecas.algnum;
 import nimblecas.bigalgnum;
 import nimblecas.bigrational;
-import nimblecas.bigratpoly;
+import nimblecas.bigratpoly.ratpoly;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.matrix;
+import nimblecas.fuzz_exact.ratpoly;
 import nimblecas.jordan;
 import nimblecas.matrix;
 import nimblecas.ratpoly;
@@ -29,7 +29,7 @@ template <typename S>
 using Grid = std::vector<std::vector<S>>;
 
 auto wide(const Rational& r) -> BigRational {
-    return BigRationalPoly::from_ratpoly(RationalPoly::constant(r)).coefficient(0);
+    return to_bigratpoly(RationalPoly::constant(r)).coefficient(0);
 }
 
 // The operations of a field the check needs.

@@ -25,6 +25,8 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_bigeigen.cpp
   src/standard_library/bind_bigfactor.cpp
   src/standard_library/bind_bigfrobenius.cpp
+  src/standard_library/bind_bigmatrix_matrix.cpp
+  src/standard_library/bind_bigratpoly_ratpoly.cpp
   src/standard_library/bind_bigresultant.cpp
   src/standard_library/bind_bigsplitfield.cpp
   src/standard_library/bind_bitcsp.cpp
@@ -90,6 +92,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_expand.cpp
   src/standard_library/bind_experiment.cpp
   src/standard_library/bind_expr_operators.cpp
+  src/standard_library/bind_expr_operators_exact.cpp
   src/standard_library/bind_expression_ratio.cpp
   src/standard_library/bind_extrapolation.cpp
   src/standard_library/bind_extremal_combinatorics.cpp
@@ -126,6 +129,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_graph_operations.cpp
   src/standard_library/bind_graph_polynomials.cpp
   src/standard_library/bind_graph_realization.cpp
+  src/standard_library/bind_graph_spanning_trees.cpp
   src/standard_library/bind_graph_spectra.cpp
   src/standard_library/bind_graph_widths.cpp
   src/standard_library/bind_hadamard_products.cpp
@@ -160,6 +164,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_lie.cpp
   src/standard_library/bind_limits.cpp
   src/standard_library/bind_linear_systems.cpp
+  src/standard_library/bind_linear_systems_symbolic.cpp
   src/standard_library/bind_logic.cpp
   src/standard_library/bind_logic_parser.cpp
   src/standard_library/bind_lp.cpp
@@ -169,6 +174,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_mathieu_functions.cpp
   src/standard_library/bind_matrix_argument_functions.cpp
   src/standard_library/bind_matrix_functions.cpp
+  src/standard_library/bind_matrix_functions_lie.cpp
   src/standard_library/bind_matstruct.cpp
   src/standard_library/bind_maxsat.cpp
   src/standard_library/bind_mcmc.cpp
@@ -224,6 +230,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_portable_math.cpp
   src/standard_library/bind_portfolio.cpp
   src/standard_library/bind_pricing.cpp
+  src/standard_library/bind_pricing_plots.cpp
   src/standard_library/bind_probabilistic_bounds.cpp
   src/standard_library/bind_probdist.cpp
   src/standard_library/bind_probmethod.cpp
@@ -254,6 +261,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_riskextra.cpp
   src/standard_library/bind_rng.cpp
   src/standard_library/bind_roots.cpp
+  src/standard_library/bind_roots_real_roots.cpp
   src/standard_library/bind_rothstein.cpp
   src/standard_library/bind_rough_paths.cpp
   src/standard_library/bind_rsolve.cpp
@@ -271,12 +279,12 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_singpert.cpp
   src/standard_library/bind_singularities.cpp
   src/standard_library/bind_smc.cpp
-  src/standard_library/bind_solid_meshes.cpp
   src/standard_library/bind_solve.cpp
   src/standard_library/bind_sorting.cpp
   src/standard_library/bind_space_geometry.cpp
   src/standard_library/bind_space_maps.cpp
   src/standard_library/bind_space_plot.cpp
+  src/standard_library/bind_space_plot_solids.cpp
   src/standard_library/bind_sparse_newton.cpp
   src/standard_library/bind_special.cpp
   src/standard_library/bind_spectra.cpp
@@ -304,6 +312,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_tableaux.cpp
   src/standard_library/bind_tensor.cpp
   src/standard_library/bind_tensor_algebra.cpp
+  src/standard_library/bind_tensor_algebra_zero.cpp
   src/standard_library/bind_thermal_cycles.cpp
   src/standard_library/bind_thermodynamics.cpp
   src/standard_library/bind_thermofluid.cpp
@@ -354,7 +363,9 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_bigeigen
   nimblecas_bigfactor
   nimblecas_bigfrobenius
+  nimblecas_bigmatrix
   nimblecas_bigpowerseries
+  nimblecas_bigratpoly
   nimblecas_bigresultant
   nimblecas_bigsplitfield
   nimblecas_bitcsp
@@ -616,7 +627,6 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_singularities
   nimblecas_smc
   nimblecas_solid_arguments
-  nimblecas_solid_meshes
   nimblecas_solve
   nimblecas_sorting
   nimblecas_space_arguments

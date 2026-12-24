@@ -1,50 +1,24 @@
 # Links between interfaces that make more than 10 further sources compile when the used interface changes
 # (scripts/coupling.py, run before every build): <user> <used> <reason>. The list may only get shorter.
 # "to split" marks what was there when the check came (2026-12-23, BL-049) and is still to be taken apart.
-nimblecas.algnum nimblecas.matrix to split
 nimblecas.big_elementary nimblecas.bigfloat its functions take and give BigFloat
 nimblecas.bigfloat nimblecas.bigint the mantissa is a BigInt
-nimblecas.bigmatrix nimblecas.matrix to split
 nimblecas.bigrational nimblecas.bigint to split
-nimblecas.bigratpoly nimblecas.ratpoly to split
-nimblecas.cayley_dickson nimblecas.quaternion to split
-nimblecas.cayley_dickson nimblecas.symbolic to split
-nimblecas.clifford_algebra nimblecas.hypercomplex to split
-nimblecas.clifford_algebra nimblecas.symbolic to split
-nimblecas.complex_expressions nimblecas.tensor_algebra to split
+nimblecas.clifford_algebra nimblecas.hypercomplex.signature an algebra is made from a Signature; that interface is this one struct and imports nothing
+nimblecas.complex_expressions nimblecas.tensor_algebra.zero its functions give a Proof; that interface knows no tensors
 nimblecas.distributions nimblecas.rng to split
-nimblecas.expr_operators nimblecas.bigrational to split
-nimblecas.expr_operators nimblecas.ratpoly to split
-nimblecas.expr_points nimblecas.evalnum to split
-nimblecas.finance nimblecas.bigdecimal to split
-nimblecas.fuzz nimblecas.testing to split
-nimblecas.fuzz_exact nimblecas.bigmatrix to split
-nimblecas.fuzz_exact nimblecas.bigratpoly to split
-nimblecas.fuzz_exact nimblecas.polynomial to split (hidden before by ratpoly)
-nimblecas.fuzz_exact nimblecas.symbolic to split
-nimblecas.fuzz_graphs nimblecas.railway to split
-nimblecas.graph nimblecas.bigint to split
-nimblecas.krylov nimblecas.matrix to split
-nimblecas.library nimblecas.bigmatrix to split
-nimblecas.library nimblecas.bigratpoly to split
-nimblecas.library nimblecas.graphics to split
-nimblecas.library nimblecas.symbolic to split (hidden before by the bindings)
+nimblecas.fuzz_graphs nimblecas.railway its template `checked` is made of the railway; a part for it was tried and compiles more, not less
+nimblecas.library.bigrational nimblecas.bigrational the part exists to convert this type; only those who convert it import the part
 nimblecas.linear_systems nimblecas.bigmatrix to split
 nimblecas.linear_systems nimblecas.bigratpoly to split
 nimblecas.matrix nimblecas.ratpoly to split
-nimblecas.operator_theory nimblecas.matrix_functions to split
-nimblecas.pde_analysis nimblecas.operator_theory to split
-nimblecas.polyhedra nimblecas.computational_geometry to split
+nimblecas.polyhedra nimblecas.computational_geometry.place gives a Place; that interface is this one enumeration and imports nothing
 nimblecas.port.linear_solver nimblecas.plugin to split
-nimblecas.pricing nimblecas.parallel to split
-nimblecas.pricing nimblecas.rng to split
-nimblecas.pricing nimblecas.simd to split
-nimblecas.pricing nimblecas.svgplot to split
-nimblecas.rothstein nimblecas.algpoly to split
 nimblecas.simulation nimblecas.linear_systems to split
 nimblecas.simulation nimblecas.tape to split
-nimblecas.sparse_solvers nimblecas.krylov to split
+nimblecas.sparse_solvers nimblecas.krylov.iteration takes MatVec and gives IterativeResult; that interface is these two types and imports nothing
 nimblecas.taskdag_sgee nimblecas.memo_dist to split
 nimblecas.taskdag_sgee nimblecas.taskdag_sched to split
 nimblecas.tensor_algebra nimblecas.tensor to split
+nimblecas.thermodynamics nimblecas.symbolic its functions take and give Expr
 nimblecas.widefloat nimblecas.fixed_integer to split

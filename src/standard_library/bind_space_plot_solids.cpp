@@ -5,7 +5,7 @@ module nimblecas.standard_library;
 
 import std;
 import nimblecas.library;
-import nimblecas.solid_meshes;
+import nimblecas.space_plot.solids;
 import nimblecas.polyhedra;
 import nimblecas.space_plot;
 import nimblecas.solid_arguments;
@@ -31,12 +31,12 @@ struct Conversion<nimblecas::space_plot::Mesh> {
 };
 }  // namespace nimblecas
 namespace nimblecas::space_plot {
-static auto bind_solid_meshes_0(nimblecas::Library& library) -> void {
-    library.add("solid_meshes", "polyhedron_mesh", [](const geometry::Polyhedron& a0) { return polyhedron_mesh(a0); });
+static auto bind_space_plot_solids_0(nimblecas::Library& library) -> void {
+    library.add("space_plot", "polyhedron_mesh", [](const geometry::Polyhedron& a0) { return polyhedron_mesh(a0); });
 }
 }  // namespace nimblecas::space_plot
 namespace nimblecas {
-auto bind_solid_meshes(Library& library) -> void {
-    nimblecas::space_plot::bind_solid_meshes_0(library);
+auto bind_space_plot_solids(Library& library) -> void {
+    nimblecas::space_plot::bind_space_plot_solids_0(library);
 }
 }  // namespace nimblecas

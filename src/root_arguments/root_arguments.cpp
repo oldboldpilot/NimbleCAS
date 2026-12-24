@@ -9,6 +9,8 @@ import nimblecas.bigrational;
 import nimblecas.symbolic;
 import nimblecas.reader;
 import nimblecas.library;
+import nimblecas.library.bigrational;
+import nimblecas.library.symbolic;
 import nimblecas.root_sums;
 
 namespace nimblecas {

@@ -5,6 +5,7 @@ module nimblecas.standard_library;
 
 import std;
 import nimblecas.library;
+import nimblecas.library.bigrational;
 import nimblecas.level_units;
 import nimblecas.units;
 import nimblecas.unit_arguments;

@@ -11,6 +11,7 @@ import nimblecas.graphics;
 import nimblecas.plot;
 import nimblecas.space_arguments;
 import nimblecas.color_arguments;
+import nimblecas.standard_library.figures;
 
 namespace nimblecas {
 template <>

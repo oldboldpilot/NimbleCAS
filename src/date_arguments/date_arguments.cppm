@@ -7,7 +7,7 @@ export module nimblecas.date_arguments;
 
 import std;
 import nimblecas.library;
-import nimblecas.finance;
+import nimblecas.finance.date;
 
 export namespace nimblecas {
 

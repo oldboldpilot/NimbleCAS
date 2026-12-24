@@ -6,6 +6,8 @@ module nimblecas.standard_library;
 import std;
 import nimblecas.bigmatrix;
 import nimblecas.library;
+import nimblecas.library.bigmatrix;
+import nimblecas.library.bigrational;
 import nimblecas.bigeigen;
 
 namespace nimblecas {
