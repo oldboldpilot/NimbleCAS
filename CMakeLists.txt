@@ -5845,6 +5845,19 @@ target_link_libraries(free_green_tests
   PRIVATE nimblecas_free_green nimblecas_linear_systems nimblecas_core nimblecas_testing std_module)
 add_test(NAME free_green_tests COMMAND free_green_tests)
 nimblecas_add_fuzz(free_green nimblecas_linear_systems nimblecas_quadrature)
+# ---- nimblecas.product_green : Green functions on products of lines, half lines, intervals and circles ----
+add_library(nimblecas_product_green ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_product_green PUBLIC
+  FILE_SET CXX_MODULES FILES src/product_green/product_green.cppm)
+target_sources(nimblecas_product_green PRIVATE src/product_green/factors.cpp src/product_green/product_green.cpp src/product_green/solutions.cpp)
+target_link_libraries(nimblecas_product_green
+  PUBLIC nimblecas_free_green nimblecas_core std_module
+  PRIVATE nimblecas_quadrature nimblecas_special)
+add_executable(product_green_tests tests/product_green_tests.cpp)
+target_link_libraries(product_green_tests
+  PRIVATE nimblecas_product_green nimblecas_free_green nimblecas_core nimblecas_testing std_module)
+add_test(NAME product_green_tests COMMAND product_green_tests)
+nimblecas_add_fuzz(product_green nimblecas_free_green nimblecas_quadrature)
 # ---- nimblecas.connecting_orbits : homoclinic and heteroclinic orbits ----
 add_library(nimblecas_connecting_orbits ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_connecting_orbits PUBLIC
