@@ -17,6 +17,7 @@ static auto bind_bernoulli_polynomials_0(nimblecas::Library& library) -> void {
     library.add("bernoulli_polynomials", "bernoulli_polynomial", [](const std::int64_t& a0) { return bernoulli_polynomial(a0); });
     library.add("bernoulli_polynomials", "euler_polynomial", [](const std::int64_t& a0) { return euler_polynomial(a0); });
     library.add("bernoulli_polynomials", "bernoulli_number", [](const std::int64_t& a0) { return bernoulli_number(a0); });
+    library.add("bernoulli_polynomials", "bernoulli_numbers", [](const std::int64_t& a0) { return bernoulli_numbers(a0); });
     library.add("bernoulli_polynomials", "generalized_bernoulli_polynomial", [](const std::int64_t& a0, const std::int64_t& a1) { return generalized_bernoulli_polynomial(a0, a1); });
     library.add("bernoulli_polynomials", "generalized_euler_polynomial", [](const std::int64_t& a0, const std::int64_t& a1) { return generalized_euler_polynomial(a0, a1); });
     library.add("bernoulli_polynomials", "periodic_bernoulli", [](const std::int64_t& a0, const BigRational& a1) { return periodic_bernoulli(a0, a1); });

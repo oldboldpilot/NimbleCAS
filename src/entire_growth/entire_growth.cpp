@@ -72,8 +72,8 @@ auto known_functions() -> const std::map<std::string, EntireFunction, std::less<
     static const std::map<std::string, EntireFunction, std::less<>> known{
         {"sin", EntireFunction::sine}, {"cos", EntireFunction::cosine}, {"sinh", EntireFunction::sinh}, {"cosh", EntireFunction::cosh},
         {"reciprocal_gamma", EntireFunction::reciprocal_gamma}, {"airy_ai", EntireFunction::airy_ai}, {"airy_bi", EntireFunction::airy_bi},
-        {"bessel_j", EntireFunction::bessel_j}, {"bessel_i", EntireFunction::bessel_i}, {"erf", EntireFunction::error_function},
-        {"erfc", EntireFunction::error_function}, {"jacobi_theta", EntireFunction::jacobi_theta}, {"riemann_xi", EntireFunction::riemann_xi}};
+        {"bessel_j", EntireFunction::bessel_j}, {"bessel_i", EntireFunction::bessel_i}, {"erf", EntireFunction::erf},
+        {"erfc", EntireFunction::erfc}, {"jacobi_theta", EntireFunction::jacobi_theta}, {"riemann_xi", EntireFunction::riemann_xi}};
     return known;
 }
 
@@ -225,7 +225,8 @@ auto order_of(EntireFunction g) -> BigRational {
     switch (g) {
         case EntireFunction::airy_ai:
         case EntireFunction::airy_bi: return ratio(3, 2);
-        case EntireFunction::error_function:
+        case EntireFunction::erf:
+        case EntireFunction::erfc:
         case EntireFunction::jacobi_theta: return whole(2);
         default: return whole(1);
     }

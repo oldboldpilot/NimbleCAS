@@ -570,6 +570,42 @@ target_link_libraries(nimblecas_entire_growth
   PUBLIC nimblecas_bigrational nimblecas_bigratpoly nimblecas_symbolic nimblecas_railway nimblecas_core std_module
   PRIVATE nimblecas_bigint nimblecas_simplify nimblecas_expr_operators nimblecas_tensor_algebra nimblecas_complex_expressions)
 
+# ---- nimblecas.big_complex : complex numbers of any precision with a bound of their error ----
+add_library(nimblecas_big_complex ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_big_complex PUBLIC
+  FILE_SET CXX_MODULES FILES src/big_complex/big_complex.cppm)
+target_sources(nimblecas_big_complex PRIVATE src/big_complex/big_complex.cpp)
+target_link_libraries(nimblecas_big_complex
+  PUBLIC nimblecas_bigint nimblecas_bigfloat nimblecas_bigrational nimblecas_big_ball nimblecas_core std_module
+  PRIVATE nimblecas_railway)
+
+# ---- nimblecas.big_zeta : gamma, polygamma and zeta functions with any number of digits ----
+add_library(nimblecas_big_zeta ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_big_zeta PUBLIC
+  FILE_SET CXX_MODULES FILES src/big_zeta/big_zeta.cppm)
+target_sources(nimblecas_big_zeta PRIVATE src/big_zeta/big_zeta.cpp src/big_zeta/gamma.cpp)
+target_link_libraries(nimblecas_big_zeta
+  PUBLIC nimblecas_bigrational nimblecas_big_ball nimblecas_big_complex nimblecas_diophantine nimblecas_core std_module
+  PRIVATE nimblecas_bigint nimblecas_bernoulli_polynomials)
+
+# ---- nimblecas.hadamard_products : Hadamard factorization of entire functions, exactly, and its value ----
+add_library(nimblecas_hadamard_products ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_hadamard_products PUBLIC
+  FILE_SET CXX_MODULES FILES src/hadamard_products/hadamard_products.cppm)
+target_sources(nimblecas_hadamard_products PRIVATE src/hadamard_products/hadamard_products.cpp)
+target_link_libraries(nimblecas_hadamard_products
+  PUBLIC nimblecas_symbolic nimblecas_big_complex nimblecas_entire_growth nimblecas_core std_module
+  PRIVATE nimblecas_railway nimblecas_bigint nimblecas_bigrational nimblecas_bernoulli_polynomials nimblecas_symconst nimblecas_simplify nimblecas_expr_operators nimblecas_tensor_algebra nimblecas_complex_expressions nimblecas_big_ball nimblecas_big_zeta)
+
+# ---- nimblecas.euler_constants : products over all primes with any number of digits ----
+add_library(nimblecas_euler_constants ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_euler_constants PUBLIC
+  FILE_SET CXX_MODULES FILES src/euler_constants/euler_constants.cppm)
+target_sources(nimblecas_euler_constants PRIVATE src/euler_constants/euler_constants.cpp)
+target_link_libraries(nimblecas_euler_constants
+  PUBLIC nimblecas_bigint nimblecas_bigrational nimblecas_big_ball nimblecas_core std_module
+  PRIVATE nimblecas_bernoulli_polynomials nimblecas_big_complex nimblecas_big_zeta)
+
 # ---- nimblecas.quantum : exact non-commutative operator algebra (§7.15) ----
 add_library(nimblecas_quantum ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_quantum PUBLIC
@@ -4135,6 +4171,30 @@ target_link_libraries(cayley_dickson_tests
           nimblecas_core nimblecas_testing std_module)
 add_test(NAME cayley_dickson_tests COMMAND cayley_dickson_tests)
 
+add_executable(euler_constants_tests tests/euler_constants_tests.cpp)
+target_link_libraries(euler_constants_tests
+  PRIVATE nimblecas_euler_constants nimblecas_bigint nimblecas_bigfloat nimblecas_bigrational nimblecas_big_ball
+          nimblecas_core nimblecas_testing std_module)
+add_test(NAME euler_constants_tests COMMAND euler_constants_tests)
+
+add_executable(hadamard_products_tests tests/hadamard_products_tests.cpp)
+target_link_libraries(hadamard_products_tests
+  PRIVATE nimblecas_hadamard_products nimblecas_symbolic nimblecas_expr_operators nimblecas_bigfloat nimblecas_big_ball nimblecas_big_complex nimblecas_big_zeta nimblecas_entire_growth
+          nimblecas_core nimblecas_testing std_module)
+add_test(NAME hadamard_products_tests COMMAND hadamard_products_tests)
+
+add_executable(big_zeta_tests tests/big_zeta_tests.cpp)
+target_link_libraries(big_zeta_tests
+  PRIVATE nimblecas_big_zeta nimblecas_railway nimblecas_bigint nimblecas_bigfloat nimblecas_bigrational nimblecas_big_ball nimblecas_big_complex nimblecas_diophantine
+          nimblecas_core nimblecas_testing std_module)
+add_test(NAME big_zeta_tests COMMAND big_zeta_tests)
+
+add_executable(big_complex_tests tests/big_complex_tests.cpp)
+target_link_libraries(big_complex_tests
+  PRIVATE nimblecas_big_complex nimblecas_bigint nimblecas_bigfloat nimblecas_bigrational nimblecas_big_ball
+          nimblecas_core nimblecas_testing std_module)
+add_test(NAME big_complex_tests COMMAND big_complex_tests)
+
 add_executable(entire_growth_tests tests/entire_growth_tests.cpp)
 target_link_libraries(entire_growth_tests
   PRIVATE nimblecas_entire_growth nimblecas_complex_expressions nimblecas_tensor_algebra nimblecas_bigint nimblecas_bigrational nimblecas_bigratpoly nimblecas_symbolic nimblecas_expr_operators
@@ -6697,6 +6757,10 @@ nimblecas_add_fuzz(euler_products nimblecas_special)
 nimblecas_add_fuzz(mittag_leffler )
 nimblecas_add_fuzz(blaschke_maps )
 nimblecas_add_fuzz(entire_growth nimblecas_complex_expressions nimblecas_tensor_algebra nimblecas_bigint nimblecas_bigrational nimblecas_bigratpoly nimblecas_symbolic nimblecas_expr_operators)
+nimblecas_add_fuzz(big_complex nimblecas_bigint nimblecas_bigfloat nimblecas_bigrational nimblecas_big_ball)
+nimblecas_add_fuzz(big_zeta nimblecas_bigint nimblecas_bigfloat nimblecas_bigrational nimblecas_big_ball nimblecas_big_complex nimblecas_diophantine nimblecas_special nimblecas_zeta_functions)
+nimblecas_add_fuzz(hadamard_products nimblecas_symbolic nimblecas_expr_operators nimblecas_bigfloat nimblecas_big_ball nimblecas_big_complex nimblecas_big_zeta nimblecas_entire_growth)
+nimblecas_add_fuzz(euler_constants nimblecas_bigint nimblecas_bigfloat nimblecas_bigrational nimblecas_big_ball nimblecas_big_complex nimblecas_big_zeta nimblecas_euler_products)
 nimblecas_add_fuzz(cayley_dickson nimblecas_fuzz_exact nimblecas_quaternion nimblecas_ratpoly nimblecas_bigrational nimblecas_bigint nimblecas_symbolic)
 nimblecas_add_fuzz(diffgeom nimblecas_tensor_algebra nimblecas_tensor nimblecas_diff
                    nimblecas_evalnum nimblecas_quadrature nimblecas_symbolic)
