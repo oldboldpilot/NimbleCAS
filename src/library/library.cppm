@@ -21,6 +21,7 @@ import nimblecas.ratpoly;
 import nimblecas.bigratpoly;
 import nimblecas.matrix;
 import nimblecas.bigmatrix;
+import nimblecas.dense_matrix;
 import nimblecas.graphics;
 
 export namespace nimblecas {
@@ -291,6 +292,18 @@ struct Conversion<BigMatrix> {
     static constexpr std::string_view name = "a list of rows of exact numbers";
     [[nodiscard]] static auto from(const Value& v) -> std::optional<BigMatrix>;
     [[nodiscard]] static auto to(const BigMatrix& x) -> Value;
+};
+template <>
+struct Conversion<RealMatrix> {
+    static constexpr std::string_view name = "a list of rows of real numbers";
+    [[nodiscard]] static auto from(const Value& v) -> std::optional<RealMatrix>;
+    [[nodiscard]] static auto to(const RealMatrix& x) -> Value;
+};
+template <>
+struct Conversion<DenseMatrix> {
+    static constexpr std::string_view name = "a list of rows of complex numbers";
+    [[nodiscard]] static auto from(const Value& v) -> std::optional<DenseMatrix>;
+    [[nodiscard]] static auto to(const DenseMatrix& x) -> Value;
 };
 
 // --- The library -------------------------------------------------------------

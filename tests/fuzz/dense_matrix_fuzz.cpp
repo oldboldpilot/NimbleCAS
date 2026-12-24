@@ -66,6 +66,28 @@ auto ring(const Sides& sides, std::uint64_t seed) -> fuzz::Verdict {
     return holds(ab.finite() && (a.cols() == c.rows() || a.times(c) == RowMatrix<T>{}), "shapes that do not fit");
 }
 
+// The matrices of one shape are a vector space, on which the product is linear.
+template <class T>
+auto space(const Sides& sides, std::uint64_t seed) -> fuzz::Verdict {
+    fuzz::Source source(seed);
+    const auto side = [&sides](std::size_t k) { return static_cast<std::size_t>(sides.at(k)); };
+    const auto a = drawn<T>(source, side(0), side(1));
+    const auto b = drawn<T>(source, side(0), side(1));
+    const auto c = drawn<T>(source, side(1), side(2));
+    const auto factor = static_cast<double>(side(3));
+    if (a.plus(b, factor) != b.scaled(factor).plus(a) || a.plus(a, -1.0) != RowMatrix<T>(a.rows(), a.cols())) {
+        return "a sum, or a multiple";
+    }
+    if (a.plus(b, factor).times(c) != a.times(c).plus(b.times(c), factor)) {
+        return "(a + f b) c is not a c + f b c";
+    }
+    const auto line = a.reshaped(1, a.rows() * a.cols());
+    const std::vector<T> all(a.entries().begin(), a.entries().end());
+    return holds(line.reshaped(a.rows(), a.cols()) == a && std::ranges::equal(line.entries(), all) && RowMatrix<T>(a.rows(), a.cols(), all) == a &&
+                     a.reshaped(a.rows() + 1, a.cols() + 1) == RowMatrix<T>{} && a.plus(RowMatrix<T>(a.rows() + 1, a.cols())) == RowMatrix<T>{},
+                 "another shape");
+}
+
 template <class T>
 auto entries(const Sides& sides, std::uint64_t seed) -> fuzz::Verdict {
     fuzz::Source source(seed);
@@ -109,6 +131,8 @@ auto main() -> int {
     return fuzz::Suite("fuzz: nimblecas.dense_matrix", 400)
         .law("RowMatrix::operator() times identity transposed adjoint finite", ring<double>, sides, seeds)
         .law("RowMatrix times identity transposed adjoint finite, complex", ring<std::complex<double>>, sides, seeds)
+        .law("RowMatrix plus scaled reshaped", space<double>, sides, seeds)
+        .law("RowMatrix plus scaled reshaped, complex", space<std::complex<double>>, sides, seeds)
         .law("RowMatrix from_rows rows cols row column at set entries", entries<double>, sides, seeds)
         .law("RowMatrix from_rows rows cols row column at set entries, complex", entries<std::complex<double>>, sides, seeds)
         .law("RowMatrix of any shape", any_shape, lengths, lengths)

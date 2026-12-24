@@ -35,16 +35,16 @@ auto solve_columns(const RealMatrix& phi, const RealMatrix& target)
     -> std::optional<std::vector<double>> {
     // Columns scaled to unit length, so that the rank test does not depend on units.
     auto scaled_phi = phi;
-    std::vector<double> length(phi.cols, 0.0);
-    for (std::size_t j = 0; j < phi.cols; ++j) {
-        for (std::size_t i = 0; i < phi.rows; ++i) {
+    std::vector<double> length(phi.cols(), 0.0);
+    for (std::size_t j = 0; j < phi.cols(); ++j) {
+        for (std::size_t i = 0; i < phi.rows(); ++i) {
             length[j] = std::hypot(length[j], phi.at(i, j));
         }
         if (!(length[j] > 0.0)) {
             return std::nullopt;
         }
-        for (std::size_t i = 0; i < phi.rows; ++i) {
-            scaled_phi.ref(i, j) /= length[j];
+        for (std::size_t i = 0; i < phi.rows(); ++i) {
+            scaled_phi(i, j) /= length[j];
         }
     }
     auto x = least_squares(scaled_phi, target);
@@ -52,7 +52,7 @@ auto solve_columns(const RealMatrix& phi, const RealMatrix& target)
         return std::nullopt;
     }
     std::vector<double> out;
-    for (std::size_t j = 0; j < phi.cols; ++j) {
+    for (std::size_t j = 0; j < phi.cols(); ++j) {
         out.push_back(x->at(j, 0) / length[j]);
     }
     return out;
@@ -89,14 +89,14 @@ auto errors(std::span<const double> u, std::span<const double> y, const Orders& 
         out.e[k] = y.subspan(k).front() - predicted;
         std::size_t i = 0;
         for (const double v : row) {
-            out.psi.ref(k, i++) = v;
+            out.psi(k, i++) = v;
         }
         // psi_k = phi_k - c1 psi_(k-1) - ...
         std::size_t back = 1;
         for (const double cj : c) {
             if (back <= k) {
                 for (std::size_t j = 0; j < count; ++j) {
-                    out.psi.ref(k, j) -= cj * out.psi.at(k - back, j);
+                    out.psi(k, j) -= cj * out.psi.at(k - back, j);
                 }
             }
             ++back;
@@ -121,10 +121,10 @@ auto invertible(std::span<const double> c) -> bool {
     auto companion = lti::zeros(c.size(), c.size());
     std::size_t j = 0;
     for (const double v : c) {
-        companion.ref(0, j++) = -v;
+        companion(0, j++) = -v;
     }
     for (std::size_t i = 1; i < c.size(); ++i) {
-        companion.ref(i, i - 1) = 1.0;
+        companion(i, i - 1) = 1.0;
     }
     const auto e = lti::eigenvalues(companion);
     return e && std::ranges::all_of(*e, [](Complex z) { return std::abs(z) < 0.999; });
@@ -145,7 +145,7 @@ auto identify(std::span<const double> u, std::span<const double> y, const Orders
     const auto base = errors(u, y, plain, zero_theta);
     auto target = lti::zeros(rows, 1);
     for (std::size_t k = 0; k < rows; ++k) {
-        target.ref(k, 0) = y.subspan(skip + k).front();
+        target(k, 0) = y.subspan(skip + k).front();
     }
     auto theta = solve_columns(part(base.psi, skip, 0, rows, o.na + o.nb), target);
     if (!theta) {
@@ -159,7 +159,7 @@ auto identify(std::span<const double> u, std::span<const double> y, const Orders
         for (int it = 0; it < 100; ++it) {
             auto rhs = lti::zeros(rows, 1);
             for (std::size_t k = 0; k < rows; ++k) {
-                rhs.ref(k, 0) = now.e.at(skip + k);
+                rhs(k, 0) = now.e.at(skip + k);
             }
             const auto step = solve_columns(part(now.psi, skip, 0, rows, count), rhs);
             if (!step) {
@@ -200,29 +200,29 @@ auto identify(std::span<const double> u, std::span<const double> y, const Orders
 
 // Orthonormalizes the rows of m in order: m = l q, l lower triangular. Returns l.
 auto lower_factor(RealMatrix m) -> RealMatrix {
-    auto l = lti::zeros(m.rows, m.rows);
+    auto l = lti::zeros(m.rows(), m.rows());
     double size = norm(m);
-    for (std::size_t i = 0; i < m.rows; ++i) {
+    for (std::size_t i = 0; i < m.rows(); ++i) {
         for (int twice = 0; twice < 2; ++twice) {
             for (std::size_t k = 0; k < i; ++k) {
                 double dot = 0.0;
-                for (std::size_t j = 0; j < m.cols; ++j) {
+                for (std::size_t j = 0; j < m.cols(); ++j) {
                     dot += m.at(i, j) * m.at(k, j);
                 }
-                for (std::size_t j = 0; j < m.cols; ++j) {
-                    m.ref(i, j) -= dot * m.at(k, j);
+                for (std::size_t j = 0; j < m.cols(); ++j) {
+                    m(i, j) -= dot * m.at(k, j);
                 }
-                l.ref(i, k) += dot;
+                l(i, k) += dot;
             }
         }
         double length = 0.0;
-        for (std::size_t j = 0; j < m.cols; ++j) {
+        for (std::size_t j = 0; j < m.cols(); ++j) {
             length = std::hypot(length, m.at(i, j));
         }
         const bool fresh = length > 1e-12 * size;
-        l.ref(i, i) = fresh ? length : 0.0;
-        for (std::size_t j = 0; j < m.cols; ++j) {
-            m.ref(i, j) = fresh ? m.at(i, j) / length : 0.0;
+        l(i, i) = fresh ? length : 0.0;
+        for (std::size_t j = 0; j < m.cols(); ++j) {
+            m(i, j) = fresh ? m.at(i, j) / length : 0.0;
         }
     }
     return l;
@@ -242,12 +242,12 @@ auto armax(std::span<const double> u, std::span<const double> y, std::size_t na,
 
 auto subspace_identify(const RealMatrix& u, const RealMatrix& y, std::size_t order,
                        std::size_t block_rows, double dt) -> Result<SubspaceModel> {
-    const std::size_t samples = u.rows;
-    const std::size_t m = u.cols;
-    const std::size_t p = y.cols;
+    const std::size_t samples = u.rows();
+    const std::size_t m = u.cols();
+    const std::size_t p = y.cols();
     const std::size_t s = block_rows;
     if (m == 0 || p == 0 || m > 8 || p > 8 || order == 0 || s <= order || s > 50 || !(dt > 0.0) ||
-        !std::isfinite(dt) || y.rows != samples || !good(u, samples, m) || !good(y, samples, p) ||
+        !std::isfinite(dt) || y.rows() != samples || !good(u, samples, m) || !good(y, samples, p) ||
         samples < 2 * s + 2 * s * (m + p) || samples > 20000) {
         return fail<SubspaceModel>();
     }
@@ -259,12 +259,12 @@ auto subspace_identify(const RealMatrix& u, const RealMatrix& y, std::size_t ord
     for (std::size_t c = 0; c < columns; ++c) {
         for (std::size_t i = 0; i < s; ++i) {
             for (std::size_t j = 0; j < m; ++j) {
-                h.ref(i * m + j, c) = u.at(s + i + c, j);
-                h.ref(uf + i * m + j, c) = u.at(i + c, j);
+                h(i * m + j, c) = u.at(s + i + c, j);
+                h(uf + i * m + j, c) = u.at(i + c, j);
             }
             for (std::size_t j = 0; j < p; ++j) {
-                h.ref(uf + s * m + i * p + j, c) = y.at(i + c, j);
-                h.ref(uf + past + i * p + j, c) = y.at(s + i + c, j);
+                h(uf + s * m + i * p + j, c) = y.at(i + c, j);
+                h(uf + past + i * p + j, c) = y.at(s + i + c, j);
             }
         }
     }
@@ -280,7 +280,7 @@ auto subspace_identify(const RealMatrix& u, const RealMatrix& y, std::size_t ord
     for (std::size_t j = 0; j < order; ++j) {
         const double root = std::sqrt(d->s.at(j));
         for (std::size_t i = 0; i < s * p; ++i) {
-            observer.ref(i, j) *= root;
+            observer(i, j) *= root;
         }
     }
     const auto c = part(observer, 0, 0, p, order);
@@ -295,28 +295,28 @@ auto subspace_identify(const RealMatrix& u, const RealMatrix& y, std::size_t ord
     for (std::size_t q = 0; q < order + order * m; ++q) {
         auto x = lti::zeros(order, 1);
         if (q < order) {
-            x.ref(q, 0) = 1.0;
+            x(q, 0) = 1.0;
         }
         for (std::size_t k = 0; k < samples; ++k) {
             const auto out = mm(c, x);
             for (std::size_t i = 0; i < p; ++i) {
-                phi.ref(k * p + i, q) = out.at(i, 0);
+                phi(k * p + i, q) = out.at(i, 0);
             }
             x = mm(*a, x);
             if (q >= order) {
                 const std::size_t which = q - order;
-                x.ref(which / m, 0) += u.at(k, which % m);
+                x(which / m, 0) += u.at(k, which % m);
             }
         }
     }
     for (std::size_t k = 0; k < samples; ++k) {
         for (std::size_t i = 0; i < p; ++i) {
             for (std::size_t j = 0; j < m; ++j) {
-                phi.ref(k * p + i, order + order * m + i * m + j) = u.at(k, j);
+                phi(k * p + i, order + order * m + i * m + j) = u.at(k, j);
             }
         }
     }
-    const RealMatrix target{.rows = samples * p, .cols = 1, .values = y.values};
+    const RealMatrix target = y.reshaped(samples * p, 1);
     const auto solved = solve_columns(phi, target);
     if (!solved) {
         return fail<SubspaceModel>(MathError::not_converged);
@@ -324,8 +324,8 @@ auto subspace_identify(const RealMatrix& u, const RealMatrix& y, std::size_t ord
     auto b = lti::zeros(order, m);
     auto through = lti::zeros(p, m);
     const auto found = std::span<const double>(*solved);
-    std::ranges::copy(found.subspan(order, order * m), b.values.begin());
-    std::ranges::copy(found.subspan(order + order * m), through.values.begin());
+    std::ranges::copy(found.subspan(order, order * m), b.entries().begin());
+    std::ranges::copy(found.subspan(order + order * m), through.entries().begin());
     auto system = lti::make_state_space(*a, std::move(b), c, std::move(through), dt);
     if (!system) {
         return fail<SubspaceModel>(system.error());
@@ -370,15 +370,15 @@ auto fit_frequency_response(std::span<const double> omegas, std::span<const Comp
                 if (k < den_degree) {
                     line.at(num_degree + 1 + k) = -*h * power;
                 } else {
-                    target.ref(row, 0) = (*h * power).real() * *factor;
-                    target.ref(row + 1, 0) = (*h * power).imag() * *factor;
+                    target(row, 0) = (*h * power).real() * *factor;
+                    target(row + 1, 0) = (*h * power).imag() * *factor;
                 }
                 power *= s;
             }
             std::size_t j = 0;
             for (const Complex& z : line) {
-                phi.ref(row, j) = z.real() * *factor;
-                phi.ref(row + 1, j) = z.imag() * *factor;
+                phi(row, j) = z.real() * *factor;
+                phi(row + 1, j) = z.imag() * *factor;
                 ++j;
             }
             row += 2;

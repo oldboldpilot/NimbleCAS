@@ -20,9 +20,9 @@ auto fail(MathError e = MathError::domain_error) -> Result<T> {
     return make_error<T>(e);
 }
 
-auto times(const RealMatrix& a, const RealMatrix& b) -> RealMatrix { return detail::mul(a, b); }
+auto times(const RealMatrix& a, const RealMatrix& b) -> RealMatrix { return a.times(b); }
 auto plus(const RealMatrix& a, const RealMatrix& b, double f = 1.0) -> RealMatrix {
-    return detail::sum(a, b, f);
+    return a.plus(b, f);
 }
 
 auto finite_system(StateSpace s) -> Result<StateSpace> {
@@ -38,7 +38,7 @@ auto finite_reduction(Reduction r) -> Result<Reduction> {
     }
     return r;
 }
-auto t(const RealMatrix& a) -> RealMatrix { return detail::flipped(a); }
+auto t(const RealMatrix& a) -> RealMatrix { return a.transposed(); }
 
 auto steps_of(double delay, double step) -> std::optional<std::size_t> {
     const double k = std::round(delay / step);
@@ -62,12 +62,12 @@ auto standard_response(const StateSpace& s, std::span<const double> at, Signal s
         return fail<Response>();
     }
     if (signal == Signal::impulse && s.dt == 0.0 &&
-        std::ranges::any_of(s.d.values, [](double v) { return v != 0.0; })) {
+        std::ranges::any_of(s.d.entries(), [](double v) { return v != 0.0; })) {
         return fail<Response>();  // the response has a Dirac term
     }
-    const std::size_t n = s.a.rows;
-    const std::size_t p = s.c.rows;
-    const std::size_t m = s.b.cols;
+    const std::size_t n = s.a.rows();
+    const std::size_t p = s.c.rows();
+    const std::size_t m = s.b.cols();
     Response out{.times = {at.begin(), at.end()}, .outputs = zeros(at.size(), p * m)};
     for (std::size_t j = 0; j < m; ++j) {
         const auto bj = block(s.b, 0, j, n, 1);
@@ -79,7 +79,7 @@ auto standard_response(const StateSpace& s, std::span<const double> at, Signal s
             put(big, 0, n, bj);
         }
         if (extra == 2) {
-            big.ref(n, n + 1) = 1.0;
+            big(n, n + 1) = 1.0;
         }
         for (std::size_t i = 0; i < p; ++i) {
             const double delay = channel_delay(s, i, j);
@@ -94,7 +94,7 @@ auto standard_response(const StateSpace& s, std::span<const double> at, Signal s
                         continue;
                     }
                     auto scaled = big;
-                    for (double& v : scaled.values) {
+                    for (double& v : scaled.entries()) {
                         v *= now;
                     }
                     const auto phi = expm(scaled);
@@ -138,7 +138,7 @@ auto standard_response(const StateSpace& s, std::span<const double> at, Signal s
                 if (!std::isfinite(y)) {
                     return fail<Response>(MathError::overflow);
                 }
-                out.outputs.ref(k, i * m + j) = y;
+                out.outputs(k, i * m + j) = y;
             }
         }
     }
@@ -169,24 +169,24 @@ auto kronecker_solve(std::size_t rows, std::size_t cols,
         for (std::size_t j = 0; j < cols; ++j) {
             for (std::size_t k = 0; k < rows; ++k) {
                 for (std::size_t l = 0; l < cols; ++l) {
-                    big.ref(i * cols + j, k * cols + l) = m(i, j, k, l);
+                    big(i * cols + j, k * cols + l) = m(i, j, k, l);
                 }
             }
         }
     }
-    auto x = solve(big, {.rows = size, .cols = 1, .values = right.values});
+    auto x = solve(big, right.reshaped(size, 1));
     if (!x) {
         return x;
     }
-    return RealMatrix{.rows = rows, .cols = cols, .values = std::move(x->values)};
+    return x->reshaped(rows, cols);
 }
 
 auto symmetrized(RealMatrix x) -> RealMatrix {
-    for (std::size_t i = 0; i < x.rows; ++i) {
-        for (std::size_t j = i + 1; j < x.cols; ++j) {
+    for (std::size_t i = 0; i < x.rows(); ++i) {
+        for (std::size_t j = i + 1; j < x.cols(); ++j) {
             const double v = 0.5 * (x.at(i, j) + x.at(j, i));
-            x.ref(i, j) = v;
-            x.ref(j, i) = v;
+            x(i, j) = v;
+            x(j, i) = v;
         }
     }
     return x;
@@ -195,7 +195,7 @@ auto symmetrized(RealMatrix x) -> RealMatrix {
 using Svd = SingularValues;
 
 auto decompose(const RealMatrix& a) -> Result<Svd> {
-    if (!std::ranges::all_of(a.values, [](double v) { return std::isfinite(v); })) {
+    if (!a.finite()) {
         return make_error<Svd>(MathError::overflow);
     }
     return thin_svd(a);
@@ -208,9 +208,9 @@ auto root_of(const RealMatrix& w) -> Result<RealMatrix> {
         return fail<RealMatrix>(d.error());
     }
     auto l = d->u;
-    for (std::size_t i = 0; i < l.rows; ++i) {
-        for (std::size_t j = 0; j < l.cols; ++j) {
-            l.ref(i, j) *= std::sqrt(d->s[j]);
+    for (std::size_t i = 0; i < l.rows(); ++i) {
+        for (std::size_t j = 0; j < l.cols(); ++j) {
+            l(i, j) *= std::sqrt(d->s[j]);
         }
     }
     return l;
@@ -265,27 +265,27 @@ auto balanced_form(const StateSpace& given) -> Result<Balancing> {
     while (n < sigma.size() && sigma[n] > 1e-7 * sigma.front() && sigma[n] > 0.0) {
         ++n;
     }
-    auto tr = times(f->lc, block(f->cross.v, 0, 0, f->cross.v.rows, n));
-    auto ti = times(t(block(f->cross.u, 0, 0, f->cross.u.rows, n)), t(f->lo));
+    auto tr = times(f->lc, block(f->cross.v, 0, 0, f->cross.v.rows(), n));
+    auto ti = times(t(block(f->cross.u, 0, 0, f->cross.u.rows(), n)), t(f->lo));
     for (std::size_t j = 0; j < n; ++j) {
         const double k = 1.0 / std::sqrt(sigma[j]);
-        for (std::size_t i = 0; i < tr.rows; ++i) {
-            tr.ref(i, j) *= k;
+        for (std::size_t i = 0; i < tr.rows(); ++i) {
+            tr(i, j) *= k;
         }
-        for (std::size_t i = 0; i < ti.cols; ++i) {
-            ti.ref(j, i) *= k;
+        for (std::size_t i = 0; i < ti.cols(); ++i) {
+            ti(j, i) *= k;
         }
     }
     Balancing out{.system = s, .sigma = {sigma.begin(), sigma.begin() + static_cast<std::ptrdiff_t>(n)}};
     out.system.a = times(ti, times(s.a, tr));
     out.system.b = times(ti, s.b);
     out.system.c = times(s.c, tr);
-    out.sigma.resize(given.a.rows, 0.0);
+    out.sigma.resize(given.a.rows(), 0.0);
     return out;
 }
 
 auto check_order(const Balancing& b, std::size_t order) -> bool {
-    const std::size_t n = b.system.a.rows;
+    const std::size_t n = b.system.a.rows();
     return order <= n && (order == 0 || order == n || b.sigma.at(order - 1) > b.sigma.at(order) * (1.0 + 1e-6));
 }
 
@@ -322,10 +322,10 @@ auto ramp_response(const StateSpace& s, std::span<const double> at) -> Result<Re
 
 auto simulate(const StateSpace& s, const RealMatrix& u, double step, std::span<const double> x0,
               Hold hold) -> Result<Response> {
-    const std::size_t n = s.a.rows;
-    const std::size_t m = s.b.cols;
-    const std::size_t p = s.c.rows;
-    if (!validate(s) || u.cols != m || u.values.size() != u.rows * u.cols || u.rows == 0 ||
+    const std::size_t n = s.a.rows();
+    const std::size_t m = s.b.cols();
+    const std::size_t p = s.c.rows();
+    if (!validate(s) || u.cols() != m || u.rows() == 0 ||
         !(step > 0.0) || !std::isfinite(step) || (!x0.empty() && x0.size() != n) ||
         (s.dt > 0.0 && std::abs(step - s.dt) > 1e-9 * s.dt)) {
         return fail<Response>();
@@ -355,15 +355,15 @@ auto simulate(const StateSpace& s, const RealMatrix& u, double step, std::span<c
         auto big = zeros(n + (first ? 2 * m : m), n + (first ? 2 * m : m));
         for (std::size_t i = 0; i < n; ++i) {
             for (std::size_t j = 0; j < n; ++j) {
-                big.ref(i, j) = s.a.at(i, j) * step;
+                big(i, j) = s.a.at(i, j) * step;
             }
             for (std::size_t j = 0; j < m; ++j) {
-                big.ref(i, n + j) = s.b.at(i, j) * step;
+                big(i, n + j) = s.b.at(i, j) * step;
             }
         }
         if (first) {
             for (std::size_t j = 0; j < m; ++j) {
-                big.ref(n + j, n + m + j) = 1.0;
+                big(n + j, n + m + j) = 1.0;
             }
         }
         const auto e = expm(big);
@@ -377,38 +377,38 @@ auto simulate(const StateSpace& s, const RealMatrix& u, double step, std::span<c
             now = plus(now, next, -1.0);
         }
     }
-    Response out{.times = {}, .outputs = zeros(u.rows, p)};
+    Response out{.times = {}, .outputs = zeros(u.rows(), p)};
     auto x = zeros(n, 1);
     if (!x0.empty()) {
-        x.values.assign(x0.begin(), x0.end());
+        std::ranges::copy(x0, x.entries().begin());
     }
     const auto input = [&](std::size_t k) {
         auto v = zeros(m, 1);
         for (std::size_t j = 0; j < m; ++j) {
-            if (k >= in_lag[j] && k - in_lag[j] < u.rows) {
-                v.ref(j, 0) = u.at(k - in_lag[j], j);
+            if (k >= in_lag[j] && k - in_lag[j] < u.rows()) {
+                v(j, 0) = u.at(k - in_lag[j], j);
             }
         }
         return v;
     };
     std::vector<std::vector<double>> raw;
-    for (std::size_t k = 0; k < u.rows; ++k) {
+    for (std::size_t k = 0; k < u.rows(); ++k) {
         out.times.push_back(static_cast<double>(k) * step);
         const auto uk = input(k);
         const auto y = add(times(s.c, x), times(s.d, uk));
         if (!y) {
             return fail<Response>(y.error());
         }
-        raw.push_back(y->values);
+        raw.push_back(y->column(0));
         const auto advanced = add(times(phi, x), plus(times(now, uk), times(next, input(k + 1))));
         if (!advanced) {
             return fail<Response>(advanced.error());
         }
         x = *advanced;
     }
-    for (std::size_t k = 0; k < u.rows; ++k) {
+    for (std::size_t k = 0; k < u.rows(); ++k) {
         for (std::size_t i = 0; i < p; ++i) {
-            out.outputs.ref(k, i) = k >= out_lag[i] ? raw[k - out_lag[i]][i] : 0.0;
+            out.outputs(k, i) = k >= out_lag[i] ? raw[k - out_lag[i]][i] : 0.0;
         }
     }
     return out;
@@ -469,8 +469,8 @@ auto dc_gain(const StateSpace& s) -> Result<RealMatrix> {
     if (const auto ok = validate(s); !ok) {
         return fail<RealMatrix>(ok.error());
     }
-    const auto left = s.dt == 0.0 ? add(zeros(s.a.rows, s.a.rows), s.a, -1.0)
-                                  : add(identity(s.a.rows), s.a, -1.0);
+    const auto left = s.dt == 0.0 ? add(zeros(s.a.rows(), s.a.rows()), s.a, -1.0)
+                                  : add(identity(s.a.rows()), s.a, -1.0);
     const auto x = solve(*left, s.b);
     if (!x) {
         return fail<RealMatrix>(x.error());
@@ -479,11 +479,10 @@ auto dc_gain(const StateSpace& s) -> Result<RealMatrix> {
 }
 
 auto sylvester(const RealMatrix& a, const RealMatrix& b, const RealMatrix& c) -> Result<RealMatrix> {
-    if (a.rows != a.cols || b.rows != b.cols || c.rows != a.rows || c.cols != b.rows ||
-        c.values.size() != c.rows * c.cols) {
+    if (a.rows() != a.cols() || b.rows() != b.cols() || c.rows() != a.rows() || c.cols() != b.rows()) {
         return fail<RealMatrix>();
     }
-    if (a.rows * b.rows > 1600) {
+    if (a.rows() * b.rows() > 1600) {
         return fail<RealMatrix>(MathError::not_implemented);
     }
     const auto ea = eigenvalues(a);
@@ -500,7 +499,7 @@ auto sylvester(const RealMatrix& a, const RealMatrix& b, const RealMatrix& c) ->
         }
     }
     return kronecker_solve(
-        a.rows, b.rows,
+        a.rows(), b.rows(),
         [&](std::size_t i, std::size_t j, std::size_t k, std::size_t l) {
             return (j == l ? a.at(i, k) : 0.0) + (i == k ? b.at(l, j) : 0.0);
         },
@@ -508,19 +507,19 @@ auto sylvester(const RealMatrix& a, const RealMatrix& b, const RealMatrix& c) ->
 }
 
 auto lyapunov(const RealMatrix& a, const RealMatrix& q) -> Result<RealMatrix> {
-    if (q.rows != q.cols || a.rows != q.rows) {
+    if (q.rows() != q.cols() || a.rows() != q.rows()) {
         return fail<RealMatrix>();
     }
     auto minus = q;
-    for (double& v : minus.values) {
+    for (double& v : minus.entries()) {
         v = -v;
     }
-    return sylvester(a, detail::flipped(a), minus);
+    return sylvester(a, a.transposed(), minus);
 }
 
 auto discrete_lyapunov(const RealMatrix& a, const RealMatrix& q) -> Result<RealMatrix> {
-    const std::size_t n = a.rows;
-    if (a.cols != n || q.rows != n || q.cols != n || q.values.size() != n * n) {
+    const std::size_t n = a.rows();
+    if (a.cols() != n || q.rows() != n || q.cols() != n) {
         return fail<RealMatrix>();
     }
     if (n * n > 1600) {
@@ -538,7 +537,7 @@ auto discrete_lyapunov(const RealMatrix& a, const RealMatrix& q) -> Result<RealM
         }
     }
     auto minus = q;
-    for (double& v : minus.values) {
+    for (double& v : minus.entries()) {
         v = -v;
     }
     return kronecker_solve(
@@ -579,7 +578,7 @@ auto h2_norm(const StateSpace& s) -> Result<double> {
     if (const auto ok = validate(s); !ok) {
         return fail<double>(ok.error());
     }
-    if (s.dt == 0.0 && std::ranges::any_of(s.d.values, [](double v) { return v != 0.0; })) {
+    if (s.dt == 0.0 && std::ranges::any_of(s.d.entries(), [](double v) { return v != 0.0; })) {
         return fail<double>();
     }
     const auto w = gramians(s);
@@ -591,7 +590,7 @@ auto h2_norm(const StateSpace& s) -> Result<double> {
         y = plus(y, times(s.d, t(s.d)));
     }
     double trace = 0.0;
-    for (std::size_t i = 0; i < y.rows; ++i) {
+    for (std::size_t i = 0; i < y.rows(); ++i) {
         trace += y.at(i, i);
     }
     if (!std::isfinite(trace)) {
@@ -618,7 +617,7 @@ auto hinf_norm(const StateSpace& given, double tolerance) -> Result<HinfNorm> {
         }
         s = *continuous;
     }
-    const std::size_t n = s.a.rows;
+    const std::size_t n = s.a.rows();
     const auto direct = decompose(s.d);
     if (!direct) {
         return fail<HinfNorm>(direct.error());
@@ -632,10 +631,10 @@ auto hinf_norm(const StateSpace& given, double tolerance) -> Result<HinfNorm> {
             error = g.error();
             return false;
         }
-        detail::ComplexRows rows(s.c.rows);
-        for (std::size_t i = 0; i < s.c.rows; ++i) {
-            rows[i].assign(g->begin() + static_cast<std::ptrdiff_t>(i * s.b.cols),
-                           g->begin() + static_cast<std::ptrdiff_t>((i + 1) * s.b.cols));
+        detail::ComplexRows rows(s.c.rows());
+        for (std::size_t i = 0; i < s.c.rows(); ++i) {
+            rows[i].assign(g->begin() + static_cast<std::ptrdiff_t>(i * s.b.cols()),
+                           g->begin() + static_cast<std::ptrdiff_t>((i + 1) * s.b.cols()));
         }
         const auto sigma = detail::largest_singular_value(rows);
         if (sigma > best.norm) {
@@ -663,7 +662,7 @@ auto hinf_norm(const StateSpace& given, double tolerance) -> Result<HinfNorm> {
     bool done = n == 0 || best.norm == 0.0;
     for (int round = 0; round < 60 && !done; ++round) {
         const double gamma = best.norm * (1.0 + 2.0 * tolerance);
-        const auto r = plus(plus(zeros(s.b.cols, s.b.cols), identity(s.b.cols), gamma * gamma),
+        const auto r = plus(plus(zeros(s.b.cols(), s.b.cols()), identity(s.b.cols()), gamma * gamma),
                             times(t(s.d), s.d), -1.0);
         const auto rdc = solve(r, times(t(s.d), s.c));
         const auto rbt = solve(r, t(s.b));
@@ -675,7 +674,7 @@ auto hinf_norm(const StateSpace& given, double tolerance) -> Result<HinfNorm> {
         auto h = zeros(2 * n, 2 * n);
         put(h, 0, 0, a);
         put(h, 0, n, times(s.b, *rbt));
-        const auto middle = plus(identity(s.c.rows), times(s.d, *rdt));
+        const auto middle = plus(identity(s.c.rows()), times(s.d, *rdt));
         put(h, n, 0, plus(zeros(n, n), times(t(s.c), times(middle, s.c)), -1.0));
         put(h, n, n, plus(zeros(n, n), t(a), -1.0));
         const auto found = eigenvalues(h);
@@ -714,8 +713,8 @@ auto c2d(const StateSpace& s, double dt, Discretization method, double prewarp)
         (prewarp != 0.0 && method != Discretization::tustin)) {
         return fail<StateSpace>();
     }
-    const std::size_t n = s.a.rows;
-    const std::size_t m = s.b.cols;
+    const std::size_t n = s.a.rows();
+    const std::size_t m = s.b.cols();
     auto out = s;
     out.dt = dt;
     switch (method) {
@@ -725,15 +724,15 @@ auto c2d(const StateSpace& s, double dt, Discretization method, double prewarp)
             auto big = zeros(n + (first ? 2 * m : m), n + (first ? 2 * m : m));
             for (std::size_t i = 0; i < n; ++i) {
                 for (std::size_t j = 0; j < n; ++j) {
-                    big.ref(i, j) = s.a.at(i, j) * dt;
+                    big(i, j) = s.a.at(i, j) * dt;
                 }
                 for (std::size_t j = 0; j < m; ++j) {
-                    big.ref(i, n + j) = s.b.at(i, j) * dt;
+                    big(i, n + j) = s.b.at(i, j) * dt;
                 }
             }
             if (first) {
                 for (std::size_t j = 0; j < m; ++j) {
-                    big.ref(n + j, n + m + j) = 1.0;
+                    big(n + j, n + m + j) = 1.0;
                 }
             }
             const auto e = expm(big);
@@ -757,13 +756,13 @@ auto c2d(const StateSpace& s, double dt, Discretization method, double prewarp)
             const auto left = plus(identity(n), s.a, -1.0 / *alpha);
             const auto ad = solve(left, plus(identity(n), s.a, 1.0 / *alpha));
             const auto mb = solve(left, s.b);
-            const auto cm = solve(detail::flipped(left), detail::flipped(s.c));
+            const auto cm = solve(left.transposed(), s.c.transposed());
             if (!ad || !mb || !cm) {
                 return fail<StateSpace>();
             }
             out.a = *ad;
             out.b = plus(zeros(n, m), *mb, 2.0 / *alpha);
-            out.c = detail::flipped(*cm);
+            out.c = cm->transposed();
             out.d = plus(s.d, times(s.c, *mb), 1.0 / *alpha);
             return finite_system(std::move(out));
         }
@@ -781,19 +780,19 @@ auto d2c(const StateSpace& s, double prewarp) -> Result<StateSpace> {
     if (!alpha) {
         return fail<StateSpace>();
     }
-    const std::size_t n = s.a.rows;
+    const std::size_t n = s.a.rows();
     const auto sum = plus(identity(n), s.a);
     const auto ratio = solve(sum, plus(s.a, identity(n), -1.0));
     const auto ib = solve(sum, s.b);  // (I + Ad)^-1 Bd
-    const auto ci = solve(detail::flipped(sum), detail::flipped(s.c));
+    const auto ci = solve(sum.transposed(), s.c.transposed());
     if (!ratio || !ib || !ci) {
         return fail<StateSpace>();
     }
     auto out = s;
     out.dt = 0.0;
     out.a = plus(zeros(n, n), *ratio, *alpha);
-    out.b = plus(zeros(n, s.b.cols), *ib, *alpha);  // M^-1 Bd alpha / 2 with M = (Ad + I) / 2
-    out.c = plus(zeros(s.c.rows, n), detail::flipped(*ci), 2.0);
+    out.b = plus(zeros(n, s.b.cols()), *ib, *alpha);  // M^-1 Bd alpha / 2 with M = (Ad + I) / 2
+    out.c = plus(zeros(s.c.rows(), n), ci->transposed(), 2.0);
     out.d = plus(s.d, times(s.c, *ib), -1.0);
     return finite_system(std::move(out));
 }
@@ -917,8 +916,8 @@ auto balanced_truncation(const StateSpace& s, std::size_t order) -> Result<Reduc
     }
     auto out = b->system;
     out.a = block(out.a, 0, 0, order, order);
-    out.b = block(out.b, 0, 0, order, out.b.cols);
-    out.c = block(out.c, 0, 0, out.c.rows, order);
+    out.b = block(out.b, 0, 0, order, out.b.cols());
+    out.c = block(out.c, 0, 0, out.c.rows(), order);
     return finite_reduction({.system = std::move(out), .hankel = b->sigma,
                              .error_bound = tail_bound(b->sigma, order)});
 }
@@ -932,30 +931,30 @@ auto singular_perturbation(const StateSpace& s, std::size_t order) -> Result<Red
         return fail<Reduction>();
     }
     const auto& f = b->system;
-    const std::size_t n = f.a.rows;
+    const std::size_t n = f.a.rows();
     const std::size_t k = n - order;
     auto a22 = block(f.a, order, order, k, k);
     if (f.dt > 0.0) {
         a22 = plus(a22, identity(k), -1.0);
     }
     const auto a12 = block(f.a, 0, order, order, k);
-    const auto c2 = block(f.c, 0, order, f.c.rows, k);
+    const auto c2 = block(f.c, 0, order, f.c.rows(), k);
     const auto x = solve(a22, block(f.a, order, 0, k, order));
-    const auto y = solve(a22, block(f.b, order, 0, k, f.b.cols));
+    const auto y = solve(a22, block(f.b, order, 0, k, f.b.cols()));
     if (!x || !y) {
         return fail<Reduction>(MathError::not_converged);
     }
     auto out = f;
     out.a = plus(block(f.a, 0, 0, order, order), times(a12, *x), -1.0);
-    out.b = plus(block(f.b, 0, 0, order, f.b.cols), times(a12, *y), -1.0);
-    out.c = plus(block(f.c, 0, 0, f.c.rows, order), times(c2, *x), -1.0);
+    out.b = plus(block(f.b, 0, 0, order, f.b.cols()), times(a12, *y), -1.0);
+    out.c = plus(block(f.c, 0, 0, f.c.rows(), order), times(c2, *x), -1.0);
     out.d = plus(f.d, times(c2, *y), -1.0);
     return finite_reduction({.system = std::move(out), .hankel = b->sigma,
                              .error_bound = tail_bound(b->sigma, order)});
 }
 
 auto hankel_reduction(const StateSpace& s, std::size_t order) -> Result<Reduction> {
-    if (!validate(s) || s.dt != 0.0 || s.b.cols != 1 || s.c.rows != 1) {
+    if (!validate(s) || s.dt != 0.0 || s.b.cols() != 1 || s.c.rows() != 1) {
         return fail<Reduction>(validate(s) ? MathError::not_implemented : MathError::domain_error);
     }
     const auto bal = balanced_form(s);
@@ -963,7 +962,7 @@ auto hankel_reduction(const StateSpace& s, std::size_t order) -> Result<Reductio
         return fail<Reduction>(bal.error());
     }
     const auto& f = bal->system;
-    const std::size_t n = f.a.rows;
+    const std::size_t n = f.a.rows();
     const auto& sigma = bal->sigma;
     if (order >= n || (order > 0 && !(sigma.at(order - 1) > sigma.at(order) * (1.0 + 1e-6))) ||
         (order + 1 < n && !(sigma.at(order) > sigma.at(order + 1) * (1.0 + 1e-6)))) {
@@ -991,12 +990,12 @@ auto hankel_reduction(const StateSpace& s, std::size_t order) -> Result<Reductio
         const double gamma = si * si - one * one;
         for (std::size_t j = 0; j < r; ++j) {
             const double sj = sigma[keep[j]];
-            a.ref(i, j) = (one * one * f.a.at(keep[j], keep[i]) + si * f.a.at(keep[i], keep[j]) * sj -
+            a(i, j) = (one * one * f.a.at(keep[j], keep[i]) + si * f.a.at(keep[i], keep[j]) * sj -
                            one * f.c.at(0, keep[i]) * u * f.b.at(keep[j], 0)) /
                           gamma;
         }
-        b.ref(i, 0) = (si * f.b.at(keep[i], 0) + one * f.c.at(0, keep[i]) * u) / gamma;
-        c.ref(0, i) = f.c.at(0, keep[i]) * si + one * u * f.b.at(keep[i], 0);
+        b(i, 0) = (si * f.b.at(keep[i], 0) + one * f.c.at(0, keep[i]) * u) / gamma;
+        c(0, i) = f.c.at(0, keep[i]) * si + one * u * f.b.at(keep[i], 0);
     }
     double d = f.d.at(0, 0) - one * u;
     // Split off the antistable part with the matrix sign function.
@@ -1015,7 +1014,7 @@ auto hankel_reduction(const StateSpace& s, std::size_t order) -> Result<Reductio
         }
     }
     auto projector = plus(identity(r), sign, -1.0);
-    for (double& v : projector.values) {
+    for (double& v : projector.entries()) {
         v *= 0.5;
     }
     const auto left = detail::range_basis(projector, 1e-8);
@@ -1043,7 +1042,7 @@ auto hankel_reduction(const StateSpace& s, std::size_t order) -> Result<Reductio
     out.a = block(*at, 0, 0, order, order);
     out.b = block(*bt, 0, 0, order, 1);
     out.c = block(ct, 0, 0, 1, order);
-    out.d = {.rows = 1, .cols = 1, .values = {d}};
+    out.d = {1, 1, {d}};
     double bound = one;
     for (std::size_t i = order + 1; i < sigma.size(); ++i) {
         bound += 2.0 * sigma[i];
@@ -1054,7 +1053,7 @@ auto hankel_reduction(const StateSpace& s, std::size_t order) -> Result<Reductio
 
 auto moments(const StateSpace& s, std::size_t count) -> Result<std::vector<double>> {
     using Values = std::vector<double>;
-    if (!validate(s) || s.dt != 0.0 || s.b.cols != 1 || s.c.rows != 1 || count > 200) {
+    if (!validate(s) || s.dt != 0.0 || s.b.cols() != 1 || s.c.rows() != 1 || count > 200) {
         return fail<Values>();
     }
     Values out;
@@ -1075,8 +1074,8 @@ auto moments(const StateSpace& s, std::size_t count) -> Result<std::vector<doubl
 }
 
 auto moment_matching(const StateSpace& s, std::size_t order) -> Result<StateSpace> {
-    const std::size_t n = s.a.rows;
-    if (!validate(s) || s.dt != 0.0 || s.b.cols != 1 || s.c.rows != 1 || order > n) {
+    const std::size_t n = s.a.rows();
+    if (!validate(s) || s.dt != 0.0 || s.b.cols() != 1 || s.c.rows() != 1 || order > n) {
         return fail<StateSpace>();
     }
     auto basis = zeros(n, order);
@@ -1090,7 +1089,7 @@ auto moment_matching(const StateSpace& s, std::size_t order) -> Result<StateSpac
         for (int twice = 0; twice < 2; ++twice) {
             for (std::size_t j = 0; j < k; ++j) {
                 const auto q = block(basis, 0, j, n, 1);
-                v = plus(v, q, -times(detail::flipped(q), v).at(0, 0));
+                v = plus(v, q, -times(q.transposed(), v).at(0, 0));
             }
         }
         const double size = frobenius(v);
@@ -1098,7 +1097,7 @@ auto moment_matching(const StateSpace& s, std::size_t order) -> Result<StateSpac
             return fail<StateSpace>();  // fewer independent moments than asked for
         }
         for (std::size_t i = 0; i < n; ++i) {
-            basis.ref(i, k) = v.at(i, 0) / size;
+            basis(i, k) = v.at(i, 0) / size;
         }
         const auto w = solve(s.a, block(basis, 0, k, n, 1));
         if (!w) {
@@ -1110,9 +1109,9 @@ auto moment_matching(const StateSpace& s, std::size_t order) -> Result<StateSpac
     if (!inverse_v) {
         return fail<StateSpace>(inverse_v.error());
     }
-    const auto e = times(detail::flipped(basis), *inverse_v);
+    const auto e = times(basis.transposed(), *inverse_v);
     const auto a = solve(e, identity(order));
-    const auto b = solve(e, times(detail::flipped(basis), *next));
+    const auto b = solve(e, times(basis.transposed(), *next));
     if (!a || !b) {
         return fail<StateSpace>();
     }

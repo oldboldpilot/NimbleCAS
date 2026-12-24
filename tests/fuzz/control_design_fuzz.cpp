@@ -41,7 +41,7 @@ struct Random {
 
 auto random_matrix(Random& r, std::size_t rows, std::size_t cols) -> RealMatrix {
     auto m = lti::zeros(rows, cols);
-    for (double& v : m.values) {
+    for (double& v : m.entries()) {
         v = r.value();
     }
     return m;
@@ -53,7 +53,7 @@ auto mul(const RealMatrix& a, const RealMatrix& b) -> RealMatrix {
 
 auto plus(const RealMatrix& a, const RealMatrix& b, double f = 1.0) -> RealMatrix {
     auto out = a;
-    std::ranges::transform(a.values, b.values, out.values.begin(),
+    std::ranges::transform(a.entries(), b.entries(), out.entries().begin(),
                            [f](double x, double y) { return x + f * y; });
     return out;
 }
@@ -62,7 +62,7 @@ auto tr(const RealMatrix& a) -> RealMatrix { return lti::transpose(a).value(); }
 
 auto size_of(const RealMatrix& a) -> double {
     double sum = 0.0;
-    for (const double v : a.values) {
+    for (const double v : a.entries()) {
         sum = std::hypot(sum, v);
     }
     return sum;
@@ -73,7 +73,7 @@ auto positive_matrix(Random& r, std::size_t n, double shift) -> RealMatrix {
     const auto b = random_matrix(r, n, n);
     auto out = mul(b, tr(b));
     for (std::size_t i = 0; i < n; ++i) {
-        out.ref(i, i) += shift;
+        out(i, i) += shift;
     }
     return out;
 }
@@ -111,7 +111,7 @@ auto lq(Random& r, double dt = 0.0) -> Lq {
            .system = {}};
     if (r.below(2) == 0) {
         // s = c' d with q = c' c + ..., which keeps q - s r^-1 s' positive.
-        for (double& v : out.s.values) {
+        for (double& v : out.s.entries()) {
             v = 0.05 * r.value();
         }
     }
@@ -309,7 +309,7 @@ auto lqr_law(std::int64_t seed) -> Verdict {
     }
     // The cost of any other stabilizing gain is not smaller: x(0)' s x(0) with s from Lyapunov.
     auto other = best->gain;
-    for (double& v : other.values) {
+    for (double& v : other.entries()) {
         v += 0.01 * r.value();
     }
     const auto closed = plus(p.a, mul(p.b, other), -1.0);
@@ -319,9 +319,9 @@ auto lqr_law(std::int64_t seed) -> Verdict {
     if (!s || (dt > 0.0 ? radius(closed) >= 0.999 : top_real(closed) >= -1e-3)) {
         return fuzz::skip();
     }
-    const auto x = random_matrix(r, p.a.rows, 1);
-    const double mine = mul(tr(x), mul(best->x, x)).values.front();
-    const double theirs = mul(tr(x), mul(*s, x)).values.front();
+    const auto x = random_matrix(r, p.a.rows(), 1);
+    const double mine = mul(tr(x), mul(best->x, x)).entries().front();
+    const double theirs = mul(tr(x), mul(*s, x)).entries().front();
     return holds(mine <= theirs * (1.0 + 1e-7) + 1e-9, "a cheaper gain");
 }
 
@@ -379,21 +379,21 @@ auto lqi_law(std::int64_t seed) -> Verdict {
             } else {
                 v = dt > 0.0 ? 1.0 : 0.0;
             }
-            a.ref(i, j) = v;
+            a(i, j) = v;
         }
     }
     auto b = lti::zeros(n + 1, 1);
-    b.ref(n, 0) = dt > 0.0 ? dt : 1.0;
+    b(n, 0) = dt > 0.0 ? dt : 1.0;
     auto c = lti::zeros(1, n + 1);
     for (std::size_t j = 0; j < n; ++j) {
-        c.ref(0, j) = p.c.at(0, j);
+        c(0, j) = p.c.at(0, j);
     }
     const auto loop = lti::make_state_space(a, b, c, lti::zeros(1, 1), dt).value();
     const auto gain = lti::dc_gain(loop);
     if (!gain) {
         return "the loop is not stable";
     }
-    return holds(std::abs(gain->values.front() - 1.0) <= 1e-6, "no integral action");
+    return holds(std::abs(gain->entries().front() - 1.0) <= 1e-6, "no integral action");
 }
 
 auto lqg_law(std::int64_t seed) -> Verdict {
@@ -425,14 +425,14 @@ auto generalized(Random& r) -> GeneralizedPlant {
                        .d12 = lti::zeros(n + 1, 1),
                        .d21 = lti::zeros(1, n + 1)};
     for (std::size_t i = 0; i < n; ++i) {
-        p.b1.ref(i, i) = 1.0;
-        p.c1.ref(i, i) = 1.0;
+        p.b1(i, i) = 1.0;
+        p.c1(i, i) = 1.0;
     }
-    p.d12.ref(n, 0) = 1.0;
-    p.d21.ref(0, n) = 1.0;
+    p.d12(n, 0) = 1.0;
+    p.d21(0, n) = 1.0;
     if (r.below(2) == 0) {  // cross terms
-        p.d12.ref(0, 0) = 0.5;
-        p.d21.ref(0, 0) = 0.5;
+        p.d12(0, 0) = 0.5;
+        p.d21(0, 0) = 0.5;
     }
     return p;
 }
@@ -444,14 +444,14 @@ auto sampled_peak(const StateSpace& s) -> double {
         const double w = k == -40 ? 0.0 : std::pow(10.0, k / 10.0);
         const auto g = lti::frequency_response(s, w);
         if (g) {
-            RealMatrix real = lti::zeros(2 * s.c.rows, 2 * s.b.cols);
-            for (std::size_t i = 0; i < s.c.rows; ++i) {
-                for (std::size_t j = 0; j < s.b.cols; ++j) {
-                    const Complex z = g->at(i * s.b.cols + j);
-                    real.ref(i, j) = z.real();
-                    real.ref(i + s.c.rows, j + s.b.cols) = z.real();
-                    real.ref(i + s.c.rows, j) = z.imag();
-                    real.ref(i, j + s.b.cols) = -z.imag();
+            RealMatrix real = lti::zeros(2 * s.c.rows(), 2 * s.b.cols());
+            for (std::size_t i = 0; i < s.c.rows(); ++i) {
+                for (std::size_t j = 0; j < s.b.cols(); ++j) {
+                    const Complex z = g->at(i * s.b.cols() + j);
+                    real(i, j) = z.real();
+                    real(i + s.c.rows(), j + s.b.cols()) = z.real();
+                    real(i + s.c.rows(), j) = z.imag();
+                    real(i, j + s.b.cols()) = -z.imag();
                 }
             }
             peak = std::max(peak, lti::thin_svd(real).value().s.front());
@@ -476,16 +476,16 @@ auto h2_synthesis_law(std::int64_t seed) -> Verdict {
     }
     // Another controller does not do better: scale the gain of this one.
     auto other = s->closed_loop;
-    const std::size_t n = p.a.rows;
+    const std::size_t n = p.a.rows();
     const double f = 1.0 + 0.01 * (r.below(2) == 0 ? 1.0 : -1.0);
     for (std::size_t i = 0; i < n; ++i) {
-        for (std::size_t j = 0; j < s->controller.c.cols; ++j) {
-            other.a.ref(i, n + j) *= f;
+        for (std::size_t j = 0; j < s->controller.c.cols(); ++j) {
+            other.a(i, n + j) *= f;
         }
     }
-    for (std::size_t i = 0; i < other.c.rows; ++i) {
-        for (std::size_t j = 0; j < s->controller.c.cols; ++j) {
-            other.c.ref(i, n + j) *= f;
+    for (std::size_t i = 0; i < other.c.rows(); ++i) {
+        for (std::size_t j = 0; j < s->controller.c.cols(); ++j) {
+            other.c(i, n + j) *= f;
         }
     }
     const auto worse = lti::h2_norm(other);
@@ -684,21 +684,21 @@ auto smith_predictor_law(std::int64_t seed) -> Verdict {
 auto scaled_qp_law(std::int64_t seed) -> Verdict {
     Random r(seed);
     const std::size_t n = r.size(1, 4);
-    QuadraticProgram p{.h = positive_matrix(r, n, 0.25), .f = random_matrix(r, n, 1).values,
+    QuadraticProgram p{.h = positive_matrix(r, n, 0.25), .f = random_matrix(r, n, 1).column(0),
                        .g = {}, .bound = {}, .e = {}, .value = {}};
     const auto inside = random_matrix(r, n, 1);
     const std::size_t mi = r.size(1, 6);
     p.g = random_matrix(r, mi, n);
-    p.bound = mul(p.g, inside).values;
+    p.bound = mul(p.g, inside).column(0);
     for (double& v : p.bound) {
         v += static_cast<double>(r.integer(0, 3)) / 2.0 + 0.01;
     }
     if (r.below(3) == 0) {
         // The same limit a second time, in other units.
-        for (std::size_t j = 0; j < n; ++j) {
-            p.g.values.push_back(3.0 * p.g.at(0, j));
-        }
-        ++p.g.rows;
+        const auto one = p.g;
+        p.g = RealMatrix(mi + 1, n);
+        std::ranges::copy(one.entries(), p.g.entries().begin());
+        std::ranges::copy(one.scaled(3.0).row(0), p.g.row(mi).begin());
         p.bound.push_back(3.0 * p.bound.front());
     }
     const auto unit = [&r] {
@@ -711,14 +711,14 @@ auto scaled_qp_law(std::int64_t seed) -> Verdict {
     auto q = p;
     for (std::size_t i = 0; i < n; ++i) {
         for (std::size_t j = 0; j < n; ++j) {
-            q.h.ref(i, j) *= d.at(i) * d.at(j);
+            q.h(i, j) *= d.at(i) * d.at(j);
         }
         q.f.at(i) *= d.at(i);
     }
-    for (std::size_t i = 0; i < q.g.rows; ++i) {
+    for (std::size_t i = 0; i < q.g.rows(); ++i) {
         const double row = unit();
         for (std::size_t j = 0; j < n; ++j) {
-            q.g.ref(i, j) *= row * d.at(j);
+            q.g(i, j) *= row * d.at(j);
         }
         q.bound.at(i) *= row;
     }
@@ -739,30 +739,30 @@ auto scaled_qp_law(std::int64_t seed) -> Verdict {
 auto solve_qp_law(std::int64_t seed) -> Verdict {
     Random r(seed);
     const std::size_t n = r.size(1, 4);
-    QuadraticProgram p{.h = positive_matrix(r, n, 0.25), .f = random_matrix(r, n, 1).values,
+    QuadraticProgram p{.h = positive_matrix(r, n, 0.25), .f = random_matrix(r, n, 1).column(0),
                        .g = {}, .bound = {}, .e = {}, .value = {}};
     // A point that is feasible by construction.
     const auto inside = random_matrix(r, n, 1);
     const std::size_t mi = r.size(0, 6);
     if (mi > 0) {
         p.g = random_matrix(r, mi, n);
-        p.bound = mul(p.g, inside).values;
+        p.bound = mul(p.g, inside).column(0);
         for (double& v : p.bound) {
             v += static_cast<double>(r.integer(0, 3)) / 2.0 + 0.01;
         }
     }
     if (n > 1 && r.below(3) == 0) {
         p.e = random_matrix(r, 1, n);
-        p.value = mul(p.e, inside).values;
+        p.value = mul(p.e, inside).column(0);
     }
     const auto s = solve_qp(p);
     if (!s) {
         return std::format("refused: {}", to_string_view(s.error()));
     }
-    const auto x = RealMatrix{.rows = n, .cols = 1, .values = s->x};
+    const auto x = RealMatrix(n, 1, s->x);
     const auto cost = [&](const RealMatrix& v) {
-        return 0.5 * mul(tr(v), mul(p.h, v)).values.front() +
-               mul(tr(RealMatrix{.rows = n, .cols = 1, .values = p.f}), v).values.front();
+        return 0.5 * mul(tr(v), mul(p.h, v)).entries().front() +
+               mul(tr(RealMatrix(n, 1, p.f)), v).entries().front();
     };
     if (std::ranges::any_of(s->inequality_multipliers, [](double v) { return v < -1e-9; })) {
         return "negative multiplier";
@@ -772,7 +772,7 @@ auto solve_qp_law(std::int64_t seed) -> Verdict {
         const auto v = plus(x, plus(inside, x, -1.0), t);
         if (t == 0.0 && mi > 0) {
             const auto gv = mul(p.g, v);
-            if (!std::ranges::equal(gv.values, p.bound,
+            if (!std::ranges::equal(gv.entries(), p.bound,
                                     [](double a, double b) { return a <= b + 1e-6; })) {
                 return "infeasible";
             }
@@ -797,21 +797,21 @@ auto mpc_law(std::int64_t seed) -> Verdict {
     if (!best || !c || c->rank != n || size_of(best->x) > 1e4) {
         return fuzz::skip();
     }
-    const auto free = mpc(p, x.values);
+    const auto free = mpc(p, x.entries());
     if (!free) {
         return "refused";
     }
-    const double u = -mul(best->gain, x).values.front();
+    const double u = -mul(best->gain, x).entries().front();
     if (std::abs(free->input.front() - u) > 1e-5 * (1.0 + std::abs(u))) {
         return "without limits it is not the Riccati feedback";
     }
     const double limit = std::abs(u) * 0.5 + 0.1;
     p.input = {.lower = {-limit}, .upper = {limit}};
-    const auto held = mpc(p, x.values);
+    const auto held = mpc(p, x.entries());
     if (!held) {
-        return std::format("refused with limits: {} n {} h {} limit {} x {} {} a {}", to_string_view(held.error()), n, p.horizon, limit, x.values.front(), x.values.back(), size_of(model.a));
+        return std::format("refused with limits: {} n {} h {} limit {} x {} {} a {}", to_string_view(held.error()), n, p.horizon, limit, x.entries().front(), x.entries().back(), size_of(model.a));
     }
-    for (const double v : held->inputs.values) {
+    for (const double v : held->inputs.entries()) {
         if (std::abs(v) > limit + 1e-6) {
             return "a limit is broken";
         }
@@ -1175,7 +1175,7 @@ auto schedule_lqr_law(std::int64_t seed) -> Verdict {
     for (std::size_t i = 0; i < points.size(); ++i) {
         const double p = points.at(i);
         const double want = p + std::sqrt(p * p + 1);
-        if (std::abs(s->gains.at(i).values.front() - want) > 1e-8 * (1 + std::abs(want))) {
+        if (std::abs(s->gains.at(i).entries().front() - want) > 1e-8 * (1 + std::abs(want))) {
             return "gain";
         }
     }
@@ -1190,7 +1190,7 @@ auto scheduled_gain_law(double at) -> Verdict {
         return holds(!std::isfinite(at), "refused");
     }
     const double want = at <= -1 ? 3.0 : at <= 0 ? 5.0 + 2.0 * at : at <= 2 ? 5.0 - 2.0 * at : 1.0;
-    return holds(std::abs(g->values.front() - want) <= 1e-12 * 8, "interpolation");
+    return holds(std::abs(g->entries().front() - want) <= 1e-12 * 8, "interpolation");
 }
 
 struct Data {
@@ -1260,7 +1260,7 @@ auto subspace_identify_law(std::int64_t seed) -> Verdict {
     Random r(seed);
     const auto d = data(r);
     const auto column = [](const std::vector<double>& v) {
-        return RealMatrix{.rows = v.size(), .cols = 1, .values = v};
+        return RealMatrix(v.size(), 1, v);
     };
     const auto s = subspace_identify(column(d.u), column(d.y), 2, 5);
     const auto exact = arx(d.u, d.y, 2, 2);

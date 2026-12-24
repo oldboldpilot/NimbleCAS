@@ -13,12 +13,31 @@ import nimblecas.bigratpoly;
 import nimblecas.matrix;
 import nimblecas.bigmatrix;
 import nimblecas.library;
+import nimblecas.dense_matrix;
 import nimblecas.statbase;
 
 namespace nimblecas {
+template <>
+struct Conversion<nimblecas::LeastSquaresFit> {
+    static inline auto to(const nimblecas::LeastSquaresFit& x) -> Value { return Value{Record{Field{"coefficients", Conversion<std::remove_cvref_t<decltype(x.coefficients)>>::to(x.coefficients)}, Field{"unscaled_covariance", Conversion<std::remove_cvref_t<decltype(x.unscaled_covariance)>>::to(x.unscaled_covariance)}, Field{"residual_sum_squares", Conversion<std::remove_cvref_t<decltype(x.residual_sum_squares)>>::to(x.residual_sum_squares)}}}; }
+};
+template <>
+struct Conversion<nimblecas::SymmetricEigen> {
+    static inline auto to(const nimblecas::SymmetricEigen& x) -> Value { return Value{Record{Field{"values", Conversion<std::remove_cvref_t<decltype(x.values)>>::to(x.values)}, Field{"vectors", Conversion<std::remove_cvref_t<decltype(x.vectors)>>::to(x.vectors)}}}; }
+};
 }  // namespace nimblecas
 namespace nimblecas {
 static auto bind_statbase_0(nimblecas::Library& library) -> void {
+    library.add("statbase", "real_transpose", [](const RealMatrix& a0) { return real_transpose(a0); });
+    library.add("statbase", "real_product", [](const RealMatrix& a0, const RealMatrix& a1) { return real_product(a0, a1); });
+    library.add("statbase", "with_intercept", [](const RealMatrix& a0) { return with_intercept(a0); });
+    library.add("statbase", "householder_least_squares", [](const RealMatrix& a0, const std::span<const double>& a1) { return householder_least_squares(a0, a1); });
+    library.add("statbase", "spd_cholesky", [](const RealMatrix& a0) { return spd_cholesky(a0); });
+    library.add("statbase", "cholesky_solve", [](const RealMatrix& a0, const std::span<const double>& a1) { return cholesky_solve(a0, a1); });
+    library.add("statbase", "spd_solve", [](const RealMatrix& a0, const std::span<const double>& a1) { return spd_solve(a0, a1); });
+    library.add("statbase", "spd_inverse", [](const RealMatrix& a0) { return spd_inverse(a0); });
+    library.add("statbase", "spd_log_determinant", [](const RealMatrix& a0) { return spd_log_determinant(a0); });
+    library.add("statbase", "symmetric_eigen", [](const RealMatrix& a0) { return symmetric_eigen(a0); });
     library.add("statbase", "real_mean", [](const std::span<const double>& a0) { return real_mean(a0); });
     library.add("statbase", "real_variance", [](const std::span<const double>& a0, const std::size_t& a1) { return real_variance(a0, a1); });
     library.add("statbase", "real_variance", [](const std::span<const double>& a0) { return real_variance(a0); });

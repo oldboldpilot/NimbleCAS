@@ -36,6 +36,24 @@ template <>
 struct Conversion<nimblecas::PolarGrid> {
     static inline auto to(const nimblecas::PolarGrid& x) -> Value { return Value{Record{Field{"radial", Conversion<std::remove_cvref_t<decltype(x.radial)>>::to(x.radial)}, Field{"weights", Conversion<std::remove_cvref_t<decltype(x.weights)>>::to(x.weights)}, Field{"angles", Conversion<std::remove_cvref_t<decltype(x.angles)>>::to(x.angles)}}}; }
 };
+template <>
+struct Conversion<nimblecas::RationalDomain> {
+    static constexpr std::string_view name = "one of line, half_line, as text";
+    static constexpr auto table = std::to_array<std::pair<std::string_view, nimblecas::RationalDomain>>({{"line", nimblecas::RationalDomain::line}, {"half_line", nimblecas::RationalDomain::half_line}});
+    static inline auto from(const Value& v) -> std::optional<nimblecas::RationalDomain> { return enumerator_from(v, table); }
+    static inline auto to(nimblecas::RationalDomain x) -> Value { return enumerator_to(x, table); }
+};
+template <>
+struct Conversion<nimblecas::RationalGrid> {
+    static inline auto to(const nimblecas::RationalGrid& x) -> Value { return Value{Record{Field{"nodes", Conversion<std::remove_cvref_t<decltype(x.nodes)>>::to(x.nodes)}, Field{"derivative", Conversion<std::remove_cvref_t<decltype(x.derivative)>>::to(x.derivative)}}}; }
+};
+template <>
+struct Conversion<nimblecas::Weight> {
+    static constexpr std::string_view name = "one of none, hermite, laguerre, as text";
+    static constexpr auto table = std::to_array<std::pair<std::string_view, nimblecas::Weight>>({{"none", nimblecas::Weight::none}, {"hermite", nimblecas::Weight::hermite}, {"laguerre", nimblecas::Weight::laguerre}});
+    static inline auto from(const Value& v) -> std::optional<nimblecas::Weight> { return enumerator_from(v, table); }
+    static inline auto to(nimblecas::Weight x) -> Value { return enumerator_to(x, table); }
+};
 }  // namespace nimblecas
 namespace nimblecas {
 static auto bind_collocation_0(nimblecas::Library& library) -> void {
@@ -46,6 +64,15 @@ static auto bind_collocation_0(nimblecas::Library& library) -> void {
     library.add("collocation", "barycentric_weights", [](const std::span<const double>& a0) { return barycentric_weights(a0); });
     library.add("collocation", "interpolate", [](const std::span<const double>& a0, const std::span<const double>& a1, const double& a2, const std::size_t& a3) { return interpolate(a0, a1, a2, a3); });
     library.add("collocation", "interpolate", [](const std::span<const double>& a0, const std::span<const double>& a1, const double& a2) { return interpolate(a0, a1, a2); });
+    library.add("collocation", "differentiation_matrix", [](const std::span<const double>& a0, const std::size_t& a1, const Weight& a2) { return differentiation_matrix(a0, a1, a2); });
+    library.add("collocation", "differentiation_matrix", [](const std::span<const double>& a0, const std::size_t& a1) { return differentiation_matrix(a0, a1); });
+    library.add("collocation", "differentiation_matrix", [](const std::span<const double>& a0) { return differentiation_matrix(a0); });
+    library.add("collocation", "integration_matrix", [](const std::span<const double>& a0, const double& a1) { return integration_matrix(a0, a1); });
+    library.add("collocation", "fourier_derivative_matrix", [](const std::size_t& a0, const std::size_t& a1) { return fourier_derivative_matrix(a0, a1); });
+    library.add("collocation", "fourier_derivative_matrix", [](const std::size_t& a0) { return fourier_derivative_matrix(a0); });
+    library.add("collocation", "sinc_derivative_matrix", [](const std::size_t& a0, const double& a1, const std::size_t& a2) { return sinc_derivative_matrix(a0, a1, a2); });
+    library.add("collocation", "sinc_derivative_matrix", [](const std::size_t& a0, const double& a1) { return sinc_derivative_matrix(a0, a1); });
+    library.add("collocation", "rational_chebyshev", [](const std::size_t& a0, const double& a1, const std::size_t& a2, const RationalDomain& a3) { return rational_chebyshev(a0, a1, a2, a3); });
     library.add("collocation", "fit_chebyshev", [](const std::function<double(double)>& a0, const double& a1, const double& a2, const double& a3) { return fit_chebyshev(a0, a1, a2, a3); });
     library.add("collocation", "fit_chebyshev", [](const std::function<double(double)>& a0, const double& a1, const double& a2) { return fit_chebyshev(a0, a1, a2); });
     library.add("collocation", "sphere_grid", [](const std::size_t& a0) { return sphere_grid(a0); });

@@ -13,12 +13,18 @@ import nimblecas.bigratpoly;
 import nimblecas.matrix;
 import nimblecas.bigmatrix;
 import nimblecas.library;
+import nimblecas.dense_matrix;
 import nimblecas.linear_systems;
+import nimblecas.complex;
 
 namespace nimblecas {
 template <>
-struct Conversion<nimblecas::lti::RealMatrix> {
-    static inline auto to(const nimblecas::lti::RealMatrix& x) -> Value { return Value{Record{Field{"rows", Conversion<std::remove_cvref_t<decltype(x.rows)>>::to(x.rows)}, Field{"cols", Conversion<std::remove_cvref_t<decltype(x.cols)>>::to(x.cols)}, Field{"values", Conversion<std::remove_cvref_t<decltype(x.values)>>::to(x.values)}}}; }
+struct Conversion<nimblecas::Complex> {
+    static inline auto to(const nimblecas::Complex& x) -> Value { return Value{x.to_string()}; }
+};
+template <>
+struct Conversion<nimblecas::lti::RankDecision> {
+    static inline auto to(const nimblecas::lti::RankDecision& x) -> Value { return Value{Record{Field{"rank", Conversion<std::remove_cvref_t<decltype(x.rank)>>::to(x.rank)}, Field{"threshold", Conversion<std::remove_cvref_t<decltype(x.threshold)>>::to(x.threshold)}, Field{"smallest_kept", Conversion<std::remove_cvref_t<decltype(x.smallest_kept)>>::to(x.smallest_kept)}, Field{"largest_dropped", Conversion<std::remove_cvref_t<decltype(x.largest_dropped)>>::to(x.largest_dropped)}}}; }
 };
 template <>
 struct Conversion<nimblecas::lti::RootDistribution> {
@@ -38,7 +44,19 @@ static auto bind_linear_systems_0(nimblecas::Library& library) -> void {
     library.add("linear_systems", "zeros", [](const std::size_t& a0, const std::size_t& a1) { return zeros(a0, a1); });
     library.add("linear_systems", "identity", [](const std::size_t& a0) { return identity(a0); });
     library.add("linear_systems", "from_rows", [](const std::vector<std::vector<double>>& a0) { return from_rows(a0); });
+    library.add("linear_systems", "multiply", [](const RealMatrix& a0, const RealMatrix& a1) { return multiply(a0, a1); });
+    library.add("linear_systems", "add", [](const RealMatrix& a0, const RealMatrix& a1, const double& a2) { return add(a0, a1, a2); });
+    library.add("linear_systems", "add", [](const RealMatrix& a0, const RealMatrix& a1) { return add(a0, a1); });
+    library.add("linear_systems", "transpose", [](const RealMatrix& a0) { return transpose(a0); });
+    library.add("linear_systems", "solve", [](const RealMatrix& a0, const RealMatrix& a1) { return solve(a0, a1); });
+    library.add("linear_systems", "expm", [](const RealMatrix& a0) { return expm(a0); });
+    library.add("linear_systems", "eigenvalues", [](const RealMatrix& a0) { return eigenvalues(a0); });
+    library.add("linear_systems", "rank_of", [](const RealMatrix& a0, const double& a1) { return rank_of(a0, a1); });
+    library.add("linear_systems", "rank_of", [](const RealMatrix& a0) { return rank_of(a0); });
     library.add("linear_systems", "step_info", [](const std::span<const double>& a0, const std::span<const double>& a1, const double& a2) { return step_info(a0, a1, a2); });
+    library.add("linear_systems", "sylvester", [](const RealMatrix& a0, const RealMatrix& a1, const RealMatrix& a2) { return sylvester(a0, a1, a2); });
+    library.add("linear_systems", "lyapunov", [](const RealMatrix& a0, const RealMatrix& a1) { return lyapunov(a0, a1); });
+    library.add("linear_systems", "discrete_lyapunov", [](const RealMatrix& a0, const RealMatrix& a1) { return discrete_lyapunov(a0, a1); });
     library.add("linear_systems", "root_distribution", [](const BigRationalPoly& a0) { return root_distribution(a0); });
     library.add("linear_systems", "unit_circle_distribution", [](const BigRationalPoly& a0) { return unit_circle_distribution(a0); });
     library.add("linear_systems", "routh_table", [](const std::span<const Expr>& a0) { return routh_table(a0); });

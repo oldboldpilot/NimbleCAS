@@ -13,12 +13,17 @@ import nimblecas.bigratpoly;
 import nimblecas.matrix;
 import nimblecas.bigmatrix;
 import nimblecas.library;
+import nimblecas.dense_matrix;
 import nimblecas.control_design;
 
 namespace nimblecas {
 template <>
 struct Conversion<nimblecas::design::Fopdt> {
     static inline auto to(const nimblecas::design::Fopdt& x) -> Value { return Value{Record{Field{"gain", Conversion<std::remove_cvref_t<decltype(x.gain)>>::to(x.gain)}, Field{"time", Conversion<std::remove_cvref_t<decltype(x.time)>>::to(x.time)}, Field{"delay", Conversion<std::remove_cvref_t<decltype(x.delay)>>::to(x.delay)}}}; }
+};
+template <>
+struct Conversion<nimblecas::design::KalmanGain> {
+    static inline auto to(const nimblecas::design::KalmanGain& x) -> Value { return Value{Record{Field{"gain", Conversion<std::remove_cvref_t<decltype(x.gain)>>::to(x.gain)}, Field{"covariance", Conversion<std::remove_cvref_t<decltype(x.covariance)>>::to(x.covariance)}}}; }
 };
 template <>
 struct Conversion<nimblecas::design::Pid> {
@@ -45,6 +50,9 @@ struct Conversion<nimblecas::design::UltimateRule> {
 }  // namespace nimblecas
 namespace nimblecas::design {
 static auto bind_control_design_0(nimblecas::Library& library) -> void {
+    library.add("control_design", "riccati", [](const RealMatrix& a0, const RealMatrix& a1, const RealMatrix& a2) { return riccati(a0, a1, a2); });
+    library.add("control_design", "kalman_gain", [](const RealMatrix& a0, const RealMatrix& a1, const RealMatrix& a2, const RealMatrix& a3, const RealMatrix& a4, const bool& a5) { return kalman_gain(a0, a1, a2, a3, a4, a5); });
+    library.add("control_design", "kalman_gain", [](const RealMatrix& a0, const RealMatrix& a1, const RealMatrix& a2, const RealMatrix& a3, const RealMatrix& a4) { return kalman_gain(a0, a1, a2, a3, a4); });
     library.add("control_design", "fit_fopdt", [](const std::span<const double>& a0, const std::span<const double>& a1, const double& a2) { return fit_fopdt(a0, a1, a2); });
     library.add("control_design", "tune_ultimate", [](const double& a0, const double& a1, const UltimateRule& a2, const PidKind& a3) { return tune_ultimate(a0, a1, a2, a3); });
     library.add("control_design", "lie_derivative", [](const Expr& a0, const std::span<const Expr>& a1, const std::span<const std::string>& a2) { return lie_derivative(a0, a1, a2); });

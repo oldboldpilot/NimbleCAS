@@ -31,7 +31,8 @@ EXCLUDED_PREFIXES = ("port.", "taskdag", "plugin")
 SCALARS = {
     "bool", "double", "int", "unsigned", "std::int64_t", "std::uint64_t", "std::int32_t", "std::uint32_t",
     "std::size_t", "std::string", "BigInt", "Rational", "BigRational", "Expr", "RationalPoly",
-    "BigRationalPoly", "Matrix", "BigMatrix", "std::complex<double>",
+    "BigRationalPoly", "Matrix", "BigMatrix", "RealMatrix", "lti::RealMatrix", "DenseMatrix",
+    "std::complex<double>",
 }
 FUNCTION = "std::function<double(double)>"
 
@@ -309,7 +310,8 @@ def render():
     bound, needs, types, _ = plan()
     files = {}
     for module, functions in bound.items():
-        imports = dict.fromkeys([*BASE, module, *sorted(types[t].module for t in needs[module])])
+        dense = any("RealMatrix" in kind or "DenseMatrix" in kind for _, _, kinds in functions for kind in kinds)
+        imports = dict.fromkeys([*BASE, *["dense_matrix"] * dense, module, *sorted(types[t].module for t in needs[module])])
         lines = [*HEAD, "module nimblecas.standard_library;", "", "import std;"]
         lines += [f"import nimblecas.{name};" for name in imports]
         lines += ["", "namespace nimblecas {"]

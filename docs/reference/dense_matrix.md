@@ -5,7 +5,8 @@
 Source: `src/dense_matrix/dense_matrix.cppm` · Tests: `tests/dense_matrix_tests.cpp`, `tests/fuzz/dense_matrix_fuzz.cpp`
 
 The dense matrix of doubles or complex doubles that the numerical modules share, stored row by row in one block. `statbase`,
-`dense_solvers` and `eigensolve` give it to their importers.
+`dense_solvers`, `eigensolve` and `linear_systems` give it to their importers. A function that text can call takes it as a
+list of rows: `[[1, 2], [3, 4]]`.
 
 ```cpp
 import nimblecas.dense_matrix;
@@ -34,6 +35,7 @@ import nimblecas.dense_matrix;
 | :--- | :--- | :--- |
 | `RowMatrix()` | default constructor | The empty matrix (0 by 0). |
 | `RowMatrix(rows, cols)` | `RowMatrix(std::size_t rows, std::size_t cols)` | A matrix of zeros with that shape. More than `kMaxMatrixEntries` entries give the empty matrix. |
+| `RowMatrix(rows, cols, entries)` | `RowMatrix(std::size_t rows, std::size_t cols, std::vector<T> entries)` | The matrix with these entries, row by row. The empty matrix when there are not `rows * cols` of them. |
 | `identity(n)` | `static auto identity(std::size_t n) -> RowMatrix` | The n by n identity matrix. |
 | `from_rows(rows)` | `static auto from_rows(const std::vector<std::vector<T>>&) -> Result<RowMatrix>` | The matrix with the given rows. Refused (`domain_error`) for rows of unequal length or for an entry that is not finite. |
 | `rows()` | `[[nodiscard]] auto rows() const noexcept -> std::size_t` | The number of rows. |
@@ -43,10 +45,13 @@ import nimblecas.dense_matrix;
 | `at(i, j)` | `[[nodiscard]] auto at(std::size_t i, std::size_t j) const -> T` | The value of that entry. |
 | `set(i, j, value)` | `auto set(std::size_t i, std::size_t j, T value) -> void` | Sets the entry in row i and column j. |
 | `column(j)` | `[[nodiscard]] auto column(std::size_t j) const -> std::vector<T>` | Column j as a `std::vector<T>`. |
-| `entries()` | `[[nodiscard]] auto entries() const noexcept -> std::span<const T>` | All entries, row by row. |
+| `entries()` | `[[nodiscard]] auto entries() noexcept -> std::span<T>` | All entries, row by row: read-only for a constant matrix, writable otherwise. |
 | `finite()` | `[[nodiscard]] auto finite() const -> bool` | True when every entry is finite. |
+| `reshaped(rows, cols)` | `[[nodiscard]] auto reshaped(std::size_t rows, std::size_t cols) const -> RowMatrix` | The same entries, row by row, in another shape. The empty matrix when it has not as many. |
 | `transposed()` | `[[nodiscard]] auto transposed() const -> RowMatrix` | The transpose. |
 | `adjoint()` | `[[nodiscard]] auto adjoint() const -> RowMatrix` | The conjugate transpose. |
+| `plus(other, factor)` | `[[nodiscard]] auto plus(const RowMatrix& other, T factor = 1.0) const -> RowMatrix` | This matrix and `factor` times the other. The empty matrix when the shapes do not fit. |
+| `scaled(factor)` | `[[nodiscard]] auto scaled(T factor) const -> RowMatrix` | Every entry times `factor`. |
 | `times(other)` | `[[nodiscard]] auto times(const RowMatrix& other) const -> RowMatrix` | The product. The empty matrix when the shapes do not fit. Its entries may overflow. |
 | `operator==` | `[[nodiscard]] auto operator==(const RowMatrix&) const -> bool` | True when shapes and all entries are equal. |
 

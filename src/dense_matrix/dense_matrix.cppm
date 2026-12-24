@@ -40,6 +40,14 @@ public:
             entries_.resize(rows * cols);
         }
     }
+    // The entries row by row. The empty matrix when there are not rows * cols of them.
+    constexpr RowMatrix(std::size_t rows, std::size_t cols, std::vector<T> entries) {
+        if (cols == 0 ? entries.empty() : entries.size() % cols == 0 && entries.size() / cols == rows) {
+            rows_ = rows;
+            cols_ = cols;
+            entries_ = std::move(entries);
+        }
+    }
 
     [[nodiscard]] static constexpr auto identity(std::size_t n) -> RowMatrix {
         RowMatrix out(n, n);
@@ -76,11 +84,14 @@ public:
         return out;
     }
     // All entries, row by row.
+    [[nodiscard]] constexpr auto entries() noexcept -> std::span<T> { return entries_; }
     [[nodiscard]] constexpr auto entries() const noexcept -> std::span<const T> { return entries_; }
     [[nodiscard]] constexpr auto finite() const -> bool {
         return std::ranges::all_of(entries_, [](T x) { return finite_entry(x); });
     }
 
+    // The same entries row by row in another shape; the empty matrix when it has not as many.
+    [[nodiscard]] constexpr auto reshaped(std::size_t rows, std::size_t cols) const -> RowMatrix { return RowMatrix(rows, cols, entries_); }
     [[nodiscard]] constexpr auto transposed() const -> RowMatrix {
         RowMatrix out(cols_, rows_);
         for (std::size_t i = 0; i < rows_; ++i) {
@@ -96,7 +107,23 @@ public:
         std::ranges::transform(out.entries_, out.entries_.begin(), [](T x) { return conjugate_entry(x); });
         return out;
     }
-    // The product; the empty matrix when the shapes do not fit. Its entries may overflow.
+    // The sum of this and factor * other, and the product: the empty matrix when the shapes do not fit. Their
+    // entries may overflow.
+    [[nodiscard]] constexpr auto plus(const RowMatrix& other, T factor = 1.0) const -> RowMatrix {
+        if (rows_ != other.rows_ || cols_ != other.cols_) {
+            return {};
+        }
+        RowMatrix out = *this;
+        for (auto&& [sum, x] : std::views::zip(out.entries_, other.entries_)) {
+            sum += factor * x;
+        }
+        return out;
+    }
+    [[nodiscard]] constexpr auto scaled(T factor) const -> RowMatrix {
+        RowMatrix out = *this;
+        std::ranges::for_each(out.entries_, [factor](T& x) { x *= factor; });
+        return out;
+    }
     [[nodiscard]] constexpr auto times(const RowMatrix& other) const -> RowMatrix {
         if (cols_ != other.rows_) {
             return {};

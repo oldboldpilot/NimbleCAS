@@ -36,7 +36,7 @@ struct Random {
 
 auto random_matrix(Random& r, std::size_t rows, std::size_t cols, int sparse = 0) -> RealMatrix {
     auto m = lti::zeros(rows, cols);
-    for (double& v : m.values) {
+    for (double& v : m.entries()) {
         v = r.below(4) < static_cast<std::uint64_t>(sparse) ? 0.0 : r.value();
     }
     return m;
@@ -48,8 +48,8 @@ auto make_stable(StateSpace s, double margin) -> StateSpace {
     for (const Complex& z : eigenvalues(s.a).value()) {
         top = std::max(top, z.real());
     }
-    for (std::size_t i = 0; i < s.a.rows; ++i) {
-        s.a.ref(i, i) -= top + margin;
+    for (std::size_t i = 0; i < s.a.rows(); ++i) {
+        s.a(i, i) -= top + margin;
     }
     return s;
 }
@@ -93,7 +93,7 @@ auto random_transfer(Random& r, int high = 6) -> TransferFunction {
 
 auto size_of(const RealMatrix& m) -> double {
     double sum = 0.0;
-    for (const double v : m.values) {
+    for (const double v : m.entries()) {
         sum = std::hypot(sum, v);
     }
     return sum;
@@ -104,7 +104,7 @@ auto close(Complex a, Complex b, double tol = 1e-7) -> bool {
 }
 
 auto close(const RealMatrix& a, const RealMatrix& b, double tol = 1e-7) -> bool {
-    if (a.rows != b.rows || a.cols != b.cols) {
+    if (a.rows() != b.rows() || a.cols() != b.cols()) {
         return false;
     }
     const auto d = lti::add(a, b, -1.0).value();
@@ -146,7 +146,7 @@ auto same_response(const StateSpace& a, const StateSpace& b, double tol = 1e-6) 
 
 auto zeros_law(std::int64_t rows, std::int64_t cols) -> Verdict {
     const auto m = lti::zeros(static_cast<std::size_t>(rows), static_cast<std::size_t>(cols));
-    return holds(m.values.size() == static_cast<std::size_t>(rows * cols) && size_of(m) == 0.0, "zeros");
+    return holds(m.entries().size() == static_cast<std::size_t>(rows * cols) && size_of(m) == 0.0, "zeros");
 }
 
 // The zeros of D + sum c_i b_i / (s - p_i), for poles and direct terms of any size and the
@@ -169,13 +169,13 @@ auto transfer_zeros_law(std::int64_t seed) -> Verdict {
             -rate * (static_cast<double>(2 * i + 1) + 0.5 * static_cast<double>(r.integer(0, 2)));
         const double weight = gain * gain * static_cast<double>(r.integer(1, 4));
         const double unit = std::pow(10.0, static_cast<double>(r.integer(-4, 4)));
-        a.ref(i, i) = pole;
-        b.ref(i, 0) = gain * unit;
-        c.ref(0, i) = weight / (gain * unit);
+        a(i, i) = pole;
+        b(i, 0) = gain * unit;
+        c(0, i) = weight / (gain * unit);
         poles.push_back(pole);
         weights.push_back(weight);
     }
-    const auto system = make_state_space(a, b, c, lti::RealMatrix{.rows = 1, .cols = 1, .values = {d}});
+    const auto system = make_state_space(a, b, c, lti::RealMatrix(1, 1, {d}));
     if (!system) {
         return "no system";
     }
@@ -220,18 +220,17 @@ auto square_zeros_law(std::int64_t seed) -> Verdict {
     auto b = lti::zeros(n, 2);
     auto c = lti::zeros(2, n);
     const double corner = static_cast<double>(r.integer(-1, 1));
-    const lti::RealMatrix d{.rows = 2, .cols = 2,
-                            .values = {small, small * corner, 0.0, small * 2.0}};
+    const lti::RealMatrix d(2, 2, {small, small * corner, 0.0, small * 2.0});
     std::vector<double> poles;
     for (std::size_t i = 0; i < n; ++i) {
         poles.push_back(-rate * static_cast<double>(2 * i + 1));
-        a.ref(i, i) = poles.back();
+        a(i, i) = poles.back();
         const double unit = std::pow(10.0, static_cast<double>(r.integer(-4, 4)));
         for (std::size_t k = 0; k < 2; ++k) {
-            b.ref(i, k) = unit * static_cast<double>(r.integer(-3, 3));
+            b(i, k) = unit * static_cast<double>(r.integer(-3, 3));
         }
         for (std::size_t k = 0; k < 2; ++k) {
-            c.ref(k, i) = static_cast<double>(r.integer(-3, 3)) / unit;
+            c(k, i) = static_cast<double>(r.integer(-3, 3)) / unit;
         }
     }
     const auto system = make_state_space(a, b, c, d);
@@ -247,7 +246,7 @@ auto square_zeros_law(std::int64_t seed) -> Verdict {
     }
     for (const auto& z : *found) {
         using Two = std::array<std::complex<double>, 4>;
-        Two g{d.values.at(0), d.values.at(1), d.values.at(2), d.values.at(3)};
+        Two g{d.at(0, 0), d.at(0, 1), d.at(1, 0), d.at(1, 1)};
         Two slope{};
         double size = 2.0 * small * small;
         bool at_pole = false;
@@ -289,7 +288,7 @@ auto from_rows_law(const std::vector<std::vector<double>>& rows) -> Verdict {
     if (m.has_value() != even) {
         return "shape check";
     }
-    return holds(!m || m->values.size() == m->rows * m->cols, "size");
+    return holds(!m || m->entries().size() == m->rows() * m->cols(), "size");
 }
 
 auto multiply_law(std::int64_t seed) -> Verdict {
@@ -305,7 +304,7 @@ auto multiply_law(std::int64_t seed) -> Verdict {
                       lti::multiply(lti::transpose(b).value(), lti::transpose(a).value()).value(), 0.0)) {
         return "transpose of a product";
     }
-    return holds(k == m || !lti::multiply(b, b).has_value() || b.rows == b.cols, "shape");
+    return holds(k == m || !lti::multiply(b, b).has_value() || b.rows() == b.cols(), "shape");
 }
 
 auto add_law(std::int64_t seed, double f) -> Verdict {
@@ -313,7 +312,7 @@ auto add_law(std::int64_t seed, double f) -> Verdict {
     const std::size_t rows = r.below(4);
     const std::size_t cols = r.below(4);
     const auto a = random_matrix(r, rows, cols);
-    const auto b = random_matrix(r, a.rows, a.cols);
+    const auto b = random_matrix(r, a.rows(), a.cols());
     const auto s = lti::add(a, b, f);
     if (!s) {
         return holds(!std::isfinite(f) || std::abs(f) > 1e300, "refused");
@@ -321,11 +320,10 @@ auto add_law(std::int64_t seed, double f) -> Verdict {
     return holds(!(std::abs(f) < 1e6) || close(lti::add(*s, b, -f).value(), a, 1e-9 * (1.0 + std::abs(f))), "add");
 }
 
-auto transpose_law(std::int64_t rows, std::int64_t cols, std::int64_t extra) -> Verdict {
-    RealMatrix m{.rows = static_cast<std::size_t>(rows), .cols = static_cast<std::size_t>(cols),
-                 .values = std::vector<double>(static_cast<std::size_t>(rows * cols + extra), 1.0)};
-    const auto t = lti::transpose(m);
-    return holds(t.has_value() == (extra == 0), "malformed matrix");
+auto transpose_law(std::int64_t rows, std::int64_t cols, std::int64_t seed) -> Verdict {
+    Random r(seed);
+    const auto m = random_matrix(r, static_cast<std::size_t>(rows), static_cast<std::size_t>(cols));
+    return holds(lti::transpose(m).and_then(lti::transpose) == Result<RealMatrix>{m}, "transposed twice");
 }
 
 auto solve_law(std::int64_t seed) -> Verdict {
@@ -347,10 +345,10 @@ auto expm_law(std::int64_t seed) -> Verdict {
     const auto a = random_matrix(r, n, n);
     auto minus = a;
     auto twice = a;
-    for (double& v : minus.values) {
+    for (double& v : minus.entries()) {
         v = -v;
     }
-    for (double& v : twice.values) {
+    for (double& v : twice.entries()) {
         v *= 2.0;
     }
     const auto e = expm(a);
@@ -395,8 +393,8 @@ auto rank_law(std::int64_t seed) -> Verdict {
     auto b = random_matrix(r, k, m);
     for (std::size_t i = 0; i < k; ++i) {
         for (std::size_t j = 0; j < k; ++j) {
-            a.ref(i, j) = i == j ? 1.0 : 0.0;
-            b.ref(i, j) = i == j ? 1.0 : 0.0;
+            a(i, j) = i == j ? 1.0 : 0.0;
+            b(i, j) = i == j ? 1.0 : 0.0;
         }
     }
     const auto d = rank_of(lti::multiply(a, b).value());
@@ -409,8 +407,8 @@ auto rank_law(std::int64_t seed) -> Verdict {
 
 auto make_state_space_law(std::int64_t n, std::int64_t m, std::int64_t k, double v, double dt) -> Verdict {
     auto a = lti::zeros(static_cast<std::size_t>(n), static_cast<std::size_t>(n));
-    if (!a.values.empty()) {
-        a.values.front() = v;
+    if (!a.entries().empty()) {
+        a.entries().front() = v;
     }
     const auto s = make_state_space(a, lti::zeros(static_cast<std::size_t>(m), 1),
                                     lti::zeros(1, static_cast<std::size_t>(k)), lti::zeros(1, 1), dt);
@@ -686,32 +684,32 @@ auto integer_system(Random& r) -> Integer {
     for (std::size_t i = 0; i < n; ++i) {
         for (std::size_t j = 0; j < n; ++j) {
             // Block triangular: the states from `split` on are not driven by the first ones.
-            a.ref(i, j) = (i >= split && j < split) || r.below(2) == 0 ? 0.0 : static_cast<double>(r.integer(-2, 2));
+            a(i, j) = (i >= split && j < split) || r.below(2) == 0 ? 0.0 : static_cast<double>(r.integer(-2, 2));
         }
         for (std::size_t j = 0; j < m; ++j) {
-            b.ref(i, j) = i >= split ? 0.0 : static_cast<double>(r.integer(-1, 1));
+            b(i, j) = i >= split ? 0.0 : static_cast<double>(r.integer(-1, 1));
         }
         for (std::size_t j = 0; j < p; ++j) {
-            c.ref(j, i) = r.below(2) == 0 ? 0.0 : static_cast<double>(r.integer(-1, 1));
+            c(j, i) = r.below(2) == 0 ? 0.0 : static_cast<double>(r.integer(-1, 1));
         }
     }
     // A change of basis by a unit triangular integer matrix hides the structure.
     auto t = identity(n);
     for (std::size_t i = 0; i < n; ++i) {
         for (std::size_t j = i + 1; j < n; ++j) {
-            t.ref(i, j) = static_cast<double>(r.integer(-1, 1));
+            t(i, j) = static_cast<double>(r.integer(-1, 1));
         }
     }
     a = lti::solve(t, lti::multiply(a, t).value()).value();
     b = lti::solve(t, b).value();
     c = lti::multiply(c, t).value();
     const auto exact = [](const RealMatrix& v) {
-        if (v.rows == 0 || v.cols == 0) {
-            return BigMatrix::zero(v.rows, v.cols);
+        if (v.rows() == 0 || v.cols() == 0) {
+            return BigMatrix::zero(v.rows(), v.cols());
         }
-        std::vector<std::vector<BigRational>> rows(v.rows);
-        for (std::size_t i = 0; i < v.rows; ++i) {
-            for (std::size_t j = 0; j < v.cols; ++j) {
+        std::vector<std::vector<BigRational>> rows(v.rows());
+        for (std::size_t i = 0; i < v.rows(); ++i) {
+            for (std::size_t j = 0; j < v.cols(); ++j) {
                 rows.at(i).push_back(BigRational::from_int(std::llround(v.at(i, j))));
             }
         }
@@ -748,9 +746,9 @@ auto controllability_matrix_law(std::int64_t seed) -> Verdict {
     if (!m || !o) {
         return "refused";
     }
-    const std::size_t n = s.real.a.rows;
-    return holds(m->rows == n && m->cols == n * s.real.b.cols && o->cols == n &&
-                     o->rows == n * s.real.c.rows &&
+    const std::size_t n = s.real.a.rows();
+    return holds(m->rows() == n && m->cols() == n * s.real.b.cols() && o->cols() == n &&
+                     o->rows() == n * s.real.c.rows() &&
                      rank_of(*m, 1e-12).value().rank == controllability_rank(s.exact).value(),
                  "shape or rank");
 }
@@ -780,7 +778,7 @@ auto kalman_law(std::int64_t seed) -> Verdict {
     const std::size_t a = k->controllable_observable;
     const std::size_t b = k->controllable_unobservable;
     const std::size_t d = k->uncontrollable_observable;
-    const std::size_t n = k->system.a.rows;
+    const std::size_t n = k->system.a.rows();
     const auto group = [&](std::size_t i) { return i < a ? 0 : i < a + b ? 1 : i < a + b + d ? 2 : 3; };
     const double small = 1e-7 * std::max(1.0, size_of(s.real.a));
     constexpr std::array<std::array<bool, 4>, 4> zero{{{false, true, false, true},
@@ -805,8 +803,8 @@ auto minimal_realization_law(std::int64_t seed) -> Verdict {
     if (!m || !e) {
         return "refused";
     }
-    if (m->system.a.rows != e->a.rows() || m->removed != s.real.a.rows - e->a.rows()) {
-        return std::format("order {} instead of {}", m->system.a.rows, e->a.rows());
+    if (m->system.a.rows() != e->a.rows() || m->removed != s.real.a.rows() - e->a.rows()) {
+        return std::format("order {} instead of {}", m->system.a.rows(), e->a.rows());
     }
     const auto full = to_transfer(s.exact).value();
     const auto less = to_transfer(*e).value();
@@ -819,25 +817,25 @@ auto minimal_realization_law(std::int64_t seed) -> Verdict {
 auto balance_law(std::int64_t seed) -> Verdict {
     Random r(seed);
     auto s = random_system(r, r.below(5), 2, 2);
-    for (std::size_t i = 0; i < s.a.rows; ++i) {
+    for (std::size_t i = 0; i < s.a.rows(); ++i) {
         const double k = std::ldexp(1.0, static_cast<int>(r.integer(-12, 12)));
-        for (std::size_t j = 0; j < s.a.rows; ++j) {
-            s.a.ref(i, j) *= k;
+        for (std::size_t j = 0; j < s.a.rows(); ++j) {
+            s.a(i, j) *= k;
         }
-        for (std::size_t j = 0; j < s.a.rows; ++j) {
-            s.a.ref(j, i) /= k;
+        for (std::size_t j = 0; j < s.a.rows(); ++j) {
+            s.a(j, i) /= k;
         }
         for (std::size_t j = 0; j < 2; ++j) {
-            s.b.ref(i, j) *= k;
-            s.c.ref(j, i) /= k;
+            s.b(i, j) *= k;
+            s.c(j, i) /= k;
         }
     }
     const auto b = balance(s);
     if (!b) {
         return "refused";
     }
-    for (std::size_t i = 0; i < s.a.rows; ++i) {
-        for (std::size_t j = 0; j < s.a.rows; ++j) {
+    for (std::size_t i = 0; i < s.a.rows(); ++i) {
+        for (std::size_t j = 0; j < s.a.rows(); ++j) {
             if (b->system.a.at(i, j) != s.a.at(i, j) * b->scaling.at(j) / b->scaling.at(i)) {
                 return "not the stated similarity";
             }
@@ -868,8 +866,8 @@ auto poles_law(std::int64_t seed) -> Verdict {
 }
 
 auto smallest_of_pencil(const StateSpace& s, Complex z) -> double {
-    const std::size_t n = s.a.rows;
-    const std::size_t m = s.b.cols;
+    const std::size_t n = s.a.rows();
+    const std::size_t m = s.b.cols();
     // The determinant of [zI - A, -B; C, D] by elimination, over the product of the row norms.
     std::vector<std::vector<Complex>> a(n + m, std::vector<Complex>(n + m));
     for (std::size_t i = 0; i < n + m; ++i) {
@@ -1053,7 +1051,7 @@ auto thin_svd_law(std::int64_t seed) -> Verdict {
     for (std::size_t i = 0; i < rows; ++i) {
         const bool copy = i > 0 && r.integer(0, 2) == 0;
         for (std::size_t j = 0; j < cols; ++j) {
-            a.ref(i, j) = copy ? 2.0 * a.at(i - 1, j) : scale * static_cast<double>(r.integer(-3, 3));
+            a(i, j) = copy ? 2.0 * a.at(i - 1, j) : scale * static_cast<double>(r.integer(-3, 3));
         }
     }
     const auto d = lti::thin_svd(a);
@@ -1062,7 +1060,7 @@ auto thin_svd_law(std::int64_t seed) -> Verdict {
     }
     const std::size_t k = std::min(rows, cols);
     double size = 0.0;
-    for (const double v : a.values) {
+    for (const double v : a.entries()) {
         size = std::hypot(size, v);
     }
     if (d->s.size() != k || !std::ranges::is_sorted(d->s, std::greater<>{})) {
@@ -1087,7 +1085,7 @@ auto thin_svd_law(std::int64_t seed) -> Verdict {
                 continue;
             }
             double dot = 0.0;
-            for (std::size_t i = 0; i < q.rows; ++i) {
+            for (std::size_t i = 0; i < q.rows(); ++i) {
                 dot += q.at(i, c) * q.at(i, e);
             }
             if (std::abs(dot - (c == e ? 1.0 : 0.0)) > 1e-12) {
@@ -1247,13 +1245,13 @@ auto against_simulation(std::int64_t seed, int kind) -> Verdict {
         auto u = lti::zeros(count, 2);
         std::vector<double> x0;
         for (std::size_t k = 0; k < count; ++k) {
-            u.ref(k, j) = kind == 0 ? 1.0 : kind == 2 ? t[k] : (s.dt > 0.0 && k == 0 ? 1.0 : 0.0);
+            u(k, j) = kind == 0 ? 1.0 : kind == 2 ? t[k] : (s.dt > 0.0 && k == 0 ? 1.0 : 0.0);
         }
         if (kind == 1 && s.dt == 0.0) {
             // The impulse sets the state to b_j, which simulate() takes only without delays.
             s.input_delay = {};
             s.output_delay = {};
-            for (std::size_t i = 0; i < s.a.rows; ++i) {
+            for (std::size_t i = 0; i < s.a.rows(); ++i) {
                 x0.push_back(s.b.at(i, j));
             }
             const auto again = impulse_response(s, t).value();
@@ -1310,7 +1308,7 @@ auto simulate_law(std::int64_t seed) -> Verdict {
     if (hold == Hold::zero_order) {
         auto twice = lti::zeros(16, 1);
         for (std::size_t k = 0; k < 16; ++k) {
-            twice.ref(k, 0) = u.at(k / 2, 0);
+            twice(k, 0) = u.at(k / 2, 0);
         }
         const auto fine = simulate(s, twice, 0.125).value();
         for (std::size_t k = 0; k < 8; ++k) {
@@ -1345,7 +1343,7 @@ auto dc_gain_law(std::int64_t seed) -> Verdict {
         return "refused a stable system";
     }
     for (std::size_t i = 0; i < 4; ++i) {
-        if (!close(h->at(i), k->values.at(i), 1e-8)) {
+        if (!close(h->at(i), k->at(i / 2, i % 2), 1e-8)) {
             return "gain at 0";
         }
     }
@@ -1429,10 +1427,10 @@ auto hankel_law(std::int64_t seed) -> Verdict {
         return "refused";
     }
     // They do not depend on the coordinates.
-    auto t = identity(s.a.rows);
-    for (std::size_t i = 0; i < t.rows; ++i) {
-        for (std::size_t j = i + 1; j < t.rows; ++j) {
-            t.ref(i, j) = r.value();
+    auto t = identity(s.a.rows());
+    for (std::size_t i = 0; i < t.rows(); ++i) {
+        for (std::size_t j = i + 1; j < t.rows(); ++j) {
+            t(i, j) = r.value();
         }
     }
     auto moved = s;
@@ -1512,7 +1510,7 @@ auto hinf_law(std::int64_t seed) -> Verdict {
     }
     const double sampled = s.dt == 0.0 ? peak_by_samples(s) : peak_by_samples(d2c(s).value());
     double direct = 0.0;
-    for (const double v : (s.dt == 0.0 ? s.d : d2c(s).value().d).values) {
+    for (const double v : (s.dt == 0.0 ? s.d : d2c(s).value().d).entries()) {
         direct = std::hypot(direct, v);
     }
     const double reference = std::max(sampled, direct);
@@ -1588,10 +1586,10 @@ auto d2c_law(std::int64_t seed, double prewarp) -> Verdict {
 // --- Reduction -----------------------------------------------------------------
 
 auto difference_norm(const StateSpace& a, StateSpace b) -> Result<double> {
-    for (double& v : b.c.values) {
+    for (double& v : b.c.entries()) {
         v = -v;
     }
-    for (double& v : b.d.values) {
+    for (double& v : b.d.entries()) {
         v = -v;
     }
     const auto n = hinf_norm(parallel(a, b).value(), 1e-7);
@@ -1605,7 +1603,7 @@ auto reduction_law(std::int64_t seed, int kind) -> Verdict {
     if (kind != 2 && r.below(3) == 0) {
         s = c2d(s, 0.5, Discretization::tustin).value();
     }
-    const std::size_t order = r.below(s.a.rows);
+    const std::size_t order = r.below(s.a.rows());
     const auto reduced = kind == 0   ? balanced_truncation(s, order)
                          : kind == 1 ? singular_perturbation(s, order)
                                      : hankel_reduction(s, order);
@@ -1658,7 +1656,7 @@ auto moments_law(std::int64_t seed) -> Verdict {
 auto moment_matching_law(std::int64_t seed) -> Verdict {
     Random r(seed);
     const auto s = stable_system(r, 1 + r.below(4), 1, 1);
-    const std::size_t order = r.below(s.a.rows + 1);
+    const std::size_t order = r.below(s.a.rows() + 1);
     const auto q = moment_matching(s, order);
     if (!q) {
         return fuzz::skip();
@@ -1673,7 +1671,7 @@ auto moment_matching_law(std::int64_t seed) -> Verdict {
             return std::format("moment {}: {} and {}", k, a.at(k), b->at(k));
         }
     }
-    return holds(q->a.rows == order, "order");
+    return holds(q->a.rows() == order, "order");
 }
 
 // --- Exact models -----------------------------------------------------------------
@@ -1901,7 +1899,7 @@ auto main() -> int {
         .function("from_rows", from_rows_law, fuzz::vectors_of(fuzz::vectors_of(small, 0, 3), 0, 4))
         .function("multiply", multiply_law, seed)
         .function("add", add_law, seed, real)
-        .function("transpose", transpose_law, size, size, fuzz::integers(0, 1))
+        .function("transpose", transpose_law, size, size, fuzz::integers(0, 1000000))
         .function("solve", solve_law, seed)
         .function("expm", expm_law, seed)
         .function("eigenvalues", eigenvalues_law, seed)

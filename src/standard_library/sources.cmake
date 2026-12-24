@@ -56,6 +56,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_dae.cpp
   src/standard_library/bind_daenl.cpp
   src/standard_library/bind_decomposition_methods.cpp
+  src/standard_library/bind_dense_solvers.cpp
   src/standard_library/bind_designs.cpp
   src/standard_library/bind_diff.cpp
   src/standard_library/bind_diffgeom.cpp
@@ -160,6 +161,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_modular_functions.cpp
   src/standard_library/bind_montecarlo.cpp
   src/standard_library/bind_multiple_gamma.cpp
+  src/standard_library/bind_multivariate.cpp
   src/standard_library/bind_named_graphs.cpp
   src/standard_library/bind_nonparametric.cpp
   src/standard_library/bind_normal_forms.cpp
@@ -326,6 +328,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_combinatorial_classes
   nimblecas_combinatorial_generation
   nimblecas_combinatorics
+  nimblecas_complex
   nimblecas_complex_expressions
   nimblecas_compsense
   nimblecas_conformal_maps
@@ -340,6 +343,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_dae
   nimblecas_daenl
   nimblecas_decomposition_methods
+  nimblecas_dense_solvers
   nimblecas_designs
   nimblecas_diff
   nimblecas_diffgeom
@@ -444,6 +448,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_modular_functions
   nimblecas_montecarlo
   nimblecas_multiple_gamma
+  nimblecas_multivariate
   nimblecas_named_graphs
   nimblecas_nonparametric
   nimblecas_normal_forms

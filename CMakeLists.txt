@@ -1118,7 +1118,7 @@ target_sources(nimblecas_library PUBLIC
   FILE_SET CXX_MODULES FILES src/library/library.cppm)
 target_sources(nimblecas_library PRIVATE src/library/library.cpp)
 target_link_libraries(nimblecas_library
-  PUBLIC nimblecas_bigmatrix nimblecas_matrix nimblecas_bigratpoly nimblecas_ratpoly nimblecas_bigrational
+  PUBLIC nimblecas_dense_matrix nimblecas_bigmatrix nimblecas_matrix nimblecas_bigratpoly nimblecas_ratpoly nimblecas_bigrational
          nimblecas_bigint nimblecas_reader nimblecas_simplify nimblecas_symbolic nimblecas_graphics nimblecas_core
          std_module)
 
@@ -1320,7 +1320,7 @@ target_sources(nimblecas_linear_systems PRIVATE
   src/linear_systems/response.cpp
   src/linear_systems/exact.cpp)
 target_link_libraries(nimblecas_linear_systems
-  PUBLIC nimblecas_bigmatrix nimblecas_bigratpoly nimblecas_bigrational nimblecas_symbolic
+  PUBLIC nimblecas_dense_matrix nimblecas_bigmatrix nimblecas_bigratpoly nimblecas_bigrational nimblecas_symbolic
          nimblecas_core std_module
   PRIVATE nimblecas_numeigen nimblecas_simplify nimblecas_expand nimblecas_eigensolve)
 

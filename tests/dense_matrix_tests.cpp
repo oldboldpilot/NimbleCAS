@@ -56,6 +56,11 @@ auto products(TestContext& t) -> void {
         t.expect(a.adjoint().times(a)(1, 1) == C{17, 0}, "the square of the length of a column");
         t.expect(a.times(a) == DenseMatrix{}, "shapes that do not fit");
     });
+    const RealMatrix b(2, 2, {1, 2, 3, 4});
+    t.expect(b.plus(RealMatrix::identity(2), 10.0) == RealMatrix(2, 2, {11, 2, 3, 14}) && b.scaled(-1.0) == RealMatrix(2, 2, {-1, -2, -3, -4}), "a sum and a multiple");
+    t.expect(b.reshaped(4, 1) == RealMatrix(4, 1, {1, 2, 3, 4}) && b.reshaped(3, 1) == RealMatrix{} && RealMatrix(2, 2, {1, 2, 3}) == RealMatrix{} &&
+                 RealMatrix(3, 0, {1}) == RealMatrix{} && RealMatrix(3, 0, {}).rows() == 3,
+             "entries that do not fill the shape");
     t.expect(RealMatrix(2, 0).times(RealMatrix(0, 3)) == RealMatrix(2, 3), "an empty sum is 0");
 }
 

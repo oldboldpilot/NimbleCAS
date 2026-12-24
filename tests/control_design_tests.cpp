@@ -30,9 +30,9 @@ auto matrix(const std::vector<std::vector<double>>& rows) -> RealMatrix {
 auto close(TestContext& t, const RealMatrix& a, const std::vector<std::vector<double>>& b,
            std::string_view what, double tol = 1e-10) -> void {
     const auto want = matrix(b);
-    bool ok = a.rows == want.rows && a.cols == want.cols && a.values.size() == want.values.size();
+    bool ok = a.rows() == want.rows() && a.cols() == want.cols() && a.entries().size() == want.entries().size();
     if (ok) {
-        ok = std::ranges::equal(a.values, want.values,
+        ok = std::ranges::equal(a.entries(), want.entries(),
                                 [tol](double x, double y) { return near(x, y, tol); });
     }
     t.expect(ok, what);
@@ -43,7 +43,7 @@ auto plant(const std::vector<std::vector<double>>& a, const std::vector<std::vec
     const auto am = matrix(a);
     const auto bm = matrix(b);
     const auto cm = matrix(c);
-    return lti::make_state_space(am, bm, cm, lti::zeros(cm.rows, bm.cols), dt).value();
+    return lti::make_state_space(am, bm, cm, lti::zeros(cm.rows(), bm.cols()), dt).value();
 }
 
 auto at(const Expr& e, const std::unordered_map<std::string, double>& values) -> double {
@@ -106,7 +106,7 @@ auto main() -> int {
                                      .value();
                   close(t, f.gain, {{2.208037191512776}, {2.437714119551811}}, "kalman (scipy)");
                   const auto i = lqi(p, lti::identity(3), matrix({{1}})).value();
-                  t.expect_eq(i.gain.cols, std::size_t{3}, "integrator state");
+                  t.expect_eq(i.gain.cols(), std::size_t{3}, "integrator state");
                   // The separation principle: the LQG loop has the poles of both designs.
                   const auto c = lqg(p, lti::identity(2), matrix({{1}}), lti::identity(2),
                                      matrix({{1}}))
@@ -394,7 +394,7 @@ auto main() -> int {
                                near(m.c.at(0), 0.6, 0.15),
                            "armax");
                   const auto column = [](const std::vector<double>& v) {
-                      return RealMatrix{.rows = v.size(), .cols = 1, .values = v};
+                      return RealMatrix(v.size(), 1, v);
                   };
                   const auto s = subspace_identify(column(u), column(y), 2, 6).value();
                   const auto g = lti::to_transfer(s.system).value().entries.at(0);

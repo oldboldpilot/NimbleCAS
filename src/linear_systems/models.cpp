@@ -64,29 +64,29 @@ auto no_delay(const std::vector<double>& d) -> bool {
 }
 
 auto stacked(const RealMatrix& top, const RealMatrix& bottom) -> RealMatrix {
-    auto out = zeros(top.rows + bottom.rows, top.cols);
+    auto out = zeros(top.rows() + bottom.rows(), top.cols());
     put(out, 0, 0, top);
-    put(out, top.rows, 0, bottom);
+    put(out, top.rows(), 0, bottom);
     return out;
 }
 
 auto beside(const RealMatrix& left, const RealMatrix& right) -> RealMatrix {
-    auto out = zeros(left.rows, left.cols + right.cols);
+    auto out = zeros(left.rows(), left.cols() + right.cols());
     put(out, 0, 0, left);
-    put(out, 0, left.cols, right);
+    put(out, 0, left.cols(), right);
     return out;
 }
 
 auto diagonal(const RealMatrix& a, const RealMatrix& b) -> RealMatrix {
-    auto out = zeros(a.rows + b.rows, a.cols + b.cols);
+    auto out = zeros(a.rows() + b.rows(), a.cols() + b.cols());
     put(out, 0, 0, a);
-    put(out, a.rows, a.cols, b);
+    put(out, a.rows(), a.cols(), b);
     return out;
 }
 
-auto times(const RealMatrix& a, const RealMatrix& b) -> RealMatrix { return detail::mul(a, b); }
+auto times(const RealMatrix& a, const RealMatrix& b) -> RealMatrix { return a.times(b); }
 auto plus(const RealMatrix& a, const RealMatrix& b, double f = 1.0) -> RealMatrix {
-    return detail::sum(a, b, f);
+    return a.plus(b, f);
 }
 
 auto finite_system(StateSpace s) -> Result<StateSpace> {
@@ -100,20 +100,20 @@ auto finite_system(StateSpace s) -> Result<StateSpace> {
 auto reachable(const RealMatrix& a, const RealMatrix& b, double tolerance, double b_scale,
                double a_scale)
     -> std::pair<RealMatrix, RankDecision> {
-    const std::size_t n = a.rows;
+    const std::size_t n = a.rows();
     auto basis = zeros(n, 0);
     RankDecision decision;
     auto next = b;
     double threshold = tolerance * b_scale;
-    while (basis.cols < n && next.cols > 0) {
+    while (basis.cols() < n && next.cols() > 0) {
         for (int twice = 0; twice < 2; ++twice) {
-            next = plus(next, times(basis, times(detail::flipped(basis), next)), -1.0);
+            next = plus(next, times(basis, times(basis.transposed(), next)), -1.0);
         }
         const auto found = detail::range_basis(next, threshold);
         const auto& d = found.decision;
         decision.threshold = threshold;
         decision.largest_dropped = std::max(decision.largest_dropped, d.largest_dropped);
-        const std::size_t take = std::min(d.rank, n - basis.cols);
+        const std::size_t take = std::min(d.rank, n - basis.cols());
         if (take == 0) {
             break;
         }
@@ -122,7 +122,7 @@ auto reachable(const RealMatrix& a, const RealMatrix& b, double tolerance, doubl
                                      : std::min(decision.smallest_kept, d.smallest_kept);
         const auto fresh = block(found.q, 0, 0, n, take);
         basis = beside(basis, fresh);
-        decision.rank = basis.cols;
+        decision.rank = basis.cols();
         next = times(a, fresh);
         threshold = tolerance * a_scale;
     }
@@ -131,7 +131,7 @@ auto reachable(const RealMatrix& a, const RealMatrix& b, double tolerance, doubl
 
 // The system restricted to the subspace spanned by the orthonormal columns of v.
 auto project(const StateSpace& s, const RealMatrix& v) -> StateSpace {
-    const auto t = detail::flipped(v);
+    const auto t = v.transposed();
     auto out = s;
     out.a = times(t, times(s.a, v));
     out.b = times(t, s.b);
@@ -140,26 +140,22 @@ auto project(const StateSpace& s, const RealMatrix& v) -> StateSpace {
 }
 
 auto dual(const StateSpace& s) -> StateSpace {
-    return {.a = detail::flipped(s.a), .b = detail::flipped(s.c), .c = detail::flipped(s.b), .d = detail::flipped(s.d),
+    return {.a = s.a.transposed(), .b = s.c.transposed(), .c = s.b.transposed(), .d = s.d.transposed(),
             .dt = s.dt};
 }
 
 }  // namespace
 
 auto validate(const StateSpace& s) -> Result<void> {
-    const auto shaped = [](const RealMatrix& m) {
-        return m.values.size() == m.rows * m.cols &&
-               std::ranges::all_of(m.values, [](double v) { return std::isfinite(v); });
-    };
     const auto delays = [](const std::vector<double>& d, std::size_t n) {
         return (d.empty() || d.size() == n) &&
                std::ranges::all_of(d, [](double v) { return v >= 0.0 && std::isfinite(v); });
     };
-    const std::size_t n = s.a.rows;
-    if (!shaped(s.a) || !shaped(s.b) || !shaped(s.c) || !shaped(s.d) || s.a.cols != n ||
-        s.b.rows != n || s.c.cols != n || s.d.rows != s.c.rows || s.d.cols != s.b.cols ||
-        !(s.dt >= 0.0) || !std::isfinite(s.dt) || !delays(s.input_delay, s.b.cols) ||
-        !delays(s.output_delay, s.c.rows)) {
+    const std::size_t n = s.a.rows();
+    if (!s.a.finite() || !s.b.finite() || !s.c.finite() || !s.d.finite() || s.a.cols() != n ||
+        s.b.rows() != n || s.c.cols() != n || s.d.rows() != s.c.rows() || s.d.cols() != s.b.cols() ||
+        !(s.dt >= 0.0) || !std::isfinite(s.dt) || !delays(s.input_delay, s.b.cols()) ||
+        !delays(s.output_delay, s.c.rows())) {
         return fail<void>();
     }
     return {};
@@ -200,17 +196,17 @@ auto to_state_space(const TransferFunction& given) -> Result<StateSpace> {
     auto c = zeros(1, n);
     for (std::size_t j = 0; j < n; ++j) {
         const std::size_t k = n - 1 - j;  // the power that column j belongs to
-        a.ref(0, j) = -g->den[k] / lead;
-        c.ref(0, j) = (k < g->num.size() ? g->num[k] : 0.0) / lead - d * g->den[k] / lead;
+        a(0, j) = -g->den[k] / lead;
+        c(0, j) = (k < g->num.size() ? g->num[k] : 0.0) / lead - d * g->den[k] / lead;
     }
     for (std::size_t i = 1; i < n; ++i) {
-        a.ref(i, i - 1) = 1.0;
+        a(i, i - 1) = 1.0;
     }
     if (n > 0) {
-        b.ref(0, 0) = 1.0;
+        b(0, 0) = 1.0;
     }
     auto s = make_state_space(std::move(a), std::move(b), std::move(c),
-                              {.rows = 1, .cols = 1, .values = {d}}, g->dt);
+                              {1, 1, {d}}, g->dt);
     if (s && g->delay > 0.0) {
         s->input_delay = {g->delay};
     }
@@ -279,13 +275,13 @@ auto to_state_space(const TransferMatrix& g) -> Result<StateSpace> {
         auto c = zeros(p, n);
         auto d = zeros(p, 1);
         for (std::size_t k = 0; k < n; ++k) {
-            a.ref(0, k) = -common.at(n - 1 - k);
+            a(0, k) = -common.at(n - 1 - k);
         }
         for (std::size_t k = 1; k < n; ++k) {
-            a.ref(k, k - 1) = 1.0;
+            a(k, k - 1) = 1.0;
         }
         if (n > 0) {
-            b.ref(0, 0) = 1.0;
+            b(0, 0) = 1.0;
         }
         for (std::size_t i = 0; i < p; ++i) {
             const auto den = trimmed(entry(i, j).den);
@@ -303,10 +299,10 @@ auto to_state_space(const TransferMatrix& g) -> Result<StateSpace> {
                 }
             }
             const double direct = num.size() == common.size() ? num.back() : 0.0;
-            d.ref(i, 0) = direct;
+            d(i, 0) = direct;
             for (std::size_t k = 0; k < n; ++k) {
                 const std::size_t power = n - 1 - k;
-                c.ref(i, k) = (power < num.size() ? num[power] : 0.0) - direct * common[power];
+                c(i, k) = (power < num.size() ? num[power] : 0.0) - direct * common[power];
             }
         }
         all.a = diagonal(all.a, a);
@@ -338,10 +334,10 @@ auto to_transfer(const StateSpace& s) -> Result<TransferMatrix> {
     if (!den) {
         return fail<TransferMatrix>(MathError::not_converged);
     }
-    const std::size_t n = s.a.rows;
-    TransferMatrix g{.outputs = s.c.rows, .inputs = s.b.cols, .entries = {}};
-    const auto in = delays_of(s.input_delay, s.b.cols);
-    const auto out = delays_of(s.output_delay, s.c.rows);
+    const std::size_t n = s.a.rows();
+    TransferMatrix g{.outputs = s.c.rows(), .inputs = s.b.cols(), .entries = {}};
+    const auto in = delays_of(s.input_delay, s.b.cols());
+    const auto out = delays_of(s.output_delay, s.c.rows());
     for (std::size_t i = 0; i < g.outputs; ++i) {
         for (std::size_t j = 0; j < g.inputs; ++j) {
             const auto bc = times(block(s.b, 0, j, n, 1), block(s.c, i, 0, 1, n));
@@ -456,20 +452,20 @@ auto feedback(const TransferFunction& forward, const TransferFunction& back, int
 
 auto series(const StateSpace& first, const StateSpace& second) -> Result<StateSpace> {
     if (!validate(first) || !validate(second) || first.dt != second.dt ||
-        first.c.rows != second.b.cols) {
+        first.c.rows() != second.b.cols()) {
         return fail<StateSpace>();
     }
     if (!no_delay(first.output_delay) || !no_delay(second.input_delay)) {
         return fail<StateSpace>(MathError::not_implemented);
     }
-    const std::size_t n1 = first.a.rows;
-    const std::size_t n2 = second.a.rows;
+    const std::size_t n1 = first.a.rows();
+    const std::size_t n2 = second.a.rows();
     auto a = diagonal(first.a, second.a);
     put(a, n1, 0, times(second.b, first.c));
     auto out = make_state_space(std::move(a), stacked(first.b, times(second.b, first.d)),
                                 beside(times(second.d, first.c), second.c),
                                 times(second.d, first.d), first.dt);
-    if (out && n1 + n2 == out->a.rows) {
+    if (out && n1 + n2 == out->a.rows()) {
         out->input_delay = first.input_delay;
         out->output_delay = second.output_delay;
     }
@@ -477,12 +473,12 @@ auto series(const StateSpace& first, const StateSpace& second) -> Result<StateSp
 }
 
 auto parallel(const StateSpace& left, const StateSpace& right) -> Result<StateSpace> {
-    if (!validate(left) || !validate(right) || left.dt != right.dt || left.b.cols != right.b.cols ||
-        left.c.rows != right.c.rows) {
+    if (!validate(left) || !validate(right) || left.dt != right.dt || left.b.cols() != right.b.cols() ||
+        left.c.rows() != right.c.rows()) {
         return fail<StateSpace>();
     }
-    if (delays_of(left.input_delay, left.b.cols) != delays_of(right.input_delay, right.b.cols) ||
-        delays_of(left.output_delay, left.c.rows) != delays_of(right.output_delay, right.c.rows)) {
+    if (delays_of(left.input_delay, left.b.cols()) != delays_of(right.input_delay, right.b.cols()) ||
+        delays_of(left.output_delay, left.c.rows()) != delays_of(right.output_delay, right.c.rows())) {
         return fail<StateSpace>(MathError::not_implemented);
     }
     auto out = make_state_space(diagonal(left.a, right.a), stacked(left.b, right.b),
@@ -496,7 +492,7 @@ auto parallel(const StateSpace& left, const StateSpace& right) -> Result<StateSp
 
 auto feedback(const StateSpace& forward, const StateSpace& back, int sign) -> Result<StateSpace> {
     if (!validate(forward) || !validate(back) || forward.dt != back.dt || (sign != 1 && sign != -1) ||
-        forward.c.rows != back.b.cols || back.c.rows != forward.b.cols) {
+        forward.c.rows() != back.b.cols() || back.c.rows() != forward.b.cols()) {
         return fail<StateSpace>();
     }
     if (!no_delay(forward.input_delay) || !no_delay(forward.output_delay) ||
@@ -504,9 +500,9 @@ auto feedback(const StateSpace& forward, const StateSpace& back, int sign) -> Re
         return fail<StateSpace>(MathError::not_implemented);
     }
     const double s = sign;
-    const std::size_t n1 = forward.a.rows;
-    const std::size_t n2 = back.a.rows;
-    const std::size_t p = forward.c.rows;
+    const std::size_t n1 = forward.a.rows();
+    const std::size_t n2 = back.a.rows();
+    const std::size_t p = forward.c.rows();
     // y = Y x + Yr r, from y = C1 x1 + D1 (r + s (C2 x2 + D2 y)).
     const auto loop = plus(identity(p), times(forward.d, back.d), -s);
     const auto y = solve(loop, beside(forward.c, plus(zeros(p, n2), times(forward.d, back.c), s)));
@@ -566,13 +562,13 @@ auto absorb_delays(const StateSpace& system, std::size_t pade_order) -> Result<S
         auto b = zeros(n, 1);
         auto c = zeros(1, n);
         for (std::size_t i = 1; i < n; ++i) {
-            a.ref(i, i - 1) = 1.0;
+            a(i, i - 1) = 1.0;
         }
         if (n > 0) {
-            b.ref(0, 0) = 1.0;
-            c.ref(0, n - 1) = 1.0;
+            b(0, 0) = 1.0;
+            c(0, n - 1) = 1.0;
         }
-        return make_state_space(a, b, c, {.rows = 1, .cols = 1, .values = {n == 0 ? 1.0 : 0.0}},
+        return make_state_space(a, b, c, {1, 1, {n == 0 ? 1.0 : 0.0}},
                                 system.dt);
     };
     const auto bank = [&](const std::vector<double>& delays) -> Result<StateSpace> {
@@ -596,8 +592,8 @@ auto absorb_delays(const StateSpace& system, std::size_t pade_order) -> Result<S
     if (no_delay(system.input_delay) && no_delay(system.output_delay)) {
         return plain;
     }
-    const auto in = bank(delays_of(system.input_delay, system.b.cols));
-    const auto out = bank(delays_of(system.output_delay, system.c.rows));
+    const auto in = bank(delays_of(system.input_delay, system.b.cols()));
+    const auto out = bank(delays_of(system.output_delay, system.c.rows()));
     if (!in || !out) {
         return fail<StateSpace>(in ? out.error() : in.error());
     }
@@ -609,9 +605,9 @@ auto controllability_matrix(const StateSpace& s) -> Result<RealMatrix> {
     if (const auto ok = validate(s); !ok) {
         return fail<RealMatrix>(ok.error());
     }
-    auto out = zeros(s.a.rows, 0);
+    auto out = zeros(s.a.rows(), 0);
     auto power = s.b;
-    for (std::size_t k = 0; k < s.a.rows; ++k) {
+    for (std::size_t k = 0; k < s.a.rows(); ++k) {
         out = beside(out, power);
         const auto next = multiply(s.a, power);
         if (!next) {
@@ -627,7 +623,7 @@ auto observability_matrix(const StateSpace& s) -> Result<RealMatrix> {
         return fail<RealMatrix>(ok.error());
     }
     const auto m = controllability_matrix(dual(s));
-    return m ? Result<RealMatrix>{detail::flipped(*m)} : m;
+    return m ? Result<RealMatrix>{m->transposed()} : m;
 }
 
 auto controllability(const StateSpace& s, double tolerance) -> Result<RankDecision> {
@@ -641,52 +637,52 @@ auto observability(const StateSpace& s, double tolerance) -> Result<RankDecision
     if (!validate(s) || !(tolerance >= 0.0)) {
         return fail<RankDecision>();
     }
-    return reachable(detail::flipped(s.a), detail::flipped(s.c), tolerance, frobenius(s.c), frobenius(s.a)).second;
+    return reachable(s.a.transposed(), s.c.transposed(), tolerance, frobenius(s.c), frobenius(s.a)).second;
 }
 
 auto kalman_decomposition(const StateSpace& s, double tolerance) -> Result<KalmanDecomposition> {
     if (!validate(s) || !(tolerance >= 0.0)) {
         return fail<KalmanDecomposition>();
     }
-    const std::size_t n = s.a.rows;
+    const std::size_t n = s.a.rows();
     const auto [rc, c_decision] = reachable(s.a, s.b, tolerance, frobenius(s.b), frobenius(s.a));
     const auto [ro, o_decision] =
-        reachable(detail::flipped(s.a), detail::flipped(s.c), tolerance, frobenius(s.c),
+        reachable(s.a.transposed(), s.c.transposed(), tolerance, frobenius(s.c),
                   frobenius(s.a));
     // Unit directions, so an absolute threshold. It is looser than the tolerance on the data.
     const double angle = std::max(std::sqrt(tolerance) * 1e-2, 1e-10);
     const auto full = [&](const RealMatrix& v) { return detail::range_basis(v, angle); };
     const auto not_observable = [&] {
         const auto q = full(ro);
-        return block(q.q, 0, ro.cols, n, n - ro.cols);
+        return block(q.q, 0, ro.cols(), n, n - ro.cols());
     }();
     // Controllable and unobservable: combinations of rc with no component in ro.
-    const auto met = times(detail::flipped(ro), rc);
-    const auto split = detail::range_basis(detail::flipped(met), angle);
+    const auto met = times(ro.transposed(), rc);
+    const auto split = detail::range_basis(met.transposed(), angle);
     const std::size_t seen = split.decision.rank;
-    const auto v2 = times(rc, block(split.q, 0, 0, rc.cols, seen));
-    const auto v1 = times(rc, block(split.q, 0, seen, rc.cols, rc.cols - seen));
+    const auto v2 = times(rc, block(split.q, 0, 0, rc.cols(), seen));
+    const auto v1 = times(rc, block(split.q, 0, seen, rc.cols(), rc.cols() - seen));
     auto rest = not_observable;
     for (int twice = 0; twice < 2; ++twice) {
-        rest = plus(rest, times(v1, times(detail::flipped(v1), rest)), -1.0);
+        rest = plus(rest, times(v1, times(v1.transposed(), rest)), -1.0);
     }
-    if (not_observable.cols < v1.cols) {
+    if (not_observable.cols() < v1.cols()) {
         return fail<KalmanDecomposition>(MathError::not_converged);
     }
     const auto q3 = full(rest);
-    const auto v3 = block(q3.q, 0, 0, n, not_observable.cols - v1.cols);
+    const auto v3 = block(q3.q, 0, 0, n, not_observable.cols() - v1.cols());
     const auto taken = beside(beside(v2, v1), v3);
     const auto q4 = full(taken);
-    if (q4.decision.rank != taken.cols) {
+    if (q4.decision.rank != taken.cols()) {
         return fail<KalmanDecomposition>(MathError::not_converged);
     }
-    const auto v4 = block(q4.q, 0, taken.cols, n, n - taken.cols);
+    const auto v4 = block(q4.q, 0, taken.cols(), n, n - taken.cols());
     KalmanDecomposition out{.system = s,
                             .t = beside(beside(v2, v1), beside(v4, v3)),
-                            .controllable_observable = v2.cols,
-                            .controllable_unobservable = v1.cols,
-                            .uncontrollable_observable = v4.cols,
-                            .uncontrollable_unobservable = v3.cols,
+                            .controllable_observable = v2.cols(),
+                            .controllable_unobservable = v1.cols(),
+                            .uncontrollable_observable = v4.cols(),
+                            .uncontrollable_unobservable = v3.cols(),
                             .threshold = std::max(c_decision.threshold, o_decision.threshold)};
     const auto at = solve(out.t, times(s.a, out.t));
     const auto bt = solve(out.t, s.b);
@@ -708,15 +704,15 @@ auto minimal_realization(const StateSpace& s, double tolerance) -> Result<Minima
     }
     const auto [v, first] = reachable(s.a, s.b, tolerance, frobenius(s.b), frobenius(s.a));
     const auto controllable = project(s, v);
-    const auto [w, second] = reachable(detail::flipped(controllable.a),
-                                       detail::flipped(controllable.c), tolerance, frobenius(s.c),
+    const auto [w, second] = reachable(controllable.a.transposed(),
+                                       controllable.c.transposed(), tolerance, frobenius(s.c),
                                        frobenius(s.a));
     const auto reduced = finite_system(project(controllable, w));
     if (!reduced) {
         return fail<MinimalRealization>(reduced.error());
     }
     return MinimalRealization{.system = *reduced,
-                              .removed = s.a.rows - w.cols,
+                              .removed = s.a.rows() - w.cols(),
                               .threshold = std::max(first.threshold, second.threshold)};
 }
 
@@ -724,11 +720,11 @@ auto balance(const StateSpace& system) -> Result<Balanced> {
     if (const auto ok = validate(system); !ok) {
         return fail<Balanced>(ok.error());
     }
-    Balanced out{.system = system, .scaling = std::vector<double>(system.a.rows, 1.0)};
+    Balanced out{.system = system, .scaling = std::vector<double>(system.a.rows(), 1.0)};
     auto& a = out.system.a;
     auto& b = out.system.b;
     auto& c = out.system.c;
-    const std::size_t n = a.rows;
+    const std::size_t n = a.rows();
     for (int sweep = 0; sweep < 60; ++sweep) {
         bool changed = false;
         for (std::size_t i = 0; i < n; ++i) {
@@ -740,10 +736,10 @@ auto balance(const StateSpace& system) -> Result<Balanced> {
                     row += std::abs(a.at(i, j));
                 }
             }
-            for (std::size_t k = 0; k < c.rows; ++k) {
+            for (std::size_t k = 0; k < c.rows(); ++k) {
                 column += std::abs(c.at(k, i));
             }
-            for (std::size_t k = 0; k < b.cols; ++k) {
+            for (std::size_t k = 0; k < b.cols(); ++k) {
                 row += std::abs(b.at(i, k));
             }
             if (!(column > 0.0 && row > 0.0) || !std::isfinite(row / column)) {
@@ -757,16 +753,16 @@ auto balance(const StateSpace& system) -> Result<Balanced> {
             changed = true;
             out.scaling[i] *= f;
             for (std::size_t j = 0; j < n; ++j) {
-                a.ref(j, i) *= f;
+                a(j, i) *= f;
             }
             for (std::size_t j = 0; j < n; ++j) {
-                a.ref(i, j) /= f;
+                a(i, j) /= f;
             }
-            for (std::size_t k = 0; k < c.rows; ++k) {
-                c.ref(k, i) *= f;
+            for (std::size_t k = 0; k < c.rows(); ++k) {
+                c(k, i) *= f;
             }
-            for (std::size_t k = 0; k < b.cols; ++k) {
-                b.ref(i, k) /= f;
+            for (std::size_t k = 0; k < b.cols(); ++k) {
+                b(i, k) /= f;
             }
         }
         if (!changed) {
@@ -806,9 +802,9 @@ namespace {
 // A - B D^-1 C is only as good as the largest of them, and the pencil has no D^-1. The step is
 // 1 / trace of the states' block of the inverse. A step is taken while the steps shrink.
 auto polished(const StateSpace& s, Complex z) -> Complex {
-    const std::size_t n = s.a.rows;
-    const std::size_t m = s.d.cols;
-    if (s.d.rows != m) {
+    const std::size_t n = s.a.rows();
+    const std::size_t m = s.d.cols();
+    if (s.d.rows() != m) {
         return z;
     }
     double last = 1e-3 * (std::abs(z) + 1.0);
@@ -864,20 +860,20 @@ auto zeros(const StateSpace& system, double tolerance) -> Result<std::vector<Com
     // Each round removes states until D has full row rank; the second works on the dual.
     for (int round = 0; round < 2; ++round) {
         while (true) {
-            const std::size_t n = s.a.rows;
-            const std::size_t p = s.d.rows;
-            const std::size_t m = s.d.cols;
+            const std::size_t n = s.a.rows();
+            const std::size_t p = s.d.rows();
+            const std::size_t m = s.d.cols();
             const auto rows = detail::range_basis(s.d, d_noise);
             const std::size_t r = rows.decision.rank;
             if (r == p) {
                 break;
             }
-            const auto ut = detail::flipped(rows.q);
+            const auto ut = rows.q.transposed();
             const auto c = times(ut, s.c);
             const auto d = times(ut, s.d);
             const auto c1 = block(c, 0, 0, r, n);
             const auto d1 = block(d, 0, 0, r, m);
-            const auto cols = detail::range_basis(detail::flipped(block(c, r, 0, p - r, n)), c_noise);
+            const auto cols = detail::range_basis(block(c, r, 0, p - r, n).transposed(), c_noise);
             const std::size_t tau = cols.decision.rank;
             if (tau == 0) {
                 s.c = c1;
@@ -886,8 +882,8 @@ auto zeros(const StateSpace& system, double tolerance) -> Result<std::vector<Com
             }
             const std::size_t mu = n - tau;
             const auto v = beside(block(cols.q, 0, tau, n, mu), block(cols.q, 0, 0, n, tau));
-            const auto a = times(detail::flipped(v), times(s.a, v));
-            const auto b = times(detail::flipped(v), s.b);
+            const auto a = times(v.transposed(), times(s.a, v));
+            const auto b = times(v.transposed(), s.b);
             s.c = stacked(block(a, mu, 0, tau, mu), block(times(c1, v), 0, 0, r, mu));
             s.d = stacked(block(b, mu, 0, tau, m), d1);
             s.a = block(a, 0, 0, mu, mu);
@@ -899,10 +895,10 @@ auto zeros(const StateSpace& system, double tolerance) -> Result<std::vector<Com
         s = dual(s);
         std::swap(b_noise, c_noise);
     }
-    if (s.a.rows == 0) {
+    if (s.a.rows() == 0) {
         return std::vector<Complex>{};
     }
-    if (s.d.rows != s.d.cols) {
+    if (s.d.rows() != s.d.cols()) {
         return fail<std::vector<Complex>>(MathError::not_converged);
     }
     const auto gain = solve(s.d, s.c);

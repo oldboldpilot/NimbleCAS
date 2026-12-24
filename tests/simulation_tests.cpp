@@ -286,7 +286,7 @@ auto main() -> int {
                   const std::vector<std::string> in{"r.R"};
                   const std::vector<std::string> out{"c.v"};
                   const auto lin = linearize(rc(), {}, out).value();
-                  t.expect(lin.a.rows == 1 && std::abs(lin.a.at(0, 0) + 1) < 1e-12 &&
+                  t.expect(lin.a.rows() == 1 && std::abs(lin.a.at(0, 0) + 1) < 1e-12 &&
                                std::abs(lin.c.at(0, 0) - 1) < 1e-12,
                            "x' = -x");
                   // d/dR of x' = (5 - x) / (R C) at x = 0, R = 1000, C = 1e-3: -5 / (R^2 C).

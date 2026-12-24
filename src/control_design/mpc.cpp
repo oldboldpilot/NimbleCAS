@@ -19,12 +19,12 @@ auto fail(MathError e = MathError::domain_error) -> Result<T> {
 }
 
 auto column(const std::vector<double>& v) -> RealMatrix {
-    return RealMatrix{.rows = v.size(), .cols = 1, .values = v};
+    return RealMatrix(v.size(), 1, v);
 }
 
 auto largest(const RealMatrix& a) -> double {
     double out = 0.0;
-    for (const double v : a.values) {
+    for (const double v : a.entries()) {
         out = std::max(out, std::abs(v));
     }
     return out;
@@ -45,19 +45,19 @@ struct Point {
 // What the optimality conditions of p miss at a point, each row and component against the size
 // of its own terms, so that the answer does not depend on the units.
 auto misses(const Scaled& p, const Point& at) -> double {
-    const std::size_t n = p.f.rows;
+    const std::size_t n = p.f.rows();
     double top = 0.0;  // the largest term of the gradient
     std::vector<double> terms;
     for (std::size_t j = 0; j < n; ++j) {
-        double t = std::abs(p.f.values[j]);
+        double t = std::abs(p.f.entries()[j]);
         for (std::size_t k = 0; k < n; ++k) {
-            t += std::abs(p.h.at(j, k) * at.x.values[k]);
+            t += std::abs(p.h.at(j, k) * at.x.entries()[k]);
         }
-        for (std::size_t i = 0; i < p.g.rows; ++i) {
-            t += std::abs(p.g.at(i, j) * at.z.values[i]);
+        for (std::size_t i = 0; i < p.g.rows(); ++i) {
+            t += std::abs(p.g.at(i, j) * at.z.entries()[i]);
         }
-        for (std::size_t i = 0; i < p.e.rows; ++i) {
-            t += std::abs(p.e.at(i, j) * at.y.values[i]);
+        for (std::size_t i = 0; i < p.e.rows(); ++i) {
+            t += std::abs(p.e.at(i, j) * at.y.entries()[i]);
         }
         terms.push_back(t);
         top = std::max(top, t);
@@ -67,8 +67,8 @@ auto misses(const Scaled& p, const Point& at) -> double {
     double wrong = 0.0;
     for (std::size_t j = 0; j < n; ++j) {
         const double against = terms.at(j) + 1e-4 * top;
-        if (std::abs(dual.values[j]) > 0.0) {
-            wrong = std::max(wrong, std::abs(dual.values[j]) / against);
+        if (std::abs(dual.entries()[j]) > 0.0) {
+            wrong = std::max(wrong, std::abs(dual.entries()[j]) / against);
         }
     }
     const double reach = largest(at.x);
@@ -76,16 +76,16 @@ auto misses(const Scaled& p, const Point& at) -> double {
         double value = -limit;
         double size = std::abs(limit) + 1e-4 * reach;
         for (std::size_t j = 0; j < n; ++j) {
-            value += a.at(i, j) * at.x.values[j];
-            size += std::abs(a.at(i, j) * at.x.values[j]);
+            value += a.at(i, j) * at.x.entries()[j];
+            size += std::abs(a.at(i, j) * at.x.entries()[j]);
         }
         return std::pair{value, size};
     };
-    const double worth = std::max(std::abs(mm(tr(p.f), at.x).values.front()),
-                                  std::abs(mm(tr(at.x), mm(p.h, at.x)).values.front()));
-    for (std::size_t i = 0; i < p.g.rows; ++i) {
-        const auto [value, size] = row(p.g, i, p.bound.values[i]);
-        const double z = at.z.values[i];
+    const double worth = std::max(std::abs(mm(tr(p.f), at.x).entries().front()),
+                                  std::abs(mm(tr(at.x), mm(p.h, at.x)).entries().front()));
+    for (std::size_t i = 0; i < p.g.rows(); ++i) {
+        const auto [value, size] = row(p.g, i, p.bound.entries()[i]);
+        const double z = at.z.entries()[i];
         if (value > 0.0) {
             wrong = std::max(wrong, value / size);
         }
@@ -99,8 +99,8 @@ auto misses(const Scaled& p, const Point& at) -> double {
             wrong = std::max(wrong, -z / (largest(at.z) + 1e-4 * top));
         }
     }
-    for (std::size_t i = 0; i < p.e.rows; ++i) {
-        const auto [value, size] = row(p.e, i, p.value.values[i]);
+    for (std::size_t i = 0; i < p.e.rows(); ++i) {
+        const auto [value, size] = row(p.e, i, p.value.entries()[i]);
         if (std::abs(value) > 0.0) {
             wrong = std::max(wrong, std::abs(value) / size);
         }
@@ -111,9 +111,9 @@ auto misses(const Scaled& p, const Point& at) -> double {
 // Primal-dual interior point with Mehrotra's correction, for data of size about one.
 auto interior(const Scaled& p) -> Point {
     const auto& [h, f, g, bound, e, value] = p;
-    const std::size_t n = f.rows;
-    const std::size_t mi = bound.rows;
-    const std::size_t me = value.rows;
+    const std::size_t n = f.rows();
+    const std::size_t mi = bound.rows();
+    const std::size_t me = value.rows();
     const auto gt = tr(g);
     const auto et = tr(e);
     auto x = lti::zeros(n, 1);
@@ -123,8 +123,8 @@ auto interior(const Scaled& p) -> Point {
     const double size = 1.0 + std::max({largest(h), largest(f), largest(g), largest(bound),
                                         largest(e), largest(value)});
     for (std::size_t i = 0; i < mi; ++i) {
-        s.ref(i, 0) = std::max(1.0, std::abs(bound.values[i]));
-        z.ref(i, 0) = 1.0;
+        s(i, 0) = std::max(1.0, std::abs(bound.entries()[i]));
+        z(i, 0) = 1.0;
     }
     for (int it = 0; it < 100; ++it) {
         const auto dual = ms(ms(ms(mm(h, x), f, 1.0), mm(gt, z), 1.0), mm(et, y), 1.0);
@@ -132,7 +132,7 @@ auto interior(const Scaled& p) -> Point {
         const auto equal = ms(mm(e, x), value, -1.0);
         double gap = 0.0;
         for (std::size_t i = 0; i < mi; ++i) {
-            gap += s.values[i] * z.values[i] / static_cast<double>(mi);
+            gap += s.entries()[i] * z.entries()[i] / static_cast<double>(mi);
         }
         const double scale = size * (1.0 + largest(x) + largest(y) + largest(z));
         const double residual =
@@ -145,25 +145,25 @@ auto interior(const Scaled& p) -> Point {
         auto weighted = g;
         for (std::size_t i = 0; i < mi; ++i) {
             for (std::size_t j = 0; j < n; ++j) {
-                weighted.ref(i, j) *= z.values[i] / s.values[i];
+                weighted(i, j) *= z.entries()[i] / s.entries()[i];
             }
         }
         put(k, 0, 0, ms(h, mm(gt, weighted), 1.0));
         for (std::size_t i = 0; i < n; ++i) {
-            k.ref(i, i) += 1e-13 * size;
+            k(i, i) += 1e-13 * size;
         }
         put(k, 0, n, et);
         put(k, n, 0, e);
         for (std::size_t i = n; i < n + me; ++i) {
-            k.ref(i, i) = -1e-13 * size;
+            k(i, i) = -1e-13 * size;
         }
         // target: the wanted change of s z, so that z ds + s dz = target.
         const auto direction = [&](const RealMatrix& target)
             -> std::optional<std::array<RealMatrix, 4>> {
             auto carry = lti::zeros(mi, 1);
             for (std::size_t i = 0; i < mi; ++i) {
-                carry.ref(i, 0) =
-                    (target.values[i] + z.values[i] * slack.values[i]) / s.values[i];
+                carry(i, 0) =
+                    (target.entries()[i] + z.entries()[i] * slack.entries()[i]) / s.entries()[i];
             }
             auto rhs = lti::zeros(n + me, 1);
             put(rhs, 0, 0, scaled(ms(dual, mm(gt, carry), 1.0), -1.0));
@@ -177,22 +177,22 @@ auto interior(const Scaled& p) -> Point {
             const auto ds = scaled(ms(slack, mm(g, dx), 1.0), -1.0);
             auto dz = lti::zeros(mi, 1);
             for (std::size_t i = 0; i < mi; ++i) {
-                dz.ref(i, 0) = (target.values[i] - z.values[i] * ds.values[i]) / s.values[i];
+                dz(i, 0) = (target.entries()[i] - z.entries()[i] * ds.entries()[i]) / s.entries()[i];
             }
             return std::array<RealMatrix, 4>{dx, dy, ds, dz};
         };
         const auto reach = [&](const RealMatrix& v, const RealMatrix& dv) {
             double alpha = 1.0;
             for (std::size_t i = 0; i < mi; ++i) {
-                if (dv.values[i] < 0.0) {
-                    alpha = std::min(alpha, -v.values[i] / dv.values[i]);
+                if (dv.entries()[i] < 0.0) {
+                    alpha = std::min(alpha, -v.entries()[i] / dv.entries()[i]);
                 }
             }
             return alpha;
         };
         auto target = lti::zeros(mi, 1);
         for (std::size_t i = 0; i < mi; ++i) {
-            target.ref(i, 0) = -s.values[i] * z.values[i];
+            target(i, 0) = -s.entries()[i] * z.entries()[i];
         }
         const auto predictor = direction(target);
         if (!predictor) {
@@ -202,12 +202,12 @@ auto interior(const Scaled& p) -> Point {
         const double step = std::min(reach(s, ps), reach(z, pz));
         double predicted = 0.0;
         for (std::size_t i = 0; i < mi; ++i) {
-            predicted += (s.values[i] + step * ps.values[i]) * (z.values[i] + step * pz.values[i]) /
+            predicted += (s.entries()[i] + step * ps.entries()[i]) * (z.entries()[i] + step * pz.entries()[i]) /
                          static_cast<double>(mi);
         }
         const double sigma = gap > 0.0 ? std::pow(predicted / gap, 3) : 0.0;
         for (std::size_t i = 0; i < mi; ++i) {
-            target.ref(i, 0) += sigma * gap - ps.values[i] * pz.values[i];
+            target(i, 0) += sigma * gap - ps.entries()[i] * pz.entries()[i];
         }
         const auto corrected = direction(target);
         if (!corrected) {
@@ -231,22 +231,22 @@ auto interior(const Scaled& p) -> Point {
 // another do no harm.
 auto on_the_active(const Scaled& p, const std::vector<std::size_t>& active)
     -> std::optional<Point> {
-    const std::size_t n = p.f.rows;
-    const std::size_t rows = active.size() + p.e.rows;
+    const std::size_t n = p.f.rows();
+    const std::size_t rows = active.size() + p.e.rows();
     auto a = lti::zeros(rows, n);
     auto b = lti::zeros(rows, 1);
     std::size_t r = 0;
     for (const std::size_t i : active) {
         for (std::size_t j = 0; j < n; ++j) {
-            a.ref(r, j) = p.g.at(i, j);
+            a(r, j) = p.g.at(i, j);
         }
-        b.ref(r++, 0) = p.bound.values[i];
+        b(r++, 0) = p.bound.entries()[i];
     }
-    for (std::size_t i = 0; i < p.e.rows; ++i) {
+    for (std::size_t i = 0; i < p.e.rows(); ++i) {
         for (std::size_t j = 0; j < n; ++j) {
-            a.ref(r, j) = p.e.at(i, j);
+            a(r, j) = p.e.at(i, j);
         }
-        b.ref(r++, 0) = p.value.values[i];
+        b(r++, 0) = p.value.entries()[i];
     }
     auto k = lti::zeros(n + rows, n + rows);
     put(k, 0, 0, p.h);
@@ -254,7 +254,7 @@ auto on_the_active(const Scaled& p, const std::vector<std::size_t>& active)
     put(k, n, 0, a);
     auto loose = k;
     for (std::size_t i = 0; i < n + rows; ++i) {
-        loose.ref(i, i) += i < n ? 1e-9 : -1e-9;
+        loose(i, i) += i < n ? 1e-9 : -1e-9;
     }
     auto rhs = lti::zeros(n + rows, 1);
     put(rhs, 0, 0, scaled(p.f, -1.0));
@@ -268,14 +268,14 @@ auto on_the_active(const Scaled& p, const std::vector<std::size_t>& active)
         found = ms(found, *step, 1.0);
     }
     Point out{.x = part(found, 0, 0, n, 1),
-              .y = lti::zeros(p.e.rows, 1),
-              .z = lti::zeros(p.g.rows, 1)};
+              .y = lti::zeros(p.e.rows(), 1),
+              .z = lti::zeros(p.g.rows(), 1)};
     r = n;
     for (const std::size_t i : active) {
-        out.z.ref(i, 0) = found.values[r++];
+        out.z(i, 0) = found.entries()[r++];
     }
-    for (std::size_t i = 0; i < p.e.rows; ++i) {
-        out.y.ref(i, 0) = found.values[r++];
+    for (std::size_t i = 0; i < p.e.rows(); ++i) {
+        out.y(i, 0) = found.entries()[r++];
     }
     return out;
 }
@@ -288,17 +288,17 @@ struct Units {
 };
 
 auto units_of(const Scaled& p) -> Units {
-    const std::size_t n = p.f.rows;
+    const std::size_t n = p.f.rows();
     Units u{.variable = std::vector<double>(n, 1.0),
-            .inequality = std::vector<double>(p.g.rows, 1.0),
-            .equality = std::vector<double>(p.e.rows, 1.0)};
+            .inequality = std::vector<double>(p.g.rows(), 1.0),
+            .equality = std::vector<double>(p.e.rows(), 1.0)};
     for (std::size_t j = 0; j < n; ++j) {
         if (p.h.at(j, j) > 0.0) {
             u.variable.at(j) = 1.0 / std::sqrt(p.h.at(j, j));
         }
     }
     const auto rows = [&](const RealMatrix& a, std::vector<double>& unit) {
-        for (std::size_t i = 0; i < a.rows; ++i) {
+        for (std::size_t i = 0; i < a.rows(); ++i) {
             double most = 0.0;
             for (std::size_t j = 0; j < n; ++j) {
                 most = std::max(most, std::abs(a.at(i, j) * u.variable.at(j)));
@@ -314,11 +314,11 @@ auto units_of(const Scaled& p) -> Units {
                 continue;
             }
             double most = 0.0;
-            for (std::size_t i = 0; i < p.g.rows; ++i) {
+            for (std::size_t i = 0; i < p.g.rows(); ++i) {
                 most = std::max(most,
                                 std::abs(u.inequality.at(i) * p.g.at(i, j) * u.variable.at(j)));
             }
-            for (std::size_t i = 0; i < p.e.rows; ++i) {
+            for (std::size_t i = 0; i < p.e.rows(); ++i) {
                 most = std::max(most,
                                 std::abs(u.equality.at(i) * p.e.at(i, j) * u.variable.at(j)));
             }
@@ -329,7 +329,7 @@ auto units_of(const Scaled& p) -> Units {
     }
     double most = 0.0;
     for (std::size_t j = 0; j < n; ++j) {
-        most = std::max(most, std::abs(p.f.values[j] * u.variable.at(j)));
+        most = std::max(most, std::abs(p.f.entries()[j] * u.variable.at(j)));
         for (std::size_t k = 0; k < n; ++k) {
             most = std::max(most, std::abs(p.h.at(j, k) * u.variable.at(j) * u.variable.at(k)));
         }
@@ -340,23 +340,23 @@ auto units_of(const Scaled& p) -> Units {
 
 auto in_units(const Scaled& p, const Units& u) -> Scaled {
     Scaled out = p;
-    const std::size_t n = p.f.rows;
+    const std::size_t n = p.f.rows();
     for (std::size_t j = 0; j < n; ++j) {
-        out.f.ref(j, 0) *= u.cost * u.variable.at(j);
+        out.f(j, 0) *= u.cost * u.variable.at(j);
         for (std::size_t k = 0; k < n; ++k) {
-            out.h.ref(j, k) *= u.cost * u.variable.at(j) * u.variable.at(k);
+            out.h(j, k) *= u.cost * u.variable.at(j) * u.variable.at(k);
         }
     }
-    for (std::size_t i = 0; i < p.g.rows; ++i) {
-        out.bound.ref(i, 0) *= u.inequality.at(i);
+    for (std::size_t i = 0; i < p.g.rows(); ++i) {
+        out.bound(i, 0) *= u.inequality.at(i);
         for (std::size_t j = 0; j < n; ++j) {
-            out.g.ref(i, j) *= u.inequality.at(i) * u.variable.at(j);
+            out.g(i, j) *= u.inequality.at(i) * u.variable.at(j);
         }
     }
-    for (std::size_t i = 0; i < p.e.rows; ++i) {
-        out.value.ref(i, 0) *= u.equality.at(i);
+    for (std::size_t i = 0; i < p.e.rows(); ++i) {
+        out.value(i, 0) *= u.equality.at(i);
         for (std::size_t j = 0; j < n; ++j) {
-            out.e.ref(i, j) *= u.equality.at(i) * u.variable.at(j);
+            out.e(i, j) *= u.equality.at(i) * u.variable.at(j);
         }
     }
     return out;
@@ -368,7 +368,7 @@ auto solve_qp(const QuadraticProgram& program) -> Result<QpSolution> {
     const std::size_t n = program.f.size();
     const std::size_t mi = program.bound.size();
     const std::size_t me = program.value.size();
-    const Scaled own{.h = program.h.values.empty() ? lti::zeros(n, n) : program.h,
+    const Scaled own{.h = program.h.entries().empty() ? lti::zeros(n, n) : program.h,
                      .f = column(program.f),
                      .g = mi == 0 ? lti::zeros(0, n) : program.g,
                      .bound = column(program.bound),
@@ -393,7 +393,7 @@ auto solve_qp(const QuadraticProgram& program) -> Result<QpSolution> {
         const auto gx = mm(p.g, best.x);
         std::vector<std::size_t> active;
         for (std::size_t i = 0; i < mi; ++i) {
-            if (best.z.values[i] * margin > p.bound.values[i] - gx.values[i]) {
+            if (best.z.entries()[i] * margin > p.bound.entries()[i] - gx.entries()[i]) {
                 active.push_back(i);
             }
         }
@@ -415,18 +415,18 @@ auto solve_qp(const QuadraticProgram& program) -> Result<QpSolution> {
                    .equality_multipliers = std::vector<double>(me),
                    .kkt_residual = wrong};
     for (std::size_t j = 0; j < n; ++j) {
-        out.x.at(j) = best.x.values[j] * units.variable.at(j);
+        out.x.at(j) = best.x.entries()[j] * units.variable.at(j);
     }
     for (std::size_t i = 0; i < mi; ++i) {
         out.inequality_multipliers.at(i) =
-            std::max(0.0, best.z.values[i] * units.inequality.at(i) / units.cost);
+            std::max(0.0, best.z.entries()[i] * units.inequality.at(i) / units.cost);
     }
     for (std::size_t i = 0; i < me; ++i) {
-        out.equality_multipliers.at(i) = best.y.values[i] * units.equality.at(i) / units.cost;
+        out.equality_multipliers.at(i) = best.y.entries()[i] * units.equality.at(i) / units.cost;
     }
     const auto x = column(out.x);
-    out.objective = 0.5 * mm(tr(x), mm(own.h, x)).values.front() +
-                    mm(tr(own.f), x).values.front();
+    out.objective = 0.5 * mm(tr(x), mm(own.h, x)).entries().front() +
+                    mm(tr(own.f), x).entries().front();
     return out;
 }
 
@@ -436,8 +436,8 @@ auto mpc(const MpcProblem& problem, std::span<const double> x,
     if (!lti::validate(model) || !(model.dt > 0.0)) {
         return fail<MpcStep>();
     }
-    const std::size_t n = model.a.rows;
-    const std::size_t m = model.b.cols;
+    const std::size_t n = model.a.rows();
+    const std::size_t m = model.b.cols();
     const std::size_t horizon = problem.horizon;
     if (n == 0 || m == 0 || x.size() != n || horizon == 0 || horizon > 200 || horizon * m > 500 ||
         !good(problem.q, n, n) || !good(problem.r, m, m) || !semidefinite(problem.q) ||
@@ -456,7 +456,7 @@ auto mpc(const MpcProblem& problem, std::span<const double> x,
         return fail<MpcStep>();
     }
     auto terminal = problem.terminal;
-    if (terminal.values.empty()) {
+    if (terminal.entries().empty()) {
         const auto end = dare(model.a, model.b, problem.q, problem.r);
         if (!end) {
             return fail<MpcStep>(end.error());
@@ -480,7 +480,7 @@ auto mpc(const MpcProblem& problem, std::span<const double> x,
         auto next = mm(model.a, part(gamma, k * n, 0, n, nu));
         for (std::size_t i = 0; i < n; ++i) {
             for (std::size_t j = 0; j < m; ++j) {
-                next.ref(i, k * m + j) += model.b.at(i, j);
+                next(i, k * m + j) += model.b.at(i, j);
             }
         }
         put(gamma, (k + 1) * n, 0, next);
@@ -494,7 +494,7 @@ auto mpc(const MpcProblem& problem, std::span<const double> x,
     put(qbar, horizon * n, horizon * n, terminal);
     const auto weighted = mm(tr(gamma), qbar);
     QuadraticProgram qp{.h = symmetric(scaled(ms(mm(weighted, gamma), rbar, 1.0), 2.0)),
-                        .f = scaled(mm(weighted, free), 2.0).values,
+                        .f = scaled(mm(weighted, free), 2.0).column(0),
                         .g = {},
                         .bound = {},
                         .e = {},
@@ -551,7 +551,7 @@ auto mpc(const MpcProblem& problem, std::span<const double> x,
     if (!possible) {
         return fail<MpcStep>();
     }
-    qp.g = RealMatrix{.rows = qp.bound.size(), .cols = nu, .values = std::move(rows)};
+    qp.g = RealMatrix(qp.bound.size(), nu, std::move(rows));
     const auto solution = solve_qp(qp);
     if (!solution) {
         return fail<MpcStep>(solution.error());
@@ -560,10 +560,10 @@ auto mpc(const MpcProblem& problem, std::span<const double> x,
     const auto states = ms(free, mm(gamma, u), 1.0);
     MpcStep out{.input = {}, .inputs = {}, .states = {}};
     out.input.assign(solution->x.begin(), solution->x.begin() + static_cast<std::ptrdiff_t>(m));
-    out.inputs = RealMatrix{.rows = horizon, .cols = m, .values = solution->x};
-    out.states = RealMatrix{.rows = horizon + 1, .cols = n, .values = states.values};
-    out.cost = mm(tr(states), mm(qbar, states)).values.front() +
-               mm(tr(u), mm(rbar, u)).values.front();
+    out.inputs = RealMatrix(horizon, m, solution->x);
+    out.states = states.reshaped(horizon + 1, n);
+    out.cost = mm(tr(states), mm(qbar, states)).entries().front() +
+               mm(tr(u), mm(rbar, u)).entries().front();
     return out;
 }
 

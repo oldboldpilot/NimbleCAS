@@ -32,9 +32,9 @@ auto matrix(const std::vector<std::vector<double>>& rows) -> RealMatrix {
 auto close(TestContext& t, const RealMatrix& a, const std::vector<std::vector<double>>& b,
            std::string_view what, double tol = 1e-12) -> void {
     const auto want = matrix(b);
-    bool ok = a.rows == want.rows && a.cols == want.cols;
-    for (std::size_t i = 0; ok && i < want.values.size(); ++i) {
-        ok = near(a.values[i], want.values[i], tol);
+    bool ok = a.rows() == want.rows() && a.cols() == want.cols();
+    for (std::size_t i = 0; ok && i < want.entries().size(); ++i) {
+        ok = near(a.entries()[i], want.entries()[i], tol);
     }
     t.expect(ok, what);
 }
@@ -151,7 +151,7 @@ auto structure(TestContext& t) -> void {
                                         matrix({{1, 0}, {-1, -1}, {0, 1}}),
                                         matrix({{0, 1, 1}, {0, 0, 0}}), zeros(2, 2))
                            .value();
-    t.expect_eq(minimal_realization(noisy).value().system.a.rows, std::size_t{1}, "noise");
+    t.expect_eq(minimal_realization(noisy).value().system.a.rows(), std::size_t{1}, "noise");
     close(t, controllability_matrix(second_order()).value(), {{0, 1}, {1, -3}}, "[B AB]");
     close(t, observability_matrix(second_order()).value(), {{1, 0}, {0, 1}}, "[C; CA]");
     const auto badly = make_state_space(matrix({{1, 1e6}, {1e-6, 2}}), matrix({{1e3}, {1e-3}}),
@@ -179,7 +179,7 @@ auto connections(TestContext& t) -> void {
                  .value();
     d.input_delay = {2.0};
     const auto a = absorb_delays(d).value();
-    t.expect_eq(a.a.rows, std::size_t{3}, "two more states");
+    t.expect_eq(a.a.rows(), std::size_t{3}, "two more states");
     const std::vector<double> at{0, 1, 2, 3, 4};
     const auto r = step_response(a, at).value();
     const auto r2 = step_response(d, at).value();
@@ -253,7 +253,7 @@ auto responses(TestContext& t) -> void {
     }
     RealMatrix u = zeros(11, 1);
     for (std::size_t k = 0; k <= 10; ++k) {
-        u.ref(k, 0) = std::sin(0.1 * static_cast<double>(k));
+        u(k, 0) = std::sin(0.1 * static_cast<double>(k));
     }
     const auto foh = simulate(second_order(), u, 0.1, {}, Hold::first_order).value();
     const auto zoh = simulate(second_order(), u, 0.1).value();
@@ -395,13 +395,13 @@ auto reduction(TestContext& t) -> void {
              "two moments match");
     const auto hsv = hankel_singular_values(siso).value();
     const auto h = hankel_reduction(siso, 1).value();
-    t.expect_eq(h.system.a.rows, std::size_t{1}, "order 1");
+    t.expect_eq(h.system.a.rows(), std::size_t{1}, "order 1");
     // The error system's H-infinity norm lies between the Hankel norm and the bound.
     auto minus = h.system;
-    for (auto& v : minus.c.values) {
+    for (auto& v : minus.c.entries()) {
         v = -v;
     }
-    for (auto& v : minus.d.values) {
+    for (auto& v : minus.d.entries()) {
         v = -v;
     }
     const double error = hinf_norm(parallel(siso, minus).value()).value().norm;

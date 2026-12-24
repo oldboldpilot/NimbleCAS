@@ -14,6 +14,7 @@ import nimblecas.ratpoly;
 import nimblecas.bigratpoly;
 import nimblecas.matrix;
 import nimblecas.bigmatrix;
+import nimblecas.dense_matrix;
 import nimblecas.graphics;
 
 namespace nimblecas {
@@ -462,6 +463,10 @@ auto Conversion<BigMatrix>::from(const Value& v) -> std::optional<BigMatrix> {
     return matrix_from<BigRational, BigMatrix>(v);
 }
 auto Conversion<BigMatrix>::to(const BigMatrix& x) -> Value { return matrix_to<BigRational>(x); }
+auto Conversion<RealMatrix>::from(const Value& v) -> std::optional<RealMatrix> { return matrix_from<double, RealMatrix>(v); }
+auto Conversion<RealMatrix>::to(const RealMatrix& x) -> Value { return matrix_to<double>(x); }
+auto Conversion<DenseMatrix>::from(const Value& v) -> std::optional<DenseMatrix> { return matrix_from<std::complex<double>, DenseMatrix>(v); }
+auto Conversion<DenseMatrix>::to(const DenseMatrix& x) -> Value { return matrix_to<std::complex<double>>(x); }
 
 // --- The library -------------------------------------------------------------
 

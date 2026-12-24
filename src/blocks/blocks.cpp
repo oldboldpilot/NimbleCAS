@@ -330,8 +330,8 @@ auto discrete_block(std::string name, const lti::StateSpace& system, double offs
         return std::ranges::all_of(d, [](double v) { return v == 0.0; });
     };
     return lti::validate(system).and_then([&]() -> Result<Component> {
-        const std::size_t m = system.b.cols;
-        const std::size_t p = system.c.rows;
+        const std::size_t m = system.b.cols();
+        const std::size_t p = system.c.rows();
         if (!(system.dt > 0.0) || !std::isfinite(system.dt) || m < 1 || m > 64 || p < 1 ||
             p > 64 || !none(system.input_delay) || !none(system.output_delay) ||
             !(offset >= 0.0) || !std::isfinite(offset)) {
@@ -354,7 +354,7 @@ auto discrete_block(std::string name, const lti::StateSpace& system, double offs
             c.discrete.emplace_back(kept(k), 0.0);
             c.equations.push_back(minus(y, s(kept(k))));
         }
-        const std::size_t n = system.a.rows;
+        const std::size_t n = system.a.rows();
         const auto at = [](char kind, std::size_t i) { return std::format("{}{}", kind, i); };
         Sampler turn{.period = system.dt, .offset = offset, .assign = {}, .stage = 0};
         Sampler next{.period = system.dt, .offset = offset, .assign = {}, .stage = 2};

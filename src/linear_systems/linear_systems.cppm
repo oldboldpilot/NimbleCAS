@@ -19,6 +19,7 @@ export module nimblecas.linear_systems;
 
 import std;
 import nimblecas.core;
+export import nimblecas.dense_matrix;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
 import nimblecas.bigmatrix;
@@ -29,33 +30,22 @@ export namespace nimblecas::lti {
 using Complex = std::complex<double>;
 using Poly = std::vector<double>;
 
-// A dense matrix, row by row. values.size() == rows * cols.
-struct RealMatrix {
-    std::size_t rows = 0;
-    std::size_t cols = 0;
-    std::vector<double> values;
-
-    [[nodiscard]] auto at(std::size_t i, std::size_t j) const -> double {
-        return values.at(i * cols + j);
-    }
-    [[nodiscard]] auto ref(std::size_t i, std::size_t j) -> double& {
-        return values.at(i * cols + j);
-    }
-    auto operator==(const RealMatrix&) const -> bool = default;
-};
+// The dense matrix of nimblecas.dense_matrix.
+using RealMatrix = nimblecas::RealMatrix;
 
 // --- Linear algebra ----------------------------------------------------------
 
 [[nodiscard]] auto zeros(std::size_t rows, std::size_t cols) -> RealMatrix;
 // As RowMatrix::identity of nimblecas.dense_matrix.
 [[nodiscard]] auto identity(std::size_t n) -> RealMatrix;
-// As RowMatrix::from_rows of nimblecas.dense_matrix: domain_error for rows of different lengths.
+// As RowMatrix::from_rows of nimblecas.dense_matrix: domain_error for rows of different lengths or an entry that
+// is not finite.
 [[nodiscard]] auto from_rows(const std::vector<std::vector<double>>& rows) -> Result<RealMatrix>;
+// The product and a + factor * b: domain_error when the shapes do not fit, overflow.
 [[nodiscard]] auto multiply(const RealMatrix& a, const RealMatrix& b) -> Result<RealMatrix>;
-// a + factor * b.
 [[nodiscard]] auto add(const RealMatrix& a, const RealMatrix& b, double factor = 1.0)
     -> Result<RealMatrix>;
-// As RowMatrix::transposed of nimblecas.dense_matrix. domain_error unless values.size() == rows * cols.
+// As RowMatrix::transposed of nimblecas.dense_matrix, without an error.
 [[nodiscard]] auto transpose(const RealMatrix& a) -> Result<RealMatrix>;
 // x with a x = b, by LU with partial pivoting; domain_error if a is singular to working precision.
 [[nodiscard]] auto solve(const RealMatrix& a, const RealMatrix& b) -> Result<RealMatrix>;
@@ -460,11 +450,6 @@ using ComplexRows = std::vector<std::vector<Complex>>;
 // x with a x = b; nothing if a is singular to working precision.
 [[nodiscard]] auto solve_complex(ComplexRows a, ComplexRows b) -> std::optional<ComplexRows>;
 [[nodiscard]] auto frobenius(const RealMatrix& a) -> double;
-// a b and a + f b without checks, for shapes known to agree. An overflow shows as a non-finite
-// entry, which the check on the result finds.
-[[nodiscard]] auto mul(const RealMatrix& a, const RealMatrix& b) -> RealMatrix;
-[[nodiscard]] auto sum(const RealMatrix& a, const RealMatrix& b, double f = 1.0) -> RealMatrix;
-[[nodiscard]] auto flipped(const RealMatrix& a) -> RealMatrix;  // the transpose
 [[nodiscard]] auto block(const RealMatrix& a, std::size_t row, std::size_t col, std::size_t rows,
                          std::size_t cols) -> RealMatrix;
 auto put(RealMatrix& into, std::size_t row, std::size_t col, const RealMatrix& a) -> void;
