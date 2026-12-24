@@ -82,6 +82,10 @@ using RationalField2D = std::function<Result<Rational>(const Rational& x, const 
 // ---------------------------------------------------------------------------
 // n_intervals is N (the number of cells); there are N+1 nodes. The spacing h = (b - a)/N is
 // exact over Q. make() requires N >= 1 and b > a (a strictly ordered, non-degenerate grid).
+// Grids with more nodes than this are refused with domain_error, and dense matrices with more rows.
+inline constexpr std::size_t kMaxGridNodes = 1'000'000;
+inline constexpr std::size_t kMaxDenseRows = 2'000;
+
 struct Grid1D {
     Rational a;
     Rational b;
@@ -89,7 +93,7 @@ struct Grid1D {
 
     [[nodiscard]] static auto make(Rational a, Rational b, std::size_t n_intervals)
         -> Result<Grid1D> {
-        if (n_intervals == 0) {
+        if (n_intervals == 0 || n_intervals > kMaxGridNodes) {
             return make_error<Grid1D>(MathError::domain_error);
         }
         return b.subtract(a).and_then([&](const Rational& diff) {
@@ -128,7 +132,7 @@ struct Grid2D {
 
     [[nodiscard]] static auto make(Rational ax, Rational bx, Rational ay, Rational by,
                                    std::size_t nx, std::size_t ny) -> Result<Grid2D> {
-        if (nx == 0 || ny == 0) {
+        if (nx == 0 || ny == 0 || nx > kMaxGridNodes || ny > kMaxGridNodes) {
             return make_error<Grid2D>(MathError::domain_error);
         }
         return zip_results(bx.subtract(ax), by.subtract(ay)).and_then(unpacked([&](const Rational& dx, const Rational& dy) {

@@ -340,7 +340,6 @@ error-by-hand 8 src/rough_paths/rough_paths.cpp
 error-by-hand 16 src/rsolve/rsolve.cpp
 error-by-hand 1 src/sat/sat.cpp
 error-by-hand 3 src/sat_compile/sat_compile.cppm
-error-by-hand 3 src/sde/sde.cpp
 error-by-hand 2 src/search/search.cppm
 error-by-hand 5 src/series/series.cppm
 error-by-hand 4 src/simulation/codegen.cpp
