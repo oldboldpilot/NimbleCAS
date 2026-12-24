@@ -171,6 +171,35 @@ auto radial_ratio(std::int64_t order, std::int64_t above, double c, bool oblate,
     return both(ratio(1, complex_spheroidal_ps), ratio(2, complex_spheroidal_qs));
 }
 
+// Flammer's functions are multiples of Ps, which is a sum and not a solution from 0 on.
+auto flammer_multiple(std::int64_t order, std::int64_t above, double c, bool oblate, double x, double y) -> fuzz::Verdict {
+    const int m = static_cast<int>(order);
+    const int n = m + static_cast<int>(above);
+    const auto kind = oblate ? Spheroid::oblate : Spheroid::prolate;
+    const double gamma2 = oblate ? -c * c : c * c;
+    const auto s = [&](double at) { return Complex{real(flammer_angular(kind, n, m, c, at))}; };
+    const auto p = [&](double at) { return Complex{real(spheroidal_ps(n, m, gamma2, at))}; };
+    const double lambda = real(spheroidal_lambda(n, m, gamma2)) + gamma2;
+    const auto multiple = cancels({s(x) * p(y), -(s(y) * p(x))}, 1e-14, "S and Ps");
+    const auto value = near(real(flammer_lambda(kind, n, m, c)), lambda, 1e-14 * (1.0 + std::abs(lambda) + std::abs(gamma2)), "lambda");
+    return both(multiple, value);
+}
+// The Wronskian of the radial functions is 1 / (c (xi^2 -+ 1)).
+auto flammer_wronskian(std::int64_t order, std::int64_t above, double c, bool oblate, double xi) -> fuzz::Verdict {
+    const int m = static_cast<int>(order);
+    const int n = m + static_cast<int>(above);
+    const auto kind = oblate ? Spheroid::oblate : Spheroid::prolate;
+    const double at = oblate ? xi : 1.05 + xi;
+    const double p = oblate ? at * at + 1.0 : at * at - 1.0;
+    const double lambda = real(flammer_lambda(kind, n, m, c));
+    const double rate = (2.0 + m) * (1.0 + at) / p + std::sqrt((std::abs(lambda) + c * c * at * at) / p);
+    const auto r = [&](int k) { return [&, k](Complex v) { return Complex{real(flammer_radial(kind, k, n, m, c, v.real()))}; }; };
+    const auto one = differences(r(1), at, 0.03 / rate);
+    const auto two = differences(r(2), at, 0.03 / rate);
+    return cancels({std::get<0>(one) * std::get<1>(two), -(std::get<1>(one) * std::get<0>(two)), Complex{-1.0 / (c * p)}}, 1e-9, "the Wronskian");
+}
+auto shape(bool oblate) -> Spheroid { return oblate ? Spheroid::oblate : Spheroid::prolate; }
+
 }  // namespace
 
 auto main() -> int {
@@ -185,6 +214,7 @@ auto main() -> int {
     const auto gamma2 = fuzz::mixed(grid(1600), grid(64), 0.4);
     const auto x = fuzz::mapped(fuzz::integers(-120, 120), [](std::int64_t n) { return static_cast<double>(n) / 128.0; });
     const auto c = fuzz::mapped(fuzz::integers(1, 640), [](std::int64_t n) { return static_cast<double>(n) / 64.0; });
+    const auto large = fuzz::mixed(c, fuzz::mapped(fuzz::integers(1, 100), [](std::int64_t n) { return static_cast<double>(n); }), 0.4);
     const auto z = fuzz::complex_of(grid(260), grid(130));
     const auto oblate = fuzz::mapped(fuzz::integers(0, 1), [](std::int64_t n) { return n == 1; });
     const auto degree = fuzz::mixed(fuzz::integers(-1, 20), fuzz::integers(-1, 320), 0.2);
@@ -193,6 +223,11 @@ auto main() -> int {
     const auto axis = fuzz::mapped(fuzz::vectors_of(fuzz::mixed(c, fuzz::any_real(), 0.2), 2, 2), [](const std::vector<double>& v) { return v.back() > 5.0 ? Complex{v.front()} : Complex{0.0, v.front()}; });
     return fuzz::Suite("fuzz: nimblecas.spheroidal_functions", 15)
         .function("spheroidal_lambda", eigenvalue, m, above, gamma2)
+        .law("flammer_angular", flammer_multiple, m, above, large, oblate, x, x)
+        .law("flammer_lambda", flammer_multiple, m, above, large, oblate, x, x)
+        .law("flammer_radial", flammer_wronskian, m, above, large, oblate, fuzz::reals(0.2, 4.0))
+        .function("flammer_angular_anywhere", [](bool o, int n, int k, double p, double at) { return flammer_angular(shape(o), n, k, p, at); }, oblate, degree, m, fuzz::mixed(large, fuzz::any_real(), 0.2), near_unit)
+        .function("flammer_radial_anywhere", [](bool o, int kind, int n, int k, double p, double at) { return flammer_radial(shape(o), kind, n, k, p, at); }, oblate, fuzz::integers(0, 3), degree, m, fuzz::mixed(large, fuzz::any_real(), 0.2), fuzz::mixed(fuzz::reals(0.0, 9.0), fuzz::any_real(), 0.2))
         .function("spheroidal_ps", angular, m, above, gamma2, x)
         .function("spheroidal_qs", angular, m, above, gamma2, x)
         .function("spheroidal_radial", radial, m, above, c, oblate, z)

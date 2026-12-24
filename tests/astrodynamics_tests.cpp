@@ -526,6 +526,17 @@ auto tours(TestContext& t) -> void {
     t.expect(!gravity_assist_tour(std::span{met}.first(1), 1.0), "one body is no tour");
 }
 
+// The other conversions of the anomalies: the closed formulas with mpmath at 30 digits.
+auto anomalies(TestContext& t) -> void {
+    const auto is = [&](const Result<double>& r, double want, std::string_view what) { t.expect_that(r, [&](double v) { return close(v, want, 4e-16); }, what); };
+    is(mean_from_eccentric(1.0, 0.5), 0.57926450759605175, "M = E - e sin E");
+    is(mean_from_eccentric(1.0, 2.0), 1.3504023872876029, "M = e sinh H - H");
+    is(true_from_eccentric(1.0, 0.5), 1.5155481528799731, "true anomaly of an ellipse");
+    is(true_from_eccentric(1.0, 2.0), 1.3499822664876797, "true anomaly of a hyperbola");
+    is(mean_from_true(2.0, 0.3), 1.4065583832148689, "mean anomaly of an ellipse");
+    is(mean_from_true(1.0, 1.5), 0.28075406541837053, "mean anomaly of a hyperbola");
+}
+
 auto main() -> int {
     return TestSuite("nimblecas.astrodynamics")
         .test("Kepler's equation", kepler_values)
@@ -540,5 +551,6 @@ auto main() -> int {
         .test("relative motion", relative_motion)
         .test("ground track, shadow, visibility", mission_geometry)
         .test("orbit design", orbit_design)
+        .test("anomalies", anomalies)
         .run();
 }

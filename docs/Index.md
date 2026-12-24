@@ -230,6 +230,9 @@ The wide-arithmetic tower — lifting the `int64` overflow ceiling (`int64 Ratio
 | `nimblecas.planar_green` | [planar_green.md](reference/planar_green.md) | The plane by conformal maps: strips, sectors, ellipses, slits, polygons; harmonic functions and measure. |
 | `nimblecas.layer_potentials` | [layer_potentials.md](reference/layer_potentials.md) | Single and double layers, fields from boundary data, boundary integral equations on smooth curves. |
 | `nimblecas.particle_kernels` | [particle_kernels.md](reference/particle_kernels.md) | One quantum particle: the kernel of Mehler for any complex time in 1 to 100 dimensions, the Green function of Coulomb and its partial waves. |
+| `nimblecas.field_propagators` | [field_propagators.md](reference/field_propagators.md) | Propagators of a free real scalar field: retarded, advanced, Feynman, Dyson, Wightman and Keldysh, in the vacuum and at a temperature. |
+| `nimblecas.matsubara_sums` | [matsubara_sums.md](reference/matsubara_sums.md) | Exact symbolic sums over the frequencies of Matsubara, by residues. |
+| `nimblecas.spectral_green` | [spectral_green.md](reference/spectral_green.md) | Green functions of many particles in equilibrium: spectral functions, densities of states, sums over frequencies, the components of Keldysh. |
 | `nimblecas.big_ball` | [big_ball.md](reference/big_ball.md) | Real numbers of any precision with a bound of their error, and the elementary functions of them. |
 | `nimblecas.big_complex` | [big_complex.md](reference/big_complex.md) | Complex numbers of any precision with a proved bound of their error: arithmetic, exponential, logarithm, roots, powers, sine and cosine of multiples of pi, roots of unity. |
 | `nimblecas.big_zeta` | [big_zeta.md](reference/big_zeta.md) | Gamma, log gamma, polygamma, and the zeta functions of Hurwitz (with derivatives), Riemann and Dirichlet, eta, beta, L-functions and the constants of Stieltjes, for complex arguments with any number of digits and a proved bound. |
@@ -515,6 +518,7 @@ Additional linear algebra, numerics & simulation:
 | `nimblecas.charts` | [charts.md](reference/charts.md) | Charts of data: bars, waterfall, bubbles, rings, radar, ternary, fits, quantiles, densities, dendrograms, tables, calendars, prices, word clouds. |
 | `nimblecas.field_plots` | [field_plots.md](reference/field_plots.md) | Plots of vector fields and complex functions: stream lines, line integral convolution, moved nets, conformal nets, Mandelbrot and Julia sets. |
 | `nimblecas.control_plots` | [control_plots.md](reference/control_plots.md) | The figures of control theory: Bode plots with margins and asymptotes, Nyquist and Nichols plots, singular values, root loci with asymptotes and damping lines, poles and zeros; in continuous and discrete time. |
+| `nimblecas.animation` | [animation.md](reference/animation.md) | Figures that move: frames from a parameter, written as animated SVG or animated PNG, or as a sheet on one page. |
 | `nimblecas.diagram` | [diagram.md](reference/diagram.md) | Graph drawing under five layouts, expression trees, state machines, commutative, block, Feynman and circuit diagrams, Venn, Gantt, tree map and Sankey; DOT and Mermaid export. |
 | `nimblecas.draw` | [draw.md](reference/draw.md) | Plots and diagrams with plain arguments, such as plot(sin(x), x, 0, 10), callable from text, documents and the MCP server. |
 | `nimblecas.svgplot` | [svgplot.md](reference/svgplot.md) | In-core standalone SVG-string plotter (line/scatter/function; exact data → pixel mapping). |
