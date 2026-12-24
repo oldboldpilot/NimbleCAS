@@ -5967,7 +5967,7 @@ target_sources(nimblecas_mathieu_functions PUBLIC
   FILE_SET CXX_MODULES FILES src/mathieu_functions/mathieu_functions.cppm)
 target_sources(nimblecas_mathieu_functions PRIVATE src/mathieu_functions/mathieu_functions.cpp)
 target_link_libraries(nimblecas_mathieu_functions
-  PUBLIC nimblecas_railway nimblecas_core std_module PRIVATE nimblecas_widefloat nimblecas_hypergeometric_functions nimblecas_wide_tridiagonal nimblecas_bessel_complex_order)
+  PUBLIC nimblecas_railway nimblecas_core std_module PRIVATE nimblecas_widefloat nimblecas_hypergeometric_functions nimblecas_wide_pencil nimblecas_wide_tridiagonal nimblecas_bessel_complex_order)
 add_executable(mathieu_functions_tests tests/mathieu_functions_tests.cpp)
 target_link_libraries(mathieu_functions_tests PRIVATE nimblecas_mathieu_functions nimblecas_testing std_module)
 add_test(NAME mathieu_functions_tests COMMAND mathieu_functions_tests)
@@ -6003,7 +6003,7 @@ target_sources(nimblecas_spheroidal_functions PUBLIC
   FILE_SET CXX_MODULES FILES src/spheroidal_functions/spheroidal_functions.cppm)
 target_sources(nimblecas_spheroidal_functions PRIVATE src/spheroidal_functions/spheroidal_functions.cpp)
 target_link_libraries(nimblecas_spheroidal_functions
-  PUBLIC nimblecas_core std_module PRIVATE nimblecas_widefloat nimblecas_hypergeometric_functions nimblecas_bessel_complex_order nimblecas_wide_tridiagonal nimblecas_wide_linear_ode)
+  PUBLIC nimblecas_core std_module PRIVATE nimblecas_widefloat nimblecas_hypergeometric_functions nimblecas_bessel_complex_order nimblecas_wide_pencil nimblecas_wide_tridiagonal nimblecas_wide_linear_ode)
 add_executable(spheroidal_functions_tests tests/spheroidal_functions_tests.cpp)
 target_link_libraries(spheroidal_functions_tests PRIVATE nimblecas_spheroidal_functions nimblecas_testing std_module)
 add_test(NAME spheroidal_functions_tests COMMAND spheroidal_functions_tests)
@@ -6019,7 +6019,7 @@ target_link_libraries(nimblecas_painleve
 add_executable(painleve_tests tests/painleve_tests.cpp)
 target_link_libraries(painleve_tests PRIVATE nimblecas_painleve nimblecas_testing std_module)
 add_test(NAME painleve_tests COMMAND painleve_tests)
-nimblecas_add_fuzz(painleve nimblecas_widefloat nimblecas_hypergeometric_functions)
+nimblecas_add_fuzz(painleve nimblecas_widefloat nimblecas_hypergeometric_functions nimblecas_railway)
 
 # ---- nimblecas.appell_functions : Appell's functions F1 to F4 (DLMF 16.13) ----
 add_library(nimblecas_appell_functions ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -6207,6 +6207,18 @@ add_executable(elementary_tests tests/elementary_tests.cpp)
 target_link_libraries(elementary_tests PRIVATE nimblecas_elementary nimblecas_bigfloat nimblecas_bigint nimblecas_testing std_module)
 add_test(NAME elementary_tests COMMAND elementary_tests)
 nimblecas_add_fuzz(elementary nimblecas_big_elementary nimblecas_widefloat nimblecas_wide_elementary)
+
+# ---- nimblecas.wide_pencil : eigenvalues of D + p M followed from p = 0 to a complex p, in 512 bits ----
+add_library(nimblecas_wide_pencil ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_wide_pencil PUBLIC
+  FILE_SET CXX_MODULES FILES src/wide_pencil/wide_pencil.cppm)
+target_sources(nimblecas_wide_pencil PRIVATE src/wide_pencil/wide_pencil.cpp)
+target_link_libraries(nimblecas_wide_pencil
+  PUBLIC nimblecas_core nimblecas_widefloat nimblecas_wide_tridiagonal std_module)
+add_executable(wide_pencil_tests tests/wide_pencil_tests.cpp)
+target_link_libraries(wide_pencil_tests PRIVATE nimblecas_wide_pencil nimblecas_railway nimblecas_widefloat nimblecas_wide_tridiagonal nimblecas_testing std_module)
+add_test(NAME wide_pencil_tests COMMAND wide_pencil_tests)
+nimblecas_add_fuzz(wide_pencil nimblecas_railway nimblecas_widefloat nimblecas_wide_tridiagonal)
 
 # ---- nimblecas.quantum_states : density matrices, channels, entanglement, open systems ----
 add_library(nimblecas_quantum_states ${NIMBLECAS_MODULE_LINK_TYPE})

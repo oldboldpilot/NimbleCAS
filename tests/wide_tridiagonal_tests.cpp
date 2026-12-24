@@ -37,6 +37,10 @@ auto closed_forms(TestContext& t) -> void {
     }
     // Products of the other sign: the eigenvalues of (2, 1; -1, -1) are (1 +- sqrt 5) / 2.
     const WideTridiagonal other{{WideReal{}, WideReal{-1.0}}, {WideReal{2.0}, WideReal{-1.0}}, {WideReal{1.0}, WideReal{}}};
+    // (0, i; i, 0) has the eigenvalues +-i with the vectors (1, +-1).
+    const WideComplex i{WideReal{}, WideReal{1.0}};
+    const WideComplexTridiagonal turned{{WideComplex{}, i}, {WideComplex{}, WideComplex{}}, {i, WideComplex{}}};
+    t.expect_that(tridiagonal_refined(turned, WideComplex{std::complex<double>{0.01, 0.9}}), [&](const WideComplexEigenpair& e) { return (e.value - i).exponent() < -470 && (e.vector.front() - e.vector.back()).exponent() < -460; }, "a complex matrix");
     const auto golden = tridiagonal_refined(other, WideReal{1.6});
     t.expect(golden && agree(golden->value, (WideReal{1.0} + wide_sqrt(WideReal{5.0})).scaled(-1), 470), "a matrix that is not symmetrizable");
 }
