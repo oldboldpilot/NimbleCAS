@@ -51,6 +51,9 @@ public:
     [[nodiscard]] auto operator-() const -> WideReal;
     // x * 2^n, exact.
     [[nodiscard]] auto scaled(std::int64_t n) const -> WideReal;
+    // x without the bits below its highest 64 `words`, so |result| <= |x|. Products of such numbers take less time: the
+    // working precision of a computation that needs fewer bits.
+    [[nodiscard]] auto truncated(int words) const -> WideReal;
     // The integer nearest to x, a half away from 0. Exact.
     [[nodiscard]] auto nearest_integer() const -> WideReal;
 
@@ -102,6 +105,7 @@ struct WideComplex {
     [[nodiscard]] auto conj() const -> WideComplex { return {re, -im}; }
     [[nodiscard]] auto norm() const -> WideReal { return re * re + im * im; }  // |z|^2
     [[nodiscard]] auto scaled(std::int64_t n) const -> WideComplex { return {re.scaled(n), im.scaled(n)}; }
+    [[nodiscard]] auto truncated(int words) const -> WideComplex { return {re.truncated(words), im.truncated(words)}; }
     [[nodiscard]] auto operator-() const -> WideComplex { return {-re, -im}; }
 
     friend auto operator+(const WideComplex& a, const WideComplex& b) -> WideComplex { return {a.re + b.re, a.im + b.im}; }
@@ -119,7 +123,8 @@ struct WideComplex {
 [[nodiscard]] auto wide_ln2() -> const WideReal&;
 [[nodiscard]] auto wide_euler_gamma() -> const WideReal&;
 
-[[nodiscard]] auto wide_sqrt(const WideReal& x) -> WideReal;  // undefined for x < 0
+// Undefined for x < 0. With fewer `words` the relative error is below 2^(8 - 64 words), in less time.
+[[nodiscard]] auto wide_sqrt(const WideReal& x, int words = WideReal::kLimbs) -> WideReal;
 [[nodiscard]] auto wide_exp(const WideReal& x) -> WideReal;
 [[nodiscard]] auto wide_log(const WideReal& x) -> WideReal;  // undefined for x <= 0
 [[nodiscard]] auto wide_pow(const WideReal& x, const WideReal& y) -> WideReal;  // x > 0; for x <= 0 the result is undefined (defined() is false), with no error
@@ -140,7 +145,7 @@ struct WideSinCos {
 
 [[nodiscard]] auto wide_abs(const WideComplex& z) -> WideReal;
 // Principal values: the cut is (-inf, 0], and belongs to the upper half plane.
-[[nodiscard]] auto wide_sqrt(const WideComplex& z) -> WideComplex;
+[[nodiscard]] auto wide_sqrt(const WideComplex& z, int words = WideReal::kLimbs) -> WideComplex;  // `words` as for a real x
 [[nodiscard]] auto wide_log(const WideComplex& z) -> WideComplex;                         // undefined at 0
 [[nodiscard]] auto wide_pow(const WideComplex& z, const WideComplex& a) -> WideComplex;  // exp(a log z); 0^0 = 1, and 0 for Re a > 0
 [[nodiscard]] auto wide_exp(const WideComplex& z) -> WideComplex;
@@ -149,6 +154,14 @@ struct WideSinCos {
 [[nodiscard]] auto wide_sin_pi(const WideComplex& z) -> WideComplex;  // sin(pi z), exactly 0 at the integers
 // z^n by squaring.
 [[nodiscard]] auto wide_power(const WideComplex& z, std::int64_t n) -> WideComplex;
+
+// The n-point Gauss rule for the integral from -1 to 1: exact for polynomials of degree up to 2n - 1. Nodes and weights
+// have an absolute error below 2^-490. The rules are computed once and kept. There are no nodes for n = 0 and n > 1000.
+struct WideGaussRule {
+    std::vector<WideReal> nodes;  // ascending
+    std::vector<WideReal> weights;
+};
+[[nodiscard]] auto wide_gauss_legendre(std::size_t n) -> std::shared_ptr<const WideGaussRule>;
 
 // 1 / Gamma(z), entire: exactly 0 at the poles of Gamma.
 [[nodiscard]] auto wide_reciprocal_gamma(const WideComplex& z) -> WideComplex;

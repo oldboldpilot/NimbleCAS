@@ -18,10 +18,6 @@ constexpr std::int64_t kNoExponent = -(std::int64_t{1} << 60);
 // Taylor series stop at terms this far below the sum.
 constexpr std::int64_t kStop = WideReal::kBits + 8;
 
-// A fraction with one word below for the bits that fall out, and one above.
-using Guarded = FixedInteger<kLimbs + 2>;
-auto guarded(const FixedInteger<kLimbs>& v) -> Guarded { return v.part<kLimbs + 2>() << 64; }
-
 // sum of terms until they do not matter. next(k) gives term k, from k = 1.
 template <class T, class F>
 auto taylor(T sum, F next) -> T {
@@ -61,7 +57,7 @@ auto WideReal::normalized(bool negative, std::int64_t exponent, const FixedInteg
     if (shift == v.kBits) {
         return {};
     }
-    return make(negative, exponent - shift, (v << shift).template part<kLimbs, Words - kLimbs>());
+    return make(negative, exponent - shift, v.template upper_part<kLimbs>(shift));
 }
 
 auto WideReal::make(bool negative, std::int64_t exponent, const Fraction& v) -> WideReal {
@@ -202,6 +198,14 @@ auto WideReal::scaled(std::int64_t n) const -> WideReal {
     return make(negative_, exponent_ + n, fraction_);
 }
 
+auto WideReal::truncated(int words) const -> WideReal {
+    WideReal r = *this;
+    if (words < kLimbs) {
+        r.fraction_ = r.fraction_.from_word(static_cast<std::size_t>(kLimbs - std::max(words, 1)));
+    }
+    return r;
+}
+
 auto WideReal::nearest_integer() const -> WideReal {
     if (!nonzero_ || exponent_ >= kBits) {
         return *this;
@@ -247,8 +251,13 @@ auto WideReal::add_magnitudes(const WideReal& a, const WideReal& b) -> WideReal 
     if (gap > kBits) {
         return a;
     }
-    const Guarded sum = guarded(a.fraction_) + (guarded(b.fraction_) >> static_cast<int>(gap));
-    return normalized(a.negative_, a.exponent_ + 64, sum);
+    // With one word below for the bits that fall out.
+    auto sum = a.fraction_.with_word_below();
+    if (sum.add_shifted(b.fraction_.with_word_below(), static_cast<int>(gap)) == 0) {
+        return make(a.negative_, a.exponent_, sum.part<kLimbs, 1>());
+    }
+    constexpr auto kOne = Fraction{1} << (kBits - 1);
+    return make(a.negative_, a.exponent_ + 1, kOne + (sum.part<kLimbs, 1>() >> 1));
 }
 
 auto WideReal::subtract_magnitudes(const WideReal& a, const WideReal& b) -> WideReal {
@@ -256,8 +265,9 @@ auto WideReal::subtract_magnitudes(const WideReal& a, const WideReal& b) -> Wide
     if (gap > kBits + 1) {
         return a;
     }
-    const Guarded difference = guarded(a.fraction_) - (guarded(b.fraction_) >> static_cast<int>(gap));
-    return normalized(a.negative_, a.exponent_ + 64, difference);
+    auto difference = a.fraction_.with_word_below();
+    difference.subtract_shifted(b.fraction_.with_word_below(), static_cast<int>(gap));
+    return normalized(a.negative_, a.exponent_, difference);
 }
 
 auto operator+(const WideReal& a, const WideReal& b) -> WideReal {
@@ -285,7 +295,10 @@ auto operator*(const WideReal& a, const WideReal& b) -> WideReal {
     if (!a.nonzero_ || !b.nonzero_) {
         return {};
     }
-    return WideReal::normalized(a.negative_ != b.negative_, a.exponent_ + b.exponent_, a.fraction_ * b.fraction_);
+    // The product has 16 words, of which 8 stay. Those below word 6 are left out, which changes the result by less than
+    // 2^-60 units of its last place. A product that fits into 512 bits is exact.
+    return WideReal::normalized(a.negative_ != b.negative_, a.exponent_ + b.exponent_,
+                                WideReal::Fraction::product_from<kLimbs - 2>(a.fraction_, b.fraction_));
 }
 
 auto operator/(const WideReal& a, const WideReal& b) -> WideReal {
@@ -295,31 +308,26 @@ auto operator/(const WideReal& a, const WideReal& b) -> WideReal {
     if (!a.nonzero_) {
         return {};
     }
-    // Long division (Knuth 4.3.1 D) with 16 digits of 32 bits: the quotient, rounded down.
+    const bool negative = a.negative_ != b.negative_;
+    const std::int64_t exponent = a.exponent_ - b.exponent_;
     using Rest = FixedInteger<kLimbs + 1>;
+    // The quotients are rounded down. A number that fits into one word, such as an integer or a double, takes one pass.
+    if (b.fraction_.first_word() == kLimbs - 1) {
+        return WideReal::normalized(negative, exponent + 64, a.fraction_.with_word_below().divided_by(b.fraction_.highest()));
+    }
+    // Long division (Knuth 4.3.1 D).
     const Rest divisor = b.fraction_.part<kLimbs + 1>();
-    const Word top = b.fraction_.highest() >> 32;
+    const Word reciprocal = Rest::reciprocal_of(b.fraction_.highest());
     Rest rest = a.fraction_.part<kLimbs + 1>();
     const bool above_one = rest >= divisor;
     if (above_one) {
         rest.subtract(divisor);
     }
     std::array<Word, kLimbs> digits{};
-    for (Word& two : digits | std::views::reverse) {
-        for (int half = 0; half < 2; ++half) {
-            rest = rest << 32;
-            // At most 2 too large.
-            const Word leading = rest.highest() << 32 | rest.part<1, kLimbs - 1>().highest() >> 32;
-            Word digit = std::min<Word>(leading / top, 0xFFFF'FFFF);
-            for (Word missing = rest.subtract_product(divisor, digit); missing != 0; --digit) {
-                missing -= rest.add(divisor);
-            }
-            two = two << 32 | digit;
-        }
+    for (Word& digit : digits | std::views::reverse) {
+        digit = rest.divide_step(divisor, reciprocal);
     }
     const WideReal::Fraction quotient{digits};
-    const bool negative = a.negative_ != b.negative_;
-    const std::int64_t exponent = a.exponent_ - b.exponent_;
     if (above_one) {
         constexpr auto kOne = WideReal::Fraction{1} << (kBits - 1);
         return WideReal::make(negative, exponent + 1, kOne + (quotient >> 1));
@@ -362,24 +370,79 @@ auto wide_euler_gamma() -> const WideReal& {
 
 // --- Real functions ----------------------------------------------------------
 
-auto wide_sqrt(const WideReal& x) -> WideReal {
+auto wide_sqrt(const WideReal& x, int words) -> WideReal {
     if (!x.defined() || x.is_zero()) {
         return x;
     }
     if (x.negative()) {
         return WideReal{1.0} / WideReal{};
     }
-    // x = m 4^k with m in [1/4, 1); Newton for 1 / sqrt(m).
+    // x = m 4^k with m in [1/4, 1); Newton for y = 1 / sqrt(m), where each step doubles the number of right bits and
+    // computes with no more words than it can make right.
     const std::int64_t k = (x.exponent() + (x.exponent() > 0 ? 1 : 0)) / 2;
     const WideReal m = x.scaled(-2 * k);
+    const WideReal one{1.0};
     WideReal y{1.0 / std::sqrt(m.to_double())};
-    for (int i = 0; i < 3; ++i) {
-        y += (y * (WideReal{1.0} - m * y * y)).scaled(-1);
+    // The step for the root below doubles them once more.
+    words = std::clamp(words, 1, WideReal::kLimbs);
+    int right = 50;
+    for (; 2 * right < 64 * words - 8; right *= 2) {
+        const int next = 2 * right / 64 + 1;
+        const WideReal missing = one - (m.truncated(next) * y).truncated(next + 1) * y;
+        y = (y + (y * missing.truncated(next)).scaled(-1)).truncated(next);
     }
-    WideReal r = m * y;
-    r += ((m - r * r) * y).scaled(-1);
+    WideReal r = (m.truncated(words) * y).truncated(words);
+    r += ((m - r * r).truncated((64 * words - right) / 64 + 1) * y).scaled(-1);
     return r.scaled(k);
 }
+
+namespace {
+
+// cosh t - 1 and sinh t, or cos t - 1 and sin t for a `wave`, by their series, which share the powers of t^2. Both have
+// their full relative precision. For |t| < 1; the smaller t, the fewer terms.
+struct EvenOdd {
+    WideReal even;
+    WideReal odd;
+};
+auto even_odd(const WideReal& t, bool wave) -> EvenOdd {
+    const WideReal square = wave ? -(t * t) : t * t;
+    WideReal term = square.scaled(-1);
+    const std::int64_t first = term.exponent();
+    WideReal even = term;
+    WideReal odd = WideReal{1.0} + term / WideReal{3.0};
+    for (double n = 3.0; n < 400.0; n += 2.0) {
+        // Only the bits of a term that reach the sum are computed.
+        const auto words = static_cast<int>((term.exponent() - first + kStop) / 64 + 1);
+        if (term.is_zero() || words <= 0) {
+            break;
+        }
+        term = term.truncated(words) * square.truncated(words) / WideReal{n * (n + 1.0)};
+        even += term;
+        odd += term / WideReal{n + 2.0};
+    }
+    return {even, t * odd};
+}
+
+// An argument of size at most 0.79 is taken apart: r = a / 64 + b / 4096 + t with |t| < 2^-12, the first two from tables.
+struct Parts {
+    int coarse;
+    int fine;
+    WideReal rest;
+};
+constexpr int kFine = 64;
+auto parts_of(const WideReal& r) -> Parts {
+    const int all = static_cast<int>(std::lround(r.to_double() * kFine * kFine));
+    const int coarse = static_cast<int>(std::lround(static_cast<double>(all) / kFine));
+    return {coarse, all - coarse * kFine, r - WideReal{static_cast<double>(all) / (kFine * kFine)}};
+}
+// f(k / unit) for |k| <= kFine.
+template <class F>
+auto table_of(double unit, F f) {
+    return std::views::iota(-kFine, kFine + 1) | std::views::transform([&](int k) { return f(WideReal{k / unit}); }) | std::ranges::to<std::vector>();
+}
+auto entry(const auto& table, int k) -> const auto& { return table.at(static_cast<std::size_t>(k + kFine)); }
+
+}  // namespace
 
 auto wide_exp(const WideReal& x) -> WideReal {
     if (!x.defined()) {
@@ -388,18 +451,34 @@ auto wide_exp(const WideReal& x) -> WideReal {
     if (x.exponent() > 41) {
         return x.negative() ? WideReal{} : WideReal{1.0} / WideReal{};
     }
-    // x = n ln 2 + 2^12 r, |r| < 2^-13.
-    constexpr int kHalvings = 12;
-    const WideReal n = (x / wide_ln2()).nearest_integer();
-    const WideReal r = (x - n * wide_ln2()).scaled(-kHalvings);
-    // e^r - 1, whose doubling (1 + y)^2 - 1 = y (y + 2) keeps the digits.
-    WideReal term = r;
-    WideReal y = taylor(r, [&](int k) { return term *= r / WideReal{k + 1.0}; });
-    for (int i = 0; i < kHalvings; ++i) {
-        y *= y + WideReal{2.0};
-    }
-    return (WideReal{1.0} + y).scaled(static_cast<std::int64_t>(n.to_double()));
+    const auto plain = [](const WideReal& t) {
+        const EvenOdd e = even_odd(t, false);
+        return WideReal{1.0} + (e.even + e.odd);
+    };
+    static const auto coarse = table_of(kFine, plain);
+    static const auto fine = table_of(kFine * kFine, plain);
+    // x = n ln 2 + r; n may be 1 off the nearest integer.
+    const double n = std::round(x.to_double() * std::numbers::log2e);
+    const Parts parts = parts_of(x - WideReal{n} * wide_ln2());
+    const EvenOdd e = even_odd(parts.rest, false);
+    const WideReal from_tables = entry(coarse, parts.coarse) * entry(fine, parts.fine);
+    return (from_tables + from_tables * (e.even + e.odd)).scaled(static_cast<std::int64_t>(n));
 }
+
+namespace {
+
+// 2 atanh(n / d) = ln((d + n) / (d - n)) for a small quotient.
+auto twice_atanh(const WideReal& n, const WideReal& d) -> WideReal {
+    const WideReal t = n / d;
+    const WideReal square = t * t;
+    WideReal power = t;
+    return taylor(t, [&](int k) {
+               power *= square;
+               return power / WideReal{2.0 * k + 1.0};
+           }).scaled(1);
+}
+
+}  // namespace
 
 auto wide_log(const WideReal& x) -> WideReal {
     if (!x.defined()) {
@@ -409,33 +488,22 @@ auto wide_log(const WideReal& x) -> WideReal {
         return WideReal{1.0} / WideReal{};
     }
     const WideReal one{1.0};
-    if (const WideReal d = x - one; d.exponent() < -6) {
-        // 2 atanh(t), so that the digits of x - 1 are kept.
-        const WideReal t = d / (x + one);
-        const WideReal square = t * t;
-        WideReal power = t;
-        return taylor(t, [&](int k) {
-                   power *= square;
-                   return power / WideReal{2.0 * k + 1.0};
-               }).scaled(1);
+    if (const WideReal d = x - one; d.exponent() < -12) {
+        return twice_atanh(d, x + one);  // which keeps the digits of x - 1
     }
+    // y from double precision, and ln(m / e^y), whose argument is 1 up to 2^-52.
     const std::int64_t k = x.exponent();
     const WideReal m = x.scaled(-k);
-    WideReal y{std::log(m.to_double())};
-    for (int i = 0; i < 3; ++i) {
-        const WideReal e = wide_exp(y);
-        y += ((m - e) / (m + e)).scaled(1);
-    }
-    return y + WideReal{static_cast<double>(k)} * wide_ln2();
+    const WideReal y{std::log(m.to_double())};
+    const WideReal e = wide_exp(y);
+    return y + twice_atanh(m - e, m + e) + WideReal{static_cast<double>(k)} * wide_ln2();
 }
 
 auto wide_pow(const WideReal& x, const WideReal& y) -> WideReal { return wide_exp(y * wide_log(x)); }
 
 auto wide_sinh(const WideReal& x) -> WideReal {
     if (x.exponent() < 0) {
-        const WideReal square = x * x;
-        WideReal term = x;
-        return taylor(x, [&](int k) { return term *= square / WideReal{2.0 * k * (2.0 * k + 1.0)}; });
+        return even_odd(x, false).odd;
     }
     const WideReal e = wide_exp(x);
     return (e - WideReal{1.0} / e).scaled(-1);
@@ -451,22 +519,21 @@ auto wide_sincos(const WideReal& x) -> WideSinCos {
         const WideReal none = WideReal{1.0} / WideReal{};
         return {none, none};
     }
-    // x = n pi/2 + 2^6 r.
-    constexpr int kHalvings = 6;
+    // The sine and cosine of a sum of two angles.
+    const auto together = [](const WideSinCos& a, const WideSinCos& b) {
+        return WideSinCos{a.sin * b.cos + a.cos * b.sin, a.cos * b.cos - a.sin * b.sin};
+    };
+    const auto plain = [](const WideReal& t) {
+        const EvenOdd e = even_odd(t, true);
+        return WideSinCos{e.odd, WideReal{1.0} + e.even};
+    };
+    static const auto coarse = table_of(kFine, plain);
+    static const auto fine = table_of(kFine * kFine, plain);
+    // x = n pi/2 + r.
     const WideReal quarter = wide_pi().scaled(-1);
     const WideReal n = (x / quarter).nearest_integer();
-    const WideReal r = (x - n * quarter).scaled(-kHalvings);
-    const WideReal square = -(r * r);
-    WideReal term = r;
-    WideReal s = taylor(r, [&](int k) { return term *= square / WideReal{2.0 * k * (2.0 * k + 1.0)}; });
-    // c is cos - 1.
-    term = square.scaled(-1);
-    WideReal c = taylor(term, [&](int k) { return term *= square / WideReal{(2.0 * k + 1.0) * (2.0 * k + 2.0)}; });
-    for (int i = 0; i < kHalvings; ++i) {
-        s = (s * (WideReal{1.0} + c)).scaled(1);
-        c = (c * (c + WideReal{2.0})).scaled(1);
-    }
-    c += WideReal{1.0};
+    const Parts parts = parts_of(x - n * quarter);
+    const auto [s, c] = together(together(entry(coarse, parts.coarse), entry(fine, parts.fine)), plain(parts.rest));
     const WideReal turns = n - (n.scaled(-2) - WideReal{0.5}).nearest_integer().scaled(2);
     switch (((static_cast<int>(turns.to_double()) % 4) + 4) % 4) {
         case 1: return {c, -s};
@@ -554,12 +621,14 @@ auto wide_abs(const WideComplex& z) -> WideReal {
     return wide_sqrt(z.scaled(-e).norm()).scaled(e);
 }
 
-auto wide_sqrt(const WideComplex& z) -> WideComplex {
+auto wide_sqrt(const WideComplex& z, int words) -> WideComplex {
     if (z.im.is_zero()) {
-        return z.re.negative() ? WideComplex{{}, wide_sqrt(-z.re)} : WideComplex{wide_sqrt(z.re)};
+        return z.re.negative() ? WideComplex{{}, wide_sqrt(-z.re, words)} : WideComplex{wide_sqrt(z.re, words)};
     }
     // The larger part first: no cancellation.
-    const WideReal s = wide_sqrt((wide_abs(z) + z.re.abs()).scaled(-1));
+    const std::int64_t e = z.exponent();
+    const WideReal modulus = z.defined() ? wide_sqrt(z.scaled(-e).truncated(words).norm(), words).scaled(e) : z.re + z.im;
+    const WideReal s = wide_sqrt((modulus + z.re.abs()).scaled(-1), words);
     const WideReal t = (z.im / s).scaled(-1);
     if (!z.re.negative()) {
         return {s, t};
@@ -583,14 +652,7 @@ auto wide_log(const WideComplex& z) -> WideComplex {
         const WideReal y = a > b ? b : a;
         const WideReal d = (x - WideReal{1.0}) * (x + WideReal{1.0}) + y * y;
         if (d.exponent() < -8) {
-            const WideReal t = d / (d + WideReal{2.0});
-            const WideReal square = t * t;
-            WideReal power = t;
-            const WideReal sum = taylor(t, [&](int k) {
-                power *= square;
-                return power / WideReal{2.0 * k + 1.0};
-            });
-            return {sum, wide_atan2(z.im, z.re)};
+            return {twice_atanh(d, d + WideReal{2.0}).scaled(-1), wide_atan2(z.im, z.re)};
         }
     }
     const WideReal modulus = wide_log(z.scaled(-e).norm()).scaled(-1) + WideReal{static_cast<double>(e)} * wide_ln2();
@@ -645,6 +707,45 @@ auto wide_power(const WideComplex& z, std::int64_t n) -> WideComplex {
         base *= base;
     }
     return result;
+}
+
+// --- Gauss rules -------------------------------------------------------------
+
+auto wide_gauss_legendre(std::size_t n) -> std::shared_ptr<const WideGaussRule> {
+    static std::mutex mutex;
+    static std::map<std::size_t, std::shared_ptr<const WideGaussRule>> known;
+    const std::lock_guard lock(mutex);
+    n = n > 1000 ? 0 : n;
+    auto& rule = known[n];
+    if (rule) {
+        return rule;
+    }
+    WideGaussRule made;
+    const auto degree = static_cast<double>(n);
+    const WideReal one{1.0};
+    for (double k = degree; k > 0.0; k -= 1.0) {
+        // Newton for the zeros of the Legendre polynomial, from an approximation that is good to 1 / n^4.
+        WideReal x{std::cos(std::numbers::pi * (k - 0.25) / (degree + 0.5)) * (1.0 - (degree - 1.0) / (8.0 * degree * degree * degree))};
+        WideReal slope;
+        for (int step = 0; step < 9; ++step) {
+            WideReal before = one;
+            WideReal value = x;
+            for (double j = 1.0; j < degree; j += 1.0) {
+                const WideReal next = (x * value * WideReal{2.0 * j + 1.0} - before * WideReal{j}) / WideReal{j + 1.0};
+                before = std::exchange(value, next);
+            }
+            slope = (before - x * value) * WideReal{degree} / ((one - x) * (one + x));
+            const WideReal change = value / slope;
+            x -= change;
+            if (change.exponent() < -500) {  // the slope, which the weight needs, belongs to this x too
+                break;
+            }
+        }
+        made.nodes.push_back(x);
+        made.weights.push_back(WideReal{2.0} / ((one - x) * (one + x) * slope * slope));
+    }
+    rule = std::make_shared<const WideGaussRule>(std::move(made));
+    return rule;
 }
 
 // --- Gamma -------------------------------------------------------------------

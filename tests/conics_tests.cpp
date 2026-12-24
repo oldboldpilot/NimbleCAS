@@ -99,6 +99,10 @@ auto main() -> int {
                   const PlaneConic up = conic({1, 0, 0, 0, -1, 0});
                   t.expect(conic_meets_conic(up, conic({0, 0, 1, -1, 0, 0})) == Points{at(0, 0), at(1, 1)}, "two parabolas");
                   t.expect(conic_meets_conic(circle, conic({1, 0, 1, -8, 0, 7})) == Points{at(4, -3), at(4, 3)} && conic_meets_conic(circle, conic({1, 0, 1, 0, 0, -9})) == Points{} && conic_meets_conic(circle, conic({2, 0, 2, 0, 0, -50})) == kDomain, "circles");
+                  // Equal conics have a finite number of common points when they have no more of their own.
+                  const PlaneConic none = conic({1, 0, 0, -2, 0, 3});
+                  t.expect(conic_meets_conic(none, none) == Points{} && conic_meets_conic(conic({1, 0, 1, 0, 0, 1}), conic({2, 0, 2, 0, 0, 2})) == Points{} &&
+                               conic_meets_conic(conic({1, 0, 2, -2, 0, 1}), conic({1, 0, 2, -2, 0, 1})) == Points{at(1, 0)}, "equal conics without a curve");
                   // x^4 + x - 1 = 0 has no solution with square roots of rational numbers.
                   t.expect(conic_meets_conic(up, conic({0, 0, 1, 1, 0, -1})) == std::unexpected(MathError::not_implemented) && conic_meets_conic(conic({1, 0, -1, 0, 0, 0}), conic({1, 0, 1, -2, -2, 0})) == Points{at(0, 0), at(2, 2)} && conic_meets_conic(conic({1, 0, -1, 0, 0, 0}), conic({1, -1, 0, 1, -1, 0})) == kDomain, "limits");
               })
