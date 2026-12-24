@@ -74,7 +74,10 @@ auto moment(const Series& s, int power) -> WideReal {
 auto too_large(double order, double q) -> bool { return std::abs(order) > kMostOrder || std::abs(q) > kMostQ; }
 // Enough for the terms c_k e^(i k z) with |Im z| = height, which are largest near k = q^(1/2) e^height.
 auto rows_for(double order, const WideReal& q, double height) -> std::size_t {
-    return static_cast<std::size_t>(0.5 * std::abs(order) + std::min(1.4 * std::sqrt(std::abs(q.to_double())) * std::exp(height), 1e6)) + 50;
+    // q can be too small for a double, and the exponential too large.
+    const double root = 1.4 * std::sqrt(std::abs(q.to_double()));
+    const double terms = root == 0.0 ? 0.0 : std::min(root * std::exp(height), 1e6);
+    return static_cast<std::size_t>(0.5 * std::abs(order) + terms) + 50;
 }
 auto height_of(const WideComplex& z) -> double { return std::abs(z.im.to_double()); }
 
