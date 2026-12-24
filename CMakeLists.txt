@@ -2686,8 +2686,8 @@ target_sources(nimblecas_yieldcurve PUBLIC
   FILE_SET CXX_MODULES FILES src/yieldcurve/yieldcurve.cppm)
 target_sources(nimblecas_yieldcurve PRIVATE src/yieldcurve/yieldcurve.cpp)
 target_link_libraries(nimblecas_yieldcurve
-  PUBLIC nimblecas_finance nimblecas_bigrational nimblecas_bigint nimblecas_core std_module)
-nimblecas_use_service(nimblecas_yieldcurve nimblecas_port_linear_solver nimblecas_linear_solver_plugin)
+  PUBLIC nimblecas_finance nimblecas_bigrational nimblecas_bigint nimblecas_core std_module
+  PRIVATE nimblecas_nlsolve nimblecas_statbase)
 
 # ---- nimblecas.fixedincome : sensitivities, cashflows, odd-period pricing, z-spread, FRN ----
 add_library(nimblecas_fixedincome ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -6620,6 +6620,7 @@ target_link_libraries(simulation_tests
 add_test(NAME simulation_tests COMMAND simulation_tests)
 nimblecas_add_fuzz(simulation nimblecas_linear_systems nimblecas_symbolic)
 nimblecas_add_fuzz(jit nimblecas_symbolic nimblecas_evalnum)
+nimblecas_add_fuzz(yieldcurve nimblecas_widefloat nimblecas_bigrational nimblecas_finance)
 nimblecas_add_fuzz(simd nimblecas_widefloat)
 nimblecas_add_fuzz(tape nimblecas_symbolic nimblecas_evalnum nimblecas_diff)
 nimblecas_add_fuzz(plate_fields nimblecas_plate_fields nimblecas_simulation nimblecas_finite_elements nimblecas_symbolic)

@@ -40,4 +40,3 @@ taskdag
 taskdag_sgee
 wavelets
 webexport
-yieldcurve
