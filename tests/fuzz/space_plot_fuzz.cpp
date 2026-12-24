@@ -13,6 +13,7 @@ import nimblecas.plot;
 import nimblecas.polyhedra;
 import nimblecas.render_checks;
 import nimblecas.space_plot;
+import nimblecas.space_plot.solids;
 
 using namespace nimblecas;
 using namespace nimblecas::space_plot;

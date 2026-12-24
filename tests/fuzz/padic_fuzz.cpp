@@ -12,7 +12,7 @@ import nimblecas.bigrational;
 import nimblecas.padic;
 import nimblecas.integers;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.ratpoly;
 
 using namespace nimblecas;
 using namespace nimblecas::padic;

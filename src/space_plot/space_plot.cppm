@@ -29,7 +29,6 @@ import std;
 import nimblecas.core;
 import nimblecas.graphics;
 import nimblecas.plot;
-import nimblecas.polyhedra;
 
 export namespace nimblecas::space_plot {
 
@@ -115,7 +114,6 @@ struct Mesh {
 // A slice of a pie, or of a ring when inner > 0, from angle `from` to `to` in radians, at most a turn.
 [[nodiscard]] auto sector_mesh(Vec3 centre, double inner, double outer, double from, double to, double height)
     -> Result<Mesh>;
-[[nodiscard]] auto polyhedron_mesh(const geometry::Polyhedron& solid) -> Result<Mesh>;
 // The Delaunay triangles of 3 to 20000 points as seen from above, equal places taken once. domain_error
 // for points on one line. The places count as rounded to 2^-28 of their range.
 [[nodiscard]] auto triangulated_mesh(std::span<const Vec3> points) -> Result<Mesh>;

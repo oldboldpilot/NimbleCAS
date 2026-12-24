@@ -2,12 +2,10 @@
 // @author Olumuyiwa Oluwasanmi
 
 import std;
-import nimblecas.core;
 import nimblecas.railway;
 import nimblecas.extremal_combinatorics;
 import nimblecas.bigint;
 import nimblecas.bigrational;
-import nimblecas.graph;
 import nimblecas.testing;
 
 using namespace nimblecas;

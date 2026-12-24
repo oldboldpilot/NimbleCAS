@@ -9,9 +9,10 @@ import nimblecas.core;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
+import nimblecas.bigratpoly.ratpoly;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
-import nimblecas.ratpoly;
+import nimblecas.fuzz_exact.bigrational;
+import nimblecas.fuzz_exact.bigratpoly;
 
 using namespace nimblecas;
 
@@ -168,12 +169,12 @@ auto fits(const BigInt& v) -> bool {
            v <= BigInt::from_i64(std::numeric_limits<std::int64_t>::max());
 }
 
-// to_ratpoly succeeds exactly when every coefficient fits, and from_ratpoly undoes it.
+// to_ratpoly succeeds exactly when every coefficient fits, and to_bigratpoly undoes it.
 auto narrowing(const BigRationalPoly& p) -> fuzz::Verdict {
     const bool all = std::ranges::all_of(p.coefficients(), [](const BigRational& c) {
         return fits(c.numerator()) && fits(c.denominator());
     });
-    const auto narrow = p.to_ratpoly();
+    const auto narrow = to_ratpoly(p);
     if (!narrow) {
         // Rational refuses INT64_MIN, which does fit, when it cannot be normalised.
         const bool edge = std::ranges::any_of(p.coefficients(), [](const BigRational& c) {
@@ -181,7 +182,7 @@ auto narrowing(const BigRationalPoly& p) -> fuzz::Verdict {
         });
         return holds(narrow == std::unexpected(MathError::overflow) && (!all || edge), "refused");
     }
-    return holds(all && BigRationalPoly::from_ratpoly(*narrow).is_equal(p), "changed");
+    return holds(all && to_bigratpoly(*narrow).is_equal(p), "changed");
 }
 
 }  // namespace
@@ -202,6 +203,7 @@ auto main() -> int {
         .law("division", division, p, fuzz::mixed(p, low, 0.5))
         .law("monic", monic, p)
         .law("greatest_common_divisor", greatest_common_divisor, low, low, low)
-        .law("narrowing", narrowing, p)
+        .law("to_ratpoly", narrowing, p)
+        .law("to_bigratpoly", narrowing, p)
         .run();
 }

@@ -7,7 +7,7 @@ import nimblecas.symbolic;
 import nimblecas.complex_expressions;
 import nimblecas.contour_integrals;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.symbolic;
 import nimblecas.analytic_continuation;
 
 using namespace nimblecas;

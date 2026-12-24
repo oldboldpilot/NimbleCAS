@@ -4,15 +4,13 @@
 module nimblecas.standard_library;
 
 import std;
-import nimblecas.core;
-import nimblecas.bigint;
 import nimblecas.bigrational;
-import nimblecas.symbolic;
-import nimblecas.ratpoly;
 import nimblecas.bigratpoly;
-import nimblecas.matrix;
-import nimblecas.bigmatrix;
+import nimblecas.symbolic;
 import nimblecas.library;
+import nimblecas.library.bigrational;
+import nimblecas.library.bigratpoly;
+import nimblecas.library.symbolic;
 import nimblecas.contour_integrals;
 
 namespace nimblecas {

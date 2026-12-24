@@ -5,7 +5,6 @@
 import std;
 import nimblecas.core;
 import nimblecas.railway;
-import nimblecas.stationary;
 import nimblecas.sparse_solvers;
 import nimblecas.finite_elements;
 import nimblecas.testing;

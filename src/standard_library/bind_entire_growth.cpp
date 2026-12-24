@@ -4,22 +4,20 @@
 module nimblecas.standard_library;
 
 import std;
-import nimblecas.core;
-import nimblecas.bigint;
 import nimblecas.bigrational;
-import nimblecas.symbolic;
-import nimblecas.ratpoly;
 import nimblecas.bigratpoly;
-import nimblecas.matrix;
-import nimblecas.bigmatrix;
+import nimblecas.symbolic;
 import nimblecas.library;
+import nimblecas.library.bigrational;
+import nimblecas.library.bigratpoly;
+import nimblecas.library.symbolic;
 import nimblecas.entire_growth;
 
 namespace nimblecas {
 template <>
 struct Conversion<nimblecas::EntireFunction> {
-    static constexpr std::string_view name = "one of sine, cosine, sinh, cosh, reciprocal_gamma, airy_ai, airy_bi, bessel_j, bessel_i, error_function, jacobi_theta, riemann_xi, as text";
-    static constexpr auto table = std::to_array<std::pair<std::string_view, nimblecas::EntireFunction>>({{"sine", nimblecas::EntireFunction::sine}, {"cosine", nimblecas::EntireFunction::cosine}, {"sinh", nimblecas::EntireFunction::sinh}, {"cosh", nimblecas::EntireFunction::cosh}, {"reciprocal_gamma", nimblecas::EntireFunction::reciprocal_gamma}, {"airy_ai", nimblecas::EntireFunction::airy_ai}, {"airy_bi", nimblecas::EntireFunction::airy_bi}, {"bessel_j", nimblecas::EntireFunction::bessel_j}, {"bessel_i", nimblecas::EntireFunction::bessel_i}, {"error_function", nimblecas::EntireFunction::error_function}, {"jacobi_theta", nimblecas::EntireFunction::jacobi_theta}, {"riemann_xi", nimblecas::EntireFunction::riemann_xi}});
+    static constexpr std::string_view name = "one of sine, cosine, sinh, cosh, reciprocal_gamma, airy_ai, airy_bi, bessel_j, bessel_i, erf, erfc, jacobi_theta, riemann_xi, as text";
+    static constexpr auto table = std::to_array<std::pair<std::string_view, nimblecas::EntireFunction>>({{"sine", nimblecas::EntireFunction::sine}, {"cosine", nimblecas::EntireFunction::cosine}, {"sinh", nimblecas::EntireFunction::sinh}, {"cosh", nimblecas::EntireFunction::cosh}, {"reciprocal_gamma", nimblecas::EntireFunction::reciprocal_gamma}, {"airy_ai", nimblecas::EntireFunction::airy_ai}, {"airy_bi", nimblecas::EntireFunction::airy_bi}, {"bessel_j", nimblecas::EntireFunction::bessel_j}, {"bessel_i", nimblecas::EntireFunction::bessel_i}, {"erf", nimblecas::EntireFunction::erf}, {"erfc", nimblecas::EntireFunction::erfc}, {"jacobi_theta", nimblecas::EntireFunction::jacobi_theta}, {"riemann_xi", nimblecas::EntireFunction::riemann_xi}});
     static inline auto from(const Value& v) -> std::optional<nimblecas::EntireFunction> { return enumerator_from(v, table); }
     static inline auto to(nimblecas::EntireFunction x) -> Value { return enumerator_to(x, table); }
 };

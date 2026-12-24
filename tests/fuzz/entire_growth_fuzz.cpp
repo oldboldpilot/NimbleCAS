@@ -13,7 +13,6 @@ import nimblecas.bigratpoly;
 import nimblecas.symbolic;
 import nimblecas.expr_operators;
 import nimblecas.complex_expressions;
-import nimblecas.tensor_algebra;
 import nimblecas.fuzz;
 import nimblecas.entire_growth;
 

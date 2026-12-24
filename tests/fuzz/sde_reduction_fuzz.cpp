@@ -4,7 +4,6 @@
 
 import std;
 import nimblecas.core;
-import nimblecas.ratpoly;
 import nimblecas.symbolic;
 import nimblecas.diff;
 import nimblecas.stochastic_calculus;
@@ -12,7 +11,6 @@ import nimblecas.sde_reduction;
 import nimblecas.expr_operators;
 import nimblecas.expr_points;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
 
 using namespace nimblecas;
 using testing::same_values;

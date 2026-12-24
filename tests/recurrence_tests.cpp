@@ -4,7 +4,6 @@
 
 import std;
 import nimblecas.core;
-import nimblecas.polynomial;
 import nimblecas.ratpoly;
 import nimblecas.recurrence;
 import nimblecas.symbolic;
@@ -13,7 +12,6 @@ import nimblecas.testing;
 
 using nimblecas::Expr;
 using nimblecas::MathError;
-using nimblecas::Polynomial;
 using nimblecas::Rational;
 using nimblecas::RationalPoly;
 using nimblecas::testing::TestContext;
@@ -23,7 +21,7 @@ namespace {
 
 // Build a RationalPoly from integer coefficients (low degree first).
 [[nodiscard]] auto ipoly(std::vector<std::int64_t> c) -> RationalPoly {
-    return RationalPoly::from_polynomial(Polynomial{std::move(c)});
+    return RationalPoly::from_integers(c);
 }
 
 // Coefficient list {c_0, ..., c_{k-1}} as a vector of integer-valued Rationals.

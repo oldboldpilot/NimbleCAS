@@ -16,8 +16,8 @@ export module nimblecas.sparse_solvers;
 
 import std;
 import nimblecas.core;
+import nimblecas.krylov.iteration;
 import nimblecas.stationary;
-import nimblecas.krylov;
 
 export namespace nimblecas {
 

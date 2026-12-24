@@ -12,7 +12,7 @@ import nimblecas.diff;
 import nimblecas.evalnum;
 import nimblecas.tensor;
 import nimblecas.tensor_algebra;
-import nimblecas.quadrature;
+import nimblecas.tensor_algebra.zero;
 import nimblecas.diffgeom;
 import nimblecas.fuzz;
 

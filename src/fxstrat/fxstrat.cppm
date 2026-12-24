@@ -24,7 +24,6 @@ export module nimblecas.fxstrat;
 
 import std;
 import nimblecas.core;
-import nimblecas.pricing;
 
 export namespace nimblecas::fxstrat {
 

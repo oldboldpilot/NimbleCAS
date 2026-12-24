@@ -10,11 +10,9 @@
 import std;
 import nimblecas.core;
 import nimblecas.railway;
-import nimblecas.polynomial;
 import nimblecas.ratpoly;
 import nimblecas.resultant;
 import nimblecas.pfd;
-import nimblecas.ratint;
 import nimblecas.rothstein;
 import nimblecas.integrate;
 import nimblecas.roots;
@@ -38,7 +36,7 @@ namespace {
 
 // RationalPoly from integer coefficients, low degree first.
 [[nodiscard]] auto ipoly(std::vector<std::int64_t> c) -> RationalPoly {
-    return RationalPoly::from_polynomial(Polynomial{std::move(c)});
+    return RationalPoly::from_integers(c);
 }
 // RationalPoly from rational coefficients, low degree first.
 [[nodiscard]] auto rpoly(std::vector<Rational> c) -> RationalPoly {

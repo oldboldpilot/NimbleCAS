@@ -3,16 +3,16 @@
 
 import std;
 import nimblecas.core;
-import nimblecas.polynomial;
 import nimblecas.ratpoly;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
+import nimblecas.bigratpoly.ratpoly;
 import nimblecas.roots;
+import nimblecas.roots.real_roots;
 import nimblecas.testing;
 
 using nimblecas::MathError;
-using nimblecas::Polynomial;
 using nimblecas::Rational;
 using nimblecas::RationalPoly;
 using nimblecas::rational_roots;
@@ -23,7 +23,7 @@ namespace {
 
 // Build a RationalPoly from integer coefficients (low degree first).
 [[nodiscard]] auto ipoly(std::vector<std::int64_t> c) -> RationalPoly {
-    return RationalPoly::from_polynomial(Polynomial{std::move(c)});
+    return RationalPoly::from_integers(c);
 }
 
 [[nodiscard]] auto rat(std::int64_t n, std::int64_t d) -> Rational {
@@ -48,7 +48,7 @@ auto main() -> int {
                   std::vector<nimblecas::Rational> c(46);
                   c.at(1) = nimblecas::Rational::from_int(-1);
                   c.at(45) = nimblecas::Rational::from_int(1);
-                  const auto p = nimblecas::BigRationalPoly::from_ratpoly(RationalPoly::from_coeffs(c));
+                  const auto p = nimblecas::to_bigratpoly(RationalPoly::from_coeffs(c));
                   const auto intervals = nimblecas::isolate_real_roots(p);
                   t.expect(intervals.has_value() && intervals->size() == 3, "three real roots");
                   const auto exact = nimblecas::rational_roots(RationalPoly::from_coeffs(c));
@@ -122,7 +122,7 @@ auto main() -> int {
                   using nimblecas::BigRationalPoly;
                   const auto bq = [](std::int64_t v) { return BigRational::from_int(v); };
                   // x^2 - 2: two irrational roots, isolated and ordered.
-                  const auto p = BigRationalPoly::from_ratpoly(ipoly({-2, 0, 1}));
+                  const auto p = to_bigratpoly(ipoly({-2, 0, 1}));
                   auto iv = nimblecas::isolate_real_roots(p);
                   t.expect(iv.has_value() && iv->size() == 2, "x^2 - 2 has two real roots");
                   if (!iv || iv->size() != 2) {
@@ -145,7 +145,7 @@ auto main() -> int {
                       }
                   });
                   // Multiplicity is ignored (distinct roots): (x-1)^2 (x+3) has 2 roots.
-                  const auto sq = BigRationalPoly::from_ratpoly(ipoly({3, -5, 1, 1}));
+                  const auto sq = to_bigratpoly(ipoly({3, -5, 1, 1}));
                   auto c = nimblecas::count_real_roots(sq, bq(-10), bq(10));
                   t.expect(c.has_value() && *c == 2, "distinct real roots counted once");
                   // A rational root on a bisection point collapses to an exact point.
@@ -153,10 +153,10 @@ auto main() -> int {
                   t.expect(r1.has_value() && r1->size() == 2, "(x-1)^2(x+3) isolates 2 roots");
                   // x^2 + 1: none.
                   auto none = nimblecas::isolate_real_roots(
-                      BigRationalPoly::from_ratpoly(ipoly({1, 0, 1})));
+                      to_bigratpoly(ipoly({1, 0, 1})));
                   t.expect(none.has_value() && none->empty(), "x^2 + 1 has no real roots");
                   // Degenerate inputs are domain errors.
-                  t.expect(nimblecas::sturm_sequence(BigRationalPoly::from_ratpoly(ipoly({5})))
+                  t.expect(nimblecas::sturm_sequence(to_bigratpoly(ipoly({5})))
                                     == std::unexpected(MathError::domain_error),
                            "a constant has no Sturm sequence");
                   t.expect(nimblecas::count_real_roots(p, bq(1), bq(1)) ==

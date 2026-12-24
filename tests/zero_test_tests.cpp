@@ -4,7 +4,6 @@
 // @author Olumuyiwa Oluwasanmi
 
 import std;
-import nimblecas.core;
 import nimblecas.symbolic;
 import nimblecas.reader;
 import nimblecas.zero_test;

@@ -3,7 +3,6 @@
 // @author Olumuyiwa Oluwasanmi
 
 import std;
-import nimblecas.core;
 import nimblecas.library;
 import nimblecas.standard_library;
 import nimblecas.testing;

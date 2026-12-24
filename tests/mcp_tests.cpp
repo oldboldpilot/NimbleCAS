@@ -5,6 +5,8 @@ import std;
 import fastjson;
 import nimblecas.catalog;
 import nimblecas.library;
+import nimblecas.library.matrix;
+import nimblecas.library.ratpoly;
 import nimblecas.standard_library;
 import nimblecas.mcp;
 import nimblecas.testing;

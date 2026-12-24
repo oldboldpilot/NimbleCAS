@@ -9,10 +9,10 @@ import std;
 import nimblecas.core;
 import nimblecas.ratpoly;
 import nimblecas.matrix;
-import nimblecas.dynamics;
 import nimblecas.analysis;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.matrix;
+import nimblecas.fuzz_exact.ratpoly;
 
 using namespace nimblecas;
 

@@ -6,7 +6,6 @@ module nimblecas.cayley_dickson_laws;
 import std;
 import nimblecas.core;
 import nimblecas.railway;
-import nimblecas.bigint;
 import nimblecas.bigmatrix;
 import nimblecas.bigrational;
 import nimblecas.cayley_dickson;

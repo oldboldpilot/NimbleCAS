@@ -5,7 +5,6 @@ import std;
 import nimblecas.core;
 import nimblecas.designs;
 import nimblecas.fuzz;
-import nimblecas.table_field;
 
 using namespace nimblecas;
 using namespace nimblecas::designs;

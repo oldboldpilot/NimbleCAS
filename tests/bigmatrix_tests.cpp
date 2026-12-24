@@ -10,6 +10,7 @@ import nimblecas.bigrational;
 import nimblecas.ratpoly;
 import nimblecas.matrix;
 import nimblecas.bigmatrix;
+import nimblecas.bigmatrix.matrix;
 import nimblecas.testing;
 
 using nimblecas::BigInt;
@@ -71,7 +72,7 @@ auto ratio(std::int64_t n, std::int64_t d) -> Rational { return Rational::make(n
     return Matrix::from_rows(std::move(r)).value_or(Matrix::zero(0, 0));
 }
 
-// Promote an int64 Rational into a BigRational the same way BigMatrix::from_matrix does.
+// Promote an int64 Rational into a BigRational the same way to_bigmatrix does.
 [[nodiscard]] auto promote(const Rational& r) -> BigRational {
     return BigRational::make(BigInt::from_i64(r.numerator()), BigInt::from_i64(r.denominator()))
         .value_or(BigRational::from_int(-987654321));
@@ -199,7 +200,7 @@ auto main() -> int {
                   // For small entries both tiers agree: promote the int64 Matrix and compare
                   // the BigMatrix determinant against the promoted Rational determinant.
                   auto a = imat({{1, 2}, {3, 4}});
-                  t.with(BigMatrix::from_matrix(a), "from_matrix gives a value", [&](const auto& big) {
+                  t.with(to_bigmatrix(a), "to_bigmatrix gives a value", [&](const auto& big) {
                       t.expect_that(zip_results(big.determinant(), a.determinant()), [&](const auto& made) {
                           const auto& [first, second] = made;
                           return first == promote(second);
@@ -207,7 +208,7 @@ auto main() -> int {
                   });
 
                   auto b = imat({{6, 1, 1}, {4, -2, 5}, {2, 8, 7}});
-                  t.with(BigMatrix::from_matrix(b), "from_matrix gives a value", [&](const auto& bigb) {
+                  t.with(to_bigmatrix(b), "to_bigmatrix gives a value", [&](const auto& bigb) {
                       t.expect_that(zip_results(bigb.determinant(), b.determinant()), [&](const auto& made) {
                           const auto& [first, second] = made;
                           return first == promote(second);
@@ -295,7 +296,7 @@ auto main() -> int {
                   const auto a = matrix_of_rows({{Rational::from_int(3), ratio(1, 2)},
                                               {ratio(-5, 4), Rational::from_int(0)}})
                                ;
-                  t.with(BigMatrix::from_matrix(a), "from_matrix gives a value", [&](const auto& big) {
+                  t.with(to_bigmatrix(a), "to_bigmatrix gives a value", [&](const auto& big) {
                       t.expect(big.rows() == 2 && big.cols() == 2, "promotion preserves shape");
                       t.expect(big.at(0, 0) == bi(3), "entry 3 round-trips");
                       t.expect(big.at(0, 1) == brat(1, 2), "entry 1/2 round-trips");
@@ -304,7 +305,7 @@ auto main() -> int {
                   });
 
                   // A non-square Matrix promotes fine (from_matrix imposes no square rule).
-                  t.with(BigMatrix::from_matrix(imat({{1, 2, 3}})), "from_matrix gives a value", [&](const auto& wide) {
+                  t.with(to_bigmatrix(imat({{1, 2, 3}})), "to_bigmatrix gives a value", [&](const auto& wide) {
                       t.expect(wide.rows() == 1 && wide.cols() == 3, "1x3 promotion shape");
                   });
               })

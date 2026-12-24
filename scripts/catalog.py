@@ -33,7 +33,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from catalog_features import feature_records  # noqa: E402
 from catalog_index import WORDS, Index, document_words, everyday  # noqa: E402
 from catalog_similar import KNOWN, NEAR, Similarity, compared, given, known_pairs, unexplained  # noqa: E402
-from fuzz_tests import EXEMPT, ROOT, exported_regions, interfaces, strip  # noqa: E402
+from fuzz_tests import EXEMPT, ROOT, exported_regions, interfaces, strip, whole  # noqa: E402
 
 DATA = ROOT / "src" / "catalog" / "data.cpp"
 PAGES = ROOT / "src" / "mcp" / "pages.cpp"
@@ -150,6 +150,11 @@ OFFSETS = {}  # module name -> [(offset in the interface, name)] of its declarat
 def modules():
     """Module name -> the lines of its record."""
     known = summaries()
+    for name, path in interfaces().items():
+        if name not in known and whole(name) in known:
+            about = re.match(r"(?://(?! @author)[^\n]*\n)+", path.read_text("utf-8"))
+            sentence = " ".join(line.lstrip("/ ") for line in about[0].splitlines()) if about else ""
+            known[name] = known[whole(name)][0], sentence
     if missing := [n for n in interfaces() if n not in EXEMPT and n not in known]:
         raise SystemExit("no row in docs/Index.md: " + ", ".join(f"nimblecas.{n}" for n in missing))
     out = {}

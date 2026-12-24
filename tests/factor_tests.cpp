@@ -26,13 +26,13 @@ using Factorization = std::vector<std::pair<RationalPoly, std::int64_t>>;
 
 // Build a RationalPoly from integer coefficients (low degree first).
 [[nodiscard]] auto ipoly(std::vector<std::int64_t> c) -> RationalPoly {
-    return RationalPoly::from_polynomial(Polynomial{std::move(c)});
+    return RationalPoly::from_integers(c);
 }
 
 // The primitive part of an integer polynomial, as a RationalPoly — the value the returned
 // factorization must reproduce when its factors are multiplied out.
 [[nodiscard]] auto primitive(std::vector<std::int64_t> c) -> RationalPoly {
-    return Polynomial{std::move(c)}.primitive_part().transform([&](const auto& value) -> RationalPoly { return RationalPoly::from_polynomial(value); }).value_or(RationalPoly::constant(Rational::from_int(-987654321)));
+    return Polynomial{std::move(c)}.primitive_part().transform([&](const auto& value) -> RationalPoly { return RationalPoly::from_integers(value.coefficients()); }).value_or(RationalPoly::constant(Rational::from_int(-987654321)));
 }
 
 // Multiply every factor raised to its multiplicity back into a single polynomial.

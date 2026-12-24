@@ -5,7 +5,6 @@
 import std;
 import nimblecas.core;
 import nimblecas.bigrational;
-import nimblecas.bigint;
 import nimblecas.mvpoly;
 import nimblecas.mvresultant;
 import nimblecas.testing;

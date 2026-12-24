@@ -16,6 +16,7 @@ import nimblecas.complex;
 import nimblecas.fuzz;
 import nimblecas.gamma_matrices;
 import nimblecas.hypercomplex;
+import nimblecas.hypercomplex.signature;
 import nimblecas.ratpoly;
 
 using namespace nimblecas;

@@ -7,10 +7,10 @@
 import std;
 import nimblecas.core;
 import nimblecas.railway;
-import nimblecas.bigint;
 import nimblecas.bigfloat;
 import nimblecas.big_elementary;
 import nimblecas.widefloat;
+import nimblecas.wide_elementary;
 import nimblecas.fuzz;
 
 using namespace nimblecas;
@@ -25,33 +25,6 @@ auto same(double a, double b) -> bool { return a == b && std::signbit(a) == std:
 auto same(Complex a, Complex b) -> bool { return same(a.real(), b.real()) && same(a.imag(), b.imag()); }
 auto show(Complex z) -> std::string { return std::format("({:a}, {:a})", z.real(), z.imag()); }
 
-// sin(iz) / i = sinh(z) and so on: the parts change places.
-auto turned(const WideComplex& z) -> WideComplex { return {-z.im, z.re}; }
-auto back(const WideComplex& z) -> WideComplex { return {z.im, -z.re}; }
-auto reciprocal(const WideComplex& z) -> WideComplex { return WideComplex{1.0} / z; }
-auto forward(F f, const WideComplex& z) -> std::optional<WideComplex> {
-    switch (f) {
-        case F::exp: return wide_exp(z);
-        case F::log: return wide_log(z);
-        case F::sqrt: return wide_sqrt(z);
-        case F::sin: return wide_sin(z);
-        case F::cos: return wide_cos(z);
-        case F::tan: return wide_sin(z) / wide_cos(z);
-        case F::cot: return wide_cos(z) / wide_sin(z);
-        case F::sec: return reciprocal(wide_cos(z));
-        case F::csc: return reciprocal(wide_sin(z));
-        case F::sinh: return back(wide_sin(turned(z)));
-        case F::cosh: return wide_cos(turned(z));
-        case F::tanh: return back(wide_sin(turned(z))) / wide_cos(turned(z));
-        case F::coth: return wide_cos(turned(z)) / back(wide_sin(turned(z)));
-        case F::sech: return reciprocal(wide_cos(turned(z)));
-        case F::csch: return reciprocal(back(wide_sin(turned(z))));
-        case F::sin_pi: return wide_sin_pi(z);
-        case F::expm1: return wide_exp(z) - WideComplex{1.0};
-        case F::log1p: return wide_log(z + WideComplex{1.0});
-        default: return std::nullopt;
-    }
-}
 // The function of which f is the inverse.
 auto inverse_of(F f) -> std::optional<F> {
     constexpr std::array kInverses{F::sin, F::cos, F::tan, F::cot, F::sec, F::csc, F::sinh, F::cosh, F::tanh, F::coth, F::sech, F::csch};
@@ -67,15 +40,21 @@ auto big(F f, const BigComplex& z, std::int64_t prec) -> Result<BigComplex> { re
 auto agrees_with_widefloat(std::int64_t which, Complex drawn) -> fuzz::Verdict {
     const Complex z{drawn.real() + 0.0, drawn.imag() + 0.0};  // a WideReal has no -0
     const F f = function_of(which);
-    const auto w = forward(f, z);
+    const auto w = wide_elementary(f, z);
     if (!w) {
         return fuzz::skip();
     }
     const auto r = rounded_elementary(f, z);
+    if (z == Complex{} && (f == F::acot || f == F::acoth)) {
+        return holds(r.has_value(), "acot(0) = pi / 2 has a value, which the reference with 1/0 has not");
+    }
     if (!r || !w->defined()) {
         return holds(!r && !w->defined(), std::format("{}: one refuses", to_string_view(f)));
     }
-    return r.transform([&](const RoundedValue& v) { return holds(v.value.real() == w->re.to_double() && v.value.imag() == w->im.to_double(), std::format("{}: {}", to_string_view(f), show(v.value))); }).value_or(fuzz::skip());
+    // On an axis, where the cuts are, the reference takes either side; the laws of the signs tell them apart.
+    const bool axis = f >= F::asin && f <= F::acsch && (z.real() == 0.0 || z.imag() == 0.0);
+    const auto right = [&](Complex v) { return axis ? is_rounded({std::abs(v.real()), std::abs(v.imag())}, {w->re.abs(), w->im.abs()}) : is_rounded(v, *w); };
+    return r.transform([&](const RoundedValue& v) { return holds(right(v.value), std::format("{}: {}", to_string_view(f), show(v.value))); }).value_or(fuzz::skip());
 }
 
 // g(f(z)) = z for the inverse functions. The error of f(z) grows by g, less than 2^60 for these z.
@@ -88,7 +67,7 @@ auto inverts(std::int64_t which, Complex z) -> fuzz::Verdict {
     return to_big_complex(z, 53)
         .and_then([&](const BigComplex& b) { return big(function_of(which), b, kBits); })
         .transform([&](const BigComplex& w) {
-            const auto again = forward(*g, wide(w)).value_or(WideComplex{});
+            const auto again = wide_elementary(*g, wide(w)).value_or(WideComplex{});
             const WideReal size = wide_abs(WideComplex{z});
             return holds(again.defined() && wide_abs(again - WideComplex{z}) <= (size + 1.0).scaled(-200), std::format("{} does not go back", to_string_view(function_of(which))));
         })
@@ -166,6 +145,26 @@ auto any_powers(Complex drawn, Complex a) -> fuzz::Verdict {
         return fuzz::skip();  // near an exact 0 widefloat has no digits
     }
     return rounded_power(z, a).transform([&](const RoundedValue& v) { return holds(v.value.real() == w.re.to_double() && v.value.imag() == w.im.to_double(), show(v.value)); }).value_or(fuzz::Verdict{"refused"});
+}
+
+// A part of z^w that is 0 has the sign that it has beside the axis, for whole and other exponents.
+auto power_zeros(double x, double w, bool on_axis, bool negative_zero, bool whole) -> fuzz::Verdict {
+    const double exponent = whole ? std::round(w) : w;
+    if (x == 0.0 || exponent == 0.0) {
+        return fuzz::skip();
+    }
+    const auto at = [&](double v) { return rounded_power(on_axis ? Complex{x, v} : Complex{v, x}, {exponent, 0.0}); };
+    return zip_results(at(negative_zero ? -0.0 : 0.0), at(negative_zero ? -1e-150 : 1e-150)).transform([&](const auto& both) {
+        const Complex v = std::get<0>(both).value;
+        const Complex beside = std::get<1>(both).value;
+        const auto fits = [](double a, double b) { return a != 0.0 || b == 0.0 || std::signbit(a) == std::signbit(b); };
+        return holds(fits(v.real(), beside.real()) && fits(v.imag(), beside.imag()), std::format("{} but {} beside", show(v), show(beside)));
+    }).value_or(fuzz::skip());
+}
+
+auto modulus(Complex z) -> fuzz::Verdict {
+    const WideReal w = wide_abs(WideComplex{z});
+    return rounded_modulus(z).transform([&](const RoundedValue& v) { return holds(v.value.real() == w.to_double() && same(v.value.imag(), 0.0), show(v.value)); }).value_or(fuzz::Verdict{"refused"});
 }
 
 auto products(Complex a, Complex b) -> fuzz::Verdict {
@@ -250,6 +249,8 @@ auto main() -> int {
         .law("big_power", big_powers, points, points, fuzz::integers(2, 200))
         .law("big_modulus", modulus_and_argument, points, fuzz::integers(2, 200))
         .law("big_argument", modulus_and_argument, points, fuzz::integers(2, 200))
+        .law("rounded_power_zeros_have_the_sign_beside", power_zeros, parts, fuzz::reals(-70.0, 70.0), fuzz::Arbitrary<bool>::make(), fuzz::Arbitrary<bool>::make(), fuzz::Arbitrary<bool>::make())
+        .law("rounded_modulus", modulus, wild)
         .law("rounded_product", products, points, points)
         .law("rounded_quotient", products, points, points)
         .law("rounded_product_of_any_size", products, wild, wild)

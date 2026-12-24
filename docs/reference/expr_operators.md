@@ -11,6 +11,8 @@ operators only build the tree; nothing is simplified. `elementary_form` simplifi
 Constants enter as `Rational` or `BigRational` through `exact_expr`. `polynomial_terms` writes an
 expression as a polynomial in named variables, with the coefficients as expressions.
 
+`exact_expr` is in the small interface `nimblecas.expr_operators.exact`, so that only its users depend on the types of exact numbers.
+
 ## Functions
 
 | Function | Result |

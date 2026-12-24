@@ -4,14 +4,13 @@
 import std;
 import nimblecas.core;
 import nimblecas.symbolic;
-import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
 import nimblecas.quadrature;
 import nimblecas.evalnum;
 import nimblecas.complex_expressions;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.symbolic;
 import nimblecas.contour_integrals;
 
 using namespace nimblecas;

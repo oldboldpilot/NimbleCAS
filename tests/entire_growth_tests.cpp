@@ -11,7 +11,7 @@ import nimblecas.bigrational;
 import nimblecas.bigratpoly;
 import nimblecas.symbolic;
 import nimblecas.expr_operators;
-import nimblecas.tensor_algebra;
+import nimblecas.tensor_algebra.zero;
 import nimblecas.complex_expressions;
 import nimblecas.testing;
 import nimblecas.entire_growth;

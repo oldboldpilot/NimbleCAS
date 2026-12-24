@@ -12,6 +12,7 @@ import nimblecas.combinatorial_generation;
 import nimblecas.diff;
 import nimblecas.evalnum;
 import nimblecas.expr_operators;
+import nimblecas.expr_operators.exact;
 import nimblecas.odesolve;
 import nimblecas.symbolic;
 

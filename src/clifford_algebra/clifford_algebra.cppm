@@ -16,8 +16,7 @@ export module nimblecas.clifford_algebra;
 import std;
 import nimblecas.core;
 import nimblecas.bigrational;
-import nimblecas.hypercomplex;
-import nimblecas.symbolic;
+import nimblecas.hypercomplex.signature;
 
 export namespace nimblecas {
 
@@ -50,8 +49,12 @@ private:
     bool diagonal_ = true;
 };
 
+// The coefficients that there are. Expr is one with nimblecas.clifford_algebra.symbolic, so that only the users of symbolic
+// coefficients depend on nimblecas.symbolic.
 template <class S>
-concept CliffordScalar = std::same_as<S, double> || std::same_as<S, BigRational> || std::same_as<S, Expr>;
+inline constexpr bool kCliffordScalar = std::same_as<S, double> || std::same_as<S, BigRational>;
+template <class S>
+concept CliffordScalar = kCliffordScalar<S>;
 
 template <CliffordScalar S>
 class CliffordElement {
@@ -143,10 +146,5 @@ private:
     CliffordAlgebra algebra_;
     std::vector<S> c_;
 };
-
-// To and from the class of nimblecas.hypercomplex. domain_error for more than 12 generators, and unless g is diagonal with
-// ones, then minus ones, then zeros.
-[[nodiscard]] auto as_clifford_element(const Multivector& a) -> Result<CliffordElement<BigRational>>;
-[[nodiscard]] auto as_multivector(const CliffordElement<BigRational>& a) -> Result<Multivector>;
 
 }  // namespace nimblecas

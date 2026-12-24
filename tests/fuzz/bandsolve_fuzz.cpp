@@ -7,10 +7,10 @@
 import std;
 import nimblecas.core;
 import nimblecas.bandsolve;
-import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.fuzz;
-import nimblecas.fuzz_exact;
+import nimblecas.fuzz_exact.matrix;
+import nimblecas.fuzz_exact.ratpoly;
 import nimblecas.matrix;
 import nimblecas.ratpoly;
 
