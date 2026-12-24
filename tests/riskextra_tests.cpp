@@ -244,6 +244,12 @@ auto main() -> int {
                   t.expect_that(ew_cov(x, y, 1e-9), [](double v) { return close(v, -6.0, 1e-14); }, "decay 1e-9");
                   t.expect_that(ew_cov(x, y, 1e-17), [](double v) { return close(v, -6.0, 1e-14); }, "decay 1e-17");
               })
+        .test("a matrix that is not symmetric is no covariance",
+              [](TestContext& t) {
+                  const std::vector<std::vector<double>> skew{{1.0, 0.9}, {0.1, 1.0}};
+                  t.expect(simulate_correlated_returns(std::array{0.0, 0.0}, skew, 5, 1) == std::unexpected(nimblecas::MathError::domain_error), "simulation");
+                  t.expect(constrained_min_variance(skew, std::array{1.0, 1.0}) == std::unexpected(nimblecas::MathError::domain_error), "least variance");
+              })
         .test("linprog in any units",
               [](TestContext& t) {
                   // min -3x - 5y with x <= 4, 2y <= 12, 3x + 2y <= 18 and x + y + z = 10. The third and the

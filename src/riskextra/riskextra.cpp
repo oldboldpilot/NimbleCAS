@@ -36,6 +36,17 @@ constexpr std::int64_t kMaxPeriods = 100'000; // amortisation period cap
     return true;
 }
 
+// A square matrix of finite entries that is symmetric but for rounding.
+[[nodiscard]] auto is_covariance(std::span<const std::vector<double>> m) -> bool {
+    if (!is_square_finite(m)) { return false; }
+    for (std::size_t i = 0; i < m.size(); ++i) {
+        for (std::size_t j = 0; j < i; ++j) {
+            if (std::abs(m[i][j] - m[j][i]) > 1e-9 * (std::abs(m[i][j]) + std::abs(m[j][i]))) { return false; }
+        }
+    }
+    return true;
+}
+
 // --- lower Cholesky (robust relative pivot floor; rejects non-PD/non-finite) -
 // Matches the honesty contract of the analytics Cholesky: refuses a positive-SEMI-definite
 // (collinear) matrix whose Schur pivot is a tiny positive float, and refuses a NaN pivot.
@@ -424,7 +435,7 @@ struct LinCon {
                                 const std::vector<LinCon>& eqs, std::span<const double> upper,
                                 std::span<const double> lower)
     -> Result<std::vector<double>> {
-    if (!is_square_finite(cov)) { return make_error<std::vector<double>>(MathError::domain_error); }
+    if (!is_covariance(cov)) { return make_error<std::vector<double>>(MathError::domain_error); }
     const std::size_t n = cov.size();
     if (n > kMaxQpDim || upper.size() != n || (!lower.empty() && lower.size() != n)) {
         return make_error<std::vector<double>>(MathError::domain_error);
@@ -652,7 +663,7 @@ auto simulate_correlated_returns(std::span<const double> mean,
                                  std::span<const std::vector<double>> cov, std::size_t n,
                                  std::uint64_t seed)
     -> Result<std::vector<std::vector<double>>> {
-    if (!is_square_finite(cov)) {
+    if (!is_covariance(cov)) {
         return make_error<std::vector<std::vector<double>>>(MathError::domain_error);
     }
     const std::size_t d = cov.size();
