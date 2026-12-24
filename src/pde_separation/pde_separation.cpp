@@ -412,20 +412,19 @@ auto expand_on_disk(const DiskDomain& disk, const SpatialFunction& f, std::size_
             return try_for_each(std::views::iota(0UZ, n), [&](std::size_t k) -> Result<void> {
                 return disk_mode(disk.radius, m, k).and_then([&](auto shape) -> Result<void> {
                     std::array<double, 2> sums{};
-                    for (const auto& [r, entry] : std::views::zip(radii, angular)) {
-                        const auto j = bessel_j(static_cast<double>(m), shape.zero * r / disk.radius);
-                        if (!j) {
-                            return make_error<void>(j.error());
+                    return try_for_each(std::views::zip(radii, angular), [&](const auto& ring) {
+                        const auto& [r, entry] = ring;
+                        return bessel_j(static_cast<double>(m), shape.zero * r / disk.radius).transform([&](double j) {
+                            sums.front() += shape.scale * j * entry.at(m).front();
+                            sums.back() += shape.scale * j * entry.at(m).back();
+                        });
+                    }).transform([&] {
+                        const double eigenvalue = std::pow(shape.zero / disk.radius, 2);
+                        out.modes.push_back({.index = {m, k, 0}, .eigenvalue = eigenvalue, .coefficient = sums.front()});
+                        if (m > 0) {
+                            out.modes.push_back({.index = {m, k, 1}, .eigenvalue = eigenvalue, .coefficient = sums.back()});
                         }
-                        sums.front() += shape.scale * *j * entry.at(m).front();
-                        sums.back() += shape.scale * *j * entry.at(m).back();
-                    }
-                    const double eigenvalue = std::pow(shape.zero / disk.radius, 2);
-                    out.modes.push_back({.index = {m, k, 0}, .eigenvalue = eigenvalue, .coefficient = sums.front()});
-                    if (m > 0) {
-                        out.modes.push_back({.index = {m, k, 1}, .eigenvalue = eigenvalue, .coefficient = sums.back()});
-                    }
-                    return {};
+                    });
                 });
             });
         }).and_then([&]() -> Result<EigenSeries> { return std::move(out); });

@@ -405,36 +405,37 @@ auto over_directions(std::size_t dimensions, const std::function<Result<double>(
                      const QuadratureOptions& options) -> Result<QuadratureResult> {
     double before = 0.0;
     double change_before = 0.0;
-    for (std::size_t points = 4; points <= kMaxGaussPoints; points += points / 2) {
-        const auto directions = Directions::make(dimensions, points);
-        if (!directions) {
-            return std::unexpected(directions.error());
+    std::size_t points = 4;
+    std::optional<QuadratureResult> settled;
+    const auto refused = [] { return make_error<void>(MathError::not_converged); };
+    return try_repeat([&] { return !settled; }, [&]() -> Result<void> {
+        if (points > kMaxGaussPoints) {
+            return refused();
         }
-        if (static_cast<double>(count) + directions->count() > static_cast<double>(options.max_evaluations)) {
-            break;
-        }
-        const auto sums = directions->sum(f);
-        if (!sums) {
-            return std::unexpected(sums.error());
-        }
-        const auto [value, size] = *sums;
-        if (!std::isfinite(size)) {
-            break;
-        }
-        const double change = std::abs(value - before);
-        if (points > 6) {
-            // Three times the change covers a function that is only bounded. A change can be small by chance, but then
-            // the one before is not. The last term is rounding.
-            const double cautious = size > 0.0 ? change_before * (change_before / size) : 0.0;
-            const double error = 3.0 * std::max(change, cautious) + 16.0 * kEpsilon * size;
-            if (error <= std::max(options.absolute, options.relative * std::abs(value))) {
-                return QuadratureResult{.value = value, .error = error, .evaluations = count};
+        return Directions::make(dimensions, points).and_then([&](const Directions& directions) {
+            const bool affordable = static_cast<double>(count) + directions.count() <= static_cast<double>(options.max_evaluations);
+            return affordable ? directions.sum(f) : make_error<std::pair<double, double>>(MathError::not_converged);
+        }).and_then([&](const std::pair<double, double>& sums) -> Result<void> {
+            const auto& [value, size] = sums;
+            if (!std::isfinite(size)) {
+                return refused();
             }
-        }
-        before = value;
-        change_before = change;
-    }
-    return make_error<QuadratureResult>(MathError::not_converged);
+            const double change = std::abs(value - before);
+            if (points > 6) {
+                // Three times the change covers a function that is only bounded. A change can be small by chance, but then
+                // the one before is not. The last term is rounding.
+                const double cautious = size > 0.0 ? change_before * (change_before / size) : 0.0;
+                const double error = 3.0 * std::max(change, cautious) + 16.0 * kEpsilon * size;
+                if (error <= std::max(options.absolute, options.relative * std::abs(value))) {
+                    settled = QuadratureResult{.value = value, .error = error, .evaluations = count};
+                }
+            }
+            before = value;
+            change_before = change;
+            points += points / 2;
+            return {};
+        });
+    }).transform([&] { return *settled; });
 }
 auto valid(const Ball& ball, const QuadratureOptions& options) -> bool {
     return usable(options) && !ball.centre.empty() && ball.centre.size() <= kMostDimensions && finite(ball.centre) && ball.radius > 0.0 &&

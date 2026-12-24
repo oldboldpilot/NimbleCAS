@@ -340,22 +340,21 @@ auto haar_lifting_forward(std::span<const Rational> signal) -> Result<HaarLevel>
     return try_for_each(std::views::iota(0UZ, n / 2), [&](std::size_t i) -> Result<void> {
         const Rational a = signal[2 * i];
         const Rational b = signal[2 * i + 1];
-        auto o = b.subtract(a);  // predict: o = b - a
-        if (!o) {
-            return make_error<void>(o.error());
-        }
-        // o/2
-        return o->divide(two).and_then([&](const auto& half) {
-            // update: e = (a + b)/2
-            return a.add(half);
-        }).and_then([&](const auto& e) {
-            // rescale: 2e = a + b
-            return e.multiply(two);
-        }).and_then([&](const auto& approx) -> Result<void> {
-            // rescale: -o = a - b
-            return o->negate().transform([&](const auto& detail) {
-                out.approx.push_back(approx);
-                out.detail.push_back(detail);
+        // predict: o = b - a
+        return b.subtract(a).and_then([&](const Rational& o) {
+            // o/2
+            return o.divide(two).and_then([&](const auto& half) {
+                // update: e = (a + b)/2
+                return a.add(half);
+            }).and_then([&](const auto& e) {
+                // rescale: 2e = a + b
+                return e.multiply(two);
+            }).and_then([&](const auto& approx) -> Result<void> {
+                // rescale: -o = a - b
+                return o.negate().transform([&](const auto& detail) {
+                    out.approx.push_back(approx);
+                    out.detail.push_back(detail);
+                });
             });
         });
     }).and_then([&]() -> Result<HaarLevel> { return std::move(out); });
