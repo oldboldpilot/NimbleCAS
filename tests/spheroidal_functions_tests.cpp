@@ -91,6 +91,43 @@ auto complex_argument(TestContext& t) -> void {
     t.expect(complex_spheroidal_qs(40, 0, 4.0, {10.0, 3.0}) == std::unexpected(MathError::not_implemented), "Qs far from the cut");
 }
 
+// Another program in mpmath: eigenvectors followed from gamma = 0 in 1200 steps, and sums of Ferrers, Legendre and Bessel functions.
+struct ComplexAngular {
+    int m;
+    int n;
+    Complex gamma2;
+    double x;
+    Complex lambda;
+    Complex value;
+};
+auto complex_gamma(TestContext& t) -> void {
+    constexpr std::array angular = std::to_array<ComplexAngular>({
+        {0, 0, {1, 1}, 0.5, {-0.66765185551217180145, -0.69534649915637743713}, {1.0137259153509165226, 0.0095731434855469467281}},
+        {1, 3, {-10, 15}, -0.75, {16.068696137832466187, -8.3744431089634782933}, {-2.086543144204203545, -0.90866271570039926766}},
+        {2, 5, {30, -20}, 0.125, {13.262182249951333526, 11.473337169310800168}, {-6.8846609007073549711, 0.52739186981958875885}},
+        {0, 4, {0, 60}, 0.3, {21.782292477329450278, -32.888048448289010037}, {0.052307342962131952512, -0.28150334518661138277}},
+        {1, 1, {-25, -5}, 0.9, {17.642890196582244535, 2.1394297548014370256}, {-1.3653272421980945749, -0.13052314075150450487}},
+        {0, 0, {0, 20}, 0.25, {2.4548442232360050212, -16.817624608422787153}, {1.4151630655582278874, 0.14690615286552681279}},
+        {0, 1, {8, 30}, -0.6, {3.6835891198193470274, -19.71425661329908944}, {-0.96119962732272827355, 0.1655977963123765469}},
+        {3, 7, {2, -50}, 0.45, {54.667578524610958746, 28.565192392347725254}, {146.18528242018184697, 16.243547190550908088}},
+    });
+    std::ranges::for_each(angular, [&](const ComplexAngular& r) {
+        near(t, complex_spheroidal_lambda(r.n, r.m, r.gamma2), r.lambda, std::format("lambda({}, {}, {} + {} i)", r.n, r.m, r.gamma2.real(), r.gamma2.imag()));
+        near(t, spheroidal_ps_of_complex_gamma(r.n, r.m, r.gamma2, r.x), r.value, std::format("Ps({}, {}, {} + {} i)", r.n, r.m, r.gamma2.real(), r.gamma2.imag()));
+    });
+    near(t, complex_spheroidal_ps(2, 1, Complex{4, 3}, {1.5, 0.5}), {5.93022174433638121, 0.23368139357661614034}, "Ps off the cut");
+    near(t, complex_spheroidal_ps(3, 2, Complex{-9, 6}, {-2, -1}), {1091.6560152554808947, -1062.740525791805489}, "Ps in the lower half plane");
+    near(t, complex_spheroidal_ps(4, 0, Complex{5, -16}, {0.25, 2}), {-196.72458728049514573, 63.589572533718733894}, "Ps near the imaginary axis");
+    near(t, spheroidal_radial(1, 0, 0, {1, 0.5}, 1.5), {0.79391998793208159153, -0.22874959356524699935}, "S^(1)");
+    near(t, spheroidal_radial(2, 3, 1, {2, -1}, {4, 1}), {-0.10967557273305240382, 0.30558333118229659431}, "S^(2)");
+    near(t, spheroidal_radial(3, 2, 1, {0.25, 0.25}, {5, -2}), {-0.37208933359370301446, -0.45403924849301994954}, "S^(3)");
+    near(t, spheroidal_radial(4, 5, 3, {4, 2}, {3.5, 1}), {-1595.0352640366812237, 864.78344040557303338}, "S^(4)");
+    near(t, spheroidal_radial(1, 4, 2, {-1, 3}, {1.5, -1}), {-1.719809396065424787, -2.2708664414267500909}, "S^(1) for Re gamma < 0");
+    t.expect(complex_spheroidal_lambda(3, 1, 4.0) == spheroidal_lambda(3, 1, 4.0).transform([](double v) { return Complex{v}; }), "real gamma^2");
+    const auto domain = std::unexpected(MathError::domain_error);
+    t.expect(complex_spheroidal_lambda(1, 0, {std::nan(""), 1}) == domain && spheroidal_ps_of_complex_gamma(1, 0, {1, 1}, 1.5) == domain && spheroidal_qs_of_complex_gamma(1, 0, {1, 1}, 1.0) == domain && spheroidal_radial(1, 0, 0, 0.0, 2.0) == domain, "domains");
+}
+
 // From another program in mpmath: sums of Legendre and spherical Bessel functions with 250 digits.
 struct Angular {
     Spheroid kind;
@@ -168,7 +205,7 @@ auto refusals(TestContext& t) -> void {
     t.expect(spheroidal_lambda(1, 2, 1.0) == domain && spheroidal_lambda(1, -1, 1.0) == domain && spheroidal_lambda(1, 0, nan) == domain, "lambda");
     t.expect(spheroidal_ps(1, 0, 1.0, 1.5) == domain && spheroidal_qs(1, 0, 1.0, 1.0) == domain && spheroidal_qs(1, 0, 1.0, nan) == domain, "Ps and Qs");
     t.expect(spheroidal_radial(0, 0, 0, 1.0, 2.0) == domain && spheroidal_radial(5, 0, 0, 1.0, 2.0) == domain && spheroidal_radial(1, 0, 0, 0.0, 2.0) == domain, "kind and gamma");
-    t.expect(spheroidal_radial(1, 0, 0, 1.0, 0.5) == domain && spheroidal_radial(1, 0, 0, {1.0, 1.0}, 2.0) == domain, "z on the cut, and complex gamma^2");
+    t.expect(spheroidal_radial(1, 0, 0, 1.0, 0.5) == domain, "z on the cut");
     t.expect(spheroidal_lambda(301, 0, 1.0) == missing && spheroidal_lambda(0, 0, 2e5) == missing && spheroidal_radial(1, 0, 0, 1.0, 2e5) == missing, "too large");
 }
 
@@ -179,6 +216,7 @@ auto main() -> int {
         .test("eigenvalues", eigenvalues)
         .test("angular", angular)
         .test("flammer", flammer)
+        .test("complex gamma", complex_gamma)
         .test("second kind", second_kind)
         .test("radial", radial)
         .test("special values", special_values)

@@ -13,8 +13,8 @@ The zero tests (`Proof`, `prove_zero`, `prove_all_zero`, `tidy`, `enclose`, `sub
 - At most 6 indices (`kMaxTensorRank`), 8 coordinates (`kMaxTensorDimension`) and 4096 components
   (`kMaxTensorComponents`). Anything that needs the inverse metric or the determinant is limited
   to 5 coordinates by `nimblecas.tensor`.
-- Curvature is symbolic and costly. A diagonal four-dimensional metric such as Schwarzschild's
-  takes seconds; a non-diagonal metric of dimension 3 or more can take much longer.
+- Curvature is symbolic. The curvature scalar of a metric with no zero entry and entries of degree 1 takes 1 ms in dimension 2 and
+  41 ms in dimension 3 (2026-12-24, one core of a Xeon server); higher degrees and dimensions cost more.
 - A metric must be symmetric as written.
 
 ## Zero testing
@@ -23,15 +23,17 @@ Whether an expression is identically zero is undecidable in general. `Proof` has
 
 | Value | Meaning |
 | :--- | :--- |
-| `yes` | The rational normal form is 0: the expression vanishes wherever it is defined, on every branch of its roots. |
-| `no` | It is certainly nonzero, with an error bound, at one of a fixed set of sample points. Parameters take sample values too. |
+| `yes` | It is 0 at every real point at which it is defined. |
+| `no` | It has another value at some point. |
 | `undecided` | Neither. |
 
-The normal form uses sin² + cos² = 1, cosh² − sinh² = 1, sqrt(q)² = q, abs(q)² = q² and
-exp(a + b) = exp(a) exp(b). It does not know angle sum or multiple angle formulas, logarithm rules,
-or the exponential form of the hyperbolic functions. It treats common denominators as nonzero. It
-proves nothing about an expression that contains a floating-point constant, and it gives up
-(`undecided`) on expressions past its size limits.
+The answer is that of [zero_test](zero_test.md): `yes` comes from a field in which every relation of the exponentials,
+logarithms, circular functions, arctangents and roots is known, so that sin(x + y) = sin(x) cos(y) + cos(x) sin(y) and
+exp(x) = cosh(x) + sinh(x) are proved; `no` comes from a value at a rational point with a proved sign. It proves nothing about an
+expression that contains a floating-point constant.
+
+`tidy` works with a simpler normal form: sin² + cos² = 1, cosh² − sinh² = 1, sqrt(q)² = q, abs(q)² = q² and
+exp(a + b) = exp(a) exp(b), without angle sums and logarithm rules.
 
 `to_string_view(Proof)` gives the name of a `Proof` value as text.
 

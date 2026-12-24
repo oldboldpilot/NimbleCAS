@@ -1,6 +1,6 @@
 # Argument readers
 
-Twelve small C++23 modules convert specific types from text values to C++ objects, so that library functions can be called with arguments known only at runtime. Each module specializes `Conversion<T>` from `nimblecas.library` for the types of one domain. When a type appears in a function parameter, `scripts/bindings.py` adds the corresponding argument reader to the binding, so a change to the type compiles only the code that names it.
+Thirteen small C++23 modules convert specific types from text values to C++ objects, so that library functions can be called with arguments known only at runtime. Each module specializes `Conversion<T>` from `nimblecas.library` for the types of one domain. When a type appears in a function parameter, `scripts/bindings.py` adds the corresponding argument reader to the binding, so a change to the type compiles only the code that names it.
 
 | Module | Type(s) | Text accepted |
 | :--- | :--- | :--- |
@@ -25,6 +25,7 @@ Twelve small C++23 modules convert specific types from text values to C++ object
 | `date_arguments` | `finance::Date` | Text `"2026-12-23"` or a list `[2026, 12, 23]`. |
 | `tensor_arguments` | `Tensor` | A record `{coordinates: [t, x], positions: [up, down], components: [[1, 2], [3, 4]]}`. Components nest as deep as there are positions, or list flat. |
 | `root_arguments` | `RootSum` | A rational number, or a sum of square roots such as `1/2 + sqrt(5)/2`. Written as text unless rational. |
+| `link_arguments` | `topology::Link` | A name (`unknot`, `hopf_link`, `trefoil`, `figure_eight`, `solomon_link`, `cinquefoil`, `whitehead_link`, `borromean_rings`), a planar diagram code `[[1, 5, 2, 4], ...]`, a record `{crossings: [...], free_loops: 1}`, or a closed braid `{braid: [1, 1, 1], strands: 2}`. |
 | `solid_arguments` | `geometry::Polyhedron` | The name of a uniform solid such as `icosahedron`, or a record `{corners: [...], faces: [...]}` with exact numbers or sums of square roots. |
 
 ## API

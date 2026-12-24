@@ -205,6 +205,54 @@ auto walks(const Graph& g, std::int64_t seed) -> fuzz::Verdict {
     return verdict(g.vertex_count() + all->size() + 2 * *handles == g.edge_count() + 2 * parts, "Euler's formula");
 }
 
+// Forces of any kind, drawn ones too, leave a drawing without crossings one without crossings.
+auto forces_make_no_crossing(const Graph& any, std::int64_t seed) -> fuzz::Verdict {
+    const auto simple = Graph::make(any.vertex_count(), [&] {
+        std::map<std::pair<Vertex, Vertex>, Edge> once;
+        for (const Edge& e : any.edges()) {
+            if (e.from != e.to) {
+                once.emplace(std::minmax(e.from, e.to), Edge{e.from, e.to, 1});
+            }
+        }
+        return once | std::views::values | std::ranges::to<std::vector>();
+    }(), Directedness::undirected);
+    const auto grid = simple.and_then([](const Graph& g) { return planar_drawing(g); });
+    if (!simple || !grid) {
+        return fuzz::skip();
+    }
+    fuzz::Source s(static_cast<std::uint64_t>(seed));
+    Relaxation how{.length = 5.0 + s.unit() * 50.0, .rounds = static_cast<int>(s.below(60))};
+    if (s.chance(0.5)) {
+        how.more = [&s](const Places&, Places& force) { std::ranges::generate(force, [&s] {
+            const double x = (s.unit() - 0.5) * 1e4;
+            return std::pair{x, (s.unit() - 0.5) * 1e4};
+        }); };
+    }
+    Places places;
+    std::ranges::transform(*grid, std::back_inserter(places), [](const GridPoint& p) { return std::pair{10.0 * static_cast<double>(p.x), 10.0 * static_cast<double>(p.y)}; });
+    return relaxed_drawing(*simple, places, how)
+        .transform([&](const Places& at) -> fuzz::Verdict {
+            const auto turn = [&](Vertex a, Vertex b, Vertex c) {
+                const double left = (at[b].first - at[a].first) * (at[c].second - at[a].second);
+                const double right = (at[b].second - at[a].second) * (at[c].first - at[a].first);
+                return left > right ? 1 : left < right ? -1 : 0;
+            };
+            const auto edges = simple->edges();
+            for (std::size_t i = 0; i < edges.size(); ++i) {
+                for (std::size_t j = i + 1; j < edges.size(); ++j) {
+                    const auto [a, b] = std::pair{edges[i].from, edges[i].to};
+                    const auto [c, d] = std::pair{edges[j].from, edges[j].to};
+                    const bool apart = a != c && a != d && b != c && b != d;
+                    if (apart && turn(a, b, c) * turn(a, b, d) < 0 && turn(c, d, a) * turn(c, d, b) < 0) {
+                        return std::format("the edges {}-{} and {}-{} cross", a, b, c, d);
+                    }
+                }
+            }
+            return fuzz::pass();
+        })
+        .value_or("refused");
+}
+
 auto barycentric(const Graph& g) -> fuzz::Verdict {
     const auto whole = triangulated(g);
     if (!whole) {
@@ -294,6 +342,7 @@ auto main() -> int {
         .function("rotation_genus", [](const Graph& g, const Rotation& r) { return rotation_genus(g, rotation_for(g, r)); }, tiny, rotation)
         .function("dual_graph", [](const Graph& g, const Rotation& r) { return dual_graph(g, rotation_for(g, r)).transform([](const DualGraph& d) { return d.graph; }); }, tiny, rotation)
         .function("planar_drawing", planar_drawing, plain)
+        .law("relaxed_drawing", forces_make_no_crossing, undirected, fuzz::integers(0, 1'000'000'000))
         .function("convex_drawing", [](const Graph& g, std::int64_t outer) { return convex_drawing(g, outer < 0 ? std::nullopt : std::optional{static_cast<std::size_t>(outer)}); },
                   fuzz::graphs({.most_vertices = 6, .most_edges = 15, .shape = GraphShape::undirected, .fewest_vertices = 3, .simple = true}), fuzz::integers(-3, 6))
         .function("triangulated", triangulated, plain)

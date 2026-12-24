@@ -111,6 +111,8 @@ auto refusals(TestContext& t) -> void {
     t.expect(!decay_chain(std::array{-1.0}, std::array{1.0}, 1.0), "a negative amount");
     t.expect(!decay_network(std::array{1.0}, std::array{DecayBranch{0, 0, 1.0}}, 1.0), "a decay to itself");
     t.expect(!decay_network(std::array{1.0}, std::array{DecayBranch{0, 1, 1.0}}, 1.0), "out of range");
+    t.expect(gamow_factor(5e-324, 0, 0, 1) == Result<double>{1.0}, "a neutral particle of the least energy meets no barrier");
+    near(t, gamow_factor(1e-300, 1e-160, 1, 1e10), 0.9999996757872203, 1e-12, "a ratio of energies beyond a double");
     t.expect(!rutherford_cross_section(1, 1, 1, 0) && !gamow_factor(0, 1, 1, 1) && !klein_nishina(inf, 1), "limits");
     const double m = 938.0;
     t.expect(!two_body_kinematics(1, m, m, m, m + 10, 1), "below the threshold");

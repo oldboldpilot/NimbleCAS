@@ -74,6 +74,10 @@ auto main() -> int {
                   // int sqrt(x^2 + 1) dx (the +1/2 power), and a general numerator and radicand.
                   t.expect(differentiates_back(risch_integrate(p("sqrt(x^2 + 1)"), "x"), "sqrt(x^2 + 1)"), "sqrt(x^2+1)");
                   t.expect(differentiates_back(risch_integrate(p("x^2/sqrt(x^2 - 1)"), "x"), "x^2/sqrt(x^2 - 1)"), "x^2/sqrt(x^2-1)");
+                  // The root of a square is |x| or |x - 1|.
+                  for (const std::string f : {"1/sqrt(x^2)", "(x^3 + 2)*sqrt(x^2)", "x*sqrt(4*x^2 - 8*x + 4)", "x/sqrt(x^2 - 2*x + 1)^3"}) {
+                      t.expect(differentiates_back(risch_integrate(p(f), "x"), f), f);
+                  }
                   t.expect(differentiates_back(risch_integrate(p("1/sqrt(x^2 + x + 1)"), "x"), "1/sqrt(x^2 + x + 1)"), "1/sqrt(x^2+x+1)");
                   // int 1/sqrt(1 - x^2) dx = asin(x): the a < 0 case whose radical matches.
                   t.expect(differentiates_back(risch_integrate(p("1/sqrt(1 - x^2)"), "x"), "1/sqrt(1 - x^2)"), "1/sqrt(1-x^2)");

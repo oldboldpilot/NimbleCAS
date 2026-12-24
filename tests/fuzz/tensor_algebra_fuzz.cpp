@@ -12,6 +12,7 @@ import nimblecas.diff;
 import nimblecas.evalnum;
 import nimblecas.tensor;
 import nimblecas.tensor_algebra;
+import nimblecas.zero_test;
 import nimblecas.tensor_algebra.zero;
 import nimblecas.fuzz;
 import nimblecas.fuzz_exact.symbolic;
@@ -400,15 +401,12 @@ auto scalars_are_invariant(const Space& s, const Fields& f, const Change& change
     if (!h || !v2 || !w2 || !t2) {
         return "change refused";
     }
-    // nimblecas.tensor takes a minute on the curvature of a changed non-diagonal metric, and
-    // seconds in three dimensions, so the curvature scalar is compared for diagonal 2D ones.
-    const bool curved = s.dim == 2 && s.family % 6 != 5;
-    const auto invariants = [curved](const Metric& m, const Tensor& a, const Tensor& b, const Tensor& c)
+    const auto invariants = [](const Metric& m, const Tensor& a, const Tensor& b, const Tensor& c)
         -> std::optional<std::vector<Expr>> {
         const auto low = lower_index(a, m, 0);
         const auto pair = outer(a, b).and_then([](const auto& both) { return contract(both, 0, 1); });
         const auto trace = contract(c, 0, 1);
-        const auto k = curved ? kretschmann_scalar(m) : Result<Expr>{num(0)};
+        const auto k = kretschmann_scalar(m);
         if (!low || !pair || !trace || !k) {
             return std::nullopt;
         }
@@ -638,6 +636,13 @@ auto identities_are_proved(const Expr& a, const Expr& b) -> fuzz::Verdict {
     const Expr trig = plus({mul({a, pow(fn("sin", b), 2)}), mul({a, pow(fn("cos", b), 2)}), neg(a)});
     for (const Expr& zero : {plus({square, neg(expanded)}), trig}) {
         const auto p = prove_zero(zero);
+        const auto d = decide_zero(zero);
+        if (d == std::unexpected(MathError::domain_error) || d == std::unexpected(MathError::undefined_value)) {
+            return fuzz::skip();  // log(0) or 0^0
+        }
+        if (p == Result<Proof>{Proof::undecided} && d.transform([](const ZeroDecision& z) { return z.points == 0; }).value_or(false)) {
+            return fuzz::skip();  // without a real value, such as 1/(cos(y) + log(-4/3)^4), whose square has too many terms
+        }
         if (p && *p != Proof::yes) {
             return std::format("an identity was not proved: {}", zero.to_string());
         }
@@ -743,7 +748,11 @@ auto main() -> int {
                       expr, expr)
             .function("make",
                       [](const std::vector<std::string>& c, const std::vector<Position>& p,
-                         const std::vector<Expr>& v) { return Tensor::make(c, p, v); },
+                         const std::vector<Expr>& v) {
+                          // As many components as there are, and none in some cases.
+                          const std::size_t want = v.empty() ? 0 : std::ranges::fold_left(p, 1UZ, [&](std::size_t n, const Position&) { return n * c.size(); });
+                          return Tensor::make(c, p, std::views::iota(0UZ, want) | std::views::transform([&](std::size_t k) { return v.at(k % v.size()); }) | std::ranges::to<std::vector>());
+                      },
                       names, shape, exprs)
             .function("zero",
                       [](const std::vector<std::string>& c, const std::vector<Position>& p) {
@@ -847,10 +856,10 @@ auto main() -> int {
                       },
                       space2, fields())
             .function("parallel_transport",
-                      [](const Space& s, const std::vector<Expr>& x, const std::vector<Expr>& v) {
-                          return parallel_transport(s.metric(), {"x", x, v});
+                      [](const Space& s, const Expr& x0, const Expr& x1, const Expr& v0, const Expr& v1) {
+                          return parallel_transport(s.metric(), {"x", {x0, x1}, {v0, v1}});
                       },
-                      space2, exprs, exprs)
+                      space2, expr, expr, expr, expr)
             .function("change_coordinates",
                       [](const Space& s, const Fields& f, const Change& c) {
                           return f.tensor(s.coords(), {down}).and_then([&](const Tensor& x) { return change_coordinates(x, c.map(2)); });

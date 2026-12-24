@@ -30,6 +30,15 @@ Mathieu functions of real order and real parameter q, for a complex argument (DL
 | `mathieu_joining_go` | `auto mathieu_joining_go(int n, double h) -> Result<double>` | the joining factor g_(o,n) (28.22.5 to 28.22.10) |
 | `mathieu_joining_fe` | `auto mathieu_joining_fe(int n, double h) -> Result<double>` | the joining factor f_(e,n) (28.22.5 to 28.22.10) |
 | `mathieu_joining_fo` | `auto mathieu_joining_fo(int n, double h) -> Result<double>` | the joining factor f_(o,n) (28.22.5 to 28.22.10) |
+| `complex_mathieu_lambda` | `auto complex_mathieu_lambda(double nu, std::complex<double> q) -> Result<std::complex<double>>` | the eigenvalue lambda_nu(q) for complex q |
+| `complex_mathieu_me` | `auto complex_mathieu_me(double nu, std::complex<double> q, std::complex<double> z) -> Result<std::complex<double>>` | me_nu(z, q) for complex q |
+| `complex_mathieu_ce` | `auto complex_mathieu_ce(double nu, std::complex<double> q, std::complex<double> z) -> Result<std::complex<double>>` | ce_nu(z, q) for complex q |
+| `complex_mathieu_se` | `auto complex_mathieu_se(double nu, std::complex<double> q, std::complex<double> z) -> Result<std::complex<double>>` | se_nu(z, q) for complex q |
+| `complex_mathieu_fe` | `auto complex_mathieu_fe(int n, std::complex<double> q, std::complex<double> z) -> Result<std::complex<double>>` | fe_n for complex q |
+| `complex_mathieu_ge` | `auto complex_mathieu_ge(int n, std::complex<double> q, std::complex<double> z) -> Result<std::complex<double>>` | ge_n for complex q |
+| `complex_mathieu_m` | `auto complex_mathieu_m(int kind, double nu, std::complex<double> h, std::complex<double> z) -> Result<std::complex<double>>` | M_nu^(j) for complex h with Re h > 0 |
+| `complex_mathieu_mc` | `auto complex_mathieu_mc(int kind, int n, std::complex<double> h, std::complex<double> z) -> Result<std::complex<double>>` | Mc_n^(j) for complex h with Re h > 0 |
+| `complex_mathieu_ms` | `auto complex_mathieu_ms(int kind, int n, std::complex<double> h, std::complex<double> z) -> Result<std::complex<double>>` | Ms_n^(j) for complex h with Re h > 0 |
 
 The functions for the second solutions, the modified functions and the radial functions take the order as `double nu` where the order is real, and as `int n` or `int kind` where it is an integer, as shown above.
 
@@ -38,6 +47,18 @@ The functions for the second solutions, the modified functions and the radial fu
 The module `nimblecas.special` has the real functions of integer order in double precision: a_n, b_n, ce_n, se_n, Mc_n^(1) and Ms_n^(1). This module gives the same functions for complex arguments, and the other functions listed above.
 
 The characteristic exponent is treated in `nimblecas.floquet`.
+
+## Complex parameters
+
+The functions `complex_mathieu_lambda`, `complex_mathieu_me`, `complex_mathieu_ce`, `complex_mathieu_se`, `complex_mathieu_fe`, `complex_mathieu_ge`, `complex_mathieu_m`, `complex_mathieu_mc` and `complex_mathieu_ms` take complex q or complex h with Re h > 0.
+
+The eigenvalues a_n and b_n are branches of one function continued from q = 0 along the straight line to q, so that their cuts run outwards from the branch points. For a_0 and a_2 the branch points are at q = ± 1.4688 i. On a cut the value is that of the points with a smaller |arg q|.
+
+The functions follow their eigenvalue and keep the normalizations given above, which hold without conjugates: the integral of ce_n^2 over a period is pi. So they agree with the real functions for real q and h, and the value for the conjugate arguments is the conjugate.
+
+The signs are those by continuation from q = 0: ce_n approaches cos(n z), se_n approaches sin(n z), C_n f_n approaches sin(n z) and S_n g_n approaches cos(n z), and C_0 f_0 approaches sin(2 z) for Re q >= 0, -sin(2 z) for Re q < 0.
+
+The functions refuse within about 1e-7 |q| of a branch point, where the normalization does not exist.
 
 ## Limits and accuracy
 
@@ -68,4 +89,6 @@ auto lambda = nimblecas::mathieu_lambda(0.5, 1.0);  // Result<double>
 
 `tests/mathieu_functions_tests.cpp` checks the eigenvalues lambda_nu(q); me, ce and se of real order; the second solutions fe and ge; the modified functions; the radial functions of all four kinds, with their integer orders; the functions I and K; and the joining factors. The reference values come from a separate mpmath program with 50 digits, which computes the radial functions from the series of 28.23 and the second solutions from the differential equation. The file also checks the values at q = 0 and the behaviour of lambda_nu next to an integer order, and it checks the refusals.
 
-The fuzz harness `tests/fuzz/mathieu_functions_fuzz.cpp` checks the symmetries of lambda and of me in order and parameter, the pseudoperiod of me, the agreement of lambda at integer orders with the characteristic values of `nimblecas.special`, the relation between me, ce and se, the secular terms of fe and ge, the rotations of 28.20.3 to 28.20.7, the continuation of the radial functions by pi i, the relations of I and K under z to z + pi i, and the joining factors at z = 0 and for f_o. Each identity is checked against the size of its largest term.
+The values for complex q or h come from a separate mpmath program that follows the eigenvalues from q = 0 along the line to q. For the second solutions fe and ge it solves the inhomogeneous recurrence of their coefficients. For the radial functions it sums the series of DLMF 28.23.6 to 28.23.13.
+
+The fuzz harness `tests/fuzz/mathieu_functions_fuzz.cpp` checks the symmetries of lambda and of me in order and parameter, the pseudoperiod of me, the agreement of lambda at integer orders with the characteristic values of `nimblecas.special`, the relation between me, ce and se, the secular terms of fe and ge, the rotations of 28.20.3 to 28.20.7, the continuation of the radial functions by pi i, the relations of I and K under z to z + pi i, and the joining factors at z = 0 and for f_o. For complex parameters it checks the pseudoperiod, the symmetries in order and parameter, the conjugates, the secular terms, the continuation by pi i, the Wronskian 2/pi of the radial functions, and the agreement with the real functions beside the real axis. Each identity is checked against the size of its largest term.
