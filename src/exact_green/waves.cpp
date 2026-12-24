@@ -13,6 +13,7 @@ import nimblecas.simplify;
 import nimblecas.symbolic;
 import nimblecas.symint;
 import nimblecas.tensor_algebra;
+import nimblecas.tensor_algebra.zero;
 
 namespace nimblecas::green {
 namespace {

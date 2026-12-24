@@ -15,6 +15,7 @@ import nimblecas.reader;
 import nimblecas.symbolic;
 import nimblecas.tensor_algebra;
 import nimblecas.testing;
+import nimblecas.tensor_algebra.zero;
 
 using namespace nimblecas;
 using namespace nimblecas::green;

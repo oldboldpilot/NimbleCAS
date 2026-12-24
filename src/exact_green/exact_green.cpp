@@ -19,6 +19,8 @@ import nimblecas.railway;
 import nimblecas.ratpoly;
 import nimblecas.symbolic;
 import nimblecas.tensor_algebra;
+import nimblecas.tensor_algebra.zero;
+import nimblecas.expr_operators.exact;
 
 namespace nimblecas::green {
 namespace {
