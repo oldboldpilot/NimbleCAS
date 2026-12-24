@@ -18,8 +18,8 @@ using testing::TestSuite;
 
 namespace {
 
-auto q(std::int64_t n, std::int64_t d = 1) -> BigRational { return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value(); }
-auto f(std::string_view text) -> Expr { return parse(text).value(); }
+auto q(std::int64_t n, std::int64_t d = 1) -> BigRational { return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value_or(BigRational::from_int(-987654321)); }
+auto f(std::string_view text) -> Expr { return parse(text).value_or(Expr::symbol("missing")); }
 auto power(std::int64_t n, std::int64_t d = 1) -> Gauge { return {.rates = {}, .power = q(n, d), .log_power = {}, .loglog_power = {}}; }
 auto logs(std::int64_t a, std::int64_t b, std::int64_t c = 0) -> Gauge { return {.rates = {}, .power = q(a), .log_power = q(b), .loglog_power = q(c)}; }
 auto rate(std::int64_t c, std::int64_t p = 1) -> Gauge { return {.rates = {{q(p), q(c)}}, .power = {}, .log_power = {}, .loglog_power = {}}; }
@@ -40,8 +40,9 @@ auto order(TestContext& t) -> void {
     t.expect(!is_asymptotic_sequence(std::vector<Gauge>{power(1), power(1)}), "the same twice");
     t.expect(compare_gauges(gauge_product(rate(-1), power(-100)), power(100)) < 0, "e^(-1/x) x^-100 below x^100");
     t.expect(gauge_product(rate(-1), rate(1)) == Gauge{} && gauge_power(logs(2, 4), q(1, 2)) == logs(1, 2), "a group");
-    t.expect(gauge_expression(gauge_product(rate(-1), logs(2, 1)), "x").and_then([](const Expr& e) { return eval_complex(e, {{"x", 0.5}}); }).value_or(0.0).real() ==
-                 eval_complex(f("exp(-1/x)*x^2*ln(1/x)"), {{"x", 0.5}}).value().real(), "as an expression");
+    t.expect_that(eval_complex(f("exp(-1/x)*x^2*ln(1/x)"), {{"x", 0.5}}), [&](const auto& value) {
+        return gauge_expression(gauge_product(rate(-1), logs(2, 1)), "x").and_then([](const Expr& e) { return eval_complex(e, {{"x", 0.5}}); }).value_or(0.0).real() == value.real();
+    }, "as an expression");
 }
 
 auto expansions(TestContext& t) -> void {

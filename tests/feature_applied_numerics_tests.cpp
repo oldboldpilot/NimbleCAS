@@ -60,12 +60,12 @@ namespace {
 
 // A reduced fraction n/d (used only where n/d is known valid).
 [[nodiscard]] auto rat(std::int64_t n, std::int64_t d) -> Rational {
-    return Rational::make(n, d).value();
+    return Rational::make(n, d).value_or(Rational::from_int(-987654321));
 }
 
 // A dense rational matrix from a grid of Rationals.
 [[nodiscard]] auto ratmat(std::vector<std::vector<Rational>> g) -> Matrix {
-    return Matrix::from_rows(std::move(g)).value();
+    return Matrix::from_rows(std::move(g)).value_or(Matrix::zero(0, 0));
 }
 
 }  // namespace

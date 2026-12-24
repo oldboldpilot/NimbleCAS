@@ -38,13 +38,16 @@ using nimblecas::testing::TestSuite;
 
 namespace {
 
+// The fallback is no right answer, so a check that meets it fails.
+auto matrix_of_rows(std::vector<std::vector<Rational>> rows) -> Matrix { return Matrix::from_rows(std::move(rows)).value_or(Matrix::zero(0, 0)); }
+
 using SeriesVec = std::vector<PowerSeries>;
 
 // --- small exact-arithmetic helpers -----------------------------------------
 
 // The reduced fraction n/d (n/d known valid: non-zero d, no INT64_MIN edge here).
 [[nodiscard]] auto req(std::int64_t n, std::int64_t d) -> Rational {
-    return Rational::make(n, d).value();
+    return Rational::make(n, d).value_or(Rational::from_int(-987654321));
 }
 
 // k! as an int64 (k small: used only up to 8! = 40320 in these tests, far below overflow).
@@ -69,13 +72,13 @@ using SeriesVec = std::vector<PowerSeries>;
 [[nodiscard]] auto sgn(std::int64_t m) -> std::int64_t { return (m % 2 == 0) ? 1 : -1; }
 
 // A truncated power series over Q from integer coefficients (coeffs[i] multiplies x^i).
-[[nodiscard]] auto psi(const std::vector<std::int64_t>& cs, std::size_t order) -> PowerSeries {
+[[nodiscard]] auto psi(const std::vector<std::int64_t>& cs, std::size_t order) -> Result<PowerSeries> {
     std::vector<Rational> r;
     r.reserve(cs.size());
     for (const std::int64_t v : cs) {
         r.push_back(Rational::from_int(v));
     }
-    return PowerSeries::from_coeffs(std::move(r), order).value();
+    return PowerSeries::from_coeffs(std::move(r), order);
 }
 
 // Exact coefficient-for-coefficient match of a series against an explicit expected coefficient
@@ -236,15 +239,17 @@ auto main() -> int {
                   };
                   auto ode_sol = solve_first_order_system(id_sys, {Rational::from_int(1)}, order);
                   auto adm = adm_solve(id_scalar, Rational::from_int(1), order);
-                  auto raw = PowerSeries::variable(order).value().exp();
-                  t.expect(ode_sol.has_value() && adm.has_value() && raw.has_value(),
-                           "all three exp constructions succeed");
-                  if (ode_sol && adm && raw) {
-                      t.expect(ode_sol->front().is_equal(*adm),
-                               "ode y'=y == perturbation ADM u'=u (exp), coefficientwise");
-                      t.expect(adm->is_equal(*raw),
-                               "perturbation exp == raw powerseries exp(x), coefficientwise");
-                  }
+                  t.with(PowerSeries::variable(order), "variable gives a value", [&](const auto& value) {
+                      auto raw = value.exp();
+                      t.expect(ode_sol.has_value() && adm.has_value() && raw.has_value(),
+                               "all three exp constructions succeed");
+                      if (ode_sol && adm && raw) {
+                          t.expect(ode_sol->front().is_equal(*adm),
+                                   "ode y'=y == perturbation ADM u'=u (exp), coefficientwise");
+                          t.expect(adm->is_equal(*raw),
+                                   "perturbation exp == raw powerseries exp(x), coefficientwise");
+                      }
+                  });
               })
         // ===================================================================
         // DDE: method of steps, exact piecewise polynomials and knot continuity.
@@ -257,41 +262,42 @@ auto main() -> int {
                   const DdeOperator f =
                       [](const PowerSeries&, const PowerSeries& ud, const PowerSeries&)
                       -> Result<PowerSeries> { return ud; };
-                  const auto history = PowerSeries::constant(Rational::from_int(1), order).value();
-                  auto sol = solve_method_of_steps(f, history, Rational::from_int(1), 3, order);
-                  t.expect(sol.has_value(), "method of steps (u'=u(t-1)) succeeds");
-                  if (sol) {
-                      t.expect(sol->pieces.size() == 3, "three interval pieces");
-                      t.expect(series_matches(sol->pieces[0], {req(1, 1), req(1, 1), req(0, 1),
-                                                               req(0, 1), req(0, 1), req(0, 1)}),
-                               "piece 0 == 1 + s exactly");
-                      t.expect(series_matches(sol->pieces[1], {req(2, 1), req(1, 1), req(1, 2),
-                                                               req(0, 1), req(0, 1), req(0, 1)}),
-                               "piece 1 == 2 + s + s^2/2 exactly");
-                      t.expect(series_matches(sol->pieces[2], {req(7, 2), req(2, 1), req(1, 2),
-                                                               req(1, 6), req(0, 1), req(0, 1)}),
-                               "piece 2 == 7/2 + 2s + s^2/2 + s^3/6 exactly");
+                  t.with(PowerSeries::constant(Rational::from_int(1), order), "constant gives a value", [&](const auto& history) {
+                      auto sol = solve_method_of_steps(f, history, Rational::from_int(1), 3, order);
+                      t.expect(sol.has_value(), "method of steps (u'=u(t-1)) succeeds");
+                      if (sol) {
+                          t.expect(sol->pieces.size() == 3, "three interval pieces");
+                          t.expect(series_matches(sol->pieces[0], {req(1, 1), req(1, 1), req(0, 1),
+                                                                   req(0, 1), req(0, 1), req(0, 1)}),
+                                   "piece 0 == 1 + s exactly");
+                          t.expect(series_matches(sol->pieces[1], {req(2, 1), req(1, 1), req(1, 2),
+                                                                   req(0, 1), req(0, 1), req(0, 1)}),
+                                   "piece 1 == 2 + s + s^2/2 exactly");
+                          t.expect(series_matches(sol->pieces[2], {req(7, 2), req(2, 1), req(1, 2),
+                                                                   req(1, 6), req(0, 1), req(0, 1)}),
+                                   "piece 2 == 7/2 + 2s + s^2/2 + s^3/6 exactly");
 
-                      // Continuity at the interior knots: previous piece at s = tau equals next
-                      // piece at s = 0.
-                      auto end0 = evaluate_series(sol->pieces[0], Rational::from_int(1));
-                      auto end1 = evaluate_series(sol->pieces[1], Rational::from_int(1));
-                      t.expect(end0.has_value() && *end0 == sol->pieces[1].coefficient(0),
-                               "continuity at t=1: piece0(tau) == piece1(0) == 2");
-                      t.expect(end1.has_value() && *end1 == sol->pieces[2].coefficient(0),
-                               "continuity at t=2: piece1(tau) == piece2(0) == 7/2");
+                          // Continuity at the interior knots: previous piece at s = tau equals next
+                          // piece at s = 0.
+                          auto end0 = evaluate_series(sol->pieces[0], Rational::from_int(1));
+                          auto end1 = evaluate_series(sol->pieces[1], Rational::from_int(1));
+                          t.expect(end0.has_value() && *end0 == sol->pieces[1].coefficient(0),
+                                   "continuity at t=1: piece0(tau) == piece1(0) == 2");
+                          t.expect(end1.has_value() && *end1 == sol->pieces[2].coefficient(0),
+                                   "continuity at t=2: piece1(tau) == piece2(0) == 7/2");
 
-                      // Whole-solution evaluation at rational times (exact over Q).
-                      auto v0 = evaluate(*sol, Rational::from_int(0));
-                      auto vk = evaluate(*sol, req(3, 2));       // interval 1, s = 1/2
-                      auto vend = evaluate(*sol, Rational::from_int(3));  // right endpoint
-                      t.expect(v0.has_value() && *v0 == Rational::from_int(1),
-                               "evaluate(sol, 0) == 1");
-                      t.expect(vk.has_value() && *vk == req(21, 8),
-                               "evaluate(sol, 3/2) == 21/8");
-                      t.expect(vend.has_value() && *vend == req(37, 6),
-                               "evaluate(sol, 3) == 37/6 (endpoint served by last piece)");
-                  }
+                          // Whole-solution evaluation at rational times (exact over Q).
+                          auto v0 = evaluate(*sol, Rational::from_int(0));
+                          auto vk = evaluate(*sol, req(3, 2));       // interval 1, s = 1/2
+                          auto vend = evaluate(*sol, Rational::from_int(3));  // right endpoint
+                          t.expect(v0.has_value() && *v0 == Rational::from_int(1),
+                                   "evaluate(sol, 0) == 1");
+                          t.expect(vk.has_value() && *vk == req(21, 8),
+                                   "evaluate(sol, 3/2) == 21/8");
+                          t.expect(vend.has_value() && *vend == req(37, 6),
+                                   "evaluate(sol, 3) == 37/6 (endpoint served by last piece)");
+                      }
+                  });
               })
         .test("dde_y_prime_equals_negative_delayed_y_matches_hand_solution",
               [](TestContext& t) {
@@ -300,22 +306,23 @@ auto main() -> int {
                   const DdeOperator f =
                       [](const PowerSeries&, const PowerSeries& ud, const PowerSeries&)
                       -> Result<PowerSeries> { return ud.scale(Rational::from_int(-1)); };
-                  const auto history = PowerSeries::constant(Rational::from_int(1), order).value();
-                  auto sol = solve_method_of_steps(f, history, Rational::from_int(1), 2, order);
-                  t.expect(sol.has_value(), "method of steps (u'=-u(t-1)) succeeds");
-                  if (sol) {
-                      t.expect(series_matches(sol->pieces[0],
-                                              {req(1, 1), req(-1, 1), req(0, 1), req(0, 1),
-                                               req(0, 1)}),
-                               "piece 0 == 1 - s exactly");
-                      t.expect(series_matches(sol->pieces[1],
-                                              {req(0, 1), req(-1, 1), req(1, 2), req(0, 1),
-                                               req(0, 1)}),
-                               "piece 1 == -s + s^2/2 exactly");
-                      auto knot = evaluate(*sol, Rational::from_int(1));
-                      t.expect(knot.has_value() && *knot == Rational::from_int(0),
-                               "continuity at t=1: value == 0");
-                  }
+                  t.with(PowerSeries::constant(Rational::from_int(1), order), "constant gives a value", [&](const auto& history) {
+                      auto sol = solve_method_of_steps(f, history, Rational::from_int(1), 2, order);
+                      t.expect(sol.has_value(), "method of steps (u'=-u(t-1)) succeeds");
+                      if (sol) {
+                          t.expect(series_matches(sol->pieces[0],
+                                                  {req(1, 1), req(-1, 1), req(0, 1), req(0, 1),
+                                                   req(0, 1)}),
+                                   "piece 0 == 1 - s exactly");
+                          t.expect(series_matches(sol->pieces[1],
+                                                  {req(0, 1), req(-1, 1), req(1, 2), req(0, 1),
+                                                   req(0, 1)}),
+                                   "piece 1 == -s + s^2/2 exactly");
+                          auto knot = evaluate(*sol, Rational::from_int(1));
+                          t.expect(knot.has_value() && *knot == Rational::from_int(0),
+                                   "continuity at t=1: value == 0");
+                      }
+                  });
               })
         // ===================================================================
         // DAE: index-1 semi-explicit, index-2 nilpotent, index, consistency.
@@ -325,56 +332,60 @@ auto main() -> int {
                   // x' = x + y, 0 = x - y, x(0) = 1. D = [-1] invertible (index 1). Then
                   // y = x and the reduced ODE is x' = 2x, so x = y = sum 2^k/k! x^k exactly.
                   constexpr std::size_t order = 8;
-                  const Matrix A = Matrix::from_rows({{Rational::from_int(1)}}).value();
-                  const Matrix B = Matrix::from_rows({{Rational::from_int(1)}}).value();
-                  const Matrix C = Matrix::from_rows({{Rational::from_int(1)}}).value();
-                  const Matrix D = Matrix::from_rows({{Rational::from_int(-1)}}).value();
-                  const SeriesVec p{PowerSeries::zero(order).value()};
-                  const SeriesVec q{PowerSeries::zero(order).value()};
-                  auto sol = solve_linear_index1_dae(A, B, C, D, p, q, {Rational::from_int(1)},
-                                                     order);
-                  t.expect(sol.has_value(), "solve_linear_index1_dae succeeds (D invertible)");
+                  const Matrix A = matrix_of_rows({{Rational::from_int(1)}});
+                  const Matrix B = matrix_of_rows({{Rational::from_int(1)}});
+                  const Matrix C = matrix_of_rows({{Rational::from_int(1)}});
+                  const Matrix D = matrix_of_rows({{Rational::from_int(-1)}});
+                  t.with(PowerSeries::zero(order), "zero gives a value", [&](const auto& value) {
+                      const SeriesVec p{value};
+                      t.with(PowerSeries::zero(order), "zero gives a value", [&](const auto& value) {
+                          const SeriesVec q{value};
+                          auto sol = solve_linear_index1_dae(A, B, C, D, p, q, {Rational::from_int(1)},
+                                                             order);
+                          t.expect(sol.has_value(), "solve_linear_index1_dae succeeds (D invertible)");
 
-                  std::vector<Rational> e2_want;  // e^{2t}: 2^k/k!
-                  e2_want.reserve(order);
-                  for (std::size_t k = 0; k < order; ++k) {
-                      const std::int64_t kk = static_cast<std::int64_t>(k);
-                      e2_want.push_back(req(ipow(2, kk), fact(kk)));
-                  }
-                  if (sol) {
-                      t.expect(sol->x.size() == 1 && sol->y.size() == 1,
-                               "one differential and one algebraic component");
-                      t.expect(series_matches(sol->x[0], e2_want),
-                               "x == e^{2t} series (coefficient k == 2^k/k!) exactly");
-                      t.expect(sol->y[0].is_equal(sol->x[0]),
-                               "algebraic y == x exactly (consistent y = -D^{-1}(Cx+q))");
-
-                      // CROSS: the DAE's underlying reduction x' = 2x must match a DIRECT ode
-                      // solve on that equivalent scalar system.
-                      const SystemOperator twice = [](const SeriesVec& u) -> Result<SeriesVec> {
-                          auto d = u[0].scale(Rational::from_int(2));
-                          if (!d) {
-                              return make_error<SeriesVec>(d.error());
+                          std::vector<Rational> e2_want;  // e^{2t}: 2^k/k!
+                          e2_want.reserve(order);
+                          for (std::size_t k = 0; k < order; ++k) {
+                              const std::int64_t kk = static_cast<std::int64_t>(k);
+                              e2_want.push_back(req(ipow(2, kk), fact(kk)));
                           }
-                          return SeriesVec{*d};
-                      };
-                      auto direct = solve_first_order_system(twice, {Rational::from_int(1)}, order);
-                      t.expect(direct.has_value() && direct->front().is_equal(sol->x[0]),
-                               "DAE reduction == direct ode solve of x' = 2x");
-                  }
+                          if (sol) {
+                              t.expect(sol->x.size() == 1 && sol->y.size() == 1,
+                                       "one differential and one algebraic component");
+                              t.expect(series_matches(sol->x[0], e2_want),
+                                       "x == e^{2t} series (coefficient k == 2^k/k!) exactly");
+                              t.expect(sol->y[0].is_equal(sol->x[0]),
+                                       "algebraic y == x exactly (consistent y = -D^{-1}(Cx+q))");
 
-                  // The same problem via the higher-index-capable semi-explicit driver must agree
-                  // and report differentiation index 1 with a consistent guess y0 = 1.
-                  auto se = solve_semiexplicit_dae(A, B, C, D, p, q, {Rational::from_int(1)},
-                                                   {Rational::from_int(1)}, order,
-                                                   ConsistencyPolicy::project);
-                  t.expect(se.has_value(), "solve_semiexplicit_dae succeeds");
-                  if (se && sol) {
-                      t.expect(se->index == 1, "embedded semi-explicit pencil has index 1");
-                      t.expect(se->consistent, "supplied y0 = 1 is consistent");
-                      t.expect(se->x[0].is_equal(sol->x[0]) && se->y[0].is_equal(sol->y[0]),
-                               "semi-explicit driver == index-1 driver on x and y");
-                  }
+                              // CROSS: the DAE's underlying reduction x' = 2x must match a DIRECT ode
+                              // solve on that equivalent scalar system.
+                              const SystemOperator twice = [](const SeriesVec& u) -> Result<SeriesVec> {
+                                  auto d = u[0].scale(Rational::from_int(2));
+                                  if (!d) {
+                                      return make_error<SeriesVec>(d.error());
+                                  }
+                                  return SeriesVec{*d};
+                              };
+                              auto direct = solve_first_order_system(twice, {Rational::from_int(1)}, order);
+                              t.expect(direct.has_value() && direct->front().is_equal(sol->x[0]),
+                                       "DAE reduction == direct ode solve of x' = 2x");
+                          }
+
+                          // The same problem via the higher-index-capable semi-explicit driver must agree
+                          // and report differentiation index 1 with a consistent guess y0 = 1.
+                          auto se = solve_semiexplicit_dae(A, B, C, D, p, q, {Rational::from_int(1)},
+                                                           {Rational::from_int(1)}, order,
+                                                           ConsistencyPolicy::project);
+                          t.expect(se.has_value(), "solve_semiexplicit_dae succeeds");
+                          if (se && sol) {
+                              t.expect(se->index == 1, "embedded semi-explicit pencil has index 1");
+                              t.expect(se->consistent, "supplied y0 = 1 is consistent");
+                              t.expect(se->x[0].is_equal(sol->x[0]) && se->y[0].is_equal(sol->y[0]),
+                                       "semi-explicit driver == index-1 driver on x and y");
+                          }
+                      });
+                  });
               })
         .test("dae_index2_nilpotent_exact_solution_and_reported_index",
               [](TestContext& t) {
@@ -382,39 +393,42 @@ auto main() -> int {
                   // f = [0, -t]. Then x2 = -f2 = t, x1 = -f1 - f2' = 1. Fully determined
                   // (no free initial data); differentiation index 2.
                   constexpr std::size_t order = 5;
-                  const Matrix E = Matrix::from_rows({{Rational::from_int(0), Rational::from_int(1)},
+                  const Matrix E = matrix_of_rows({{Rational::from_int(0), Rational::from_int(1)},
                                                       {Rational::from_int(0), Rational::from_int(0)}})
-                                       .value();
+                                       ;
                   const Matrix Amat =
-                      Matrix::from_rows({{Rational::from_int(1), Rational::from_int(0)},
+                      matrix_of_rows({{Rational::from_int(1), Rational::from_int(0)},
                                          {Rational::from_int(0), Rational::from_int(1)}})
-                          .value();
-                  const SeriesVec f{PowerSeries::zero(order).value(), psi({0, -1}, order)};
+                          ;
+                  t.with(zip_results(PowerSeries::zero(order), psi({0, -1}, order)), "zero and psi give values", [&](const auto& made) {
+                      const auto& [first, second] = made;
+                      const SeriesVec f{first, second};
 
-                  auto idx = linear_dae_index(E, Amat);
-                  t.expect(idx.has_value() && *idx == 2,
-                           "differentiation index of the nilpotent pencil == 2");
+                      auto idx = linear_dae_index(E, Amat);
+                      t.expect(idx.has_value() && *idx == 2,
+                               "differentiation index of the nilpotent pencil == 2");
 
-                  // Consistent initial vector: x1(0) = 1, x2(0) = 0.
-                  const std::vector<Rational> x0_ok{Rational::from_int(1), Rational::from_int(0)};
-                  auto cons = linear_dae_is_consistent(E, Amat, f, x0_ok, order);
-                  t.expect(cons.has_value() && *cons == true,
-                           "x0 = (1,0) is classified consistent");
+                      // Consistent initial vector: x1(0) = 1, x2(0) = 0.
+                      const std::vector<Rational> x0_ok{Rational::from_int(1), Rational::from_int(0)};
+                      auto cons = linear_dae_is_consistent(E, Amat, f, x0_ok, order);
+                      t.expect(cons.has_value() && *cons == true,
+                               "x0 = (1,0) is classified consistent");
 
-                  auto sol = solve_linear_dae(E, Amat, f, x0_ok, order,
-                                              ConsistencyPolicy::require);
-                  t.expect(sol.has_value(), "solve_linear_dae succeeds on consistent x0");
-                  if (sol) {
-                      t.expect(sol->index == 2, "reported index == 2");
-                      t.expect(sol->consistent, "reported consistent == true");
-                      // x1 == 1 (constant), x2 == t.
-                      std::vector<Rational> x1_want(order, Rational::from_int(0));
-                      x1_want[0] = Rational::from_int(1);
-                      std::vector<Rational> x2_want(order, Rational::from_int(0));
-                      x2_want[1] = Rational::from_int(1);
-                      t.expect(series_matches(sol->x[0], x1_want), "x1 == 1 exactly");
-                      t.expect(series_matches(sol->x[1], x2_want), "x2 == t exactly");
-                  }
+                      auto sol = solve_linear_dae(E, Amat, f, x0_ok, order,
+                                                  ConsistencyPolicy::require);
+                      t.expect(sol.has_value(), "solve_linear_dae succeeds on consistent x0");
+                      if (sol) {
+                          t.expect(sol->index == 2, "reported index == 2");
+                          t.expect(sol->consistent, "reported consistent == true");
+                          // x1 == 1 (constant), x2 == t.
+                          std::vector<Rational> x1_want(order, Rational::from_int(0));
+                          x1_want[0] = Rational::from_int(1);
+                          std::vector<Rational> x2_want(order, Rational::from_int(0));
+                          x2_want[1] = Rational::from_int(1);
+                          t.expect(series_matches(sol->x[0], x1_want), "x1 == 1 exactly");
+                          t.expect(series_matches(sol->x[1], x2_want), "x2 == t exactly");
+                      }
+                  });
               })
         .test("dae_consistency_classification_and_projection",
               [](TestContext& t) {
@@ -423,66 +437,69 @@ auto main() -> int {
                   // must snap it back to (1,0) and recover the exact trajectory, flagging that
                   // the ORIGINAL guess was inconsistent.
                   constexpr std::size_t order = 5;
-                  const Matrix E = Matrix::from_rows({{Rational::from_int(0), Rational::from_int(1)},
+                  const Matrix E = matrix_of_rows({{Rational::from_int(0), Rational::from_int(1)},
                                                       {Rational::from_int(0), Rational::from_int(0)}})
-                                       .value();
+                                       ;
                   const Matrix Amat =
-                      Matrix::from_rows({{Rational::from_int(1), Rational::from_int(0)},
+                      matrix_of_rows({{Rational::from_int(1), Rational::from_int(0)},
                                          {Rational::from_int(0), Rational::from_int(1)}})
-                          .value();
-                  const SeriesVec f{PowerSeries::zero(order).value(), psi({0, -1}, order)};
-                  const std::vector<Rational> x0_bad{Rational::from_int(2), Rational::from_int(5)};
+                          ;
+                  t.with(zip_results(PowerSeries::zero(order), psi({0, -1}, order)), "zero and psi give values", [&](const auto& made) {
+                      const auto& [first, second] = made;
+                      const SeriesVec f{first, second};
+                      const std::vector<Rational> x0_bad{Rational::from_int(2), Rational::from_int(5)};
 
-                  auto cons = linear_dae_is_consistent(E, Amat, f, x0_bad, order);
-                  t.expect(cons.has_value() && *cons == false,
-                           "x0 = (2,5) is classified inconsistent");
+                      auto cons = linear_dae_is_consistent(E, Amat, f, x0_bad, order);
+                      t.expect(cons.has_value() && *cons == false,
+                               "x0 = (2,5) is classified inconsistent");
 
-                  auto rejected = solve_linear_dae(E, Amat, f, x0_bad, order,
-                                                   ConsistencyPolicy::require);
-                  t.expect(!rejected.has_value() &&
-                               rejected == std::unexpected(MathError::domain_error),
-                           "ConsistencyPolicy::require rejects the inconsistent x0 (domain_error)");
+                      auto rejected = solve_linear_dae(E, Amat, f, x0_bad, order,
+                                                       ConsistencyPolicy::require);
+                      t.expect(!rejected.has_value() &&
+                                   rejected == std::unexpected(MathError::domain_error),
+                               "ConsistencyPolicy::require rejects the inconsistent x0 (domain_error)");
 
-                  auto proj_x0 = project_to_consistent(E, Amat, f, x0_bad, order);
-                  t.expect(proj_x0.has_value() && proj_x0->size() == 2 &&
-                               (*proj_x0)[0] == Rational::from_int(1) &&
-                               (*proj_x0)[1] == Rational::from_int(0),
-                           "projection snaps (2,5) onto the single consistent point (1,0)");
+                      auto proj_x0 = project_to_consistent(E, Amat, f, x0_bad, order);
+                      t.expect(proj_x0.has_value() && proj_x0->size() == 2 &&
+                                   (*proj_x0)[0] == Rational::from_int(1) &&
+                                   (*proj_x0)[1] == Rational::from_int(0),
+                               "projection snaps (2,5) onto the single consistent point (1,0)");
 
-                  auto projected = solve_linear_dae(E, Amat, f, x0_bad, order,
-                                                    ConsistencyPolicy::project);
-                  t.expect(projected.has_value(), "ConsistencyPolicy::project solves");
-                  if (projected) {
-                      t.expect(!projected->consistent,
-                               "reported consistent == false (original guess off-manifold)");
-                      std::vector<Rational> x1_want(order, Rational::from_int(0));
-                      x1_want[0] = Rational::from_int(1);
-                      std::vector<Rational> x2_want(order, Rational::from_int(0));
-                      x2_want[1] = Rational::from_int(1);
-                      t.expect(series_matches(projected->x[0], x1_want) &&
-                                   series_matches(projected->x[1], x2_want),
-                               "projected solution == exact trajectory (x1=1, x2=t)");
-                  }
+                      auto projected = solve_linear_dae(E, Amat, f, x0_bad, order,
+                                                        ConsistencyPolicy::project);
+                      t.expect(projected.has_value(), "ConsistencyPolicy::project solves");
+                      if (projected) {
+                          t.expect(!projected->consistent,
+                                   "reported consistent == false (original guess off-manifold)");
+                          std::vector<Rational> x1_want(order, Rational::from_int(0));
+                          x1_want[0] = Rational::from_int(1);
+                          std::vector<Rational> x2_want(order, Rational::from_int(0));
+                          x2_want[1] = Rational::from_int(1);
+                          t.expect(series_matches(projected->x[0], x1_want) &&
+                                       series_matches(projected->x[1], x2_want),
+                                   "projected solution == exact trajectory (x1=1, x2=t)");
+                      }
+                  });
               })
         .test("dae_index_of_ode_and_plain_index1_pencils",
               [](TestContext& t) {
                   // Sanity anchors for the index computation: an invertible E is index 0; a
                   // semi-explicit E = diag(1,0) with A = I is index 1.
                   const Matrix I2 =
-                      Matrix::from_rows({{Rational::from_int(1), Rational::from_int(0)},
+                      matrix_of_rows({{Rational::from_int(1), Rational::from_int(0)},
                                          {Rational::from_int(0), Rational::from_int(1)}})
-                          .value();
+                          ;
                   const Matrix Adiag =
-                      Matrix::from_rows({{Rational::from_int(-1), Rational::from_int(0)},
+                      matrix_of_rows({{Rational::from_int(-1), Rational::from_int(0)},
                                          {Rational::from_int(0), Rational::from_int(-2)}})
-                          .value();
+                          ;
                   auto i0 = linear_dae_index(I2, Adiag);
                   t.expect(i0.has_value() && *i0 == 0, "invertible E gives index 0 (already ODE)");
 
                   const Matrix Esing =
-                      Matrix::from_rows({{Rational::from_int(1), Rational::from_int(0)},
+                      matrix_of_rows({{Rational::from_int(1), Rational::from_int(0)},
                                          {Rational::from_int(0), Rational::from_int(0)}})
-                          .value();
+                          ;
                   auto i1 = linear_dae_index(Esing, I2);
                   t.expect(i1.has_value() && *i1 == 1,
                            "E = diag(1,0), A = I is a plain index-1 pencil");
@@ -543,27 +560,30 @@ auto main() -> int {
                   const SeriesOperator sq = [](const PowerSeries& u) -> Result<PowerSeries> {
                       return u.multiply(u);
                   };
-                  const SeriesVec comps{PowerSeries::constant(Rational::from_int(1), order).value(),
-                                        psi({0, 1}, order), psi({0, 0, 1}, order)};
-                  auto polys = adomian_polynomials(sq, comps);
-                  t.expect(polys.has_value() && polys->size() == 3,
-                           "three Adomian polynomials A_0..A_2");
-                  if (polys) {
-                      const std::array<std::int64_t, 3> lead{1, 2, 3};  // A_m coefficient at x^m
-                      bool graded = true;
-                      for (std::size_t m = 0; m < 3; ++m) {
-                          const PowerSeries& a = (*polys)[m];
-                          for (std::size_t j = 0; j < order; ++j) {
-                              const Rational want = (j == m) ? Rational::from_int(lead[m])
-                                                             : Rational::from_int(0);
-                              if (!(a.coefficient(j) == want)) {
-                                  graded = false;
+                  t.with(zip_results(PowerSeries::constant(Rational::from_int(1), order), psi({0, 1}, order), psi({0, 0, 1}, order)), "constant and psi give values", [&](const auto& made) {
+                      const auto& [first, second, third] = made;
+                      const SeriesVec comps{first,
+                                            second, third};
+                      auto polys = adomian_polynomials(sq, comps);
+                      t.expect(polys.has_value() && polys->size() == 3,
+                               "three Adomian polynomials A_0..A_2");
+                      if (polys) {
+                          const std::array<std::int64_t, 3> lead{1, 2, 3};  // A_m coefficient at x^m
+                          bool graded = true;
+                          for (std::size_t m = 0; m < 3; ++m) {
+                              const PowerSeries& a = (*polys)[m];
+                              for (std::size_t j = 0; j < order; ++j) {
+                                  const Rational want = (j == m) ? Rational::from_int(lead[m])
+                                                                 : Rational::from_int(0);
+                                  if (!(a.coefficient(j) == want)) {
+                                      graded = false;
+                                  }
                               }
                           }
+                          t.expect(graded,
+                                   "A_m is homogeneous of degree m with A_0=1, A_1=2t, A_2=3t^2");
                       }
-                      t.expect(graded,
-                               "A_m is homogeneous of degree m with A_0=1, A_1=2t, A_2=3t^2");
-                  }
+                  });
               })
         // ===================================================================
         // SDE: seeded Monte Carlo on geometric Brownian motion; exact contracts.

@@ -17,7 +17,7 @@ using nimblecas::testing::TestSuite;
 namespace {
 
 [[nodiscard]] auto rat(std::int64_t n, std::int64_t d) -> Rational {
-    return Rational::make(n, d).value();
+    return Rational::make(n, d).value_or(Rational::from_int(-987654321));
 }
 
 // An integer-valued Rational, spelled to match the exact-arithmetic intent.
@@ -36,8 +36,7 @@ auto main() -> int {
                   const auto r = [](std::int64_t v) { return nimblecas::Rational::from_int(v); };
                   const auto got = nimblecas::maximize({{r(a - 1)}, {r(a - 2)}},
                                                        {r(a), r(a - 1)}, {r(1)});
-                  t.expect(got && got->value == nimblecas::Rational::make(a, a - 1).value(),
-                           "x = a/(a-1)");
+                  t.expect_that(nimblecas::Rational::make(a, a - 1), [&](const auto& value_part) { return got && got->value == value_part; }, "x = a/(a-1)");
               })
         .test("box_optimum",
               [](TestContext& t) {
@@ -45,12 +44,13 @@ auto main() -> int {
                   const std::vector<std::vector<Rational>> A{{ri(1), ri(0)}, {ri(0), ri(1)}};
                   const std::vector<Rational> b{ri(4), ri(3)};
                   const std::vector<Rational> c{ri(1), ri(1)};
-                  auto sol = maximize(A, b, c).value();
-                  t.expect(sol.status == LpStatus::optimal, "status is optimal");
-                  t.expect(sol.value == ri(7), "objective value is 7");
-                  t.expect(sol.solution.size() == 2, "two original variables reported");
-                  t.expect(sol.solution[0] == ri(4), "x = 4");
-                  t.expect(sol.solution[1] == ri(3), "y = 3");
+                  t.with(maximize(A, b, c), "maximize gives a value", [&](auto sol) {
+                      t.expect(sol.status == LpStatus::optimal, "status is optimal");
+                      t.expect(sol.value == ri(7), "objective value is 7");
+                      t.expect(sol.solution.size() == 2, "two original variables reported");
+                      t.expect(sol.solution[0] == ri(4), "x = 4");
+                      t.expect(sol.solution[1] == ri(3), "y = 3");
+                  });
               })
         .test("vertex_optimum",
               [](TestContext& t) {
@@ -58,11 +58,12 @@ auto main() -> int {
                   const std::vector<std::vector<Rational>> A{{ri(1), ri(1)}, {ri(1), ri(3)}};
                   const std::vector<Rational> b{ri(4), ri(6)};
                   const std::vector<Rational> c{ri(3), ri(2)};
-                  auto sol = maximize(A, b, c).value();
-                  t.expect(sol.status == LpStatus::optimal, "status is optimal");
-                  t.expect(sol.value == ri(12), "objective value is 12");
-                  t.expect(sol.solution[0] == ri(4), "x = 4");
-                  t.expect(sol.solution[1] == ri(0), "y = 0");
+                  t.with(maximize(A, b, c), "maximize gives a value", [&](auto sol) {
+                      t.expect(sol.status == LpStatus::optimal, "status is optimal");
+                      t.expect(sol.value == ri(12), "objective value is 12");
+                      t.expect(sol.solution[0] == ri(4), "x = 4");
+                      t.expect(sol.solution[1] == ri(0), "y = 0");
+                  });
               })
         .test("fractional_optimum",
               [](TestContext& t) {
@@ -72,11 +73,12 @@ auto main() -> int {
                   const std::vector<std::vector<Rational>> A{{ri(2), ri(1)}, {ri(1), ri(2)}};
                   const std::vector<Rational> b{ri(3), ri(3)};
                   const std::vector<Rational> c{ri(1), ri(1)};
-                  auto sol = maximize(A, b, c).value();
-                  t.expect(sol.status == LpStatus::optimal, "status is optimal");
-                  t.expect(sol.value == ri(2), "objective value is exactly 2");
-                  t.expect(sol.solution[0] == ri(1), "x = 1 exactly");
-                  t.expect(sol.solution[1] == ri(1), "y = 1 exactly");
+                  t.with(maximize(A, b, c), "maximize gives a value", [&](auto sol) {
+                      t.expect(sol.status == LpStatus::optimal, "status is optimal");
+                      t.expect(sol.value == ri(2), "objective value is exactly 2");
+                      t.expect(sol.solution[0] == ri(1), "x = 1 exactly");
+                      t.expect(sol.solution[1] == ri(1), "y = 1 exactly");
+                  });
               })
         .test("genuine_fraction",
               [](TestContext& t) {
@@ -85,11 +87,12 @@ auto main() -> int {
                   const std::vector<std::vector<Rational>> A{{ri(2), ri(1)}, {ri(1), ri(2)}};
                   const std::vector<Rational> b{ri(4), ri(4)};
                   const std::vector<Rational> c{ri(1), ri(1)};
-                  auto sol = maximize(A, b, c).value();
-                  t.expect(sol.status == LpStatus::optimal, "status is optimal");
-                  t.expect(sol.value == rat(8, 3), "objective value is exactly 8/3");
-                  t.expect(sol.solution[0] == rat(4, 3), "x = 4/3 exactly");
-                  t.expect(sol.solution[1] == rat(4, 3), "y = 4/3 exactly");
+                  t.with(maximize(A, b, c), "maximize gives a value", [&](auto sol) {
+                      t.expect(sol.status == LpStatus::optimal, "status is optimal");
+                      t.expect(sol.value == rat(8, 3), "objective value is exactly 8/3");
+                      t.expect(sol.solution[0] == rat(4, 3), "x = 4/3 exactly");
+                      t.expect(sol.solution[1] == rat(4, 3), "y = 4/3 exactly");
+                  });
               })
         .test("unbounded",
               [](TestContext& t) {
@@ -97,9 +100,10 @@ auto main() -> int {
                   const std::vector<std::vector<Rational>> A{{ri(1), ri(-1)}};
                   const std::vector<Rational> b{ri(1)};
                   const std::vector<Rational> c{ri(1), ri(0)};
-                  const auto sol = maximize(A, b, c).value();
-                  t.expect(sol.status == LpStatus::unbounded, "status is unbounded");
-                  t.expect(sol.solution.empty(), "no solution vector when unbounded");
+                  t.with(maximize(A, b, c), "maximize gives a value", [&](const auto& sol) {
+                      t.expect(sol.status == LpStatus::unbounded, "status is unbounded");
+                      t.expect(sol.solution.empty(), "no solution vector when unbounded");
+                  });
               })
         .test("domain_errors",
               [](TestContext& t) {

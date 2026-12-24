@@ -19,8 +19,11 @@ using nimblecas::testing::TestSuite;
 
 namespace {
 
+// The fallback is no right answer, so a check that meets it fails.
+auto expr_ratio(std::int64_t n, std::int64_t d) -> Expr { return Expr::rational(n, d).value_or(Expr::symbol("missing")); }
+
 auto q(std::int64_t n, std::int64_t d = 1) -> BigRational {
-    return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value();
+    return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value_or(BigRational::from_int(-987654321));
 }
 
 auto num(std::int64_t v) -> Expr { return Expr::integer(v); }
@@ -28,16 +31,16 @@ auto sym(std::string name) -> Expr { return Expr::symbol(std::move(name)); }
 auto sq(const Expr& e) -> Expr { return e.pow(num(2)); }
 auto neg(const Expr& e) -> Expr { return num(-1).mul(e); }
 
-auto series(std::vector<BigRational> c) -> BigPowerSeries {
+auto series(std::vector<BigRational> c) -> Result<BigPowerSeries> {
     const auto n = c.size();
-    return BigPowerSeries::from_coeffs(std::move(c), n).value();
+    return BigPowerSeries::from_coeffs(std::move(c), n);
 }
 
 auto expect_series(TestContext& t, const Result<BigPowerSeries>& s,
                    const std::vector<BigRational>& want, std::string_view what) -> void {
-    t.expect(s && s->is_equal(series(want)),
-             std::format("{}: {}", what,
-                         s ? s->to_string() : std::string{to_string_view(s.error())}));
+    t.expect_that(series(want), [&](const auto& value) {
+        return s && s->is_equal(value);
+    }, std::format("{}: {}", what, s ? s->to_string() : std::string{to_string_view(s.error())}));
 }
 
 }  // namespace
@@ -116,7 +119,7 @@ auto main() -> int {
                                std::unexpected(MathError::not_implemented),
                            "order^2 budget");
                   const auto g = Expr::sum(
-                      {y.add(num(-2)).pow(Expr::rational(-3, 7).value()),
+                      {y.add(num(-2)).pow(expr_ratio(-3, 7)),
                        Expr::apply("sqrt", {y}).pow(x.add(y))});
                   t.expect(implicit_derivative(g, "x", "y", 6) ==
                                std::unexpected(MathError::not_implemented),
@@ -139,8 +142,8 @@ auto main() -> int {
                   const ImplicitSystem linear{Expr::sum({u, v, num(-2), neg(x)}),
                                               Expr::sum({u, neg(v), neg(sq(x))})};
                   const auto s = implicit_series_system(linear, {q(0), q(1), q(1)}, 4);
-                  t.expect(s && s->u.is_equal(series({q(1), q(1, 2), q(1, 2), q(0)})), "u");
-                  t.expect(s && s->v.is_equal(series({q(1), q(1, 2), q(-1, 2), q(0)})), "v");
+                  t.expect_that(series({q(1), q(1, 2), q(1, 2), q(0)}), [&](const auto& value) { return s && s->u.is_equal(value); }, "u");
+                  t.expect_that(series({q(1), q(1, 2), q(-1, 2), q(0)}), [&](const auto& value) { return s && s->v.is_equal(value); }, "v");
                   // u v = 1 and u = v at (0, 0, 0) is not on the curve.
                   const ImplicitSystem singular{u.mul(v).add(neg(x)), u.add(neg(v))};
                   t.expect(implicit_series_system(singular, {q(0), q(0), q(0)}, 3) ==
@@ -150,14 +153,14 @@ auto main() -> int {
         .test("lagrange",
               [](TestContext& t) {
                   // w = x exp(w): coefficients n^(n-1)/n!.
-                  const auto exponential =
-                      series({q(1), q(1), q(1, 2), q(1, 6), q(1, 24), q(1, 120)});
-                  const auto identity = BigPowerSeries::variable(6).value();
-                  expect_series(t, lagrange_inversion(exponential, identity),
-                                {q(0), q(1), q(1), q(3, 2), q(8, 3), q(125, 24)}, "tree function");
-                  t.expect(lagrange_inversion(identity, identity) ==
-                               std::unexpected(MathError::domain_error),
-                           "phi(0) = 0");
+                  t.with(zip_results(series({q(1), q(1), q(1, 2), q(1, 6), q(1, 24), q(1, 120)}), BigPowerSeries::variable(6)), "series and variable give values", [&](const auto& made) {
+                      const auto& [exponential, identity] = made;
+                      expect_series(t, lagrange_inversion(exponential, identity),
+                                    {q(0), q(1), q(1), q(3, 2), q(8, 3), q(125, 24)}, "tree function");
+                      t.expect(lagrange_inversion(identity, identity) ==
+                                   std::unexpected(MathError::domain_error),
+                               "phi(0) = 0");
+                  });
               })
         .run();
 }
