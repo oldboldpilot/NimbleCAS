@@ -241,7 +241,9 @@ auto lie_series(const Matrix& l, const Matrix& f, const Rational& t, std::int64_
         BigMatrix result = wf;
         BigMatrix bracket = wf;
         BigRational coefficient = BigRational::from_int(1);
-        return try_find_first(std::views::iota(std::int64_t{1}, std::max<std::int64_t>(1, order + 1)), [&](std::int64_t k) -> Result<std::optional<bool>> {
+        // From 0, since order + 1 may not fit.
+        return try_find_first(std::views::iota(std::int64_t{0}, order), [&](std::int64_t before) -> Result<std::optional<bool>> {
+            const std::int64_t k = before + 1;
             return bracket_of(wl, bracket).and_then([&](auto next) -> Result<std::optional<bool>> {
                 bracket = std::move(next);
                 return coefficient.multiply(step).divide(BigRational::from_int(k)).and_then([&](auto ratio) -> Result<std::optional<bool>> {
