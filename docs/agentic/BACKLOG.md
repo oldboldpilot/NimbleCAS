@@ -104,7 +104,7 @@ Status: `open` · `in progress` · `done (<commit>)` · `deferred (owner, <date>
 | BL-013f | (BL-013) Cubature on simplices, balls, spheres and infinite ranges in several dimensions | done | Done: `region_quadrature`. Audited item by item on 2026-12-23 (interfaces, known-answer and fuzz tests): complete. |
 | BL-013g | (BL-013) Boundary value problems with unknown parameters | done | Done: `parametric_bvp`. Audited item by item on 2026-12-23 (interfaces, known-answer and fuzz tests): complete. |
 | BL-013h | (BL-013) Banded and sparse Jacobians for the stiff solvers and `nlsolve` | done (batch 52) | Done: `sparse_newton`, `sparse_stiff`. Done since: `sparse_stiff` takes a sparse mass matrix, singular ones included (index 1). |
-| BL-013i | (BL-013) A dense real LU for general matrices, least squares of minimum norm and with constraints, updates of factorizations, Bunch-Kaufman | in progress | `dense_solvers`. Left: updates of factorizations. |
+| BL-013i | (BL-013) A dense real LU for general matrices, least squares of minimum norm and with constraints, updates of factorizations, Bunch-Kaufman | done (batch 53) | `dense_solvers`. Done since: `qr_updates`, a QR factorization that follows changes of its matrix. |
 | BL-013j | (BL-013) Constrained nonlinear programming, cone and semidefinite solvers | in progress | Part done: `conic_programming`. |
 | BL-013k | (BL-013) NUMERICAL inversion of the Laplace transform, for transforms without a closed form | open | The symbolic transform and its inverse exist (`laplace`). |
 | BL-013l | (BL-013) Minimax and rational approximation (Remez, AAA), smoothing splines | open | - |

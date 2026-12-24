@@ -1116,6 +1116,9 @@ constexpr unsigned char page_q_products[] = {
 constexpr unsigned char page_qmc[] = {
 #embed "../../docs/reference/qmc.md"
 };
+constexpr unsigned char page_qr_updates[] = {
+#embed "../../docs/reference/qr_updates.md"
+};
 constexpr unsigned char page_qrschur[] = {
 #embed "../../docs/reference/qrschur.md"
 };
@@ -1919,6 +1922,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/q_polynomials.md", .bytes = page_q_polynomials},
         {.path = "docs/reference/q_products.md", .bytes = page_q_products},
         {.path = "docs/reference/qmc.md", .bytes = page_qmc},
+        {.path = "docs/reference/qr_updates.md", .bytes = page_qr_updates},
         {.path = "docs/reference/qrschur.md", .bytes = page_qrschur},
         {.path = "docs/reference/quadrature.md", .bytes = page_quadrature},
         {.path = "docs/reference/quadrics.md", .bytes = page_quadrics},
