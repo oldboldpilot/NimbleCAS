@@ -6468,7 +6468,7 @@ add_executable(gauge_scales_tests tests/gauge_scales_tests.cpp)
 target_link_libraries(gauge_scales_tests
   PRIVATE nimblecas_gauge_scales nimblecas_bigint nimblecas_bigrational nimblecas_symbolic nimblecas_reader nimblecas_complex_expressions nimblecas_core nimblecas_testing std_module)
 add_test(NAME gauge_scales_tests COMMAND gauge_scales_tests)
-nimblecas_add_fuzz(gauge_scales nimblecas_bigint nimblecas_bigrational nimblecas_symbolic nimblecas_complex_expressions nimblecas_fuzz_exact)
+nimblecas_add_fuzz(gauge_scales nimblecas_bigint nimblecas_bigrational nimblecas_symbolic nimblecas_tensor_algebra nimblecas_complex_expressions nimblecas_fuzz_exact)
 
 # ---- nimblecas.convex_gauge : the Minkowski gauge, support function and polar set of a convex body ----
 add_library(nimblecas_convex_gauge ${NIMBLECAS_MODULE_LINK_TYPE})
