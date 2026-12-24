@@ -15,6 +15,7 @@ module nimblecas.special;
 
 import std;
 import nimblecas.core;
+import nimblecas.spheroidal_functions;
 
 namespace nimblecas {
 namespace {
@@ -1189,6 +1190,23 @@ constexpr double kRadialMatch = 2.0;
     return finish(spheroidal_solve(idx, c, sigma).lambda);
 }
 
+[[nodiscard]] auto shape(double sigma) -> Spheroid { return sigma < 0.0 ? Spheroid::prolate : Spheroid::oblate; }
+
+// Where doubles do not reach, 512 bits.
+template <class Slow>
+[[nodiscard]] auto with_more_bits(Result<double> quick, Slow slow) -> Result<double> {
+    return std::move(quick).or_else([&](MathError e) { return e == MathError::not_implemented ? slow() : fail(e); });
+}
+[[nodiscard]] auto any_cv(SpheroidalIndex idx, double c, double sigma) -> Result<double> {
+    return with_more_bits(spheroidal_cv(idx, c, sigma), [&] { return flammer_lambda(shape(sigma), idx.n, idx.m, c); });
+}
+[[nodiscard]] auto any_angular(SpheroidalIndex idx, double c, double eta, double sigma) -> Result<double> {
+    return with_more_bits(spheroidal_angular(idx, c, eta, sigma), [&] { return flammer_angular(shape(sigma), idx.n, idx.m, c, eta); });
+}
+[[nodiscard]] auto any_radial(SpheroidalIndex idx, double c, double xi, double sigma, int kind) -> Result<double> {
+    return with_more_bits(spheroidal_radial(idx, c, xi, sigma, kind), [&] { return flammer_radial(shape(sigma), kind, idx.n, idx.m, c, xi); });
+}
+
 }  // namespace
 
 auto coulomb_wave(int ell, double eta, double rho) -> Result<CoulombWave> {
@@ -1373,35 +1391,35 @@ auto mathieu_ms1(int n, double q, double x) -> Result<double> {
 }
 
 auto prolate_cv(SpheroidalIndex idx, double c) -> Result<double> {
-    return spheroidal_cv(idx, c, -1.0);
+    return any_cv(idx, c, -1.0);
 }
 
 auto oblate_cv(SpheroidalIndex idx, double c) -> Result<double> {
-    return spheroidal_cv(idx, c, 1.0);
+    return any_cv(idx, c, 1.0);
 }
 
 auto prolate_angular(SpheroidalIndex idx, double c, double eta) -> Result<double> {
-    return spheroidal_angular(idx, c, eta, -1.0);
+    return any_angular(idx, c, eta, -1.0);
 }
 
 auto oblate_angular(SpheroidalIndex idx, double c, double eta) -> Result<double> {
-    return spheroidal_angular(idx, c, eta, 1.0);
+    return any_angular(idx, c, eta, 1.0);
 }
 
 auto prolate_radial1(SpheroidalIndex idx, double c, double xi) -> Result<double> {
-    return spheroidal_radial(idx, c, xi, -1.0, 1);
+    return any_radial(idx, c, xi, -1.0, 1);
 }
 
 auto prolate_radial2(SpheroidalIndex idx, double c, double xi) -> Result<double> {
-    return spheroidal_radial(idx, c, xi, -1.0, 2);
+    return any_radial(idx, c, xi, -1.0, 2);
 }
 
 auto oblate_radial1(SpheroidalIndex idx, double c, double xi) -> Result<double> {
-    return spheroidal_radial(idx, c, xi, 1.0, 1);
+    return any_radial(idx, c, xi, 1.0, 1);
 }
 
 auto oblate_radial2(SpheroidalIndex idx, double c, double xi) -> Result<double> {
-    return spheroidal_radial(idx, c, xi, 1.0, 2);
+    return any_radial(idx, c, xi, 1.0, 2);
 }
 
 // ---------------------------------------------------------------------------

@@ -344,9 +344,13 @@ auto main() -> int {
                   refused(t, prolate_cv({2, 1}, 1.0), MathError::domain_error, "m > n");
                   refused(t, prolate_cv({-1, 1}, 1.0), MathError::domain_error, "m < 0");
                   refused(t, oblate_cv({0, 0}, -1.0), MathError::domain_error, "c < 0");
-                  refused(t, prolate_cv({11, 12}, 1.0), MathError::not_implemented, "m = 11");
-                  refused(t, prolate_cv({0, 21}, 1.0), MathError::not_implemented, "n - m = 21");
-                  refused(t, oblate_cv({0, 0}, 20.5), MathError::not_implemented, "c = 20.5");
+                  // Beyond the reach of doubles (mpmath with 250 digits).
+                  close_rel(t, prolate_cv({11, 12}, 1.0), 156.11098520788231523, kTol, "m = 11");
+                  close_rel(t, prolate_cv({0, 21}, 1.0), 462.50033897546806402, kTol, "n - m = 21");
+                  close_rel(t, oblate_cv({0, 0}, 20.5), -380.26283576314874073, kTol, "c = 20.5");
+                  close_rel(t, oblate_cv({1, 1}, 250.25), -61626.066520157500411, kTol, "c = 250.25");
+                  refused(t, prolate_cv({0, 301}, 1.0), MathError::not_implemented, "n = 301");
+                  refused(t, oblate_cv({0, 0}, 317.0), MathError::not_implemented, "c = 317");
               })
         .test("spheroidal_angular",
               [](TestContext& t) {
@@ -376,10 +380,12 @@ auto main() -> int {
                   refused(t, prolate_angular({0, 0}, 1.0, 1.0), MathError::domain_error, "eta = 1");
                   refused(t, oblate_angular({0, 0}, 1.0, -1.5), MathError::domain_error,
                           "eta < -1");
-                  // S(0) of the oblate ground state is exponentially small for large c, so
-                  // the normalization there cancels.
-                  refused(t, oblate_angular({0, 0}, 15.0, 0.0), MathError::not_implemented,
-                          "oblate c = 15 ground state");
+                  // S(0) of the oblate ground state is exponentially small against S(1) for large c, so that
+                  // doubles cannot normalize it (mpmath with 250 digits).
+                  close_rel(t, oblate_angular({0, 0}, 12.0, 0.3), 13.939658404543991906, kTol, "oblate c = 12");
+                  close_rel(t, oblate_angular({0, 0}, 15.0, 0.0), 1.0, kTol, "oblate c = 15 at 0");
+                  close_rel(t, oblate_angular({0, 0}, 15.0, 0.7), 10519.256600286107296, kTol, "oblate c = 15");
+                  close_rel(t, oblate_angular({0, 0}, 300.0, 0.9), 4.7794954061300985385e+116, kTol, "oblate c = 300");
               })
         .test("spheroidal_radial",
               [](TestContext& t) {
@@ -405,7 +411,7 @@ auto main() -> int {
                       RadRef{2, false, 0, 0, 1.0, 1.001, -3.69031081792007448},
                       RadRef{2, false, 1, 2, 2.0, 1.00001, -235.82060931714252},
                       RadRef{2, false, 2, 3, 3.0, 1.01, -18.5231742841988939},
-                      RadRef{2, true, 0, 0, 1.0, 0.0, -1.2523360744654636},
+                      RadRef{2, true, 0, 0, 1.0, 0.0, -1.25233607446546471},
                       RadRef{2, true, 0, 0, 1.0, 0.5, -0.689090574563152903},
                       RadRef{2, true, 1, 2, 2.0, 0.3, -1.2872225339614353},
                       RadRef{2, true, 2, 3, 3.0, 1.0, -0.265437007694420973},
@@ -451,12 +457,11 @@ auto main() -> int {
                   refused(t, prolate_radial2({0, 0}, 1.0, 0.5), MathError::domain_error, "xi < 1");
                   refused(t, oblate_radial1({0, 0}, 1.0, -0.1), MathError::domain_error, "xi < 0");
                   refused(t, oblate_radial2({0, 0}, 0.0, 1.0), MathError::domain_error, "c = 0");
-                  refused(t, prolate_radial1({0, 0}, 1e-4, 2.0), MathError::not_implemented,
-                          "tiny c");
-                  refused(t, prolate_radial1({0, 0}, 20.0, 30.0), MathError::not_implemented,
-                          "c xi > 500");
-                  refused(t, prolate_radial2({0, 0}, 1.0, 1.0 + 1e-10), MathError::not_implemented,
-                          "xi - 1 < 1e-8");
+                  close_rel(t, prolate_radial1({0, 0}, 1e-4, 2.0), 0.99999999444444445402, kTol, "tiny c");
+                  close_rel(t, prolate_radial1({0, 0}, 20.0, 30.0), 0.00058976914897051938976, kTol, "c xi > 500");
+                  close_rel(t, prolate_radial2({0, 0}, 1.0, 1.0000000001), -12.189434990639244657, kTol, "xi - 1 < 1e-8");
+                  close_rel(t, oblate_radial1({0, 0}, 1.0, 1e-9), 0.8956469845968846629, kTol, "tiny xi");
+                  refused(t, prolate_radial1({0, 0}, 300.0, 1000.0), MathError::not_implemented, "c xi > 1e5");
                   const auto odd = oblate_radial1({0, 1}, 1.0, 0.0);
                   t.expect(odd && *odd == 0.0, "odd n - m: oblate R1(0) = 0");
               })

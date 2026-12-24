@@ -369,7 +369,8 @@ struct WeierstrassInvariants {
 [[nodiscard]] auto mathieu_ms1(int n, double q, double x) -> Result<double>;
 
 // ---- DLMF 30: spheroidal wave functions (Flammer normalization, = scipy's) ------
-// 0 <= m <= n.
+// 0 <= m <= n <= 300 and c <= 316, else not_implemented. Doubles are used for c <= 20, m <= 10 and n - m <= 20 where they keep
+// their digits, and nimblecas.spheroidal_functions with 512 bits for the rest.
 struct SpheroidalIndex {
     int m;
     int n;
