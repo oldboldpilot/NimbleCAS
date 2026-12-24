@@ -100,6 +100,8 @@ The symbolic chain (`core → symbolic → {simplify, cache} → diff → vector
 | `nimblecas.coulomb_functions` | [coulomb_functions.md](reference/coulomb_functions.md) | Coulomb functions H, f, h, s and c, repulsive and attractive (DLMF 33). |
 | `nimblecas.mathieu_functions` | [mathieu_functions.md](reference/mathieu_functions.md) | Mathieu functions of real order and complex argument, second solutions, modified functions (DLMF 28). |
 | `nimblecas.lame_functions` | [lame_functions.md](reference/lame_functions.md) | Lame functions (DLMF 29). |
+| `nimblecas.lame_other_solutions` | [lame_other_solutions.md](reference/lame_other_solutions.md) | The other solutions of Lame's equation (DLMF 29.17): second solutions beside the polynomials, algebraic Lame functions, Lame-Wangerin functions. |
+| `nimblecas.lame_equation` | [lame_equation.md](reference/lame_equation.md) | Continuation of the solutions of Lame's equation along a line in the complex plane, in 512 bits. |
 | `nimblecas.spheroidal_functions` | [spheroidal_functions.md](reference/spheroidal_functions.md) | Spheroidal wave functions (DLMF 30). |
 | `nimblecas.heun_functions` | [heun_functions.md](reference/heun_functions.md) | Heun functions (DLMF 31). |
 | `nimblecas.confluent_heun` | [confluent_heun.md](reference/confluent_heun.md) | The four confluent forms of Heun's equation: solutions with given initial values and the one analytic at 0. |

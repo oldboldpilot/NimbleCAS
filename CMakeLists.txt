@@ -5979,9 +5979,9 @@ target_sources(nimblecas_lame_functions PUBLIC
   FILE_SET CXX_MODULES FILES src/lame_functions/lame_functions.cppm)
 target_sources(nimblecas_lame_functions PRIVATE src/lame_functions/lame_functions.cpp)
 target_link_libraries(nimblecas_lame_functions
-  PUBLIC nimblecas_core std_module PRIVATE nimblecas_widefloat nimblecas_hypergeometric_functions nimblecas_wide_tridiagonal)
+  PUBLIC nimblecas_core nimblecas_lame_equation std_module PRIVATE nimblecas_widefloat nimblecas_hypergeometric_functions nimblecas_wide_tridiagonal)
 add_executable(lame_functions_tests tests/lame_functions_tests.cpp)
-target_link_libraries(lame_functions_tests PRIVATE nimblecas_lame_functions nimblecas_testing std_module)
+target_link_libraries(lame_functions_tests PRIVATE nimblecas_lame_functions nimblecas_railway nimblecas_testing std_module)
 add_test(NAME lame_functions_tests COMMAND lame_functions_tests)
 nimblecas_add_fuzz(lame_functions nimblecas_widefloat nimblecas_hypergeometric_functions nimblecas_special nimblecas_elliptic_functions)
 
@@ -6219,6 +6219,42 @@ add_executable(wide_pencil_tests tests/wide_pencil_tests.cpp)
 target_link_libraries(wide_pencil_tests PRIVATE nimblecas_wide_pencil nimblecas_railway nimblecas_widefloat nimblecas_wide_tridiagonal nimblecas_testing std_module)
 add_test(NAME wide_pencil_tests COMMAND wide_pencil_tests)
 nimblecas_add_fuzz(wide_pencil nimblecas_railway nimblecas_widefloat nimblecas_wide_tridiagonal)
+
+# ---- nimblecas.lame_equation : continuation of the solutions of Lame's equation along a line ----
+add_library(nimblecas_lame_equation ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_lame_equation PUBLIC
+  FILE_SET CXX_MODULES FILES src/lame_equation/lame_equation.cppm)
+target_sources(nimblecas_lame_equation PRIVATE src/lame_equation/lame_equation.cpp)
+target_link_libraries(nimblecas_lame_equation
+  PUBLIC nimblecas_core nimblecas_widefloat nimblecas_hypergeometric_functions std_module)
+add_executable(lame_equation_tests tests/lame_equation_tests.cpp)
+target_link_libraries(lame_equation_tests PRIVATE nimblecas_lame_equation nimblecas_widefloat nimblecas_hypergeometric_functions nimblecas_testing std_module)
+add_test(NAME lame_equation_tests COMMAND lame_equation_tests)
+nimblecas_add_fuzz(lame_equation nimblecas_railway nimblecas_widefloat nimblecas_hypergeometric_functions)
+
+# ---- nimblecas.lame_other_solutions : the other solutions of Lame's equation (DLMF 29.17) ----
+add_library(nimblecas_lame_other_solutions ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_lame_other_solutions PUBLIC
+  FILE_SET CXX_MODULES FILES src/lame_other_solutions/lame_other_solutions.cppm)
+target_sources(nimblecas_lame_other_solutions PRIVATE src/lame_other_solutions/lame_other_solutions.cpp)
+target_link_libraries(nimblecas_lame_other_solutions
+  PUBLIC nimblecas_core nimblecas_lame_functions std_module PRIVATE nimblecas_railway nimblecas_widefloat nimblecas_hypergeometric_functions nimblecas_wide_tridiagonal nimblecas_lame_equation)
+add_executable(lame_other_solutions_tests tests/lame_other_solutions_tests.cpp)
+target_link_libraries(lame_other_solutions_tests PRIVATE nimblecas_lame_other_solutions nimblecas_railway nimblecas_lame_functions nimblecas_testing std_module)
+add_test(NAME lame_other_solutions_tests COMMAND lame_other_solutions_tests)
+nimblecas_add_fuzz(lame_other_solutions nimblecas_railway nimblecas_widefloat nimblecas_lame_equation nimblecas_lame_functions)
+
+# ---- nimblecas.heun_pairs : Heun functions analytic at two neighbouring singular points (DLMF 31.4) ----
+add_library(nimblecas_heun_pairs ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_heun_pairs PUBLIC
+  FILE_SET CXX_MODULES FILES src/heun_pairs/heun_pairs.cppm)
+target_sources(nimblecas_heun_pairs PRIVATE src/heun_pairs/heun_pairs.cpp)
+target_link_libraries(nimblecas_heun_pairs
+  PUBLIC nimblecas_core nimblecas_heun_functions std_module PRIVATE nimblecas_railway nimblecas_widefloat nimblecas_hypergeometric_functions nimblecas_wide_tridiagonal nimblecas_wide_linear_ode)
+add_executable(heun_pairs_tests tests/heun_pairs_tests.cpp)
+target_link_libraries(heun_pairs_tests PRIVATE nimblecas_heun_pairs nimblecas_heun_functions nimblecas_testing std_module)
+add_test(NAME heun_pairs_tests COMMAND heun_pairs_tests)
+nimblecas_add_fuzz(heun_pairs nimblecas_heun_functions)
 
 # ---- nimblecas.quantum_states : density matrices, channels, entanglement, open systems ----
 add_library(nimblecas_quantum_states ${NIMBLECAS_MODULE_LINK_TYPE})

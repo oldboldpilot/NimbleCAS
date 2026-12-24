@@ -4,7 +4,7 @@
 
 Source: `src/lame_functions/lame_functions.cppm`
 
-Lame functions of DLMF chapter 29: the eigenvalues a_nu^m(k^2) and b_nu^m(k^2) of w'' + (h - nu(nu+1) k^2 sn^2(z, k)) w = 0, the simply periodic solutions Ec and Es, and the eight kinds of Lame polynomials of 29.12. The order nu is real, 0 < k^2 < 1, and z is real, or complex for the three functions with `complex_`. Every function returns a `Result` and reports a `MathError` for an argument outside its domain.
+Lame functions of DLMF chapter 29: the eigenvalues a_nu^m(k^2) and b_nu^m(k^2) of w'' + (h - nu(nu+1) k^2 sn^2(z, k)) w = 0, the simply periodic solutions Ec and Es, and the eight kinds of Lame polynomials of 29.12. The order nu is real, 0 < k^2 < 1, and z is real, or complex for the three functions with `complex_`. The other solutions of DLMF 29.17 are in `nimblecas.lame_other_solutions`. Every function returns a `Result` and reports a `MathError` for an argument outside its domain.
 
 | Function | Signature | Definition |
 |---|---|---|
@@ -18,6 +18,8 @@ Lame functions of DLMF chapter 29: the eigenvalues a_nu^m(k^2) and b_nu^m(k^2) o
 | `complex_lame_es` | `auto complex_lame_es(double nu, int m, double k2, std::complex<double> z) -> Result<std::complex<double>>` | Es for complex z, in the same way |
 | `complex_lame_polynomial` | `auto complex_lame_polynomial(LamePolynomial kind, int n, int m, double k2, std::complex<double> z) -> Result<std::complex<double>>` | the polynomials for complex z, which are meromorphic |
 | `lame_polynomial_eigenvalue` | `auto lame_polynomial_eigenvalue(LamePolynomial kind, int n, int m, double k2) -> Result<double>` | the eigenvalue h of the polynomial of the given kind and index m |
+| `WideLamePolynomial` | `struct WideLamePolynomial { LameEquation equation; LameJet at_zero; }` | the equation and the polynomial and its derivative at z = 0, in 512 bits |
+| `wide_lame_polynomial` | `auto wide_lame_polynomial(LamePolynomial kind, int n, int m, double k2) -> Result<WideLamePolynomial>` | the equation of a polynomial and its start at z = 0, for other modules |
 
 The polynomial kinds are these. Each is taken for m = 0, .., n.
 
@@ -34,13 +36,13 @@ The results are within 4 units of the last place of the result, and this holds n
 
 The computation refuses where the Fourier series needs more than 1024 terms. This happens for 1 - k^2 below about 0.002. It also refuses for |nu| > 300, for m > 300, for a polynomial with n > 300, and for |z| > 1e15.
 
-For complex z, the equation has singular points at 2pK + (2q + 1) i K', and Ec and Es have cuts from the points 2pK + i K' and 2pK - i K' away from the real axis. For a polynomial these points are only poles. The computation refuses when the vertical line passes a singular point too closely, or when |Im z| is so large that it needs more than 40 steps, for example |Im z| = 200 for k^2 = 0.5.
+For complex z, the equation has singular points at 2pK + (2q + 1) i K', and Ec and Es have cuts from the points 2pK + i K' and 2pK - i K' away from the real axis. For a polynomial these points are only poles. The computation refuses when z is too close to a singular point, or when |Im z| is so large that the way needs more than 40 steps, for example |Im z| = 200 for k^2 = 0.5.
 
 ## Errors
 
 | Error | When |
 |---|---|
-| `domain_error` | an argument is not finite; k^2 is outside of (0, 1); m < 0 (m < 1 for b and Es); for a polynomial, m is not in 0 <= m <= n; for complex z, Re z = 0 and abs(Im z) >= K', which is on a cut |
+| `domain_error` | an argument is not finite; k^2 is outside of (0, 1); m < 0 (m < 1 for b and Es); for a polynomial, m is not in 0 <= m <= n; for Ec and Es of complex z, Re z = 0 and abs(Im z) >= K', which is on a cut |
 | `not_implemented` | abs(nu) > 300; m > 300; n > 300 for a polynomial; abs(z) > 1e15; the Fourier series needs more than 1024 terms, as in the note on limits above |
 
 ## Example

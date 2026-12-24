@@ -13,6 +13,7 @@ export module nimblecas.lame_functions;
 
 import std;
 import nimblecas.core;
+import nimblecas.lame_equation;
 
 export namespace nimblecas {
 
@@ -31,10 +32,17 @@ enum class LamePolynomial { u, s, c, d, sc, sd, cd, scd };
 
 // The same functions of complex z, continued from the point Re z of the real axis along the vertical line. Lame's equation
 // has singular points at 2 p K + (2 q + 1) i K', and the functions have cuts from 2 p K +- i K' away from the axis (only
-// poles for a polynomial). domain_error on a cut that is hit exactly, at Re z = 0; not_implemented when the line passes a
-// singular point too closely, or |Im z| is so large that it needs more than 40 steps.
+// poles for a polynomial). domain_error on a cut that is hit exactly, at Re z = 0; not_implemented when z is too close to a
+// singular point, or |Im z| is so large that the way needs more than 40 steps.
 [[nodiscard]] auto complex_lame_ec(double nu, int m, double k2, std::complex<double> z) -> Result<std::complex<double>>;
 [[nodiscard]] auto complex_lame_es(double nu, int m, double k2, std::complex<double> z) -> Result<std::complex<double>>;
 [[nodiscard]] auto complex_lame_polynomial(LamePolynomial kind, int n, int m, double k2, std::complex<double> z) -> Result<std::complex<double>>;
+
+// The equation of a polynomial in 512 bits, and the polynomial and its derivative at z = 0, for other modules.
+struct WideLamePolynomial {
+    LameEquation equation;
+    LameJet at_zero;
+};
+[[nodiscard]] auto wide_lame_polynomial(LamePolynomial kind, int n, int m, double k2) -> Result<WideLamePolynomial>;
 
 }  // namespace nimblecas

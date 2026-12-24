@@ -8,7 +8,7 @@ Heun's functions of DLMF chapter 31, for the equation
 
 w'' + (gamma / z + delta / (z - 1) + epsilon / (z - a)) w' + (alpha beta z - q) / (z (z - 1) (z - a)) w = 0, with epsilon = alpha + beta + 1 - gamma - delta.
 
-The functions are the local solution Hl at z = 0 (31.3.1) and its derivative, the functions Hf of 31.4 that are analytic at 0 and 1, and the polynomials Hp of 31.5. Every function returns a `Result` and reports a `MathError` for an argument outside its domain. The complex functions take `HeunParameters`, and the functions Hf and Hp take `HeunRealParameters`.
+The functions are the local solution Hl at z = 0 (31.3.1) and its derivative, the functions Hf of 31.4 that are analytic at 0 and 1, and the polynomials Hp of 31.5. Every function returns a `Result` and reports a `MathError` for an argument outside its domain. The complex functions take `HeunParameters`, and the functions Hf and Hp take `HeunRealParameters`. The functions for the other pairs of singular points, and for (0, 1) with a close to 1, are in [`nimblecas.heun_pairs`](heun_pairs.md).
 
 | Function | Signature | Definition |
 |---|---|---|

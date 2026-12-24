@@ -4,6 +4,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.lame_functions;
 import nimblecas.testing;
 
@@ -96,7 +97,16 @@ auto complex_argument(TestContext& t) -> void {
     const auto domain = std::unexpected(MathError::domain_error);
     const auto missing = std::unexpected(MathError::not_implemented);
     t.expect(complex_lame_ec(0.5, 1, 0.5, {0.0, 3.0}) == domain && complex_lame_es(0.5, 0, 0.5, {1.0, 1.0}) == domain && complex_lame_ec(0.5, 1, 0.5, {1.0, std::nan("")}) == domain, "a cut, and no function");
-    t.expect(complex_lame_ec(0.5, 1, 0.5, {1.0, 200.0}) == missing && complex_lame_ec(0.5, 1, 0.5, {1e-300, 3.0}) == missing, "too far, and too close to a singular point");
+    t.expect(complex_lame_ec(0.5, 1, 0.5, {1.0, 200.0}) == missing, "too far");
+    // On both sides of a cut, and a polynomial there: with sn(3 i) for k^2 = 1/2 that is sn(i (2 K' - 3)) in the other direction.
+    const auto above = [](double x) { return complex_lame_ec(-1.5, 0, 0.75, {x, 3.0}); };
+    t.expect_that(zip_results(above(1e-300), above(1e-9), above(-1e-300)), [](const auto& v) {
+        const auto& [right, beside, left] = v;
+        return std::abs(right - beside) < 1e-7 * std::abs(right) && std::abs(left - std::conj(right)) < 1e-14 * std::abs(right);
+    }, "beside the cut");
+    t.expect_that(zip_results(complex_lame_polynomial(LamePolynomial::s, 0, 0, 0.5, {0.0, 3.0}), complex_lame_polynomial(LamePolynomial::s, 0, 0, 0.5, {0.0, 2.0 * 1.8540746773013719184 - 3.0})), [](const auto& v) {
+        return std::abs(std::get<0>(v) + std::get<1>(v)) < 1e-14 * std::abs(std::get<0>(v));
+    }, "sE_1 beyond its pole on the imaginary axis");
 }
 
 auto refusals(TestContext& t) -> void {
