@@ -6710,6 +6710,19 @@ target_link_libraries(dyson_series_tests
   PRIVATE nimblecas_dyson_series nimblecas_point_interactions nimblecas_core nimblecas_testing std_module)
 add_test(NAME dyson_series_tests COMMAND dyson_series_tests)
 nimblecas_add_fuzz(dyson_series nimblecas_railway)
+# ---- nimblecas.lippmann_schwinger : scattering by partial waves in momentum space and series of Born ----
+add_library(nimblecas_lippmann_schwinger ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_lippmann_schwinger PUBLIC
+  FILE_SET CXX_MODULES FILES src/lippmann_schwinger/lippmann_schwinger.cppm)
+target_sources(nimblecas_lippmann_schwinger PRIVATE src/lippmann_schwinger/lippmann_schwinger.cpp)
+target_link_libraries(nimblecas_lippmann_schwinger
+  PUBLIC  nimblecas_core std_module
+  PRIVATE nimblecas_collocation nimblecas_eigensolve nimblecas_matrix_functions nimblecas_quadrature nimblecas_railway nimblecas_special)
+add_executable(lippmann_schwinger_tests tests/lippmann_schwinger_tests.cpp)
+target_link_libraries(lippmann_schwinger_tests
+  PRIVATE nimblecas_lippmann_schwinger nimblecas_special nimblecas_wave_mechanics nimblecas_core nimblecas_testing std_module)
+add_test(NAME lippmann_schwinger_tests COMMAND lippmann_schwinger_tests)
+nimblecas_add_fuzz(lippmann_schwinger nimblecas_railway nimblecas_wave_mechanics)
 # ---- nimblecas.connecting_orbits : homoclinic and heteroclinic orbits ----
 add_library(nimblecas_connecting_orbits ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_connecting_orbits PUBLIC
