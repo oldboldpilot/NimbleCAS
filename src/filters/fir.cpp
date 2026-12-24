@@ -5,6 +5,7 @@ module nimblecas.filters;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.transforms;
 
 namespace nimblecas::filters {
@@ -486,16 +487,13 @@ auto fir_frequency_sampling(std::size_t taps, std::span<const double> frequencie
     }
     spectrum.front() = spectrum.front().real();
     spectrum.back() = spectrum.back().real();
-    auto response = transforms::inverse_real_dft(spectrum, 2 * half);
-    auto window = hamming_window(taps);
-    if (!response || !window) {
-        return make_error<RVector>(!response ? response.error() : window.error());
-    }
-    RVector h(taps);
-    for (std::size_t n = 0; n < taps; ++n) {
-        h[n] = (*response)[n] * (*window)[n];
-    }
-    return checked(std::move(h));
+    return zip_results(transforms::inverse_real_dft(spectrum, 2 * half), hamming_window(taps)).and_then(unpacked([&](const auto& response, const auto& window) -> Result<RVector> {
+        RVector h(taps);
+        for (std::size_t n = 0; n < taps; ++n) {
+            h[n] = response[n] * window[n];
+        }
+        return checked(std::move(h));
+    }));
 }
 
 auto fir_least_squares(std::size_t taps, std::span<const double> edges,
@@ -765,23 +763,19 @@ auto resample(std::span<const double> x, std::size_t up, std::size_t down) -> Re
     }
     const std::size_t largest = std::max(up, down);
     const std::size_t half = 10 * largest;
-    auto window = kaiser_window(2 * half + 1, 5.0);
-    if (!window) {
-        return window;
-    }
-    const std::array<double, 1> cutoff{1.0 / static_cast<double>(largest)};
-    auto h = fir_from_window(*window, cutoff, true);
-    if (!h) {
-        return h;
-    }
-    std::ranges::for_each(*h, [up](double& v) { v *= static_cast<double>(up); });
-    // Zeros in front make the group delay a whole number of output samples.
-    const std::size_t front = down - half % down;
-    RVector padded(front, 0.0);
-    padded.insert(padded.end(), h->begin(), h->end());
-    const std::size_t skip = (half + front) / down;
-    const std::size_t count = (x.size() * up + down - 1) / down;
-    return checked(upfirdn(padded, x, up, down, skip, count));
+    return kaiser_window(2 * half + 1, 5.0).and_then([&](const auto& window) -> Result<RVector> {
+        const std::array<double, 1> cutoff{1.0 / static_cast<double>(largest)};
+        return fir_from_window(window, cutoff, true).and_then([&](auto h) -> Result<RVector> {
+            std::ranges::for_each(h, [up](double& v) { v *= static_cast<double>(up); });
+            // Zeros in front make the group delay a whole number of output samples.
+            const std::size_t front = down - half % down;
+            RVector padded(front, 0.0);
+            padded.insert(padded.end(), h.begin(), h.end());
+            const std::size_t skip = (half + front) / down;
+            const std::size_t count = (x.size() * up + down - 1) / down;
+            return checked(upfirdn(padded, x, up, down, skip, count));
+        });
+    });
 }
 
 auto decimate(std::span<const double> x, std::size_t q) -> Result<RVector> {
@@ -794,19 +788,15 @@ auto decimate(std::span<const double> x, std::size_t q) -> Result<RVector> {
     if (q == 1) {
         return RVector(x.begin(), x.end());
     }
-    auto window = hamming_window(20 * q + 1);
-    if (!window) {
-        return window;
-    }
-    const std::array<double, 1> cutoff{1.0 / static_cast<double>(q)};
-    auto h = fir_from_window(*window, cutoff, true);
-    if (!h) {
-        return h;
-    }
-    const std::size_t half = 10 * q;
-    const std::size_t count = (x.size() + q - 1) / q;
-    // Output i is the filtered signal at i q, the delay of `half` samples removed.
-    return checked(upfirdn(*h, x, 1, q, half / q, count));
+    return hamming_window(20 * q + 1).and_then([&](const auto& window) -> Result<RVector> {
+        const std::array<double, 1> cutoff{1.0 / static_cast<double>(q)};
+        return fir_from_window(window, cutoff, true).and_then([&](const auto& h) -> Result<RVector> {
+            const std::size_t half = 10 * q;
+            const std::size_t count = (x.size() + q - 1) / q;
+            // Output i is the filtered signal at i q, the delay of `half` samples removed.
+            return checked(upfirdn(h, x, 1, q, half / q, count));
+        });
+    });
 }
 
 auto interpolate(std::span<const double> x, std::size_t factor) -> Result<RVector> {
@@ -878,27 +868,25 @@ auto bank_synthesis(const FilterBank& bank, const Subbands& bands, std::size_t l
         bands.high.size() > kMaxSamples / 16) {
         return make_error<RVector>(MathError::not_implemented);
     }
-    const auto check = check_bank(bank);
-    if (!check) {
-        return make_error<RVector>(check.error());
-    }
-    const double limit = 1e-9 * std::abs(check->gain);
-    if (check->gain == 0.0 || check->distortion > limit || check->alias > limit) {
-        return make_error<RVector>(MathError::inexact);
-    }
-    RVector out(length, 0.0);
-    const auto add = [&](const RVector& g, const RVector& band) {
-        const std::size_t total = upfirdn_length(g.size(), band.size(), 2, 1) + 1;
-        const std::size_t available = total > check->delay ? total - check->delay : 0;
-        const std::size_t count = std::min(length, available);
-        const RVector part = upfirdn(g, band, 2, 1, check->delay, count);
-        for (std::size_t i = 0; i < count; ++i) {
-            out[i] += part[i] / check->gain;
+    return check_bank(bank).and_then([&](const auto& check) -> Result<RVector> {
+        const double limit = 1e-9 * std::abs(check.gain);
+        if (check.gain == 0.0 || check.distortion > limit || check.alias > limit) {
+            return make_error<RVector>(MathError::inexact);
         }
-    };
-    add(bank.synthesis_low, bands.low);
-    add(bank.synthesis_high, bands.high);
-    return checked(std::move(out));
+        RVector out(length, 0.0);
+        const auto add = [&](const RVector& g, const RVector& band) {
+            const std::size_t total = upfirdn_length(g.size(), band.size(), 2, 1) + 1;
+            const std::size_t available = total > check.delay ? total - check.delay : 0;
+            const std::size_t count = std::min(length, available);
+            const RVector part = upfirdn(g, band, 2, 1, check.delay, count);
+            for (std::size_t i = 0; i < count; ++i) {
+                out[i] += part[i] / check.gain;
+            }
+        };
+        add(bank.synthesis_low, bands.low);
+        add(bank.synthesis_high, bands.high);
+        return checked(std::move(out));
+    });
 }
 
 }  // namespace nimblecas::filters

@@ -1050,6 +1050,9 @@ constexpr unsigned char page_quantum_stochastic[] = {
 constexpr unsigned char page_quaternion[] = {
 #embed "../../docs/reference/quaternion.md"
 };
+constexpr unsigned char page_railway[] = {
+#embed "../../docs/reference/railway.md"
+};
 constexpr unsigned char page_random_sampling[] = {
 #embed "../../docs/reference/random_sampling.md"
 };
@@ -1780,6 +1783,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/quantum_states.md", .bytes = page_quantum_states},
         {.path = "docs/reference/quantum_stochastic.md", .bytes = page_quantum_stochastic},
         {.path = "docs/reference/quaternion.md", .bytes = page_quaternion},
+        {.path = "docs/reference/railway.md", .bytes = page_railway},
         {.path = "docs/reference/random_sampling.md", .bytes = page_random_sampling},
         {.path = "docs/reference/random_tests.md", .bytes = page_random_tests},
         {.path = "docs/reference/random_variables.md", .bytes = page_random_variables},

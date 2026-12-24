@@ -3,6 +3,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.symbolic;
 import nimblecas.simplify;
 import nimblecas.expand;
@@ -18,8 +19,12 @@ using nimblecas::substitute_radical;
 using nimblecas::simplify;
 using nimblecas::testing::TestContext;
 using nimblecas::testing::TestSuite;
+using nimblecas::zip_results;
 
 namespace {
+
+// The fallback is no right answer, so a check that meets it fails.
+auto expr_ratio(std::int64_t n, std::int64_t d) -> Expr { return Expr::rational(n, d).value_or(Expr::symbol("missing")); }
 
 // expand(u) and simplify(expected) must be structurally equal. Both sides pass through
 // simplify (expand ends with it), so the comparison is against the canonical form and
@@ -196,16 +201,16 @@ auto main() -> int {
                   const Expr r = Expr::symbol("r");
                   const std::vector<SquareRelation> rel{{"r", ipow(x, 2)}};
                   auto got = expand_modulo(ipow(r.add(one), 2), rel);
-                  const Expr want =
-                      simplify(Expr::sum({ipow(x, 2), scaled(2, {r}), one})).value();
-                  t.expect(got.has_value() && got->is_equivalent_to(want),
-                           std::format("(r+1)^2 mod r^2=x^2, got {}",
-                                       got ? got->to_string() : "error"));
+                  t.with(simplify(Expr::sum({ipow(x, 2), scaled(2, {r}), one})), "simplify gives a value", [&](const Expr& want) {
+                      t.expect(got.has_value() && got->is_equivalent_to(want),
+                               std::format("(r+1)^2 mod r^2=x^2, got {}",
+                                           got ? got->to_string() : "error"));
+                  });
                   // r^5 = r * (x^2)^2 = r x^4.
                   auto r5 = expand_modulo(ipow(r, 5), rel);
-                  t.expect(r5.has_value() &&
-                               r5->is_equivalent_to(simplify(Expr::product({r, ipow(x, 4)})).value()),
-                           "r^5 mod r^2 = x^2 is r x^4");
+                  t.expect_that(simplify(Expr::product({r, ipow(x, 4)})), [&](const auto& value) {
+                      return r5.has_value() && r5->is_equivalent_to(value);
+                  }, "r^5 mod r^2 = x^2 is r x^4");
               })
         .test("is_zero_modulo_pythagorean_and_radical",
               [&](TestContext& t) {
@@ -240,11 +245,13 @@ auto main() -> int {
                   const Expr y = Expr::symbol("y");
                   const Expr S2 = Expr::sum({ipow(x, 2), ipow(y, 2)});
                   const Expr u = Expr::product(
-                      {x, Expr::power(S2, Expr::rational(-3, 2).value())});
+                      {x, Expr::power(S2, expr_ratio(-3, 2))});
                   const Expr got = substitute_radical(u, S2, "r");
                   const Expr want = Expr::product({x, ipow(Expr::symbol("r"), -3)});
-                  t.expect(simplify(got).value().is_equivalent_to(simplify(want).value()),
-                           std::format("(x^2+y^2)^(-3/2) -> r^-3, got {}", got.to_string()));
+                  t.expect_that(zip_results(simplify(got), simplify(want)), [&](const auto& made) {
+                      const auto& [first, second] = made;
+                      return first.is_equivalent_to(second);
+                  }, std::format("(x^2+y^2)^(-3/2) -> r^-3, got {}", got.to_string()));
               })
         .test("is_zero_modulo_honest_boundaries",
               [&](TestContext& t) {
@@ -292,7 +299,7 @@ auto main() -> int {
                   // 3^40 has 64 bits.
                   const Expr power = ipow(scaled(3, {x}), 40);
                   expands_to(t, power, power, "(3x)^40");
-                  const Expr third = ipow(Expr::product({Expr::rational(1, 3).value(), x}), 50);
+                  const Expr third = ipow(Expr::product({expr_ratio(1, 3), x}), 50);
                   expands_to(t, third, third, "(x/3)^50");
                   const Expr large = scaled(10'000'000'000, {x});
                   expands_to(t, ipow(large.add(one), 2),

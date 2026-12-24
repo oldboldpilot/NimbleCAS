@@ -5,6 +5,7 @@ module nimblecas.manifold_sde;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.diff;
 import nimblecas.expr_operators;
 import nimblecas.linear_systems;
@@ -24,21 +25,17 @@ auto number(std::int64_t n) -> Expr { return Expr::integer(n); }
 
 auto derivative_along(const std::vector<std::string>& names, const ExprRow& field, const Expr& g) -> Result<Expr> {
     Expr sum = number(0);
-    for (const auto& [name, speed] : std::views::zip(names, field)) {
-        const auto slope = differentiate(g, name);
-        if (!slope) {
-            return make_error<Expr>(slope.error());
-        }
-        sum = sum + *slope * speed;
-    }
-    return elementary_form(sum);
+    return try_for_each(std::views::zip(names, field), [&](const auto& entry) -> Result<void> {
+        const auto& [name, speed] = entry;
+        return differentiate(g, name).transform([&](const auto& slope) { sum = sum + slope * speed; });
+    }).and_then([&]() -> Result<Expr> { return elementary_form(sum); });
 }
 
 // Whether g divides f. In the lexicographic order of the exponents the leading term of a product is the product of the
 // leading terms, and one polynomial is its own basis of Groebner, so the division by leading terms decides it.
 auto divides(const PolynomialTerms& g, PolynomialTerms f) -> Result<bool> {
     const auto& [lead, scale] = *g.rbegin();
-    for (std::size_t step = 0; step < kMaxDivisionSteps; ++step) {
+    return try_find_first(std::views::iota(0UZ, kMaxDivisionSteps), [&](std::size_t step) -> Result<std::optional<bool>> {
         if (f.empty()) {
             return true;
         }
@@ -55,15 +52,20 @@ auto divides(const PolynomialTerms& g, PolynomialTerms f) -> Result<bool> {
             const auto entry = f.try_emplace(place, number(0)).first;
             const auto left = elementary_form(entry->second - factor * d);
             if (!left) {
-                return make_error<bool>(left.error());
+                return make_error<std::optional<bool>>(left.error());
             }
             entry->second = *left;
             if (powers == lead || vanishes(*left)) {
                 f.erase(entry);
             }
         }
-    }
-    return make_error<bool>(MathError::not_implemented);
+        return {};
+    }).and_then([&](auto decided) -> Result<bool> {
+        if (decided) {
+            return *std::move(decided);
+        }
+        return make_error<bool>(MathError::not_implemented);
+    });
 }
 
 auto draw_normal(Rng& rng) -> double {
@@ -94,18 +96,13 @@ auto level_rates(const Sde& sde, const Expr& g) -> Result<ExprRow> {
     return Rational::make(1, 2).and_then([&](const Rational& half) { return convert_integral(sde, half); }).and_then([&](const Sde& s) -> Result<ExprRow> {
         ExprRow out;
         const std::size_t sources = s.noise.empty() ? 0 : s.noise.front().size();
-        for (std::size_t field = 0; field <= sources; ++field) {
+        return try_for_each(std::views::iota(0UZ, sources + 1), [&](std::size_t field) -> Result<void> {
             ExprRow speeds = s.drift;
             if (field > 0) {
                 std::ranges::transform(s.noise, speeds.begin(), [&](const ExprRow& row) { return row.at(field - 1); });
             }
-            const auto rate = derivative_along(s.variables, speeds, g);
-            if (!rate) {
-                return make_error<ExprRow>(rate.error());
-            }
-            out.push_back(*rate);
-        }
-        return out;
+            return derivative_along(s.variables, speeds, g).transform([&](const auto& rate) { out.push_back(rate); });
+        }).and_then([&]() -> Result<ExprRow> { return std::move(out); });
     });
 }
 

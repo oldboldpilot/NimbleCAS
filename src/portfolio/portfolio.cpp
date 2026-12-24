@@ -5,6 +5,7 @@ module nimblecas.portfolio;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.analytics;
 import nimblecas.plugin;
 import nimblecas.port.linear_solver;
@@ -36,44 +37,31 @@ auto analyze(std::span<const double> returns, std::span<const double> market,
         !(confidence > 0.0 && confidence < 1.0)) {
         return make_error<RiskReport>(MathError::domain_error);
     }
-    RiskReport r{};
-    r.confidence = confidence;
-
-    auto sharpe = analytics::sharpe_ratio(returns, risk_free_per_period, annualisation);
-    auto sortino = analytics::sortino_ratio(returns, risk_free_per_period, annualisation);
-    auto treynor = analytics::treynor_ratio(returns, market, risk_free_per_period);
-    auto alpha = analytics::alpha(returns, market, risk_free_per_period);
-    auto beta = analytics::beta(returns, market);
-    auto var_h = analytics::value_at_risk_historical(returns, confidence);
-    auto cvar_h = analytics::conditional_var_historical(returns, confidence);
-    auto mu = analytics::mean(returns);
-    auto sd = analytics::stddev(returns);
-    if (!sharpe || !sortino || !treynor || !alpha || !beta || !var_h || !cvar_h || !mu || !sd) {
-        // Propagate the first failure honestly rather than filling a partial report.
-        for (const auto& e : {sharpe, sortino, treynor, alpha, beta, var_h, cvar_h, mu, sd}) {
-            if (!e) { return make_error<RiskReport>(e.error()); }
-        }
-    }
-    auto var_p = analytics::value_at_risk_gaussian(*mu, *sd, confidence);
-    auto cvar_p = analytics::conditional_var_gaussian(*mu, *sd, confidence);
-    // Reconstruct a compounded equity curve (starting at 1.0) from the returns for drawdown.
-    std::vector<double> equity;
+    // The equity curve that starts at 1 and compounds the returns, for the drawdown.
+    std::vector<double> equity{1.0};
     equity.reserve(returns.size() + 1);
-    double level = 1.0;
-    equity.push_back(level);
-    for (const double rr : returns) { level *= (1.0 + rr); equity.push_back(level); }
-    auto mdd = analytics::max_drawdown(equity);
-    if (!var_p || !cvar_p || !mdd) {
-        for (const auto& e : {var_p, cvar_p, mdd}) {
-            if (!e) { return make_error<RiskReport>(e.error()); }
-        }
-    }
-    r.sharpe = *sharpe; r.sortino = *sortino; r.treynor = *treynor;
-    r.jensen_alpha = *alpha; r.beta = *beta;
-    r.max_drawdown = *mdd;
-    r.var_historical = *var_h; r.cvar_historical = *cvar_h;
-    r.var_parametric = *var_p; r.cvar_parametric = *cvar_p;
-    return r;
+    for (const double rr : returns) { equity.push_back(equity.back() * (1.0 + rr)); }
+
+    return zip_results(analytics::sharpe_ratio(returns, risk_free_per_period, annualisation),
+                       analytics::sortino_ratio(returns, risk_free_per_period, annualisation),
+                       analytics::treynor_ratio(returns, market, risk_free_per_period),
+                       analytics::alpha(returns, market, risk_free_per_period), analytics::beta(returns, market),
+                       analytics::value_at_risk_historical(returns, confidence),
+                       analytics::conditional_var_historical(returns, confidence), analytics::mean(returns), analytics::stddev(returns))
+        .and_then(unpacked([&](double sharpe, double sortino, double treynor, double alpha, double beta, double var_h, double cvar_h, double mu, double sd) {
+            return zip_results(analytics::value_at_risk_gaussian(mu, sd, confidence), analytics::conditional_var_gaussian(mu, sd, confidence),
+                               analytics::max_drawdown(equity))
+                .transform(unpacked([&](double var_p, double cvar_p, double mdd) {
+                    RiskReport r{};
+                    r.confidence = confidence;
+                    r.sharpe = sharpe; r.sortino = sortino; r.treynor = treynor;
+                    r.jensen_alpha = alpha; r.beta = beta;
+                    r.max_drawdown = mdd;
+                    r.var_historical = var_h; r.cvar_historical = cvar_h;
+                    r.var_parametric = var_p; r.cvar_parametric = cvar_p;
+                    return r;
+                }));
+        }));
 }
 
 auto min_variance_weights(std::span<const std::vector<double>> cov, double ridge_lambda) -> Result<std::vector<double>> {

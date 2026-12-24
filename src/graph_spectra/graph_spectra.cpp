@@ -5,6 +5,7 @@ module nimblecas.graph_spectra;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigeigen;
 import nimblecas.bigint;
 import nimblecas.bigmatrix;

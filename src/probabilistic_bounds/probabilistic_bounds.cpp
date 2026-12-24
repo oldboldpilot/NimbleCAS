@@ -5,6 +5,7 @@ module nimblecas.probabilistic_bounds;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigcombinatorics;
 import nimblecas.bigint;
 import nimblecas.bigrational;

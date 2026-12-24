@@ -5,6 +5,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.symbolic;
 import nimblecas.linear_systems;
 import nimblecas.simulation;
@@ -104,7 +105,7 @@ auto main() -> int {
                   }
                   for (const std::array<double, 2>& x :
                        {std::array<double, 2>{500, 3}, std::array<double, 2>{2000, -1}}) {
-                      const auto run = again.value()(x);
+                      const auto run = std::invoke(*again, x);
                       t.expect(run.has_value(), run ? "" : run.error().message);
                       if (!run) {
                           return;
@@ -116,9 +117,7 @@ auto main() -> int {
                   }
                   const std::array<double, 1> few{1.0};
                   const std::vector<std::string> unknown{"r.none"};
-                  t.expect(!again.value()(few).has_value() &&
-                               !repeated_simulation(rc, unknown, 1.0).has_value(),
-                           "refusals");
+                  t.expect_that(again, [&](const auto& value) { return !value(few).has_value() && !repeated_simulation(rc, unknown, 1.0).has_value(); }, "refusals");
               })
         .test("inputs that are fast or short are not stepped over",
               [](TestContext& t) {
@@ -285,13 +284,15 @@ auto main() -> int {
                   t.expect(imbalance(b) < 1e-7, "energy");
                   const std::vector<std::string> in{"r.R"};
                   const std::vector<std::string> out{"c.v"};
-                  const auto lin = linearize(rc(), {}, out).value();
-                  t.expect(lin.a.rows == 1 && std::abs(lin.a.at(0, 0) + 1) < 1e-12 &&
-                               std::abs(lin.c.at(0, 0) - 1) < 1e-12,
-                           "x' = -x");
+                  t.with(linearize(rc(), {}, out), "linearize gives a value", [&](const auto& lin) {
+                      t.expect(lin.a.rows == 1 && std::abs(lin.a.at(0, 0) + 1) < 1e-12 &&
+                                   std::abs(lin.c.at(0, 0) - 1) < 1e-12,
+                               "x' = -x");
+                  });
                   // d/dR of x' = (5 - x) / (R C) at x = 0, R = 1000, C = 1e-3: -5 / (R^2 C).
-                  const auto by_r = linearize(rc(), in, out).value();
-                  t.expect(std::abs(by_r.b.at(0, 0) + 5e-3) < 1e-12, "parameter as input");
+                  t.with(linearize(rc(), in, out), "linearize gives a value", [&](const auto& by_r) {
+                      t.expect(std::abs(by_r.b.at(0, 0) + 5e-3) < 1e-12, "parameter as input");
+                  });
               })
         .test("high index: parallel capacitors and a gear",
               [](TestContext& t) {
@@ -360,9 +361,7 @@ auto main() -> int {
                       .connections = {{"s.p", "m.p"}, {"s.n", "m.n"}, {"g.p", "s.n"},
                                       {"m.shaft", "j.flange"}}};
                   const auto d = run(t, motor, 20);
-                  t.expect(!d.times.empty() &&
-                               std::abs(series(d, "j.v").value().back() - 60.0) < 1e-3,
-                           "no load speed");
+                  t.expect_that(series(d, "j.v"), [&](const auto& value) { return !d.times.empty() && std::abs(value.back() - 60.0) < 1e-3; }, "no load speed");
                   t.expect(imbalance(d) < 1e-5, "energy");
               })
         .test("thermal and fluid",
@@ -412,27 +411,29 @@ auto main() -> int {
               })
         .test("blocks, sampled parts and algebraic loops",
               [](TestContext& t) {
-                  const auto k = lti::make_state_space({1, 1, {-2}}, {1, 1, {1}}, {1, 1, {1}},
-                                                       {1, 1, {0}})
-                                     .value();
-                  // y' = 1 - y (integrator in unit feedback), and a loop z = 1 - 3 z.
-                  const Model m{.components = {source("one", num(1)), sum_block("e", 1, -1),
-                                               integrator("i"), sum_block("f", 1, -1),
-                                               gain("g", 3), linear_block("lag", k).value()},
-                                .connections = {{"one.y", "e.u1"}, {"i.y", "e.u2"}, {"e.y", "i.u"},
-                                                {"one.y", "f.u1"}, {"g.y", "f.u2"}, {"f.y", "g.u"},
-                                                {"one.y", "lag.u"}}};
-                  const auto a = run(t, m, 3);
-                  t.expect(worst(a, "i.y", [](double s) { return 1 - std::exp(-s); }) < 1e-6, "y");
-                  t.expect(worst(a, "f.y", [](double) { return 0.25; }) < 1e-9, "algebraic loop");
-                  t.expect(worst(a, "lag.y",
-                                 [](double s) { return (1 - std::exp(-2 * s)) / 2; }) < 1e-6,
-                           "linear block");
-                  bool loop = false;
-                  for (const auto& block : a.structure.blocks) {
-                      loop = loop || (block.unknowns.size() > 1 && !block.tearing.empty());
-                  }
-                  t.expect(loop, "the loop is a block with a tearing variable");
+                  t.with(lti::make_state_space({1, 1, {-2}}, {1, 1, {1}}, {1, 1, {1}},
+                                                       {1, 1, {0}}), "make_state_space gives a value", [&](const auto& k) {
+                      // y' = 1 - y (integrator in unit feedback), and a loop z = 1 - 3 z.
+                      t.with(linear_block("lag", k), "linear_block gives a value", [&](const auto& value) {
+                          const Model m{.components = {source("one", num(1)), sum_block("e", 1, -1),
+                                                       integrator("i"), sum_block("f", 1, -1),
+                                                       gain("g", 3), value},
+                                        .connections = {{"one.y", "e.u1"}, {"i.y", "e.u2"}, {"e.y", "i.u"},
+                                                        {"one.y", "f.u1"}, {"g.y", "f.u2"}, {"f.y", "g.u"},
+                                                        {"one.y", "lag.u"}}};
+                          const auto a = run(t, m, 3);
+                          t.expect(worst(a, "i.y", [](double s) { return 1 - std::exp(-s); }) < 1e-6, "y");
+                          t.expect(worst(a, "f.y", [](double) { return 0.25; }) < 1e-9, "algebraic loop");
+                          t.expect(worst(a, "lag.y",
+                                         [](double s) { return (1 - std::exp(-2 * s)) / 2; }) < 1e-6,
+                                   "linear block");
+                          bool loop = false;
+                          for (const auto& block : a.structure.blocks) {
+                              loop = loop || (block.unknowns.size() > 1 && !block.tearing.empty());
+                          }
+                          t.expect(loop, "the loop is a block with a tearing variable");
+                      });
+                  });
                   // x(k+1) = x(k) + 0.5 (1 - x(k)) every 0.5 from 0: x = 1 - 2^-k, held.
                   const Model d{.components = {source("one", num(1)), sum_block("e", 1, -1),
                                                gain("g", 0.5), sum_block("s", 1, 1),
@@ -449,9 +450,10 @@ auto main() -> int {
                                                  sampled_block("fast", Expr::symbol("u"), 0.25)},
                                   .connections = {{"t.y", "slow.u"}, {"t.y", "fast.u"}}};
                   const auto c = run(t, two, 1.6, 17);
-                  t.expect(std::abs(series(c, "slow.y").value().back() - 1.0) < 1e-9 &&
-                               std::abs(series(c, "fast.y").value().back() - 1.5) < 1e-9,
-                           "multirate");
+                  t.expect_that(zip_results(series(c, "slow.y"), series(c, "fast.y")), [&](const auto& made) {
+                      const auto& [first, second] = made;
+                      return std::abs(first.back() - 1.0) < 1e-9 && std::abs(second.back() - 1.5) < 1e-9;
+                  }, "multirate");
               })
         .test("events: switch, diode, bouncing ball and chattering",
               [](TestContext& t) {

@@ -221,7 +221,7 @@ auto heun_p(int n, int m, const HeunRealParameters& p, Complex z) -> Result<Comp
         WideReal before;
         WideReal largest{1.0};
         WideReal next;
-        for (const int j : std::views::iota(0, n + 1)) {
+        for (int j = 0; j <= n; ++j) {
             next = ((coefficient_q(w, j).re + q) * c.back() - coefficient_p(w, j).re * before) / coefficient_r(w, j).re;
             before = c.back();
             largest = largest < next.abs() && j < n ? next.abs() : largest;

@@ -25,7 +25,16 @@ products of 128 bits, which clang has everywhere; wider `_BitInt` exist on x86-6
 | `+`, `-` | Modulo 2^(64 Words). |
 | `add(o)`, `subtract(o)` | In place. They return the carry or borrow. |
 | `subtract_product(o, factor)` | Subtracts `o * factor`, for one word `factor`. Returns what is missing above the highest word. |
+| `add_shifted(o, n)`, `subtract_shifted(o, n)` | Adds or subtracts `o >> n` in one pass. They return the carry or borrow. |
+| `upper_part<Count>(n)` | The `Count` highest words of `*this << n`, for `Count < Words` and `0 <= n < kBits`. |
+| `with_word_below()` | The number times 2^64, with one more word. |
+| `first_word()` | The number of words of 0 at the low end; `Words` for 0. |
+| `from_word(first)` | The number with 0 for the words below number `first`. |
 | `*` | The exact product, with twice the words. |
+| `product_from<First>(a, b)` | The product without the word products that belong below word `First`. It is too small, by less than First 2^(64 First + 64). |
+| `reciprocal_of(d)` | floor((2^128 − 1) / d) − 2^64, for a word `d` with the highest bit set. |
+| `divided_by(d)` | The quotient by a word `d` with the highest bit set, rounded down. |
+| `divide_step(d, reciprocal)` | One word of a long division: the quotient of 2^64 `*this` by `d`; `*this` becomes the rest. Needs `*this < d`, at least 3 words, and the highest bit of `d` in word `Words - 2`; `reciprocal` is `reciprocal_of` that word. |
 | `<=>`, `==` | By value. |
 | `montgomery_inverse(n)` | −1/n modulo 2^64, for an odd `n`. |
 | `montgomery_product(a, b, n, inverse)` | a b / 2^kBits modulo the odd `n`, for `a, b < n`. |

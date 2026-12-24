@@ -3,6 +3,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.taskdag;
 import nimblecas.task_batches;
 import nimblecas.testing;

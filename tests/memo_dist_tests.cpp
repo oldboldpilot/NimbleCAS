@@ -231,10 +231,10 @@ auto main() -> int {
                   const auto pub_res = memo.publish(ck, as_bytes(key_bytes), as_bytes(val_bytes));
                   t.expect(pub_res.has_value(), "publish succeeds");
 
-                  const auto lookup_res = memo.lookup(ck, as_bytes(key_bytes));
-                  t.expect(lookup_res.has_value(), "lookup returns a valid Result");
-                  t.expect(lookup_res->has_value(), "lookup result is engaged (hit)");
-                  t.expect(*lookup_res.value() == val_bytes, "lookup returns exactly the published bytes");
+                  t.with(memo.lookup(ck, as_bytes(key_bytes)), "lookup returns a valid Result", [&](const auto& lookup_res) {
+                      t.expect(lookup_res.has_value(), "lookup result is engaged (hit)");
+                      t.expect(lookup_res == val_bytes, "lookup returns exactly the published bytes");
+                  });
 
                   const auto stats = memo.stats();
                   t.expect_eq(stats.publishes, std::uint64_t{1}, "1 publish recorded");
@@ -253,9 +253,9 @@ auto main() -> int {
                   const auto absent_key_bytes = to_payload("key_that_was_never_published");
                   const auto ck = content_key(as_bytes(absent_key_bytes));
 
-                  const auto res = memo.lookup(ck, as_bytes(absent_key_bytes));
-                  t.expect(res.has_value(), "lookup of absent key is not an error");
-                  t.expect(!res->has_value(), "lookup of absent key returns nullopt (clean miss)");
+                  t.with(memo.lookup(ck, as_bytes(absent_key_bytes)), "lookup of absent key is not an error", [&](const auto& res) {
+                      t.expect(!res.has_value(), "lookup of absent key returns nullopt (clean miss)");
+                  });
 
                   const auto stats = memo.stats();
                   t.expect_eq(stats.misses, std::uint64_t{1}, "stats.misses incremented");
@@ -281,10 +281,10 @@ auto main() -> int {
                   t.expect(pub.has_value(), "publish succeeds");
 
                   // Lookup under SAME forged_ck but DIFFERENT full_key_forged
-                  const auto lookup_collision = memo.lookup(forged_ck, as_bytes(full_key_forged));
-                  t.expect(lookup_collision.has_value(), "lookup returns a valid Result (not an error)");
-                  t.expect(!lookup_collision->has_value(),
-                           "fingerprint collision with different full key MUST return nullopt (miss)");
+                  t.with(memo.lookup(forged_ck, as_bytes(full_key_forged)), "lookup returns a valid Result (not an error)", [&](const auto& lookup_collision) {
+                      t.expect(!lookup_collision.has_value(),
+                               "fingerprint collision with different full key MUST return nullopt (miss)");
+                  });
 
                   auto stats = memo.stats();
                   t.expect_eq(stats.key_mismatches, std::uint64_t{1},
@@ -295,8 +295,7 @@ auto main() -> int {
                   const auto lookup_real = memo.lookup(forged_ck, as_bytes(full_key_real));
                   t.expect(lookup_real.has_value() && lookup_real->has_value(),
                            "lookup with matching full key succeeds");
-                  t.expect(*lookup_real.value() == val_real,
-                           "lookup with matching full key returns exact published bytes");
+                  t.expect_that(lookup_real, [&](const auto& value) { return *value == val_real; }, "lookup with matching full key returns exact published bytes");
 
                   stats = memo.stats();
                   t.expect_eq(stats.hits, std::uint64_t{1}, "hits incremented for real key");
@@ -374,7 +373,7 @@ auto main() -> int {
                   // Lookup returns the first writer's value
                   const auto res = memo.lookup(ck, as_bytes(key));
                   t.expect(res.has_value() && res->has_value(), "lookup hits");
-                  t.expect(*res.value() == val1, "first writer's value is preserved");
+                  t.expect_that(res, [&](const auto& value) { return *value == val1; }, "first writer's value is preserved");
               })
 
         // -------------------------------------------------------------------
@@ -416,8 +415,7 @@ auto main() -> int {
                   for (std::size_t i = 0; i < max_ent; ++i) {
                       const auto ck = content_key(as_bytes(keys[i]));
                       const auto r = memo.lookup(ck, as_bytes(keys[i]));
-                      t.expect(r.has_value() && r->has_value() && *r.value() == vals[i],
-                               "earlier entry preserved (no eviction policy)");
+                      t.expect_that(r, [&](const auto& value) { return r->has_value() && *value == vals[i]; }, "earlier entry preserved (no eviction policy)");
                   }
 
                   // Lookup overflow entry: must be a clean miss
@@ -441,8 +439,7 @@ auto main() -> int {
                   t.expect(memo.publish(ck_exact, as_bytes(exact_key), as_bytes(exact_val)).has_value(),
                            "publish at limit succeeds");
                   const auto r_exact = memo.lookup(ck_exact, as_bytes(exact_key));
-                  t.expect(r_exact.has_value() && r_exact->has_value() && *r_exact.value() == exact_val,
-                           "lookup at limit hits");
+                  t.expect_that(r_exact, [&](const auto& value) { return r_exact->has_value() && *value == exact_val; }, "lookup at limit hits");
 
                   // Oversize value: 65 bytes
                   const auto over_val = make_pattern_payload(65, 0x22);
@@ -498,7 +495,7 @@ auto main() -> int {
 
                   t.expect(memo->publish(ck, as_bytes(key), as_bytes(val)).has_value(), "publish via base ptr");
                   const auto res = memo->lookup(ck, as_bytes(key));
-                  t.expect(res.has_value() && res->has_value() && *res.value() == val, "lookup via base ptr");
+                  t.expect_that(res, [&](const auto& value) { return res->has_value() && *value == val; }, "lookup via base ptr");
               })
 
         // -------------------------------------------------------------------
@@ -527,8 +524,7 @@ auto main() -> int {
                   t.expect(memo.publish(ck_large, as_bytes(large_key), as_bytes(large_val)).has_value(),
                            "publish 512KB value");
                   const auto r_large = memo.lookup(ck_large, as_bytes(large_key));
-                  t.expect(r_large.has_value() && r_large->has_value() && *r_large.value() == large_val,
-                           "512KB payload recovered bit-identically");
+                  t.expect_that(r_large, [&](const auto& value) { return r_large->has_value() && *value == large_val; }, "512KB payload recovered bit-identically");
               })
 
         // -------------------------------------------------------------------
@@ -595,9 +591,11 @@ auto main() -> int {
                                       wrong_values.fetch_add(1, std::memory_order_relaxed);
                                   } else if (res->has_value()) {
                                       lookup_hits.fetch_add(1, std::memory_order_relaxed);
-                                      if (*res.value() != vals[key_idx]) {
-                                          wrong_values.fetch_add(1, std::memory_order_relaxed);
-                                      }
+                                      t.with(res, "res has a value", [&](const auto& value) {
+                                          if (*value != vals[key_idx]) {
+                                              wrong_values.fetch_add(1, std::memory_order_relaxed);
+                                          }
+                                      });
                                   } else {
                                       lookup_misses.fetch_add(1, std::memory_order_relaxed);
                                   }
@@ -621,9 +619,11 @@ auto main() -> int {
                       // Attempt lookup
                       const auto res = memo.lookup(cks[i], as_bytes(keys[i]));
                       if (res.has_value() && res->has_value()) {
-                          if (*res.value() != vals[i]) {
-                              ++post_corrupt;
-                          }
+                          t.with(res, "res has a value", [&](const auto& value) {
+                              if (*value != vals[i]) {
+                                  ++post_corrupt;
+                              }
+                          });
                       } else if (published[i].load(std::memory_order_relaxed)) {
                           // Published during the race, absent afterwards: the table lost it.
                           ++post_missing;
@@ -727,9 +727,9 @@ auto main() -> int {
                                "the record before the tear is still exact");
 
                       // THE POINT: the torn record must be a MISS, never a partial value.
-                      const auto r2 = (*memo)->lookup(content_key(as_bytes(k2)), as_bytes(k2));
-                      t.expect(r2.has_value(), "a torn record does not make lookup an error");
-                      t.expect(!r2->has_value(), "a torn record is a MISS, never a truncated value");
+                      t.with((*memo)->lookup(content_key(as_bytes(k2)), as_bytes(k2)), "a torn record does not make lookup an error", [&](const auto& r2) {
+                          t.expect(!r2.has_value(), "a torn record is a MISS, never a truncated value");
+                      });
 
                       // And the store must still be writable: a new publish overwrites the
                       // damaged tail rather than appending past it.
@@ -791,9 +791,9 @@ auto main() -> int {
                       auto memo = FileMemo::create(path);
                       t.expect(memo.has_value(), "a corrupt log still opens");
                       if (!memo.has_value()) { return; }
-                      const auto r = (*memo)->lookup(content_key(as_bytes(k)), as_bytes(k));
-                      t.expect(r.has_value(), "corruption does not make lookup an error");
-                      t.expect(!r->has_value(), "a checksum failure is a MISS, never the altered bytes");
+                      t.with((*memo)->lookup(content_key(as_bytes(k)), as_bytes(k)), "corruption does not make lookup an error", [&](const auto& r) {
+                          t.expect(!r.has_value(), "a checksum failure is a MISS, never the altered bytes");
+                      });
                   }
                   remove_memo_dir(dir);
               })
@@ -818,10 +818,10 @@ auto main() -> int {
                   t.expect(hit.has_value() && hit->has_value() && **hit == val_a,
                            "the matching full key returns exactly its own value");
 
-                  const auto collide = (*memo)->lookup(forged, as_bytes(key_b));
-                  t.expect(collide.has_value(), "a collision is not an error");
-                  t.expect(!collide->has_value(),
-                           "a fingerprint collision with a different full key MUST miss, never serve A's value");
+                  t.with((*memo)->lookup(forged, as_bytes(key_b)), "a collision is not an error", [&](const auto& collide) {
+                      t.expect(!collide.has_value(),
+                               "a fingerprint collision with a different full key MUST miss, never serve A's value");
+                  });
                   t.expect_eq((*memo)->stats().key_mismatches, std::uint64_t{1},
                               "the collision is counted as a genuine key mismatch");
                   remove_memo_dir(dir);

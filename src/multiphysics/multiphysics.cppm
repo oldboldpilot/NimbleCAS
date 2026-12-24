@@ -10,7 +10,6 @@ export module nimblecas.multiphysics;
 
 import std;
 import nimblecas.core;
-import nimblecas.symbolic;
 import nimblecas.simulation;
 
 export namespace nimblecas::sim {

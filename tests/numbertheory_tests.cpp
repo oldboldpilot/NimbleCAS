@@ -35,7 +35,7 @@ namespace {
 
 // Parse a decimal literal that is known-good in this test file.
 [[nodiscard]] auto bi(std::string_view s) -> BigInt {
-    return BigInt::from_string(s).value();
+    return BigInt::from_string(s).value_or(BigInt::from_i64(-987654321));
 }
 
 // The default Miller-Rabin seed for cases where the value sits below the deterministic
@@ -84,16 +84,18 @@ auto main() -> int {
         .test("mod_inverse",
               [](TestContext& t) {
                   // 3^-1 mod 11 == 4, and 3*4 mod 11 == 1.
-                  auto i1 = mod_inverse(bi("3"), bi("11"));
-                  t.expect(i1.has_value() && *i1 == bi("4"), "3^-1 mod 11 == 4");
-                  t.expect(bi("3").multiply(*i1).mod(bi("11")).value() == bi("1"),
-                           "3 * (3^-1) == 1 (mod 11)");
+                  t.with(mod_inverse(bi("3"), bi("11")), "3^-1 mod 11 == 4", [&](auto i1) {
+                      t.expect(i1 == bi("4"), "3^-1 mod 11 == 4");
+                      t.expect(bi("3").multiply(i1).mod(bi("11")) == bi("1"),
+                               "3 * (3^-1) == 1 (mod 11)");
+                  });
 
                   // 17^-1 mod 3120 == 2753 (17 * 2753 == 46801 == 15*3120 + 1).
-                  auto i2 = mod_inverse(bi("17"), bi("3120"));
-                  t.expect(i2.has_value() && *i2 == bi("2753"), "17^-1 mod 3120 == 2753");
-                  t.expect(bi("17").multiply(*i2).mod(bi("3120")).value() == bi("1"),
-                           "17 * (17^-1) == 1 (mod 3120)");
+                  t.with(mod_inverse(bi("17"), bi("3120")), "17^-1 mod 3120 == 2753", [&](auto i2) {
+                      t.expect(i2 == bi("2753"), "17^-1 mod 3120 == 2753");
+                      t.expect(bi("17").multiply(i2).mod(bi("3120")) == bi("1"),
+                               "17 * (17^-1) == 1 (mod 3120)");
+                  });
 
                   // Result is normalised into [0, m) even when the raw coefficient is negative.
                   auto i3 = mod_inverse(bi("5"), bi("7"));  // 5*3 == 15 == 2*7 + 1
@@ -103,10 +105,10 @@ auto main() -> int {
                   // Mersenne prime 2^61-1 and 0 < a < m, so gcd(a, m) == 1 is guaranteed.
                   const BigInt m = bi("2305843009213693951");  // 2^61 - 1 (prime)
                   const BigInt a = bi("123456789");
-                  auto i4 = mod_inverse(a, m);
-                  t.expect(i4.has_value(), "large inverse exists (m prime, 0 < a < m)");
-                  t.expect(a.multiply(*i4).mod(m).value() == bi("1"),
-                           "a * a^-1 == 1 (mod large prime)");
+                  t.with(mod_inverse(a, m), "large inverse exists (m prime, 0 < a < m)", [&](auto i4) {
+                      t.expect(a.multiply(i4).mod(m) == bi("1"),
+                               "a * a^-1 == 1 (mod large prime)");
+                  });
 
                   // Non-coprime and non-positive modulus are domain errors.
                   auto e1 = mod_inverse(bi("4"), bi("6"));  // gcd(4, 6) == 2
@@ -175,11 +177,11 @@ auto main() -> int {
                            "next_prime(2^61-2) == 2^61-1");
 
                   // Small and below-2 boundaries.
-                  t.expect(next_prime(bi("0"), kSeed).value() == bi("2"), "next_prime(0) == 2");
-                  t.expect(next_prime(bi("1"), kSeed).value() == bi("2"), "next_prime(1) == 2");
-                  t.expect(next_prime(bi("2"), kSeed).value() == bi("3"), "next_prime(2) == 3");
-                  t.expect(next_prime(bi("-5"), kSeed).value() == bi("2"), "next_prime(-5) == 2");
-                  t.expect(next_prime(bi("7"), kSeed).value() == bi("11"), "next_prime(7) == 11");
+                  t.expect(next_prime(bi("0"), kSeed) == bi("2"), "next_prime(0) == 2");
+                  t.expect(next_prime(bi("1"), kSeed) == bi("2"), "next_prime(1) == 2");
+                  t.expect(next_prime(bi("2"), kSeed) == bi("3"), "next_prime(2) == 3");
+                  t.expect(next_prime(bi("-5"), kSeed) == bi("2"), "next_prime(-5) == 2");
+                  t.expect(next_prime(bi("7"), kSeed) == bi("11"), "next_prime(7) == 11");
 
                   // The result is always strictly greater and itself prime.
                   auto np = next_prime(bi("1000"), kSeed);
@@ -188,12 +190,13 @@ auto main() -> int {
         .test("crt",
               [](TestContext& t) {
                   // Canonical example: x ≡ 2 (3), 3 (5), 2 (7) -> x == 23.
-                  auto r = crt({bi("2"), bi("3"), bi("2")}, {bi("3"), bi("5"), bi("7")});
-                  t.expect(r.has_value() && *r == bi("23"), "crt({2,3,2},{3,5,7}) == 23");
-                  // Verify the congruences directly.
-                  t.expect(r->mod(bi("3")).value() == bi("2"), "23 ≡ 2 (mod 3)");
-                  t.expect(r->mod(bi("5")).value() == bi("3"), "23 ≡ 3 (mod 5)");
-                  t.expect(r->mod(bi("7")).value() == bi("2"), "23 ≡ 2 (mod 7)");
+                  t.with(crt({bi("2"), bi("3"), bi("2")}, {bi("3"), bi("5"), bi("7")}), "crt({2,3,2},{3,5,7}) == 23", [&](auto r) {
+                      t.expect(r == bi("23"), "crt({2,3,2},{3,5,7}) == 23");
+                      // Verify the congruences directly.
+                      t.expect(r.mod(bi("3")) == bi("2"), "23 ≡ 2 (mod 3)");
+                      t.expect(r.mod(bi("5")) == bi("3"), "23 ≡ 3 (mod 5)");
+                      t.expect(r.mod(bi("7")) == bi("2"), "23 ≡ 2 (mod 7)");
+                  });
 
                   // A two-modulus case with a negative residue folded into range.
                   auto r2 = crt({bi("-1"), bi("1")}, {bi("5"), bi("7")});  // x ≡ 4 (5), 1 (7)
@@ -203,10 +206,10 @@ auto main() -> int {
                   // coprimality is certain.
                   const BigInt m61 = bi("2305843009213693951");           // 2^61 - 1
                   const BigInt m89 = bi("618970019642690137449562111");   // 2^89 - 1
-                  auto r3 = crt({bi("123"), bi("456")}, {m61, m89});
-                  t.expect(r3.has_value(), "large CRT solves");
-                  t.expect(r3->mod(m61).value() == bi("123"), "large CRT residue 1");
-                  t.expect(r3->mod(m89).value() == bi("456"), "large CRT residue 2");
+                  t.with(crt({bi("123"), bi("456")}, {m61, m89}), "large CRT solves", [&](auto r3) {
+                      t.expect(r3.mod(m61) == bi("123"), "large CRT residue 1");
+                      t.expect(r3.mod(m89) == bi("456"), "large CRT residue 2");
+                  });
 
                   // Failure modes.
                   auto e1 = crt({bi("2"), bi("3")}, {bi("4"), bi("6")});  // gcd(4,6) == 2
@@ -270,16 +273,20 @@ auto main() -> int {
                           }
                           auto c = rsa_encrypt(m, k.e, k.n);
                           t.expect(c.has_value(), "encrypt succeeds");
-                          auto back = rsa_decrypt(c.value(), k.d, k.n);
-                          t.expect(back.has_value() && *back == m, "decrypt(encrypt(m)) == m");
+                          t.with(c, "c has a value", [&](const auto& value) {
+                              auto back = rsa_decrypt(value, k.d, k.n);
+                              t.expect(back.has_value() && *back == m, "decrypt(encrypt(m)) == m");
+                          });
                       }
                       // e * d ≡ 1 modulo the group order is implied; sanity-check the identity
                       // via a random message once more.
                       const BigInt m = bi("987654321");
                       if (m < k.n) {
                           auto c = rsa_encrypt(m, k.e, k.n);
-                          auto back = rsa_decrypt(c.value(), k.d, k.n);
-                          t.expect(back.has_value() && *back == m, "round-trip 987654321");
+                          t.with(c, "c has a value", [&](const auto& value) {
+                              auto back = rsa_decrypt(value, k.d, k.n);
+                              t.expect(back.has_value() && *back == m, "round-trip 987654321");
+                          });
                       }
                   }
 

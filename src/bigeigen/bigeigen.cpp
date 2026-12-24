@@ -6,6 +6,7 @@ module nimblecas.bigeigen;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.bigmatrix;
@@ -31,7 +32,6 @@ namespace {
     }
     return total;
 }
-
 
 // Sum of the diagonal entries of m (trace). For the square matrices used here rows == cols;
 // the std::min guard keeps it well defined for any shape. BigRational add is infallible, so
@@ -101,30 +101,24 @@ auto inverse(const BigMatrix& a) -> Result<BigMatrix> {
 auto rational_eigenvalues(const BigMatrix& a)
     -> Result<std::vector<std::pair<BigRational, std::int64_t>>> {
     using Eigenvalues = std::vector<std::pair<BigRational, std::int64_t>>;
-    auto poly = characteristic_polynomial(a);
-    if (!poly) {
-        return make_error<Eigenvalues>(poly.error());
-    }
-    if (poly->size() <= 1) {
-        return Eigenvalues{};  // 0x0
-    }
-    auto factors = factor_over_Q(BigRationalPoly::from_coeffs(*std::move(poly)));
-    if (!factors) {
-        return make_error<Eigenvalues>(factors.error());
-    }
-    Eigenvalues out;
-    for (const auto& [f, multiplicity] : *factors) {
-        if (f.degree() != 1) {
-            continue;
+    return characteristic_polynomial(a).and_then([&](auto poly) -> Result<Eigenvalues> {
+        if (poly.size() <= 1) {
+            return Eigenvalues{};  // 0x0
         }
-        auto root = f.coefficient(0).negate().divide(f.coefficient(1));
-        if (!root) {
-            return make_error<Eigenvalues>(root.error());
-        }
-        out.emplace_back(*std::move(root), multiplicity);
-    }
-    std::ranges::sort(out, [](const auto& x, const auto& y) { return x.first < y.first; });
-    return out;
+        return factor_over_Q(BigRationalPoly::from_coeffs(std::move(poly))).and_then([&](const auto& factors) -> Result<Eigenvalues> {
+            Eigenvalues out;
+            return try_for_each(factors, [&](const auto& entry) -> Result<void> {
+                const auto& [f, multiplicity] = entry;
+                if (f.degree() != 1) {
+                    return {};
+                }
+                return f.coefficient(0).negate().divide(f.coefficient(1)).transform([&](auto root) { out.emplace_back(std::move(root), multiplicity); });
+            }).and_then([&]() -> Result<Eigenvalues> {
+                std::ranges::sort(out, [](const auto& x, const auto& y) { return x.first < y.first; });
+                return std::move(out);
+            });
+        });
+    });
 }
 
 }  // namespace nimblecas

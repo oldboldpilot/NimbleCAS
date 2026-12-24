@@ -5,6 +5,7 @@ module nimblecas.distributions;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.quadrature;
 import nimblecas.special;
 import nimblecas.rng;
@@ -246,18 +247,17 @@ auto DirichletDistribution::make(std::vector<double> concentration) -> Result<Di
     }
     DirichletDistribution d;
     double before = 0.0;
-    for (const double a : concentration) {
-        const auto checked = shape(a);
-        if (!checked) {
-            return std::unexpected(checked.error());
-        }
-        // The constant is a product of beta functions of the partial sums.
-        d.log_constant_ -= before > 0.0 ? log_beta(before, a) : 0.0;
-        before += a;
-    }
-    d.total_ = before;
-    d.concentration_ = std::move(concentration);
-    return d;
+    return try_for_each(concentration, [&](const double a) -> Result<void> {
+        return shape(a).transform([&](const auto&) {
+            // The constant is a product of beta functions of the partial sums.
+            d.log_constant_ -= before > 0.0 ? log_beta(before, a) : 0.0;
+            before += a;
+        });
+    }).and_then([&]() -> Result<DirichletDistribution> {
+        d.total_ = before;
+        d.concentration_ = std::move(concentration);
+        return std::move(d);
+    });
 }
 auto DirichletDistribution::concentration() const -> std::vector<double> { return concentration_; }
 
@@ -293,14 +293,9 @@ auto DirichletDistribution::entropy() const -> Result<double> {
     return digamma(total_).and_then([this](double whole) -> Result<double> {
         Accumulator sum;
         sum.add(-log_constant_);
-        for (const double a : concentration_) {
-            const auto v = digamma(a);
-            if (!v) {
-                return v;
-            }
-            sum.add(-(a - 1.0) * (*v - whole));
-        }
-        return finite_result(sum.total());
+        return try_for_each(concentration_, [&](const double a) -> Result<void> {
+            return digamma(a).transform([&](const auto& v) { sum.add(-(a - 1.0) * (v - whole)); });
+        }).and_then([&]() -> Result<double> { return finite_result(sum.total()); });
     });
 }
 auto DirichletDistribution::marginal(std::size_t i) const -> Result<Distribution> {
@@ -391,19 +386,17 @@ auto MultinomialDistribution::marginal(std::size_t i) const -> Result<Distributi
 auto MultinomialDistribution::sample(Rng& rng) const -> Result<std::vector<std::int64_t>> {
     std::vector<std::int64_t> counts;
     std::int64_t left = trials_;
-    for (const auto& [i, p] : std::views::enumerate(probabilities_)) {
+    return try_for_each(std::views::enumerate(probabilities_), [&](const auto& entry) -> Result<void> {
+        const auto& [i, p] = entry;
         const double others = std::ranges::fold_left(
             probabilities_ | std::views::drop(static_cast<std::size_t>(i) + 1), 0.0, std::plus<>{});
-        const auto drawn = others == 0.0 ? Result<double>{p > 0.0 ? static_cast<double>(left) : 0.0}
+        return (others == 0.0 ? Result<double>{p > 0.0 ? static_cast<double>(left) : 0.0}
                                          : binomial_distribution(left, p / (p + others))
-                                               .and_then([&](const Distribution& d) { return d.sample(rng); });
-        if (!drawn) {
-            return std::unexpected(drawn.error());
-        }
-        counts.push_back(static_cast<std::int64_t>(*drawn));
-        left -= counts.back();
-    }
-    return counts;
+                                               .and_then([&](const Distribution& d) { return d.sample(rng); })).transform([&](const auto& drawn) {
+            counts.push_back(static_cast<std::int64_t>(drawn));
+            left -= counts.back();
+        });
+    }).and_then([&]() -> Result<std::vector<std::int64_t>> { return std::move(counts); });
 }
 
 }  // namespace nimblecas

@@ -14,7 +14,6 @@ export module nimblecas.projective_algebra;
 
 import std;
 import nimblecas.core;
-import nimblecas.bigrational;
 import nimblecas.clifford_algebra;
 import nimblecas.quaternion;
 

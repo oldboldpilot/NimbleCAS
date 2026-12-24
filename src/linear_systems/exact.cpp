@@ -5,6 +5,7 @@ module nimblecas.linear_systems;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
 import nimblecas.bigmatrix;

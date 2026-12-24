@@ -5,6 +5,7 @@ module nimblecas.persistence;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.homology;
@@ -521,26 +522,24 @@ auto prepare(const Diagram& a, const Diagram& b) -> Result<std::optional<Problem
 auto bottleneck_distance(const Diagram& a, const Diagram& b)
     -> Result<std::optional<BigRational>> {
     using Out = std::optional<BigRational>;
-    const auto problem = prepare(a, b);
-    if (!problem) {
-        return make_error<Out>(problem.error());
-    }
-    if (!*problem) {
-        return Out{};
-    }
-    const Costs& c = (*problem)->matrix;
-    std::vector<BigRational> values{BigRational{}};
-    for (const auto& row : c) {
-        values.insert(values.end(), row.begin(), row.end());
-    }
-    std::ranges::sort(values);
-    const auto first = std::ranges::partition_point(
-        values, [&](const BigRational& v) { return !matchable(c, v); });
-    BigRational out = first == values.end() ? BigRational{} : *first;
-    for (const BigRational& d : (*problem)->forever) {
-        out = larger(out, d);
-    }
-    return Out{std::move(out)};
+    return prepare(a, b).and_then([&](const auto& problem) -> Result<Out> {
+        if (!problem) {
+            return Out{};
+        }
+        const Costs& c = problem->matrix;
+        std::vector<BigRational> values{BigRational{}};
+        for (const auto& row : c) {
+            values.insert(values.end(), row.begin(), row.end());
+        }
+        std::ranges::sort(values);
+        const auto first = std::ranges::partition_point(
+            values, [&](const BigRational& v) { return !matchable(c, v); });
+        BigRational out = first == values.end() ? BigRational{} : *first;
+        for (const BigRational& d : problem->forever) {
+            out = larger(out, d);
+        }
+        return Out{std::move(out)};
+    });
 }
 
 auto wasserstein_power(const Diagram& a, const Diagram& b, std::uint32_t q)
@@ -549,24 +548,22 @@ auto wasserstein_power(const Diagram& a, const Diagram& b, std::uint32_t q)
     if (q < 1 || q > 8) {
         return make_error<Out>(MathError::domain_error);
     }
-    auto problem = prepare(a, b);
-    if (!problem) {
-        return make_error<Out>(problem.error());
-    }
-    if (!*problem) {
-        return Out{};
-    }
-    const auto raise = [q](const BigRational& v) { return v.pow(q).value_or(BigRational{}); };
-    for (auto& row : (*problem)->matrix) {
-        for (BigRational& v : row) {
-            v = raise(v);
+    return prepare(a, b).and_then([&](auto problem) -> Result<Out> {
+        if (!problem) {
+            return Out{};
         }
-    }
-    BigRational out = assignment((*problem)->matrix);
-    for (const BigRational& d : (*problem)->forever) {
-        out = out.add(raise(d));
-    }
-    return Out{std::move(out)};
+        const auto raise = [q](const BigRational& v) { return v.pow(q).value_or(BigRational{}); };
+        for (auto& row : problem->matrix) {
+            for (BigRational& v : row) {
+                v = raise(v);
+            }
+        }
+        BigRational out = assignment(problem->matrix);
+        for (const BigRational& d : problem->forever) {
+            out = out.add(raise(d));
+        }
+        return Out{std::move(out)};
+    });
 }
 
 // --- Discrete Morse theory ---------------------------------------------------
@@ -708,12 +705,10 @@ auto morse_reduction(const SimplicialComplex& k) -> Result<MorseReduction> {
         }
         boundaries.push_back(std::move(m));
     }
-    auto complex = ChainComplex::make(std::move(counts), std::move(boundaries));
-    if (!complex) {
-        return make_error<MorseReduction>(complex.error());
-    }
-    out.complex = std::move(*complex);
-    return out;
+    return ChainComplex::make(std::move(counts), std::move(boundaries)).and_then([&](auto complex) -> Result<MorseReduction> {
+        out.complex = std::move(complex);
+        return std::move(out);
+    });
 }
 
 // --- Simplicial maps ---------------------------------------------------------
@@ -1060,35 +1055,34 @@ auto sphere_approximation(const SimplicialComplex& k,
     SimplicialComplex domain = k;
     // Every barycentre of at most 6 integer points scaled by 60 is an integer point.
     const BigInt scale = BigInt::from_i64(60);
-    for (std::size_t step = 0;; ++step) {
+    return try_find_first(std::views::iota(0UZ), [&](std::size_t step) -> Result<std::optional<Out>> {
         if (const auto images = star_images(domain, current, n)) {
             return Out{std::move(domain), *images, step};
         }
         if (step == max_subdivisions) {
-            return make_error<Out>(MathError::not_converged);
+            return make_error<std::optional<Out>>(MathError::not_converged);
         }
-        auto finer = barycentric_subdivision(domain);
-        if (!finer) {
-            return make_error<Out>(finer.error());
-        }
-        Points next;
-        for (const Simplex& carrier : finer->carrier) {
-            Vector mean(n + 1);
-            for (const std::size_t v : carrier) {
-                const auto& p = current[domain.index_of({v}).value_or(0)];
-                for (auto [t, x] : std::views::zip(mean, p)) {
-                    t = t + x;
+        return barycentric_subdivision(domain).and_then([&](auto finer) -> Result<std::optional<Out>> {
+            Points next;
+            for (const Simplex& carrier : finer.carrier) {
+                Vector mean(n + 1);
+                for (const std::size_t v : carrier) {
+                    const auto& p = current[domain.index_of({v}).value_or(0)];
+                    for (auto [t, x] : std::views::zip(mean, p)) {
+                        t = t + x;
+                    }
                 }
+                const BigInt count = BigInt::from_i64(static_cast<std::int64_t>(carrier.size()));
+                for (BigInt& t : mean) {
+                    t = (t * scale).divide(count).value_or(BigInt{});
+                }
+                next.push_back(std::move(mean));
             }
-            const BigInt count = BigInt::from_i64(static_cast<std::int64_t>(carrier.size()));
-            for (BigInt& t : mean) {
-                t = (t * scale).divide(count).value_or(BigInt{});
-            }
-            next.push_back(std::move(mean));
-        }
-        current = std::move(next);
-        domain = std::move(finer->complex);
-    }
+            current = std::move(next);
+            domain = std::move(finer.complex);
+            return {};
+        });
+    }).and_then([&](auto decided) -> Result<Out> { return *std::move(decided); });
 }
 
 auto sphere_map_degree(const SimplicialComplex& k,
@@ -1098,26 +1092,17 @@ auto sphere_map_degree(const SimplicialComplex& k,
     if (n < 1 || !report.closed || !report.orientable || k.dimension() != static_cast<int>(n)) {
         return make_error<BigInt>(MathError::domain_error);
     }
-    const auto approximation = sphere_approximation(k, points, n, max_subdivisions);
-    if (!approximation) {
-        return make_error<BigInt>(approximation.error());
-    }
-    const auto target = sphere(n);
-    if (!target) {
-        return make_error<BigInt>(target.error());
-    }
-    auto degree =
-        simplicial_degree(approximation->domain, *target, approximation->images);
-    if (!degree) {
-        return degree;
-    }
-    // Subdivision renumbers the vertices but keeps the orientation: the first facet of the
-    // subdivision is the flag v0, v0 v1, .. of the first facet of k, which has its sign, and
-    // examine_pseudomanifold makes both positive.
-    // sphere(n) with its first facet positive is oriented as the boundary of a ball in R^(n+1):
-    // both that facet's coefficient in the boundary of the simplex and the orientation of the
-    // simplex against R^(n+1) are (-1)^(n+1).
-    return degree;
+    return sphere_approximation(k, points, n, max_subdivisions).and_then([&](const auto& approximation) -> Result<BigInt> {
+        return sphere(n).and_then([&](const auto& target) { return simplicial_degree(approximation.domain, target, approximation.images); }).and_then([&](auto degree) -> Result<BigInt> {
+            // Subdivision renumbers the vertices but keeps the orientation: the first facet of the
+            // subdivision is the flag v0, v0 v1, .. of the first facet of k, which has its sign, and
+            // examine_pseudomanifold makes both positive.
+            // sphere(n) with its first facet positive is oriented as the boundary of a ball in R^(n+1):
+            // both that facet's coefficient in the boundary of the simplex and the orientation of the
+            // simplex against R^(n+1) are (-1)^(n+1).
+            return degree;
+        });
+    });
 }
 
 }  // namespace nimblecas::topology

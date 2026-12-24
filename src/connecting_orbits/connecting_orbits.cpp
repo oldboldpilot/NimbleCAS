@@ -4,6 +4,7 @@ module nimblecas.connecting_orbits;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.symbolic;
 import nimblecas.diff;
 import nimblecas.evalnum;
@@ -99,14 +100,9 @@ struct Field {
         const auto at = bindings(x, p);
         Vec out;
         out.reserve(of.size());
-        for (const Expr& e : of) {
-            const auto v = eval_double(e, at);
-            if (!v) {
-                return make_error<Vec>(v.error());
-            }
-            out.push_back(*v);
-        }
-        return out;
+        return try_for_each(of, [&](const Expr& e) -> Result<void> {
+            return eval_double(e, at).transform([&](const auto& v) { out.push_back(v); });
+        }).and_then([&]() -> Result<Vec> { return std::move(out); });
     }
     [[nodiscard]] auto rate(std::span<const double> x, const Vec& p) const -> Result<Vec> {
         return scaled(values(system.equations, x, p));
@@ -166,47 +162,39 @@ auto compiled(const Field& f) -> std::optional<tape::Tape> {
 
 auto make_field(const SymbolicSystem& system, std::size_t which, Vec scale) -> Result<Field> {
     Field out{system, which, {}, {}, {}, std::move(scale)};
-    for (const Expr& e : system.equations) {
-        for (const std::string& name : system.state) {
-            const auto d = differentiate(e, name);
-            if (!d) {
-                return make_error<Field>(d.error());
-            }
-            out.jacobian.push_back(*d);
-        }
-        const auto d = differentiate(e, system.parameters[which]);
-        if (!d) {
-            return make_error<Field>(d.error());
-        }
-        out.by_parameter.push_back(*d);
-    }
-    out.program = compiled(out);
-    return out;
+    return try_for_each(system.equations, [&](const Expr& e) -> Result<void> {
+        return try_for_each(system.state, [&](const std::string& name) -> Result<void> {
+            return differentiate(e, name).transform([&](const auto& d) { out.jacobian.push_back(d); });
+        }).and_then([&] { return differentiate(e, system.parameters[which]); }).transform([&](const auto& d) { out.by_parameter.push_back(d); });
+    }).and_then([&]() -> Result<Field> {
+        out.program = compiled(out);
+        return std::move(out);
+    });
 }
 
 auto equilibrium(const Field& f, Vec x, const Vec& p) -> Result<Vec> {
-    for (int iteration = 0; iteration < 30; ++iteration) {
-        const auto r = f.rate(x, p);
-        const auto a = f.linear(x, p);
-        if (!r || !a) {
-            return make_error<Vec>(!r ? r.error() : a.error());
+    return try_find_first(std::views::iota(0, 30), [&](int iteration) -> Result<std::optional<Vec>> {
+        return zip_results(f.rate(x, p), f.linear(x, p)).and_then(unpacked([&](auto r, const auto& a) -> Result<std::optional<Vec>> {
+            Matrix b;
+            std::ranges::transform(r, std::back_inserter(b), [](double v) { return Vec{v}; });
+            return solve(a, std::move(b)).and_then([&](const auto& step) -> Result<std::optional<Vec>> {
+                double size = 0.0;
+                for (std::size_t i = 0; i < x.size(); ++i) {
+                    x[i] -= step[i][0];
+                    size = std::max(size, std::abs(step[i][0]));
+                }
+                if (size <= 1e-12 * (1.0 + length(x))) {
+                    return x;
+                }
+                return {};
+            });
+        }));
+    }).and_then([&](auto decided) -> Result<Vec> {
+        if (decided) {
+            return *std::move(decided);
         }
-        Matrix b;
-        std::ranges::transform(*r, std::back_inserter(b), [](double v) { return Vec{v}; });
-        const auto step = solve(*a, std::move(b));
-        if (!step) {
-            return make_error<Vec>(step.error());
-        }
-        double size = 0.0;
-        for (std::size_t i = 0; i < x.size(); ++i) {
-            x[i] -= (*step)[i][0];
-            size = std::max(size, std::abs((*step)[i][0]));
-        }
-        if (size <= 1e-12 * (1.0 + length(x))) {
-            return x;
-        }
-    }
-    return make_error<Vec>(MathError::not_converged);
+        return make_error<Vec>(MathError::not_converged);
+    });
 }
 
 // An orthonormal basis of the rows of the spectral projector onto the stable (sign = -1) or
@@ -311,17 +299,15 @@ auto run(const Field& f, const Vec& p, const Vec& x, double time, bool sensitivi
             return f.program->run(in, work, values);
         }
         return f.values(f.system.equations, state, p).and_then([&](Vec all) -> Result<void> {
-            if (sensitivities) {
-                for (const auto& list : {std::cref(f.jacobian), std::cref(f.by_parameter)}) {
-                    const auto more = f.values(list, state, p);
-                    if (!more) {
-                        return make_error<void>(more.error());
-                    }
-                    all.append_range(*more);
+            const auto branch = [&]() -> Result<void> {
+                if (sensitivities) {
+                    return try_for_each(std::array{std::cref(f.jacobian), std::cref(f.by_parameter)}, [&](const auto& list) -> Result<void> {
+                        return f.values(list, state, p).transform([&](const auto& more) { all.append_range(more); });
+                    });
                 }
-            }
-            values = std::move(all);
-            return {};
+                return {};
+            };
+            return branch().transform([&] { values = std::move(all); });
         });
     };
     const OdeRhs rhs = [&](double, std::span<const double> y, std::span<double> out) -> Result<void> {
@@ -385,130 +371,125 @@ auto newton(const Field& f, const ConnectionGuess& guess, Vec p) -> Result<Solve
     const std::size_t middle = segments / 2;
     Solved s{guess.points, p[f.which], guess.start, guess.end};
     const Vec pin = guess.points[middle];
-    const auto direction = f.rate(pin, p);
-    if (!direction) {
-        return make_error<Solved>(direction.error());
-    }
-    std::size_t steps = 0;
-    // The change of the parameter that moves the points by their own size within a segment, from its
-    // effect on the rates: a flow that contracts would hide it.
-    double influence = 0.0;
-    for (const Vec& x : guess.points) {
-        const auto effect = f.scaled(f.values(f.by_parameter, x, p));
-        if (!effect) {
-            return make_error<Solved>(effect.error());
-        }
-        influence = std::max(influence, step_time * length(*effect));
-    }
-    const double unit = influence > 0.0 && std::isfinite(1.0 / influence) ? 1.0 / influence : 1.0;
-    for (int iteration = 0; iteration < 25; ++iteration) {
-        p[f.which] = s.parameter;
-        const auto start = equilibrium(f, s.start, p);
-        const auto end = equilibrium(f, s.end, p);
-        if (!start || !end) {
-            return make_error<Solved>(!start ? start.error() : end.error());
-        }
-        s.start = *start;
-        s.end = *end;
-        const auto a0 = f.linear(s.start, p);
-        const auto a1 = f.linear(s.end, p);
-        if (!a0 || !a1) {
-            return make_error<Solved>(!a0 ? a0.error() : a1.error());
-        }
-        const auto stable = projector_rows(*a0, -1.0);
-        const auto unstable = projector_rows(*a1, 1.0);
-        if (!stable || !unstable) {
-            return make_error<Solved>(!stable ? stable.error() : unstable.error());
-        }
-        // The orbit needs a way out of the start and a way into the end.
-        if (stable->size() + unstable->size() != n || stable->size() == n || unstable->size() == n) {
-            return make_error<Solved>(MathError::domain_error);
-        }
-        // The equilibria move with the parameter.
-        const double h = 1e-6 * (unit + std::abs(s.parameter));
-        Vec moved = p;
-        moved[f.which] += h;
-        const auto start_moved = equilibrium(f, s.start, moved);
-        const auto end_moved = equilibrium(f, s.end, moved);
-        if (!start_moved || !end_moved) {
-            return make_error<Solved>(!start_moved ? start_moved.error() : end_moved.error());
-        }
+    return f.rate(pin, p).and_then([&](const auto& direction) -> Result<Solved> {
+        std::size_t steps = 0;
+        // The change of the parameter that moves the points by their own size within a segment, from its
+        // effect on the rates: a flow that contracts would hide it.
+        double influence = 0.0;
+        return try_for_each(guess.points, [&](const Vec& x) -> Result<void> {
+            return f.scaled(f.values(f.by_parameter, x, p)).transform([&](const auto& effect) { influence = std::max(influence, step_time * length(effect)); });
+        }).and_then([&]() -> Result<Solved> {
+            const double unit = influence > 0.0 && std::isfinite(1.0 / influence) ? 1.0 / influence : 1.0;
+            for (int iteration = 0; iteration < 25; ++iteration) {
+                p[f.which] = s.parameter;
+                const auto start = equilibrium(f, s.start, p);
+                const auto end = equilibrium(f, s.end, p);
+                if (!start || !end) {
+                    return make_error<Solved>(!start ? start.error() : end.error());
+                }
+                s.start = *start;
+                s.end = *end;
+                const auto a0 = f.linear(s.start, p);
+                const auto a1 = f.linear(s.end, p);
+                if (!a0 || !a1) {
+                    return make_error<Solved>(!a0 ? a0.error() : a1.error());
+                }
+                const auto stable = projector_rows(*a0, -1.0);
+                const auto unstable = projector_rows(*a1, 1.0);
+                if (!stable || !unstable) {
+                    return make_error<Solved>(!stable ? stable.error() : unstable.error());
+                }
+                // The orbit needs a way out of the start and a way into the end.
+                if (stable->size() + unstable->size() != n || stable->size() == n || unstable->size() == n) {
+                    return make_error<Solved>(MathError::domain_error);
+                }
+                // The equilibria move with the parameter.
+                const double h = 1e-6 * (unit + std::abs(s.parameter));
+                Vec moved = p;
+                moved[f.which] += h;
+                const auto start_moved = equilibrium(f, s.start, moved);
+                const auto end_moved = equilibrium(f, s.end, moved);
+                if (!start_moved || !end_moved) {
+                    return make_error<Solved>(!start_moved ? start_moved.error() : end_moved.error());
+                }
 
-        Matrix jacobian = zeros(unknowns, unknowns);
-        Matrix residual = zeros(unknowns, 1);
-        std::size_t equation = 0;
-        const std::size_t last_column = unknowns - 1;
-        for (std::size_t k = 0; k < segments; ++k) {
-            const auto flow = run(f, p, s.points[k], step_time, true);
-            if (!flow) {
-                return make_error<Solved>(flow.error());
-            }
-            steps += flow->steps;
-            if (steps > kStepBudget * segments) {
-                return make_error<Solved>(MathError::not_converged);
-            }
-            for (std::size_t i = 0; i < n; ++i, ++equation) {
-                for (std::size_t j = 0; j < n; ++j) {
-                    const std::size_t here = k * n + j;
-                    const std::size_t next = here + n;
-                    jacobian[equation][here] = flow->by_start[i][j];
-                    jacobian[equation][next] = i == j ? -1.0 : 0.0;
+                Matrix jacobian = zeros(unknowns, unknowns);
+                Matrix residual = zeros(unknowns, 1);
+                std::size_t equation = 0;
+                const std::size_t last_column = unknowns - 1;
+                for (std::size_t k = 0; k < segments; ++k) {
+                    const auto flow = run(f, p, s.points[k], step_time, true);
+                    if (!flow) {
+                        return make_error<Solved>(flow.error());
+                    }
+                    steps += flow->steps;
+                    if (steps > kStepBudget * segments) {
+                        return make_error<Solved>(MathError::not_converged);
+                    }
+                    for (std::size_t i = 0; i < n; ++i, ++equation) {
+                        for (std::size_t j = 0; j < n; ++j) {
+                            const std::size_t here = k * n + j;
+                            const std::size_t next = here + n;
+                            jacobian[equation][here] = flow->by_start[i][j];
+                            jacobian[equation][next] = i == j ? -1.0 : 0.0;
+                        }
+                        jacobian[equation][last_column] = flow->by_parameter[i];
+                        const std::size_t following = k + 1;
+                        residual[equation][0] = flow->end[i] - s.points[following][i];
+                    }
                 }
-                jacobian[equation][last_column] = flow->by_parameter[i];
-                const std::size_t following = k + 1;
-                residual[equation][0] = flow->end[i] - s.points[following][i];
-            }
-        }
-        const auto boundary = [&](const Matrix& rows, std::size_t point, const Vec& rest, const Vec& shifted) {
-            for (const Vec& u : rows) {
+                const auto boundary = [&](const Matrix& rows, std::size_t point, const Vec& rest, const Vec& shifted) {
+                    for (const Vec& u : rows) {
+                        for (std::size_t j = 0; j < n; ++j) {
+                            const std::size_t column = point * n + j;
+                            jacobian[equation][column] = u[j];
+                            jacobian[equation][last_column] -= u[j] * (shifted[j] - rest[j]) / h;
+                            residual[equation][0] += u[j] * (s.points[point][j] - rest[j]);
+                        }
+                        ++equation;
+                    }
+                };
+                boundary(*stable, 0, s.start, *start_moved);
+                boundary(*unstable, segments, s.end, *end_moved);
                 for (std::size_t j = 0; j < n; ++j) {
-                    const std::size_t column = point * n + j;
-                    jacobian[equation][column] = u[j];
-                    jacobian[equation][last_column] -= u[j] * (shifted[j] - rest[j]) / h;
-                    residual[equation][0] += u[j] * (s.points[point][j] - rest[j]);
+                    const std::size_t column = middle * n + j;
+                    jacobian[equation][column] = direction[j];
+                    residual[equation][0] += direction[j] * (s.points[middle][j] - pin[j]);
                 }
-                ++equation;
+                const auto step = solve(std::move(jacobian), std::move(residual));
+                if (!step) {
+                    return make_error<Solved>(step.error());
+                }
+                double size = std::abs(step->back()[0]) / unit;
+                for (const Vec& v : *step | std::views::take(last_column)) {
+                    size = std::max(size, std::abs(v[0]));
+                }
+                // Far from the solution a full step can throw the points anywhere.
+                const double damping = std::min(1.0, 0.5 / std::max(size, 1e-300));
+                for (std::size_t k = 0; k <= segments; ++k) {
+                    for (std::size_t j = 0; j < n; ++j) {
+                        const std::size_t column = k * n + j;
+                        s.points[k][j] -= damping * (*step)[column][0];
+                    }
+                }
+                s.parameter -= damping * (*step)[last_column][0];
+                if (size <= 1e-9) {
+                    // Staying at the equilibrium also satisfies the equations, for any parameter.
+                    const auto at_rest = [&](const Vec& x) {
+                        Vec d = x;
+                        std::ranges::transform(d, s.start, d.begin(), std::minus{});
+                        return length(d) < 1e-6;
+                    };
+                    return std::ranges::all_of(s.points, at_rest) ? make_error<Solved>(MathError::not_converged)
+                                                                  : Result<Solved>{std::move(s)};
+                }
+                if (!(size < 1e6)) {
+                    break;
+                }
             }
-        };
-        boundary(*stable, 0, s.start, *start_moved);
-        boundary(*unstable, segments, s.end, *end_moved);
-        for (std::size_t j = 0; j < n; ++j) {
-            const std::size_t column = middle * n + j;
-            jacobian[equation][column] = (*direction)[j];
-            residual[equation][0] += (*direction)[j] * (s.points[middle][j] - pin[j]);
-        }
-        const auto step = solve(std::move(jacobian), std::move(residual));
-        if (!step) {
-            return make_error<Solved>(step.error());
-        }
-        double size = std::abs(step->back()[0]) / unit;
-        for (const Vec& v : *step | std::views::take(last_column)) {
-            size = std::max(size, std::abs(v[0]));
-        }
-        // Far from the solution a full step can throw the points anywhere.
-        const double damping = std::min(1.0, 0.5 / std::max(size, 1e-300));
-        for (std::size_t k = 0; k <= segments; ++k) {
-            for (std::size_t j = 0; j < n; ++j) {
-                const std::size_t column = k * n + j;
-                s.points[k][j] -= damping * (*step)[column][0];
-            }
-        }
-        s.parameter -= damping * (*step)[last_column][0];
-        if (size <= 1e-9) {
-            // Staying at the equilibrium also satisfies the equations, for any parameter.
-            const auto at_rest = [&](const Vec& x) {
-                Vec d = x;
-                std::ranges::transform(d, s.start, d.begin(), std::minus{});
-                return length(d) < 1e-6;
-            };
-            return std::ranges::all_of(s.points, at_rest) ? make_error<Solved>(MathError::not_converged)
-                                                          : Result<Solved>{std::move(s)};
-        }
-        if (!(size < 1e6)) {
-            break;
-        }
-    }
-    return make_error<Solved>(MathError::not_converged);
+            return make_error<Solved>(MathError::not_converged);
+        });
+    });
 }
 
 auto shape_ok(const std::vector<Vec>& points, std::size_t n) -> bool {
@@ -589,52 +570,46 @@ auto homoclinic_guess_from_orbit(const SymbolicSystem& system, std::span<const d
     const Vec rest(equilibrium_point.begin(), equilibrium_point.end());
     Field f{system, 0, {}, {}, {}, Vec(n, 1.0)};
     f.program = compiled(f);
-    const auto rate = f.rate(given, p);
-    if (!rate) {
-        return make_error<Out>(rate.error());
-    }
-    // A coordinate that is 0 in both points takes the size it reaches in a part of the period.
-    Vec sizes = *rate;
-    for (std::size_t i = 0; i < n; ++i) {
-        const double known = std::max(std::abs(given[i]), std::abs(rest[i]));
-        sizes[i] = known > 0.0 ? known : sizes[i] * (period / 16.0);
-    }
-    f.scale = scales(n, {sizes});
-    if (!finite(f.scale)) {
-        return make_error<Out>(MathError::overflow);
-    }
-    const Vec target = f.into(rest);
-    const auto away = [&](const Vec& x) {
-        Vec d = x;
-        std::ranges::transform(d, target, d.begin(), std::minus{});
-        return length(d);
-    };
-    // Where on the orbit is it closest to the equilibrium?
-    const double fine = period / 256.0;
-    Vec x = f.into(given);
-    Vec closest = x;
-    for (int k = 0; k < 256; ++k) {
-        const auto next = run(f, p, x, fine, false);
-        if (!next) {
-            return make_error<Out>(next.error());
+    return f.rate(given, p).and_then([&](const auto& rate) -> Result<Out> {
+        // A coordinate that is 0 in both points takes the size it reaches in a part of the period.
+        Vec sizes = rate;
+        for (std::size_t i = 0; i < n; ++i) {
+            const double known = std::max(std::abs(given[i]), std::abs(rest[i]));
+            sizes[i] = known > 0.0 ? known : sizes[i] * (period / 16.0);
         }
-        x = next->end;
-        if (away(x) < away(closest)) {
-            closest = x;
+        f.scale = scales(n, {sizes});
+        if (!finite(f.scale)) {
+            return make_error<Out>(MathError::overflow);
         }
-    }
-    Out out{{closest}, period, rest, rest};
-    for (std::size_t k = 0; k < segments; ++k) {
-        const auto next = run(f, p, out.points.back(), period / static_cast<double>(segments), false);
-        if (!next) {
-            return make_error<Out>(next.error());
-        }
-        out.points.push_back(next->end);
-    }
-    for (Vec& at : out.points) {
-        at = f.out_of(at);
-    }
-    return out;
+        const Vec target = f.into(rest);
+        const auto away = [&](const Vec& x) {
+            Vec d = x;
+            std::ranges::transform(d, target, d.begin(), std::minus{});
+            return length(d);
+        };
+        // Where on the orbit is it closest to the equilibrium?
+        const double fine = period / 256.0;
+        Vec x = f.into(given);
+        Vec closest = x;
+        return try_for_each(std::views::iota(0, 256), [&](int k) -> Result<void> {
+            return run(f, p, x, fine, false).transform([&](const auto& next) {
+                x = next.end;
+                if (away(x) < away(closest)) {
+                    closest = x;
+                }
+            });
+        }).and_then([&]() -> Result<Out> {
+            Out out{{closest}, period, rest, rest};
+            return try_for_each(std::views::iota(0UZ, segments), [&](std::size_t k) -> Result<void> {
+                return run(f, p, out.points.back(), period / static_cast<double>(segments), false).transform([&](const auto& next) { out.points.push_back(next.end); });
+            }).and_then([&]() -> Result<Out> {
+                for (Vec& at : out.points) {
+                    at = f.out_of(at);
+                }
+                return std::move(out);
+            });
+        });
+    });
 }
 
 }  // namespace nimblecas

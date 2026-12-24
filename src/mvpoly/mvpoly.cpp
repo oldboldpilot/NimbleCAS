@@ -3,6 +3,8 @@
 
 module nimblecas.mvpoly;
 
+import nimblecas.railway;
+
 namespace nimblecas {
 namespace {
 
@@ -298,23 +300,20 @@ auto MvPoly::monic() const -> MvPoly {
 
 auto MvPoly::evaluate(const std::unordered_map<std::string, BigRational>& env) const -> Result<BigRational> {
     BigRational sum;
-    for (const auto& t : terms_) {
+    return try_for_each(terms_, [&](const auto& t) -> Result<void> {
         BigRational term_val = t.coeff;
-        for (const auto& [v, e] : t.mon.powers) {
+        return try_for_each(t.mon.powers, [&](const auto& entry) -> Result<void> {
+            const auto& [v, e] = entry;
             auto it = env.find(v);
             if (it == env.end()) {
-                return make_error<BigRational>(MathError::domain_error);
+                return make_error<void>(MathError::domain_error);
             }
             if (e > kMaxMvExponent) {
-                return make_error<BigRational>(MathError::not_implemented);
+                return make_error<void>(MathError::not_implemented);
             }
-            auto p = it->second.pow(static_cast<std::int64_t>(e));
-            if (!p) return make_error<BigRational>(p.error());
-            term_val = term_val.multiply(*p);
-        }
-        sum = sum.add(term_val);
-    }
-    return sum;
+            return it->second.pow(static_cast<std::int64_t>(e)).transform([&](const auto& p) { term_val = term_val.multiply(p); });
+        }).transform([&] { sum = sum.add(term_val); });
+    }).and_then([&]() -> Result<BigRational> { return std::move(sum); });
 }
 
 auto MvPoly::partial_derivative(std::string_view var) const -> MvPoly {
@@ -353,30 +352,28 @@ auto exact_divide(const MvPoly& a, const MvPoly& b) -> Result<MvPoly> {
     std::vector<MvTerm> quot_terms;
     const Monomial& lt_b = b.leading_monomial();
     const BigRational& lc_b = b.leading_coeff();
-    auto inv_lc_b = lc_b.reciprocal();
-    if (!inv_lc_b) {
-        return make_error<MvPoly>(inv_lc_b.error());
-    }
+    return lc_b.reciprocal().and_then([&](const auto& inv_lc_b) -> Result<MvPoly> {
 
-    // Every step removes the leading term, but the steps and the remainder can both be huge.
-    std::size_t work = 0;
-    while (!rem.is_zero()) {
-        work += rem.terms().size() + b.terms().size() + 16;
-        if (work > kMaxMvDivisionWork) {
-            return make_error<MvPoly>(MathError::not_implemented);
+        // Every step removes the leading term, but the steps and the remainder can both be huge.
+        std::size_t work = 0;
+        while (!rem.is_zero()) {
+            work += rem.terms().size() + b.terms().size() + 16;
+            if (work > kMaxMvDivisionWork) {
+                return make_error<MvPoly>(MathError::not_implemented);
+            }
+            const Monomial& lt_r = rem.leading_monomial();
+            auto qm = lt_r.divide_exact(lt_b);
+            if (!qm) {
+                return make_error<MvPoly>(MathError::domain_error);
+            }
+            const BigRational qc = rem.leading_coeff().multiply(inv_lc_b);
+            MvPoly sub_poly = MvPoly::from_terms({MvTerm{*qm, qc}});
+            quot_terms.push_back(MvTerm{std::move(*qm), qc});
+            rem = rem - (sub_poly * b);
         }
-        const Monomial& lt_r = rem.leading_monomial();
-        auto qm = lt_r.divide_exact(lt_b);
-        if (!qm) {
-            return make_error<MvPoly>(MathError::domain_error);
-        }
-        const BigRational qc = rem.leading_coeff().multiply(*inv_lc_b);
-        MvPoly sub_poly = MvPoly::from_terms({MvTerm{*qm, qc}});
-        quot_terms.push_back(MvTerm{std::move(*qm), qc});
-        rem = rem - (sub_poly * b);
-    }
 
-    return MvPoly::from_terms(std::move(quot_terms));
+        return MvPoly::from_terms(std::move(quot_terms));
+    });
 }
 
 namespace {
@@ -444,7 +441,6 @@ auto divides(const MvPoly& a, const MvPoly& b) -> bool {
 
 namespace {
 
-
 [[nodiscard]] auto make_int_primitive(const MvPoly& p) -> MvPoly {
     if (p.is_zero()) return MvPoly::zero();
     BigInt lcm_den = BigInt::from_u64(1);
@@ -499,20 +495,28 @@ namespace {
     -> Result<MvPoly> {
     auto cs = coeffs_in_var(p, var);
     MvPoly c = MvPoly::zero();
-    for (const auto& ci : cs) {
-        if (ci.is_zero()) continue;
-        if (c.is_zero()) {
-            c = make_int_primitive(ci);
-        } else {
-            auto g = mvgcd_impl(c, ci, work);
-            if (!g) return make_error<MvPoly>(g.error());
-            c = *g;
+    return try_find_first(cs, [&](const auto& ci) -> Result<std::optional<MvPoly>> {
+        if (ci.is_zero()) return {};
+        const auto branch = [&]() -> Result<void> {
+            if (c.is_zero()) {
+                c = make_int_primitive(ci);
+            } else {
+                return mvgcd_impl(c, ci, work).transform(assign_to(c));
+            }
+            return {};
+        };
+        return branch().and_then([&]() -> Result<std::optional<MvPoly>> {
+            if (c.is_constant()) {
+                return MvPoly::one();
+            }
+            return {};
+        });
+    }).and_then([&](auto decided) -> Result<MvPoly> {
+        if (decided) {
+            return *std::move(decided);
         }
-        if (c.is_constant()) {
-            return MvPoly::one();
-        }
-    }
-    return c.is_zero() ? MvPoly::one() : c;
+        return c.is_zero() ? MvPoly::one() : c;
+    });
 }
 
 [[nodiscard]] auto pseudo_rem_var(const MvPoly& a, const MvPoly& b, std::string_view var,
@@ -565,44 +569,38 @@ namespace {
         return MvPoly::one();
     }
 
-    auto ca = content_in_var(a, pivot, work);
-    auto cb = content_in_var(b, pivot, work);
-    if (!ca || !cb) return make_error<MvPoly>(!ca ? ca.error() : cb.error());
+    return zip_results(content_in_var(a, pivot, work), content_in_var(b, pivot, work)).and_then(unpacked([&](const auto& ca, const auto& cb) -> Result<MvPoly> {
 
-    auto common_c = mvgcd_impl(*ca, *cb, work);
-    if (!common_c) return make_error<MvPoly>(common_c.error());
+        return mvgcd_impl(ca, cb, work).and_then([&](const auto& common_c) -> Result<MvPoly> {
 
-    auto ppa = exact_divide(a, *ca);
-    auto ppb = exact_divide(b, *cb);
-    if (!ppa || !ppb) return make_error<MvPoly>(!ppa ? ppa.error() : ppb.error());
+            return zip_results(exact_divide(a, ca), exact_divide(b, cb)).and_then(unpacked([&](const auto& ppa, const auto& ppb) -> Result<MvPoly> {
 
-    MvPoly u = make_int_primitive(*ppa);
-    MvPoly v = make_int_primitive(*ppb);
-    if (u.degree_in(pivot) < v.degree_in(pivot)) {
-        std::swap(u, v);
-    }
+                MvPoly u = make_int_primitive(ppa);
+                MvPoly v = make_int_primitive(ppb);
+                if (u.degree_in(pivot) < v.degree_in(pivot)) {
+                    std::swap(u, v);
+                }
 
-    while (!v.is_zero()) {
-        if (v.degree_in(pivot) == 0) {
-            u = MvPoly::one();
-            break;
-        }
-        auto remainder = pseudo_rem_var(u, v, pivot, work);
-        if (!remainder) return remainder;
-        const MvPoly& r = *remainder;
-        if (r.is_zero()) {
-            u = v;
-            break;
-        }
-        auto cr = content_in_var(r, pivot, work);
-        if (!cr) return make_error<MvPoly>(cr.error());
-        auto ppr = exact_divide(r, *cr);
-        if (!ppr) return make_error<MvPoly>(ppr.error());
-        u = std::move(v);
-        v = make_int_primitive(*ppr);
-    }
-
-    return make_int_primitive((*common_c) * u);
+                // Primitive remainders of u and v until v has nothing left to say.
+                return try_repeat([&] { return !v.is_zero(); }, [&]() -> Result<void> {
+                    if (v.degree_in(pivot) == 0) {
+                        u = MvPoly::one();
+                        v = MvPoly::zero();
+                        return {};
+                    }
+                    return pseudo_rem_var(u, v, pivot, work).and_then([&](const MvPoly& r) -> Result<void> {
+                        if (r.is_zero()) {
+                            u = std::exchange(v, MvPoly::zero());
+                            return {};
+                        }
+                        return content_in_var(r, pivot, work).and_then([&](const MvPoly& cr) { return exact_divide(r, cr); }).transform([&](const MvPoly& ppr) {
+                            u = std::exchange(v, make_int_primitive(ppr));
+                        });
+                    });
+                }).transform([&] { return make_int_primitive(common_c * u); });
+            }));
+        });
+    }));
 }
 
 }  // namespace
@@ -617,13 +615,13 @@ auto mvgcd(const MvPoly& a, const MvPoly& b) -> Result<MvPoly> {
     }
 
     std::size_t work = 0;
-    auto g = mvgcd_impl(a, b, work);
-    if (!g) return make_error<MvPoly>(g.error());
-    MvPoly monic_g = g->monic();
-    if (!divides(a, monic_g) || !divides(b, monic_g)) {
-        return make_error<MvPoly>(MathError::domain_error);
-    }
-    return monic_g;
+    return mvgcd_impl(a, b, work).and_then([&](const auto& g) -> Result<MvPoly> {
+        MvPoly monic_g = g.monic();
+        if (!divides(a, monic_g) || !divides(b, monic_g)) {
+            return make_error<MvPoly>(MathError::domain_error);
+        }
+        return std::move(monic_g);
+    });
 }
 
 }  // namespace nimblecas

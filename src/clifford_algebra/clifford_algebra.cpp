@@ -5,6 +5,7 @@ module nimblecas.clifford_algebra;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigint;
 import nimblecas.bigmatrix;
 import nimblecas.bigrational;

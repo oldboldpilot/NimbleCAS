@@ -5,6 +5,7 @@ module nimblecas.complex_expressions;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigrational;
 import nimblecas.ratpoly;
 import nimblecas.symbolic;

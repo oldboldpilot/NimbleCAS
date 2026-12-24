@@ -5,6 +5,7 @@ module nimblecas.optimize;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.parallel;
 import nimblecas.plugin;
 import nimblecas.port.linear_solver;
@@ -404,39 +405,37 @@ auto finite_difference_hessian(const Objective& f, const Gradient& grad,
 auto gradient_descent(const Objective& f, std::span<const double> x0, const Gradient& grad,
                       Options opts)
     -> Result<OptimizeResult> {
-    auto start = validate_start(f, grad, x0);
-    if (!start) {
-        return make_error<OptimizeResult>(start.error());
-    }
-    std::vector<double> x = std::move(*start);
-    const Gradient g_of = effective_gradient(f, grad, opts.fd_step);
+    return validate_start(f, grad, x0).and_then([&](auto start) -> Result<OptimizeResult> {
+        std::vector<double> x = std::move(start);
+        const Gradient g_of = effective_gradient(f, grad, opts.fd_step);
 
-    double fx = f(x);
-    std::vector<double> g = g_of(x);
-    std::size_t iter = 0;
-    for (; iter < opts.max_iterations; ++iter) {
-        const double gnorm = norm2(g);
-        if (gnorm <= opts.grad_tol) {
-            return finish(std::move(x), fx, iter, true, gnorm);
+        double fx = f(x);
+        std::vector<double> g = g_of(x);
+        std::size_t iter = 0;
+        for (; iter < opts.max_iterations; ++iter) {
+            const double gnorm = norm2(g);
+            if (gnorm <= opts.grad_tol) {
+                return finish(std::move(x), fx, iter, true, gnorm);
+            }
+            std::vector<double> p(x.size());
+            for (std::size_t i = 0; i < x.size(); ++i) {
+                p[i] = -g[i];  // steepest descent.
+            }
+            auto ls = armijo_backtracking(f, x, fx, g, p, opts);
+            if (!ls.ok) {
+                return finish(std::move(x), fx, iter, false, gnorm);  // stalled line search.
+            }
+            std::vector<double> step = axpy(ls.x_new, -1.0, x);  // x_new - x.
+            const double snorm = norm2(step);
+            x = std::move(ls.x_new);
+            fx = ls.f_new;
+            g = g_of(x);
+            if (snorm <= opts.step_tol) {
+                return finish(std::move(x), fx, iter + 1, true, norm2(g));
+            }
         }
-        std::vector<double> p(x.size());
-        for (std::size_t i = 0; i < x.size(); ++i) {
-            p[i] = -g[i];  // steepest descent.
-        }
-        auto ls = armijo_backtracking(f, x, fx, g, p, opts);
-        if (!ls.ok) {
-            return finish(std::move(x), fx, iter, false, gnorm);  // stalled line search.
-        }
-        std::vector<double> step = axpy(ls.x_new, -1.0, x);  // x_new - x.
-        const double snorm = norm2(step);
-        x = std::move(ls.x_new);
-        fx = ls.f_new;
-        g = g_of(x);
-        if (snorm <= opts.step_tol) {
-            return finish(std::move(x), fx, iter + 1, true, norm2(g));
-        }
-    }
-    return finish(std::move(x), fx, iter, false, norm2(g));  // max-iter: NOT an error.
+        return finish(std::move(x), fx, iter, false, norm2(g));  // max-iter: NOT an error.
+    });
 }
 
 // --- Newton -----------------------------------------------------------------
@@ -445,46 +444,44 @@ namespace {
 
 auto newton_steps(const ports::ILinearSolver& linear, const Objective& f, std::span<const double> x0, const Gradient& grad,
                   const HessianFn& hess, const Options& opts) -> Result<OptimizeResult> {
-    auto start = validate_start(f, grad, x0);
-    if (!start) {
-        return make_error<OptimizeResult>(start.error());
-    }
-    std::vector<double> x = std::move(*start);
-    const std::size_t n = x.size();
-    const Gradient g_of = effective_gradient(f, grad, opts.fd_step);
+    return validate_start(f, grad, x0).and_then([&](auto start) -> Result<OptimizeResult> {
+        std::vector<double> x = std::move(start);
+        const std::size_t n = x.size();
+        const Gradient g_of = effective_gradient(f, grad, opts.fd_step);
 
-    double fx = f(x);
-    std::vector<double> g = g_of(x);
-    std::size_t iter = 0;
-    for (; iter < opts.max_iterations; ++iter) {
-        const double gnorm = norm2(g);
-        if (gnorm <= opts.grad_tol) {
-            return finish(std::move(x), fx, iter, true, gnorm);
-        }
-        std::vector<double> h = hess ? hess(x)
-                                     : finite_difference_hessian(f, grad, x, opts.fd_step);
-        if (h.size() != n * n || !all_finite(h)) {
-            // Unusable Hessian: fall back to a steepest-descent step this iteration.
-            h.assign(n * n, 0.0);
-            for (std::size_t i = 0; i < n; ++i) {
-                h[i * n + i] = 1.0;
+        double fx = f(x);
+        std::vector<double> g = g_of(x);
+        std::size_t iter = 0;
+        for (; iter < opts.max_iterations; ++iter) {
+            const double gnorm = norm2(g);
+            if (gnorm <= opts.grad_tol) {
+                return finish(std::move(x), fx, iter, true, gnorm);
+            }
+            std::vector<double> h = hess ? hess(x)
+                                         : finite_difference_hessian(f, grad, x, opts.fd_step);
+            if (h.size() != n * n || !all_finite(h)) {
+                // Unusable Hessian: fall back to a steepest-descent step this iteration.
+                h.assign(n * n, 0.0);
+                for (std::size_t i = 0; i < n; ++i) {
+                    h[i * n + i] = 1.0;
+                }
+            }
+            std::vector<double> p = damped_newton_direction(linear, h, g, n);
+            auto ls = armijo_backtracking(f, x, fx, g, p, opts);
+            if (!ls.ok) {
+                return finish(std::move(x), fx, iter, false, gnorm);
+            }
+            std::vector<double> step = axpy(ls.x_new, -1.0, x);
+            const double snorm = norm2(step);
+            x = std::move(ls.x_new);
+            fx = ls.f_new;
+            g = g_of(x);
+            if (snorm <= opts.step_tol) {
+                return finish(std::move(x), fx, iter + 1, true, norm2(g));
             }
         }
-        std::vector<double> p = damped_newton_direction(linear, h, g, n);
-        auto ls = armijo_backtracking(f, x, fx, g, p, opts);
-        if (!ls.ok) {
-            return finish(std::move(x), fx, iter, false, gnorm);
-        }
-        std::vector<double> step = axpy(ls.x_new, -1.0, x);
-        const double snorm = norm2(step);
-        x = std::move(ls.x_new);
-        fx = ls.f_new;
-        g = g_of(x);
-        if (snorm <= opts.step_tol) {
-            return finish(std::move(x), fx, iter + 1, true, norm2(g));
-        }
-    }
-    return finish(std::move(x), fx, iter, false, norm2(g));
+        return finish(std::move(x), fx, iter, false, norm2(g));
+    });
 }
 
 }  // namespace
@@ -499,370 +496,362 @@ auto newton_method(const Objective& f, std::span<const double> x0, const Gradien
 
 auto bfgs(const Objective& f, std::span<const double> x0, const Gradient& grad, Options opts)
     -> Result<OptimizeResult> {
-    auto start = validate_start(f, grad, x0);
-    if (!start) {
-        return make_error<OptimizeResult>(start.error());
-    }
-    std::vector<double> x = std::move(*start);
-    const std::size_t n = x.size();
-    const Gradient g_of = effective_gradient(f, grad, opts.fd_step);
+    return validate_start(f, grad, x0).and_then([&](auto start) -> Result<OptimizeResult> {
+        std::vector<double> x = std::move(start);
+        const std::size_t n = x.size();
+        const Gradient g_of = effective_gradient(f, grad, opts.fd_step);
 
-    // Inverse-Hessian approximation H, initialized to the identity (row-major n*n).
-    std::vector<double> hinv(n * n, 0.0);
-    for (std::size_t i = 0; i < n; ++i) {
-        hinv[i * n + i] = 1.0;
-    }
-
-    double fx = f(x);
-    std::vector<double> g = g_of(x);
-    std::size_t iter = 0;
-    for (; iter < opts.max_iterations; ++iter) {
-        const double gnorm = norm2(g);
-        if (gnorm <= opts.grad_tol) {
-            return finish(std::move(x), fx, iter, true, gnorm);
-        }
-        // p = -H g.
-        std::vector<double> p(n, 0.0);
+        // Inverse-Hessian approximation H, initialized to the identity (row-major n*n).
+        std::vector<double> hinv(n * n, 0.0);
         for (std::size_t i = 0; i < n; ++i) {
-            double acc = 0.0;
-            for (std::size_t j = 0; j < n; ++j) {
-                acc = std::fma(hinv[i * n + j], g[j], acc);
-            }
-            p[i] = -acc;
+            hinv[i * n + i] = 1.0;
         }
-        if (!(dot(g, p) < 0.0)) {
-            // Numerical loss of positive-definiteness: reset to steepest descent.
+
+        double fx = f(x);
+        std::vector<double> g = g_of(x);
+        std::size_t iter = 0;
+        for (; iter < opts.max_iterations; ++iter) {
+            const double gnorm = norm2(g);
+            if (gnorm <= opts.grad_tol) {
+                return finish(std::move(x), fx, iter, true, gnorm);
+            }
+            // p = -H g.
+            std::vector<double> p(n, 0.0);
             for (std::size_t i = 0; i < n; ++i) {
-                p[i] = -g[i];
+                double acc = 0.0;
+                for (std::size_t j = 0; j < n; ++j) {
+                    acc = std::fma(hinv[i * n + j], g[j], acc);
+                }
+                p[i] = -acc;
             }
-        }
-        auto ls = strong_wolfe(f, g_of, x, fx, g, p, opts);
-        if (!ls.ok) {
-            ls = armijo_backtracking(f, x, fx, g, p, opts);  // fall back.
+            if (!(dot(g, p) < 0.0)) {
+                // Numerical loss of positive-definiteness: reset to steepest descent.
+                for (std::size_t i = 0; i < n; ++i) {
+                    p[i] = -g[i];
+                }
+            }
+            auto ls = strong_wolfe(f, g_of, x, fx, g, p, opts);
             if (!ls.ok) {
-                return finish(std::move(x), fx, iter, false, gnorm);
+                ls = armijo_backtracking(f, x, fx, g, p, opts);  // fall back.
+                if (!ls.ok) {
+                    return finish(std::move(x), fx, iter, false, gnorm);
+                }
+                ls.g_new = g_of(ls.x_new);
             }
-            ls.g_new = g_of(ls.x_new);
+            std::vector<double> s = axpy(ls.x_new, -1.0, x);        // s = x_new - x.
+            std::vector<double> y = axpy(ls.g_new, -1.0, g);        // y = g_new - g.
+            x = std::move(ls.x_new);
+            fx = ls.f_new;
+            std::vector<double> g_next = std::move(ls.g_new);
+            const double snorm = norm2(s);
+            bfgs_inverse_update(hinv, s, y, n);  // no-op when curvature s.y <= 0.
+            g = std::move(g_next);
+            if (snorm <= opts.step_tol) {
+                return finish(std::move(x), fx, iter + 1, true, norm2(g));
+            }
         }
-        std::vector<double> s = axpy(ls.x_new, -1.0, x);        // s = x_new - x.
-        std::vector<double> y = axpy(ls.g_new, -1.0, g);        // y = g_new - g.
-        x = std::move(ls.x_new);
-        fx = ls.f_new;
-        std::vector<double> g_next = std::move(ls.g_new);
-        const double snorm = norm2(s);
-        bfgs_inverse_update(hinv, s, y, n);  // no-op when curvature s.y <= 0.
-        g = std::move(g_next);
-        if (snorm <= opts.step_tol) {
-            return finish(std::move(x), fx, iter + 1, true, norm2(g));
-        }
-    }
-    return finish(std::move(x), fx, iter, false, norm2(g));
+        return finish(std::move(x), fx, iter, false, norm2(g));
+    });
 }
 
 // --- L-BFGS -----------------------------------------------------------------
 
 auto l_bfgs(const Objective& f, std::span<const double> x0, const Gradient& grad, Options opts)
     -> Result<OptimizeResult> {
-    auto start = validate_start(f, grad, x0);
-    if (!start) {
-        return make_error<OptimizeResult>(start.error());
-    }
-    std::vector<double> x = std::move(*start);
-    const std::size_t n = x.size();
-    const Gradient g_of = effective_gradient(f, grad, opts.fd_step);
-    const std::size_t mem = std::max<std::size_t>(1, opts.lbfgs_memory);
+    return validate_start(f, grad, x0).and_then([&](auto start) -> Result<OptimizeResult> {
+        std::vector<double> x = std::move(start);
+        const std::size_t n = x.size();
+        const Gradient g_of = effective_gradient(f, grad, opts.fd_step);
+        const std::size_t mem = std::max<std::size_t>(1, opts.lbfgs_memory);
 
-    std::deque<std::vector<double>> s_hist;
-    std::deque<std::vector<double>> y_hist;
-    std::deque<double> rho_hist;
+        std::deque<std::vector<double>> s_hist;
+        std::deque<std::vector<double>> y_hist;
+        std::deque<double> rho_hist;
 
-    double fx = f(x);
-    std::vector<double> g = g_of(x);
-    std::size_t iter = 0;
-    for (; iter < opts.max_iterations; ++iter) {
-        const double gnorm = norm2(g);
-        if (gnorm <= opts.grad_tol) {
-            return finish(std::move(x), fx, iter, true, gnorm);
-        }
-        // Two-loop recursion to compute p = -H_k g.
-        std::vector<double> q = g;
-        const std::size_t k = s_hist.size();
-        std::vector<double> alpha(k, 0.0);
-        for (std::size_t idx = k; idx-- > 0;) {  // newest -> oldest.
-            const double a = rho_hist[idx] * dot(s_hist[idx], q);
-            alpha[idx] = a;
+        double fx = f(x);
+        std::vector<double> g = g_of(x);
+        std::size_t iter = 0;
+        for (; iter < opts.max_iterations; ++iter) {
+            const double gnorm = norm2(g);
+            if (gnorm <= opts.grad_tol) {
+                return finish(std::move(x), fx, iter, true, gnorm);
+            }
+            // Two-loop recursion to compute p = -H_k g.
+            std::vector<double> q = g;
+            const std::size_t k = s_hist.size();
+            std::vector<double> alpha(k, 0.0);
+            for (std::size_t idx = k; idx-- > 0;) {  // newest -> oldest.
+                const double a = rho_hist[idx] * dot(s_hist[idx], q);
+                alpha[idx] = a;
+                for (std::size_t i = 0; i < n; ++i) {
+                    q[i] = std::fma(-a, y_hist[idx][i], q[i]);
+                }
+            }
+            double gamma = 1.0;  // H0 scaling = (s.y)/(y.y) from the most recent pair.
+            if (k > 0) {
+                const double yy = dot(y_hist.back(), y_hist.back());
+                const double sy = dot(s_hist.back(), y_hist.back());
+                if (yy > 0.0) {
+                    gamma = sy / yy;
+                }
+            }
+            std::vector<double> r(n);
             for (std::size_t i = 0; i < n; ++i) {
-                q[i] = std::fma(-a, y_hist[idx][i], q[i]);
+                r[i] = gamma * q[i];
             }
-        }
-        double gamma = 1.0;  // H0 scaling = (s.y)/(y.y) from the most recent pair.
-        if (k > 0) {
-            const double yy = dot(y_hist.back(), y_hist.back());
-            const double sy = dot(s_hist.back(), y_hist.back());
-            if (yy > 0.0) {
-                gamma = sy / yy;
+            for (std::size_t idx = 0; idx < k; ++idx) {  // oldest -> newest.
+                const double beta = rho_hist[idx] * dot(y_hist[idx], r);
+                const double diff = alpha[idx] - beta;
+                for (std::size_t i = 0; i < n; ++i) {
+                    r[i] = std::fma(diff, s_hist[idx][i], r[i]);
+                }
             }
-        }
-        std::vector<double> r(n);
-        for (std::size_t i = 0; i < n; ++i) {
-            r[i] = gamma * q[i];
-        }
-        for (std::size_t idx = 0; idx < k; ++idx) {  // oldest -> newest.
-            const double beta = rho_hist[idx] * dot(y_hist[idx], r);
-            const double diff = alpha[idx] - beta;
+            std::vector<double> p(n);
             for (std::size_t i = 0; i < n; ++i) {
-                r[i] = std::fma(diff, s_hist[idx][i], r[i]);
+                p[i] = -r[i];
             }
-        }
-        std::vector<double> p(n);
-        for (std::size_t i = 0; i < n; ++i) {
-            p[i] = -r[i];
-        }
-        if (!(dot(g, p) < 0.0)) {
-            for (std::size_t i = 0; i < n; ++i) {
-                p[i] = -g[i];  // safeguard.
+            if (!(dot(g, p) < 0.0)) {
+                for (std::size_t i = 0; i < n; ++i) {
+                    p[i] = -g[i];  // safeguard.
+                }
             }
-        }
-        auto ls = strong_wolfe(f, g_of, x, fx, g, p, opts);
-        if (!ls.ok) {
-            ls = armijo_backtracking(f, x, fx, g, p, opts);
+            auto ls = strong_wolfe(f, g_of, x, fx, g, p, opts);
             if (!ls.ok) {
-                return finish(std::move(x), fx, iter, false, gnorm);
+                ls = armijo_backtracking(f, x, fx, g, p, opts);
+                if (!ls.ok) {
+                    return finish(std::move(x), fx, iter, false, gnorm);
+                }
+                ls.g_new = g_of(ls.x_new);
             }
-            ls.g_new = g_of(ls.x_new);
-        }
-        std::vector<double> s = axpy(ls.x_new, -1.0, x);
-        std::vector<double> y = axpy(ls.g_new, -1.0, g);
-        const double sy = dot(s, y);
-        const double snorm = norm2(s);
-        x = std::move(ls.x_new);
-        fx = ls.f_new;
-        std::vector<double> g_next = std::move(ls.g_new);
+            std::vector<double> s = axpy(ls.x_new, -1.0, x);
+            std::vector<double> y = axpy(ls.g_new, -1.0, g);
+            const double sy = dot(s, y);
+            const double snorm = norm2(s);
+            x = std::move(ls.x_new);
+            fx = ls.f_new;
+            std::vector<double> g_next = std::move(ls.g_new);
 
-        if (sy > 1e-12 * std::max(1.0, norm2(s) * norm2(y))) {
-            if (s_hist.size() == mem) {
-                s_hist.pop_front();
-                y_hist.pop_front();
-                rho_hist.pop_front();
+            if (sy > 1e-12 * std::max(1.0, norm2(s) * norm2(y))) {
+                if (s_hist.size() == mem) {
+                    s_hist.pop_front();
+                    y_hist.pop_front();
+                    rho_hist.pop_front();
+                }
+                rho_hist.push_back(1.0 / sy);
+                s_hist.push_back(std::move(s));
+                y_hist.push_back(std::move(y));
             }
-            rho_hist.push_back(1.0 / sy);
-            s_hist.push_back(std::move(s));
-            y_hist.push_back(std::move(y));
+            g = std::move(g_next);
+            if (snorm <= opts.step_tol) {
+                return finish(std::move(x), fx, iter + 1, true, norm2(g));
+            }
         }
-        g = std::move(g_next);
-        if (snorm <= opts.step_tol) {
-            return finish(std::move(x), fx, iter + 1, true, norm2(g));
-        }
-    }
-    return finish(std::move(x), fx, iter, false, norm2(g));
+        return finish(std::move(x), fx, iter, false, norm2(g));
+    });
 }
 
 // --- nonlinear conjugate gradient -------------------------------------------
 
 auto conjugate_gradient(const Objective& f, std::span<const double> x0, const Gradient& grad,
                         CGVariant variant, Options opts) -> Result<OptimizeResult> {
-    auto start = validate_start(f, grad, x0);
-    if (!start) {
-        return make_error<OptimizeResult>(start.error());
-    }
-    std::vector<double> x = std::move(*start);
-    const std::size_t n = x.size();
-    const Gradient g_of = effective_gradient(f, grad, opts.fd_step);
+    return validate_start(f, grad, x0).and_then([&](auto start) -> Result<OptimizeResult> {
+        std::vector<double> x = std::move(start);
+        const std::size_t n = x.size();
+        const Gradient g_of = effective_gradient(f, grad, opts.fd_step);
 
-    double fx = f(x);
-    std::vector<double> g = g_of(x);
-    std::vector<double> d(n);
-    for (std::size_t i = 0; i < n; ++i) {
-        d[i] = -g[i];  // first direction: steepest descent.
-    }
-    std::size_t iter = 0;
-    for (; iter < opts.max_iterations; ++iter) {
-        const double gnorm = norm2(g);
-        if (gnorm <= opts.grad_tol) {
-            return finish(std::move(x), fx, iter, true, gnorm);
-        }
-        auto ls = strong_wolfe(f, g_of, x, fx, g, d, opts);
-        if (!ls.ok) {
-            // Restart along steepest descent and retry once.
-            for (std::size_t i = 0; i < n; ++i) {
-                d[i] = -g[i];
-            }
-            ls = strong_wolfe(f, g_of, x, fx, g, d, opts);
-            if (!ls.ok) {
-                ls = armijo_backtracking(f, x, fx, g, d, opts);
-                if (!ls.ok) {
-                    return finish(std::move(x), fx, iter, false, gnorm);
-                }
-                ls.g_new = g_of(ls.x_new);
-            }
-        }
-        std::vector<double> s = axpy(ls.x_new, -1.0, x);
-        const double snorm = norm2(s);
-        std::vector<double> g_new = std::move(ls.g_new);
-        x = std::move(ls.x_new);
-        fx = ls.f_new;
-
-        const double gg_old = dot(g, g);
-        double beta = 0.0;
-        if (gg_old > 0.0) {
-            if (variant == CGVariant::fletcher_reeves) {
-                beta = dot(g_new, g_new) / gg_old;
-            } else {
-                std::vector<double> yk = axpy(g_new, -1.0, g);  // g_new - g.
-                beta = std::max(0.0, dot(g_new, yk) / gg_old);  // PR+ (>= 0).
-            }
-        }
+        double fx = f(x);
+        std::vector<double> g = g_of(x);
+        std::vector<double> d(n);
         for (std::size_t i = 0; i < n; ++i) {
-            d[i] = std::fma(beta, d[i], -g_new[i]);  // d = -g_new + beta d.
+            d[i] = -g[i];  // first direction: steepest descent.
         }
-        g = std::move(g_new);
-        // Restart every n steps, or whenever d is not a descent direction.
-        if ((iter + 1) % n == 0 || !(dot(g, d) < 0.0)) {
+        std::size_t iter = 0;
+        for (; iter < opts.max_iterations; ++iter) {
+            const double gnorm = norm2(g);
+            if (gnorm <= opts.grad_tol) {
+                return finish(std::move(x), fx, iter, true, gnorm);
+            }
+            auto ls = strong_wolfe(f, g_of, x, fx, g, d, opts);
+            if (!ls.ok) {
+                // Restart along steepest descent and retry once.
+                for (std::size_t i = 0; i < n; ++i) {
+                    d[i] = -g[i];
+                }
+                ls = strong_wolfe(f, g_of, x, fx, g, d, opts);
+                if (!ls.ok) {
+                    ls = armijo_backtracking(f, x, fx, g, d, opts);
+                    if (!ls.ok) {
+                        return finish(std::move(x), fx, iter, false, gnorm);
+                    }
+                    ls.g_new = g_of(ls.x_new);
+                }
+            }
+            std::vector<double> s = axpy(ls.x_new, -1.0, x);
+            const double snorm = norm2(s);
+            std::vector<double> g_new = std::move(ls.g_new);
+            x = std::move(ls.x_new);
+            fx = ls.f_new;
+
+            const double gg_old = dot(g, g);
+            double beta = 0.0;
+            if (gg_old > 0.0) {
+                if (variant == CGVariant::fletcher_reeves) {
+                    beta = dot(g_new, g_new) / gg_old;
+                } else {
+                    std::vector<double> yk = axpy(g_new, -1.0, g);  // g_new - g.
+                    beta = std::max(0.0, dot(g_new, yk) / gg_old);  // PR+ (>= 0).
+                }
+            }
             for (std::size_t i = 0; i < n; ++i) {
-                d[i] = -g[i];
+                d[i] = std::fma(beta, d[i], -g_new[i]);  // d = -g_new + beta d.
+            }
+            g = std::move(g_new);
+            // Restart every n steps, or whenever d is not a descent direction.
+            if ((iter + 1) % n == 0 || !(dot(g, d) < 0.0)) {
+                for (std::size_t i = 0; i < n; ++i) {
+                    d[i] = -g[i];
+                }
+            }
+            if (snorm <= opts.step_tol) {
+                return finish(std::move(x), fx, iter + 1, true, norm2(g));
             }
         }
-        if (snorm <= opts.step_tol) {
-            return finish(std::move(x), fx, iter + 1, true, norm2(g));
-        }
-    }
-    return finish(std::move(x), fx, iter, false, norm2(g));
+        return finish(std::move(x), fx, iter, false, norm2(g));
+    });
 }
 
 // --- Nelder-Mead (derivative-free) ------------------------------------------
 
 auto nelder_mead(Objective f, std::span<const double> x0, Options opts)
     -> Result<OptimizeResult> {
-    auto start = validate_start(f, std::nullopt, x0);
-    if (!start) {
-        return make_error<OptimizeResult>(start.error());
-    }
-    const std::vector<double> x_start = std::move(*start);
-    const std::size_t n = x_start.size();
+    return validate_start(f, std::nullopt, x0).and_then([&](auto start) -> Result<OptimizeResult> {
+        const std::vector<double> x_start = std::move(start);
+        const std::size_t n = x_start.size();
 
-    // Objective wrapper: non-finite values become +inf so they sort as "worst".
-    const auto eval = [&](std::span<const double> v) -> double {
-        const double val = f(v);
-        return std::isfinite(val) ? val : std::numeric_limits<double>::infinity();
-    };
+        // Objective wrapper: non-finite values become +inf so they sort as "worst".
+        const auto eval = [&](std::span<const double> v) -> double {
+            const double val = f(v);
+            return std::isfinite(val) ? val : std::numeric_limits<double>::infinity();
+        };
 
-    // Seed an (n+1)-vertex simplex: x0 plus one per-axis perturbation.
-    std::vector<std::vector<double>> verts;
-    verts.reserve(n + 1);
-    std::vector<double> fval;
-    fval.reserve(n + 1);
-    verts.push_back(x_start);
-    fval.push_back(eval(x_start));
-    for (std::size_t i = 0; i < n; ++i) {
-        std::vector<double> v = x_start;
-        const double delta = (v[i] != 0.0) ? 0.05 * v[i] : 0.00025;  // standard NM seeding.
-        v[i] += delta;
-        fval.push_back(eval(v));
-        verts.push_back(std::move(v));
-    }
-
-    const auto order = [&] -> std::vector<std::size_t> {
-        std::vector<std::size_t> idx(n + 1);
-        std::iota(idx.begin(), idx.end(), std::size_t{0});
-        std::ranges::sort(idx, [&](std::size_t a, std::size_t b) { return fval[a] < fval[b]; });
-        return idx;
-    };
-
-    std::size_t iter = 0;
-    bool converged = false;
-    for (; iter < opts.max_iterations; ++iter) {
-        std::vector<std::size_t> idx = order();
-        const std::size_t best = idx.front();
-        const std::size_t worst = idx.back();
-        const std::size_t second_worst = idx[idx.size() - 2];
-
-        // Convergence: relative spread of objective values across the simplex.
-        const double fb = fval[best];
-        const double fw = fval[worst];
-        const double spread = std::abs(fw - fb) /
-                              (0.5 * (std::abs(fw) + std::abs(fb)) + 1e-300);
-        if (spread <= opts.grad_tol) {
-            converged = true;
-            break;
+        // Seed an (n+1)-vertex simplex: x0 plus one per-axis perturbation.
+        std::vector<std::vector<double>> verts;
+        verts.reserve(n + 1);
+        std::vector<double> fval;
+        fval.reserve(n + 1);
+        verts.push_back(x_start);
+        fval.push_back(eval(x_start));
+        for (std::size_t i = 0; i < n; ++i) {
+            std::vector<double> v = x_start;
+            const double delta = (v[i] != 0.0) ? 0.05 * v[i] : 0.00025;  // standard NM seeding.
+            v[i] += delta;
+            fval.push_back(eval(v));
+            verts.push_back(std::move(v));
         }
 
-        // Centroid of all vertices except the worst.
-        std::vector<double> centroid(n, 0.0);
-        for (std::size_t v = 0; v < n + 1; ++v) {
-            if (v == worst) {
-                continue;
+        const auto order = [&] -> std::vector<std::size_t> {
+            std::vector<std::size_t> idx(n + 1);
+            std::iota(idx.begin(), idx.end(), std::size_t{0});
+            std::ranges::sort(idx, [&](std::size_t a, std::size_t b) { return fval[a] < fval[b]; });
+            return std::move(idx);
+        };
+
+        std::size_t iter = 0;
+        bool converged = false;
+        for (; iter < opts.max_iterations; ++iter) {
+            std::vector<std::size_t> idx = order();
+            const std::size_t best = idx.front();
+            const std::size_t worst = idx.back();
+            const std::size_t second_worst = idx[idx.size() - 2];
+
+            // Convergence: relative spread of objective values across the simplex.
+            const double fb = fval[best];
+            const double fw = fval[worst];
+            const double spread = std::abs(fw - fb) /
+                                  (0.5 * (std::abs(fw) + std::abs(fb)) + 1e-300);
+            if (spread <= opts.grad_tol) {
+                converged = true;
+                break;
+            }
+
+            // Centroid of all vertices except the worst.
+            std::vector<double> centroid(n, 0.0);
+            for (std::size_t v = 0; v < n + 1; ++v) {
+                if (v == worst) {
+                    continue;
+                }
+                for (std::size_t i = 0; i < n; ++i) {
+                    centroid[i] += verts[v][i];
+                }
             }
             for (std::size_t i = 0; i < n; ++i) {
-                centroid[i] += verts[v][i];
+                centroid[i] /= static_cast<double>(n);
             }
-        }
-        for (std::size_t i = 0; i < n; ++i) {
-            centroid[i] /= static_cast<double>(n);
-        }
 
-        // Reflection: xr = centroid + alpha (centroid - worst).
-        std::vector<double> dir = axpy(centroid, -1.0, verts[worst]);  // centroid - worst.
-        std::vector<double> xr = axpy(centroid, opts.nm_reflect, dir);
-        const double fr = eval(xr);
+            // Reflection: xr = centroid + alpha (centroid - worst).
+            std::vector<double> dir = axpy(centroid, -1.0, verts[worst]);  // centroid - worst.
+            std::vector<double> xr = axpy(centroid, opts.nm_reflect, dir);
+            const double fr = eval(xr);
 
-        if (fr < fval[best]) {
-            // Expansion.
-            std::vector<double> xe = axpy(centroid, opts.nm_expand, dir);
-            const double fe = eval(xe);
-            if (fe < fr) {
-                verts[worst] = std::move(xe);
-                fval[worst] = fe;
-            } else {
+            if (fr < fval[best]) {
+                // Expansion.
+                std::vector<double> xe = axpy(centroid, opts.nm_expand, dir);
+                const double fe = eval(xe);
+                if (fe < fr) {
+                    verts[worst] = std::move(xe);
+                    fval[worst] = fe;
+                } else {
+                    verts[worst] = std::move(xr);
+                    fval[worst] = fr;
+                }
+            } else if (fr < fval[second_worst]) {
                 verts[worst] = std::move(xr);
                 fval[worst] = fr;
-            }
-        } else if (fr < fval[second_worst]) {
-            verts[worst] = std::move(xr);
-            fval[worst] = fr;
-        } else {
-            // Contraction.
-            bool accept = false;
-            std::vector<double> xc;
-            double fc = 0.0;
-            if (fr < fval[worst]) {
-                // Outside contraction toward the reflected point.
-                xc = axpy(centroid, opts.nm_contract, dir);
-                fc = eval(xc);
-                accept = fc <= fr;
             } else {
-                // Inside contraction toward the worst vertex.
-                std::vector<double> inward = axpy(verts[worst], -1.0, centroid);  // worst-cent.
-                xc = axpy(centroid, opts.nm_contract, inward);
-                fc = eval(xc);
-                accept = fc < fval[worst];
-            }
-            if (accept) {
-                verts[worst] = std::move(xc);
-                fval[worst] = fc;
-            } else {
-                // Shrink every vertex toward the best.
-                for (std::size_t v = 0; v < n + 1; ++v) {
-                    if (v == best) {
-                        continue;
+                // Contraction.
+                bool accept = false;
+                std::vector<double> xc;
+                double fc = 0.0;
+                if (fr < fval[worst]) {
+                    // Outside contraction toward the reflected point.
+                    xc = axpy(centroid, opts.nm_contract, dir);
+                    fc = eval(xc);
+                    accept = fc <= fr;
+                } else {
+                    // Inside contraction toward the worst vertex.
+                    std::vector<double> inward = axpy(verts[worst], -1.0, centroid);  // worst-cent.
+                    xc = axpy(centroid, opts.nm_contract, inward);
+                    fc = eval(xc);
+                    accept = fc < fval[worst];
+                }
+                if (accept) {
+                    verts[worst] = std::move(xc);
+                    fval[worst] = fc;
+                } else {
+                    // Shrink every vertex toward the best.
+                    for (std::size_t v = 0; v < n + 1; ++v) {
+                        if (v == best) {
+                            continue;
+                        }
+                        for (std::size_t i = 0; i < n; ++i) {
+                            verts[v][i] = verts[best][i] +
+                                          opts.nm_shrink * (verts[v][i] - verts[best][i]);
+                        }
+                        fval[v] = eval(verts[v]);
                     }
-                    for (std::size_t i = 0; i < n; ++i) {
-                        verts[v][i] = verts[best][i] +
-                                      opts.nm_shrink * (verts[v][i] - verts[best][i]);
-                    }
-                    fval[v] = eval(verts[v]);
                 }
             }
         }
-    }
 
-    // Return the best vertex. grad_norm is reported 0 (derivative-free).
-    std::vector<std::size_t> idx = order();
-    const std::size_t best = idx.front();
-    double best_f = fval[best];
-    if (!std::isfinite(best_f)) {
-        best_f = f(verts[best]);  // re-evaluate to report the true (finite) value if any.
-    }
-    return finish(std::move(verts[best]), best_f, iter, converged, 0.0);
+        // Return the best vertex. grad_norm is reported 0 (derivative-free).
+        std::vector<std::size_t> idx = order();
+        const std::size_t best = idx.front();
+        double best_f = fval[best];
+        if (!std::isfinite(best_f)) {
+            best_f = f(verts[best]);  // re-evaluate to report the true (finite) value if any.
+        }
+        return finish(std::move(verts[best]), best_f, iter, converged, 0.0);
+    });
 }
 
 // --- implicit filtering (Kelley; derivative-free, noise-aware) ---------------
@@ -870,131 +859,129 @@ auto nelder_mead(Objective f, std::span<const double> x0, Options opts)
 auto implicit_filtering(const Objective& f, std::span<const double> x0, std::span<const double> lo,
                         std::span<const double> hi, Options opts) -> Result<OptimizeResult> {
     // Validate x0 and the objective at x0.
-    auto start = validate_start(f, std::nullopt, x0);
-    if (!start) {
-        return make_error<OptimizeResult>(start.error());
-    }
-    const std::size_t n = x0.size();
+    return validate_start(f, std::nullopt, x0).and_then([&](const auto& start) -> Result<OptimizeResult> {
+        const std::size_t n = x0.size();
 
-    // Validate optional bounds: both present with matching length and lo <= hi, or both
-    // absent. A partial or ragged or inverted box is a domain_error.
-    const bool bounded = !lo.empty() || !hi.empty();
-    if (bounded) {
-        if (lo.size() != n || hi.size() != n || !all_finite(lo) || !all_finite(hi)) {
-            return make_error<OptimizeResult>(MathError::domain_error);
-        }
-        for (std::size_t i = 0; i < n; ++i) {
-            if (lo[i] > hi[i]) {
+        // Validate optional bounds: both present with matching length and lo <= hi, or both
+        // absent. A partial or ragged or inverted box is a domain_error.
+        const bool bounded = !lo.empty() || !hi.empty();
+        if (bounded) {
+            if (lo.size() != n || hi.size() != n || !all_finite(lo) || !all_finite(hi)) {
                 return make_error<OptimizeResult>(MathError::domain_error);
             }
-        }
-    }
-
-    std::vector<double> x = project(*start, lo, hi);  // start feasible.
-    double fx = f(x);
-    if (!std::isfinite(fx)) {
-        return make_error<OptimizeResult>(MathError::domain_error);
-    }
-
-    // Inverse-Hessian approximation, reset to identity at each scale change.
-    std::vector<double> hinv(n * n, 0.0);
-    const auto reset_hinv = [&] {
-        std::ranges::fill(hinv, 0.0);
-        for (std::size_t i = 0; i < n; ++i) {
-            hinv[i * n + i] = 1.0;
-        }
-    };
-    reset_hinv();
-
-    const double h_min = std::max(opts.imf_h_min, 0.0);
-    double h = std::max(opts.imf_h0, h_min);
-    bool converged = false;
-    std::size_t iter = 0;
-
-    while (iter < opts.max_iterations) {
-        std::vector<double> g = simplex_gradient(f, x, h, lo, hi);
-        const double crit = projected_grad_norm(x, g, lo, hi);
-        if (crit <= opts.grad_tol) {
-            if (h <= h_min) {
-                converged = true;
-                break;              // stationary at the finest scale.
-            }
-            h *= 0.5;               // refine: shrink the scale and reset the model.
-            reset_hinv();
-            ++iter;                 // count refinements against the hard max_iterations cap
-            if (!std::isfinite(h)) {
-                break;              // degenerate scale (e.g. non-finite imf_h0) -> stop safely
-            }
-            continue;
-        }
-
-        // Quasi-Newton direction p = -H g, with a steepest-descent safeguard.
-        std::vector<double> p(n, 0.0);
-        for (std::size_t i = 0; i < n; ++i) {
-            double acc = 0.0;
-            for (std::size_t j = 0; j < n; ++j) {
-                acc = std::fma(hinv[i * n + j], g[j], acc);
-            }
-            p[i] = -acc;
-        }
-        if (!(dot(g, p) < 0.0)) {
             for (std::size_t i = 0; i < n; ++i) {
-                p[i] = -g[i];
+                if (lo[i] > hi[i]) {
+                    return make_error<OptimizeResult>(MathError::domain_error);
+                }
             }
         }
 
-        // Projected Armijo line search. The step actually taken is proj(x+alpha p), so
-        // sufficient decrease is measured against the model along that projected step:
-        //   f(x_trial) < f(x) + c1 * (g . (x_trial - x)).
-        // The strict inequality + the scale-h simplex gradient is the noise filter: a
-        // step is accepted only when it beats the decrease the scale-h model predicts.
-        bool productive = false;
-        double alpha = 1.0;
-        std::vector<double> x_trial;
-        double f_trial = 0.0;
-        std::vector<double> trial_step;
-        for (std::size_t k = 0; k < opts.max_line_search; ++k) {
-            std::vector<double> cand = project(axpy(x, alpha, p), lo, hi);
-            const double fc = f(cand);
-            std::vector<double> step = axpy(cand, -1.0, x);  // proj(x+ap) - x.
-            if (std::isfinite(fc) && fc < std::fma(opts.armijo_c1, dot(g, step), fx)) {
-                productive = true;
-                x_trial = std::move(cand);
-                f_trial = fc;
-                trial_step = std::move(step);
+        std::vector<double> x = project(start, lo, hi);  // start feasible.
+        double fx = f(x);
+        if (!std::isfinite(fx)) {
+            return make_error<OptimizeResult>(MathError::domain_error);
+        }
+
+        // Inverse-Hessian approximation, reset to identity at each scale change.
+        std::vector<double> hinv(n * n, 0.0);
+        const auto reset_hinv = [&] {
+            std::ranges::fill(hinv, 0.0);
+            for (std::size_t i = 0; i < n; ++i) {
+                hinv[i * n + i] = 1.0;
+            }
+        };
+        reset_hinv();
+
+        const double h_min = std::max(opts.imf_h_min, 0.0);
+        double h = std::max(opts.imf_h0, h_min);
+        bool converged = false;
+        std::size_t iter = 0;
+
+        while (iter < opts.max_iterations) {
+            std::vector<double> g = simplex_gradient(f, x, h, lo, hi);
+            const double crit = projected_grad_norm(x, g, lo, hi);
+            if (crit <= opts.grad_tol) {
+                if (h <= h_min) {
+                    converged = true;
+                    break;              // stationary at the finest scale.
+                }
+                h *= 0.5;               // refine: shrink the scale and reset the model.
+                reset_hinv();
+                ++iter;                 // count refinements against the hard max_iterations cap
+                if (!std::isfinite(h)) {
+                    break;              // degenerate scale (e.g. non-finite imf_h0) -> stop safely
+                }
+                continue;
+            }
+
+            // Quasi-Newton direction p = -H g, with a steepest-descent safeguard.
+            std::vector<double> p(n, 0.0);
+            for (std::size_t i = 0; i < n; ++i) {
+                double acc = 0.0;
+                for (std::size_t j = 0; j < n; ++j) {
+                    acc = std::fma(hinv[i * n + j], g[j], acc);
+                }
+                p[i] = -acc;
+            }
+            if (!(dot(g, p) < 0.0)) {
+                for (std::size_t i = 0; i < n; ++i) {
+                    p[i] = -g[i];
+                }
+            }
+
+            // Projected Armijo line search. The step actually taken is proj(x+alpha p), so
+            // sufficient decrease is measured against the model along that projected step:
+            //   f(x_trial) < f(x) + c1 * (g . (x_trial - x)).
+            // The strict inequality + the scale-h simplex gradient is the noise filter: a
+            // step is accepted only when it beats the decrease the scale-h model predicts.
+            bool productive = false;
+            double alpha = 1.0;
+            std::vector<double> x_trial;
+            double f_trial = 0.0;
+            std::vector<double> trial_step;
+            for (std::size_t k = 0; k < opts.max_line_search; ++k) {
+                std::vector<double> cand = project(axpy(x, alpha, p), lo, hi);
+                const double fc = f(cand);
+                std::vector<double> step = axpy(cand, -1.0, x);  // proj(x+ap) - x.
+                if (std::isfinite(fc) && fc < std::fma(opts.armijo_c1, dot(g, step), fx)) {
+                    productive = true;
+                    x_trial = std::move(cand);
+                    f_trial = fc;
+                    trial_step = std::move(step);
+                    break;
+                }
+                alpha *= opts.backtrack_rho;
+            }
+
+            if (!productive) {
+                // Stencil failure: no productive step at this scale.
+                if (h <= h_min) {
+                    break;              // exhausted the schedule; converged stays false.
+                }
+                h *= 0.5;
+                reset_hinv();
+                ++iter;
+                continue;
+            }
+
+            // Accept the step; update the BFGS model with a same-scale gradient at x_trial.
+            std::vector<double> g_new = simplex_gradient(f, x_trial, h, lo, hi);
+            std::vector<double> y = axpy(g_new, -1.0, g);  // y = g_new - g.
+            const double snorm = norm2(trial_step);
+            bfgs_inverse_update(hinv, trial_step, y, n);
+            x = std::move(x_trial);
+            fx = f_trial;
+            ++iter;
+            if (snorm <= opts.step_tol) {
+                converged = true;
                 break;
             }
-            alpha *= opts.backtrack_rho;
         }
 
-        if (!productive) {
-            // Stencil failure: no productive step at this scale.
-            if (h <= h_min) {
-                break;              // exhausted the schedule; converged stays false.
-            }
-            h *= 0.5;
-            reset_hinv();
-            ++iter;
-            continue;
-        }
-
-        // Accept the step; update the BFGS model with a same-scale gradient at x_trial.
-        std::vector<double> g_new = simplex_gradient(f, x_trial, h, lo, hi);
-        std::vector<double> y = axpy(g_new, -1.0, g);  // y = g_new - g.
-        const double snorm = norm2(trial_step);
-        bfgs_inverse_update(hinv, trial_step, y, n);
-        x = std::move(x_trial);
-        fx = f_trial;
-        ++iter;
-        if (snorm <= opts.step_tol) {
-            converged = true;
-            break;
-        }
-    }
-
-    const double final_crit =
-        projected_grad_norm(x, simplex_gradient(f, x, std::max(h, h_min), lo, hi), lo, hi);
-    return finish(std::move(x), fx, iter, converged, final_crit);
+        const double final_crit =
+            projected_grad_norm(x, simplex_gradient(f, x, std::max(h, h_min), lo, hi), lo, hi);
+        return finish(std::move(x), fx, iter, converged, final_crit);
+    });
 }
 
 // --- univariate (1-D) minimizers --------------------------------------------
@@ -1178,23 +1165,29 @@ namespace {
     std::size_t succeeded = 0;
     bool saw_error = false;
     MathError first_error = MathError::domain_error;
-    for (std::size_t j = 0; j < results.size(); ++j) {
-        if (results[j].has_value()) {
-            ++succeeded;
-            if (!best_slot.has_value() ||
-                better_candidate(results[j]->fx, global_index[j], results[*best_slot]->fx,
-                                 global_index[*best_slot])) {
-                best_slot = j;
+    return try_for_each(std::views::iota(0UZ, results.size()), [&](std::size_t j) -> Result<void> {
+        const auto branch = [&]() -> Result<void> {
+            if (results[j].has_value()) {
+                ++succeeded;
+                if (!best_slot.has_value() ||
+                    better_candidate(results[j]->fx, global_index[j], results[*best_slot]->fx,
+                                     global_index[*best_slot])) {
+                    best_slot = j;
+                }
+            } else if (!saw_error) {
+                saw_error = true;
+                first_error = results[j].error();
+                return {};
             }
-        } else if (!saw_error) {
-            saw_error = true;
-            first_error = results[j].error();
+            return {};
+        };
+        return branch();
+    }).and_then([&]() -> Result<MultistartResult> {
+        if (!best_slot.has_value()) {
+            return make_error<MultistartResult>(saw_error ? first_error : MathError::domain_error);
         }
-    }
-    if (!best_slot.has_value()) {
-        return make_error<MultistartResult>(saw_error ? first_error : MathError::domain_error);
-    }
-    return MultistartResult{std::move(*results[*best_slot]), global_index[*best_slot], succeeded};
+        return MultistartResult{std::move(*results[*best_slot]), global_index[*best_slot], succeeded};
+    });
 }
 
 }  // namespace

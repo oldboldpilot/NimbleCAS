@@ -18,6 +18,9 @@ using nimblecas::testing::TestSuite;
 
 namespace {
 
+// The fallback is no right answer, so a check that meets it fails.
+auto expr_ratio(std::int64_t n, std::int64_t d) -> Expr { return Expr::rational(n, d).value_or(Expr::symbol("missing")); }
+
 auto intg(std::int64_t n) -> Expr { return Expr::integer(n); }
 auto powi(const Expr& base, std::int64_t exp) -> Expr {
     return Expr::power(base, Expr::integer(exp));
@@ -130,7 +133,7 @@ auto main() -> int {
                   // Regression: sqrt(x) at 0 folds to 0 by substitution, but 0 is the
                   // boundary of sqrt's domain (undefined for x<0), so the two-sided /
                   // left limit does not exist -> honest error, never the value 0.
-                  const auto sqrt_x = Expr::power(x, Expr::rational(1, 2).value());
+                  const auto sqrt_x = Expr::power(x, expr_ratio(1, 2));
                   auto res = limit(sqrt_x, "x", intg(0));
                   t.expect(!res.has_value(),
                            std::format("lim x->0 sqrt(x): must not return a value, got {}",

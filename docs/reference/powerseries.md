@@ -2,7 +2,7 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/powerseries/powerseries.cppm`
+Source: `src/powerseries/powerseries.cppm`, `src/powerseries/powerseries.cpp`
 
 Truncated formal power series over the rationals — elements of the ring
 `Q[[x]] / (x^N)` (ROADMAP §7.4/7.5 dependency). A `PowerSeries` retains a fixed

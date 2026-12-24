@@ -5,6 +5,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigpowerseries;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
@@ -25,9 +26,13 @@ auto list(std::initializer_list<std::int64_t> values) -> MomentList {
 }
 
 auto partitions(TestContext& t) -> void {
-    const auto four = noncrossing_partitions(4).value();
-    t.expect(four.size() == 14 && std::ranges::find(four, SetPartition{{0, 2}, {1, 3}}) == four.end(), "14 of the 15 partitions of 4 points");
-    t.expect(noncrossing_partitions(0)->size() == 1 && noncrossing_partitions(8)->size() == 1430, "Catalan");
+    t.with(noncrossing_partitions(4), "noncrossing_partitions gives a value", [&](const auto& four) {
+        t.expect(four.size() == 14 && std::ranges::find(four, SetPartition{{0, 2}, {1, 3}}) == four.end(), "14 of the 15 partitions of 4 points");
+    });
+    t.expect_that(zip_results(noncrossing_partitions(0), noncrossing_partitions(8)), [&](const auto& made) {
+        const auto& [first, second] = made;
+        return first.size() == 1 && second.size() == 1430;
+    }, "Catalan");
     t.expect(kreweras_complement({{0, 1, 2}}) == SetPartition{{0}, {1}, {2}} && kreweras_complement({{0}, {1}, {2}}) == SetPartition{{0, 1, 2}}, "the extremes");
     t.expect(kreweras_complement({{0, 3}, {1, 2}}) == SetPartition{{0, 2}, {1}, {3}}, "a complement");
     t.expect(kreweras_complement({{0, 2}, {1, 3}}) == std::unexpected(MathError::domain_error) && !kreweras_complement({{0, 2}}) && !kreweras_complement({{1, 0}}), "no noncrossing partition");
@@ -35,10 +40,11 @@ auto partitions(TestContext& t) -> void {
 auto cumulants(TestContext& t) -> void {
     t.expect(semicircle_moments(n(0), n(1), 10) == list({0, 1, 0, 2, 0, 5, 0, 14, 0, 42}), "the semicircle has the numbers of Catalan");
     t.expect(free_poisson_moments(n(1), n(1), 6) == list({1, 2, 5, 14, 42, 132}), "the free Poisson law of rate 1");
-    const auto k = free_cumulants(list({2, 7, 31, 160})).value();
-    t.expect(k == list({2, 3, 5, 160 - 4 * 31 * 2 - 2 * 49 + 10 * 7 * 4 - 5 * 16}), "the first four cumulants");
+    t.with(free_cumulants(list({2, 7, 31, 160})), "free_cumulants gives a value", [&](const auto& k) {
+        t.expect(k == list({2, 3, 5, 160 - 4 * 31 * 2 - 2 * 49 + 10 * 7 * 4 - 5 * 16}), "the first four cumulants");
+    });
     t.expect(free_cumulants(list({0, 1, 0, 1, 0, 1})) == list({0, 1, 0, -1, 0, 2}), "the coin");
-    t.expect(r_transform(list({0, 1, 0, 2})).value().coefficients().size() == 4, "R");
+    t.expect_that(r_transform(list({0, 1, 0, 2})), [&](const auto& value) { return value.coefficients().size() == 4; }, "R");
 }
 auto convolutions(TestContext& t) -> void {
     const auto coin = list({0, 1, 0, 1, 0, 1, 0, 1});
@@ -46,9 +52,12 @@ auto convolutions(TestContext& t) -> void {
     t.expect(free_multiplicative_convolution(coin, coin) == list({0, 0, 0, 0, 0, 0, 0, 0}),
              "the product of two free coins is a unitary of Haar");
     // Projections of trace 1/2: p q p has the moments 1/4, 1/8 + ..: m_2 = t(a^2) t(b)^2 + t(a)^2 t(b^2) - t(a)^2 t(b)^2 = 3/16.
-    const MomentList half(4, n(1).divide(n(2)).value());
-    const auto product = free_multiplicative_convolution(half, half).value();
-    t.expect(product.at(0) == n(1).divide(n(4)).value() && product.at(1) == n(3).divide(n(16)).value(), "two projections");
+    t.with(n(1).divide(n(2)), "divide gives a value", [&](const auto& value) {
+        const MomentList half(4, value);
+        t.with(free_multiplicative_convolution(half, half), "free_multiplicative_convolution gives a value", [&](const auto& product) {
+            t.expect(product.at(0) == n(1).divide(n(4)) && product.at(1) == n(3).divide(n(16)), "two projections");
+        });
+    });
     t.expect(free_convolution_power(coin, n(2)) == free_additive_convolution(coin, coin), "a power");
     t.expect(free_s_transform(coin) == std::unexpected(MathError::undefined_value), "S needs a mean");
     // S of the free Poisson law of rate 1 is 1 / (1 + z).
@@ -57,8 +66,9 @@ auto convolutions(TestContext& t) -> void {
 }
 auto ito(TestContext& t) -> void {
     // d(S^4) = .. dS .. + (3 S^2 + 2 t(S) S + t(S^2)) dt.
-    const auto f = free_ito_formula(BigRationalPoly::monomial(n(1), 4), list({0, 5})).value();
-    t.expect(f.drift.is_equal(BigRationalPoly::from_coeffs(list({5, 0, 3}))) && f.noise.size() == 4 && f.noise.at({1, 2}) == n(1), "the fourth power");
+    t.with(free_ito_formula(BigRationalPoly::monomial(n(1), 4), list({0, 5})), "free_ito_formula gives a value", [&](const auto& f) {
+        t.expect(f.drift.is_equal(BigRationalPoly::from_coeffs(list({5, 0, 3}))) && f.noise.size() == 4 && f.noise.at({1, 2}) == n(1), "the fourth power");
+    });
     t.expect(free_ito_formula(BigRationalPoly::monomial(n(1), 4), list({0})) == std::unexpected(MathError::domain_error), "too few moments");
 }
 

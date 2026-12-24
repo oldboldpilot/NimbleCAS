@@ -20,6 +20,7 @@
 //   NIMBLECAS_FUZZ_ITERATIONS  cases per function (default: the suite's)
 //   NIMBLECAS_FUZZ_ONLY        run only the tests whose name starts with this
 //   NIMBLECAS_FUZZ_TRACE       print each case before running it, to locate a crash
+//   NIMBLECAS_FUZZ_COUNTS      print how many cases reached a value, or were not skipped by a law
 //
 // A case that runs longer than the time limit is reported by a watchdog, which then ends the
 // process: a function that does not return cannot be stopped in any other way.
@@ -247,6 +248,7 @@ struct Settings {
     std::uint64_t seed;
     std::size_t iterations;
     bool trace;
+    bool counts;
     std::string only;
     std::chrono::seconds time_limit;
 
@@ -482,6 +484,9 @@ private:
             t.expect(false, std::format("{}: threw {} [seed {}, case {}]", name, e.what(),
                                         settings.seed, i));
             return;
+        }
+        if (settings.counts) {
+            std::println(std::cout, "[COUNT] {}: {} of {}", name, tally.values, settings.iterations);
         }
         t.expect(tally.values > 0,
                  std::format("{}: none of the {} cases reached a value; the domains are wrong",

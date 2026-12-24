@@ -7,6 +7,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigint;
 import nimblecas.fuzz;
 import nimblecas.random_tests;
@@ -55,31 +56,35 @@ auto congruential(u64 m, u64 a, u64 c, u64 x) -> fuzz::Verdict {
         c %= m;
         x %= m;
     }
-    auto g = LinearCongruential::make(m, a, c, x).value();
-    auto far = g;
+    auto g = LinearCongruential::make(m, a, c, x);
+    if (!g) { return "make gives an error"; }
+    auto far = *g;
     BigInt want = BigInt::from_u64(x);
     for (int i = 0; i < 20; ++i) {
-        want = want.multiply(BigInt::from_u64(a)).add(BigInt::from_u64(c)).mod(BigInt::from_u64(m)).value();
-        if (BigInt::from_u64(g.next()) != want) {
+        const auto mod_result = want.multiply(BigInt::from_u64(a)).add(BigInt::from_u64(c)).mod(BigInt::from_u64(m));
+        if (!mod_result) { return "mod gives an error"; }
+        want = *mod_result;
+        if (BigInt::from_u64(g->next()) != want) {
             return "not a x + c";
         }
     }
     far.skip(20);
-    if (far.state() != g.state() || g.range() != m) {
+    if (far.state() != g->state() || g->range() != m) {
         return "skip";
     }
     // Skipping in two parts.
-    auto once = g;
-    g.skip(a);
-    g.skip(c);
+    auto once = *g;
+    g->skip(a);
+    g->skip(c);
     once.skip(a + c);
-    return holds(g.state() == once.state(), "skip is not additive");
+    return holds(g->state() == once.state(), "skip is not additive");
 }
 auto standard_engines(i64 seed) -> fuzz::Verdict {
     std::minstd_rand engine(static_cast<std::uint_fast32_t>(seed));
-    auto g = LinearCongruential::make(2147483647, 48271, 0, static_cast<u64>(seed)).value();
+    auto g = LinearCongruential::make(2147483647, 48271, 0, static_cast<u64>(seed));
+    if (!g) { return "make gives an error"; }
     for (int i = 0; i < 50; ++i) {
-        if (g.next() != engine()) {
+        if (g->next() != engine()) {
             return "minstd_rand";
         }
     }
@@ -125,14 +130,15 @@ auto borrowing(const std::vector<u64>& raw, i64 short_lag, u64 b, bool borrow) -
     return fuzz::pass();
 }
 auto combined(i64 m1, i64 m2, i64 a1, i64 a2, i64 entries) -> fuzz::Verdict {
-    const auto make = [](i64 m, i64 a) { return LinearCongruential::make(static_cast<u64>(m), static_cast<u64>(a % m), 1, 1).value(); };
+    const auto make = [](i64 m, i64 a) { return LinearCongruential::make(static_cast<u64>(m), static_cast<u64>(a % m), 1, 1); };
     auto first = make(m1, a1);
     auto second = make(m2, a2);
-    CombinedCongruential g(first, second);
+    if (!first || !second) { return "make gives an error"; }
+    CombinedCongruential g(*first, *second);
     const i64 range = std::max(m1, m2);
     for (int i = 0; i < 30; ++i) {
-        const auto x = static_cast<i64>(first.next());
-        const auto y = static_cast<i64>(second.next());
+        const auto x = static_cast<i64>(first->next());
+        const auto y = static_cast<i64>(second->next());
         const i64 difference = m1 >= m2 ? x - y : y - x;
         if (g.next() != static_cast<u64>((difference + range) % range) || g.range() != static_cast<u64>(range)) {
             return "not the difference";
@@ -140,21 +146,24 @@ auto combined(i64 m1, i64 m2, i64 a1, i64 a2, i64 entries) -> fuzz::Verdict {
     }
     // A shuffled sequence is made of the same values: all but the last ones, which are in the table.
     auto source = make(m1, a1);
-    auto made = Shuffled<LinearCongruential>::make(source, index(entries));
+    if (!source) { return "make gives an error"; }
+    auto made = Shuffled<LinearCongruential>::make(*source, index(entries));
     if (!made) {
         return holds(entries == 0, "refused a table");
     }
     auto shuffled = *made;
-    auto got = take(shuffled, 100).value();
-    auto all = take(source, 101 + index(entries)).value();
-    std::ranges::sort(got);
-    std::ranges::sort(all);
-    return holds(std::ranges::includes(all, got) && shuffled.range() == source.range(), "shuffling makes up values");
+    auto got = take(shuffled, 100);
+    auto all = take(*source, 101 + index(entries));
+    if (!got || !all) { return "take gives an error"; }
+    std::ranges::sort(*got);
+    std::ranges::sort(*all);
+    return holds(std::ranges::includes(*all, *got) && shuffled.range() == source->range(), "shuffling makes up values");
 }
 auto units(i64 m, i64 x) -> fuzz::Verdict {
-    auto g = LinearCongruential::make((1ULL << 63) - static_cast<u64>(m), 1, 0, static_cast<u64>(x)).value();
-    auto top = LinearCongruential::make(1ULL << 63, 1, (1ULL << 63) - 1, 0).value();
-    return holds(std::ranges::all_of(take_units(g, 3).value(), [](double u) { return u >= 0 && u < 1; }) && take_units(top, 1)->front() < 1 && take(g, 0)->empty(), "outside [0, 1)");
+    auto g = LinearCongruential::make((1ULL << 63) - static_cast<u64>(m), 1, 0, static_cast<u64>(x));
+    auto top = LinearCongruential::make(1ULL << 63, 1, (1ULL << 63) - 1, 0);
+    if (!g || !top) { return "make gives an error"; }
+    return zip_results(take_units(*g, 3), take_units(*top, 1)).transform(unpacked([&](const auto& first, const auto& second) -> fuzz::Verdict { return holds(std::ranges::all_of(first, [](double u) { return u >= 0 && u < 1; }) && second.front() < 1 && take(*g, 0)->empty(), "outside [0, 1)"); })).value_or(fuzz::Verdict{"take_units gives an error"});
 }
 
 // ---- Theory ------------------------------------------------------------------------------------
@@ -176,13 +185,14 @@ auto full_period(i64 m, i64 a, i64 c) -> fuzz::Verdict {
         want = power == 0 ? std::optional{s} : want;
         power = power * ((a + m - 1) % m) % m;
     }
-    return holds(potency(big(m), big(a)).value() == want && !has_full_period(big(0), big(a), big(c)) && !potency(big(-m), big(a)), "potency");
+    return potency(big(m), big(a)).transform([&](const auto& value) -> fuzz::Verdict { return holds(value == want && !has_full_period(big(0), big(a), big(c)) && !potency(big(-m), big(a)), "potency"); }).value_or(fuzz::Verdict{"potency gives an error"});
 }
 auto spectral(i64 m, i64 a) -> fuzz::Verdict {
-    const auto values = spectral_test(BigInt::from_i64(m), BigInt::from_i64(a), 4).value();
+    const auto values = spectral_test(BigInt::from_i64(m), BigInt::from_i64(a), 4);
+    if (!values) { return "spectral_test gives an error"; }
     // The least norm over a box that must hold the shortest vectors, by Hermite's bound for m below
     // 1000: 1.08 m^(1/2), 1.13 m^(1/3) and 1.19 m^(1/4).
-    for (const auto& value : values) {
+    for (const auto& value : *values) {
         i64 best = m * m;
         const i64 side = value.dimension == 2 ? 36 : 12;
         const auto search = [&](const auto& self, std::size_t left, i64 sum, i64 norm, i64 power) -> void {
@@ -219,7 +229,7 @@ auto spectral(i64 m, i64 a) -> fuzz::Verdict {
             return "merit";
         }
     }
-    return holds(values.size() == 3, "dimensions");
+    return holds(values->size() == 3, "dimensions");
 }
 
 // ---- Distributions -----------------------------------------------------------------------------
@@ -252,17 +262,19 @@ auto distributions(i64 d, i64 k) -> fuzz::Verdict {
         }
     }
     const auto n = static_cast<double>(outcomes);
-    const auto poker = poker_probabilities(static_cast<u64>(d), size).value();
-    if (!std::ranges::equal(poker, different, [&](double p, double c) { return close(p, c / n); })) {
+    const auto poker = poker_probabilities(static_cast<u64>(d), size);
+    if (!poker) { return "poker_probabilities gives an error"; }
+    if (!std::ranges::equal(*poker, different, [&](double p, double c) { return close(p, c / n); })) {
         return "poker";
     }
-    const auto collisions = collision_probabilities(static_cast<u64>(d), size).value();
+    const auto collisions = collision_probabilities(static_cast<u64>(d), size);
+    if (!collisions) { return "collision_probabilities gives an error"; }
     for (std::size_t r = 0; r < different.size(); ++r) {
-        if (r <= size && size - r < collisions.size() && !close(collisions.at(size - r), different[r] / n)) {
+        if (r <= size && size - r < collisions->size() && !close(collisions->at(size - r), different[r] / n)) {
             return "collisions";
         }
     }
-    if (!close(std::ranges::fold_left(collisions, 0.0, std::plus{}), 1)) {
+    if (!close(std::ranges::fold_left(*collisions, 0.0, std::plus{}), 1)) {
         return "collisions do not add up";
     }
     const auto coupons = coupon_probabilities(static_cast<u64>(d), size + 1);
@@ -325,14 +337,15 @@ auto digit_tests(i64 seed, i64 count, i64 d) -> fuzz::Verdict {
         return "frequency or serial";
     }
     // Hands of the least probable kinds are put together until five are expected.
-    const auto chance = poker_probabilities(base, 4).value();
+    const auto chance = poker_probabilities(base, 4);
+    if (!chance) { return "poker_probabilities gives an error"; }
     Counts cells;
     std::vector<double> shares;
     std::size_t c = 0;
     double p = 0;
-    for (std::size_t r = 0; r < chance.size(); ++r) {
+    for (std::size_t r = 0; r < chance->size(); ++r) {
         c += hands.at(r);
-        p += chance.at(r);
+        p += chance->at(r);
         if (p * static_cast<double>(x.size() / 4) >= 5) {
             cells.push_back(std::exchange(c, 0));
             shares.push_back(std::exchange(p, 0.0));
@@ -358,7 +371,9 @@ auto digit_tests(i64 seed, i64 count, i64 d) -> fuzz::Verdict {
             length = 0;
         }
     }
-    if (!same(coupon_collector_test(x, base, most), pearson_test(lengths, coupon_probabilities(base, most).value()))) {
+    const auto coupon_probabilities_result = coupon_probabilities(base, most);
+    if (!coupon_probabilities_result) { return "coupon_probabilities gives an error"; }
+    if (!same(coupon_collector_test(x, base, most), pearson_test(lengths, *coupon_probabilities_result))) {
         return "coupon collector";
     }
     return holds(!frequency_test(x, base - 1) || !std::ranges::contains(x, base - 1), "accepted a digit too large");
@@ -416,8 +431,8 @@ auto long_runs(i64 seed, i64 extra) -> fuzz::Verdict {
     std::ranges::replace(mirrored, 1.0, 0.5);
     auto sorted = u;
     std::ranges::sort(sorted.begin(), sorted.begin() + 400);
-    return holds(r && r->degrees == 6 && std::abs(r->statistic - runs_test(mirrored)->statistic) < 1e-6 && r->p_value > 1e-7 && r->p_value <= 1 &&
-                     runs_test(sorted)->p_value < 1e-4 && !runs_test(std::span(u).first(3999)), "runs");
+    return zip_results(runs_test(mirrored), runs_test(sorted)).transform(unpacked([&](const auto& first, const auto& second) -> fuzz::Verdict { return holds(r && r->degrees == 6 && std::abs(r->statistic - first.statistic) < 1e-6 && r->p_value > 1e-7 && r->p_value <= 1 &&
+                     second.p_value < 1e-4 && !runs_test(std::span(u).first(3999)), "runs"); })).value_or(fuzz::Verdict{"runs_test gives an error"});
 }
 auto collisions(i64 seed, i64 count, i64 m) -> fuzz::Verdict {
     const Digits x = random_digits(seed, count, m);
@@ -426,8 +441,9 @@ auto collisions(i64 seed, i64 count, i64 m) -> fuzz::Verdict {
     if (!got || got->collisions != want) {
         return "collisions";
     }
-    const auto chance = collision_probabilities(static_cast<u64>(m), x.size()).value();
-    if (!close(got->at_most + got->at_least, 1 + chance.at(want)) || got->at_most < 0 || got->at_least > 1 + 1e-12) {
+    const auto chance = collision_probabilities(static_cast<u64>(m), x.size());
+    if (!chance) { return "collision_probabilities gives an error"; }
+    if (!close(got->at_most + got->at_least, 1 + chance->at(want)) || got->at_most < 0 || got->at_least > 1 + 1e-12) {
         return "tails";
     }
     // Spacings: the number of pairs of equal neighbours in sorted order.
@@ -472,8 +488,8 @@ auto correlation(const std::vector<double>& v, i64 lag, double scale) -> fuzz::V
     auto moved = v;
     std::ranges::for_each(moved, [&](double& x) { x = x * scale + 1; });
     const double noise = 1e-9 * n * squares / (n * squares - sum * sum);
-    return holds(std::abs(got->coefficient - want) < noise && std::abs(serial_correlation(moved, index(lag))->coefficient - want) < noise * (1 + 1 / scale) &&
-                     std::abs(got->z - (want + 1 / (n - 1)) * (n - 1) / n * std::sqrt(n - 2)) < noise * n && got->p_value >= 0 && got->p_value <= 1, "coefficient");
+    return serial_correlation(moved, index(lag)).transform([&](const auto& value) -> fuzz::Verdict { return holds(std::abs(got->coefficient - want) < noise && std::abs(value.coefficient - want) < noise * (1 + 1 / scale) &&
+                     std::abs(got->z - (want + 1 / (n - 1)) * (n - 1) / n * std::sqrt(n - 2)) < noise * n && got->p_value >= 0 && got->p_value <= 1, "coefficient"); }).value_or(fuzz::Verdict{"serial_correlation gives an error"});
 }
 
 // ---- Arguments of any size -----------------------------------------------------------------------

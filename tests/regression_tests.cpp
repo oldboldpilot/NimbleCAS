@@ -21,8 +21,8 @@ namespace {
 
 using Values = std::vector<double>;
 
-auto close(double a, double b, double tolerance = 1e-9) -> bool {
-    return std::abs(a - b) <= tolerance * std::max(std::abs(b), 1e-3);
+auto close(double a, const Result<double>& b, double tolerance = 1e-9) -> bool {
+    return b.transform([&](double value) { return std::abs(a - value) <= tolerance * std::max(std::abs(value), 1e-3); }).value_or(false);
 }
 
 auto line(const Values& x) -> RealMatrix {
@@ -203,6 +203,10 @@ auto main() -> int {
                       t.expect(fit && close(fit->log_likelihood, expected, 1e-12),
                                std::format("negative binomial, shape {}", shape));
                   }
+                  t.expect(fit_glm(one, y, {.family = GlmFamily::poisson, .link = GlmLink::log, .max_iterations = 100'000}).has_value() &&
+                               fit_glm(one, y, {.family = GlmFamily::poisson, .link = GlmLink::log, .max_iterations = std::numeric_limits<int>::max()}) ==
+                                   std::unexpected(MathError::domain_error),
+                           "the most iterations, and more");
                   // The mean of the responses is the estimate, however small one of them is.
                   const auto tiny = fit_glm(one, Values{1e-20, 1, 2, 3, 4, 5},
                                             {.family = GlmFamily::gamma, .link = GlmLink::log});
@@ -242,20 +246,22 @@ auto main() -> int {
               })
         .test("anova_one_way_and_contrast",
               [](TestContext& t) {
-                  const auto a = anova_one_way(kGroups).value();
-                  t.expect(close(a.rows[0].sum_squares, 84.0) && close(a.rows[1].sum_squares, 68.0),
-                           "sums of squares");
-                  t.expect(close(a.rows[0].f, 9.264705882352942) &&
-                               close(a.rows[0].p_value, 0.0023987773293929083),
-                           "F and p");
-                  const auto c = linear_contrast(kGroups, Values{-1, 0.5, 0.5}).value();
-                  // Estimate 4.5, pooled variance 68/15, sum c^2/n = 1/4.
-                  t.expect(close(c.estimate, 4.5) &&
-                               close(c.standard_error, std::sqrt(68.0 / 15 / 4)) && c.df == 15,
-                           "contrast");
-                  t.expect(close(c.p_value, student_t_two_sided(c.t, 15).value()) &&
-                               close(c.p_value_scheffe, f_sf(c.t * c.t / 2, 2, 15).value()),
-                           "contrast p-values");
+                  t.with(anova_one_way(kGroups), "anova_one_way gives a value", [&](const auto& a) {
+                      t.expect(close(a.rows[0].sum_squares, 84.0) && close(a.rows[1].sum_squares, 68.0),
+                               "sums of squares");
+                      t.expect(close(a.rows[0].f, 9.264705882352942) &&
+                                   close(a.rows[0].p_value, 0.0023987773293929083),
+                               "F and p");
+                  });
+                  t.with(linear_contrast(kGroups, Values{-1, 0.5, 0.5}), "linear_contrast gives a value", [&](const auto& c) {
+                      // Estimate 4.5, pooled variance 68/15, sum c^2/n = 1/4.
+                      t.expect(close(c.estimate, 4.5) &&
+                                   close(c.standard_error, std::sqrt(68.0 / 15 / 4)) && c.df == 15,
+                               "contrast");
+                      t.expect(close(c.p_value, student_t_two_sided(c.t, 15)) &&
+                                   close(c.p_value_scheffe, f_sf(c.t * c.t / 2, 2, 15)),
+                               "contrast p-values");
+                  });
                   t.expect(!linear_contrast(kGroups, Values{1, 0, 0}), "not a contrast");
                   t.expect(!anova_one_way({{1, 1}, {2, 2}}), "no residual variation");
                   t.expect(!anova_one_way({{1}, {2}}), "no residual degrees of freedom");
@@ -266,52 +272,56 @@ auto main() -> int {
                       {0, 0, 4},  {0, 0, 5},  {0, 0, 6},  {0, 1, 7},  {0, 1, 9},
                       {1, 0, 6},  {1, 0, 7},  {1, 1, 12}, {1, 1, 11}, {1, 1, 14},
                       {1, 1, 13}, {0, 2, 3},  {1, 2, 8},  {1, 2, 9}};
-                  const auto one = anova_two_way(data, SumsOfSquares::sequential).value();
-                  t.expect(close(one.rows[0].sum_squares, 64.38095238095237) &&
-                               close(one.rows[1].sum_squares, 64.55555555555557) &&
-                               close(one.rows[2].sum_squares, 8.777777777777782) &&
-                               close(one.rows[3].sum_squares, 10.0) && one.rows[3].df == 8,
-                           "type I");
-                  t.expect(close(one.rows[0].p_value, 9.458381858817045e-05) &&
-                               close(one.rows[1].p_value, 0.0003236532385898571),
-                           "type I p");
-                  const auto two = anova_two_way(data, SumsOfSquares::hierarchical).value();
-                  t.expect(close(two.rows[0].sum_squares, 41.08888888888889) &&
-                               close(two.rows[0].p_value, 0.0004372801495586149) &&
-                               close(two.rows[1].sum_squares, one.rows[1].sum_squares),
-                           "type II");
-                  t.expect(close(two.rows[2].p_value, 0.08043095388091914), "interaction");
+                  t.with(anova_two_way(data, SumsOfSquares::sequential), "anova_two_way gives a value", [&](const auto& one) {
+                      t.expect(close(one.rows[0].sum_squares, 64.38095238095237) &&
+                                   close(one.rows[1].sum_squares, 64.55555555555557) &&
+                                   close(one.rows[2].sum_squares, 8.777777777777782) &&
+                                   close(one.rows[3].sum_squares, 10.0) && one.rows[3].df == 8,
+                               "type I");
+                      t.expect(close(one.rows[0].p_value, 9.458381858817045e-05) &&
+                                   close(one.rows[1].p_value, 0.0003236532385898571),
+                               "type I p");
+                      t.with(anova_two_way(data, SumsOfSquares::hierarchical), "anova_two_way gives a value", [&](const auto& two) {
+                          t.expect(close(two.rows[0].sum_squares, 41.08888888888889) &&
+                                       close(two.rows[0].p_value, 0.0004372801495586149) &&
+                                       close(two.rows[1].sum_squares, one.rows[1].sum_squares),
+                                   "type II");
+                          t.expect(close(two.rows[2].p_value, 0.08043095388091914), "interaction");
+                      });
+                  });
                   const std::vector<TwoWayObservation> hole{
                       {0, 0, 1}, {0, 0, 2}, {0, 1, 3}, {1, 0, 4}, {1, 0, 6}};
                   t.expect(!anova_two_way(hole, SumsOfSquares::sequential), "empty cell");
               })
         .test("anova_repeated",
               [](TestContext& t) {
-                  const auto m = RealMatrix::from_rows({{45, 50, 55}, {42, 42, 45}, {36, 41, 43},
-                                                        {39, 35, 40}, {51, 55, 59}, {44, 49, 56}})
-                                     .value();
-                  const auto a = anova_repeated_measures(m).value();
-                  t.expect(close(a.table.rows[0].sum_squares, 143.44444444444423) &&
-                               close(a.table.rows[1].sum_squares, 658.2777777777778) &&
-                               close(a.table.rows[2].sum_squares, 57.222222222222285),
-                           "sums of squares");
-                  t.expect(close(a.table.rows[0].f, 12.53398058252424), "F");
-                  t.expect(close(a.epsilon_greenhouse_geisser, 0.6383795545243163) &&
-                               close(a.epsilon_huynh_feldt, 0.7601649772445159),
-                           "epsilons");
-                  t.expect(close(a.p_greenhouse_geisser, 0.00898521528478086, 1e-8) &&
-                               close(a.p_huynh_feldt, 0.005284457777114261, 1e-8),
-                           "corrected p");
+                  t.with(RealMatrix::from_rows({{45, 50, 55}, {42, 42, 45}, {36, 41, 43},
+                                                        {39, 35, 40}, {51, 55, 59}, {44, 49, 56}}), "from_rows gives a value", [&](const auto& m) {
+                      t.with(anova_repeated_measures(m), "anova_repeated_measures gives a value", [&](const auto& a) {
+                          t.expect(close(a.table.rows[0].sum_squares, 143.44444444444423) &&
+                                       close(a.table.rows[1].sum_squares, 658.2777777777778) &&
+                                       close(a.table.rows[2].sum_squares, 57.222222222222285),
+                                   "sums of squares");
+                          t.expect(close(a.table.rows[0].f, 12.53398058252424), "F");
+                          t.expect(close(a.epsilon_greenhouse_geisser, 0.6383795545243163) &&
+                                       close(a.epsilon_huynh_feldt, 0.7601649772445159),
+                                   "epsilons");
+                          t.expect(close(a.p_greenhouse_geisser, 0.00898521528478086, 1e-8) &&
+                                       close(a.p_huynh_feldt, 0.005284457777114261, 1e-8),
+                                   "corrected p");
+                      });
+                  });
               })
         .test("p_adjust",
               [](TestContext& t) {
                   const Values p{0.01, 0.04, 0.03, 0.005, 0.2};
                   const auto check_all = [&](PAdjust m, const Values& expected,
                                              std::string_view name) {
-                      const auto a = adjust_p_values(p, m).value();
-                      for (std::size_t i = 0; i < p.size(); ++i) {
-                          t.expect(close(a[i], expected[i], 1e-7), name);
-                      }
+                      t.with(adjust_p_values(p, m), "adjust_p_values gives a value", [&](const auto& a) {
+                          for (std::size_t i = 0; i < p.size(); ++i) {
+                              t.expect(close(a[i], expected[i], 1e-7), name);
+                          }
+                      });
                   };
                   // Bonferroni, Holm and Hochberg by hand.
                   check_all(PAdjust::bonferroni, {0.05, 0.2, 0.15, 0.025, 1.0}, "bonferroni");
@@ -345,7 +355,7 @@ auto main() -> int {
                   // Two groups: the range is sqrt 2 |t|.
                   const auto two = studentized_range_sf(3.0, 2, 7);
                   t.expect(two && close(*two,
-                                        student_t_two_sided(3.0 / std::numbers::sqrt2, 7).value()),
+                                        student_t_two_sided(3.0 / std::numbers::sqrt2, 7)),
                            "k = 2");
                   const auto q = studentized_range_quantile(0.95, 3, 15);
                   t.expect(q && close(*q, 3.6733776588970946, 1e-9), "quantile 0.95");
@@ -369,43 +379,48 @@ auto main() -> int {
               })
         .test("tukey_and_dunnett",
               [](TestContext& t) {
-                  const auto tukey = tukey_hsd(kGroups).value();
-                  t.expect(tukey.size() == 3 && close(tukey[0].difference, -4.0), "pairs");
-                  t.expect(close(tukey[0].upper - tukey[0].difference, 3.192999, 1e-6), "width");
-                  t.expect(std::abs(tukey[0].p_value - 0.014) < 5e-4 &&
-                               std::abs(tukey[2].p_value - 0.701) < 5e-4,
-                           "p");
-                  const auto d = dunnett(kGroups).value();
-                  t.expect(d.size() == 2 && d[0].first == 1 && d[0].second == 0, "order");
-                  t.expect(close(d[0].p_value, 0.009976363948255695, 1e-7) &&
-                               close(d[1].p_value, 0.001921476116842779, 1e-7),
-                           std::format("Dunnett p {} {}", d[0].p_value, d[1].p_value));
-                  t.expect(close((d[0].upper - d[0].difference) / d[0].standard_error,
-                                 2.439190101028721, 1e-8),
-                           "Dunnett critical value");
+                  t.with(tukey_hsd(kGroups), "tukey_hsd gives a value", [&](const auto& tukey) {
+                      t.expect(tukey.size() == 3 && close(tukey[0].difference, -4.0), "pairs");
+                      t.expect(close(tukey[0].upper - tukey[0].difference, 3.192999, 1e-6), "width");
+                      t.expect(std::abs(tukey[0].p_value - 0.014) < 5e-4 &&
+                                   std::abs(tukey[2].p_value - 0.701) < 5e-4,
+                               "p");
+                  });
+                  t.with(dunnett(kGroups), "dunnett gives a value", [&](const auto& d) {
+                      t.expect(d.size() == 2 && d[0].first == 1 && d[0].second == 0, "order");
+                      t.expect(close(d[0].p_value, 0.009976363948255695, 1e-7) &&
+                                   close(d[1].p_value, 0.001921476116842779, 1e-7),
+                               std::format("Dunnett p {} {}", d[0].p_value, d[1].p_value));
+                      t.expect(close((d[0].upper - d[0].difference) / d[0].standard_error,
+                                     2.439190101028721, 1e-8),
+                               "Dunnett critical value");
+                  });
                   const SampleGroups unequal{{6, 8, 4, 5, 3, 4}, {8, 12, 9, 11},
                                              {13, 9, 11, 8, 7, 12, 10, 9}};
-                  const auto u = dunnett(unequal).value();
-                  t.expect(close(u[0].p_value, 0.0020000647381691887, 1e-7) &&
-                               close(u[1].p_value, 0.0005274268169279016, 1e-7),
-                           std::format("unequal Dunnett {} {}", u[0].p_value, u[1].p_value));
+                  t.with(dunnett(unequal), "dunnett gives a value", [&](const auto& u) {
+                      t.expect(close(u[0].p_value, 0.0020000647381691887, 1e-7) &&
+                                   close(u[1].p_value, 0.0005274268169279016, 1e-7),
+                               std::format("unequal Dunnett {} {}", u[0].p_value, u[1].p_value));
+                  });
               })
         .test("robust",
               [](TestContext& t) {
-                  const auto h = robust_regression(line(kRx), kRy, RobustLoss::huber).value();
-                  t.expect(close(h.coefficients[0], 1.12082694, 1e-7) &&
-                               close(h.coefficients[1], 1.97986218, 1e-7) &&
-                               close(h.scale, 0.23731852296915806, 1e-7),
-                           "huber");
-                  t.expect(close(h.standard_errors[0], 0.15940784, 1e-6) &&
-                               close(h.standard_errors[1], 0.02165926, 1e-6),
-                           "huber errors");
-                  const auto b = robust_regression(line(kRx), kRy, RobustLoss::bisquare).value();
-                  t.expect(close(b.coefficients[0], 1.01661033, 1e-7) &&
-                               close(b.coefficients[1], 1.99727382, 1e-7),
-                           "bisquare");
-                  t.expect(close(b.standard_errors[0], 0.11340787, 1e-6), "bisquare errors");
-                  t.expect(b.weights[5] == 0.0 && b.weights[11] == 0.0, "outliers rejected");
+                  t.with(robust_regression(line(kRx), kRy, RobustLoss::huber), "robust_regression gives a value", [&](const auto& h) {
+                      t.expect(close(h.coefficients[0], 1.12082694, 1e-7) &&
+                                   close(h.coefficients[1], 1.97986218, 1e-7) &&
+                                   close(h.scale, 0.23731852296915806, 1e-7),
+                               "huber");
+                      t.expect(close(h.standard_errors[0], 0.15940784, 1e-6) &&
+                                   close(h.standard_errors[1], 0.02165926, 1e-6),
+                               "huber errors");
+                  });
+                  t.with(robust_regression(line(kRx), kRy, RobustLoss::bisquare), "robust_regression gives a value", [&](const auto& b) {
+                      t.expect(close(b.coefficients[0], 1.01661033, 1e-7) &&
+                                   close(b.coefficients[1], 1.99727382, 1e-7),
+                               "bisquare");
+                      t.expect(close(b.standard_errors[0], 0.11340787, 1e-6), "bisquare errors");
+                      t.expect(b.weights[5] == 0.0 && b.weights[11] == 0.0, "outliers rejected");
+                  });
                   const auto exact = robust_regression(line(kX), Values(10, 2.0),
                                                        RobustLoss::huber);
                   t.expect(!exact && exact == std::unexpected(MathError::undefined_value), "zero scale");
@@ -443,44 +458,50 @@ auto main() -> int {
                   flat.set(2, 1, 3.0);
                   const auto z = quantile_regression(flat, Values{0, 0, 0}, 0.75);
                   t.expect(z && z->objective == 0.0 && z->coefficients[1] == 0.0, "zero response");
-                  const auto ts = theil_sen(kRx, kRy).value();
-                  t.expect(close(ts.slope, 1.9732142857142856) &&
-                               close(ts.intercept, 1.2008928571428568),
-                           "Theil-Sen");
+                  t.with(theil_sen(kRx, kRy), "theil_sen gives a value", [&](const auto& ts) {
+                      t.expect(close(ts.slope, 1.9732142857142856) &&
+                                   close(ts.intercept, 1.2008928571428568),
+                               "Theil-Sen");
+                  });
                   t.expect(!theil_sen(Values{1, 1}, Values{1, 2}), "no slope");
                   t.expect(!quantile_regression(line(kRx), kRy, 0.0), "tau");
               })
         .test("elastic_net",
               [](TestContext& t) {
-                  const auto x = RealMatrix::from_rows({{1, 2, 0.5}, {2, 1, 1.5}, {3, 4, 1.0},
+                  t.with(RealMatrix::from_rows({{1, 2, 0.5}, {2, 1, 1.5}, {3, 4, 1.0},
                                                         {4, 3, 3.5}, {5, 6, 2.0}, {6, 5, 4.0},
-                                                        {7, 9, 2.5}, {8, 7, 6.0}})
-                                     .value();
-                  const Values y{3.1, 3.9, 7.2, 7.8, 11.1, 11.9, 15.2, 14.8};
-                  const auto lasso = elastic_net(x, y, 0.5).value();
-                  t.expect(close(lasso.coefficients[0], 1.16567657, 1e-6) &&
-                               close(lasso.coefficients[1], 0.61584158, 1e-6) &&
-                               lasso.coefficients[2] == 0.0 &&
-                               close(lasso.intercept, 1.2811881188, 1e-6) &&
-                               close(lasso.objective, 0.9463778877887, 1e-9),
-                           "lasso");
-                  const auto net = elastic_net(x, y, 1.0, 0.5).value();
-                  t.expect(close(net.coefficients[0], 0.90990434, 1e-5) &&
-                               close(net.coefficients[1], 0.73548881, 1e-5) &&
-                               close(net.coefficients[2], 0.08851386, 1e-4) &&
-                               close(net.objective, 1.3368605970731, 1e-8),
-                           "elastic net");
-                  t.expect(net.duality_gap >= 0 && net.duality_gap < 1e-8, "gap");
-                  const double top = elastic_net_lambda_max(x, y).value();
-                  const auto zero = elastic_net(x, y, top).value();
-                  t.expect(std::ranges::all_of(zero.coefficients,
-                                               [](double b) { return b == 0.0; }),
-                           "lambda max");
-                  const auto one = elastic_net(x, y, 0.99 * top).value();
-                  t.expect(std::ranges::any_of(one.coefficients,
-                                               [](double b) { return b != 0.0; }),
-                           "below lambda max");
-                  t.expect(!elastic_net(x, y, 0.0) && !elastic_net(x, y, 1.0, 0.0), "domain");
+                                                        {7, 9, 2.5}, {8, 7, 6.0}}), "from_rows gives a value", [&](const auto& x) {
+                      const Values y{3.1, 3.9, 7.2, 7.8, 11.1, 11.9, 15.2, 14.8};
+                      t.with(elastic_net(x, y, 0.5), "elastic_net gives a value", [&](const auto& lasso) {
+                          t.expect(close(lasso.coefficients[0], 1.16567657, 1e-6) &&
+                                       close(lasso.coefficients[1], 0.61584158, 1e-6) &&
+                                       lasso.coefficients[2] == 0.0 &&
+                                       close(lasso.intercept, 1.2811881188, 1e-6) &&
+                                       close(lasso.objective, 0.9463778877887, 1e-9),
+                                   "lasso");
+                      });
+                      t.with(elastic_net(x, y, 1.0, 0.5), "elastic_net gives a value", [&](const auto& net) {
+                          t.expect(close(net.coefficients[0], 0.90990434, 1e-5) &&
+                                       close(net.coefficients[1], 0.73548881, 1e-5) &&
+                                       close(net.coefficients[2], 0.08851386, 1e-4) &&
+                                       close(net.objective, 1.3368605970731, 1e-8),
+                                   "elastic net");
+                          t.expect(net.duality_gap >= 0 && net.duality_gap < 1e-8, "gap");
+                      });
+                      t.with(elastic_net_lambda_max(x, y), "elastic_net_lambda_max gives a value", [&](double top) {
+                          t.with(elastic_net(x, y, top), "elastic_net gives a value", [&](const auto& zero) {
+                              t.expect(std::ranges::all_of(zero.coefficients,
+                                                           [](double b) { return b == 0.0; }),
+                                       "lambda max");
+                          });
+                          t.with(elastic_net(x, y, 0.99 * top), "elastic_net gives a value", [&](const auto& one) {
+                              t.expect(std::ranges::any_of(one.coefficients,
+                                                           [](double b) { return b != 0.0; }),
+                                       "below lambda max");
+                          });
+                      });
+                      t.expect(!elastic_net(x, y, 0.0) && !elastic_net(x, y, 1.0, 0.0), "domain");
+                  });
               })
         .run();
 }

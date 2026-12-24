@@ -69,7 +69,6 @@ export module nimblecas.logic_dist;
 import std;
 import nimblecas.core;
 import nimblecas.logic;
-import nimblecas.logic_parser;
 import nimblecas.taskdag;
 
 export namespace nimblecas::logic_dist {

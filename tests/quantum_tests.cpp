@@ -33,7 +33,7 @@ namespace {
     return Complex::make(Rational::from_int(re), Rational::from_int(im));
 }
 [[nodiscard]] auto rat(std::int64_t n, std::int64_t d) -> Complex {
-    return Complex::from_real(Rational::make(n, d).value());
+    return Complex::from_real(Rational::make(n, d).value_or(Rational::from_int(-987654321)));
 }
 
 // The canonical test: two operators are equal iff their normal forms are structurally equal.

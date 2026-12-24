@@ -5,6 +5,7 @@ module nimblecas.metaheuristics;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.portable_math;
 import nimblecas.rng;
 
@@ -163,24 +164,21 @@ public:
         Order best = nearest_from(cost_, 0);
         std::int64_t best_cost = total(cost_, best);
         return nearness().and_then([&](const Weights& near) -> Result<TourEstimate> {
-            for (std::uint64_t round = 0; round < options_.rounds; ++round) {
-                const auto weights = attraction(near);
-                if (!weights) {
-                    return std::unexpected(weights.error());
-                }
-                Order winner = walk(*weights);
-                for (std::size_t ant = 1; ant < options_.ants; ++ant) {
-                    if (Order other = walk(*weights); total(cost_, other) < total(cost_, winner)) {
-                        winner = std::move(other);
+            return try_for_each(std::views::iota(std::uint64_t{0}, std::max<std::uint64_t>(0, options_.rounds)), [&](std::uint64_t round) -> Result<void> {
+                return attraction(near).transform([&](const auto& weights) {
+                    Order winner = walk(weights);
+                    for (std::size_t ant = 1; ant < options_.ants; ++ant) {
+                        if (Order other = walk(weights); total(cost_, other) < total(cost_, winner)) {
+                            winner = std::move(other);
+                        }
                     }
-                }
-                if (const std::int64_t c = total(cost_, winner); c < best_cost) {
-                    best_cost = c;
-                    best = winner;
-                }
-                mark(round % 2 == 0 ? winner : best);
-            }
-            return TourEstimate{.tour = best, .cost = best_cost, .local_optimum = false};
+                    if (const std::int64_t c = total(cost_, winner); c < best_cost) {
+                        best_cost = c;
+                        best = winner;
+                    }
+                    mark(round % 2 == 0 ? winner : best);
+                });
+            }).and_then([&]() -> Result<TourEstimate> { return TourEstimate{.tour = best, .cost = best_cost, .local_optimum = false}; });
         });
     }
 
@@ -207,17 +205,11 @@ private:
     template <class Entry>
     [[nodiscard]] auto table(Entry entry) const -> Result<Weights> {
         Weights out(cost_.size(), std::vector<double>(cost_.size(), 0.0));
-        for (std::size_t i = 0; i < out.size(); ++i) {
-            for (std::size_t j = 0; j < out.size(); ++j) {
-                if (i != j) {
-                    const auto set = entry(i, j).transform([&](double v) { out[i][j] = v; });
-                    if (!set) {
-                        return std::unexpected(set.error());
-                    }
-                }
-            }
-        }
-        return out;
+        return try_for_each(std::views::iota(0UZ, out.size()), [&](std::size_t i) -> Result<void> {
+            return try_for_each(std::views::iota(0UZ, out.size()), [&](std::size_t j) -> Result<void> {
+                return i != j ? entry(i, j).transform([&](double v) { out[i][j] = v; }) : Result<void>{};
+            });
+        }).and_then([&]() -> Result<Weights> { return std::move(out); });
     }
 
     [[nodiscard]] auto walk(const Weights& weights) -> Order {

@@ -5,6 +5,7 @@ module nimblecas.q_functions;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.widefloat;
 
 namespace nimblecas {

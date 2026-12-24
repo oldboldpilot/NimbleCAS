@@ -7,6 +7,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.symbolic;
 import nimblecas.tensor;
 import nimblecas.tensor_algebra;
@@ -20,7 +21,7 @@ namespace {
 
 auto sym(std::string n) -> Expr { return Expr::symbol(std::move(n)); }
 auto num(std::int64_t n) -> Expr { return Expr::integer(n); }
-auto ratio(std::int64_t n, std::int64_t d) -> Expr { return Expr::rational(n, d).value(); }
+auto ratio(std::int64_t n, std::int64_t d) -> Expr { return Expr::rational(n, d).value_or(Expr::symbol("missing")); }
 auto fn(std::string name, const Expr& a) -> Expr { return Expr::apply(std::move(name), {a}); }
 auto mul(std::vector<Expr> f) -> Expr { return Expr::product(std::move(f)); }
 auto plus(std::vector<Expr> t) -> Expr { return Expr::sum(std::move(t)); }
@@ -67,8 +68,8 @@ auto schwarzschild() -> Metric {
                     {neg(f), pow(f, -1), pow(r, 2), mul({pow(r, 2), pow(fn("sin", sym("theta")), 2)})});
 }
 
-auto vector2(std::vector<std::string> coords, Position p, Expr a, Expr b) -> Tensor {
-    return Tensor::make(std::move(coords), {p}, {std::move(a), std::move(b)}).value();
+auto vector2(std::vector<std::string> coords, Position p, Expr a, Expr b) -> Result<Tensor> {
+    return Tensor::make(std::move(coords), {p}, {std::move(a), std::move(b)});
 }
 
 }  // namespace
@@ -158,37 +159,40 @@ auto main() -> int {
                   bad(Tensor::zero({"a", "b", "c", "d", "e", "f", "g", "h"},
                                    std::vector<Position>(5, up)),
                       MathError::not_implemented, "component cap");
-                  const auto m = Tensor::make({"x", "y"}, {up, down}, {num(1), num(2), num(3), num(4)});
-                  t.expect(m && m->rank() == 2 && m->dimension() == 2 && m->coords().at(1) == "y" &&
-                               m->positions().at(1) == down && m->components().size() == 4,
-                           "shape");
-                  t.expect(at(m, {1, 0}) == num(3), "last index fastest");
-                  const std::vector<std::size_t> out{2, 0};
-                  t.expect(!m->at(out), "index out of range");
+                  t.with(Tensor::make({"x", "y"}, {up, down}, {num(1), num(2), num(3), num(4)}), "shape", [&](const auto& m) {
+                      t.expect(m.rank() == 2 && m.dimension() == 2 && m.coords().at(1) == "y" &&
+                               m.positions().at(1) == down && m.components().size() == 4, "shape");
+                      t.expect(at(m, {1, 0}) == num(3), "last index fastest");
+                      const std::vector<std::size_t> out{2, 0};
+                      t.expect(!m.at(out), "index out of range");
+                  });
               })
         .test("algebra",
               [](TestContext& t) {
                   const std::vector<std::string> xy{"x", "y"};
-                  const Tensor a = vector2(xy, up, num(1), num(2));
-                  const Tensor b = vector2(xy, down, num(3), num(5));
-                  const auto ab = outer(a, b);
-                  t.expect(at(ab, {1, 0}) == num(6), "outer");
-                  const auto trace = contract(*ab, 0, 1);
-                  t.expect(at(trace, {}) == num(13), "contraction");
-                  t.expect(!contract(*outer(a, a), 0, 1), "two upper indices");
-                  t.expect(at(add(a, a), {1}) == num(4), "sum");
-                  t.expect(is_zero_tensor(subtract(a, a)), "difference");
-                  t.expect(!add(a, b), "positions differ");
-                  t.expect(at(scale(a, num(3)), {1}) == num(6), "scalar");
-                  const auto aa = outer(a, vector2(xy, up, num(3), num(5)));
-                  const std::vector<std::size_t> both{0, 1};
-                  const auto s = symmetrize(*aa, both);
-                  const auto k = antisymmetrize(*aa, both);
-                  t.expect(at(s, {0, 1}) == ratio(11, 2) && at(s, {1, 0}) == ratio(11, 2), "sym");
-                  t.expect(at(k, {0, 1}) == ratio(-1, 2) && at(k, {1, 0}) == ratio(1, 2), "antisym");
-                  t.expect(!symmetrize(*ab, both), "mixed positions");
-                  const std::vector<std::size_t> twice{0, 0};
-                  t.expect(!symmetrize(*aa, twice), "repeated index");
+                  t.with(zip_results(vector2(xy, up, num(1), num(2)), vector2(xy, down, num(3), num(5))), "vector2 gives a value", [&](const auto& made) {
+                      const auto& [a, b] = made;
+                      const auto ab = outer(a, b);
+                      t.expect(at(ab, {1, 0}) == num(6), "outer");
+                      const auto trace = contract(*ab, 0, 1);
+                      t.expect(at(trace, {}) == num(13), "contraction");
+                      t.expect_that(outer(a, a), [&](const auto& value) { return !contract(value, 0, 1); }, "two upper indices");
+                      t.expect(at(add(a, a), {1}) == num(4), "sum");
+                      t.expect(is_zero_tensor(subtract(a, a)), "difference");
+                      t.expect(!add(a, b), "positions differ");
+                      t.expect(at(scale(a, num(3)), {1}) == num(6), "scalar");
+                      t.with(vector2(xy, up, num(3), num(5)), "vector2 gives a value", [&](const auto& value) {
+                          const auto aa = outer(a, value);
+                          const std::vector<std::size_t> both{0, 1};
+                          const auto s = symmetrize(*aa, both);
+                          const auto k = antisymmetrize(*aa, both);
+                          t.expect(at(s, {0, 1}) == ratio(11, 2) && at(s, {1, 0}) == ratio(11, 2), "sym");
+                          t.expect(at(k, {0, 1}) == ratio(-1, 2) && at(k, {1, 0}) == ratio(1, 2), "antisym");
+                          t.expect(!symmetrize(*ab, both), "mixed positions");
+                          const std::vector<std::size_t> twice{0, 0};
+                          t.expect(!symmetrize(*aa, twice), "repeated index");
+                      });
+                  });
               })
         .test("delta, Levi-Civita and raising",
               [](TestContext& t) {
@@ -209,23 +213,29 @@ auto main() -> int {
                   const Metric g = plane_polar();
                   const auto e_low = levi_civita_tensor(g, down, DeterminantSign::positive);
                   const auto e_up = levi_civita_tensor(g, up, DeterminantSign::positive);
-                  t.expect(e_low && equals(at(e_low, {0, 1}), fn("sqrt", pow(sym("r"), 2))), "sqrt g");
-                  const auto raised = raise_index(*raise_index(*e_low, g, 0), g, 1);
-                  t.expect(raised && is_zero_tensor(subtract(*raised, *e_up)), "raising the volume form");
+                  t.with(e_low, "sqrt g", [&](const auto& e_low_value) {
+                      t.expect(equals(at(e_low, {0, 1}), fn("sqrt", pow(sym("r"), 2))), "sqrt g");
+                      t.with(raise_index(e_low_value, g, 0), "raise_index gives a value", [&](const auto& value) {
+                          const auto raised = raise_index(value, g, 1);
+                          t.expect(raised && is_zero_tensor(subtract(*raised, *e_up)), "raising the volume form");
+                      });
+                  });
                   // Minkowski: eps^{01} = -1.
                   const Metric flat = diagonal({"t", "x"}, {num(-1), num(1)});
                   const auto m_up = levi_civita_tensor(flat, up, DeterminantSign::negative);
                   t.expect(at(m_up, {0, 1}) == num(-1), "Lorentzian sign");
-                  const Tensor v = vector2({"r", "phi"}, up, num(1), num(1));
-                  const auto lowered = lower_index(v, g, 0);
-                  t.expect(equals(at(lowered, {1}), pow(sym("r"), 2)), "lower");
-                  t.expect(!raise_index(v, g, 0), "already upper");
-                  t.expect(is_zero_tensor(subtract(*raise_index(*lowered, g, 0), v)), "round trip");
+                  t.with(vector2({"r", "phi"}, up, num(1), num(1)), "vector2 gives a value", [&](const Tensor& v) {
+                      const auto lowered = lower_index(v, g, 0);
+                      t.expect(equals(at(lowered, {1}), pow(sym("r"), 2)), "lower");
+                      t.expect(!raise_index(v, g, 0), "already upper");
+                      t.expect_that(raise_index(*lowered, g, 0), [&](const auto& value) { return is_zero_tensor(subtract(value, v)); }, "round trip");
+                  });
                   const auto gg = metric_tensor(g);
                   const auto gi = inverse_metric_tensor(g);
-                  t.expect(is_zero_tensor(subtract(*contract(*outer(*gi, *gg), 1, 2),
-                                                   *kronecker_delta({"r", "phi"}))),
-                           "g^ab g_bc = delta");
+                  t.expect_that(zip_results(outer(*gi, *gg).and_then([&](const auto& value) { return contract(value, 1, 2); }), kronecker_delta({"r", "phi"})), [&](const auto& made) {
+                      const auto& [first, second] = made;
+                      return is_zero_tensor(subtract(first, second));
+                  }, "g^ab g_bc = delta");
                   const Metric singular = diagonal({"x", "y"}, {num(1), num(0)});
                   t.expect(!inverse_metric_tensor(singular), "singular");
                   const Metric skew{{"x", "y"}, {{num(1), num(1)}, {num(0), num(1)}}};
@@ -239,19 +249,18 @@ auto main() -> int {
                   t.expect(equals(at(gamma, {0, 1, 1}),
                                   neg(mul({fn("sin", theta), fn("cos", theta)}))),
                            "Gamma^theta_phiphi");
-                  t.expect(is_zero_tensor(covariant_derivative(*metric_tensor(g), g)),
-                           "nabla g = 0");
-                  t.expect(is_zero_tensor(covariant_derivative(*inverse_metric_tensor(g), g)),
-                           "nabla g^-1 = 0");
-                  const Tensor v = vector2(g.coords, up, theta, mul({theta, sym("phi")}));
-                  const auto general = covariant_derivative(v, g);
-                  const auto old = covariant_derivative_vector(g, {theta, mul({theta, sym("phi")})});
-                  for (std::size_t i = 0; i < 2; ++i) {
-                      for (std::size_t k = 0; k < 2; ++k) {
-                          t.expect(equals(at(general, {i, k}), old->at(i).at(k)), "nimblecas.tensor");
+                  t.expect_that(metric_tensor(g), [&](const auto& value) { return is_zero_tensor(covariant_derivative(value, g)); }, "nabla g = 0");
+                  t.expect_that(inverse_metric_tensor(g), [&](const auto& value) { return is_zero_tensor(covariant_derivative(value, g)); }, "nabla g^-1 = 0");
+                  t.with(vector2(g.coords, up, theta, mul({theta, sym("phi")})), "vector2 gives a value", [&](const Tensor& v) {
+                      const auto general = covariant_derivative(v, g);
+                      const auto old = covariant_derivative_vector(g, {theta, mul({theta, sym("phi")})});
+                      for (std::size_t i = 0; i < 2; ++i) {
+                          for (std::size_t k = 0; k < 2; ++k) {
+                              t.expect(equals(at(general, {i, k}), old->at(i).at(k)), "nimblecas.tensor");
+                          }
                       }
-                  }
-                  t.expect(!covariant_derivative(v, plane_polar()), "other coordinates");
+                      t.expect(!covariant_derivative(v, plane_polar()), "other coordinates");
+                  });
               })
         .test("Lie derivative and Killing fields",
               [](TestContext& t) {
@@ -273,10 +282,11 @@ auto main() -> int {
                                   mul({num(2), fn("sin", theta), fn("cos", theta)})),
                            "residual");
                   // [x d/dx, d/dx] = -d/dx
-                  const Tensor w = vector2({"x", "y"}, up, num(1), num(0));
-                  const std::vector<Expr> x{sym("x"), num(0)};
-                  t.expect(at(lie_derivative(w, x), {0}) == num(-1), "bracket");
-                  t.expect(!lie_derivative(w, std::vector<Expr>{num(1)}), "wrong size");
+                  t.with(vector2({"x", "y"}, up, num(1), num(0)), "vector2 gives a value", [&](const Tensor& w) {
+                      const std::vector<Expr> x{sym("x"), num(0)};
+                      t.expect(at(lie_derivative(w, x), {0}) == num(-1), "bracket");
+                      t.expect(!lie_derivative(w, std::vector<Expr>{num(1)}), "wrong size");
+                  });
               })
         .test("curvature of the sphere",
               [](TestContext& t) {
@@ -344,19 +354,20 @@ auto main() -> int {
                                equals(g->g.at(1).at(1), pow(r, 2)),
                            "polar metric");
                   // The position vector x d/dx + y d/dy is r d/dr.
-                  const Tensor v = vector2({"x", "y"}, up, sym("x"), sym("y"));
-                  const auto moved = change_coordinates(v, polar);
-                  t.expect(equals(at(moved, {0}), r) && equals(at(moved, {1}), num(0)), "vector");
-                  const CoordinateMap flattening{{"a", "b"}, {sym("a"), sym("a")}};
-                  const auto none = change_coordinates(v, flattening);
-                  t.expect(!none && none == std::unexpected(MathError::domain_error), "singular Jacobian");
-                  t.expect(!change_coordinates(v, CoordinateMap{{"a"}, {sym("a")}}), "sizes");
-                  const Metric scaled = diagonal({"x", "y"}, {sym("r"), num(1)});
-                  t.expect(!change_coordinates(scaled, polar), "r is already a constant");
-                  // Old and new names may coincide: the swap of the axes.
-                  const CoordinateMap swap{{"x", "y"}, {sym("y"), sym("x")}};
-                  const auto w = change_coordinates(v, swap);
-                  t.expect(at(w, {0}) == sym("x") && at(w, {1}) == sym("y"), "swap");
+                  t.with(vector2({"x", "y"}, up, sym("x"), sym("y")), "vector2 gives a value", [&](const Tensor& v) {
+                      const auto moved = change_coordinates(v, polar);
+                      t.expect(equals(at(moved, {0}), r) && equals(at(moved, {1}), num(0)), "vector");
+                      const CoordinateMap flattening{{"a", "b"}, {sym("a"), sym("a")}};
+                      const auto none = change_coordinates(v, flattening);
+                      t.expect(!none && none == std::unexpected(MathError::domain_error), "singular Jacobian");
+                      t.expect(!change_coordinates(v, CoordinateMap{{"a"}, {sym("a")}}), "sizes");
+                      const Metric scaled = diagonal({"x", "y"}, {sym("r"), num(1)});
+                      t.expect(!change_coordinates(scaled, polar), "r is already a constant");
+                      // Old and new names may coincide: the swap of the axes.
+                      const CoordinateMap swap{{"x", "y"}, {sym("y"), sym("x")}};
+                      const auto w = change_coordinates(v, swap);
+                      t.expect(at(w, {0}) == sym("x") && at(w, {1}) == sym("y"), "swap");
+                  });
               })
         .run();
 }

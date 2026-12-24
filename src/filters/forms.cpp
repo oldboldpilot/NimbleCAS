@@ -5,6 +5,7 @@ module nimblecas.filters;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.ratpoly;
 import nimblecas.bigint;
 import nimblecas.numeigen;
@@ -368,22 +369,19 @@ auto transfer_to_zpk(const TransferFunction& f) -> Result<Zpk> {
     RVector a = f.a;
     b.resize(std::max(f.a.size(), f.b.size()), 0.0);
     a.resize(b.size(), 0.0);
-    auto zeros = roots_of(b);
-    auto poles = roots_of(a);
-    if (!zeros || !poles) {
-        return make_error<Zpk>(!zeros ? zeros.error() : poles.error());
-    }
-    const auto leading = std::ranges::find_if(b, [](double v) { return v != 0.0; });
-    Zpk out{.zeros = std::move(*zeros),
-            .poles = std::move(*poles),
-            .gain = leading == b.end() ? 0.0 : *leading / a.front()};
-    if (leading == b.end()) {
-        out.zeros.clear();
-    }
-    if (!finite(out.gain)) {
-        return make_error<Zpk>(MathError::overflow);
-    }
-    return out;
+    return zip_results(roots_of(b), roots_of(a)).and_then(unpacked([&](auto zeros, auto poles) -> Result<Zpk> {
+        const auto leading = std::ranges::find_if(b, [](double v) { return v != 0.0; });
+        Zpk out{.zeros = std::move(zeros),
+                .poles = std::move(poles),
+                .gain = leading == b.end() ? 0.0 : *leading / a.front()};
+        if (leading == b.end()) {
+            out.zeros.clear();
+        }
+        if (!finite(out.gain)) {
+            return make_error<Zpk>(MathError::overflow);
+        }
+        return std::move(out);
+    }));
 }
 
 auto zpk_to_sections(const Zpk& f) -> Result<Sections> {
@@ -677,54 +675,52 @@ auto impulse_invariance(const TransferFunction& analog, double period) -> Result
     if (n > 24) {
         return make_error<TransferFunction>(MathError::not_implemented);
     }
-    auto poles = roots_of(analog.a);
-    if (!poles) {
-        return make_error<TransferFunction>(poles.error());
-    }
-    // Residues r_i = b(p_i) / a'(p_i); a(s) = a0 prod (s - p).
-    CVector residues;
-    CVector images;
-    for (std::size_t i = 0; i < n; ++i) {
-        const Complex p = (*poles)[i];
-        Complex numerator{};
-        for (double v : analog.b) {
-            numerator = numerator * p + v;
-        }
-        Complex derivative{analog.a.front(), 0.0};
-        for (std::size_t j = 0; j < n; ++j) {
-            if (j != i) {
-                const Complex gap = p - (*poles)[j];
-                if (std::abs(gap) <= 1e-5 * std::max(1.0, std::abs(p))) {
-                    return make_error<TransferFunction>(MathError::not_implemented);
+    return roots_of(analog.a).and_then([&](const auto& poles) -> Result<TransferFunction> {
+        // Residues r_i = b(p_i) / a'(p_i); a(s) = a0 prod (s - p).
+        CVector residues;
+        CVector images;
+        for (std::size_t i = 0; i < n; ++i) {
+            const Complex p = poles[i];
+            Complex numerator{};
+            for (double v : analog.b) {
+                numerator = numerator * p + v;
+            }
+            Complex derivative{analog.a.front(), 0.0};
+            for (std::size_t j = 0; j < n; ++j) {
+                if (j != i) {
+                    const Complex gap = p - poles[j];
+                    if (std::abs(gap) <= 1e-5 * std::max(1.0, std::abs(p))) {
+                        return make_error<TransferFunction>(MathError::not_implemented);
+                    }
+                    derivative *= gap;
                 }
-                derivative *= gap;
+            }
+            residues.push_back(numerator / derivative);
+            images.push_back(std::exp(p * period));
+        }
+        // sum r_i T / (1 - e^{p_i T} z^-1) over a common denominator.
+        CVector numerator(n, 0.0);
+        for (std::size_t i = 0; i < n; ++i) {
+            CVector others = images;
+            others.erase(others.begin() + static_cast<std::ptrdiff_t>(i));
+            const CVector part = expand(others);
+            for (std::size_t k = 0; k < n; ++k) {
+                numerator[k] += period * residues[i] * part[k];
             }
         }
-        residues.push_back(numerator / derivative);
-        images.push_back(std::exp(p * period));
-    }
-    // sum r_i T / (1 - e^{p_i T} z^-1) over a common denominator.
-    CVector numerator(n, 0.0);
-    for (std::size_t i = 0; i < n; ++i) {
-        CVector others = images;
-        others.erase(others.begin() + static_cast<std::ptrdiff_t>(i));
-        const CVector part = expand(others);
-        for (std::size_t k = 0; k < n; ++k) {
-            numerator[k] += period * residues[i] * part[k];
+        auto den = real_expand(images);
+        if (!den) {
+            return make_error<TransferFunction>(MathError::not_converged);
         }
-    }
-    auto den = real_expand(images);
-    if (!den) {
-        return make_error<TransferFunction>(MathError::not_converged);
-    }
-    TransferFunction out{.b = {}, .a = std::move(*den)};
-    for (const Complex& v : numerator) {
-        out.b.push_back(v.real());
-    }
-    if (!all_finite(out.a) || !all_finite(out.b)) {
-        return make_error<TransferFunction>(MathError::overflow);
-    }
-    return out;
+        TransferFunction out{.b = {}, .a = std::move(*den)};
+        for (const Complex& v : numerator) {
+            out.b.push_back(v.real());
+        }
+        if (!all_finite(out.a) || !all_finite(out.b)) {
+            return make_error<TransferFunction>(MathError::overflow);
+        }
+        return std::move(out);
+    });
 }
 
 auto jury_stable(std::span<const double> denominator) -> Result<bool> {
@@ -974,32 +970,30 @@ auto filter_forward_backward(std::span<const Section> sections, std::span<const 
     if (x.size() <= pad) {
         return make_error<RVector>(MathError::domain_error);
     }
-    auto rest = steady_state(sections);
-    if (!rest) {
-        return make_error<RVector>(rest.error());
-    }
-    RVector extended;
-    for (std::size_t i = pad; i > 0; --i) {
-        extended.push_back(2.0 * x.front() - x[i]);
-    }
-    extended.insert(extended.end(), x.begin(), x.end());
-    for (std::size_t i = 1; i <= pad; ++i) {
-        extended.push_back(2.0 * x.back() - x.subspan(x.size() - 1 - i, 1).front());
-    }
-    for (int pass = 0; pass < 2; ++pass) {
-        const double first = extended.front();
-        for (std::size_t i = 0; i < sections.size(); ++i) {
-            std::array<double, 2> state{(*rest)[i][0] * first, (*rest)[i][1] * first};
-            run_section(sections[i], extended, state);
+    return steady_state(sections).and_then([&](const auto& rest) -> Result<RVector> {
+        RVector extended;
+        for (std::size_t i = pad; i > 0; --i) {
+            extended.push_back(2.0 * x.front() - x[i]);
         }
-        std::ranges::reverse(extended);
-    }
-    const auto middle = std::span<const double>{extended}.subspan(pad, x.size());
-    RVector out(middle.begin(), middle.end());
-    if (!all_finite(out)) {
-        return make_error<RVector>(MathError::overflow);
-    }
-    return out;
+        extended.insert(extended.end(), x.begin(), x.end());
+        for (std::size_t i = 1; i <= pad; ++i) {
+            extended.push_back(2.0 * x.back() - x.subspan(x.size() - 1 - i, 1).front());
+        }
+        for (int pass = 0; pass < 2; ++pass) {
+            const double first = extended.front();
+            for (std::size_t i = 0; i < sections.size(); ++i) {
+                std::array<double, 2> state{rest[i][0] * first, rest[i][1] * first};
+                run_section(sections[i], extended, state);
+            }
+            std::ranges::reverse(extended);
+        }
+        const auto middle = std::span<const double>{extended}.subspan(pad, x.size());
+        RVector out(middle.begin(), middle.end());
+        if (!all_finite(out)) {
+            return make_error<RVector>(MathError::overflow);
+        }
+        return std::move(out);
+    });
 }
 
 auto filter_transfer(const TransferFunction& f, std::span<const double> x) -> Result<RVector> {

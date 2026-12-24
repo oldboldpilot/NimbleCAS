@@ -5,6 +5,7 @@ module nimblecas.grid_interpolation;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.sparse_solvers;
 import nimblecas.stationary;
 
@@ -127,20 +128,19 @@ auto along_axis(const std::vector<double>& table, const Lines& lines,
         return std::span{values}.subspan(start) | std::views::stride(static_cast<std::ptrdiff_t>(lines.stride)) |
                std::views::take(static_cast<std::ptrdiff_t>(lines.count));
     };
-    for (std::size_t block = 0; block < table.size(); block += lines.count * lines.stride) {
-        for (std::size_t k = 0; k < lines.stride; ++k) {
+    std::size_t block = 0;
+    return try_repeat([&] { return block < table.size(); }, [&]() -> Result<void> {
+        return try_for_each(std::views::iota(0UZ, lines.stride), [&](std::size_t k) -> Result<void> {
             std::ranges::copy(entries(table, block + k), line.begin());
-            const auto m = slopes(line);
-            if (!m) {
-                return std::unexpected(m.error());
-            }
-            if (!finite(*m)) {
-                return make_error<std::vector<double>>(MathError::overflow);
-            }
-            std::ranges::copy(*m, entries(result, block + k).begin());
-        }
-    }
-    return result;
+            return slopes(line).and_then([&](const auto& m) -> Result<void> {
+                if (!finite(m)) {
+                    return make_error<void>(MathError::overflow);
+                }
+                std::ranges::copy(m, entries(result, block + k).begin());
+                return {};
+            });
+        }).transform([&] { block += lines.count * lines.stride; });
+    }).and_then([&]() -> Result<std::vector<double>> { return std::move(result); });
 }
 
 // The four Hermite polynomials on [0, 1]: of the value and slope at 0, then at 1.
@@ -194,24 +194,19 @@ auto GridInterpolant::make(GridAxes axes, std::vector<double> values, GridMethod
     }
     // One axis after the other, the last first: the tables so far, and their derivatives along it.
     std::size_t stride = 1;
-    for (const auto& nodes : g.axes_ | std::views::reverse) {
-        const auto spline = SplineSlopes::make(nodes);
-        if (!spline) {
-            return std::unexpected(spline.error());
-        }
-        const auto slopes = [&](std::span<const double> line) -> Result<std::vector<double>> {
-            return method == GridMethod::cubic ? spline->of(line) : monotone_slopes(nodes, line);
-        };
-        auto more = try_transform(g.tables_, [&](const std::vector<double>& table) {
-            return along_axis(table, {.count = nodes.size(), .stride = stride}, slopes);
+    return try_for_each(g.axes_ | std::views::reverse, [&](const auto& nodes) -> Result<void> {
+        return SplineSlopes::make(nodes).and_then([&](const auto& spline) -> Result<void> {
+            const auto slopes = [&](std::span<const double> line) -> Result<std::vector<double>> {
+                return method == GridMethod::cubic ? spline.of(line) : monotone_slopes(nodes, line);
+            };
+            return try_transform(g.tables_, [&](const std::vector<double>& table) {
+                return along_axis(table, {.count = nodes.size(), .stride = stride}, slopes);
+            }).transform([&](const auto& more) {
+                std::ranges::move(more, std::back_inserter(g.tables_));
+                stride *= nodes.size();
+            });
         });
-        if (!more) {
-            return std::unexpected(more.error());
-        }
-        std::ranges::move(*more, std::back_inserter(g.tables_));
-        stride *= nodes.size();
-    }
-    return g;
+    }).and_then([&]() -> Result<GridInterpolant> { return std::move(g); });
 }
 
 auto GridInterpolant::combined(const std::vector<Weights>& weights) const -> Result<double> {

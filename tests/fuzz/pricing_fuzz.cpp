@@ -6,6 +6,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.svgplot;
 import nimblecas.pricing;
 import nimblecas.fuzz;

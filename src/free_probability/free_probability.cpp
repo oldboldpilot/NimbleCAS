@@ -5,6 +5,7 @@ module nimblecas.free_probability;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigpowerseries;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
@@ -79,22 +80,14 @@ auto product_over(const SetPartition& partition, std::span<const BigRational> va
 auto product_by_partitions(std::span<const BigRational> a, std::span<const BigRational> b) -> Result<MomentList> {
     return free_cumulants(a).and_then([&](const MomentList& k) -> Result<MomentList> {
         MomentList out;
-        for (std::size_t n = 1; n <= a.size(); ++n) {
-            const auto partitions = noncrossing_partitions(n);
-            if (!partitions) {
-                return make_error<MomentList>(partitions.error());
-            }
-            BigRational sum;
-            for (const SetPartition& p : *partitions) {
-                const auto complement = kreweras_complement(p);
-                if (!complement) {
-                    return make_error<MomentList>(complement.error());
-                }
-                sum = sum.add(product_over(p, k).multiply(product_over(*complement, b)));
-            }
-            out.push_back(sum);
-        }
-        return out;
+        return try_for_each(std::views::iota(1UZ, std::max<std::size_t>(1, a.size() + 1)), [&](std::size_t n) -> Result<void> {
+            return noncrossing_partitions(n).and_then([&](const auto& partitions) -> Result<void> {
+                BigRational sum;
+                return try_for_each(partitions, [&](const SetPartition& p) -> Result<void> {
+                    return kreweras_complement(p).transform([&](const auto& complement) { sum = sum.add(product_over(p, k).multiply(product_over(complement, b))); });
+                }).transform([&] { out.push_back(sum); });
+            });
+        }).and_then([&]() -> Result<MomentList> { return std::move(out); });
     });
 }
 

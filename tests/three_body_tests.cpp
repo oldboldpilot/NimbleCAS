@@ -121,7 +121,7 @@ auto many_bodies(TestContext& t) -> void {
              }),
              "choreography");
     const auto before = nbody_invariants(eight.bodies, 1.0);
-    t.expect(before && after && close(nbody_invariants(*after, 1.0)->energy, before->energy, 1e-11), "energy");
+    t.expect_that(before, [&](const auto& got) { return after && close(nbody_invariants(*after, 1.0)->energy, got.energy, 1e-11); }, "energy");
     const std::array<Body, 2> pair{Body{1.0, {{1.0, 0.0, 0.0}, {}}}, Body{1.0, {{1.0, 0.0, 0.0}, {}}}};
     t.expect(!nbody_invariants(pair, 1.0) && !nbody_integrate(pair, 1.0, 1.0, 10), "coincident");
 }

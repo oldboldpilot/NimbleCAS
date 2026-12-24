@@ -16,6 +16,9 @@ using testing::TestSuite;
 
 namespace {
 
+// The fallback is no right answer, so a check that meets it fails.
+auto expr_ratio(std::int64_t n, std::int64_t d) -> Expr { return Expr::rational(n, d).value_or(Expr::symbol("missing")); }
+
 using Vec = std::vector<double>;
 
 auto s(const std::string& name) -> Expr { return Expr::symbol(name); }
@@ -55,7 +58,7 @@ auto homoclinic(TestContext& t) -> void {
 
 auto heteroclinic(TestContext& t) -> void {
     // u' = v, v' = -c v - u (1 - u)(u - a) with a = 1/4.
-    const Expr a = Expr::rational(1, 4).value();
+    const Expr a = expr_ratio(1, 4);
     const SymbolicSystem front{{s("v"), add({neg(mul({s("c"), s("v")})),
                                             neg(mul({s("u"), add({n(1), neg(s("u"))}), add({s("u"), neg(a)})}))})},
                                {"u", "v"},

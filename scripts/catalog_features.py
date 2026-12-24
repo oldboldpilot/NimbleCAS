@@ -147,8 +147,10 @@ def feature_records(modules, index, offsets, interfaces):
         titles, numbers = [], [0] * len(names)
         for number, (title, places) in enumerate(groups.items()):
             told = {names[n - 1].split("::")[-1] for n in places}
-            asked = everyday().get((module, unmarked(title)), [])
-            said = "; ".join(f"{', '.join(known)}: {questions[0]}" for named, questions in asked if (known := [n for n in named if n in names]))
+            # By the names, not by the title: a heading of an interface may change.
+            here = {names[n - 1] for n in places}
+            asked = [part for (owner_, _), parts in everyday().items() if owner_ == module for part in parts]
+            said = "; ".join(f"{', '.join(known)}: {questions[0]}" for named, questions in asked if (known := [n for n in named if n in here]))
             titles.append((unmarked(title), anchor(text, told) if title else "", said))
             for n in places:
                 numbers[n - 1] = number

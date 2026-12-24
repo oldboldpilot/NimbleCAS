@@ -49,7 +49,6 @@ export module nimblecas.bigeigen;
 
 import std;
 import nimblecas.core;
-import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.bigmatrix;
 

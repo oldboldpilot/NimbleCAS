@@ -5,6 +5,7 @@ module nimblecas.orbit_families;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.symbolic;
 import nimblecas.odesolve;
 import nimblecas.nlsolve;
@@ -126,99 +127,88 @@ auto correct_orbit(const State& guess, double period, double mu, std::size_t arc
     const std::size_t last = 6 * arcs;
     Values start(unknowns, period);
     const double arc = period / static_cast<double>(arcs);
-    for (std::size_t k = 0; k < arcs; ++k) {
-        const auto node = cr3bp_propagate(guess, arc * static_cast<double>(k), mu);
-        if (!node) {
-            return std::unexpected(node.error());
-        }
-        std::ranges::copy(flat(*node), std::span<double>{start}.subspan(6 * k, 6).begin());
-    }
-    const auto along = cr3bp_rate(guess, mu);
-    if (!along) {
-        return std::unexpected(along.error());
-    }
-    const std::array<double, 6> origin = flat(guess);
-    const std::size_t rows = 6 * arcs + (jacobi ? 2 : 1);
-    std::size_t work = 0;
-    std::size_t trial = 0;  // the work of the latest residual
-    Problem p;
-    p.rows = rows;
-    p.residual = [&](std::span<const double> x) -> Result<Values> {
-        // Newton's step may ask for any time.
-        if (!(std::abs(x[last]) <= 2.0 * kLongestPeriod)) {
-            return make_error<Values>(MathError::not_converged);
-        }
-        Values out(rows, 0.0);
-        const std::size_t before = work;
-        const double span = x[last] / static_cast<double>(arcs);
-        for (std::size_t k = 0; k < arcs; ++k) {
-            const auto end = propagate(state_at(x, k), span, mu, work);
-            if (!end) {
-                return std::unexpected(end.error());
+    return try_for_each(std::views::iota(0UZ, arcs), [&](std::size_t k) -> Result<void> {
+        return cr3bp_propagate(guess, arc * static_cast<double>(k), mu).transform([&](const auto& node) { std::ranges::copy(flat(node), std::span<double>{start}.subspan(6 * k, 6).begin()); });
+    }).and_then([&] { return cr3bp_rate(guess, mu); }).and_then([&](const auto& along) -> Result<PeriodicOrbit> {
+        const std::array<double, 6> origin = flat(guess);
+        const std::size_t rows = 6 * arcs + (jacobi ? 2 : 1);
+        std::size_t work = 0;
+        std::size_t trial = 0;  // the work of the latest residual
+        Problem p;
+        p.rows = rows;
+        p.residual = [&](std::span<const double> x) -> Result<Values> {
+            // Newton's step may ask for any time.
+            if (!(std::abs(x[last]) <= 2.0 * kLongestPeriod)) {
+                return make_error<Values>(MathError::not_converged);
             }
-            const std::array<double, 6> reached = flat(*end);
-            const std::size_t next = 6 * ((k + 1) % arcs);
-            for (std::size_t i = 0; i < 6; ++i) {
-                const std::size_t row = 6 * k + i;
-                const std::size_t of = next + i;
-                out.at(row) = reached.at(i) - x[of];
-            }
-        }
-        trial = work - before;
-        for (std::size_t i = 0; i < 6; ++i) {
-            out.at(last) += (x[i] - origin.at(i)) * along->at(i);
-        }
-        if (jacobi) {
-            return jacobi_constant(state_at(x, 0), mu).transform([&](double c) {
-                out.back() = c - *jacobi;
-                return out;
-            });
-        }
-        return out;
-    };
-    p.jacobian = [&](std::span<const double> x) -> Result<Values> {
-        work += kTransition * trial;
-        Values out(rows * unknowns, 0.0);
-        const double span = x[last] / static_cast<double>(arcs);
-        for (std::size_t k = 0; k < arcs; ++k) {
-            const auto whole = cr3bp_transition(state_at(x, k), span, mu, kArcSteps);
-            if (!whole) {
-                return std::unexpected(whole.error());
-            }
-            const auto rate = cr3bp_rate(whole->state, mu);
-            if (!rate) {
-                return std::unexpected(rate.error());
-            }
-            const std::size_t next = 6 * ((k + 1) % arcs);
-            for (std::size_t i = 0; i < 6; ++i) {
-                const std::size_t row = 6 * k + i;
-                for (std::size_t j = 0; j < 6; ++j) {
-                    put(out, unknowns, row, 6 * k + j, whole->transition.at(i).at(j));
+            Values out(rows, 0.0);
+            const std::size_t before = work;
+            const double span = x[last] / static_cast<double>(arcs);
+            return try_for_each(std::views::iota(0UZ, arcs), [&](std::size_t k) -> Result<void> {
+                return propagate(state_at(x, k), span, mu, work).transform([&](const auto& end) {
+                    const std::array<double, 6> reached = flat(end);
+                    const std::size_t next = 6 * ((k + 1) % arcs);
+                    for (std::size_t i = 0; i < 6; ++i) {
+                        const std::size_t row = 6 * k + i;
+                        const std::size_t of = next + i;
+                        out.at(row) = reached.at(i) - x[of];
+                    }
+                });
+            }).and_then([&]() -> Result<Values> {
+                trial = work - before;
+                for (std::size_t i = 0; i < 6; ++i) {
+                    out.at(last) += (x[i] - origin.at(i)) * along.at(i);
                 }
-                put(out, unknowns, row, next + i, -1.0);
-                put(out, unknowns, row, last, rate->at(i) / static_cast<double>(arcs));
-            }
-        }
-        for (std::size_t i = 0; i < 6; ++i) {
-            put(out, unknowns, last, i, along->at(i));
-        }
-        if (jacobi) {
-            return jacobi_gradient(state_at(x, 0), mu).transform([&](const std::array<double, 6>& g) {
-                for (std::size_t j = 0; j < 6; ++j) {
-                    put(out, unknowns, rows - 1, j, g.at(j));
+                if (jacobi) {
+                    return jacobi_constant(state_at(x, 0), mu).transform([&](double c) {
+                        out.back() = c - *jacobi;
+                        return std::move(out);
+                    });
                 }
-                return out;
+                return std::move(out);
             });
-        }
-        return out;
-    };
-    return least_squares(p, start, 1e-9, 40).and_then([&](const Values& x) -> Result<Out> {
-        // An equilibrium satisfies the equations with any period.
-        return cr3bp_rate(state_at(x, 0), mu).and_then([&](const std::array<double, 6>& rate) -> Result<Out> {
-            if (!(std::hypot(rate[0], rate[1], rate[2]) > 1e-7) || !(x.back() > 1e-3)) {
-                return make_error<Out>(MathError::not_converged);
-            }
-            return periodic_orbit(state_at(x, 0), x.back(), mu);
+        };
+        p.jacobian = [&](std::span<const double> x) -> Result<Values> {
+            work += kTransition * trial;
+            Values out(rows * unknowns, 0.0);
+            const double span = x[last] / static_cast<double>(arcs);
+            return try_for_each(std::views::iota(0UZ, arcs), [&](std::size_t k) -> Result<void> {
+                return cr3bp_transition(state_at(x, k), span, mu, kArcSteps).and_then([&](const auto& whole) -> Result<void> {
+                    return cr3bp_rate(whole.state, mu).transform([&](const auto& rate) {
+                        const std::size_t next = 6 * ((k + 1) % arcs);
+                        for (std::size_t i = 0; i < 6; ++i) {
+                            const std::size_t row = 6 * k + i;
+                            for (std::size_t j = 0; j < 6; ++j) {
+                                put(out, unknowns, row, 6 * k + j, whole.transition.at(i).at(j));
+                            }
+                            put(out, unknowns, row, next + i, -1.0);
+                            put(out, unknowns, row, last, rate.at(i) / static_cast<double>(arcs));
+                        }
+                    });
+                });
+            }).and_then([&]() -> Result<Values> {
+                for (std::size_t i = 0; i < 6; ++i) {
+                    put(out, unknowns, last, i, along.at(i));
+                }
+                if (jacobi) {
+                    return jacobi_gradient(state_at(x, 0), mu).transform([&](const std::array<double, 6>& g) {
+                        for (std::size_t j = 0; j < 6; ++j) {
+                            put(out, unknowns, rows - 1, j, g.at(j));
+                        }
+                        return std::move(out);
+                    });
+                }
+                return std::move(out);
+            });
+        };
+        return least_squares(p, start, 1e-9, 40).and_then([&](const Values& x) -> Result<Out> {
+            // An equilibrium satisfies the equations with any period.
+            return cr3bp_rate(state_at(x, 0), mu).and_then([&](const std::array<double, 6>& rate) -> Result<Out> {
+                if (!(std::hypot(rate[0], rate[1], rate[2]) > 1e-7) || !(x.back() > 1e-3)) {
+                    return make_error<Out>(MathError::not_converged);
+                }
+                return periodic_orbit(state_at(x, 0), x.back(), mu);
+            });
         });
     });
 }
@@ -338,38 +328,37 @@ auto continue_orbit_family(const PeriodicOrbit& orbit, double mu, const FamilyOp
         options.members == 0 || options.members > 200 || (options.direction != 1 && options.direction != -1)) {
         return make_error<Out>(MathError::domain_error);
     }
-    if (const auto closes = periodic_orbit(orbit.state, orbit.period, mu); !closes) {
-        return std::unexpected(closes.error());
-    }
-    const auto start = flat(orbit.state);
-    const std::array<double, 2> parameters{mu, orbit.jacobi};
-    return steered_system()
-        .and_then([&](const SymbolicSystem& system) {
-            return continue_periodic_orbits(system, start, orbit.period, parameters, 1,
-                                            {.step = options.step,
-                                             .min_step = 0.125 * options.step,
-                                             .max_step = options.max_step,
-                                             .max_points = options.members + 1,
-                                             .direction = options.direction});
-        })
-        .and_then([&](const OrbitBranch& branch) -> Result<Out> {
-            Out out;
-            for (const OrbitPoint& point : branch.points) {
-                const State at = state_at(point.point, 0);
-                const auto member = correct_orbit(at, point.period, mu, 4, point.parameter);
-                // At a fold the constant alone does not fix the orbit.
-                const auto kept = member ? member : periodic_orbit(at, point.period, mu);
-                if (!kept) {
-                    break;
+    return periodic_orbit(orbit.state, orbit.period, mu).and_then([&](const auto&) -> Result<Out> {
+        const auto start = flat(orbit.state);
+        const std::array<double, 2> parameters{mu, orbit.jacobi};
+        return steered_system()
+            .and_then([&](const SymbolicSystem& system) {
+                return continue_periodic_orbits(system, start, orbit.period, parameters, 1,
+                                                {.step = options.step,
+                                                 .min_step = 0.125 * options.step,
+                                                 .max_step = options.max_step,
+                                                 .max_points = options.members + 1,
+                                                 .direction = options.direction});
+            })
+            .and_then([&](const OrbitBranch& branch) -> Result<Out> {
+                Out out;
+                for (const OrbitPoint& point : branch.points) {
+                    const State at = state_at(point.point, 0);
+                    const auto member = correct_orbit(at, point.period, mu, 4, point.parameter);
+                    // At a fold the constant alone does not fix the orbit.
+                    const auto kept = member ? member : periodic_orbit(at, point.period, mu);
+                    if (!kept) {
+                        break;
+                    }
+                    out.members.push_back(*kept);
                 }
-                out.members.push_back(*kept);
-            }
-            if (out.members.size() < 2) {
-                return make_error<Out>(MathError::not_converged);
-            }
-            out.events = events_of(out.members, mu);
-            return out;
-        });
+                if (out.members.size() < 2) {
+                    return make_error<Out>(MathError::not_converged);
+                }
+                out.events = events_of(out.members, mu);
+                return out;
+            });
+    });
 }
 
 // --- Invariant tori ------------------------------------------------------------------------------
@@ -435,16 +424,15 @@ auto centre_of(const PeriodicOrbit& orbit) -> Result<Centre> {
                              return v;
                          });
         }
-        if (!vector) {
-            return std::unexpected(vector.error());
-        }
-        Centre out;
-        out.angle = std::arg(*found);
-        for (std::size_t i = 0; i < 6; ++i) {
-            out.real.at(i) = vector->at(i).real();
-            out.imaginary.at(i) = vector->at(i).imag();
-        }
-        return out;
+        return vector.and_then([&](const auto& vector) -> Result<Centre> {
+            Centre out;
+            out.angle = std::arg(*found);
+            for (std::size_t i = 0; i < 6; ++i) {
+                out.real.at(i) = vector.at(i).real();
+                out.imaginary.at(i) = vector.at(i).imag();
+            }
+            return std::move(out);
+        });
     });
 }
 
@@ -476,147 +464,137 @@ auto quasi_periodic_orbit(const PeriodicOrbit& orbit, double mu, double amplitud
         !(amplitude > 0.0 && amplitude <= 0.2) || nodes < 5 || nodes > 41 || nodes % 2 == 0) {
         return make_error<Out>(MathError::domain_error);
     }
-    const auto centre = periodic_orbit(orbit.state, orbit.period, mu).and_then(centre_of);
-    if (!centre) {
-        return std::unexpected(centre.error());
-    }
-    const std::size_t n = nodes;
-    const std::size_t unknowns = 6 * n + 2;
-    const std::size_t rows = 6 * n + 4;
-    const std::size_t time = 6 * n;
-    const std::size_t turn = 6 * n + 1;
-    const std::array<double, 6> base = flat(orbit.state);
+    return periodic_orbit(orbit.state, orbit.period, mu).and_then(centre_of).and_then([&](const auto& centre) -> Result<Out> {
+        const std::size_t n = nodes;
+        const std::size_t unknowns = 6 * n + 2;
+        const std::size_t rows = 6 * n + 4;
+        const std::size_t time = 6 * n;
+        const std::size_t turn = 6 * n + 1;
+        const std::array<double, 6> base = flat(orbit.state);
 
-    // The linear torus: base + amplitude (a cos - b sin), with |a|^2 + |b|^2 = 2.
-    double size = 0.0;
-    for (std::size_t i = 0; i < 6; ++i) {
-        size = std::hypot(size, centre->real.at(i), centre->imaginary.at(i));
-    }
-    const double scale = std::numbers::sqrt2 / size;
-    Values start(unknowns, 0.0);
-    Values wave(6 * n, 0.0);   // the departure of the linear torus
-    Values slope(6 * n, 0.0);  // its derivative in the angle
-    Values flow(6 * n, 0.0);
-    for (std::size_t k = 0; k < n; ++k) {
-        const double theta = 2.0 * kPi * static_cast<double>(k) / static_cast<double>(n);
+        // The linear torus: base + amplitude (a cos - b sin), with |a|^2 + |b|^2 = 2.
+        double size = 0.0;
         for (std::size_t i = 0; i < 6; ++i) {
-            const std::size_t at = 6 * k + i;
-            const double a = scale * centre->real.at(i);
-            const double b = scale * centre->imaginary.at(i);
-            wave.at(at) = a * std::cos(theta) - b * std::sin(theta);
-            slope.at(at) = -a * std::sin(theta) - b * std::cos(theta);
-            start.at(at) = base.at(i) + amplitude * wave.at(at);
+            size = std::hypot(size, centre.real.at(i), centre.imaginary.at(i));
         }
-        const auto rate = cr3bp_rate(state_at(start, k), mu);
-        if (!rate) {
-            return std::unexpected(rate.error());
-        }
-        std::ranges::copy(*rate, std::span<double>{flow}.subspan(6 * k, 6).begin());
-    }
-    start.at(time) = orbit.period;
-    start.at(turn) = centre->angle;
-    const Values guess = start;
-    const double share = 1.0 / static_cast<double>(n);
+        const double scale = std::numbers::sqrt2 / size;
+        Values start(unknowns, 0.0);
+        Values wave(6 * n, 0.0);   // the departure of the linear torus
+        Values slope(6 * n, 0.0);  // its derivative in the angle
+        Values flow(6 * n, 0.0);
+        return try_for_each(std::views::iota(0UZ, n), [&](std::size_t k) -> Result<void> {
+            const double theta = 2.0 * kPi * static_cast<double>(k) / static_cast<double>(n);
+            for (std::size_t i = 0; i < 6; ++i) {
+                const std::size_t at = 6 * k + i;
+                const double a = scale * centre.real.at(i);
+                const double b = scale * centre.imaginary.at(i);
+                wave.at(at) = a * std::cos(theta) - b * std::sin(theta);
+                slope.at(at) = -a * std::sin(theta) - b * std::cos(theta);
+                start.at(at) = base.at(i) + amplitude * wave.at(at);
+            }
+            return cr3bp_rate(state_at(start, k), mu).transform([&](const auto& rate) { std::ranges::copy(rate, std::span<double>{flow}.subspan(6 * k, 6).begin()); });
+        }).and_then([&]() -> Result<Out> {
+            start.at(time) = orbit.period;
+            start.at(turn) = centre.angle;
+            const Values guess = start;
+            const double share = 1.0 / static_cast<double>(n);
 
-    Problem p;
-    p.rows = rows;
-    p.residual = [&](std::span<const double> x) -> Result<Values> {
-        Values out(rows, 0.0);
-        double jacobi = 0.0;
-        for (std::size_t j = 0; j < n; ++j) {
-            const State node = state_at(x, j);
-            const auto end = cr3bp_propagate(node, x[time], mu);
-            const auto c = jacobi_constant(node, mu);
-            if (!end || !c) {
-                return std::unexpected(!end ? end.error() : c.error());
-            }
-            jacobi += share * *c;
-            const std::array<double, 6> reached = flat(*end);
-            const double theta = 2.0 * kPi * static_cast<double>(j) * share + x[turn];
-            for (std::size_t i = 0; i < 6; ++i) {
-                const std::size_t row = 6 * j + i;
-                out.at(row) = reached.at(i);
+            Problem p;
+            p.rows = rows;
+            p.residual = [&](std::span<const double> x) -> Result<Values> {
+                Values out(rows, 0.0);
+                double jacobi = 0.0;
+                return try_for_each(std::views::iota(0UZ, n), [&](std::size_t j) -> Result<void> {
+                    const State node = state_at(x, j);
+                    return zip_results(cr3bp_propagate(node, x[time], mu), jacobi_constant(node, mu)).and_then(unpacked([&](const auto& end, const auto& c) -> Result<void> {
+                        jacobi += share * c;
+                        const std::array<double, 6> reached = flat(end);
+                        const double theta = 2.0 * kPi * static_cast<double>(j) * share + x[turn];
+                        for (std::size_t i = 0; i < 6; ++i) {
+                            const std::size_t row = 6 * j + i;
+                            out.at(row) = reached.at(i);
+                            for (std::size_t k = 0; k < n; ++k) {
+                                const std::size_t at = 6 * k + i;
+                                out.at(row) -= weight(theta, k, n).first * x[at];
+                            }
+                        }
+                        return {};
+                    }));
+                }).and_then([&]() -> Result<Values> {
+                    double along_circle = 0.0;
+                    double along_flow = 0.0;
+                    double reach = 0.0;
+                    for (std::size_t at = 0; at < 6 * n; ++at) {
+                        along_circle += share * (x[at] - guess.at(at)) * slope.at(at);
+                        along_flow += share * (x[at] - guess.at(at)) * flow.at(at);
+                        reach += share * x[at] * wave.at(at);
+                    }
+                    out.at(time) = along_circle;
+                    out.at(turn) = along_flow;
+                    out.at(rows - 2) = reach - amplitude;
+                    out.at(rows - 1) = jacobi - orbit.jacobi;
+                    return std::move(out);
+                });
+            };
+            p.jacobian = [&](std::span<const double> x) -> Result<Values> {
+                Values out(rows * unknowns, 0.0);
+                return try_for_each(std::views::iota(0UZ, n), [&](std::size_t j) -> Result<void> {
+                    const State node = state_at(x, j);
+                    return zip_results(cr3bp_transition(node, x[time], mu), jacobi_gradient(node, mu)).and_then(unpacked([&](const auto& whole, const auto& gradient) -> Result<void> {
+                        return cr3bp_rate(whole.state, mu).transform([&](const auto& rate) {
+                            const double theta = 2.0 * kPi * static_cast<double>(j) * share + x[turn];
+                            for (std::size_t i = 0; i < 6; ++i) {
+                                const std::size_t row = 6 * j + i;
+                                for (std::size_t c = 0; c < 6; ++c) {
+                                    put(out, unknowns, row, 6 * j + c, whole.transition.at(i).at(c));
+                                }
+                                put(out, unknowns, row, time, rate.at(i));
+                                for (std::size_t k = 0; k < n; ++k) {
+                                    const std::size_t at = 6 * k + i;
+                                    const auto [w, dw] = weight(theta, k, n);
+                                    put(out, unknowns, row, at, -w);
+                                    put(out, unknowns, row, turn, -dw * x[at]);
+                                }
+                                put(out, unknowns, rows - 1, 6 * j + i, share * gradient.at(i));
+                            }
+                        });
+                    }));
+                }).and_then([&]() -> Result<Values> {
+                    for (std::size_t at = 0; at < 6 * n; ++at) {
+                        put(out, unknowns, time, at, share * slope.at(at));
+                        put(out, unknowns, turn, at, share * flow.at(at));
+                        put(out, unknowns, rows - 2, at, share * wave.at(at));
+                    }
+                    return std::move(out);
+                });
+            };
+            return least_squares(p, start, 1e-9, 30).and_then([&](const Values& x) -> Result<Out> {
+                Out out;
                 for (std::size_t k = 0; k < n; ++k) {
-                    const std::size_t at = 6 * k + i;
-                    out.at(row) -= weight(theta, k, n).first * x[at];
+                    out.curve.push_back(state_at(x, k));
                 }
-            }
-        }
-        double along_circle = 0.0;
-        double along_flow = 0.0;
-        double reach = 0.0;
-        for (std::size_t at = 0; at < 6 * n; ++at) {
-            along_circle += share * (x[at] - guess.at(at)) * slope.at(at);
-            along_flow += share * (x[at] - guess.at(at)) * flow.at(at);
-            reach += share * x[at] * wave.at(at);
-        }
-        out.at(time) = along_circle;
-        out.at(turn) = along_flow;
-        out.at(rows - 2) = reach - amplitude;
-        out.at(rows - 1) = jacobi - orbit.jacobi;
-        return out;
-    };
-    p.jacobian = [&](std::span<const double> x) -> Result<Values> {
-        Values out(rows * unknowns, 0.0);
-        for (std::size_t j = 0; j < n; ++j) {
-            const State node = state_at(x, j);
-            const auto whole = cr3bp_transition(node, x[time], mu);
-            const auto gradient = jacobi_gradient(node, mu);
-            if (!whole || !gradient) {
-                return std::unexpected(!whole ? whole.error() : gradient.error());
-            }
-            const auto rate = cr3bp_rate(whole->state, mu);
-            if (!rate) {
-                return std::unexpected(rate.error());
-            }
-            const double theta = 2.0 * kPi * static_cast<double>(j) * share + x[turn];
-            for (std::size_t i = 0; i < 6; ++i) {
-                const std::size_t row = 6 * j + i;
-                for (std::size_t c = 0; c < 6; ++c) {
-                    put(out, unknowns, row, 6 * j + c, whole->transition.at(i).at(c));
+                out.period = x[time];
+                out.rotation = std::remainder(x[turn], 2.0 * kPi);
+                out.jacobi = orbit.jacobi;
+                // Resolved when the highest harmonic is small beside the first.
+                const auto harmonic = [&](std::size_t order) {
+                    double total = 0.0;
+                    for (std::size_t i = 0; i < 6; ++i) {
+                        std::complex<double> sum = 0.0;
+                        for (std::size_t k = 0; k < n; ++k) {
+                            const std::size_t at = 6 * k + i;
+                            sum += x[at] * std::polar(1.0, -2.0 * kPi * static_cast<double>(order * k) * share);
+                        }
+                        total = std::hypot(total, std::abs(sum) * share);
+                    }
+                    return total;
+                };
+                if (!(harmonic(n / 2) <= 1e-4 * harmonic(1))) {
+                    return make_error<Out>(MathError::not_converged);
                 }
-                put(out, unknowns, row, time, rate->at(i));
-                for (std::size_t k = 0; k < n; ++k) {
-                    const std::size_t at = 6 * k + i;
-                    const auto [w, dw] = weight(theta, k, n);
-                    put(out, unknowns, row, at, -w);
-                    put(out, unknowns, row, turn, -dw * x[at]);
-                }
-                put(out, unknowns, rows - 1, 6 * j + i, share * gradient->at(i));
-            }
-        }
-        for (std::size_t at = 0; at < 6 * n; ++at) {
-            put(out, unknowns, time, at, share * slope.at(at));
-            put(out, unknowns, turn, at, share * flow.at(at));
-            put(out, unknowns, rows - 2, at, share * wave.at(at));
-        }
-        return out;
-    };
-    return least_squares(p, start, 1e-9, 30).and_then([&](const Values& x) -> Result<Out> {
-        Out out;
-        for (std::size_t k = 0; k < n; ++k) {
-            out.curve.push_back(state_at(x, k));
-        }
-        out.period = x[time];
-        out.rotation = std::remainder(x[turn], 2.0 * kPi);
-        out.jacobi = orbit.jacobi;
-        // Resolved when the highest harmonic is small beside the first.
-        const auto harmonic = [&](std::size_t order) {
-            double total = 0.0;
-            for (std::size_t i = 0; i < 6; ++i) {
-                std::complex<double> sum = 0.0;
-                for (std::size_t k = 0; k < n; ++k) {
-                    const std::size_t at = 6 * k + i;
-                    sum += x[at] * std::polar(1.0, -2.0 * kPi * static_cast<double>(order * k) * share);
-                }
-                total = std::hypot(total, std::abs(sum) * share);
-            }
-            return total;
-        };
-        if (!(harmonic(n / 2) <= 1e-4 * harmonic(1))) {
-            return make_error<Out>(MathError::not_converged);
-        }
-        return out;
+                return out;
+            });
+        });
     });
 }
 

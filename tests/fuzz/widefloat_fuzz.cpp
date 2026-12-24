@@ -4,6 +4,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigfloat;
 import nimblecas.widefloat;
 import nimblecas.fuzz;
@@ -24,9 +25,9 @@ auto finite() -> fuzz::Domain<double> { return fuzz::mixed(fuzz::reals(-12.0, 12
 
 // A number with all its bits in use: x + y / 3 2^-80.
 auto full(double x, double y) -> WideReal { return WideReal{x} + (WideReal{y} / WideReal{3.0}).scaled(-80); }
-auto big(double x, double y) -> BigFloat {
-    const auto n = [](double v) { return BigFloat::from_double(v, 2000).value(); };
-    return n(x).add(n(y).multiply(n(0x1p-80), 2000).value().divide(n(3.0), 2000).value(), 2000).value();
+auto big(double x, double y) -> Result<BigFloat> {
+    const auto n = [](double v) { return BigFloat::from_double(v, 2000); };
+    return zip_results(n(x), zip_results(zip_results(n(y), n(0x1p-80)).and_then(unpacked([&](const auto& first, const auto& second) { return first.multiply(second, 2000); })), n(3.0)).and_then(unpacked([&](const auto& first_value, const auto& second_value) { return first_value.divide(second_value, 2000); }))).and_then(unpacked([&](const auto& first_part, const auto& second_part) { return first_part.add(second_part, 2000); }));
 }
 // Agreement with software arithmetic of 700 bits, through three doubles of the difference.
 auto same(const WideReal& got, const Result<BigFloat>& want, double floor = 0.0) -> bool {
@@ -40,23 +41,28 @@ auto same(const WideReal& got, const Result<BigFloat>& want, double floor = 0.0)
         const double part = left.to_double();
         scale = i == 0 ? std::max(floor, std::abs(part)) : scale;
         rest -= WideReal{part};
-        left = left.subtract(BigFloat::from_double(part, 700).value(), 700).value();
+        const auto next = BigFloat::from_double(part, 700).and_then([&](const auto& value) { return left.subtract(value, 700); });
+        if (!next) {
+            return false;
+        }
+        left = *next;
     }
     return rest.is_zero() || rest.exponent() < WideReal{scale}.exponent() - 440;
 }
 auto arithmetic(double a, double b, double c, double d) -> fuzz::Verdict {
     const WideReal x = full(a, b);
     const WideReal y = full(c, d);
-    const BigFloat p = big(a, b);
-    const BigFloat q = big(c, d);
+    const auto p = big(a, b);
+    const auto q = big(c, d);
+    if (!p || !q) { return "big gives an error"; }
     const double size = std::max({std::abs(a), std::abs(c), 0x1p-80});
-    if (!same(x + y, p.add(q, 700), size) || !same(x - y, p.subtract(q, 700), size)) {
+    if (!same(x + y, p->add(*q, 700), size) || !same(x - y, p->subtract(*q, 700), size)) {
         return "a sum";
     }
-    if (!same(x * y, p.multiply(q, 700)) || !same(x / y, p.divide(q, 700))) {
+    if (!same(x * y, p->multiply(*q, 700)) || !same(x / y, p->divide(*q, 700))) {
         return "a product or quotient";
     }
-    if (!same(wide_sqrt(x.abs()), (p.sign() < 0 ? p.negate() : p).sqrt(700))) {
+    if (!same(wide_sqrt(x.abs()), (p->sign() < 0 ? p->negate() : *p).sqrt(700))) {
         return "a square root";
     }
     WideReal z = x;
@@ -65,8 +71,8 @@ auto arithmetic(double a, double b, double c, double d) -> fuzz::Verdict {
     z *= WideReal{2.0};
     z /= WideReal{4.0};
     const std::int64_t gap = std::max<std::int64_t>(0, y.exponent() - x.exponent());
-    return holds(close(z, x.scaled(-1), 500 - std::min<std::int64_t>(gap, 400)) && (x < y) == (p < q) && (x == y) == (p == q) &&
-                     x.negative() == (p.sign() < 0) && x.abs() >= x && -(-x) == x && x.is_zero() == p.is_zero(),
+    return holds(close(z, x.scaled(-1), 500 - std::min<std::int64_t>(gap, 400)) && (x < y) == (*p < *q) && (x == y) == (*p == *q) &&
+                     x.negative() == (p->sign() < 0) && x.abs() >= x && -(-x) == x && x.is_zero() == p->is_zero(),
                  "assignment, order or sign");
 }
 auto conversions(double a, double b, std::int64_t n, std::int64_t d) -> fuzz::Verdict {
@@ -188,6 +194,35 @@ auto gammas(double a, double b, double c) -> fuzz::Verdict {
                      close((p + wide_digamma(z + half)).scaled(-1) + WideComplex{wide_ln2()}, wide_digamma(z.scaled(1)), 440, 1),
                  "Gamma or psi");
 }
+// Fewer words: cut towards 0, and a root with the stated error.
+auto shorter(double a, double b, std::int64_t words) -> fuzz::Verdict {
+    const WideReal x = full(a, b);
+    const int n = static_cast<int>(words);
+    const WideReal cut = x.truncated(n);
+    const WideReal rest = x.abs() - cut.abs();
+    if (rest.negative() || (!rest.is_zero() && rest.exponent() > x.exponent() - 64 * n) || cut.truncated(n) != cut || (n >= 8 && cut != x) || x.is_zero() != cut.is_zero()) {
+        return "a cut";
+    }
+    const WideComplex z{x, WideReal{b}};
+    if (z.truncated(n).re != cut || z.truncated(n).im != WideReal{b}) {
+        return "a complex cut";
+    }
+    const std::int64_t bits = std::min(64 * n - 9, 500);
+    return holds(close(wide_sqrt(x.abs(), n), wide_sqrt(x.abs()), bits) && close(wide_sqrt(z, n), wide_sqrt(z), bits - 2), "a root");
+}
+// The rule is exact for x^k with k < 2 n.
+auto gauss(std::int64_t n, std::int64_t k) -> fuzz::Verdict {
+    const auto rule = wide_gauss_legendre(static_cast<std::size_t>(n));
+    k %= 2 * n;
+    WideReal sum;
+    for (const auto& [x, weight] : std::views::zip(rule->nodes, rule->weights)) {
+        sum += weight * wide_power(WideComplex{x}, k).re;
+    }
+    const WideReal error = sum - (k % 2 == 0 ? WideReal::ratio(2, k + 1) : WideReal{});
+    return holds(static_cast<std::int64_t>(rule->nodes.size()) == n && rule->weights.size() == rule->nodes.size() && (error.is_zero() || error.exponent() < -485) &&
+                     std::ranges::is_sorted(rule->nodes, [](const WideReal& a, const WideReal& b) { return a < b; }),
+                 "a power");
+}
 auto constants(std::int64_t) -> fuzz::Verdict {
     return holds(wide_sincos(wide_pi()).sin.exponent() < -505 && close(wide_exp(wide_ln2()), 2.0) &&
                      close(wide_digamma(1.0), -wide_euler_gamma()),
@@ -228,6 +263,8 @@ auto main() -> int {
         .function("wide_gamma", gammas, fuzz::reals(-60.0, 60.0), fuzz::reals(-20.0, 20.0), digits)
         .function("wide_reciprocal_gamma", gammas, fuzz::reals(-60.0, 60.0), fuzz::reals(-20.0, 20.0), digits)
         .function("wide_digamma", gammas, fuzz::reals(-60.0, 60.0), fuzz::reals(-20.0, 20.0), digits)
+        .law("WideReal and WideComplex: truncated, wide_sqrt with fewer words", shorter, finite(), digits, fuzz::integers(1, 9))
+        .function("wide_gauss_legendre", gauss, fuzz::integers(1, 60), fuzz::integers(0, 119))
         .function("wide_pi", constants, fuzz::integers(0, 0))
         .function("wide_ln2", constants, fuzz::integers(0, 0))
         .function("wide_euler_gamma", constants, fuzz::integers(0, 0))

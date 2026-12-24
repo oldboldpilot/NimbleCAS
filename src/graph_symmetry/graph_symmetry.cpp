@@ -7,6 +7,7 @@ module nimblecas.graph_symmetry;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigint;
 import nimblecas.graph;
 import nimblecas.permutation_group;

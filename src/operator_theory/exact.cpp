@@ -5,6 +5,7 @@ module nimblecas.operator_theory;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.symbolic;
 import nimblecas.simplify;
 import nimblecas.diff;
@@ -67,7 +68,7 @@ auto logarithmic_norm(const Matrix& a, OperatorNorm norm) -> Result<Rational> {
         return unsupported<Rational>();
     }
     std::optional<Rational> largest;
-    for (std::size_t i = 0; i < a.rows(); ++i) {
+    return try_for_each(std::views::iota(0UZ, a.rows()), [&](std::size_t i) -> Result<void> {
         Result<Rational> sum = a.at(i, i);
         for (std::size_t j = 0; j < a.rows() && sum; ++j) {
             if (j != i) {
@@ -75,15 +76,12 @@ auto logarithmic_norm(const Matrix& a, OperatorNorm norm) -> Result<Rational> {
                 sum = e.numerator() < 0 ? sum->subtract(e) : sum->add(e);
             }
         }
-        const auto larger = sum.and_then([&](const Rational& s) { return largest ? less(*largest, s) : Result<bool>{true}; });
-        if (!larger) {
-            return make_error<Rational>(larger.error());
-        }
-        if (*larger) {
-            largest = *sum;
-        }
-    }
-    return *largest;
+        return sum.and_then([&](const Rational& s) { return largest ? less(*largest, s) : Result<bool>{true}; }).transform([&](const auto& larger) {
+            if (larger) {
+                largest = *sum;
+            }
+        });
+    }).and_then([&]() -> Result<Rational> { return *largest; });
 }
 
 auto is_quasi_contraction_generator(const Matrix& a, const Rational& omega, OperatorNorm norm) -> Result<bool> {
@@ -149,16 +147,13 @@ auto symbol_of_operator(const RationalPoly& coefficients) -> Result<OperatorSymb
     std::vector<Rational> re;
     std::vector<Rational> im;
     int turn = 0;  // i^j
-    for (const Rational& c : coefficients.coefficients()) {
-        const auto value = turn < 2 ? Result<Rational>{c} : c.negate();
-        if (!value) {
-            return make_error<OperatorSymbol>(value.error());
-        }
-        re.push_back(turn % 2 == 0 ? *value : Rational{});
-        im.push_back(turn % 2 == 1 ? *value : Rational{});
-        turn = (turn + 1) % 4;
-    }
-    return OperatorSymbol{.re = RationalPoly::from_coeffs(std::move(re)), .im = RationalPoly::from_coeffs(std::move(im))};
+    return try_for_each(coefficients.coefficients(), [&](const Rational& c) -> Result<void> {
+        return (turn < 2 ? Result<Rational>{c} : c.negate()).transform([&](const auto& value) {
+            re.push_back(turn % 2 == 0 ? value : Rational{});
+            im.push_back(turn % 2 == 1 ? value : Rational{});
+            turn = (turn + 1) % 4;
+        });
+    }).and_then([&]() -> Result<OperatorSymbol> { return OperatorSymbol{.re = RationalPoly::from_coeffs(std::move(re)), .im = RationalPoly::from_coeffs(std::move(im))}; });
 }
 
 namespace {
@@ -178,54 +173,49 @@ auto nowhere_positive(const BigRationalPoly& p, SymbolDomain where) -> Result<bo
         return p.evaluate(x).transform([](const BigRational& v) { return v.sign() > 0; });
     };
     std::vector<BigRational> points{BigRational::from_int(0)};
-    if (p.degree() > 0) {
-        const auto roots = isolate_real_roots(p);
-        if (!roots) {
-            return make_error<bool>(roots.error());
-        }
-        std::optional<BigRational> previous;  // a point at or right of the last root and left of the next one
-        for (RootInterval root : *roots) {
-            if (where == SymbolDomain::reals) {
-                for (int k = 0; previous && root.lo == *previous && root.lo != root.hi; ++k) {
-                    const auto width = root.hi.subtract(root.lo).divide(BigRational::from_int(2));
-                    const auto finer = width.and_then([&](const BigRational& w) { return refine_root(p, root, w); });
-                    if (!finer || k > 200) {
-                        return make_error<bool>(finer ? MathError::not_implemented : finer.error());
+    const auto branch = [&]() -> Result<void> {
+        if (p.degree() > 0) {
+            return isolate_real_roots(p).and_then([&](const auto& roots) -> Result<void> {
+                std::optional<BigRational> previous;  // a point at or right of the last root and left of the next one
+                return try_for_each(roots, [&](RootInterval root) -> Result<void> {
+                    if (where == SymbolDomain::reals) {
+                        return try_for_each(std::views::iota(0) | std::views::take_while([&](int k) { return previous && root.lo == *previous && root.lo != root.hi; }), [&](int k) -> Result<void> {
+                            const auto width = root.hi.subtract(root.lo).divide(BigRational::from_int(2));
+                            const auto finer = width.and_then([&](const BigRational& w) { return refine_root(p, root, w); });
+                            if (!finer || k > 200) {
+                                return make_error<void>(finer ? MathError::not_implemented : finer.error());
+                            }
+                            root = *finer;
+                            return {};
+                        }).and_then([&]() -> Result<void> {
+                            return (previous ? previous->add(root.lo).divide(BigRational::from_int(2)).transform([&](const auto& middle) { points.push_back(middle); }) : Result<void>{}).transform([&] { previous = root.hi; });
+                        });
                     }
-                    root = *finer;
-                }
-                if (previous) {
-                    const auto middle = previous->add(root.lo).divide(BigRational::from_int(2));
-                    if (!middle) {
-                        return make_error<bool>(middle.error());
-                    }
-                    points.push_back(*middle);
-                }
-                previous = root.hi;
-                continue;
-            }
-            // The first integer after the root lies between floor(lo) and floor(hi) + 1.
-            const auto quarter = BigRational::from_int(4).reciprocal();
-            const auto fine = quarter.and_then([&](const BigRational& w) { return refine_root(p, root, w); });
-            const auto start = fine.and_then([](const RootInterval& r) { return floor_of(r.lo); });
-            if (!start) {
-                return make_error<bool>(start.error());
-            }
-            for (int k = 0; k < 4; ++k) {
-                const BigRational x = BigRational::from_bigint(*start + BigInt::from_i64(k));
-                if (where == SymbolDomain::integers || x.sign() >= 0) {
-                    points.push_back(x);
-                }
+                    // The first integer after the root lies between floor(lo) and floor(hi) + 1.
+                    const auto quarter = BigRational::from_int(4).reciprocal();
+                    const auto fine = quarter.and_then([&](const BigRational& w) { return refine_root(p, root, w); });
+                    return fine.and_then([](const RootInterval& r) { return floor_of(r.lo); }).transform([&](const auto& start) {
+                        for (int k = 0; k < 4; ++k) {
+                            const BigRational x = BigRational::from_bigint(start + BigInt::from_i64(k));
+                            if (where == SymbolDomain::integers || x.sign() >= 0) {
+                                points.push_back(x);
+                            }
+                        }
+                    });
+                });
+            });
+        }
+        return {};
+    };
+    return branch().and_then([&]() -> Result<bool> {
+        for (const BigRational& x : points) {
+            const auto up = positive(x);
+            if (!up || *up) {
+                return up.transform([](bool) { return false; });
             }
         }
-    }
-    for (const BigRational& x : points) {
-        const auto up = positive(x);
-        if (!up || *up) {
-            return up.transform([](bool) { return false; });
-        }
-    }
-    return true;
+        return true;
+    });
 }
 
 }  // namespace
@@ -351,14 +341,9 @@ auto zero() -> Expr { return Expr::integer(0); }
 // functions, so the first ones are listed: entry k is the function of index k.
 auto hermite_functions() -> Result<std::vector<Expr>> {
     std::vector<Expr> out;
-    for (const std::string_view h : {"1", "2*x", "4*x^2 - 2", "8*x^3 - 12*x"}) {
-        auto f = parse(std::format("({})*exp(-x^2/2)", h));
-        if (!f) {
-            return make_error<std::vector<Expr>>(f.error());
-        }
-        out.push_back(std::move(*f));
-    }
-    return out;
+    return try_for_each(std::array<std::string_view, 4>{"1", "2*x", "4*x^2 - 2", "8*x^3 - 12*x"}, [&](const std::string_view h) -> Result<void> {
+        return parse(std::format("({})*exp(-x^2/2)", h)).transform([&](auto f) { out.push_back(std::move(f)); });
+    }).and_then([&]() -> Result<std::vector<Expr>> { return std::move(out); });
 }
 
 // A u for the coefficients of an entry.
@@ -384,14 +369,9 @@ auto end_point(const BoundaryPoint& p) -> Expr { return p.right_end ? Expr::symb
 auto quarter_turns(const Expr& e) -> Result<Expr> {
     const auto all = [](const std::vector<Expr>& items) -> Result<std::vector<Expr>> {
         std::vector<Expr> out;
-        for (const Expr& i : items) {
-            auto r = quarter_turns(i);
-            if (!r) {
-                return make_error<std::vector<Expr>>(r.error());
-            }
-            out.push_back(std::move(*r));
-        }
-        return out;
+        return try_for_each(items, [&](const Expr& i) -> Result<void> {
+            return quarter_turns(i).transform([&](auto r) { out.push_back(std::move(r)); });
+        }).and_then([&]() -> Result<std::vector<Expr>> { return std::move(out); });
     };
     return std::visit(
         [&]<typename T>(const T& n) -> Result<Expr> {
@@ -455,14 +435,7 @@ auto standard_operator(StandardOperator which) -> Result<OperatorFacts> {
     if (!text->below.empty()) {
         out.resolvent_kernel = std::pair{read(text->below), read(text->above)};
     }
-    if (which == StandardOperator::oscillator) {
-        auto functions = hermite_functions();
-        if (!functions) {
-            return make_error<OperatorFacts>(functions.error());
-        }
-        out.eigenfunctions = std::move(*functions);
-    }
-    return failed ? make_error<OperatorFacts>(*failed) : Result<OperatorFacts>{std::move(out)};
+    return (which == StandardOperator::oscillator ? hermite_functions().transform(assign_to(out.eigenfunctions)) : Result<void>{}).and_then([&]() -> Result<OperatorFacts> { return failed ? make_error<OperatorFacts>(*failed) : Result<OperatorFacts>{std::move(out)}; });
 }
 
 namespace {
@@ -475,37 +448,26 @@ auto eigen_equations(const OperatorFacts& facts, bool listed) -> Result<std::vec
     }
     const Expr& value = *facts.eigenvalue;
     std::int64_t index = facts.first_index;
-    for (const Expr& phi : facts.eigenfunctions) {
+    return try_for_each(facts.eigenfunctions, [&](const Expr& phi) -> Result<void> {
         // A cos = -k sin and A sin = k cos make A (cos + i sin) = i k (cos + i sin).
         const bool cosine_part = phi == facts.eigenfunctions.front();
         const Expr other = facts.imaginary_eigenvalue ? (cosine_part ? facts.eigenfunctions.back() : facts.eigenfunctions.front()) : phi;
         const Expr sign = Expr::integer(facts.imaginary_eigenvalue && cosine_part ? 1 : -1);
         const Expr lambda = listed ? substitute(value, Expr::symbol("n"), Expr::integer(index)) : value;
-        const auto left = applied(facts, phi);
-        if (!left) {
-            return make_error<std::vector<Expr>>(left.error());
-        }
-        out.push_back(sum(*left, Expr::product({sign, lambda, other})));
-        ++index;
-        for (std::int64_t k = 0; k < 4 && !listed; ++k) {
-            const Expr one = substitute(phi, Expr::symbol("n"), Expr::integer(facts.first_index + k));
-            for (const BoundaryPoint& p : facts.conditions) {
-                auto v = derivative(one, p.order).and_then([&](const Expr& d) { return quarter_turns(at(d, end_point(p))); });
-                if (!v) {
-                    return make_error<std::vector<Expr>>(v.error());
-                }
-                out.push_back(std::move(*v));
-            }
-            if (facts.periodic) {
-                auto v = quarter_turns(minus(at(one, Expr::symbol("L")), at(one, zero())));
-                if (!v) {
-                    return make_error<std::vector<Expr>>(v.error());
-                }
-                out.push_back(std::move(*v));
-            }
-        }
-    }
-    return out;
+        return applied(facts, phi).and_then([&](const auto& left) -> Result<void> {
+            out.push_back(sum(left, Expr::product({sign, lambda, other})));
+            ++index;
+            std::int64_t k = 0;
+            return try_repeat([&] { return k < 4 && !listed; }, [&]() -> Result<void> {
+                const Expr one = substitute(phi, Expr::symbol("n"), Expr::integer(facts.first_index + k));
+                return try_for_each(facts.conditions, [&](const BoundaryPoint& p) -> Result<void> {
+                    return derivative(one, p.order).and_then([&](const Expr& d) { return quarter_turns(at(d, end_point(p))); }).transform([&](auto v) { out.push_back(std::move(v)); });
+                }).and_then([&]() -> Result<void> {
+                    return (facts.periodic ? quarter_turns(minus(at(one, Expr::symbol("L")), at(one, zero()))).transform([&](auto v) { out.push_back(std::move(v)); }) : Result<void>{}).transform([&] { ++k; });
+                });
+            });
+        });
+    }).and_then([&]() -> Result<std::vector<Expr>> { return std::move(out); });
 }
 
 auto resolvent_equations(const OperatorFacts& facts) -> Result<std::vector<Expr>> {
@@ -517,74 +479,56 @@ auto resolvent_equations(const OperatorFacts& facts) -> Result<std::vector<Expr>
     const Expr y = Expr::symbol("y");
     const bool second = facts.coefficients.back() != zero();
     const Expr lambda = second ? Expr::power(Expr::symbol("mu"), Expr::integer(2)) : Expr::symbol("lambda");
-    for (const Expr& g : {below, above}) {
-        const auto left = applied(facts, g);
-        if (!left) {
-            return make_error<std::vector<Expr>>(left.error());
+    return try_for_each(std::array{below, above}, [&](const Expr& g) -> Result<void> {
+        return applied(facts, g).transform([&](const auto& left) { out.push_back(minus(product(lambda, g), left)); });
+    }).and_then([&]() -> Result<std::vector<Expr>> {
+        const Expr jump = minus(at(above, y), at(below, y));
+        const Expr one = Expr::integer(1);
+        if (second) {  // continuous, and the slope jumps by -1/c2
+            out.push_back(jump);
+        } else {
+            out.push_back(sum(product(facts.coefficients.at(1), jump), one));
         }
-        out.push_back(minus(product(lambda, g), *left));
-    }
-    const Expr jump = minus(at(above, y), at(below, y));
-    const Expr one = Expr::integer(1);
-    if (second) {  // continuous, and the slope jumps by -1/c2
-        out.push_back(jump);
-    } else {
-        out.push_back(sum(product(facts.coefficients.at(1), jump), one));
-    }
-    const auto slopes = differentiate(above, "x").and_then([&](const Expr& a) {
-        return differentiate(below, "x").transform([&](const Expr& b) { return std::pair{a, b}; });
+        return differentiate(above, "x").and_then([&](const Expr& a) {
+            return differentiate(below, "x").transform([&](const Expr& b) { return std::pair{a, b}; });
+        }).and_then([&](const auto& slopes) -> Result<std::vector<Expr>> {
+            if (second) {
+                out.push_back(sum(product(facts.coefficients.back(), minus(at(slopes.first, y), at(slopes.second, y))), one));
+            }
+            return try_for_each(facts.conditions, [&](const BoundaryPoint& p) -> Result<void> {
+                return derivative(p.right_end ? above : below, p.order).transform([&](const auto& v) { out.push_back(at(v, end_point(p))); });
+            }).and_then([&]() -> Result<std::vector<Expr>> {
+                if (facts.periodic) {
+                    const Expr length = Expr::symbol("L");
+                    out.push_back(minus(at(above, length), at(below, zero())));
+                    if (second) {
+                        out.push_back(minus(at(slopes.first, length), at(slopes.second, zero())));
+                    }
+                }
+                return std::move(out);
+            });
+        });
     });
-    if (!slopes) {
-        return make_error<std::vector<Expr>>(slopes.error());
-    }
-    if (second) {
-        out.push_back(sum(product(facts.coefficients.back(), minus(at(slopes->first, y), at(slopes->second, y))), one));
-    }
-    for (const BoundaryPoint& p : facts.conditions) {
-        auto v = derivative(p.right_end ? above : below, p.order);
-        if (!v) {
-            return make_error<std::vector<Expr>>(v.error());
-        }
-        out.push_back(at(*v, end_point(p)));
-    }
-    if (facts.periodic) {
-        const Expr length = Expr::symbol("L");
-        out.push_back(minus(at(above, length), at(below, zero())));
-        if (second) {
-            out.push_back(minus(at(slopes->first, length), at(slopes->second, zero())));
-        }
-    }
-    return out;
 }
 
 }  // namespace
 
 auto verify_standard_operator(StandardOperator which) -> Result<Proof> {
     return standard_operator(which).and_then([&](const OperatorFacts& facts) -> Result<Proof> {
-        auto equations = eigen_equations(facts, which == StandardOperator::oscillator);
-        const auto kernel = resolvent_equations(facts);
-        if (!equations || !kernel) {
-            return make_error<Proof>(equations ? kernel.error() : equations.error());
-        }
-        equations->append_range(*kernel);
-        if (facts.semigroup_kernel) {
-            const auto heat = applied(facts, *facts.semigroup_kernel).and_then([&](const Expr& right) {
-                return differentiate(*facts.semigroup_kernel, "t").transform([&](const Expr& left) { return minus(left, right); });
+        return zip_results(eigen_equations(facts, which == StandardOperator::oscillator), resolvent_equations(facts)).and_then(unpacked([&](auto equations, const auto& kernel) -> Result<Proof> {
+            equations.append_range(kernel);
+            return (facts.semigroup_kernel ? applied(facts, *facts.semigroup_kernel).and_then([&](const Expr& right) {
+                    return differentiate(*facts.semigroup_kernel, "t").transform([&](const Expr& left) { return minus(left, right); });
+                }).and_then([&](const auto& heat) -> Result<void> {
+                    equations.push_back(heat);
+                    return try_for_each(facts.conditions, [&](const BoundaryPoint& p) -> Result<void> {
+                        return derivative(*facts.semigroup_kernel, p.order).transform([&](const auto& v) { equations.push_back(at(v, end_point(p))); });
+                    });
+                }) : Result<void>{}).and_then([&]() -> Result<Proof> {
+                // The order 0 of an entry without formulas proves nothing.
+                return equations.empty() ? Result<Proof>{Proof::undecided} : prove_all_zero(equations);
             });
-            if (!heat) {
-                return make_error<Proof>(heat.error());
-            }
-            equations->push_back(*heat);
-            for (const BoundaryPoint& p : facts.conditions) {
-                const auto v = derivative(*facts.semigroup_kernel, p.order);
-                if (!v) {
-                    return make_error<Proof>(v.error());
-                }
-                equations->push_back(at(*v, end_point(p)));
-            }
-        }
-        // The order 0 of an entry without formulas proves nothing.
-        return equations->empty() ? Result<Proof>{Proof::undecided} : prove_all_zero(*equations);
+        }));
     });
 }
 

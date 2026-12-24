@@ -4,6 +4,7 @@ module nimblecas.conley_morse;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.graph;
 
 namespace nimblecas {
@@ -124,7 +125,7 @@ auto morse_decomposition(const BoxEnclosure& map, std::span<const double> low, s
     Vec image_low(d);
     Vec image_high(d);
     std::vector<Edge> edges;
-    for (std::size_t box = 0; box < total; ++box) {
+    return try_for_each(std::views::iota(0UZ, total), [&](std::size_t box) -> Result<void> {
         std::size_t rest = box;
         for (std::size_t i = 0; i < d; ++i) {
             const std::size_t k = rest % divisions[i];
@@ -133,88 +134,85 @@ auto morse_decomposition(const BoxEnclosure& map, std::span<const double> low, s
             a[i] = lines[i][k];
             b[i] = lines[i][after];
         }
-        if (auto ok = map(a, b, image_low, image_high); !ok) {
-            return make_error<Out>(ok.error());
-        }
-        std::vector<std::size_t> targets{0};
-        std::size_t stride = 1;
-        for (std::size_t i = 0; i < d; ++i) {
-            if (!(image_low[i] <= image_high[i])) {
-                return make_error<Out>(MathError::domain_error);
-            }
-            // The closed boxes that meet the closed image.
-            const auto from = std::ranges::lower_bound(lines[i], image_low[i]);
-            const auto to = std::ranges::upper_bound(lines[i], image_high[i]);
-            auto first = static_cast<std::size_t>(from - lines[i].begin());
-            const auto last = static_cast<std::size_t>(to - lines[i].begin());
-            first = first > 0 ? first - 1 : 0;
-            std::vector<std::size_t> wider;
-            for (std::size_t k = first; k < std::min(last, divisions[i]); ++k) {
-                if (image_high[i] < lines[i].front() || image_low[i] > lines[i].back()) {
-                    break;
+        return map(a, b, image_low, image_high).and_then([&]() -> Result<void> {
+            std::vector<std::size_t> targets{0};
+            std::size_t stride = 1;
+            for (std::size_t i = 0; i < d; ++i) {
+                if (!(image_low[i] <= image_high[i])) {
+                    return make_error<void>(MathError::domain_error);
                 }
-                for (const std::size_t t : targets) {
-                    wider.push_back(t + k * stride);
+                // The closed boxes that meet the closed image.
+                const auto from = std::ranges::lower_bound(lines[i], image_low[i]);
+                const auto to = std::ranges::upper_bound(lines[i], image_high[i]);
+                auto first = static_cast<std::size_t>(from - lines[i].begin());
+                const auto last = static_cast<std::size_t>(to - lines[i].begin());
+                first = first > 0 ? first - 1 : 0;
+                std::vector<std::size_t> wider;
+                for (std::size_t k = first; k < std::min(last, divisions[i]); ++k) {
+                    if (image_high[i] < lines[i].front() || image_low[i] > lines[i].back()) {
+                        break;
+                    }
+                    for (const std::size_t t : targets) {
+                        wider.push_back(t + k * stride);
+                    }
                 }
+                targets = std::move(wider);
+                stride *= divisions[i];
             }
-            targets = std::move(wider);
-            stride *= divisions[i];
+            if (targets.size() > Graph::kMaxEdges - edges.size()) {
+                return make_error<void>(MathError::not_implemented);
+            }
+            for (const std::size_t t : targets) {
+                edges.push_back({box, t});
+            }
+            std::ranges::sort(targets);
+            graph[box] = std::move(targets);
+            return {};
+        });
+    }).and_then([&] { return components(graph, std::move(edges)); }).and_then([&](const auto& made) -> Result<Out> {
+        const auto& found = made;
+        std::vector<std::size_t> of(total, 0);
+        for (std::size_t c = 0; c < found.size(); ++c) {
+            for (const std::size_t v : found[c]) {
+                of[v] = c;
+            }
         }
-        if (targets.size() > Graph::kMaxEdges - edges.size()) {
+        Out out;
+        constexpr std::size_t none = std::numeric_limits<std::size_t>::max();
+        std::vector<std::size_t> number(found.size(), none);
+        for (std::size_t c = 0; c < found.size(); ++c) {
+            const std::size_t v = found[c].front();
+            if (found[c].size() > 1 || std::ranges::binary_search(graph[v], v)) {
+                number[c] = out.sets.size();
+                out.sets.push_back({found[c]});
+            }
+        }
+        if (out.sets.size() > 512) {
             return make_error<Out>(MathError::not_implemented);
         }
-        for (const std::size_t t : targets) {
-            edges.push_back({box, t});
-        }
-        std::ranges::sort(targets);
-        graph[box] = std::move(targets);
-    }
-    const auto made = components(graph, std::move(edges));
-    if (!made) {
-        return make_error<Out>(made.error());
-    }
-    const auto& found = *made;
-    std::vector<std::size_t> of(total, 0);
-    for (std::size_t c = 0; c < found.size(); ++c) {
-        for (const std::size_t v : found[c]) {
-            of[v] = c;
-        }
-    }
-    Out out;
-    constexpr std::size_t none = std::numeric_limits<std::size_t>::max();
-    std::vector<std::size_t> number(found.size(), none);
-    for (std::size_t c = 0; c < found.size(); ++c) {
-        const std::size_t v = found[c].front();
-        if (found[c].size() > 1 || std::ranges::binary_search(graph[v], v)) {
-            number[c] = out.sets.size();
-            out.sets.push_back({found[c]});
-        }
-    }
-    if (out.sets.size() > 512) {
-        return make_error<Out>(MathError::not_implemented);
-    }
-    // Components come sinks first, so what each one reaches is known when it is met.
-    std::vector<std::set<std::size_t>> reach(found.size());
-    for (std::size_t c = 0; c < found.size(); ++c) {
-        for (const std::size_t v : found[c]) {
-            for (const std::size_t w : graph[v]) {
-                const std::size_t t = of[w];
-                if (t == c) {
-                    continue;
+        // Components come sinks first, so what each one reaches is known when it is met.
+        std::vector<std::set<std::size_t>> reach(found.size());
+        for (std::size_t c = 0; c < found.size(); ++c) {
+            for (const std::size_t v : found[c]) {
+                for (const std::size_t w : graph[v]) {
+                    const std::size_t t = of[w];
+                    if (t == c) {
+                        continue;
+                    }
+                    reach[c].insert(reach[t].begin(), reach[t].end());
+                    if (number[t] != none) {
+                        reach[c].insert(number[t]);
+                    }
                 }
-                reach[c].insert(reach[t].begin(), reach[t].end());
-                if (number[t] != none) {
-                    reach[c].insert(number[t]);
+            }
+            if (number[c] != none) {
+                for (const std::size_t j : reach[c]) {
+                    out.order.emplace_back(number[c], j);
                 }
             }
         }
-        if (number[c] != none) {
-            for (const std::size_t j : reach[c]) {
-                out.order.emplace_back(number[c], j);
-            }
-        }
-    }
-    return out;
+        return std::move(out);
+    });
 }
 
 }  // namespace nimblecas

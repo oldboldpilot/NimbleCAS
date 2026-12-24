@@ -128,8 +128,7 @@ models the heat equation, `L = φ ↦ φ'` the transport equation, and so on.
 #### `solve_evolution_pde`
 
 `MathError::domain_error` if `order == 0` or `l` is an empty callable. An
-`order` beyond `INT64_MAX` (physically unreachable) is `MathError::overflow`, so
-the internal cast for `1/n` can never wrap. Any error raised by `L` is
+`order` above 100,000 is `MathError::overflow`. Any error raised by `L` is
 propagated verbatim.
 
 #### `evaluate`
@@ -193,8 +192,8 @@ local in `t`, not global (see the honesty boundary above).
 
 `MathError::domain_error` if `order == 0`, if `nonlinear` is a null callable, or
 if the nonlinear term returns a vector whose length differs from the truncation
-length `order+1` (`N` must preserve the length). An `order` beyond `INT64_MAX`
-is `MathError::overflow`. Any error raised by `L` or `N` is propagated verbatim.
+length `order+1` (`N` must preserve the length). An `order` above 100,000 is
+`MathError::overflow`. Any error raised by `L` or `N` is propagated verbatim.
 
 ### Concrete nonlinear builders
 
@@ -290,7 +289,7 @@ truncation is the closed form (e.g. `u_tt = c² u_xx`, `φ = x²`, `ψ = 0` ⟹
 hence `c_2 = (speed² / 2) · φ''`. `speed` may be any rational, including `0`.
 
 `MathError::domain_error` if `order == 0` (which cannot carry the second datum
-`ψ`) or `l` is an empty callable; an `order` beyond `INT64_MAX` is
+`ψ`) or `l` is an empty callable; an `order` above 100,000 is
 `MathError::overflow`; any error raised by `L` (or by the `speed²` product in
 `wave_equation`) is propagated verbatim.
 
@@ -399,7 +398,7 @@ polynomial `φ` the exact series terminates (closed form).
 | `solve_wave_pde` (or `wave_equation`) with `order == 0` (cannot carry the second datum `ψ`) or an empty `SpatialOperator` | `MathError::domain_error` |
 | `kdv` with `order == 0` | `MathError::domain_error` |
 | `solve_schrodinger` (or `schrodinger_free_particle`) with `order == 0` | `MathError::domain_error` |
-| `order` beyond `INT64_MAX` (physically unreachable step-index cast guard; applies to every series solver) | `MathError::overflow` |
+| `order` above 100,000 in every solver | `MathError::overflow` |
 | Any `int64` numerator/denominator computation in `Rational` wraps (Horner evaluation, scaling, the 2×2 BVP solve) | `MathError::overflow` (propagated) |
 | Any error raised by `L` or `N`, or by an underlying `RationalPoly` operation (`derivative`, `scale`, `multiply`, `add`, `divide`) | that operation's error, propagated verbatim |
 

@@ -78,6 +78,9 @@ RULES = {
         "3, 32",
         r"\b(?:invoke|mem_fn)\s*\(\s*&\s*[\w:<>, ]*::\s*(?:value|error)\b|&\s*(?:\w+(?:<[^;(){}]*>)?\s*::\s*)+(?:value|error)\b",
     ),
+    # views::iota(first, n + 1) for a parameter n that nothing has bounded from above: the sum may not fit, and
+    # an unsigned one wraps to an empty loop. See unbounded_ends.
+    "unbounded-end": ("30, 32", ""),
     "computed-subscript": ("73", r"(?<=[\w)\]])\[[^\[\]\n]*[\w)]\s*[-+*/%]\s*[\w(][^\[\]\n]*\]"),
 }
 
@@ -153,6 +156,68 @@ def emitted(path, pattern):
     return found
 
 
+# The functions at the left margin.
+HEAD = re.compile(r"^(?:template <[^\n]*\n)?(?:\[\[nodiscard\]\] )?(?:(?:static|inline|constexpr) )*auto ((?:\w+::)*\w+)\(", re.M)
+
+
+def arguments(text, start):
+    """The arguments of the call whose bracket opens before start, and where it closes."""
+    depth, found, begin = 0, [], start
+    for i in range(start, len(text)):
+        c = text[i]
+        if c in "([{":
+            depth += 1
+        elif c in ")]}":
+            if depth == 0:
+                return [*found, text[begin:i]], i
+            depth -= 1
+        elif c == "," and depth == 0:
+            found.append(text[begin:i])
+            begin = i + 1
+    return found, len(text)
+
+
+def bounded(name, body):
+    word = rf"(?<![\w.]){re.escape(name)}\b\)?"
+    cast = r"(?:static_cast<[\w:]+>\()?"
+    # A comparison with a digit, as in n < 1 or n > 0, bounds from below.
+    for m in re.finditer(rf"{word}\s*([<>])=?\s*([\w.:]+)|([\w.:]+)\)?\s*([<>])=?\s*{cast}{word}", body):
+        other = m[2] or m[3]
+        above = (m[1] or {"<": ">", ">": "<"}[m[4]]) == ">"
+        if not re.fullmatch(r"\d", other) or (above and int(other) > 1):
+            return True
+    if re.search(rf"\b(?:min|clamp)(?:<[\w:]+>)?\([^;]*{word}", body):
+        return True
+    # As an argument of a check in a condition.
+    return any(re.search(rf"\w\([^()]*{word}", arguments(body, m.end())[0][0]) for m in re.finditer(r"\bif \(", body))
+
+
+def unbounded_ends(name, path):
+    """The iotas whose end adds to a parameter without a bound. Only functions that an interface declares are
+    read, since the callers of the others are known. A comparison with more than a digit, a minimum, or a check in a
+    condition before the loop is a bound."""
+    if not name.startswith("src/"):
+        return []
+    text = without_comments(path)
+    declared = set()
+    for interface in path.parent.glob("*.cppm"):
+        declared |= set(re.findall(r"\bauto (\w+)\(", without_comments(interface)))
+    heads = [m for m in HEAD.finditer(text) if m[1].split("::")[-1] in declared]
+    lines = []
+    for m in re.finditer(r"\biota\(", text):
+        ends, _ = arguments(text, m.end())
+        head = next((h for h in reversed(heads) if h.end() < m.start()), None)
+        if len(ends) != 2 or not head or "\n}\n" in text[head.end() : m.start()] or not re.search(r"\+", ends[1]):
+            continue
+        parameters, body = arguments(text, head.end())
+        names = {p.split("=")[0].split()[-1] for p in parameters if p.split("=")[0].split()}
+        for root in set(re.findall(r"(?<![\w.:<])[A-Za-z_]\w*(?:\.\w+)*(?![\w(:<.])", ends[1])):
+            if root.split(".")[0] in names and not bounded(root, text[body : m.start()]):
+                lines.append(text.count("\n", 0, m.start()) + 1)
+                break
+    return lines
+
+
 def accessor_calls(name, clean):
     """The ends of the calls that ACCESSORS names."""
     return {m.end() for m in re.finditer(rf"(?<![\w.>)\]])(?:{ACCESSORS[name][1]})\.value\(\)", clean)}
@@ -185,6 +250,8 @@ def is_data_member(text):
 
 def found_in(name, path, rule):
     pattern = RULES[rule][1]
+    if rule == "unbounded-end":
+        return unbounded_ends(name, path)
     if rule == "hidden-read":
         clean = without_comments(path)
         return [clean.count("\n", 0, m.start()) + 1 for m in re.finditer(pattern, clean) if not is_data_member(m[0])]

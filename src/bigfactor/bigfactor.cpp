@@ -8,6 +8,7 @@ module nimblecas.bigfactor;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
@@ -618,36 +619,33 @@ auto trim_mod(Mod& a) -> void {
         }
     }
     const IntPoly slope = derivative_of(prim);
-    auto common = integer_gcd(prim, slope);
-    if (!common) {
-        return make_error<Parts>(common.error());
-    }
-    // The divisors are primitive and divide over Q, hence over Z: the quotients exist.
-    const auto quotient = [](const IntPoly& x, const IntPoly& y) {
-        return ipoly_divide_exact(x, y).value_or(IntPoly{});
-    };
-    const auto minus_slope = [](IntPoly x, const IntPoly& y) {
-        const IntPoly dy = derivative_of(y);
-        x.resize(std::max(x.size(), dy.size()));
-        std::ranges::transform(dy, x, x.begin(),
-                               [](const BigInt& v, const BigInt& u) { return u.subtract(v); });
-        return trim_int(std::move(x));
-    };
-    IntPoly b = quotient(prim, *common);
-    IntPoly d = minus_slope(quotient(slope, *common), b);
-    Parts out;
-    for (std::int64_t i = 1; ipoly_degree(b) >= 1; ++i) {
-        auto part = integer_gcd(b, d);
-        if (!part) {
-            return make_error<Parts>(part.error());
-        }
-        b = quotient(b, *part);
-        d = minus_slope(quotient(d, *part), b);
-        if (ipoly_degree(*part) >= 1) {
-            out.emplace_back(*std::move(part), i);
-        }
-    }
-    return out;
+    return integer_gcd(prim, slope).and_then([&](const auto& common) -> Result<Parts> {
+        // The divisors are primitive and divide over Q, hence over Z: the quotients exist.
+        const auto quotient = [](const IntPoly& x, const IntPoly& y) {
+            return ipoly_divide_exact(x, y).value_or(IntPoly{});
+        };
+        const auto minus_slope = [](IntPoly x, const IntPoly& y) {
+            const IntPoly dy = derivative_of(y);
+            x.resize(std::max(x.size(), dy.size()));
+            std::ranges::transform(dy, x, x.begin(),
+                                   [](const BigInt& v, const BigInt& u) { return u.subtract(v); });
+            return trim_int(std::move(x));
+        };
+        IntPoly b = quotient(prim, common);
+        IntPoly d = minus_slope(quotient(slope, common), b);
+        Parts out;
+        std::int64_t i = 1;
+        return try_repeat([&] { return ipoly_degree(b) >= 1; }, [&]() -> Result<void> {
+            return integer_gcd(b, d).transform([&](auto part) {
+                b = quotient(b, part);
+                d = minus_slope(quotient(d, part), b);
+                if (ipoly_degree(part) >= 1) {
+                    out.emplace_back(std::move(part), i);
+                }
+                ++i;
+            });
+        }).and_then([&]() -> Result<Parts> { return std::move(out); });
+    });
 }
 
 }  // namespace
@@ -674,31 +672,29 @@ auto factor_over_Q(const BigRationalPoly& p)
         return Out{};  // nonzero constant: no non-unit factors
     }
 
-    auto sqf = square_free_parts(ip);  // Yun; product of factor^mult = prim(ip)
-    if (!sqf) {
-        return make_error<Out>(sqf.error());
-    }
+    // Yun; product of factor^mult = prim(ip)
+    return square_free_parts(ip).and_then([&](const auto& sqf) -> Result<Out> {
 
-    Out out;
-    for (const auto& [sf, mult] : *sqf) {
-        auto irr = factor_square_free(sf);
-        if (!irr) {
-            return make_error<Out>(irr.error());
-        }
-        for (const IntPoly& g : *irr) {
-            BigRationalPoly rg = ipoly_to_bigratpoly(g);
-            // Distinct square-free factors are pairwise coprime, so an irreducible cannot
-            // recur across them; the merge is a defensive combine of equal factors.
-            const auto it = std::ranges::find_if(
-                out, [&](const auto& e) { return e.first.is_equal(rg); });
-            if (it != out.end()) {
-                it->second += mult;
-            } else {
-                out.emplace_back(std::move(rg), mult);
-            }
-        }
-    }
-    return out;
+        Out out;
+        return try_for_each(sqf, [&](const auto& entry) -> Result<void> {
+            const auto& [sf, mult] = entry;
+            return factor_square_free(sf).and_then([&](const auto& irr) -> Result<void> {
+                for (const IntPoly& g : irr) {
+                    BigRationalPoly rg = ipoly_to_bigratpoly(g);
+                    // Distinct square-free factors are pairwise coprime, so an irreducible cannot
+                    // recur across them; the merge is a defensive combine of equal factors.
+                    const auto it = std::ranges::find_if(
+                        out, [&](const auto& e) { return e.first.is_equal(rg); });
+                    if (it != out.end()) {
+                        it->second += mult;
+                    } else {
+                        out.emplace_back(std::move(rg), mult);
+                    }
+                }
+                return {};
+            });
+        }).and_then([&]() -> Result<Out> { return std::move(out); });
+    });
 }
 
 }  // namespace nimblecas

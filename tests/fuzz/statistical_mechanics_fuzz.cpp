@@ -13,11 +13,14 @@ using namespace nimblecas;
 
 namespace {
 
+// The fallback is no right answer, so a check that meets it fails.
+auto expression_of(std::string_view text) -> Expr { return parse(text).value_or(Expr::symbol("missing")); }
+
 auto holds(bool condition, std::string_view what) -> fuzz::Verdict {
     return condition ? fuzz::pass() : fuzz::Verdict{std::string{what}};
 }
-auto close(double a, double b, double relative, double absolute = 0.0) -> bool {
-    return std::abs(a - b) <= absolute + relative * std::max(std::abs(a), std::abs(b));
+auto close(const Result<double>& a, double b, double relative, double absolute = 0.0) -> bool {
+    return a.transform([&](double value) { return std::abs(value - b) <= absolute + relative * std::max(std::abs(value), std::abs(b)); }).value_or(false);
 }
 auto power(double exponent) -> double { return std::pow(10.0, exponent); }
 // f' at x by a central difference of order 4.
@@ -88,7 +91,7 @@ auto rotor(double exponent, double constant) -> fuzz::Verdict {
 // The symbolic route against the numeric one, for a two-level system.
 auto symbolic(std::int64_t gap, std::int64_t degeneracy, double beta) -> fuzz::Verdict {
     const auto text = std::format("ln(1 + {}*exp(-{}*beta))", degeneracy, gap);
-    const auto s = symbolic_thermodynamics(parse(text).value());
+    const auto s = symbolic_thermodynamics(expression_of(text));
     const std::array levels{EnergyLevel{0, 1}, EnergyLevel{static_cast<double>(gap), static_cast<double>(degeneracy)}};
     const auto n = canonical_ensemble(levels, 1 / beta);
     const auto value = [&](const Expr& e) { return eval_double(e, "beta", beta).value_or(std::nan("")); };
@@ -136,7 +139,9 @@ auto solids(double x) -> fuzz::Verdict {
     double sum = 0.0;
     for (int i = 0; i <= steps; ++i) {
         const double u = static_cast<double>(i) / steps;
-        sum += (i == 0 || i == steps ? 1 : i % 2 == 0 ? 2 : 4) * 3 * u * u * einstein_heat_capacity(x * u).value();
+        const auto einstein_heat_capacity_result = einstein_heat_capacity(x * u);
+        if (!einstein_heat_capacity_result) { return "einstein_heat_capacity gives an error"; }
+        sum += (i == 0 || i == steps ? 1 : i % 2 == 0 ? 2 : 4) * 3 * u * u * *einstein_heat_capacity_result;
     }
     return holds(e && d && e2 && d2 && *e <= 1 && *d <= 1 && *e2 <= *e && *d2 <= *d && *e <= *d + 1e-14 &&
                      close(sum / steps / 3, *d, 1e-6),
@@ -178,8 +183,8 @@ auto chain(double j, double h, double exponent, std::int64_t n) -> fuzz::Verdict
         return std::format("the ring: {} and {}", ring.value_or(std::nan("")), top + std::log(sum));
     }
     const auto c = ising_chain(j, h, t);
-    const auto field = [&](double x) { return ising_chain(j, x, t)->free_energy; };
-    const auto beta = [&](double b) { return ising_chain(j, h, 1 / b)->free_energy * b; };
+    const auto field = [&](double x) { return ising_chain(j, x, t).transform([](const auto& chain) { return chain.free_energy; }).value_or(std::nan("")); };
+    const auto beta = [&](double b) { return ising_chain(j, h, 1 / b).transform([&](const auto& chain) { return chain.free_energy * b; }).value_or(std::nan("")); };
     const double scale = 1 + (std::abs(j) + std::abs(h)) / t;
     // The magnetization changes over the width t e^(-2 j / t) around the field 0, and away from it over |h|. A
     // smaller step only adds rounding.
@@ -209,7 +214,7 @@ auto square(double k, double j) -> fuzz::Verdict {
                      close(r->heat_capacity, -k * k * slope(energy, k, h), 1e-6, 1e-7) &&
                      close(log_z(k), log_z(dual) + std::log(std::sinh(2 * k)), 1e-9, 1e-9) &&
                      (r->magnetization > 0) == (k > critical) && r->magnetization <= 1 && r->entropy >= 0 &&
-                     close(ising_critical_temperature(j).value(), std::abs(j) / critical, 1e-14),
+                     close(ising_critical_temperature(j), std::abs(j) / critical, 1e-14),
                  std::format("the square lattice at K = {}", k));
 }
 // The counts: all states, symmetric for bipartite lattices, and the open lattice against its transpose.

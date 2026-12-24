@@ -6,6 +6,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.polynomial;
 import nimblecas.ratpoly;
 import nimblecas.algnum;
@@ -24,6 +25,8 @@ using nimblecas::Rational;
 using nimblecas::RationalPoly;
 using nimblecas::testing::TestContext;
 using nimblecas::testing::TestSuite;
+using nimblecas::unpacked;
+using nimblecas::zip_results;
 
 namespace {
 
@@ -32,7 +35,7 @@ namespace {
 }
 
 [[nodiscard]] auto rat(std::int64_t n, std::int64_t d) -> Rational {
-    return Rational::make(n, d).value();
+    return Rational::make(n, d).value_or(Rational::from_int(-987654321));
 }
 
 // sum c_i V_i'/V_i as a single reduced fraction (num, den).
@@ -41,10 +44,10 @@ namespace {
     RationalPoly num;                 // 0
     RationalPoly den = ipoly({1});    // 1
     for (const auto& term : lp.terms) {
-        const RationalPoly vp = term.argument.derivative().value().scale(term.coefficient).value();
+        const RationalPoly vp = term.argument.derivative().and_then([&](const auto& value) { return value.scale(term.coefficient); }).value_or(RationalPoly::constant(Rational::from_int(-987654321)));
         // num/den + vp/argument = (num*argument + vp*den) / (den*argument)
-        num = num.multiply(term.argument).value().add(vp.multiply(den).value()).value();
-        den = den.multiply(term.argument).value();
+        num = (num.multiply(term.argument) + vp.multiply(den)).value_or(RationalPoly::constant(Rational::from_int(-987654321)));
+        den = den.multiply(term.argument).value_or(RationalPoly::constant(Rational::from_int(-987654321)));
     }
     return {num, den};
 }
@@ -53,7 +56,7 @@ namespace {
 [[nodiscard]] auto integrates_to(const RationalPoly& a, const RationalPoly& d,
                                  const LogarithmicPart& lp) -> bool {
     auto [num, den] = derivative_sum(lp);
-    return num.multiply(d).value().is_equal(a.multiply(den).value());
+    return zip_results(num.multiply(d), a.multiply(den)).transform(unpacked([&](const auto& first, const auto& second) -> bool { return first.is_equal(second); })).value_or(false);
 }
 
 // Does lp contain a term coefficient*log(argument)?
@@ -94,36 +97,40 @@ auto main() -> int {
                   };
                   constexpr std::int64_t a = 3'000'000'000;
                   const auto d = P({a * (a + 1), -(2 * a + 1), 1});
-                  const auto got = log_part(d.derivative().value(), d);
-                  t.expect(got.has_value(), "the answer fits");
-                  if (!got) {
-                      return;
-                  }
-                  t.expect(got->terms.size() == 1 &&
-                               got->terms.front().coefficient == Rational::from_int(1) &&
-                               got->terms.front().argument.is_equal(d),
-                           "1 log D");
+                  t.with(d.derivative(), "derivative gives a value", [&](const auto& value) {
+                      const auto got = log_part(value, d);
+                      t.expect(got.has_value(), "the answer fits");
+                      if (!got) {
+                          return;
+                      }
+                      t.expect(got->terms.size() == 1 &&
+                                   got->terms.front().coefficient == Rational::from_int(1) &&
+                                   got->terms.front().argument.is_equal(d),
+                               "1 log D");
+                  });
               })
         .test("two_rational_residues",
               [](TestContext& t) {
                   // int 1/(x^2 - 1) dx = (1/2) log(x - 1) - (1/2) log(x + 1).
                   auto a = ipoly({1});
                   auto d = ipoly({-1, 0, 1});  // x^2 - 1
-                  const auto lp = log_part(a, d).value();
-                  t.expect(lp.terms.size() == 2, "two logarithmic terms");
-                  t.expect(has_term(lp, rat(1, 2), ipoly({-1, 1})), "(1/2) log(x - 1)");
-                  t.expect(has_term(lp, rat(-1, 2), ipoly({1, 1})), "(-1/2) log(x + 1)");
-                  t.expect(integrates_to(a, d, lp), "d/dx(sum c log V) == A/D");
+                  t.with(log_part(a, d), "log_part gives a value", [&](const auto& lp) {
+                      t.expect(lp.terms.size() == 2, "two logarithmic terms");
+                      t.expect(has_term(lp, rat(1, 2), ipoly({-1, 1})), "(1/2) log(x - 1)");
+                      t.expect(has_term(lp, rat(-1, 2), ipoly({1, 1})), "(-1/2) log(x + 1)");
+                      t.expect(integrates_to(a, d, lp), "d/dx(sum c log V) == A/D");
+                  });
               })
         .test("composite_squarefree_denominator",
               [](TestContext& t) {
                   // int 1/(x^2 - x) dx = -log(x) + log(x - 1).
                   auto a = ipoly({1});
                   auto d = ipoly({0, -1, 1});  // x^2 - x = x(x - 1)
-                  const auto lp = log_part(a, d).value();
-                  t.expect(has_term(lp, Rational::from_int(-1), ipoly({0, 1})), "-log(x)");
-                  t.expect(has_term(lp, Rational::from_int(1), ipoly({-1, 1})), "log(x - 1)");
-                  t.expect(integrates_to(a, d, lp), "d/dx(sum c log V) == A/D");
+                  t.with(log_part(a, d), "log_part gives a value", [&](const auto& lp) {
+                      t.expect(has_term(lp, Rational::from_int(-1), ipoly({0, 1})), "-log(x)");
+                      t.expect(has_term(lp, Rational::from_int(1), ipoly({-1, 1})), "log(x - 1)");
+                      t.expect(integrates_to(a, d, lp), "d/dx(sum c log V) == A/D");
+                  });
               })
         .test("derivative_over_self_single_log",
               [](TestContext& t) {
@@ -131,51 +138,57 @@ auto main() -> int {
                   // (a repeated root of the Rothstein-Trager resultant, residue 1).
                   auto a = ipoly({0, 2});
                   auto d = ipoly({-1, 0, 1});
-                  const auto lp = log_part(a, d).value();
-                  t.expect(lp.terms.size() == 1, "one logarithmic term");
-                  t.expect(has_term(lp, Rational::from_int(1), ipoly({-1, 0, 1})),
-                           "log(x^2 - 1)");
-                  t.expect(integrates_to(a, d, lp), "d/dx(log(x^2-1)) == 2x/(x^2-1)");
+                  t.with(log_part(a, d), "log_part gives a value", [&](const auto& lp) {
+                      t.expect(lp.terms.size() == 1, "one logarithmic term");
+                      t.expect(has_term(lp, Rational::from_int(1), ipoly({-1, 0, 1})),
+                               "log(x^2 - 1)");
+                      t.expect(integrates_to(a, d, lp), "d/dx(log(x^2-1)) == 2x/(x^2-1)");
+                  });
               })
         .test("three_distinct_residues",
               [](TestContext& t) {
                   // int 1/(x(x-1)(x-4)) dx: three DISTINCT rational residues.
                   // D'(0)=4, D'(1)=-3, D'(4)=12 -> residues 1/4, -1/3, 1/12.
-                  const auto d = ipoly({0, 1}).multiply(ipoly({-1, 1})).value()
-                               .multiply(ipoly({-4, 1})).value();  // x^3 - 5x^2 + 4x
-                  auto a = ipoly({1});
-                  const auto lp = log_part(a, d).value();
-                  t.expect(lp.terms.size() == 3, "three logarithmic terms");
-                  t.expect(has_term(lp, rat(1, 4), ipoly({0, 1})), "(1/4) log(x)");
-                  t.expect(has_term(lp, rat(-1, 3), ipoly({-1, 1})), "(-1/3) log(x - 1)");
-                  t.expect(has_term(lp, rat(1, 12), ipoly({-4, 1})), "(1/12) log(x - 4)");
-                  t.expect(integrates_to(a, d, lp), "d/dx(sum c log V) == A/D");
+                  t.with(ipoly({0, 1}).multiply(ipoly({-1, 1})).and_then([&](const auto& value) { return value
+                               .multiply(ipoly({-4, 1})); }), "multiply gives a value", [&](const auto& d) {  // x^3 - 5x^2 + 4x
+                      auto a = ipoly({1});
+                      t.with(log_part(a, d), "log_part gives a value", [&](const auto& lp) {
+                          t.expect(lp.terms.size() == 3, "three logarithmic terms");
+                          t.expect(has_term(lp, rat(1, 4), ipoly({0, 1})), "(1/4) log(x)");
+                          t.expect(has_term(lp, rat(-1, 3), ipoly({-1, 1})), "(-1/3) log(x - 1)");
+                          t.expect(has_term(lp, rat(1, 12), ipoly({-4, 1})), "(1/12) log(x - 4)");
+                          t.expect(integrates_to(a, d, lp), "d/dx(sum c log V) == A/D");
+                      });
+                  });
               })
         .test("coinciding_residues_merge",
               [](TestContext& t) {
                   // int 1/((x-1)(x-2)(x-3)) dx: residues 1/D'(1)=1/2, 1/D'(2)=-1,
                   // 1/D'(3)=1/2. The shared residue 1/2 MERGES into a single log of the
                   // combined factor -- Rothstein-Trager emits the minimal set of logs.
-                  const auto d = ipoly({-1, 1}).multiply(ipoly({-2, 1})).value()
-                               .multiply(ipoly({-3, 1})).value();  // x^3 - 6x^2 + 11x - 6
-                  auto a = ipoly({1});
-                  const auto lp = log_part(a, d).value();
-                  t.expect(lp.terms.size() == 2, "two terms: the residue 1/2 is shared");
-                  // (1/2) log((x-1)(x-3)) = (1/2) log(x^2 - 4x + 3).
-                  t.expect(has_term(lp, rat(1, 2), ipoly({3, -4, 1})),
-                           "(1/2) log((x-1)(x-3))");
-                  t.expect(has_term(lp, Rational::from_int(-1), ipoly({-2, 1})), "-log(x - 2)");
-                  t.expect(integrates_to(a, d, lp), "d/dx(sum c log V) == A/D");
+                  t.with(ipoly({-1, 1}).multiply(ipoly({-2, 1})).and_then([&](const auto& value) { return value
+                               .multiply(ipoly({-3, 1})); }), "multiply gives a value", [&](const auto& d) {  // x^3 - 6x^2 + 11x - 6
+                      auto a = ipoly({1});
+                      t.with(log_part(a, d), "log_part gives a value", [&](const auto& lp) {
+                          t.expect(lp.terms.size() == 2, "two terms: the residue 1/2 is shared");
+                          // (1/2) log((x-1)(x-3)) = (1/2) log(x^2 - 4x + 3).
+                          t.expect(has_term(lp, rat(1, 2), ipoly({3, -4, 1})),
+                                   "(1/2) log((x-1)(x-3))");
+                          t.expect(has_term(lp, Rational::from_int(-1), ipoly({-2, 1})), "-log(x - 2)");
+                          t.expect(integrates_to(a, d, lp), "d/dx(sum c log V) == A/D");
+                      });
+                  });
               })
         .test("non_reduced_input",
               [](TestContext& t) {
                   // A shared factor cancels: int (x)/(x(x-1)) = int 1/(x-1) = log(x - 1).
                   auto a = ipoly({0, 1});                        // x
                   auto d = ipoly({0, -1, 1});                    // x^2 - x = x(x-1)
-                  const auto lp = log_part(a, d).value();
-                  t.expect(lp.terms.size() == 1, "the cancelled pole drops out");
-                  t.expect(has_term(lp, Rational::from_int(1), ipoly({-1, 1})), "log(x - 1)");
-                  t.expect(integrates_to(a, d, lp), "d/dx(log(x-1)) == x/(x^2-x)");
+                  t.with(log_part(a, d), "log_part gives a value", [&](const auto& lp) {
+                      t.expect(lp.terms.size() == 1, "the cancelled pole drops out");
+                      t.expect(has_term(lp, Rational::from_int(1), ipoly({-1, 1})), "log(x - 1)");
+                      t.expect(integrates_to(a, d, lp), "d/dx(log(x-1)) == x/(x^2-x)");
+                  });
               })
         .test("irrational_and_error_paths",
               [](TestContext& t) {
@@ -192,8 +205,7 @@ auto main() -> int {
                                std::unexpected(MathError::division_by_zero),
                            "zero denominator fails");
                   // Zero numerator integrates to no logarithmic part.
-                  t.expect(log_part(RationalPoly{}, ipoly({-1, 0, 1})).value().terms.empty(),
-                           "zero numerator has no log part");
+                  t.expect_that(log_part(RationalPoly{}, ipoly({-1, 0, 1})), [&](const auto& value) { return value.terms.empty(); }, "zero numerator has no log part");
               })
         .test("extended_algebraic_pair_x2_plus_1",
               [](TestContext& t) {
@@ -203,24 +215,26 @@ auto main() -> int {
                   // gcd_x(x^2+1, 1 - 2*alpha*x) == x + 2*alpha.
                   auto a = ipoly({1});
                   auto d = ipoly({1, 0, 1});  // x^2 + 1
-                  auto elp = log_part_extended(a, d).value();
-                  t.expect(elp.rational_terms.empty(), "no rational residues");
-                  t.expect(elp.algebraic_terms.size() == 1, "one algebraic conjugate block");
-                  if (elp.algebraic_terms.size() != 1) return;
-                  const AlgebraicLogTerm& term = elp.algebraic_terms.front();
-                  const RationalPoly expected_modulus = RationalPoly::from_coeffs(
-                      {rat(1, 4), Rational::from_int(0), Rational::from_int(1)});
-                  t.expect(term.field.modulus().is_equal(expected_modulus),
-                           "field is Q[t]/(t^2 + 1/4)");
-                  const auto alpha = term.field.generator().value();
-                  t.expect(term.residue.is_equal(alpha), "residue is the field generator");
-                  t.expect(term.argument.degree() == 1, "argument has degree 1");
-                  const auto two_alpha =
-                      alpha.multiply(term.field.from_rational(Rational::from_int(2))).value();
-                  t.expect(term.argument.coefficient(0).is_equal(two_alpha),
-                           "coefficient(0) == 2*alpha");
-                  t.expect(term.argument.coefficient(1).is_equal(term.field.one()),
-                           "coefficient(1) == 1");
+                  t.with(log_part_extended(a, d), "log_part_extended gives a value", [&](auto elp) {
+                      t.expect(elp.rational_terms.empty(), "no rational residues");
+                      t.expect(elp.algebraic_terms.size() == 1, "one algebraic conjugate block");
+                      if (elp.algebraic_terms.size() != 1) return;
+                      const AlgebraicLogTerm& term = elp.algebraic_terms.front();
+                      const RationalPoly expected_modulus = RationalPoly::from_coeffs(
+                          {rat(1, 4), Rational::from_int(0), Rational::from_int(1)});
+                      t.expect(term.field.modulus().is_equal(expected_modulus),
+                               "field is Q[t]/(t^2 + 1/4)");
+                      t.with(term.field.generator(), "generator gives a value", [&](const auto& alpha) {
+                          t.expect(term.residue.is_equal(alpha), "residue is the field generator");
+                          t.expect(term.argument.degree() == 1, "argument has degree 1");
+                          t.with(alpha.multiply(term.field.from_rational(Rational::from_int(2))), "multiply gives a value", [&](const auto& two_alpha) {
+                              t.expect(term.argument.coefficient(0).is_equal(two_alpha),
+                                       "coefficient(0) == 2*alpha");
+                          });
+                      });
+                      t.expect(term.argument.coefficient(1).is_equal(term.field.one()),
+                               "coefficient(1) == 1");
+                  });
               })
         .test("extended_algebraic_pair_x2_minus_2",
               [](TestContext& t) {
@@ -229,24 +243,26 @@ auto main() -> int {
                   // gcd_x(x^2-2, 1 - 2*alpha*x) == x - 4*alpha.
                   auto a = ipoly({1});
                   auto d = ipoly({-2, 0, 1});  // x^2 - 2
-                  auto elp = log_part_extended(a, d).value();
-                  t.expect(elp.rational_terms.empty(), "no rational residues");
-                  t.expect(elp.algebraic_terms.size() == 1, "one algebraic conjugate block");
-                  if (elp.algebraic_terms.size() != 1) return;
-                  const AlgebraicLogTerm& term = elp.algebraic_terms.front();
-                  const RationalPoly expected_modulus = RationalPoly::from_coeffs(
-                      {rat(-1, 8), Rational::from_int(0), Rational::from_int(1)});
-                  t.expect(term.field.modulus().is_equal(expected_modulus),
-                           "field is Q[t]/(t^2 - 1/8)");
-                  const auto alpha = term.field.generator().value();
-                  t.expect(term.residue.is_equal(alpha), "residue is the field generator");
-                  t.expect(term.argument.degree() == 1, "argument has degree 1");
-                  const auto neg_four_alpha =
-                      alpha.multiply(term.field.from_rational(Rational::from_int(-4))).value();
-                  t.expect(term.argument.coefficient(0).is_equal(neg_four_alpha),
-                           "coefficient(0) == -4*alpha");
-                  t.expect(term.argument.coefficient(1).is_equal(term.field.one()),
-                           "coefficient(1) == 1");
+                  t.with(log_part_extended(a, d), "log_part_extended gives a value", [&](auto elp) {
+                      t.expect(elp.rational_terms.empty(), "no rational residues");
+                      t.expect(elp.algebraic_terms.size() == 1, "one algebraic conjugate block");
+                      if (elp.algebraic_terms.size() != 1) return;
+                      const AlgebraicLogTerm& term = elp.algebraic_terms.front();
+                      const RationalPoly expected_modulus = RationalPoly::from_coeffs(
+                          {rat(-1, 8), Rational::from_int(0), Rational::from_int(1)});
+                      t.expect(term.field.modulus().is_equal(expected_modulus),
+                               "field is Q[t]/(t^2 - 1/8)");
+                      t.with(term.field.generator(), "generator gives a value", [&](const auto& alpha) {
+                          t.expect(term.residue.is_equal(alpha), "residue is the field generator");
+                          t.expect(term.argument.degree() == 1, "argument has degree 1");
+                          t.with(alpha.multiply(term.field.from_rational(Rational::from_int(-4))), "multiply gives a value", [&](const auto& neg_four_alpha) {
+                              t.expect(term.argument.coefficient(0).is_equal(neg_four_alpha),
+                                       "coefficient(0) == -4*alpha");
+                          });
+                      });
+                      t.expect(term.argument.coefficient(1).is_equal(term.field.one()),
+                               "coefficient(1) == 1");
+                  });
               })
         .test("extended_regression_all_rational_residues_stay_rational",
               [](TestContext& t) {
@@ -255,17 +271,19 @@ auto main() -> int {
                   // guards against log_part_extended spuriously manufacturing extension
                   // fields when none are needed.
                   auto a = ipoly({1});
-                  const auto d = ipoly({0, 1}).multiply(ipoly({1, 0, 1})).value();  // x(x^2+1)
-                  const auto elp = log_part_extended(a, d).value();
-                  t.expect(elp.algebraic_terms.empty(), "no algebraic terms manufactured");
-                  t.expect(elp.rational_terms.size() == 2, "two rational terms");
-                  t.expect(has_ext_term(elp, Rational::from_int(1), ipoly({0, 1})), "1 * log(x)");
-                  t.expect(has_ext_term(elp, rat(-1, 2), ipoly({1, 0, 1})),
-                           "(-1/2) * log(x^2+1)");
-                  // Cross-check against the derivative identity via the plain rational
-                  // LogarithmicPart wrapper (every term here is rational).
-                  const LogarithmicPart lp{.terms = elp.rational_terms};
-                  t.expect(integrates_to(a, d, lp), "d/dx(sum c log V) == A/D");
+                  t.with(ipoly({0, 1}).multiply(ipoly({1, 0, 1})), "multiply gives a value", [&](const auto& d) {  // x(x^2+1)
+                      t.with(log_part_extended(a, d), "log_part_extended gives a value", [&](const auto& elp) {
+                          t.expect(elp.algebraic_terms.empty(), "no algebraic terms manufactured");
+                          t.expect(elp.rational_terms.size() == 2, "two rational terms");
+                          t.expect(has_ext_term(elp, Rational::from_int(1), ipoly({0, 1})), "1 * log(x)");
+                          t.expect(has_ext_term(elp, rat(-1, 2), ipoly({1, 0, 1})),
+                                   "(-1/2) * log(x^2+1)");
+                          // Cross-check against the derivative identity via the plain rational
+                          // LogarithmicPart wrapper (every term here is rational).
+                          const LogarithmicPart lp{.terms = elp.rational_terms};
+                          t.expect(integrates_to(a, d, lp), "d/dx(sum c log V) == A/D");
+                      });
+                  });
               })
         .run();
 }

@@ -19,6 +19,9 @@ using namespace nimblecas;
 
 namespace {
 
+// The fallback is no right answer, so a check that meets it fails.
+auto ratio_value(std::int64_t n, std::int64_t d) -> Rational { return Rational::make(n, d).value_or(Rational::from_int(-987654321)); }
+
 using C = std::complex<double>;
 constexpr double pi = std::numbers::pi;
 
@@ -39,7 +42,7 @@ auto numeric(const Matrix& a) -> ZMatrix {
 auto norm(const ZMatrix& a, OperatorNorm which) -> double {
     return which == OperatorNorm::one        ? a.norm1()
            : which == OperatorNorm::infinity ? a.transposed().norm1()
-                                             : std::sqrt(std::max(0.0, hermitian_eigen(a.adjoint().times(a))->values.back()));
+                                             : std::sqrt(std::max(0.0, hermitian_eigen(a.adjoint().times(a)).transform([](const auto& parts) { return parts.values.back(); }).value_or(std::numeric_limits<double>::infinity())));
 }
 auto random_matrix(std::uint64_t seed, std::size_t n, double size) -> ZMatrix {
     fuzz::Source s(seed);
@@ -74,7 +77,9 @@ auto growth(const Matrix& a, const Rational& omega, const Rational& above, std::
     const ZMatrix z = numeric(a);
     double worst = -std::numeric_limits<double>::infinity();
     for (const double t : {1e-4, 0.03, 0.5}) {
-        const double grown = norm(expm_pade13(z.scaled(t))->value, kind) * std::exp(-number(omega) * t);
+        const auto expm_pade13_result = expm_pade13(z.scaled(t));
+        if (!expm_pade13_result) { return "expm_pade13 gives an error"; }
+        const double grown = norm(expm_pade13_result->value, kind) * std::exp(-number(omega) * t);
         if (*verdict && grown > 1 + 1e-10) {
             return std::format("the norm is {} at t = {}", grown, t);
         }
@@ -226,7 +231,9 @@ auto toeplitz(const RationalPoly& p, std::int64_t lowest) -> fuzz::Verdict {
 }
 auto ranks(const Matrix& a) -> fuzz::Verdict {
     const auto r = fredholm_data(a);
-    const auto s = fredholm_data(a.transpose().value());
+    const auto transpose_result = a.transpose();
+    if (!transpose_result) { return "transpose gives an error"; }
+    const auto s = fredholm_data(*transpose_result);
     return holds(r.fredholm && r.index == -s.index && r.kernel == s.cokernel && r.index == r.kernel - r.cokernel && r.kernel >= 0, "the transpose");
 }
 // k(x, y) = p x + q y has rank 2: the determinant is that of the matrix of moments.
@@ -252,7 +259,9 @@ auto products(std::uint64_t seed, std::int64_t size, double t, std::int64_t n) -
     const auto dimension = static_cast<std::size_t>(size);
     const ZMatrix a = random_matrix(seed, dimension, 1);
     const ZMatrix b = random_matrix(seed + 1, dimension, 1);
-    const ZMatrix want = expm_pade13(a.plus(b).scaled(t))->value;
+    const auto expm_pade13_result = expm_pade13(a.plus(b).scaled(t));
+    if (!expm_pade13_result) { return "expm_pade13 gives an error"; }
+    const ZMatrix want = expm_pade13_result->value;
     const double rounding = 1e-13 * static_cast<double>(n) * std::exp(t * (a.norm1() + b.norm1()));
     const auto lie = lie_trotter_product(a, b, t, n);
     const auto strang = strang_product(a, b, t, n);
@@ -266,9 +275,9 @@ auto products(std::uint64_t seed, std::int64_t size, double t, std::int64_t n) -
     }
     const auto defect = chernoff_defect([&](double h) { return strang_product(a, b, h, 1).transform([](const ProductFormula& p) { return p.value; }); }, a.plus(b), 1e-3);
     const auto bound = semigroup_perturbation_bound(a, b, t);
-    return holds(distance(*chernoff, lie->value) <= rounding && defect && *defect <= 1e-3 * std::pow(a.norm1() + b.norm1(), 2) * 2 && bound &&
-                     distance(want, expm_pade13(a.scaled(t))->value) <= *bound + rounding,
-                 "Chernoff or the perturbation");
+    return expm_pade13(a.scaled(t)).transform([&](const auto& got) -> fuzz::Verdict { return holds(distance(*chernoff, lie->value) <= rounding && defect && *defect <= 1e-3 * std::pow(a.norm1() + b.norm1(), 2) * 2 && bound &&
+                     distance(want, got.value) <= *bound + rounding,
+                 "Chernoff or the perturbation"); }).value_or(fuzz::Verdict{"expm_pade13 gives an error"});
 }
 // Powers add, the subordinated operators form a semigroup, and d'Alembert's equation.
 auto functions(std::uint64_t seed, std::int64_t size, double alpha, double beta, double t) -> fuzz::Verdict {
@@ -311,7 +320,12 @@ auto contours(std::uint64_t seed, std::int64_t size, double radius) -> fuzz::Ver
     const ZMatrix a = random_matrix(seed, n, 1);
     const double all = 2 * a.norm1() + 0.1;
     const auto e = dunford_integral(a, [](C z) { return std::exp(z); }, 0, all, 128);
-    if (!e || e->eigenvalues != n || distance(e->value, expm_pade13(a)->value) > 1e-10 * std::exp(all)) {
+    if (!e || e->eigenvalues != n) {
+        return "the exponential by a contour";
+    }
+    const auto expm_pade13_result = expm_pade13(a);
+    if (!expm_pade13_result) { return "expm_pade13 gives an error"; }
+    if (distance(e->value, expm_pade13_result->value) > 1e-10 * std::exp(all)) {
         return "the exponential by a contour";
     }
     const auto p = riesz_projection(a, 0, radius, 2048);
@@ -393,7 +407,7 @@ auto main() -> int {
     const auto wild = fuzz::Arbitrary<double>::make();
     const auto small = fuzz::square_matrices(4, fuzz::small_rationals());
     const auto rational = fuzz::small_rationals();
-    const auto positive = fuzz::mapped(integers(1, 60), [](std::int64_t k) { return Rational::make(k, 6).value(); });
+    const auto positive = fuzz::mapped(integers(1, 60), [](std::int64_t k) { return ratio_value(k, 6); });
     const auto polynomial = fuzz::rational_polys(4, rational);
     return fuzz::Suite("fuzz: nimblecas.operator_theory", 60)
         .function("logarithmic_norm", growth, small, rational, positive, integers(1, 3), norms())

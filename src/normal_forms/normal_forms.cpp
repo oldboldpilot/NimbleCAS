@@ -5,6 +5,7 @@ module nimblecas.normal_forms;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.ratpoly;
 import nimblecas.matrix;
 import nimblecas.bigint;
@@ -422,17 +423,15 @@ auto trim(Residues& a) -> void {
     if (irreducible_modulo_a_prime(p) || irreducible_by_trial(p)) {
         return std::vector<PrimeFactor>{{.prime = p, .exponent = 1}};
     }
-    auto f = factor_over_Q(p);
-    if (!f) {
-        return make_error<std::vector<PrimeFactor>>(f.error());
-    }
-    std::vector<PrimeFactor> out;
-    for (const auto& [q, e] : *f) {
-        if (q.degree() > 0) {
-            out.push_back({.prime = *q.monic(), .exponent = e});
+    return factor_over_Q(p).and_then([&](const auto& f) -> Result<std::vector<PrimeFactor>> {
+        std::vector<PrimeFactor> out;
+        for (const auto& [q, e] : f) {
+            if (q.degree() > 0) {
+                out.push_back({.prime = *q.monic(), .exponent = e});
+            }
         }
-    }
-    return out;
+        return std::move(out);
+    });
 }
 
 [[nodiscard]] auto power_of(const Poly& p, std::int64_t e) -> Poly {
@@ -501,31 +500,29 @@ struct Cyclic {
     if (!a.is_square() || !valid(a)) {
         return make_error<Out>(MathError::domain_error);
     }
-    auto xi = PolyMatrix::characteristic(a);
-    if (!xi) {
-        return make_error<Out>(xi.error());
-    }
-    SmithState s(*xi);
-    s.reduce();
-    const Rows rows = to_rows(a);
-    const std::size_t n = a.rows();
-    Out out;
-    for (std::size_t i = 0; i < n; ++i) {
-        const Poly d = s.form.at(i, i);
-        if (d.degree() < 1) {
-            continue;
+    return PolyMatrix::characteristic(a).and_then([&](const auto& xi) -> Result<Out> {
+        SmithState s(xi);
+        s.reduce();
+        const Rows rows = to_rows(a);
+        const std::size_t n = a.rows();
+        Out out;
+        for (std::size_t i = 0; i < n; ++i) {
+            const Poly d = s.form.at(i, i);
+            if (d.degree() < 1) {
+                continue;
+            }
+            std::vector<Q> v(n);
+            for (std::size_t k = 0; k < n; ++k) {
+                std::vector<Q> e(n);
+                e.at(k) = Q::from_int(1);
+                const auto image = apply_poly(s.inverse.at(k, i), rows, e);
+                std::ranges::transform(v, image, v.begin(),
+                                       [](const Q& x, const Q& y) { return x.add(y); });
+            }
+            out.push_back({.annihilator = d, .generator = std::move(v)});
         }
-        std::vector<Q> v(n);
-        for (std::size_t k = 0; k < n; ++k) {
-            std::vector<Q> e(n);
-            e.at(k) = Q::from_int(1);
-            const auto image = apply_poly(s.inverse.at(k, i), rows, e);
-            std::ranges::transform(v, image, v.begin(),
-                                   [](const Q& x, const Q& y) { return x.add(y); });
-        }
-        out.push_back({.annihilator = d, .generator = std::move(v)});
-    }
-    return out;
+        return std::move(out);
+    });
 }
 
 [[nodiscard]] auto assemble(const Rows& a, const std::vector<Cyclic>& parts) -> SimilarityForm {
@@ -1030,127 +1027,111 @@ auto invariant_rational_form(const BigMatrix& a) -> Result<SimilarityForm> {
 }
 
 auto primary_rational_form(const BigMatrix& a) -> Result<SimilarityForm> {
-    auto parts = cyclic_parts(a);
-    if (!parts) {
-        return make_error<SimilarityForm>(parts.error());
-    }
-    const Rows rows = to_rows(a);
-    std::vector<std::pair<PrimeFactor, Cyclic>> split;
-    for (const Cyclic& c : *parts) {
-        auto factors = prime_factors(c.annihilator);
-        if (!factors) {
-            return make_error<SimilarityForm>(factors.error());
-        }
-        for (const PrimeFactor& f : *factors) {
-            const Poly q = power_of(f.prime, f.exponent);
-            split.emplace_back(
-                f, Cyclic{.annihilator = q,
-                          .generator = apply_poly(quotient(c.annihilator, q), rows, c.generator)});
-        }
-    }
-    std::ranges::stable_sort(split, [](const auto& x, const auto& y) {
-        return before(x.first, y.first);
+    return cyclic_parts(a).and_then([&](const auto& parts) -> Result<SimilarityForm> {
+        const Rows rows = to_rows(a);
+        std::vector<std::pair<PrimeFactor, Cyclic>> split;
+        return try_for_each(parts, [&](const Cyclic& c) -> Result<void> {
+            return prime_factors(c.annihilator).transform([&](const auto& factors) {
+                for (const PrimeFactor& f : factors) {
+                    const Poly q = power_of(f.prime, f.exponent);
+                    split.emplace_back(
+                        f, Cyclic{.annihilator = q,
+                                  .generator = apply_poly(quotient(c.annihilator, q), rows, c.generator)});
+                }
+            });
+        }).and_then([&]() -> Result<SimilarityForm> {
+            std::ranges::stable_sort(split, [](const auto& x, const auto& y) {
+                return before(x.first, y.first);
+            });
+            std::vector<Cyclic> ordered;
+            for (auto& [f, c] : split) {
+                ordered.push_back(std::move(c));
+            }
+            return assemble(rows, ordered);
+        });
     });
-    std::vector<Cyclic> ordered;
-    for (auto& [f, c] : split) {
-        ordered.push_back(std::move(c));
-    }
-    return assemble(rows, ordered);
 }
 
 auto similarity_transform(const BigMatrix& a, const BigMatrix& b)
     -> Result<std::optional<BigMatrix>> {
     using Out = std::optional<BigMatrix>;
-    auto x = invariant_rational_form(a);
-    auto y = invariant_rational_form(b);
-    if (!x || !y) {
-        return make_error<Out>(!x ? x.error() : y.error());
-    }
-    if (!(x->form == y->form)) {
-        return Out{};
-    }
-    // S = P_a P_b^-1.
-    auto inverse = y->transform.solve(BigMatrix::identity(b.rows()));
-    if (!inverse) {
-        return make_error<Out>(inverse.error());
-    }
-    auto s = x->transform.multiply(*inverse);
-    if (!s) {
-        return make_error<Out>(s.error());
-    }
-    return Out{std::move(*s)};
+    return zip_results(invariant_rational_form(a), invariant_rational_form(b)).and_then(unpacked([&](const auto& x, const auto& y) -> Result<Out> {
+        if (!(x.form == y.form)) {
+            return Out{};
+        }
+        // S = P_a P_b^-1.
+        return y.transform.solve(BigMatrix::identity(b.rows())).and_then([&](const auto& inverse) { return x.transform.multiply(inverse); }).and_then([&](auto s) -> Result<Out> { return Out{std::move(s)}; });
+    }));
 }
 
 auto weyr_form(const Matrix& a) -> Result<WeyrForm> {
     if (!a.is_square() || a.rows() == 0 || a.rows() > kMaxFormDimension) {
         return make_error<WeyrForm>(MathError::domain_error);
     }
-    auto jordan = characteristic_polynomial_int64(a).and_then([&](const RationalPoly& chi) {
+    return characteristic_polynomial_int64(a).and_then([&](const RationalPoly& chi) {
         return searchable(chi) ? rational_jordan_form(a)
                                : make_error<RationalJordan>(MathError::not_implemented);
-    });
-    if (!jordan) {
-        return make_error<WeyrForm>(jordan.error());
-    }
-    const std::size_t n = a.rows();
-    const Matrix& j = jordan->jordan;
-    // The Jordan blocks, gathered by eigenvalue in order of first appearance.
-    struct Block {
-        std::size_t start;
-        std::size_t size;
-    };
-    std::vector<std::pair<Rational, std::vector<Block>>> groups;
-    for (std::size_t i = 0; i < n;) {
-        std::size_t end = i + 1;
-        while (end < n && !j.at(end - 1, end).is_zero()) {
-            ++end;
-        }
-        const Rational lambda = j.at(i, i);
-        auto it = std::ranges::find(groups, lambda, [](const auto& g) { return g.first; });
-        if (it == groups.end()) {
-            groups.push_back({lambda, {}});
-            it = std::prev(groups.end());
-        }
-        it->second.push_back({.start = i, .size = end - i});
-        i = end;
-    }
-    std::vector<std::vector<Rational>> w(n, std::vector<Rational>(n, Rational::from_int(0)));
-    auto p = w;
-    WeyrForm out;
-    std::size_t at = 0;
-    for (auto& [lambda, blocks] : groups) {
-        std::ranges::stable_sort(blocks, std::greater<>{}, &Block::size);
-        std::vector<std::size_t> characteristic;
-        std::size_t previous = at;
-        // Level k holds the k-th vector of every chain of length >= k.
-        for (std::size_t k = 0; k < blocks.front().size; ++k) {
-            const std::size_t level = at;
-            for (const Block& b : blocks) {
-                if (b.size <= k) {
-                    continue;
-                }
-                for (std::size_t i = 0; i < n; ++i) {
-                    p.at(i).at(at) = jordan->transform.at(i, b.start + k);
-                }
-                w.at(at).at(at) = lambda;
-                if (k > 0) {
-                    w.at(previous + (at - level)).at(at) = Rational::from_int(1);
-                }
-                ++at;
+    }).and_then([&](const auto& jordan) -> Result<WeyrForm> {
+        const std::size_t n = a.rows();
+        const Matrix& j = jordan.jordan;
+        // The Jordan blocks, gathered by eigenvalue in order of first appearance.
+        struct Block {
+            std::size_t start;
+            std::size_t size;
+        };
+        std::vector<std::pair<Rational, std::vector<Block>>> groups;
+        for (std::size_t i = 0; i < n;) {
+            std::size_t end = i + 1;
+            while (end < n && !j.at(end - 1, end).is_zero()) {
+                ++end;
             }
-            characteristic.push_back(at - level);
-            previous = level;
+            const Rational lambda = j.at(i, i);
+            auto it = std::ranges::find(groups, lambda, [](const auto& g) { return g.first; });
+            if (it == groups.end()) {
+                groups.push_back({lambda, {}});
+                it = std::prev(groups.end());
+            }
+            it->second.push_back({.start = i, .size = end - i});
+            i = end;
         }
-        out.characteristics.push_back(std::move(characteristic));
-    }
-    auto form = Matrix::from_rows(std::move(w));
-    auto transform = Matrix::from_rows(std::move(p));
-    if (!form || !transform) {
-        return make_error<WeyrForm>(MathError::domain_error);
-    }
-    out.form = std::move(*form);
-    out.transform = std::move(*transform);
-    return out;
+        std::vector<std::vector<Rational>> w(n, std::vector<Rational>(n, Rational::from_int(0)));
+        auto p = w;
+        WeyrForm out;
+        std::size_t at = 0;
+        for (auto& [lambda, blocks] : groups) {
+            std::ranges::stable_sort(blocks, std::greater<>{}, &Block::size);
+            std::vector<std::size_t> characteristic;
+            std::size_t previous = at;
+            // Level k holds the k-th vector of every chain of length >= k.
+            for (std::size_t k = 0; k < blocks.front().size; ++k) {
+                const std::size_t level = at;
+                for (const Block& b : blocks) {
+                    if (b.size <= k) {
+                        continue;
+                    }
+                    for (std::size_t i = 0; i < n; ++i) {
+                        p.at(i).at(at) = jordan.transform.at(i, b.start + k);
+                    }
+                    w.at(at).at(at) = lambda;
+                    if (k > 0) {
+                        w.at(previous + (at - level)).at(at) = Rational::from_int(1);
+                    }
+                    ++at;
+                }
+                characteristic.push_back(at - level);
+                previous = level;
+            }
+            out.characteristics.push_back(std::move(characteristic));
+        }
+        auto form = Matrix::from_rows(std::move(w));
+        auto transform = Matrix::from_rows(std::move(p));
+        if (!form || !transform) {
+            return make_error<WeyrForm>(MathError::domain_error);
+        }
+        out.form = std::move(*form);
+        out.transform = std::move(*transform);
+        return std::move(out);
+    });
 }
 
 // --- Equivalence -------------------------------------------------------------------
@@ -1215,16 +1196,9 @@ auto equivalence_transform(const BigMatrix& a, const BigMatrix& b)
         return Out{};
     }
     // P = P_b^-1 P_a, Q = Q_a Q_b^-1.
-    auto p = from_rows(std::move(y.left)).solve(from_rows(std::move(x.left)));
-    auto q_inverse = from_rows(std::move(y.right)).solve(BigMatrix::identity(b.cols()));
-    if (!p || !q_inverse) {
-        return make_error<Out>(!p ? p.error() : q_inverse.error());
-    }
-    auto q = from_rows(std::move(x.right)).multiply(*q_inverse);
-    if (!q) {
-        return make_error<Out>(q.error());
-    }
-    return Out{EquivalencePair{.left = std::move(*p), .right = std::move(*q)}};
+    return zip_results(from_rows(std::move(y.left)).solve(from_rows(std::move(x.left))), from_rows(std::move(y.right)).solve(BigMatrix::identity(b.cols()))).and_then(unpacked([&](auto p, const auto& q_inverse) -> Result<Out> {
+        return from_rows(std::move(x.right)).multiply(q_inverse).and_then([&](auto q) -> Result<Out> { return Out{EquivalencePair{.left = std::move(p), .right = std::move(q)}}; });
+    }));
 }
 
 auto polynomial_equivalence(const PolyMatrix& a, const PolyMatrix& b)
@@ -1246,16 +1220,9 @@ auto polynomial_equivalence(const PolyMatrix& a, const PolyMatrix& b)
     // L_a A R_a = L_b B R_b, so (L_b^-1 L_a) A (R_a R_b^-1) = B.
     SmithState inverse(y.right);  // the Smith form of a unimodular matrix is I
     inverse.reduce();
-    auto right_inverse = inverse.right.times(inverse.left);
-    if (!right_inverse) {
-        return make_error<Out>(right_inverse.error());
-    }
-    auto p = y.inverse.times(x.left);
-    auto q = x.right.times(*right_inverse);
-    if (!p || !q) {
-        return make_error<Out>(!p ? p.error() : q.error());
-    }
-    return Out{PolyEquivalencePair{.left = std::move(*p), .right = std::move(*q)}};
+    return inverse.right.times(inverse.left).and_then([&](const auto& right_inverse) -> Result<Out> {
+        return zip_results(y.inverse.times(x.left), x.right.times(right_inverse)).and_then(unpacked([&](auto p, auto q) -> Result<Out> { return Out{PolyEquivalencePair{.left = std::move(p), .right = std::move(q)}}; }));
+    });
 }
 
 // --- Pencils -----------------------------------------------------------------------
@@ -1275,88 +1242,83 @@ auto kronecker_form(const BigMatrix& a, const BigMatrix& b) -> Result<KroneckerF
     const auto invariants = invariant_polys(finite.form);
     const std::size_t normal_rank = invariants.size();
     std::vector<PrimeFactor> divisors;
-    for (const Poly& d : invariants) {
-        auto factors = prime_factors(d);
-        if (!factors) {
-            return make_error<Out>(factors.error());
+    return try_for_each(invariants, [&](const Poly& d) -> Result<void> {
+        return prime_factors(d).transform([&](const auto& factors) { divisors.insert(divisors.end(), factors.begin(), factors.end()); });
+    }).and_then([&]() -> Result<Out> {
+        std::ranges::stable_sort(divisors, before);
+        for (const PrimeFactor& f : divisors) {
+            out.finite_divisors.push_back(power_of(f.prime, f.exponent));
         }
-        divisors.insert(divisors.end(), factors->begin(), factors->end());
-    }
-    std::ranges::stable_sort(divisors, before);
-    for (const PrimeFactor& f : divisors) {
-        out.finite_divisors.push_back(power_of(f.prime, f.exponent));
-    }
-    // Infinite elementary divisors: the powers of x in those of B - x A.
-    SmithState reversed(pencil(b, a));
-    reversed.reduce();
-    for (const Poly& d : invariant_polys(reversed.form)) {
-        std::size_t k = 0;
-        while (d.coefficient(k).is_zero()) {
-            ++k;
-        }
-        if (k > 0) {
-            out.infinite_degrees.push_back(k);
-        }
-    }
-    std::ranges::sort(out.infinite_degrees);
-    out.right_indices = minimal_indices(a, b, n - normal_rank);
-    out.left_indices = minimal_indices(transposed(a), transposed(b), m - normal_rank);
-
-    // The canonical pencil.
-    Rows ka = zero_rows(m, n);
-    Rows kb = zero_rows(m, n);
-    std::size_t row = 0;
-    std::size_t col = 0;
-    const Q one = Q::from_int(1);
-    for (const std::size_t e : out.right_indices) {
-        for (std::size_t i = 0; i < e; ++i) {
-            kb.at(row + i).at(col + i) = one;
-            ka.at(row + i).at(col + i + 1) = one;
-        }
-        row += e;
-        col += e + 1;
-    }
-    for (const std::size_t h : out.left_indices) {
-        for (std::size_t i = 0; i < h; ++i) {
-            kb.at(row + i).at(col + i) = one;
-            ka.at(row + i + 1).at(col + i) = one;
-        }
-        row += h + 1;
-        col += h;
-    }
-    for (const std::size_t k : out.infinite_degrees) {
-        for (std::size_t i = 0; i < k; ++i) {
-            ka.at(row + i).at(col + i) = one;
-            if (i + 1 < k) {
-                kb.at(row + i).at(col + i + 1) = one;
+        // Infinite elementary divisors: the powers of x in those of B - x A.
+        SmithState reversed(pencil(b, a));
+        reversed.reduce();
+        for (const Poly& d : invariant_polys(reversed.form)) {
+            std::size_t k = 0;
+            while (d.coefficient(k).is_zero()) {
+                ++k;
+            }
+            if (k > 0) {
+                out.infinite_degrees.push_back(k);
             }
         }
-        row += k;
-        col += k;
-    }
-    for (const Poly& p : out.finite_divisors) {
-        const auto d = static_cast<std::size_t>(p.degree());
-        put_companion(ka, row, col, p);
-        for (std::size_t i = 0; i < d; ++i) {
-            kb.at(row + i).at(col + i) = one;
+        std::ranges::sort(out.infinite_degrees);
+        out.right_indices = minimal_indices(a, b, n - normal_rank);
+        out.left_indices = minimal_indices(transposed(a), transposed(b), m - normal_rank);
+
+        // The canonical pencil.
+        Rows ka = zero_rows(m, n);
+        Rows kb = zero_rows(m, n);
+        std::size_t row = 0;
+        std::size_t col = 0;
+        const Q one = Q::from_int(1);
+        for (const std::size_t e : out.right_indices) {
+            for (std::size_t i = 0; i < e; ++i) {
+                kb.at(row + i).at(col + i) = one;
+                ka.at(row + i).at(col + i + 1) = one;
+            }
+            row += e;
+            col += e + 1;
         }
-        row += d;
-        col += d;
-    }
-    if (row != m || col != n) {
-        return make_error<Out>(MathError::undefined_value);
-    }
-    const BigMatrix target_a = from_rows(std::move(ka));
-    const BigMatrix target_b = from_rows(std::move(kb));
-    auto pair = match_pencils(a, b, target_a, target_b);
-    if (!pair) {
-        return make_error<Out>(pair.error());
-    }
-    out.a = target_a;
-    out.b = target_b;
-    out.left = std::move(pair->left);
-    out.right = std::move(pair->right);
-    return out;
+        for (const std::size_t h : out.left_indices) {
+            for (std::size_t i = 0; i < h; ++i) {
+                kb.at(row + i).at(col + i) = one;
+                ka.at(row + i + 1).at(col + i) = one;
+            }
+            row += h + 1;
+            col += h;
+        }
+        for (const std::size_t k : out.infinite_degrees) {
+            for (std::size_t i = 0; i < k; ++i) {
+                ka.at(row + i).at(col + i) = one;
+                if (i + 1 < k) {
+                    kb.at(row + i).at(col + i + 1) = one;
+                }
+            }
+            row += k;
+            col += k;
+        }
+        for (const Poly& p : out.finite_divisors) {
+            const auto d = static_cast<std::size_t>(p.degree());
+            put_companion(ka, row, col, p);
+            for (std::size_t i = 0; i < d; ++i) {
+                kb.at(row + i).at(col + i) = one;
+            }
+            row += d;
+            col += d;
+        }
+        if (row != m || col != n) {
+            return make_error<Out>(MathError::undefined_value);
+        }
+        const BigMatrix target_a = from_rows(std::move(ka));
+        const BigMatrix target_b = from_rows(std::move(kb));
+        return match_pencils(a, b, target_a, target_b).and_then([&](auto pair) -> Result<Out> {
+            out.a = target_a;
+            out.b = target_b;
+            out.left = std::move(pair.left);
+            out.right = std::move(pair.right);
+            return std::move(out);
+        });
+    });
 }
 
 auto weierstrass_form(const BigMatrix& a, const BigMatrix& b) -> Result<KroneckerForm> {
@@ -1469,15 +1431,13 @@ auto skew_normal_form(const BigMatrix& a) -> Result<SkewForm> {
 }
 
 auto pfaffian(const BigMatrix& a) -> Result<BigRational> {
-    auto form = skew_normal_form(a);
-    if (!form) {
-        return make_error<Q>(form.error());
-    }
-    if (form->rank < a.rows()) {
-        return Q{};
-    }
-    // pf(P^T A P) = det(P) pf(A), and the normal form has Pfaffian 1.
-    return form->transform.determinant().and_then([](const Q& d) { return d.reciprocal(); });
+    return skew_normal_form(a).and_then([&](const auto& form) -> Result<BigRational> {
+        if (form.rank < a.rows()) {
+            return Q{};
+        }
+        // pf(P^T A P) = det(P) pf(A), and the normal form has Pfaffian 1.
+        return form.transform.determinant().and_then([](const Q& d) { return d.reciprocal(); });
+    });
 }
 
 auto congruence_transform(const BigMatrix& a, const BigMatrix& b)
@@ -1497,69 +1457,53 @@ auto congruence_transform(const BigMatrix& a, const BigMatrix& b)
     const std::size_t n = a.rows();
     const auto compose = [&](const BigMatrix& pa, const BigMatrix& pb) -> Result<Out> {
         // S = P_a P_b^-1.
-        auto inverse = pb.solve(BigMatrix::identity(n));
-        if (!inverse) {
-            return make_error<Out>(inverse.error());
-        }
-        return pa.multiply(*inverse).transform([](BigMatrix s) { return Out{std::move(s)}; });
+        return pb.solve(BigMatrix::identity(n)).and_then([&](const auto& inverse) -> Result<Out> { return pa.multiply(inverse).transform([](BigMatrix s) { return Out{std::move(s)}; }); });
     };
     if (skew) {
-        auto x = skew_normal_form(a);
-        auto y = skew_normal_form(b);
-        if (!x || !y) {
-            return make_error<Out>(!x ? x.error() : y.error());
+        return zip_results(skew_normal_form(a), skew_normal_form(b)).and_then(unpacked([&](const auto& x, const auto& y) -> Result<Out> { return x.rank == y.rank ? compose(x.transform, y.transform) : Result<Out>{Out{}}; }));
+    }
+    return zip_results(congruence_diagonalization(a), congruence_diagonalization(b)).and_then(unpacked([&](const auto& x, const auto& y) -> Result<Out> {
+        if (x.positive != y.positive || x.negative != y.negative) {
+            return Out{};
         }
-        return x->rank == y->rank ? compose(x->transform, y->transform) : Result<Out>{Out{}};
-    }
-    auto x = congruence_diagonalization(a);
-    auto y = congruence_diagonalization(b);
-    if (!x || !y) {
-        return make_error<Out>(!x ? x.error() : y.error());
-    }
-    if (x->positive != y->positive || x->negative != y->negative) {
-        return Out{};
-    }
-    Q ratio = Q::from_int(1);
-    for (std::size_t i = 0; i < n; ++i) {
-        if (!x->diagonal.at(i, i).is_zero()) {
-            ratio = ratio.multiply(x->diagonal.at(i, i));
-        }
-        if (!y->diagonal.at(i, i).is_zero()) {
-            ratio = ratio.multiply(reciprocal(y->diagonal.at(i, i)));
-        }
-    }
-    if (!rational_root(ratio)) {
-        return Out{};
-    }
-    // Match each entry of B's diagonal with one of A's in the same square class. Square classes
-    // are an equivalence relation, so a greedy matching finds one if any exists.
-    Rows match = zero_rows(n, n);  // y diag = match^T (x diag) match
-    std::vector<bool> used(n, false);
-    for (std::size_t j = 0; j < n; ++j) {
-        bool placed = false;
-        for (std::size_t i = 0; i < n && !placed; ++i) {
-            const Q& u = x->diagonal.at(i, i);
-            const Q& v = y->diagonal.at(j, j);
-            if (used.at(i) || u.is_zero() != v.is_zero()) {
-                continue;
+        Q ratio = Q::from_int(1);
+        for (std::size_t i = 0; i < n; ++i) {
+            if (!x.diagonal.at(i, i).is_zero()) {
+                ratio = ratio.multiply(x.diagonal.at(i, i));
             }
-            const auto root = u.is_zero() ? std::optional<Q>{Q::from_int(1)}
-                                          : rational_root(v.multiply(reciprocal(u)));
-            if (root) {
-                match.at(i).at(j) = *root;
-                used.at(i) = true;
-                placed = true;
+            if (!y.diagonal.at(i, i).is_zero()) {
+                ratio = ratio.multiply(reciprocal(y.diagonal.at(i, i)));
             }
         }
-        if (!placed) {
-            return make_error<Out>(MathError::not_implemented);
+        if (!rational_root(ratio)) {
+            return Out{};
         }
-    }
-    auto pa = x->transform.multiply(from_rows(std::move(match)));
-    if (!pa) {
-        return make_error<Out>(pa.error());
-    }
-    return compose(*pa, y->transform);
+        // Match each entry of B's diagonal with one of A's in the same square class. Square classes
+        // are an equivalence relation, so a greedy matching finds one if any exists.
+        Rows match = zero_rows(n, n);  // y diag = match^T (x diag) match
+        std::vector<bool> used(n, false);
+        for (std::size_t j = 0; j < n; ++j) {
+            bool placed = false;
+            for (std::size_t i = 0; i < n && !placed; ++i) {
+                const Q& u = x.diagonal.at(i, i);
+                const Q& v = y.diagonal.at(j, j);
+                if (used.at(i) || u.is_zero() != v.is_zero()) {
+                    continue;
+                }
+                const auto root = u.is_zero() ? std::optional<Q>{Q::from_int(1)}
+                                              : rational_root(v.multiply(reciprocal(u)));
+                if (root) {
+                    match.at(i).at(j) = *root;
+                    used.at(i) = true;
+                    placed = true;
+                }
+            }
+            if (!placed) {
+                return make_error<Out>(MathError::not_implemented);
+            }
+        }
+        return x.transform.multiply(from_rows(std::move(match))).and_then([&](const auto& pa) -> Result<Out> { return compose(pa, y.transform); });
+    }));
 }
 
 // --- Nonnegative matrices --------------------------------------------------------------

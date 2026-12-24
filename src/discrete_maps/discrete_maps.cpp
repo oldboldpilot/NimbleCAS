@@ -4,6 +4,7 @@ module nimblecas.discrete_maps;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigint;
 import nimblecas.floquet;
 
@@ -87,24 +88,27 @@ auto partial(const DiscreteMap& f, const Vec& x, std::size_t j) -> Result<Vec> {
     double h = 6e-6 * (1.0 + std::abs(x[j]));
     return quotient(f, x, j, h).and_then([&](Quotient wide) -> Result<Vec> {
         std::optional<Vec> agreed;
-        for (int cut = 0; cut < 40; ++cut) {
+        return try_find_first(std::views::iota(0, 40), [&](int cut) -> Result<std::optional<Vec>> {
             const double shorter = h / 3.7;
-            auto next = quotient(f, x, j, shorter);
-            if (!next) {
-                return make_error<Vec>(next.error());
+            return quotient(f, x, j, shorter).and_then([&](auto next) -> Result<std::optional<Vec>> {
+                const double change = gap(wide.value, next.value);
+                if (change > 1e-6 * length(wide.value) && change * h > 1e-10 * wide.image) {
+                    agreed.reset();
+                } else if (agreed) {
+                    return std::move(*agreed);
+                } else {
+                    agreed = std::move(wide.value);
+                }
+                h = shorter;
+                wide = std::move(next);
+                return {};
+            });
+        }).and_then([&](auto decided) -> Result<Vec> {
+            if (decided) {
+                return *std::move(decided);
             }
-            const double change = gap(wide.value, next->value);
-            if (change > 1e-6 * length(wide.value) && change * h > 1e-10 * wide.image) {
-                agreed.reset();
-            } else if (agreed) {
-                return std::move(*agreed);
-            } else {
-                agreed = std::move(wide.value);
-            }
-            h = shorter;
-            wide = std::move(*next);
-        }
-        return make_error<Vec>(MathError::not_converged);
+            return make_error<Vec>(MathError::not_converged);
+        });
     });
 }
 
@@ -112,16 +116,13 @@ auto partial(const DiscreteMap& f, const Vec& x, std::size_t j) -> Result<Vec> {
 auto jacobian(const DiscreteMap& f, const Vec& x) -> Result<Rows> {
     const std::size_t n = x.size();
     Rows out(n, Vec(n, 0.0));
-    for (std::size_t j = 0; j < n; ++j) {
-        const auto column = partial(f, x, j);
-        if (!column) {
-            return make_error<Rows>(column.error());
-        }
-        for (std::size_t i = 0; i < n; ++i) {
-            out[i][j] = (*column)[i];
-        }
-    }
-    return out;
+    return try_for_each(std::views::iota(0UZ, n), [&](std::size_t j) -> Result<void> {
+        return partial(f, x, j).transform([&](const auto& column) {
+            for (std::size_t i = 0; i < n; ++i) {
+                out[i][j] = column[i];
+            }
+        });
+    }).and_then([&]() -> Result<Rows> { return std::move(out); });
 }
 
 // The Jacobian of f^period at x, the factors multiplied up.
@@ -131,8 +132,8 @@ auto orbit_jacobian(const DiscreteMap& f, Vec x, std::size_t period) -> Result<R
     for (std::size_t i = 0; i < n; ++i) {
         total[i][i] = 1.0;
     }
-    for (std::size_t k = 0; k < period; ++k) {
-        const auto advanced = jacobian(f, x).and_then([&](const Rows& one) {
+    return try_for_each(std::views::iota(0UZ, period), [&](std::size_t k) -> Result<void> {
+        return jacobian(f, x).and_then([&](const Rows& one) {
             Rows next(n, Vec(n, 0.0));
             for (std::size_t i = 0; i < n; ++i) {
                 for (std::size_t j = 0; j < n; ++j) {
@@ -143,16 +144,13 @@ auto orbit_jacobian(const DiscreteMap& f, Vec x, std::size_t period) -> Result<R
             }
             total = std::move(next);
             return step(f, x);
-        });
-        if (!advanced) {
-            return make_error<Rows>(advanced.error());
+        }).transform(assign_to(x));
+    }).and_then([&]() -> Result<Rows> {
+        if (!std::ranges::all_of(total, [](const Vec& row) { return finite(row); })) {
+            return make_error<Rows>(MathError::overflow);
         }
-        x = *advanced;
-    }
-    if (!std::ranges::all_of(total, [](const Vec& row) { return finite(row); })) {
-        return make_error<Rows>(MathError::overflow);
-    }
-    return total;
+        return std::move(total);
+    });
 }
 
 // Solve a d = b by Gaussian elimination with partial pivoting.
@@ -374,14 +372,9 @@ auto map_orbit(const DiscreteMap& f, std::span<const double> x0, std::size_t cou
         return make_error<Out>(MathError::not_implemented);
     }
     Out out{Vec(x0.begin(), x0.end())};
-    for (std::size_t k = 0; k < count; ++k) {
-        auto next = step(f, out.back());
-        if (!next) {
-            return make_error<Out>(next.error());
-        }
-        out.push_back(std::move(*next));
-    }
-    return out;
+    return try_for_each(std::views::iota(0UZ, count), [&](std::size_t k) -> Result<void> {
+        return step(f, out.back()).transform([&](auto next) { out.push_back(std::move(next)); });
+    }).and_then([&]() -> Result<Out> { return std::move(out); });
 }
 
 auto cobweb(const DiscreteMap& f, double x0, std::size_t count) -> Result<std::vector<CobwebPoint>> {
@@ -587,18 +580,16 @@ auto subshift_zeta_denominator(std::span<const std::uint32_t> adjacency, std::si
         // Faddeev and LeVerrier: c_k = -trace(A M_k) / k, M_{k+1} = A M_k + c_k I.
         Out c{BigInt::from_i64(1)};
         Big m = a;
-        for (std::size_t k = 1; k <= symbols; ++k) {
-            const auto quotient = trace(m).negate().divmod(BigInt::from_i64(static_cast<std::int64_t>(k)));
-            if (!quotient) {
-                return make_error<Out>(quotient.error());
-            }
-            c.push_back(quotient->first);
-            for (std::size_t i = 0; i < symbols; ++i) {
-                m[i][i] = m[i][i].add(c.back());
-            }
-            m = times(a, m);
-        }
-        return c;
+        return try_for_each(std::views::iota(0UZ, symbols), [&](std::size_t before) -> Result<void> {
+            const std::size_t k = before + 1;
+            return trace(m).negate().divmod(BigInt::from_i64(static_cast<std::int64_t>(k))).transform([&](const auto& quotient) {
+                c.push_back(quotient.first);
+                for (std::size_t i = 0; i < symbols; ++i) {
+                    m[i][i] = m[i][i].add(c.back());
+                }
+                m = times(a, m);
+            });
+        }).and_then([&]() -> Result<Out> { return std::move(c); });
     });
 }
 
@@ -612,16 +603,13 @@ auto kneading_sequence(const DiscreteMap& f, double critical, std::size_t count,
     }
     std::string out;
     Vec x{critical};
-    for (std::size_t k = 0; k < count; ++k) {
-        auto next = step(f, x);
-        if (!next) {
-            return make_error<std::string>(next.error());
-        }
-        x = std::move(*next);
-        const double v = x.front();
-        out.push_back(std::abs(v - critical) <= tolerance ? 'C' : (v < critical ? 'L' : 'R'));
-    }
-    return out;
+    return try_for_each(std::views::iota(0UZ, count), [&](std::size_t k) -> Result<void> {
+        return step(f, x).transform([&](auto next) {
+            x = std::move(next);
+            const double v = x.front();
+            out.push_back(std::abs(v - critical) <= tolerance ? 'C' : (v < critical ? 'L' : 'R'));
+        });
+    }).and_then([&]() -> Result<std::string> { return std::move(out); });
 }
 
 auto kneading_determinant(std::string_view sequence) -> Result<std::vector<int>> {

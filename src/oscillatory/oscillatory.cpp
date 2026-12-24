@@ -5,6 +5,7 @@ module nimblecas.oscillatory;
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.matrix_functions;
 import nimblecas.numerical_limits;
 import nimblecas.quadrature;
@@ -203,59 +204,57 @@ auto partition(double a, double b, const std::vector<double>& breakpoints) -> st
 // The integral over [a, b], a < b, by bisection of the panels with the largest errors.
 auto refine(Problem& problem, double a, double b, const QuadratureOptions& options) -> Result<OscillatoryResult> {
     std::vector<Panel> heap;
-    for (const auto [from, to] : partition(a, b, options.breakpoints) | std::views::adjacent<2>) {
-        const auto panel = panel_integral(problem, from, to).and_then([&](const Estimate& whole) {
+    return try_for_each(partition(a, b, options.breakpoints) | std::views::adjacent<2>, [&](const auto entry) -> Result<void> {
+        const auto [from, to] = entry;
+        return panel_integral(problem, from, to).and_then([&](const Estimate& whole) {
             return split(problem, from, to, whole, kInf);
-        });
-        if (!panel) {
-            return std::unexpected(panel.error());
-        }
-        heap.push_back(*panel);
-    }
-    std::make_heap(heap.begin(), heap.end());
-    for (;;) {
-        Complex value{};
-        double error = 0.0;
-        double rounding = 0.0;
-        for (const auto& p : heap) {
-            value += p.value();
-            error += p.error;
-            rounding += p.rounding();
-        }
-        const double allowed = tolerance(options, std::abs(value));
-        if (error + rounding <= allowed) {
-            if (!std::isfinite(std::abs(value))) {
-                return make_error<OscillatoryResult>(MathError::overflow);
+        }).transform([&](const auto& panel) { heap.push_back(panel); });
+    }).and_then([&]() -> Result<OscillatoryResult> {
+        std::make_heap(heap.begin(), heap.end());
+        for (;;) {
+            Complex value{};
+            double error = 0.0;
+            double rounding = 0.0;
+            for (const auto& p : heap) {
+                value += p.value();
+                error += p.error;
+                rounding += p.rounding();
             }
-            return OscillatoryResult{value, error + rounding, problem.evaluations};
-        }
-        // A quarter of the panels at a time, so that the sums above cost little.
-        for (std::size_t count = heap.size() / 4 + 1; count > 0; --count) {
-            std::pop_heap(heap.begin(), heap.end());
-            const Panel worst = heap.back();
-            heap.pop_back();
-            const double middle = std::midpoint(worst.a, worst.b);
-            if (problem.evaluations + 4 * kNodes > options.max_evaluations || (error < kInf && rounding > allowed) ||
-                !(std::midpoint(worst.a, middle) > worst.a) || !(std::midpoint(middle, worst.b) > middle)) {
-                return make_error<OscillatoryResult>(MathError::not_converged);
+            const double allowed = tolerance(options, std::abs(value));
+            if (error + rounding <= allowed) {
+                if (!std::isfinite(std::abs(value))) {
+                    return make_error<OscillatoryResult>(MathError::overflow);
+                }
+                return OscillatoryResult{value, error + rounding, problem.evaluations};
             }
-            const auto halves = split(problem, worst.a, middle, worst.left, worst.change).and_then([&](const Panel& left) {
-                return split(problem, middle, worst.b, worst.right, worst.change).transform([&](const Panel& right) {
-                    return std::array{left, right};
+            // A quarter of the panels at a time, so that the sums above cost little.
+            for (std::size_t count = heap.size() / 4 + 1; count > 0; --count) {
+                std::pop_heap(heap.begin(), heap.end());
+                const Panel worst = heap.back();
+                heap.pop_back();
+                const double middle = std::midpoint(worst.a, worst.b);
+                if (problem.evaluations + 4 * kNodes > options.max_evaluations || (error < kInf && rounding > allowed) ||
+                    !(std::midpoint(worst.a, middle) > worst.a) || !(std::midpoint(middle, worst.b) > middle)) {
+                    return make_error<OscillatoryResult>(MathError::not_converged);
+                }
+                const auto halves = split(problem, worst.a, middle, worst.left, worst.change).and_then([&](const Panel& left) {
+                    return split(problem, middle, worst.b, worst.right, worst.change).transform([&](const Panel& right) {
+                        return std::array{left, right};
+                    });
                 });
-            });
-            if (!halves) {
-                return std::unexpected(halves.error());
-            }
-            for (const auto& half : *halves) {
-                heap.push_back(half);
-                std::push_heap(heap.begin(), heap.end());
-            }
-            if (heap.front().error <= 0.1 * allowed / static_cast<double>(heap.size())) {
-                break;
+                if (!halves) {
+                    return std::unexpected(halves.error());
+                }
+                for (const auto& half : *halves) {
+                    heap.push_back(half);
+                    std::push_heap(heap.begin(), heap.end());
+                }
+                if (heap.front().error <= 0.1 * allowed / static_cast<double>(heap.size())) {
+                    break;
+                }
             }
         }
-    }
+    });
 }
 
 auto sum_within(const QuadratureResult& a, const QuadratureResult& b, const QuadratureOptions& options)

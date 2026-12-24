@@ -6,6 +6,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.fuzz;
 import nimblecas.odesolve;
 import nimblecas.parametric_bvp;

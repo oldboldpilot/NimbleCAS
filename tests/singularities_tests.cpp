@@ -96,20 +96,20 @@ auto discs(TestContext& t) -> void {
     const auto in = [](std::string_view f, double r) { return isolated_singularities(read(f), "z", {0.0, 0.0}, r); };
     const auto refused = [&](std::string_view f, double r) { return in(f, r).transform([](const auto& v) { return v.size(); }); };
     const auto csc = in("1/sin(pi*z)", 2.5);
-    t.expect(csc && csc->size() == 5 && is_same(csc->front().point, "0") && is_same(csc->front().residue.value(), "1/pi") &&
-                 std::ranges::all_of(*csc, [](const Singularity& s) { return s.kind == Kind::pole && s.order == -1; }),
+    t.expect_that(csc, [&](const auto& got) { return got.front().residue.transform([&](const auto& value) { return got.size() == 5 && is_same(got.front().point, "0") && is_same(value, "1/pi") &&
+                 std::ranges::all_of(got, [](const Singularity& s) { return s.kind == Kind::pole && s.order == -1; }); }).value_or(false); },
              "1/sin(pi z)");
     const auto quartic = in("1/(z^4 + 1)", 2.0);
     t.expect(quartic && quartic->size() == 4, "four roots of -1");
     const auto golden = in("1/(z^2 - z - 1)", 1.0);
-    t.expect(golden && golden->size() == 1 && is_same(golden->front().point, "(1 - 5^(1/2))/2") && is_same(golden->front().residue.value(), "-5^(-1/2)"),
+    t.expect_that(golden, [&](const auto& got) { return got.front().residue.transform([&](const auto& value) { return got.size() == 1 && is_same(got.front().point, "(1 - 5^(1/2))/2") && is_same(value, "-5^(-1/2)"); }).value_or(false); },
              "one of two");
     const auto mixed = in("exp(1/z)*sin(z)/(z*(z - 2)^2)", 3.0);
     t.expect(mixed && mixed->size() == 2 && mixed->front().kind == Kind::essential && mixed->back().order == -2, "exp(1/z) and a pole");
     const auto wave = in("1/(cosh(z) - 1)", 7.0);
     t.expect(wave && wave->size() == 3 && std::ranges::all_of(*wave, [](const Singularity& s) { return s.order == -2; }), "cosh z = 1");
     const auto half = in("1/(2 + cos(z))", 4.0);
-    t.expect(half && half->size() == 4 && std::abs(std::abs(eval_complex(half->front().point, {}).value()) - std::hypot(std::numbers::pi, std::acosh(2.0))) < 1e-12,
+    t.expect_that(half, [&](const auto& got) { return got.size() == 4 && std::abs(std::abs(eval_complex(got.front().point, {}).value_or(std::complex<double>{std::nan("")})) - std::hypot(std::numbers::pi, std::acosh(2.0))) < 1e-12; },
              "cos z = -2");
     const auto gaussian = in("1/(z^2 + i*z + 2)", 5.0);
     t.expect(gaussian && gaussian->size() == 2 && is_same(gaussian->front().point, "i"), "coefficients with i");
@@ -119,12 +119,12 @@ auto discs(TestContext& t) -> void {
     t.expect(refused("1/(z^5 - z + 1)", 5.0) == std::unexpected(MathError::not_implemented), "no radicals");
     t.expect(refused("ln(z)", 1.0) == std::unexpected(MathError::not_implemented), "a branch point");
     t.expect(refused("1/z", -1.0) == std::unexpected(MathError::domain_error), "a negative radius");
-    t.expect(in("exp(z) + z^2", 9.0)->empty(), "an entire function");
+    t.expect_that(in("exp(z) + z^2", 9.0), [&](const auto& value) { return value.empty(); }, "an entire function");
     const auto zeros = complex_zeros(read("z^3*(z - 1)^2*sin(z)/(z + 1)"), "z", {}, 2.0);
     t.expect(zeros && zeros->size() == 2 && zeros->front().multiplicity == 4 && zeros->back().multiplicity == 2, "zeros");
     // An exponent that is not simplified.
     t.expect(is_same(complex_residue(Expr::power(Expr::symbol("z"), Expr::product({read("-1"), read("1")})), "z", read("0")), "1"), "z^(-1*1)");
-    t.expect(complex_zeros(read("exp(z)"), "z", {}, 9.0)->empty(), "exp has none");
+    t.expect_that(complex_zeros(read("exp(z)"), "z", {}, 9.0), [&](const auto& value) { return value.empty(); }, "exp has none");
     t.expect(complex_zeros(read("z - z"), "z", {}, 1.0).transform([](const auto& v) { return v.size(); }) == std::unexpected(MathError::domain_error), "the zero function");
 }
 

@@ -6,6 +6,7 @@
 
 import std;
 import nimblecas.core;
+import nimblecas.railway;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.numberfield;
@@ -117,47 +118,56 @@ auto main() -> int {
               })
         .test("elements",
               [](TestContext& t) {
-                  const auto k = Field::make(ints({-2, 0, 0, 1})).value();
-                  const auto a = k.element(ints({1, 1, 0})).value();  // 1 + cbrt 2
-                  t.expect(k.norm(a) == BigRational::from_int(3), "norm");
-                  t.expect(k.trace(a) == BigRational::from_int(3), "trace");
-                  const auto c = k.characteristic_polynomial(a);
-                  t.expect(c && *c == std::vector<BigRational>{BigRational::from_int(-3),
-                                                               BigRational::from_int(3),
-                                                               BigRational::from_int(-3),
-                                                               BigRational::from_int(1)},
-                           "(x-1)^3 - 2");
-                  const auto inverse = k.inverse(a);
-                  t.expect(inverse && k.multiply(a, *inverse) == k.element(ints({1, 0, 0})),
-                           "inverse");
-                  t.expect(inverse && k.is_integral(*inverse) == false, "not a unit");
+                  t.with(Field::make(ints({-2, 0, 0, 1})), "make gives a value", [&](const auto& k) {
+                      t.with(k.element(ints({1, 1, 0})), "element gives a value", [&](const auto& a) {  // 1 + cbrt 2
+                          t.expect(k.norm(a) == BigRational::from_int(3), "norm");
+                          t.expect(k.trace(a) == BigRational::from_int(3), "trace");
+                          const auto c = k.characteristic_polynomial(a);
+                          t.expect(c && *c == std::vector<BigRational>{BigRational::from_int(-3),
+                                                                       BigRational::from_int(3),
+                                                                       BigRational::from_int(-3),
+                                                                       BigRational::from_int(1)},
+                                   "(x-1)^3 - 2");
+                          const auto inverse = k.inverse(a);
+                          t.expect(inverse && k.multiply(a, *inverse) == k.element(ints({1, 0, 0})),
+                                   "inverse");
+                          t.expect(inverse && k.is_integral(*inverse) == false, "not a unit");
+                      });
+                  });
               })
         .test("ideals",
               [](TestContext& t) {
                   // Q(sqrt -5): 6 = 2 * 3 = (1 + s)(1 - s) splits into four primes.
-                  const auto k = Field::quadratic(n64(-5)).value();
-                  const auto two = k.element(ints({2, 0})).value();
-                  const auto plus = k.element(ints({1, 1})).value();
-                  const auto p = k.ideal({two, plus}).value();
-                  t.expect(k.norm(p) == BigRational::from_int(2), "norm of (2, 1+s)");
-                  t.expect(k.product(p, p) == k.ideal({two}), "(2, 1+s)^2 = (2)");
-                  const auto inverse = k.inverse(p);
-                  t.expect(inverse && k.product(p, *inverse) == k.unit_ideal(), "inverse");
-                  t.expect(k.contains(p, plus) == true &&
-                               k.contains(p, k.element(ints({1, 0})).value()) == false,
-                           "membership");
-                  t.expect(k.sum(p, k.ideal({k.element(ints({3, 0})).value()}).value()) ==
-                               k.unit_ideal(),
-                           "coprime");
-                  const auto six = k.factor(k.ideal({k.element(ints({6, 0})).value()}).value());
-                  t.expect(six && six->size() == 3 && six->front().exponent == 2,
-                           "(6) = p^2 q q'");
-                  const auto different = k.different();
-                  t.expect(different && k.norm(*different) == BigRational::from_int(20),
-                           "norm of the different");
-                  // (1/2) is p^-2.
-                  const auto half = k.factor(k.ideal({k.inverse(two).value()}).value());
-                  t.expect(half && half->size() == 1 && half->front().exponent == -2, "1/2");
+                  t.with(Field::quadratic(n64(-5)), "quadratic gives a value", [&](const auto& k) {
+                      t.with(zip_results(k.element(ints({2, 0})), k.element(ints({1, 1}))), "element gives a value", [&](const auto& made) {
+                          const auto& [two, plus] = made;
+                          t.with(k.ideal({two, plus}), "ideal gives a value", [&](const auto& p) {
+                              t.expect(k.norm(p) == BigRational::from_int(2), "norm of (2, 1+s)");
+                              t.expect(k.product(p, p) == k.ideal({two}), "(2, 1+s)^2 = (2)");
+                              const auto inverse = k.inverse(p);
+                              t.expect(inverse && k.product(p, *inverse) == k.unit_ideal(), "inverse");
+                              t.expect_that(k.element(ints({1, 0})), [&](const auto& value) {
+                                  return k.contains(p, plus) == true && k.contains(p, value) == false;
+                              }, "membership");
+                              t.expect_that(k.element(ints({3, 0})).and_then([&](const auto& value) { return k.ideal({value}); }), [&](const auto& got) {
+                                  return k.sum(p, got) == k.unit_ideal();
+                              }, "coprime");
+                          });
+                          t.with(k.element(ints({6, 0})).and_then([&](const auto& value) { return k.ideal({value}); }), "element gives a value", [&](const auto& got) {
+                              const auto six = k.factor(got);
+                              t.expect(six && six->size() == 3 && six->front().exponent == 2,
+                                       "(6) = p^2 q q'");
+                          });
+                          const auto different = k.different();
+                          t.expect(different && k.norm(*different) == BigRational::from_int(20),
+                                   "norm of the different");
+                          // (1/2) is p^-2.
+                          t.with(k.inverse(two).and_then([&](const auto& value) { return k.ideal({value}); }), "inverse gives a value", [&](const auto& got) {
+                              const auto half = k.factor(got);
+                              t.expect(half && half->size() == 1 && half->front().exponent == -2, "1/2");
+                          });
+                      });
+                  });
               })
         .test("quadratic_class_groups",
               [](TestContext& t) {
@@ -170,25 +180,33 @@ auto main() -> int {
                       {15, 2}, {65, 2}, {229, 3}, {79, 3},  {94, 1},   {1129, 9}};
                   for (const auto& cases : {imaginary, real}) {
                       for (const auto& [d, h] : cases) {
-                          const auto g = Field::quadratic(n64(d)).value().class_group();
-                          t.expect(g && g->order == n64(h), std::format("h of sqrt {}", d));
+                          t.with(Field::quadratic(n64(d)), "quadratic gives a value", [&](const auto& value) {
+                              const auto g = value.class_group();
+                              t.expect(g && g->order == n64(h), std::format("h of sqrt {}", d));
+                          });
                       }
                   }
-                  const auto four = Field::quadratic(n64(-21)).value().class_group();
-                  t.expect(four && four->invariant_factors == ints({2, 2}), "C2 x C2");
-                  const auto cyclic = Field::quadratic(n64(-14)).value().class_group();
-                  t.expect(cyclic && cyclic->invariant_factors == ints({4}), "C4");
+                  t.with(Field::quadratic(n64(-21)), "quadratic gives a value", [&](const auto& value) {
+                      const auto four = value.class_group();
+                      t.expect(four && four->invariant_factors == ints({2, 2}), "C2 x C2");
+                  });
+                  t.with(Field::quadratic(n64(-14)), "quadratic gives a value", [&](const auto& value) {
+                      const auto cyclic = value.class_group();
+                      t.expect(cyclic && cyclic->invariant_factors == ints({4}), "C4");
+                  });
               })
         .test("fundamental_units",
               [](TestContext& t) {
                   const auto check = [&t](std::int64_t d, std::int64_t a, std::int64_t b,
                                           std::int64_t den, int norm, double regulator) {
-                      const auto u = Field::quadratic(n64(d)).value().fundamental_unit();
-                      t.expect(u &&
-                                   u->unit == Element{*BigRational::make(n64(a), n64(den)),
-                                                      *BigRational::make(n64(b), n64(den))} &&
-                                   u->norm == norm && std::abs(u->regulator - regulator) < 1e-10,
-                               std::format("unit of sqrt {}", d));
+                      t.with(Field::quadratic(n64(d)), "quadratic gives a value", [&](const auto& value) {
+                          const auto u = value.fundamental_unit();
+                          t.expect(u &&
+                                       u->unit == Element{*BigRational::make(n64(a), n64(den)),
+                                                          *BigRational::make(n64(b), n64(den))} &&
+                                       u->norm == norm && std::abs(u->regulator - regulator) < 1e-10,
+                                   std::format("unit of sqrt {}", d));
+                      });
                   };
                   check(5, 1, 1, 2, -1, 0.48121182505960347);
                   check(2, 1, 1, 1, -1, 0.8813735870195429);
@@ -200,12 +218,16 @@ auto main() -> int {
               [](TestContext& t) {
                   for (const auto& f : {ints({-2, 0, 0, 1}), ints({-1, -1, 0, 1}),
                                         ints({1, -2, -1, 1}), ints({1, 1, 1, 1, 1})}) {
-                      const auto g = Field::make(f).value().class_group();
-                      t.expect(g && g->order == n64(1), "h = 1");
+                      t.with(Field::make(f), "make gives a value", [&](const auto& value) {
+                          const auto g = value.class_group();
+                          t.expect(g && g->order == n64(1), "h = 1");
+                      });
                   }
                   // Q(cbrt 11): the search finds no generator, so the class number is left open.
-                  const auto two = Field::make(ints({-11, 0, 0, 1})).value().class_group();
-                  t.expect(!two && two == std::unexpected(MathError::not_converged), "h = 2 stays open");
+                  t.with(Field::make(ints({-11, 0, 0, 1})), "make gives a value", [&](const auto& value) {
+                      const auto two = value.class_group();
+                      t.expect(!two && two == std::unexpected(MathError::not_converged), "h = 2 stays open");
+                  });
               })
         .test("errors",
               [](TestContext& t) {
@@ -215,14 +237,15 @@ auto main() -> int {
                   t.expect(Field::quadratic(n64(9)) == std::unexpected(MathError::domain_error), "square");
                   t.expect(Field::cyclotomic(11) == std::unexpected(MathError::not_implemented),
                            "degree 10");
-                  const auto k = Field::quadratic(n64(-5)).value();
-                  t.expect(!k.fundamental_unit(), "imaginary");
-                  t.expect(!k.factor_prime(n64(4)) && !k.factor_prime(n64(-3)), "not prime");
-                  t.expect(!k.ideal({k.element(ints({0, 0})).value()}), "zero ideal");
-                  t.expect(!k.element(ints({1})), "length");
-                  t.expect(Field::make(ints({-1, -1, 0, 0, 0, 1}))->torsion_order() ==
-                               std::size_t{2},
-                           "torsion with a real place");
+                  t.with(Field::quadratic(n64(-5)), "quadratic gives a value", [&](const auto& k) {
+                      t.expect(!k.fundamental_unit(), "imaginary");
+                      t.expect(!k.factor_prime(n64(4)) && !k.factor_prime(n64(-3)), "not prime");
+                      t.expect_that(k.element(ints({0, 0})), [&](const auto& value) { return !k.ideal({value}); }, "zero ideal");
+                      t.expect(!k.element(ints({1})), "length");
+                  });
+                  t.expect_that(Field::make(ints({-1, -1, 0, 0, 0, 1})), [&](const auto& value) {
+                      return value.torsion_order() == std::size_t{2};
+                  }, "torsion with a real place");
               })
         .run();
 }

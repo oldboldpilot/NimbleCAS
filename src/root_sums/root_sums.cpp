@@ -246,27 +246,23 @@ auto root_within(const RootSum& x, std::size_t& steps) -> Result<RootSum> {
         return make_error<RootSum>(MathError::not_implemented);
     }
     --steps;
-    const auto field = RootField::of(x.terms());
-    if (!field) {
-        return make_error<RootSum>(field.error());
-    }
-    // x = u + v, where v changes its sign with the last generator. If x = r^2 in a field of roots, then
-    // u^2 - v^2 is the square of r times its conjugate, and (u + that root) / 2 the square of the part
-    // of r that does not change. That part is a sum of roots if r is one.
-    const std::size_t last = field->generators.size() - 1;
-    const auto element = field->element(x.terms());
-    const auto mirrored = RootSum::make(field->terms(RootField::conjugate(element, last)));
-    if (!mirrored) {
-        return mirrored;
-    }
-    const BigRational half = ratio(one(), whole(2));
-    const RootSum u = (x + *mirrored).scale(half);
-    const RootSum v = (x - *mirrored).scale(half);
-    const auto not_a_sum = [](MathError e) { return e == MathError::domain_error ? MathError::not_implemented : e; };
-    return root_within(u * u - v * v, steps)
-        .and_then([&](const RootSum& n) { return root_within((u + n).scale(half), steps); })
-        .and_then([&](const RootSum& part) { return v.scale(half).divide(part).transform([&](const RootSum& rest) { return part + rest; }); })
-        .transform_error(not_a_sum);
+    return RootField::of(x.terms()).and_then([&](const auto& field) -> Result<RootSum> {
+        // x = u + v, where v changes its sign with the last generator. If x = r^2 in a field of roots, then
+        // u^2 - v^2 is the square of r times its conjugate, and (u + that root) / 2 the square of the part
+        // of r that does not change. That part is a sum of roots if r is one.
+        const std::size_t last = field.generators.size() - 1;
+        const auto element = field.element(x.terms());
+        return RootSum::make(field.terms(RootField::conjugate(element, last))).and_then([&](const auto& mirrored) -> Result<RootSum> {
+            const BigRational half = ratio(one(), whole(2));
+            const RootSum u = (x + mirrored).scale(half);
+            const RootSum v = (x - mirrored).scale(half);
+            const auto not_a_sum = [](MathError e) { return e == MathError::domain_error ? MathError::not_implemented : e; };
+            return root_within(u * u - v * v, steps)
+                .and_then([&](const RootSum& n) { return root_within((u + n).scale(half), steps); })
+                .and_then([&](const RootSum& part) { return v.scale(half).divide(part).transform([&](const RootSum& rest) { return part + rest; }); })
+                .transform_error(not_a_sum);
+        });
+    });
 }
 
 }  // namespace
