@@ -1023,6 +1023,9 @@ constexpr unsigned char page_plot[] = {
 constexpr unsigned char page_plugin[] = {
 #embed "../../docs/reference/plugin.md"
 };
+constexpr unsigned char page_point_interactions[] = {
+#embed "../../docs/reference/point_interactions.md"
+};
 constexpr unsigned char page_polyexpr[] = {
 #embed "../../docs/reference/polyexpr.md"
 };
@@ -1852,6 +1855,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/plate_fields.md", .bytes = page_plate_fields},
         {.path = "docs/reference/plot.md", .bytes = page_plot},
         {.path = "docs/reference/plugin.md", .bytes = page_plugin},
+        {.path = "docs/reference/point_interactions.md", .bytes = page_point_interactions},
         {.path = "docs/reference/polyexpr.md", .bytes = page_polyexpr},
         {.path = "docs/reference/polygon_geometry.md", .bytes = page_polygon_geometry},
         {.path = "docs/reference/polyhedra.md", .bytes = page_polyhedra},
