@@ -103,7 +103,7 @@ auto named_scheme(fuzz::Source& s) -> OneStepScheme {
     }
     const auto kind = static_cast<DiffusionScheme>(s.below(4));
     const BigRational root = fraction(s, 3);
-    return BigRational::from_int(1).divide(BigRational::from_int(5)).and_then([&](const auto& value) { return diffusion_scheme(kind, root.multiply(root).add(value)); }).transform([&](const auto& got) -> OneStepScheme { return got; }).value_or(OneStepScheme{});
+    return BigRational::from_int(1).divide(BigRational::from_int(5)).and_then([&](const auto& value) { return diffusion_scheme(kind, root.multiply(root).add(value)); }).value_or(OneStepScheme{});
 }
 // The exact answer against a scan of g over theta.
 auto stability(std::uint64_t seed) -> fuzz::Verdict {

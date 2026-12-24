@@ -29,7 +29,7 @@ auto small_number(fuzz::Source& source) -> Value {
 auto expression(fuzz::Source& source) -> Value {
     constexpr auto samples = std::to_array<std::string_view>(
         {"x", "x^2 - 2", "1/(1 + x^2)", "sin(x)", "exp(-x)", "x*y", "(x + 1)^3", "log(x)", "3", "x/(x - 1)", "-1/2"});
-    return parse_value(*std::ranges::next(samples.begin(), pick(source, 0, std::ranges::ssize(samples) - 1))).transform([&](const auto& value) -> Value { return value; }).value_or(Value{});
+    return parse_value(*std::ranges::next(samples.begin(), pick(source, 0, std::ranges::ssize(samples) - 1))).value_or(Value{});
 }
 auto list_of(fuzz::Source& source, std::int64_t size, const auto& draw) -> Value {
     List out;

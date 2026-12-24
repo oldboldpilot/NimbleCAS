@@ -41,7 +41,7 @@ auto smaller(const Graph& g) -> std::vector<Graph> {
     for (std::size_t i = 0; i < edges.size(); ++i) {
         auto fewer = edges;
         fewer.erase(std::next(fewer.begin(), static_cast<std::ptrdiff_t>(i)));
-        out.push_back(Graph::make(n, std::move(fewer), direction(g)).value());
+        out.push_back(Graph::make(n, std::move(fewer), direction(g)).value_or(Graph{}));
     }
     if (n > 0) {
         if (auto less = Graph::make(n - 1, edges, direction(g))) {
@@ -52,7 +52,7 @@ auto smaller(const Graph& g) -> std::vector<Graph> {
         if (edges[i].weight != 1) {
             auto plainer = edges;
             plainer[i].weight = 1;
-            out.push_back(Graph::make(n, std::move(plainer), direction(g)).value());
+            out.push_back(Graph::make(n, std::move(plainer), direction(g)).value_or(Graph{}));
         }
     }
     return out;
@@ -82,8 +82,7 @@ auto graphs(std::size_t max_n, std::size_t max_m, Shape shape, Weights weights =
                     const bool directed = shape == Shape::directed || shape == Shape::acyclic ||
                                           (shape == Shape::either && s.chance(0.5));
                     return Graph::make(n, std::move(edges),
-                                       directed ? Directedness::directed : Directedness::undirected)
-                        .value();
+                                       directed ? Directedness::directed : Directedness::undirected).value_or(Graph{});
                 },
             .simpler = smaller};
 }
@@ -428,7 +427,7 @@ auto without(const Graph& g, Vertex v) -> Graph {
             rest.push_back(e);
         }
     }
-    return Graph::make(g.vertex_count(), rest, direction(g)).transform([&](const auto& value) -> Graph { return value; }).value_or(Graph{});
+    return Graph::make(g.vertex_count(), rest, direction(g)).value_or(Graph{});
 }
 auto reaches(const Graph& g, Vertex from) -> std::vector<bool> {
     std::vector<Edge> ones(g.edges().begin(), g.edges().end());
@@ -436,7 +435,7 @@ auto reaches(const Graph& g, Vertex from) -> std::vector<bool> {
         e.weight = 1;  // no negative cycles
     }
     std::vector<bool> out;
-    for (const auto& d : Graph::make(g.vertex_count(), ones, direction(g)).and_then([&](const auto& value) { return bellman_ford(value, from); }).value().distance) {
+    for (const auto& d : Graph::make(g.vertex_count(), ones, direction(g)).and_then([&](const auto& value) { return bellman_ford(value, from); }).transform([](const auto& found) { return found.distance; }).value_or(std::vector<std::optional<std::int64_t>>{})) {
         out.push_back(d.has_value());
     }
     return out;
@@ -497,7 +496,7 @@ auto reduced(const Graph& g) -> fuzz::Verdict {
                 edges.push_back(g.edges()[id]);
             }
         }
-        return Graph::make(g.vertex_count(), edges, Directedness::directed).and_then([&](const auto& value) { return transitive_closure(value); }).value();
+        return Graph::make(g.vertex_count(), edges, Directedness::directed).and_then([&](const auto& value) { return transitive_closure(value); });
     };
     const auto transitive_closure_result = transitive_closure(g);
     if (!transitive_closure_result) { return "transitive_closure gives an error"; }
@@ -532,7 +531,7 @@ auto subgraph(const Graph& g, const EdgeIds& edges) -> Graph {
     for (const EdgeId e : edges) {
         chosen.push_back(g.edges()[e]);
     }
-    return Graph::make(g.vertex_count(), chosen, direction(g)).transform([&](const auto& value) -> Graph { return value; }).value_or(Graph{});
+    return Graph::make(g.vertex_count(), chosen, direction(g)).value_or(Graph{});
 }
 auto arborescence(const Graph& g, std::int64_t r) -> fuzz::Verdict {
     const Vertex root = index(r) % g.vertex_count();
@@ -555,14 +554,18 @@ auto steiner(const Graph& g, const Longs& picks) -> fuzz::Verdict {
         terminals.push_back(index(p) % g.vertex_count());
     }
     const auto joins = [&](const EdgeIds& edges) {
-        const auto label = connected_components(subgraph(g, edges)).value().label;
-        return std::ranges::all_of(terminals, [&](Vertex t) { return label[t] == label[terminals.front()]; });
+        return connected_components(subgraph(g, edges)).transform([&](const auto& found) {
+            return std::ranges::all_of(terminals, [&](Vertex t) { return found.label[t] == found.label[terminals.front()]; });
+        }).value_or(false);
     };
     const auto is_tree = [&](const SpanningForest& f) {
-        const auto parts = connected_components(subgraph(g, f.edges)).value();
-        const bool acyclic = parts.count + f.edges.size() == g.vertex_count();
+        const auto parts = connected_components(subgraph(g, f.edges));
+        if (!parts) {
+            return false;
+        }
+        const bool acyclic = parts->count + f.edges.size() == g.vertex_count();
         const bool together = std::ranges::all_of(f.edges, [&](EdgeId e) {
-            return parts.label[g.edges()[e].from] == parts.label[terminals.front()];
+            return parts->label[g.edges()[e].from] == parts->label[terminals.front()];
         });
         for (Vertex v = 0; v < g.vertex_count(); ++v) {
             const auto degree = std::ranges::count_if(
@@ -960,8 +963,8 @@ auto is_planar_drawing(const Graph& g, const std::vector<EdgeIds>& rotation) -> 
         }
         isolated += expected[v].empty() ? 1 : 0;
     }
-    const std::size_t parts = connected_components(g).value().count;
-    return faces(g, rotation) + g.vertex_count() + isolated == 2 * parts + g.edge_count();
+    const auto parts = connected_components(g).transform([](const auto& found) { return found.count; });
+    return parts && faces(g, rotation) + g.vertex_count() + isolated == 2 * *parts + g.edge_count();
 }
 // Contracting the vertices of degree 2 must leave K5 or K3,3.
 auto is_kuratowski(const Graph& g, const EdgeIds& edges) -> bool {
@@ -1009,7 +1012,7 @@ auto is_kuratowski(const Graph& g, const EdgeIds& edges) -> bool {
             return pairs.size() == left.size();
         };
         return simple() && ((four == 5 && number.size() == 5) ||
-                            (three == 6 && number.size() == 6 && !bipartition(core).value().side.empty()));
+                            (three == 6 && number.size() == 6 && !bipartition(core).transform([](const auto& sides) { return sides.side.empty(); }).value_or(true)));
     }).value_or(false);
 }
 auto drawn(const Graph& g) -> fuzz::Verdict {
@@ -1051,7 +1054,7 @@ auto planar_graphs(std::size_t max_n) -> fuzz::Domain<Graph> {
                     for (Edge& e : edges) {
                         e = {name[e.from], name[e.to]};
                     }
-                    return Graph::make(n, std::move(edges)).value();
+                    return Graph::make(n, std::move(edges)).value_or(Graph{});
                 },
             .simpler = smaller};
 }
@@ -1189,9 +1192,10 @@ auto vertex_sets(const Graph& g, std::int64_t budget) -> fuzz::Verdict {
                 rest.push_back(e);
             }
         }
-        const Graph h = Graph::make(n, rest, direction(g)).value();
-        return g.is_directed() ? topological_order(h).value().cycle.empty()
-                               : connected_components(h)->count + rest.size() == n;
+        return Graph::make(n, rest, direction(g)).and_then([&](const Graph& h) {
+            return g.is_directed() ? topological_order(h).transform([](const auto& found) { return found.cycle.empty(); })
+                                   : connected_components(h).transform([&](const auto& found) { return found.count + rest.size() == n; });
+        }).value_or(false);
     };
     const auto fits = [&](const Result<VertexSubset>& s, auto good, bool most, bool limited) {
         const auto all = subsets(n, good);
@@ -1265,9 +1269,11 @@ auto weighted_matching(const Graph& g) -> fuzz::Verdict {
 }
 auto postman(const Graph& g) -> fuzz::Verdict {
     const auto walk = chinese_postman(g);
-    const auto labels = g.is_directed() ? strongly_connected_components(g).value().label : connected_components(g)->label;
+    const auto label_of = [](const auto& found) { return found.label; };
+    const auto labels = g.is_directed() ? strongly_connected_components(g).transform(label_of) : connected_components(g).transform(label_of);
+    if (!labels) { return "the components give an error"; }
     const bool possible = std::ranges::all_of(g.edges(), [&](const Edge& e) {
-        return labels[e.from] == labels[g.edges().front().from] && labels[e.to] == labels[e.from];
+        return labels->at(e.from) == labels->at(g.edges().front().from) && labels->at(e.to) == labels->at(e.from);
     });
     if (walk.has_value() != possible) {
         return "found where there is none, or missed";
@@ -1787,5 +1793,5 @@ auto main() -> int {
         .law("replanned_grid", replanned, fuzz::one_of(std::vector<Graph>{value}),
              fuzz::one_of(std::vector<bool>{true}), integers(0, 999'999))
         .law("jumped", jumped, integers(1, 7), vectors_of(integers(0, 9), 7, 63), integers(0, 999), integers(0, 999))
-        .run(); }).value_or(int{});
+        .run(); }).value_or(std::numeric_limits<int>::min());
 }

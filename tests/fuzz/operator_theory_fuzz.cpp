@@ -42,7 +42,7 @@ auto numeric(const Matrix& a) -> ZMatrix {
 auto norm(const ZMatrix& a, OperatorNorm which) -> double {
     return which == OperatorNorm::one        ? a.norm1()
            : which == OperatorNorm::infinity ? a.transposed().norm1()
-                                             : std::sqrt(std::max(0.0, hermitian_eigen(a.adjoint().times(a)).value().values.back()));
+                                             : std::sqrt(std::max(0.0, hermitian_eigen(a.adjoint().times(a)).transform([](const auto& parts) { return parts.values.back(); }).value_or(std::numeric_limits<double>::infinity())));
 }
 auto random_matrix(std::uint64_t seed, std::size_t n, double size) -> ZMatrix {
     fuzz::Source s(seed);

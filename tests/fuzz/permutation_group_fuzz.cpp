@@ -48,9 +48,12 @@ auto closure(std::size_t n, const std::vector<Permutation>& generators) -> Set {
         std::vector<Permutation> queue{id};
         for (std::size_t head = 0; head < queue.size(); ++head) {
             for (const auto& g : generators) {
-                auto next = times(queue[head], g).value_or(id);
-                if (seen.insert(next).second) {
-                    queue.push_back(std::move(next));
+                auto next = times(queue[head], g);
+                if (!next) {
+                    return {};  // the closure of nothing: never a group
+                }
+                if (seen.insert(*next).second) {
+                    queue.push_back(*std::move(next));
                 }
             }
         }
@@ -63,16 +66,11 @@ struct Sample {
     Group group;
     Set all;
 };
-auto sample(i64 degree, const Picks& picks) -> Sample {
+auto sample(i64 degree, const Picks& picks) -> Result<Sample> {
     const auto n = static_cast<std::size_t>(degree);
-    std::vector<Permutation> generators;
-    for (const i64 p : picks) {
-        if (auto made = unrank(n, p)) {
-            generators.push_back(*std::move(made));
-        }
-    }
-    Set all = closure(n, generators);
-    return {Group::make(n, std::move(generators)).value(), std::move(all)};
+    return try_transform(picks, [&](i64 p) { return unrank(n, p); }).and_then([&](const std::vector<Permutation>& generators) {
+        return Group::make(n, generators).transform([&](const Group& group) { return Sample{group, closure(n, generators)}; });
+    });
 }
 auto equals(const Result<Group>& g, const Set& want) -> bool { return g && list_of(*g) == want; }
 auto filter(const Set& all, const auto& keep) -> Set {
@@ -100,7 +98,9 @@ auto is_normal_in(const Set& sub, const Set& all) -> bool {
 }
 
 auto elements_and_orbits(i64 n, const Picks& picks, i64 other, i64 point) -> fuzz::Verdict {
-    const auto [g, all] = sample(n, picks);
+    const auto sample_result = sample(n, picks);
+    if (!sample_result) { return "sample gives an error"; }
+    const auto& [g, all] = *sample_result;
     const auto h = unrank(static_cast<std::size_t>(n), other);
     if (!h) { return "unrank gives an error"; }
     if (size_of(g.order()) != all.size() || g.contains(*h) != all.contains(*h)) {
@@ -141,7 +141,9 @@ auto elements_and_orbits(i64 n, const Picks& picks, i64 other, i64 point) -> fuz
 }
 
 auto words(i64 n, const Picks& picks, i64 other) -> fuzz::Verdict {
-    const auto [g, all] = sample(n, picks);
+    const auto made = sample(n, picks);
+    if (!made) { return "sample gives an error"; }
+    const auto& [g, all] = *made;
     const auto h = unrank(static_cast<std::size_t>(n), other);
     if (!h) { return "unrank gives an error"; }
     const auto word = g.word(*h);
@@ -162,8 +164,12 @@ auto words(i64 n, const Picks& picks, i64 other) -> fuzz::Verdict {
 }
 
 auto subgroups(i64 n, const Picks& picks, const Picks& others) -> fuzz::Verdict {
-    const auto [g, all] = sample(n, picks);
-    const auto [h, sub] = sample(n, others);
+    const auto made_too = sample(n, picks);
+    if (!made_too) { return "sample gives an error"; }
+    const auto& [g, all] = *made_too;
+    const auto other_made = sample(n, others);
+    if (!other_made) { return "sample gives an error"; }
+    const auto& [h, sub] = *other_made;
     const bool inside = std::ranges::includes(all, sub);
     if (g.is_subgroup(h) != inside) {
         return "is_subgroup";
@@ -210,7 +216,9 @@ auto subgroups(i64 n, const Picks& picks, const Picks& others) -> fuzz::Verdict 
 }
 
 auto series(i64 n, const Picks& picks) -> fuzz::Verdict {
-    const auto [g, all] = sample(n, picks);
+    const auto made = sample(n, picks);
+    if (!made) { return "sample gives an error"; }
+    const auto& [g, all] = *made;
     const auto derived = commutators(all, all, g.degree());
     if (list_of(g.derived_subgroup()) != derived) {
         return "derived_subgroup";
@@ -234,7 +242,9 @@ auto series(i64 n, const Picks& picks) -> fuzz::Verdict {
 }
 
 auto composition(i64 n, const Picks& picks) -> fuzz::Verdict {
-    const auto [g, all] = sample(n, picks);
+    const auto made = sample(n, picks);
+    if (!made) { return "sample gives an error"; }
+    const auto& [g, all] = *made;
     const auto chain = g.composition_series();
     const auto factors = g.composition_factors();
     if (!chain || !factors || chain->size() != factors->size() + 1 ||
@@ -274,7 +284,9 @@ auto composition(i64 n, const Picks& picks) -> fuzz::Verdict {
 }
 
 auto sylow(i64 n, const Picks& picks, i64 p) -> fuzz::Verdict {
-    const auto [g, all] = sample(n, picks);
+    const auto made = sample(n, picks);
+    if (!made) { return "sample gives an error"; }
+    const auto& [g, all] = *made;
     const auto s = g.sylow_subgroup(static_cast<std::uint64_t>(p));
     if (p < 2 || std::ranges::any_of(std::views::iota(i64{2}, p), [p](i64 d) { return p % d == 0; })) {
         return holds(!s, "not a prime");
@@ -288,7 +300,9 @@ auto sylow(i64 n, const Picks& picks, i64 p) -> fuzz::Verdict {
 }
 
 auto classes(i64 n, const Picks& picks) -> fuzz::Verdict {
-    const auto [g, all] = sample(n, picks);
+    const auto made = sample(n, picks);
+    if (!made) { return "sample gives an error"; }
+    const auto& [g, all] = *made;
     const auto found = g.conjugacy_classes();
     if (!found) {
         return "no classes";
@@ -318,7 +332,9 @@ auto classes(i64 n, const Picks& picks) -> fuzz::Verdict {
 }
 
 auto characters(i64 n, const Picks& picks) -> fuzz::Verdict {
-    const auto [g, all] = sample(n, picks);
+    const auto made = sample(n, picks);
+    if (!made) { return "sample gives an error"; }
+    const auto& [g, all] = *made;
     const auto table = g.character_table();
     if (!table) {
         return "no table";
@@ -381,7 +397,9 @@ auto characters(i64 n, const Picks& picks) -> fuzz::Verdict {
 }
 
 auto colourings(i64 n, const Picks& picks, i64 k, i64 split) -> fuzz::Verdict {
-    const auto [g, all] = sample(n, picks);
+    const auto made = sample(n, picks);
+    if (!made) { return "sample gives an error"; }
+    const auto& [g, all] = *made;
     const auto size = static_cast<std::size_t>(n);
     const auto colours = static_cast<std::size_t>(k);
     std::size_t total = 1;
@@ -494,7 +512,7 @@ auto named(i64 n, i64 m) -> fuzz::Verdict {
     const auto q = quaternion_group();
     const auto mathieu = mathieu_group(size);
     return holds(s->order() == factorial(n) &&
-                     a->order() == (n < 2 ? factorial(n) : factorial(n).divide(BigInt::from_i64(2)).value_or(BigInt{})) &&
+                     a->order() == (n < 2 ? factorial(n) : factorial(n).divide(BigInt::from_i64(2)).value_or(BigInt::from_i64(-987654321))) &&
                      c->order() == BigInt::from_i64(m) && d->order() == BigInt::from_i64(2 * m) &&
                      product && product->order() == factorial(n).multiply(BigInt::from_i64(m)) &&
                      q && q->order() == BigInt::from_i64(8) &&

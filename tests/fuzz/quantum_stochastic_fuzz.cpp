@@ -24,7 +24,7 @@ auto number(fuzz::Source& source) -> Complex {
 auto matrix(fuzz::Source& source, std::size_t size) -> M {
     std::vector<std::vector<Complex>> rows(size, std::vector<Complex>(size));
     std::ranges::for_each(rows, [&](auto& row) { std::ranges::generate(row, [&] { return number(source); }); });
-    return M::from_rows(rows).transform([&](const auto& value) -> M { return value; }).value_or(M{});
+    return M::from_rows(rows).value_or(M{});
 }
 auto differential(fuzz::Source& source, std::size_t channels, std::size_t size) -> QuantumDifferential {
     QuantumDifferential out;

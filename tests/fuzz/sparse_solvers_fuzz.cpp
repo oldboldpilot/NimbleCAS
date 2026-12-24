@@ -54,7 +54,7 @@ auto dominant(fuzz::Source& s, std::size_t n, bool symmetric) -> SparseRows {
         list.push_back({i, i, v});
         ++i;
     }
-    return assemble_rows(n, n, list).transform([&](const auto& value) -> SparseRows { return value; }).value_or(SparseRows{});
+    return assemble_rows(n, n, list).value_or(SparseRows{});
 }
 
 auto products(std::uint64_t seed) -> fuzz::Verdict {

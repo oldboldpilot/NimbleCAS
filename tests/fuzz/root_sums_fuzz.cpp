@@ -28,7 +28,7 @@ auto terms_of(const Numbers& raw) -> std::vector<RootTerm> {
     }
     return out;
 }
-auto sum_of(const Numbers& raw) -> RootSum { return RootSum::make(terms_of(raw)).transform([&](const auto& value) -> RootSum { return value; }).value_or(RootSum{}); }
+auto sum_of(const Numbers& raw) -> RootSum { return RootSum::make(terms_of(raw)).value_or(RootSum::from_int(-987654321)); }
 // The value in double, and a bound of its error.
 auto plain(const std::vector<RootTerm>& terms) -> std::pair<double, double> {
     double sum = 0;

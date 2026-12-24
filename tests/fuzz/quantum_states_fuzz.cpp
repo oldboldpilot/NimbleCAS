@@ -40,11 +40,11 @@ public:
         for (std::size_t i = 0; i < n; ++i) {
             rows.push_back(vector(n));
         }
-        return StateMatrix::from_rows(rows).transform([&](const auto& value) -> StateMatrix { return value; }).value_or(StateMatrix{});
+        return StateMatrix::from_rows(rows).value_or(StateMatrix{});
     }
     auto hermitian(std::size_t n) -> StateMatrix {
         const auto a = matrix(n);
-        return add(a, a.adjoint()).transform([&](const auto& value) -> StateMatrix { return value; }).value_or(StateMatrix{});
+        return add(a, a.adjoint()).value_or(StateMatrix{});
     }
     // A mixture of 1 .. n pure states.
     auto state(std::size_t n) -> StateMatrix {
@@ -57,14 +57,14 @@ public:
         return sum.scaled(1.0 / sum.trace());
     }
     auto unitary(std::size_t n) -> StateMatrix {
-        return hermitian_function(hermitian(n), [](double e) { return std::polar(1.0, e); }).transform([&](const auto& value) -> StateMatrix { return value; }).value_or(StateMatrix{});
+        return hermitian_function(hermitian(n), [](double e) { return std::polar(1.0, e); }).value_or(StateMatrix{});
     }
 
 private:
     fuzz::Source source_;
     bool whole_;
 };
-auto turned(const StateMatrix& u, const StateMatrix& a) -> StateMatrix { return multiply(u, a).and_then([&](const auto& value) { return multiply(value, u.adjoint()); }).transform([&](const auto& got) -> StateMatrix { return got; }).value_or(StateMatrix{}); }
+auto turned(const StateMatrix& u, const StateMatrix& a) -> StateMatrix { return multiply(u, a).and_then([&](const auto& value) { return multiply(value, u.adjoint()); }).value_or(StateMatrix{}); }
 
 auto algebra(std::uint64_t seed, std::int64_t size) -> fuzz::Verdict {
     Draw draw(seed);

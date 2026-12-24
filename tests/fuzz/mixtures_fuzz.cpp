@@ -228,16 +228,17 @@ auto fugacities(std::uint64_t seed) -> fuzz::Verdict {
         Values y = x;
         y.front() -= step;
         y.back() += step;
-        return mixture_properties(mixture, y, t, p).value();
+        return mixture_properties(mixture, y, t, p);
     };
     const auto up = moved(h);
     const auto down = moved(-h);
-    if (!near(up.volume, down.volume, 1e-2)) {
+    if (!up || !down) { return "mixture_properties gives an error"; }
+    if (!near(up->volume, down->volume, 1e-2)) {
         return fuzz::skip();
     }
     double sum = 0;
     double size = 1;
-    for (const auto& [xi, a, b] : std::views::zip(x, up.log_fugacity, down.log_fugacity)) {
+    for (const auto& [xi, a, b] : std::views::zip(x, up->log_fugacity, down->log_fugacity)) {
         sum += xi * (a - b) / (2 * h);
         size += std::abs(a - b) / (2 * h);
     }

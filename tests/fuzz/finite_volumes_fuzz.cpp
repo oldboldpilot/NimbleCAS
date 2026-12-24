@@ -209,7 +209,9 @@ auto edge(std::uint64_t seed) -> fuzz::Verdict {
     if (!weno5_edge_result) { return "weno5_edge gives an error"; }
     const double moved = *weno5_edge_result + 3;
     std::ranges::for_each(any, [](double& v) { v += 3; });
-    return holds(near(exact.value(), a + b / 2 + c / 4, 1e-13) && near(weno5_edge(any).value(), moved, 1e-9) && !weno5_edge({0, 0, std::numeric_limits<double>::infinity(), 0, 0}), "an edge value");
+    const auto raised = weno5_edge(any);
+    if (!exact || !raised) { return "weno5_edge gives an error"; }
+    return holds(near(*exact, a + b / 2 + c / 4, 1e-13) && near(*raised, moved, 1e-9) && !weno5_edge({0, 0, std::numeric_limits<double>::infinity(), 0, 0}), "an edge value");
 }
 auto grids(std::uint64_t seed) -> fuzz::Verdict {
     fuzz::Source s(seed);

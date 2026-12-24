@@ -29,7 +29,9 @@ auto bounds(double hot, double cold) -> fuzz::Verdict {
     // The engine run backwards is the heat pump; 1 - eta = (1 - eta_CA)^2.
     const auto ca = curzon_ahlborn_efficiency(hot, cold);
     if (!ca) { return "curzon_ahlborn_efficiency gives an error"; }
-    const bool pumps = hot == cold || (near(carnot_heat_pump(hot, cold).value() * eta, 1, 1e-12) && near(carnot_refrigeration(hot, cold).value() + 1, carnot_heat_pump(hot, cold), 1e-9));
+    const bool pumps = hot == cold || zip_results(carnot_heat_pump(hot, cold), carnot_refrigeration(hot, cold)).transform(unpacked([&](double pump, double cooling) {
+        return near(pump * eta, 1, 1e-12) && near(cooling + 1, pump, 1e-9);
+    })).value_or(false);
     return holds(near(1 - eta, (1 - *ca) * (1 - *ca), 1e-12) && *ca <= eta + 1e-15 && pumps, "the bounds");
 }
 // Balances of a gas cycle: the heats from the states, T ds along each path, and the efficiency below Carnot's.

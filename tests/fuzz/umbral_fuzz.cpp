@@ -42,11 +42,12 @@ struct Pair {
     BigPowerSeries g;
     BigPowerSeries f;
 };
-auto draw(std::uint64_t seed, std::int64_t order) -> Pair {
+auto draw(std::uint64_t seed, std::int64_t order) -> Result<Pair> {
     fuzz::Source source(seed);
     const auto n = static_cast<std::size_t>(order);
-    auto g = series(source, n, false).value();
-    return {std::move(g), series(source, n, true).value()};
+    const auto g = series(source, n, false);  // drawn first
+    const auto f = series(source, n, true);
+    return zip_results(g, f).transform(unpacked([](const auto& first, const auto& second) { return Pair{first, second}; }));
 }
 auto same(const Result<BigRationalPoly>& p, const BigRationalPoly& q) -> bool { return p && p->is_equal(q); }
 
@@ -61,7 +62,9 @@ auto replaced(const BigRationalPoly& p, const Polys& q) -> BigRationalPoly {
 
 // f(D) s_n = n s_(n-1), and g(D) s_n = p_n is the basic sequence: p_0 = 1, p_n(0) = 0.
 auto sheffer(std::uint64_t seed, std::int64_t order) -> fuzz::Verdict {
-    const auto [g, f] = draw(seed, order);
+    const auto draw_result = draw(seed, order);
+    if (!draw_result) { return "draw gives an error"; }
+    const auto& [g, f] = *draw_result;
     const auto s = ShefferSequence::make(g, f);
     const auto polys = s ? s->polynomials() : make_error<Polys>(s.error());
     if (!polys || polys->size() != static_cast<std::size_t>(order) || !(s->g() == g) || !(s->f() == f)) {
@@ -86,7 +89,9 @@ auto sheffer(std::uint64_t seed, std::int64_t order) -> fuzz::Verdict {
 // The generating function: s_n(0) / n! = [t^n] d, the coefficient of x is [t^n] d h, and an Appell
 // sequence satisfies s_n' = n s_(n-1).
 auto generating_function(std::uint64_t seed, std::int64_t order) -> fuzz::Verdict {
-    const auto [g, f] = draw(seed, order);
+    const auto made = draw(seed, order);
+    if (!made) { return "draw gives an error"; }
+    const auto& [g, f] = *made;
     const auto s = ShefferSequence::make(g, f);
     const auto a = ShefferSequence::appell(g);
     const auto size = static_cast<std::size_t>(order);
@@ -117,7 +122,9 @@ auto generating_function(std::uint64_t seed, std::int64_t order) -> fuzz::Verdic
     return fuzz::pass();
 }
 auto altered_is_refused(std::uint64_t seed, std::int64_t order) -> fuzz::Verdict {
-    const auto [g, f] = draw(seed, order);
+    const auto made_too = draw(seed, order);
+    if (!made_too) { return "draw gives an error"; }
+    const auto& [g, f] = *made_too;
     auto polys = ShefferSequence::make(g, f)->polynomials();
     if (!polys) { return "polynomials gives an error"; }
     // From n = 2 on, a change of the leading coefficient cannot be absorbed.
@@ -127,8 +134,9 @@ auto altered_is_refused(std::uint64_t seed, std::int64_t order) -> fuzz::Verdict
 auto group(std::uint64_t seed, std::int64_t order) -> fuzz::Verdict {
     const auto a = draw(seed, order);
     const auto b = draw(~seed, order);
-    const auto s = ShefferSequence::make(a.g, a.f);
-    const auto r = ShefferSequence::make(b.g, b.f);
+    if (!a || !b) { return "draw gives an error"; }
+    const auto s = ShefferSequence::make(a->g, a->f);
+    const auto r = ShefferSequence::make(b->g, b->f);
     if (!s || !r) {
         return "refused";
     }
@@ -154,8 +162,9 @@ auto group(std::uint64_t seed, std::int64_t order) -> fuzz::Verdict {
 auto riordan(std::uint64_t seed, std::int64_t order) -> fuzz::Verdict {
     const auto a = draw(seed, order);
     const auto b = draw(~seed, order);
-    const auto x = RiordanArray::make(a.g, a.f);
-    const auto y = RiordanArray::make(b.g, b.f);
+    if (!a || !b) { return "draw gives an error"; }
+    const auto x = RiordanArray::make(a->g, a->f);
+    const auto y = RiordanArray::make(b->g, b->f);
     if (!x || !y) {
         return "refused";
     }
@@ -181,14 +190,18 @@ auto riordan(std::uint64_t seed, std::int64_t order) -> fuzz::Verdict {
     return holds(unit->d() == *BigPowerSeries::one(n) && unit->h() == *BigPowerSeries::variable(n), "inverse");
 }
 auto reversion(std::uint64_t seed, std::int64_t order) -> fuzz::Verdict {
-    const auto f = draw(seed, order).f;
+    const auto draw_result = draw(seed, order);
+    if (!draw_result) { return "draw gives an error"; }
+    const auto f = draw_result->f;
     const auto h = series_reversion(f);
     const auto x = BigPowerSeries::variable(static_cast<std::size_t>(order));
     return holds(h && f.compose(*h) == x && h->compose(f) == x, "f(h(t)) is not t");
 }
 // T = sum c_k Q^k, applied to a polynomial term by term.
 auto expansion(std::uint64_t seed, std::int64_t order) -> fuzz::Verdict {
-    const auto [t, q] = draw(seed, order);
+    const auto drawn = draw(seed, order);
+    if (!drawn) { return "draw gives an error"; }
+    const auto& [t, q] = *drawn;
     const auto c = expand_operator(t, q);
     if (!c) {
         return "refused";

@@ -28,7 +28,7 @@ auto holds(bool condition, std::string_view what) -> fuzz::Verdict {
 
 auto rebuilt(const Graph& g, std::size_t n, std::vector<Edge> edges) -> Graph {
     return Graph::make(n, std::move(edges),
-                       g.is_directed() ? Directedness::directed : Directedness::undirected).transform([&](const auto& value) -> Graph { return value; }).value_or(Graph{});
+                       g.is_directed() ? Directedness::directed : Directedness::undirected).value_or(Graph{});
 }
 
 // Fewer edges, fewer vertices, plainer weights.

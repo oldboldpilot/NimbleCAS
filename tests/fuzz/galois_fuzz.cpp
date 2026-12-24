@@ -65,7 +65,11 @@ auto pattern(const std::vector<BigInt>& f, std::uint64_t p, const gf::Polynomial
         reduced.push_back({std::stoull(r.to_string())});
     }
     // distinct_degree refuses a repeated factor.
-    const auto parts = ring.distinct_degree(ring.monic(reduced).value());
+    const auto monic = ring.monic(reduced);
+    if (!monic) {
+        return Type{{0, 1}};  // no element has this cycle type
+    }
+    const auto parts = ring.distinct_degree(*monic);
     if (!parts) {
         return std::nullopt;
     }

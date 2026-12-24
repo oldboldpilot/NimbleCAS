@@ -65,7 +65,7 @@ auto centre_of(const Polyhedron& p) -> SpacePoint {
 auto side_in(const Polyhedron& p, const SpacePoint& at) -> Place {
     int most = -1;
     for (const auto& face : p.faces) {
-        most = std::max(most, plane_through(p.corners.at(face.at(0)), p.corners.at(face.at(1)), p.corners.at(face.at(2))).and_then([&](const auto& value) { return side_of_plane(value, at); }).value());
+        most = std::max(most, plane_through(p.corners.at(face.at(0)), p.corners.at(face.at(1)), p.corners.at(face.at(2))).and_then([&](const auto& value) { return side_of_plane(value, at); }).value_or(std::numeric_limits<int>::max()));
     }
     return most < 0 ? Place::inside : most == 0 ? Place::boundary : Place::outside;
 }
@@ -145,7 +145,11 @@ auto derived(const Numbers& raw, i64 n) -> fuzz::Verdict {
     }
     const std::array t{p->corners.at(0), p->corners.at(1), p->corners.at(2), p->corners.at(3)};
     const auto small = convex_polyhedron(t);
-    return holds(!small || polyhedron_volume(truncated_polyhedron(*small, z(n, 10)).value()) == polyhedron_volume(*small).value().scale(q(1000 - 4 * n * n * n, 1000)), "a truncated tetrahedron");
+    if (!small) {
+        return fuzz::pass();
+    }
+    const auto left = truncated_polyhedron(*small, z(n, 10)).and_then([](const auto& solid) { return polyhedron_volume(solid); });
+    return holds(left && left == polyhedron_volume(*small).transform([&](const auto& volume) { return volume.scale(q(1000 - 4 * n * n * n, 1000)); }), "a truncated tetrahedron");
 }
 auto prisms(const Numbers& raw, i64 h, i64 probe, i64 up, i64 power) -> fuzz::Verdict {
     const auto base = star(raw);

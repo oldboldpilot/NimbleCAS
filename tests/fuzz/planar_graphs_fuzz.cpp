@@ -60,7 +60,7 @@ auto simple_part(const Graph& g) -> Graph {
             edges.push_back(e);
         }
     }
-    return Graph::make(g.vertex_count(), std::move(edges)).transform([&](const auto& value) -> Graph { return value; }).value_or(Graph{});
+    return Graph::make(g.vertex_count(), std::move(edges)).value_or(Graph{});
 }
 
 auto straight(const Graph& any) -> fuzz::Verdict {

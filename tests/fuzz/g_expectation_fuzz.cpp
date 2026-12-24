@@ -46,7 +46,7 @@ auto shapes(const std::vector<std::int64_t>& c, std::int64_t root, std::int64_t 
     const auto integral = [](const BigRationalPoly& p) {
         std::vector<BigRational> out{BigRational{}};
         for (const auto& [i, a] : std::views::enumerate(p.coefficients())) {
-            out.push_back(a.divide(BigRational::from_int(i + 1)).value());
+            out.push_back(a.divide(BigRational::from_int(i + 1)).value_or(BigRational::from_int(-987654321)));
         }
         return BigRationalPoly::from_coeffs(out);
     };
@@ -106,7 +106,7 @@ auto tails(double c, double lower, double width) -> fuzz::Verdict {
         return "the bounds";
     }
     // P(x + X > 0) at time 1 is u(1, x); continued by the equation to the time 2 it is P(X > -x / sqrt 2).
-    const auto later = solve_g_heat([&](double x) { return g_normal_tail(-x, v).value().largest; }, v, 1.0, c, {.points = 121});
+    const auto later = solve_g_heat([&](double x) { return g_normal_tail(-x, v).transform([](const auto& tail) { return tail.largest; }).value_or(std::nan("")); }, v, 1.0, c, {.points = 121});
     if (!later) { return "solve_g_heat gives an error"; }
     const auto g_normal_tail_result = g_normal_tail(-c / std::numbers::sqrt2, v);
     if (!g_normal_tail_result) { return "g_normal_tail gives an error"; }

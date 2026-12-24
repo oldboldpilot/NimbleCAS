@@ -27,7 +27,7 @@ struct Written {
 auto times(const UnitPowers& a, const UnitPowers& b, std::int64_t n) -> UnitPowers {
     UnitPowers out;
     for (const auto& [o, x, y] : std::views::zip(out, a, b)) {
-        o = y.multiply(Rational::from_int(n)).and_then([&](const Rational& p) { return x.add(p); }).value();
+        o = y.multiply(Rational::from_int(n)).and_then([&](const Rational& p) { return x.add(p); }).value_or(Rational::from_int(-987654321));
     }
     return out;
 }
@@ -39,11 +39,11 @@ auto written(fuzz::Source& s) -> Written {
         const std::string_view name = kNames.at(s.below(kNames.size()));
         const std::int64_t power = static_cast<std::int64_t>(s.below(7)) - 3;
         const bool below = i > 0 && i + 1 == parts && s.below(2) == 0;
-        const auto unit = parse_unit(name).value();
+        const auto unit = parse_unit(name).value_or(PhysicalUnit{});
         out.text += std::format("{}{}^{}", i == 0 ? "" : below ? "/" : s.below(2) == 0 ? " " : " * ", name, power);
         const std::int64_t signed_power = below ? -power : power;
         out.powers = times(out.powers, unit.powers, signed_power);
-        out.factor = out.factor.multiply(unit.factor.pow(signed_power).value());
+        out.factor = out.factor.multiply(unit.factor.pow(signed_power).value_or(BigRational::from_int(-987654321)));
     }
     return out;
 }
@@ -140,7 +140,7 @@ auto theorem(std::uint64_t seed) -> fuzz::Verdict {
     for (std::uint64_t i = 0, n = 1 + s.below(7); i < n; ++i) {
         variables.push_back(powers_of(s));
     }
-    const auto exact = [](const Rational& r) { return BigRational::from_int(r.numerator()).divide(BigRational::from_int(r.denominator())).value(); };
+    const auto exact = [](const Rational& r) { return BigRational::from_int(r.numerator()).divide(BigRational::from_int(r.denominator())).value_or(BigRational::from_int(-987654321)); };
     std::vector<std::vector<BigRational>> rows;
     for (const UnitPowers& v : variables) {
         rows.push_back(v | std::views::transform(exact) | std::ranges::to<std::vector>());
@@ -190,7 +190,7 @@ auto hostile(const std::string& text, double value, const Expr& e, std::uint64_t
     }
     const auto fine = [&](const std::string& a) {
         const auto r = convert_unit(value, a, "m");
-        return (!r || std::isfinite(*r)) && (!parse_unit(a) || !parse_unit(a).value().factor.is_zero());
+        return (!r || std::isfinite(*r)) && parse_unit(a).transform([](const auto& unit) { return !unit.factor.is_zero(); }).value_or(true);
     };
     UnitPowers large;
     large.front() = Rational::from_int(std::numeric_limits<std::int64_t>::max());

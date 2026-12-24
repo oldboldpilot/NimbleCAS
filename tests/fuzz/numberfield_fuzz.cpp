@@ -204,9 +204,10 @@ auto ideals(const Picks& c, const Picks& x, const Picks& y, const Picks& z) -> f
     }
     Ideal rebuilt = k->unit_ideal();
     for (const auto& [prime, exponent] : *factors) {
-        const Ideal step = exponent > 0 ? prime.ideal : k->inverse(prime.ideal).value();
+        const auto step = exponent > 0 ? Result<Ideal>{prime.ideal} : k->inverse(prime.ideal);
+        if (!step) { return "inverse gives an error"; }
         for (i64 t = 0; t < std::abs(exponent); ++t) {
-            const auto product_result = k->product(rebuilt, step);
+            const auto product_result = k->product(rebuilt, *step);
             if (!product_result) { return "product gives an error"; }
             rebuilt = *product_result;
         }

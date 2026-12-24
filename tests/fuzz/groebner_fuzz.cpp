@@ -560,7 +560,7 @@ auto check_eliminate(const Poly& tail, const Poly& other, std::int64_t degree) -
                                       static_cast<std::ptrdiff_t>(t.mon.degree_in("x")));
                 const auto sum = slot->add(Rational::from_int(coefficient * value));
                 if (!sum) {
-                    return make_error<RationalPoly>(sum.error());
+                    return sum.transform([](const Rational&) { return RationalPoly{}; });
                 }
                 *slot = *sum;
             }

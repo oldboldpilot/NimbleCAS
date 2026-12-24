@@ -552,7 +552,7 @@ auto graph_of(std::int64_t n, const Longs& codes, bool directed) -> Graph {
     for (const std::int64_t c : codes) {
         edges.push_back({unsigned_of(c % n), unsigned_of(c / n % n)});
     }
-    return Graph::make(unsigned_of(n), std::move(edges), directed ? Directedness::directed : Directedness::undirected).transform([&](const auto& value) -> Graph { return value; }).value_or(Graph{});
+    return Graph::make(unsigned_of(n), std::move(edges), directed ? Directedness::directed : Directedness::undirected).value_or(Graph{});
 }
 auto edge_between(const Graph& g, Vertex a, Vertex b) -> bool {
     return std::ranges::any_of(g.edges(), [&](const Edge& e) {

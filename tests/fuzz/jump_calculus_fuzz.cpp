@@ -31,14 +31,14 @@ auto model(fuzz::Source& source) -> Result<LevyModel> {
     const auto b = small(1, 4);
     const auto c = small(-2, 2);
     switch (small(0, 7)) {
-        case 0: return levy_jumps({{r(a, 2), n(b)}, {r(-b, 3), n(a)}}).value();
-        case 1: return levy_normal_jumps(n(a), r(c, 2), r(b, 3)).value();
-        case 2: return levy_double_exponential_jumps(n(a), r(b, 5), n(3 + a), n(3 + b)).value();
-        case 3: return levy_gamma(n(a), n(3 + b)).value();
-        case 4: return levy_inverse_gaussian(n(a), n(2 + b)).value();
-        case 5: return levy_variance_gamma(r(c, 4), r(a, 4), r(b, 8)).value();
-        case 6: return levy_normal_inverse_gaussian(n(6), r(c, 1), n(a)).value();
-        default: return levy_tempered_stable(n(a), source.chance(0.5) ? r(1, 2) : r(3, 2), n(3 + b)).value();
+        case 0: return levy_jumps({{r(a, 2), n(b)}, {r(-b, 3), n(a)}});
+        case 1: return levy_normal_jumps(n(a), r(c, 2), r(b, 3));
+        case 2: return levy_double_exponential_jumps(n(a), r(b, 5), n(3 + a), n(3 + b));
+        case 3: return levy_gamma(n(a), n(3 + b));
+        case 4: return levy_inverse_gaussian(n(a), n(2 + b));
+        case 5: return levy_variance_gamma(r(c, 4), r(a, 4), r(b, 8));
+        case 6: return levy_normal_inverse_gaussian(n(6), r(c, 1), n(a));
+        default: return levy_tempered_stable(n(a), source.chance(0.5) ? r(1, 2) : r(3, 2), n(3 + b));
     }
 }
 auto with_diffusion(const LevyModel& a, fuzz::Source& source) -> Result<LevyModel> {
@@ -53,13 +53,15 @@ auto polynomial(fuzz::Source& source) -> Expr {
     }
     return p;
 }
-auto equation(fuzz::Source& source) -> LevySde {
+auto equation(fuzz::Source& source) -> Result<LevySde> {
     const Expr z = s("z");
     const std::vector<Expr> jumps{z, s("x") * (exp_of(z) - n(1)), s("x") * z, z * z + s("x") * z};
     const auto which = fuzz::integers(0, 3).draw(source);
     const Expr drift = polynomial(source);
     const Expr noise = polynomial(source);
-    return {.variable = "x", .drift = drift, .noise = noise, .jump = jumps.at(static_cast<std::size_t>(which)), .driver = model(source).value()};
+    return model(source).transform([&](const LevyModel& driver) {
+        return LevySde{.variable = "x", .drift = drift, .noise = noise, .jump = jumps.at(static_cast<std::size_t>(which)), .driver = driver};
+    });
 }
 
 // When all jumps are atoms: kappa(s) = drift s + variance s^2 / 2 + the sum of rate (exp(size s) - 1).
@@ -160,22 +162,23 @@ auto parameter(std::uint64_t seed) -> fuzz::Verdict {
 // L(f g) - f L g - g L f = noise^2 f' g' + integral of the product of the jumps; and L 1 = 0.
 auto product_rule(std::uint64_t seed) -> fuzz::Verdict {
     fuzz::Source source(seed);
-    const LevySde sde = equation(source);
+    const auto sde = equation(source);
+    if (!sde) { return "equation gives an error"; }
     const Expr f = polynomial(source);
     const Expr g = s("x") + n(2);
-    const auto df = ito_levy_formula(sde, f);
-    const auto dg = ito_levy_formula(sde, g);
-    const auto dfg = levy_generator(sde, f * g);
+    const auto df = ito_levy_formula(*sde, f);
+    const auto dg = ito_levy_formula(*sde, g);
+    const auto dfg = levy_generator(*sde, f * g);
     if (!df || !dg || !dfg) {
         return "refused";
     }
-    const auto jumps = jump_compensator(sde.driver, df->jump * dg->jump);
+    const auto jumps = jump_compensator(sde->driver, df->jump * dg->jump);
     if (!jumps || !same_values(*dfg - f * dg->drift - g * df->drift, df->noise * dg->noise + *jumps)) {
         return "the product rule";
     }
-    const auto parts = integro_differential_operator(sde, f);
-    const auto whole = parts.and_then([&](const IntegroDifferential& p) { return jump_compensator(sde.driver, p.integrand); });
-    const auto residual = levy_feynman_kac_residual(sde, f * s("t"), n(2), n(1));
+    const auto parts = integro_differential_operator(*sde, f);
+    const auto whole = parts.and_then([&](const IntegroDifferential& p) { return jump_compensator(sde->driver, p.integrand); });
+    const auto residual = levy_feynman_kac_residual(*sde, f * s("t"), n(2), n(1));
     return holds(whole && same_values(parts->local + *whole, df->drift) && residual &&
                      same_values(*residual, f + s("t") * df->drift - n(2) * f * s("t") + n(1)),
                  "the parts of the operator");
@@ -184,14 +187,15 @@ auto product_rule(std::uint64_t seed) -> fuzz::Verdict {
 // the integral of (exp(c z) - 1) (f(x + jump) - f(x)).
 auto change_of_measure(std::uint64_t seed) -> fuzz::Verdict {
     fuzz::Source source(seed);
-    const LevySde sde = equation(source);
+    const auto sde = equation(source);
+    if (!sde) { return "equation gives an error"; }
     const Expr f = polynomial(source);
     const Expr beta = polynomial(source);
     const Expr c = r(fuzz::integers(-2, 2).draw(source), 4);
-    const auto q = levy_girsanov(sde, beta, c);
+    const auto q = levy_girsanov(*sde, beta, c);
     const auto under_q = q.and_then([&](const LevySde& e) { return levy_generator(e, f); });
-    const auto df = ito_levy_formula(sde, f);
-    const auto bracket = df.and_then([&](const LevyDifferential& d) { return jump_compensator(sde.driver, (exp_of(c * s("z")) - n(1)) * d.jump); });
+    const auto df = ito_levy_formula(*sde, f);
+    const auto bracket = df.and_then([&](const LevyDifferential& d) { return jump_compensator(sde->driver, (exp_of(c * s("z")) - n(1)) * d.jump); });
     return holds(under_q && bracket && same_values(*under_q, df->drift + df->noise * beta + *bracket), "the generator under the new measure");
 }
 // The formula of Yor, E(X) E(Y) = E(X + Y + [X, Y]), for paths with continuous parts u W and v W.
@@ -276,15 +280,15 @@ auto main() -> int {
         .function("levy_cumulant", [](std::int64_t k) { return levy_gamma(n(1), n(1)).transform([&](const auto& value) -> fuzz::Verdict { return holds(levy_cumulant(value, static_cast<std::size_t>(k)).has_value() == (k >= 1 && k <= 12), "orders"); }).value_or(fuzz::Verdict{"levy_gamma gives an error"}); }, fuzz::integers(0, 14))
         .function("esscher_transform", [](std::int64_t k) { return levy_gamma(n(1), n(2)).transform([&](const auto& value) -> fuzz::Verdict { return holds(esscher_transform(value, n(k)).has_value() == (k < 2), "the strip"); }).value_or(fuzz::Verdict{"levy_gamma gives an error"}); }, small)
         .function("esscher_martingale_parameter", parameter, seeds)
-        .function("jump_compensator", [](const Expr& g) { return jump_compensator(levy_gamma(n(1), n(2)).value(), substitute(g, s("x"), s("z"))); }, fuzz::expressions(2))
+        .function("jump_compensator", [](const Expr& g) { return levy_gamma(n(1), n(2)).and_then([&](const auto& gamma) { return jump_compensator(gamma, substitute(g, s("x"), s("z"))); }); }, fuzz::expressions(2))
         .function("stochastic_exponential", yor, fuzz::vectors_of(small, 0, 4), fuzz::vectors_of(small, 0, 4), small, small)
         .function("log_of_stochastic_exponential", logarithms, seeds)
         .function("stochastic_logarithm", [](std::uint64_t seed) { fuzz::Source source(seed); return levy_gamma(n(1), n(2)).transform([&](const auto& value) -> fuzz::Verdict { return holds(!stochastic_logarithm(value), "a density"); }).value_or(fuzz::Verdict{"levy_gamma gives an error"}); }, seeds)
-        .function("stochastic_exponential_growth", [](std::int64_t k) { return stochastic_exponential_growth(levy_gamma(n(1), n(2)).value(), static_cast<std::size_t>(k)); }, fuzz::integers(0, 14))
+        .function("stochastic_exponential_growth", [](std::int64_t k) { return levy_gamma(n(1), n(2)).and_then([&](const auto& gamma) { return stochastic_exponential_growth(gamma, static_cast<std::size_t>(k)); }); }, fuzz::integers(0, 14))
         .function("ito_levy_formula", product_rule, seeds)
-        .function("levy_generator", [](std::uint64_t seed) { fuzz::Source source(seed); return holds(same_values(levy_generator(equation(source), n(7)), n(0)), "a constant"); }, seeds)
-        .function("integro_differential_operator", [](const Expr& f) { return integro_differential_operator({.variable = "x", .drift = s("x"), .noise = n(1), .jump = s("z"), .driver = levy_gamma(n(1), n(2)).value()}, f).transform([](const IntegroDifferential& p) { return p.local; }); }, fuzz::expressions(2))
-        .function("levy_feynman_kac_residual", [](std::int64_t a) { return holds(levy_feynman_kac_residual({.variable = a > 0 ? "x" : "", .drift = n(1), .noise = n(1), .jump = s("z"), .driver = levy_gamma(n(1), n(2)).value()}, s("x"), n(1), n(1)).has_value() == (a > 0), "names"); }, small)
+        .function("levy_generator", [](std::uint64_t seed) { fuzz::Source source(seed); return equation(source).transform([&](const auto& value) -> fuzz::Verdict { return holds(same_values(levy_generator(value, n(7)), n(0)), "a constant"); }).value_or(fuzz::Verdict{"equation gives an error"}); }, seeds)
+        .function("integro_differential_operator", [](const Expr& f) { return levy_gamma(n(1), n(2)).and_then([&](const auto& gamma) { return integro_differential_operator({.variable = "x", .drift = s("x"), .noise = n(1), .jump = s("z"), .driver = gamma}, f); }).transform([](const IntegroDifferential& p) { return p.local; }); }, fuzz::expressions(2))
+        .function("levy_feynman_kac_residual", [](std::int64_t a) { return levy_gamma(n(1), n(2)).transform([&](const auto& gamma) -> fuzz::Verdict { return holds(levy_feynman_kac_residual({.variable = a > 0 ? "x" : "", .drift = n(1), .noise = n(1), .jump = s("z"), .driver = gamma}, s("x"), n(1), n(1)).has_value() == (a > 0), "names"); }).value_or(fuzz::Verdict{"levy_gamma gives an error"}); }, small)
         .function("levy_girsanov", change_of_measure, seeds)
         .law("levy_cumulant, jump_compensator, esscher_transform", measures, seeds)
         .function("draw_stable", draws, fuzz::reals(-0.5, 2.5), fuzz::reals(-1.2, 1.2), fuzz::reals(-1, 5), seeds)

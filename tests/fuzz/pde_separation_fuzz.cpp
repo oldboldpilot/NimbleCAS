@@ -82,8 +82,8 @@ auto sturm(std::int64_t q, std::int64_t w, double end, std::int64_t kind) -> fuz
                         Sample s{.x = std::min(end, end * k / points),
                                  .weight = (k == 0 || k == points ? 1 : k % 2 == 1 ? 4 : 2) * end / (3 * points)};
                         for (std::size_t i = 0; i < 3; ++i) {
-                            s.value.at(i) = evaluate_solution(modes->at(i).function, s.x, 0).value().real();
-                            s.slope.at(i) = evaluate_solution(modes->at(i).function, s.x, 1).value().real();
+                            s.value.at(i) = evaluate_solution(modes->at(i).function, s.x, 0).transform([](const auto& u) { return u.real(); }).value_or(std::nan(""));
+                            s.slope.at(i) = evaluate_solution(modes->at(i).function, s.x, 1).transform([](const auto& u) { return u.real(); }).value_or(std::nan(""));
                         }
                         return s;
                     }) |

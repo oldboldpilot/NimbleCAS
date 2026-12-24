@@ -48,7 +48,7 @@ auto random_matrix(Random& r, std::size_t rows, std::size_t cols) -> RealMatrix 
 }
 
 auto mul(const RealMatrix& a, const RealMatrix& b) -> RealMatrix {
-    return lti::multiply(a, b).transform([&](const auto& value) -> RealMatrix { return value; }).value_or(RealMatrix{});
+    return lti::multiply(a, b).value_or(RealMatrix{});
 }
 
 auto plus(const RealMatrix& a, const RealMatrix& b, double f = 1.0) -> RealMatrix {
@@ -58,7 +58,7 @@ auto plus(const RealMatrix& a, const RealMatrix& b, double f = 1.0) -> RealMatri
     return out;
 }
 
-auto tr(const RealMatrix& a) -> RealMatrix { return lti::transpose(a).transform([&](const auto& value) -> RealMatrix { return value; }).value_or(RealMatrix{}); }
+auto tr(const RealMatrix& a) -> RealMatrix { return lti::transpose(a).value_or(RealMatrix{}); }
 
 auto size_of(const RealMatrix& a) -> double {
     double sum = 0.0;

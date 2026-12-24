@@ -61,7 +61,7 @@ auto value(const std::vector<Term>& terms, std::span<const BigRational> at) -> B
         auto product = q(t.c);
         auto e = t.e.begin();
         for (const auto& v : at) {
-            product = product.multiply(v.pow(*e++).value_or(BigRational{}));
+            product = product.multiply(v.pow(*e++).value_or(BigRational::from_int(-987654321)));
         }
         total = total.add(product);
     }
@@ -226,12 +226,11 @@ auto lagrange_solves(const std::vector<std::int64_t>& tail, std::int64_t phi0,
 }
 
 // Any expression, any point and any order.
-auto any_series(std::size_t order) -> fuzz::Domain<BigPowerSeries> {
+auto any_series(std::size_t order) -> fuzz::Domain<std::vector<BigRational>> {
     return {[order, c = fuzz::big_rationals(3)](fuzz::Source& s) {
         std::vector<BigRational> out(1 + s.below(order));
         std::ranges::generate(out, [&] { return s.chance(0.3) ? BigRational{} : c.draw(s); });
-        const auto n = out.size();
-        return BigPowerSeries::from_coeffs(std::move(out), n).value();
+        return out;
     }};
 }
 
@@ -289,7 +288,12 @@ auto main() -> int {
                                                     static_cast<std::size_t>(order));
                   },
                   curves(), system_curves(), origin, orders)
-        .function("lagrange_inversion", lagrange_inversion, series, series)
+        .function("lagrange_inversion",
+                  [](const std::vector<BigRational>& a, const std::vector<BigRational>& b) {
+                      return zip_results(BigPowerSeries::from_coeffs(a, a.size()), BigPowerSeries::from_coeffs(b, b.size()))
+                          .and_then(unpacked([](const BigPowerSeries& x, const BigPowerSeries& y) { return lagrange_inversion(x, y); }));
+                  },
+                  series, series)
         .law("implicit_series_solves", series_solves, polynomials(2), point, point,
              fuzz::integers(1, 9))
         .law("implicit_derivative_matches_series", derivative_matches_series, polynomials(2), point,

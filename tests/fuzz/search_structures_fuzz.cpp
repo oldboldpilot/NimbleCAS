@@ -45,8 +45,7 @@ auto searches(auto search, auto bound) {
 
 // Each step inserts or erases a key; `extra` is asked after it.
 auto sets(auto make, bool sorted, auto extra) {
-    return [=](const Program& program) -> fuzz::Verdict {
-        auto set = make();
+    const auto obeys = [=](auto set, const Program& program) -> fuzz::Verdict {
         std::set<i64> model;
         for (const i64 step : program) {
             const i64 key = step / 2;
@@ -80,6 +79,14 @@ auto sets(auto make, bool sorted, auto extra) {
                          std::ranges::sort(again);
                          return again;
                      }()), "elements");
+    };
+    return [=](const Program& program) -> fuzz::Verdict {
+        auto made = make();
+        if constexpr (requires { made.has_value(); }) {
+            return made.transform([&](const auto& set) { return obeys(set, program); }).value_or(fuzz::Verdict{"no structure of this order"});
+        } else {
+            return obeys(std::move(made), program);
+        }
     };
 }
 const auto kNothing = [](auto&, const auto&, i64) { return fuzz::pass(); };
@@ -653,9 +660,9 @@ auto main() -> int {
         .law("Treap", sets([] { return Treap<i64>{3}; }, true, kNothing), program)
         .law("SkipList", sets([] { return SkipList<i64>{3}; }, true, kNothing), program)
         .law("depth_of_random_structures", depth_of_random_structures, fuzz::integers(1, 400), fuzz::integers(0, 1000000))
-        .law("BTree_3", sets([] { return BTree<i64>::make(3).value(); }, true, kNothing), program)
-        .law("BTree_4", sets([] { return BTree<i64>::make(4).value(); }, true, kNothing), program)
-        .law("BTree_7", sets([] { return BTree<i64>::make(7).value(); }, true,
+        .law("BTree_3", sets([] { return BTree<i64>::make(3); }, true, kNothing), program)
+        .law("BTree_4", sets([] { return BTree<i64>::make(4); }, true, kNothing), program)
+        .law("BTree_7", sets([] { return BTree<i64>::make(7); }, true,
                              [](auto& t, const auto&, i64) { return holds(t.order() == 7 && t.height() < 5, "height"); }), program)
         .law("ChainedHashSet", sets([] { return ChainedHashSet<i64>{}; }, false,
                                     [](auto& t, const auto&, i64) { return holds(t.longest_chain() <= t.size(), "chain"); }), program)

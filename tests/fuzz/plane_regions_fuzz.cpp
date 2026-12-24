@@ -215,7 +215,7 @@ auto region_of(const Cells& c) -> PlaneRegion {
             }
         }
     }
-    return PlaneRegion::make(boxes, FillRule::nonzero).transform([&](const auto& value) -> PlaneRegion { return value; }).value_or(PlaneRegion{});
+    return PlaneRegion::make(boxes, FillRule::nonzero).value_or(PlaneRegion{});
 }
 // The squares that hang together with this one over sides, all full or all empty.
 auto area_at(const Cells& c, const Cell& start) -> Cells {

@@ -30,7 +30,7 @@ auto triangle_of(const Numbers& raw, std::size_t i) -> PlaneTriangle { return {p
 auto flat(const PlaneTriangle& t) -> bool { return turn_of(t[0], t[1], t[2]) == 0; }
 auto side_lines(const PlaneTriangle& t) -> std::array<PlaneLine, 3> { return zip_results(line_through(t[1], t[2]), line_through(t[2], t[0]), line_through(t[0], t[1])).transform(unpacked([&](const auto& first, const auto& second, const auto& third) -> std::array<PlaneLine, 3> { return {first, second, third}; })).value_or(std::array<PlaneLine, 3>{}); }
 auto on(const PlaneLine& l, const PlanePoint& p) -> bool { return side_of_line(l, p) == 0; }
-auto centre(const PlaneTriangle& t, TriangleCentre c) -> PlanePoint { return triangle_centre(t, c).transform([&](const auto& value) -> PlanePoint { return value; }).value_or(PlanePoint{}); }
+auto centre(const PlaneTriangle& t, TriangleCentre c) -> PlanePoint { return triangle_centre(t, c).value_or(PlanePoint{}); }
 constexpr auto kDomain = std::unexpected(MathError::domain_error);
 
 auto construction(i64 a, i64 b, i64 c, i64 d) -> fuzz::Verdict {

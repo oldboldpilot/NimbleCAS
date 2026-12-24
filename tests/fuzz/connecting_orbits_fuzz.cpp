@@ -120,10 +120,7 @@ auto front_speed(double a, std::int64_t k) -> Verdict {
 
 template <class T>
 auto count(const Result<T>& r) -> Result<std::size_t> {
-    if (!r) {
-        return make_error<std::size_t>(r.error());
-    }
-    return std::size_t{1};
+    return r.transform([](const auto&) { return std::size_t{1}; });
 }
 
 }  // namespace

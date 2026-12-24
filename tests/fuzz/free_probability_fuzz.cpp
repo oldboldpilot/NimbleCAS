@@ -101,7 +101,11 @@ auto convolutions(std::uint64_t seed) -> fuzz::Verdict {
         BigRational direct;
         const auto partitions = noncrossing_partitions(i);
         if (!partitions) { return "noncrossing_partitions gives an error"; }
-        std::ranges::for_each(*partitions, [&](const auto& p) { direct = direct.add(over(p, *k).multiply(over(kreweras_complement(p).value(), b))); });
+        for (const auto& p : *partitions) {
+            const auto complement = kreweras_complement(p);
+            if (!complement) { return "kreweras_complement gives an error"; }
+            direct = direct.add(over(p, *k).multiply(over(*complement, b)));
+        }
         if (direct != product->at(i - 1)) {
             return std::format("moment {} of the product", i);
         }

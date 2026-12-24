@@ -393,7 +393,6 @@ auto hilbert_laws(i64 a, i64 b, i64 c, i64 num, i64 pi) -> fuzz::Verdict {
     }
     const u64 p = prime_at(pi);
     const auto h = [&](i64 x, i64 y) { return hilbert_symbol(rat(x), rat(y), p); };
-    const auto g = [&](i64 x, i64 y) { return hilbert_symbol(rat(x), rat(y), prime_at(pi + 1)).value(); };
     const auto h_result = h(a, b);
     const auto h_result_2 = h(b, a);
     if (!h_result || !h_result_2) { return "h gives an error"; }
@@ -411,7 +410,6 @@ auto hilbert_laws(i64 a, i64 b, i64 c, i64 num, i64 pi) -> fuzz::Verdict {
         h(a, 1) != 1 || (a != 1 && h(a, 1 - a) != 1)) {
         return "symmetry, bimultiplicativity or (a,-a) = (a,1-a) = 1";
     }
-    (void)g;
     // The symbol depends on squares only.
     const auto scaled = hilbert_symbol(rat(a * num * num), rat(b), p);
     if (!scaled || *scaled != h(a, b)) {

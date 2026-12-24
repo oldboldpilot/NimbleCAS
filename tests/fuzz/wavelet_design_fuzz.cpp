@@ -34,10 +34,10 @@ auto sizes(std::int64_t hi = 6) -> fuzz::Domain<std::size_t> {
     return fuzz::mixed(count(0, hi), fuzz::Arbitrary<std::size_t>::make(), 0.1);
 }
 auto rat(std::int64_t n, std::int64_t d) -> BigRational {
-    return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value_or(BigRational{});
+    return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value_or(BigRational::from_int(-987654321));
 }
 auto bank(std::size_t order) -> wavelets::FilterBank {
-    return wavelets::daubechies(static_cast<int>(order)).transform([&](const auto& value) -> wavelets::FilterBank { return value; }).value_or(wavelets::FilterBank{});
+    return wavelets::daubechies(static_cast<int>(order)).value_or(wavelets::FilterBank{});
 }
 auto energy(const RV& v) -> double { return std::inner_product(v.begin(), v.end(), v.begin(), 0.0); }
 template <class V>

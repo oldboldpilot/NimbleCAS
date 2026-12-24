@@ -327,7 +327,7 @@ auto variances(const Codes& weights) -> Verdict {
 auto many_events(std::int64_t n, std::int64_t j) -> Verdict {
     ProductEvents e;
     for (std::size_t i = 0; i < static_cast<std::size_t>(n); ++i) {
-        e.probabilities.push_back(BigRational::make(BigInt::from_i64(j), BigInt::from_i64(64)).value_or(BigRational{}));
+        e.probabilities.push_back(BigRational::make(BigInt::from_i64(j), BigInt::from_i64(64)).value_or(BigRational::from_int(-987654321)));
         e.events.push_back({{i}, {}});
     }
     const auto holds = zip_results(janson_bounds(e), BigRational::from_int(2).pow(1074)).transform([](const auto& parts) {

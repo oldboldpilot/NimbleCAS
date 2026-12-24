@@ -45,7 +45,7 @@ auto random_matrix(Random& r, std::size_t rows, std::size_t cols, int sparse = 0
 // Shifted so that every eigenvalue has a real part below -margin.
 auto make_stable(StateSpace s, double margin) -> StateSpace {
     double top = -margin;
-    for (const Complex& z : eigenvalues(s.a).value()) {
+    for (const Complex& z : eigenvalues(s.a).value_or(std::vector<Complex>{std::numeric_limits<double>::infinity()})) {
         top = std::max(top, z.real());
     }
     for (std::size_t i = 0; i < s.a.rows; ++i) {
@@ -59,7 +59,7 @@ auto random_system(Random& r, std::size_t n, std::size_t m, std::size_t p) -> St
     auto b = random_matrix(r, n, m);
     auto c = random_matrix(r, p, n);
     auto d = random_matrix(r, p, m, 2);
-    return make_state_space(std::move(a), std::move(b), std::move(c), std::move(d)).transform([&](const auto& value) -> StateSpace { return value; }).value_or(StateSpace{});
+    return make_state_space(std::move(a), std::move(b), std::move(c), std::move(d)).value_or(StateSpace{});
 }
 
 auto stable_system(Random& r, std::size_t n, std::size_t m, std::size_t p) -> StateSpace {
@@ -700,7 +700,7 @@ struct Integer {
     StateSpace real;
 };
 
-auto integer_system(Random& r) -> Integer {
+auto integer_system(Random& r) -> Result<Integer> {
     const std::size_t n = 1 + r.below(5);
     const std::size_t m = 1 + r.below(2);
     const std::size_t p = 1 + r.below(2);
@@ -727,10 +727,8 @@ auto integer_system(Random& r) -> Integer {
             t.ref(i, j) = static_cast<double>(r.integer(-1, 1));
         }
     }
-    a = lti::multiply(a, t).and_then([&](const auto& value) { return lti::solve(t, value); }).value();
-    b = lti::solve(t, b).value();
-    c = lti::multiply(c, t).value();
-    const auto exact = [](const RealMatrix& v) {
+    const auto turned = zip_results(lti::multiply(a, t).and_then([&](const auto& value) { return lti::solve(t, value); }), lti::solve(t, b), lti::multiply(c, t));
+    const auto exact = [](const RealMatrix& v) -> Result<BigMatrix> {
         if (v.rows == 0 || v.cols == 0) {
             return BigMatrix::zero(v.rows, v.cols);
         }
@@ -740,19 +738,23 @@ auto integer_system(Random& r) -> Integer {
                 rows.at(i).push_back(BigRational::from_int(std::llround(v.at(i, j))));
             }
         }
-        return BigMatrix::from_rows(std::move(rows)).value();
+        return BigMatrix::from_rows(std::move(rows));
     };
     const auto d = lti::zeros(p, m);
-    return make_state_space(a, b, c, d).transform([&](const auto& value) -> Integer { return {.exact = {.a = exact(a), .b = exact(b), .c = exact(c), .d = exact(d)},
-            .real = value}; }).value_or(Integer{});
+    return turned.and_then(unpacked([&](const RealMatrix& at, const RealMatrix& bt, const RealMatrix& ct) {
+        return zip_results(make_state_space(at, bt, ct, d), exact(at), exact(bt), exact(ct), exact(d)).transform(unpacked([](const auto& real, const auto& ae, const auto& be, const auto& ce, const auto& de) {
+            return Integer{.exact = {.a = ae, .b = be, .c = ce, .d = de}, .real = real};
+        }));
+    }));
 }
 
 auto controllability_law(std::int64_t seed) -> Verdict {
     Random r(seed);
     const auto s = integer_system(r);
-    const auto want = controllability_rank(s.exact);
+    if (!s) { return "integer_system gives an error"; }
+    const auto want = controllability_rank(s->exact);
     if (!want) { return "controllability_rank gives an error"; }
-    const auto got = controllability(s.real);
+    const auto got = controllability(s->real);
     return holds(got && got->rank == *want,
                  std::format("rank {} instead of {}", got ? got->rank : 99, *want));
 }
@@ -760,9 +762,10 @@ auto controllability_law(std::int64_t seed) -> Verdict {
 auto observability_law(std::int64_t seed) -> Verdict {
     Random r(seed);
     const auto s = integer_system(r);
-    const auto want = observability_rank(s.exact);
+    if (!s) { return "integer_system gives an error"; }
+    const auto want = observability_rank(s->exact);
     if (!want) { return "observability_rank gives an error"; }
-    const auto got = observability(s.real);
+    const auto got = observability(s->real);
     return holds(got && got->rank == *want,
                  std::format("rank {} instead of {}", got ? got->rank : 99, *want));
 }
@@ -770,14 +773,15 @@ auto observability_law(std::int64_t seed) -> Verdict {
 auto controllability_matrix_law(std::int64_t seed) -> Verdict {
     Random r(seed);
     const auto s = integer_system(r);
-    const auto m = controllability_matrix(s.real);
-    const auto o = observability_matrix(s.real);
+    if (!s) { return "integer_system gives an error"; }
+    const auto m = controllability_matrix(s->real);
+    const auto o = observability_matrix(s->real);
     if (!m || !o) {
         return "refused";
     }
-    const std::size_t n = s.real.a.rows;
-    return zip_results(rank_of(*m, 1e-12), controllability_rank(s.exact)).transform(unpacked([&](const auto& first, const auto& second) -> fuzz::Verdict { return holds(m->rows == n && m->cols == n * s.real.b.cols && o->cols == n &&
-                     o->rows == n * s.real.c.rows &&
+    const std::size_t n = s->real.a.rows;
+    return zip_results(rank_of(*m, 1e-12), controllability_rank(s->exact)).transform(unpacked([&](const auto& first, const auto& second) -> fuzz::Verdict { return holds(m->rows == n && m->cols == n * s->real.b.cols && o->cols == n &&
+                     o->rows == n * s->real.c.rows &&
                      first.rank == second,
                  "shape or rank"); })).value_or(fuzz::Verdict{"rank_of or controllability_rank gives an error"});
 }
@@ -785,7 +789,8 @@ auto controllability_matrix_law(std::int64_t seed) -> Verdict {
 auto observability_matrix_law(std::int64_t seed) -> Verdict {
     Random r(seed);
     const auto s = integer_system(r);
-    return zip_results(observability_matrix(s.real).and_then([&](const auto& value) { return rank_of(value, 1e-12); }), observability_rank(s.exact)).transform(unpacked([&](const auto& first, const auto& second) -> fuzz::Verdict { return holds(first.rank ==
+    if (!s) { return "integer_system gives an error"; }
+    return zip_results(observability_matrix(s->real).and_then([&](const auto& value) { return rank_of(value, 1e-12); }), observability_rank(s->exact)).transform(unpacked([&](const auto& first, const auto& second) -> fuzz::Verdict { return holds(first.rank ==
                      second,
                  "rank"); })).value_or(fuzz::Verdict{"observability_matrix or observability_rank gives an error"});
 }
@@ -793,23 +798,24 @@ auto observability_matrix_law(std::int64_t seed) -> Verdict {
 auto kalman_law(std::int64_t seed) -> Verdict {
     Random r(seed);
     const auto s = integer_system(r);
-    const auto k = kalman_decomposition(s.real);
+    if (!s) { return "integer_system gives an error"; }
+    const auto k = kalman_decomposition(s->real);
     if (!k) {
         return std::format("refused: {}", to_string_view(k.error()));
     }
     const std::size_t c = k->controllable_observable + k->controllable_unobservable;
     const std::size_t o = k->controllable_observable + k->uncontrollable_observable;
-    const auto controllability_rank_result = controllability_rank(s.exact);
+    const auto controllability_rank_result = controllability_rank(s->exact);
     if (!controllability_rank_result) { return "controllability_rank gives an error"; }
     if (c != *controllability_rank_result) {
         return "block sizes";
     }
-    const auto observability_rank_result = observability_rank(s.exact);
+    const auto observability_rank_result = observability_rank(s->exact);
     if (!observability_rank_result) { return "observability_rank gives an error"; }
     if (o != *observability_rank_result) {
         return "block sizes";
     }
-    const auto minimal_realization_result = minimal_realization(s.exact);
+    const auto minimal_realization_result = minimal_realization(s->exact);
     if (!minimal_realization_result) { return "minimal_realization gives an error"; }
     if (k->controllable_observable != minimal_realization_result->a.rows()) {
         return "block sizes";
@@ -820,7 +826,7 @@ auto kalman_law(std::int64_t seed) -> Verdict {
     const std::size_t d = k->uncontrollable_observable;
     const std::size_t n = k->system.a.rows;
     const auto group = [&](std::size_t i) { return i < a ? 0 : i < a + b ? 1 : i < a + b + d ? 2 : 3; };
-    const double small = 1e-7 * std::max(1.0, size_of(s.real.a));
+    const double small = 1e-7 * std::max(1.0, size_of(s->real.a));
     constexpr std::array<std::array<bool, 4>, 4> zero{{{false, true, false, true},
                                                        {false, false, false, false},
                                                        {true, true, false, true},
@@ -832,27 +838,28 @@ auto kalman_law(std::int64_t seed) -> Verdict {
             }
         }
     }
-    return same_response(s.real, k->system);
+    return same_response(s->real, k->system);
 }
 
 auto minimal_realization_law(std::int64_t seed) -> Verdict {
     Random r(seed);
     const auto s = integer_system(r);
-    const auto m = minimal_realization(s.real);
-    const auto e = minimal_realization(s.exact);
+    if (!s) { return "integer_system gives an error"; }
+    const auto m = minimal_realization(s->real);
+    const auto e = minimal_realization(s->exact);
     if (!m || !e) {
         return "refused";
     }
-    if (m->system.a.rows != e->a.rows() || m->removed != s.real.a.rows - e->a.rows()) {
+    if (m->system.a.rows != e->a.rows() || m->removed != s->real.a.rows - e->a.rows()) {
         return std::format("order {} instead of {}", m->system.a.rows, e->a.rows());
     }
-    const auto full = to_transfer(s.exact);
+    const auto full = to_transfer(s->exact);
     const auto less = to_transfer(*e);
     if (!full || !less) { return "to_transfer gives an error"; }
     if (!full->num.multiply(less->den).is_equal(less->num.multiply(full->den))) {
         return "the exact reduction changes the function";
     }
-    return same_response(s.real, m->system);
+    return same_response(s->real, m->system);
 }
 
 auto balance_law(std::int64_t seed) -> Verdict {
@@ -967,7 +974,9 @@ auto zeros_of_system_law(std::int64_t seed) -> Verdict {
         const auto to_transfer_result = to_transfer(*s);
         if (!to_transfer_result) { return "to_transfer gives an error"; }
         const auto g = to_transfer_result->entries.front();
-        const auto full = controllability(*s).value().rank == 3 && observability(*s).value().rank == 3;
+        const auto ranks = zip_results(controllability(*s), observability(*s));
+        if (!ranks) { return "controllability or observability gives an error"; }
+        const auto full = std::get<0>(*ranks).rank == 3 && std::get<1>(*ranks).rank == 3;
         const bool nonzero = std::ranges::any_of(g.num, [](double v) { return std::abs(v) > 1e-9; });
         if (full && nonzero) {
             const auto zeros_result = lti::zeros(g);
@@ -1039,8 +1048,11 @@ auto bode_law(std::int64_t seed) -> Verdict {
     const std::vector<double> ends{w.front(), w.back()};
     const auto coarse = bode(*g, ends);
     if (!coarse) { return "bode gives an error"; }
-    const bool jumps = std::ranges::any_of(poles(*g).value(), [](Complex p) { return std::abs(p.real()) < 1e-3; }) ||
-                       std::ranges::any_of(to_zpk(*g).value().zeros, [](Complex p) { return std::abs(p.real()) < 1e-3; });
+    const auto all_poles = poles(*g);
+    const auto factored = to_zpk(*g);
+    if (!all_poles || !factored) { return "poles or to_zpk gives an error"; }
+    const auto on_axis = [](Complex p) { return std::abs(p.real()) < 1e-3; };
+    const bool jumps = std::ranges::any_of(*all_poles, on_axis) || std::ranges::any_of(factored->zeros, on_axis);
     return holds(jumps || std::abs(coarse->back().phase_deg - b->back().phase_deg) < 1e-6, "unwrapping");
 }
 
@@ -1060,7 +1072,7 @@ auto nichols_law(std::int64_t seed) -> Verdict {
 
 // Roots of den + num for negative feedback, unless one is near the stability boundary.
 auto closed_unstable(const TransferFunction& g) -> std::optional<int> {
-    const auto loop = feedback(g, make_transfer({1.0}, {1.0}, g.dt).value());
+    const auto loop = make_transfer({1.0}, {1.0}, g.dt).and_then([&](const auto& one) { return feedback(g, one); });
     if (!loop) {
         return std::nullopt;
     }
@@ -1549,12 +1561,13 @@ auto peak_by_samples(const StateSpace& s) -> double {
     double best = 0.0;
     double where = 0.0;
     const auto gain = [&](double w) {
-        const auto h = frequency_response(s, w).value();
-        double sum = 0.0;
-        for (const auto& v : h) {
-            sum += std::norm(v);
-        }
-        return std::sqrt(sum);  // one input or one output: the largest singular value
+        return frequency_response(s, w).transform([](const auto& h) {
+            double sum = 0.0;
+            for (const auto& v : h) {
+                sum += std::norm(v);
+            }
+            return std::sqrt(sum);  // one input or one output: the largest singular value
+        }).value_or(std::numeric_limits<double>::infinity());
     };
     for (int i = -1; i <= 1200; ++i) {
         const double w = i < 0 ? 0.0 : std::pow(10.0, -3.0 + i / 200.0);
@@ -1588,9 +1601,11 @@ auto hinf_law(std::int64_t seed) -> Verdict {
     if (!n) {
         return std::format("refused: {}", to_string_view(n.error()));
     }
-    const double sampled = s.dt == 0.0 ? peak_by_samples(s) : peak_by_samples(d2c(s).value());
+    const auto continuous = s.dt == 0.0 ? Result<StateSpace>{s} : d2c(s);
+    if (!continuous) { return "d2c gives an error"; }
+    const double sampled = peak_by_samples(*continuous);
     double direct = 0.0;
-    for (const double v : (s.dt == 0.0 ? s.d : d2c(s).value().d).values) {
+    for (const double v : continuous->d.values) {
         direct = std::hypot(direct, v);
     }
     const double reference = std::max(sampled, direct);
@@ -1683,8 +1698,7 @@ auto difference_norm(const StateSpace& a, StateSpace b) -> Result<double> {
     for (double& v : b.d.values) {
         v = -v;
     }
-    const auto n = hinf_norm(parallel(a, b).value(), 1e-7);
-    return n ? Result<double>{n->norm} : make_error<double>(n.error());
+    return parallel(a, b).and_then([](const auto& both) { return hinf_norm(both, 1e-7); }).transform([](const auto& found) { return found.norm; });
 }
 
 auto reduction_law(std::int64_t seed, int kind) -> Verdict {
@@ -1814,8 +1828,9 @@ auto to_double_law(std::int64_t seed) -> Verdict {
         return "refused";
     }
     const auto s = integer_system(r);
-    const auto x = to_double(s.exact);
-    return holds(x && close(x->a, s.real.a, 0.0) && d->den.size() == static_cast<std::size_t>(g.den.degree() + 1), "copy");
+    if (!s) { return "integer_system gives an error"; }
+    const auto x = to_double(s->exact);
+    return holds(x && close(x->a, s->real.a, 0.0) && d->den.size() == static_cast<std::size_t>(g.den.degree() + 1), "copy");
 }
 
 auto reduce_law(std::int64_t seed) -> Verdict {
@@ -1868,14 +1883,15 @@ auto exact_to_state_space_law(std::int64_t seed) -> Verdict {
 auto exact_to_transfer_law(std::int64_t seed) -> Verdict {
     Random r(seed);
     const auto s = integer_system(r);
-    const auto g = to_transfer(s.exact);
+    if (!s) { return "integer_system gives an error"; }
+    const auto g = to_transfer(s->exact);
     if (!g) {
         return "refused";
     }
     const auto to_double_result = to_double(*g);
     if (!to_double_result) { return "to_double gives an error"; }
     const auto v = evaluate(*to_double_result, {0.137, 2.9});
-    const auto h = lti::frequency_response(s.real, 2.9);
+    const auto h = lti::frequency_response(s->real, 2.9);
     if (!v || !h) {
         return fuzz::skip();
     }
@@ -1888,12 +1904,13 @@ auto exact_to_transfer_law(std::int64_t seed) -> Verdict {
 auto rank_exact_law(std::int64_t seed) -> Verdict {
     Random r(seed);
     const auto s = integer_system(r);
-    const auto c = controllability_rank(s.exact);
+    if (!s) { return "integer_system gives an error"; }
+    const auto c = controllability_rank(s->exact);
     // Invariant under the dual: controllability of (A', C') is observability.
-    const auto transpose_result = s.exact.a.transpose();
-    const auto transpose_result_2 = s.exact.c.transpose();
-    const auto transpose_result_3 = s.exact.b.transpose();
-    const auto transpose_result_4 = s.exact.d.transpose();
+    const auto transpose_result = s->exact.a.transpose();
+    const auto transpose_result_2 = s->exact.c.transpose();
+    const auto transpose_result_3 = s->exact.b.transpose();
+    const auto transpose_result_4 = s->exact.d.transpose();
     if (!transpose_result || !transpose_result_2 || !transpose_result_3 || !transpose_result_4) { return "transpose gives an error"; }
     const ExactStateSpace dual{.a = *transpose_result, .b = *transpose_result_2,
                                .c = *transpose_result_3, .d = *transpose_result_4};
@@ -1987,8 +2004,9 @@ auto table_against_count(std::int64_t seed, bool discrete) -> Verdict {
         changes += last != 0.0 && (last > 0.0) != (*v > 0.0) ? 1 : 0;
         last = *v;
     }
-    const auto want = discrete ? unit_circle_distribution(p).value() : root_distribution(p).value();
-    return holds(changes == want.unstable, std::format("{} sign changes, {} roots outside", changes, want.unstable));
+    const auto want = discrete ? unit_circle_distribution(p) : root_distribution(p);
+    if (!want) { return "the distribution of the roots gives an error"; }
+    return holds(changes == want->unstable, std::format("{} sign changes, {} roots outside", changes, want->unstable));
 }
 
 auto routh_law(std::int64_t seed) -> Verdict { return table_against_count(seed, false); }

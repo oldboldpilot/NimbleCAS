@@ -495,16 +495,16 @@ auto chain_of(const Longs& weights, const Longs& rewards, std::int64_t tenths) -
         rows.emplace_back();
         for (const std::int64_t v : row) {
             rows.back().push_back(
-                BigRational::from_int(v).divide(BigRational::from_int(sum)).value_or(BigRational{}));
+                BigRational::from_int(v).divide(BigRational::from_int(sum)).value_or(BigRational::from_int(-987654321)));
         }
     }
     std::vector<BigRational> reward;
     for (const std::int64_t r : rewards) {
         reward.push_back(BigRational::from_int(r));
     }
-    return {n == 0 ? BigMatrix::zero(0, 0) : BigMatrix::from_rows(std::move(rows)).value(),
+    return {n == 0 ? BigMatrix::zero(0, 0) : BigMatrix::from_rows(std::move(rows)).value_or(BigMatrix{}),
             std::move(reward),
-            BigRational::from_int(tenths).divide(BigRational::from_int(10)).value()};
+            BigRational::from_int(tenths).divide(BigRational::from_int(10)).value_or(BigRational::from_int(-987654321))};
 }
 // The definition: the best ratio over every set of states in which play goes on, by iteration.
 auto gittins_by_sets(const Longs& weights, const Longs& rewards, std::int64_t tenths)

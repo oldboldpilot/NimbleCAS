@@ -40,7 +40,11 @@ auto same(const WideReal& got, const Result<BigFloat>& want, double floor = 0.0)
         const double part = left.to_double();
         scale = i == 0 ? std::max(floor, std::abs(part)) : scale;
         rest -= WideReal{part};
-        left = BigFloat::from_double(part, 700).and_then([&](const auto& value) { return left.subtract(value, 700); }).value();
+        const auto next = BigFloat::from_double(part, 700).and_then([&](const auto& value) { return left.subtract(value, 700); });
+        if (!next) {
+            return false;
+        }
+        left = *next;
     }
     return rest.is_zero() || rest.exponent() < WideReal{scale}.exponent() - 440;
 }

@@ -100,7 +100,8 @@ auto products(std::uint64_t seed) -> fuzz::Verdict {
         if (!total_result) { return "total gives an error"; }
         parts = *total_result;
     }
-    return holds(parts == *f && f->subtract(*g).value() == total(*f, g->scale(q(-1))).value(), "the sum of the parts");
+    const auto difference = f->subtract(*g);
+    return holds(parts == *f && difference && difference == total(*f, g->scale(q(-1))), "the sum of the parts");
 }
 // I_n(f) I_m(g) = sum r! C(n, r) C(m, r) I_(n + m - 2 r)(f contracted with g).
 auto product_formula(std::uint64_t seed) -> fuzz::Verdict {

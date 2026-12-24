@@ -108,7 +108,7 @@ auto symmetries(std::uint64_t seed) -> fuzz::Verdict {
                 }
                 const auto w = make_pde(Expr::symbol(tail.empty() ? "w" : "w_" + tail), letters, "w").and_then([&](const Pde& q) { return pde_residual(q, value); });
                 if (!w) {
-                    return make_error<bool>(w.error());
+                    return w.transform([](const Expr&) { return false; });
                 }
                 values.emplace_back(tail.empty() ? name : std::string{name} + "_" + tail, *w);
             }

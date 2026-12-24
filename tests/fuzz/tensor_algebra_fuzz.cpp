@@ -133,12 +133,12 @@ struct Fields {
         return out;
     }
     [[nodiscard]] auto tensor(const std::vector<std::string>& coords, std::vector<Position> positions,
-                              std::uint64_t which = 0) const -> Tensor {
+                              std::uint64_t which = 0) const -> Result<Tensor> {
         std::size_t count = 1;
         for (std::size_t i = 0; i < positions.size(); ++i) {
             count *= coords.size();
         }
-        return Tensor::make(coords, std::move(positions), list(count, which)).value();
+        return Tensor::make(coords, std::move(positions), list(count, which));
     }
 };
 
@@ -233,7 +233,9 @@ auto first_of(std::initializer_list<fuzz::Verdict> verdicts) -> fuzz::Verdict {
 auto derivative_matches_tensor_module(const Space& s, const Fields& f) -> fuzz::Verdict {
     const Metric g = s.metric();
     const auto v = f.list(s.dim);
-    const auto general = covariant_derivative(f.tensor(s.coords(), {up}), g);
+    const auto tensor_result = f.tensor(s.coords(), {up});
+    if (!tensor_result) { return "tensor gives an error"; }
+    const auto general = covariant_derivative(*tensor_result, g);
     const auto old = covariant_derivative_vector(g, v);
     if (!general || !old) {
         return "refused";
@@ -384,14 +386,15 @@ auto changes() -> fuzz::Domain<Change> {
 
 auto scalars_are_invariant(const Space& s, const Fields& f, const Change& change) -> fuzz::Verdict {
     const Metric g = s.metric();
-    const Tensor v = f.tensor(s.coords(), {up});
-    const Tensor w = f.tensor(s.coords(), {down}, 1);
-    const Tensor t = f.tensor(s.coords(), {up, down}, 2);
+    const auto v = f.tensor(s.coords(), {up});
+    const auto w = f.tensor(s.coords(), {down}, 1);
+    const auto t = f.tensor(s.coords(), {up, down}, 2);
+    if (!v || !w || !t) { return "tensor gives an error"; }
     const CoordinateMap map = change.map(s.dim);
     const auto h = change_coordinates(g, map);
-    const auto v2 = change_coordinates(v, map);
-    const auto w2 = change_coordinates(w, map);
-    const auto t2 = change_coordinates(t, map);
+    const auto v2 = change_coordinates(*v, map);
+    const auto w2 = change_coordinates(*w, map);
+    const auto t2 = change_coordinates(*t, map);
     if (!h || !v2 || !w2 || !t2) {
         return "change refused";
     }
@@ -414,7 +417,7 @@ auto scalars_are_invariant(const Space& s, const Fields& f, const Change& change
         return std::vector<Expr>{norm->components().front(), pair->components().front(),
                                  trace->components().front(), *k};
     };
-    const auto before = invariants(g, v, w, t);
+    const auto before = invariants(g, *v, *w, *t);
     const auto after = invariants(*h, *v2, *w2, *t2);
     if (!before || !after) {
         return "invariants refused";
@@ -426,37 +429,39 @@ auto scalars_are_invariant(const Space& s, const Fields& f, const Change& change
 
 auto raising_and_lowering(const Space& s, const Fields& f) -> fuzz::Verdict {
     const Metric g = s.metric();
-    const Tensor v = f.tensor(s.coords(), {up});
-    const Tensor w = f.tensor(s.coords(), {down}, 1);
-    const Tensor t = f.tensor(s.coords(), {down, down}, 2);
-    const auto low = lower_index(v, g, 0);
-    const auto high = raise_index(w, g, 0);
-    const auto once = raise_index(t, g, 1);
+    const auto v = f.tensor(s.coords(), {up});
+    const auto w = f.tensor(s.coords(), {down}, 1);
+    const auto t = f.tensor(s.coords(), {down, down}, 2);
+    if (!v || !w || !t) { return "tensor gives an error"; }
+    const auto low = lower_index(*v, g, 0);
+    const auto high = raise_index(*w, g, 0);
+    const auto once = raise_index(*t, g, 1);
     if (!low || !high || !once) {
         return "refused";
     }
-    return zip_results(outer(v, w), outer(*high, *low)).transform(unpacked([&](const auto& first, const auto& second) -> fuzz::Verdict { return first_of({same(contract(first, 0, 1), contract(second, 0, 1), s.at(),
+    return zip_results(outer(*v, *w), outer(*high, *low)).transform(unpacked([&](const auto& first, const auto& second) -> fuzz::Verdict { return first_of({same(contract(first, 0, 1), contract(second, 0, 1), s.at(),
                           "v^a w_a"),
-                     same(raise_index(*low, g, 0), v, s.at(), "raise lower"),
-                     same(lower_index(*once, g, 1), t, s.at(), "lower raise")}); })).value_or(fuzz::Verdict{"outer gives an error"});
+                     same(raise_index(*low, g, 0), *v, s.at(), "raise lower"),
+                     same(lower_index(*once, g, 1), *t, s.at(), "lower raise")}); })).value_or(fuzz::Verdict{"outer gives an error"});
 }
 
 auto algebra_identities(const Space& s, const Fields& f, const std::vector<Position>& p)
     -> fuzz::Verdict {
-    const Tensor a = f.tensor(s.coords(), p);
-    const Tensor b = f.tensor(s.coords(), p, 1);
-    const Tensor c = f.tensor(s.coords(), {down, down}, 2);
+    const auto a = f.tensor(s.coords(), p);
+    const auto b = f.tensor(s.coords(), p, 1);
+    const auto c = f.tensor(s.coords(), {down, down}, 2);
+    if (!a || !b || !c) { return "tensor gives an error"; }
     const std::vector<std::size_t> both{0, 1};
-    const auto half = symmetrize(c, both);
-    const auto other = antisymmetrize(c, both);
+    const auto half = symmetrize(*c, both);
+    const auto other = antisymmetrize(*c, both);
     if (!half || !other) {
         return "refused";
     }
     const Expr two = num(2);
-    return first_of({same(add(a, b), add(b, a), s.at(), "a + b"),
-                     same(subtract(*add(a, b), b), a, s.at(), "a + b - b"),
-                     same(scale(a, two), add(a, a), s.at(), "2 a"),
-                     same(add(*half, *other), c, s.at(), "sym + antisym"),
+    return first_of({same(add(*a, *b), add(*b, *a), s.at(), "a + b"),
+                     same(subtract(*add(*a, *b), *b), *a, s.at(), "a + b - b"),
+                     same(scale(*a, two), add(*a, *a), s.at(), "2 a"),
+                     same(add(*half, *other), *c, s.at(), "sym + antisym"),
                      same(symmetrize(*half, both), *half, s.at(), "sym is a projection"),
                      vanishes(symmetrize(*other, both), s.at(), 0.0, "sym antisym")});
 }
@@ -500,8 +505,9 @@ auto epsilon_identity(const Space& s) -> fuzz::Verdict {
 auto lie_laws(const Space& s, const Fields& f) -> fuzz::Verdict {
     const Metric g = s.metric();
     const auto x = f.list(s.dim, 7);
-    const Tensor v = f.tensor(s.coords(), {up});
-    const Tensor w = f.tensor(s.coords(), {down}, 1);
+    const auto v = f.tensor(s.coords(), {up});
+    const auto w = f.tensor(s.coords(), {down}, 1);
+    if (!v || !w) { return "tensor gives an error"; }
     const auto make_result = Tensor::make(s.coords(), {up}, x);
     if (!make_result) { return "make gives an error"; }
     const auto low = lower_index(*make_result, g, 0);
@@ -511,15 +517,15 @@ auto lie_laws(const Space& s, const Fields& f) -> fuzz::Verdict {
     const auto gradient = covariant_derivative(*low, g);
     const std::vector<std::size_t> both{0, 1};
     const auto twice = gradient ? scale(*symmetrize(*gradient, both), num(2)) : gradient;
-    const auto dv = lie_derivative(v, x);
-    const auto dw = lie_derivative(w, x);
-    const auto outer_result = outer(v, w);
+    const auto dv = lie_derivative(*v, x);
+    const auto dw = lie_derivative(*w, x);
+    const auto outer_result = outer(*v, *w);
     if (!outer_result) { return "outer gives an error"; }
     const auto dvw = lie_derivative(*outer_result, x);
     if (!dv || !dw || !dvw) {
         return "refused";
     }
-    return zip_results(outer(*dv, w), outer(v, *dw), outer(v, w).and_then([&](const auto& value) { return contract(value, 0, 1); })).transform(unpacked([&](const auto& first, const auto& second, const auto& third) -> fuzz::Verdict { return first_of({same(killing_residual(g, x), twice, s.at(), "L_X g = 2 sym nabla X"),
+    return zip_results(outer(*dv, *w), outer(*v, *dw), outer(*v, *w).and_then([&](const auto& value) { return contract(value, 0, 1); })).transform(unpacked([&](const auto& first, const auto& second, const auto& third) -> fuzz::Verdict { return first_of({same(killing_residual(g, x), twice, s.at(), "L_X g = 2 sym nabla X"),
                      same(dvw, add(first, second), s.at(), "Leibniz"),
                      same(contract(*dvw, 0, 1), lie_derivative(third, x),
                           s.at(), "commutes with contraction")}); })).value_or(fuzz::Verdict{"outer gives an error"});
@@ -679,17 +685,18 @@ auto relations_are_exact(std::uint64_t pair, std::int64_t c1, std::int64_t c2, s
 // Any index list and any indices: a value or an error, never a wrong component.
 auto indexing(const Space& s, const std::vector<std::uint64_t>& index) -> fuzz::Verdict {
     const auto t = Fields{s.family}.tensor(s.coords(), {up, down});
+    if (!t) { return "tensor gives an error"; }
     const std::vector<std::size_t> i(index.begin(), index.end());
-    const auto got = t.at(i);
-    const bool inside = i.size() == t.rank() &&
-                        std::ranges::all_of(i, [&](std::size_t k) { return k < t.dimension(); });
+    const auto got = t->at(i);
+    const bool inside = i.size() == t->rank() &&
+                        std::ranges::all_of(i, [&](std::size_t k) { return k < t->dimension(); });
     if (got.has_value() != inside) {
         return std::string{"wrong refusal"};
     }
-    if (inside && !(*got == t.components().at(i.front() * s.dim + i.back()))) {
+    if (inside && !(*got == t->components().at(i.front() * s.dim + i.back()))) {
         return std::string{"wrong component"};
     }
-    return t.coords() == s.coords() && t.positions().size() == 2 ? fuzz::pass()
+    return t->coords() == s.coords() && t->positions().size() == 2 ? fuzz::pass()
                                                                  : fuzz::Verdict{"shape"};
 }
 
@@ -744,49 +751,49 @@ auto main() -> int {
             .law("at rank dimension coords positions components", indexing, space, index)
             .function("add",
                       [](const Fields& f, const std::vector<Position>& p, const std::vector<Position>& q) {
-                          return add(f.tensor({"x", "y"}, p), f.tensor({"x", "y"}, q));
+                          return zip_results(f.tensor({"x", "y"}, p), f.tensor({"x", "y"}, q)).and_then(unpacked([](const Tensor& x, const Tensor& y) { return add(x, y); }));
                       },
                       fields(), shape, shape)
             .function("subtract",
                       [](const Fields& f, const std::vector<Position>& p, const std::vector<Position>& q) {
-                          return subtract(f.tensor({"x", "y"}, p), f.tensor({"x", "y"}, q));
+                          return zip_results(f.tensor({"x", "y"}, p), f.tensor({"x", "y"}, q)).and_then(unpacked([](const Tensor& x, const Tensor& y) { return subtract(x, y); }));
                       },
                       fields(), shape, shape)
             .function("scale",
                       [](const Fields& f, const std::vector<Position>& p, const Expr& e) {
-                          return scale(f.tensor({"x", "y"}, p), e);
+                          return f.tensor({"x", "y"}, p).and_then([&](const Tensor& x) { return scale(x, e); });
                       },
                       fields(), shape, expr)
             .function("outer",
                       [](const Fields& f, const std::vector<Position>& p, const std::vector<Position>& q) {
-                          return outer(f.tensor({"x", "y"}, p), f.tensor({"x", "y"}, q));
+                          return zip_results(f.tensor({"x", "y"}, p), f.tensor({"x", "y"}, q)).and_then(unpacked([](const Tensor& x, const Tensor& y) { return outer(x, y); }));
                       },
                       fields(), shape, shape)
             .function("contract",
                       [](const Fields& f, const std::vector<Position>& p, std::size_t i, std::size_t j) {
-                          return contract(f.tensor({"x", "y"}, p), i, j);
+                          return f.tensor({"x", "y"}, p).and_then([&](const Tensor& x) { return contract(x, i, j); });
                       },
                       fields(), shape, slot, slot)
             .function("symmetrize",
                       [](const Fields& f, const std::vector<Position>& p,
                          const std::vector<std::size_t>& i) {
-                          return symmetrize(f.tensor({"x", "y"}, p), i);
+                          return f.tensor({"x", "y"}, p).and_then([&](const Tensor& x) { return symmetrize(x, i); });
                       },
                       fields(), shape, slots)
             .function("antisymmetrize",
                       [](const Fields& f, const std::vector<Position>& p,
                          const std::vector<std::size_t>& i) {
-                          return antisymmetrize(f.tensor({"x", "y"}, p), i);
+                          return f.tensor({"x", "y"}, p).and_then([&](const Tensor& x) { return antisymmetrize(x, i); });
                       },
                       fields(), shape, slots)
             .function("raise_index",
                       [](const Space& s, const std::vector<Position>& p, std::size_t i) {
-                          return raise_index(Fields{s.family}.tensor(s.coords(), p), s.metric(), i);
+                          return Fields{s.family}.tensor(s.coords(), p).and_then([&](const Tensor& x) { return raise_index(x, s.metric(), i); });
                       },
                       space2, shape, slot)
             .function("lower_index",
                       [](const Space& s, const std::vector<Position>& p, std::size_t i) {
-                          return lower_index(Fields{s.family}.tensor(s.coords(), p), s.metric(), i);
+                          return Fields{s.family}.tensor(s.coords(), p).and_then([&](const Tensor& x) { return lower_index(x, s.metric(), i); });
                       },
                       space2, shape, slot)
             .function("metric_tensor", [](const Space& s) { return metric_tensor(s.metric()); }, space)
@@ -819,12 +826,12 @@ auto main() -> int {
                       [](const Space& s) { return kretschmann_scalar(s.metric()); }, space2)
             .function("covariant_derivative",
                       [](const Space& s, const Fields& f, const std::vector<Position>& p) {
-                          return covariant_derivative(f.tensor(s.coords(), p), s.metric());
+                          return f.tensor(s.coords(), p).and_then([&](const Tensor& x) { return covariant_derivative(x, s.metric()); });
                       },
                       space2, fields(), shape)
             .function("lie_derivative",
                       [](const Fields& f, const std::vector<Position>& p, const std::vector<Expr>& x) {
-                          return lie_derivative(f.tensor({"x", "y"}, p), x);
+                          return f.tensor({"x", "y"}, p).and_then([&](const Tensor& field) { return lie_derivative(field, x); });
                       },
                       fields(), shape, exprs)
             .function("killing_residual",
@@ -844,7 +851,7 @@ auto main() -> int {
                       space2, exprs, exprs)
             .function("change_coordinates",
                       [](const Space& s, const Fields& f, const Change& c) {
-                          return change_coordinates(f.tensor(s.coords(), {down}), c.map(2));
+                          return f.tensor(s.coords(), {down}).and_then([&](const Tensor& x) { return change_coordinates(x, c.map(2)); });
                       },
                       space, fields(), changes())
             .law("covariant derivative matches nimblecas.tensor", derivative_matches_tensor_module,

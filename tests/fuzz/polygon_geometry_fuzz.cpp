@@ -152,7 +152,7 @@ auto winding(const Numbers& raw, i64 x, i64 y) -> fuzz::Verdict {
 auto triangle_integral(const Points& t, const auto& f) -> RootSum {
     return polygon_area(t).transform([&](const RootSum& area) -> RootSum {
         return (f(midpoint(t[0], t[1])) + f(midpoint(t[1], t[2])) + f(midpoint(t[2], t[0]))) * area.scale(q(1, 3));
-    }).value_or(RootSum{});
+    }).value_or(RootSum::from_int(-987654321));
 }
 auto moments(const Numbers& raw, i64 a, i64 b, i64 m, i64 n) -> fuzz::Verdict {
     const Grid grid = star_of(raw);

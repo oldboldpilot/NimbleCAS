@@ -804,14 +804,8 @@ template <class F>
 auto answers(F& factory) {
     return [&factory](const auto&... args) -> Result<std::vector<double>> {
         return factory(args...).and_then([](const Distribution& d) -> Result<std::vector<double>> {
-            std::vector<double> out;
-            for (const auto& v : {d.quantile(0.3), d.survival_quantile(1e-9), d.cdf(0.7), d.survival(2.0), d.density(1.5)}) {
-                if (!v) {
-                    return std::unexpected(v.error());
-                }
-                out.push_back(*v);
-            }
-            return out;
+            const std::array values{d.quantile(0.3), d.survival_quantile(1e-9), d.cdf(0.7), d.survival(2.0), d.density(1.5)};
+            return try_transform(values, [](const auto& v) { return v; });
         });
     };
 }

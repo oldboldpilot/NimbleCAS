@@ -194,11 +194,9 @@ auto length_at_origin(const MvPoly& f, const MvPoly& g, std::size_t n) -> Result
     for (std::size_t i = 0; i <= n; ++i) {
         ideal.push_back(MvPoly::variable("x", i) * MvPoly::variable("y", n - i));
     }
-    const auto basis = quotient_basis(ideal, {"x", "y"}, Limits{300'000});
-    if (!basis) {
-        return make_error<std::size_t>(basis.error());
-    }
-    return basis->size();
+    return quotient_basis(ideal, {"x", "y"}, Limits{300'000}).and_then([&](const auto& basis) -> Result<std::size_t> {
+        return basis.size();
+    });
 }
 
 auto check_intersection(const Numbers& u, const Numbers& v, std::int64_t a, std::int64_t b)

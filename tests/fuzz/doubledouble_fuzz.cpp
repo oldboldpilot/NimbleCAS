@@ -18,9 +18,9 @@ namespace {
 // Wide enough that the sum of any two doubles is exact.
 constexpr std::int64_t kWide = 2400;
 
-[[nodiscard]] auto big(double d) -> BigFloat { return BigFloat::from_double(d, kWide).value(); }
-[[nodiscard]] auto big(const DoubleDouble& x) -> BigFloat {
-    return big(x.hi).add(big(x.lo), kWide).value();
+[[nodiscard]] auto big(double d) -> Result<BigFloat> { return BigFloat::from_double(d, kWide); }
+[[nodiscard]] auto big(const DoubleDouble& x) -> Result<BigFloat> {
+    return zip_results(big(x.hi), big(x.lo)).and_then(unpacked([](const BigFloat& high, const BigFloat& low) { return high.add(low, kWide); }));
 }
 // (got - want) / want as a double; |got| when want is zero.
 [[nodiscard]] auto off(const BigFloat& got, const BigFloat& want) -> double {
@@ -33,18 +33,28 @@ constexpr std::int64_t kWide = 2400;
 }
 
 auto transforms(double a, double b) -> fuzz::Verdict {
-    const auto add_result = big(a).add(big(b), kWide);
+    const auto big_result = big(a);
+    const auto big_result_2 = big(b);
+    if (!big_result || !big_result_2) { return "big gives an error"; }
+    const auto add_result = big_result->add(*big_result_2, kWide);
     if (!add_result) { return "add gives an error"; }
-    if (!(off(big(two_sum(a, b)), *add_result) == 0.0)) {
+    const auto big_result_3 = big(two_sum(a, b));
+    if (!big_result_3) { return "big gives an error"; }
+    if (!(off(*big_result_3, *add_result) == 0.0)) {
         return "two_sum is not exact";
     }
     const bool ordered = std::abs(a) >= std::abs(b);
     if (ordered && !(quick_two_sum(a, b) == two_sum(a, b))) {
         return "quick_two_sum differs from two_sum";
     }
-    const auto multiply_result = big(a).multiply(big(b), kWide);
+    const auto big_result_4 = big(a);
+    const auto big_result_5 = big(b);
+    if (!big_result_4 || !big_result_5) { return "big gives an error"; }
+    const auto multiply_result = big_result_4->multiply(*big_result_5, kWide);
     if (!multiply_result) { return "multiply gives an error"; }
-    if (!(off(big(two_prod(a, b)), *multiply_result) == 0.0)) {
+    const auto big_result_6 = big(two_prod(a, b));
+    if (!big_result_6) { return "big gives an error"; }
+    if (!(off(*big_result_6, *multiply_result) == 0.0)) {
         return "two_prod is not exact";
     }
     return fuzz::pass();
@@ -53,31 +63,40 @@ auto transforms(double a, double b) -> fuzz::Verdict {
 auto field(double a, double a2, double b, double b2) -> fuzz::Verdict {
     const DoubleDouble x = two_sum(a, a * 1e-17 * a2);
     const DoubleDouble y = two_sum(b, b * 1e-17 * b2);
-    const BigFloat u = big(x);
-    const BigFloat v = big(y);
+    const auto u = big(x);
+    const auto v = big(y);
+    if (!u || !v) { return "big gives an error"; }
     constexpr double eps = 1e-30;
-    const auto add_result = u.add(v, kWide);
+    const auto add_result = u->add(*v, kWide);
     if (!add_result) { return "add gives an error"; }
-    if (off(big(x.add(y)), *add_result) > eps) {
+    const auto big_result = big(x.add(y));
+    if (!big_result) { return "big gives an error"; }
+    if (off(*big_result, *add_result) > eps) {
         return "sum, difference or product";
     }
-    const auto subtract_result = u.subtract(v, kWide);
+    const auto subtract_result = u->subtract(*v, kWide);
     if (!subtract_result) { return "subtract gives an error"; }
-    if (off(big(x.subtract(y)), *subtract_result) > eps) {
+    const auto big_result_2 = big(x.subtract(y));
+    if (!big_result_2) { return "big gives an error"; }
+    if (off(*big_result_2, *subtract_result) > eps) {
         return "sum, difference or product";
     }
-    const auto multiply_result = u.multiply(v, kWide);
+    const auto multiply_result = u->multiply(*v, kWide);
     if (!multiply_result) { return "multiply gives an error"; }
-    if (off(big(x.multiply(y)), *multiply_result) > eps) {
+    const auto big_result_3 = big(x.multiply(y));
+    if (!big_result_3) { return "big gives an error"; }
+    if (off(*big_result_3, *multiply_result) > eps) {
         return "sum, difference or product";
     }
     const auto q = x.divide(y);
     if (!q) {
         return "quotient";
     }
-    const auto multiply_result_2 = big(*q).multiply(v, kWide);
+    const auto big_result_4 = big(*q);
+    if (!big_result_4) { return "big gives an error"; }
+    const auto multiply_result_2 = big_result_4->multiply(*v, kWide);
     if (!multiply_result_2) { return "multiply gives an error"; }
-    if (off(*multiply_result_2, u) > eps) {
+    if (off(*multiply_result_2, *u) > eps) {
         return "quotient";
     }
     const DoubleDouble positive = a < 0 ? x.negate() : x;
@@ -85,9 +104,13 @@ auto field(double a, double a2, double b, double b2) -> fuzz::Verdict {
     if (!root) {
         return "square root";
     }
-    const auto multiply_result_3 = big(*root).multiply(big(*root), kWide);
+    const auto big_result_5 = big(*root);
+    if (!big_result_5) { return "big gives an error"; }
+    const auto multiply_result_3 = big_result_5->multiply(*big_result_5, kWide);
     if (!multiply_result_3) { return "multiply gives an error"; }
-    if (off(*multiply_result_3, big(positive)) > eps) {
+    const auto big_result_6 = big(positive);
+    if (!big_result_6) { return "big gives an error"; }
+    if (off(*multiply_result_3, *big_result_6) > eps) {
         return "square root";
     }
     return fuzz::pass();
@@ -100,7 +123,12 @@ auto printed(double a, double a2) -> fuzz::Verdict {
     const auto back = BigFloat::from_string(text, 400);
     // Below 1e-290 the low part is subnormal and holds fewer digits.
     const double allowed = std::abs(a) > 1e-290 ? 1e-28 : std::abs(a) > 1e-305 ? 1e-14 : 0.3;
-    if (!back || off(*back, big(x)) > allowed) {
+    if (!back) {
+        return std::format("{} for {:.17g}", text, a);
+    }
+    const auto big_result = big(x);
+    if (!big_result) { return "big gives an error"; }
+    if (off(*back, *big_result) > allowed) {
         return std::format("{} for {:.17g}", text, a);
     }
     return fuzz::pass();
@@ -117,32 +145,53 @@ auto kernels(const std::vector<double>& a, const std::vector<double>& b, double 
         bits(dd_poly_eval(a, x)) != bits(dd_poly_eval_scalar(a, x))) {
         return "the batched kernel differs from the scalar one";
     }
-    BigFloat sum = big(0.0);
-    BigFloat dot = big(0.0);
-    BigFloat poly = big(0.0);
-    BigFloat power = big(1.0);
+    auto sum = big(0.0);
+    auto dot = big(0.0);
+    auto poly = big(0.0);
+    auto power = big(1.0);
+    if (!sum || !dot || !poly || !power) { return "big gives an error"; }
     for (std::size_t i = 0; i < a.size(); ++i) {
-        const auto add_result = sum.add(big(a.at(i)), kWide);
+        const auto big_result = big(a.at(i));
+        if (!big_result) { return "big gives an error"; }
+        const auto add_result = sum->add(*big_result, kWide);
         if (!add_result) { return "add gives an error"; }
-        sum = *add_result;
+        *sum = *add_result;
         if (i < b.size()) {
-            const auto multiply_result = big(a.at(i)).multiply(big(b.at(i)), kWide).and_then([&](const auto& value) { return dot.add(value, kWide); });
+            const auto big_result_2 = big(a.at(i));
+            const auto big_result_3 = big(b.at(i));
+            if (!big_result_2 || !big_result_3) { return "big gives an error"; }
+            const auto multiply_result = big_result_2->multiply(*big_result_3, kWide).and_then([&](const auto& value) { return dot->add(value, kWide); });
             if (!multiply_result) { return "multiply gives an error"; }
-            dot = *multiply_result;
+            *dot = *multiply_result;
         }
-        const auto multiply_result_2 = big(a.at(i)).multiply(power, kWide).and_then([&](const auto& value) { return poly.add(value, kWide); });
+        const auto big_result_4 = big(a.at(i));
+        if (!big_result_4) { return "big gives an error"; }
+        const auto multiply_result_2 = big_result_4->multiply(*power, kWide).and_then([&](const auto& value) { return poly->add(value, kWide); });
         if (!multiply_result_2) { return "multiply gives an error"; }
-        poly = *multiply_result_2;
-        const auto multiply_result_3 = power.multiply(big(x), kWide);
+        *poly = *multiply_result_2;
+        const auto big_result_5 = big(x);
+        if (!big_result_5) { return "big gives an error"; }
+        const auto multiply_result_3 = power->multiply(*big_result_5, kWide);
         if (!multiply_result_3) { return "multiply gives an error"; }
-        power = *multiply_result_3;
+        *power = *multiply_result_3;
     }
     // Small integers and halves: every partial sum fits in 106 bits.
-    if (off(big(dd_sum(a)), sum) > 1e-30 || off(big(dd_dot(a, b)), dot) > 1e-30) {
+    const auto big_result_6 = big(dd_sum(a));
+    if (!big_result_6) { return "big gives an error"; }
+    if (off(*big_result_6, *sum) > 1e-30) {
         return "sum or dot product";
     }
-    if (a.size() <= 8 && off(big(dd_poly_eval(a, x)), poly) > 1e-27) {
-        return "polynomial value";
+    const auto big_result_7 = big(dd_dot(a, b));
+    if (!big_result_7) { return "big gives an error"; }
+    if (off(*big_result_7, *dot) > 1e-30) {
+        return "sum or dot product";
+    }
+    if (a.size() <= 8) {
+        const auto big_result_8 = big(dd_poly_eval(a, x));
+        if (!big_result_8) { return "big gives an error"; }
+        if (off(*big_result_8, *poly) > 1e-27) {
+            return "polynomial value";
+        }
     }
     return fuzz::pass();
 }

@@ -35,20 +35,18 @@ constexpr std::array<Shape, 16> kShapes{{{2, 1}, {2, 2}, {2, 3}, {2, 4}, {3, 1},
 constexpr i64 kSmall = 12;
 
 auto field(i64 k) -> const Field& {
-    static const std::vector<Field> all = std::ranges::to<std::vector<Field>>(
-        kShapes | std::views::transform(
-                      [](const Shape& s) { return Field::extension(s.p, s.n).value(); }));
+    static const std::vector<Field> all = try_transform(kShapes, [](const Shape& s) { return Field::extension(s.p, s.n); }).value_or(std::vector<Field>{});  // at() fails for a missing one
     return all.at(static_cast<std::size_t>(k));
 }
 auto size_of(const Field& f) -> i64 { return std::stoll(f.order().to_string()); }
 // Spreads a pick over the whole field.
 auto element(const Field& f, i64 pick) -> Element {
     const BigInt spread = big(pick).pow(5).add(big(pick));
-    return spread.mod(f.order()).and_then([&](const auto& value) { return f.from_index(value); }).transform([&](const auto& got) -> Element { return got; }).value_or(Element{});
+    return spread.mod(f.order()).and_then([&](const auto& value) { return f.from_index(value); }).value_or(Element{});
 }
 // In a small field the pick is the index, so that 0 and 1 come up.
 auto small_element(const Field& f, i64 pick) -> Element {
-    return f.from_index(big(pick % size_of(f))).transform([&](const auto& value) -> Element { return value; }).value_or(Element{});
+    return f.from_index(big(pick % size_of(f))).value_or(Element{});
 }
 auto everything(const Field& f) -> std::vector<Element> {
     std::vector<Element> out;
@@ -320,7 +318,7 @@ auto polynomial(const PolynomialRing& r, const Picks& picks) -> FieldPoly {
     for (const i64 pick : picks) {
         f.push_back(small_element(r.field(), pick));
     }
-    return r.make(std::move(f)).transform([&](const auto& value) -> FieldPoly { return value; }).value_or(FieldPoly{});
+    return r.make(std::move(f)).value_or(FieldPoly{});
 }
 
 auto ring_laws(i64 k, const Picks& a, const Picks& b, i64 x) -> fuzz::Verdict {
