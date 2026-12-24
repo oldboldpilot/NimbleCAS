@@ -55,7 +55,8 @@ struct Drawn {
 auto drawn(double x, std::int64_t k, double t) -> Drawn {
     const Ball middle = balls::from_double(x);
     const balls::Radius r = k > 200 ? balls::Radius{} : balls::power_of_two((middle.exact_zero() ? 0 : middle.top()) - k);
-    return {balls::widened(middle, r), kExact.add(middle, kExact.multiply(balls::from_double(t), exact_ball(r)))};
+    // Without a radius the point is the middle, with the sign of a zero.
+    return {balls::widened(middle, r), r.is_zero() ? middle : kExact.add(middle, kExact.multiply(balls::from_double(t), exact_ball(r)))};
 }
 
 auto encloses(std::int64_t which, double x, std::int64_t kx, double tx, double y, std::int64_t ky, double ty, std::int64_t bits) -> fuzz::Verdict {
@@ -145,6 +146,52 @@ auto rounds_both_ends(double x, double tail, std::int64_t k, std::int64_t prec) 
     return holds(result == below && result == above, "not what the ends round to");
 }
 
+auto equal(const Ball& a, const Ball& b) -> bool { return a.usable() && b.usable() && a.r.is_zero() && b.r.is_zero() && kExact.subtract(a, b).exact_zero(); }
+
+// Making and changing balls is exact.
+auto exact_parts(double x, std::int64_t n, std::int64_t k) -> fuzz::Verdict {
+    const Ball a = balls::from_double(x);
+    const Ball size = balls::magnitude(a);
+    if (!equal(balls::whole(n), balls::from_double(static_cast<double>(n))) || !equal(balls::whole(n), balls::whole(BigInt::from_i64(n)))) {
+        return "an integer";
+    }
+    if (!equal(size, balls::from_double(std::abs(x))) || size.negative() || a.negative() != std::signbit(x)) {
+        return "the magnitude and the sign";
+    }
+    const Ball again = balls::with_sign(size, a.negative());
+    if (!equal(again, a) || again.negative() != a.negative()) {
+        return "the sign and the magnitude do not make the number";
+    }
+    if (!equal(balls::scaled(a, k), kExact.multiply(a, exact_ball(balls::power_of_two(k)))) || !equal(kExact.square(a), kExact.multiply(a, a))) {
+        return "a power of two or a square";
+    }
+    const auto big = BigFloat::from_double(x, 53);
+    if (!big.transform([&](const BigFloat& v) { return equal(balls::from_bigfloat(v), a); }).value_or(false)) {
+        return "from a BigFloat";
+    }
+    return holds(balls::to_bigfloat(a).transform([&](const balls::Bounded& b) { return b.middle.to_double() == x && b.radius.is_zero(); }).value_or(false), "to a BigFloat");
+}
+// The sign is certain when the radius is smaller than the number, up to a rounding of the bounds.
+auto certain_signs(double x, std::int64_t k) -> fuzz::Verdict {
+    const Ball a = balls::widened(balls::from_double(x), balls::power_of_two(k));
+    const double r = std::ldexp(1.0, static_cast<int>(k));
+    return holds(a.has_sign() ? std::abs(x) > r : std::abs(x) <= r * (1.0 + 0x1p-20) + std::abs(x) * 0x1p-20, "the sign");
+}
+auto failures_go_on(std::int64_t which, std::int64_t code, double y) -> fuzz::Verdict {
+    const auto error = static_cast<MathError>(code);
+    const Ball bad = balls::fails(error);
+    return holds(value(name_of(which), bad, balls::from_double(y), 60).failure == error && !bad.usable() && !bad.has_sign(), std::format("{}: another failure", name_of(which)));
+}
+auto constants(std::int64_t bits) -> fuzz::Verdict {
+    const Arithmetic a{bits};
+    const Arithmetic more{bits + 40};
+    const Ball half_turn = a.sincos(a.pi()).sin;
+    if (half_turn.has_sign() || half_turn.r.top() > 8 - bits || apart(a.pi(), more.pi())) {
+        return "pi";
+    }
+    return holds(!apart(a.exp(a.ln2()), balls::whole(2)) && !apart(a.ln2(), more.log(balls::whole(2))), "ln 2");
+}
+
 auto image(std::int64_t which, double x, double y, std::int64_t bits) -> Result<double> {
     return balls::to_bigfloat(value(name_of(which), balls::from_double(x), balls::from_double(y), bits)).and_then([](const balls::Bounded& b) -> Result<double> {
         const double v = b.middle.to_double();
@@ -160,9 +207,19 @@ auto main() -> int {
     const auto widths = fuzz::mixed(fuzz::integers(0, 12), fuzz::integers(13, 260), 0.5);
     const auto places = fuzz::reals(-1.0, 1.0);
     return fuzz::Suite("fuzz: nimblecas.big_ball", 3000)
-        .function("the functions at any two doubles", image, functions, fuzz::any_real(), fuzz::any_real(), fuzz::integers(-5, 300))
+        .function("to_bigfloat", image, functions, fuzz::any_real(), fuzz::any_real(), fuzz::integers(-5, 300))
         .law("a ball holds the values of its numbers", encloses, functions, numbers, widths, places, numbers, widths, places, fuzz::integers(8, 200))
         .law("agrees with widefloat", agrees_with_widefloat, functions, numbers, numbers)
-        .law("a decision holds for both ends", rounds_both_ends, numbers, fuzz::magnitudes(-40.0, -3.0, true), fuzz::integers(3, 90), fuzz::integers(2, 60))
+        .law("whole", exact_parts, numbers, fuzz::integers(-1000000, 1000000), fuzz::integers(-500, 500))
+        .law("from_double", exact_parts, numbers, fuzz::integers(-9, 9), fuzz::integers(-5, 5))
+        .law("from_bigfloat", exact_parts, numbers, fuzz::integers(-9, 9), fuzz::integers(-5, 5))
+        .law("magnitude", exact_parts, numbers, fuzz::integers(-9, 9), fuzz::integers(-5, 5))
+        .law("with_sign", exact_parts, numbers, fuzz::integers(-9, 9), fuzz::integers(-5, 5))
+        .law("scaled", exact_parts, numbers, fuzz::integers(-9, 9), fuzz::integers(-900, 900))
+        .law("power_of_two", exact_parts, numbers, fuzz::integers(-9, 9), fuzz::integers(-900, 900))
+        .law("widened", certain_signs, numbers, fuzz::integers(-40, 12))
+        .law("fails", failures_go_on, fuzz::integers(0, 10), fuzz::integers(0, 5), numbers)
+        .law("constants", constants, fuzz::integers(8, 700))
+        .law("decided", rounds_both_ends, numbers, fuzz::magnitudes(-40.0, -3.0, true), fuzz::integers(3, 90), fuzz::integers(2, 60))
         .run();
 }
