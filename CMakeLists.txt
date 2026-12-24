@@ -6723,6 +6723,19 @@ target_link_libraries(lippmann_schwinger_tests
   PRIVATE nimblecas_lippmann_schwinger nimblecas_special nimblecas_wave_mechanics nimblecas_core nimblecas_testing std_module)
 add_test(NAME lippmann_schwinger_tests COMMAND lippmann_schwinger_tests)
 nimblecas_add_fuzz(lippmann_schwinger nimblecas_railway nimblecas_wave_mechanics)
+# ---- nimblecas.lattice_green : Green functions of tight-binding lattices, recursion ----
+add_library(nimblecas_lattice_green ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_lattice_green PUBLIC
+  FILE_SET CXX_MODULES FILES src/lattice_green/lattice_green.cppm)
+target_sources(nimblecas_lattice_green PRIVATE src/lattice_green/lattice_green.cpp)
+target_link_libraries(nimblecas_lattice_green
+  PUBLIC  nimblecas_core std_module
+  PRIVATE nimblecas_elliptic_integrals nimblecas_railway)
+add_executable(lattice_green_tests tests/lattice_green_tests.cpp)
+target_link_libraries(lattice_green_tests
+  PRIVATE nimblecas_lattice_green  nimblecas_core nimblecas_testing std_module)
+add_test(NAME lattice_green_tests COMMAND lattice_green_tests)
+nimblecas_add_fuzz(lattice_green nimblecas_railway)
 # ---- nimblecas.connecting_orbits : homoclinic and heteroclinic orbits ----
 add_library(nimblecas_connecting_orbits ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_connecting_orbits PUBLIC
