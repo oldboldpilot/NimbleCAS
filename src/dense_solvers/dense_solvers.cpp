@@ -5,6 +5,7 @@ module nimblecas.dense_solvers;
 
 import std;
 import nimblecas.core;
+import nimblecas.port.linear_solver;
 import nimblecas.statbase;
 
 namespace nimblecas {
@@ -166,6 +167,67 @@ auto refined(const RealMatrix& a, std::span<const double> b, const Solver& solve
 }  // namespace
 
 // --- LU --------------------------------------------------------------------------------------------------------
+
+auto solve_by_elimination(std::span<const double> a, std::span<const double> b) -> Result<ports::LinearSolution> {
+    const std::size_t n = b.size();
+    if (n == 0 || a.size() / n != n || a.size() % n != 0 || !finite(a) || !finite(b)) {
+        return make_error<ports::LinearSolution>(MathError::domain_error);
+    }
+    Vector work(a.begin(), a.end());
+    Vector x(b.begin(), b.end());
+    // By iterators, whose use is not checked: with a checked view of each row a system of 20 equations takes a third
+    // longer. `from(i, k)` is entry k of row i, for i and k below n.
+    const auto from = [&](std::size_t i, std::size_t k) { return work.begin() + static_cast<std::ptrdiff_t>(i * n + k); };
+    const auto width = static_cast<std::ptrdiff_t>(n);
+    Vector sizes;
+    sizes.reserve(n);
+    for (std::size_t i = 0; i < n; ++i) {
+        sizes.push_back(largest({from(i, 0), n}));
+    }
+    double smallest = std::numeric_limits<double>::infinity();
+    for (std::size_t k = 0; k < n; ++k) {
+        std::size_t best = k;
+        double size = 0.0;
+        for (std::size_t i = k; i < n; ++i) {
+            if (const double v = std::abs(*from(i, k)); v > size) {
+                best = i;
+                size = v;
+            }
+        }
+        if (!(size > 0.0) || !std::isfinite(size)) {
+            return make_error<ports::LinearSolution>(MathError::domain_error);
+        }
+        if (best != k) {
+            std::swap_ranges(from(k, 0), from(k, 0) + width, from(best, 0));
+            std::swap(x[k], x[best]);
+            std::swap(sizes[k], sizes[best]);
+        }
+        smallest = std::min(smallest, size / sizes[k]);
+        const auto top = from(k, k);
+        const auto end = from(k, 0) + width;
+        const double pivot = *top;
+        for (std::size_t i = k + 1; i < n; ++i) {
+            const auto below = from(i, k);
+            const double factor = *below / pivot;
+            if (factor != 0.0) {
+                std::transform(top, end, below, below, [factor](double t, double v) { return std::fma(-factor, t, v); });
+                x[i] = std::fma(-factor, x[k], x[i]);
+            }
+        }
+    }
+    for (std::size_t i = n; i-- > 0;) {
+        double sum = x[i];
+        auto entry = from(i, i) + 1;
+        for (std::size_t j = i + 1; j < n; ++j, ++entry) {
+            sum = std::fma(-*entry, x[j], sum);
+        }
+        x[i] = sum / *from(i, i);
+    }
+    if (!finite(x)) {
+        return make_error<ports::LinearSolution>(MathError::overflow);
+    }
+    return ports::LinearSolution{.x = std::move(x), .smallest_pivot = smallest};
+}
 
 auto RealLu::factorize(RealMatrix a) -> Result<RealLu> {
     if (!usable(a) || a.rows() != a.cols()) {

@@ -331,6 +331,19 @@ auto vector_methods(TestContext& t) -> void {
     const auto stuck = power_iteration(*dense_problem(swap), {.max_iterations = 100});
     t.expect(!stuck && stuck == std::unexpected(MathError::not_converged), "equal moduli");
 
+    // Entries near the largest double: |A x| is infinite for some x, and no residual may pass for small beside it.
+    for (const std::uint64_t seed : std::views::iota(1, 40)) {
+        const double size = 1e308 + 2e306 * static_cast<double>(seed);
+        const EigenProblem huge{.size = 2,
+                                .apply = [size](std::span<const ComplexDouble> x) { return ComplexVector(2, size * (x.front() + x.back())); },
+                                .solve = [](ComplexDouble, std::span<const ComplexDouble> r) {
+                                    return Result<ComplexVector>{ComplexVector(r.begin(), r.end())};
+                                },
+                                .hermitian = true};
+        const auto pair = rayleigh_quotient_iteration(huge, ComplexVector{1.0, 0.0}, {.max_iterations = 5, .seed = seed});
+        t.expect(!pair.has_value(), "no pair where |A x| overflows");
+    }
+
     // Operators without a matrix.
     EigenProblem free{.size = 50, .apply = real_map([](std::span<const double> x) {
                           std::vector<double> y(x.size());

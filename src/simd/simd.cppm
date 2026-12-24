@@ -57,32 +57,22 @@ auto axpy(float scale, std::span<const float> a, std::span<const float> b,
 auto horner_step(std::span<float> acc, std::span<const float> x, float c) noexcept -> void;
 
 // out[i] = exp(x[i]) in DOUBLE precision. A deterministic (≈1 ulp) exponential: Cody-Waite
-// range reduction to |r| <= ln2/2 then a degree-13 Horner polynomial, scaled by 2^k via
-// exponent construction. Every ISA path (AVX-512, scalar) is bit-identical (the scalar fallback
-// uses std::fma to match the vector FMA — Rule 55), so results are reproducible across hosts.
-// Accurate to 1 ulp vs libm (validated in simd_tests). The hot path for batch Black-Scholes /
+// range reduction to |r| <= ln2/2, a degree-13 Horner polynomial, and scaling by 2^k. Every ISA path
+// (AVX-512, scalar) is bit-identical (the scalar fallback uses std::fma to match the vector FMA —
+// Rule 55), so results are reproducible across hosts.
+// Within 1 unit in the last place of the exact value (simd_fuzz compares with 512 bits). The hot path for batch Black-Scholes /
 // Monte-Carlo GBM exponentials.
 //
-// DOMAIN (honesty boundary): defined for finite x with |x| <~ 700 — the whole representable
-// exp range, which comfortably contains every finance exponential (bounded drift + vol*sqrt(T)*z).
-// The 2^k step is a raw exponent construction, so inputs that would overflow (x >~ 709) or
-// underflow (x <~ -745) double are OUT OF CONTRACT: they return an unspecified value, not a
-// saturated inf/0. Callers outside that range must guard or clamp first.
+// Every x has a result: infinity where exp(x) is above the largest double, a subnormal number or
+// zero where it is small, and NaN for NaN.
 auto exp_into(std::span<const double> x, std::span<double> out) noexcept -> void;
 
-// log(x) for a single DOUBLE — the scalar reference AND public scalar entry, bit-identical to the
-// per-lane result of log_into (Rule 55). A deterministic (≈1 ulp) natural log: bit-manipulation
-// mantissa/exponent split, an atanh series on s = (m-1)/(m+1), then e*ln2 recombination via std::fma.
-//
-// DOMAIN (honesty boundary): defined for finite, positive, NORMAL x. The reduction reads the raw
-// exponent/mantissa fields, so x <= 0, subnormal, inf or NaN are OUT OF CONTRACT (unspecified value,
-// not a diagnosed error). Callers must guard first — the Monte-Carlo tail uses it on p in (1e-15, 1).
+// log(x) for a single DOUBLE, with the bits of a lane of log_into (Rule 55), within 1 unit in the last
+// place of the exact value. -infinity for 0, infinity for infinity, NaN for a negative number or NaN.
 [[nodiscard]] auto log_one(double x) noexcept -> double;
 
-// out[i] = log(x[i]) in DOUBLE precision, dynamically dispatched (AVX-512 -> scalar). Every ISA path
-// is bit-identical to log_one applied per element, so results are reproducible across hosts. Same
-// positive-normal domain as log_one. The hot path for the Monte-Carlo inverse-normal tail (the ~5 %
-// of draws that need a log) and any batch logarithm.
+// out[i] = log_one(x[i]), 8 at a time with AVX-512, with the same bits. The hot path for the tail of the
+// Monte Carlo inverse normal (the ~5 % of draws that need a logarithm).
 auto log_into(std::span<const double> x, std::span<double> out) noexcept -> void;
 
 }  // namespace nimblecas::simd

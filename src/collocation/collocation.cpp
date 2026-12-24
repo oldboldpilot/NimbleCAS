@@ -512,7 +512,11 @@ auto interpolate(std::span<const double> nodes, std::span<const double> values, 
     if (!std::isfinite(result) || !std::isfinite(terms)) {
         return make_error<double>(MathError::overflow);
     }
-    const bool lost = std::numeric_limits<double>::epsilon() * terms > 1e-3 * std::max(std::abs(result), size);
+    // The basis values are exponentials of sums of logarithms, whose rounding is relative to the logarithms.
+    const double largest_log = std::ranges::max(nodes | std::views::transform([x](double v) { return std::abs(std::log(std::abs(x - v))); }));
+    const double depth = largest_log + std::ranges::max(w->logs | std::views::transform([](double v) { return std::abs(v); }));
+    const double rounding = std::numeric_limits<double>::epsilon() * (1.0 + depth);
+    const bool lost = rounding * terms > 1e-3 * std::max(std::abs(result), size);
     return lost ? make_error<double>(MathError::inexact) : Result<double>{result};
 }
 

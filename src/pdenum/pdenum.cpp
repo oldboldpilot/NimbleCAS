@@ -8,9 +8,12 @@ module nimblecas.pdenum;
 
 import std;
 import nimblecas.core;
+import nimblecas.plugin;
+import nimblecas.port.linear_solver;
 import nimblecas.ratpoly;
 import nimblecas.matrix;
 import nimblecas.bandsolve;
+import nimblecas.rational_tools;
 
 namespace nimblecas {
 namespace {
@@ -61,12 +64,6 @@ auto solve_rows(std::vector<std::vector<Rational>> g, std::span<const Rational> 
         .and_then(unpacked([](const Matrix& a, const Matrix& b) { return a.solve(b); }));
 }
 
-// p(x) by Horner over Q, exactly.
-[[nodiscard]] auto poly_eval(const RationalPoly& p, const Rational& x) -> Result<Rational> {
-    return try_fold(p.coefficients() | std::views::reverse, Rational{},
-                    [&](const Rational& acc, const Rational& c) { return acc.multiply(x) + c; });
-}
-
 // The antiderivative of p with zero constant term (a[i+1] = c[i]/(i+1)).
 [[nodiscard]] auto poly_integral(const RationalPoly& p) -> Result<RationalPoly> {
     const auto co = p.coefficients();
@@ -83,57 +80,12 @@ auto solve_rows(std::vector<std::vector<Rational>> g, std::span<const Rational> 
 // The exact definite integral ∫_lo^hi p(x) dx.
 [[nodiscard]] auto poly_definite(const RationalPoly& p, const Rational& lo, const Rational& hi)
     -> Result<Rational> {
-    return poly_integral(p).and_then([&](const RationalPoly& anti) { return poly_eval(anti, hi) - poly_eval(anti, lo); });
+    return poly_integral(p).and_then([&](const RationalPoly& anti) { return evaluate_at(anti, hi) - evaluate_at(anti, lo); });
 }
 
 // Rational -> double (numerator/denominator). Used only in the NUMERICAL Crank-Nicolson path.
 [[nodiscard]] auto to_double(const Rational& r) noexcept -> double {
     return static_cast<double>(r.numerator()) / static_cast<double>(r.denominator());
-}
-
-// Solve a dense double system A x = b (row-major a, size n) by Gaussian elimination with partial
-// pivoting. NUMERICAL. A (near-)zero pivot yields domain_error (treated as singular).
-[[nodiscard]] auto solve_dense_double(std::vector<double> a, std::size_t n, std::vector<double> b)
-    -> Result<std::vector<double>> {
-    for (std::size_t col = 0; col < n; ++col) {
-        std::size_t piv = col;
-        double best = std::abs(a[col * n + col]);
-        for (std::size_t r = col + 1; r < n; ++r) {
-            const double v = std::abs(a[r * n + col]);
-            if (v > best) {
-                best = v;
-                piv = r;
-            }
-        }
-        if (best == 0.0) {
-            return make_error<std::vector<double>>(MathError::domain_error);  // singular
-        }
-        if (piv != col) {
-            for (std::size_t j = 0; j < n; ++j) {
-                std::swap(a[col * n + j], a[piv * n + j]);
-            }
-            std::swap(b[col], b[piv]);
-        }
-        const double d = a[col * n + col];
-        for (std::size_t r = col + 1; r < n; ++r) {
-            const double f = a[r * n + col] / d;
-            if (f != 0.0) {
-                for (std::size_t j = col; j < n; ++j) {
-                    a[r * n + j] -= f * a[col * n + j];
-                }
-                b[r] -= f * b[col];
-            }
-        }
-    }
-    std::vector<double> x(n);
-    for (std::size_t i = n; i-- > 0;) {
-        double s = b[i];
-        for (std::size_t j = i + 1; j < n; ++j) {
-            s -= a[i * n + j] * x[j];
-        }
-        x[i] = s / a[i * n + i];
-    }
-    return x;
 }
 
 }  // namespace
@@ -661,7 +613,9 @@ auto crank_nicolson_step(const Matrix& l, std::span<const double> u, double dt)
         }
         rhs[i] = acc;
     }
-    return solve_dense_double(std::move(amat), n, std::move(rhs));
+    return service<ports::ILinearSolver>()
+        .and_then([&](const std::shared_ptr<ports::ILinearSolver>& linear) { return linear->solve(amat, rhs); })
+        .and_then(&ports::LinearSolution::unless_singular);
 }
 
 }  // namespace nimblecas

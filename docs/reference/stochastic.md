@@ -2,7 +2,7 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/stochastic/stochastic.cppm`
+Source: `src/stochastic/stochastic.cppm`, `src/stochastic/stochastic.cpp`
 
 **Stochastic-process analysis** (ROADMAP §7.8, stationary-process slice): the
 *structure* of a stationary process — its stationary law, its correlation in
@@ -161,6 +161,8 @@ enum class StabilityCertificate : std::uint8_t {
     indeterminate  // no inside/on-circle rational root found, but roots remain unenumerated
 };
 
+inline constexpr std::size_t kMaxLag = 10'000'000;
+
 [[nodiscard]] auto yule_walker_autocorrelation(std::span<const Rational> ar, std::size_t max_lag)
     -> Result<std::vector<Rational>>;
 [[nodiscard]] auto ar_autocovariance(std::span<const Rational> ar, const Rational& sigma2,
@@ -174,6 +176,9 @@ enum class StabilityCertificate : std::uint8_t {
 `StabilityCertificate` is the verdict of a root-location test against the unit
 circle, with an honest third state (`indeterminate`) for irrational/complex roots
 that cannot be enumerated exactly over Q.
+
+The largest number of lags or of frequencies that the functions below give is
+`kMaxLag = 10,000,000`; more is a `domain_error`.
 
 | Function | Behavior |
 | :--- | :--- |

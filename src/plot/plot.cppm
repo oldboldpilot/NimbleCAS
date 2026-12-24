@@ -1,8 +1,8 @@
 // Charts and function plots as scenes of nimblecas.graphics.
 // @author Olumuyiwa Oluwasanmi
 //
-// A Plot collects layers over one pair of axes and renders them to a Scene. Pie, polar, surface and
-// isosurface plots have functions of their own. Every label of a rendered plot lies inside the page:
+// A Plot collects layers over one pair of axes and renders them to a Scene. Pie and polar plots have
+// functions of their own; plots in space are in nimblecas.space_plot. Every label of a rendered plot lies inside the page:
 // one that is too long is cut and ended with "...", and tick labels that would run into each other
 // are thinned. The same input gives the same scene on every platform.
 //
@@ -17,8 +17,6 @@
 //    implicit curve drops a sign change at which the function is larger than at both grid points,
 //    which is how a pole looks. Heuristic.
 //  * The automatic y range of a function plot leaves out extreme values near poles. Heuristic.
-//  * Surfaces are drawn back to front. For a height field on a grid this order is exact in the
-//    orthographic view used; within one cube of an isosurface it is a heuristic.
 //  * Domain colouring uses the hue circle, which is not perceptually uniform.
 //
 // Errors: domain_error for data of mismatched or empty length, a value of magnitude above 1e300, a
@@ -35,7 +33,6 @@ export namespace nimblecas::plot {
 
 inline constexpr std::size_t kMaxData = 200'000;    // points of one series
 inline constexpr std::size_t kMaxGrid = 401;        // grid points along a side
-inline constexpr std::size_t kMaxSurfaceGrid = 121;  // of a 3-dimensional plot
 inline constexpr std::size_t kMaxLayers = 64;
 // Pieces of one curve. A function that sampling breaks into more oscillates faster than it can be
 // resolved, and its picture would be noise: the plot is refused with not_implemented.
@@ -70,12 +67,20 @@ enum class ScaleKind : std::uint8_t { linear, logarithmic, date };
 // minutes. domain_error for a span under one minute or dates beyond the years -9999 to 9999.
 [[nodiscard]] auto date_ticks(double lo, double hi, std::size_t target = 6) -> Result<std::vector<Tick>>;
 
+// The days since 1970-01-01 at "2026-12-23", "2026-12-23 18:30" or "2026-12-23 18:30:15": what an axis of dates and the
+// charts over time take. domain_error for a day that is none, and syntax_error for other text. A year has four digits.
+[[nodiscard]] auto day_number(std::string_view date) -> Result<double>;
+[[nodiscard]] auto day_numbers(std::span<const std::string> dates) -> Result<std::vector<double>>;
+
 // --- Colour maps -------------------------------------------------------------
 
 // "viridis", "magma", "inferno", "plasma" (perceptually uniform, from the control points published
 // with matplotlib), "rdbu" (ColorBrewer, diverging), "gray" and "hsv" (cyclic). t is clamped to
 // [0, 1]; domain_error for a NaN or an unknown name.
 [[nodiscard]] auto colormap(std::string_view name, double t) -> Result<graphics::Color>;
+// The colour that domain colouring gives to a value: hue for the argument, brightness rising through each doubling
+// of the modulus, dark near 0 and pale for large values; grey for what is not finite.
+[[nodiscard]] auto domain_color(std::complex<double> value) -> graphics::Color;
 // The colour of the n-th series: the Okabe-Ito palette, repeating.
 [[nodiscard]] auto series_color(std::size_t index) -> graphics::Color;
 
@@ -142,7 +147,9 @@ struct Grid {
                                std::size_t rows = 101) -> Result<Grid>;
 using Segment = std::array<graphics::Point, 2>;
 // Marching squares, the two crossings of a saddle cell chosen by the value of the bilinear
-// interpolant at its saddle point. A point counts as above when its value is at least the level.
+// interpolant at its saddle point. A point counts as above when its value is at least the level, and a
+// value that differs from the level by rounding alone, 1e-12 of the differences to the points around it, as equal to it:
+// so the lines do not depend on the last bits of the values. A piece without length is left out.
 // Cells with a corner that is not finite are skipped. domain_error for a grid with a side outside
 // 2 to kMaxGrid (401) or with values of the wrong count.
 [[nodiscard]] auto contour_lines(const Grid& grid, double level) -> Result<std::vector<Segment>>;
@@ -164,6 +171,11 @@ struct Options {
     bool dark{false};
     bool grid{true};
     std::string colormap{"viridis"};
+    // None: chosen from the range, or the names of the bars. Those given here have no grid lines.
+    std::vector<Tick> x_ticks;
+    std::vector<Tick> y_ticks;
+    bool axes{true};         // false: neither frame nor ticks nor grid
+    bool true_shape{false};  // a unit is equally long on both axes, which must then be linear
 };
 
 enum class Mark : std::uint8_t { line, scatter, area, stem, step };
@@ -232,6 +244,8 @@ struct FieldLayer {
     Field v;
     double x0, x1, y0, y1;
     bool stream;
+    std::optional<graphics::Color> color{};  // none: the first colour of the series
+    Field color_by{};                        // what the colour map shows along the arrows; none: one colour
 };
 struct DomainLayer {
     ComplexFunction f;
@@ -242,8 +256,50 @@ struct Note {
     double y;
     std::string text;
 };
+// Shapes at places in the coordinates of the data; their sizes, widths and shifts are in pixels.
+struct DataPolygon {
+    Points at;
+    graphics::Style style;
+    bool closed{true};
+};
+struct DataDisc {
+    graphics::Point at;
+    double radius{3.0};
+    graphics::Style style;
+};
+struct DataText {
+    graphics::Point at;
+    std::string text;
+    double size{11.0};
+    graphics::Anchor anchor{graphics::Anchor::middle};
+    std::optional<graphics::Color> color;  // none: the ink of the page
+    double angle{0.0};
+    graphics::Point shift;  // to the right and down
+};
+struct DataImage {  // on linear axes only
+    double x0{0.0};
+    double x1{1.0};
+    double y0{0.0};
+    double y1{1.0};
+    std::size_t columns{0};
+    std::size_t rows{0};
+    std::vector<graphics::Color> pixels;  // row by row from the top, which is y1
+};
+using DataShape = std::variant<DataPolygon, DataDisc, DataText, DataImage>;
+struct LegendEntry {
+    std::string label;
+    graphics::Color color;
+    [[nodiscard]] auto operator==(const LegendEntry&) const -> bool = default;
+};
+// Drawn in their order; texts lie above all layers, cut to the page. For charts that have no layer here.
+struct ShapeLayer {
+    std::vector<DataShape> shapes;
+    std::vector<LegendEntry> legend;
+    std::optional<std::array<double, 2>> values;  // the range of the colour bar, if there is to be one
+    bool tight{false};                            // the axes end where the shapes do
+};
 using Layer = std::variant<XyLayer, BarLayer, HistogramLayer, SpreadLayer, ErrorLayer, FunctionLayer, CurveLayer,
-                           ImplicitLayer, RegionLayer, HeatLayer, ContourLayer, FieldLayer, DomainLayer, Note>;
+                           ImplicitLayer, RegionLayer, HeatLayer, ContourLayer, FieldLayer, DomainLayer, Note, ShapeLayer>;
 
 class Plot {
 public:
@@ -275,6 +331,9 @@ public:
     auto vector_field(Field u, Field v, double x0, double x1, double y0, double y1) -> Plot&;
     auto streamlines(Field u, Field v, double x0, double x1, double y0, double y1) -> Plot&;
     auto domain_colouring(ComplexFunction f, double x0, double x1, double y0, double y1) -> Plot&;
+    // The same with a colour, or with colours for the values of color_by.
+    auto field(FieldLayer layer) -> Plot&;
+    auto shapes(ShapeLayer layer) -> Plot&;
     auto annotate(double x, double y, std::string text) -> Plot&;
 
     [[nodiscard]] auto render() const -> Result<graphics::Scene>;
@@ -293,44 +352,54 @@ private:
 [[nodiscard]] auto polar_plot(const Function& r, double t0, double t1, const Options& options = {})
     -> Result<graphics::Scene>;
 
-// The direction of view in degrees: azimuth about the vertical axis, elevation above the floor.
-struct View {
-    double azimuth{-60.0};
-    double elevation{30.0};
-};
-
-// The height field of a grid as a mesh coloured by height, or with `wireframe` the mesh alone with
-// hidden lines removed. Points that are not finite are holes.
-[[nodiscard]] auto surface_plot(const Grid& grid, const View& view = {}, const Options& options = {},
-                                bool wireframe = false) -> Result<graphics::Scene>;
-
-struct Box3 {
-    double x0{-1.0}, x1{1.0}, y0{-1.0}, y1{1.0}, z0{-1.0}, z1{1.0};
-};
-// The surface f(x, y, z) = level by marching tetrahedra on `cells` cubes a side (2 to 64).
-[[nodiscard]] auto isosurface_plot(const std::function<double(double, double, double)>& f, const Box3& box,
-                                   double level = 0.0, std::size_t cells = 24, const View& view = {},
-                                   const Options& options = {}) -> Result<graphics::Scene>;
-
 // The scenes in rows of `columns`, each cell as large as the largest scene.
 [[nodiscard]] auto plot_grid(std::span<const graphics::Scene> scenes, std::size_t columns)
     -> Result<graphics::Scene>;
 
-}  // namespace nimblecas::plot
+// --- Parts of a page, for the modules that draw other plots ------------------------------------------
 
-namespace nimblecas::plot {
-
-// Shared by the implementation units.
 struct Theme {
     graphics::Color background;
     graphics::Color ink;
     graphics::Color faint;
 };
 [[nodiscard]] auto theme(bool dark) -> Theme;
-[[nodiscard]] auto usable(double v) -> bool;  // finite and at most 1e300 in magnitude
 // Adds a label, cut to the room of the page and moved so that all of it is on the page.
 auto put_label(graphics::Scene& scene, graphics::Text text) -> void;
-// A number for a label, with at most `digits` significant digits.
+// A number for a label, with 1 to 17 significant digits.
 [[nodiscard]] auto short_number(double v, int digits = 4) -> std::string;
+
+// An empty page with its title. domain_error for a side outside of 80 to 4096, or 60 to 4096 in height.
+[[nodiscard]] auto blank_page(const Options& options) -> Result<graphics::Scene>;
+// A circular grid with angles on a page. The angle turns counterclockwise from the right.
+struct PolarPage {
+    graphics::Scene scene;
+    graphics::Point centre;
+    double radius{0.0};  // of the rim, in pixels
+    double outer{1.0};   // the value at the rim, a round number of at least `reach`
+    [[nodiscard]] auto at(double angle, double r) const -> graphics::Point;
+};
+// domain_error unless 0 < reach <= 1e280, and for a page that is too small.
+[[nodiscard]] auto polar_page(double reach, const Options& options) -> Result<PolarPage>;
+// The width that a legend takes on a page of the given width: 0 without entries.
+[[nodiscard]] auto legend_width(const std::vector<LegendEntry>& entries, double page) -> double;
+// A column of names with their colours, as many as there is room for.
+auto draw_legend(graphics::Scene& scene, const std::vector<LegendEntry>& entries, const graphics::Rect& room,
+                 graphics::Color ink) -> void;
+// The ticks of a colour bar from lo < hi for a height in pixels, and the width that the bar takes with
+// them; then the bar itself, 12 pixels wide at the left of its room.
+[[nodiscard]] auto color_bar_ticks(double lo, double hi, double height) -> std::vector<Tick>;
+[[nodiscard]] auto color_bar_width(const std::vector<Tick>& ticks, double page) -> double;
+auto draw_color_bar(graphics::Scene& scene, std::string_view map, double lo, double hi, const std::vector<Tick>& ticks,
+                    graphics::Point corner, double height, graphics::Color ink) -> void;
+
+}  // namespace nimblecas::plot
+
+namespace nimblecas::plot {
+
+// Shared by the implementation units.
+[[nodiscard]] auto usable(double v) -> bool;  // finite and at most 1e300 in magnitude
+// The grid with the values that differ from one of the levels, which ascend, by rounding alone put on it. For a sound grid.
+[[nodiscard]] auto settled(Grid grid, std::span<const double> levels) -> Grid;
 
 }  // namespace nimblecas::plot

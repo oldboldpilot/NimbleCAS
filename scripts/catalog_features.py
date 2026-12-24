@@ -11,7 +11,7 @@ tests/. The area comes from words: see [areas] and [corrections] in config/catal
 import re
 from collections import Counter
 
-from catalog_index import page_text, sections, stems
+from catalog_index import everyday, page_text, sections, stems
 from fuzz_tests import ROOT
 
 SECTION = re.compile(r"^// ?[-=]{2,} ?([^\n]*?[A-Za-z][^\n]*?) ?[-=]{2,} *$", re.M)
@@ -21,7 +21,7 @@ PLAIN = re.compile(
     r"^(public )?(api|functions?|free functions|types?|signatures?|errors?|error (model|table|handling)|examples?|worked examples?|"
     r"see also|tests?|purpose|conventions?|limits?.*|results?|options?|constants?|tables?|constructors?|construction|accessors?|"
     r"overview|known answers|how it .*|what it .*|when to .*|choosing .*|verification|use|usage|notes?|references?|methods?|summary|"
-    r"result (types?|structs?)|other|helpers?|.*api.*|.*boundary.*|.*contract.*|relation(ship)? .*|the model)$",
+    r"result (types?|structs?)|other|helpers?|which (one|module)|.* members|.*api.*|.*boundary.*|.*contract.*|relation(ship)? .*|the model)$",
     re.I,
 )
 MOST_LIMITS = 600  # characters of the text about limits; the page has the rest
@@ -136,7 +136,7 @@ def anchor(page, names):
 
 
 def feature_records(modules, index, offsets, interfaces):
-    """Module name -> (area, tests, limits, [(title, anchor)] of its features, [the number of the feature] of each
+    """Module name -> (area, tests, limits, [(title, anchor, what people ask)] of its features, [the number of the feature] of each
     declaration). The feature with an empty title is the module itself."""
     area, out = areas(index), {}
     for module, (head, *entries) in modules.items():
@@ -147,7 +147,11 @@ def feature_records(modules, index, offsets, interfaces):
         titles, numbers = [], [0] * len(names)
         for number, (title, places) in enumerate(groups.items()):
             told = {names[n - 1].split("::")[-1] for n in places}
-            titles.append((unmarked(title), anchor(text, told) if title else ""))
+            # By the names, not by the title: a heading of an interface may change.
+            here = {names[n - 1] for n in places}
+            asked = [part for (owner_, _), parts in everyday().items() if owner_ == module for part in parts]
+            said = "; ".join(f"{', '.join(known)}: {questions[0]}" for named, questions in asked if (known := [n for n in named if n in here]))
+            titles.append((unmarked(title), anchor(text, told) if title else "", said))
             for n in places:
                 numbers[n - 1] = number
         out[module] = area[module], tests(module), limits(page), titles, numbers

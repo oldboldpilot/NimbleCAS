@@ -116,6 +116,15 @@ auto Rational::to_string() const -> std::string {
 
 namespace {
 
+// x = f(x, y) for the pairs of `values` and `others`, as far as the shorter one goes.
+template <typename F>
+[[nodiscard]] auto update_pairs(std::span<Rational> values, std::span<const Rational> others, F f) -> Result<void> {
+    return try_for_each(std::views::zip(values, others), [&](const auto& pair) {
+        auto& [x, y] = pair;
+        return f(x, y).transform(assign_to(x));
+    });
+}
+
 [[nodiscard]] auto trim(std::vector<Rational> c) -> std::vector<Rational> {
     while (!c.empty() && c.back().is_zero()) {
         c.pop_back();
@@ -160,14 +169,7 @@ auto RationalPoly::add(const RationalPoly& o) const -> Result<RationalPoly> {
     for (std::size_t i = 0; i < coeffs_.size(); ++i) {
         r[i] = coeffs_[i];
     }
-    for (std::size_t i = 0; i < o.coeffs_.size(); ++i) {
-        auto sum = r[i].add(o.coeffs_[i]);
-        if (!sum) {
-            return make_error<RationalPoly>(sum.error());
-        }
-        r[i] = *sum;
-    }
-    return from_coeffs(std::move(r));
+    return update_pairs(r, o.coeffs_, [](const Rational& x, const Rational& y) { return x.add(y); }).transform([&] { return from_coeffs(std::move(r)); });
 }
 
 auto RationalPoly::subtract(const RationalPoly& o) const -> Result<RationalPoly> {
@@ -175,29 +177,14 @@ auto RationalPoly::subtract(const RationalPoly& o) const -> Result<RationalPoly>
     for (std::size_t i = 0; i < coeffs_.size(); ++i) {
         r[i] = coeffs_[i];
     }
-    for (std::size_t i = 0; i < o.coeffs_.size(); ++i) {
-        auto diff = r[i].subtract(o.coeffs_[i]);
-        if (!diff) {
-            return make_error<RationalPoly>(diff.error());
-        }
-        r[i] = *diff;
-    }
-    return from_coeffs(std::move(r));
+    return update_pairs(r, o.coeffs_, [](const Rational& x, const Rational& y) { return x.subtract(y); }).transform([&] { return from_coeffs(std::move(r)); });
 }
 
 auto RationalPoly::scale(const Rational& s) const -> Result<RationalPoly> {
     if (s.is_zero()) {
         return RationalPoly{};
     }
-    std::vector<Rational> r(coeffs_.size());
-    for (std::size_t i = 0; i < coeffs_.size(); ++i) {
-        auto p = coeffs_[i].multiply(s);
-        if (!p) {
-            return make_error<RationalPoly>(p.error());
-        }
-        r[i] = *p;
-    }
-    return from_coeffs(std::move(r));  // no zeros introduced (s != 0), but trim is cheap
+    return try_transform(coeffs_, [&](const Rational& c) { return c.multiply(s); }).transform(from_coeffs);
 }
 
 auto RationalPoly::multiply(const RationalPoly& o) const -> Result<RationalPoly> {
@@ -210,20 +197,11 @@ auto RationalPoly::multiply(const RationalPoly& o) const -> Result<RationalPoly>
         return make_error<RationalPoly>(MathError::overflow);
     }
     std::vector<Rational> r(coeffs_.size() + o.coeffs_.size() - 1);
-    for (std::size_t i = 0; i < coeffs_.size(); ++i) {
-        for (std::size_t j = 0; j < o.coeffs_.size(); ++j) {
-            auto prod = coeffs_[i].multiply(o.coeffs_[j]);
-            if (!prod) {
-                return make_error<RationalPoly>(prod.error());
-            }
-            auto sum = r[i + j].add(*prod);
-            if (!sum) {
-                return make_error<RationalPoly>(sum.error());
-            }
-            r[i + j] = *sum;
-        }
-    }
-    return from_coeffs(std::move(r));
+    std::span<Rational> from_here = r;
+    return try_for_each(coeffs_, [&](const Rational& a) {
+        const std::span<Rational> target = std::exchange(from_here, from_here.subspan(1));
+        return update_pairs(target, o.coeffs_, [&](const Rational& sum, const Rational& b) { return a.multiply(b).and_then([&](const Rational& term) { return sum.add(term); }); });
+    }).transform([&] { return from_coeffs(std::move(r)); });
 }
 
 auto RationalPoly::monic() const -> Result<RationalPoly> {
@@ -234,11 +212,7 @@ auto RationalPoly::monic() const -> Result<RationalPoly> {
     if (lc == Rational::from_int(1)) {
         return *this;
     }
-    auto inv = Rational::from_int(1).divide(lc);  // lc != 0 (non-zero polynomial)
-    if (!inv) {
-        return make_error<RationalPoly>(inv.error());
-    }
-    return scale(*inv);
+    return Rational::from_int(1).divide(lc).and_then([this](const Rational& inverse) { return scale(inverse); });
 }
 
 auto RationalPoly::divide(const RationalPoly& divisor) const -> Result<RationalDivMod> {
@@ -249,42 +223,28 @@ auto RationalPoly::divide(const RationalPoly& divisor) const -> Result<RationalD
         return RationalDivMod{.quotient = RationalPoly{}, .remainder = *this};
     }
     const Rational lc_b = divisor.leading_coefficient();
-    const std::int64_t nb = divisor.degree();
-    std::vector<Rational> quotient(static_cast<std::size_t>(degree() - nb) + 1);
-    RationalPoly r = *this;
-    while (!r.is_zero() && r.degree() >= nb) {
-        // t = (lc(r) / lc(divisor)) * x^(deg r - nb); r <- r - t * divisor.
-        auto q = r.leading_coefficient().divide(lc_b);
-        if (!q) {
-            return make_error<RationalDivMod>(q.error());
+    std::vector<Rational> quotient(coeffs_.size() - divisor.coeffs_.size() + 1);
+    std::vector<Rational> r = coeffs_;
+    // From the highest power down: r -= q x^k divisor removes the coefficient at the end of the window.
+    return try_for_each(std::views::iota(0UZ, quotient.size()) | std::views::reverse, [&](std::size_t k) {
+        const std::span<Rational> window = std::span{r}.subspan(k, divisor.coeffs_.size());
+        if (window.back().is_zero()) {
+            return Result<void>{};
         }
-        const std::size_t k = static_cast<std::size_t>(r.degree() - nb);
-        quotient[k] = *q;
-        auto tb = RationalPoly::monomial(*q, k).multiply(divisor);
-        if (!tb) {
-            return make_error<RationalDivMod>(tb.error());
-        }
-        auto next = r.subtract(*tb);  // leading term cancels; degree strictly drops
-        if (!next) {
-            return make_error<RationalDivMod>(next.error());
-        }
-        r = *next;
-    }
-    return RationalDivMod{.quotient = from_coeffs(std::move(quotient)), .remainder = r};
+        return window.back().divide(lc_b).and_then([&](const Rational& q) {
+            quotient[k] = q;
+            return update_pairs(window, divisor.coeffs_, [&](const Rational& x, const Rational& b) { return q.multiply(b).and_then([&](const Rational& term) { return x.subtract(term); }); });
+        });
+    }).transform([&] { return RationalDivMod{.quotient = from_coeffs(std::move(quotient)), .remainder = from_coeffs(std::move(r))}; });
 }
 
 auto RationalPoly::gcd(const RationalPoly& o) const -> Result<RationalPoly> {
-    RationalPoly a = *this;
-    RationalPoly b = o;
-    while (!b.is_zero()) {
-        auto dm = a.divide(b);
-        if (!dm) {
-            return make_error<RationalPoly>(dm.error());
-        }
-        a = b;
-        b = std::move(dm->remainder);
-    }
-    return a.monic();  // canonical representative (monic), or 0 when both inputs were 0
+    using Pair = std::pair<RationalPoly, RationalPoly>;
+    const auto step = [](Pair p) {
+        return p.first.divide(p.second).transform([&](RationalDivMod d) { return Pair{std::move(p.second), std::move(d.remainder)}; });
+    };
+    // Monic, or 0 when both are 0.
+    return try_while(Pair{*this, o}, [](const Pair& p) { return !p.second.is_zero(); }, step).and_then([](const Pair& p) { return p.first.monic(); });
 }
 
 auto RationalPoly::derivative() const -> Result<RationalPoly> {
@@ -296,15 +256,7 @@ auto RationalPoly::derivative() const -> Result<RationalPoly> {
     if (coeffs_.size() > static_cast<std::size_t>(std::numeric_limits<std::int64_t>::max())) {
         return make_error<RationalPoly>(MathError::overflow);
     }
-    std::vector<Rational> r(coeffs_.size() - 1);
-    for (std::size_t i = 1; i < coeffs_.size(); ++i) {
-        auto term = coeffs_[i].multiply(Rational::from_int(static_cast<std::int64_t>(i)));
-        if (!term) {
-            return make_error<RationalPoly>(term.error());
-        }
-        r[i - 1] = *term;
-    }
-    return from_coeffs(std::move(r));
+    return try_transform(coeffs_ | std::views::drop(1), [i = std::int64_t{0}](const Rational& c) mutable { return c.multiply(Rational::from_int(++i)); }).transform(from_coeffs);
 }
 
 auto RationalPoly::to_polynomial() const -> Result<Polynomial> {

@@ -61,7 +61,8 @@ struct RiskReport {
 // ---------------------------------------------------------------------------
 // Solve (Sigma + lambda*I) x = b by LU decomposition with partial pivoting. Exposed because
 // it needs no positive definite matrix, as the optimizers below do. nullopt if the regularized matrix is
-// still numerically singular (lambda == 0 on a singular Sigma), and for bad shapes or entries.
+// still numerically singular (lambda == 0 on a singular Sigma), for bad shapes or entries, and without
+// a service for nimblecas.port.linear_solver.
 [[nodiscard]] auto lu_solve_ridge(std::span<const std::vector<double>> matrix,
                                   std::span<const double> rhs, double ridge_lambda)
     -> std::optional<std::vector<double>>;
@@ -80,126 +81,5 @@ using analytics::FrontierPoint;
 [[nodiscard]] auto efficient_frontier(std::span<const std::vector<double>> cov,
                                       std::span<const double> mean_returns, int points,
                                       double ridge_lambda = 0.0) -> Result<std::vector<FrontierPoint>>;
-
-}  // namespace nimblecas::portfolio
-
-// ===========================================================================
-// Implementation.
-// ===========================================================================
-namespace nimblecas::portfolio {
-
-auto lu_solve_ridge(std::span<const std::vector<double>> matrix, std::span<const double> rhs,
-                    double ridge_lambda) -> std::optional<std::vector<double>> {
-    const std::size_t n = matrix.size();
-    if (n == 0 || rhs.size() != n) { return std::nullopt; }
-    // O(n^3) solve + O(n^2) allocation: bound the dimension so a caller-supplied n cannot turn
-    // an optimizer call into an OOM / minutes-long hang. 4096 keeps a dense solve well under a
-    // second and the working matrix under ~130 MB.
-    if (n > kMaxAssets || !std::isfinite(ridge_lambda)) { return std::nullopt; }
-    // Build the regularized working copy A = Sigma + lambda*I and the rhs, rejecting any
-    // non-finite entry: NaN defeats the `< 1e-300` pivot test below (NaN compares false), so an
-    // un-rejected NaN would flow through elimination into a silently-NaN weight vector —
-    // violating the honesty contract (failure must ride the railway, never surface as NaN).
-    std::vector<std::vector<double>> a(n, std::vector<double>(n));
-    for (std::size_t i = 0; i < n; ++i) {
-        if (matrix[i].size() != n) { return std::nullopt; }
-        for (std::size_t j = 0; j < n; ++j) {
-            const double v = matrix[i][j] + (i == j ? ridge_lambda : 0.0);
-            if (!std::isfinite(v)) { return std::nullopt; }
-            a[i][j] = v;
-        }
-    }
-    // Reject a non-finite rhs too: tangency_weights passes caller-supplied mean_returns here, so
-    // a NaN/Inf expected-return entry would otherwise flow through elimination into a silently-NaN
-    // weight vector returned as a valid optional — the same honesty violation as a NaN matrix.
-    for (const double v : rhs) {
-        if (!std::isfinite(v)) { return std::nullopt; }
-    }
-    std::vector<double> b(rhs.begin(), rhs.end());
-    // A pivot that is only the rounding left of its own row means the matrix is singular.
-    std::vector<double> size;
-    size.reserve(n);
-    for (const auto& row : a) {
-        double largest = 0.0;
-        for (const double v : row) { largest = std::max(largest, std::abs(v)); }
-        size.push_back(largest);
-    }
-    const double floor = 8.0 * static_cast<double>(n) * std::numeric_limits<double>::epsilon();
-    for (std::size_t k = 0; k < n; ++k) {
-        std::size_t piv = k;
-        double best = std::abs(a[k][k]);
-        for (std::size_t i = k + 1; i < n; ++i) {
-            if (std::abs(a[i][k]) > best) { best = std::abs(a[i][k]); piv = i; }
-        }
-        if (piv != k) {
-            std::swap(a[k], a[piv]);
-            std::swap(b[k], b[piv]);
-            std::swap(size.at(k), size.at(piv));
-        }
-        if (!(best > floor * size.at(k))) { return std::nullopt; }
-        for (std::size_t i = k + 1; i < n; ++i) {
-            const double f = a[i][k] / a[k][k];
-            if (f == 0.0) { continue; }
-            for (std::size_t j = k; j < n; ++j) { a[i][j] -= f * a[k][j]; }
-            b[i] -= f * b[k];
-        }
-    }
-    // Back substitution.
-    std::vector<double> x(n, 0.0);
-    for (std::size_t ii = n; ii-- > 0;) {
-        double s = b[ii];
-        for (std::size_t j = ii + 1; j < n; ++j) { s -= a[ii][j] * x[j]; }
-        x[ii] = s / a[ii][ii];
-        if (!std::isfinite(x[ii])) { return std::nullopt; }
-    }
-    return x;
-}
-
-auto analyze(std::span<const double> returns, std::span<const double> market,
-             double risk_free_per_period, double confidence,
-             analytics::Annualisation annualisation) -> Result<RiskReport> {
-    if (returns.size() != market.size() || returns.size() < 2 ||
-        !(confidence > 0.0 && confidence < 1.0)) {
-        return make_error<RiskReport>(MathError::domain_error);
-    }
-    RiskReport r{};
-    r.confidence = confidence;
-
-    auto sharpe = analytics::sharpe_ratio(returns, risk_free_per_period, annualisation);
-    auto sortino = analytics::sortino_ratio(returns, risk_free_per_period, annualisation);
-    auto treynor = analytics::treynor_ratio(returns, market, risk_free_per_period);
-    auto alpha = analytics::alpha(returns, market, risk_free_per_period);
-    auto beta = analytics::beta(returns, market);
-    auto var_h = analytics::value_at_risk_historical(returns, confidence);
-    auto cvar_h = analytics::conditional_var_historical(returns, confidence);
-    auto mu = analytics::mean(returns);
-    auto sd = analytics::stddev(returns);
-    if (!sharpe || !sortino || !treynor || !alpha || !beta || !var_h || !cvar_h || !mu || !sd) {
-        // Propagate the first failure honestly rather than filling a partial report.
-        for (const auto& e : {sharpe, sortino, treynor, alpha, beta, var_h, cvar_h, mu, sd}) {
-            if (!e) { return make_error<RiskReport>(e.error()); }
-        }
-    }
-    auto var_p = analytics::value_at_risk_gaussian(*mu, *sd, confidence);
-    auto cvar_p = analytics::conditional_var_gaussian(*mu, *sd, confidence);
-    // Reconstruct a compounded equity curve (starting at 1.0) from the returns for drawdown.
-    std::vector<double> equity;
-    equity.reserve(returns.size() + 1);
-    double level = 1.0;
-    equity.push_back(level);
-    for (const double rr : returns) { level *= (1.0 + rr); equity.push_back(level); }
-    auto mdd = analytics::max_drawdown(equity);
-    if (!var_p || !cvar_p || !mdd) {
-        for (const auto& e : {var_p, cvar_p, mdd}) {
-            if (!e) { return make_error<RiskReport>(e.error()); }
-        }
-    }
-    r.sharpe = *sharpe; r.sortino = *sortino; r.treynor = *treynor;
-    r.jensen_alpha = *alpha; r.beta = *beta;
-    r.max_drawdown = *mdd;
-    r.var_historical = *var_h; r.cvar_historical = *cvar_h;
-    r.var_parametric = *var_p; r.cvar_parametric = *cvar_p;
-    return r;
-}
 
 }  // namespace nimblecas::portfolio

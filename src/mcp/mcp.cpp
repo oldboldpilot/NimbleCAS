@@ -23,14 +23,19 @@ constexpr auto kVersions = std::to_array<std::string_view>({"2025-06-18", "2025-
 
 constexpr std::string_view kInstructions =
     "NimbleCAS is an exact computer algebra system. Find a function with search_functions, read its "
-    "signature and conditions with describe_function, and compute with evaluate. Names are "
-    "module.function. Numbers written in text are exact and have no size limit; the field exact of a "
+    "signature and conditions with describe_function, and compute with evaluate. To see what there is, "
+    "go from list_areas to list_features; read_reference explains a topic; before you write a function "
+    "yourself, ask find_similar. Names are module.function. Numbers written in text are exact and have no size limit; the field exact of a "
     "result says whether floating-point arithmetic was used. An error is an answer: it means that "
     "NimbleCAS cannot give a correct value, so do not guess one.";
 
 constexpr std::string_view kTools = R"json([
 {"name":"search_functions","description":"Search every exported function of NimbleCAS. Ask in words, such as 'convex hull' or 'solve a stiff differential equation': synonyms, abbreviations and typing errors are understood. Returns the nearest functions, best first; those that answer only a part of the question come last. 'callable' says whether evaluate can call it.","inputSchema":{"type":"object","properties":{"query":{"type":"string","description":"One or more words, such as: matrix determinant"},"limit":{"type":"integer","minimum":1,"maximum":100,"description":"Default 15"}},"required":["query"]}},
 {"name":"describe_function","description":"The full signature, description, argument kinds and reference page of a function, and of all functions with that name. For a module name, everything the module exports.","inputSchema":{"type":"object","properties":{"name":{"type":"string","description":"function, module.function, Class::member or module"}},"required":["name"]}},
+{"name":"list_areas","description":"The areas of mathematics and computing that NimbleCAS covers, each with its modules. The place to start when you do not know what there is.","inputSchema":{"type":"object","properties":{}}},
+{"name":"list_features","description":"What an area or a module can do. For an area: its modules, each with a summary and its groups of functions. For a module: each group with its functions and what people use them for, the limits, the tests and the page. For a question in words: the groups of functions that answer it.","inputSchema":{"type":"object","properties":{"of":{"type":"string","description":"An area such as 'Graphs', a module such as 'fft', or a question"}},"required":["of"]}},
+{"name":"find_similar","description":"Before you write a function: what the library has already that does the same. Give a name ('graph.max_flow' or one that does not exist yet) or a C++ declaration with its comment. Returns the declarations that are most alike, with a likeness from 0 to 1; from 0.66 on the first may do the same.","inputSchema":{"type":"object","properties":{"text":{"type":"string","description":"A name, or a declaration such as: auto det(const Matrix& m) -> Result<Rational>; // the determinant"},"limit":{"type":"integer","minimum":1,"maximum":50,"description":"Default 8"}},"required":["text"]}},
+{"name":"read_reference","description":"The documentation: definitions, conventions, limits, errors and examples. With a question in words as the topic, the section of all pages that answers it. With a module such as 'fft' or a guide such as 'guides/statistics-and-simulation', the start of its page and the titles of its sections; with 'section' too, that section.","inputSchema":{"type":"object","properties":{"topic":{"type":"string","description":"A question, a module, or the name of a page"},"section":{"type":"string","description":"The title of a section of the page, or a question about it"}},"required":["topic"]}},
 {"name":"evaluate","description":"Evaluate an expression or call functions. Examples: 'bigcombinatorics.binomial(100, 50)', 'diff.differentiate(x^3, x)', 'stats.mean([1, 2, 4])', '(x + 1)^2 + x'. Lists are [a, b], a matrix is a list of rows, a polynomial is the list of its coefficients with the constant term first, text is in double quotes. A plot or diagram, such as 'draw.plot(sin(x), x, 0, 10)', comes back as a PNG image.","inputSchema":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}},
 {"name":"run_document","description":"Execute a Markdown document whose code cells are fenced as ```nimblecas and return it as HTML with the results. A cell can call every function evaluate can, bind the results to names, and draw plots and diagrams (module draw), which are embedded as SVG.","inputSchema":{"type":"object","properties":{"markdown":{"type":"string"}},"required":["markdown"]}}
 ])json";
@@ -51,6 +56,17 @@ auto member(const json_value& v, const std::string& name) -> std::optional<std::
 auto text_member(const json_value& v, const std::string& name) -> std::optional<std::string> {
     const auto found = member(v, name);
     return found && found->get().is_string() ? std::optional{std::string{found->get().as_string()}} : std::nullopt;
+}
+
+// A whole number from 1 to `most`; `usual` when it is absent, nullopt when it is something else.
+auto count_member(const json_value& v, const std::string& name, std::size_t usual, std::size_t most) -> std::optional<std::size_t> {
+    const auto found = member(v, name);
+    if (!found) {
+        return usual;
+    }
+    const double number = found->get().is_number() ? found->get().as_number() : 0.0;
+    const bool good = number >= 1.0 && number <= static_cast<double>(most) && std::floor(number) == number;
+    return good ? std::optional{static_cast<std::size_t>(number)} : std::nullopt;
 }
 
 auto error_reply(std::string_view id, int code, std::string_view message) -> std::string {
@@ -141,7 +157,90 @@ auto joined(const std::vector<std::string>& parts, std::string_view separator) -
     return out;
 }
 
+// --- Resources ---------------------------------------------------------------------------------------------
+
+constexpr std::string_view kTemplates = R"json({"resourceTemplates":[
+{"uriTemplate":"nimblecas://module/{name}","name":"module","description":"Everything that a module exports, with signatures","mimeType":"text/plain"},
+{"uriTemplate":"nimblecas://area/{name}","name":"area","description":"The modules of an area and what they can do","mimeType":"text/plain"},
+{"uriTemplate":"nimblecas://reference/{name}","name":"reference","description":"The whole reference page of a module, or a guide such as guides/physics","mimeType":"text/markdown"}
+]})json";
+constexpr std::size_t kResourcesAtATime = 200;
+
+struct Resource {
+    std::string uri;
+    std::string_view name;
+    std::string_view description;
+    std::string_view type;
+};
+// A space in the name of an area is %20 in its URI.
+auto area_uri(std::string_view name) -> std::string {
+    std::string out = "nimblecas://area/";
+    for (const char c : name) {
+        out += c == ' ' ? std::string{"%20"} : std::string(1, c);
+    }
+    return out;
+}
+auto resources() -> std::vector<Resource> {
+    std::vector<Resource> out;
+    for (const auto& a : catalog_areas()) {
+        out.push_back({.uri = area_uri(a.name), .name = a.name, .description = "The modules of this area", .type = "text/plain"});
+    }
+    for (const auto& m : catalog_modules()) {
+        out.push_back({.uri = std::format("nimblecas://module/{}", m.name), .name = m.name, .description = m.summary, .type = "text/plain"});
+    }
+    for (const auto name : reference_page_names()) {
+        out.push_back({.uri = std::format("nimblecas://reference/{}", name), .name = name, .description = "The reference page", .type = "text/markdown"});
+    }
+    return out;
+}
+// A part of the list, from the place that the cursor names.
+auto list_resources(std::string_view id, const json_value& params) -> std::string {
+    static const auto all = resources();
+    std::size_t start = 0;
+    if (const auto cursor = member(params, "cursor")) {
+        const auto place = text_member(params, "cursor").value_or("");
+        const auto end = place.end();
+        const auto digits = std::ranges::all_of(place, [](char c) { return c >= '0' && c <= '9'; });
+        for (auto at = place.begin(); digits && place.size() <= 6 && at != end; ++at) {
+            start = 10 * start + static_cast<std::size_t>(*at - '0');
+        }
+        if (start == 0 || start >= all.size()) {
+            return error_reply(id, -32602, "there is no such cursor");
+        }
+    }
+    std::vector<std::string> items;
+    for (const auto& r : all | std::views::drop(start) | std::views::take(kResourcesAtATime)) {
+        items.push_back(std::format(R"({{"uri":{},"name":{},"description":{},"mimeType":"{}"}})", json_string(r.uri), json_string(r.name),
+                                    json_string(r.description), r.type));
+    }
+    const std::size_t next = start + items.size();
+    return result_reply(id, std::format(R"({{"resources":[{}]{}}})", joined(items, ","),
+                                        next < all.size() ? std::format(R"(,"nextCursor":"{}")", next) : ""));
+}
+
 }  // namespace
+
+auto McpServer::read_resource(std::string_view id, const std::string& uri) const -> std::string {
+    const auto reply = [&](std::string_view type, std::string_view text) {
+        return result_reply(id, std::format(R"({{"contents":[{{"uri":{},"mimeType":"{}","text":{}}}]}})", json_string(uri), type, json_string(text)));
+    };
+    const auto after = [&](std::string_view prefix) {
+        return uri.starts_with(prefix) ? std::optional{std::string_view{uri}.substr(prefix.size())} : std::nullopt;
+    };
+    if (const auto name = after("nimblecas://module/"); name && catalog_module(*name)) {
+        return reply("text/plain", describe(*name).text);
+    }
+    if (const auto name = after("nimblecas://reference/")) {
+        if (const auto page = reference_page(*name)) {
+            return reply("text/markdown", page->text);
+        }
+    }
+    const auto areas = catalog_areas();
+    if (const auto area = std::ranges::find_if(areas, [&](const CatalogArea& a) { return area_uri(a.name) == uri; }); area != areas.end()) {
+        return reply("text/plain", features_answer(area->name).text);
+    }
+    return error_reply(id, -32002, "there is no such resource");
+}
 
 auto json_string(std::string_view text) -> std::string {
     std::string out = "\"";
@@ -246,8 +345,8 @@ auto McpServer::search(std::string_view query, std::size_t limit) const -> Outco
         texts.push_back(entry_text(entry, callable));
         objects.push_back(entry_json(entry, callable));
     }
-    return {.text = texts.empty() ? "No word of this question is known here. Try other words."
-                                  : joined(texts, "\n"),
+    return {.text = texts.empty() ? "No word of this question is known here. Try other words, or list_areas."
+                                  : joined(texts, "\n") + "\nNext: describe_function with \"module.function\", or read_reference with the question.",
             .structured = std::format(R"({{"functions":[{}]}})", joined(objects, ",")),
             .failed = false};
 }
@@ -348,23 +447,13 @@ auto McpServer::handle(std::string_view message) -> std::optional<std::string> {
         return result_reply(id, std::format(R"({{"tools":{}}})", one_line(kTools)));
     }
     if (*method == "resources/list") {
-        std::vector<std::string> items;
-        for (const auto& m : catalog_modules()) {
-            items.push_back(std::format(R"({{"uri":{},"name":{},"description":{},"mimeType":"text/plain"}})",
-                                        json_string(std::format("nimblecas://module/{}", m.name)), json_string(m.name),
-                                        json_string(m.summary)));
-        }
-        return result_reply(id, std::format(R"({{"resources":[{}]}})", joined(items, ",")));
+        return list_resources(id, params);
+    }
+    if (*method == "resources/templates/list") {
+        return result_reply(id, one_line(kTemplates));
     }
     if (*method == "resources/read") {
-        const auto uri = text_member(params, "uri").value_or("");
-        constexpr std::string_view prefix = "nimblecas://module/";
-        if (!uri.starts_with(prefix) || !catalog_module(std::string_view{uri}.substr(prefix.size()))) {
-            return error_reply(id, -32002, "there is no such resource");
-        }
-        return result_reply(id, std::format(R"({{"contents":[{{"uri":{},"mimeType":"text/plain","text":{}}}]}})",
-                                            json_string(uri),
-                                            json_string(describe(std::string_view{uri}.substr(prefix.size())).text)));
+        return read_resource(id, text_member(params, "uri").value_or(""));
     }
     if (*method != "tools/call") {
         return error_reply(id, -32601, std::format("there is no method {}", method->substr(0, 80)));
@@ -377,15 +466,48 @@ auto McpServer::handle(std::string_view message) -> std::optional<std::string> {
     const auto missing = [&](std::string_view parameter) {
         return error_reply(id, -32602, std::format("{} needs the text argument {}", tool, parameter));
     };
+    const auto of_catalog = [](CatalogAnswer answer) {
+        return Outcome{.text = std::move(answer.text), .structured = std::move(answer.structured), .failed = answer.failed};
+    };
     Outcome outcome;
     if (tool == "search_functions") {
         const auto query = given("query");
         if (!query) {
             return missing("query");
         }
-        const auto limit = member(arguments, "limit");
-        const double count = limit && limit->get().is_number() ? limit->get().as_number() : 15.0;
-        outcome = search(*query, static_cast<std::size_t>(count >= 1.0 && count <= 100.0 ? count : 15.0));
+        const auto limit = count_member(arguments, "limit", 15, 100);
+        if (!limit) {
+            return error_reply(id, -32602, "limit must be a whole number from 1 to 100");
+        }
+        outcome = search(*query, *limit);
+    } else if (tool == "list_areas") {
+        outcome = of_catalog(areas_answer());
+    } else if (tool == "list_features") {
+        const auto of = given("of");
+        if (!of) {
+            return missing("of");
+        }
+        outcome = of_catalog(features_answer(*of));
+    } else if (tool == "find_similar") {
+        const auto text = given("text");
+        if (!text) {
+            return missing("text");
+        }
+        const auto limit = count_member(arguments, "limit", 8, 50);
+        if (!limit) {
+            return error_reply(id, -32602, "limit must be a whole number from 1 to 50");
+        }
+        outcome = of_catalog(similar_answer(*text, *limit));
+    } else if (tool == "read_reference") {
+        const auto topic = given("topic");
+        const auto section = given("section");
+        if (!topic) {
+            return missing("topic");
+        }
+        if (!section && member(arguments, "section")) {
+            return error_reply(id, -32602, "section must be a text");
+        }
+        outcome = of_catalog(reference_answer(*topic, section));
     } else if (tool == "describe_function") {
         const auto name = given("name");
         if (!name) {

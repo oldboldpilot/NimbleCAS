@@ -158,9 +158,22 @@ auto law_apart(std::int64_t n0, std::int64_t n1, std::int64_t d0, std::int64_t d
     const Expr x = Expr::symbol("x");
     const Expr num = Expr::sum({Expr::integer(n0), Expr::product({Expr::integer(n1), x})});
     const Expr den = Expr::sum({Expr::integer(d0), Expr::product({Expr::integer(d1), x}),
-                                Expr::product({Expr::integer(d2), Expr::power(x, Expr::integer(2))})});
+                                Expr::product({Expr::integer(d2 == 0 ? 1 : d2), Expr::power(x, Expr::integer(2))})});
     const Expr e = Expr::product({num, Expr::power(den, Expr::integer(-1))});
-    return exact_preserving(apart(e, "x"), e);
+    // A quadratic denominator always decomposes over its irreducible factors (and over the real
+    // linear factors when the discriminant is positive): a refusal there is a defect, a wrong
+    // decomposition changes the exact value.
+    const auto irreducible = apart(e, "x", ApartLevel::irreducible);
+    if (!irreducible) {
+        return "a quadratic-denominator apart was refused";
+    }
+    if (const auto v = same_exact(e, *irreducible); v && *v != fuzz::Suite::kSkipped) {
+        return v;
+    }
+    // The real split introduces a square root, which the exact-value model reads as an arbitrary atom;
+    // verify it numerically instead.
+    const auto real = apart(e, "x", ApartLevel::real);
+    return real ? same_numeric(e, *real) : fuzz::Verdict{"a quadratic-denominator real apart was refused"};
 }
 
 // --- structured inputs for the function-specific identities ----------------
@@ -186,13 +199,57 @@ auto law_expand_power(std::int64_t i, std::int64_t j, std::int64_t k) -> fuzz::V
     }
     return fuzz::pass();
 }
-// sin / cos / tan of (i x + j y): expand_trig must preserve the value.
+// A function of a multiple/sum argument: expand_trig must preserve the value AND leave no multiple or
+// compound trig argument behind (only functions of the bare symbols x, y).
+auto fully_reduced(const Expr& e) -> bool {
+    static const std::set<std::string> trig{"sin", "cos", "tan", "cot", "sec", "csc", "sinh", "cosh", "tanh", "coth", "sech", "csch"};
+    return std::visit(
+        [&]<typename T>(const T& n) -> bool {
+            if constexpr (std::is_same_v<T, AddNode>) {
+                return std::ranges::all_of(n.terms, fully_reduced);
+            } else if constexpr (std::is_same_v<T, MulNode>) {
+                return std::ranges::all_of(n.factors, fully_reduced);
+            } else if constexpr (std::is_same_v<T, PowerNode>) {
+                return fully_reduced(n.base) && fully_reduced(n.exponent);
+            } else if constexpr (std::is_same_v<T, FunctionNode>) {
+                if (n.args.size() == 1 && trig.contains(n.name) && !get_ref<SymbolNode>(n.args.front().node().value)) {
+                    return false;  // a trig function of a multiple or compound argument remains
+                }
+                return std::ranges::all_of(n.args, fully_reduced);
+            } else {
+                return true;
+            }
+        },
+        e.node().value);
+}
 auto law_expand_trig(std::int64_t i, std::int64_t j, std::int64_t which) -> fuzz::Verdict {
-    const Expr arg = Expr::sum({Expr::product({Expr::integer(1 + i % 3), Expr::symbol("x")}),
-                                Expr::product({Expr::integer(1 + j % 3), Expr::symbol("y")})});
-    const std::array<std::string, 3> names{"sin", "cos", "tan"};
-    const Expr e = Expr::apply(names.at(static_cast<std::size_t>((which % 3 + 3) % 3)), {arg});
-    return same_numeric(e, expand_trig(e).value_or(e));
+    const Expr arg = Expr::sum({Expr::product({Expr::integer(1 + (i % 4 + 4) % 4), Expr::symbol("x")}),
+                                Expr::product({Expr::integer(1 + (j % 3 + 3) % 3), Expr::symbol("y")})});
+    const std::array<std::string, 6> names{"sin", "cos", "tan", "sinh", "cosh", "sec"};
+    const Expr e = Expr::apply(names.at(static_cast<std::size_t>((which % 6 + 6) % 6)), {arg});
+    const auto got = expand_trig(e);
+    if (!got) {
+        return "expand_trig refused";
+    }
+    if (const auto v = same_numeric(e, *got); v && *v != fuzz::Suite::kSkipped) {
+        return v;
+    }
+    return holds(fully_reduced(*got), "a multiple or compound trig argument was left unexpanded");
+}
+// contract_trig of a polynomial in sin(x), cos(x) preserves the value.
+auto law_contract_trig(std::int64_t a, std::int64_t b, std::int64_t c) -> fuzz::Verdict {
+    const Expr x = Expr::symbol("x");
+    const Expr s = Expr::apply("sin", {x});
+    const Expr co = Expr::apply("cos", {x});
+    // c0 + c1 sin + c2 cos + c3 sin^2 + c4 sin cos  (a small polynomial in sin x, cos x)
+    const Expr e = Expr::sum({Expr::integer(1 + a % 3),
+                              Expr::product({Expr::integer(b % 3), Expr::power(s, Expr::integer(2))}),
+                              Expr::product({Expr::integer(c % 3), s, co})});
+    const auto got = contract_trig(e, "x");
+    if (!got) {
+        return "contract_trig refused a sin/cos polynomial";
+    }
+    return same_numeric(e, *got);
 }
 // (x + i y)^k, compared as complex numbers.
 auto law_expand_complex(std::int64_t k) -> fuzz::Verdict {
@@ -250,6 +307,7 @@ auto main() -> int {
         .function("expand_log", law_expand_log, small, small, small)
         .function("expand_power", law_expand_power, small, small, small)
         .function("expand_trig", law_expand_trig, small, small, small)
+        .function("contract_trig", law_contract_trig, small, small, small)
         .function("expand_complex", law_expand_complex, small)
         .function("simplify_assuming", law_assuming, trees())
         .function("simplified_size", law_size, trees(), trees())

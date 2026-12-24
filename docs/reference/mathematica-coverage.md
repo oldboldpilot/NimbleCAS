@@ -15,27 +15,27 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 
 | Area | Covered | Partly | Missing | Outside | All |
 | :-- | --: | --: | --: | --: | --: |
-| Numerical analysis | 42 | 11 | 30 | 62 | 145 |
-| Calculus | 56 | 51 | 59 | 11 | 177 |
+| Numerical analysis | 43 | 11 | 29 | 62 | 145 |
+| Calculus | 61 | 51 | 54 | 11 | 177 |
 | Differential equations | 51 | 27 | 6 | 3 | 87 |
 | Integral and discrete transforms | 56 | 5 | 35 | 12 | 108 |
-| Equation solving | 20 | 12 | 3 | 12 | 47 |
+| Equation solving | 21 | 12 | 2 | 12 | 47 |
 | Optimization | 14 | 8 | 14 | 7 | 43 |
 | Linear algebra and tensors | 89 | 11 | 27 | 44 | 171 |
 | Algebra | 43 | 8 | 33 | 24 | 108 |
 | Number theory | 62 | 7 | 19 | 31 | 119 |
 | Special functions | 149 | 24 | 52 | 18 | 243 |
-| Discrete mathematics | 54 | 0 | 29 | 34 | 117 |
+| Discrete mathematics | 56 | 0 | 27 | 34 | 117 |
 | Graphs | 125 | 2 | 7 | 56 | 190 |
-| Geometry | 76 | 50 | 70 | 37 | 233 |
-| Probability and statistics | 126 | 16 | 145 | 42 | 329 |
+| Geometry | 80 | 50 | 66 | 37 | 233 |
+| Probability and statistics | 131 | 16 | 140 | 42 | 329 |
 | Signal processing | 24 | 5 | 5 | 19 | 53 |
 | Control | 42 | 7 | 11 | 11 | 71 |
 | Logic | 9 | 3 | 2 | 12 | 26 |
-| Finance | 10 | 0 | 4 | 8 | 22 |
-| Units | 6 | 2 | 10 | 8 | 26 |
-| Visualization | 36 | 1 | 54 | 50 | 141 |
-| **All** | **1090** | **250** | **615** | **501** | **2456** |
+| Finance | 13 | 0 | 1 | 8 | 22 |
+| Units | 16 | 2 | 2 | 6 | 26 |
+| Visualization | 90 | 0 | 1 | 50 | 141 |
+| **All** | **1175** | **249** | **533** | **499** | **2456** |
 
 ## Numerical analysis
 
@@ -68,6 +68,7 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 | DiscreteWaveletTransform | [wavelets](wavelets.md): `dwt_multi`, `dwt_2d` |  |
 | WaveletThreshold | [wavelet_design](wavelet_design.md): `denoise`, `apply_threshold` |  |
 | ListConvolve, ListCorrelate | [fft](fft.md): `convolve`; [transforms](transforms.md): `circular_convolution`, `correlation` |  |
+| Quantity | [units](units.md): `Quantity`, `UnitTable::parse_quantity`; [quantities](quantities.md): `sum_of`, `product_of`, `evaluate_quantities` | See Units |
 
 | Partly | By | Missing |
 | :-- | :-- | :-- |
@@ -87,7 +88,6 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 - Piecewise (no expression with conditions, so `diff`, `symint` and `limits` refuse such functions)
 - SawtoothWave, SquareWave, TriangleWave, UnitBox, UnitTriangle, DiscreteIndicator (no symbols for these functions)
 - Around, VectorAround, AroundReplace, MeanAround, ComputeUncertainty (no numbers with an uncertainty)
-- Quantity (see Units)
 - FindFormula (no search for a formula (symbolic regression))
 - EstimatedBackground, FindPeaks (no peak detection)
 - MovingMedian, MovingMap, MedianFilter, GaussianFilter, LaplacianFilter, ArrayFilter, WienerFilter (`adaptive.wiener_fir` designs a filter, but none of these acts on data; savitzky_golay does smooth)
@@ -137,6 +137,8 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 | VectorPlot, StreamPlot, ListVectorPlot | [plot](plot.md): `FieldLayer`; [draw](draw.md): `vector_field_plot`, `phase_portrait` |  |
 | DiscretePlot, ListStepPlot | [plot](plot.md): `XyLayer` |  |
 | RandomComplex | [rng](rng.md): `Rng` |  |
+| ComplexPlot3D, VectorPlot3D, DiscretePlot3D | [space_plot](space_plot.md): `Plot3::complex_surface`, `Plot3::vector_field`, `Plot3::bars`, `Plot3::stems` |  |
+| AbsArgPlot, ReImPlot | [field_plots](field_plots.md): `abs_arg_plot`, `re_im_plot` |  |
 
 | Partly | By | Missing |
 | :-- | :-- | :-- |
@@ -171,7 +173,7 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 - LineIntegrate, SurfaceIntegrate, NLineIntegrate, NSurfaceIntegrate (no integral over a curve or surface as a function)
 - ContourIntegrate, NContourIntegrate, ComplexExpand (BL-014a)
 - Reduce (no decision over the reals)
-- MaxLimit, MinLimit, DiscreteMaxLimit, DiscreteMinLimit, TruncateSum, Casoratian, FourierSequenceTransform, AlternatingFactorial, AlternatingHarmonicNumber, HyperHarmonicNumber, MultipleHarmonicNumber, NorlundB, Fibonorial, ComplexPlot3D, AbsArgPlot, ReImPlot, VectorPlot3D, DiscretePlot3D
+- MaxLimit, MinLimit, DiscreteMaxLimit, DiscreteMinLimit, TruncateSum, Casoratian, FourierSequenceTransform, AlternatingFactorial, AlternatingHarmonicNumber, HyperHarmonicNumber, MultipleHarmonicNumber, NorlundB, Fibonorial
 
 **Outside the scope**
 
@@ -274,12 +276,13 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 | CountRoots, IsolatingInterval | [roots](roots.md): `count_real_roots`, `isolate_real_roots`, `refine_root`; [certified_roots](certified_roots.md): `polynomial_root_discs` | Intervals for real roots, discs for complex ones |
 | LinearSolve | [matrix](matrix.md): `Matrix::solve`; [bigmatrix](bigmatrix.md): `BigMatrix::solve`; [sparse_solvers](sparse_solvers.md): `solve_sparse`; [dense_solvers](dense_solvers.md): `RealLu`; [matrix_functions](matrix_functions.md): `dense_solve`; [bandsolve](bandsolve.md): `solve_banded` |  |
 | LyapunovSolve, DiscreteLyapunovSolve, RiccatiSolve, DiscreteRiccatiSolve | [linear_systems](linear_systems.md): `lyapunov`, `sylvester`, `discrete_lyapunov`; [control_design](control_design.md): `care`, `dare` |  |
-| ContourPlot, RegionPlot, ContourPlot3D | [plot](plot.md): `ContourLayer`, `ImplicitLayer`, `RegionLayer`, `isosurface_plot` |  |
+| ContourPlot, RegionPlot, ContourPlot3D | [plot](plot.md): `ContourLayer`, `ImplicitLayer`, `RegionLayer`; [space_plot](space_plot.md): `Plot3::isosurface` |  |
 | FindMinimum | [optimize](optimize.md): `bfgs`, `brent_minimize`, `newton_method` |  |
 | ChineseRemainder, PowerMod, MultiplicativeOrder | [numbertheory](numbertheory.md): `crt`; [bigint](bigint.md): `BigInt::modpow`; [integers](integers.md): `multiplicative_order` |  |
 | IntegerPartitions, PartitionsP | [combinatorial_generation](combinatorial_generation.md): `partitions`, `partitions_into`; [bigcombinatorics](bigcombinatorics.md): `partition_count` |  |
 | KnapsackSolve | [integer_programming](integer_programming.md): `bounded_knapsack`, `unbounded_knapsack` |  |
 | CoefficientArrays | [vectorcalc](vectorcalc.md): `jacobian`; [mvpoly](mvpoly.md): `MvPoly::terms` |  |
+| RegionPlot3D | [space_plot](space_plot.md): `Plot3::region` |  |
 
 | Partly | By | Missing |
 | :-- | :-- | :-- |
@@ -293,7 +296,7 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 **Missing**
 
 - FindInstance (no search for a solution of equations and inequalities over the reals; `diophantine` and `csp` have special cases)
-- RegionPlot3D, PiecewiseExpand
+- PiecewiseExpand
 
 **Outside the scope**
 
@@ -544,11 +547,12 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 | Cycles, InversePermutation, PermutationCycles, PermutationList, PermutationOrder, PermutationPower, PermutationProduct, PermutationReplace, Permute | [permutation_group](permutation_group.md): `Permutation::from_cycles`, `Permutation::inverse`, `Permutation::cycles`, `Permutation::order`, `Permutation::power`, `Permutation::then`, `Permutation::image` |  |
 | TreePlot | [diagram](diagram.md): `expression_tree`, `draw` |  |
 | MandelbrotSetIterationCount | [fractals](fractals.md): `mandelbrot_membership` |  |
+| JuliaSetPlot, MandelbrotSetPlot | [field_plots](field_plots.md): `julia_plot`, `mandelbrot_plot` |  |
 
 **Missing**
 
 - ConwayGroupCo1, HigmanSimsGroupHS (other sporadic groups)
-- CantorMesh, HilbertCurve, JuliaSetBoettcher, JuliaSetPlot, JuliaSetPoints, KochCurve, MandelbrotSetBoettcher, MandelbrotSetDistance, MandelbrotSetPlot, MengerMesh, PeanoCurve, SierpinskiCurve, SierpinskiMesh (attractors of affine maps exist as points (`fractals.ifs_attractor`), no curves, no pictures)
+- CantorMesh, HilbertCurve, JuliaSetBoettcher, JuliaSetPoints, KochCurve, MandelbrotSetBoettcher, MandelbrotSetDistance, MengerMesh, PeanoCurve, SierpinskiCurve, SierpinskiMesh (attractors of affine maps exist as points (`fractals.ifs_attractor`), no curves, no pictures)
 - GroupSetwiseStabilizer, RightCosetRepresentative, GroupMultiplicationTable, GroupElementPosition, CayleyGraph, FiniteGroupCount, FiniteAbelianGroupCount, SubstitutionSystem, RulePlot, BellY, PolygonalNumber, RudinShapiro, ThueMorse, MinkowskiQuestionMark
 
 **Outside the scope**
@@ -618,9 +622,9 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 | EulerAngles, EulerMatrix, RollPitchYawAngles, RollPitchYawMatrix, RotationTransform | [quaternion](quaternion.md): `Quaternion::from_euler`, `Quaternion::to_euler`, `Quaternion::to_rotation_matrix`, `Quaternion::rotate` |  |
 | RegionGaussianCurvature, RegionMeanCurvature, RegionMaxCurvature, RegionMinCurvature | [diffgeom](diffgeom.md): `gaussian_curvature`, `mean_curvature`, `principal_curvatures` | Of a parametric surface |
 | FindClusters | [multivariate](multivariate.md): `k_means`, `dbscan`, `gaussian_mixture`, `hierarchical_clustering` |  |
-| Plot3D, DensityPlot | [plot](plot.md): `surface_plot`, `HeatLayer` |  |
+| Plot3D, DensityPlot | [space_plot](space_plot.md): `Plot3::surface`; [plot](plot.md): `HeatLayer` |  |
 | Expectation, Probability | [distributions](distributions.md): `Distribution::expectation`; [random_variables](random_variables.md): `symbolic_expectation`, `event_probability` |  |
-| Graphics3D | [plot](plot.md): `surface_plot`, `isosurface_plot` |  |
+| Graphics3D | [space_plot](space_plot.md): `Plot3::surface`, `Plot3::isosurface` |  |
 | AngleBisector, PerpendicularBisector, PlanarAngle, CircleThrough | [plane_geometry](plane_geometry.md): `bisector_at`, `angle_bisectors`, `perpendicular_bisector`, `angle_at`, `circle_through`, `on_one_circle` | Exact |
 | AASTriangle, ASATriangle, SASTriangle, SSSTriangle | [triangle_geometry](triangle_geometry.md): `triangle_from_two_angles`, `triangle_from_one_side`, `triangle_from_two_sides`, `triangle_from_sides`, `triangles_from_opposite_angle` | Exact |
 | PolygonAngle, Perimeter, ConvexPolygonQ, CanonicalizePolygon, WindingCount, CrossingCount | [polygon_geometry](polygon_geometry.md): `inner_angles`, `polygon_perimeter`, `is_convex_outline`, `tidy_outline`, `winding_counts` | Exact |
@@ -631,6 +635,7 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 | ConvexHullMesh, ConvexHullRegion | [computational_geometry](computational_geometry.md): `convex_hull`; [polyhedra](polyhedra.md): `convex_polyhedron` | Exact, in the plane and in space |
 | AffineTransform, ReflectionTransform, ScalingTransform, ShearingTransform, TranslationTransform, TransformationFunction, TransformationMatrix, GeometricTransformation, Rotate, Scale, Translate | [plane_maps](plane_maps.md): `affine_plane_map`, `plane_stretch`, `plane_scaling`, `plane_shear`, `plane_translation`, `plane_rotation`; [space_maps](space_maps.md): `affine_space_map`, `space_stretch`, `space_scaling`, `space_translation`, `space_rotation`, `map_polyhedron` | Exact, in the plane and in space |
 | CrossingPolygon, WindingPolygon | [plane_regions](plane_regions.md): `PlaneRegion::make`, `FillRule` | Exact |
+| DensityPlot3D, SliceVectorPlot3D, SurfaceContourPlot3D, SurfaceDensityPlot3D | [space_plot](space_plot.md): `Plot3::density`, `Plot3::slice_vectors`, `Plot3::slice_contour`, `Plot3::slice_density`, `PatchSlice` |  |
 
 | Partly | By | Missing |
 | :-- | :-- | :-- |
@@ -657,7 +662,7 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 - CSGRegion, ParametricRegion, TransformedRegion, InverseTransformedRegion, RegionProduct, RegionResize, RegionConvert, RegionDilation, RegionErosion, RegionCongruent, RegionSimilar, RegionDimension, RegionEmbeddingDimension, RegionNearest, RegionNearestFunction, RegionMemberFunction, RegionDistanceFunction, SignedRegionDistance, RegionFarthestDistance, RegionHausdorffDistance, RandomPoint, CanonicalizeRegion, ConstantRegionQ, BoundedRegionQ, ConvexRegionQ, SolidRegionQ, ShellRegion, SubdivisionRegion (regions as objects)
 - ArrayMesh, BoundaryDiscretizeRegion, BoundaryMesh, ConcaveHullMesh, ConnectedMeshComponents, DimensionalMeshComponents, FindMeshDefects, GradientFittedMesh, NearestMeshCells, ReconstructionMesh, Remesh, RepairMesh, SimplifyMesh, SmoothMesh (processing of meshes)
 - FindGeometricConjectures, GeometricAssertion, GeometricScene, GeometricStep, GeometricTest, GeometricSolveValues, RandomInstance (geometric theorem proving)
-- DensityPlot3D, SliceVectorPlot3D, SurfaceContourPlot3D, SurfaceDensityPlot3D, ListSurfacePlot3D, ListCurvePathPlot, FindCurvePath
+- ListSurfacePlot3D, ListCurvePathPlot, FindCurvePath
 
 **Outside the scope**
 
@@ -695,6 +700,8 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 | EditDistance, HammingDistance, NeedlemanWunschSimilarity, SequenceAlignment, SmithWatermanSimilarity | [search](search.md): `edit_distance`; [coding_theory](coding_theory.md): `hamming_distance`; [sequence_alignment](sequence_alignment.md): `align` |  |
 | SquaredEuclideanDistance, DistanceFunction | [persistence](persistence.md): `squared_distances`; [spatial_index](spatial_index.md): `KdTree::within_distance` |  |
 | RandomGeneratorState, RandomSeeding, SeedRandom, BlockRandom | [rng](rng.md): `Rng` |  |
+| Histogram3D | [space_plot](space_plot.md): `Plot3::histogram` |  |
+| DistributionChart, QuantilePlot, ProbabilityPlot, PairedHistogram | [plot](plot.md): `SpreadLayer`; [charts](charts.md): `quantile_plot`, `probability_plot`, `paired_histogram` |  |
 
 | Partly | By | Missing |
 | :-- | :-- | :-- |
@@ -716,7 +723,7 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 - PoissonPointProcess, BinomialPointProcess, CauchyPointProcess, DiggleGatesPointProcess, DiggleGrattonPointProcess, GibbsPointProcess, HardcorePointProcess, InhomogeneousPoissonPointProcess, MaternPointProcess, NeymanScottPointProcess, PenttinenPointProcess, StraussHardcorePointProcess, StraussPointProcess, ThomasPointProcess, VarianceGammaPointProcess, EstimatedPointProcess, FindPointProcessParameters, PointProcessFitTest, PointCountDistribution, RandomPointConfiguration, PointDensity, MeanPointDensity, HistogramPointDensity, SmoothPointDensity, RipleyK, BesagL, PairCorrelationG, NearestNeighborG, EmptySpaceF, SpatialJ, SpatialBinnedPointData, SpatialPointData (spatial statistics)
 - KernelModelFit, LocalModelFit, NearestModel, PerceptronModel, DecisionTreeModel (`timeseries.stl_decompose` has a local regression inside)
 - BrayCurtisDistance, CanberraDistance, CanonicalWarpingDistance, ChessboardDistance, CorrelationDistance, CosineDistance, DiceDissimilarity, JaccardDissimilarity, ManhattanDistance, MatchingDissimilarity, NormalizedSquaredEuclideanDistance, RogersTanimotoDissimilarity, RussellRaoDissimilarity, SokalSneathDissimilarity, WarpingDistance, YuleDissimilarity, BinaryDistance, DistanceMatrix, MeanShift (distances of vectors, and dynamic time warping)
-- HypoexponentialDistribution, FARIMAProcess, AdjustTimeSeriesForecast, ToInvertibleTimeSeries, QueueingNetworkProcess, WhiteNoiseProcess, BaringhausHenzeTest, BlomqvistBeta, BlomqvistBetaTest, BrownForsytheTest, ConoverTest, CramerVonMisesTest, GoodmanKruskalGamma, GoodmanKruskalGammaTest, HoeffdingD, HoeffdingDTest, JarqueBeraALMTest, KuiperTest, LeveneTest, MardiaCombinedTest, MardiaKurtosisTest, MardiaSkewnessTest, SiegelTukeyTest, VarianceEquivalenceTest, WatsonUSquareTest, SpatialRandomnessTest, Histogram3D, DistributionChart, QuantilePlot, ProbabilityPlot, ProbabilityScalePlot, PairedHistogram, PairedSmoothHistogram, RarerProbability, SliceDistribution
+- HypoexponentialDistribution, FARIMAProcess, AdjustTimeSeriesForecast, ToInvertibleTimeSeries, QueueingNetworkProcess, WhiteNoiseProcess, BaringhausHenzeTest, BlomqvistBeta, BlomqvistBetaTest, BrownForsytheTest, ConoverTest, CramerVonMisesTest, GoodmanKruskalGamma, GoodmanKruskalGammaTest, HoeffdingD, HoeffdingDTest, JarqueBeraALMTest, KuiperTest, LeveneTest, MardiaCombinedTest, MardiaKurtosisTest, MardiaSkewnessTest, SiegelTukeyTest, VarianceEquivalenceTest, WatsonUSquareTest, SpatialRandomnessTest, ProbabilityScalePlot, PairedSmoothHistogram, RarerProbability, SliceDistribution
 
 **Outside the scope**
 
@@ -767,7 +774,7 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 | :-- | :-- | :-- |
 | DescriptorStateSpace | [dae](dae.md): `solve_linear_dae`; [normal_forms](normal_forms.md): `kronecker_form` | No model type |
 | NonlinearStateSpaceModel, AffineStateSpaceModel | [control_design](control_design.md): `AffineSystem`; [simulation](simulation.md): `linearize_at` | Symbolic affine systems and simulation models |
-| RootLocusPlot, PoleZeroPlot | [linear_systems](linear_systems.md): `root_locus`, `poles` | As data, no ready figure |
+| RootLocusPlot, PoleZeroPlot | [linear_systems](linear_systems.md): `root_locus`, `poles` | The figure of the points is `complex_list_plot` of [field_plots](field_plots.md); no lines of damping, no asymptotes |
 | StateTransformationLinearize, LinearizingTransformationData | [control_design](control_design.md): `feedback_linearization` | Through the output only |
 
 **Missing**
@@ -810,11 +817,11 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 | DayCount | [finance](finance.md): `year_fraction` |  |
 | CurrencyConvert | [currency](currency.md): `RateTable::convert` | With rates of the caller |
 | FinancialData | [marketdata](marketdata.md): `parse_quote`, `parse_bars` | Parses the answers of three providers |
+| CandlestickChart, TradingChart, RenkoChart | [charts](charts.md): `trading_chart`, `renko_chart` |  |
 
 **Missing**
 
 - BusinessDayQ (no calendars of holidays)
-- CandlestickChart, TradingChart, RenkoChart
 
 **Outside the scope**
 
@@ -824,22 +831,25 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 
 | Covered | By | Remark |
 | :-- | :-- | :-- |
-| UnitConvert, UnitDimensions, CompatibleUnitQ, KnownUnitQ | [physical_units](physical_units.md): `convert_unit`, `parse_unit`, `dimension_name`, `conversion_factor` | The last two by the error returned |
-| QuantityVariableDimensions, DimensionalCombinations | [physical_units](physical_units.md): `dimension_of`, `dimensionless_groups`, `product_formula` |  |
+| UnitConvert, UnitDimensions, CompatibleUnitQ, KnownUnitQ | [units](units.md): `convert_value`, `convert_exactly`, `Unit`, `are_compatible`, `UnitTable::parse`; [physical_units](physical_units.md): `convert_unit`, `dimension_name` | The last one by the error returned |
+| QuantityMagnitude, QuantityUnit, QuantityQ, CommonUnits, QuantityForm | [quantities](quantities.md): `value_in`, `convert_quantity`, `quantity_text`, `rounded_text`; [units](units.md): `Quantity`; [level_units](level_units.md): `level_of` for decibels, pH and magnitudes |  |
+| MixedUnit, MixedMagnitude | [quantities](quantities.md): `split_quantity`, `mixed_text`; [units](units.md): `UnitTable::parse_quantity` |  |
+| UnitSimplify | [quantities](quantities.md): `simplify_unit`, `express_in`, `convert_with` |  |
+| IndependentUnit, IndependentUnitDimension | [units](units.md): `UnitTable::define_base`, `UnitTable::define` | In a table of the user |
+| QuantityVariableDimensions, DimensionalCombinations | [physical_units](physical_units.md): `dimension_of`; [units](units.md): `independent_groups`, `product_exponents`; [quantities](quantities.md): `pi_groups` |  |
 
 | Partly | By | Missing |
 | :-- | :-- | :-- |
-| UnitSimplify | [physical_units](physical_units.md): `parse_unit`, `dimension_name` | Only to the base units |
-| NondimensionalizationTransform | [physical_units](physical_units.md): `dimensionless_groups` | The groups only: no equation is rewritten |
+| QuantityVariable | [physical_units](physical_units.md): `dimension_of`; [quantities](quantities.md): `evaluate_quantities` | Symbols get a dimension from the caller, not from the name of a physical quantity |
+| NondimensionalizationTransform | [quantities](quantities.md): `pi_groups`; [physical_units](physical_units.md): `dimensionless_groups` | The groups only: no equation is rewritten |
 
 **Missing**
 
-- QuantityMagnitude, QuantityUnit, QuantityQ, QuantityVariable, CommonUnits, MixedUnit, QuantityDistribution (no type for a number with its unit)
-- IndependentUnit, IndependentUnitDimension, IndependentPhysicalQuantity (the units are fixed)
+- IndependentPhysicalQuantity (no names of physical quantities), QuantityDistribution (distributions take pure numbers)
 
 **Outside the scope**
 
-- DatedUnit, FormulaData, MixedMagnitude, QuantityForm, TargetUnits, QuantityVariableCanonicalUnit, QuantityVariableIdentifier, QuantityVariablePhysicalQuantity: knowledge base and options
+- DatedUnit, FormulaData, TargetUnits, QuantityVariableCanonicalUnit, QuantityVariableIdentifier, QuantityVariablePhysicalQuantity: knowledge base and options
 
 ## Visualization
 
@@ -847,21 +857,24 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 | :-- | :-- | :-- |
 | LogPlot, LogLogPlot, LogLinearPlot, ListLogLogPlot, ListLogLinearPlot, DateListLogPlot, DateListStepPlot | [draw](draw.md): `log_log_plot`; [plot](plot.md): `XyLayer`, `Options` |  |
 | ParametricPlot, PolarPlot, ListPolarPlot | [draw](draw.md): `parametric_plot`, `polar_curve_plot`; [plot](plot.md): `polar_plot`, `CurveLayer` |  |
-| ListPlot3D, ListContourPlot, ListDensityPlot, ListStreamPlot, ReliefPlot | [plot](plot.md): `surface_plot`, `ContourLayer`, `HeatLayer`, `FieldLayer` |  |
+| ListPlot3D, ListContourPlot, ListDensityPlot, ListStreamPlot, ReliefPlot | [space_plot](space_plot.md): `Plot3::surface`; [plot](plot.md): `ContourLayer`, `HeatLayer`, `FieldLayer` |  |
 | PieChart, BarLegend, LineLegend, PlotLegends, PlotLabels, Callout, Frame, Filling, Mesh, PlotStyle, Legended, Inset, GridLines | [plot](plot.md): `pie_chart`, `Options`, `Note`, `XyLayer` |  |
 | GraphicsGrid, GraphicsRow, Grid, Column, Row, Multicolumn | [plot](plot.md): `plot_grid` |  |
 | ColorFunction, ScalingFunctions | [plot](plot.md): `colormap`, `Options` |  |
-
-| Partly | By | Missing |
-| :-- | :-- | :-- |
-| ListFitPlot | [plot](plot.md): `XyLayer`; [statinfer](statinfer.md): `ols` | By the caller |
+| ParametricPlot3D, SphericalPlot3D, RevolutionPlot3D | [space_plot](space_plot.md): `Plot3::parametric`, `Plot3::curve`, `Plot3::spherical`, `Plot3::revolution` |  |
+| SliceContourPlot3D, SliceDensityPlot3D, ListSliceContourPlot3D, ListSliceDensityPlot3D, ListSliceVectorPlot3D | [space_plot](space_plot.md): `Plot3::slice_contour`, `Plot3::slice_density`, `Plot3::slice_vectors`, `Volume::between`, `sampled_field` |  |
+| ArrayPlot3D, ListContourPlot3D, ListDensityPlot3D, ListLinePlot3D, ListPointPlot3D | [space_plot](space_plot.md): `Plot3::voxels`, `Plot3::isosurface`, `Plot3::density`, `Plot3::line`, `Plot3::scatter` |  |
+| ListStreamPlot3D, ListVectorPlot3D, StreamPlot3D, VectorDisplacementPlot3D, ListVectorDisplacementPlot3D | [space_plot](space_plot.md): `Plot3::streamlines`, `Plot3::vector_field`, `Plot3::displacement`, `sampled_field` |  |
+| BarChart3D, BubbleChart3D, PieChart3D, RectangleChart3D, SectorChart3D, SmoothHistogram3D, ListFitPlot3D | [space_plot](space_plot.md): `Plot3::bars`, `Plot3::bubbles`, `Plot3::pie`, `Plot3::rectangles`, `Plot3::sectors`, `Plot3::smooth_histogram`, `Plot3::fitted` |  |
+| BubbleChart, RectangleChart, SectorChart, PairedBarChart, PairwiseListPlot, StackedListPlot, StackedDateListPlot, TernaryListPlot, RadialAxisPlot | [charts](charts.md): `bubble_chart`, `rectangle_chart`, `sector_chart`, `paired_bars`, `scatter_matrix`, `stacked_areas`, `ternary_plot`, `radar_chart` |  |
+| NumberLinePlot, TimelinePlot, WordCloud, DateHistogram, ChromaticityPlot | [charts](charts.md): `number_line`, `timeline_chart`, `word_cloud`, `date_histogram`, `chromaticity_plot` |  |
+| ComplexArrayPlot, ComplexContourPlot, ComplexListPlot, ComplexRegionPlot, ComplexStreamPlot, ComplexVectorPlot | [field_plots](field_plots.md): `complex_array_plot`, `complex_contour_plot`, `complex_list_plot`, `complex_region_plot`, `plane_field_of`, `field_plot` |  |
+| LineIntegralConvolutionPlot, ListLineIntegralConvolutionPlot, StreamDensityPlot, ListStreamDensityPlot, VectorDensityPlot, ListVectorDensityPlot, VectorDisplacementPlot, ListVectorDisplacementPlot | [field_plots](field_plots.md): `convolution_plot`, `field_plot`, `displacement_plot`, `sampled_plane_field` |  |
+| ListFitPlot | [charts](charts.md): `fit_chart` | Polynomials |
 
 **Missing**
 
-- ParametricPlot3D, SphericalPlot3D, RevolutionPlot3D, SliceContourPlot3D, SliceDensityPlot3D, ArrayPlot3D, ListContourPlot3D, ListDensityPlot3D, ListLinePlot3D, ListPointPlot3D, ListSliceContourPlot3D, ListSliceDensityPlot3D, ListSliceVectorPlot3D, ListStreamPlot3D, ListVectorPlot3D, StreamPlot3D, BarChart3D, BubbleChart3D, PieChart3D, RectangleChart3D, SectorChart3D, SmoothHistogram3D, ListFitPlot3D, VectorDisplacementPlot3D, ListVectorDisplacementPlot3D (3D figures other than height fields and isosurfaces)
-- BubbleChart, RectangleChart, SectorChart, PairedBarChart, PairwiseListPlot, StackedListPlot, StackedDateListPlot, TernaryListPlot, RadialAxisPlot, NumberLinePlot, TimelinePlot, WordCloud, DateHistogram, ChromaticityPlot (charts)
 - Animate (BL-028a)
-- ComplexArrayPlot, ComplexContourPlot, ComplexListPlot, ComplexRegionPlot, ComplexStreamPlot, ComplexVectorPlot, LineIntegralConvolutionPlot, ListLineIntegralConvolutionPlot, StreamDensityPlot, ListStreamDensityPlot, VectorDensityPlot, ListVectorDensityPlot, VectorDisplacementPlot, ListVectorDisplacementPlot
 
 **Outside the scope**
 
@@ -911,7 +924,7 @@ The classes are those of the NIST Guide to Available Mathematical Software (<htt
 | K3 Least absolute value | [regression](regression.md): `least_absolute_deviations` | — |
 | K4 K5 Other approximation, smoothing | [pade](pade.md): `pade`; [series](series.md): `taylor_polynomial`; [collocation](collocation.md): `fit_chebyshev`; [filters](filters.md): `savitzky_golay`; [scattered_interpolation](scattered_interpolation.md): `RadialInterpolant` | Smoothing splines; local regression as a function |
 | L1 L2 Data summary and manipulation | [stats](stats.md): `mean`, `quantile`, `covariance_matrix` | Robust and trimmed statistics; missing values |
-| L3 Statistical graphics | [plot](plot.md): `HistogramLayer`, `SpreadLayer`, `BarLayer`, `pie_chart` | Probability and lag plots, bivariate histograms, scatter matrices |
+| L3 Statistical graphics | [plot](plot.md): `HistogramLayer`, `SpreadLayer`, `BarLayer`, `pie_chart`; [charts](charts.md): `quantile_plot`, `probability_plot`, `lag_plot`, `density_histogram`, `scatter_matrix`; [space_plot](space_plot.md): `Plot3::histogram` | — |
 | L4 Data analysis | [nonparametric](nonparametric.md): `kernel_density`, `mann_whitney`, `anderson_darling`; [distributions](distributions.md): `fit_distribution`; [hyptest](hyptest.md): `chi_squared_independence` | Probability plots, tolerance limits, outlier tests |
 | L5 L6 Distributions, random numbers | [distributions](distributions.md): `Distribution`, `MultivariateNormal`; [rng](rng.md): `Rng`; [random_sampling](random_sampling.md): `AliasTable`; [experiment](experiment.md): `latin_square` | Multivariate normal distribution function beyond two variables; random orthogonal and correlation matrices |
 | L7 Analysis of variance | [regression](regression.md): `anova_one_way`, `anova_two_way`, `anova_repeated_measures`; [multivariate](multivariate.md): `manova`; [experiment](experiment.md): `d_optimal` | L7c, L7d: more than two factors |

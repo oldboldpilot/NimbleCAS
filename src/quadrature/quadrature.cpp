@@ -34,7 +34,7 @@ public:
         lost_ += std::abs(total_) >= std::abs(x) ? (total_ - next) + x : (x - next) + total_;
         total_ = next;
     }
-    [[nodiscard]] auto value() const -> double { return total_ + lost_; }
+    [[nodiscard]] auto total() const -> double { return total_ + lost_; }
 
 private:
     double total_ = 0.0;
@@ -50,13 +50,15 @@ private:
 // so that the running sums keep their digits; at the bound no result is accurate.
 constexpr double kMaxExtrapolation = 1e6;
 
+//
+// A logarithm beside the power makes what is left larger than one ratio tells: twice the estimate.
 auto remaining_error(const Estimate& parent, const Estimate& child, double change) -> double {
     if (!(child.seen > 0.0)) {
         return child.error;
     }
     const double ratio = child.seen / parent.seen;
     const double factor = ratio < 1.0 ? std::min(ratio / (1.0 - ratio), kMaxExtrapolation) : kMaxExtrapolation;
-    return std::max(child.error, change * factor);
+    return std::max(child.error, 2.0 * change * factor);
 }
 
 template <class Region>
@@ -75,9 +77,11 @@ auto refine(const std::vector<Region>& start, std::size_t cost, const Quadrature
     std::size_t evaluations = 0;
     Sum value;
     Sum error;
+    Sum size;  // of the values without their signs
     const auto add = [&](Region region, const Estimate& e) {
         value.add(e.value);
         error.add(e.error);
+        size.add(std::abs(e.value));
         pieces.push({std::move(region), e});
     };
     for (Region region : start) {
@@ -88,22 +92,29 @@ auto refine(const std::vector<Region>& start, std::size_t cost, const Quadrature
         }
         add(std::move(region), *e);
     }
+    bool split_once = false;
     while (true) {
-        const Estimate total{value.value(), std::max(error.value(), 0.0)};
+        const Estimate total{value.total(), std::max(error.total(), 0.0)};
         if (!std::isfinite(total.value) || !std::isfinite(total.error)) {
             return make_error<QuadratureResult>(MathError::not_converged);
         }
-        if (accurate(total, options)) {
-            return QuadratureResult{total.value, total.error, evaluations};
+        // The judge sees a singularity only when a piece is split. So that happens once, if it can, unless all
+        // the error is rounding.
+        const bool done = accurate(total, options);
+        const auto answer = [&] { return QuadratureResult{total.value, total.error, evaluations}; };
+        if (done && (split_once || total.error <= 100.0 * kEpsilon * size.total())) {
+            return answer();
         }
         const Piece<Region> worst = pieces.top();
         pieces.pop();
         auto halves = split(worst.region);
         if (!halves || evaluations + 2 * cost > options.max_evaluations) {
-            return make_error<QuadratureResult>(MathError::not_converged);
+            return done ? Result<QuadratureResult>{answer()} : make_error<QuadratureResult>(MathError::not_converged);
         }
+        split_once = true;
         value.add(-worst.estimate.value);
         error.add(-worst.estimate.error);
+        size.add(-std::abs(worst.estimate.value));
         auto& [left, right] = *halves;
         auto e1 = measure(left);
         auto e2 = measure(right);
@@ -111,7 +122,10 @@ auto refine(const std::vector<Region>& start, std::size_t cost, const Quadrature
         if (!e1 || !e2) {
             return make_error<QuadratureResult>(e1 ? e2.error() : e1.error());
         }
-        const double change = std::abs(e1->value + e2->value - worst.estimate.value);
+        // A change in the last digits is rounding, which is the same in small pieces as in large ones. It must not
+        // pass for a singularity.
+        const double difference = std::abs(e1->value + e2->value - worst.estimate.value);
+        const double change = difference > 64.0 * kEpsilon * size.total() ? difference : 0.0;
         e1->error = judge(worst.estimate, *e1, change);
         e2->error = judge(worst.estimate, *e2, change);
         add(std::move(left), *e1);
@@ -140,6 +154,34 @@ constexpr std::array<KronrodNode, 10> kKronrod{{
 }};
 constexpr double kKronrodCentre = 0.14944555400291690566;
 constexpr std::size_t kKronrodCost = 21;
+
+// The Legendre polynomial of degree n > 0 at x.
+constexpr auto legendre(int n, double x) -> double {
+    double before = 1.0;
+    double now = x;
+    for (int k = 1; k < n; ++k) {
+        before = std::exchange(now, ((2.0 * k + 1.0) * x * now - k * before) / (k + 1.0));
+    }
+    return now;
+}
+// The two rules differ by a multiple of the coefficient of P_20 in the function, and by those of higher
+// even degree. That is a component of the error that crosses 0 as the panel moves over the function: there
+// the rules agree by accident. These weights, applied to f(node) - f(-node), give the coefficient of P_19
+// with the same multiple. For a wave the two are like sine and cosine, so that both are not small at once.
+constexpr std::array<double, 10> kOdd = [] {
+    double multiple = 0.0;
+    for (const auto& [node, wk, wg] : kKronrod) {
+        multiple += 2.0 * wg * legendre(20, node);
+    }
+    std::array<double, 10> out{};
+    for (std::size_t i = 0; i < out.size(); ++i) {
+        out[i] = 19.5 * multiple * kKronrod[i].kronrod * legendre(19, kKronrod[i].node);
+    }
+    return out;
+}();
+// With it the true error of 4 million integrals was at most 0.2 of the estimate, for smooth functions and for
+// algebraic and logarithmic singularities at the ends (docs/reference/quadrature.md).
+constexpr double kKronrodSafety = 10.0;
 
 using Interval = std::pair<double, double>;
 
@@ -188,9 +230,13 @@ auto kronrod(const Integrand& integrand, const Panel& panel) -> Result<Estimate>
     for (const auto& [left, right, weight] : samples) {
         variation += weight * (std::abs(left - mean) + std::abs(right - mean));
     }
-    double error = std::abs(fine - coarse);
+    double odd = 0.0;
+    for (const auto& [sample, weight] : std::views::zip(samples, kOdd)) {
+        odd += weight * (sample.right - sample.left);
+    }
+    double error = std::hypot(fine - coarse, odd);
     if (variation > 0.0 && error > 0.0) {
-        error = variation * std::min(1.0, std::pow(200.0 * error / variation, 1.5));
+        error = kKronrodSafety * variation * std::min(1.0, std::pow(200.0 * error / variation, 1.5));
     }
     error = std::max(error, 10.0 * kEpsilon * magnitude);
     return Estimate{half * fine, half * error, half * error};
@@ -231,6 +277,28 @@ auto negated(Result<QuadratureResult> r) -> Result<QuadratureResult> {
     return r;
 }
 
+// A sum of integrals: parts(options) computes all of them and adds them up. Each part meets the tolerance for
+// itself, which is not enough where they cancel. They are then computed again, to the tolerance of the sum.
+auto summed(const QuadratureOptions& options, const std::function<Result<QuadratureResult>(const QuadratureOptions&)>& parts)
+    -> Result<QuadratureResult> {
+    const auto met = [&](const QuadratureResult& r) -> Result<QuadratureResult> {
+        return accurate({r.value, r.error}, options) ? Result<QuadratureResult>{r} : make_error<QuadratureResult>(MathError::not_converged);
+    };
+    return parts(options).and_then([&](const QuadratureResult& first) -> Result<QuadratureResult> {
+        QuadratureOptions strict = options;
+        strict.absolute = 0.5 * std::max(options.absolute, options.relative * std::abs(first.value));
+        strict.relative = 0.0;
+        if (accurate({first.value, first.error}, options) || !valid(strict) || first.evaluations >= options.max_evaluations) {
+            return met(first);
+        }
+        strict.max_evaluations -= first.evaluations;
+        return parts(strict).and_then([&](QuadratureResult second) {
+            second.evaluations += first.evaluations;
+            return met(second);
+        });
+    });
+}
+
 // The number of equal panels to start with. One panel would accept a function whose peak its 21
 // points miss.
 constexpr int kPanels = 8;
@@ -252,6 +320,10 @@ auto add_panels(std::vector<Panel>& out, const Interval& range, double anchor = 
 // The levels of the tanh-sinh rule: step 1, 1/2, 1/4, ...
 constexpr int kLevels = 12;
 constexpr int kFirstTestedLevel = 3;
+// With the first factor the true error of 2 million integrals was at most 0.3 of the estimate, for functions that
+// are smooth inside (docs/reference/quadrature.md). The second one belongs to the square of the last change but one.
+constexpr double kDoubleSafety = 10.0;
+constexpr double kSquare = 10.0;
 
 // The samples of one side of the tanh-sinh rule, from which the part beyond the last one follows.
 class Decay {
@@ -373,6 +445,7 @@ auto double_exponential(const EndpointIntegrand& f, double a, double b,
     std::array<Side, 2> sides{Side{.left = true}, Side{.left = false}};
     double h = 1.0;
     double last = std::numeric_limits<double>::quiet_NaN();
+    double last_change = std::numeric_limits<double>::quiet_NaN();
     for (int level = 0; level < kLevels; ++level) {
         cut_off = 0.0;
         for (Side& side : sides) {
@@ -384,12 +457,17 @@ auto double_exponential(const EndpointIntegrand& f, double a, double b,
         if (evaluations >= options.max_evaluations) {
             break;
         }
-        const double value = h * sum.value();
-        const double error = std::abs(value - last) + cut_off + 10.0 * kEpsilon * h * magnitude;
+        const double value = h * sum.total();
+        // Halving the step squares the relative error, so that a change far below the square of the one before
+        // it is an accident: two levels can agree on a function that neither resolves.
+        const double change = std::abs(value - last);
+        const double square = last_change * std::min(1.0, kSquare * last_change / (h * magnitude));
+        const double error = kDoubleSafety * std::max(change, square) + cut_off + 10.0 * kEpsilon * h * magnitude;
         if (level >= kFirstTestedLevel && accurate({value, error}, options)) {
             return QuadratureResult{value, error, evaluations};
         }
         last = value;
+        last_change = change;
         h *= 0.5;
     }
     return make_error<QuadratureResult>(MathError::not_converged);
@@ -400,6 +478,10 @@ struct Box {
     std::vector<double> half;
     std::size_t axis = 0;  // the direction to split
 };
+
+// With it the true error of 500,000 integrals of smooth functions was at most 0.4 of the estimate
+// (docs/reference/quadrature.md).
+constexpr double kBoxSafety = 4.0;
 
 // The rules of Genz and Malik (1980), degrees 7 and 5, scaled so that the weights sum to 1.
 auto genz_malik(const FieldIntegrand& f, Box& box) -> Result<Estimate> {
@@ -414,9 +496,13 @@ auto genz_malik(const FieldIntegrand& f, Box& box) -> Result<Estimate> {
     double pair_sum = 0.0;
     double corner_sum = 0.0;
     double magnitude = std::abs(middle);
+    double total_size = magnitude;
+    double samples = 1.0;
     const auto sample = [&] {
         const double v = f(point);
         magnitude = std::max(magnitude, std::abs(v));
+        total_size += std::abs(v);
+        samples += 1.0;
         return v;
     };
     double roughest = -1.0;
@@ -468,10 +554,11 @@ auto genz_malik(const FieldIntegrand& f, Box& box) -> Result<Estimate> {
     const double coarse = ((729.0 - 950.0 * n + 50.0 * n * n) * middle + 367.5 * near_sum +
                            (132.5 - 50.0 * n) * far_sum + 25.0 * pair_sum) / 729.0;
     // The rules can agree by accident: their difference is a sum of terms of degree 6 with either
-    // sign, which can cancel. The fourth differences are added without signs and cannot. Their
-    // square is of degree 8, like the error of the finer rule, and larger.
-    const double guard = magnitude > 0.0 ? total_roughness * (total_roughness / magnitude) : 0.0;
-    const double error = volume * std::max({std::abs(fine - coarse), guard, 10.0 * kEpsilon * magnitude});
+    // sign, which can cancel. The fourth differences are added without signs and cannot. Relative to the
+    // mean size of the function, their power 3/2 is of degree 6 too.
+    const double mean = total_size / samples;
+    const double guard = mean > 0.0 ? total_roughness * std::sqrt(total_roughness / mean) : 0.0;
+    const double error = volume * std::max(kBoxSafety * std::max(std::abs(fine - coarse), guard), 10.0 * kEpsilon * magnitude);
     return Estimate{volume * fine, error, error};
 }
 
@@ -654,23 +741,15 @@ auto integrate_endpoint_singular(const Integrand& f, double a, double b, const Q
         return make_error<QuadratureResult>(MathError::domain_error);
     }
     const EndpointIntegrand plain = [&f](double x, double, double) { return f(x); };
-    QuadratureOptions each = options;
-    each.absolute /= static_cast<double>(pieces->size());
-    QuadratureResult total{0.0, 0.0, 0};
-    for (const auto& [left, right] : *pieces) {
-        const auto r = double_exponential(plain, left, right, each, true);
-        if (!r) {
-            return r;
-        }
-        total.value += r->value;
-        total.error += r->error;
-        total.evaluations += r->evaluations;
-        each.max_evaluations -= std::min(each.max_evaluations, r->evaluations);
-    }
-    // The pieces met their own tolerances, but they may cancel.
-    return accurate({total.value, total.error}, options)
-               ? Result<QuadratureResult>{total}
-               : make_error<QuadratureResult>(MathError::not_converged);
+    return summed(options, [&](QuadratureOptions each) {
+        each.absolute /= static_cast<double>(pieces->size());
+        return try_fold(*pieces, QuadratureResult{0.0, 0.0, 0}, [&](const QuadratureResult& total, const Interval& piece) {
+            return double_exponential(plain, piece.first, piece.second, each, true).transform([&](const QuadratureResult& r) {
+                each.max_evaluations -= std::min(each.max_evaluations, r.evaluations);
+                return QuadratureResult{total.value + r.value, total.error + r.error, total.evaluations + r.evaluations};
+            });
+        });
+    });
 }
 
 auto integrate_principal_value(const Integrand& f, double a, double b, double pole,
@@ -681,29 +760,20 @@ auto integrate_principal_value(const Integrand& f, double a, double b, double po
     // Around the pole the odd part cancels, which leaves (f(pole + t) - f(pole - t)) / t. The
     // longer side has a rest without a pole.
     const double reach = std::min(pole - a, b - pole);
-    QuadratureOptions half = options;
-    half.absolute *= 0.5;
-    half.breakpoints.clear();
-    for (const double p : options.breakpoints) {
-        half.breakpoints.push_back(std::abs(p - pole));
-    }
-    const auto symmetric = integrate_adaptive(
-        [&](double t) { return (f(pole + t) - f(pole - t)) / t; }, 0.0, reach, half);
-    if (!symmetric) {
-        return symmetric;
-    }
-    half.breakpoints = options.breakpoints;
+    const auto odd_part = [&](double t) { return (f(pole + t) - f(pole - t)) / t; };
+    const auto quotient = [&](double x) { return f(x) / (x - pole); };
     const bool right = b - pole > pole - a;
-    const auto rest = integrate_adaptive([&](double x) { return f(x) / (x - pole); },
-                                         right ? pole + reach : a, right ? b : pole - reach, half);
-    if (!rest) {
-        return rest;
-    }
-    const QuadratureResult total{symmetric->value + rest->value, symmetric->error + rest->error,
-                                 symmetric->evaluations + rest->evaluations};
-    return accurate({total.value, total.error}, options)
-               ? Result<QuadratureResult>{total}
-               : make_error<QuadratureResult>(MathError::not_converged);
+    return summed(options, [&](QuadratureOptions half) {
+        half.absolute *= 0.5;
+        QuadratureOptions around = half;
+        std::ranges::transform(half.breakpoints, around.breakpoints.begin(), [&](double p) { return std::abs(p - pole); });
+        return zip_results(integrate_adaptive(odd_part, 0.0, reach, around),
+                           integrate_adaptive(quotient, right ? pole + reach : a, right ? b : pole - reach, half))
+            .transform(unpacked([](const QuadratureResult& symmetric, const QuadratureResult& rest) {
+                return QuadratureResult{symmetric.value + rest.value, symmetric.error + rest.error,
+                                        symmetric.evaluations + rest.evaluations};
+            }));
+    });
 }
 
 auto integrate_box(const FieldIntegrand& f, std::span<const double> lower, std::span<const double> upper,
@@ -739,9 +809,39 @@ auto integrate_box(const FieldIntegrand& f, std::span<const double> lower, std::
         return out;
     };
     const std::size_t cost = 1 + 4 * n + 2 * n * (n - 1) + (std::size_t{1} << n);
-    auto r = refine(std::vector{whole}, cost, options,
-                    [&f](Box& box) { return genz_malik(f, box); }, split,
-                    [](const Estimate&, const Estimate& child, double) { return child.error; });
+    // As many halvings to start with as there are directions, and at least 4, for a quarter of the evaluations at
+    // most: the points of a few boxes miss too much of a function that has a corner or a peak.
+    const std::size_t halvings = std::max<std::size_t>(4, n);
+    std::vector<Box> boxes{std::move(whole)};
+    std::size_t used = 0;
+    for (std::size_t k = 0; k < halvings && used + 3 * boxes.size() * cost <= options.max_evaluations / 4; ++k) {
+        std::vector<Box> halves;
+        for (Box& box : boxes) {
+            if (const auto e = genz_malik(f, box); !e) {  // it finds the direction to split
+                return e.transform([](const Estimate&) { return QuadratureResult{}; });
+            }
+            auto two = split(box);
+            if (!two) {
+                return make_error<QuadratureResult>(MathError::not_converged);
+            }
+            halves.push_back(std::move(two->first));
+            halves.push_back(std::move(two->second));
+        }
+        used += boxes.size() * cost;
+        boxes = std::move(halves);
+    }
+    QuadratureOptions rest = options;
+    rest.max_evaluations -= used;
+    // The change of the total by a split is nearly the true error of the box. Where the estimate was below half
+    // of that, those of the two halves are raised in the same proportion.
+    const auto judge = [](const Estimate& parent, const Estimate& child, double change) {
+        return child.error * std::max(1.0, 2.0 * change / parent.error);
+    };
+    auto r = refine(boxes, cost, rest, [&f](Box& box) { return genz_malik(f, box); }, split, judge)
+                 .transform([used](QuadratureResult total) {
+                     total.evaluations += used;
+                     return total;
+                 });
     return sign < 0.0 ? negated(std::move(r)) : r;
 }
 

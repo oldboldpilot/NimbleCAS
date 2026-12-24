@@ -12,6 +12,9 @@ namespace {
 inline constexpr double kLog2e = 1.4426950408889634;
 inline constexpr double kLn2Hi = 6.93145751953125e-1;          // ln2 = kLn2Hi + kLn2Lo, split so
 inline constexpr double kLn2Lo = 1.42860682030941723212e-6;    // k*kLn2Hi is exact in double.
+// Beyond these the exponential is zero or infinite; within them k fits the exponents below.
+inline constexpr double kExpLowest = -746.0;
+inline constexpr double kExpHighest = 710.0;
 inline constexpr double kExpC13 = 1.0 / 6227020800.0;
 inline constexpr double kExpC12 = 1.0 / 479001600.0;
 inline constexpr double kExpC11 = 1.0 / 39916800.0;
@@ -26,8 +29,12 @@ inline constexpr double kExpC3 = 1.0 / 6.0;
 inline constexpr double kExpC2 = 0.5;
 
 // Scalar exp(double): the correctness reference AND the portable fallback. Bit-identical to the
-// AVX-512 path — same constants, same std::fma order, same 2^k exponent construction (Rule 55).
-[[nodiscard]] auto exp_one(double x) noexcept -> double {
+// AVX-512 path — same constants, same std::fma order, one rounding in the scaling (Rule 55).
+[[nodiscard]] auto exp_one(double argument) noexcept -> double {
+    if (std::isnan(argument)) {
+        return argument;
+    }
+    const double x = std::clamp(argument, kExpLowest, kExpHighest);
     const double k = std::nearbyint(x * kLog2e);
     double r = std::fma(-k, kLn2Hi, x);
     r = std::fma(-k, kLn2Lo, r);
@@ -46,9 +53,9 @@ inline constexpr double kExpC2 = 0.5;
     p = std::fma(p, r, 1.0);
     p = std::fma(p, r, 1.0);
     const auto ki = static_cast<std::int64_t>(k);
-    const double pow2 =
-        std::bit_cast<double>(static_cast<std::uint64_t>(ki + 1023) << 52U);
-    return p * pow2;
+    const auto power_of_two = [](std::int64_t e) { return std::bit_cast<double>(static_cast<std::uint64_t>(e + 1023) << 52U); };
+    const std::int64_t half = ki >> 1;
+    return p * power_of_two(half) * power_of_two(ki - half);
 }
 auto exp_d_scalar(std::span<const double> in, std::span<double> out) noexcept -> void {
     for (std::size_t i = 0; i < out.size(); ++i) {
@@ -56,43 +63,54 @@ auto exp_d_scalar(std::span<const double> in, std::span<double> out) noexcept ->
     }
 }
 
-// --- log(double) constants: reuse the exp ln2 split (kLn2Hi/kLn2Lo) + atanh series 1 + z/3 +
-// z^2/5 + ... on z = s^2, s = (m-1)/(m+1), with the mantissa centred in [sqrt2/2, sqrt2). ---
+// --- log(double) constants: the ln2 split of exp, and the polynomial of fdlibm's log for
+// (log(1 + f) - 2 s) / s in z = s^2, s = f / (2 + f), on [sqrt2/2, sqrt2); its error is below 2^-58. ---
 inline constexpr double kSqrt2 = 1.4142135623730951;
-inline constexpr double kLogC1 = 1.0 / 3.0;
-inline constexpr double kLogC2 = 1.0 / 5.0;
-inline constexpr double kLogC3 = 1.0 / 7.0;
-inline constexpr double kLogC4 = 1.0 / 9.0;
-inline constexpr double kLogC5 = 1.0 / 11.0;
-inline constexpr double kLogC6 = 1.0 / 13.0;
-inline constexpr double kLogC7 = 1.0 / 15.0;
-inline constexpr double kLogC8 = 1.0 / 17.0;
+inline constexpr double kLogC1 = 6.666666666666735130e-01;
+inline constexpr double kLogC2 = 3.999999999940941908e-01;
+inline constexpr double kLogC3 = 2.857142874366239149e-01;
+inline constexpr double kLogC4 = 2.222219843214978396e-01;
+inline constexpr double kLogC5 = 1.818357216161805012e-01;
+inline constexpr double kLogC6 = 1.531383769920937332e-01;
+inline constexpr double kLogC7 = 1.479819860511658591e-01;
+inline constexpr double kLeastNormal = std::numeric_limits<double>::min();
+inline constexpr double kInfinity = std::numeric_limits<double>::infinity();
 
 // Scalar log(double): the correctness reference AND the portable fallback. Bit-identical to the
-// AVX-512 path — same field extraction, same sqrt2 centring, same std::fma order (Rule 55).
-[[nodiscard]] auto log_scalar_one(double x) noexcept -> double {
+// AVX-512 path: the same operations in the same order, one to a statement so that the compiler
+// fuses none (Rule 55).
+[[nodiscard]] auto log_scalar_one(double argument) noexcept -> double {
+    if (!(argument > 0.0) || argument == kInfinity) {
+        return argument == 0.0 ? -kInfinity : argument == kInfinity ? argument : std::numeric_limits<double>::quiet_NaN();
+    }
+    const bool small = argument < kLeastNormal;
+    const double x = small ? argument * 0x1p54 : argument;
     const std::uint64_t bits = std::bit_cast<std::uint64_t>(x);
-    double e = static_cast<double>(static_cast<std::int64_t>((bits >> 52U) & 0x7FFU) - 1023);
+    double e = static_cast<double>(static_cast<std::int64_t>((bits >> 52U) & 0x7FFU) - (small ? 1077 : 1023));
     double m = std::bit_cast<double>((bits & 0x000fffffffffffffULL) | 0x3ff0000000000000ULL);
-    if (m > kSqrt2) {  // centre the mantissa in [sqrt2/2, sqrt2) so the atanh argument stays small
+    if (m > kSqrt2) {  // centre the mantissa in [sqrt2/2, sqrt2)
         m *= 0.5;
         e += 1.0;
     }
-    const double s = (m - 1.0) / (m + 1.0);
+    const double f = m - 1.0;  // exact
+    const double s = f / (2.0 + f);
     const double z = s * s;
-    double poly = kLogC8;
-    poly = std::fma(poly, z, kLogC7);
+    double poly = kLogC7;
     poly = std::fma(poly, z, kLogC6);
     poly = std::fma(poly, z, kLogC5);
     poly = std::fma(poly, z, kLogC4);
     poly = std::fma(poly, z, kLogC3);
     poly = std::fma(poly, z, kLogC2);
     poly = std::fma(poly, z, kLogC1);
-    poly = std::fma(poly, z, 1.0);
-    const double log_m = (s + s) * poly;  // 2*s exactly (add, no rounding)
-    double res = std::fma(e, kLn2Lo, log_m);
-    res = std::fma(e, kLn2Hi, res);
-    return res;
+    // log(1 + f) = f - (f^2 / 2 - s (f^2 / 2 + z poly)): f is exact, and what is taken off is small.
+    const double half_f = 0.5 * f;
+    const double half_square = half_f * f;
+    const double inner = std::fma(z, poly, half_square);
+    const double low = e * kLn2Lo;
+    const double gained = std::fma(s, inner, low);
+    const double lost = half_square - gained;
+    const double rest = lost - f;
+    return std::fma(e, kLn2Hi, -rest);  // e kLn2Hi is exact
 }
 auto log_d_scalar(std::span<const double> in, std::span<double> out) noexcept -> void {
     for (std::size_t i = 0; i < out.size(); ++i) {
@@ -257,14 +275,16 @@ auto horner_avx2(Out acc, In x, float c) noexcept -> void {
     return x - Doubles8{};
 }
 // AVX-512 exp(double), 8 lanes. Bit-identical to exp_one: the reduction (round to nearest even),
-// the FMA order, and the 2^k exponent construction all match the scalar path.
-// Needs AVX512DQ for the conversion to int64; the tail falls through to the scalar reference.
+// the FMA order and the scaling by 2^k all match the scalar path.
+// The tail falls through to the scalar reference.
 [[gnu::target("avx512f,avx512dq")]] auto exp_d_avx512(std::span<const double> in,
                                                       std::span<double> out) noexcept -> void {
     const std::size_t n = out.size();
     std::size_t i = 0;
     for (; i + 8 <= n; i += 8) {
-        const Doubles8 x = load8d(in, i);
+        Doubles8 x = load8d(in, i);  // a NaN passes through everything below
+        x = x < kExpLowest ? all8(kExpLowest) : x;
+        x = x > kExpHighest ? all8(kExpHighest) : x;
         const Doubles8 k = __builtin_elementwise_roundeven(x * kLog2e);
         Doubles8 r = __builtin_elementwise_fma(-k, all8(kLn2Hi), x);
         r = __builtin_elementwise_fma(-k, all8(kLn2Lo), r);
@@ -282,40 +302,49 @@ auto horner_avx2(Out acc, In x, float c) noexcept -> void {
         p = __builtin_elementwise_fma(p, r, all8(kExpC2));
         p = __builtin_elementwise_fma(p, r, all8(1.0));
         p = __builtin_elementwise_fma(p, r, all8(1.0));
-        const Longs8 ki = __builtin_convertvector(k, Longs8);
-        store8d(out, i, p * __builtin_bit_cast(Doubles8, (ki + 1023) << 52));
+        // p 2^k, rounded once, also where the result is subnormal or infinite.
+        store8d(out, i, __builtin_ia32_scalefpd512_mask(p, k, p, 0xFF, 4));  // in every lane, rounding as usual
     }
     exp_d_scalar(in.subspan(i), out.subspan(i));
 }
-// AVX-512 log(double), 8 lanes. Bit-identical to log_scalar_one: the same bit-field split, the same
-// sqrt2 mantissa centring (via a compare-mask), the same FMA order. Needs AVX512DQ for
-// the conversion from int64; the tail falls through to the scalar reference.
+// AVX-512 log(double), 8 lanes. Bit-identical to log_scalar_one. Needs AVX512DQ for the conversion
+// from int64; the tail falls through to the scalar reference.
 [[gnu::target("avx512f,avx512dq")]] auto log_d_avx512(std::span<const double> in,
                                                       std::span<double> out) noexcept -> void {
     const std::size_t n = out.size();
     std::size_t i = 0;
     for (; i + 8 <= n; i += 8) {
-        const Longs8 b = __builtin_bit_cast(Longs8, load8d(in, i));
-        Doubles8 e = __builtin_convertvector(((b >> 52) & 0x7ff) - 1023, Doubles8);
+        const Doubles8 argument = load8d(in, i);
+        const Longs8 small = argument < kLeastNormal;
+        const Longs8 b = __builtin_bit_cast(Longs8, small ? argument * 0x1p54 : argument);
+        Doubles8 e = __builtin_convertvector(((b >> 52) & 0x7ff) - 1023 + (small & -54), Doubles8);
         Doubles8 m = __builtin_bit_cast(Doubles8, (b & 0x000fffffffffffffLL) | 0x3ff0000000000000LL);
         const Longs8 above = m > kSqrt2;
         m = above ? m * 0.5 : m;
         e = above ? e + 1.0 : e;
-        const Doubles8 s = (m - 1.0) / (m + 1.0);
+        const Doubles8 f = m - 1.0;
+        const Doubles8 divisor = 2.0 + f;
+        const Doubles8 s = f / divisor;
         const Doubles8 z = s * s;
-        Doubles8 poly = all8(kLogC8);
-        poly = __builtin_elementwise_fma(poly, z, all8(kLogC7));
+        Doubles8 poly = all8(kLogC7);
         poly = __builtin_elementwise_fma(poly, z, all8(kLogC6));
         poly = __builtin_elementwise_fma(poly, z, all8(kLogC5));
         poly = __builtin_elementwise_fma(poly, z, all8(kLogC4));
         poly = __builtin_elementwise_fma(poly, z, all8(kLogC3));
         poly = __builtin_elementwise_fma(poly, z, all8(kLogC2));
         poly = __builtin_elementwise_fma(poly, z, all8(kLogC1));
-        poly = __builtin_elementwise_fma(poly, z, all8(1.0));
-        const Doubles8 log_m = (s + s) * poly;
-        Doubles8 res = __builtin_elementwise_fma(e, all8(kLn2Lo), log_m);
-        res = __builtin_elementwise_fma(e, all8(kLn2Hi), res);
-        store8d(out, i, res);
+        const Doubles8 half_f = 0.5 * f;
+        const Doubles8 half_square = half_f * f;
+        const Doubles8 inner = __builtin_elementwise_fma(z, poly, half_square);
+        const Doubles8 low = e * kLn2Lo;
+        const Doubles8 gained = __builtin_elementwise_fma(s, inner, low);
+        const Doubles8 lost = half_square - gained;
+        const Doubles8 rest = lost - f;
+        Doubles8 result = __builtin_elementwise_fma(e, all8(kLn2Hi), -rest);
+        const Longs8 usual = (argument > 0.0) & (argument < kInfinity);
+        const Doubles8 special = argument == 0.0 ? all8(-kInfinity) : argument == kInfinity ? argument : all8(std::numeric_limits<double>::quiet_NaN());
+        result = usual ? result : special;
+        store8d(out, i, result);
     }
     log_d_scalar(in.subspan(i), out.subspan(i));
 }

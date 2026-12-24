@@ -155,6 +155,17 @@ auto words_agree_with_limbs(const BigInt& a, const BigInt& b) -> fuzz::Verdict {
                      (a <=> b) == (ak <=> bk),
                  "a word and a wide number disagree");
 }
+// Shifts against products and quotients with a power of 2.
+auto shifts(const BigInt& a, std::int64_t n) -> fuzz::Verdict {
+    const auto by = static_cast<std::uint64_t>(n);
+    const BigInt power = big(2).pow(by);
+    const BigInt size = a.abs();
+    const bool length = a.is_zero() ? a.bit_length() == 0 && a.trailing_zeros() == 0
+                                    : size < big(2).pow(static_cast<std::uint64_t>(a.bit_length())) && size >= big(2).pow(static_cast<std::uint64_t>(a.bit_length() - 1)) &&
+                                          a.shifted_right(static_cast<std::uint64_t>(a.trailing_zeros())).mod(big(2)) != BigInt{} &&
+                                          a.shifted_right(static_cast<std::uint64_t>(a.trailing_zeros())).shifted_left(static_cast<std::uint64_t>(a.trailing_zeros())) == a;
+    return holds(a.shifted_left(by) == a.multiply(power) && a.shifted_right(by) == a.divide(power) && length, "a shift or a length");
+}
 auto modular_power(const BigInt& a, std::int64_t e, const BigInt& m) -> fuzz::Verdict {
     const auto r = a.modpow(big(e), m);
     if (e < 0 || m.sign() <= 0) {
@@ -198,6 +209,8 @@ auto main() -> int {
         .law("division", division, wide, any)
         .law("exact_division", exact_division, wide, wide)
         .law("text_round_trip", text_round_trip, wide)
+        .law("shifts", shifts, wide, fuzz::integers(0, 300))
+        .law("shifts of a word", shifts, words, fuzz::integers(0, 70))
         .law("limbs_round_trip", limbs_round_trip, wide)
         .law("machine_integers", machine_integers, Arbitrary<std::int64_t>::make())
         .law("as_machine_integer", as_machine_integer, words)

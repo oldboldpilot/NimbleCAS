@@ -2,7 +2,7 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/bigsplitfield/bigsplitfield.cppm`
+Source: `src/bigsplitfield/bigsplitfield.cppm`, `src/bigsplitfield/bigsplitfield.cpp`
 
 The **unbounded, overflow-free** counterpart to [`nimblecas.splitfield`](splitfield.md).
 Where that module carries `int64` `Rational` / `RationalPoly` coefficients and
@@ -24,7 +24,7 @@ norms and primitive-element multiplication matrices overflow the `int64`
 import nimblecas.bigsplitfield;
 ```
 
-Depends on [`core`](core.md), [`bigratpoly`](bigratpoly.md),
+Depends on [`core`](core.md), [`field_tower`](field_tower.md), [`bigratpoly`](bigratpoly.md),
 [`bigrational`](bigrational.md), [`bigmatrix`](bigmatrix.md),
 [`bigalgnum`](bigalgnum.md), [`bigalgpoly`](bigalgpoly.md),
 [`bigfactor`](bigfactor.md), [`bigresultant`](bigresultant.md), and

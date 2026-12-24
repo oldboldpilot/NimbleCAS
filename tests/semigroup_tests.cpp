@@ -310,5 +310,17 @@ auto main() -> int {
                   t.expect(!d.has_value() && d == std::unexpected(MathError::domain_error),
                            "is_dissipative of non-square => domain_error");
               })
+        .test("a_forced_series_ends_when_its_terms_are_zero",
+              [](TestContext& t) {
+                  // x'' = 1 + s from rest: x = t^2/2 + t^3/6 and x' = t + t^2/2.
+                  const Matrix a = mat({{0, 1}, {0, 0}});
+                  const std::vector<Matrix> forcing{col({0, 1}), col({0, 1})};
+                  for (const std::int64_t terms : {std::int64_t{2}, std::int64_t{30}, std::numeric_limits<std::int64_t>::max()}) {
+                      t.expect(variation_of_constants(a, col({0, 0}), forcing, ri(6), terms).transform([](const Matrix& u) { return u.is_equal(col({54, 24})); }) == true,
+                               std::format("{} terms", terms));
+                  }
+                  t.expect(variation_of_constants(mat({{1, 2}, {3, 4}}), col({5, 6}), forcing, ri(0), 1'000'000'000).transform([](const Matrix& u) { return u.is_equal(col({5, 6})); }) == true,
+                           "at t = 0 the start is the answer");
+              })
         .run();
 }

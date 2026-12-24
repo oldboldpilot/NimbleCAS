@@ -112,5 +112,21 @@ auto main() -> int {
                   const auto times = [](std::int64_t a, std::int64_t b) { return a * b; };
                   t.expect(power_by_chain(std::int64_t{3}, optimal_chain(15).value(), times).value() == 14348907, "3^15");
               })
+        .test("further forms",
+              [](TestContext& t) {
+                  // (2^n - 1)^2 = 2^2n - 2^(n + 1) + 1, and the same with factors of different lengths.
+                  const auto two = big(2);
+                  const auto ones = [&](std::uint64_t n) { return two.pow(n).subtract(big(1)); };
+                  t.expect(toom_multiply(ones(64000), ones(64000)) == two.pow(128000).subtract(two.pow(64001)).add(big(1)), "Toom and Cook");
+                  t.expect(toom_multiply(ones(30000), ones(9000).negate()) == two.pow(39000).subtract(two.pow(30000)).subtract(two.pow(9000)).add(big(1)).negate() && toom_multiply(ones(9000), BigInt{}) == BigInt{} && toom_multiply(big(-3), big(7)) == big(-21), "other lengths and signs");
+                  // 47 = 101 111 in base 2.
+                  t.expect(windowed_chain(47, 3) == AdditionChain{1, 2, 3, 5, 7, 10, 20, 40, 47} && windowed_chain(47, 1) == binary_chain(47) && windowed_chain(1, 4) == AdditionChain{1}, "windows");
+                  const auto refused = std::unexpected(MathError::domain_error);
+                  t.expect(windowed_chain(0, 3) == refused && windowed_chain(5, 0) == refused && windowed_chain(5, 9) == refused, "no windows");
+                  using Digits = std::vector<std::int64_t>;
+                  t.expect(evaluate_digits(Digits{1, 0, -1, -1, 0, 1}, big(3)) == big(208) && evaluate_digits(Digits{1, 0, 1, 1}, big(-2)) == big(-3) && evaluate_digits(Digits{}, big(10)) == BigInt{} && evaluate_digits(Digits{7, 5}, BigInt{}) == big(7), "digits");
+                  using Factorial = std::vector<std::uint64_t>;
+                  t.expect(from_factorial_base(Factorial{1, 0, 1, 4, 3}) == big(463) && from_factorial_base(Factorial{}) == BigInt{} && from_factorial_base(Factorial{2}) == refused && from_factorial_base(Factorial{1, 3}) == refused, "463 = 3 5! + 4 4! + 3! + 1!");
+              })
         .run();
 }
