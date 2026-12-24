@@ -5065,7 +5065,7 @@ target_sources(nimblecas_matrix_functions PRIVATE src/matrix_functions/lie.cpp s
 target_sources(nimblecas_matrix_functions PRIVATE
   src/matrix_functions/matrix_functions.cpp src/matrix_functions/numeric.cpp)
 target_link_libraries(nimblecas_matrix_functions
-  PUBLIC nimblecas_matrix nimblecas_ratpoly nimblecas_symbolic nimblecas_bigrational
+  PUBLIC nimblecas_dense_matrix nimblecas_matrix nimblecas_ratpoly nimblecas_symbolic nimblecas_bigrational
          nimblecas_railway nimblecas_core std_module
   PRIVATE nimblecas_expr_operators nimblecas_rational_tools nimblecas_eigensolve nimblecas_simplify nimblecas_eigen nimblecas_bigratpoly
           nimblecas_bigint)
@@ -5112,8 +5112,8 @@ target_sources(nimblecas_numeric_forms PUBLIC
   FILE_SET CXX_MODULES FILES src/numeric_forms/numeric_forms.cppm)
 target_sources(nimblecas_numeric_forms PRIVATE src/numeric_forms/numeric_forms.cpp)
 target_link_libraries(nimblecas_numeric_forms
-  PUBLIC nimblecas_matrix_functions nimblecas_railway nimblecas_core std_module
-  PRIVATE nimblecas_eigensolve)
+  PUBLIC nimblecas_dense_matrix nimblecas_railway nimblecas_core std_module
+  PRIVATE nimblecas_matrix_functions nimblecas_eigensolve)
 add_executable(numeric_forms_tests tests/numeric_forms_tests.cpp)
 target_link_libraries(numeric_forms_tests
   PRIVATE nimblecas_numeric_forms nimblecas_matrix_functions nimblecas_testing
@@ -5483,9 +5483,9 @@ target_sources(nimblecas_operator_theory PUBLIC
 target_sources(nimblecas_operator_theory PRIVATE
   src/operator_theory/exact.cpp src/operator_theory/numerical.cpp)
 target_link_libraries(nimblecas_operator_theory
-  PUBLIC nimblecas_tensor_algebra nimblecas_matrix_functions nimblecas_matrix nimblecas_ratpoly nimblecas_symbolic
+  PUBLIC nimblecas_tensor_algebra nimblecas_dense_matrix nimblecas_matrix nimblecas_ratpoly nimblecas_symbolic
          nimblecas_railway nimblecas_core std_module
-  PRIVATE nimblecas_semigroup nimblecas_linear_systems nimblecas_roots nimblecas_bigratpoly nimblecas_bigrational
+  PRIVATE nimblecas_matrix_functions nimblecas_semigroup nimblecas_linear_systems nimblecas_roots nimblecas_bigratpoly nimblecas_bigrational
           nimblecas_bigint nimblecas_quadrature nimblecas_reader nimblecas_diff nimblecas_simplify)
 add_executable(operator_theory_tests tests/operator_theory_tests.cpp)
 target_link_libraries(operator_theory_tests
@@ -6228,12 +6228,12 @@ add_library(nimblecas_quantum_states ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_quantum_states PUBLIC
   FILE_SET CXX_MODULES FILES src/quantum_states/quantum_states.cppm)
 target_sources(nimblecas_quantum_states PRIVATE src/quantum_states/quantum_states.cpp)
-target_link_libraries(nimblecas_quantum_states PUBLIC nimblecas_railway nimblecas_core std_module
+target_link_libraries(nimblecas_quantum_states PUBLIC nimblecas_dense_matrix nimblecas_railway nimblecas_core std_module
   PRIVATE nimblecas_eigensolve nimblecas_gamma_matrices nimblecas_cmatrix nimblecas_complex nimblecas_ratpoly)
 add_executable(quantum_states_tests tests/quantum_states_tests.cpp)
-target_link_libraries(quantum_states_tests PRIVATE nimblecas_quantum_states nimblecas_testing std_module)
+target_link_libraries(quantum_states_tests PRIVATE nimblecas_quantum_states nimblecas_dense_matrix nimblecas_testing std_module)
 add_test(NAME quantum_states_tests COMMAND quantum_states_tests)
-nimblecas_add_fuzz(quantum_states)
+nimblecas_add_fuzz(quantum_states nimblecas_dense_matrix)
 # ---- nimblecas.floquet : periodic linear systems, Hill, Mathieu, periodic orbits ----
 add_library(nimblecas_floquet ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_floquet PUBLIC
@@ -6599,8 +6599,8 @@ target_sources(nimblecas_tensor_green PUBLIC
   FILE_SET CXX_MODULES FILES src/tensor_green/tensor_green.cppm)
 target_sources(nimblecas_tensor_green PRIVATE src/tensor_green/tensor_green.cpp)
 target_link_libraries(nimblecas_tensor_green
-  PUBLIC nimblecas_linear_systems nimblecas_matrix_functions nimblecas_core std_module
-  PRIVATE nimblecas_railway nimblecas_free_green nimblecas_special)
+  PUBLIC nimblecas_dense_matrix nimblecas_core std_module
+  PRIVATE nimblecas_linear_systems nimblecas_matrix_functions nimblecas_railway nimblecas_free_green nimblecas_special)
 add_executable(tensor_green_tests tests/tensor_green_tests.cpp)
 target_link_libraries(tensor_green_tests
   PRIVATE nimblecas_tensor_green nimblecas_linear_systems nimblecas_matrix_functions nimblecas_core nimblecas_railway nimblecas_testing std_module)

@@ -201,6 +201,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_numbertheory.cpp
   src/standard_library/bind_numeigen.cpp
   src/standard_library/bind_numeric.cpp
+  src/standard_library/bind_numeric_forms.cpp
   src/standard_library/bind_octonion_symmetry.cpp
   src/standard_library/bind_odesolve.cpp
   src/standard_library/bind_operator_method.cpp
@@ -555,6 +556,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_numbertheory
   nimblecas_numeigen
   nimblecas_numeric
+  nimblecas_numeric_forms
   nimblecas_octonion_symmetry
   nimblecas_odesolve
   nimblecas_operator_method
