@@ -22,9 +22,14 @@ namespace {
 
 auto p(std::string_view s) -> Expr { return parse(s).value_or(Expr::symbol("PARSE_ERROR")); }
 
+// The antiderivative expression (dropping the certainty), as a Result<Expr>.
+auto val(const Result<Antiderivative>& r) -> Result<Expr> {
+    return r.transform([](const Antiderivative& a) { return a.value; });
+}
+
 // The derivative of the result equals the integrand (the module's guarantee, re-checked here).
-auto differentiates_back(const Result<Expr>& f, std::string_view integrand) -> bool {
-    return f.and_then([&](const Expr& F) { return differentiate(F, "x"); })
+auto differentiates_back(const Result<Antiderivative>& f, std::string_view integrand) -> bool {
+    return val(f).and_then([&](const Expr& F) { return differentiate(F, "x"); })
         .transform([&](const Expr& slope) { return vanishes(slope - p(integrand)); })
         .value_or(false);
 }
@@ -36,7 +41,7 @@ auto main() -> int {
         .test("elementary_delegation",
               [](TestContext& t) {
                   // Polynomial and the small elementary class: through to symint.
-                  t.expect(same_values(risch_integrate(p("x^2 + 1"), "x"), p("x^3/3 + x")), "x^2 + 1");
+                  t.expect(same_values(val(risch_integrate(p("x^2 + 1"), "x")), p("x^3/3 + x")), "x^2 + 1");
                   t.expect(differentiates_back(risch_integrate(p("1/(x^2 + 1)"), "x"), "1/(x^2 + 1)"), "1/(x^2 + 1)");
               })
         .test("rational_logarithmic_part",
@@ -46,7 +51,7 @@ auto main() -> int {
                   t.expect(differentiates_back(a, "1/(x^2 - 1)"), "1/(x^2-1)");
                   // A complex quadratic residue: the Rioboo real form uses arctan. 1/(x^2+1) = atan(x).
                   const auto b = risch_integrate(p("1/(x^2 + 1)"), "x");
-                  t.expect(same_values(b, p("atan(x)")) && differentiates_back(b, "1/(x^2 + 1)"), "atan");
+                  t.expect(same_values(val(b), p("atan(x)")) && differentiates_back(b, "1/(x^2 + 1)"), "atan");
                   // 1/(x^2+x+1): a shifted complex quadratic (Rioboo log/arctan).
                   const auto c = risch_integrate(p("1/(x^2 + x + 1)"), "x");
                   t.expect(differentiates_back(c, "1/(x^2 + x + 1)"), "1/(x^2+x+1)");
@@ -65,7 +70,7 @@ auto main() -> int {
                   t.expect(differentiates_back(risch_integrate(p("1/sqrt(x^2 + 1)"), "x"), "1/sqrt(x^2 + 1)"), "1/sqrt(x^2+1)");
                   // int x/sqrt(x^2 + 1) dx = sqrt(x^2 + 1).
                   const auto b = risch_integrate(p("x/sqrt(x^2 + 1)"), "x");
-                  t.expect(same_values(b, p("sqrt(x^2 + 1)")) && differentiates_back(b, "x/sqrt(x^2 + 1)"), "x/sqrt(x^2+1)");
+                  t.expect(same_values(val(b), p("sqrt(x^2 + 1)")) && differentiates_back(b, "x/sqrt(x^2 + 1)"), "x/sqrt(x^2+1)");
                   // int sqrt(x^2 + 1) dx (the +1/2 power), and a general numerator and radicand.
                   t.expect(differentiates_back(risch_integrate(p("sqrt(x^2 + 1)"), "x"), "sqrt(x^2 + 1)"), "sqrt(x^2+1)");
                   t.expect(differentiates_back(risch_integrate(p("x^2/sqrt(x^2 - 1)"), "x"), "x^2/sqrt(x^2 - 1)"), "x^2/sqrt(x^2-1)");
@@ -77,10 +82,10 @@ auto main() -> int {
               [](TestContext& t) {
                   // int x e^x dx = (x - 1) e^x.
                   const auto a = risch_integrate(p("x*exp(x)"), "x");
-                  t.expect(same_values(a, p("(x - 1)*exp(x)")) && differentiates_back(a, "x*exp(x)"), "x e^x");
+                  t.expect(same_values(val(a), p("(x - 1)*exp(x)")) && differentiates_back(a, "x*exp(x)"), "x e^x");
                   // int (2x) e^{x^2} dx = e^{x^2} (the Risch equation has the solution y = 1).
                   const auto b = risch_integrate(p("2*x*exp(x^2)"), "x");
-                  t.expect(same_values(b, p("exp(x^2)")) && differentiates_back(b, "2*x*exp(x^2)"), "2x e^{x^2}");
+                  t.expect(same_values(val(b), p("exp(x^2)")) && differentiates_back(b, "2*x*exp(x^2)"), "2x e^{x^2}");
                   // int (x^2) e^{3 x} dx: elementary, verified by differentiation.
                   const auto c = risch_integrate(p("x^2*exp(3*x)"), "x");
                   t.expect(differentiates_back(c, "x^2*exp(3*x)"), "x^2 e^{3x}");
@@ -101,7 +106,7 @@ auto main() -> int {
                   t.expect(differentiates_back(c, "exp(-x^2 + x)"), "e^{-x^2 + x}");
                   // int (x) e^{-x^2} dx is elementary: -(1/2) e^{-x^2}.
                   const auto d = risch_integrate(p("x*exp(-x^2)"), "x");
-                  t.expect(same_values(d, p("-(1/2)*exp(-x^2)")) && differentiates_back(d, "x*exp(-x^2)"), "x e^{-x^2}");
+                  t.expect(same_values(val(d), p("-(1/2)*exp(-x^2)")) && differentiates_back(d, "x*exp(-x^2)"), "x e^{-x^2}");
                   // A leading coefficient that is not a perfect square (found by fuzzing): int -e^{2 x^2 + x} dx.
                   // The erf form's sqrt(2) and sqrt(pi) must cancel against the derivative for verification.
                   const auto e = risch_integrate(p("-exp(2*x^2 + x)"), "x");
