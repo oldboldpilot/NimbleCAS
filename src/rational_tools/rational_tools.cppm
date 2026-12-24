@@ -60,7 +60,7 @@ template <typename F>
     }).and_then([](std::vector<std::vector<Rational>> grid) { return Matrix::from_rows(std::move(grid)); });
 }
 
-// Row i and column j of m, which are in it.
+// Row i and column j of m. An index outside the matrix gives the empty vector (Rule 73: no out-of-range access).
 [[nodiscard]] auto row_of(const Matrix& m, std::size_t i) -> std::vector<Rational>;
 [[nodiscard]] auto column_of(const Matrix& m, std::size_t j) -> std::vector<Rational>;
 
