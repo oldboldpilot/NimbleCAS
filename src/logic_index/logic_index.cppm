@@ -37,7 +37,6 @@ export module nimblecas.logic_index;
 import std;
 import nimblecas.core;
 import nimblecas.logic;
-import nimblecas.parallel;
 
 export namespace nimblecas::logic_index {
 

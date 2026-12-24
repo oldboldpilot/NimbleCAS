@@ -21,10 +21,7 @@ export module nimblecas.cheigen;
 
 import std;
 import nimblecas.core;
-import nimblecas.ratpoly;    // Rational (real/imag parts of a Complex)
-import nimblecas.complex;    // Complex — the entry type
 import nimblecas.cmatrix;    // ComplexMatrix — the input matrix and its exact predicates
-import nimblecas.eigensolve; // the dense eigenvalue routines
 
 export namespace nimblecas {
 

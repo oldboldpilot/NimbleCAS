@@ -46,7 +46,6 @@ export module nimblecas.riskextra;
 
 import std;
 import nimblecas.core;
-import nimblecas.rng;
 
 export namespace nimblecas::riskextra {
 

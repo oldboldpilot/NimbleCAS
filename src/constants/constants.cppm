@@ -49,7 +49,6 @@ export module nimblecas.constants;
 
 import std;
 import nimblecas.core;
-import nimblecas.bigint;
 import nimblecas.bigfloat;
 
 export namespace nimblecas {

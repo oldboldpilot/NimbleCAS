@@ -86,7 +86,6 @@ import std;
 import nimblecas.core;
 import nimblecas.ratpoly;
 import nimblecas.matrix;
-import nimblecas.lp;
 import nimblecas.parallel;
 
 export namespace nimblecas {

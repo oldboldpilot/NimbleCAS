@@ -27,8 +27,6 @@ export module nimblecas.calcvar;
 import std;
 import nimblecas.core;
 import nimblecas.symbolic;
-import nimblecas.diff;
-import nimblecas.simplify;
 
 export namespace nimblecas {
 

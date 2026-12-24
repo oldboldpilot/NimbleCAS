@@ -37,7 +37,6 @@ export module nimblecas.algnum;
 import std;
 import nimblecas.core;
 import nimblecas.ratpoly;
-import nimblecas.factor;
 import nimblecas.matrix;
 
 export namespace nimblecas {

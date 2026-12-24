@@ -27,7 +27,6 @@ export module nimblecas.numeigen;
 import std;
 import nimblecas.core;
 import nimblecas.ratpoly;
-import nimblecas.qrschur;
 
 export namespace nimblecas {
 

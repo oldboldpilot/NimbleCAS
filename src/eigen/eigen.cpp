@@ -12,6 +12,7 @@ import nimblecas.bigrational;
 import nimblecas.bigratpoly;
 import nimblecas.bigmatrix;
 import nimblecas.bigeigen;
+import nimblecas.roots;
 
 namespace nimblecas {
 namespace {

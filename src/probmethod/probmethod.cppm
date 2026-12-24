@@ -50,7 +50,6 @@ import std;
 import nimblecas.core;
 import nimblecas.ratpoly;
 import nimblecas.bigint;
-import nimblecas.bigcombinatorics;
 
 export namespace nimblecas {
 

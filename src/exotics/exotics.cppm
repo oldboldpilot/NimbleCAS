@@ -39,7 +39,6 @@ export module nimblecas.exotics;
 import std;
 import nimblecas.core;
 import nimblecas.pricing;
-import nimblecas.rng;
 
 export namespace nimblecas::exotics {
 

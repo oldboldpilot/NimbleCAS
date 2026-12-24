@@ -8,6 +8,7 @@ import nimblecas.railway;
 import nimblecas.bigmatrix;
 import nimblecas.bigratpoly;
 import nimblecas.bigrational;
+import nimblecas.matexp;
 
 namespace nimblecas {
 namespace {

@@ -19,7 +19,6 @@ export module nimblecas.integrate;
 import std;
 import nimblecas.core;
 import nimblecas.ratpoly;
-import nimblecas.ratint;
 import nimblecas.rothstein;
 
 export namespace nimblecas {

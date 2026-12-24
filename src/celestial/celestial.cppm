@@ -29,7 +29,6 @@ import nimblecas.ratpoly;
 import nimblecas.powerseries;
 import nimblecas.vectorcalc;
 import nimblecas.tensor;
-import nimblecas.matrix;
 import nimblecas.bigrational;
 import nimblecas.roots;
 import nimblecas.dynamics;

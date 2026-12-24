@@ -4,6 +4,8 @@
 module nimblecas.limits;
 
 import nimblecas.railway;
+import nimblecas.simplify;
+import nimblecas.diff;
 
 namespace nimblecas {
 namespace {

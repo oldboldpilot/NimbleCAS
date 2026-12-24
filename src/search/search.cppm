@@ -26,7 +26,6 @@ export module nimblecas.search;
 
 import std;
 import nimblecas.core;
-import nimblecas.parallel;
 
 export namespace nimblecas {
 

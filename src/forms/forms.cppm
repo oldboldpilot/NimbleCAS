@@ -56,9 +56,6 @@ export module nimblecas.forms;
 import std;
 import nimblecas.core;
 import nimblecas.symbolic;
-import nimblecas.diff;
-import nimblecas.expand;
-import nimblecas.simplify;
 
 export namespace nimblecas {
 

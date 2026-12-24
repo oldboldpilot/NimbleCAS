@@ -25,7 +25,6 @@ export module nimblecas.bigresultant;
 
 import std;
 import nimblecas.core;
-import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
 

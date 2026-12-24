@@ -71,9 +71,6 @@ import std;
 import nimblecas.core;
 import nimblecas.ratpoly;   // Rational (exact ħ and PDE coefficients)
 import nimblecas.symbolic;  // Expr
-import nimblecas.simplify;  // simplify (canonical folding of sums/scalings)
-import nimblecas.diff;      // differentiate (exact spatial x-derivatives)
-import nimblecas.expand;    // expand (exact distribution of polynomial products in x)
 
 export namespace nimblecas {
 
