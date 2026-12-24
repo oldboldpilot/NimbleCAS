@@ -14,6 +14,7 @@ import nimblecas.matrix;
 import nimblecas.bigmatrix;
 import nimblecas.library;
 import nimblecas.orbit_perturbations;
+import nimblecas.astrodynamics;
 
 namespace nimblecas {
 template <>
@@ -28,6 +29,7 @@ struct Conversion<nimblecas::astro::Tle> {
 namespace nimblecas::astro {
 static auto bind_orbit_perturbations_0(nimblecas::Library& library) -> void {
     library.add("orbit_perturbations", "zonal_field", [](const double& a0, const double& a1, const std::span<const double>& a2) { return zonal_field(a0, a1, a2); });
+    library.add("orbit_perturbations", "third_body", [](const Vec3& a0, const Vec3& a1, const double& a2) { return third_body(a0, a1, a2); });
     library.add("orbit_perturbations", "parse_tle", [](const std::string_view& a0, const std::string_view& a1) { return parse_tle(a0, a1); });
 }
 }  // namespace nimblecas::astro

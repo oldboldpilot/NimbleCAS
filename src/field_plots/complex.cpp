@@ -225,12 +225,21 @@ auto conformal_net_plot(const ComplexFunction& f, const Area& area, std::size_t 
             if (!a || !b) {
                 return make_error<Scene>(MathError::domain_error);
             }
-            // The same distance between the levels of both, so that the net has squares.
+            // The same distance between the levels of both, so that the net has squares. It is chosen from the middle nine
+            // tenths of the values, so that a pole does not take all lines.
+            const auto middle = [](const std::vector<double>& values) {
+                std::vector<double> v;
+                std::ranges::copy_if(values, std::back_inserter(v), [](double x) { return usable(x); });
+                std::ranges::sort(v);
+                const auto cut = static_cast<std::ptrdiff_t>(v.size() / 20);
+                return *std::next(v.rbegin(), cut) - *std::next(v.begin(), cut);
+            };
             const double span = std::max(a->back() - a->front(), b->back() - b->front());
-            const double step = span > 0.0 ? span / static_cast<double>(lines) : 1.0;
+            const double usual = std::min(1.4 * std::max(middle(re.values), middle(im.values)), span);
+            const double step = usual > 0.0 ? usual / static_cast<double>(lines) : span > 0.0 ? span / static_cast<double>(lines) : 1.0;
             for (const auto& [grid, range, color] : {std::tuple{std::cref(re), *a, plot::series_color(0)}, std::tuple{std::cref(im), *b, plot::series_color(3)}}) {
                 const double first = std::ceil(range.front() / step - 1e-9);
-                for (std::size_t i = 0; i <= lines + 1; ++i) {  // counted: k + 1 can be k for values that hardly differ
+                for (std::size_t i = 0; i <= 8 * lines; ++i) {  // counted: k + 1 can be k for values that hardly differ
                     const double level = (first + static_cast<double>(i)) * step;
                     if (level <= range.back() + 1e-9 * step) {
                         add_lines(layer, grid.get(), level, color, {});

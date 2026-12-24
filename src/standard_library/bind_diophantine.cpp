@@ -18,37 +18,74 @@ import nimblecas.diophantine;
 namespace nimblecas {
 template <>
 struct Conversion<nimblecas::diophantine::CyclotomicInteger> {
-    static inline auto to(const nimblecas::diophantine::CyclotomicInteger& x) -> Value { return Value{Record{Field{"order", Conversion<std::remove_cvref_t<decltype(x.order)>>::to(x.order)}}}; }
+    static inline auto to(const nimblecas::diophantine::CyclotomicInteger& x) -> Value { return Value{Record{Field{"order", Conversion<std::remove_cvref_t<decltype(x.order)>>::to(x.order)}, Field{"coefficients", Conversion<std::remove_cvref_t<decltype(x.coefficients)>>::to(x.coefficients)}}}; }
 };
 template <>
 struct Conversion<nimblecas::diophantine::DirichletCharacter> {
     static inline auto to(const nimblecas::diophantine::DirichletCharacter& x) -> Value { return Value{Record{Field{"modulus", Conversion<std::remove_cvref_t<decltype(x.modulus)>>::to(x.modulus)}, Field{"root_order", Conversion<std::remove_cvref_t<decltype(x.root_order)>>::to(x.root_order)}, Field{"exponents", Conversion<std::remove_cvref_t<decltype(x.exponents)>>::to(x.exponents)}}}; }
 };
 template <>
+struct Conversion<nimblecas::diophantine::HermiteForm> {
+    static inline auto to(const nimblecas::diophantine::HermiteForm& x) -> Value { return Value{Record{Field{"form", Conversion<std::remove_cvref_t<decltype(x.form)>>::to(x.form)}, Field{"transform", Conversion<std::remove_cvref_t<decltype(x.transform)>>::to(x.transform)}, Field{"rank", Conversion<std::remove_cvref_t<decltype(x.rank)>>::to(x.rank)}}}; }
+};
+template <>
 struct Conversion<nimblecas::diophantine::IntegerPoint> {
     static inline auto to(const nimblecas::diophantine::IntegerPoint& x) -> Value { return Value{Record{Field{"x", Conversion<std::remove_cvref_t<decltype(x.x)>>::to(x.x)}, Field{"y", Conversion<std::remove_cvref_t<decltype(x.y)>>::to(x.y)}}}; }
+};
+template <>
+struct Conversion<nimblecas::diophantine::HyperbolicFamilies> {
+    static inline auto to(const nimblecas::diophantine::HyperbolicFamilies& x) -> Value { return Value{Record{Field{"discriminant", Conversion<std::remove_cvref_t<decltype(x.discriminant)>>::to(x.discriminant)}, Field{"unit", Conversion<std::remove_cvref_t<decltype(x.unit)>>::to(x.unit)}, Field{"seeds", Conversion<std::remove_cvref_t<decltype(x.seeds)>>::to(x.seeds)}, Field{"a", Conversion<std::remove_cvref_t<decltype(x.a)>>::to(x.a)}, Field{"b", Conversion<std::remove_cvref_t<decltype(x.b)>>::to(x.b)}, Field{"d", Conversion<std::remove_cvref_t<decltype(x.d)>>::to(x.d)}, Field{"shift", Conversion<std::remove_cvref_t<decltype(x.shift)>>::to(x.shift)}, Field{"swapped", Conversion<std::remove_cvref_t<decltype(x.swapped)>>::to(x.swapped)}}}; }
+};
+template <>
+struct Conversion<nimblecas::diophantine::LinearSolution> {
+    static inline auto to(const nimblecas::diophantine::LinearSolution& x) -> Value { return Value{Record{Field{"particular", Conversion<std::remove_cvref_t<decltype(x.particular)>>::to(x.particular)}, Field{"kernel", Conversion<std::remove_cvref_t<decltype(x.kernel)>>::to(x.kernel)}}}; }
+};
+template <>
+struct Conversion<nimblecas::diophantine::ParametricFamily> {
+    static inline auto to(const nimblecas::diophantine::ParametricFamily& x) -> Value { return Value{Record{Field{"x", Conversion<std::remove_cvref_t<decltype(x.x)>>::to(x.x)}, Field{"y", Conversion<std::remove_cvref_t<decltype(x.y)>>::to(x.y)}}}; }
 };
 template <>
 struct Conversion<nimblecas::diophantine::PellSolutions> {
     static inline auto to(const nimblecas::diophantine::PellSolutions& x) -> Value { return Value{Record{Field{"unit", Conversion<std::remove_cvref_t<decltype(x.unit)>>::to(x.unit)}, Field{"seeds", Conversion<std::remove_cvref_t<decltype(x.seeds)>>::to(x.seeds)}}}; }
 };
+template <>
+struct Conversion<nimblecas::diophantine::PythagoreanParameters> {
+    static inline auto to(const nimblecas::diophantine::PythagoreanParameters& x) -> Value { return Value{Record{Field{"m", Conversion<std::remove_cvref_t<decltype(x.m)>>::to(x.m)}, Field{"n", Conversion<std::remove_cvref_t<decltype(x.n)>>::to(x.n)}, Field{"k", Conversion<std::remove_cvref_t<decltype(x.k)>>::to(x.k)}}}; }
+};
+template <>
+struct Conversion<nimblecas::diophantine::PythagoreanTriple> {
+    static inline auto to(const nimblecas::diophantine::PythagoreanTriple& x) -> Value { return Value{Record{Field{"a", Conversion<std::remove_cvref_t<decltype(x.a)>>::to(x.a)}, Field{"b", Conversion<std::remove_cvref_t<decltype(x.b)>>::to(x.b)}, Field{"c", Conversion<std::remove_cvref_t<decltype(x.c)>>::to(x.c)}}}; }
+};
+template <>
+struct Conversion<nimblecas::diophantine::QuadraticSolutions> {
+    static inline auto to(const nimblecas::diophantine::QuadraticSolutions& x) -> Value { return Value{Record{Field{"every_pair", Conversion<std::remove_cvref_t<decltype(x.every_pair)>>::to(x.every_pair)}, Field{"points", Conversion<std::remove_cvref_t<decltype(x.points)>>::to(x.points)}, Field{"families", Conversion<std::remove_cvref_t<decltype(x.families)>>::to(x.families)}, Field{"hyperbolic", Conversion<std::remove_cvref_t<decltype(x.hyperbolic)>>::to(x.hyperbolic)}}}; }
+};
 }  // namespace nimblecas
 namespace nimblecas::diophantine {
 static auto bind_diophantine_0(nimblecas::Library& library) -> void {
+    library.add("diophantine", "hermite_normal_form", [](const IntegerMatrix& a0) { return hermite_normal_form(a0); });
+    library.add("diophantine", "solve_linear", [](const IntegerMatrix& a0, const std::vector<BigInt>& a1) { return solve_linear(a0, a1); });
     library.add("diophantine", "pell_fundamental", [](const BigInt& a0) { return pell_fundamental(a0); });
     library.add("diophantine", "pell_negative", [](const BigInt& a0) { return pell_negative(a0); });
     library.add("diophantine", "pell_general", [](const BigInt& a0, const BigInt& a1) { return pell_general(a0, a1); });
+    library.add("diophantine", "solve_binary_quadratic", [](const BigInt& a0, const BigInt& a1, const BigInt& a2, const BigInt& a3, const BigInt& a4, const BigInt& a5) { return solve_binary_quadratic(a0, a1, a2, a3, a4, a5); });
     library.add("diophantine", "sum_of_two_squares", [](const BigInt& a0) { return sum_of_two_squares(a0); });
     library.add("diophantine", "sum_of_three_squares", [](const BigInt& a0) { return sum_of_three_squares(a0); });
     library.add("diophantine", "sum_of_four_squares", [](const BigInt& a0) { return sum_of_four_squares(a0); });
     library.add("diophantine", "two_squares_count", [](const BigInt& a0) { return two_squares_count(a0); });
     library.add("diophantine", "four_squares_count", [](const BigInt& a0) { return four_squares_count(a0); });
+    library.add("diophantine", "primitive_pythagorean_triples", [](const std::uint64_t& a0) { return primitive_pythagorean_triples(a0); });
+    library.add("diophantine", "pythagorean_parameters", [](const BigInt& a0, const BigInt& a1, const BigInt& a2) { return pythagorean_parameters(a0, a1, a2); });
     library.add("diophantine", "frobenius_number", [](const std::vector<std::uint64_t>& a0) { return frobenius_number(a0); });
     library.add("diophantine", "frobenius_gaps", [](const std::vector<std::uint64_t>& a0) { return frobenius_gaps(a0); });
     library.add("diophantine", "coin_representation", [](const std::vector<std::uint64_t>& a0, const std::uint64_t& a1) { return coin_representation(a0, a1); });
     library.add("diophantine", "cyclotomic_polynomial", [](const std::uint64_t& a0) { return cyclotomic_polynomial(a0); });
     library.add("diophantine", "cyclotomic_reduce", [](const std::uint64_t& a0, const std::vector<BigInt>& a1) { return cyclotomic_reduce(a0, a1); });
     library.add("diophantine", "dirichlet_character", [](const std::uint64_t& a0, const std::uint64_t& a1) { return dirichlet_character(a0, a1); });
+    library.add("diophantine", "lll_reduce", [](const IntegerMatrix& a0, const BigRational& a1) { return lll_reduce(a0, a1); });
+    library.add("diophantine", "lll_reduce", [](const IntegerMatrix& a0) { return lll_reduce(a0); });
+    library.add("diophantine", "is_lll_reduced", [](const IntegerMatrix& a0, const BigRational& a1) { return is_lll_reduced(a0, a1); });
+    library.add("diophantine", "shortest_vector", [](const IntegerMatrix& a0) { return shortest_vector(a0); });
 }
 }  // namespace nimblecas::diophantine
 namespace nimblecas {

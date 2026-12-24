@@ -14,21 +14,73 @@ import nimblecas.matrix;
 import nimblecas.bigmatrix;
 import nimblecas.library;
 import nimblecas.space_geometry;
-import nimblecas.root_sums;
 
 namespace nimblecas {
 template <>
-struct Conversion<nimblecas::RootSum> {
-    static inline auto to(const nimblecas::RootSum& x) -> Value { return Value{x.to_string()}; }
+struct Conversion<nimblecas::geometry::SpacePoint> {
+    static constexpr std::string_view name = "a record of x, y, z";
+    static constexpr auto members = std::to_array<std::string_view>({"x", "y", "z"});
+    static constexpr bool flat = false;
+    static inline auto visit(auto& x, auto& f) -> void { f("x", x.x, true); f("y", x.y, true); f("z", x.z, true); }
+    static inline auto from(const Value& v) -> std::optional<nimblecas::geometry::SpacePoint> { return read_struct<nimblecas::geometry::SpacePoint>(v); }
+    static inline auto to(const nimblecas::geometry::SpacePoint& x) -> Value { return Value{Record{Field{"x", Conversion<std::remove_cvref_t<decltype(x.x)>>::to(x.x)}, Field{"y", Conversion<std::remove_cvref_t<decltype(x.y)>>::to(x.y)}, Field{"z", Conversion<std::remove_cvref_t<decltype(x.z)>>::to(x.z)}}}; }
 };
 template <>
-struct Conversion<nimblecas::geometry::SpacePoint> {
-    static inline auto to(const nimblecas::geometry::SpacePoint& x) -> Value { return Value{Record{Field{"x", Conversion<std::remove_cvref_t<decltype(x.x)>>::to(x.x)}, Field{"y", Conversion<std::remove_cvref_t<decltype(x.y)>>::to(x.y)}, Field{"z", Conversion<std::remove_cvref_t<decltype(x.z)>>::to(x.z)}}}; }
+struct Conversion<nimblecas::geometry::SpaceLine> {
+    static constexpr std::string_view name = "a record of origin, direction";
+    static constexpr auto members = std::to_array<std::string_view>({"origin", "direction"});
+    static constexpr bool flat = false;
+    static inline auto visit(auto& x, auto& f) -> void { f("origin", x.origin, false); f("direction", x.direction, false); }
+    static inline auto from(const Value& v) -> std::optional<nimblecas::geometry::SpaceLine> { return read_struct<nimblecas::geometry::SpaceLine>(v); }
+    static inline auto to(const nimblecas::geometry::SpaceLine& x) -> Value { return Value{Record{Field{"origin", Conversion<std::remove_cvref_t<decltype(x.origin)>>::to(x.origin)}, Field{"direction", Conversion<std::remove_cvref_t<decltype(x.direction)>>::to(x.direction)}}}; }
+};
+template <>
+struct Conversion<nimblecas::geometry::SpacePlane> {
+    static constexpr std::string_view name = "a record of normal, d";
+    static constexpr auto members = std::to_array<std::string_view>({"normal", "d"});
+    static constexpr bool flat = false;
+    static inline auto visit(auto& x, auto& f) -> void { f("normal", x.normal, false); f("d", x.d, true); }
+    static inline auto from(const Value& v) -> std::optional<nimblecas::geometry::SpacePlane> { return read_struct<nimblecas::geometry::SpacePlane>(v); }
+    static inline auto to(const nimblecas::geometry::SpacePlane& x) -> Value { return Value{Record{Field{"normal", Conversion<std::remove_cvref_t<decltype(x.normal)>>::to(x.normal)}, Field{"d", Conversion<std::remove_cvref_t<decltype(x.d)>>::to(x.d)}}}; }
+};
+template <>
+struct Conversion<nimblecas::geometry::SpaceSphere> {
+    static inline auto to(const nimblecas::geometry::SpaceSphere& x) -> Value { return Value{Record{Field{"centre", Conversion<std::remove_cvref_t<decltype(x.centre)>>::to(x.centre)}, Field{"squared_radius", Conversion<std::remove_cvref_t<decltype(x.squared_radius)>>::to(x.squared_radius)}}}; }
+};
+template <>
+struct Conversion<nimblecas::geometry::TetrahedronMeasures> {
+    static inline auto to(const nimblecas::geometry::TetrahedronMeasures& x) -> Value { return Value{Record{Field{"volume", Conversion<std::remove_cvref_t<decltype(x.volume)>>::to(x.volume)}, Field{"faces", Conversion<std::remove_cvref_t<decltype(x.faces)>>::to(x.faces)}, Field{"surface", Conversion<std::remove_cvref_t<decltype(x.surface)>>::to(x.surface)}, Field{"inradius", Conversion<std::remove_cvref_t<decltype(x.inradius)>>::to(x.inradius)}, Field{"squared_circumradius", Conversion<std::remove_cvref_t<decltype(x.squared_circumradius)>>::to(x.squared_circumradius)}}}; }
 };
 }  // namespace nimblecas
 namespace nimblecas::geometry {
 static auto bind_space_geometry_0(nimblecas::Library& library) -> void {
     library.add("space_geometry", "space_point", [](const BigRational& a0, const BigRational& a1, const BigRational& a2) { return space_point(a0, a1, a2); });
+    library.add("space_geometry", "space_dot", [](const SpacePoint& a0, const SpacePoint& a1) { return space_dot(a0, a1); });
+    library.add("space_geometry", "space_cross", [](const SpacePoint& a0, const SpacePoint& a1) { return space_cross(a0, a1); });
+    library.add("space_geometry", "space_point_between", [](const SpacePoint& a0, const SpacePoint& a1, const RootSum& a2) { return space_point_between(a0, a1, a2); });
+    library.add("space_geometry", "squared_space_distance", [](const SpacePoint& a0, const SpacePoint& a1) { return squared_space_distance(a0, a1); });
+    library.add("space_geometry", "six_volumes", [](const SpacePoint& a0, const SpacePoint& a1, const SpacePoint& a2, const SpacePoint& a3) { return six_volumes(a0, a1, a2, a3); });
+    library.add("space_geometry", "side_of_sphere", [](const SpacePoint& a0, const SpacePoint& a1, const SpacePoint& a2, const SpacePoint& a3, const SpacePoint& a4) { return side_of_sphere(a0, a1, a2, a3, a4); });
+    library.add("space_geometry", "on_one_space_line", [](const std::span<const SpacePoint>& a0) { return on_one_space_line(a0); });
+    library.add("space_geometry", "on_one_plane", [](const std::span<const SpacePoint>& a0) { return on_one_plane(a0); });
+    library.add("space_geometry", "plane_through", [](const SpacePoint& a0, const SpacePoint& a1, const SpacePoint& a2) { return plane_through(a0, a1, a2); });
+    library.add("space_geometry", "plane_across", [](const SpacePoint& a0, const SpacePoint& a1) { return plane_across(a0, a1); });
+    library.add("space_geometry", "space_line_through", [](const SpacePoint& a0, const SpacePoint& a1) { return space_line_through(a0, a1); });
+    library.add("space_geometry", "side_of_plane", [](const SpacePlane& a0, const SpacePoint& a1) { return side_of_plane(a0, a1); });
+    library.add("space_geometry", "foot_on_plane", [](const SpacePlane& a0, const SpacePoint& a1) { return foot_on_plane(a0, a1); });
+    library.add("space_geometry", "mirror_in_plane", [](const SpacePlane& a0, const SpacePoint& a1) { return mirror_in_plane(a0, a1); });
+    library.add("space_geometry", "foot_on_space_line", [](const SpaceLine& a0, const SpacePoint& a1) { return foot_on_space_line(a0, a1); });
+    library.add("space_geometry", "plane_meets_plane", [](const SpacePlane& a0, const SpacePlane& a1) { return plane_meets_plane(a0, a1); });
+    library.add("space_geometry", "line_meets_plane", [](const SpaceLine& a0, const SpacePlane& a1) { return line_meets_plane(a0, a1); });
+    library.add("space_geometry", "space_line_meets_line", [](const SpaceLine& a0, const SpaceLine& a1) { return space_line_meets_line(a0, a1); });
+    library.add("space_geometry", "nearest_points_of_lines", [](const SpaceLine& a0, const SpaceLine& a1) { return nearest_points_of_lines(a0, a1); });
+    library.add("space_geometry", "cosine_between", [](const SpacePoint& a0, const SpacePoint& a1) { return cosine_between(a0, a1); });
+    library.add("space_geometry", "dihedral_cosine", [](const SpacePoint& a0, const SpacePoint& a1, const SpacePoint& a2, const SpacePoint& a3) { return dihedral_cosine(a0, a1, a2, a3); });
+    library.add("space_geometry", "solid_angle_at", [](const SpacePoint& a0, const SpacePoint& a1, const SpacePoint& a2, const SpacePoint& a3) { return solid_angle_at(a0, a1, a2, a3); });
+    library.add("space_geometry", "sphere_through", [](const SpacePoint& a0, const SpacePoint& a1, const SpacePoint& a2, const SpacePoint& a3) { return sphere_through(a0, a1, a2, a3); });
+    library.add("space_geometry", "tetrahedron_measures", [](const SpaceTetrahedron& a0) { return tetrahedron_measures(a0); });
+    library.add("space_geometry", "tetrahedron_insphere", [](const SpaceTetrahedron& a0) { return tetrahedron_insphere(a0); });
+    library.add("space_geometry", "squared_volume_from_edges", [](const std::array<RootSum, 6>& a0) { return squared_volume_from_edges(a0); });
 }
 }  // namespace nimblecas::geometry
 namespace nimblecas {

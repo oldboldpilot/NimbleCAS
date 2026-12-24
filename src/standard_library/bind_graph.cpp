@@ -17,12 +17,56 @@ import nimblecas.graph;
 
 namespace nimblecas {
 template <>
+struct Conversion<nimblecas::AllPairsPaths> {
+    static inline auto to(const nimblecas::AllPairsPaths& x) -> Value { return Value{Record{Field{"distance", Conversion<std::remove_cvref_t<decltype(x.distance)>>::to(x.distance)}, Field{"negative_cycle", Conversion<std::remove_cvref_t<decltype(x.negative_cycle)>>::to(x.negative_cycle)}}}; }
+};
+template <>
 struct Conversion<nimblecas::Assignment> {
     static inline auto to(const nimblecas::Assignment& x) -> Value { return Value{Record{Field{"column", Conversion<std::remove_cvref_t<decltype(x.column)>>::to(x.column)}, Field{"total", Conversion<std::remove_cvref_t<decltype(x.total)>>::to(x.total)}}}; }
 };
 template <>
-struct Conversion<nimblecas::Graph> {
-    static inline auto to(const nimblecas::Graph& x) -> Value { return Value{x.to_string()}; }
+struct Conversion<nimblecas::BipartiteMatching> {
+    static inline auto to(const nimblecas::BipartiteMatching& x) -> Value { return Value{Record{Field{"edges", Conversion<std::remove_cvref_t<decltype(x.edges)>>::to(x.edges)}, Field{"cover", Conversion<std::remove_cvref_t<decltype(x.cover)>>::to(x.cover)}}}; }
+};
+template <>
+struct Conversion<nimblecas::Clique> {
+    static inline auto to(const nimblecas::Clique& x) -> Value { return Value{Record{Field{"vertices", Conversion<std::remove_cvref_t<decltype(x.vertices)>>::to(x.vertices)}, Field{"upper_bound", Conversion<std::remove_cvref_t<decltype(x.upper_bound)>>::to(x.upper_bound)}}}; }
+};
+template <>
+struct Conversion<nimblecas::Colouring> {
+    static inline auto to(const nimblecas::Colouring& x) -> Value { return Value{Record{Field{"colour", Conversion<std::remove_cvref_t<decltype(x.colour)>>::to(x.colour)}, Field{"colours", Conversion<std::remove_cvref_t<decltype(x.colours)>>::to(x.colours)}, Field{"lower_bound", Conversion<std::remove_cvref_t<decltype(x.lower_bound)>>::to(x.lower_bound)}}}; }
+};
+template <>
+struct Conversion<nimblecas::Components> {
+    static inline auto to(const nimblecas::Components& x) -> Value { return Value{Record{Field{"label", Conversion<std::remove_cvref_t<decltype(x.label)>>::to(x.label)}, Field{"count", Conversion<std::remove_cvref_t<decltype(x.count)>>::to(x.count)}}}; }
+};
+template <>
+struct Conversion<nimblecas::CostFlow> {
+    static inline auto to(const nimblecas::CostFlow& x) -> Value { return Value{Record{Field{"value", Conversion<std::remove_cvref_t<decltype(x.value)>>::to(x.value)}, Field{"cost", Conversion<std::remove_cvref_t<decltype(x.cost)>>::to(x.cost)}, Field{"flow", Conversion<std::remove_cvref_t<decltype(x.flow)>>::to(x.flow)}}}; }
+};
+template <>
+struct Conversion<nimblecas::CutStructure> {
+    static inline auto to(const nimblecas::CutStructure& x) -> Value { return Value{Record{Field{"bridges", Conversion<std::remove_cvref_t<decltype(x.bridges)>>::to(x.bridges)}, Field{"articulation_points", Conversion<std::remove_cvref_t<decltype(x.articulation_points)>>::to(x.articulation_points)}}}; }
+};
+template <>
+struct Conversion<nimblecas::EulerWalk> {
+    static inline auto to(const nimblecas::EulerWalk& x) -> Value { return Value{Record{Field{"edges", Conversion<std::remove_cvref_t<decltype(x.edges)>>::to(x.edges)}, Field{"vertices", Conversion<std::remove_cvref_t<decltype(x.vertices)>>::to(x.vertices)}}}; }
+};
+template <>
+struct Conversion<nimblecas::Matching> {
+    static inline auto to(const nimblecas::Matching& x) -> Value { return Value{Record{Field{"edges", Conversion<std::remove_cvref_t<decltype(x.edges)>>::to(x.edges)}, Field{"barrier", Conversion<std::remove_cvref_t<decltype(x.barrier)>>::to(x.barrier)}}}; }
+};
+template <>
+struct Conversion<nimblecas::ShortestPaths> {
+    static inline auto to(const nimblecas::ShortestPaths& x) -> Value { return Value{Record{Field{"distance", Conversion<std::remove_cvref_t<decltype(x.distance)>>::to(x.distance)}, Field{"predecessor", Conversion<std::remove_cvref_t<decltype(x.predecessor)>>::to(x.predecessor)}, Field{"negative_cycle", Conversion<std::remove_cvref_t<decltype(x.negative_cycle)>>::to(x.negative_cycle)}}}; }
+};
+template <>
+struct Conversion<nimblecas::SpanningForest> {
+    static inline auto to(const nimblecas::SpanningForest& x) -> Value { return Value{Record{Field{"edges", Conversion<std::remove_cvref_t<decltype(x.edges)>>::to(x.edges)}, Field{"weight", Conversion<std::remove_cvref_t<decltype(x.weight)>>::to(x.weight)}}}; }
+};
+template <>
+struct Conversion<nimblecas::TopologicalOrder> {
+    static inline auto to(const nimblecas::TopologicalOrder& x) -> Value { return Value{Record{Field{"order", Conversion<std::remove_cvref_t<decltype(x.order)>>::to(x.order)}, Field{"cycle", Conversion<std::remove_cvref_t<decltype(x.cycle)>>::to(x.cycle)}}}; }
 };
 }  // namespace nimblecas
 namespace nimblecas {
@@ -32,7 +76,27 @@ static auto bind_graph_0(nimblecas::Library& library) -> void {
     library.add("graph", "path_graph", [](const std::size_t& a0) { return path_graph(a0); });
     library.add("graph", "petersen_graph", []() { return petersen_graph(); });
     library.add("graph", "grid_graph", [](const std::size_t& a0, const std::size_t& a1) { return grid_graph(a0, a1); });
+    library.add("graph", "connected_components", [](const Graph& a0) { return connected_components(a0); });
+    library.add("graph", "strongly_connected_components", [](const Graph& a0) { return strongly_connected_components(a0); });
+    library.add("graph", "topological_order", [](const Graph& a0) { return topological_order(a0); });
+    library.add("graph", "cut_structure", [](const Graph& a0) { return cut_structure(a0); });
+    library.add("graph", "euler_walk", [](const Graph& a0) { return euler_walk(a0); });
+    library.add("graph", "minimum_spanning_forest", [](const Graph& a0) { return minimum_spanning_forest(a0); });
+    library.add("graph", "bellman_ford", [](const Graph& a0, const Vertex& a1) { return bellman_ford(a0, a1); });
+    library.add("graph", "floyd_warshall", [](const Graph& a0) { return floyd_warshall(a0); });
+    library.add("graph", "min_cost_flow", [](const Graph& a0, const std::span<const std::int64_t>& a1, const Vertex& a2, const Vertex& a3, const std::optional<std::int64_t>& a4) { return min_cost_flow(a0, a1, a2, a3, a4); });
+    library.add("graph", "min_cost_flow", [](const Graph& a0, const std::span<const std::int64_t>& a1, const Vertex& a2, const Vertex& a3) { return min_cost_flow(a0, a1, a2, a3); });
+    library.add("graph", "bipartite_matching", [](const Graph& a0) { return bipartite_matching(a0); });
+    library.add("graph", "maximum_matching", [](const Graph& a0) { return maximum_matching(a0); });
     library.add("graph", "assignment", [](const std::span<const std::vector<std::int64_t>>& a0) { return assignment(a0); });
+    library.add("graph", "optimal_colouring", [](const Graph& a0, const std::uint64_t& a1) { return optimal_colouring(a0, a1); });
+    library.add("graph", "optimal_colouring", [](const Graph& a0) { return optimal_colouring(a0); });
+    library.add("graph", "maximum_clique", [](const Graph& a0, const std::uint64_t& a1) { return maximum_clique(a0, a1); });
+    library.add("graph", "maximum_clique", [](const Graph& a0) { return maximum_clique(a0); });
+    library.add("graph", "spanning_tree_count", [](const Graph& a0) { return spanning_tree_count(a0); });
+    library.add("graph", "chromatic_polynomial", [](const Graph& a0) { return chromatic_polynomial(a0); });
+    library.add("graph", "find_isomorphism", [](const Graph& a0, const Graph& a1, const std::uint64_t& a2) { return find_isomorphism(a0, a1, a2); });
+    library.add("graph", "find_isomorphism", [](const Graph& a0, const Graph& a1) { return find_isomorphism(a0, a1); });
 }
 }  // namespace nimblecas
 namespace nimblecas {

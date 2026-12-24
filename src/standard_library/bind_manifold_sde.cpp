@@ -14,16 +14,21 @@ import nimblecas.matrix;
 import nimblecas.bigmatrix;
 import nimblecas.library;
 import nimblecas.manifold_sde;
-import nimblecas.linear_systems;
+import nimblecas.stochastic_calculus;
 
 namespace nimblecas {
 template <>
-struct Conversion<nimblecas::lti::RealMatrix> {
-    static inline auto to(const nimblecas::lti::RealMatrix& x) -> Value { return Value{Record{Field{"rows", Conversion<std::remove_cvref_t<decltype(x.rows)>>::to(x.rows)}, Field{"cols", Conversion<std::remove_cvref_t<decltype(x.cols)>>::to(x.cols)}, Field{"values", Conversion<std::remove_cvref_t<decltype(x.values)>>::to(x.values)}}}; }
+struct Conversion<nimblecas::JumpTerm> {
+    static inline auto to(const nimblecas::JumpTerm& x) -> Value { return Value{Record{Field{"size", Conversion<std::remove_cvref_t<decltype(x.size)>>::to(x.size)}, Field{"intensity", Conversion<std::remove_cvref_t<decltype(x.intensity)>>::to(x.intensity)}}}; }
+};
+template <>
+struct Conversion<nimblecas::Sde> {
+    static inline auto to(const nimblecas::Sde& x) -> Value { return Value{Record{Field{"variables", Conversion<std::remove_cvref_t<decltype(x.variables)>>::to(x.variables)}, Field{"drift", Conversion<std::remove_cvref_t<decltype(x.drift)>>::to(x.drift)}, Field{"noise", Conversion<std::remove_cvref_t<decltype(x.noise)>>::to(x.noise)}, Field{"correlation", Conversion<std::remove_cvref_t<decltype(x.correlation)>>::to(x.correlation)}, Field{"jumps", Conversion<std::remove_cvref_t<decltype(x.jumps)>>::to(x.jumps)}, Field{"alpha", Conversion<std::remove_cvref_t<decltype(x.alpha)>>::to(x.alpha)}, Field{"time", Conversion<std::remove_cvref_t<decltype(x.time)>>::to(x.time)}}}; }
 };
 }  // namespace nimblecas
 namespace nimblecas {
 static auto bind_manifold_sde_0(nimblecas::Library& library) -> void {
+    library.add("manifold_sde", "sphere_brownian_motion", [](const std::vector<std::string>& a0) { return sphere_brownian_motion(a0); });
     library.add("manifold_sde", "sphere_decay_rate", [](const std::size_t& a0, const std::size_t& a1) { return sphere_decay_rate(a0, a1); });
     library.add("manifold_sde", "rotation_generators", [](const std::size_t& a0) { return rotation_generators(a0); });
 }

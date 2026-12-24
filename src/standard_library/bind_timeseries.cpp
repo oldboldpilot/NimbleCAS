@@ -58,6 +58,10 @@ template <>
 struct Conversion<nimblecas::UnitRootTest> {
     static inline auto to(const nimblecas::UnitRootTest& x) -> Value { return Value{Record{Field{"statistic", Conversion<std::remove_cvref_t<decltype(x.statistic)>>::to(x.statistic)}, Field{"critical_1", Conversion<std::remove_cvref_t<decltype(x.critical_1)>>::to(x.critical_1)}, Field{"critical_5", Conversion<std::remove_cvref_t<decltype(x.critical_5)>>::to(x.critical_5)}, Field{"critical_10", Conversion<std::remove_cvref_t<decltype(x.critical_10)>>::to(x.critical_10)}, Field{"lags", Conversion<std::remove_cvref_t<decltype(x.lags)>>::to(x.lags)}}}; }
 };
+template <>
+struct Conversion<nimblecas::VarFit> {
+    static inline auto to(const nimblecas::VarFit& x) -> Value { return Value{Record{Field{"lags", Conversion<std::remove_cvref_t<decltype(x.lags)>>::to(x.lags)}, Field{"intercept", Conversion<std::remove_cvref_t<decltype(x.intercept)>>::to(x.intercept)}, Field{"coefficients", Conversion<std::remove_cvref_t<decltype(x.coefficients)>>::to(x.coefficients)}, Field{"covariance", Conversion<std::remove_cvref_t<decltype(x.covariance)>>::to(x.covariance)}, Field{"residuals", Conversion<std::remove_cvref_t<decltype(x.residuals)>>::to(x.residuals)}, Field{"log_likelihood", Conversion<std::remove_cvref_t<decltype(x.log_likelihood)>>::to(x.log_likelihood)}, Field{"aic", Conversion<std::remove_cvref_t<decltype(x.aic)>>::to(x.aic)}, Field{"bic", Conversion<std::remove_cvref_t<decltype(x.bic)>>::to(x.bic)}}}; }
+};
 }  // namespace nimblecas
 namespace nimblecas {
 static auto bind_timeseries_0(nimblecas::Library& library) -> void {
@@ -72,6 +76,10 @@ static auto bind_timeseries_0(nimblecas::Library& library) -> void {
     library.add("timeseries", "fit_garch", [](const std::span<const double>& a0, const std::size_t& a1, const std::size_t& a2) { return fit_garch(a0, a1, a2); });
     library.add("timeseries", "adf_test", [](const std::span<const double>& a0, const std::size_t& a1, const Deterministic& a2) { return adf_test(a0, a1, a2); });
     library.add("timeseries", "adf_test", [](const std::span<const double>& a0, const std::size_t& a1) { return adf_test(a0, a1); });
+    library.add("timeseries", "kpss_test", [](const std::span<const double>& a0, const Deterministic& a1, const std::optional<std::size_t>& a2) { return kpss_test(a0, a1, a2); });
+    library.add("timeseries", "kpss_test", [](const std::span<const double>& a0, const Deterministic& a1) { return kpss_test(a0, a1); });
+    library.add("timeseries", "kpss_test", [](const std::span<const double>& a0) { return kpss_test(a0); });
+    library.add("timeseries", "fit_var", [](const RealMatrix& a0, const std::size_t& a1) { return fit_var(a0, a1); });
     library.add("timeseries", "fit_structural", [](const std::span<const double>& a0, const StructuralModel& a1) { return fit_structural(a0, a1); });
 }
 }  // namespace nimblecas

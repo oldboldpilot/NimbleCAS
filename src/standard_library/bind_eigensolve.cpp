@@ -16,11 +16,21 @@ import nimblecas.library;
 import nimblecas.eigensolve;
 
 namespace nimblecas {
+template <>
+struct Conversion<nimblecas::EigenPair> {
+    static inline auto to(const nimblecas::EigenPair& x) -> Value { return Value{Record{Field{"value", Conversion<std::remove_cvref_t<decltype(x.value)>>::to(x.value)}, Field{"vector", Conversion<std::remove_cvref_t<decltype(x.vector)>>::to(x.vector)}, Field{"residual", Conversion<std::remove_cvref_t<decltype(x.residual)>>::to(x.residual)}}}; }
+};
+template <>
+struct Conversion<nimblecas::EigenSpectrum> {
+    static inline auto to(const nimblecas::EigenSpectrum& x) -> Value { return Value{Record{Field{"pairs", Conversion<std::remove_cvref_t<decltype(x.pairs)>>::to(x.pairs)}, Field{"iterations", Conversion<std::remove_cvref_t<decltype(x.iterations)>>::to(x.iterations)}, Field{"complete", Conversion<std::remove_cvref_t<decltype(x.complete)>>::to(x.complete)}}}; }
+};
 }  // namespace nimblecas
 namespace nimblecas {
 static auto bind_eigensolve_0(nimblecas::Library& library) -> void {
     library.add("eigensolve", "sturm_count", [](const std::span<const double>& a0, const std::span<const double>& a1, const double& a2) { return sturm_count(a0, a1, a2); });
     library.add("eigensolve", "bisection_eigenvalues", [](const std::span<const double>& a0, const std::span<const double>& a1, const std::size_t& a2, const std::size_t& a3) { return bisection_eigenvalues(a0, a1, a2, a3); });
+    library.add("eigensolve", "tridiagonal_eigenpairs", [](const std::span<const double>& a0, const std::span<const double>& a1, const std::size_t& a2, const std::size_t& a3) { return tridiagonal_eigenpairs(a0, a1, a2, a3); });
+    library.add("eigensolve", "divide_and_conquer", [](const std::span<const double>& a0, const std::span<const double>& a1) { return divide_and_conquer(a0, a1); });
 }
 }  // namespace nimblecas
 namespace nimblecas {

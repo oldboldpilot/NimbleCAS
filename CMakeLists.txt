@@ -1089,7 +1089,8 @@ target_sources(nimblecas_library PRIVATE src/library/library.cpp)
 target_link_libraries(nimblecas_library
   PUBLIC nimblecas_bigmatrix nimblecas_matrix nimblecas_bigratpoly nimblecas_ratpoly nimblecas_bigrational
          nimblecas_bigint nimblecas_reader nimblecas_simplify nimblecas_symbolic nimblecas_graphics nimblecas_core
-         std_module)
+         std_module
+  PRIVATE nimblecas_evalnum)
 
 # ---- nimblecas.catalog : every exported function, searchable at run time ----
 add_library(nimblecas_catalog ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -1982,6 +1983,19 @@ target_link_libraries(charts_tests
           nimblecas_core nimblecas_testing std_module)
 add_test(NAME charts_tests COMMAND charts_tests)
 
+# ---- nimblecas.control_plots : Bode, Nyquist, Nichols, root locus and pole-zero plots ----
+add_library(nimblecas_control_plots ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_control_plots PUBLIC
+  FILE_SET CXX_MODULES FILES src/control_plots/control_plots.cppm)
+target_sources(nimblecas_control_plots PRIVATE src/control_plots/control_plots.cpp)
+target_link_libraries(nimblecas_control_plots
+  PUBLIC nimblecas_linear_systems nimblecas_plot nimblecas_graphics nimblecas_core std_module)
+add_executable(control_plots_tests tests/control_plots_tests.cpp)
+target_link_libraries(control_plots_tests
+  PRIVATE nimblecas_control_plots nimblecas_linear_systems nimblecas_plot nimblecas_graphics nimblecas_render_checks nimblecas_core
+          nimblecas_testing std_module)
+add_test(NAME control_plots_tests COMMAND control_plots_tests)
+
 # ---- nimblecas.field_plots : vector fields of the plane and functions of a complex variable ----
 add_library(nimblecas_field_plots ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_field_plots PUBLIC
@@ -2015,8 +2029,9 @@ target_sources(nimblecas_draw PUBLIC
   FILE_SET CXX_MODULES FILES src/draw/draw.cppm)
 target_sources(nimblecas_draw PRIVATE src/draw/draw.cpp)
 target_link_libraries(nimblecas_draw
-  PUBLIC nimblecas_graphics nimblecas_matrix nimblecas_symbolic nimblecas_core std_module
-  PRIVATE nimblecas_plot nimblecas_space_plot nimblecas_diagram nimblecas_evalnum nimblecas_ratpoly)
+  PUBLIC nimblecas_plot nimblecas_space_plot nimblecas_diagram nimblecas_graphics nimblecas_graph nimblecas_matrix nimblecas_symbolic
+         nimblecas_core std_module
+  PRIVATE nimblecas_evalnum nimblecas_ratpoly)
 add_executable(draw_tests tests/draw_tests.cpp)
 target_link_libraries(draw_tests
   PRIVATE nimblecas_draw nimblecas_render_checks nimblecas_reader nimblecas_matrix nimblecas_core nimblecas_testing std_module)
@@ -2039,6 +2054,7 @@ target_link_libraries(nimblecas_latex
 add_library(nimblecas_evalnum ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_evalnum PUBLIC
   FILE_SET CXX_MODULES FILES src/evalnum/evalnum.cppm)
+target_sources(nimblecas_evalnum PRIVATE src/evalnum/evalnum.cpp)
 target_link_libraries(nimblecas_evalnum
   PUBLIC nimblecas_symbolic nimblecas_core std_module)
 
@@ -4791,6 +4807,7 @@ nimblecas_add_fuzz(plot nimblecas_graphics nimblecas_scene_fuzz)
 nimblecas_add_fuzz(space_plot nimblecas_plot nimblecas_graphics nimblecas_polyhedra nimblecas_render_checks)
 nimblecas_add_fuzz(charts nimblecas_plot nimblecas_graphics nimblecas_multivariate nimblecas_scene_fuzz)
 nimblecas_add_fuzz(field_plots nimblecas_plot nimblecas_graphics nimblecas_scene_fuzz)
+nimblecas_add_fuzz(control_plots nimblecas_linear_systems nimblecas_plot nimblecas_graphics nimblecas_scene_fuzz)
 nimblecas_add_fuzz(draw nimblecas_graphics nimblecas_matrix nimblecas_symbolic nimblecas_render_checks)
 nimblecas_add_fuzz(diagram nimblecas_graphics nimblecas_graph nimblecas_symbolic nimblecas_scene_fuzz)
 
@@ -4815,14 +4832,23 @@ add_library(nimblecas_standard_library ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_standard_library PUBLIC
   FILE_SET CXX_MODULES FILES src/standard_library/standard_library.cppm)
 target_sources(nimblecas_standard_library PRIVATE
-  src/standard_library/standard_library.cpp ${NIMBLECAS_BINDING_SOURCES})
+  src/standard_library/standard_library.cpp src/standard_library/arguments.cpp ${NIMBLECAS_BINDING_SOURCES})
 target_link_libraries(nimblecas_standard_library
-  PUBLIC nimblecas_library nimblecas_evalnum nimblecas_symbolic nimblecas_core std_module
-  PRIVATE ${NIMBLECAS_BINDING_LIBRARIES})
+  PUBLIC nimblecas_library nimblecas_evalnum nimblecas_symbolic nimblecas_core nimblecas_graphics nimblecas_plot nimblecas_space_plot
+         nimblecas_charts nimblecas_graph nimblecas_statbase nimblecas_linear_systems nimblecas_units nimblecas_finance
+         nimblecas_tensor_algebra nimblecas_root_sums nimblecas_polyhedra std_module
+  PRIVATE ${NIMBLECAS_BINDING_LIBRARIES} nimblecas_bigrational nimblecas_complex_expressions nimblecas_reader nimblecas_rewrite
+          nimblecas_expr_operators nimblecas_field_plots nimblecas_quantities nimblecas_space_geometry)
 add_executable(standard_library_tests tests/standard_library_tests.cpp)
 target_link_libraries(standard_library_tests PRIVATE nimblecas_standard_library nimblecas_testing std_module)
 add_test(NAME standard_library_tests COMMAND standard_library_tests)
-nimblecas_add_fuzz(standard_library nimblecas_fuzz_exact)
+add_executable(gallery_tests tests/gallery_tests.cpp)
+target_link_libraries(gallery_tests
+  PRIVATE nimblecas_standard_library nimblecas_library nimblecas_execdoc nimblecas_plot nimblecas_graphics nimblecas_render_checks
+          nimblecas_core nimblecas_testing std_module)
+add_test(NAME gallery_tests COMMAND gallery_tests)
+nimblecas_add_fuzz(standard_library nimblecas_fuzz_exact nimblecas_graph nimblecas_graphics nimblecas_linear_systems nimblecas_root_sums
+                   nimblecas_space_plot nimblecas_tensor_algebra nimblecas_library nimblecas_symbolic nimblecas_bigrational)
 # What the functions return, compared: the same thing under different names.
 add_executable(catalog_behaviour_tests tests/catalog_behaviour_tests.cpp)
 target_link_libraries(catalog_behaviour_tests

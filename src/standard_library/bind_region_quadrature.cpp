@@ -24,6 +24,7 @@ struct Conversion<nimblecas::SimplexRule> {
 namespace nimblecas {
 static auto bind_region_quadrature_0(nimblecas::Library& library) -> void {
     library.add("region_quadrature", "simplex_rule", [](const int& a0, const int& a1) { return simplex_rule(a0, a1); });
+    library.add("region_quadrature", "simplex_volume", [](const IntegrationSimplex& a0) { return simplex_volume(a0); });
 }
 }  // namespace nimblecas
 namespace nimblecas {

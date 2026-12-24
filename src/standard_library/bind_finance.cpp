@@ -17,6 +17,13 @@ import nimblecas.finance;
 
 namespace nimblecas {
 template <>
+struct Conversion<nimblecas::finance::DayCount> {
+    static constexpr std::string_view name = "one of thirty_360, actual_actual_isda, actual_360, actual_365, thirty_360e, as text";
+    static constexpr auto table = std::to_array<std::pair<std::string_view, nimblecas::finance::DayCount>>({{"thirty_360", nimblecas::finance::DayCount::thirty_360}, {"actual_actual_isda", nimblecas::finance::DayCount::actual_actual_isda}, {"actual_360", nimblecas::finance::DayCount::actual_360}, {"actual_365", nimblecas::finance::DayCount::actual_365}, {"thirty_360e", nimblecas::finance::DayCount::thirty_360e}});
+    static inline auto from(const Value& v) -> std::optional<nimblecas::finance::DayCount> { return enumerator_from(v, table); }
+    static inline auto to(nimblecas::finance::DayCount x) -> Value { return enumerator_to(x, table); }
+};
+template <>
 struct Conversion<nimblecas::finance::PaymentTiming> {
     static constexpr std::string_view name = "one of end, begin, as text";
     static constexpr auto table = std::to_array<std::pair<std::string_view, nimblecas::finance::PaymentTiming>>({{"end", nimblecas::finance::PaymentTiming::end}, {"begin", nimblecas::finance::PaymentTiming::begin}});
@@ -26,6 +33,8 @@ struct Conversion<nimblecas::finance::PaymentTiming> {
 }  // namespace nimblecas
 namespace nimblecas::finance {
 static auto bind_finance_0(nimblecas::Library& library) -> void {
+    library.add("finance", "year_fraction", [](const Date& a0, const Date& a1, const DayCount& a2) { return year_fraction(a0, a1, a2); });
+    library.add("finance", "actual_actual_icma", [](const Date& a0, const Date& a1, const Date& a2, const Date& a3, const std::int64_t& a4) { return actual_actual_icma(a0, a1, a2, a3, a4); });
     library.add("finance", "fv", [](const BigRational& a0, const std::int64_t& a1, const BigRational& a2, const BigRational& a3, const PaymentTiming& a4) { return fv(a0, a1, a2, a3, a4); });
     library.add("finance", "fv", [](const BigRational& a0, const std::int64_t& a1, const BigRational& a2, const BigRational& a3) { return fv(a0, a1, a2, a3); });
     library.add("finance", "pv", [](const BigRational& a0, const std::int64_t& a1, const BigRational& a2, const BigRational& a3, const PaymentTiming& a4) { return pv(a0, a1, a2, a3, a4); });
@@ -49,6 +58,9 @@ static auto bind_finance_0(nimblecas::Library& library) -> void {
     library.add("finance", "rate", [](const std::int64_t& a0, const double& a1, const double& a2, const double& a3) { return rate(a0, a1, a2, a3); });
     library.add("finance", "irr", [](const std::span<const double>& a0, const double& a1) { return irr(a0, a1); });
     library.add("finance", "irr", [](const std::span<const double>& a0) { return irr(a0); });
+    library.add("finance", "xnpv", [](const double& a0, const std::span<const double>& a1, const std::span<const Date>& a2) { return xnpv(a0, a1, a2); });
+    library.add("finance", "xirr", [](const std::span<const double>& a0, const std::span<const Date>& a1, const double& a2) { return xirr(a0, a1, a2); });
+    library.add("finance", "xirr", [](const std::span<const double>& a0, const std::span<const Date>& a1) { return xirr(a0, a1); });
     library.add("finance", "mirr", [](const std::span<const double>& a0, const double& a1, const double& a2) { return mirr(a0, a1, a2); });
     library.add("finance", "effect", [](const BigRational& a0, const std::int64_t& a1) { return effect(a0, a1); });
     library.add("finance", "nominal", [](const double& a0, const std::int64_t& a1) { return nominal(a0, a1); });
@@ -65,10 +77,26 @@ static auto bind_finance_0(nimblecas::Library& library) -> void {
     library.add("finance", "db", [](const double& a0, const double& a1, const std::int64_t& a2, const std::int64_t& a3) { return db(a0, a1, a2, a3); });
     library.add("finance", "dollarde", [](const BigRational& a0, const std::int64_t& a1) { return dollarde(a0, a1); });
     library.add("finance", "dollarfr", [](const BigRational& a0, const std::int64_t& a1) { return dollarfr(a0, a1); });
+    library.add("finance", "bond_price", [](const Date& a0, const Date& a1, const double& a2, const double& a3, const double& a4, const int& a5, const DayCount& a6) { return bond_price(a0, a1, a2, a3, a4, a5, a6); });
+    library.add("finance", "bond_yield", [](const Date& a0, const Date& a1, const double& a2, const double& a3, const double& a4, const int& a5, const DayCount& a6) { return bond_yield(a0, a1, a2, a3, a4, a5, a6); });
+    library.add("finance", "bond_duration", [](const Date& a0, const Date& a1, const double& a2, const double& a3, const int& a4, const DayCount& a5) { return bond_duration(a0, a1, a2, a3, a4, a5); });
+    library.add("finance", "bond_mduration", [](const Date& a0, const Date& a1, const double& a2, const double& a3, const int& a4, const DayCount& a5) { return bond_mduration(a0, a1, a2, a3, a4, a5); });
+    library.add("finance", "disc", [](const Date& a0, const Date& a1, const double& a2, const double& a3, const DayCount& a4) { return disc(a0, a1, a2, a3, a4); });
+    library.add("finance", "intrate", [](const Date& a0, const Date& a1, const double& a2, const double& a3, const DayCount& a4) { return intrate(a0, a1, a2, a3, a4); });
+    library.add("finance", "received", [](const Date& a0, const Date& a1, const double& a2, const double& a3, const DayCount& a4) { return received(a0, a1, a2, a3, a4); });
     library.add("finance", "ispmt", [](const BigRational& a0, const std::int64_t& a1, const std::int64_t& a2, const BigRational& a3) { return ispmt(a0, a1, a2, a3); });
     library.add("finance", "growing_annuity_pv", [](const BigRational& a0, const BigRational& a1, const std::int64_t& a2, const BigRational& a3) { return growing_annuity_pv(a0, a1, a2, a3); });
     library.add("finance", "perpetuity_pv", [](const BigRational& a0, const BigRational& a1) { return perpetuity_pv(a0, a1); });
     library.add("finance", "growing_perpetuity_pv", [](const BigRational& a0, const BigRational& a1, const BigRational& a2) { return growing_perpetuity_pv(a0, a1, a2); });
+    library.add("finance", "coupon_num", [](const Date& a0, const Date& a1, const int& a2) { return coupon_num(a0, a1, a2); });
+    library.add("finance", "accrued_interest", [](const Date& a0, const Date& a1, const double& a2, const int& a3, const DayCount& a4, const double& a5) { return accrued_interest(a0, a1, a2, a3, a4, a5); });
+    library.add("finance", "accrued_interest", [](const Date& a0, const Date& a1, const double& a2, const int& a3, const DayCount& a4) { return accrued_interest(a0, a1, a2, a3, a4); });
+    library.add("finance", "bond_convexity", [](const Date& a0, const Date& a1, const double& a2, const double& a3, const int& a4, const DayCount& a5) { return bond_convexity(a0, a1, a2, a3, a4, a5); });
+    library.add("finance", "price_disc", [](const Date& a0, const Date& a1, const double& a2, const double& a3, const DayCount& a4) { return price_disc(a0, a1, a2, a3, a4); });
+    library.add("finance", "yield_disc", [](const Date& a0, const Date& a1, const double& a2, const double& a3, const DayCount& a4) { return yield_disc(a0, a1, a2, a3, a4); });
+    library.add("finance", "tbill_price", [](const Date& a0, const Date& a1, const double& a2) { return tbill_price(a0, a1, a2); });
+    library.add("finance", "tbill_yield", [](const Date& a0, const Date& a1, const double& a2) { return tbill_yield(a0, a1, a2); });
+    library.add("finance", "tbill_eq", [](const Date& a0, const Date& a1, const double& a2) { return tbill_eq(a0, a1, a2); });
     library.add("finance", "interest_rate_swap_value", [](const double& a0, const double& a1, const std::span<const double>& a2, const std::span<const double>& a3, const std::span<const double>& a4) { return interest_rate_swap_value(a0, a1, a2, a3, a4); });
     library.add("finance", "swap_par_rate", [](const std::span<const double>& a0, const std::span<const double>& a1, const std::span<const double>& a2) { return swap_par_rate(a0, a1, a2); });
     library.add("finance", "currency_swap_value", [](const double& a0, const double& a1, const double& a2) { return currency_swap_value(a0, a1, a2); });

@@ -18,7 +18,7 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 | Numerical analysis | 43 | 11 | 29 | 62 | 145 |
 | Calculus | 61 | 51 | 54 | 11 | 177 |
 | Differential equations | 51 | 27 | 6 | 3 | 87 |
-| Integral and discrete transforms | 56 | 5 | 35 | 12 | 108 |
+| Integral and discrete transforms | 60 | 1 | 35 | 12 | 108 |
 | Equation solving | 21 | 12 | 2 | 12 | 47 |
 | Optimization | 14 | 8 | 14 | 7 | 43 |
 | Linear algebra and tensors | 89 | 11 | 27 | 44 | 171 |
@@ -28,14 +28,14 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 | Discrete mathematics | 56 | 0 | 27 | 34 | 117 |
 | Graphs | 125 | 2 | 7 | 56 | 190 |
 | Geometry | 80 | 50 | 66 | 37 | 233 |
-| Probability and statistics | 131 | 16 | 140 | 42 | 329 |
+| Probability and statistics | 132 | 16 | 139 | 42 | 329 |
 | Signal processing | 24 | 5 | 5 | 19 | 53 |
-| Control | 42 | 7 | 11 | 11 | 71 |
+| Control | 44 | 5 | 11 | 11 | 71 |
 | Logic | 9 | 3 | 2 | 12 | 26 |
 | Finance | 13 | 0 | 1 | 8 | 22 |
 | Units | 16 | 2 | 2 | 6 | 26 |
 | Visualization | 90 | 0 | 1 | 50 | 141 |
-| **All** | **1175** | **249** | **533** | **499** | **2456** |
+| **All** | **1182** | **243** | **532** | **499** | **2456** |
 
 ## Numerical analysis
 
@@ -248,12 +248,12 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 | DiscreteWaveletPacketTransform, StationaryWaveletTransform, LiftingWaveletTransform, InverseWaveletTransform, WaveletBestBasis, WaveletFilterCoefficients, LiftingFilterData, DiscreteWaveletData, WaveletPhi, WaveletPsi | [wavelets](wavelets.md): `wavelet_packet`, `swt`, `idwt_multi`, `orthogonal_filters`; [wavelet_design](wavelet_design.md): `stationary_reconstruct`, `lifting_factorization`, `best_basis`, `dyadic_values` |  |
 | HaarWavelet, DaubechiesWavelet, SymletWavelet, CoifletWavelet, CDFWavelet, BiorthogonalSplineWavelet, ReverseBiorthogonalSplineWavelet | [wavelets](wavelets.md): `haar_dwt`, `daubechies`, `symlet`, `coiflet`; [wavelet_design](wavelet_design.md): `cdf97`, `biorthogonal_spline` |  |
 | WaveletScalogram, WaveletListPlot, WaveletMatrixPlot | [plot](plot.md): `HeatLayer`, `XyLayer`; [wavelets](wavelets.md): `cwt` | From the coefficients |
+| BodePlot, NyquistPlot, NicholsPlot | [linear_systems](linear_systems.md): `bode`, `nyquist`, `nichols`; [control_plots](control_plots.md): `bode_plot`, `nyquist_plot`, `nichols_plot` |  |
+| SingularValuePlot | [linear_systems](linear_systems.md): `frequency_response`, `thin_svd`; [control_plots](control_plots.md): `singular_value_plot` |  |
 
 | Partly | By | Missing |
 | :-- | :-- | :-- |
 | InverseLaplaceTransform | [laplace](laplace.md): `inverse_laplace` | Rational images; no numerical inversion |
-| BodePlot, NyquistPlot, NicholsPlot | [linear_systems](linear_systems.md): `bode`, `nyquist`, `nichols` | As data, no ready figure |
-| SingularValuePlot | [linear_systems](linear_systems.md): `frequency_response`, `thin_svd` | As data, no ready figure |
 
 **Missing**
 
@@ -701,7 +701,7 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 | SquaredEuclideanDistance, DistanceFunction | [persistence](persistence.md): `squared_distances`; [spatial_index](spatial_index.md): `KdTree::within_distance` |  |
 | RandomGeneratorState, RandomSeeding, SeedRandom, BlockRandom | [rng](rng.md): `Rng` |  |
 | Histogram3D | [space_plot](space_plot.md): `Plot3::histogram` |  |
-| DistributionChart, QuantilePlot, ProbabilityPlot, PairedHistogram | [plot](plot.md): `SpreadLayer`; [charts](charts.md): `quantile_plot`, `probability_plot`, `paired_histogram` |  |
+| DistributionChart, QuantilePlot, ProbabilityPlot, PairedHistogram, PairedSmoothHistogram | [plot](plot.md): `SpreadLayer`; [charts](charts.md): `quantile_plot`, `probability_plot`, `paired_histogram`, `paired_smooth_histogram` |  |
 
 | Partly | By | Missing |
 | :-- | :-- | :-- |
@@ -723,7 +723,7 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 - PoissonPointProcess, BinomialPointProcess, CauchyPointProcess, DiggleGatesPointProcess, DiggleGrattonPointProcess, GibbsPointProcess, HardcorePointProcess, InhomogeneousPoissonPointProcess, MaternPointProcess, NeymanScottPointProcess, PenttinenPointProcess, StraussHardcorePointProcess, StraussPointProcess, ThomasPointProcess, VarianceGammaPointProcess, EstimatedPointProcess, FindPointProcessParameters, PointProcessFitTest, PointCountDistribution, RandomPointConfiguration, PointDensity, MeanPointDensity, HistogramPointDensity, SmoothPointDensity, RipleyK, BesagL, PairCorrelationG, NearestNeighborG, EmptySpaceF, SpatialJ, SpatialBinnedPointData, SpatialPointData (spatial statistics)
 - KernelModelFit, LocalModelFit, NearestModel, PerceptronModel, DecisionTreeModel (`timeseries.stl_decompose` has a local regression inside)
 - BrayCurtisDistance, CanberraDistance, CanonicalWarpingDistance, ChessboardDistance, CorrelationDistance, CosineDistance, DiceDissimilarity, JaccardDissimilarity, ManhattanDistance, MatchingDissimilarity, NormalizedSquaredEuclideanDistance, RogersTanimotoDissimilarity, RussellRaoDissimilarity, SokalSneathDissimilarity, WarpingDistance, YuleDissimilarity, BinaryDistance, DistanceMatrix, MeanShift (distances of vectors, and dynamic time warping)
-- HypoexponentialDistribution, FARIMAProcess, AdjustTimeSeriesForecast, ToInvertibleTimeSeries, QueueingNetworkProcess, WhiteNoiseProcess, BaringhausHenzeTest, BlomqvistBeta, BlomqvistBetaTest, BrownForsytheTest, ConoverTest, CramerVonMisesTest, GoodmanKruskalGamma, GoodmanKruskalGammaTest, HoeffdingD, HoeffdingDTest, JarqueBeraALMTest, KuiperTest, LeveneTest, MardiaCombinedTest, MardiaKurtosisTest, MardiaSkewnessTest, SiegelTukeyTest, VarianceEquivalenceTest, WatsonUSquareTest, SpatialRandomnessTest, ProbabilityScalePlot, PairedSmoothHistogram, RarerProbability, SliceDistribution
+- HypoexponentialDistribution, FARIMAProcess, AdjustTimeSeriesForecast, ToInvertibleTimeSeries, QueueingNetworkProcess, WhiteNoiseProcess, BaringhausHenzeTest, BlomqvistBeta, BlomqvistBetaTest, BrownForsytheTest, ConoverTest, CramerVonMisesTest, GoodmanKruskalGamma, GoodmanKruskalGammaTest, HoeffdingD, HoeffdingDTest, JarqueBeraALMTest, KuiperTest, LeveneTest, MardiaCombinedTest, MardiaKurtosisTest, MardiaSkewnessTest, SiegelTukeyTest, VarianceEquivalenceTest, WatsonUSquareTest, SpatialRandomnessTest, ProbabilityScalePlot, RarerProbability, SliceDistribution
 
 **Outside the scope**
 
@@ -769,12 +769,12 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 | ModelPredictiveController | [control_design](control_design.md): `mpc` |  |
 | GainMargins, PhaseMargins, GainPhaseMargins, StabilityMargins | [linear_systems](linear_systems.md): `margins`; [control](control.md): `stability_margins` |  |
 | FeedbackLinearize, SystemsModelVectorRelativeOrders | [control_design](control_design.md): `feedback_linearization`, `relative_degree` |  |
+| RootLocusPlot, PoleZeroPlot | [linear_systems](linear_systems.md): `root_locus`, `poles`; [control_plots](control_plots.md): `root_locus_plot`, `pole_zero_plot` |  |
 
 | Partly | By | Missing |
 | :-- | :-- | :-- |
 | DescriptorStateSpace | [dae](dae.md): `solve_linear_dae`; [normal_forms](normal_forms.md): `kronecker_form` | No model type |
 | NonlinearStateSpaceModel, AffineStateSpaceModel | [control_design](control_design.md): `AffineSystem`; [simulation](simulation.md): `linearize_at` | Symbolic affine systems and simulation models |
-| RootLocusPlot, PoleZeroPlot | [linear_systems](linear_systems.md): `root_locus`, `poles` | The figure of the points is `complex_list_plot` of [field_plots](field_plots.md); no lines of damping, no asymptotes |
 | StateTransformationLinearize, LinearizingTransformationData | [control_design](control_design.md): `feedback_linearization` | Through the output only |
 
 **Missing**

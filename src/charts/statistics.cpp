@@ -267,6 +267,50 @@ auto cumulative_plot(std::span<const double> sample, double confidence, const Op
         });
 }
 
+auto density_line(std::span<const double> sample) -> Result<plot::Points> {
+    const auto [lo, hi] = spread(sample);
+    const double width = kernel_bandwidth(sample, BandwidthRule::silverman).value_or(0.0);
+    const double w = width > 0.0 ? width : 0.1 * (hi - lo);
+    std::vector<double> at;
+    for (int k = 0; k <= 160; ++k) {
+        at.push_back(std::lerp(lo - 3.0 * w, hi + 3.0 * w, k / 160.0));
+    }
+    return kernel_density(sample, at, w).transform([&](const std::vector<double>& density) {
+        plot::Points line;
+        for (const auto& [x, y] : std::views::zip(at, density)) {
+            line.push_back({x, y});
+        }
+        return line;
+    });
+}
+
+auto paired_smooth_histogram(const Series& left, const Series& right, const Options& options) -> Result<Scene> {
+    return sound_sample(left.values, 1, 20'000)
+        .and_then([&] { return sound_sample(right.values, 1, 20'000); })
+        .and_then([&] { return zip_results(density_line(left.values), density_line(right.values)); })
+        .and_then(unpacked([&](const plot::Points& first, const plot::Points& second) {
+            Board board{options, {}};
+            const auto side = [&](const plot::Points& line, double sign, Color color) {
+                plot::Points outline;
+                std::ranges::transform(line, std::back_inserter(outline), [sign](Point p) { return Point{sign * p.y, p.x}; });
+                plot::Points area = outline;
+                area.push_back({0.0, line.back().x});
+                area.push_back({0.0, line.front().x});
+                board.polygon(std::move(area), Style::filled(faded(color, 110)));
+                board.polygon(std::move(outline), Style::stroked(color, 1.8), false);
+            };
+            side(first, -1.0, series_color(0));
+            side(second, 1.0, series_color(1));
+            board.name(left.label, series_color(0));
+            board.name(right.label, series_color(1));
+            const double low = std::min(first.front().x, second.front().x);
+            const double high = std::max(first.back().x, second.back().x);
+            board.line({0.0, low}, {0.0, high}, Style::stroked(board.page().ink, 1.0));
+            set_two_sides(board.options, std::max(std::ranges::max(first, {}, &Point::y).y, std::ranges::max(second, {}, &Point::y).y));
+            return board.render();
+        }));
+}
+
 auto smooth_histogram(std::span<const Series> samples, const Options& options) -> Result<Scene> {
     return demand(!samples.empty())
         .and_then([&] { return demand(samples.size() <= kMaxChartSeries, MathError::not_implemented); })
@@ -278,23 +322,12 @@ auto smooth_histogram(std::span<const Series> samples, const Options& options) -
             std::size_t i = 0;
             const auto draw = [&](const Series& s) {
                 const Color color = series_color(i++);
-                const auto [lo, hi] = spread(s.values);
-                const double width = kernel_bandwidth(s.values, BandwidthRule::silverman).value_or(0.0);
-                const double w = width > 0.0 ? width : 0.1 * (hi - lo);
-                std::vector<double> at;
-                for (int k = 0; k <= 160; ++k) {
-                    at.push_back(std::lerp(lo - 3.0 * w, hi + 3.0 * w, k / 160.0));
-                }
-                from = std::min(from, at.front());
-                to = std::max(to, at.back());
-                return kernel_density(s.values, at, w).transform([&](const std::vector<double>& density) {
-                    plot::Points line;
-                    for (const auto& [x, y] : std::views::zip(at, density)) {
-                        line.push_back({x, y});
-                    }
+                return density_line(s.values).transform([&](plot::Points line) {
+                    from = std::min(from, line.front().x);
+                    to = std::max(to, line.back().x);
                     plot::Points area = line;
-                    area.push_back({at.back(), 0.0});
-                    area.push_back({at.front(), 0.0});
+                    area.push_back({line.back().x, 0.0});
+                    area.push_back({line.front().x, 0.0});
                     board.polygon(std::move(area), Style::filled(faded(color, 70)));
                     board.polygon(std::move(line), Style::stroked(color, 1.8), false);
                     board.name(s.label, color);

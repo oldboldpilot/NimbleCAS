@@ -21,6 +21,14 @@ struct Conversion<nimblecas::riskextra::AmortSchedule> {
     static inline auto to(const nimblecas::riskextra::AmortSchedule& x) -> Value { return Value{Record{Field{"payment", Conversion<std::remove_cvref_t<decltype(x.payment)>>::to(x.payment)}, Field{"interest", Conversion<std::remove_cvref_t<decltype(x.interest)>>::to(x.interest)}, Field{"principal", Conversion<std::remove_cvref_t<decltype(x.principal)>>::to(x.principal)}, Field{"balance", Conversion<std::remove_cvref_t<decltype(x.balance)>>::to(x.balance)}}}; }
 };
 template <>
+struct Conversion<nimblecas::riskextra::CVaRResult> {
+    static inline auto to(const nimblecas::riskextra::CVaRResult& x) -> Value { return Value{Record{Field{"weights", Conversion<std::remove_cvref_t<decltype(x.weights)>>::to(x.weights)}, Field{"cvar", Conversion<std::remove_cvref_t<decltype(x.cvar)>>::to(x.cvar)}, Field{"var", Conversion<std::remove_cvref_t<decltype(x.var)>>::to(x.var)}}}; }
+};
+template <>
+struct Conversion<nimblecas::riskextra::FrontierPoint> {
+    static inline auto to(const nimblecas::riskextra::FrontierPoint& x) -> Value { return Value{Record{Field{"weights", Conversion<std::remove_cvref_t<decltype(x.weights)>>::to(x.weights)}, Field{"risk", Conversion<std::remove_cvref_t<decltype(x.risk)>>::to(x.risk)}, Field{"ret", Conversion<std::remove_cvref_t<decltype(x.ret)>>::to(x.ret)}}}; }
+};
+template <>
 struct Conversion<nimblecas::riskextra::LinProgStatus> {
     static constexpr std::string_view name = "one of optimal, infeasible, unbounded, as text";
     static constexpr auto table = std::to_array<std::pair<std::string_view, nimblecas::riskextra::LinProgStatus>>({{"optimal", nimblecas::riskextra::LinProgStatus::optimal}, {"infeasible", nimblecas::riskextra::LinProgStatus::infeasible}, {"unbounded", nimblecas::riskextra::LinProgStatus::unbounded}});
@@ -43,6 +51,14 @@ static auto bind_riskextra_0(nimblecas::Library& library) -> void {
     library.add("riskextra", "ew_covariance_matrix", [](const std::span<const std::vector<double>>& a0, const double& a1) { return ew_covariance_matrix(a0, a1); });
     library.add("riskextra", "simulate_correlated_returns", [](const std::span<const double>& a0, const std::span<const std::vector<double>>& a1, const std::size_t& a2, const std::uint64_t& a3) { return simulate_correlated_returns(a0, a1, a2, a3); });
     library.add("riskextra", "linprog", [](const std::span<const double>& a0, const std::span<const std::vector<double>>& a1, const std::span<const double>& a2, const std::span<const std::vector<double>>& a3, const std::span<const double>& a4) { return linprog(a0, a1, a2, a3, a4); });
+    library.add("riskextra", "constrained_min_variance", [](const std::span<const std::vector<double>>& a0, const std::span<const double>& a1, const std::span<const double>& a2) { return constrained_min_variance(a0, a1, a2); });
+    library.add("riskextra", "constrained_min_variance", [](const std::span<const std::vector<double>>& a0, const std::span<const double>& a1) { return constrained_min_variance(a0, a1); });
+    library.add("riskextra", "constrained_efficient_portfolio", [](const std::span<const std::vector<double>>& a0, const std::span<const double>& a1, const double& a2, const std::span<const double>& a3, const std::span<const double>& a4) { return constrained_efficient_portfolio(a0, a1, a2, a3, a4); });
+    library.add("riskextra", "constrained_efficient_portfolio", [](const std::span<const std::vector<double>>& a0, const std::span<const double>& a1, const double& a2, const std::span<const double>& a3) { return constrained_efficient_portfolio(a0, a1, a2, a3); });
+    library.add("riskextra", "constrained_frontier", [](const std::span<const std::vector<double>>& a0, const std::span<const double>& a1, const int& a2, const std::span<const double>& a3, const std::span<const double>& a4) { return constrained_frontier(a0, a1, a2, a3, a4); });
+    library.add("riskextra", "constrained_frontier", [](const std::span<const std::vector<double>>& a0, const std::span<const double>& a1, const int& a2, const std::span<const double>& a3) { return constrained_frontier(a0, a1, a2, a3); });
+    library.add("riskextra", "cvar_optimal_weights", [](const std::span<const std::vector<double>>& a0, const double& a1, const std::span<const double>& a2) { return cvar_optimal_weights(a0, a1, a2); });
+    library.add("riskextra", "cvar_optimal_weights", [](const std::span<const std::vector<double>>& a0, const double& a1) { return cvar_optimal_weights(a0, a1); });
     library.add("riskextra", "amordegrc_coefficient", [](const double& a0) { return amordegrc_coefficient(a0); });
     library.add("riskextra", "amorlinc", [](const double& a0, const double& a1, const std::int64_t& a2, const double& a3, const double& a4) { return amorlinc(a0, a1, a2, a3, a4); });
     library.add("riskextra", "amordegrc", [](const double& a0, const double& a1, const std::int64_t& a2, const double& a3, const double& a4) { return amordegrc(a0, a1, a2, a3, a4); });

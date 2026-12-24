@@ -16,11 +16,20 @@ import nimblecas.library;
 import nimblecas.physical_units;
 
 namespace nimblecas {
+template <>
+struct Conversion<nimblecas::PhysicalUnit> {
+    static inline auto to(const nimblecas::PhysicalUnit& x) -> Value { return Value{Record{Field{"powers", Conversion<std::remove_cvref_t<decltype(x.powers)>>::to(x.powers)}, Field{"factor", Conversion<std::remove_cvref_t<decltype(x.factor)>>::to(x.factor)}, Field{"offset", Conversion<std::remove_cvref_t<decltype(x.offset)>>::to(x.offset)}}}; }
+};
 }  // namespace nimblecas
 namespace nimblecas {
 static auto bind_physical_units_0(nimblecas::Library& library) -> void {
+    library.add("physical_units", "parse_unit", [](const std::string_view& a0) { return parse_unit(a0); });
+    library.add("physical_units", "dimension_name", [](const UnitPowers& a0) { return dimension_name(a0); });
     library.add("physical_units", "convert_unit", [](const double& a0, const std::string_view& a1, const std::string_view& a2) { return convert_unit(a0, a1, a2); });
     library.add("physical_units", "conversion_factor", [](const std::string_view& a0, const std::string_view& a1) { return conversion_factor(a0, a1); });
+    library.add("physical_units", "dimension_of", [](const Expr& a0, const std::map<std::string, UnitPowers>& a1) { return dimension_of(a0, a1); });
+    library.add("physical_units", "dimensionless_groups", [](const std::span<const UnitPowers>& a0) { return dimensionless_groups(a0); });
+    library.add("physical_units", "product_formula", [](const UnitPowers& a0, const std::span<const UnitPowers>& a1) { return product_formula(a0, a1); });
 }
 }  // namespace nimblecas
 namespace nimblecas {

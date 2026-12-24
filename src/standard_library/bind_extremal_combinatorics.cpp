@@ -14,20 +14,11 @@ import nimblecas.matrix;
 import nimblecas.bigmatrix;
 import nimblecas.library;
 import nimblecas.extremal_combinatorics;
-import nimblecas.collocation;
-import nimblecas.graph;
 
 namespace nimblecas {
 template <>
-struct Conversion<nimblecas::Family> {
-    static constexpr std::string_view name = "one of chebyshev, legendre, gegenbauer, jacobi, hermite, laguerre, as text";
-    static constexpr auto table = std::to_array<std::pair<std::string_view, nimblecas::Family>>({{"chebyshev", nimblecas::Family::chebyshev}, {"legendre", nimblecas::Family::legendre}, {"gegenbauer", nimblecas::Family::gegenbauer}, {"jacobi", nimblecas::Family::jacobi}, {"hermite", nimblecas::Family::hermite}, {"laguerre", nimblecas::Family::laguerre}});
-    static inline auto from(const Value& v) -> std::optional<nimblecas::Family> { return enumerator_from(v, table); }
-    static inline auto to(nimblecas::Family x) -> Value { return enumerator_to(x, table); }
-};
-template <>
-struct Conversion<nimblecas::Graph> {
-    static inline auto to(const nimblecas::Graph& x) -> Value { return Value{x.to_string()}; }
+struct Conversion<nimblecas::extremal_combinatorics::Sunflower> {
+    static inline auto to(const nimblecas::extremal_combinatorics::Sunflower& x) -> Value { return Value{Record{Field{"petals", Conversion<std::remove_cvref_t<decltype(x.petals)>>::to(x.petals)}, Field{"kernel", Conversion<std::remove_cvref_t<decltype(x.kernel)>>::to(x.kernel)}}}; }
 };
 }  // namespace nimblecas
 namespace nimblecas::extremal_combinatorics {
@@ -43,6 +34,7 @@ static auto bind_extremal_combinatorics_0(nimblecas::Library& library) -> void {
     library.add("extremal_combinatorics", "lubell_sum", [](const Family& a0, const std::size_t& a1) { return lubell_sum(a0, a1); });
     library.add("extremal_combinatorics", "is_intersecting", [](const Family& a0) { return is_intersecting(a0); });
     library.add("extremal_combinatorics", "largest_intersecting", [](const std::uint64_t& a0, const std::uint64_t& a1) { return largest_intersecting(a0, a1); });
+    library.add("extremal_combinatorics", "find_sunflower", [](const Family& a0, const std::size_t& a1) { return find_sunflower(a0, a1); });
     library.add("extremal_combinatorics", "sunflower_bound", [](const std::uint64_t& a0, const std::uint64_t& a1) { return sunflower_bound(a0, a1); });
 }
 }  // namespace nimblecas::extremal_combinatorics

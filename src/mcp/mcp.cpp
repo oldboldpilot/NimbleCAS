@@ -31,8 +31,8 @@ constexpr std::string_view kInstructions =
 constexpr std::string_view kTools = R"json([
 {"name":"search_functions","description":"Search every exported function of NimbleCAS. Ask in words, such as 'convex hull' or 'solve a stiff differential equation': synonyms, abbreviations and typing errors are understood. Returns the nearest functions, best first; those that answer only a part of the question come last. 'callable' says whether evaluate can call it.","inputSchema":{"type":"object","properties":{"query":{"type":"string","description":"One or more words, such as: matrix determinant"},"limit":{"type":"integer","minimum":1,"maximum":100,"description":"Default 15"}},"required":["query"]}},
 {"name":"describe_function","description":"The full signature, description, argument kinds and reference page of a function, and of all functions with that name. For a module name, everything the module exports.","inputSchema":{"type":"object","properties":{"name":{"type":"string","description":"function, module.function, Class::member or module"}},"required":["name"]}},
-{"name":"evaluate","description":"Evaluate an expression or call functions. Examples: 'bigcombinatorics.binomial(100, 50)', 'diff.differentiate(x^3, x)', 'stats.mean([1, 2, 4])', '(x + 1)^2 + x'. Lists are [a, b], a matrix is a list of rows, a polynomial is the list of its coefficients with the constant term first, text is in double quotes. A plot or diagram, such as 'draw.plot(sin(x), x, 0, 10)', comes back as a PNG image.","inputSchema":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}},
-{"name":"run_document","description":"Execute a Markdown document whose code cells are fenced as ```nimblecas and return it as HTML with the results. A cell can call every function evaluate can, bind the results to names, and draw plots and diagrams (module draw), which are embedded as SVG.","inputSchema":{"type":"object","properties":{"markdown":{"type":"string"}},"required":["markdown"]}}
+{"name":"evaluate","description":"Evaluate an expression or call functions. Examples: 'bigcombinatorics.binomial(100, 50)', 'diff.differentiate(x^3, x)', 'stats.mean([1, 2, 4])', '(x + 1)^2 + x'. Lists are [a, b], a matrix is a list of rows, a polynomial is the list of its coefficients with the constant term first, text is in double quotes, a record is {name: value}. Arguments with a default, and the options of a figure, can be given by name after the others: 'plot.function(sin(x)/x, -20, 20, title = \"sinc\", y_range = [-0.5, 1])'; describe_function lists them. A graph is {edges: [[0, 1], [1, 2]]}, a quantity \"3 m/s\", a contract {spot: 100, strike: 105}. A figure of the modules plot, charts, field_plots, space_plot, diagram, control_plots and draw comes back as a PNG image; draw.overlay([figure, figure]) puts layers on one page.","inputSchema":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}},
+{"name":"run_document","description":"Execute a Markdown document whose code cells are fenced as ```nimblecas and return it as HTML with the results. A cell can call every function evaluate can, bind the results to names, and draw every plot, chart and diagram, which are embedded as SVG.","inputSchema":{"type":"object","properties":{"markdown":{"type":"string"}},"required":["markdown"]}}
 ])json";
 
 auto one_line(std::string_view text) -> std::string {
@@ -133,6 +133,22 @@ auto entry_text(const CatalogEntry& e, bool callable) -> std::string {
     return std::format("{}.{}{}\n  {}\n{}", e.module_name, e.name, callable ? "" : "  (not callable from text)",
                        e.signature, e.description.empty() ? "" : std::format("  {}\n", e.description));
 }
+// The functions of the library that a line of the catalogue stands for: a member function that text can call, such as
+// Plot3::surface, has the name of its class there.
+auto forms_of(const Library& library, const CatalogEntry& e) -> std::vector<std::reference_wrapper<const LibraryFunction>> {
+    const std::string_view full{e.name};
+    const auto colons = full.find("::");
+    const std::string_view of_class = colons == std::string_view::npos ? std::string_view{} : full.substr(0, colons);
+    const std::string_view name = colons == std::string_view::npos ? full : full.substr(colons + 2);
+    std::vector<std::reference_wrapper<const LibraryFunction>> out;
+    for (const LibraryFunction& f : library.functions()) {
+        if (f.name == name && f.module_name == e.module_name && f.class_name == of_class) {
+            out.push_back(std::cref(f));
+        }
+    }
+    return out;
+}
+
 auto joined(const std::vector<std::string>& parts, std::string_view separator) -> std::string {
     std::string out;
     for (const auto& part : parts) {
@@ -242,7 +258,7 @@ auto McpServer::search(std::string_view query, std::size_t limit) const -> Outco
     std::vector<std::string> texts;
     std::vector<std::string> objects;
     for (const auto& [entry, score] : catalog_search(query, limit)) {
-        const bool callable = library_.get().contains(std::format("{}.{}", entry.module_name, entry.name));
+        const bool callable = !forms_of(library_, entry).empty();
         texts.push_back(entry_text(entry, callable));
         objects.push_back(entry_json(entry, callable));
     }
@@ -263,6 +279,12 @@ auto McpServer::describe(std::string_view name) const -> Outcome {
         const auto dot = name.rfind('.');
         const auto bare = dot == std::string_view::npos ? name : name.substr(dot + 1);
         entries = catalog_lookup(bare);
+        for (const LibraryFunction& f : library_.get().functions()) {
+            const std::string member = f.class_name + "::" + f.name;
+            if (f.name == bare && !f.class_name.empty() && !std::ranges::contains(entries, member, [](const CatalogEntry& e) { return std::string{e.name}; })) {
+                entries.append_range(catalog_lookup(member));
+            }
+        }
         if (dot != std::string_view::npos) {
             std::erase_if(entries, [&](const CatalogEntry& e) { return e.module_name != name.substr(0, dot); });
         }
@@ -275,16 +297,16 @@ auto McpServer::describe(std::string_view name) const -> Outcome {
     std::vector<std::string> texts;
     std::vector<std::string> objects;
     for (const auto& entry : entries) {
-        const auto full = std::format("{}.{}", entry.module_name, entry.name);
-        const bool callable = library_.get().contains(full);
+        const auto forms = forms_of(library_, entry);
+        const bool callable = !forms.empty();
         std::string text = entry_text(entry, callable);
         if (header.empty()) {
-            for (const auto& f : library_.get().functions()) {
-                if (f.module_name == entry.module_name && f.name == entry.name) {
-                    const auto kinds = f.parameters | std::views::transform([](auto kind) { return std::string{kind}; }) |
-                                       std::ranges::to<std::vector>();
-                    text += std::format("  call: {}({})\n", full,
-                                        kinds.empty() ? "" : "<" + joined(kinds, ">, <") + ">");
+            for (const LibraryFunction& f : forms) {
+                const auto kinds = f.parameters | std::views::transform([](auto kind) { return std::string{kind}; }) |
+                                   std::ranges::to<std::vector>();
+                text += std::format("  call: {}.{}({})\n", f.module_name, f.name, kinds.empty() ? "" : "<" + joined(kinds, ">, <") + ">");
+                if (!f.options.empty()) {
+                    text += std::format("  by name: {}\n", joined(f.options, "; "));
                 }
             }
             if (const auto owner = catalog_module(entry.module_name); owner && !owner->reference.empty()) {

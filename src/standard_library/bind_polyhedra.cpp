@@ -14,21 +14,43 @@ import nimblecas.matrix;
 import nimblecas.bigmatrix;
 import nimblecas.library;
 import nimblecas.polyhedra;
-import nimblecas.root_sums;
+import nimblecas.computational_geometry;
+import nimblecas.plane_geometry;
 import nimblecas.space_geometry;
 
 namespace nimblecas {
 template <>
-struct Conversion<nimblecas::RootSum> {
-    static inline auto to(const nimblecas::RootSum& x) -> Value { return Value{x.to_string()}; }
+struct Conversion<nimblecas::geometry::Place> {
+    static constexpr std::string_view name = "one of outside, boundary, inside, as text";
+    static constexpr auto table = std::to_array<std::pair<std::string_view, nimblecas::geometry::Place>>({{"outside", nimblecas::geometry::Place::outside}, {"boundary", nimblecas::geometry::Place::boundary}, {"inside", nimblecas::geometry::Place::inside}});
+    static inline auto from(const Value& v) -> std::optional<nimblecas::geometry::Place> { return enumerator_from(v, table); }
+    static inline auto to(nimblecas::geometry::Place x) -> Value { return enumerator_to(x, table); }
+};
+template <>
+struct Conversion<nimblecas::geometry::PlaneAngle> {
+    static inline auto to(const nimblecas::geometry::PlaneAngle& x) -> Value { return Value{Record{Field{"cosine", Conversion<std::remove_cvref_t<decltype(x.cosine)>>::to(x.cosine)}, Field{"sine", Conversion<std::remove_cvref_t<decltype(x.sine)>>::to(x.sine)}}}; }
+};
+template <>
+struct Conversion<nimblecas::geometry::PlanePoint> {
+    static constexpr std::string_view name = "a record of x, y";
+    static constexpr auto members = std::to_array<std::string_view>({"x", "y"});
+    static constexpr bool flat = false;
+    static inline auto visit(auto& x, auto& f) -> void { f("x", x.x, true); f("y", x.y, true); }
+    static inline auto from(const Value& v) -> std::optional<nimblecas::geometry::PlanePoint> { return read_struct<nimblecas::geometry::PlanePoint>(v); }
+    static inline auto to(const nimblecas::geometry::PlanePoint& x) -> Value { return Value{Record{Field{"x", Conversion<std::remove_cvref_t<decltype(x.x)>>::to(x.x)}, Field{"y", Conversion<std::remove_cvref_t<decltype(x.y)>>::to(x.y)}}}; }
+};
+template <>
+struct Conversion<nimblecas::geometry::PolyhedronEdge> {
+    static inline auto to(const nimblecas::geometry::PolyhedronEdge& x) -> Value { return Value{Record{Field{"corners", Conversion<std::remove_cvref_t<decltype(x.corners)>>::to(x.corners)}, Field{"faces", Conversion<std::remove_cvref_t<decltype(x.faces)>>::to(x.faces)}}}; }
 };
 template <>
 struct Conversion<nimblecas::geometry::SpacePoint> {
+    static constexpr std::string_view name = "a record of x, y, z";
+    static constexpr auto members = std::to_array<std::string_view>({"x", "y", "z"});
+    static constexpr bool flat = false;
+    static inline auto visit(auto& x, auto& f) -> void { f("x", x.x, true); f("y", x.y, true); f("z", x.z, true); }
+    static inline auto from(const Value& v) -> std::optional<nimblecas::geometry::SpacePoint> { return read_struct<nimblecas::geometry::SpacePoint>(v); }
     static inline auto to(const nimblecas::geometry::SpacePoint& x) -> Value { return Value{Record{Field{"x", Conversion<std::remove_cvref_t<decltype(x.x)>>::to(x.x)}, Field{"y", Conversion<std::remove_cvref_t<decltype(x.y)>>::to(x.y)}, Field{"z", Conversion<std::remove_cvref_t<decltype(x.z)>>::to(x.z)}}}; }
-};
-template <>
-struct Conversion<nimblecas::geometry::Polyhedron> {
-    static inline auto to(const nimblecas::geometry::Polyhedron& x) -> Value { return Value{Record{Field{"corners", Conversion<std::remove_cvref_t<decltype(x.corners)>>::to(x.corners)}, Field{"faces", Conversion<std::remove_cvref_t<decltype(x.faces)>>::to(x.faces)}}}; }
 };
 template <>
 struct Conversion<nimblecas::geometry::UniformSolid> {
@@ -40,7 +62,23 @@ struct Conversion<nimblecas::geometry::UniformSolid> {
 }  // namespace nimblecas
 namespace nimblecas::geometry {
 static auto bind_polyhedra_0(nimblecas::Library& library) -> void {
+    library.add("polyhedra", "convex_polyhedron", [](const std::span<const SpacePoint>& a0) { return convex_polyhedron(a0); });
     library.add("polyhedra", "uniform_solid", [](const UniformSolid& a0) { return uniform_solid(a0); });
+    library.add("polyhedra", "prism_over", [](const std::span<const PlanePoint>& a0, const RootSum& a1) { return prism_over(a0, a1); });
+    library.add("polyhedra", "pyramid_over", [](const std::span<const PlanePoint>& a0, const SpacePoint& a1) { return pyramid_over(a0, a1); });
+    library.add("polyhedra", "parallelepiped", [](const SpacePoint& a0, const SpacePoint& a1, const SpacePoint& a2, const SpacePoint& a3) { return parallelepiped(a0, a1, a2, a3); });
+    library.add("polyhedra", "dual_polyhedron", [](const Polyhedron& a0, const SpacePoint& a1) { return dual_polyhedron(a0, a1); });
+    library.add("polyhedra", "truncated_polyhedron", [](const Polyhedron& a0, const RootSum& a1) { return truncated_polyhedron(a0, a1); });
+    library.add("polyhedra", "polyhedron_edges", [](const Polyhedron& a0) { return polyhedron_edges(a0); });
+    library.add("polyhedra", "is_convex_polyhedron", [](const Polyhedron& a0) { return is_convex_polyhedron(a0); });
+    library.add("polyhedra", "place_in_polyhedron", [](const Polyhedron& a0, const SpacePoint& a1) { return place_in_polyhedron(a0, a1); });
+    library.add("polyhedra", "edge_angle", [](const Polyhedron& a0, const std::size_t& a1, const std::size_t& a2) { return edge_angle(a0, a1, a2); });
+    library.add("polyhedra", "corner_angle", [](const Polyhedron& a0, const std::size_t& a1) { return corner_angle(a0, a1); });
+    library.add("polyhedra", "polyhedron_volume", [](const Polyhedron& a0) { return polyhedron_volume(a0); });
+    library.add("polyhedra", "polyhedron_surface", [](const Polyhedron& a0) { return polyhedron_surface(a0); });
+    library.add("polyhedra", "polyhedron_centroid", [](const Polyhedron& a0) { return polyhedron_centroid(a0); });
+    library.add("polyhedra", "polyhedron_moment", [](const Polyhedron& a0, const std::size_t& a1, const std::size_t& a2, const std::size_t& a3) { return polyhedron_moment(a0, a1, a2, a3); });
+    library.add("polyhedra", "polyhedron_inertia", [](const Polyhedron& a0, const SpacePoint& a1) { return polyhedron_inertia(a0, a1); });
 }
 }  // namespace nimblecas::geometry
 namespace nimblecas {

@@ -46,7 +46,8 @@
 // CELL / SESSION SEMANTICS.
 // ---------------------------------------------------------------------------
 // A Session holds an ORDERED list of bindings (name -> Expr). A cell is a sequence of
-// statements, one per line; blank lines are ignored. Each statement is either:
+// statements, one per line; blank lines are ignored. A line that leaves a bracket open goes on
+// in the next ones. Each statement is either:
 //   * an ASSIGNMENT `name = <expr>` where `name` is an identifier
 //     ([A-Za-z_][A-Za-z0-9_]*) and `=` is a single '=' (not '=='/'<='/'>='/'!='):
 //     the RHS is parsed, all currently-bound names are substituted into it, the

@@ -15,11 +15,19 @@ import nimblecas.bigmatrix;
 import nimblecas.library;
 import nimblecas.collocation;
 import nimblecas.quadrature;
+import nimblecas.eigensolve;
 
 namespace nimblecas {
 template <>
 struct Conversion<nimblecas::ChebyshevSeries> {
     static inline auto to(const nimblecas::ChebyshevSeries& x) -> Value { return Value{Record{Field{"a", Conversion<std::remove_cvref_t<decltype(x.a)>>::to(x.a)}, Field{"b", Conversion<std::remove_cvref_t<decltype(x.b)>>::to(x.b)}, Field{"coefficients", Conversion<std::remove_cvref_t<decltype(x.coefficients)>>::to(x.coefficients)}}}; }
+};
+template <>
+struct Conversion<nimblecas::Dealias> {
+    static constexpr std::string_view name = "one of none, three_halves, two_thirds, as text";
+    static constexpr auto table = std::to_array<std::pair<std::string_view, nimblecas::Dealias>>({{"none", nimblecas::Dealias::none}, {"three_halves", nimblecas::Dealias::three_halves}, {"two_thirds", nimblecas::Dealias::two_thirds}});
+    static inline auto from(const Value& v) -> std::optional<nimblecas::Dealias> { return enumerator_from(v, table); }
+    static inline auto to(nimblecas::Dealias x) -> Value { return enumerator_to(x, table); }
 };
 template <>
 struct Conversion<nimblecas::GaussRule> {
@@ -48,8 +56,14 @@ static auto bind_collocation_0(nimblecas::Library& library) -> void {
     library.add("collocation", "interpolate", [](const std::span<const double>& a0, const std::span<const double>& a1, const double& a2) { return interpolate(a0, a1, a2); });
     library.add("collocation", "fit_chebyshev", [](const std::function<double(double)>& a0, const double& a1, const double& a2, const double& a3) { return fit_chebyshev(a0, a1, a2, a3); });
     library.add("collocation", "fit_chebyshev", [](const std::function<double(double)>& a0, const double& a1, const double& a2) { return fit_chebyshev(a0, a1, a2); });
+    library.add("collocation", "dealiased_product", [](const std::span<const ComplexDouble>& a0, const std::span<const ComplexDouble>& a1, const Dealias& a2) { return dealiased_product(a0, a1, a2); });
+    library.add("collocation", "phi_functions", [](const ComplexDouble& a0) { return phi_functions(a0); });
     library.add("collocation", "sphere_grid", [](const std::size_t& a0) { return sphere_grid(a0); });
     library.add("collocation", "disk_grid", [](const std::size_t& a0) { return disk_grid(a0); });
+    library.add("collocation", "sphere_analysis", [](const std::size_t& a0, const std::span<const ComplexDouble>& a1) { return sphere_analysis(a0, a1); });
+    library.add("collocation", "sphere_synthesis", [](const std::span<const ComplexDouble>& a0, const double& a1, const double& a2) { return sphere_synthesis(a0, a1, a2); });
+    library.add("collocation", "disk_analysis", [](const std::size_t& a0, const std::span<const ComplexDouble>& a1) { return disk_analysis(a0, a1); });
+    library.add("collocation", "disk_synthesis", [](const std::span<const ComplexDouble>& a0, const double& a1, const double& a2) { return disk_synthesis(a0, a1, a2); });
     library.add("collocation", "exponential_filter", [](const std::span<const double>& a0, const double& a1, const double& a2) { return exponential_filter(a0, a1, a2); });
     library.add("collocation", "exponential_filter", [](const std::span<const double>& a0, const double& a1) { return exponential_filter(a0, a1); });
     library.add("collocation", "gegenbauer_reconstruct", [](const std::function<double(double)>& a0, const double& a1, const double& a2, const double& a3, const std::size_t& a4, const double& a5) { return gegenbauer_reconstruct(a0, a1, a2, a3, a4, a5); });

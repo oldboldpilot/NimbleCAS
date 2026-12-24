@@ -56,6 +56,9 @@ struct BarOptions {
 // The counts of two samples in the same bins (1 to 200), the first to the left.
 [[nodiscard]] auto paired_histogram(const Series& left, const Series& right, std::size_t bins = 16,
                                     const Options& options = {}) -> Result<Scene>;
+// The densities of two samples by Gaussian kernels with Silverman's widths, to the left and to the right of one line. At most
+// 20000 values to a sample.
+[[nodiscard]] auto paired_smooth_histogram(const Series& left, const Series& right, const Options& options = {}) -> Result<Scene>;
 // Bars of the widths x > 0 and the heights y side by side.
 [[nodiscard]] auto rectangle_chart(std::span<const graphics::Point> sizes, std::span<const std::string> names = {},
                                    const Options& options = {}) -> Result<Scene>;
@@ -277,6 +280,10 @@ inline constexpr double kLabel = 11.0;
 auto preset(std::optional<double>& limit, double value) -> void;
 auto preset(std::vector<plot::Tick>& ticks, std::vector<plot::Tick> chosen) -> void;
 
+// The density of a sample from three widths of the kernel below its least value to three above the greatest, as points (value, density).
+[[nodiscard]] auto density_line(std::span<const double> sample) -> Result<plot::Points>;
+// Ticks on both sides of 0 that count from there, and the limits, for an axis that reaches to `most` at least.
+auto set_two_sides(Options& options, double most) -> void;
 // Shapes in the coordinates of the data, and what a chart wants of its axes.
 struct Board {
     Options options;

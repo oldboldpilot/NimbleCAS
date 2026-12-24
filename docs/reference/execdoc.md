@@ -27,7 +27,8 @@ no floating point is introduced by the engine.
 
 Within a cell, statements are one per line (blanks ignored), each either an
 **assignment** `name = <expr>` (single `=`, identifier LHS) or a bare
-**expression**. The RHS is parsed, all current bindings are substituted (in order,
+**expression**. A line that leaves a bracket open continues on the next lines.
+The RHS is parsed, all current bindings are substituted (in order,
 so dependencies are transitive), evaluated, and stored/recorded. A statement error
 stops that cell but keeps prior bindings.
 
@@ -143,6 +144,7 @@ document differentiates a spatial derivative in two separate statements
 - [`reader.md`](reader.md) — the parser that is the cell eval surface.
 - [`latex.md`](latex.md) — the `Expr → LaTeX` renderer used for results.
 - [`webexport.md`](webexport.md) · [`svgplot.md`](svgplot.md) — sibling data bridges to the web front-end.
+- [`../guides/gallery.md`](../guides/gallery.md) — an example of every figure function.
 - `docs/examples/pde-multimethod.md` · `docs/examples/inteq-multimethod.md` — worked
   executable documents cross-validating [`pde`](pde.md)/[`pdenum`](pdenum.md) and
   [`inteq`](inteq.md) methods through this engine.

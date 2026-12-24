@@ -14,8 +14,25 @@ import nimblecas.matrix;
 import nimblecas.bigmatrix;
 import nimblecas.library;
 import nimblecas.three_body;
+import nimblecas.astrodynamics;
 
 namespace nimblecas {
+template <>
+struct Conversion<nimblecas::astro::State> {
+    static inline auto to(const nimblecas::astro::State& x) -> Value { return Value{Record{Field{"r", Conversion<std::remove_cvref_t<decltype(x.r)>>::to(x.r)}, Field{"v", Conversion<std::remove_cvref_t<decltype(x.v)>>::to(x.v)}}}; }
+};
+template <>
+struct Conversion<nimblecas::astro::Body> {
+    static inline auto to(const nimblecas::astro::Body& x) -> Value { return Value{Record{Field{"mass", Conversion<std::remove_cvref_t<decltype(x.mass)>>::to(x.mass)}, Field{"state", Conversion<std::remove_cvref_t<decltype(x.state)>>::to(x.state)}}}; }
+};
+template <>
+struct Conversion<nimblecas::astro::Choreography> {
+    static inline auto to(const nimblecas::astro::Choreography& x) -> Value { return Value{Record{Field{"bodies", Conversion<std::remove_cvref_t<decltype(x.bodies)>>::to(x.bodies)}, Field{"period", Conversion<std::remove_cvref_t<decltype(x.period)>>::to(x.period)}}}; }
+};
+template <>
+struct Conversion<nimblecas::astro::PeriodicOrbit> {
+    static inline auto to(const nimblecas::astro::PeriodicOrbit& x) -> Value { return Value{Record{Field{"state", Conversion<std::remove_cvref_t<decltype(x.state)>>::to(x.state)}, Field{"period", Conversion<std::remove_cvref_t<decltype(x.period)>>::to(x.period)}, Field{"jacobi", Conversion<std::remove_cvref_t<decltype(x.jacobi)>>::to(x.jacobi)}, Field{"monodromy", Conversion<std::remove_cvref_t<decltype(x.monodromy)>>::to(x.monodromy)}, Field{"stability", Conversion<std::remove_cvref_t<decltype(x.stability)>>::to(x.stability)}, Field{"stability_imaginary", Conversion<std::remove_cvref_t<decltype(x.stability_imaginary)>>::to(x.stability_imaginary)}}}; }
+};
 template <>
 struct Conversion<nimblecas::astro::Segment> {
     static inline auto to(const nimblecas::astro::Segment& x) -> Value { return Value{Record{Field{"from", Conversion<std::remove_cvref_t<decltype(x.from)>>::to(x.from)}, Field{"to", Conversion<std::remove_cvref_t<decltype(x.to)>>::to(x.to)}}}; }
@@ -23,7 +40,12 @@ struct Conversion<nimblecas::astro::Segment> {
 }  // namespace nimblecas
 namespace nimblecas::astro {
 static auto bind_three_body_0(nimblecas::Library& library) -> void {
+    library.add("three_body", "libration_points", [](const double& a0) { return libration_points(a0); });
     library.add("three_body", "zero_velocity_curve", [](const double& a0, const double& a1, const double& a2, const int& a3) { return zero_velocity_curve(a0, a1, a2, a3); });
+    library.add("three_body", "lyapunov_orbit", [](const double& a0, const int& a1, const double& a2) { return lyapunov_orbit(a0, a1, a2); });
+    library.add("three_body", "halo_orbit", [](const double& a0, const int& a1, const double& a2) { return halo_orbit(a0, a1, a2); });
+    library.add("three_body", "linear_libration_state", [](const double& a0, const int& a1, const double& a2, const double& a3, const double& a4, const double& a5) { return linear_libration_state(a0, a1, a2, a3, a4, a5); });
+    library.add("three_body", "figure_eight", []() { return figure_eight(); });
     library.add("three_body", "edelbaum_delta_v", [](const double& a0, const double& a1, const double& a2) { return edelbaum_delta_v(a0, a1, a2); });
 }
 }  // namespace nimblecas::astro

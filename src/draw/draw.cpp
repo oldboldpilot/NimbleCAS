@@ -9,6 +9,7 @@ import nimblecas.symbolic;
 import nimblecas.evalnum;
 import nimblecas.ratpoly;
 import nimblecas.matrix;
+import nimblecas.graph;
 import nimblecas.graphics;
 import nimblecas.plot;
 import nimblecas.space_plot;
@@ -99,17 +100,16 @@ auto two_variables(const Expr& f, std::string_view x, std::string_view y) -> plo
     };
 }
 
-auto labelled(std::string_view x, std::string_view y) -> plot::Options {
-    plot::Options o;
-    o.x_label = std::string{x};
-    o.y_label = std::string{y};
+// The options with the names of the variables where they name no axis.
+auto labelled(plot::Options o, std::string_view x, std::string_view y) -> plot::Options {
+    o.x_label = o.x_label.empty() ? std::string{x} : o.x_label;
+    o.y_label = o.y_label.empty() ? std::string{y} : o.y_label;
     return o;
 }
-
-auto space_labels(std::string_view x, std::string_view y) -> space_plot::Options3 {
-    space_plot::Options3 o;
-    o.x_label = std::string{x};
-    o.y_label = std::string{y};
+// In space the axes have the names x and y from the start.
+auto space_labels(space_plot::Options3 o, std::string_view x, std::string_view y) -> space_plot::Options3 {
+    o.x_label = o.x_label == "x" ? std::string{x} : o.x_label;
+    o.y_label = o.y_label == "y" ? std::string{y} : o.y_label;
     return o;
 }
 
@@ -118,7 +118,7 @@ auto functions_plot(const std::vector<Expr>& fs, std::string_view x, double a, d
     if (fs.empty() || fs.size() > 16) {
         return make_error<Scene>(MathError::domain_error);
     }
-    o.x_label = std::string{x};
+    o = labelled(std::move(o), x, "");
     for (const Expr& f : fs) {
         if (const auto bad = check({f}, {x})) {
             return make_error<Scene>(*bad);
@@ -131,36 +131,35 @@ auto functions_plot(const std::vector<Expr>& fs, std::string_view x, double a, d
     return p.render();
 }
 
-enum class Field2 : std::uint8_t { contour, filled, density, implicit, surface };
+enum class Field2 : std::uint8_t { contour, filled, density, implicit };
 
 auto field_plot(Field2 kind, const Expr& f, std::string_view x, double x0, double x1, std::string_view y, double y0,
-                double y1) -> Result<Scene> {
+                double y1, const plot::Options& options) -> Result<Scene> {
     if (const auto bad = check({f}, {x, y})) {
         return make_error<Scene>(*bad);
     }
     const plot::Field field = two_variables(f, x, y);
     if (kind == Field2::implicit) {
-        return plot::Plot(labelled(x, y)).implicit(field, x0, x1, y0, y1).render();
+        return plot::Plot(labelled(options, x, y)).implicit(field, x0, x1, y0, y1).render();
     }
-    const std::size_t points = kind == Field2::surface ? 41 : kind == Field2::density ? 201 : 101;
+    const std::size_t points = kind == Field2::density ? 201 : 101;
     const auto grid = plot::sample_grid(field, x0, x1, y0, y1, points, points);
     if (!grid) {
         return make_error<Scene>(grid.error());
     }
     switch (kind) {
-        case Field2::surface: return space_plot::Plot3(space_labels(x, y)).surface(*grid).render();
-        case Field2::contour: return plot::Plot(labelled(x, y)).contour(*grid).render();
-        case Field2::filled: return plot::Plot(labelled(x, y)).filled_contour(*grid).render();
-        default: return plot::Plot(labelled(x, y)).heat_map(*grid).render();
+        case Field2::contour: return plot::Plot(labelled(options, x, y)).contour(*grid).render();
+        case Field2::filled: return plot::Plot(labelled(options, x, y)).filled_contour(*grid).render();
+        default: return plot::Plot(labelled(options, x, y)).heat_map(*grid).render();
     }
 }
 
 auto flow_plot(bool stream, const Expr& u, const Expr& v, std::string_view x, double x0, double x1,
-               std::string_view y, double y0, double y1) -> Result<Scene> {
+               std::string_view y, double y0, double y1, const plot::Options& options) -> Result<Scene> {
     if (const auto bad = check({u, v}, {x, y})) {
         return make_error<Scene>(*bad);
     }
-    plot::Plot p(labelled(x, y));
+    plot::Plot p(labelled(options, x, y));
     if (stream) {
         p.streamlines(two_variables(u, x, y), two_variables(v, x, y), x0, x1, y0, y1);
     } else {
@@ -242,63 +241,73 @@ auto evaluate(const Expr& e, std::string_view z, Complex at) -> std::optional<Co
 
 }  // namespace
 
-auto plot(const Expr& f, std::string_view x, double a, double b) -> Result<Scene> {
-    return functions_plot({f}, x, a, b, {});
+auto plot(const Expr& f, std::string_view x, double a, double b, const plot::Options& options)
+    -> Result<Scene> {
+    return functions_plot({f}, x, a, b, options);
 }
-auto plot(const std::vector<Expr>& fs, std::string_view x, double a, double b) -> Result<Scene> {
-    return functions_plot(fs, x, a, b, {});
+auto plot(const std::vector<Expr>& fs, std::string_view x, double a, double b, const plot::Options& options)
+    -> Result<Scene> {
+    return functions_plot(fs, x, a, b, options);
 }
-auto log_log_plot(const Expr& f, std::string_view x, double a, double b) -> Result<Scene> {
-    plot::Options o;
+auto log_log_plot(const Expr& f, std::string_view x, double a, double b, const plot::Options& options)
+    -> Result<Scene> {
+    plot::Options o = options;
     o.x_scale = plot::ScaleKind::logarithmic;
     o.y_scale = plot::ScaleKind::logarithmic;
     return functions_plot({f}, x, a, b, std::move(o));
 }
 
-auto parametric_plot(const Expr& fx, const Expr& fy, std::string_view t, double a, double b) -> Result<Scene> {
+auto parametric_plot(const Expr& fx, const Expr& fy, std::string_view t, double a, double b, const plot::Options& options)
+    -> Result<Scene> {
     if (const auto bad = check({fx, fy}, {t})) {
         return make_error<Scene>(*bad);
     }
-    return plot::Plot().parametric(one_variable(fx, t), one_variable(fy, t), a, b).render();
+    return plot::Plot(options).parametric(one_variable(fx, t), one_variable(fy, t), a, b).render();
 }
 
-auto polar_curve_plot(const Expr& r, std::string_view t, double a, double b) -> Result<Scene> {
+auto polar_curve_plot(const Expr& r, std::string_view t, double a, double b, const plot::Options& options)
+    -> Result<Scene> {
     if (const auto bad = check({r}, {t})) {
         return make_error<Scene>(*bad);
     }
-    return plot::polar_plot(one_variable(r, t), a, b, {});
+    return plot::polar_plot(one_variable(r, t), a, b, options);
 }
 
-auto contour_plot(const Expr& f, std::string_view x, double x0, double x1, std::string_view y, double y0, double y1)
+auto contour_plot(const Expr& f, std::string_view x, double x0, double x1, std::string_view y, double y0, double y1, const plot::Options& options)
     -> Result<Scene> {
-    return field_plot(Field2::contour, f, x, x0, x1, y, y0, y1);
+    return field_plot(Field2::contour, f, x, x0, x1, y, y0, y1, options);
 }
-auto filled_contour_plot(const Expr& f, std::string_view x, double x0, double x1, std::string_view y, double y0,
-                         double y1) -> Result<Scene> {
-    return field_plot(Field2::filled, f, x, x0, x1, y, y0, y1);
-}
-auto density_plot(const Expr& f, std::string_view x, double x0, double x1, std::string_view y, double y0, double y1)
+auto filled_contour_plot(const Expr& f, std::string_view x, double x0, double x1, std::string_view y, double y0, double y1, const plot::Options& options)
     -> Result<Scene> {
-    return field_plot(Field2::density, f, x, x0, x1, y, y0, y1);
+    return field_plot(Field2::filled, f, x, x0, x1, y, y0, y1, options);
 }
-auto implicit_plot(const Expr& f, std::string_view x, double x0, double x1, std::string_view y, double y0, double y1)
+auto density_plot(const Expr& f, std::string_view x, double x0, double x1, std::string_view y, double y0, double y1, const plot::Options& options)
     -> Result<Scene> {
-    return field_plot(Field2::implicit, f, x, x0, x1, y, y0, y1);
+    return field_plot(Field2::density, f, x, x0, x1, y, y0, y1, options);
 }
-auto surface_graph(const Expr& f, std::string_view x, double x0, double x1, std::string_view y, double y0, double y1)
+auto implicit_plot(const Expr& f, std::string_view x, double x0, double x1, std::string_view y, double y0, double y1, const plot::Options& options)
     -> Result<Scene> {
-    return field_plot(Field2::surface, f, x, x0, x1, y, y0, y1);
+    return field_plot(Field2::implicit, f, x, x0, x1, y, y0, y1, options);
 }
-auto vector_field_plot(const Expr& u, const Expr& v, std::string_view x, double x0, double x1, std::string_view y,
-                       double y0, double y1) -> Result<Scene> {
-    return flow_plot(false, u, v, x, x0, x1, y, y0, y1);
+auto surface_graph(const Expr& f, std::string_view x, double x0, double x1, std::string_view y, double y0, double y1, const space_plot::Options3& options)
+    -> Result<Scene> {
+    if (const auto bad = check({f}, {x, y})) {
+        return make_error<Scene>(*bad);
+    }
+    return plot::sample_grid(two_variables(f, x, y), x0, x1, y0, y1, 41, 41).and_then([&](const plot::Grid& grid) {
+        return space_plot::Plot3(space_labels(options, x, y)).surface(grid).render();
+    });
 }
-auto phase_portrait(const Expr& u, const Expr& v, std::string_view x, double x0, double x1, std::string_view y,
-                    double y0, double y1) -> Result<Scene> {
-    return flow_plot(true, u, v, x, x0, x1, y, y0, y1);
+auto vector_field_plot(const Expr& u, const Expr& v, std::string_view x, double x0, double x1, std::string_view y, double y0, double y1, const plot::Options& options)
+    -> Result<Scene> {
+    return flow_plot(false, u, v, x, x0, x1, y, y0, y1, options);
+}
+auto phase_portrait(const Expr& u, const Expr& v, std::string_view x, double x0, double x1, std::string_view y, double y0, double y1, const plot::Options& options)
+    -> Result<Scene> {
+    return flow_plot(true, u, v, x, x0, x1, y, y0, y1, options);
 }
 
-auto domain_plot(const Expr& f, std::string_view z, double re0, double re1, double im0, double im1)
+auto domain_plot(const Expr& f, std::string_view z, double re0, double re1, double im0, double im1, const plot::Options& options)
     -> Result<Scene> {
     if (const auto bad = check({f}, {z, "i"})) {
         return make_error<Scene>(*bad);
@@ -311,35 +320,44 @@ auto domain_plot(const Expr& f, std::string_view z, double re0, double re1, doub
         constexpr double none = std::numeric_limits<double>::quiet_NaN();
         return evaluate(f, name, at).value_or(Complex{none, none});
     };
-    return plot::Plot(labelled("Re " + std::string{z}, "Im " + std::string{z}))
+    return plot::Plot(labelled(options, "Re " + std::string{z}, "Im " + std::string{z}))
         .domain_colouring(function, re0, re1, im0, im1)
         .render();
 }
 
-auto line_plot(const std::vector<double>& xs, const std::vector<double>& ys) -> Result<Scene> {
-    return plot::Plot().line(xs, ys).render();
+auto line_plot(const std::vector<double>& xs, const std::vector<double>& ys, const plot::Options& options)
+    -> Result<Scene> {
+    return plot::Plot(options).line(xs, ys).render();
 }
-auto scatter_plot(const std::vector<double>& xs, const std::vector<double>& ys) -> Result<Scene> {
-    return plot::Plot().scatter(xs, ys).render();
+auto scatter_plot(const std::vector<double>& xs, const std::vector<double>& ys, const plot::Options& options)
+    -> Result<Scene> {
+    return plot::Plot(options).scatter(xs, ys).render();
 }
-auto bar_chart(const std::vector<double>& values) -> Result<Scene> { return plot::Plot().bars(values).render(); }
-auto bar_chart(const std::vector<double>& values, const std::vector<std::string>& names) -> Result<Scene> {
-    return plot::Plot().bars(values, names).render();
+auto bar_chart(const std::vector<double>& values, const plot::Options& options)
+    -> Result<Scene> { return plot::Plot(options).bars(values).render(); }
+auto bar_chart(const std::vector<double>& values, const std::vector<std::string>& names, const plot::Options& options)
+    -> Result<Scene> {
+    return plot::Plot(options).bars(values, names).render();
 }
-auto histogram_plot(const std::vector<double>& values) -> Result<Scene> {
-    return plot::Plot().histogram(values).render();
+auto histogram_plot(const std::vector<double>& values, const plot::Options& options)
+    -> Result<Scene> {
+    return plot::Plot(options).histogram(values).render();
 }
-auto box_plot(const std::vector<std::vector<double>>& groups) -> Result<Scene> {
-    return plot::Plot().box(groups).render();
+auto box_plot(const std::vector<std::vector<double>>& groups, const plot::Options& options)
+    -> Result<Scene> {
+    return plot::Plot(options).box(groups).render();
 }
-auto pie_plot(const std::vector<double>& values, const std::vector<std::string>& names) -> Result<Scene> {
-    return plot::pie_chart(values, names);
+auto pie_plot(const std::vector<double>& values, const std::vector<std::string>& names, const plot::Options& options)
+    -> Result<Scene> {
+    return plot::pie_chart(values, names, options);
 }
-auto treemap_plot(const std::vector<double>& values, const std::vector<std::string>& names) -> Result<Scene> {
-    return diagram::treemap(values, names);
+auto treemap_plot(const std::vector<double>& values, const std::vector<std::string>& names, const diagram::Options& options)
+    -> Result<Scene> {
+    return diagram::treemap(values, names, options);
 }
 
-auto graph_plot(const Matrix& adjacency) -> Result<Scene> {
+auto graph_plot(const Matrix& adjacency, const diagram::Options& options)
+    -> Result<Scene> {
     const std::size_t n = adjacency.rows();
     if (n != adjacency.cols()) {
         return make_error<Scene>(MathError::domain_error);
@@ -371,15 +389,23 @@ auto graph_plot(const Matrix& adjacency) -> Result<Scene> {
             return make_error<Scene>(MathError::not_implemented);
         }
     }
-    return diagram::draw(network, symmetric && n <= 100 ? diagram::Layout::force : diagram::Layout::layered);
+    return diagram::draw(network, symmetric && n <= 100 ? diagram::Layout::force : diagram::Layout::layered, options);
 }
 
-auto tree_plot(const Expr& e) -> Result<Scene> {
-    const auto network = diagram::expression_tree(e);
-    if (!network) {
-        return make_error<Scene>(network.error());
+auto graph_plot(const Graph& g, const diagram::Options& options) -> Result<Scene> {
+    if (g.vertex_count() > 200) {
+        return make_error<Scene>(MathError::not_implemented);
     }
-    return diagram::draw(*network, diagram::Layout::tree);
+    return diagram::network_of(g).and_then([&](const diagram::Network& network) {
+        return diagram::draw(network, !network.directed && g.vertex_count() <= 100 ? diagram::Layout::force : diagram::Layout::layered, options);
+    });
+}
+
+auto tree_plot(const Expr& e, const diagram::Options& options)
+    -> Result<Scene> {
+    return diagram::expression_tree(e).and_then([&](const diagram::Network& network) {
+        return diagram::draw(network, diagram::Layout::tree, options);
+    });
 }
 
 }  // namespace nimblecas::draw

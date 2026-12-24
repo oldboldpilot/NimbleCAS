@@ -32,6 +32,8 @@ static auto bind_wave_mechanics_0(nimblecas::Library& library) -> void {
     library.add("wave_mechanics", "total_cross_section", [](const std::span<const double>& a0, const double& a1) { return total_cross_section(a0, a1); });
     library.add("wave_mechanics", "differential_cross_section", [](const std::span<const double>& a0, const double& a1, const double& a2) { return differential_cross_section(a0, a1, a2); });
     library.add("wave_mechanics", "perturbation_series", [](const std::span<const double>& a0, const std::vector<std::vector<double>>& a1, const std::int64_t& a2, const std::int64_t& a3) { return perturbation_series(a0, a1, a2, a3); });
+    library.add("wave_mechanics", "evolve_wave", [](const Potential& a0, const double& a1, const double& a2, const std::vector<std::complex<double>>& a3, const double& a4, const std::int64_t& a5, const double& a6) { return evolve_wave(a0, a1, a2, a3, a4, a5, a6); });
+    library.add("wave_mechanics", "evolve_wave", [](const Potential& a0, const double& a1, const double& a2, const std::vector<std::complex<double>>& a3, const double& a4, const std::int64_t& a5) { return evolve_wave(a0, a1, a2, a3, a4, a5); });
 }
 }  // namespace nimblecas
 namespace nimblecas {

@@ -302,6 +302,13 @@ stats.mean(1, 2, 3)
                                "f -> 10 after x changes to 9 (not the stale 6)");
                   }
               })
+        .test("a_statement_goes_on_while_a_bracket_is_open",
+              [&](TestContext& t) {
+                  const auto cells = run_cells("```nimblecas\na = [1,\n  2, \")\",\n\n  4]\nb = (1 +\n2)\nb * 2\n```\n", nimblecas::standard_library());
+                  t.expect_that(cells, [](const auto& c) { return c.size() == 1 && !c.front().error && c.front().output == nimblecas::parse_value("6").value_or(nimblecas::Value{}); }, "three statements");
+                  // A bracket that nobody closes takes the rest of the cell, which is then an error.
+                  t.expect_that(run_cells("```nimblecas\nx = (1\n2\n```\n"), [](const auto& c) { return c.size() == 1 && c.front().error.has_value(); }, "an open bracket");
+              })
         .test("cell_error_does_not_abort_document",
               [&](TestContext& t) {
                   // A malformed middle cell must be captured; the cells around it still

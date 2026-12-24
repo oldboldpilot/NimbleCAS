@@ -49,6 +49,8 @@ static auto bind_statistical_mechanics_0(nimblecas::Library& library) -> void {
     library.add("statistical_mechanics", "bose_gas", [](const double& a0) { return bose_gas(a0); });
     library.add("statistical_mechanics", "einstein_heat_capacity", [](const double& a0) { return einstein_heat_capacity(a0); });
     library.add("statistical_mechanics", "debye_heat_capacity", [](const double& a0) { return debye_heat_capacity(a0); });
+    library.add("statistical_mechanics", "second_virial", [](const PairPotential& a0, const double& a1, const double& a2, const std::span<const double>& a3) { return second_virial(a0, a1, a2, a3); });
+    library.add("statistical_mechanics", "second_virial", [](const PairPotential& a0, const double& a1, const double& a2) { return second_virial(a0, a1, a2); });
     library.add("statistical_mechanics", "lennard_jones_virial", [](const double& a0) { return lennard_jones_virial(a0); });
     library.add("statistical_mechanics", "ising_chain", [](const double& a0, const double& a1, const double& a2) { return ising_chain(a0, a1, a2); });
     library.add("statistical_mechanics", "ising_ring_log_partition", [](const double& a0, const double& a1, const double& a2, const std::int64_t& a3) { return ising_ring_log_partition(a0, a1, a2, a3); });

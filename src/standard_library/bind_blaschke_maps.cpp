@@ -17,12 +17,18 @@ import nimblecas.blaschke_maps;
 
 namespace nimblecas {
 template <>
+struct Conversion<nimblecas::FiniteBlaschke> {
+    static inline auto to(const nimblecas::FiniteBlaschke& x) -> Value { return Value{Record{Field{"zeros", Conversion<std::remove_cvref_t<decltype(x.zeros)>>::to(x.zeros)}, Field{"rotation", Conversion<std::remove_cvref_t<decltype(x.rotation)>>::to(x.rotation)}}}; }
+};
+template <>
 struct Conversion<nimblecas::NevanlinnaPick> {
     static inline auto to(const nimblecas::NevanlinnaPick& x) -> Value { return Value{Record{Field{"solvable", Conversion<std::remove_cvref_t<decltype(x.solvable)>>::to(x.solvable)}, Field{"unique", Conversion<std::remove_cvref_t<decltype(x.unique)>>::to(x.unique)}, Field{"degree", Conversion<std::remove_cvref_t<decltype(x.degree)>>::to(x.degree)}}}; }
 };
 }  // namespace nimblecas
 namespace nimblecas {
 static auto bind_blaschke_maps_0(nimblecas::Library& library) -> void {
+    library.add("blaschke_maps", "blaschke", [](const std::vector<std::complex<double>>& a0, const std::complex<double>& a1) { return blaschke(a0, a1); });
+    library.add("blaschke_maps", "blaschke", [](const std::vector<std::complex<double>>& a0) { return blaschke(a0); });
     library.add("blaschke_maps", "pick_matrix", [](const std::span<const std::complex<double>>& a0, const std::span<const std::complex<double>>& a1) { return pick_matrix(a0, a1); });
     library.add("blaschke_maps", "nevanlinna_pick", [](const std::span<const std::complex<double>>& a0, const std::span<const std::complex<double>>& a1) { return nevanlinna_pick(a0, a1); });
 }

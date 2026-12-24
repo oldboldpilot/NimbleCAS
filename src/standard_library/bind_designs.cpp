@@ -16,15 +16,23 @@ import nimblecas.library;
 import nimblecas.designs;
 
 namespace nimblecas {
+template <>
+struct Conversion<nimblecas::designs::Design> {
+    static inline auto to(const nimblecas::designs::Design& x) -> Value { return Value{Record{Field{"points", Conversion<std::remove_cvref_t<decltype(x.points)>>::to(x.points)}, Field{"blocks", Conversion<std::remove_cvref_t<decltype(x.blocks)>>::to(x.blocks)}}}; }
+};
 }  // namespace nimblecas
 namespace nimblecas::designs {
 static auto bind_designs_0(nimblecas::Library& library) -> void {
     library.add("designs", "symmetric_design_possible", [](const std::uint64_t& a0, const std::uint64_t& a1, const std::uint64_t& a2) { return symmetric_design_possible(a0, a1, a2); });
+    library.add("designs", "projective_geometry", [](const std::size_t& a0, const std::uint64_t& a1, const std::size_t& a2) { return projective_geometry(a0, a1, a2); });
+    library.add("designs", "affine_geometry", [](const std::size_t& a0, const std::uint64_t& a1, const std::size_t& a2) { return affine_geometry(a0, a1, a2); });
     library.add("designs", "difference_count", [](const std::uint64_t& a0, const std::span<const std::uint64_t>& a1) { return difference_count(a0, a1); });
+    library.add("designs", "develop", [](const std::uint64_t& a0, const std::span<const std::vector<std::uint64_t>>& a1) { return develop(a0, a1); });
     library.add("designs", "singer_difference_set", [](const std::size_t& a0, const std::uint64_t& a1) { return singer_difference_set(a0, a1); });
     library.add("designs", "paley_difference_set", [](const std::uint64_t& a0) { return paley_difference_set(a0); });
     library.add("designs", "find_difference_set", [](const std::uint64_t& a0, const std::uint64_t& a1, const std::uint64_t& a2, const std::uint64_t& a3) { return find_difference_set(a0, a1, a2, a3); });
     library.add("designs", "find_difference_set", [](const std::uint64_t& a0, const std::uint64_t& a1, const std::uint64_t& a2) { return find_difference_set(a0, a1, a2); });
+    library.add("designs", "steiner_triple_system", [](const std::size_t& a0) { return steiner_triple_system(a0); });
 }
 }  // namespace nimblecas::designs
 namespace nimblecas {
