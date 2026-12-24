@@ -157,8 +157,9 @@ struct DistInfo {
 
 // k-th raw moment  E[X^k] = [ d^k/dt^k M_X(t) ]_{t=0}. Differentiates `mgf`
 // k times with respect to "t" (nimblecas.diff), substitutes t = 0, and
-// simplifies. k = 0 yields M_X(0) = 1. Exact; may be unsimplified. Propagates a
-// MathError raised by differentiation or simplification.
+// simplifies. k = 0 yields M_X(0) = 1. Exact; may be unsimplified. An MGF that has the
+// form 0/0 at t = 0, as those of the uniform distributions, is expanded in a series there.
+// Propagates a MathError raised by differentiation or simplification.
 [[nodiscard]] auto raw_moment(const Expr& mgf, std::size_t k) -> Result<Expr>;
 
 // k-th cumulant  kappa_k = [ d^k/dt^k log M_X(t) ]_{t=0}, with the cumulant

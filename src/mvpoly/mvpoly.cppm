@@ -155,7 +155,7 @@ inline constexpr std::size_t kMaxMvGcdWork = 4'000'000;    // term products of o
 
 // Exact division in Q[x_1, ..., x_n]: returns q such that a == b * q, or division_by_zero if
 // b == 0, domain_error if b does not divide a evenly, or not_implemented when the division
-// would exceed kMaxMvDivisionWork.
+// would exceed kMaxMvDivisionWork or an exponent is 2^31 or more.
 [[nodiscard]] auto exact_divide(const MvPoly& a, const MvPoly& b) -> Result<MvPoly>;
 
 // Whether exact_divide(a, b) succeeds: false also when it is beyond the work limit.
@@ -172,5 +172,10 @@ namespace nimblecas {
 
 // Zippel's gcd by interpolation modulo primes, for polynomials that are not constant; not_converged when chance is against it.
 [[nodiscard]] auto sparse_modular_gcd(const MvPoly& a, const MvPoly& b) -> Result<MvPoly>;
+
+// The terms in order of the product of two polynomials that are not 0, and of a / b as exact_divide has it. Nothing for exponents
+// from 2^31 on and for more variables than 63 words hold.
+[[nodiscard]] auto packed_product(const MvPoly& a, const MvPoly& b) -> std::optional<std::vector<MvTerm>>;
+[[nodiscard]] auto packed_quotient(const MvPoly& a, const MvPoly& b) -> std::optional<Result<std::vector<MvTerm>>>;
 
 }  // namespace nimblecas
