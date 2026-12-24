@@ -191,6 +191,15 @@ auto shape(const Matrix& a) -> fuzz::Verdict {
         }
         return rows;
     }());
+    std::vector<Rational> entries;
+    for (std::size_t k = 0; k < a.rows() * a.cols(); ++k) {
+        entries.push_back(a.at(k / a.cols(), k % a.cols()));
+    }
+    const auto again = Matrix::from_entries(a.rows(), a.cols(), entries);
+    entries.push_back(Rational{});
+    if (again != a || Matrix::from_entries(a.rows(), a.cols(), entries)) {
+        return "from_entries";
+    }
     if (!t || t->rows() != a.cols() || t->cols() != a.rows() || !back || !back->is_equal(a) ||
         a.is_square() != (a.rows() == a.cols())) {
         return "shape";
