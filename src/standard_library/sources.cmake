@@ -25,6 +25,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_bigresultant.cpp
   src/standard_library/bind_bigsplitfield.cpp
   src/standard_library/bind_bitcsp.cpp
+  src/standard_library/bind_blaschke_maps.cpp
   src/standard_library/bind_blocks.cpp
   src/standard_library/bind_bondstrat.cpp
   src/standard_library/bind_boolean_functions.cpp
@@ -71,11 +72,13 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_elliptic_integrals.cpp
   src/standard_library/bind_error_integrals.cpp
   src/standard_library/bind_eta_quotients.cpp
+  src/standard_library/bind_euler_products.cpp
   src/standard_library/bind_evalnum.cpp
   src/standard_library/bind_exotics.cpp
   src/standard_library/bind_expand.cpp
   src/standard_library/bind_experiment.cpp
   src/standard_library/bind_expr_operators.cpp
+  src/standard_library/bind_expression_ratio.cpp
   src/standard_library/bind_extrapolation.cpp
   src/standard_library/bind_extremal_combinatorics.cpp
   src/standard_library/bind_factor.cpp
@@ -149,6 +152,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_mechanics.cpp
   src/standard_library/bind_meijer_g.cpp
   src/standard_library/bind_metaheuristics.cpp
+  src/standard_library/bind_mittag_leffler.cpp
   src/standard_library/bind_mixtures.cpp
   src/standard_library/bind_mmstrat.cpp
   src/standard_library/bind_modular_functions.cpp
@@ -302,6 +306,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_bigresultant
   nimblecas_bigsplitfield
   nimblecas_bitcsp
+  nimblecas_blaschke_maps
   nimblecas_blocks
   nimblecas_bondstrat
   nimblecas_boolean_functions
@@ -349,11 +354,13 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_elliptic_integrals
   nimblecas_error_integrals
   nimblecas_eta_quotients
+  nimblecas_euler_products
   nimblecas_evalnum
   nimblecas_exotics
   nimblecas_expand
   nimblecas_experiment
   nimblecas_expr_operators
+  nimblecas_expression_ratio
   nimblecas_extrapolation
   nimblecas_extremal_combinatorics
   nimblecas_factor
@@ -427,6 +434,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_mechanics
   nimblecas_meijer_g
   nimblecas_metaheuristics
+  nimblecas_mittag_leffler
   nimblecas_mixtures
   nimblecas_mmstrat
   nimblecas_modular_functions

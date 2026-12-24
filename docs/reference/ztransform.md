@@ -2,7 +2,7 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/ztransform/ztransform.cppm` · Tests: `tests/ztransform_tests.cpp`
+Source: `src/ztransform/ztransform.cppm`, `src/ztransform/ztransform.cpp` · Tests: `tests/ztransform_tests.cpp`
 
 Table-driven symbolic unilateral Z-transform (`z_transform`) and exact rational inverse
 (`inverse_ztransform`) via partial-fraction decomposition of $F(z)/z$ over $\mathbb{Q}$.

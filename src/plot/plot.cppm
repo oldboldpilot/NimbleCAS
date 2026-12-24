@@ -73,6 +73,9 @@ enum class ScaleKind : std::uint8_t { linear, logarithmic, date };
 // with matplotlib), "rdbu" (ColorBrewer, diverging), "gray" and "hsv" (cyclic). t is clamped to
 // [0, 1]; domain_error for a NaN or an unknown name.
 [[nodiscard]] auto colormap(std::string_view name, double t) -> Result<graphics::Color>;
+// The colour that domain colouring gives to a value: hue for the argument, brightness rising through each doubling
+// of the modulus, dark near 0 and pale for large values; grey for what is not finite.
+[[nodiscard]] auto domain_color(std::complex<double> value) -> graphics::Color;
 // The colour of the n-th series: the Okabe-Ito palette, repeating.
 [[nodiscard]] auto series_color(std::size_t index) -> graphics::Color;
 
@@ -161,6 +164,11 @@ struct Options {
     bool dark{false};
     bool grid{true};
     std::string colormap{"viridis"};
+    // None: chosen from the range, or the names of the bars. Those given here have no grid lines.
+    std::vector<Tick> x_ticks;
+    std::vector<Tick> y_ticks;
+    bool axes{true};         // false: neither frame nor ticks nor grid
+    bool true_shape{false};  // a unit is equally long on both axes, which must then be linear
 };
 
 enum class Mark : std::uint8_t { line, scatter, area, stem, step };
@@ -229,6 +237,8 @@ struct FieldLayer {
     Field v;
     double x0, x1, y0, y1;
     bool stream;
+    std::optional<graphics::Color> color{};  // none: the first colour of the series
+    Field color_by{};                        // what the colour map shows along the arrows; none: one colour
 };
 struct DomainLayer {
     ComplexFunction f;
@@ -239,8 +249,50 @@ struct Note {
     double y;
     std::string text;
 };
+// Shapes at places in the coordinates of the data; their sizes, widths and shifts are in pixels.
+struct DataPolygon {
+    Points at;
+    graphics::Style style;
+    bool closed{true};
+};
+struct DataDisc {
+    graphics::Point at;
+    double radius{3.0};
+    graphics::Style style;
+};
+struct DataText {
+    graphics::Point at;
+    std::string text;
+    double size{11.0};
+    graphics::Anchor anchor{graphics::Anchor::middle};
+    std::optional<graphics::Color> color;  // none: the ink of the page
+    double angle{0.0};
+    graphics::Point shift;  // to the right and down
+};
+struct DataImage {  // on linear axes only
+    double x0{0.0};
+    double x1{1.0};
+    double y0{0.0};
+    double y1{1.0};
+    std::size_t columns{0};
+    std::size_t rows{0};
+    std::vector<graphics::Color> pixels;  // row by row from the top, which is y1
+};
+using DataShape = std::variant<DataPolygon, DataDisc, DataText, DataImage>;
+struct LegendEntry {
+    std::string label;
+    graphics::Color color;
+    [[nodiscard]] auto operator==(const LegendEntry&) const -> bool = default;
+};
+// Drawn in their order; texts lie above all layers, cut to the page. For charts that have no layer here.
+struct ShapeLayer {
+    std::vector<DataShape> shapes;
+    std::vector<LegendEntry> legend;
+    std::optional<std::array<double, 2>> values;  // the range of the colour bar, if there is to be one
+    bool tight{false};                            // the axes end where the shapes do
+};
 using Layer = std::variant<XyLayer, BarLayer, HistogramLayer, SpreadLayer, ErrorLayer, FunctionLayer, CurveLayer,
-                           ImplicitLayer, RegionLayer, HeatLayer, ContourLayer, FieldLayer, DomainLayer, Note>;
+                           ImplicitLayer, RegionLayer, HeatLayer, ContourLayer, FieldLayer, DomainLayer, Note, ShapeLayer>;
 
 class Plot {
 public:
@@ -272,6 +324,9 @@ public:
     auto vector_field(Field u, Field v, double x0, double x1, double y0, double y1) -> Plot&;
     auto streamlines(Field u, Field v, double x0, double x1, double y0, double y1) -> Plot&;
     auto domain_colouring(ComplexFunction f, double x0, double x1, double y0, double y1) -> Plot&;
+    // The same with a colour, or with colours for the values of color_by.
+    auto field(FieldLayer layer) -> Plot&;
+    auto shapes(ShapeLayer layer) -> Plot&;
     auto annotate(double x, double y, std::string text) -> Plot&;
 
     [[nodiscard]] auto render() const -> Result<graphics::Scene>;
@@ -307,11 +362,18 @@ auto put_label(graphics::Scene& scene, graphics::Text text) -> void;
 // A number for a label, with 1 to 17 significant digits.
 [[nodiscard]] auto short_number(double v, int digits = 4) -> std::string;
 
-struct LegendEntry {
-    std::string label;
-    graphics::Color color;
-    [[nodiscard]] auto operator==(const LegendEntry&) const -> bool = default;
+// An empty page with its title. domain_error for a side outside of 80 to 4096, or 60 to 4096 in height.
+[[nodiscard]] auto blank_page(const Options& options) -> Result<graphics::Scene>;
+// A circular grid with angles on a page. The angle turns counterclockwise from the right.
+struct PolarPage {
+    graphics::Scene scene;
+    graphics::Point centre;
+    double radius{0.0};  // of the rim, in pixels
+    double outer{1.0};   // the value at the rim, a round number of at least `reach`
+    [[nodiscard]] auto at(double angle, double r) const -> graphics::Point;
 };
+// domain_error unless 0 < reach <= 1e280, and for a page that is too small.
+[[nodiscard]] auto polar_page(double reach, const Options& options) -> Result<PolarPage>;
 // The width that a legend takes on a page of the given width: 0 without entries.
 [[nodiscard]] auto legend_width(const std::vector<LegendEntry>& entries, double page) -> double;
 // A column of names with their colours, as many as there is room for.
