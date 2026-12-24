@@ -141,6 +141,8 @@ auto likeness(TestContext& t) -> void {
     };
     t.expect(best("auto determinant(const Matrix& a) -> Result<Rational>") > best("auto determinant(std::string_view a, bool b) -> void"),
              "the kinds of the parameters and of the result count");
+    const auto deduced = catalog_similar("template <typename T> constexpr auto assign_to(T& target)");
+    t.expect(!deduced.empty() && deduced.front().entry.name == "assign_to", "a declaration without its result type");
     t.expect(catalog_similar("").empty() && catalog_similar("some words").empty() && catalog_similar("auto (").empty() &&
                  catalog_similar("diff.differentiate", 0).empty(),
              "nothing to compare, and the limit");
