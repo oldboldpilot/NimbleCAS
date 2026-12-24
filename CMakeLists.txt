@@ -381,6 +381,20 @@ target_link_libraries(dual_tree_tests
   PRIVATE nimblecas_dual_tree nimblecas_wavelets nimblecas_dense_matrix nimblecas_core nimblecas_testing std_module)
 add_test(NAME dual_tree_tests COMMAND dual_tree_tests)
 
+# ---- nimblecas.multiwavelets : orthogonal bases with several scaling functions ----
+add_library(nimblecas_multiwavelets ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_multiwavelets PUBLIC
+  FILE_SET CXX_MODULES FILES src/multiwavelets/multiwavelets.cppm)
+target_sources(nimblecas_multiwavelets PRIVATE
+  src/multiwavelets/multiwavelets.cpp)
+target_link_libraries(nimblecas_multiwavelets
+  PUBLIC nimblecas_dense_matrix nimblecas_core std_module
+  PRIVATE nimblecas_wide_dense nimblecas_widefloat nimblecas_railway)
+add_executable(multiwavelets_tests tests/multiwavelets_tests.cpp)
+target_link_libraries(multiwavelets_tests
+  PRIVATE nimblecas_multiwavelets nimblecas_dense_matrix nimblecas_core nimblecas_testing std_module)
+add_test(NAME multiwavelets_tests COMMAND multiwavelets_tests)
+
 # ---- nimblecas.roots : rational-root finding over Q[x] (§7.21) ----
 add_library(nimblecas_roots ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_roots PUBLIC
@@ -4695,6 +4709,7 @@ nimblecas_add_fuzz(sat)
 nimblecas_add_fuzz(wavelets nimblecas_ratpoly nimblecas_fuzz_exact)
 nimblecas_add_fuzz(wavelet_design)
 nimblecas_add_fuzz(dual_tree nimblecas_wavelets nimblecas_dense_matrix)
+nimblecas_add_fuzz(multiwavelets nimblecas_wavelets nimblecas_dense_matrix)
 nimblecas_add_fuzz(interval_wavelets nimblecas_wavelet_design nimblecas_wavelets nimblecas_dense_matrix)
 nimblecas_add_fuzz(adaptive)
 nimblecas_add_fuzz(spectra)

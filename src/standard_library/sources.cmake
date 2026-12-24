@@ -202,6 +202,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_montecarlo.cpp
   src/standard_library/bind_multiple_gamma.cpp
   src/standard_library/bind_multivariate.cpp
+  src/standard_library/bind_multiwavelets.cpp
   src/standard_library/bind_named_graphs.cpp
   src/standard_library/bind_nonparametric.cpp
   src/standard_library/bind_normal_forms.cpp
@@ -570,6 +571,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_montecarlo
   nimblecas_multiple_gamma
   nimblecas_multivariate
+  nimblecas_multiwavelets
   nimblecas_named_graphs
   nimblecas_nonparametric
   nimblecas_normal_forms

@@ -209,6 +209,7 @@ auto bind_moment_equations(Library& library) -> void;
 auto bind_montecarlo(Library& library) -> void;
 auto bind_multiple_gamma(Library& library) -> void;
 auto bind_multivariate(Library& library) -> void;
+auto bind_multiwavelets(Library& library) -> void;
 auto bind_named_graphs(Library& library) -> void;
 auto bind_nonparametric(Library& library) -> void;
 auto bind_normal_forms(Library& library) -> void;
@@ -566,6 +567,7 @@ auto bind_all(Library& library) -> void {
     bind_montecarlo(library);
     bind_multiple_gamma(library);
     bind_multivariate(library);
+    bind_multiwavelets(library);
     bind_named_graphs(library);
     bind_nonparametric(library);
     bind_normal_forms(library);

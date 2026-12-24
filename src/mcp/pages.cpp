@@ -873,6 +873,9 @@ constexpr unsigned char page_multiple_gamma[] = {
 constexpr unsigned char page_multivariate[] = {
 #embed "../../docs/reference/multivariate.md"
 };
+constexpr unsigned char page_multiwavelets[] = {
+#embed "../../docs/reference/multiwavelets.md"
+};
 constexpr unsigned char page_mvpoly[] = {
 #embed "../../docs/reference/mvpoly.md"
 };
@@ -1844,6 +1847,7 @@ auto reference_files() -> std::span<const ReferenceFile> {
         {.path = "docs/reference/multiphysics.md", .bytes = page_multiphysics},
         {.path = "docs/reference/multiple_gamma.md", .bytes = page_multiple_gamma},
         {.path = "docs/reference/multivariate.md", .bytes = page_multivariate},
+        {.path = "docs/reference/multiwavelets.md", .bytes = page_multiwavelets},
         {.path = "docs/reference/mvpoly.md", .bytes = page_mvpoly},
         {.path = "docs/reference/mvresultant.md", .bytes = page_mvresultant},
         {.path = "docs/reference/named_graphs.md", .bytes = page_named_graphs},
