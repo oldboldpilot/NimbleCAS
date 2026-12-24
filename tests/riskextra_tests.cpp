@@ -235,6 +235,15 @@ auto main() -> int {
                                 },
                                 "148 payments at one half");
               })
+        .test("weighted covariance with a small decay",
+              [](TestContext& t) {
+                  const std::array<double, 3> x{1.0, 2.0, 4.0};
+                  const std::array<double, 3> y{3.0, 5.0, -1.0};
+                  // The definition with mpmath at 40 digits. For a decay near 0 only the newest pair and
+                  // the one before count: (4 - 2)(-1 - 5)/2 = -6.
+                  t.expect_that(ew_cov(x, y, 1e-9), [](double v) { return close(v, -6.0, 1e-14); }, "decay 1e-9");
+                  t.expect_that(ew_cov(x, y, 1e-17), [](double v) { return close(v, -6.0, 1e-14); }, "decay 1e-17");
+              })
         .test("linprog in any units",
               [](TestContext& t) {
                   // min -3x - 5y with x <= 4, 2y <= 12, 3x + 2y <= 18 and x + y + z = 10. The third and the

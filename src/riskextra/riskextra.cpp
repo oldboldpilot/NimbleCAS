@@ -589,26 +589,33 @@ auto ew_cov(std::span<const double> x, std::span<const double> y, double lambda)
     if (n < 2 || y.size() != n || !(lambda > 0.0 && lambda <= 1.0)) {
         return make_error<double>(MathError::domain_error);
     }
-    auto mx = ew_mean(x, lambda);
-    auto my = ew_mean(y, lambda);
-    if (!mx || !my) { return make_error<double>(MathError::domain_error); }
-    double w1 = 0.0;   // sum of weights
-    double w2 = 0.0;   // sum of squared weights
+    // From the newest pair to the oldest, with the means of the ones before (Welford). A small lambda
+    // leaves almost all the weight on the newest pair: the deviations from the final means and
+    // W1 - W2/W1 would be differences of nearly equal numbers.
+    double w1 = 0.0;     // sum of weights
+    double cross = 0.0;  // sum of w_i w_j over i < j, which is (W1^2 - W2)/2
     double acc = 0.0;
+    double mean_x = 0.0;
+    double mean_y = 0.0;
     double w = 1.0;
     for (std::size_t k = 0; k < n; ++k) {
         const std::size_t t = n - 1 - k;
         if (!std::isfinite(x[t]) || !std::isfinite(y[t])) {
             return make_error<double>(MathError::domain_error);
         }
-        acc += w * (x[t] - *mx) * (y[t] - *my);
+        const double before = w1;
         w1 += w;
-        w2 += w * w;
+        cross += w * before;
+        const double dx = x[t] - mean_x;
+        const double dy = y[t] - mean_y;
+        acc += w * (before / w1) * dx * dy;
+        mean_x += dx * (w / w1);
+        mean_y += dy * (w / w1);
         w *= lambda;
     }
-    // Unbiased reliability-weights denominator; == n-1 when every weight is 1 (lambda == 1),
-    // so the estimator reduces to the ordinary sample covariance in that limit.
-    const double denom = w1 - w2 / w1;
+    // W1 - W2/W1, the unbiased denominator for reliability weights; n - 1 when every weight is 1, so
+    // the estimator is then the ordinary sample covariance.
+    const double denom = 2.0 * cross / w1;
     if (!(denom > 0.0)) { return make_error<double>(MathError::division_by_zero); }
     const double c = acc / denom;
     if (!std::isfinite(c)) { return make_error<double>(MathError::overflow); }
